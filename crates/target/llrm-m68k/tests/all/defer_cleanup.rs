@@ -73,3 +73,44 @@ fn a_local_read_between_calls_is_found_with_arguments_still_on_the_stack() {
     std::fs::remove_file(&path).ok();
     assert_eq!(code, Some(54));
 }
+
+/// The epilogue of an early return took the owed cleanups, but the blocks laid
+/// out after it still counted them: QB's `heap_resize` passed wrong arguments.
+#[test]
+fn a_block_after_an_early_return_finds_its_local_where_it_is() {
+    let Some(qemu) = support::qemu() else { return };
+    let ir = format!(
+        "{HEADER}define i32 @f(i32 %n) {{
+entry:
+  %buf = alloca [4 x i32]
+  %p = getelementptr [4 x i32], ptr %buf, i32 0, i32 1
+  %m = add i32 %n, 10
+  store volatile i32 %m, ptr %p
+  %other = icmp ne i32 %n, 5
+  br i1 %other, label %early, label %rest
+early:
+  %c1 = call i32 @g(i32 1, i32 2)
+  %c2 = call i32 @g(i32 3, i32 4)
+  ret i32 %c2
+rest:
+  %v = load volatile i32, ptr %p
+  ret i32 %v
+}}"
+    );
+    let module = llrm_mir::parse::module(&ir).expect("parses");
+    for cpu in [Cpu::M68000, Cpu::M68020] {
+        let text = text_with(&module, "f", cpu, options()).expect("compiles");
+        let ret = text.find("rts").expect("a return");
+        assert!(text[ret + 3..].contains("rts"), "{cpu:?}: the early return is not laid out first:\n{text}");
+        let mut all = start("f", &[5]);
+        for name in ["f", "g"] {
+            all.extend(items_with(&module, name, cpu, options()).expect("compiles"));
+        }
+        let path = support::unique_path("defer_cleanup_ret");
+        write_executable(&path, &executable(&all).unwrap()).unwrap();
+        let model = if cpu == Cpu::M68000 { "m68000" } else { "m68020" };
+        let code = support::run(&qemu, &["-cpu", model], &path);
+        std::fs::remove_file(&path).ok();
+        assert_eq!(code, Some(15), "{cpu:?}:\n{text}");
+    }
+}

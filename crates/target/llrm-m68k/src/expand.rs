@@ -974,14 +974,18 @@ pub fn finish_with(
                 }
             }
             Kind::Op("UNREACHABLE") => {}
-            Kind::Op("RET") => {
-                merged_closing(&closing, std::mem::take(&mut owed)).iter().for_each(|op| frame_op(op, &mut out, short));
-                out.push(mc::Inst { opcode: "RTS", operands: vec![] });
-            }
-            Kind::Op("TCRETURNq") => {
-                let [target, _] = &operands[..] else { return Err("TCRETURNq operands".to_owned()) };
-                merged_closing(&closing, std::mem::take(&mut owed)).iter().for_each(|op| frame_op(op, &mut out, short));
-                out.push(mc::Inst { opcode: "BRA16", operands: vec![target.clone()] });
+            Kind::Op(name @ ("RET" | "TCRETURNq")) => {
+                let leave = match (name, &operands[..]) {
+                    ("RET", _) => mc::Inst { opcode: "RTS", operands: vec![] },
+                    (_, [target, _]) => mc::Inst { opcode: "BRA16", operands: vec![target.clone()] },
+                    _ => return Err("TCRETURNq operands".to_owned()),
+                };
+                // the epilogue takes the owed cleanups: the blocks laid out
+                // after it are entered from elsewhere, without them
+                let taken = std::mem::take(&mut owed);
+                pushed -= taken;
+                merged_closing(&closing, taken).iter().for_each(|op| frame_op(op, &mut out, short));
+                out.push(leave);
             }
             Kind::Op("MOVM32pm_P") => {
                 let [mc::Operand::Imm(disp), ref base, mc::Operand::Reg(src)] = operands[..] else {
