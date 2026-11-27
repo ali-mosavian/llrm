@@ -129,6 +129,10 @@ fn candidate(
     classes: &RegisterClasses,
 ) -> bool {
     let Some(what) = &one.what else { return false };
+    // `mayStore`, and `mayLoad` but of memory that never changes.
+    if crate::backend::machinesink::may_store(one) || crate::backend::machinesink::may_load(one) && !one.invariant() {
+        return false;
+    }
     // An instruction that reads the flags is not a candidate: `sbb v, v` after
     // two different compares is two values (the pin: an operation that uses a
     // physical register, EFLAGS, is not a CSE candidate).

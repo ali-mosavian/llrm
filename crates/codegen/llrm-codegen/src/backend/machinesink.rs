@@ -172,11 +172,7 @@ fn safe_to_move(
     saw_store: &mut bool,
 ) -> bool {
     let Some(what) = &one.what else { return false };
-    let writes_memory = what.dests.iter().any(|place| matches!(place, Loc::Mem(_)));
-    // `lea` names a cell and reads none: the pin's LEA32r is not `mayLoad`.
-    // Counted as a load it stayed above every branch (x_collatz: `lea
-    // edi,[ecx+ecx*2]` run on each trip, the pin's sunk into the odd arm).
-    let reads_memory = what.op != Operation::Address && what.sources.iter().any(|place| matches!(place, Loc::Mem(_)));
+    let (reads_memory, writes_memory) = accesses(one);
     let effects = writes_memory
         || one.volatile()
         || one.call.is_some()
@@ -237,13 +233,34 @@ fn edge_probabilities(
     all
 }
 
+/// Whether it reads and writes memory: what its declared effects say (an
+/// adapted target's load has no memory operand, and its `lea` of a frame cell
+/// has one), else what its operands show.
+fn accesses(one: &Insn) -> (bool, bool) {
+    if let Some((reads, writes)) = one.declared {
+        let memory = crate::backend::lanes::Lanes::flags(crate::backend::lanes::Lanes::MEMORY);
+        return (!reads.is_disjoint(&memory), !writes.is_disjoint(&memory));
+    }
+    let Some(what) = &one.what else { return (false, false) };
+    let mem = |places: &[Loc]| places.iter().any(|place| matches!(place, Loc::Mem(_)));
+    // `lea` names a cell and reads none: the pin's LEA32r is not `mayLoad`.
+    // Counted as a load it stayed above every branch (x_collatz: `lea
+    // edi,[ecx+ecx*2]` run on each trip, the pin's sunk into the odd arm).
+    (what.op != Operation::Address && mem(&what.sources), mem(&what.dests))
+}
+
+/// `mayLoad()`.
+pub(crate) fn may_load(one: &Insn) -> bool {
+    accesses(one).0
+}
+
 /// `mayStore() || isCall() || hasOrderedMemoryRef()`: what `isSafeToMove`'s
 /// `SawStore` counts.
 pub(crate) fn may_store(one: &Insn) -> bool {
     let Some(what) = &one.what else { return true };
     one.volatile()
         || one.call.is_some()
-        || what.dests.iter().any(|place| matches!(place, Loc::Mem(_)))
+        || accesses(one).1
         || matches!(
             what.op,
             Operation::Call | Operation::Barrier | Operation::Escape | Operation::Fill | Operation::Copy

@@ -309,6 +309,7 @@ mod shared_prelude;
 mod shared_prelude_compiles;
 mod shared_prelude_programs;
 mod shared_selection;
+mod shared_stage_memory;
 mod shift_parts;
 mod shiftadd;
 mod short;
