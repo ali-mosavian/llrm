@@ -974,6 +974,10 @@ pub fn finish_with(
                 }
             }
             Kind::Op("UNREACHABLE") => {}
+            // the push and pop balance: no stack offset after them moves
+            Kind::Op(name) if let Some(sequence) = crate::dagisel::fpret::expansion(name) => {
+                out.extend(sequence.iter().map(|&opcode| mc::Inst { opcode, operands: vec![] }));
+            }
             Kind::Op("RET") => {
                 merged_closing(&closing, std::mem::take(&mut owed)).iter().for_each(|op| frame_op(op, &mut out, short));
                 out.push(mc::Inst { opcode: "RTS", operands: vec![] });

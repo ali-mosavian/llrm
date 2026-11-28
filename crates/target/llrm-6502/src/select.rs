@@ -329,7 +329,7 @@ pub fn plain_pieces(pieces: &[String]) -> Vec<String> {
 /// than that; otherwise each saves its cells inline. Break-even: `k` users of
 /// `n = 3` cells (9 bytes each) pay from 4 users; one user of 8 cells (39
 /// bytes) pays alone.
-type ModuleText = (Vec<String>, std::collections::HashSet<String>);
+type ModuleText = (Vec<String>, llrm_support::hash::HashSet<String>);
 
 pub fn module_text(
     module: &Module,
@@ -861,7 +861,7 @@ fn expand_selects(
 /// The constants (`LDI8`, `LDI16`) written once that a select reads.
 struct SoleUse {
     /// The item positions of the constant definitions that move into an arm.
-    defs: std::collections::HashSet<usize>,
+    defs: llrm_support::hash::HashSet<usize>,
     /// (select position, cell) -> the constant's value.
     uses: HashMap<(usize, String), i64>,
 }
@@ -1461,7 +1461,7 @@ fn division16_terms(
     // the priced clocks leave out the routine's own run
     let layout =
         llrm_mir::datalayout::DataLayout::parse(module.datalayout.as_deref().ok_or("a module with no datalayout")?)?;
-    let weights: std::collections::HashMap<usize, Vec<u64>> = module
+    let weights: llrm_support::hash::HashMap<usize, Vec<u64>> = module
         .globals
         .iter()
         .enumerate()

@@ -118,7 +118,7 @@ thread_local! {
     static SIZE_FAST_DIVISION16: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The functions of the module in hand that save their cells inline (see
     /// [`keep_saves_inline`]).
-    static INLINE_SAVES: std::cell::RefCell<std::collections::HashSet<String>> = std::cell::RefCell::new(Default::default());
+    static INLINE_SAVES: std::cell::RefCell<llrm_support::hash::HashSet<String>> = std::cell::RefCell::new(Default::default());
     /// Whether `commute_accumulator` makes its wider choice (see
     /// [`with_wide_commute`]).
     static WIDE_COMMUTE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
@@ -214,12 +214,12 @@ pub fn keep_saves_inline(name: &str) {
 }
 
 /// The functions [`keep_saves_inline`] named so far.
-pub fn inline_saves() -> std::collections::HashSet<String> {
+pub fn inline_saves() -> llrm_support::hash::HashSet<String> {
     INLINE_SAVES.with(|set| set.borrow().clone())
 }
 
 /// The choices [`keep_saves_inline`] made, as [`inline_saves`] read them.
-pub fn set_inline_saves(saves: std::collections::HashSet<String>) {
+pub fn set_inline_saves(saves: llrm_support::hash::HashSet<String>) {
     INLINE_SAVES.with(|set| *set.borrow_mut() = saves);
 }
 

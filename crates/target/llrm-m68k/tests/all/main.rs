@@ -7,6 +7,7 @@ mod any_extend_shared;
 mod class_split_occurrences;
 mod far_branch;
 mod far_tail_call;
+mod fp0_return;
 mod frame_reach_error;
 mod index_far_displacement;
 mod stack_coloring;
