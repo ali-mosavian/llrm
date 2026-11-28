@@ -37,6 +37,7 @@ import cpulimit  # noqa: E402
 import dosbatch  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import corpus_targets  # noqa: E402
 import xfail  # noqa: E402
 llrmbin = dosbatch.llrmbin
 from dosbatch import BIN, ROOT, Job  # noqa: E402
@@ -130,7 +131,10 @@ def discover(selected: list[str]) -> list[Program]:
             if source.suffix in (".nib", ".c") and "targets" not in settings and set(settings.get("link", "").split()) <= {dosbatch.C_RUNTIME} and not any(dosbatch.target_of(flags, "") for _, flags, _ in configured):
                 # Where a Nib program runs on m32 too, with the same output.
                 configured += [(f"{label}{' ' if label else ''}[{FLAT}]", [*flags, dosbatch.m_flag(FLAT)], dialect) for label, flags, dialect in configured]
+            text = source.read_text(encoding="latin1")
             for label, flags, dialect in configured:
+                if source.suffix in (".nib", ".c") and not corpus_targets.applies(dosbatch.WATCOM_ROWS[dosbatch.target_bits(dosbatch.target_of(flags, dosbatch.REAL_MODE))], text, source):
+                    continue  # the program's `targets:` leaves this row out: bitcount_idioms (`!int16`) ran on m16
                 program = Program(source, flags, settings.get("known"), dialect, tuple(settings.get("link", "").split()), tuple(settings.get("data", "").split()) + tuple(settings.get("stdin", "").split()), settings.get("mask", ""), label, settings.get("stdin", ""))
                 if program.out.exists():
                     programs.append(program)

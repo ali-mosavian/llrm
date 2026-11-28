@@ -3,6 +3,7 @@
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -157,3 +158,18 @@ class FrontEndTests(unittest.TestCase):
                     self.assertIn(tool, run_tests.missing_frontend(program) or "")
             finally:
                 run_tests.BIN = was
+
+
+class TargetsTests(unittest.TestCase):
+    def test_a_program_runs_only_on_the_targets_its_targets_line_leaves(self):
+        """run_tests read `targets:` only to stop the extra m32 run: bitcount_idioms (`targets: !int16`) ran on m16, 11 of the 32 C gate failures on tip."""
+        with tempfile.TemporaryDirectory() as where:
+            run = Path(where) / "run"
+            (run / "c").mkdir(parents=True)
+            for name, line in (("wide", "// targets: !int16"), ("flat", "// targets: x86-m32"), ("any", "")):
+                (run / "c" / f"{name}.c").write_text(f"// flags: -O2 | -O2 -m32\n{line}\nint main(void) {{ return 0; }}\n")
+                (run / "c" / f"{name}.out").write_text("")
+            with mock.patch.object(run_tests, "RUN", run), mock.patch.object(run_tests, "EXAMPLES", Path(where) / "none"), mock.patch.object(run_tests, "BENCH", Path(where) / "none"):
+                found = {(p.stem, dosbatch.target_of(p.flags, dosbatch.REAL_MODE)) for p in run_tests.discover([])}
+        m16, m32 = dosbatch.linkrecipe.named(16), dosbatch.linkrecipe.named(32)
+        self.assertEqual(found, {("wide", m32), ("flat", m32), ("any", m16), ("any", m32)})
