@@ -618,6 +618,7 @@ fn compiled_module_at_size(
     // A dimension that stays, with its variant assembled whole or the program
     // not yet assembled.
     let mut kept: Vec<(Dimension, (i64, Option<f64>), Result<Variant, Program>)> = Vec::new();
+    let mut unpaid = Vec::new();
     for dimension in active {
         let program = dimension.compile(|| optimized_program(module.clone(), &again))?;
         let _ = Noted::take();
@@ -654,6 +655,8 @@ fn compiled_module_at_size(
                 && dimension.keeps(a, b)
             {
                 kept.push((dimension, dimension.change(a, b), Ok(variant)));
+            } else {
+                unpaid.push(dimension);
             }
             continue;
         }
@@ -663,6 +666,8 @@ fn compiled_module_at_size(
             && dimension.keeps(a, b)
         {
             kept.push((dimension, dimension.change(a, b), Err(program)));
+        } else {
+            unpaid.push(dimension);
         }
     }
     // The first dimension that stayed is the variant already priced against the
@@ -697,7 +702,14 @@ fn compiled_module_at_size(
     // priced, +39 B finished). The code without it is kept to decide on the
     // finished modules.
     let mut without_outline = (first == Dimension::OutlineCalls).then(|| base.clone());
-    for (dimension, _, _) in kept {
+    // A dimension that saved nothing alone may save on the code the others
+    // made (arm64 QB inspect.c: the loop calls, -144 B once the hinted calls
+    // are kept): it is tried once more there, OS-OUTLINE-TRIAL still last.
+    let (unpaid_outline, unpaid): (Vec<_>, Vec<_>) =
+        unpaid.into_iter().partition(|one| *one == Dimension::OutlineCalls);
+    let (kept_outline, kept): (Vec<_>, Vec<_>) =
+        kept.map(|(one, _, _)| one).partition(|one| *one == Dimension::OutlineCalls);
+    for dimension in kept.into_iter().chain(unpaid).chain(kept_outline).chain(unpaid_outline) {
         accepted.push(dimension);
         let program = compiled_with(&accepted, || optimized_program(module.clone(), &again))?;
         let _ = Noted::take();

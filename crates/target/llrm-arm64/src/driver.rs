@@ -814,6 +814,7 @@ fn compiled(
     // The trials that pay alone: the trial, the sites it inlines, its price
     // and its build.
     let mut paid: Vec<(Trial, Vec<llrm_transforms::trial::Site>, Built)> = Vec::new();
+    let mut unpaid = Vec::new();
     for trial in trials {
         if trial != Trial::Inlined {
             let built = build(&base.with(trial, &[]))?;
@@ -821,6 +822,8 @@ fn compiled(
             log(name(trial), best.2, built.2, pays);
             if pays {
                 paid.push((trial, Vec::new(), built));
+            } else {
+                unpaid.push(trial);
             }
             continue;
         }
@@ -866,14 +869,29 @@ fn compiled(
             paid.push((trial, chosen, built));
         }
     }
-    paid.sort_by_key(|(_, _, built)| built.2.bytes);
+    let finished = |state: State, best: Built| -> Result<(Program, Vec<crate::emit::Function>), String> {
+        *forced.borrow_mut() = state.inlined.clone();
+        if std::env::var_os("LLRM_MIR_STAGES").is_some_and(|one| !one.is_empty()) {
+            dumping.set(true);
+            build(&state)?;
+        }
+        Ok((best.0, best.1))
+    };
+    // Fewest bytes first, less work breaking a tie.
+    paid.sort_by(|(_, _, a), (_, _, b)| a.2.bytes.cmp(&b.2.bytes).then(a.2.work.total_cmp(&b.2.work)));
     let mut paid = paid.into_iter();
     let mut state = base;
-    if let Some((trial, sites, built)) = paid.next() {
-        state = state.with(trial, &sites);
-        best = built;
-    }
-    for (trial, sites, _) in paid {
+    let Some((trial, sites, built)) = paid.next() else { return finished(state, best) };
+    state = state.with(trial, &sites);
+    best = built;
+    // A trial that saved nothing alone may save on the code the others made
+    // (QB inspect.c: the loop calls kept, -144 B, only once the hinted and
+    // negative-cost calls are): it is tried once more there.
+    let again: Vec<_> = paid
+        .map(|(trial, sites, _)| (trial, sites))
+        .chain(unpaid.into_iter().map(|trial| (trial, Vec::new())))
+        .collect();
+    for (trial, sites) in again {
         let next = state.with(trial, &sites);
         let built = build(&next)?;
         let pays = keeps(trial, best.2, built.2);
@@ -883,12 +901,7 @@ fn compiled(
             best = built;
         }
     }
-    *forced.borrow_mut() = state.inlined.clone();
-    if std::env::var_os("LLRM_MIR_STAGES").is_some_and(|one| !one.is_empty()) {
-        dumping.set(true);
-        build(&state)?;
-    }
-    Ok((best.0, best.1))
+    finished(state, best)
 }
 
 /// The assembly of the lowered functions, one instruction a line.
