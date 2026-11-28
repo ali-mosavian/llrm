@@ -378,6 +378,17 @@ fn description_of(target: &Target) -> Result<Option<(String, toml::Table)>, Stri
     Ok(Some((path, table)))
 }
 
+/// The description's `predefines` as clang's `-D` words.
+fn predefine_flags(target: &Target) -> Result<Vec<String>, String> {
+    let Some((path, table)) = description_of(target)? else { return Ok(Vec::new()) };
+    let Some(predefines) = table.get("predefines") else { return Ok(Vec::new()) };
+    let words = predefines.as_array().ok_or(format!("{path}: predefines is not a list"))?;
+    words
+        .iter()
+        .map(|word| word.as_str().map(|word| format!("-D{word}")).ok_or(format!("{path}: a predefine is not a string")))
+        .collect()
+}
+
 fn c_abi_of(target: &Target) -> Result<Option<CAbi>, String> {
     let Some((path, table)) = description_of(target)? else { return Ok(None) };
     let c = table.get("c").and_then(toml::Value::as_table).ok_or(format!("{path}: no [c]"))?;
@@ -418,6 +429,7 @@ pub fn targets(text: &str) -> Result<BTreeMap<String, Target>, String> {
 fn finished(target: &mut Target) -> Result<(), String> {
     target.datalayout = expanded(&target.datalayout)?;
     target.c_abi = c_abi_of(target)?;
+    target.clang.extend(predefine_flags(target)?);
     target.clang_datalayout = target.clang_datalayout.take().map(|one| expanded(&one)).transpose()?;
     for word in target.clang.iter_mut().chain(&mut target.llc) {
         *word = with_root(word);
