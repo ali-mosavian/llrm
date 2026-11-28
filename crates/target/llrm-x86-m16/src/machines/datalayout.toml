@@ -9,9 +9,10 @@ llvm_triple = "i386-unknown-unknown-code16"
 llvm_cpu = "i486"
 tti = "X86"
 
-datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16-f64:16-f80:16-n8:16:32-S16"
+datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16"
 
-# A double is aligned 2 as clang's m16 `_Alignof(double)` and Open Watcom's default pack (-zp2) place it, and the natural stack
+# A float and a double are aligned 2 as clang's m16 `_Alignof` and Open Watcom's default pack (-zp2) place them; their preferred
+# alignment stays the pin's 4 and 8. The natural stack
 # alignment is the 2 bytes a real-mode frame keeps: the passes that raise an alloca stop there (`exceedsNaturalStackAlignment`). The
 # clang fork's string names neither; llrm-cc replaces it with this one (targets.toml `clang_datalayout`).
 
