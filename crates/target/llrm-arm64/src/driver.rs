@@ -911,7 +911,7 @@ fn compiled(
     finished(state, best)
 }
 
-/// The assembly of the lowered functions, one instruction a line.
+// The assembly of the lowered functions, one instruction a line.
 thread_local! {
     static GREEDY_FALLBACKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
