@@ -24,3 +24,12 @@ fn a_trial_that_saves_only_on_the_others_code_is_kept_at_os() {
     let count = instructions_at_os(include_str!("data/qb_inspect_os.ll"));
     assert!((500..=845).contains(&count), "{count} instructions: the loop calls were not tried on the others' code");
 }
+
+/// QB refs.c: the refused calls' groups were chosen against the base (four)
+/// and kept so when added to the others' code, where two pay: 2,117
+/// instructions against 2,114 for the trials decided one after another.
+#[test]
+fn the_inlined_groups_are_chosen_on_the_others_code_at_os() {
+    let count = instructions_at_os(include_str!("data/qb_refs_os.ll"));
+    assert!((1500..=2114).contains(&count), "{count} instructions: the inline groups were chosen against the base");
+}

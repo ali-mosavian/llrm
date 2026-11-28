@@ -814,59 +814,58 @@ fn compiled(
     // The trials that pay alone: the trial, the sites it inlines, its price
     // and its build.
     let mut paid: Vec<(Trial, Vec<llrm_transforms::trial::Site>, Built)> = Vec::new();
-    let mut unpaid = Vec::new();
-    for trial in trials {
-        if trial != Trial::Inlined {
-            let built = build(&base.with(trial, &[]))?;
-            let pays = keeps(trial, best.2, built.2);
-            log(name(trial), best.2, built.2, pays);
-            if pays {
-                paid.push((trial, Vec::new(), built));
-            } else {
-                unpaid.push(trial);
-            }
-            continue;
-        }
-        // DEVIATE OS-INLINE-TRIAL: the calls the size guard refused and the
-        // pin's cost accepts, inlined, group by group (the sites that share a
-        // caller or a callee), each group kept where its functions come out
-        // fewer bytes; a mixed verdict takes a third compile of the kept
-        // groups.
+    // DEVIATE OS-INLINE-TRIAL: the calls the size guard refused and the pin's
+    // cost accepts, inlined on the code of `on` (`kept` its build), group by
+    // group (the sites that share a caller or a callee), each group kept where
+    // its functions come out fewer bytes; a mixed verdict takes a third
+    // compile of the kept groups. None where no group is kept.
+    let inlined_on = |on: &State, kept: &Built| -> Result<Option<(Vec<llrm_transforms::trial::Site>, Built)>, String> {
         let sites = notes.refused.clone();
-        let mut kept = crate::trial::bytes_by_function(&best.1);
-        let all = build(&base.with(trial, &sites))?;
+        let mut before = crate::trial::bytes_by_function(&kept.1);
+        let all = build(&on.with(Trial::Inlined, &sites))?;
         let mut other = crate::trial::bytes_by_function(&all.1);
         // A caller neither compile defines was inlined away in both (`clip`
         // into `line`): its sites are priced with the functions that remain.
         for site in &sites {
-            if !kept.contains_key(&site.caller) && !other.contains_key(&site.caller) {
-                kept.insert(site.caller.clone(), 0);
+            if !before.contains_key(&site.caller) && !other.contains_key(&site.caller) {
+                before.insert(site.caller.clone(), 0);
                 other.insert(site.caller.clone(), 0);
             }
         }
-        let verdict = trial::accepted(&sites, &kept, &other);
+        let verdict = trial::accepted(&sites, &before, &other);
         let chosen: Vec<_> =
             sites.iter().zip(&verdict).filter(|(_, keep)| **keep).map(|(site, _)| site.clone()).collect();
-        let built = if chosen.is_empty() {
+        if llrm_support::debug::enabled("trial") {
+            eprintln!("trial inline-refused: {} site(s), {} groups kept", sites.len(), chosen.len());
+        }
+        Ok(if chosen.is_empty() {
             None
         } else if chosen.len() == sites.len() {
-            Some(all)
+            Some((chosen, all))
         } else {
-            Some(build(&base.with(trial, &chosen))?)
+            let built = build(&on.with(Trial::Inlined, &chosen))?;
+            Some((chosen, built))
+        })
+    };
+    let mut unpaid = Vec::new();
+    for trial in trials {
+        let (sites, built) = if trial == Trial::Inlined {
+            match inlined_on(&base, &best)? {
+                Some(one) => one,
+                None => {
+                    unpaid.push(trial);
+                    continue;
+                }
+            }
+        } else {
+            (Vec::new(), build(&base.with(trial, &[]))?)
         };
-        let pays = built.as_ref().is_some_and(|built| keeps(trial, best.2, built.2));
-        if llrm_support::debug::enabled("trial") {
-            eprintln!(
-                "trial inline-refused: {} site(s), {} groups kept: {:?} -> {:?}: {}",
-                sites.len(),
-                chosen.len(),
-                best.2,
-                built.as_ref().map(|b| b.2),
-                if pays { "kept" } else { "put back" }
-            );
-        }
-        if let Some(built) = built.filter(|_| pays) {
-            paid.push((trial, chosen, built));
+        let pays = keeps(trial, best.2, built.2);
+        log(name(trial), best.2, built.2, pays);
+        if pays {
+            paid.push((trial, sites, built));
+        } else {
+            unpaid.push(trial);
         }
     }
     let finished = |state: State, best: Built| -> Result<(Program, Vec<crate::emit::Function>), String> {
@@ -892,8 +891,16 @@ fn compiled(
         .chain(unpaid.into_iter().map(|trial| (trial, Vec::new())))
         .collect();
     for (trial, sites) in again {
-        let next = state.with(trial, &sites);
-        let built = build(&next)?;
+        // The groups to inline are decided again on the code so far
+        // (QB refs.c: four groups against the base, two on the others').
+        let (next, built) = if trial == Trial::Inlined {
+            let Some((sites, built)) = inlined_on(&state, &best)? else { continue };
+            (state.with(trial, &sites), built)
+        } else {
+            let next = state.with(trial, &sites);
+            let built = build(&next)?;
+            (next, built)
+        };
         let pays = keeps(trial, best.2, built.2);
         log(&format!("{} with the others", name(trial)), best.2, built.2, pays);
         if pays {
