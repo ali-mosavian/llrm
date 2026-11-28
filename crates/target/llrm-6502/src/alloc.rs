@@ -213,6 +213,16 @@ pub fn keep_saves_inline(name: &str) {
     INLINE_SAVES.with(|set| set.borrow_mut().insert(name.to_owned()));
 }
 
+/// The functions [`keep_saves_inline`] named so far.
+pub fn inline_saves() -> std::collections::HashSet<String> {
+    INLINE_SAVES.with(|set| set.borrow().clone())
+}
+
+/// The choices [`keep_saves_inline`] made, as [`inline_saves`] read them.
+pub fn set_inline_saves(saves: std::collections::HashSet<String>) {
+    INLINE_SAVES.with(|set| *set.borrow_mut() = saves);
+}
+
 /// Forget the choices [`keep_saves_inline`] made (a new module).
 pub fn forget_inline_saves() {
     INLINE_SAVES.with(|set| set.borrow_mut().clear());

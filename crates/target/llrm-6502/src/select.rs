@@ -179,6 +179,11 @@ thread_local! {
     /// The text of a function, and what it was before the transfer of known
     /// constants; where those differ.
     static PLAINS: std::cell::RefCell<HashMap<String, String>> = std::cell::RefCell::new(HashMap::default());
+    /// The texts of each module [`module_text`] wrote, by its parts, with the
+    /// functions it left saving inline.
+    static MODULE_TEXTS: std::cell::RefCell<Option<HashMap<Vec<TextKey>, ModuleText>>> =
+        const { std::cell::RefCell::new(None) };
+    static MODULE_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static TEXT_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static TEXT_COMPILES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
@@ -192,6 +197,7 @@ pub struct TextCache(alloc::AllocationCache);
 impl TextCache {
     pub fn new() -> TextCache {
         TEXTS.with(|texts| *texts.borrow_mut() = Some(HashMap::default()));
+        MODULE_TEXTS.with(|texts| *texts.borrow_mut() = Some(HashMap::default()));
         PLAINS.with(|plains| plains.borrow_mut().clear());
         TextCache(alloc::AllocationCache::new())
     }
@@ -205,7 +211,11 @@ impl Default for TextCache {
 
 impl Drop for TextCache {
     fn drop(&mut self) {
+        if std::env::var_os("LLRM_DEBUG_TRIAL").is_some() {
+            eprintln!("trial texts: {} written, {} found", text_compiles(), text_hits());
+        }
         TEXTS.with(|texts| *texts.borrow_mut() = None);
+        MODULE_TEXTS.with(|texts| *texts.borrow_mut() = None);
         PLAINS.with(|plains| plains.borrow_mut().clear());
     }
 }
@@ -214,6 +224,12 @@ impl Drop for TextCache {
 /// in the cache): what a test counts instead of seconds.
 pub fn text_compiles() -> usize {
     TEXT_COMPILES.with(std::cell::Cell::get)
+}
+
+/// How many times this thread's [`module_text`] wrote a module (not found in
+/// the cache).
+pub fn module_writes() -> usize {
+    MODULE_WRITES.with(std::cell::Cell::get)
 }
 
 /// How many times this thread's [`function_text`] found its text in the cache.
@@ -313,7 +329,38 @@ pub fn plain_pieces(pieces: &[String]) -> Vec<String> {
 /// than that; otherwise each saves its cells inline. Break-even: `k` users of
 /// `n = 3` cells (9 bytes each) pay from 4 users; one user of 8 cells (39
 /// bytes) pays alone.
+type ModuleText = (Vec<String>, std::collections::HashSet<String>);
+
 pub fn module_text(
+    module: &Module,
+    parts: &[(&str, &Selection)],
+) -> Result<Vec<String>, String> {
+    alloc::forget_inline_saves();
+    // a trial prices the module it may keep, and the driver then writes the
+    // kept one again: the same parts under the same choices write the same
+    // texts and leave the same functions saving inline
+    let key: Vec<TextKey> = parts.iter().map(|(name, selection)| TextKey::of(module, name, selection)).collect();
+    if let Some((texts, saves)) =
+        MODULE_TEXTS.with(|memo| memo.borrow().as_ref().and_then(|map| map.get(&key).cloned()))
+    {
+        if llrm_support::env_flag!("LLRM_6502_VERIFY_TEXT_CACHE") {
+            assert_eq!(texts, module_text_uncached(module, parts)?, "a cached module text differs");
+        }
+        alloc::set_inline_saves(saves);
+        return Ok(texts);
+    }
+    MODULE_WRITES.with(|count| count.set(count.get() + 1));
+    let texts = module_text_uncached(module, parts)?;
+    let saves = alloc::inline_saves();
+    MODULE_TEXTS.with(|memo| {
+        if let Some(map) = memo.borrow_mut().as_mut() {
+            map.insert(key, (texts.clone(), saves));
+        }
+    });
+    Ok(texts)
+}
+
+fn module_text_uncached(
     module: &Module,
     parts: &[(&str, &Selection)],
 ) -> Result<Vec<String>, String> {

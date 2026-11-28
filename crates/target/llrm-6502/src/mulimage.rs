@@ -38,7 +38,28 @@ fn routine_code(routine: &str) -> &'static str {
 
 /// Bytes the runtime label `routine` adds to an image: its own code, up to the
 /// next label.
+static ROUTINE_PRICINGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many times a runtime label was priced from the text (not remembered):
+/// what a test counts instead of seconds.
+pub fn routine_pricings() -> usize {
+    ROUTINE_PRICINGS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn label_bytes(routine: &str) -> u32 {
+    // the runtime text is fixed: each label is priced once a process
+    static PRICED: std::sync::Mutex<std::collections::BTreeMap<String, u32>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
+    if let Some(&bytes) = PRICED.lock().unwrap().get(routine) {
+        return bytes;
+    }
+    ROUTINE_PRICINGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let bytes = label_bytes_uncached(routine);
+    PRICED.lock().unwrap().insert(routine.to_owned(), bytes);
+    bytes
+}
+
+fn label_bytes_uncached(routine: &str) -> u32 {
     // the routine's macros are defined elsewhere in the file
     let mut macros = String::new();
     let mut inside = false;
