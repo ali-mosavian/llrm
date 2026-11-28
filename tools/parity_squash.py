@@ -47,6 +47,7 @@ TEST_PY = re.compile(r"^-\s*def (test_\w+)")
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import clangtree  # noqa: E402
 from stages import PREFIX, stage, summary as stage_summary  # noqa: E402
 import pidfile  # noqa: E402
 
@@ -71,6 +72,13 @@ def with_pinned_clang(env: dict[str, str], root: Path, by_sha: Path | None = Non
     lines = (root / "toolchain/clang/pin").read_text().splitlines() if (root / "toolchain/clang/pin").exists() else []
     if len(lines) > 1 and (clang := by_sha / lines[1].split()[0] / "bin/clang").exists():
         env["LLRM_CLANG_M16"] = str(clang)
+    # m68k-linux needs the patched clang for gcc's layout; llrm-cc refuses those rows without it.
+    if len(lines) > 2:
+        m68k = clangtree.clang("m68k", root, env)
+        if m68k.exists():
+            env["LLRM_CLANG_M68K"] = str(m68k)
+        else:
+            print(f"runner: no m68k clang tree at {m68k.parent.parent} (toolchain/clangbuild.sh m68k builds it): m68k compiles refuse")
 
 
 RATE_LIMITED = ("API rate limit exceeded", "rate limit exceeded")
