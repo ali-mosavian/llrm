@@ -7,7 +7,7 @@ use crate::datalayout::DataLayout;
 use crate::facts::{Fact, Facts};
 use crate::hash::HashMap;
 use crate::module::{Function, GlobalKind, GlobalValue, InstId, Module, Operand, ValueDef};
-use crate::opcode::{Attribute, BinaryOp, Opcode};
+use crate::opcode::{AtomicKind, AtomicOrdering, Attribute, BinaryOp, Opcode};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Effects {
@@ -607,6 +607,16 @@ pub fn of(
         Opcode::Load { .. } | Opcode::Store { .. } => Effects::ANY,
         // `VAArgInst` reads the list and writes it back advanced.
         Opcode::VaArg => Effects::ANY,
+        // `mayReadFromMemory` and `mayWriteToMemory` (Instruction.cpp:1137,
+        // :1157): only an unordered load or store is a plain access.
+        Opcode::Atomic(info) => {
+            let unordered = !info.volatile && info.ordering == AtomicOrdering::Unordered;
+            match info.kind {
+                AtomicKind::Load if unordered => Effects { reads: true, writes: false },
+                AtomicKind::Store if unordered => Effects { reads: false, writes: true },
+                _ => Effects::ANY,
+            }
+        }
         Opcode::Call(info) | Opcode::Invoke(info) => {
             let callee = callee(context, function, inst).and_then(|one| callees.get(&one)).map(|one| one.effects);
             let at_site = stated(&info.attrs);
