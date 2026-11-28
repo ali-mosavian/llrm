@@ -268,8 +268,9 @@ thread_jumps_at_o1 = true
 whole_program = true
 
 # m68k Linux: -S is gas text, -c an ELF32 relocatable with .text and the data sections; no link line yet.
-# Needs the patched clang for gcc's layout (every type at most 2-byte aligned): tools/build-clang-m68k.sh, then
-# LLRM_CLANG_M68K=<its path>. The pin's clang, the fallback, lays long long and double members out at 8.
+# Needs the patched clang for gcc's layout (every type at most 2-byte aligned): toolchain/clangbuild.sh m68k, then
+# LLRM_CLANG_M68K=<its path> (the runner and tools/llrmbin.py find the tree). Without it llrm-cc refuses these rows: the pin's
+# clang lays long long and double members out at 8.
 # The pin's clang gives the target a 64-bit long double (`[c]` of the description).
 [m68k-68000]
 description = "m68k"

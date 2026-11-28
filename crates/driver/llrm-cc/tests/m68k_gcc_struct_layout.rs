@@ -4,7 +4,7 @@
 //! the program read as 88 bytes, so QB's editor saw a file's time as garbage
 //! (editor_saves_each_changed_module). The numbers are m68k-linux-gnu-gcc 15's
 //! (Debian glibc). Needs the patched clang (`LLRM_CLANG_M68K`,
-//! tools/build-clang-m68k.sh) and the m68k glibc headers.
+//! toolchain/clangbuild.sh m68k) and the m68k glibc headers.
 
 use std::path::Path;
 use std::process::Command;
@@ -46,12 +46,7 @@ int x;
 
 #[test]
 fn glibc_structs_are_laid_out_as_m68k_gcc_lays_them() {
-    // as the m16 rows: without the patched clang llrm-cc falls back to the pin's
-    // (8-aligned `double`) and nothing else breaks
-    if std::env::var_os("LLRM_CLANG_M68K").is_none() {
-        eprintln!("skipped: LLRM_CLANG_M68K names no patched clang (tools/build-clang-m68k.sh)");
-        return;
-    }
+    // without LLRM_CLANG_M68K llrm-cc refuses, naming it: red, never skipped
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m68kgcclayout-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -66,4 +61,25 @@ fn glibc_structs_are_laid_out_as_m68k_gcc_lays_them() {
             .unwrap();
         assert!(run.status.success(), "m68k-{cpu}: {}", String::from_utf8_lossy(&run.stderr));
     }
+}
+
+/// Without the patched clang llrm-cc fell back to the pin's and compiled
+/// m68k with 8-byte `double` members: a silent miscompile of every struct
+/// glibc shares. It refuses, naming the variable and the build.
+#[test]
+fn without_the_patched_clang_m68k_refuses_naming_it() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m68knoclang-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("f.c"), "int x;\n").unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
+        .env("LLRM_CC_TARGET", "m68k-68020")
+        .env_remove("LLRM_CLANG_M68K")
+        .args(["-O0", "-S", "-o"])
+        .arg(dir.join("f.s"))
+        .arg(dir.join("f.c"))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stderr);
+    assert!(!run.status.success(), "compiled without the patched clang");
+    assert!(said.contains("LLRM_CLANG_M68K") && said.contains("toolchain/clangbuild.sh"), "{said}");
 }
