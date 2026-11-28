@@ -72,6 +72,7 @@ run = ["qemu-aarch64"]
 description = "x86-m16"
 triple = "i386-unknown-unknown-code16"
 datalayout = "{datalayout:x86-m16}-ni:2:3"
+clang_datalayout = "e-P1-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
 clang_env = "LLRM_CLANG_M16"
 clang = [
   "-target", "i386-unknown-unknown-code16", "-march=i486", "-ffreestanding", "-fpack-struct=1", "-mms-bitfields", "-fno-pic", "-fomit-frame-pointer",
@@ -93,6 +94,7 @@ pre_at_o1 = true
 description = "x86-m16"
 triple = "i386-unknown-unknown-code16"
 datalayout = "{datalayout:x86-m16}-ni:2:3"
+clang_datalayout = "e-P1-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
 clang_env = "LLRM_CLANG_M16"
 clang = [
   "-target", "i386-unknown-unknown-code16", "-march=i486", "-ffreestanding", "-fpack-struct=1", "-mms-bitfields", "-fno-pic", "-fomit-frame-pointer",
@@ -111,6 +113,7 @@ pre_at_o1 = true
 description = "x86-m16"
 triple = "i386-unknown-unknown-code16"
 datalayout = "{datalayout:x86-m16}-ni:2:3"
+clang_datalayout = "e-P1-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
 clang_env = "LLRM_CLANG_M16"
 clang = [
   "-target", "i386-unknown-unknown-code16", "-march=i486", "-ffreestanding", "-fpack-struct=1", "-mms-bitfields", "-fno-pic", "-fomit-frame-pointer",
@@ -132,6 +135,7 @@ description = "x86-m16"
 long_double_bytes = 8
 triple = "i386-unknown-unknown-code16"
 datalayout = "{datalayout:x86-m16}-ni:2:3"
+clang_datalayout = "e-P1-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
 clang_env = "LLRM_CLANG_M16"
 clang = [
   "-target", "i386-unknown-unknown-code16", "-march=i486", "-fhosted", "-fpack-struct=1", "-mms-bitfields", "-fno-pic", "-fomit-frame-pointer",

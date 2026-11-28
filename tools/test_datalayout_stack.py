@@ -59,6 +59,7 @@ def test_every_target_crate_calls_the_shared_stack_check():
     assert UNCHECKED & (set(crates) - missing) == set(), f"remove from UNCHECKED: {sorted(UNCHECKED & (set(crates) - missing))}"
 
 
-def test_m16_follows_the_pin_and_names_no_s():
+def test_m16_states_the_two_bytes_its_frames_keep():
+    """m16 named no S to follow the clang fork's string; with none the passes raised a local past the frame's 2 bytes (oversight, 11-28)."""
     path = ROOT / "crates/target/llrm-x86-m16/src/machines/datalayout.toml"
-    assert stack_bytes(path) is None and unstated(path)
+    assert stack_bytes(path) == 2 and unstated(path) is None
