@@ -12,9 +12,9 @@
 //! must cost at most a basic instruction to make (`getIntImmCost`).
 //!
 //! # Runs
-//! In `cgpaddr`'s run, before addresses are sunk, for a target that keeps its
-//! `indirectbr` (the pin expands the others in `addIRPasses`, before
-//! CodeGenPrepare).
+//! In `cgpaddr`'s run, before addresses are sunk. A target that expands its
+//! `indirectbr` has done so before (`IndirectBrExpand`, as the pin's
+//! `addIRPasses`).
 //!
 //! # Example
 //! A computed-goto dispatch: the handlers read the operand after the opcode.
@@ -155,9 +155,6 @@ pub fn geps_unmerged(
     tti: &dyn Tti,
     function: &mut Function,
 ) -> bool {
-    if tti.expands_indirect_br() {
-        return false;
-    }
     let geps: Vec<(BlockId, InstId)> = function
         .walk()
         .filter(|&(block, inst)| {

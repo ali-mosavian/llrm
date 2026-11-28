@@ -1976,6 +1976,12 @@ pub fn recorded(
     // again after each edit, as gcc's passes after IPA read the modref
     // summaries it made there.
     manager.freeze::<Summaries>();
+    // The pin's `IndirectBrExpandPass`, first of the target's `addIRPasses`
+    // (WebAssemblyTargetMachine.cpp#L329): LSR and CodeGenPrepare see the
+    // switch, not the `indirectbr`.
+    if program.target.tti().is_some_and(|tti| tti.expands_indirect_br()) {
+        manager.add_module(crate::indirectbrexpand::IndirectBrExpand);
+    }
     // `AArch64PassConfig::addIRPasses`, after AtomicExpand and before LSR.
     if applied.options.atomic_cfg_tidy && applied.options.simplifycfg {
         manager.add(simplifycfg::SimplifyCfg { options: simplifycfg::Options::ATOMIC_TIDY });
@@ -2153,10 +2159,6 @@ pub fn recorded(
     }
     if applied.options.stored_homes {
         manager.add_module(crate::homes::Homes);
-    }
-    // `addIRPasses`: the last IR pass, as the pin's `IndirectBrExpandPass`.
-    if program.target.tti().is_some_and(|tti| tti.expands_indirect_br()) {
-        manager.add_module(crate::indirectbrexpand::IndirectBrExpand);
     }
     let done = manager.run(program);
     if llrm_support::env_flag!("LLRM_CHECK_CAPTURES_MODULE") {

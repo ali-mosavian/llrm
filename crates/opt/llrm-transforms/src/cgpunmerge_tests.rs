@@ -203,10 +203,56 @@ fn an_offset_dear_to_make_is_left_alone() {
     assert!(!changed, "{text}");
 }
 
-/// The pin expands an `indirectbr` to a switch before CodeGenPrepare; ours
-/// runs the expansion last, so the step must not see it.
+/// A target that runs `geps_unmerged` and expands its `indirectbr`.
+struct Expanding;
+
+impl llrm_mir::target::Machine for Expanding {
+    fn foreign_span(&self, selectors: (i64, i64), offsets: (i64, i64), width: i64) -> Option<(i64, i64)> {
+        llrm_mir::target::Neutral.foreign_span(selectors, offsets, width)
+    }
+
+    fn spaces(&self) -> llrm_mir::spaces::Spaces {
+        llrm_mir::target::Neutral.spaces()
+    }
+
+    fn costs(&self) -> llrm_mir::target::OperationCosts {
+        llrm_mir::target::Neutral.costs()
+    }
+
+    fn registers(&self) -> i64 {
+        llrm_mir::target::Neutral.registers()
+    }
+
+    fn call_registers(&self) -> i64 {
+        llrm_mir::target::Neutral.call_registers()
+    }
+
+    fn address_forms(&self) -> Vec<llrm_mir::target::AddressForm> {
+        llrm_mir::target::Neutral.address_forms()
+    }
+
+    fn tti(&self) -> Option<std::rc::Rc<dyn llrm_mir::tti::Tti>> {
+        Some(std::rc::Rc::new(Shaped { expands: true }))
+    }
+}
+
+/// The pin expands an `indirectbr` to a switch first of the target's
+/// `addIRPasses`, before LSR and CodeGenPrepare; ours expanded it last, so
+/// `cgpaddr` saw the `indirectbr` of wasm, z80 and the 6502.
 #[test]
-fn a_target_that_expands_its_indirectbr_is_left_alone() {
-    let (text, changed) = run(&dispatch(INDIRECT, SKIP), true);
-    assert!(!changed, "{text}");
+fn a_target_that_expands_its_indirectbr_does_so_before_lsr_and_codegenprepare() {
+    let mut module = parsed(&dispatch(INDIRECT, SKIP));
+    let stages = llrm_mir::program::Program::lend(&mut module, std::rc::Rc::new(Expanding), |program| {
+        program.exports.entries.insert("f".to_owned());
+        crate::pipeline::recorded(program, &crate::pipeline::Applied::default())
+    })
+    .and_then(|done| done)
+    .unwrap();
+    let passes: Vec<&str> = stages.iter().map(|stage| stage.pass).collect();
+    let expanded = passes.iter().position(|&pass| pass == "indirectbr-expand").expect("expanded");
+    assert!(
+        !passes[..expanded].iter().any(|&pass| matches!(pass, "lsr" | "cgpaddr")),
+        "{passes:?}"
+    );
+    assert!(expanded + 1 < passes.len(), "nothing ran after the expansion: {passes:?}");
 }
