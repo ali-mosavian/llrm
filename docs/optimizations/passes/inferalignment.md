@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/inferalignment.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/inferalignment.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/inferalignment.rs sha256:c9c4859966c6f70d73369512e883c7f7849ff18cae7977cf3948a4bcd7396bd5 -->
+<!-- src: crates/opt/llrm-transforms/src/inferalignment.rs sha256:1b0ffe5e47a4debabee735f6860f1a0e828eb658abbbd9619322924cc599c513 -->
 
 # inferalignment
 
@@ -9,13 +9,13 @@ known to have, as LLVM's `InferAlignment`.
 ## How it works
 A translation of
 [`InferAlignment.cpp`](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/Scalar/InferAlignment.cpp)
-at d1106deb71cc. A first walk raises an alloca to the preferred alignment
-of what a load or store through it accesses (`tryEnforceAlignment`). A
-second walk, down the dominator tree, gives each load, store and
-`memcpy`/`memmove`/`memset` pointer argument the alignment the low zero bits
-of the pointer prove (`computeKnownBits`), or that another access to the
-same base pointer higher in the tree proved. `ptrtoint p & mask` and
-`trunc (ptrtoint p)` fold to what that alignment decides.
+at d1106deb71cc. A first walk raises an alloca or a global variable to the
+preferred alignment of what a load or store through it accesses
+(`tryEnforceAlignment`). A second walk, down the dominator tree, gives each
+load, store and `memcpy`/`memmove`/`memset` pointer argument the alignment
+the low zero bits of the pointer prove (`computeKnownBits`), or that another
+access to the same base pointer higher in the tree proved. `ptrtoint p &
+mask` and `trunc (ptrtoint p)` fold to what that alignment decides.
 
 ## Example
 ```text
@@ -24,10 +24,6 @@ same base pointer higher in the tree proved. `ptrtoint p & mask` and
                    i32 100, i1 0)                        ptr align 4 @a, i32 100, i1 0)
 ```
 with `@a` and `@b` `align 4`: the backend then copies in dwords.
-
-DEVIATE 1: `tryEnforceAlignment` does not raise the alignment of a global
-variable (it returns the global's own): a function pass cannot reach the
-module's globals. Exit: a module-level step before the function passes.
 
 DEVIATE 2: `masked.load`/`masked.store` are not looked at (MIR has no
 vectors), nor are atomic memory operations (MIR has none).
