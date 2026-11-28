@@ -573,13 +573,6 @@ pub(crate) fn vector_divide_by_constant_cost(
 }
 
 impl Tti for AArch64 {
-    /// DEVIATE OS-TRIAL-CLOCK-CAP (owner arm64, exit 2026-12-21): the -Os
-    /// unrotated trial keeps a smaller object that costs at most 1% of the
-    /// laid-out work (the strict rule put back fib's 12 B for 0.3%).
-    fn os_trial_clock_cap_percent(&self) -> Option<i64> {
-        Some(1)
-    }
-
     /// DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32-b, exit 2026-12-12): see
     /// `Tuning::late_memcpyopt_at_size`. QB arm64 Os -116 B (dialog -92), no
     /// file worse.
@@ -761,13 +754,6 @@ impl Tti for AArch64 {
 
     fn rotation_hot_at_size(&self) -> bool {
         true
-    }
-
-    /// Bytes first at -Os: the hot rotation is kept only where the object does
-    /// not grow (the ruling for -Os; x86-m64 the same). It added 4 B a loop:
-    /// QB suggest.c +64 B for -12% modelled work, on a module over gcc's bytes.
-    fn rotation_hot_bytes_per_loop(&self) -> i64 {
-        0
     }
 
     /// The inliner counts a callee's growth in cost units, one per instruction,

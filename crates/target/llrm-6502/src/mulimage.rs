@@ -112,7 +112,7 @@ pub fn expand_when_unshared(
         again.push((at, other));
     }
     // a call that stays keeps the routine linked: the expansions then only
-    // add bytes, which at size the share rule below may still take
+    // add bytes, which at size the module's bytes decide below
     if left != 0 && !at_size {
         return Ok(());
     }
@@ -125,9 +125,11 @@ pub fn expand_when_unshared(
         growth += bytes(&names[*at], other)? - bytes(&names[*at], &selections[*at])?;
     }
     let net = growth - if left == 0 { i64::from(library_bytes("__mulsi3")) } else { 0 };
-    let pays = net < 0
-        || (at_size && expansion_pays_by_share(module, names, selections, &again, request)?)
-        || (!at_size && request.level != Level::O1 && removed * CALL_CLOCKS >= CLOCKS_PER_BYTE * net);
+    let pays = if at_size {
+        expansion_chosen_at_size(module, names, selections, &again, request)?
+    } else {
+        net < 0 || (request.level != Level::O1 && removed * CALL_CLOCKS >= CLOCKS_PER_BYTE * net)
+    };
     if pays {
         for (at, other) in again {
             selections[at] = other;
@@ -136,20 +138,14 @@ pub fn expand_when_unshared(
     Ok(())
 }
 
-/// Whether, at size, the module with `again` expanded takes the growth in bytes
-/// for the clocks it saves: the share of its clocks saved is at least
-/// `[share.size] mul_expand` times the share of its bytes added, and the
-/// expansion removes at least `mul_expand_floor` percent of its clocks, both
-/// read from the module as written, the routines linked counted. A tie in bytes
-/// pays (a module the expansion does not grow).
+/// Whether, at size, the module with `again` expanded is kept: the shared -Os
+/// choice (`trial::chooses_at_size`) on the module's bytes, the routines linked
+/// counted, and its clocks breaking a tie.
 ///
-/// DEVIATE 6502-MUL-IMAGE (owner llrm-target-6502, exit 2026-12-12): the pin
-/// decides each multiply alone, so the clocks are never traded for bytes;
-/// here a module takes them by the rule it takes the speed multiply and
-/// divide by (`select::fast_multiply_pays_at_size`). copy_runs and
-/// mul_constants -Os ran the constant multiplies as calls, 1.4x llvm-mos's
-/// clocks.
-fn expansion_pays_by_share(
+/// DEVIATE 6502-MUL-IMAGE (owner x87-cordic-2, exit 2026-12-31): the pin
+/// decides each multiply alone; here the module decides, as a call stays linked
+/// for any multiply left.
+fn expansion_chosen_at_size(
     module: &llrm_mir::module::Module,
     names: &[String],
     selections: &[Selection],
@@ -170,19 +166,7 @@ fn expansion_pays_by_share(
     let (before, after) = (clocks(&current)?, clocks(&expanded)?);
     let (kept, tried) =
         (module_bytes(module, names, &current, request)?, module_bytes(module, names, &expanded, request)?);
-    let saved = before.saturating_sub(after);
-    if tried - kept > 0
-        && u128::from(saved) * 100
-            < u128::from(crate::routines::size_share_percent("mul_expand_floor")) * u128::from(before)
-    {
-        return Ok(false);
-    }
-    Ok(pays_by_share_at(
-        crate::routines::size_share_percent("mul_expand"),
-        (saved, tried - kept),
-        before,
-        kept.max(1) as u64,
-    ))
+    Ok(llrm_transforms::trial::chooses_at_size(tried - kept, Some(before as f64 - after as f64)))
 }
 
 /// The `mos_rt.s` routines the functions' text calls, each once.

@@ -278,3 +278,15 @@ fn the_pair_of_inlines_and_unrolls_is_priced_after_every_inline_is_kept() {
         text.lines().filter(|line| branch.iter().any(|op| line.trim().starts_with(&format!("{op} ")))).count();
     assert_eq!(branches, 0, "a loop is left:\n{text}");
 }
+
+/// -Os: fewer bytes win whatever the clocks, a tie in bytes goes to fewer
+/// clocks and a full tie to the pass's own result (ruling of 2026-11-28,
+/// `trial::chooses_at_size`). A full tie kept the trial.
+#[test]
+fn at_os_bytes_decide_and_clocks_break_a_tie() {
+    use llrm_6502::driver::trial_pays;
+    assert!(trial_pays(Level::Os, -1_000_000, -1, 1), "1 B smaller put back");
+    assert!(trial_pays(Level::Os, 5, 0, 1), "as small and faster put back");
+    assert!(!trial_pays(Level::Os, -5, 0, 1), "as small and slower kept");
+    assert!(!trial_pays(Level::Os, 0, 0, 1), "a full tie replaced the pass's result");
+}

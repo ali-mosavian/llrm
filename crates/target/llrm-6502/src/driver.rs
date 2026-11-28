@@ -1224,8 +1224,9 @@ fn speed_growth_bound(functions: usize) -> i64 {
 }
 
 /// Whether a trial that saved `saved` clocks for `added` bytes in `functions`
-/// functions is kept. -Os and -O1: bytes first (user ruling 2026-11-14), so one
-/// that adds none, and saves no fewer clocks, or one that removes some. -O2 and
+/// functions is kept. -O1: bytes first (user ruling 2026-11-14), so one that
+/// adds none and saves no fewer clocks, or one that removes some. -Os: the
+/// shared choice (`trial::chooses_at_size`). -O2 and
 /// -O3: one that adds bytes is kept too where the clocks it saves repay them at
 /// the judge's rate (`keeps_at_o1`, the rule of every target's priced trial)
 /// and it stays under the pin's size bound.
@@ -1245,7 +1246,7 @@ pub fn trial_pays(
             added <= speed_growth_bound(functions)
                 && llrm_transforms::loopunrollpass::trial::keeps_at_o1(saved, added, TRIAL_MILLICLOCKS_PER_BYTE)
         }
-        _ => added < 0 || (added == 0 && saved >= 0),
+        _ => llrm_transforms::trial::chooses_at_size(added, Some(saved as f64)),
     }
 }
 

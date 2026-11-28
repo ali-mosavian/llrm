@@ -262,7 +262,7 @@ fn lowered(
     let flat = |kept: &Kept| -> Vec<Item> { kept.items.iter().flat_map(|(_, items)| items.iter().cloned()).collect() };
     // DEVIATE OS-INLINE-TRIAL-CLOCKS (`Tti::opt_size_inline_finished_trial`):
     // the calls the -Os size bound alone refused, inlined in a second
-    // compile, kept where the finished code is faster within the bytes ceiling
+    // compile, kept by the -Os choice: fewer bytes, a tie broken by the clocks
     // (`trial::keeps_within_headroom`). A module with no such call is compiled
     // once. DEVIATE INLINEHINT-GROWTH-TRIAL (gcc `ipa-inline.cc`
     // `want_inline_small_function_p` over `estimate_edge_growth`;

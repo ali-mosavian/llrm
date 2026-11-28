@@ -620,9 +620,7 @@ fn compiled(
     #[derive(Default)]
     struct Notes {
         left: Vec<String>,
-        left_loops: usize,
         rotated: Vec<String>,
-        loops: usize,
         merged: usize,
         hinted: bool,
         negative: bool,
@@ -659,8 +657,8 @@ fn compiled(
         }
         if asked.is_some() || notes.divides || hint_trial || inline_trial {
             use llrm_transforms::trial;
-            (notes.left, notes.left_loops) = trial::take_left();
-            (notes.rotated, notes.loops) = (trial::take_rotated(), trial::rotated_loops());
+            notes.left = trial::take_left().0;
+            notes.rotated = trial::take_rotated();
             notes.merged = crate::trial::take_merged();
             notes.hinted = !trial::take_hint_yields().is_empty();
             notes.negative = !trial::take_negative_yields().is_empty();
@@ -694,10 +692,6 @@ fn compiled(
         return Ok((program, lowered));
     }
     let hot = asked.unwrap_or(false);
-    let rotation_cap = crate::tti::AArch64::of_cpu(platform.cpu())
-        .and_then(|tti| llrm_mir::tti::Tti::os_trial_clock_cap_percent(&tti));
-    let rotation_bytes = crate::tti::AArch64::of_cpu(platform.cpu())
-        .map_or(0, |tti| llrm_mir::tti::Tti::rotation_hot_bytes_per_loop(&tti));
     use llrm_transforms::trial;
     let _ = (
         trial::take_left(),
@@ -708,7 +702,6 @@ fn compiled(
         trial::take_loop_yields(),
         trial::take_refused(),
     );
-    trial::clear_rotated_loops();
     // Only the compile that is kept writes the stages, where it is made again.
     dumping.set(false);
     let mut best = once((false, false, false, false, 0))?;
@@ -728,7 +721,6 @@ fn compiled(
                    what: &str,
                    pays: &dyn Fn(crate::trial::Price, crate::trial::Price) -> bool|
      -> Result<bool, String> {
-        trial::clear_rotated_loops();
         let other_built = once(other)?;
         let (kept, now) = (best.2, other_built.2);
         let keeps = pays(kept, now);
@@ -742,20 +734,20 @@ fn compiled(
     };
     if !notes.rotated.is_empty()
         && try_one(&mut best, (true, false, false, false, 0), "unrotated", &|kept, now| {
-            crate::trial::keeps_unrotated(kept, now, hot, notes.loops, rotation_cap, rotation_bytes)
+            crate::trial::keeps_unrotated(kept, now)
         })?
     {
         state.0 = true;
     }
     if notes.merged > 0 {
         state.2 = try_one(&mut best, (state.0, state.1, true, false, 0), "unmerged", &|kept, now| {
-            crate::trial::keeps_unmerged(kept, now, notes.merged)
+            crate::trial::keeps_unmerged(kept, now)
         })?;
     }
     if notes.hinted
         && hint_trial
         && try_one(&mut best, (state.0, state.1, state.2, false, 1), "keep-hinted-calls", &|kept, now| {
-            crate::trial::keeps_unhinted(kept, now, rotation_cap)
+            crate::trial::keeps_unhinted(kept, now)
         })?
     {
         state.3 = 1;
@@ -763,7 +755,7 @@ fn compiled(
     if notes.negative
         && hint_trial
         && try_one(&mut best, (state.0, state.1, state.2, false, 2), "keep-negative-calls", &|kept, now| {
-            crate::trial::keeps_unhinted(kept, now, rotation_cap)
+            crate::trial::keeps_unhinted(kept, now)
         })?
     {
         state.3 = 2;
@@ -771,7 +763,7 @@ fn compiled(
     if notes.looped
         && hint_trial
         && try_one(&mut best, (state.0, state.1, state.2, false, state.3 | 4), "keep-loop-calls", &|kept, now| {
-            crate::trial::keeps_unhinted(kept, now, rotation_cap)
+            crate::trial::keeps_unhinted(kept, now)
         })?
     {
         state.3 |= 4;
@@ -785,7 +777,6 @@ fn compiled(
         let sites = notes.refused.clone();
         let kept = crate::trial::bytes_by_function(&best.1);
         *forced.borrow_mut() = sites.clone();
-        trial::clear_rotated_loops();
         let all = once((state.0, state.1, state.2, false, state.3))?;
         let mut other = crate::trial::bytes_by_function(&all.1);
         // A caller neither compile defines was inlined away in both (`clip`
@@ -806,10 +797,9 @@ fn compiled(
             Some(all)
         } else {
             *forced.borrow_mut() = chosen;
-            trial::clear_rotated_loops();
             Some(once((state.0, state.1, state.2, false, state.3))?)
         };
-        let keeps = built.as_ref().is_some_and(|built| crate::trial::keeps_inlined(best.2, built.2, rotation_cap));
+        let keeps = built.as_ref().is_some_and(|built| crate::trial::keeps_inlined(best.2, built.2));
         if llrm_support::debug::enabled("trial") {
             eprintln!(
                 "trial inline-refused: {} site(s), {} groups kept: {:?} -> {:?}: {}",
@@ -832,7 +822,7 @@ fn compiled(
     if hot
         && !notes.left.is_empty()
         && try_one(&mut best, (state.0, true, state.2, false, state.3), "rotation-hot", &|kept, now| {
-            crate::trial::keeps_rotated(kept, now, notes.left_loops, rotation_bytes)
+            crate::trial::keeps_rotated(kept, now)
         })?
     {
         state.1 = true;
@@ -840,7 +830,7 @@ fn compiled(
     let mut divided = false;
     if notes.divides {
         divided = try_one(&mut best, (state.0, state.1, state.2, true, state.3), "divides", &|kept, now| {
-            !crate::trial::expansion_pays(kept, now)
+            crate::trial::keeps_divided(kept, now)
         })?;
     }
     if std::env::var_os("LLRM_MIR_STAGES").is_some_and(|one| !one.is_empty()) {
