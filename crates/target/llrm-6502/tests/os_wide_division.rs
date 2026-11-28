@@ -1,7 +1,7 @@
-//! A long modulus in a counted loop calls the wide speed path at -Os too, as at
-//! -O2. -Os linked the small wide path whatever the trips: copy_runs ran
-//! 123,790 clocks against 60,901 at -O2 (llvm-mos 48,393), 423 clocks a call
-//! for 141 bytes. Needs `llrm-cc` built (`LLRM_CC`).
+//! A long modulus in a counted loop calls the wide speed path at -O2: copy_runs
+//! ran 123,790 clocks on the small wide path against 60,901 (llvm-mos 48,393),
+//! 423 clocks a call for 141 bytes. -Os: `variant_bytes_at_os`. Needs
+//! `llrm-cc` built (`LLRM_CC`).
 
 use std::process::Command;
 
@@ -25,8 +25,8 @@ fn assembly(level: &str) -> String {
 }
 
 #[test]
-fn a_modulus_in_a_counted_loop_calls_the_wide_path_at_size() {
-    for level in ["-O2", "-Os"] {
+fn a_modulus_in_a_counted_loop_calls_the_wide_path() {
+    for level in ["-O2"] {
         let text = assembly(level);
         assert!(text.contains("jsr __modsi3_fast"), "{level}: no speed modulus (premise):\n{text}");
         assert!(

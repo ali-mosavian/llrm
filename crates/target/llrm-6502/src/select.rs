@@ -454,7 +454,7 @@ fn module_text_uncached(
                 faster[at] = chosen[at].text(module, parts[at])?;
             }
         }
-        if fast_division_pays_at_size(module, parts, &texts, &faster, crate::hotdivision::SAVED_AT_SIZE)? {
+        if variant_chosen_at_size(module, parts, &texts, &faster)? {
             texts = faster;
             variants = chosen;
             // the wide path too, where the divisions run often enough that its
@@ -468,9 +468,7 @@ fn module_text_uncached(
                     wide[at] = wide_chosen[at].text(module, parts[at])?;
                 }
             }
-            if crate::hotdivision::hot(module)
-                && fast_division_pays_at_size(module, parts, &texts, &wide, crate::hotdivision::SAVED_CLOCKS)?
-            {
+            if variant_chosen_at_size(module, parts, &texts, &wide)? {
                 texts = wide;
                 variants = wide_chosen;
             }
@@ -478,10 +476,7 @@ fn module_text_uncached(
     }
     // at size the 16-bit divisions are the compact bit loop; the speed routine
     // (a byte divisor takes a short path, a quotient of a few bits stops early)
-    // is the module's choice by the share rule of the long divisions at the
-    // rate of `[share.size] division16`.
-    // DEVIATE 6502-DIV-16-OS (owner llrm-target-6502, exit 2026-12-12): the
-    // pin's `__udivhi3` is one routine.
+    // where it links fewer bytes (`variant_chosen_at_size`)
     let compact_division16 = |text: &str| {
         ["__udivhi3c", "__divhi3c", "__umodhi3c", "__modhi3c", "__divmodhi4c"]
             .iter()
@@ -496,15 +491,7 @@ fn module_text_uncached(
                 faster[at] = chosen[at].text(module, parts[at])?;
             }
         }
-        let (saved, growth, clocks, bytes) = division16_terms(module, parts, &faster, &texts)?;
-        let names: Vec<String> = parts.iter().map(|(name, _)| (*name).to_owned()).collect();
-        if crate::mulimage::pays_by_share_at(
-            crate::routines::size_share_percent("division16"),
-            (saved, growth),
-            clocks,
-            bytes,
-        ) || division16_within_pin_image(&names, &faster, saved, growth)
-        {
+        if variant_chosen_at_size(module, parts, &texts, &faster)? {
             texts = faster;
             variants = chosen;
         }
@@ -535,13 +522,19 @@ fn module_text_uncached(
     // are cold keeps the compact routine
     let calls_multiply = |text: &str| text.contains(" __mulsi3\n") || text.contains(" __mulsi3_byte\n");
     let at_size = parts.first().is_some_and(|(_, selection)| selection.tuning == alloc::Tuning::SIZE);
-    if texts.iter().any(|text| calls_multiply(text))
-        && if at_size {
-            crate::hotmultiply::hot(module) && fast_multiply_pays_at_size(module, parts, &texts)?
-        } else {
-            crate::hotmultiply::hot_at_speed(module)
+    if at_size && texts.iter().any(|text| calls_multiply(text)) {
+        let mut fast = texts.clone();
+        let mut chosen = variants;
+        for at in 0..fast.len() {
+            if calls_multiply(&fast[at]) {
+                chosen[at].fast_multiply = true;
+                fast[at] = chosen[at].text(module, parts[at])?;
+            }
         }
-    {
+        if variant_chosen_at_size(module, parts, &texts, &fast)? {
+            texts = fast;
+        }
+    } else if !at_size && texts.iter().any(|text| calls_multiply(text)) && crate::hotmultiply::hot_at_speed(module) {
         for at in 0..texts.len() {
             if calls_multiply(&texts[at]) {
                 variants[at].fast_multiply = true;
@@ -1357,22 +1350,36 @@ fn old_stack_pointer(
     MInst::new(spill::LEAOLD, vec![to.clone(), Operand::Imm(add), Operand::Imm(cells.frame.old_stack_pointer())])
 }
 
-/// At size the speed multiply (`hotmultiply::fast_bytes` more, linked once) is
-/// the module's choice by the share of its clocks it saves against the share of
-/// its bytes it adds (`mulimage::pays_by_share`): the static runs of its
-/// multiplies times what a call saves, against the module priced as it stands.
+/// At size the module links the runtime variant (`variant`: the texts calling
+/// another entry of a routine family) with the fewest bytes, the routines it
+/// links counted; the clocks break a tie (`trial::chooses_at_size`, the -Os
+/// rule of every trial). A family's entries differ in their own bytes and in
+/// the tails they share with other routines (`__mulsi3` jumps to `out32_st`,
+/// `__mulsi3_fast` returns itself).
 ///
-/// DEVIATE 6502-MUL-OS (owner llrm-target-6502, exit 2026-11-24): the pin's
-/// `__mulsi3` is one routine. mul_constants -Os ran 200-trip loops of the
-/// 32-trip compact walk, 42.0M clocks against llvm-mos's 13.6M.
-fn fast_multiply_pays_at_size(
+/// DEVIATE 6502-RT-VARIANT-OS (owner x87-cordic-2, exit 2026-12-31): the
+/// pin's runtime has one entry a routine.
+fn variant_chosen_at_size(
     module: &Module,
     parts: &[(&str, &Selection)],
-    texts: &[String],
+    now: &[String],
+    variant: &[String],
 ) -> Result<bool, String> {
-    let (clocks, bytes) = priced(module, parts, texts)?;
-    let saved = (crate::hotmultiply::runs(module) * crate::hotmultiply::SAVED_CLOCKS) as u64;
-    Ok(crate::mulimage::pays_by_share((saved, crate::hotmultiply::fast_bytes() as i64), clocks, bytes))
+    let Some((_, first)) = parts.first() else { return Ok(false) };
+    let names: Vec<String> = parts.iter().map(|(name, _)| (*name).to_owned()).collect();
+    let bytes = |texts: &[String]| -> Result<i64, String> {
+        let mut bytes = crate::mulimage::image_bytes(&crate::mulimage::image_of_texts(&names, texts));
+        for text in texts {
+            bytes += i64::from(crate::timing::estimate(first.cpu, text)?.bytes);
+        }
+        Ok(bytes)
+    };
+    let added = bytes(variant)? - bytes(now)?;
+    if added != 0 {
+        return Ok(added < 0);
+    }
+    let (before, after) = (priced(module, parts, now)?.0, priced(module, parts, variant)?.0);
+    Ok(llrm_transforms::trial::chooses_at_size(0, Some(before as f64 - after as f64)))
 }
 
 /// The module as it stands, in estimated clocks and bytes
@@ -1434,25 +1441,6 @@ fn speed_division16_pays(
         ))
 }
 
-/// The speed signed 16-bit divisions at size when the image they link is no
-/// larger than the pin's for a signed one (`[pin.division16]`) and the clocks
-/// they save repay the bytes they add at the speed rate: a cold division stays
-/// compact.
-///
-/// DEVIATE 6502-DIV-16-OS-PIN-IMAGE (owner llrm-target-6502, review
-/// 2027-01-31): the pin links one routine; the share rule at size alone
-/// refuses a speed routine the pin's own flow spends as many bytes on
-/// (idiv_loop_os -Os: 2.31M clocks against llvm-mos's 1.07M).
-fn division16_within_pin_image(
-    names: &[String],
-    speed: &[String],
-    saved: u64,
-    growth: i64,
-) -> bool {
-    let repays = saved >= growth.max(0) as u64 * u64::from(crate::alloc::Tuning::SPEED.clocks_per_byte);
-    repays && crate::routines::within_pin_division16_image(&crate::mulimage::image_of_texts(names, speed))
-}
-
 /// What taking the speed 16-bit divisions (`speed` texts) instead of the
 /// compact ones (`compact` texts) costs and saves: the clocks saved over the
 /// run, the bytes of image it links, and the module's clocks and bytes with the
@@ -1489,39 +1477,4 @@ fn division16_terms(
     let clocks = clocks + (runs * crate::hotdivision::clocks_compact_16(cpu)) as u64;
     let saved = (runs * crate::hotdivision::saved_at_speed_16(cpu)) as u64;
     Ok((saved, growth, clocks, bytes))
-}
-
-/// At size the speed long divisions (the small wide path, bytes by the image
-/// they link) are the module's choice by the share of its clocks they save
-/// against the share of its bytes they add.
-///
-/// DEVIATE 6502-DIV-OS (owner llrm-target-6502, exit 2026-11-24): the pin's
-/// `__udivXi3` is one routine, and it starts at the quotient's first bit.
-/// loop_interchange -Os ran 13.9M clocks against llvm-mos's 3.3M.
-fn fast_division_pays_at_size(
-    module: &Module,
-    parts: &[(&str, &Selection)],
-    compact: &[String],
-    faster: &[String],
-    saved_per_run: f64,
-) -> Result<bool, String> {
-    let names: Vec<String> = parts.iter().map(|(name, _)| (*name).to_owned()).collect();
-    let growth = crate::mulimage::image_bytes(&crate::mulimage::image_of_texts(&names, faster))
-        - crate::mulimage::image_bytes(&crate::mulimage::image_of_texts(&names, compact));
-    let (clocks, bytes) = priced(module, parts, compact)?;
-    let layout =
-        llrm_mir::datalayout::DataLayout::parse(module.datalayout.as_deref().ok_or("a module with no datalayout")?)?;
-    let weights: std::collections::HashMap<usize, Vec<u64>> = module
-        .globals
-        .iter()
-        .enumerate()
-        .filter_map(|(index, global)| match &global.kind {
-            llrm_mir::module::GlobalKind::Function(function) if function.entry().is_some() => {
-                Some((index, crate::weights::block_weights(module, function, &layout)))
-            }
-            _ => None,
-        })
-        .collect();
-    let saved = (crate::hotdivision::runs_priced(module, &weights) * saved_per_run) as u64;
-    Ok(crate::mulimage::pays_by_share((saved, growth), clocks, bytes))
 }

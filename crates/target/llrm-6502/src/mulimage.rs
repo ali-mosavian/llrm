@@ -327,18 +327,6 @@ pub fn widen_when_it_pays(
     Ok(())
 }
 
-/// Whether a module, of `clocks` and `bytes` by the static estimate, takes a
-/// speed routine at size that saves `saved` clocks for `growth` bytes: when the
-/// share of its clocks it saves is at least `[share] percent_per_percent` times
-/// the share of its bytes it adds.
-pub fn pays_by_share(
-    (saved, growth): (u64, i64),
-    clocks: u64,
-    bytes: u64,
-) -> bool {
-    pays_by_share_at(crate::routines::share_percent(), (saved, growth), clocks, bytes)
-}
-
 /// [`pays_by_share`] at `percent` clocks per percent of bytes.
 pub fn pays_by_share_at(
     percent: u64,

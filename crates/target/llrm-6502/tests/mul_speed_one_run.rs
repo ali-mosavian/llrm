@@ -34,8 +34,12 @@ fn one_multiply_at_speed_calls_the_early_exit_routine() {
     }
 }
 
+/// At -Os the module links the multiply with the fewer bytes: the compact
+/// walk jumps to the shared `out32_st` tail, the speed one returns itself
+/// (ld65 over the runtime archive: 78 B against 76). The compact one was kept
+/// for its clocks share.
 #[test]
-fn one_multiply_at_size_keeps_the_compact_routine() {
+fn one_multiply_at_size_links_the_smaller_speed_routine() {
     let text = assembly("-Os");
-    assert!(text.contains("jsr __mulsi3\n") && !text.contains("__mulsi3_fast"), "-Os:\n{text}");
+    assert!(text.contains("jsr __mulsi3_fast\n") && !text.contains("jsr __mulsi3\n"), "-Os:\n{text}");
 }
