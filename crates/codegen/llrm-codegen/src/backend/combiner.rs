@@ -459,6 +459,16 @@ fn combine_block(
     changed.then_some(insns)
 }
 
+/// DEVIATE MC-OS: at -Os a pattern is taken only where it inserts fewer
+/// instructions than it deletes (`InsInstrs.size() < DelInstrs.size()`); the
+/// pin's critical-path fallback there grew -Os code.
+fn taken_at_size(
+    inserted: usize,
+    deleted: usize,
+) -> bool {
+    inserted < deleted
+}
+
 /// Every pattern rebuilds `prev` and the root as two new instructions.
 const REASSOC_INSERTS: usize = 2;
 const REASSOC_DELETES: usize = 2;
@@ -503,11 +513,9 @@ pub fn combined(
     body: LirBody,
     cpu: &Profile,
 ) -> LirBody {
-    // DEVIATE MC-OS: at -Os a pattern is taken only where it inserts fewer
-    // instructions than it deletes (MachineCombiner.cpp#L670); the pin then
-    // falls back to the critical path, which here grew -Os code.
-    let shrinks = REASSOC_INSERTS < REASSOC_DELETES;
-    if (cpu.size && !shrinks) || !has_chain(&body) {
+    // The pin falls back to the critical path at -Os
+    // (MachineCombiner.cpp#L670).
+    if (cpu.size && !taken_at_size(REASSOC_INSERTS, REASSOC_DELETES)) || !has_chain(&body) {
         return body;
     }
     let mut facts = Facts::of(&body, cpu);
@@ -702,6 +710,14 @@ mod tests {
         let (_, left, right) = defining(&new, 14);
         assert!(left == 10 || right == 10, "the product is an operand of the root: {left} {right}");
         assert_eq!(evaluate(&old, 14), evaluate(&new, 14));
+    }
+
+    /// At -Os a 2-for-2 rebuild is skipped and a 3-for-2 one is taken; the
+    /// pin's critical-path fallback took the 2-for-2 and grew div8_os -Os.
+    #[test]
+    fn at_size_only_a_rebuild_into_fewer_instructions_is_taken() {
+        assert!(!taken_at_size(2, 2));
+        assert!(taken_at_size(2, 3));
     }
 
     /// The chain above at -Os (DEVIATE MC-OS): the rebuild is two
