@@ -592,6 +592,19 @@ pub fn accessible(
     }
 }
 
+/// What an atomic instruction does to memory, as `mayReadFromMemory` and
+/// `mayWriteToMemory` (Instruction.cpp:1137, :1157) have it: only an
+/// unordered load or store is a plain access. None for any other opcode.
+pub fn atomic(opcode: &Opcode) -> Option<Effects> {
+    let Opcode::Atomic(info) = opcode else { return None };
+    let unordered = !info.volatile && info.ordering == AtomicOrdering::Unordered;
+    Some(match info.kind {
+        AtomicKind::Load if unordered => Effects { reads: true, writes: false },
+        AtomicKind::Store if unordered => Effects { reads: false, writes: true },
+        _ => Effects::ANY,
+    })
+}
+
 /// What `inst` may do to memory.
 pub fn of(
     context: &Context,
@@ -607,16 +620,7 @@ pub fn of(
         Opcode::Load { .. } | Opcode::Store { .. } => Effects::ANY,
         // `VAArgInst` reads the list and writes it back advanced.
         Opcode::VaArg => Effects::ANY,
-        // `mayReadFromMemory` and `mayWriteToMemory` (Instruction.cpp:1137,
-        // :1157): only an unordered load or store is a plain access.
-        Opcode::Atomic(info) => {
-            let unordered = !info.volatile && info.ordering == AtomicOrdering::Unordered;
-            match info.kind {
-                AtomicKind::Load if unordered => Effects { reads: true, writes: false },
-                AtomicKind::Store if unordered => Effects { reads: false, writes: true },
-                _ => Effects::ANY,
-            }
-        }
+        Opcode::Atomic(_) => atomic(&instruction.opcode).unwrap_or(Effects::ANY),
         Opcode::Call(info) | Opcode::Invoke(info) => {
             let callee = callee(context, function, inst).and_then(|one| callees.get(&one)).map(|one| one.effects);
             let at_site = stated(&info.attrs);
