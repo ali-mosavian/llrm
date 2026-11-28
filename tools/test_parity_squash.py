@@ -295,6 +295,68 @@ def test_a_feat_parity_commit_absent_from_the_landing_log_is_listed(tmp_path):
     assert ps.unlogged(tmp_path / "none.log", ["ddddddd"]) == ["ddddddd"]
 
 
+def _history(tmp_path, n: int) -> tuple[Path, list[str]]:
+    """A repository with `n` commits on one line: (its path, their shas, oldest first)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    run = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a], cwd=repo, capture_output=True, text=True, check=True).stdout  # noqa: E731
+    run("init", "-q")
+    for k in range(n):
+        run("commit", "-q", "--allow-empty", "-m", f"c{k}")
+    return repo, run("log", "--reverse", "--format=%H").split()
+
+
+def test_a_missing_landing_log_is_created_with_a_cut_at_the_tip_not_read_as_empty(tmp_path):
+    """There was no landed.log on tinytim: `unlogged` read the missing file as no cut and listed nothing, while lanes merged 914 PRs past the runner."""
+    repo, shas = _history(tmp_path, 3)
+    log = tmp_path / "coord" / "landed.log"
+    assert ps.unlogged_landings(log, "HEAD", cwd=repo) == []
+    assert log.read_text().splitlines()[0] == f"cut {shas[-1]}"
+
+
+def test_a_commit_after_the_cut_that_no_landing_logged_refuses(tmp_path):
+    """A merge by hand (gh pr merge, a lane script) skips -D warnings and the whole pytest step: the next batch names it and refuses until it is logged."""
+    repo, shas = _history(tmp_path, 4)
+    log = tmp_path / "landed.log"
+    log.write_text(f"cut {shas[0]}\n{shas[1]} #1 gate-ok 2026-11-28\n{shas[3]} #3 gate-ok 2026-11-28\n")
+    assert ps.unlogged_landings(log, "HEAD", cwd=repo) == [shas[2]]
+    why = ps.unlogged_refusal(log, "HEAD", cwd=repo)
+    assert why.startswith("REFUSED: ") and shas[2][:9] in why, why
+
+
+def test_the_batch_that_lands_the_guard_writes_the_cut_at_its_own_last_commit(tmp_path):
+    """The runner that lands the guard still runs the old code, whose log_landed creates the missing log with `<pushed tip> #N gate-ok <date>` lines: that first sha is
+    the cut. A merge by hand between that batch and the next cycle refuses instead of being taken into a cut written at whatever tip the next cycle sees."""
+    repo, shas = _history(tmp_path, 4)
+    log = tmp_path / "coord" / "landed.log"
+    ps.log_landed(shas[1], "7", "gate-ok", log)  # the carrying batch, pushed as one tip; the old code logs it for each PR
+    ps.log_landed(shas[1], "8", "gate-ok", log)
+    assert ps.landing_cut(log, shas[-1]) == shas[1]
+    assert ps.unlogged_landings(log, "HEAD", cwd=repo) == shas[2:]
+
+
+def test_every_commit_after_the_cut_that_a_landing_logged_passes(tmp_path):
+    repo, shas = _history(tmp_path, 4)
+    log = tmp_path / "landed.log"
+    log.write_text(f"cut {shas[0]}\n" + "".join(f"{sha} #{k} gate-ok 2026-11-28\n" for k, sha in enumerate(shas[1:])))
+    assert ps.unlogged_landings(log, "HEAD", cwd=repo) == [] and ps.unlogged_refusal(log, "HEAD", cwd=repo) == ""
+
+
+def test_a_pushed_tip_logs_each_merge_on_its_first_parent_line_not_only_the_tip(tmp_path):
+    """push_tip lands N PRs as N merge commits and a format commit; logging the tip alone left the others for the guard to refuse."""
+    repo, shas = _history(tmp_path, 4)
+    log = tmp_path / "landed.log"
+    log.write_text(f"cut {shas[0]}\n")
+    ps.log_landed_range(shas[0], shas[-1], ["7", "8"], "gate-ok", log, cwd=repo)
+    assert ps.unlogged_landings(log, "HEAD", cwd=repo) == []
+
+
+def test_both_landing_commands_check_the_log_before_they_land():
+    import inspect
+
+    assert "unlogged_refusal(" in inspect.getsource(ps.merge_batch) and "unlogged_refusal(" in inspect.getsource(ps._merge)
+
+
 def test_bins_older_than_the_merged_tree_are_rebuilt_or_named_not_an_empty_refusal(tmp_path, monkeypatch):
     """The merge rewrote files after the binaries were built: the smoke exited non-zero with an empty last line and the tool printed 'the fast set fails' with no reason."""
     import llrmbin
