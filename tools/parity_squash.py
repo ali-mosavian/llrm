@@ -1223,6 +1223,7 @@ ALWAYS_SCANNERS = (
     "no_watcom_frontend",
     "selectiondag_registry",
     "target_facts",
+    "tmp_paths_per_process",
     "tracked_build_products",
 )
 

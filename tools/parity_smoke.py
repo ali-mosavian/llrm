@@ -591,9 +591,9 @@ def dependants(touched: set[str], graph: dict[str, set[str]]) -> set[str]:
     return out
 
 
-# Lib tests that exist only with a feature, which no layer enabled (llrm-cc's `toolchain`: the call-boundary and compile listings; an interrupt handler refused for four days, #2936): the
-# features each package's lib run turns on. 12 s on a warm target for llrm-cc.
-LIB_FEATURES: dict[str, tuple[str, ...]] = {"llrm-cc": ("toolchain",)}
+# Lib tests that exist only with a feature no layer enables: the features each package's lib run turns on. Each must be one the package declares, or the
+# run does not start (llrm-cc's stale `toolchain` refused every batch touching llrm-cc).
+LIB_FEATURES: dict[str, tuple[str, ...]] = {}
 
 
 def lib_command(package: str, *extra: str) -> list[str]:
