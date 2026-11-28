@@ -18,9 +18,10 @@
 //! At -Os a target that states `Tti::rotation_trial_at_size` rotates, as RS1
 //! does, a counted loop whose copied guard does not fold, and notes the
 //! function. If the compile noted any, the module is compiled again with those
-//! loops unrotated (gcc's `-Os` shape) and `keeps_at_size` keeps it only if the
-//! object is smaller. What rotating costs or frees is in the passes after it
-//! (x_prefix -12 B unrotated, x_transpose +34 B), so the finished code decides.
+//! loops unrotated (gcc's `-Os` shape) and `trial::chooses_at_size` keeps it
+//! only if the object is smaller. What rotating costs or frees is in the passes
+//! after it (x_prefix -12 B unrotated, x_transpose +34 B), so the finished code
+//! decides.
 //!
 //! A rotation is priced with the heuristic's trips in both shapes
 //! (`executed_unproven`): the copied guard gives a rotated nest two exits,
@@ -49,15 +50,13 @@ fn o1_unroll_limit(options: &Options) -> Option<u32> {
 
 /// A reversible decision of the -Os mid-end. The module is compiled again with
 /// one reversed and the finished code decides whether it stays.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Dimension {
     /// DEVIATE ROTATION-TRIAL: leave unrotated the counted loops RS1 rotated.
-    /// The flag: a rotation that executes less for a few bytes a loop stays
-    /// (DEVIATE ROTATION-HOT, `Tti::rotation_hot_at_size`).
-    Unrotate { hot: bool, bytes: i64 },
+    Unrotate,
     /// DEVIATE ROTATION-HOT: rotate the loops of an unfolded guard and
     /// uncounted trips RS1 left.
-    RotateMore { bytes: i64 },
+    RotateMore,
     /// DEVIATE UNROLL-OS-TRIAL: unroll the loops under this size that the -Os
     /// threshold refused.
     Unroll { limit: u32, bytes_strict: bool },
@@ -85,7 +84,6 @@ enum Dimension {
 struct Noted {
     unroll: (Vec<String>, u64),
     rotated: Vec<String>,
-    rotated_loops: usize,
     left: (Vec<String>, usize),
     latched: Vec<String>,
     lookups: usize,
@@ -101,10 +99,9 @@ struct Noted {
 impl Noted {
     /// Takes what the compile just made noted and forgets it.
     fn take() -> Noted {
-        let noted = Noted {
+        Noted {
             unroll: trial::take(),
             rotated: trial::take_rotated(),
-            rotated_loops: trial::rotated_loops(),
             left: trial::take_left(),
             latched: trial::take_latch_copies(),
             lookups: trial::take_lookup_tables(),
@@ -113,9 +110,7 @@ impl Noted {
             looped: trial::take_loop_yields(),
             hot: trial::take_hot_yields(),
             accepted: trial::take_accepted().iter().flat_map(|site| site.callees.iter()).collect::<BTreeSet<_>>().len(),
-        };
-        trial::clear_rotated_loops();
-        noted
+        }
     }
 
     fn has(
@@ -123,8 +118,8 @@ impl Noted {
         dimension: Dimension,
     ) -> bool {
         match dimension {
-            Dimension::Unrotate { .. } => !self.rotated.is_empty(),
-            Dimension::RotateMore { .. } => !self.left.0.is_empty(),
+            Dimension::Unrotate => !self.rotated.is_empty(),
+            Dimension::RotateMore => !self.left.0.is_empty(),
             Dimension::Unroll { .. } => !self.unroll.0.is_empty(),
             Dimension::KeepLatch => !self.latched.is_empty(),
             Dimension::KeepSwitch => self.lookups > 0,
@@ -138,7 +133,7 @@ impl Noted {
 }
 
 impl Dimension {
-    /// The dimensions `options` has, in the order they are decided.
+    /// The dimensions `options` has, in the order they are tried.
     fn of(options: &Options) -> Vec<Dimension> {
         if options.pipeline.at_o1() || !options.pipeline.for_size {
             return Vec::new();
@@ -146,7 +141,7 @@ impl Dimension {
         let Some(tti) = options.cpu().ok().and_then(|cpu| cpu.target().tti()) else { return Vec::new() };
         let mut all = Vec::new();
         if tti.rotation_guard_must_fold_at_size() && tti.rotation_trial_at_size() {
-            all.push(Dimension::Unrotate { hot: tti.rotation_hot_at_size(), bytes: tti.rotation_hot_bytes_per_loop() });
+            all.push(Dimension::Unrotate);
         }
         if tti.switch_lookup_trial_at_size() && !llrm_support::env_flag!("LLRM_NO_SWITCH_LOOKUP_TRIAL") {
             all.push(Dimension::KeepSwitch);
@@ -169,17 +164,9 @@ impl Dimension {
         if let Some(limit) = tti.unroll_trial_at_size().filter(|_| !NO_SIZE_UNROLL.with(|one| one.get())) {
             all.push(Dimension::Unroll { limit, bytes_strict: tti.unroll_trial_bytes_strict() });
         }
-        // Last: the trials that save bytes are decided first, so the bytes the
-        // hot rotation adds are priced on the smallest code they made and
-        // cannot displace one (QB suggest.c, arm64: +64 B kept first, -52 B put
-        // back).
         if tti.rotation_guard_must_fold_at_size() && tti.rotation_trial_at_size() && tti.rotation_hot_at_size() {
-            all.push(Dimension::RotateMore { bytes: tti.rotation_hot_bytes_per_loop() });
+            all.push(Dimension::RotateMore);
         }
-        // After the hot rotation: that trial may add bytes, which this one,
-        // priced on the code so far, cannot be left to pay for (QB m32
-        // suggest.c: +142 B of rotation after the outline, +29 before
-        // it).
         if tti.opt_size_inline_outline_trial() && !llrm_support::env_flag!("LLRM_NO_OUTLINE_TRIAL") {
             all.push(Dimension::OutlineCalls);
         }
@@ -230,64 +217,54 @@ impl Dimension {
         )
     }
 
+    /// The name the trial's verdict is logged under.
+    fn name(self) -> &'static str {
+        match self {
+            Dimension::Unrotate => "unrotated",
+            Dimension::RotateMore => "rotation-hot",
+            Dimension::Unroll { .. } => "unroll-os",
+            Dimension::KeepLatch => "keep-latch",
+            Dimension::KeepSwitch => "keep-switch",
+            Dimension::KeepCopyLoop => "keep-copy-loop",
+            Dimension::KeepHintedCalls => "keep-hinted-calls",
+            Dimension::KeepLoopCalls => "keep-loop-calls",
+            Dimension::KeepHotCalls => "keep-hot-calls",
+            Dimension::OutlineCalls => "outline-calls",
+        }
+    }
+
     /// Whether the reversed compile is kept over the base, `bytes` and `work`
-    /// being the finished modules'.
+    /// being the finished modules': `trial::chooses_at_size`.
     fn keeps(
         self,
-        noted: &Noted,
+        kept: (Sizes, Option<f64>),
+        other: (Sizes, Option<f64>),
+    ) -> bool {
+        let (added, saved) = self.change(kept, other);
+        let pays = trial::chooses_at_size(added, saved);
+        if llrm_support::debug::enabled("trial") {
+            eprintln!(
+                "trial {}: {added:+} bytes, {saved:?} work saved: {}",
+                self.name(),
+                if pays { "kept" } else { "put back" }
+            );
+        }
+        pays
+    }
+
+    /// The bytes `other` adds over `kept` and the work it saves.
+    fn change(
+        self,
         (kept_sizes, kept_work): (Sizes, Option<f64>),
         (other_sizes, other_work): (Sizes, Option<f64>),
-        cap: Option<i64>,
-        hint_limits: Option<(i64, i64)>,
-    ) -> bool {
+    ) -> (i64, Option<f64>) {
         // A bytes-strict unroll trial compares the code alone: the constants a
         // loop's removal frees are data, which a code-size column does
         // not count.
         let strict = matches!(self, Dimension::Unroll { bytes_strict: true, .. });
         let (kept_bytes, other_bytes) =
             if strict { (kept_sizes.code, other_sizes.code) } else { (kept_sizes.total(), other_sizes.total()) };
-        let added = other_bytes - kept_bytes;
-        let work = |one: Option<f64>| one.unwrap_or(0.0);
-        let saved = (work(kept_work) - work(other_work)).round() as i64;
-        let base_work = work(kept_work).round() as i64;
-        let measured = kept_work.is_some() && other_work.is_some();
-        let hinted = |added: i64, saved: i64, base_work: i64| match hint_limits {
-            Some(limits) => trial::keeps_smaller_at_rate(added, saved, base_work, limits),
-            None => trial::keeps_smaller_at_size(added, saved, base_work, cap),
-        };
-        let (what, pays) = match self {
-            // The unrotated object is smaller; the rotated one stays if it
-            // executes less for a few bytes a loop.
-            Dimension::Unrotate { hot, bytes } => (
-                "unrotated",
-                trial::keeps_at_size(added)
-                    && !(hot && trial::keeps_rotation_hot(-saved, -added, noted.rotated_loops, bytes)),
-            ),
-            Dimension::RotateMore { bytes } => {
-                ("rotation-hot", measured && trial::keeps_rotation_hot(saved, added, noted.left.1, bytes))
-            }
-            // The object without the latch copies is smaller.
-            Dimension::KeepLatch => ("keep-latch", trial::keeps_smaller_at_size(added, saved, base_work, cap)),
-            Dimension::KeepSwitch => ("keep-switch", trial::keeps_smaller_at_size(added, saved, base_work, cap)),
-            // The loop is the smaller object; it stays where the call's clocks
-            // (priced at the loop's own trip weight, see `library_cycles`) do
-            // not beat it past the cap.
-            Dimension::KeepCopyLoop => ("keep-copy-loop", trial::keeps_smaller_at_size(added, saved, base_work, cap)),
-            Dimension::KeepHintedCalls => ("keep-hinted-calls", hinted(added, saved, base_work)),
-            Dimension::KeepLoopCalls => ("keep-loop-calls", hinted(added, saved, base_work)),
-            Dimension::KeepHotCalls => ("keep-hot-calls", trial::keeps_smaller_at_size(added, saved, base_work, cap)),
-            Dimension::OutlineCalls => ("outline-calls", trial::keeps_smaller_at_size(added, saved, base_work, cap)),
-            Dimension::Unroll { bytes_strict, .. } => {
-                ("unroll-os", measured && trial::keeps_unroll_at_size(saved, added, noted.unroll.0.len(), bytes_strict))
-            }
-        };
-        if llrm_support::debug::enabled("trial") {
-            eprintln!(
-                "trial {what}: {added:+} bytes, {saved:+} work saved (base work {base_work}, cap {cap:?}): {}",
-                if pays { "kept" } else { "put back" }
-            );
-        }
-        pays
+        (other_bytes - kept_bytes, kept_work.zip(other_work).map(|(kept, other)| kept - other))
     }
 }
 
@@ -636,24 +613,12 @@ fn compiled_module_at_size(
     if active.is_empty() {
         return with_leaf_trial(base, name, options, unpadded);
     }
-    let cap = options.cpu().ok().and_then(|cpu| cpu.target().tti()).and_then(|tti| tti.os_trial_clock_cap_percent());
-    // OS-OUTLINE-TRIAL has a cap of its own where the target states one: it
-    // trades clocks on every call it keeps (QB m64 funcs.c: -85 B for +18%
-    // of the work, +3.8M guest instructions on a string bench).
-    let outline_cap = options
-        .cpu()
-        .ok()
-        .and_then(|cpu| cpu.target().tti())
-        .and_then(|tti| tti.opt_size_inline_outline_clock_cap_percent())
-        .or(cap);
-    let hint_limits =
-        options.cpu().ok().and_then(|cpu| cpu.target().tti()).and_then(|tti| tti.opt_size_inline_hint_trial_limits());
-    let cap_of = |dimension: Dimension| if dimension == Dimension::OutlineCalls { outline_cap } else { cap };
     let mut again = options.clone();
     again.dump = None;
     // A dimension that stays, with its variant assembled whole or the program
     // not yet assembled.
-    let mut kept: Vec<(Dimension, Result<Variant, Program>)> = Vec::new();
+    let mut kept: Vec<(Dimension, (i64, Option<f64>), Result<Variant, Program>)> = Vec::new();
+    let mut unpaid = Vec::new();
     for dimension in active {
         let program = dimension.compile(|| optimized_program(module.clone(), &again))?;
         let _ = Noted::take();
@@ -686,23 +651,23 @@ fn compiled_module_at_size(
         };
         if 2 * size(&base.program.modules[0], Some(&cut)) >= size(&base.program.modules[0], None) {
             let variant = built(program, name, &again)?;
-            let pays = matches!(
-                (price(&base.built), price(&variant.built)),
-                (Some(a), Some(b)) if dimension.keeps(&noted, a, b, cap_of(dimension), hint_limits)
-            );
-            if pays {
-                kept.push((dimension, Ok(variant)));
+            if let (Some(a), Some(b)) = (price(&base.built), price(&variant.built))
+                && dimension.keeps(a, b)
+            {
+                kept.push((dimension, dimension.change(a, b), Ok(variant)));
+            } else {
+                unpaid.push(dimension);
             }
             continue;
         }
         let each = |program: &Program| assembled_module(&only(&program.modules[0], &cut), program, name, &again).ok();
         let (Some(first), Some(second)) = (each(&base.program), each(&program)) else { continue };
-        let pays = matches!(
-            (price(&first), price(&second)),
-            (Some(a), Some(b)) if dimension.keeps(&noted, a, b, cap_of(dimension), hint_limits)
-        );
-        if pays {
-            kept.push((dimension, Err(program)));
+        if let (Some(a), Some(b)) = (price(&first), price(&second))
+            && dimension.keeps(a, b)
+        {
+            kept.push((dimension, dimension.change(a, b), Err(program)));
+        } else {
+            unpaid.push(dimension);
         }
     }
     // The first dimension that stayed is the variant already priced against the
@@ -710,8 +675,23 @@ fn compiled_module_at_size(
     // far: a dimension's gain does not carry over when another changed the
     // loops (x_popcount: the unrotated loops and the hot rotations each
     // paid alone and cost clocks together).
+    //
+    // The dimensions are added largest saving first, work saved breaking a
+    // tie: a smaller saving tried first can take the loops a larger one
+    // needed (backward_move_after_far_access: unrotated -2 B kept first left
+    // the copy loop's -29 B nothing to save). The first is then the best
+    // alone, and each later one is kept only if smaller still, so the result
+    // is never larger than any one dimension alone.
+    // OS-OUTLINE-TRIAL stays last: it is decided again on the finished
+    // modules, against the code the others made.
+    kept.sort_by(|(a, (a_added, a_saved), _), (b, (b_added, b_saved), _)| {
+        (*a == Dimension::OutlineCalls)
+            .cmp(&(*b == Dimension::OutlineCalls))
+            .then(a_added.cmp(b_added))
+            .then_with(|| b_saved.unwrap_or(0.0).total_cmp(&a_saved.unwrap_or(0.0)))
+    });
     let mut kept = kept.into_iter();
-    let Some((first, variant)) = kept.next() else { return with_leaf_trial(base, name, options, unpadded) };
+    let Some((first, _, variant)) = kept.next() else { return with_leaf_trial(base, name, options, unpadded) };
     let mut accepted = vec![first];
     let mut chosen = match variant {
         Ok(variant) => variant,
@@ -722,7 +702,14 @@ fn compiled_module_at_size(
     // priced, +39 B finished). The code without it is kept to decide on the
     // finished modules.
     let mut without_outline = (first == Dimension::OutlineCalls).then(|| base.clone());
-    for (dimension, _) in kept {
+    // A dimension that saved nothing alone may save on the code the others
+    // made (arm64 QB inspect.c: the loop calls, -144 B once the hinted calls
+    // are kept): it is tried once more there, OS-OUTLINE-TRIAL still last.
+    let (unpaid_outline, unpaid): (Vec<_>, Vec<_>) =
+        unpaid.into_iter().partition(|one| *one == Dimension::OutlineCalls);
+    let (kept_outline, kept): (Vec<_>, Vec<_>) =
+        kept.map(|(one, _, _)| one).partition(|one| *one == Dimension::OutlineCalls);
+    for dimension in kept.into_iter().chain(unpaid).chain(kept_outline).chain(unpaid_outline) {
         accepted.push(dimension);
         let program = compiled_with(&accepted, || optimized_program(module.clone(), &again))?;
         let _ = Noted::take();
@@ -735,7 +722,7 @@ fn compiled_module_at_size(
         };
         let pays = matches!(
             (price(&chosen.built), price(&together.built)),
-            (Some(a), Some(b)) if dimension.keeps(&noted, a, b, cap_of(dimension), hint_limits)
+            (Some(a), Some(b)) if dimension.keeps(a, b)
         );
         if pays {
             if dimension == Dimension::OutlineCalls {
@@ -777,4 +764,56 @@ pub fn without_size_unroll<T>(body: impl FnOnce() -> T) -> T {
     let made = body();
     NO_SIZE_UNROLL.with(|one| one.set(before));
     made
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Dimension, Sizes};
+
+    const ALL: [Dimension; 11] = [
+        Dimension::Unrotate,
+        Dimension::RotateMore,
+        Dimension::Unroll { limit: 16, bytes_strict: false },
+        Dimension::Unroll { limit: 16, bytes_strict: true },
+        Dimension::KeepLatch,
+        Dimension::KeepSwitch,
+        Dimension::KeepCopyLoop,
+        Dimension::KeepHintedCalls,
+        Dimension::KeepLoopCalls,
+        Dimension::KeepHotCalls,
+        Dimension::OutlineCalls,
+    ];
+
+    /// Whether `dimension`'s compile of `bytes` and `work` replaces a kept one
+    /// of 100 B and 1000 work.
+    fn chosen(
+        dimension: Dimension,
+        bytes: i64,
+        work: Option<f64>,
+    ) -> bool {
+        dimension.keeps((Sizes { code: 100, data: 0 }, Some(1000.0)), (Sizes { code: bytes, data: 0 }, work))
+    }
+
+    /// The -Os trials weighed clocks against bytes, each by its own rule:
+    /// m32 put back an unrotated `mv` 3 B smaller for +54% work, and kept
+    /// rotations and unrolls that grew the object for less work. At -Os bytes
+    /// decide; clocks only break a tie (ruling of 2026-11-28).
+    #[test]
+    fn at_os_a_byte_fewer_wins_whatever_it_costs_in_clocks() {
+        for dimension in ALL {
+            assert!(chosen(dimension, 99, Some(1e9)), "{dimension:?}: 1 B smaller put back");
+            assert!(chosen(dimension, 99, None), "{dimension:?}: 1 B smaller, unpriced, put back");
+            assert!(!chosen(dimension, 101, Some(1.0)), "{dimension:?}: 1 B larger kept");
+        }
+    }
+
+    #[test]
+    fn at_os_clocks_break_a_tie_in_bytes() {
+        for dimension in ALL {
+            assert!(chosen(dimension, 100, Some(999.0)), "{dimension:?}: as small and faster put back");
+            assert!(!chosen(dimension, 100, Some(1001.0)), "{dimension:?}: as small and slower kept");
+            assert!(!chosen(dimension, 100, Some(1000.0)), "{dimension:?}: a full tie replaced the pass's result");
+            assert!(!chosen(dimension, 100, None), "{dimension:?}: an unpriced tie replaced the pass's result");
+        }
+    }
 }
