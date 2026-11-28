@@ -133,7 +133,7 @@ impl Noted {
 }
 
 impl Dimension {
-    /// The dimensions `options` has, in the order they are decided.
+    /// The dimensions `options` has, in the order they are tried.
     fn of(options: &Options) -> Vec<Dimension> {
         if options.pipeline.at_o1() || !options.pipeline.for_size {
             return Vec::new();
@@ -164,17 +164,9 @@ impl Dimension {
         if let Some(limit) = tti.unroll_trial_at_size().filter(|_| !NO_SIZE_UNROLL.with(|one| one.get())) {
             all.push(Dimension::Unroll { limit, bytes_strict: tti.unroll_trial_bytes_strict() });
         }
-        // Last: the trials that save bytes are decided first, so the bytes the
-        // hot rotation adds are priced on the smallest code they made and
-        // cannot displace one (QB suggest.c, arm64: +64 B kept first, -52 B put
-        // back).
         if tti.rotation_guard_must_fold_at_size() && tti.rotation_trial_at_size() && tti.rotation_hot_at_size() {
             all.push(Dimension::RotateMore);
         }
-        // After the hot rotation: that trial may add bytes, which this one,
-        // priced on the code so far, cannot be left to pay for (QB m32
-        // suggest.c: +142 B of rotation after the outline, +29 before
-        // it).
         if tti.opt_size_inline_outline_trial() && !llrm_support::env_flag!("LLRM_NO_OUTLINE_TRIAL") {
             all.push(Dimension::OutlineCalls);
         }
@@ -245,17 +237,10 @@ impl Dimension {
     /// being the finished modules': `trial::chooses_at_size`.
     fn keeps(
         self,
-        (kept_sizes, kept_work): (Sizes, Option<f64>),
-        (other_sizes, other_work): (Sizes, Option<f64>),
+        kept: (Sizes, Option<f64>),
+        other: (Sizes, Option<f64>),
     ) -> bool {
-        // A bytes-strict unroll trial compares the code alone: the constants a
-        // loop's removal frees are data, which a code-size column does
-        // not count.
-        let strict = matches!(self, Dimension::Unroll { bytes_strict: true, .. });
-        let (kept_bytes, other_bytes) =
-            if strict { (kept_sizes.code, other_sizes.code) } else { (kept_sizes.total(), other_sizes.total()) };
-        let added = other_bytes - kept_bytes;
-        let saved = kept_work.zip(other_work).map(|(kept, other)| kept - other);
+        let (added, saved) = self.change(kept, other);
         let pays = trial::chooses_at_size(added, saved);
         if llrm_support::debug::enabled("trial") {
             eprintln!(
@@ -265,6 +250,21 @@ impl Dimension {
             );
         }
         pays
+    }
+
+    /// The bytes `other` adds over `kept` and the work it saves.
+    fn change(
+        self,
+        (kept_sizes, kept_work): (Sizes, Option<f64>),
+        (other_sizes, other_work): (Sizes, Option<f64>),
+    ) -> (i64, Option<f64>) {
+        // A bytes-strict unroll trial compares the code alone: the constants a
+        // loop's removal frees are data, which a code-size column does
+        // not count.
+        let strict = matches!(self, Dimension::Unroll { bytes_strict: true, .. });
+        let (kept_bytes, other_bytes) =
+            if strict { (kept_sizes.code, other_sizes.code) } else { (kept_sizes.total(), other_sizes.total()) };
+        (other_bytes - kept_bytes, kept_work.zip(other_work).map(|(kept, other)| kept - other))
     }
 }
 
@@ -617,7 +617,7 @@ fn compiled_module_at_size(
     again.dump = None;
     // A dimension that stays, with its variant assembled whole or the program
     // not yet assembled.
-    let mut kept: Vec<(Dimension, Result<Variant, Program>)> = Vec::new();
+    let mut kept: Vec<(Dimension, (i64, Option<f64>), Result<Variant, Program>)> = Vec::new();
     for dimension in active {
         let program = dimension.compile(|| optimized_program(module.clone(), &again))?;
         let _ = Noted::take();
@@ -650,23 +650,19 @@ fn compiled_module_at_size(
         };
         if 2 * size(&base.program.modules[0], Some(&cut)) >= size(&base.program.modules[0], None) {
             let variant = built(program, name, &again)?;
-            let pays = matches!(
-                (price(&base.built), price(&variant.built)),
-                (Some(a), Some(b)) if dimension.keeps(a, b)
-            );
-            if pays {
-                kept.push((dimension, Ok(variant)));
+            if let (Some(a), Some(b)) = (price(&base.built), price(&variant.built))
+                && dimension.keeps(a, b)
+            {
+                kept.push((dimension, dimension.change(a, b), Ok(variant)));
             }
             continue;
         }
         let each = |program: &Program| assembled_module(&only(&program.modules[0], &cut), program, name, &again).ok();
         let (Some(first), Some(second)) = (each(&base.program), each(&program)) else { continue };
-        let pays = matches!(
-            (price(&first), price(&second)),
-            (Some(a), Some(b)) if dimension.keeps(a, b)
-        );
-        if pays {
-            kept.push((dimension, Err(program)));
+        if let (Some(a), Some(b)) = (price(&first), price(&second))
+            && dimension.keeps(a, b)
+        {
+            kept.push((dimension, dimension.change(a, b), Err(program)));
         }
     }
     // The first dimension that stayed is the variant already priced against the
@@ -674,8 +670,23 @@ fn compiled_module_at_size(
     // far: a dimension's gain does not carry over when another changed the
     // loops (x_popcount: the unrotated loops and the hot rotations each
     // paid alone and cost clocks together).
+    //
+    // The dimensions are added largest saving first, work saved breaking a
+    // tie: a smaller saving tried first can take the loops a larger one
+    // needed (backward_move_after_far_access: unrotated -2 B kept first left
+    // the copy loop's -29 B nothing to save). The first is then the best
+    // alone, and each later one is kept only if smaller still, so the result
+    // is never larger than any one dimension alone.
+    // OS-OUTLINE-TRIAL stays last: it is decided again on the finished
+    // modules, against the code the others made.
+    kept.sort_by(|(a, (a_added, a_saved), _), (b, (b_added, b_saved), _)| {
+        (*a == Dimension::OutlineCalls)
+            .cmp(&(*b == Dimension::OutlineCalls))
+            .then(a_added.cmp(b_added))
+            .then_with(|| b_saved.unwrap_or(0.0).total_cmp(&a_saved.unwrap_or(0.0)))
+    });
     let mut kept = kept.into_iter();
-    let Some((first, variant)) = kept.next() else { return with_leaf_trial(base, name, options, unpadded) };
+    let Some((first, _, variant)) = kept.next() else { return with_leaf_trial(base, name, options, unpadded) };
     let mut accepted = vec![first];
     let mut chosen = match variant {
         Ok(variant) => variant,
@@ -686,7 +697,7 @@ fn compiled_module_at_size(
     // priced, +39 B finished). The code without it is kept to decide on the
     // finished modules.
     let mut without_outline = (first == Dimension::OutlineCalls).then(|| base.clone());
-    for (dimension, _) in kept {
+    for (dimension, _, _) in kept {
         accepted.push(dimension);
         let program = compiled_with(&accepted, || optimized_program(module.clone(), &again))?;
         let _ = Noted::take();

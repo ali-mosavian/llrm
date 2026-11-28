@@ -318,6 +318,7 @@ version = "0.1.0"
 dependencies = [
  "llrm-driver",
  "llrm-mir",
+ "llrm-omf",
  "llrm-target",
  "llrm-x86-m16",
  "llrm-x86-m32",

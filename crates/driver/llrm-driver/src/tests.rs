@@ -6697,12 +6697,14 @@ fn the_rotation_trial_assembles_the_module_twice_whatever_part_of_it_differs() {
     let before = llrm_mir::counts::get(llrm_mir::counts::Event::Selections);
     compiled(&flags(&["-m32", "-Os", "-march=i486"]), &text, "bench_prefix").unwrap();
     let selections = llrm_mir::counts::get(llrm_mir::counts::Event::Selections) - before;
-    // Four assemblies: the base, the rotation trial's (two is its floor,
+    // Five assemblies: the base, the rotation trial's (two is its floor,
     // whatever part of the module it changes), the latch trial's
-    // (JT-LATCH-TRIAL, #10218: JumpThreading copied the latch and the
-    // keep-latch module is 28 B smaller, kept) and the leaf-fold pair's,
-    // which assembles the kept module again.
-    assert_eq!(selections, 12, "{selections} selections of three functions");
+    // (JT-LATCH-TRIAL, #10218: JumpThreading copied the latch), the kept
+    // latch module whole and the leaf-fold pair's. Both trials save 20 B
+    // alone; the latch trial saves more work, so it is added first, priced
+    // on the two functions it changes, and assembled whole once kept; the
+    // unrotated loops then save nothing more and are put back.
+    assert_eq!(selections, 15, "{selections} selections of three functions");
 }
 
 /// x86-m32 `--no-midend`: the pin's `llc` takes its IR as given, so the
