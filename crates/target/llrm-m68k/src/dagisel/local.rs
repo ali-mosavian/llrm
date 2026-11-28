@@ -16,7 +16,7 @@ use llrm_support::hash::HashMap;
 
 use super::asm::{AsmOperand, asm};
 use super::enc::{Piece, encoding};
-use super::{adda, bfextu, bfffo, cmpa, dbf, divrem, indexed, pea, scaled, short, widemul, wordjump};
+use super::{adda, bfextu, bfffo, cmpa, dbf, divrem, fpret, indexed, pea, scaled, short, widemul, wordjump};
 
 /// An instruction's `asm` row.
 pub type Text = (&'static str, &'static str, &'static [AsmOperand]);
@@ -31,7 +31,7 @@ pub(crate) struct Table {
 }
 
 /// The first table that answers wins.
-const TABLES: [Table; 12] = [
+const TABLES: [Table; 13] = [
     short::TABLE,
     scaled::TABLE,
     indexed::TABLE,
@@ -44,6 +44,7 @@ const TABLES: [Table; 12] = [
     bfextu::TABLE,
     wordjump::TABLE,
     dbf::TABLE,
+    fpret::TABLE,
 ];
 
 /// What a name answers.
