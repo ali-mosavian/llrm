@@ -605,6 +605,18 @@ pub fn atomic(opcode: &Opcode) -> Option<Effects> {
     })
 }
 
+/// `Instruction::maySynchronize` (Instruction.cpp:1246) of an instruction that
+/// is no call: a fence other than a single-thread one, a read-modify-write, a
+/// compare-exchange, and a load or store stronger than unordered.
+pub fn may_synchronize(opcode: &Opcode) -> bool {
+    let Opcode::Atomic(info) = opcode else { return false };
+    match info.kind {
+        AtomicKind::Fence => !info.single_thread,
+        AtomicKind::Rmw(_) | AtomicKind::CmpXchg { .. } => true,
+        AtomicKind::Load | AtomicKind::Store => info.ordering > AtomicOrdering::Unordered,
+    }
+}
+
 /// What `inst` may do to memory.
 pub fn of(
     context: &Context,

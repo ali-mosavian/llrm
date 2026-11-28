@@ -947,8 +947,10 @@ pub fn is_guaranteed_to_transfer_execution_to_successor(
         return false;
     }
     // Only these can throw, not return or be volatile: the rest transfer.
-    if !matches!(opcode, Opcode::Call(_) | Opcode::Invoke(_) | Opcode::Resume | Opcode::Load { .. } | Opcode::Store { .. })
-    {
+    if !matches!(
+        opcode,
+        Opcode::Call(_) | Opcode::Invoke(_) | Opcode::Resume | Opcode::Load { .. } | Opcode::Store { .. }
+    ) {
         return true;
     }
     transfers_by_effects(q, inst)
@@ -1380,9 +1382,9 @@ pub fn column(
     )
 }
 
-/// `Instruction::mayReadFromMemory()`. MIR has no atomics, fences or `va_arg`:
-/// a load reads, and a call reads unless it or its callee only writes memory
-/// (`CallBase::onlyWritesMemory`).
+/// `Instruction::mayReadFromMemory()`: a load reads, an atomic access as
+/// [`crate::memory::atomic`] says, and a call reads unless it or its callee
+/// only writes memory (`CallBase::onlyWritesMemory`).
 ///
 /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/IR/Instruction.cpp#L1137>
 pub fn may_read_from_memory(
@@ -1392,6 +1394,7 @@ pub fn may_read_from_memory(
     let instruction = q.function.instruction(inst);
     match &instruction.opcode {
         Opcode::Load { .. } => true,
+        Opcode::Atomic(_) => crate::memory::atomic(&instruction.opcode).is_some_and(|one| one.reads),
         Opcode::Call(info) | Opcode::Invoke(info) => {
             let only_writes = |attrs: &[Attribute]| !crate::memory::stated(attrs).reads;
             !(only_writes(&info.attrs)
@@ -1401,9 +1404,9 @@ pub fn may_read_from_memory(
     }
 }
 
-/// `Instruction::mayWriteToMemory()`. MIR has no atomics, fences or `va_arg`:
-/// a load writes nothing (it is always unordered), and a call writes unless it
-/// or its callee only reads memory (`CallBase::onlyReadsMemory`).
+/// `Instruction::mayWriteToMemory()`: a plain load writes nothing, an atomic
+/// access as [`crate::memory::atomic`] says, and a call writes unless it or its
+/// callee only reads memory (`CallBase::onlyReadsMemory`).
 ///
 /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/IR/Instruction.cpp#L1157>
 pub fn may_write_to_memory(
@@ -1413,6 +1416,7 @@ pub fn may_write_to_memory(
     let instruction = q.function.instruction(inst);
     match &instruction.opcode {
         Opcode::Store { .. } => true,
+        Opcode::Atomic(_) => crate::memory::atomic(&instruction.opcode).is_some_and(|one| one.writes),
         Opcode::Call(info) | Opcode::Invoke(info) => {
             let only_reads = |attrs: &[Attribute]| !crate::memory::stated(attrs).writes;
             !(only_reads(&info.attrs)

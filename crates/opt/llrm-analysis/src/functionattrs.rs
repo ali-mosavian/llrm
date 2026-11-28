@@ -163,9 +163,9 @@ fn breaks_non_throwing(
     }
 }
 
-/// `InstrBreaksNoFree` (FunctionAttrs.cpp:1889): a call that does not state
-/// `nofree`, and is not a call to a member. MIR has no atomics, so no other
-/// instruction `maySynchronize`.
+/// `InstrBreaksNoFree` (FunctionAttrs.cpp:1889): an instruction that
+/// `maySynchronize`, or a call that does not state `nofree` and is not a call
+/// to a member.
 fn breaks_no_free(
     context: &Context,
     declarations: &Declarations,
@@ -177,14 +177,15 @@ fn breaks_no_free(
         function.instruction(inst).opcode,
         Opcode::Call(_) | Opcode::Invoke(_)
     ) {
-        return false;
+        return llrm_mir::memory::may_synchronize(&function.instruction(inst).opcode);
     }
     !effects::states(context, declarations, function, inst, Fact::NoFree)
         && !memory::callee(context, function, inst).is_some_and(|callee| members.contains(&callee))
 }
 
-/// `InstrBreaksNoSync` (FunctionAttrs.cpp:1908): a call that does not state
-/// `nosync` (`maySynchronize`), and is not a call to a member.
+/// `InstrBreaksNoSync` (FunctionAttrs.cpp:1908): an instruction that
+/// `maySynchronize`, or a call that does not state `nosync` and is not a call
+/// to a member.
 fn breaks_no_sync(
     context: &Context,
     declarations: &Declarations,
@@ -196,7 +197,7 @@ fn breaks_no_sync(
         function.instruction(inst).opcode,
         Opcode::Call(_) | Opcode::Invoke(_)
     ) {
-        return false;
+        return llrm_mir::memory::may_synchronize(&function.instruction(inst).opcode);
     }
     !effects::states(context, declarations, function, inst, Fact::NoSync)
         && !memory::callee(context, function, inst).is_some_and(|callee| members.contains(&callee))
@@ -389,7 +390,8 @@ fn add_arg_locs(
 }
 
 /// `Instruction::getMemoryEffects` (Instruction.cpp:1085) for what is not a
-/// call. MIR has no atomics, fences or `va_arg`: a load and a store only.
+/// call: a load, a store, and an atomic access as its ordering allows; one
+/// stronger than monotonic, or a fence, may touch anything (`getSyncEffects`).
 fn instruction_effects(opcode: &Opcode) -> MemoryEffects {
     let access = |info, volatile| {
         if volatile {
@@ -402,6 +404,20 @@ fn instruction_effects(opcode: &Opcode) -> MemoryEffects {
     match opcode {
         Opcode::Load { volatile, .. } => access(ModRefInfo::Ref, *volatile),
         Opcode::Store { volatile, .. } => access(ModRefInfo::Mod, *volatile),
+        Opcode::Atomic(info) => {
+            use llrm_mir::opcode::{AtomicKind, AtomicOrdering};
+            if info.kind == AtomicKind::Fence || info.ordering > AtomicOrdering::Monotonic {
+                return MemoryEffects::unknown();
+            }
+            let effects = llrm_mir::memory::atomic(opcode).unwrap_or(llrm_mir::memory::Effects::ANY);
+            let info_of = match (effects.reads, effects.writes) {
+                (true, true) => ModRefInfo::ModRef,
+                (true, false) => ModRefInfo::Ref,
+                (false, true) => ModRefInfo::Mod,
+                (false, false) => ModRefInfo::NoModRef,
+            };
+            access(info_of, info.volatile)
+        }
         _ => MemoryEffects::none(),
     }
 }
