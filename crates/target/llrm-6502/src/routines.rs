@@ -248,3 +248,40 @@ fn scan_cells(name: &str) -> Option<std::collections::BTreeSet<u8>> {
     }
     Some(cells)
 }
+
+/// A runtime family the module chooses an entry of at size
+/// (`[[size_variant]]`): the texts calling one of `calls` are written again
+/// with the choices `set` made and `clear` unmade.
+pub struct SizeVariant {
+    pub name: String,
+    pub calls: Vec<String>,
+    pub set: Vec<String>,
+    pub clear: Vec<String>,
+}
+
+/// The `[[size_variant]]` families, in the order they are chosen.
+pub fn size_variants() -> &'static [SizeVariant] {
+    static FAMILIES: std::sync::OnceLock<Vec<SizeVariant>> = std::sync::OnceLock::new();
+    FAMILIES.get_or_init(|| {
+        let doc: toml::Table = ROUTINES.parse().expect("routines.toml is well formed");
+        let words = |family: &toml::Table, key: &str| -> Vec<String> {
+            family.get(key).and_then(|v| v.as_array()).map_or_else(Vec::new, |list| {
+                list.iter().map(|one| one.as_str().expect("size_variant lists are words").to_owned()).collect()
+            })
+        };
+        doc.get("size_variant")
+            .and_then(|v| v.as_array())
+            .expect("routines.toml has [[size_variant]]")
+            .iter()
+            .map(|family| {
+                let family = family.as_table().expect("a size_variant is a table");
+                SizeVariant {
+                    name: family.get("name").and_then(|v| v.as_str()).expect("a size_variant has a name").to_owned(),
+                    calls: words(family, "calls"),
+                    set: words(family, "set"),
+                    clear: words(family, "clear"),
+                }
+            })
+            .collect()
+    })
+}

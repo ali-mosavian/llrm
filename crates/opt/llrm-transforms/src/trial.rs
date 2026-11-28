@@ -465,6 +465,15 @@ pub fn keeps_at_o1(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_work_is_priced_only_on_a_tie_in_bytes() {
+        let unpriced = || -> Result<f64, ()> { panic!("priced though the bytes decide") };
+        assert_eq!(super::chooses_at_size_priced(-1, unpriced), Ok(true));
+        assert_eq!(super::chooses_at_size_priced(1, unpriced), Ok(false));
+        assert_eq!(super::chooses_at_size_priced(0, || Ok::<f64, ()>(5.0)), Ok(true));
+        assert_eq!(super::chooses_at_size_priced(0, || Ok::<f64, ()>(0.0)), Ok(false));
+    }
+
     use super::keeps_at_o1;
 
     /// jpeg_fixed -Os after an address-pair change: the work model priced one
@@ -579,6 +588,19 @@ pub fn chooses_at_size(
     saved: Option<f64>,
 ) -> bool {
     added < 0 || (added == 0 && saved.is_some_and(|saved| saved > 0.0))
+}
+
+/// [`chooses_at_size`] where the work saved is priced by `saved`, run only on
+/// a tie in bytes: a target whose clocks cost a compile prices them only where
+/// they decide.
+pub fn chooses_at_size_priced<E>(
+    added: i64,
+    saved: impl FnOnce() -> Result<f64, E>,
+) -> Result<bool, E> {
+    if added != 0 {
+        return Ok(chooses_at_size(added, None));
+    }
+    Ok(chooses_at_size(0, Some(saved()?)))
 }
 
 /// The names of the functions whose finished bodies differ between two modules

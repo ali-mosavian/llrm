@@ -35,3 +35,38 @@ division16 = 0
 # The outliner at -O2 and -O3: a place is kept where the share of the module's clocks its calls add is at most
 # this many times the share of the module's bytes it saves.
 outline = 1
+
+# The runtime families a module chooses an entry of at size (-Os, -Oz), in this order, each on the texts the earlier
+# ones left: the texts calling one of `calls` are written again with the choices `set` made and `clear` unmade, and
+# the module keeps the variant of fewer bytes, routines linked counted, clocks breaking a tie (`trial::chooses_at_size`,
+# `select::variant_chosen_at_size`). DEVIATE 6502-RT-VARIANT-OS (owner x87-cordic-2, exit 2026-12-31): the pin's runtime
+# has one entry a routine.
+[[size_variant]]
+# The long divisions: the compact 32-step walk, or the speed family with the small wide path (stops at the
+# quotient's first bit).
+name = "division32"
+calls = ["__udivsi3", "__divsi3", "__umodsi3", "__modsi3", "__divmodsi4", "__udivmodsi4"]
+set = ["size_fast_division"]
+clear = ["wide_division"]
+
+[[size_variant]]
+# The speed long divisions' wide path in place of the small one.
+name = "division32_wide"
+calls = [
+  "__udivsi3_fast_small", "__divsi3_fast_small", "__umodsi3_fast_small", "__modsi3_fast_small",
+  "__divmodsi4_fast_small", "__udivmodsi4_fast_small",
+]
+set = ["wide_division"]
+
+[[size_variant]]
+# The 16-bit divisions: the compact bit loop, or the speed routine (a byte divisor takes a short path).
+name = "division16"
+calls = ["__udivhi3c", "__divhi3c", "__umodhi3c", "__modhi3c", "__divmodhi4c"]
+set = ["size_fast_division16"]
+
+[[size_variant]]
+# The long multiply: the compact walk (jumps to the `out32_st` tail) or the speed one (stops at the multiplier's
+# top set bit, returns itself).
+name = "multiply"
+calls = ["__mulsi3", "__mulsi3_byte"]
+set = ["fast_multiply"]

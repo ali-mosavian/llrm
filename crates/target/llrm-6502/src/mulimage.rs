@@ -192,12 +192,9 @@ fn expansion_chosen_at_size(
     };
     let (kept, tried) =
         (module_bytes(module, names, &current, request)?, module_bytes(module, names, &expanded, request)?);
-    // The clocks only break a tie in bytes: priced only then.
-    if tried != kept {
-        return Ok(tried < kept);
-    }
-    let (before, after) = (clocks(&current)?, clocks(&expanded)?);
-    Ok(llrm_transforms::trial::chooses_at_size(0, Some(before as f64 - after as f64)))
+    llrm_transforms::trial::chooses_at_size_priced(tried - kept, || {
+        Ok(clocks(&current)? as f64 - clocks(&expanded)? as f64)
+    })
 }
 
 /// The `mos_rt.s` routines the functions' text calls, each once.

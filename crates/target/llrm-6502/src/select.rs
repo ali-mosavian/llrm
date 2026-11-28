@@ -430,71 +430,29 @@ fn module_text_uncached(
             }
         }
     }
-    // at size the long divisions are the compact 32-step walk; the speed family
-    // with the small wide path stops at the quotient's first bit: the
-    // module's choice by the share of its clocks it saves
     let size = parts.first().is_some_and(|(_, selection)| selection.tuning == alloc::Tuning::SIZE);
-    let compact_division = |text: &str| {
-        ["__udivsi3", "__divsi3", "__umodsi3", "__modsi3", "__divmodsi4", "__udivmodsi4"]
-            .iter()
-            .any(|name| text.contains(&format!(" {name}\n")))
-    };
-    let small_wide = |text: &str| {
-        ["__udivsi3", "__divsi3", "__umodsi3", "__modsi3", "__divmodsi4", "__udivmodsi4"]
-            .iter()
-            .any(|name| text.contains(&format!(" {name}_fast_small\n")))
-    };
-    if size && texts.iter().any(|text| compact_division(text)) {
-        let mut faster = texts.clone();
-        let mut chosen = variants.clone();
-        for at in 0..faster.len() {
-            if compact_division(&faster[at]) {
-                chosen[at].size_fast_division = true;
-                chosen[at].wide_division = false;
-                faster[at] = chosen[at].text(module, parts[at])?;
+    // at size each runtime family of the target description is the module's
+    // choice in turn, on the texts the earlier ones left
+    if size {
+        for family in crate::routines::size_variants() {
+            let calls = |text: &str| family.calls.iter().any(|name| text.contains(&format!(" {name}\n")));
+            if !texts.iter().any(|text| calls(text)) {
+                continue;
             }
-        }
-        if variant_chosen_at_size(module, parts, &texts, &faster)? {
-            texts = faster;
-            variants = chosen;
-            // the wide path too, where the divisions run often enough that its
-            // clocks pay its bytes by the same share rule: copy_runs -Os ran
-            // 123,790 clocks (small path) against 60,901 at -O2 (wide)
-            let mut wide_chosen = variants.clone();
-            let mut wide = texts.clone();
-            for at in 0..wide.len() {
-                if small_wide(&wide[at]) {
-                    wide_chosen[at].wide_division = true;
-                    wide[at] = wide_chosen[at].text(module, parts[at])?;
+            let mut tried = texts.clone();
+            let mut chosen = variants.clone();
+            for at in 0..tried.len() {
+                if calls(&tried[at]) {
+                    chosen[at].choose(family)?;
+                    tried[at] = chosen[at].text(module, parts[at])?;
                 }
             }
-            if variant_chosen_at_size(module, parts, &texts, &wide)? {
-                texts = wide;
-                variants = wide_chosen;
+            if variant_chosen_at_size(module, parts, &texts, &tried)? {
+                texts = tried;
+                variants = chosen;
             }
         }
-    }
-    // at size the 16-bit divisions are the compact bit loop; the speed routine
-    // (a byte divisor takes a short path, a quotient of a few bits stops early)
-    // where it links fewer bytes (`variant_chosen_at_size`)
-    let compact_division16 = |text: &str| {
-        ["__udivhi3c", "__divhi3c", "__umodhi3c", "__modhi3c", "__divmodhi4c"]
-            .iter()
-            .any(|name| text.contains(&format!(" {name}\n")))
-    };
-    if size && texts.iter().any(|text| compact_division16(text)) {
-        let mut faster = texts.clone();
-        let mut chosen = variants.clone();
-        for at in 0..faster.len() {
-            if compact_division16(&faster[at]) {
-                chosen[at].size_fast_division16 = true;
-                faster[at] = chosen[at].text(module, parts[at])?;
-            }
-        }
-        if variant_chosen_at_size(module, parts, &texts, &faster)? {
-            texts = faster;
-            variants = chosen;
-        }
+        return Ok(texts);
     }
     // at speed the 16-bit divisions are the speed routine (39 bytes over the
     // compact one, linked once): a module takes the compact one, bytes first,
@@ -504,7 +462,7 @@ fn module_text_uncached(
             .iter()
             .any(|name| text.contains(&format!(" {name}\n")))
     };
-    if !size && texts.iter().any(|text| speed_division16(text)) {
+    if texts.iter().any(|text| speed_division16(text)) {
         let mut compact = texts.clone();
         let mut chosen = variants.clone();
         for at in 0..compact.len() {
@@ -521,20 +479,7 @@ fn module_text_uncached(
     // the speed multiply is 19 bytes linked once: a module whose multiplies
     // are cold keeps the compact routine
     let calls_multiply = |text: &str| text.contains(" __mulsi3\n") || text.contains(" __mulsi3_byte\n");
-    let at_size = parts.first().is_some_and(|(_, selection)| selection.tuning == alloc::Tuning::SIZE);
-    if at_size && texts.iter().any(|text| calls_multiply(text)) {
-        let mut fast = texts.clone();
-        let mut chosen = variants;
-        for at in 0..fast.len() {
-            if calls_multiply(&fast[at]) {
-                chosen[at].fast_multiply = true;
-                fast[at] = chosen[at].text(module, parts[at])?;
-            }
-        }
-        if variant_chosen_at_size(module, parts, &texts, &fast)? {
-            texts = fast;
-        }
-    } else if !at_size && texts.iter().any(|text| calls_multiply(text)) && crate::hotmultiply::hot_at_speed(module) {
+    if texts.iter().any(|text| calls_multiply(text)) && crate::hotmultiply::hot_at_speed(module) {
         for at in 0..texts.len() {
             if calls_multiply(&texts[at]) {
                 variants[at].fast_multiply = true;
@@ -577,6 +522,26 @@ impl Default for Variants {
 }
 
 impl Variants {
+    /// The choices `family` (`routines.toml` `[[size_variant]]`) names made.
+    fn choose(
+        &mut self,
+        family: &crate::routines::SizeVariant,
+    ) -> Result<(), String> {
+        for (flag, on) in
+            family.set.iter().map(|flag| (flag, true)).chain(family.clear.iter().map(|flag| (flag, false)))
+        {
+            let field = match flag.as_str() {
+                "wide_division" => &mut self.wide_division,
+                "size_fast_division" => &mut self.size_fast_division,
+                "size_fast_division16" => &mut self.size_fast_division16,
+                "fast_multiply" => &mut self.fast_multiply,
+                other => return Err(format!("size_variant {}: no choice `{other}`", family.name)),
+            };
+            *field = on;
+        }
+        Ok(())
+    }
+
     /// The text of the function with every choice made.
     fn text(
         &self,
@@ -1374,12 +1339,9 @@ fn variant_chosen_at_size(
         }
         Ok(bytes)
     };
-    let added = bytes(variant)? - bytes(now)?;
-    if added != 0 {
-        return Ok(added < 0);
-    }
-    let (before, after) = (priced(module, parts, now)?.0, priced(module, parts, variant)?.0);
-    Ok(llrm_transforms::trial::chooses_at_size(0, Some(before as f64 - after as f64)))
+    llrm_transforms::trial::chooses_at_size_priced(bytes(variant)? - bytes(now)?, || {
+        Ok(priced(module, parts, now)?.0 as f64 - priced(module, parts, variant)?.0 as f64)
+    })
 }
 
 /// The module as it stands, in estimated clocks and bytes
