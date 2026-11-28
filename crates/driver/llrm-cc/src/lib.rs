@@ -370,11 +370,16 @@ fn description_path(
     format!("{ROOT}/crates/target/llrm-{name}/src/machines/{}", file.unwrap_or("datalayout.toml"))
 }
 
-fn c_abi_of(target: &Target) -> Result<Option<CAbi>, String> {
+fn description_of(target: &Target) -> Result<Option<(String, toml::Table)>, String> {
     let Some(name) = &target.description else { return Ok(None) };
     let path = description_path(name, target.description_file.as_deref());
     let text = description_text(name, target.description_file.as_deref(), &path)?;
-    let table: toml::Table = text.parse().map_err(|error| format!("{path}: {error}"))?;
+    let table = text.parse().map_err(|error| format!("{path}: {error}"))?;
+    Ok(Some((path, table)))
+}
+
+fn c_abi_of(target: &Target) -> Result<Option<CAbi>, String> {
+    let Some((path, table)) = description_of(target)? else { return Ok(None) };
     let c = table.get("c").and_then(toml::Value::as_table).ok_or(format!("{path}: no [c]"))?;
     let size = |key: &str| -> Result<u32, String> {
         c.get(key)
