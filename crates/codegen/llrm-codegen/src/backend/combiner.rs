@@ -40,7 +40,13 @@
 //! # Limits
 //! `preservesResourceLen` is true at once (no scheduling model), and
 //! `reduceRegisterPressure` and the throughput and accumulator patterns are
-//! not X86's. Optimizing for size does not take the pin's shortcut.
+//! not X86's.
+//!
+//! DEVIATE MC-OS (owner w3, exit: the shared -Os choice that measures bytes
+//! after allocation): at -Os a pattern is taken only where it inserts fewer
+//! instructions than it deletes, for every pattern on every target. The pin
+//! also falls back to the critical path there, which grew x86_64 -Os code
+//! (div8_os +7 B). No reassociation shrinks, so none is made at -Os.
 //!
 //! DEVIATE MC1 (owner w3, exit 2026-12-12): the trace is the
 //! block alone. `MachineTraceMetrics`
@@ -453,6 +459,10 @@ fn combine_block(
     changed.then_some(insns)
 }
 
+/// Every pattern rebuilds `prev` and the root as two new instructions.
+const REASSOC_INSERTS: usize = 2;
+const REASSOC_DELETES: usize = 2;
+
 /// Frame setup, the call and frame teardown: each reads and writes the stack
 /// pointer, one cycle apiece.
 const CALL_FRAME_LATENCY: u32 = 3;
@@ -493,7 +503,11 @@ pub fn combined(
     body: LirBody,
     cpu: &Profile,
 ) -> LirBody {
-    if !has_chain(&body) {
+    // DEVIATE MC-OS: at -Os a pattern is taken only where it inserts fewer
+    // instructions than it deletes (MachineCombiner.cpp#L670); the pin then
+    // falls back to the critical path, which here grew -Os code.
+    let shrinks = REASSOC_INSERTS < REASSOC_DELETES;
+    if (cpu.size && !shrinks) || !has_chain(&body) {
         return body;
     }
     let mut facts = Facts::of(&body, cpu);
@@ -688,6 +702,22 @@ mod tests {
         let (_, left, right) = defining(&new, 14);
         assert!(left == 10 || right == 10, "the product is an operand of the root: {left} {right}");
         assert_eq!(evaluate(&old, 14), evaluate(&new, 14));
+    }
+
+    /// The chain above at -Os (DEVIATE MC-OS): the rebuild is two
+    /// instructions for two, so it is left. The pin's critical-path fallback
+    /// took it and grew div8_os -Os by 7 B.
+    #[test]
+    fn a_chain_is_left_at_size_where_the_rebuild_is_no_shorter() {
+        let before = with_leaves(vec![
+            binary("imul", 10, 1, 2),
+            binary("add", 11, 3, 4),
+            binary("add", 12, 1, 3),
+            binary("add", 13, 10, 11),
+            binary("add", 14, 13, 12),
+        ]);
+        let size = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], true).expect("a cpu");
+        assert!(result(&super::combined(before.clone(), size)) == result(&before));
     }
 
     /// The same where the chain is the root's second operand: the commuted
