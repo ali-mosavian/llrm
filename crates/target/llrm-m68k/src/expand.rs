@@ -920,6 +920,8 @@ pub fn finish_with(
                     });
                 }
             }
+            // an empty inline-asm block: no bytes
+            Kind::Op("MEMBARRIER") => {}
             // `copyPhysReg` of `CCR`: the 68000 reads the codes with `move from
             // SR`, which is privileged from the 68010 on, where `move from CCR`
             // takes its place
@@ -974,6 +976,10 @@ pub fn finish_with(
                 }
             }
             Kind::Op("UNREACHABLE") => {}
+            // the push and pop balance: no stack offset after them moves
+            Kind::Op(name) if let Some(sequence) = crate::dagisel::fpret::expansion(name) => {
+                out.extend(sequence.iter().map(|&opcode| mc::Inst { opcode, operands: vec![] }));
+            }
             Kind::Op("RET") => {
                 merged_closing(&closing, std::mem::take(&mut owed)).iter().for_each(|op| frame_op(op, &mut out, short));
                 out.push(mc::Inst { opcode: "RTS", operands: vec![] });

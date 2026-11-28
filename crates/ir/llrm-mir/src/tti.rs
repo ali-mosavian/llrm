@@ -1557,25 +1557,6 @@ pub trait Tti {
         false
     }
 
-    /// With `opt_size_inline_outline_trial`: the clock cap of that trial,
-    /// percent of the work without it (`os_trial_clock_cap_percent`'s
-    /// meaning). None: the target's `os_trial_clock_cap_percent`.
-    fn opt_size_inline_outline_clock_cap_percent(&self) -> Option<i64> {
-        None
-    }
-
-    /// DEVIATE INLINE-HINT-RATE: when the trials that keep the calls of a
-    /// hinted callee (keep-hinted-calls, keep-loop-calls) keep the smaller
-    /// object: the work they add is within `percent` of the module's, or at
-    /// most `per_byte` modelled clocks for each byte saved. gcc's
-    /// `want_inline_small_function_p` (growth <= 0) keeps the calls for bytes
-    /// at -Os. Neither alone: the percent misreads code that runs once (+83% is
-    /// 180 clocks for 428 B), the rate passes a loop with a large base. None:
-    /// the shared percent cap.
-    fn opt_size_inline_hint_trial_limits(&self) -> Option<(i64, i64)> {
-        None
-    }
-
     /// With `opt_size_inline_outline_trial`: the most distinct callees a module
     /// may have among the candidate sites and still be compiled again. The
     /// trial's compile cost follows the candidates and its gain does not (QB
@@ -1776,12 +1757,6 @@ pub trait Tti {
     /// bytes a loop. False: RS1 alone.
     fn rotation_hot_at_size(&self) -> bool {
         false
-    }
-
-    /// Bytes a loop ROTATION-HOT rotates may add where the finished code
-    /// executes less. 0: the object may not grow (-Os strict on bytes).
-    fn rotation_hot_bytes_per_loop(&self) -> i64 {
-        4
     }
 
     /// DEVIATE GVN-PRE-OPTSIZE: GVN's load PRE inserts no load into a
@@ -2386,11 +2361,6 @@ pub trait Tti {
     /// DEVIATE JT-LATCH-TRIAL: `Tuning::jump_threading_latch_trial_at_size`.
     fn jump_threading_latch_trial_at_size(&self) -> bool {
         false
-    }
-
-    /// DEVIATE OS-TRIAL-CLOCK-CAP: `Tuning::os_trial_clock_cap_percent`.
-    fn os_trial_clock_cap_percent(&self) -> Option<i64> {
-        None
     }
 
     /// DEVIATE BFS-1: `Tuning::cold_site_ignores_sinks`.

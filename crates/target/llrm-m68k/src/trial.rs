@@ -12,12 +12,11 @@
 //! costs) is decided here, by building the function both ways, instead of
 //! guessing before allocation.
 
-use std::collections::HashMap;
-
 use llrm_mir::blocklist::BlockList;
 use llrm_mir::cycleinfo::{CycleInfo, FlowGraph};
 use llrm_mir::domtree::DomGraph;
 use llrm_mir::module::BlockId;
+use llrm_support::hash::HashMap;
 
 use crate::compile::Item;
 use crate::dagisel::hooks::Cpu;
@@ -439,10 +438,8 @@ pub fn keeps_linking(
     if llrm_support::debug::enabled("trial") {
         eprintln!("trial keeps: with {with_cost:?} without {without_cost:?}");
     }
-    // at -Os both axes count: bytes grow only for a far larger share of the
-    // clocks ([`pays_by`])
     if price == Price::Size {
-        pays_by(with_cost, without_cost, UNROLL_CLOCK_SHARE)
+        chooses_at_size(with_cost, without_cost)
     } else {
         price.beats(cpu, with_cost, without_cost)
     }
@@ -532,7 +529,7 @@ pub fn calls_mulsi3(functions: &[(String, Vec<Item>)]) -> bool {
 
 /// DEVIATE OS-OUTLINE-TRIAL: whether `with` has fewer bytes than `without` (a
 /// function a compile does not define is 0), the `__mulsi3` routine counted
-/// once where only one side links it, as in [`keeps_within_headroom`].
+/// once where only one side links it, as in [`keeps_inlined_at_size`].
 pub fn keeps_fewer_bytes(
     with: &[(String, Vec<Item>)],
     without: &[(String, Vec<Item>)],
@@ -553,13 +550,9 @@ pub fn keeps_fewer_bytes(
     with_bytes < bytes
 }
 
-/// The bytes `with` may have in [`keeps_within_headroom`], in percent of
-/// `without`'s.
-pub const HEADROOM_PERCENT: usize = 150;
-
-/// DEVIATE OS-INLINE-TRIAL-CLOCKS: whether `with` is the build to keep at -Os,
-/// which counts bytes and clocks against the best compiler's. See [`pays`].
-pub fn keeps_within_headroom(
+/// DEVIATE OS-INLINE-TRIAL-CLOCKS: whether `with` is the build to keep at -Os
+/// ([`chooses_at_size`]).
+pub fn keeps_inlined_at_size(
     with: &[(String, Vec<Item>)],
     without: &[(String, Vec<Item>)],
     rest_calls_mulsi3: impl FnOnce() -> bool,
@@ -575,89 +568,21 @@ pub fn keeps_within_headroom(
         if links_with != links_without && !rest_calls_mulsi3() { crate::routine::mulsi3_bytes(cpu) } else { 0 };
     let (with_bytes, bytes) = if links_with { (with_bytes + routine, bytes) } else { (with_bytes, bytes + routine) };
     if llrm_support::debug::enabled("trial") {
-        eprintln!("trial headroom: with {with_bytes} B {with_clocks} clk, without {bytes} B {clocks} clk");
+        eprintln!("trial inline: with {with_bytes} B {with_clocks} clk, without {bytes} B {clocks} clk");
     }
-    pays((with_bytes, with_clocks), (bytes, clocks))
+    chooses_at_size((with_bytes, with_clocks), (bytes, clocks))
 }
 
-/// `with` (bytes, clocks) against `without`: fewer bytes (clocks then), or more
-/// bytes only while they stay within [`HEADROOM_PERCENT`] of `without`'s and
-/// the clocks fall by at least 1.5 times the share the bytes grow by (the bytes
-/// are exact, the clocks estimated). Measured at -Os 68000 with the ceiling
-/// alone: `loop_versioning` +43 % bytes for -10 % clocks went over gcc's bytes
-/// bar, and so did `loop_interchange` (+23 % for -5 %); `u64_shift_select_arms`
-/// (+28 % for -47 %) is under it.
-fn pays(
+/// `with` (bytes, clocks) against `without` at -Os: the shared choice
+/// (`trial::chooses_at_size`), fewer bytes, a tie broken by the clocks.
+fn chooses_at_size(
     with: (usize, u32),
     without: (usize, u32),
 ) -> bool {
-    pays_by(with, without, 1.5)
-}
-
-/// How many times the share of bytes an unrolled loop grows by the share of
-/// clocks it saves must be: the unroll trial priced `known_loads_walks` at +0.2
-/// % bytes for -29 % clocks (145 times) and put it back for 4 B, a program that
-/// then ran 5 times the instructions; the pairs that cost bytes for clocks at
-/// 1.7 to 10 times (`spill_store_order` +27 % for -45 %) are worth less than
-/// the bytes at -Os.
-const UNROLL_CLOCK_SHARE: f64 = 16.0;
-
-/// [`pays`] with the clocks falling by at least `share` times the share the
-/// bytes grow by.
-fn pays_by(
-    with: (usize, u32),
-    without: (usize, u32),
-    share: f64,
-) -> bool {
-    let ((with_bytes, with_clocks), (bytes, clocks)) = (with, without);
-    if (with_bytes, with_clocks) < (bytes, clocks) {
-        return true;
-    }
-    let grown = (with_bytes.saturating_sub(bytes)) as f64;
-    let saved = f64::from(clocks.saturating_sub(with_clocks));
-    with_bytes * 100 <= bytes * HEADROOM_PERCENT
-        && with_clocks < clocks
-        && grown / bytes as f64 * share <= saved / f64::from(clocks)
-}
-
-#[cfg(test)]
-mod pays_tests {
-    use super::{UNROLL_CLOCK_SHARE, pays, pays_by};
-
-    /// The -Os trial priced these pairs (`LLRM_DEBUG=trial`, bytes and weighted
-    /// clocks of the differing functions). With the ceiling alone
-    /// `loop_versioning`, `loop_interchange` and `stack_arrays_copy` were kept
-    /// and then sat over the best compiler's bytes at 68000 (242 -> 346 B
-    /// against 288).
-    #[test]
-    fn growth_must_be_paid_for_by_as_large_a_share_of_clocks() {
-        assert!(pays((302, 820), (236, 1556)), "u64_shift_select_arms: +28 % bytes for -47 % clocks");
-        assert!(pays((520, 4092), (512, 4440)), "copy_runs: +1.6 % for -8 %");
-        assert!(
-            !pays((302, 820), (228, 1540)),
-            "u64_shift_select_arms with the volatile loads fused (#10057): +32 % for -10 % real clocks (8590 -> 7704 qemu), 228 B against gcc's 354 with its library"
-        );
-        assert!(!pays((346, 9092), (242, 10130)), "loop_versioning: +43 % for -10 %");
-        assert!(!pays((358, 52284), (290, 55054)), "loop_interchange: +23 % for -5 %");
-        assert!(!pays((174, 1414), (100, 1606)), "stack_arrays_copy with __mulsi3: +74 % for -12 %");
-        assert!(!pays((108, 649), (98, 730)), "stack_arrays_copy 68020: +10 % for -11 % went 2 B over gcc's bar");
-        assert!(pays((90, 900), (100, 1000)), "smaller and faster");
-        assert!(!pays((100, 1000), (100, 1000)), "a tie goes to the plain build");
-    }
-
-    /// The -Os unroll trial priced these pairs (`LLRM_DEBUG=trial`): unrolled
-    /// against the loop. The bytes-first rule put `known_loads_walks` back
-    /// for 4 B and the program ran 75185 instructions against 32920 (-Os
-    /// 68000).
-    #[test]
-    fn an_unroll_costs_bytes_only_for_a_far_larger_share_of_clocks() {
-        let unroll = |with, without| pays_by(with, without, UNROLL_CLOCK_SHARE);
-        assert!(unroll((1996, 192910), (1992, 272731)), "known_loads_walks: +0.2 % bytes for -29 % clocks");
-        assert!(!unroll((384, 9151), (302, 16735)), "spill_store_order: +27 % for -45 %");
-        assert!(!unroll((122, 492), (104, 902)), "byval_inline: +17 % for -45 %");
-        assert!(!unroll((110, 5876), (106, 9372)), "rep_count: +3.8 % for -37 %");
-        assert!(unroll((2066, 204767), (2212, 310206)), "fewer bytes and clocks");
-    }
+    llrm_transforms::trial::chooses_at_size(
+        with.0 as i64 - without.0 as i64,
+        Some(f64::from(without.1) - f64::from(with.1)),
+    )
 }
 
 /// Whether `without` replaces `with`: `with` stays only where it beats
@@ -716,7 +641,7 @@ pub fn cheaper(
 
 #[cfg(test)]
 mod ending_tests {
-    use std::collections::HashMap;
+    use llrm_support::hash::HashMap;
 
     use super::{Ending, ending};
     use crate::mc;
@@ -857,6 +782,50 @@ mod weights {
         for items in [&rotated[..], &exit_first[..]] {
             assert_eq!(weight(items, "NOP"), (1000, 1), "the body runs every trip");
             assert_eq!(weight(items, "RTS"), (1000, 0), "the exit runs once a call");
+        }
+    }
+}
+
+#[cfg(test)]
+mod size_choice_tests {
+    use super::{Price, keeps_inlined_at_size, keeps_linking};
+    use crate::compile::Item;
+    use crate::dagisel::hooks::Cpu;
+    use crate::mc;
+
+    /// `n` times the 2-byte `opcode`: n NOPs run 4n clocks on the 68000, n
+    /// RTSs 16 (the first returns).
+    fn twice(
+        opcode: &'static str,
+        n: usize,
+    ) -> Vec<(String, Vec<Item>)> {
+        vec![("f".into(), (0..n).map(|_| Item::Inst(mc::Inst { opcode, operands: vec![] })).collect())]
+    }
+
+    type Keeps = fn(&[(String, Vec<Item>)], &[(String, Vec<Item>)]) -> bool;
+    /// The -Os trials: `keeps_linking` at `Price::Size` and the inline trial.
+    const KINDS: [(&str, Keeps); 2] = [
+        ("linking", |with, without| keeps_linking(with, without, || false, Cpu::M68000, Price::Size)),
+        ("inline", |with, without| keeps_inlined_at_size(with, without, || false, Cpu::M68000)),
+    ];
+
+    /// Both -Os trials traded bytes for a share of the clocks (16 and 1.5
+    /// times the share of bytes). At -Os bytes decide; clocks only break a tie
+    /// (ruling of 2026-11-28).
+    #[test]
+    fn at_os_fewer_bytes_win_whatever_they_cost_in_clocks() {
+        for (kind, keeps) in KINDS {
+            assert!(keeps(&twice("NOP", 9), &twice("RTS", 10)), "{kind}: 2 B smaller, 20 clk slower, put back");
+            assert!(!keeps(&twice("RTS", 10), &twice("NOP", 9)), "{kind}: 2 B larger, 20 clk faster, kept");
+        }
+    }
+
+    #[test]
+    fn at_os_clocks_break_a_tie_in_bytes() {
+        for (kind, keeps) in KINDS {
+            assert!(keeps(&twice("RTS", 10), &twice("NOP", 10)), "{kind}: as small and faster put back");
+            assert!(!keeps(&twice("NOP", 10), &twice("RTS", 10)), "{kind}: as small and slower kept");
+            assert!(!keeps(&twice("NOP", 10), &twice("NOP", 10)), "{kind}: a full tie replaced the pass's result");
         }
     }
 }

@@ -163,10 +163,9 @@ pub struct Tuning {
     /// pin's.
     pub ipra_trial_at_size: bool,
     /// DEVIATE UNROLL-OS-TRIAL-STRICT (owner llrm-target-x86-m64, exit
-    /// 2026-11-24): the -Os unroll trial is kept only where the object is
-    /// smaller, never for a few bytes a function that the code runs less
-    /// (`trial::keeps_unroll_at_size`): bytes are the one strict axis at -Os.
-    /// False: m32's rule.
+    /// 2026-11-24): the unroll trials weigh the code alone: the constants a
+    /// loop's removal frees are data, which a code-size column does not count.
+    /// False: code and data.
     pub unroll_trial_bytes_strict: bool,
     /// Whether the -Os inliner counts the saving of a callee that goes with its
     /// last call in instruction units, as the pin does. False (D13): the
@@ -219,17 +218,6 @@ pub struct Tuning {
     /// JumpThreading made (gcc's backward threader refuses a path through the
     /// latch) and the smaller object kept. false: the pin's.
     pub jump_threading_latch_trial_at_size: bool,
-    /// DEVIATE OS-TRIAL-CLOCK-CAP: the most clocks, in percent of the
-    /// pin-shaped code's, the -Os trials that keep a smaller shape
-    /// (`KeepSwitch`, `KeepCopyLoop`, `KeepLatch`, `KeepHintedCalls`) may
-    /// cost. The ruling of 2026-11-14 counts an -Os cell on bytes and
-    /// clocks both. None: bytes alone decide. The work it caps is
-    /// block-frequency weighted (`analysis::frequency`) and weighted again
-    /// by the calls that reach each function from the module's
-    /// roots; a module that defines `main` is a program with that one root, so
-    /// the entries `main` never reaches cost nothing (amendment
-    /// OS-TRIAL-CLOCK-CAP-ROOT).
-    pub os_trial_clock_cap_percent: Option<i64>,
     /// DEVIATE OB1: see `Tti::unroll_object_bound`.
     pub unroll_object_bound: Option<u32>,
     /// With `inline_never_grows_without_rate`: what a byte of growth costs an
@@ -657,17 +645,6 @@ pub struct Tuning {
     /// With `inline_outline_trial_at_size`: the most candidate callees a module
     /// has and is still tried (`Tti::opt_size_inline_outline_max_callees`).
     pub inline_outline_trial_max_callees: Option<usize>,
-    /// With `inline_outline_trial_at_size`: its own clock cap, percent
-    /// (`Tti::opt_size_inline_outline_clock_cap_percent`). None:
-    /// `os_trial_clock_cap_percent`.
-    pub inline_outline_trial_clock_cap_percent: Option<i64>,
-    /// With `inline_size_guard_yields_to_inlinehint`: the trials that keep the
-    /// calls of a hinted callee keep the smaller object when the work it adds
-    /// is within `inline_hint_trial_clock_cap_percent` of the module's, or at
-    /// most `inline_hint_trial_clocks_per_byte` for each byte saved
-    /// (`Tti::opt_size_inline_hint_trial_limits`). None: the shared cap.
-    pub inline_hint_trial_clocks_per_byte: Option<i64>,
-    pub inline_hint_trial_clock_cap_percent: Option<i64>,
     /// With `inline_size_guard_at_size`, the bound also holds an -O1 caller.
     /// false: -O1 keeps the pin's threshold alone, where clang inlines a small
     /// callee that grows the code and clocks are the bar.
@@ -824,8 +801,6 @@ pub struct Tuning {
     pub rotation_trial_at_size: bool,
     /// DEVIATE ROTATION-HOT: see `Tti::rotation_hot_at_size`.
     pub rotation_hot_at_size: bool,
-    /// `Tti::rotation_hot_bytes_per_loop`.
-    pub rotation_hot_bytes_per_loop: i64,
     /// DEVIATE GVN-PRE-OPTSIZE: see `Tti::load_pre_off_at_size`.
     pub load_pre_off_at_size: bool,
     /// A size build rotates a loop only when the copied header is no bigger
@@ -1017,7 +992,6 @@ impl Tuning {
         rotate_exiting_latch_when_guard_folds: false,
         inline_never_grows_without_rate: false,
         jump_threading_latch_trial_at_size: false,
-        os_trial_clock_cap_percent: None,
         switch_lookup_trial_at_size: false,
         inline_trial_credit_gate: false,
         loop_idiom_copy_trial_at_size: false,
@@ -1097,12 +1071,9 @@ impl Tuning {
         inline_size_guard_at_size: false,
         inline_outline_trial_at_size: false,
         inline_outline_trial_max_callees: None,
-        inline_outline_trial_clock_cap_percent: None,
         inline_size_guard_at_o1: false,
         inline_size_guard_single_site: false,
         inline_size_guard_yields_to_inlinehint: false,
-        inline_hint_trial_clocks_per_byte: None,
-        inline_hint_trial_clock_cap_percent: None,
         inline_size_hot_growth_percent: None,
         memset_gap_merge_at_size: false,
         inline_chain_trial: false,
@@ -1133,7 +1104,6 @@ impl Tuning {
         rotation_guard_must_fold_at_size: false,
         rotation_trial_at_size: false,
         rotation_hot_at_size: false,
-        rotation_hot_bytes_per_loop: 4,
         load_pre_off_at_size: false,
         rotation_header_priced_at_size: false,
         size_rotation_header_limit: None,

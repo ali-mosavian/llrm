@@ -1599,6 +1599,12 @@ impl Emitter<'_, '_> {
             self.push(Operation::Move, "mov", vec![Loc::Held(held)], vec![Loc::Imm(word)]);
             return Ok(());
         }
+        if opcode == u32::from(llrm_dagisel::generated::ids::target_opcode::MEMBARRIER) {
+            // an empty inline-asm block: no bytes, but no pass moves a memory
+            // access across it
+            self.push(Operation::Barrier, "membarrier", Vec::new(), Vec::new());
+            return Ok(());
+        }
         let name =
             *self.ctx.names.get(&(opcode as u16)).ok_or_else(|| EmitError::Unsupported(format!("opcode {opcode}")))?;
         if name == "COPY" {

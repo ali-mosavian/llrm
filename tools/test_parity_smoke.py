@@ -1,6 +1,7 @@
 """The per-merge tests of release/next: the selection fits 10 s of CPU however many crates a merge touches, an overrun or a failed step fails it, and the last line says which."""
 from __future__ import annotations
 
+import json
 import shutil
 import os
 import subprocess
@@ -657,25 +658,29 @@ def test_a_24th_docsbuild_line_is_a_new_name_when_the_head_already_has_23():
     assert sq.new_names({"ratchet:docs"}, merged) == []  # a head cached before the lines were named covers them
 
 
-def test_llrm_c_lib_tests_run_with_the_toolchain_feature_and_other_crates_without():
-    """`cargo test -p llrm-cc --lib` never ran the call-boundary and compile-listing tests (feature `toolchain`): an interrupt handler was refused from 10-19 to 10-23 and 16 listings went red unseen."""
-    assert ps.lib_command("llrm-cc") == ["cargo", "test", "--no-fail-fast", "-p", "llrm-cc", "--lib", "--features", "toolchain"]
+def test_every_lib_feature_is_one_its_package_declares():
+    """LIB_FEATURES kept llrm-cc's `toolchain` after the feature left it: `cargo test -p llrm-cc --lib --features toolchain` failed to start and the lib-tests stage
+    refused #10982 and every batch touching llrm-cc (unit llrm-cc::did-not-run)."""
+    meta = json.loads(subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=ps.ROOT, capture_output=True, text=True, check=True).stdout)
+    declared = {package["name"]: set(package["features"]) for package in meta["packages"]}
+    missing = {package: sorted(set(features) - declared.get(package, set())) for package, features in ps.LIB_FEATURES.items()}
+    assert {package: names for package, names in missing.items() if names} == {}
+
+
+def test_a_package_with_lib_features_runs_with_them_and_others_without(monkeypatch):
+    monkeypatch.setitem(ps.LIB_FEATURES, "llrm-x", ("extra",))
+    monkeypatch.setattr(ps, "declared_features", lambda root=ps.ROOT: {"llrm-x": {"extra"}, "llrm-codegen": set()})
+    assert ps.lib_command("llrm-x") == ["cargo", "test", "--no-fail-fast", "-p", "llrm-x", "--lib", "--features", "extra"]
     assert ps.lib_command("llrm-codegen") == ["cargo", "test", "--no-fail-fast", "-p", "llrm-codegen", "--lib"]
 
-    class Done:
-        returncode = 0
-        stdout = ""
-        stderr = ""
 
-    ran = []
-
-    def run(command, **kwargs):
-        ran.append(command)
-        return Done()
-
-    ps.dependants_lib_failures({"llrm-cc", "llrm-codegen"}, run=run)
-    assert any("--features" in command and "llrm-cc" in command for command in ran)
-    assert not any("--features" in command and "llrm-codegen" in command for command in ran)
+def test_a_lib_feature_the_package_does_not_declare_is_not_passed(monkeypatch):
+    """`--features toolchain` for llrm-cc, which declares none, stopped cargo before any test: the lib-tests stage refused #10982 as `unit llrm-cc::did-not-run`."""
+    monkeypatch.setitem(ps.LIB_FEATURES, "llrm-cc", ("toolchain",))
+    assert "--features" not in ps.lib_command("llrm-cc")
+    assert ps.lib_features("llrm-x", {"llrm-x": {"extra", "other"}}) == ()
+    monkeypatch.setitem(ps.LIB_FEATURES, "llrm-x", ("extra", "missing"))
+    assert ps.lib_features("llrm-x", {"llrm-x": {"extra"}}) == ("extra",)
 
 
 def test_a_selectiondag_change_runs_the_selectiondag_registry():

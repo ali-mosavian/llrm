@@ -14,6 +14,7 @@ pub mod call;
 pub mod cmpa;
 pub mod dbf;
 pub mod divrem;
+pub mod fpret;
 pub mod wordjump;
 #[rustfmt::skip]
 #[path = "generated/enc.rs"]

@@ -118,7 +118,7 @@ thread_local! {
     static SIZE_FAST_DIVISION16: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The functions of the module in hand that save their cells inline (see
     /// [`keep_saves_inline`]).
-    static INLINE_SAVES: std::cell::RefCell<std::collections::HashSet<String>> = std::cell::RefCell::new(Default::default());
+    static INLINE_SAVES: std::cell::RefCell<llrm_support::hash::HashSet<String>> = std::cell::RefCell::new(Default::default());
     /// Whether `commute_accumulator` makes its wider choice (see
     /// [`with_wide_commute`]).
     static WIDE_COMMUTE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
@@ -3488,6 +3488,14 @@ pub fn build_with_places(
                 ret.barrier = true;
                 b.push(ret);
             }
+            // an empty inline-asm block: no bytes, but no pass moves a memory
+            // access across it
+            crate::select::MEMBARRIER => b.push(Inst {
+                may_load: true,
+                may_store: true,
+                side_effects: true,
+                ..Inst::new(Kind::Op("MEMBARRIER"), Vec::new())
+            }),
             other => return Err(Unsupported(format!("opcode {other}"))),
         }
         b.flush_packs();
@@ -5518,6 +5526,8 @@ fn emit_with<const STACK: bool>(
                         }
                     }
                 }
+                // an empty inline-asm block: no bytes
+                (Kind::Op("MEMBARRIER"), _) => {}
                 (other, _) => return Err(format!("{other:?} has no expansion")),
             }
         }

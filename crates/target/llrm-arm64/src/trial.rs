@@ -6,27 +6,23 @@
 //! At -Os the pass rotates a counted loop whose copied guard does not fold, and
 //! leaves an uncounted one (`Tti::rotation_guard_must_fold_at_size`), noting
 //! both. A module with a noted loop is compiled again with the decision
-//! reversed, and the finished code decides:
-//! - the unrotated compile is kept if it is smaller (`keeps_at_size`) and
-//!   executes no more, laid out (`Price::laid_out`);
-//! - the compile that also rotates the left loops is kept if it executes less
-//!   for at most `Tti::rotation_hot_bytes_per_loop` bytes a loop (arm64: 0,
-//!   bytes first) (`keeps_rotation_hot`).
+//! reversed, and the finished code decides. Every trial here keeps the other
+//! compile by the -Os choice (`trial::chooses_at_size`): fewer bytes, a tie
+//! broken by the work.
 //!
 //! DEVIATE OS-INLINE-TRIAL (owner qb-arm64-synth-gfx, exit 2026-12-04): the
 //! calls the -Os size guard refused and the pin's cost accepts are built
 //! inlined in a second compile, group by group (`trial::accepted`), and kept
-//! where the object is smaller and the call-weighted work ([`weighted`])
-//! stays within the cap ([`keeps_inlined`]). The weighting differs on purpose
+//! by the -Os choice, a tie broken by the call-weighted work ([`weighted`],
+//! [`keeps_inlined`]). The weighting differs on purpose
 //! from the trials above, which read `work` per function alone (row
 //! ARM64-TRIAL-CALL-REACH): a copy inlined in a loop would otherwise read as
 //! that many runs against one run of the callee it replaces.
 //!
 //! DEVIATE SD535 (owner llrm-arm64-vec, exit 2026-12-05): the pin expands a
 //! divide by a constant at -Os and keeps it at `minsize`. A module with such a
-//! divide is compiled both ways, and the divides are kept where the clocks the
-//! expansion saves are too small a share for the bytes it adds
-//! ([`expansion_pays`]).
+//! divide is compiled both ways, and the divides are kept by the -Os choice
+//! ([`keeps_divided`]).
 //!
 //! # Price
 //! [`price`]: bytes are four a word plus the pool; work is `executed` of each
@@ -42,7 +38,6 @@
 use llrm_codegen::backend::executed;
 use llrm_codegen::model::lir::{BlockOdds, LirBlock, LirBody};
 use llrm_support::hash::HashMap;
-use llrm_transforms::trial;
 
 use crate::emit::Function;
 use crate::frame::Lowered;
@@ -119,31 +114,13 @@ pub fn divides_by_constant(module: &llrm_mir::module::Module) -> bool {
 const CLOCKS_PER_WORK: f64 = 0.3;
 const CLOCKS_PER_DIVIDE: f64 = 8.0;
 
-/// Percent of its clocks a module must save for each percent of its bytes the
-/// expansion adds (SD535): the 6502's `[share] percent_per_percent` for its
-/// speed multiply at -Os. At 1 (break-even) recpow and switch expanded, +39%
-/// and +22% bytes for -15% and -17% clocks that stay over gcc's bytes; at 4
-/// only the four cells whose bytes grow by under 8% expand (frames, jpeg_fixed,
-/// nbody_fixed, stft_fixed). The static price cannot see a divide overlap, so
-/// the threshold, not the price, keeps the rest.
-const SHARE_PERCENT_PER_PERCENT: f64 = 4.0;
-
-/// Whether the compile that expands a divide by a constant (`expanded`) is
-/// kept over the one that keeps the divides (`divided`): it is no larger, or
-/// the share of clocks it saves is at least `SHARE_PERCENT_PER_PERCENT` times
-/// the share of bytes it adds. A price with no finite estimate keeps the pin's
-/// expansion.
-pub fn expansion_pays(
+/// Whether the compile that keeps the divides by a constant (`divided`) is
+/// kept over the pin's expansion (`expanded`), a tie broken by the clocks.
+pub fn keeps_divided(
     expanded: Price,
     divided: Price,
 ) -> bool {
-    let clocks = |price: Price| CLOCKS_PER_WORK * price.work + CLOCKS_PER_DIVIDE * price.divides;
-    let (now, was) = (clocks(expanded), clocks(divided));
-    if now.is_nan() || was.is_nan() || was <= 0.0 || divided.bytes <= 0 {
-        return true;
-    }
-    let added = expanded.bytes - divided.bytes;
-    added <= 0 || (was - now) / was >= SHARE_PERCENT_PER_PERCENT * added as f64 / divided.bytes as f64
+    chooses(expanded, divided, |price| CLOCKS_PER_WORK * price.work + CLOCKS_PER_DIVIDE * price.divides)
 }
 
 /// Whether the compile that merges no global of an `optsize` function is
@@ -170,13 +147,6 @@ pub fn take_merged() -> usize {
     MERGED.with(|cell| cell.replace(0))
 }
 
-/// Bytes one unmerged global costs: its own `adrp` and `add`.
-const BYTES_PER_UNMERGED_GLOBAL: i64 = 8;
-
-/// The model's frequencies are estimates: a gain under this share of the work
-/// is noise (jpeg_fixed -Os modelled 0.004% and ran 5,497 instructions more).
-const MIN_GAIN: f64 = 0.001;
-
 /// Bytes of each function by symbol, as [`price`] counts them: what
 /// `trial::accepted` compares per group of inlined sites.
 pub fn bytes_by_function(functions: &[Function]) -> std::collections::BTreeMap<String, i64> {
@@ -191,25 +161,14 @@ pub fn bytes_by_function(functions: &[Function]) -> std::collections::BTreeMap<S
 }
 
 /// DEVIATE GM-TRIAL: whether the compile that merges nothing at -Os is kept
-/// over `kept`, which merged `merged` globals GM-OPTSIZE takes: it executes
-/// less, for no more than the `adrp`+`add` each global needs of its own. A
-/// merged base reaches its members by offset, so a loop that indexes them pays
-/// an `add` a trip (particle -Os: 6.5% more instructions than gcc and clang, 36
-/// B smaller). Or it is the smaller object and runs no more (a merged base
-/// held across a call took a callee-saved register and a frame: QuickrBasic
-/// prnval.c -Os +12 B, nhstutil.c +20 B): -Os is bytes first.
+/// over `kept`, a tie broken by the work. A merged base held across a call
+/// took a callee-saved register and a frame (QuickrBasic prnval.c -Os +12 B,
+/// nhstutil.c +20 B).
 pub fn keeps_unmerged(
     kept: Price,
     other: Price,
-    merged: usize,
 ) -> bool {
-    if kept.work.is_nan() || other.work.is_nan() {
-        return false;
-    }
-    let runs_less = kept.work - other.work >= MIN_GAIN * kept.work;
-    let runs_no_more = other.work - kept.work <= MIN_GAIN * kept.work;
-    (runs_less && other.bytes - kept.bytes <= BYTES_PER_UNMERGED_GLOBAL * merged as i64)
-        || (other.bytes < kept.bytes && runs_no_more)
+    chooses(kept, other, |price| price.work)
 }
 
 /// One finished function for [`weighted`]: its work per call, and the calls it
@@ -552,86 +511,55 @@ pub fn price(functions: &[Function]) -> Price {
     Price { bytes, work, laid_out, divides, weighted }
 }
 
+/// The -Os choice between `kept` and `other` (`trial::chooses_at_size`), the
+/// work saved read by `work`: unpriced (NaN) counts as unknown, which a byte
+/// fewer still wins.
+fn chooses(
+    kept: Price,
+    other: Price,
+    work: impl Fn(Price) -> f64,
+) -> bool {
+    llrm_transforms::trial::chooses_at_size(other.bytes - kept.bytes, Some(work(kept) - work(other)))
+}
+
 /// Whether `other` is kept over `kept` after a compile that left the loops
-/// unrotated.
+/// unrotated, a tie broken by the laid-out work.
 pub fn keeps_unrotated(
     kept: Price,
     other: Price,
-    hot: bool,
-    loops: usize,
-    cap: Option<i64>,
-    bytes_per_loop: i64,
 ) -> bool {
-    if kept.laid_out.is_nan() || other.laid_out.is_nan() || kept.work.is_nan() || other.work.is_nan() {
-        return false;
-    }
-    let added = other.bytes - kept.bytes;
-    let laid_saved = (kept.laid_out - other.laid_out).round() as i64;
-    let saved = (kept.work - other.work).round() as i64;
-    // Smaller, and costing at most the target's cap (DEVIATE
-    // OS-TRIAL-CLOCK-CAP) of the laid-out work: a 0.3% model difference
-    // does not outweigh a 10% smaller object (fib -Os, 124 -> 112 B).
-    trial::keeps_smaller_at_size(added, laid_saved, kept.laid_out.round() as i64, cap)
-        && !(hot && trial::keeps_rotation_hot(-saved, -added, loops, bytes_per_loop))
+    chooses(kept, other, |price| price.laid_out)
 }
 
 /// DEVIATE INLINEHINT-GROWTH-TRIAL (owner m16-b, exit 2026-12-20): whether the
 /// compile that keeps the calls of `inlinehint` callees the -Os size guard
-/// would refuse is kept over `kept`: the object is smaller and the work grows
-/// by at most the target's cap. gcc's `-Os` inlines a declared-`inline`
+/// would refuse is kept over `kept`. gcc's `-Os` inlines a declared-`inline`
 /// callee only where the unit does not grow; the pin's hint threshold lets it
 /// in at any size (QuickrBasic array.c: `arry_esize`, 23 units, into four
 /// callers), and what the copies fold to only the object says.
-///
-/// gcc weighs no clocks there, so the work the calls cost may grow by the
-/// target's `cap` or by a quarter of the percent of bytes the object saves,
-/// whichever is more (sfm16_dbg -Os: `sf_clz32`, 18 units, into six sites,
-/// 2472 -> 2072 B for 1.5% more work, put back by a flat 1% cap).
 pub fn keeps_unhinted(
     kept: Price,
     other: Price,
-    cap: Option<i64>,
 ) -> bool {
-    if kept.work.is_nan() || other.work.is_nan() {
-        return false;
-    }
-    let saved = (kept.work - other.work).round() as i64;
-    let added = other.bytes - kept.bytes;
-    let share = if kept.bytes > 0 { -added * 100 / kept.bytes / 4 } else { 0 };
-    let cap = cap.map(|cap| cap.max(share));
-    trial::keeps_smaller_at_size(added, saved, kept.work.round() as i64, cap)
+    chooses(kept, other, |price| price.work)
 }
 
 /// DEVIATE OS-INLINE-TRIAL: whether the compile that inlines the calls the
-/// size guard refused is kept over `kept`: the object is smaller and the work,
-/// each function counted as often as it is called ([`weighted`]), grows by at
-/// most the target's cap.
+/// size guard refused is kept over `kept`, a tie broken by the work with each
+/// function counted as often as it is called ([`weighted`]).
 pub fn keeps_inlined(
     kept: Price,
     other: Price,
-    cap: Option<i64>,
 ) -> bool {
-    if kept.weighted.is_nan() || other.weighted.is_nan() {
-        return false;
-    }
-    let saved = (kept.weighted - other.weighted).round() as i64;
-    trial::keeps_smaller_at_size(other.bytes - kept.bytes, saved, kept.weighted.round() as i64, cap)
+    chooses(kept, other, |price| price.weighted)
 }
 
 /// Whether the compile that also rotates the left loops is kept over `kept`.
 pub fn keeps_rotated(
     kept: Price,
     other: Price,
-    loops: usize,
-    bytes_per_loop: i64,
 ) -> bool {
-    !(kept.work.is_nan() || other.work.is_nan())
-        && trial::keeps_rotation_hot(
-            (kept.work - other.work).round() as i64,
-            other.bytes - kept.bytes,
-            loops,
-            bytes_per_loop,
-        )
+    chooses(kept, other, |price| price.work)
 }
 
 /// Whether `platform`'s target asks for the trial at `size` builds.
@@ -645,4 +573,67 @@ pub fn asked(
     let tti = crate::machine::Arm64Machine { platform };
     let tti = llrm_mir::target::Machine::tti(&tti)?;
     (size && tti.rotation_guard_must_fold_at_size() && tti.rotation_trial_at_size()).then(|| tti.rotation_hot_at_size())
+}
+
+#[cfg(test)]
+mod size_choice_tests {
+    use super::*;
+
+    const KINDS: [&str; 6] =
+        ["unrotated", "keep-hinted-calls", "inline-refused", "rotation-hot", "unmerged", "divides"];
+
+    fn price(
+        bytes: i64,
+        work: f64,
+    ) -> Price {
+        Price { bytes, work, laid_out: work, divides: 0.0, weighted: work }
+    }
+
+    /// Whether the trial `kind`'s compile of `bytes` and `work` replaces a
+    /// kept one of 100 B and 1000 work.
+    fn chosen(
+        kind: &str,
+        bytes: i64,
+        work: f64,
+    ) -> bool {
+        let (kept, other) = (price(100, 1000.0), price(bytes, work));
+        match kind {
+            "unrotated" => keeps_unrotated(kept, other),
+            "keep-hinted-calls" => keeps_unhinted(kept, other),
+            "inline-refused" => keeps_inlined(kept, other),
+            "rotation-hot" => keeps_rotated(kept, other),
+            "unmerged" => keeps_unmerged(kept, other),
+            "divides" => keeps_divided(kept, other),
+            _ => unreachable!(),
+        }
+    }
+
+    /// The -Os trials weighed clocks against bytes, each by its own rule
+    /// (a 1% cap, a share of the bytes saved, bytes per global or a share of
+    /// clocks per share of bytes). At -Os bytes decide; clocks only break a
+    /// tie (ruling of 2026-11-28).
+    #[test]
+    fn at_os_a_byte_fewer_wins_whatever_it_costs_in_clocks() {
+        for kind in KINDS {
+            assert!(chosen(kind, 99, 1e9), "{kind}: 1 B smaller put back");
+            assert!(!chosen(kind, 101, 1.0), "{kind}: 1 B larger kept");
+        }
+    }
+
+    #[test]
+    fn at_os_clocks_break_a_tie_in_bytes() {
+        for kind in KINDS {
+            assert!(chosen(kind, 100, 999.0), "{kind}: as small and faster put back");
+            assert!(!chosen(kind, 100, 1001.0), "{kind}: as small and slower kept");
+            assert!(!chosen(kind, 100, 1000.0), "{kind}: a full tie replaced the pass's result");
+        }
+    }
+
+    /// A work the model could not price does not stop a smaller object.
+    #[test]
+    fn at_os_an_unpriced_smaller_object_still_wins() {
+        for kind in KINDS {
+            assert!(chosen(kind, 99, f64::NAN), "{kind}: 1 B smaller, unpriced, put back");
+        }
+    }
 }
