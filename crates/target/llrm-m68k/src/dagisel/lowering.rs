@@ -20,6 +20,7 @@
 //! constructor (L48), `TranslateM68kCC` (L1774), `EmitTest` (L1888), `EmitCmp`
 //! (L2103), `LowerSETCC` (L2126), `LowerSELECT` (L2244), `LowerBRCOND` (L2433).
 
+use llrm_codegen::backend::selectiondag::actions::SymbolOrigin;
 use llrm_codegen::backend::selectiondag::isd::{CondCode, ISD};
 use llrm_codegen::backend::selectiondag::legalize_dag::Hooks;
 use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
@@ -260,6 +261,9 @@ pub struct M68kLowering {
     pub cpu: Cpu,
     pub price: crate::timing::Price,
     pub mul: super::mulprice::Chain,
+    /// With an FPU, the table that tells a C library routine, whose float
+    /// result is in `%fp0` ([`super::fpret`]), from the soft-float runtime's.
+    pub fp_results: Option<std::rc::Rc<TargetLowering>>,
 }
 
 /// Whether `mulu.w` is no slower than `mulu.l` on `cpu`, by the timing
@@ -525,7 +529,7 @@ impl Hooks for M68kLowering {
         chain: SDValue,
     ) -> Option<(SDValue, SDValue)> {
         let rets: &[EVT] = if ret == EVT::OTHER { &[] } else { &[ret] };
-        let (values, out) = lib_call(dag, name, args, rets, signed, chain)?;
+        let (values, out) = lib_call(dag, name, args, rets, signed, chain, self.fp_results.as_deref())?;
         Some((values.first().copied().unwrap_or(out), out))
     }
 
@@ -538,7 +542,7 @@ impl Hooks for M68kLowering {
         signed: bool,
     ) -> Option<Vec<SDValue>> {
         let root = dag.entry_node();
-        Some(lib_call(dag, name, args, rets, signed, root)?.0)
+        Some(lib_call(dag, name, args, rets, signed, root, self.fp_results.as_deref())?.0)
     }
 
     fn little_endian(&self) -> bool {
@@ -547,7 +551,9 @@ impl Hooks for M68kLowering {
 }
 
 /// `makeLibCall` through `LowerCall` on `root`: the values the routine
-/// returns (a 64-bit one in `d0:d1`) and the out chain.
+/// returns (a 64-bit one in `d0:d1`) and the out chain. With `fp_results` a C
+/// library routine's (`rint`, `fmodf`) float result is in `%fp0`, as any C
+/// call's; the soft-float runtime's (`__adddf3`) stays in `d0:d1`.
 fn lib_call(
     dag: &mut SelectionDAG,
     name: &'static str,
@@ -555,7 +561,9 @@ fn lib_call(
     rets: &[EVT],
     signed: bool,
     root: SDValue,
+    fp_results: Option<&TargetLowering>,
 ) -> Option<(Vec<SDValue>, SDValue)> {
+    let libm = fp_results.is_some_and(|tli| tli.libcall_origin(name) == SymbolOrigin::CLibrary);
     {
         use super::call::{Ext, In, Out};
         let ext = if signed { Ext::Sign } else { Ext::Zero };
@@ -593,7 +601,10 @@ fn lib_call(
         let mut ins: Vec<In> = Vec::new();
         for &ret in rets {
             if ret == EVT::I64 {
-                ins.extend([word, word]);
+                let arg_vt = if libm { EVT::Simple(MVT::F64) } else { EVT::I32 };
+                ins.extend([In { arg_vt, ..word }, In { arg_vt, ..word }]);
+            } else if libm && ret == EVT::I32 {
+                ins.push(In { arg_vt: EVT::Simple(MVT::F32), ..word });
             } else {
                 ins.push(In {
                     vt: ret,
@@ -607,7 +618,7 @@ fn lib_call(
             }
         }
         let callee = dag.get_target_external_symbol(EVT::I32, name);
-        let calling = super::call::M68kCalling::default();
+        let calling = super::call::M68kCalling::with_fp_results(fp_results.is_some());
         // an `f80` routine result has no register: the pin rejects it too ("do
         // not know how to soften")
         if !calling.returns_in_registers(dag, &ins) {
