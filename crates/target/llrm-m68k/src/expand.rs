@@ -920,6 +920,8 @@ pub fn finish_with(
                     });
                 }
             }
+            // an empty inline-asm block: no bytes
+            Kind::Op("MEMBARRIER") => {}
             // `copyPhysReg` of `CCR`: the 68000 reads the codes with `move from
             // SR`, which is privileged from the 68010 on, where `move from CCR`
             // takes its place

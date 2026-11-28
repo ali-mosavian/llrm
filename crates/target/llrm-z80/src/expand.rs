@@ -1318,6 +1318,8 @@ impl Printer<'_> {
                 self.push(format!("ret {}", op[3..].to_lowercase()));
             }
             "UNREACHABLE" => {}
+            // an empty inline-asm block: no bytes
+            "MEMBARRIER" => {}
             "RET" => {
                 let live = self
                     .liveness

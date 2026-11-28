@@ -36,6 +36,8 @@ use crate::emit::{MInst, Operand, spill};
 use crate::frame::{Function, Layout, layout};
 
 const EXTRACT_SUBREG: u16 = 8;
+/// `TargetOpcode::MEMBARRIER`: an empty inline-asm block.
+pub const MEMBARRIER: u16 = llrm_dagisel::generated::ids::target_opcode::MEMBARRIER;
 const REG_SEQUENCE: u16 = 19;
 const COPY: u16 = 20;
 /// `RegisterClass` ids of the generated descriptions.
@@ -1183,6 +1185,8 @@ fn lower(
                         MInst::new(op::COPY8, vec![Operand::Reg(format!("{word}+1")), high]),
                     ])
                 }
+                // an empty inline-asm block: no bytes, its place kept
+                MEMBARRIER => Ok(vec![MInst::new(MEMBARRIER, Vec::new())]),
                 op::ADJCALLSTACKDOWN | op::ADJCALLSTACKUP => match location(module, name, one, at(1), values, cells)? {
                     Operand::Imm(0) => Ok(Vec::new()),
                     _ => Err("a call with stack arguments needs frame.rs".into()),

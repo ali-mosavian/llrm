@@ -196,6 +196,7 @@ pub fn pin_opcode(opcode: ISD) -> u16 {
         AtomicLoad => pin::ATOMIC_LOAD,
         AtomicStore => pin::ATOMIC_STORE,
         AtomicFence => pin::ATOMIC_STORE - 2,
+        Membarrier => pin::MEMBARRIER,
         AtomicLoadAdd => pin::ATOMIC_LOAD_ADD,
         // No x86 table names these, so the generated ids lack
         // them: `ISD::NodeType`'s order after

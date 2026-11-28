@@ -26,6 +26,11 @@ pub const IMPLICIT_DEF: u16 = u16::MAX - 1;
 /// pin's `isEHPad`.
 pub const EH_LABEL: u16 = u16::MAX - 2;
 
+/// `TargetOpcode::MEMBARRIER`: an empty inline-asm block. No bytes, and no
+/// memory access moves across it (`hasSideEffects`); the generated table does
+/// not describe it.
+pub const MEMBARRIER: u16 = llrm_dagisel::generated::ids::target_opcode::MEMBARRIER;
+
 /// A virtual register, by index.
 pub type VReg = u32;
 

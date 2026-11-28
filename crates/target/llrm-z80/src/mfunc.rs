@@ -291,6 +291,16 @@ impl Emitter<'_> {
                 self.values.insert((node, 0), dst);
                 into.push(Inst::copy(dst, src));
             }
+            // An empty inline-asm block: no bytes, but no pass moves a memory
+            // access across it (`MEMBARRIER`, `hasSideEffects`).
+            ISD::Machine(code) if code == u32::from(llrm_dagisel::generated::ids::target_opcode::MEMBARRIER) => {
+                into.push(Inst {
+                    may_load: true,
+                    may_store: true,
+                    side_effects: true,
+                    ..Inst::new(Kind::Op("MEMBARRIER"), Vec::new())
+                });
+            }
             ISD::Machine(code) => {
                 let name = opcode_name(code).ok_or_else(|| format!("a machine node with no name: {code}"))?;
                 match name {
