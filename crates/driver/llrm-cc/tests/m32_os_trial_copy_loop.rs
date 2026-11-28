@@ -1,9 +1,9 @@
 //! x86-32 -Os: x_transpose copies a 32-word row back as a loop (7 instructions
 //! a word) where the pin calls `memcpy`: 142,340 clocks against clang's 122,625
 //! (+16%) for 23 B. `KeepCopyLoop` priced the call as one unit and skipped the
-//! clock cap, so the smaller loop always won. Both forms are now priced at the
-//! loop's own trip weight with the call's `rep movsd` cost, and the loop stays
-//! only within the clock cap. Needs `LLRM_LLC`.
+//! clock cap. Both forms are priced at the loop's own trip weight with the
+//! call's `rep movsd` cost; at -Os bytes decide (ruling of 2026-11-28), so the
+//! 23 B smaller loop stays. Needs `LLRM_LLC`.
 
 use std::path::Path;
 use std::process::Command;
@@ -31,12 +31,12 @@ fn asm_of(source: &Path) -> String {
 }
 
 #[test]
-fn a_row_copy_of_run_time_length_is_the_memcpy_call_where_the_call_runs_less() {
+fn a_row_copy_of_run_time_length_stays_the_smaller_loop_though_the_call_runs_less() {
     let text = asm_of(
         &Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/llrm-x86-m32/vsgcc/kernels/x_transpose/x_transpose.c"),
     );
-    assert!(text.contains("call memcpy"), "the row copy stayed a loop:\n{text}");
+    assert!(!text.contains("call memcpy"), "the row copy is the larger memcpy call:\n{text}");
 }
 
 /// The other side: a copy of a known small count is no call at any size (the

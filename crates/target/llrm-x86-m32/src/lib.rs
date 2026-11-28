@@ -180,11 +180,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE ROTATION-HOT (owner x86-m32, exit 2026-11-24):
         // see `Tti::rotation_hot_at_size`.
         rotation_hot_at_size: true,
-        // DEVIATE ROTATION-HOT-BYTES (owner x87-b, exit 2026-11-24): a
-        // rotated loop's guard is a `test` and a `jcc` (4 B) and its closing
-        // branch changes form (floats -Os +5 B, x_list +8 B for a loop each):
-        // 8 B a loop, not the default 4.
-        rotation_hot_bytes_per_loop: 8,
         // DEVIATE GVN-PRE-OPTSIZE (owner w12, exit 2026-12-22):
         // QB -Os 11-24: m64 -778 B (8 modules +81 B), m32 -1166 B (13 modules
         // +212 B); no grown cell crosses the best bar.
@@ -282,10 +277,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         branch_compare_trees_at_size: true,
         inline_never_grows_without_rate: true,
         jump_threading_latch_trial_at_size: true,
-        // DEVIATE OS-TRIAL-CLOCK-CAP (owner x87, exit 2026-12-05):
-        // x_switch_ranges Os refused its table for 35 B at +11% clk; the cell
-        // counts on both.
-        os_trial_clock_cap_percent: Some(2),
         switch_lookup_trial_at_size: true,
         jump_table_size_growth_ratio: Some(300),
         // The x87 stack has eight slots; an operation in a loop needs three of
@@ -378,7 +369,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // see Tuning. The pin inlines these copies too.
         inline_outline_trial_at_size: true,
         inline_outline_trial_max_callees: Some(8),
-        inline_outline_trial_clock_cap_percent: Some(2),
         // DEVIATE SZ2 (owner x86-m32, exit 2026-11-20): -Os keeps a once-called
         // callee whose copy grows the code (gcc does; the pin copies it).
         inline_size_guard_single_site: true,
@@ -386,10 +376,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // `inlinehint` callee to 325 at an `optsize` caller (QuickrBasic
         // operands.c: `hot_int` into its wrappers).
         inline_size_guard_yields_to_inlinehint: true,
-        // DEVIATE INLINE-HINT-RATE (owner llrm-target-x86-m64-b, exit
-        // 2026-12-15): see `Tti::opt_size_inline_hint_trial_limits`.
-        inline_hint_trial_clock_cap_percent: Some(20),
-        inline_hint_trial_clocks_per_byte: Some(1),
         // DEVIATE SZ1-HOT (owner x86-m32-b, exit 2026-12-05): see `Tuning`.
         inline_size_hot_growth_percent: Some(100),
         // DEVIATE MEMSET-GAP (owner llrm-target-x86-m16-b, exit 2026-11-27):

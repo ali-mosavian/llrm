@@ -432,7 +432,6 @@ impl llrm_target::Target for M64 {
                             // The pin inlines these copies too.
                             inline_outline_trial_at_size: true,
                             inline_outline_trial_max_callees: Some(8),
-                            inline_outline_trial_clock_cap_percent: Some(2),
                             // DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32-b,
                             // exit 2026-12-12): see Tuning. QB m64 Os -119 B
                             // (synth -63, dialog -56), no file worse.
@@ -672,11 +671,8 @@ impl llrm_target::Target for M64 {
                             // DEVIATE ROTATION-HOT at m64 (owner x86-m64, exit
                             // 2026-12-05), as m32's: an uncounted loop RS1
                             // leaves is also tried rotated, as the pin rotates
-                            // it, and kept where the finished code executes
-                            // less. -Os is strict on bytes: only where the
-                            // object does not grow.
+                            // it, and kept by the -Os choice.
                             rotation_hot_at_size: true,
-                            rotation_hot_bytes_per_loop: 0,
                             // No byte/clock rate is stated for m64 (oversight
                             // 2026-11-03): a constant multiply is decomposed
                             // only where the chain is no larger than

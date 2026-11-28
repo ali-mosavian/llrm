@@ -1,8 +1,7 @@
-//! x86-32 -Os: the size trials kept the smaller shape whatever it cost in
-//! clocks. `x_switch_ranges` refused its lookup table for 35 B at +11% clk
-//! (127,846 against 115,143). The cap keeps the pin's shape where the work the
-//! smaller one adds is over `os_trial_clock_cap_percent`. The copy-loop trial
-//! is exempt (the words copied are not known). Needs `LLRM_LLC`.
+//! x86-32 -Os: a 2% clock cap kept `x_switch_ranges`'s lookup table, 35 B
+//! larger than the compares, for 11% fewer clocks (115,143 against 127,846).
+//! At -Os bytes decide and clocks only break a tie (ruling of 2026-11-28).
+//! Needs `LLRM_LLC`.
 
 use std::path::Path;
 use std::process::Command;
@@ -26,7 +25,7 @@ fn asm_at_os(source: &str) -> String {
 }
 
 #[test]
-fn a_switch_whose_compares_cost_eleven_percent_clocks_keeps_its_lookup_table() {
+fn a_switch_whose_compares_are_smaller_loses_its_lookup_table_whatever_the_clocks() {
     let text = asm_at_os("os_switch_ranges.c");
-    assert!(text.contains("switch$table"), "the switch lost its lookup table:\n{text}");
+    assert!(!text.contains("switch$table"), "the switch kept its larger lookup table:\n{text}");
 }
