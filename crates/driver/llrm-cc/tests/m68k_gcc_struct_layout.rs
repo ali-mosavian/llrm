@@ -17,6 +17,7 @@ const SOURCE: &str = "#include <stddef.h>
 #include <semaphore.h>
 struct ll { char c; long long v; };
 struct dd { char c; double v; };
+struct idc { int i; double d; char c; };
 struct a4 { char c; int __attribute__((aligned(4))) v; };
 struct as4 { char c; _Alignas(4) short v; };
 struct nest { char c; struct a4 in; };
@@ -24,6 +25,7 @@ struct bare { char c; int __attribute__((aligned)) v; };
 double g;
 _Static_assert(offsetof(struct ll, v) == 2 && sizeof(struct ll) == 10, \"long long member\");
 _Static_assert(offsetof(struct dd, v) == 2 && sizeof(struct dd) == 10, \"double member\");
+_Static_assert(sizeof(struct idc) == 14 && _Alignof(struct idc) == 2 && offsetof(struct idc, c) == 12, \"int, double, char\");
 _Static_assert(offsetof(struct a4, v) == 4 && sizeof(struct a4) == 8, \"aligned(4) member\");
 _Static_assert(offsetof(struct as4, v) == 4 && sizeof(struct as4) == 8, \"_Alignas(4) member\");
 _Static_assert(offsetof(struct nest, in) == 4 && sizeof(struct nest) == 12, \"nested aligned struct\");
