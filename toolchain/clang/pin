@@ -1,2 +1,3 @@
 d1106deb71cc81016406a1917d0508d2df296266
 7e3542bb5338616657772790c7499f26077216b8 # m16: ali-mosavian/llvm-project llrm/clang-i8086-interrupt-inplace, built from the pin plus the i8086 commits and a regcall-byval one (push with --no-thin)
+18b7d888fba8c5a92a98d373e40ba221378167b3 # m68k: the pin plus toolchain/clang/m68k-linux-align.patch (gcc's 2-byte Linux alignment), tools/build-clang-m68k.sh

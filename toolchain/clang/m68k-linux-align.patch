@@ -1,5 +1,5 @@
 From 3367e1dea552ebf0c169217d70dfd690aa135a75 Mon Sep 17 00:00:00 2001
-From: llrm
+From: llrm <llrm@localhost>
 Date: Sat, 28 Nov 2026 11:45:44 +0100
 Subject: [PATCH] [clang][M68k] Linux/m68k aligns every type to 2 bytes, as gcc
  does
