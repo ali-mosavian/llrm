@@ -125,11 +125,15 @@ pub fn expand_when_unshared(
         growth += bytes(&names[*at], other)? - bytes(&names[*at], &selections[*at])?;
     }
     let net = growth - if left == 0 { i64::from(library_bytes("__mulsi3")) } else { 0 };
-    let pays = if at_size {
-        expansion_chosen_at_size(module, names, selections, &again, request)?
-    } else {
-        net < 0 || (request.level != Level::O1 && removed * CALL_CLOCKS >= CLOCKS_PER_BYTE * net)
-    };
+    // Fewer bytes are chosen at every level; only a module the expansion does
+    // not shrink is priced whole at size, its clocks breaking a tie (copy_runs
+    // -Os: pricing every module whole doubled its compile).
+    let pays = net < 0
+        || if at_size {
+            expansion_chosen_at_size(module, names, selections, &again, request)?
+        } else {
+            request.level != Level::O1 && removed * CALL_CLOCKS >= CLOCKS_PER_BYTE * net
+        };
     if pays {
         for (at, other) in again {
             selections[at] = other;
@@ -163,10 +167,17 @@ fn expansion_chosen_at_size(
         let pieces = crate::select::module_text(module, &parts)?;
         Ok(crate::select::priced(module, &parts, &pieces)?.0)
     };
-    let (before, after) = (clocks(&current)?, clocks(&expanded)?);
     let (kept, tried) =
         (module_bytes(module, names, &current, request)?, module_bytes(module, names, &expanded, request)?);
-    Ok(llrm_transforms::trial::chooses_at_size(tried - kept, Some(before as f64 - after as f64)))
+    // The clocks only break a tie in bytes: priced only then.
+    if tried != kept {
+        return Ok(tried < kept);
+    }
+    if std::env::var_os("LLRM_DEBUG_TRIAL").is_some() {
+        eprintln!("trial mul call: {kept} B either way, clocks priced");
+    }
+    let (before, after) = (clocks(&current)?, clocks(&expanded)?);
+    Ok(llrm_transforms::trial::chooses_at_size(0, Some(before as f64 - after as f64)))
 }
 
 /// The `mos_rt.s` routines the functions' text calls, each once.
