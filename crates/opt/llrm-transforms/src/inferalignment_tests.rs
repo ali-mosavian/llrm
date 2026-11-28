@@ -118,3 +118,26 @@ fn a_layout_without_a_stack_alignment_raises_without_a_bound() {
     let text = inferred_under("e-p:16:16-i32:16-i64:64:128-n8:16:32", WIDE_LOAD);
     assert!(text.contains("align 16"), "{text}");
 }
+
+/// A global was kept at the alignment clang states before optimizing (an m16
+/// float array at 2) where `opt` raises it to the preferred alignment of what
+/// is loaded through it (Local.cpp#L1532, at every level): nbody_single's
+/// arrays went word aligned, 180050 misaligned operands on the 486 at 3 clocks
+/// each. Not a declaration or a weak definition.
+#[test]
+fn a_global_loaded_as_a_float_is_raised_to_its_preferred_alignment() {
+    const MODULE: &str = "target datalayout = \"e-p:16:16-i32:16-f32:16:32-f64:16:64-S16\"\n\
+        @a = internal global [6 x float] zeroinitializer, align 2\n\
+        @e = external global float, align 2\n\
+        @w = weak global float 0.0, align 2\n\
+        define float @f() {\nb0:\n  %x = load float, ptr @a, align 2\n  %y = load float, ptr @e, align 2\n  \
+        %z = load float, ptr @w, align 2\n  %s = fadd float %x, %y\n  %t = fadd float %s, %z\n  ret float %t\n}\n";
+    let mut module = parsed(MODULE);
+    crate::testing::managed(&mut module, super::InferAlignment);
+    let aligned = ["a", "e", "w"].map(|name| {
+        let global = module.globals.iter().find(|one| one.name.as_deref() == Some(name)).expect("the global");
+        let llrm_mir::module::GlobalKind::Variable(variable) = &global.kind else { unreachable!("a variable") };
+        variable.align
+    });
+    assert_eq!(aligned, [Some(4), Some(2), Some(2)]);
+}

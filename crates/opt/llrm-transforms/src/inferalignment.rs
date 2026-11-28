@@ -4,13 +4,13 @@
 //! # How it works
 //! A translation of
 //! [`InferAlignment.cpp`](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/Scalar/InferAlignment.cpp)
-//! at d1106deb71cc. A first walk raises an alloca to the preferred alignment
-//! of what a load or store through it accesses (`tryEnforceAlignment`). A
-//! second walk, down the dominator tree, gives each load, store and
-//! `memcpy`/`memmove`/`memset` pointer argument the alignment the low zero bits
-//! of the pointer prove (`computeKnownBits`), or that another access to the
-//! same base pointer higher in the tree proved. `ptrtoint p & mask` and
-//! `trunc (ptrtoint p)` fold to what that alignment decides.
+//! at d1106deb71cc. A first walk raises an alloca or a global variable to the
+//! preferred alignment of what a load or store through it accesses
+//! (`tryEnforceAlignment`). A second walk, down the dominator tree, gives each
+//! load, store and `memcpy`/`memmove`/`memset` pointer argument the alignment
+//! the low zero bits of the pointer prove (`computeKnownBits`), or that another
+//! access to the same base pointer higher in the tree proved. `ptrtoint p &
+//! mask` and `trunc (ptrtoint p)` fold to what that alignment decides.
 //!
 //! # Example
 //! ```text
@@ -19,10 +19,6 @@
 //!                    i32 100, i1 0)                        ptr align 4 @a, i32 100, i1 0)
 //! ```
 //! with `@a` and `@b` `align 4`: the backend then copies in dwords.
-//!
-//! DEVIATE 1: `tryEnforceAlignment` does not raise the alignment of a global
-//! variable (it returns the global's own): a function pass cannot reach the
-//! module's globals. Exit: a module-level step before the function passes.
 //!
 //! DEVIATE 2: `masked.load`/`masked.store` are not looked at (MIR has no
 //! vectors), nor are atomic memory operations (MIR has none).
@@ -46,7 +42,7 @@ use llrm_mir::facts::Fact;
 use llrm_mir::hash::HashMap;
 use llrm_mir::module::{BlockId, Function, GlobalKind, GlobalValue, InstId, MetadataNode, Operand};
 use llrm_mir::opcode::{Attribute, BinaryOp, CastOp, Opcode};
-use llrm_mir::passes::{Analyses, Dominators, FunctionPass, Loops, PreservedAnalyses, Unit};
+use llrm_mir::passes::{Analyses, Declared, Dominators, FunctionPass, Loops, PreservedAnalyses, Unit};
 use llrm_mir::valuetracking::guarantee::strip_pointer_casts_same_representation;
 use llrm_mir::valuetracking::known::{compute_known_bits, pointer_alignment};
 use llrm_mir::valuetracking::nonzero::strip_and_accumulate_constant_offsets;
@@ -118,6 +114,9 @@ struct State<'a> {
     env: Env<'a>,
     analyses: FunctionAnalyses,
     bases: Scoped,
+    /// Where a raised global's alignment goes (`GlobalObject::setAlignment`);
+    /// `None` in a test of one function.
+    raise: Option<&'a mut Declared>,
 }
 
 impl State<'_> {
@@ -195,14 +194,24 @@ impl State<'_> {
             return pref;
         }
         if let Operand::Constant(id) = stripped
-            && let ConstantKind::Global(global) = &query.context().get(id).kind
-            && matches!(
-                self.env.globals.get(global.0 as usize),
-                Some(GlobalValue { kind: GlobalKind::Variable(_), .. })
-            )
+            && let ConstantKind::Global(global) = query.context().get(id).kind
+            && let Some(value @ GlobalValue { kind: GlobalKind::Variable(_), .. }) =
+                self.env.globals.get(global.0 as usize)
         {
-            // DEVIATE 1: a global is not raised.
-            return pointer_alignment(&query, stripped);
+            // The global branch of `tryEnforceAlignment` (Local.cpp#L1532 at
+            // d1106deb71cc), at every level: the AsmPrinter emits
+            // the raised alignment (`getGVAlignment`, AsmPrinter.cpp#L382).
+            let current = pointer_alignment(&query, stripped);
+            if pref <= current {
+                return current;
+            }
+            return match self.raise.as_deref_mut() {
+                Some(declared) if declared.can_raise_alignment(global, value) => {
+                    declared.raise_alignment(global, pref);
+                    pref
+                }
+                _ => current,
+            };
         }
         1
     }
@@ -412,6 +421,7 @@ fn infer_alignment(
         layout,
         function,
         llrm_mir::valuetracking::assume_declared(globals),
+        None,
     )
 }
 
@@ -423,11 +433,12 @@ fn infer_alignment_declared(
     layout: &DataLayout,
     function: &mut Function,
     assume_declared: bool,
+    raise: Option<&mut Declared>,
 ) -> bool {
     let analyses = FunctionAnalyses::of_declared(context, globals, metadata, layout, function, assume_declared)
         .with_lazy_dom_conditions();
     let mut state =
-        State { context, function, env: Env { globals, metadata, layout }, analyses, bases: Scoped::default() };
+        State { context, function, env: Env { globals, metadata, layout }, analyses, bases: Scoped::default(), raise };
     let mut changed = false;
 
     // Enforce the preferred type alignment first: it may improve what is
@@ -503,6 +514,7 @@ impl FunctionPass for InferAlignment {
             unit.layout,
             unit.function,
             outer.assume_declared(),
+            Some(&mut *unit.declared),
         ) {
             PreservedAnalyses::none().preserve::<Dominators>().preserve::<Loops>()
         } else {
