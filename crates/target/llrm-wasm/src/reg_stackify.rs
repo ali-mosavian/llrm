@@ -251,6 +251,9 @@ fn query(
     inst: &Inst,
 ) -> Effects {
     let mut found = Effects::default();
+    if inst.opcode == crate::mir::MEMBARRIER {
+        return Effects { read: true, write: true, effects: true, stack_pointer: false };
+    }
     let Some(info) = desc(inst.opcode) else {
         // `CALL` and `CALL_INDIRECT` are in no table (variadic defs): a call.
         if crate::branch::is_call(inst) {

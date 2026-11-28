@@ -2478,6 +2478,9 @@ impl Emitter<'_> {
                     // `JumpTableDest32`: the debug info and the `BR` are no
                     // code.
                     "JUMP_TABLE_DEBUG_INFO" => return Ok(()),
+                    // An empty inline-asm block: its place in the order is all
+                    // it is (`MEMBARRIER`, no bytes).
+                    "MEMBARRIER" => return Ok(()),
                     "BR" if node.ops.iter().any(|&op| {
                         matches!(
                             self.dag.opcode(op),
