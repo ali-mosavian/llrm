@@ -263,7 +263,7 @@ fn lowered(
     // DEVIATE OS-INLINE-TRIAL-CLOCKS (`Tti::opt_size_inline_finished_trial`):
     // the calls the -Os size bound alone refused, inlined in a second
     // compile, kept by the -Os choice: fewer bytes, a tie broken by the clocks
-    // (`trial::keeps_within_headroom`). A module with no such call is compiled
+    // (`trial::keeps_inlined_at_size`). A module with no such call is compiled
     // once. DEVIATE INLINEHINT-GROWTH-TRIAL (gcc `ipa-inline.cc`
     // `want_inline_small_function_p` over `estimate_edge_growth`;
     // `Tti::opt_size_inline_guard_yields_to_inlinehint` and
@@ -393,7 +393,7 @@ fn lowered(
                     .map(|group| {
                         let (with, without) = (only(&with.items, &group.names), only(&without.items, &group.names));
                         if group.accepted.is_empty() {
-                            crate::trial::keeps_within_headroom(&with, &without, rest_calls_mulsi3, cpu)
+                            crate::trial::keeps_inlined_at_size(&with, &without, rest_calls_mulsi3, cpu)
                         } else {
                             crate::trial::keeps_fewer_bytes(&with, &without, rest_calls_mulsi3, cpu)
                         }

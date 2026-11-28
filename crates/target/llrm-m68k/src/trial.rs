@@ -531,7 +531,7 @@ pub fn calls_mulsi3(functions: &[(String, Vec<Item>)]) -> bool {
 
 /// DEVIATE OS-OUTLINE-TRIAL: whether `with` has fewer bytes than `without` (a
 /// function a compile does not define is 0), the `__mulsi3` routine counted
-/// once where only one side links it, as in [`keeps_within_headroom`].
+/// once where only one side links it, as in [`keeps_inlined_at_size`].
 pub fn keeps_fewer_bytes(
     with: &[(String, Vec<Item>)],
     without: &[(String, Vec<Item>)],
@@ -554,7 +554,7 @@ pub fn keeps_fewer_bytes(
 
 /// DEVIATE OS-INLINE-TRIAL-CLOCKS: whether `with` is the build to keep at -Os
 /// ([`chooses_at_size`]).
-pub fn keeps_within_headroom(
+pub fn keeps_inlined_at_size(
     with: &[(String, Vec<Item>)],
     without: &[(String, Vec<Item>)],
     rest_calls_mulsi3: impl FnOnce() -> bool,
@@ -570,7 +570,7 @@ pub fn keeps_within_headroom(
         if links_with != links_without && !rest_calls_mulsi3() { crate::routine::mulsi3_bytes(cpu) } else { 0 };
     let (with_bytes, bytes) = if links_with { (with_bytes + routine, bytes) } else { (with_bytes, bytes + routine) };
     if llrm_support::debug::enabled("trial") {
-        eprintln!("trial headroom: with {with_bytes} B {with_clocks} clk, without {bytes} B {clocks} clk");
+        eprintln!("trial inline: with {with_bytes} B {with_clocks} clk, without {bytes} B {clocks} clk");
     }
     chooses_at_size((with_bytes, with_clocks), (bytes, clocks))
 }
@@ -790,29 +790,44 @@ mod weights {
 
 #[cfg(test)]
 mod size_choice_tests {
-    use super::chooses_at_size;
+    use super::{Price, keeps_inlined_at_size, keeps_linking};
+    use crate::compile::Item;
+    use crate::dagisel::hooks::Cpu;
+    use crate::mc;
 
-    /// The -Os rule of `keeps_linking` and `keeps_within_headroom`.
-    const KINDS: [(&str, fn((usize, u32), (usize, u32)) -> bool); 2] =
-        [("linking", chooses_at_size), ("headroom", chooses_at_size)];
+    /// `n` times the 2-byte `opcode`: n NOPs run 4n clocks on the 68000, n
+    /// RTSs 16 (the first returns).
+    fn twice(
+        opcode: &'static str,
+        n: usize,
+    ) -> Vec<(String, Vec<Item>)> {
+        vec![("f".into(), (0..n).map(|_| Item::Inst(mc::Inst { opcode, operands: vec![] })).collect())]
+    }
+
+    type Keeps = fn(&[(String, Vec<Item>)], &[(String, Vec<Item>)]) -> bool;
+    /// The -Os trials: `keeps_linking` at `Price::Size` and the inline trial.
+    const KINDS: [(&str, Keeps); 2] = [
+        ("linking", |with, without| keeps_linking(with, without, || false, Cpu::M68000, Price::Size)),
+        ("inline", |with, without| keeps_inlined_at_size(with, without, || false, Cpu::M68000)),
+    ];
 
     /// Both -Os trials traded bytes for a share of the clocks (16 and 1.5
     /// times the share of bytes). At -Os bytes decide; clocks only break a tie
     /// (ruling of 2026-11-28).
     #[test]
-    fn at_os_a_byte_fewer_wins_whatever_it_costs_in_clocks() {
-        for (kind, chosen) in KINDS {
-            assert!(chosen((99, 1_000_000), (100, 1000)), "{kind}: 1 B smaller put back");
-            assert!(!chosen((101, 1), (100, 1000)), "{kind}: 1 B larger kept");
+    fn at_os_fewer_bytes_win_whatever_they_cost_in_clocks() {
+        for (kind, keeps) in KINDS {
+            assert!(keeps(&twice("NOP", 9), &twice("RTS", 10)), "{kind}: 2 B smaller, 20 clk slower, put back");
+            assert!(!keeps(&twice("RTS", 10), &twice("NOP", 9)), "{kind}: 2 B larger, 20 clk faster, kept");
         }
     }
 
     #[test]
     fn at_os_clocks_break_a_tie_in_bytes() {
-        for (kind, chosen) in KINDS {
-            assert!(chosen((100, 999), (100, 1000)), "{kind}: as small and faster put back");
-            assert!(!chosen((100, 1001), (100, 1000)), "{kind}: as small and slower kept");
-            assert!(!chosen((100, 1000), (100, 1000)), "{kind}: a full tie replaced the pass's result");
+        for (kind, keeps) in KINDS {
+            assert!(keeps(&twice("RTS", 10), &twice("NOP", 10)), "{kind}: as small and faster put back");
+            assert!(!keeps(&twice("NOP", 10), &twice("RTS", 10)), "{kind}: as small and slower kept");
+            assert!(!keeps(&twice("NOP", 10), &twice("NOP", 10)), "{kind}: a full tie replaced the pass's result");
         }
     }
 }
