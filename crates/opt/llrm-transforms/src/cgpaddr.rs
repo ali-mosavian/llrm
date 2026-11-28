@@ -203,6 +203,9 @@ impl CgpAddr {
             unit.function,
             lowering_for(analyses, CgpStep::Branches).as_deref(),
         );
+        // After `splitBranchCondition`, as the pin: an `indirectbr` target's
+        // direct and indirect edges reach it through separate phis.
+        let split_indirect = llrm_analysis::edges::split_indirect_branch_critical_edges(unit.function);
         // DEVIATE CS1: a dear conversion of a select with a constant arm.
         let costs = analyses.outer().target().costs();
         let converted = crate::cgpselect::casts_branched(
@@ -346,7 +349,7 @@ impl CgpAddr {
             Some(tti) => crate::cgpsplitgep::large_offsets_split(unit.context, unit.layout, &*tti, unit.function),
             None => false,
         };
-        if merged || converted {
+        if merged || converted || split_indirect {
             // A block went or came: the blocks and edges are not as they were.
             PreservedAnalyses::none()
         } else if phis

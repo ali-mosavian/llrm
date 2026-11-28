@@ -595,6 +595,119 @@ pub fn has_two_phis(
     function.iter_block(block).take(2).filter(|&one| function.instruction(one).opcode == Opcode::Phi).count() == 2
 }
 
+/// `findIBRPredecessor`
+/// ([BreakCriticalEdges.cpp:324](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/BreakCriticalEdges.cpp#L324)):
+/// the one `indirectbr` reaching `block` and the other edges' sources, one
+/// per edge; `None` for a second `indirectbr` edge or a source that is not a
+/// `br` or `switch`.
+fn indirect_branch_predecessor(
+    function: &Function,
+    block: BlockId,
+) -> Option<(BlockId, Vec<BlockId>)> {
+    let mut indirect = None;
+    let mut others = Vec::new();
+    for one in function.block_users(block) {
+        let source = function.parent(one.user)?;
+        match function.instruction(one.user).opcode {
+            Opcode::IndirectBr if indirect.is_some() => return None,
+            Opcode::IndirectBr => indirect = Some(source),
+            Opcode::Br | Opcode::Switch => others.push(source),
+            _ => return None,
+        }
+    }
+    indirect.map(|indirect| (indirect, others))
+}
+
+/// `SplitIndirectBrCriticalEdges(F, IgnoreBlocksWithoutPHI = true)`
+/// ([BreakCriticalEdges.cpp:351](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/BreakCriticalEdges.cpp#L351)):
+/// an `indirectbr` target with phis and direct predecessors becomes three
+/// blocks: itself, holding phis of the `indirectbr` edge only; `.clone`, the
+/// same for the direct edges; and `.split`, the body, merging the two. A
+/// dispatch that was its own successor is then no longer one, so taildup can
+/// copy it into each handler.
+pub fn split_indirect_branch_critical_edges(function: &mut Function) -> bool {
+    let mut targets: Vec<BlockId> = Vec::new();
+    for &block in function.layout() {
+        if function.ends_in_indirect_branch(block) {
+            for succ in function.successors(block) {
+                if !targets.contains(&succ) {
+                    targets.push(succ);
+                }
+            }
+        }
+    }
+    let mut changed = false;
+    for target in targets {
+        let ind_phis = phis(function, target);
+        if ind_phis.is_empty() {
+            continue;
+        }
+        let Some((mut indirect, others)) = indirect_branch_predecessor(function, target) else {
+            continue;
+        };
+        if others.is_empty() || starts_with_landing_pad(function, target) {
+            continue;
+        }
+        let name = function.block(target).name.clone();
+        let body = split_block(function, target);
+        if let Some(name) = &name {
+            function.set_block_name(body, &format!("{name}.split"));
+        }
+        // The `indirectbr` of a target that was its own successor is now the
+        // body's.
+        if indirect == target {
+            indirect = body;
+        }
+        let direct = function.create_block(name.as_ref().map(|one| format!("{one}.clone")).as_deref());
+        function.insert_block(direct, None).expect("a new block");
+        for inst in function.iter_block(target).collect::<Vec<_>>() {
+            let old = function.instruction(inst);
+            let (opcode, ty, operands, flags) = (old.opcode.clone(), old.ty, old.operands.clone(), old.flags);
+            let copy = function.create_instruction(opcode, ty, operands, flags, None);
+            function.insert(copy, Position::End(direct)).expect("a placed block");
+        }
+        for pred in others {
+            let source = if pred != target { pred } else { body };
+            let term = function.terminator(source).expect("a terminated predecessor");
+            retarget(function, term, target, direct);
+        }
+        let dir_phis = phis(function, direct);
+        let merge_at = function.iter_block(body).next().expect("a terminated body");
+        for (ind, dir) in ind_phis.into_iter().zip(dir_phis) {
+            let mut incoming = arms(function, dir);
+            incoming.retain(|&(_, from)| from != indirect);
+            function.set_operands(dir, from_arms(&incoming));
+            let ty = function.instruction(ind).ty;
+            let value =
+                arms(function, ind).into_iter().find(|&(_, from)| from == indirect).expect("an indirect input").0;
+            let new_ind = function.create_instruction(
+                Opcode::Phi,
+                ty,
+                from_arms(&[(value, indirect)]),
+                Flags::default(),
+                Some("ind"),
+            );
+            function.insert(new_ind, Position::Before(ind)).expect("a placed phi");
+            let new_ind = function.instruction(new_ind).result.expect("a phi's value");
+            let dir = function.instruction(dir).result.expect("a phi's value");
+            let merge = function.create_instruction(
+                Opcode::Phi,
+                ty,
+                from_arms(&[(Operand::Value(new_ind), target), (Operand::Value(dir), direct)]),
+                Flags::default(),
+                Some("merge"),
+            );
+            function.insert(merge, Position::Before(merge_at)).expect("a placed phi");
+            let old = function.instruction(ind).result.expect("a phi's value");
+            let merge = function.instruction(merge).result.expect("a phi's value");
+            function.replace_all_uses_with(old, Operand::Value(merge));
+            function.erase(ind).expect("an unused phi");
+        }
+        changed = true;
+    }
+    changed
+}
+
 /// `block`'s phis, in order.
 pub fn phis(
     function: &Function,
