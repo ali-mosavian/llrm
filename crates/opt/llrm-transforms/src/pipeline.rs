@@ -1741,7 +1741,10 @@ pub fn recorded(
 ) -> Result<Vec<Stage>, String> {
     refuse_vectors(program)?;
     constrain_allocas(program)?;
-    raise_globals_to_emitted_alignment(program)?;
+    // Above -Os only: at -Os bytes decide, and the ABI alignment packs tighter.
+    if !applied.options.prefers_size() {
+        raise_globals_to_emitted_alignment(program)?;
+    }
     timed();
     let mut manager = PassManager::default();
     manager.verify_each = llrm_support::debug::verifying();

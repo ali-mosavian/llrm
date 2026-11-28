@@ -56,9 +56,10 @@ double get(int i) { return f[i] + d[i]; }
 /// (`InferAlignment` raises a global only through a direct access), where the
 /// pin's i386 backend emits them at its ABI alignment, 4 for float and double
 /// (`getGVAlignment`: max(stated, ABI)): stft_single ran 5.89M misaligned
-/// operands, +11% clocks against 8-aligned arrays.
+/// operands, +11% clocks against 8-aligned arrays. At -Os bytes decide: the
+/// arrays stay at the ABI's 2 (the raise added 9 bytes in nbody_single -Os).
 #[test]
-fn an_indexed_float_or_double_array_is_emitted_at_the_pins_four() {
+fn an_indexed_float_or_double_array_is_emitted_at_the_pins_four_above_os() {
     if std::env::var_os("LLRM_CLANG_M16").is_none() {
         eprintln!("skipped: LLRM_CLANG_M16 names no i8086 clang");
         return;
@@ -84,9 +85,10 @@ fn an_indexed_float_or_double_array_is_emitted_at_the_pins_four() {
         assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
         let text = std::fs::read_to_string(&listing).unwrap();
         let lines: Vec<&str> = text.lines().collect();
+        let wanted = if level == "-Os" { "align 2" } else { "align 4" };
         for name in ["_f label", "_d label"] {
             let at = lines.iter().position(|line| line.starts_with(name)).unwrap_or_else(|| panic!("{text}"));
-            assert_eq!(lines[at - 1].trim(), "align 4", "{name} {level}:\n{text}");
+            assert_eq!(lines[at - 1].trim(), wanted, "{name} {level}:\n{text}");
         }
     }
 }
