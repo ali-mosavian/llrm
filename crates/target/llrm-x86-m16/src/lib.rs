@@ -61,9 +61,10 @@ pub fn spaces() -> llrm_mir::spaces::Spaces {
 pub struct M16;
 
 /// The registers the description states.
-static REGISTERS: std::sync::LazyLock<std::sync::Arc<Vec<llrm_target::registers::Register>>> = std::sync::LazyLock::new(|| {
-    llrm_target::registers::file(include_str!("registers.regs")).expect("registers.regs parses")
-});
+static REGISTERS: std::sync::LazyLock<std::sync::Arc<Vec<llrm_target::registers::Register>>> =
+    std::sync::LazyLock::new(|| {
+        llrm_target::registers::file(include_str!("registers.regs")).expect("registers.regs parses")
+    });
 
 /// The pin's register pressure sets for the registers described above:
 /// `pressure.sets` (the pin's x86 tables are the same for 16 and 32 bits).
@@ -416,6 +417,18 @@ impl llrm_target::Target for M16 {
         Some(llrm_x86::registers::X87_TOP)
     }
 
+    fn asm_register(
+        &self,
+        name: &str,
+    ) -> llrm_target::inline_asm::AsmRegister {
+        llrm_x86::constraints::asm_register(name)
+    }
+
+    fn inline_asm(&self) -> Option<llrm_target::inline_asm::InlineAsm> {
+        let mode = u8::try_from(self.layout().mode).expect("an x86 mode is 16, 32 or 64");
+        Some(llrm_x86::constraints::inline_asm(mode, self.registers_text()))
+    }
+
     fn string_registers(&self) -> Option<llrm_target::StringRegisters> {
         Some(llrm_target::StringRegisters {
             count: RegId::CX,
@@ -682,22 +695,46 @@ mod tuning_tests {
         assert_eq!(table.unroll_partial_threshold, Some(0));
         assert_eq!(table.x87_stack_slots, Some(8));
         assert!(table.slots_loop_width_rule, "m16 keeps a word out of a loop-held wider stack slot (SLOTS-LOOPWIDTH)");
-        assert!(!table.carry_slot_indexes, "DEVIATE CARRY-SI: x86 numbers the function afresh after the scheduler until priced");
-        assert_eq!(table.address_reference_milliweight, 3000, "DEVIATE RA-CLK: an address component weighs three references");
+        assert!(
+            !table.carry_slot_indexes,
+            "DEVIATE CARRY-SI: x86 numbers the function afresh after the scheduler until priced"
+        );
+        assert_eq!(
+            table.address_reference_milliweight, 3000,
+            "DEVIATE RA-CLK: an address component weighs three references"
+        );
         assert_eq!(table.unswitch_threshold, Some(0));
-        assert_eq!(table.min_jump_table_density, Some(40), "DEVIATE M16-JT-DENSITY: a table pays from 40% at every level");
-        // The later overrides, each with its source: a new one must be named here.
-        assert_eq!((table.narrow_divide_live_limit, table.narrow_divide_live_max_bits), (3, 32), "#9067: -O1 divide yields to register pressure");
+        assert_eq!(
+            table.min_jump_table_density,
+            Some(40),
+            "DEVIATE M16-JT-DENSITY: a table pays from 40% at every level"
+        );
+        // The later overrides, each with its source: a new one must be named
+        // here.
+        assert_eq!(
+            (table.narrow_divide_live_limit, table.narrow_divide_live_max_bits),
+            (3, 32),
+            "#9067: -O1 divide yields to register pressure"
+        );
         assert!(!table.narrow_divide_live_at_size, "#9067: -Os keeps every divide");
         assert!(!table.inline_dying_credit_at_os, "#9253, D13: the units undercount a 16-bit copy");
         assert!(table.cold_site_ignores_sinks, "#9102, DEVIATE BFS-1");
-        assert!(table.frame_slot_is_free_base && table.lsr_address_fewest_registers, "#9312, DEVIATE LU31: [bp+si+disp] and the narrow filter");
+        assert!(
+            table.frame_slot_is_free_base && table.lsr_address_fewest_registers,
+            "#9312, DEVIATE LU31: [bp+si+disp] and the narrow filter"
+        );
         assert!(table.lsr_size_order, "#9352, DEVIATE LSR-SIZE: -Os LSR orders by x86 bytes");
         assert!(!table.libc_memcpy, "m16 has no libc: a run-time copy stays a loop where `rep movs` is more bytes");
         assert!(table.pops_arguments_at_size, "DEVIATE PO1: -Os pops a call's arguments; only x86-m32 is the pin's");
-        assert_eq!(table.ext_load_extra_clocks, 2, "DEVIATE EXT-LOAD-COST: a widening load costs the extend's clocks over a load");
+        assert_eq!(
+            table.ext_load_extra_clocks, 2,
+            "DEVIATE EXT-LOAD-COST: a widening load costs the extend's clocks over a load"
+        );
         assert!(table.spill_fold.is_some(), "DEVIATE SPILL-FOLD: a folded spill is priced in clocks");
-        assert!(table.read_only_in_code, "#9694: a table one procedure reads follows it into its code segment (not at -Os, #9695)");
+        assert!(
+            table.read_only_in_code,
+            "#9694: a table one procedure reads follows it into its code segment (not at -Os, #9695)"
+        );
         assert_eq!(
             Tuning {
                 max_stores_per_memset: 16,
