@@ -130,10 +130,10 @@ use llrm_analysis::manager::{AssumptionCache, ExposedFrames};
 use llrm_analysis::num::Num as BigInt;
 use llrm_mir::context::{ConstantKind, Context, signed};
 use llrm_mir::datalayout::DataLayout;
+use llrm_mir::dense::IdSet;
 use llrm_mir::edit::Position;
 use llrm_mir::facts::Fact;
 use llrm_mir::lowering::CgpStep;
-use llrm_mir::dense::IdSet;
 use llrm_mir::module::{BlockId, Function, GlobalValue, InstId, Operand, ValueDef, ValueId};
 use llrm_mir::opcode::{BinaryOp, CastOp, Flags, IntPredicate, Opcode};
 use llrm_mir::passes::{self, Analyses, Dominators, FunctionPass, Loops, PreservedAnalyses};
@@ -314,6 +314,12 @@ impl CgpAddr {
             }
             None => false,
         };
+        // `optimizeInst`'s gep case, before the addresses are sunk: a pointer
+        // live across an `indirectbr`'s edges is read through its offset.
+        let unmerged = match analyses.outer().target().tti() {
+            Some(tti) => crate::cgpunmerge::geps_unmerged(unit.context, &*tti, unit.function),
+            None => false,
+        };
         let cold = cold_calls(unit.context, &analyses.outer().globals, unit.function);
         let cold = &cold;
         let addresses = match analyses.outer().target().tti() {
@@ -351,6 +357,7 @@ impl CgpAddr {
             || masks
             || addresses
             || split_gep
+            || unmerged
             || extended
             || sunk_casts
             || sunk_operands

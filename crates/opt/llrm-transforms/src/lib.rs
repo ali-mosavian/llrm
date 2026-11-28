@@ -110,6 +110,7 @@ pub mod cgpsplitgep;
 #[cfg(test)]
 mod cgpsplitgep_tests;
 pub mod cgpswitch;
+pub mod cgpunmerge;
 pub mod cmpopt;
 #[cfg(test)]
 mod codegen_slots_tests;
@@ -396,8 +397,8 @@ pub mod mergeicmps;
 pub mod mergestores;
 mod mirror;
 pub mod mldstmotion;
-pub mod narrowcycle;
 pub mod mosindexiv;
+pub mod narrowcycle;
 pub mod narrowiv;
 pub mod narrowrange;
 pub mod narrowspace;
