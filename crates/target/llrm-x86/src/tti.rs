@@ -1192,10 +1192,6 @@ impl Tti for X86 {
         self.tuning.jump_threading_latch_trial_at_size
     }
 
-    fn os_trial_clock_cap_percent(&self) -> Option<i64> {
-        self.tuning.os_trial_clock_cap_percent
-    }
-
     fn cold_site_ignores_sinks(&self) -> bool {
         self.tuning.cold_site_ignores_sinks
     }
@@ -1638,14 +1634,6 @@ impl Tti for X86 {
 
     fn opt_size_inline_outline_trial(&self) -> bool {
         self.tuning.inline_outline_trial_at_size
-    }
-
-    fn opt_size_inline_outline_clock_cap_percent(&self) -> Option<i64> {
-        self.tuning.inline_outline_trial_clock_cap_percent
-    }
-
-    fn opt_size_inline_hint_trial_limits(&self) -> Option<(i64, i64)> {
-        Some((self.tuning.inline_hint_trial_clock_cap_percent?, self.tuning.inline_hint_trial_clocks_per_byte?))
     }
 
     fn opt_size_inline_outline_max_callees(&self) -> Option<usize> {
@@ -2166,10 +2154,6 @@ impl Tti for X86 {
 
     fn rotation_hot_at_size(&self) -> bool {
         self.tuning.rotation_hot_at_size
-    }
-
-    fn rotation_hot_bytes_per_loop(&self) -> i64 {
-        self.tuning.rotation_hot_bytes_per_loop
     }
 
     fn size_rotation_header_limit(&self) -> Option<u32> {

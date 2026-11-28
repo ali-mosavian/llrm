@@ -326,6 +326,7 @@ dependencies = [
  "llrm-arm64",
  "llrm-driver",
  "llrm-mir",
+ "llrm-omf",
  "llrm-target",
  "serde",
  "toml",

@@ -224,16 +224,18 @@ def test_a_binary_that_no_longer_compiles_is_named():
     assert pc.bin_failures(Path("."), [], clean, {}) == []
 
 
-def test_a_pr_touching_llrm_c_is_checked_and_tested_with_the_toolchain_feature():
-    """llrm-cc's lib tests are a compile_error without `--features toolchain`: the precheck's cargo check and lib run failed ("did-not-run") for any PR touching llrm-cc, for a reason that was not the PR's."""
+def test_a_package_with_lib_features_is_checked_and_tested_with_them(monkeypatch):
+    """A package whose lib tests need a feature (LIB_FEATURES) failed the precheck's cargo check and lib run ("did-not-run") for a reason that was not the PR's."""
+    monkeypatch.setitem(pc.parity_smoke.LIB_FEATURES, "llrm-x", ("extra",))
+    monkeypatch.setattr(pc.parity_smoke, "declared_features", lambda root=None: {"llrm-x": {"extra"}})
 
     def cargo(command, **kwargs):
-        has = any("toolchain" in part for part in command)
-        refused = SimpleNamespace(returncode=101, stdout="", stderr="error: llrm-cc's lib tests need --features toolchain\n")
+        has = any("extra" in part for part in command)
+        refused = SimpleNamespace(returncode=101, stdout="", stderr="error: llrm-x's lib tests need --features extra\n")
         return SimpleNamespace(returncode=0, stdout="test result: ok. 1 passed\n", stderr="") if has else refused
 
-    assert pc.warning_failures(Path("."), ["llrm-cc"], cargo, {}) == []
-    assert pc._failing(Path("."), "llrm-cc", None, cargo) == set()
+    assert pc.warning_failures(Path("."), ["llrm-x"], cargo, {}) == []
+    assert pc._failing(Path("."), "llrm-x", None, cargo) == set()
 
 
 def test_a_branch_that_leaves_a_generated_page_stale_is_told_before_it_is_marked_ready(tmp_path):

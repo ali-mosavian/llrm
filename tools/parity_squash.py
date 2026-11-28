@@ -47,6 +47,7 @@ TEST_PY = re.compile(r"^-\s*def (test_\w+)")
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import clangtree  # noqa: E402
 from stages import PREFIX, stage, summary as stage_summary  # noqa: E402
 import pidfile  # noqa: E402
 
@@ -71,6 +72,13 @@ def with_pinned_clang(env: dict[str, str], root: Path, by_sha: Path | None = Non
     lines = (root / "toolchain/clang/pin").read_text().splitlines() if (root / "toolchain/clang/pin").exists() else []
     if len(lines) > 1 and (clang := by_sha / lines[1].split()[0] / "bin/clang").exists():
         env["LLRM_CLANG_M16"] = str(clang)
+    # m68k-linux needs the patched clang for gcc's layout; llrm-cc refuses those rows without it.
+    if len(lines) > 2:
+        m68k = clangtree.clang("m68k", root, env)
+        if m68k.exists():
+            env["LLRM_CLANG_M68K"] = str(m68k)
+        else:
+            print(f"runner: no m68k clang tree at {m68k.parent.parent} (toolchain/clangbuild.sh m68k builds it): m68k compiles refuse")
 
 
 RATE_LIMITED = ("API rate limit exceeded", "rate limit exceeded")
@@ -909,21 +917,23 @@ def squash(number: str, info: dict, body: str, run=subprocess.run, update=update
             print(f"#{number}: REFUSED: not merged: {why}")
         return False
     print(f"#{number}: vouched: {vouch_line(number, info.get('vouchedHead') or info['headRefOid'])}")
+    if body:
+        print(f"#{number}: {body}")  # the squash body stays empty (rule 11-04): the note is the log's
     stage(f"squash #{number}")
-    done = run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", info["headRefOid"], "--subject", squash_subject(number, info["title"]), "--body", body], capture_output=True, text=True, errors="replace")
+    done = run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", info["headRefOid"], "--subject", squash_subject(number, info["title"]), "--body", ""], capture_output=True, text=True, errors="replace")
     if done.returncode and "out of date" in f"{done.stderr}{done.stdout}".lower() and info.get("headRefName"):
         # Another landing moved release/next between the batch and this squash: the owner did nothing. Fresh parity is merged into the head once (a merge commit, no
         # force-push), only when it is conflict-free, and the squash retried once; a second refusal, or a conflict, is the owner's.
         if fresh := merge(info["headRefOid"], info["headRefName"]):
             print(f"#{number}: head out of date: merged parity {fresh[:9]}, retried")
             time.sleep(settle)  # GitHub takes the pushed head as the PR's before a --match-head-commit squash accepts it
-            done = run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", fresh, "--subject", squash_subject(number, info["title"]), "--body", body], capture_output=True, text=True, errors="replace")
+            done = run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", fresh, "--subject", squash_subject(number, info["title"]), "--body", ""], capture_output=True, text=True, errors="replace")
         else:
             print(f"#{number}: head out of date and {BRANCH} does not merge into it cleanly: the owner merges fresh {BRANCH}")
     if done.returncode and any(one in f"{done.stderr}{done.stdout}" for one in GITHUB_TRANSIENT):
         print(f"#{number}: GitHub failed on its side, retrying once after {retry_wait:g} s")
         time.sleep(retry_wait)
-        done = run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", info["headRefOid"], "--subject", squash_subject(number, info["title"]), "--body", body], capture_output=True, text=True, errors="replace")
+        done = run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", info["headRefOid"], "--subject", squash_subject(number, info["title"]), "--body", ""], capture_output=True, text=True, errors="replace")
     if done.returncode and "Head branch was modified" in f"{done.stderr}{done.stdout}":
         HEAD_MOVED.add(number)
         print(f"#{number}: LEFT OUT (head moved): pushed while the batch ran; it re-enters the queue with its new head, not refused")
@@ -1184,14 +1194,15 @@ def new_lib_failures(
     smoke = parity_smoke_module()
     packages, graph = smoke.workspace_graph()
     # The changed crates and every crate that depends on one: llrm-cc's lib tests were red on parity while PRs merged, as each changed only a dependency.
-    touched = smoke.dependants(smoke.touched_packages(files, packages), graph)
+    changed = smoke.touched_packages(files, packages)
+    touched = smoke.dependants(changed, graph)
     # llrm-mir's scan tests (`no_file_gains_*`) read every crate's sources: a change to any .rs under crates/ can turn one red,
     # in a crate whose own lib tests ran (extload.rs, booleans.rs and selectiondag/ did, with llrm-mir untouched: three reds landed).
     if touched and any(f.startswith("crates/") and f.endswith(".rs") for f in files):
         touched = touched | {SCAN_CRATE}
     smoke.LAST_LIB.clear()
     failed = (on_merged or smoke.dependants_lib_failures)(touched) if touched else set()
-    print(lib_tests_line(touched, smoke.LAST_LIB))
+    print(lib_tests_line(touched, smoke.LAST_LIB, changed))
     # `xpass unit ...`: a listed test that passes: a warning and a report line
     xpass = {name for name in failed if name.startswith("xpass ")}
     failed -= xpass
@@ -1223,6 +1234,7 @@ ALWAYS_SCANNERS = (
     "no_watcom_frontend",
     "selectiondag_registry",
     "target_facts",
+    "tmp_paths_per_process",
     "tracked_build_products",
 )
 
@@ -1631,14 +1643,37 @@ def _scanners_failing_on_head(targets: list[str]) -> set[str]:
     return head_failures(git("rev-parse", BASE).strip(), compute, cache=HEAD_FAILURES / "scanners" / key)
 
 
+def refused_tests_line(
+    new: list[str],
+    members_files,
+) -> str:
+    """The REFUSED line for the new failures `new`. A `did-not-run` is the stage failing to start, not a test the batch broke: #10982 read "the batch fails
+    unit llrm-cc::did-not-run, which the head passes" for a cargo feature error of the runner's own."""
+    smoke = parity_smoke_module()
+    broken = [name for name in new if name.endswith("did-not-run")]
+    real = [name for name in new if name not in broken]
+    parts = []
+    for name in broken:
+        what = f"the lib-test stage could not run {name[len('unit '):].split('::', 1)[0]}" if name.startswith("unit ") else "the integration stage could not run its targets"
+        parts.append(f"{what}: {smoke.CAUSES.get(name, 'no cause recorded')} (instrument failure, not the batch's)")
+    if real:
+        parts.append(f"the batch fails {', '.join(real)}, which the head passes{smoke.causes_of(real)}{docs_detail(real, members=members_files)}{offender_detail(real, members_files)}")
+    return "REFUSED: " + "; ".join(parts)
+
+
 def lib_tests_line(
     touched,
     stats: dict,
+    changed=None,
 ) -> str:
-    """What the lib-test layer did, printed on every batch it sees, passing or not: a gate silent on a pass cannot be told from one that never ran."""
+    """What the lib-test layer did, printed on every batch it sees, passing or not: a gate silent on a pass cannot be told from one that never ran. The crate count says how many
+    the batch changed and how many were added as their dependants: #10982 changed llrm-transforms alone and ran 36 crates, llrm-cc among them."""
     if not touched:
         return "lib tests: 0 crates, 0 tests passed (no crate changed)"
-    return f"lib tests: {len(touched)} crates, {stats.get('passed', '?')} tests passed ({stats.get('names', '?')}), {stats.get('seconds', 0):.0f}s"
+    changed = set(touched if changed is None else changed) & set(touched)
+    scan = " and the scan crate" if SCAN_CRATE in touched and SCAN_CRATE not in changed else ""
+    why = f" ({len(changed)} changed, {len(touched) - len(changed) - bool(scan)} depending on them{scan})"
+    return f"lib tests: {len(touched)} crates{why}, {stats.get('passed', '?')} tests passed ({stats.get('names', '?')}), {stats.get('seconds', 0):.0f}s"
 
 
 _BASE_RED: dict[tuple, set] = {}  # (base sha, the tests asked) -> those that fail on the base: one cargo run per base, however many rounds ask
@@ -1655,6 +1690,20 @@ def _base_red(by_package: dict[str, set[str]]) -> set[tuple[str, str]]:
 def _failing_on_head(by_package: dict[str, set[str]]) -> set[str]:
     clean_checkout(BASE)
     return {f"unit {package}::{test}" for package, tests in by_package.items() for test in failing_on_checkout(package, tests)}
+
+
+def expected_tree(start: str, heads: list[str], cwd: Path = ROOT) -> tuple[str, str]:
+    """(tree, ""): commit `start` with `heads` merged in order, as the squashes of those heads make it; ("", why) when one does not merge. Re-derives what the
+    batch should land when a head changed after its test (the runner's fmt or docs commit) or a member did not land: no set lands uncompared."""
+    identity = ["-c", "user.name=parity_squash", "-c", "user.email=parity_squash@localhost"]
+    commit = start
+    for head in heads:
+        merged = subprocess.run(["git", "merge-tree", "--write-tree", commit, head], cwd=cwd, capture_output=True, text=True, errors="replace")
+        if merged.returncode:
+            return "", f"{head[:9]} does not merge onto {commit[:9]}"
+        tree = merged.stdout.split("\n", 1)[0].strip()
+        commit = git(*identity, "commit-tree", tree, "-p", commit, "-p", head, "-m", "expected", cwd=cwd).strip()
+    return git("rev-parse", f"{commit}^{{tree}}", cwd=cwd).strip(), ""
 
 
 def tree_mismatch(tested_tree: str, ref: str = BASE, cwd: Path = ROOT) -> str:
@@ -2282,26 +2331,26 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
                 # The always-on scanners read sources and docs (milliseconds): a red one refuses the batch before the minutes of lib tests it would otherwise wait for.
                 stage("scanners-early")
                 if new := sorted(landing_scanner_failures(changed, False)):
-                    print(f"REFUSED: the batch fails {', '.join(new)}, which the head passes{parity_smoke_module().causes_of(new)}{docs_detail(new, members=members_files)}{offender_detail(new, members_files)}")
+                    print(refused_tests_line(new, members_files))
                     failed_units.update(new)
                     blame(new)
                     return False
                 stage("lib-tests")
                 if new := sorted(new_lib_failures(changed)):
-                    print(f"REFUSED: the batch fails {', '.join(new)}, which the head passes{parity_smoke_module().causes_of(new)}{docs_detail(new, members=members_files)}{offender_detail(new, members_files)}")
+                    print(refused_tests_line(new, members_files))
                     failed_units.update(new)
                     blame(new)
                     return False
                 stage("scanners")
                 if new := sorted(new_scanner_failures(changed)):
-                    print(f"REFUSED: the batch fails {', '.join(new)}, which the head passes{parity_smoke_module().causes_of(new)}{docs_detail(new, members=members_files)}{offender_detail(new, members_files)}")
+                    print(refused_tests_line(new, members_files))
                     failed_units.update(new)
                     blame(new)
                     return False
             if os.environ.get("LAND_FAST_TESTS") != "1":
                 stage("scanners")  # a cargo test build of the scanner targets: workspace-check's 58% of a batch hid it
             if os.environ.get("LAND_FAST_TESTS") != "1" and (new := sorted(landing_scanner_failures(git("diff", "--name-only", BASE, "HEAD").split(), False))):
-                print(f"REFUSED: the batch fails {', '.join(new)}, which the head passes{parity_smoke_module().causes_of(new)}{docs_detail(new, members=members_files)}{offender_detail(new, members_files)}")
+                print(refused_tests_line(new, members_files))
                 failed_units.update(new)
                 blame(new)
                 return False
@@ -2563,26 +2612,36 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
     with land_lock():
         if git("status", "--porcelain", "--untracked-files=no").strip():
             raise SystemExit("this checkout has uncommitted changes")
-        tested: dict[tuple[str, ...], tuple[str, dict[str, str]]] = {}
+        tested: dict[tuple[str, ...], tuple[str, str, str, dict[str, str]]] = {}
 
         def tested_passes(group: list[str]) -> bool:
             ok = passes(group)
             if ok:
-                tested[tuple(group)] = (git("rev-parse", "HEAD^{tree}").strip(), {n: infos[n]["headRefOid"] for n in group if n not in left_out})
+                tested[tuple(group)] = (
+                    git("rev-parse", "HEAD^{tree}").strip(),
+                    git("rev-parse", "HEAD").strip(),
+                    git("rev-parse", BASE).strip(),
+                    {n: infos[n]["headRefOid"] for n in group if n not in left_out},
+                )
             return ok
 
         def compare_tree(group: list[str]) -> None:
-            tree, heads = tested.get(tuple(group), ("", {}))
+            tree, commit, base, heads = tested.get(tuple(group), ("", "", "", {}))
             if not heads:
                 return
-            if unlanded := [n for n in heads if n not in landed]:
-                print(f"tree not compared: {' '.join('#' + n for n in unlanded)} did not land")
-            elif changed := [n for n, head in heads.items() if infos[n]["headRefOid"] != head]:
-                print(f"tree not compared: {' '.join('#' + n for n in changed)} formatted or synced after the test")
+            unlanded = [n for n in heads if n not in landed]
+            changed = [n for n, head in heads.items() if infos[n]["headRefOid"] != head and n in landed]
+            if unlanded:  # the set that landed was not the set tested: what its squashes make on the tested base
+                tree, why = expected_tree(base, [infos[n]["headRefOid"] for n in heads if n in landed])
+            elif changed:  # the runner's own fmt or docs commits on top of the tested tree
+                tree, why = expected_tree(commit, [infos[n]["headRefOid"] for n in changed])
             else:
-                git("fetch", "-q", "origin", BRANCH)
-                if why := tree_mismatch(tree):
-                    raise TreeMismatch(why)
+                why = ""
+            if why:
+                raise TreeMismatch(f"the landed tree cannot be re-derived: {why}")
+            git("fetch", "-q", "origin", BRANCH)
+            if why := tree_mismatch(tree):
+                raise TreeMismatch(why)
 
         try:
             batch(list(numbers), tested_passes, land, refuse, offending if FAST else None, compare_tree)
@@ -2897,7 +2956,9 @@ def _merge(number: str, known: dict[str, str] | None = None) -> int:
         print(f"REFUSED: #{number} not merged: {why}")
         return 1
     print(f"#{number}: vouched: {vouch_line(number, info['headRefOid'])}")
-    done = gh_run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", info["headRefOid"], "--subject", squash_subject(number, info["title"]), "--body", known_red_line(known)])
+    if note := known_red_line(known):
+        print(f"#{number}: {note}")
+    done = gh_run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", info["headRefOid"], "--subject", squash_subject(number, info["title"]), "--body", ""])
     if done.returncode:
         return done.returncode
     git("fetch", "-q", "origin", BRANCH)

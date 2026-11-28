@@ -1653,11 +1653,11 @@ fn a_frame_for_a_noreturn_call_is_set_up_on_the_cold_path_at_m64() {
 /// RS1 leaves a loop whose copied guard does not fold and whose trips are not
 /// counted unrotated at -Os, and each trip pays the taken `jmp` back to the
 /// guard (3 clocks on the 486). A walk of a list is that loop; rotated it is
-/// one branch back at 4 B. ROTATION-HOT compiles it rotated too and keeps that
-/// where the finished code runs less for a few bytes a loop.
+/// one branch back, 5 B larger here. ROTATION-HOT compiles it rotated too and
+/// keeps the smaller (ruling of 2026-11-28: at -Os bytes decide).
 /// DEVIATE ROTATION-HOT.
 #[test]
-fn a_hot_loop_of_an_unfolded_guard_is_rotated_at_m32_os() {
+fn a_hot_loop_of_an_unfolded_guard_that_grows_rotated_stays_unrotated_at_m32_os() {
     let text = "target datalayout = \"@m32-datalayout@\"\n\
                 target triple = \"i486-unknown-linux-gnu\"\n\
                 define i32 @f(ptr %p, i32 %k) {\n\
@@ -1668,7 +1668,7 @@ fn a_hot_loop_of_an_unfolded_guard_is_rotated_at_m32_os() {
                 out:\n  ret i32 %s\n}\n";
     let (built, _) = compiled(&flags(&["-mabi=sysv", "-Os"]), text, "f").unwrap();
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
-    assert!(!listing.contains("jmp"), "the loop is rotated, no jmp back to its guard: {listing}");
+    assert!(listing.contains("jmp"), "the 5 B larger rotated loop was kept: {listing}");
 }
 
 /// The pin leaves the 3x3 window of x_life a loop nest at -Os
@@ -6697,12 +6697,14 @@ fn the_rotation_trial_assembles_the_module_twice_whatever_part_of_it_differs() {
     let before = llrm_mir::counts::get(llrm_mir::counts::Event::Selections);
     compiled(&flags(&["-m32", "-Os", "-march=i486"]), &text, "bench_prefix").unwrap();
     let selections = llrm_mir::counts::get(llrm_mir::counts::Event::Selections) - before;
-    // Four assemblies: the base, the rotation trial's (two is its floor,
+    // Five assemblies: the base, the rotation trial's (two is its floor,
     // whatever part of the module it changes), the latch trial's
-    // (JT-LATCH-TRIAL, #10218: JumpThreading copied the latch and the
-    // keep-latch module is 28 B smaller, kept) and the leaf-fold pair's,
-    // which assembles the kept module again.
-    assert_eq!(selections, 12, "{selections} selections of three functions");
+    // (JT-LATCH-TRIAL, #10218: JumpThreading copied the latch), the kept
+    // latch module whole and the leaf-fold pair's. Both trials save 20 B
+    // alone; the latch trial saves more work, so it is added first, priced
+    // on the two functions it changes, and assembled whole once kept; the
+    // unrotated loops then save nothing more and are put back.
+    assert_eq!(selections, 15, "{selections} selections of three functions");
 }
 
 /// x86-m32 `--no-midend`: the pin's `llc` takes its IR as given, so the
@@ -6960,10 +6962,11 @@ fn a_calls_arguments_come_off_the_stack_by_add_at_o1_and_by_pop_at_m32_os() {
 /// LoopIdiomRecognize forms the `memcpy` of a copy loop whose length is known
 /// at run time and the target calls it (m32 has a libc; `Tuning::libc_memcpy`),
 /// as the pin does. At -Os the object decides (LIR-COPY-TRIAL, #10220): the
-/// call stays only where it is fewer bytes. At -O2 the `memcpy` is always
-/// formed (here the 64-word bound expands it inline, as `rep movsd`).
+/// call stays only where it is fewer bytes; here the loop is 2 B smaller. At
+/// -O2 the `memcpy` is always formed (here the 64-word bound expands it
+/// inline, as `rep movsd`).
 #[test]
-fn a_copy_loop_of_run_time_length_is_a_memcpy_at_m32_o2_and_os() {
+fn a_copy_loop_of_run_time_length_is_a_memcpy_at_m32_o2_and_the_smaller_loop_at_os() {
     let text = "target datalayout = \"@m32-datalayout@\"\ntarget triple = \"i486-unknown-linux-gnu\"\n\
                 @d = external global [64 x i32]\n@s = external global [64 x i32]\n                define void @f(i32 %n) {\nentry:\n  %e = icmp eq i32 %n, 0\n  br i1 %e, label %done, label %body\n\
                 body:\n  %i = phi i32 [ 0, %entry ], [ %j, %body ]\n  %a = getelementptr i32, ptr @s, i32 %i\n  %v = load i32, ptr %a\n  \
@@ -6975,13 +6978,10 @@ fn a_copy_loop_of_run_time_length_is_a_memcpy_at_m32_o2_and_os() {
     };
     let o2 = listing("-O2");
     assert!(o2.contains("memcpy") || o2.contains("rep movsd"), "-O2: the loop is a memcpy:\n{o2}");
-    // The pin's call, not a `rep movsb` (its startup costs tens of clocks a
-    // small copy: QB `arry_fill`).
+    // Not a `rep movsb` (its startup costs tens of clocks a small copy: QB
+    // `arry_fill`).
     let os = listing("-Os");
-    assert!(
-        os.contains("memcpy") && !os.contains("rep movsb") && !os.contains("loop"),
-        "-Os: a memcpy call, no `rep movsb` or loop:\n{os}"
-    );
+    assert!(!os.contains("memcpy") && !os.contains("rep movsb"), "-Os: the 2 B smaller loop:\n{os}");
 }
 
 /// REP-MOVS-OS (m32 -Os): a constant copy is `rep movs` in the widest block its

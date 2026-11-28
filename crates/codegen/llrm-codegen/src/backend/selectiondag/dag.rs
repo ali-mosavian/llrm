@@ -611,7 +611,7 @@ pub struct SelectionDAG {
     /// which `computeKnownBits` of a `LOAD` reads): the node's known-zero
     /// and known-one bits. A load a combine or the legalizer remakes is not
     /// in it.
-    pub load_ranges: std::collections::HashMap<u32, (u128, u128)>,
+    pub load_ranges: llrm_support::hash::HashMap<u32, (u128, u128)>,
     /// The loads of a GOT entry (`MachinePointerInfo::getGOT`); like
     /// `invariant_loads`, the number follows the node into a machine node. The
     /// emitter makes such a load the symbol's External immediate, which the
@@ -2001,6 +2001,14 @@ impl SelectionDAG {
         let node = self.intern(op, &types, &[chain, ptr, expected, new], SDNodeFlags::default(), NodeData::Mem(info));
         self.volatile_accesses.insert(node.node);
         node
+    }
+
+    /// `MEMBARRIER`: only a chain, selected to the zero-byte `MEMBARRIER`.
+    pub fn get_membarrier(
+        &mut self,
+        chain: SDValue,
+    ) -> SDValue {
+        self.intern(ISD::Membarrier, &[EVT::OTHER], &[chain], SDNodeFlags::default(), NodeData::None)
     }
 
     /// `ATOMIC_FENCE`: only a chain. The ordering (LLVM's numbering) and the

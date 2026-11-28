@@ -1,8 +1,7 @@
-//! DEVIATE SD535: at -Os a divide by a constant is expanded to the
-//! multiply-high sequence where the share of clocks that saves is at least the
-//! share of bytes it adds, and stays a divide otherwise. recsum -Os kept `sdiv`
-//! in a loop: 20,188 modelled clocks against clang's 5,253 (the expansion is
-//! 40% more bytes).
+//! DEVIATE SD535: at -Os a divide by a constant is compiled both ways and the
+//! smaller kept, a tie broken by the clocks (ruling of 2026-11-28: bytes
+//! decide). recsum -Os keeps `sdiv` in a loop: 20,188 modelled clocks against
+//! clang's 5,253, for an expansion 40% more bytes.
 
 use std::process::Command;
 
@@ -144,10 +143,11 @@ fn divides(asm: &str) -> usize {
 }
 
 /// The loop runs its divide each trip and the module has more code besides: the
-/// expansion saves most of the clocks for a small share of the bytes.
+/// expansion saves most of the clocks for a small share of the bytes, which a
+/// 4-to-1 share rule took.
 #[test]
-fn a_divide_in_a_loop_is_expanded_at_os() {
-    assert_eq!(divides(&assembly(HOT, true)), 0);
+fn a_divide_in_a_loop_stays_a_divide_where_the_expansion_adds_bytes_at_os() {
+    assert_eq!(divides(&assembly(HOT, true)), 1);
 }
 
 /// A loop that is most of its module repays the bytes less than 4 to 1: it
@@ -158,10 +158,10 @@ fn a_divide_loop_that_is_most_of_the_module_stays_a_divide_at_os() {
     assert_eq!(divides(&assembly(LOOP_ALONE, true)), 1);
 }
 
-/// A signed divide by a power of two follows the same policy: shifts in a loop.
+/// A signed divide by a power of two follows the same policy.
 #[test]
-fn a_power_of_two_divide_in_a_loop_is_shifts_at_os() {
-    assert_eq!(divides(&assembly(HOT_POW2, true)), 0);
+fn a_power_of_two_divide_in_a_loop_stays_a_divide_where_the_shifts_add_bytes_at_os() {
+    assert_eq!(divides(&assembly(HOT_POW2, true)), 1);
 }
 
 /// One divide run once: the expansion's bytes are not repaid, so it stays one.

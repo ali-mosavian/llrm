@@ -37,6 +37,11 @@ pub fn translate(
     let mut at = 0;
     while at < lines.len() {
         if is_empty_asm(lines[at]) {
+            let (call, declare) = empty_block(lines[at])?;
+            out.push(call);
+            if !declares.contains(&declare) {
+                declares.push(declare);
+            }
             at += 1;
             continue;
         }
@@ -313,7 +318,8 @@ pub fn translate_flat(
             out.push(line.to_owned());
             continue;
         }
-        let (mut call, mut declare) = flat_block(line, flat, assemble)?;
+        let (mut call, mut declare) =
+            if is_empty_asm(line) { empty_block(line)? } else { flat_block(line, flat, assemble)? };
         // The name is the bytes, registers and clobbers: two blocks alike in
         // those and unlike in the types of their operands are two
         // functions, so the later one takes a suffix.
@@ -770,18 +776,84 @@ fn register_block(
     Ok((call, format!("declare {ret} @\"{name}\"({types})")))
 }
 
-/// `text` without its empty asm calls: all a target without inline-assembly
-/// facts takes of its asm.
-pub fn without_empty_asm(text: &str) -> String {
-    let mut kept = text.lines().filter(|line| !is_empty_asm(line)).collect::<Vec<_>>().join("\n");
-    kept.push('\n');
-    kept
+/// `text` with each empty asm call as a call of a block of no instruction set:
+/// all a target without inline-assembly facts takes of its asm.
+pub fn with_empty_asm_hidden(text: &str) -> Result<String, String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut declares: Vec<String> = Vec::new();
+    for line in text.lines() {
+        if !is_empty_asm(line) {
+            out.push(line.to_owned());
+            continue;
+        }
+        let (call, declare) = empty_block(line)?;
+        out.push(call);
+        if !declares.contains(&declare) {
+            declares.push(declare);
+        }
+    }
+    out.extend(declares);
+    let mut joined = out.join("\n");
+    joined.push('\n');
+    Ok(joined)
+}
+
+/// An empty asm call as a call of `llrm.asm.*`, a block of no instruction set,
+/// and its declaration: no instruction, but the call keeps what it may read
+/// and write (`~{memory}`) and its operands escape, as the asm did. Every
+/// backend lowers it to a node on the chain that emits nothing.
+fn empty_block(line: &str) -> Result<(String, String), String> {
+    let call = line.trim().strip_prefix("tail ").unwrap_or(line.trim());
+    let call = call.strip_prefix("call ").ok_or("asm: not a call")?;
+    let (_, rest) = call.split_once(" asm sideeffect ").ok_or("asm: no asm")?;
+    let mut at = 0;
+    for word in ["inteldialect ", "alignstack ", "unwind "] {
+        if rest[at..].starts_with(word) {
+            at += word.len();
+        }
+    }
+    let (_, next) = quoted(rest, at)?;
+    let (constraints, next) = quoted(rest, next + 2)?;
+    let arguments = rest[next..].strip_prefix('(').ok_or("asm: no arguments")?;
+    let mut depth = 0;
+    let end = arguments
+        .char_indices()
+        .find(|&(_, one)| {
+            depth += i32::from(one == '(') - i32::from(one == ')');
+            depth < 0
+        })
+        .map(|(at, _)| at)
+        .ok_or("asm: unclosed arguments")?;
+    // `elementtype(T)` belongs to asm operands only
+    let arguments: Vec<String> = arguments[..end]
+        .split(", ")
+        .filter(|one| !one.trim().is_empty())
+        .map(|one| {
+            match one.split_once("elementtype(").and_then(|(head, tail)| Some((head, tail.split_once(") ")?.1))) {
+                Some((head, value)) => format!("{head}{value}"),
+                None => one.to_owned(),
+            }
+        })
+        .collect();
+    let types = arguments
+        .iter()
+        .map(|one| one.split_once(' ').map_or(one.as_str(), |(ty, _)| ty))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let name = llrm_mir::intrinsics::asm_name(&llrm_mir::intrinsics::AsmBlock {
+        bits: llrm_mir::intrinsics::NO_ISA,
+        code: Vec::new(),
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+        clobbers: Vec::new(),
+        memory: constraints.split(',').any(|one| one == "~{memory}"),
+        fixups: Vec::new(),
+    });
+    Ok((format!("  call void @\"{name}\"({})", arguments.join(", ")), format!("declare void @\"{name}\"({types})")))
 }
 
 /// `asm volatile ("" : : "g" (p) : "memory")`: no instruction, only an
-/// optimisation barrier. It is dropped: the operands need not be memory places,
-/// and what it would have kept alive is the optimiser's to fold (the program's
-/// result does not depend on it).
+/// optimisation barrier.
 fn is_empty_asm(line: &str) -> bool {
     let Some(at) = line.find(" asm sideeffect ") else { return false };
     if !is_asm(line) || line.contains(" = call ") {
@@ -1012,12 +1084,18 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_asm_with_non_memory_operands_is_dropped() {
+    fn an_empty_asm_with_non_memory_operands_is_a_block_of_no_instruction() {
         // pr56866: `asm volatile ("" : : "g" (array))` refused with "an operand
-        // that is not a memory place"
+        // that is not a memory place"; then dropped, which lost the barrier: a
+        // block of no bytes that keeps its operand and its memory clobber
         let ir = "define i32 @f() {\n  %1 = alloca [4 x i32]\n  call void asm sideeffect \"\", \"imr,~{memory}\"(ptr %1) #1, !srcloc !6\n  ret i32 0\n}\n";
         let out = translate(ir, &m16(), &mut fake).unwrap();
-        assert!(!out.contains("asm") && out.contains("ret i32 0"), "{out}");
+        assert!(
+            out.contains("call void @\"llrm.asm..-.-.-.m\"(ptr %1)")
+                && out.contains("declare void @\"llrm.asm..-.-.-.m\"(ptr)"),
+            "{out}"
+        );
+        assert!(!out.contains(" asm sideeffect "), "{out}");
     }
 
     #[test]
@@ -1154,7 +1232,7 @@ mod a64_tests {
     /// constraint of another class, a type of no view and an unknown modifier.
     #[test]
     fn an_arm64_block_past_the_pool_or_of_an_unsupported_kind_is_refused_by_name() {
-        let many = "  call void asm sideeffect \"\", \"r,r,r,r,r,r,r,r\"(i64 %0, i64 %1, i64 %2, i64 %3, i64 %4, i64 %5, i64 %6, i64 %7)\n";
+        let many = "  call void asm sideeffect \"nop\", \"r,r,r,r,r,r,r,r\"(i64 %0, i64 %1, i64 %2, i64 %3, i64 %4, i64 %5, i64 %6, i64 %7)\n";
         assert!(run(many).0.unwrap_err().contains("no register left"), "pool");
         let class = "  call void asm sideeffect \"nop\", \"x\"(i32 %0)\n";
         assert!(run(class).0.unwrap_err().contains("constraint x is not carried"), "class");

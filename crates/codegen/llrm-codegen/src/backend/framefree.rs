@@ -399,7 +399,7 @@ pub fn pinned_by(
                 )) => {}
                 Operation::Barrier if matches!(
                     what.name.as_deref(),
-                    Some("fnstcw" | "fldcw" | "fnstsw" | "in" | "out")
+                    Some("fnstcw" | "fldcw" | "fnstsw" | "in" | "out" | "membarrier")
                 ) => {}
                 // `X86CallFrameOptimization` and the call-frame lowering turn
                 // these into pushes, `sub sp` and `add sp`: the bytes they

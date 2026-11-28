@@ -18,3 +18,6 @@ toml = { workspace = true }
 [[bin]]
 name = "llrm-cc-bin"
 path = "src/main.rs"
+
+[dev-dependencies]
+llrm-omf = { workspace = true }
