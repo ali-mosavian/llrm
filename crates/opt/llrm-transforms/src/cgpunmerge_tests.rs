@@ -207,7 +207,12 @@ fn an_offset_dear_to_make_is_left_alone() {
 struct Expanding;
 
 impl llrm_mir::target::Machine for Expanding {
-    fn foreign_span(&self, selectors: (i64, i64), offsets: (i64, i64), width: i64) -> Option<(i64, i64)> {
+    fn foreign_span(
+        &self,
+        selectors: (i64, i64),
+        offsets: (i64, i64),
+        width: i64,
+    ) -> Option<(i64, i64)> {
         llrm_mir::target::Neutral.foreign_span(selectors, offsets, width)
     }
 
@@ -250,9 +255,6 @@ fn a_target_that_expands_its_indirectbr_does_so_before_lsr_and_codegenprepare() 
     .unwrap();
     let passes: Vec<&str> = stages.iter().map(|stage| stage.pass).collect();
     let expanded = passes.iter().position(|&pass| pass == "indirectbr-expand").expect("expanded");
-    assert!(
-        !passes[..expanded].iter().any(|&pass| matches!(pass, "lsr" | "cgpaddr")),
-        "{passes:?}"
-    );
+    assert!(!passes[..expanded].iter().any(|&pass| matches!(pass, "lsr" | "cgpaddr")), "{passes:?}");
     assert!(expanded + 1 < passes.len(), "nothing ran after the expansion: {passes:?}");
 }
