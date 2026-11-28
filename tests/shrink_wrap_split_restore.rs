@@ -104,7 +104,11 @@ fn listing_at_size(
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let text = std::fs::read_to_string(scratch.path().join("a.s")).unwrap();
-    let body = text.split(&format!("_{name} proc")).nth(1).and_then(|rest| rest.split(&format!("_{name} endp")).next()).expect(name);
+    let body = text
+        .split(&format!("_{name} proc"))
+        .nth(1)
+        .and_then(|rest| rest.split(&format!("_{name} endp")).next())
+        .expect(name);
     body.lines().map(|line| line.trim().to_owned()).collect()
 }
 
@@ -116,7 +120,8 @@ fn listing_at_size(
 fn at_os_the_registers_are_saved_after_the_test_as_the_pin_does() {
     let lines = listing_at_size(GUARDED_LOOP, "walk");
     let first_push = lines.iter().position(|line| line.starts_with("push ")).expect("a push");
-    let test = lines.iter().position(|line| line.starts_with('j') && !line.starts_with("jmp ")).expect("the test's branch");
+    let test =
+        lines.iter().position(|line| line.starts_with('j') && !line.starts_with("jmp ")).expect("the test's branch");
     assert!(test < first_push, "-Os saved before the test:\n{}", lines.join("\n"));
 }
 
