@@ -1288,8 +1288,9 @@ b0:
     assert_eq!(cost, -15025, "the pin prices this callee at -15025");
 }
 
-/// A target that states only its inline policy, the -O1 rate, hints of a known loop bound, whether the size rule
-/// holds a speed caller at -O1, and the -O1 hot-site growth budget.
+/// A target that states only its inline policy, the -O1 rate, hints of a known
+/// loop bound, whether the size rule holds a speed caller at -O1, and the -O1
+/// hot-site growth budget.
 struct PolicyOnly(llrm_mir::tti::InlinePolicy, Option<bool>, bool, bool, Option<i64>);
 
 impl llrm_mir::tti::Tti for PolicyOnly {
