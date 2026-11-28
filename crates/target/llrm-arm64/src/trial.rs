@@ -38,7 +38,6 @@
 use llrm_codegen::backend::executed;
 use llrm_codegen::model::lir::{BlockOdds, LirBlock, LirBody};
 use llrm_support::hash::HashMap;
-use llrm_transforms::trial;
 
 use crate::emit::Function;
 use crate::frame::Lowered;
