@@ -38,6 +38,15 @@ pub fn stack_keeps() -> (Option<u64>, Option<u64>) {
     (read("kept_stack_align"), read("max_alloca_align"))
 }
 
+/// `emitted_global_alignments` of `DATALAYOUT_TOML`.
+pub fn emitted_global_alignments() -> Option<&'static str> {
+    static SPECS: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| {
+        let table: toml::Table = DATALAYOUT_TOML.parse().expect("real mode's datalayout.toml parses");
+        table.get("emitted_global_alignments").and_then(|one| one.as_str()).map(str::to_owned)
+    });
+    SPECS.as_deref()
+}
+
 /// `DATALAYOUT_TOML`, parsed.
 pub fn layout() -> llrm_target::layout::Layout {
     LAYOUT.clone()

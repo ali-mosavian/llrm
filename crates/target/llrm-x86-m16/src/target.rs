@@ -216,6 +216,10 @@ impl Machine for Dos {
         crate::stack_keeps().0
     }
 
+    fn emitted_global_alignments(&self) -> Option<&'static str> {
+        crate::emitted_global_alignments()
+    }
+
     fn max_alloca_align(&self) -> Option<u64> {
         crate::stack_keeps().1
     }

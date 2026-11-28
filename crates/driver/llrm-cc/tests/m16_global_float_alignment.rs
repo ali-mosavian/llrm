@@ -45,3 +45,48 @@ fn a_static_float_array_is_aligned_to_four_at_every_level() {
         assert_eq!(lines[at - 1].trim(), "align 4", "{level}:\n{text}");
     }
 }
+
+const INDEXED: &str = "static float f[6];
+static double d[6];
+void put(int i, float v, double w) { f[i] = v; d[i] = w; }
+double get(int i) { return f[i] + d[i]; }
+";
+
+/// Arrays reached only through an index were emitted at the 2 clang states
+/// (`InferAlignment` raises a global only through a direct access), where the
+/// pin's i386 backend emits them at its ABI alignment, 4 for float and double
+/// (`getGVAlignment`: max(stated, ABI)): stft_single ran 5.89M misaligned
+/// operands, +11% clocks against 8-aligned arrays.
+#[test]
+fn an_indexed_float_or_double_array_is_emitted_at_the_pins_four() {
+    if std::env::var_os("LLRM_CLANG_M16").is_none() {
+        eprintln!("skipped: LLRM_CLANG_M16 names no i8086 clang");
+        return;
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m16emitalign-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("indexed.c"), INDEXED).unwrap();
+    for level in ["-O2", "-Os"] {
+        let listing = dir.join(format!("indexed{level}.s"));
+        let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
+            .env("LLRM_CC_TARGET", "x86_16-dos")
+            .env(
+                "LLRM_LLC",
+                std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
+            )
+            .args([level, "-w", "-S", "-o"])
+            .arg(&listing)
+            .arg(dir.join("indexed.c"))
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let text = std::fs::read_to_string(&listing).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        for name in ["_f label", "_d label"] {
+            let at = lines.iter().position(|line| line.starts_with(name)).unwrap_or_else(|| panic!("{text}"));
+            assert_eq!(lines[at - 1].trim(), "align 4", "{name} {level}:\n{text}");
+        }
+    }
+}

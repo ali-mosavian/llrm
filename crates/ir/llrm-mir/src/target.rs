@@ -1228,6 +1228,14 @@ pub trait Machine {
         None
     }
 
+    /// The ABI alignments a defined global is emitted at, as datalayout specs
+    /// laid over the module's own: the pin's backend emits a global by its own
+    /// datalayout (`getGVAlignment`: max(stated, ABI)), not the module's. None:
+    /// the module's.
+    fn emitted_global_alignments(&self) -> Option<&'static str> {
+        None
+    }
+
     /// An `alloca` aligned beyond this is kept at its alignment, the frame
     /// realigning the stack pointer for it, instead of clamped to
     /// [`Machine::kept_stack_align`]; none: every excess is clamped.

@@ -1711,6 +1711,29 @@ pub fn constrain_allocas(program: &mut Program) -> Result<(), String> {
     Ok(())
 }
 
+/// A defined global stating less than its type's emitted alignment
+/// (`Machine::emitted_global_alignments`) states that alignment, as the pin's
+/// `getGVAlignment` emits it (max(stated, ABI) under its backend's datalayout,
+/// AsmPrinter.cpp#L382). A global in a section keeps its own.
+pub fn raise_globals_to_emitted_alignment(program: &mut Program) -> Result<(), String> {
+    let Some(specs) = program.target.emitted_global_alignments() else { return Ok(()) };
+    for module in &mut program.modules {
+        let Some(own) = module.datalayout.as_deref() else { continue };
+        let emitted = llrm_mir::datalayout::DataLayout::parse(&format!("{own}-{specs}"))?;
+        let llrm_mir::module::Module { globals, context, sections, .. } = module;
+        for global in globals.iter_mut() {
+            let llrm_mir::module::GlobalKind::Variable(variable) = &mut global.kind else { continue };
+            let in_section = global.name.as_deref().is_some_and(|name| sections.contains_key(name));
+            let (Some(stated), Some(_)) = (variable.align, variable.initializer) else { continue };
+            let floor = emitted.align(&context.types, variable.ty);
+            if !in_section && floor > stated {
+                variable.align = Some(floor);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `applied`, with what the pipeline did to each function.
 pub fn recorded(
     program: &mut Program,
@@ -1718,6 +1741,7 @@ pub fn recorded(
 ) -> Result<Vec<Stage>, String> {
     refuse_vectors(program)?;
     constrain_allocas(program)?;
+    raise_globals_to_emitted_alignment(program)?;
     timed();
     let mut manager = PassManager::default();
     manager.verify_each = llrm_support::debug::verifying();
