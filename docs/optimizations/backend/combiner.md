@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/combiner.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/combiner.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:de611f1f494b5a38b26ea2429aa2d01e5a73a4fd28e6f718e8362e19bba4f35d -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:4cb080dbc6f589192ecfa6e6fd6ae7a270e847cf882a34d1a84c01463e2fab21 -->
 
 # combiner
 
@@ -45,7 +45,13 @@ On SSA, after `leaopt` and before `phielim` (the pin's `addILPOpts`, after
 ## Limits
 `preservesResourceLen` is true at once (no scheduling model), and
 `reduceRegisterPressure` and the throughput and accumulator patterns are
-not X86's. Optimizing for size does not take the pin's shortcut.
+not X86's.
+
+DEVIATE MC-OS (owner w3, exit: the shared -Os choice that measures bytes
+after allocation): at -Os a pattern is taken only where it inserts fewer
+instructions than it deletes, for every pattern on every target. The pin
+also falls back to the critical path there, which grew x86_64 -Os code
+(div8_os +7 B). No reassociation shrinks, so none is made at -Os.
 
 DEVIATE MC1 (owner w3, exit 2026-12-12): the trace is the
 block alone. `MachineTraceMetrics`
