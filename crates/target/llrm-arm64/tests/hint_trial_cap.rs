@@ -1,6 +1,6 @@
 //! INLINEHINT-GROWTH-TRIAL keeps the compile with the calls of `inlinehint`
-//! callees when the object is smaller and the work grows by at most the cap or
-//! a quarter of the percent of bytes saved.
+//! callees when the object is smaller, whatever the work (-Os: bytes decide,
+//! ruling of 2026-11-28).
 
 use llrm_arm64::trial::{Price, keeps_unhinted};
 
@@ -17,18 +17,18 @@ fn price(
 #[test]
 fn a_sixteen_percent_smaller_object_is_kept_for_one_and_a_half_percent_more_work() {
     let (inlined, called) = (price(2472, 1009.97), price(2072, 1025.46));
-    assert!(keeps_unhinted(inlined, called, Some(1)));
+    assert!(keeps_unhinted(inlined, called));
 }
 
 /// QuickrBasic flow.c -Os: keeping the negative-cost calls saves 20 B of 6032
-/// (0.3%) for 2.1% more work: not kept.
+/// for 2.1% more work; a 1% cap put it back.
 #[test]
-fn a_tiny_saving_does_not_buy_two_percent_more_work() {
+fn a_twenty_byte_saving_is_kept_for_two_percent_more_work() {
     let (inlined, called) = (price(6032, 3456.03), price(6012, 3528.90));
-    assert!(!keeps_unhinted(inlined, called, Some(1)));
+    assert!(keeps_unhinted(inlined, called));
 }
 
 #[test]
 fn a_larger_object_is_never_kept() {
-    assert!(!keeps_unhinted(price(2000, 100.0), price(2004, 90.0), Some(1)));
+    assert!(!keeps_unhinted(price(2000, 100.0), price(2004, 90.0)));
 }

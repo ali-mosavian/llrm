@@ -823,7 +823,7 @@ fn expand_selects(
 /// The constants (`LDI8`, `LDI16`) written once that a select reads.
 struct SoleUse {
     /// The item positions of the constant definitions that move into an arm.
-    defs: std::collections::HashSet<usize>,
+    defs: llrm_support::hash::HashSet<usize>,
     /// (select position, cell) -> the constant's value.
     uses: HashMap<(usize, String), i64>,
 }
@@ -1373,13 +1373,13 @@ fn speed_division16_pays(
     // the rate every size-reducing choice of the target is made at, and
     // then the share rule holds the growth to the module
     let repays = saved >= growth.max(0) as u64 * u64::from(crate::alloc::Tuning::SPEED.clocks_per_byte);
-    if std::env::var_os("LLRM_DEBUG_TRIAL").is_some() {
+    if llrm_support::env_set("LLRM_DEBUG_TRIAL") {
         eprintln!(
             "division16 at speed: saved {saved} clk, growth {growth} B, module {clocks} clk {bytes} B, repays {repays}, share {}",
             crate::routines::speed_share_percent("division16")
         );
     }
-    if std::env::var_os("LLRM_6502_DIV16_NOSHARE").is_some() {
+    if llrm_support::env_set("LLRM_6502_DIV16_NOSHARE") {
         return Ok(repays);
     }
     Ok(repays
@@ -1430,7 +1430,7 @@ fn division16_terms(
     // the priced clocks leave out the routine's own run
     let layout =
         llrm_mir::datalayout::DataLayout::parse(module.datalayout.as_deref().ok_or("a module with no datalayout")?)?;
-    let weights: std::collections::HashMap<usize, Vec<u64>> = module
+    let weights: llrm_support::hash::HashMap<usize, Vec<u64>> = module
         .globals
         .iter()
         .enumerate()
@@ -1468,7 +1468,7 @@ fn fast_division_pays_at_size(
     let (clocks, bytes) = priced(module, parts, compact)?;
     let layout =
         llrm_mir::datalayout::DataLayout::parse(module.datalayout.as_deref().ok_or("a module with no datalayout")?)?;
-    let weights: std::collections::HashMap<usize, Vec<u64>> = module
+    let weights: llrm_support::hash::HashMap<usize, Vec<u64>> = module
         .globals
         .iter()
         .enumerate()

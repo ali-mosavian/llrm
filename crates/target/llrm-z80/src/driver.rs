@@ -195,7 +195,7 @@ pub fn program(
         );
     FINGERPRINT.with(|held| held.set(printed));
     if let (Some(variant), Some(base), Some(now)) = (request.unroll_variant, base, printed) {
-        if std::env::var_os("LLRM_DEBUG_UNROLL").is_some() {
+        if llrm_support::env_set("LLRM_DEBUG_UNROLL") {
             eprintln!("unroll {variant:?}: {} instructions against {}", now.instructions, base.instructions);
         }
         if now.hash == base.hash {
@@ -436,7 +436,7 @@ pub fn take_selected_names() -> Vec<String> {
     SELECTED_NAMES.with(|held| std::mem::take(&mut *held.borrow_mut()))
 }
 
-pub type Digests = std::rc::Rc<std::collections::HashMap<String, u64>>;
+pub type Digests = std::rc::Rc<llrm_support::hash::HashMap<String, u64>>;
 
 /// The selections of an earlier compile of the module. DEVIATE LSR-KEY-TRIAL
 /// (owner z80, exit 2026-12-01): the twin compile of a module differs from the
