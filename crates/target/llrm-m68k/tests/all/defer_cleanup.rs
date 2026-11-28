@@ -114,3 +114,50 @@ rest:
         assert_eq!(code, Some(15), "{cpu:?}:\n{text}");
     }
 }
+
+/// The same through a sibling call: the early exit's `bra` to the callee took
+/// the owed cleanups, and the block after it read its local 16 B too far.
+#[test]
+fn a_block_after_a_tail_call_exit_finds_its_local_where_it_is() {
+    let Some(qemu) = support::qemu() else { return };
+    let ir = format!(
+        "{HEADER}define internal i32 @h(i32 %a) noinline {{
+  %r = add i32 %a, 1
+  ret i32 %r
+}}
+define i32 @f(i32 %n) {{
+entry:
+  %buf = alloca [4 x i32]
+  %p = getelementptr [4 x i32], ptr %buf, i32 0, i32 1
+  %m = add i32 %n, 10
+  store volatile i32 %m, ptr %p
+  %other = icmp ne i32 %n, 5
+  br i1 %other, label %early, label %rest, !prof !0
+early:
+  %c1 = call i32 @g(i32 1, i32 2)
+  %c2 = call i32 @g(i32 3, i32 %c1)
+  %t = tail call i32 @h(i32 %c2)
+  ret i32 %t
+rest:
+  %v = load volatile i32, ptr %p
+  ret i32 %v
+}}
+!0 = !{{!\"branch_weights\", i32 1000, i32 1}}"
+    );
+    let module = llrm_mir::parse::module(&ir).expect("parses");
+    for cpu in [Cpu::M68000, Cpu::M68020] {
+        let text = text_with(&module, "f", cpu, options()).expect("compiles");
+        let jump = text.find("bra\th").expect("a sibling call");
+        assert!(text[jump..].contains("rts"), "{cpu:?}: the tail-call exit is not laid out first:\n{text}");
+        let mut all = start("f", &[5]);
+        for name in ["f", "g", "h"] {
+            all.extend(items_with(&module, name, cpu, options()).expect("compiles"));
+        }
+        let path = support::unique_path("defer_cleanup_tail");
+        write_executable(&path, &executable(&all).unwrap()).unwrap();
+        let model = if cpu == Cpu::M68000 { "m68000" } else { "m68020" };
+        let code = support::run(&qemu, &["-cpu", model], &path);
+        std::fs::remove_file(&path).ok();
+        assert_eq!(code, Some(15), "{cpu:?}:\n{text}");
+    }
+}
