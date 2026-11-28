@@ -58,15 +58,16 @@ pub fn clang_sha(path: &OsStr) -> Option<String> {
 
 /// One line per clang variable that runs but is not the pin
 /// `toolchain/clang/pin` names (line 1 `LLRM_PIN_CLANG`,
-/// line 2 `LLRM_CLANG_M16`): a stale cached clang refused every llrm-cc line,
-/// 114 reds on 2026-11-12. `sha` is how a path reports its version.
+/// line 2 `LLRM_CLANG_M16`, line 3 `LLRM_CLANG_M68K`): a stale cached clang
+/// refused every llrm-cc line, 114 reds on 2026-11-12. `sha` is how a path
+/// reports its version.
 pub fn unpinned_clangs(
     value: impl Fn(&str) -> Option<OsString>,
     pin: &str,
     sha: impl Fn(&OsStr) -> Option<String>,
 ) -> Vec<String> {
     let want: Vec<&str> = pin.lines().map(|line| line.split_whitespace().next().unwrap_or("")).collect();
-    ["LLRM_PIN_CLANG", "LLRM_CLANG_M16"]
+    ["LLRM_PIN_CLANG", "LLRM_CLANG_M16", "LLRM_CLANG_M68K"]
         .iter()
         .zip(want)
         .filter_map(|(name, want)| {
