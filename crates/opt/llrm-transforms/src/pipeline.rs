@@ -1715,7 +1715,15 @@ pub fn constrain_allocas(program: &mut Program) -> Result<(), String> {
 /// (`Machine::emitted_global_alignments`) states that alignment, as the pin's
 /// `getGVAlignment` emits it (max(stated, ABI) under its backend's datalayout,
 /// AsmPrinter.cpp#L382). A global in a section keeps its own.
-pub fn raise_globals_to_emitted_alignment(program: &mut Program) -> Result<(), String> {
+///
+/// `only_bss` (-Os) raises only a variable of zeros, which goes to `_BSS`,
+/// where the padding costs the image no byte. DEVIATE M16-OS-BSS-ALIGN: the pin
+/// raises at -Os too; bytes tie on those variables, so clocks decide, and an
+/// initialized one keeps the ABI alignment that packs tighter.
+pub fn raise_globals_to_emitted_alignment(
+    program: &mut Program,
+    only_bss: bool,
+) -> Result<(), String> {
     let Some(specs) = program.target.emitted_global_alignments() else { return Ok(()) };
     for module in &mut program.modules {
         let Some(own) = module.datalayout.as_deref() else { continue };
@@ -1724,7 +1732,10 @@ pub fn raise_globals_to_emitted_alignment(program: &mut Program) -> Result<(), S
         for global in globals.iter_mut() {
             let llrm_mir::module::GlobalKind::Variable(variable) = &mut global.kind else { continue };
             let in_section = global.name.as_deref().is_some_and(|name| sections.contains_key(name));
-            let (Some(stated), Some(_)) = (variable.align, variable.initializer) else { continue };
+            let (Some(stated), Some(initializer)) = (variable.align, variable.initializer) else { continue };
+            if only_bss && (variable.constant || !llrm_mir::constfold::is_null_value(context, initializer)) {
+                continue;
+            }
             let floor = emitted.align(&context.types, variable.ty);
             if !in_section && floor > stated {
                 variable.align = Some(floor);
@@ -1741,10 +1752,7 @@ pub fn recorded(
 ) -> Result<Vec<Stage>, String> {
     refuse_vectors(program)?;
     constrain_allocas(program)?;
-    // Above -Os only: at -Os bytes decide, and the ABI alignment packs tighter.
-    if !applied.options.prefers_size() {
-        raise_globals_to_emitted_alignment(program)?;
-    }
+    raise_globals_to_emitted_alignment(program, applied.options.prefers_size())?;
     timed();
     let mut manager = PassManager::default();
     manager.verify_each = llrm_support::debug::verifying();
