@@ -830,7 +830,7 @@ def test_a_passing_batch_prints_what_the_lib_layer_ran(capsys):
 
     assert ps.new_lib_failures(["crates/opt/llrm-transforms/src/gvn.rs"], on_merged=on_merged, on_head=lambda by_package: set()) == set()
     crates = len(_closure("crates/opt/llrm-transforms/src/gvn.rs") | {"llrm-mir"})
-    assert f"lib tests: {crates} crates, 940 tests passed (abcd1234), 12s" in capsys.readouterr().out
+    assert f"lib tests: {crates} crates (1 changed, {crates - 2} depending on them and the scan crate), 940 tests passed (abcd1234), 12s" in capsys.readouterr().out
     assert ps.new_lib_failures(["docs/x.md"], on_merged=on_merged, on_head=lambda by_package: set()) == set()
     assert "lib tests: 0 crates, 0 tests passed (no crate changed)" in capsys.readouterr().out
 
@@ -2249,3 +2249,20 @@ def test_a_90_char_squash_subject_warns_now_and_refuses_from_the_ratchet_date():
     w72, r72 = ps.subject_length("fix(tools): " + "x" * 60, after)
     assert w72 and r72 == []  # exactly 72: over the target, within the max
     assert ps.subject_length("fix(tools): short", after) == ([], [])
+
+
+def test_a_stage_that_could_not_run_is_refused_as_an_instrument_failure_not_a_red_test():
+    """#10982 was refused with "the batch fails unit llrm-cc::did-not-run, which the head passes": the stage's own cargo feature error, read as the batch's red test."""
+    smoke = ps.parity_smoke_module()
+    smoke.CAUSES["unit llrm-cc::did-not-run"] = "error: the package 'llrm-cc' does not contain this feature: toolchain"
+    line = ps.refused_tests_line(["unit llrm-cc::did-not-run"], {})
+    assert line.startswith("REFUSED: the lib-test stage could not run llrm-cc: error: the package 'llrm-cc' does not contain this feature"), line
+    assert "which the head passes" not in line
+    mixed = ps.refused_tests_line(["unit llrm-cc::did-not-run", "unit llrm-mir::scan"], {})
+    assert "could not run llrm-cc" in mixed and "the batch fails unit llrm-mir::scan, which the head passes" in mixed
+
+
+def test_the_lib_tests_line_says_how_many_crates_the_batch_changed_and_how_many_depend_on_them():
+    """#10982 changed llrm-transforms alone and the log said "lib tests: 36 crates": llrm-cc's run looked like a crate the batch changed."""
+    line = ps.lib_tests_line({"llrm-transforms", "llrm-cc", ps.SCAN_CRATE}, {"passed": 5, "names": "x", "seconds": 1}, {"llrm-transforms"})
+    assert line.startswith("lib tests: 3 crates (1 changed, 1 depending on them and the scan crate), 5 tests passed"), line

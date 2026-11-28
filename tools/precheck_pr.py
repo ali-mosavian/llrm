@@ -158,8 +158,8 @@ def warning_failures(
     """`RUSTFLAGS="-D warnings" cargo check -p <crates> --tests`: its errors, one line each (a dead-code error refused a landing)."""
     if not packages:
         return []
-    # A package whose tests exist only with a feature (llrm-cc's `toolchain`) is checked with it: without, its lib tests are a compile_error.
-    features = [f"{package}/{feature}" for package in packages for feature in parity_smoke.LIB_FEATURES.get(package, ())]
+    # A package whose tests exist only with a feature (LIB_FEATURES) is checked with it.
+    features = [f"{package}/{feature}" for package in packages for feature in (parity_smoke.lib_features(package) if parity_smoke.LIB_FEATURES.get(package) else ())]
     command = slotted(["cargo", "check", "-q", "--tests", *[arg for package in packages for arg in ("-p", package)], *(["--features", ",".join(features)] if features else [])])
     done = run(command, cwd=root, capture_output=True, text=True, env={**(env or {}), "RUSTFLAGS": "-D warnings"})
     if not done.returncode:
