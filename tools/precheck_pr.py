@@ -159,7 +159,7 @@ def warning_failures(
     if not packages:
         return []
     # A package whose tests exist only with a feature (LIB_FEATURES) is checked with it.
-    features = [f"{package}/{feature}" for package in packages for feature in parity_smoke.LIB_FEATURES.get(package, ())]
+    features = [f"{package}/{feature}" for package in packages for feature in (parity_smoke.lib_features(package) if parity_smoke.LIB_FEATURES.get(package) else ())]
     command = slotted(["cargo", "check", "-q", "--tests", *[arg for package in packages for arg in ("-p", package)], *(["--features", ",".join(features)] if features else [])])
     done = run(command, cwd=root, capture_output=True, text=True, env={**(env or {}), "RUSTFLAGS": "-D warnings"})
     if not done.returncode:

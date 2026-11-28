@@ -669,8 +669,18 @@ def test_every_lib_feature_is_one_its_package_declares():
 
 def test_a_package_with_lib_features_runs_with_them_and_others_without(monkeypatch):
     monkeypatch.setitem(ps.LIB_FEATURES, "llrm-x", ("extra",))
+    monkeypatch.setattr(ps, "declared_features", lambda root=ps.ROOT: {"llrm-x": {"extra"}, "llrm-codegen": set()})
     assert ps.lib_command("llrm-x") == ["cargo", "test", "--no-fail-fast", "-p", "llrm-x", "--lib", "--features", "extra"]
     assert ps.lib_command("llrm-codegen") == ["cargo", "test", "--no-fail-fast", "-p", "llrm-codegen", "--lib"]
+
+
+def test_a_lib_feature_the_package_does_not_declare_is_not_passed(monkeypatch):
+    """`--features toolchain` for llrm-cc, which declares none, stopped cargo before any test: the lib-tests stage refused #10982 as `unit llrm-cc::did-not-run`."""
+    monkeypatch.setitem(ps.LIB_FEATURES, "llrm-cc", ("toolchain",))
+    assert "--features" not in ps.lib_command("llrm-cc")
+    assert ps.lib_features("llrm-x", {"llrm-x": {"extra", "other"}}) == ()
+    monkeypatch.setitem(ps.LIB_FEATURES, "llrm-x", ("extra", "missing"))
+    assert ps.lib_features("llrm-x", {"llrm-x": {"extra"}}) == ("extra",)
 
 
 def test_a_selectiondag_change_runs_the_selectiondag_registry():

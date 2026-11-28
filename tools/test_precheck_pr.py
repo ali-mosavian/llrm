@@ -227,6 +227,7 @@ def test_a_binary_that_no_longer_compiles_is_named():
 def test_a_package_with_lib_features_is_checked_and_tested_with_them(monkeypatch):
     """A package whose lib tests need a feature (LIB_FEATURES) failed the precheck's cargo check and lib run ("did-not-run") for a reason that was not the PR's."""
     monkeypatch.setitem(pc.parity_smoke.LIB_FEATURES, "llrm-x", ("extra",))
+    monkeypatch.setattr(pc.parity_smoke, "declared_features", lambda root=None: {"llrm-x": {"extra"}})
 
     def cargo(command, **kwargs):
         has = any("extra" in part for part in command)

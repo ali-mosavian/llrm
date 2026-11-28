@@ -1184,14 +1184,15 @@ def new_lib_failures(
     smoke = parity_smoke_module()
     packages, graph = smoke.workspace_graph()
     # The changed crates and every crate that depends on one: llrm-cc's lib tests were red on parity while PRs merged, as each changed only a dependency.
-    touched = smoke.dependants(smoke.touched_packages(files, packages), graph)
+    changed = smoke.touched_packages(files, packages)
+    touched = smoke.dependants(changed, graph)
     # llrm-mir's scan tests (`no_file_gains_*`) read every crate's sources: a change to any .rs under crates/ can turn one red,
     # in a crate whose own lib tests ran (extload.rs, booleans.rs and selectiondag/ did, with llrm-mir untouched: three reds landed).
     if touched and any(f.startswith("crates/") and f.endswith(".rs") for f in files):
         touched = touched | {SCAN_CRATE}
     smoke.LAST_LIB.clear()
     failed = (on_merged or smoke.dependants_lib_failures)(touched) if touched else set()
-    print(lib_tests_line(touched, smoke.LAST_LIB))
+    print(lib_tests_line(touched, smoke.LAST_LIB, changed))
     # `xpass unit ...`: a listed test that passes: a warning and a report line
     xpass = {name for name in failed if name.startswith("xpass ")}
     failed -= xpass
@@ -1632,14 +1633,37 @@ def _scanners_failing_on_head(targets: list[str]) -> set[str]:
     return head_failures(git("rev-parse", BASE).strip(), compute, cache=HEAD_FAILURES / "scanners" / key)
 
 
+def refused_tests_line(
+    new: list[str],
+    members_files,
+) -> str:
+    """The REFUSED line for the new failures `new`. A `did-not-run` is the stage failing to start, not a test the batch broke: #10982 read "the batch fails
+    unit llrm-cc::did-not-run, which the head passes" for a cargo feature error of the runner's own."""
+    smoke = parity_smoke_module()
+    broken = [name for name in new if name.endswith("did-not-run")]
+    real = [name for name in new if name not in broken]
+    parts = []
+    for name in broken:
+        what = f"the lib-test stage could not run {name[len('unit '):].split('::', 1)[0]}" if name.startswith("unit ") else "the integration stage could not run its targets"
+        parts.append(f"{what}: {smoke.CAUSES.get(name, 'no cause recorded')} (instrument failure, not the batch's)")
+    if real:
+        parts.append(f"the batch fails {', '.join(real)}, which the head passes{smoke.causes_of(real)}{docs_detail(real, members=members_files)}{offender_detail(real, members_files)}")
+    return "REFUSED: " + "; ".join(parts)
+
+
 def lib_tests_line(
     touched,
     stats: dict,
+    changed=None,
 ) -> str:
-    """What the lib-test layer did, printed on every batch it sees, passing or not: a gate silent on a pass cannot be told from one that never ran."""
+    """What the lib-test layer did, printed on every batch it sees, passing or not: a gate silent on a pass cannot be told from one that never ran. The crate count says how many
+    the batch changed and how many were added as their dependants: #10982 changed llrm-transforms alone and ran 36 crates, llrm-cc among them."""
     if not touched:
         return "lib tests: 0 crates, 0 tests passed (no crate changed)"
-    return f"lib tests: {len(touched)} crates, {stats.get('passed', '?')} tests passed ({stats.get('names', '?')}), {stats.get('seconds', 0):.0f}s"
+    changed = set(touched if changed is None else changed) & set(touched)
+    scan = " and the scan crate" if SCAN_CRATE in touched and SCAN_CRATE not in changed else ""
+    why = f" ({len(changed)} changed, {len(touched) - len(changed) - bool(scan)} depending on them{scan})"
+    return f"lib tests: {len(touched)} crates{why}, {stats.get('passed', '?')} tests passed ({stats.get('names', '?')}), {stats.get('seconds', 0):.0f}s"
 
 
 _BASE_RED: dict[tuple, set] = {}  # (base sha, the tests asked) -> those that fail on the base: one cargo run per base, however many rounds ask
@@ -2283,26 +2307,26 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
                 # The always-on scanners read sources and docs (milliseconds): a red one refuses the batch before the minutes of lib tests it would otherwise wait for.
                 stage("scanners-early")
                 if new := sorted(landing_scanner_failures(changed, False)):
-                    print(f"REFUSED: the batch fails {', '.join(new)}, which the head passes{parity_smoke_module().causes_of(new)}{docs_detail(new, members=members_files)}{offender_detail(new, members_files)}")
+                    print(refused_tests_line(new, members_files))
                     failed_units.update(new)
                     blame(new)
                     return False
                 stage("lib-tests")
                 if new := sorted(new_lib_failures(changed)):
-                    print(f"REFUSED: the batch fails {', '.join(new)}, which the head passes{parity_smoke_module().causes_of(new)}{docs_detail(new, members=members_files)}{offender_detail(new, members_files)}")
+                    print(refused_tests_line(new, members_files))
                     failed_units.update(new)
                     blame(new)
                     return False
                 stage("scanners")
                 if new := sorted(new_scanner_failures(changed)):
-                    print(f"REFUSED: the batch fails {', '.join(new)}, which the head passes{parity_smoke_module().causes_of(new)}{docs_detail(new, members=members_files)}{offender_detail(new, members_files)}")
+                    print(refused_tests_line(new, members_files))
                     failed_units.update(new)
                     blame(new)
                     return False
             if os.environ.get("LAND_FAST_TESTS") != "1":
                 stage("scanners")  # a cargo test build of the scanner targets: workspace-check's 58% of a batch hid it
             if os.environ.get("LAND_FAST_TESTS") != "1" and (new := sorted(landing_scanner_failures(git("diff", "--name-only", BASE, "HEAD").split(), False))):
-                print(f"REFUSED: the batch fails {', '.join(new)}, which the head passes{parity_smoke_module().causes_of(new)}{docs_detail(new, members=members_files)}{offender_detail(new, members_files)}")
+                print(refused_tests_line(new, members_files))
                 failed_units.update(new)
                 blame(new)
                 return False

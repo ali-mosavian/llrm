@@ -591,14 +591,29 @@ def dependants(touched: set[str], graph: dict[str, set[str]]) -> set[str]:
     return out
 
 
-# Lib tests that exist only with a feature no layer enables: the features each package's lib run turns on. Each must be one the package declares, or the
-# run does not start (llrm-cc's stale `toolchain` refused every batch touching llrm-cc).
+# Lib tests that exist only with a feature no layer enables: the features each package's lib run turns on.
 LIB_FEATURES: dict[str, tuple[str, ...]] = {}
+_DECLARED: dict[Path, dict[str, set[str]]] = {}
+
+
+def declared_features(root: Path = ROOT) -> dict[str, set[str]]:
+    """package -> the features its own manifest declares, from `cargo metadata --no-deps` (once per root)."""
+    if root not in _DECLARED:
+        meta = json.loads(subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=root, capture_output=True, text=True, check=True).stdout)
+        _DECLARED[root] = {one["name"]: set(one["features"]) for one in meta["packages"]}
+    return _DECLARED[root]
+
+
+def lib_features(package: str, declared: dict[str, set[str]] | None = None) -> tuple[str, ...]:
+    """The LIB_FEATURES of `package` that its manifest declares: a feature it lacks stops `cargo test` before any test (llrm-cc's stale `toolchain` refused every batch
+    touching llrm-cc as `did-not-run`)."""
+    have = (declared_features() if declared is None else declared).get(package, set())
+    return tuple(feature for feature in LIB_FEATURES.get(package, ()) if feature in have)
 
 
 def lib_command(package: str, *extra: str) -> list[str]:
     """`cargo test --no-fail-fast -p PACKAGE --lib [--features ...]`: the one command the lib layers and the baseline run."""
-    features = LIB_FEATURES.get(package)
+    features = lib_features(package) if LIB_FEATURES.get(package) else ()
     return ["cargo", "test", "--no-fail-fast", "-p", package, "--lib", *(["--features", ",".join(features)] if features else []), *extra]
 
 
