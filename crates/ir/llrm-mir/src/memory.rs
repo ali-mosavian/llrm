@@ -7,7 +7,7 @@ use crate::datalayout::DataLayout;
 use crate::facts::{Fact, Facts};
 use crate::hash::HashMap;
 use crate::module::{Function, GlobalKind, GlobalValue, InstId, Module, Operand, ValueDef};
-use crate::opcode::{Attribute, BinaryOp, Opcode};
+use crate::opcode::{AtomicKind, AtomicOrdering, Attribute, BinaryOp, Opcode};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Effects {
@@ -592,6 +592,31 @@ pub fn accessible(
     }
 }
 
+/// What an atomic instruction does to memory, as `mayReadFromMemory` and
+/// `mayWriteToMemory` (Instruction.cpp:1137, :1157) have it: only an
+/// unordered load or store is a plain access. None for any other opcode.
+pub fn atomic(opcode: &Opcode) -> Option<Effects> {
+    let Opcode::Atomic(info) = opcode else { return None };
+    let unordered = !info.volatile && info.ordering == AtomicOrdering::Unordered;
+    Some(match info.kind {
+        AtomicKind::Load if unordered => Effects { reads: true, writes: false },
+        AtomicKind::Store if unordered => Effects { reads: false, writes: true },
+        _ => Effects::ANY,
+    })
+}
+
+/// `Instruction::maySynchronize` (Instruction.cpp:1246) of an instruction that
+/// is no call: a fence other than a single-thread one, a read-modify-write, a
+/// compare-exchange, and a load or store stronger than unordered.
+pub fn may_synchronize(opcode: &Opcode) -> bool {
+    let Opcode::Atomic(info) = opcode else { return false };
+    match info.kind {
+        AtomicKind::Fence => !info.single_thread,
+        AtomicKind::Rmw(_) | AtomicKind::CmpXchg { .. } => true,
+        AtomicKind::Load | AtomicKind::Store => info.ordering > AtomicOrdering::Unordered,
+    }
+}
+
 /// What `inst` may do to memory.
 pub fn of(
     context: &Context,
@@ -607,6 +632,7 @@ pub fn of(
         Opcode::Load { .. } | Opcode::Store { .. } => Effects::ANY,
         // `VAArgInst` reads the list and writes it back advanced.
         Opcode::VaArg => Effects::ANY,
+        Opcode::Atomic(_) => atomic(&instruction.opcode).unwrap_or(Effects::ANY),
         Opcode::Call(info) | Opcode::Invoke(info) => {
             let callee = callee(context, function, inst).and_then(|one| callees.get(&one)).map(|one| one.effects);
             let at_site = stated(&info.attrs);

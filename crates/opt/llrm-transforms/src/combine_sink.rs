@@ -201,14 +201,17 @@ pub fn sinkable(
     true
 }
 
-/// `Instruction::mayReadFromMemory()` for what MIR has: a load, and a call
-/// that is not stated to write only.
+/// `Instruction::mayReadFromMemory()`: a load, an atomic access that reads, and
+/// a call that is not stated to write only.
 fn may_read(
     q: &Query,
     inst: InstId,
 ) -> bool {
     match &q.function.instruction(inst).opcode {
         Opcode::Load { .. } => true,
+        Opcode::Atomic(_) => {
+            llrm_mir::memory::atomic(&q.function.instruction(inst).opcode).is_some_and(|one| one.reads)
+        }
         Opcode::Call(info) | Opcode::Invoke(info) => {
             let reads = |attrs: &[llrm_mir::opcode::Attribute]| llrm_mir::memory::stated(attrs).reads;
             reads(&info.attrs) && callee_attrs(q, inst).is_none_or(reads)

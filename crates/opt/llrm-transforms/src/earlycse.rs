@@ -776,7 +776,9 @@ impl Walk<'_> {
     ) -> bool {
         match self.function.instruction(inst).opcode {
             Opcode::Load { .. } => true,
-            Opcode::Call(_) | Opcode::Invoke(_) => memory::of(self.context, self.callees, &self.function, inst).reads,
+            Opcode::Call(_) | Opcode::Invoke(_) | Opcode::Atomic(_) => {
+                memory::of(self.context, self.callees, &self.function, inst).reads
+            }
             _ => false,
         }
     }
@@ -788,7 +790,9 @@ impl Walk<'_> {
         match self.function.instruction(inst).opcode {
             Opcode::Store { .. } => true,
             Opcode::Load { volatile, .. } => volatile,
-            Opcode::Call(_) | Opcode::Invoke(_) => memory::of(self.context, self.callees, &self.function, inst).writes,
+            Opcode::Call(_) | Opcode::Invoke(_) | Opcode::Atomic(_) => {
+                memory::of(self.context, self.callees, &self.function, inst).writes
+            }
             _ => false,
         }
     }
