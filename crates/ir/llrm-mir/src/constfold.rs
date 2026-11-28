@@ -53,7 +53,7 @@ fn number(
 }
 
 /// `Constant::isNullValue`.
-pub fn is_null_value(
+pub(crate) fn is_null_value(
     context: &Context,
     id: ConstantId,
 ) -> bool {

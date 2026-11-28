@@ -470,6 +470,7 @@ fn merge_set(
                 module.sections.contains_key(&name),
                 true,
                 true,
+                false,
             );
             let padding = merged_size.next_multiple_of(align) - merged_size;
             merged_size += padding + layout.alloc_size(types, variable.ty);

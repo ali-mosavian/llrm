@@ -794,9 +794,11 @@ mod stack_natural_alignment_tests {
         super::DATALAYOUT_TOML.lines().find_map(|line| line.strip_prefix(key)?.strip_prefix(" = \"")?.strip_suffix('"'))
     }
 
-    /// Before: no `f32`, `f64` or `S`. LLVM's defaults aligned a float 4 and a double 8 where clang's m16 `_Alignof` and Open Watcom's
-    /// default pack (`-zp2`: either after a char at offset 2) give 2, and with no natural stack alignment the passes
-    /// raised a local past the 2 bytes the frame keeps.
+    /// Before: no `f32`, `f64` or `S`. LLVM's defaults aligned a float 4 and a
+    /// double 8 where clang's m16 `_Alignof` and Open Watcom's default pack
+    /// (`-zp2`: either after a char at offset 2) give 2, and with no natural
+    /// stack alignment the passes raised a local past the 2 bytes the frame
+    /// keeps.
     #[test]
     fn the_datalayout_aligns_a_double_and_the_stack_as_watcom_does() {
         let datalayout = stated("datalayout").unwrap();
@@ -807,8 +809,9 @@ mod stack_natural_alignment_tests {
         llrm_target::testing::assert_stack_facts("x86-m16", datalayout, 2, None);
     }
 
-    /// `f64:16` alone also made 2 the preferred alignment: a global double that states no alignment went from 8 to 2,
-    /// where the pin's string (no `f64`) prefers 8. The preferred alignment stays the pin's.
+    /// `f64:16` alone also made 2 the preferred alignment: a global double that
+    /// states no alignment went from 8 to 2, where the pin's string (no
+    /// `f64`) prefers 8. The preferred alignment stays the pin's.
     #[test]
     fn a_global_float_or_double_keeps_the_pins_preferred_alignment() {
         let module = llrm_mir::parse::module(
@@ -819,7 +822,7 @@ mod stack_natural_alignment_tests {
         let align = |name: &str| {
             let global = module.globals.iter().find(|one| one.name.as_deref() == Some(name)).unwrap();
             let llrm_mir::module::GlobalKind::Variable(variable) = &global.kind else { unreachable!("a variable") };
-            layout.global_align(&module.context.types, variable.ty, None, false, false, false)
+            layout.global_align(&module.context.types, variable.ty, None, false, false, false, false)
         };
         assert_eq!((align("d"), align("f")), (8, 4));
     }

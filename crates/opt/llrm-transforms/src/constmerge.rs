@@ -224,7 +224,7 @@ fn merge(
                 variable
                     .align
                     .unwrap_or_else(
-                        || layout.global_align(&module.context.types, variable.ty, None, false, true, false),
+                        || layout.global_align(&module.context.types, variable.ty, None, false, true, false, false),
                     )
             };
             let stated = |module: &Module, id: GlobalId| match &module.global(id).kind {

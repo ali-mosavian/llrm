@@ -59,11 +59,11 @@ double get(int i) { return f[i] + d[i] + k[i]; }
 /// (`getGVAlignment`: max(stated, ABI)): stft_single ran 5.89M misaligned
 /// operands, +11% clocks against 8-aligned arrays. At -Os bytes decide: an
 /// initialized array stays at the ABI's 2 (the raise added 9 bytes in
-/// nbody_single -Os), while an array of zeros, padded in `_BSS` where the image
-/// stores nothing, is raised: kept at 2 it cost stft_single -Os 6.0M misaligned
-/// operands (+10.5% clocks) for no byte.
+/// nbody_single -Os). An array of zeros, in `_BSS` where the image stores no
+/// padding, takes its preferred alignment at every level: kept at 2 it cost
+/// stft_single -Os 6.0M misaligned operands (+10.5% clocks) for no byte.
 #[test]
-fn an_indexed_float_or_double_array_is_emitted_at_the_pins_four_above_os_or_in_bss() {
+fn an_indexed_array_is_emitted_at_the_pins_four_above_os_and_preferred_in_bss() {
     if std::env::var_os("LLRM_CLANG_M16").is_none() {
         eprintln!("skipped: LLRM_CLANG_M16 names no i8086 clang");
         return;
@@ -89,8 +89,13 @@ fn an_indexed_float_or_double_array_is_emitted_at_the_pins_four_above_os_or_in_b
         assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
         let text = std::fs::read_to_string(&listing).unwrap();
         let lines: Vec<&str> = text.lines().collect();
-        for (name, at_os) in [("_f label", "align 4"), ("_d label", "align 4"), ("_k label", "align 2")] {
-            let wanted = if level == "-Os" { at_os } else { "align 4" };
+        let arrays = [
+            ("_f label", "align 4", "align 4"),
+            ("_d label", "align 8", "align 8"),
+            ("_k label", "align 2", "align 4"),
+        ];
+        for (name, at_os, above) in arrays {
+            let wanted = if level == "-Os" { at_os } else { above };
             let at = lines.iter().position(|line| line.starts_with(name)).unwrap_or_else(|| panic!("{text}"));
             assert_eq!(lines[at - 1].trim(), wanted, "{name} {level}:\n{text}");
         }

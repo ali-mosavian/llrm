@@ -411,6 +411,11 @@ impl DataLayout {
     /// initialized global over 128 bits that states none (`large_to_16`; a
     /// target of 64K segments does not make it, `driver/data.rs` DEVIATE E2).
     /// A stated alignment of a global in a section is kept exactly.
+    ///
+    /// DEVIATE ZEROINIT-PREFERRED-ALIGN: where the padding costs the image no
+    /// byte (`free_padding`: the emitter stores the global as uninitialized
+    /// data), a stated alignment below the preferred one is raised to it, not
+    /// only to the ABI's: it trades nothing for aligned accesses.
     pub fn global_align(
         &self,
         types: &Types,
@@ -419,11 +424,13 @@ impl DataLayout {
         in_section: bool,
         initialized: bool,
         large_to_16: bool,
+        free_padding: bool,
     ) -> u64 {
         let mut align = self.pref_align(types, ty);
         match stated {
             Some(stated) if in_section => return stated,
             Some(stated) if stated >= align => align = stated,
+            Some(_) if free_padding => {}
             Some(stated) => align = stated.max(self.align(types, ty)),
             None if large_to_16 && initialized && align < 16 && self.size_bits(types, ty) > 128 => align = 16,
             None => {}
@@ -762,7 +769,7 @@ mod tests {
         };
         let layout = DataLayout::parse("i32:32-i8:8").unwrap();
         let align = |name, stated, section, initialized| {
-            layout.global_align(types, of(name), stated, section, initialized, true)
+            layout.global_align(types, of(name), stated, section, initialized, true, false)
         };
         assert_eq!(align("w", None, false, true), 4);
         assert_eq!(align("b", None, false, true), 1);
@@ -772,10 +779,30 @@ mod tests {
         assert_eq!(align("w", Some(1), false, true), 4, "raised to the type's ABI alignment");
         assert_eq!(align("w", Some(1), true, true), 1, "kept exactly in a section");
         assert_eq!(
-            layout.global_align(types, of("big"), None, false, true, false),
+            layout.global_align(types, of("big"), None, false, true, false, false),
             1,
             "a target of 64K segments does not raise a large global"
         );
+    }
+
+    /// A float array of zeros stated at 2 under `f32:16:32` was emitted at the
+    /// ABI's 2 although uninitialized data stores no padding: stft_single -Os
+    /// ran 6.0M misaligned operands (+10.5% 486 clocks) for no byte. Where the
+    /// padding is free the preferred alignment wins; stored data keeps the
+    /// ABI's.
+    #[test]
+    fn a_global_whose_padding_is_free_takes_the_preferred_alignment() {
+        let module = crate::parse::module("@a = global [6 x float] zeroinitializer, align 2\n").unwrap();
+        let ty = match &module.globals[0].kind {
+            crate::module::GlobalKind::Variable(variable) => variable.ty,
+            _ => unreachable!("a variable"),
+        };
+        let layout = DataLayout::parse("f32:16:32-f64:16:64").unwrap();
+        let align = |free| layout.global_align(&module.context.types, ty, Some(2), false, true, true, free);
+        assert_eq!(align(false), 2, "stored data: the ABI's alignment");
+        assert_eq!(align(true), 4, "free padding: the preferred alignment");
+        let in_section = layout.global_align(&module.context.types, ty, Some(2), true, true, true, true);
+        assert_eq!(in_section, 2, "a section keeps its stated alignment");
     }
 
     /// The m16 datalayout names `f80:16` since the fork's clang does; the
