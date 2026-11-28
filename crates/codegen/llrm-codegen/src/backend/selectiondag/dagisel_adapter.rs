@@ -173,6 +173,8 @@ pub fn pin_opcode(opcode: ISD) -> u16 {
         FSin => pin::FSIN,
         FCos => pin::FCOS,
         FAtan => pin::FATAN,
+        // No pattern of the pin's tables names these: a C library call.
+        FTan | FAsin | FAcos | FAtan2 | FSinh | FCosh | FTanh | FPow | FExp10 | FLog10 => u16::MAX,
         FLog => pin::FLOG,
         FLog2 => pin::FLOG2,
         FExp => pin::FEXP,
