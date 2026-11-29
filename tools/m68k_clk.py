@@ -52,7 +52,7 @@ def verify_cycles(cycles, root, target_dir):
 
 
 def gcc_is_comparable(source):
-    """False where gcc's column is not like-for-like: a program naming `long double` (gcc's is 12-byte extended, ours and the pin's 8-byte double; the corpus matrix leaves the column empty). Reading them, long_double_layout -Os was +435% bytes."""
+    """False where gcc's column is not like-for-like: a program naming `long double` (gcc's layout differs from ours and the pin's; the corpus matrix leaves the column empty). Reading them, long_double_layout -Os was +435% bytes."""
     import m68k_corpus_matrix
 
     return not m68k_corpus_matrix.long_double_abi_mismatch(source)
@@ -199,7 +199,7 @@ def main():
                         else:
                             env = sweep.tool_env(gcc_root)
                             if not gcc_is_comparable(path.read_text()):
-                                cells[side] = (unmeasured("gcc's long double is 12 bytes, ours 8"),) * 2
+                                cells[side] = (unmeasured("gcc's long double layout differs from ours"),) * 2
                                 continue
                             try:
                                 cmd = gcc_command(gcc, gcc_root, cpu, level, path, obj, args.gcc_pcrel, o0_sweep.flags_of(path.read_text(), f"m68k-{cpu}"))
