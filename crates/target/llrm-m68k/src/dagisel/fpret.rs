@@ -114,7 +114,28 @@ pub fn expansion(name: &str) -> Option<&'static [&'static str]> {
     }
 }
 
+/// The one instruction that pushes a [`FROM_FP0`] pseudo's result as the
+/// pushes of its registers would (`%d0`, the high word, at the lower address),
+/// and the bytes it pushes: a result that is only an outgoing argument skips
+/// the registers ([`crate::callpush`]).
+pub fn push_form(name: &str) -> Option<(&'static str, i64)> {
+    match name {
+        "FP0_TO_D32" => Some((FMOVE_FP0_PUSH32, 4)),
+        "FP0_TO_D64" => Some((FMOVE_FP0_PUSH, 8)),
+        _ => None,
+    }
+}
+
+/// The clocks a choice between these rows prices an `fmove` at: none. The
+/// timing tables have no 68881; its conversion is the same for a register and
+/// a memory destination, and every choice keeps one `fmove` a result, so it
+/// cancels. The CPU's pushes and pops are priced from the tables.
+pub fn clocks(opcode: &str) -> Option<u32> {
+    ROWS.iter().any(|row| row.0 == opcode && row.0.starts_with("FMOVE")).then_some(0)
+}
+
 const FMOVE_FP0_PUSH: &str = "FMOVE64_fp0_push";
+const FMOVE_FP0_PUSH32: &str = "FMOVE32_fp0_push";
 const FMOVE_POP_FP0: &str = "FMOVE64_pop_fp0";
 const FMOVE_FP0_D0: &str = "FMOVE32_fp0_d0";
 const FMOVE_D0_FP0: &str = "FMOVE32_d0_fp0";
@@ -126,8 +147,9 @@ const POP_D1: &str = "MOVE32_pop_d1";
 /// Each instruction: its text, its words as written (first word high), and its
 /// width (the 68881's general form: `F200` with the effective address, then
 /// the command word).
-static ROWS: [(&str, &str, u32, u16); 8] = [
+static ROWS: [(&str, &str, u32, u16); 9] = [
     (FMOVE_FP0_PUSH, "fmove.d\t%fp0, -(%sp)", 0xF227_7400, 32),
+    (FMOVE_FP0_PUSH32, "fmove.s\t%fp0, -(%sp)", 0xF227_6400, 32),
     (FMOVE_POP_FP0, "fmove.d\t(%sp)+, %fp0", 0xF21F_5400, 32),
     (FMOVE_FP0_D0, "fmove.s\t%fp0, %d0", 0xF200_6400, 32),
     (FMOVE_D0_FP0, "fmove.s\t%d0, %fp0", 0xF200_4400, 32),
