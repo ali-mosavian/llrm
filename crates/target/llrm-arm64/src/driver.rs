@@ -373,7 +373,7 @@ fn lower_function(
     let optsize = flagged(function, &["optsize", "minsize"]);
     machine.optnone = flagged(function, &["optnone"]);
     if !machine.optnone {
-        llrm_support::debug::timed("arm64 preheaders", || crate::licm::make_preheaders(&mut machine));
+        llrm_support::debug::timed("arm64 preheaders", || crate::licm::make_preheaders(&mut machine, optsize));
     }
     llrm_support::debug::timed("arm64 prepass", || crate::prepass::run(&mut machine, optsize));
     dump("Prepass", &machine);

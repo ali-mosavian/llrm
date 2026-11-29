@@ -235,10 +235,17 @@ pub trait Policy<I: Inst> {
 /// entering block (`getLoopPredecessor`) also leaves elsewhere. The caller
 /// splits them with its own `SplitCriticalEdge`, where it can. A loop entered
 /// from several blocks gets none, and is not hoisted.
+///
+/// Under the function's optsize (`size`) it names none
+/// ([`crate::backend::edges::may_split_for_size`], DEVIATE LICM-PREHEADER-OS).
 pub fn preheaders_to_make<I>(
     blocks: &[Block<I>],
     entry: i64,
+    size: bool,
 ) -> Vec<(i64, i64)> {
+    if !crate::backend::edges::may_split_for_size(size) {
+        return Vec::new();
+    }
     let found = loopy::loops(blocks, Some(entry));
     let place: HashMap<i64, usize> = blocks.iter().enumerate().map(|(number, block)| (block.at, number)).collect();
     let mut wanted = Vec::new();
@@ -543,7 +550,15 @@ mod tests {
     fn a_loop_entered_from_a_block_that_also_leaves_elsewhere_gets_a_preheader() {
         // entry -> pre | ret; pre -> loop | call; loop -> loop | call.
         let blocks = cfg(&[(0, &[1, 4]), (1, &[2, 3]), (2, &[2, 3]), (3, &[4]), (4, &[])]);
-        assert_eq!(preheaders_to_make(&blocks, 0), vec![(1, 2)]);
+        assert_eq!(preheaders_to_make(&blocks, 0, false), vec![(1, 2)]);
+    }
+
+    /// DEVIATE LICM-PREHEADER-OS: at -Os the split's block and jump grew
+    /// x86_32 jpeg_single by 55 B; no preheader is made under optsize.
+    #[test]
+    fn under_optsize_no_edge_is_split_for_a_preheader() {
+        let blocks = cfg(&[(0, &[1, 4]), (1, &[2, 3]), (2, &[2, 3]), (3, &[4]), (4, &[])]);
+        assert_eq!(preheaders_to_make(&blocks, 0, true), vec![]);
     }
 
     /// No split where the pin makes none: a preheader that leaves only for the
@@ -552,8 +567,8 @@ mod tests {
     #[test]
     fn no_preheader_is_made_where_there_is_one_or_two_blocks_enter() {
         let has_one = cfg(&[(0, &[1]), (1, &[1, 2]), (2, &[])]);
-        assert_eq!(preheaders_to_make(&has_one, 0), vec![]);
+        assert_eq!(preheaders_to_make(&has_one, 0, false), vec![]);
         let two_enter = cfg(&[(0, &[1, 2]), (1, &[2]), (2, &[2, 3]), (3, &[])]);
-        assert_eq!(preheaders_to_make(&two_enter, 0), vec![]);
+        assert_eq!(preheaders_to_make(&two_enter, 0, false), vec![]);
     }
 }

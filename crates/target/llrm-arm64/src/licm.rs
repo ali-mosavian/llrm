@@ -339,7 +339,10 @@ fn live_out(blocks: &[Block<Wrapped>]) -> HashMap<i64, BTreeSet<u32>> {
 /// [`licm_core::preheaders_to_make`] names (`getOrCreatePreheader`), split by
 /// [`crate::mfunc::split_edge`]. An edge out of a jump table or an indirect
 /// jump stays: `analyzeBranch` fails there, so `canSplitCriticalEdge` does.
-pub fn make_preheaders(function: &mut crate::mfunc::MFunc) {
+pub fn make_preheaders(
+    function: &mut crate::mfunc::MFunc,
+    size: bool,
+) {
     if function.blocks.is_empty() {
         return;
     }
@@ -356,7 +359,7 @@ pub fn make_preheaders(function: &mut crate::mfunc::MFunc) {
             insns: Vec::new(),
         })
         .collect();
-    let wanted: Vec<(String, String)> = licm_core::preheaders_to_make(&view, 0)
+    let wanted: Vec<(String, String)> = licm_core::preheaders_to_make(&view, 0, size)
         .into_iter()
         .map(|(from, to)| (function.blocks[from as usize].label.clone(), function.blocks[to as usize].label.clone()))
         .collect();

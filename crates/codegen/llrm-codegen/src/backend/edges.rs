@@ -18,12 +18,23 @@
 //! `e`.
 //!
 //! # Used by
-//! `machinesink`, and `phielim` for the blocks it makes.
+//! `machinesink`, and `phielim` for the blocks it makes; `licm_core` asks
+//! [`may_split_for_size`] before it names a preheader edge.
 
 use std::sync::Arc;
 
 use crate::model::ir::{Operation, Semantics};
 use crate::model::lir::{self, Block, Insn, LirBlock, LirBody};
+
+/// Whether a phase may make a block of its own on an edge for a body built
+/// under optsize (`size`). DEVIATE LICM-PREHEADER-OS: no, where the pin's
+/// phase splits at any size for speed and the block's jump only grows the
+/// code (x86_32 -Os jpeg_single +55 B from `getOrCreatePreheader`); at -Os
+/// bytes decide. The one place a phase asks, so a further phase follows the
+/// same rule.
+pub fn may_split_for_size(size: bool) -> bool {
+    !size
+}
 
 /// `blocks` with the end of each block `touched` names settled for the order:
 /// a last jump to the block laid out next is dropped, and in `jcc next; jmp m`

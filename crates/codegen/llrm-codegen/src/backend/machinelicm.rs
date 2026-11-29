@@ -1069,14 +1069,17 @@ impl licm::Policy<Wrapped> for X86<'_> {
 /// `body` with a preheader made on the edge into each loop that
 /// [`licm::preheaders_to_make`] names; `None` when it names none or no split
 /// could be made.
-fn with_preheaders(body: &LirBody) -> Option<LirBody> {
+fn with_preheaders(
+    body: &LirBody,
+    size: bool,
+) -> Option<LirBody> {
     let view: Vec<licm::Block<()>> = body
         .blocks
         .iter()
         .map(|block| licm::Block { at: block.at, succ: block.succ.to_vec(), phis: Vec::new(), insns: Vec::new() })
         .collect();
     let mut out: Option<LirBody> = None;
-    for (from, to) in licm::preheaders_to_make(&view, body.entry) {
+    for (from, to) in licm::preheaders_to_make(&view, body.entry, size) {
         if let Some((split, _)) = crate::backend::edges::split(out.as_ref().unwrap_or(body), from, to) {
             out = Some(split);
         }
@@ -1123,7 +1126,7 @@ pub fn hoisted_constrained(
     constrain: Option<&crate::backend::precse::Constrain>,
 ) -> LirBody {
     let Some(regs) = body.registers else { return body.clone() };
-    let split = with_preheaders(body);
+    let split = with_preheaders(body, size);
     let body = split.as_ref().unwrap_or(body);
     let control_word_written = body
         .insns()
@@ -2142,6 +2145,19 @@ mod tests {
             .map(|block| block.at)
             .expect("the address is made");
         assert!(![0, 1, 2].contains(&home), "made in block {home}: {done:?}");
+        // DEVIATE LICM-PREHEADER-OS: under optsize the edge keeps no block of
+        // its own (x86_32 -Os jpeg_single grew 55 B from these splits).
+        let flat = Segments {
+            selectors: Vec::new(),
+            data: body.registers.expect("registers").data_segment,
+            through: None,
+            stack_shares_data: false,
+            huge_shift: None,
+            offset_bytes: 0,
+            registers: body.registers.expect("registers"),
+        };
+        let small = hoisted_sized(&body, &RegisterClasses::of(&llrm_x86_m64::M64), true, &flat);
+        assert_eq!(small.blocks.len(), 3, "no preheader at -Os: {small:?}");
     }
 
     /// `ExtractHoistableLoad`: a `mulss` that reads a constant-pool cell

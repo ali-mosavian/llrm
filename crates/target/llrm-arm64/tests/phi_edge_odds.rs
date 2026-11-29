@@ -138,7 +138,10 @@ fn the_odds_still_follow_the_blocks_after_a_preheader_is_made() {
     let before = by_label(&machine, &module);
     eliminate_phis(&mut machine).expect("lowers");
     let lowered = machine.blocks.len();
-    llrm_arm64::licm::make_preheaders(&mut machine);
+    let mut small = machine.clone();
+    llrm_arm64::licm::make_preheaders(&mut small, true);
+    assert_eq!(small.blocks.len(), lowered, "no preheader under optsize (DEVIATE LICM-PREHEADER-OS)");
+    llrm_arm64::licm::make_preheaders(&mut machine, false);
     assert!(machine.blocks.len() > lowered, "the premise: a preheader was made ({lowered} blocks)");
     let after = by_label(&machine, &module);
     // The odds an edge has by the original blocks it joins: through an edge
