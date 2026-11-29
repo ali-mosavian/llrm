@@ -1,11 +1,16 @@
 //! Machine-level redundancy removal before registers are assigned: dead
-//! operations (`DeadMachineInstructionElim`) and common subexpression
-//! elimination over the dominator tree (`MachineCSE`), for the values
-//! selection makes at each use: constants, frame and global addresses. Only
-//! side-effect-free operations whose result is a virtual register defined once
-//! are touched. Loop-invariant values are hoisted by the shared `MachineLICM`
-//! walk (`crate::licm`), into the preheaders `crate::licm::make_preheaders`
-//! makes.
+//! operations (`DeadMachineInstructionElim`), common
+//! subexpression elimination over the dominator tree (`MachineCSE`) and the
+//! hoisting of loop-invariant definitions to the loop's preheader
+//! (`MachineLICM`), for the values selection makes at each use: constants,
+//! frame and global addresses. Only side-effect-free operations whose result is
+//! a virtual register defined once are touched. A loop hoists only as many
+//! values as the registers left over once what it already holds is counted
+//! (`MachineLICM`'s `CanCauseHighRegPressure`): a value hoisted past that is
+//! spilled for the whole loop, dearer than making it at each use. The most
+//! used go first. What the loop already holds is what is live into its header,
+//! and equal values made in several blocks count once and are one value in the
+//! preheader (a second `MachineCSE` after the hoist).
 //!
 //! A flag-setting add or subtract defines a register as the pin's `SUBSWri`
 //! does, so equal ones merge: one whose flags are dead is shared with an
@@ -21,6 +26,9 @@
 //! (`MachineSink`), so a phi's constant is made on its edge and not on the
 //! paths that skip it. The pin pays the same extra jump where that edge block
 //! does not fall through to its target.
+//!
+//! The preheaders are the shared rule's (`licm_core::preheaders_to_make`,
+//! made by `crate::licm::make_preheaders` before this pass).
 //!
 //! DEVIATE SD530: LLVM runs these on the shared machine IR; this is a small
 //! version over the arm64 selector's operations, standing in until the core
@@ -291,6 +299,9 @@ pub fn run(
     }
     // No stage below adds, removes or retargets a block: the edges stay.
     let graph = timed("arm64 prepass cfg", || cfg(function));
+    timed("arm64 prepass cse", || cse(function, &graph, optsize));
+    timed("arm64 prepass hoist", || hoist(function, &graph));
+    // What was hoisted from several blocks is one value in the preheader.
     timed("arm64 prepass cse", || cse(function, &graph, optsize));
     timed("arm64 prepass sink", || sink(function, &graph));
     timed("arm64 prepass sink fold", || crate::sinkfold::run(function, &graph));
@@ -922,6 +933,50 @@ fn cse(
     }
 }
 
+/// The loop's invariant pure definitions, taken out of its `blocks` in the
+/// order they can go (each after what it reads); with `only`, just those
+/// defining one of its registers.
+fn invariants(
+    function: &mut MFunc,
+    blocks: &[usize],
+    definitions: &HashMap<Reg, usize>,
+    mut inside_defs: HashSet<Reg>,
+    only: Option<&HashSet<Reg>>,
+) -> Vec<Op> {
+    let mut hoisted: Vec<Op> = Vec::new();
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for &block in blocks {
+            let ops = std::mem::take(&mut function.blocks[block].ops);
+            let mut kept = crate::mfunc::OpList::default();
+            for (op, loc) in ops {
+                let invariant = pure(&op)
+                    && defined(&op).is_some_and(|register| {
+                        definitions.get(&register) == Some(&1) && only.is_none_or(|chosen| chosen.contains(&register))
+                    })
+                    && op
+                        .defs_and_uses()
+                        .1
+                        .iter()
+                        .all(|used| !inside_defs.contains(used) || !used.is_virtual() && false)
+                    // The zero register is a constant, not a value the loop
+                    // could change.
+                    && op.defs_and_uses().1.iter().all(|used| used.is_virtual() || *used == Reg::Gpr(Gpr::R31));
+                if invariant {
+                    inside_defs.remove(&defined(&op).expect("a definition"));
+                    hoisted.push(op);
+                    changed = true;
+                } else {
+                    kept.push_at(op, loc);
+                }
+            }
+            function.blocks[block].ops = kept;
+        }
+    }
+    hoisted
+}
+
 /// The virtual registers live into each block: one row of bits per block over
 /// the virtual registers the function mentions.
 pub struct Liveness {
@@ -1120,6 +1175,72 @@ pub(crate) fn peak_pressure(
     (gprs, fprs)
 }
 
+/// The registers among `candidates` (what `probe`, the loop without them,
+/// would have hoisted) worth a register for the whole loop: those the loop
+/// reads most, as many as the registers not already held by what the loop
+/// reads from outside, plus what they are made from.
+fn within_pressure(
+    probe: &MFunc,
+    blocks: &[usize],
+    candidates: &[Op],
+    cfg: &Cfg,
+    live: &Liveness,
+) -> HashSet<Reg> {
+    use crate::regalloc::pool;
+    let made: HashMap<Reg, &Op> =
+        candidates.iter().filter_map(|op| defined(op).map(|register| (register, op))).collect();
+    let (mut reads, mut calls) = (HashMap::<Reg, usize>::default(), false);
+    for op in blocks.iter().flat_map(|&block| &probe.blocks[block].ops) {
+        calls |= matches!(op, Op::Call { .. });
+        for used in op.defs_and_uses().1 {
+            if made.contains_key(&used) {
+                *reads.entry(used).or_default() += 1;
+            }
+        }
+    }
+    let (held_gprs, held_fprs) = peak_pressure(probe, blocks, cfg, live, &made);
+    // Across a call only the callee-saved registers keep a value.
+    let room = |gpr: bool| {
+        let (kept, rest) = if gpr {
+            (pool::GPR_CALLEE_SAVED.len(), crate::lir_view::gpr_caller_saved_count())
+        } else {
+            (pool::FPR_CALLEE_SAVED.len(), pool::FPR_CALLER_SAVED.len())
+        };
+        (if calls { kept } else { rest }).saturating_sub(if gpr { held_gprs } else { held_fprs })
+    };
+    // Equal values made in different blocks are one value once hoisted (the
+    // `cse` after it joins them): they cost one register, and are read by all.
+    let mut groups: HashMap<Op, (Vec<Reg>, usize)> = HashMap::default();
+    for (register, count) in reads {
+        let group = groups.entry(keyed(made[&register])).or_default();
+        group.0.push(register);
+        group.1 += count;
+    }
+    let mut roots: Vec<(Vec<Reg>, usize)> = groups.into_values().map(|(registers, count)| (registers, count)).collect();
+    for (registers, _) in &mut roots {
+        registers.sort();
+    }
+    roots.sort_by(|(a, x), (b, y)| y.cmp(x).then(a.cmp(b)));
+    let mut chosen: HashSet<Reg> = HashSet::default();
+    let (mut gprs, mut fprs) = (room(true), room(false));
+    for (registers, _) in roots {
+        let gpr = matches!(registers[0], Reg::Gpr(_));
+        let left = if gpr { &mut gprs } else { &mut fprs };
+        if *left == 0 {
+            continue;
+        }
+        *left -= 1;
+        // What it is made from comes along, and lives only until it is made.
+        let mut work = registers;
+        while let Some(register) = work.pop() {
+            if chosen.insert(register) {
+                work.extend(made[&register].defs_and_uses().1.into_iter().filter(|used| made.contains_key(used)));
+            }
+        }
+    }
+    chosen
+}
+
 /// The natural loops, each as its header and body: a back edge's header
 /// dominates its tail.
 fn natural_loops(
@@ -1150,6 +1271,65 @@ fn natural_loops(
         }
     }
     loops
+}
+
+/// Loop-invariant pure definitions move to the end of the loop's preheader.
+fn hoist(
+    function: &mut MFunc,
+    cfg: &Cfg,
+) {
+    let definitions = definitions(function);
+    let live = live_in(function, cfg);
+    let mut loops = natural_loops(function, cfg);
+    // Innermost first, so a value hoisted out of an inner loop can go on out of
+    // the outer one.
+    loops.sort_by_key(|(_, body)| body.len());
+    for (header, body) in loops {
+        let outside: Vec<usize> = cfg.predecessors[header].iter().copied().filter(|one| !body.contains(one)).collect();
+        // The preheader `crate::licm::make_preheaders` made, or none
+        // (`getLoopPreheader`: one entering block, leaving only for the
+        // header).
+        let [preheader] = outside[..] else { continue };
+        if cfg.successors[preheader].len() != 1 {
+            continue;
+        }
+        // What the loop defines.
+        let mut inside_defs: HashSet<Reg> = HashSet::default();
+        for &block in &body {
+            for op in &function.blocks[block].ops {
+                inside_defs.extend(op.defs_and_uses().0);
+            }
+        }
+        let mut order: Vec<usize> = body.iter().copied().collect();
+        order.sort_by_key(|block| cfg.order.iter().position(|one| one == block));
+        // What the loop would hoist, on a copy, and how much of it fits.
+        let mut probe = function.clone();
+        let candidates = invariants(&mut probe, &order, &definitions, inside_defs.clone(), None);
+        let chosen = within_pressure(&probe, &order, &candidates, cfg, &live);
+        let hoisted = invariants(function, &order, &definitions, inside_defs, Some(&chosen));
+        if hoisted.is_empty() {
+            continue;
+        }
+        // Before the preheader's branches.
+        let ops = &mut function.blocks[preheader].ops;
+        let at = ops
+            .iter()
+            .rposition(|op| {
+                !matches!(
+                    op,
+                    Op::I(
+                        Inst::Branch { link: false, .. }
+                            | Inst::BranchCond { .. }
+                            | Inst::CompareBranch { .. }
+                            | Inst::TestBranch { .. }
+                    )
+                )
+            })
+            .map_or(0, |last| last + 1);
+        for (offset, op) in hoisted.into_iter().enumerate() {
+            ops.insert(at + offset, op);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1275,6 +1455,18 @@ mod tests {
         assert_eq!(live.tracked(), 1, "every register the function names was tracked");
         assert!(live.contains(1_500, Reg::Gpr(shared)) && !live.contains(0, Reg::Gpr(shared)));
         assert_eq!(live.iter(3_000).collect::<Vec<_>>(), vec![Reg::Gpr(shared)]);
+    }
+
+    /// The loop made 5000 again on each trip although the entry had it in a
+    /// register: `executed` was 1.4x of `llc` on loops of this shape.
+    #[test]
+    fn a_constant_the_loop_remakes_is_the_entrys() {
+        let mut function = function();
+        run(&mut function, false);
+        let movzs = |block: usize| {
+            function.blocks[block].ops.iter().filter(|op| matches!(op, Op::I(Inst::MoveWide { .. }))).count()
+        };
+        assert_eq!((movzs(0), movzs(1)), (2, 0), "{function:#?}");
     }
 
     /// The loop used 30011 and so did a block after a call, which read it as a
@@ -1445,6 +1637,39 @@ mod tests {
         run(&mut function, false);
         let adds = function.blocks[1].ops.iter().filter(|op| matches!(op, Op::I(Inst::AddSubShifted { .. }))).count();
         assert_eq!(adds, 1, "{function:#?}");
+    }
+
+    /// A loop of 15 constants kept two in the loop (`switch`: `mov w1, #37` on
+    /// every trip, +2177 executed over the pin): the allocatable set lacked x15
+    /// and x18, which the pin hands out on Linux, so hoisting had room for 13.
+    #[test]
+    fn fifteen_loop_constants_are_all_hoisted_on_linux() {
+        crate::lir_view::set_darwin(false);
+        let mut ops = Vec::new();
+        for n in 0..15u32 {
+            ops.push(movz(100 + n, n as u16 + 1));
+            ops.push(add(64, 64, 100 + n));
+        }
+        ops.push(Op::I(Inst::CompareBranch {
+            nonzero: true,
+            width: Width::X,
+            rt: Gpr(64),
+            target: Target::Label("loop".into()),
+        }));
+        ops.push(branch_to("exit"));
+        let mut function = MFunc::new("f");
+        function.next_register = 300;
+        function.blocks = vec![
+            MBlock { label: "entry".into(), ops: vec![movz(64, 0), branch_to("loop")].into() },
+            MBlock { label: "loop".into(), ops: ops.into() },
+            MBlock { label: "exit".into(), ops: vec![Op::Return { uses: vec![], tail: None }].into() },
+        ];
+        let graph = cfg(&function);
+        hoist(&mut function, &graph);
+        let made = |block: usize| {
+            function.blocks[block].ops.iter().filter(|op| matches!(op, Op::I(Inst::MoveWide { .. }))).count()
+        };
+        assert_eq!(made(1), 0, "{function:#?}");
     }
 
     /// `sxtw` was kept for a `smull` that reads only the low half of its
@@ -1678,6 +1903,48 @@ mod tests {
             function.blocks[2].ops.iter().filter(|op| matches!(op, Op::Imm { .. })).count()
         };
         assert_eq!((count(0x1234_5678_9abc_def0), count(0x1_0000_0000)), (0, 1));
+    }
+
+    /// A constant only the loop makes goes to the preheader.
+    #[test]
+    fn a_constant_only_the_loop_makes_is_hoisted() {
+        let mut function = function();
+        function.blocks[0].ops.remove(0);
+        run(&mut function, false);
+        let count = |block: usize| {
+            function.blocks[block]
+                .ops
+                .iter()
+                .filter(|op| matches!(op, Op::I(Inst::MoveWide { imm16: 5000, .. })))
+                .count()
+        };
+        assert_eq!((count(0), count(1)), (1, 0), "{function:#?}");
+    }
+
+    /// `0.0` is `fmov s, wzr`; the zero register is a constant, so a loop that
+    /// makes it each trip has it made once before the loop (nbody_single -O2:
+    /// 6,000 executed `fmov s28, wzr`, the pin's one hoisted zero).
+    #[test]
+    fn a_float_zero_the_loop_makes_is_hoisted() {
+        let mut function = function();
+        function.blocks[0].ops.remove(0);
+        let zero = Op::I(Inst::FpInt {
+            op: FpConvert::Bits { to_fp: true },
+            width: Width::W,
+            size: FpSize::S,
+            gpr: Gpr(31),
+            fpr: Vreg(80),
+        });
+        let sum =
+            Op::I(Inst::FpBinary { op: FpBinary::Add, size: FpSize::S, rd: Vreg(81), rn: Vreg(80), rm: Vreg(80) });
+        function.blocks[1].ops.insert(0, sum);
+        function.blocks[1].ops.insert(0, zero);
+        function.blocks[2].ops = vec![Op::Return { uses: vec![Reg::Fpr(Vreg(81))], tail: None }].into();
+        run(&mut function, false);
+        let count = |block: usize| {
+            function.blocks[block].ops.iter().filter(|op| matches!(op, Op::I(Inst::FpInt { .. }))).count()
+        };
+        assert_eq!((count(0), count(1)), (1, 0), "{function:#?}");
     }
 }
 
