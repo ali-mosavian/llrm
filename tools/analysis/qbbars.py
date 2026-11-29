@@ -7,7 +7,7 @@ A,L,D=sys.argv[1:4]; T=os.environ['QB_TREE']; b=os.environ.get('QB_SCRATCH',temp
 sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'..'))
 import qbrow
 import stamp
-from external_flags import flags as bar_flags, gcc_float  # the one flag set every external bar is built with
+from external_flags import flags as bar_flags, gcc_float, gcc_fenv, GCC_FENV_LABEL  # the one flag set every external bar is built with
 # One row per arch. cc: -m/-march words every column gets; gcc: the baseline compiler (gcc 15.2; the distro's plain `gcc` is 13.4);
 # gcc_cc: gcc-only words (float mode, excess precision, CPU); clang: the pin's clang target words, None = no clang bar; llc: the
 # sysroot: the env var naming the target's glibc root (QB is a hosted program: arm64-glibc, not the freestanding arm64-linux row); llrm-*-llc in DIST that LLRM_LLC names, None = the one beside llrm-cc; std: gcc's dialect.
@@ -18,7 +18,8 @@ ARCHES={
  'arm64':{'tgt':'arm64-glibc','sysroot':'LLRM_ARM64_SYSROOT','family':'arm64','cc':[],'reloc':('-fPIE',),'gcc':'aarch64-linux-gnu-gcc-15','gcc_cc':[],'extra':[],'clang':['--target=aarch64-linux-gnu'],'llc':'llrm-arm64-llc','std':'c2x'},
 }
 for cpu in ('68000','68020'):  # gcc-only bar: no clang for m68k
-    ARCHES['m68k-'+cpu]={'tgt':'m68k-'+cpu,'family':'none','cc':[],'reloc':(),'gcc':'m68k-linux-gnu-gcc','gcc_cc':[f'-m{cpu}',*gcc_float('m68k')],'extra':[],'clang':None,'llc':None,'std':'gnu2x'}
+    ARCHES['m68k-'+cpu]={'tgt':'m68k-'+cpu,'family':'none','cc':[],'reloc':(),'gcc':'m68k-linux-gnu-gcc','gcc_cc':[f'-m{cpu}',*gcc_float('m68k'),*gcc_fenv('m68k')],'extra':[],'clang':None,'llc':None,'std':'gnu2x',
+        'label':GCC_FENV_LABEL+('; its 68020 float returns are in d0/d1, ours in fp0 (by design): return-site bytes differ' if cpu=='68020' else '')}
 if A not in ARCHES: sys.exit(f'qbbars: ARCH is one of {", ".join(ARCHES)}')
 R=ARCHES[A]; tgt=R['tgt']
 SYSROOT=os.environ.get(R['sysroot']) if R.get('sysroot') else None
@@ -91,7 +92,7 @@ def report(res):
     """The report lines for per-module results [(file, {column: bytes})]: totals per column, the worst modules, the worse count."""
     ok=[(n,o) for n,o in res if all(v is not None for v in o.values())]
     cols=('ours',*BARS)
-    lines=[f'{A} -{L}: {len(ok)}/{len(res)} files with all {('one','two','three')[len(cols)-1]}; failed: {[n for n,o in res if not all(v is not None for v in o.values())]}']
+    lines=[f'{A} -{L}: {len(ok)}/{len(res)} files with all {('one','two','three')[len(cols)-1]}; failed: {[n for n,o in res if not all(v is not None for v in o.values())]}'+(f" | bar: {R['label']}" if R.get('label') else '')]
     rows=sorted(((o['ours_whole']-best(o,'_whole'),n,o) for n,o in ok),reverse=True)
     for k,label in (('','.text'),('_whole','whole')):
         lines.append(f'total {label} '+' '.join(f'{c} {sum(o[c+k] for _,o in ok)}' for c in cols)+f' sum(best) {sum(best(o,k) for _,o in ok)}')

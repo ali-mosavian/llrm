@@ -206,3 +206,19 @@ def test_the_report_has_no_clang_column_for_a_gcc_only_arch_and_ranks_by_gcc():
     assert 'total whole ours 180 gcc 165 sum(best) 165' in lines[2], lines
     assert lines[3].startswith('  +25 whole (  +20 text) big.c ours 120/130 gcc 100/105') and 'clang' not in ' '.join(lines)
     assert lines[-1] == 'worse 1 of 2 sum worse 25', lines
+
+
+def test_m68k_gcc_compiles_a_module_that_names_the_rounding_modes(tmp_path):
+    """gcc -msoft-float's m68k <fenv.h> names no rounding mode but FE_TONEAREST: QuickrBasic pfpu.c was refused by the gcc column, so the bar
+    had 125 of 126 modules and the exec bar did not link. The bar carries the fenv shim and says so; a shim that included <fenv.h> lost pext.c."""
+    if not shutil.which('m68k-linux-gnu-gcc'):
+        pytest.skip('no m68k-linux-gnu-gcc')
+    tree, dist = tmp_path / 'tree', tmp_path / 'dist'
+    (tree / 'src/core').mkdir(parents=True); dist.mkdir(exist_ok=True)
+    (tree / 'src/core/r.c').write_text('#include <fenv.h>\nint mode(int m){return m == 1 ? FE_DOWNWARD : m == 2 ? FE_UPWARD : FE_TOWARDZERO;}')
+    # the shim must leave a module's own feature macros alone (pext.c read memfd_create as undeclared)
+    (tree / 'src/core/g.c').write_text('#define _GNU_SOURCE\n#include <sys/mman.h>\nint g(void){return memfd_create("x", MFD_CLOEXEC);}')
+    (dist / 'llrm-cc').write_text('#!/bin/sh\n' + GCC); (dist / 'llrm-cc').chmod(0o755)
+    env = dict(os.environ, QB_TREE=str(tree), QB_SCRATCH=str(tmp_path), PATH=stub_make(tmp_path, [('src/core/r.c', ''), ('src/core/g.c', '')]))
+    out = subprocess.run(['python3', os.path.join(os.path.dirname(__file__), 'qbbars.py'), 'm68k-68020', 'Os', str(dist)], capture_output=True, text=True, env=env, cwd=tree).stdout
+    assert '2/2 files with all two' in out and 'gcc -msoft-float + fenv shim' in out, out

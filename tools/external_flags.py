@@ -13,6 +13,7 @@ PIE, -fPIE; -fno-pie faked +10.6% on hanoi2). The target's owner passes it with 
 import argparse
 import collections
 import hashlib
+import os
 
 COMMON = (
     "-fomit-frame-pointer",
@@ -30,12 +31,21 @@ TARGET = {
 # hardware float at 68020/040/060, ours and clang have no FPU (QB double.c 68020 -Os: gcc 3746 B hardware, 4078 B soft; bar read 332 B
 # low). arm64 (hard, FP regs) and m64 (SSE) agree with gcc's default; m32 is x87 on both sides (the canonical x87 ruling).
 GCC_FLOAT = {"m68k": ("-msoft-float",), "arm64": (), "m64": (), "m32": ()}
+# gcc's soft-float m68k <fenv.h> lacks the rounding modes a program may name (QB pfpu.c): the shim gives them, and a bar built with
+# it says so in its label.
+GCC_FENV = {"m68k": ("-include", os.path.join(os.path.dirname(os.path.abspath(__file__)), "softfloat_fenv.h"))}
+GCC_FENV_LABEL = "gcc -msoft-float + fenv shim"
 ZERO_INIT_PADDING = "-fzero-init-padding-bits=standard"  # gcc 15's upstream default, pinned; gcc < 15 rejects the option
 
 
 def gcc_float(arch):
     """gcc's float-mode flags for `arch` (KeyError for an arch with no ruling: a bar must not take the compiler's default silently)."""
     return GCC_FLOAT[arch]
+
+
+def gcc_fenv(arch):
+    """gcc's fenv shim flags for `arch` (none where its own <fenv.h> names every rounding mode)."""
+    return GCC_FENV.get(arch, ())
 
 
 def flags(target, reloc=(), gcc_major=None):
