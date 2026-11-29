@@ -126,12 +126,19 @@ pub fn push_form(name: &str) -> Option<(&'static str, i64)> {
     }
 }
 
-/// The clocks a choice between these rows prices an `fmove` at: none. The
-/// timing tables have no 68881; its conversion is the same for a register and
-/// a memory destination, and every choice keeps one `fmove` a result, so it
-/// cancels. The CPU's pushes and pops are priced from the tables.
-pub fn clocks(opcode: &str) -> Option<u32> {
-    ROWS.iter().any(|row| row.0 == opcode && row.0.starts_with("FMOVE")).then_some(0)
+/// The clocks of an `fmove` row on a CPU whose FPU's tables are not
+/// transcribed; none on the 68020 and 68030, which [`crate::timing`] prices
+/// from the 68881's and 68882's.
+///
+/// Row M68K-FPU-UNPRICED (owner m68k, exit 2026-12-20): the 68040's and
+/// 68060's `fmove`s price 0, so a register and a push destination tie.
+pub fn clocks(
+    cpu: super::hooks::Cpu,
+    opcode: &str,
+) -> Option<u32> {
+    use super::hooks::Cpu;
+    let unpriced = matches!(cpu, Cpu::M68040 | Cpu::M68060);
+    (unpriced && ROWS.iter().any(|row| row.0 == opcode && row.0.starts_with("FMOVE"))).then_some(0)
 }
 
 const FMOVE_FP0_PUSH: &str = "FMOVE64_fp0_push";
@@ -180,4 +187,31 @@ pub fn fpret_asm(name: &str) -> Option<&'static (&'static str, &'static str, &'s
 pub fn fpret_encoding(name: &str) -> Option<(u16, &'static [Piece])> {
     let at = ROWS.iter().position(|row| row.0 == name)?;
     Some((ROWS[at].3, &PIECES[at][..]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::hooks::Cpu;
+    use super::*;
+
+    /// The rows are priced from the 68881's and 68882's tables: at 0 a push of
+    /// a single tied the move to `%d0` (78 clocks on a 68881) and won every
+    /// choice.
+    #[test]
+    fn fmove_rows_are_priced_from_the_coprocessor_tables() {
+        let price = |cpu, opcode| {
+            crate::instprice::clocks_of(cpu, &crate::mc::Inst { opcode, operands: vec![] }, 4).expect("priced")
+        };
+        let rows = [
+            (FMOVE_FP0_PUSH, 92, 50),
+            (FMOVE_FP0_PUSH32, 86, 44),
+            (FMOVE_POP_FP0, 64, 46),
+            (FMOVE_FP0_D0, 78, 36),
+            (FMOVE_D0_FP0, 47, 29),
+        ];
+        for (opcode, m68881, m68882) in rows {
+            assert_eq!(price(Cpu::M68020, opcode), m68881, "68020 + 68881 {opcode}");
+            assert_eq!(price(Cpu::M68030, opcode), m68882, "68030 + 68882 {opcode}");
+        }
+    }
 }
