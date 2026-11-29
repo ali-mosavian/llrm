@@ -3,11 +3,14 @@
 //! not `test; setns` and an add. The fold was not translated: signbit_idioms
 //! -O2 ran 1,013 instructions over gcc (+1.4%). Needs `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
 fn body(name: &str) -> String {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("sign-bit-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let asm = dir.join("a.s");

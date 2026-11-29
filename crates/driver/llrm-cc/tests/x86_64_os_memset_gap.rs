@@ -3,12 +3,15 @@
 //! `forloop` cleared 104 bytes with two (73 and 23 bytes; gcc: one). Needs
 //! `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
 #[test]
 fn a_zeroed_aggregate_set_field_by_field_is_cleared_once() {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("memset-gap-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

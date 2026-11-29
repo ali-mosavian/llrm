@@ -29,10 +29,7 @@ fn a_static_float_array_is_aligned_to_four_at_every_level() {
         let listing = dir.join(format!("array{level}.s"));
         let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
             .env("LLRM_CC_TARGET", "x86_16-dos")
-            .env(
-                "LLRM_LLC",
-                std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-            )
+            .env("LLRM_LLC", target_dir::llc(&root))
             .args([level, "-w", "-S", "-o"])
             .arg(&listing)
             .arg(dir.join("array.c"))
@@ -77,10 +74,7 @@ fn an_indexed_array_is_emitted_at_the_pins_four_above_os_and_preferred_in_bss() 
         let listing = dir.join(format!("indexed{level}.s"));
         let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
             .env("LLRM_CC_TARGET", "x86_16-dos")
-            .env(
-                "LLRM_LLC",
-                std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-            )
+            .env("LLRM_LLC", target_dir::llc(&root))
             .args([level, "-w", "-S", "-o"])
             .arg(&listing)
             .arg(dir.join("indexed.c"))

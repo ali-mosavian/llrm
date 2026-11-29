@@ -22,10 +22,7 @@ fn test_o1_inlines_a_callee_whose_local_dies_with_the_call() {
     let source = root.join("tests/run/c/frame_address_stack_args.c");
     let done = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", "x86_32-linux")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-O1", "-w", "-S", "-march=i486", "-mabi=sysv", "-o"])
         .arg(dir.join("d.s"))
         .arg(&source)

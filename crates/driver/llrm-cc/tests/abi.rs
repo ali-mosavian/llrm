@@ -1,20 +1,21 @@
 //! Each target's `tests/cc/abi/<name>.c` compiles: its `_Static_assert`s state
-//! the sizes and layouts clang is told. m16 needs the i8086 clang
-//! (`LLRM_CLANG_M16`); without it the check says it skipped.
+//! the sizes and layouts clang is told. A row whose tools are missing is
+//! skipped, by name.
+
+#[path = "common/tools.rs"]
+mod tools;
 
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
 use std::path::Path;
-use std::process::Command;
 
 fn compile(
     target: &str,
     file: &str,
 ) -> Result<(), String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let out = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", target)
+    let out = tools::cc(target)
         .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
         .arg("-fsyntax-only")
         .arg(root.join("tests/cc/abi").join(file))
@@ -25,7 +26,6 @@ fn compile(
 
 #[test]
 fn every_target_compiles_the_sizes_and_layouts_it_states() {
-    let m16 = std::env::var_os("LLRM_CLANG_M16").is_some();
     for (target, file) in [
         ("x86_64-linux", "x86_64_linux.c"),
         ("arm64-linux", "arm64_linux.c"),
@@ -38,8 +38,7 @@ fn every_target_compiles_the_sizes_and_layouts_it_states() {
         ("x86_16-bcc", "x86_16_bcc.c"),
         ("x86_16-wat", "x86_16_wat.c"),
     ] {
-        if target.starts_with("x86_16") && !m16 {
-            eprintln!("skipped {target}: LLRM_CLANG_M16 names no i8086 clang");
+        if !tools::needs(target) {
             continue;
         }
         compile(target, file).unwrap_or_else(|error| panic!("{target} {file}: {error}"));
@@ -51,14 +50,12 @@ fn every_target_compiles_the_sizes_and_layouts_it_states() {
 /// 64k"; and a defined global was not public.
 #[test]
 fn m16_objects_name_their_code_segment_after_the_source_and_export_globals() {
-    if std::env::var_os("LLRM_CLANG_M16").is_none() {
-        eprintln!("skipped: LLRM_CLANG_M16 names no i8086 clang");
+    if !tools::needs("x86_16-dos") {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let listing_path = std::env::temp_dir().join(format!("llrm-cc-segments-{}.s", std::process::id()));
-    let listing = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_16-dos")
+    let listing = tools::cc("x86_16-dos")
         .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
         .args(["-S", "-O1", "-o"])
         .arg(&listing_path)

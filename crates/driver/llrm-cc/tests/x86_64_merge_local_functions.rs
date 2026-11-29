@@ -3,10 +3,13 @@
 //! `bit_*` (8 of 24 functions were copies): 75,560 instructions against gcc's
 //! 74,628, 74,888 with one body each. Needs `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::process::Command;
 
 fn defined(level: &str) -> Vec<&'static str> {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", "x86_64-linux")
         .env("LLRM_LLC", llc)

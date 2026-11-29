@@ -31,10 +31,7 @@ fn test_a_reduction_of_a_vector_narrower_than_a_register_compiles() {
     for level in ["-O1", "-O2", "-Os"] {
         let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
             .env("LLRM_CC_TARGET", "x86_64-linux")
-            .env(
-                "LLRM_LLC",
-                std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-            )
+            .env("LLRM_LLC", target_dir::llc(&root))
             .args([level, "-w", "-S", "-o"])
             .arg(dir.join("c.s"))
             .arg(dir.join("c.c"))

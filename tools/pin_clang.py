@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""The pin's clang, from one setting (LLRM_PIN_CLANG, default
-<path to the pin build>/bin/clang). Prints its path; its --version goes to stderr.
+"""The pin's clang, from one setting (LLRM_PIN_CLANG, default in
+toolchain/tool-defaults). Prints its path; its --version goes to stderr.
 Refuses any build that is not the pin's commit."""
 import os
 import subprocess
 import sys
 from pathlib import Path
+
+import tool_default
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,7 +20,7 @@ def pin() -> str:
 
 def path() -> str:
     """The pin's clang, checked: exits with the reason when it does not run or is not the pin's commit. Its --version line goes to stderr."""
-    clang = os.environ.get("LLRM_PIN_CLANG", str(Path.home() / "scratch/llvm-build/bin/clang"))
+    clang = os.environ.get("LLRM_PIN_CLANG") or tool_default.default("LLRM_PIN_CLANG")
     try:
         version = subprocess.run([clang, "--version"], capture_output=True, text=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError) as error:

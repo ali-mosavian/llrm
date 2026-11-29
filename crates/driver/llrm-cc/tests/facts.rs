@@ -33,10 +33,7 @@ fn defines(name: &str) -> Option<(Vec<String>, Vec<String>)> {
     let dump = dir.join("dump");
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", "x86_32-linux")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-m32", "-O2", "-c", "--dump"])
         .arg(&dump)
         .arg("-o")

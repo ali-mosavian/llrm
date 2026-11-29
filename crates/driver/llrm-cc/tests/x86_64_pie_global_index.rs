@@ -7,12 +7,15 @@
 //! fails on `-O0`, where the symbol is formed in the loop, but reverting the
 //! LSR refusal alone leaves it green. Needs `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
 #[test]
 fn no_symbol_address_is_made_inside_a_loop_at_x86_64_pie() {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("pie64-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

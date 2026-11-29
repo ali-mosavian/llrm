@@ -2,6 +2,9 @@
 //! its copy brings, priced by the ordinary rules (`Tuning::inline_chain_trial`,
 //! as the pin's callee-first order gives). Needs `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
@@ -9,7 +12,7 @@ fn assembly(
     source: &str,
     level: &str,
 ) -> String {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("inline-chain-{}-{level}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

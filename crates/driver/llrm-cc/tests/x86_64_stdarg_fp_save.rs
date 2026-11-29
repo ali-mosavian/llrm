@@ -4,11 +4,14 @@
 //! drops both. A `double` reader or a list passed on keeps them. Needs
 //! `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
 fn listing(function: &str) -> String {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86_64-stdarg-fp-{}-{function}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

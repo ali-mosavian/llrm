@@ -27,10 +27,7 @@ fn compile(
     std::fs::write(dir.join("d.c"), source).unwrap();
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", "x86_16-dos")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-Os", "-w", "-c", "-march=i386", "-o"])
         .arg(dir.join("d.o"))
         .arg(dir.join("d.c"))
@@ -89,10 +86,7 @@ fn one_half_of_a_dword_load_does_not_loop() {
     .unwrap();
     let mut run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", "x86_16-dos")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-Os", "-w", "-c", "-march=i386", "-o"])
         .arg(dir.join("d.o"))
         .arg(dir.join("d.c"))

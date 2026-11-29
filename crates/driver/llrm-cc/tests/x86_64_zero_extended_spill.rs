@@ -4,12 +4,15 @@
 //! 4-byte ints: 41 `[rsp+disp32]` operands against gcc's 22, +48 B. Needs
 //! `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
 #[test]
 fn a_dword_defined_value_spills_in_a_dword_cell_at_x86_64() {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("zext-spill-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

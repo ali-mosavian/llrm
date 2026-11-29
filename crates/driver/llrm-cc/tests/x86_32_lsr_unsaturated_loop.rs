@@ -4,18 +4,21 @@
 //! when the spill pricing dropped it (two `lea` and a scaled `fld` a trip).
 //! Needs the Open Watcom tree (tools/ow-fetch.sh) and `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn a_loop_short_of_the_spill_margin_keeps_its_pointer_step() {
-    assert!(llrm_cc::ow_present(), "the Open Watcom tree is missing: run tools/ow-fetch.sh; this test does not skip");
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    if !tools::needs("x86_32-wat") {
+        return;
+    }
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("lsr-unsaturated-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let done = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-wat")
+    let done = tools::cc("x86_32-wat")
         .env("LLRM_LLC", llc)
         .args(["-O3", "-w", "-S", "-march=i486", "-o"])
         .arg(dir.join("d.s"))

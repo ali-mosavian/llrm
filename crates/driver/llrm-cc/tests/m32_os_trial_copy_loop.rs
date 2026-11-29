@@ -5,11 +5,14 @@
 //! call's `rep movsd` cost; at -Os bytes decide (ruling of 2026-11-28), so the
 //! 23 B smaller loop stays. Needs `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
 fn asm_of(source: &Path) -> String {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "os-copy-loop-{}-{}",
         std::process::id(),

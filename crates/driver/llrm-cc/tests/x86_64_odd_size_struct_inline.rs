@@ -4,12 +4,15 @@
 //! the SZ2 trial priced `fives` inlined as larger, and struct_odd_sizes `main`
 //! kept the call (-O1 172 B, pin 152). Needs `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
 #[test]
 fn a_call_with_a_constant_five_byte_struct_is_inlined_and_folded_at_x86_64() {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("odd-size-struct-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

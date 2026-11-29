@@ -21,10 +21,7 @@ fn test_m32_o1_walks_twice_with_the_byte_price_on() {
     let result = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", "x86_32-linux")
         .env("LLRM_MIR_STAGES", dir.join("stages"))
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-O1", "-w", "-S", "-march=i486", "-o"])
         .arg(dir.join("d.s"))
         .arg(dir.join("d.c"))

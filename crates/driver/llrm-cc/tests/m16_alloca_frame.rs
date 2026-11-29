@@ -37,10 +37,7 @@ fn a_function_with_an_alloca_and_no_frame_cell_restores_the_stack_pointer() {
     for level in ["-O1", "-O2", "-Os"] {
         let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
             .env("LLRM_CC_TARGET", "x86_16-wat")
-            .env(
-                "LLRM_LLC",
-                std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-            )
+            .env("LLRM_LLC", target_dir::llc(&root))
             .args([level, "-w", "-c", "-march=i386", "-o"])
             .arg(dir.join("f.o"))
             .arg(dir.join("f.c"))

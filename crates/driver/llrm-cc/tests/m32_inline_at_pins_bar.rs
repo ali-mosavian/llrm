@@ -14,10 +14,7 @@ fn listing(level: &str) -> String {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("pinbar-{level}-{}.s", std::process::id()));
     let result = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", "x86_32-linux")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args([level, "-w", "-S", "-march=i486", "-mabi=sysv", "-o"])
         .arg(&out)
         .arg(&source)

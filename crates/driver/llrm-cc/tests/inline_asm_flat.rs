@@ -27,10 +27,7 @@ fn compile(
     std::fs::create_dir_all(&dir).unwrap();
     let done = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", target)
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args([level, "-w", "-S"])
         .args(if target == "x86_32-linux" { vec!["-march=i486", "-mabi=sysv"] } else { vec![] })
         .arg("-o")
@@ -168,11 +165,7 @@ fn test_x86_blocks_of_each_shape_run_at_every_level_on_both_targets() {
             let object = dir.join(format!("{target}{level}.o"));
             let built = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
                 .env("LLRM_CC_TARGET", target)
-                .env(
-                    "LLRM_LLC",
-                    std::env::var_os("LLRM_LLC")
-                        .unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-                )
+                .env("LLRM_LLC", target_dir::llc(&root))
                 .args([level, "-w", "-c"])
                 .args(&flags)
                 .arg("-o")
@@ -206,10 +199,7 @@ fn test_x86_64_register_class_blocks_run_with_their_values_live_across() {
         let object = dir.join(format!("run{level}.o"));
         let built = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
             .env("LLRM_CC_TARGET", "x86_64-linux")
-            .env(
-                "LLRM_LLC",
-                std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-            )
+            .env("LLRM_LLC", target_dir::llc(&root))
             .args([level, "-w", "-c", "-o"])
             .arg(&object)
             .arg(&source)
@@ -286,10 +276,7 @@ fn test_a_block_with_an_immediate_constraint_runs() {
         let object = dir.join(format!("imm{level}.o"));
         let built = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
             .env("LLRM_CC_TARGET", "x86_64-linux")
-            .env(
-                "LLRM_LLC",
-                std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-            )
+            .env("LLRM_LLC", target_dir::llc(&root))
             .args([level, "-w", "-c", "-o"])
             .arg(&object)
             .arg(&source)

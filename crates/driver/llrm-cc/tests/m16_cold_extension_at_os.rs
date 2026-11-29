@@ -38,10 +38,7 @@ fn a_widening_that_only_the_rare_arm_reads_is_not_hoisted_to_its_load_at_os() {
     std::fs::write(dir.join("hit.c"), HIT).unwrap();
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", "x86_16-wat")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-Os", "-w", "-S", "-o"])
         .arg(dir.join("hit.s"))
         .arg(dir.join("hit.c"))

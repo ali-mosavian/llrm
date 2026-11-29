@@ -4,11 +4,14 @@
 //! edi, ebp; dec edi` where the pin makes `lea edi, [rbp-1]` (jpeg_fixed -O2
 //! 8324 B against 8131 B, fib -Os 77 B against 72 B). Needs `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::process::Command;
 
 #[test]
 fn a_decrement_before_a_call_is_a_lea_at_x86_64() {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", "x86_64-linux")
         .env("LLRM_LLC", llc)

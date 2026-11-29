@@ -5,12 +5,15 @@
 //! 1)` printed 2 for 199, and `-201` for 0. The program prints what gcc prints.
 //! Needs `LLRM_LLC` and a host `cc` for the link.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
 #[test]
 fn two_arms_each_loading_the_offset_they_read_are_not_hoisted_above_the_branch() {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("float-hoist-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

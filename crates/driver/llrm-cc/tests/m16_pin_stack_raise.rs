@@ -46,10 +46,7 @@ fn a_packed_local_is_raised_and_zeroed_by_words() {
     .unwrap();
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", "x86_16-wat")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-Os", "-w", "-c", "-march=i386", "-o"])
         .arg(dir.join("d.o"))
         .arg(dir.join("d.c"))

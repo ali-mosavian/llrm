@@ -5,6 +5,9 @@
 //! "`cmpxchg monotonic`") and QuickrBasic's `pmou.c` did not compile on either.
 //! Needs `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
@@ -12,7 +15,7 @@ fn listing(
     target: &str,
     level: &str,
 ) -> String {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86-rmw-{target}-{level}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -82,7 +85,7 @@ fn x86_add_sub_or_and_cmpxchg_are_the_locked_instructions() {
 /// "llrm-llc: swap64: Semantics(op=EXCHANGE ...".
 #[test]
 fn a_64_bit_exchange_encodes_to_an_object() {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86-xchg64-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

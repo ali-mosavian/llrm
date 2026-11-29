@@ -41,10 +41,7 @@ fn a_zero_is_not_moved_into_a_register_that_already_holds_it() {
     std::fs::write(dir.join("sieve.c"), SIEVE).unwrap();
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", "x86_16-wat")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-Os", "-w", "-S", "-march=i386", "-o"])
         .arg(dir.join("sieve.s"))
         .arg(dir.join("sieve.c"))

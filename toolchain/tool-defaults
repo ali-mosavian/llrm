@@ -1,0 +1,7 @@
+# Where each tool is when its variable is unset; tools/tool_default.py reads it. $HOME is expanded, {pin:N} is the sha on
+# line N of toolchain/clang/pin and {clangbuild:KIND} the clang toolchain/clangbuild.sh builds.
+LLRM_PIN_CLANG=$HOME/scratch/llvm-build/bin/clang
+LLRM_CLANG_WASM=$HOME/scratch/llvm-build-clang-wasm/bin/clang
+LLRM_CLANG_M16=$HOME/scratch/clang-by-sha/{pin:2}/bin/clang
+LLRM_CLANG_M68K={clangbuild:m68k}
+LLRM_ARM64_SYSROOT=$HOME/.cache/llrm-arm64-sysroot/root

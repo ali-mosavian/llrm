@@ -43,10 +43,12 @@ def cc_environment() -> dict[str, str]:
     env = {name: os.environ[name] for name in CC_ENV if name in os.environ}
     pin = REPO / "toolchain/clang/pin"
     lines = pin.read_text().splitlines() if pin.exists() else []
-    if len(lines) > 1 and "LLRM_CLANG_M16" not in env and (m16 := Path.home() / "scratch/clang-by-sha" / lines[1].split()[0] / "bin/clang").exists():
-        env["LLRM_CLANG_M16"] = str(m16)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import tool_default
+
+    if len(lines) > 1 and "LLRM_CLANG_M16" not in env and Path(m16 := tool_default.default("LLRM_CLANG_M16")).exists():
+        env["LLRM_CLANG_M16"] = m16
     if len(lines) > 2 and "LLRM_CLANG_M68K" not in env:
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
         import clangtree
 
         if (m68k := clangtree.clang("m68k", REPO)).exists():

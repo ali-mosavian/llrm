@@ -3,12 +3,15 @@
 //! natural alignment (the pin's `getSpillAlignment`) keeps 520. Needs
 //! `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
 #[test]
 fn a_four_byte_spill_slot_is_aligned_as_four_bytes_when_the_frame_is_laid_again() {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("relayout-align-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

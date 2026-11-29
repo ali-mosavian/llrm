@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 import external_flags
+import tool_default
 
 TRIPLE = "aarch64-unknown-linux-gnu"
 RELOC = ("-fPIE",)  # what ours emits for arm64 Linux (GOT loads for extern data, like a distro PIE); asserted by the relocation probe below
@@ -43,7 +44,7 @@ def compile_to(compiler, flags, tmp_path, name, kind):
     src.write_text(PROBE)
     out = tmp_path / f"{name}.{'s' if kind == '-S' else 'o'}"
     cmd = [compiler, *flags, "-Os", kind, "-o", str(out), str(src)]
-    done = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, "LLRM_ARM64_SYSROOT": "/usr/aarch64-linux-gnu"})
+    done = subprocess.run(cmd, capture_output=True, text=True, env={"LLRM_ARM64_SYSROOT": tool_default.default("LLRM_ARM64_SYSROOT"), **os.environ})
     assert done.returncode == 0, f"{cmd}\n{done.stderr}"
     return out
 

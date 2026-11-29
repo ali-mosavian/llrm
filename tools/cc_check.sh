@@ -19,7 +19,7 @@ x86_16-* | x86_32-dos | x86_32-wat)
     exit 2
   fi ;;
 esac
-clang=${LLRM_PIN_CLANG:-$HOME/scratch/llvm-build/bin/clang}
+clang=${LLRM_PIN_CLANG:-$(python3 "$root/tools/tool_default.py" LLRM_PIN_CLANG)}
 bin=$(python3 "$root/tools/llrmbin.py" bin)
 cc=${LLRM_CC:-$bin/llrm-cc}
 export LLRM_LLC=${LLRM_LLC:-$bin/llrm-llc}

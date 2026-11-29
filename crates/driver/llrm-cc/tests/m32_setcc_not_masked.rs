@@ -4,20 +4,23 @@
 //! +131 B against the pin llc. Needs `LLRM_PIN_CLANG` and `LLRM_LLC`
 //! (a built llrm-llc).
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
 #[test]
 fn test_m32_o2_a_compare_result_is_zeroed_before_the_compare_not_masked() {
-    for name in ["LLRM_PIN_CLANG", "LLRM_LLC"] {
-        assert!(std::env::var_os(name).is_some(), "{name} is not set: this test needs it and does not skip");
-    }
+    let Some(pin_clang) = tools::require("LLRM_PIN_CLANG") else { return };
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("setcc-mask-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("c.c"), "unsigned long ult(unsigned long a, unsigned long b) { return a < b; }\n").unwrap();
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", "x86_32-linux")
+        .env("LLRM_PIN_CLANG", &pin_clang)
+        .env("LLRM_LLC", tools::llc())
         .args(["-m32", "-O2", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))
