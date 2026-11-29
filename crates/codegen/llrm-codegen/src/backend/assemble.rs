@@ -614,10 +614,6 @@ pub fn assembled_by(
             2..4 => 2,
             _ => 1,
         };
-        // A dword or word entry already on its boundary asks for nothing: the
-        // `align` would still raise the segment to dword, and the linker pads
-        // the next module's data up to it (+2 B in the linked exe of nine
-        // programs at m16 -Os).
         // A flat ELF object keeps a constant of 4, 8, 16 or 32 bytes in the
         // pin's read-only mergeable section of its size, not in the
         // writable data.
@@ -631,7 +627,11 @@ pub fn assembled_by(
         }
         // The offset counts what stays in `.data`: the variables of zeros that
         // `zero_to_bss` moves are not before the pool.
-        if to > 1 && (to >= 8 || pool_end % to != 0) {
+        // An entry on its boundary still states it: an offset is an address
+        // only where the segment starts as aligned, which the widest `align`
+        // in it decides (a dword at 0 mod 4 of a word-aligned segment moved
+        // with the code before it).
+        if to > 1 {
             data.push(masm::Datum::Align(masm::Align { to }));
             pool_end += (to - pool_end % to) % to;
         }
