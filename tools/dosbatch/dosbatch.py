@@ -442,12 +442,17 @@ def runtime_library(job: Job, tools: Toolchain, work: Path) -> str:
 
 @dataclass
 class Result:
-    """status: ok, not built or stopped. text is stdout (what was written, if stopped)."""
+    """status: ok, not built, stopped or crashed (DOSBox died in it). text is stdout (what was written, if stopped)."""
 
     status: str
     text: str = ""
     detail: str = ""
     exit_code: int | None = None  # the program's, where it ran to its end
+
+    @property
+    def failure(self) -> str:
+        """Empty when the job ran; else why not. Consumers test this, not one status, so a new status is never read as a run."""
+        return "" if self.status == "ok" else f"{self.status}: {self.detail}"
 
 
 def check_loads(exe: Path) -> None:
@@ -672,6 +677,15 @@ def stopped_for_output(jobs: list[Job], work: Path, over: str, cap: int) -> dict
     return {job.stem: Result("over the output cap", detail=f"{over} passed {cap} bytes") if over.upper() == f"{job.stem.upper()}.TXT" else Result("stopped", detail=f"the launch was stopped when {over} passed {cap} bytes") for job in jobs}
 
 
+def lost_jobs(lost: list[Job], events: Path) -> dict[str, Result]:
+    """The jobs of a launch that ended before them: the first crashed DOSBox, the others did not run."""
+    if not lost:
+        return {}
+    crashed = lost[0].stem
+    return {crashed: Result("crashed", detail=f"DOSBox ended during {crashed}, with no end event ({events})"),
+            **{job.stem: Result("stopped", detail=f"did not run: DOSBox ended during {crashed} ({events})") for job in lost[1:]}}
+
+
 def collect(jobs: list[Job], work: Path, events: Path) -> dict[str, Result]:
     """Each job's result, from a launch's events and files."""
     lines = [json.loads(line) for line in events.read_text().splitlines() if line.startswith('{"ev":')]
@@ -680,9 +694,11 @@ def collect(jobs: list[Job], work: Path, events: Path) -> dict[str, Result]:
     for one in lines:
         if one["ev"] == "out" and one.get("file"):
             written[one["file"].upper()] = written.get(one["file"].upper(), "") + one["text"]
-    if len(ends) != len(jobs) + 1:
+    if not ends or len(ends) > len(jobs) + 1:
         raise RuntimeError(f"DOSBox ran {len(ends)} of {len(jobs) + 1} jobs ({events})")
-    out = {}
+    # Fewer ends: DOSBox died in the job after the last one that ended (a guest that wrote outside memory aborts dosbox-x), and the rest never ran.
+    # That job alone fails: raising here failed every job of the launch, those that had run too.
+    out = lost_jobs(jobs[len(ends) - 1 :], events)
     for job, end in zip(jobs, ends[1:]):
         u = job.stem.upper()
         severe = re.search(r"(\d+) Severe\s+Error", read_dos(work, f"{u}.BCO"))

@@ -3,17 +3,21 @@
 //! `TCRETURN*`: the first register the jump does not read). It was `sub rsp, 8`
 //! / `add rsp, 8` whenever any exit was a `jmp` (+6 B per frame:
 //! shl_long_by_one `four` -O1 +6 B, loop_fusion, sfm16_dbg, 8 sfm16_float
-//! programs). Needs `LLRM_LLC`.
+//! programs).
 
 #[path = "common/tools.rs"]
 mod tools;
 
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn assembly(level: &str) -> String {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("tail-exit-slot-{}-{level}", std::process::id()));
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    let call = CALLS.fetch_add(1, Ordering::Relaxed);
+    let dir =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("tail-exit-slot-{}-{call}{level}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let asm = dir.join("a.s");
@@ -46,6 +50,22 @@ fn a_one_slot_frame_before_a_sibling_call_is_a_push_and_a_pop() {
         assert!(tail.contains("push rax"), "{level}: no push rax:\n{tail}");
         assert!(!tail.contains("sub rsp") && !tail.contains("add rsp"), "{level}: a sub/add frame:\n{tail}");
     }
+}
+
+/// Two tests compiled into one scratch directory, named by the process and the
+/// level alone: one removed it while the other wrote `a.s` (a flake that read
+/// no assembly at all).
+#[test]
+fn compiles_at_once_each_read_their_own_assembly() {
+    let texts: Vec<String> = std::thread::scope(|scope| {
+        (0..4)
+            .map(|_| scope.spawn(|| assembly("-Os")))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|one| one.join().unwrap())
+            .collect()
+    });
+    assert!(texts.iter().all(|text| text.contains("tail4 proc near")), "a compile read another's directory");
 }
 
 /// `g4` reads `edi esi edx ecx`: the popped register may be none of them.

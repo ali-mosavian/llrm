@@ -29,6 +29,7 @@ fn combined(build: impl FnOnce(&mut SelectionDAG, SDValue, SDValue, SDValue) -> 
         branch_constant_selects: false,
         status_word_tests: false,
         multiply_early_out: None,
+        locked_stack_op: Default::default(),
         profile: None,
     };
     let tli = TargetLowering::x86_32(Features::default(), MVT::I32);

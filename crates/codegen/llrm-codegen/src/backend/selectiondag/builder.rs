@@ -1953,17 +1953,35 @@ impl Builder<'_> {
         Ok(())
     }
 
+    /// `visitFence`: an `ATOMIC_FENCE` the target lowers to its fence
+    /// instruction.
+    fn visit_fence(
+        &mut self,
+        info: llrm_mir::opcode::AtomicInfo,
+    ) -> Result<(), Refused> {
+        use llrm_mir::opcode::AtomicOrdering::*;
+        let ordering = match info.ordering {
+            Unordered => 1,
+            Monotonic => 2,
+            Acquire => 4,
+            Release => 5,
+            AcqRel => 6,
+            SeqCst => 7,
+        };
+        let root = self.root();
+        let fence = self.dag.get_atomic_fence(root, ordering, info.single_thread);
+        self.dag.set_root(fence);
+        Ok(())
+    }
+
     fn visit_atomic(
         &mut self,
         instruction: &llrm_mir::module::Instruction,
         info: llrm_mir::opcode::AtomicInfo,
     ) -> Result<(), Refused> {
         use llrm_mir::opcode::{AtomicKind, RmwOp};
-        if info.kind == AtomicKind::Fence && self.compiler_fence(info) {
-            return self.visit_compiler_fence();
-        }
-        if info.kind == AtomicKind::Fence && !self.target.native_atomics {
-            return Err(Refused("a system-scope seq_cst fence: the target's fence instruction is not selected yet"));
+        if info.kind == AtomicKind::Fence {
+            return if self.compiler_fence(info) { self.visit_compiler_fence() } else { self.visit_fence(info) };
         }
         let arguments = &instruction.operands[..instruction.operands.len() - 1];
         if self.target.native_atomics {
@@ -2016,21 +2034,6 @@ impl Builder<'_> {
     ) -> Result<(), Refused> {
         use llrm_mir::opcode::{AtomicKind, RmwOp};
         let arguments = &instruction.operands[..instruction.operands.len() - 1];
-        if info.kind == AtomicKind::Fence {
-            use llrm_mir::opcode::AtomicOrdering::*;
-            let ordering = match info.ordering {
-                Unordered => 1,
-                Monotonic => 2,
-                Acquire => 4,
-                Release => 5,
-                AcqRel => 6,
-                SeqCst => 7,
-            };
-            let root = self.root();
-            let fence = self.dag.get_atomic_fence(root, ordering, info.single_thread);
-            self.dag.set_root(fence);
-            return Ok(());
-        }
         let (pointer, value) = match info.kind {
             AtomicKind::Load => (arguments[0], None),
             AtomicKind::Store => (arguments[1], Some(arguments[0])),
@@ -3823,12 +3826,23 @@ impl Builder<'_> {
         vt: EVT,
         pointer: bool,
     ) -> Result<SDValue, Refused> {
+        let entry = self.dag.entry_node();
+        self.copy_from_reg_on(entry, reg, vt, pointer)
+    }
+
+    /// [`Self::copy_from_reg`] after `entry`, a chain.
+    pub(super) fn copy_from_reg_on(
+        &mut self,
+        entry: SDValue,
+        reg: u32,
+        vt: EVT,
+        pointer: bool,
+    ) -> Result<SDValue, Refused> {
         if let Some(int) = self.soft_float_integer(vt) {
-            let bits = self.copy_from_reg(reg, int, false)?;
+            let bits = self.copy_from_reg_on(entry, reg, int, false)?;
             return Ok(self.dag.get_node(ISD::BitCast, vt, &[bits]));
         }
         let (reg_vt, parts) = self.register_parts(vt)?;
-        let entry = self.dag.entry_node();
         if parts > 1 {
             // each part's copy chained to the one before; the parts paired
             let regs = self.info.part_regs(reg, parts);
@@ -3927,6 +3941,21 @@ impl Builder<'_> {
         reg: u32,
         extend: ISD,
     ) -> Result<(), Refused> {
+        let entry = self.dag.entry_node();
+        let chain = self.copy_to_reg_on(entry, value, reg, extend)?;
+        self.pending_exports.push(chain);
+        Ok(())
+    }
+
+    /// `RegsForValue::getCopyToRegs` on `chain`: `value` into `reg` (and its
+    /// parts' registers), the copies' chain.
+    pub(super) fn copy_to_reg_on(
+        &mut self,
+        chain: SDValue,
+        value: SDValue,
+        reg: u32,
+        extend: ISD,
+    ) -> Result<SDValue, Refused> {
         let mut vt = self.dag.value_type(value);
         let mut value = value;
         if let Some(int) = self.soft_float_integer(vt) {
@@ -3934,15 +3963,12 @@ impl Builder<'_> {
             vt = int;
         }
         let (reg_vt, parts) = self.register_parts(vt)?;
-        let entry = self.dag.entry_node();
         if parts > 1 {
             let regs = self.info.part_regs(reg, parts);
             let halves = self.split_parts(value, reg_vt, parts);
             let copies: Vec<SDValue> =
-                halves.iter().zip(&regs).map(|(half, reg)| self.dag.get_copy_to_reg(entry, *reg, *half)).collect();
-            let chain = self.dag.get_token_factor(&copies);
-            self.pending_exports.push(chain);
-            return Ok(());
+                halves.iter().zip(&regs).map(|(half, reg)| self.dag.get_copy_to_reg(chain, *reg, *half)).collect();
+            return Ok(self.dag.get_token_factor(&copies));
         }
         // `RegsForValue::getCopyToRegs`: "if (ExtendKind == ISD::ANY_EXTEND) if
         // (TLI.isZExtFree(peekThroughFreeze(Val), RegisterVT))".
@@ -3956,9 +3982,7 @@ impl Builder<'_> {
             extend
         };
         let value = if reg_vt == vt { value } else { self.dag.get_node(extend, reg_vt, &[value]) };
-        let chain = self.dag.get_copy_to_reg(entry, reg, value);
-        self.pending_exports.push(chain);
-        Ok(())
+        Ok(self.dag.get_copy_to_reg(chain, reg, value))
     }
 
     fn set_value(
