@@ -227,9 +227,10 @@ pub fn assembled_by(
     let mut shared: IndexMap<String, Vec<u8>> = IndexMap::default();
     let mut shared_registers = None;
     let mut data = Vec::new();
-    // A variable of zeros moves to `.data?` after this (`zero_to_bss`): the
-    // pool's start offset in `.data` is where the others end.
-    let mut staying_end = 0_i64;
+    // What `.data` holds, laid down after the pool is known: each item's
+    // datums, its comdat (the extent is where it lands) and whether it is a
+    // variable of zeros, which moves to `.data?` after this (`zero_to_bss`).
+    let mut staying: Vec<(Vec<masm::Datum>, Option<(String, masm::Comdat)>, bool)> = Vec::new();
     let mut far_data = Vec::new();
     // Private constants of no alignment (string literals) go after every
     // aligned datum: the pin gives them their own mergeable
@@ -375,28 +376,17 @@ pub fn assembled_by(
                     // after it (`tables`).
                     aligned_tables.push(codetables::Table { key: (globals::space(module, id), at as i64), datums });
                 } else {
-                    let start = data.len();
                     let zero_may_move = !variable.constant
                         && datums.iter().all(|one| match one {
                             masm::Datum::Align(_) | masm::Datum::Label(_) => true,
                             masm::Datum::Bytes(bytes) => bytes.iter().all(|byte| *byte == 0),
                             _ => false,
                         });
-                    if !zero_may_move {
-                        staying_end += masm::data_size(&datums, staying_end);
-                    }
-                    data.extend(datums);
-                    if let Some(comdat) = comdat_of(module, name) {
+                    let comdat = comdat_of(module, name).map(|comdat| {
                         let symbol = names[&(globals::space(module, id), at as i64)].clone();
-                        comdats.insert(
-                            symbol,
-                            masm::Comdat {
-                                extent: Some(("_DATA".to_owned(), start..data.len())),
-                                constant: variable.constant,
-                                ..comdat
-                            },
-                        );
-                    }
+                        (symbol, masm::Comdat { constant: variable.constant, ..comdat })
+                    });
+                    staying.push((datums, comdat, zero_may_move));
                 }
                 if global.linkage == llrm_mir::Linkage::External {
                     data_publics.push(names[&(globals::space(module, id), at as i64)].clone());
@@ -586,15 +576,21 @@ pub fn assembled_by(
         let registers = shared_registers.clone().expect("a routine is shared by a function");
         procedures.push(masm::routine_procedure(&name, code, registers, Regs(arch.registers())));
     }
-    // A flat ELF object keeps the pool in mergeable sections, with no gap to
-    // fill.
+    // The pool starts where what stays in `.data` ends. A flat ELF object
+    // keeps it in mergeable sections, with no gap to fill; at -Os the whole of
+    // `.data` is ordered below.
+    let staying_end = staying
+        .iter()
+        .filter(|(_, _, zero_may_move)| !zero_may_move)
+        .fold(0, |end, (datums, _, _)| end + masm::data_size(datums, end));
     let entries = pool.borrow();
     let pooled = if flat_elf {
         crate::backend::constpool::wide_first(entries.entries())
+    } else if cpu.size {
+        entries.entries().collect()
     } else {
         crate::backend::constpool::gap_filled(entries.entries(), staying_end)
     };
-    let mut pool_end = staying_end;
     for (bytes, id) in pooled {
         let name = format!("$K{id}");
         names.insert((Space::Segment, id), name.clone());
@@ -625,18 +621,29 @@ pub fn assembled_by(
             section.extend([masm::Datum::Label(masm::Label { name }), masm::Datum::Bytes(bytes.to_vec())]);
             continue;
         }
-        // The offset counts what stays in `.data`: the variables of zeros that
-        // `zero_to_bss` moves are not before the pool.
         // An entry on its boundary still states it: an offset is an address
         // only where the segment starts as aligned, which the widest `align`
         // in it decides (a dword at 0 mod 4 of a word-aligned segment moved
         // with the code before it).
+        let mut datums = Vec::new();
         if to > 1 {
-            data.push(masm::Datum::Align(masm::Align { to }));
-            pool_end += (to - pool_end % to) % to;
+            datums.push(masm::Datum::Align(masm::Align { to }));
         }
-        pool_end += bytes.len() as i64;
-        data.extend([masm::Datum::Label(masm::Label { name }), masm::Datum::Bytes(bytes.to_vec())]);
+        datums.extend([masm::Datum::Label(masm::Label { name }), masm::Datum::Bytes(bytes.to_vec())]);
+        staying.push((datums, None, false));
+    }
+    if cpu.size {
+        llrm_mir::image::size_first(&mut staying, |(datums, _, _)| match datums.first() {
+            Some(masm::Datum::Align(masm::Align { to })) => *to as u64,
+            _ => 1,
+        });
+    }
+    for (datums, comdat, _) in staying {
+        let start = data.len();
+        data.extend(datums);
+        if let Some((symbol, comdat)) = comdat {
+            comdats.insert(symbol, masm::Comdat { extent: Some(("_DATA".to_owned(), start..data.len())), ..comdat });
+        }
     }
     let (read_only, tables_of_jumps) = masm::split_read_only(masm::jump_tables(&procedures, &mut names, module));
     let mut code_data = std::collections::BTreeMap::new();

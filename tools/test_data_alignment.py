@@ -21,6 +21,7 @@ except ImportError as why:  # the emulator's module (unicorn) is not installed
 try:
     import dosbatch
     import llrmbin
+    import sizes
 except SystemExit as why:  # stale or missing binaries: a failure, not a skip that reads as green
     raise RuntimeError(str(why)) from None
 
@@ -88,3 +89,15 @@ def test_two_more_bytes_of_code_misaligned_a_float_constant_its_pool_had_put_on_
     plain, padded = misaligned(tmp_path / "a", level, False, POOLED), misaligned(tmp_path / "b", level, True, POOLED)
     assert plain[1] == padded[1] == "69"
     assert plain[0] == padded[0]  # the runtime's own stack reads are the same in both
+
+
+def test_at_os_a_word_ahead_of_a_float_constant_padded_the_data_two_bytes(tmp_path):
+    """-Os laid the data down in the module's order, the pool last: a 2-byte global then a dword constant aligned to 4 stored 8 bytes
+    where widest first stores 6."""
+    source = 'extern void report(long);\nshort tag = 3;\nint main(void){ float f = tag; int i; for (i = 0; i < 10; i++) f = f * 1.37f; report((long)f); return 0; }\n'
+    (tmp_path / "t.c").write_text(source)
+    obj = tmp_path / "t.obj"
+    include = ["-I", str(dosbatch.c_include(dosbatch.REAL_MODE, tmp_path))]
+    command = [str(dosbatch.BIN / "llrm-cc"), "-Os", *llrmbin.c_args(16)[1:], "--target=x86_16-dos", "-c", *include, str(tmp_path / "t.c"), "-o", str(obj)]
+    subprocess.run(command, env={**os.environ, **llrmbin.cc_environment()}, check=True, capture_output=True)
+    assert [one.size for one in sizes.segments(obj) if one.name == "_DATA"] == [6]

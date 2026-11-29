@@ -326,9 +326,32 @@ pub fn variables_with_blocks(
     Ok(out)
 }
 
+/// The order a section lays its items down in when size is preferred: by
+/// decreasing alignment, the module's order among equals, so no narrow item
+/// pads the wider one after it and the widest start the section.
+///
+/// DEVIATE DATA-ORDER-OS: the pin's AsmPrinter emits globals in the module's
+/// order (`emitGlobalVariable` over `M.globals()`), padding each to its
+/// alignment; at -Os the padding is bytes saved for nothing.
+pub fn size_first<T>(
+    items: &mut [T],
+    align: impl Fn(&T) -> u64,
+) {
+    items.sort_by_key(|one| std::cmp::Reverse(align(one)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A word between two dwords padded 2 bytes before the second, and a
+    /// byte first padded 3: laid down widest first, neither pads.
+    #[test]
+    fn test_size_first_lays_the_widest_down_first_and_keeps_order_among_equals() {
+        let mut items = [("b", 1), ("w", 2), ("d1", 4), ("w2", 2), ("d2", 4)];
+        size_first(&mut items, |one| one.1);
+        assert_eq!(items.map(|one| one.0), ["d1", "d2", "w", "w2", "b"]);
+    }
 
     fn bytes_of(
         text: &str,
