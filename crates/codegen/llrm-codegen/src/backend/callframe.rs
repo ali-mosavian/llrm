@@ -110,6 +110,9 @@ pub struct CallFrameOpt {
     /// The widest alignment of a frame object: the post-prologue stack keeps
     /// it.
     pub phase_step: i64,
+    /// The most argument slots a call's cleanup pops into a dead register
+    /// in place of `add sp` (`Profile::pops_arguments`); 0 where none.
+    pub pop_words: i64,
 }
 
 impl LIRTransform for CallFrameOpt {
@@ -180,6 +183,7 @@ impl LIRTransform for ReserveCallFrame {
             slow_two_mem_ops: false,
             call_alignment: 1,
             phase_step: 1,
+            pop_words: 0,
         };
         let dynamic = probe.allocates_dynamically(&body);
         let phase = if dynamic { 0 } else { self.call_phase(&body) };
@@ -767,6 +771,31 @@ impl CallFrameOpt {
             ..Semantics::new(Operation::Binary)
         };
         let mut advantage: i64 = 0;
+        let pop = Semantics {
+            name: Some("pop".into()),
+            dests: vec![Loc::Reg(llrm_lir::Reg { register: RegId::ECX, width: self.slot as u32 })],
+            ..Semantics::new(Operation::Pop)
+        };
+        let Some(pop) = self.encoded(&pop) else {
+            return self.is_profitable(contexts, has_var_sized, phase);
+        };
+        // A reserved call area with no other frame object is a `sub` in the
+        // prologue and an `add` before each return; with objects it joins
+        // their `sub`.
+        let operands = || {
+            body.blocks.iter().flat_map(|block| block.insns.iter()).filter_map(|one| one.what.as_ref())
+        };
+        let framed = operands().any(|what| what.dests.iter().chain(&what.sources).any(Loc::in_frame));
+        if !framed {
+            let area = contexts.iter().filter(|one| !one.no_stack_params).map(|one| one.expected_dist).max().unwrap_or(0);
+            if area > 0 {
+                let returns = operands().filter(|what| what.op == Operation::Return).count().max(1) as i64;
+                let (Some(sub), Some(add)) = (self.encoded(&stack(area, "sub")), self.encoded(&stack(area, "add"))) else {
+                    return self.is_profitable(contexts, has_var_sized, phase);
+                };
+                advantage += sub + add * returns;
+            }
+        }
         for context in contexts {
             if context.no_stack_params {
                 continue;
@@ -779,7 +808,8 @@ impl CallFrameOpt {
                 advantage -= sub + add;
                 continue;
             }
-            advantage -= add;
+            let words = dist / self.slot;
+            advantage -= if words <= self.pop_words { words * pop } else { add };
             if (phase + context.expected_dist) % self.align != 0 {
                 advantage -= sub;
             }
@@ -1166,6 +1196,7 @@ mod tests {
             slow_two_mem_ops: false,
             call_alignment: 1,
             phase_step: 4,
+            pop_words: 0,
         }
     }
 
