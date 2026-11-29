@@ -289,6 +289,8 @@ pub fn machine_with<'a>(
             call_alignment: target.call_alignment(),
             phase_step: registers.object_align.max(registers.slot),
             pop_words: (1..=2).filter(|words| target.pops_arguments(*words).unwrap_or(false)).max().unwrap_or(0),
+            pushes_pad: target.pushes_pad(1),
+            pops_frame_slot: target.pops_frame_slot(),
         }),
         // On SSA, right after the pushes are made: a pushed value a load made,
         // read nowhere else, is pushed from the load's cell (the pin:

@@ -113,6 +113,11 @@ pub struct CallFrameOpt {
     /// The most argument slots a call's cleanup pops into a dead register
     /// in place of `add sp` (`Profile::pops_arguments`); 0 where none.
     pub pop_words: i64,
+    /// A one-slot pad before a call's pushes is a push of a dead register
+    /// (`Profile::pushes_pad`).
+    pub pushes_pad: bool,
+    /// A one-slot frame is a push and a pop (`Profile::pops_frame_slot`).
+    pub pops_frame_slot: bool,
 }
 
 impl LIRTransform for CallFrameOpt {
@@ -184,6 +189,8 @@ impl LIRTransform for ReserveCallFrame {
             call_alignment: 1,
             phase_step: 1,
             pop_words: 0,
+            pushes_pad: false,
+            pops_frame_slot: false,
         };
         let dynamic = probe.allocates_dynamically(&body);
         let phase = if dynamic { 0 } else { self.call_phase(&body) };
@@ -790,7 +797,12 @@ impl CallFrameOpt {
             let area = contexts.iter().filter(|one| !one.no_stack_params).map(|one| one.expected_dist).max().unwrap_or(0);
             if area > 0 {
                 let returns = operands().filter(|what| what.op == Operation::Return).count().max(1) as i64;
-                let (Some(sub), Some(add)) = (self.encoded(&stack(area, "sub")), self.encoded(&stack(area, "add"))) else {
+                let (sub, add) = if area == self.slot && self.pops_frame_slot {
+                    (Some(pop), Some(pop))
+                } else {
+                    (self.encoded(&stack(area, "sub")), self.encoded(&stack(area, "add")))
+                };
+                let (Some(sub), Some(add)) = (sub, add) else {
                     return self.is_profitable(contexts, has_var_sized, phase);
                 };
                 advantage += sub + add * returns;
@@ -808,10 +820,12 @@ impl CallFrameOpt {
                 advantage -= sub + add;
                 continue;
             }
-            let words = dist / self.slot;
+            // The cleanup takes the pad with the arguments.
+            let pad = (self.align - (phase + context.expected_dist) % self.align) % self.align;
+            let words = (dist + pad) / self.slot;
             advantage -= if words <= self.pop_words { words * pop } else { add };
-            if (phase + context.expected_dist) % self.align != 0 {
-                advantage -= sub;
+            if pad != 0 {
+                advantage -= if pad == self.slot && self.pushes_pad { pop } else { sub };
             }
             for store in context.stores.iter().flatten() {
                 let what = store.what.as_ref().expect("semantics");
@@ -1197,6 +1211,8 @@ mod tests {
             call_alignment: 1,
             phase_step: 4,
             pop_words: 0,
+            pushes_pad: false,
+            pops_frame_slot: false,
         }
     }
 
