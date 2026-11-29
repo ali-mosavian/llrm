@@ -29,12 +29,17 @@ char tag = 1;
 long table[8] = {1, 2, 3, 4, 5, 6, 7, 8};
 int main(void){ long s = tag; int i; for (i = 0; i < 8; i++) s += table[i]; report(s); return 0; }
 """
+ZEROED = """extern void report(long);
+char tag = 1;
+long acc[8];
+int main(void){ long s = tag; int i; for (i = 0; i < 8; i++) acc[i] = i; for (i = 0; i < 8; i++) s += acc[i]; report(s); return 0; }
+"""
 # Two bytes of code in a segment of their own: everything the linker places after the code moves by 2.
 PAD = ".model medium\n.code\n    nop\n    nop\nend\n"
 
 
-def misaligned(work: Path, level: str, padded: bool) -> tuple[int, str]:
-    (work / "t.c").write_text(PROGRAM)
+def misaligned(work: Path, level: str, padded: bool, program: str = PROGRAM) -> tuple[int, str]:
+    (work / "t.c").write_text(program)
     obj, exe = work / "t.obj", work / "t.exe"
     include = ["-I", str(dosbatch.c_include(dosbatch.REAL_MODE, work))]
     command = [str(dosbatch.BIN / "llrm-cc"), f"-{level}", *llrmbin.c_args(16)[1:], "--target=x86_16-dos", "-c", *include, str(work / "t.c"), "-o", str(obj)]
@@ -57,4 +62,14 @@ def test_two_more_bytes_of_code_misaligned_every_dword_the_data_segment_holds(tm
     (tmp_path / "b").mkdir()
     plain, padded = misaligned(tmp_path / "a", level, False), misaligned(tmp_path / "b", level, True)
     assert plain[1] == padded[1] == "37"
+    assert (plain[0], padded[0]) == (0, 0)
+
+
+def test_at_os_two_more_bytes_of_code_misaligned_the_zero_longs_whose_alignment_costs_no_byte(tmp_path):
+    """-Os skipped the raise to the emitted alignment outright, even for zero data the image stores no byte of: the `long` array in
+    _BSS kept 2 and moved with the code before it."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    plain, padded = misaligned(tmp_path / "a", "Os", False, ZEROED), misaligned(tmp_path / "b", "Os", True, ZEROED)
+    assert plain[1] == padded[1] == "29"
     assert (plain[0], padded[0]) == (0, 0)
