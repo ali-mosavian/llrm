@@ -102,15 +102,34 @@ def rate_limit_wait(cap: float = 3700) -> float:
     return wait
 
 
-def rate_limit_proof(run=subprocess.run, tries: int = 3):
-    """`run` that, when `gh` fails on the rate limit, waits for the reset and runs the call again (`tries` times) instead of handing the failure on as a refusal or a crash."""
+GH_TRANSIENT = ("Something went wrong", "502 Bad Gateway", "503 Service", "504 Gateway", "timed out", "connection reset")  # GitHub's side, not the call's
+
+
+def gh_read(cmd) -> bool:
+    """Whether `cmd` is a `gh` call that only reads, so running it again is safe: `pr view/list/checks/diff/status`, or `api` without a method or fields."""
+    if not isinstance(cmd, list) or len(cmd) < 2 or Path(str(cmd[0])).name != "gh":
+        return False
+    if cmd[1] == "api":
+        return not any(str(one).startswith(("-X", "--method", "-f", "-F", "--field", "--raw-field", "--input")) for one in cmd[2:])
+    return cmd[1] == "pr" and len(cmd) > 2 and cmd[2] in ("view", "list", "checks", "diff", "status")
+
+
+def rate_limit_proof(run=subprocess.run, tries: int = 3, transient_wait: float = 10):
+    """`run` that, when `gh` fails on the rate limit, waits for the reset and runs the call again (`tries` times) instead of handing the failure on as a refusal or a crash.
+    A read that fails on GitHub's side (a 504) is run again after `transient_wait` s, then twice that: #11020 was refused as a crash on one `gh pr view` 504."""
 
     def proofed(cmd, **kwargs):
         done = run(cmd, **kwargs)
-        for _ in range(tries):
-            if not done.returncode or not rate_limited(f"{done.stderr}{done.stdout}"):
+        for attempt in range(tries):
+            text = f"{done.stderr}{done.stdout}"
+            if not done.returncode:
                 break
-            rate_limit_wait()
+            if rate_limited(text):
+                rate_limit_wait()
+            elif gh_read(cmd) and any(one in text for one in GH_TRANSIENT):
+                time.sleep(transient_wait * (attempt + 1))
+            else:
+                break
             done = run(cmd, **kwargs)
         return done
 
@@ -806,7 +825,7 @@ def refusal_line(number: str, named: dict[str, str], failed_build: list[str], fa
 HELD_STATE = Path(os.environ.get("LAND_TMP") or "/tmp/landing") / "held.state"  # `<PR> <head sha>` per line: the queue skips a PR at a head that was refused for itself
 
 
-GITHUB_TRANSIENT = ("Something went wrong", "502 Bad Gateway", "API rate limit exceeded", "503 Service", "504 Gateway", "timed out")  # GitHub's side, not the PR's: #5039, 2026-10-27 00:14
+GITHUB_TRANSIENT = (*GH_TRANSIENT, "API rate limit exceeded")  # GitHub's side, not the PR's: #5039, 2026-10-27 00:14
 
 
 def own_refusal(reason: str) -> bool:
