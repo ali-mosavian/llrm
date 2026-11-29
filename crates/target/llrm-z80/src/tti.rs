@@ -556,7 +556,8 @@ impl Tti for Z80Tti {
         true
     }
 
-    /// The rate refuses under the pin's bar too: the z80 judges bytes at every level.
+    /// The rate refuses under the pin's bar too: the z80 judges bytes at every
+    /// level.
     fn speed_inline_rate_cuts_under_bar(&self) -> bool {
         true
     }
