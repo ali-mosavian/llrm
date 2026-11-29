@@ -5,7 +5,7 @@
 
 `--clocks OUT.json` also counts the instructions each ok cell retires in user mode (`perf stat -e instructions:u`), less those of an
 empty `main` built and linked the same way, and writes `{"empty": N, "n": {"program@level": instructions}}`; `tools/clockpair.py BASE.json NEW.json`
-compares two. Native x86 targets only (the count of an emulated run is the emulator's).
+compares two. Under an emulator (arm64-linux) the count is the guest's (`count`); every program runs in `GUEST_ENV`.
 
 DIR holds `llrm-cc` and the target's `llrm-llc`. A cell is one program at one level. Each is reported as one of:
 ok, WRONG (ran, output differs), TIMEOUT, COMPILE-FAIL, UNLINKED (compiled, the host linker refused it), NA (`corpus_targets.applies`
@@ -85,10 +85,25 @@ def retired(stderr: str) -> int | None:
     return None
 
 
+# What every guest process sees, whatever configured the compiler: the stack
+# a process starts with holds its environment, so a guest's count moved with
+# the length of the compiler's variables (an A/B whose sides differed only by
+# a backend switch read every small program 120 instructions apart).
+GUEST_ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
+
+
 def count(launcher: tuple[str, ...], exe: Path, run_dir: Path, stdin: bytes) -> int | None:
+    """Instructions `exe` retires: `perf stat` natively; under an emulator the guest's own, one instruction per
+    translation block and one log line per block (qbclock's count), as the host's would be the emulator's."""
+    if launcher:
+        done = subprocess.run(
+            [*launcher, "-one-insn-per-tb", "-d", "exec,nochain", "-D", "/dev/stderr", str(exe)],
+            cwd=run_dir, input=stdin, capture_output=True, timeout=600, env=GUEST_ENV,
+        )
+        return done.stderr.count(b"Trace ") or None
     done = subprocess.run(
         ["perf", "stat", "-x,", "-e", "instructions:u", "--", *launcher, str(exe)],
-        cwd=run_dir, input=stdin, capture_output=True, timeout=60,
+        cwd=run_dir, input=stdin, capture_output=True, timeout=60, env=GUEST_ENV,
     )
     return retired(done.stderr.decode(errors="replace"))
 
@@ -130,11 +145,11 @@ def cell(program: Path, level: str, target: str, dist: Path, shim: Path, posix: 
     run_dir.mkdir()
     stdin = (program.parent / given).read_bytes() if given else b""
     try:
-        done = subprocess.run([*runner.launcher, str(work / "x")], cwd=run_dir, input=stdin, capture_output=True, timeout=10)
+        done = subprocess.run([*runner.launcher, str(work / "x")], cwd=run_dir, input=stdin, capture_output=True, timeout=10, env=GUEST_ENV)
     except subprocess.TimeoutExpired:
         return program.name, level, "TIMEOUT"
     status = classify(done.stdout, expected.read_bytes())
-    if MEASURE and status == "ok" and not runner.launcher:
+    if MEASURE and status == "ok":
         measured = count(runner.launcher, work / "x", run_dir, stdin)
         if measured is not None:
             CLOCKS[f"{program.name}@{level}"] = measured
@@ -159,7 +174,7 @@ def empty_count(target: str, shim: Path) -> int | None:
     work = Path(tempfile.mkdtemp(prefix="runsweep-empty-"))
     (work / "e.c").write_text("int main(void) { return 0; }\n")
     built = subprocess.run([*runner.driver, str(work / "e.c"), str(shim), "-o", str(work / "x"), "-lm"], capture_output=True)
-    return None if built.returncode else count((), work / "x", work, b"")
+    return None if built.returncode else count(runner.launcher, work / "x", work, b"")
 
 
 def sweep(dist: Path, target: str, levels: list[str], jobs: int, only: set[str]) -> list[tuple[str, str, str]]:
