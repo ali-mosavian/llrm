@@ -124,10 +124,10 @@ pub fn merged(
         HashSet::default()
     };
     let mut plans = Vec::new();
-    for (_, mut globals) in groups {
+    for ((bss, ..), mut globals) in groups {
         globals.retain(|id| !kept.contains(&id.0));
         if globals.len() > 1 {
-            plans.extend(plan_group(module, layout, options, &sites, &mut globals));
+            plans.extend(plan_group(module, layout, options, &sites, &mut globals, bss));
         }
     }
     if plans.is_empty() {
@@ -362,6 +362,7 @@ fn plan_group(
     options: &GlobalMerge,
     sites: &HashMap<u32, Vec<Site>>,
     globals: &mut Vec<GlobalId>,
+    bss: bool,
 ) -> Vec<Plan> {
     let size = |id: GlobalId| match &module.globals[id.0 as usize].kind {
         GlobalKind::Variable(variable) => layout.alloc_size(&module.context.types, variable.ty),
@@ -437,7 +438,7 @@ fn plan_group(
             all.union(&set.globals);
         }
     }
-    merge_set(module, layout, options, globals, &all)
+    merge_set(module, layout, options, globals, &all, bss)
 }
 
 /// `doMerge(Globals, GlobalSet, ...)`: runs of the set that fit the reach,
@@ -448,6 +449,7 @@ fn merge_set(
     options: &GlobalMerge,
     globals: &[GlobalId],
     set: &Bits,
+    bss: bool,
 ) -> Vec<Plan> {
     let types = &module.context.types;
     let int8 = types.intern(Type::Int(8));
@@ -462,7 +464,7 @@ fn merge_set(
             let id = globals[members[j]];
             let GlobalKind::Variable(variable) = &module.globals[id.0 as usize].kind else { break };
             let name = module.globals[id.0 as usize].name.as_deref().unwrap_or_default().to_owned();
-            // The alignment the writer would give it.
+            // The alignment the writer would give it: `.bss` stores no bytes.
             let align = layout.global_align(
                 types,
                 variable.ty,
@@ -470,8 +472,8 @@ fn merge_set(
                 module.sections.contains_key(&name),
                 true,
                 true,
-                false,
-                None,
+                bss,
+                variable.align_if_free,
             );
             let padding = merged_size.next_multiple_of(align) - merged_size;
             merged_size += padding + layout.alloc_size(types, variable.ty);
