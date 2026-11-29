@@ -98,6 +98,7 @@ pub fn applied(module: &mut Module) -> Result<usize, String> {
                 externally_initialized: false,
                 initializer: Some(zero),
                 align: object.align,
+                align_if_free: None,
             };
             let mut name = format!("{function_name}.local{number}");
             let mut again = 0;

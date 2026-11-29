@@ -20,10 +20,7 @@ use crate::model::lir::Insn;
 /// The row of the target's latency table that prices `one`.
 pub fn form_of(one: &Insn) -> Option<&'static str> {
     let what = one.what.as_ref()?;
-    let (loads, stores) = (
-        what.sources.iter().any(|place| matches!(place, Loc::Mem(_))),
-        what.dests.iter().any(|place| matches!(place, Loc::Mem(_))),
-    );
+    let (loads, stores) = (one.may_load() || one.names_a_cell(), one.may_store());
     Some(match what.op {
         Operation::Move | Operation::Extend if loads => "mov_rm",
         Operation::Move if stores => "mov_mr",

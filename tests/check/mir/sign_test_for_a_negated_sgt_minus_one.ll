@@ -1,7 +1,7 @@
 ; RUN: llrm-llc -Os -march=i486 --isel=dag -S -o /dev/stdout %s
 ; lru nib `prev >= 0 || nxt >= 0 || ...`: the second test was `cmp ax, -1` / `jg` (3 B), the branch inversion having made
 ; `sgt x,-1` a `sle x,-1` that only the sign test (`test ax, ax` / `js`) catches. The pin canonicalizes it to `slt x,0`.
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 ; CHECK-LABEL: _lru_use
 ; CHECK-NOT: cmp ax, -1

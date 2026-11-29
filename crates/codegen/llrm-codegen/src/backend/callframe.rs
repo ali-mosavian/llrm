@@ -931,7 +931,7 @@ impl CallFrameOpt {
         }
         // Any instruction that writes no memory, makes no call, and touches
         // neither the stack pointer nor a register an earlier store reads.
-        if what.op == Operation::Call || what.dests.iter().any(|dest| matches!(dest, Loc::Mem(_))) {
+        if what.op == Operation::Call || one.may_store() {
             return Class::Exit;
         }
         let (regs, bits) = (body.regs(), body.bits);
