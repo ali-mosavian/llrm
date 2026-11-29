@@ -256,6 +256,7 @@ fn removable(op: &Op) -> bool {
             | Inst::FpMoveImm { .. }
             | Inst::FpToFp { .. }
             | Inst::FpLaneToFp { .. }
+            | Inst::FpToLane { .. }
             | Inst::FpInt { .. } => true,
             _ => false,
         },
