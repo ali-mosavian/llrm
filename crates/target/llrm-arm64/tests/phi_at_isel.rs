@@ -69,7 +69,7 @@ fn the_dag_selector_makes_phis_where_a_loop_carries_a_value() {
 /// splits that edge to sink it (`bb.1: MOVi32imm 7; B %bb.4` after its
 /// `PHIElimination`).
 fn assert_lowered(mut function: MFunc) {
-    eliminate_phis(&mut function).expect("lowers");
+    eliminate_phis(&mut function, false).expect("lowers");
     assert_eq!(phis(&function), vec![], "{function:?}");
     assert_eq!(llrm_arm64::mfunc::undefined_reads(&function), vec![], "{function:?}");
     let sevens: Vec<_> = function
@@ -102,6 +102,6 @@ a:\n  br label %join\nb:\n  br label %join\nc:\n  br label %join\nd:\n  br label
 join:\n  %r = phi i64 [ 9, %entry ], [ 1, %a ], [ 2, %b ], [ 3, %c ], [ 4, %d ], [ 5, %e ]\n  ret i64 %r\n}";
     let module = llrm_mir::parse::module(&format!("target datalayout = \"{DATALAYOUT}\"\n{ir}")).expect("parses");
     let mut function = emit("f", &select_function(&module, "f").expect("selects"), false).expect("emits");
-    eliminate_phis(&mut function).expect("lowers");
+    eliminate_phis(&mut function, false).expect("lowers");
     assert_eq!(llrm_arm64::mfunc::undefined_reads(&function), vec![], "{function:?}");
 }

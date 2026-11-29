@@ -159,9 +159,13 @@ pub fn run_early(
 
 /// The shared `MachineSink` then `PhiElimination` on `function`, as the pin
 /// runs them. `LoweredPHIs` gives identical phis one register, so a dispatch
-/// copied into every handler's predecessors makes one copy per value.
-pub fn eliminate_phis(function: &mut crate::mfunc::MFunc) -> Result<(), String> {
-    run_shared(function, false, &["MachineSink", "PhiElimination"])
+/// copied into every handler's predecessors makes one copy per value. `size`
+/// is `-Os`.
+pub fn eliminate_phis(
+    function: &mut crate::mfunc::MFunc,
+    size: bool,
+) -> Result<(), String> {
+    run_shared(function, size, &["MachineSink", "PhiElimination"])
 }
 
 /// The shared phases named in `wanted`, in pipeline order, on `function`.

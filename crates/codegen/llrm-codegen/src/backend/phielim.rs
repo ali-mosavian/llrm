@@ -146,6 +146,8 @@ use crate::support::hash::IndexMap;
 pub struct PhiElimination {
     /// -O0: no critical edge is split.
     pub unoptimized: bool,
+    /// Optsize: no critical edge is split (DEVIATE EDGE-SPLIT-OS).
+    pub size: bool,
     /// DEVIATE PHI-SHARE (`Profile::share_congruent_phis`).
     pub share_congruent: bool,
 }
@@ -163,7 +165,10 @@ impl LIRTransform for PhiElimination {
         &mut self,
         body: LirBody,
     ) -> Result<LirBody, String> {
-        crate::phielimination::lowered_with(&body, !self.unoptimized, self.share_congruent)
+        // `SplitPHIEdges` splits to keep a copy from interfering, never for
+        // correctness: a speed split.
+        let split = !self.unoptimized && crate::backend::edges::may_split_for_size(self.size);
+        crate::phielimination::lowered_with(&body, split, self.share_congruent)
     }
 }
 

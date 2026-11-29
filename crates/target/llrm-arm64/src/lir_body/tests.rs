@@ -1263,7 +1263,7 @@ fn identical_handler_phis_take_one_copy_on_each_dispatch() {
                 },
             );
     }
-    crate::lir_body::stages::eliminate_phis(&mut function).expect("lowers");
+    crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
     let copies = |label: &str| {
         let block = function.blocks.iter().find(|one| one.label == label).expect("kept");
         block.ops.iter().filter(|op| matches!(op, Op::Copy { .. })).count()
@@ -1318,7 +1318,7 @@ fn a_split_edge_comes_back_as_a_block_of_its_own() {
     function.blocks[1].ops.push(Op::Imm { dst: g(2), bits: 64, value: 1 });
     let ops: Vec<Op> = function.blocks[1].ops.iter().cloned().collect();
     function.blocks[1].ops = vec![ops[2].clone(), ops[0].clone(), ops[1].clone()].into();
-    crate::lir_body::stages::eliminate_phis(&mut function).expect("lowers");
+    crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
     assert!(function.blocks.iter().all(|block| !block.ops.iter().any(|op| matches!(op, Op::Phi { .. }))));
     let labels: Vec<&str> = function.blocks.iter().map(|block| block.label.as_str()).collect();
     assert!(labels.iter().any(|label| label.contains(".made")), "{labels:?}");
@@ -1371,7 +1371,7 @@ fn a_split_edge_comes_back_with_its_edge_noted() {
     function.blocks[1].ops.push(Op::Imm { dst: g(2), bits: 64, value: 1 });
     let ops: Vec<Op> = function.blocks[1].ops.iter().cloned().collect();
     function.blocks[1].ops = vec![ops[2].clone(), ops[0].clone(), ops[1].clone()].into();
-    crate::lir_body::stages::eliminate_phis(&mut function).expect("lowers");
+    crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
     assert!(function.blocks.iter().all(|block| !block.ops.iter().any(|op| matches!(op, Op::Phi { .. }))));
     let made = function.blocks.iter().find(|block| block.label.contains(".made")).expect("an edge split").label.clone();
     assert!(

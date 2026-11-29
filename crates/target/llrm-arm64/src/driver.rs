@@ -322,8 +322,8 @@ fn lower_function(
     crate::mfunc::remove_unreachable_blocks(&mut machine);
     // The pin's SSA optimizations ahead of its ILP ones (ccmp, early
     // if-conversion); an `optnone` function skips them.
+    let size = flagged(function, &["minsize", "optsize"]);
     if !flagged(function, &["optnone"]) {
-        let size = flagged(function, &["minsize", "optsize"]);
         llrm_support::debug::timed("arm64 early ssa", || crate::lir_body::stages::run_early(&mut machine, size))
             .map_err(|why| format!("@{name}: {why}"))?;
         dump("EarlySsa", &machine);
@@ -356,7 +356,7 @@ fn lower_function(
     }
     llrm_support::debug::timed("arm64 phi elimination", || {
         machine.alloc_odds = Some(crate::layout::edge_odds(module, function, &program.layout, &machine));
-        let done = crate::lir_body::stages::eliminate_phis(&mut machine);
+        let done = crate::lir_body::stages::eliminate_phis(&mut machine, size);
         machine.alloc_odds = None;
         done
     })

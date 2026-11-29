@@ -307,6 +307,7 @@ pub fn machine_with<'a>(
         Box::new(crate::backend::splitparams::SplitParamRanges),
         Box::new(phielim::PhiElimination {
             unoptimized: !target.optimized,
+            size: target.size,
             share_congruent: target.share_congruent_phis,
         }),
         // After the shrinking of live ranges: a `setcc` zero-extended is a

@@ -71,7 +71,7 @@ fn a_split_edge_keeps_its_probability_and_the_odds_follow_the_blocks() {
     let before = by_label(&machine, &module);
     assert!(before.len() >= 3, "the premise: the IR's edges have odds: {before:?}");
     let labels: Vec<String> = machine.blocks.iter().map(|block| block.label.clone()).collect();
-    eliminate_phis(&mut machine).expect("lowers");
+    eliminate_phis(&mut machine, false).expect("lowers");
     let after = by_label(&machine, &module);
     let added: Vec<usize> =
         (0..machine.blocks.len()).filter(|&at| !labels.contains(&machine.blocks[at].label)).collect();
@@ -136,7 +136,7 @@ fn the_odds_still_follow_the_blocks_after_a_preheader_is_made() {
     let module = llrm_mir::parse::module(HOIST).expect("parses");
     let mut machine = emit("f", &select_function(&module, "f").expect("selects"), false).expect("emits");
     let before = by_label(&machine, &module);
-    eliminate_phis(&mut machine).expect("lowers");
+    eliminate_phis(&mut machine, false).expect("lowers");
     let lowered = machine.blocks.len();
     let mut small = machine.clone();
     llrm_arm64::licm::make_preheaders(&mut small, true);

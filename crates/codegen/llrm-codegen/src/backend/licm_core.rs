@@ -237,7 +237,7 @@ pub trait Policy<I: Inst> {
 /// from several blocks gets none, and is not hoisted.
 ///
 /// Under the function's optsize (`size`) it names none
-/// ([`crate::backend::edges::may_split_for_size`], DEVIATE LICM-PREHEADER-OS).
+/// ([`crate::backend::edges::may_split_for_size`], DEVIATE EDGE-SPLIT-OS).
 pub fn preheaders_to_make<I>(
     blocks: &[Block<I>],
     entry: i64,

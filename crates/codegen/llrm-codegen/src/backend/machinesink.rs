@@ -112,6 +112,7 @@ use std::sync::Arc;
 use llrm_mir::blockfrequency::BranchProbability;
 
 use crate::backend::liveness;
+use crate::backend::edges::may_split_for_size;
 use crate::liveness::blockfrequency::{Graph, MachineBlockFrequencyInfo, MachineBranchProbabilityInfo};
 use crate::liveness::cfg::{Cfg, DomTree};
 use crate::model::ir::{Imm, Loc, Operation};
@@ -1063,6 +1064,10 @@ impl Sinker {
         to: usize,
         break_phi_edge: bool,
     ) -> bool {
+        // DEVIATE EDGE-SPLIT-OS.
+        if !may_split_for_size(self.size) {
+            return false;
+        }
         let mut deferred = None;
         if !self.worth_breaking_critical_edge(one, from, to, &mut deferred) {
             return false;
