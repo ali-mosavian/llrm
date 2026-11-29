@@ -1706,6 +1706,42 @@ fn parts(
     (enter, leave)
 }
 
+/// `first` then `second`, one stack pointer adjustment where the two meet:
+/// the call area's `sub` beside the locals' (no register pushed between), its
+/// `add` beside theirs, or before a `leave`, which sets SP from the frame.
+fn joined(
+    mut first: Vec<Semantics>,
+    second: &[Semantics],
+) -> Vec<Semantics> {
+    let by = |one: &Semantics, name: &str| match (one.op, one.name.as_deref(), one.dests.first(), one.sources.get(1)) {
+        (Operation::Binary, Some(found), Some(dest), Some(Loc::Imm(imm))) if found == name && *dest == sp_reg() => {
+            Some(imm.value)
+        }
+        _ => None,
+    };
+    let (Some(last), Some(next)) = (first.last().cloned(), second.first()) else {
+        first.extend(second.iter().cloned());
+        return first;
+    };
+    let mut rest = second;
+    if let Some((name, value)) =
+        ["sub", "add"].into_iter().find_map(|name| Some((name, by(&last, name)? + by(next, name)?)))
+    {
+        first.pop();
+        first.push(semantics(
+            Operation::Binary,
+            name,
+            vec![sp_reg()],
+            vec![sp_reg(), Loc::Imm(ir::Imm { value, width: 2, address: None })],
+        ));
+        rest = &second[1..];
+    } else if by(&last, "add").is_some() && next.name.as_deref() == Some("leave") {
+        first.pop();
+    }
+    first.extend(rest.iter().cloned());
+    first
+}
+
 /// The prologue and epilogue: the frame's with the pushes last and the pops
 /// first, and the reserved call area's apart, set up below the pushes.
 struct Parts {
@@ -2372,7 +2408,7 @@ impl Sequences {
             }
         }
         if !wrapped(&sequences, crate::backend::shrinkwrap::Piece::Frame) {
-            entry_items.extend(sequences.area_enter.iter().cloned());
+            entry_items = joined(entry_items, &sequences.area_enter);
             entry_leave.extend(sequences.area_leave.iter().cloned());
         }
         // Taken back in the reverse of that order.
@@ -2382,7 +2418,7 @@ impl Sequences {
             }
         }
         if !wrapped(&sequences, crate::backend::shrinkwrap::Piece::Frame) {
-            entry_leave.extend(sequences.leave.iter().cloned());
+            entry_leave = joined(entry_leave, &sequences.leave);
         }
         sequences.entry = entry_items;
         sequences.exit = if procedure.body.frame_exit.is_some() { Vec::new() } else { entry_leave };
@@ -2395,11 +2431,8 @@ impl Sequences {
         &self,
         pieces: &[crate::backend::shrinkwrap::Piece],
     ) -> Vec<Semantics> {
-        let mut out: Vec<Semantics> = pieces.iter().flat_map(|piece| self.piece(piece).0).collect();
-        if pieces.contains(&crate::backend::shrinkwrap::Piece::Frame) {
-            out.extend(self.area_enter.iter().cloned());
-        }
-        out
+        let out: Vec<Semantics> = pieces.iter().flat_map(|piece| self.piece(piece).0).collect();
+        if pieces.contains(&crate::backend::shrinkwrap::Piece::Frame) { joined(out, &self.area_enter) } else { out }
     }
 
     /// What takes `pieces` back, at a return or (`mid`) elsewhere: the call
@@ -2409,12 +2442,9 @@ impl Sequences {
         pieces: &[crate::backend::shrinkwrap::Piece],
         mid: bool,
     ) -> Vec<Semantics> {
-        let mut out = Vec::new();
-        if pieces.contains(&crate::backend::shrinkwrap::Piece::Frame) {
-            out.extend(self.area_leave.iter().cloned());
-        }
-        out.extend(pieces.iter().flat_map(|piece| if mid { self.piece_mid(piece) } else { self.piece(piece).1 }));
-        out
+        let taken: Vec<Semantics> =
+            pieces.iter().flat_map(|piece| if mid { self.piece_mid(piece) } else { self.piece(piece).1 }).collect();
+        if pieces.contains(&crate::backend::shrinkwrap::Piece::Frame) { joined(self.area_leave.clone(), &taken) } else { taken }
     }
 
     /// `piece` taken back where the instruction is not a return.

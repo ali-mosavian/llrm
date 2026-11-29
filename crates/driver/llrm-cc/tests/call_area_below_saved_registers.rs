@@ -126,6 +126,14 @@ fn test_a_call_area_keeps_the_saves_off_the_cold_path() {
             body.join("\n")
         );
         assert!(pushed > call, "{level}: a register is saved before the cold path's call\n{}", body.join("\n"));
+        // The area's `sub` meets the locals' with nothing pushed between: one
+        // adjustment (two cost 3 bytes more).
+        let adjusts = |line: &String| line.trim().starts_with("sub") && line.contains("esp,");
+        assert!(
+            !body.windows(2).any(|pair| adjusts(&pair[0]) && adjusts(&pair[1])),
+            "{level}: two adjacent `sub esp`\n{}",
+            body.join("\n")
+        );
         assert_eq!(printed, expected("call_area_shrink_wrapped"), "{level}\n{}", body.join("\n"));
     }
 }
