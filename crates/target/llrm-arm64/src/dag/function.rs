@@ -79,6 +79,8 @@ pub fn builder_target(platform: Platform) -> BuilderTarget {
         // every constant copy and fill within the pin's limits.
         tuning: tuning(),
         native_atomics: true,
+        // `dmb` for every system fence (a monotonic one is not IR).
+        fence_instruction: Some(llrm_mir::opcode::AtomicOrdering::Acquire),
         jump_tables: true,
         // AArch64Subtarget.cpp#L345: 10 (4 at minsize, not modelled).
         min_jump_table_entries: 10,

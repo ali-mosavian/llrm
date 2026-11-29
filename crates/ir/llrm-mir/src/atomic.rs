@@ -246,6 +246,12 @@ pub fn lowered(
         };
         let bits = accessed.and_then(|ty| module.context.types.int_bits(ty));
         let spelled = format!("{} {}", kind_name(info.kind), info.ordering.spelling());
+        // A fence stays for the instruction selector, which makes one that
+        // needs no instruction a compiler barrier (`MEMBARRIER`).
+        if info.kind == AtomicKind::Fence {
+            kept[callee] = true;
+            continue;
+        }
         if let Some(bits) = bits.filter(|&bits| bits > native) {
             libcall(module, at, inst, info, bits)?;
             continue;
@@ -278,10 +284,6 @@ pub fn lowered(
                     "`{spelled}` whose result is read needs AtomicExpandPass's compare-exchange loop, which is not translated"
                 ));
             }
-        }
-        if tso && info.kind == AtomicKind::Fence && info.ordering != AtomicOrdering::SeqCst {
-            function.erase(inst).map_err(|why| why.to_string())?;
-            continue;
         }
         let ordered = info.ordering > AtomicOrdering::Monotonic;
         if ordered && !tso && matches!(info.kind, AtomicKind::Load | AtomicKind::Store) {
@@ -813,10 +815,8 @@ pub fn lowered_single_thread(module: &mut Module) -> Result<(), String> {
         let GlobalKind::Function(function) = &mut module.globals[at].kind else { continue };
         let instruction = function.instruction(inst).clone();
         let plain = match info.kind {
-            AtomicKind::Fence => {
-                function.erase(inst).map_err(|why| why.to_string())?;
-                continue;
-            }
+            // the instruction selector's compiler barrier
+            AtomicKind::Fence => continue,
             AtomicKind::Load => Opcode::Load { align: info.align, volatile: info.volatile },
             AtomicKind::Store => Opcode::Store { align: info.align, volatile: info.volatile },
             _ => return Err(format!("`{}` is not lowered without atomics yet", kind_name(info.kind))),

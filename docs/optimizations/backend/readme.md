@@ -2,7 +2,7 @@
 
 # Backend phases
 
-From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 163 documented, 0 undocumented.
+From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 165 documented, 0 undocumented.
 
 | Name | Summary | Runs | Page |
 |---|---|---|---|
@@ -64,6 +64,7 @@ From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 163 documen
 | floatslotcopy | A float copied from one cell to another is copied through a free general register where that is cheaper than the x87 pair. | A sub-pass of [`crate::backend::peephole`](peephole.md), once per body, after | [floatslotcopy](floatslotcopy.md) |
 | floatunhoist | A hoisted float load that a loop only reads is made again where it is read. | After phi elimination, before `FloatFold` (which folds the new loads). | [floatunhoist](floatunhoist.md) |
 | fmuladd | Expands `llvm.fmuladd` into an `fmul` and an `fadd` in MIR before the old instruction selector, which has no fused multiply-add to select. | Once per module in `driver::optimized`, unless the selector is the DAG, | [fmuladd](fmuladd.md) |
+| formlatency | The latency of an instruction from the target description's row for its form (`[latency]` of `machine/tune/`), for the passes that ask a scheduling model: `X86CmovConversion` (DEVIATE CMC1) and the `MachineCombiner` of a CPU whose pin model states latencies. | Named by `cmovconversion`, `combiner`. | [formlatency](formlatency.md) |
 | fpconvert | Rewrites a float converted to an unsigned 64-bit integer as signed conversions and a select, in MIR before instruction selection. | `mir fp to unsigned` in `driver::optimized`, after `ehprepare` and before | [fpconvert](fpconvert.md) |
 | fpcopyprop | Copy propagation over the x87 registers FP0..FP6: LLVM's `MachineCopyPropagation` for the RFP class. | At the start of `FloatAlloc`, under RFP. | [fpcopyprop](fpcopyprop.md) |
 | fpregs | The x87 registers FP0..FP6 as the values the stackifier tracks. | At the start of `fpstack::converted`; a body with no x87 register operand | [fpregs](fpregs.md) |
@@ -103,7 +104,7 @@ From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 163 documen
 | liverows | Which values are live where, per block and per instruction row, for the passes that place values (the allocator's consumers). | `backend::allocate` and the passes that read liveness of a lowered body | [liverows](liverows.md) |
 | loopslots | Moves a loop's invariant loads, of a spill slot or of a constant, out of the loop to its entry edges. | After `peephole` (spill traffic is final), before `schedule`. Always on; | [loopslots](loopslots.md) |
 | lower_int64 | The contract of an inline routine the compiler places where an operation has no instruction (`llrm_x86::helpers`): what it reads and what it changes. | `isel/wide` (64-bit arithmetic helpers) and `isel/unwind`. | [lower_int64](lower_int64.md) |
-| machinecp | Forward and backward copy propagation inside a block, and dead-copy removal: LLVM's `MachineCopyPropagation`. | In the peephole phase, where `copyprop` ran (it and `regthrash`'s rename | [machinecp](machinecp.md) |
+| machinecp | Forward and backward copy propagation inside a block, and dead-copy removal: LLVM's `MachineCopyPropagation` ([`crate::backend::mcp`]) over the shared LIR. | In the peephole phase, where `copyprop` ran (it and `regthrash`'s rename | [machinecp](machinecp.md) |
 | machinedce | Removes a pure allocated instruction whose whole result is dead. | The last body rewrite of `peephole` before `popped_arguments`, and | [machinedce](machinedce.md) |
 | machinelicm | Early `MachineLICM`: a pure computation of values defined outside a loop, made in the loop, is made once in its preheader. | A machine phase before `precse` (`flow::machine_with`), at every -O level | [machinelicm](machinelicm.md) |
 | machinesched | The dependency graph of a scheduling region of LIR, before allocation: `ScheduleDAGInstrs` for the pre-RA machine scheduler (row 65). | `MachineScheduler`, a machine phase after `phielim` and before | [machinesched](machinesched.md) |
@@ -111,6 +112,7 @@ From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 163 documen
 | maskbyand | Byte `movzx d, s.low` as `d := and s, mask`, where the CPU prices the extension above the `and` and the block runs often enough to pay the extra bytes. | After `IvZero`, at -O2 and -O3. | [maskbyand](maskbyand.md) |
 | masks | Points that destroy a register without naming it, and the question "may this value sit in that register over its interval" they answer. | `backend::allocate`, the greedy allocator's inputs, and the passes that | [masks](masks.md) |
 | masm | The assembly-level module: allocated LIR with its frame sequences written out, as the items `objbuild` encodes and the jwasm source `-S` prints. | Once per procedure after the machine phases. `cleaned_returns` runs in | [masm](masm.md) |
+| mcp | LLVM's `MachineCopyPropagation` over one block, generic over the instructions a target gives it ([`Block`]). | Named by `machinecp`. | [mcp](mcp.md) |
 | memcpycall | Turns an `llvm.memcpy` the target should not copy inline into a call of `memcpy`, as the pin's `EmitTargetCodeForMemcpy` leaves it: a call for a length the target cannot move in a few loads and stores. | Once per module in `driver::optimized`, when the target names `memcpy` | [memcpycall](memcpycall.md) |
 | memsetpattern | Which selectors take `memset.pattern` as a loop. | The compile driver (`driver/mod.rs`), which asks `expands_for` of its | [memsetpattern](memsetpattern.md) |
 | nativeframe | The frame plan of a procedure whose prologue already exists (native-code input): where it reserves the frame, where it releases it, and which registers hold values on entry. | `frame` (`Frame::native`), `prologue`, `relayout`, `assemble` and | [nativeframe](nativeframe.md) |

@@ -627,6 +627,16 @@ impl<'m> Machine<'m> {
                 }
                 _ => Val::Poison,
             },
+            Intrinsic::Binary(function) => match (argument(0), argument(1)) {
+                (Val::Float(FloatKind::Float, x), Val::Float(FloatKind::Float, y)) => {
+                    let (x, y) = (f64::from(f32::from_bits(x as u32)), f64::from(f32::from_bits(y as u32)));
+                    Val::Float(FloatKind::Float, u64::from((function.apply(x, y) as f32).to_bits()))
+                }
+                (Val::Float(kind @ (FloatKind::Double | FloatKind::X86Fp80), x), Val::Float(_, y)) => {
+                    Val::Float(kind, function.apply(f64::from_bits(x), f64::from_bits(y)).to_bits())
+                }
+                _ => Val::Poison,
+            },
             Intrinsic::FpToIntChecked { signed } => {
                 let Val::Float(kind, bits) = argument(0) else { return Ok(Val::Poison) };
                 let x = match kind {

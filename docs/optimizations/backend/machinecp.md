@@ -1,19 +1,18 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/machinecp.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/machinecp.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/machinecp.rs sha256:7e5348393b94f69572077ddc4afbbd3a34df5c15dec15326e9712ee7dfa6c622 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/machinecp.rs sha256:1c51474da05e3d7672f48001771aba356d50e91d2d8327593643cd77892e4300 -->
 
 # machinecp
 
 Forward and backward copy propagation inside a block, and dead-copy
-removal: LLVM's `MachineCopyPropagation`.
+removal: LLVM's `MachineCopyPropagation` ([`crate::backend::mcp`](mcp.md)) over the
+shared LIR.
 
 ## How it works
 Registers are chosen. Each block is walked twice and alone, backward then
-forward, with a tracker keyed by the byte lanes of the general registers
-(87 of them with the segment registers, LLVM's register units: a root's four
-bytes and, for a 64-bit view, the upper half as one lane). The tracker
-knows, per lane, the copy that last defined it, whether that copy is still
-available (neither side written since), the lanes it defines, and the
-instructions that read a copy's source (`src_users`).
+forward, by [`crate::backend::mcp`](mcp.md), with units the byte lanes of the
+general registers (87 of them with the segment registers, LLVM's register
+units: a root's four bytes and, for a 64-bit view, the upper half as one
+lane).
 
 Forward (`forwardCopyPropagateBlock`): a copy that repeats an available one
 (`ax = bx ... bx = ax` too) is dropped; a read of a copy's destination
@@ -32,9 +31,6 @@ the reads of Y between them read Z.
 A removed copy becomes an anchor (`lir::anchor`), as in `machinedce`. A
 rewrite is kept only when the new spelling still selects and the decoded
 effects are the old ones with the renamed lanes replaced.
-
-LLVM's `CopyTracker` is one `DenseMap` of units; here the units are 28
-slots of an array and a set of units is a `u128` mask.
 
 DEVIATE 1: LLVM asks a machine operand whether it is `renamable` and
 whether `getRegClassConstraint` admits the new register; llrm has neither

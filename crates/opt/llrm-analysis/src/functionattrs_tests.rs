@@ -428,3 +428,20 @@ b0:
     };
     assert_eq!((flags("a"), flags("b"), flags("leaf")), ((true, true), (false, false), (true, true)));
 }
+
+/// A function whose one access was a release store was stamped `memory(none)
+/// nosync nofree` (atomics had no effects), and the mid-end deleted every call
+/// to it. As the pin: no memory attribute, and neither `nosync` nor `nofree`.
+#[test]
+fn a_release_store_leaves_memory_open_and_breaks_nosync_and_nofree() {
+    let text = "@flag = global i32 0
+define void @set() {
+b0:
+  store atomic i32 1, ptr @flag release, align 4
+  ret void
+}
+";
+    assert!(memory_of(text, &["set"]).is_empty(), "{:?}", memory_of(text, &["set"]));
+    let [set] = inferred(text, &["set"])[..] else { panic!("one member") };
+    assert!(!set.no_sync && !set.no_free, "{set:?}");
+}
