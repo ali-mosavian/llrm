@@ -76,6 +76,8 @@ fn a_float_read_as_an_i32_goes_through_a_stack_slot() {
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
+            stack_pointer: llrm_lir::registers::RegId::ESP,
+            red_zone: false,
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,
