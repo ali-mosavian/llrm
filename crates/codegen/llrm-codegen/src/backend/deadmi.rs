@@ -114,6 +114,7 @@ fn is_dead(
     }
     !one.defines.is_empty()
         && what.dests.iter().all(|dest| matches!(dest, Loc::Held(_)))
+        && !one.may_store()
         && one.defines.iter().all(|value| readers.get(value).is_none_or(|count| *count == 0))
         && one.clobbers.is_empty()
         && one.clobbers_high.is_empty()
@@ -200,6 +201,27 @@ mod tests {
             insn(2, Operation::Compare, "cmp", vec![], vec![held(1), held(1)], vec![], vec![1]),
         ]);
         assert_eq!(names(&eliminated(&one)), ["cmp"]);
+    }
+
+    /// A post-indexed store whose new base nothing reads stays: arm64 names a
+    /// store's cell as a source and declares the memory write, so the write
+    /// counted for nothing and the store went (the shared phases' `STRB.post`
+    /// of QB's `run_file` loop, its last byte never stored).
+    #[test]
+    fn test_a_declared_store_whose_new_base_is_unread_stays() {
+        let mut store = Insn::clone(&insn(
+            0,
+            Operation::Move,
+            "STRB.post",
+            vec![held(4)],
+            vec![held(1), Loc::Mem(crate::model::ir::Mem::new(None, 8))],
+            vec![4],
+            vec![1],
+        ));
+        let memory = crate::backend::lanes::Lanes::flags(crate::backend::lanes::Lanes::MEMORY);
+        store.declared = Some((memory, memory));
+        let one = body(vec![Arc::new(store), insn(1, Operation::Return, "ret", vec![], vec![], vec![], vec![])]);
+        assert_eq!(names(&eliminated(&one)), ["STRB.post", "ret"]);
     }
 
     /// An `or` nothing reads whose flags the branch after it takes stays: the

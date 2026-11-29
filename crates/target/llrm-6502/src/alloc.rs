@@ -118,7 +118,7 @@ thread_local! {
     static SIZE_FAST_DIVISION16: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The functions of the module in hand that save their cells inline (see
     /// [`keep_saves_inline`]).
-    static INLINE_SAVES: std::cell::RefCell<std::collections::HashSet<String>> = std::cell::RefCell::new(Default::default());
+    static INLINE_SAVES: std::cell::RefCell<llrm_support::hash::HashSet<String>> = std::cell::RefCell::new(Default::default());
     /// Whether `commute_accumulator` makes its wider choice (see
     /// [`with_wide_commute`]).
     static WIDE_COMMUTE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
@@ -211,6 +211,16 @@ pub fn with_wide_commute<R>(
 /// (`select::module_text`).
 pub fn keep_saves_inline(name: &str) {
     INLINE_SAVES.with(|set| set.borrow_mut().insert(name.to_owned()));
+}
+
+/// The functions [`keep_saves_inline`] named so far.
+pub fn inline_saves() -> llrm_support::hash::HashSet<String> {
+    INLINE_SAVES.with(|set| set.borrow().clone())
+}
+
+/// The choices [`keep_saves_inline`] made, as [`inline_saves`] read them.
+pub fn set_inline_saves(saves: llrm_support::hash::HashSet<String>) {
+    INLINE_SAVES.with(|set| *set.borrow_mut() = saves);
 }
 
 /// Forget the choices [`keep_saves_inline`] made (a new module).
@@ -3488,6 +3498,14 @@ pub fn build_with_places(
                 ret.barrier = true;
                 b.push(ret);
             }
+            // an empty inline-asm block: no bytes, but no pass moves a memory
+            // access across it
+            crate::select::MEMBARRIER => b.push(Inst {
+                may_load: true,
+                may_store: true,
+                side_effects: true,
+                ..Inst::new(Kind::Op("MEMBARRIER"), Vec::new())
+            }),
             other => return Err(Unsupported(format!("opcode {other}"))),
         }
         b.flush_packs();
@@ -4635,7 +4653,7 @@ fn emit_with<const STACK: bool>(
     }
     keep_carry_in_c(&mut function);
     // `LLRM_6502_NO_LICM` is the kill switch, for an A/B of one binary
-    if std::env::var_os("LLRM_6502_NO_LICM").is_none() {
+    if !llrm_support::env_set("LLRM_6502_NO_LICM") {
         crate::licm::hoist(&mut function);
     }
     let sunk = sink && machine_sink_in_place::<Mos<STACK>>(&mut function);
@@ -5518,12 +5536,14 @@ fn emit_with<const STACK: bool>(
                         }
                     }
                 }
+                // an empty inline-asm block: no bytes
+                (Kind::Op("MEMBARRIER"), _) => {}
                 (other, _) => return Err(format!("{other:?} has no expansion")),
             }
         }
         starts[b].push(out.lines.len());
     }
-    if std::env::var_os("LLRM_6502_CHECK_FLAGS").is_some() {
+    if llrm_support::env_set("LLRM_6502_CHECK_FLAGS") {
         crate::flagcheck::verify(&function, &starts, &out.lines)?;
     }
     let slots: Vec<(String, usize)> =
@@ -5788,7 +5808,7 @@ fn with_lines(
 /// Whether `LLRM_6502_SPIKE` asks for the spike graph-colouring allocator, to
 /// measure against.
 fn spike_asked() -> bool {
-    SPIKE.with(|one| one.get()) || std::env::var_os("LLRM_6502_SPIKE").is_some()
+    SPIKE.with(|one| one.get()) || llrm_support::env_set("LLRM_6502_SPIKE")
 }
 
 /// `f` with the spike allocator doing the allocation: the tests of its spill
@@ -5897,7 +5917,7 @@ fn allocate_greedy<T: Target<Class = Class>>(
             }
         }
     }
-    if std::env::var_os("LLRM_6502_CHECK").is_some() {
+    if llrm_support::env_set("LLRM_6502_CHECK") {
         llrm_spike_mf::regalloc::GraphColoring::<T>::by_frequency(false).check(function, &assignment)?;
     }
     Ok((assignment, slots))

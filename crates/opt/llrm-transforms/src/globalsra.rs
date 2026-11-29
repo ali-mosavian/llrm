@@ -491,6 +491,7 @@ fn rewrite(
                         externally_initialized: false,
                         initializer: Some(initializer),
                         align,
+                        align_if_free: None,
                     }),
                 },
             );

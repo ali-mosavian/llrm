@@ -9,13 +9,13 @@
 //! `timeit.py`, new against old: 3000009 / 1000003 saves 609, 70000 / 300 costs
 //! 169, 4000000000 / 65537 saves 0, the ten sum to 1824), so a site repays the
 //! bytes from `423 / 182`, 3 runs. The cold calls of the speed levels link the
-//! lean body (`udivmod32_fast_lean`, 31 B under the small one): the wide path is
-//! 172 B over it and repays from 3 runs too (`172 x 3 / 182` = 2.8). A site
-//! counts as `staticlocals` counts: 10 per level of loop depth, times the runs of its function (the call sites in
-//! the module, one where it has none). A divisor known to be a byte has its own
-//! entry that never links either wide path, and counts for nothing. The compact
-//! `__divsi3` is no cold choice: it has no byte-divisor path and one
-//! `40000 / -3` costs it 3195 clocks more.
+//! lean body (`udivmod32_fast_lean`, 31 B under the small one): the wide path
+//! is 172 B over it and repays from 3 runs too (`172 x 3 / 182` = 2.8). A site
+//! counts as `staticlocals` counts: 10 per level of loop depth, times the runs
+//! of its function (the call sites in the module, one where it has none). A
+//! divisor known to be a byte has its own entry that never links either wide
+//! path, and counts for nothing. The compact `__divsi3` is no cold choice: it
+//! has no byte-divisor path and one `40000 / -3` costs it 3195 clocks more.
 //!
 //! DEVIATE (6502-DIV-1): not in the pin, whose `__udivXi3` is one routine.
 //! Reason: `compound_assignment_types` divides once, cold, and the new wide
@@ -46,27 +46,10 @@ pub fn hot(module: &Module) -> bool {
     runs(module) >= hot_runs()
 }
 
-/// What a call saves at size, in clocks, when the compact `__divsi3` family (32
-/// bits a call whatever the quotient) becomes the speed family with the small
-/// wide path, averaged over six shapes: `__modsi3` 4333/984, 4159/964,
-/// 4072/1531, 4072/1436, 3898/934, 4793/3249 (sim65).
-pub const SAVED_AT_SIZE: f64 = 2700.0;
-
 /// The static runs of the 32-bit divisions of `module` that are not by a known
 /// byte: 10 per level of loop depth, times the runs of the function.
 pub fn runs(module: &Module) -> f64 {
     runs_of_width(module, 32, None)
-}
-
-/// [`runs`] with each block weighing what `weights::block_weights` says (a
-/// counted loop its trips), the units the module's priced clocks are in. A
-/// static ten trips a loop put the saving of 200 trips of divides against
-/// the clocks of 200 (div_constants_long -Os: 2.9% of its clocks, 54% run).
-pub fn runs_priced(
-    module: &Module,
-    weights: &std::collections::HashMap<usize, Vec<u64>>,
-) -> f64 {
-    runs_of_width(module, 32, Some(weights))
 }
 
 /// The shapes the 16-bit divisions are priced over (dividend, divisor): a
@@ -114,7 +97,7 @@ pub fn runs16(module: &Module) -> f64 {
 /// [`runs16`] in the block weights of the module's priced clocks.
 pub fn runs16_priced(
     module: &Module,
-    weights: &std::collections::HashMap<usize, Vec<u64>>,
+    weights: &llrm_support::hash::HashMap<usize, Vec<u64>>,
 ) -> f64 {
     runs_of_width(module, 16, Some(weights))
 }
@@ -122,7 +105,7 @@ pub fn runs16_priced(
 fn runs_of_width(
     module: &Module,
     width: u32,
-    priced: Option<&std::collections::HashMap<usize, Vec<u64>>>,
+    priced: Option<&llrm_support::hash::HashMap<usize, Vec<u64>>>,
 ) -> f64 {
     let calls = call_weights(module);
     let mut runs = 0.0;

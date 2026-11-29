@@ -510,9 +510,11 @@ impl Emitter<'_> {
                     }
                     return Ok(());
                 }
-                // `InstrEmitter::EmitCopyToRegNode`: the copy of an `IMPLICIT_DEF` into a physical register
-                // is an `IMPLICIT_DEF` of that register, which `ProcessImplicitDefs` drops: no code, the
-                // register keeps whatever it holds (`ret i32 undef`)
+                // `InstrEmitter::EmitCopyToRegNode`: the copy of an
+                // `IMPLICIT_DEF` into a physical register is an
+                // `IMPLICIT_DEF` of that register, which `ProcessImplicitDefs`
+                // drops: no code, the register keeps whatever
+                // it holds (`ret i32 undef`)
                 if matches!(dst, Reg::Phys(_)) && self.dag.opcode(source) == ISD::Machine(10) {
                     return Ok(());
                 }
@@ -556,8 +558,9 @@ impl Emitter<'_> {
                 if !is_value(n.values[0]) {
                     return Ok(());
                 }
-                // read only by copies into physical registers, which make no code of their own
-                // (`EmitCopyToRegNode`, above): nothing to define
+                // read only by copies into physical registers, which make no
+                // code of their own (`EmitCopyToRegNode`,
+                // above): nothing to define
                 let users: Vec<u32> = self.dag.users(value).collect();
                 if users.into_iter().all(|user| {
                     let copy = SDValue { node: user, res: 0 };
@@ -584,6 +587,16 @@ impl Emitter<'_> {
                 };
                 self.values.insert((node, 0), dst);
                 into.push(op_inst(name, desc, vec![Operand::Def(dst), Operand::Imm(0)]));
+            }
+            // An empty inline-asm block: no bytes, but no pass moves a memory
+            // access across it (`MEMBARRIER`, `hasSideEffects`).
+            ISD::Machine(code) if code == u32::from(llrm_dagisel::generated::ids::target_opcode::MEMBARRIER) => {
+                into.push(Inst {
+                    may_load: true,
+                    may_store: true,
+                    side_effects: true,
+                    ..Inst::new(Kind::Op("MEMBARRIER"), Vec::new())
+                });
             }
             ISD::Machine(code) => {
                 let name = opcode_name(code).ok_or_else(|| {

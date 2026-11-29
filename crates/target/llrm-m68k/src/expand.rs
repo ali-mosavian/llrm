@@ -735,6 +735,9 @@ pub fn finish_with(
             }
             None => {}
         }
+        if let Some((opcode, _)) = pushes.fp0_push(store) {
+            return Ok(mc::Inst { opcode, operands: vec![] });
+        }
         match pushes.folded_load(store) {
             Some(load) => {
                 let Kind::Op(name) = insts[load].kind else { return Err("a folded load is an instruction".to_owned()) };
@@ -832,7 +835,7 @@ pub fn finish_with(
             waiting.sort_by(|a, b| b.0.cmp(&a.0));
             for (_, store) in waiting.drain(..) {
                 out.push(push_for(store, pushed)?);
-                pushed += 4;
+                pushed += pushes.push_bytes(store);
             }
         }
         let operands = convert(inst, pushed)?;
@@ -845,7 +848,7 @@ pub fn finish_with(
         }
         if pushes.is_push(index) {
             out.push(push_for(index, pushed)?);
-            pushed += 4;
+            pushed += pushes.push_bytes(index);
             continue;
         }
         if pushes.is_down(index) {
@@ -920,6 +923,8 @@ pub fn finish_with(
                     });
                 }
             }
+            // an empty inline-asm block: no bytes
+            Kind::Op("MEMBARRIER") => {}
             // `copyPhysReg` of `CCR`: the 68000 reads the codes with `move from
             // SR`, which is privileged from the 68010 on, where `move from CCR`
             // takes its place
@@ -974,6 +979,10 @@ pub fn finish_with(
                 }
             }
             Kind::Op("UNREACHABLE") => {}
+            // the push and pop balance: no stack offset after them moves
+            Kind::Op(name) if let Some(sequence) = crate::dagisel::fpret::expansion(name) => {
+                out.extend(sequence.iter().map(|&opcode| mc::Inst { opcode, operands: vec![] }));
+            }
             Kind::Op("RET") => {
                 merged_closing(&closing, std::mem::take(&mut owed)).iter().for_each(|op| frame_op(op, &mut out, short));
                 out.push(mc::Inst { opcode: "RTS", operands: vec![] });

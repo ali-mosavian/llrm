@@ -452,6 +452,7 @@ fn declare(
             constant: false,
             initializer: Some(zero),
             align: None,
+            align_if_free: None,
         },
         Linkage::Internal,
     )?;

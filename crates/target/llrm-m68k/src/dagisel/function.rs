@@ -24,6 +24,7 @@ use super::pipeline::{Temporaries, select_block_with};
 use crate::target::M68k;
 
 static CALLING: LazyLock<M68kCalling> = LazyLock::new(M68kCalling::default);
+static CALLING_FP: LazyLock<M68kCalling> = LazyLock::new(|| M68kCalling::with_fp_results(true));
 
 /// The DAG builder lowers the module's `switch` instructions (clusters, bit
 /// tests and jump tables, `SwitchLoweringUtils`), as the pin's does with no
@@ -59,7 +60,8 @@ pub fn tuning() -> llrm_mir::target::Tuning {
 
 /// The builder's view of m68k: 32-bit pointers, `i8` to `i32` in registers,
 /// and the `CALL`/`RET` nodes of the pin.
-pub fn builder_target() -> BuilderTarget {
+/// `fp_results`: a float result is in `%fp0` ([`super::fpret`]).
+pub fn builder_target(fp_results: bool) -> BuilderTarget {
     BuilderTarget {
         // `setBooleanContents(ZeroOrNegativeOneBooleanContent)`: `Scc` sets
         // 0xFF
@@ -86,13 +88,18 @@ pub fn builder_target() -> BuilderTarget {
             ret: m68kisd::RET,
             stack_pointer: "sp",
             big_endian: true,
-            calling: Some(&*CALLING),
+            calling: Some(if fp_results { &*CALLING_FP } else { &*CALLING }),
         }),
         // the ABI packs stack arguments at 4 (gcc callers do); DEVIATE VA-ALIGN
         // in `BuilderTarget`
         va_arg_align_cap: Some(super::lowering::VA_SLOT),
         // `Machine::max_alloca_align`: the frame realigns the stack pointer
         max_alloca_align: None,
+        // `atomic_load_N` and `atomic_store_N` are `move`s
+        // (M68kInstrAtomics.td)
+        native_atomics: true,
+        // `LowerATOMICFENCE`: every fence is an empty asm barrier.
+        fence_instruction: None,
         ..BuilderTarget::for_pointer_bits(32)
     }
     .with_tuning(tuning())
@@ -192,7 +199,8 @@ pub fn select_function_with(
     // DEVIATE M68K-DIVSIZE-NARROW: below the 68020 the byte and word divides
     // are still one `divs.w`/`divu.w` (4 B) in a size build, where the wide
     // one is `__divsi3`. Owner m68k. Exit: none.
-    let mut target = builder_target()
+    let fp_results = super::fpret::has_fpu(&function.attrs);
+    let mut target = builder_target(fp_results)
         .with_int_div_cheap(size && cpu.at_least(Cpu::M68020))
         .with_int_div_cheap_narrow(if size { 16 } else { 0 });
     // The pin's O1 has no correlated-propagation to narrow a divide of values
@@ -237,8 +245,9 @@ pub fn select_function_with(
         sizes.push((value, size, align));
     }
     sizes.sort_by_key(|(value, _, _)| info.static_allocas[value]);
-    // DEVIATE SC1: StackColoring over the IR's lifetime markers (`llrm_codegen::backend::stackcoloring`), the
-    // surviving objects in the pin's order: a group sits where its largest member did
+    // DEVIATE SC1: StackColoring over the IR's lifetime markers
+    // (`llrm_codegen::backend::stackcoloring`), the surviving objects in
+    // the pin's order: a group sits where its largest member did
     let coloring = llrm_codegen::backend::stackcoloring::color_frame(module, function, &sizes);
     let count = coloring.objects.len() as i32;
     info.share_allocas(sizes.iter().zip(&coloring.colors).map(|((value, _, _), &group)| (*value, group)), count);
@@ -275,7 +284,17 @@ pub fn select_function_with(
             .collect();
         for phi in phis {
             if ready {
-                let bits = |bits: u32| (bits != 0 && bits <= 32).then(|| if bits <= 8 { 8 } else if bits <= 16 { 16 } else { 32 });
+                let bits = |bits: u32| {
+                    (bits != 0 && bits <= 32).then(|| {
+                        if bits <= 8 {
+                            8
+                        } else if bits <= 16 {
+                            16
+                        } else {
+                            32
+                        }
+                    })
+                };
                 live_out::compute_phi_live_out_reg_info(module, function, phi, &bits, &mut info);
             } else if let Some(reg) = function.instruction(phi).result.and_then(|r| info.value_regs.get(&r)) {
                 info.live_out.remove(reg);
@@ -302,6 +321,7 @@ pub fn select_function_with(
             price,
             mul.clone(),
             libcalls,
+            fp_results,
             &mut temporaries,
             Some(&mut info),
         )
@@ -339,6 +359,7 @@ pub fn select_function_with(
                 price,
                 mul.clone(),
                 libcalls,
+                fp_results,
                 &mut temporaries,
                 Some(&mut info),
             )
@@ -358,7 +379,8 @@ pub fn select_function_with(
             });
         }
     }
-    let mut locals: Vec<(i32, i64, i64)> = objects.into_iter().enumerate().map(|(at, (size, align))| (at as i32, size, align)).collect();
+    let mut locals: Vec<(i32, i64, i64)> =
+        objects.into_iter().enumerate().map(|(at, (size, align))| (at as i32, size, align)).collect();
     locals.extend(temporaries.made);
     locals.sort();
     if let Some(entry) = selected.first_mut() {
