@@ -131,6 +131,7 @@ fn unmodeled(
         Opcode::Call(_) | Opcode::Invoke(_) => {
             call_effects(context, declarations, function, inst, |location| location != Some("argmem"))
         }
+        ref opcode @ Opcode::Atomic(_) => llrm_mir::memory::atomic(opcode).unwrap_or(Effects::ANY),
         _ => Effects::NONE,
     }
 }

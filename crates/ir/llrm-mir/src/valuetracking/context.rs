@@ -19,8 +19,6 @@
 //!   (L10200-10208, L10247-10253).
 //! - Vector constants: `cmpExcludesZero` on a `ConstantDataVector` (L796-808),
 //!   `m_APInt` splats.
-//! - Atomics and fences, which MIR lacks: `maySynchronize` is false for all but
-//!   calls (L736-747).
 //! - `Q.AllowEphemerals` is always false.
 //!
 //! # Example
@@ -89,7 +87,6 @@ fn may_have_side_effects(
     inst: InstId,
 ) -> bool {
     match &q.function.instruction(inst).opcode {
-        Opcode::Store { .. } | Opcode::Load { volatile: true, .. } => true,
         Opcode::Call(info) => {
             let callee = callee_attrs(q, inst);
             let declared = callee.map_or(crate::memory::Effects::ANY, crate::memory::stated);
@@ -100,7 +97,7 @@ fn may_have_side_effects(
             let will_return = site.will_return() || callee.as_ref().is_some_and(|one| one.will_return());
             writes || !no_unwind || !will_return
         }
-        _ => false,
+        other => crate::memory::operation(other).writes,
     }
 }
 
@@ -215,12 +212,12 @@ pub fn will_not_free_between(
             if n > MAX_INSTRS_TO_CHECK_FOR_FREE {
                 return false;
             }
-            if matches!(
-                q.function.instruction(inst).opcode,
-                Opcode::Call(_) | Opcode::Invoke(_)
-            )
-                && !has_fn_attr(q, inst, "nofree")
-            {
+            let opcode = &q.function.instruction(inst).opcode;
+            if matches!(opcode, Opcode::Call(_) | Opcode::Invoke(_)) {
+                if !has_fn_attr(q, inst, "nofree") {
+                    return false;
+                }
+            } else if crate::memory::may_synchronize(opcode) {
                 return false;
             }
         }

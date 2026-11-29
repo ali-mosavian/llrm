@@ -49,7 +49,6 @@ pub fn builder_target() -> BuilderTarget {
         // from a third of its range filled, at speed as well as size.
         min_jump_table_density: Some(40),
         preselection_blocks: Some(crate::prepare::PHI_EDGE),
-        refuse_unknown_intrinsics: true,
         variable_shift_legal: false,
         string_instructions: false,
         max_alloca_align: Some(crate::MAX_ALLOCA_ALIGN),
@@ -79,6 +78,8 @@ pub fn builder_target() -> BuilderTarget {
         // the target's limits (`driver::MEMCPY_STORES`), the same table the
         // mid-end reads
         tuning: llrm_mir::target::Machine::tuning(&*crate::driver::machine()),
+        // One thread and no fence instruction.
+        fence_instruction: None,
         ..BuilderTarget::for_pointer_bits(16)
     }
     // DEVIATE Z80-NARROW-DIV (owner z80, exit 2026-12-15, as the 6502's and

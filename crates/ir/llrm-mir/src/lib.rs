@@ -128,6 +128,8 @@ mod lint_tests;
 #[cfg(test)]
 mod loopinfo_tests;
 #[cfg(test)]
+mod memory_classifier_tests;
+#[cfg(test)]
 mod pass_tests;
 #[cfg(test)]
 mod program_tests;

@@ -1,14 +1,13 @@
 //! Forward and backward copy propagation inside a block, and dead-copy
-//! removal: LLVM's `MachineCopyPropagation`.
+//! removal: LLVM's `MachineCopyPropagation` ([`crate::backend::mcp`]) over the
+//! shared LIR.
 //!
 //! # How it works
 //! Registers are chosen. Each block is walked twice and alone, backward then
-//! forward, with a tracker keyed by the byte lanes of the general registers
-//! (87 of them with the segment registers, LLVM's register units: a root's four
-//! bytes and, for a 64-bit view, the upper half as one lane). The tracker
-//! knows, per lane, the copy that last defined it, whether that copy is still
-//! available (neither side written since), the lanes it defines, and the
-//! instructions that read a copy's source (`src_users`).
+//! forward, by [`crate::backend::mcp`], with units the byte lanes of the
+//! general registers (87 of them with the segment registers, LLVM's register
+//! units: a root's four bytes and, for a 64-bit view, the upper half as one
+//! lane).
 //!
 //! Forward (`forwardCopyPropagateBlock`): a copy that repeats an available one
 //! (`ax = bx ... bx = ax` too) is dropped; a read of a copy's destination
@@ -27,9 +26,6 @@
 //! A removed copy becomes an anchor (`lir::anchor`), as in `machinedce`. A
 //! rewrite is kept only when the new spelling still selects and the decoded
 //! effects are the old ones with the renamed lanes replaced.
-//!
-//! LLVM's `CopyTracker` is one `DenseMap` of units; here the units are 28
-//! slots of an array and a set of units is a `u128` mask.
 //!
 //! DEVIATE 1: LLVM asks a machine operand whether it is `renamable` and
 //! whether `getRegClassConstraint` admits the new register; llrm has neither
@@ -62,6 +58,7 @@ use llrm_lir::registers::{RegId, Regs};
 
 use crate::backend::lanes::Lanes;
 use crate::backend::liveness::{self, Effect};
+use crate::backend::mcp::{self, Copy, Kind, Mask, Operand, Side, units_of};
 use crate::backend::peephole::{_lanes, _register_effects_of_what, Lane, is_frame_base};
 use crate::backend::select;
 use crate::model::ir::{self, Loc, Operation, Reg, Semantics};
@@ -85,13 +82,6 @@ const ROOT_LANES: usize = 5;
 /// bytes, and the one the rest share.
 fn lanes_of_width(width: u32) -> usize {
     if width > 4 { ROOT_LANES } else { width as usize }
-}
-
-/// A set of units.
-type Mask = u128;
-
-thread_local! {
-    static STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 thread_local! {
@@ -144,271 +134,10 @@ pub fn walks() -> usize {
     WALKS.with(std::cell::Cell::get)
 }
 
-/// How many units this thread's tracker has visited, for the slope test.
-pub fn steps() -> usize {
-    STEPS.with(std::cell::Cell::get)
-}
-
-/// The units of a mask, lowest first.
-fn units_of(mut mask: Mask) -> impl Iterator<Item = usize> {
-    std::iter::from_fn(move || {
-        (mask != 0).then(|| {
-            STEPS.with(|steps| steps.set(steps.get() + 1));
-            let unit = mask.trailing_zeros() as usize;
-            mask &= mask - 1;
-            unit
-        })
-    })
-}
-
-/// A register-to-register `mov` of equal widths, as unit pairs.
-#[derive(Clone, Debug)]
-struct Copy {
-    /// `(destination unit, source unit)` per byte.
-    pairs: Vec<(usize, usize)>,
-    dst: Mask,
-    src: Mask,
-    /// The value the copy defines and the value it reads, when each is one.
-    values: Option<(u32, u32)>,
-    /// The destination is a segment register. Such a copy is only ever dropped
-    /// as a repeat: nothing is forwarded from it (`[es:di]` has no other
-    /// spelling) and it is never dead (a string instruction reads `es`).
-    segment: bool,
-}
-
-impl Copy {
-    fn source_of(
-        &self,
-        unit: usize,
-    ) -> Option<usize> {
-        self.pairs.iter().find(|(dst, _)| *dst == unit).map(|(_, src)| *src)
-    }
-
-    /// `other` moves every byte this one does.
-    fn repeats(
-        &self,
-        other: &Copy,
-    ) -> bool {
-        other.pairs.iter().all(|pair| self.pairs.contains(pair))
-    }
-}
-
-/// What the tracker knows about one unit (LLVM's `CopyInfo`).
-#[derive(Clone, Debug, Default)]
-struct Info {
-    /// The copy that defined the unit.
-    copy: Option<usize>,
-    /// The last copy that read the unit as its source.
-    last_use_in_copy: Option<usize>,
-    /// Instructions that read this unit as a copy's source (backward only).
-    src_users: Vec<usize>,
-    /// The units the copies from this one defined.
-    defs: Mask,
-    avail: bool,
-}
-
-/// LLVM's `CopyTracker`: a copy's index is its place in the block.
-struct Tracker {
-    units: [Option<Info>; UNITS],
-    any: bool,
-}
-
-impl Tracker {
-    fn new() -> Self {
-        Self { units: std::array::from_fn(|_| None), any: false }
-    }
-
-    fn clear(&mut self) {
-        if self.any {
-            self.units.iter_mut().for_each(|unit| *unit = None);
-            self.any = false;
-        }
-    }
-
-    /// `markRegsUnavailable`.
-    fn mark_unavailable(
-        &mut self,
-        mask: Mask,
-    ) {
-        for unit in units_of(mask) {
-            if let Some(info) = &mut self.units[unit] {
-                info.avail = false;
-            }
-        }
-    }
-
-    /// `invalidateRegister`: the register and what the copies naming it
-    /// defined.
-    fn invalidate(
-        &mut self,
-        mask: Mask,
-        copies: &[Option<Copy>],
-    ) {
-        if !self.any {
-            return;
-        }
-        let mut doomed = 0 as Mask;
-        for unit in units_of(mask) {
-            if let Some(info) = &self.units[unit] {
-                for copy in [info.copy, info.last_use_in_copy].into_iter().flatten() {
-                    let rec = copies[copy].as_ref().expect("a tracked copy is a copy");
-                    doomed |= rec.dst | rec.src;
-                }
-            }
-        }
-        for unit in units_of(doomed) {
-            self.units[unit] = None;
-        }
-    }
-
-    /// `clobberRegUnit`.
-    fn clobber_unit(
-        &mut self,
-        unit: usize,
-        copies: &[Option<Copy>],
-    ) {
-        let Some(info) = &self.units[unit] else {
-            return;
-        };
-        // Clobbering a source: what it defined is no longer a copy of it.
-        let (defs, copy) = (info.defs, info.copy);
-        self.mark_unavailable(defs);
-        if let Some(copy) = copy {
-            let rec = copies[copy].as_ref().expect("a tracked copy is a copy");
-            self.mark_unavailable(rec.dst);
-            for source in units_of(rec.src) {
-                if let Some(entry) = &mut self.units[source] {
-                    if entry.last_use_in_copy.is_some() && entry.defs & rec.dst != 0 {
-                        entry.defs &= !rec.dst;
-                        if entry.defs == 0 && entry.copy.is_none() {
-                            self.units[source] = None;
-                        }
-                    }
-                }
-            }
-        }
-        self.units[unit] = None;
-    }
-
-    fn clobber(
-        &mut self,
-        mask: Mask,
-        copies: &[Option<Copy>],
-    ) {
-        if !self.any {
-            return;
-        }
-        for unit in units_of(mask) {
-            self.clobber_unit(unit, copies);
-        }
-    }
-
-    /// `trackCopy`.
-    fn track(
-        &mut self,
-        at: usize,
-        copy: &Copy,
-    ) {
-        self.any = true;
-        for unit in units_of(copy.dst) {
-            self.units[unit] = Some(Info { copy: Some(at), avail: true, ..Info::default() });
-        }
-        for unit in units_of(copy.src) {
-            let info = self.units[unit].get_or_insert_with(Info::default);
-            info.defs |= copy.dst;
-            info.last_use_in_copy = Some(at);
-        }
-    }
-
-    /// `findCopyForUnit`.
-    fn copy_for(
-        &self,
-        unit: usize,
-        must_be_available: bool,
-    ) -> Option<usize> {
-        let info = self.units[unit].as_ref()?;
-        if must_be_available && !info.avail {
-            return None;
-        }
-        info.copy
-    }
-
-    /// `findCopyDefViaUnit`: the copy that defined the one register this unit
-    /// was copied to.
-    fn copy_def_via(
-        &self,
-        unit: usize,
-        copies: &[Option<Copy>],
-    ) -> Option<usize> {
-        let info = self.units[unit].as_ref()?;
-        if info.defs == 0 {
-            return None;
-        }
-        let copy = self.copy_for(info.defs.trailing_zeros() as usize, true)?;
-        (copies[copy].as_ref()?.dst == info.defs).then_some(copy)
-    }
-
-    /// `findAvailCopy`: the available copy whose destination holds the
-    /// register.
-    fn avail_copy(
-        &self,
-        mask: Mask,
-        copies: &[Option<Copy>],
-    ) -> Option<usize> {
-        if !self.any {
-            return None;
-        }
-        let copy = self.copy_for(mask.trailing_zeros() as usize, true)?;
-        (mask & !copies[copy].as_ref()?.dst == 0).then_some(copy)
-    }
-
-    /// `findAvailBackwardCopy`: the copy whose source is the register.
-    fn avail_backward_copy(
-        &self,
-        mask: Mask,
-        copies: &[Option<Copy>],
-    ) -> Option<usize> {
-        if !self.any {
-            return None;
-        }
-        let copy = self.copy_def_via(mask.trailing_zeros() as usize, copies)?;
-        (mask & !copies[copy].as_ref()?.src == 0).then_some(copy)
-    }
-
-    /// `trackSrcUsers`.
-    fn track_src_users(
-        &mut self,
-        mask: Mask,
-        user: usize,
-        copies: &[Option<Copy>],
-    ) -> bool {
-        let unit = mask.trailing_zeros() as usize;
-        let Some(copy) = self.copy_def_via(unit, copies) else {
-            return false;
-        };
-        if copies[copy].as_ref().is_none_or(|rec| rec.src != mask) {
-            return false;
-        }
-        self.units[unit]
-            .as_mut()
-            .is_some_and(
-                |info| {
-                    info.src_users.push(user);
-                    true
-                },
-            )
-    }
-
-    fn src_users(
-        &self,
-        mask: Mask,
-    ) -> Vec<usize> {
-        self.units[mask.trailing_zeros() as usize].as_ref().map_or_else(Vec::new, |info| info.src_users.clone())
-    }
-}
+pub use crate::backend::mcp::steps;
 
 /// Where a register sits in an instruction.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Place {
     Source(usize),
     Dest(usize),
@@ -606,18 +335,10 @@ impl Machine {
             .zip(&sources)
             .map(|(dst, src)| Some((self.unit(dst)?, self.unit(src)?)))
             .collect::<Option<Vec<_>>>()?;
-        let (dst, src) = pairs.iter().fold((0 as Mask, 0 as Mask), |(dst, src), (d, s)| (dst | 1 << d, src | 1 << s));
-        let segment = dst >> GENERAL != 0;
-        (dst & src == 0 && (!segment || dst & (1 << GENERAL) - 1 == 0)).then_some(Copy {
-            segment,
-            pairs,
-            dst,
-            src,
-            values: match (one.defines.as_slice(), one.uses.as_slice()) {
-                (&[defined], &[read]) => Some((defined, read)),
-                _ => None,
-            },
-        })
+        let copy = Copy::new(pairs, false);
+        let segment = copy.dst >> GENERAL != 0;
+        (copy.dst & copy.src == 0 && (!segment || copy.dst & (1 << GENERAL) - 1 == 0))
+            .then_some(Copy { repeat_only: segment, ..copy })
     }
 
     /// Every register `what` names, with where it sits: explicit operands and
@@ -736,560 +457,6 @@ impl Machine {
     }
 }
 
-/// What a walk of one block needs of the instructions: each one's effect, and
-/// its copy when it is one.
-struct Walk<'a> {
-    machine: &'a Machine,
-    insns: Vec<Arc<Insn>>,
-    effects: Vec<Option<Effect>>,
-    /// Per instruction with an effect, the units it reads and writes.
-    masks: Vec<Option<(Mask, Mask)>>,
-    copies: Vec<Option<Copy>>,
-    tracker: Tracker,
-    /// Candidates for removal: a copy's place, while nothing has read it.
-    maybe_dead: Vec<usize>,
-    dead: Vec<bool>,
-    changed: bool,
-    /// Per unit, the last instruction that wrote it and the last that read it
-    /// (`usize::MAX` for one that did either to everything).
-    writer: [Option<usize>; UNITS],
-    reader: [Option<usize>; UNITS],
-    /// Per instruction, the available copy `D = R` it found when it wrote `R`
-    /// and read it (a two-address producer).
-    twin: Vec<Option<usize>>,
-}
-
-impl<'a> Walk<'a> {
-    fn new(
-        machine: &'a Machine,
-        block: &Block,
-        copies: Vec<Option<Copy>>,
-    ) -> Self {
-        let insns: Vec<Arc<Insn>> = block.insns.iter().cloned().collect();
-        let effects: Vec<Option<Effect>> =
-            insns.iter().map(|one| liveness::effect(machine.regs, machine.bits, one)).collect();
-        let masks = insns.iter().zip(&effects).map(|(one, effect)| machine.masks_of(one, effect)).collect();
-        let dead = vec![false; insns.len()];
-        let twin = vec![None; insns.len()];
-        Self {
-            machine,
-            insns,
-            effects,
-            masks,
-            copies,
-            tracker: Tracker::new(),
-            maybe_dead: Vec::new(),
-            dead,
-            changed: false,
-            writer: [None; UNITS],
-            reader: [None; UNITS],
-            twin,
-        }
-    }
-
-    /// `at` replaced by `one`, its effect and copy worked out again.
-    fn put(
-        &mut self,
-        at: usize,
-        one: Arc<Insn>,
-    ) {
-        self.effects[at] = liveness::effect(self.machine.regs, self.machine.bits, &one);
-        self.masks[at] = self.machine.masks_of(&one, &self.effects[at]);
-        self.copies[at] = self.machine.copy_of(&one);
-        self.insns[at] = one;
-        self.changed = true;
-    }
-
-    /// `at` removed: an anchor with no effect and no copy.
-    fn remove(
-        &mut self,
-        at: usize,
-    ) {
-        self.insns[at] = lir::anchor(Arc::clone(&self.insns[at]));
-        self.effects[at] = liveness::effect(self.machine.regs, self.machine.bits, &self.insns[at]);
-        self.masks[at] = self.machine.masks_of(&self.insns[at], &self.effects[at]);
-        self.copies[at] = None;
-        self.dead[at] = false;
-        self.changed = true;
-    }
-
-    /// `readRegister`: a copy whose destination is read is not dead.
-    fn read(
-        &mut self,
-        mask: Mask,
-    ) {
-        for unit in units_of(mask) {
-            if let Some(copy) = self.tracker.copy_for(unit, false) {
-                self.dead[copy] = false;
-            }
-        }
-    }
-
-    /// `eraseIfRedundant`: `at` copies what an available copy already did.
-    fn erase_if_redundant(
-        &mut self,
-        at: usize,
-        reversed: bool,
-    ) -> bool {
-        let copy = self.copies[at].clone().expect("a copy");
-        let (look, pairs): (Mask, Vec<(usize, usize)>) = if reversed {
-            (copy.src, copy.pairs.iter().map(|(dst, src)| (*src, *dst)).collect())
-        } else {
-            (copy.dst, copy.pairs.clone())
-        };
-        let Some(previous) = self.tracker.avail_copy(look, &self.copies) else {
-            return false;
-        };
-        let wanted = Copy { pairs, dst: 0, src: 0, values: None, segment: false };
-        if !self.copies[previous].as_ref().is_some_and(|prior| prior.repeats(&wanted)) {
-            return false;
-        }
-        self.remove(at);
-        true
-    }
-
-    /// `forwardUses`: reads of a copy's destination read its source.
-    fn forward_uses(
-        &mut self,
-        at: usize,
-    ) {
-        if !self.tracker.any {
-            return;
-        }
-        let one = Arc::clone(&self.insns[at]);
-        let Some(what) = &one.what else {
-            return;
-        };
-        if !one.clobbers.is_empty()
-            || !one.clobbers_high.is_empty()
-            || !one.requires.is_empty()
-            || !one.delivers.is_empty()
-            || !one.spread.is_empty()
-            || one.group.is_some()
-            || one.symbol == Some(true)
-        {
-            return;
-        }
-        let machine = self.machine;
-        let mut current = what.clone();
-        let mut touched = false;
-        let mut uses = one.uses.clone();
-        let places = machine.registers(what);
-        let mut done: Vec<RegId> = Vec::new();
-        for &(place, register, width) in &places {
-            if matches!(place, Place::Dest(_)) || done.contains(&register) {
-                continue;
-            }
-            let Some(mask) = machine.register_mask(register) else {
-                continue;
-            };
-            let Some(copy) = self.tracker.avail_copy(mask, &self.copies) else {
-                continue;
-            };
-            let rec = self.copies[copy].as_ref().expect("a tracked copy");
-            if rec.segment {
-                continue;
-            }
-            let mut sources: Vec<Lane> = Vec::new();
-            for unit in units_of(mask) {
-                let Some(source) = rec.source_of(unit) else {
-                    sources.clear();
-                    break;
-                };
-                sources.push(machine.lanes[source]);
-            }
-            sources.sort();
-            let Some(&candidate) = machine.register_for.get(&sources) else {
-                continue;
-            };
-            if candidate == register || width != 0 && machine.regs.width_of(candidate) != Some(width) {
-                continue;
-            }
-            // Every read of the register moves together: `test bx, bx` renamed
-            // in one operand is another instruction.
-            let mut proposed = machine.renamed(&current, place, candidate);
-            for &(other, same, _) in &places {
-                if other != place && same == register && !matches!(other, Place::Dest(_)) {
-                    proposed = machine.renamed(&proposed, other, candidate);
-                }
-            }
-            let from: Lanes = _lanes(machine.regs, register);
-            let to: Lanes = sources.iter().copied().collect();
-            if machine.same_but(&current, &proposed, (&from, &to), false) {
-                current = proposed;
-                touched = true;
-                done.push(register);
-                // The copy dies once nothing reads it: the read now names the
-                // value the copy read.
-                if let Some((defined, read)) = rec.values {
-                    uses.iter_mut().filter(|value| **value == defined).for_each(|value| *value = read);
-                }
-            }
-        }
-        if touched {
-            let replacement = Arc::new(Insn { what: Some(current), uses, ..(*one).clone() });
-            self.put(at, replacement);
-        }
-    }
-
-    /// `forwardCopyPropagateBlock`.
-    fn forward(
-        &mut self,
-        live_out: &Lanes,
-    ) {
-        let machine = self.machine;
-        let live_after = self.live_after(live_out);
-        for at in 0..self.insns.len() {
-            if self.copies[at].is_some() && (self.erase_if_redundant(at, false) || self.erase_if_redundant(at, true)) {
-                continue;
-            }
-            if self.copies[at].as_ref().is_some_and(|copy| !copy.segment) && self.fold_tied(at, &live_after[at]) {
-                continue;
-            }
-            self.forward_uses(at);
-            if self.copies[at].as_ref().is_some_and(|copy| !copy.segment) {
-                self.maybe_dead.push(at);
-                self.dead[at] = true;
-            }
-            match self.effects[at].clone() {
-                // Unknown: it may read any register and write any.
-                None => {
-                    // It may read any register: a copy whose destination still
-                    // holds it is read. One already overwritten is dead: the
-                    // value it made is gone (an indirect `jmp`, whose effect
-                    // is unknown, kept `esi = ebx` before the reload of `esi`).
-                    for copy in std::mem::take(&mut self.maybe_dead) {
-                        if self.holds(copy) {
-                            self.dead[copy] = false;
-                        } else {
-                            self.maybe_dead.push(copy);
-                        }
-                    }
-                    self.tracker.clear();
-                    self.writer = [Some(usize::MAX); UNITS];
-                    self.reader = [Some(usize::MAX); UNITS];
-                }
-                Some(_) => {
-                    let (reads, writes) = self.masks[at].expect("an effect has masks");
-
-                    self.note_tied(at, reads);
-                    for unit in units_of(reads) {
-                        self.reader[unit] = Some(at);
-                    }
-                    for unit in units_of(writes) {
-                        self.writer[unit] = Some(at);
-                    }
-                    self.read(reads);
-                    self.tracker.clobber(writes, &self.copies);
-                    if let Some(copy) = self.copies[at].clone() {
-                        self.tracker.track(at, &copy);
-                    }
-                }
-            }
-        }
-        // `readSuccessorLiveIns`: a copy whose destination is live out is not
-        // dead. The tracker holds the copies that still define their lanes.
-        for unit in units_of(machine.mask(live_out)) {
-            if let Some(copy) = self.tracker.copy_for(unit, false) {
-                self.dead[copy] = false;
-            }
-        }
-        for copy in std::mem::take(&mut self.maybe_dead) {
-            if self.dead[copy] {
-                self.remove(copy);
-            }
-        }
-        self.tracker.clear();
-    }
-
-    /// Whether the tracker still has `copy` defining one of its destination
-    /// lanes (nothing has overwritten them all since).
-    fn holds(
-        &self,
-        copy: usize,
-    ) -> bool {
-        let Some(rec) = &self.copies[copy] else {
-            return false;
-        };
-        units_of(rec.dst).any(|unit| self.tracker.copy_for(unit, false) == Some(copy))
-    }
-
-    /// What is live after each instruction, given what is live out.
-    fn live_after(
-        &self,
-        live_out: &Lanes,
-    ) -> Vec<Lanes> {
-        let mut live = *live_out;
-        let mut out = vec![live; self.insns.len()];
-        for at in (0..self.insns.len()).rev() {
-            out[at] = live;
-            live = self.live_before(at, &live);
-        }
-        out
-    }
-
-    /// A two-address producer of `R` while a copy `D = R` is available: `D`
-    /// holds `R`'s value, so the producer could work on `D` instead.
-    fn note_tied(
-        &mut self,
-        at: usize,
-        reads: Mask,
-    ) {
-        if !self.tracker.any {
-            return;
-        }
-        let machine = self.machine;
-        let Some(what) = &self.insns[at].what else {
-            return;
-        };
-        for (place, register, _) in machine.registers(what) {
-            let Place::Dest(_) = place else { continue };
-            let Some(mask) = machine.register_mask(register) else { continue };
-            if mask & reads == 0 {
-                continue;
-            }
-            if let Some(copy) = self.tracker.copy_def_via(mask.trailing_zeros() as usize, &self.copies) {
-                if self.copies[copy].as_ref().is_some_and(|rec| rec.src == mask) {
-                    self.twin[at] = Some(copy);
-                    return;
-                }
-            }
-        }
-    }
-
-    /// `R = op R; D = R` where `D = R` held before the op and `R` dies at the
-    /// second copy: the op works on `D` and the copy goes. (`propagateDefs`
-    /// declines a tied definition; the copy before it is what lets this one.)
-    fn fold_tied(
-        &mut self,
-        k: usize,
-        live_after: &Lanes,
-    ) -> bool {
-        let machine = self.machine;
-        let copy = self.copies[k].clone().expect("a copy");
-        let Some(&Some(j)) = self.writer.get(copy.src.trailing_zeros() as usize) else {
-            return false;
-        };
-        if j == usize::MAX
-            || units_of(copy.src).any(|unit| self.writer[unit] != Some(j))
-            || self.reader.iter().enumerate().any(|(unit, reader)| {
-                // Nothing reads the source after the op but this copy, and
-                // nothing reads the destination between the op and the copy.
-                let after = reader.is_some_and(|reader| reader > j);
-                (copy.src >> unit & 1 == 1 || copy.dst >> unit & 1 == 1) && after
-            })
-        {
-            return false;
-        }
-        let Some(prior) = self.twin[j] else {
-            return false;
-        };
-        let held = self.copies[prior].as_ref().is_some_and(|rec| rec.repeats(&copy) && copy.repeats(rec));
-        if !held || units_of(copy.dst).any(|unit| self.writer[unit] != Some(prior)) {
-            return false;
-        }
-        if !machine.lanes_of(copy.src).iter().all(|lane| !live_after.contains(lane)) {
-            return false;
-        }
-        let (Some(from), Some(to)) = (machine.register_for_mask(copy.src), machine.register_for_mask(copy.dst)) else {
-            return false;
-        };
-        let one = Arc::clone(&self.insns[j]);
-        let Some(what) = &one.what else {
-            return false;
-        };
-        if !one.clobbers.is_empty()
-            || !one.clobbers_high.is_empty()
-            || !one.requires.is_empty()
-            || !one.delivers.is_empty()
-            || !one.spread.is_empty()
-            || one.group.is_some()
-            || one.symbol == Some(true)
-        {
-            return false;
-        }
-        let mut proposed = what.clone();
-        for (place, register, _) in machine.registers(what) {
-            if register == from {
-                proposed = machine.renamed(&proposed, place, to);
-            }
-        }
-        if !machine.same_renamed(what, &proposed, (&machine.lanes_of(copy.src), &machine.lanes_of(copy.dst))) {
-            return false;
-        }
-        // The destination is read by the op now, so its earlier copy is not
-        // dead.
-        self.read(copy.dst);
-        self.put(j, Arc::new(Insn { what: Some(proposed), ..(*one).clone() }));
-        self.remove(k);
-        self.tracker.clobber(copy.dst, &self.copies);
-        for unit in units_of(copy.dst) {
-            self.writer[unit] = Some(j);
-        }
-        for unit in units_of(copy.src) {
-            self.writer[unit] = Some(usize::MAX);
-        }
-        true
-    }
-
-    /// `propagateDefs`: the producer of a copy's source writes the destination.
-    fn propagate_defs(
-        &mut self,
-        at: usize,
-    ) -> Option<Copy> {
-        if !self.tracker.any {
-            return None;
-        }
-        let one = Arc::clone(&self.insns[at]);
-        let Some(what) = &one.what else {
-            return None;
-        };
-        if !one.clobbers.is_empty()
-            || !one.clobbers_high.is_empty()
-            || !one.requires.is_empty()
-            || !one.delivers.is_empty()
-            || !one.spread.is_empty()
-            || one.group.is_some()
-            || one.symbol == Some(true)
-        {
-            return None;
-        }
-        let machine = self.machine;
-        let reads = self.effects[at].as_ref().map_or(0, |effect| machine.mask(&effect.all_reads()));
-        for (place, register, _) in machine.registers(what) {
-            if !matches!(place, Place::Dest(_)) {
-                continue;
-            }
-            let Some(mask) = machine.register_mask(register) else {
-                continue;
-            };
-            // A tied definition is read too.
-            if mask & reads != 0 {
-                continue;
-            }
-            let Some(copy) = self.tracker.avail_backward_copy(mask, &self.copies) else {
-                continue;
-            };
-            let rec = self.copies[copy].clone().expect("a tracked copy");
-            if rec.src != mask {
-                continue;
-            }
-            let Some(destination) = machine.register_for_mask(rec.dst) else {
-                continue;
-            };
-            let proposed = machine.renamed(what, place, destination);
-            let (from, to) = (_lanes(machine.regs, register), machine.lanes_of(rec.dst));
-            if !machine.same_but(what, &proposed, (&from, &to), true) {
-                continue;
-            }
-            // `canUpdateSrcUsers`: every reader of the source can read the
-            // destination.
-            let mut updated = Vec::new();
-            let mut fits = true;
-            for user in self.tracker.src_users(mask) {
-                let Some(user_what) = self.insns[user].what.clone() else {
-                    fits = false;
-                    break;
-                };
-                let mut current = user_what;
-                for (user_place, user_register, _) in machine.registers(&current.clone()) {
-                    if matches!(user_place, Place::Dest(_)) || user_register != register {
-                        continue;
-                    }
-                    let next = machine.renamed(&current, user_place, destination);
-                    if !machine.same_but(&current, &next, (&from, &to), false) {
-                        fits = false;
-                        break;
-                    }
-                    current = next;
-                }
-                if !fits {
-                    break;
-                }
-                updated.push((user, current));
-            }
-            if !fits {
-                continue;
-            }
-            for (user, replaced) in updated {
-                let replacement = Arc::new(Insn { what: Some(replaced), ..(*self.insns[user]).clone() });
-                self.put(user, replacement);
-            }
-            self.put(at, Arc::new(Insn { what: Some(proposed), ..(*one).clone() }));
-            self.dead[copy] = true;
-            self.maybe_dead.push(copy);
-            return Some(rec);
-        }
-        None
-    }
-
-    /// What is live before `at`, given what is live after it.
-    fn live_before(
-        &self,
-        at: usize,
-        live: &Lanes,
-    ) -> Lanes {
-        self.effects[at].as_ref().map_or(self.machine.universe, |effect| effect.live_before(live))
-    }
-
-    /// `backwardCopyPropagateBlock`. `live` is what is live after the last
-    /// instruction.
-    fn backward(
-        &mut self,
-        mut live: Lanes,
-    ) {
-        let machine = self.machine;
-        for at in (0..self.insns.len()).rev() {
-            if let Some(copy) = self.copies[at].clone().filter(|copy| !copy.segment) {
-                // `isBackwardPropagatableCopy`: its source dies here.
-                let dies = machine.lanes_of(copy.src).iter().all(|lane| !live.contains(lane));
-                if dies {
-                    self.tracker.invalidate(copy.src, &self.copies);
-                    self.tracker.invalidate(copy.dst, &self.copies);
-                    self.tracker.track(at, &copy);
-                    live = self.live_before(at, &live);
-                    continue;
-                }
-            }
-            if let Some(copy) = self.propagate_defs(at) {
-                // The destination is live from here, where the source was.
-                live = live.minus(&machine.lanes_of(copy.src)).or(&machine.lanes_of(copy.dst));
-            }
-            let one = Arc::clone(&self.insns[at]);
-            match (&one.what, &self.effects[at]) {
-                (Some(what), Some(_)) => {
-                    let (reads, writes) = self.masks[at].expect("an effect has masks");
-                    let (mut seen_reads, mut seen_writes) = (0 as Mask, 0 as Mask);
-                    for (place, register, _) in machine.registers(what) {
-                        let Some(mask) = machine.register_mask(register) else {
-                            continue;
-                        };
-                        if matches!(place, Place::Dest(_)) {
-                            seen_writes |= mask;
-                            self.tracker.invalidate(mask, &self.copies);
-                        } else {
-                            seen_reads |= mask;
-                            if !self.tracker.track_src_users(mask, at, &self.copies) {
-                                self.tracker.invalidate(mask, &self.copies);
-                            }
-                        }
-                    }
-                    // What the instruction does that no operand says.
-                    self.tracker.invalidate((reads & !seen_reads) | (writes & !seen_writes), &self.copies);
-                }
-                _ => self.tracker.clear(),
-            }
-            live = self.live_before(at, &live);
-        }
-        for copy in std::mem::take(&mut self.maybe_dead) {
-            if self.dead[copy] {
-                self.remove(copy);
-            }
-        }
-        self.tracker.clear();
-    }
-}
-
 impl Machine {
     /// The lanes of the units in `mask`.
     fn lanes_of(
@@ -1307,6 +474,187 @@ impl Machine {
         let mut held: Vec<Lane> = units_of(mask).map(|unit| self.lanes[unit]).collect();
         held.sort();
         self.register_for.get(&held).copied()
+    }
+}
+
+/// One block of the shared LIR, as [`mcp`] walks it.
+struct X86Block<'a> {
+    machine: &'a Machine,
+    insns: Vec<Arc<Insn>>,
+    effects: Vec<Option<Effect>>,
+}
+
+/// An instruction with a contract the walks never rewrite (LLVM sees a
+/// regmask and the operands themselves).
+fn contracted(one: &Insn) -> bool {
+    !one.clobbers.is_empty()
+        || !one.clobbers_high.is_empty()
+        || !one.requires.is_empty()
+        || !one.delivers.is_empty()
+        || !one.spread.is_empty()
+        || one.group.is_some()
+        || one.symbol == Some(true)
+}
+
+impl mcp::Block for X86Block<'_> {
+    type Insn = Arc<Insn>;
+    type Live = Lanes;
+    /// Where the register sits and, for an address register, its width.
+    type Place = (Place, i64);
+    type Reg = RegId;
+
+    const FOLD_TIED: bool = true;
+
+    fn len(&self) -> usize {
+        self.insns.len()
+    }
+
+    fn copy_of(
+        &self,
+        at: usize,
+    ) -> Option<Copy> {
+        self.machine.copy_of(&self.insns[at])
+    }
+
+    fn masks(
+        &self,
+        at: usize,
+    ) -> Option<(Mask, Mask)> {
+        self.machine.masks_of(&self.insns[at], &self.effects[at])
+    }
+
+    fn opaque(
+        &self,
+        at: usize,
+    ) -> bool {
+        contracted(&self.insns[at])
+    }
+
+    fn insn(
+        &self,
+        at: usize,
+    ) -> Option<Arc<Insn>> {
+        self.insns[at].what.is_some().then(|| Arc::clone(&self.insns[at]))
+    }
+
+    fn operands(
+        &self,
+        insn: &Arc<Insn>,
+    ) -> Vec<Operand<(Place, i64), RegId>> {
+        let Some(what) = &insn.what else {
+            return Vec::new();
+        };
+        self.machine
+            .registers(what)
+            .into_iter()
+            .map(|(place, reg, width)| Operand {
+                place: (place, width),
+                reg,
+                kind: if matches!(place, Place::Dest(_)) { Kind::Write } else { Kind::Read },
+            })
+            .collect()
+    }
+
+    fn units(
+        &self,
+        reg: RegId,
+    ) -> Option<Mask> {
+        self.machine.register_mask(reg)
+    }
+
+    fn register_for(
+        &self,
+        mask: Mask,
+    ) -> Option<RegId> {
+        self.machine.register_for_mask(mask)
+    }
+
+    /// DEVIATE 1 (see the module): the check is `select::priced_in` plus the
+    /// decoded effects.
+    fn renamed(
+        &self,
+        insn: &Arc<Insn>,
+        places: &[(Place, i64)],
+        from: RegId,
+        to: RegId,
+        side: Side,
+    ) -> Option<Arc<Insn>> {
+        let machine = self.machine;
+        let what = insn.what.as_ref()?;
+        let width = places.first().map_or(0, |(_, width)| *width);
+        if side == Side::Read && width != 0 && machine.regs.width_of(to) != Some(width) {
+            return None;
+        }
+        let proposed = places.iter().fold(what.clone(), |current, (place, _)| machine.renamed(&current, *place, to));
+        let lanes = (&_lanes(machine.regs, from), &_lanes(machine.regs, to));
+        let same = match side {
+            Side::Read => machine.same_but(what, &proposed, lanes, false),
+            Side::Write => machine.same_but(what, &proposed, lanes, true),
+            Side::Both => machine.same_renamed(what, &proposed, lanes),
+        };
+        same.then(|| Arc::new(Insn { what: Some(proposed), ..(**insn).clone() }))
+    }
+
+    /// The read names the value the copy read, not the one it defined.
+    fn forwarded(
+        &self,
+        insn: &mut Arc<Insn>,
+        copy: usize,
+    ) {
+        let one = &self.insns[copy];
+        if let (&[defined], &[read]) = (one.defines.as_slice(), one.uses.as_slice()) {
+            Arc::make_mut(insn).uses.iter_mut().filter(|value| **value == defined).for_each(|value| *value = read);
+        }
+    }
+
+    fn put(
+        &mut self,
+        at: usize,
+        insn: Arc<Insn>,
+    ) {
+        self.effects[at] = liveness::effect(self.machine.regs, self.machine.bits, &insn);
+        self.insns[at] = insn;
+    }
+
+    /// An anchor with no effect and no copy, as in `machinedce`.
+    fn erase(
+        &mut self,
+        at: usize,
+    ) {
+        self.insns[at] = lir::anchor(Arc::clone(&self.insns[at]));
+        self.effects[at] = liveness::effect(self.machine.regs, self.machine.bits, &self.insns[at]);
+    }
+
+    fn live_before(
+        &self,
+        at: usize,
+        live: &Lanes,
+    ) -> Lanes {
+        self.effects[at].as_ref().map_or(self.machine.universe, |effect| effect.live_before(live))
+    }
+
+    fn live_has(
+        &self,
+        live: &Lanes,
+        mask: Mask,
+    ) -> bool {
+        self.machine.lanes_of(mask).iter().any(|lane| live.contains(lane))
+    }
+
+    fn live_units(
+        &self,
+        live: &Lanes,
+    ) -> Mask {
+        self.machine.mask(live)
+    }
+
+    fn live_moved(
+        &self,
+        live: &Lanes,
+        from: Mask,
+        to: Mask,
+    ) -> Lanes {
+        live.minus(&self.machine.lanes_of(from)).or(&self.machine.lanes_of(to))
     }
 }
 
@@ -1330,10 +678,10 @@ pub fn propagated(body: &LirBody) -> LirBody {
             }
             WALKS.with(|walks| walks.set(walks.get() + 1));
             let live_out = dead.get(&block.at).map_or(universe, |dead| universe.minus(dead));
-            let mut walk = Walk::new(&machine, block, copies);
-            walk.backward(live_out);
-            walk.forward(&live_out);
-            if walk.changed { block.with_insns(walk.insns) } else { block.clone() }
+            let insns: Vec<Arc<Insn>> = block.insns.iter().cloned().collect();
+            let effects = insns.iter().map(|one| liveness::effect(machine.regs, machine.bits, one)).collect();
+            let mut walked = X86Block { machine: &machine, insns, effects };
+            if mcp::propagate(&mut walked, copies, live_out) { block.with_insns(walked.insns) } else { block.clone() }
         })
         .collect();
     body.with_blocks(blocks)
