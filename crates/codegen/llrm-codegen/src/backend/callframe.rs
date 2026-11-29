@@ -615,7 +615,13 @@ impl CallFrameOpt {
         }
         let dynamic = self.has_var_sized || self.allocates_dynamically(body);
         let phase = self.call_phase(&contexts, dynamic);
-        if !self.is_profitable(&contexts, dynamic, phase) {
+        let mode = llrm_support::env_var("LLRM_EXP_CFO");
+        let profitable = match mode.as_ref().and_then(|one| one.to_str()) {
+            Some("a") => self.is_profitable(&contexts, dynamic, 0),
+            Some("c") => self.is_profitable_in_bytes(&contexts, dynamic, phase),
+            _ => self.is_profitable(&contexts, dynamic, phase),
+        };
+        if !profitable {
             return body.clone();
         }
         let mut out = body.clone();
@@ -737,6 +743,87 @@ impl CallFrameOpt {
             }
         }
         advantage >= 0
+    }
+
+    /// EXPERIMENT (c): `isProfitable` with the encoded bytes of each form in
+    /// place of its ~3-byte estimates.
+    fn is_profitable_in_bytes(
+        &self,
+        contexts: &[CallContext],
+        has_var_sized: bool,
+        phase: i64,
+    ) -> bool {
+        if has_var_sized {
+            return true;
+        }
+        let stack = |value: i64, op: &str| Semantics {
+            name: Some(op.into()),
+            dests: vec![Loc::Reg(llrm_lir::Reg { register: self.stack, width: self.slot as u32 })],
+            sources: vec![
+                Loc::Reg(llrm_lir::Reg { register: self.stack, width: self.slot as u32 }),
+                Loc::Imm(llrm_lir::Imm { value, width: self.slot as u32, address: None }),
+            ],
+            ..Semantics::new(Operation::Binary)
+        };
+        let mut advantage: i64 = 0;
+        for context in contexts {
+            if context.no_stack_params {
+                continue;
+            }
+            let dist = context.expected_dist.max(self.slot);
+            let (Some(sub), Some(add)) = (self.encoded(&stack(dist, "sub")), self.encoded(&stack(dist, "add"))) else {
+                return self.is_profitable(contexts, has_var_sized, phase);
+            };
+            if !context.use_push {
+                advantage -= sub + add;
+                continue;
+            }
+            advantage -= add;
+            if (phase + context.expected_dist) % self.align != 0 {
+                advantage -= sub;
+            }
+            for store in context.stores.iter().flatten() {
+                let what = store.what.as_ref().expect("semantics");
+                let source = match (what.op, what.sources.as_slice()) {
+                    (Operation::Binary, [_, Loc::Imm(imm)]) | (Operation::Move, [Loc::Imm(imm)]) => Loc::Imm(imm.clone()),
+                    (Operation::Move, [Loc::Held(held)]) => Loc::Held(*held),
+                    _ => return self.is_profitable(contexts, has_var_sized, phase),
+                };
+                let push = Semantics { name: Some("push".into()), sources: vec![source], ..Semantics::new(Operation::Push) };
+                let (Some(stored), Some(pushed)) = (self.encoded(what), self.encoded(&push)) else {
+                    return self.is_profitable(contexts, has_var_sized, phase);
+                };
+                advantage += stored - pushed;
+            }
+        }
+        advantage >= 0
+    }
+
+    /// The bytes the target encodes `what` in, every value in a stand-in
+    /// register of its width.
+    fn encoded(
+        &self,
+        what: &Semantics,
+    ) -> Option<i64> {
+        let bits = (self.slot * 8) as u32;
+        if bits != 32 {
+            return None;
+        }
+        let mut held = crate::support::hash::IndexMap::default();
+        for loc in what.dests.iter().chain(&what.sources) {
+            match loc {
+                Loc::Held(one) => {
+                    held.insert(one.value, RegId::EAX);
+                }
+                Loc::Mem(cell) => {
+                    for one in cell.base.iter().chain(&cell.index) {
+                        held.insert(one.value, RegId::ECX);
+                    }
+                }
+                _ => {}
+            }
+        }
+        crate::backend::select::emit_in(bits, what, 0, None, false, false, Some(&held)).map(|one| one.code.len() as i64)
     }
 
     // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86CallFrameOptimization.cpp#L282
