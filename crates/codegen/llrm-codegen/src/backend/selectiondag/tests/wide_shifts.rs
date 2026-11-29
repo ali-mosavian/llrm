@@ -122,6 +122,7 @@ fn shl_parts_is_a_funnel_shift_a_shift_and_a_cmov_on_bit_five() {
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,

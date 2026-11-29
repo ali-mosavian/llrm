@@ -519,7 +519,12 @@ impl<'a> InlineSpiller<'a> {
                             || what.op == Operation::Move && !def.uses.iter().any(|read| written.contains(read)));
                     ok.then(|| {
                         let mut folded = (**one).clone();
-                        folded.what = Some(Semantics { dests: vec![Loc::Held(*dest)], ..what.clone() });
+                        // A zero idiom's sources name its result: renamed with
+                        // it.
+                        folded.what = Some(Semantics {
+                            dests: vec![Loc::Held(*dest)],
+                            ..super::remat::remade(&what, dest.value)
+                        });
                         folded.uses = def.uses.clone();
                         folded.symbol = def.symbol;
                         Arc::new(folded)
@@ -2517,6 +2522,59 @@ mod tests {
         let after = lis.block_insns(0);
         assert!(after.iter().all(|one| one.copy_of().is_none()), "the snippet copy is gone: {after:?}");
         assert!(after.iter().all(|one| !one.uses.contains(&3) && !one.defines.contains(&3)), "no %3 left: {after:?}");
+    }
+
+    /// A copy of a spilled zero idiom (`xorps v, v`) takes the idiom in place,
+    /// and kept its sources naming the spilled value: the folded copy read a
+    /// value with no register, and the rewriter refused
+    /// (float_offset_select_branch x86_64 -O1, "value#26 has no register").
+    #[test]
+    fn test_a_copy_of_a_spilled_zero_idiom_reads_no_spilled_value() {
+        let zero = |value| Loc::Held(Held { value, width: 4, offset: 0 });
+        let global = Loc::Mem(Mem::new(Some(Addr::new(Space::Segment, 0)), 4));
+        let insns = vec![
+            x87(0, Operation::Binary, "xorps", vec![zero(2)], vec![zero(2), zero(2)], vec![2], vec![]),
+            x87(1, Operation::Move, "mov", vec![zero(3)], vec![zero(2)], vec![3], vec![2]),
+            x87(2, Operation::Move, "mov", vec![global], vec![zero(3)], vec![], vec![3]),
+        ];
+        let body =
+            LirBody::new("zero", 0, vec![LirBlock::new(0, insns).into()], IndexMap::default(), IndexMap::default());
+        let mut lis = LiveIntervals::new(&body);
+        for value in 2..=3 {
+            let li = lis.compute_virt_reg_interval(value);
+            lis.insert_interval(li);
+        }
+        let mut matrix = LiveRegMatrix::new(RegisterInfo::new(Regs(&llrm_x86_m16::REGISTER_INFO)), Box::new(NoFixed));
+        let mut frame = Frame::new(0);
+        let classes = RegisterClasses::m16();
+        let tii = super::super::tii::X86InstrInfo {
+            bits: 16,
+            classes: &classes,
+            basic_semantics: false,
+            address_reference_milliweight: 3000,
+            fold_spill: None,
+        };
+        let tables = Rc::new(Tables::default());
+        tables.remat.borrow_mut().insert(2);
+        for value in 2..=3 {
+            tables.orders.borrow_mut().insert(value, vec![RegId::XMM0]);
+            tables.widths.borrow_mut().insert(value, 4);
+        }
+        let order_of = |_: u32| Vec::new();
+        let mut spiller = InlineSpiller::new(&mut frame, &tii, Regs(&llrm_x86_m16::REGISTER_INFO), &order_of, tables);
+        let (env, original) = (Env, Default::default());
+        let mut vrai = VirtRegAuxInfo::new(&env, &original);
+        let (mut shrunk, mut made) = (Vec::new(), Vec::new());
+        let ctx = SpillContext { lis: &mut lis, matrix: &mut matrix, vrai: &mut vrai, shrunk: &mut shrunk };
+        spiller.spill(ctx, 2, &mut made);
+        let after = lis.block_insns(0);
+        let names_two = |one: &Insn| {
+            one.what.as_ref().is_some_and(|what| {
+                what.sources.iter().chain(&what.dests).any(|loc| matches!(loc, Loc::Held(held) if held.value == 2))
+            })
+        };
+        assert!(after.iter().any(|one| one.defines == [3]), "premise: %3 is still made: {after:?}");
+        assert!(!after.iter().any(|one| names_two(one)), "no instruction names the spilled %2: {after:?}");
     }
 
     /// A spilled `float` took a ten-byte slot (the register's width) while

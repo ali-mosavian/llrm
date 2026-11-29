@@ -2300,6 +2300,11 @@ pub trait Tti {
         true
     }
 
+    /// `Tuning::call_frames_in_bytes`.
+    fn call_frames_in_bytes(&self) -> bool {
+        false
+    }
+
     /// `Tuning::pops_arguments_cold_only_at_size`.
     fn pops_arguments_cold_only_at_size(&self) -> bool {
         false
