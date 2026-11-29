@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """QB_TREE=<QB checkout> qbbars.py ARCH LEVEL DIST (ARCH: m64 m32 arm64 m68k-68000 m68k-68020): per-module bytes (code = every executable section, and whole = code+.rodata*+.data*) of every module the QB product build compiles, ours (DIST/llrm-cc) vs gcc-15 vs the pin's clang (m68k: gcc only).
 The module set and each module's own -D/-I/-isystem are read from `make -n -B $QB_MAKE_TARGET` (default build/hostperf/basic, the perf build: no EXEC_COUNT) in QB_TREE; the shared external flags, -march=i486 at m32 and the level are appended for all three."""
-import sys,os,re,shlex,subprocess,tempfile,shutil
+import sys,os,subprocess,tempfile,shutil
 from concurrent.futures import ThreadPoolExecutor
 A,L,D=sys.argv[1:4]; T=os.environ['QB_TREE']; b=os.environ.get('QB_SCRATCH',tempfile.gettempdir())
 sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'..'))
 import qbrow
+import qbmodules
 import stamp
 from external_flags import flags as bar_flags, gcc_float  # the one flag set every external bar is built with
 # One row per arch. cc: -m/-march words every column gets; gcc: the baseline compiler (gcc 15.2; the distro's plain `gcc` is 13.4);
@@ -36,13 +37,9 @@ BASE=[f'-{L}',*R['cc'],*R['extra'],'-fno-unwind-tables','-w']
 CF=['-std=c23',*BASE,*bar_flags(R['family'],R['reloc'])]
 GCC_CF=[f"-std={R['std']}",'-D__cdecl=',*R['gcc_cc'],*BASE,*bar_flags(R['family'],R['reloc'],gcc_major())]
 def product_modules():
-    """(source, its own -D/-I/-isystem tokens) of every compile in the product's build, from `make -n -B`."""
-    made=subprocess.run(['make','-n','-B',os.environ.get('QB_MAKE_TARGET','build/hostperf/basic')],cwd=T,capture_output=True,text=True).stdout
+    """(source, its own -D/-I/-isystem tokens) of every compile in the product's build."""
     mods=[]
-    for line in made.splitlines():
-        try: toks=shlex.split(line)
-        except ValueError: continue
-        if '-c' not in toks[:-1]: continue
+    for toks in qbmodules.compiles(T,os.environ.get('QB_MAKE_TARGET','build/hostperf/basic')):
         keep,i=[],1
         while i<len(toks):
             if toks[i] in ('-isystem','-I') and i+1<len(toks): keep+=toks[i:i+2]; i+=2; continue
@@ -59,14 +56,7 @@ BARS=('gcc','clang') if CLANG else ('gcc',)
 def sizes(o,prefixes):
     r=subprocess.run(['size','-A',o],capture_output=True,text=True).stdout
     return sum(int(l.split()[1]) for l in r.splitlines() if l.split() and any(l.split()[0]==p or l.split()[0].startswith(p+'.') for p in prefixes))
-def executable(o):
-    """Bytes of every section the object marks executable (SHF_EXECINSTR): .text, .text.* (unlikely, startup, hot, exit), .init, .fini and any named one, the same on every side. A name prefix misses a section a compiler puts code in under another name."""
-    r=subprocess.run(['readelf','-SW',o],capture_output=True,text=True).stdout
-    total=0
-    for l in r.splitlines():
-        m=re.match(r'\s*\[\s*\d+\]\s+(\S+)\s+\S+\s+\S+\s+\S+\s+([0-9a-f]+)\s+\S+\s+(\S*)',l)
-        if m and 'X' in m.group(3): total+=int(m.group(2),16)
-    return total
+executable=qbmodules.executable
 def text(o): return executable(o)
 def whole(o):
     """The executable sections plus the tables in .rodata*/.data* (no .bss): ours puts jump tables in .data, gcc and clang in .rodata, so code alone mis-ranks."""

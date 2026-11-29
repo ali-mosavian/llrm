@@ -1,7 +1,8 @@
 """A module with an empty .text is a measured 0, not a missing bar (qbbars once dropped it: 78 of 79 counted)."""
 import re, subprocess, tempfile, os, shutil
 src = open(os.path.join(os.path.dirname(__file__), 'qbbars.py')).read()
-ns = {'subprocess': subprocess, 're': re}
+import sys; sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..')); import qbmodules
+ns = {'subprocess': subprocess, 're': re, 'qbmodules': qbmodules}
 exec(re.search(r'def sizes\(o,prefixes\):.*?\n(?=def one)', src, re.S).group(0), ns)
 
 def obj(code):
