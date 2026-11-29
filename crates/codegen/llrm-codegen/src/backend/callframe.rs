@@ -618,7 +618,7 @@ impl CallFrameOpt {
         let mode = llrm_support::env_var("LLRM_EXP_CFO");
         let profitable = match mode.as_ref().and_then(|one| one.to_str()) {
             Some("a") => self.is_profitable(&contexts, dynamic, 0),
-            Some("c") => self.is_profitable_in_bytes(&contexts, dynamic, phase),
+            Some("c") => self.is_profitable_in_bytes(body, &contexts, dynamic, phase),
             _ => self.is_profitable(&contexts, dynamic, phase),
         };
         if !profitable {
@@ -749,6 +749,7 @@ impl CallFrameOpt {
     /// place of its ~3-byte estimates.
     fn is_profitable_in_bytes(
         &self,
+        body: &LirBody,
         contexts: &[CallContext],
         has_var_sized: bool,
         phase: i64,
@@ -789,11 +790,25 @@ impl CallFrameOpt {
                     (Operation::Move, [Loc::Held(held)]) => Loc::Held(*held),
                     _ => return self.is_profitable(contexts, has_var_sized, phase),
                 };
-                let push = Semantics { name: Some("push".into()), sources: vec![source], ..Semantics::new(Operation::Push) };
-                let (Some(stored), Some(pushed)) = (self.encoded(what), self.encoded(&push)) else {
+                let push_of =
+                    |source: Loc| Semantics { name: Some("push".into()), sources: vec![source], ..Semantics::new(Operation::Push) };
+                // A once-read load of the argument folds into `push [m]`: its
+                // `mov` goes too.
+                let insns: Vec<Arc<Insn>> = body.blocks[context.block].insns.iter().cloned().collect();
+                let folded = match &source {
+                    Loc::Held(held) if !self.slow_two_mem_ops => self
+                        .can_fold_into_reg_push(body, &insns, &context.setup, held.value)
+                        .and_then(|at| insns[at].what.clone()),
+                    _ => None,
+                };
+                let (push, load) = match &folded {
+                    Some(load) => (push_of(load.sources[0].clone()), self.encoded(load)),
+                    None => (push_of(source), Some(0)),
+                };
+                let (Some(stored), Some(pushed), Some(load)) = (self.encoded(what), self.encoded(&push), load) else {
                     return self.is_profitable(contexts, has_var_sized, phase);
                 };
-                advantage += stored - pushed;
+                advantage += stored + load - pushed;
             }
         }
         advantage >= 0
