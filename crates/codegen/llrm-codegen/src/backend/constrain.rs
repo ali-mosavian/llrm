@@ -2001,7 +2001,7 @@ impl crate::model::passes::LIRTransform for FixedCopies {
         for (value, register) in &body.pins {
             given.entry(*value).or_insert(*register);
         }
-        let floor = body.pins.keys().copied().max().map_or(0, |one| one + 1);
+        let floor = given.keys().copied().max().map_or(0, |one| one + 1);
         let (uses, mut confined) = regclass::confining(&body, &self.segments, &self.classes);
         let mut body = match distinct_classes_given(&body, floor, &uses) {
             Some(peeled) => {
@@ -2010,7 +2010,7 @@ impl crate::model::passes::LIRTransform for FixedCopies {
             }
             None => body,
         };
-        if let Some(rewritten) = regclass::explicit_selectors_given(&body, Some(&body.pins), &self.segments, &confined) {
+        if let Some(rewritten) = regclass::explicit_selectors_given(&body, Some(&given), &self.segments, &confined) {
             confined = regclass::classes(&rewritten, &BTreeSet::new(), &self.segments, &self.classes);
             body = rewritten;
         }
@@ -2018,11 +2018,7 @@ impl crate::model::passes::LIRTransform for FixedCopies {
         if let Some(value) = undelivered {
             return Err(format!("value#{value} is pinned outside its register class and has no defining occurrence to split"));
         }
-        // As instruction selection: a fixed operand gets its copy whatever
-        // register the allocator is later given for the value.
-        let own: IndexMap<u32, RegId> =
-            body.pins.iter().filter(|(value, _register)| given.contains_key(*value)).map(|(v, r)| (*v, *r)).collect();
-        let (mut made, fixed) = constrained(&body, Some(&own), &self.classes, self.size);
+        let (mut made, fixed) = constrained(&body, Some(&given), &self.classes, self.size);
         if let Some(value) = fixed.iter().find(|(value, register)| given.get(*value).is_some_and(|had| had != *register)) {
             return Err(format!("value#{} is pinned and required in different registers", value.0));
         }
