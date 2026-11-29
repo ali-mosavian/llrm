@@ -2435,3 +2435,12 @@ def test_only_a_merge_the_runner_made_is_logged_by_hand(tmp_path):
     assert "no vouch line" in unvouched and "#10907" not in log.read_text(), unvouched
     none = SimpleNamespace(returncode=0, stdout="[]", stderr="")
     assert "not logged" in ps.log_verified_landing("deadbeef", lambda *a, **k: none, log, logs, vouched)
+
+
+def test_a_hold_is_read_from_land_tmp_not_the_tree(tmp_path, monkeypatch):
+    """waits.txt and priority.txt are runtime state: the tracked copies took local edits in the runner's worktree, and a landed change to them broke its tooling checkout."""
+    monkeypatch.delenv("WAITS", raising=False)
+    monkeypatch.setenv("LAND_TMP", str(tmp_path))
+    (tmp_path / "waits.txt").write_text("11030 # owner waits\n")
+    assert ps.waiting("11030") and not ps.waiting("11031")
+    assert not (ps.ROOT / "tools/landing/waits.txt").exists() and not (ps.ROOT / "tools/landing/priority.txt").exists()

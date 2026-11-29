@@ -840,8 +840,8 @@ def held_at(number: str, head: str, path: Path | None = None) -> bool:
 
 def waiting(number: str, path: str | None = None) -> bool:
     """Whether `number` is in waits.txt (an owner's hold) now: read from the file at every call, not once at the batch's start. The queue is built from it before a batch, and a PR
-    held while the batch ran landed anyway (#4057, 2026-10-23). `WAITS` is the live file of the queue runner; the batch's checkout has the committed one."""
-    live = Path(path or os.environ.get("WAITS") or ROOT / "tools/landing/waits.txt")
+    held while the batch ran landed anyway (#4057, 2026-10-23). `WAITS`, else `$LAND_TMP/waits.txt`: runtime state, never in the tree."""
+    live = Path(path or os.environ.get("WAITS") or Path(os.environ.get("LAND_TMP") or "/tmp/landing") / "waits.txt")
     try:
         text = live.read_text()
     except OSError:
