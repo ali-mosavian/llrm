@@ -41,8 +41,7 @@ fn a_negated_shifted_bit_is_a_bit_test_and_sbb() {
     let tli = TargetLowering::x86_32(Features::default(), MVT::I32);
     let mut hooks = X86Lowering {
         multiply_early_out: None,
-        stack_pointer: llrm_lir::registers::RegId::ESP,
-        red_zone: false,
+        locked_stack_op: Default::default(),
         imul_if_smaller: false,
         hot_chains: false,
         share_products: false,

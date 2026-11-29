@@ -15,8 +15,7 @@ fn legalized(
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
-            stack_pointer: llrm_lir::registers::RegId::ESP,
-            red_zone: false,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,
@@ -88,8 +87,7 @@ fn equal_constants_share_a_pool_entry() {
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
-            stack_pointer: llrm_lir::registers::RegId::ESP,
-            red_zone: false,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,
@@ -126,8 +124,7 @@ fn a_target_that_takes_every_float_constant_keeps_it() {
             &tli,
             &mut X86Lowering {
                 multiply_early_out: None,
-                stack_pointer: llrm_lir::registers::RegId::ESP,
-                red_zone: false,
+                locked_stack_op: Default::default(),
                 imul_if_smaller: false,
                 hot_chains: false,
                 share_products: false,

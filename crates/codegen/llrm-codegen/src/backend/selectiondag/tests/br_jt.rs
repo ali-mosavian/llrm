@@ -21,8 +21,7 @@ fn a_jump_table_branch_loads_the_entry_and_branches_to_it() {
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
-            stack_pointer: llrm_lir::registers::RegId::ESP,
-            red_zone: false,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,
@@ -74,8 +73,7 @@ fn an_i64_jump_table_branch_adds_the_sign_extended_offset_to_the_table() {
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
-            stack_pointer: llrm_lir::registers::RegId::ESP,
-            red_zone: false,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,

@@ -250,10 +250,18 @@ pub struct X86Lowering<'a> {
     /// early-out): `Some(flat)`, `flat` for the 32- and 64-bit address modes.
     /// DEVIATE SD444 ([`CombineHooks::multiply_high_magic_first`]).
     pub multiply_early_out: Option<bool>,
-    /// The stack pointer of `emitLockedStackOp`'s base: `rsp` at 64 bits,
-    /// else `esp` (m16 too, as the pin's `code16`).
+    /// What a seq_cst fence is lowered to.
+    pub locked_stack_op: LockedStackOp,
+}
+
+/// `emitLockedStackOp`'s `lock or dword [sp + disp], 0`.
+#[derive(Clone, Copy, Default)]
+pub struct LockedStackOp {
+    /// `X86::LOCK_OR32mi8`, by name from the target's table.
+    pub opcode: u16,
+    /// The base: `rsp` at 64 bits, else `esp` (m16 too, as the pin's `code16`).
     pub stack_pointer: llrm_lir::registers::RegId,
-    /// `has128ByteRedZone`.
+    /// `has128ByteRedZone`: `disp` is -64.
     pub red_zone: bool,
 }
 
@@ -962,7 +970,7 @@ impl Hooks for X86Lowering<'_> {
                 lower_atomic_arith(dag, node)
             }
             ISD::AtomicCmpSwapWithSuccess => lower_cmp_swap(dag, node),
-            ISD::AtomicFence => Some(lower_atomic_fence(dag, node, self.stack_pointer, self.red_zone)),
+            ISD::AtomicFence => Some(lower_atomic_fence(dag, node, self.locked_stack_op)),
             ISD::SSubSat => Some(lower_ssubsat(dag, node)),
             ISD::FShl | ISD::FShr => lower_funnel_shift(dag, node),
             ISD::FNeg | ISD::FAbs => lower_fabs_or_fneg(dag, node),
@@ -1453,13 +1461,6 @@ fn lower_atomic_arith(
     Some(dag.get_mem_intrinsic_node(locked, &[EVT::I32, EVT::OTHER], &[chain, ptr, rhs], info))
 }
 
-/// `LowerCMP_SWAP`: the expected value into the accumulator, the `lock cmpxchg`
-/// on the cell, the accumulator read back as the old value and `COND_E` of the
-/// flags as the success.
-/// The pin's `X86::LOCK_OR32mi8` (`OR32mi8Locked`), the same in every x86
-/// table.
-pub(crate) const LOCK_OR32MI8: u16 = 2235;
-
 /// `LowerATOMIC_FENCE`: only a system-scope seq_cst fence needs an
 /// instruction. The pin's `MFENCE` needs SSE2 and a 32-bit target
 /// (`avoidMFence` is `is64Bit`), which no llrm x86 target is, so it is
@@ -1468,8 +1469,7 @@ pub(crate) const LOCK_OR32MI8: u16 = 2235;
 pub(crate) fn lower_atomic_fence(
     dag: &mut SelectionDAG,
     node: SDValue,
-    stack_pointer: llrm_lir::registers::RegId,
-    red_zone: bool,
+    op: LockedStackOp,
 ) -> SDValue {
     const SEQ_CST: u128 = 7;
     let chain = dag.operand(node, 0);
@@ -1482,15 +1482,15 @@ pub(crate) fn lower_atomic_fence(
     if constant(dag, ordering) != SEQ_CST || constant(dag, system) == 0 {
         return dag.get_membarrier(chain);
     }
-    let pointer = if stack_pointer == llrm_lir::registers::RegId::RSP { EVT::I64 } else { EVT::I32 };
-    let base = dag.get_phys_register(pointer, stack_pointer);
+    let pointer = if op.stack_pointer == llrm_lir::registers::RegId::RSP { EVT::I64 } else { EVT::I32 };
+    let base = dag.get_phys_register(pointer, op.stack_pointer);
     let scale = dag.get_constant_with(1, EVT::I8, true, false);
     let index = dag.get_register(pointer, 0);
-    let disp = dag.get_constant_with(if red_zone { (-64i32) as u32 as u128 } else { 0 }, EVT::I32, true, false);
+    let disp = dag.get_constant_with(if op.red_zone { (-64i32) as u32 as u128 } else { 0 }, EVT::I32, true, false);
     let segment = dag.get_register(EVT::I16, 0);
     let zero = dag.get_constant_with(0, EVT::I32, true, false);
     let locked = dag.intern(
-        ISD::Machine(u32::from(LOCK_OR32MI8)),
+        ISD::Machine(u32::from(op.opcode)),
         &[EVT::I32, EVT::OTHER],
         &[base, scale, index, disp, segment, zero, chain],
         SDNodeFlags::default(),
@@ -1499,6 +1499,9 @@ pub(crate) fn lower_atomic_fence(
     SDValue { node: locked.node, res: 1 }
 }
 
+/// `LowerCMP_SWAP`: the expected value into the accumulator, the `lock cmpxchg`
+/// on the cell, the accumulator read back as the old value and `COND_E` of the
+/// flags as the success.
 fn lower_cmp_swap(
     dag: &mut SelectionDAG,
     node: SDValue,

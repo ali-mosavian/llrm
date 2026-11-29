@@ -78,8 +78,7 @@ fn selected(text: &str) -> BTreeMap<String, Result<Counts, String>> {
                 &tli,
                 &mut X86Lowering {
                     multiply_early_out: None,
-                    stack_pointer: llrm_lir::registers::RegId::ESP,
-                    red_zone: false,
+                    locked_stack_op: Default::default(),
                     imul_if_smaller: false,
                     hot_chains: false,
                     share_products: false,

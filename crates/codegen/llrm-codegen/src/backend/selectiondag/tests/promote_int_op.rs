@@ -61,8 +61,7 @@ fn promoted(
     let before: Vec<u32> = pairs().map(|pair| eval(&dag, root, pair)).collect();
     let mut hooks = X86Lowering {
         multiply_early_out: None,
-        stack_pointer: llrm_lir::registers::RegId::ESP,
-        red_zone: false,
+        locked_stack_op: Default::default(),
         imul_if_smaller: false,
         hot_chains: false,
         share_products: false,
@@ -127,8 +126,7 @@ fn only_words_and_byte_multiplies_are_promoted_and_not_at_m16() {
     dag.set_root(add);
     let mut hooks = X86Lowering {
         multiply_early_out: None,
-        stack_pointer: llrm_lir::registers::RegId::ESP,
-        red_zone: false,
+        locked_stack_op: Default::default(),
         imul_if_smaller: false,
         hot_chains: false,
         share_products: false,

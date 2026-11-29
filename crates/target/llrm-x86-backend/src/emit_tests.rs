@@ -500,7 +500,15 @@ fn the_seq_cst_fence_is_a_load_and_a_store_of_any_memory() {
     let mut dag = SelectionDAG::new(DagConfig::default());
     let entry = dag.entry_node();
     let fence = dag.get_atomic_fence(entry, 7, false);
-    let root = crate::x86_lowering::lower_atomic_fence(&mut dag, fence, RegId::ESP, false);
+    let root = crate::x86_lowering::lower_atomic_fence(
+        &mut dag,
+        fence,
+        crate::x86_lowering::LockedStackOp {
+            opcode: opcode("LOCK_OR32mi8") as u16,
+            stack_pointer: RegId::ESP,
+            red_zone: false,
+        },
+    );
     context(|ctx| {
         let units = schedule(&mut dag, root, &Info);
         let blocks = emit(&dag, &units, ctx).expect("emits").blocks;

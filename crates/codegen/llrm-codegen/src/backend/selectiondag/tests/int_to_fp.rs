@@ -25,8 +25,7 @@ fn legalized(
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
-            stack_pointer: llrm_lir::registers::RegId::ESP,
-            red_zone: false,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,
@@ -103,8 +102,7 @@ fn an_unsigned_i64_adds_the_fudge_when_the_sign_was_set() {
     dag.set_root(converted);
     let mut hooks = X86Lowering {
         multiply_early_out: None,
-        stack_pointer: llrm_lir::registers::RegId::ESP,
-        red_zone: false,
+        locked_stack_op: Default::default(),
         imul_if_smaller: false,
         hot_chains: false,
         share_products: false,

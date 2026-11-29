@@ -32,8 +32,7 @@ fn after_store_and_end(
     dag.set_root(end);
     let mut hooks = X86Lowering {
         multiply_early_out: None,
-        stack_pointer: llrm_lir::registers::RegId::ESP,
-        red_zone: false,
+        locked_stack_op: Default::default(),
         imul_if_smaller: false,
         hot_chains: false,
         share_products: false,
