@@ -48,16 +48,29 @@ def _stamp(*names: str) -> str:
     return "|".join(parts)
 
 
-def _tree() -> str:
-    """The runtime's sources, headers and start-up files, by content."""
+def runtime_roots(target: str) -> tuple[Path, ...]:
+    """Every directory `target`'s runtime build reads: the QB runtime, the target's OS layer and C runtime, and the headers
+    llrm-cc's rows include."""
+    return (RUNTIME, Path(dosbatch.os_layer(target, "directory", "c")), dosbatch.ROOT / "runtime" / "c" / target, dosbatch.ROOT / "toolchain" / "clang")
+
+
+def _tree(target: str) -> str:
+    """`target`'s runtime sources, headers and start-up files, by content."""
     import hashlib
 
     digest = hashlib.sha256()
-    for directory in (RUNTIME, SHARED, dosbatch.ROOT / "runtime" / "c" / TARGET):
+    for directory in runtime_roots(target):
         for path in sorted(directory.rglob("*")):
             if path.is_file() and path.suffix in (".c", ".h", ".asm", ".inc", ".toml"):
-                digest.update(str(path.relative_to(dosbatch.ROOT)).encode() + path.read_bytes())
+                digest.update(str(path.relative_to(directory.parent)).encode() + path.read_bytes())
     return digest.hexdigest()
+
+
+def runtime_inputs(target: str, *tools: str) -> tuple[str, str]:
+    """(sources, tools) of `target`'s runtime objects.  llrm-cc runs the llc beside it, so a backend rebuilt alone is a
+    new compiler."""
+    backends = sorted(path.name for path in dosbatch.BIN.glob("llrm*-llc"))
+    return _tree(target), _stamp(dosbatch.c_frontend(), *backends, *tools) + "|" + dosbatch.clang_identity()
 
 
 def cached(key: str, obj: Path, produce) -> None:
@@ -134,7 +147,7 @@ def build(work: Path) -> dict[str, Path]:
     include = dosbatch.c_include(TARGET, work)
     made: dict[str, Path] = {}
     failures = []
-    tree, tools = _tree(), _stamp(dosbatch.c_frontend(), "jwasm", "jwlink") + "|" + dosbatch.clang_identity()
+    tree, tools = runtime_inputs(TARGET, "jwasm", "jwlink")
     for source in runtime_sources(list(RUNTIME.glob("*.c")), qbruntime.platform_sources_of(PLATFORM)):
         if source.name == "start.asm":
             continue
