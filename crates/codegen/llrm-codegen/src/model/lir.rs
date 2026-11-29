@@ -549,6 +549,15 @@ pub fn merged_line(
 }
 
 impl Insn {
+    /// Whether the target declares that it writes memory (`mayStore`): a
+    /// target whose store names its cell as a source (arm64's `STR`) says so
+    /// only here, and a writeback store also defines its new base.
+    pub fn declares_store(&self) -> bool {
+        self.declared.as_ref().is_some_and(|(_, writes)| {
+            !writes.and(&crate::backend::lanes::Lanes::flags(crate::backend::lanes::Lanes::MEMORY)).is_empty()
+        })
+    }
+
     /// A copy that says `what` instead: the instruction's own semantics are
     /// not cloned to be replaced. Listing every field makes a new one fail to
     /// compile here until it is carried over.

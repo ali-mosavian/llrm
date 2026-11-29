@@ -172,7 +172,7 @@ fn safe_to_move(
     saw_store: &mut bool,
 ) -> bool {
     let Some(what) = &one.what else { return false };
-    let writes_memory = what.dests.iter().any(|place| matches!(place, Loc::Mem(_)));
+    let writes_memory = what.dests.iter().any(|place| matches!(place, Loc::Mem(_))) || one.declares_store();
     // `lea` names a cell and reads none: the pin's LEA32r is not `mayLoad`.
     // Counted as a load it stayed above every branch (x_collatz: `lea
     // edi,[ecx+ecx*2]` run on each trip, the pin's sunk into the odd arm).
@@ -244,6 +244,7 @@ pub(crate) fn may_store(one: &Insn) -> bool {
     one.volatile()
         || one.call.is_some()
         || what.dests.iter().any(|place| matches!(place, Loc::Mem(_)))
+        || one.declares_store()
         || matches!(
             what.op,
             Operation::Call | Operation::Barrier | Operation::Escape | Operation::Fill | Operation::Copy
@@ -1354,6 +1355,28 @@ pub fn sunk_within_ranges(
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+
+    /// A store a target declares (arm64 names a `STR`'s cell as a source) is
+    /// not safe to move and is a store seen: a post-indexed `strb`, which also
+    /// defines its new base, read as a load and sank below a loop's exit
+    /// branch (QB `run_file`: the last byte of a file name never stored; all
+    /// 14 bench programs "File not found").
+    #[test]
+    fn test_a_declared_store_is_not_safe_to_move() {
+        use crate::model::ir::{Held, Mem, Semantics};
+        let what = Semantics {
+            name: Some("STRB.post".into()),
+            dests: vec![Loc::Held(Held { value: 4, width: 8, offset: 0 })],
+            sources: vec![Loc::Held(Held { value: 1, width: 4, offset: 0 }), Loc::Mem(Mem::new(None, 8))],
+            ..Semantics::new(Operation::Move)
+        };
+        let mut store = Insn::new(0, Some((0, 0)), Some(what), vec![4], vec![1]);
+        let memory = crate::backend::lanes::Lanes::flags(crate::backend::lanes::Lanes::MEMORY);
+        store.declared = Some((memory, memory));
+        let mut saw_store = false;
+        assert!(!safe_to_move(&store, false, &mut saw_store));
+        assert!(saw_store, "a store seen");
+    }
 
     use super::*;
     use crate::model::ir::{Held, Semantics};
