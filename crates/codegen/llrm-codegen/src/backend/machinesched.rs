@@ -1379,7 +1379,7 @@ pub fn scheduled(
             let mut regions = regions(&insns, regs, bits);
             // POC: a value pinned before allocation is its register: an
             // instruction that names one is a boundary, as a fixed register is.
-            if llrm_support::env_flag!("LLRM_FIXED_COPIES_EARLY") && !body.pins.is_empty() {
+            if !body.pins.is_empty() {
                 let pinned = |one: &Arc<Insn>| one.defines.iter().chain(&one.uses).any(|v| body.pins.contains_key(v));
                 regions = regions
                     .into_iter()

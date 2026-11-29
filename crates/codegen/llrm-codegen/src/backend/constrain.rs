@@ -1935,7 +1935,7 @@ impl crate::model::passes::LIRTransform for FixedCopies {
         &mut self,
         body: LirBody,
     ) -> Result<LirBody, String> {
-        if !llrm_support::env_flag!("LLRM_FIXED_COPIES_EARLY") || body.blocks.iter().any(|block| !block.phis.is_empty()) {
+        if body.blocks.iter().any(|block| !block.phis.is_empty()) {
             return Ok(body);
         }
         let (mut made, fixed) = constrained(&body, None, &self.classes, self.size);

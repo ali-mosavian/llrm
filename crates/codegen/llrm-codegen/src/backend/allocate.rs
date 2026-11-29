@@ -540,7 +540,7 @@ impl RegAlloc {
                 found.len() - crowded
             );
         }
-        if llrm_support::env_flag!("LLRM_FIXED_COPIES_EARLY") {
+        {
             for (value, register) in &body.pins {
                 self.pinned.entry(*value).or_insert(*register);
             }
@@ -587,12 +587,16 @@ impl RegAlloc {
             self.pinned.retain(|value, _register| !incompatible.contains(value));
         }
         let selectors: BTreeSet<RegId> = segments.selectors.iter().copied().collect();
-        self.pinned.retain(|value, register| !(regs.is_segment(*register) && confined.get(value) == Some(&selectors)));
+        // A selector pin the allocator may choose again; one a fixed operand
+        // placed (`FixedCopies`) stays.
+        self.pinned.retain(|value, register| {
+            body.pins.contains_key(value) || !(regs.is_segment(*register) && confined.get(value) == Some(&selectors))
+        });
         let (constrained_body, fixed) = constrain::constrained(&body, Some(&self.pinned), &self.classes, self.size);
         if std::env::var_os("LLRM_CNT_INRA").is_some() {
             let added = constrained_body.insns().len() as i64 - body.insns().len() as i64;
             let new_pins = fixed.keys().filter(|one| !self.pinned.contains_key(*one)).count();
-            eprintln!("INRA {} added {added} newpins {new_pins} early {}", body.name, llrm_support::env_flag!("LLRM_FIXED_COPIES_EARLY"));
+            eprintln!("INRA {} added {added} newpins {new_pins}", body.name);
             if std::env::var_os("LLRM_CNT_INRA_V").is_some() {
                 let before: std::collections::BTreeSet<u64> = body.insns().iter().map(|one| one.id()).collect();
                 for one in constrained_body.insns().iter().filter(|one| !before.contains(&one.id())) {
