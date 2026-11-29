@@ -22,6 +22,14 @@ RECORD_MERGE = ps.record_merge
 def _own_landed_log(tmp_path, monkeypatch):
     """No test writes the runner's landed.log; a fake `gh` that never names a merge commit stands for one that does."""
     monkeypatch.setattr(ps, "LANDED_LOG", tmp_path / "landed.log")
+    # nor any other runner state: inheriting the runner's LAND_TMP, a test wrote `{}` over head-failure-seen.json; others cached under ~/scratch/results
+    # and built in ~/.cache/llrm/warn-target. The toolchains stay where they are installed.
+    monkeypatch.setattr(ps, "HEAD_FAILURES", tmp_path / "headfail")
+    monkeypatch.setattr(ps, "PRECHECK_DIR", tmp_path / "precheck")
+    monkeypatch.setenv("LAND_TMP", str(tmp_path / "land"))
+    for name, default in (("RUSTUP_HOME", ".rustup"), ("CARGO_HOME", ".cargo")):
+        monkeypatch.setenv(name, os.environ.get(name) or str(Path.home() / default))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setattr(ps, "record_merge", lambda number, result, run=None, path=None, wait=0: "f" * 40)
 
 
@@ -2487,7 +2495,7 @@ def test_a_lib_red_the_head_shares_leaves_the_batch_checked_out(tmp_path, monkey
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "batch"], cwd=repo, check=True)
     merged = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
     monkeypatch.setattr(ps, "ROOT", repo)
-    monkeypatch.setattr(ps.git, "__defaults__", (repo,))
+    monkeypatch.setattr(ps.git, "__kwdefaults__", {"cwd": repo})
     monkeypatch.setattr(ps.clean_checkout, "__defaults__", (repo,))
     monkeypatch.setattr(ps, "BASE", "origin/release/next")
     monkeypatch.setenv("LAND_TMP", str(tmp_path / "land"))
@@ -2506,7 +2514,7 @@ def test_a_stage_after_an_excused_scanner_red_reads_the_batchs_files(tmp_path, m
     subprocess.run(["git", "add", "marker"], cwd=repo, check=True)
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "batch"], cwd=repo, check=True)
     monkeypatch.setattr(ps, "ROOT", repo)
-    monkeypatch.setattr(ps.git, "__defaults__", (repo,))
+    monkeypatch.setattr(ps.git, "__kwdefaults__", {"cwd": repo})
     monkeypatch.setattr(ps.clean_checkout, "__defaults__", (repo,))
     monkeypatch.setattr(ps, "BASE", "origin/release/next")
     monkeypatch.setattr(ps, "HEAD_FAILURES", tmp_path / "headfail")

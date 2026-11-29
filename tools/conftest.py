@@ -27,7 +27,8 @@ RUNNER_ENV = (
     "BUILDSLOT_LANDING",  # parity_squash runs the whole batch inside buildslot.landing(); its tool tests inherit it
 )
 
-for name in RUNNER_ENV:
+# and every key runner.env set (runner_env_load lists them in RUNNER_ENV_KEYS): GRACE=0 reached test-build-queue.sh, which no name above covered
+for name in (*RUNNER_ENV, *os.environ.get("RUNNER_ENV_KEYS", "").split(), "RUNNER_ENV_KEYS"):
     os.environ.pop(name, None)
 
 
