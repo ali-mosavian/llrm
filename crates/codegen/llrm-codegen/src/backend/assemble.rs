@@ -357,7 +357,7 @@ pub fn assembled_by(
                         arch.layout().segment_bytes().is_some(),
                         // `_DATA` for now; `data::zeros_out` decides again
                         // for `_BSS`.
-                        false,
+                        llrm_mir::datalayout::Placement::Stored,
                     )
                 {
                     datums.insert(0, masm::Datum::Align(masm::Align { to }));
@@ -417,7 +417,7 @@ pub fn assembled_by(
                         variable,
                         false,
                         arch.layout().segment_bytes().is_some(),
-                        true,
+                        llrm_mir::datalayout::Placement::Unstored,
                     )
                     .unwrap_or(1);
                     staying.push(Staying { datums, comdat, zeros: zero_may_move, if_free });
@@ -679,7 +679,10 @@ pub fn assembled_by(
         if cpu.size
             && !zeros
             && if_free > required
-            && llrm_mir::datalayout::DataLayout::free_padding(true, end, segment, if_free)
+            && llrm_mir::datalayout::DataLayout::free_padding(
+                llrm_mir::datalayout::Placement::At { offset: end, segment },
+                if_free,
+            )
         {
             if matches!(datums.first(), Some(masm::Datum::Align(_))) {
                 datums.remove(0);

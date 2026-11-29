@@ -134,7 +134,7 @@ impl Placed {
                     variable,
                     placed_here,
                     segment_bytes.is_some(),
-                    uninitialized(&segment),
+                    llrm_mir::datalayout::Placement::bss(uninitialized(&segment)),
                 ) {
                     items.push(masm::Datum::Align(masm::Align { to }));
                 }
@@ -175,7 +175,7 @@ impl Placed {
                         variable,
                         true,
                         segment_bytes.is_some(),
-                        true,
+                        llrm_mir::datalayout::Placement::Unstored,
                     )
                 {
                     items.push(masm::Datum::Align(masm::Align { to }));
@@ -499,7 +499,14 @@ fn zeros_out(
         let moved_to = bss.len();
         // Its alignment is decided again where padding costs no byte.
         let in_section = global.name.as_deref().is_some_and(|name| module.sections.contains_key(name));
-        if let Some(to) = globals::alignment(module, layout.as_ref(), variable, in_section, segmented, true) {
+        if let Some(to) = globals::alignment(
+            module,
+            layout.as_ref(),
+            variable,
+            in_section,
+            segmented,
+            llrm_mir::datalayout::Placement::Unstored,
+        ) {
             bss.push(masm::Datum::Align(masm::Align { to }));
         }
         bss.extend(object.into_iter().filter(|one| matches!(one, masm::Datum::Label(_))));
@@ -653,7 +660,14 @@ mod tests {
             ["w", "big", "b", "s"].map(|name| {
                 let id = module.named(name).unwrap();
                 let GlobalKind::Variable(variable) = &module.global(id).kind else { unreachable!("a variable") };
-                crate::backend::globals::alignment(&module, layout.as_ref(), variable, false, segmented, false)
+                crate::backend::globals::alignment(
+                    &module,
+                    layout.as_ref(),
+                    variable,
+                    false,
+                    segmented,
+                    llrm_mir::datalayout::Placement::Stored,
+                )
             })
         };
         let flat = "target datalayout = \"e-i32:32-i8:8\"\n";
