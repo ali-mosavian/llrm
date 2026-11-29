@@ -48,6 +48,18 @@ def descendants(root):
     return found
 
 
+def runs(guard, program):
+    """Whether `guard`'s job, `program`, is running: it starts only once the guard is admitted. Any descendant also matched the guard's own admission subshells,
+    so a second starter overtook a first one still being admitted (admitted at slot 1 or 2 under a cap of 1: #11015 refused at host load 45)."""
+    for pid in descendants(guard.pid):
+        try:
+            if open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")[0] == program.encode():
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def hermetic():
     """The environment without any `LG_*`: the runner that runs these tests exports its own (LG_PRIO_FILE, LG_NO_WAIT, LG_QUIET, ...), and a leaked one made 'waiting for slot' read 'admit slot 1' (#10314)."""
     return {k: v for k, v in os.environ.items() if not k.startswith("LG_")}
@@ -210,7 +222,7 @@ class Admission(Env, unittest.TestCase):
 
     def test_a_waiting_starter_runs_when_the_slot_is_released(self):
         first = self.start("sleep", "30", LG_SLOTS="1", LG_SLOTS_HIGH="1", LG_SETTLE="0")
-        self.assertTrue(until(lambda: os.path.isdir(self.slots) and any(descendants(first.pid))))
+        self.assertTrue(until(lambda: runs(first, "sleep"), 30))
         marker = os.path.join(self.dir.name, "ran")
         second = self.start("touch", marker, LG_SLOTS="1", LG_SLOTS_HIGH="1", LG_SETTLE="0")
         time.sleep(0.5)
@@ -246,7 +258,7 @@ class Admission(Env, unittest.TestCase):
 
     def test_a_starter_without_a_slot_says_it_waits_for_a_slot(self):
         first = self.start("sleep", "30", LG_SLOTS="1", LG_SLOTS_HIGH="1", LG_SETTLE="0")
-        self.assertTrue(until(lambda: os.path.isdir(self.slots) and any(descendants(first.pid))))
+        self.assertTrue(until(lambda: runs(first, "sleep"), 30))
         second = self.start("true", LG_SLOTS="1", LG_SLOTS_HIGH="1", LG_WAIT_LOG="0.3", LG_SETTLE="0")
         time.sleep(1.0)
         first.terminate()
