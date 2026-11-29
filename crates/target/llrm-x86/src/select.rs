@@ -171,9 +171,10 @@ fn pin_form(code: Code) -> Code {
 /// Every `op r, r/m` code whose `op r/m, r` twin of the same width exists,
 /// found by name: what `pin_form` must say, kept as its oracle.
 #[cfg(test)]
-fn twins_by_name() -> std::collections::HashMap<Code, Code> {
-    let named: std::collections::HashMap<String, Code> = Code::values().map(|one| (format!("{one:?}"), one)).collect();
-    let mut twins = std::collections::HashMap::new();
+fn twins_by_name() -> llrm_support::hash::HashMap<Code, Code> {
+    let named: llrm_support::hash::HashMap<String, Code> =
+        Code::values().map(|one| (format!("{one:?}"), one)).collect();
+    let mut twins = llrm_support::hash::HashMap::default();
     for one in Code::values() {
         let name = format!("{one:?}");
         let Some((mnemonic, forms)) = name.split_once('_') else { continue };
@@ -539,9 +540,12 @@ pub fn place_operand(
         return _scaled_operand(what, bits);
     }
     let Some(addr) = addr else {
-        // Encodable where it is reached through a register.
+        // Encodable where it is reached through a register; at 16 bits also
+        // `[esp]` under `67h`, as the pin's `code16` locked stack op reads it.
+        // No other 32-bit base: real mode has no such operand to forward into.
         if [RegId::SI, RegId::DI, RegId::BX, RegId::BP].contains(&what.through)
             || (bits >= 32 && width_of(what.through) >= Some(4))
+            || (bits == 16 && what.through == RegId::ESP)
         {
             let wide = if what.disp_width != 0 {
                 displacement_in(what.disp_width, bits)

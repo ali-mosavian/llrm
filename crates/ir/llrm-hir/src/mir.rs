@@ -1197,6 +1197,7 @@ fn declare_data(
         constant,
         initializer: None,
         align: None,
+        align_if_free: None,
     };
     let global = add_unique(module, &object.name, |module, name| module.add_variable(name, variable.clone(), linkage));
     module.globals[global.0 as usize].address_space = data_space(spaces, object.address);
@@ -1856,8 +1857,14 @@ fn declare_outside(
     for place in &function.places {
         if !matches!(place.storage, Storage::Local | Storage::Parameter) && !tables.data.contains_key(&place.symbol) {
             let ty = stored_type(&mut module.context.types, &tables.spaces, tables.types[&place.r#type])?;
-            let variable =
-                GlobalVariable { externally_initialized: false, ty, constant: false, initializer: None, align: None };
+            let variable = GlobalVariable {
+                externally_initialized: false,
+                ty,
+                constant: false,
+                initializer: None,
+                align: None,
+                align_if_free: None,
+            };
             let global = add_unique(module, &place.name, |module, name| {
                 module.add_variable(name, variable.clone(), Linkage::External)
             });

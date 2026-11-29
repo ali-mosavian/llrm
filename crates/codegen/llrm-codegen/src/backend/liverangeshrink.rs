@@ -107,8 +107,8 @@ fn safe_to_move(
     saw_store: &mut bool,
 ) -> bool {
     let Some(what) = &one.what else { return false };
-    let writes_memory = what.dests.iter().any(|place| matches!(place, Loc::Mem(_)));
-    let reads_memory = what.sources.iter().any(|place| matches!(place, Loc::Mem(_)));
+    let writes_memory = one.may_store();
+    let reads_memory = one.may_load() || one.names_a_cell();
     let effects = writes_memory
         || one.volatile()
         || one.call.is_some()

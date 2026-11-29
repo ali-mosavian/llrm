@@ -81,7 +81,6 @@ use super::super::mvt::{EVT, MVT};
 use super::super::target_calling::TargetCalling;
 use super::LoweringNodes;
 use super::{Builder, Refused, convention_for};
-use crate::backend::isel::Convention;
 use crate::backend::memcpycall::inline_widths;
 
 /// `X86Subtarget::getMaxInlineSizeThreshold`.
@@ -244,7 +243,8 @@ impl Builder<'_> {
             | Intrinsic::Abs
             | Intrinsic::LRint
             | Intrinsic::LLRint
-            | Intrinsic::Unary(_) => self.visit_math(instruction, intrinsic),
+            | Intrinsic::Unary(_)
+            | Intrinsic::Binary(_) => self.visit_math(instruction, intrinsic),
             // the counter a phi carries, less what an iteration takes off
             Intrinsic::LoopDecrementReg => {
                 let (left, right) =

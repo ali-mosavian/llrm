@@ -77,3 +77,14 @@ def test_a_lower_bound_over_gcc_is_a_clocks_worse_cell_not_unmeasured(tmp_path):
     found = m68k_card.card(m68k_card.read([str(path)]))
     assert [cell[2] for cell in found["clocks_worse"]] == ["pattern_fill"], found
     assert [cell[2] for cell in found["at_or_below"]] == ["memmove_overlap"], found
+
+
+def test_clocks_of_a_pair_not_compared_are_unmeasured_on_the_card(tmp_path):
+    """m68k_clk keeps each side's clocks; the card compares them only where the pair column says `compared`."""
+    from m68k_card import read
+
+    path = tmp_path / "clk.tsv"
+    path.write_text("68000\tmemory_expansion\tO1\t44974\t123456\tunmeasured: gcc did not compile it\tunmeasured: gcc did not compile it\t0\t0\tnot compared: no gcc run\n"
+                    "68000\tsplit_loops\tO1\t214\t32188\t394\t37780\t0\t0\tcompared\n")
+    rows = read([path])
+    assert rows[0][4] is None and rows[1][4] == 32188

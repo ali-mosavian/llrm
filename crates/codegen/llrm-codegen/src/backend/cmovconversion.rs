@@ -55,6 +55,7 @@ use llrm_lir::registers::Regs;
 use crate::analysis::loops as loopy;
 use crate::backend::cpu::Profile;
 use crate::backend::flagscopy::{cond, opposite};
+use crate::backend::formlatency::latency_of;
 use crate::backend::liveness;
 use crate::backend::precse::sets_flags;
 use crate::model::ir::{Held, Loc, Operation, Semantics};
@@ -112,7 +113,7 @@ fn cmov_condition(one: &Insn) -> Option<&'static str> {
 }
 
 fn may_load(one: &Insn) -> bool {
-    one.what.as_ref().is_some_and(|what| what.sources.iter().any(|place| matches!(place, Loc::Mem(_))))
+    one.may_load() || one.names_a_cell()
 }
 
 /// The values `one` reads.
@@ -262,55 +263,6 @@ fn depth_of_branch(
 ) -> i64 {
     let quarter = |a: i64, b: i64| (a * 3 + b + 3) / 4;
     quarter(true_depth, false_depth).max(quarter(false_depth, true_depth))
-}
-
-/// The row of the target's latency table that prices `one` (DEVIATE CMC1).
-fn form_of(one: &Insn) -> Option<&'static str> {
-    let what = one.what.as_ref()?;
-    let (loads, stores) = (
-        what.sources.iter().any(|place| matches!(place, Loc::Mem(_))),
-        what.dests.iter().any(|place| matches!(place, Loc::Mem(_))),
-    );
-    Some(match what.op {
-        Operation::Move | Operation::Extend if loads => "mov_rm",
-        Operation::Move if stores => "mov_mr",
-        Operation::Move if what.sources.iter().any(|place| matches!(place, Loc::Imm(_))) => "mov_ri",
-        // A copy of a register is transient.
-        Operation::Move if matches!(what.sources.as_slice(), [Loc::Held(_)]) => return None,
-        Operation::Move | Operation::Extend => "movzx",
-        Operation::Select => "cmov",
-        Operation::Multiply if loads => "imul_m32",
-        Operation::Multiply => "imul_r32",
-        Operation::Divide if loads => "idiv_m32",
-        Operation::Divide => "idiv_r32",
-        Operation::Address => "lea",
-        Operation::Funnel => "shift_ri",
-        Operation::Push => "push_r",
-        Operation::Pop => "pop_r",
-        Operation::Call => "call_near",
-        Operation::Branch => "jcc",
-        Operation::Jump => "jmp_short",
-        Operation::Return => "ret_near",
-        _ if loads => "alu_rm",
-        _ if stores => "alu_mr",
-        _ => "alu_rr",
-    })
-}
-
-fn latency_of(
-    one: &Insn,
-    cpu: &Profile,
-) -> i64 {
-    match form_of(one) {
-        None => 0,
-        Some(form) => match cpu.latency(form) {
-            Ok(clocks) => clocks.max(1),
-            Err(_) => {
-                llrm_support::debug!("cmov", "no latency row for {form}");
-                1
-            }
-        },
-    }
 }
 
 /// One instruction (or phi) of the loop, as the depth walk reads it.
@@ -476,12 +428,14 @@ fn profitable_groups(
                 // A result that is an address: a search tree's branch, which
                 // nothing predicts.
                 let result = one.defines.first().copied();
-                let loaded_from = result.and_then(|value| readers.only(value)).is_some_and(|reader| {
-                    reader.what.as_ref().is_some_and(|what| {
-                        what.op == Operation::Move
-                            && what.dests.iter().any(|place| matches!(place, Loc::Held(held) if held.width >= 4))
-                    }) && may_load(reader)
-                });
+                let loaded_from = result
+                    .and_then(|value| readers.only(value))
+                    .is_some_and(
+                        |reader| reader.what.as_ref().is_some_and(|what| {
+                            what.op == Operation::Move
+                                && what.dests.iter().any(|place| matches!(place, Loc::Held(held) if held.width >= 4))
+                        }) && may_load(reader),
+                    );
                 if loaded_from {
                     return false;
                 }

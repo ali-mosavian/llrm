@@ -153,6 +153,19 @@ class ServiceTests(unittest.TestCase):
             subprocess.run([str(BIN / "jwlink"), "option", "quiet", "format", "dos", "name", str(directory / "S.EXE"), "file", str(directory / "S.OBJ")], check=True)
             return icount.run(directory / "S.EXE", None, directory, whole=True)
 
+    def test_zeros_the_image_stores_cost_their_load_as_zeros_the_program_writes_cost_their_stores(self):
+        """A whole run counted from the first instruction: 4096 zero bytes stored in the image were free, while the same bytes zeroed
+        by the program cost their `rep stosw`, so a link that stored zeros read faster than one that zeroed them (FAR_BSS, 11-29).
+        DOS copies the image in: 2048 words at the 486's 3 clocks each (rep_movs_cell) is at least 6144 clocks."""
+        empty = self.run_body("")
+        stored = self.run_body("", data="dummy db 0\nzeros db 4096 dup (0)")
+        zeroed = self.run_body("    push ds\n    pop es\n    mov di, offset zeros\n    mov cx, 2048\n    xor ax, ax\n    cld\n    rep stosw",
+                               data="dummy db 0\n.data?\nzeros db 4096 dup (?)")
+        self.assertGreaterEqual(stored.region.clocks - empty.region.clocks, 2048 * 3)
+        self.assertEqual(stored.region.clocks - stored.region.load, empty.region.clocks - empty.region.load)  # the same instructions
+        self.assertGreaterEqual(zeroed.region.clocks - empty.region.clocks, 2048 * 4)  # rep_stos_cell
+        self.assertLess(zeroed.region.load - empty.region.load, 2048 * 3)  # it stores no zeros
+
     def test_a_program_that_asks_for_the_current_drive_runs_to_its_exit(self):
         """`int 21h ah=19h` (QuickBASIC's startup, grep.bas and stft_single.bas) stopped the run with `int 21h ah=0x19`: those
         programs had no clock row. The drive is C: (2) and AL carries it to the exit code."""
@@ -292,3 +305,79 @@ class FarCallPadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+MISALIGNED = """\
+.model small
+.386
+.387
+.stack 256
+D segment para public 'FAR_DATA'
+buf db 32 dup (0)
+D ends
+.code
+start:
+    mov ax, D
+    mov ds, ax
+    mov eax, dword ptr ds:[buf+2]
+    mov eax, dword ptr ds:[buf+4]
+    mov ax, word ptr ds:[buf+3]
+    mov ax, word ptr ds:[buf+1]
+    fld qword ptr ds:[buf+2]
+    fld qword ptr ds:[buf+4]
+    fld tbyte ptr ds:[buf+8]
+    mov ah, 4Ch
+    int 21h
+end start
+"""
+
+
+@unittest.skipUnless((BIN / "jwasm").exists(), "needs jwasm and jwlink beside llrm's binaries (cargo build)")
+class MisalignedTests(unittest.TestCase):
+    def test_an_operand_that_crosses_a_dword_boundary_is_counted(self):
+        """The counts could not see a misaligned operand, so a word-aligned double cost the same as an 8-aligned one (the m16
+        global-alignment ruling, 2026-11-28). Of a paragraph-aligned buffer: the dword at +2, the word at +3 and the qword at +2
+        cross a 4-byte boundary; the dword at +4, the word at +1, the qword at +4 and the tbyte at +8 do not."""
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            (directory / "M.ASM").write_text(MISALIGNED)
+            subprocess.run([str(BIN / "jwasm"), "-q", "-c", "-Cp", "-Zg", "-omf", f"-Fo{directory}/M.OBJ", str(directory / "M.ASM")], check=True)
+            subprocess.run([str(BIN / "jwlink"), "option", "quiet", "format", "dos", "name", str(directory / "M.EXE"), "file", str(directory / "M.OBJ")], check=True)
+            result = icount.run(directory / "M.EXE", None, directory, whole=True)
+        self.assertEqual((result.error, result.region.memory_operands, result.region.misaligned), ("", 7, 3))
+
+
+ACROSS_EIGHT = """\
+.model small
+.386
+.387
+.stack 256
+D segment para public 'FAR_DATA'
+buf db 32 dup (0)
+D ends
+.code
+start:
+    mov ax, D
+    mov ds, ax
+    fld qword ptr ds:[buf+4]
+    fld qword ptr ds:[buf+8]
+    mov eax, dword ptr ds:[buf+2]
+    mov ah, 4Ch
+    int 21h
+end start
+"""
+
+
+@unittest.skipUnless((BIN / "jwasm").exists(), "needs jwasm and jwlink beside llrm's binaries (cargo build)")
+class AcrossEightTests(unittest.TestCase):
+    def test_a_double_at_four_mod_eight_is_misaligned_on_the_p5_only(self):
+        """The 486 counter could not price a double at 4 mod 8 on the P5's 64-bit bus, which splits it (Pentium Developer's
+        Manual Vol. 3, p. 3-6: an 8-byte operand that crosses an 8-byte boundary). At +4: 0 on the 486, 1 on the P5; at +8: 0 on both. A
+        dword at +2, m16's word-aligned case, crosses a dword boundary on both."""
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            (directory / "E.ASM").write_text(ACROSS_EIGHT)
+            subprocess.run([str(BIN / "jwasm"), "-q", "-c", "-Cp", "-Zg", "-omf", f"-Fo{directory}/E.OBJ", str(directory / "E.ASM")], check=True)
+            subprocess.run([str(BIN / "jwlink"), "option", "quiet", "format", "dos", "name", str(directory / "E.EXE"), "file", str(directory / "E.OBJ")], check=True)
+            result = icount.run(directory / "E.EXE", None, directory, whole=True)
+        self.assertEqual((result.error, result.region.misaligned, result.region.misaligned_p5), ("", 1, 2))

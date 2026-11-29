@@ -1,0 +1,10 @@
+#title,Table 8-1. Effective Address Calculations (rows Dn or An to #<data>),page,8-13,notes,"MPU clocks to calculate a coprocessor instruction's effective address, clocks/bus cycles. Source: MC68881/MC68882 Floating-Point Coprocessor User's Manual, second edition."
+Addressing Modes,Best Case,Cache Case,Worst Case
+Dn or An,0/0 (0/0/0/0/0),0/0 (0/0/0/0/0),0/0 (0/0/0/0/0)
+(An),0/0 (0/0/0/0/0),2/0 (0/0/0/0/0),2/0 (0/0/0/0/0)
+(An)+,3/0 (0/0/0/0/0),6/0 (0/0/0/0/0),6/0 (0/0/0/0/0)
+–(An),3/0 (0/0/0/0/0),6/0 (0/0/0/0/0),6/0 (0/0/0/0/0)
+"(d16,An) or (d16,PC)",0/0 (0/0/0/0/0),2/0 (0/0/0/0/0),3/0 (1/0/0/0/0)
+(xxx).W,0/0 (0/0/0/0/0),2/0 (0/0/0/0/0),3/0 (1/0/0/0/0)
+(xxx).L,1/0 (0/0/0/0/0),4/0 (0/0/0/0/0),5/0 (1/0/0/0/0)
+#<data>,0/0 (0/0/0/0/0),0/0 (0/0/0/0/0),0/0 (0/0/0/0/0)

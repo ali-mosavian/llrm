@@ -1635,6 +1635,15 @@ fn selected_in(
                     i16_mul_chains: !super::x86_lowering::promotes_i16(&tli),
                     sext_load: true,
                     zext_free: m64,
+                    locked_stack_op: super::x86_lowering::LockedStackOp {
+                        opcode: tables.opcode_named("LOCK_OR32mi8").expect("the x86 table names LOCK_OR32mi8"),
+                        stack_pointer: if m64 {
+                            llrm_lir::registers::RegId::RSP
+                        } else {
+                            llrm_lir::registers::RegId::ESP
+                        },
+                        red_zone: arch.frame_red_zone() >= 128,
+                    },
                     status_word_tests,
                     branch_constant_selects: select_branch > 0
                         && frequencies.as_ref().is_some_and(|frequencies| {

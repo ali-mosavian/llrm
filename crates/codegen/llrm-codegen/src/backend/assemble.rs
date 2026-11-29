@@ -329,6 +329,9 @@ pub fn assembled_by(
                         variable,
                         module.sections.contains_key(name),
                         arch.layout().segment_bytes().is_some(),
+                        // `_DATA` for now; `data::zeros_out` decides again
+                        // for `_BSS`.
+                        false,
                     )
                 {
                     datums.insert(0, masm::Datum::Align(masm::Align { to }));
@@ -475,7 +478,7 @@ pub fn assembled_by(
                         }
                         callees.insert(
                             *at,
-                            masm::Callee { name: callee.clone(), far: false, pops: 0, code: parts, tail: false },
+                            masm::Callee { name: callee.clone(), far: false, pops: 0, code: Some(parts), tail: false },
                         );
                         continue;
                     }

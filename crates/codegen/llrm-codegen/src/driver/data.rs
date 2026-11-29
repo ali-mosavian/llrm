@@ -134,6 +134,7 @@ impl Placed {
                     variable,
                     placed_here,
                     segment_bytes.is_some(),
+                    uninitialized(&segment),
                 ) {
                     items.push(masm::Datum::Align(masm::Align { to }));
                 }
@@ -174,6 +175,7 @@ impl Placed {
                         variable,
                         true,
                         segment_bytes.is_some(),
+                        true,
                     )
                 {
                     items.push(masm::Datum::Align(masm::Align { to }));
@@ -243,7 +245,7 @@ pub fn zero_to_bss(
     bss_begin: bool,
     pack: bool,
 ) {
-    let mut bss = zeros_out(built, module, 0, |space| space == data_space);
+    let mut bss = zeros_out(built, module, 0, pack, |space| space == data_space);
     if bss.is_empty() {
         return;
     }
@@ -300,7 +302,7 @@ pub fn zero_far_to_bss(
     module: &Module,
 ) {
     let Some(at) = built.data.iter().position(|(name, _)| name.ends_with("_FARDATA")) else { return };
-    let bss = zeros_out(built, module, at, |space| space == crate::backend::assemble::FAR_SPACE);
+    let bss = zeros_out(built, module, at, true, |space| space == crate::backend::assemble::FAR_SPACE);
     if bss.is_empty() {
         return;
     }
@@ -332,7 +334,7 @@ pub fn zero_far_with_init(
     let far_segment = built.data.iter().position(|(name, _)| name.ends_with("_FARDATA"));
     if let Some(at) = far_segment {
         let (items, comdats) = (built.data[at].1.clone(), built.comdats.clone());
-        let bss = zeros_out(built, module, at, |space| space == crate::backend::assemble::FAR_SPACE);
+        let bss = zeros_out(built, module, at, true, |space| space == crate::backend::assemble::FAR_SPACE);
         let size = masm::data_size(&bss, 0);
         if size > ZEROING_BYTES {
             let name = format!("{}_BSS", built.data[at].0);
@@ -447,7 +449,7 @@ pub fn inline_procedure(
         reserve: 0,
         callees: crate::support::hash::IndexMap::from_iter([(
             1,
-            masm::Callee { name: format!("${name}"), far: false, pops: 0, code, tail: false },
+            masm::Callee { name: format!("${name}"), far: false, pops: 0, code: Some(code), tail: false },
         )]),
         interrupt: None,
         size: false,
@@ -464,8 +466,10 @@ fn zeros_out(
     built: &mut masm::Module,
     module: &Module,
     at: usize,
+    segmented: bool,
     wanted: impl Fn(u32) -> bool,
 ) -> Vec<masm::Datum> {
+    let layout = module.datalayout.as_deref().and_then(|text| llrm_mir::datalayout::DataLayout::parse(text).ok());
     let mut bss: Vec<masm::Datum> = Vec::new();
     for (index, global) in module.globals.iter().enumerate() {
         let GlobalKind::Variable(variable) = &global.kind else { continue };
@@ -493,7 +497,12 @@ fn zeros_out(
         let (from, removed) = (start, end - start);
         let segment = built.data[at].0.clone();
         let moved_to = bss.len();
-        bss.extend(object.into_iter().filter(|one| matches!(one, masm::Datum::Align(_) | masm::Datum::Label(_))));
+        // Its alignment is decided again where padding costs no byte.
+        let in_section = global.name.as_deref().is_some_and(|name| module.sections.contains_key(name));
+        if let Some(to) = globals::alignment(module, layout.as_ref(), variable, in_section, segmented, true) {
+            bss.push(masm::Datum::Align(masm::Align { to }));
+        }
+        bss.extend(object.into_iter().filter(|one| matches!(one, masm::Datum::Label(_))));
         bss.push(masm::Datum::Fill(masm::Fill { size: size as i64, byte: None }));
         // A COMDAT records where its items are: the ones after the moved items
         // shift down, and the moved ones are now in `_BSS`.
@@ -644,7 +653,7 @@ mod tests {
             ["w", "big", "b", "s"].map(|name| {
                 let id = module.named(name).unwrap();
                 let GlobalKind::Variable(variable) = &module.global(id).kind else { unreachable!("a variable") };
-                crate::backend::globals::alignment(&module, layout.as_ref(), variable, false, segmented)
+                crate::backend::globals::alignment(&module, layout.as_ref(), variable, false, segmented, false)
             })
         };
         let flat = "target datalayout = \"e-i32:32-i8:8\"\n";

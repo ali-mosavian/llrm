@@ -534,9 +534,7 @@ impl Folder {
                 let what = item.insn.what.as_ref();
                 if what.is_some_and(|what| what.op == Operation::Call) {
                     10
-                } else if what.is_some_and(|what| {
-                    what.dests.iter().chain(&what.sources).any(|place| matches!(place, crate::model::ir::Loc::Mem(_)))
-                }) {
+                } else if what.is_some_and(crate::model::ir::Semantics::has_a_cell) {
                     2
                 } else {
                     1
@@ -955,6 +953,7 @@ fn _leaving(
 /// `TailMergeBlocks` to a fixed point on a placed body whose every fall-through
 /// is an explicit jump (`None` where nothing merged); `size` for a body that is
 /// optimised for size.
+#[cfg(test)]
 pub fn merged(
     body: &LirBody,
     size: bool,

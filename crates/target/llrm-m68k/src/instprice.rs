@@ -5,7 +5,8 @@
 //! again, through the encoder and a table lookup of the printed text.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+
+use llrm_support::hash::HashMap;
 
 use crate::dagisel::hooks::Cpu;
 use crate::mc::{self, Inst};
@@ -42,6 +43,9 @@ pub fn clocks_of(
         memo.clocks[cpu as usize].get(inst)?.iter().find(|(at, _)| *at == size).map(|(_, clocks)| *clocks)
     });
     if let Some(clocks) = known {
+        return Ok(clocks);
+    }
+    if let Some(clocks) = crate::dagisel::fpret::clocks(cpu, inst.opcode) {
         return Ok(clocks);
     }
     let clocks = crate::timing::cost(cpu, &mc::print(inst)?, size, false)?.clocks;

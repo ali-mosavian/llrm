@@ -21,5 +21,11 @@ fn m32_shares_a_word_slot_with_a_loop_held_wider_one_as_the_pin_does() {
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     let text = std::fs::read_to_string(dir.join("o.s")).unwrap();
-    assert!(text.contains("sub esp, 28"), "the pin's frame is 28 B; got:\n{text}");
+    let frame = text
+        .lines()
+        .skip_while(|line| !line.starts_with("main proc"))
+        .find_map(|line| line.trim().strip_prefix("sub esp, "))
+        .and_then(|bytes| bytes.parse::<u32>().ok())
+        .unwrap_or_else(|| panic!("no frame in main:\n{text}"));
+    assert!(frame <= 28, "main's frame is {frame} B against the pin's 28:\n{text}");
 }

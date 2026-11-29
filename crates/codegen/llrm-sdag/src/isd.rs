@@ -178,7 +178,17 @@ pub enum ISD {
     StackRestore,
     FSin,
     FCos,
+    FTan,
+    FAsin,
+    FAcos,
     FAtan,
+    FAtan2,
+    FSinh,
+    FCosh,
+    FTanh,
+    FPow,
+    FExp10,
+    FLog10,
     FLog,
     FLog2,
     FExp,
@@ -192,7 +202,8 @@ pub enum ISD {
 
     SetCC,
     Select,
-    /// `VSELECT`: a vector of booleans picks each lane of the first or the second operand.
+    /// `VSELECT`: a vector of booleans picks each lane of the first or the
+    /// second operand.
     VSelect,
     SelectCC,
     BrCC,
@@ -236,6 +247,9 @@ pub enum ISD {
     /// `ATOMIC_FENCE`: `(chain, ordering, scope)` as target constants, to a
     /// chain.
     AtomicFence,
+    /// `MEMBARRIER`: only a chain, no instruction; what an empty inline-asm
+    /// block keeps of memory order.
+    Membarrier,
     CallSeqStart,
     CallSeqEnd,
     DynamicStackAlloc,
@@ -458,7 +472,17 @@ impl ISD {
             StackRestore => "stackrestore",
             FSin => "fsin",
             FCos => "fcos",
+            FTan => "ftan",
+            FAsin => "fasin",
+            FAcos => "facos",
             FAtan => "fatan",
+            FAtan2 => "fatan2",
+            FSinh => "fsinh",
+            FCosh => "fcosh",
+            FTanh => "ftanh",
+            FPow => "fpow",
+            FExp10 => "fexp10",
+            FLog10 => "flog10",
             FLog => "flog",
             FLog2 => "flog2",
             FExp => "fexp",
@@ -493,6 +517,7 @@ impl ISD {
             AtomicLoad => "atomic_load",
             AtomicStore => "atomic_store",
             AtomicFence => "atomic_fence",
+            Membarrier => "membarrier",
             CallSeqStart => "callseq_start",
             CallSeqEnd => "callseq_end",
             DynamicStackAlloc => "dynamic_stackalloc",
