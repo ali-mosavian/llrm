@@ -81,7 +81,7 @@ pub fn ow() -> bool {
     present
 }
 
-fn skip(
+pub fn skip(
     missing: &str,
     how: &str,
 ) {

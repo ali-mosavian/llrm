@@ -2,11 +2,13 @@
 //! displacement. Needs the pinned clang (`LLRM_PIN_CLANG`) and the Open Watcom
 //! headers (`{ow}`, tools/ow-fetch.sh).
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
 use std::path::Path;
-use std::process::Command;
 
 fn has(
     code: &[u8],
@@ -20,8 +22,7 @@ fn has(
 /// five, with disp8 and disp32 only where the value needs them.
 #[test]
 fn a_base_and_scaled_dword_index_takes_the_shortest_displacement() {
-    if std::env::var_os("LLRM_PIN_CLANG").is_none() || !llrm_cc::ow_present() {
-        eprintln!("skipped: LLRM_PIN_CLANG is not set or the Open Watcom tree is missing (tools/ow-fetch.sh)");
+    if !tools::needs("x86_16-wat") {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -35,8 +36,7 @@ fn a_base_and_scaled_dword_index_takes_the_shortest_displacement() {
          long k(long x, long y) { return x + y * 4 + 4000; }\n",
     )
     .unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_16-wat")
+    let run = tools::cc("x86_16-wat")
         .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-O2", "-w", "-c", "-march=i486", "-o"])
         .arg(dir.join("d.o"))

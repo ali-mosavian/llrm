@@ -3,6 +3,9 @@
 //! the extended-precision intermediate: 1 + 2^-29 + 2^-60 does not survive a
 //! rounding to double, so a result of zero would mean the product was rounded.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
@@ -16,12 +19,8 @@ fn run(contract: Option<&str>) -> (String, String) {
     std::fs::create_dir_all(&work).unwrap();
     let source = root.join("tests/cc/fp_contract/contract.c");
     let compile = |extra: &[&str], output: &Path, listing: bool| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"));
-        command
-            .env("LLRM_CC_TARGET", "x86_32-linux")
-            .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
-            .args(["-O2"])
-            .args(extra);
+        let mut command = tools::cc("x86_32-linux");
+        command.env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc")).args(["-O2"]).args(extra);
         if listing {
             command.arg("-S");
         }
@@ -54,8 +53,7 @@ fn body(
 
 #[test]
 fn a_contracted_multiply_add_is_the_x87_multiply_then_add() {
-    if std::env::var_os("LLRM_PIN_CLANG").is_none() {
-        eprintln!("skipped: LLRM_PIN_CLANG names no pinned clang");
+    if !tools::needs("x86_32-linux") {
         return;
     }
     let (default_listing, default_output) = run(None);
@@ -73,13 +71,15 @@ fn a_contracted_multiply_add_is_the_x87_multiply_then_add() {
 fn arm64_listing(extra: &[&str]) -> Option<String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let llc = Path::new(env!("CARGO_BIN_EXE_llrm-cc-bin")).with_file_name("llrm-arm64-llc");
-    if std::env::var_os("LLRM_PIN_CLANG").is_none() || !llc.exists() {
-        eprintln!("skipped: LLRM_PIN_CLANG names no pinned clang, or {} is not built", llc.display());
+    if !tools::needs("arm64-linux") {
+        return None;
+    }
+    if !llc.exists() {
+        tools::skip(&llc.display().to_string(), "build it: cargo build --bin llrm-arm64-llc");
         return None;
     }
     let out = std::env::temp_dir().join(format!("llrm-cc-fma-{}-{}.s", extra.len(), std::process::id()));
-    let ran = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "arm64-linux")
+    let ran = tools::cc("arm64-linux")
         .args(["-O2", "-S"])
         .args(extra)
         .arg(root.join("tests/cc/fp_contract/fma.c"))

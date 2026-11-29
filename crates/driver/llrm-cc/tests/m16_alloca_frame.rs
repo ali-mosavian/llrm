@@ -3,11 +3,13 @@
 //! pinned clang (`LLRM_PIN_CLANG`) and the Open Watcom headers
 //! (tools/ow-fetch.sh).
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
 use std::path::Path;
-use std::process::Command;
 
 fn has(
     code: &[u8],
@@ -21,8 +23,7 @@ fn has(
 /// the `retf` popped the allocated bytes as the return address.
 #[test]
 fn a_function_with_an_alloca_and_no_frame_cell_restores_the_stack_pointer() {
-    if std::env::var_os("LLRM_PIN_CLANG").is_none() || !llrm_cc::ow_present() {
-        eprintln!("skipped: LLRM_PIN_CLANG is not set or the Open Watcom tree is missing (tools/ow-fetch.sh)");
+    if !tools::needs("x86_16-wat") {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -35,8 +36,7 @@ fn a_function_with_an_alloca_and_no_frame_cell_restores_the_stack_pointer() {
     )
     .unwrap();
     for level in ["-O1", "-O2", "-Os"] {
-        let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", "x86_16-wat")
+        let run = tools::cc("x86_16-wat")
             .env("LLRM_LLC", target_dir::llc(&root))
             .args([level, "-w", "-c", "-march=i386", "-o"])
             .arg(dir.join("f.o"))

@@ -3,11 +3,13 @@
 //! ran 180050 misaligned operands, 3 clocks each on the 486. Needs the m16
 //! clang (`LLRM_CLANG_M16`).
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
 use std::path::Path;
-use std::process::Command;
 
 const ARRAY: &str = "static float pos[6];
 void set(float v) { pos[0] = v; }
@@ -16,8 +18,7 @@ float sum(void) { float s = 0; int i; for (i = 0; i < 6; ++i) s += pos[i]; retur
 
 #[test]
 fn a_static_float_array_is_aligned_to_four_at_every_level() {
-    if std::env::var_os("LLRM_CLANG_M16").is_none() {
-        eprintln!("skipped: LLRM_CLANG_M16 names no i8086 clang");
+    if !tools::needs("x86_16-dos") {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -27,8 +28,7 @@ fn a_static_float_array_is_aligned_to_four_at_every_level() {
     std::fs::write(dir.join("array.c"), ARRAY).unwrap();
     for level in ["-O2", "-Os"] {
         let listing = dir.join(format!("array{level}.s"));
-        let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", "x86_16-dos")
+        let run = tools::cc("x86_16-dos")
             .env("LLRM_LLC", target_dir::llc(&root))
             .args([level, "-w", "-S", "-o"])
             .arg(&listing)
@@ -61,8 +61,7 @@ double get(int i) { return f[i] + d[i] + k[i]; }
 /// stft_single -Os 6.0M misaligned operands (+10.5% clocks) for no byte.
 #[test]
 fn an_indexed_array_is_emitted_at_the_pins_four_above_os_and_preferred_in_bss() {
-    if std::env::var_os("LLRM_CLANG_M16").is_none() {
-        eprintln!("skipped: LLRM_CLANG_M16 names no i8086 clang");
+    if !tools::needs("x86_16-dos") {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -72,8 +71,7 @@ fn an_indexed_array_is_emitted_at_the_pins_four_above_os_and_preferred_in_bss() 
     std::fs::write(dir.join("indexed.c"), INDEXED).unwrap();
     for level in ["-O2", "-Os"] {
         let listing = dir.join(format!("indexed{level}.s"));
-        let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", "x86_16-dos")
+        let run = tools::cc("x86_16-dos")
             .env("LLRM_LLC", target_dir::llc(&root))
             .args([level, "-w", "-S", "-o"])
             .arg(&listing)
