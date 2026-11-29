@@ -211,6 +211,7 @@ pub mod fixupbw;
 pub mod fixupleas;
 pub mod fixupsetcc;
 pub mod flagscopy;
+pub mod formlatency;
 pub mod hooks;
 pub mod incremental;
 pub mod intbits;
