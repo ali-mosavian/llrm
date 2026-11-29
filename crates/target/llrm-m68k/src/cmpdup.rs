@@ -12,21 +12,20 @@
 //! that could set the codes (a copy that becomes a `move`, a reload) keeps it.
 //!
 //! DEVIATE: the pin has no `optimizeCompareInstr` for m68k, and its machine CSE
-//! leaves a compare that defines the codes. Reason: best of gcc and clang is the
-//! goal, and gcc reuses the codes across the branch. Exit: 2026-11-12, the
+//! leaves a compare that defines the codes. Reason: best of gcc and clang is
+//! the goal, and gcc reuses the codes across the branch. Exit: 2026-11-12, the
 //! shared flow's peephole owns it (convergence step 5) or the pin's choice
 //! stands. Off for `Options::PINNED`.
 //!
 //! # See also
 //! `X86InstrInfo::optimizeCompareInstr`, `cmpelim.rs`.
 
-use std::collections::HashMap;
-
 use llrm_spike_mf::{Inst, Kind, Operand, Reg};
+use llrm_support::hash::HashMap;
 
+use crate::REGISTER_INFO;
 use crate::mfunc::MFunction;
 use crate::regalloc::Assignment;
-use crate::REGISTER_INFO;
 
 fn is_compare(inst: &Inst) -> bool {
     matches!(
@@ -61,7 +60,7 @@ pub fn drop_repeated_compares(
     assignment: &Assignment,
 ) {
     // the edges into each block, by id
-    let mut entering: HashMap<u32, Vec<usize>> = HashMap::new();
+    let mut entering: HashMap<u32, Vec<usize>> = HashMap::default();
     for (at, block) in function.blocks.iter().enumerate() {
         for inst in block.insts.iter().filter(|inst| inst.terminator) {
             for operand in &inst.operands {

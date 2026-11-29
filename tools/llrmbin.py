@@ -17,7 +17,7 @@ STAMPED = ("llrm-llc",)
 
 # llrm-cc's table row and CPU for a C compile at `bits`, and the variables it reads to find its clang and Open Watcom headers.
 C_ROWS = {16: ("x86_16-wat", "-march=i386"), 32: ("x86_32-wat", "-march=i486")}
-CC_ENV = ("LLRM_PIN_CLANG", "LLRM_CLANG_M16", "HOME", "XDG_CACHE_HOME")  # the last two: llrm-cc finds the Open Watcom tree under the cache dir
+CC_ENV = ("LLRM_PIN_CLANG", "LLRM_CLANG_M16", "LLRM_CLANG_M68K", "HOME", "XDG_CACHE_HOME")  # the last two: llrm-cc finds the Open Watcom tree under the cache dir
 
 
 def c_args(bits: int) -> list[str]:
@@ -45,6 +45,12 @@ def cc_environment() -> dict[str, str]:
     lines = pin.read_text().splitlines() if pin.exists() else []
     if len(lines) > 1 and "LLRM_CLANG_M16" not in env and (m16 := Path.home() / "scratch/clang-by-sha" / lines[1].split()[0] / "bin/clang").exists():
         env["LLRM_CLANG_M16"] = str(m16)
+    if len(lines) > 2 and "LLRM_CLANG_M68K" not in env:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import clangtree
+
+        if (m68k := clangtree.clang("m68k", REPO)).exists():
+            env["LLRM_CLANG_M68K"] = str(m68k)
     return env
 
 

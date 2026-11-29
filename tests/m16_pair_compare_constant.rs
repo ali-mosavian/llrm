@@ -2,7 +2,7 @@
 
 use std::process::Command;
 
-const IR: &str = "target datalayout = \"e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3\"\n\
+const IR: &str = "target datalayout = \"e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3\"\n\
 target triple = \"i386-unknown-unknown-code16\"\n\
 define i16 @is104(ptr %a) addrspace(1) {\n  %n = tail call addrspace(1) i32 @ftell(ptr %a)\n  %c = icmp eq i32 %n, 104\n  %r = zext i1 %c to i16\n  ret i16 %r\n}\n\
 declare i32 @ftell(ptr) addrspace(1)\n";

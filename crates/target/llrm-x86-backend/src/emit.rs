@@ -160,18 +160,9 @@ struct Select {
     result: u32,
 }
 
-/// The LIR blocks for `units` of `dag`, in order: one, plus the three a
-/// `select` without `cmov` makes.
-pub fn emit(
-    dag: &SelectionDAG,
-    units: &[Unit],
-    ctx: &EmitContext<'_>,
-) -> Result<Emitted, EmitError> {
-    emit_in(dag, units, ctx, &mut EmitState::default(), 0)
-}
-
-/// [`emit`] for one MIR block of a function: values and addresses continue
-/// from `state`, and the first block made is at `first_at`.
+/// The LIR blocks for `units` of `dag` in one MIR block of a function, in
+/// order: one, plus the three a `select` without `cmov` makes. Values and
+/// addresses continue from `state`, and the first block made is at `first_at`.
 pub fn emit_in(
     dag: &SelectionDAG,
     units: &[Unit],
@@ -904,7 +895,7 @@ impl Emitter<'_, '_> {
                 .what
                 .as_ref()
                 .is_some_and(
-                    |what| what.dests.iter().chain(&what.sources).any(|loc| matches!(loc, Loc::Mem(_)))
+                    |what| what.has_a_cell()
                         && matches!(
                             what.op,
                             Operation::Move | Operation::FloatLoad | Operation::FloatStore | Operation::Binary
@@ -992,7 +983,7 @@ impl Emitter<'_, '_> {
         else {
             return None;
         };
-        if what.dests.iter().any(|dest| matches!(dest, Loc::Mem(_))) {
+        if what.writes_a_cell() {
             return None;
         }
         let entry = self.fresh(8);
@@ -1523,19 +1514,9 @@ impl Emitter<'_, '_> {
         let Some(index) = what.sources.iter().position(|source| matches!(source, Loc::Mem(_))) else { return compare };
         let Loc::Mem(cell) = &what.sources[index] else { return compare };
         let width = cell.width;
-        let found = self
-            .blocks
-            .iter()
-            .enumerate()
-            .find_map(
-                |(block, one)| one.insns
-                    .iter()
-                    .position(|insn| {
-                        insn.at == compare.at
-                            && insn.what.as_ref().is_some_and(|w| w.sources.iter().any(|s| matches!(s, Loc::Mem(_))))
-                    })
-                    .map(|place| (block, place)),
-            );
+        let found = self.blocks.iter().enumerate().find_map(|(block, one)| {
+            one.insns.iter().position(|insn| insn.at == compare.at && insn.names_a_cell()).map(|place| (block, place))
+        });
         let Some((block, place)) = found else { return compare };
         let original = Arc::clone(&self.blocks[block].insns[place]);
         let held = self.fresh(width);
@@ -1606,6 +1587,12 @@ impl Emitter<'_, '_> {
             self.values.insert(SDValue { node: n, res: 0 }, held.value);
             let word = self.segment_word(SDValue { node: n, res: 0 });
             self.push(Operation::Move, "mov", vec![Loc::Held(held)], vec![Loc::Imm(word)]);
+            return Ok(());
+        }
+        if opcode == u32::from(llrm_dagisel::generated::ids::target_opcode::MEMBARRIER) {
+            // an empty inline-asm block: no bytes, but no pass moves a memory
+            // access across it
+            self.push(Operation::Barrier, "membarrier", Vec::new(), Vec::new());
             return Ok(());
         }
         let name =
@@ -4110,6 +4097,13 @@ impl Emitter<'_, '_> {
         }
         if self.sp_values.contains(&group[0]) {
             let mut cell = self.cell_through(group, cell_width, self.ctx.stack_pointer)?;
+            cell.base = None;
+            return Ok(cell);
+        }
+        // `emitLockedStackOp`'s base: the stack pointer register itself, `esp`
+        // at m16 as in the pin's `code16`.
+        if let NodeData::PhysReg(register @ (RegId::ESP | RegId::RSP)) = self.dag.node(group[0]).data {
+            let mut cell = self.cell_through(group, cell_width, register)?;
             cell.base = None;
             return Ok(cell);
         }

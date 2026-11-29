@@ -79,10 +79,10 @@ def run(jobs: list[Job], work: Path, timeout: int = 1800, budget_ms: int = 120_0
 
 
 def reports(one: dosbatch.Result) -> list[int] | str | Stopped:
-    if one.status == "not built":
-        return "not built: " + one.detail
     if one.status == "stopped":
         return Stopped(one.detail, [int(w) for w in one.text.split() if w.lstrip("-").isdigit()])
+    if one.failure:
+        return one.failure
     try:
         return [int(w) for w in one.text.split()]
     except ValueError:

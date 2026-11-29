@@ -68,7 +68,6 @@ thread_local! {
     static ROTATED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// The loops ROTATION-TRIAL noted, counted apart from the functions they
     /// are in.
-    static ROTATED_LOOPS: Cell<usize> = const { Cell::new(0) };
     /// Set while the trial compile of ROTATION-HOT runs: a loop whose copied
     /// guard does not fold and whose trips are not counted is rotated as well.
     static MORE: Cell<bool> = const { Cell::new(false) };
@@ -466,32 +465,25 @@ pub fn keeps_at_o1(
 
 #[cfg(test)]
 mod tests {
-    use super::{keeps_at_o1, keeps_smaller_at_size};
-
-    /// jpeg_fixed -Os after an address-pair change: the work model priced one
-    /// shape at 2.5e17 against 4e10 for the other, and `-saved * 100`
-    /// overflowed i64 (a debug panic; a release wrap kept or dropped the
-    /// trial at random). The work an astronomically worse shape adds is
-    /// over any cap.
     #[test]
-    fn extreme_work_does_not_overflow_the_trial_rules() {
-        assert!(!keeps_smaller_at_size(-4, -250_727_428_995_872_928, 39_774_383_718, Some(1)));
-        assert!(!keeps_smaller_at_size(-4, i64::MIN, i64::MAX, Some(1)));
-        assert!(keeps_smaller_at_size(-4, i64::MAX, i64::MAX, Some(1)), "it runs less");
-        assert!(keeps_at_o1(i64::MAX, 4, i64::MAX));
-        assert!(!keeps_at_o1(1, i64::MAX, i64::MAX));
+    fn the_work_is_priced_only_on_a_tie_in_bytes() {
+        let unpriced = || -> Result<f64, ()> { panic!("priced though the bytes decide") };
+        assert_eq!(super::chooses_at_size_priced(-1, unpriced), Ok(true));
+        assert_eq!(super::chooses_at_size_priced(1, unpriced), Ok(false));
+        assert_eq!(super::chooses_at_size_priced(0, || Ok::<f64, ()>(5.0)), Ok(true));
+        assert_eq!(super::chooses_at_size_priced(0, || Ok::<f64, ()>(0.0)), Ok(false));
     }
 
-    /// x_transpose -Os (m32): the copy loop saved 20 B and added 178,500 of
-    /// about 1.1M work (+16%); x_switch_ranges: 35 B for +11%.
+    use super::keeps_at_o1;
+
+    /// jpeg_fixed -Os after an address-pair change: the work model priced one
+    /// shape at 2.5e17 against 4e10 for the other, and the rate's products
+    /// overflowed i64 (a debug panic; a release wrap kept or dropped the
+    /// trial at random).
     #[test]
-    fn a_smaller_shape_is_kept_only_within_the_clock_cap() {
-        assert!(!keeps_smaller_at_size(-20, -178_500, 1_100_000, Some(2)));
-        assert!(keeps_smaller_at_size(-20, -178_500, 1_100_000, None), "no cap: bytes alone");
-        assert!(keeps_smaller_at_size(-23, -1_000, 1_100_000, Some(2)));
-        assert!(keeps_smaller_at_size(-4, 15, 1_100_000, Some(2)), "it runs less");
-        assert!(!keeps_smaller_at_size(0, 100, 1_100_000, Some(2)), "no byte saved");
-        assert!(keeps_smaller_at_size(-4, -50, 0, Some(2)), "no work known: bytes alone");
+    fn extreme_work_does_not_overflow_the_trial_rules() {
+        assert!(keeps_at_o1(i64::MAX, 4, i64::MAX));
+        assert!(!keeps_at_o1(1, i64::MAX, i64::MAX));
     }
 
     /// x_life -O1 (m32): the 3x3 nest unrolled ran half the work (212,914
@@ -532,23 +524,12 @@ pub fn with_unrotated<T>(body: impl FnOnce() -> T) -> T {
 /// Notes that `function` has a counted loop of an unfolded guard that was
 /// rotated and a trial may leave as it was.
 pub(crate) fn note_rotated(function: &str) {
-    ROTATED_LOOPS.with(|count| count.set(count.get() + 1));
     ROTATED.with(|list| {
         let mut list = list.borrow_mut();
         if !list.iter().any(|one| one == function) {
             list.push(function.to_owned());
         }
     });
-}
-
-/// The loops [`note_rotated`] saw since [`clear_rotated_loops`].
-pub fn rotated_loops() -> usize {
-    ROTATED_LOOPS.with(Cell::get)
-}
-
-/// Forgets the loops counted for an earlier compile.
-pub fn clear_rotated_loops() {
-    ROTATED_LOOPS.with(|count| count.set(0));
 }
 
 /// The functions noted by [`note_rotated`] since the last call.
@@ -590,22 +571,6 @@ pub fn take_left() -> (Vec<String>, usize) {
     LEFT.with(|list| std::mem::take(&mut *list.borrow_mut()))
 }
 
-/// Bytes a loop that ROTATION-HOT rotates may add (a copied guard: a compare
-/// and a jump), where the target (`Tti::rotation_hot_bytes_per_loop`) does not
-/// say.
-pub const ROTATION_HOT_BYTES_PER_LOOP: i64 = 4;
-
-/// Whether the ROTATION-HOT compile is kept: it executes less, and grows the
-/// code by no more than `bytes` for each loop it rotated.
-pub fn keeps_rotation_hot(
-    saved: i64,
-    added: i64,
-    loops: usize,
-    bytes: i64,
-) -> bool {
-    saved > 0 && added <= bytes * loops as i64
-}
-
 /// A function of more instructions than this is not priced twice: the second
 /// compile of a big function costs more than the loops in it can save
 /// (known_loads_walks.c -Os: one 6219-instruction `main`, 2.27x the
@@ -613,59 +578,29 @@ pub fn keeps_rotation_hot(
 /// 2038 (x_jpeg_fixed -Os, -213 B), so 1024 gave that away.
 pub const ROTATION_TRIAL_MAX_INSTRUCTIONS: usize = 4096;
 
-/// Whether the unrotated trial is kept at -Os, where bytes are the one strict
-/// axis: it is smaller. A tie keeps the pass's own result.
-pub fn keeps_at_size(added: i64) -> bool {
-    added < 0
+/// The -Os choice between the compile in force and a trial's other compile
+/// (ruling of 2026-11-28): the one of fewer bytes; on equal bytes the one that
+/// runs less. `added` is the other's bytes over the kept one's, `saved` the
+/// work it saves, None (or not finite) where either is unpriced. A full tie
+/// keeps the pass's own result.
+pub fn chooses_at_size(
+    added: i64,
+    saved: Option<f64>,
+) -> bool {
+    added < 0 || (added == 0 && saved.is_some_and(|saved| saved > 0.0))
 }
 
-/// DEVIATE OS-TRIAL-CLOCK-CAP: whether a trial that keeps a smaller shape at
-/// -Os is kept. The object is smaller (`added` < 0) and, where the target caps
-/// the clocks a trial may cost (`cap`, percent of the code's work without it,
-/// `base`), the work it adds (`-saved`) stays within the cap. Where the model
-/// has no work for either shape (`base` 0) bytes alone decide, as without a
-/// cap.
-pub fn keeps_smaller_at_size(
+/// [`chooses_at_size`] where the work saved is priced by `saved`, run only on
+/// a tie in bytes: a target whose clocks cost a compile prices them only where
+/// they decide.
+pub fn chooses_at_size_priced<E>(
     added: i64,
-    saved: i64,
-    base: i64,
-    cap: Option<i64>,
-) -> bool {
-    if added >= 0 {
-        return false;
+    saved: impl FnOnce() -> Result<f64, E>,
+) -> Result<bool, E> {
+    if added != 0 {
+        return Ok(chooses_at_size(added, None));
     }
-    match cap {
-        Some(cap) if base > 0 && saved < 0 => -i128::from(saved) * 100 <= i128::from(cap) * i128::from(base),
-        _ => true,
-    }
-}
-
-/// DEVIATE INLINE-HINT-RATE: whether a trial that keeps a smaller shape at -Os
-/// is kept: the object is smaller (`added` < 0) and the work it adds
-/// (`-saved`) is within `percent` of the module's (`base`), or at most
-/// `per_byte` for each byte it saves.
-pub fn keeps_smaller_at_rate(
-    added: i64,
-    saved: i64,
-    base: i64,
-    (percent, per_byte): (i64, i64),
-) -> bool {
-    keeps_smaller_at_size(added, saved, base, Some(percent))
-        || (added < 0 && -i128::from(saved) <= i128::from(per_byte) * -i128::from(added))
-}
-
-/// DEVIATE UNROLL-OS-TRIAL: whether the -Os unroll trial is kept: the object is
-/// smaller, or it grows by at most `ROTATION_HOT_BYTES_PER_LOOP` for each
-/// function the trial took and the code runs less. `bytes_strict`
-/// (`Tuning::unroll_trial_bytes_strict`): bytes are the one axis at -Os, so
-/// only the smaller object is kept.
-pub fn keeps_unroll_at_size(
-    saved: i64,
-    added: i64,
-    functions: usize,
-    bytes_strict: bool,
-) -> bool {
-    added < 0 || (!bytes_strict && saved > 0 && added <= ROTATION_HOT_BYTES_PER_LOOP * functions as i64)
+    Ok(chooses_at_size(0, Some(saved()?)))
 }
 
 /// The names of the functions whose finished bodies differ between two modules
@@ -1040,22 +975,6 @@ mod moved_tests {
         };
         assert!(defined("f") && !defined("g"));
         assert!(differing(&one, &module("1")).is_empty());
-    }
-}
-
-#[cfg(test)]
-mod unroll_keep_tests {
-    use super::*;
-
-    /// x86_64 -Os kept an unroll that grew long_double_union_pun by 13 B (53 ->
-    /// 66; clang 53) because the code ran less: the one strict axis at -Os
-    /// is bytes. A target that says so keeps only the smaller object.
-    #[test]
-    fn a_bytes_strict_unroll_trial_keeps_only_a_smaller_object() {
-        assert!(keeps_unroll_at_size(10, 3, 1, false), "m32 keeps a few bytes for less work");
-        assert!(!keeps_unroll_at_size(10, 3, 1, true), "strict: a grown object is put back");
-        assert!(keeps_unroll_at_size(0, -1, 1, true), "strict: a smaller one stays");
-        assert!(!keeps_unroll_at_size(10, 0, 1, true), "strict: a tie keeps the pass's own result");
     }
 }
 

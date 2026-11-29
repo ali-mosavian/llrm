@@ -69,6 +69,8 @@ pub fn builder_target() -> BuilderTarget {
         // bits; wider, the sign bytes of the add read a cell (`adc rc22`, 3
         // clk) where the pin's `sbc #0` is 2.
         dag: DagConfig { sext_bool_add_max_bits: 16, ..BuilderTarget::for_pointer_bits(16).dag },
+        // One thread and no fence instruction.
+        fence_instruction: None,
         ..BuilderTarget::for_pointer_bits(16)
     }
     .with_narrow_divrem(EVT::I16, true)

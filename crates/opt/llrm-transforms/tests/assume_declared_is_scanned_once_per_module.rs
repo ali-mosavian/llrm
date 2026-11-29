@@ -32,7 +32,7 @@ fn scans(functions: usize) -> (u64, u64) {
     manager.add(Combine { enabled: true, phi_constant_users: false });
     manager.add(InstSimplify);
     manager.add(LoopInstSimplify);
-    manager.add(InferAlignment);
+    manager.add(InferAlignment::default());
     let (assume, guard) = (assume_scans(), guard_scans());
     manager.run_module(&mut module, std::rc::Rc::new(llrm_mir::target::Neutral)).expect("runs");
     (assume_scans() - assume, guard_scans() - guard)

@@ -172,8 +172,8 @@ def test_a_head_failure_is_named_every_cycle_and_refused_once_it_is_two_hours_ol
     """docs_in_sync was red on the parity tip for hours behind `1 red`: the head's reds excused every PR without a name or an owner."""
     seen = tmp_path / "seen.json"
     red = "integration docs_in_sync::test_no_generated_page_is_stale"
-    assert ps.excused_head_failures({red}, seen, 1000.0) == set()
-    assert f"excused head failure: {red} (red on the head for 0.0 h" in capsys.readouterr().out
+    assert ps.excused_head_failures({red}, seen, 1000.0, base="8dd4c016282f") == set()
+    assert f"excused base failure: {red} (red on the base 8dd4c0162 for 0.0 h" in capsys.readouterr().out
     assert ps.excused_head_failures({red}, seen, 1000.0 + 3600) == set()
     assert ps.excused_head_failures({red}, seen, 1000.0 + 3 * 3600) == {red}
     assert ps.excused_head_failures(set(), seen, 1000.0 + 4 * 3600) == set()

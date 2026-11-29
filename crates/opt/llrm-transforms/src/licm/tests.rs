@@ -302,6 +302,14 @@ fn test_a_value_nothing_reads_is_erased() {
     assert_eq!((sunk, erased), (vec!["v".to_owned()], vec!["dead".to_owned()]));
 }
 
+/// An atomic read-modify-write or an acquire load nothing reads still runs on
+/// every trip: LICM's own side-effect test had no atomics and erased both.
+#[test]
+fn test_an_unread_atomic_is_not_erased() {
+    let body = "  %v = mul i16 %i, 3\n  %rmw = atomicrmw add ptr @h, i16 1 seq_cst, align 2\n  %acq = load atomic i16, ptr @g acquire, align 2\n";
+    assert_eq!(sunk_and_erased(&sinking(body)), (vec!["v".to_owned()], Vec::new()));
+}
+
 /// A load goes after the loop only where the loop has no def before it: a store
 /// anywhere in the loop (here to another global) keeps it
 /// (`pointerInvalidatedByLoop` for sinking checks every def, the walker is not
@@ -2799,8 +2807,6 @@ fn test_a_guarded_load_indexed_by_an_outer_counter_is_hoisted_when_it_stays_in_t
 struct RangeDeref(llrm_mir::target::Neutral);
 
 struct RangeTti;
-
-use llrm_mir::tti::Tti as _;
 
 impl llrm_mir::tti::Tti for RangeTti {
     fn licm_range_deref(&self) -> bool {

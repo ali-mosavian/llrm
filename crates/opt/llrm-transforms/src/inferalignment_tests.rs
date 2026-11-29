@@ -85,7 +85,10 @@ fn an_instruction_that_is_not_a_mask_a_trunc_or_a_call_is_not_copied() {
 }
 
 /// `body` of @f under the datalayout `layout`, after InferAlignment.
-fn inferred_under(layout: &str, body: &str) -> String {
+fn inferred_under(
+    layout: &str,
+    body: &str,
+) -> String {
     let mut module = parsed(&format!("define i32 @f(i32 %n) {{\nb0:\n{body}}}\n"));
     let globals = module.globals.clone();
     let metadata = module.metadata.clone();
@@ -97,24 +100,72 @@ fn inferred_under(layout: &str, body: &str) -> String {
 
 const WIDE_LOAD: &str = "  %a = alloca [16 x i8]\n  %v = load i64, ptr %a\n  %t = trunc i64 %v to i32\n  ret i32 %t\n";
 
-/// matmul's `short a[8][8]` came out of the m16 pipeline `alloca ..., align 32` at -O2: the layout named no stack alignment (no `S`), so the
-/// raise to the preferred alignment of the type accessed had no bound, and a frame that keeps 2 bytes carried a 32-aligned local.
+/// matmul's `short a[8][8]` came out of the m16 pipeline `alloca ..., align 32`
+/// at -O2: the layout named no stack alignment (no `S`), so the raise to the
+/// preferred alignment of the type accessed had no bound, and a frame that
+/// keeps 2 bytes carried a 32-aligned local.
 #[test]
 fn an_alloca_is_not_raised_past_the_stack_alignment_the_layout_names() {
     let text = inferred_under("e-p:16:16-i32:16-i64:64:128-n8:16:32-S16", WIDE_LOAD);
     assert!(!text.contains("align 16"), "raised past a 2-byte stack: {text}");
 }
 
-/// The control: with a stack that keeps 16 bytes the same alloca is raised, so the test above is the bound and not a pass that never raises.
+/// The control: with a stack that keeps 16 bytes the same alloca is raised, so
+/// the test above is the bound and not a pass that never raises.
 #[test]
 fn an_alloca_is_raised_up_to_the_stack_alignment() {
     let text = inferred_under("e-p:16:16-i32:16-i64:64:128-n8:16:32-S128", WIDE_LOAD);
     assert!(text.contains("align 16"), "{text}");
 }
 
-/// With no `S` at all the pin raises without a bound (`exceedsNaturalStackAlignment` is false): the reason a target must name its own.
+/// With no `S` at all the pin raises without a bound
+/// (`exceedsNaturalStackAlignment` is false): the reason a target must name its
+/// own.
 #[test]
 fn a_layout_without_a_stack_alignment_raises_without_a_bound() {
     let text = inferred_under("e-p:16:16-i32:16-i64:64:128-n8:16:32", WIDE_LOAD);
     assert!(text.contains("align 16"), "{text}");
+}
+
+/// A global was kept at the alignment clang states before optimizing (an m16
+/// float array at 2) where `opt` raises it to the preferred alignment of what
+/// is loaded through it (Local.cpp#L1532, at every level): nbody_single's
+/// arrays went word aligned, 180050 misaligned operands on the 486 at 3 clocks
+/// each. Not a declaration or a weak definition.
+#[test]
+fn a_global_loaded_as_a_float_is_raised_to_its_preferred_alignment() {
+    const MODULE: &str = "target datalayout = \"e-p:16:16-i32:16-f32:16:32-f64:16:64-S16\"\n\
+        @a = internal global [6 x float] zeroinitializer, align 2\n\
+        @e = external global float, align 2\n\
+        @w = weak global float 0.0, align 2\n\
+        define float @f() {\nb0:\n  %x = load float, ptr @a, align 2\n  %y = load float, ptr @e, align 2\n  \
+        %z = load float, ptr @w, align 2\n  %s = fadd float %x, %y\n  %t = fadd float %s, %z\n  ret float %t\n}\n";
+    let mut module = parsed(MODULE);
+    crate::testing::managed(&mut module, super::InferAlignment::default());
+    let aligned = ["a", "e", "w"].map(|name| {
+        let global = module.globals.iter().find(|one| one.name.as_deref() == Some(name)).expect("the global");
+        let llrm_mir::module::GlobalKind::Variable(variable) = &global.kind else { unreachable!("a variable") };
+        variable.align
+    });
+    assert_eq!(aligned, [Some(4), Some(2), Some(2)]);
+}
+
+/// At -Os the raise padded stored data: a zero SINGLE of a BASIC module, in
+/// the BC_DATA the image stores, went from 2 to 4 (+2 B, +16 B linked where it
+/// moved a paragraph-aligned segment). Where size is preferred the raise is
+/// left for the emitter to give only where the padding is free.
+#[test]
+fn at_size_a_globals_raise_is_kept_only_where_free() {
+    const MODULE: &str = "target datalayout = \"e-p:16:16-i32:16-f32:16:32-f64:16:64-S16\"\n\
+        @a = internal global [4 x i8] zeroinitializer\n\
+        define float @f() {\nb0:\n  %x = load float, ptr @a, align 1\n  ret float %x\n}\n";
+    let alignments = |size| {
+        let mut module = parsed(MODULE);
+        crate::testing::managed(&mut module, super::InferAlignment { size });
+        let global = module.globals.iter().find(|one| one.name.as_deref() == Some("a")).expect("the global");
+        let llrm_mir::module::GlobalKind::Variable(variable) = &global.kind else { unreachable!("a variable") };
+        (variable.align, variable.align_if_free)
+    };
+    assert_eq!(alignments(false), (Some(4), None));
+    assert_eq!(alignments(true), (None, Some(4)));
 }

@@ -209,6 +209,21 @@ pub struct Variable {
     pub zero: bool,
 }
 
+impl Variable {
+    /// Whether a section without contents (`.bss`) holds it.
+    pub fn uninitialized(&self) -> bool {
+        uninitialized(self.zero, self.constant)
+    }
+}
+
+/// `TargetLoweringObjectFile::getKindForGlobal`'s BSS: a variable of zeros.
+fn uninitialized(
+    zero: bool,
+    constant: bool,
+) -> bool {
+    zero && !constant
+}
+
 /// `llvm.global_ctors` as the object's init-function pointers: the function of
 /// each `{ i32 priority, ptr function, ptr data }` entry (`3 * pointer` bytes),
 /// lowest priority first and in order within one, as
@@ -285,8 +300,18 @@ pub fn variables_with_blocks(
             0,
             &mut relocs,
         )?;
-        let align = layout.global_align(types, variable.ty, variable.align, false, true, true) as usize;
         let zero = relocs.is_empty() && bytes.iter().all(|byte| *byte == 0);
+        let free_padding = uninitialized(zero, variable.constant);
+        let align = layout.global_align(
+            types,
+            variable.ty,
+            variable.align,
+            false,
+            true,
+            true,
+            free_padding,
+            variable.align_if_free,
+        ) as usize;
         out.push(Variable {
             name,
             linkage: global.linkage,

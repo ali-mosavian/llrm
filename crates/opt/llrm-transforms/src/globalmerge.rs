@@ -37,18 +37,18 @@
 //! LLVM's `GlobalMerge`
 //! ([GlobalMerge.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/CodeGen/GlobalMerge.cpp)).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 
 use llrm_mir::context::{Constant, ConstantExpr, ConstantId, ConstantKind, GlobalId};
-use llrm_mir::target::GlobalMerge;
-use llrm_mir::types::TypeId;
 use llrm_mir::datalayout::DataLayout;
-use llrm_mir::edit::Position;
 use llrm_mir::module::{
     Alias, GlobalKind, GlobalName, GlobalValue, GlobalVariable, Linkage, Module, Operand, UnnamedAddr, Visibility,
 };
-use llrm_mir::opcode::{Attribute, Flags, Opcode};
+use llrm_mir::opcode::{Attribute, Opcode};
+use llrm_mir::target::GlobalMerge;
 use llrm_mir::types::Type;
+use llrm_mir::types::TypeId;
+use llrm_support::hash::{HashMap, HashSet};
 
 /// A set of globals, by position in the group.
 #[derive(Clone)]
@@ -59,11 +59,17 @@ impl Bits {
         Bits(vec![0; len.div_ceil(64)])
     }
 
-    fn set(&mut self, at: usize) {
+    fn set(
+        &mut self,
+        at: usize,
+    ) {
         self.0[at / 64] |= 1 << (at % 64);
     }
 
-    fn test(&self, at: usize) -> bool {
+    fn test(
+        &self,
+        at: usize,
+    ) -> bool {
         self.0[at / 64] >> (at % 64) & 1 == 1
     }
 
@@ -71,7 +77,10 @@ impl Bits {
         self.0.iter().map(|word| word.count_ones() as usize).sum()
     }
 
-    fn union(&mut self, other: &Bits) {
+    fn union(
+        &mut self,
+        other: &Bits,
+    ) {
         self.0.iter_mut().zip(&other.0).for_each(|(a, b)| *a |= b);
     }
 
@@ -109,13 +118,16 @@ pub fn merged(
     }
     let wanted: HashSet<u32> = groups.iter().flat_map(|(_, globals)| globals.iter().map(|g| g.0)).collect();
     let sites = uses(module, &wanted);
-    let kept =
-        if options.keep_data_indexed { data_indexed_in_loops(module, layout, &wanted, &sites) } else { HashSet::new() };
+    let kept = if options.keep_data_indexed {
+        data_indexed_in_loops(module, layout, &wanted, &sites)
+    } else {
+        HashSet::default()
+    };
     let mut plans = Vec::new();
-    for (_, mut globals) in groups {
+    for ((bss, ..), mut globals) in groups {
         globals.retain(|id| !kept.contains(&id.0));
         if globals.len() > 1 {
-            plans.extend(plan_group(module, layout, options, &sites, &mut globals));
+            plans.extend(plan_group(module, layout, options, &sites, &mut globals, bss));
         }
     }
     if plans.is_empty() {
@@ -137,7 +149,7 @@ fn data_indexed_in_loops(
     wanted: &HashSet<u32>,
     sites: &HashMap<u32, Vec<Site>>,
 ) -> HashSet<u32> {
-    let mut hit = HashSet::new();
+    let mut hit = HashSet::default();
     let functions: BTreeSet<usize> =
         wanted.iter().flat_map(|global| sites.get(global).into_iter().flatten().map(|site| site.function)).collect();
     for at in functions {
@@ -183,8 +195,8 @@ fn data_indexed_in_loops(
 /// Globals that something other than an instruction names, which stay: the
 /// initializers (`llvm.used` among them), the aliases, the landing pads.
 fn named_elsewhere(module: &Module) -> HashSet<u32> {
-    let mut named = HashSet::new();
-    let mut seen = HashSet::new();
+    let mut named = HashSet::default();
+    let mut seen = HashSet::default();
     for global in &module.globals {
         if let GlobalKind::Variable(variable) = &global.kind {
             if let Some(init) = variable.initializer {
@@ -245,7 +257,7 @@ fn candidates(
     named: &HashSet<u32>,
 ) -> Vec<((bool, u32, Option<String>), Vec<GlobalId>)> {
     let mut groups: Vec<((bool, u32, Option<String>), Vec<GlobalId>)> = Vec::new();
-    let mut index: HashMap<(bool, u32, Option<String>), usize> = HashMap::new();
+    let mut index: HashMap<(bool, u32, Option<String>), usize> = HashMap::default();
     for (at, global) in module.globals.iter().enumerate() {
         let GlobalKind::Variable(variable) = &global.kind else { continue };
         let Some(init) = variable.initializer else { continue };
@@ -281,10 +293,14 @@ fn candidates(
             continue;
         }
         let key = (bss, global.address_space, section);
-        let slot = *index.entry(key.clone()).or_insert_with(|| {
-            groups.push((key, Vec::new()));
-            groups.len() - 1
-        });
+        let slot = *index
+            .entry(key.clone())
+            .or_insert_with(
+                || {
+                    groups.push((key, Vec::new()));
+                    groups.len() - 1
+                },
+            );
         groups[slot].1.push(GlobalId(at as u32));
     }
     // `Globals` before `BSSGlobals`.
@@ -312,20 +328,24 @@ fn uses(
     module: &Module,
     wanted: &HashSet<u32>,
 ) -> HashMap<u32, Vec<Site>> {
-    let mut sites: HashMap<u32, Vec<Site>> = HashMap::new();
-    let mut named: HashMap<ConstantId, Vec<u32>> = HashMap::new();
+    let mut sites: HashMap<u32, Vec<Site>> = HashMap::default();
+    let mut named: HashMap<ConstantId, Vec<u32>> = HashMap::default();
     for (at, global) in module.globals.iter().enumerate() {
         let GlobalKind::Function(function) = &global.kind else { continue };
         for (_, inst) in function.walk() {
             for value in &function.instruction(inst).operands {
                 let Operand::Constant(id) = value else { continue };
-                let found = named.entry(*id).or_insert_with(|| {
-                    let mut found = HashSet::new();
-                    collect(module, *id, &mut HashSet::new(), &mut found);
-                    let mut found: Vec<u32> = found.into_iter().filter(|g| wanted.contains(g)).collect();
-                    found.sort_unstable();
-                    found
-                });
+                let found = named
+                    .entry(*id)
+                    .or_insert_with(
+                        || {
+                            let mut found = HashSet::default();
+                            collect(module, *id, &mut HashSet::default(), &mut found);
+                            let mut found: Vec<u32> = found.into_iter().filter(|g| wanted.contains(g)).collect();
+                            found.sort_unstable();
+                            found
+                        },
+                    );
                 for &target in found.iter() {
                     sites.entry(target).or_default().push(Site { function: at });
                 }
@@ -342,6 +362,7 @@ fn plan_group(
     options: &GlobalMerge,
     sites: &HashMap<u32, Vec<Site>>,
     globals: &mut Vec<GlobalId>,
+    bss: bool,
 ) -> Vec<Plan> {
     let size = |id: GlobalId| match &module.globals[id.0 as usize].kind {
         GlobalKind::Variable(variable) => layout.alloc_size(&module.context.types, variable.ty),
@@ -350,7 +371,12 @@ fn plan_group(
     // FIXME in the pin: better heuristics.
     globals.sort_by_key(|&id| size(id));
     let minsize = |function: usize| match &module.globals[function].kind {
-        GlobalKind::Function(f) => f.attrs.iter().any(|attr| matches!(attr, Attribute::Flag(name) if name == "minsize" || (options.optsize_counts && name == "optsize"))),
+        GlobalKind::Function(f) => f.attrs.iter().any(|attr| {
+            matches!(
+                attr,
+                Attribute::Flag(name) if name == "minsize" || (options.optsize_counts && name == "optsize")
+            )
+        }),
         GlobalKind::Variable(_) => false,
     };
 
@@ -361,7 +387,7 @@ fn plan_group(
         count: i64,
     }
     let mut sets = vec![Set { globals: Bits::new(globals.len()), count: 0 }];
-    let mut by_function: HashMap<usize, usize> = HashMap::new();
+    let mut by_function: HashMap<usize, usize> = HashMap::default();
     for (gi, id) in globals.iter().enumerate() {
         let mut expanded = vec![0usize; sets.len()];
         let mut only = 0usize;
@@ -412,7 +438,7 @@ fn plan_group(
             all.union(&set.globals);
         }
     }
-    merge_set(module, layout, options, globals, &all)
+    merge_set(module, layout, options, globals, &all, bss)
 }
 
 /// `doMerge(Globals, GlobalSet, ...)`: runs of the set that fit the reach,
@@ -423,6 +449,7 @@ fn merge_set(
     options: &GlobalMerge,
     globals: &[GlobalId],
     set: &Bits,
+    bss: bool,
 ) -> Vec<Plan> {
     let types = &module.context.types;
     let int8 = types.intern(Type::Int(8));
@@ -437,7 +464,7 @@ fn merge_set(
             let id = globals[members[j]];
             let GlobalKind::Variable(variable) = &module.globals[id.0 as usize].kind else { break };
             let name = module.globals[id.0 as usize].name.as_deref().unwrap_or_default().to_owned();
-            // The alignment the writer would give it.
+            // The alignment the writer would give it: `.bss` stores no bytes.
             let align = layout.global_align(
                 types,
                 variable.ty,
@@ -445,6 +472,8 @@ fn merge_set(
                 module.sections.contains_key(&name),
                 true,
                 true,
+                bss,
+                variable.align_if_free,
             );
             let padding = merged_size.next_multiple_of(align) - merged_size;
             merged_size += padding + layout.alloc_size(types, variable.ty);
@@ -480,33 +509,42 @@ fn apply(
     sites: &HashMap<u32, Vec<Site>>,
     options: &GlobalMerge,
 ) -> Result<(), String> {
-    let mut remove: HashSet<u32> = HashSet::new();
+    let mut remove: HashSet<u32> = HashSet::default();
     // member -> (merged global, struct type, field index)
-    let mut homes: HashMap<u32, (GlobalId, TypeId, u32)> = HashMap::new();
+    let mut homes: HashMap<u32, (GlobalId, TypeId, u32)> = HashMap::default();
     for plan in plans {
         let first = plan.members[0];
         let (space, section) = {
             let first_global = &module.globals[first.0 as usize];
-            (first_global.address_space, first_global.name.as_deref().map(str::to_owned).and_then(|name| module.sections.get(&name).cloned()))
+            (
+                first_global.address_space,
+                first_global.name.as_deref().map(str::to_owned).and_then(|name| module.sections.get(&name).cloned()),
+            )
         };
         let merged_type = module.context.types.intern(Type::Struct { fields: plan.types.clone(), packed: true });
-        let init = module.context.constant(Constant { ty: merged_type, kind: ConstantKind::Aggregate(plan.inits.clone()) });
+        let init =
+            module.context.constant(Constant { ty: merged_type, kind: ConstantKind::Aggregate(plan.inits.clone()) });
         let name = unique_name(module, "_MergedGlobals");
         let id = GlobalId(module.globals.len() as u32);
-        module.globals.push(GlobalValue {
-            name: GlobalName::from(name.clone()),
-            linkage: if options.mach_o { Linkage::Internal } else { Linkage::Private },
-            visibility: Default::default(),
-            unnamed_addr: UnnamedAddr::None,
-            address_space: space,
-            kind: GlobalKind::Variable(GlobalVariable {
-                ty: merged_type,
-                constant: false,
-                externally_initialized: false,
-                initializer: Some(init),
-                align: Some(plan.align),
-            }),
-        });
+        module
+            .globals
+            .push(
+                GlobalValue {
+                    name: GlobalName::from(name.clone()),
+                    linkage: if options.mach_o { Linkage::Internal } else { Linkage::Private },
+                    visibility: Default::default(),
+                    unnamed_addr: UnnamedAddr::None,
+                    address_space: space,
+                    kind: GlobalKind::Variable(GlobalVariable {
+                        ty: merged_type,
+                        constant: false,
+                        externally_initialized: false,
+                        initializer: Some(init),
+                        align: Some(plan.align),
+                        align_if_free: None,
+                    }),
+                },
+            );
         if let Some(section) = section {
             module.sections.insert(name, section);
         }
@@ -518,28 +556,31 @@ fn apply(
             let global = &module.globals[member.0 as usize];
             if global.linkage == Linkage::External {
                 let GlobalKind::Variable(variable) = &global.kind else { continue };
-                let offset: u64 = plan.types[..*field as usize]
-                    .iter()
-                    .map(|&ty| layout.alloc_size(&module.context.types, ty))
-                    .sum();
-                module.aliases.push(Alias {
-                    name: global.name.as_deref().unwrap_or_default().to_owned(),
-                    linkage: global.linkage,
-                    visibility: global.visibility,
-                    unnamed_addr: global.unnamed_addr,
-                    address_space: global.address_space,
-                    ty: variable.ty,
-                    aliasee: id,
-                    offset: offset as i64,
-                });
+                let offset: u64 =
+                    plan.types[..*field as usize].iter().map(|&ty| layout.alloc_size(&module.context.types, ty)).sum();
+                module
+                    .aliases
+                    .push(
+                        Alias {
+                            name: global.name.as_deref().unwrap_or_default().to_owned(),
+                            linkage: global.linkage,
+                            visibility: global.visibility,
+                            unnamed_addr: global.unnamed_addr,
+                            address_space: global.address_space,
+                            ty: variable.ty,
+                            aliasee: id,
+                            offset: offset as i64,
+                        },
+                    );
             }
         }
     }
 
     // Every use becomes the constant `getelementptr inbounds (M, @M, 0, i)`,
     // inside whatever expression named the original.
-    let mut memo: HashMap<ConstantId, ConstantId> = HashMap::new();
-    let functions: BTreeSet<usize> = homes.keys().flat_map(|member| sites.get(member).into_iter().flatten().map(|site| site.function)).collect();
+    let mut memo: HashMap<ConstantId, ConstantId> = HashMap::default();
+    let functions: BTreeSet<usize> =
+        homes.keys().flat_map(|member| sites.get(member).into_iter().flatten().map(|site| site.function)).collect();
     let (globals, context) = (&mut module.globals, &module.context);
     for at in functions {
         let GlobalKind::Function(function) = &mut globals[at].kind else { continue };
@@ -583,7 +624,8 @@ fn unique_name(
     module: &Module,
     base: &str,
 ) -> String {
-    let taken: HashSet<String> = module.globals.iter().filter_map(|global| global.name.as_deref().map(str::to_owned)).collect();
+    let taken: HashSet<String> =
+        module.globals.iter().filter_map(|global| global.name.as_deref().map(str::to_owned)).collect();
     if !taken.contains(base) {
         return base.to_owned();
     }
@@ -623,7 +665,11 @@ fn rewrite(
         },
         ConstantKind::Aggregate(members) => {
             let rewritten: Vec<ConstantId> = members.iter().map(|&one| rewrite(context, homes, one, memo)).collect();
-            if rewritten == members { id } else { context.constant(Constant { ty, kind: ConstantKind::Aggregate(rewritten) }) }
+            if rewritten == members {
+                id
+            } else {
+                context.constant(Constant { ty, kind: ConstantKind::Aggregate(rewritten) })
+            }
         }
         ConstantKind::Expr(ConstantExpr::GetElementPtr { source, inbounds, nusw, nuw, operands }) => {
             let rewritten: Vec<ConstantId> = operands.iter().map(|&one| rewrite(context, homes, one, memo)).collect();
@@ -632,7 +678,13 @@ fn rewrite(
             } else {
                 context.constant(Constant {
                     ty,
-                    kind: ConstantKind::Expr(ConstantExpr::GetElementPtr { source, inbounds, nusw, nuw, operands: rewritten }),
+                    kind: ConstantKind::Expr(ConstantExpr::GetElementPtr {
+                        source,
+                        inbounds,
+                        nusw,
+                        nuw,
+                        operands: rewritten,
+                    }),
                 })
             }
         }

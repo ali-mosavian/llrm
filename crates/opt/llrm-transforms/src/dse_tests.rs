@@ -729,6 +729,28 @@ fn test_an_unknown_pointer_does_not_observe_a_private_cell() {
     assert!(!after.contains("store"), "{after}");
 }
 
+/// `isOverwrite` of a call's write, `MemoryLocation::getAfter`: its size is
+/// not known, so no later store completes it. The write was 1 byte at the
+/// pointer, a 4-byte store there "completed" it and the call went: the QB
+/// runtime's `planar_line` lost `line_terms`, and every LINE on the flat target
+/// drew nothing (`tests/qbflat/paint_queue.bas` printed ` 4  4` for ` 4  15`).
+#[test]
+fn a_call_writing_its_argument_is_not_overwritten_by_a_store_at_the_pointer() {
+    let after = ran("declare void @fill(ptr writeonly) nounwind willreturn memory(argmem: readwrite)
+declare void @sink(ptr)
+
+define void @f(ptr %d) {
+b0:
+  %line = alloca [4 x ptr], align 4
+  call void @fill(ptr %line)
+  store ptr %d, ptr %line, align 4
+  call void @sink(ptr %line)
+  ret void
+}
+");
+    assert_eq!(after.matches("call void @fill(").count(), 1, "{after}");
+}
+
 /// `getLocForWrite`/`isRemovable` of a call: `six` kept `call @w(%m)` (+120 B
 /// in tests/run/c/over_aligned_local_after_even_pushes.c on wasm32) though `@w`
 /// only writes its argument, comes back, and `%m` is dead after `lifetime.end`.
@@ -790,10 +812,11 @@ fn dropped_unrun(text: &str) -> String {
     after[after.find("@f(").unwrap()..].to_owned()
 }
 
-/// MemorySSA gave a `noalias.scope.decl` a MemoryDef (the pin's `createNewAccess`
-/// gives it none), so the load of other bytes before it read as a clobber and the
-/// byte store a later `i64` store covers survived: bitfield_long_long wasm32 +12 B
-/// (`i32.const 12; i32.store8` beside the covering `i64.store`).
+/// MemorySSA gave a `noalias.scope.decl` a MemoryDef (the pin's
+/// `createNewAccess` gives it none), so the load of other bytes before it read
+/// as a clobber and the byte store a later `i64` store covers survived:
+/// bitfield_long_long wasm32 +12 B (`i32.const 12; i32.store8` beside the
+/// covering `i64.store`).
 #[test]
 fn a_noalias_scope_declaration_does_not_keep_a_covered_store() {
     let text = dropped_unrun(
@@ -822,10 +845,12 @@ b0:
     assert!(!text.contains("store i8 12"), "{text}");
 }
 
-/// A memset cut at its start kept `align 16` on its moved destination: `memset(@a + 2, 0, 126) align 16` was stored
-/// with `movaps` at an address 2 bytes off a 16-byte boundary, a segfault (pattern_fill -O3 once the loop around it
-/// unrolled). The pin keeps the alignment true: a cut of less than one alignment is not made, a longer one is made as
-/// far as a multiple of it (`tryToShorten`).
+/// A memset cut at its start kept `align 16` on its moved destination:
+/// `memset(@a + 2, 0, 126) align 16` was stored with `movaps` at an address 2
+/// bytes off a 16-byte boundary, a segfault (pattern_fill -O3 once the loop
+/// around it unrolled). The pin keeps the alignment true: a cut of less than
+/// one alignment is not made, a longer one is made as far as a multiple of it
+/// (`tryToShorten`).
 #[test]
 fn a_memset_is_cut_only_where_its_alignment_stays_true() {
     let two_bytes = "  store i16 1, ptr @a\n";

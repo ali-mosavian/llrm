@@ -886,10 +886,7 @@ fn _through_register(
     if what.dests.len() != 1 || what.sources[0] == Loc::Mem(into.clone()) || one.group.is_some() {
         return None;
     }
-    if what.sources.iter().any(|source| matches!(source, Loc::Mem(_)))
-        || !one.requires.is_empty()
-        || !one.delivers.is_empty()
-    {
+    if what.names_a_cell() || !one.requires.is_empty() || !one.delivers.is_empty() {
         return None;
     }
     let held = Held { value: mint(), width: into.width, offset: 0 };

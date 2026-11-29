@@ -421,7 +421,7 @@ pub fn relocatable_with(
 fn role_of(variable: &Variable) -> Role {
     if variable.name.is_empty() {
         Role::InitFunctions
-    } else if variable.zero && !variable.constant {
+    } else if variable.uninitialized() {
         Role::Bss
     } else if variable.constant {
         Role::ROData

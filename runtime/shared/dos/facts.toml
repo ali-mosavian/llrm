@@ -47,3 +47,10 @@ stderr = 2
 not_found = 2
 path_not_found = 3
 denied = 5
+
+# How EXEC brings an EXE's image (the bytes past its header) into memory, which the clock tool charges every program it counts
+# whole: a word copy, priced at the timing table's rep_movs and rep_movs_cell (i486 data sheet 240440-002, Table 10.1, REP MOVS).
+# A memory-to-memory copy is the cheapest a load can be (a RAM disk or a cache hit); a disk costs more.
+[image_load]
+copy = "rep_movs"
+cell = 2

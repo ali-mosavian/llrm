@@ -169,14 +169,10 @@ pub fn remat_shape(one: &Insn) -> bool {
         && one.clobbers_high.is_empty()
         && one.symbol != Some(true)
         && one.what.as_ref().is_some_and(|w| {
-            matches!(
+            let plain = matches!(
                 w.op,
                 Operation::Move | Operation::Address | Operation::FloatLoad
             )
-                && matches!(
-                    w.dests.as_slice(),
-                    [Loc::Held(held)] if held.value == one.defines[0]
-                )
                 && (w.sources.len() == 1
                     // a cheap operation on registers: the registers it reads,
                     // then the identity of the operation (`isReMaterializable`
@@ -188,7 +184,16 @@ pub fn remat_shape(one: &Insn) -> bool {
                         ))
                     || (w.op == Operation::FloatLoad
                         && w.sources.is_empty()
-                        && matches!(w.name.as_deref(), Some("fld1" | "fldz"))))
+                        && matches!(w.name.as_deref(), Some("fld1" | "fldz"))));
+            // the zero idiom `xorps r, r` (`V_SET0`): it names only its own
+            // result, so it reads nothing
+            let zero = w.op == Operation::Binary
+                && w.name.as_deref() == Some("xorps")
+                && w.sources.iter().all(|loc| matches!(loc, Loc::Held(held) if held.value == one.defines[0]));
+            matches!(
+                w.dests.as_slice(),
+                [Loc::Held(held)] if held.value == one.defines[0]
+            ) && (plain || zero)
         })
 }
 
@@ -514,7 +519,12 @@ impl<'a> InlineSpiller<'a> {
                             || what.op == Operation::Move && !def.uses.iter().any(|read| written.contains(read)));
                     ok.then(|| {
                         let mut folded = (**one).clone();
-                        folded.what = Some(Semantics { dests: vec![Loc::Held(*dest)], ..what.clone() });
+                        // A zero idiom's sources name its result: renamed with
+                        // it.
+                        folded.what = Some(Semantics {
+                            dests: vec![Loc::Held(*dest)],
+                            ..super::remat::remade(&what, dest.value)
+                        });
                         folded.uses = def.uses.clone();
                         folded.symbol = def.symbol;
                         Arc::new(folded)
@@ -562,10 +572,7 @@ impl<'a> InlineSpiller<'a> {
                 at: beside.at,
                 covers: Some((at, at)),
                 defines: vec![value],
-                what: Some(Semantics {
-                    dests: vec![Loc::Held(Held { value, width: defined.width, offset: 0 })],
-                    ..what.clone()
-                }),
+                what: Some(super::remat::remade(&what, value)),
                 spill_reload: true,
                 rematerialized: true,
                 ..(*def).clone()
@@ -1847,8 +1854,10 @@ impl InlineSpiller<'_> {
         }
         let folded = self.tii.fold_memory_operand(&reader, read, cell)?;
         let block = lis.indexes.get_mbb_from_index(&lis.indexes.get_instruction_index(user));
-        // The pin asks the value number's def instruction each time; our tables hold what the body had at the
-        // start, so a copy folded into a load is entered as a value to remake (its split pieces remake the load).
+        // The pin asks the value number's def instruction each time; our tables
+        // hold what the body had at the start, so a copy folded into a
+        // load is entered as a value to remake (its split pieces remake the
+        // load).
         if self.tii.remat_shape(&folded) && folded.uses.is_empty() {
             let mut roots = self.tables.remat_roots.borrow_mut();
             for value in &folded.defines {
@@ -2515,6 +2524,59 @@ mod tests {
         assert!(after.iter().all(|one| !one.uses.contains(&3) && !one.defines.contains(&3)), "no %3 left: {after:?}");
     }
 
+    /// A copy of a spilled zero idiom (`xorps v, v`) takes the idiom in place,
+    /// and kept its sources naming the spilled value: the folded copy read a
+    /// value with no register, and the rewriter refused
+    /// (float_offset_select_branch x86_64 -O1, "value#26 has no register").
+    #[test]
+    fn test_a_copy_of_a_spilled_zero_idiom_reads_no_spilled_value() {
+        let zero = |value| Loc::Held(Held { value, width: 4, offset: 0 });
+        let global = Loc::Mem(Mem::new(Some(Addr::new(Space::Segment, 0)), 4));
+        let insns = vec![
+            x87(0, Operation::Binary, "xorps", vec![zero(2)], vec![zero(2), zero(2)], vec![2], vec![]),
+            x87(1, Operation::Move, "mov", vec![zero(3)], vec![zero(2)], vec![3], vec![2]),
+            x87(2, Operation::Move, "mov", vec![global], vec![zero(3)], vec![], vec![3]),
+        ];
+        let body =
+            LirBody::new("zero", 0, vec![LirBlock::new(0, insns).into()], IndexMap::default(), IndexMap::default());
+        let mut lis = LiveIntervals::new(&body);
+        for value in 2..=3 {
+            let li = lis.compute_virt_reg_interval(value);
+            lis.insert_interval(li);
+        }
+        let mut matrix = LiveRegMatrix::new(RegisterInfo::new(Regs(&llrm_x86_m16::REGISTER_INFO)), Box::new(NoFixed));
+        let mut frame = Frame::new(0);
+        let classes = RegisterClasses::m16();
+        let tii = super::super::tii::X86InstrInfo {
+            bits: 16,
+            classes: &classes,
+            basic_semantics: false,
+            address_reference_milliweight: 3000,
+            fold_spill: None,
+        };
+        let tables = Rc::new(Tables::default());
+        tables.remat.borrow_mut().insert(2);
+        for value in 2..=3 {
+            tables.orders.borrow_mut().insert(value, vec![RegId::XMM0]);
+            tables.widths.borrow_mut().insert(value, 4);
+        }
+        let order_of = |_: u32| Vec::new();
+        let mut spiller = InlineSpiller::new(&mut frame, &tii, Regs(&llrm_x86_m16::REGISTER_INFO), &order_of, tables);
+        let (env, original) = (Env, Default::default());
+        let mut vrai = VirtRegAuxInfo::new(&env, &original);
+        let (mut shrunk, mut made) = (Vec::new(), Vec::new());
+        let ctx = SpillContext { lis: &mut lis, matrix: &mut matrix, vrai: &mut vrai, shrunk: &mut shrunk };
+        spiller.spill(ctx, 2, &mut made);
+        let after = lis.block_insns(0);
+        let names_two = |one: &Insn| {
+            one.what.as_ref().is_some_and(|what| {
+                what.sources.iter().chain(&what.dests).any(|loc| matches!(loc, Loc::Held(held) if held.value == 2))
+            })
+        };
+        assert!(after.iter().any(|one| one.defines == [3]), "premise: %3 is still made: {after:?}");
+        assert!(!after.iter().any(|one| names_two(one)), "no instruction names the spilled %2: {after:?}");
+    }
+
     /// A spilled `float` took a ten-byte slot (the register's width) while
     /// every access of it was four bytes: x87rotate at -Os m16 spaced nine
     /// spills ten bytes apart (enter 98 against 58), and x87_loop_carried at
@@ -2846,7 +2908,6 @@ mod tests {
     /// before it (lz4c -O2: two reloads into one register, the first dead).
     #[test]
     fn test_spilling_a_reload_does_not_reload_before_it() {
-        use crate::model::ir::Imm;
         let reload = Arc::new({
             let what = Semantics {
                 name: Some("RELOAD16".into()),

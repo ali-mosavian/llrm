@@ -221,7 +221,7 @@ pub fn machine_with<'a>(
         // On SSA, ahead of the cmov conversion and EarlyMachineLICM (the pin's
         // addILPOpts): a chain of one integer operation rebuilt so its late
         // operand joins last.
-        Box::new(crate::backend::combiner::MachineCombiner),
+        Box::new(crate::backend::combiner::MachineCombiner { cpu: target }),
         // On SSA, right after it (the pin's addILPOpts): a conditional move of
         // a load, or one that waits on its condition in a loop, is a branch.
         Box::new(crate::backend::cmovconversion::CmovConversion { cpu: target }),
@@ -913,8 +913,8 @@ mod tests {
     }
 
     /// The pin runs `DeadMachineInstructionElim` twice, the second after
-    /// `PeepholeOptimizer` and before PHI elimination; ours ran it once, so what
-    /// sinking and the peephole left unread reached the coalescer.
+    /// `PeepholeOptimizer` and before PHI elimination; ours ran it once, so
+    /// what sinking and the peephole left unread reached the coalescer.
     #[test]
     fn test_dead_instruction_elimination_runs_again_after_the_peephole() {
         let o2 = crate::backend::cpu::named("486").unwrap().clone();

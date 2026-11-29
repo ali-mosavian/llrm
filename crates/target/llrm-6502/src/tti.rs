@@ -224,6 +224,12 @@ impl Tti for Mos6502 {
         true
     }
 
+    /// DEVIATE SZ1-O1 (row SZ1-O1): the SZ1 rule holds -O1 too; a small
+    /// platform pays for bytes at every level.
+    fn opt_size_inline_rule_at_o1(&self) -> bool {
+        true
+    }
+
     /// `function_bytes` is calibrated against the objects
     /// (tests/size_calibration.rs).
     fn opt_size_inline_trial_by_bytes(&self) -> bool {
@@ -253,6 +259,12 @@ impl Tti for Mos6502 {
     }
 
     fn opt_size_inline_guard_yields_to_negative_cost(&self) -> bool {
+        true
+    }
+
+    /// The rate refuses under the pin's bar too: the 6502's -O2/-O3 price a
+    /// byte at 3 clocks (user ruling 2026-11-25).
+    fn speed_inline_rate_cuts_under_bar(&self) -> bool {
         true
     }
 

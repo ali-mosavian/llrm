@@ -522,7 +522,8 @@ pub fn functions_with(
         return Ok(out);
     }
     // Callees first, so a call is priced by what its callee wrote.
-    let mut lowered: std::collections::HashMap<llrm_mir::context::GlobalId, crate::emit::Function> = Default::default();
+    let mut lowered: llrm_support::hash::HashMap<llrm_mir::context::GlobalId, crate::emit::Function> =
+        Default::default();
     let graph = llrm_mir::callgraph::CallGraph::new(module);
     for (component, _) in graph.bottom_up_components() {
         for id in component.iter().copied() {
@@ -620,9 +621,7 @@ fn compiled(
     #[derive(Default)]
     struct Notes {
         left: Vec<String>,
-        left_loops: usize,
         rotated: Vec<String>,
-        loops: usize,
         merged: usize,
         hinted: bool,
         negative: bool,
@@ -659,8 +658,8 @@ fn compiled(
         }
         if asked.is_some() || notes.divides || hint_trial || inline_trial {
             use llrm_transforms::trial;
-            (notes.left, notes.left_loops) = trial::take_left();
-            (notes.rotated, notes.loops) = (trial::take_rotated(), trial::rotated_loops());
+            notes.left = trial::take_left().0;
+            notes.rotated = trial::take_rotated();
             notes.merged = crate::trial::take_merged();
             notes.hinted = !trial::take_hint_yields().is_empty();
             notes.negative = !trial::take_negative_yields().is_empty();
@@ -694,10 +693,6 @@ fn compiled(
         return Ok((program, lowered));
     }
     let hot = asked.unwrap_or(false);
-    let rotation_cap = crate::tti::AArch64::of_cpu(platform.cpu())
-        .and_then(|tti| llrm_mir::tti::Tti::os_trial_clock_cap_percent(&tti));
-    let rotation_bytes = crate::tti::AArch64::of_cpu(platform.cpu())
-        .map_or(0, |tti| llrm_mir::tti::Tti::rotation_hot_bytes_per_loop(&tti));
     use llrm_transforms::trial;
     let _ = (
         trial::take_left(),
@@ -708,7 +703,6 @@ fn compiled(
         trial::take_loop_yields(),
         trial::take_refused(),
     );
-    trial::clear_rotated_loops();
     // Only the compile that is kept writes the stages, where it is made again.
     dumping.set(false);
     let mut best = once((false, false, false, false, 0))?;
@@ -722,135 +716,203 @@ fn compiled(
     }) {
         return Ok((best.0, best.1));
     }
-    let mut state = (false, false, false, 0u8);
-    let try_one = |best: &mut Built,
-                   other: (bool, bool, bool, bool, u8),
-                   what: &str,
-                   pays: &dyn Fn(crate::trial::Price, crate::trial::Price) -> bool|
-     -> Result<bool, String> {
-        trial::clear_rotated_loops();
-        let other_built = once(other)?;
-        let (kept, now) = (best.2, other_built.2);
-        let keeps = pays(kept, now);
+    // Each trial is built against the base alone; those that pay are then
+    // added largest saving first, each kept only where it is chosen over the
+    // code so far. A trial built on another's code can find nothing left to
+    // save (split_loops: unrotated -12 B kept first left the refused calls
+    // no group to inline, -68 B alone), and the first added is the best
+    // alone, so the object is never larger than any one trial makes it.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Trial {
+        Unrotated,
+        Unmerged,
+        Hinted(u8),
+        Inlined,
+        RotationHot,
+        Divides,
+    }
+    #[derive(Clone, Default)]
+    struct State {
+        unrotated: bool,
+        more: bool,
+        unmerged: bool,
+        divided: bool,
+        hinted: u8,
+        inlined: Vec<llrm_transforms::trial::Site>,
+    }
+    impl State {
+        fn with(
+            &self,
+            trial: Trial,
+            sites: &[llrm_transforms::trial::Site],
+        ) -> State {
+            let mut next = self.clone();
+            match trial {
+                Trial::Unrotated => next.unrotated = true,
+                Trial::Unmerged => next.unmerged = true,
+                // Hinted calls (1) and negative-cost calls (2) are kept
+                // instead of each other; the loop calls (4) with either.
+                Trial::Hinted(4) => next.hinted |= 4,
+                Trial::Hinted(mode) => next.hinted = (next.hinted & 4) | mode,
+                Trial::Inlined => next.inlined = sites.to_vec(),
+                Trial::RotationHot => next.more = true,
+                Trial::Divides => next.divided = true,
+            }
+            next
+        }
+    }
+    let build = |state: &State| -> Result<Built, String> {
+        *forced.borrow_mut() = state.inlined.clone();
+        once((state.unrotated, state.more, state.unmerged, state.divided, state.hinted))
+    };
+    let keeps = |trial: Trial, kept: crate::trial::Price, now: crate::trial::Price| match trial {
+        Trial::Unrotated => crate::trial::keeps_unrotated(kept, now),
+        Trial::Unmerged => crate::trial::keeps_unmerged(kept, now),
+        Trial::Hinted(_) => crate::trial::keeps_unhinted(kept, now),
+        Trial::Inlined => crate::trial::keeps_inlined(kept, now),
+        Trial::RotationHot => crate::trial::keeps_rotated(kept, now),
+        Trial::Divides => crate::trial::keeps_divided(kept, now),
+    };
+    let name = |trial: Trial| match trial {
+        Trial::Unrotated => "unrotated",
+        Trial::Unmerged => "unmerged",
+        Trial::Hinted(1) => "keep-hinted-calls",
+        Trial::Hinted(2) => "keep-negative-calls",
+        Trial::Hinted(_) => "keep-loop-calls",
+        Trial::Inlined => "inline-refused",
+        Trial::RotationHot => "rotation-hot",
+        Trial::Divides => "divides",
+    };
+    let log = |what: &str, kept: crate::trial::Price, now: crate::trial::Price, keeps: bool| {
         if llrm_support::debug::enabled("trial") {
             eprintln!("trial {what}: {kept:?} -> {now:?}: {}", if keeps { "kept" } else { "put back" });
         }
-        if keeps {
-            *best = other_built;
-        }
-        Ok(keeps)
     };
-    if !notes.rotated.is_empty()
-        && try_one(&mut best, (true, false, false, false, 0), "unrotated", &|kept, now| {
-            crate::trial::keeps_unrotated(kept, now, hot, notes.loops, rotation_cap, rotation_bytes)
-        })?
-    {
-        state.0 = true;
+    let mut trials = Vec::new();
+    if !notes.rotated.is_empty() {
+        trials.push(Trial::Unrotated);
     }
     if notes.merged > 0 {
-        state.2 = try_one(&mut best, (state.0, state.1, true, false, 0), "unmerged", &|kept, now| {
-            crate::trial::keeps_unmerged(kept, now, notes.merged)
-        })?;
+        trials.push(Trial::Unmerged);
     }
-    if notes.hinted
-        && hint_trial
-        && try_one(&mut best, (state.0, state.1, state.2, false, 1), "keep-hinted-calls", &|kept, now| {
-            crate::trial::keeps_unhinted(kept, now, rotation_cap)
-        })?
-    {
-        state.3 = 1;
+    if hint_trial {
+        for (noted, mode) in [(notes.hinted, 1), (notes.negative, 2), (notes.looped, 4)] {
+            if noted {
+                trials.push(Trial::Hinted(mode));
+            }
+        }
     }
-    if notes.negative
-        && hint_trial
-        && try_one(&mut best, (state.0, state.1, state.2, false, 2), "keep-negative-calls", &|kept, now| {
-            crate::trial::keeps_unhinted(kept, now, rotation_cap)
-        })?
-    {
-        state.3 = 2;
-    }
-    if notes.looped
-        && hint_trial
-        && try_one(&mut best, (state.0, state.1, state.2, false, state.3 | 4), "keep-loop-calls", &|kept, now| {
-            crate::trial::keeps_unhinted(kept, now, rotation_cap)
-        })?
-    {
-        state.3 |= 4;
-    }
-    // DEVIATE OS-INLINE-TRIAL: the calls the size guard refused and the pin's
-    // cost accepts, inlined, group by group (the sites that share a caller or
-    // a callee), each group kept where its functions come out fewer bytes; a
-    // mixed verdict takes a third compile of the kept groups. The whole is
-    // kept where the module is smaller for work within the cap.
     if inline_trial && !notes.refused.is_empty() {
+        trials.push(Trial::Inlined);
+    }
+    if hot && !notes.left.is_empty() {
+        trials.push(Trial::RotationHot);
+    }
+    if notes.divides {
+        trials.push(Trial::Divides);
+    }
+    let base = State::default();
+    // The trials that pay alone: the trial, the sites it inlines, its price
+    // and its build.
+    let mut paid: Vec<(Trial, Vec<llrm_transforms::trial::Site>, Built)> = Vec::new();
+    // DEVIATE OS-INLINE-TRIAL: the calls the size guard refused and the pin's
+    // cost accepts, inlined on the code of `on` (`kept` its build), group by
+    // group (the sites that share a caller or a callee), each group kept where
+    // its functions come out fewer bytes; a mixed verdict takes a third
+    // compile of the kept groups. None where no group is kept.
+    let inlined_on = |on: &State, kept: &Built| -> Result<Option<(Vec<llrm_transforms::trial::Site>, Built)>, String> {
         let sites = notes.refused.clone();
-        let kept = crate::trial::bytes_by_function(&best.1);
-        *forced.borrow_mut() = sites.clone();
-        trial::clear_rotated_loops();
-        let all = once((state.0, state.1, state.2, false, state.3))?;
+        let mut before = crate::trial::bytes_by_function(&kept.1);
+        let all = build(&on.with(Trial::Inlined, &sites))?;
         let mut other = crate::trial::bytes_by_function(&all.1);
         // A caller neither compile defines was inlined away in both (`clip`
         // into `line`): its sites are priced with the functions that remain.
-        let mut kept = kept;
         for site in &sites {
-            if !kept.contains_key(&site.caller) && !other.contains_key(&site.caller) {
-                kept.insert(site.caller.clone(), 0);
+            if !before.contains_key(&site.caller) && !other.contains_key(&site.caller) {
+                before.insert(site.caller.clone(), 0);
                 other.insert(site.caller.clone(), 0);
             }
         }
-        let verdict = trial::accepted(&sites, &kept, &other);
+        let verdict = trial::accepted(&sites, &before, &other);
         let chosen: Vec<_> =
             sites.iter().zip(&verdict).filter(|(_, keep)| **keep).map(|(site, _)| site.clone()).collect();
-        let built = if chosen.is_empty() {
+        if llrm_support::debug::enabled("trial") {
+            eprintln!("trial inline-refused: {} site(s), {} groups kept", sites.len(), chosen.len());
+        }
+        Ok(if chosen.is_empty() {
             None
         } else if chosen.len() == sites.len() {
-            Some(all)
+            Some((chosen, all))
         } else {
-            *forced.borrow_mut() = chosen;
-            trial::clear_rotated_loops();
-            Some(once((state.0, state.1, state.2, false, state.3))?)
+            let built = build(&on.with(Trial::Inlined, &chosen))?;
+            Some((chosen, built))
+        })
+    };
+    let mut unpaid = Vec::new();
+    for trial in trials {
+        let (sites, built) = if trial == Trial::Inlined {
+            match inlined_on(&base, &best)? {
+                Some(one) => one,
+                None => {
+                    unpaid.push(trial);
+                    continue;
+                }
+            }
+        } else {
+            (Vec::new(), build(&base.with(trial, &[]))?)
         };
-        let keeps = built.as_ref().is_some_and(|built| crate::trial::keeps_inlined(best.2, built.2, rotation_cap));
-        if llrm_support::debug::enabled("trial") {
-            eprintln!(
-                "trial inline-refused: {} site(s), {} groups kept: {:?} -> {:?}: {}",
-                sites.len(),
-                verdict.iter().filter(|k| **k).count(),
-                best.2,
-                built.as_ref().map(|b| b.2),
-                if keeps { "kept" } else { "put back" }
-            );
-        }
-        match built {
-            Some(built) if keeps => best = built,
-            _ => forced.borrow_mut().clear(),
+        let pays = keeps(trial, best.2, built.2);
+        log(name(trial), best.2, built.2, pays);
+        if pays {
+            paid.push((trial, sites, built));
+        } else {
+            unpaid.push(trial);
         }
     }
-    // Last of the trials that trade bytes: it is priced on the smallest object
-    // the others made, so a few bytes it adds cannot displace a trial that
-    // saves more (QB suggest.c: rotation-hot +64 B, kept first, put
-    // keep-negative-calls -52 B back).
-    if hot
-        && !notes.left.is_empty()
-        && try_one(&mut best, (state.0, true, state.2, false, state.3), "rotation-hot", &|kept, now| {
-            crate::trial::keeps_rotated(kept, now, notes.left_loops, rotation_bytes)
-        })?
-    {
-        state.1 = true;
+    let finished = |state: State, best: Built| -> Result<(Program, Vec<crate::emit::Function>), String> {
+        *forced.borrow_mut() = state.inlined.clone();
+        if std::env::var_os("LLRM_MIR_STAGES").is_some_and(|one| !one.is_empty()) {
+            dumping.set(true);
+            build(&state)?;
+        }
+        Ok((best.0, best.1))
+    };
+    // Fewest bytes first, less work breaking a tie.
+    paid.sort_by(|(_, _, a), (_, _, b)| a.2.bytes.cmp(&b.2.bytes).then(a.2.work.total_cmp(&b.2.work)));
+    let mut paid = paid.into_iter();
+    let mut state = base;
+    let Some((trial, sites, built)) = paid.next() else { return finished(state, best) };
+    state = state.with(trial, &sites);
+    best = built;
+    // A trial that saved nothing alone may save on the code the others made
+    // (QB inspect.c: the loop calls kept, -144 B, only once the hinted and
+    // negative-cost calls are): it is tried once more there.
+    let again: Vec<_> = paid
+        .map(|(trial, sites, _)| (trial, sites))
+        .chain(unpaid.into_iter().map(|trial| (trial, Vec::new())))
+        .collect();
+    for (trial, sites) in again {
+        // The groups to inline are decided again on the code so far
+        // (QB refs.c: four groups against the base, two on the others').
+        let (next, built) = if trial == Trial::Inlined {
+            let Some((sites, built)) = inlined_on(&state, &best)? else { continue };
+            (state.with(trial, &sites), built)
+        } else {
+            let next = state.with(trial, &sites);
+            let built = build(&next)?;
+            (next, built)
+        };
+        let pays = keeps(trial, best.2, built.2);
+        log(&format!("{} with the others", name(trial)), best.2, built.2, pays);
+        if pays {
+            state = next;
+            best = built;
+        }
     }
-    let mut divided = false;
-    if notes.divides {
-        divided = try_one(&mut best, (state.0, state.1, state.2, true, state.3), "divides", &|kept, now| {
-            !crate::trial::expansion_pays(kept, now)
-        })?;
-    }
-    if std::env::var_os("LLRM_MIR_STAGES").is_some_and(|one| !one.is_empty()) {
-        dumping.set(true);
-        once((state.0, state.1, state.2, divided, state.3))?;
-    }
-    Ok((best.0, best.1))
+    finished(state, best)
 }
 
-/// The assembly of the lowered functions, one instruction a line.
+// The assembly of the lowered functions, one instruction a line.
 thread_local! {
     static GREEDY_FALLBACKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
