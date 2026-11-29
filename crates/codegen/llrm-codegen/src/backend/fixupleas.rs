@@ -690,7 +690,7 @@ fn instr_latency(one: &Insn) -> u32 {
         Operation::Nothing | Operation::Restore | Operation::Data
     ) {
         0
-    } else if what.sources.iter().any(|source| matches!(source, Loc::Mem(_))) {
+    } else if one.may_load() || one.names_a_cell() {
         4
     } else {
         1

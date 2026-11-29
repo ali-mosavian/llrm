@@ -711,7 +711,7 @@ fn delayed(
     // (`crate::backend::bodyfacts::_keeps`: the optimizer's proofs included);
     // anything else must write registers alone, which the lane check below
     // keeps from the load's.
-    let writes_memory = crossed_what.dests.iter().any(|dest| matches!(dest, Loc::Mem(_)));
+    let writes_memory = crossed.may_store();
     let load_cell = match load.what.as_ref().map(|what| what.sources.as_slice()) {
         Some([Loc::Mem(cell)]) => Some(cell),
         _ => None,
