@@ -958,7 +958,9 @@ fn a_renamed_writeback_joins_its_base_unless_the_old_base_is_read_after() {
         let reader = insns[2].renamed(&|value| if value == new { if read_after { old } else { fresh } } else { value });
         let mut block = LirBlock::clone(&lowered.body.blocks[0]);
         block.insns = vec![Arc::clone(&insns[0]), update, reader].into();
-        lowered.body = lowered.body.with_blocks(vec![block.into()]);
+        let mut blocks: Vec<_> = lowered.body.blocks.to_vec();
+        blocks[0] = block.into();
+        lowered.body = lowered.body.with_blocks(blocks);
         from_lir(&lowered, &function)
     };
     let back = renamed(false).unwrap_or_else(|Unmapped(why)| panic!("{why}"));
