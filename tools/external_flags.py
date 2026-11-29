@@ -31,9 +31,9 @@ TARGET = {
 # hardware float at 68020/040/060, ours and clang have no FPU (QB double.c 68020 -Os: gcc 3746 B hardware, 4078 B soft; bar read 332 B
 # low). arm64 (hard, FP regs) and m64 (SSE) agree with gcc's default; m32 is x87 on both sides (the canonical x87 ruling).
 GCC_FLOAT = {"m68k": ("-msoft-float",), "arm64": (), "m64": (), "m32": ()}
-# gcc's soft-float m68k <fenv.h> lacks the rounding modes a program may name (QB pfpu.c): the shim gives them, and a bar built with
-# it says so in its label.
-GCC_FENV = {"m68k": ("-include", os.path.join(os.path.dirname(os.path.abspath(__file__)), "softfloat_fenv.h"))}
+# gcc's soft-float m68k <fenv.h> lacks the rounding modes a program may name (QB pfpu.c): the shim ours includes too
+# (targets.toml) gives them, and a bar built with it says so in its label.
+GCC_FENV = {"m68k": ("-include", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "toolchain/clang/softfenv.h"))}
 GCC_FENV_LABEL = "gcc -msoft-float + fenv shim"
 ZERO_INIT_PADDING = "-fzero-init-padding-bits=standard"  # gcc 15's upstream default, pinned; gcc < 15 rejects the option
 

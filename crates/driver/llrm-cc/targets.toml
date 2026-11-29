@@ -272,12 +272,13 @@ whole_program = true
 # LLRM_CLANG_M68K=<its path> (the runner and tools/llrmbin.py find the tree). Without it llrm-cc refuses these rows: the pin's
 # clang lays long long and double members out at 8.
 # The pin's clang gives the target a 64-bit long double (`[c]` of the description).
+# toolchain/clang/softfenv.h names the rounding modes glibc's <fenv.h> names only with an FPU (68000, -msoft-float).
 [m68k-68000]
 description = "m68k"
 triple = "m68k-unknown-linux-gnu"
 datalayout = "{datalayout:m68k}"
 clang_env = "LLRM_CLANG_M68K"
-clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68000"]
+clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68000", "-include", "{root}/toolchain/clang/softfenv.h"]
 llc = ["-mcpu=68000"]
 llc_program = "llrm-m68k-llc"
 llc_mcmodel = true
@@ -291,7 +292,7 @@ description = "m68k"
 triple = "m68k-unknown-linux-gnu"
 datalayout = "{datalayout:m68k}"
 clang_env = "LLRM_CLANG_M68K"
-clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68020"]
+clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68020", "-include", "{root}/toolchain/clang/softfenv.h"]
 llc = ["-mcpu=68020"]
 llc_program = "llrm-m68k-llc"
 llc_mcmodel = true
