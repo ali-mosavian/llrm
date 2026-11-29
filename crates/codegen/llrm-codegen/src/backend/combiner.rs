@@ -19,8 +19,10 @@
 //! It replaces the pair when the depth of the new root is smaller than the old
 //! root's (`improvesCriticalPathLen`, `MustReduceDepth`). A value's depth is
 //! the largest `depth + latency` over the values its definition reads
-//! (`getDepth`): a load takes 4 cycles, a copy 0, anything else 1
-//! (`defaultDefLatency`, no scheduling model for i486).
+//! (`getDepth`). A copy takes 0 cycles. A CPU whose pin model states
+//! latencies (x86-64: SandyBridge) takes its `[latency]` rows, `imul` 3 and
+//! a load 5; the others take `defaultDefLatency`, a load 4 and anything else 1
+//! (i486 has no model).
 //!
 //! ```text
 //!   t1 = a + load        n  = a + b
@@ -38,21 +40,21 @@
 //! # Limits
 //! `preservesResourceLen` is true at once (no scheduling model), and
 //! `reduceRegisterPressure` and the throughput and accumulator patterns are
-//! not X86's. Optimizing for size does not take the pin's shortcut.
+//! not X86's.
 //!
-//! DEVIATE MC1 (owner llrm-target-x86-m64-c, exit 2026-11-24): the trace is the
+//! DEVIATE MC-OS (owner w3, exit: COMBINER-OS-TRIAL): at -Os a pattern is taken
+//! only where it inserts fewer instructions than it deletes, for every pattern
+//! on every target. The pin also falls back to the critical path there, which
+//! grew x86_64 -Os code (div8_os +7 B). No reassociation shrinks, so none is
+//! made at -Os.
+//!
+//! DEVIATE MC1 (owner w3, exit 2026-12-12): the trace is the
 //! block alone. `MachineTraceMetrics`
 //! ([updatePhysDepsDownwards](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineTraceMetrics.cpp#L745))
 //! also follows predecessors and every physical register; here only the stack
 //! pointer around calls does, as a chain of `CALL_FRAME_LATENCY` per call, so
 //! two calls arrive in order (still O(n)). A value made outside the block has
 //! depth 0 and the latency of its definition. Exit: a trace analysis on LIR.
-//!
-//! DEVIATE MC2 (owner llrm-target-x86-m64-c, exit 2026-11-24): the latency
-//! table is the default one written above, read from the operands (a memory
-//! source is a load); the pin asks the opcode's `mayLoad`. `imul` is 1 here, 3
-//! in the pin's model, so `t = a * b; (t + c()) + d()` is left alone and the
-//! pin rebuilds it.
 //!
 //! DEVIATE MC3 (owner anyisa, exit 2026-11-13): reads of a value are
 //! counted from the operands and phis of the body (`hasOneNonDBGUse`), and a
@@ -65,16 +67,19 @@ use std::sync::Arc;
 
 use llrm_lir::registers::Regs;
 
+use crate::backend::cpu::Profile;
 use crate::backend::precse::{flags_read_after, sets_flags};
 use crate::model::ir::{Held, Loc, Operation, Semantics};
 use crate::model::lir::{Block, Insn, LirBody};
 use crate::model::passes::LIRTransform;
 use crate::support::hash::{HashMap, HashSet};
 
-/// The phase.
-pub struct MachineCombiner;
+/// The phase, with the CPU whose latencies it reads.
+pub struct MachineCombiner<'a> {
+    pub cpu: &'a Profile,
+}
 
-impl LIRTransform for MachineCombiner {
+impl LIRTransform for MachineCombiner<'_> {
     fn class_name(&self) -> &'static str {
         "MachineCombiner"
     }
@@ -87,7 +92,7 @@ impl LIRTransform for MachineCombiner {
         &mut self,
         body: LirBody,
     ) -> Result<LirBody, String> {
-        Ok(combined(body))
+        Ok(combined(body, self.cpu))
     }
 }
 
@@ -139,12 +144,20 @@ struct Facts {
     bits: u32,
 }
 
-/// `defaultDefLatency` for no scheduling model: a copy is transient (0), a
-/// load takes `LoadLatency` (4), the rest 1.
-fn latency_of(one: &Insn) -> u32 {
+/// `TargetSchedModel::computeInstrLatency`: a copy is transient (0); with
+/// the pin's model for the CPU, its latency row (x86-64: SandyBridge, `imul`
+/// 3, a load 5); without one, `defaultDefLatency`: a load takes `LoadLatency`
+/// (4), the rest 1.
+fn latency_of(
+    one: &Insn,
+    cpu: &Profile,
+) -> u32 {
     let Some(what) = &one.what else { return 1 };
     if what.op == Operation::Move && matches!(what.sources.as_slice(), [Loc::Held(_)]) {
         return 0;
+    }
+    if cpu.instr_sched_model {
+        return u32::try_from(crate::backend::formlatency::latency_of(one, cpu)).unwrap_or(1);
     }
     if what.sources.iter().any(|place| matches!(place, Loc::Mem(_))) { 4 } else { 1 }
 }
@@ -178,7 +191,10 @@ pub fn facts_made() -> usize {
 }
 
 impl Facts {
-    fn of(body: &LirBody) -> Self {
+    fn of(
+        body: &LirBody,
+        cpu: &Profile,
+    ) -> Self {
         FACTS_MADE.with(|made| made.set(made.get() + 1));
         let mut reads: HashMap<u32, u32> = HashMap::default();
         let mut latency = HashMap::default();
@@ -202,7 +218,7 @@ impl Facts {
                 }
                 for &value in &one.defines {
                     defined.insert(value);
-                    latency.insert(value, latency_of(one));
+                    latency.insert(value, latency_of(one, cpu));
                 }
             }
         }
@@ -443,6 +459,20 @@ fn combine_block(
     changed.then_some(insns)
 }
 
+/// DEVIATE MC-OS: at -Os a pattern is taken only where it inserts fewer
+/// instructions than it deletes (`InsInstrs.size() < DelInstrs.size()`); the
+/// pin's critical-path fallback there grew -Os code.
+fn taken_at_size(
+    inserted: usize,
+    deleted: usize,
+) -> bool {
+    inserted < deleted
+}
+
+/// Every pattern rebuilds `prev` and the root as two new instructions.
+const REASSOC_INSERTS: usize = 2;
+const REASSOC_DELETES: usize = 2;
+
 /// Frame setup, the call and frame teardown: each reads and writes the stack
 /// pointer, one cycle apiece.
 const CALL_FRAME_LATENCY: u32 = 3;
@@ -479,11 +509,16 @@ fn has_chain(body: &LirBody) -> bool {
 }
 
 /// `MachineCombiner::runOnMachineFunction`.
-pub fn combined(body: LirBody) -> LirBody {
-    if !has_chain(&body) {
+pub fn combined(
+    body: LirBody,
+    cpu: &Profile,
+) -> LirBody {
+    // The pin falls back to the critical path at -Os
+    // (MachineCombiner.cpp#L670).
+    if (cpu.size && !taken_at_size(REASSOC_INSERTS, REASSOC_DELETES)) || !has_chain(&body) {
         return body;
     }
-    let mut facts = Facts::of(&body);
+    let mut facts = Facts::of(&body, cpu);
     let mut next = body.next_value();
     let mut like: Vec<(u32, u32)> = Vec::new();
     let found: Vec<Option<Vec<Arc<Insn>>>> =
@@ -517,6 +552,11 @@ mod tests {
 
     fn held(value: u32) -> Loc {
         Loc::Held(Held { value, width: 4, offset: 0 })
+    }
+
+    /// The pass on the 486, whose pin model states no latencies.
+    fn combined(body: LirBody) -> LirBody {
+        super::combined(body, &Profile::new(&llrm_x86_m32::M32, "486", 1, true, 1, 0))
     }
 
     fn insn(
@@ -648,6 +688,52 @@ mod tests {
             assert_ne!(early, 11, "{name}: the root no longer reads the old middle sum");
             assert_eq!(evaluate(&old, 12), evaluate(&new, 12), "{name}: the value is the same");
         }
+    }
+
+    /// `t = 1 * 2; (t + (3 + 4)) + (1 + 3)` on x86-64: the pin's SandyBridge
+    /// `imul` takes 3 cycles, so `t` joins last and the root is a cycle
+    /// shallower. The table's 1 for every operation left it (DEVIATE MC2),
+    /// where the pin llc rebuilds the sum. The 486 has no model: left.
+    #[test]
+    fn a_product_joins_a_sum_last_on_a_cpu_whose_model_prices_imul() {
+        let before = with_leaves(vec![
+            binary("imul", 10, 1, 2),
+            binary("add", 11, 3, 4),
+            binary("add", 12, 1, 3),
+            binary("add", 13, 10, 11),
+            binary("add", 14, 13, 12),
+        ]);
+        assert!(result(&combined(before.clone())) == result(&before), "486: as deep either way, left");
+        let x86_64 = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let after = super::combined(before.clone(), x86_64);
+        let (old, new) = (result(&before), result(&after));
+        let (_, left, right) = defining(&new, 14);
+        assert!(left == 10 || right == 10, "the product is an operand of the root: {left} {right}");
+        assert_eq!(evaluate(&old, 14), evaluate(&new, 14));
+    }
+
+    /// At -Os a 2-for-2 rebuild is skipped and a 3-for-2 one is taken; the
+    /// pin's critical-path fallback took the 2-for-2 and grew div8_os -Os.
+    #[test]
+    fn at_size_only_a_rebuild_into_fewer_instructions_is_taken() {
+        assert!(!taken_at_size(2, 2));
+        assert!(taken_at_size(2, 3));
+    }
+
+    /// The chain above at -Os (DEVIATE MC-OS): the rebuild is two
+    /// instructions for two, so it is left. The pin's critical-path fallback
+    /// took it and grew div8_os -Os by 7 B.
+    #[test]
+    fn a_chain_is_left_at_size_where_the_rebuild_is_no_shorter() {
+        let before = with_leaves(vec![
+            binary("imul", 10, 1, 2),
+            binary("add", 11, 3, 4),
+            binary("add", 12, 1, 3),
+            binary("add", 13, 10, 11),
+            binary("add", 14, 13, 12),
+        ]);
+        let size = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], true).expect("a cpu");
+        assert!(result(&super::combined(before.clone(), size)) == result(&before));
     }
 
     /// The same where the chain is the root's second operand: the commuted
