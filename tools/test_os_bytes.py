@@ -14,6 +14,14 @@ import os_bytes  # noqa: E402
 BASE = {"tests/run/c/a.c": 100, "tests/run/c/b.c": 200}
 
 
+@pytest.fixture(autouse=True)
+def _no_measured_trees_leak(monkeypatch):
+    """A tree measured here stayed in the runner's _OS_MEASURED: the squash tests after it fetched a fake sha to store its bytes and died."""
+    import parity_squash as ps
+
+    monkeypatch.setattr(ps, "_OS_MEASURED", {})
+
+
 def row(program: str, level: str = "Os", metric: str = "bytes", owner: str = "w9") -> str:
     return f"+| OS-1 | {program} | {level} | {metric} | 100 | 110 | +10 | a cause | {owner} | 2026-12-31 | #1 |"
 
