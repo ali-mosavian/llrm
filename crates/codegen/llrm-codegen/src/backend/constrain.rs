@@ -1546,6 +1546,27 @@ mod tests {
         assert_eq!(got.insns()[0].uses, vec![2], "the instruction was given a fresh value it did not need");
     }
 
+    /// A word pinned to EAX is in AX where an idiom names EAX: it was copied
+    /// again on every run (`stosw`'s value, 1,531 copies over vsgcc m32 made
+    /// by the allocator after the early copies had placed them).
+    #[test]
+    fn test_a_word_already_in_the_wide_register_an_idiom_names_is_not_copied() {
+        let restore = semantics(Operation::Restore, "restore", vec![], vec![]);
+        let mut one = Insn::new(0x10, Some((0x10, 0x14)), Some(restore), vec![], vec![2]);
+        one.requires = vec![(Held { value: 2, width: 2, offset: 0 }, RegId::EAX)];
+        let body = LirBody::new(
+            "one",
+            0x10,
+            vec![LirBlock::new(0x10, vec![Arc::new(one)]).into()],
+            IndexMap::default(),
+            IndexMap::default(),
+        );
+        let (got, fixed) =
+            constrained(&body, Some(&pinned(&[(2, RegId::EAX)])), &crate::backend::classes::RegisterClasses::m16());
+        assert!(fixed.is_empty(), "a copy was minted for a word already in eax: {fixed:?}");
+        assert_eq!(got.insns()[0].uses, vec![2]);
+    }
+
     /// `a[i] = (char)i` into a frame array: `trunc` reads the low byte of the
     /// index in place, so one value needed a byte register (ax..dx) and si
     /// or di at once, and the allocator refused the body ("value may be in
