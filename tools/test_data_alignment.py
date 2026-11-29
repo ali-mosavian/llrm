@@ -92,13 +92,25 @@ def test_two_more_bytes_of_code_misaligned_a_float_constant_its_pool_had_put_on_
     assert plain[0] == padded[0]  # the runtime's own stack reads are the same in both
 
 
-def test_at_os_a_word_ahead_of_a_float_constant_padded_the_data_two_bytes(tmp_path):
-    """-Os laid the data down in the module's order, the pool last: a 2-byte global then a dword constant aligned to 4 stored 8 bytes
-    where widest first stores 6."""
-    source = 'extern void report(long);\nshort tag = 3;\nint main(void){ float f = tag; int i; for (i = 0; i < 10; i++) f = f * 1.37f; report((long)f); return 0; }\n'
-    (tmp_path / "t.c").write_text(source)
-    obj = tmp_path / "t.obj"
-    include = ["-I", str(dosbatch.c_include(dosbatch.REAL_MODE, tmp_path))]
-    command = [str(dosbatch.BIN / "llrm-cc"), "-Os", *llrmbin.c_args(16)[1:], "--target=x86_16-dos", "-c", *include, str(tmp_path / "t.c"), "-o", str(obj)]
+def compiled(work: Path, source: str, *flags: str) -> Path:
+    (work / "t.c").write_text(source)
+    out = work / ("t.s" if "-S" in flags else "t.obj")
+    include = ["-I", str(dosbatch.c_include(dosbatch.REAL_MODE, work))]
+    command = [str(dosbatch.BIN / "llrm-cc"), "-Os", *llrmbin.c_args(16)[1:], "--target=x86_16-dos", *flags, *include, str(work / "t.c"), "-o", str(out)]
     subprocess.run(command, env={**os.environ, **llrmbin.cc_environment()}, check=True, capture_output=True)
-    assert [one.size for one in sizes.segments(obj) if one.name == "_DATA"] == [6]
+    return out
+
+
+def test_at_os_a_byte_ahead_of_a_word_padded_the_data(tmp_path):
+    """-Os laid the data down in the module's order: a `char` then a `short` stored 4 bytes where widest first stores 3."""
+    source = "extern void report(long);\nchar c = 1;\nshort w = 2;\nint main(void){ report(c + w); return 0; }\n"
+    obj = compiled(tmp_path, source, "-c")
+    assert [one.size for one in sizes.segments(obj) if one.name == "_DATA"] == [3]
+
+
+def test_at_os_a_float_after_a_word_sat_where_no_free_alignment_could_reach_it(tmp_path):
+    """-Os ordered by the alignment an item must take: a `short` and a `float` both state 2, so the float stayed at offset 2, where
+    aligning it to 4 is never free. Ordered by the alignment each takes where free, it starts the data."""
+    source = "extern void report(long);\nshort s = 1;\nfloat f = 2.5f;\nint main(void){ report(s + (long)f); return 0; }\n"
+    text = compiled(tmp_path, source, "-S").read_text()
+    assert text.index("_f label") < text.index("_s label")

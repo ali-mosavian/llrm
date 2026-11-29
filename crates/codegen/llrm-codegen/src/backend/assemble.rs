@@ -189,21 +189,28 @@ fn dead_pop(
 
 /// A datum `.data` holds, laid down once the constant pool is known: its
 /// comdat (the extent is where it lands), whether it is a variable of zeros,
-/// which moves to `.data?` after this (`zero_to_bss`), and for a pool entry
-/// the alignment it asks for.
+/// which moves to `.data?` after this (`zero_to_bss`), and the alignment it
+/// takes where that is free (`if_free`).
 struct Staying {
     datums: Vec<masm::Datum>,
     comdat: Option<(String, masm::Comdat)>,
     zeros: bool,
-    pooled: Option<i64>,
+    if_free: i64,
 }
 
 impl Staying {
-    fn align(&self) -> u64 {
-        match (self.pooled, self.datums.first()) {
-            (Some(to), _) | (None, Some(&masm::Datum::Align(masm::Align { to }))) => to as u64,
+    /// The alignment it states whatever it costs: a variable's `align`; a
+    /// pool entry states none of its own at -Os.
+    fn required(&self) -> i64 {
+        match self.datums.first() {
+            Some(&masm::Datum::Align(masm::Align { to })) => to,
             _ => 1,
         }
+    }
+
+    /// Where it goes at -Os (`size_first`): the widest it may take first.
+    fn align(&self) -> u64 {
+        self.required().max(self.if_free) as u64
     }
 }
 
@@ -404,7 +411,16 @@ pub fn assembled_by(
                         let symbol = names[&(globals::space(module, id), at as i64)].clone();
                         (symbol, masm::Comdat { constant: variable.constant, ..comdat })
                     });
-                    staying.push(Staying { datums, comdat, zeros: zero_may_move, pooled: None });
+                    let if_free = globals::alignment(
+                        module,
+                        layout.as_ref(),
+                        variable,
+                        false,
+                        arch.layout().segment_bytes().is_some(),
+                        true,
+                    )
+                    .unwrap_or(1);
+                    staying.push(Staying { datums, comdat, zeros: zero_may_move, if_free });
                 }
                 if global.linkage == llrm_mir::Linkage::External {
                     data_publics.push(names[&(globals::space(module, id), at as i64)].clone());
@@ -637,28 +653,38 @@ pub fn assembled_by(
             section.extend([masm::Datum::Label(masm::Label { name }), masm::Datum::Bytes(bytes.to_vec())]);
             continue;
         }
-        let datums = vec![masm::Datum::Label(masm::Label { name }), masm::Datum::Bytes(bytes.to_vec())];
-        staying.push(Staying { datums, comdat: None, zeros: false, pooled: Some(to) });
+        let mut datums = vec![masm::Datum::Label(masm::Label { name }), masm::Datum::Bytes(bytes.to_vec())];
+        if to > 1 && !cpu.size {
+            datums.insert(0, masm::Datum::Align(masm::Align { to }));
+        }
+        staying.push(Staying { datums, comdat: None, zeros: false, if_free: to });
     }
     if cpu.size {
         llrm_mir::image::size_first(&mut staying, Staying::align);
     }
+    // A pool entry on its boundary still states its alignment: an offset is an
+    // address only where the segment starts as aligned, which the widest
+    // `align` in it decides (a dword at 0 mod 4 of a word-aligned segment
+    // moved with the code before it). At -Os an entry, like a variable's
+    // raise, states it only where that is free (`DataLayout::free_padding`):
+    // raising the segment would cost the linked image the bytes before it.
     // The offset counts what stays in `.data`: the variables of zeros that
     // `zero_to_bss` moves are not before what follows them.
+    let segment = staying.iter().filter(|one| !one.zeros).map(Staying::required).max().unwrap_or(1);
     let mut end = 0;
-    for Staying { datums, comdat, zeros, pooled } in staying {
+    for one in staying {
         let start = data.len();
-        // An entry on its boundary still states it: an offset is an address
-        // only where the segment starts as aligned, which the widest `align`
-        // in it decides (a dword at 0 mod 4 of a word-aligned segment moved
-        // with the code before it). At -Os it states it only where it pads:
-        // raising the segment costs the linked image up to 2 bytes before it
-        // (the #10986 rule, a raise kept only where free).
-        if let Some(to) = pooled
-            && to > 1
-            && (!cpu.size || to >= 8 || end % to != 0)
+        let (required, if_free) = (one.required(), one.if_free);
+        let Staying { mut datums, comdat, zeros, .. } = one;
+        if cpu.size
+            && !zeros
+            && if_free > required
+            && llrm_mir::datalayout::DataLayout::free_padding(true, end, segment, if_free)
         {
-            data.push(masm::Datum::Align(masm::Align { to }));
+            if matches!(datums.first(), Some(masm::Datum::Align(_))) {
+                datums.remove(0);
+            }
+            datums.insert(0, masm::Datum::Align(masm::Align { to: if_free }));
         }
         data.extend(datums);
         if !zeros {

@@ -402,6 +402,22 @@ impl DataLayout {
         }
     }
 
+    /// Whether aligning an item to `to` costs the image no byte, the one
+    /// predicate every emitter asks before a raise it keeps only where free
+    /// (`global_align`'s `free_padding`, DEVIATE ZEROINIT-PREFERRED-ALIGN): it
+    /// is not `stored` (BSS), or it sits at `offset`, already a multiple of
+    /// `to`, in a segment that starts at least `segment`-aligned, so stating it
+    /// pads nothing and raises no segment the linker would pad before.
+    #[must_use]
+    pub fn free_padding(
+        stored: bool,
+        offset: i64,
+        segment: i64,
+        to: i64,
+    ) -> bool {
+        !stored || (offset % to == 0 && segment >= to)
+    }
+
     /// The alignment a global variable is emitted at:
     /// `DataLayout::getPreferredAlign(GV)`
     /// (<https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/IR/DataLayout.cpp#L1003-L1038>)
@@ -677,6 +693,17 @@ pub fn float_bits(kind: FloatKind) -> u32 {
 
 #[cfg(test)]
 mod tests {
+
+    /// A raise is free in BSS, or at an offset already on the boundary of a
+    /// segment already that aligned; a word-aligned segment would have to be
+    /// raised, which the linker pays for before it.
+    #[test]
+    fn test_free_padding_is_bss_or_an_offset_on_the_boundary_of_a_segment_that_wide() {
+        assert!(DataLayout::free_padding(false, 2, 2, 4));
+        assert!(DataLayout::free_padding(true, 8, 4, 4));
+        assert!(!DataLayout::free_padding(true, 8, 2, 4));
+        assert!(!DataLayout::free_padding(true, 6, 4, 4));
+    }
     use super::DataLayout;
 
     /// `size_bits` and `store_size` called each other for a `metadata` type
