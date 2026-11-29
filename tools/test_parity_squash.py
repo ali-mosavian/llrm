@@ -15,6 +15,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import parity_squash as ps  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
+RECORD_MERGE = ps.record_merge
+
+
+@pytest.fixture(autouse=True)
+def _own_landed_log(tmp_path, monkeypatch):
+    """No test writes the runner's landed.log; a fake `gh` that never names a merge commit stands for one that does."""
+    monkeypatch.setattr(ps, "LANDED_LOG", tmp_path / "landed.log")
+    monkeypatch.setattr(ps, "record_merge", lambda number, result, run=None, path=None, wait=0: "f" * 40)
+
 
 def sh(repo: Path, *args: str) -> str:
     done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=repo, capture_output=True, text=True)
@@ -2379,3 +2388,41 @@ def test_no_comparison_with_the_base_excuses_a_skip():
     assert skipped == {"skipped m68k_soft_fenv"}
     why = ps.subset_refusals(set(skipped), set(skipped), fixes=False, base="8dd4c016282f")
     assert len(why) == 1 and "the gate skipped m68k_soft_fenv: LLRM_CLANG_M68K is missing" in why[0] and "(on tinytim)" in why[0], why
+
+
+def test_a_merge_is_logged_before_the_fetch_after_it_can_fail(tmp_path, monkeypatch):
+    """#11006 merged, the fetch after it failed ("incorrect old value"), and its landed.log line was never written: every later batch was refused for it."""
+    monkeypatch.setattr(ps, "record_merge", RECORD_MERGE)
+    log = tmp_path / "landed.log"
+
+    def run(command, **kwargs):
+        if command[:3] == ["gh", "pr", "view"]:
+            return SimpleNamespace(returncode=0, stdout='{"mergeCommit": {"oid": "87be4a0f2c"}}', stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def failing_fetch(*args, **kwargs):
+        raise SystemExit("error: fetching ref refs/remotes/origin/release/next failed: incorrect old value provided")
+
+    monkeypatch.setattr(ps, "git", failing_fetch)
+    monkeypatch.setattr(ps, "FAST", False)
+    monkeypatch.setattr(ps, "waiting", lambda number: False)
+    monkeypatch.setattr(ps, "vouch_line", lambda number, head: "vouched")
+    info = {"headRefOid": "a" * 40, "title": "fix(x): a thing", "mergeable": "MERGEABLE", "headRefName": "w/x", "body": ""}
+    assert ps.squash("11006", info, "", run=run, settle=0, retry_wait=0, recheck=lambda number, info: "")
+    assert "87be4a0f2c #11006 gate-ok" in log.read_text()
+
+
+def test_the_unlogged_refusal_names_the_command_that_logs_a_verified_landing(tmp_path):
+    repo, shas = _history(tmp_path, 3)
+    log = tmp_path / "landed.log"
+    log.write_text(f"cut {shas[0]}\n")
+    assert ps.LOG_LANDED_COMMAND in ps.unlogged_refusal(log, "HEAD", cwd=repo)
+
+
+def test_only_a_merged_prs_merge_commit_is_logged_by_hand(tmp_path):
+    log = tmp_path / "landed.log"
+    merged = SimpleNamespace(returncode=0, stdout='[{"number": 11006, "mergeCommit": {"oid": "87be4a0f2cdead"}}]', stderr="")
+    assert ps.log_verified_landing("87be4a0f2c", run=lambda *a, **k: merged, path=log) == ""
+    assert log.read_text().startswith("87be4a0f2cdead #11006 ")
+    none = SimpleNamespace(returncode=0, stdout="[]", stderr="")
+    assert "not logged" in ps.log_verified_landing("deadbeef", run=lambda *a, **k: none, path=log)

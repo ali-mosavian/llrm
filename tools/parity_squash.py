@@ -943,6 +943,8 @@ def squash(number: str, info: dict, body: str, run=subprocess.run, update=update
         why = ' '.join((done.stderr or done.stdout or 'no message').split())[-200:]
         detail = conflict_detail(info["headRefOid"], info.get("body") or pr_body(number)) if "merge conflicts" in why else ""
         print(f"#{number}: REFUSED: the squash was refused by GitHub: {why}{detail}")
+    if done.returncode == 0:
+        record_merge(number, "gate-ok", run)
     return done.returncode == 0
 
 
@@ -2611,8 +2613,6 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
             if not landed_ok:
                 late_drops.append(number)
             if landed_ok:
-                git("fetch", "-q", "origin", BRANCH)
-                log_landed(git("rev-parse", BASE).strip(), number, "gate-ok")
                 print(delete_merged_head(number))
 
     with land_lock():
@@ -2838,6 +2838,31 @@ def log_landed(sha: str, number: str, result: str, path: Path | None = None) -> 
         log.write(f"{sha} #{number} {result} {datetime.date.today().isoformat()}\n")
 
 
+def record_merge(number: str, result: str, run=subprocess.run, path: Path | None = None, wait: float = 2) -> str:
+    """The squash commit of `number`, merged a moment ago, logged before anything that can fail or wait: #11006's line followed a fetch, the fetch failed
+    ("incorrect old value"), and every later batch was refused for an unlogged landing the runner made itself."""
+    for _ in range(5):
+        done = run(["gh", "pr", "view", number, "--json", "mergeCommit"], capture_output=True, text=True, errors="replace")
+        if oid := ((json.loads(done.stdout or "{}") if done.returncode == 0 else {}).get("mergeCommit") or {}).get("oid"):
+            log_landed(oid, number, result, path)
+            return oid
+        time.sleep(wait)
+    raise SystemExit(f"#{number} merged but GitHub names no merge commit yet; once it does: {LOG_LANDED_COMMAND} <sha>")
+
+
+LOG_LANDED_COMMAND = "python3 tools/parity_squash.py log-landed"
+
+
+def log_verified_landing(sha: str, run=subprocess.run, path: Path | None = None) -> str:
+    """Logs `sha` when GitHub says it is a merged PR's merge commit; why not, otherwise. The runner's own landing that it failed to log needs no one else."""
+    done = run(["gh", "pr", "list", "--state", "merged", "--search", sha, "--json", "number,mergeCommit"], capture_output=True, text=True, errors="replace")
+    found = [pr for pr in json.loads(done.stdout or "[]") if (pr.get("mergeCommit") or {}).get("oid", "").startswith(sha)] if done.returncode == 0 else []
+    if len(found) != 1:
+        return f"{sha}: not the merge commit of exactly one merged PR ({len(found)} found); not logged"
+    log_landed(found[0]["mergeCommit"]["oid"], str(found[0]["number"]), "gate-ok (logged after the fact: GitHub's merge commit)", path)
+    return ""
+
+
 def unlogged(log: Path, commits: list[str]) -> list[str]:
     """The commits (sha prefixes of the first-parent history since the cut, the log's first line) with no line in the log."""
     seen = set()
@@ -2870,7 +2895,8 @@ def unlogged_refusal(log: Path | None = None, base: str = BASE, cwd: Path = ROOT
     if not missing:
         return ""
     named = ", ".join(f"{sha[:9]} {git('log', '-1', '--format=%s', sha, cwd=cwd).strip()[:60]}" for sha in missing[:5])
-    return f"REFUSED: {len(missing)} commit(s) on {base} landed outside the runner (not in {log or LANDED_LOG}): {named}"
+    return (f"REFUSED: {len(missing)} commit(s) on {base} landed outside the runner (not in {log or LANDED_LOG}): {named}; "
+            f"a runner landing it did not log: {LOG_LANDED_COMMAND} <sha> (checks GitHub's merge commit)")
 
 
 def compute_head_failures(known: dict[str, str] | None = None) -> set[str]:
@@ -3019,10 +3045,9 @@ def _merge(number: str, known: dict[str, str] | None = None) -> int:
     done = gh_run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", info["headRefOid"], "--subject", squash_subject(number, info["title"]), "--body", ""])
     if done.returncode:
         return done.returncode
+    squash = record_merge(number, "gate-ok" + (f" (head red: {','.join(sorted(head_failed))})" if head_failed else ""), gh_run)
     git("fetch", "-q", "origin", BRANCH)
-    squash = json.loads(gh_run(["gh", "pr", "view", number, "--json", "mergeCommit"], capture_output=True, text=True, errors="replace", check=True).stdout)["mergeCommit"]["oid"]
     git("fetch", "-q", "origin", squash)
-    log_landed(squash, number, "gate-ok" + (f" (head red: {','.join(sorted(head_failed))})" if head_failed else ""))
     print(delete_merged_head(number))
     if strays := squash_strays(squash, files):
         print(f"REVERT-DETECTED: squash {squash[:9]} of #{number} touches files the PR never listed (a stale tree reverting other work?); restore them NOW:")
@@ -3079,6 +3104,11 @@ def dispatch() -> int:
         (HEAD_FAILURES / f"{sha}.json").unlink(missing_ok=True)
         failed = head_failures(sha, lambda: smoke_failures()[0])
         print(f"{sha[:9]}: fails {{{', '.join(sorted(failed)) or '-'}}}")
+        return 0
+    if len(sys.argv) == 3 and sys.argv[1] == "log-landed":
+        if why := log_verified_landing(sys.argv[2]):
+            print(why)
+            return 1
         return 0
     if len(sys.argv) >= 2 and sys.argv[1] == "unlogged":
         missing = unlogged_landings()
