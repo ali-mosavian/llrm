@@ -247,6 +247,9 @@ pub enum ISD {
     /// `ATOMIC_FENCE`: `(chain, ordering, scope)` as target constants, to a
     /// chain.
     AtomicFence,
+    /// `MEMBARRIER`: only a chain, no instruction; what an empty inline-asm
+    /// block keeps of memory order.
+    Membarrier,
     CallSeqStart,
     CallSeqEnd,
     DynamicStackAlloc,
@@ -514,6 +517,7 @@ impl ISD {
             AtomicLoad => "atomic_load",
             AtomicStore => "atomic_store",
             AtomicFence => "atomic_fence",
+            Membarrier => "membarrier",
             CallSeqStart => "callseq_start",
             CallSeqEnd => "callseq_end",
             DynamicStackAlloc => "dynamic_stackalloc",

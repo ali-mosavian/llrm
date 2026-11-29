@@ -330,8 +330,16 @@ const ASMA64: &str = "llrm.a64.asm.";
 /// The `bits` of an AArch64 block (no bitness of its own: x86-64 holds 64).
 pub const AARCH64: u8 = 0xA6;
 
+/// A block of no instruction set: only an empty one, on a target without
+/// inline-assembly facts (`asm volatile("" ::: "memory")`). Its `bits` is
+/// [`NO_ISA`].
+const ASM_NONE: &str = "llrm.asm.";
+
+/// The `bits` of a block of no instruction set.
+pub const NO_ISA: u8 = 0;
+
 /// The prefix of a block's name at `bits`, and the bitness a prefix states.
-const ASM_PREFIXES: [(u8, &str); 4] = [(16, ASM), (32, ASM32), (64, ASM64), (AARCH64, ASMA64)];
+const ASM_PREFIXES: [(u8, &str); 5] = [(16, ASM), (32, ASM32), (64, ASM64), (AARCH64, ASMA64), (NO_ISA, ASM_NONE)];
 
 /// A word of an inline block that names a symbol: where, as what (`offset`,
 /// `segment`, `reloff`), and plus what.
@@ -1358,6 +1366,7 @@ pub fn is_reserved(name: &str) -> bool {
         || name.starts_with(ASM32)
         || name.starts_with(ASM64)
         || name.starts_with(ASMA64)
+        || name.starts_with(ASM_NONE)
         || name.starts_with("llrm.noalias")
         || name.starts_with("llrm.vararg.")
 }

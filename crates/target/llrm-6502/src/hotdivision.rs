@@ -46,27 +46,10 @@ pub fn hot(module: &Module) -> bool {
     runs(module) >= hot_runs()
 }
 
-/// What a call saves at size, in clocks, when the compact `__divsi3` family (32
-/// bits a call whatever the quotient) becomes the speed family with the small
-/// wide path, averaged over six shapes: `__modsi3` 4333/984, 4159/964,
-/// 4072/1531, 4072/1436, 3898/934, 4793/3249 (sim65).
-pub const SAVED_AT_SIZE: f64 = 2700.0;
-
 /// The static runs of the 32-bit divisions of `module` that are not by a known
 /// byte: 10 per level of loop depth, times the runs of the function.
 pub fn runs(module: &Module) -> f64 {
     runs_of_width(module, 32, None)
-}
-
-/// [`runs`] with each block weighing what `weights::block_weights` says (a
-/// counted loop its trips), the units the module's priced clocks are in. A
-/// static ten trips a loop put the saving of 200 trips of divides against
-/// the clocks of 200 (div_constants_long -Os: 2.9% of its clocks, 54% run).
-pub fn runs_priced(
-    module: &Module,
-    weights: &llrm_support::hash::HashMap<usize, Vec<u64>>,
-) -> f64 {
-    runs_of_width(module, 32, Some(weights))
 }
 
 /// The shapes the 16-bit divisions are priced over (dividend, divisor): a
