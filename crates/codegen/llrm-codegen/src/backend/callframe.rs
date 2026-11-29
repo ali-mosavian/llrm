@@ -93,13 +93,6 @@ use crate::model::ir::{Imm, Loc, Operation, Reg, Semantics};
 use crate::model::lir::{Insn, LirBody};
 use crate::model::passes::LIRTransform;
 
-/// Whether frames are phased and call areas priced in encoded bytes: on the
-/// dword stack only (ours; m16 and m64 keep the pin's estimates until their
-/// own A/B).
-fn on_dword_stack(slot: i64) -> bool {
-    slot == 4
-}
-
 pub struct CallFrameOpt {
     /// `SlotSize`: the bytes a push moves the stack pointer by.
     pub slot: i64,
@@ -127,6 +120,9 @@ pub struct CallFrameOpt {
     /// The registers a one-slot frame pushes and pops
     /// (`FrameRegisters::slot_scratch`); None where it is a `sub`/`add`.
     pub slot_scratch: Option<(RegId, RegId)>,
+    /// `Profile::call_frames_in_bytes`: the phase is chosen and the verdict
+    /// priced in bytes; else the pin's phase 0 and estimates.
+    pub in_bytes: bool,
 }
 
 impl LIRTransform for CallFrameOpt {
@@ -165,6 +161,9 @@ pub struct ReserveCallFrame {
     pub width: u32,
     /// The frame the prologue reserves; a function with none lowers every call.
     pub frame: Option<std::rc::Rc<std::cell::RefCell<crate::backend::frame::Frame>>>,
+    /// `Profile::call_frames_in_bytes`: the frame's phase is chosen for its
+    /// calls; else 0, as the pin.
+    pub in_bytes: bool,
 }
 
 impl LIRTransform for ReserveCallFrame {
@@ -200,6 +199,7 @@ impl LIRTransform for ReserveCallFrame {
             cleanup: None,
             pushes_pad: false,
             slot_scratch: None,
+            in_bytes: true,
         };
         let dynamic = probe.allocates_dynamically(&body);
         let phase = if dynamic { 0 } else { self.call_phase(&body) };
@@ -273,7 +273,7 @@ impl ReserveCallFrame {
     ) -> i64 {
         let align = self.call_alignment;
         let slot = i64::from(self.width);
-        if align <= slot || !on_dword_stack(slot) {
+        if align <= slot || !self.in_bytes {
             return 0;
         }
         let sizes: Vec<i64> = body
@@ -656,7 +656,7 @@ impl CallFrameOpt {
         dynamic: bool,
     ) -> i64 {
         let align = self.call_alignment;
-        if align <= self.slot || dynamic || !on_dword_stack(self.slot) {
+        if align <= self.slot || dynamic || !self.in_bytes {
             return 0;
         }
         let sizes: Vec<i64> = contexts.iter().map(|one| imm_of(&one.setup, 0).unwrap_or(0)).collect();
@@ -911,7 +911,7 @@ impl CallFrameOpt {
         value: RegId,
         address: RegId,
     ) -> Option<i64> {
-        if !on_dword_stack(self.slot) {
+        if !self.in_bytes {
             return None;
         }
         let bits = (self.slot * 8) as u32;
@@ -1260,6 +1260,7 @@ mod tests {
             cleanup: None,
             pushes_pad: false,
             slot_scratch: None,
+            in_bytes: true,
         }
     }
 
@@ -1496,6 +1497,7 @@ mod tests {
             stack: RegId::SP,
             width: 4,
             frame: Some(frame.clone()),
+            in_bytes: true,
         };
         let after = pass.transform(body(insns)).expect("reserves");
         let area = frame.borrow().call_area;
