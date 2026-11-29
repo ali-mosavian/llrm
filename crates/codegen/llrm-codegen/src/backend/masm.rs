@@ -1187,7 +1187,10 @@ pub(crate) fn wrap_of(
     frame: bool,
     stack_addressed: bool,
 ) -> Option<crate::backend::shrinkwrap::Wrap> {
-    if body.unwrapped || moves_stack(body) || realign_of(body) != 0 {
+    // A reserved call area lies below the saved registers; registers saved
+    // past the entry would lie below it (the pin's ShrinkWrap counts a call
+    // as a use of the frame, so no save point is past one).
+    if body.unwrapped || moves_stack(body) || realign_of(body) != 0 || body.call_area != 0 {
         return None;
     }
     let lows = saved_of(procedure);
