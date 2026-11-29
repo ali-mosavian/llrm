@@ -3,7 +3,7 @@
 //! above the branch (the lane model names integer registers only, so SSE
 //! operands looked independent) and read `xmm3` before either load: QB `PMAP(0,
 //! 1)` printed 2 for 199, and `-201` for 0. The program prints what gcc prints.
-//! Needs `LLRM_LLC` and a host `cc` for the link.
+//! Needs a host `cc` for the link.
 
 #[path = "common/tools.rs"]
 mod tools;

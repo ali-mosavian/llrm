@@ -45,7 +45,7 @@ pub fn clocks_of(
     if let Some(clocks) = known {
         return Ok(clocks);
     }
-    if let Some(clocks) = crate::dagisel::fpret::clocks(inst.opcode) {
+    if let Some(clocks) = crate::dagisel::fpret::clocks(cpu, inst.opcode) {
         return Ok(clocks);
     }
     let clocks = crate::timing::cost(cpu, &mc::print(inst)?, size, false)?.clocks;
