@@ -701,12 +701,6 @@ impl Profile {
                 || words * self.cost("pop_r")? <= self.cost("alu_rr")?))
     }
 
-    /// Whether call frames are phased and priced in encoded bytes
-    /// (`Tuning::call_frames_in_bytes`).
-    pub fn call_frames_in_bytes(&self) -> bool {
-        self.target().tti().is_some_and(|tti| tti.call_frames_in_bytes())
-    }
-
     /// [`Self::pops_arguments`] for a block that runs `runs` times a call of
     /// its function (None: unknown): where the size choice is the target's
     /// and it keeps the add in a loop, the add stays there.
