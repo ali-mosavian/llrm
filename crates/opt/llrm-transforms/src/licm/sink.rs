@@ -59,8 +59,6 @@ fn may_have_side_effects(
 ) -> bool {
     let function = &*unit.function;
     match &function.instruction(inst).opcode {
-        Opcode::Store { .. } => true,
-        Opcode::Load { volatile, .. } => *volatile,
         Opcode::Call(_) | Opcode::Invoke(_) | Opcode::Resume => {
             accesses.writes_any_in(
                 &llrm_analysis::memory::Unit::over(
@@ -75,7 +73,7 @@ fn may_have_side_effects(
                 || !calls::will_return(outer, unit.context, function, inst)
         }
         Opcode::Ret | Opcode::Br | Opcode::Switch | Opcode::Unreachable | Opcode::LandingPad { .. } => true,
-        _ => false,
+        other => llrm_mir::memory::operation(other).writes,
     }
 }
 
