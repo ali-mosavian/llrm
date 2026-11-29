@@ -930,6 +930,45 @@ fn a_writeback_base_is_a_value_of_its_own_in_the_body() {
     assert_eq!(round_trip(&function).expect("round-trips").blocks[0].ops.len(), 3);
 }
 
+/// A shared phase renames a writeback's new base (early tail duplication
+/// numbers each copy's values afresh), so the way back finds the tie by what
+/// the load names, not by number, and puts one register back. Where the base
+/// before the update is still read after it, one register cannot hold both
+/// (the pin's TwoAddress copies it): the way back refuses instead of merging
+/// the two into a miscompile.
+#[test]
+fn a_renamed_writeback_joins_its_base_unless_the_old_base_is_read_after() {
+    let (base, loaded, stepped) = (g(0), g(1), g(2));
+    let function = function(vec![
+        Op::Copy { dst: Reg::Gpr(stepped), src: Reg::Gpr(base) },
+        Op::I(Inst::Load {
+            mem: Memory::Int { width: Width::X, bytes: 8, sign: false, reg: loaded },
+            addr: Addr::Post { base: stepped, imm: 8 },
+            mmo: Default::default(),
+        }),
+        Op::Copy { dst: Reg::Gpr(Gpr(0)), src: Reg::Gpr(stepped) },
+    ]);
+    let renamed = |read_after: bool| {
+        let mut lowered = to_lir(&function).expect("maps");
+        let (&new, &old) = lowered.tied.iter().next().expect("a writeback value");
+        let fresh = lowered.body.next_value();
+        lowered.tied.clear();
+        let insns = &lowered.body.blocks[0].insns;
+        let update = insns[1].renamed(&|value| if value == new { fresh } else { value });
+        let reader = insns[2].renamed(&|value| if value == new { if read_after { old } else { fresh } } else { value });
+        let mut block = LirBlock::clone(&lowered.body.blocks[0]);
+        block.insns = vec![Arc::clone(&insns[0]), update, reader].into();
+        lowered.body = lowered.body.with_blocks(vec![block.into()]);
+        from_lir(&lowered, &function)
+    };
+    let back = renamed(false).unwrap_or_else(|Unmapped(why)| panic!("{why}"));
+    assert_eq!(
+        back.blocks[0].ops.iter().cloned().collect::<Vec<_>>(),
+        function.blocks[0].ops.iter().cloned().collect::<Vec<_>>()
+    );
+    assert!(renamed(true).is_err_and(|Unmapped(why)| why.contains("read after the update")));
+}
+
 /// A value an `fadd` defines is confined to the float registers. The class
 /// rule knew `xmm` only, so an arm64 `d` value was free to take a general
 /// register (3 of the corpus's 43 functions got one for a 16-byte value).

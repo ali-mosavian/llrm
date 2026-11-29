@@ -966,7 +966,30 @@ fn tied_values(
         out.dedup();
         out
     };
-    for insn in lowered.body.iter_insns() {
+    let tied_old = |value: &u32| *lowered.tied.get(value).unwrap_or(value);
+    // Where each value is read: (block, instruction), a phi's read at the end
+    // of its predecessor.
+    let mut reads: HashMap<u32, Vec<(usize, usize)>> = HashMap::default();
+    for (index, block) in lowered.body.blocks.iter().enumerate() {
+        for (place, insn) in block.insns.iter().enumerate() {
+            for value in &insn.uses {
+                reads.entry(tied_old(value)).or_default().push((index, place));
+            }
+        }
+        for phi in block.phis.iter() {
+            for (from, value) in &phi.incoming {
+                let from = lowered.body.blocks.iter().position(|block| block.at == *from).unwrap_or(usize::MAX);
+                reads.entry(tied_old(value)).or_default().push((from, usize::MAX));
+            }
+        }
+    }
+    let places = lowered
+        .body
+        .blocks
+        .iter()
+        .enumerate()
+        .flat_map(|(index, block)| (0..block.insns.len()).map(move |place| (index, place)));
+    for ((index, place), insn) in places.zip(lowered.body.iter_insns()) {
         let Some(what) = insn.what.as_ref() else { continue };
         if what.name.as_deref() == Some("DBG_VALUE") || generic_copy(what) {
             continue;
@@ -985,6 +1008,16 @@ fn tied_values(
             match (&dropped[..], &added[..]) {
                 ([], []) => {}
                 ([one], [other]) => {
+                    // One register holds both only where nothing reads the
+                    // value before the update after it (the pin's TwoAddress
+                    // would copy it first).
+                    let input = if old(&insn.uses).contains(one) { *one } else { *other };
+                    if reads.get(&input).into_iter().flatten().any(|&(block, at)| block != index || at > place) {
+                        return Err(Unmapped(format!(
+                            "{}: %{input} is read after the update that ties it",
+                            what.name.as_deref().unwrap_or("?")
+                        )));
+                    }
                     let (one, other) = (root(&parent, *one), root(&parent, *other));
                     if one != other {
                         parent.insert(one.max(other), one.min(other));
