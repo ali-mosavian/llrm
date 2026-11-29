@@ -58,7 +58,15 @@ impl Builder<'_> {
             let vt = self.dag.value_type(value);
             match self.arch.asm_register(register) {
                 AsmRegister::Stack(depth) => x87.push((depth, self.to_x87(value)?)),
-                AsmRegister::Register(id) => registers.push((self.sized_register(id, vt), value)),
+                AsmRegister::Register(id) => {
+                    let held = self.held_as(id, vt);
+                    let value = if held == vt {
+                        value
+                    } else {
+                        self.cast_value(CastOp::BitCast, value, held, Default::default())?
+                    };
+                    registers.push((self.sized_register(id, held), value));
+                }
             }
         }
         // Top of the stack first, the order the emitter reads them in.
@@ -72,7 +80,10 @@ impl Builder<'_> {
         let mut declared: Vec<EVT> = Vec::new();
         let output_register = |this: &Self, register: &str, vt| match this.arch.asm_register(register) {
             AsmRegister::Stack(_) => top.map(|one| (one, EVT::Simple(MVT::F80))),
-            AsmRegister::Register(id) => Some((this.sized_register(id, vt), vt)),
+            AsmRegister::Register(id) => {
+                let held = this.held_as(id, vt);
+                Some((this.sized_register(id, held), held))
+            }
         };
         let mut outputs = Vec::new();
         if block.outputs.len() > 1 {
@@ -110,7 +121,11 @@ impl Builder<'_> {
         let results = results
             .into_iter()
             .zip(declared)
-            .map(|(value, vt)| self.from_x87(value, vt))
+            .map(|(value, vt)| match self.dag.value_type(value) {
+                EVT::Simple(MVT::F80) => self.from_x87(value, vt),
+                held if held != vt => self.cast_value(CastOp::BitCast, value, vt, Default::default()),
+                _ => Ok(value),
+            })
             .collect::<Result<Vec<_>, _>>()?;
         if let Some(result) = instruction.result {
             if results.len() > 1 {
@@ -123,6 +138,21 @@ impl Builder<'_> {
             }
         }
         Ok(())
+    }
+
+    /// The type a value of type `vt` has in `register`: a float in an integer
+    /// register is its bits, as `RegsForValue` copies an `r` operand
+    /// (`getCopyToParts` bitcasts to the register's type).
+    fn held_as(
+        &self,
+        register: llrm_lir::registers::RegId,
+        vt: EVT,
+    ) -> EVT {
+        match vt {
+            EVT::Simple(MVT::F32) if self.arch.registers().integer(register) => EVT::Simple(MVT::I32),
+            EVT::Simple(MVT::F64) if self.arch.registers().integer(register) => EVT::Simple(MVT::I64),
+            _ => vt,
+        }
     }
 
     /// A float operand for the x87 stack, which holds `x86_fp80`: a narrower

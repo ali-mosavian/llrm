@@ -782,6 +782,10 @@ pub fn with_empty_asm_hidden(text: &str) -> Result<String, String> {
     let mut out: Vec<String> = Vec::new();
     let mut declares: Vec<String> = Vec::new();
     for line in text.lines() {
+        if let Some(copy) = tied_empty_asm(line) {
+            out.push(copy?);
+            continue;
+        }
         if !is_empty_asm(line) {
             out.push(line.to_owned());
             continue;
@@ -850,6 +854,51 @@ fn empty_block(line: &str) -> Result<(String, String), String> {
         fixups: Vec::new(),
     });
     Ok((format!("  call void @\"{name}\"({})", arguments.join(", ")), format!("declare void @\"{name}\"({types})")))
+}
+
+/// `__asm__("" : "+r"(p))` (`=r,0`): no instruction, so its one output is the
+/// input tied to it, a copy. None for another line; an error for an empty
+/// asm with an output not tied to an input, whose value nothing defines.
+fn tied_empty_asm(line: &str) -> Option<Result<String, String>> {
+    let (destination, call) = line.split_once(" = ")?;
+    let call = call.trim_start_matches("tail ").strip_prefix("call ")?;
+    let (ty, rest) = call.split_once(" asm ")?;
+    let mut rest = rest;
+    for word in ["sideeffect ", "inteldialect ", "alignstack ", "unwind "] {
+        rest = rest.strip_prefix(word).unwrap_or(rest);
+    }
+    if !rest.starts_with("\"\",") || ty.trim_start().starts_with('{') {
+        return None;
+    }
+    Some((|| {
+        let (constraints, next) = quoted(rest, 4)?;
+        let arguments = rest[next..].strip_prefix('(').ok_or("asm: no arguments")?;
+        let mut depth = 0;
+        let end = arguments
+            .char_indices()
+            .find(|&(_, one)| {
+                depth += i32::from(one == '(') - i32::from(one == ')');
+                depth < 0
+            })
+            .map(|(at, _)| at)
+            .ok_or("asm: unclosed arguments")?;
+        let arguments = split_top(&arguments[..end]);
+        let operands: Vec<&str> = constraints.split(',').filter(|one| !one.starts_with('~')).collect();
+        let inputs: Vec<&&str> = operands.iter().filter(|one| !one.starts_with('=')).collect();
+        if operands.iter().filter(|one| one.starts_with('=')).count() != 1 {
+            return Err(format!("asm: an empty block with outputs other than one: `{constraints}`"));
+        }
+        let tied = inputs
+            .iter()
+            .position(|one| **one == "0")
+            .ok_or_else(|| format!("asm: an empty block whose output is tied to no input: `{constraints}`"))?;
+        let argument = arguments.get(tied).ok_or("asm: a tied input without an argument")?;
+        let words: Vec<&str> = argument.split_whitespace().collect();
+        let (Some(of), Some(value)) = (words.first(), words.last()) else {
+            return Err("asm: an empty argument".into());
+        };
+        Ok(format!("{destination} = bitcast {of} {value} to {}", ty.trim()))
+    })())
 }
 
 /// `asm volatile ("" : : "g" (p) : "memory")`: no instruction, only an
@@ -1058,6 +1107,17 @@ fn renumber(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// QuickrBasic's exec.c keeps a SINGLE apart with `__asm__("" : "+r"(p))`;
+    /// a target without inline-assembly facts (m68k) left the asm in the IR
+    /// and its llc refused the module ("expected a constant, found `asm`").
+    #[test]
+    fn an_empty_asm_whose_output_is_tied_to_an_input_is_a_copy() {
+        let line = "  %4 = tail call float asm \"\", \"=r,0,~{dirflag},~{fpsr},~{flags}\"(float %3) #1, !srcloc !5\n";
+        assert_eq!(with_empty_asm_hidden(line).unwrap(), "  %4 = bitcast float %3 to float\n");
+        let untied = "  %4 = tail call i32 asm \"\", \"=r\"() #1\n";
+        assert!(with_empty_asm_hidden(untied).unwrap_err().contains("tied to no input"), "untied");
+    }
 
     /// The registers an asm constraint may name come from the target's `@asm`
     /// line: the whole-value ones, not the frame, the stack, a high byte or a

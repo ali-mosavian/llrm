@@ -2551,7 +2551,17 @@ fn scalar_sse(
                 _ => None,
             },
         );
+    // One between an xmm and a general register is `movd`/`movq`
+    // (`copyPhysReg`'s `MOVSS2DIrr`, `MOVDI2SSrr`, `MOVSDto64rr`).
+    let across = match (dests.as_slice(), sources.as_slice()) {
+        ([Loc::Reg(into)], [Loc::Reg(outof)]) if into.register.is_xmm() != outof.register.is_xmm() => {
+            Some(if into.register.is_xmm() { outof.width } else { into.width })
+        }
+        _ => None,
+    };
     let name = match (name, what.op, in_memory) {
+        ("mov", Operation::Move, _) if across == Some(8) => "movq",
+        ("mov", Operation::Move, _) if across.is_some() => "movd",
         ("mov", Operation::Move, Some(4)) => "movss",
         ("mov", Operation::Move, Some(8)) => "movsd",
         ("mov", Operation::Move, _) => "movaps",
