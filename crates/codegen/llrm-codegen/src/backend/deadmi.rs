@@ -114,7 +114,7 @@ fn is_dead(
     }
     !one.defines.is_empty()
         && what.dests.iter().all(|dest| matches!(dest, Loc::Held(_)))
-        && !one.declares_store()
+        && !one.may_store()
         && one.defines.iter().all(|value| readers.get(value).is_none_or(|count| *count == 0))
         && one.clobbers.is_empty()
         && one.clobbers_high.is_empty()

@@ -534,9 +534,7 @@ impl Folder {
                 let what = item.insn.what.as_ref();
                 if what.is_some_and(|what| what.op == Operation::Call) {
                     10
-                } else if what.is_some_and(|what| {
-                    what.dests.iter().chain(&what.sources).any(|place| matches!(place, crate::model::ir::Loc::Mem(_)))
-                }) {
+                } else if what.is_some_and(crate::model::ir::Semantics::has_a_cell) {
                     2
                 } else {
                     1

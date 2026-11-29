@@ -260,11 +260,7 @@ fn _fold_call(
             continue;
         }
         let one_what = one.what.as_ref()?;
-        if one.volatile()
-            || one_what.op == Operation::Call
-            || one_what.dests.iter().any(|place| matches!(place, Loc::Mem(_)))
-            || !one.clobbers.is_empty()
-        {
+        if one.volatile() || one_what.op == Operation::Call || one.may_store() || !one.clobbers.is_empty() {
             return None;
         }
     }

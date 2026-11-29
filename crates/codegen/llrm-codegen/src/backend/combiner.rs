@@ -146,7 +146,7 @@ fn latency_of(one: &Insn) -> u32 {
     if what.op == Operation::Move && matches!(what.sources.as_slice(), [Loc::Held(_)]) {
         return 0;
     }
-    if what.sources.iter().any(|place| matches!(place, Loc::Mem(_))) { 4 } else { 1 }
+    if one.may_load() || one.names_a_cell() { 4 } else { 1 }
 }
 
 /// The values an instruction's operands read: its sources, and the address

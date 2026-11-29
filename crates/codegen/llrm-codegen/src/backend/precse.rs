@@ -132,7 +132,7 @@ fn candidate(
     // `MI->mayStore()` is never a candidate, and `MI->mayLoad()` only where the
     // load is invariant, operands naming the cell or not (`move.l (a0), d0`
     // read twice across a store to the cell is two values).
-    if one.declares_store() || one.declares_load() && !one.invariant() {
+    if one.may_store() || one.may_load() && !one.invariant() {
         return false;
     }
     // An instruction that reads the flags is not a candidate: `sbb v, v` after
@@ -745,7 +745,8 @@ fn pre_candidate(
     bits: u32,
 ) -> bool {
     candidate(one, classes)
-        && !one.what.as_ref().is_some_and(|what| what.sources.iter().any(|place| matches!(place, Loc::Mem(_))))
+        && !one.may_load()
+        && !one.names_a_cell()
         && !cheap(one, classes)
         && !sets_flags(regs, bits, one)
         && !reads_flags(regs, bits, one)

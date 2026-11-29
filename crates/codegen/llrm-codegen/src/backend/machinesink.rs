@@ -174,8 +174,8 @@ fn safe_to_move(
     let Some(what) = &one.what else { return false };
     // `lea` counted as a load stayed above every branch (x_collatz: `lea
     // edi,[ecx+ecx*2]` run on each trip, the pin's sunk into the odd arm).
-    let reads_memory = one.reads_memory();
-    let effects = one.writes_memory()
+    let reads_memory = one.may_load();
+    let effects = one.may_store()
         || one.volatile()
         || one.call.is_some()
         || matches!(
@@ -241,7 +241,7 @@ pub(crate) fn may_store(one: &Insn) -> bool {
     let Some(what) = &one.what else { return true };
     one.volatile()
         || one.call.is_some()
-        || one.writes_memory()
+        || one.may_store()
         || matches!(
             what.op,
             Operation::Call | Operation::Barrier | Operation::Escape | Operation::Fill | Operation::Copy
@@ -1172,8 +1172,7 @@ impl Sinker {
         // A successor with other predecessors: sink along the edge, or break
         // it.
         if self.cfg.preds[sink_to].len() > 1 {
-            let loads = one.declares_load()
-                || one.what.as_ref().is_some_and(|what| what.sources.iter().any(|place| matches!(place, Loc::Mem(_))));
+            let loads = one.may_load() || one.names_a_cell();
             let enters_cycle = self.cycle[sink_to].is_some_and(|header| self.irreducible[header] || header == sink_to);
             // A load goes along a critical edge only past no store.
             let store_between = loads && self.has_store_between(block, sink_to, &one);

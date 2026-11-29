@@ -189,11 +189,9 @@ pub struct Insn {
     /// A load of memory that never changes (a constant global:
     /// `isDereferenceableInvariantLoad`).
     pub invariant: bool,
-    /// The target declares that it reads memory (`mayLoad`), named in an
-    /// operand or not: an m68k `move.l (a0), d0` is a `Binary` on `a0` here.
+    /// The target's `mayLoad` flag ([`Insn::may_load`] is the question).
     pub declared_load: bool,
-    /// The target declares that it writes memory (`mayStore`), named in an
-    /// operand or not: an m68k `move.l d0, (a0)+` defines only `a0`.
+    /// The target's `mayStore` flag ([`Insn::may_store`] is the question).
     pub declared_store: bool,
     /// What its load or store reaches (`MachineMemOperand`), where the target
     /// knows; none: it may reach anything (`Insn::may_alias`).
@@ -555,15 +553,6 @@ pub fn merged_line(
 }
 
 impl Insn {
-    /// Whether the target declares that it writes memory (`mayStore`): a
-    /// target whose store names its cell as a source (arm64's `STR`) says so
-    /// only here, and a writeback store also defines its new base.
-    pub fn declares_store(&self) -> bool {
-        self.declared.as_ref().is_some_and(|(_, writes)| {
-            !writes.and(&crate::backend::lanes::Lanes::flags(crate::backend::lanes::Lanes::MEMORY)).is_empty()
-        })
-    }
-
     /// A copy that says `what` instead: the instruction's own semantics are
     /// not cloned to be replaced. Listing every field makes a new one fail to
     /// compile here until it is carried over.
@@ -947,34 +936,40 @@ impl Insn {
         self.invariant
     }
 
-    /// Whether the target declares that it loads (`mayLoad`).
+    /// `MCInstrDesc::mayLoad`, the one question every machine pass asks: a
+    /// cell among its sources (`lea` names one and reads none), the memory lane
+    /// its declared effect reads, or the target's flag (an m68k `move.l (a0),
+    /// d0` is a `Binary` on `a0`).
     #[must_use]
-    pub fn declares_load(&self) -> bool {
+    pub fn may_load(&self) -> bool {
         self.declared_load
+            || self.declares_memory(|(reads, _)| reads)
+            || self.what.as_ref().is_some_and(|what| what.op != Operation::Address && what.names_a_cell())
     }
 
-    /// Whether the target declares that it stores (`mayStore`).
+    /// `MCInstrDesc::mayStore`: a cell among its destinations, the memory lane
+    /// its declared effect writes (arm64 names a `STR`'s cell as a source), or
+    /// the target's flag (an m68k `move.l d0, (a0)+` defines only `a0`).
     #[must_use]
-    pub fn declares_store(&self) -> bool {
+    pub fn may_store(&self) -> bool {
         self.declared_store
+            || self.declares_memory(|(_, writes)| writes)
+            || self.what.as_ref().is_some_and(Semantics::writes_a_cell)
     }
 
-    /// Whether it reads memory: a source cell, or a load the target declares.
-    /// `lea` names a cell and reads none (LEA32r is not `mayLoad`).
+    /// Whether a source names a cell, read or only addressed (`lea`): the
+    /// operands' shape, for a price or a form, not an effect.
     #[must_use]
-    pub fn reads_memory(&self) -> bool {
-        self.declared_load
-            || self.what.as_ref().is_some_and(|what| {
-                what.op != Operation::Address && what.sources.iter().any(|place| matches!(place, Loc::Mem(_)))
-            })
+    pub fn names_a_cell(&self) -> bool {
+        self.what.as_ref().is_some_and(Semantics::names_a_cell)
     }
 
-    /// Whether it writes memory: a destination cell, or a store the target
-    /// declares.
-    #[must_use]
-    pub fn writes_memory(&self) -> bool {
-        self.declared_store
-            || self.what.as_ref().is_some_and(|what| what.dests.iter().any(|place| matches!(place, Loc::Mem(_))))
+    fn declares_memory(
+        &self,
+        lanes: impl Fn(&(crate::backend::lanes::Lanes, crate::backend::lanes::Lanes)) -> &crate::backend::lanes::Lanes,
+    ) -> bool {
+        let memory = crate::backend::lanes::Lanes::flags(crate::backend::lanes::Lanes::MEMORY);
+        self.declared.as_ref().is_some_and(|declared| !lanes(declared).and(&memory).is_empty())
     }
 
     /// Whether it reads no register beyond its `requires` and the epilogue's.
