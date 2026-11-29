@@ -2,16 +2,12 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
-TABLE = Path(__file__).resolve().parents[1] / "docs/working/above-main-rows.md"
-COLUMNS = ["id", "program/module", "level", "metric", "main", "parity", "delta", "cause", "owner", "exit", "PR"]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-
-def rows(text: str) -> list[dict[str, str]]:
-    lines = [line for line in text.splitlines() if line.startswith("| ")]
-    header = [cell.strip() for cell in lines[0].strip("|").split("|")]
-    return [dict(zip(header, (cell.strip() for cell in line.strip("|").split("|")))) for line in lines[2:]]
+from rows_table import COLUMNS, TABLE, rows  # noqa: E402
 
 
 def test_the_table_has_its_columns_and_rows():
