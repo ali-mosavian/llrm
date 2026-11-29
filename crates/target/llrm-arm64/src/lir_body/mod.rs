@@ -451,59 +451,109 @@ pub struct Lowered {
     pub tied: HashMap<u32, u32>,
 }
 
-/// A base register the function sets by a copy and then updates by a
-/// pre/post-indexed access in the same block, with nothing reading it between:
-/// it is one register twice defined. The body gives the access's result, and
-/// every later reader, a value of its own (the pin's `$wback`, tied to the
-/// base). By register number, the number of the new value.
-fn writeback_ties(function: &MFunc) -> HashMap<u32, u32> {
-    use crate::mc::inst::Addr;
+/// A register selection defines more than once, every definition in one
+/// block: a two-address update (`MOVK`, `BFM`, a pre/post-indexed base) of the
+/// value an earlier operation made. The body gives each later definition a
+/// value of its own (the pin's tied `$Rd = $src`, `$wback = LDRXpost %base`),
+/// and every read the value that reaches it.
+#[derive(Default)]
+struct Renames {
+    /// By (block, operation): what its reads and its writes are renamed to.
+    reads: HashMap<(usize, usize), HashMap<u32, u32>>,
+    writes: HashMap<(usize, usize), HashMap<u32, u32>>,
+    /// Each register's value at the end of its defining block, for reads in
+    /// other blocks and in phis.
+    last: HashMap<u32, u32>,
+    /// A new value and the register it is a later definition of.
+    tied: HashMap<u32, u32>,
+}
+
+fn renames(function: &MFunc) -> Renames {
     let number = |register: Reg| match lir_register(register) {
         MfReg::Virt(value) => Some(value),
         MfReg::Phys(_) => None,
     };
-    let mut definitions: HashMap<u32, usize> = HashMap::default();
-    for op in function.blocks.iter().flat_map(|block| block.ops.iter()) {
-        for register in op.defs_and_uses().0.into_iter().filter_map(number) {
-            *definitions.entry(register).or_default() += 1;
+    let mut defined_in: HashMap<u32, (usize, usize)> = HashMap::default();
+    let mut split: llrm_support::hash::HashSet<u32> = Default::default();
+    for (index, block) in function.blocks.iter().enumerate() {
+        for op in block.ops.iter() {
+            for register in op.defs_and_uses().0.into_iter().filter_map(number) {
+                let entry = defined_in.entry(register).or_insert((index, 0));
+                if entry.0 != index {
+                    split.insert(register);
+                }
+                entry.1 += 1;
+            }
         }
+    }
+    // A register its block reads before defining it carries a value around a
+    // loop: that is a phi's work, not a chain's.
+    for (index, block) in function.blocks.iter().enumerate() {
+        let mut seen: llrm_support::hash::HashSet<u32> = Default::default();
+        for op in block.ops.iter() {
+            let (defs, uses) = op.defs_and_uses();
+            for register in uses.into_iter().filter_map(number) {
+                if defined_in.get(&register).is_some_and(|(home, _)| *home == index) && !seen.contains(&register) {
+                    split.insert(register);
+                }
+            }
+            seen.extend(defs.into_iter().filter_map(number));
+        }
+    }
+    let chained: llrm_support::hash::HashSet<u32> = defined_in
+        .iter()
+        .filter(|(register, (_, count))| *count > 1 && !split.contains(*register))
+        .map(|(register, _)| *register)
+        .collect();
+    let mut out = Renames::default();
+    if chained.is_empty() {
+        return out;
     }
     let mut next = function.next_register - Gpr::FIRST_VIRTUAL;
-    let mut ties = HashMap::default();
-    for block in &function.blocks {
-        // The registers a copy set earlier in this block that nothing has read
-        // or written since.
-        let mut fresh: llrm_support::hash::HashSet<u32> = Default::default();
-        for op in block.ops.iter() {
-            let base = match op {
-                Op::I(
-                    Inst::Load { addr: Addr::Pre { base, .. } | Addr::Post { base, .. }, .. }
-                    | Inst::Store { addr: Addr::Pre { base, .. } | Addr::Post { base, .. }, .. }
-                    | Inst::LoadPair { addr: Addr::Pre { base, .. } | Addr::Post { base, .. }, .. }
-                    | Inst::StorePair { addr: Addr::Pre { base, .. } | Addr::Post { base, .. }, .. },
-                ) => number(Reg::Gpr(*base)),
-                _ => None,
-            };
+    for (index, block) in function.blocks.iter().enumerate() {
+        let mut current: HashMap<u32, u32> = HashMap::default();
+        for (place, op) in block.ops.iter().enumerate() {
             let (defs, uses) = op.defs_and_uses();
-            if let Some(base) = base
-                && fresh.contains(&base)
-                && definitions.get(&base) == Some(&2)
-                && uses.iter().filter_map(|one| number(*one)).filter(|one| *one == base).count() == 1
-            {
-                ties.insert(base, next);
-                next += 1;
+            let reads: HashMap<u32, u32> = uses
+                .into_iter()
+                .filter_map(number)
+                .filter_map(|register| {
+                    current.get(&register).filter(|now| **now != register).map(|now| (register, *now))
+                })
+                .collect();
+            if !reads.is_empty() {
+                out.reads.insert((index, place), reads);
             }
-            for register in defs.iter().chain(&uses).filter_map(|one| number(*one)) {
-                fresh.remove(&register);
+            let mut writes = HashMap::default();
+            for register in defs.into_iter().filter_map(number).filter(|register| chained.contains(register)) {
+                if current.contains_key(&register) {
+                    writes.insert(register, next);
+                    out.tied.insert(next, register);
+                    current.insert(register, next);
+                    next += 1;
+                } else {
+                    current.insert(register, register);
+                }
             }
-            if let Op::Copy { dst, .. } = op
-                && let Some(register) = number(*dst)
-            {
-                fresh.insert(register);
+            if !writes.is_empty() {
+                out.writes.insert((index, place), writes);
+            }
+        }
+        out.last.extend(current.into_iter().filter(|(register, now)| register != now));
+    }
+    // A read in another block reads what the defining block left.
+    for (index, block) in function.blocks.iter().enumerate() {
+        for (place, op) in block.ops.iter().enumerate() {
+            for register in op.defs_and_uses().1.into_iter().filter_map(number) {
+                if let Some(&last) = out.last.get(&register)
+                    && defined_in[&register].0 != index
+                {
+                    out.reads.entry((index, place)).or_default().insert(register, last);
+                }
             }
         }
     }
-    ties
+    out
 }
 
 fn renumber(
@@ -585,44 +635,7 @@ pub fn to_lir(function: &MFunc) -> Result<Lowered, Unmapped> {
         function.blocks.iter().enumerate().map(|(at, block)| (block.label.as_str(), at)).collect();
     let wide: Vec<Reg> = crate::regalloc::wide_registers(function).into_iter().collect();
     let _file = enter(Regs(&crate::REGISTER_INFO));
-    let ties = writeback_ties(function);
-    // The copy that makes the base and the access that updates it keep the
-    // register's number (the value before); all else gets the new value.
-    let mut keeps: llrm_support::hash::HashSet<(usize, usize)> = Default::default();
-    let mut updates: llrm_support::hash::HashSet<(usize, usize)> = Default::default();
-    if !ties.is_empty() {
-        for (index, block) in function.blocks.iter().enumerate() {
-            let mut copied: HashMap<u32, usize> = HashMap::default();
-            for (place, op) in block.ops.iter().enumerate() {
-                let (defs, uses) = op.defs_and_uses();
-                let numbers = |list: &[Reg]| -> Vec<u32> {
-                    list.iter()
-                        .filter_map(|one| match lir_register(*one) {
-                            MfReg::Virt(value) => Some(value),
-                            MfReg::Phys(_) => None,
-                        })
-                        .collect()
-                };
-                match op {
-                    Op::Copy { .. } => {
-                        if let Some(&value) = numbers(&defs).first().filter(|value| ties.contains_key(value)) {
-                            copied.insert(value, place);
-                        }
-                    }
-                    _ => {
-                        for value in numbers(&defs).into_iter().filter(|value| ties.contains_key(value)) {
-                            if let Some(copy) = copied.remove(&value)
-                                && numbers(&uses).contains(&value)
-                            {
-                                keeps.insert((index, copy));
-                                updates.insert((index, place));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    let renames = renames(function);
     let mut at = 0_i64;
     let mut blocks = Vec::new();
     for (index, block) in function.blocks.iter().enumerate() {
@@ -643,18 +656,19 @@ pub fn to_lir(function: &MFunc) -> Result<Lowered, Unmapped> {
                         let from = *labels
                             .get(from.as_str())
                             .ok_or_else(|| Unmapped(format!("phi from unknown label {from}")))?;
-                        Ok((from as i64, held(*value)?))
+                        let value = held(*value)?;
+                        Ok((from as i64, renames.last.get(&value).copied().unwrap_or(value)))
                     })
                     .collect::<Result<Vec<_>, Unmapped>>()?;
                 phis.push(llrm_codegen::model::lir::Phi { result: held(*dst)?, incoming });
                 continue;
             }
             let mut what = one(&mut To { function, symbols: &mut symbols, wide: &wide }, op)?;
-            if !ties.is_empty() && !keeps.contains(&(index, place)) {
-                what.dests.iter_mut().for_each(|place| renumber(place, &ties));
-                if !updates.contains(&(index, place)) {
-                    what.sources.iter_mut().for_each(|place| renumber(place, &ties));
-                }
+            if let Some(reads) = renames.reads.get(&(index, place)) {
+                what.sources.iter_mut().for_each(|place| renumber(place, reads));
+            }
+            if let Some(writes) = renames.writes.get(&(index, place)) {
+                what.dests.iter_mut().for_each(|place| renumber(place, writes));
             }
             let (defines, uses) = values_of(&what);
             let facts = crate::facts::of(op);
@@ -693,8 +707,7 @@ pub fn to_lir(function: &MFunc) -> Result<Lowered, Unmapped> {
     for (&(from, to), &(probability, _)) in function.alloc_odds.iter().flatten() {
         body.odds.taken.insert((i64::from(from), i64::from(to)), probability.get_numerator());
     }
-    let tied = ties.iter().map(|(&old, &new)| (new, old)).collect();
-    Ok(Lowered { body, debug_values, tied })
+    Ok(Lowered { body, debug_values, tied: renames.tied })
 }
 
 /// `op` as the scheduling model reads an instruction: its form and operands.
@@ -774,8 +787,25 @@ pub fn from_lir(
 ) -> Result<MFunc, Unmapped> {
     let mut function = template.clone();
     function.blocks = Vec::new();
-    // A shared phase numbers the values it makes past the body's last.
-    function.next_register = function.next_register.max(Gpr::FIRST_VIRTUAL + lowered.body.next_value());
+    let joined = tied_values(lowered, template)?;
+    // A shared phase numbers the values it makes past the body's last; a value
+    // the producer numbered apart and the way back joined again is not one.
+    let largest = lowered
+        .body
+        .blocks
+        .iter()
+        .flat_map(|block| {
+            block
+                .phis
+                .iter()
+                .map(|phi| phi.result)
+                .chain(block.insns.iter().flat_map(|one| one.defines.iter().copied()))
+        })
+        .map(|value| joined.get(&value).copied().unwrap_or(value))
+        .max();
+    if let Some(largest) = largest {
+        function.next_register = function.next_register.max(Gpr::FIRST_VIRTUAL + largest + 1);
+    }
     let mut generic = Vec::new();
     for block in lowered.body.blocks.iter() {
         let original = template
@@ -791,14 +821,14 @@ pub fn from_lir(
                 continue;
             }
             let mut again;
-            let what = if lowered.tied.is_empty() {
+            let what = if joined.is_empty() {
                 what
             } else {
                 again = what.clone();
-                again.dests.iter_mut().chain(again.sources.iter_mut()).for_each(|place| renumber(place, &lowered.tied));
+                again.dests.iter_mut().chain(again.sources.iter_mut()).for_each(|place| renumber(place, &joined));
                 &again
             };
-            if what.name.as_deref() == Some("mov") && what.op == Operation::Move {
+            if generic_copy(what) {
                 generic.push((function.blocks.len(), rebuilt.ops.len()));
                 rebuilt
                     .ops
@@ -834,7 +864,7 @@ pub fn from_lir(
             }
         }
     }
-    let joined: Vec<Vec<u32>> = generic
+    let joins: Vec<Vec<u32>> = generic
         .iter()
         .map(|&(index, place)| {
             let Op::Copy { dst, src } = function.blocks[index].ops.get(place).expect("noted") else { unreachable!() };
@@ -849,7 +879,7 @@ pub fn from_lir(
         .collect();
     loop {
         let mut grew = false;
-        for values in &joined {
+        for values in &joins {
             if let Some(class) = values.iter().find_map(|value| fpr.get(value).copied()) {
                 for value in values {
                     grew |= fpr.insert(*value, class).is_none();
@@ -861,6 +891,7 @@ pub fn from_lir(
         }
     }
     let register = |value: u32| -> Result<Reg, Unmapped> {
+        let value = joined.get(&value).copied().unwrap_or(value);
         let class = fpr.get(&value).copied().ok_or_else(|| Unmapped(format!("no class for %{value}")))?;
         let class = if class { crate::lir_view::Class::Fpr } else { crate::lir_view::Class::Gpr };
         Ok(machine_register(MfReg::Virt(value), class))
@@ -896,6 +927,82 @@ pub fn from_lir(
         }
     }
     Ok(function)
+}
+
+/// A copy a shared phase made, in no target's form.
+fn generic_copy(what: &Semantics) -> bool {
+    what.name.as_deref() == Some("mov") && what.op == Operation::Move
+}
+
+/// The values the function must hold in one register: an operation that
+/// reads and writes one register field (`MOVK`'s `rd`, a pre/post-indexed
+/// base) has a value read and a value written in the body, and the way back
+/// can name only one. Each such pair is found by what the operation names
+/// against what the body's instruction does, and joined; the lowest number of
+/// a join is its register.
+fn tied_values(
+    lowered: &Lowered,
+    template: &MFunc,
+) -> Result<HashMap<u32, u32>, Unmapped> {
+    let mut parent: HashMap<u32, u32> = HashMap::default();
+    fn root(
+        parent: &HashMap<u32, u32>,
+        mut value: u32,
+    ) -> u32 {
+        while let Some(&up) = parent.get(&value) {
+            value = up;
+        }
+        value
+    }
+    let numbers = |list: RegList| -> Vec<u32> {
+        let mut out: Vec<u32> = list.into_iter().filter_map(virtual_value).collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    };
+    let sorted = |list: &[u32]| {
+        let mut out = list.to_vec();
+        out.sort_unstable();
+        out.dedup();
+        out
+    };
+    for insn in lowered.body.iter_insns() {
+        let Some(what) = insn.what.as_ref() else { continue };
+        if what.name.as_deref() == Some("DBG_VALUE") || generic_copy(what) {
+            continue;
+        }
+        let mut what = what.clone();
+        what.dests.iter_mut().chain(what.sources.iter_mut()).for_each(|place| renumber(place, &lowered.tied));
+        let old = |list: &[u32]| {
+            sorted(&list.iter().map(|value| *lowered.tied.get(value).unwrap_or(value)).collect::<Vec<_>>())
+        };
+        let mmo = mmo_of(insn, &lowered.body.symbols);
+        let cx = Back { template, symbols: &lowered.body.symbols, mmo: mmo.as_ref() };
+        let (defs, uses) = back(&cx, &what)?.defs_and_uses();
+        for (named, body) in [(numbers(defs), old(&insn.defines)), (numbers(uses), old(&insn.uses))] {
+            let dropped: Vec<u32> = body.iter().copied().filter(|value| !named.contains(value)).collect();
+            let added: Vec<u32> = named.iter().copied().filter(|value| !body.contains(value)).collect();
+            match (&dropped[..], &added[..]) {
+                ([], []) => {}
+                ([one], [other]) => {
+                    let (one, other) = (root(&parent, *one), root(&parent, *other));
+                    if one != other {
+                        parent.insert(one.max(other), one.min(other));
+                    }
+                }
+                _ => {
+                    return Err(Unmapped(format!(
+                        "{}: the way back names {added:?} for {dropped:?}",
+                        what.name.as_deref().unwrap_or("?")
+                    )));
+                }
+            }
+        }
+    }
+    // A later definition the producer numbered apart is its register again.
+    let mut joined: HashMap<u32, u32> = lowered.tied.iter().map(|(&new, &old)| (new, root(&parent, old))).collect();
+    joined.extend(parent.keys().map(|&value| (value, root(&parent, value))));
+    Ok(joined)
 }
 
 fn virtual_value(register: Reg) -> Option<u32> {
