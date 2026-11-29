@@ -1,6 +1,6 @@
 //! The tools a test runs: the variable when it is set, else the path
 //! toolchain/tool-defaults gives when it exists. A test without one prints one
-//! skip line and returns.
+//! skip line and returns; under `LLRM_GATE` it fails.
 #![allow(dead_code, reason = "each test file includes this module; not all of them run every tool")]
 
 #[path = "target_dir.rs"]
@@ -81,9 +81,13 @@ pub fn ow() -> bool {
     present
 }
 
+/// One skip line, or under a gate run (`LLRM_GATE`) a failure: libtest captures
+/// a passing test's output, so a gate sees no skip line.
 pub fn skip(
     missing: &str,
     how: &str,
 ) {
-    eprintln!("skipped {}: {missing} is missing: {how}", std::thread::current().name().unwrap_or("a test"));
+    let line = format!("skipped {}: {missing} is missing: {how}", std::thread::current().name().unwrap_or("a test"));
+    assert!(std::env::var_os("LLRM_GATE").is_none(), "{line}");
+    eprintln!("{line}");
 }
