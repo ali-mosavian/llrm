@@ -110,19 +110,6 @@ pub struct CallFrameOpt {
     /// The widest alignment of a frame object: the post-prologue stack keeps
     /// it.
     pub phase_step: i64,
-    /// The emitter's profile: its cleanup choice
-    /// (`Profile::pops_arguments_in_block`) prices the cleanup here. None
-    /// prices `add sp`.
-    pub cleanup: Option<crate::backend::cpu::Profile>,
-    /// A one-slot pad before a call's pushes is a push of a dead register
-    /// (`Profile::pushes_pad`).
-    pub pushes_pad: bool,
-    /// The registers a one-slot frame pushes and pops
-    /// (`FrameRegisters::slot_scratch`); None where it is a `sub`/`add`.
-    pub slot_scratch: Option<(RegId, RegId)>,
-    /// `Profile::call_frames_in_bytes`: the phase is chosen and the verdict
-    /// priced in bytes; else the pin's phase 0 and estimates.
-    pub in_bytes: bool,
 }
 
 impl LIRTransform for CallFrameOpt {
@@ -161,9 +148,6 @@ pub struct ReserveCallFrame {
     pub width: u32,
     /// The frame the prologue reserves; a function with none lowers every call.
     pub frame: Option<std::rc::Rc<std::cell::RefCell<crate::backend::frame::Frame>>>,
-    /// `Profile::call_frames_in_bytes`: the frame's phase is chosen for its
-    /// calls; else 0, as the pin.
-    pub in_bytes: bool,
 }
 
 impl LIRTransform for ReserveCallFrame {
@@ -196,10 +180,6 @@ impl LIRTransform for ReserveCallFrame {
             slow_two_mem_ops: false,
             call_alignment: 1,
             phase_step: 1,
-            cleanup: None,
-            pushes_pad: false,
-            slot_scratch: None,
-            in_bytes: true,
         };
         let dynamic = probe.allocates_dynamically(&body);
         let phase = if dynamic { 0 } else { self.call_phase(&body) };
@@ -276,7 +256,7 @@ impl ReserveCallFrame {
     ) -> i64 {
         let align = self.call_alignment;
         let slot = i64::from(self.width);
-        if align <= slot || !self.in_bytes {
+        if align <= slot || slot != 4 {
             return 0;
         }
         let sizes: Vec<i64> = body
@@ -638,7 +618,7 @@ impl CallFrameOpt {
         }
         let dynamic = self.has_var_sized || self.allocates_dynamically(body);
         let phase = self.call_phase(&contexts, dynamic);
-        if !self.is_profitable_in_bytes(body, &contexts, dynamic, phase) {
+        if !self.is_profitable(&contexts, dynamic, phase) {
             return body.clone();
         }
         let mut out = body.clone();
@@ -659,7 +639,7 @@ impl CallFrameOpt {
         dynamic: bool,
     ) -> i64 {
         let align = self.call_alignment;
-        if align <= self.slot || dynamic || !self.in_bytes {
+        if align <= self.slot || dynamic || self.slot != 4 {
             return 0;
         }
         let sizes: Vec<i64> = contexts.iter().map(|one| imm_of(&one.setup, 0).unwrap_or(0)).collect();
@@ -760,179 +740,6 @@ impl CallFrameOpt {
             }
         }
         advantage >= 0
-    }
-
-    /// `isProfitable` in the bytes the target encodes each form in, in place
-    /// of its ~3-byte estimates: a push from a folded load, the cleanup as
-    /// pops, a one-slot pad as a push, and the reserved area's own
-    /// prologue `sub` and epilogue `add`s. Still one verdict per function.
-    ///
-    /// DEVIATE CFO-BYTES (owner x87-cordic-2, exit 2026-12-31): the pin
-    /// prices ~3 bytes a form and realigns by `isAligned(StackAlign,
-    /// ExpectedDist)` from phase 0; ours realigns at the frame's chosen phase
-    /// ([`Self::call_phase`]), where the estimates chose pushes the encoder
-    /// makes longer. Rows M32-CFO-BYTES-OS / -O2.
-    fn is_profitable_in_bytes(
-        &self,
-        body: &LirBody,
-        contexts: &[CallContext],
-        has_var_sized: bool,
-        phase: i64,
-    ) -> bool {
-        if has_var_sized {
-            return true;
-        }
-        let stack = |value: i64, op: &str| Semantics {
-            name: Some(op.into()),
-            dests: vec![Loc::Reg(llrm_lir::Reg { register: self.stack, width: self.slot as u32 })],
-            sources: vec![
-                Loc::Reg(llrm_lir::Reg { register: self.stack, width: self.slot as u32 }),
-                Loc::Imm(llrm_lir::Imm { value, width: self.slot as u32, address: None }),
-            ],
-            ..Semantics::new(Operation::Binary)
-        };
-        // Stand-ins for a value and an address: the one-slot frame's push and
-        // pop registers, else the target's first two scratch registers.
-        let regs = body.regs();
-        let wide = |one: &RegId| regs.view(regs.root(*one), (self.slot * 8) as u32);
-        let stand_ins = self.slot_scratch.or_else(|| Some((wide(regs.scratch.first()?)?, wide(regs.scratch.get(1)?)?)));
-        let Some((value, address)) = stand_ins else {
-            return self.is_profitable(contexts, has_var_sized, phase);
-        };
-        let encoded = |what: &Semantics| self.encoded(what, value, address);
-        let mut advantage: i64 = 0;
-        let pop = Semantics {
-            name: Some("pop".into()),
-            dests: vec![Loc::Reg(llrm_lir::Reg { register: value, width: self.slot as u32 })],
-            ..Semantics::new(Operation::Pop)
-        };
-        let push = Semantics {
-            name: Some("push".into()),
-            sources: vec![Loc::Reg(llrm_lir::Reg { register: value, width: self.slot as u32 })],
-            ..Semantics::new(Operation::Push)
-        };
-        let (Some(pop), Some(push)) = (encoded(&pop), encoded(&push)) else {
-            return self.is_profitable(contexts, has_var_sized, phase);
-        };
-        // A reserved call area with no other frame object is a `sub` in the
-        // prologue and an `add` before each return; with objects it joins
-        // their `sub`.
-        let operands = || body.blocks.iter().flat_map(|block| block.insns.iter()).filter_map(|one| one.what.as_ref());
-        // A local is a frame cell below the frame register; the arguments lie
-        // above it.
-        let local = |loc: &Loc| {
-            loc.address().is_some_and(|address| address.in_frame() && address.addr.is_some_and(|addr| addr.disp < 0))
-        };
-        let framed = operands().any(|what| what.dests.iter().chain(&what.sources).any(local));
-        if !framed {
-            let area =
-                contexts.iter().filter(|one| !one.no_stack_params).map(|one| one.expected_dist).max().unwrap_or(0);
-            if area > 0 {
-                let returns = operands().filter(|what| what.op == Operation::Return).count().max(1) as i64;
-                let (sub, add) = if area == self.slot && self.slot_scratch.is_some() {
-                    (Some(push), Some(pop))
-                } else {
-                    (encoded(&stack(area, "sub")), encoded(&stack(area, "add")))
-                };
-                let (Some(sub), Some(add)) = (sub, add) else {
-                    return self.is_profitable(contexts, has_var_sized, phase);
-                };
-                advantage += sub + add * returns;
-            }
-        }
-        for context in contexts {
-            if context.no_stack_params {
-                continue;
-            }
-            let dist = context.expected_dist.max(self.slot);
-            let (Some(sub), Some(add)) = (encoded(&stack(dist, "sub")), encoded(&stack(dist, "add"))) else {
-                return self.is_profitable(contexts, has_var_sized, phase);
-            };
-            if !context.use_push {
-                advantage -= sub + add;
-                continue;
-            }
-            // The cleanup takes the pad with the arguments.
-            let pad = (self.align - (phase + context.expected_dist) % self.align) % self.align;
-            let words = (dist + pad) / self.slot;
-            let runs = body.frequencies.as_ref().and_then(|kept| kept.0.get(&body.blocks[context.block].at)).copied();
-            advantage -= if self.pops_cleanup(words, runs) { words * pop } else { add };
-            if pad != 0 {
-                advantage -= if pad == self.slot && self.pushes_pad { push } else { sub };
-            }
-            for store in context.stores.iter().flatten() {
-                let what = store.what.as_ref().expect("semantics");
-                let source = match (what.op, what.sources.as_slice()) {
-                    (Operation::Binary, [_, Loc::Imm(imm)]) | (Operation::Move, [Loc::Imm(imm)]) => {
-                        Loc::Imm(imm.clone())
-                    }
-                    (Operation::Move, [Loc::Held(held)]) => Loc::Held(*held),
-                    _ => return self.is_profitable(contexts, has_var_sized, phase),
-                };
-                let push_of = |source: Loc| Semantics {
-                    name: Some("push".into()),
-                    sources: vec![source],
-                    ..Semantics::new(Operation::Push)
-                };
-                // A once-read load of the argument folds into `push [m]`: its
-                // `mov` goes too.
-                let insns: Vec<Arc<Insn>> = body.blocks[context.block].insns.iter().cloned().collect();
-                let folded = match &source {
-                    Loc::Held(held) if !self.slow_two_mem_ops => self
-                        .can_fold_into_reg_push(body, &insns, &context.setup, held.value)
-                        .and_then(|at| insns[at].what.clone()),
-                    _ => None,
-                };
-                let (push, load) = match &folded {
-                    Some(load) => (push_of(load.sources[0].clone()), encoded(load)),
-                    None => (push_of(source), Some(0)),
-                };
-                let (Some(stored), Some(pushed), Some(load)) = (encoded(what), encoded(&push), load) else {
-                    return self.is_profitable(contexts, has_var_sized, phase);
-                };
-                advantage += stored + load - pushed;
-            }
-        }
-        advantage >= 0
-    }
-
-    /// Whether the call cleanup of `words` slots in a block that runs `runs`
-    /// times a call is pops, as the emitter decides it.
-    fn pops_cleanup(
-        &self,
-        words: i64,
-        runs: Option<f64>,
-    ) -> bool {
-        self.cleanup.as_ref().is_some_and(|cpu| cpu.pops_arguments_in_block(words, runs).unwrap_or(false))
-    }
-
-    /// The bytes the target encodes `what` in, every value in `value` and
-    /// every address part in `address`.
-    fn encoded(
-        &self,
-        what: &Semantics,
-        value: RegId,
-        address: RegId,
-    ) -> Option<i64> {
-        if !self.in_bytes {
-            return None;
-        }
-        let bits = (self.slot * 8) as u32;
-        let mut held = crate::support::hash::IndexMap::default();
-        for loc in what.dests.iter().chain(&what.sources) {
-            match loc {
-                Loc::Held(one) => {
-                    held.insert(one.value, value);
-                }
-                Loc::Mem(cell) => {
-                    for one in cell.base.iter().chain(&cell.index) {
-                        held.insert(one.value, address);
-                    }
-                }
-                _ => {}
-            }
-        }
-        crate::backend::select::emit_in(bits, what, 0, None, false, false, Some(&held)).map(|one| one.code.len() as i64)
     }
 
     // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86CallFrameOptimization.cpp#L282
@@ -1260,10 +1067,6 @@ mod tests {
             slow_two_mem_ops: false,
             call_alignment: 1,
             phase_step: 4,
-            cleanup: None,
-            pushes_pad: false,
-            slot_scratch: None,
-            in_bytes: true,
         }
     }
 
@@ -1500,7 +1303,6 @@ mod tests {
             stack: RegId::SP,
             width: 4,
             frame: Some(frame.clone()),
-            in_bytes: true,
         };
         let after = pass.transform(body(insns)).expect("reserves");
         let area = frame.borrow().call_area;
