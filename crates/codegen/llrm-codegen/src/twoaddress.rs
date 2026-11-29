@@ -595,7 +595,7 @@ fn touches_x87_or_memory(one: &Insn) -> bool {
             .iter()
             .chain(&what.sources)
             .any(|place| place.st_index().is_some() || matches!(place, Loc::Held(held) if held.width == 10))
-        || what.dests.iter().any(|place| matches!(place, Loc::Mem(_)))
+        || one.may_store()
 }
 
 fn flag_lanes(
@@ -1694,12 +1694,7 @@ impl<'a> Commuter<'a> {
                 return true;
             }
             let Some(&at) = self.distance.get(&instr) else { return true };
-            let latency =
-                if def.what.as_ref().is_some_and(|what| what.sources.iter().any(|one| matches!(one, Loc::Mem(_)))) {
-                    2
-                } else {
-                    1
-                };
+            let latency = if def.may_load() || def.names_a_cell() { 2 } else { 1 };
             if latency > dist - at {
                 return true;
             }

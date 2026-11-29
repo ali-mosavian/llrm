@@ -56,7 +56,7 @@ fn of(
         {
             bits |= COPY;
         }
-        if what.dests.iter().chain(&what.sources).any(|operand| matches!(operand, Loc::Mem(_))) {
+        if what.has_a_cell() {
             if upperzero::wide_roots(regs, one) != 0 {
                 bits |= UNHELD;
             }

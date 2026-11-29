@@ -329,6 +329,9 @@ pub fn assembled_by(
                         variable,
                         module.sections.contains_key(name),
                         arch.layout().segment_bytes().is_some(),
+                        // `_DATA` for now; `data::zeros_out` decides again
+                        // for `_BSS`.
+                        false,
                     )
                 {
                     datums.insert(0, masm::Datum::Align(masm::Align { to }));
