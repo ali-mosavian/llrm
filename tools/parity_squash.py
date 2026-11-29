@@ -102,15 +102,34 @@ def rate_limit_wait(cap: float = 3700) -> float:
     return wait
 
 
-def rate_limit_proof(run=subprocess.run, tries: int = 3):
-    """`run` that, when `gh` fails on the rate limit, waits for the reset and runs the call again (`tries` times) instead of handing the failure on as a refusal or a crash."""
+GH_TRANSIENT = ("Something went wrong", "502 Bad Gateway", "503 Service", "504 Gateway", "timed out", "connection reset")  # GitHub's side, not the call's
+
+
+def gh_read(cmd) -> bool:
+    """Whether `cmd` is a `gh` call that only reads, so running it again is safe: `pr view/list/checks/diff/status`, or `api` without a method or fields."""
+    if not isinstance(cmd, list) or len(cmd) < 2 or Path(str(cmd[0])).name != "gh":
+        return False
+    if cmd[1] == "api":
+        return not any(str(one).startswith(("-X", "--method", "-f", "-F", "--field", "--raw-field", "--input")) for one in cmd[2:])
+    return cmd[1] == "pr" and len(cmd) > 2 and cmd[2] in ("view", "list", "checks", "diff", "status")
+
+
+def rate_limit_proof(run=subprocess.run, tries: int = 3, transient_wait: float = 10):
+    """`run` that, when `gh` fails on the rate limit, waits for the reset and runs the call again (`tries` times) instead of handing the failure on as a refusal or a crash.
+    A read that fails on GitHub's side (a 504) is run again after `transient_wait` s, then twice that: #11020 was refused as a crash on one `gh pr view` 504."""
 
     def proofed(cmd, **kwargs):
         done = run(cmd, **kwargs)
-        for _ in range(tries):
-            if not done.returncode or not rate_limited(f"{done.stderr}{done.stdout}"):
+        for attempt in range(tries):
+            text = f"{done.stderr}{done.stdout}"
+            if not done.returncode:
                 break
-            rate_limit_wait()
+            if rate_limited(text):
+                rate_limit_wait()
+            elif gh_read(cmd) and any(one in text for one in GH_TRANSIENT):
+                time.sleep(transient_wait * (attempt + 1))
+            else:
+                break
             done = run(cmd, **kwargs)
         return done
 
@@ -806,7 +825,7 @@ def refusal_line(number: str, named: dict[str, str], failed_build: list[str], fa
 HELD_STATE = Path(os.environ.get("LAND_TMP") or "/tmp/landing") / "held.state"  # `<PR> <head sha>` per line: the queue skips a PR at a head that was refused for itself
 
 
-GITHUB_TRANSIENT = ("Something went wrong", "502 Bad Gateway", "API rate limit exceeded", "503 Service", "504 Gateway", "timed out")  # GitHub's side, not the PR's: #5039, 2026-10-27 00:14
+GITHUB_TRANSIENT = (*GH_TRANSIENT, "API rate limit exceeded")  # GitHub's side, not the PR's: #5039, 2026-10-27 00:14
 
 
 def own_refusal(reason: str) -> bool:
@@ -943,6 +962,8 @@ def squash(number: str, info: dict, body: str, run=subprocess.run, update=update
         why = ' '.join((done.stderr or done.stdout or 'no message').split())[-200:]
         detail = conflict_detail(info["headRefOid"], info.get("body") or pr_body(number)) if "merge conflicts" in why else ""
         print(f"#{number}: REFUSED: the squash was refused by GitHub: {why}{detail}")
+    if done.returncode == 0:
+        record_merge(number, "gate-ok", run)
     return done.returncode == 0
 
 
@@ -1933,6 +1954,24 @@ def _alone_docs_recheck(head: str, base: str) -> str:
         lock.close()
 
 
+RETRY = "RETRY:"
+
+
+def stop_for_unlogged(**where) -> bool:
+    """Whether a landing missing from the log stops this landing: its REFUSED line, then a RETRY line (logging the landing lifts it; the PR's head and base need not move)."""
+    if why := unlogged_refusal(**where):
+        print(why)
+        print(retry_line("a landing is missing from the log, not the PRs refused"))
+        return True
+    return False
+
+
+def retry_line(why: str) -> str:
+    """The line that tells land.sh not to hold a refusal against the PR's head and base: a tool fault or a missing log line, which neither moves. Held, 11007, 11017, 11019
+    and 11020 waited on a base that could not move while nothing landed."""
+    return f"{RETRY} {why}"
+
+
 def crash_line(number: str, error: BaseException) -> str:
     """`#N: REFUSED: the batch crashed: <exception>`: a TypeError in docs_gated (05:18) left 13 PRs refused with an empty reason, the traceback on a line no summary carries."""
     return f"#{number}: REFUSED: the batch crashed (a tool fault, not this PR): {type(error).__name__}: {' '.join(str(error).split())[:200]}"
@@ -2611,16 +2650,13 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
             if not landed_ok:
                 late_drops.append(number)
             if landed_ok:
-                git("fetch", "-q", "origin", BRANCH)
-                log_landed(git("rev-parse", BASE).strip(), number, "gate-ok")
                 print(delete_merged_head(number))
 
     with land_lock():
         if git("status", "--porcelain", "--untracked-files=no").strip():
             raise SystemExit("this checkout has uncommitted changes")
         git("fetch", "-q", "origin", BRANCH)
-        if why := unlogged_refusal():
-            print(why)
+        if stop_for_unlogged():
             return 1
         tested: dict[tuple[str, ...], tuple[str, str, str, dict[str, str]]] = {}
 
@@ -2838,6 +2874,52 @@ def log_landed(sha: str, number: str, result: str, path: Path | None = None) -> 
         log.write(f"{sha} #{number} {result} {datetime.date.today().isoformat()}\n")
 
 
+def record_merge(number: str, result: str, run=subprocess.run, path: Path | None = None, wait: float = 2) -> str:
+    """The squash commit of `number`, merged a moment ago, logged before anything that can fail or wait: #11006's line followed a fetch, the fetch failed
+    ("incorrect old value"), and every later batch was refused for an unlogged landing the runner made itself."""
+    for _ in range(5):
+        done = run(["gh", "pr", "view", number, "--json", "mergeCommit"], capture_output=True, text=True, errors="replace")
+        if oid := ((json.loads(done.stdout or "{}") if done.returncode == 0 else {}).get("mergeCommit") or {}).get("oid"):
+            log_landed(oid, number, result, path)
+            return oid
+        time.sleep(wait)
+    raise SystemExit(f"#{number} merged but GitHub names no merge commit yet; once it does: {LOG_LANDED_COMMAND} <sha>")
+
+
+LOG_LANDED_COMMAND = "python3 tools/parity_squash.py log-landed"
+
+
+def runner_merged(number: str, logs: Path | None = None, vouched: Path | None = None) -> str:
+    """"" when the runner's own records show it merged PR `number`: a squash log (`sq-*.log` in LAND_TMP) prints `#N: vouched: <line>` and then `STAGE squash #N`,
+    and that vouch still stands in the vouched file; else what is missing. A merge commit alone also names a PR merged by hand."""
+    logs = logs or Path(os.environ.get("LAND_TMP") or "/tmp/landing")
+    vouches = []
+    for log in sorted(logs.glob("sq-*.log")):
+        line = ""
+        for text in log.read_text(errors="replace").splitlines():
+            if text.startswith(f"#{number}: vouched: "):
+                line = text.split(": vouched: ", 1)[1]
+            elif line and text.endswith(f" STAGE squash #{number}"):
+                vouches.append(line)
+    if not vouches:
+        return f"#{number}: no squash log in {logs} shows the runner squashing it"
+    if not any(vouch_line(number, line.split()[1], vouched) for line in vouches if len(line.split()) > 1):
+        return f"#{number}: the head the runner squashed has no vouch line in {vouched or VOUCHED}"
+    return ""
+
+
+def log_verified_landing(sha: str, run=subprocess.run, path: Path | None = None, logs: Path | None = None, vouched: Path | None = None) -> str:
+    """Logs `sha` when it is the merge commit of exactly one merged PR (GitHub) that the runner merged (`runner_merged`); why not, otherwise."""
+    done = run(["gh", "pr", "list", "--state", "merged", "--search", sha, "--json", "number,mergeCommit"], capture_output=True, text=True, errors="replace")
+    found = [pr for pr in json.loads(done.stdout or "[]") if (pr.get("mergeCommit") or {}).get("oid", "").startswith(sha)] if done.returncode == 0 else []
+    if len(found) != 1:
+        return f"{sha}: not the merge commit of exactly one merged PR ({len(found)} found); not logged"
+    if why := runner_merged(str(found[0]["number"]), logs, vouched):
+        return f"{sha}: {why}; not logged"
+    log_landed(found[0]["mergeCommit"]["oid"], str(found[0]["number"]), "gate-ok (logged after the fact: the runner's squash log and vouch)", path)
+    return ""
+
+
 def unlogged(log: Path, commits: list[str]) -> list[str]:
     """The commits (sha prefixes of the first-parent history since the cut, the log's first line) with no line in the log."""
     seen = set()
@@ -2870,7 +2952,8 @@ def unlogged_refusal(log: Path | None = None, base: str = BASE, cwd: Path = ROOT
     if not missing:
         return ""
     named = ", ".join(f"{sha[:9]} {git('log', '-1', '--format=%s', sha, cwd=cwd).strip()[:60]}" for sha in missing[:5])
-    return f"REFUSED: {len(missing)} commit(s) on {base} landed outside the runner (not in {log or LANDED_LOG}): {named}"
+    return (f"REFUSED: {len(missing)} commit(s) on {base} landed outside the runner (not in {log or LANDED_LOG}): {named}; "
+            f"a runner landing it did not log: {LOG_LANDED_COMMAND} <sha> (checks the runner's squash log and the vouch)")
 
 
 def compute_head_failures(known: dict[str, str] | None = None) -> set[str]:
@@ -2946,8 +3029,7 @@ def _merge(number: str, known: dict[str, str] | None = None) -> int:
     git("fetch", "-q", "origin", BRANCH)
     if git("status", "--porcelain", "--untracked-files=no").strip():
         raise SystemExit(f"this checkout has uncommitted changes: the fast set runs on the PR head merged with {BRANCH}, checked out here")
-    if why := unlogged_refusal():
-        print(why)
+    if stop_for_unlogged():
         return 1
     git("fetch", "-q", "origin", info["headRefOid"])
     tested_base = git("rev-parse", BASE).strip()
@@ -3016,13 +3098,13 @@ def _merge(number: str, known: dict[str, str] | None = None) -> int:
     print(f"#{number}: vouched: {vouch_line(number, info['headRefOid'])}")
     if note := known_red_line(known):
         print(f"#{number}: {note}")
+    stage(f"squash #{number}")  # with the vouched line above it, the runner's own record of this merge (runner_merged)
     done = gh_run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", info["headRefOid"], "--subject", squash_subject(number, info["title"]), "--body", ""])
     if done.returncode:
         return done.returncode
+    squash = record_merge(number, "gate-ok" + (f" (head red: {','.join(sorted(head_failed))})" if head_failed else ""), gh_run)
     git("fetch", "-q", "origin", BRANCH)
-    squash = json.loads(gh_run(["gh", "pr", "view", number, "--json", "mergeCommit"], capture_output=True, text=True, errors="replace", check=True).stdout)["mergeCommit"]["oid"]
     git("fetch", "-q", "origin", squash)
-    log_landed(squash, number, "gate-ok" + (f" (head red: {','.join(sorted(head_failed))})" if head_failed else ""))
     print(delete_merged_head(number))
     if strays := squash_strays(squash, files):
         print(f"REVERT-DETECTED: squash {squash[:9]} of #{number} touches files the PR never listed (a stale tree reverting other work?); restore them NOW:")
@@ -3080,6 +3162,11 @@ def dispatch() -> int:
         failed = head_failures(sha, lambda: smoke_failures()[0])
         print(f"{sha[:9]}: fails {{{', '.join(sorted(failed)) or '-'}}}")
         return 0
+    if len(sys.argv) == 3 and sys.argv[1] == "log-landed":
+        if why := log_verified_landing(sys.argv[2]):
+            print(why)
+            return 1
+        return 0
     if len(sys.argv) >= 2 and sys.argv[1] == "unlogged":
         missing = unlogged_landings()
         for sha in missing:
@@ -3128,6 +3215,7 @@ def dispatch() -> int:
         except Exception as error:
             for number in numbers:
                 print(crash_line(number, error))
+            print(retry_line("the batch crashed"))
             raise
     if len(sys.argv) >= 2 and sys.argv[1] == "audit":
         since = sys.argv[2] if len(sys.argv) > 2 else "96468410e"
