@@ -42,11 +42,11 @@
 //! `reduceRegisterPressure` and the throughput and accumulator patterns are
 //! not X86's.
 //!
-//! DEVIATE MC-OS (owner w3, exit: the shared -Os choice that measures bytes
-//! after allocation): at -Os a pattern is taken only where it inserts fewer
-//! instructions than it deletes, for every pattern on every target. The pin
-//! also falls back to the critical path there, which grew x86_64 -Os code
-//! (div8_os +7 B). No reassociation shrinks, so none is made at -Os.
+//! DEVIATE MC-OS (owner w3, exit: RA-HINT-RECOLOR): at -Os a pattern is taken
+//! only where it inserts fewer instructions than it deletes, for every pattern
+//! on every target. The pin also falls back to the critical path there, which
+//! grew x86_64 -Os code (div8_os +7 B). No reassociation shrinks, so none is
+//! made at -Os.
 //!
 //! DEVIATE MC1 (owner w3, exit 2026-12-12): the trace is the
 //! block alone. `MachineTraceMetrics`

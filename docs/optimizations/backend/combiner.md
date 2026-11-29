@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/combiner.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/combiner.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:4cb080dbc6f589192ecfa6e6fd6ae7a270e847cf882a34d1a84c01463e2fab21 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:93c97ba1f9dbeea2aad497dd3ec7a489305ae4489db7163a936de5ab1556f852 -->
 
 # combiner
 
@@ -47,8 +47,7 @@ On SSA, after `leaopt` and before `phielim` (the pin's `addILPOpts`, after
 `reduceRegisterPressure` and the throughput and accumulator patterns are
 not X86's.
 
-DEVIATE MC-OS (owner w3, exit: the shared -Os choice that measures bytes
-after allocation): at -Os a pattern is taken only where it inserts fewer
+DEVIATE MC-OS (owner w3, exit: RA-HINT-RECOLOR): at -Os a pattern is taken only where it inserts fewer
 instructions than it deletes, for every pattern on every target. The pin
 also falls back to the critical path there, which grew x86_64 -Os code
 (div8_os +7 B). No reassociation shrinks, so none is made at -Os.
