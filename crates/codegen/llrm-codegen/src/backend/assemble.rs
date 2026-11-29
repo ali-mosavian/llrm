@@ -187,6 +187,26 @@ fn dead_pop(
     order.iter().copied().find(|register| !live.contains(&register.full_register()))
 }
 
+/// A datum `.data` holds, laid down once the constant pool is known: its
+/// comdat (the extent is where it lands), whether it is a variable of zeros,
+/// which moves to `.data?` after this (`zero_to_bss`), and for a pool entry
+/// the alignment it asks for.
+struct Staying {
+    datums: Vec<masm::Datum>,
+    comdat: Option<(String, masm::Comdat)>,
+    zeros: bool,
+    pooled: Option<i64>,
+}
+
+impl Staying {
+    fn align(&self) -> u64 {
+        match (self.pooled, self.datums.first()) {
+            (Some(to), _) | (None, Some(&masm::Datum::Align(masm::Align { to }))) => to as u64,
+            _ => 1,
+        }
+    }
+}
+
 #[cfg(test)]
 pub fn assembled(
     module: &Module,
@@ -227,10 +247,8 @@ pub fn assembled_by(
     let mut shared: IndexMap<String, Vec<u8>> = IndexMap::default();
     let mut shared_registers = None;
     let mut data = Vec::new();
-    // What `.data` holds, laid down after the pool is known: each item's
-    // datums, its comdat (the extent is where it lands) and whether it is a
-    // variable of zeros, which moves to `.data?` after this (`zero_to_bss`).
-    let mut staying: Vec<(Vec<masm::Datum>, Option<(String, masm::Comdat)>, bool)> = Vec::new();
+    // What `.data` holds, laid down after the pool is known.
+    let mut staying: Vec<Staying> = Vec::new();
     let mut far_data = Vec::new();
     // Private constants of no alignment (string literals) go after every
     // aligned datum: the pin gives them their own mergeable
@@ -386,7 +404,7 @@ pub fn assembled_by(
                         let symbol = names[&(globals::space(module, id), at as i64)].clone();
                         (symbol, masm::Comdat { constant: variable.constant, ..comdat })
                     });
-                    staying.push((datums, comdat, zero_may_move));
+                    staying.push(Staying { datums, comdat, zeros: zero_may_move, pooled: None });
                 }
                 if global.linkage == llrm_mir::Linkage::External {
                     data_publics.push(names[&(globals::space(module, id), at as i64)].clone());
@@ -579,10 +597,8 @@ pub fn assembled_by(
     // The pool starts where what stays in `.data` ends. A flat ELF object
     // keeps it in mergeable sections, with no gap to fill; at -Os the whole of
     // `.data` is ordered below.
-    let staying_end = staying
-        .iter()
-        .filter(|(_, _, zero_may_move)| !zero_may_move)
-        .fold(0, |end, (datums, _, _)| end + masm::data_size(datums, end));
+    let staying_end =
+        staying.iter().filter(|one| !one.zeros).fold(0, |end, one| end + masm::data_size(&one.datums, end));
     let entries = pool.borrow();
     let pooled = if flat_elf {
         crate::backend::constpool::wide_first(entries.entries())
@@ -621,26 +637,33 @@ pub fn assembled_by(
             section.extend([masm::Datum::Label(masm::Label { name }), masm::Datum::Bytes(bytes.to_vec())]);
             continue;
         }
+        let datums = vec![masm::Datum::Label(masm::Label { name }), masm::Datum::Bytes(bytes.to_vec())];
+        staying.push(Staying { datums, comdat: None, zeros: false, pooled: Some(to) });
+    }
+    if cpu.size {
+        llrm_mir::image::size_first(&mut staying, Staying::align);
+    }
+    // The offset counts what stays in `.data`: the variables of zeros that
+    // `zero_to_bss` moves are not before what follows them.
+    let mut end = 0;
+    for Staying { datums, comdat, zeros, pooled } in staying {
+        let start = data.len();
         // An entry on its boundary still states it: an offset is an address
         // only where the segment starts as aligned, which the widest `align`
         // in it decides (a dword at 0 mod 4 of a word-aligned segment moved
-        // with the code before it).
-        let mut datums = Vec::new();
-        if to > 1 {
-            datums.push(masm::Datum::Align(masm::Align { to }));
+        // with the code before it). At -Os it states it only where it pads:
+        // raising the segment costs the linked image up to 2 bytes before it
+        // (the #10986 rule, a raise kept only where free).
+        if let Some(to) = pooled
+            && to > 1
+            && (!cpu.size || to >= 8 || end % to != 0)
+        {
+            data.push(masm::Datum::Align(masm::Align { to }));
         }
-        datums.extend([masm::Datum::Label(masm::Label { name }), masm::Datum::Bytes(bytes.to_vec())]);
-        staying.push((datums, None, false));
-    }
-    if cpu.size {
-        llrm_mir::image::size_first(&mut staying, |(datums, _, _)| match datums.first() {
-            Some(masm::Datum::Align(masm::Align { to })) => *to as u64,
-            _ => 1,
-        });
-    }
-    for (datums, comdat, _) in staying {
-        let start = data.len();
         data.extend(datums);
+        if !zeros {
+            end += masm::data_size(&data[start..], end);
+        }
         if let Some((symbol, comdat)) = comdat {
             comdats.insert(symbol, masm::Comdat { extent: Some(("_DATA".to_owned(), start..data.len())), ..comdat });
         }

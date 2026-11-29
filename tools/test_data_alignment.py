@@ -80,10 +80,11 @@ def test_at_os_two_more_bytes_of_code_misaligned_the_zero_longs_whose_alignment_
     assert (plain[0], padded[0]) == (0, 0)
 
 
-@pytest.mark.parametrize("level", ["O2", "Os"])
+@pytest.mark.parametrize("level", ["O1", "O2"])
 def test_two_more_bytes_of_code_misaligned_a_float_constant_its_pool_had_put_on_a_dword_offset(tmp_path, level):
     """A pool entry already on a dword offset asked for no `align`, so its segment stayed word-aligned and the offset was an address
-    only by luck: the constant moved with the code before it (sfm16 and nib float cells, `fmul dword` misaligned)."""
+    only by luck: the constant moved with the code before it (sfm16 and nib float cells, `fmul dword` misaligned). Not at -Os, where
+    raising the segment costs linked bytes (oversight, 2026-11-29)."""
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
     plain, padded = misaligned(tmp_path / "a", level, False, POOLED), misaligned(tmp_path / "b", level, True, POOLED)
