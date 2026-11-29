@@ -52,6 +52,8 @@ class Counts:
     # The same on the P5's 64-bit bus, 3 clocks each too (Pentium Developer's Manual Vol. 3, 24.2.2): a 2- or 4-byte operand across
     # a 4-byte boundary, an 8-byte one across an 8-byte boundary (p. 3-6); a 10-byte one as its 8 and 2 bytes.
     misaligned_p5: int = 0
+    # A whole run's: what DOS's EXEC costs to bring the image into memory (load_clocks), part of `clocks`.
+    load: int = 0
 
     @property
     def layout_clocks(self) -> int:
@@ -66,6 +68,21 @@ def _prices():
     import harness  # noqa: E402
 
     return harness.cost, harness.multiplier_of, harness.clocks.prefixes
+
+
+FACTS = Path(__file__).resolve().parents[4] / "runtime/shared/dos/facts.toml"
+
+
+def load_clocks(image: int) -> int:
+    """What EXEC costs to copy `image` bytes into memory, as DOS's facts state the copy ([image_load]) and the timing table prices it.
+    A program that stores zeros pays for them here, as one that zeroes them at run time pays in its own instructions."""
+    import tomllib
+
+    _prices()  # puts vsgcc's tables on the path
+    import clocks
+
+    load = tomllib.loads(FACTS.read_text())["image_load"]
+    return clocks.clocks(load["copy"]) + -(-image // load["cell"]) * clocks.clocks(f"{load['copy']}_cell")
 
 
 # Instructions a run may take before it is stopped: LLRM_ICOUNT_LIMIT raises it for a program the reference compiler makes slow (Turbo C's
@@ -159,7 +176,7 @@ def run(exe: Path, entry: int | None, cwd: Path, limit: int = LIMIT, watch: set 
     work is counted (None: count nothing, only run). `only` is a range of such addresses: of the region, what runs outside it
     (the scene around the code under test) is not counted, and the region still ends where `entry` returns. Files the program
     opens live in `cwd`. `whole` counts the program from its first instruction to its exit (the start-up, the runtime and what it calls
-    included), `entry` unused; `stdin` is what handle 0 reads; `profile` collects how often each address (from the image's first byte) ran. `poison`: memory is filled with this byte before the
+    included, and DOS's copy of the image into memory: load_clocks), `entry` unused; `stdin` is what handle 0 reads; `profile` collects how often each address (from the image's first byte) ran. `poison`: memory is filled with this byte before the
     image is loaded (DOS does not zero what it gives a program: a byte the image does not hold must not be assumed zero)."""
     data = exe.read_bytes()
     (_, last, pages, nrel, header, _, _, ss, sp, _, ip, cs, relocations, _) = struct.unpack("<2sHHHHHHHHHHHHH", data[:28])
@@ -185,6 +202,9 @@ def run(exe: Path, entry: int | None, cwd: Path, limit: int = LIMIT, watch: set 
     result = Run()
     state = {"active": whole, "done": False, "entry_sp": -1 if whole else 0, "files": {0: io.BytesIO(stdin)} if stdin is not None else {}, "next": 5, "vectors": {}}
     counts = Counts()
+    if whole:
+        counts.load = load_clocks(size - header * 16)
+        counts.clocks = counts.load
     price, multiplier_of, _prefixes = _prices()
     decoded: dict[int, tuple[int, bool, bool]] = {}
     instructions = {}  # address -> iced instruction

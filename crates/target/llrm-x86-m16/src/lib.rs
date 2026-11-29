@@ -483,10 +483,12 @@ mod tests {
     /// A value confined to bx, si, di (a word address) was counted against
     /// all of GR32's registers (limit 12), so the MachineLICM gate kept a
     /// loop-invariant `lea` in bintree -O1's loop (+6,579 clk). Its class holds
-    /// the three allocatable address registers: limit 8 - bp's 2 = 6.
+    /// the three allocatable address registers: limit 8 - bp's 2 = 6. The
+    /// class named ebx, esi, edi, while the pressure model asks with a word
+    /// value's names, so such a value fell to GR16 (limit 16).
     #[test]
     fn test_address_registers_are_their_own_pressure_class() {
-        let class = PRESSURE.class_holding(&["ebx", "esi", "edi"]).unwrap();
+        let class = PRESSURE.class_holding(&["bx", "si", "di"]).unwrap();
         assert_eq!(class.name, "ADDR16");
         let set = PRESSURE.sets.iter().position(|one| one.largest == "ADDR16").unwrap();
         assert_eq!(M16::pressure_limit(set), 6);

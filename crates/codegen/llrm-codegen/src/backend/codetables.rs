@@ -137,7 +137,7 @@ fn procedure_tables(
         }
     }
     for callee in procedure.callees.values() {
-        for part in &callee.code {
+        for part in callee.code.iter().flatten() {
             if let InlinePart::Fixup(_, name, _) | InlinePart::Near(_, name) = part
                 && let Some(&table) = by_name.get(name.as_str())
             {
