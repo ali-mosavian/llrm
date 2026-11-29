@@ -2025,3 +2025,42 @@ fn test_a_parameter_the_entry_copies_out_of_its_delivery_keeps_its_split() {
     let result = join_copy(&mut lis, &env, &mut State::new(), &mut Default::default(), split.id());
     assert_eq!(result, JoinResult::Rejected, "the parameter's split was joined back into the entry's value");
 }
+
+/// `isLocalCopy` and `applyTerminalRule` pass over a copy with a physical end
+/// (RegisterCoalescer.cpp, `SrcReg.isPhysical() || DstReg.isPhysical()`): a
+/// value kept pinned (`FixedCopies`' register) is one. Ours listed the copy
+/// into a fixed register as local, ahead of the copies the pin tries first.
+#[test]
+fn test_a_copy_into_a_kept_pinned_value_is_neither_local_nor_terminal() {
+    use std::collections::BTreeSet;
+
+    let into = copy(2, 1);
+    let was = body(&[(&[constant_named(1, "CONST_I32"), Arc::clone(&into), read(2)], &[])]);
+    let palette: BTreeSet<RegId> = [RegId::EAX, RegId::EBX].into_iter().collect();
+    let env = |keep_pinned: bool| TargetEnv {
+        palettes: IndexMap::from_iter([1, 2].map(|value| (value, std::rc::Rc::new(palette.clone())))).into(),
+        pins: IndexMap::from_iter([(2, RegId::EAX)]),
+        size: false,
+        keep_pinned,
+        aliases: Default::default(),
+        should_join: None,
+        freq: Vec::new(),
+        remat: None,
+        remat_wins: None,
+        joins_global_copies: true,
+        joins_pinned_copies: false,
+        keeps_split_params: false,
+        joins_sub_registers: true,
+        joins_lanes: false,
+        joins_loop_carried_first: false,
+        regs: None,
+        kind_of: None,
+        kinds: Default::default(),
+        check_kinds: false,
+        free_when_unnarrowed: false,
+    };
+    let mut lis = LiveIntervals::new(&was);
+    assert!(super::driver::is_local_copy(&mut lis, &env(false), into.id()), "premise: a copy inside one block is local");
+    assert!(!super::driver::is_local_copy(&mut lis, &env(true), into.id()), "a copy into a fixed register was local");
+    assert!(!super::driver::apply_terminal_rule(&mut lis, &env(true), into.id(), 0));
+}
