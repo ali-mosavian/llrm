@@ -2450,3 +2450,20 @@ def test_only_a_merge_the_runner_made_is_logged_by_hand(tmp_path):
     assert "no vouch line" in unvouched and "#10907" not in log.read_text(), unvouched
     none = SimpleNamespace(returncode=0, stdout="[]", stderr="")
     assert "not logged" in ps.log_verified_landing("deadbeef", lambda *a, **k: none, log, logs, vouched)
+
+
+def test_a_gh_read_that_fails_once_on_githubs_side_is_run_again_not_a_crash(monkeypatch):
+    """#11020 was refused as a crash: one `gh pr view` returned HTTP 504; the same call worked a minute later."""
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        if len(calls) == 1:
+            return SimpleNamespace(returncode=1, stdout="", stderr="HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)")
+        return SimpleNamespace(returncode=0, stdout='{"headRefOid": "a"}', stderr="")
+
+    view = ["gh", "pr", "view", "11020", "--json", "headRefOid"]
+    assert ps.rate_limit_proof(run, transient_wait=0)(view).returncode == 0 and len(calls) == 2
+    calls.clear()
+    merge = ["gh", "pr", "merge", "11020", "--squash"]
+    assert ps.rate_limit_proof(run, transient_wait=0)(merge).returncode == 1 and len(calls) == 1, "a write is not run twice"
