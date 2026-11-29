@@ -36,6 +36,21 @@ class Refusals(unittest.TestCase):
             self.assertEqual(guestprof.main([out, os.path.join(d, "nope")]), 2)
             self.assertFalse(os.path.exists(out))
 
+    def test_a_long_trace_is_counted_without_holding_it(self):
+        """sng_math's trace is billions of bytes: held whole, four profiles at once
+        ran the host out of memory and one died (segfault, no table)."""
+        with tempfile.TemporaryDirectory() as d:
+            exe = self.build(d, "int main(void){volatile int i; for (i = 0; i < 3000000; i++); return 0;}")
+            out = os.path.join(d, "t.txt")
+            probe = (
+                "import resource, sys; sys.path.insert(0, %r); import guestprof; "
+                "assert guestprof.main([%r, %r]) == 0; "
+                "print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)"
+            ) % (str(Path(__file__).resolve().parent), out, exe)
+            done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
+            self.assertLess(int(done.stdout.split()[-1]), 200_000, "peak KiB of the profiler itself")
+            self.assertGreater(sum(int(line.split()[0]) for line in open(out)), 10_000_000)
+
     def test_a_good_guest_gives_a_nonempty_table_with_main(self):
         with tempfile.TemporaryDirectory() as d:
             exe, out = self.build(d, "int main(void){return 0;}"), os.path.join(d, "t.txt")

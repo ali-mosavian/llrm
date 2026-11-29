@@ -8,6 +8,7 @@ import collections
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -20,16 +21,27 @@ class Refused(Exception):
 
 
 def profile(exe, args, launcher="qemu-aarch64", timeout=3000):
+    """Counts the trace as it streams: a long run's trace is far larger than memory."""
     cmd = [launcher, "-one-insn-per-tb", "-d", "exec,nochain", "-D", "/dev/stderr", exe, *args]
     try:
-        run = subprocess.run(cmd, env=GUEST_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=timeout)
+        run = subprocess.Popen(cmd, env=GUEST_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     except FileNotFoundError as e:
         raise Refused(f"cannot launch: {e}")
-    except subprocess.TimeoutExpired:
+    timer = threading.Timer(timeout, run.kill)
+    timer.start()
+    counts = collections.Counter()
+    try:
+        for line in run.stderr:
+            if line.startswith(b"Trace "):
+                counts[line.rsplit(None, 1)[-1]] += 1
+        returncode = run.wait()
+    finally:
+        timed_out = not timer.is_alive()
+        timer.cancel()
+    if timed_out:
         raise Refused(f"guest timed out after {timeout}s")
-    counts = collections.Counter(l.rsplit(None, 1)[-1] for l in run.stderr.split(b"\n") if l.startswith(b"Trace "))
-    if run.returncode != 0:
-        raise Refused(f"guest exited {run.returncode}")
+    if returncode != 0:
+        raise Refused(f"guest exited {returncode}")
     if not counts:
         raise Refused("trace held no instructions")
     return counts
