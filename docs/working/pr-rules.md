@@ -21,6 +21,7 @@ Read with [agents.md](../../agents.md): the seven rules and the method. These ar
 - Every PR targets `release/next`, the integration branch; `LAND_BRANCH` (tools/landing/branch.sh) is its one configurable name, and a PR on another base is refused.
 - The owner lands through `tools/landing/land.sh` when its session may; never `gh pr merge` by hand; never land another session's PR.
 - An owner may mark its own evidence-complete PR ready (the runner then lands it) only after running the fast gate on its own host (user, 2026-10-20: "The workers may do it after running the gate locally"). One gate at a time per host. Mark no one else's PR ready.
+- The gate holds -Os EXE bytes of every target whose object.toml has `[gate] os_bytes = true` (tools/os_bytes.py): net bytes never grow over the base. One program may grow only when the PR adds a row to docs/working/above-main-rows.md with level `Os`, metric `bytes`, a cause, an owner and an exit, whose program/module cell names the program's source path (`tests/run/c/x.c`). A `Rows:` line in the body does not count.
 - A refused PR: read the REFUSED line, fix, merge fresh release/next (never force-push), tell the owner.
 - A fast gate on your own host, one at a time (buildslot). Build the compiler with `cargo build --release -p llrm --bin llrm-c`, check the exit code and the md5 before any A/B. Compare the full list of passing and failing test names against a clean run of the parent, not the failure lines: a test red only on your head can hide behind an unchanged failure count.
 
