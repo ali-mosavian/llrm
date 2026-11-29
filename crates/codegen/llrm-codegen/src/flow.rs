@@ -331,7 +331,7 @@ pub fn machine_with<'a>(
             status_word: classes.status_word(),
         }),
         Box::new(floatalloc::FloatAlloc { frame: frame.clone(), classes: Rc::clone(classes), cpu: Some(target), pool }),
-        Box::new(crate::backend::constrain::FixedCopies { classes: Rc::clone(classes), size: target.size }),
+        Box::new(crate::backend::constrain::FixedCopies { classes: Rc::clone(classes), size: target.size, segments: segments.clone() }),
         Box::new(twoaddr::TwoAddress {
             lea: target.three_address_for(target.size || target.min_size),
             loop_carried: target.commutes_loop_carried(),
@@ -537,10 +537,6 @@ pub fn checked(
     let transformed = crate::support::debug::timed_by(|| format!("lir {stage}"), || phase.transform_raising(body))
         .map_err(Checked::Refused)?;
     transformed.facts.0.end_phase();
-    if std::env::var_os("LLRM_CNT_PROBE").is_some() && !transformed.pins.is_empty() {
-        let (probe, _) = crate::backend::constrain::constrained(&transformed, None, classes, false);
-        eprintln!("PROBE {:?} after {stage}: would add {}", transformed.name, probe.insns().len() as i64 - transformed.insns().len() as i64);
-    }
     let body = if verifying {
         crate::support::debug::timed("lir verify", || {
             verified(transformed, &stage, in_ssa, allocated, &arch.layout().spaces.roles)

@@ -1920,6 +1920,7 @@ mod laziness_tests {
 pub struct FixedCopies {
     pub classes: std::rc::Rc<RegisterClasses>,
     pub size: bool,
+    pub segments: crate::backend::target::Segments,
 }
 
 impl crate::model::passes::LIRTransform for FixedCopies {
@@ -1938,12 +1939,28 @@ impl crate::model::passes::LIRTransform for FixedCopies {
         if body.blocks.iter().any(|block| !block.phis.is_empty()) {
             return Ok(body);
         }
-        let (mut made, fixed) = constrained(&body, None, &self.classes, self.size);
-        if std::env::var_os("LLRM_CNT_INRA_V").is_some() {
-            let names: Vec<String> = body.insns().iter().filter_map(|one| one.what.as_ref()?.name.as_deref().map(str::to_owned)).filter(|n| n.starts_with("stos") || n.starts_with("rep")).collect();
-            eprintln!("EARLY {:?} added {} pins {} strops {:?}", body.name, made.insns().len() as i64 - body.insns().len() as i64, fixed.len(), names);
+        // What the allocator did before its own constraints: a value read in
+        // two classes takes a copy for each, and a far operand names its
+        // selector.
+        let floor = body.pins.keys().copied().max().map_or(0, |one| one + 1);
+        let (uses, mut confined) = regclass::confining(&body, &self.segments, &self.classes);
+        let mut body = match distinct_classes_given(&body, floor, &uses) {
+            Some(peeled) => {
+                confined = regclass::classes(&peeled, &BTreeSet::new(), &self.segments, &self.classes);
+                peeled
+            }
+            None => body,
+        };
+        if let Some(rewritten) = regclass::explicit_selectors_given(&body, Some(&body.pins), &self.segments, &confined) {
+            body = rewritten;
         }
-        made.pins.extend(fixed);
+        let (mut made, fixed) = constrained(&body, None, &self.classes, self.size);
+        made.pins.extend(fixed.iter().map(|(value, register)| (*value, *register)));
+        let mut made = hoisted(&made, &fixed);
+        // A copy of an undefined value is undefined too.
+        if made.insns().iter().any(|one| crate::processimpdefs::implicit_def_of(one).is_some()) {
+            made = crate::processimpdefs::processed_before_allocation(&made);
+        }
         Ok(made)
     }
 }

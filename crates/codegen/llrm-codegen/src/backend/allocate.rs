@@ -592,24 +592,8 @@ impl RegAlloc {
         self.pinned.retain(|value, register| {
             body.pins.contains_key(value) || !(regs.is_segment(*register) && confined.get(value) == Some(&selectors))
         });
-        let (constrained_body, fixed) = constrain::constrained(&body, Some(&self.pinned), &self.classes, self.size);
-        if std::env::var_os("LLRM_CNT_INRA").is_some() {
-            let added = constrained_body.insns().len() as i64 - body.insns().len() as i64;
-            let new_pins = fixed.keys().filter(|one| !self.pinned.contains_key(*one)).count();
-            eprintln!("INRA {} added {added} newpins {new_pins}", body.name);
-            if std::env::var_os("LLRM_CNT_INRA_V").is_some() {
-                let before: std::collections::BTreeSet<u64> = body.insns().iter().map(|one| one.id()).collect();
-                for one in constrained_body.insns().iter().filter(|one| !before.contains(&one.id())) {
-                    eprintln!("  NEW {:?} defines {:?} uses {:?}", one.what.as_ref().map(|w| (w.name.clone(), &w.dests, &w.sources)), one.defines, one.uses);
-                }
-                for (v, r) in fixed.iter().filter(|(one, _)| !self.pinned.contains_key(*one)) { eprintln!("  PIN {v} {r:?}"); }
-            }
-        }
-        body = constrain::hoisted(&constrained_body, &fixed);
-        // A copy of an undefined value the constraints made is undefined too.
-        if body.insns().iter().any(|one| crate::processimpdefs::implicit_def_of(one).is_some()) {
-            body = crate::processimpdefs::processed_before_allocation(&body);
-        }
+        // `FixedCopies` placed every fixed operand; its pins are the fixed set.
+        let fixed = body.pins.clone();
         let clash: BTreeSet<u32> = fixed
             .keys()
             .copied()
