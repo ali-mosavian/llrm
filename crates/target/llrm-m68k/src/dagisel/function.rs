@@ -24,6 +24,7 @@ use super::pipeline::{Temporaries, select_block_with};
 use crate::target::M68k;
 
 static CALLING: LazyLock<M68kCalling> = LazyLock::new(M68kCalling::default);
+static CALLING_FP: LazyLock<M68kCalling> = LazyLock::new(|| M68kCalling::with_fp_results(true));
 
 /// The DAG builder lowers the module's `switch` instructions (clusters, bit
 /// tests and jump tables, `SwitchLoweringUtils`), as the pin's does with no
@@ -59,7 +60,8 @@ pub fn tuning() -> llrm_mir::target::Tuning {
 
 /// The builder's view of m68k: 32-bit pointers, `i8` to `i32` in registers,
 /// and the `CALL`/`RET` nodes of the pin.
-pub fn builder_target() -> BuilderTarget {
+/// `fp_results`: a float result is in `%fp0` ([`super::fpret`]).
+pub fn builder_target(fp_results: bool) -> BuilderTarget {
     BuilderTarget {
         // `setBooleanContents(ZeroOrNegativeOneBooleanContent)`: `Scc` sets
         // 0xFF
@@ -86,7 +88,7 @@ pub fn builder_target() -> BuilderTarget {
             ret: m68kisd::RET,
             stack_pointer: "sp",
             big_endian: true,
-            calling: Some(&*CALLING),
+            calling: Some(if fp_results { &*CALLING_FP } else { &*CALLING }),
         }),
         // the ABI packs stack arguments at 4 (gcc callers do); DEVIATE VA-ALIGN
         // in `BuilderTarget`
@@ -197,7 +199,8 @@ pub fn select_function_with(
     // DEVIATE M68K-DIVSIZE-NARROW: below the 68020 the byte and word divides
     // are still one `divs.w`/`divu.w` (4 B) in a size build, where the wide
     // one is `__divsi3`. Owner m68k. Exit: none.
-    let mut target = builder_target()
+    let fp_results = super::fpret::has_fpu(&function.attrs);
+    let mut target = builder_target(fp_results)
         .with_int_div_cheap(size && cpu.at_least(Cpu::M68020))
         .with_int_div_cheap_narrow(if size { 16 } else { 0 });
     // The pin's O1 has no correlated-propagation to narrow a divide of values
@@ -318,6 +321,7 @@ pub fn select_function_with(
             price,
             mul.clone(),
             libcalls,
+            fp_results,
             &mut temporaries,
             Some(&mut info),
         )
@@ -355,6 +359,7 @@ pub fn select_function_with(
                 price,
                 mul.clone(),
                 libcalls,
+                fp_results,
                 &mut temporaries,
                 Some(&mut info),
             )

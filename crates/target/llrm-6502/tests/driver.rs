@@ -2697,15 +2697,12 @@ fn function_text(
 /// `__mulsi3_fast` linked 19 bytes more into 13 of 72 programs and ran faster
 /// in 11. At speed one run repays them at the rate of every speed form
 /// (`hotmultiply::hot_at_speed`: uint64_to_float -O2 2,685 clocks against
-/// llvm-mos's 1,977 on the compact routine); at -Os the module's share rule
-/// decides and one multiply keeps the compact routine.
+/// llvm-mos's 1,977 on the compact routine). -Os: `variant_bytes_at_os`.
 #[test]
-fn a_single_long_multiply_links_the_speed_routine_at_speed_and_the_compact_one_at_size() {
+fn a_single_long_multiply_links_the_speed_routine_at_speed() {
     let ir = module("define i32 @f(i32 %a, i32 %b) {\n  %r = mul i32 %a, %b\n  ret i32 %r\n}");
     let fast = assembly(&ir, &Request::new(Level::O2)).unwrap();
     assert!(fast.contains("__mulsi3_fast"), "{fast}");
-    let small = assembly(&ir, &Request::new(Level::Os)).unwrap();
-    assert!(small.contains("__mulsi3") && !small.contains("__mulsi3_fast"), "{small}");
 }
 
 /// A long multiply in a 200 trip loop called the compact `__mulsi3` (32 bits
@@ -2974,11 +2971,8 @@ fn a_local_past_255_bytes_from_rc0_is_still_reached() {
 /// divide once, cold (`compound_assignment_types`: +139 B for -9 clocks). A
 /// module links it only where its division sites run 3 times (`hotdivision`):
 /// in a loop, or in a function called from one. Elsewhere the routine with the
-/// small wide path (the compact one is 3195 clocks slower on one call); -Os
-/// has the wide one too where the divisions run often and the module's share of
-/// clocks pays for its bytes (`a_module_takes_the_speed_divide_...`), the small
-/// one where it pays less, or where it is smaller than the compact routine, as
-/// the signed pair is.
+/// small wide path (the compact one is 3195 clocks slower on one call). -Os:
+/// `variant_bytes_at_os`.
 #[test]
 fn a_long_remainder_calls_the_fast_routine_only_where_it_is_hot() {
     let cold = module("define i32 @f(i32 %a, i32 %b) {\n  %r = srem i32 %a, %b\n  ret i32 %r\n}");
@@ -2998,8 +2992,6 @@ fn a_long_remainder_calls_the_fast_routine_only_where_it_is_hot() {
     for (ir, what) in [(&looped, "a loop"), (&from_a_loop, "a function called from a loop")] {
         let text = assembly(ir, &Request::new(Level::O2)).unwrap();
         assert!(text.contains("__modsi3_fast\n") && !text.contains("_small"), "{what}:\n{text}");
-        let small = assembly(ir, &Request::new(Level::Os)).unwrap();
-        assert!(small.contains("__modsi3_fast\n") && !small.contains("_small"), "{what} at -Os:\n{small}");
     }
 }
 
@@ -3282,98 +3274,6 @@ fn a_product_by_a_byte_calls_the_byte_entry() {
         let text = assembly(&product(x), &Request::new(Level::O2)).unwrap();
         assert!(text.contains(&routine), "{x}:\n{text}");
     }
-}
-
-/// -Os is bytes first: a word divide links the compact routine unless the
-/// clocks the speed routine saves repay its bytes and its image is no larger
-/// than the pin's for the same kind (`[pin.division16]`; the share rule alone
-/// refused idiv_loop_os, 2.31M clocks against llvm-mos's 1.07M). A divide that
-/// runs once saves nothing: k_tosudivax stays the compact build's 58 B (the
-/// aligned routine made it 82 B, a bare `jmp`, against sdcc's 64). This test
-/// said "compact in every module" before the per-kind ceiling: its nested loop
-/// of two signed remainders is the idiv_loop_os shape and now takes the speed
-/// routine.
-#[test]
-fn an_os_word_divide_takes_the_speed_routine_only_where_its_clocks_repay_the_bytes() {
-    let divides = |inner: &str, outer: &str| {
-        module(&format!(
-            "define i16 @f(i16 %a, i16 %b, i16 %n, i16 %m) {{\nentry:\n  %d = or i16 %b, 1\n  br label %outer\n\
-             outer:\n  %i = phi i16 [ 0, %entry ], [ %i1, %inner_end ]\n  %s = phi i16 [ 0, %entry ], [ %t3, %inner_end ]\n  br label %inner\n\
-             inner:\n  %j = phi i16 [ 0, %outer ], [ %j1, %inner ]\n  %t = phi i16 [ %s, %outer ], [ %t3, %inner ]\n  \
-             %x = add i16 %t, %a\n  {inner}\n  %t3 = add i16 %r2, 7\n  \
-             %j1 = add nuw i16 %j, 1\n  %c = icmp ult i16 %j1, %m\n  br i1 %c, label %inner, label %inner_end\n\
-             inner_end:\n  %i1 = add nuw i16 %i, 1\n  %o = icmp ult i16 %i1, %n\n  br i1 %o, label %outer, label %out\n\
-             out:\n  {outer}\n  ret i16 %r3\n}}"
-        ))
-    };
-    let in_loop =
-        divides("%r1 = srem i16 %x, %b\n  %y = add i16 %r1, %j\n  %r2 = srem i16 %y, %d", "%r3 = add i16 %t3, 1");
-    let text = assembly(&in_loop, &Request::new(Level::Os)).unwrap();
-    assert!(text.contains("__modhi3\n") && !text.contains("__modhi3c"), "a divide in a loop:\n{text}");
-    let once = module("define i16 @g(i16 %a, i16 %b) {\n  %r = srem i16 %a, %b\n  ret i16 %r\n}");
-    let text = assembly(&once, &Request::new(Level::Os)).unwrap();
-    assert!(text.contains("__modhi3c") && !text.contains("__modhi3a"), "the only work of the module:\n{text}");
-}
-
-/// At -Os the long multiply is the 32-step compact walk (mul_constants: 42.0M
-/// clocks in 200-trip loops, llvm-mos 13.6M); `__mulsi3_fast` stops at the
-/// multiplier's top set bit and is 9 B larger, linked once. A module takes
-/// it where the share of its clocks it saves is worth the share of its bytes it
-/// adds: multiplies in its loops, not one beside loops of other work.
-#[test]
-fn a_module_takes_the_speed_multiply_where_the_clocks_it_saves_are_its_own() {
-    let padding: String = (0..60).map(|k| format!("  store volatile i32 %a, ptr @g{}\n", k % 3)).collect();
-    let multiplies = |inner: &str, outer: &str| {
-        module(&format!(
-            "@g0 = global i32 0\n@g1 = global i32 0\n@g2 = global i32 0\n\
-             define i32 @f(i32 %a, i32 %b, i16 %n, i16 %m) {{\nentry:\n  {padding}  br label %outer\n\
-             outer:\n  %i = phi i16 [ 0, %entry ], [ %i1, %inner_end ]\n  %s = phi i32 [ 0, %entry ], [ %t3, %inner_end ]\n  br label %inner\n\
-             inner:\n  %j = phi i16 [ 0, %outer ], [ %j1, %inner ]\n  %t = phi i32 [ %s, %outer ], [ %t3, %inner ]\n  \
-             %x = add i32 %t, %a\n  {inner}\n  %t3 = add i32 %r2, 7\n  \
-             %j1 = add nuw i16 %j, 1\n  %c = icmp ult i16 %j1, %m\n  br i1 %c, label %inner, label %inner_end\n\
-             inner_end:\n  %i1 = add nuw i16 %i, 1\n  %o = icmp ult i16 %i1, %n\n  br i1 %o, label %outer, label %out\n\
-             out:\n  {outer}\n  ret i32 %r3\n}}"
-        ))
-    };
-    let in_loop = multiplies("%r1 = mul i32 %x, %b\n  %r2 = mul i32 %r1, %a", "%r3 = add i32 %t3, 1");
-    let text = assembly(&in_loop, &Request::new(Level::Os)).unwrap();
-    assert!(text.contains("__mulsi3_fast"), "{text}");
-    let work = "store volatile i32 %x, ptr @g0\n  ".repeat(12);
-    let beside = multiplies(&format!("{work}%r2 = shl i32 %x, 3"), "%r3 = mul i32 %t3, %b");
-    let text = assembly(&beside, &Request::new(Level::Os)).unwrap();
-    assert!(text.contains("__mulsi3\n") && !text.contains("__mulsi3_fast"), "{text}");
-}
-
-/// At -Os a long divide is the compact 32-step walk (loop_interchange: 13.9M
-/// clocks, llvm-mos 3.3M); the speed routines start at the quotient's first bit
-/// and are larger. A module takes them where the share of its clocks they save
-/// is worth the share of its bytes they add: divides in its loops, not one
-/// beside loops of other work.
-#[test]
-fn a_module_takes_the_speed_divide_where_the_clocks_it_saves_are_its_own() {
-    let padding: String = (0..60).map(|k| format!("  store volatile i32 %a, ptr @g{}\n", k % 3)).collect();
-    let divides = |inner: &str, outer: &str| {
-        module(&format!(
-            "@g0 = global i32 0\n@g1 = global i32 0\n@g2 = global i32 0\n\
-             define i32 @f(i32 %a, i32 %b, i16 %n, i16 %m) {{\nentry:\n  {padding}  br label %outer\n\
-             outer:\n  %i = phi i16 [ 0, %entry ], [ %i1, %inner_end ]\n  %s = phi i32 [ 0, %entry ], [ %t3, %inner_end ]\n  br label %inner\n\
-             inner:\n  %j = phi i16 [ 0, %outer ], [ %j1, %inner ]\n  %t = phi i32 [ %s, %outer ], [ %t3, %inner ]\n  \
-             %x = add i32 %t, %a\n  {inner}\n  %t3 = add i32 %r2, 7\n  \
-             %j1 = add nuw i16 %j, 1\n  %c = icmp ult i16 %j1, %m\n  br i1 %c, label %inner, label %inner_end\n\
-             inner_end:\n  %i1 = add nuw i16 %i, 1\n  %o = icmp ult i16 %i1, %n\n  br i1 %o, label %outer, label %out\n\
-             out:\n  {outer}\n  ret i32 %r3\n}}"
-        ))
-    };
-    let in_loop = divides("%r1 = urem i32 %x, %b\n  %r2 = urem i32 %r1, %a", "%r3 = add i32 %t3, 1");
-    let text = assembly(&in_loop, &Request::new(Level::Os)).unwrap();
-    assert!(text.contains("__umodsi3_fast\n") && !text.contains("_small"), "{text}");
-    let work = "store volatile i32 %x, ptr @g0\n  ".repeat(12);
-    let beside = divides(
-        &format!("{work}%r2 = shl i32 %x, 3"),
-        "%p1 = urem i32 %t3, %b\n  %p2 = urem i32 %p1, %a\n  %p3 = urem i32 %p2, %b\n  %r3 = urem i32 %p3, %t3",
-    );
-    let text = assembly(&beside, &Request::new(Level::Os)).unwrap();
-    assert!(text.contains("__umodsi3\n") && !text.contains("_fast"), "{text}");
 }
 
 /// Bytes first at -Os: the pin admits the full unroll of a four-trip loop where

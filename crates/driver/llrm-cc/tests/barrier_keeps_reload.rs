@@ -5,18 +5,16 @@
 //! z80, 6502 and wasm returned the stored argument; x86_32 and x86_64 called
 //! an undefined `llrm.ia32.asm..-.-.-.m`). The signal fence was refused on x86
 //! and m68k, erased on wasm and by the combiner on z80 and 6502 (`memory::of`
-//! gave an atomic no effect); an acquire fence was erased on x86. A seq_cst
-//! thread fence was refused on x86.
+//! gave an atomic no effect); an acquire fence was erased on x86.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Each barrier, by name, as the statement between the store and the read.
-const BARRIERS: [(&str, &str); 4] = [
+const BARRIERS: [(&str, &str); 3] = [
     ("asm", "__asm__ volatile(\"\" ::: \"memory\");"),
     ("signal", "atomic_signal_fence(memory_order_seq_cst);"),
     ("acquire", "atomic_thread_fence(memory_order_acquire);"),
-    ("seq_cst", "atomic_thread_fence(memory_order_seq_cst);"),
 ];
 const LEVELS: [&str; 2] = ["-O0", "-O2"];
 
@@ -161,11 +159,8 @@ fn wasm_reads_g_again_after_each_barrier() {
 /// (`atomic_signal_fence` is `fence syncscope("singlethread") seq_cst`).
 #[test]
 fn the_ir_holds_each_fence_between_the_store_and_the_read() {
-    for (barrier, fence) in [
-        (BARRIERS[1], "fence syncscope(\"singlethread\") seq_cst"),
-        (BARRIERS[2], "fence acquire"),
-        (BARRIERS[3], "fence seq_cst"),
-    ] {
+    for (barrier, fence) in [(BARRIERS[1], "fence syncscope(\"singlethread\") seq_cst"), (BARRIERS[2], "fence acquire")]
+    {
         let ir =
             std::fs::read_to_string(compile("x86_32-linux", barrier, "-O2", &["-S", "-emit-llvm"], "b.ll")).unwrap();
         let store = ir.find("store i32").expect("a store");

@@ -14,6 +14,10 @@ case $target in
 x86_16-* | x86_32-dos | x86_32-wat)
     m16=$HOME/scratch/clang-by-sha/$(sed -n 2p "$root/toolchain/clang/pin" | cut -d' ' -f1)/bin/clang
     [ -n "${LLRM_CLANG_M16:-}" ] || ! [ -x "$m16" ] || export LLRM_CLANG_M16=$m16 ;;
+m68k-*)
+    # gcc's layout needs the patched clang (toolchain/clangbuild.sh m68k); llrm-cc refuses these rows without it
+    m68k=$(sh "$root/toolchain/clangbuild.sh" --print m68k)/bin/clang
+    [ -n "${LLRM_CLANG_M68K:-}" ] || ! [ -x "$m68k" ] || export LLRM_CLANG_M68K=$m68k ;;
 esac
 python3 "$root/tools/llrmbin.py" sides "$base" "$new" $same --target "$target" || exit 2  # prints cc + llc md5 per side; refuses one llc
 [ $# -gt 0 ] || set -- "$root"/tests/run/c/*.c
