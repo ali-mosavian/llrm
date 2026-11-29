@@ -352,7 +352,10 @@ pub fn _declared(
         let writes = _universe(regs).minus(&reads);
         return Some((reads, writes));
     }
-    if one.clobbers.is_empty() || one.symbol == Some(true) {
+    // An inline block states every register it writes, none included; a call
+    // of a routine with no clobbers listed is unknown.
+    let block = one.call.as_ref().is_some_and(|call| call.block);
+    if (one.clobbers.is_empty() && !block) || one.symbol == Some(true) {
         return None;
     }
     let mut reads: Lanes = one.requires.iter().flat_map(|(held, register)| held_lanes(held, *register)).collect();
@@ -737,6 +740,51 @@ mod tests {
         assert!(_lanes(regs, RegId::SI).is_disjoint(&into[&1]));
         assert!(_lanes(regs, RegId::BP).is_disjoint(&into[&1]));
         assert!(_lanes(regs, RegId::DX).is_disjoint(&into[&1]));
+    }
+
+    /// An inline block (`fistpl %0`) lists the registers it writes, here none.
+    /// Read as an unknown instruction it made every lane live before it; in
+    /// QB's `exec_loop` that kept the flags live out of 656 of 728 blocks and
+    /// every opcode dispatch a `movzx` where gcc writes `xor`+`mov`.
+    #[test]
+    fn test_an_inline_block_with_no_clobbers_reads_only_its_operands() {
+        let regs = crate::backend::registerinfo::test_regs();
+        let cx = Reg { register: RegId::CX, width: 2 };
+        let mut block_call = Insn::new(
+            2,
+            Some((2, 2)),
+            Some(Semantics { name: Some("call".into()), ..Semantics::new(Operation::Call) }),
+            vec![],
+            vec![1],
+        );
+        block_call.requires = vec![(Held { value: 1, width: 2, offset: 0 }, RegId::AX)];
+        block_call.call = Some(Arc::new(crate::model::lir::CallMemory {
+            effects: Default::default(),
+            private: Vec::new(),
+            disturbs: Default::default(),
+            block: true,
+        }));
+        let mut ret = Insn::new(
+            3,
+            Some((3, 3)),
+            Some(Semantics { name: Some("".into()), ..Semantics::new(Operation::Return) }),
+            vec![],
+            vec![],
+        );
+        ret.reads_complete = true;
+        let block = LirBlock::new(
+            1,
+            vec![
+                _insn(1, Operation::Move, "mov", vec![Loc::Reg(DX)], vec![Loc::Reg(cx)]),
+                Arc::new(block_call),
+                Arc::new(ret),
+            ],
+        );
+        let body = LirBody::new("f", 1, vec![block.into()], IndexMap::default(), IndexMap::default());
+        let (into, _successors, _universe) = live_into(&body);
+        assert!(_lanes(regs, RegId::AX).is_subset(&into[&1]), "premise: the block reads its operand");
+        assert!(_lanes(regs, RegId::BX).is_disjoint(&into[&1]), "a register the block does not read");
+        assert!(crate::backend::peephole::_flag_lanes(0xFFFF_FFFF).is_disjoint(&into[&1]), "the flags");
     }
 
     /// A loop's header read AX each trip, which kept AX live round the loop;
