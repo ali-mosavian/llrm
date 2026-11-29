@@ -1361,7 +1361,7 @@ fn build(
                     }
                     .map_err(|why| fail(format!("{path}: {why}")))?;
                     std::fs::write(&ir, translated).map_err(|error| fail(format!("{}: {error}", ir.display())))?;
-                } else if text.contains(" asm sideeffect ") {
+                } else if text.contains(" asm ") {
                     let source = std::fs::read_to_string(&ir).map_err(|e| fail(e.to_string()))?;
                     let hidden =
                         inline_asm::with_empty_asm_hidden(&source).map_err(|why| fail(format!("{path}: {why}")))?;

@@ -61,7 +61,7 @@ while true; do
     python3 "$HERE/pr_state.py" fill "${cand[@]:0:BATCH_CAP}" 2>>"${LAND_TMP:-/tmp/landing}/assemble.log"  # one GraphQL call for the cycle's reads below
     cand=($(open_only "${cand[@]:0:BATCH_CAP}" 2>/dev/null)); cand=($(HEAD_MIN_AGE=$(batch_head_age $([ -z "$solo" ] && echo ${#urgent[@]} || echo 0)) aged "${cand[@]}" 2>>"${LAND_TMP:-/tmp/landing}/assemble.log"))
     # each PR alone on parity+PR (merge, build, fmt, scanners) under buildslot; one that fails is dropped here, with its REFUSED line, and never enters the batch
-    tooling_current "$HERE/.." 2>>"${LAND_TMP:-/tmp/landing}/assemble.log" || echo "tooling not refreshed" >> "${LAND_TMP:-/tmp/landing}/assemble.log"
+    tooling_refresh "$HERE/.." || { sleep 300; continue; }
     cand=($(alone_filter "${cand[@]:0:BATCH_CAP}"))
     # aging: a PR left out of STARVE_K (default 6) consecutive batches is a batch of its own, as an urgent one is (O(queue) per cycle)
     SF="${LAND_TMP:-/tmp/landing}/starved.txt"; seen=("${cand[@]}"); aged_one=$([ -z "$solo" ] && [ ${#urgent[@]} -eq 0 ] && starved_next "$SF" "${cand[@]}")
@@ -92,7 +92,7 @@ while true; do
   stale_batch_watch "$log"
   [ "${LAND_FAST:-}" = 1 ] && alone_warm_at_squash "$log" $(sed -n "1,${BATCH_CAP}p" $Q)  # warms the verdict cache while the batch squashes, not while it tests
   ( flock -n 9 || { echo "waiting for the landing lock (another landing holds the checkout)" >&2; flock -x 9; }; cd $W && git fetch -q origin && git reset -q --hard && git clean -fdq && git checkout -q --detach ${LAND_TOOLS_REF:-origin/$LAND_BRANCH} \
-    && { echo "STAGE assemble ${asm_s:-0}s"; WAITS=${WAITS:-$HERE/waits.txt} PARITY_BIN=$T/release CARGO_TARGET_DIR=$T CARGO_INCREMENTAL=0 PYTHONUNBUFFERED=1 uv run --project tools python tools/parity_squash.py merge-batch "${batch[@]}"; } 2>&1 \
+    && { echo "STAGE assemble ${asm_s:-0}s"; WAITS=${WAITS:-${LAND_TMP:-/tmp/landing}/waits.txt} PARITY_BIN=$T/release CARGO_TARGET_DIR=$T CARGO_INCREMENTAL=0 PYTHONUNBUFFERED=1 uv run --project tools python tools/parity_squash.py merge-batch "${batch[@]}"; } 2>&1 \
       | stamp_lines > $log ) 9>"$W.checkout.lock"
   touch "$log.done"
   for m in "${batch[@]}"; do [[ $m =~ ^[0-9]+$ ]] || continue

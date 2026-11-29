@@ -502,7 +502,7 @@ pub fn assembled_by(
                         }
                         callees.insert(
                             *at,
-                            masm::Callee { name: callee.clone(), far: false, pops: 0, code: parts, tail: false },
+                            masm::Callee { name: callee.clone(), far: false, pops: 0, code: Some(parts), tail: false },
                         );
                         continue;
                     }
