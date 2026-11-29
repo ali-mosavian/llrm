@@ -21,6 +21,7 @@ partial_stall           =
 # take 1000: only memory-operand groups convert.
 mispredict_penalty      =
 mispredict_penalty_size 1000
+instr_sched_model       =
 lcp_stall               =
 set_ratio           =
 clear_ratio         =
