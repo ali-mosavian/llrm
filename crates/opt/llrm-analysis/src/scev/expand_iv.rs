@@ -582,10 +582,7 @@ impl Run<'_> {
         &self,
         inst: InstId,
     ) -> bool {
-        matches!(
-            self.function.instruction(inst).opcode,
-            Opcode::Store { .. } | Opcode::Load { volatile: true, .. } | Opcode::Call(_) | Opcode::Invoke(_)
-        )
+        llrm_mir::memory::operation(&self.function.instruction(inst).opcode).writes
     }
 
     // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/ScalarEvolutionExpander.cpp#L751
