@@ -1539,6 +1539,14 @@ pub enum Inst {
         rd: Vreg,
         rn: Vreg,
     },
+    /// `fcvtzs`/`fcvtzu s, s` (`d, d`): a float to the integer of the same
+    /// size in a vector register's low lane.
+    FpToLane {
+        signed: bool,
+        size: FpSize,
+        rd: Vreg,
+        rn: Vreg,
+    },
     FpInt {
         op: FpConvert,
         width: Width,
