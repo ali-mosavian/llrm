@@ -596,6 +596,9 @@ impl fmt::Display for Inst {
             Inst::FpLaneToFp { signed, size, rd, rn } => {
                 write!(out, "{} {}, {}", if *signed { "scvtf" } else { "ucvtf" }, fpr(*rd, *size), fpr(*rn, *size))
             }
+            Inst::FpToLane { signed, size, rd, rn } => {
+                write!(out, "{} {}, {}", if *signed { "fcvtzs" } else { "fcvtzu" }, fpr(*rd, *size), fpr(*rn, *size))
+            }
             Inst::FpToFp { to, from, rd, rn } => write!(out, "fcvt {}, {}", fpr(*rd, *to), fpr(*rn, *from)),
             Inst::FpInt { op, width, size, gpr: g, fpr: f } => {
                 let name = match op {

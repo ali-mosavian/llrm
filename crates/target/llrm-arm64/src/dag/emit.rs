@@ -1282,15 +1282,20 @@ fn float_inst(
             });
         }
     }
-    // `UCVTFv1i32`: the integer in the low lane of a vector register.
-    if let Some(rest) = name.strip_prefix("SCVTFv1i").or_else(|| name.strip_prefix("UCVTFv1i")) {
+    // `UCVTFv1i32`: the integer in the low lane of a vector register;
+    // `FCVTZSv1i64`: a float to the integer there.
+    for (stem, to_fp, signed) in
+        [("SCVTFv1i", true, true), ("UCVTFv1i", true, false), ("FCVTZSv1i", false, true), ("FCVTZUv1i", false, false)]
+    {
+        let Some(rest) = name.strip_prefix(stem) else { continue };
         let size = match rest {
             "32" => FpSize::S,
             "64" => FpSize::D,
             _ => return None,
         };
         return Some(match operands {
-            [Operand::Fpr(rn)] => Ok(Inst::FpLaneToFp { signed: name.starts_with('S'), size, rd, rn: *rn }),
+            [Operand::Fpr(rn)] if to_fp => Ok(Inst::FpLaneToFp { signed, size, rd, rn: *rn }),
+            [Operand::Fpr(rn)] => Ok(Inst::FpToLane { signed, size, rd, rn: *rn }),
             _ => wrong(),
         });
     }
@@ -2604,6 +2609,9 @@ impl Emitter<'_> {
                         // `DUPi16` reads a lane into an `h` register, which has
                         // no type of ours: it reads as an `i16`.
                         || matches!(probe, Ok(Inst::VectorDupScalar { .. }))
+                        // `FCVTZSv1i64` leaves its integer in a `d` register:
+                        // it reads as an `i64`.
+                        || matches!(probe, Ok(Inst::FpToLane { .. }))
                         || matches!(probe, Ok(Inst::FpUnary { op: FpUnary::Mov, .. }));
                     let (rd, gd) = if float_result { (self.mf.fpr(), Gpr(0)) } else { (Vreg(0), self.mf.gpr()) };
                     let inst = float_inst(name, rd, gd, &operands).expect("a float row")?;

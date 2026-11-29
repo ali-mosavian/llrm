@@ -699,6 +699,8 @@ fn floating_point() {
     for signed in [false, true] {
         all.push(Inst::FpLaneToFp { signed, size: FpSize::S, rd: Vreg(1), rn: Vreg(2) });
         all.push(Inst::FpLaneToFp { signed, size: FpSize::D, rd: Vreg(1), rn: Vreg(2) });
+        all.push(Inst::FpToLane { signed, size: FpSize::S, rd: Vreg(1), rn: Vreg(2) });
+        all.push(Inst::FpToLane { signed, size: FpSize::D, rd: Vreg(1), rn: Vreg(2) });
     }
     all.push(Inst::FpToFp { to: FpSize::D, from: FpSize::S, rd: Vreg(1), rn: Vreg(2) });
     all.push(Inst::FpToFp { to: FpSize::S, from: FpSize::D, rd: Vreg(1), rn: Vreg(2) });

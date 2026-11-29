@@ -651,14 +651,18 @@ fn flat_block(
         }
     }
     source.push('\n');
+    let mut popped = false;
     if let Some(pop) = flat.facts.dead_stack_input
         && inputs.iter().any(|one| one == pop.register)
         && !clobbers.iter().chain(&outputs).any(|one| one == pop.register)
     {
         source.push_str(if intel { pop.intel } else { pop.att });
         source.push('\n');
+        popped = true;
     }
-    let bytes = assemble(&source)?;
+    // An empty template (a barrier, `asm("" : "+r"(p))`) is no instruction:
+    // nothing to assemble.
+    let bytes = if text.trim().is_empty() && !popped { Vec::new() } else { assemble(&source)? };
     let name = llrm_mir::intrinsics::asm_name(&llrm_mir::intrinsics::AsmBlock {
         bits: flat.facts.bits,
         code: bytes,
