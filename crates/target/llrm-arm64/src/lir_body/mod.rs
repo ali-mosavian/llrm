@@ -844,6 +844,32 @@ pub fn from_lir(
         }
         function.blocks.push(rebuilt);
     }
+    // A block that runs into the next one reaches its fall-through successor
+    // only while that successor is still laid out after it: a shared phase
+    // that removes or bypasses a block moves the successor, not the layout.
+    for (index, block) in lowered.body.blocks.iter().enumerate() {
+        if !crate::mfunc::falls_through(&function.blocks[index]) {
+            continue;
+        }
+        let named: Vec<i64> = block
+            .insns
+            .iter()
+            .filter_map(|one| one.what.as_ref())
+            .flat_map(|what| what.target.into_iter().chain(what.table.iter().copied()))
+            .collect();
+        let next = lowered.body.blocks.get(index + 1).map(|after| after.at);
+        if let Some(&to) = block.succ.iter().find(|to| !named.contains(to))
+            && Some(to) != next
+        {
+            let label = template
+                .blocks
+                .get(to as usize)
+                .ok_or_else(|| Unmapped(format!("a fall-through to a block the template has not: {to}")))?
+                .label
+                .clone();
+            function.blocks[index].ops.push(Op::I(Inst::Branch { link: false, target: Target::Label(label) }));
+        }
+    }
     // Each value's class, from the operations that name it with one; a
     // generic copy or a phi takes the class of a value it joins.
     let mut fpr: HashMap<u32, bool> = HashMap::default();
