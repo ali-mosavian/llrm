@@ -159,7 +159,7 @@ fn latency_of(
     if cpu.instr_sched_model {
         return u32::try_from(crate::backend::formlatency::latency_of(one, cpu)).unwrap_or(1);
     }
-    if what.sources.iter().any(|place| matches!(place, Loc::Mem(_))) { 4 } else { 1 }
+    if one.may_load() || one.names_a_cell() { 4 } else { 1 }
 }
 
 /// The values an instruction's operands read: its sources, and the address

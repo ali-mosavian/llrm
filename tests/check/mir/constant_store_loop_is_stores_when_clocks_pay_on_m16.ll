@@ -1,6 +1,6 @@
 ; RUN: llrm-llc -O2 -march=i486 --isel=dag -S -o /dev/stdout %s
 ; m16 -O2 prices a byte at half a clock. The same 3-trip loop of constant stores is 9 stores (72 B, ~9 clk) against ~42 B and ~30 clk: net 45 against 51, so the stores win, as the pin's memset expansion does. #6422 moved it there; the -Os file keeps the loop.
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @a = global [3 x i16] zeroinitializer
 @b = global [3 x i16] zeroinitializer
