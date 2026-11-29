@@ -10,7 +10,7 @@ mod target_dir;
 use std::path::Path;
 use std::process::Command;
 
-const IR: &str = r#"target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+const IR: &str = r#"target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 declare void @llvm.memset.p0.i16(ptr, i8, i16, i1)
 define i16 @f() {
 entry:
