@@ -556,6 +556,11 @@ impl Tti for Z80Tti {
         true
     }
 
+    /// The rate refuses under the pin's bar too: the z80 judges bytes at every level.
+    fn speed_inline_rate_cuts_under_bar(&self) -> bool {
+        true
+    }
+
     /// A byte of growth is worth 3 T at -O2 and -O3, the rate the program table
     /// is judged at: an inline that costs more bytes than its call saves
     /// clocks is refused (a callee that stays and is copied into its one
