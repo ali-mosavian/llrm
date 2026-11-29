@@ -2275,12 +2275,26 @@ def test_a_stage_that_could_not_run_is_refused_as_an_instrument_failure_not_a_re
     smoke.CAUSES["unit llrm-cc::did-not-run"] = "error: the package 'llrm-cc' does not contain this feature: toolchain"
     line = ps.refused_tests_line(["unit llrm-cc::did-not-run"], {})
     assert line.startswith("REFUSED: the lib-test stage could not run llrm-cc: error: the package 'llrm-cc' does not contain this feature"), line
-    assert "which the head passes" not in line
-    mixed = ps.refused_tests_line(["unit llrm-cc::did-not-run", "unit llrm-mir::scan"], {})
-    assert "could not run llrm-cc" in mixed and "the batch fails unit llrm-mir::scan, which the head passes" in mixed
+    assert "passes" not in line
+    mixed = ps.refused_tests_line(["unit llrm-cc::did-not-run", "unit llrm-mir::scan"], {}, base="8dd4c016282f")
+    assert "could not run llrm-cc" in mixed and "the batch fails unit llrm-mir::scan, which the base 8dd4c0162 passes" in mixed
 
 
 def test_the_lib_tests_line_says_how_many_crates_the_batch_changed_and_how_many_depend_on_them():
     """#10982 changed llrm-transforms alone and the log said "lib tests: 36 crates": llrm-cc's run looked like a crate the batch changed."""
     line = ps.lib_tests_line({"llrm-transforms", "llrm-cc", ps.SCAN_CRATE}, {"passed": 5, "names": "x", "seconds": 1}, {"llrm-transforms"})
     assert line.startswith("lib tests: 3 crates (1 changed, 1 depending on them and the scan crate), 5 tests passed"), line
+
+
+def test_a_refusal_names_the_base_it_was_compared_with_never_the_head():
+    """#11005 was refused with "the batch fails integration target_facts::…, which the head passes" while its own head was red: the comparison was with the base (release/next
+    at 8dd4c0162), and "the head" read as the PR's. Every comparison line names the base and its sha."""
+    sha = ps.git("rev-parse", ps.BASE).strip()[:9]
+    lines = [
+        ps.refused_tests_line(["integration target_facts::shared_code_holds_no_copy_of_a_target_fact"], {}),
+        *ps.subset_refusals(set(), {"unit llrm-mir::scan"}, fixes=False),
+        *ps.subset_refusals({"unit llrm-mir::scan"}, {"unit llrm-mir::scan"}, fixes=True),
+    ]
+    assert len(lines) == 3, lines
+    for line in lines:
+        assert f"the base {sha}" in line and "the head" not in line and "head fails" not in line, line

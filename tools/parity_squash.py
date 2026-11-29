@@ -38,6 +38,13 @@ ROOT = Path(__file__).resolve().parent.parent
 LIMIT = 20  # deleted lines allowed in files the PR's own commits did not touch
 BRANCH = os.environ.get("LAND_BRANCH", "release/next")  # the integration branch every PR targets and the runner lands on
 BASE = f"origin/{BRANCH}"
+
+
+
+def base_named(sha: str | None = None) -> str:
+    """`the base <sha9>`: what a batch is compared with, named in its lines. "which the head passes" read as the PR's own head (#11005, whose head was red while the base passed)."""
+    sha = sha or git("rev-parse", BASE).strip()
+    return f"the base {sha[:9]}"
 HEAD_FAILURES = Path.home() / "scratch/results/headfail"  # <sha>.json: the failing checks of the fast set on that head
 LANDED_LOG = Path(os.environ.get("LANDED_LOG", Path.home() / "scratch/coordwork/landed.log"))
 FIXES_RED = re.compile(r"(?im)^\s*fixes\s+(?:a\s+)?red\b")
@@ -1327,7 +1334,7 @@ def new_scanner_failures(
 HEAD_RED_HOURS = float(os.environ.get("HEAD_RED_HOURS") or 2)  # runner.env / the runner's environment: a red head older than this refuses every batch
 
 
-def excused_head_failures(excused: set[str], path: Path, now: float) -> set[str]:
+def excused_head_failures(excused: set[str], path: Path, now: float, base: str | None = None) -> set[str]:
     """Prints each name of `excused` on its own line with the hours it has been red on the head, and returns those red longer than HEAD_RED_HOURS. The first time a name is seen is kept in `path`;
     a name no longer red is forgotten. #4993's docs_in_sync was red on the tip for hours behind a bare `1 red`."""
     if not excused and not path.exists():
@@ -1337,9 +1344,10 @@ def excused_head_failures(excused: set[str], path: Path, now: float) -> set[str]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(first))
     stale = set()
+    named = base_named(base) if excused else ""
     for name in sorted(excused):
         hours = (now - first[name]) / 3600
-        print(f"excused head failure: {name} (red on the head for {hours:.1f} h; no xfail row)")
+        print(f"excused base failure: {name} (red on {named} for {hours:.1f} h; no xfail row)")
         if hours > HEAD_RED_HOURS:
             stale.add(name)
     return stale
@@ -1646,6 +1654,7 @@ def _scanners_failing_on_head(targets: list[str]) -> set[str]:
 def refused_tests_line(
     new: list[str],
     members_files,
+    base: str | None = None,
 ) -> str:
     """The REFUSED line for the new failures `new`. A `did-not-run` is the stage failing to start, not a test the batch broke: #10982 read "the batch fails
     unit llrm-cc::did-not-run, which the head passes" for a cargo feature error of the runner's own."""
@@ -1657,7 +1666,7 @@ def refused_tests_line(
         what = f"the lib-test stage could not run {name[len('unit '):].split('::', 1)[0]}" if name.startswith("unit ") else "the integration stage could not run its targets"
         parts.append(f"{what}: {smoke.CAUSES.get(name, 'no cause recorded')} (instrument failure, not the batch's)")
     if real:
-        parts.append(f"the batch fails {', '.join(real)}, which the head passes{smoke.causes_of(real)}{docs_detail(real, members=members_files)}{offender_detail(real, members_files)}")
+        parts.append(f"the batch fails {', '.join(real)}, which {base_named(base)} passes{smoke.causes_of(real)}{docs_detail(real, members=members_files)}{offender_detail(real, members_files)}")
     return "REFUSED: " + "; ".join(parts)
 
 
@@ -2433,7 +2442,7 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
             named_files = error_files(failed_build[-1])
             suspects = [number for number in group if named_files & set(head_files(infos[number]['headRefOid']))]
             culprits = build_offenders(group, merge_alone, lambda: _workspace_check(ROOT), own, suspects)
-            named.update({number: f"alone on the head it does not build: {own[number][:160]}" for number in culprits})
+            named.update({number: f"alone on the base it does not build: {own[number][:160]}" for number in culprits})
             return culprits
         wrong = sorted(name[len("behavioural ") :] for name in failed_units if name.startswith("behavioural "))
         if wrong:
@@ -2503,7 +2512,7 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
                 )
             ),
         )
-        named.update({number: f"alone on the head it fails {', '.join(own[number])[:160]}" + (f" [{reasons[number][:300]}]" if reasons.get(number) else "") for number in culprits})
+        named.update({number: f"alone on the base it fails {', '.join(own[number])[:160]}" + (f" [{reasons[number][:300]}]" if reasons.get(number) else "") for number in culprits})
         return culprits
 
     def passes(group: list[str]) -> bool:
@@ -2675,14 +2684,15 @@ def fixed_names(head: set[str], merged: set[str]) -> list[str]:
     return sorted(head - merged)
 
 
-def subset_refusals(head: set[str], merged: set[str], fixes: bool) -> list[str]:
+def subset_refusals(head: set[str], merged: set[str], fixes: bool, base: str | None = None) -> list[str]:
     """Why the merged tree may not land on a head that fails `head`: it fails a check the head passes, or (a PR that says it fixes a red) fails as many as the head.
     The gate must not deadlock on a red head, and must not let a PR add a red. Both sets are in the reason."""
-    shown = f"head fails {{{', '.join(sorted(head)) or '-'}}}, merged tree fails {{{', '.join(sorted(merged)) or '-'}}}"
+    named = base_named(base)
+    shown = f"{named} fails {{{', '.join(sorted(head)) or '-'}}}, merged tree fails {{{', '.join(sorted(merged)) or '-'}}}"
     if new := new_names(head, merged):
-        return [f"the merged tree fails {', '.join(new)}, which the head passes ({shown})"]
+        return [f"the merged tree fails {', '.join(new)}, which {named} passes ({shown})"]
     if fixes and head and len(merged) >= len(head):
-        return [f"the PR says it fixes a red but the merged tree fails as many checks as the head ({shown})"]
+        return [f"the PR says it fixes a red but the merged tree fails as many checks as {named} ({shown})"]
     return []
 
 
