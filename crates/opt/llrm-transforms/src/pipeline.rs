@@ -1189,7 +1189,10 @@ pub(crate) fn llvm_order(
                 Box::new(crate::dropunnecessaryassumes::DropUnnecessaryAssumes { drop_dereferenceable: true }),
             ),
             // InferAlignmentPass (l.1362), before LoopLoadElimination.
-            slot("infer-alignment@1362", Box::new(crate::inferalignment::InferAlignment)),
+            slot(
+                "infer-alignment@1362",
+                Box::new(crate::inferalignment::InferAlignment { size: applied.options.prefers_size() }),
+            ),
             // LoopLoadEliminationPass (l.1400), before the SimplifyCFG of
             // L1438; llrm's targets have no vector registers.
             slot("loop-load-elim@1400", Box::new(crate::looploadelim::LoopLoadElim::default())),
@@ -1245,7 +1248,10 @@ pub(crate) fn llvm_order(
             // the unroll and the combine that follow it: "helps to clean up
             // some loop-invariant code created by the loop unroll pass".
             // InferAlignmentPass (l.1498), after the unroll and SROA.
-            slot("infer-alignment@1498", Box::new(crate::inferalignment::InferAlignment)),
+            slot(
+                "infer-alignment@1498",
+                Box::new(crate::inferalignment::InferAlignment { size: applied.options.prefers_size() }),
+            ),
             combine("combine@1499"),
             licm("licm@1508", true),
             slot("instsimplify@1662", Box::new(crate::instsimplify::InstSimplify)),

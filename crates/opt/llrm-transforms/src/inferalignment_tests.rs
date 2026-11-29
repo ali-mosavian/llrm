@@ -141,11 +141,31 @@ fn a_global_loaded_as_a_float_is_raised_to_its_preferred_alignment() {
         define float @f() {\nb0:\n  %x = load float, ptr @a, align 2\n  %y = load float, ptr @e, align 2\n  \
         %z = load float, ptr @w, align 2\n  %s = fadd float %x, %y\n  %t = fadd float %s, %z\n  ret float %t\n}\n";
     let mut module = parsed(MODULE);
-    crate::testing::managed(&mut module, super::InferAlignment);
+    crate::testing::managed(&mut module, super::InferAlignment::default());
     let aligned = ["a", "e", "w"].map(|name| {
         let global = module.globals.iter().find(|one| one.name.as_deref() == Some(name)).expect("the global");
         let llrm_mir::module::GlobalKind::Variable(variable) = &global.kind else { unreachable!("a variable") };
         variable.align
     });
     assert_eq!(aligned, [Some(4), Some(2), Some(2)]);
+}
+
+/// At -Os the raise padded stored data: a zero SINGLE of a BASIC module, in
+/// the BC_DATA the image stores, went from 2 to 4 (+2 B, +16 B linked where it
+/// moved a paragraph-aligned segment). Where size is preferred the raise is
+/// left for the emitter to give only where the padding is free.
+#[test]
+fn at_size_a_globals_raise_is_kept_only_where_free() {
+    const MODULE: &str = "target datalayout = \"e-p:16:16-i32:16-f32:16:32-f64:16:64-S16\"\n\
+        @a = internal global [4 x i8] zeroinitializer\n\
+        define float @f() {\nb0:\n  %x = load float, ptr @a, align 1\n  ret float %x\n}\n";
+    let alignments = |size| {
+        let mut module = parsed(MODULE);
+        crate::testing::managed(&mut module, super::InferAlignment { size });
+        let global = module.globals.iter().find(|one| one.name.as_deref() == Some("a")).expect("the global");
+        let llrm_mir::module::GlobalKind::Variable(variable) = &global.kind else { unreachable!("a variable") };
+        (variable.align, variable.align_if_free)
+    };
+    assert_eq!(alignments(false), (Some(4), None));
+    assert_eq!(alignments(true), (None, Some(4)));
 }

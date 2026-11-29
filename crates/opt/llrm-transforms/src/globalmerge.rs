@@ -471,6 +471,7 @@ fn merge_set(
                 true,
                 true,
                 false,
+                None,
             );
             let padding = merged_size.next_multiple_of(align) - merged_size;
             merged_size += padding + layout.alloc_size(types, variable.ty);
@@ -538,6 +539,7 @@ fn apply(
                         externally_initialized: false,
                         initializer: Some(init),
                         align: Some(plan.align),
+                        align_if_free: None,
                     }),
                 },
             );

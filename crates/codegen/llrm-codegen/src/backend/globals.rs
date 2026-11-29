@@ -278,6 +278,7 @@ pub fn alignment(
         variable.initializer.is_some(),
         !segmented,
         free_padding,
+        variable.align_if_free,
     );
     (to > 1).then_some(to as i64)
 }

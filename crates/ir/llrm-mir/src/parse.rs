@@ -309,6 +309,7 @@ impl Parser {
                                         constant: false,
                                         initializer: None,
                                         align: None,
+                                        align_if_free: None,
                                     }),
                                 },
                             );
@@ -722,7 +723,14 @@ impl Parser {
             visibility,
             unnamed_addr,
             address_space,
-            kind: GlobalKind::Variable(GlobalVariable { externally_initialized, ty, constant, initializer, align }),
+            kind: GlobalKind::Variable(GlobalVariable {
+                externally_initialized,
+                ty,
+                constant,
+                initializer,
+                align,
+                align_if_free: None,
+            }),
         };
         self.defined_globals.insert(id);
         Ok(())

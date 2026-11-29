@@ -117,6 +117,8 @@ struct State<'a> {
     /// Where a raised global's alignment goes (`GlobalObject::setAlignment`);
     /// `None` in a test of one function.
     raise: Option<&'a mut Declared>,
+    /// Size is preferred: a global's raise is kept only where it is free.
+    size: bool,
 }
 
 impl State<'_> {
@@ -207,7 +209,7 @@ impl State<'_> {
             }
             return match self.raise.as_deref_mut() {
                 Some(declared) if declared.can_raise_alignment(global, value) => {
-                    declared.raise_alignment(global, pref);
+                    declared.raise_alignment(global, pref, self.size);
                     pref
                 }
                 _ => current,
@@ -423,6 +425,7 @@ fn infer_alignment(
         function,
         llrm_mir::valuetracking::assume_declared(globals),
         None,
+        false,
     )
 }
 
@@ -435,11 +438,19 @@ fn infer_alignment_declared(
     function: &mut Function,
     assume_declared: bool,
     raise: Option<&mut Declared>,
+    size: bool,
 ) -> bool {
     let analyses = FunctionAnalyses::of_declared(context, globals, metadata, layout, function, assume_declared)
         .with_lazy_dom_conditions();
-    let mut state =
-        State { context, function, env: Env { globals, metadata, layout }, analyses, bases: Scoped::default(), raise };
+    let mut state = State {
+        context,
+        function,
+        env: Env { globals, metadata, layout },
+        analyses,
+        bases: Scoped::default(),
+        raise,
+        size,
+    };
     let mut changed = false;
 
     // Enforce the preferred type alignment first: it may improve what is
@@ -487,7 +498,11 @@ thread_local! {
     pub(crate) static COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-pub struct InferAlignment;
+/// `InferAlignmentPass`; `size`: -Os or -Oz.
+#[derive(Default)]
+pub struct InferAlignment {
+    pub size: bool,
+}
 
 impl FunctionPass for InferAlignment {
     fn adds_memory_operations(&self) -> bool {
@@ -516,6 +531,7 @@ impl FunctionPass for InferAlignment {
             unit.function,
             outer.assume_declared(),
             Some(&mut *unit.declared),
+            self.size,
         ) {
             PreservedAnalyses::none().preserve::<Dominators>().preserve::<Loops>()
         } else {

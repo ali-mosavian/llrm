@@ -822,7 +822,7 @@ mod stack_natural_alignment_tests {
         let align = |name: &str| {
             let global = module.globals.iter().find(|one| one.name.as_deref() == Some(name)).unwrap();
             let llrm_mir::module::GlobalKind::Variable(variable) = &global.kind else { unreachable!("a variable") };
-            layout.global_align(&module.context.types, variable.ty, None, false, false, false, false)
+            layout.global_align(&module.context.types, variable.ty, None, false, false, false, false, None)
         };
         assert_eq!((align("d"), align("f")), (8, 4));
     }

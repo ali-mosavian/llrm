@@ -302,7 +302,16 @@ pub fn variables_with_blocks(
         )?;
         let zero = relocs.is_empty() && bytes.iter().all(|byte| *byte == 0);
         let free_padding = uninitialized(zero, variable.constant);
-        let align = layout.global_align(types, variable.ty, variable.align, false, true, true, free_padding) as usize;
+        let align = layout.global_align(
+            types,
+            variable.ty,
+            variable.align,
+            false,
+            true,
+            true,
+            free_padding,
+            variable.align_if_free,
+        ) as usize;
         out.push(Variable {
             name,
             linkage: global.linkage,

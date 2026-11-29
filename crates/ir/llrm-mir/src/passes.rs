@@ -228,8 +228,9 @@ pub struct Declared {
     /// that `wants_sizes` runs (`size_of`).
     sizes: HashMap<GlobalId, Size>,
     /// Variables a pass raised the alignment of (`GlobalObject::setAlignment`),
-    /// set on the module by `place`.
-    raised: Vec<(GlobalId, u64)>,
+    /// set on the module by `place`; with `true`, only where the padding is
+    /// free (`GlobalVariable::align_if_free`).
+    raised: Vec<(GlobalId, u64, bool)>,
     /// Variables in a section that state an alignment: `canIncreaseAlignment`
     /// refuses them. Known only from `of`; `None`: no variable is raised.
     fixed: Option<HashSet<GlobalId>>,
@@ -623,6 +624,7 @@ impl Declared {
             constant: true,
             initializer: Some(initializer),
             align,
+            align_if_free: None,
         };
         self.pending.push(Pending::Table(name, variable, unnamed_addr));
         id
@@ -644,13 +646,16 @@ impl Declared {
     }
 
     /// `GlobalObject::setAlignment(align)` of variable `id`, once the pass has
-    /// run over the function.
+    /// run over the function. Where size is preferred (`if_free`), the raise
+    /// is kept only where its padding costs the image no byte: DEVIATE
+    /// ZEROINIT-PREFERRED-ALIGN (`DataLayout::global_align`).
     pub fn raise_alignment(
         &mut self,
         id: GlobalId,
         align: u64,
+        if_free: bool,
     ) {
-        self.raised.push((id, align));
+        self.raised.push((id, align, if_free));
     }
 
     /// Whether a table is among the declarations made: its initializer may
@@ -686,9 +691,10 @@ impl Declared {
             };
             assert_eq!(Some(&id), self.names().get(&name), "declared in order");
         }
-        for (id, align) in std::mem::take(&mut self.raised) {
+        for (id, align, if_free) in std::mem::take(&mut self.raised) {
             if let GlobalKind::Variable(variable) = &mut module.globals[id.0 as usize].kind {
-                variable.align = Some(variable.align.map_or(align, |stated| stated.max(align)));
+                let kept = if if_free { &mut variable.align_if_free } else { &mut variable.align };
+                *kept = Some(kept.map_or(align, |stated| stated.max(align)));
             }
         }
         assert_eq!(module.metadata.len() as u32, self.first_node, "nodes numbered after the module's");
