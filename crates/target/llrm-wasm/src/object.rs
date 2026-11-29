@@ -167,6 +167,10 @@ pub fn encode_instruction(
     if inst.opcode == crate::mir::EH_LABEL {
         return;
     }
+    // An empty inline-asm block has no bytes.
+    if inst.opcode == crate::mir::MEMBARRIER {
+        return;
+    }
     // The implicit return is the function's last `end`.
     if inst.opcode == crate::dagisel::post_ids::FALLTHROUGH_RETURN {
         return;

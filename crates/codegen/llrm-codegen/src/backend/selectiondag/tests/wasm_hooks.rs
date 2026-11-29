@@ -345,12 +345,13 @@ const INTRINSICS: &str = "declare void @llvm.test.effect(i32)\ndeclare i32 @llvm
 /// A function the target names an intrinsic was a call of its own name, an
 /// import nothing defines. It is an `INTRINSIC_*` node (`VOID` with no result,
 /// `W_CHAIN` with side effects, `WO_CHAIN` without) whose first value operand
-/// is the target's id; a target that names none keeps the call.
+/// is the target's id; where the target names none the call is refused by
+/// name, never a call of a symbol no library defines.
 #[test]
 fn a_function_the_target_names_an_intrinsic_is_an_intrinsic_node() {
     let (plain, ..) = built(INTRINSICS, Probe::default(), |_| {});
-    let plain = plain.unwrap();
-    assert!(has(&plain, x86isd::CALL) && !has(&plain, ISD::IntrinsicVoid));
+    let refused = plain.err().expect("an intrinsic nothing lowers is refused");
+    assert!(refused.contains("llvm.test"), "{refused}");
     let (named, ..) = built(INTRINSICS, Probe { intrinsics: true, ..Probe::default() }, |_| {});
     let named = named.unwrap();
     assert!(!has(&named, x86isd::CALL), "no call of the name is left");

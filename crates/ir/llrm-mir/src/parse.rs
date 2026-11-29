@@ -309,6 +309,7 @@ impl Parser {
                                         constant: false,
                                         initializer: None,
                                         align: None,
+                                        align_if_free: None,
                                     }),
                                 },
                             );
@@ -652,7 +653,20 @@ impl Parser {
         let Some(&aliasee) = self.globals.get(&target) else {
             return self.fail(format!("@{} is never defined", display(&target)));
         };
-        self.module.aliases.push(Alias { name: text, linkage, visibility, unnamed_addr, address_space, ty, aliasee, offset: 0 });
+        self.module
+            .aliases
+            .push(
+                Alias {
+                    name: text,
+                    linkage,
+                    visibility,
+                    unnamed_addr,
+                    address_space,
+                    ty,
+                    aliasee,
+                    offset: 0,
+                },
+            );
         Ok(())
     }
 
@@ -709,7 +723,14 @@ impl Parser {
             visibility,
             unnamed_addr,
             address_space,
-            kind: GlobalKind::Variable(GlobalVariable { externally_initialized, ty, constant, initializer, align }),
+            kind: GlobalKind::Variable(GlobalVariable {
+                externally_initialized,
+                ty,
+                constant,
+                initializer,
+                align,
+                align_if_free: None,
+            }),
         };
         self.defined_globals.insert(id);
         Ok(())

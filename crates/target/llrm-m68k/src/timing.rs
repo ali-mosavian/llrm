@@ -30,6 +30,7 @@ mod m68020;
 mod m68030;
 mod m68040;
 mod m68060;
+mod m68881;
 mod table;
 pub use table::keys_made;
 
@@ -520,6 +521,9 @@ fn priced(
         Some((base, suffix)) => (base, Some(suffix)),
         None => (name, None),
     };
+    if base == "fmove" {
+        return Ok(Cost { clocks: m68881::clocks(cpu, suffix, rest)?, partial: false, maximum: false });
+    }
     let mut operands: Vec<Operand> = split_operands(rest).into_iter().map(operand).collect::<Result<_, _>>()?;
     // `divsl.l %d0, %d0:%d1` is the 32 / 32 `divs.l %d0, %d1` with the
     // remainder register named (as in [`from_gnu`]): the manual's one `DIVS.L`

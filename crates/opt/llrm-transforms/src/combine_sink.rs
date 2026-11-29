@@ -37,7 +37,8 @@
 //! no operand bundles, so no `dereferenceable` bundle keeps a sink away);
 //! `isEHPad` is `landingpad` (MIR has no funclet pads); debug records are not
 //! moved (MIR has none); a float is not sunk to a block that only ends the
-//! function where the target has an x87 stack (`floats_across_blocks`, DEVIATE SINK-X87).
+//! function where the target has an x87 stack (`floats_across_blocks`, DEVIATE
+//! SINK-X87).
 //!
 //! # Example
 //! `%x` is read only in `b1`, whose only predecessor is `b0`:
@@ -200,19 +201,18 @@ pub fn sinkable(
     true
 }
 
-/// `Instruction::mayReadFromMemory()` for what MIR has: a load, and a call
-/// that is not stated to write only.
+/// `Instruction::mayReadFromMemory()`: what [`llrm_mir::memory::operation`]
+/// says, and a call that is not stated to write only.
 fn may_read(
     q: &Query,
     inst: InstId,
 ) -> bool {
     match &q.function.instruction(inst).opcode {
-        Opcode::Load { .. } => true,
         Opcode::Call(info) | Opcode::Invoke(info) => {
             let reads = |attrs: &[llrm_mir::opcode::Attribute]| llrm_mir::memory::stated(attrs).reads;
             reads(&info.attrs) && callee_attrs(q, inst).is_none_or(reads)
         }
-        _ => false,
+        other => llrm_mir::memory::operation(other).reads,
     }
 }
 

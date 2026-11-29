@@ -189,6 +189,10 @@ pub struct Insn {
     /// A load of memory that never changes (a constant global:
     /// `isDereferenceableInvariantLoad`).
     pub invariant: bool,
+    /// The target's `mayLoad` flag ([`Insn::may_load`] is the question).
+    pub declared_load: bool,
+    /// The target's `mayStore` flag ([`Insn::may_store`] is the question).
+    pub declared_store: bool,
     /// What its load or store reaches (`MachineMemOperand`), where the target
     /// knows; none: it may reach anything (`Insn::may_alias`).
     pub memory: Option<crate::model::memref::MemRef>,
@@ -585,6 +589,8 @@ impl Insn {
             rematerialized,
             volatile,
             invariant,
+            declared_load,
+            declared_store,
             memory,
             reads_complete,
             pair,
@@ -626,6 +632,8 @@ impl Insn {
             rematerialized: rematerialized.clone(),
             volatile: volatile.clone(),
             invariant: invariant.clone(),
+            declared_load: declared_load.clone(),
+            declared_store: declared_store.clone(),
             memory: memory.clone(),
             reads_complete: reads_complete.clone(),
             pair: pair.clone(),
@@ -828,6 +836,8 @@ impl Insn {
             rematerialized: false,
             volatile: false,
             invariant: false,
+            declared_load: false,
+            declared_store: false,
             memory: None,
             reads_complete: false,
             pair: None,
@@ -924,6 +934,42 @@ impl Insn {
     #[must_use]
     pub fn invariant(&self) -> bool {
         self.invariant
+    }
+
+    /// `MCInstrDesc::mayLoad`, the one question every machine pass asks: a
+    /// cell among its sources (`lea` names one and reads none), the memory lane
+    /// its declared effect reads, or the target's flag (an m68k `move.l (a0),
+    /// d0` is a `Binary` on `a0`).
+    #[must_use]
+    pub fn may_load(&self) -> bool {
+        self.declared_load
+            || self.declares_memory(|(reads, _)| reads)
+            || self.what.as_ref().is_some_and(|what| what.op != Operation::Address && what.names_a_cell())
+    }
+
+    /// `MCInstrDesc::mayStore`: a cell among its destinations, the memory lane
+    /// its declared effect writes (arm64 names a `STR`'s cell as a source), or
+    /// the target's flag (an m68k `move.l d0, (a0)+` defines only `a0`).
+    #[must_use]
+    pub fn may_store(&self) -> bool {
+        self.declared_store
+            || self.declares_memory(|(_, writes)| writes)
+            || self.what.as_ref().is_some_and(Semantics::writes_a_cell)
+    }
+
+    /// Whether a source names a cell, read or only addressed (`lea`): the
+    /// operands' shape, for a price or a form, not an effect.
+    #[must_use]
+    pub fn names_a_cell(&self) -> bool {
+        self.what.as_ref().is_some_and(Semantics::names_a_cell)
+    }
+
+    fn declares_memory(
+        &self,
+        lanes: impl Fn(&(crate::backend::lanes::Lanes, crate::backend::lanes::Lanes)) -> &crate::backend::lanes::Lanes,
+    ) -> bool {
+        let memory = crate::backend::lanes::Lanes::flags(crate::backend::lanes::Lanes::MEMORY);
+        self.declared.as_ref().is_some_and(|declared| !lanes(declared).and(&memory).is_empty())
     }
 
     /// Whether it reads no register beyond its `requires` and the epilogue's.

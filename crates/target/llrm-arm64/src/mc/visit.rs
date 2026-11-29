@@ -280,6 +280,7 @@ impl Inst {
             Inst::FpUnary { rd, rn, .. }
             | Inst::FpToFp { rd, rn, .. }
             | Inst::FpLaneToFp { rd, rn, .. }
+            | Inst::FpToLane { rd, rn, .. }
             | Inst::VectorMov { rd, rn } => {
                 f(Fpr(rd), Role::Def);
                 f(Fpr(rn), Role::Use);

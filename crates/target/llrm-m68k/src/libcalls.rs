@@ -22,8 +22,9 @@
 //! their variable shifts are priced like the 68020's. Owner m68k.
 //! Review: 2026-12-20.
 
-use std::collections::HashMap;
 use std::sync::LazyLock;
+
+use llrm_support::hash::HashMap;
 
 /// DEVIATE M68K-SIZE-LIBCALL-CAP: a function is built `1 + kinds` times to
 /// price its sites (the three shifts count as one kind, see `grouped`), so the
@@ -38,11 +39,12 @@ use llrm_codegen::backend::libcall_choice::{Candidate, Costs, Member, choose};
 use llrm_codegen::backend::selectiondag::actions::{Action, TargetLowering};
 use llrm_codegen::backend::selectiondag::isd::ISD;
 use llrm_codegen::backend::selectiondag::mvt::MVT;
-use crate::dagisel::hooks::Cpu;
 use llrm_mir::context::ConstantKind;
 use llrm_mir::intrinsics::{BitCount, Intrinsic};
 use llrm_mir::module::{Function, Module, Operand};
 use llrm_mir::opcode::{BinaryOp, Opcode};
+
+use crate::dagisel::hooks::Cpu;
 
 /// How a build chooses: by bytes (the default), or one way for everything
 /// (`Options::size_libcalls`, which the size table is measured with).
@@ -118,7 +120,7 @@ static COSTS: LazyLock<Costs<Kind>> = LazyLock::new(|| parse(include_str!("libca
 /// The table: `candidate KEY ROUTINE` and `member ROUTINE BYTES [NEEDS,..]`
 /// lines, `#` comments.
 pub fn parse(text: &str) -> Costs<Kind> {
-    let mut costs = Costs { candidates: Vec::new(), members: HashMap::new() };
+    let mut costs = Costs { candidates: Vec::new(), members: HashMap::default() };
     for line in text.lines().filter(|line| !line.starts_with('#') && !line.trim().is_empty()) {
         let fields: Vec<&str> = line.split('\t').collect();
         match fields[..] {
@@ -181,7 +183,8 @@ fn present(
                         (BitCount::Population, Some(64)) => Kind::Pop64,
                         _ => continue,
                     },
-                    // the wide product the legalizer makes of these is an `i64` multiply
+                    // the wide product the legalizer makes of these is an `i64`
+                    // multiply
                     Some(Intrinsic::WithOverflow { op: BinaryOp::Mul, .. })
                     | Some(Intrinsic::Fixed { divide: false })
                     | Some(Intrinsic::FixedMul { .. }) => Kind::Mul64,
@@ -253,7 +256,7 @@ pub fn chosen(
 ) -> Vec<Kind> {
     let mut kinds = match mode {
         Mode::Auto => {
-            let mut saved: HashMap<Kind, i64> = HashMap::new();
+            let mut saved: HashMap<Kind, i64> = HashMap::default();
             for (_, global, function) in module.functions().filter(|(_, _, one)| !one.is_declaration()) {
                 let (Some(name), true) = (global.name.as_deref(), built_for_size(function)) else { continue };
                 let here =

@@ -46,6 +46,14 @@ class Counts:
     # `pad_nops` are the executed ones, read from the bytes (`0E E8 rel16 90`); `clocks` stays raw, `layout_clocks` is it without them.
     pad_nops: int = 0
     pad_clocks: int = 0
+    # Executed operands that cross a dword boundary: the 486 adds 3 clocks to each (i486 data sheet 240440-002, 10.1, assumption 2).
+    # Not in `clocks`, which assumes every access aligned as vsgcc's table does.
+    misaligned: int = 0
+    # The same on the P5's 64-bit bus, 3 clocks each too (Pentium Developer's Manual Vol. 3, 24.2.2): a 2- or 4-byte operand across
+    # a 4-byte boundary, an 8-byte one across an 8-byte boundary (p. 3-6); a 10-byte one as its 8 and 2 bytes.
+    misaligned_p5: int = 0
+    # A whole run's: what DOS's EXEC costs to bring the image into memory (load_clocks), part of `clocks`.
+    load: int = 0
 
     @property
     def layout_clocks(self) -> int:
@@ -60,6 +68,21 @@ def _prices():
     import harness  # noqa: E402
 
     return harness.cost, harness.multiplier_of, harness.clocks.prefixes
+
+
+FACTS = Path(__file__).resolve().parents[4] / "runtime/shared/dos/facts.toml"
+
+
+def load_clocks(image: int) -> int:
+    """What EXEC costs to copy `image` bytes into memory, as DOS's facts state the copy ([image_load]) and the timing table prices it.
+    A program that stores zeros pays for them here, as one that zeroes them at run time pays in its own instructions."""
+    import tomllib
+
+    _prices()  # puts vsgcc's tables on the path
+    import clocks
+
+    load = tomllib.loads(FACTS.read_text())["image_load"]
+    return clocks.clocks(load["copy"]) + -(-image // load["cell"]) * clocks.clocks(f"{load['copy']}_cell")
 
 
 # Instructions a run may take before it is stopped: LLRM_ICOUNT_LIMIT raises it for a program the reference compiler makes slow (Turbo C's
@@ -81,16 +104,42 @@ class Run:
 _NAME = {value: name for name, value in vars(Register).items() if name.isupper() and isinstance(value, int)}  # iced's Register is a module of ints
 
 
-def _segmented(uc, one):
-    """The multiplier of a MUL/IMUL whose operand is memory, read the way real mode addresses it: the effective segment register's base plus the
-    16-bit (or, with an address-size prefix, 32-bit) offset, and the operand's own width (vsgcc's reader takes 4 flat bytes of a 32-bit form)."""
+def _linear(uc, one):
+    """The linear address of `one`'s memory operand, the way real mode addresses it: the effective segment register's base plus the 16-bit
+    (or, with an address-size prefix, 32-bit) offset."""
     offset = one.memory_displacement
     for register, scale in ((one.memory_base, 1), (one.memory_index, one.memory_index_scale)):
         if register != Register.NONE:
             offset += uc.reg_read(getattr(x86_const, f"UC_X86_REG_{_NAME[register]}")) * scale
     wide = any(RegisterExt.is_gpr32(r) for r in (one.memory_base, one.memory_index))
     segment = uc.reg_read(getattr(x86_const, f"UC_X86_REG_{_NAME[one.memory_segment]}"))
-    return int.from_bytes(bytes(uc.mem_read(segment * 16 + (offset & (0xFFFFFFFF if wide else 0xFFFF)), MemorySizeExt.size(one.memory_size))), "little")
+    return segment * 16 + (offset & (0xFFFFFFFF if wide else 0xFFFF))
+
+
+def _segmented(uc, one):
+    """The multiplier of a MUL/IMUL whose operand is memory, read through its segment (_linear) at the operand's own width (vsgcc's reader
+    takes 4 flat bytes of a 32-bit form)."""
+    return int.from_bytes(bytes(uc.mem_read(_linear(uc, one), MemorySizeExt.size(one.memory_size))), "little")
+
+
+def _crosses(at: int, size: int, unit: int) -> bool:
+    """Whether `size` bytes at `at` touch more `unit`-byte units than their size needs."""
+    at %= unit
+    return (at + size + unit - 1) // unit > (size + unit - 1) // unit
+
+
+def _misaligned(uc, one) -> tuple[bool, bool]:
+    """Whether `one`'s explicit memory operand is misaligned on the 486 (more dwords than its size needs) and on the P5 (an 8-byte
+    part across an 8-byte boundary, or what is left of it, under 8 bytes, across a 4-byte one)."""
+    if one.mnemonic == Mnemonic.LEA or not any(one.op_kind(at) == OpKind.MEMORY for at in range(one.op_count)):
+        return False, False
+    size = MemorySizeExt.size(one.memory_size)
+    if size < 2:
+        return False, False
+    at = _linear(uc, one)
+    eights, rest = divmod(size, 8)
+    p5 = any(_crosses(at + 8 * part, 8, 8) for part in range(eights)) or (rest > 1 and _crosses(at + 8 * eights, rest, 4))
+    return _crosses(at, size, 4), p5
 
 
 def _multiplier(multiplier_of, uc, one):
@@ -127,7 +176,7 @@ def run(exe: Path, entry: int | None, cwd: Path, limit: int = LIMIT, watch: set 
     work is counted (None: count nothing, only run). `only` is a range of such addresses: of the region, what runs outside it
     (the scene around the code under test) is not counted, and the region still ends where `entry` returns. Files the program
     opens live in `cwd`. `whole` counts the program from its first instruction to its exit (the start-up, the runtime and what it calls
-    included), `entry` unused; `stdin` is what handle 0 reads; `profile` collects how often each address (from the image's first byte) ran. `poison`: memory is filled with this byte before the
+    included, and DOS's copy of the image into memory: load_clocks), `entry` unused; `stdin` is what handle 0 reads; `profile` collects how often each address (from the image's first byte) ran. `poison`: memory is filled with this byte before the
     image is loaded (DOS does not zero what it gives a program: a byte the image does not hold must not be assumed zero)."""
     data = exe.read_bytes()
     (_, last, pages, nrel, header, _, _, ss, sp, _, ip, cs, relocations, _) = struct.unpack("<2sHHHHHHHHHHHHH", data[:28])
@@ -153,6 +202,9 @@ def run(exe: Path, entry: int | None, cwd: Path, limit: int = LIMIT, watch: set 
     result = Run()
     state = {"active": whole, "done": False, "entry_sp": -1 if whole else 0, "files": {0: io.BytesIO(stdin)} if stdin is not None else {}, "next": 5, "vectors": {}}
     counts = Counts()
+    if whole:
+        counts.load = load_clocks(size - header * 16)
+        counts.clocks = counts.load
     price, multiplier_of, _prefixes = _prices()
     decoded: dict[int, tuple[int, bool, bool]] = {}
     instructions = {}  # address -> iced instruction
@@ -207,6 +259,10 @@ def run(exe: Path, entry: int | None, cwd: Path, limit: int = LIMIT, watch: set 
         state["before"] = (address, one, memory, factor, prefixes[address])
         counts.instructions += 1
         counts.memory_operands += memory
+        if memory:
+            on486, onp5 = _misaligned(uc, one)
+            counts.misaligned += on486
+            counts.misaligned_p5 += onp5
         if address in pads:
             counts.pad_nops += 1
             counts.pad_clocks += price(one, False, True, 0, None, prefixes[address])

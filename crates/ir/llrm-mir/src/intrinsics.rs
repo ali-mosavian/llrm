@@ -117,6 +117,8 @@ pub enum Intrinsic {
     IsFpClass,
     /// `llvm.fabs`, `llvm.sqrt` and their kin: a function of one float.
     Unary(FloatFunction),
+    /// `llvm.pow` and `llvm.atan2`: a function of two floats.
+    Binary(FloatBinary),
     /// Rounds to an integer as the rounding mode says: by default, to
     /// nearest, ties to even.
     LRint,
@@ -328,8 +330,16 @@ const ASMA64: &str = "llrm.a64.asm.";
 /// The `bits` of an AArch64 block (no bitness of its own: x86-64 holds 64).
 pub const AARCH64: u8 = 0xA6;
 
+/// A block of no instruction set: only an empty one, on a target without
+/// inline-assembly facts (`asm volatile("" ::: "memory")`). Its `bits` is
+/// [`NO_ISA`].
+const ASM_NONE: &str = "llrm.asm.";
+
+/// The `bits` of a block of no instruction set.
+pub const NO_ISA: u8 = 0;
+
 /// The prefix of a block's name at `bits`, and the bitness a prefix states.
-const ASM_PREFIXES: [(u8, &str); 4] = [(16, ASM), (32, ASM32), (64, ASM64), (AARCH64, ASMA64)];
+const ASM_PREFIXES: [(u8, &str); 5] = [(16, ASM), (32, ASM32), (64, ASM64), (AARCH64, ASMA64), (NO_ISA, ASM_NONE)];
 
 /// A word of an inline block that names a symbol: where, as what (`offset`,
 /// `segment`, `reloff`), and plus what.
@@ -483,6 +493,34 @@ pub enum FloatFunction {
     RoundEven,
     /// As `Rint`, without raising inexact.
     NearbyInt,
+    Tan,
+    Asin,
+    Acos,
+    Sinh,
+    Cosh,
+    Tanh,
+    Exp10,
+    Log10,
+}
+
+/// A function of two floats (`llvm.pow`, `llvm.atan2`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FloatBinary {
+    Pow,
+    Atan2,
+}
+
+impl FloatBinary {
+    pub fn apply(
+        self,
+        x: f64,
+        y: f64,
+    ) -> f64 {
+        match self {
+            Self::Pow => x.powf(y),
+            Self::Atan2 => x.atan2(y),
+        }
+    }
 }
 
 impl FloatFunction {
@@ -505,6 +543,14 @@ impl FloatFunction {
             Self::Ceil => x.ceil(),
             Self::Trunc => x.trunc(),
             Self::Round => x.round(),
+            Self::Tan => x.tan(),
+            Self::Asin => x.asin(),
+            Self::Acos => x.acos(),
+            Self::Sinh => x.sinh(),
+            Self::Cosh => x.cosh(),
+            Self::Tanh => x.tanh(),
+            Self::Exp10 => 10f64.powf(x),
+            Self::Log10 => x.log10(),
         }
     }
 }
@@ -762,7 +808,7 @@ thread_local! {
     static PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-const TABLE: [Spec; 113] = [
+const TABLE: [Spec; 123] = [
     overflow("llvm.sadd.with.overflow", BinaryOp::Add, true),
     overflow("llvm.uadd.with.overflow", BinaryOp::Add, false),
     overflow("llvm.ssub.with.overflow", BinaryOp::Sub, true),
@@ -852,6 +898,28 @@ const TABLE: [Spec; 113] = [
     unary("llvm.round", FloatFunction::Round),
     unary("llvm.roundeven", FloatFunction::RoundEven),
     unary("llvm.nearbyint", FloatFunction::NearbyInt),
+    unary("llvm.tan", FloatFunction::Tan),
+    unary("llvm.asin", FloatFunction::Asin),
+    unary("llvm.acos", FloatFunction::Acos),
+    unary("llvm.sinh", FloatFunction::Sinh),
+    unary("llvm.cosh", FloatFunction::Cosh),
+    unary("llvm.tanh", FloatFunction::Tanh),
+    unary("llvm.exp10", FloatFunction::Exp10),
+    unary("llvm.log10", FloatFunction::Log10),
+    arithmetic(
+        "llvm.pow",
+        Intrinsic::Binary(FloatBinary::Pow),
+        Slot::Any(0),
+        &[Slot::Any(0), Slot::Any(0)],
+        Kind::Float,
+    ),
+    arithmetic(
+        "llvm.atan2",
+        Intrinsic::Binary(FloatBinary::Atan2),
+        Slot::Any(0),
+        &[Slot::Any(0), Slot::Any(0)],
+        Kind::Float,
+    ),
     Spec {
         name: "llvm.lrint",
         intrinsic: Intrinsic::LRint,
@@ -1298,6 +1366,7 @@ pub fn is_reserved(name: &str) -> bool {
         || name.starts_with(ASM32)
         || name.starts_with(ASM64)
         || name.starts_with(ASMA64)
+        || name.starts_with(ASM_NONE)
         || name.starts_with("llrm.noalias")
         || name.starts_with("llrm.vararg.")
 }
@@ -1401,6 +1470,14 @@ impl Intrinsic {
                     || flat && (types.int_bits(*ty) == Some(8) || matches!(types.get(*ty), Type::Float(_)))
                     || matches!(block.bits, 64 | AARCH64) && types.int_bits(*ty) == Some(64)
                     || block.bits == AARCH64 && matches!(types.get(*ty), Type::Vector { .. })
+                    // no instruction set: what a general register of the
+                    // target holds, in as many as it takes
+                    || block.bits == NO_ISA
+                        && (types.int_bits(*ty).is_some()
+                            || matches!(
+                                types.get(*ty),
+                                Type::Pointer(_) | Type::Float(FloatKind::Float | FloatKind::Double)
+                            ))
             };
             let answers = match &block.outputs[..] {
                 [] => types.is_void(*returns),

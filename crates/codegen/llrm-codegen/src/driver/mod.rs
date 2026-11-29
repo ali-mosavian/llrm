@@ -602,7 +602,10 @@ pub fn optimized(
     // `lock xadd`, `lock cmpxchg` and `lock add` come with a 486: not in 16-bit
     // code.
     let rmw = tso && llrm_target::Target::layout(&*options.arch).mode >= 32;
-    program.modules.iter_mut().try_for_each(|module| llrm_mir::atomic::lowered(module, native, tso, tso, rmw))?;
+    program
+        .modules
+        .iter_mut()
+        .try_for_each(|module| llrm_mir::atomic::lowered(module, native, tso, tso, rmw, false, false))?;
     timed("mir markers", || program.modules.iter_mut().for_each(llrm_transforms::dead::markers_dropped));
     timed("mir ehprepare", || {
         program
@@ -862,7 +865,7 @@ pub fn statement_table(
         reserve: 0,
         callees: crate::support::hash::IndexMap::from_iter([(
             1,
-            masm::Callee { name: "$statement-table".into(), far: false, pops: 0, code, tail: false },
+            masm::Callee { name: "$statement-table".into(), far: false, pops: 0, code: Some(code), tail: false },
         )]),
         interrupt: None,
         size: false,

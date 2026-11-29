@@ -645,11 +645,14 @@ pub struct InlinePolicy {
     /// thousandths of a clock against the call's latency, weighted by the
     /// site's frequency. 0: the pin's threshold alone.
     pub by_rate: i64,
+    /// Whether the rate refuses a speed site whose cost is under the level's
+    /// bar; false: it only prices the trials past the bar.
+    pub rate_cuts_under_bar: bool,
 }
 
 impl InlinePolicy {
     /// The pin's verdict: neither rule.
-    pub const PIN: InlinePolicy = InlinePolicy { by_size: None, by_rate: 0 };
+    pub const PIN: InlinePolicy = InlinePolicy { by_size: None, by_rate: 0, rate_cuts_under_bar: true };
 }
 
 /// A call site: its arguments and the static frame its callee builds.
@@ -1167,7 +1170,15 @@ pub trait Tti {
                     },
                 ),
             by_rate: self.speed_inline_milliclocks_per_byte(),
+            rate_cuts_under_bar: self.speed_inline_rate_cuts_under_bar(),
         }
+    }
+
+    /// Whether `speed_inline_milliclocks_per_byte` refuses a speed site the
+    /// level's bar inlines. True (the default): bytes are priced at every
+    /// site; false: the pin's bar decides under it, the rate the trials above.
+    fn speed_inline_rate_cuts_under_bar(&self) -> bool {
+        true
     }
 
     /// Whether isel selects a load or store of an integer whose byte size is no
@@ -1198,11 +1209,11 @@ pub trait Tti {
     }
 
     /// Whether the `opt_size_inline_by_code_size` rule also holds a speed
-    /// caller at -O1. true: it does (wasm SZ1, the small targets). false: -O1
-    /// keeps the pin's threshold, which inlines a small callee that grows the
-    /// code (clang -O1, the bar where clocks are judged).
+    /// caller at -O1 (a small target's choice). false: -O1 keeps the pin's
+    /// threshold, which inlines a small callee that grows the code (clang
+    /// -O1, the bar where clocks are judged).
     fn opt_size_inline_rule_at_o1(&self) -> bool {
-        true
+        false
     }
 
     /// The cost model the inliner counts a callee's size with, where the
@@ -1557,25 +1568,6 @@ pub trait Tti {
         false
     }
 
-    /// With `opt_size_inline_outline_trial`: the clock cap of that trial,
-    /// percent of the work without it (`os_trial_clock_cap_percent`'s
-    /// meaning). None: the target's `os_trial_clock_cap_percent`.
-    fn opt_size_inline_outline_clock_cap_percent(&self) -> Option<i64> {
-        None
-    }
-
-    /// DEVIATE INLINE-HINT-RATE: when the trials that keep the calls of a
-    /// hinted callee (keep-hinted-calls, keep-loop-calls) keep the smaller
-    /// object: the work they add is within `percent` of the module's, or at
-    /// most `per_byte` modelled clocks for each byte saved. gcc's
-    /// `want_inline_small_function_p` (growth <= 0) keeps the calls for bytes
-    /// at -Os. Neither alone: the percent misreads code that runs once (+83% is
-    /// 180 clocks for 428 B), the rate passes a loop with a large base. None:
-    /// the shared percent cap.
-    fn opt_size_inline_hint_trial_limits(&self) -> Option<(i64, i64)> {
-        None
-    }
-
     /// With `opt_size_inline_outline_trial`: the most distinct callees a module
     /// may have among the candidate sites and still be compiled again. The
     /// trial's compile cost follows the candidates and its gain does not (QB
@@ -1634,14 +1626,6 @@ pub trait Tti {
         0
     }
 
-    /// INL-HOT: the least site frequency (over the caller's entry) at which a
-    /// call the pin's threshold alone refused is tried inlined at -O2/-O3 and
-    /// kept where the rate pays. Whole units of relative frequency. None: the
-    /// threshold is final.
-    fn inline_hot_trial_frequency(&self) -> Option<i64> {
-        None
-    }
-
     /// DEVIATE INL-SPEED-OS (owner w11, exit 2026-12-05): at a size build an
     /// SZ2 trial the byte count refuses is kept where its sites run at
     /// least this many times per call of the caller and the copies save clocks,
@@ -1657,11 +1641,6 @@ pub trait Tti {
     /// `inline_trial_speed_at_size` keeps, is also tried inlined at a size
     /// build (the sites the by-size bound refused are always tried).
     fn inline_hot_trial_at_size(&self) -> bool {
-        false
-    }
-
-    /// Whether INL-HOT's trials run at -O3 too (false: -O2 only).
-    fn inline_hot_trial_at_o3(&self) -> bool {
         false
     }
 
@@ -1776,12 +1755,6 @@ pub trait Tti {
     /// bytes a loop. False: RS1 alone.
     fn rotation_hot_at_size(&self) -> bool {
         false
-    }
-
-    /// Bytes a loop ROTATION-HOT rotates may add where the finished code
-    /// executes less. 0: the object may not grow (-Os strict on bytes).
-    fn rotation_hot_bytes_per_loop(&self) -> i64 {
-        4
     }
 
     /// DEVIATE GVN-PRE-OPTSIZE: GVN's load PRE inserts no load into a
@@ -2386,11 +2359,6 @@ pub trait Tti {
     /// DEVIATE JT-LATCH-TRIAL: `Tuning::jump_threading_latch_trial_at_size`.
     fn jump_threading_latch_trial_at_size(&self) -> bool {
         false
-    }
-
-    /// DEVIATE OS-TRIAL-CLOCK-CAP: `Tuning::os_trial_clock_cap_percent`.
-    fn os_trial_clock_cap_percent(&self) -> Option<i64> {
-        None
     }
 
     /// DEVIATE BFS-1: `Tuning::cold_site_ignores_sinks`.

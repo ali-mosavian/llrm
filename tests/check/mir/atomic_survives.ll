@@ -1,7 +1,7 @@
 ; RUN: llrm-llc -O2 -S -o /dev/stdout %s
 ; Atomic accesses go through the pipeline as calls nothing may move: each stays where it is, none merged with another or
 ; lifted out of the loop, and the unused one is not removed. Two acquire loads of one flag, a release store of `i`, per trip.
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @flag = global i16 0
 @data = global i16 0
