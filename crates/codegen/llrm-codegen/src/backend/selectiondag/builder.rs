@@ -3823,12 +3823,23 @@ impl Builder<'_> {
         vt: EVT,
         pointer: bool,
     ) -> Result<SDValue, Refused> {
+        let entry = self.dag.entry_node();
+        self.copy_from_reg_on(entry, reg, vt, pointer)
+    }
+
+    /// [`Self::copy_from_reg`] after `entry`, a chain.
+    pub(super) fn copy_from_reg_on(
+        &mut self,
+        entry: SDValue,
+        reg: u32,
+        vt: EVT,
+        pointer: bool,
+    ) -> Result<SDValue, Refused> {
         if let Some(int) = self.soft_float_integer(vt) {
-            let bits = self.copy_from_reg(reg, int, false)?;
+            let bits = self.copy_from_reg_on(entry, reg, int, false)?;
             return Ok(self.dag.get_node(ISD::BitCast, vt, &[bits]));
         }
         let (reg_vt, parts) = self.register_parts(vt)?;
-        let entry = self.dag.entry_node();
         if parts > 1 {
             // each part's copy chained to the one before; the parts paired
             let regs = self.info.part_regs(reg, parts);
@@ -3927,6 +3938,21 @@ impl Builder<'_> {
         reg: u32,
         extend: ISD,
     ) -> Result<(), Refused> {
+        let entry = self.dag.entry_node();
+        let chain = self.copy_to_reg_on(entry, value, reg, extend)?;
+        self.pending_exports.push(chain);
+        Ok(())
+    }
+
+    /// `RegsForValue::getCopyToRegs` on `chain`: `value` into `reg` (and its
+    /// parts' registers), the copies' chain.
+    pub(super) fn copy_to_reg_on(
+        &mut self,
+        chain: SDValue,
+        value: SDValue,
+        reg: u32,
+        extend: ISD,
+    ) -> Result<SDValue, Refused> {
         let mut vt = self.dag.value_type(value);
         let mut value = value;
         if let Some(int) = self.soft_float_integer(vt) {
@@ -3934,15 +3960,12 @@ impl Builder<'_> {
             vt = int;
         }
         let (reg_vt, parts) = self.register_parts(vt)?;
-        let entry = self.dag.entry_node();
         if parts > 1 {
             let regs = self.info.part_regs(reg, parts);
             let halves = self.split_parts(value, reg_vt, parts);
             let copies: Vec<SDValue> =
-                halves.iter().zip(&regs).map(|(half, reg)| self.dag.get_copy_to_reg(entry, *reg, *half)).collect();
-            let chain = self.dag.get_token_factor(&copies);
-            self.pending_exports.push(chain);
-            return Ok(());
+                halves.iter().zip(&regs).map(|(half, reg)| self.dag.get_copy_to_reg(chain, *reg, *half)).collect();
+            return Ok(self.dag.get_token_factor(&copies));
         }
         // `RegsForValue::getCopyToRegs`: "if (ExtendKind == ISD::ANY_EXTEND) if
         // (TLI.isZExtFree(peekThroughFreeze(Val), RegisterVT))".
@@ -3956,9 +3979,7 @@ impl Builder<'_> {
             extend
         };
         let value = if reg_vt == vt { value } else { self.dag.get_node(extend, reg_vt, &[value]) };
-        let chain = self.dag.get_copy_to_reg(entry, reg, value);
-        self.pending_exports.push(chain);
-        Ok(())
+        Ok(self.dag.get_copy_to_reg(chain, reg, value))
     }
 
     fn set_value(

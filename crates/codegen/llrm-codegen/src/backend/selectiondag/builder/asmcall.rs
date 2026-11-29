@@ -9,6 +9,7 @@ use llrm_target::inline_asm::AsmRegister;
 
 use super::super::dag::SDValue;
 use super::super::inline_asm::lower_asm;
+use super::super::isd::ISD;
 use super::super::mvt::{EVT, MVT};
 use super::LoweringNodes;
 use super::{Builder, Refused};
@@ -28,6 +29,9 @@ impl Builder<'_> {
             let barrier = self.dag.get_membarrier(root);
             self.dag.set_root(barrier);
             return Ok(());
+        }
+        if block.bits == llrm_mir::intrinsics::NO_ISA {
+            return self.visit_tied_copy(instruction, &block);
         }
         let arguments = &instruction.operands[..instruction.operands.len() - 1];
         let (symbols, inputs) = arguments.split_at(block.fixups.len());
@@ -148,11 +152,41 @@ impl Builder<'_> {
         register: llrm_lir::registers::RegId,
         vt: EVT,
     ) -> EVT {
-        match vt {
-            EVT::Simple(MVT::F32) if self.arch.registers().integer(register) => EVT::Simple(MVT::I32),
-            EVT::Simple(MVT::F64) if self.arch.registers().integer(register) => EVT::Simple(MVT::I64),
-            _ => vt,
+        if self.arch.registers().integer(register) { bits_of(vt) } else { vt }
+    }
+
+    /// A block of no instruction set with an output (`"+r"(p)`, `=r,0`): the
+    /// value of the input named as the output is, through a virtual register
+    /// as a general one holds it, which the combiner does not see through, as
+    /// it does not see through `INLINEASM`'s tied operand (a `COPY` after
+    /// selection). A float passes as its bits: on a 68881 that rounds it to
+    /// its type, as the register the asm asked for does.
+    fn visit_tied_copy(
+        &mut self,
+        instruction: &Instruction,
+        block: &llrm_mir::intrinsics::AsmBlock,
+    ) -> Result<(), Refused> {
+        let [output] = &block.outputs[..] else {
+            return Err(Refused("a block of no instruction set with outputs other than one"));
+        };
+        let at = block.inputs.iter().position(|one| one == output).ok_or(Refused("an output tied to no input"))?;
+        let operand = *instruction.operands.get(at).ok_or(Refused("a tied input without an argument"))?;
+        let result = instruction.result.ok_or(Refused("a block's output with no result"))?;
+        let value = self.get_value(operand)?;
+        let vt = self.dag.value_type(value);
+        let held = bits_of(vt);
+        let value = if held == vt { value } else { self.cast_value(CastOp::BitCast, value, held, Default::default())? };
+        let mut root = self.root();
+        if block.memory {
+            root = self.dag.get_membarrier(root);
+            self.dag.set_root(root);
         }
+        let reg = self.info.new_reg();
+        let chain = self.copy_to_reg_on(root, value, reg, ISD::AnyExtend)?;
+        let copy = self.copy_from_reg_on(chain, reg, held, false)?;
+        let copy = if held == vt { copy } else { self.cast_value(CastOp::BitCast, copy, vt, Default::default())? };
+        self.set_value(result, copy);
+        Ok(())
     }
 
     /// A float operand for the x87 stack, which holds `x86_fp80`: a narrower
@@ -181,5 +215,15 @@ impl Builder<'_> {
             }
             _ => Ok(value),
         }
+    }
+}
+
+/// The integer a general register holds a value of type `vt` as: a float's
+/// bits (`getCopyToParts` bitcasts an `r` operand to the register's type).
+fn bits_of(vt: EVT) -> EVT {
+    match vt {
+        EVT::Simple(MVT::F32) => EVT::Simple(MVT::I32),
+        EVT::Simple(MVT::F64) => EVT::Simple(MVT::I64),
+        _ => vt,
     }
 }

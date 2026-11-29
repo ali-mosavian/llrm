@@ -318,29 +318,8 @@ pub fn translate_flat(
             out.push(line.to_owned());
             continue;
         }
-        let (mut call, mut declare) =
-            if is_empty_asm(line) { empty_block(line)? } else { flat_block(line, flat, assemble)? };
-        // The name is the bytes, registers and clobbers: two blocks alike in
-        // those and unlike in the types of their operands are two
-        // functions, so the later one takes a suffix.
-        let name = declare.split('"').nth(1).unwrap_or_default().to_owned();
-        let signature = |declare: &str| declare.split_once("\"(").map(|(_, types)| types.to_owned());
-        let mut suffix = 0;
-        while let Some(taken) = declares.iter().find(|one| one.contains(&format!("@\"{name}{}\"", unique(suffix)))) {
-            if signature(taken) == signature(&declare) {
-                break;
-            }
-            suffix += 1;
-        }
-        if suffix > 0 {
-            let renamed = format!("{name}{}", unique(suffix));
-            call = call.replace(&format!("@\"{name}\""), &format!("@\"{renamed}\""));
-            declare = declare.replace(&format!("@\"{name}\""), &format!("@\"{renamed}\""));
-        }
-        out.push(call);
-        if !declares.contains(&declare) {
-            declares.push(declare);
-        }
+        let (call, declare) = if is_empty_asm(line) { empty_block(line)? } else { flat_block(line, flat, assemble)? };
+        out.push(apart(call, declare, &mut declares));
     }
     let mut joined = out.join("\n");
     joined.push('\n');
@@ -354,6 +333,35 @@ pub fn translate_flat(
 /// The suffix of the `n`th block of one name and different operand types.
 fn unique(n: usize) -> String {
     if n == 0 { String::new() } else { format!(".s{n}") }
+}
+
+/// `call`, renamed apart from the blocks `declares` holds: the name is the
+/// bytes, registers and clobbers, so two blocks alike in those and unlike in
+/// the types of their operands are two functions, and the later one takes a
+/// suffix. Its declaration joins `declares`.
+fn apart(
+    mut call: String,
+    mut declare: String,
+    declares: &mut Vec<String>,
+) -> String {
+    let name = declare.split('"').nth(1).unwrap_or_default().to_owned();
+    let signature = |declare: &str| declare.split_once("\"(").map(|(_, types)| types.to_owned());
+    let mut suffix = 0;
+    while let Some(taken) = declares.iter().find(|one| one.contains(&format!("@\"{name}{}\"", unique(suffix)))) {
+        if signature(taken) == signature(&declare) {
+            break;
+        }
+        suffix += 1;
+    }
+    if suffix > 0 {
+        let renamed = format!("{name}{}", unique(suffix));
+        call = call.replace(&format!("@\"{name}\""), &format!("@\"{renamed}\""));
+        declare = declare.replace(&format!("@\"{name}\""), &format!("@\"{renamed}\""));
+    }
+    if !declares.contains(&declare) {
+        declares.push(declare);
+    }
+    call
 }
 
 /// The top-level `, `-separated items of `text` (not inside parentheses or
@@ -786,19 +794,12 @@ pub fn with_empty_asm_hidden(text: &str) -> Result<String, String> {
     let mut out: Vec<String> = Vec::new();
     let mut declares: Vec<String> = Vec::new();
     for line in text.lines() {
-        if let Some(copy) = tied_empty_asm(line) {
-            out.push(copy?);
-            continue;
-        }
-        if !is_empty_asm(line) {
+        if !is_empty_template(line) {
             out.push(line.to_owned());
             continue;
         }
         let (call, declare) = empty_block(line)?;
-        out.push(call);
-        if !declares.contains(&declare) {
-            declares.push(declare);
-        }
+        out.push(apart(call, declare, &mut declares));
     }
     out.extend(declares);
     let mut joined = out.join("\n");
@@ -808,14 +809,21 @@ pub fn with_empty_asm_hidden(text: &str) -> Result<String, String> {
 
 /// An empty asm call as a call of `llrm.asm.*`, a block of no instruction set,
 /// and its declaration: no instruction, but the call keeps what it may read
-/// and write (`~{memory}`) and its operands escape, as the asm did. Every
-/// backend lowers it to a node on the chain that emits nothing.
+/// and write (`~{memory}`, its attribute groups) and its operands escape, as
+/// the asm did. An output is tied to an input (`"+r"(p)`, `=r,0`): both are
+/// named [`TIED`] with the output's number, and the block's value is that
+/// input's, opaque as the asm's was. Every backend lowers it to a node on the
+/// chain that emits nothing, or a copy of the tied input.
 fn empty_block(line: &str) -> Result<(String, String), String> {
-    let call = line.trim().strip_prefix("tail ").unwrap_or(line.trim());
+    let (destination, call) = match line.trim().split_once(" = ") {
+        Some((destination, call)) => (Some(destination), call),
+        None => (None, line.trim()),
+    };
+    let call = ["tail ", "musttail ", "notail "].iter().find_map(|one| call.strip_prefix(one)).unwrap_or(call);
     let call = call.strip_prefix("call ").ok_or("asm: not a call")?;
-    let (_, rest) = call.split_once(" asm sideeffect ").ok_or("asm: no asm")?;
+    let (returns, rest) = call.split_once(" asm ").ok_or("asm: no asm")?;
     let mut at = 0;
-    for word in ["inteldialect ", "alignstack ", "unwind "] {
+    for word in ["sideeffect ", "inteldialect ", "alignstack ", "unwind "] {
         if rest[at..].starts_with(word) {
             at += word.len();
         }
@@ -832,9 +840,13 @@ fn empty_block(line: &str) -> Result<(String, String), String> {
         })
         .map(|(at, _)| at)
         .ok_or("asm: unclosed arguments")?;
+    // the call site's attribute groups (`#1 = { nounwind memory(none) }`):
+    // what the asm reads and writes; its metadata (`!srcloc`) is the asm's
+    let groups: Vec<&str> =
+        arguments[end + 1..].split([' ', ',']).filter(|one| one.starts_with('#')).collect();
     // `elementtype(T)` belongs to asm operands only
-    let arguments: Vec<String> = arguments[..end]
-        .split(", ")
+    let arguments: Vec<String> = split_top(&arguments[..end])
+        .into_iter()
         .filter(|one| !one.trim().is_empty())
         .map(|one| {
             match one.split_once("elementtype(").and_then(|(head, tail)| Some((head, tail.split_once(") ")?.1))) {
@@ -848,72 +860,76 @@ fn empty_block(line: &str) -> Result<(String, String), String> {
         .map(|one| one.split_once(' ').map_or(one.as_str(), |(ty, _)| ty))
         .collect::<Vec<_>>()
         .join(", ");
+    let operands: Vec<&str> = constraints.split(',').filter(|one| !one.starts_with('~')).collect();
+    let (outputs, inputs) = tied_operands(&operands, constraints)?;
     let name = llrm_mir::intrinsics::asm_name(&llrm_mir::intrinsics::AsmBlock {
         bits: llrm_mir::intrinsics::NO_ISA,
         code: Vec::new(),
-        inputs: Vec::new(),
-        outputs: Vec::new(),
+        inputs,
+        outputs,
         clobbers: Vec::new(),
         memory: constraints.split(',').any(|one| one == "~{memory}"),
         fixups: Vec::new(),
     });
-    Ok((format!("  call void @\"{name}\"({})", arguments.join(", ")), format!("declare void @\"{name}\"({types})")))
+    let returns = returns.trim();
+    let groups = groups.iter().map(|one| format!(" {one}")).collect::<String>();
+    let call = format!("call {returns} @\"{name}\"({}){groups}", arguments.join(", "));
+    let call = match destination {
+        Some(destination) => format!("  {destination} = {call}"),
+        None => format!("  {call}"),
+    };
+    Ok((call, format!("declare {returns} @\"{name}\"({types})")))
 }
 
-/// `__asm__("" : "+r"(p))` (`=r,0`): no instruction, so its one output is the
-/// input tied to it, a copy. None for another line; an error for an empty
-/// asm with an output not tied to an input, whose value nothing defines.
-fn tied_empty_asm(line: &str) -> Option<Result<String, String>> {
-    let (destination, call) = line.split_once(" = ")?;
-    let call = call.trim_start_matches("tail ").strip_prefix("call ")?;
-    let (ty, rest) = call.split_once(" asm ")?;
-    let mut rest = rest;
-    for word in ["sideeffect ", "inteldialect ", "alignstack ", "unwind "] {
-        rest = rest.strip_prefix(word).unwrap_or(rest);
+/// What names an operand of an empty block tied to its output `n`:
+/// `tie<n>`, no register of any target.
+const TIED: &str = "tie";
+
+/// The names of an empty block's outputs and inputs: none without an output;
+/// else its one output, a general register (`=r`), and the input tied to it
+/// both [`TIED`], any other input `in`. An output tied to no input has no
+/// value, and a register class other than `r` is a target's fact this path
+/// has not.
+fn tied_operands(
+    operands: &[&str],
+    constraints: &str,
+) -> Result<(Vec<String>, Vec<String>), String> {
+    let outputs: Vec<&&str> = operands.iter().filter(|one| one.starts_with('=')).collect();
+    if outputs.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
     }
-    if !rest.starts_with("\"\",") || ty.trim_start().starts_with('{') {
-        return None;
+    if outputs.len() != 1 {
+        return Err(format!("asm: an empty block with outputs other than one: `{constraints}`"));
     }
-    Some((|| {
-        let (constraints, next) = quoted(rest, 4)?;
-        let arguments = rest[next..].strip_prefix('(').ok_or("asm: no arguments")?;
-        let mut depth = 0;
-        let end = arguments
-            .char_indices()
-            .find(|&(_, one)| {
-                depth += i32::from(one == '(') - i32::from(one == ')');
-                depth < 0
-            })
-            .map(|(at, _)| at)
-            .ok_or("asm: unclosed arguments")?;
-        let arguments = split_top(&arguments[..end]);
-        let operands: Vec<&str> = constraints.split(',').filter(|one| !one.starts_with('~')).collect();
-        let inputs: Vec<&&str> = operands.iter().filter(|one| !one.starts_with('=')).collect();
-        if operands.iter().filter(|one| one.starts_with('=')).count() != 1 {
-            return Err(format!("asm: an empty block with outputs other than one: `{constraints}`"));
-        }
-        let tied = inputs
-            .iter()
-            .position(|one| **one == "0")
-            .ok_or_else(|| format!("asm: an empty block whose output is tied to no input: `{constraints}`"))?;
-        let argument = arguments.get(tied).ok_or("asm: a tied input without an argument")?;
-        let words: Vec<&str> = argument.split_whitespace().collect();
-        let (Some(of), Some(value)) = (words.first(), words.last()) else {
-            return Err("asm: an empty argument".into());
-        };
-        Ok(format!("{destination} = bitcast {of} {value} to {}", ty.trim()))
-    })())
+    if *outputs[0] != "=r" {
+        return Err(format!("asm: an empty block's output other than a general register: `{constraints}`"));
+    }
+    let inputs: Vec<String> = operands
+        .iter()
+        .filter(|one| !one.starts_with('='))
+        .map(|one| if *one == "0" { format!("{TIED}0") } else { "in".to_owned() })
+        .collect();
+    if !inputs.iter().any(|one| one.starts_with(TIED)) {
+        return Err(format!("asm: an empty block whose output is tied to no input: `{constraints}`"));
+    }
+    Ok((vec![format!("{TIED}0")], inputs))
 }
 
 /// `asm volatile ("" : : "g" (p) : "memory")`: no instruction, only an
 /// optimisation barrier.
 fn is_empty_asm(line: &str) -> bool {
-    let Some(at) = line.find(" asm sideeffect ") else { return false };
-    if !is_asm(line) || line.contains(" = call ") {
+    is_asm(line) && !line.contains(" = call ") && is_empty_template(line)
+}
+
+/// A call of an asm whose template is empty, of any result and dialect.
+fn is_empty_template(line: &str) -> bool {
+    let line = line.trim_start();
+    let call = line.split_once(" = ").map_or(line, |(_, call)| call);
+    let call = ["tail ", "musttail ", "notail "].iter().find_map(|one| call.strip_prefix(one)).unwrap_or(call);
+    let Some((_, mut rest)) = call.strip_prefix("call ").and_then(|call| call.split_once(" asm ")) else {
         return false;
-    }
-    let mut rest = &line[at + " asm sideeffect ".len()..];
-    for word in ["inteldialect ", "alignstack ", "unwind "] {
+    };
+    for word in ["sideeffect ", "inteldialect ", "alignstack ", "unwind "] {
         rest = rest.strip_prefix(word).unwrap_or(rest);
     }
     rest.starts_with("\"\",")
@@ -1112,15 +1128,25 @@ fn renumber(
 mod tests {
     use super::*;
 
-    /// QuickrBasic's exec.c keeps a SINGLE apart with `__asm__("" : "+r"(p))`;
-    /// a target without inline-assembly facts (m68k) left the asm in the IR
-    /// and its llc refused the module ("expected a constant, found `asm`").
+    /// QuickrBasic's exec.c keeps a SINGLE apart with `__asm__("" : "+r"(p))`.
+    /// A bitcast in its place let the optimizer fold through it (a constant
+    /// input came out the constant); the block's call is as opaque as the asm,
+    /// and keeps its attribute groups.
     #[test]
-    fn an_empty_asm_whose_output_is_tied_to_an_input_is_a_copy() {
+    fn an_empty_asm_whose_output_is_tied_to_an_input_is_an_opaque_block() {
         let line = "  %4 = tail call float asm \"\", \"=r,0,~{dirflag},~{fpsr},~{flags}\"(float %3) #1, !srcloc !5\n";
-        assert_eq!(with_empty_asm_hidden(line).unwrap(), "  %4 = bitcast float %3 to float\n");
+        let out = with_empty_asm_hidden(line).unwrap();
+        assert_eq!(
+            out,
+            "  %4 = call float @\"llrm.asm..tie0.tie0.-.n\"(float %3) #1\ndeclare float @\"llrm.asm..tie0.tie0.-.n\"(float)\n"
+        );
+        let int = "  %1 = tail call i32 asm \"\", \"=r,0\"(i32 12) #1\n";
+        let both = with_empty_asm_hidden(&format!("{line}{int}")).unwrap();
+        assert!(both.contains("call i32 @\"llrm.asm..tie0.tie0.-.n.s1\"(i32 12) #1"), "{both}");
         let untied = "  %4 = tail call i32 asm \"\", \"=r\"() #1\n";
         assert!(with_empty_asm_hidden(untied).unwrap_err().contains("tied to no input"), "untied");
+        let float_class = "  %4 = tail call float asm \"\", \"=f,0\"(float %3) #1\n";
+        assert!(with_empty_asm_hidden(float_class).unwrap_err().contains("general register"), "=f");
     }
 
     /// The registers an asm constraint may name come from the target's `@asm`
