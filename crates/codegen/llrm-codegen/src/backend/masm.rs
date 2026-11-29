@@ -1187,10 +1187,7 @@ pub(crate) fn wrap_of(
     frame: bool,
     stack_addressed: bool,
 ) -> Option<crate::backend::shrinkwrap::Wrap> {
-    // A reserved call area lies below the saved registers; registers saved
-    // past the entry would lie below it (the pin's ShrinkWrap counts a call
-    // as a use of the frame, so no save point is past one).
-    if body.unwrapped || moves_stack(body) || realign_of(body) != 0 || body.call_area != 0 {
+    if body.unwrapped || moves_stack(body) || realign_of(body) != 0 {
         return None;
     }
     let lows = saved_of(procedure);
@@ -1203,13 +1200,26 @@ pub(crate) fn wrap_of(
         && procedure.stack_check.is_none()
         && procedure.callees.values().all(|one| !may_address_frame(one.code.as_deref().unwrap_or_default()));
     let registers = &procedure.registers;
-    crate::backend::shrinkwrap::wrapped(
+    let wrap = crate::backend::shrinkwrap::wrapped(
         body,
         &kept,
         (frame && movable).then_some((registers.pointer, registers.stack)),
         stack_addressed,
         procedure.size && !registers.wrap_split_size,
-    )
+    )?;
+    // DEVIATE CA-WRAP: a reserved call area lies below the saved registers; a
+    // register saved anywhere but with the frame would lie below it. The pin's
+    // PEI lays the area out with the frame at the save point.
+    let together = |wrap: &crate::backend::shrinkwrap::Wrap| {
+        use crate::backend::shrinkwrap::Piece;
+        let all = |pieces: Vec<&Piece>| {
+            pieces.contains(&&Piece::Frame)
+                && pieces.iter().filter(|piece| matches!(piece, Piece::Saved(_))).count() == kept.len()
+        };
+        wrap.wrapped.is_empty()
+            || (all(wrap.wrapped.iter().collect()) && wrap.opens.values().all(|one| all(one.iter().collect())))
+    };
+    (body.call_area == 0 || kept.is_empty() || together(&wrap)).then_some(wrap)
 }
 
 /// The alignment the stack pointer is realigned to for `body`'s over-aligned
