@@ -765,13 +765,23 @@ pub fn text(lowered: &Lowered) -> String {
 
 /// `template` with its blocks' operations replaced by the body's: everything
 /// that is not an operation (labels, frame objects, pool) is the template's.
+/// A block is the template's block of its `at`; a block the body dropped is
+/// gone. Phis come back as `Op::Phi`, and a target-generic copy (`mov`, which
+/// a shared phase makes) as `Op::Copy`, each of its values' class.
 pub fn from_lir(
     lowered: &Lowered,
     template: &MFunc,
 ) -> Result<MFunc, Unmapped> {
     let mut function = template.clone();
     function.blocks = Vec::new();
-    for (block, original) in lowered.body.blocks.iter().zip(&template.blocks) {
+    // A shared phase numbers the values it makes past the body's last.
+    function.next_register = function.next_register.max(Gpr::FIRST_VIRTUAL + lowered.body.next_value());
+    let mut generic = Vec::new();
+    for block in lowered.body.blocks.iter() {
+        let original = template
+            .blocks
+            .get(block.at as usize)
+            .ok_or_else(|| Unmapped(format!("a block the template has not: {}", block.at)))?;
         let mut rebuilt = MBlock { label: original.label.clone(), ops: Default::default() };
         for insn in block.insns.iter() {
             let what = insn.what.as_ref().expect("a selected instruction");
@@ -780,8 +790,6 @@ pub fn from_lir(
                 rebuilt.ops.push_at(Op::DbgValue { variable, reg }, insn.line);
                 continue;
             }
-            let mmo = mmo_of(insn, &lowered.body.symbols);
-            let cx = Back { template, symbols: &lowered.body.symbols, mmo: mmo.as_ref() };
             let mut again;
             let what = if lowered.tied.is_empty() {
                 what
@@ -790,11 +798,111 @@ pub fn from_lir(
                 again.dests.iter_mut().chain(again.sources.iter_mut()).for_each(|place| renumber(place, &lowered.tied));
                 &again
             };
+            if what.name.as_deref() == Some("mov") && what.op == Operation::Move {
+                generic.push((function.blocks.len(), rebuilt.ops.len()));
+                rebuilt
+                    .ops
+                    .push_at(
+                        Op::Copy { dst: reg_of(&what.dests[0], false), src: reg_of(&what.sources[0], false) },
+                        insn.line,
+                    );
+                continue;
+            }
+            let mmo = mmo_of(insn, &lowered.body.symbols);
+            let cx = Back { template, symbols: &lowered.body.symbols, mmo: mmo.as_ref() };
             rebuilt.ops.push_at(back(&cx, what)?, insn.line);
         }
         function.blocks.push(rebuilt);
     }
+    // Each value's class, from the operations that name it with one; a
+    // generic copy or a phi takes the class of a value it joins.
+    let mut fpr: HashMap<u32, bool> = HashMap::default();
+    let mut note = |register: Reg| {
+        if let (true, MfReg::Virt(value)) = (register.is_virtual(), lir_register(register)) {
+            fpr.insert(value, matches!(register, Reg::Fpr(_)));
+        }
+    };
+    for op in template.blocks.iter().flat_map(|block| block.ops.iter()) {
+        let (defs, uses) = op.defs_and_uses();
+        defs.into_iter().chain(uses).for_each(&mut note);
+    }
+    for (index, block) in function.blocks.iter().enumerate() {
+        for (place, op) in block.ops.iter().enumerate() {
+            if !generic.contains(&(index, place)) {
+                let (defs, uses) = op.defs_and_uses();
+                defs.into_iter().chain(uses).for_each(&mut note);
+            }
+        }
+    }
+    let joined: Vec<Vec<u32>> = generic
+        .iter()
+        .map(|&(index, place)| {
+            let Op::Copy { dst, src } = function.blocks[index].ops.get(place).expect("noted") else { unreachable!() };
+            [*dst, *src].iter().filter_map(|one| virtual_value(*one)).collect()
+        })
+        .chain(lowered.body.blocks.iter().flat_map(|block| {
+            block
+                .phis
+                .iter()
+                .map(|phi| std::iter::once(phi.result).chain(phi.incoming.iter().map(|(_, value)| *value)).collect())
+        }))
+        .collect();
+    loop {
+        let mut grew = false;
+        for values in &joined {
+            if let Some(class) = values.iter().find_map(|value| fpr.get(value).copied()) {
+                for value in values {
+                    grew |= fpr.insert(*value, class).is_none();
+                }
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    let register = |value: u32| -> Result<Reg, Unmapped> {
+        let class = fpr.get(&value).copied().ok_or_else(|| Unmapped(format!("no class for %{value}")))?;
+        let class = if class { crate::lir_view::Class::Fpr } else { crate::lir_view::Class::Gpr };
+        Ok(machine_register(MfReg::Virt(value), class))
+    };
+    for &(index, place) in &generic {
+        let Op::Copy { dst, src } = function.blocks[index].ops.get(place).expect("noted").clone() else {
+            unreachable!()
+        };
+        let (dst, src) = (virtual_value(dst).map_or(Ok(dst), register)?, virtual_value(src).map_or(Ok(src), register)?);
+        *function.blocks[index].ops.op_mut(place) = Op::Copy { dst, src };
+    }
+    for (index, block) in lowered.body.blocks.iter().enumerate() {
+        let phis = block
+            .phis
+            .iter()
+            .map(|phi| {
+                let incoming = phi
+                    .incoming
+                    .iter()
+                    .map(|(from, value)| {
+                        let label = template
+                            .blocks
+                            .get(*from as usize)
+                            .ok_or_else(|| Unmapped(format!("phi from a block the template has not: {from}")))?;
+                        Ok((register(*value)?, label.label.clone()))
+                    })
+                    .collect::<Result<Vec<_>, Unmapped>>()?;
+                Ok(Op::Phi { dst: register(phi.result)?, incoming })
+            })
+            .collect::<Result<Vec<_>, Unmapped>>()?;
+        for (at, phi) in phis.into_iter().enumerate() {
+            function.blocks[index].ops.insert(at, phi);
+        }
+    }
     Ok(function)
+}
+
+fn virtual_value(register: Reg) -> Option<u32> {
+    match (register.is_virtual(), lir_register(register)) {
+        (true, MfReg::Virt(value)) => Some(value),
+        _ => None,
+    }
 }
 
 thread_local! {

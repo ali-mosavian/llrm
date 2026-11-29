@@ -142,6 +142,60 @@ pub fn run(body: LirBody) -> Result<(LirBody, Vec<Stage>), String> {
     Ok((body, stages))
 }
 
+/// The shared phases the pin runs first on the selected SSA body
+/// (`addMachineSSAOptimization` up to `addILPOpts`): early tail duplication,
+/// then the phi and dead-instruction clean-ups it leaves.
+const EARLY_SSA: [&str; 3] = ["EarlyTailDuplicate", "OptimizePHIs", "DeadMachineInstructionElim"];
+
+/// Run [`EARLY_SSA`] on `function`, phis and all, and put the result back in
+/// its place. `size` is `-Os`. A phase that refuses the body is skipped; one
+/// that breaks it is an error.
+pub fn run_early(
+    function: &mut crate::mfunc::MFunc,
+    size: bool,
+) -> Result<(), String> {
+    let arch = Arm64;
+    let profile = tuned_for(&arch, "generic", size)?;
+    let regs = llrm_lir::registers::Regs(arch.registers());
+    let segments = Segments::of(&arch.machine(), regs, arch.operand_bytes());
+    let classes = Rc::new(RegisterClasses::of(&arch));
+    let omitted: Vec<&str> = arch.omitted_phases().iter().map(|(name, _)| *name).collect();
+    let phases = flow::machine_with(
+        &Default::default(),
+        None,
+        None,
+        None,
+        false,
+        profile,
+        &segments,
+        &classes,
+        &Rules::NONE,
+        &arch.frame_registers(),
+        Selector::Old,
+        &omitted,
+    )?;
+    let _file = enter(Regs(&crate::REGISTER_INFO));
+    let mut lowered = super::to_lir(function).map_err(|super::Unmapped(form)| format!("unmapped form {form}"))?;
+    let mut ran = 0;
+    for mut phase in phases.into_iter() {
+        if phase.class_name() == "PhiElimination" || ran == EARLY_SSA.len() {
+            break;
+        }
+        if EARLY_SSA[ran] != phase.class_name() {
+            continue;
+        }
+        ran += 1;
+        match flow::checked(lowered.body.clone(), phase.as_mut(), true, None, &classes, &segments, &arch) {
+            Ok(body) => lowered.body = body,
+            Err(Checked::Refused(_)) => {}
+            Err(Checked::Malformed(why)) => return Err(format!("{}: {}", EARLY_SSA[ran - 1], why.0)),
+        }
+    }
+    *function = super::from_lir(&lowered, function)
+        .map_err(|super::Unmapped(form)| format!("@{}: no way back for {form}", function.name))?;
+    Ok(())
+}
+
 /// One tab-separated line per phase, for a corpus tally.
 pub fn report(
     function: &str,

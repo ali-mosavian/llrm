@@ -320,6 +320,14 @@ fn lower_function(
     dump("Select", &machine);
     let before_allocation = llrm_support::debug::span("arm64 machine passes before allocation");
     crate::mfunc::remove_unreachable_blocks(&mut machine);
+    // The pin's SSA optimizations ahead of its ILP ones (ccmp, early
+    // if-conversion); an `optnone` function skips them.
+    if !flagged(function, &["optnone"]) {
+        let size = flagged(function, &["minsize", "optsize"]);
+        llrm_support::debug::timed("arm64 early ssa", || crate::lir_body::stages::run_early(&mut machine, size))
+            .map_err(|why| format!("@{name}: {why}"))?;
+        dump("EarlySsa", &machine);
+    }
     // `AArch64ConditionalCompares` runs just before early if-conversion and
     // skips an `optnone` function too; `LLRM_ARM64_CCMP=off` is
     // `-aarch64-enable-ccmp=false`.
