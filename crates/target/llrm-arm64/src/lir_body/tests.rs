@@ -1175,3 +1175,30 @@ fn a_constant_a_loop_copies_is_made_in_the_preheader() {
     assert!(has(&body, 1, "MOVImm"), "the premise: the constant starts in the loop");
     assert!(has(&after, 0, "MOVImm") && !has(&after, 1, "MOVImm"), "the constant stayed in the loop");
 }
+
+/// Register 31 of an immediate add is the stack pointer: `add x, sp, #0` (a
+/// VLA's `stacksave`) read the zero register in the shared phases' view, so
+/// their MachineSink moved it below the allocation it guards and
+/// vla_stack_restored ran with the stack pointer restored too low (arm64
+/// -O1/-O2 WRONG). A flag-setting add's destination 31 stays the zero
+/// register.
+#[test]
+fn an_immediate_add_of_register_31_reads_the_stack_pointer() {
+    let save = Op::I(Inst::AddSubImm {
+        op: AddSub { subtract: false, set_flags: false },
+        width: Width::X,
+        rd: g(0),
+        rn: Gpr::R31,
+        imm12: 0,
+        shift12: false,
+    });
+    let lowered = to_lir(&function(vec![save.clone()])).expect("maps");
+    let what = lowered.body.blocks[0].insns[0].what.clone().expect("selected");
+    let read = match &what.sources[0] {
+        Loc::Reg(register) => register.register,
+        other => panic!("a register source, found {other:?}"),
+    };
+    assert_eq!(rooted(read), crate::reg::SP);
+    let back = round_trip(&function(vec![save.clone()])).expect("round-trips");
+    assert_eq!(back.blocks[0].ops.iter().next(), Some(&save));
+}
