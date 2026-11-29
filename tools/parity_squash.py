@@ -962,6 +962,8 @@ def squash(number: str, info: dict, body: str, run=subprocess.run, update=update
         why = ' '.join((done.stderr or done.stdout or 'no message').split())[-200:]
         detail = conflict_detail(info["headRefOid"], info.get("body") or pr_body(number)) if "merge conflicts" in why else ""
         print(f"#{number}: REFUSED: the squash was refused by GitHub: {why}{detail}")
+    if done.returncode == 0:
+        record_merge(number, "gate-ok", run)
     return done.returncode == 0
 
 
@@ -2630,8 +2632,6 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
             if not landed_ok:
                 late_drops.append(number)
             if landed_ok:
-                git("fetch", "-q", "origin", BRANCH)
-                log_landed(git("rev-parse", BASE).strip(), number, "gate-ok")
                 print(delete_merged_head(number))
 
     with land_lock():
@@ -2857,6 +2857,52 @@ def log_landed(sha: str, number: str, result: str, path: Path | None = None) -> 
         log.write(f"{sha} #{number} {result} {datetime.date.today().isoformat()}\n")
 
 
+def record_merge(number: str, result: str, run=subprocess.run, path: Path | None = None, wait: float = 2) -> str:
+    """The squash commit of `number`, merged a moment ago, logged before anything that can fail or wait: #11006's line followed a fetch, the fetch failed
+    ("incorrect old value"), and every later batch was refused for an unlogged landing the runner made itself."""
+    for _ in range(5):
+        done = run(["gh", "pr", "view", number, "--json", "mergeCommit"], capture_output=True, text=True, errors="replace")
+        if oid := ((json.loads(done.stdout or "{}") if done.returncode == 0 else {}).get("mergeCommit") or {}).get("oid"):
+            log_landed(oid, number, result, path)
+            return oid
+        time.sleep(wait)
+    raise SystemExit(f"#{number} merged but GitHub names no merge commit yet; once it does: {LOG_LANDED_COMMAND} <sha>")
+
+
+LOG_LANDED_COMMAND = "python3 tools/parity_squash.py log-landed"
+
+
+def runner_merged(number: str, logs: Path | None = None, vouched: Path | None = None) -> str:
+    """"" when the runner's own records show it merged PR `number`: a squash log (`sq-*.log` in LAND_TMP) prints `#N: vouched: <line>` and then `STAGE squash #N`,
+    and that vouch still stands in the vouched file; else what is missing. A merge commit alone also names a PR merged by hand."""
+    logs = logs or Path(os.environ.get("LAND_TMP") or "/tmp/landing")
+    vouches = []
+    for log in sorted(logs.glob("sq-*.log")):
+        line = ""
+        for text in log.read_text(errors="replace").splitlines():
+            if text.startswith(f"#{number}: vouched: "):
+                line = text.split(": vouched: ", 1)[1]
+            elif line and text.endswith(f" STAGE squash #{number}"):
+                vouches.append(line)
+    if not vouches:
+        return f"#{number}: no squash log in {logs} shows the runner squashing it"
+    if not any(vouch_line(number, line.split()[1], vouched) for line in vouches if len(line.split()) > 1):
+        return f"#{number}: the head the runner squashed has no vouch line in {vouched or VOUCHED}"
+    return ""
+
+
+def log_verified_landing(sha: str, run=subprocess.run, path: Path | None = None, logs: Path | None = None, vouched: Path | None = None) -> str:
+    """Logs `sha` when it is the merge commit of exactly one merged PR (GitHub) that the runner merged (`runner_merged`); why not, otherwise."""
+    done = run(["gh", "pr", "list", "--state", "merged", "--search", sha, "--json", "number,mergeCommit"], capture_output=True, text=True, errors="replace")
+    found = [pr for pr in json.loads(done.stdout or "[]") if (pr.get("mergeCommit") or {}).get("oid", "").startswith(sha)] if done.returncode == 0 else []
+    if len(found) != 1:
+        return f"{sha}: not the merge commit of exactly one merged PR ({len(found)} found); not logged"
+    if why := runner_merged(str(found[0]["number"]), logs, vouched):
+        return f"{sha}: {why}; not logged"
+    log_landed(found[0]["mergeCommit"]["oid"], str(found[0]["number"]), "gate-ok (logged after the fact: the runner's squash log and vouch)", path)
+    return ""
+
+
 def unlogged(log: Path, commits: list[str]) -> list[str]:
     """The commits (sha prefixes of the first-parent history since the cut, the log's first line) with no line in the log."""
     seen = set()
@@ -2889,7 +2935,8 @@ def unlogged_refusal(log: Path | None = None, base: str = BASE, cwd: Path = ROOT
     if not missing:
         return ""
     named = ", ".join(f"{sha[:9]} {git('log', '-1', '--format=%s', sha, cwd=cwd).strip()[:60]}" for sha in missing[:5])
-    return f"REFUSED: {len(missing)} commit(s) on {base} landed outside the runner (not in {log or LANDED_LOG}): {named}"
+    return (f"REFUSED: {len(missing)} commit(s) on {base} landed outside the runner (not in {log or LANDED_LOG}): {named}; "
+            f"a runner landing it did not log: {LOG_LANDED_COMMAND} <sha> (checks the runner's squash log and the vouch)")
 
 
 def compute_head_failures(known: dict[str, str] | None = None) -> set[str]:
@@ -3035,13 +3082,13 @@ def _merge(number: str, known: dict[str, str] | None = None) -> int:
     print(f"#{number}: vouched: {vouch_line(number, info['headRefOid'])}")
     if note := known_red_line(known):
         print(f"#{number}: {note}")
+    stage(f"squash #{number}")  # with the vouched line above it, the runner's own record of this merge (runner_merged)
     done = gh_run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", info["headRefOid"], "--subject", squash_subject(number, info["title"]), "--body", ""])
     if done.returncode:
         return done.returncode
+    squash = record_merge(number, "gate-ok" + (f" (head red: {','.join(sorted(head_failed))})" if head_failed else ""), gh_run)
     git("fetch", "-q", "origin", BRANCH)
-    squash = json.loads(gh_run(["gh", "pr", "view", number, "--json", "mergeCommit"], capture_output=True, text=True, errors="replace", check=True).stdout)["mergeCommit"]["oid"]
     git("fetch", "-q", "origin", squash)
-    log_landed(squash, number, "gate-ok" + (f" (head red: {','.join(sorted(head_failed))})" if head_failed else ""))
     print(delete_merged_head(number))
     if strays := squash_strays(squash, files):
         print(f"REVERT-DETECTED: squash {squash[:9]} of #{number} touches files the PR never listed (a stale tree reverting other work?); restore them NOW:")
@@ -3098,6 +3145,11 @@ def dispatch() -> int:
         (HEAD_FAILURES / f"{sha}.json").unlink(missing_ok=True)
         failed = head_failures(sha, lambda: smoke_failures()[0])
         print(f"{sha[:9]}: fails {{{', '.join(sorted(failed)) or '-'}}}")
+        return 0
+    if len(sys.argv) == 3 and sys.argv[1] == "log-landed":
+        if why := log_verified_landing(sys.argv[2]):
+            print(why)
+            return 1
         return 0
     if len(sys.argv) >= 2 and sys.argv[1] == "unlogged":
         missing = unlogged_landings()
