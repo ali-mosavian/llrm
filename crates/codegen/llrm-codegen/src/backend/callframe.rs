@@ -117,7 +117,7 @@ pub struct CallFrameOpt {
     /// A one-slot pad before a call's pushes is a push of a dead register
     /// (`Profile::pushes_pad`).
     pub pushes_pad: bool,
-    /// A one-slot frame is a push and a pop (`Profile::pops_frame_slot`).
+    /// A one-slot frame is a push and a pop (`FrameRegisters::slot_scratch`).
     pub pops_frame_slot: bool,
 }
 
@@ -798,7 +798,12 @@ impl CallFrameOpt {
         // prologue and an `add` before each return; with objects it joins
         // their `sub`.
         let operands = || body.blocks.iter().flat_map(|block| block.insns.iter()).filter_map(|one| one.what.as_ref());
-        let framed = operands().any(|what| what.dests.iter().chain(&what.sources).any(Loc::in_frame));
+        // A local is a frame cell below the frame register; the arguments lie
+        // above it.
+        let local = |loc: &Loc| {
+            loc.address().is_some_and(|address| address.in_frame() && address.addr.is_some_and(|addr| addr.disp < 0))
+        };
+        let framed = operands().any(|what| what.dests.iter().chain(&what.sources).any(local));
         if !framed {
             let area =
                 contexts.iter().filter(|one| !one.no_stack_params).map(|one| one.expected_dist).max().unwrap_or(0);

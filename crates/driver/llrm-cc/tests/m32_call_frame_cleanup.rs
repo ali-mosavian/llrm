@@ -37,7 +37,8 @@ fn body<'a>(
 fn m32_os_one_word_calls_push_where_the_cleanup_pops_and_not_in_a_loop() {
     let text = listing(
         "void g(int);\n\
-         void hot(int n) { for (int i = 0; i < n; i++) { g(i); g(i + 1); } }\n\
+         void s(int *);\n\
+         void hot(int n) { int x; s(&x); for (int i = 0; i < n; i++) { g(i); g(i + x); } }\n\
          void cold(int a, int b) { g(a); g(b); g(a + b); }\n",
     );
     let hot = body(&text, "hot");
