@@ -1,4 +1,4 @@
-//! `lower_phis` splits a critical edge as the pin does (`SplitCriticalEdge`,
+//! A critical edge is split as the pin does (`SplitCriticalEdge`,
 //! MachineBasicBlock.cpp#L1196): the new block lies right after its source, the
 //! source's edge to it has the probability of the edge it replaced, and its one
 //! edge has probability 1. The block odds are keyed by block, so they follow
@@ -11,8 +11,9 @@ use std::collections::BTreeMap;
 use llrm_arm64::dag::emit::emit;
 use llrm_arm64::dag::function::select_function;
 use llrm_arm64::layout::edge_odds;
+use llrm_arm64::lir_body::stages::eliminate_phis;
 use llrm_arm64::mc::inst::{Inst, Target};
-use llrm_arm64::mfunc::{MBlock, MFunc, Op, lower_phis};
+use llrm_arm64::mfunc::{MBlock, MFunc, Op};
 use llrm_mir::blockfrequency::BranchProbability;
 use llrm_mir::datalayout::DataLayout;
 
@@ -20,6 +21,14 @@ const IR: &str = "target datalayout = \"e-m:o-i64:64-i128:128-n32:64-S128\"\n\
 define i64 @f(i64 %n, i1 %c) {\n\
 entry:\n  br i1 %c, label %head, label %join\n\
 head:\n  %i = phi i64 [ 0, %entry ], [ %next, %head ]\n  %next = add i64 %i, 1\n  %done = icmp eq i64 %next, %n\n  br i1 %done, label %join, label %head\n\
+join:\n  %r = phi i64 [ 7, %entry ], [ %next, %head ]\n  ret i64 %r\n}";
+
+/// The loop's entry carries an argument, not a constant, so no copy is sunk
+/// onto `entry -> head` and the edge has no block until a hoist wants one.
+const HOIST: &str = "target datalayout = \"e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128\"\n\
+define i64 @f(i64 %n, i1 %c) {\n\
+entry:\n  br i1 %c, label %head, label %join\n\
+head:\n  %i = phi i64 [ %n, %entry ], [ %next, %head ]\n  %m = mul i64 %i, 81985529216486895\n  %next = add i64 %m, 1\n  %done = icmp eq i64 %next, 0\n  br i1 %done, label %join, label %head\n\
 join:\n  %r = phi i64 [ 7, %entry ], [ %next, %head ]\n  ret i64 %r\n}";
 
 type Edges = BTreeMap<(String, String), BranchProbability>;
@@ -62,7 +71,7 @@ fn a_split_edge_keeps_its_probability_and_the_odds_follow_the_blocks() {
     let before = by_label(&machine, &module);
     assert!(before.len() >= 3, "the premise: the IR's edges have odds: {before:?}");
     let labels: Vec<String> = machine.blocks.iter().map(|block| block.label.clone()).collect();
-    lower_phis(&mut machine).expect("lowers");
+    eliminate_phis(&mut machine).expect("lowers");
     let after = by_label(&machine, &module);
     let added: Vec<usize> =
         (0..machine.blocks.len()).filter(|&at| !labels.contains(&machine.blocks[at].label)).collect();
@@ -81,8 +90,11 @@ fn a_split_edge_keeps_its_probability_and_the_odds_follow_the_blocks() {
             .find(|(_, block)| branches(block).contains(edge))
             .map(|(source_at, block)| (block.label.clone(), source_at))
             .expect("a block branches to the edge block");
-        let [target] = &branches(&machine.blocks[at])[..] else { panic!("an edge block has one branch") };
-        let target = target.clone();
+        let target = match &branches(&machine.blocks[at])[..] {
+            [target] => target.clone(),
+            [] => machine.blocks[at + 1].label.clone(),
+            _ => panic!("an edge block has one successor"),
+        };
         // Right after the source, or after another edge block of its own.
         assert!(
             (source_at + 1..at).all(|between| added.contains(&between)),
@@ -113,21 +125,21 @@ fn a_split_edge_keeps_its_probability_and_the_odds_follow_the_blocks() {
     }
 }
 
-/// The prepass merges a loop's back-edge block into its latch, so every block
-/// after it moved up one place. The selector's ids were a list in block order
-/// that the pass did not shorten: each later block took its neighbour's id,
-/// and bench `jpeg_single` -O1 allocated with the wrong block frequencies
-/// (143 stack reloads in one function against 69 before the placement
-/// change and the pin's 50).
+/// A loop entered from a block that also leaves elsewhere gets a preheader on
+/// that edge, as the pin's `MachineLICM::getOrCreatePreheader` makes. The
+/// selector's ids were a list in block order, so a block the prepass adds or
+/// removes gave every later block its neighbour's id (bench `jpeg_single` -O1
+/// allocated with the wrong block frequencies: 143 stack reloads in one
+/// function against 69, the pin's 50).
 #[test]
-fn the_odds_still_follow_the_blocks_after_the_prepass_removes_an_edge_block() {
-    let module = llrm_mir::parse::module(IR).expect("parses");
+fn the_odds_still_follow_the_blocks_after_a_preheader_is_made() {
+    let module = llrm_mir::parse::module(HOIST).expect("parses");
     let mut machine = emit("f", &select_function(&module, "f").expect("selects"), false).expect("emits");
     let before = by_label(&machine, &module);
-    lower_phis(&mut machine).expect("lowers");
-    let split = machine.blocks.len();
-    llrm_arm64::prepass::run(&mut machine, false);
-    assert!(machine.blocks.len() < split, "the premise: the prepass removed an edge block ({split} blocks)");
+    eliminate_phis(&mut machine).expect("lowers");
+    let lowered = machine.blocks.len();
+    llrm_arm64::licm::make_preheaders(&mut machine);
+    assert!(machine.blocks.len() > lowered, "the premise: a preheader was made ({lowered} blocks)");
     let after = by_label(&machine, &module);
     // The odds an edge has by the original blocks it joins: through an edge
     // block they are the first half's, the second half's is certain.
@@ -147,7 +159,7 @@ fn the_odds_still_follow_the_blocks_after_the_prepass_removes_an_edge_block() {
 }
 
 /// `fold` reads its odds by the number a block's label ends in, but the table
-/// was keyed by position, which moved once `lower_phis` put each edge block
+/// was keyed by position, which moved once each split edge's block went
 /// beside its source: a switch tree (`tests/programs/dispatch.c`, -O2) was laid
 /// out by the odds of other blocks and kept two `add; ret` tails and a jump
 /// (141 instructions where release/next has 140; the pin's `opt -O2 | llc -O2`

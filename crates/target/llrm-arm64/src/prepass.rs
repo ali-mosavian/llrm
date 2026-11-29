@@ -1,16 +1,11 @@
 //! Machine-level redundancy removal before registers are assigned: dead
-//! operations (`DeadMachineInstructionElim`), common
-//! subexpression elimination over the dominator tree (`MachineCSE`) and the
-//! hoisting of loop-invariant definitions to the loop's preheader
-//! (`MachineLICM`), for the values selection makes at each use: constants,
-//! frame and global addresses. Only side-effect-free operations whose result is
-//! a virtual register defined once are touched. A loop hoists only as many
-//! values as the registers left over once what it already holds is counted
-//! (`MachineLICM`'s `CanCauseHighRegPressure`): a value hoisted past that is
-//! spilled for the whole loop, dearer than making it at each use. The most
-//! used go first. What the loop already holds is what is live into its header,
-//! and equal values made in several blocks count once and are one value in the
-//! preheader (a second `MachineCSE` after the hoist).
+//! operations (`DeadMachineInstructionElim`) and common subexpression
+//! elimination over the dominator tree (`MachineCSE`), for the values
+//! selection makes at each use: constants, frame and global addresses. Only
+//! side-effect-free operations whose result is a virtual register defined once
+//! are touched. Loop-invariant values are hoisted by the shared `MachineLICM`
+//! walk (`crate::licm`), into the preheaders `crate::licm::make_preheaders`
+//! makes.
 //!
 //! A flag-setting add or subtract defines a register as the pin's `SUBSWri`
 //! does, so equal ones merge: one whose flags are dead is shared with an
@@ -291,15 +286,11 @@ pub fn run(
 ) {
     use llrm_support::debug::timed;
     timed("arm64 prepass dead code", || dead_code(function));
-    timed("arm64 prepass unsplit edges", || unsplit_edges(function));
     if function.blocks.len() < 2 && function.blocks.iter().all(|block| block.ops.len() < 3) {
         return;
     }
     // No stage below adds, removes or retargets a block: the edges stay.
     let graph = timed("arm64 prepass cfg", || cfg(function));
-    timed("arm64 prepass cse", || cse(function, &graph, optsize));
-    timed("arm64 prepass hoist", || hoist(function, &graph));
-    // What was hoisted from several blocks is one value in the preheader.
     timed("arm64 prepass cse", || cse(function, &graph, optsize));
     timed("arm64 prepass sink", || sink(function, &graph));
     timed("arm64 prepass sink fold", || crate::sinkfold::run(function, &graph));
@@ -931,50 +922,6 @@ fn cse(
     }
 }
 
-/// The loop's invariant pure definitions, taken out of its `blocks` in the
-/// order they can go (each after what it reads); with `only`, just those
-/// defining one of its registers.
-fn invariants(
-    function: &mut MFunc,
-    blocks: &[usize],
-    definitions: &HashMap<Reg, usize>,
-    mut inside_defs: HashSet<Reg>,
-    only: Option<&HashSet<Reg>>,
-) -> Vec<Op> {
-    let mut hoisted: Vec<Op> = Vec::new();
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for &block in blocks {
-            let ops = std::mem::take(&mut function.blocks[block].ops);
-            let mut kept = crate::mfunc::OpList::default();
-            for (op, loc) in ops {
-                let invariant = pure(&op)
-                    && defined(&op).is_some_and(|register| {
-                        definitions.get(&register) == Some(&1) && only.is_none_or(|chosen| chosen.contains(&register))
-                    })
-                    && op
-                        .defs_and_uses()
-                        .1
-                        .iter()
-                        .all(|used| !inside_defs.contains(used) || !used.is_virtual() && false)
-                    // The zero register is a constant, not a value the loop
-                    // could change.
-                    && op.defs_and_uses().1.iter().all(|used| used.is_virtual() || *used == Reg::Gpr(Gpr::R31));
-                if invariant {
-                    inside_defs.remove(&defined(&op).expect("a definition"));
-                    hoisted.push(op);
-                    changed = true;
-                } else {
-                    kept.push_at(op, loc);
-                }
-            }
-            function.blocks[block].ops = kept;
-        }
-    }
-    hoisted
-}
-
 /// The virtual registers live into each block: one row of bits per block over
 /// the virtual registers the function mentions.
 pub struct Liveness {
@@ -1173,72 +1120,6 @@ pub(crate) fn peak_pressure(
     (gprs, fprs)
 }
 
-/// The registers among `candidates` (what `probe`, the loop without them,
-/// would have hoisted) worth a register for the whole loop: those the loop
-/// reads most, as many as the registers not already held by what the loop
-/// reads from outside, plus what they are made from.
-fn within_pressure(
-    probe: &MFunc,
-    blocks: &[usize],
-    candidates: &[Op],
-    cfg: &Cfg,
-    live: &Liveness,
-) -> HashSet<Reg> {
-    use crate::regalloc::pool;
-    let made: HashMap<Reg, &Op> =
-        candidates.iter().filter_map(|op| defined(op).map(|register| (register, op))).collect();
-    let (mut reads, mut calls) = (HashMap::<Reg, usize>::default(), false);
-    for op in blocks.iter().flat_map(|&block| &probe.blocks[block].ops) {
-        calls |= matches!(op, Op::Call { .. });
-        for used in op.defs_and_uses().1 {
-            if made.contains_key(&used) {
-                *reads.entry(used).or_default() += 1;
-            }
-        }
-    }
-    let (held_gprs, held_fprs) = peak_pressure(probe, blocks, cfg, live, &made);
-    // Across a call only the callee-saved registers keep a value.
-    let room = |gpr: bool| {
-        let (kept, rest) = if gpr {
-            (pool::GPR_CALLEE_SAVED.len(), crate::lir_view::gpr_caller_saved_count())
-        } else {
-            (pool::FPR_CALLEE_SAVED.len(), pool::FPR_CALLER_SAVED.len())
-        };
-        (if calls { kept } else { rest }).saturating_sub(if gpr { held_gprs } else { held_fprs })
-    };
-    // Equal values made in different blocks are one value once hoisted (the
-    // `cse` after it joins them): they cost one register, and are read by all.
-    let mut groups: HashMap<Op, (Vec<Reg>, usize)> = HashMap::default();
-    for (register, count) in reads {
-        let group = groups.entry(keyed(made[&register])).or_default();
-        group.0.push(register);
-        group.1 += count;
-    }
-    let mut roots: Vec<(Vec<Reg>, usize)> = groups.into_values().map(|(registers, count)| (registers, count)).collect();
-    for (registers, _) in &mut roots {
-        registers.sort();
-    }
-    roots.sort_by(|(a, x), (b, y)| y.cmp(x).then(a.cmp(b)));
-    let mut chosen: HashSet<Reg> = HashSet::default();
-    let (mut gprs, mut fprs) = (room(true), room(false));
-    for (registers, _) in roots {
-        let gpr = matches!(registers[0], Reg::Gpr(_));
-        let left = if gpr { &mut gprs } else { &mut fprs };
-        if *left == 0 {
-            continue;
-        }
-        *left -= 1;
-        // What it is made from comes along, and lives only until it is made.
-        let mut work = registers;
-        while let Some(register) = work.pop() {
-            if chosen.insert(register) {
-                work.extend(made[&register].defs_and_uses().1.into_iter().filter(|used| made.contains_key(used)));
-            }
-        }
-    }
-    chosen
-}
-
 /// The natural loops, each as its header and body: a back edge's header
 /// dominates its tail.
 fn natural_loops(
@@ -1269,59 +1150,6 @@ fn natural_loops(
         }
     }
     loops
-}
-
-/// Loop-invariant pure definitions move to the end of the loop's preheader.
-fn hoist(
-    function: &mut MFunc,
-    cfg: &Cfg,
-) {
-    let definitions = definitions(function);
-    let live = live_in(function, cfg);
-    let mut loops = natural_loops(function, cfg);
-    // Innermost first, so a value hoisted out of an inner loop can go on out of
-    // the outer one.
-    loops.sort_by_key(|(_, body)| body.len());
-    for (header, body) in loops {
-        let outside: Vec<usize> = cfg.predecessors[header].iter().copied().filter(|one| !body.contains(one)).collect();
-        let [preheader] = outside[..] else { continue };
-        // What the loop defines.
-        let mut inside_defs: HashSet<Reg> = HashSet::default();
-        for &block in &body {
-            for op in &function.blocks[block].ops {
-                inside_defs.extend(op.defs_and_uses().0);
-            }
-        }
-        let mut order: Vec<usize> = body.iter().copied().collect();
-        order.sort_by_key(|block| cfg.order.iter().position(|one| one == block));
-        // What the loop would hoist, on a copy, and how much of it fits.
-        let mut probe = function.clone();
-        let candidates = invariants(&mut probe, &order, &definitions, inside_defs.clone(), None);
-        let chosen = within_pressure(&probe, &order, &candidates, cfg, &live);
-        let hoisted = invariants(function, &order, &definitions, inside_defs, Some(&chosen));
-        if hoisted.is_empty() {
-            continue;
-        }
-        // Before the preheader's branches.
-        let ops = &mut function.blocks[preheader].ops;
-        let at = ops
-            .iter()
-            .rposition(|op| {
-                !matches!(
-                    op,
-                    Op::I(
-                        Inst::Branch { link: false, .. }
-                            | Inst::BranchCond { .. }
-                            | Inst::CompareBranch { .. }
-                            | Inst::TestBranch { .. }
-                    )
-                )
-            })
-            .map_or(0, |last| last + 1);
-        for (offset, op) in hoisted.into_iter().enumerate() {
-            ops.insert(at + offset, op);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -1380,80 +1208,6 @@ mod tests {
         function
     }
 
-    /// head -> head.e1 -> head | exit: the back edge's block holds one phi
-    /// copy.
-    fn split_back_edge() -> MFunc {
-        let mut function = MFunc::new("f");
-        let (a, b, c, d) = (64, 65, 66, 67);
-        function.next_register = 70;
-        let cbnz = |target: &str| {
-            Op::I(Inst::CompareBranch {
-                nonzero: true,
-                width: Width::X,
-                rt: Gpr(d),
-                target: Target::Label(target.into()),
-            })
-        };
-        function.blocks = vec![
-            MBlock { label: "entry".into(), ops: vec![movz(a, 1), movz(b, 2), branch_to("head")].into() },
-            MBlock { label: "head".into(), ops: vec![add(d, a, b), cbnz("head.e1"), branch_to("exit")].into() },
-            MBlock {
-                label: "head.e1".into(),
-                ops: vec![Op::Copy { dst: Reg::Gpr(Gpr(c)), src: Reg::Gpr(Gpr(a)) }, branch_to("head")].into(),
-            },
-            MBlock { label: "exit".into(), ops: vec![Op::Return { uses: vec![], tail: None }].into() },
-        ];
-        function
-    }
-
-    /// `unsplit_edges` computed liveness for every function at the top of each
-    /// round, 3 of queens' 9 liveness runs, although only an edge that passes
-    /// every other test asks what is live.
-    #[test]
-    fn a_function_with_no_edge_block_computes_no_liveness_to_unsplit_edges() {
-        let mut quiet = function();
-        let before = liveness_runs();
-        unsplit_edges(&mut quiet);
-        assert_eq!(liveness_runs(), before, "liveness computed for a function with no edge block");
-        let mut split = split_back_edge();
-        let before = liveness_runs();
-        unsplit_edges(&mut split);
-        assert_eq!(split.blocks.len(), 3, "the premise: the back edge's block is merged");
-        assert!(liveness_runs() > before, "the premise: a merge asks what is live");
-    }
-
-    /// Two loops, each with a back edge block holding one phi copy: both are
-    /// merged, and liveness is made once for the two (it was made again after
-    /// each merge: 56 of the 84 M instructions `unsplit_edges` spent on one
-    /// module's 23 functions).
-    #[test]
-    fn liveness_is_made_once_however_many_edges_are_merged() {
-        let mut function = MFunc::new("f");
-        let (a, b, d, e, c1, c2) = (64, 65, 67, 68, 70, 71);
-        function.next_register = 80;
-        let cbnz = |reg: u32, target: &str| {
-            Op::I(Inst::CompareBranch {
-                nonzero: true,
-                width: Width::X,
-                rt: Gpr(reg),
-                target: Target::Label(target.into()),
-            })
-        };
-        let copy = |dst: u32, src: u32| Op::Copy { dst: Reg::Gpr(Gpr(dst)), src: Reg::Gpr(Gpr(src)) };
-        function.blocks = vec![
-            MBlock { label: "entry".into(), ops: vec![movz(a, 1), movz(b, 2), branch_to("one")].into() },
-            MBlock { label: "one".into(), ops: vec![add(d, a, b), cbnz(d, "one.e1"), branch_to("two")].into() },
-            MBlock { label: "one.e1".into(), ops: vec![copy(c1, a), branch_to("one")].into() },
-            MBlock { label: "two".into(), ops: vec![add(e, a, b), cbnz(e, "two.e2"), branch_to("exit")].into() },
-            MBlock { label: "two.e2".into(), ops: vec![copy(c2, b), branch_to("two")].into() },
-            MBlock { label: "exit".into(), ops: vec![Op::Return { uses: vec![], tail: None }].into() },
-        ];
-        let before = liveness_runs();
-        unsplit_edges(&mut function);
-        assert_eq!(function.blocks.len(), 4, "the premise: both back edge blocks are merged");
-        assert_eq!(liveness_runs() - before, 1);
-    }
-
     /// Every stage of `run` built the block graph again (13 times in queens'
     /// one function, 0.3 M of its prepass) although none changes the edges.
     #[test]
@@ -1462,8 +1216,8 @@ mod tests {
         let before = cfgs_built();
         run(&mut function, false);
         let built = cfgs_built() - before;
-        // One for `unsplit_edges`' look at the edges, one for the stages.
-        assert!(built <= 2, "{built} block graphs for one function");
+        // One for the stages.
+        assert!(built <= 1, "{built} block graphs for one function");
     }
 
     /// A value made in the entry and read in the exit is live into the loop
@@ -1521,18 +1275,6 @@ mod tests {
         assert_eq!(live.tracked(), 1, "every register the function names was tracked");
         assert!(live.contains(1_500, Reg::Gpr(shared)) && !live.contains(0, Reg::Gpr(shared)));
         assert_eq!(live.iter(3_000).collect::<Vec<_>>(), vec![Reg::Gpr(shared)]);
-    }
-
-    /// The loop made 5000 again on each trip although the entry had it in a
-    /// register: `executed` was 1.4x of `llc` on loops of this shape.
-    #[test]
-    fn a_constant_the_loop_remakes_is_the_entrys() {
-        let mut function = function();
-        run(&mut function, false);
-        let movzs = |block: usize| {
-            function.blocks[block].ops.iter().filter(|op| matches!(op, Op::I(Inst::MoveWide { .. }))).count()
-        };
-        assert_eq!((movzs(0), movzs(1)), (2, 0), "{function:#?}");
     }
 
     /// The loop used 30011 and so did a block after a call, which read it as a
@@ -1703,39 +1445,6 @@ mod tests {
         run(&mut function, false);
         let adds = function.blocks[1].ops.iter().filter(|op| matches!(op, Op::I(Inst::AddSubShifted { .. }))).count();
         assert_eq!(adds, 1, "{function:#?}");
-    }
-
-    /// A loop of 15 constants kept two in the loop (`switch`: `mov w1, #37` on
-    /// every trip, +2177 executed over the pin): the allocatable set lacked x15
-    /// and x18, which the pin hands out on Linux, so hoisting had room for 13.
-    #[test]
-    fn fifteen_loop_constants_are_all_hoisted_on_linux() {
-        crate::lir_view::set_darwin(false);
-        let mut ops = Vec::new();
-        for n in 0..15u32 {
-            ops.push(movz(100 + n, n as u16 + 1));
-            ops.push(add(64, 64, 100 + n));
-        }
-        ops.push(Op::I(Inst::CompareBranch {
-            nonzero: true,
-            width: Width::X,
-            rt: Gpr(64),
-            target: Target::Label("loop".into()),
-        }));
-        ops.push(branch_to("exit"));
-        let mut function = MFunc::new("f");
-        function.next_register = 300;
-        function.blocks = vec![
-            MBlock { label: "entry".into(), ops: vec![movz(64, 0), branch_to("loop")].into() },
-            MBlock { label: "loop".into(), ops: ops.into() },
-            MBlock { label: "exit".into(), ops: vec![Op::Return { uses: vec![], tail: None }].into() },
-        ];
-        let graph = cfg(&function);
-        hoist(&mut function, &graph);
-        let made = |block: usize| {
-            function.blocks[block].ops.iter().filter(|op| matches!(op, Op::I(Inst::MoveWide { .. }))).count()
-        };
-        assert_eq!(made(1), 0, "{function:#?}");
     }
 
     /// `sxtw` was kept for a `smull` that reads only the low half of its
@@ -1970,48 +1679,6 @@ mod tests {
         };
         assert_eq!((count(0x1234_5678_9abc_def0), count(0x1_0000_0000)), (0, 1));
     }
-
-    /// A constant only the loop makes goes to the preheader.
-    #[test]
-    fn a_constant_only_the_loop_makes_is_hoisted() {
-        let mut function = function();
-        function.blocks[0].ops.remove(0);
-        run(&mut function, false);
-        let count = |block: usize| {
-            function.blocks[block]
-                .ops
-                .iter()
-                .filter(|op| matches!(op, Op::I(Inst::MoveWide { imm16: 5000, .. })))
-                .count()
-        };
-        assert_eq!((count(0), count(1)), (1, 0), "{function:#?}");
-    }
-
-    /// `0.0` is `fmov s, wzr`; the zero register is a constant, so a loop that
-    /// makes it each trip has it made once before the loop (nbody_single -O2:
-    /// 6,000 executed `fmov s28, wzr`, the pin's one hoisted zero).
-    #[test]
-    fn a_float_zero_the_loop_makes_is_hoisted() {
-        let mut function = function();
-        function.blocks[0].ops.remove(0);
-        let zero = Op::I(Inst::FpInt {
-            op: FpConvert::Bits { to_fp: true },
-            width: Width::W,
-            size: FpSize::S,
-            gpr: Gpr(31),
-            fpr: Vreg(80),
-        });
-        let sum =
-            Op::I(Inst::FpBinary { op: FpBinary::Add, size: FpSize::S, rd: Vreg(81), rn: Vreg(80), rm: Vreg(80) });
-        function.blocks[1].ops.insert(0, sum);
-        function.blocks[1].ops.insert(0, zero);
-        function.blocks[2].ops = vec![Op::Return { uses: vec![Reg::Fpr(Vreg(81))], tail: None }].into();
-        run(&mut function, false);
-        let count = |block: usize| {
-            function.blocks[block].ops.iter().filter(|op| matches!(op, Op::I(Inst::FpInt { .. }))).count()
-        };
-        assert_eq!((count(0), count(1)), (1, 0), "{function:#?}");
-    }
 }
 
 /// Argument and result copies are a parallel copy (`x0 <- v`, `x1 <- v`), and
@@ -2057,120 +1724,6 @@ pub fn order_copies(function: &mut MFunc) {
                     },
                 );
             at = end.max(at + 1);
-        }
-    }
-}
-
-/// A back edge's phi copies go to the end of the latch, not into a block of
-/// their own: `PHIElimination::SplitPHIEdges` never splits one
-/// ([PHIElimination.cpp#L827-L832](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/PHIElimination.cpp#L827-L832)).
-/// `recfloat`'s loop ran `fmov; b` in an edge block each trip, the pin one
-/// `fmov` before the branch.
-///
-/// DEVIATE PE1: the DAG path splits every critical edge as it emits, before
-/// any liveness exists, and the pin decides after it. This pass is that
-/// decision for back edges, with the check the pin's per-phi temporary gives
-/// it (the copy's destinations are dead on the other successor). Exit: phi
-/// elimination onto the shared machine function with liveness (dated 11-20),
-/// then this pass goes.
-pub fn unsplit_edges(function: &mut MFunc) {
-    let is_edge = |label: &str| {
-        label.rsplit_once(".e").is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-    };
-    let is_branch = |op: &Op| {
-        matches!(
-            op,
-            Op::I(Inst::Branch { .. } | Inst::BranchCond { .. } | Inst::CompareBranch { .. } | Inst::TestBranch { .. })
-        )
-    };
-    if !function.blocks.iter().any(|block| is_edge(&block.label)) {
-        return;
-    }
-    // What is live into each block, made when an edge first asks and kept: an
-    // unsplit moves copies the other successors do not read, to the end of a
-    // block that read what they read, so it changes no block's live-in
-    // registers that a later edge asks about. `numbered` maps each block now
-    // to its row when the liveness was made (a removed block shifts the rest).
-    let mut live: Option<Liveness> = None;
-    let mut numbered: Vec<usize> = Vec::new();
-    loop {
-        let graph = cfg(function);
-        let found = (0..function.blocks.len()).find_map(|edge| {
-            let block = &function.blocks[edge];
-            if !is_edge(&block.label) || graph.predecessors[edge].len() != 1 {
-                return None;
-            }
-            let from = graph.predecessors[edge][0];
-            let [Op::I(Inst::Branch { link: false, target: Target::Label(head) }), ..] =
-                &block.ops.iter().rev().take(1).cloned().collect::<Vec<_>>()[..]
-            else {
-                return None;
-            };
-            let copies = &block.ops[..block.ops.len() - 1];
-            if copies.is_empty() || !copies.iter().all(|op| matches!(op, Op::Copy { .. })) {
-                return None;
-            }
-            // The other successors must not need what the copies read or write,
-            // and the branches must not read what they write.
-            let others: Vec<usize> = graph.successors[from].iter().copied().filter(|&one| one != edge).collect();
-            if others.len() + 1 != graph.successors[from].len() || from == edge {
-                return None;
-            }
-            let defined: Vec<Reg> = copies.iter().flat_map(|op| op.defs_and_uses().0).collect();
-            // Only a back edge: `SplitPHIEdges` never splits one, and
-            // `MachineSink` never breaks it for a sink. Any other edge may
-            // still be one the sink lands a value on.
-            let back = function
-                .blocks
-                .iter()
-                .position(|one| one.label == *head)
-                .is_some_and(|header| dominates(&graph, header, from));
-            if !back {
-                return None;
-            }
-            let touched = defined.clone();
-            let live = live.get_or_insert_with(|| {
-                numbered = (0..function.blocks.len()).collect();
-                live_in(function, &graph)
-            });
-            if others.iter().any(|&one| touched.iter().any(|reg| live.contains(numbered[one], *reg))) {
-                return None;
-            }
-            let reads_defined = function.blocks[from]
-                .ops
-                .iter()
-                .filter(|op| is_branch(op))
-                .any(|op| op.defs_and_uses().1.iter().any(|reg| defined.contains(reg)));
-            if reads_defined {
-                return None;
-            }
-            Some((edge, from, head.clone()))
-        });
-        let Some((edge, from, head)) = found else { return };
-        let label = function.blocks[edge].label.clone();
-        let mut copies = std::mem::take(&mut function.blocks[edge].ops).into_iter().collect::<Vec<_>>();
-        copies.pop();
-        let ops = &mut function.blocks[from].ops;
-        for index in 0..ops.len() {
-            if let Op::I(
-                Inst::Branch { target, .. }
-                | Inst::BranchCond { target, .. }
-                | Inst::CompareBranch { target, .. }
-                | Inst::TestBranch { target, .. },
-            ) = ops.op_mut(index)
-            {
-                if *target == Target::Label(label.clone()) {
-                    *target = Target::Label(head.clone());
-                }
-            }
-        }
-        let at = ops.iter().rposition(|op| !is_branch(op)).map_or(0, |last| last + 1);
-        for (offset, copy) in copies.into_iter().enumerate() {
-            ops.insert(at + offset, copy.0);
-        }
-        function.blocks.remove(edge);
-        if !numbered.is_empty() {
-            numbered.remove(edge);
         }
     }
 }

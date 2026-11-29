@@ -1,11 +1,12 @@
-//! Selection makes phis (`PHI`, as the pin's ISel does) and `lower_phis` turns
-//! them into copies. Before, selection copied on the edges while
+//! Selection makes phis (`PHI`, as the pin's ISel does) and `eliminate_phis`
+//! turns them into copies. Before, selection copied on the edges while
 //! selecting, so no shared SSA phase could run on arm64: 184 registers of the
 //! -O1 corpus were defined more than once, all by copies.
 
 use llrm_arm64::dag::emit::emit;
 use llrm_arm64::dag::function::select_function;
-use llrm_arm64::mfunc::{MFunc, Op, lower_phis};
+use llrm_arm64::lir_body::stages::eliminate_phis;
+use llrm_arm64::mfunc::{MFunc, Op};
 
 const DATALAYOUT: &str = "e-m:o-i64:64-i128:128-n32:64-S128";
 
@@ -63,20 +64,28 @@ fn the_dag_selector_makes_phis_where_a_loop_carries_a_value() {
 }
 
 /// No phi is left, every phi register has one definition per path that
-/// reaches the block, and the edge from the entry to the join (the entry
-/// branches two ways) has a block of its own for its copies.
+/// reaches the block, and the join's 7 is made on the edge from the entry (the
+/// entry branches two ways) in a block of its own: the pin's `MachineSink`
+/// splits that edge to sink it (`bb.1: MOVi32imm 7; B %bb.4` after its
+/// `PHIElimination`).
 fn assert_lowered(mut function: MFunc) {
-    lower_phis(&mut function).expect("lowers");
+    eliminate_phis(&mut function).expect("lowers");
     assert_eq!(phis(&function), vec![], "{function:?}");
     assert_eq!(llrm_arm64::mfunc::undefined_reads(&function), vec![], "{function:?}");
-    let edges: Vec<_> = function.blocks.iter().filter(|block| block.label.contains(".e")).collect();
-    assert!(!edges.is_empty(), "a critical edge keeps its copies in a block of its own: {function:?}");
-    let last = edges[0].ops.last().expect("the edge ends in a branch");
-    assert!(matches!(last, Op::I(llrm_arm64::mc::inst::Inst::Branch { .. })), "{edges:?}");
+    let sevens: Vec<_> = function
+        .blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, block)| block.ops.iter().any(|op| matches!(op, Op::Imm { value: 7, .. })))
+        .collect();
+    let [(at, edge)] = sevens[..] else { panic!("one block makes the 7: {function:?}") };
+    assert_ne!(at, 0, "the 7 is not made in the entry: {function:?}");
+    let last = edge.ops.last().expect("the edge ends in a branch");
+    assert!(matches!(last, Op::I(llrm_arm64::mc::inst::Inst::Branch { .. })), "{function:?}");
 }
 
 #[test]
-fn lowering_the_dag_selectors_phis_leaves_copies_and_an_edge_block() {
+fn lowering_the_dag_selectors_phis_makes_the_joins_constant_on_its_edge() {
     assert_lowered(by_dag());
 }
 
@@ -93,6 +102,6 @@ a:\n  br label %join\nb:\n  br label %join\nc:\n  br label %join\nd:\n  br label
 join:\n  %r = phi i64 [ 9, %entry ], [ 1, %a ], [ 2, %b ], [ 3, %c ], [ 4, %d ], [ 5, %e ]\n  ret i64 %r\n}";
     let module = llrm_mir::parse::module(&format!("target datalayout = \"{DATALAYOUT}\"\n{ir}")).expect("parses");
     let mut function = emit("f", &select_function(&module, "f").expect("selects"), false).expect("emits");
-    lower_phis(&mut function).expect("lowers");
+    eliminate_phis(&mut function).expect("lowers");
     assert_eq!(llrm_arm64::mfunc::undefined_reads(&function), vec![], "{function:?}");
 }

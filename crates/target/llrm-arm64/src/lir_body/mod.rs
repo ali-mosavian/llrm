@@ -782,8 +782,8 @@ pub fn text(lowered: &Lowered) -> String {
 /// gone. Phis come back as `Op::Phi`, and a target-generic copy (`mov`, which
 /// a shared phase makes) as `Op::Copy`, each of its values' class.
 /// A block a shared phase made with one way in and one way out is an edge it
-/// split (`SplitCriticalEdge`): noted as `lower_phis` notes its own, so the
-/// edge odds go through it.
+/// split (`SplitCriticalEdge`): noted in `split_edges`, so the edge odds go
+/// through it.
 fn note_split_edges(
     function: &mut MFunc,
     template: &MFunc,

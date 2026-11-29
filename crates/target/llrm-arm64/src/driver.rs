@@ -355,14 +355,10 @@ fn lower_function(
         llrm_support::debug::timed("arm64 stage observation", || crate::lir_body::stages::observe(&machine))?;
     }
     llrm_support::debug::timed("arm64 phi elimination", || {
-        if llrm_support::env_flag!("LLRM_ARM64_SHARED_PHIELIM") {
-            machine.alloc_odds = Some(crate::layout::edge_odds(module, function, &program.layout, &machine));
-            let done = crate::lir_body::stages::eliminate_phis(&mut machine);
-            machine.alloc_odds = None;
-            done
-        } else {
-            crate::mfunc::lower_phis(&mut machine)
-        }
+        machine.alloc_odds = Some(crate::layout::edge_odds(module, function, &program.layout, &machine));
+        let done = crate::lir_body::stages::eliminate_phis(&mut machine);
+        machine.alloc_odds = None;
+        done
     })
     .map_err(|why| format!("@{name}: {why}"))?;
     dump("PhiElimination", &machine);
@@ -376,6 +372,9 @@ fn lower_function(
     machine.unwind = crate::cfi::Unwind::of(function);
     let optsize = flagged(function, &["optsize", "minsize"]);
     machine.optnone = flagged(function, &["optnone"]);
+    if !machine.optnone {
+        llrm_support::debug::timed("arm64 preheaders", || crate::licm::make_preheaders(&mut machine));
+    }
     llrm_support::debug::timed("arm64 prepass", || crate::prepass::run(&mut machine, optsize));
     dump("Prepass", &machine);
     if !llrm_support::env_flag!("LLRM_ARM64_NO_COMBINE") {

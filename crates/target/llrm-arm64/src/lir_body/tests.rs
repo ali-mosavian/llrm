@@ -1327,8 +1327,7 @@ fn a_split_edge_comes_back_as_a_block_of_its_own() {
 /// A block a shared phase made on an edge had no edge odds: the allocator
 /// priced the cold overflow edge of QB `exec_loop` as nothing, and spilled
 /// and reloaded the flag a phi carried on the hot path (arm64 QB `sng_math`
-/// -O1: +3M executed `ldr`). The split edge is noted as `lower_phis` notes
-/// its own.
+/// -O1: +3M executed `ldr`). The split edge is noted in `split_edges`.
 #[test]
 fn a_split_edge_comes_back_with_its_edge_noted() {
     let value = g(0);
