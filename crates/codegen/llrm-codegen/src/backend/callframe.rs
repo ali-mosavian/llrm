@@ -93,6 +93,13 @@ use crate::model::ir::{Imm, Loc, Operation, Reg, Semantics};
 use crate::model::lir::{Insn, LirBody};
 use crate::model::passes::LIRTransform;
 
+/// Whether frames are phased and call areas priced in encoded bytes: on the
+/// dword stack only (ours; m16 and m64 keep the pin's estimates until their
+/// own A/B).
+fn on_dword_stack(slot: i64) -> bool {
+    slot == 4
+}
+
 pub struct CallFrameOpt {
     /// `SlotSize`: the bytes a push moves the stack pointer by.
     pub slot: i64,
@@ -266,7 +273,7 @@ impl ReserveCallFrame {
     ) -> i64 {
         let align = self.call_alignment;
         let slot = i64::from(self.width);
-        if align <= slot || slot != 4 {
+        if align <= slot || !on_dword_stack(slot) {
             return 0;
         }
         let sizes: Vec<i64> = body
@@ -649,7 +656,7 @@ impl CallFrameOpt {
         dynamic: bool,
     ) -> i64 {
         let align = self.call_alignment;
-        if align <= self.slot || dynamic || self.slot != 4 {
+        if align <= self.slot || dynamic || !on_dword_stack(self.slot) {
             return 0;
         }
         let sizes: Vec<i64> = contexts.iter().map(|one| imm_of(&one.setup, 0).unwrap_or(0)).collect();
@@ -904,8 +911,7 @@ impl CallFrameOpt {
         value: RegId,
         address: RegId,
     ) -> Option<i64> {
-        // Where `call_phase` prices a frame: the dword stack.
-        if self.slot != 4 {
+        if !on_dword_stack(self.slot) {
             return None;
         }
         let bits = (self.slot * 8) as u32;
