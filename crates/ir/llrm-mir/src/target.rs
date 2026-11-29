@@ -238,11 +238,14 @@ pub struct Tuning {
     /// DEVIATE INL-O2 RATE (owner x86-m32, exit 2026-11-22): what a byte of
     /// growth is worth, in thousandths of a clock, to a speed caller's inline
     /// (`Tti::speed_inline_milliclocks_per_byte`; the pin has no such rule).
+    /// m32 keeps it for trials only (`speed_inline_rate_cuts_under_bar`).
     /// 0: the pin's threshold alone.
     pub speed_inline_milliclocks_per_byte: i64,
     /// `Tti::speed_inline_rate_at_o1`: whether that rate binds at -O1 too
     /// (false by default; m32's -O1 has its own rule, INL-O1).
     pub speed_inline_rate_at_o1: bool,
+    /// `Tti::speed_inline_rate_cuts_under_bar`.
+    pub speed_inline_rate_cuts_under_bar: bool,
     /// `Tti::callee_saved_clocks`: (scratch registers, preserved registers,
     /// clocks to save and restore one). None: not priced.
     pub callee_saved: Option<(i64, i64, i64)>,
@@ -1002,6 +1005,7 @@ impl Tuning {
         speed_inline_milliclocks_per_byte: 0,
         sdiv_by_magnitude: false,
         speed_inline_rate_at_o1: false,
+        speed_inline_rate_cuts_under_bar: true,
         inline_hot_trial_frequency: None,
         inline_hot_trial_at_o3: false,
         callee_saved: None,

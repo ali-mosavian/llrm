@@ -1240,6 +1240,10 @@ impl Tti for X86 {
         self.tuning.speed_inline_rate_at_o1
     }
 
+    fn speed_inline_rate_cuts_under_bar(&self) -> bool {
+        self.tuning.speed_inline_rate_cuts_under_bar
+    }
+
     fn rotation_of_exiting_latch_when_guard_folds(&self) -> bool {
         self.tuning.rotate_exiting_latch_when_guard_folds
     }

@@ -382,6 +382,7 @@ impl ProgramPass for Walk {
             // target's own and keeps its verdict.
             params.cut_from = cut_from(program.target.tti().as_deref(), level, params.default_threshold);
             params.default_threshold = threshold;
+            params.pins_bar = false;
         }
         let size = self.inline.caller_size();
         for at in 0..program.modules.len() {
