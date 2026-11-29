@@ -3498,6 +3498,14 @@ pub fn build_with_places(
                 ret.barrier = true;
                 b.push(ret);
             }
+            // an empty inline-asm block: no bytes, but no pass moves a memory
+            // access across it
+            crate::select::MEMBARRIER => b.push(Inst {
+                may_load: true,
+                may_store: true,
+                side_effects: true,
+                ..Inst::new(Kind::Op("MEMBARRIER"), Vec::new())
+            }),
             other => return Err(Unsupported(format!("opcode {other}"))),
         }
         b.flush_packs();
@@ -5528,6 +5536,8 @@ fn emit_with<const STACK: bool>(
                         }
                     }
                 }
+                // an empty inline-asm block: no bytes
+                (Kind::Op("MEMBARRIER"), _) => {}
                 (other, _) => return Err(format!("{other:?} has no expansion")),
             }
         }

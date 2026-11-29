@@ -2621,6 +2621,8 @@ fn built(
                 }
             }
             match what.op {
+                // an empty inline-asm block: it kept the order, it has no bytes
+                Operation::Barrier if what.name.as_deref() == Some("membarrier") => {}
                 Operation::Move if _segment(regs, &what.dests[0]) && matches!(what.sources[0], Loc::Imm(_)) => {
                     // x86 has no immediate move into a segment register; the
                     // stack holds it for one instruction.

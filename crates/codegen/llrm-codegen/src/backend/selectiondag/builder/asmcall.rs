@@ -20,6 +20,15 @@ impl Builder<'_> {
         name: &str,
     ) -> Result<(), Refused> {
         let block = llrm_mir::intrinsics::asm(name).ok_or(Refused("inline assembly that does not parse"))?;
+        if block.code.is_empty() && block.outputs.is_empty() && block.fixups.is_empty() {
+            // No instruction: only the order of the memory accesses around it
+            // (`INLINEASM` with empty text emits nothing and stays on the
+            // chain).
+            let root = self.root();
+            let barrier = self.dag.get_membarrier(root);
+            self.dag.set_root(barrier);
+            return Ok(());
+        }
         let arguments = &instruction.operands[..instruction.operands.len() - 1];
         let (symbols, inputs) = arguments.split_at(block.fixups.len());
         let pointer = self.target.dag.pointer;
