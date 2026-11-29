@@ -177,8 +177,9 @@ pub struct Callee {
     /// The argument bytes it pops as it returns: the stack is that much higher
     /// after the call.
     pub pops: i64,
-    /// Inline assembly laid down in place of a call.
-    pub code: Vec<InlinePart>,
+    /// Inline assembly laid down in place of a call, possibly no bytes (an
+    /// asm block that only places its operands); none for a call.
+    pub code: Option<Vec<InlinePart>>,
     /// A sibling call: a `jmp` after the epilogue, not a `call`.
     pub tail: bool,
 }
@@ -189,7 +190,7 @@ impl Callee {
         name: impl Into<String>,
         far: bool,
     ) -> Self {
-        Self { name: name.into(), far, pops: 0, code: Vec::new(), tail: false }
+        Self { name: name.into(), far, pops: 0, code: None, tail: false }
     }
 }
 
@@ -265,7 +266,10 @@ pub fn routine_of_parts(
         far: false,
         body,
         reserve: 0,
-        callees: IndexMap::from_iter([(1, Callee { name: name.into(), far: false, pops: 0, code, tail: false })]),
+        callees: IndexMap::from_iter([(
+            1,
+            Callee { name: name.into(), far: false, pops: 0, code: Some(code), tail: false },
+        )]),
         interrupt: None,
         size: false,
         entry: 0,
@@ -1194,7 +1198,7 @@ pub(crate) fn wrap_of(
     let movable = procedure.entry == 0
         && procedure.interrupt.is_none()
         && procedure.stack_check.is_none()
-        && procedure.callees.values().all(|one| !may_address_frame(&one.code));
+        && procedure.callees.values().all(|one| !may_address_frame(one.code.as_deref().unwrap_or_default()));
     let registers = &procedure.registers;
     crate::backend::shrinkwrap::wrapped(
         body,
@@ -1233,7 +1237,7 @@ pub fn realign_refusal(procedure: &Procedure) -> Option<String> {
         || procedure.interrupt.is_some()
         || procedure.far
         || procedure.stack_check.is_some()
-        || procedure.callees.values().any(|one| !one.code.is_empty())
+        || procedure.callees.values().any(|one| one.code.as_ref().is_some_and(|code| !code.is_empty()))
     {
         "in a frame the entry or inline code builds"
     } else if moves_stack(body) {
@@ -1293,7 +1297,7 @@ pub fn saved_first(procedure: Procedure) -> Procedure {
             || !procedure.body.vector_saves.is_empty())
         // Inline code that cannot address the frame (a wide divide's register
         // bytes) moves nothing with it.
-        && procedure.callees.values().all(|one| !may_address_frame(&one.code))
+        && procedure.callees.values().all(|one| !may_address_frame(one.code.as_deref().unwrap_or_default()))
         && [false, true].iter().all(|omit| {
             // Nothing wrapped, or the frame and every register at the one Save
             // (the pin saves them together); a register saved later than the
@@ -1712,7 +1716,7 @@ fn parts(
                 || moves_stack(&procedure.body)
                 || procedure.registers.kept
                 || roots.contains(&procedure.body.regs().root(procedure.registers.pointer))
-                || procedure.callees.values().any(|one| may_address_frame(&one.code)))
+                || procedure.callees.values().any(|one| may_address_frame(one.code.as_deref().unwrap_or_default())))
     };
     let locals = reserve != 0;
     let held = |reserve: i64| if omit && locals && !procedure.body.slot_dropped { reserve + slot } else { reserve };
@@ -2067,7 +2071,7 @@ fn trailing_calls_padded(items: &mut Vec<Item>) {
     while at < items.len() {
         if !matches!(
             &items[at],
-            Item::Callee(Callee { tail: false, code, .. }) if code.is_empty()
+            Item::Callee(Callee { tail: false, code: None, .. })
         ) {
             at += 1;
             continue;
@@ -2161,7 +2165,7 @@ pub fn tail_calls_folded(procedure: Procedure) -> Procedure {
         let callee = procedure
             .callees
             .get(&one.at)
-            .filter(|callee| !callee.far && callee.pops == 0 && callee.code.is_empty() && what.sources.is_empty())?;
+            .filter(|callee| !callee.far && callee.pops == 0 && callee.code.is_none() && what.sources.is_empty())?;
         Some((Arc::clone(one), Callee { tail: true, ..callee.clone() }))
     };
     let tails: IndexMap<i64, Callee> = procedure
@@ -2651,7 +2655,7 @@ fn built(
                         out.push(Item::Callee(callee.clone()));
                         // Said for call frame information, which `-g` writes:
                         // no code of its own.
-                        if callee.pops != 0 && callee.code.is_empty() && (first.is_some() || after_entry.is_some()) {
+                        if callee.pops != 0 && callee.code.is_none() && (first.is_some() || after_entry.is_some()) {
                             out.push(Item::Mark(Mark::Pops(callee.pops)));
                         }
                         if first.is_some() {
@@ -3146,6 +3150,7 @@ fn inert(callee: &Callee) -> bool {
     callee
         .code
         .iter()
+        .flatten()
         .all(
             |part| matches!(
                 part,
@@ -3710,7 +3715,7 @@ pub fn _procedure_of(
             Item::Align(CodeAlign { log2, .. }) => out.push(format!("    align {}", 1u32 << log2)),
             Item::Label(Label { name }) => out.push(format!("{name}:")),
             Item::Mark(_) | Item::Cfi(_) | Item::Seh(_) => {}
-            Item::Callee(Callee { code, .. }) if !code.is_empty() => {
+            Item::Callee(Callee { code: Some(code), .. }) => {
                 out.extend(_code(&code).into_iter().map(|line| format!("    {line}")));
             }
             Item::TailIf { condition, callee } => out.push(format!("    {condition} {callee}")),

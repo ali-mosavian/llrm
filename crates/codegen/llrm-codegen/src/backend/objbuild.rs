@@ -1234,7 +1234,7 @@ pub fn _items(
         masm::Item::Mark(mark) => vec![Encoded::Mark(*mark, None)],
         masm::Item::Cfi(cfi) => vec![Encoded::Cfi(*cfi)],
         masm::Item::Seh(seh) => vec![Encoded::Seh(*seh)],
-        masm::Item::Callee(masm::Callee { code, .. }) if !code.is_empty() => code
+        masm::Item::Callee(masm::Callee { code: Some(code), .. }) => code
             .iter()
             .map(|part| _part(part, model))
             .collect::<Result<Vec<_>, _>>()?
@@ -2572,7 +2572,7 @@ mod tests {
                     3,
                     vec![
                         (12, masm::Callee::new("_h", false)),
-                        (20, masm::Callee { code: inline, ..masm::Callee::new("_ext", false) }),
+                        (20, masm::Callee { code: Some(inline), ..masm::Callee::new("_ext", false) }),
                     ],
                 ),
             ],
@@ -2708,7 +2708,7 @@ mod tests {
             _: usize,
         ) -> Result<Vec<masm::Item<'p>>, String> {
             Ok(vec![masm::Item::Callee(masm::Callee {
-                code: vec![masm::InlinePart::Bytes(vec![0x41, 0x42, 0xC3])],
+                code: Some(vec![masm::InlinePart::Bytes(vec![0x41, 0x42, 0xC3])]),
                 ..masm::Callee::new("", false)
             })])
         }
