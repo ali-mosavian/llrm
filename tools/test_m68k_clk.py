@@ -167,15 +167,15 @@ def test_no_cell_is_written_empty():
     assert '("", "")' not in source and 'or ""' not in source
 
 
-def test_a_pair_with_no_gcc_run_refuses_ours_clocks_and_says_why():
+def test_the_pair_verdict_is_its_own_column():
+    """Clocks of ours were erased when gcc had no run, so an A/B of ours could not see memory_expansion; each side keeps its clocks and the verdict says whether they compare."""
     import m68k_clk
 
-    cells = {"ours": ("44730", "123"), "gcc": (m68k_clk.unmeasured("gcc did not compile it"),) * 2}
-    got = m68k_clk.compared(cells, {"ours": (0, "ok\n")})
-    assert got["ours"] == ("44730", "unmeasured: no gcc run to compare")
-    assert got["gcc"][1] == "unmeasured: gcc did not compile it"
-    differ = m68k_clk.compared({"ours": ("1", "2"), "gcc": ("3", "4")}, {"ours": (0, "a"), "gcc": (0, "b")})
-    assert differ["gcc"] == ("3", "unmeasured: the two runs printed or exited differently")
+    both = ("ours", "gcc")
+    assert m68k_clk.verdict({"ours": (0, "ok\n")}, both) == "not compared: no gcc run"
+    assert m68k_clk.verdict({"ours": (0, "a"), "gcc": (0, "b")}, both) == "not compared: outputs differ"
+    assert m68k_clk.verdict({"ours": (0, "a"), "gcc": (0, "a")}, both) == "compared"
+    assert m68k_clk.verdict({"ours": (0, "a")}, ("ours",)) == "not compared: no gcc column"
 
 
 def test_a_table_with_no_number_says_why():
@@ -187,7 +187,7 @@ def test_a_table_with_no_number_says_why():
 
 
 def test_memory_expansion_prints_no_blank_cell():
-    """The symptom: memory_expansion -O1 68000 printed its ours clocks as an empty cell (gcc's column had no run). Run where the toolchain is."""
+    """The symptom: memory_expansion -O1 68000 printed its ours clocks as an empty cell, erased because gcc's column had no run. Run where the toolchain is."""
     import os
     import shutil
     import subprocess
@@ -202,5 +202,6 @@ def test_memory_expansion_prints_no_blank_cell():
     run = subprocess.run([sys.executable, str(here / "m68k_clk.py"), "--cc", cc, "--cpus", "68000", "--levels", "O1",
                           str(here.parent / "tests/run/c/memory_expansion.c")], capture_output=True, text=True, timeout=1800)
     row = run.stdout.splitlines()[-1].split("\t")
-    assert len(row) == 9 and all(row), row
-    assert row[4].isdigit() or row[4][:2] in ("<=", ">=") or row[4].startswith("unmeasured: "), row
+    assert len(row) == 10 and all(row), row
+    assert row[4].isdigit() or row[4][:2] in ("<=", ">="), f"ours' clocks are ours alone: {row}"
+    assert row[9] == "not compared: no gcc run", row

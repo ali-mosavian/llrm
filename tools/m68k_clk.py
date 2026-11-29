@@ -5,7 +5,8 @@ m68k_clk.py [--cc LLRM_CC] [--cpus 68000,68020] [--levels O1,O2,Os] [--jobs N] F
 
 Each program is linked with the support objects of `m68k_exec_sweep`, run under qemu-m68k and priced by the `cycles` example (CYCLES_CPUS).
 The support objects (compiler-rt archive) are built by the compiler under test and linked into BOTH the ours and the gcc executables: cells that call the library (soft float, multiply, divide) compare user code only, and library codegen differences against gcc are invisible.
-A cell that is not measured says why (`unmeasured: REASON`); never a number and never empty.
+A cell that is not measured says why (`unmeasured: REASON`); never a number and never empty. Each side's clocks are
+its own; the `pair` column says whether the two may be compared (gcc's card reads it, an A/B of ours does not).
 Environment: GCC_M68K (the cross toolchain root), LLRM_CC, CYCLES (the built `cycles` example; default under CARGO_TARGET_DIR).
 """
 import argparse
@@ -104,13 +105,14 @@ def clocks_cell(stdout):
     return unmeasured("no program row in the cycles table" if not rows else "uncovered code in the cycles table")
 
 
-def compared(cells, runs):
-    """The cells with the clocks of a pair that did not run alike unmeasured: bytes stay. A pair is compared only when both ran and printed and exited alike."""
-    if same_output([runs.get("ours"), runs.get("gcc")]):
-        return cells
-    missing = [side for side in ("ours", "gcc") if runs.get(side) is None]
-    reason = f"no {missing[0]} run to compare" if missing else "the two runs printed or exited differently"
-    return {side: (cell[0], cell[1] if cell[1].startswith("unmeasured:") else unmeasured(reason)) for side, cell in cells.items()}
+def verdict(runs, columns_run):
+    """Whether the pair's clocks may be compared: both ran and printed and exited alike. Each side's clocks are its own and stay (an ours-against-ours A/B reads them); a gcc card reads this column."""
+    if columns_run != ("ours", "gcc"):
+        return "not compared: no gcc column"
+    missing = [side for side in columns_run if runs.get(side) is None]
+    if missing:
+        return f"not compared: no {missing[0]} run"
+    return "compared" if same_output([runs["ours"], runs["gcc"]]) else "not compared: outputs differ"
 
 
 def cycles_env(cpu, gcc_root):
@@ -180,7 +182,7 @@ def main():
         verify_cycles(cycles, ROOT, target)
     gcc = f"{gcc_root}/usr/bin/m68k-linux-gnu-gcc"
     size = f"{gcc_root}/usr/bin/m68k-linux-gnu-size"
-    print("cpu\tprogram\tlevel\tours_B\tours_clk\tgcc_B\tgcc_clk\tours_lib\tgcc_lib")
+    print("cpu\tprogram\tlevel\tours_B\tours_clk\tgcc_B\tgcc_clk\tours_lib\tgcc_lib\tpair")
     for cpu in args.cpus.split(","):
         support = sweep.build_support(args.cc, gcc_root, cpu, sweep.cache_dir(args.cc), args.jobs)
         for name in args.files:
@@ -222,11 +224,10 @@ def main():
                         library = library_bytes(args.cc, gcc_root, cpu, level, obj)
                         libs[side] = "" if library is None else str(library)
                         cells[side] = (loaded_bytes(text), unmeasured("did not finish under qemu") if runs[side] is None else price(cycles, exe, cpu, gcc_root))
-                    if not args.libs_only and not args.ours_only:
-                        cells = compared(cells, runs)
+                    pair = "not compared: --libs-only" if args.libs_only else verdict(runs, columns(args.ours_only))
                 absent = (unmeasured("no gcc column (--ours-only)"),) * 2
                 lib = {side: libs.get(side) or unmeasured("no library bytes") for side in ("ours", "gcc")}
-                print("\t".join([cpu, path.stem, level, *cells.get("ours", absent), *cells.get("gcc", absent), lib["ours"], lib["gcc"]]), flush=True)
+                print("\t".join([cpu, path.stem, level, *cells.get("ours", absent), *cells.get("gcc", absent), lib["ours"], lib["gcc"], pair]), flush=True)
 
 
 if __name__ == "__main__":
