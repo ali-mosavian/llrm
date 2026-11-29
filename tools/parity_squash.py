@@ -1747,8 +1747,7 @@ def _scanners_failing_on_head(targets: list[str]) -> set[str]:
     """The scanners red on the head itself, once per head sha and target set: several are (docs naming a path, a link), and only a batch's new reds refuse it."""
 
     def compute() -> set[str]:
-        clean_checkout(BASE)
-        return parity_smoke_module().integration_failures(targets)
+        return parity_smoke_module().integration_failures(targets, root=base_tree())
 
     key = hashlib.sha1(",".join(targets).encode()).hexdigest()[:10]
     return head_failures(git("rev-parse", BASE).strip(), compute, cache=HEAD_FAILURES / "scanners" / key)
@@ -1794,14 +1793,25 @@ _BASE_RED: dict[tuple, set] = {}  # (base sha, the tests asked) -> those that fa
 def _base_red(by_package: dict[str, set[str]]) -> set[tuple[str, str]]:
     key = (git("rev-parse", BASE).strip(), tuple(sorted((package, tuple(sorted(tests))) for package, tests in by_package.items())))
     if key not in _BASE_RED:
-        clean_checkout(BASE)
-        _BASE_RED[key] = {(package, test) for package, tests in by_package.items() for test in failing_on_checkout(package, tests)}
+        tree = base_tree()
+        _BASE_RED[key] = {(package, test) for package, tests in by_package.items() for test in failing_on_checkout(package, tests, cwd=tree)}
     return _BASE_RED[key]
 
 
 def _failing_on_head(by_package: dict[str, set[str]]) -> set[str]:
-    clean_checkout(BASE)
-    return {f"unit {package}::{test}" for package, tests in by_package.items() for test in failing_on_checkout(package, tests)}
+    tree = base_tree()
+    return {f"unit {package}::{test}" for package, tests in by_package.items() for test in failing_on_checkout(package, tests, cwd=tree)}
+
+
+def base_tree() -> Path:
+    """BASE in a worktree of its own, where a batch's reds are asked of the head. Checked out in the runner's tree, it was never checked out back: with the reds
+    excused, the stages after them, and the workspace check running beside them, checked the base and not the batch."""
+    tree = Path(os.environ.get("LAND_TMP", "/tmp")) / "base-tree"
+    if not (tree / ".git").exists():
+        git("worktree", "prune", cwd=ROOT)
+        git("worktree", "add", "-q", "--detach", str(tree), BASE, cwd=ROOT)
+    clean_checkout(BASE, tree)
+    return tree
 
 
 def expected_tree(start: str, heads: list[str], cwd: Path = ROOT) -> tuple[str, str]:
