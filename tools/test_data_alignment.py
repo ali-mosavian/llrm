@@ -1,0 +1,60 @@
+"""`LLRM_BIN=<dist> python -m pytest tools/test_data_alignment.py`
+
+A dword is read whole only where its address is a multiple of 4: the 486 adds 3 clocks to each read that crosses one. The data
+segment starts where the code ends, so its dword items stay aligned whatever the code's size only where the segment says so."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).parent / "dosbatch"))
+sys.path.insert(0, str(Path(__file__).parents[1] / "crates/target/llrm-x86-m16/bench"))
+
+try:
+    import icount
+except ImportError as why:  # the emulator's module (unicorn) is not installed
+    pytest.skip(f"skipped test_data_alignment: unicorn is missing: {why}", allow_module_level=True)
+try:
+    import dosbatch
+    import llrmbin
+except SystemExit as why:  # stale or missing binaries: a failure, not a skip that reads as green
+    raise RuntimeError(str(why)) from None
+
+PROGRAM = """extern void report(long);
+char tag = 1;
+long table[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+int main(void){ long s = tag; int i; for (i = 0; i < 8; i++) s += table[i]; report(s); return 0; }
+"""
+# Two bytes of code in a segment of their own: everything the linker places after the code moves by 2.
+PAD = ".model medium\n.code\n    nop\n    nop\nend\n"
+
+
+def misaligned(work: Path, level: str, padded: bool) -> tuple[int, str]:
+    (work / "t.c").write_text(PROGRAM)
+    obj, exe = work / "t.obj", work / "t.exe"
+    include = ["-I", str(dosbatch.c_include(dosbatch.REAL_MODE, work))]
+    command = [str(dosbatch.BIN / "llrm-cc"), f"-{level}", *llrmbin.c_args(16)[1:], "--target=x86_16-dos", "-c", *include, str(work / "t.c"), "-o", str(obj)]
+    subprocess.run(command, env={**os.environ, **llrmbin.cc_environment()}, check=True, capture_output=True)
+    after = ()
+    if padded:
+        (work / "pad.asm").write_text(PAD)
+        dosbatch.assemble(work / "pad.asm", work / "pad.obj")
+        after = (work / "pad.obj",)
+    dosbatch.link_target(dosbatch.REAL_MODE, obj, exe, work, work / "t.map", defines=dosbatch.entry_defines(dosbatch.REAL_MODE, None), objects_after=after)
+    run = icount.run(exe, None, work, whole=True)
+    return run.region.misaligned, run.output.decode("latin1").strip()
+
+
+@pytest.mark.parametrize("level", ["O1", "O2"])
+def test_two_more_bytes_of_code_misaligned_every_dword_the_data_segment_holds(tmp_path, level):
+    """The `long` table was aligned 2 and its segment word-aligned: the data started 2 B later past a code
+    size of 2 mod 4, and each dword read paid 3 clocks (sfm16_float_i2f/c O1 +10.7%, 0 -> 400 misaligned, from a 2 B smaller start-up)."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    plain, padded = misaligned(tmp_path / "a", level, False), misaligned(tmp_path / "b", level, True)
+    assert plain[1] == padded[1] == "37"
+    assert (plain[0], padded[0]) == (0, 0)
