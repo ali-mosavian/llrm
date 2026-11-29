@@ -142,10 +142,9 @@ fn _already_there(
     let Some(had) = pinned.get(&value) else {
         return false;
     };
-    if regs.root(*had) != regs.root(register) {
-        return false;
-    }
-    regs.width_of(register) == Some(i64::from(width))
+    // A word pinned to EAX is in AX: the instruction's name for the register
+    // may be wider than the value.
+    _same_register(regs, *had, register, width)
 }
 
 /// `widths.get(value) or _width(one, value)`.
@@ -1878,6 +1877,10 @@ impl crate::model::passes::LIRTransform for FixedCopies {
             return Ok(body);
         }
         let (mut made, fixed) = constrained(&body, None, &self.classes, self.size);
+        if std::env::var_os("LLRM_CNT_INRA_V").is_some() {
+            let names: Vec<String> = body.insns().iter().filter_map(|one| one.what.as_ref()?.name.as_deref().map(str::to_owned)).filter(|n| n.starts_with("stos") || n.starts_with("rep")).collect();
+            eprintln!("EARLY {:?} added {} pins {} strops {:?}", body.name, made.insns().len() as i64 - body.insns().len() as i64, fixed.len(), names);
+        }
         made.pins.extend(fixed);
         Ok(made)
     }
