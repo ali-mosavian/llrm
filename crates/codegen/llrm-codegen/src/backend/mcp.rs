@@ -20,6 +20,12 @@
 //! name which register, and whether a renamed instruction is still one; the
 //! walks are the same for every target.
 //!
+//! # Example
+//! ```text
+//!   forward:  mov x9, x0; ldrb w8, [x9]   ==>  ldrb w8, [x0]   (x9 read by nothing else)
+//!   backward: add x9, x1, x2; mov x0, x9  ==>  add x0, x1, x2  (x9 dies at the copy)
+//! ```
+//!
 //! # See also
 //! LLVM [`MachineCopyPropagation`]
 //! (https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineCopyPropagation.cpp)
