@@ -351,3 +351,11 @@ def test_a_vla_program_is_not_run_where_the_backend_has_no_dynamic_alloca():
         assert not ct.applies(target, source), target
     for target in ("arm64-linux", "x86_64-linux", "x86_32-linux", "x86_16-dos", "wasm32"):
         assert ct.applies(target, source), target
+
+
+def test_a_nib_or_basic_targets_line_is_read_and_its_note_is_not_a_target():
+    """ticker.nib (`# targets: x86-m16   (an interrupt16 handler)`) read as untagged: offered m32, it failed for want of interrupt16."""
+    for comment in ("#", "'"):
+        source = f"{comment} targets: x86-m16   (an interrupt16 handler)\nx = 1\n"
+        assert ct.tags(source) == ["x86-m16"]
+        assert ct.applies("x86_16-dos", source) and not ct.applies("x86_32-wat", source)
