@@ -192,10 +192,7 @@ pub fn join_copy(
     }
     let block = lis.indexes.get_mbb_from_index(&lis.indexes.get_instruction_index(copy));
     // DEVIATE SPLIT-PARAMS: see `CoalescerEnv::keeps_split_params`.
-    if env.keeps_split_params()
-        && block != lis.cfg.entry
-        && lis.blocks()[lis.cfg.entry].iter().any(|one| one.delivers.iter().any(|(held, _)| held.value == cp.src_reg()))
-    {
+    if env.keeps_split_params() && block != lis.cfg.entry && is_parameter(&lis.blocks()[lis.cfg.entry], cp.src_reg()) {
         return JoinResult::Rejected;
     }
     // Dead code elimination. This really should be handled by MachineDCE, but
@@ -1275,4 +1272,16 @@ mod tests {
         assert_eq!(order(9), [both.id()]);
         assert!(order(7).is_empty());
     }
+}
+
+/// Whether the entry block delivers `value`, or copies it out of a value it
+/// delivers: a fixed delivery is split as instruction selection's live-in
+/// `COPY` (`FixedCopies`), and the copy is the parameter the body reads.
+fn is_parameter(
+    entry: &[std::sync::Arc<crate::model::lir::Insn>],
+    value: u32,
+) -> bool {
+    let delivered = |value: u32| entry.iter().any(|one| one.delivers.iter().any(|(held, _)| held.value == value));
+    delivered(value)
+        || entry.iter().any(|one| one.copy_of().is_some_and(|(into, out_of)| into == value && delivered(out_of)))
 }
