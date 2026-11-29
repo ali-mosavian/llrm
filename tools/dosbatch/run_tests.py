@@ -128,8 +128,8 @@ def discover(selected: list[str]) -> list[Program]:
         if source.suffix in COMPILERS:
             settings = header(source)
             configured = configurations(settings)
-            if source.suffix in (".nib", ".c") and "targets" not in settings and set(settings.get("link", "").split()) <= {dosbatch.C_RUNTIME} and not any(dosbatch.target_of(flags, "") for _, flags, _ in configured):
-                # Where a Nib program runs on m32 too, with the same output.
+            # every C and Nib program is offered m32 as well; its `targets:` line (corpus_targets) then keeps the rows it is for
+            if source.suffix in (".nib", ".c") and set(settings.get("link", "").split()) <= {dosbatch.C_RUNTIME} and not any(dosbatch.target_of(flags, "") for _, flags, _ in configured):
                 configured += [(f"{label}{' ' if label else ''}[{FLAT}]", [*flags, dosbatch.m_flag(FLAT)], dialect) for label, flags, dialect in configured]
             text = source.read_text(encoding="latin1")
             for label, flags, dialect in configured:

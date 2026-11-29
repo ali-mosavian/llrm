@@ -173,3 +173,16 @@ class TargetsTests(unittest.TestCase):
                 found = {(p.stem, dosbatch.target_of(p.flags, dosbatch.REAL_MODE)) for p in run_tests.discover([])}
         m16, m32 = dosbatch.linkrecipe.named(16), dosbatch.linkrecipe.named(32)
         self.assertEqual(found, {("wide", m32), ("flat", m32), ("any", m16), ("any", m32)})
+
+    def test_a_program_for_x86_m32_alone_runs_on_m32(self):
+        """accumulator_forms (`targets: x86-m32`, no -m32 flag) ran on m16 alone, with a 16-bit int: it printed 184653234 for 1567659442 since 11-11, read as a miscompile."""
+        with tempfile.TemporaryDirectory() as where:
+            run = Path(where) / "run"
+            (run / "c").mkdir(parents=True)
+            for name, line in (("flat", "// targets: x86-m32"), ("real", "// targets: x86-m16")):
+                (run / "c" / f"{name}.c").write_text(f"// flags: -O1 | -O2\n{line}\nint main(void) {{ return 0; }}\n")
+                (run / "c" / f"{name}.out").write_text("")
+            with mock.patch.object(run_tests, "RUN", run), mock.patch.object(run_tests, "EXAMPLES", Path(where) / "none"), mock.patch.object(run_tests, "BENCH", Path(where) / "none"):
+                found = sorted((p.stem, p.flags[0], dosbatch.target_of(p.flags, dosbatch.REAL_MODE)) for p in run_tests.discover([]))
+        m16, m32 = dosbatch.linkrecipe.named(16), dosbatch.linkrecipe.named(32)
+        self.assertEqual(found, [("flat", "-O1", m32), ("flat", "-O2", m32), ("real", "-O1", m16), ("real", "-O2", m16)])
