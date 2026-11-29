@@ -136,3 +136,33 @@ fn test_accesses_around_an_asm_block_are_not_paired_across_it() {
         assert_eq!(String::from_utf8_lossy(&ran.stdout), "111 6 5 7\n", "{level}");
     }
 }
+
+/// An empty template with an operand (`__asm__("" : "+r"(p))`, QuickrBasic
+/// exec.c) went to the assembler, and a clang without the AArch64 target
+/// refused it ("unknown target triple 'aarch64-unknown-none'"). It has no
+/// instruction: it compiles with no assembler at all, and runs.
+#[test]
+fn test_an_empty_template_needs_no_assembler() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/a64_empty_asm_barrier.c");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("a64asm-empty-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (object, program) = (dir.join("a.o"), dir.join("a.out"));
+    let done = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
+        .env("LLRM_CC_TARGET", "arm64-linux")
+        .env("LLRM_A64_CLANG", dir.join("no-assembler"))
+        .args(["-O2", "-w", "-c", "-o"])
+        .arg(&object)
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    if !tool_present("qemu-aarch64") {
+        return;
+    }
+    let linked =
+        Command::new("aarch64-linux-gnu-gcc").arg("-static").arg("-o").arg(&program).arg(&object).output().unwrap();
+    assert!(linked.status.success(), "{}", String::from_utf8_lossy(&linked.stderr));
+    let ran = Command::new("qemu-aarch64").arg(&program).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "rier\n");
+}
