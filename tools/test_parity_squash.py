@@ -2419,10 +2419,19 @@ def test_the_unlogged_refusal_names_the_command_that_logs_a_verified_landing(tmp
     assert ps.LOG_LANDED_COMMAND in ps.unlogged_refusal(log, "HEAD", cwd=repo)
 
 
-def test_only_a_merged_prs_merge_commit_is_logged_by_hand(tmp_path):
-    log = tmp_path / "landed.log"
-    merged = SimpleNamespace(returncode=0, stdout='[{"number": 11006, "mergeCommit": {"oid": "87be4a0f2cdead"}}]', stderr="")
-    assert ps.log_verified_landing("87be4a0f2c", run=lambda *a, **k: merged, path=log) == ""
+def test_only_a_merge_the_runner_made_is_logged_by_hand(tmp_path):
+    """log-landed is what the refusal tells a blocked session to run: a merge commit alone also names a PR merged by hand, which it must not log as gate-ok."""
+    log, logs, vouched = tmp_path / "landed.log", tmp_path / "land", tmp_path / "vouched.state"
+    logs.mkdir()
+    vouched.write_text(f"11006 {'a' * 40} 2026-11-29T11:56Z oversight\n")
+    merged = lambda number: SimpleNamespace(returncode=0, stdout=f'[{{"number": {number}, "mergeCommit": {{"oid": "87be4a0f2cdead"}}}}]', stderr="")
+    (logs / "sq-11006.log").write_text(f"#11006: vouched: 11006 {'a' * 40} 2026-11-29T11:56Z oversight\n13:27:37 STAGE squash #11006\nerror: fetching ref failed\n")
+    assert ps.log_verified_landing("87be4a0f2c", lambda *a, **k: merged(11006), log, logs, vouched) == ""
     assert log.read_text().startswith("87be4a0f2cdead #11006 ")
+    by_hand = ps.log_verified_landing("87be4a0f2c", lambda *a, **k: merged(10906), log, logs, vouched)
+    assert "no squash log" in by_hand and "#10906" not in log.read_text(), by_hand
+    (logs / "sq-10907.log").write_text(f"#10907: vouched: 10907 {'b' * 40} x oversight\n13:00:00 STAGE squash #10907\n")
+    unvouched = ps.log_verified_landing("87be4a0f2c", lambda *a, **k: merged(10907), log, logs, vouched)
+    assert "no vouch line" in unvouched and "#10907" not in log.read_text(), unvouched
     none = SimpleNamespace(returncode=0, stdout="[]", stderr="")
-    assert "not logged" in ps.log_verified_landing("deadbeef", run=lambda *a, **k: none, path=log)
+    assert "not logged" in ps.log_verified_landing("deadbeef", lambda *a, **k: none, log, logs, vouched)
