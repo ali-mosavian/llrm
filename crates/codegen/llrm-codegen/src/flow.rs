@@ -290,7 +290,7 @@ pub fn machine_with<'a>(
             phase_step: registers.object_align.max(registers.slot),
             cleanup: Some(target.clone()),
             pushes_pad: target.pushes_pad(1),
-            pops_frame_slot: registers.slot_scratch.is_some(),
+            slot_scratch: registers.slot_scratch,
         }),
         // On SSA, right after the pushes are made: a pushed value a load made,
         // read nowhere else, is pushed from the load's cell (the pin:

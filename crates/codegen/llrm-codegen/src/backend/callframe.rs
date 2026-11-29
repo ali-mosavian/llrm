@@ -117,8 +117,9 @@ pub struct CallFrameOpt {
     /// A one-slot pad before a call's pushes is a push of a dead register
     /// (`Profile::pushes_pad`).
     pub pushes_pad: bool,
-    /// A one-slot frame is a push and a pop (`FrameRegisters::slot_scratch`).
-    pub pops_frame_slot: bool,
+    /// The registers a one-slot frame pushes and pops
+    /// (`FrameRegisters::slot_scratch`); None where it is a `sub`/`add`.
+    pub slot_scratch: Option<(RegId, RegId)>,
 }
 
 impl LIRTransform for CallFrameOpt {
@@ -191,7 +192,7 @@ impl LIRTransform for ReserveCallFrame {
             phase_step: 1,
             cleanup: None,
             pushes_pad: false,
-            pops_frame_slot: false,
+            slot_scratch: None,
         };
         let dynamic = probe.allocates_dynamically(&body);
         let phase = if dynamic { 0 } else { self.call_phase(&body) };
@@ -780,8 +781,12 @@ impl CallFrameOpt {
             ],
             ..Semantics::new(Operation::Binary)
         };
-        // Stand-ins for the values: the target's own scratch registers.
-        let (Some(&value), Some(&address)) = (body.regs().scratch.first(), body.regs().scratch.get(1)) else {
+        // Stand-ins for a value and an address: the one-slot frame's push and
+        // pop registers, else the target's first two scratch registers.
+        let regs = body.regs();
+        let wide = |one: &RegId| regs.view(regs.root(*one), (self.slot * 8) as u32);
+        let stand_ins = self.slot_scratch.or_else(|| Some((wide(regs.scratch.first()?)?, wide(regs.scratch.get(1)?)?)));
+        let Some((value, address)) = stand_ins else {
             return self.is_profitable(contexts, has_var_sized, phase);
         };
         let encoded = |what: &Semantics| self.encoded(what, value, address);
@@ -814,7 +819,7 @@ impl CallFrameOpt {
                 contexts.iter().filter(|one| !one.no_stack_params).map(|one| one.expected_dist).max().unwrap_or(0);
             if area > 0 {
                 let returns = operands().filter(|what| what.op == Operation::Return).count().max(1) as i64;
-                let (sub, add) = if area == self.slot && self.pops_frame_slot {
+                let (sub, add) = if area == self.slot && self.slot_scratch.is_some() {
                     (Some(push), Some(pop))
                 } else {
                     (encoded(&stack(area, "sub")), encoded(&stack(area, "add")))
@@ -1248,7 +1253,7 @@ mod tests {
             phase_step: 4,
             cleanup: None,
             pushes_pad: false,
-            pops_frame_slot: false,
+            slot_scratch: None,
         }
     }
 
