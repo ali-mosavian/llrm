@@ -449,6 +449,11 @@ class Result:
     detail: str = ""
     exit_code: int | None = None  # the program's, where it ran to its end
 
+    @property
+    def failure(self) -> str:
+        """Empty when the job ran; else why not. Consumers test this, not one status, so a new status is never read as a run."""
+        return "" if self.status == "ok" else f"{self.status}: {self.detail}"
+
 
 def check_loads(exe: Path) -> None:
     """Raise TooBig for an EXE too big for DOS memory, so a batch that outgrew
