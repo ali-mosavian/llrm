@@ -183,6 +183,10 @@ fn is_value(vt: EVT) -> bool {
 struct Emitter<'a> {
     /// The block being emitted.
     dag: &'a SelectionDAG,
+    /// Where what the node being emitted makes starts in the block's list:
+    /// its length before the node, less the earlier instructions the node
+    /// dropped ([`Emitter::drop_definitions`]).
+    start: usize,
     function: MFunction,
     /// The virtual register each defined result is in.
     values: HashMap<(u32, u8), Reg>,
@@ -368,12 +372,7 @@ impl Emitter<'_> {
         // the clear and the extract were emitted on the way here: drop them
         let dead: Vec<Reg> =
             [clear, extract].iter().filter_map(|v| self.values.get(&(v.node, v.res)).copied()).collect();
-        into.retain(|inst| {
-            !matches!(
-                inst.operands.first(),
-                Some(Operand::Def(reg)) if dead.contains(reg)
-            )
-        });
+        self.drop_definitions(into, &dead);
         // one definition of the result: a register defined twice (the copy,
         // then the mask) is not what `machine_sink` expects, and it
         // sank the mask out of a loop
@@ -387,6 +386,28 @@ impl Emitter<'_> {
         // the mask sets the codes the cleared word (`CLR16dd`) was to set
         self.flags_from = None;
         Ok(())
+    }
+
+    /// `into` without the instructions that define one of `dead`; one made
+    /// before the node moves [`Emitter::start`] back, as what the node makes
+    /// is no longer only what `into` gained.
+    fn drop_definitions(
+        &mut self,
+        into: &mut Vec<Inst>,
+        dead: &[Reg],
+    ) {
+        let mut at = 0;
+        let mut gone = 0;
+        into.retain(|inst| {
+            let keep = !matches!(
+                inst.operands.first(),
+                Some(Operand::Def(reg)) if dead.contains(reg)
+            );
+            gone += usize::from(!keep && at < self.start);
+            at += 1;
+            keep
+        });
+        self.start -= gone;
     }
 
     /// `SUBREG_TO_REG (ROL16di (EXTRACT_SUBREG x) k)`: the pin's `bswap`
@@ -415,12 +436,7 @@ impl Emitter<'_> {
         let Some(amount) = self.operand(amount)? else { return Err(unsupported()) };
         let dead: Vec<Reg> =
             [rotate, extract].iter().filter_map(|v| self.values.get(&(v.node, v.res)).copied()).collect();
-        into.retain(|inst| {
-            !matches!(
-                inst.operands.first(),
-                Some(Operand::Def(reg)) if dead.contains(reg)
-            )
-        });
+        self.drop_definitions(into, &dead);
         let dst = self.new_reg(Class::Dr32);
         self.values.insert((node, 0), dst);
         into.push(op_inst("ROL16di", desc, vec![Operand::Def(dst), Operand::Use(source), amount]));
@@ -510,9 +526,11 @@ impl Emitter<'_> {
                     }
                     return Ok(());
                 }
-                // `InstrEmitter::EmitCopyToRegNode`: the copy of an `IMPLICIT_DEF` into a physical register
-                // is an `IMPLICIT_DEF` of that register, which `ProcessImplicitDefs` drops: no code, the
-                // register keeps whatever it holds (`ret i32 undef`)
+                // `InstrEmitter::EmitCopyToRegNode`: the copy of an
+                // `IMPLICIT_DEF` into a physical register is an
+                // `IMPLICIT_DEF` of that register, which `ProcessImplicitDefs`
+                // drops: no code, the register keeps whatever
+                // it holds (`ret i32 undef`)
                 if matches!(dst, Reg::Phys(_)) && self.dag.opcode(source) == ISD::Machine(10) {
                     return Ok(());
                 }
@@ -556,8 +574,9 @@ impl Emitter<'_> {
                 if !is_value(n.values[0]) {
                     return Ok(());
                 }
-                // read only by copies into physical registers, which make no code of their own
-                // (`EmitCopyToRegNode`, above): nothing to define
+                // read only by copies into physical registers, which make no
+                // code of their own (`EmitCopyToRegNode`,
+                // above): nothing to define
                 let users: Vec<u32> = self.dag.users(value).collect();
                 if users.into_iter().all(|user| {
                     let copy = SDValue { node: user, res: 0 };
@@ -584,6 +603,16 @@ impl Emitter<'_> {
                 };
                 self.values.insert((node, 0), dst);
                 into.push(op_inst(name, desc, vec![Operand::Def(dst), Operand::Imm(0)]));
+            }
+            // An empty inline-asm block: no bytes, but no pass moves a memory
+            // access across it (`MEMBARRIER`, `hasSideEffects`).
+            ISD::Machine(code) if code == u32::from(llrm_dagisel::generated::ids::target_opcode::MEMBARRIER) => {
+                into.push(Inst {
+                    may_load: true,
+                    may_store: true,
+                    side_effects: true,
+                    ..Inst::new(Kind::Op("MEMBARRIER"), Vec::new())
+                });
             }
             ISD::Machine(code) => {
                 let name = opcode_name(code).ok_or_else(|| {
@@ -742,6 +771,7 @@ pub fn emit_with(
     let first = blocks.first().ok_or("a function with no block")?;
     let mut emitter = Emitter {
         dag: &first.dag,
+        start: 0,
         function: MFunction::new(name),
         values: HashMap::default(),
         builder: HashMap::default(),
@@ -768,8 +798,9 @@ pub fn emit_with(
         // A unit lists its glued nodes last first.
         for unit in &one.units {
             for &node in unit.nodes.iter().rev() {
-                let before = insts.len();
+                emitter.start = insts.len();
                 emitter.emit(node, &mut insts)?;
+                let before = emitter.start;
                 // `SDLoc` to `DebugLoc`: what the node emitted is of its IR
                 // instruction's place.
                 let order = one.dag.node(SDValue { node, res: 0 }).order as usize;

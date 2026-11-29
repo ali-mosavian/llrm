@@ -4,7 +4,7 @@
 //! target lacks into library calls.
 
 use llrm_mir::context::GlobalId;
-use llrm_mir::intrinsics::{BitCount, FloatFunction, Intrinsic, ReduceKind};
+use llrm_mir::intrinsics::{BitCount, FloatBinary, FloatFunction, Intrinsic, ReduceKind};
 use llrm_mir::libfunc::{Generic, LibFunc, TargetLibraryInfo};
 use llrm_mir::module::{GlobalKind, Instruction, Linkage, Operand};
 use llrm_mir::opcode::{Attribute, BinaryOp};
@@ -196,6 +196,14 @@ impl Builder<'_> {
                     FloatFunction::Log => ISD::FLog,
                     FloatFunction::Exp => ISD::FExp,
                     FloatFunction::Rint => ISD::FRint,
+                    FloatFunction::Tan => ISD::FTan,
+                    FloatFunction::Asin => ISD::FAsin,
+                    FloatFunction::Acos => ISD::FAcos,
+                    FloatFunction::Sinh => ISD::FSinh,
+                    FloatFunction::Cosh => ISD::FCosh,
+                    FloatFunction::Tanh => ISD::FTanh,
+                    FloatFunction::Exp10 => ISD::FExp10,
+                    FloatFunction::Log10 => ISD::FLog10,
                     // Calls of the C library before selection (`libmcalls`).
                     FloatFunction::Floor
                     | FloatFunction::Ceil
@@ -205,6 +213,14 @@ impl Builder<'_> {
                     | FloatFunction::NearbyInt => return Err(Refused("a rounding intrinsic without its library call")),
                 };
                 self.dag.get_node_flags(code, dest, &[first], flags)
+            }
+            Intrinsic::Binary(function) => {
+                let code = match function {
+                    FloatBinary::Pow => ISD::FPow,
+                    FloatBinary::Atan2 => ISD::FAtan2,
+                };
+                let second = self.get_value(instruction.operands[1])?;
+                self.dag.get_node_flags(code, dest, &[first, second], flags)
             }
             _ => return Err(Refused("intrinsic call")),
         };

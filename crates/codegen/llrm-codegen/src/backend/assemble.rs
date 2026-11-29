@@ -283,6 +283,7 @@ pub fn assembled_by(
         basic: false,
         zeroed: false,
         libcalls,
+        reserves_call_frame: true,
     };
     // Callees first, so what a function that takes part writes is known when
     // its callers are selected.
@@ -329,6 +330,9 @@ pub fn assembled_by(
                         variable,
                         module.sections.contains_key(name),
                         arch.layout().segment_bytes().is_some(),
+                        // `_DATA` for now; `data::zeros_out` decides again
+                        // for `_BSS`.
+                        false,
                     )
                 {
                     datums.insert(0, masm::Datum::Align(masm::Align { to }));
@@ -475,7 +479,7 @@ pub fn assembled_by(
                         }
                         callees.insert(
                             *at,
-                            masm::Callee { name: callee.clone(), far: false, pops: 0, code: parts, tail: false },
+                            masm::Callee { name: callee.clone(), far: false, pops: 0, code: Some(parts), tail: false },
                         );
                         continue;
                     }
@@ -857,6 +861,12 @@ pub struct Target<'t> {
     /// The library routines the runtime has, with the calling convention and
     /// symbol a call of each uses (`options.libcalls`).
     pub libcalls: &'t [(String, u32, String)],
+    /// The function's own prologue lays out its frame, so its calls can store
+    /// their arguments in an area reserved at the bottom
+    /// (`X86FrameLowering::hasReservedCallFrame`). False for a frame that is
+    /// static or that the runtime's entry builds: each call then adjusts the
+    /// stack for itself.
+    pub reserves_call_frame: bool,
 }
 
 /// A function selected and through the machine phases, as llc's
@@ -1544,6 +1554,7 @@ fn phased(
     let classes = &classes;
     let mut body = staged.body.clone();
     let frame = Rc::new(RefCell::new(staged.frame.clone()));
+    frame.borrow_mut().reserves_call_frame = target.reserves_call_frame;
     let pinned = body.pins.clone();
     let mut in_ssa = true;
     let preserved: std::collections::BTreeSet<RegId> =

@@ -1,6 +1,5 @@
 //! At -Os the pass rotates a loop only when the copied exit test folds in the
-//! preheader; the trial (DEVIATE ROTATION-HOT) keeps a rotation that executes
-//! less for a few bytes.
+//! preheader; the trials keep the smaller compile.
 
 use llrm_arm64::driver::{self, Level};
 use llrm_arm64::machine::Platform;
@@ -25,21 +24,18 @@ fn sieve_instructions(trial: bool) -> usize {
 /// sieve -Os: the outer loop's unfoldable `i*i <= n` test copied into the
 /// preheader is one instruction (4 B) over the unrotated loop, so the pass
 /// leaves it (51 instructions). Since #9699 the placer copies that test into
-/// the latch (TailDupPlacement), the same instruction: 52 with and without the
-/// trial, so the trial's rotation (below) costs no more bytes than the pass alone.
+/// the latch (TailDupPlacement), the same instruction: 52.
 #[test]
 fn a_loop_whose_copied_exit_test_does_not_fold_is_not_rotated_by_the_pass_at_os() {
     assert_eq!(sieve_instructions(false), 52);
 }
 
-/// DEVIATE ROTATION-HOT: the same loop rotated runs 6.8% fewer instructions
-/// (19087 -> 17788, the harness count) for those 4 B, and the trial keeps it.
-/// Before, sieve -Os was 200 B and 19087 instructions against clang's 17944.
-/// The rotated loop's two compares are a `cmp` and a `ccmp` since the pass
-/// of that name: 51.
+/// The trial's unrotated compile is 20 B smaller (208 -> 188) for 3.9% more
+/// laid-out work; a 1% clock cap put it back and kept the rotation (51
+/// instructions). At -Os bytes decide (ruling of 2026-11-28): 47.
 #[test]
-fn the_trial_keeps_the_rotation_that_executes_less_for_four_bytes_at_os() {
-    assert_eq!(sieve_instructions(true), 51);
+fn the_trial_keeps_the_smaller_unrotated_loop_at_os() {
+    assert_eq!(sieve_instructions(true), 47);
 }
 
 /// rectwo -Os: `n - 1`, invariant in the loop that calls `paths` again, was

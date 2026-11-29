@@ -41,6 +41,13 @@ def test_the_paths_are_code_of_the_allocator_coalescer_liveness_selector_peephol
     assert not b.touches(["crates/codegen/llrm-codegen/src/backend/selectiondag/emit.rs"]), "the DAG path is not the default compile"
 
 
+def test_a_mid_end_pass_is_checked_with_a_program_it_once_broke():
+    """#8174 changed only crates/opt (DSE): the tier skipped it, and LINE drew nothing on DOS for three weeks."""
+    assert b.touches(["crates/opt/llrm-transforms/src/deadstore.rs"])
+    assert not b.touches(["crates/opt/llrm-transforms/src/dse_tests.rs"])
+    assert "initialized_then_escapes" in b.PROGRAMS
+
+
 def test_the_red_programs_are_read_from_run_tests_output():
     assert b.red_programs(RED) == ["regparm3_matrix_22", "regparm3_matrix_31", "regparm3_matrix_4"]
     assert b.red_programs(GREEN) == []

@@ -2,7 +2,7 @@ name: clang-tree
 description: One clang tree (toolchain/clangbuild.sh), restored from the cache or built, and saved under the ref that runs this.
 inputs:
   kind:
-    description: pin or m16.
+    description: pin, m16 or m68k.
     required: true
   artifact:
     description: '"true": also upload the tree as an artifact (toolchain.yml), for a pull request into main, which cannot read the caches saved on release/next (toolchain/clangfetch.sh).'

@@ -573,13 +573,6 @@ pub(crate) fn vector_divide_by_constant_cost(
 }
 
 impl Tti for AArch64 {
-    /// DEVIATE OS-TRIAL-CLOCK-CAP (owner arm64, exit 2026-12-21): the -Os
-    /// unrotated trial keeps a smaller object that costs at most 1% of the
-    /// laid-out work (the strict rule put back fib's 12 B for 0.3%).
-    fn os_trial_clock_cap_percent(&self) -> Option<i64> {
-        Some(1)
-    }
-
     /// DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32-b, exit 2026-12-12): see
     /// `Tuning::late_memcpyopt_at_size`. QB arm64 Os -116 B (dialog -92), no
     /// file worse.
@@ -763,25 +756,12 @@ impl Tti for AArch64 {
         true
     }
 
-    /// Bytes first at -Os: the hot rotation is kept only where the object does
-    /// not grow (the ruling for -Os; x86-m64 the same). It added 4 B a loop:
-    /// QB suggest.c +64 B for -12% modelled work, on a module over gcc's bytes.
-    fn rotation_hot_bytes_per_loop(&self) -> i64 {
-        0
-    }
-
     /// The inliner counts a callee's growth in cost units, one per instruction,
     /// and prices it as `units * inline_o1_unit_bytes_milli / 1000` bytes: an
     /// arm64 instruction is 4 bytes. (Left at 1000, a unit priced as a byte
     /// and the rate below was fitted to that; x86-m32 sets 3500.)
     fn inline_o1_unit_bytes_milli(&self) -> i64 {
         BYTES_PER_COST_UNIT_MILLI
-    }
-
-    /// DEVIATE INL-O1-HOT: a hot -O1 site inlines where the code grows by no
-    /// more than the call it removes.
-    fn inline_o1_hot_growth_percent(&self) -> Option<i64> {
-        Some(100)
     }
 
     /// The pin's threshold alone at -O2/-O3: AArch64 is a large platform, and

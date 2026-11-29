@@ -100,3 +100,60 @@ def test_a_compiler_switch_in_the_environment_misses_both_caches(tmp_path, monke
     monkeypatch.setenv("LLRM_NOKNOB", "lu2")
     assert qb32.runtime_key(source, "tree", "tools") != runtime
     assert qb32.basic_key(source, ("-O2",)) != basic
+
+
+def _runtime16_keys(work: Path, monkeypatch) -> list[str]:
+    """The cache keys the real-mode runtime asks for, nothing built."""
+    import qbbuild
+
+    keys: list[str] = []
+    monkeypatch.setattr(qb32, "cached", lambda key, obj, produce: keys.append(key))
+    monkeypatch.setattr(qbbuild.qbruntime, "c_build_key", lambda: "command")
+    qbbuild.runtime16(work)
+    return keys
+
+
+def test_a_changed_real_mode_os_layer_misses_the_runtime16_cache(tmp_path, monkeypatch):
+    """The tree digest hashed the flat target's OS layer only: an edit to runtime/shared/dos/m16 reused the objects built
+    before it, so the bq16 runtime measured stale bytes."""
+    import shutil
+
+    real = Path(qb32.dosbatch.os_layer(qb32.dosbatch.REAL_MODE, "directory", "c"))
+    layer = tmp_path / "shared" / real.parent.name / real.name
+    shutil.copytree(real, layer)
+    said = qb32.dosbatch.os_layer
+    monkeypatch.setattr(
+        qb32.dosbatch, "os_layer", lambda target, field, language: str(layer) if (target, field) == (qb32.dosbatch.REAL_MODE, "directory") else said(target, field, language)
+    )
+    before = _runtime16_keys(tmp_path / "one", monkeypatch)
+    changed = sorted(path for path in layer.rglob("*") if path.is_file())[0]
+    changed.write_bytes(changed.read_bytes() + b"\n")
+    after = _runtime16_keys(tmp_path / "two", monkeypatch)
+    assert before and not set(before) & set(after)
+
+
+def test_a_rebuilt_backend_misses_the_runtime_cache(tmp_path, monkeypatch):
+    """llrm-cc runs the llc beside it: a codegen-only change relinks llrm-llc, not llrm-cc, and the stamp of llrm-cc alone
+    handed the runtime the objects the old backend made."""
+    import shutil
+
+    for name in ("llrm-cc", "jwasm", "jwlink"):
+        shutil.copy2(qb32.dosbatch.BIN / name, tmp_path / name) if (qb32.dosbatch.BIN / name).exists() else (tmp_path / name).write_bytes(b"x")
+    backend = tmp_path / "llrm-llc"
+    backend.write_bytes(b"old")
+    monkeypatch.setattr(qb32.dosbatch, "BIN", tmp_path)
+    before = _runtime16_keys(tmp_path / "one", monkeypatch)
+    backend.write_bytes(b"new backend")
+    after = _runtime16_keys(tmp_path / "two", monkeypatch)
+    assert before and not set(before) & set(after)
+
+
+def test_another_open_watcom_tree_misses_the_runtime_cache(tmp_path, monkeypatch):
+    """The m16 row reads its libc headers from the Open Watcom tree: a new pinned tree is a new runtime."""
+    import llrmbin
+
+    monkeypatch.setattr(llrmbin, "ow_tree", lambda: tmp_path / "ow-src-1")
+    before = _runtime16_keys(tmp_path / "one", monkeypatch)
+    monkeypatch.setattr(llrmbin, "ow_tree", lambda: tmp_path / "ow-src-2")
+    after = _runtime16_keys(tmp_path / "two", monkeypatch)
+    assert before and not set(before) & set(after)

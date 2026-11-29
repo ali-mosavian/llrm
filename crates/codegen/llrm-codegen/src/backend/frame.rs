@@ -192,6 +192,9 @@ pub struct Frame {
     /// (`backend::callframe::ReserveCallFrame`;
     /// the pin's `MaxCallFrameSize`). The lowest bytes of the frame.
     pub call_area: i64,
+    /// Whether the area can be reserved: the function's own prologue lays
+    /// out the frame (`assemble::Target::reserves_call_frame`).
+    pub reserves_call_frame: bool,
     /// The homes of the selector's scratch temporaries (a rounded float's
     /// cell): `slots_colored` shares them with each other, never with a spill
     /// slot, which they would split and widen.
@@ -222,6 +225,7 @@ impl Frame {
             object_align: None,
             alloca_align: 1,
             call_area: 0,
+            reserves_call_frame: true,
             scratch: Default::default(),
         }
     }

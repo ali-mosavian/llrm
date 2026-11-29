@@ -315,6 +315,11 @@ fn candidate(
         return false;
     }
     let load = (loads || one.invariant()) && loaded(one).is_some();
+    // A store stays, and a load its operands do not name moves only where a
+    // load may (`move.l (a0), d0` is an operation on `a0`).
+    if one.may_store() || one.may_load() && !load {
+        return false;
+    }
     let pure = load
         || frees_its_source
         || matches!(
@@ -835,7 +840,7 @@ impl licm::Policy<Wrapped> for X86<'_> {
                     .iter()
                     .any(|op| name.strip_prefix(op).is_some_and(|rest| rest == "ss" || rest == "sd")),
             );
-        let [Loc::Held(dest)] = what.dests.as_slice() else { return None };
+        let [Loc::Held(_)] = what.dests.as_slice() else { return None };
         let cells = what.sources.iter().filter(|source| matches!(source, Loc::Mem(_))).count();
         let (at, cell) = what
             .sources
@@ -995,9 +1000,13 @@ impl licm::Policy<Wrapped> for X86<'_> {
             && (if self.classes.hoist_by_pressure { !self.pressure.high(facts, at, one) } else { self.named < limit }
                 || invariant_load)
             && (invariant_load || facts_every_trip || self.peak_pressure(facts) < limit);
-        // `IsProfitableToHoist`: "Trivially rematerializable instructions
-        // should always be hoisted providing the register allocator can just
-        // pull them down again", unless a copy in the loop takes the value.
+        // `IsProfitableToHoist`
+        // ([MachineLICM.cpp#L1300](https://github.com/llvm/llvm-project/blob/29eff20316c550d8e689a318c614e40186107820/llvm/lib/CodeGen/MachineLICM.cpp#L1300)):
+        // "Trivially rematerializable instructions should always be hoisted
+        // providing the register allocator can just pull them down again",
+        // unless a copy in the loop takes the value. The pin's only
+        // rematerializable x87 instructions are `LD_Fp0`/`LD_Fp1`
+        // (`fldz`/`fld1`), which `constant_load` above takes.
         let flagged =
             one.what.as_ref().and_then(|what| what.name.as_deref()).is_none_or(self.classes.rematerializable_opcode);
         let constant = flagged
@@ -1005,7 +1014,6 @@ impl licm::Policy<Wrapped> for X86<'_> {
                 one.uses.is_empty()
                     && facts.defs.get(&value) == Some(&1)
                     && !facts.copied.contains(&value)
-                    && !self.floating.contains(&value)
                     && one.defines.len() == 1
                     && one.call.is_none()
                     && one.group.is_none()

@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import corpus_targets  # noqa: E402
+import rows_table  # noqa: E402
 import virtual_ok  # noqa: E402
 import z80_flag_check  # noqa: E402
 
@@ -152,17 +153,12 @@ def rows(ours, sdcc, sources):
     return out
 
 
-ROWS = Path(__file__).resolve().parent.parent / "docs" / "working" / "above-main-rows.md"
+ROWS = rows_table.TABLE
 
 
 def open_rows(table):
     """Ids of the rows of the above-main table that have an owner and an exit."""
-    found = set()
-    for line in Path(table).read_text().splitlines():
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if line.startswith("| ") and len(cells) >= 10 and cells[8] and cells[9] and cells[0] != "id":
-            found.add(cells[0])
-    return found
+    return {row["id"] for row in rows_table.rows(Path(table).read_text()) if row.get("owner") and row.get("exit")}
 
 
 def main(argv):

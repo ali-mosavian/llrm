@@ -23,16 +23,18 @@
 //! ```
 //!
 //! # Example
-//! A table read by one procedure, only through loads, moves into the code after that procedure and is read through `cs:`.
+//! A table read by one procedure, only through loads, moves into the code after
+//! that procedure and is read through `cs:`.
 //!
 //! ```text
 //! mov al, byte ptr T[di]          mov al, byte ptr cs:T[di]
 //! (T in _DATA, 12 B)       =>     (T after the procedure's last byte)
 //! ```
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use llrm_lir::registers::RegId;
+use llrm_support::hash::HashMap;
 
 use crate::backend::masm::{self, Datum, InlinePart, Procedure};
 use crate::model::ir::{Addr, Loc, Semantics, Space};
@@ -135,7 +137,7 @@ fn procedure_tables(
         }
     }
     for callee in procedure.callees.values() {
-        for part in &callee.code {
+        for part in callee.code.iter().flatten() {
             if let InlinePart::Fixup(_, name, _) | InlinePart::Near(_, name) = part
                 && let Some(&table) = by_name.get(name.as_str())
             {

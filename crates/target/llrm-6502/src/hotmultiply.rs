@@ -44,11 +44,6 @@ pub const SAVED_CLOCKS: f64 = 550.0;
 /// Static runs from which a module's multiplies are taken to run.
 pub const MIN_RUNS: f64 = 3.0;
 
-/// Whether the 32-bit multiplies of `module` count [`MIN_RUNS`] runs together.
-pub fn hot(module: &Module) -> bool {
-    runs(module) >= MIN_RUNS
-}
-
 /// Whether, at speed, the multiplies of `module` run often enough that the
 /// clocks the speed routine saves reach `clocks_per_byte` for each byte it
 /// adds: the rate every speed form of the target is taken at

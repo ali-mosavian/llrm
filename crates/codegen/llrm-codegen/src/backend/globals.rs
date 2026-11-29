@@ -127,7 +127,10 @@ pub fn names(
         out.extend(segment_name(module, id, &symbol, spaces));
         if let GlobalKind::Function(function) = &global.kind {
             for block in function.address_taken_blocks() {
-                out.insert((Space::Segment, crate::backend::blockaddress::key(id, block)), crate::backend::blockaddress::symbol(id, block));
+                out.insert(
+                    (Space::Segment, crate::backend::blockaddress::key(id, block)),
+                    crate::backend::blockaddress::symbol(id, block),
+                );
             }
         }
         out.insert((space(module, id), i64::from(id.0)), symbol);
@@ -256,12 +259,14 @@ pub fn far_pointer(
 /// 16 (`DataLayout::getPreferredAlign`, DataLayout.cpp#L1175): the object's
 /// segment would become paragraph aligned, up to 15 dead bytes of the scarce
 /// DGROUP per object (QB runtime `input.c`: +32 B, `dgroup_nearly_full`).
+/// `free_padding`: the variable sits in a segment the image stores no bytes of.
 pub fn alignment(
     module: &Module,
     layout: Option<&llrm_mir::datalayout::DataLayout>,
     variable: &llrm_mir::module::GlobalVariable,
     in_section: bool,
     segmented: bool,
+    free_padding: bool,
 ) -> Option<i64> {
     // A module with no data layout states its own alignments only.
     let Some(layout) = layout else { return variable.align.map(|to| to as i64) };
@@ -272,6 +277,8 @@ pub fn alignment(
         in_section,
         variable.initializer.is_some(),
         !segmented,
+        free_padding,
+        variable.align_if_free,
     );
     (to > 1).then_some(to as i64)
 }
@@ -487,9 +494,13 @@ impl Initializer<'_> {
             // The same through the cast from the code address space that a
             // segmented target's label value is: its offset in the segment.
             (ConstantKind::Expr(ConstantExpr::Cast { op: CastOp::AddrSpaceCast, value }), Type::Pointer(0))
-                if matches!(context.get(*value).kind, ConstantKind::Expr(ConstantExpr::BlockAddress { .. })) =>
+                if matches!(
+                    context.get(*value).kind,
+                    ConstantKind::Expr(ConstantExpr::BlockAddress { .. })
+                ) =>
             {
-                let ConstantKind::Expr(ConstantExpr::BlockAddress { function, block }) = &context.get(*value).kind else {
+                let ConstantKind::Expr(ConstantExpr::BlockAddress { function, block }) = &context.get(*value).kind
+                else {
                     unreachable!("guarded")
                 };
                 let Some(datum) = self.block_address(*function, *block) else { return Ok(()) };

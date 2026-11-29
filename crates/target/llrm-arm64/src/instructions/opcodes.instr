@@ -134,6 +134,10 @@ SCVTFv1i32               unary    x/x           -                        fp_cvt 
 SCVTFv1i64               unary    x/x           -                        fp_cvt     - - - -/-                SCVTFv1i64
 UCVTFv1i32               unary    x/x           -                        fp_cvt     - - - -/-                UCVTFv1i32
 UCVTFv1i64               unary    x/x           -                        fp_cvt     - - - -/-                UCVTFv1i64
+FCVTZSv1i32              unary    x/x           -                        fp_cvt     - - - -/-                FCVTZSv1i32
+FCVTZSv1i64              unary    x/x           -                        fp_cvt     - - - -/-                FCVTZSv1i64
+FCVTZUv1i32              unary    x/x           -                        fp_cvt     - - - -/-                FCVTZUv1i32
+FCVTZUv1i64              unary    x/x           -                        fp_cvt     - - - -/-                FCVTZUv1i64
 FCVTZS{g}{f}r            unary    r/x           g32,g64,f16,f32,f64      fp_cvt     - - - -/-                FCVTZSU{g}{f}r
 FCVTZS{g}{f}ri           unary    r/x,i         g32,g64,f16,f32,f64      fp_cvt     - - - -/-                FCVTZSS{g}{f}ri
 FCVTZU{g}{f}r            unary    r/x           g32,g64,f16,f32,f64      fp_cvt     - - - -/-                FCVTZUU{g}{f}r

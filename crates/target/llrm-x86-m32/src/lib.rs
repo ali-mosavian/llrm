@@ -107,16 +107,12 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
     llrm_mir::target::Tuning {
         multiply_by_clocks: true,
         // DEVIATE INLINE-BARS-M32 (owner llrm-target-x86-m32-b, exit
-        // 2026-12-20): see `Tuning::inline_threshold_o1`. gcc's -O1 and -O2
-        // inline less than the pin's 225: QB m32 text sat over the best of gcc
-        // and clang by 111028 B (O1, 82 of 126 modules) and 6828 B (O2, 50).
-        // Rule as m64's: the smallest sampled bar at which no bench program
-        // newly exceeds the best in instructions and none already over gets
-        // worse. O1 125: -5512 B (80 cells), instructions 0.8192 of best (225:
-        // 0.8186); O2 125: -12657 B (net -5829, under the best bar), 0.9094
-        // (0.9078). `strings` bounds both: O1 100 puts it 1.004 over best, O2
-        // 100 puts it 1.039 over (225: 1.020). O1's gap is mostly SPEED-O1's
-        // table module, not the bar.
+        // 2026-12-20): see `Tuning::inline_threshold_o1`. gcc's -O1 inlines
+        // less than the pin's 225: QB m32 O1 text sat over the best of gcc and
+        // clang by 111028 B (82 of 126 modules); 125: -5512 B (80 cells),
+        // instructions 0.8192 of best (225: 0.8186). -O2 and -O3 keep the
+        // pin's bars (225, 250): QB strings -O2 left `strg_alloc` (cost 135)
+        // a call under 125.
         inline_threshold_o1: Some(125),
         // DEVIATE TRIAL-CAP-M32 (owner llrm-target-x86-m32, exit 2026-12-20):
         // the pin builds once. A module with a function of more than
@@ -126,7 +122,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // change, +0.087% bytes in all; caps of 5000 and 10000 change
         // nothing.
         trial_insts_max: Some(TRIAL_INSTS_MAX),
-        inline_threshold_o2: Some(125),
         // DEVIATE MEMSET-PATTERN-SPEED (owner w10, exit 2026-11-24): fill_nest
         // -O2 filled 4096 words by a loop, 5 clk a word, where `rep stosw`
         // is 4.
@@ -180,11 +175,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE ROTATION-HOT (owner x86-m32, exit 2026-11-24):
         // see `Tti::rotation_hot_at_size`.
         rotation_hot_at_size: true,
-        // DEVIATE ROTATION-HOT-BYTES (owner x87-b, exit 2026-11-24): a
-        // rotated loop's guard is a `test` and a `jcc` (4 B) and its closing
-        // branch changes form (floats -Os +5 B, x_list +8 B for a loop each):
-        // 8 B a loop, not the default 4.
-        rotation_hot_bytes_per_loop: 8,
         // DEVIATE GVN-PRE-OPTSIZE (owner w12, exit 2026-12-22):
         // QB -Os 11-24: m64 -778 B (8 modules +81 B), m32 -1166 B (13 modules
         // +212 B); no grown cell crosses the best bar.
@@ -282,10 +272,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         branch_compare_trees_at_size: true,
         inline_never_grows_without_rate: true,
         jump_threading_latch_trial_at_size: true,
-        // DEVIATE OS-TRIAL-CLOCK-CAP (owner x87, exit 2026-12-05):
-        // x_switch_ranges Os refused its table for 35 B at +11% clk; the cell
-        // counts on both.
-        os_trial_clock_cap_percent: Some(2),
         switch_lookup_trial_at_size: true,
         jump_table_size_growth_ratio: Some(300),
         // The x87 stack has eight slots; an operation in a loop needs three of
@@ -336,6 +322,10 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         inline_size_bytes: true,
         inline_o1_unit_bytes_milli: 1000,
         speed_inline_milliclocks_per_byte: per_byte,
+        // The rate binds under m32's own bar (-O1) and refuses nothing under
+        // the pin's: `strg_alloc` read 151 B against 22 clk saved at its
+        // static frequency and ran 1.03M times in QB strings -O2.
+        speed_inline_rate_cuts_under_bar: false,
         sdiv_by_magnitude: true,
         call_sequence_fixed_clocks: costs.call + costs.return_,
         call_sequence_argument_clocks: costs.argument,
@@ -378,7 +368,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // see Tuning. The pin inlines these copies too.
         inline_outline_trial_at_size: true,
         inline_outline_trial_max_callees: Some(8),
-        inline_outline_trial_clock_cap_percent: Some(2),
         // DEVIATE SZ2 (owner x86-m32, exit 2026-11-20): -Os keeps a once-called
         // callee whose copy grows the code (gcc does; the pin copies it).
         inline_size_guard_single_site: true,
@@ -386,10 +375,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // `inlinehint` callee to 325 at an `optsize` caller (QuickrBasic
         // operands.c: `hot_int` into its wrappers).
         inline_size_guard_yields_to_inlinehint: true,
-        // DEVIATE INLINE-HINT-RATE (owner llrm-target-x86-m64-b, exit
-        // 2026-12-15): see `Tti::opt_size_inline_hint_trial_limits`.
-        inline_hint_trial_clock_cap_percent: Some(20),
-        inline_hint_trial_clocks_per_byte: Some(1),
         // DEVIATE SZ1-HOT (owner x86-m32-b, exit 2026-12-05): see `Tuning`.
         inline_size_hot_growth_percent: Some(100),
         // DEVIATE MEMSET-GAP (owner llrm-target-x86-m16-b, exit 2026-11-27):
@@ -426,18 +411,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // recursion programs it cost +5556 B and
         // +1.12 M instructions over -O2 (REC-8).
         recursive_inlining_depth: Some((2, 2)),
-        // DEVIATE INL-HOT (owner m32, exit 2026-12-20): a call the pin's
-        // threshold alone refuses, at a site 16x the caller's entry or hotter,
-        // is tried inlined at -O2 and kept where the rate pays, the trial
-        // counting the callee's preserved registers (x_sf_* -O2
-        // clk -10..-23%, +516..676 B; jpeg -0.4% clk,
-        // +442..586 B). Trips are the pin's block frequency (31 in x_sf_add's
-        // loop, 400 run), not a profile. -O3 too since 2026-11-12: jpeg no
-        // longer meets a trial there.
-        inline_hot_trial_frequency: Some(16),
-        // x_sf_* -O3 clk -10..-16 k, +528..657 B; the other 116 programs are
-        // unchanged at -O2 and -O3.
-        inline_hot_trial_at_o3: true,
         // A callee that keeps more than eax/ecx/edx live pushes and pops ebx,
         // esi, edi, ebp once per call: the trial's clocks saved count it.
         callee_saved: Some((3, 4, costs.argument + costs.pop)),
@@ -717,6 +690,18 @@ impl llrm_target::Target for M32 {
         Some(llrm_x86::registers::X87_TOP)
     }
 
+    fn asm_register(
+        &self,
+        name: &str,
+    ) -> llrm_target::inline_asm::AsmRegister {
+        llrm_x86::constraints::asm_register(name)
+    }
+
+    fn inline_asm(&self) -> Option<llrm_target::inline_asm::InlineAsm> {
+        let mode = u8::try_from(self.layout().mode).expect("an x86 mode is 16, 32 or 64");
+        Some(llrm_x86::constraints::inline_asm(mode, self.registers_text()))
+    }
+
     /// What cdecl32 keeps, but the frame register.
     fn callee_saved(&self) -> Vec<(RegId, RegId)> {
         llrm_x86::calling::callee_saved(CALLING.native())
@@ -944,15 +929,15 @@ impl llrm_target::Target for M32 {
 
 #[cfg(test)]
 mod tests {
-    /// m32's inline bars are 125 at -O1 and -O2 and the pin's at -O3: gcc's -O1
-    /// and -O2 inline less than the pin's 225 (QB m32 text +111028 B and
-    /// +6828 B over the best bar).
+    /// m32's inline bar is 125 at -O1 and the pin's at -O2 and -O3: gcc's -O1
+    /// inlines less than the pin's 225 (QB m32 text +111028 B over the best
+    /// bar).
     #[test]
-    fn test_m32_inlines_below_the_pins_bar_at_o1_and_o2_only() {
+    fn test_m32_inlines_below_the_pins_bar_at_o1_only() {
         use llrm_mir::tti::Tti;
         let tuning = super::tuning(&llrm_mir::target::OperationCosts::default());
         let tti = llrm_x86::tti::X86::of_cpu("i486").unwrap().with_tuning(tuning);
-        assert_eq!([1, 2, 3].map(|level| tti.inline_threshold_at_level(level)), [Some(125), Some(125), None]);
+        assert_eq!([1, 2, 3].map(|level| tti.inline_threshold_at_level(level)), [Some(125), None, None]);
     }
 
     /// A loop header's alignment pad had a 10 byte limit (gcc's `.p2align

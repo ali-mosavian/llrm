@@ -273,6 +273,7 @@ impl Objects {
                 constant: false,
                 initializer: None,
                 align: None,
+                align_if_free: None,
             };
             let global =
                 add_unique(module, name, |module, one| module.add_variable(one, variable.clone(), Linkage::External));
@@ -308,6 +309,7 @@ impl Objects {
                 constant: true,
                 initializer: None,
                 align: None,
+                align_if_free: None,
             };
             let global = add_unique(module, name, |module, named| {
                 module.add_variable(named, variable.clone(), Linkage::External)
@@ -353,8 +355,14 @@ impl Objects {
             let byte = module.context.types.int(8);
             let ty = module.context.types.intern(Type::Array { element: byte, count: (end - start) as u64 });
             let shared = carving.shared.contains(segment);
-            let variable =
-                GlobalVariable { externally_initialized: false, ty, constant: false, initializer: None, align: None };
+            let variable = GlobalVariable {
+                externally_initialized: false,
+                ty,
+                constant: false,
+                initializer: None,
+                align: None,
+                align_if_free: None,
+            };
             let linkage = if shared { Linkage::Common } else { Linkage::Internal };
             let named = name.clone().unwrap_or_default();
             let global = add_unique(module, &named, |module, one| module.add_variable(one, variable.clone(), linkage));

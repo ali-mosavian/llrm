@@ -190,7 +190,8 @@ impl LIRTransform for ReserveCallFrame {
             phase,
             defer: self.call_alignment > i64::from(self.width),
         };
-        let Some(frame) = self.frame.as_ref().filter(|_| !pushed && !dynamic) else {
+        let Some(frame) = self.frame.as_ref().filter(|frame| !pushed && !dynamic && frame.borrow().reserves_call_frame)
+        else {
             let mut out = lowering.transform(body)?;
             out.call_phase = phase;
             return Ok(out);
@@ -231,6 +232,7 @@ impl LIRTransform for ReserveCallFrame {
             *block = block.with_insns(insns);
         }
         frame.borrow_mut().call_area = area;
+        out.call_area = area;
         Ok(out)
     }
 }
@@ -772,7 +774,7 @@ impl CallFrameOpt {
         }
         // Any instruction that writes no memory, makes no call, and touches
         // neither the stack pointer nor a register an earlier store reads.
-        if what.op == Operation::Call || what.dests.iter().any(|dest| matches!(dest, Loc::Mem(_))) {
+        if what.op == Operation::Call || one.may_store() {
             return Class::Exit;
         }
         let (regs, bits) = (body.regs(), body.bits);

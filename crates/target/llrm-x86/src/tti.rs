@@ -1192,10 +1192,6 @@ impl Tti for X86 {
         self.tuning.jump_threading_latch_trial_at_size
     }
 
-    fn os_trial_clock_cap_percent(&self) -> Option<i64> {
-        self.tuning.os_trial_clock_cap_percent
-    }
-
     fn cold_site_ignores_sinks(&self) -> bool {
         self.tuning.cold_site_ignores_sinks
     }
@@ -1244,6 +1240,10 @@ impl Tti for X86 {
         self.tuning.speed_inline_rate_at_o1
     }
 
+    fn speed_inline_rate_cuts_under_bar(&self) -> bool {
+        self.tuning.speed_inline_rate_cuts_under_bar
+    }
+
     fn rotation_of_exiting_latch_when_guard_folds(&self) -> bool {
         self.tuning.rotate_exiting_latch_when_guard_folds
     }
@@ -1271,14 +1271,6 @@ impl Tti for X86 {
         self.tuning.callee_saved.map_or(0, |(scratch, preserved, clocks)| {
             (i64::try_from(peak).unwrap_or(i64::MAX) - scratch).clamp(0, preserved) * clocks
         })
-    }
-
-    fn inline_hot_trial_at_o3(&self) -> bool {
-        self.tuning.inline_hot_trial_at_o3
-    }
-
-    fn inline_hot_trial_frequency(&self) -> Option<i64> {
-        self.tuning.inline_hot_trial_frequency
     }
 
     fn speed_inline_milliclocks_per_byte(&self) -> i64 {
@@ -1638,14 +1630,6 @@ impl Tti for X86 {
 
     fn opt_size_inline_outline_trial(&self) -> bool {
         self.tuning.inline_outline_trial_at_size
-    }
-
-    fn opt_size_inline_outline_clock_cap_percent(&self) -> Option<i64> {
-        self.tuning.inline_outline_trial_clock_cap_percent
-    }
-
-    fn opt_size_inline_hint_trial_limits(&self) -> Option<(i64, i64)> {
-        Some((self.tuning.inline_hint_trial_clock_cap_percent?, self.tuning.inline_hint_trial_clocks_per_byte?))
     }
 
     fn opt_size_inline_outline_max_callees(&self) -> Option<usize> {
@@ -2166,10 +2150,6 @@ impl Tti for X86 {
 
     fn rotation_hot_at_size(&self) -> bool {
         self.tuning.rotation_hot_at_size
-    }
-
-    fn rotation_hot_bytes_per_loop(&self) -> i64 {
-        self.tuning.rotation_hot_bytes_per_loop
     }
 
     fn size_rotation_header_limit(&self) -> Option<u32> {

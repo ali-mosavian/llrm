@@ -47,6 +47,7 @@ TEST_PY = re.compile(r"^-\s*def (test_\w+)")
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import clangtree  # noqa: E402
 from stages import PREFIX, stage, summary as stage_summary  # noqa: E402
 import pidfile  # noqa: E402
 
@@ -71,6 +72,13 @@ def with_pinned_clang(env: dict[str, str], root: Path, by_sha: Path | None = Non
     lines = (root / "toolchain/clang/pin").read_text().splitlines() if (root / "toolchain/clang/pin").exists() else []
     if len(lines) > 1 and (clang := by_sha / lines[1].split()[0] / "bin/clang").exists():
         env["LLRM_CLANG_M16"] = str(clang)
+    # m68k-linux needs the patched clang for gcc's layout; llrm-cc refuses those rows without it.
+    if len(lines) > 2:
+        m68k = clangtree.clang("m68k", root, env)
+        if m68k.exists():
+            env["LLRM_CLANG_M68K"] = str(m68k)
+        else:
+            print(f"runner: no m68k clang tree at {m68k.parent.parent} (toolchain/clangbuild.sh m68k builds it): m68k compiles refuse")
 
 
 RATE_LIMITED = ("API rate limit exceeded", "rate limit exceeded")
@@ -94,15 +102,34 @@ def rate_limit_wait(cap: float = 3700) -> float:
     return wait
 
 
-def rate_limit_proof(run=subprocess.run, tries: int = 3):
-    """`run` that, when `gh` fails on the rate limit, waits for the reset and runs the call again (`tries` times) instead of handing the failure on as a refusal or a crash."""
+GH_TRANSIENT = ("Something went wrong", "502 Bad Gateway", "503 Service", "504 Gateway", "timed out", "connection reset")  # GitHub's side, not the call's
+
+
+def gh_read(cmd) -> bool:
+    """Whether `cmd` is a `gh` call that only reads, so running it again is safe: `pr view/list/checks/diff/status`, or `api` without a method or fields."""
+    if not isinstance(cmd, list) or len(cmd) < 2 or Path(str(cmd[0])).name != "gh":
+        return False
+    if cmd[1] == "api":
+        return not any(str(one).startswith(("-X", "--method", "-f", "-F", "--field", "--raw-field", "--input")) for one in cmd[2:])
+    return cmd[1] == "pr" and len(cmd) > 2 and cmd[2] in ("view", "list", "checks", "diff", "status")
+
+
+def rate_limit_proof(run=subprocess.run, tries: int = 3, transient_wait: float = 10):
+    """`run` that, when `gh` fails on the rate limit, waits for the reset and runs the call again (`tries` times) instead of handing the failure on as a refusal or a crash.
+    A read that fails on GitHub's side (a 504) is run again after `transient_wait` s, then twice that: #11020 was refused as a crash on one `gh pr view` 504."""
 
     def proofed(cmd, **kwargs):
         done = run(cmd, **kwargs)
-        for _ in range(tries):
-            if not done.returncode or not rate_limited(f"{done.stderr}{done.stdout}"):
+        for attempt in range(tries):
+            text = f"{done.stderr}{done.stdout}"
+            if not done.returncode:
                 break
-            rate_limit_wait()
+            if rate_limited(text):
+                rate_limit_wait()
+            elif gh_read(cmd) and any(one in text for one in GH_TRANSIENT):
+                time.sleep(transient_wait * (attempt + 1))
+            else:
+                break
             done = run(cmd, **kwargs)
         return done
 
@@ -798,7 +825,7 @@ def refusal_line(number: str, named: dict[str, str], failed_build: list[str], fa
 HELD_STATE = Path(os.environ.get("LAND_TMP") or "/tmp/landing") / "held.state"  # `<PR> <head sha>` per line: the queue skips a PR at a head that was refused for itself
 
 
-GITHUB_TRANSIENT = ("Something went wrong", "502 Bad Gateway", "API rate limit exceeded", "503 Service", "504 Gateway", "timed out")  # GitHub's side, not the PR's: #5039, 2026-10-27 00:14
+GITHUB_TRANSIENT = (*GH_TRANSIENT, "API rate limit exceeded")  # GitHub's side, not the PR's: #5039, 2026-10-27 00:14
 
 
 def own_refusal(reason: str) -> bool:
@@ -832,8 +859,8 @@ def held_at(number: str, head: str, path: Path | None = None) -> bool:
 
 def waiting(number: str, path: str | None = None) -> bool:
     """Whether `number` is in waits.txt (an owner's hold) now: read from the file at every call, not once at the batch's start. The queue is built from it before a batch, and a PR
-    held while the batch ran landed anyway (#4057, 2026-10-23). `WAITS` is the live file of the queue runner; the batch's checkout has the committed one."""
-    live = Path(path or os.environ.get("WAITS") or ROOT / "tools/landing/waits.txt")
+    held while the batch ran landed anyway (#4057, 2026-10-23). `WAITS`, else `$LAND_TMP/waits.txt`: runtime state, never in the tree."""
+    live = Path(path or os.environ.get("WAITS") or Path(os.environ.get("LAND_TMP") or "/tmp/landing") / "waits.txt")
     try:
         text = live.read_text()
     except OSError:
@@ -850,7 +877,42 @@ def conflict_detail(head: str, body: str, base: str = BASE, cwd: Path = ROOT) ->
     return f" [owner {owner}; conflicts in: {' '.join(files[:6]) or 'none found'}]"
 
 
-def squash(number: str, info: dict, body: str, run=subprocess.run, update=update_generated_only, settle: float = 5, merge=merge_parity, retry_wait: float = 60) -> bool | None:
+def squash_subject(number: str, title: str) -> str:
+    """The squash commit's subject: the PR title and its number, once."""
+    return title if title.endswith(f"(#{number})") else f"{title} (#{number})"
+
+
+VOUCHED = Path(os.environ.get("VOUCHED") or Path(os.environ.get("LAND_TMP") or "/tmp/landing") / "vouched.state")  # `<PR> <full head sha> <UTC> <by>`, oversight's accepts
+
+
+def vouch_line(number: str, head: str, path: Path | None = None) -> str:
+    """The line of the vouched file that names PR `number` at exactly `head`; "" when none does. Read afresh at each call: a vouch is added or withdrawn mid-run."""
+    path = path or VOUCHED
+    for line in path.read_text().splitlines() if path.exists() else []:
+        if line.split()[:2] == [number, head]:
+            return line.strip()
+    return ""
+
+
+def changed_since_batch(number: str, head: str, run=gh_run, vouched: str = "") -> str:
+    """Why PR `number` may not be merged now though the batch read it ready at `head`: "unvouched" when no vouch names `vouched` (the head the batch tested, default
+    `head`), or drafted, closed or pushed while the batch ran ("" when none). #10789 landed unvouched and after it was drafted mid-run."""
+    if not vouch_line(number, vouched or head):
+        return "unvouched"
+    view = run(["gh", "pr", "view", number, "--json", "isDraft,headRefOid,state"], capture_output=True, text=True, errors="replace")
+    now = json.loads(view.stdout) if view.returncode == 0 and view.stdout.strip() else {}
+    if not now:
+        return "its state could not be read again before the merge"
+    if now.get("state") != "OPEN":
+        return f"it is {str(now.get('state')).lower()} now"
+    if now.get("isDraft"):
+        return "it was made a draft while the batch ran"
+    if now.get("headRefOid") != head:
+        return "head moved"
+    return ""
+
+
+def squash(number: str, info: dict, body: str, run=subprocess.run, update=update_generated_only, settle: float = 5, merge=merge_parity, retry_wait: float = 60, recheck=None) -> bool | None:
     """Squash PR `number` into release/next; None, with nothing pushed, when waits.txt holds it now. In fast mode a PR GitHub calls conflicting (only generated pages, regenerated) is first brought up to date on its branch, and says so in a comment."""
     run = rate_limit_proof(run)
     if waiting(number):
@@ -863,21 +925,34 @@ def squash(number: str, info: dict, body: str, run=subprocess.run, update=update
         run(["gh", "pr", "comment", number, "--body", note])
         info = {**info, "headRefOid": fresh}
         time.sleep(settle)  # GitHub recomputes the PR's mergeability after the push
+    if why := (recheck or (lambda number, info: changed_since_batch(number, info["headRefOid"], run, info.get("vouchedHead", ""))))(number, info):
+        if why == "unvouched":
+            print(f"#{number}: SKIPPED: unvouched at {info.get('vouchedHead') or info['headRefOid']}; back to the queue")
+            return None
+        if why == "head moved":
+            HEAD_MOVED.add(number)
+            print(f"#{number}: LEFT OUT (head moved): pushed while the batch ran; it re-enters the queue with its new head, not refused")
+        else:
+            print(f"#{number}: REFUSED: not merged: {why}")
+        return False
+    print(f"#{number}: vouched: {vouch_line(number, info.get('vouchedHead') or info['headRefOid'])}")
+    if body:
+        print(f"#{number}: {body}")  # the squash body stays empty (rule 11-04): the note is the log's
     stage(f"squash #{number}")
-    done = run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", info["headRefOid"], "--subject", info["title"], "--body", body], capture_output=True, text=True, errors="replace")
+    done = run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", info["headRefOid"], "--subject", squash_subject(number, info["title"]), "--body", ""], capture_output=True, text=True, errors="replace")
     if done.returncode and "out of date" in f"{done.stderr}{done.stdout}".lower() and info.get("headRefName"):
         # Another landing moved release/next between the batch and this squash: the owner did nothing. Fresh parity is merged into the head once (a merge commit, no
         # force-push), only when it is conflict-free, and the squash retried once; a second refusal, or a conflict, is the owner's.
         if fresh := merge(info["headRefOid"], info["headRefName"]):
             print(f"#{number}: head out of date: merged parity {fresh[:9]}, retried")
             time.sleep(settle)  # GitHub takes the pushed head as the PR's before a --match-head-commit squash accepts it
-            done = run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", fresh, "--subject", info["title"], "--body", body], capture_output=True, text=True, errors="replace")
+            done = run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", fresh, "--subject", squash_subject(number, info["title"]), "--body", ""], capture_output=True, text=True, errors="replace")
         else:
             print(f"#{number}: head out of date and {BRANCH} does not merge into it cleanly: the owner merges fresh {BRANCH}")
     if done.returncode and any(one in f"{done.stderr}{done.stdout}" for one in GITHUB_TRANSIENT):
         print(f"#{number}: GitHub failed on its side, retrying once after {retry_wait:g} s")
         time.sleep(retry_wait)
-        done = run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", info["headRefOid"], "--subject", info["title"], "--body", body], capture_output=True, text=True, errors="replace")
+        done = run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", info["headRefOid"], "--subject", squash_subject(number, info["title"]), "--body", ""], capture_output=True, text=True, errors="replace")
     if done.returncode and "Head branch was modified" in f"{done.stderr}{done.stdout}":
         HEAD_MOVED.add(number)
         print(f"#{number}: LEFT OUT (head moved): pushed while the batch ran; it re-enters the queue with its new head, not refused")
@@ -887,6 +962,8 @@ def squash(number: str, info: dict, body: str, run=subprocess.run, update=update
         why = ' '.join((done.stderr or done.stdout or 'no message').split())[-200:]
         detail = conflict_detail(info["headRefOid"], info.get("body") or pr_body(number)) if "merge conflicts" in why else ""
         print(f"#{number}: REFUSED: the squash was refused by GitHub: {why}{detail}")
+    if done.returncode == 0:
+        remember_landed_os_bytes(record_merge(number, "gate-ok", run))
     return done.returncode == 0
 
 
@@ -1035,37 +1112,34 @@ def timed(took: dict[str, float], name: str, call):
 MAX_BATCH = int(os.environ.get("BATCH_CAP") or (16 if FAST else 8))  # PRs per smoke: with ~38 ready PRs queued, batches of four took 12-16 minutes each; a failing batch is halved, so the cost of a bad PR is log2(8) more smokes
 
 
-def batch(prs: list, passes, land, refuse, offenders=None, pending=None) -> None:
+def batch(prs: list, passes, land, refuse, offenders=None, after=None) -> None:
     """Land `prs` (up to MAX_BATCH, ready, in order) with ONE test of the combined tree. `passes(prs)` merges them all into the base and runs the fast set; when it fails the
     set is halved (2+2, then singles): the passing half lands, then the other half is tested on top of what landed. `refuse(pr)` names a PR that fails alone. `offenders(prs)`,
-    when given, names the PRs that fail the failing unit alone: they are refused and the rest are tested once. `pending` is the list `land` appends to when it does not push
-    (PUSH_MODE): those PRs are not on the base yet, so a later half is tested on top of them; without that two halves that build apart land together and the push fails
-    on the pair (#5784 x #5830, "missing seh", 15:57 and 16:11: every PR passed alone, the set was assembled again each pass)."""
+    when given, names the PRs that fail the failing unit alone: they are refused and the rest are tested once. `after(prs)`, when given, runs once a passing set has landed."""
     if not prs:
         return
-    under = [pr for pr in (pending or ()) if pr not in prs]
-    if passes([*under, *prs]):
+    if passes(prs):
         try:
             land.group = list(prs)  # the members that land together: a rescan after a drop covers them once
         except AttributeError:  # a builtin as `land` (tests) has no attributes
             pass
         for pr in prs:
             land(pr)
+        if after:
+            after(prs)
         return
     if len(prs) == 1:
-        if under:
-            print(f"interaction: #{prs[0]} fails on top of {' '.join('#' + pr for pr in under)}")
         refuse(prs[0])
         return
     # A unit the head passes fails on the merged tree: the PRs that fail it alone are dropped by name and the rest are tested once, instead of a smoke per half.
     if offenders and (named := [pr for pr in offenders(prs) if pr in prs]) and len(named) < len(prs):
         for pr in named:
             refuse(pr)
-        batch([pr for pr in prs if pr not in named], passes, land, refuse, offenders, pending)
+        batch([pr for pr in prs if pr not in named], passes, land, refuse, offenders, after)
         return
     middle = len(prs) // 2
-    batch(prs[:middle], passes, land, refuse, offenders, pending)
-    batch(prs[middle:], passes, land, refuse, offenders, pending)
+    batch(prs[:middle], passes, land, refuse, offenders, after)
+    batch(prs[middle:], passes, land, refuse, offenders, after)
 
 
 SCAN_CRATE = "llrm-mir"  # the crate whose lib tests scan the other crates' sources
@@ -1141,26 +1215,29 @@ def new_lib_failures(
     smoke = parity_smoke_module()
     packages, graph = smoke.workspace_graph()
     # The changed crates and every crate that depends on one: llrm-cc's lib tests were red on parity while PRs merged, as each changed only a dependency.
-    touched = smoke.dependants(smoke.touched_packages(files, packages), graph)
+    changed = smoke.touched_packages(files, packages)
+    touched = smoke.dependants(changed, graph)
     # llrm-mir's scan tests (`no_file_gains_*`) read every crate's sources: a change to any .rs under crates/ can turn one red,
     # in a crate whose own lib tests ran (extload.rs, booleans.rs and selectiondag/ did, with llrm-mir untouched: three reds landed).
     if touched and any(f.startswith("crates/") and f.endswith(".rs") for f in files):
         touched = touched | {SCAN_CRATE}
     smoke.LAST_LIB.clear()
     failed = (on_merged or smoke.dependants_lib_failures)(touched) if touched else set()
-    print(lib_tests_line(touched, smoke.LAST_LIB))
+    print(lib_tests_line(touched, smoke.LAST_LIB, changed))
     # `xpass unit ...`: a listed test that passes: a warning and a report line
     xpass = {name for name in failed if name.startswith("xpass ")}
     failed -= xpass
     warn_xpass(xpass)
+    skipped = {name for name in failed if never_excused(name)}
+    failed -= skipped
     if not failed:
-        return set()
+        return skipped
     by_package: dict[str, set[str]] = {}
     for name in failed:
         package, test = name[len("unit "):].split("::", 1)
         by_package.setdefault(package, set()).add(test)
     also = (on_head or _failing_on_head)(by_package)
-    return failed - also
+    return (failed - also) | skipped
 
 
 # Scanners the landing runner runs on every batch, whatever LAND_FAST_TESTS says (the user's call of 2026-10-19 is no tests at landing): reading docs costs milliseconds. A runner
@@ -1180,6 +1257,7 @@ ALWAYS_SCANNERS = (
     "no_watcom_frontend",
     "selectiondag_registry",
     "target_facts",
+    "tmp_paths_per_process",
     "tracked_build_products",
 )
 
@@ -1261,18 +1339,20 @@ def new_scanner_failures(
     warn_xpass(failed)
     failed = {name for name in failed if not name.startswith("xpass ")}
     print(scanner_tests_line(targets, failed, git("rev-parse", "HEAD", cwd=root).strip()[:9]))
+    skipped = {name for name in failed if never_excused(name)}
+    failed -= skipped
     if not failed:
-        return set()
+        return skipped
     head = (on_head or _scanners_failing_on_head)(targets)
     # a red the head has is excused for the PR, but named every cycle with its age; one older than HEAD_RED_HOURS (and it has no xfail row, or it would not be here) refuses
     stale = excused_head_failures(failed & head, seen or Path(os.environ.get("LAND_TMP", "/tmp")) / "head-failure-seen.json", now())
-    return (failed - head) | stale
+    return (failed - head) | stale | skipped
 
 
 HEAD_RED_HOURS = float(os.environ.get("HEAD_RED_HOURS") or 2)  # runner.env / the runner's environment: a red head older than this refuses every batch
 
 
-def excused_head_failures(excused: set[str], path: Path, now: float) -> set[str]:
+def excused_head_failures(excused: set[str], path: Path, now: float, base: str | None = None) -> set[str]:
     """Prints each name of `excused` on its own line with the hours it has been red on the head, and returns those red longer than HEAD_RED_HOURS. The first time a name is seen is kept in `path`;
     a name no longer red is forgotten. #4993's docs_in_sync was red on the tip for hours behind a bare `1 red`."""
     if not excused and not path.exists():
@@ -1282,9 +1362,10 @@ def excused_head_failures(excused: set[str], path: Path, now: float) -> set[str]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(first))
     stale = set()
+    named = base_named(base) if excused else ""
     for name in sorted(excused):
         hours = (now - first[name]) / 3600
-        print(f"excused head failure: {name} (red on the head for {hours:.1f} h; no xfail row)")
+        print(f"excused base failure: {name} (red on {named} for {hours:.1f} h; no xfail row)")
         if hours > HEAD_RED_HOURS:
             stale.add(name)
     return stale
@@ -1385,6 +1466,91 @@ def pre_merge_stale(files: list[str], build=None, run=None) -> list[str]:
     if done.returncode == 0:
         return []
     return [line.strip() for line in (done.stdout + done.stderr).splitlines() if line.strip() and not line.startswith("wall ")][:8] or [f"oracle_sweep exited {done.returncode} with no output"]
+
+
+def os_bytes_module():
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import os_bytes  # noqa: PLC0415
+
+    return os_bytes
+
+
+_OS_MEASURED: dict[str, tuple[list[str], dict]] = {}  # merged tree -> (targets, sizes): stored under the landed sha whose tree it is
+
+
+def base_os_bytes(base_sha: str, targets: list[str], bin_dir: Path, build=None, measure=None) -> dict | None:
+    """The base's -Os bytes: from the cache keyed on the exact base sha, else measured in a checkout and target dir of its own under LAND_TMP."""
+    tool = os_bytes_module()
+    key = tool.cache_key(base_sha, targets, bin_dir)
+    if (found := tool.cached(key)) is not None:
+        print(f"os bytes: base {base_sha[:10]} cache hit")
+        return found["sizes"]
+    known = sorted((one for one in tool.cache_dir().glob("*.json")), key=lambda one: one.stat().st_mtime)
+    last = json.loads(known[-1].read_text()).get("base", "none")[:10] if known else "none"
+    print(f"os bytes: base {base_sha[:10]} cache miss (last cached base {last}): measuring it")
+    tree, target = tool.cache_dir() / "base-tree", tool.cache_dir() / "base-target"
+    try:
+        (build or _build_base_tree)(tree, target, base_sha)
+    except (subprocess.CalledProcessError, OSError) as error:
+        raise tool.Fault(f"the base {base_sha[:10]} does not build in {tree}: {error}") from error
+    sizes = (measure or tool.measure_tree)(tree, target / "release", targets, tool.cache_dir() / "base-work")
+    if sizes is not None:
+        tool.remember(key, {"base": base_sha, "sizes": sizes})
+    return sizes
+
+
+def _build_base_tree(tree: Path, target: Path, base_sha: str) -> None:
+    from buildslot import slotted  # noqa: PLC0415
+
+    if not tree.exists():
+        git("worktree", "prune")
+        git("worktree", "add", "-q", "--detach", str(tree), base_sha)
+    git("checkout", "-q", "--detach", "--force", base_sha, cwd=tree)
+    subprocess.run(slotted(bins_command(target / "release")), cwd=tree, env={**os.environ, "CARGO_TARGET_DIR": str(target)}, check=True)
+    for one in (target / "release").iterdir():
+        if one.is_file():
+            one.touch()  # the runners refuse a binary older than its sources
+
+
+def pre_merge_os_bytes(files: list[str], build=None, base=None, measure=None) -> list[str]:
+    """The refusals of the -Os bytes gate on the merged tree (tools/os_bytes.py) for the targets the base or the head opts in, unless the batch changes docs only.
+    A measurement that fails raises os_bytes.Fault: the batch crashes to its RETRY line and no PR is named."""
+    tool = os_bytes_module()
+    if not tool.relevant(files):
+        print("os bytes: skipped (docs only)")
+        return []
+    base_sha = git("merge-base", "HEAD", BASE).strip()
+    # the base's opt-ins too: a PR that drops its target's `[gate] os_bytes` is still measured
+    targets = sorted(set(tool.gated_targets()) | set(tool.gated_targets(lambda target: git("show", f"{base_sha}:crates/target/llrm-{target}/src/machines/object.toml"))))
+    if not targets:
+        print("os bytes: skipped (no target opts in)")
+        return []
+    started = time.time()
+    (build or _build_release)()
+    bin_dir = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "release"
+    before = (base or base_os_bytes)(base_sha, targets, bin_dir)
+    if before is None:
+        print(f"os bytes: skipped (the base {base_sha[:10]} has no tools/os_bytes.py)")
+        return []
+    after = (measure or tool.measure_tree)(ROOT, bin_dir, targets, tool.cache_dir() / "head-work")
+    _OS_MEASURED[git("rev-parse", "HEAD^{tree}").strip()] = (targets, after)
+    refusals, summary = tool.judge(before, after, tool.waived(git("diff", base_sha, "HEAD", "--", tool.ROWS_FILE)))
+    print(f"os bytes: {' '.join(targets)} vs base {base_sha[:10]}: {summary}, {time.time() - started:.0f}s")
+    return refusals
+
+
+def remember_landed_os_bytes(sha: str) -> None:
+    """A landed sha whose tree the gate measured is the next batch's base: its bytes are kept under it."""
+    if not sha or not _OS_MEASURED:
+        return
+    try:
+        git("fetch", "-q", "origin", sha)
+        if measured := _OS_MEASURED.get(git("rev-parse", f"{sha}^{{tree}}").strip()):
+            targets, sizes = measured
+            tool = os_bytes_module()
+            tool.remember(tool.cache_key(sha, targets, Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "release"), {"base": sha, "sizes": sizes})
+    except (subprocess.CalledProcessError, OSError) as error:  # a cache, never a reason to fail a landing
+        print(f"os bytes: not kept for {sha[:10]}: {error}")
 
 
 def stale_culprits(group: list[str], files_of, on_base: set[str], merge_all, merge_alone, check=None) -> list[str]:
@@ -1581,21 +1747,44 @@ def _scanners_failing_on_head(targets: list[str]) -> set[str]:
     """The scanners red on the head itself, once per head sha and target set: several are (docs naming a path, a link), and only a batch's new reds refuse it."""
 
     def compute() -> set[str]:
-        clean_checkout(BASE)
-        return parity_smoke_module().integration_failures(targets)
+        return parity_smoke_module().integration_failures(targets, root=base_tree())
 
     key = hashlib.sha1(",".join(targets).encode()).hexdigest()[:10]
     return head_failures(git("rev-parse", BASE).strip(), compute, cache=HEAD_FAILURES / "scanners" / key)
 
 
+def refused_tests_line(
+    new: list[str],
+    members_files,
+    base: str | None = None,
+) -> str:
+    """The REFUSED line for the new failures `new`. A `did-not-run` is the stage failing to start, not a test the batch broke: #10982 read "the batch fails
+    unit llrm-cc::did-not-run, which the head passes" for a cargo feature error of the runner's own."""
+    smoke = parity_smoke_module()
+    broken = [name for name in new if name.endswith("did-not-run")]
+    real = [name for name in new if name not in broken and not never_excused(name)]
+    parts = skip_parts(new)
+    for name in broken:
+        what = f"the lib-test stage could not run {name[len('unit '):].split('::', 1)[0]}" if name.startswith("unit ") else "the integration stage could not run its targets"
+        parts.append(f"{what}: {smoke.CAUSES.get(name, 'no cause recorded')} (instrument failure, not the batch's)")
+    if real:
+        parts.append(f"the batch fails {', '.join(real)}, which {base_named(base)} passes{smoke.causes_of(real)}{docs_detail(real, members=members_files)}{offender_detail(real, members_files)}")
+    return "REFUSED: " + "; ".join(parts)
+
+
 def lib_tests_line(
     touched,
     stats: dict,
+    changed=None,
 ) -> str:
-    """What the lib-test layer did, printed on every batch it sees, passing or not: a gate silent on a pass cannot be told from one that never ran."""
+    """What the lib-test layer did, printed on every batch it sees, passing or not: a gate silent on a pass cannot be told from one that never ran. The crate count says how many
+    the batch changed and how many were added as their dependants: #10982 changed llrm-transforms alone and ran 36 crates, llrm-cc among them."""
     if not touched:
         return "lib tests: 0 crates, 0 tests passed (no crate changed)"
-    return f"lib tests: {len(touched)} crates, {stats.get('passed', '?')} tests passed ({stats.get('names', '?')}), {stats.get('seconds', 0):.0f}s"
+    changed = set(touched if changed is None else changed) & set(touched)
+    scan = " and the scan crate" if SCAN_CRATE in touched and SCAN_CRATE not in changed else ""
+    why = f" ({len(changed)} changed, {len(touched) - len(changed) - bool(scan)} depending on them{scan})"
+    return f"lib tests: {len(touched)} crates{why}, {stats.get('passed', '?')} tests passed ({stats.get('names', '?')}), {stats.get('seconds', 0):.0f}s"
 
 
 _BASE_RED: dict[tuple, set] = {}  # (base sha, the tests asked) -> those that fail on the base: one cargo run per base, however many rounds ask
@@ -1604,56 +1793,45 @@ _BASE_RED: dict[tuple, set] = {}  # (base sha, the tests asked) -> those that fa
 def _base_red(by_package: dict[str, set[str]]) -> set[tuple[str, str]]:
     key = (git("rev-parse", BASE).strip(), tuple(sorted((package, tuple(sorted(tests))) for package, tests in by_package.items())))
     if key not in _BASE_RED:
-        clean_checkout(BASE)
-        _BASE_RED[key] = {(package, test) for package, tests in by_package.items() for test in failing_on_checkout(package, tests)}
+        tree = base_tree()
+        _BASE_RED[key] = {(package, test) for package, tests in by_package.items() for test in failing_on_checkout(package, tests, cwd=tree)}
     return _BASE_RED[key]
 
 
 def _failing_on_head(by_package: dict[str, set[str]]) -> set[str]:
-    clean_checkout(BASE)
-    return {f"unit {package}::{test}" for package, tests in by_package.items() for test in failing_on_checkout(package, tests)}
+    tree = base_tree()
+    return {f"unit {package}::{test}" for package, tests in by_package.items() for test in failing_on_checkout(package, tests, cwd=tree)}
 
 
-PUSH_MODE = os.environ.get("PUSH_MODE") == "1"  # runner.env: land a verified batch as one fast-forward push of its merge tip, not one squash per PR
+def base_tree() -> Path:
+    """BASE in a worktree of its own, where a batch's reds are asked of the head. Checked out in the runner's tree, it was never checked out back: with the reds
+    excused, the stages after them, and the workspace check running beside them, checked the base and not the batch."""
+    tree = Path(os.environ.get("LAND_TMP", "/tmp")) / "base-tree"
+    if not (tree / ".git").exists():
+        git("worktree", "prune", cwd=ROOT)
+        git("worktree", "add", "-q", "--detach", str(tree), BASE, cwd=ROOT)
+    clean_checkout(BASE, tree)
+    return tree
 
 
-def format_tip(cwd: Path = ROOT) -> bool:
-    """tools/fmt.sh and the docs sync on the batch tip, committed when they change anything (the squash path pushes the same to each PR's branch). True when a commit was made."""
-    subprocess.run(["tools/fmt.sh"], cwd=cwd, capture_output=True)
-    subprocess.run([sys.executable, "tools/docs/docsbuild/build.py", "--sync", "--force"], cwd=cwd, capture_output=True)
-    git("add", "-A", "docs", cwd=cwd)  # a new pass's generated page is untracked: `commit -a` skipped it, --check passed on the file on disk, and rpoattrs, deadmi and calledvaluepropagation landed without their page
-    if not git("status", "--porcelain", "--untracked-files=no", cwd=cwd).strip():
-        return False
-    git("commit", "-qam", "style: fmt and generated docs of the batch", cwd=cwd)
-    return True
+def expected_tree(start: str, heads: list[str], cwd: Path = ROOT) -> tuple[str, str]:
+    """(tree, ""): commit `start` with `heads` merged in order, as the squashes of those heads make it; ("", why) when one does not merge. Re-derives what the
+    batch should land when a head changed after its test (the runner's fmt or docs commit) or a member did not land: no set lands uncompared."""
+    identity = ["-c", "user.name=parity_squash", "-c", "user.email=parity_squash@localhost"]
+    commit = start
+    for head in heads:
+        merged = subprocess.run(["git", "merge-tree", "--write-tree", commit, head], cwd=cwd, capture_output=True, text=True, errors="replace")
+        if merged.returncode:
+            return "", f"{head[:9]} does not merge onto {commit[:9]}"
+        tree = merged.stdout.split("\n", 1)[0].strip()
+        commit = git(*identity, "commit-tree", tree, "-p", commit, "-p", head, "-m", "expected", cwd=cwd).strip()
+    return git("rev-parse", f"{commit}^{{tree}}", cwd=cwd).strip(), ""
 
 
-def verify_tip(cwd: Path = ROOT) -> str:
-    """Why the tip fails the cheap checks (fmt, docs), or "" when it passes: they run on the exact tip that is pushed."""
-    if subprocess.run(["tools/fmt.sh", "--check"], cwd=cwd, capture_output=True).returncode:
-        return "fmt --check fails on the tip"
-    if subprocess.run([sys.executable, "tools/docs/docsbuild/build.py", "--check"], cwd=cwd, capture_output=True).returncode:
-        return "docs --check fails on the tip"
-    return ""
-
-
-def push_tip(heads: dict[str, str], cwd: Path = ROOT, base: str = BASE, ref: str = BRANCH, prepare=format_tip, verify=verify_tip) -> tuple[str, str]:
-    """(tip, ""): the verified PR `heads` merged in order onto `base` (merge commits, the tests-append driver), formatted, checked, and pushed to `ref` as a plain fast-forward (never forced).
-    GitHub marks each PR whose head is in the tip merged. ("", why) when a head does not merge, the tip fails `verify`, or the push is refused: the caller squashes per PR then."""
-    clean_checkout(base, cwd)
-    for number, head in heads.items():
-        git("fetch", "-q", "origin", head, cwd=cwd)
-        if subprocess.run(["git", "merge", "--no-edit", "-q", head], cwd=cwd, capture_output=True).returncode:
-            subprocess.run(["git", "merge", "--abort"], cwd=cwd, capture_output=True)
-            return "", f"#{number} does not merge on the tip"
-    prepare(cwd)
-    if why := verify(cwd):
-        return "", why
-    tip = git("rev-parse", "HEAD", cwd=cwd).strip()
-    done = subprocess.run(["git", "push", "origin", f"{tip}:refs/heads/{ref}"], cwd=cwd, capture_output=True, text=True, errors="replace")
-    if done.returncode:
-        return "", f"push refused: {(done.stderr or done.stdout).strip()[:200]}"
-    return tip, ""
+def tree_mismatch(tested_tree: str, ref: str = BASE, cwd: Path = ROOT) -> str:
+    """Why `ref`'s tree, after the batch's squashes, is not the tree the batch tested ("" when it is): the landing stops there and reports, it never pushes a fix."""
+    landed = git("rev-parse", f"{ref}^{{tree}}", cwd=cwd).strip()
+    return "" if landed == tested_tree else f"{ref} has tree {landed[:9]} after the squashes, the batch tested {tested_tree[:9]}"
 
 
 def clean_checkout(ref: str, cwd: Path = ROOT) -> None:
@@ -1869,6 +2047,24 @@ def _alone_docs_recheck(head: str, base: str) -> str:
         return docs_recheck(head, base, targets / "w", _alone_base_docs(base, targets))
     finally:
         lock.close()
+
+
+RETRY = "RETRY:"
+
+
+def stop_for_unlogged(**where) -> bool:
+    """Whether a landing missing from the log stops this landing: its REFUSED line, then a RETRY line (logging the landing lifts it; the PR's head and base need not move)."""
+    if why := unlogged_refusal(**where):
+        print(why)
+        print(retry_line("a landing is missing from the log, not the PRs refused"))
+        return True
+    return False
+
+
+def retry_line(why: str) -> str:
+    """The line that tells land.sh not to hold a refusal against the PR's head and base: a tool fault or a missing log line, which neither moves. Held, 11007, 11017, 11019
+    and 11020 waited on a base that could not move while nothing landed."""
+    return f"{RETRY} {why}"
 
 
 def crash_line(number: str, error: BaseException) -> str:
@@ -2168,6 +2364,10 @@ class BatchTooOld(Exception):
     pass
 
 
+class TreeMismatch(Exception):
+    pass
+
+
 def batch_expired(started: float, now: float, cap: float = BATCH_MAX_SECONDS) -> bool:
     return now - started > cap
 
@@ -2193,8 +2393,12 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
         info = known_prs[number]
         if info["baseRefName"] != BRANCH:
             raise SystemExit(f"#{number} targets {info['baseRefName']}, not {BRANCH}")
-        infos[number] = info
+        infos[number] = {**info, "vouchedHead": info["headRefOid"]}
     landed, refused, held, late_drops, moved = [], [], [], [], []
+    for number in [one for one in numbers if not vouch_line(one, infos[one]["headRefOid"])]:
+        print(f"#{number}: SKIPPED: unvouched at {infos[number]['headRefOid']}; back to the queue")
+        held.append(number)
+    numbers = [one for one in numbers if one not in held]
     docs_synced: set[str] = set()  # PRs whose merge staled a generated page: synced in the batch tree, and on their branch before the squash
     started = time.monotonic()
 
@@ -2267,26 +2471,26 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
                 # The always-on scanners read sources and docs (milliseconds): a red one refuses the batch before the minutes of lib tests it would otherwise wait for.
                 stage("scanners-early")
                 if new := sorted(landing_scanner_failures(changed, False)):
-                    print(f"REFUSED: the batch fails {', '.join(new)}, which the head passes{parity_smoke_module().causes_of(new)}{docs_detail(new, members=members_files)}{offender_detail(new, members_files)}")
+                    print(refused_tests_line(new, members_files))
                     failed_units.update(new)
                     blame(new)
                     return False
                 stage("lib-tests")
                 if new := sorted(new_lib_failures(changed)):
-                    print(f"REFUSED: the batch fails {', '.join(new)}, which the head passes{parity_smoke_module().causes_of(new)}{docs_detail(new, members=members_files)}{offender_detail(new, members_files)}")
+                    print(refused_tests_line(new, members_files))
                     failed_units.update(new)
                     blame(new)
                     return False
                 stage("scanners")
                 if new := sorted(new_scanner_failures(changed)):
-                    print(f"REFUSED: the batch fails {', '.join(new)}, which the head passes{parity_smoke_module().causes_of(new)}{docs_detail(new, members=members_files)}{offender_detail(new, members_files)}")
+                    print(refused_tests_line(new, members_files))
                     failed_units.update(new)
                     blame(new)
                     return False
             if os.environ.get("LAND_FAST_TESTS") != "1":
                 stage("scanners")  # a cargo test build of the scanner targets: workspace-check's 58% of a batch hid it
             if os.environ.get("LAND_FAST_TESTS") != "1" and (new := sorted(landing_scanner_failures(git("diff", "--name-only", BASE, "HEAD").split(), False))):
-                print(f"REFUSED: the batch fails {', '.join(new)}, which the head passes{parity_smoke_module().causes_of(new)}{docs_detail(new, members=members_files)}{offender_detail(new, members_files)}")
+                print(refused_tests_line(new, members_files))
                 failed_units.update(new)
                 blame(new)
                 return False
@@ -2296,23 +2500,26 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
                 return False
             return True
 
-        def release_pass() -> tuple[list[str], list[str], list[str]]:
-            """The link check, then the behavioural programs unless something does not link, then the stale oracle: (unlinked, red, stale)."""
+        def release_pass() -> tuple[list[str], list[str], list[str], list[str]]:
+            """The link check, then the behavioural programs unless something does not link, then the -Os bytes, then the stale oracle: (unlinked, red, stale, grown)."""
             files = git("diff", "--name-only", BASE, "HEAD").split()
             stage("link")
             if unlinked := new_link_failures(files):
-                return unlinked, [], []
+                return unlinked, [], [], []
             stage("behavioural")
             red = pre_merge_behavioural(files)
             if red:
-                return [], red, []
+                return [], red, [], []
+            stage("os bytes")
+            if grown := pre_merge_os_bytes(files):
+                return [], [], [], grown
             stage("stale")
-            return [], [], pre_merge_stale(files)
+            return [], [], pre_merge_stale(files), []
 
         if OVERLAP:
             if broken := _workspace_check(ROOT):
                 return build_refused(broken)
-            tests_ok, (unlinked, red, stale) = beside(release_pass, tests_pass)
+            tests_ok, (unlinked, red, stale, grown) = beside(release_pass, tests_pass)
         else:
             # the dev-profile check (its own target dir) and the release scanner build share nothing: 60 s + 100 s in a row in sqb-5342
             why_serial = overlap_verdict()
@@ -2324,7 +2531,7 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
                 tests_ok = not broken and tests_pass()
             if broken:
                 return build_refused(broken)
-            unlinked, red, stale = release_pass() if tests_ok else ([], [], [])
+            unlinked, red, stale, grown = release_pass() if tests_ok else ([], [], [], [])
         if not tests_ok:
             return False
         if unlinked:
@@ -2334,6 +2541,10 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
         if red:
             print(f"BEHAVIOURAL RED pre-merge: the batch, {' '.join(red)}{red_env_cause()}")
             failed_units.update(f"behavioural {program}" for program in red)
+            return False
+        if grown:
+            print(f"REFUSED: the batch grows -Os bytes: {'; '.join(grown)[:600]}")
+            failed_units.add("os bytes")
             return False
         if stale:
             print(f"REFUSED: the batch fails LLRM_CHECK_STALE: {' / '.join(stale)[:600]}")
@@ -2369,7 +2580,7 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
             named_files = error_files(failed_build[-1])
             suspects = [number for number in group if named_files & set(head_files(infos[number]['headRefOid']))]
             culprits = build_offenders(group, merge_alone, lambda: _workspace_check(ROOT), own, suspects)
-            named.update({number: f"alone on the head it does not build: {own[number][:160]}" for number in culprits})
+            named.update({number: f"alone on the base it does not build: {own[number][:160]}" for number in culprits})
             return culprits
         wrong = sorted(name[len("behavioural ") :] for name in failed_units if name.startswith("behavioural "))
         if wrong:
@@ -2383,6 +2594,18 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
             for number in culprits:
                 named[number] = f"BEHAVIOURAL RED pre-merge: {' '.join(wrong)}{red_env_cause()}"
                 print(f"BEHAVIOURAL RED pre-merge: #{number} {' '.join(wrong)}{red_env_cause()}")
+            return culprits
+        if "os bytes" in failed_units:
+            files_of = lambda number: head_files(infos[number]['headRefOid'])  # noqa: E731
+            movers = [number for number in group if os_bytes_module().relevant(files_of(number))]
+            culprits = red_members(
+                movers,
+                lambda subset: merge_all(subset) and bool(pre_merge_os_bytes(sorted({f for n in subset for f in files_of(n)}))),
+                lambda number: merge_alone(number) and bool(pre_merge_os_bytes(files_of(number))),
+            )
+            for number in culprits:
+                named[number] = "it grows -Os bytes (tools/os_bytes.py)"
+                print(f"OS BYTES RED pre-merge: #{number}")
             return culprits
         if "stale oracle" in failed_units:
             # a finding the base has too is no PR's: only the kinds a PR adds name it
@@ -2439,7 +2662,7 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
                 )
             ),
         )
-        named.update({number: f"alone on the head it fails {', '.join(own[number])[:160]}" + (f" [{reasons[number][:300]}]" if reasons.get(number) else "") for number in culprits})
+        named.update({number: f"alone on the base it fails {', '.join(own[number])[:160]}" + (f" [{reasons[number][:300]}]" if reasons.get(number) else "") for number in culprits})
         return culprits
 
     def passes(group: list[str]) -> bool:
@@ -2479,7 +2702,6 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
 
     rescan_check = (lambda *_: "") if os.environ.get("LAND_SKIP_RESCAN") == "1" else make_rescan_check()  # the user's bulk order: the batch scan stands, no rescan after a drop
 
-    pending: list[str] = []
 
     def land(number: str) -> None:
         if number in left_out:
@@ -2500,9 +2722,6 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
             print(f"#{number}: REFUSED: {why}")
             refused.append(number)
             late_drops.append(number)
-            return
-        if PUSH_MODE:
-            pending.append(number)
             return
         finish(number)
 
@@ -2545,27 +2764,50 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
             if not landed_ok:
                 late_drops.append(number)
             if landed_ok:
-                git("fetch", "-q", "origin", BRANCH)
-                log_landed(git("rev-parse", BASE).strip(), number, "gate-ok")
                 print(delete_merged_head(number))
 
     with land_lock():
         if git("status", "--porcelain", "--untracked-files=no").strip():
             raise SystemExit("this checkout has uncommitted changes")
+        git("fetch", "-q", "origin", BRANCH)
+        if stop_for_unlogged():
+            return 1
+        tested: dict[tuple[str, ...], tuple[str, str, str, dict[str, str]]] = {}
+
+        def tested_passes(group: list[str]) -> bool:
+            ok = passes(group)
+            if ok:
+                tested[tuple(group)] = (
+                    git("rev-parse", "HEAD^{tree}").strip(),
+                    git("rev-parse", "HEAD").strip(),
+                    git("rev-parse", BASE).strip(),
+                    {n: infos[n]["headRefOid"] for n in group if n not in left_out},
+                )
+            return ok
+
+        def compare_tree(group: list[str]) -> None:
+            tree, commit, base, heads = tested.get(tuple(group), ("", "", "", {}))
+            if not heads:
+                return
+            unlanded = [n for n in heads if n not in landed]
+            changed = [n for n, head in heads.items() if infos[n]["headRefOid"] != head and n in landed]
+            if unlanded:  # the set that landed was not the set tested: what its squashes make on the tested base
+                tree, why = expected_tree(base, [infos[n]["headRefOid"] for n in heads if n in landed])
+            elif changed:  # the runner's own fmt or docs commits on top of the tested tree
+                tree, why = expected_tree(commit, [infos[n]["headRefOid"] for n in changed])
+            else:
+                why = ""
+            if why:
+                raise TreeMismatch(f"the landed tree cannot be re-derived: {why}")
+            git("fetch", "-q", "origin", BRANCH)
+            if why := tree_mismatch(tree):
+                raise TreeMismatch(why)
+
         try:
-            batch(list(numbers), passes, land, refuse, offending if FAST else None, pending)
-            if pending:
-                tip, why = push_tip({n: infos[n]["headRefOid"] for n in pending})
-                if tip:
-                    print(f"PUSHED: {tip} to {BRANCH} with {' '.join('#' + n for n in pending)}")
-                    for number in pending:
-                        landed.append(number)
-                        log_landed(tip, number, "gate-ok")
-                        print(delete_merged_head(number))
-                else:
-                    print(f"one-push failed ({why}); squashing each PR instead")
-                    for number in pending:
-                        finish(number)
+            batch(list(numbers), tested_passes, land, refuse, offending if FAST else None, compare_tree)
+        except TreeMismatch as why:
+            back = [one for one in numbers if one not in landed and one not in refused]
+            print(f"STOPPED: {why}; nothing more of this batch lands, back to the queue: {' '.join('#' + one for one in back) or '-'}")
         except BatchTooOld:
             back = [one for one in numbers if one not in landed and one not in refused]
             print(f"batch older than {BATCH_MAX_SECONDS // 60} min: its heads and assembly are stale; back to the queue unlanded: {' '.join('#' + one for one in back) or '-'}")
@@ -2582,10 +2824,27 @@ def claims_fix(description: str) -> bool:
     return bool(FIXES_RED.search(description or ""))
 
 
+def base_named(sha: str | None = None) -> str:
+    """`the base <sha9>`: what a batch is compared with, named in its lines. "which the head passes" read as the PR's own head (#11005, whose head was red while the base passed)."""
+    sha = sha or git("rev-parse", BASE).strip()
+    return f"the base {sha[:9]}"
+
+
+def never_excused(name: str) -> bool:
+    """A failure no comparison with the base excuses: a skipped test (parity_smoke.SKIPPED) tested nothing, on the base too."""
+    return name.startswith("skipped ")
+
+
+def skip_parts(names) -> list[str]:
+    """The refusal text of each skipped test of `names`: the tool and the host (parity_smoke.CAUSES)."""
+    causes = parity_smoke_module().CAUSES
+    return [f"the gate skipped {name[len('skipped '):]}: {causes.get(name, 'no cause recorded')} (a skip tests nothing)" for name in sorted(names) if never_excused(name)]
+
+
 def new_names(head: set[str], merged: set[str]) -> list[str]:
-    """The failing names of `merged` that `head` does not fail. Names are per test or program (`ratchet:x::t`, `run p [-O2]`, `unit crate::t`), so a test that goes red inside a
-    step that was red already is new. A bare step name in `head` (a failure set cached before steps named their tests, or a step whose output names none) covers its own."""
-    return sorted(n for n in merged - head if not any(n.startswith((f"{h}::", f"{h} ")) for h in head))
+    """The failing names of `merged` that `head` does not fail, and every one `never_excused`. Names are per test or program (`ratchet:x::t`, `run p [-O2]`, `unit crate::t`), so a test that
+    goes red inside a step that was red already is new. A bare step name in `head` (a failure set cached before steps named their tests, or a step whose output names none) covers its own."""
+    return sorted(n for n in merged if never_excused(n) or (n not in head and not any(n.startswith((f"{h}::", f"{h} ")) for h in head)))
 
 
 def fixed_names(head: set[str], merged: set[str]) -> list[str]:
@@ -2593,14 +2852,16 @@ def fixed_names(head: set[str], merged: set[str]) -> list[str]:
     return sorted(head - merged)
 
 
-def subset_refusals(head: set[str], merged: set[str], fixes: bool) -> list[str]:
+def subset_refusals(head: set[str], merged: set[str], fixes: bool, base: str | None = None) -> list[str]:
     """Why the merged tree may not land on a head that fails `head`: it fails a check the head passes, or (a PR that says it fixes a red) fails as many as the head.
     The gate must not deadlock on a red head, and must not let a PR add a red. Both sets are in the reason."""
-    shown = f"head fails {{{', '.join(sorted(head)) or '-'}}}, merged tree fails {{{', '.join(sorted(merged)) or '-'}}}"
+    named = base_named(base)
+    shown = f"{named} fails {{{', '.join(sorted(head)) or '-'}}}, merged tree fails {{{', '.join(sorted(merged)) or '-'}}}"
     if new := new_names(head, merged):
-        return [f"the merged tree fails {', '.join(new)}, which the head passes ({shown})"]
+        real = [name for name in new if not never_excused(name)]
+        return ["; ".join([*skip_parts(new), *([f"the merged tree fails {', '.join(real)}, which {named} passes ({shown})"] if real else [])])]
     if fixes and head and len(merged) >= len(head):
-        return [f"the PR says it fixes a red but the merged tree fails as many checks as the head ({shown})"]
+        return [f"the PR says it fixes a red but the merged tree fails as many checks as {named} ({shown})"]
     return []
 
 
@@ -2727,6 +2988,52 @@ def log_landed(sha: str, number: str, result: str, path: Path | None = None) -> 
         log.write(f"{sha} #{number} {result} {datetime.date.today().isoformat()}\n")
 
 
+def record_merge(number: str, result: str, run=subprocess.run, path: Path | None = None, wait: float = 2) -> str:
+    """The squash commit of `number`, merged a moment ago, logged before anything that can fail or wait: #11006's line followed a fetch, the fetch failed
+    ("incorrect old value"), and every later batch was refused for an unlogged landing the runner made itself."""
+    for _ in range(5):
+        done = run(["gh", "pr", "view", number, "--json", "mergeCommit"], capture_output=True, text=True, errors="replace")
+        if oid := ((json.loads(done.stdout or "{}") if done.returncode == 0 else {}).get("mergeCommit") or {}).get("oid"):
+            log_landed(oid, number, result, path)
+            return oid
+        time.sleep(wait)
+    raise SystemExit(f"#{number} merged but GitHub names no merge commit yet; once it does: {LOG_LANDED_COMMAND} <sha>")
+
+
+LOG_LANDED_COMMAND = "python3 tools/parity_squash.py log-landed"
+
+
+def runner_merged(number: str, logs: Path | None = None, vouched: Path | None = None) -> str:
+    """"" when the runner's own records show it merged PR `number`: a squash log (`sq-*.log` in LAND_TMP) prints `#N: vouched: <line>` and then `STAGE squash #N`,
+    and that vouch still stands in the vouched file; else what is missing. A merge commit alone also names a PR merged by hand."""
+    logs = logs or Path(os.environ.get("LAND_TMP") or "/tmp/landing")
+    vouches = []
+    for log in sorted(logs.glob("sq-*.log")):
+        line = ""
+        for text in log.read_text(errors="replace").splitlines():
+            if text.startswith(f"#{number}: vouched: "):
+                line = text.split(": vouched: ", 1)[1]
+            elif line and text.endswith(f" STAGE squash #{number}"):
+                vouches.append(line)
+    if not vouches:
+        return f"#{number}: no squash log in {logs} shows the runner squashing it"
+    if not any(vouch_line(number, line.split()[1], vouched) for line in vouches if len(line.split()) > 1):
+        return f"#{number}: the head the runner squashed has no vouch line in {vouched or VOUCHED}"
+    return ""
+
+
+def log_verified_landing(sha: str, run=subprocess.run, path: Path | None = None, logs: Path | None = None, vouched: Path | None = None) -> str:
+    """Logs `sha` when it is the merge commit of exactly one merged PR (GitHub) that the runner merged (`runner_merged`); why not, otherwise."""
+    done = run(["gh", "pr", "list", "--state", "merged", "--search", sha, "--json", "number,mergeCommit"], capture_output=True, text=True, errors="replace")
+    found = [pr for pr in json.loads(done.stdout or "[]") if (pr.get("mergeCommit") or {}).get("oid", "").startswith(sha)] if done.returncode == 0 else []
+    if len(found) != 1:
+        return f"{sha}: not the merge commit of exactly one merged PR ({len(found)} found); not logged"
+    if why := runner_merged(str(found[0]["number"]), logs, vouched):
+        return f"{sha}: {why}; not logged"
+    log_landed(found[0]["mergeCommit"]["oid"], str(found[0]["number"]), "gate-ok (logged after the fact: the runner's squash log and vouch)", path)
+    return ""
+
+
 def unlogged(log: Path, commits: list[str]) -> list[str]:
     """The commits (sha prefixes of the first-parent history since the cut, the log's first line) with no line in the log."""
     seen = set()
@@ -2734,6 +3041,33 @@ def unlogged(log: Path, commits: list[str]) -> list[str]:
         if line.strip():
             seen.add(line.split()[0])
     return [c for c in commits if not any(c.startswith(x) or x.startswith(c) for x in seen)]
+
+
+def landing_cut(log: Path, tip: str) -> str:
+    """The log's cut: everything at or before it counts as landed. A missing log is created with `cut <tip>`, never read as empty: there was no landed.log on tinytim, `unlogged`
+    listed nothing, and lanes merged 914 PRs past the runner (11-18..11-27)."""
+    if not log.exists():
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(f"cut {tip}\n")
+    first = (log.read_text().splitlines() or [""])[0].split()
+    return first[1] if first[:1] == ["cut"] else first[0]
+
+
+def unlogged_landings(log: Path | None = None, base: str = BASE, cwd: Path = ROOT) -> list[str]:
+    """The first-parent commits of `base` after the log's cut that no landing logged, oldest first."""
+    log = log or LANDED_LOG
+    cut = landing_cut(log, git("rev-parse", base, cwd=cwd).strip())
+    return unlogged(log, git("log", "--first-parent", "--reverse", "--format=%H", f"{cut}..{base}", cwd=cwd).split())
+
+
+def unlogged_refusal(log: Path | None = None, base: str = BASE, cwd: Path = ROOT) -> str:
+    """A REFUSED line naming each landing the log lacks (a merge by hand skips -D warnings and the whole pytest step), or ""; logging them, once checked, lifts it."""
+    missing = unlogged_landings(log, base, cwd)
+    if not missing:
+        return ""
+    named = ", ".join(f"{sha[:9]} {git('log', '-1', '--format=%s', sha, cwd=cwd).strip()[:60]}" for sha in missing[:5])
+    return (f"REFUSED: {len(missing)} commit(s) on {base} landed outside the runner (not in {log or LANDED_LOG}): {named}; "
+            f"a runner landing it did not log: {LOG_LANDED_COMMAND} <sha> (checks the runner's squash log and the vouch)")
 
 
 def compute_head_failures(known: dict[str, str] | None = None) -> set[str]:
@@ -2803,9 +3137,14 @@ def _merge(number: str, known: dict[str, str] | None = None) -> int:
     info = json.loads(gh_run(["gh", "pr", "view", number, "--json", "headRefOid,title,body,baseRefName"], capture_output=True, text=True, errors="replace", check=True).stdout)
     if info["baseRefName"] != BRANCH:
         raise SystemExit(f"#{number} targets {info['baseRefName']}, not {BRANCH}")
+    if not vouch_line(number, info["headRefOid"]):
+        print(f"SKIPPED: #{number} unvouched at {info['headRefOid']}; back to the queue")
+        return 0
     git("fetch", "-q", "origin", BRANCH)
     if git("status", "--porcelain", "--untracked-files=no").strip():
         raise SystemExit(f"this checkout has uncommitted changes: the fast set runs on the PR head merged with {BRANCH}, checked out here")
+    if stop_for_unlogged():
+        return 1
     git("fetch", "-q", "origin", info["headRefOid"])
     tested_base = git("rev-parse", BASE).strip()
     head_failed = head_failures(tested_base, lambda: compute_head_failures(known))
@@ -2864,13 +3203,22 @@ def _merge(number: str, known: dict[str, str] | None = None) -> int:
     if git("rev-parse", BASE).strip() != tested_base:
         print(f"REFUSED: {BRANCH} moved from {tested_base[:9]} to {git('rev-parse', BASE).strip()[:9]} while the checks ran; run again")
         return 1
-    done = gh_run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", info["headRefOid"], "--subject", info["title"], "--body", known_red_line(known)])
+    if why := changed_since_batch(number, info["headRefOid"]):
+        if why == "unvouched":
+            print(f"SKIPPED: #{number} unvouched at {info['headRefOid']}; back to the queue")
+            return 0
+        print(f"REFUSED: #{number} not merged: {why}")
+        return 1
+    print(f"#{number}: vouched: {vouch_line(number, info['headRefOid'])}")
+    if note := known_red_line(known):
+        print(f"#{number}: {note}")
+    stage(f"squash #{number}")  # with the vouched line above it, the runner's own record of this merge (runner_merged)
+    done = gh_run(["gh", "pr", "merge", number, "--squash", "--match-head-commit", info["headRefOid"], "--subject", squash_subject(number, info["title"]), "--body", ""])
     if done.returncode:
         return done.returncode
+    squash = record_merge(number, "gate-ok" + (f" (head red: {','.join(sorted(head_failed))})" if head_failed else ""), gh_run)
     git("fetch", "-q", "origin", BRANCH)
-    squash = json.loads(gh_run(["gh", "pr", "view", number, "--json", "mergeCommit"], capture_output=True, text=True, errors="replace", check=True).stdout)["mergeCommit"]["oid"]
     git("fetch", "-q", "origin", squash)
-    log_landed(squash, number, "gate-ok" + (f" (head red: {','.join(sorted(head_failed))})" if head_failed else ""))
     print(delete_merged_head(number))
     if strays := squash_strays(squash, files):
         print(f"REVERT-DETECTED: squash {squash[:9]} of #{number} touches files the PR never listed (a stale tree reverting other work?); restore them NOW:")
@@ -2928,10 +3276,13 @@ def dispatch() -> int:
         failed = head_failures(sha, lambda: smoke_failures()[0])
         print(f"{sha[:9]}: fails {{{', '.join(sorted(failed)) or '-'}}}")
         return 0
+    if len(sys.argv) == 3 and sys.argv[1] == "log-landed":
+        if why := log_verified_landing(sys.argv[2]):
+            print(why)
+            return 1
+        return 0
     if len(sys.argv) >= 2 and sys.argv[1] == "unlogged":
-        cut = LANDED_LOG.read_text().splitlines()[0].split()[0] if LANDED_LOG.exists() else BASE
-        shas = git("log", "--first-parent", "--format=%h", f"{cut}..{BASE}").split()
-        missing = unlogged(LANDED_LOG, shas)
+        missing = unlogged_landings()
         for sha in missing:
             print(f"UNLOGGED {sha} {git('log', '-1', '--format=%an: %s', sha).strip()[:90]}")
         return 1 if missing else 0
@@ -2978,6 +3329,7 @@ def dispatch() -> int:
         except Exception as error:
             for number in numbers:
                 print(crash_line(number, error))
+            print(retry_line("the batch crashed"))
             raise
     if len(sys.argv) >= 2 and sys.argv[1] == "audit":
         since = sys.argv[2] if len(sys.argv) > 2 else "96468410e"

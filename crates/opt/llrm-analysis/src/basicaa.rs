@@ -954,6 +954,56 @@ impl<'a> BasicAA<'a> {
         })
     }
 
+    /// `getModRefInfo` of a `load atomic` or `store atomic`
+    /// (AliasAnalysis.cpp:488, :511); an `atomicrmw`, `cmpxchg` or `fence`
+    /// is taken to read and write `loc`.
+    fn atomic_mod_ref(
+        &mut self,
+        inst: llrm_mir::module::InstId,
+        info: llrm_mir::opcode::AtomicInfo,
+        loc: Option<&MemoryLocation>,
+        aaqi: &mut AAQueryInfo,
+    ) -> ModRefInfo {
+        use llrm_mir::opcode::{AtomicKind, AtomicOrdering};
+        let instruction = self.unit.function.instruction(inst);
+        let (pointer, accessed, plain) = match info.kind {
+            AtomicKind::Load => (instruction.operands[0], Some(instruction.ty), ModRefInfo::Ref),
+            AtomicKind::Store => (
+                instruction.operands[1],
+                self.unit.function.operand_type(self.unit.context, instruction.operands[0]),
+                ModRefInfo::Mod,
+            ),
+            _ => return ModRefInfo::ModRef,
+        };
+        if let (Some(loc), Some(accessed)) = (loc, accessed) {
+            let bytes = self.unit.layout.store_size(&self.unit.context.types, accessed) as u64;
+            let own = MemoryLocation { ptr: pointer, size: LocationSize::Precise(bytes), aa_info: Default::default() };
+            if self.alias(&own, loc, aaqi, Some(inst)) == AliasResult::NoAlias {
+                if info.ordering > AtomicOrdering::Monotonic {
+                    return self.sync_effects(loc, aaqi);
+                }
+                return ModRefInfo::NoModRef;
+            }
+            if info.kind == AtomicKind::Store && !self.get_mod_ref_info_mask(loc, aaqi, false).is_mod_set() {
+                return ModRefInfo::NoModRef;
+            }
+        }
+        if info.volatile || info.ordering > AtomicOrdering::Unordered { ModRefInfo::ModRef } else { plain }
+    }
+
+    /// `getSyncEffects` (AliasAnalysis.cpp:462): what an ordering access does
+    /// to a location it does not alias; nothing to an object never captured.
+    fn sync_effects(
+        &mut self,
+        loc: &MemoryLocation,
+        aaqi: &mut AAQueryInfo,
+    ) -> ModRefInfo {
+        if self.captures_before(self.underlying(loc.ptr), None, true, true, aaqi).captures_nothing() {
+            return ModRefInfo::NoModRef;
+        }
+        if self.points_to_constant_memory(loc, aaqi, false) { ModRefInfo::Ref } else { ModRefInfo::ModRef }
+    }
+
     /// `AAQI.CA->getCapturesBefore(Object, I, OrAt, ReturnCaptures)`: asked of
     /// the batch's capture analysis (`SimpleCaptureAnalysis`: the whole
     /// function; `EarliestEscapeAnalysis`: before `inst`).
@@ -1881,8 +1931,7 @@ impl AAResults for BasicAA<'_> {
                 None => ModRefInfo::ModRef,
             },
             // A load that cannot alias the location neither reads nor writes
-            // it; otherwise it reads. MIR has no atomics to be stronger than
-            // unordered.
+            // it; otherwise it reads. Atomic loads are `Opcode::Atomic`.
             Opcode::Load { .. } => {
                 if let (Some(loc), Some(own)) = (loc, MemoryLocation::get(self.unit, inst))
                     && self.alias(&own, loc, aaqi, Some(inst)) == AliasResult::NoAlias
@@ -1904,6 +1953,7 @@ impl AAResults for BasicAA<'_> {
                 }
                 ModRefInfo::Mod
             }
+            Opcode::Atomic(info) => self.atomic_mod_ref(inst, info, loc, aaqi),
             _ => ModRefInfo::NoModRef,
         }
     }

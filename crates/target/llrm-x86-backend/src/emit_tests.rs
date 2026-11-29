@@ -1,4 +1,4 @@
-use llrm_codegen::backend::selectiondag::emit_api::{EmitContext, EmitError};
+use llrm_codegen::backend::selectiondag::emit_api::{EmitContext, EmitError, EmitState, Emitted};
 use llrm_codegen::backend::selectiondag::opcodes::OpcodeMap;
 use llrm_codegen::backend::selectiondag::schedule::{SchedInfo, schedule};
 use llrm_codegen::backend::selectiondag::*;
@@ -9,7 +9,15 @@ use llrm_support::hash::HashMap;
 use llrm_target::Target;
 use llrm_x86_dagisel::generated::x86_i486::MACHINE_OPCODES;
 
-use crate::emit::emit;
+use crate::emit::emit_in;
+
+fn emit(
+    dag: &SelectionDAG,
+    units: &[llrm_codegen::backend::selectiondag::schedule::Unit],
+    ctx: &EmitContext<'_>,
+) -> Result<Emitted, EmitError> {
+    emit_in(dag, units, ctx, &mut EmitState::default(), 0)
+}
 
 const EAX: u32 = u32::MAX;
 const NO_FLAGS: &[u16] = &[];
@@ -410,7 +418,6 @@ fn test_a_constant_read_three_times_is_loaded_once_where_bytes_are_strict() {
 fn argument_areas_are_not_rescanned_once_per_call() {
     use std::sync::Arc;
 
-    use llrm_codegen::backend::selectiondag::emit_api::EmitState;
     use llrm_codegen::model::ir::{Held, Imm, Mem, Operation, Semantics};
     use llrm_codegen::model::lir::Insn;
 
@@ -482,4 +489,34 @@ fn argument_areas_are_not_rescanned_once_per_call() {
     let visits = seen() - before;
     assert_eq!(insns.len(), 2 * calls as usize, "each area and its mov go: push imm, call");
     assert!(visits > 0 && visits <= 4 * calls as usize, "{visits} instructions visited for {calls} calls");
+}
+
+/// The seq_cst fence's `lock or [esp], 0` is a load and a store to the shared
+/// query (`Insn::may_load`/`may_store`, #11004) and names no object
+/// (`memory` none, the pin's empty memoperands), so `may_alias` keeps every
+/// access on its side: CSE, sink, LICM and the scheduler move none across it.
+#[test]
+fn the_seq_cst_fence_is_a_load_and_a_store_of_any_memory() {
+    let mut dag = SelectionDAG::new(DagConfig::default());
+    let entry = dag.entry_node();
+    let fence = dag.get_atomic_fence(entry, 7, false);
+    let root = crate::x86_lowering::lower_atomic_fence(
+        &mut dag,
+        fence,
+        crate::x86_lowering::LockedStackOp {
+            opcode: opcode("LOCK_OR32mi8") as u16,
+            stack_pointer: RegId::ESP,
+            red_zone: false,
+        },
+    );
+    context(|ctx| {
+        let units = schedule(&mut dag, root, &Info);
+        let blocks = emit(&dag, &units, ctx).expect("emits").blocks;
+        let insns = &blocks[0].insns;
+        let lines = text(insns);
+        let locked = insns.iter().find(|one| one.what.as_ref().is_some_and(|what| what.name.as_deref() == Some("or")));
+        let locked = locked.unwrap_or_else(|| panic!("no `or`: {lines:?}"));
+        assert!(locked.may_load() && locked.may_store(), "{lines:?}");
+        assert!(locked.memory.is_none() && locked.may_alias(locked), "{lines:?}");
+    });
 }
