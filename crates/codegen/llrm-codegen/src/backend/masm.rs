@@ -2444,7 +2444,11 @@ impl Sequences {
     ) -> Vec<Semantics> {
         let taken: Vec<Semantics> =
             pieces.iter().flat_map(|piece| if mid { self.piece_mid(piece) } else { self.piece(piece).1 }).collect();
-        if pieces.contains(&crate::backend::shrinkwrap::Piece::Frame) { joined(self.area_leave.clone(), &taken) } else { taken }
+        if pieces.contains(&crate::backend::shrinkwrap::Piece::Frame) {
+            joined(self.area_leave.clone(), &taken)
+        } else {
+            taken
+        }
     }
 
     /// `piece` taken back where the instruction is not a return.
