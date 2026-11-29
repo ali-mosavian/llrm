@@ -72,6 +72,10 @@ pub struct Tuning {
     /// call). false: the pin's, which pops only at `minsize`
     /// (X86FrameLowering.cpp:4116).
     pub pops_arguments_at_size: bool,
+    /// Whether the call frame's phase is chosen for its calls and the
+    /// push-or-reserve verdict priced in encoded bytes (`callframe.rs`).
+    /// false: the pin's, phase 0 and ~3-byte estimates.
+    pub call_frames_in_bytes: bool,
     /// With `pops_arguments_at_size`: only in a block that runs at most once a
     /// call of the function. A pop is 4 clocks on the 486, the add 1: in a
     /// loop the pops cost more than the bytes they save.
@@ -966,6 +970,7 @@ impl Tuning {
         fills_pattern_at_speed: false,
         libc_memcpy: false,
         pops_arguments_at_size: true,
+        call_frames_in_bytes: false,
         pops_arguments_cold_only_at_size: false,
         pushes_pad_at_size: false,
         keeps_sahf_where_bytes_are_held: false,
