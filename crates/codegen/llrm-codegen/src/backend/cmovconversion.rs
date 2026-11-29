@@ -113,7 +113,7 @@ fn cmov_condition(one: &Insn) -> Option<&'static str> {
 }
 
 fn may_load(one: &Insn) -> bool {
-    one.what.as_ref().is_some_and(|what| what.sources.iter().any(|place| matches!(place, Loc::Mem(_))))
+    one.may_load() || one.names_a_cell()
 }
 
 /// The values `one` reads.

@@ -1,0 +1,6 @@
+#title,Table 8-3. MC68882 Overall Execution Times (rows FMOVE to FPn and FMOVE to memory),page,8-15,notes,"*These instruction do not have a tail time. **When register conflict occurs, concurrency is decreased. ***Add the effective address time to obtain overall execution time. ****If the source or destination is an MPU data register, subtract five or two cycles, respectively. *****Assumes a static k factor is used if the destination data format is packed decimal."
+Monadic,FPn to FPm / H,FPn to FPm / T,FPn to FPm / Total,Integer**** / H,Integer**** / T,Integer**** / Total,Single**** / H,Single**** / T,Single**** / Total,Double / H,Double / T,Double / Total,Extended / H,Extended / T,Extended / Total,Packed / H,Packed / T,Packed / Total
+FMOVE to FPn,21,*,21,21,8,48,34,*,34,40,*,40,46,*,46,13,809,891
+FMOVE to FPn**,10,0,21,21,8,48,28,6,34,34,6,40,40,6,46,13,809,891
+FMOVE to memory*****,—,—,—,0,0,110,38,*,38,44,*,44,50,*,50,0,0,2006
+FMOVE to memory**,—,—,—,0,0,110,0,0,38,0,0,44,0,0,50,0,0,2006

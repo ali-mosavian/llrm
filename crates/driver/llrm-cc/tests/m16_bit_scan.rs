@@ -8,7 +8,7 @@ mod target_dir;
 use std::path::Path;
 use std::process::Command;
 
-const IR: &str = "target datalayout = \"e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3\"\n\
+const IR: &str = "target datalayout = \"e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3\"\n\
 declare i16 @llvm.cttz.i16(i16, i1)\n\
 declare i16 @llvm.ctlz.i16(i16, i1)\n\
 define i16 @tz(i16 %x) {\n  %c = call i16 @llvm.cttz.i16(i16 %x, i1 true)\n  ret i16 %c\n}\n\

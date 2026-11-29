@@ -160,10 +160,10 @@ pub fn regions(
 /// Whether `one` reads memory and whether it writes it. A `lea` names a cell
 /// and reads none.
 fn memory(one: &Insn) -> (bool, bool) {
-    let Some(what) = &one.what else { return (true, true) };
-    let reads = what.op != Operation::Address && what.sources.iter().any(|place| matches!(place, Loc::Mem(_)));
-    let writes = what.dests.iter().any(|place| matches!(place, Loc::Mem(_)));
-    (reads, writes)
+    if one.what.is_none() {
+        return (true, true);
+    }
+    (one.may_load(), one.may_store())
 }
 
 /// CF, PF, AF, ZF, SF, OF, in the lane numbering of `Lanes::flags`

@@ -71,6 +71,9 @@ def read(paths):
             cpu, program, level = cells[:3]
             ours_bytes, ours_clocks, gcc_bytes, gcc_clocks = (number(cell) for cell in cells[3:7])
             ours_lib, gcc_lib = (number(cells[at]) if len(cells) > at else 0 for at in (7, 8))
+            # each side's clocks are its own; the pair column says whether they compare
+            if len(cells) > 9 and cells[9] != "compared":
+                ours_clocks = gcc_clocks = None
             sides = {"ours": (0, ours_clocks), "gcc": (0, gcc_clocks)}
             settle_bounds(sides)
             ours_clocks, gcc_clocks = sides["ours"][1], sides["gcc"][1]

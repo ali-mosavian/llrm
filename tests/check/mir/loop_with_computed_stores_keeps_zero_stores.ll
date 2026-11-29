@@ -1,7 +1,7 @@
 ; RUN: llrm-llc -O2 -march=i486 --isel=dag -S -o /dev/stdout %s
 ; A loop that stays for two computed stores lost its two zero stores to a 24-byte memset each (`rep stos`), +24..26 B over the
 ; loop alone for 6 stores saved (nbody_fixed bas/bq16 -O2). A fill must pay for the stores it removes, not for the loop.
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @px = global [6 x i32] zeroinitializer
 @py = global [6 x i32] zeroinitializer

@@ -11,7 +11,7 @@ fn a_volatile_data_store_stays_before_the_volatile_flag_store_x86_16() {
     let source = dir.join("publish.ll");
     std::fs::write(
         &source,
-        "target datalayout = \"e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3\"\ntarget triple = \"i386-unknown-unknown-code16\"\n\
+        "target datalayout = \"e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3\"\ntarget triple = \"i386-unknown-unknown-code16\"\n\
          @data = global [4 x i16] zeroinitializer, align 2\n@flag = global i16 0, align 2\n\
          define void @publish(i16 %x) {\n  store volatile i16 %x, ptr getelementptr inbounds (i8, ptr @data, i16 2), align 2\n  \
          store volatile i16 1, ptr @flag, align 2\n  ret void\n}\n",

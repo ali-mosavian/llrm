@@ -31,6 +31,7 @@ fn combined_with(
     dag.set_root(root);
     let mut hooks = X86Lowering {
         multiply_early_out: None,
+        locked_stack_op: Default::default(),
         share_products: false,
         imul_if_smaller: false,
         hot_chains: false,
