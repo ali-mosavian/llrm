@@ -190,8 +190,7 @@ impl LIRTransform for ReserveCallFrame {
             phase,
             defer: self.call_alignment > i64::from(self.width),
         };
-        let Some(frame) =
-            self.frame.as_ref().filter(|frame| !pushed && !dynamic && frame.borrow().reserves_call_frame)
+        let Some(frame) = self.frame.as_ref().filter(|frame| !pushed && !dynamic && frame.borrow().reserves_call_frame)
         else {
             let mut out = lowering.transform(body)?;
             out.call_phase = phase;
