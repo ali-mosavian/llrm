@@ -626,19 +626,29 @@ pub fn of(
 ) -> Effects {
     let instruction = function.instruction(inst);
     match &instruction.opcode {
-        Opcode::Load { volatile: false, .. } => Effects { reads: true, writes: false },
-        Opcode::Store { volatile: false, .. } => Effects { reads: false, writes: true },
-        // Volatile, as LLVM has it: ordered with every other access.
-        Opcode::Load { .. } | Opcode::Store { .. } => Effects::ANY,
-        // `VAArgInst` reads the list and writes it back advanced.
-        Opcode::VaArg => Effects::ANY,
-        Opcode::Atomic(_) => atomic(&instruction.opcode).unwrap_or(Effects::ANY),
         Opcode::Call(info) | Opcode::Invoke(info) => {
             let callee = callee(context, function, inst).and_then(|one| callees.get(&one)).map(|one| one.effects);
             let at_site = stated(&info.attrs);
             let declared = callee.unwrap_or(Effects::ANY);
             Effects { reads: at_site.reads && declared.reads, writes: at_site.writes && declared.writes }
         }
+        other => operation(other),
+    }
+}
+
+/// What an instruction other than a call may do to memory
+/// (`mayReadFromMemory`, `mayWriteToMemory`): the one classifier of loads,
+/// stores and atomics. A call or invoke is [`of`]'s.
+pub fn operation(opcode: &Opcode) -> Effects {
+    match opcode {
+        Opcode::Load { volatile: false, .. } => Effects { reads: true, writes: false },
+        Opcode::Store { volatile: false, .. } => Effects { reads: false, writes: true },
+        // Volatile, as LLVM has it: ordered with every other access.
+        Opcode::Load { .. } | Opcode::Store { .. } => Effects::ANY,
+        // `VAArgInst` reads the list and writes it back advanced.
+        Opcode::VaArg => Effects::ANY,
+        Opcode::Atomic(_) => atomic(opcode).unwrap_or(Effects::ANY),
+        Opcode::Call(_) | Opcode::Invoke(_) => Effects::ANY,
         _ => Effects::NONE,
     }
 }

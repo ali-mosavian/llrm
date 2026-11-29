@@ -209,12 +209,5 @@ fn may_write(
     run: &Run,
     inst: InstId,
 ) -> bool {
-    match run.function.instruction(inst).opcode {
-        Opcode::Store { .. } => true,
-        Opcode::Load { volatile, .. } => volatile,
-        Opcode::Call(_) | Opcode::Invoke(_) | Opcode::Atomic(_) => {
-            llrm_mir::memory::of(run.context, run.callees, run.function, inst).writes
-        }
-        _ => false,
-    }
+    llrm_mir::memory::of(run.context, run.callees, run.function, inst).writes
 }
