@@ -38,13 +38,6 @@ ROOT = Path(__file__).resolve().parent.parent
 LIMIT = 20  # deleted lines allowed in files the PR's own commits did not touch
 BRANCH = os.environ.get("LAND_BRANCH", "release/next")  # the integration branch every PR targets and the runner lands on
 BASE = f"origin/{BRANCH}"
-
-
-
-def base_named(sha: str | None = None) -> str:
-    """`the base <sha9>`: what a batch is compared with, named in its lines. "which the head passes" read as the PR's own head (#11005, whose head was red while the base passed)."""
-    sha = sha or git("rev-parse", BASE).strip()
-    return f"the base {sha[:9]}"
 HEAD_FAILURES = Path.home() / "scratch/results/headfail"  # <sha>.json: the failing checks of the fast set on that head
 LANDED_LOG = Path(os.environ.get("LANDED_LOG", Path.home() / "scratch/coordwork/landed.log"))
 FIXES_RED = re.compile(r"(?im)^\s*fixes\s+(?:a\s+)?red\b")
@@ -1214,8 +1207,7 @@ def new_lib_failures(
     xpass = {name for name in failed if name.startswith("xpass ")}
     failed -= xpass
     warn_xpass(xpass)
-    # a skip refuses whatever the base does (parity_smoke.SKIPPED)
-    skipped = {name for name in failed if name.startswith("skipped ")}
+    skipped = {name for name in failed if never_excused(name)}
     failed -= skipped
     if not failed:
         return skipped
@@ -1326,7 +1318,7 @@ def new_scanner_failures(
     warn_xpass(failed)
     failed = {name for name in failed if not name.startswith("xpass ")}
     print(scanner_tests_line(targets, failed, git("rev-parse", "HEAD", cwd=root).strip()[:9]))
-    skipped = {name for name in failed if name.startswith("skipped ")}
+    skipped = {name for name in failed if never_excused(name)}
     failed -= skipped
     if not failed:
         return skipped
@@ -1665,9 +1657,8 @@ def refused_tests_line(
     unit llrm-cc::did-not-run, which the head passes" for a cargo feature error of the runner's own."""
     smoke = parity_smoke_module()
     broken = [name for name in new if name.endswith("did-not-run")]
-    skipped = [name for name in new if name.startswith("skipped ")]
-    real = [name for name in new if name not in broken and name not in skipped]
-    parts = [f"the gate skipped {name[len('skipped '):]}: {smoke.CAUSES.get(name, 'no cause recorded')} (a skip tests nothing)" for name in skipped]
+    real = [name for name in new if name not in broken and not never_excused(name)]
+    parts = skip_parts(new)
     for name in broken:
         what = f"the lib-test stage could not run {name[len('unit '):].split('::', 1)[0]}" if name.startswith("unit ") else "the integration stage could not run its targets"
         parts.append(f"{what}: {smoke.CAUSES.get(name, 'no cause recorded')} (instrument failure, not the batch's)")
@@ -2679,10 +2670,27 @@ def claims_fix(description: str) -> bool:
     return bool(FIXES_RED.search(description or ""))
 
 
+def base_named(sha: str | None = None) -> str:
+    """`the base <sha9>`: what a batch is compared with, named in its lines. "which the head passes" read as the PR's own head (#11005, whose head was red while the base passed)."""
+    sha = sha or git("rev-parse", BASE).strip()
+    return f"the base {sha[:9]}"
+
+
+def never_excused(name: str) -> bool:
+    """A failure no comparison with the base excuses: a skipped test (parity_smoke.SKIPPED) tested nothing, on the base too."""
+    return name.startswith("skipped ")
+
+
+def skip_parts(names) -> list[str]:
+    """The refusal text of each skipped test of `names`: the tool and the host (parity_smoke.CAUSES)."""
+    causes = parity_smoke_module().CAUSES
+    return [f"the gate skipped {name[len('skipped '):]}: {causes.get(name, 'no cause recorded')} (a skip tests nothing)" for name in sorted(names) if never_excused(name)]
+
+
 def new_names(head: set[str], merged: set[str]) -> list[str]:
-    """The failing names of `merged` that `head` does not fail. Names are per test or program (`ratchet:x::t`, `run p [-O2]`, `unit crate::t`), so a test that goes red inside a
-    step that was red already is new. A bare step name in `head` (a failure set cached before steps named their tests, or a step whose output names none) covers its own."""
-    return sorted(n for n in merged - head if not any(n.startswith((f"{h}::", f"{h} ")) for h in head))
+    """The failing names of `merged` that `head` does not fail, and every one `never_excused`. Names are per test or program (`ratchet:x::t`, `run p [-O2]`, `unit crate::t`), so a test that
+    goes red inside a step that was red already is new. A bare step name in `head` (a failure set cached before steps named their tests, or a step whose output names none) covers its own."""
+    return sorted(n for n in merged if never_excused(n) or (n not in head and not any(n.startswith((f"{h}::", f"{h} ")) for h in head)))
 
 
 def fixed_names(head: set[str], merged: set[str]) -> list[str]:
@@ -2696,7 +2704,8 @@ def subset_refusals(head: set[str], merged: set[str], fixes: bool, base: str | N
     named = base_named(base)
     shown = f"{named} fails {{{', '.join(sorted(head)) or '-'}}}, merged tree fails {{{', '.join(sorted(merged)) or '-'}}}"
     if new := new_names(head, merged):
-        return [f"the merged tree fails {', '.join(new)}, which {named} passes ({shown})"]
+        real = [name for name in new if not never_excused(name)]
+        return ["; ".join([*skip_parts(new), *([f"the merged tree fails {', '.join(real)}, which {named} passes ({shown})"] if real else [])])]
     if fixes and head and len(merged) >= len(head):
         return [f"the PR says it fixes a red but the merged tree fails as many checks as {named} ({shown})"]
     return []

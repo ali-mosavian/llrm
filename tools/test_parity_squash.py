@@ -2317,3 +2317,12 @@ def test_a_skipped_test_in_a_gate_run_is_a_refusal_naming_the_tool_and_the_host(
     line = ps.refused_tests_line(sorted(new), {})
     host = __import__("socket").gethostname()
     assert line.startswith("REFUSED: the gate skipped m68k_soft_fenv: LLRM_CLANG_M68K is missing") and f"(on {host})" in line, line
+
+
+def test_no_comparison_with_the_base_excuses_a_skip():
+    """The single-PR path compares failure sets with `subset_refusals`: a skip the base shared was dropped there, so a missing tool on the runner host passed every PR."""
+    smoke = ps.parity_smoke_module()
+    skipped = smoke.skipped_tests("skipped m68k_soft_fenv: LLRM_CLANG_M68K is missing: set LLRM_CLANG_M68K\n", host="tinytim")
+    assert skipped == {"skipped m68k_soft_fenv"}
+    why = ps.subset_refusals(set(skipped), set(skipped), fixes=False, base="8dd4c016282f")
+    assert len(why) == 1 and "the gate skipped m68k_soft_fenv: LLRM_CLANG_M68K is missing" in why[0] and "(on tinytim)" in why[0], why
