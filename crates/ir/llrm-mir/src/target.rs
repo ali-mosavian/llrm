@@ -238,18 +238,17 @@ pub struct Tuning {
     /// DEVIATE INL-O2 RATE (owner x86-m32, exit 2026-11-22): what a byte of
     /// growth is worth, in thousandths of a clock, to a speed caller's inline
     /// (`Tti::speed_inline_milliclocks_per_byte`; the pin has no such rule).
+    /// m32 keeps it for trials only (`speed_inline_rate_cuts_under_bar`).
     /// 0: the pin's threshold alone.
     pub speed_inline_milliclocks_per_byte: i64,
     /// `Tti::speed_inline_rate_at_o1`: whether that rate binds at -O1 too
     /// (false by default; m32's -O1 has its own rule, INL-O1).
     pub speed_inline_rate_at_o1: bool,
+    /// `Tti::speed_inline_rate_cuts_under_bar`.
+    pub speed_inline_rate_cuts_under_bar: bool,
     /// `Tti::callee_saved_clocks`: (scratch registers, preserved registers,
     /// clocks to save and restore one). None: not priced.
     pub callee_saved: Option<(i64, i64, i64)>,
-    /// `Tti::inline_hot_trial_frequency`.
-    pub inline_hot_trial_frequency: Option<i64>,
-    /// `Tti::inline_hot_trial_at_o3`.
-    pub inline_hot_trial_at_o3: bool,
     /// DEVIATE SD-DIVMAG (owner w12, exit 2026-12-22): a signed divide by a
     /// negative constant is the negation of the divide by its magnitude, so it
     /// shares the multiply-high of the remainder (`x % -c` is `x % c`); the
@@ -1002,8 +1001,7 @@ impl Tuning {
         speed_inline_milliclocks_per_byte: 0,
         sdiv_by_magnitude: false,
         speed_inline_rate_at_o1: false,
-        inline_hot_trial_frequency: None,
-        inline_hot_trial_at_o3: false,
+        speed_inline_rate_cuts_under_bar: true,
         callee_saved: None,
         call_sequence_fixed_clocks: 0,
         call_sequence_argument_clocks: 0,
@@ -1195,6 +1193,14 @@ pub trait Machine {
     /// clamped to it at pipeline entry, so the optimizer never assumes an
     /// alignment the frame does not give.
     fn kept_stack_align(&self) -> Option<u64> {
+        None
+    }
+
+    /// The ABI alignments a defined global is emitted at, as datalayout specs
+    /// laid over the module's own: the pin's backend emits a global by its own
+    /// datalayout (`getGVAlignment`: max(stated, ABI)), not the module's. None:
+    /// the module's.
+    fn emitted_global_alignments(&self) -> Option<&'static str> {
         None
     }
 

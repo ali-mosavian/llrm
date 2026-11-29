@@ -1320,6 +1320,8 @@ impl<T: Target> Made<'_, T> {
         }
         insn.symbol = symbol.then_some(true);
         insn.volatile = inst.side_effects;
+        insn.declared_load = inst.may_load;
+        insn.declared_store = inst.may_store;
         if T::lowers_lanes()
             && let Some((operand, offset, bytes)) = T::read_lanes(inst)
             && let Some(Operand::Use(Reg::Virt(from))) = inst.operands.get(operand)

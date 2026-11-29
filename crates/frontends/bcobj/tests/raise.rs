@@ -36,6 +36,7 @@ fn cell(
                 constant: false,
                 initializer: Some(initializer),
                 align: None,
+                align_if_free: None,
             },
             Linkage::Internal,
         )
@@ -60,6 +61,7 @@ fn stub_runtime(module: &mut Module) {
                 constant: false,
                 initializer: Some(zero),
                 align: None,
+                align_if_free: None,
             },
             Linkage::Internal,
         )

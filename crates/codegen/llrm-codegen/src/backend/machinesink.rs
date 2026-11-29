@@ -172,12 +172,10 @@ fn safe_to_move(
     saw_store: &mut bool,
 ) -> bool {
     let Some(what) = &one.what else { return false };
-    let writes_memory = what.dests.iter().any(|place| matches!(place, Loc::Mem(_))) || one.declares_store();
-    // `lea` names a cell and reads none: the pin's LEA32r is not `mayLoad`.
-    // Counted as a load it stayed above every branch (x_collatz: `lea
+    // `lea` counted as a load stayed above every branch (x_collatz: `lea
     // edi,[ecx+ecx*2]` run on each trip, the pin's sunk into the odd arm).
-    let reads_memory = what.op != Operation::Address && what.sources.iter().any(|place| matches!(place, Loc::Mem(_)));
-    let effects = writes_memory
+    let reads_memory = one.may_load();
+    let effects = one.may_store()
         || one.volatile()
         || one.call.is_some()
         || matches!(
@@ -243,8 +241,7 @@ pub(crate) fn may_store(one: &Insn) -> bool {
     let Some(what) = &one.what else { return true };
     one.volatile()
         || one.call.is_some()
-        || what.dests.iter().any(|place| matches!(place, Loc::Mem(_)))
-        || one.declares_store()
+        || one.may_store()
         || matches!(
             what.op,
             Operation::Call | Operation::Barrier | Operation::Escape | Operation::Fill | Operation::Copy
@@ -1175,8 +1172,7 @@ impl Sinker {
         // A successor with other predecessors: sink along the edge, or break
         // it.
         if self.cfg.preds[sink_to].len() > 1 {
-            let loads =
-                one.what.as_ref().is_some_and(|what| what.sources.iter().any(|place| matches!(place, Loc::Mem(_))));
+            let loads = one.may_load() || one.names_a_cell();
             let enters_cycle = self.cycle[sink_to].is_some_and(|header| self.irreducible[header] || header == sink_to);
             // A load goes along a critical edge only past no store.
             let store_between = loads && self.has_store_between(block, sink_to, &one);
@@ -1398,6 +1394,29 @@ mod tests {
     ) -> Arc<Insn> {
         let what = Semantics { name: Some(name.into()), dests, sources, ..Semantics::new(op) };
         Arc::new(Insn::new(at, Some((at, at)), Some(what), defines, uses))
+    }
+
+    /// A store the target declares but no operand names (m68k's `move.l d0,
+    /// (a0)+` defines only `a0`) was no store to `isSafeToMove`: it moved, and
+    /// a load after it moved above it. Declared, it stays and keeps loads.
+    #[test]
+    fn test_a_declared_store_stays_and_keeps_loads_behind_it() {
+        let store = |declared| {
+            let one =
+                insn(0, Operation::Binary, "store+", vec![held(20)], vec![held(2), held(1)], vec![20], vec![2, 1]);
+            Insn { declared_store: declared, ..(*one).clone() }
+        };
+        let load = |declared| {
+            let one = insn(1, Operation::Binary, "load", vec![held(10)], vec![held(3)], vec![10], vec![3]);
+            Insn { declared_load: declared, ..(*one).clone() }
+        };
+        let walk = |declared| {
+            let mut saw_store = false;
+            let moves = (safe_to_move(&store(declared), false, &mut saw_store), saw_store);
+            (moves, safe_to_move(&load(declared), false, &mut saw_store))
+        };
+        assert_eq!(walk(false), ((true, false), true), "the premise: undeclared, both move");
+        assert_eq!(walk(true), ((false, true), false));
     }
 
     /// `if (n == 0)` on a long in a register pair tests `or v9, v2` and

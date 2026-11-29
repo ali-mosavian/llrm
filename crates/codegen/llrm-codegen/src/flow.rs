@@ -221,7 +221,7 @@ pub fn machine_with<'a>(
         // On SSA, ahead of the cmov conversion and EarlyMachineLICM (the pin's
         // addILPOpts): a chain of one integer operation rebuilt so its late
         // operand joins last.
-        Box::new(crate::backend::combiner::MachineCombiner),
+        Box::new(crate::backend::combiner::MachineCombiner { cpu: target }),
         // On SSA, right after it (the pin's addILPOpts): a conditional move of
         // a load, or one that waits on its condition in a loop, is a branch.
         Box::new(crate::backend::cmovconversion::CmovConversion { cpu: target }),

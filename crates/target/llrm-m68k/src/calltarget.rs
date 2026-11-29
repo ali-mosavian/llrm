@@ -16,6 +16,12 @@
 //! 2026-12-05, the shared flow prices a call target as a register candidate
 //! (convergence step 5) or this stays as the m68k value.
 //!
+//! Row M68K-CALLREG (owner m68k, exit 2026-12-06): a value the allocation
+//! keeps in a callee-saved address register across a call takes one a target
+//! would have. memory_expansion -O1 68000: after #11004 `bad` is read again
+//! after `jsr report` with `&bad` in %a2 (the pin's shape too), so ref_move's
+//! 62 calls stay `jsr name`, +244 B. The pin holds no call targets.
+//!
 //! The price is static (each instruction once, as [`crate::callpush`] prices a
 //! sequence): a call in a loop gains more than it counts.
 //!

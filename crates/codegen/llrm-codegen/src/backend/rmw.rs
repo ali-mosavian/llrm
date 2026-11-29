@@ -506,7 +506,7 @@ fn _pure(one: &Insn) -> bool {
     // The replacement moves its selected memory read to the original store;
     // integer-only mask preparation is the deliberately narrow safe region.
     let what = one.what.as_ref().expect("checked");
-    !what.dests.iter().chain(&what.sources).any(|operand| matches!(operand, Loc::Mem(_)))
+    !what.has_a_cell()
 }
 
 #[cfg(test)]

@@ -2,6 +2,7 @@ target datalayout = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16
 
 declare i32 @llvm.bswap.i32(i32)
 declare i32 @llvm.bitreverse.i32(i32)
+declare i64 @llvm.bswap.i64(i64)
 
 define i32 @bs(i32 %x) {
   %r = call i32 @llvm.bswap.i32(i32 %x)
@@ -19,6 +20,12 @@ define i32 @bs_high(i32 %x) {
   %r = call i32 @llvm.bswap.i32(i32 %x)
   %m = and i32 %r, -16777216
   ret i32 %m
+}
+
+; two registers: each half swapped, the halves exchanged (type legalization's expansion)
+define i64 @bs64(i64 %x) {
+  %r = call i64 @llvm.bswap.i64(i64 %x)
+  ret i64 %r
 }
 
 define i32 @rev(i32 %x) {

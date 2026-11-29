@@ -312,7 +312,8 @@ pub struct Candidate {
     pub self_calls: Option<f64>,
     /// How many calls of itself the body has.
     pub self_sites: usize,
-    /// Tried because the pin's threshold alone refused a hot site (INL-HOT).
+    /// Tried because a size build's threshold alone refused a hot site
+    /// (INL-SPEED-OS).
     pub hot: bool,
 }
 

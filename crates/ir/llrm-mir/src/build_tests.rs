@@ -43,6 +43,7 @@ fn a_built_module_is_the_one_its_text_describes() {
                 constant: false,
                 initializer: Some(zero),
                 align: None,
+                align_if_free: None,
             },
             Linkage::Internal,
         )

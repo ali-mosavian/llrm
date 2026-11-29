@@ -434,6 +434,13 @@ pub(super) fn to(inst: &Inst) -> Option<Semantics> {
             vec![f(*rn, *size)],
             None,
         ),
+        Inst::FpToLane { signed, size, rd, rn } => semantics(
+            Operation::Unary,
+            format!("FCVTZ{}v1i{}", if *signed { 'S' } else { 'U' }, if *size == FpSize::D { 64 } else { 32 }),
+            vec![f(*rd, *size)],
+            vec![f(*rn, *size)],
+            None,
+        ),
         Inst::FpToFp { to, from, rd, rn } => semantics(
             Operation::Unary,
             format!("FCVT{}{}r", size_letter(*to), size_letter(*from)),
@@ -1022,6 +1029,15 @@ pub(super) fn back(what: &Semantics) -> Option<Inst> {
             let size = if name.ends_with("64") { FpSize::D } else { FpSize::S };
             return Some(Inst::FpLaneToFp {
                 signed: name.starts_with('S'),
+                size,
+                rd: vreg_of(dest?),
+                rn: vreg_of(&s[0]),
+            });
+        }
+        "FCVTZSv1i32" | "FCVTZUv1i32" | "FCVTZSv1i64" | "FCVTZUv1i64" => {
+            let size = if name.ends_with("64") { FpSize::D } else { FpSize::S };
+            return Some(Inst::FpToLane {
+                signed: name.starts_with("FCVTZS"),
                 size,
                 rd: vreg_of(dest?),
                 rn: vreg_of(&s[0]),

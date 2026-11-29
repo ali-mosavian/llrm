@@ -245,6 +245,9 @@ pub struct InlineParams {
     /// refuses and the own bar would inline is `blocked`, for the priced
     /// trial to decide. No pin counterpart. None: no bar was cut.
     pub cut_from: Option<i64>,
+    /// The bar is the pin's for the level: the target's tuning table states
+    /// none (`Tti::inline_threshold_at_level`, `inline_threshold_override`).
+    pub pins_bar: bool,
     /// Which target's answers `getInstructionCost` and its kin give (D2).
     pub tti: Tti,
 }
@@ -282,6 +285,7 @@ impl InlineParams {
             last_call_in_cold_site: false,
             last_call_when_growth_barred: false,
             cut_from: None,
+            pins_bar: true,
             tti: Tti::Generic,
         }
     }
@@ -362,8 +366,8 @@ pub enum InlineCost {
         /// Refused by the target's -Os bound alone (D11): the pin's threshold
         /// would have allowed it.
         blocked: bool,
-        /// Refused by the pin's threshold alone at a site hot enough to try
-        /// (INL-HOT): the walk inlines it where the rate pays.
+        /// Refused by a size build's threshold alone at a site hot enough to
+        /// try (INL-SPEED-OS): the walk inlines it where the clocks pay.
         hot: bool,
     },
 }
@@ -2861,7 +2865,14 @@ impl<'a> Analyzer<'a> {
         };
         let grows =
             self.grows_more_than_it_saves_at(rate, tti.inline_o1_unit_bytes_milli(), tti.inline_o1_weighs_entry());
-        if !grows
+        // Under the pin's own bar its verdict stands where the target says so;
+        // under a bar of the target's, and in the no-growth trial variant, the
+        // rate still refuses.
+        let cuts = rate == trial::NO_GROW_RATE
+            || self.params.o1_bound
+            || !self.params.pins_bar
+            || tti.inline_policy().rate_cuts_under_bar;
+        if (!grows || !cuts)
             && rate > 0
             && !self.params.o1_bound
             && trial::speed_unroll().is_none()
@@ -2870,7 +2881,7 @@ impl<'a> Analyzer<'a> {
         {
             trial::note_speed_inline();
         }
-        grows
+        grows && cuts
     }
 
     /// Whether the inline may add bytes the estimate cannot see: it prices the
@@ -3235,21 +3246,14 @@ pub fn inline_cost(
             hot: !analyzer.blocked_by_bound
                 && !cut_refused
                 && analyzer.verdict_is_over_threshold()
-                && (!params.o1_bound || site.caller_size != CallerSize::Speed)
+                // At a size build the hot loop INL-SPEED-OS keeps
+                // (switch_peeled_table -Os: `pick` over the -Os threshold,
+                // 29429 T inlined at -O1 against 88421 T called); a speed
+                // caller keeps the pin's verdict.
+                && site.caller_size != CallerSize::Speed
                 && site
                     .tti
-                    .and_then(|tti| {
-                        // a speed caller's INL-HOT trial, or at a size build
-                        // the hot loop INL-SPEED-OS
-                        // keeps (switch_peeled_table -Os:
-                        // `pick` over the -Os threshold, 29429 T inlined at -O1
-                        // against 88421 T called)
-                        if site.caller_size == CallerSize::Speed {
-                            tti.inline_hot_trial_frequency()
-                        } else {
-                            tti.inline_hot_trial_at_size().then(|| tti.inline_trial_speed_at_size()).flatten()
-                        }
-                    })
+                    .and_then(|tti| tti.inline_hot_trial_at_size().then(|| tti.inline_trial_speed_at_size()).flatten())
                     .is_some_and(|least| site.relative_frequency.is_some_and(|ratio| ratio >= least as f64)),
         };
     }
@@ -3914,8 +3918,8 @@ pub fn sites_with_trials(
             decided.push((inst, decision.callee, decision.cost.clone()));
         }
         let blocked = matches!(decision.cost, InlineCost::Cost { blocked: true, .. });
-        // INL-HOT: a caller that goes with its one call is inlined where its
-        // arguments are known, and that site decides
+        // A hot site's caller that goes with its one call is inlined where
+        // its arguments are known, and that site decides
         // (x_spill_store_order -O2: `pack_ref` into `run_main` first: +40%
         // clk).
         let leaving = local_linkage(module.global(caller_id).linkage)

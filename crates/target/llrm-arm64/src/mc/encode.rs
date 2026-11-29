@@ -706,12 +706,17 @@ pub fn encode(inst: &Inst) -> Result<Encoded, Error> {
             Fill::MaskD(imm8) => 0x2F00_E400 | u32::from(imm8 >> 5) << 16 | u32::from(imm8 & 31) << 5 | vreg(*rd)?,
         },
         Inst::FpMoveImm { size, rd, imm8 } => 0x1E20_1000 | size.field() << 22 | u32::from(*imm8) << 13 | vreg(*rd)?,
-        Inst::FpLaneToFp { signed, size, rd, rn } => {
-            let base = if *signed { 0x5E21_D800 } else { 0x7E21_D800 };
+        Inst::FpLaneToFp { signed, size, rd, rn } | Inst::FpToLane { signed, size, rd, rn } => {
+            let base = match (inst, signed) {
+                (Inst::FpLaneToFp { .. }, true) => 0x5E21_D800,
+                (Inst::FpLaneToFp { .. }, false) => 0x7E21_D800,
+                (_, true) => 0x5EA1_B800,
+                (_, false) => 0x7EA1_B800,
+            };
             let double = match size {
                 FpSize::S => 0,
                 FpSize::D => 1,
-                FpSize::H => return error("an integer lane converted to a half"),
+                FpSize::H => return error("a half converted in an integer lane"),
             };
             base | double << 22 | vreg(*rn)? << 5 | vreg(*rd)?
         }

@@ -10,6 +10,7 @@ mod far_tail_call;
 mod fp0_return;
 mod frame_reach_error;
 mod index_far_displacement;
+mod libm_intrinsics;
 mod stack_coloring;
 mod stacksave_vla_loop;
 #[path = "../support/mod.rs"]
@@ -201,6 +202,7 @@ mod live_out_info;
 mod llc_flags;
 mod llc_stdout;
 mod llc_uses_the_slab;
+mod load_across_store;
 mod logic_merge;
 mod loop_carried_join;
 mod loop_post_inc;

@@ -1240,6 +1240,10 @@ impl Tti for X86 {
         self.tuning.speed_inline_rate_at_o1
     }
 
+    fn speed_inline_rate_cuts_under_bar(&self) -> bool {
+        self.tuning.speed_inline_rate_cuts_under_bar
+    }
+
     fn rotation_of_exiting_latch_when_guard_folds(&self) -> bool {
         self.tuning.rotate_exiting_latch_when_guard_folds
     }
@@ -1267,14 +1271,6 @@ impl Tti for X86 {
         self.tuning.callee_saved.map_or(0, |(scratch, preserved, clocks)| {
             (i64::try_from(peak).unwrap_or(i64::MAX) - scratch).clamp(0, preserved) * clocks
         })
-    }
-
-    fn inline_hot_trial_at_o3(&self) -> bool {
-        self.tuning.inline_hot_trial_at_o3
-    }
-
-    fn inline_hot_trial_frequency(&self) -> Option<i64> {
-        self.tuning.inline_hot_trial_frequency
     }
 
     fn speed_inline_milliclocks_per_byte(&self) -> i64 {

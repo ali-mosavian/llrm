@@ -591,3 +591,21 @@ b0:
     let mut aaqi = AAQueryInfo::default();
     let _ = aa.get_mod_ref_info(call, Some(&at), &mut aaqi);
 }
+
+/// A function whose one access was a release store had `NoModRef`: atomics
+/// were skipped, so a caller could keep a load of any global across it.
+#[test]
+fn an_ordered_atomic_store_reads_and_writes() {
+    let (module, result) = found(
+        "@g = internal global i16 0
+
+define void @set() {
+b0:
+  store atomic i16 1, ptr @g release, align 2
+  ret void
+}
+",
+    );
+    let set = module.named("set").unwrap();
+    assert_eq!(result.function_info(set).unwrap().mod_ref(), ModRefInfo::ModRef);
+}

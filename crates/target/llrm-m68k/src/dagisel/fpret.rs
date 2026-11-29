@@ -114,7 +114,35 @@ pub fn expansion(name: &str) -> Option<&'static [&'static str]> {
     }
 }
 
+/// The one instruction that pushes a [`FROM_FP0`] pseudo's result as the
+/// pushes of its registers would (`%d0`, the high word, at the lower address),
+/// and the bytes it pushes: a result that is only an outgoing argument skips
+/// the registers ([`crate::callpush`]).
+pub fn push_form(name: &str) -> Option<(&'static str, i64)> {
+    match name {
+        "FP0_TO_D32" => Some((FMOVE_FP0_PUSH32, 4)),
+        "FP0_TO_D64" => Some((FMOVE_FP0_PUSH, 8)),
+        _ => None,
+    }
+}
+
+/// The clocks of an `fmove` row on a CPU whose FPU's tables are not
+/// transcribed; none on the 68020 and 68030, which [`crate::timing`] prices
+/// from the 68881's and 68882's.
+///
+/// Row M68K-FPU-UNPRICED (owner m68k, exit 2026-12-20): the 68040's and
+/// 68060's `fmove`s price 0, so a register and a push destination tie.
+pub fn clocks(
+    cpu: super::hooks::Cpu,
+    opcode: &str,
+) -> Option<u32> {
+    use super::hooks::Cpu;
+    let unpriced = matches!(cpu, Cpu::M68040 | Cpu::M68060);
+    (unpriced && ROWS.iter().any(|row| row.0 == opcode && row.0.starts_with("FMOVE"))).then_some(0)
+}
+
 const FMOVE_FP0_PUSH: &str = "FMOVE64_fp0_push";
+const FMOVE_FP0_PUSH32: &str = "FMOVE32_fp0_push";
 const FMOVE_POP_FP0: &str = "FMOVE64_pop_fp0";
 const FMOVE_FP0_D0: &str = "FMOVE32_fp0_d0";
 const FMOVE_D0_FP0: &str = "FMOVE32_d0_fp0";
@@ -126,8 +154,9 @@ const POP_D1: &str = "MOVE32_pop_d1";
 /// Each instruction: its text, its words as written (first word high), and its
 /// width (the 68881's general form: `F200` with the effective address, then
 /// the command word).
-static ROWS: [(&str, &str, u32, u16); 8] = [
+static ROWS: [(&str, &str, u32, u16); 9] = [
     (FMOVE_FP0_PUSH, "fmove.d\t%fp0, -(%sp)", 0xF227_7400, 32),
+    (FMOVE_FP0_PUSH32, "fmove.s\t%fp0, -(%sp)", 0xF227_6400, 32),
     (FMOVE_POP_FP0, "fmove.d\t(%sp)+, %fp0", 0xF21F_5400, 32),
     (FMOVE_FP0_D0, "fmove.s\t%fp0, %d0", 0xF200_6400, 32),
     (FMOVE_D0_FP0, "fmove.s\t%d0, %fp0", 0xF200_4400, 32),
@@ -158,4 +187,31 @@ pub fn fpret_asm(name: &str) -> Option<&'static (&'static str, &'static str, &'s
 pub fn fpret_encoding(name: &str) -> Option<(u16, &'static [Piece])> {
     let at = ROWS.iter().position(|row| row.0 == name)?;
     Some((ROWS[at].3, &PIECES[at][..]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::hooks::Cpu;
+    use super::*;
+
+    /// The rows are priced from the 68881's and 68882's tables: at 0 a push of
+    /// a single tied the move to `%d0` (78 clocks on a 68881) and won every
+    /// choice.
+    #[test]
+    fn fmove_rows_are_priced_from_the_coprocessor_tables() {
+        let price = |cpu, opcode| {
+            crate::instprice::clocks_of(cpu, &crate::mc::Inst { opcode, operands: vec![] }, 4).expect("priced")
+        };
+        let rows = [
+            (FMOVE_FP0_PUSH, 92, 50),
+            (FMOVE_FP0_PUSH32, 86, 44),
+            (FMOVE_POP_FP0, 64, 46),
+            (FMOVE_FP0_D0, 78, 36),
+            (FMOVE_D0_FP0, 47, 29),
+        ];
+        for (opcode, m68881, m68882) in rows {
+            assert_eq!(price(Cpu::M68020, opcode), m68881, "68020 + 68881 {opcode}");
+            assert_eq!(price(Cpu::M68030, opcode), m68882, "68030 + 68882 {opcode}");
+        }
+    }
 }
