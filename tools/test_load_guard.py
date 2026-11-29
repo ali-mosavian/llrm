@@ -833,3 +833,40 @@ class Drain(Env, unittest.TestCase):
         for job in jobs:
             job.wait(timeout=15)
         self.assertEqual(open(log).read().split(), ["3", "1", "2"])  # by age, not tier
+
+
+class OwnGroupsOnly(Env, unittest.TestCase):
+    def test_a_guard_stops_no_group_it_did_not_create(self):
+        """Three jobs sat stopped 12-20 days with their guard and watchdog: the guard read its child's group before the child's `setsid` ran, got the caller's own
+        group, and STOPped it, itself included. A guard run inside a caller's group leaves the caller and itself running, and stops the child's group once it has one."""
+        bindir = os.path.join(self.dir.name, "bin")
+        os.mkdir(bindir)
+        slow = os.path.join(bindir, "setsid")
+        open(slow, "w").write('#!/bin/bash\nsleep 1.5\nexec /usr/bin/setsid "$@"\n')
+        os.chmod(slow, 0o755)
+        env = {**hermetic(), "PATH": f"{bindir}:{os.environ['PATH']}", "LG_LOAD_FILE": self.load, "LG_POLL": "0.1", "LG_SLOT_DIR": self.slots, "LG_MEMINFO": self.meminfo, **PROFILE}
+        caller = subprocess.Popen(["bash", "-c", f'"{GUARD}" bash -c "while :; do echo x >> {self.count}; sleep 0.05; done" & wait'], env=env, start_new_session=True, stderr=subprocess.DEVNULL)
+        records = os.path.join(self.slots, "jobs")
+        try:
+            def spawned():
+                for name in os.listdir(records) if os.path.isdir(records) else []:
+                    fields = open(os.path.join(records, name)).read().split()
+                    if len(fields) > 1 and fields[1] != "0":
+                        return int(name), int(fields[1])
+                return None
+            self.assertTrue(until(lambda: spawned() is not None))
+            guard, child = spawned()
+            self.set_load(30.0, 30.0)
+            time.sleep(1.0)  # the child is still in the caller's group: a stop now must not reach the caller
+            self.assertNotEqual(state(caller.pid), "T", "the caller's group was stopped")
+            self.assertNotEqual(state(guard), "T", "the guard stopped itself")
+            self.assertTrue(until(lambda: os.path.exists(self.count) and state(child) == "T"), f"the child's own group is not stopped: {state(child)}")
+            self.assertNotEqual(state(guard), "T")
+        finally:
+            for group in {caller.pid, *([spawned()[1]] if spawned() else [])}:
+                for sig in (signal.SIGCONT, signal.SIGKILL):
+                    try:
+                        os.killpg(group, sig)
+                    except OSError:
+                        pass
+            caller.wait(timeout=5)

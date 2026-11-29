@@ -155,11 +155,14 @@ admit || exit $?
 [ -z "${LG_TEST_SPAWN_PAUSE:-}" ] || sleep "$LG_TEST_SPAWN_PAUSE"
 
 # ---- the process tree ------------------------------------------------------
-tree_pgids() {  # tree_pgids ROOT: the process group of ROOT and of every descendant
+tree_pgids() {  # tree_pgids ROOT: the process groups of ROOT and its descendants that one of them leads
+  # Only a group this job created: a child not yet through its `setsid` is still in the guard's group, and STOPping that stopped the caller, the guard
+  # and its watchdog for 12-20 days. A group whose leader is no descendant (the caller's, a pipe's parent shell) is never listed.
   ps -eo pid=,ppid=,pgid= | awk -v root="$1" '
     { ppid[$1] = $2; pg[$1] = $3 }
-    END { seen[root] = 1; n = 1; queue[1] = root; out[pg[root]] = 1
-          for (i = 1; i <= n; i++) for (p in ppid) if (ppid[p] == queue[i] && !(p in seen)) { seen[p] = 1; queue[++n] = p; out[pg[p]] = 1 }
+    END { seen[root] = 1; n = 1; queue[1] = root
+          for (i = 1; i <= n; i++) for (p in ppid) if (ppid[p] == queue[i] && !(p in seen)) { seen[p] = 1; queue[++n] = p }
+          for (p in seen) if (pg[p] in seen) out[pg[p]] = 1
           for (g in out) print g }'
 }
 state=$(mktemp)
@@ -184,7 +187,9 @@ setsid bash -c 'while kill -0 "$1" 2>/dev/null; do sleep 1; done; for g in $(cat
 while kill -0 "$child" 2>/dev/null; do
   read -r l1 l5 _ < "$file"
   if [ $stopped = 0 ] && { above "$l5" "$stop5" || above "$l1" "$stop1"; }; then
-    stop_tree; stopped=1; log "stop groups $(tr '\n' ' ' < "$state")(1m $l1, 5m $l5)"
+    stop_tree
+    if [ -s "$state" ]; then stopped=1; log "stop groups $(tr '\n' ' ' < "$state")(1m $l1, 5m $l5)"
+    else log "not stopping: job $child leads no group of its own yet (1m $l1, 5m $l5)"; fi
   elif [ $stopped = 1 ] && { above "$resume5" "$l5" || above "$resume1" "$l1"; }; then
     resume_tree; stopped=0; log "resume groups $(tr '\n' ' ' < "$state")(1m $l1, 5m $l5)"
   fi
