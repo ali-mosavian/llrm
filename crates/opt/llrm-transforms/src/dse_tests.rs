@@ -729,6 +729,28 @@ fn test_an_unknown_pointer_does_not_observe_a_private_cell() {
     assert!(!after.contains("store"), "{after}");
 }
 
+/// `isOverwrite` of a call's write, `MemoryLocation::getAfter`: its size is
+/// not known, so no later store completes it. The write was 1 byte at the
+/// pointer, a 4-byte store there "completed" it and the call went: the QB
+/// runtime's `planar_line` lost `line_terms`, and every LINE on the flat target
+/// drew nothing (`tests/qbflat/paint_queue.bas` printed ` 4  4` for ` 4  15`).
+#[test]
+fn a_call_writing_its_argument_is_not_overwritten_by_a_store_at_the_pointer() {
+    let after = ran("declare void @fill(ptr writeonly) nounwind willreturn memory(argmem: readwrite)
+declare void @sink(ptr)
+
+define void @f(ptr %d) {
+b0:
+  %line = alloca [4 x ptr], align 4
+  call void @fill(ptr %line)
+  store ptr %d, ptr %line, align 4
+  call void @sink(ptr %line)
+  ret void
+}
+");
+    assert_eq!(after.matches("call void @fill(").count(), 1, "{after}");
+}
+
 /// `getLocForWrite`/`isRemovable` of a call: `six` kept `call @w(%m)` (+120 B
 /// in tests/run/c/over_aligned_local_after_even_pushes.c on wasm32) though `@w`
 /// only writes its argument, comes back, and `%m` is dead after `lifetime.end`.
