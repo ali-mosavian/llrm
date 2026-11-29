@@ -1,0 +1,71 @@
+From db3e292d64c03d9bafb37921e3b7ee81589ad68a Mon Sep 17 00:00:00 2001
+From: llrm <llrm@localhost>
+Date: Sat, 28 Nov 2026 11:45:44 +0100
+Subject: [PATCH] Linux/m68k aligns every type to 2 bytes, as gcc does
+
+---
+ clang/lib/Basic/Targets/M68k.cpp       |  4 ++++
+ clang/lib/Basic/Targets/M68k.h         |  4 ++++
+ clang/test/Sema/m68k-linux-alignment.c | 22 ++++++++++++++++++++++
+ 3 files changed, 30 insertions(+)
+ create mode 100644 clang/test/Sema/m68k-linux-alignment.c
+
+diff --git a/clang/lib/Basic/Targets/M68k.cpp b/clang/lib/Basic/Targets/M68k.cpp
+index 87da5849f35f..cc78eb8e989f 100644
+--- a/clang/lib/Basic/Targets/M68k.cpp
++++ b/clang/lib/Basic/Targets/M68k.cpp
+@@ -47,7 +47,11 @@ M68kTargetInfo::M68kTargetInfo(const llvm::Triple &Triple,
+   if (getTriple().isOSNetBSD()) {
+     IntAlign = LongAlign = PointerAlign = 32;
+   } else {
++    // gcc's Linux/m68k ABI caps every type at 2 bytes (m68k.h: BIGGEST_ALIGNMENT
++    // is 16 bits without -malign-int), the default for aligned too.
+     IntAlign = LongAlign = PointerAlign = 16;
++    FloatAlign = LongLongAlign = DoubleAlign = LongDoubleAlign = 16;
++    SuitableAlign = DefaultAlignForAttributeAligned = 16;
+   }
+ }
+ 
+diff --git a/clang/lib/Basic/Targets/M68k.h b/clang/lib/Basic/Targets/M68k.h
+index 98add6a6221d..416fe0cf377d 100644
+--- a/clang/lib/Basic/Targets/M68k.h
++++ b/clang/lib/Basic/Targets/M68k.h
+@@ -55,6 +55,10 @@ public:
+   std::string_view getClobbers() const override;
+   BuiltinVaListKind getBuiltinVaListKind() const override;
+   bool setCPU(StringRef Name) override;
++  // gcc gives a global or local double its 2-byte ABI alignment, not 8.
++  bool allowsLargerPreferedTypeAlignment() const override {
++    return getTriple().isOSNetBSD();
++  }
+   CallingConvCheckResult checkCallingConvention(CallingConv CC) const override;
+ 
+   std::pair<unsigned, unsigned> hardwareInterferenceSizes() const override {
+diff --git a/clang/test/Sema/m68k-linux-alignment.c b/clang/test/Sema/m68k-linux-alignment.c
+new file mode 100644
+index 000000000000..09ab442afe02
+--- /dev/null
++++ b/clang/test/Sema/m68k-linux-alignment.c
+@@ -0,0 +1,22 @@
++// RUN: %clang_cc1 -triple m68k-unknown-linux-gnu -fsyntax-only -verify %s
++// expected-no-diagnostics
++
++// The numbers are m68k-linux-gnu-gcc 15's.
++#include <stddef.h>
++struct ll { char c; long long v; };
++struct dd { char c; double v; };
++struct ff { char c; float v; };
++struct a4 { char c; int __attribute__((aligned(4))) v; };
++struct as4 { char c; _Alignas(4) short v; };
++struct nest { char c; struct a4 in; };
++struct bare { char c; int __attribute__((aligned)) v; };
++double g;
++_Static_assert(sizeof(struct ll) == 10 && offsetof(struct ll, v) == 2, "");
++_Static_assert(sizeof(struct dd) == 10 && offsetof(struct dd, v) == 2, "");
++_Static_assert(sizeof(struct ff) == 6 && offsetof(struct ff, v) == 2 && _Alignof(_Complex float) == 2, "");
++_Static_assert(sizeof(struct a4) == 8 && offsetof(struct a4, v) == 4, "");
++_Static_assert(sizeof(struct as4) == 8 && offsetof(struct as4, v) == 4, "");
++_Static_assert(sizeof(struct nest) == 12 && offsetof(struct nest, in) == 4, "");
++_Static_assert(sizeof(struct bare) == 6 && offsetof(struct bare, v) == 2, "");
++_Static_assert(__alignof__(double) == 2 && __alignof__(long long) == 2 && __alignof__(g) == 2, "");
++_Static_assert(__BIGGEST_ALIGNMENT__ == 2 && _Alignof(max_align_t) == 2, "");

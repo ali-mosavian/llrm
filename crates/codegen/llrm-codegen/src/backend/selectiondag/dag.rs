@@ -2003,6 +2003,14 @@ impl SelectionDAG {
         node
     }
 
+    /// `MEMBARRIER`: only a chain, selected to the zero-byte `MEMBARRIER`.
+    pub fn get_membarrier(
+        &mut self,
+        chain: SDValue,
+    ) -> SDValue {
+        self.intern(ISD::Membarrier, &[EVT::OTHER], &[chain], SDNodeFlags::default(), NodeData::None)
+    }
+
     /// `ATOMIC_FENCE`: only a chain. The ordering (LLVM's numbering) and the
     /// scope are target constants, as `SelectionDAGBuilder::visitFence`
     /// builds them.

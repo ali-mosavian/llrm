@@ -213,6 +213,16 @@ pub fn keep_saves_inline(name: &str) {
     INLINE_SAVES.with(|set| set.borrow_mut().insert(name.to_owned()));
 }
 
+/// The functions [`keep_saves_inline`] named so far.
+pub fn inline_saves() -> llrm_support::hash::HashSet<String> {
+    INLINE_SAVES.with(|set| set.borrow().clone())
+}
+
+/// The choices [`keep_saves_inline`] made, as [`inline_saves`] read them.
+pub fn set_inline_saves(saves: llrm_support::hash::HashSet<String>) {
+    INLINE_SAVES.with(|set| *set.borrow_mut() = saves);
+}
+
 /// Forget the choices [`keep_saves_inline`] made (a new module).
 pub fn forget_inline_saves() {
     INLINE_SAVES.with(|set| set.borrow_mut().clear());
@@ -3488,6 +3498,14 @@ pub fn build_with_places(
                 ret.barrier = true;
                 b.push(ret);
             }
+            // an empty inline-asm block: no bytes, but no pass moves a memory
+            // access across it
+            crate::select::MEMBARRIER => b.push(Inst {
+                may_load: true,
+                may_store: true,
+                side_effects: true,
+                ..Inst::new(Kind::Op("MEMBARRIER"), Vec::new())
+            }),
             other => return Err(Unsupported(format!("opcode {other}"))),
         }
         b.flush_packs();
@@ -5518,6 +5536,8 @@ fn emit_with<const STACK: bool>(
                         }
                     }
                 }
+                // an empty inline-asm block: no bytes
+                (Kind::Op("MEMBARRIER"), _) => {}
                 (other, _) => return Err(format!("{other:?} has no expansion")),
             }
         }

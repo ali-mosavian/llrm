@@ -38,7 +38,28 @@ fn routine_code(routine: &str) -> &'static str {
 
 /// Bytes the runtime label `routine` adds to an image: its own code, up to the
 /// next label.
+static ROUTINE_PRICINGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many times a runtime label was priced from the text (not remembered):
+/// what a test counts instead of seconds.
+pub fn routine_pricings() -> usize {
+    ROUTINE_PRICINGS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn label_bytes(routine: &str) -> u32 {
+    // the runtime text is fixed: each label is priced once a process
+    static PRICED: std::sync::Mutex<std::collections::BTreeMap<String, u32>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
+    if let Some(&bytes) = PRICED.lock().unwrap().get(routine) {
+        return bytes;
+    }
+    ROUTINE_PRICINGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let bytes = label_bytes_uncached(routine);
+    PRICED.lock().unwrap().insert(routine.to_owned(), bytes);
+    bytes
+}
+
+fn label_bytes_uncached(routine: &str) -> u32 {
     // the routine's macros are defined elsewhere in the file
     let mut macros = String::new();
     let mut inside = false;
@@ -171,12 +192,9 @@ fn expansion_chosen_at_size(
     };
     let (kept, tried) =
         (module_bytes(module, names, &current, request)?, module_bytes(module, names, &expanded, request)?);
-    // The clocks only break a tie in bytes: priced only then.
-    if tried != kept {
-        return Ok(tried < kept);
-    }
-    let (before, after) = (clocks(&current)?, clocks(&expanded)?);
-    Ok(llrm_transforms::trial::chooses_at_size(0, Some(before as f64 - after as f64)))
+    llrm_transforms::trial::chooses_at_size_priced(tried - kept, || {
+        Ok(clocks(&current)? as f64 - clocks(&expanded)? as f64)
+    })
 }
 
 /// The `mos_rt.s` routines the functions' text calls, each once.
@@ -304,18 +322,6 @@ pub fn widen_when_it_pays(
         }
     }
     Ok(())
-}
-
-/// Whether a module, of `clocks` and `bytes` by the static estimate, takes a
-/// speed routine at size that saves `saved` clocks for `growth` bytes: when the
-/// share of its clocks it saves is at least `[share] percent_per_percent` times
-/// the share of its bytes it adds.
-pub fn pays_by_share(
-    (saved, growth): (u64, i64),
-    clocks: u64,
-    bytes: u64,
-) -> bool {
-    pays_by_share_at(crate::routines::share_percent(), (saved, growth), clocks, bytes)
 }
 
 /// [`pays_by_share`] at `percent` clocks per percent of bytes.

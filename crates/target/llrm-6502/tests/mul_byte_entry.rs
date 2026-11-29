@@ -27,9 +27,9 @@ fn a_long_multiply_by_a_byte_calls_the_byte_entry_and_clears_no_upper_bytes() {
     }
 }
 
-/// A module that also multiplies by a wider constant calls `__mulsi3`: the byte
-/// entry would link a second 60-70 B body for it (`mul_constants` -O1 +65 B),
-/// so its byte sites call the one body.
+/// A module that also multiplies by a wider constant calls the general entry
+/// (compact or speed): the byte entry would link a second 60-70 B body for it
+/// (`mul_constants` -O1 +65 B), so its byte sites call the one body.
 #[test]
 fn a_module_with_a_general_multiply_keeps_one_multiply_body() {
     let ir = format!(
@@ -37,6 +37,6 @@ fn a_module_with_a_general_multiply_keeps_one_multiply_body() {
         datalayout()
     );
     let text = assembly(&ir, &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
-    assert!(text.contains("__mulsi3\n"), "{text}");
+    assert!(text.contains("__mulsi3\n") || text.contains("__mulsi3_fast\n"), "{text}");
     assert!(!text.contains("__mulsi3_byte") && !text.contains("__mulsi3_fast_byte"), "{text}");
 }

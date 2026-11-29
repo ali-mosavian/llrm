@@ -232,6 +232,7 @@ pub fn select_block(
         Default::default(),
         Default::default(),
         &[],
+        false,
         &mut Temporaries::new(0),
         None,
     )
@@ -294,6 +295,7 @@ pub fn select_block_with(
     price: crate::timing::Price,
     mul: super::mulprice::Chain,
     libcalls: &[crate::libcalls::Kind],
+    fp_results: bool,
     frame: &mut Temporaries,
     live: Option<&mut FunctionLoweringInfo>,
 ) -> Result<Vec<Unit>, Refusal> {
@@ -306,6 +308,7 @@ pub fn select_block_with(
         cpu,
         price,
         mul,
+        fp_results: fp_results.then(|| tli.clone()),
     };
     let selector = Selector::new(match cpu {
         Cpu::M68000 | Cpu::M68010 => m68k_m68000::TABLE,
