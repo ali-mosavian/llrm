@@ -517,6 +517,25 @@ pub fn distinct_classes_given(
     floor: u32,
     uses: &[regclass::Use],
 ) -> Option<LirBody> {
+    peeled_given(body, floor, uses, Peels { disjoint: true, cold_reads: true })
+}
+
+/// Which reads `peeled_given` gives a copy of their own.
+#[derive(Clone, Copy)]
+pub struct Peels {
+    /// Reads whose class shares no register with the value's other reads.
+    pub disjoint: bool,
+    /// `MinRCSize` reads outside the value's deepest loop (`NARROW`).
+    pub cold_reads: bool,
+}
+
+/// `distinct_classes_given` for the reads `peels` names.
+pub fn peeled_given(
+    body: &LirBody,
+    floor: u32,
+    uses: &[regclass::Use],
+    peels: Peels,
+) -> Option<LirBody> {
     let mut by_value: IndexMap<u32, Vec<&regclass::Use>> = IndexMap::default();
     for one in uses.iter().filter(|one| !one.spare) {
         by_value.entry(one.value).or_default().push(one);
@@ -528,7 +547,7 @@ pub fn distinct_classes_given(
     }
     // Which (block, instruction, value, role) reads take a copy.
     let mut peeled: BTreeSet<(usize, usize, u32, u8)> = BTreeSet::new();
-    for (value, all) in &by_value {
+    for (value, all) in by_value.iter().filter(|_| peels.disjoint) {
         if shared(all.iter().map(|one| &one.class)).is_none_or(|count| count > 0) {
             continue;
         }
@@ -582,7 +601,7 @@ pub fn distinct_classes_given(
         });
         referenced.get(value).copied().unwrap_or(0)
     };
-    for (value, all) in every.iter().filter(|_| NARROW.with(Cell::get)) {
+    for (value, all) in every.iter().filter(|_| peels.cold_reads && NARROW.with(Cell::get)) {
         let class = |chosen: &[&&regclass::Use]| {
             chosen.iter().fold(None::<BTreeSet<RegId>>, |had, one| {
                 Some(had.map_or_else(|| one.class.clone(), |had| had.intersection(&one.class).copied().collect()))
@@ -1724,6 +1743,37 @@ mod tests {
         assert_eq!(stuck(&got), 0);
     }
 
+    /// m16 BASIC `Dot%` -O2: the coalescer joined a loop counter with its
+    /// start, which the entry reads once as an index. The read confined the
+    /// counter to si/di for the whole loop, and both array offsets read there
+    /// as indexes were spilled. The cold index read takes a copy of its own
+    /// after the coalescer, so the counter keeps every word register.
+    #[test]
+    fn test_a_counter_read_once_as_an_index_outside_its_loop_keeps_every_register() {
+        let cell = Mem {
+            base: Some(Held { value: 2, width: 2, offset: 0 }),
+            index: Some(Held { value: 1, width: 2, offset: 0 }),
+            ..Mem::new(Some(Addr::new(Space::Literal, 0)), 2)
+        };
+        let lea = _insn(semantics(Operation::Address, "lea", vec![held(3, 2)], vec![Loc::Mem(cell)]), &[3], &[2, 1], 0x14);
+        let dec = _insn(semantics(Operation::Binary, "sub", vec![held(1, 2)], vec![held(1, 2), imm(1, 2)]), &[1], &[1], 0x20);
+        let branch = _insn(semantics(Operation::Branch, "jne", vec![], vec![]), &[], &[], 0x22);
+        let body = flow(vec![
+            block_to(0x10, vec![defined(1, 0x10), defined(2, 0x12), lea], &[0x20]),
+            block_to(0x20, vec![dec, branch], &[0x20, 0x30]),
+            block_to(0x30, vec![], &[]),
+        ]);
+        let m16 = crate::backend::classes::RegisterClasses::m16();
+        let indexes = m16.word_indexes.clone();
+        let class_of_1 = |body: &LirBody| {
+            crate::backend::regclass::classes(body, &BTreeSet::new(), &target::BUILT_IN, &m16).get(&1).cloned()
+        };
+        assert_eq!(class_of_1(&body), Some(indexes.clone()), "premise: the counter is confined to the indexes");
+        let mut step = super::ColdReadCopies { classes: m16.clone(), segments: target::BUILT_IN.clone(), pinned: IndexMap::default() };
+        let got = crate::model::passes::LIRTransform::transform(&mut step, body).expect("copies");
+        assert_ne!(class_of_1(&got), Some(indexes), "the counter is still confined to si/di");
+    }
+
     // ---- hoisted ----
 
     fn block_to(
@@ -2003,7 +2053,9 @@ impl crate::model::passes::LIRTransform for FixedCopies {
         }
         let floor = given.keys().copied().max().map_or(0, |one| one + 1);
         let (uses, mut confined) = regclass::confining(&body, &self.segments, &self.classes);
-        let mut body = match distinct_classes_given(&body, floor, &uses) {
+        // The cold reads wait for `ColdReadCopies`: the coalescer's joins make
+        // most of them.
+        let mut body = match peeled_given(&body, floor, &uses, Peels { disjoint: true, cold_reads: false }) {
             Some(peeled) => {
                 confined = regclass::classes(&peeled, &BTreeSet::new(), &self.segments, &self.classes);
                 peeled
@@ -2031,5 +2083,47 @@ impl crate::model::passes::LIRTransform for FixedCopies {
             made = crate::processimpdefs::processed_before_allocation(&made);
         }
         Ok(made)
+    }
+}
+
+/// `InstrEmitter.cpp`'s `MinRCSize` copies for cold reads: a read outside a
+/// value's deepest loop that would leave it fewer than four registers reads a
+/// copy of its own. DEVIATE CR-1: the pin makes them at selection; here they
+/// wait for the coalescer, whose joins make most of them (m16 `Dot%`: joining
+/// a counter with its start, read once as an index, left the counter in si
+/// and spilled both array offsets). `machined` keeps the cheaper of the
+/// function with and without them. Exit: greedy's `tryInstructionSplit`
+/// (`regionsplit.rs`) splits such a range around its narrow reads.
+pub struct ColdReadCopies {
+    pub classes: std::rc::Rc<RegisterClasses>,
+    pub segments: crate::backend::target::Segments,
+    /// The pins the allocator is given (`RegAlloc::new`).
+    pub pinned: IndexMap<u32, RegId>,
+}
+
+impl crate::model::passes::LIRTransform for ColdReadCopies {
+    fn class_name(&self) -> &'static str {
+        "ColdReadCopies"
+    }
+
+    fn name(&self) -> &str {
+        "coldreadcopies"
+    }
+
+    fn transform(
+        &mut self,
+        body: LirBody,
+    ) -> Result<LirBody, String> {
+        if !NARROW.with(Cell::get) || body.blocks.iter().any(|block| !block.phis.is_empty()) {
+            return Ok(body);
+        }
+        // A pinned value's register is chosen; `FixedCopies` placed its reads.
+        let pinned = |value: u32| self.pinned.contains_key(&value) || body.pins.contains_key(&value);
+        let floor = self.pinned.keys().chain(body.pins.keys()).copied().max().map_or(0, |one| one + 1);
+        let uses: Vec<regclass::Use> = regclass::confining_uses(&body, &self.segments, &self.classes)
+            .into_iter()
+            .filter(|one| !pinned(one.value))
+            .collect();
+        Ok(peeled_given(&body, floor, &uses, Peels { disjoint: false, cold_reads: true }).unwrap_or(body))
     }
 }

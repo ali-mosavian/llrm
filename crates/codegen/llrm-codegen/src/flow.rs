@@ -151,6 +151,7 @@ const SLOTS: &[(&str, &str)] = &[
     ("TwoAddress", "twoaddr@9"),
     ("Coalescer", "coalesce@10"),
     ("JoinStackPointer", "coalesce@10"),
+    ("ColdReadCopies", "coldreadcopies@11"),
     ("RegAlloc", "allocate@11"),
     ("ParallelCopy", "parcopy@12"),
     ("Prologue", "prologue@13"),
@@ -365,6 +366,11 @@ pub fn machine_with<'a>(
             classes: Rc::clone(classes),
             segments: segments.clone(),
             model: Rc::new(crate::backend::schedmodel::GenericModel),
+        }),
+        Box::new(crate::backend::constrain::ColdReadCopies {
+            classes: Rc::clone(classes),
+            segments: segments.clone(),
+            pinned: pinned.clone(),
         }),
         Box::new(
             allocate::RegAlloc::new(Some(&pinned), frame.clone(), ProfileOrName::Profile(target), segments, classes)?

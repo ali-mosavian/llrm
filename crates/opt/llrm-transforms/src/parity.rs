@@ -474,6 +474,12 @@ pub(crate) const REGISTRY: &[Entry] = &[
         "isel fixed-register copies (InstrEmitter.cpp, ScheduleDAGSDNodes)",
         "criterion: every fixed register operand gets its copy here, the allocator makes none; exit: made at the end of ISel through one shared clobber query (2026-12-13)",
     ),
+    partial(
+        "coldreadcopies@11",
+        Backend,
+        "isel MinRCSize copies (InstrEmitter.cpp AddRegisterOperand)",
+        "DEVIATE CR-1: made after the coalescer, whose joins make the cold narrow reads; criterion: m16 Dot% counter outside the address registers; exit: greedy tryInstructionSplit",
+    ),
     entry("twoaddr@9", Backend, "two-address-instruction", Old, "lir-cleanup-poc"),
     partial(
         "coalesce@10",
