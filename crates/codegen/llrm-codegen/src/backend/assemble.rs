@@ -187,33 +187,6 @@ fn dead_pop(
     order.iter().copied().find(|register| !live.contains(&register.full_register()))
 }
 
-/// A datum `.data` holds, laid down once the constant pool is known: its
-/// comdat (the extent is where it lands), whether it is a variable of zeros,
-/// which moves to `.data?` after this (`zero_to_bss`), and the alignment it
-/// takes where that is free (`if_free`).
-struct Staying {
-    datums: Vec<masm::Datum>,
-    comdat: Option<(String, masm::Comdat)>,
-    zeros: bool,
-    if_free: i64,
-}
-
-impl Staying {
-    /// The alignment it states whatever it costs: a variable's `align`; a
-    /// pool entry states none of its own at -Os.
-    fn required(&self) -> i64 {
-        match self.datums.first() {
-            Some(&masm::Datum::Align(masm::Align { to })) => to,
-            _ => 1,
-        }
-    }
-
-    /// Where it goes at -Os (`size_first`): the widest it may take first.
-    fn align(&self) -> u64 {
-        self.required().max(self.if_free) as u64
-    }
-}
-
 #[cfg(test)]
 pub fn assembled(
     module: &Module,
@@ -255,7 +228,7 @@ pub fn assembled_by(
     let mut shared_registers = None;
     let mut data = Vec::new();
     // What `.data` holds, laid down after the pool is known.
-    let mut staying: Vec<Staying> = Vec::new();
+    let mut staying: Vec<crate::backend::dataorder::Item> = Vec::new();
     let mut far_data = Vec::new();
     // Private constants of no alignment (string literals) go after every
     // aligned datum: the pin gives them their own mergeable
@@ -420,7 +393,7 @@ pub fn assembled_by(
                         llrm_mir::datalayout::Placement::Unstored,
                     )
                     .unwrap_or(1);
-                    staying.push(Staying { datums, comdat, zeros: zero_may_move, if_free });
+                    staying.push(crate::backend::dataorder::Item { datums, comdat, zeros: zero_may_move, if_free });
                 }
                 if global.linkage == llrm_mir::Linkage::External {
                     data_publics.push(names[&(globals::space(module, id), at as i64)].clone());
@@ -626,22 +599,6 @@ pub fn assembled_by(
     for (bytes, id) in pooled {
         let name = format!("$K{id}");
         names.insert((Space::Segment, id), name.clone());
-        // A double is on an 8-byte boundary: a 486 takes 3 clocks more for one
-        // off it (Intel486 data sheet 240440-002, section 10.1 and
-        // Table 2.1).
-        // A 16-byte one is a bitwise SSE instruction's memory operand, which
-        // must be aligned. Every entry is aligned to its size, as the pin's
-        // `emitConstantPool` aligns each to its type
-        // (<https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/AsmPrinter/AsmPrinter.cpp#L3383>):
-        // a dword after a 10-byte extended constant sat at 2 mod 4, 3 clocks a
-        // read.
-        let to = match bytes.len() {
-            16.. => 16,
-            8..16 => 8,
-            4..8 => 4,
-            2..4 => 2,
-            _ => 1,
-        };
         // A flat ELF object keeps a constant of 4, 8, 16 or 32 bytes in the
         // pin's read-only mergeable section of its size, not in the
         // writable data.
@@ -653,49 +610,12 @@ pub fn assembled_by(
             section.extend([masm::Datum::Label(masm::Label { name }), masm::Datum::Bytes(bytes.to_vec())]);
             continue;
         }
-        let mut datums = vec![masm::Datum::Label(masm::Label { name }), masm::Datum::Bytes(bytes.to_vec())];
-        if to > 1 && !cpu.size {
-            datums.insert(0, masm::Datum::Align(masm::Align { to }));
-        }
-        staying.push(Staying { datums, comdat: None, zeros: false, if_free: to });
+        staying.push(crate::backend::constpool::entry(name, bytes.to_vec(), cpu.size));
     }
-    if cpu.size {
-        llrm_mir::image::size_first(&mut staying, Staying::align);
-    }
-    // A pool entry on its boundary still states its alignment: an offset is an
-    // address only where the segment starts as aligned, which the widest
-    // `align` in it decides (a dword at 0 mod 4 of a word-aligned segment
-    // moved with the code before it). At -Os an entry, like a variable's
-    // raise, states it only where that is free (`DataLayout::free_padding`):
-    // raising the segment would cost the linked image the bytes before it.
-    // The offset counts what stays in `.data`: the variables of zeros that
-    // `zero_to_bss` moves are not before what follows them.
-    let segment = staying.iter().filter(|one| !one.zeros).map(Staying::required).max().unwrap_or(1);
-    let mut end = 0;
-    for one in staying {
-        let start = data.len();
-        let (required, if_free) = (one.required(), one.if_free);
-        let Staying { mut datums, comdat, zeros, .. } = one;
-        if cpu.size
-            && !zeros
-            && if_free > required
-            && llrm_mir::datalayout::DataLayout::free_padding(
-                llrm_mir::datalayout::Placement::At { offset: end, segment },
-                if_free,
-            )
-        {
-            if matches!(datums.first(), Some(masm::Datum::Align(_))) {
-                datums.remove(0);
-            }
-            datums.insert(0, masm::Datum::Align(masm::Align { to: if_free }));
-        }
-        data.extend(datums);
-        if !zeros {
-            end += masm::data_size(&data[start..], end);
-        }
-        if let Some((symbol, comdat)) = comdat {
-            comdats.insert(symbol, masm::Comdat { extent: Some(("_DATA".to_owned(), start..data.len())), ..comdat });
-        }
+    let (laid, extents) = crate::backend::dataorder::laid_down(staying, cpu.size);
+    data.extend(laid);
+    for ((symbol, comdat), range) in extents {
+        comdats.insert(symbol, masm::Comdat { extent: Some(("_DATA".to_owned(), range)), ..comdat });
     }
     let (read_only, tables_of_jumps) = masm::split_read_only(masm::jump_tables(&procedures, &mut names, module));
     let mut code_data = std::collections::BTreeMap::new();
