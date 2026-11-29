@@ -1231,7 +1231,7 @@ pub(crate) fn picks(
     let units: Vec<Unit> = insns
         .iter()
         .zip(&graph.copy_physical)
-        .map(|(one, physical)| Unit { copy_physical: *physical, ..model.unit(one) })
+        .map(|(one, _physical)| model.unit(one))
         .collect();
     if trace() {
         for (node, one) in insns.iter().enumerate() {
