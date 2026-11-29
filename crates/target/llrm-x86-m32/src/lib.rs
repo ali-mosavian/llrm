@@ -135,10 +135,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // pin's rule is +780 B on tests/run/c and bench (113 of 233 modules
         // change, none smaller), +361 B on 84 QuickrBasic modules.
         pops_arguments_at_size: true,
-        // DEVIATE CFO-BYTES (owner x87-cordic-2, exit 2026-12-31): the frame's
-        // phase is chosen for its calls, and push or reserve is decided in
-        // encoded bytes (rows M32-CFO-BYTES-OS/-O2).
-        call_frames_in_bytes: true,
         pops_arguments_cold_only_at_size: true,
         pushes_pad_at_size: true,
         // DEVIATE X87-FCMP-AH at -O1 (owner x87-c, exit 2026-11-24): `sahf`,
@@ -973,18 +969,6 @@ mod tests {
         let tti = llrm_x86::tti::X86::of_cpu("i486").unwrap().with_tuning(tuning);
         assert!(!tti.ipa_cp_clones_at_speed(), "-O3 does not");
         assert!(!tti.ipa_cp_clones_at_o2(), "-O2 does not");
-    }
-
-    /// The call frame's byte model is a fact m32 states (CFO-BYTES); the pin's
-    /// default keeps it off, so m16 and m64 keep the pin's phase 0 and
-    /// estimates until they state it.
-    #[test]
-    fn test_m32_states_the_call_frame_byte_model() {
-        use llrm_mir::tti::Tti;
-        let tuning = super::tuning(&llrm_mir::target::OperationCosts::default());
-        let tti = llrm_x86::tti::X86::of_cpu("i486").unwrap().with_tuning(tuning);
-        assert!(tti.call_frames_in_bytes());
-        assert!(!llrm_mir::target::Tuning::PIN.call_frames_in_bytes);
     }
 
     /// -O3 copied a recursion to depth 8 with the loop first, gcc's setting,
