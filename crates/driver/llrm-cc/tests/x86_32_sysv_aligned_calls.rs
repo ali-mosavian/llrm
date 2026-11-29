@@ -98,9 +98,8 @@ fn calls_that_push_alike_pad_neither_the_frame_nor_the_calls() {
 /// A four-byte local was not counted where the frame's phase is chosen, so the
 /// phase was four bytes off: the prologue took `sub esp, 16` and the call
 /// another `sub esp, 8` (28 bytes of stack for a 4-byte local and a 4-byte
-/// argument; QuickrBasic m32 -Os +3.04%, `m32_slot_release`). The local and
-/// the argument take 12 bytes, an 8-byte frame and a push or a 12-byte frame
-/// holding the call area, and no call pads.
+/// argument; QuickrBasic m32 -Os +3.04%, `m32_slot_release`). The frame is 8
+/// bytes and no call pads.
 #[test]
 fn a_local_is_counted_where_the_frame_leaves_the_stack_for_the_calls() {
     for level in ["-O1", "-O2", "-Os"] {
@@ -112,9 +111,7 @@ fn a_local_is_counted_where_the_frame_leaves_the_stack_for_the_calls() {
             listing.lines().skip(start).take_while(|line| line.trim() != "local_alone endp").collect();
         let subs: Vec<&&str> = body.iter().filter(|line| line.trim().starts_with("sub esp")).collect();
         assert_eq!(subs.len(), 1, "{level}: one adjustment, the prologue's:\n{}", body.join("\n"));
-        let pushed = body.iter().any(|line| line.trim().starts_with("push"));
-        let frame = if pushed { "sub esp, 8" } else { "sub esp, 12" };
-        assert!(subs[0].trim() == frame, "{level}: {frame}:\n{}", body.join("\n"));
+        assert!(subs[0].trim() == "sub esp, 8", "{level}: an 8-byte frame:\n{}", body.join("\n"));
     }
 }
 
