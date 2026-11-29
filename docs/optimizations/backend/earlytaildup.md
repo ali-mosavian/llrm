@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/earlytaildup.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/earlytaildup.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/earlytaildup.rs sha256:8cd8846a38ddca6aefe4d2bd55dc5862f84a11186f7fcf2ec9a8a34df83582c2 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/earlytaildup.rs sha256:6c3a74907cef2923394b68dffb51bd335286d87bba80b310e6357969f099c7da -->
 
 # earlytaildup
 
@@ -51,6 +51,12 @@ record and a symbol, which only exist after allocation); the pin's
 `isNotDuplicable` and `isConvergent` have no counterpart. LIR has no
 `INLINEASM_BR`, EH pads or subregister phi operands, so those tests are not
 made.
+
+DEVIATE ET4 (row TAILDUP-INDIRECT-OS): under the function's optsize a block
+ending in an indirect jump keeps the size limit of one instruction. The pin
+raises it to `TailDupIndirectBranchSize` (20) before allocation whatever the
+size (TailDuplicator.cpp L582-L609), a speed rule for branch prediction; at
+-Os bytes decide (computed_goto -Os arm64: 296 B kept, 348 B copied).
 
 ## Example
 The unit tests: a join of two arms with one `mov` is a candidate;

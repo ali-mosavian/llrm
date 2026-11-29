@@ -47,6 +47,12 @@
 //! `INLINEASM_BR`, EH pads or subregister phi operands, so those tests are not
 //! made.
 //!
+//! DEVIATE ET4 (row TAILDUP-INDIRECT-OS): under the function's optsize a block
+//! ending in an indirect jump keeps the size limit of one instruction. The pin
+//! raises it to `TailDupIndirectBranchSize` (20) before allocation whatever the
+//! size (TailDuplicator.cpp L582-L609), a speed rule for branch prediction; at
+//! -Os bytes decide (computed_goto -Os arm64: 296 B kept, 348 B copied).
+//!
 //! # Example
 //! The unit tests: a join of two arms with one `mov` is a candidate;
 //! the same block with a call, or with two, is not.
@@ -211,10 +217,11 @@ fn candidate(
     if falls_through(body, tail) || tail.succ.contains(&tail.at) {
         return false;
     }
-    let most = if indirect_end(tail) {
-        INDIRECT_SIZE
-    } else if size {
+    // DEVIATE ET4: `size` wins over the indirect jump's limit.
+    let most = if size {
         1
+    } else if indirect_end(tail) {
+        INDIRECT_SIZE
     } else {
         SIZE
     };
@@ -871,6 +878,25 @@ mod tests {
         };
         assert!(should(&dispatch(19), 3, false));
         assert!(!should(&dispatch(21), 3, false));
+    }
+
+    /// DEVIATE ET4: at -Os the dispatch of a computed goto was copied into
+    /// every handler (computed_goto -Os arm64: 296 -> 348 B); it keeps the
+    /// size limit of one instruction.
+    #[test]
+    fn test_at_size_a_block_ending_in_an_indirect_jump_keeps_the_size_limit() {
+        let dispatch = |count: usize| {
+            let mut insns: Vec<Arc<Insn>> = (0..count as u32).map(work).collect();
+            insns.push(of("jmp", Operation::Jump, None, true));
+            body(vec![
+                block(0, vec![of("jne", Operation::Branch, Some(2), false), jump(1)], &[1, 2]),
+                block(1, vec![work(100), jump(3)], &[3]),
+                block(2, vec![work(101), jump(3)], &[3]),
+                block(3, insns, &[1, 2]),
+            ])
+        };
+        assert!(!should(&dispatch(2), 3, true));
+        assert!(should(&dispatch(2), 3, false));
     }
 
     fn insn_names(block: &Block) -> Vec<String> {
