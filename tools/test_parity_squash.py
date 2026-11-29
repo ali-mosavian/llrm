@@ -355,7 +355,7 @@ def test_every_commit_after_the_cut_that_a_landing_logged_passes(tmp_path):
 def test_both_landing_commands_check_the_log_before_they_land():
     import inspect
 
-    assert "unlogged_refusal(" in inspect.getsource(ps.merge_batch) and "unlogged_refusal(" in inspect.getsource(ps._merge)
+    assert "stop_for_unlogged(" in inspect.getsource(ps.merge_batch) and "stop_for_unlogged(" in inspect.getsource(ps._merge)
 
 
 def test_bins_older_than_the_merged_tree_are_rebuilt_or_named_not_an_empty_refusal(tmp_path, monkeypatch):
@@ -2405,6 +2405,21 @@ def test_a_gh_read_that_fails_once_on_githubs_side_is_run_again_not_a_crash(monk
     calls.clear()
     merge = ["gh", "pr", "merge", "11020", "--squash"]
     assert ps.rate_limit_proof(run, transient_wait=0)(merge).returncode == 1 and len(calls) == 1, "a write is not run twice"
+
+
+def test_a_refusal_that_is_no_fault_of_the_pr_says_retry(tmp_path, monkeypatch, capsys):
+    """land.sh held a tool fault or a missing landed.log line against the PR's head and base (refused.state): 11007/11017/11019/11020 waited on a base that could not
+    move while nothing landed. Such a refusal prints a RETRY line, which hold-refusal.sh reads."""
+    repo, shas = _history(tmp_path, 3)
+    log = tmp_path / "landed.log"
+    log.write_text(f"cut {shas[0]}\n")
+    assert ps.stop_for_unlogged(log=log, base="HEAD", cwd=repo)
+    monkeypatch.setattr(ps, "merge_batch", lambda numbers, known: (_ for _ in ()).throw(RuntimeError("HTTP 504")))
+    monkeypatch.setattr(sys, "argv", ["parity_squash.py", "merge-batch", "11020"])
+    with pytest.raises(RuntimeError):
+        ps.dispatch()
+    lines = capsys.readouterr().out.splitlines()
+    assert sum(line.startswith(ps.RETRY) for line in lines) == 2, lines
 
 
 def test_a_merge_is_logged_before_the_fetch_after_it_can_fail(tmp_path, monkeypatch):

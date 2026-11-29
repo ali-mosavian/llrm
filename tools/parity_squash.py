@@ -1954,6 +1954,24 @@ def _alone_docs_recheck(head: str, base: str) -> str:
         lock.close()
 
 
+RETRY = "RETRY:"
+
+
+def stop_for_unlogged(**where) -> bool:
+    """Whether a landing missing from the log stops this landing: its REFUSED line, then a RETRY line (logging the landing lifts it; the PR's head and base need not move)."""
+    if why := unlogged_refusal(**where):
+        print(why)
+        print(retry_line("a landing is missing from the log, not the PRs refused"))
+        return True
+    return False
+
+
+def retry_line(why: str) -> str:
+    """The line that tells land.sh not to hold a refusal against the PR's head and base: a tool fault or a missing log line, which neither moves. Held, 11007, 11017, 11019
+    and 11020 waited on a base that could not move while nothing landed."""
+    return f"{RETRY} {why}"
+
+
 def crash_line(number: str, error: BaseException) -> str:
     """`#N: REFUSED: the batch crashed: <exception>`: a TypeError in docs_gated (05:18) left 13 PRs refused with an empty reason, the traceback on a line no summary carries."""
     return f"#{number}: REFUSED: the batch crashed (a tool fault, not this PR): {type(error).__name__}: {' '.join(str(error).split())[:200]}"
@@ -2638,8 +2656,7 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
         if git("status", "--porcelain", "--untracked-files=no").strip():
             raise SystemExit("this checkout has uncommitted changes")
         git("fetch", "-q", "origin", BRANCH)
-        if why := unlogged_refusal():
-            print(why)
+        if stop_for_unlogged():
             return 1
         tested: dict[tuple[str, ...], tuple[str, str, str, dict[str, str]]] = {}
 
@@ -3012,8 +3029,7 @@ def _merge(number: str, known: dict[str, str] | None = None) -> int:
     git("fetch", "-q", "origin", BRANCH)
     if git("status", "--porcelain", "--untracked-files=no").strip():
         raise SystemExit(f"this checkout has uncommitted changes: the fast set runs on the PR head merged with {BRANCH}, checked out here")
-    if why := unlogged_refusal():
-        print(why)
+    if stop_for_unlogged():
         return 1
     git("fetch", "-q", "origin", info["headRefOid"])
     tested_base = git("rev-parse", BASE).strip()
@@ -3199,6 +3215,7 @@ def dispatch() -> int:
         except Exception as error:
             for number in numbers:
                 print(crash_line(number, error))
+            print(retry_line("the batch crashed"))
             raise
     if len(sys.argv) >= 2 and sys.argv[1] == "audit":
         since = sys.argv[2] if len(sys.argv) > 2 else "96468410e"
