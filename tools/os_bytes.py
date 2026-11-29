@@ -13,6 +13,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -28,20 +29,28 @@ REFUSED = "refused: "
 ROWS_FILE = "docs/working/above-main-rows.md"
 
 
-def gated_targets() -> list[str]:
-    """The targets whose description asks the gate to hold their -Os bytes."""
+def gated_targets(description=None) -> list[str]:
+    """The targets whose description (`description(target)`, its object.toml text; this tree's by default) asks the gate to hold their -Os bytes."""
+    import tomllib
+
     targets = sorted(path.parent.parent.parent.name.removeprefix("llrm-") for path in (ROOT / "crates" / "target").glob("llrm-*/src/machines/object.toml"))
-    return [target for target in targets if linkrecipe.recipe(target).get("gate", {}).get("os_bytes")]
+    read = (lambda target: tomllib.loads(description(target))) if description else linkrecipe.recipe
+    return [target for target in targets if read(target).get("gate", {}).get("os_bytes")]
 
 
 def relevant(files: list[str]) -> bool:
-    """Whether a change can move an EXE's bytes: compiler or runtime source, not a doc or a test."""
-    code = lambda f: f.startswith(("crates/", "runtime/", "toolchain/")) or f in ("Cargo.toml", "Cargo.lock", "build.rs")  # noqa: E731
-    return any(code(f) and "_tests" not in f and "/tests/" not in f for f in files)
+    """Whether a change can move an EXE's bytes: anything but docs (the link scripts, the runtime's flags and the bench builder are tools)."""
+    return any(not (f.startswith("docs/") or f.endswith(".md")) for f in files)
 
 
 def _key(source: Path, flags: list[str], target: str, first: str) -> str:
-    return " ".join([str(source.relative_to(ROOT)), *flags, *([f"@{target}"] if target != first else [])])
+    """The program's source path, its content (an edited program is a new one, not a grown one), its flags and target."""
+    content = hashlib.sha256(source.read_bytes()).hexdigest()[:8]
+    return " ".join([f"{source.relative_to(ROOT)}#{content}", *flags, *([f"@{target}"] if target != first else [])])
+
+
+def source_of(key: str) -> str:
+    return key.split()[0].split("#")[0]
 
 
 def _run_test_builds(target: str, first: str, work: Path) -> dict:
@@ -128,9 +137,9 @@ def waived(rows_diff: str) -> set[str]:
 
 
 def excused(key: str, programs: set[str]) -> bool:
-    """Whether a waived row's program/module cell names the program of `key`."""
-    source = key.split()[0]
-    return any(source in cell for cell in programs)
+    """Whether a waived row's program/module cell names the source path of `key`, whole."""
+    named = re.compile(rf"(?<![\w./-]){re.escape(source_of(key))}(?![\w.-])")
+    return any(named.search(cell) for cell in programs)
 
 
 def judge(base: dict[str, int | str], head: dict[str, int | str], programs: set[str]) -> tuple[list[str], str]:
@@ -142,7 +151,7 @@ def judge(base: dict[str, int | str], head: dict[str, int | str], programs: set[
     if net > 0:
         refusals.append(f"net -Os bytes grow by {net} B over {len(common)} programs")
     grown = [key for key in common if head[key] > base[key]]
-    refusals += [f"{key}: {base[key]} -> {head[key]} B, no rows-file row excuses it" for key in grown if not excused(key, programs)]
+    refusals += [f"{key}: {base[key]} -> {head[key]} B; a row added to {ROWS_FILE} (level Os, metric bytes, cause, owner, exit) naming {source_of(key)} excuses it" for key in grown if not excused(key, programs)]
     refusals += [f"{key}: built on the base, not on the head ({head[key][len(REFUSED):][:160]})" for key in base if isinstance(base[key], int) and isinstance(head.get(key), str)]
     new = [key for key in head if key not in base]
     both = [key for key in base if isinstance(base[key], str) and isinstance(head.get(key), str)]
@@ -181,13 +190,22 @@ def remember(key: str, sizes: dict) -> None:
     scratch.replace(cache_dir() / f"{key}.json")
 
 
-def measure_tree(tree: Path, bin_dir: Path, targets: list[str], work: Path) -> dict[str, int | str]:
-    """`tree`'s own os_bytes.py over its bins: each side is measured by its own tools."""
+class Fault(RuntimeError):
+    """The measurement failed: the tools', not a PR's."""
+
+
+def measure_tree(tree: Path, bin_dir: Path, targets: list[str], work: Path) -> dict[str, int | str] | None:
+    """`tree`'s own os_bytes.py over its bins (each side is measured by its own tools); None for a tree that has none."""
+    if not (tree / "tools" / "os_bytes.py").is_file():
+        return None
     env = {**os.environ, "LLRM_BIN": str(bin_dir)}
-    done = subprocess.run([sys.executable, "tools/os_bytes.py", "--work", str(work), *targets], cwd=tree, env=env, capture_output=True, text=True, errors="replace", timeout=1800)
-    if done.returncode:
-        raise RuntimeError(f"os_bytes.py in {tree} exited {done.returncode}: {(done.stderr or done.stdout).strip()[-300:]}")
-    return json.loads(done.stdout)
+    try:
+        done = subprocess.run([sys.executable, "tools/os_bytes.py", "--work", str(work), *targets], cwd=tree, env=env, capture_output=True, text=True, errors="replace", timeout=1800)
+        if done.returncode:
+            raise Fault(f"os_bytes.py in {tree} exited {done.returncode}: {(done.stderr or done.stdout).strip()[-300:]}")
+        return json.loads(done.stdout)
+    except (subprocess.TimeoutExpired, json.JSONDecodeError, OSError) as error:
+        raise Fault(f"os_bytes.py in {tree}: {error}") from error
 
 
 def main() -> int:

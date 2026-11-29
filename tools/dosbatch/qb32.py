@@ -68,9 +68,11 @@ def _tree(target: str) -> str:
 
 def runtime_inputs(target: str, *tools: str) -> tuple[str, str]:
     """(sources, tools) of `target`'s runtime objects.  llrm-cc runs the llc beside it, so a backend rebuilt alone is a
-    new compiler."""
+    new compiler; the rows' headers come from the Open Watcom tree too."""
+    import llrmbin
+
     backends = sorted(path.name for path in dosbatch.BIN.glob("llrm*-llc"))
-    return _tree(target), _stamp(dosbatch.c_frontend(), *backends, *tools) + "|" + dosbatch.clang_identity()
+    return _tree(target), _stamp(dosbatch.c_frontend(), *backends, *tools) + "|" + dosbatch.clang_identity() + "|" + llrmbin.ow_tree().name
 
 
 def cached(key: str, obj: Path, produce) -> None:

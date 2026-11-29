@@ -146,3 +146,14 @@ def test_a_rebuilt_backend_misses_the_runtime_cache(tmp_path, monkeypatch):
     backend.write_bytes(b"new backend")
     after = _runtime16_keys(tmp_path / "two", monkeypatch)
     assert before and not set(before) & set(after)
+
+
+def test_another_open_watcom_tree_misses_the_runtime_cache(tmp_path, monkeypatch):
+    """The m16 row reads its libc headers from the Open Watcom tree: a new pinned tree is a new runtime."""
+    import llrmbin
+
+    monkeypatch.setattr(llrmbin, "ow_tree", lambda: tmp_path / "ow-src-1")
+    before = _runtime16_keys(tmp_path / "one", monkeypatch)
+    monkeypatch.setattr(llrmbin, "ow_tree", lambda: tmp_path / "ow-src-2")
+    after = _runtime16_keys(tmp_path / "two", monkeypatch)
+    assert before and not set(before) & set(after)

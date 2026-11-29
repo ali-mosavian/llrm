@@ -1478,7 +1478,7 @@ def os_bytes_module():
 _OS_MEASURED: dict[str, tuple[list[str], dict]] = {}  # merged tree -> (targets, sizes): stored under the landed sha whose tree it is
 
 
-def base_os_bytes(base_sha: str, targets: list[str], bin_dir: Path, build=None, measure=None) -> dict:
+def base_os_bytes(base_sha: str, targets: list[str], bin_dir: Path, build=None, measure=None) -> dict | None:
     """The base's -Os bytes: from the cache keyed on the exact base sha, else measured in a checkout and target dir of its own under LAND_TMP."""
     tool = os_bytes_module()
     key = tool.cache_key(base_sha, targets, bin_dir)
@@ -1489,39 +1489,50 @@ def base_os_bytes(base_sha: str, targets: list[str], bin_dir: Path, build=None, 
     last = json.loads(known[-1].read_text()).get("base", "none")[:10] if known else "none"
     print(f"os bytes: base {base_sha[:10]} cache miss (last cached base {last}): measuring it")
     tree, target = tool.cache_dir() / "base-tree", tool.cache_dir() / "base-target"
-    if build is None:
-        from buildslot import slotted  # noqa: PLC0415
-
-        if not tree.exists():
-            git("worktree", "add", "-q", "--detach", str(tree), base_sha)
-        git("checkout", "-q", "--detach", "--force", base_sha, cwd=tree)
-        subprocess.run(slotted(bins_command(target / "release")), cwd=tree, env={**os.environ, "CARGO_TARGET_DIR": str(target)}, check=True)
-        for one in (target / "release").iterdir():
-            if one.is_file():
-                one.touch()  # the runners refuse a binary older than its sources
-    else:
-        build(tree, target)
+    try:
+        (build or _build_base_tree)(tree, target, base_sha)
+    except (subprocess.CalledProcessError, OSError) as error:
+        raise tool.Fault(f"the base {base_sha[:10]} does not build in {tree}: {error}") from error
     sizes = (measure or tool.measure_tree)(tree, target / "release", targets, tool.cache_dir() / "base-work")
-    tool.remember(key, {"base": base_sha, "sizes": sizes})
+    if sizes is not None:
+        tool.remember(key, {"base": base_sha, "sizes": sizes})
     return sizes
 
 
+def _build_base_tree(tree: Path, target: Path, base_sha: str) -> None:
+    from buildslot import slotted  # noqa: PLC0415
+
+    if not tree.exists():
+        git("worktree", "prune")
+        git("worktree", "add", "-q", "--detach", str(tree), base_sha)
+    git("checkout", "-q", "--detach", "--force", base_sha, cwd=tree)
+    subprocess.run(slotted(bins_command(target / "release")), cwd=tree, env={**os.environ, "CARGO_TARGET_DIR": str(target)}, check=True)
+    for one in (target / "release").iterdir():
+        if one.is_file():
+            one.touch()  # the runners refuse a binary older than its sources
+
+
 def pre_merge_os_bytes(files: list[str], build=None, base=None, measure=None) -> list[str]:
-    """The refusals of the -Os bytes gate on the merged tree (tools/os_bytes.py), when the batch changes compiler or runtime source and a target opts in; none otherwise."""
+    """The refusals of the -Os bytes gate on the merged tree (tools/os_bytes.py) for the targets the base or the head opts in, unless the batch changes docs only.
+    A measurement that fails raises os_bytes.Fault: the batch crashes to its RETRY line and no PR is named."""
     tool = os_bytes_module()
-    targets = tool.gated_targets()
-    if not targets or not tool.relevant(files):
-        print("os bytes: skipped (no gated target, or nothing that moves bytes changed)")
+    if not tool.relevant(files):
+        print("os bytes: skipped (docs only)")
+        return []
+    base_sha = git("merge-base", "HEAD", BASE).strip()
+    # the base's opt-ins too: a PR that drops its target's `[gate] os_bytes` is still measured
+    targets = sorted(set(tool.gated_targets()) | set(tool.gated_targets(lambda target: git("show", f"{base_sha}:crates/target/llrm-{target}/src/machines/object.toml"))))
+    if not targets:
+        print("os bytes: skipped (no target opts in)")
         return []
     started = time.time()
     (build or _build_release)()
     bin_dir = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "release"
-    base_sha = git("merge-base", "HEAD", BASE).strip()
-    try:
-        before = (base or base_os_bytes)(base_sha, targets, bin_dir)
-        after = (measure or tool.measure_tree)(ROOT, bin_dir, targets, tool.cache_dir() / "head-work")
-    except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
-        return [f"os bytes could not be measured: {str(error)[:300]}"]
+    before = (base or base_os_bytes)(base_sha, targets, bin_dir)
+    if before is None:
+        print(f"os bytes: skipped (the base {base_sha[:10]} has no tools/os_bytes.py)")
+        return []
+    after = (measure or tool.measure_tree)(ROOT, bin_dir, targets, tool.cache_dir() / "head-work")
     _OS_MEASURED[git("rev-parse", "HEAD^{tree}").strip()] = (targets, after)
     refusals, summary = tool.judge(before, after, tool.waived(git("diff", base_sha, "HEAD", "--", tool.ROWS_FILE)))
     print(f"os bytes: {' '.join(targets)} vs base {base_sha[:10]}: {summary}, {time.time() - started:.0f}s")

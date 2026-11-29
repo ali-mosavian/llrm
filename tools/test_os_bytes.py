@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import os_bytes  # noqa: E402
@@ -28,7 +30,11 @@ def test_a_grown_program_a_row_names_passes_when_the_net_does_not_grow():
 
 def test_a_grown_program_no_row_names_is_refused():
     refusals, _ = os_bytes.judge(BASE, {"tests/run/c/a.c": 110, "tests/run/c/b.c": 180}, set())
-    assert refusals == ["tests/run/c/a.c: 100 -> 110 B, no rows-file row excuses it"]
+    assert refusals == ["tests/run/c/a.c: 100 -> 110 B; a row added to docs/working/above-main-rows.md (level Os, metric bytes, cause, owner, exit) naming tests/run/c/a.c excuses it"]
+
+
+def test_a_row_names_a_program_by_its_whole_path():
+    assert os_bytes.excused("tests/run/c/a.c#1234abcd -mfoo", {"`tests/run/c/a.c`, b"}) and not os_bytes.excused("tests/run/c/a.c#1234abcd", {"tests/run/c/a.cpp"})
 
 
 def test_a_row_that_is_not_an_os_bytes_row_with_an_owner_excuses_nothing():
@@ -65,7 +71,7 @@ def _runner(monkeypatch, tmp_path):
     import parity_squash as ps
 
     monkeypatch.setenv("LAND_TMP", str(tmp_path))
-    answers = {"merge-base": "a" * 40 + "\n", "rev-parse": "tree\n", "diff": ""}
+    answers = {"merge-base": "a" * 40 + "\n", "rev-parse": "tree\n", "diff": "", "show": "[gate]\nos_bytes = false\n"}
     monkeypatch.setattr(ps, "git", lambda *args, cwd=None: answers[args[0]])
     monkeypatch.setattr(os_bytes, "toolchain_identity", lambda bin_dir: "clang")
     return ps, answers
@@ -74,8 +80,39 @@ def _runner(monkeypatch, tmp_path):
 def test_the_runner_refuses_a_batch_that_grows_net_bytes_and_skips_a_doc_change(tmp_path, monkeypatch):
     ps, _ = _runner(monkeypatch, tmp_path)
     grown = ps.pre_merge_os_bytes(["crates/x/src/a.rs"], build=lambda: None, base=lambda *args: BASE, measure=lambda *args: {"tests/run/c/a.c": 100, "tests/run/c/b.c": 201})
-    assert grown == ["net -Os bytes grow by 1 B over 2 programs", "tests/run/c/b.c: 200 -> 201 B, no rows-file row excuses it"]
-    assert ps.pre_merge_os_bytes(["docs/working/x.md"], build=lambda: None, base=lambda *args: BASE, measure=lambda *args: {}) == []
+    assert grown[0] == "net -Os bytes grow by 1 B over 2 programs" and grown[1].startswith("tests/run/c/b.c: 200 -> 201 B;")
+    assert ps.pre_merge_os_bytes(["docs/working/x.md", "README.md"], build=lambda: None, base=lambda *args: BASE, measure=lambda *args: {}) == []
+
+
+def test_a_change_to_a_link_or_build_tool_alone_is_measured():
+    """The m16 link (tools/wat_link.py) and the runtime's flags (tools/dosbatch/qbruntime.py) move bytes as much as the compiler."""
+    assert os_bytes.relevant(["tools/wat_link.py"]) and os_bytes.relevant(["tools/dosbatch/qbruntime.py"]) and not os_bytes.relevant(["docs/x.md"])
+
+
+def test_a_target_the_base_opts_in_is_measured_though_the_head_drops_it(tmp_path, monkeypatch):
+    ps, answers = _runner(monkeypatch, tmp_path)
+    monkeypatch.setattr(os_bytes, "gated_targets", lambda description=None: ["x86-m16"] if description else [])
+    asked = []
+    ps.pre_merge_os_bytes(["crates/target/llrm-x86-m16/src/machines/object.toml"], build=lambda: None, base=lambda sha, targets, bin_dir: asked.append(targets) or BASE, measure=lambda *args: BASE)
+    assert asked == [["x86-m16"]]
+
+
+def test_a_measurement_fault_names_no_pr(tmp_path, monkeypatch):
+    """A base that does not build, or a tool that dies, is the tools' fault: it raises to the batch's RETRY line, never a refusal list that blames members."""
+    ps, _ = _runner(monkeypatch, tmp_path)
+
+    def broken(*args):
+        raise os_bytes.Fault("the base does not build")
+
+    with pytest.raises(os_bytes.Fault):
+        ps.pre_merge_os_bytes(["crates/x/src/a.rs"], build=lambda: None, base=broken, measure=lambda *args: BASE)
+    with pytest.raises(os_bytes.Fault):
+        ps.base_os_bytes("a" * 40, ["x86-m16"], tmp_path, build=lambda tree, target, sha: (_ for _ in ()).throw(OSError("disk full")), measure=lambda *args: BASE)
+
+
+def test_a_base_without_the_tool_skips_the_stage(tmp_path, monkeypatch):
+    ps, _ = _runner(monkeypatch, tmp_path)
+    assert ps.pre_merge_os_bytes(["crates/x/src/a.rs"], build=lambda: None, base=lambda *args: None, measure=lambda *args: {"x": 1}) == []
 
 
 def test_the_base_cache_hits_on_the_same_base_and_misses_on_another(tmp_path, monkeypatch, capsys):
@@ -84,7 +121,7 @@ def test_the_base_cache_hits_on_the_same_base_and_misses_on_another(tmp_path, mo
     measured = []
     measure = lambda tree, bin_dir, targets, work: measured.append(tree) or dict(BASE)  # noqa: E731
     for sha in ("a" * 40, "a" * 40, "b" * 40):
-        assert ps.base_os_bytes(sha, ["x86-m16"], tmp_path, build=lambda tree, target: None, measure=measure) == BASE
+        assert ps.base_os_bytes(sha, ["x86-m16"], tmp_path, build=lambda tree, target, sha: None, measure=measure) == BASE
     lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("os bytes:")]
     assert len(measured) == 2
     assert lines == [
