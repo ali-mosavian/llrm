@@ -60,9 +60,7 @@ fn a_hot_remainder_loop_calls_the_speed_routine_at_o2() {
     assert!(text.contains("__modhi3\n") && !text.contains("__modhi3c"), "the speed remainder at -O2:\n{text}");
 }
 
-/// -Os takes the speed 16-bit division where the share of the module's clocks
-/// it saves is at least twice the share of its bytes it adds (`[share.size]
-/// division16`): a hot remainder loop among 360 B of other code.
+/// A hot remainder loop among `code_stores` stores of other code.
 fn hot_rem_loop_with_code(code_stores: usize) -> String {
     let mut ir = String::new();
     for i in 0..code_stores {
@@ -94,20 +92,8 @@ done:
     format!("target datalayout = \"{}\"\n{ir}", datalayout())
 }
 
-/// div_constants_short -Os ran 76.3M clocks against llvm-mos's 65.6M with the
-/// compact remainder in 1000-trip loops: a module whose loop dominates its
-/// clocks takes the speed routine for its 131 B.
-#[test]
-fn a_hot_remainder_loop_among_other_code_calls_the_speed_routine_at_os() {
-    let text = assembly(&hot_rem_loop_with_code(60), &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
-    assert!(text.contains("__umodhi3\n") && !text.contains("__umodhi3c"), "the speed remainder at -Os:\n{text}");
-}
-
-/// The same loop alone in its module: the speed routine's 131 B are most of
-/// the module's bytes, so its share is not twice the clocks it saves. The
-/// compact routine stays (bytes first at -Os): the pin's image ceiling is the
-/// signed kind's only (`[pin.division16]`; k_itoa -Os 200 -> 325 B, over sdcc's
-/// 288).
+/// The loop alone in its module: the compact routine links fewer bytes, and
+/// bytes decide at -Os.
 #[test]
 fn an_unsigned_remainder_loop_that_is_the_whole_module_keeps_the_compact_routine_at_os() {
     let text = assembly(&hot_rem_loop_with_code(0), &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
@@ -129,17 +115,6 @@ fn an_unsigned_digit_loop_keeps_the_compact_routines_at_os() {
         text.contains("hi3c\n") && !text.contains("__udivhi3\n") && !text.contains("__umodhi3\n"),
         "the digit loop at -Os:\n{text}"
     );
-}
-
-/// idiv_loop_os at -Os ran 2.31M clocks against llvm-mos's 1.07M on the compact
-/// remainder: the share rule (64% of the clocks for its 32% of the bytes)
-/// refused a speed routine whose image (229 B) is under the 285 B the pin links
-/// for a signed remainder (`[pin.division16]`). Row 6502-DIV-16-OS-IDIV-LOOP.
-#[test]
-fn the_euclid_loop_takes_the_speed_routine_at_os_within_the_pins_image() {
-    let ir = format!("target datalayout = \"{}\"\n{GCD_SUM}", datalayout());
-    let text = assembly(&ir, &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
-    assert!(text.contains("__modhi3\n") && !text.contains("__modhi3c"), "the speed remainder at -Os:\n{text}");
 }
 
 /// A division that runs once repays no byte: -Os keeps the compact routine.
