@@ -2945,8 +2945,10 @@ pub fn _flag_effect(
     if one.what.as_ref().is_some_and(|what| what.op == Operation::Return) {
         return (Lanes::new(), every);
     }
+    // A call clobbers the flags and reads none: the pin's CALL has EFLAGS in
+    // its regmask, never as a use.
     if one.what.as_ref().is_some_and(|what| what.op == Operation::Call) {
-        return (_exit_flags(), Lanes::new());
+        return (Lanes::new(), every);
     }
     // Bytes this cannot encode -- a relocated operand, an x87 form --
     // still name their instruction, and only a few instructions read
