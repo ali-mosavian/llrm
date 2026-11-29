@@ -1200,19 +1200,14 @@ pub(crate) fn wrap_of(
         && procedure.stack_check.is_none()
         && procedure.callees.values().all(|one| !may_address_frame(one.code.as_deref().unwrap_or_default()));
     let registers = &procedure.registers;
-    let wrap = crate::backend::shrinkwrap::wrapped(
+    crate::backend::shrinkwrap::wrapped(
         body,
         &kept,
-        (frame && movable).then_some((registers.pointer, registers.stack)),
+        frame.then_some((registers.pointer, registers.stack)),
+        movable,
         stack_addressed,
         procedure.size && !registers.wrap_split_size,
-    )?;
-    // DEVIATE CA-WRAP (owner x87-cordic-2, 2026-12-20): with a reserved call
-    // area, `parts` subtracts the area after the pushes, but `Sequences` slices
-    // the pushes and pops off `enter`/`leave` by count, so a moved piece would
-    // take the area's sub/add with it. Exit: the call area laid out with the
-    // shrink-wrapped frame, as the pin's PEI does.
-    (body.call_area == 0 || kept.is_empty()).then_some(wrap)
+    )
 }
 
 /// The alignment the stack pointer is realigned to for `body`'s over-aligned
@@ -1705,6 +1700,61 @@ fn parts(
     procedure: &Procedure,
     omit: bool,
 ) -> (Vec<Semantics>, Vec<Semantics>) {
+    let Parts { mut enter, mut leave, area_enter, area_leave } = split_parts(procedure, omit);
+    enter.extend(area_enter);
+    leave.splice(0..0, area_leave);
+    (enter, leave)
+}
+
+/// `first` then `second`, one stack pointer adjustment where the two meet:
+/// the call area's `sub` beside the locals' (no register pushed between), its
+/// `add` beside theirs, or before a `leave`, which sets SP from the frame.
+fn joined(
+    mut first: Vec<Semantics>,
+    second: &[Semantics],
+) -> Vec<Semantics> {
+    let by = |one: &Semantics, name: &str| match (one.op, one.name.as_deref(), one.dests.first(), one.sources.get(1)) {
+        (Operation::Binary, Some(found), Some(dest), Some(Loc::Imm(imm))) if found == name && *dest == sp_reg() => {
+            Some(imm.value)
+        }
+        _ => None,
+    };
+    let (Some(last), Some(next)) = (first.last().cloned(), second.first()) else {
+        first.extend(second.iter().cloned());
+        return first;
+    };
+    let mut rest = second;
+    if let Some((name, value)) =
+        ["sub", "add"].into_iter().find_map(|name| Some((name, by(&last, name)? + by(next, name)?)))
+    {
+        first.pop();
+        first.push(semantics(
+            Operation::Binary,
+            name,
+            vec![sp_reg()],
+            vec![sp_reg(), Loc::Imm(ir::Imm { value, width: 2, address: None })],
+        ));
+        rest = &second[1..];
+    } else if by(&last, "add").is_some() && next.name.as_deref() == Some("leave") {
+        first.pop();
+    }
+    first.extend(rest.iter().cloned());
+    first
+}
+
+/// The prologue and epilogue: the frame's with the pushes last and the pops
+/// first, and the reserved call area's apart, set up below the pushes.
+struct Parts {
+    enter: Vec<Semantics>,
+    leave: Vec<Semantics>,
+    area_enter: Vec<Semantics>,
+    area_leave: Vec<Semantics>,
+}
+
+fn split_parts(
+    procedure: &Procedure,
+    omit: bool,
+) -> Parts {
     let roots = _roots(&procedure.body);
     let saved = saved_of(procedure);
     let slot = procedure.registers.slot;
@@ -1746,7 +1796,8 @@ fn parts(
     let reserve = reserve - red_zone(procedure, omit);
     let (bp, sp) = (reg(FRAME), reg(STACK));
     if procedure.body.saved_first {
-        return lowered(procedure, &saved, reserve, framed, omit);
+        let (enter, leave) = lowered(procedure, &saved, reserve, framed, omit);
+        return Parts { enter, leave, area_enter: Vec::new(), area_leave: Vec::new() };
     }
     // The reserved call area is the frame's lowest bytes: the calls store their
     // arguments from SP. Where the registers are pushed after the locals'
@@ -1819,24 +1870,22 @@ fn parts(
         enter.extend(stack_check(procedure, total));
     }
     enter.extend(saved.iter().map(|one| semantics(Operation::Push, "push", vec![], vec![reg(*one)])));
+    let (mut area_enter, mut area_leave) = (Vec::new(), Vec::new());
     if area != 0 {
-        enter.push(semantics(
+        area_enter.push(semantics(
             Operation::Binary,
             "sub",
             vec![sp_reg()],
             vec![sp_reg(), Loc::Imm(ir::Imm { value: area, width: 2, address: None })],
         ));
-        enter.extend(stack_check(procedure, total));
+        area_enter.extend(stack_check(procedure, total));
         if !moved {
-            leave.insert(
-                0,
-                semantics(
-                    Operation::Binary,
-                    "add",
-                    vec![sp_reg()],
-                    vec![sp_reg(), Loc::Imm(ir::Imm { value: area, width: 2, address: None })],
-                ),
-            );
+            area_leave.push(semantics(
+                Operation::Binary,
+                "add",
+                vec![sp_reg()],
+                vec![sp_reg(), Loc::Imm(ir::Imm { value: area, width: 2, address: None })],
+            ));
         }
     }
     if let Some(entry) = &procedure.interrupt {
@@ -1844,7 +1893,7 @@ fn parts(
         enter.splice(0..0, before);
         leave.extend(after);
     }
-    (enter, leave)
+    Parts { enter, leave, area_enter, area_leave }
 }
 
 /// The bytes of a leaf function's frame that live in the red zone, below the
@@ -2297,6 +2346,10 @@ struct Sequences {
     leave_mid: Vec<Semantics>,
     kept: Vec<Semantics>,
     restores: Vec<Semantics>,
+    /// The reserved call area's `sub` and `add`: set up after the registers
+    /// pushed where the frame is, taken back before they are popped.
+    area_enter: Vec<Semantics>,
+    area_leave: Vec<Semantics>,
     saved: Vec<RegId>,
     count: usize,
     first: bool,
@@ -2307,8 +2360,9 @@ impl Sequences {
         procedure: &Procedure,
         omit: bool,
     ) -> Self {
-        let (enter, mut leave) = parts(procedure, omit);
+        let Parts { enter, mut leave, area_enter, area_leave } = split_parts(procedure, omit);
         let mut enter = probed_entry(procedure, enter);
+        let area_enter = probed_entry(procedure, area_enter);
         // The registers a `saved_first` frame pushes are part of `enter`.
         let first = procedure.body.saved_first;
         let lows = if first { Vec::new() } else { saved_of(procedure) };
@@ -2334,6 +2388,8 @@ impl Sequences {
             leave_mid,
             kept,
             restores,
+            area_enter,
+            area_leave,
             saved,
             count,
             first,
@@ -2351,6 +2407,10 @@ impl Sequences {
                 entry_items.push(sequences.kept[at].clone());
             }
         }
+        if !wrapped(&sequences, crate::backend::shrinkwrap::Piece::Frame) {
+            entry_items = joined(entry_items, &sequences.area_enter);
+            entry_leave.extend(sequences.area_leave.iter().cloned());
+        }
         // Taken back in the reverse of that order.
         for (at, whole) in sequences.saved.iter().enumerate().rev() {
             if !wrapped(&sequences, crate::backend::shrinkwrap::Piece::Saved(*whole)) {
@@ -2358,11 +2418,37 @@ impl Sequences {
             }
         }
         if !wrapped(&sequences, crate::backend::shrinkwrap::Piece::Frame) {
-            entry_leave.extend(sequences.leave.iter().cloned());
+            entry_leave = joined(entry_leave, &sequences.leave);
         }
         sequences.entry = entry_items;
         sequences.exit = if procedure.body.frame_exit.is_some() { Vec::new() } else { entry_leave };
         sequences
+    }
+
+    /// What a block that sets `pieces` up runs: the pieces in order, then the
+    /// call area where the frame is one of them.
+    fn open(
+        &self,
+        pieces: &[crate::backend::shrinkwrap::Piece],
+    ) -> Vec<Semantics> {
+        let out: Vec<Semantics> = pieces.iter().flat_map(|piece| self.piece(piece).0).collect();
+        if pieces.contains(&crate::backend::shrinkwrap::Piece::Frame) { joined(out, &self.area_enter) } else { out }
+    }
+
+    /// What takes `pieces` back, at a return or (`mid`) elsewhere: the call
+    /// area first where the frame is one of them.
+    fn close(
+        &self,
+        pieces: &[crate::backend::shrinkwrap::Piece],
+        mid: bool,
+    ) -> Vec<Semantics> {
+        let taken: Vec<Semantics> =
+            pieces.iter().flat_map(|piece| if mid { self.piece_mid(piece) } else { self.piece(piece).1 }).collect();
+        if pieces.contains(&crate::backend::shrinkwrap::Piece::Frame) {
+            joined(self.area_leave.clone(), &taken)
+        } else {
+            taken
+        }
     }
 
     /// `piece` taken back where the instruction is not a return.
@@ -2434,8 +2520,6 @@ fn built(
     let regs = procedure.body.regs();
     let sequences = Sequences::of(procedure, omit);
     let (wrap, enter, unwrapped_leave) = (&sequences.wrap, sequences.entry.clone(), sequences.exit.clone());
-    let item = |piece: &crate::backend::shrinkwrap::Piece| sequences.piece(piece);
-    let item_mid = |piece: &crate::backend::shrinkwrap::Piece| sequences.piece_mid(piece);
     let blocks = &procedure.body.blocks;
     llrm_support::debug!(
         "notes",
@@ -2586,7 +2670,7 @@ fn built(
         out.push(Item::Label(Label { name: label(number, block.at) }));
         out.extend(procedure.body.address_symbols.get(&block.at).map(|name| Item::Label(Label { name: name.clone() })));
         if let Some(pieces) = wrap.as_ref().and_then(|wrap| wrap.opens.get(&block.at)) {
-            out.extend(pieces.iter().flat_map(|piece| item(piece).0).map(Item::owned));
+            out.extend(sequences.open(pieces).into_iter().map(Item::owned));
             out.extend(wrapped_frame.then_some(Item::Mark(Mark::Opened)));
         }
         let following = if index + 1 < blocks.len() { Some(blocks[index + 1].at) } else { None };
@@ -2613,7 +2697,7 @@ fn built(
             if let Some(pieces) = closing
                 .filter(|_| ends_in_jump && !to_shared && last_printed.is_some_and(|last| Arc::ptr_eq(last, one)))
             {
-                out.extend(pieces.iter().flat_map(item_mid).map(Item::owned));
+                out.extend(sequences.close(pieces, true).into_iter().map(Item::owned));
                 out.extend(wrapped_frame.then_some(Item::Mark(Mark::Closed)));
                 closed = true;
             }
@@ -2700,7 +2784,7 @@ fn built(
                 }
                 Operation::Return => {
                     if let Some(pieces) = wrap.as_ref().and_then(|wrap| wrap.closes.get(&block.at)) {
-                        out.extend(pieces.iter().flat_map(|piece| item(piece).1).map(Item::owned));
+                        out.extend(sequences.close(pieces, false).into_iter().map(Item::owned));
                         out.extend(wrapped_frame.then_some(Item::Mark(Mark::Closed)));
                     }
                     out.extend(unwrapped_leave.iter().cloned().map(Item::owned));
@@ -2789,7 +2873,7 @@ fn built(
             }
         }
         if let Some(pieces) = closing.filter(|_| !closed) {
-            out.extend(pieces.iter().flat_map(item_mid).map(Item::owned));
+            out.extend(sequences.close(pieces, true).into_iter().map(Item::owned));
             out.extend(wrapped_frame.then_some(Item::Mark(Mark::Closed)));
         }
         let fall = _falls_to(block, &procedure.name)?;
@@ -2804,7 +2888,7 @@ fn built(
     }
     for (edge, restore, pieces) in split_edges {
         out.push(Item::Label(Label { name: label(number, edge) }));
-        out.extend(pieces.iter().flat_map(item_mid).map(Item::owned));
+        out.extend(sequences.close(&pieces, true).into_iter().map(Item::owned));
         out.extend(wrapped_frame.then_some(Item::Mark(Mark::Closed)));
         out.push(Item::owned(Semantics { target: restore, ..semantics(Operation::Jump, "jmp", vec![], vec![]) }));
     }
