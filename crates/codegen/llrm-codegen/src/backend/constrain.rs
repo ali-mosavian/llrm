@@ -1567,6 +1567,47 @@ mod tests {
         assert_eq!(got.insns()[0].uses, vec![2]);
     }
 
+    /// Constraining what was constrained adds nothing: the copies the first
+    /// run made are where the instructions want them, a word in EAX among
+    /// them.
+    #[test]
+    fn test_constraining_twice_is_constraining_once() {
+        let restore = semantics(Operation::Restore, "restore", vec![], vec![]);
+        let mut one = Insn::new(0x10, Some((0x10, 0x14)), Some(restore), vec![], vec![2]);
+        one.requires = vec![(Held { value: 2, width: 2, offset: 0 }, RegId::EAX)];
+        let body = LirBody::new(
+            "one",
+            0x10,
+            vec![LirBlock::new(0x10, vec![Arc::new(one)]).into()],
+            IndexMap::default(),
+            IndexMap::default(),
+        );
+        let classes = crate::backend::classes::RegisterClasses::m16();
+        let (once, fixed) = constrained(&body, Some(&IndexMap::default()), &classes);
+        assert!(!fixed.is_empty(), "the first run copies the word into eax");
+        let (twice, again) = constrained(&once, Some(&fixed), &classes);
+        assert!(again.keys().all(|value| fixed.contains_key(value)), "a second copy was made: {again:?}");
+        assert_eq!(twice.insns().len(), once.insns().len());
+    }
+
+    /// A byte pinned to AH is not in AL: the low byte is a register of its own.
+    #[test]
+    fn test_a_byte_in_ah_is_copied_where_an_idiom_wants_al() {
+        let restore = semantics(Operation::Restore, "restore", vec![], vec![]);
+        let mut one = Insn::new(0x10, Some((0x10, 0x14)), Some(restore), vec![], vec![2]);
+        one.requires = vec![(Held { value: 2, width: 1, offset: 0 }, RegId::AL)];
+        let body = LirBody::new(
+            "one",
+            0x10,
+            vec![LirBlock::new(0x10, vec![Arc::new(one)]).into()],
+            IndexMap::default(),
+            IndexMap::default(),
+        );
+        let (_, fixed) =
+            constrained(&body, Some(&pinned(&[(2, RegId::AH)])), &crate::backend::classes::RegisterClasses::m16());
+        assert!(!fixed.is_empty(), "a byte in ah was taken for one in al");
+    }
+
     /// `a[i] = (char)i` into a frame array: `trunc` reads the low byte of the
     /// index in place, so one value needed a byte register (ax..dx) and si
     /// or di at once, and the allocator refused the body ("value may be in
