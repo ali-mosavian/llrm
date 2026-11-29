@@ -39,12 +39,14 @@ PROGRAMS = (
     "long_double_arguments", "old_style_extra_args", "pair_return", "register_args_truncate", "spill_store_order", "sysv_abi", "x87_arguments",
     # the other frontends and runtimes #4146 broke (10 of 1014 at a1d904596): a memfuncs C program, QB programs, Nib examples, grep in BASIC
     "memfuncs_runtime", "bounds", "range_power", "channels", "level", "grep",
+    # #8174's DSE deleted a call that fills a local before it escapes: LINE drew nothing on DOS
+    "initialized_then_escapes",
 )
 
 
 def touches(files: list[str]) -> bool:
-    """Whether a merge changes code the call-shaped programs depend on: backend source or a target's selection rule, not a doc, a test, or the DAG path."""
-    backend = lambda f: f.startswith(("crates/backend/", "crates/codegen/", "crates/driver/llrm-driver/")) and f.endswith(".rs") and "/selectiondag" not in f  # noqa: E731
+    """Whether a merge changes code the call-shaped programs depend on: mid-end or backend source or a target's selection rule, not a doc, a test, or the DAG path."""
+    backend = lambda f: f.startswith(("crates/backend/", "crates/codegen/", "crates/driver/llrm-driver/", "crates/opt/")) and f.endswith(".rs") and "/selectiondag" not in f  # noqa: E731
     rule = lambda f: bool(TARGET_RULES.match(f)) and f.endswith((".rs", ".peep"))  # noqa: E731
     return any((backend(f) or rule(f)) and "_tests" not in f and "/tests/" not in f for f in files)
 
