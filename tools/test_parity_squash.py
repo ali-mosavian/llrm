@@ -2275,12 +2275,54 @@ def test_a_stage_that_could_not_run_is_refused_as_an_instrument_failure_not_a_re
     smoke.CAUSES["unit llrm-cc::did-not-run"] = "error: the package 'llrm-cc' does not contain this feature: toolchain"
     line = ps.refused_tests_line(["unit llrm-cc::did-not-run"], {})
     assert line.startswith("REFUSED: the lib-test stage could not run llrm-cc: error: the package 'llrm-cc' does not contain this feature"), line
-    assert "which the head passes" not in line
-    mixed = ps.refused_tests_line(["unit llrm-cc::did-not-run", "unit llrm-mir::scan"], {})
-    assert "could not run llrm-cc" in mixed and "the batch fails unit llrm-mir::scan, which the head passes" in mixed
+    assert "passes" not in line
+    mixed = ps.refused_tests_line(["unit llrm-cc::did-not-run", "unit llrm-mir::scan"], {}, base="8dd4c016282f")
+    assert "could not run llrm-cc" in mixed and "the batch fails unit llrm-mir::scan, which the base 8dd4c0162 passes" in mixed
 
 
 def test_the_lib_tests_line_says_how_many_crates_the_batch_changed_and_how_many_depend_on_them():
     """#10982 changed llrm-transforms alone and the log said "lib tests: 36 crates": llrm-cc's run looked like a crate the batch changed."""
     line = ps.lib_tests_line({"llrm-transforms", "llrm-cc", ps.SCAN_CRATE}, {"passed": 5, "names": "x", "seconds": 1}, {"llrm-transforms"})
     assert line.startswith("lib tests: 3 crates (1 changed, 1 depending on them and the scan crate), 5 tests passed"), line
+
+
+def test_a_refusal_names_the_base_it_was_compared_with_never_the_head():
+    """#11005 was refused with "the batch fails integration target_facts::…, which the head passes" while its own head was red: the comparison was with the base (release/next
+    at 8dd4c0162), and "the head" read as the PR's. Every comparison line names the base and its sha."""
+    sha = ps.git("rev-parse", ps.BASE).strip()[:9]
+    lines = [
+        ps.refused_tests_line(["integration target_facts::shared_code_holds_no_copy_of_a_target_fact"], {}),
+        *ps.subset_refusals(set(), {"unit llrm-mir::scan"}, fixes=False),
+        *ps.subset_refusals({"unit llrm-mir::scan"}, {"unit llrm-mir::scan"}, fixes=True),
+    ]
+    assert len(lines) == 3, lines
+    for line in lines:
+        assert f"the base {sha}" in line and "the head" not in line and "head fails" not in line, line
+
+
+def test_a_skipped_test_in_a_gate_run_is_a_refusal_naming_the_tool_and_the_host():
+    """A test that returns after `skipped <test>: <tool> is missing` tests nothing, and the gate read it as a pass (#11012 turns 126 panics and silent returns into such
+    lines). It refuses the batch, names the tool and the host, and the base skipping it too excuses nothing."""
+    smoke = ps.parity_smoke_module()
+
+    class Done:
+        returncode = 0
+        stdout = "running 2 tests\nskipped m68k_soft_fenv: LLRM_CLANG_M68K is missing: set LLRM_CLANG_M68K\ntest m68k_soft_fenv ... ok\ntest other ... ok\n\ntest result: ok. 2 passed; 0 failed\n"
+        stderr = ""
+
+    ran = smoke.dependants_lib_failures({"llrm-cc"}, run=lambda command, **kwargs: Done())
+    assert ran == {"skipped m68k_soft_fenv"}, ran
+    new = ps.new_lib_failures(["crates/driver/llrm-cc/src/lib.rs"], on_merged=lambda packages: set(ran), on_head=lambda by_package: set(by_package))
+    assert new == {"skipped m68k_soft_fenv"}, new
+    line = ps.refused_tests_line(sorted(new), {})
+    host = __import__("socket").gethostname()
+    assert line.startswith("REFUSED: the gate skipped m68k_soft_fenv: LLRM_CLANG_M68K is missing") and f"(on {host})" in line, line
+
+
+def test_no_comparison_with_the_base_excuses_a_skip():
+    """The single-PR path compares failure sets with `subset_refusals`: a skip the base shared was dropped there, so a missing tool on the runner host passed every PR."""
+    smoke = ps.parity_smoke_module()
+    skipped = smoke.skipped_tests("skipped m68k_soft_fenv: LLRM_CLANG_M68K is missing: set LLRM_CLANG_M68K\n", host="tinytim")
+    assert skipped == {"skipped m68k_soft_fenv"}
+    why = ps.subset_refusals(set(skipped), set(skipped), fixes=False, base="8dd4c016282f")
+    assert len(why) == 1 and "the gate skipped m68k_soft_fenv: LLRM_CLANG_M68K is missing" in why[0] and "(on tinytim)" in why[0], why
