@@ -6847,3 +6847,36 @@ fn test_a_register_zero_extended_into_itself_is_an_and_where_its_flags_are_dead(
         assert_eq!(result.what.as_ref().unwrap().name.as_deref(), Some(name), "reads_flags {reads_flags}");
     }
 }
+
+/// A call clobbers the flags and reads none (the pin's `CALLpcrel32`: EFLAGS is
+/// in the call's regmask, never a use). Read as the exit flags, every block
+/// before a call kept them live: exec_loop's byte-code dispatch, whose
+/// handlers call, stayed `movzx eax, byte [ebp]` (3 clocks on the 486) where
+/// `zeroed_load` writes `xor eax, eax; mov al, [ebp]` (2), QB single -O3 m32
+/// 295.0M model clocks against gcc's 276.2M.
+#[test]
+fn test_no_flag_is_live_before_a_call() {
+    let mov = Arc::new(insn(
+        1,
+        Some((1, 3)),
+        Some(sem(Operation::Move, "mov", vec![rl(RegId::DX, 2)], vec![rl(RegId::BX, 2)])),
+        vec![],
+        vec![],
+    ));
+    let call = Arc::new(insn(4, Some((4, 7)), Some(sem(Operation::Call, "call", vec![], vec![])), vec![], vec![]));
+    let input = body(
+        "f",
+        1,
+        vec![
+            block(1, vec![mov], vec![2]).into(),
+            block(2, vec![call], vec![3]).into(),
+            block(3, vec![], vec![]).into(),
+        ],
+    );
+    let live = _flags_live_out(&input);
+    assert!(
+        live.entering[&1].is_disjoint(&_flag_lanes(_ARITHMETIC)),
+        "flags live into a call: {:?}",
+        live.entering[&1]
+    );
+}
