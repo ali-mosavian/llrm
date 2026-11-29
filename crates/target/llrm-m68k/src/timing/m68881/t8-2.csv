@@ -1,0 +1,4 @@
+#title,Table 8-2. MC68881 Overall Execution Times (rows FMOVE to FPn and FMOVE to memory),page,8-14,notes,"*Add the appropriate effective address calculation time. **If the source or destination is an MPU data register, subtract five or two clock cycles, respectively."
+Instruction,FPn to FPm,Memory Source or Destination Operand Format / Integer,Memory Source or Destination Operand Format / Single,Memory Source or Destination Operand Format / Double,Memory Source or Destination Operand Format / Extended,Memory Source or Destination Operand Format / Packed
+FMOVE to FPn,33,60,52,58,56,870
+FMOVE to memory,—,100,80,86,72,2002
