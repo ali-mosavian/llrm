@@ -123,6 +123,8 @@ admit() {
   [ "${LG_NO_WAIT:-}" = 1 ] || { prio_edit add; trap 'prio_edit del' EXIT; }
   local next_note=0 busy l1 l5 why slots
   while :; do
+    # an `add` that timed out on prio.lock left this waiter out of the queue until the load fell (first, below, runs only then): add it again each pass
+    [ "${LG_NO_WAIT:-}" = 1 ] || [ -n "${my_start:-}" ] || prio_edit add
     read -r l1 _ < "$file"
     slots=$(slot_count "$l1")
     # Count, take a slot and record the job under one lock (admit.lock, bounded wait): two starters evaluating at once each saw the other only as a probe

@@ -407,6 +407,17 @@ class LostAdd(Env, unittest.TestCase):
         holder.wait(timeout=PROMPT)
         self.assertEqual(guard.wait(timeout=60), 0)
 
+    def test_a_waiter_whose_add_timed_out_is_queued_while_the_load_is_high(self):
+        """At host load 70 an `add` timed out on prio.lock; `first` re-adds a line only once the load allows a start, so the waiter stayed out of the queue
+        and every later starter went ahead of it."""
+        self.set_load(30.0, 30.0)
+        os.makedirs(self.slots)
+        holder = subprocess.Popen(["flock", os.path.join(self.slots, "prio.lock"), "sleep", "1.5"])
+        self.assertTrue(until(lambda: subprocess.run(["flock", "-n", os.path.join(self.slots, "prio.lock"), "true"]).returncode != 0))
+        guard = self.start("true", LG_LOCK_WAIT="0.3", LG_SETTLE="0", LG_POLL="0.05")
+        holder.wait(timeout=PROMPT)
+        self.queued(guard)
+
 
 class SlotFile(Env, unittest.TestCase):
     """A waiter's `echo > slots_now` truncates the file; another waiter's `cat` then read an empty count, `[ $busy -lt $slots ]` failed
