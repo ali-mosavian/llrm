@@ -31,10 +31,10 @@ TARGET = {
 # hardware float at 68020/040/060, ours and clang have no FPU (QB double.c 68020 -Os: gcc 3746 B hardware, 4078 B soft; bar read 332 B
 # low). arm64 (hard, FP regs) and m64 (SSE) agree with gcc's default; m32 is x87 on both sides (the canonical x87 ruling).
 GCC_FLOAT = {"m68k": ("-msoft-float",), "arm64": (), "m64": (), "m32": ()}
-# gcc's soft-float m68k <fenv.h> lacks the rounding modes a program may name (QB pfpu.c): the shim ours includes too
-# (targets.toml) gives them, and a bar built with it says so in its label.
-GCC_FENV = {"m68k": ("-include", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "toolchain/clang/softfenv.h"))}
-GCC_FENV_LABEL = "gcc -msoft-float + fenv shim"
+# Size bars only: m68k without a 68881 names no rounding mode but FE_TONEAREST, and QB pfpu.c names all four. The shim names them
+# for every column of the bar, which says so in its label; at run time they do nothing (tools/analysis/m68k_softfenv.h).
+FENV_SHIM = {"m68k": ("-include", os.path.join(os.path.dirname(os.path.abspath(__file__)), "analysis/m68k_softfenv.h"))}
+FENV_SHIM_LABEL = "fenv shim on every column (sizes only)"
 ZERO_INIT_PADDING = "-fzero-init-padding-bits=standard"  # gcc 15's upstream default, pinned; gcc < 15 rejects the option
 
 
@@ -43,9 +43,9 @@ def gcc_float(arch):
     return GCC_FLOAT[arch]
 
 
-def gcc_fenv(arch):
-    """gcc's fenv shim flags for `arch` (none where its own <fenv.h> names every rounding mode)."""
-    return GCC_FENV.get(arch, ())
+def fenv_shim(arch):
+    """The size bars' fenv shim flags for `arch`, every column's (none where <fenv.h> names every rounding mode)."""
+    return FENV_SHIM.get(arch, ())
 
 
 def flags(target, reloc=(), gcc_major=None):

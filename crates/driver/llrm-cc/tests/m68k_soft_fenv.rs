@@ -1,31 +1,62 @@
-//! glibc's m68k <fenv.h> names the rounding modes only with an FPU: without
-//! one (`-mcpu=68000`, or `-msoft-float`) QuickrBasic's pfpu.c was refused
-//! ("use of undeclared identifier 'FE_DOWNWARD'"), and the 68000 QB bar had 125
-//! of 126 modules. Needs the patched clang (`LLRM_CLANG_M68K`) and the m68k
-//! glibc headers.
+//! m68k without a 68881 (68000, or `-msoft-float`) has no rounding modes:
+//! soft-float arithmetic ignores fesetround, so 1/3 read the same in all four.
+//! A shim that named FE_DOWNWARD there made `#ifdef FE_DOWNWARD` say the mode
+//! exists, and a program that checks for it before relying on it was silently
+//! wrong. The modes stay unnamed without an FPU and named with one. Needs the
+//! patched clang (`LLRM_CLANG_M68K`) and the m68k glibc headers.
 
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-const SOURCE: &str = "#include <fenv.h>
-int mode(int m) { return m == 1 ? FE_DOWNWARD : m == 2 ? FE_UPWARD : m == 3 ? FE_TOWARDZERO : FE_TONEAREST; }
+const DETECTS: &str = "#include <fenv.h>
+#ifdef FE_DOWNWARD
+int mode(void) { return FE_DOWNWARD; }
+#else
+int mode(void) { return -1; }
+#endif
 ";
 
-#[test]
-fn a_program_naming_the_rounding_modes_compiles_without_an_fpu() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m68ksoftfenv-{}", std::process::id()));
+const NAMES: &str = "#include <fenv.h>
+int mode(void) { return FE_DOWNWARD; }
+";
+
+fn compile(
+    target: &str,
+    flags: &[&str],
+    source: &str,
+) -> Result<String, String> {
+    // the tests run at once: a directory per compile
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m68ksoftfenv-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("f.c"), SOURCE).unwrap();
-    for (target, flags) in [("m68k-68000", &[][..]), ("m68k-68020", &["-msoft-float"][..]), ("m68k-68020", &[][..])] {
-        let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", target)
-            .args(["-O0", "-S"])
-            .args(flags)
-            .arg("-o")
-            .arg(dir.join("f.s"))
-            .arg(dir.join("f.c"))
-            .output()
-            .unwrap();
-        assert!(run.status.success(), "{target} {flags:?}: {}", String::from_utf8_lossy(&run.stderr));
+    std::fs::write(dir.join("f.c"), source).unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
+        .env("LLRM_CC_TARGET", target)
+        .args(["-O1", "-S"])
+        .args(flags)
+        .arg("-o")
+        .arg(dir.join("f.s"))
+        .arg(dir.join("f.c"))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stderr).into_owned();
+    if run.status.success() { Ok(std::fs::read_to_string(dir.join("f.s")).unwrap()) } else { Err(said) }
+}
+
+#[test]
+fn without_an_fpu_no_rounding_mode_is_named() {
+    for (target, flags) in [("m68k-68000", &[][..]), ("m68k-68020", &["-msoft-float"][..])] {
+        let asm = compile(target, flags, DETECTS).unwrap_or_else(|why| panic!("{target} {flags:?}: {why}"));
+        assert!(!asm.contains("#32") && asm.contains("#-1"), "{target} {flags:?} named FE_DOWNWARD:\n{asm}");
+        let why = compile(target, flags, NAMES).expect_err("compiled a use of FE_DOWNWARD without an FPU");
+        assert!(why.contains("FE_DOWNWARD"), "{target} {flags:?}: {why}");
     }
+}
+
+#[test]
+fn with_the_68881_the_rounding_modes_are_named() {
+    let asm = compile("m68k-68020", &[], NAMES).unwrap_or_else(|why| panic!("{why}"));
+    assert!(asm.contains("#32"), "FE_DOWNWARD is not glibc's 0x20:\n{asm}");
 }

@@ -7,7 +7,7 @@ A,L,D=sys.argv[1:4]; T=os.environ['QB_TREE']; b=os.environ.get('QB_SCRATCH',temp
 sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'..'))
 import qbrow
 import stamp
-from external_flags import flags as bar_flags, gcc_float, gcc_fenv, GCC_FENV_LABEL  # the one flag set every external bar is built with
+from external_flags import flags as bar_flags, gcc_float, fenv_shim, FENV_SHIM_LABEL  # the one flag set every external bar is built with
 # One row per arch. cc: -m/-march words every column gets; gcc: the baseline compiler (gcc 15.2; the distro's plain `gcc` is 13.4);
 # gcc_cc: gcc-only words (float mode, excess precision, CPU); clang: the pin's clang target words, None = no clang bar; llc: the
 # sysroot: the env var naming the target's glibc root (QB is a hosted program: arm64-glibc, not the freestanding arm64-linux row); llrm-*-llc in DIST that LLRM_LLC names, None = the one beside llrm-cc; std: gcc's dialect.
@@ -18,8 +18,8 @@ ARCHES={
  'arm64':{'tgt':'arm64-glibc','sysroot':'LLRM_ARM64_SYSROOT','family':'arm64','cc':[],'reloc':('-fPIE',),'gcc':'aarch64-linux-gnu-gcc-15','gcc_cc':[],'extra':[],'clang':['--target=aarch64-linux-gnu'],'llc':'llrm-arm64-llc','std':'c2x'},
 }
 for cpu in ('68000','68020'):  # gcc-only bar: no clang for m68k
-    ARCHES['m68k-'+cpu]={'tgt':'m68k-'+cpu,'family':'none','cc':[],'reloc':(),'gcc':'m68k-linux-gnu-gcc','gcc_cc':[f'-m{cpu}',*gcc_float('m68k'),*gcc_fenv('m68k')],'extra':[],'clang':None,'llc':None,'std':'gnu2x',
-        'label':GCC_FENV_LABEL+('; its 68020 float returns are in d0/d1, ours in fp0 (by design): return-site bytes differ' if cpu=='68020' else '')}
+    ARCHES['m68k-'+cpu]={'tgt':'m68k-'+cpu,'family':'none','cc':[],'reloc':(),'gcc':'m68k-linux-gnu-gcc','gcc_cc':[f'-m{cpu}',*gcc_float('m68k')],'extra':[*fenv_shim('m68k')],'clang':None,'llc':None,'std':'gnu2x',
+        'label':'gcc -msoft-float; '+FENV_SHIM_LABEL+('; its 68020 float returns are in d0/d1, ours in fp0 (by design): return-site bytes differ' if cpu=='68020' else '')}
 if A not in ARCHES: sys.exit(f'qbbars: ARCH is one of {", ".join(ARCHES)}')
 R=ARCHES[A]; tgt=R['tgt']
 SYSROOT=os.environ.get(R['sysroot']) if R.get('sysroot') else None
