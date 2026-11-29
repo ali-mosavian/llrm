@@ -1473,7 +1473,7 @@ impl Intrinsic {
                     // no instruction set: what a general register of the
                     // target holds, in as many as it takes
                     || block.bits == NO_ISA
-                        && (types.int_bits(*ty).is_some_and(|bits| bits <= 64)
+                        && (types.int_bits(*ty).is_some()
                             || matches!(
                                 types.get(*ty),
                                 Type::Pointer(_) | Type::Float(FloatKind::Float | FloatKind::Double)
