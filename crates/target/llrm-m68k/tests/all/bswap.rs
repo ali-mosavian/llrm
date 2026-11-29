@@ -2,8 +2,9 @@
 //! (`M68kInstrShiftRotate.td`), which the emitter refused (`SUBREG_TO_REG of
 //! anything but a cleared low word`); a combine's shift by a constant made
 //! after legalization had the shared `i8` amount and no pattern
-//! (`CannotSelect(Shl)`, `x_popcount` at O1 to Os). Executed against C on
-//! qemu-m68k.
+//! (`CannotSelect(Shl)`, `x_popcount` at O1 to Os). A 64-bit `bswap` had no
+//! expansion (`Unsupported { op: BSwap, ty: I64 }`): QuickrBasic's cells
+//! refused 16 modules. Executed against C on qemu-m68k.
 
 use std::path::Path;
 use std::process::Command;
@@ -44,7 +45,7 @@ fn every_form_computes_what_c_computes_when_run() {
         for level in [Level::O1, Level::O2, Level::Os] {
             let mut text =
                 assembly(IR, cpu_of(cpu).unwrap(), level).unwrap_or_else(|why| panic!("{cpu} {level:?}: {why}"));
-            for name in ["bs", "bs_low", "bs_high", "rev", "rev_loop"] {
+            for name in ["bs", "bs_low", "bs_high", "bs64", "rev", "rev_loop"] {
                 text = text.replace(&format!("{name}:"), &format!(".globl {name}\n{name}:"));
             }
             let source = support::unique_path("bswap-s");
@@ -64,7 +65,7 @@ fn every_form_computes_what_c_computes_when_run() {
             assert_eq!(
                 code,
                 Some(0),
-                "{cpu} {level:?}: wrong form (1 bs, 2 low byte, 4 high byte, 8 bit reverse, 16 loop)"
+                "{cpu} {level:?}: wrong form (1 bs, 2 low byte, 4 high byte, 8 bit reverse, 16 loop, 32 bs64)"
             );
         }
     }
