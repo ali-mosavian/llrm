@@ -113,6 +113,9 @@ pub struct CallFrameOpt {
     /// The most argument slots a call's cleanup pops into a dead register
     /// in place of `add sp` (`Profile::pops_arguments`); 0 where none.
     pub pop_words: i64,
+    /// [`Self::pop_words`] in a block that runs more than once a call
+    /// (`Profile::pops_arguments_in_block`).
+    pub pop_words_hot: i64,
     /// A one-slot pad before a call's pushes is a push of a dead register
     /// (`Profile::pushes_pad`).
     pub pushes_pad: bool,
@@ -189,6 +192,7 @@ impl LIRTransform for ReserveCallFrame {
             call_alignment: 1,
             phase_step: 1,
             pop_words: 0,
+            pop_words_hot: 0,
             pushes_pad: false,
             pops_frame_slot: false,
         };
@@ -626,13 +630,7 @@ impl CallFrameOpt {
         }
         let dynamic = self.has_var_sized || self.allocates_dynamically(body);
         let phase = self.call_phase(&contexts, dynamic);
-        let mode = llrm_support::env_var("LLRM_EXP_CFO");
-        let profitable = match mode.as_ref().and_then(|one| one.to_str()) {
-            Some("a") => self.is_profitable(&contexts, dynamic, 0),
-            Some("c") => self.is_profitable_in_bytes(body, &contexts, dynamic, phase),
-            _ => self.is_profitable(&contexts, dynamic, phase),
-        };
-        if !profitable {
+        if !self.is_profitable_in_bytes(body, &contexts, dynamic, phase) {
             return body.clone();
         }
         let mut out = body.clone();
@@ -756,8 +754,16 @@ impl CallFrameOpt {
         advantage >= 0
     }
 
-    /// EXPERIMENT (c): `isProfitable` with the encoded bytes of each form in
-    /// place of its ~3-byte estimates.
+    /// `isProfitable` in the bytes the target encodes each form in, in place
+    /// of its ~3-byte estimates: a push from a folded load, the cleanup as
+    /// pops, a one-slot pad as a push, and the reserved area's own
+    /// prologue `sub` and epilogue `add`s. Still one verdict per function.
+    ///
+    /// DEVIATE CFO-BYTES (owner x87-cordic-2, exit 2026-12-31): the pin
+    /// prices ~3 bytes a form and realigns by `isAligned(StackAlign,
+    /// ExpectedDist)` from phase 0; ours realigns at the frame's chosen phase
+    /// ([`Self::call_phase`]), where the estimates chose pushes the encoder
+    /// makes longer. Rows M32-CFO-BYTES-OS / -O2.
     fn is_profitable_in_bytes(
         &self,
         body: &LirBody,
@@ -783,7 +789,12 @@ impl CallFrameOpt {
             dests: vec![Loc::Reg(llrm_lir::Reg { register: RegId::ECX, width: self.slot as u32 })],
             ..Semantics::new(Operation::Pop)
         };
-        let Some(pop) = self.encoded(&pop) else {
+        let push = Semantics {
+            name: Some("push".into()),
+            sources: vec![Loc::Reg(llrm_lir::Reg { register: RegId::ECX, width: self.slot as u32 })],
+            ..Semantics::new(Operation::Push)
+        };
+        let (Some(pop), Some(push)) = (self.encoded(&pop), self.encoded(&push)) else {
             return self.is_profitable(contexts, has_var_sized, phase);
         };
         // A reserved call area with no other frame object is a `sub` in the
@@ -798,7 +809,7 @@ impl CallFrameOpt {
             if area > 0 {
                 let returns = operands().filter(|what| what.op == Operation::Return).count().max(1) as i64;
                 let (sub, add) = if area == self.slot && self.pops_frame_slot {
-                    (Some(pop), Some(pop))
+                    (Some(push), Some(pop))
                 } else {
                     (self.encoded(&stack(area, "sub")), self.encoded(&stack(area, "add")))
                 };
@@ -823,9 +834,11 @@ impl CallFrameOpt {
             // The cleanup takes the pad with the arguments.
             let pad = (self.align - (phase + context.expected_dist) % self.align) % self.align;
             let words = (dist + pad) / self.slot;
-            advantage -= if words <= self.pop_words { words * pop } else { add };
+            let runs = body.frequencies.as_ref().and_then(|kept| kept.0.get(&body.blocks[context.block].at)).copied();
+            let pops = if runs.is_some_and(|runs| runs > 1.0) { self.pop_words_hot } else { self.pop_words };
+            advantage -= if words <= pops { words * pop } else { add };
             if pad != 0 {
-                advantage -= if pad == self.slot && self.pushes_pad { pop } else { sub };
+                advantage -= if pad == self.slot && self.pushes_pad { push } else { sub };
             }
             for store in context.stores.iter().flatten() {
                 let what = store.what.as_ref().expect("semantics");
@@ -1211,6 +1224,7 @@ mod tests {
             call_alignment: 1,
             phase_step: 4,
             pop_words: 0,
+            pop_words_hot: 0,
             pushes_pad: false,
             pops_frame_slot: false,
         }
