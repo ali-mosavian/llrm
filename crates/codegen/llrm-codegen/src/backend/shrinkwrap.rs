@@ -355,7 +355,7 @@ fn wrapped_afresh(
     size: bool,
 ) -> Option<Wrap> {
     body.facts.0.bump("shrinkwrap");
-    if body.noreturn || (kept.is_empty() && frame.is_none()) || body.blocks.is_empty() {
+    if body.noreturn || (kept.is_empty() && (frame.is_none() || !moves)) || body.blocks.is_empty() {
         return None;
     }
     let from_entry = dominance(&body.blocks, Some(body.entry));
