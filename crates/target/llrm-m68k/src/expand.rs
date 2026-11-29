@@ -735,6 +735,9 @@ pub fn finish_with(
             }
             None => {}
         }
+        if let Some((opcode, _)) = pushes.fp0_push(store) {
+            return Ok(mc::Inst { opcode, operands: vec![] });
+        }
         match pushes.folded_load(store) {
             Some(load) => {
                 let Kind::Op(name) = insts[load].kind else { return Err("a folded load is an instruction".to_owned()) };
@@ -832,7 +835,7 @@ pub fn finish_with(
             waiting.sort_by(|a, b| b.0.cmp(&a.0));
             for (_, store) in waiting.drain(..) {
                 out.push(push_for(store, pushed)?);
-                pushed += 4;
+                pushed += pushes.push_bytes(store);
             }
         }
         let operands = convert(inst, pushed)?;
@@ -845,7 +848,7 @@ pub fn finish_with(
         }
         if pushes.is_push(index) {
             out.push(push_for(index, pushed)?);
-            pushed += 4;
+            pushed += pushes.push_bytes(index);
             continue;
         }
         if pushes.is_down(index) {

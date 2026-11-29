@@ -25,12 +25,18 @@ fn reads_fp0(line: &str) -> bool {
     line.starts_with("fmove") && line.contains("%fp0,")
 }
 
-/// The lines after each `jsr name`.
+/// Each `jsr name` and the first `fmove` or `jsr` after it: where a result in
+/// `%fp0` is read (other arguments of the next call may be pushed first).
 fn after_calls(text: &str) -> Vec<(String, String)> {
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
     lines
-        .windows(2)
-        .filter_map(|pair| pair[0].strip_prefix("jsr\t").map(|name| (name.to_owned(), pair[1].to_owned())))
+        .iter()
+        .enumerate()
+        .filter_map(|(at, line)| {
+            let name = line.strip_prefix("jsr\t")?;
+            let next = lines[at + 1..].iter().find(|one| one.starts_with("fmove") || one.starts_with("jsr"))?;
+            Some((name.to_owned(), (*next).to_owned()))
+        })
         .collect()
 }
 
@@ -46,6 +52,30 @@ fn a_c_call_reads_its_float_result_from_fp0_and_a_runtime_call_from_d0() {
     for (callee, next) in &calls {
         if callee.starts_with("__") {
             assert!(!reads_fp0(next), "{callee} is the runtime's, its result is in %d0:\n{text}");
+        }
+    }
+}
+
+/// A result that is only the next call's argument is pushed from `%fp0`:
+/// moved to `%d0`/`%d1` through the stack and pushed back, `fptosi` of `pow`
+/// cost 8 bytes a call (rint_libcall -Os +42 B).
+#[test]
+fn a_result_passed_to_the_next_call_is_pushed_from_fp0() {
+    let ir = std::fs::read_to_string(fixture("fp0_rt/ops.ll")).unwrap();
+    for level in [Level::O2, Level::Os] {
+        let text = driver::assembly(&ir, driver::cpu_of("68020").unwrap(), level).expect("compiles");
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        for (name, push) in
+            [("pow", "fmove.d\t%fp0, -(%sp)"), ("rint", "fmove.d\t%fp0, -(%sp)"), ("scalef", "fmove.s\t%fp0, -(%sp)")]
+        {
+            let at = lines
+                .iter()
+                .position(|line| *line == format!("jsr\t{name}"))
+                .unwrap_or_else(|| panic!("no {name}:\n{text}"));
+            assert!(
+                lines[at + 1] == push && !lines[at + 2].starts_with("move.l\t(%sp)+"),
+                "{level:?} {name}: not pushed from %fp0:\n{text}"
+            );
         }
     }
 }

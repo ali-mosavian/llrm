@@ -45,6 +45,9 @@ pub fn clocks_of(
     if let Some(clocks) = known {
         return Ok(clocks);
     }
+    if let Some(clocks) = crate::dagisel::fpret::clocks(inst.opcode) {
+        return Ok(clocks);
+    }
     let clocks = crate::timing::cost(cpu, &mc::print(inst)?, size, false)?.clocks;
     MEMO.with(|memo| memo.borrow_mut().clocks[cpu as usize].entry(inst.clone()).or_default().push((size, clocks)));
     Ok(clocks)
