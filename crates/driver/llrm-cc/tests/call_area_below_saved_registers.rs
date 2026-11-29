@@ -112,7 +112,9 @@ fn test_a_call_area_keeps_the_saves_off_the_cold_path() {
     if !cfg!(target_arch = "x86_64") {
         return;
     }
-    for level in ["-O2", "-Os"] {
+    // -Os: the call frame byte model keeps the area there; at -O2 the one
+    // argument is pushed.
+    for level in ["-Os"] {
         let (body, printed) = built_and_run("call_area_shrink_wrapped", M32, level, "wrapped");
         let at = |what: &dyn Fn(&str) -> bool| body.iter().position(|line| what(line.trim()));
         let stored = at(&|line| line.starts_with("mov") && line.contains("[esp],"));
