@@ -189,6 +189,12 @@ pub struct Insn {
     /// A load of memory that never changes (a constant global:
     /// `isDereferenceableInvariantLoad`).
     pub invariant: bool,
+    /// The target declares that it reads memory (`mayLoad`), named in an
+    /// operand or not: an m68k `move.l (a0), d0` is a `Binary` on `a0` here.
+    pub declared_load: bool,
+    /// The target declares that it writes memory (`mayStore`), named in an
+    /// operand or not: an m68k `move.l d0, (a0)+` defines only `a0`.
+    pub declared_store: bool,
     /// What its load or store reaches (`MachineMemOperand`), where the target
     /// knows; none: it may reach anything (`Insn::may_alias`).
     pub memory: Option<crate::model::memref::MemRef>,
@@ -585,6 +591,8 @@ impl Insn {
             rematerialized,
             volatile,
             invariant,
+            declared_load,
+            declared_store,
             memory,
             reads_complete,
             pair,
@@ -626,6 +634,8 @@ impl Insn {
             rematerialized: rematerialized.clone(),
             volatile: volatile.clone(),
             invariant: invariant.clone(),
+            declared_load: declared_load.clone(),
+            declared_store: declared_store.clone(),
             memory: memory.clone(),
             reads_complete: reads_complete.clone(),
             pair: pair.clone(),
@@ -828,6 +838,8 @@ impl Insn {
             rematerialized: false,
             volatile: false,
             invariant: false,
+            declared_load: false,
+            declared_store: false,
             memory: None,
             reads_complete: false,
             pair: None,
@@ -924,6 +936,36 @@ impl Insn {
     #[must_use]
     pub fn invariant(&self) -> bool {
         self.invariant
+    }
+
+    /// Whether the target declares that it loads (`mayLoad`).
+    #[must_use]
+    pub fn declares_load(&self) -> bool {
+        self.declared_load
+    }
+
+    /// Whether the target declares that it stores (`mayStore`).
+    #[must_use]
+    pub fn declares_store(&self) -> bool {
+        self.declared_store
+    }
+
+    /// Whether it reads memory: a source cell, or a load the target declares.
+    /// `lea` names a cell and reads none (LEA32r is not `mayLoad`).
+    #[must_use]
+    pub fn reads_memory(&self) -> bool {
+        self.declared_load
+            || self.what.as_ref().is_some_and(|what| {
+                what.op != Operation::Address && what.sources.iter().any(|place| matches!(place, Loc::Mem(_)))
+            })
+    }
+
+    /// Whether it writes memory: a destination cell, or a store the target
+    /// declares.
+    #[must_use]
+    pub fn writes_memory(&self) -> bool {
+        self.declared_store
+            || self.what.as_ref().is_some_and(|what| what.dests.iter().any(|place| matches!(place, Loc::Mem(_))))
     }
 
     /// Whether it reads no register beyond its `requires` and the epilogue's.

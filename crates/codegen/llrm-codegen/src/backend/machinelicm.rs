@@ -315,6 +315,11 @@ fn candidate(
         return false;
     }
     let load = (loads || one.invariant()) && loaded(one).is_some();
+    // A store stays, and a load its operands do not name moves only where a
+    // load may (`move.l (a0), d0` is an operation on `a0`).
+    if one.declares_store() || one.declares_load() && !(loads || one.invariant()) {
+        return false;
+    }
     let pure = load
         || frees_its_source
         || matches!(
