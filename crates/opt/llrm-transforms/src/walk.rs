@@ -720,14 +720,11 @@ impl ProgramPass for Walk {
                             let mut accepted_light = false;
                             let mut hot_tried = 0;
                             for (calls, credit) in units {
-                                // INL-HOT: a unit of sites the pin's threshold
-                                // alone refused; a trial costs the
-                                // Simplify list over the caller, so a caller
-                                // tries at most HOT_TRIALS of them.
+                                // A unit of hot sites a size build's threshold
+                                // alone refused (INL-SPEED-OS); a trial costs
+                                // the Simplify list over the caller, so a
+                                // caller tries at most HOT_TRIALS of them.
                                 let hot = calls.iter().all(|one| trials[one].hot);
-                                if hot && self.inline.limit >= 250 && !tti.inline_hot_trial_at_o3() {
-                                    continue;
-                                }
                                 if hot {
                                     if hot_tried >= HOT_TRIALS {
                                         continue;
@@ -2155,7 +2152,7 @@ pub fn function_bytes(
         / 100
 }
 
-/// INL-HOT: the most trials of hot sites a caller tries.
+/// The most trials of hot sites a caller tries.
 const HOT_TRIALS: usize = 4;
 
 /// SZ2: whether a trial's copies are kept. Priced (speed, a byte rate): the
@@ -2209,8 +2206,8 @@ fn trial_accepted(
 ) -> bool {
     if priced {
         // A copy that leaves the module no larger and runs in fewer clocks
-        // needs no callee to go with it. INL-HOT: a hot site needs no
-        // callee going with the copy; the rate alone decides.
+        // needs no callee to go with it, nor does a hot site: the rate alone
+        // decides.
         // No rate: the copy must not grow the module.
         return (credit > 0 || hot || (keeps_shrinking && growth <= 0 && saved > 0))
             && growth * rate <= saved * 1000

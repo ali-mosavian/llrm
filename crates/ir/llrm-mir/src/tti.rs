@@ -1626,14 +1626,6 @@ pub trait Tti {
         0
     }
 
-    /// INL-HOT: the least site frequency (over the caller's entry) at which a
-    /// call the pin's threshold alone refused is tried inlined at -O2/-O3 and
-    /// kept where the rate pays. Whole units of relative frequency. None: the
-    /// threshold is final.
-    fn inline_hot_trial_frequency(&self) -> Option<i64> {
-        None
-    }
-
     /// DEVIATE INL-SPEED-OS (owner w11, exit 2026-12-05): at a size build an
     /// SZ2 trial the byte count refuses is kept where its sites run at
     /// least this many times per call of the caller and the copies save clocks,
@@ -1649,11 +1641,6 @@ pub trait Tti {
     /// `inline_trial_speed_at_size` keeps, is also tried inlined at a size
     /// build (the sites the by-size bound refused are always tried).
     fn inline_hot_trial_at_size(&self) -> bool {
-        false
-    }
-
-    /// Whether INL-HOT's trials run at -O3 too (false: -O2 only).
-    fn inline_hot_trial_at_o3(&self) -> bool {
         false
     }
 

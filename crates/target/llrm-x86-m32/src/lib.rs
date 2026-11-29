@@ -322,9 +322,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         inline_size_bytes: true,
         inline_o1_unit_bytes_milli: 1000,
         speed_inline_milliclocks_per_byte: per_byte,
-        // The rate prices the trials past the bar (INL-HOT) and refuses
-        // nothing under it: `strg_alloc` read 151 B against 22 clk saved at
-        // its static frequency and ran 1.03M times in QB strings -O2.
+        // The rate binds under m32's own bar (-O1) and refuses nothing under
+        // the pin's: `strg_alloc` read 151 B against 22 clk saved at its
+        // static frequency and ran 1.03M times in QB strings -O2.
         speed_inline_rate_cuts_under_bar: false,
         sdiv_by_magnitude: true,
         call_sequence_fixed_clocks: costs.call + costs.return_,
@@ -411,18 +411,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // recursion programs it cost +5556 B and
         // +1.12 M instructions over -O2 (REC-8).
         recursive_inlining_depth: Some((2, 2)),
-        // DEVIATE INL-HOT (owner m32, exit 2026-12-20): a call the pin's
-        // threshold alone refuses, at a site 16x the caller's entry or hotter,
-        // is tried inlined at -O2 and kept where the rate pays, the trial
-        // counting the callee's preserved registers (x_sf_* -O2
-        // clk -10..-23%, +516..676 B; jpeg -0.4% clk,
-        // +442..586 B). Trips are the pin's block frequency (31 in x_sf_add's
-        // loop, 400 run), not a profile. -O3 too since 2026-11-12: jpeg no
-        // longer meets a trial there.
-        inline_hot_trial_frequency: Some(16),
-        // x_sf_* -O3 clk -10..-16 k, +528..657 B; the other 116 programs are
-        // unchanged at -O2 and -O3.
-        inline_hot_trial_at_o3: true,
         // A callee that keeps more than eax/ecx/edx live pushes and pops ebx,
         // esi, edi, ebp once per call: the trial's clocks saved count it.
         callee_saved: Some((3, 4, costs.argument + costs.pop)),

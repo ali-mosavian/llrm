@@ -262,7 +262,8 @@ impl Tti for Mos6502 {
         true
     }
 
-    /// The rate refuses under the pin's bar too: the 6502's -O2/-O3 price a byte at 3 clocks (user ruling 2026-11-25).
+    /// The rate refuses under the pin's bar too: the 6502's -O2/-O3 price a
+    /// byte at 3 clocks (user ruling 2026-11-25).
     fn speed_inline_rate_cuts_under_bar(&self) -> bool {
         true
     }
