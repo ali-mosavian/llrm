@@ -56,15 +56,33 @@ fn slot_offset(
 #[derive(Debug)]
 pub struct M68kCalling {
     convention: Convention,
+    /// A `float` or `double` result is in `%fp0` ([`super::fpret`]).
+    fp_results: bool,
 }
 
 impl Default for M68kCalling {
     fn default() -> Self {
-        Self { convention: abi::c() }
+        Self { convention: abi::c(), fp_results: false }
     }
 }
 
 impl M68kCalling {
+    /// The convention where a float result is in `%fp0`.
+    pub fn with_fp_results(fp_results: bool) -> Self {
+        Self { fp_results, ..Self::default() }
+    }
+
+    /// The pseudo that moves a float result between `%fp0` and `%d0`/`%d1`,
+    /// when `whole` (the value's own type) is one `%fp0` holds.
+    fn fp_pseudo(
+        &self,
+        whole: EVT,
+        names: [&str; 2],
+    ) -> Option<u32> {
+        let width = super::fpret::width_of(whole).filter(|_| self.fp_results)?;
+        super::fpret::code_of(names[width]).map(u32::from)
+    }
+
     /// Where each argument is: its offset in the stack arguments, and the bytes
     /// they take (`AnalyzeCallOperands`, `getAlignedCallFrameSize`).
     fn place(
@@ -290,6 +308,11 @@ impl M68kCalling {
         );
         let mut chain = SDValue { node: end.node, res: 0 };
         let mut glue = SDValue { node: end.node, res: 1 };
+        if let Some(code) = ins.first().and_then(|one| self.fp_pseudo(one.arg_vt, super::fpret::FROM_FP0)) {
+            let moved = dag.get_node_multi(ISD::Machine(code), &[EVT::OTHER, EVT::GLUE], &[chain, glue]);
+            chain = SDValue { node: moved.node, res: 0 };
+            glue = SDValue { node: moved.node, res: 1 };
+        }
         // `LowerCallResult`
         let mut values = Vec::new();
         for (at, result) in ins.iter().enumerate() {
@@ -383,6 +406,13 @@ impl M68kCalling {
             chain = SDValue { node: copy.node, res: 0 };
             glue = Some(SDValue { node: copy.node, res: 1 });
             operands.push(dag.get_phys_register(vt, register));
+        }
+        if let Some(code) = outs.first().and_then(|one| self.fp_pseudo(one.arg_vt, super::fpret::TO_FP0)) {
+            let mut moved_operands = vec![chain];
+            moved_operands.extend(glue);
+            let moved = dag.get_node_multi(ISD::Machine(code), &[EVT::OTHER, EVT::GLUE], &moved_operands);
+            chain = SDValue { node: moved.node, res: 0 };
+            glue = Some(SDValue { node: moved.node, res: 1 });
         }
         operands[0] = chain;
         operands.extend(glue);

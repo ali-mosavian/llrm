@@ -36,6 +36,8 @@ use crate::emit::{MInst, Operand, spill};
 use crate::frame::{Function, Layout, layout};
 
 const EXTRACT_SUBREG: u16 = 8;
+/// `TargetOpcode::MEMBARRIER`: an empty inline-asm block.
+pub const MEMBARRIER: u16 = llrm_dagisel::generated::ids::target_opcode::MEMBARRIER;
 const REG_SEQUENCE: u16 = 19;
 const COPY: u16 = 20;
 /// `RegisterClass` ids of the generated descriptions.
@@ -821,7 +823,7 @@ fn expand_selects(
 /// The constants (`LDI8`, `LDI16`) written once that a select reads.
 struct SoleUse {
     /// The item positions of the constant definitions that move into an arm.
-    defs: std::collections::HashSet<usize>,
+    defs: llrm_support::hash::HashSet<usize>,
     /// (select position, cell) -> the constant's value.
     uses: HashMap<(usize, String), i64>,
 }
@@ -1183,6 +1185,8 @@ fn lower(
                         MInst::new(op::COPY8, vec![Operand::Reg(format!("{word}+1")), high]),
                     ])
                 }
+                // an empty inline-asm block: no bytes, its place kept
+                MEMBARRIER => Ok(vec![MInst::new(MEMBARRIER, Vec::new())]),
                 op::ADJCALLSTACKDOWN | op::ADJCALLSTACKUP => match location(module, name, one, at(1), values, cells)? {
                     Operand::Imm(0) => Ok(Vec::new()),
                     _ => Err("a call with stack arguments needs frame.rs".into()),
@@ -1369,13 +1373,13 @@ fn speed_division16_pays(
     // the rate every size-reducing choice of the target is made at, and
     // then the share rule holds the growth to the module
     let repays = saved >= growth.max(0) as u64 * u64::from(crate::alloc::Tuning::SPEED.clocks_per_byte);
-    if std::env::var_os("LLRM_DEBUG_TRIAL").is_some() {
+    if llrm_support::env_set("LLRM_DEBUG_TRIAL") {
         eprintln!(
             "division16 at speed: saved {saved} clk, growth {growth} B, module {clocks} clk {bytes} B, repays {repays}, share {}",
             crate::routines::speed_share_percent("division16")
         );
     }
-    if std::env::var_os("LLRM_6502_DIV16_NOSHARE").is_some() {
+    if llrm_support::env_set("LLRM_6502_DIV16_NOSHARE") {
         return Ok(repays);
     }
     Ok(repays
@@ -1426,7 +1430,7 @@ fn division16_terms(
     // the priced clocks leave out the routine's own run
     let layout =
         llrm_mir::datalayout::DataLayout::parse(module.datalayout.as_deref().ok_or("a module with no datalayout")?)?;
-    let weights: std::collections::HashMap<usize, Vec<u64>> = module
+    let weights: llrm_support::hash::HashMap<usize, Vec<u64>> = module
         .globals
         .iter()
         .enumerate()
@@ -1464,7 +1468,7 @@ fn fast_division_pays_at_size(
     let (clocks, bytes) = priced(module, parts, compact)?;
     let layout =
         llrm_mir::datalayout::DataLayout::parse(module.datalayout.as_deref().ok_or("a module with no datalayout")?)?;
-    let weights: std::collections::HashMap<usize, Vec<u64>> = module
+    let weights: llrm_support::hash::HashMap<usize, Vec<u64>> = module
         .globals
         .iter()
         .enumerate()

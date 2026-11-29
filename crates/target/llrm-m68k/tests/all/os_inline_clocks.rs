@@ -2,17 +2,16 @@
 //! (u64_shift_select_arms: a 64-bit shift whose result is cut to its low word,
 //! four calls) stayed a call at -Os: the size bound refused the inline (+72 B),
 //! the bytes bar had 118 B to spare and the program ran 8606 clocks against
-//! clang's 7780. OS-INLINE-TRIAL-CLOCKS builds the inline too and keeps it
-//! where the finished code is faster within the bytes ceiling.
+//! clang's 7780. OS-INLINE-TRIAL-CLOCKS builds the inline too and keeps the
+//! smaller (-Os: bytes decide, ruling of 2026-11-28).
 
 use llrm_m68k::driver::{Level, assembly, cpu_of, object};
 
 /// Each call's arguments are read, then a volatile store sits before the call:
 /// #10057 fuses volatile loads into the pushes when nothing is between, which
 /// made the call build 8 B and 16 clk cheaper and the inline (+32 % bytes
-/// for about -10 % real clocks, 8590 against 7704) no longer pay:
-/// `trial::pays_tests` records that pair. The store keeps the loads unfused,
-/// the shape this trial was made for.
+/// for about -10 % real clocks, 8590 against 7704) no longer pay. The store
+/// keeps the loads unfused, the shape this trial was made for.
 const PICK: &str = "target datalayout = \"E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16\"
 declare void @report(i32)
 define dso_local i32 @main() nounwind optsize {
@@ -83,17 +82,18 @@ join:
   ret i64 %sel
 }";
 
+/// The inline is faster (7704 clk against 8606 as a call) and larger: a bytes
+/// ceiling of half as much again kept it.
 #[test]
-fn the_faster_inline_is_kept_at_os_within_the_bytes_ceiling() {
+fn the_faster_larger_inline_is_put_back_at_os() {
     let cpu = cpu_of("68000").unwrap();
     let asm = assembly(PICK, cpu, Level::Os).expect("compiles");
-    assert!(!asm.contains("pick"), "pick is still a function at -Os (8606 clk as a call, 7704 inlined):\n{asm}");
-    // the same program with the call kept: the ceiling is a half more
+    assert!(asm.contains("pick:"), "pick was inlined at -Os though the calls are smaller:\n{asm}");
     let plain =
         PICK.replace("@pick(i32 %a, i32 %e) nounwind optsize {", "@pick(i32 %a, i32 %e) nounwind optsize noinline {");
     let (kept, called) =
         (object(PICK, cpu, Level::Os, "t.ll").unwrap().len(), object(&plain, cpu, Level::Os, "t.ll").unwrap().len());
-    assert!(kept * 2 <= called * 3, "the inline is {kept} B against {called} B with the call");
+    assert_eq!(kept, called, "the trial kept {kept} B against {called} B with the call");
 }
 
 /// stack_arrays_copy: inlining `bench` turned `bench(63) * 100` from a `muls`
