@@ -354,8 +354,8 @@ def link_basic(objs: dict[str, tuple[Path, str]], work: Path) -> dict[str, str]:
             continue
         ran = dosbatch.run([Job(stem, "obj", path, map=True) for stem, path in mine.items()], work / f"link-{dialect}", tools=tools)
         for stem in mine:
-            if ran[stem].status == "not built":
-                failed[stem] = "link: " + ran[stem].detail
+            if ran[stem].failure:
+                failed[stem] = "link: " + ran[stem].failure
             else:
                 for suffix in ("EXE", "MAP"):
                     shutil.copy(work / f"link-{dialect}" / f"{stem.upper()}.{suffix}", work / f"{stem}.{suffix.lower()}")
@@ -702,8 +702,8 @@ def measure_references(selected: list[str], opts: list[str], work: Path, timing:
         ran = dosbatch.run(jobs, folder / reference, tools=tools)
         for (directory, variant, stem) in bas:
             key = (variant.name, reference, "O2")
-            if ran[stem].status == "not built":
-                out[key] = {"error": f"{reference}: " + ran[stem].detail}
+            if ran[stem].failure:
+                out[key] = {"error": f"{reference}: " + ran[stem].failure}
                 continue
             exe, listing, obj = folder / f"{reference}-{stem}.exe", folder / f"{reference}-{stem}.map", folder / f"{reference}-{stem}.obj"
             for source, target in ((f"{stem}.EXE", exe), (f"{stem}.MAP", listing), (f"{stem}.OBJ", obj)):
