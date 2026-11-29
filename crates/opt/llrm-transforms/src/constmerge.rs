@@ -221,11 +221,9 @@ fn merge(
         for (old, new) in replacements {
             let aligned = |module: &Module, id: GlobalId| {
                 let GlobalKind::Variable(variable) = &module.global(id).kind else { unreachable!("a variable") };
-                variable
-                    .align
-                    .unwrap_or_else(
-                        || layout.global_align(&module.context.types, variable.ty, None, false, true, false),
-                    )
+                variable.align.unwrap_or_else(|| {
+                    layout.global_align(&module.context.types, variable.ty, None, false, true, false, false, None)
+                })
             };
             let stated = |module: &Module, id: GlobalId| match &module.global(id).kind {
                 GlobalKind::Variable(variable) => variable.align.is_some(),

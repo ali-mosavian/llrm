@@ -74,6 +74,7 @@ pub fn handled(
             constant: true,
             initializer: Some(initializer),
             align: None,
+            align_if_free: None,
         };
         let lines = module.add_variable(&format!("$QB$ERL${name}"), variable, Linkage::Internal)?;
         Some((module.reference(lines), table))
@@ -125,6 +126,7 @@ pub fn active_global(module: &mut Module) -> Result<ConstantId, String> {
             constant: false,
             initializer: Some(none),
             align: None,
+            align_if_free: None,
         },
         Linkage::Internal,
     )?;
@@ -145,6 +147,7 @@ pub fn last_erl_global(module: &mut Module) -> Result<ConstantId, String> {
             constant: false,
             initializer: Some(none),
             align: None,
+            align_if_free: None,
         },
         Linkage::Internal,
     )?;

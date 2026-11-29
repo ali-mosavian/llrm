@@ -47,9 +47,6 @@ const NAMED: &[(&str, &str)] = &[
     ("dialect.toml", "letters.*"),
     // An instruction-set catalog is a table keyed by feature name.
     ("features.toml", "*"),
-    // A marker only the data-layout tests read: a target with it states no
-    // `S` (`tools/test_datalayout_stack.py`, which `readers` leaves out).
-    ("datalayout.toml", "stack_alignment_unstated"),
 ];
 
 /// A tune file names its instruction forms: `Timings::parse_tuned` looks each
