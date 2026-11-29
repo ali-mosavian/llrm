@@ -40,6 +40,7 @@ use crate::mc::inst::{
     VectorFpUnary, VectorIntUnary, VectorLongOp, VectorOp, VectorReduce, VectorShift,
 };
 use crate::mc::visit::Reg;
+use crate::mc::visit::{RegRef, Role};
 use crate::mfunc::{Callee, INCOMING_ARGUMENTS, MBlock, MFunc, Op, OpList, PoolEntry, block_label};
 
 /// The machine opcode's name.
@@ -1450,6 +1451,61 @@ impl Emitter<'_> {
         one
     }
 
+    /// Whether `src` is a constant's register of its own that `dst` can take
+    /// over: one operation of this block so far writes it (and does not
+    /// read it), none reads it, no other result is held in it, and the
+    /// block has not named `dst` yet (`CreateVirtualRegisters` makes the
+    /// result's register then).
+    fn defines_here(
+        &mut self,
+        src: Reg,
+        dst: Reg,
+    ) -> bool {
+        let (mut defs, mut other) = (0, 0);
+        // Only a constant: the pin gives a phi's constant a register of its
+        // own on each edge (`ConstantsOut`), while another value's copy is to
+        // the register the value is exported in; the prepass's `MachineLICM`
+        // hoists and `MachineCSE` shares an address only through its local
+        // definition (memfuncs_runtime O2 +504 instructions with every value).
+        let constant = self.ops.iter().any(|op| matches!(op, Op::Imm { dst, .. } if Reg::Gpr(*dst) == src));
+        if !constant {
+            return false;
+        }
+        for op in &mut self.ops {
+            op.visit(&mut |one, role| {
+                let key = one.key();
+                if key == src && role == Role::Def {
+                    defs += 1;
+                } else if key == src || key == dst {
+                    other += 1;
+                }
+            });
+        }
+        let held = match src {
+            Reg::Gpr(gpr) => self.values.values().filter(|one| **one == gpr).count(),
+            Reg::Fpr(_) => 2,
+        };
+        defs == 1 && other == 0 && held == 1
+    }
+
+    /// `from` named `to` in this block's operations and results.
+    fn rename(
+        &mut self,
+        from: Reg,
+        to: Reg,
+    ) {
+        for op in &mut self.ops {
+            op.visit(&mut |one, _| match (one, from, to) {
+                (RegRef::Gpr(slot), Reg::Gpr(old), Reg::Gpr(new)) if *slot == old => *slot = new,
+                (RegRef::Fpr(slot), Reg::Fpr(old), Reg::Fpr(new)) if *slot == old => *slot = new,
+                _ => {}
+            });
+        }
+        if let (Reg::Gpr(from), Reg::Gpr(to)) = (from, to) {
+            self.values.values_mut().filter(|one| **one == from).for_each(|one| *one = to);
+        }
+    }
+
     /// The register operand `value` names: a physical or a virtual register.
     fn register_operand(
         &mut self,
@@ -2411,8 +2467,20 @@ impl Emitter<'_> {
                 Ok(())
             }
             ISD::CopyToReg => {
-                let (dst, _) = self.register_operand(node.ops[1])?;
+                let (dst, physical) = self.register_operand(node.ops[1])?;
                 match self.operand(node.ops[2])? {
+                    // `InstrEmitter::CreateVirtualRegisters`: a machine node
+                    // whose result only this copy to a virtual register reads
+                    // defines that register, so no copy is left (a phi's
+                    // constant then sinks onto the edge that reads it).
+                    Operand::Reg(src)
+                        if !physical
+                            && matches!(self.dag.opcode(node.ops[2]), ISD::Machine(_))
+                            && self.dag.has_one_use_of_value(node.ops[2])
+                            && self.defines_here(Reg::Gpr(src), Reg::Gpr(dst)) =>
+                    {
+                        self.rename(Reg::Gpr(src), Reg::Gpr(dst));
+                    }
                     Operand::Reg(src) => self.ops.push(Op::Copy { dst: Reg::Gpr(dst), src: Reg::Gpr(src) }),
                     // An integer the pattern left in a float register (the
                     // lane an `addv` reduced into): `fmov w, s`, the pin's
