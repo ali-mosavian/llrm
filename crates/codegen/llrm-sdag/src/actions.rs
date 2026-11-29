@@ -1473,6 +1473,8 @@ impl TargetLowering {
         // `lowerAtomicArith`, `LowerCMP_SWAP`).
         t.set_ops(&[AtomicLoadAdd, AtomicLoadSub, AtomicLoadAnd, AtomicLoadOr, AtomicLoadXor], native, Custom);
         t.set_ops(&[AtomicCmpSwapWithSuccess], native, Custom);
+        // `LowerATOMIC_FENCE`.
+        t.set_ops(&[AtomicFence], &[MVT::Other], Custom);
 
         // L186..L203
         for vt in INTS {

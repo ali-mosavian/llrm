@@ -540,9 +540,11 @@ pub fn place_operand(
         return _scaled_operand(what, bits);
     }
     let Some(addr) = addr else {
-        // Encodable where it is reached through a register.
+        // Encodable where it is reached through a register; a 32-bit one at
+        // 16 bits under `67h`, as the pin's `code16` reads `[esp]`.
         if [RegId::SI, RegId::DI, RegId::BX, RegId::BP].contains(&what.through)
             || (bits >= 32 && width_of(what.through) >= Some(4))
+            || (bits == 16 && width_of(what.through) == Some(4))
         {
             let wide = if what.disp_width != 0 {
                 displacement_in(what.disp_width, bits)
