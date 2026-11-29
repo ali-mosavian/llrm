@@ -544,21 +544,11 @@ impl<'a> TypeLegalizer<'a> {
                 let call = self.tli.libcall_name(op, vt).and_then(|name| self.soft_call(name, &args, int));
                 call.ok_or(LegalizeError::Unsupported { op, ty: vt, what: "soften: the target names no routine" })?
             }
-            op
-            @ (ISD::FRint | ISD::FSqrt | ISD::FSin | ISD::FCos | ISD::FExp | ISD::FExp2 | ISD::FLog | ISD::FLog2) => {
-                // `SoftenFloatRes_Unary`: the C library's routine over the
-                // softened operand (`rint` for `FRINT`).
-                let args = [self.softened_float(self.dag.operand(value, 0))];
-                let call = self.tli.libcall_name(op, vt).and_then(|name| self.soft_call(name, &args, int));
-                call.ok_or(LegalizeError::Unsupported { op, ty: vt, what: "soften: the target names no routine" })?
-            }
-            op @ ISD::FMA => {
-                // `SoftenFloatRes_FMA`: `fma` over the three softened operands.
-                let args = [
-                    self.softened_float(self.dag.operand(value, 0)),
-                    self.softened_float(self.dag.operand(value, 1)),
-                    self.softened_float(self.dag.operand(value, 2)),
-                ];
+            op if let Some(operands) = llrm_sdag::actions::libm_operands(op) => {
+                // `SoftenFloatRes_Unary`, `_Binary` and `_FMA`: the C library's
+                // routine over the softened operands (`rint` for `FRINT`).
+                let args: Vec<SDValue> =
+                    (0..operands).map(|at| self.softened_float(self.dag.operand(value, at))).collect();
                 let call = self.tli.libcall_name(op, vt).and_then(|name| self.soft_call(name, &args, int));
                 call.ok_or(LegalizeError::Unsupported { op, ty: vt, what: "soften: the target names no routine" })?
             }

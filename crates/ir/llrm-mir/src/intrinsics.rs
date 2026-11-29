@@ -117,6 +117,8 @@ pub enum Intrinsic {
     IsFpClass,
     /// `llvm.fabs`, `llvm.sqrt` and their kin: a function of one float.
     Unary(FloatFunction),
+    /// `llvm.pow` and `llvm.atan2`: a function of two floats.
+    Binary(FloatBinary),
     /// Rounds to an integer as the rounding mode says: by default, to
     /// nearest, ties to even.
     LRint,
@@ -491,6 +493,34 @@ pub enum FloatFunction {
     RoundEven,
     /// As `Rint`, without raising inexact.
     NearbyInt,
+    Tan,
+    Asin,
+    Acos,
+    Sinh,
+    Cosh,
+    Tanh,
+    Exp10,
+    Log10,
+}
+
+/// A function of two floats (`llvm.pow`, `llvm.atan2`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FloatBinary {
+    Pow,
+    Atan2,
+}
+
+impl FloatBinary {
+    pub fn apply(
+        self,
+        x: f64,
+        y: f64,
+    ) -> f64 {
+        match self {
+            Self::Pow => x.powf(y),
+            Self::Atan2 => x.atan2(y),
+        }
+    }
 }
 
 impl FloatFunction {
@@ -513,6 +543,14 @@ impl FloatFunction {
             Self::Ceil => x.ceil(),
             Self::Trunc => x.trunc(),
             Self::Round => x.round(),
+            Self::Tan => x.tan(),
+            Self::Asin => x.asin(),
+            Self::Acos => x.acos(),
+            Self::Sinh => x.sinh(),
+            Self::Cosh => x.cosh(),
+            Self::Tanh => x.tanh(),
+            Self::Exp10 => 10f64.powf(x),
+            Self::Log10 => x.log10(),
         }
     }
 }
@@ -770,7 +808,7 @@ thread_local! {
     static PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-const TABLE: [Spec; 113] = [
+const TABLE: [Spec; 123] = [
     overflow("llvm.sadd.with.overflow", BinaryOp::Add, true),
     overflow("llvm.uadd.with.overflow", BinaryOp::Add, false),
     overflow("llvm.ssub.with.overflow", BinaryOp::Sub, true),
@@ -860,6 +898,28 @@ const TABLE: [Spec; 113] = [
     unary("llvm.round", FloatFunction::Round),
     unary("llvm.roundeven", FloatFunction::RoundEven),
     unary("llvm.nearbyint", FloatFunction::NearbyInt),
+    unary("llvm.tan", FloatFunction::Tan),
+    unary("llvm.asin", FloatFunction::Asin),
+    unary("llvm.acos", FloatFunction::Acos),
+    unary("llvm.sinh", FloatFunction::Sinh),
+    unary("llvm.cosh", FloatFunction::Cosh),
+    unary("llvm.tanh", FloatFunction::Tanh),
+    unary("llvm.exp10", FloatFunction::Exp10),
+    unary("llvm.log10", FloatFunction::Log10),
+    arithmetic(
+        "llvm.pow",
+        Intrinsic::Binary(FloatBinary::Pow),
+        Slot::Any(0),
+        &[Slot::Any(0), Slot::Any(0)],
+        Kind::Float,
+    ),
+    arithmetic(
+        "llvm.atan2",
+        Intrinsic::Binary(FloatBinary::Atan2),
+        Slot::Any(0),
+        &[Slot::Any(0), Slot::Any(0)],
+        Kind::Float,
+    ),
     Spec {
         name: "llvm.lrint",
         intrinsic: Intrinsic::LRint,

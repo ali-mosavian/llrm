@@ -100,10 +100,6 @@ pub struct BuilderTarget {
     /// (phi edges): the pin has none at this point, so a switch's layout
     /// successor is the next block without it.
     pub preselection_blocks: Option<&'static str>,
-    /// A call of an `llvm.` name nothing lowered is refused by name; where
-    /// unset it stays a call of that symbol (a target that names its own
-    /// intrinsics by call).
-    pub refuse_unknown_intrinsics: bool,
     /// `isOperationLegal(SHL, pointer)`: a switch may be bit tests (`1 << x`).
     pub variable_shift_legal: bool,
     /// The pin optimizes (`getOptLevel() != None`): the jump table search, bit
@@ -585,7 +581,6 @@ impl BuilderTarget {
             min_jump_table_density: None,
             jump_table_size_growth_ratio: None,
             preselection_blocks: None,
-            refuse_unknown_intrinsics: false,
             variable_shift_legal: true,
             switch_optimize: true,
             trap_unreachable: false,
@@ -2190,10 +2185,11 @@ impl Builder<'_> {
             return self.visit_target_intrinsic(instruction, info, found);
         }
         // An `llvm.` name that no case above lowered is an intrinsic nobody
-        // wrote: a call to a symbol of that name is silent wrong code
-        // (`llvm.frameaddress` was tail called by name on z80).
-        if self.target.refuse_unknown_intrinsics
-            && let Some(name) = direct.and_then(|global| self.module.global(global).name.owned())
+        // wrote (the pin's `visitIntrinsicCall` has a case for each): a call to
+        // a symbol of that name is silent wrong code, no library defines it
+        // (`llvm.frameaddress` was tail called by name on z80, `llvm.pow.f64`
+        // called by name on m68k).
+        if let Some(name) = direct.and_then(|global| self.module.global(global).name.owned())
             && name.starts_with("llvm.")
         {
             return Err(Refused(Box::leak(format!("intrinsic call {name}").into_boxed_str())));
@@ -2207,12 +2203,6 @@ impl Builder<'_> {
             && !calling.supports_convention(info.calling_convention)
         {
             return Err(Refused("a calling convention the target's hook does not place"));
-        }
-        if let Some(name) = direct.and_then(|global| self.module.global(global).name.owned())
-            && name.starts_with("llvm.")
-            && self.calling().is_some_and(|calling| !calling.calls_unlowered_intrinsic(&name))
-        {
-            return Err(Refused(Box::leak(format!("intrinsic call {name}").into_boxed_str())));
         }
         let mut flags_answer = false;
         if let Some(verdicts) = &self.target.runtime_calls
