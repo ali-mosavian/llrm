@@ -23,5 +23,6 @@ with `b1: jne b2; e: jmp b4; b2: ...`, and `b4`'s phi that read `b1` reads
 `e`.
 
 ## Used by
-`machinesink`, and `phielim` for the blocks it makes; `licm_core` asks
-`may_split_for_size` before it names a preheader edge.
+`machinesink`, and `phielim` for the blocks it makes. `machinesink`,
+`phielim` and `licm_core` ask `may_split_for_size` before a speed split
+(DEVIATE EDGE-SPLIT-OS: none under optsize).

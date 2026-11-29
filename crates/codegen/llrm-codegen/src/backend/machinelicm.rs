@@ -2145,7 +2145,7 @@ mod tests {
             .map(|block| block.at)
             .expect("the address is made");
         assert!(![0, 1, 2].contains(&home), "made in block {home}: {done:?}");
-        // DEVIATE LICM-PREHEADER-OS: under optsize the edge keeps no block of
+        // DEVIATE EDGE-SPLIT-OS: under optsize the edge keeps no block of
         // its own (x86_32 -Os jpeg_single grew 55 B from these splits).
         let flat = Segments {
             selectors: Vec::new(),

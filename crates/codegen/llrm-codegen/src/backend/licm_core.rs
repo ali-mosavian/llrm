@@ -553,7 +553,7 @@ mod tests {
         assert_eq!(preheaders_to_make(&blocks, 0, false), vec![(1, 2)]);
     }
 
-    /// DEVIATE LICM-PREHEADER-OS: at -Os the split's block and jump grew
+    /// DEVIATE EDGE-SPLIT-OS: at -Os the split's block and jump grew
     /// x86_32 jpeg_single by 55 B; no preheader is made under optsize.
     #[test]
     fn under_optsize_no_edge_is_split_for_a_preheader() {

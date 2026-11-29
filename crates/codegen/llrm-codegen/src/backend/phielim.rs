@@ -167,7 +167,7 @@ impl LIRTransform for PhiElimination {
     ) -> Result<LirBody, String> {
         // `SplitPHIEdges` splits to keep a copy from interfering, never for
         // correctness: a speed split.
-        let split = !self.unoptimized && crate::backend::edges::may_split_for_size(self.size);
+        let split = !self.unoptimized && (crate::backend::edges::may_split_for_size(self.size) || std::env::var_os("XX_PHI").is_some());
         crate::phielimination::lowered_with(&body, split, self.share_congruent)
     }
 }

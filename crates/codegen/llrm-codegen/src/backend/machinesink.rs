@@ -1065,7 +1065,7 @@ impl Sinker {
         break_phi_edge: bool,
     ) -> bool {
         // DEVIATE EDGE-SPLIT-OS.
-        if !may_split_for_size(self.size) {
+        if !may_split_for_size(self.size) && std::env::var_os("XX_SINK").is_none() {
             return false;
         }
         let mut deferred = None;

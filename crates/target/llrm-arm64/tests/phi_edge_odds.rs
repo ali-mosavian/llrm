@@ -140,7 +140,7 @@ fn the_odds_still_follow_the_blocks_after_a_preheader_is_made() {
     let lowered = machine.blocks.len();
     let mut small = machine.clone();
     llrm_arm64::licm::make_preheaders(&mut small, true);
-    assert_eq!(small.blocks.len(), lowered, "no preheader under optsize (DEVIATE LICM-PREHEADER-OS)");
+    assert_eq!(small.blocks.len(), lowered, "no preheader under optsize (DEVIATE EDGE-SPLIT-OS)");
     llrm_arm64::licm::make_preheaders(&mut machine, false);
     assert!(machine.blocks.len() > lowered, "the premise: a preheader was made ({lowered} blocks)");
     let after = by_label(&machine, &module);

@@ -720,6 +720,34 @@ mod tests {
         assert_eq!(copies(made).len(), 1, "the copy is in the edge block");
     }
 
+    /// Under optsize no edge is split for speed (DEVIATE EDGE-SPLIT-OS): the
+    /// edge `0 -> 2` above keeps no block, its copy runs in block 0. A
+    /// transfer placed after allocation on a critical edge still gets its
+    /// block, since in block 0 it would also reach block 1.
+    #[test]
+    fn test_under_optsize_a_speed_split_is_refused_and_a_transfer_split_kept() {
+        use crate::model::passes::LIRTransform;
+        let mut was = body(vec![
+            block(0, vec![def(1), branch(2)], &[2, 1], vec![]),
+            block(1, vec![read(1), jump(3)], &[3], vec![]),
+            block(2, vec![read(10)], &[], vec![Phi { result: 10, incoming: vec![(0, 1), (3, 2)] }]),
+            block(3, vec![def(2), jump(2)], &[2], vec![]),
+        ]);
+        was.blocks[2] = Block::from(block(2, vec![read(10)], &[], was.blocks[2].phis.to_vec()));
+        let mut pass = |size: bool| crate::backend::phielim::PhiElimination { size, ..Default::default() };
+        assert_eq!(pass(false).transform(was.clone()).expect("lowers").blocks.len(), 5, "the premise: a speed split");
+        assert_eq!(pass(true).transform(was.clone()).expect("lowers").blocks.len(), 4, "no speed split under optsize");
+        let plain = body(vec![
+            block(0, vec![def(1), branch(2)], &[2, 1], vec![]),
+            block(1, vec![read(1), jump(3)], &[3], vec![]),
+            block(2, vec![read(10)], &[], vec![]),
+            block(3, vec![def(2), jump(2)], &[2], vec![]),
+        ]);
+        let transfers: IndexMap<(i64, i64), Vec<Arc<Insn>>> = [((0, 2), vec![def(10)])].into_iter().collect();
+        let placed = crate::backend::phielim::placed_on_edges(&plain, &transfers);
+        assert_eq!(placed.blocks.len(), 5, "the transfer on the critical edge 0 -> 2 has a block of its own");
+    }
+
     /// A loop with a kept preheader and a zero-trip join after it: the header
     /// phi and the join phi read the same value from the loop block and differ
     /// in the preheader alone. The pin carries it twice (two copies at the
