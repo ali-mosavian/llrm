@@ -354,8 +354,17 @@ fn lower_function(
     if llrm_support::env_flag!("LLRM_ARM64_STAGES") {
         llrm_support::debug::timed("arm64 stage observation", || crate::lir_body::stages::observe(&machine))?;
     }
-    llrm_support::debug::timed("arm64 phi elimination", || crate::mfunc::lower_phis(&mut machine))
-        .map_err(|why| format!("@{name}: {why}"))?;
+    llrm_support::debug::timed("arm64 phi elimination", || {
+        if llrm_support::env_flag!("LLRM_ARM64_SHARED_PHIELIM") {
+            machine.alloc_odds = Some(crate::layout::edge_odds(module, function, &program.layout, &machine));
+            let done = crate::lir_body::stages::eliminate_phis(&mut machine);
+            machine.alloc_odds = None;
+            done
+        } else {
+            crate::mfunc::lower_phis(&mut machine)
+        }
+    })
+    .map_err(|why| format!("@{name}: {why}"))?;
     dump("PhiElimination", &machine);
     if llrm_support::env_flag!("LLRM_ARM64_VERIFY") {
         let undefined = crate::mfunc::undefined_reads(&machine);

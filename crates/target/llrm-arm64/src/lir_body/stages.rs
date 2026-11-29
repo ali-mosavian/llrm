@@ -154,6 +154,22 @@ pub fn run_early(
     function: &mut crate::mfunc::MFunc,
     size: bool,
 ) -> Result<(), String> {
+    run_shared(function, size, &EARLY_SSA)
+}
+
+/// The shared `MachineSink` then `PhiElimination` on `function`, as the pin
+/// runs them. `LoweredPHIs` gives identical phis one register, so a dispatch
+/// copied into every handler's predecessors makes one copy per value.
+pub fn eliminate_phis(function: &mut crate::mfunc::MFunc) -> Result<(), String> {
+    run_shared(function, false, &["MachineSink", "PhiElimination"])
+}
+
+/// The shared phases named in `wanted`, in pipeline order, on `function`.
+fn run_shared(
+    function: &mut crate::mfunc::MFunc,
+    size: bool,
+    wanted: &[&str],
+) -> Result<(), String> {
     let arch = Arm64;
     let profile = tuned_for(&arch, "generic", size)?;
     let regs = llrm_lir::registers::Regs(arch.registers());
@@ -177,18 +193,23 @@ pub fn run_early(
     let _file = enter(Regs(&crate::REGISTER_INFO));
     let mut lowered = super::to_lir(function).map_err(|super::Unmapped(form)| format!("unmapped form {form}"))?;
     let mut ran = 0;
+    // The body is SSA until `PhiElimination` has run: its output is checked as
+    // phi-free code, each value of a shared incoming register written in
+    // several blocks.
+    let mut in_ssa = true;
     for mut phase in phases.into_iter() {
-        if phase.class_name() == "PhiElimination" || ran == EARLY_SSA.len() {
+        if ran == wanted.len() {
             break;
         }
-        if EARLY_SSA[ran] != phase.class_name() {
+        if wanted[ran] != phase.class_name() {
             continue;
         }
         ran += 1;
-        match flow::checked(lowered.body.clone(), phase.as_mut(), true, None, &classes, &segments, &arch) {
+        in_ssa &= phase.class_name() != "PhiElimination";
+        match flow::checked(lowered.body.clone(), phase.as_mut(), in_ssa, None, &classes, &segments, &arch) {
             Ok(body) => lowered.body = body,
             Err(Checked::Refused(_)) => {}
-            Err(Checked::Malformed(why)) => return Err(format!("{}: {}", EARLY_SSA[ran - 1], why.0)),
+            Err(Checked::Malformed(why)) => return Err(format!("{}: {}", wanted[ran - 1], why.0)),
         }
     }
     *function = super::from_lir(&lowered, function)

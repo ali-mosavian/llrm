@@ -1202,3 +1202,121 @@ fn an_immediate_add_of_register_31_reads_the_stack_pointer() {
     let back = round_trip(&function(vec![save.clone()])).expect("round-trips");
     assert_eq!(back.blocks[0].ops.iter().next(), Some(&save));
 }
+
+/// Two dispatches (each an indirect jump to the same three handlers) hand each
+/// handler the same phi of the program counter. The shared `PhiElimination`
+/// lowers identical phis through one register (`LoweredPHIs`), so each
+/// dispatch makes one copy, not one per handler: arm64's own lowering made a
+/// copy per handler, 582 in QB `exec_loop`'s second dispatch, and its handler
+/// dispatches each kept two moves (296 against tip's 125).
+#[test]
+fn identical_handler_phis_take_one_copy_on_each_dispatch() {
+    let (pc1, pc2) = (g(0), g(1));
+    let handlers = ["h1", "h2", "h3"];
+    let dispatch = |label: &str, pc: Gpr, target: Gpr| MBlock {
+        label: label.into(),
+        ops: vec![
+            Op::Imm { dst: pc, bits: 64, value: 7 },
+            Op::Imm { dst: target, bits: 64, value: 0 },
+            Op::IndirectJump { rn: target, targets: handlers.iter().map(|one| one.to_string()).collect() },
+        ]
+        .into(),
+    };
+    let mut function = MFunc::new("t");
+    function.next_register = Gpr::FIRST_VIRTUAL + 64;
+    function.blocks = vec![
+        MBlock {
+            label: "entry".into(),
+            ops: vec![
+                Op::Imm { dst: g(9), bits: 64, value: 0 },
+                Op::I(Inst::CompareBranch {
+                    nonzero: true,
+                    width: Width::X,
+                    rt: g(9),
+                    target: Target::Label("d2".into()),
+                }),
+            ]
+            .into(),
+        },
+        dispatch("d1", pc1, g(2)),
+        dispatch("d2", pc2, g(3)),
+    ];
+    for (at, label) in handlers.iter().enumerate() {
+        let result = g(10 + at as u32);
+        function
+            .blocks
+            .push(
+                MBlock {
+                    label: (*label).into(),
+                    ops: vec![
+                        Op::Phi {
+                            dst: Reg::Gpr(result),
+                            incoming: vec![(Reg::Gpr(pc1), "d1".into()), (Reg::Gpr(pc2), "d2".into())],
+                        },
+                        Op::Copy { dst: Reg::Gpr(Gpr(0)), src: Reg::Gpr(result) },
+                        Op::Return { uses: vec![Reg::Gpr(Gpr(0))], tail: None },
+                    ]
+                    .into(),
+                },
+            );
+    }
+    crate::lir_body::stages::eliminate_phis(&mut function).expect("lowers");
+    let copies = |label: &str| {
+        let block = function.blocks.iter().find(|one| one.label == label).expect("kept");
+        block.ops.iter().filter(|op| matches!(op, Op::Copy { .. })).count()
+    };
+    assert_eq!((copies("d1"), copies("d2")), (1, 1));
+}
+
+/// A value a phi takes on a critical edge, and that the other successor reads
+/// too, gets the edge split (`SplitPHIEdges`): the way back names the block
+/// the shared phase made and turns its generic jump into a `B`. It had no
+/// label for a block the template lacks and no way back for `jmp`.
+#[test]
+fn a_split_edge_comes_back_as_a_block_of_its_own() {
+    let value = g(0);
+    let mut function = MFunc::new("t");
+    function.next_register = Gpr::FIRST_VIRTUAL + 64;
+    function.blocks = vec![
+        MBlock {
+            label: "entry".into(),
+            ops: vec![
+                Op::Imm { dst: value, bits: 64, value: 7 },
+                Op::I(Inst::CompareBranch {
+                    nonzero: true,
+                    width: Width::X,
+                    rt: value,
+                    target: Target::Label("join".into()),
+                }),
+            ]
+            .into(),
+        },
+        MBlock {
+            label: "other".into(),
+            ops: vec![
+                Op::Copy { dst: Reg::Gpr(Gpr(0)), src: Reg::Gpr(value) },
+                Op::I(Inst::Branch { link: false, target: Target::Label("join".into()) }),
+            ]
+            .into(),
+        },
+        MBlock {
+            label: "join".into(),
+            ops: vec![
+                Op::Phi {
+                    dst: Reg::Gpr(g(1)),
+                    incoming: vec![(Reg::Gpr(value), "entry".into()), (Reg::Gpr(g(2)), "other".into())],
+                },
+                Op::Copy { dst: Reg::Gpr(Gpr(0)), src: Reg::Gpr(g(1)) },
+                Op::Return { uses: vec![Reg::Gpr(Gpr(0))], tail: None },
+            ]
+            .into(),
+        },
+    ];
+    function.blocks[1].ops.push(Op::Imm { dst: g(2), bits: 64, value: 1 });
+    let ops: Vec<Op> = function.blocks[1].ops.iter().cloned().collect();
+    function.blocks[1].ops = vec![ops[2].clone(), ops[0].clone(), ops[1].clone()].into();
+    crate::lir_body::stages::eliminate_phis(&mut function).expect("lowers");
+    assert!(function.blocks.iter().all(|block| !block.ops.iter().any(|op| matches!(op, Op::Phi { .. }))));
+    let labels: Vec<&str> = function.blocks.iter().map(|block| block.label.as_str()).collect();
+    assert!(labels.iter().any(|label| label.contains(".made")), "{labels:?}");
+}

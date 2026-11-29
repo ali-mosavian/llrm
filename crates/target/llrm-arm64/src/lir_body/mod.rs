@@ -304,7 +304,7 @@ fn mmo_of(
 /// What the way back needs: the function the body came from, its symbols and
 /// what the body does not carry yet for the instruction at hand.
 struct Back<'a> {
-    template: &'a MFunc,
+    labels: &'a HashMap<i64, String>,
     symbols: &'a [String],
     mmo: Option<&'a MemOperand>,
 }
@@ -314,7 +314,7 @@ impl Back<'_> {
         &self,
         at: i64,
     ) -> Target {
-        Target::Label(self.template.blocks[at as usize].label.clone())
+        Target::Label(self.labels[&at].clone())
     }
 
     fn target(
@@ -781,6 +781,20 @@ pub fn text(lowered: &Lowered) -> String {
 /// A block is the template's block of its `at`; a block the body dropped is
 /// gone. Phis come back as `Op::Phi`, and a target-generic copy (`mov`, which
 /// a shared phase makes) as `Op::Copy`, each of its values' class.
+/// Each block's label: the template's, and for a block a shared phase made
+/// (an edge it split) one named after its number.
+fn labels(
+    lowered: &Lowered,
+    template: &MFunc,
+) -> HashMap<i64, String> {
+    let mut labels: HashMap<i64, String> =
+        template.blocks.iter().enumerate().map(|(at, block)| (at as i64, block.label.clone())).collect();
+    for block in lowered.body.blocks.iter() {
+        labels.entry(block.at).or_insert_with(|| format!(".L{}.made{}", template.name, block.at));
+    }
+    labels
+}
+
 pub fn from_lir(
     lowered: &Lowered,
     template: &MFunc,
@@ -806,13 +820,10 @@ pub fn from_lir(
     if let Some(largest) = largest {
         function.next_register = function.next_register.max(Gpr::FIRST_VIRTUAL + largest + 1);
     }
+    let labels = labels(lowered, template);
     let mut generic = Vec::new();
     for block in lowered.body.blocks.iter() {
-        let original = template
-            .blocks
-            .get(block.at as usize)
-            .ok_or_else(|| Unmapped(format!("a block the template has not: {}", block.at)))?;
-        let mut rebuilt = MBlock { label: original.label.clone(), ops: Default::default() };
+        let mut rebuilt = MBlock { label: labels[&block.at].clone(), ops: Default::default() };
         for insn in block.insns.iter() {
             let what = insn.what.as_ref().expect("a selected instruction");
             if what.name.as_deref() == Some("DBG_VALUE") {
@@ -838,8 +849,17 @@ pub fn from_lir(
                     );
                 continue;
             }
+            if let Some(to) = generic_jump(what) {
+                rebuilt
+                    .ops
+                    .push_at(
+                        Op::I(Inst::Branch { link: false, target: Target::Label(labels[&to].clone()) }),
+                        insn.line,
+                    );
+                continue;
+            }
             let mmo = mmo_of(insn, &lowered.body.symbols);
-            let cx = Back { template, symbols: &lowered.body.symbols, mmo: mmo.as_ref() };
+            let cx = Back { labels: &labels, symbols: &lowered.body.symbols, mmo: mmo.as_ref() };
             rebuilt.ops.push_at(back(&cx, what)?, insn.line);
         }
         function.blocks.push(rebuilt);
@@ -861,12 +881,7 @@ pub fn from_lir(
         if let Some(&to) = block.succ.iter().find(|to| !named.contains(to))
             && Some(to) != next
         {
-            let label = template
-                .blocks
-                .get(to as usize)
-                .ok_or_else(|| Unmapped(format!("a fall-through to a block the template has not: {to}")))?
-                .label
-                .clone();
+            let label = labels[&to].clone();
             function.blocks[index].ops.push(Op::I(Inst::Branch { link: false, target: Target::Label(label) }));
         }
     }
@@ -956,6 +971,11 @@ pub fn from_lir(
 }
 
 /// A copy a shared phase made, in no target's form.
+/// The generic jump a shared phase writes (an edge it split).
+fn generic_jump(what: &Semantics) -> Option<i64> {
+    (what.name.as_deref() == Some("jmp") && what.op == Operation::Jump).then_some(what.target).flatten()
+}
+
 fn generic_copy(what: &Semantics) -> bool {
     what.name.as_deref() == Some("mov") && what.op == Operation::Move
 }
@@ -970,6 +990,7 @@ fn tied_values(
     lowered: &Lowered,
     template: &MFunc,
 ) -> Result<HashMap<u32, u32>, Unmapped> {
+    let labels = labels(lowered, template);
     let mut parent: HashMap<u32, u32> = HashMap::default();
     fn root(
         parent: &HashMap<u32, u32>,
@@ -1017,7 +1038,7 @@ fn tied_values(
         .flat_map(|(index, block)| (0..block.insns.len()).map(move |place| (index, place)));
     for ((index, place), insn) in places.zip(lowered.body.iter_insns()) {
         let Some(what) = insn.what.as_ref() else { continue };
-        if what.name.as_deref() == Some("DBG_VALUE") || generic_copy(what) {
+        if what.name.as_deref() == Some("DBG_VALUE") || generic_copy(what) || generic_jump(what).is_some() {
             continue;
         }
         let mut what = what.clone();
@@ -1026,7 +1047,7 @@ fn tied_values(
             sorted(&list.iter().map(|value| *lowered.tied.get(value).unwrap_or(value)).collect::<Vec<_>>())
         };
         let mmo = mmo_of(insn, &lowered.body.symbols);
-        let cx = Back { template, symbols: &lowered.body.symbols, mmo: mmo.as_ref() };
+        let cx = Back { labels: &labels, symbols: &lowered.body.symbols, mmo: mmo.as_ref() };
         let (defs, uses) = back(&cx, &what)?.defs_and_uses();
         for (named, body) in [(numbers(defs), old(&insn.defines)), (numbers(uses), old(&insn.uses))] {
             let dropped: Vec<u32> = body.iter().copied().filter(|value| !named.contains(value)).collect();
