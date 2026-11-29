@@ -148,7 +148,7 @@ static void fatal(unsigned n)
     cn_crlf();
     qb_error_text(n, text);
     write_text(text);
-    write_text(" in line No line number in module ");
+    write_text(module_states_lines() ? " in line No line number in module " : " in module ");
     module_name(name);
     cn_write(name, MODULE_NAME_LENGTH);
     write_text(" at address ");

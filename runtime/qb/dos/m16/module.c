@@ -5,7 +5,8 @@ extern unsigned qb_module_segment;
 
 /* Offsets in the header (MODULE_CODE). */
 enum ModuleWord {
-    OF_MOD = 2, /* the name, 8 characters */
+    OF_MOD = 2,  /* the name, 8 characters */
+    OF_STA = 10, /* the statement table, 0 for none */
     OF_DS = 12, /* the READ/DATA lines, in DGROUP */
     OF_DAT = 14 /* the module's data area, in DGROUP */
 };
@@ -47,6 +48,11 @@ unsigned module_code_segment(void)
 const char *module_first_data(void)
 {
     return (const char *)module_word(OF_DS);
+}
+
+int module_states_lines(void)
+{
+    return module_word(OF_STA) != 0;
 }
 
 int md_restored(const ModuleData *data)

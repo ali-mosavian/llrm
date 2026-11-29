@@ -35,6 +35,11 @@ void md_set_on_error(ModuleData *module, unsigned offset)
     module->on_error = offset;
 }
 
+int module_states_lines(void)
+{
+    return 0;
+}
+
 const char *module_first_data(void)
 {
     return 0;

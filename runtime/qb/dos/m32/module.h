@@ -25,6 +25,10 @@ void md_set_on_error(ModuleData *data, unsigned offset);
 /* The first DATA line (MODULE_CODE.OF_DS). */
 const char *module_first_data(void);
 
+/* The module names its statement table (MODULE_CODE.OF_STA non-zero): BC
+   leaves it zero when no ON ERROR gives the program a line to report. */
+int module_states_lines(void);
+
 /* RESTORE has run, and the next DATA item. */
 int md_restored(const ModuleData *data);
 void md_set_restored(ModuleData *data);

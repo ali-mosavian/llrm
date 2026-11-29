@@ -35,6 +35,12 @@ unsigned module_code_segment(void)
     return 0;
 }
 
+/* QB_STATEMENTS is always exported, so a line is always reported. */
+int module_states_lines(void)
+{
+    return 1;
+}
+
 const char *module_first_data(void)
 {
     /* the text of the first row, past its key (MODULE_CODE.OF_DS is BC_DS + 2) */
