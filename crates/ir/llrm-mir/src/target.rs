@@ -249,10 +249,6 @@ pub struct Tuning {
     /// `Tti::callee_saved_clocks`: (scratch registers, preserved registers,
     /// clocks to save and restore one). None: not priced.
     pub callee_saved: Option<(i64, i64, i64)>,
-    /// `Tti::inline_hot_trial_frequency`.
-    pub inline_hot_trial_frequency: Option<i64>,
-    /// `Tti::inline_hot_trial_at_o3`.
-    pub inline_hot_trial_at_o3: bool,
     /// DEVIATE SD-DIVMAG (owner w12, exit 2026-12-22): a signed divide by a
     /// negative constant is the negation of the divide by its magnitude, so it
     /// shares the multiply-high of the remainder (`x % -c` is `x % c`); the
@@ -1006,8 +1002,6 @@ impl Tuning {
         sdiv_by_magnitude: false,
         speed_inline_rate_at_o1: false,
         speed_inline_rate_cuts_under_bar: true,
-        inline_hot_trial_frequency: None,
-        inline_hot_trial_at_o3: false,
         callee_saved: None,
         call_sequence_fixed_clocks: 0,
         call_sequence_argument_clocks: 0,

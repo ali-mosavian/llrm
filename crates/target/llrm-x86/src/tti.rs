@@ -1273,14 +1273,6 @@ impl Tti for X86 {
         })
     }
 
-    fn inline_hot_trial_at_o3(&self) -> bool {
-        self.tuning.inline_hot_trial_at_o3
-    }
-
-    fn inline_hot_trial_frequency(&self) -> Option<i64> {
-        self.tuning.inline_hot_trial_frequency
-    }
-
     fn speed_inline_milliclocks_per_byte(&self) -> i64 {
         self.tuning.speed_inline_milliclocks_per_byte
     }
