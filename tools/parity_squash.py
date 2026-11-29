@@ -2618,6 +2618,10 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
     with land_lock():
         if git("status", "--porcelain", "--untracked-files=no").strip():
             raise SystemExit("this checkout has uncommitted changes")
+        git("fetch", "-q", "origin", BRANCH)
+        if why := unlogged_refusal():
+            print(why)
+            return 1
         tested: dict[tuple[str, ...], tuple[str, str, str, dict[str, str]]] = {}
 
         def tested_passes(group: list[str]) -> bool:
@@ -2843,6 +2847,32 @@ def unlogged(log: Path, commits: list[str]) -> list[str]:
     return [c for c in commits if not any(c.startswith(x) or x.startswith(c) for x in seen)]
 
 
+def landing_cut(log: Path, tip: str) -> str:
+    """The log's cut: everything at or before it counts as landed. A missing log is created with `cut <tip>`, never read as empty: there was no landed.log on tinytim, `unlogged`
+    listed nothing, and lanes merged 914 PRs past the runner (11-18..11-27)."""
+    if not log.exists():
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(f"cut {tip}\n")
+    first = (log.read_text().splitlines() or [""])[0].split()
+    return first[1] if first[:1] == ["cut"] else first[0]
+
+
+def unlogged_landings(log: Path | None = None, base: str = BASE, cwd: Path = ROOT) -> list[str]:
+    """The first-parent commits of `base` after the log's cut that no landing logged, oldest first."""
+    log = log or LANDED_LOG
+    cut = landing_cut(log, git("rev-parse", base, cwd=cwd).strip())
+    return unlogged(log, git("log", "--first-parent", "--reverse", "--format=%H", f"{cut}..{base}", cwd=cwd).split())
+
+
+def unlogged_refusal(log: Path | None = None, base: str = BASE, cwd: Path = ROOT) -> str:
+    """A REFUSED line naming each landing the log lacks (a merge by hand skips -D warnings and the whole pytest step), or ""; logging them, once checked, lifts it."""
+    missing = unlogged_landings(log, base, cwd)
+    if not missing:
+        return ""
+    named = ", ".join(f"{sha[:9]} {git('log', '-1', '--format=%s', sha, cwd=cwd).strip()[:60]}" for sha in missing[:5])
+    return f"REFUSED: {len(missing)} commit(s) on {base} landed outside the runner (not in {log or LANDED_LOG}): {named}"
+
+
 def compute_head_failures(known: dict[str, str] | None = None) -> set[str]:
     """The failing checks on the head itself: check origin/release/next out, build its binaries when stale, run the smoke. Slow (a build), once per head sha."""
     stage("head-failures")
@@ -2916,6 +2946,9 @@ def _merge(number: str, known: dict[str, str] | None = None) -> int:
     git("fetch", "-q", "origin", BRANCH)
     if git("status", "--porcelain", "--untracked-files=no").strip():
         raise SystemExit(f"this checkout has uncommitted changes: the fast set runs on the PR head merged with {BRANCH}, checked out here")
+    if why := unlogged_refusal():
+        print(why)
+        return 1
     git("fetch", "-q", "origin", info["headRefOid"])
     tested_base = git("rev-parse", BASE).strip()
     head_failed = head_failures(tested_base, lambda: compute_head_failures(known))
@@ -3048,9 +3081,7 @@ def dispatch() -> int:
         print(f"{sha[:9]}: fails {{{', '.join(sorted(failed)) or '-'}}}")
         return 0
     if len(sys.argv) >= 2 and sys.argv[1] == "unlogged":
-        cut = LANDED_LOG.read_text().splitlines()[0].split()[0] if LANDED_LOG.exists() else BASE
-        shas = git("log", "--first-parent", "--format=%h", f"{cut}..{BASE}").split()
-        missing = unlogged(LANDED_LOG, shas)
+        missing = unlogged_landings()
         for sha in missing:
             print(f"UNLOGGED {sha} {git('log', '-1', '--format=%an: %s', sha).strip()[:90]}")
         return 1 if missing else 0
