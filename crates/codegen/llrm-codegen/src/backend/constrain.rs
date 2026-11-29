@@ -1917,10 +1917,65 @@ mod laziness_tests {
 /// POC (LLRM_FIXED_COPIES_EARLY): the copies into and out of required
 /// registers made before TwoAddress and the coalescer, where the pin's ISel
 /// makes them (`CopyToReg`/`CopyFromReg`), instead of inside `RegAlloc`.
+/// The pins `confined` admits. A pin outside every register its value's uses
+/// allow is released: the delivery that made it is split instead. A selector
+/// pin is released for the allocator to choose again, unless a fixed operand
+/// placed it (`kept`). The value is named when a released pin has no
+/// delivering occurrence to split (only meaningful before any split).
+pub fn admitted(
+    body: &LirBody,
+    pinned: &IndexMap<u32, RegId>,
+    confined: &regclass::Classes,
+    segments: &target::Segments,
+    kept: &IndexMap<u32, RegId>,
+) -> (IndexMap<u32, RegId>, Option<u32>) {
+    let regs = body.regs();
+    let outside: BTreeSet<u32> = pinned
+        .iter()
+        .filter(|(value, register)| {
+            confined.get(*value).is_some_and(|choices| !choices.iter().any(|choice| ir::root(*choice) == ir::root(**register)))
+        })
+        .map(|(value, _register)| *value)
+        .collect();
+    let undelivered = if outside.is_empty() {
+        None
+    } else {
+        let delivered: BTreeSet<u32> = body
+            .blocks
+            .iter()
+            .flat_map(|block| &block.insns)
+            .flat_map(|one| one.delivers.iter().map(|(held, _register)| held.value))
+            .collect();
+        outside.difference(&delivered).next().copied()
+    };
+    let selectors: BTreeSet<RegId> = segments.selectors.iter().copied().collect();
+    let kept_pins = pinned
+        .iter()
+        .filter(|(value, register)| {
+            !outside.contains(*value)
+                && (kept.contains_key(*value)
+                    || !(regs.is_segment(**register) && confined.get(*value) == Some(&selectors)))
+        })
+        .map(|(value, register)| (*value, *register))
+        .collect();
+    (kept_pins, undelivered)
+}
+
 pub struct FixedCopies {
     pub classes: std::rc::Rc<RegisterClasses>,
     pub size: bool,
     pub segments: crate::backend::target::Segments,
+    /// The pins the allocator is given (`RegAlloc::new`).
+    pub pinned: IndexMap<u32, RegId>,
+}
+
+#[cfg(test)]
+impl FixedCopies {
+    /// The step as the m16 built-in target runs it, before an allocator given
+    /// `pinned`.
+    pub(crate) fn m16(pinned: &IndexMap<u32, RegId>) -> Self {
+        Self { classes: RegisterClasses::m16(), size: false, segments: target::BUILT_IN.clone(), pinned: pinned.clone() }
+    }
 }
 
 impl crate::model::passes::LIRTransform for FixedCopies {
@@ -1942,6 +1997,10 @@ impl crate::model::passes::LIRTransform for FixedCopies {
         // What the allocator did before its own constraints: a value read in
         // two classes takes a copy for each, and a far operand names its
         // selector.
+        let mut given = self.pinned.clone();
+        for (value, register) in &body.pins {
+            given.entry(*value).or_insert(*register);
+        }
         let floor = body.pins.keys().copied().max().map_or(0, |one| one + 1);
         let (uses, mut confined) = regclass::confining(&body, &self.segments, &self.classes);
         let mut body = match distinct_classes_given(&body, floor, &uses) {
@@ -1952,9 +2011,23 @@ impl crate::model::passes::LIRTransform for FixedCopies {
             None => body,
         };
         if let Some(rewritten) = regclass::explicit_selectors_given(&body, Some(&body.pins), &self.segments, &confined) {
+            confined = regclass::classes(&rewritten, &BTreeSet::new(), &self.segments, &self.classes);
             body = rewritten;
         }
-        let (mut made, fixed) = constrained(&body, None, &self.classes, self.size);
+        let (given, undelivered) = admitted(&body, &given, &confined, &self.segments, &body.pins);
+        if let Some(value) = undelivered {
+            return Err(format!("value#{value} is pinned outside its register class and has no defining occurrence to split"));
+        }
+        // As instruction selection: a fixed operand gets its copy whatever
+        // register the allocator is later given for the value.
+        let own: IndexMap<u32, RegId> =
+            body.pins.iter().filter(|(value, _register)| given.contains_key(*value)).map(|(v, r)| (*v, *r)).collect();
+        let (mut made, fixed) = constrained(&body, Some(&own), &self.classes, self.size);
+        if let Some(value) = fixed.iter().find(|(value, register)| given.get(*value).is_some_and(|had| had != *register)) {
+            return Err(format!("value#{} is pinned and required in different registers", value.0));
+        }
+        // A pin released above leaves the body too.
+        made.pins.retain(|value, _register| given.contains_key(value));
         made.pins.extend(fixed.iter().map(|(value, register)| (*value, *register)));
         let mut made = hoisted(&made, &fixed);
         // A copy of an undefined value is undefined too.

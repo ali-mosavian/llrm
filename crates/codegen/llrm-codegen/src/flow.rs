@@ -147,6 +147,7 @@ const SLOTS: &[(&str, &str)] = &[
     ("FloatAssign", "floatassign@7"),
     ("FloatPrep", "floatassign@7"),
     ("FloatAlloc", "floatalloc@8"),
+    ("FixedCopies", "fixedcopies@9"),
     ("TwoAddress", "twoaddr@9"),
     ("Coalescer", "coalesce@10"),
     ("JoinStackPointer", "coalesce@10"),
@@ -331,7 +332,12 @@ pub fn machine_with<'a>(
             status_word: classes.status_word(),
         }),
         Box::new(floatalloc::FloatAlloc { frame: frame.clone(), classes: Rc::clone(classes), cpu: Some(target), pool }),
-        Box::new(crate::backend::constrain::FixedCopies { classes: Rc::clone(classes), size: target.size, segments: segments.clone() }),
+        Box::new(crate::backend::constrain::FixedCopies {
+            classes: Rc::clone(classes),
+            size: target.size,
+            segments: segments.clone(),
+            pinned: pinned.clone(),
+        }),
         Box::new(twoaddr::TwoAddress {
             lea: target.three_address_for(target.size || target.min_size),
             loop_carried: target.commutes_loop_carried(),
