@@ -1059,10 +1059,26 @@ fn implicit_defs_for_unset_reads(text: &str) -> String {
     out
 }
 
+/// `pins` and the registers the entry's arguments arrive in, which its first
+/// instruction delivers: before the coalescer no pins are handed over, and
+/// those arguments were an anchor of three values the printer refused.
+fn with_arrivals(
+    body: &LirBody,
+    pins: &IndexMap<u32, RegId>,
+) -> IndexMap<u32, RegId> {
+    let mut all = pins.clone();
+    let arrive = body.blocks.first().and_then(|block| block.insns.first());
+    for (held, register) in arrive.map(|one| one.delivers.as_slice()).unwrap_or_default() {
+        all.entry(held.value).or_insert(*register);
+    }
+    all
+}
+
 pub fn mir(
     body: &LirBody,
     pins: &IndexMap<u32, RegId>,
 ) -> Result<String, String> {
+    let pins = &with_arrivals(body, pins);
     let at: Vec<i64> = body.blocks.iter().map(|b| b.at).collect();
     let odds = llrm_codegen::liveness::blockfrequency::MachineBranchProbabilityInfo::of(body);
     let mut symbols = BTreeSet::new();
