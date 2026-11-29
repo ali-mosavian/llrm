@@ -135,6 +135,7 @@ fn main() {
                 // the real route gives each stage.
                 let mut lowering = X86Lowering {
                     multiply_early_out: None,
+                    locked_stack_op: Default::default(),
                     share_products: false,
                     cmov: false,
                     sse2: false,

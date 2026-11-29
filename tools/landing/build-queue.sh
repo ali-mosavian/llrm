@@ -4,7 +4,7 @@
 # A hand-kept list dropped PRs; a ready PR missing from priority.txt still lands.
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/branch.sh"
 R=${R:-ali-mosavian/llrm}; HERE=$(cd "$(dirname "$0")" && pwd)
-PRIORITY=${PRIORITY:-$HERE/priority.txt}; WAITS=${WAITS:-$HERE/waits.txt}
+PRIORITY=${PRIORITY:-${LAND_TMP:-/tmp/landing}/priority.txt}; WAITS=${WAITS:-${LAND_TMP:-/tmp/landing}/waits.txt}  # runtime state, never the tree: a landed edit to a tracked copy broke the tooling checkout
 nums() { sed 's/#.*//' "$1" 2>/dev/null | tr -s ' ' '\n' | grep -E '^[0-9]+$'; }
 ready=$(gh pr list --repo "$R" --state open --base $LAND_BRANCH --limit 1000 --json number,isDraft,mergeable,body,headRefOid,labels -q '.[]|select(.isDraft==false)|"\(.number) \(if any(.labels[]?; .name=="hold") then "HOLD" else .mergeable end) \((.body // "")|capture("(^|\n)Owner: *(?<o>[A-Za-z0-9_.-]+)")?.o // "-") \(.headRefOid // "-")"') || exit 1
 # a PR labelled `hold` is never queued, ready or not, priority.txt or not (its mergeable column carries HOLD from the query)

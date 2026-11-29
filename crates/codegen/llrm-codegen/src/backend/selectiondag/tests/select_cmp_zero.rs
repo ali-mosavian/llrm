@@ -56,6 +56,7 @@ fn lowered(build: impl FnOnce(&mut SelectionDAG, [SDValue; 3]) -> (SDValue, SDVa
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,
@@ -112,6 +113,7 @@ fn a_select_on_a_raw_low_bit_is_arithmetic_too() {
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,

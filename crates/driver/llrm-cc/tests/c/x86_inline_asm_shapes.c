@@ -10,7 +10,10 @@ static int two(int x, int y) {
   return s * 10 + d;
 }
 static int swap_in_out(int x, int y) { __asm__("xchgl %0, %1" : "+r"(x), "+r"(y)); return x * 10 + y; }
+/* No instruction, only an operand: the value stays itself (QuickrBasic's exec.c keeps a SINGLE apart so). */
+static int barrier(int x, int y) { int p = x * y; __asm__("" : "+r"(p)); return p; }
+static float barrier_float(float x, float y) { float p = x * y; __asm__("" : "+r"(p)); return p; }
 int main(void) {
   return (add1(3, 4) != 7) + (fixed(3, 4) != -1) + (sub1(3, 4) != -1) + (memory(3, 4) != 7) + (two(9, 4) != 135) +
-         (swap_in_out(3, 4) != 43);
+         (swap_in_out(3, 4) != 43) + (barrier(3, 4) != 12) + (barrier_float(1.5f, 4.0f) != 6.0f);
 }

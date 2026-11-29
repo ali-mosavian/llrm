@@ -4100,6 +4100,13 @@ impl Emitter<'_, '_> {
             cell.base = None;
             return Ok(cell);
         }
+        // `emitLockedStackOp`'s base: the stack pointer register itself, `esp`
+        // at m16 as in the pin's `code16`.
+        if let NodeData::PhysReg(register @ (RegId::ESP | RegId::RSP)) = self.dag.node(group[0]).data {
+            let mut cell = self.cell_through(group, cell_width, register)?;
+            cell.base = None;
+            return Ok(cell);
+        }
         // A base made of the address of a pool entry (`MOV32ri` of the
         // constant) reads that entry: as wide as its constant, and no wider.
         if let ISD::Machine(op) = self.dag.opcode(group[0])

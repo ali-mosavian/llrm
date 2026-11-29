@@ -142,10 +142,9 @@ fn _already_there(
     let Some(had) = pinned.get(&value) else {
         return false;
     };
-    if regs.root(*had) != regs.root(register) {
-        return false;
-    }
-    regs.width_of(register) == Some(i64::from(width))
+    // A word pinned to EAX is in AX: the instruction's name for the register
+    // may be wider than the value.
+    _same_register(regs, *had, register, width)
 }
 
 /// `widths.get(value) or _width(one, value)`.
@@ -1545,6 +1544,68 @@ mod tests {
             constrained(&body, Some(&pinned(&[(2, RegId::EAX)])), &crate::backend::classes::RegisterClasses::m16());
         assert!(fixed.is_empty(), "a copy was minted for a value already in eax: {fixed:?}");
         assert_eq!(got.insns()[0].uses, vec![2], "the instruction was given a fresh value it did not need");
+    }
+
+    /// A word pinned to EAX is in AX where an idiom names EAX: it was copied
+    /// again on every run (`stosw`'s value, 1,531 copies over vsgcc m32 made
+    /// by the allocator after the early copies had placed them).
+    #[test]
+    fn test_a_word_already_in_the_wide_register_an_idiom_names_is_not_copied() {
+        let restore = semantics(Operation::Restore, "restore", vec![], vec![]);
+        let mut one = Insn::new(0x10, Some((0x10, 0x14)), Some(restore), vec![], vec![2]);
+        one.requires = vec![(Held { value: 2, width: 2, offset: 0 }, RegId::EAX)];
+        let body = LirBody::new(
+            "one",
+            0x10,
+            vec![LirBlock::new(0x10, vec![Arc::new(one)]).into()],
+            IndexMap::default(),
+            IndexMap::default(),
+        );
+        let (got, fixed) =
+            constrained(&body, Some(&pinned(&[(2, RegId::EAX)])), &crate::backend::classes::RegisterClasses::m16());
+        assert!(fixed.is_empty(), "a copy was minted for a word already in eax: {fixed:?}");
+        assert_eq!(got.insns()[0].uses, vec![2]);
+    }
+
+    /// Constraining what was constrained adds nothing: the copies the first
+    /// run made are where the instructions want them, a word in EAX among
+    /// them.
+    #[test]
+    fn test_constraining_twice_is_constraining_once() {
+        let restore = semantics(Operation::Restore, "restore", vec![], vec![]);
+        let mut one = Insn::new(0x10, Some((0x10, 0x14)), Some(restore), vec![], vec![2]);
+        one.requires = vec![(Held { value: 2, width: 2, offset: 0 }, RegId::EAX)];
+        let body = LirBody::new(
+            "one",
+            0x10,
+            vec![LirBlock::new(0x10, vec![Arc::new(one)]).into()],
+            IndexMap::default(),
+            IndexMap::default(),
+        );
+        let classes = crate::backend::classes::RegisterClasses::m16();
+        let (once, fixed) = constrained(&body, Some(&IndexMap::default()), &classes);
+        assert!(!fixed.is_empty(), "the first run copies the word into eax");
+        let (twice, again) = constrained(&once, Some(&fixed), &classes);
+        assert!(again.keys().all(|value| fixed.contains_key(value)), "a second copy was made: {again:?}");
+        assert_eq!(twice.insns().len(), once.insns().len());
+    }
+
+    /// A byte pinned to AH is not in AL: the low byte is a register of its own.
+    #[test]
+    fn test_a_byte_in_ah_is_copied_where_an_idiom_wants_al() {
+        let restore = semantics(Operation::Restore, "restore", vec![], vec![]);
+        let mut one = Insn::new(0x10, Some((0x10, 0x14)), Some(restore), vec![], vec![2]);
+        one.requires = vec![(Held { value: 2, width: 1, offset: 0 }, RegId::AL)];
+        let body = LirBody::new(
+            "one",
+            0x10,
+            vec![LirBlock::new(0x10, vec![Arc::new(one)]).into()],
+            IndexMap::default(),
+            IndexMap::default(),
+        );
+        let (_, fixed) =
+            constrained(&body, Some(&pinned(&[(2, RegId::AH)])), &crate::backend::classes::RegisterClasses::m16());
+        assert!(!fixed.is_empty(), "a byte in ah was taken for one in al");
     }
 
     /// `a[i] = (char)i` into a frame array: `trunc` reads the low byte of the

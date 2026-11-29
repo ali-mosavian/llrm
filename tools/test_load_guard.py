@@ -48,10 +48,26 @@ def descendants(root):
     return found
 
 
+def runs(guard, program):
+    """Whether `guard`'s job, `program`, is running: it starts only once the guard is admitted. Any descendant also matched the guard's own admission subshells,
+    so a second starter overtook a first one still being admitted (admitted at slot 1 or 2 under a cap of 1: #11015 refused at host load 45)."""
+    for pid in descendants(guard.pid):
+        try:
+            if open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")[0] == program.encode():
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def hermetic():
     """The environment without any `LG_*`: the runner that runs these tests exports its own (LG_PRIO_FILE, LG_NO_WAIT, LG_QUIET, ...), and a leaked one made 'waiting for slot' read 'admit slot 1' (#10314)."""
     return {k: v for k, v in os.environ.items() if not k.startswith("LG_")}
 
+
+# How long an outcome that should come at once may take: every such wait, one bound. 5-15 s waits timed out at host load 40 (#11015 refused twice); a test that
+# asserts a time or that something stays blocked says so with its own decisive bound.
+PROMPT = 120
 
 # The mechanism tests run on the thresholds they were written for; the shipped defaults are asserted once, in Defaults.
 PROFILE = {
@@ -77,7 +93,7 @@ class Env:
         for guard in self.guards:
             if guard.poll() is None:
                 guard.terminate()
-                guard.wait(timeout=5)
+                guard.wait(timeout=PROMPT)
         for pid in self.leaked:  # a loop left writing into self.dir made its removal fail once in 6 runs: "Directory not empty"
             try:
                 os.kill(pid, signal.SIGKILL)
@@ -109,6 +125,16 @@ class Env:
 
     def lines(self):
         return len(open(self.count).read().splitlines())
+
+    def fast_settle_applied(self, load, **env):
+        """Whether four starters at the fixture `load` are all admitted inside the fast settle (1 s each) rather than the slow one (600 s): the bound sits
+        between the two, so a host at load 45, whose forks took 20-40 s, cannot turn one into the other (a 60 s settle against an 8 s bound did)."""
+        self.set_load(load, load)
+        began = time.time()
+        jobs = [self.start("true", LG_SETTLE="600", LG_SETTLE_FAST="1", LG_POLL="0.05", **env) for _ in range(4)]
+        for job in jobs:
+            self.assertEqual(job.wait(timeout=300), 0)
+        return time.time() - began < 300
 
     def start(self, *command, **env):
         guard = subprocess.Popen(
@@ -182,7 +208,7 @@ class Teardown(Env, unittest.TestCase):
         time.sleep(0.2)
         self.tearDown()
         self.assertFalse(os.path.exists(self.dir.name))
-        loop.wait(timeout=5)
+        loop.wait(timeout=PROMPT)
 
 
 class Pipeline(Env, unittest.TestCase):
@@ -205,25 +231,25 @@ class Admission(Env, unittest.TestCase):
         env = {"LG_SLOTS": "1", "LG_SLOTS_HIGH": "1", "LG_NO_WAIT": "1", "LG_SETTLE": "0"}
         first = self.start("sleep", "3", **env)
         second = self.start("sleep", "3", **env)
-        codes = sorted([first.wait(timeout=10), second.wait(timeout=10)])
+        codes = sorted([first.wait(timeout=PROMPT), second.wait(timeout=PROMPT)])
         self.assertEqual(codes, [0, 75], "both starters ran, or neither")
 
     def test_a_waiting_starter_runs_when_the_slot_is_released(self):
         first = self.start("sleep", "30", LG_SLOTS="1", LG_SLOTS_HIGH="1", LG_SETTLE="0")
-        self.assertTrue(until(lambda: os.path.isdir(self.slots) and any(descendants(first.pid))))
+        self.assertTrue(until(lambda: runs(first, "sleep"), 30))
         marker = os.path.join(self.dir.name, "ran")
         second = self.start("touch", marker, LG_SLOTS="1", LG_SLOTS_HIGH="1", LG_SETTLE="0")
         time.sleep(0.5)
         self.assertFalse(os.path.exists(marker), "it ran without a slot")
         first.terminate()
-        first.wait(timeout=5)
+        first.wait(timeout=PROMPT)
         self.assertTrue(until(lambda: os.path.exists(marker)), "the slot was not released")
-        self.assertEqual(second.wait(timeout=5), 0)
+        self.assertEqual(second.wait(timeout=PROMPT), 0)
 
     def test_no_job_starts_while_the_one_minute_load_is_high(self):
         self.set_load(30.0, 1.0)
         guard = self.start("true", LG_NO_WAIT="1")
-        self.assertEqual(guard.wait(timeout=5), 75)
+        self.assertEqual(guard.wait(timeout=PROMPT), 75)
         self.assertIn("load too high", guard.communicate()[1])
 
 
@@ -237,7 +263,7 @@ class Admission(Env, unittest.TestCase):
         self.assertTrue(until(lambda: "".join(seen).count("waiting for load") >= 2, 30), "".join(seen))
         self.assertIsNone(guard.poll(), "it started under load")
         self.set_load(1.0, 1.0)
-        self.assertEqual(guard.wait(timeout=15), 0)
+        self.assertEqual(guard.wait(timeout=PROMPT), 0)
         reader.join(timeout=5)
         err = "".join(seen)
         waits = re.findall(r"load_guard: \d\d:\d\dZ waiting for load \(1m 30.0, 5m 30.0, slots 0/3 busy\)", err)
@@ -246,22 +272,22 @@ class Admission(Env, unittest.TestCase):
 
     def test_a_starter_without_a_slot_says_it_waits_for_a_slot(self):
         first = self.start("sleep", "30", LG_SLOTS="1", LG_SLOTS_HIGH="1", LG_SETTLE="0")
-        self.assertTrue(until(lambda: os.path.isdir(self.slots) and any(descendants(first.pid))))
+        self.assertTrue(until(lambda: runs(first, "sleep"), 30))
         second = self.start("true", LG_SLOTS="1", LG_SLOTS_HIGH="1", LG_WAIT_LOG="0.3", LG_SETTLE="0")
         time.sleep(1.0)
         first.terminate()
-        first.wait(timeout=5)
-        self.assertEqual(second.wait(timeout=5), 0)
+        first.wait(timeout=PROMPT)
+        self.assertEqual(second.wait(timeout=PROMPT), 0)
         self.assertRegex(second.communicate()[1], r"waiting for slot \(1m [\d.]+, 5m [\d.]+, slots 1/1 busy\)")
 
 
     def test_the_start_threshold_is_25_on_the_one_minute_load(self):
         self.set_load(24.9, 1.0)
         admitted = self.start("true", LG_NO_WAIT="1", LG_SETTLE="0")
-        self.assertEqual(admitted.wait(timeout=5), 0)
+        self.assertEqual(admitted.wait(timeout=PROMPT), 0)
         self.set_load(25.0, 1.0)
         refused = self.start("true", LG_NO_WAIT="1", LG_SETTLE="0")
-        self.assertEqual(refused.wait(timeout=5), 75)
+        self.assertEqual(refused.wait(timeout=PROMPT), 75)
 
     def test_two_starters_are_admitted_at_least_a_settle_period_apart(self):
         """Both saw the same 1m load and both went; the load rose only after they had started."""
@@ -270,7 +296,7 @@ class Admission(Env, unittest.TestCase):
         self.assertEqual(first.wait(timeout=20), 0)
         began = time.time()
         second = self.start("true", **env)
-        self.assertEqual(second.wait(timeout=10), 0)
+        self.assertEqual(second.wait(timeout=PROMPT), 0)
         self.assertGreaterEqual(time.time() - began, 1.0, "the second starter did not wait for the first to settle")
 
 
@@ -303,9 +329,9 @@ class SlotCount(Env, unittest.TestCase):
 
     def test_quiet_jobs_are_admitted_only_under_a_load_of_20(self):
         self.set_load(21.0, 21.0)
-        self.assertEqual(self.start("true", LG_QUIET="1", LG_NO_WAIT="1", LG_SETTLE="0").wait(timeout=5), 75)
+        self.assertEqual(self.start("true", LG_QUIET="1", LG_NO_WAIT="1", LG_SETTLE="0").wait(timeout=PROMPT), 75)
         self.set_load(19.0, 19.0)
-        self.assertEqual(self.start("true", LG_QUIET="1", LG_NO_WAIT="1", LG_SETTLE="0").wait(timeout=5), 0)
+        self.assertEqual(self.start("true", LG_QUIET="1", LG_NO_WAIT="1", LG_SETTLE="0").wait(timeout=PROMPT), 0)
 
     def test_running_jobs_are_not_stopped_when_the_count_falls(self):
         self.assertEqual(self.admitted(15.0, 5), 5)
@@ -337,26 +363,81 @@ class Resume(Env, unittest.TestCase):
         self.assertEqual(state(pgid), "T")
 
 
+class LockHold(Env, unittest.TestCase):
+    def test_the_priority_lock_is_free_while_the_host_wide_ps_runs(self):
+        """prio_edit ran `ps -eo` over the whole host inside prio.lock: at load 40 it outlasted the other waiters' LG_LOCK_WAIT, and a waiter went unadmitted past 15 s."""
+        bin_dir = os.path.join(self.dir.name, "bin")
+        os.makedirs(bin_dir)
+        seen = os.path.join(self.dir.name, "seen")
+        lock = os.path.join(self.slots, "prio.lock")
+        with open(os.path.join(bin_dir, "ps"), "w") as fake:
+            fake.write(f"#!/bin/sh\nif [ -e {lock} ] && ! flock -n {lock} true; then echo held >> {seen}; else echo free >> {seen}; fi\nexec /usr/bin/ps \"$@\"\n")
+        os.chmod(os.path.join(bin_dir, "ps"), 0o755)
+        guard = self.start("true", LG_SETTLE="0", PATH=f"{bin_dir}:{os.environ['PATH']}")
+        self.assertEqual(guard.wait(timeout=60), 0)
+        self.assertNotIn("held", open(seen).read().split(), open(seen).read())
+
+
+class Settle(Env, unittest.TestCase):
+    def test_a_settle_is_measured_below_the_second(self):
+        """settled() compared whole seconds: an admission at x.99 s and a starter at (x+1).02 s read 1 s apart, and two starters went in 0.03 s apart under a 1 s settle."""
+        os.makedirs(self.slots)
+        script = open(GUARD).read()
+        start = script.index("settled() {")
+        body = script[start:script.index("\n}\n", start) + 3]
+        last = os.path.join(self.slots, "last_admit")
+        second = int(time.time()) + 1
+        open(last, "w").close()
+        os.utime(last, (second - 0.01, second - 0.01))
+        while time.time() < second + 0.02:
+            time.sleep(0.005)
+        harness = f"slot_dir={self.slots}\n{body}\nsettled 1 && echo admitted || echo waits\n"
+        done = subprocess.run(["bash", "-c", harness], capture_output=True, text=True, timeout=60, env={**hermetic(), "LG_SETTLE": "1", "LG_FAST_1M": "0"})
+        self.assertEqual(done.stdout.strip(), "waits", done.stdout + done.stderr)
+
+
+class LostAdd(Env, unittest.TestCase):
+    def test_a_waiter_whose_add_timed_out_on_the_lock_is_still_admitted(self):
+        """Four starters at host load 42 contended for prio.lock; one `add` gave up after LG_LOCK_WAIT, `first` re-added its line with an empty start, the
+        fields read back shifted (its pid as 25) and it waited past 300 s with four slots free."""
+        os.makedirs(self.slots)
+        holder = subprocess.Popen(["flock", os.path.join(self.slots, "prio.lock"), "sleep", "1.5"])
+        self.assertTrue(until(lambda: subprocess.run(["flock", "-n", os.path.join(self.slots, "prio.lock"), "true"]).returncode != 0))
+        guard = self.start("true", LG_LOCK_WAIT="0.3", LG_SETTLE="0")
+        holder.wait(timeout=PROMPT)
+        self.assertEqual(guard.wait(timeout=60), 0)
+
+    def test_a_waiter_whose_add_timed_out_is_queued_while_the_load_is_high(self):
+        """At host load 70 an `add` timed out on prio.lock; `first` re-adds a line only once the load allows a start, so the waiter stayed out of the queue
+        and every later starter went ahead of it."""
+        self.set_load(30.0, 30.0)
+        os.makedirs(self.slots)
+        holder = subprocess.Popen(["flock", os.path.join(self.slots, "prio.lock"), "sleep", "1.5"])
+        self.assertTrue(until(lambda: subprocess.run(["flock", "-n", os.path.join(self.slots, "prio.lock"), "true"]).returncode != 0))
+        guard = self.start("true", LG_LOCK_WAIT="0.3", LG_SETTLE="0", LG_POLL="0.05")
+        holder.wait(timeout=PROMPT)
+        self.queued(guard)
+
+
 class SlotFile(Env, unittest.TestCase):
     """A waiter's `echo > slots_now` truncates the file; another waiter's `cat` then read an empty count, `[ $busy -lt $slots ]` failed
     with "integer expression expected", and that pass admitted nobody (13:39Z, every waiter's log)."""
 
     def test_slot_count_in_the_mid_band_never_prints_empty_beside_a_truncating_writer(self):
+        """The truncated moment itself, read once: a writer racing 400 reads took over 60 s at host load 45, and 10 s of it missed the bug put back."""
         os.makedirs(self.slots)
-        slot_file = os.path.join(self.slots, "slots_now")
-        open(slot_file, "w").write("3\n")
+        open(os.path.join(self.slots, "slots_now"), "w").close()
         script = open(GUARD).read()
         start = script.index("slot_count() {")
         body = script[start:script.index("\n}\n", start) + 3]
         harness = (
             "above() { awk -v a=\"$1\" -v b=\"$2\" 'BEGIN{exit !(a>b)}'; }\n"
             f"base=3 high=5 widen1=20 narrow1=22 wide=7 widest=10 widest1=14 slot_dir={self.slots}\n{body}\n"
-            f"( while :; do : > {slot_file}; echo 3 > {slot_file}; done ) & w=$!\n"
-            "empty=0; for i in $(seq 1 400); do n=$(slot_count 21 2>/dev/null | tail -1); [ -n \"$n\" ] || empty=$((empty+1)); done\n"
-            "kill $w; echo empty=$empty\n"
+            "slot_count 21\n"
         )
-        done = subprocess.run(["bash", "-c", harness], capture_output=True, text=True, timeout=60)
-        self.assertEqual(done.stdout.strip().splitlines()[-1], "empty=0", done.stdout + done.stderr)
+        # its own meminfo (10 GB): the host's 231 GB widened an empty count to 7 and hid it
+        done = subprocess.run(["bash", "-c", harness], capture_output=True, text=True, timeout=60, env={**hermetic(), "LG_MEMINFO": self.meminfo})
+        self.assertRegex(done.stdout.strip().splitlines()[-1] if done.stdout.strip() else "", r"^\d+$", done.stdout + done.stderr)
 
 
 class TermInsideTheQueue(Env, unittest.TestCase):
@@ -371,7 +452,7 @@ class TermInsideTheQueue(Env, unittest.TestCase):
         os.chmod(slow, 0o755)
         self.set_load(23.0, 23.0)
         env = {"LG_SETTLE": "60", "LG_SETTLE_FAST": "1"}
-        self.assertEqual(self.start("true", **env).wait(timeout=10), 0)  # leaves the settle period running
+        self.assertEqual(self.start("true", **env).wait(timeout=PROMPT), 0)  # leaves the settle period running
         path = f"{wrapper_dir}:{os.environ['PATH']}"
         for attempt in range(6):  # a waiter spends most of each poll inside prio_edit first, holding the lock
             guard = self.start("true", PATH=path, **env)
@@ -404,8 +485,8 @@ class Hermetic(Env, unittest.TestCase):
             waiter = self.start("true", LG_SLOTS="1", LG_SLOTS_HIGH="1", LG_SETTLE="0")
             self.assertTrue(until(lambda: os.path.exists(os.path.join(self.slots, "prio")), 10), "the waiter did not queue in its own slot dir")
             holder.terminate()
-            holder.wait(timeout=5)
-            self.assertEqual(waiter.wait(timeout=10), 0)
+            holder.wait(timeout=PROMPT)
+            self.assertEqual(waiter.wait(timeout=PROMPT), 0)
         self.assertFalse(os.path.exists(outside), "the caller's LG_PRIO_FILE was used")
 
 
@@ -443,7 +524,7 @@ class Cancel(Env, unittest.TestCase):
         record = os.path.join(self.slots, "jobs", str(job.pid))
         saved = open(record).read()
         job.terminate()
-        job.wait(timeout=5)
+        job.wait(timeout=PROMPT)
         open(record, "w").write(saved)  # a record left behind by a wrapper that was SIGKILLed
         self.assertNotEqual(self.cancel(job.pid).returncode, 0)
         self.assertFalse(os.path.exists(record), "the stale record was kept")
@@ -475,7 +556,7 @@ class ActiveHolders(Env, unittest.TestCase):
 
     def admitted(self, slots):
         env = {"LG_SLOTS": str(slots), "LG_SLOTS_HIGH": str(slots), "LG_SLOTS_MAX": str(slots), "LG_SLOTS_WIDEST": "6", "LG_NO_WAIT": "1", "LG_SETTLE": "0"}
-        return self.start("true", **env).wait(timeout=10) == 0
+        return self.start("true", **env).wait(timeout=PROMPT) == 0
 
     def test_a_running_holder_takes_the_only_slot(self):
         self.holder(1)
@@ -522,7 +603,7 @@ class ActiveHolders(Env, unittest.TestCase):
         record = os.path.join(self.slots, "jobs", str(first.pid))
         self.assertEqual(open(record).read().split()[1], "0", "the first job was already spawned: the pause did not hold")
         second = self.start("true", LG_SLOTS="1", LG_SLOTS_HIGH="1", LG_NO_WAIT="1", LG_SETTLE="0", LG_SCAN_EVERY="0")
-        self.assertEqual(second.wait(timeout=10), 75, "a job in the window between admission and spawn did not count")
+        self.assertEqual(second.wait(timeout=PROMPT), 75, "a job in the window between admission and spawn did not count")
 
     def test_twelve_starters_arriving_together_are_all_admitted_under_a_cap_of_twelve(self):
         """The 1-in-4 flake of an earlier scan: starters read each other's probe lock as running jobs and all refused (0 of 12 admitted). Probes now run under admit.lock."""
@@ -564,16 +645,16 @@ class NoProcWalk(Env, unittest.TestCase):
         env = {"LG_SLOTS": "2", "LG_SLOTS_HIGH": "2", "LG_SLOTS_MAX": "2", "LG_SETTLE": "0", "LG_NO_WAIT": "1"}
         jobs = [self.start("sleep", "30", **env) for _ in range(2)]
         self.decided(jobs)
-        self.assertEqual(self.start("true", **env).wait(timeout=10), 75, "a third job was admitted under a cap of 2")
+        self.assertEqual(self.start("true", **env).wait(timeout=PROMPT), 75, "a third job was admitted under a cap of 2")
         jobs[0].kill()
         jobs[0].wait()
-        self.assertTrue(until(lambda: self.start("true", **env).wait(timeout=10) == 0, 15), "a killed holder's slot was never reclaimed")
+        self.assertTrue(until(lambda: self.start("true", **env).wait(timeout=PROMPT) == 0, 15), "a killed holder's slot was never reclaimed")
 
     def test_a_slot_file_naming_a_dead_pid_is_free_when_unlocked(self):
         os.makedirs(self.slots, exist_ok=True)
         open(os.path.join(self.slots, "slot.1"), "w").write("999999\n")
         env = {"LG_SLOTS": "1", "LG_SLOTS_HIGH": "1", "LG_SLOTS_MAX": "1", "LG_SETTLE": "0", "LG_NO_WAIT": "1"}
-        self.assertEqual(self.start("true", **env).wait(timeout=10), 0)
+        self.assertEqual(self.start("true", **env).wait(timeout=PROMPT), 0)
 
 
 class Defaults(unittest.TestCase):
@@ -609,7 +690,7 @@ class Order(Env, unittest.TestCase):
             self.queued(jobs[-1])
         self.set_load(1.0, 1.0)
         for job in jobs:
-            job.wait(timeout=15)
+            job.wait(timeout=PROMPT)
         return open(log).read().split()
 
     def test_tiers_one_to_three_are_admitted_by_age_and_tier_four_after_them(self):
@@ -623,24 +704,14 @@ class Order(Env, unittest.TestCase):
         self.assertEqual(self.admit_order([2, 2, 2]), ["2", "2", "2"])
 
     def test_four_jobs_at_a_low_load_start_within_the_fast_settle(self):
-        self.set_load(5.0, 5.0)
-        began = time.time()
-        jobs = [self.start("true", LG_SETTLE="60", LG_SETTLE_FAST="1", LG_SLOTS="5", LG_POLL="0.05") for _ in range(4)]
-        for job in jobs:
-            self.assertEqual(job.wait(timeout=15), 0)
-        self.assertLess(time.time() - began, 8, "the 60 s settle applied at 1m load 5")
+        self.assertTrue(self.fast_settle_applied(5.0, LG_SLOTS="5"), "the slow settle applied at 1m load 5")
 
 
 class Drain(Env, unittest.TestCase):
     """The 15 s settle applied only under 1m 15, but each admission lifts the load past 15: the queue of 27 drained at one per minute."""
 
     def test_four_jobs_at_one_minute_16_start_within_the_fast_settle(self):
-        self.set_load(16.0, 16.0)
-        began = time.time()
-        jobs = [self.start("true", LG_SETTLE="60", LG_SETTLE_FAST="1", LG_POLL="0.05") for _ in range(4)]
-        for job in jobs:
-            self.assertEqual(job.wait(timeout=15), 0)
-        self.assertLess(time.time() - began, 10, "the 60 s settle applied at 1m load 16")
+        self.assertTrue(self.fast_settle_applied(16.0), "the slow settle applied at 1m load 16")
 
     def test_the_fast_settle_does_not_apply_at_one_minute_23(self):
         self.set_load(23.0, 23.0)
@@ -688,7 +759,7 @@ class Drain(Env, unittest.TestCase):
         time.sleep(0.5)
         self.set_load(1.0, 1.0)
         for job in jobs:
-            job.wait(timeout=15)
+            job.wait(timeout=PROMPT)
         self.assertEqual(open(log).read().split(), ["3", "2"])
 
     def test_an_old_tier_2_waiter_goes_before_fresh_tier_1_waiters(self):
@@ -703,7 +774,7 @@ class Drain(Env, unittest.TestCase):
             self.queued(jobs[-1])
         self.set_load(1.0, 1.0)
         for job in jobs:
-            job.wait(timeout=15)
+            job.wait(timeout=PROMPT)
         self.assertEqual(open(log).read().split()[0], "2")
 
     def seed_prio(self, tier, stamp, pid):
@@ -724,7 +795,7 @@ class Drain(Env, unittest.TestCase):
         self.assertFalse(os.path.exists(marker), "a fresh tier-1 job went before a 70-minute-old tier-2 entry")
         older.kill()
         older.wait()
-        self.assertEqual(job.wait(timeout=10), 0)
+        self.assertEqual(job.wait(timeout=PROMPT), 0)
 
     def test_an_older_waiter_that_does_not_fit_the_free_slots_still_holds_the_line_for_a_younger_one_that_does(self):
         """Reading 1 of the 07:14Z admission: the slot class does not reorder. Each waiter decides `busy < its own LG_SLOTS`, but `first` ranks by stamp only, so a younger
@@ -749,7 +820,7 @@ class Drain(Env, unittest.TestCase):
         open(os.path.join(self.slots, "prio"), "w").write(f"3 {time.time() - 4200} {quiet.pid} 20\n")
         marker = os.path.join(self.dir.name, "ran")
         job = self.start("touch", marker, LG_TIER="1", LG_SETTLE="0", LG_POLL="0.05")
-        self.assertEqual(job.wait(timeout=10), 0)
+        self.assertEqual(job.wait(timeout=PROMPT), 0)
         self.assertTrue(os.path.exists(marker))
 
     def test_a_resubmitted_job_keeps_its_place_with_LG_QUEUED_AT(self):
@@ -762,7 +833,7 @@ class Drain(Env, unittest.TestCase):
         time.sleep(0.5)
         self.set_load(1.0, 1.0)
         for job in (first, resubmitted):
-            job.wait(timeout=15)
+            job.wait(timeout=PROMPT)
         self.assertEqual(open(log).read().split(), ["resubmitted", "fresh"])
 
     def test_a_queued_at_in_the_future_or_not_a_number_is_the_time_now(self):
@@ -773,7 +844,7 @@ class Drain(Env, unittest.TestCase):
             stamp = [line.split()[1] for line in open(os.path.join(self.slots, "prio")) if line.split()[2] == str(job.pid)][0]
             self.assertLess(abs(float(stamp) - time.time()), 5, bad)
             job.terminate()
-            job.wait(timeout=5)
+            job.wait(timeout=PROMPT)
 
     def test_an_aged_tier_4_waiter_never_passes_a_tier_2(self):
         self.set_load(30.0, 30.0)
@@ -784,7 +855,7 @@ class Drain(Env, unittest.TestCase):
         time.sleep(0.5)
         self.set_load(1.0, 1.0)
         for job in jobs:
-            job.wait(timeout=15)
+            job.wait(timeout=PROMPT)
         self.assertEqual(open(log).read().split(), ["2", "4"])
 
     def test_a_waiter_whose_prio_line_was_erased_is_still_admitted(self):
@@ -794,7 +865,7 @@ class Drain(Env, unittest.TestCase):
         time.sleep(0.5)
         open(os.path.join(self.slots, "prio"), "w").close()
         self.set_load(1.0, 1.0)
-        self.assertEqual(waiter.wait(timeout=10), 0, "the waiter never became first after its line was erased")
+        self.assertEqual(waiter.wait(timeout=PROMPT), 0, "the waiter never became first after its line was erased")
 
     def test_ten_slots_at_one_minute_13_with_80_gb_available(self):
         self.assertEqual(self.admitted(13.0, 80, wanted=12), 10)
@@ -816,10 +887,10 @@ class Drain(Env, unittest.TestCase):
     def test_a_quiet_head_does_not_block_a_normal_waiter_at_one_minute_22(self):
         """A LG_QUIET tier-1 waiter (start line 20) at the head of the queue starved every normal waiter in the 20-25 band."""
         self.set_load(22.0, 22.0)
-        quiet = self.start("sleep", "30", LG_TIER="1", LG_QUIET="1", LG_SETTLE="0")
-        time.sleep(0.5)
+        quiet = self.start("sleep", "300", LG_TIER="1", LG_QUIET="1", LG_SETTLE="0")
+        self.queued(quiet)
         normal = self.start("true", LG_TIER="4", LG_SETTLE="0")
-        self.assertEqual(normal.wait(timeout=5), 0, "the quiet head blocked a waiter whose start line is 25")
+        self.assertEqual(normal.wait(timeout=PROMPT), 0, "the quiet head blocked a waiter whose start line is 25")
         self.assertIsNone(quiet.poll())
 
     def test_tier_order_holds_with_the_wider_count(self):
@@ -831,5 +902,42 @@ class Drain(Env, unittest.TestCase):
             self.queued(jobs[-1])
         self.set_load(16.0, 16.0)
         for job in jobs:
-            job.wait(timeout=15)
+            job.wait(timeout=PROMPT)
         self.assertEqual(open(log).read().split(), ["3", "1", "2"])  # by age, not tier
+
+
+class OwnGroupsOnly(Env, unittest.TestCase):
+    def test_a_guard_stops_no_group_it_did_not_create(self):
+        """Three jobs sat stopped 12-20 days with their guard and watchdog: the guard read its child's group before the child's `setsid` ran, got the caller's own
+        group, and STOPped it, itself included. A guard run inside a caller's group leaves the caller and itself running, and stops the child's group once it has one."""
+        bindir = os.path.join(self.dir.name, "bin")
+        os.mkdir(bindir)
+        slow = os.path.join(bindir, "setsid")
+        open(slow, "w").write('#!/bin/bash\nsleep 1.5\nexec /usr/bin/setsid "$@"\n')
+        os.chmod(slow, 0o755)
+        env = {**hermetic(), "PATH": f"{bindir}:{os.environ['PATH']}", "LG_LOAD_FILE": self.load, "LG_POLL": "0.1", "LG_SLOT_DIR": self.slots, "LG_MEMINFO": self.meminfo, **PROFILE}
+        caller = subprocess.Popen(["bash", "-c", f'"{GUARD}" bash -c "while :; do echo x >> {self.count}; sleep 0.05; done" & wait'], env=env, start_new_session=True, stderr=subprocess.DEVNULL)
+        records = os.path.join(self.slots, "jobs")
+        try:
+            def spawned():
+                for name in os.listdir(records) if os.path.isdir(records) else []:
+                    fields = open(os.path.join(records, name)).read().split()
+                    if len(fields) > 1 and fields[1] != "0":
+                        return int(name), int(fields[1])
+                return None
+            self.assertTrue(until(lambda: spawned() is not None))
+            guard, child = spawned()
+            self.set_load(30.0, 30.0)
+            time.sleep(1.0)  # the child is still in the caller's group: a stop now must not reach the caller
+            self.assertNotEqual(state(caller.pid), "T", "the caller's group was stopped")
+            self.assertNotEqual(state(guard), "T", "the guard stopped itself")
+            self.assertTrue(until(lambda: os.path.exists(self.count) and state(child) == "T"), f"the child's own group is not stopped: {state(child)}")
+            self.assertNotEqual(state(guard), "T")
+        finally:
+            for group in {caller.pid, *([spawned()[1]] if spawned() else [])}:
+                for sig in (signal.SIGCONT, signal.SIGKILL):
+                    try:
+                        os.killpg(group, sig)
+                    except OSError:
+                        pass
+            caller.wait(timeout=PROMPT)
