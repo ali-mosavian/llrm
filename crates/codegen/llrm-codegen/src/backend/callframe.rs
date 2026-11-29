@@ -780,18 +780,23 @@ impl CallFrameOpt {
             ],
             ..Semantics::new(Operation::Binary)
         };
+        // Stand-ins for the values: the target's own scratch registers.
+        let (Some(&value), Some(&address)) = (body.regs().scratch.first(), body.regs().scratch.get(1)) else {
+            return self.is_profitable(contexts, has_var_sized, phase);
+        };
+        let encoded = |what: &Semantics| self.encoded(what, value, address);
         let mut advantage: i64 = 0;
         let pop = Semantics {
             name: Some("pop".into()),
-            dests: vec![Loc::Reg(llrm_lir::Reg { register: RegId::ECX, width: self.slot as u32 })],
+            dests: vec![Loc::Reg(llrm_lir::Reg { register: value, width: self.slot as u32 })],
             ..Semantics::new(Operation::Pop)
         };
         let push = Semantics {
             name: Some("push".into()),
-            sources: vec![Loc::Reg(llrm_lir::Reg { register: RegId::ECX, width: self.slot as u32 })],
+            sources: vec![Loc::Reg(llrm_lir::Reg { register: value, width: self.slot as u32 })],
             ..Semantics::new(Operation::Push)
         };
-        let (Some(pop), Some(push)) = (self.encoded(&pop), self.encoded(&push)) else {
+        let (Some(pop), Some(push)) = (encoded(&pop), encoded(&push)) else {
             return self.is_profitable(contexts, has_var_sized, phase);
         };
         // A reserved call area with no other frame object is a `sub` in the
@@ -812,7 +817,7 @@ impl CallFrameOpt {
                 let (sub, add) = if area == self.slot && self.pops_frame_slot {
                     (Some(push), Some(pop))
                 } else {
-                    (self.encoded(&stack(area, "sub")), self.encoded(&stack(area, "add")))
+                    (encoded(&stack(area, "sub")), encoded(&stack(area, "add")))
                 };
                 let (Some(sub), Some(add)) = (sub, add) else {
                     return self.is_profitable(contexts, has_var_sized, phase);
@@ -825,7 +830,7 @@ impl CallFrameOpt {
                 continue;
             }
             let dist = context.expected_dist.max(self.slot);
-            let (Some(sub), Some(add)) = (self.encoded(&stack(dist, "sub")), self.encoded(&stack(dist, "add"))) else {
+            let (Some(sub), Some(add)) = (encoded(&stack(dist, "sub")), encoded(&stack(dist, "add"))) else {
                 return self.is_profitable(contexts, has_var_sized, phase);
             };
             if !context.use_push {
@@ -864,10 +869,10 @@ impl CallFrameOpt {
                     _ => None,
                 };
                 let (push, load) = match &folded {
-                    Some(load) => (push_of(load.sources[0].clone()), self.encoded(load)),
+                    Some(load) => (push_of(load.sources[0].clone()), encoded(load)),
                     None => (push_of(source), Some(0)),
                 };
-                let (Some(stored), Some(pushed), Some(load)) = (self.encoded(what), self.encoded(&push), load) else {
+                let (Some(stored), Some(pushed), Some(load)) = (encoded(what), encoded(&push), load) else {
                     return self.is_profitable(contexts, has_var_sized, phase);
                 };
                 advantage += stored + load - pushed;
@@ -886,25 +891,28 @@ impl CallFrameOpt {
         self.cleanup.as_ref().is_some_and(|cpu| cpu.pops_arguments_in_block(words, runs).unwrap_or(false))
     }
 
-    /// The bytes the target encodes `what` in, every value in a stand-in
-    /// register of its width.
+    /// The bytes the target encodes `what` in, every value in `value` and
+    /// every address part in `address`.
     fn encoded(
         &self,
         what: &Semantics,
+        value: RegId,
+        address: RegId,
     ) -> Option<i64> {
-        let bits = (self.slot * 8) as u32;
-        if bits != 32 {
+        // Where `call_phase` prices a frame: the dword stack.
+        if self.slot != 4 {
             return None;
         }
+        let bits = (self.slot * 8) as u32;
         let mut held = crate::support::hash::IndexMap::default();
         for loc in what.dests.iter().chain(&what.sources) {
             match loc {
                 Loc::Held(one) => {
-                    held.insert(one.value, RegId::EAX);
+                    held.insert(one.value, value);
                 }
                 Loc::Mem(cell) => {
                     for one in cell.base.iter().chain(&cell.index) {
-                        held.insert(one.value, RegId::ECX);
+                        held.insert(one.value, address);
                     }
                 }
                 _ => {}
