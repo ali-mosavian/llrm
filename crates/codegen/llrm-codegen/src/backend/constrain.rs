@@ -1852,3 +1852,33 @@ mod laziness_tests {
         assert_eq!(shared([&ax_bx, &bx_cx, &si_di].into_iter()), Some(0));
     }
 }
+
+/// POC (LLRM_FIXED_COPIES_EARLY): the copies into and out of required
+/// registers made before TwoAddress and the coalescer, where the pin's ISel
+/// makes them (`CopyToReg`/`CopyFromReg`), instead of inside `RegAlloc`.
+pub struct FixedCopies {
+    pub classes: std::rc::Rc<RegisterClasses>,
+    pub size: bool,
+}
+
+impl crate::model::passes::LIRTransform for FixedCopies {
+    fn class_name(&self) -> &'static str {
+        "FixedCopies"
+    }
+
+    fn name(&self) -> &str {
+        "fixedcopies"
+    }
+
+    fn transform(
+        &mut self,
+        body: LirBody,
+    ) -> Result<LirBody, String> {
+        if !llrm_support::env_flag!("LLRM_FIXED_COPIES_EARLY") || body.blocks.iter().any(|block| !block.phis.is_empty()) {
+            return Ok(body);
+        }
+        let (mut made, fixed) = constrained(&body, None, &self.classes, self.size);
+        made.pins.extend(fixed);
+        Ok(made)
+    }
+}

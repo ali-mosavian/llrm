@@ -1246,6 +1246,9 @@ impl LIRTransform for MachineScheduler {
         &mut self,
         body: LirBody,
     ) -> Result<LirBody, String> {
+        if llrm_support::env_flag!("LLRM_POC_NO_MISCHED") {
+            return Ok(body);
+        }
         let registers = &self.classes;
         let segments = &self.segments;
         Ok(scheduled(&body, registers.available.len(), &*self.model, |body, counted| {
@@ -1373,7 +1376,32 @@ pub fn scheduled(
         .iter()
         .map(|block| {
             let insns = block.insns.to_vec();
-            let regions = regions(&insns, regs, bits);
+            let mut regions = regions(&insns, regs, bits);
+            // POC: a value pinned before allocation is its register: an
+            // instruction that names one is a boundary, as a fixed register is.
+            if llrm_support::env_flag!("LLRM_FIXED_COPIES_EARLY") && !body.pins.is_empty() {
+                let pinned = |one: &Arc<Insn>| one.defines.iter().chain(&one.uses).any(|v| body.pins.contains_key(v));
+                regions = regions
+                    .into_iter()
+                    .flat_map(|region| {
+                        let mut out = Vec::new();
+                        let mut start = None;
+                        for index in region.clone() {
+                            if pinned(&insns[index]) {
+                                if let Some(first) = start.take() {
+                                    out.push(first..index);
+                                }
+                            } else if start.is_none() {
+                                start = Some(index);
+                            }
+                        }
+                        if let Some(first) = start {
+                            out.push(first..region.end);
+                        }
+                        out
+                    })
+                    .collect();
+            }
             // A region of fewer than two instructions has nothing to order.
             if regions.iter().all(|region| region.len() < 2) {
                 return block.clone();

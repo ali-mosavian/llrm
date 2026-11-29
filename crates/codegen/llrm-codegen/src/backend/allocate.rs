@@ -540,6 +540,11 @@ impl RegAlloc {
                 found.len() - crowded
             );
         }
+        if llrm_support::env_flag!("LLRM_FIXED_COPIES_EARLY") {
+            for (value, register) in &body.pins {
+                self.pinned.entry(*value).or_insert(*register);
+            }
+        }
         let floor = self.pinned.keys().copied().max().map_or(0, |one| one + 1);
         // One scan of the body's classes serves the three steps when none of
         // them changes it.
