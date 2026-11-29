@@ -2379,3 +2379,20 @@ def test_no_comparison_with_the_base_excuses_a_skip():
     assert skipped == {"skipped m68k_soft_fenv"}
     why = ps.subset_refusals(set(skipped), set(skipped), fixes=False, base="8dd4c016282f")
     assert len(why) == 1 and "the gate skipped m68k_soft_fenv: LLRM_CLANG_M68K is missing" in why[0] and "(on tinytim)" in why[0], why
+
+
+def test_a_gh_read_that_fails_once_on_githubs_side_is_run_again_not_a_crash(monkeypatch):
+    """#11020 was refused as a crash: one `gh pr view` returned HTTP 504; the same call worked a minute later."""
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        if len(calls) == 1:
+            return SimpleNamespace(returncode=1, stdout="", stderr="HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)")
+        return SimpleNamespace(returncode=0, stdout='{"headRefOid": "a"}', stderr="")
+
+    view = ["gh", "pr", "view", "11020", "--json", "headRefOid"]
+    assert ps.rate_limit_proof(run, transient_wait=0)(view).returncode == 0 and len(calls) == 2
+    calls.clear()
+    merge = ["gh", "pr", "merge", "11020", "--squash"]
+    assert ps.rate_limit_proof(run, transient_wait=0)(merge).returncode == 1 and len(calls) == 1, "a write is not run twice"
