@@ -1214,14 +1214,17 @@ def new_lib_failures(
     xpass = {name for name in failed if name.startswith("xpass ")}
     failed -= xpass
     warn_xpass(xpass)
+    # a skip refuses whatever the base does (parity_smoke.SKIPPED)
+    skipped = {name for name in failed if name.startswith("skipped ")}
+    failed -= skipped
     if not failed:
-        return set()
+        return skipped
     by_package: dict[str, set[str]] = {}
     for name in failed:
         package, test = name[len("unit "):].split("::", 1)
         by_package.setdefault(package, set()).add(test)
     also = (on_head or _failing_on_head)(by_package)
-    return failed - also
+    return (failed - also) | skipped
 
 
 # Scanners the landing runner runs on every batch, whatever LAND_FAST_TESTS says (the user's call of 2026-10-19 is no tests at landing): reading docs costs milliseconds. A runner
@@ -1323,12 +1326,14 @@ def new_scanner_failures(
     warn_xpass(failed)
     failed = {name for name in failed if not name.startswith("xpass ")}
     print(scanner_tests_line(targets, failed, git("rev-parse", "HEAD", cwd=root).strip()[:9]))
+    skipped = {name for name in failed if name.startswith("skipped ")}
+    failed -= skipped
     if not failed:
-        return set()
+        return skipped
     head = (on_head or _scanners_failing_on_head)(targets)
     # a red the head has is excused for the PR, but named every cycle with its age; one older than HEAD_RED_HOURS (and it has no xfail row, or it would not be here) refuses
     stale = excused_head_failures(failed & head, seen or Path(os.environ.get("LAND_TMP", "/tmp")) / "head-failure-seen.json", now())
-    return (failed - head) | stale
+    return (failed - head) | stale | skipped
 
 
 HEAD_RED_HOURS = float(os.environ.get("HEAD_RED_HOURS") or 2)  # runner.env / the runner's environment: a red head older than this refuses every batch
@@ -1660,8 +1665,9 @@ def refused_tests_line(
     unit llrm-cc::did-not-run, which the head passes" for a cargo feature error of the runner's own."""
     smoke = parity_smoke_module()
     broken = [name for name in new if name.endswith("did-not-run")]
-    real = [name for name in new if name not in broken]
-    parts = []
+    skipped = [name for name in new if name.startswith("skipped ")]
+    real = [name for name in new if name not in broken and name not in skipped]
+    parts = [f"the gate skipped {name[len('skipped '):]}: {smoke.CAUSES.get(name, 'no cause recorded')} (a skip tests nothing)" for name in skipped]
     for name in broken:
         what = f"the lib-test stage could not run {name[len('unit '):].split('::', 1)[0]}" if name.startswith("unit ") else "the integration stage could not run its targets"
         parts.append(f"{what}: {smoke.CAUSES.get(name, 'no cause recorded')} (instrument failure, not the batch's)")

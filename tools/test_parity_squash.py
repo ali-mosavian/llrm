@@ -2298,3 +2298,22 @@ def test_a_refusal_names_the_base_it_was_compared_with_never_the_head():
     assert len(lines) == 3, lines
     for line in lines:
         assert f"the base {sha}" in line and "the head" not in line and "head fails" not in line, line
+
+
+def test_a_skipped_test_in_a_gate_run_is_a_refusal_naming_the_tool_and_the_host():
+    """A test that returns after `skipped <test>: <tool> is missing` tests nothing, and the gate read it as a pass (#11012 turns 126 panics and silent returns into such
+    lines). It refuses the batch, names the tool and the host, and the base skipping it too excuses nothing."""
+    smoke = ps.parity_smoke_module()
+
+    class Done:
+        returncode = 0
+        stdout = "running 2 tests\nskipped m68k_soft_fenv: LLRM_CLANG_M68K is missing: set LLRM_CLANG_M68K\ntest m68k_soft_fenv ... ok\ntest other ... ok\n\ntest result: ok. 2 passed; 0 failed\n"
+        stderr = ""
+
+    ran = smoke.dependants_lib_failures({"llrm-cc"}, run=lambda command, **kwargs: Done())
+    assert ran == {"skipped m68k_soft_fenv"}, ran
+    new = ps.new_lib_failures(["crates/driver/llrm-cc/src/lib.rs"], on_merged=lambda packages: set(ran), on_head=lambda by_package: set(by_package))
+    assert new == {"skipped m68k_soft_fenv"}, new
+    line = ps.refused_tests_line(sorted(new), {})
+    host = __import__("socket").gethostname()
+    assert line.startswith("REFUSED: the gate skipped m68k_soft_fenv: LLRM_CLANG_M68K is missing") and f"(on {host})" in line, line
