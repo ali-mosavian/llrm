@@ -102,15 +102,34 @@ def rate_limit_wait(cap: float = 3700) -> float:
     return wait
 
 
-def rate_limit_proof(run=subprocess.run, tries: int = 3):
-    """`run` that, when `gh` fails on the rate limit, waits for the reset and runs the call again (`tries` times) instead of handing the failure on as a refusal or a crash."""
+GH_TRANSIENT = ("Something went wrong", "502 Bad Gateway", "503 Service", "504 Gateway", "timed out", "connection reset")  # GitHub's side, not the call's
+
+
+def gh_read(cmd) -> bool:
+    """Whether `cmd` is a `gh` call that only reads, so running it again is safe: `pr view/list/checks/diff/status`, or `api` without a method or fields."""
+    if not isinstance(cmd, list) or len(cmd) < 2 or Path(str(cmd[0])).name != "gh":
+        return False
+    if cmd[1] == "api":
+        return not any(str(one).startswith(("-X", "--method", "-f", "-F", "--field", "--raw-field", "--input")) for one in cmd[2:])
+    return cmd[1] == "pr" and len(cmd) > 2 and cmd[2] in ("view", "list", "checks", "diff", "status")
+
+
+def rate_limit_proof(run=subprocess.run, tries: int = 3, transient_wait: float = 10):
+    """`run` that, when `gh` fails on the rate limit, waits for the reset and runs the call again (`tries` times) instead of handing the failure on as a refusal or a crash.
+    A read that fails on GitHub's side (a 504) is run again after `transient_wait` s, then twice that: #11020 was refused as a crash on one `gh pr view` 504."""
 
     def proofed(cmd, **kwargs):
         done = run(cmd, **kwargs)
-        for _ in range(tries):
-            if not done.returncode or not rate_limited(f"{done.stderr}{done.stdout}"):
+        for attempt in range(tries):
+            text = f"{done.stderr}{done.stdout}"
+            if not done.returncode:
                 break
-            rate_limit_wait()
+            if rate_limited(text):
+                rate_limit_wait()
+            elif gh_read(cmd) and any(one in text for one in GH_TRANSIENT):
+                time.sleep(transient_wait * (attempt + 1))
+            else:
+                break
             done = run(cmd, **kwargs)
         return done
 
@@ -806,7 +825,7 @@ def refusal_line(number: str, named: dict[str, str], failed_build: list[str], fa
 HELD_STATE = Path(os.environ.get("LAND_TMP") or "/tmp/landing") / "held.state"  # `<PR> <head sha>` per line: the queue skips a PR at a head that was refused for itself
 
 
-GITHUB_TRANSIENT = ("Something went wrong", "502 Bad Gateway", "API rate limit exceeded", "503 Service", "504 Gateway", "timed out")  # GitHub's side, not the PR's: #5039, 2026-10-27 00:14
+GITHUB_TRANSIENT = (*GH_TRANSIENT, "API rate limit exceeded")  # GitHub's side, not the PR's: #5039, 2026-10-27 00:14
 
 
 def own_refusal(reason: str) -> bool:
@@ -840,8 +859,8 @@ def held_at(number: str, head: str, path: Path | None = None) -> bool:
 
 def waiting(number: str, path: str | None = None) -> bool:
     """Whether `number` is in waits.txt (an owner's hold) now: read from the file at every call, not once at the batch's start. The queue is built from it before a batch, and a PR
-    held while the batch ran landed anyway (#4057, 2026-10-23). `WAITS` is the live file of the queue runner; the batch's checkout has the committed one."""
-    live = Path(path or os.environ.get("WAITS") or ROOT / "tools/landing/waits.txt")
+    held while the batch ran landed anyway (#4057, 2026-10-23). `WAITS`, else `$LAND_TMP/waits.txt`: runtime state, never in the tree."""
+    live = Path(path or os.environ.get("WAITS") or Path(os.environ.get("LAND_TMP") or "/tmp/landing") / "waits.txt")
     try:
         text = live.read_text()
     except OSError:
@@ -1935,6 +1954,24 @@ def _alone_docs_recheck(head: str, base: str) -> str:
         lock.close()
 
 
+RETRY = "RETRY:"
+
+
+def stop_for_unlogged(**where) -> bool:
+    """Whether a landing missing from the log stops this landing: its REFUSED line, then a RETRY line (logging the landing lifts it; the PR's head and base need not move)."""
+    if why := unlogged_refusal(**where):
+        print(why)
+        print(retry_line("a landing is missing from the log, not the PRs refused"))
+        return True
+    return False
+
+
+def retry_line(why: str) -> str:
+    """The line that tells land.sh not to hold a refusal against the PR's head and base: a tool fault or a missing log line, which neither moves. Held, 11007, 11017, 11019
+    and 11020 waited on a base that could not move while nothing landed."""
+    return f"{RETRY} {why}"
+
+
 def crash_line(number: str, error: BaseException) -> str:
     """`#N: REFUSED: the batch crashed: <exception>`: a TypeError in docs_gated (05:18) left 13 PRs refused with an empty reason, the traceback on a line no summary carries."""
     return f"#{number}: REFUSED: the batch crashed (a tool fault, not this PR): {type(error).__name__}: {' '.join(str(error).split())[:200]}"
@@ -2619,8 +2656,7 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
         if git("status", "--porcelain", "--untracked-files=no").strip():
             raise SystemExit("this checkout has uncommitted changes")
         git("fetch", "-q", "origin", BRANCH)
-        if why := unlogged_refusal():
-            print(why)
+        if stop_for_unlogged():
             return 1
         tested: dict[tuple[str, ...], tuple[str, str, str, dict[str, str]]] = {}
 
@@ -2993,8 +3029,7 @@ def _merge(number: str, known: dict[str, str] | None = None) -> int:
     git("fetch", "-q", "origin", BRANCH)
     if git("status", "--porcelain", "--untracked-files=no").strip():
         raise SystemExit(f"this checkout has uncommitted changes: the fast set runs on the PR head merged with {BRANCH}, checked out here")
-    if why := unlogged_refusal():
-        print(why)
+    if stop_for_unlogged():
         return 1
     git("fetch", "-q", "origin", info["headRefOid"])
     tested_base = git("rev-parse", BASE).strip()
@@ -3180,6 +3215,7 @@ def dispatch() -> int:
         except Exception as error:
             for number in numbers:
                 print(crash_line(number, error))
+            print(retry_line("the batch crashed"))
             raise
     if len(sys.argv) >= 2 and sys.argv[1] == "audit":
         since = sys.argv[2] if len(sys.argv) > 2 else "96468410e"

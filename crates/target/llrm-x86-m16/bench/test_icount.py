@@ -153,6 +153,19 @@ class ServiceTests(unittest.TestCase):
             subprocess.run([str(BIN / "jwlink"), "option", "quiet", "format", "dos", "name", str(directory / "S.EXE"), "file", str(directory / "S.OBJ")], check=True)
             return icount.run(directory / "S.EXE", None, directory, whole=True)
 
+    def test_zeros_the_image_stores_cost_their_load_as_zeros_the_program_writes_cost_their_stores(self):
+        """A whole run counted from the first instruction: 4096 zero bytes stored in the image were free, while the same bytes zeroed
+        by the program cost their `rep stosw`, so a link that stored zeros read faster than one that zeroed them (FAR_BSS, 11-29).
+        DOS copies the image in: 2048 words at the 486's 3 clocks each (rep_movs_cell) is at least 6144 clocks."""
+        empty = self.run_body("")
+        stored = self.run_body("", data="dummy db 0\nzeros db 4096 dup (0)")
+        zeroed = self.run_body("    push ds\n    pop es\n    mov di, offset zeros\n    mov cx, 2048\n    xor ax, ax\n    cld\n    rep stosw",
+                               data="dummy db 0\n.data?\nzeros db 4096 dup (?)")
+        self.assertGreaterEqual(stored.region.clocks - empty.region.clocks, 2048 * 3)
+        self.assertEqual(stored.region.clocks - stored.region.load, empty.region.clocks - empty.region.load)  # the same instructions
+        self.assertGreaterEqual(zeroed.region.clocks - empty.region.clocks, 2048 * 4)  # rep_stos_cell
+        self.assertLess(zeroed.region.load - empty.region.load, 2048 * 3)  # it stores no zeros
+
     def test_a_program_that_asks_for_the_current_drive_runs_to_its_exit(self):
         """`int 21h ah=19h` (QuickBASIC's startup, grep.bas and stft_single.bas) stopped the run with `int 21h ah=0x19`: those
         programs had no clock row. The drive is C: (2) and AL carries it to the exit code."""
