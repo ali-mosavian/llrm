@@ -109,7 +109,8 @@ int caller(int count)
 /// The analyzer prices phis, jumps and returns at nothing, as the pin does,
 /// so a loop whose ten float values rotate through phis looked like 31 B and
 /// was inlined (x87rotate -O2: 344 B -> 623 B, the callee being external and
-/// kept). The copies are real bytes: it stays a call.
+/// kept). The copies are real bytes: at -O1 it stays a call (-O2 takes the
+/// pin's verdict and inlines it).
 #[test]
 fn test_m32_inline_counts_the_phi_copies_of_a_loop_callee() {
     let source = r#"
@@ -131,7 +132,7 @@ long rot(short n, float seed)
 static volatile short trips = 7;
 int main(void) { report(rot(trips, 1.0f)); return 0; }
 "#;
-    let (listing, _) = compile("phis", source, &["-O2"]);
+    let (listing, _) = compile("phis", source, &["-O1"]);
     let calls = listing.lines().filter(|line| line.contains("call") && line.contains("rot")).count();
     assert_eq!(calls, 1, "a loop callee of ten rotating values stays a call:\n{listing}");
 }

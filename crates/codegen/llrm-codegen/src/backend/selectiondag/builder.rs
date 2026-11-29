@@ -200,6 +200,12 @@ pub struct BuilderTarget {
     /// read-modify-write nodes itself; x86 gets only the exchange its lock
     /// prefix covers.
     pub native_atomics: bool,
+    /// The weakest ordering whose system-scope fence the target has an
+    /// instruction for; a weaker fence, a single-thread one, and every fence
+    /// where this is none order only the compiler (`MEMBARRIER`: X86's
+    /// `LowerATOMIC_FENCE` below seq_cst, M68k's `LowerATOMICFENCE`, a
+    /// WebAssembly without atomics).
+    pub fence_instruction: Option<llrm_mir::opcode::AtomicOrdering>,
     /// For a program whose ABI gives its runtime routines contracts: whether
     /// the convention models each call of a `llrm.qb.` routine, by call. A call
     /// not listed, or listed with a reason, is refused.
@@ -607,6 +613,7 @@ impl BuilderTarget {
             ordered_copies: false,
             string_instructions: true,
             native_atomics: false,
+            fence_instruction: Some(llrm_mir::opcode::AtomicOrdering::SeqCst),
             tail_calls: false,
             is_zext_free: |_, _, _| false,
             tti: None,
@@ -1928,12 +1935,36 @@ impl Builder<'_> {
     /// `ATOMIC_CMP_SWAP_WITH_SUCCESS` (`visitAtomicRMW`,
     /// `visitAtomicCmpXchg`), which the target's tables select as `lock
     /// xadd`, `lock add` and `lock cmpxchg`.
+    /// Whether the fence `info` orders only the compiler: single-thread scope,
+    /// or weaker than the target's fence instruction, or no such instruction.
+    fn compiler_fence(
+        &self,
+        info: llrm_mir::opcode::AtomicInfo,
+    ) -> bool {
+        info.single_thread || self.target.fence_instruction.is_none_or(|weakest| info.ordering < weakest)
+    }
+
+    /// A fence that needs no instruction is `MEMBARRIER`: no code, and no
+    /// memory access moves across it.
+    fn visit_compiler_fence(&mut self) -> Result<(), Refused> {
+        let root = self.root();
+        let barrier = self.dag.get_membarrier(root);
+        self.dag.set_root(barrier);
+        Ok(())
+    }
+
     fn visit_atomic(
         &mut self,
         instruction: &llrm_mir::module::Instruction,
         info: llrm_mir::opcode::AtomicInfo,
     ) -> Result<(), Refused> {
         use llrm_mir::opcode::{AtomicKind, RmwOp};
+        if info.kind == AtomicKind::Fence && self.compiler_fence(info) {
+            return self.visit_compiler_fence();
+        }
+        if info.kind == AtomicKind::Fence && !self.target.native_atomics {
+            return Err(Refused("a system-scope seq_cst fence: the target's fence instruction is not selected yet"));
+        }
         let arguments = &instruction.operands[..instruction.operands.len() - 1];
         if self.target.native_atomics {
             return self.visit_native_atomic(instruction, info);
@@ -4014,6 +4045,9 @@ impl Builder<'_> {
                 if instruction.result.is_some_and(|value| !self.function.users(value).is_empty()) {
                     return Err(Refused("a landing pad's value read after the backend prepared it"));
                 }
+            }
+            Opcode::Atomic(info) if info.kind == llrm_mir::opcode::AtomicKind::Fence => {
+                self.visit_atomic(&instruction, *info)?
             }
             other => return Err(Refused(Box::leak(format!("instruction {}", other.mnemonic()).into_boxed_str()))),
         }

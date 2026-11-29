@@ -2200,3 +2200,48 @@ fn a_loop_of_divides_by_its_variable_is_priced_as_llvm_20_does_on_a_target_that_
     let trips = trips.expect("a trip count the raised threshold just takes");
     assert!(!unrolls_divide_loop(priced, trips), "the 4-unit divides put {trips} trips over 400");
 }
+
+/// After a partial unroll, `loadCSE` took a store atomic for no write: each
+/// copy's load of `@g` became the first copy's, so the counter rose by one per
+/// unrolled body instead of one per trip.
+#[test]
+fn test_a_load_after_an_atomic_store_in_an_unrolled_copy_is_kept() {
+    let text = "@g = global i64 0
+
+define void @f() {
+entry:
+  br label %loop
+
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %v = load i64, ptr @g
+  %w = add i64 %v, 1
+  store atomic i64 %w, ptr @g monotonic, align 8
+  %next = add i64 %i, 1
+  %more = icmp ne i64 %next, 1024
+  br i1 %more, label %loop, label %done
+
+done:
+  ret void
+}
+";
+    let mut module = parsed(text);
+    assert!(runtime_unrolled_text(text, false), "premise: the loop is partially unrolled");
+    let function = module.function_mut("f").expect("@f").1;
+    crate::loopsimplify::simplified(function);
+    crate::testing::closed(&mut module).expect("closes");
+    let tti = X86::of_cpu("x86-64").expect("a cpu");
+    let options = Options {
+        opt_level: 2,
+        opt_size: false,
+        min_size: false,
+        only_when_forced: false,
+        prepare_for_lto: false,
+        target_unrolling: true,
+        inliner_follows: true,
+        speed_rate: false,
+    };
+    unroll_function(&mut module, "f", &tti, options).expect("unrolls");
+    let after = printed(&module);
+    assert_eq!(after.matches("load i64, ptr @g").count(), after.matches("store atomic").count(), "{after}");
+}

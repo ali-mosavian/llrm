@@ -98,6 +98,8 @@ pub fn builder_target(fp_results: bool) -> BuilderTarget {
         // `atomic_load_N` and `atomic_store_N` are `move`s
         // (M68kInstrAtomics.td)
         native_atomics: true,
+        // `LowerATOMICFENCE`: every fence is an empty asm barrier.
+        fence_instruction: None,
         ..BuilderTarget::for_pointer_bits(32)
     }
     .with_tuning(tuning())

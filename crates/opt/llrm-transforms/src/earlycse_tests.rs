@@ -511,3 +511,20 @@ b0:
     assert_eq!(after.matches("add").count(), 1, "premise: the adds merge:\n{after}");
     assert!(!after.contains("add nsw"), "{after}");
 }
+
+/// A release store to the cell ended nothing: the load after it got the plain
+/// store's 1 where the pin forwards the atomic store's 2 (wasm -O2 `fwd`).
+#[test]
+fn test_a_load_after_a_release_store_does_not_see_the_store_before_it() {
+    let after = run("@g = global i32 0
+
+define i32 @f() {
+b0:
+  store i32 1, ptr @g
+  store atomic i32 2, ptr @g release, align 4
+  %v = load i32, ptr @g
+  ret i32 %v
+}
+");
+    assert!(!after.contains("ret i32 1"), "{after}");
+}

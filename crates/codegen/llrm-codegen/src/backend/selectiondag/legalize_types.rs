@@ -2215,10 +2215,11 @@ impl<'a> TypeLegalizer<'a> {
                 Some(parts) => parts,
                 None => self.expand_ctpop(value, half),
             },
-            // `ExpandIntRes_BITREVERSE`: each half reversed, and swapped.
-            ISD::BitReverse => {
+            // `ExpandIntRes_BITREVERSE` and `ExpandIntRes_BSWAP`: each half
+            // reversed, the halves exchanged.
+            op @ (ISD::BitReverse | ISD::BSwap) => {
                 let (lo, hi) = self.expanded_integer(self.dag.operand(value, 0));
-                (self.dag.get_node(ISD::BitReverse, half, &[hi]), self.dag.get_node(ISD::BitReverse, half, &[lo]))
+                (self.dag.get_node(op, half, &[hi]), self.dag.get_node(op, half, &[lo]))
             }
             op @ (ISD::CtLz | ISD::CtLzZeroPoison) => match self.expand_count_by_libcall(value, op, half) {
                 Some(parts) => parts,

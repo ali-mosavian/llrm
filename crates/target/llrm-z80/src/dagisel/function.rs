@@ -78,6 +78,8 @@ pub fn builder_target() -> BuilderTarget {
         // the target's limits (`driver::MEMCPY_STORES`), the same table the
         // mid-end reads
         tuning: llrm_mir::target::Machine::tuning(&*crate::driver::machine()),
+        // One thread and no fence instruction.
+        fence_instruction: None,
         ..BuilderTarget::for_pointer_bits(16)
     }
     // DEVIATE Z80-NARROW-DIV (owner z80, exit 2026-12-15, as the 6502's and

@@ -211,6 +211,7 @@ pub mod fixupbw;
 pub mod fixupleas;
 pub mod fixupsetcc;
 pub mod flagscopy;
+pub mod formlatency;
 pub mod hooks;
 pub mod incremental;
 pub mod intbits;
@@ -246,6 +247,7 @@ pub mod machinesched;
 pub mod machinesink;
 pub mod maskbyand;
 pub mod masm;
+pub mod mcp;
 pub mod memcpycall;
 #[cfg(test)]
 mod memcpycall_tests;

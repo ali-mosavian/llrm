@@ -393,3 +393,27 @@ fn test_an_intrinsic_match_on_a_non_call_probes_no_name() {
     }
     assert_eq!(NAME_PROBES.with(std::cell::Cell::get), 0);
 }
+
+/// `willNotFreeBetween`: a thread fence between the assume and the context
+/// may synchronize with a thread that frees (`maySynchronize`); MIR's copy
+/// looked at calls only and said nothing frees.
+#[test]
+fn a_thread_fence_may_free_between_an_assume_and_its_context() {
+    let free_between = |fence: &str| {
+        let text = format!(
+            "declare void @llvm.assume(i1)\n\ndefine void @f(ptr %p) {{\nb0:\n  call void @llvm.assume(i1 true)\n{fence}  ret void\n}}\n"
+        );
+        let module = parse::module(&text).expect("parses");
+        let function =
+            module.globals.iter().filter_map(|global| global.function()).find(|f| !f.is_declaration()).expect("@f");
+        let layout = DataLayout::default();
+        let q = Query::new(&module, function, &layout);
+        let insts: Vec<_> = function.walk().map(|(_, inst)| inst).collect();
+        let assume = insts[0];
+        let ret = *insts.last().expect("ret");
+        !super::context::will_not_free_between(&q, assume, ret)
+    };
+    assert!(!free_between(""), "premise: nothing between");
+    assert!(free_between("  fence seq_cst\n"));
+    assert!(!free_between("  fence syncscope(\"singlethread\") seq_cst\n"));
+}
