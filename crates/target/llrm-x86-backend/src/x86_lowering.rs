@@ -1465,7 +1465,7 @@ pub(crate) const LOCK_OR32MI8: u16 = 2235;
 /// (`avoidMFence` is `is64Bit`), which no llrm x86 target is, so it is
 /// `emitLockedStackOp`'s `lock or dword [sp + disp], 0`, `disp` -64 under a
 /// red zone.
-fn lower_atomic_fence(
+pub(crate) fn lower_atomic_fence(
     dag: &mut SelectionDAG,
     node: SDValue,
     stack_pointer: llrm_lir::registers::RegId,

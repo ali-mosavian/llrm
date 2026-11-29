@@ -490,3 +490,25 @@ fn argument_areas_are_not_rescanned_once_per_call() {
     assert_eq!(insns.len(), 2 * calls as usize, "each area and its mov go: push imm, call");
     assert!(visits > 0 && visits <= 4 * calls as usize, "{visits} instructions visited for {calls} calls");
 }
+
+/// The seq_cst fence's `lock or [esp], 0` is a load and a store to the shared
+/// query (`Insn::may_load`/`may_store`, #11004) and names no object
+/// (`memory` none, the pin's empty memoperands), so `may_alias` keeps every
+/// access on its side: CSE, sink, LICM and the scheduler move none across it.
+#[test]
+fn the_seq_cst_fence_is_a_load_and_a_store_of_any_memory() {
+    let mut dag = SelectionDAG::new(DagConfig::default());
+    let entry = dag.entry_node();
+    let fence = dag.get_atomic_fence(entry, 7, false);
+    let root = crate::x86_lowering::lower_atomic_fence(&mut dag, fence, RegId::ESP, false);
+    context(|ctx| {
+        let units = schedule(&mut dag, root, &Info);
+        let blocks = emit(&dag, &units, ctx).expect("emits").blocks;
+        let insns = &blocks[0].insns;
+        let lines = text(insns);
+        let locked = insns.iter().find(|one| one.what.as_ref().is_some_and(|what| what.name.as_deref() == Some("or")));
+        let locked = locked.unwrap_or_else(|| panic!("no `or`: {lines:?}"));
+        assert!(locked.may_load() && locked.may_store(), "{lines:?}");
+        assert!(locked.memory.is_none() && locked.may_alias(locked), "{lines:?}");
+    });
+}
