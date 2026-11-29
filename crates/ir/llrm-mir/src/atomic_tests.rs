@@ -139,15 +139,16 @@ entry:
 
 /// An exchange and a `seq_cst` store were refused at x86 ("is not lowered for
 /// this target yet"): the runtime's `atomic_exchange_explicit` did not
-/// compile. Where the target selects `xchg` they stay calls; the fence short
-/// of `seq_cst` is gone.
+/// compile. Where the target selects `xchg` they stay calls, and so does the
+/// fence, which the selector makes a compiler barrier (erased here, a load
+/// moved across it).
 #[test]
 fn an_x86_exchange_and_a_seq_cst_store_stay_for_the_target_to_select() {
     let mut module = parse::module(SWAP).unwrap();
     hidden(&mut module).unwrap();
     lowered(&mut module, 32, true, true, false, false, false).unwrap();
     let calls = opcodes(&module).iter().filter(|opcode| matches!(opcode, Opcode::Call(_))).count();
-    assert_eq!(calls, 2);
+    assert_eq!(calls, 3);
     let mut refused = parse::module(SWAP).unwrap();
     hidden(&mut refused).unwrap();
     assert!(lowered(&mut refused, 32, true, false, false, false, false).unwrap_err().contains("not lowered"));
@@ -174,9 +175,10 @@ fn a_restored_module_prints_as_it_was() {
 
 /// A target with no atomics (wasm without the feature) runs `LowerAtomicPass`:
 /// wasm's selector has no atomic nodes, so the atomics stayed and selection
-/// refused them.
+/// refused them. The fence stays for the selector's compiler barrier: erased,
+/// a load moved across it.
 #[test]
-fn without_atomics_a_load_and_a_store_are_plain_and_a_fence_is_nothing() {
+fn without_atomics_a_load_and_a_store_are_plain_and_a_fence_stays() {
     let text = TEXT.replace("  ret i32 %a", "  fence seq_cst\n  ret i32 %a");
     let mut module = parse::module(&text).unwrap();
     assert!(opcodes(&module).iter().any(|opcode| matches!(opcode, Opcode::Atomic(_))), "the premise");
@@ -184,7 +186,8 @@ fn without_atomics_a_load_and_a_store_are_plain_and_a_fence_is_nothing() {
     let kinds = opcodes(&module);
     assert!(kinds.contains(&Opcode::Load { align: Some(4), volatile: false }), "{kinds:?}");
     assert!(kinds.contains(&Opcode::Store { align: Some(4), volatile: false }), "{kinds:?}");
-    assert!(!kinds.iter().any(|opcode| matches!(opcode, Opcode::Atomic(_))), "{kinds:?}");
+    let atomics: Vec<_> = kinds.iter().filter(|opcode| matches!(opcode, Opcode::Atomic(_))).collect();
+    assert!(matches!(atomics[..], [Opcode::Atomic(info)] if info.kind == AtomicKind::Fence), "{kinds:?}");
     assert_eq!(crate::verify::verify(&module), Vec::<String>::new());
 }
 

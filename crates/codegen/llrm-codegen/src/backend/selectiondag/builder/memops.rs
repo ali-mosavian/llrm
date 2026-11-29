@@ -243,7 +243,8 @@ impl Builder<'_> {
             | Intrinsic::Abs
             | Intrinsic::LRint
             | Intrinsic::LLRint
-            | Intrinsic::Unary(_) => self.visit_math(instruction, intrinsic),
+            | Intrinsic::Unary(_)
+            | Intrinsic::Binary(_) => self.visit_math(instruction, intrinsic),
             // the counter a phi carries, less what an iteration takes off
             Intrinsic::LoopDecrementReg => {
                 let (left, right) =

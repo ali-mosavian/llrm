@@ -246,6 +246,7 @@ pub mod machinesched;
 pub mod machinesink;
 pub mod maskbyand;
 pub mod masm;
+pub mod mcp;
 pub mod memcpycall;
 #[cfg(test)]
 mod memcpycall_tests;
