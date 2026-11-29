@@ -65,9 +65,17 @@ fn a_result_passed_to_the_next_call_is_pushed_from_fp0() {
     for level in [Level::O2, Level::Os] {
         let text = driver::assembly(&ir, driver::cpu_of("68020").unwrap(), level).expect("compiles");
         let lines: Vec<&str> = text.lines().map(str::trim).collect();
-        for (name, push) in [("pow", "fmove.d\t%fp0, -(%sp)"), ("rint", "fmove.d\t%fp0, -(%sp)"), ("scalef", "fmove.s\t%fp0, -(%sp)")] {
-            let at = lines.iter().position(|line| *line == format!("jsr\t{name}")).unwrap_or_else(|| panic!("no {name}:\n{text}"));
-            assert!(lines[at + 1] == push && !lines[at + 2].starts_with("move.l\t(%sp)+"), "{level:?} {name}: not pushed from %fp0:\n{text}");
+        for (name, push) in
+            [("pow", "fmove.d\t%fp0, -(%sp)"), ("rint", "fmove.d\t%fp0, -(%sp)"), ("scalef", "fmove.s\t%fp0, -(%sp)")]
+        {
+            let at = lines
+                .iter()
+                .position(|line| *line == format!("jsr\t{name}"))
+                .unwrap_or_else(|| panic!("no {name}:\n{text}"));
+            assert!(
+                lines[at + 1] == push && !lines[at + 2].starts_with("move.l\t(%sp)+"),
+                "{level:?} {name}: not pushed from %fp0:\n{text}"
+            );
         }
     }
 }

@@ -755,10 +755,15 @@ fn from_fp0(
     let words = [reg::D0, reg::D1];
     let root_of = |r: llrm_lir::registers::RegId| REGISTER_INFO.root(r);
     let stored = |store: usize| {
-        parts.iter().find(|part| part.0 == store).and_then(|part| match part.2 {
-            Source::Register(src) => Some(root_of(src)),
-            _ => None,
-        })
+        parts
+            .iter()
+            .find(|part| part.0 == store)
+            .and_then(
+                |part| match part.2 {
+                    Source::Register(src) => Some(root_of(src)),
+                    _ => None,
+                },
+            )
     };
     let mut found = Vec::new();
     for &(high, offset, source, _, _) in parts {
@@ -768,14 +773,13 @@ fn from_fp0(
         }
         // the nearest instruction before the store that leaves `%d0`, with no
         // call between
-        let Some(pseudo) = (0..high)
-            .rev()
-            .take_while(|&i| blocks[i] == blocks[high] && !insts[i].call)
-            .find(|&i| {
-                defines(insts[i], src, assignment)
-                    || matches!(insts[i].kind, Kind::Op(name) if crate::dagisel::fpret::push_form(name).is_some())
-            })
-        else {
+        let Some(pseudo) = (0..high).rev().take_while(|&i| blocks[i] == blocks[high] && !insts[i].call).find(|&i| {
+            defines(insts[i], src, assignment)
+                || matches!(
+                    insts[i].kind,
+                    Kind::Op(name) if crate::dagisel::fpret::push_form(name).is_some()
+                )
+        }) else {
             continue;
         };
         let Kind::Op(name) = insts[pseudo].kind else { continue };
@@ -802,10 +806,15 @@ fn from_fp0(
                 continue;
             }
             let other = insts[i];
-            let reads = other.operands.iter().any(|operand| match operand {
-                Operand::Use(r) => roots.contains(&root_of(physical(*r, assignment))),
-                _ => false,
-            });
+            let reads = other
+                .operands
+                .iter()
+                .any(
+                    |operand| match operand {
+                        Operand::Use(r) => roots.contains(&root_of(physical(*r, assignment))),
+                        _ => false,
+                    },
+                );
             if reads || (i <= at && other.call) {
                 clean = false;
                 break;
@@ -1081,9 +1090,10 @@ fn sequences(
                     continue;
                 }
                 let Kind::Op(name) = insts[one.pseudo].kind else { continue };
-                let moves = crate::dagisel::fpret::expansion(name).unwrap_or(&[]).iter().try_fold((0, 0), |sum, &opcode| {
-                    cost(&mc::Inst { opcode, operands: vec![] }, cpu).map(|one| add(sum, one))
-                });
+                let moves =
+                    crate::dagisel::fpret::expansion(name).unwrap_or(&[]).iter().try_fold((0, 0), |sum, &opcode| {
+                        cost(&mc::Inst { opcode, operands: vec![] }, cpu).map(|one| add(sum, one))
+                    });
                 let Ok(moves) = moves else { continue };
                 let Ok(push) = cost(&mc::Inst { opcode: one.push.0, operands: vec![] }, cpu) else { continue };
                 let pushes = parts
