@@ -1200,13 +1200,19 @@ pub(crate) fn wrap_of(
         && procedure.stack_check.is_none()
         && procedure.callees.values().all(|one| !may_address_frame(one.code.as_deref().unwrap_or_default()));
     let registers = &procedure.registers;
-    crate::backend::shrinkwrap::wrapped(
+    let wrap = crate::backend::shrinkwrap::wrapped(
         body,
         &kept,
         (frame && movable).then_some((registers.pointer, registers.stack)),
         stack_addressed,
         procedure.size && !registers.wrap_split_size,
-    )
+    )?;
+    // DEVIATE CA-WRAP (owner x87-cordic-2, 2026-12-20): with a reserved call
+    // area, `parts` subtracts the area after the pushes, but `Sequences` slices
+    // the pushes and pops off `enter`/`leave` by count, so a moved piece would
+    // take the area's sub/add with it. Exit: the call area laid out with the
+    // shrink-wrapped frame, as the pin's PEI does.
+    (body.call_area == 0 || kept.is_empty()).then_some(wrap)
 }
 
 /// The alignment the stack pointer is realigned to for `body`'s over-aligned
@@ -1742,6 +1748,13 @@ fn parts(
     if procedure.body.saved_first {
         return lowered(procedure, &saved, reserve, framed, omit);
     }
+    // The reserved call area is the frame's lowest bytes: the calls store their
+    // arguments from SP. Where the registers are pushed after the locals'
+    // `sub`, it is a `sub` of its own after them (fib's `FIB` stored an
+    // argument over its saved EBP).
+    let area = if saved.is_empty() { 0 } else { ((procedure.body.call_area + slot - 1) / slot * slot).min(reserve) };
+    let total = reserve;
+    let reserve = reserve - area;
     // Inline code that moves SP (`alloca`) leaves the saved registers below an
     // unknown distance: SP is set from the frame register first.
     let moved = !omit && framed && moves_stack(&procedure.body);
@@ -1802,8 +1815,30 @@ fn parts(
             vec![sp, Loc::Imm(ir::Imm { value: reserve, width: 2, address: None })],
         ));
     }
-    enter.extend(stack_check(procedure, reserve));
+    if area == 0 {
+        enter.extend(stack_check(procedure, total));
+    }
     enter.extend(saved.iter().map(|one| semantics(Operation::Push, "push", vec![], vec![reg(*one)])));
+    if area != 0 {
+        enter.push(semantics(
+            Operation::Binary,
+            "sub",
+            vec![sp_reg()],
+            vec![sp_reg(), Loc::Imm(ir::Imm { value: area, width: 2, address: None })],
+        ));
+        enter.extend(stack_check(procedure, total));
+        if !moved {
+            leave.insert(
+                0,
+                semantics(
+                    Operation::Binary,
+                    "add",
+                    vec![sp_reg()],
+                    vec![sp_reg(), Loc::Imm(ir::Imm { value: area, width: 2, address: None })],
+                ),
+            );
+        }
+    }
     if let Some(entry) = &procedure.interrupt {
         let (before, after) = _interrupt_parts(entry);
         enter.splice(0..0, before);
