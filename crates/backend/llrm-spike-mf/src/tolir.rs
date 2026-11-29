@@ -406,6 +406,7 @@ impl<T: Target> Converted<T> {
         registers: Regs,
     ) -> LirBody {
         use llrm_codegen::backend::lanes::Lanes;
+        let bits = self.body.bits;
         let flags = Lanes::flags(1);
         let memory = Lanes::flags(Lanes::MEMORY);
         let blocks = self
@@ -474,13 +475,14 @@ impl<T: Target> Converted<T> {
                         }
                         made.volatile = made.volatile || inst.side_effects;
                         made.memory = inst.memory;
-                        made.invariant = made.invariant || inst.invariant_load;
                         if let Some(what) = made.what.as_mut() {
                             if what.op == Operation::Nothing && inst.may_store {
                                 what.op = Operation::Binary;
                             }
                         }
-                        made.declared = Some((reads, writes));
+                        for slot in &made.register_effects {
+                            slot.get_or_init(|| (bits, Some((reads.clone(), writes.clone()))));
+                        }
                         Arc::new(made)
                     })
                     .collect();
