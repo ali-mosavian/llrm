@@ -2467,3 +2467,12 @@ def test_a_gh_read_that_fails_once_on_githubs_side_is_run_again_not_a_crash(monk
     calls.clear()
     merge = ["gh", "pr", "merge", "11020", "--squash"]
     assert ps.rate_limit_proof(run, transient_wait=0)(merge).returncode == 1 and len(calls) == 1, "a write is not run twice"
+
+
+def test_a_hold_is_read_from_land_tmp_not_the_tree(tmp_path, monkeypatch):
+    """waits.txt and priority.txt are runtime state: the tracked copies took local edits in the runner's worktree, and a landed change to them broke its tooling checkout."""
+    monkeypatch.delenv("WAITS", raising=False)
+    monkeypatch.setenv("LAND_TMP", str(tmp_path))
+    (tmp_path / "waits.txt").write_text("11030 # owner waits\n")
+    assert ps.waiting("11030") and not ps.waiting("11031")
+    assert not (ps.ROOT / "tools/landing/waits.txt").exists() and not (ps.ROOT / "tools/landing/priority.txt").exists()

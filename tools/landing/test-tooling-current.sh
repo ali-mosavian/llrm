@@ -7,5 +7,9 @@ mkdir -p tools/landing; git checkout -q -b release/next; echo 1 > tools/f; git a
 git checkout -q --detach; echo 2 > tools/f; git commit -qam two; git push -q origin HEAD:release/next; new=$(git rev-parse HEAD); git checkout -q --detach "$old"
 tooling_current "$d/w" >/dev/null 2>&1
 [ "$(git -C "$d/w" rev-parse HEAD)" = "$new" ] || { echo "FAIL: the tooling worktree stayed one merge behind origin/release/next"; exit 1; }
-grep -n 'tooling_current\|alone_filter "' "$here/queue-runner.sh" | awk -F: '/tooling_current/{t=$1} /alone_filter "/{a=$1} END{exit !(t && a && t<a)}' || { echo "FAIL: queue-runner does not refresh the tooling before alone_filter"; exit 1; }
+grep -n 'tooling_refresh\|alone_filter "' "$here/queue-runner.sh" | awk -F: '/tooling_refresh/{t=$1} /alone_filter "/{a=$1} END{exit !(t && a && t<a)}' || { echo "FAIL: queue-runner does not refresh the tooling before alone_filter"; exit 1; }
+# Regression: a local edit that blocked the checkout left the runner on stale tooling with one quiet line in assemble.log; it must stop and say so.
+git checkout -q --detach "$new"; echo 3 > tools/f; git commit -qam three; git push -q origin HEAD:release/next; git checkout -q --detach "$new"; echo local > tools/f
+out=$(LAND_TMP=$d tooling_refresh "$d/w"); rc=$?
+[ $rc -ne 0 ] && [[ $out == REFUSED:*"did not refresh"*"tools/f"* ]] || { echo "FAIL: a dirty tooling worktree did not stop the runner: rc $rc, $out"; exit 1; }
 echo PASS tooling-current
