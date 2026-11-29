@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -2091,6 +2092,23 @@ def test_the_tests_get_the_clang_of_the_trees_own_pin(tmp_path):
     env = {"LLRM_CLANG_M16": "/old/clang"}
     ps.with_pinned_clang(env, tmp_path / "tree", tmp_path / "by")
     assert env["LLRM_CLANG_M16"] == "/old/clang", "no build for the sha: the runner's value stays"
+
+
+def test_the_tests_get_the_m68k_clang_tree_and_its_absence_is_reported(tmp_path, capsys):
+    """m68k-linux compiles need the patched clang (gcc's layout); a runner without its tree must say so, not compile with the wrong layout."""
+    tree = tmp_path / "tree"
+    (tree / "toolchain/clang").mkdir(parents=True)
+    shutil.copy(Path(__file__).resolve().parent.parent / "toolchain/clangbuild.sh", tree / "toolchain/clangbuild.sh")
+    (tree / "toolchain/clang/pin").write_text("aaaa # upstream\nbbbb # m16 fork\n" + "c" * 40 + " # m68k\n")
+    env = {"XDG_CACHE_HOME": str(tmp_path / "cache")}
+    ps.with_pinned_clang(env, tree, tmp_path / "by")
+    assert "LLRM_CLANG_M68K" not in env
+    assert "no m68k clang tree" in capsys.readouterr().out
+    clang = tmp_path / "cache/llrm" / ("clang-m68k-" + "c" * 12) / "bin/clang"
+    clang.parent.mkdir(parents=True)
+    clang.write_text("")
+    ps.with_pinned_clang(env, tree, tmp_path / "by")
+    assert env["LLRM_CLANG_M68K"] == str(clang)
 
 
 def test_a_compiler_pr_without_a_judge_line_is_not_refused_and_the_warning_is_printed(tmp_path, monkeypatch, capsys):

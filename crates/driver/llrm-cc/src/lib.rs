@@ -370,11 +370,27 @@ fn description_path(
     format!("{ROOT}/crates/target/llrm-{name}/src/machines/{}", file.unwrap_or("datalayout.toml"))
 }
 
-fn c_abi_of(target: &Target) -> Result<Option<CAbi>, String> {
+fn description_of(target: &Target) -> Result<Option<(String, toml::Table)>, String> {
     let Some(name) = &target.description else { return Ok(None) };
     let path = description_path(name, target.description_file.as_deref());
     let text = description_text(name, target.description_file.as_deref(), &path)?;
-    let table: toml::Table = text.parse().map_err(|error| format!("{path}: {error}"))?;
+    let table = text.parse().map_err(|error| format!("{path}: {error}"))?;
+    Ok(Some((path, table)))
+}
+
+/// The description's `predefines` as clang's `-D` words.
+fn predefine_flags(target: &Target) -> Result<Vec<String>, String> {
+    let Some((path, table)) = description_of(target)? else { return Ok(Vec::new()) };
+    let Some(predefines) = table.get("predefines") else { return Ok(Vec::new()) };
+    let words = predefines.as_array().ok_or(format!("{path}: predefines is not a list"))?;
+    words
+        .iter()
+        .map(|word| word.as_str().map(|word| format!("-D{word}")).ok_or(format!("{path}: a predefine is not a string")))
+        .collect()
+}
+
+fn c_abi_of(target: &Target) -> Result<Option<CAbi>, String> {
+    let Some((path, table)) = description_of(target)? else { return Ok(None) };
     let c = table.get("c").and_then(toml::Value::as_table).ok_or(format!("{path}: no [c]"))?;
     let size = |key: &str| -> Result<u32, String> {
         c.get(key)
@@ -419,6 +435,7 @@ pub fn targets(text: &str) -> Result<BTreeMap<String, Target>, String> {
 fn finished(target: &mut Target) -> Result<(), String> {
     target.datalayout = expanded(&target.datalayout)?;
     target.c_abi = c_abi_of(target)?;
+    target.clang.extend(predefine_flags(target)?);
     target.clang_datalayout = target.clang_datalayout.take().map(|one| expanded(&one)).transpose()?;
     for word in target.clang.iter_mut().chain(&mut target.llc) {
         *word = with_root(word);
@@ -1046,24 +1063,30 @@ fn clang_layout_matches(
     printed == expected || layout_facts(printed) == layout_facts(expected)
 }
 
-/// The error for a clang whose datalayout differs from the row's. A row with
-/// a `clang_env` takes the fork's clang from that variable, and falls back to
-/// the pin's, which has no 16-bit layout: the message names the variable when
-/// it is unset.
+/// The error for a clang whose datalayout differs from the row's.
 fn layout_mismatch(
     path: &str,
     printed: &str,
     target: &Target,
-    var: impl Fn(&str) -> Option<std::ffi::OsString>,
 ) -> String {
-    let mut message = format!(
+    format!(
         "{path}: clang's datalayout `{printed}` lays types out differently from the row's `{}`",
         target.clang_datalayout.as_deref().unwrap_or(&target.datalayout)
-    );
-    if let Some(name) = target.clang_env.as_deref().filter(|name| var(name).is_none()) {
-        message.push_str(&format!(" (this row needs the fork's clang: set {name}; the pin's clang was used)"));
-    }
-    message
+    )
+}
+
+/// A row with a `clang_env` needs that clang: its ABI is not the pin's (m16's
+/// 16-bit layout, m68k's 2-byte alignment), so the pin's would compile it to
+/// another layout, silently where the datalayout strings agree (m68k).
+fn missing_clang(
+    target: &Target,
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Option<String> {
+    let name = target.clang_env.as_deref().filter(|name| var(name).is_none())?;
+    Some(format!(
+        "{} needs the clang {name} names (its ABI layout is not the pin's clang's): set {name}, or build it with toolchain/clangbuild.sh",
+        target.triple
+    ))
 }
 
 fn clang_path(target: &Target) -> PathBuf {
@@ -1146,6 +1169,9 @@ fn stem(input: &str) -> String {
 /// unset `{env:NAME}` or the Open Watcom tree `{ow}`. Said before anything
 /// runs, so a missing tree never reads as a failed compile.
 fn unresolved(target: &Target) -> Option<String> {
+    if let Some(why) = missing_clang(target, |name| std::env::var_os(name)) {
+        return Some(why);
+    }
     let words = || target.clang.iter().chain(&target.llc);
     if let Some(open) = words().find(|word| word.contains("{env:")) {
         return Some(unset(open).trim_start_matches("llrm-cc: ").to_owned());
@@ -1266,7 +1292,7 @@ fn build(
                 std::fs::write(&ir, &text).map_err(|error| fail(format!("{}: {error}", ir.display())))?;
                 let printed = datalayout_of(&text).unwrap_or_default();
                 if !clang_layout_matches(printed, target) {
-                    return Err(fail(layout_mismatch(path, printed, target, |name| std::env::var_os(name))));
+                    return Err(fail(layout_mismatch(path, printed, target)));
                 }
                 if printed != target.datalayout {
                     let line = format!("target datalayout = \"{printed}\"");

@@ -14,7 +14,7 @@
 # `speed_rate_at_o1` (default false) makes `-fllrm-speed-rate` the default at -O1 for the backend (DEVIATE SPEED-O1: the byte price at speed counts at -O1 as at -O2; user ruling 2026-11-14, O1-O3 by clocks).
 # `pre_at_o1` (default false) makes `-ftree-pre` the default at -O1 for the backend (DEVIATE PRE-O1: GVN makes a partial redundancy full at -O1 as at -O2; user ruling 2026-11-14, O1-O3 by clocks).
 # `no_recursion_at_o1` (default false) makes `-fno-inline-recursive` the default at -O1 for the backend (DEVIATE REC-O1: gcc's recursive inlining is -O2 and up; x86-m32 only).
-# `clang_env` names an environment variable holding a clang for the target (m16's carries the i8086 patch).
+# `clang_env` names an environment variable holding a clang for the target (m16's carries the i8086 patch, m68k's gcc's 2-byte alignment).
 # `link` is the recipe for objects to an executable; `{objects}` and `{flags}` stand for lists, `{output}` for a path, `{root}` for the llrm checkout.
 
 [x86_64-linux]
@@ -272,11 +272,15 @@ thread_jumps_at_o1 = true
 whole_program = true
 
 # m68k Linux: -S is gas text, -c an ELF32 relocatable with .text and the data sections; no link line yet.
+# Needs the patched clang for gcc's layout (every type at most 2-byte aligned): toolchain/clangbuild.sh m68k, then
+# LLRM_CLANG_M68K=<its path> (the runner and tools/llrmbin.py find the tree). Without it llrm-cc refuses these rows: the pin's
+# clang lays long long and double members out at 8.
 # The pin's clang gives the target a 64-bit long double (`[c]` of the description).
 [m68k-68000]
 description = "m68k"
 triple = "m68k-unknown-linux-gnu"
 datalayout = "{datalayout:m68k}"
+clang_env = "LLRM_CLANG_M68K"
 clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68000"]
 llc = ["-mcpu=68000"]
 llc_program = "llrm-m68k-llc"
@@ -290,6 +294,7 @@ link = []
 description = "m68k"
 triple = "m68k-unknown-linux-gnu"
 datalayout = "{datalayout:m68k}"
+clang_env = "LLRM_CLANG_M68K"
 clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68020"]
 llc = ["-mcpu=68020"]
 llc_program = "llrm-m68k-llc"
@@ -303,6 +308,7 @@ link = []
 description = "m68k"
 triple = "m68k-unknown-linux-gnu"
 datalayout = "{datalayout:m68k}"
+clang_env = "LLRM_CLANG_M68K"
 clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68010", "-ffreestanding"]
 llc = ["-mcpu=68010"]
 llc_program = "llrm-m68k-llc"
@@ -316,6 +322,7 @@ link = []
 description = "m68k"
 triple = "m68k-unknown-linux-gnu"
 datalayout = "{datalayout:m68k}"
+clang_env = "LLRM_CLANG_M68K"
 clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68030", "-ffreestanding"]
 llc = ["-mcpu=68030"]
 llc_program = "llrm-m68k-llc"
@@ -329,6 +336,7 @@ link = []
 description = "m68k"
 triple = "m68k-unknown-linux-gnu"
 datalayout = "{datalayout:m68k}"
+clang_env = "LLRM_CLANG_M68K"
 clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68040", "-ffreestanding"]
 llc = ["-mcpu=68040"]
 llc_program = "llrm-m68k-llc"
@@ -342,6 +350,7 @@ link = []
 description = "m68k"
 triple = "m68k-unknown-linux-gnu"
 datalayout = "{datalayout:m68k}"
+clang_env = "LLRM_CLANG_M68K"
 clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68060", "-ffreestanding"]
 llc = ["-mcpu=68060"]
 llc_program = "llrm-m68k-llc"

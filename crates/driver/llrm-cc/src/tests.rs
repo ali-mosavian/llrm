@@ -674,17 +674,19 @@ fn every_toolchain_header_a_recipe_includes_is_embedded() {
 
 /// An m16 compile on a box with only `LLRM_PIN_CLANG` died with "clang's
 /// datalayout `e-m:e-p:32:32...` lays types out differently" and no word of the
-/// variable that picks the fork's clang. The message names it when it is unset,
-/// and only then.
+/// variable that picks the fork's clang; an m68k one compiled silently with
+/// the pin's 8-byte `double` members (the datalayout strings agree). A row
+/// whose clang is unset is refused naming the variable, before any compile.
 #[test]
-fn a_layout_mismatch_names_the_variable_of_the_forks_clang_when_it_is_unset() {
+fn a_row_whose_clang_is_unset_is_refused_naming_its_variable() {
     let table = targets(TARGETS).unwrap();
-    let row = &table["x86_16-dos"];
-    let name = row.clang_env.as_deref().unwrap();
-    let unset = layout_mismatch("f.c", "e-m:e-p:32:32", row, |_| None);
-    assert!(unset.contains(name), "{unset}");
-    let set = layout_mismatch("f.c", "e-m:e-p:32:32", row, |_| Some("clang".into()));
-    assert!(!set.contains(name), "{set}");
+    for row in ["x86_16-dos", "m68k-68000", "m68k-68020"] {
+        let target = &table[row];
+        let name = target.clang_env.as_deref().unwrap_or_else(|| panic!("{row} names no clang variable"));
+        let refused = missing_clang(target, |_| None).unwrap_or_else(|| panic!("{row} compiles without {name}"));
+        assert!(refused.contains(name) && refused.contains("toolchain/clangbuild.sh"), "{refused}");
+        assert_eq!(missing_clang(target, |_| Some("clang".into())), None, "{row}");
+    }
 }
 
 /// The m16 series gave the table a float and double layout the fork's clang

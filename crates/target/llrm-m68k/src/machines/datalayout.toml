@@ -3,6 +3,9 @@
 mode = 32
 llvm_triple = "m68k-unknown-linux-gnu"
 llvm_cpu = "M68000"
+# The platform compiler's predefines that pick glibc's 64-bit time and file offsets (Debian's m68k-linux-gnu-gcc,
+# `gcc -dM -E`); without them `struct stat` is the 88-byte layout of the old calls.
+predefines = ["_TIME_BITS=64", "_FILE_OFFSET_BITS=64"]
 
 datalayout = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16"
 
