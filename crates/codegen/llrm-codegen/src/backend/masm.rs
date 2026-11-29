@@ -1207,19 +1207,12 @@ pub(crate) fn wrap_of(
         stack_addressed,
         procedure.size && !registers.wrap_split_size,
     )?;
-    // DEVIATE CA-WRAP: a reserved call area lies below the saved registers; a
-    // register saved anywhere but with the frame would lie below it. The pin's
-    // PEI lays the area out with the frame at the save point.
-    let together = |wrap: &crate::backend::shrinkwrap::Wrap| {
-        use crate::backend::shrinkwrap::Piece;
-        let all = |pieces: Vec<&Piece>| {
-            pieces.contains(&&Piece::Frame)
-                && pieces.iter().filter(|piece| matches!(piece, Piece::Saved(_))).count() == kept.len()
-        };
-        wrap.wrapped.is_empty()
-            || (all(wrap.wrapped.iter().collect()) && wrap.opens.values().all(|one| all(one.iter().collect())))
-    };
-    (body.call_area == 0 || kept.is_empty() || together(&wrap)).then_some(wrap)
+    // DEVIATE CA-WRAP (owner x87-cordic-2, 2026-12-20): with a reserved call
+    // area, `parts` subtracts the area after the pushes, but `Sequences` slices
+    // the pushes and pops off `enter`/`leave` by count, so a moved piece would
+    // take the area's sub/add with it. Exit: the call area laid out with the
+    // shrink-wrapped frame, as the pin's PEI does.
+    (body.call_area == 0 || kept.is_empty()).then_some(wrap)
 }
 
 /// The alignment the stack pointer is realigned to for `body`'s over-aligned
