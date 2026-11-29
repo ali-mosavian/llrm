@@ -122,6 +122,16 @@ class Env:
     def lines(self):
         return len(open(self.count).read().splitlines())
 
+    def fast_settle_applied(self, load, **env):
+        """Whether four starters at the fixture `load` are all admitted inside the fast settle (1 s each) rather than the slow one (600 s): the bound sits
+        between the two, so a host at load 45, whose forks took 20-40 s, cannot turn one into the other (a 60 s settle against an 8 s bound did)."""
+        self.set_load(load, load)
+        began = time.time()
+        jobs = [self.start("true", LG_SETTLE="600", LG_SETTLE_FAST="1", LG_POLL="0.05", **env) for _ in range(4)]
+        for job in jobs:
+            self.assertEqual(job.wait(timeout=300), 0)
+        return time.time() - began < 300
+
     def start(self, *command, **env):
         guard = subprocess.Popen(
             [GUARD, *command],
@@ -349,26 +359,70 @@ class Resume(Env, unittest.TestCase):
         self.assertEqual(state(pgid), "T")
 
 
+class LockHold(Env, unittest.TestCase):
+    def test_the_priority_lock_is_free_while_the_host_wide_ps_runs(self):
+        """prio_edit ran `ps -eo` over the whole host inside prio.lock: at load 40 it outlasted the other waiters' LG_LOCK_WAIT, and a waiter went unadmitted past 15 s."""
+        bin_dir = os.path.join(self.dir.name, "bin")
+        os.makedirs(bin_dir)
+        seen = os.path.join(self.dir.name, "seen")
+        lock = os.path.join(self.slots, "prio.lock")
+        with open(os.path.join(bin_dir, "ps"), "w") as fake:
+            fake.write(f"#!/bin/sh\nif [ -e {lock} ] && ! flock -n {lock} true; then echo held >> {seen}; else echo free >> {seen}; fi\nexec /usr/bin/ps \"$@\"\n")
+        os.chmod(os.path.join(bin_dir, "ps"), 0o755)
+        guard = self.start("true", LG_SETTLE="0", PATH=f"{bin_dir}:{os.environ['PATH']}")
+        self.assertEqual(guard.wait(timeout=60), 0)
+        self.assertNotIn("held", open(seen).read().split(), open(seen).read())
+
+
+class Settle(Env, unittest.TestCase):
+    def test_a_settle_is_measured_below_the_second(self):
+        """settled() compared whole seconds: an admission at x.99 s and a starter at (x+1).02 s read 1 s apart, and two starters went in 0.03 s apart under a 1 s settle."""
+        os.makedirs(self.slots)
+        script = open(GUARD).read()
+        start = script.index("settled() {")
+        body = script[start:script.index("\n}\n", start) + 3]
+        last = os.path.join(self.slots, "last_admit")
+        second = int(time.time()) + 1
+        open(last, "w").close()
+        os.utime(last, (second - 0.01, second - 0.01))
+        while time.time() < second + 0.02:
+            time.sleep(0.005)
+        harness = f"slot_dir={self.slots}\n{body}\nsettled 1 && echo admitted || echo waits\n"
+        done = subprocess.run(["bash", "-c", harness], capture_output=True, text=True, timeout=60, env={**hermetic(), "LG_SETTLE": "1", "LG_FAST_1M": "0"})
+        self.assertEqual(done.stdout.strip(), "waits", done.stdout + done.stderr)
+
+
+class LostAdd(Env, unittest.TestCase):
+    def test_a_waiter_whose_add_timed_out_on_the_lock_is_still_admitted(self):
+        """Four starters at host load 42 contended for prio.lock; one `add` gave up after LG_LOCK_WAIT, `first` re-added its line with an empty start, the
+        fields read back shifted (its pid as 25) and it waited past 300 s with four slots free."""
+        os.makedirs(self.slots)
+        holder = subprocess.Popen(["flock", os.path.join(self.slots, "prio.lock"), "sleep", "1.5"])
+        self.assertTrue(until(lambda: subprocess.run(["flock", "-n", os.path.join(self.slots, "prio.lock"), "true"]).returncode != 0))
+        guard = self.start("true", LG_LOCK_WAIT="0.3", LG_SETTLE="0")
+        holder.wait(timeout=10)
+        self.assertEqual(guard.wait(timeout=60), 0)
+
+
 class SlotFile(Env, unittest.TestCase):
     """A waiter's `echo > slots_now` truncates the file; another waiter's `cat` then read an empty count, `[ $busy -lt $slots ]` failed
     with "integer expression expected", and that pass admitted nobody (13:39Z, every waiter's log)."""
 
     def test_slot_count_in_the_mid_band_never_prints_empty_beside_a_truncating_writer(self):
+        """The truncated moment itself, read once: a writer racing 400 reads took over 60 s at host load 45, and 10 s of it missed the bug put back."""
         os.makedirs(self.slots)
-        slot_file = os.path.join(self.slots, "slots_now")
-        open(slot_file, "w").write("3\n")
+        open(os.path.join(self.slots, "slots_now"), "w").close()
         script = open(GUARD).read()
         start = script.index("slot_count() {")
         body = script[start:script.index("\n}\n", start) + 3]
         harness = (
             "above() { awk -v a=\"$1\" -v b=\"$2\" 'BEGIN{exit !(a>b)}'; }\n"
             f"base=3 high=5 widen1=20 narrow1=22 wide=7 widest=10 widest1=14 slot_dir={self.slots}\n{body}\n"
-            f"( while :; do : > {slot_file}; echo 3 > {slot_file}; done ) & w=$!\n"
-            "empty=0; for i in $(seq 1 400); do n=$(slot_count 21 2>/dev/null | tail -1); [ -n \"$n\" ] || empty=$((empty+1)); done\n"
-            "kill $w; echo empty=$empty\n"
+            "slot_count 21\n"
         )
-        done = subprocess.run(["bash", "-c", harness], capture_output=True, text=True, timeout=60)
-        self.assertEqual(done.stdout.strip().splitlines()[-1], "empty=0", done.stdout + done.stderr)
+        # its own meminfo (10 GB): the host's 231 GB widened an empty count to 7 and hid it
+        done = subprocess.run(["bash", "-c", harness], capture_output=True, text=True, timeout=60, env={**hermetic(), "LG_MEMINFO": self.meminfo})
+        self.assertRegex(done.stdout.strip().splitlines()[-1] if done.stdout.strip() else "", r"^\d+$", done.stdout + done.stderr)
 
 
 class TermInsideTheQueue(Env, unittest.TestCase):
@@ -635,24 +689,14 @@ class Order(Env, unittest.TestCase):
         self.assertEqual(self.admit_order([2, 2, 2]), ["2", "2", "2"])
 
     def test_four_jobs_at_a_low_load_start_within_the_fast_settle(self):
-        self.set_load(5.0, 5.0)
-        began = time.time()
-        jobs = [self.start("true", LG_SETTLE="60", LG_SETTLE_FAST="1", LG_SLOTS="5", LG_POLL="0.05") for _ in range(4)]
-        for job in jobs:
-            self.assertEqual(job.wait(timeout=15), 0)
-        self.assertLess(time.time() - began, 8, "the 60 s settle applied at 1m load 5")
+        self.assertTrue(self.fast_settle_applied(5.0, LG_SLOTS="5"), "the slow settle applied at 1m load 5")
 
 
 class Drain(Env, unittest.TestCase):
     """The 15 s settle applied only under 1m 15, but each admission lifts the load past 15: the queue of 27 drained at one per minute."""
 
     def test_four_jobs_at_one_minute_16_start_within_the_fast_settle(self):
-        self.set_load(16.0, 16.0)
-        began = time.time()
-        jobs = [self.start("true", LG_SETTLE="60", LG_SETTLE_FAST="1", LG_POLL="0.05") for _ in range(4)]
-        for job in jobs:
-            self.assertEqual(job.wait(timeout=15), 0)
-        self.assertLess(time.time() - began, 10, "the 60 s settle applied at 1m load 16")
+        self.assertTrue(self.fast_settle_applied(16.0), "the slow settle applied at 1m load 16")
 
     def test_the_fast_settle_does_not_apply_at_one_minute_23(self):
         self.set_load(23.0, 23.0)

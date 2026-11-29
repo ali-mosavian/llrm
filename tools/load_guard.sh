@@ -49,7 +49,8 @@ above() { awk -v a="$1" -v b="$2" 'BEGIN{exit !(a>b)}'; }
 settled() {  # settled L1
   local ok=1 every=${LG_SETTLE:-15}
   awk -v a="$1" -v b="${LG_FAST_1M:-44}" 'BEGIN{exit !(a<b)}' && every=$(awk -v a="$every" -v b="${LG_SETTLE_FAST:-5}" 'BEGIN{print (b<a)?b:a}')
-  if awk -v now="$(date +%s)" -v last="$(stat -c %Y "$slot_dir/last_admit" 2>/dev/null || echo 0)" -v every="$every" 'BEGIN{exit !(now-last>=every)}'; then
+  # to the nanosecond: whole seconds let a 1 s settle admit two starters 0.03 s apart, across a second boundary
+  if awk -v now="$(date +%s.%N)" -v last="$(stat -c %.9Y "$slot_dir/last_admit" 2>/dev/null || echo 0)" -v every="$every" 'BEGIN{exit !(now-last>=every)}'; then
     touch "$slot_dir/last_admit"; ok=0
   fi
   return $ok
@@ -78,12 +79,13 @@ prio_edit() {  # prio_edit add|del|first: first prints ok when no live waiter pr
   # A TERM that lands inside this function runs the EXIT trap (prio_edit del) in the same shell: a second flock on a new descriptor
   # waits for the lock this shell already holds. The wait is bounded (LG_LOCK_WAIT, 2 s); a waiter's line that was not removed is
   # pruned by the next editor, which drops pids that are gone.
+  # drop waiters whose process is gone
+  # ... or is stopped (state T): a stopped head must not block the line. It re-adds itself with its old start when it resumes (first, below).
+  # The host-wide ps runs before the lock: inside it, at load 40, it outlasted the other waiters' LG_LOCK_WAIT and a waiter went unadmitted past 15 s.
+  local stopped=" $(ps -eo pid=,stat= 2>/dev/null | awk '$2 ~ /^T/ {printf "%s ", $1}')"
   local fd out=""; exec {fd}>"$slot_dir/prio.lock"
   flock -w "${LG_LOCK_WAIT:-2}" "$fd" || { exec {fd}>&-; return 1; }
   touch "$prio"
-  # drop waiters whose process is gone
-  # ... or is stopped (state T): a stopped head must not block the line. It re-adds itself with its old start when it resumes (first, below).
-  local stopped=" $(ps -eo pid=,stat= 2>/dev/null | awk '$2 ~ /^T/ {printf "%s ", $1}')"
   while read -r t st pid q; do
     case "$stopped" in *" $pid "*) continue ;; esac
     kill -0 "$pid" 2>/dev/null && echo "$t $st $pid $q"
@@ -91,7 +93,8 @@ prio_edit() {  # prio_edit add|del|first: first prints ok when no live waiter pr
   case $1 in
     add) my_start=$(queued_at); echo "$tier $my_start $$ $start1" >> "$prio.new" ;;
     del) grep -v " $$ " "$prio.new" > "$prio.tmp"; mv "$prio.tmp" "$prio.new" ;;
-    first) awk -v me="$$" '$3==me{f=1} END{exit !f}' "$prio.new" || echo "$tier $my_start $$ $start1" >> "$prio.new"  # an old copy's prune erases 4-field lines: re-add, same start
+    first) awk -v me="$$" '$3==me{f=1} END{exit !f}' "$prio.new" || echo "$tier ${my_start:=$(queued_at)} $$ $start1" >> "$prio.new"  # an old copy's prune erases 4-field lines: re-add, same start
+           # (an `add` that timed out on the lock left my_start empty: the line read back with its fields shifted, the pid as 25, and the waiter never came first)
            out=$(awk '{printf "%d %s %d %s %s\n", ($1 >= 4) ? 1 : 0, $2, $1, $3, $4}' "$prio.new" | sort -k1,1n -k2,2n -k3,3n | awk -v me="$$" -v l1="$2" '{q=($5==""?25:$5)} q+0>l1+0{print ($4==me)?"ok":"no"; exit}') ;;  # tiers 1-3 by age (start stamp), tier breaks ties; tier 4 after all of them. A tier-2 job 2 h old waited behind a stream of fresh tier-1 probes: the old aging floors (t3 -> 2, t2 never -> 1) kept it behind forever
   esac
   mv "$prio.new" "$prio"; exec {fd}>&-
