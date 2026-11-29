@@ -1369,6 +1369,7 @@ mod relation_tests {
                 constant: false,
                 initializer: None,
                 align: None,
+                align_if_free: None,
             }),
         }
     }

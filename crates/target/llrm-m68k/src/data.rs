@@ -47,7 +47,7 @@ pub(crate) fn symbol(name: &str) -> String {
 fn section(variable: &Variable) -> &'static str {
     if variable.name.is_empty() {
         ".init_array,\"aw\""
-    } else if variable.zero && !variable.constant {
+    } else if variable.uninitialized() {
         ".bss"
     } else if variable.constant {
         ".rodata"

@@ -75,6 +75,7 @@ impl Module {
                         constant: variable.constant,
                         initializer: None,
                         align: variable.align,
+                        align_if_free: None,
                     },
                     Linkage::External,
                 )?

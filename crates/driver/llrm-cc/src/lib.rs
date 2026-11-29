@@ -96,8 +96,8 @@ pub struct Target {
     /// What llrm-llc is told the module's layout is (its target's
     /// `datalayout.toml`).
     pub datalayout: String,
-    /// What clang prints for the triple where it spells the same layout
-    /// differently; absent, `datalayout`.
+    /// What clang prints for the triple where it differs from `datalayout`,
+    /// which replaces it; absent, `datalayout`.
     pub clang_datalayout: Option<String>,
     pub clang: Vec<String>,
     pub llc: Vec<String>,
@@ -1053,15 +1053,25 @@ pub fn link_command(
     Ok(command)
 }
 
-/// The error for a clang whose datalayout differs from the table's.
+/// Whether clang's printed datalayout lays types out as the one the row
+/// expects clang to print, which `datalayout` then replaces.
+fn clang_layout_matches(
+    printed: &str,
+    target: &Target,
+) -> bool {
+    let expected = target.clang_datalayout.as_deref().unwrap_or(&target.datalayout);
+    printed == expected || layout_facts(printed) == layout_facts(expected)
+}
+
+/// The error for a clang whose datalayout differs from the row's.
 fn layout_mismatch(
     path: &str,
     printed: &str,
     target: &Target,
 ) -> String {
     format!(
-        "{path}: clang's datalayout `{printed}` lays types out differently from the table's `{}`",
-        target.datalayout
+        "{path}: clang's datalayout `{printed}` lays types out differently from the row's `{}`",
+        target.clang_datalayout.as_deref().unwrap_or(&target.datalayout)
     )
 }
 
@@ -1281,8 +1291,7 @@ fn build(
                 }
                 std::fs::write(&ir, &text).map_err(|error| fail(format!("{}: {error}", ir.display())))?;
                 let printed = datalayout_of(&text).unwrap_or_default();
-                let expected = target.clang_datalayout.as_deref().unwrap_or(&target.datalayout);
-                if printed != expected && layout_facts(printed) != layout_facts(&target.datalayout) {
+                if !clang_layout_matches(printed, target) {
                     return Err(fail(layout_mismatch(path, printed, target)));
                 }
                 if printed != target.datalayout {
