@@ -1500,6 +1500,7 @@ fn the_size_rule_holds_a_growing_inline_in_a_speed_caller_at_o1() {
     let policy = InlinePolicy {
         by_size: Some(SizeRule { min_sites: 2, yields_to_negative_cost: false, yields_to_inlinehint: false }),
         by_rate: 0,
+        rate_cuts_under_bar: true,
     };
     // A target that opts in (SZ1-O1: m68k, 6502, z80).
     let tti = PolicyOnly(policy, Some(false), false, true, None);
@@ -1517,6 +1518,7 @@ fn the_size_rule_leaves_a_speed_caller_at_o1_to_the_pin_by_default() {
     let policy = InlinePolicy {
         by_size: Some(SizeRule { min_sites: 2, yields_to_negative_cost: false, yields_to_inlinehint: false }),
         by_rate: 0,
+        rate_cuts_under_bar: true,
     };
     let tti = PolicyOnly(
         policy,
@@ -1600,7 +1602,11 @@ fn the_default_inline_policy_is_made_from_the_hooks_a_target_states() {
     assert!(arm.opt_size_inline_by_code_size());
     assert_eq!(
         arm.inline_policy(),
-        InlinePolicy { by_size: Some(by_size), by_rate: arm.speed_inline_milliclocks_per_byte() }
+        InlinePolicy {
+            by_size: Some(by_size),
+            by_rate: arm.speed_inline_milliclocks_per_byte(),
+            rate_cuts_under_bar: true
+        }
     );
     assert_eq!(arm.inline_policy().by_rate, 0, "arm64 is a large platform: the pin's threshold alone");
     let x86 = |guard: bool| {
@@ -1655,6 +1661,7 @@ fn the_size_rule_prices_a_callee_with_the_constants_of_the_site() {
     let policy = InlinePolicy {
         by_size: Some(SizeRule { min_sites: 2, yields_to_negative_cost: false, yields_to_inlinehint: false }),
         by_rate: 0,
+        rate_cuts_under_bar: true,
     };
     let tti = PolicyOnly(policy, None, false, false, None);
     let inlined = |at| {
@@ -1845,6 +1852,7 @@ fn test_the_size_guard_prices_a_call_sequence_without_the_arguments_nothing_read
     let policy = InlinePolicy {
         by_size: Some(SizeRule { min_sites: 1, yields_to_negative_cost: false, yields_to_inlinehint: false }),
         by_rate: 0,
+        rate_cuts_under_bar: true,
     };
     let tti = Sequenced(PolicyOnly(policy, None, false, false, None));
     let params =
@@ -1914,6 +1922,7 @@ entry:
     let policy = InlinePolicy {
         by_size: Some(SizeRule { min_sites: 2, yields_to_negative_cost: false, yields_to_inlinehint: false }),
         by_rate: 0,
+        rate_cuts_under_bar: true,
     };
     let guarded = PolicyOnly(policy, Some(false), false, true, Some(100));
     assert!(at(&guarded, 29_791.0), "hot: inlined");
@@ -2043,6 +2052,7 @@ fn a_hinted_call_in_a_loop_is_inlined_in_the_keep_calls_trial() {
     let policy = InlinePolicy {
         by_size: Some(SizeRule { min_sites: 2, yields_to_negative_cost: false, yields_to_inlinehint: true }),
         by_rate: 0,
+        rate_cuts_under_bar: true,
     };
     let tti = PolicyOnly(policy, None, false, false, None);
     let text = ROTATE.replace("@callee(i16 %x, i16 %n) nounwind", "@callee(i16 %x, i16 %n) nounwind inlinehint");

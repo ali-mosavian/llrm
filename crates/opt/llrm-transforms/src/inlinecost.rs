@@ -245,6 +245,9 @@ pub struct InlineParams {
     /// refuses and the own bar would inline is `blocked`, for the priced
     /// trial to decide. No pin counterpart. None: no bar was cut.
     pub cut_from: Option<i64>,
+    /// The bar is the pin's for the level: the target's tuning table states
+    /// none (`Tti::inline_threshold_at_level`, `inline_threshold_override`).
+    pub pins_bar: bool,
     /// Which target's answers `getInstructionCost` and its kin give (D2).
     pub tti: Tti,
 }
@@ -282,6 +285,7 @@ impl InlineParams {
             last_call_in_cold_site: false,
             last_call_when_growth_barred: false,
             cut_from: None,
+            pins_bar: true,
             tti: Tti::Generic,
         }
     }
@@ -2861,7 +2865,14 @@ impl<'a> Analyzer<'a> {
         };
         let grows =
             self.grows_more_than_it_saves_at(rate, tti.inline_o1_unit_bytes_milli(), tti.inline_o1_weighs_entry());
-        if !grows
+        // Under the pin's own bar its verdict stands where the target says so;
+        // under a bar of the target's, and in the no-growth trial variant, the
+        // rate still refuses.
+        let cuts = rate == trial::NO_GROW_RATE
+            || self.params.o1_bound
+            || !self.params.pins_bar
+            || tti.inline_policy().rate_cuts_under_bar;
+        if (!grows || !cuts)
             && rate > 0
             && !self.params.o1_bound
             && trial::speed_unroll().is_none()
@@ -2870,7 +2881,7 @@ impl<'a> Analyzer<'a> {
         {
             trial::note_speed_inline();
         }
-        grows
+        grows && cuts
     }
 
     /// Whether the inline may add bytes the estimate cannot see: it prices the

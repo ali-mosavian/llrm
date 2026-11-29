@@ -645,11 +645,14 @@ pub struct InlinePolicy {
     /// thousandths of a clock against the call's latency, weighted by the
     /// site's frequency. 0: the pin's threshold alone.
     pub by_rate: i64,
+    /// Whether the rate refuses a speed site whose cost is under the level's
+    /// bar; false: it only prices the trials past the bar.
+    pub rate_cuts_under_bar: bool,
 }
 
 impl InlinePolicy {
     /// The pin's verdict: neither rule.
-    pub const PIN: InlinePolicy = InlinePolicy { by_size: None, by_rate: 0 };
+    pub const PIN: InlinePolicy = InlinePolicy { by_size: None, by_rate: 0, rate_cuts_under_bar: true };
 }
 
 /// A call site: its arguments and the static frame its callee builds.
@@ -1167,7 +1170,15 @@ pub trait Tti {
                     },
                 ),
             by_rate: self.speed_inline_milliclocks_per_byte(),
+            rate_cuts_under_bar: self.speed_inline_rate_cuts_under_bar(),
         }
+    }
+
+    /// Whether `speed_inline_milliclocks_per_byte` refuses a speed site the
+    /// level's bar inlines. True (the default): bytes are priced at every
+    /// site; false: the pin's bar decides under it, the rate the trials above.
+    fn speed_inline_rate_cuts_under_bar(&self) -> bool {
+        true
     }
 
     /// Whether isel selects a load or store of an integer whose byte size is no
