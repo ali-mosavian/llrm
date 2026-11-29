@@ -107,6 +107,8 @@ pub fn builder_target(
             big_endian: false,
             calling: Some(calling(width, features)),
         }),
+        // No atomics feature: a fence orders only the compiler.
+        fence_instruction: None,
         ..BuilderTarget::for_pointer_bits(64)
     }
 }

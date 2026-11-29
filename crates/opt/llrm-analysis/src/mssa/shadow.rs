@@ -13,6 +13,17 @@ use crate::cfg;
 use crate::memory::Unit;
 use crate::memoryssa::{self, Accesses, Kind as Old};
 
+/// `isOrdered`: a volatile access, or an atomic one stronger than unordered,
+/// is a def ordered against the other defs.
+fn ordered(opcode: &llrm_mir::opcode::Opcode) -> bool {
+    use llrm_mir::opcode::{AtomicOrdering, Opcode};
+    match opcode {
+        Opcode::Load { volatile, .. } | Opcode::Store { volatile, .. } => *volatile,
+        Opcode::Atomic(info) => info.volatile || info.ordering != AtomicOrdering::Unordered,
+        _ => false,
+    }
+}
+
 pub fn effect_of<'a>(
     accesses: &'a Accesses,
     function: &'a llrm_mir::module::Function,
@@ -20,13 +31,7 @@ pub fn effect_of<'a>(
     move |inst| Effect {
         reads: accesses.reads(inst).is_none_or(|reads| !reads.is_empty()),
         writes: accesses.writes(inst).is_none_or(|writes| !writes.is_empty()),
-        // `isOrdered`: a volatile access is a def, so it is ordered against the
-        // other defs.
-        ordered: matches!(
-            function.instruction(inst).opcode,
-            llrm_mir::opcode::Opcode::Load { volatile: true, .. }
-                | llrm_mir::opcode::Opcode::Store { volatile: true, .. }
-        ),
+        ordered: ordered(&function.instruction(inst).opcode),
     }
 }
 
@@ -39,13 +44,7 @@ pub fn effect_of_in<'a>(
     move |inst| Effect {
         reads: accesses.reads_in(unit, inst).is_none_or(|reads| !reads.is_empty()),
         writes: accesses.writes_in(unit, inst).is_none_or(|writes| !writes.is_empty()),
-        // `isOrdered`: a volatile access is a def, so it is ordered against the
-        // other defs.
-        ordered: matches!(
-            function.instruction(inst).opcode,
-            llrm_mir::opcode::Opcode::Load { volatile: true, .. }
-                | llrm_mir::opcode::Opcode::Store { volatile: true, .. }
-        ),
+        ordered: ordered(&function.instruction(inst).opcode),
     }
 }
 
@@ -61,12 +60,8 @@ pub fn effect_from_opcodes<'a>(
     move |inst| {
         let function = unit.function;
         let opcode = &function.instruction(inst).opcode;
-        let ordered = matches!(
-            opcode,
-            llrm_mir::opcode::Opcode::Load { volatile: true, .. }
-                | llrm_mir::opcode::Opcode::Store { volatile: true, .. }
-        );
-        if let Some(own) = crate::memory::own_bytes(opcode) {
+        let ordered = ordered(opcode);
+        if let Some(own) = crate::memory::own_bytes(opcode).or_else(|| llrm_mir::memory::atomic(opcode)) {
             return Effect { reads: own.reads, writes: own.writes, ordered };
         }
         let (reads, writes) = match opcode {
@@ -99,12 +94,8 @@ pub fn effect_from_aa<'a>(
     move |inst| {
         use crate::aa::{AAQueryInfo, AAResults};
         let opcode = &unit.function.instruction(inst).opcode;
-        let ordered = matches!(
-            opcode,
-            llrm_mir::opcode::Opcode::Load { volatile: true, .. }
-                | llrm_mir::opcode::Opcode::Store { volatile: true, .. }
-        );
-        if let Some(own) = crate::memory::own_bytes(opcode) {
+        let ordered = ordered(opcode);
+        if let Some(own) = crate::memory::own_bytes(opcode).or_else(|| llrm_mir::memory::atomic(opcode)) {
             return Effect { reads: own.reads, writes: own.writes, ordered };
         }
         if matches!(
