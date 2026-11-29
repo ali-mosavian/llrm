@@ -303,14 +303,11 @@ pub(super) fn duplicate_simple(
                 let mut phi = phi.clone();
                 let from_tail: Vec<u32> =
                     phi.incoming.iter().filter(|(pred, _)| *pred == tail.at).map(|(_, value)| *value).collect();
-                for &pred in &preds {
-                    for value in &from_tail {
-                        phi.incoming.push((body.blocks[pred].at, *value));
-                    }
-                }
-                if !remains {
-                    phi.incoming.retain(|(pred, _)| *pred != tail.at);
-                }
+                let entries = preds
+                    .iter()
+                    .flat_map(|&pred| from_tail.iter().map(move |value| (body.blocks[pred].at, *value)))
+                    .collect();
+                reroute(&mut phi, tail.at, entries, remains);
                 phi
             })
             .collect::<Vec<_>>()
@@ -451,6 +448,28 @@ fn tail_duplicate_in(
     Some(duplicate(body, at, &chosen, remains))
 }
 
+/// `updateSuccessorsPHIs` on one phi: the tail's operands become `entries`
+/// (each copy's value, by block). A tail that goes leaves its operand to the
+/// first entry, so the order of the others stays; the rest are added after.
+fn reroute(
+    phi: &mut crate::model::lir::Phi,
+    tail: i64,
+    entries: Vec<(i64, u32)>,
+    remains: bool,
+) {
+    let slot = (!remains).then(|| phi.incoming.iter().position(|(from, _)| *from == tail)).flatten();
+    let mut entries = entries.into_iter();
+    if let Some(slot) = slot
+        && let Some(first) = entries.next()
+    {
+        phi.incoming[slot] = first;
+    }
+    if !remains {
+        phi.incoming.retain(|(from, _)| *from != tail);
+    }
+    phi.incoming.extend(entries);
+}
+
 /// `tailDuplicate` and `tailDuplicateAndUpdate`: the tail's instructions into
 /// each block of `chosen`, then the phis of its successors and the SSA form.
 fn duplicate(
@@ -579,17 +598,16 @@ fn duplicate(
                     let mut phi = phi.clone();
                     let from_tail: Vec<u32> =
                         phi.incoming.iter().filter(|(from, _)| *from == tail).map(|(_, value)| *value).collect();
+                    let mut entries = Vec::new();
                     for &pred in chosen {
                         let from = body.blocks[pred].at;
                         for value in &from_tail {
                             let there =
                                 avail.get(value).and_then(|places| places.get(&from)).copied().unwrap_or(*value);
-                            phi.incoming.push((from, there));
+                            entries.push((from, there));
                         }
                     }
-                    if !remains {
-                        phi.incoming.retain(|(from, _)| *from != tail);
-                    }
+                    reroute(&mut phi, tail, entries, remains);
                     phi
                 })
                 .collect::<Vec<_>>()
@@ -1035,6 +1053,27 @@ mod tests {
         let problems: Vec<String> =
             crate::backend::verify::verify(&done, true).into_iter().filter(|line| line.contains("alue")).collect();
         assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    /// A block of one jump that goes leaves its slot in the successor's phi to
+    /// its predecessor (`updateSuccessorsPHIs`: `setMBB` on the tail's
+    /// operand), so the phi's order, which the coalescer's order follows, is
+    /// kept. Appending it reordered memfuncs_runtime's phis at arm64 O2.
+    #[test]
+    fn test_a_simple_block_that_goes_leaves_its_phi_slot_to_its_predecessor() {
+        use crate::model::lir::Phi;
+        let phi = Phi { result: 40, incoming: vec![(1, 11), (2, 12)] };
+        let blocks = vec![
+            block(0, vec![work(11), of("jne", Operation::Branch, Some(2), false), jump(1)], &[2, 1]),
+            block(1, vec![jump(3)], &[3]),
+            block(2, vec![work(12), jump(3)], &[3]),
+            LirBlock {
+                phis: vec![phi].into(),
+                ..block(3, vec![reading(40), of("ret", Operation::Return, None, false)], &[])
+            },
+        ];
+        let done = tail_duplicate(&body(blocks), 1, false).expect("duplicated");
+        assert_eq!(at(&done, 3).phis[0].incoming, vec![(0, 11), (2, 12)]);
     }
 
     /// A tail that stays (a predecessor that cannot take a copy) keeps its own
