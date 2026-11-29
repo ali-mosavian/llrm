@@ -781,6 +781,39 @@ pub fn text(lowered: &Lowered) -> String {
 /// A block is the template's block of its `at`; a block the body dropped is
 /// gone. Phis come back as `Op::Phi`, and a target-generic copy (`mov`, which
 /// a shared phase makes) as `Op::Copy`, each of its values' class.
+/// A block a shared phase made with one way in and one way out is an edge it
+/// split (`SplitCriticalEdge`): noted as `lower_phis` notes its own, so the
+/// edge odds go through it.
+fn note_split_edges(
+    function: &mut MFunc,
+    template: &MFunc,
+) {
+    let made: Vec<usize> = (0..function.blocks.len())
+        .filter(|&at| !template.blocks.iter().any(|block| block.label == function.blocks[at].label))
+        .collect();
+    if made.is_empty() {
+        return;
+    }
+    let places: rustc_hash::FxHashMap<&str, usize> =
+        function.blocks.iter().enumerate().map(|(at, block)| (block.label.as_str(), at)).collect();
+    let count = function.blocks.len();
+    let succs: Vec<Vec<usize>> = function
+        .blocks
+        .iter()
+        .enumerate()
+        .map(|(at, block)| crate::mfunc::successors_of(block, at, count, &places))
+        .collect();
+    let mut found = Vec::new();
+    for at in made {
+        let preds: Vec<usize> = (0..count).filter(|&from| succs[from].contains(&at)).collect();
+        if let ([from], [to]) = (&preds[..], &succs[at][..]) {
+            let label = |at: usize| function.blocks[at].label.clone();
+            found.push((label(*from), label(*to), label(at)));
+        }
+    }
+    function.split_edges.extend(found);
+}
+
 /// Each block's label: the template's, and for a block a shared phase made
 /// (an edge it split) one named after its number.
 fn labels(
@@ -967,6 +1000,7 @@ pub fn from_lir(
             function.blocks[index].ops.insert(at, phi);
         }
     }
+    note_split_edges(&mut function, template);
     Ok(function)
 }
 

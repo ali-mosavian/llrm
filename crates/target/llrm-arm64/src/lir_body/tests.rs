@@ -1320,3 +1320,61 @@ fn a_split_edge_comes_back_as_a_block_of_its_own() {
     let labels: Vec<&str> = function.blocks.iter().map(|block| block.label.as_str()).collect();
     assert!(labels.iter().any(|label| label.contains(".made")), "{labels:?}");
 }
+
+/// A block a shared phase made on an edge had no edge odds: the allocator
+/// priced the cold overflow edge of QB `exec_loop` as nothing, and spilled
+/// and reloaded the flag a phi carried on the hot path (arm64 QB `sng_math`
+/// -O1: +3M executed `ldr`). The split edge is noted as `lower_phis` notes
+/// its own.
+#[test]
+fn a_split_edge_comes_back_with_its_edge_noted() {
+    let value = g(0);
+    let mut function = MFunc::new("t");
+    function.next_register = Gpr::FIRST_VIRTUAL + 64;
+    function.blocks = vec![
+        MBlock {
+            label: "entry".into(),
+            ops: vec![
+                Op::Imm { dst: value, bits: 64, value: 7 },
+                Op::I(Inst::CompareBranch {
+                    nonzero: true,
+                    width: Width::X,
+                    rt: value,
+                    target: Target::Label("join".into()),
+                }),
+            ]
+            .into(),
+        },
+        MBlock {
+            label: "other".into(),
+            ops: vec![
+                Op::Copy { dst: Reg::Gpr(Gpr(0)), src: Reg::Gpr(value) },
+                Op::I(Inst::Branch { link: false, target: Target::Label("join".into()) }),
+            ]
+            .into(),
+        },
+        MBlock {
+            label: "join".into(),
+            ops: vec![
+                Op::Phi {
+                    dst: Reg::Gpr(g(1)),
+                    incoming: vec![(Reg::Gpr(value), "entry".into()), (Reg::Gpr(g(2)), "other".into())],
+                },
+                Op::Copy { dst: Reg::Gpr(Gpr(0)), src: Reg::Gpr(g(1)) },
+                Op::Return { uses: vec![Reg::Gpr(Gpr(0))], tail: None },
+            ]
+            .into(),
+        },
+    ];
+    function.blocks[1].ops.push(Op::Imm { dst: g(2), bits: 64, value: 1 });
+    let ops: Vec<Op> = function.blocks[1].ops.iter().cloned().collect();
+    function.blocks[1].ops = vec![ops[2].clone(), ops[0].clone(), ops[1].clone()].into();
+    crate::lir_body::stages::eliminate_phis(&mut function).expect("lowers");
+    assert!(function.blocks.iter().all(|block| !block.ops.iter().any(|op| matches!(op, Op::Phi { .. }))));
+    let made = function.blocks.iter().find(|block| block.label.contains(".made")).expect("an edge split").label.clone();
+    assert!(
+        function.split_edges.iter().any(|(from, to, edge)| from == "entry" && to == "join" && *edge == made),
+        "{:?}",
+        function.split_edges
+    );
+}
