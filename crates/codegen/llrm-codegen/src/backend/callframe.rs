@@ -110,12 +110,10 @@ pub struct CallFrameOpt {
     /// The widest alignment of a frame object: the post-prologue stack keeps
     /// it.
     pub phase_step: i64,
-    /// The most argument slots a call's cleanup pops into a dead register
-    /// in place of `add sp` (`Profile::pops_arguments`); 0 where none.
-    pub pop_words: i64,
-    /// [`Self::pop_words`] in a block that runs more than once a call
-    /// (`Profile::pops_arguments_in_block`).
-    pub pop_words_hot: i64,
+    /// The emitter's profile: its cleanup choice
+    /// (`Profile::pops_arguments_in_block`) prices the cleanup here. None
+    /// prices `add sp`.
+    pub cleanup: Option<crate::backend::cpu::Profile>,
     /// A one-slot pad before a call's pushes is a push of a dead register
     /// (`Profile::pushes_pad`).
     pub pushes_pad: bool,
@@ -191,8 +189,7 @@ impl LIRTransform for ReserveCallFrame {
             slow_two_mem_ops: false,
             call_alignment: 1,
             phase_step: 1,
-            pop_words: 0,
-            pop_words_hot: 0,
+            cleanup: None,
             pushes_pad: false,
             pops_frame_slot: false,
         };
@@ -800,12 +797,11 @@ impl CallFrameOpt {
         // A reserved call area with no other frame object is a `sub` in the
         // prologue and an `add` before each return; with objects it joins
         // their `sub`.
-        let operands = || {
-            body.blocks.iter().flat_map(|block| block.insns.iter()).filter_map(|one| one.what.as_ref())
-        };
+        let operands = || body.blocks.iter().flat_map(|block| block.insns.iter()).filter_map(|one| one.what.as_ref());
         let framed = operands().any(|what| what.dests.iter().chain(&what.sources).any(Loc::in_frame));
         if !framed {
-            let area = contexts.iter().filter(|one| !one.no_stack_params).map(|one| one.expected_dist).max().unwrap_or(0);
+            let area =
+                contexts.iter().filter(|one| !one.no_stack_params).map(|one| one.expected_dist).max().unwrap_or(0);
             if area > 0 {
                 let returns = operands().filter(|what| what.op == Operation::Return).count().max(1) as i64;
                 let (sub, add) = if area == self.slot && self.pops_frame_slot {
@@ -835,20 +831,24 @@ impl CallFrameOpt {
             let pad = (self.align - (phase + context.expected_dist) % self.align) % self.align;
             let words = (dist + pad) / self.slot;
             let runs = body.frequencies.as_ref().and_then(|kept| kept.0.get(&body.blocks[context.block].at)).copied();
-            let pops = if runs.is_some_and(|runs| runs > 1.0) { self.pop_words_hot } else { self.pop_words };
-            advantage -= if words <= pops { words * pop } else { add };
+            advantage -= if self.pops_cleanup(words, runs) { words * pop } else { add };
             if pad != 0 {
                 advantage -= if pad == self.slot && self.pushes_pad { push } else { sub };
             }
             for store in context.stores.iter().flatten() {
                 let what = store.what.as_ref().expect("semantics");
                 let source = match (what.op, what.sources.as_slice()) {
-                    (Operation::Binary, [_, Loc::Imm(imm)]) | (Operation::Move, [Loc::Imm(imm)]) => Loc::Imm(imm.clone()),
+                    (Operation::Binary, [_, Loc::Imm(imm)]) | (Operation::Move, [Loc::Imm(imm)]) => {
+                        Loc::Imm(imm.clone())
+                    }
                     (Operation::Move, [Loc::Held(held)]) => Loc::Held(*held),
                     _ => return self.is_profitable(contexts, has_var_sized, phase),
                 };
-                let push_of =
-                    |source: Loc| Semantics { name: Some("push".into()), sources: vec![source], ..Semantics::new(Operation::Push) };
+                let push_of = |source: Loc| Semantics {
+                    name: Some("push".into()),
+                    sources: vec![source],
+                    ..Semantics::new(Operation::Push)
+                };
                 // A once-read load of the argument folds into `push [m]`: its
                 // `mov` goes too.
                 let insns: Vec<Arc<Insn>> = body.blocks[context.block].insns.iter().cloned().collect();
@@ -869,6 +869,16 @@ impl CallFrameOpt {
             }
         }
         advantage >= 0
+    }
+
+    /// Whether the call cleanup of `words` slots in a block that runs `runs`
+    /// times a call is pops, as the emitter decides it.
+    fn pops_cleanup(
+        &self,
+        words: i64,
+        runs: Option<f64>,
+    ) -> bool {
+        self.cleanup.as_ref().is_some_and(|cpu| cpu.pops_arguments_in_block(words, runs).unwrap_or(false))
     }
 
     /// The bytes the target encodes `what` in, every value in a stand-in
@@ -1223,8 +1233,7 @@ mod tests {
             slow_two_mem_ops: false,
             call_alignment: 1,
             phase_step: 4,
-            pop_words: 0,
-            pop_words_hot: 0,
+            cleanup: None,
             pushes_pad: false,
             pops_frame_slot: false,
         }

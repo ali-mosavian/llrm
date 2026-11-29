@@ -288,11 +288,7 @@ pub fn machine_with<'a>(
             slow_two_mem_ops: false,
             call_alignment: target.call_alignment(),
             phase_step: registers.object_align.max(registers.slot),
-            pop_words: (1..=2).filter(|words| target.pops_arguments(*words).unwrap_or(false)).max().unwrap_or(0),
-            pop_words_hot: (1..=2)
-                .filter(|words| target.pops_arguments_in_block(*words, Some(2.0)).unwrap_or(false))
-                .max()
-                .unwrap_or(0),
+            cleanup: Some(target.clone()),
             pushes_pad: target.pushes_pad(1),
             pops_frame_slot: target.pops_frame_slot(),
         }),
