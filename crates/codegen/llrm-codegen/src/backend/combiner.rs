@@ -42,7 +42,7 @@
 //! `reduceRegisterPressure` and the throughput and accumulator patterns are
 //! not X86's.
 //!
-//! DEVIATE MC-OS (owner w3, exit: RA-HINT-RECOLOR): at -Os a pattern is taken
+//! DEVIATE MC-OS (owner w3, exit: COMBINER-OS-TRIAL): at -Os a pattern is taken
 //! only where it inserts fewer instructions than it deletes, for every pattern
 //! on every target. The pin also falls back to the critical path there, which
 //! grew x86_64 -Os code (div8_os +7 B). No reassociation shrinks, so none is

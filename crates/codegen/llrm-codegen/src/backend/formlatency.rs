@@ -2,6 +2,16 @@
 //! form (`[latency]` of `machine/tune/`), for the passes that ask a
 //! scheduling model: `X86CmovConversion` (DEVIATE CMC1) and the
 //! `MachineCombiner` of a CPU whose pin model states latencies.
+//!
+//! # Example
+//! On x86-64 (SandyBridge rows) a register `imul` is `imul_r32`, 3 clocks; a
+//! load into a register is `mov_rm`, 5; a register copy has no row and is 0.
+//!
+//! ```text
+//! imul v3, v1, v2    -> imul_r32 -> 3
+//! mov  v4, [v5]      -> mov_rm   -> 5
+//! mov  v6, v3        -> (copy)   -> 0
+//! ```
 
 use crate::backend::cpu::Profile;
 use crate::model::ir::{Loc, Operation};
