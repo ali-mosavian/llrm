@@ -842,8 +842,7 @@ fn empty_block(line: &str) -> Result<(String, String), String> {
         .ok_or("asm: unclosed arguments")?;
     // the call site's attribute groups (`#1 = { nounwind memory(none) }`):
     // what the asm reads and writes; its metadata (`!srcloc`) is the asm's
-    let groups: Vec<&str> =
-        arguments[end + 1..].split([' ', ',']).filter(|one| one.starts_with('#')).collect();
+    let groups: Vec<&str> = arguments[end + 1..].split([' ', ',']).filter(|one| one.starts_with('#')).collect();
     // `elementtype(T)` belongs to asm operands only
     let arguments: Vec<String> = split_top(&arguments[..end])
         .into_iter()

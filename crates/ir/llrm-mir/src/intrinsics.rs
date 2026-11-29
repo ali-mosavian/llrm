@@ -1474,7 +1474,10 @@ impl Intrinsic {
                     // target holds, in as many as it takes
                     || block.bits == NO_ISA
                         && (types.int_bits(*ty).is_some_and(|bits| bits <= 64)
-                            || matches!(types.get(*ty), Type::Pointer(_) | Type::Float(FloatKind::Float | FloatKind::Double)))
+                            || matches!(
+                                types.get(*ty),
+                                Type::Pointer(_) | Type::Float(FloatKind::Float | FloatKind::Double)
+                            ))
             };
             let answers = match &block.outputs[..] {
                 [] => types.is_void(*returns),
