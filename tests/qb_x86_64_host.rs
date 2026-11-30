@@ -80,7 +80,6 @@ fn print_hello_runs_natively_on_x86_64() {
     assert_eq!(run("hello64", "PRINT \"HELLO\"\nEND\n").trim_end(), "HELLO");
 }
 
-
 /// LOG, EXP, ATN and `^` are x87 sequences, and a double lives in an XMM
 /// register on x86-64: the compile refused them ("no conversion rule:
 /// FloatUnary fln", "a floating value used as an integer (mulsd)").
