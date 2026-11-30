@@ -23,7 +23,8 @@ DISTRO = ["-mbranch-protection=standard", "-fstack-protector-all"]
 
 def tool(name, env=None):
     path = (os.environ.get(env) if env else None) or shutil.which(name)
-    assert path, f"the arm64 probe needs {name}" + (f" (or ${env})" if env else "")
+    if not path:
+        raise SystemExit(f"{tool_default.FAULT} the arm64 probe needs {name}" + (f" (or ${env})" if env else ""))
     return path
 
 
@@ -32,7 +33,7 @@ def gcc():
 
 
 def pin():
-    return tool("clang", "LLRM_PIN_CLANG")
+    return tool_default.require("LLRM_ARM64_CLANG")
 
 
 def ours():

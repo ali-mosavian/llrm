@@ -56,3 +56,55 @@ def test_collecting_the_tool_tests_needs_no_tool(tmp_path):
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
     run = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", *(f"tools/{name}" for name in tests)], cwd=root, env=env, capture_output=True, text=True)
     assert run.returncode == 0 and "environment fault" not in run.stdout + run.stderr, run.stdout[-800:] + run.stderr[-800:]
+
+
+def fake_clang(directory, name, targets):
+    """A clang that registers `targets` and nothing else."""
+    exe = directory / name
+    listing = "\\n".join(f"    {t} - {t}" for t in targets)
+    exe.write_text(f'#!/bin/sh\necho "  Registered Targets:"\necho "{listing}"\n')
+    exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+    return exe
+
+
+def test_an_x86_only_clang_is_no_arm64_clang(monkeypatch, tmp_path):
+    """The runner's LLRM_PIN_CLANG lists x86 only: the arm64 probe took it and died in the compile (`unable to create target`), refused #11012 a fifth time."""
+    x86 = fake_clang(tmp_path, "x86-clang", ["x86", "x86-64"])
+    monkeypatch.setenv("LLRM_ARM64_CLANG", str(x86))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(SystemExit) as fault:
+        tool_default.require("LLRM_ARM64_CLANG")
+    message = str(fault.value)
+    assert message.startswith("environment fault:") and "LLRM_ARM64_CLANG" in message and "aarch64" in message
+
+
+def test_the_path_clang_that_lists_the_target_is_the_arm64_clang(monkeypatch, tmp_path):
+    clang = fake_clang(tmp_path, "clang", ["x86-64", "aarch64"])
+    monkeypatch.delenv("LLRM_ARM64_CLANG", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert tool_default.require("LLRM_ARM64_CLANG") == str(clang)
+
+
+def test_the_path_clang_without_the_target_is_a_fault_naming_the_variable(monkeypatch, tmp_path):
+    fake_clang(tmp_path, "clang", ["x86-64"])
+    monkeypatch.delenv("LLRM_ARM64_CLANG", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(SystemExit) as fault:
+        tool_default.require("LLRM_ARM64_CLANG")
+    assert "LLRM_ARM64_CLANG" in str(fault.value)
+
+
+def test_the_arm64_probe_asks_for_an_arm64_clang_not_the_pin(monkeypatch, tmp_path):
+    """test_external_flags_arm64 compiled for aarch64 with LLRM_PIN_CLANG: an x86-only pin reached the compile instead of a fault."""
+    import test_external_flags_arm64 as probe
+
+    x86 = fake_clang(tmp_path, "x86-clang", ["x86-64"])
+    monkeypatch.setenv("LLRM_PIN_CLANG", str(x86))
+    monkeypatch.delenv("LLRM_ARM64_CLANG", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(SystemExit) as fault:
+        probe.pin()
+    assert "LLRM_ARM64_CLANG" in str(fault.value)
+    arm = fake_clang(tmp_path, "arm-clang", ["aarch64"])
+    monkeypatch.setenv("LLRM_ARM64_CLANG", str(arm))
+    assert probe.pin() == str(arm)
