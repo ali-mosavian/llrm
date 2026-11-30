@@ -5,6 +5,9 @@
 //! sfm16_float_add -O2 -m32 -march=i486: 3660 B of code, 3556 B with the
 //! teardown counted.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
@@ -16,8 +19,7 @@ fn test_m32_o2_a_return_with_a_frame_teardown_is_not_copied_by_placement() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let source = root.join("bench/sfm16_float_add/sfm16_float_add.c");
     let object = dir.join("c.o");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
+    let run = tools::cc("x86_32-linux")
         .args(["-m32", "-march=i486", "-O2", "-w", "-c", "-o"])
         .arg(&object)
         .arg("-I")

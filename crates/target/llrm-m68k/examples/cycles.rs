@@ -637,6 +637,18 @@ mod tests {
         assert!(run(&["move.l (76,%sp), %d5", "asr.l %d5, %d0"], None).partial, "without the state it is a bound");
     }
 
+    /// A traced run is read from a pipe and stopped at `cap`: a runaway trace
+    /// (redim_preserve_pds71 wrote 37 GB to a log file in /tmp, a RAM
+    /// filesystem, and froze four sessions) cannot grow past it.
+    #[test]
+    fn a_runaway_trace_is_stopped_at_the_cap_and_never_written_to_a_file() {
+        let mut runaway = std::process::Command::new("sh");
+        runaway.args(["-c", "while :; do echo 'Trace 0: 0x7f00 [00000000/00001000/00000000/0]' >&2; done"]);
+        let trace = read_trace(runaway, 1000, std::time::Duration::from_secs(60));
+        assert!(!trace.complete, "a run stopped at the cap is a prefix");
+        assert_eq!(trace.pcs.len(), 1001, "stopped one line past the cap");
+    }
+
     /// The second run logs the cpu state at the shifts only; each record is a
     /// `Trace` line, then `D<n> = value` among the other registers.
     #[test]

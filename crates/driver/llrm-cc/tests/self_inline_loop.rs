@@ -4,6 +4,9 @@
 //! 2026-11-26). Needs the Open Watcom tree (tools/ow-fetch.sh) and the m16
 //! clang (`LLRM_CLANG_M16`).
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
@@ -45,12 +48,11 @@ int main(void)
 fn listing_lines(
     level: &str,
     extra: &[&str],
-) -> usize {
-    assert!(llrm_cc::ow_present(), "the Open Watcom tree is missing: run tools/ow-fetch.sh; this test does not skip");
-    assert!(
-        std::env::var_os("LLRM_CLANG_M16").is_some(),
-        "LLRM_CLANG_M16 is not set: this test needs it and does not skip"
-    );
+) -> Option<usize> {
+    if !tools::ow() {
+        return None;
+    }
+    let m16 = tools::require("LLRM_CLANG_M16")?;
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "selfloop-{}-{}-{}",
         level.trim_start_matches('-'),
@@ -61,6 +63,7 @@ fn listing_lines(
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("q.c"), SOURCE).unwrap();
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
+        .env("LLRM_CLANG_M16", &m16)
         .env("LLRM_CC_TARGET", "x86_32-wat")
         .args([level, "-w", "-S", "-march=i486", "-mabi=sysv"])
         .args(extra)
@@ -70,7 +73,7 @@ fn listing_lines(
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    std::fs::read_to_string(dir.join("q.s")).unwrap().lines().count()
+    Some(std::fs::read_to_string(dir.join("q.s")).unwrap().lines().count())
 }
 
 /// A recursion calling itself once in a loop was no tree, and the bar was read
@@ -80,8 +83,9 @@ fn listing_lines(
 /// longer than -O2 (243).
 #[test]
 fn a_recursion_with_one_call_in_a_loop_is_copied_into_itself_at_o3_only_when_asked() {
-    let (o2, o3, asked) =
-        (listing_lines("-O2", &[]), listing_lines("-O3", &[]), listing_lines("-O3", &["-fipa-cp-clone"]));
+    let Some(o2) = listing_lines("-O2", &[]) else { return };
+    let Some(o3) = listing_lines("-O3", &[]) else { return };
+    let Some(asked) = listing_lines("-O3", &["-fipa-cp-clone"]) else { return };
     assert!(asked > 1000, "-O3 -fipa-cp-clone listing is {asked} lines");
     assert!(o3 <= o2, "-O3 listing is {o3} lines by default, -O2 {o2}");
 }

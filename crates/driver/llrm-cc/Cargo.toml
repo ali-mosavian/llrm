@@ -21,3 +21,7 @@ path = "src/main.rs"
 
 [dev-dependencies]
 llrm-omf = { workspace = true }
+llrm-support = { workspace = true }
+
+[build-dependencies]
+llrm-buildstamp = { workspace = true }

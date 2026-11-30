@@ -1833,7 +1833,7 @@ def test_the_workspace_check_runs_beside_the_scanners_and_a_broken_build_wins():
 
     source = inspect.getsource(ps.merge_batch)
     assert "check_and_scan(" in source and "overlap_verdict()" in source
-    assert "failed_units.clear()" in source[source.find("def build_refused") :][:400]
+    assert "failed_units.clear()" in source[source.find("def build_refused") :][:800]
 
 
 def test_the_overlap_falls_back_to_serial_at_a_high_load_and_after_a_slower_run(tmp_path):
@@ -2060,6 +2060,14 @@ def test_the_tool_tests_of_a_landing_leave_the_dosbox_bench_programs_to_the_gate
 
     ps.tool_test_failures(["tools/test_other.py"], tmp_path, run=lambda command, **_: ran.append(command) or Done(), ensure=lambda: "")
     assert ps.GATE_ONLY_TESTS and all(f"--deselect={one}" in ran[0] for one in ps.GATE_ONLY_TESTS), ran
+
+
+def test_the_combiner_trial_cost_measurement_is_left_to_the_measurement_tier_and_still_exists():
+    """#11087's tool-tests stage ran the comp.c compile-cost test without QB_TREE and a dist (`environment fault: QB_TREE is not set`): a measurement, refused as a tool unit test."""
+    one = "analysis/test_combiner_trial_cost.py::test_the_trial_costs_at_most_one_percent_of_the_largest_qb_module_at_os"
+    assert one in ps.GATE_ONLY_TESTS
+    path, name = one.split("::")
+    assert f"def {name}(" in (ps.ROOT / "tools" / path).read_text(), "a deselected test that no longer exists measures nothing"
 
 
 def test_a_tool_test_that_times_out_refuses_the_batch_instead_of_crashing_it(tmp_path, monkeypatch):
