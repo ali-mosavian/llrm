@@ -62,8 +62,11 @@ fn test_the_pins_llc_reads_every_wide_float_constant_a_dump_prints() {
     let llc = std::path::Path::new(&clang).with_file_name("llc");
     assert!(llc.exists(), "LLRM_PIN_CLANG={clang:?} has no llc beside it");
     let source = "@a = global x86_fp80 0x41E0000000000000\n@b = global x86_fp80 0x3FB999999999999A\n\
-                  @c = global x86_fp80 f0x3FFF8000000000000001\n@d = global fp128 1.5\n";
+                  @c = global x86_fp80 f0x3FFF8000000000000001\n@d = global fp128 1.5\n\
+                  @e = global x86_fp80 1.0\n@f = global x86_fp80 0.125\n";
     let text = print::module(&parse::module(source).expect("parses"));
+    assert!(text.contains("x86_fp80 1.000000e+00") && text.contains("x86_fp80 1.250000e-01"), "{text}");
+    assert!(text.contains("x86_fp80 0xK401E8000000000000000"), "{text}");
     let mut child = std::process::Command::new(&llc)
         .args(["-mtriple=x86_64-unknown-linux-gnu", "-o", "/dev/null", "-"])
         .stdin(std::process::Stdio::piped())
