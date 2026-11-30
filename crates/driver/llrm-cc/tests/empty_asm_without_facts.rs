@@ -6,6 +6,7 @@
 mod tools;
 
 use std::path::Path;
+use std::process::Command;
 
 #[test]
 fn an_empty_asm_on_a_target_without_inline_asm_facts_is_dropped() {
