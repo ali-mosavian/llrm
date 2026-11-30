@@ -109,9 +109,20 @@ fn arguments_stored_before_a_diamond_stay_pushes_at_68000() {
     ];
     let refs: Vec<&Inst> = insts.iter().collect();
     let blocks = [0, 0, 0, 1, 2, 3, 3];
-    let found = plan(&refs, &blocks, &Assignment::default(), Cpu::M68000, Price::Rate, true, true, |area| {
+    let found = plan(&refs, &blocks, &[], &Assignment::default(), Cpu::M68000, Price::Rate, true, true, |area| {
         Ok(if area > 0 { (8, 16) } else { (0, 0) })
     })
     .expect("plans");
     assert!(found.deferred_offset(1).is_some(), "the stores became pushes nowhere: 4 bytes more");
+}
+
+/// `conv(C, k)` on four paths of `comp_toinfo` (QB's comp.c): the last path's
+/// `ADJCALLSTACKDOWN` was paired with the call of the tail all four share, so
+/// that path pushed its arguments and the other three stored theirs into the
+/// reserved area, then the tail pushed the first: `ast_conv` read its other
+/// arguments 4 bytes off and QB died with SIGSEGV in 77 of 136 programs at
+/// 68020 -O2.
+#[test]
+fn a_tail_shared_by_paths_with_their_own_call_areas_keeps_its_arguments_at_68020() {
+    run("tail_call_paths", "toinfo", "68020");
 }
