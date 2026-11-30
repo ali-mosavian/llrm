@@ -152,6 +152,7 @@ mod frame_push_each;
 mod function;
 mod function_fallthrough;
 mod g_lines;
+mod gcc_struct_returns;
 mod global_ctors;
 mod globl;
 mod hex_low_byte_copy;

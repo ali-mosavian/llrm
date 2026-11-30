@@ -3420,7 +3420,8 @@ impl Builder<'_> {
             }
         }
         if let Some(reg) = self.info.sret_reg {
-            // `LowerReturn`: the saved `sret` pointer is a result too
+            // `LowerReturn`: the saved `sret` pointer is a result too, marked
+            // so the hook can put it where its convention returns it
             let pointer = self.target.dag.pointer;
             let saved = self.dag.get_copy_from_reg(chain, reg, pointer);
             outs.push(Out {
@@ -3429,7 +3430,7 @@ impl Builder<'_> {
                 pointer: false,
                 arg_vt: pointer,
                 split: false,
-                sret: false,
+                sret: true,
                 variadic: false,
                 byval: None,
             });
