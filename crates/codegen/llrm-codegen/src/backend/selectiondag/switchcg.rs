@@ -152,11 +152,10 @@ pub struct SwitchTarget {
     /// `getMinimumJumpTableDensity`: percent of the range that cases fill,
     /// where the target states one; none: the pin's 10, or 40 for size.
     pub min_density: Option<u64>,
-    /// GCC's `jump-table-max-growth-ratio-for-size` (percent): when tuned for
-    /// size a table's range may be at most this share of the compares its
-    /// clusters need (a value costs one, a range two); none: the pin's density
-    /// alone.
-    pub size_growth_ratio: Option<u64>,
+    /// When tuned for size a table is built only where its bytes are no more
+    /// than the compares of the clusters it replaces (the x86 encodings below);
+    /// false: the pin's density alone.
+    pub by_bytes: bool,
     /// `shouldOptimizeForSize`.
     pub opt_size: bool,
     /// `hasMinSize`: no peeling, no balanced tree.
@@ -176,7 +175,7 @@ impl SwitchTarget {
             min_jump_table_entries: 4,
             jump_tables: true,
             min_density: None,
-            size_growth_ratio: None,
+            by_bytes: false,
             opt_size: false,
             min_size: false,
             optimize: true,
@@ -319,9 +318,24 @@ fn jump_table_range(
     span + 1
 }
 
-/// `isSuitableForJumpTable`, and at size GCC's
-/// `jump_table_cluster::can_be_handled`: the table may not outgrow the
-/// compares it replaces.
+/// x86 bytes at `by_bytes`: each is a sum of encoding parts, a conditional
+/// jump counted as the mean of its short (2) and near (6) forms because the
+/// case bodies' distances are not known here. The table dispatch is `add
+/// idx,-low` (3), `cmp idx,n` (3), `ja` (4), `jmp [idx*4+table]` (7); a
+/// compare on a value is `cmp r,imm` (3 with an 8-bit immediate, else 5) and
+/// the jump (4); on a range an `add` (3) comes before them.
+const TABLE_DISPATCH_BYTES: u64 = 3 + 3 + JCC_BYTES + 7;
+const JCC_BYTES: u64 = 4;
+
+/// The bytes of a compare-and-branch on `cluster`.
+fn compare_bytes(cluster: &CaseCluster) -> u64 {
+    let short = cluster.low >= -128 && cluster.high <= 127;
+    let compare = if short { 3 } else { 5 } + JCC_BYTES;
+    if cluster.low == cluster.high { compare } else { 3 + compare }
+}
+
+/// `isSuitableForJumpTable`, and at size (`by_bytes`) the table may not
+/// outgrow the compares it replaces.
 fn suitable_for_jump_table(
     clusters: &[CaseCluster],
     num_cases: u64,
@@ -332,13 +346,12 @@ fn suitable_for_jump_table(
     if num_cases * 100 < range * min_density {
         return false;
     }
-    match target.size_growth_ratio {
-        Some(ratio) if target.opt_size => {
-            let compares: u64 = clusters.iter().map(|one| if one.low == one.high { 1 } else { 2 }).sum();
-            range.saturating_mul(100) <= ratio.saturating_mul(compares)
-        }
-        _ => true,
+    if target.by_bytes && target.opt_size {
+        let slots = range.saturating_mul(u64::from(target.pointer_bits / 8));
+        let compares: u64 = clusters.iter().map(compare_bytes).sum();
+        return slots.saturating_add(TABLE_DISPATCH_BYTES) <= compares;
     }
+    true
 }
 
 /// `isSuitableForBitTests`.

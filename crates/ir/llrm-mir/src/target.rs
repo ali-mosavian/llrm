@@ -599,12 +599,13 @@ pub struct Tuning {
     /// carries around a loop (`Tti::licm_float_register_limit`); none: both
     /// do every one, as the pin.
     pub licm_float_register_limit: Option<u32>,
-    /// SWITCH-SIZE-RATIO, no target sets it since 2026-11-30 (QB m32 -Os: the
-    /// pin is 67 B smaller, clocks equal): GCC's
-    /// `jump-table-max-growth-ratio-for-size`, in percent: tuned for size, a
-    /// jump table's range may be at most this share of the compares its
-    /// clusters need. none: the pin's density alone.
-    pub jump_table_size_growth_ratio: Option<u64>,
+    /// DEVIATE JT-BYTES (owner x86-m32, exit 2026-12-21): tuned for size, a
+    /// jump table is built only where its bytes (slots and dispatch) are no
+    /// more than the compares of the clusters it replaces. A percentage of the
+    /// compares (GCC's `jump-table-max-growth-ratio-for-size`,
+    /// SWITCH-SIZE-RATIO) cost QB m32 -Os +67 B and was dropped 2026-11-30.
+    /// false: the pin's density alone.
+    pub jump_table_by_bytes: bool,
     /// Two compares joined by `and`/`or` stay two branches at every level, as
     /// the pin does at optsize; false: the pin's cost rule decides.
     pub split_merged_conditions: bool,
@@ -1074,7 +1075,7 @@ impl Tuning {
         read_only_in_code: false,
         min_jump_table_density: None,
         licm_float_register_limit: None,
-        jump_table_size_growth_ratio: None,
+        jump_table_by_bytes: false,
         split_merged_conditions: false,
         merged_condition_clocks: 0,
         multiply_clocks: 0,
