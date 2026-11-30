@@ -34,3 +34,10 @@ def presence(environ) -> str:
     """`tool vars: present A B; missing C` (names only)."""
     have = [name for name in TOOL_VARS if environ.get(name)]
     return f"tool vars: present {' '.join(have) or '-'}; missing {' '.join(name for name in TOOL_VARS if name not in have) or '-'}"
+
+
+def with_bins_on_path(environ, directory: str | Path | None) -> dict[str, str]:
+    """`environ` with the batch's freshly built release bin dir first on PATH, once for the stage: a test that looks for `llrm-cc` finds the batch's, not a missing or stale one."""
+    found = dict(environ)
+    found["PATH"] = os.pathsep.join(filter(None, [directory and str(directory), found.get("PATH")]))
+    return found
