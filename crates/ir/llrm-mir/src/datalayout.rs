@@ -1066,7 +1066,7 @@ mod tests {
     /// them is 12 apart at `f80:32` on both.
     #[test]
     fn an_x86_fp80_stores_the_bytes_of_its_image() {
-        let mut types = crate::types::Types::default();
+        let types = crate::types::Types::default();
         let f80 = types.intern(crate::types::Type::Float(crate::types::FloatKind::X86Fp80));
         for (text, stored) in [(M68K, 12), (X86_32, 10)] {
             let layout = DataLayout::parse(text).unwrap();
