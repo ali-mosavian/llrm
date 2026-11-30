@@ -1,5 +1,7 @@
 //! The Open Watcom tree `{ow}` names, with no environment variable set.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -19,7 +21,7 @@ fn stderr_with(
     home: &Path,
     m16: &Path,
 ) -> String {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ow-tree-{}", std::process::id()));
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ow-tree");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("d.c"), "int f(int a) { return a + 1; }\n").unwrap();
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
@@ -42,8 +44,7 @@ fn stderr_with(
 #[test]
 fn a_missing_open_watcom_tree_names_the_command_that_makes_it() {
     let Some(m16) = tools::require("LLRM_CLANG_M16") else { return };
-    let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ow-home-missing-{}", std::process::id()));
-    std::fs::create_dir_all(&home).unwrap();
+    let home = scratch::dir("ow-home-missing");
     let first = stderr_with(&home, &m16).lines().next().unwrap_or_default().to_owned();
     assert!(first.contains("tools/ow-fetch.sh") && first.contains(&format!("ow-src-{}", commit())), "{first}");
 }
@@ -51,7 +52,7 @@ fn a_missing_open_watcom_tree_names_the_command_that_makes_it() {
 #[test]
 fn the_tree_under_cache_is_found_with_no_environment_variable() {
     let Some(m16) = tools::require("LLRM_CLANG_M16") else { return };
-    let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ow-home-present-{}", std::process::id()));
+    let home = scratch::dir("ow-home-present");
     let tree = home.join(format!(".cache/llrm/ow-src-{}", commit()));
     std::fs::create_dir_all(&tree).unwrap();
     std::fs::write(tree.join(".complete"), "").unwrap();
@@ -65,7 +66,7 @@ fn the_tree_under_cache_is_found_with_no_environment_variable() {
 #[test]
 fn a_tree_without_its_complete_mark_is_missing() {
     let Some(m16) = tools::require("LLRM_CLANG_M16") else { return };
-    let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ow-home-partial-{}", std::process::id()));
+    let home = scratch::dir("ow-home-partial");
     std::fs::create_dir_all(home.join(format!(".cache/llrm/ow-src-{}", commit()))).unwrap();
     let first = stderr_with(&home, &m16).lines().next().unwrap_or_default().to_owned();
     assert!(first.contains("tools/ow-fetch.sh"), "{first}");

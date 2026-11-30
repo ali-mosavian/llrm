@@ -5,6 +5,8 @@
 //! `StrictFpToSInt i64 "expand result"`, so QuickrBasic's `pfpu.c` did not
 //! compile. Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -13,9 +15,7 @@ use std::path::Path;
 #[test]
 fn a_strict_64_bit_conversion_is_fild_and_fistp_on_the_x87() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86-strict-i64-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("x86-strict-i64");
     for level in ["-O1", "-Os"] {
         let asm = dir.join("a.s");
         let run = tools::cc("x86_32-linux")

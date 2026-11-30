@@ -3,13 +3,10 @@
 //! clang (`LLRM_PIN_CLANG`) and the Open Watcom headers (`{ow}`,
 //! tools/ow-fetch.sh).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::Path;
 
 fn has(
     code: &[u8],
@@ -27,10 +24,7 @@ fn a_packed_local_is_raised_and_zeroed_by_words() {
     if !tools::needs("x86_16-wat") {
         return;
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m16raise-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m16raise");
     std::fs::write(
         dir.join("d.c"),
         "typedef struct { float x, y, z; } Vec3;\n\
@@ -46,7 +40,7 @@ fn a_packed_local_is_raised_and_zeroed_by_words() {
     )
     .unwrap();
     let run = tools::cc("x86_16-wat")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args(["-Os", "-w", "-c", "-march=i386", "-o"])
         .arg(dir.join("d.o"))
         .arg(dir.join("d.c"))

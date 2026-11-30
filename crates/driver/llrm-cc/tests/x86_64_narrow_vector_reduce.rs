@@ -3,13 +3,10 @@
 //! -O2/-O3, vectorizer output). `WidenVecOp_VECREDUCE` pads the widened lanes
 //! with the operation's neutral element.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::Path;
 
 const SOURCE: &str = "typedef unsigned char u8 __attribute__((vector_size(8)));\n\
     typedef signed char s8 __attribute__((vector_size(8)));\n\
@@ -25,14 +22,11 @@ const SOURCE: &str = "typedef unsigned char u8 __attribute__((vector_size(8)));\
 
 #[test]
 fn test_a_reduction_of_a_vector_narrower_than_a_register_compiles() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("narrow-reduce-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("narrow-reduce");
     std::fs::write(dir.join("c.c"), SOURCE).unwrap();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     for level in ["-O1", "-O2", "-Os"] {
         let run = tools::cc("x86_64-linux")
-            .env("LLRM_LLC", target_dir::llc(&root))
+            .env("LLRM_LLC", tools::llc())
             .args([level, "-w", "-S", "-o"])
             .arg(dir.join("c.s"))
             .arg(dir.join("c.c"))

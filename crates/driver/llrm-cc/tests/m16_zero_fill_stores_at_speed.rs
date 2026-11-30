@@ -5,13 +5,10 @@
 //! Needs the m16 clang (`LLRM_CLANG_M16`) and the Open Watcom headers
 //! (tools/ow-fetch.sh).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::Path;
 
 const CLEAR: &str = "extern void use(char *p);
 void f(void)
@@ -22,13 +19,10 @@ void f(void)
 ";
 
 fn listing(level: &str) -> String {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m16fill{level}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("m16fill{level}"));
     std::fs::write(dir.join("c.c"), CLEAR).unwrap();
     let run = tools::cc("x86_16-wat")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args([level, "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))

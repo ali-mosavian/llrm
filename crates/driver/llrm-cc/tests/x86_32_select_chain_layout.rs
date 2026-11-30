@@ -5,10 +5,10 @@
 //! div_constants_long -O1 +28 B. Needs the Open Watcom tree (tools/ow-fetch.sh)
 //! and `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-use std::path::Path;
 
 const SOURCE: &str = "extern unsigned long next(void);\nunsigned long sum;\nvoid f(int n)\n{\n    int i;\n    for (i = 0; i < n; ++i) {\n        unsigned long w = next(), shape = next() & 7;\n        unsigned long x = shape == 0 ? w : shape == 1 ? w >> 16 : shape == 2 ? w >> 24 : shape == 3 ? w >> 29 : w;\n        sum += x * 31;\n    }\n}\n";
 
@@ -18,9 +18,7 @@ fn the_last_arm_of_a_select_chain_falls_through_the_compare() {
         return;
     }
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("select-chain-layout-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("select-chain-layout");
     std::fs::write(dir.join("d.c"), SOURCE).unwrap();
     let run = tools::cc("x86_32-wat")
         .env("LLRM_LLC", llc)

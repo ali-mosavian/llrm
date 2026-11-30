@@ -6,6 +6,8 @@
 //! remade alone it was a load beside the multiply (115 B), where the pin
 //! (`canFoldAsLoad`) folds it: `mulsd xmm0, [pool]`. Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -14,9 +16,7 @@ use std::path::Path;
 #[test]
 fn a_double_constant_used_across_a_call_is_read_from_the_pool_again_at_x86_64() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("double-remat-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("double-remat");
     let asm = dir.join("a.s");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

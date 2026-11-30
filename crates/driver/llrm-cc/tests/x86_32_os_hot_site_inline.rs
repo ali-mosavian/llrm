@@ -15,7 +15,7 @@ use std::process::Command;
 /// and data bytes.
 fn object(trial: bool) -> (String, u32) {
     let llc = tools::llc();
-    let name = format!("x86-os-hot-site-inline-{}-{trial}", std::process::id());
+    let name = format!("x86-os-hot-site-inline-{trial}");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

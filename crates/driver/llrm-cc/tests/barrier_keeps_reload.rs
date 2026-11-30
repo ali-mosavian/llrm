@@ -7,10 +7,12 @@
 //! and m68k, erased on wasm and by the combiner on z80 and 6502 (`memory::of`
 //! gave an atomic no effect); an acquire fence was erased on x86.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 /// Each barrier, by name, as the statement between the store and the read.
@@ -29,8 +31,7 @@ fn compile(
     out: &str,
 ) -> PathBuf {
     let (name, statement) = barrier;
-    let dir =
-        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("barrier-{target}-{name}{level}-{}", std::process::id()));
+    let dir = scratch::dir(&format!("barrier-{target}-{name}{level}"));
     std::fs::create_dir_all(&dir).unwrap();
     let source = format!("#include <stdatomic.h>\nint g;\nint f(int x) {{ g = x; {statement} return g; }}\n");
     std::fs::write(dir.join("b.c"), source).unwrap();

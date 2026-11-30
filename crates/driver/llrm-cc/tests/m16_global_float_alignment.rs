@@ -3,13 +3,10 @@
 //! ran 180050 misaligned operands, 3 clocks each on the 486. Needs the m16
 //! clang (`LLRM_CLANG_M16`).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::Path;
 
 const ARRAY: &str = "static float pos[6];
 void set(float v) { pos[0] = v; }
@@ -21,15 +18,12 @@ fn a_static_float_array_is_aligned_to_four_at_every_level() {
     if !tools::needs("x86_16-dos") {
         return;
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m16galign-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m16galign");
     std::fs::write(dir.join("array.c"), ARRAY).unwrap();
     for level in ["-O2", "-Os"] {
         let listing = dir.join(format!("array{level}.s"));
         let run = tools::cc("x86_16-dos")
-            .env("LLRM_LLC", target_dir::llc(&root))
+            .env("LLRM_LLC", tools::llc())
             .args([level, "-w", "-S", "-o"])
             .arg(&listing)
             .arg(dir.join("array.c"))
@@ -64,15 +58,12 @@ fn an_indexed_array_is_emitted_at_the_pins_four_above_os_and_preferred_in_bss() 
     if !tools::needs("x86_16-dos") {
         return;
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m16emitalign-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m16emitalign");
     std::fs::write(dir.join("indexed.c"), INDEXED).unwrap();
     for level in ["-O2", "-Os"] {
         let listing = dir.join(format!("indexed{level}.s"));
         let run = tools::cc("x86_16-dos")
-            .env("LLRM_LLC", target_dir::llc(&root))
+            .env("LLRM_LLC", tools::llc())
             .args([level, "-w", "-S", "-o"])
             .arg(&listing)
             .arg(dir.join("indexed.c"))

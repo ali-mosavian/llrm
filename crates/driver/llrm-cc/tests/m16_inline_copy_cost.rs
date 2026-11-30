@@ -5,11 +5,10 @@
 //! caller is smaller. Needs the pinned clang (`LLRM_PIN_CLANG`) and the Open
 //! Watcom headers.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
 
 use std::path::Path;
 
@@ -25,16 +24,9 @@ fn assembly_of(
     if !tools::needs(target) {
         return None;
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "inl-{target}-{}-{}",
-        source.replace('/', "_"),
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("inl-{target}-{}", source.replace('/', "_")));
     let run = tools::cc(target)
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args(["-Os", "-w", "-S"])
         .args(extra)
         .arg("-o")

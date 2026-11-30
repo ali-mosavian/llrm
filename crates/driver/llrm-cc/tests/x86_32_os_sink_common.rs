@@ -4,6 +4,8 @@
 //! QuickrBasic `synth.c` `voice()` (20 copies of a 15-store tail) was 35,527 B
 //! against gcc's 32,910 B; sunk in every slot it is 11,814 B. Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -12,9 +14,7 @@ use std::process::Command;
 
 fn listing() -> String {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86-os-sink-common-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("x86-os-sink-common");
     let object = dir.join("a.o");
     let run = tools::cc("x86_32-linux")
         .env("LLRM_LLC", llc)

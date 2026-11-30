@@ -4,6 +4,8 @@
 //! encoding (the pin's fold tables hold only the store form of that move).
 //! Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -12,9 +14,7 @@ use std::path::Path;
 #[test]
 fn the_bits_of_a_double_kept_across_a_call_compile_at_x86_64() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("movq-reload-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("movq-reload");
     for level in ["-O1", "-O2", "-Os"] {
         let object = dir.join("m.o");
         let run = tools::cc("x86_64-linux")

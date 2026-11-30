@@ -4,6 +4,8 @@
 //! and the units cannot say what the copies fold to. The finished object
 //! decides (INLINEHINT-GROWTH-TRIAL). Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -12,8 +14,7 @@ use std::process::Command;
 
 fn listing(source: &str) -> String {
     let llc = tools::llc();
-    let dir =
-        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86-inlinehint-growth-{}-{source}", std::process::id()));
+    let dir = scratch::dir(&format!("x86-inlinehint-growth-{source}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let object = dir.join("a.o");

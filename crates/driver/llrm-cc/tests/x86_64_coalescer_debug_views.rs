@@ -6,24 +6,20 @@
 #[path = "common/tools.rs"]
 mod tools;
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
 use std::path::Path;
 
 #[test]
 fn the_coalescer_prints_its_input_and_each_join_it_tries() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let source = tmp.join(format!("coal-{}.c", std::process::id()));
+    let source = tmp.join("coal.c");
     std::fs::write(&source, "int g(int); int f(int a, int b) { int c = g(a); return c + g(b) + a; }").unwrap();
     let out = tools::cc("x86_64-linux")
-        .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+        .env("LLRM_LLC", tools::llc())
         .env("LLRM_MIR_PRINT_PRECOAL", "f")
         .env("LLRM_COALESCE_LOG", "1")
         .env("LLRM_MIR_PRINT_LENIENT", "1")
         .args(["-O2", "-w", "-c", "-o"])
-        .arg(tmp.join(format!("coal-{}.o", std::process::id())))
+        .arg(tmp.join("coal.o"))
         .arg(&source)
         .output()
         .unwrap();

@@ -3,6 +3,8 @@
 //! natural alignment (the pin's `getSpillAlignment`) keeps 520. Needs
 //! `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -12,9 +14,7 @@ use std::path::Path;
 fn a_four_byte_spill_slot_is_aligned_as_four_bytes_when_the_frame_is_laid_again() {
     let llc = tools::llc();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("relayout-align-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("relayout-align");
     let asm = dir.join("s.s");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

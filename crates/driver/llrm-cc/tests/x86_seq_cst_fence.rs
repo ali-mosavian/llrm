@@ -2,17 +2,16 @@
 //! [sp + disp], 0`, `disp` -64 under x86-64's red zone, `[esp]` under `67h` at
 //! m16. It was refused on every x86 target.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-use std::path::Path;
 
 fn object(
     target: &str,
     level: &str,
 ) -> Vec<u8> {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("seq-cst-{target}{level}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("seq-cst-{target}{level}"));
     std::fs::write(
         dir.join("f.c"),
         "#include <stdatomic.h>\nvoid f(void) { atomic_thread_fence(memory_order_seq_cst); }\n",
@@ -59,8 +58,7 @@ fn no_load_or_store_crosses_a_seq_cst_fence() {
     for (target, prefix, width) in
         [("x86_16-dos", "_", "word"), ("x86_32-linux", "", "dword"), ("x86_64-linux", "", "dword")]
     {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("seq-cst-order-{target}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch::dir(&format!("seq-cst-order-{target}"));
         std::fs::write(dir.join("o.c"), source).unwrap();
         let run = tools::cc(target)
             .args(["-O2", "-w", "-S", "-o"])

@@ -4,16 +4,14 @@
 //! stack argument and every call stayed a call: x_sf_i2d -Os ran 1078 calls to
 //! gcc's none.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-use std::path::Path;
-
 #[test]
 fn test_m32_a_local_functions_tail_call_is_a_jmp_through_three_registers() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("local-regparm-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("local-regparm");
     std::fs::write(
         dir.join("c.c"),
         "static __attribute__((noinline)) long long helper(long long a, unsigned b) { return a * b + 7; }\n\

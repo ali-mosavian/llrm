@@ -5,10 +5,12 @@
 //! to an undefined `llrm.ia32.asm..-.-.-.m` that failed to link, and arm64
 //! needed an assembler for a block of no instructions.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 const SOURCE: &str = "int g;\nint f(int x) { g = x; __asm__ volatile(\"\" ::: \"memory\"); return g; }\n";
@@ -18,8 +20,7 @@ fn compile(
     stop: &str,
     out: &str,
 ) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("asm-barrier-{target}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("asm-barrier-{target}"));
     std::fs::write(dir.join("b.c"), SOURCE).unwrap();
     let run = tools::cc(target)
         .env_remove("LLRM_A64_CLANG")

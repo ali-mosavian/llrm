@@ -5,6 +5,8 @@
 //! `pc` and `sp` in front of every dispatch (QB `exec_loop`, dbl_fn +15% over
 //! gcc). Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -14,11 +16,7 @@ use std::path::Path;
 /// same level in parallel, and a shared `cg{level}-{pid}` let one delete the
 /// other's output (`read_to_string` unwrap, a gate failure of #10774).
 fn scratch_dir(level: &str) -> std::path::PathBuf {
-    Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "cg{level}-{}-{:?}",
-        std::process::id(),
-        std::thread::current().id()
-    ))
+    scratch::dir(&format!("cg{level}-{:?}", std::thread::current().id()))
 }
 
 fn assembly(level: &str) -> String {

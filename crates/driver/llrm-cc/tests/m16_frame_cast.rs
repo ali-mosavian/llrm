@@ -4,8 +4,8 @@
 //! `matchOperationAddr` does, CodeGenPrepare.cpp#L5244). Nib particle -O2:
 //! 259 B against 166, 6 `lea` a trip; with the index in si, `[bp+si-N]`.
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
 use std::process::Command;
@@ -39,17 +39,12 @@ exit:
 
 #[test]
 fn a_frame_array_through_a_stack_space_cast_is_bp_plus_index() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let source = dir.join(format!("fcast-{}.ll", std::process::id()));
-    let asm = dir.join(format!("fcast-{}.s", std::process::id()));
+    let source = dir.join("fcast.ll");
+    let asm = dir.join("fcast.s");
     std::fs::write(&source, IR).unwrap();
-    let out = Command::new(target_dir::of(&root).join("release/llrm-llc"))
-        .args(["-march=i486", "-O2", "-S", "-o"])
-        .arg(&asm)
-        .arg(&source)
-        .output()
-        .unwrap();
+    let out =
+        Command::new(tools::llc()).args(["-march=i486", "-O2", "-S", "-o"]).arg(&asm).arg(&source).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let text = std::fs::read_to_string(&asm).unwrap();
     let body = text.rsplit("rep stosw").next().unwrap().split("jne").next().unwrap();

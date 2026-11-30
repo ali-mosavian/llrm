@@ -4,18 +4,16 @@
 //! zero took `movaps xmm2, xmm1` of one shared zero
 //! (mem_length_boundaries_m32 `main`, twice).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
 
 use std::path::Path;
 
 fn assembly(source: &Path) -> String {
-    let llc = target_dir::llc(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."));
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("zero-remat-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let llc = tools::llc();
+    let dir = scratch::dir("zero-remat");
     let asm = dir.join("a.s");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

@@ -3,10 +3,10 @@
 //! target has no trap node, so the legalizer calls `abort` on the node's chain
 //! (`LegalizeDAG::ExpandNode`, `ISD::TRAP`).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-use std::path::Path;
 
 const SOURCE: &str = "void f(int x) { if (x) __builtin_trap(); }\n\
     int g(int x) { if (x > 3) __builtin_trap(); return x + 1; }\n";
@@ -19,9 +19,7 @@ fn a_builtin_trap_on_m68k_calls_abort() {
     if !tools::needs("m68k-68020") {
         return;
     }
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m68ktrap-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m68ktrap");
     std::fs::write(dir.join("t.c"), SOURCE).unwrap();
     for target in ["m68k-68000", "m68k-68020"] {
         for level in ["-O1", "-O2", "-Os"] {

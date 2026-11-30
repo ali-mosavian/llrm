@@ -2,21 +2,19 @@
 //! 486 and P5 pays an operand-size prefix. `ring` -O2 ran
 //! `cmp cx, 30003` per trip, 67177 clk against gcc's 61179.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
 
 use std::path::Path;
 
 fn compiled(level: &str) -> String {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m32taxed-{level}-{}", std::process::id()));
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = scratch::dir(&format!("m32taxed-{level}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let done = tools::cc("x86_32-linux")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args([level, "-w", "-S", "-march=i486", "-mabi=sysv"])
         .arg("-o")
         .arg(dir.join("d.s"))

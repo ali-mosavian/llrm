@@ -3,10 +3,10 @@
 //! `movzx` for size (MA1). Needs the Open Watcom tree (tools/ow-fetch.sh) and
 //! the m16 clang (`LLRM_CLANG_M16`).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-use std::path::Path;
 
 const SOURCE: &str = "unsigned mask(unsigned a, unsigned b) { return (a + b) & 255; }\n";
 
@@ -20,9 +20,7 @@ fn asm(
         return None;
     }
     let m16 = tools::require("LLRM_CLANG_M16")?;
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("maskand-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("maskand-{tag}"));
     std::fs::write(dir.join("d.c"), source).unwrap();
     let run = tools::cc(target)
         .env("LLRM_CLANG_M16", &m16)

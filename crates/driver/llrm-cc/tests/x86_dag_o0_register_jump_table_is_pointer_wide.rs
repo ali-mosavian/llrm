@@ -2,12 +2,13 @@
 //! `jmp eax`. That was `Unmapped("JMP32r")`; once mapped, the table was written
 //! as offsets from itself (64-bit PIC form) and the jump went to garbage.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
 fn listing(target: &str) -> String {
-    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("jt-{target}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("jt-{target}"));
     let c = dir.join("c.c");
     std::fs::write(
         &c,

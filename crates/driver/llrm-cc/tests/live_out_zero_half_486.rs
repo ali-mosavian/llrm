@@ -5,10 +5,11 @@
 //! one `mul`. Needs the Open Watcom tree (tools/ow-fetch.sh) and the m16 clang
 //! (`LLRM_CLANG_M16`).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-use std::path::Path;
 use std::process::Command;
 
 const SOURCE: &str = "typedef unsigned long long u64; typedef unsigned u32;\nextern u64 gv;\nu64 h(u64 mb, u32 d, u32 e, int c)\n{\n    u64 m = mb & 0x1FFFFF;\n    u64 r = (u64)d * m;\n    if (c) { gv = m; r ^= (u64)e * m; }\n    return r;\n}\n";
@@ -19,9 +20,7 @@ fn a_product_with_a_zero_extended_value_from_another_block_is_one_mul() {
         return;
     }
     let Some(m16) = tools::require("LLRM_CLANG_M16") else { return };
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("liveout-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("liveout");
     std::fs::write(dir.join("h.c"), SOURCE).unwrap();
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CLANG_M16", &m16)
