@@ -311,6 +311,13 @@ pub fn constrained(
             let mut added: IndexMap<(u32, RegId), Held> = IndexMap::default();
             let mut ordered = wanted;
             ordered.sort_by_key(|got| got.value);
+            // The registers this instruction writes a result to.
+            let gives_back: Vec<RegId> = ordered
+                .iter()
+                .filter(|got| got.places.iter().any(|(side, _)| *side == "dest"))
+                .map(|got| regs.root(got.register))
+                .chain(given.values().map(|register| regs.root(*register)))
+                .collect();
             for Wanted { value, register, places } in ordered {
                 let held = Held { value: fresh, width: _declared(&widths, &one, value), offset: 0 };
                 let read_only = places.iter().all(|(side, _)| *side == "source");
@@ -326,7 +333,7 @@ pub fn constrained(
                 }
                 if read_only && !pinned.contains_key(&value) {
                     let facts = facts.get_or_init(|| LiveAfterFacts::of(body));
-                    if live_after(facts, block, index, &insns, &before, &pins, &pinned, regs, value, register) {
+                    if live_after(facts, block, index, &insns, &before, &pins, &pinned, regs, &gives_back, value, register) {
                         // DEVIATE FC-LIVE-AFTER x87-cordic-2 2026-12-31: the
                         // pin copies the value into the register and the read
                         // after it keeps the original; here the value takes
@@ -497,9 +504,10 @@ impl LiveAfterFacts {
 
 /// Whether the instruction at `index` of `block`, which requires `value` in
 /// `register` and names it nowhere, may have the value itself pinned there
-/// with the rest of the block reading a copy: the value is made once, by a
-/// copy in this block, nothing between that copy and the instruction reads it
-/// or touches the register, and only this block reads it again after.
+/// with the rest of the block reading a copy: the instruction delivers that
+/// register too, the value is made once, by a copy in this block, nothing
+/// between that copy and the instruction reads it or touches the register,
+/// and only this block reads it again after.
 #[allow(clippy::too_many_arguments)]
 fn live_after(
     facts: &LiveAfterFacts,
@@ -510,6 +518,7 @@ fn live_after(
     pins: &IndexMap<u32, RegId>,
     pinned: &IndexMap<u32, RegId>,
     regs: Regs,
+    gives_back: &[RegId],
     value: u32,
     register: RegId,
 ) -> bool {
@@ -524,6 +533,11 @@ fn live_after(
         return false;
     }
     let root = regs.root(register);
+    // The instruction gives the register back (`div`'s EAX in and out): the
+    // value can sit in it up to there and the result take it on.
+    if !gives_back.contains(&root) {
+        return false;
+    }
     let touches = |other: &Arc<Insn>| {
         other.uses.contains(&value)
             || other.requires.iter().chain(&other.delivers).any(|(held, at)| held.value != value && regs.root(*at) == root)
@@ -1227,14 +1241,15 @@ mod tests {
         pairs.iter().copied().collect()
     }
 
-    /// `v2 := mov v1; v3 := shl v4, v2 (v2 in CX); v5 := add v3, v2`, the
-    /// count read again after the shift.
+    /// `v2 := mov v1; v3 := shl v4, v2 (v2 in CX, the result back in CX);
+    /// v5 := add v3, v2`, the count read again after the shift.
     fn _count_read_again(between: Option<Insn>) -> LirBody {
         let count = Held { value: 2, width: 2, offset: 0 };
         let mut insns = vec![_insn(semantics(Operation::Move, "mov", vec![held(2, 2)], vec![held(1, 2)]), &[2], &[1], 0)];
         insns.extend(between);
         let mut shift = _insn(semantics(Operation::Binary, "shl", vec![held(3, 2)], vec![held(4, 2), held(2, 2)]), &[3], &[4, 2], 8);
         shift.requires = vec![(count, RegId::CX)];
+        shift.delivers = vec![(Held { value: 3, width: 2, offset: 0 }, RegId::CX)];
         insns.push(shift);
         insns.push(_insn(semantics(Operation::Binary, "add", vec![held(5, 2)], vec![held(3, 2), held(2, 2)]), &[5], &[3, 2], 16));
         _body(insns)
