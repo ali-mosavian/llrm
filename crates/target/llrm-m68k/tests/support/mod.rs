@@ -67,6 +67,11 @@ pub fn oracle_root() -> Option<String> {
     }
 }
 
+/// A file of the crate's own runtime (`runtime/`).
+pub fn runtime(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime").join(name)
+}
+
 /// A path no other call in this process has been given. Naming it by the IR's
 /// length gave two tests whose programs had the same length one file, and each
 /// ran the other's. The file at it is deleted when the value is dropped, a

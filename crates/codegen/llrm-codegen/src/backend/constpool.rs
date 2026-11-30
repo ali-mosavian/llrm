@@ -62,6 +62,7 @@
 //! # See also
 //! GCC `force_const_mem`; [`crate::backend`]
 
+use crate::backend::masm::{self, Datum};
 use crate::model::ir::{Addr, Mem, Space};
 use crate::support::hash::IndexMap;
 
@@ -216,6 +217,34 @@ pub fn gap_filled<'a>(
 /// a jump table.
 pub fn is_pool(name: &str) -> bool {
     name.starts_with("$K") || name.starts_with("$J")
+}
+
+/// Constant `name` of `bytes` as `.data` lays it down. Every entry is aligned
+/// to its size, as the pin's `emitConstantPool` aligns each to its type
+/// (<https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/AsmPrinter/AsmPrinter.cpp#L3383>):
+/// a 486 takes 3 clocks more for a dword or double off its boundary (Intel486
+/// data sheet 240440-002, section 10.1 and Table 2.1), and a 16-byte one is an
+/// SSE operand, which must be aligned. An entry on its boundary still states
+/// it: an offset is an address only where the segment starts as aligned. At
+/// -Os it states it only where that is free (`dataorder::laid_down`): raising
+/// the segment would cost the linked image the bytes before it.
+pub fn entry(
+    name: String,
+    bytes: Vec<u8>,
+    size: bool,
+) -> crate::backend::dataorder::Item {
+    let to = match bytes.len() {
+        16.. => 16,
+        8..16 => 8,
+        4..8 => 4,
+        2..4 => 2,
+        _ => 1,
+    };
+    let mut datums = vec![Datum::Label(masm::Label { name }), Datum::Bytes(bytes)];
+    if to > 1 && !size {
+        datums.insert(0, Datum::Align(masm::Align { to }));
+    }
+    crate::backend::dataorder::Item { datums, comdat: None, zeros: false, if_free: to }
 }
 
 /// The x87 instruction that loads `value` with no memory operand, and whether
