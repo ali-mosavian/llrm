@@ -3,14 +3,16 @@
 //! `TCRETURN*`: the first register the jump does not read). It was `sub rsp, 8`
 //! / `add rsp, 8` whenever any exit was a `jmp` (+6 B per frame:
 //! shl_long_by_one `four` -O1 +6 B, loop_fusion, sfm16_dbg, 8 sfm16_float
-//! programs). Needs `LLRM_LLC`.
+//! programs).
+
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn assembly(level: &str) -> String {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     static CALLS: AtomicUsize = AtomicUsize::new(0);
     let call = CALLS.fetch_add(1, Ordering::Relaxed);
     let dir =
@@ -18,8 +20,7 @@ fn assembly(level: &str) -> String {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let asm = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args([level, "-w", "-S", "-o"])
         .arg(&asm)
