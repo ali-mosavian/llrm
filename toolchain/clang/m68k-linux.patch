@@ -1,0 +1,159 @@
+From db3e292d64c03d9bafb37921e3b7ee81589ad68a Mon Sep 17 00:00:00 2001
+From: llrm <llrm@localhost>
+Date: Sat, 28 Nov 2026 11:45:44 +0100
+Subject: [PATCH 1/2] Linux/m68k aligns every type to 2 bytes, as gcc does
+
+---
+ clang/lib/Basic/Targets/M68k.cpp       |  4 ++++
+ clang/lib/Basic/Targets/M68k.h         |  4 ++++
+ clang/test/Sema/m68k-linux-alignment.c | 22 ++++++++++++++++++++++
+ 3 files changed, 30 insertions(+)
+ create mode 100644 clang/test/Sema/m68k-linux-alignment.c
+
+diff --git a/clang/lib/Basic/Targets/M68k.cpp b/clang/lib/Basic/Targets/M68k.cpp
+index 87da5849f..cc78eb8e9 100644
+--- a/clang/lib/Basic/Targets/M68k.cpp
++++ b/clang/lib/Basic/Targets/M68k.cpp
+@@ -47,7 +47,11 @@ M68kTargetInfo::M68kTargetInfo(const llvm::Triple &Triple,
+   if (getTriple().isOSNetBSD()) {
+     IntAlign = LongAlign = PointerAlign = 32;
+   } else {
++    // gcc's Linux/m68k ABI caps every type at 2 bytes (m68k.h: BIGGEST_ALIGNMENT
++    // is 16 bits without -malign-int), the default for aligned too.
+     IntAlign = LongAlign = PointerAlign = 16;
++    FloatAlign = LongLongAlign = DoubleAlign = LongDoubleAlign = 16;
++    SuitableAlign = DefaultAlignForAttributeAligned = 16;
+   }
+ }
+ 
+diff --git a/clang/lib/Basic/Targets/M68k.h b/clang/lib/Basic/Targets/M68k.h
+index 98add6a62..416fe0cf3 100644
+--- a/clang/lib/Basic/Targets/M68k.h
++++ b/clang/lib/Basic/Targets/M68k.h
+@@ -55,6 +55,10 @@ public:
+   std::string_view getClobbers() const override;
+   BuiltinVaListKind getBuiltinVaListKind() const override;
+   bool setCPU(StringRef Name) override;
++  // gcc gives a global or local double its 2-byte ABI alignment, not 8.
++  bool allowsLargerPreferedTypeAlignment() const override {
++    return getTriple().isOSNetBSD();
++  }
+   CallingConvCheckResult checkCallingConvention(CallingConv CC) const override;
+ 
+   std::pair<unsigned, unsigned> hardwareInterferenceSizes() const override {
+diff --git a/clang/test/Sema/m68k-linux-alignment.c b/clang/test/Sema/m68k-linux-alignment.c
+new file mode 100644
+index 000000000..09ab442af
+--- /dev/null
++++ b/clang/test/Sema/m68k-linux-alignment.c
+@@ -0,0 +1,22 @@
++// RUN: %clang_cc1 -triple m68k-unknown-linux-gnu -fsyntax-only -verify %s
++// expected-no-diagnostics
++
++// The numbers are m68k-linux-gnu-gcc 15's.
++#include <stddef.h>
++struct ll { char c; long long v; };
++struct dd { char c; double v; };
++struct ff { char c; float v; };
++struct a4 { char c; int __attribute__((aligned(4))) v; };
++struct as4 { char c; _Alignas(4) short v; };
++struct nest { char c; struct a4 in; };
++struct bare { char c; int __attribute__((aligned)) v; };
++double g;
++_Static_assert(sizeof(struct ll) == 10 && offsetof(struct ll, v) == 2, "");
++_Static_assert(sizeof(struct dd) == 10 && offsetof(struct dd, v) == 2, "");
++_Static_assert(sizeof(struct ff) == 6 && offsetof(struct ff, v) == 2 && _Alignof(_Complex float) == 2, "");
++_Static_assert(sizeof(struct a4) == 8 && offsetof(struct a4, v) == 4, "");
++_Static_assert(sizeof(struct as4) == 8 && offsetof(struct as4, v) == 4, "");
++_Static_assert(sizeof(struct nest) == 12 && offsetof(struct nest, in) == 4, "");
++_Static_assert(sizeof(struct bare) == 6 && offsetof(struct bare, v) == 2, "");
++_Static_assert(__alignof__(double) == 2 && __alignof__(long long) == 2 && __alignof__(g) == 2, "");
++_Static_assert(__BIGGEST_ALIGNMENT__ == 2 && _Alignof(max_align_t) == 2, "");
+-- 
+2.51.0
+
+
+From 2a4703efb5955495181054738caa53a3729fe193 Mon Sep 17 00:00:00 2001
+From: llrm <llrm@localhost>
+Date: Sun, 29 Nov 2026 23:59:00 +0100
+Subject: [PATCH 2/2] Linux/m68k returns small structs in registers, as gcc
+ does
+
+---
+ clang/lib/CodeGen/Targets/M68k.cpp            | 30 ++++++++++++++++++-
+ clang/test/CodeGen/m68k-linux-struct-return.c | 19 ++++++++++++
+ 2 files changed, 48 insertions(+), 1 deletion(-)
+ create mode 100644 clang/test/CodeGen/m68k-linux-struct-return.c
+
+diff --git a/clang/lib/CodeGen/Targets/M68k.cpp b/clang/lib/CodeGen/Targets/M68k.cpp
+index 120022105..aa0e80c03 100644
+--- a/clang/lib/CodeGen/Targets/M68k.cpp
++++ b/clang/lib/CodeGen/Targets/M68k.cpp
+@@ -18,10 +18,38 @@ using namespace clang::CodeGen;
+ 
+ namespace {
+ 
++// gcc's Linux/m68k returns a struct or union of 1, 2, 4 or 8 bytes in d0
++// (d0:d1), one holding a single float or double as that value (fp0 with an
++// FPU), and the rest in memory (m68k_return_in_memory, m68k_function_value).
++class M68kABIInfo : public DefaultABIInfo {
++public:
++  using DefaultABIInfo::DefaultABIInfo;
++
++  ABIArgInfo classifyReturnType(QualType RetTy) const {
++    if (getTarget().getTriple().isOSNetBSD() || !isAggregateTypeForABI(RetTy))
++      return DefaultABIInfo::classifyReturnType(RetTy);
++    uint64_t Size = getContext().getTypeSize(RetTy);
++    if (const Type *Elt = isSingleElementStruct(RetTy, getContext()))
++      if (Elt->isRealFloatingType() && getContext().getTypeSize(Elt) == Size)
++        return ABIArgInfo::getDirect(CGT.ConvertType(QualType(Elt, 0)));
++    if (Size == 8 || Size == 16 || Size == 32 || Size == 64)
++      return ABIArgInfo::getDirect(
++          llvm::IntegerType::get(getVMContext(), Size));
++    return DefaultABIInfo::classifyReturnType(RetTy);
++  }
++
++  void computeInfo(CGFunctionInfo &FI) const override {
++    if (!getCXXABI().classifyReturnType(FI))
++      FI.getReturnInfo() = classifyReturnType(FI.getReturnType());
++    for (auto &I : FI.arguments())
++      I.info = classifyArgumentType(I.type);
++  }
++};
++
+ class M68kTargetCodeGenInfo : public TargetCodeGenInfo {
+ public:
+   M68kTargetCodeGenInfo(CodeGenTypes &CGT)
+-      : TargetCodeGenInfo(std::make_unique<DefaultABIInfo>(CGT)) {}
++      : TargetCodeGenInfo(std::make_unique<M68kABIInfo>(CGT)) {}
+   void setTargetAttributes(const Decl *D, llvm::GlobalValue *GV,
+                            CodeGen::CodeGenModule &M) const override;
+ };
+diff --git a/clang/test/CodeGen/m68k-linux-struct-return.c b/clang/test/CodeGen/m68k-linux-struct-return.c
+new file mode 100644
+index 000000000..7d702f9e8
+--- /dev/null
++++ b/clang/test/CodeGen/m68k-linux-struct-return.c
+@@ -0,0 +1,19 @@
++// RUN: %clang_cc1 -triple m68k-unknown-linux-gnu -emit-llvm -o - %s | FileCheck %s
++
++// The forms are m68k-linux-gnu-gcc 15's: 1, 2, 4 and 8 bytes in d0 (d0:d1),
++// a single float or double as that value, the rest through a buffer.
++struct b1 { char c; };
++struct b3 { char c[3]; };
++struct w2 { int a, b; };
++struct d1 { double d; };
++struct w4 { int a, b, c, d; };
++// CHECK: define{{.*}} i8 @r1()
++struct b1 r1(void) { struct b1 r = {1}; return r; }
++// CHECK: define{{.*}} void @r3(ptr {{.*}}sret
++struct b3 r3(void) { struct b3 r = {{1}}; return r; }
++// CHECK: define{{.*}} i64 @r8()
++struct w2 r8(void) { struct w2 r = {1, 2}; return r; }
++// CHECK: define{{.*}} double @rd()
++struct d1 rd(void) { struct d1 r = {1}; return r; }
++// CHECK: define{{.*}} void @r16(ptr {{.*}}sret
++struct w4 r16(void) { struct w4 r = {1}; return r; }
+-- 
+2.51.0
+
