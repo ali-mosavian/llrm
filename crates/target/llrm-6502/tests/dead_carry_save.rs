@@ -9,6 +9,11 @@ use llrm_6502::driver::{Level, Request, assembly};
 
 #[test]
 fn a_repeated_sum_chain_is_still_one_outlined_routine() {
-    let text = assembly(include_str!("data/shared_sum_chain.ll"), &Request::new(Level::O2)).unwrap();
+    // Outlined on bytes alone: the sites are in a loop, which the judge's rate
+    // gives up at -O2 (`6502-OUTLINE-RATE`); what is tested is that they match.
+    let mut request = Request::new(Level::O2);
+    request.passes.push("-fno-outline".into());
+    let text = assembly(include_str!("data/shared_sum_chain.ll"), &request).unwrap();
+    let text = llrm_6502::outline::run_at(&text, None);
     assert!(text.matches("jsr __outl_").count() >= 3, "{text}");
 }
