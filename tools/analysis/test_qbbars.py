@@ -249,6 +249,15 @@ def test_a_linked_image_that_disagrees_in_sign_with_the_object_sum_is_unresolved
     assert 'UNRESOLVED: a linked image is missing for gcc, clang' in ns3['linked_lines'](res, {'ours': 1})[1]
 
 
+def test_the_headers_say_which_best_they_compare_to():
+    """`ours vs best: objects -38552, linked -38336` read as the per-module best but was ours against the lower of the bars' totals (gcc): -30939 against the per-module best. Each line now names its comparison."""
+    ns3 = under_test()
+    res = [('a.c', {'ours': 110, 'ours_whole': 110, 'gcc': 100, 'gcc_whole': 100, 'clang': 120, 'clang_whole': 120}), ('b.c', {'ours': 100, 'ours_whole': 100, 'gcc': 150, 'gcc_whole': 150, 'clang': 90, 'clang_whole': 90})]
+    assert 'best = per-module min(' in ns3['report'](res)[0]
+    line = ns3['linked_lines'](res, {'ours': 1100, 'gcc': 1000, 'clang': 1050})[1]
+    assert line.startswith('ours vs the lower total (not the per-module best): objects ') and 'ours vs best:' not in line
+
+
 def test_the_clock_binary_must_link_the_modules_the_bytes_compile():
     """m32-b, 11-30: bytes came from build/hostperf/basic and clocks from a binary linked by another line; neither read the other's set."""
     coverage = under_test()['coverage']
@@ -297,3 +306,24 @@ def test_a_missing_linked_image_fails_the_run_instead_of_reading_zero_bytes(tmp_
                QB_LINKED_IMAGES=f'ours={tmp_path}/none,gcc={tmp_path}/none,clang={tmp_path}/none')
     done = subprocess.run(['python3', os.path.join(os.path.dirname(__file__), 'qbbars.py'), 'm64', 'Os', str(dist)], capture_output=True, text=True, env=env, cwd=tree)
     assert done.returncode != 0 and 'no linked image for' in done.stderr, (done.stdout, done.stderr)
+
+
+def test_a_trial_cost_over_the_bar_prints_fail_in_the_table_header():
+    """COMBINER-OS-TRIAL's bar (comp.c and the aggregate each <= +1.0% compile cost) was enforced by no tier: a synthetic +1.5% on comp.c must say FAIL in the header and in the cost line."""
+    qb = under_test()
+    times = {'src/core/comp/comp.c': ([101.5, 101.6, 101.4], [100.0, 100.1, 99.9]), 'src/other.c': ([100.0], [100.0])}
+    lines, failed = qb['trial_cost'](times, 4.0)
+    assert failed and 'FAIL' in lines[0] and 'comp.c +1.5%' in lines[0] and 'spread' in lines[0] and 'load 4' in lines[0], lines
+    head = qb['report']([('a.c', {'ours': 1, 'ours_whole': 1, 'gcc': 1, 'gcc_whole': 1, 'clang': 1, 'clang_whole': 1})], note='trial cost FAIL')[0]
+    assert head.endswith('trial cost FAIL'), head
+
+
+def test_a_trial_cost_inside_the_bar_passes_only_unloaded_and_an_unmeasured_one_is_not_a_pass():
+    qb = under_test()
+    times = {'src/core/comp/comp.c': ([100.5, 100.4, 100.6], [100.0, 100.0, 100.0]), 'b.c': ([100.0], [100.0])}
+    lines, failed = qb['trial_cost'](times, 4.0)
+    assert not failed and 'PASS' in lines[0], lines
+    lines, failed = qb['trial_cost'](times, 45.0)
+    assert not failed and 'PASS' not in lines[0] and 'NO VERDICT (load 45 > 30)' in lines[0], "a single loaded run is no pass"
+    lines, failed = qb['trial_cost'](None)
+    assert 'not measured' in lines[0] and 'PASS' not in lines[0], "a dist whose llc has no switch ran both sides the same: a vacuous pass"
