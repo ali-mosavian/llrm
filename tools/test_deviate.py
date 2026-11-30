@@ -38,8 +38,8 @@ def test_an_exit_in_the_past_is_a_problem_and_today_is_not():
     assert problems(one("// DEVIATE REC-2 m32 2026-11-30 x\n")) == []
 
 
-def test_an_owner_nobody_on_the_bus_has_is_a_problem():
-    assert problems(one("// DEVIATE ZEXT-AND x86-m32-b 2026-12-20 x\n")) == ["owner x86-m32-b is not on the bus (tools/owners.txt)"]
+def test_an_owner_that_is_no_target_or_role_is_a_problem():
+    assert problems(one("// DEVIATE ZEXT-AND x86-m32-b 2026-12-20 x\n")) == ["owner x86-m32-b is not a target or role in tools/deviate_owners.txt"]
 
 
 def test_a_cost_with_no_row_is_refused_and_with_a_row_is_not():
@@ -77,6 +77,24 @@ def test_a_new_deviation_with_a_problem_fails_and_a_baselined_one_only_shrinks()
     new, stale = deviate.check(found, TODAY, OWNERS, set(), {"OLD-1", "OLD-2"})
     assert [line.split(" | ")[0] for line in new] == ["NEW-1"]
     assert stale == ["OLD-2"], "a clean id stays in the baseline otherwise, and the baseline never shrinks"
+
+
+def test_an_id_declared_twice_with_other_owners_is_a_clash(tmp_path, monkeypatch):
+    """SC1 named two deviations (6502 halves, wasm stack coloring): ids are unique across the tree, so a second declaration with another owner or exit fails."""
+    (tmp_path / "a.rs").write_text("// DEVIATE SC1 m68k 2026-12-20 x\n")
+    (tmp_path / "b.rs").write_text("// DEVIATE SC1 wasm 2026-12-21 y\n")
+    (tmp_path / "c.rs").write_text("// DEVIATE SC2 m68k 2026-12-20 x\n")
+    (tmp_path / "d.rs").write_text("// DEVIATE SC2 m68k 2026-12-20 same record repeated\n")
+    monkeypatch.setattr(deviate, "ROOT", tmp_path)
+    found = deviate.declarations(["a.rs", "b.rs", "c.rs", "d.rs"])
+    assert found["SC1"].clash == "b.rs:1" and found["SC2"].clash == ""
+    assert problems(found["SC1"]) == ["the id is also declared at b.rs:1 with another owner or exit: rename one"] and problems(found["SC2"]) == []
+
+
+def test_the_registry_names_targets_and_roles_never_sessions():
+    names = deviate.owners()
+    assert {"m68k", "x86-m32", "anyisa"} <= names
+    assert not {n for n in names if n.startswith(("w", "llrm-")) and n[1:].isdigit() or n.startswith("llrm-")}, "a session id rots; a target or role does not"
 
 
 def test_the_tree_has_no_new_deviation_without_an_owner_and_an_exit():

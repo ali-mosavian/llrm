@@ -24,7 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "tools/deviate_baseline.txt"
-OWNERS = ROOT / "tools/owners.txt"
+OWNERS = ROOT / "tools/deviate_owners.txt"  # targets and roles, not sessions
 SCAN = ("crates", "tools", "docs/working")
 SKIP_TEXT = ("_tests.rs", "/tests/", "/test_", "deviate.py", "deviate_baseline.txt", "-rows.md", "_rows.md", "rows.md")
 ID = r"(?=[A-Za-z0-9-]*[0-9-])[A-Z][A-Z0-9]*(?:-[A-Za-z0-9]+)*[a-z]?|[0-9]+"  # an id has a digit or a hyphen: `DEVIATE FROM` is prose
@@ -43,19 +43,22 @@ class Deviation:
     owner: str = ""
     exit: str = ""
     cost: str = ""
+    clash: str = ""  # where the same id is declared with another owner or exit: ids are unique across the tree
 
     def problems(self, today: datetime.date, owners: set[str], rows: set[str]) -> list[str]:
         found = []
         if not self.owner:
             found.append("no owner")
         elif self.owner not in owners:
-            found.append(f"owner {self.owner} is not on the bus (tools/owners.txt)")
+            found.append(f"owner {self.owner} is not a target or role in tools/deviate_owners.txt")
         if not self.exit:
             found.append("no exit")
         elif datetime.date.fromisoformat(self.exit) < today:
             found.append(f"exit {self.exit} has passed")
         if self.cost and self.id not in rows:
             found.append("a measured cost with no row")
+        if self.clash:
+            found.append(f"the id is also declared at {self.clash} with another owner or exit: rename one")
         return found
 
 
@@ -106,6 +109,7 @@ def declarations(paths: list[str] | None = None) -> dict[str, Deviation]:
     is no record). A cost stated in any declaration of the id belongs to the record."""
     best: dict[str, Deviation] = {}
     cost: dict[str, str] = {}
+    declared: dict[str, list[Deviation]] = {}
     for path in paths if paths is not None else files():
         try:
             text = (ROOT / path).read_text(errors="replace")
@@ -114,11 +118,21 @@ def declarations(paths: list[str] | None = None) -> dict[str, Deviation]:
         for one in read(text, path):
             if one.cost:
                 cost.setdefault(one.id, one.cost)
+            if one.owner or one.exit:
+                declared.setdefault(one.id, []).append(one)
             have = best.get(one.id)
             if have is None or (bool(one.owner) + bool(one.exit)) > (bool(have.owner) + bool(have.exit)):
                 best[one.id] = one
     for ident, text in cost.items():
         best[ident].cost = text
+    for ident, sites in declared.items():
+        chosen = best[ident]
+        for one in sites:  # a field one site lacks is read from another site of the same id
+            chosen.owner = chosen.owner or one.owner
+            chosen.exit = chosen.exit or one.exit
+        other = next((one for one in sites if (one.owner and chosen.owner and one.owner != chosen.owner) or (one.exit and chosen.exit and one.exit != chosen.exit)), None)
+        if other:
+            best[ident].clash = other.where
     return best
 
 
