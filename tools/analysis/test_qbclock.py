@@ -135,3 +135,18 @@ def test_a_read_only_tree_is_copied_writable(tmp_path):
     finally:
         for folder in (src, src / "sub"):
             folder.chmod(0o755)
+
+
+def test_a_read_only_leftover_copy_is_replaced_by_the_next_run(tmp_path):
+    """The rerun after the PermissionError: the first run's copy was 0555, `rmtree(ignore_errors)` left it, and the new copy landed on top of the old one."""
+    import qbclock
+
+    src, out = tmp_path / "src", tmp_path / "out"
+    src.mkdir()
+    (src / "a.c").write_text("new")
+    (out / "old").mkdir(parents=True)
+    (out / "old/stale.o").write_text("stale")
+    for folder in (out / "old", out):
+        folder.chmod(0o555)
+    qbclock.copy_tree(str(src), str(out))
+    assert sorted(p.name for p in out.iterdir()) == ["a.c"] and (out / "a.c").read_text() == "new"

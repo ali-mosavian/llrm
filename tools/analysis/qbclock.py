@@ -101,11 +101,17 @@ TARGETS = {"m64": "x86_64-linux", "m32": "x86_32-linux", "arm64": "arm64-glibc"}
 def copy_tree(src, out):
     """A writable copy of `src` at `out`: the QB tree may be read-only (a handoff or checked-out one), and the build writes make.log and the objects into its copy. copytree kept the
     modes: make.log was refused (PermissionError) on a 0555 tree and no linked image was built."""
+    make_writable(out)  # a leftover copy of an earlier run is as read-only as its source was
     shutil.rmtree(out, ignore_errors=True)
     shutil.copytree(src, out, copy_function=shutil.copyfile)
-    for root, dirs, files in os.walk(out):
+    make_writable(out)
+
+
+def make_writable(path):
+    for root, dirs, files in os.walk(path):
         for name in [root, *(os.path.join(root, one) for one in dirs + files)]:
-            os.chmod(name, os.stat(name).st_mode | 0o200 | (0o100 if os.path.isdir(name) else 0))
+            if not os.path.islink(name):
+                os.chmod(name, os.stat(name).st_mode | 0o200 | (0o100 if os.path.isdir(name) else 0))
 
 
 def build(arch, level, variant, dist, src, out):
