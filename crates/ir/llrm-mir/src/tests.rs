@@ -216,14 +216,16 @@ fn an_x86_fp80_decimal_is_rounded_at_64_bits_not_through_a_double() {
 /// double's hex (`x86_fp80 0x41E0000000000000`), which the pin's reader
 /// refuses ("floating point constant does not have type 'x86_fp80'"): every
 /// pin-llc-on-our-IR run skipped pfpu. Its decimal form read back as a
-/// different value (0.1). LLVM writes every x86_fp80 as `0xK` and 20 digits.
+/// different value (0.1). The pin writes `%e` when it reads back as the same
+/// x86_fp80, else `0xK` and 20 digits (`combine_fp` expected `1.250000e-01`).
 #[test]
 fn an_x86_fp80_held_as_a_double_prints_as_the_pins_0xk_form() {
     for (held, printed) in [
         ("0x41E0000000000000", "0xK401E8000000000000000"),
         ("0x3FB999999999999A", "0xK3FFBCCCCCCCCCCCCD000"),
-        ("0x3FF0000000000000", "0xK3FFF8000000000000000"),
-        ("0xC000000000000000", "0xKC0008000000000000000"),
+        ("1.0", "1.000000e+00"),
+        ("-2.0", "-2.000000e+00"),
+        ("0.125", "1.250000e-01"),
     ] {
         let text = round(&format!("@a = global x86_fp80 {held}\n"));
         assert!(text.contains(&format!("x86_fp80 {printed}")), "{held} printed as {text}");
