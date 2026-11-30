@@ -1334,6 +1334,18 @@ def landing_scanner_failures(
     return new_scanner_failures(files, on_merged, on_head, only=None if tests else scanners_for(files))
 
 
+def new_package_scan_failures(on_merged=None, on_head=None, root: Path = ROOT) -> set[str]:
+    """The source scans of tools/gate/tiers.toml `[[scan]]` that live in a crate's tests/ and are red on the merged tree but not on the head: no NEW reds, nobody blamed for one the tip has."""
+    smoke = parity_smoke_module()
+    scans = smoke.package_scans(root)
+    failed = (on_merged or (lambda found: smoke.package_scan_failures(found, root)))(scans)
+    if not failed:
+        return set()
+    print(f"package scans: {len(scans)} run, {len(failed)} red: {' '.join(sorted(failed))[:300]}")
+    head = (on_head or (lambda found: head_failures(git("rev-parse", BASE).strip(), lambda: smoke.package_scan_failures(found, base_tree()), cache=HEAD_FAILURES / "package-scans" / hashlib.sha1(repr(found).encode()).hexdigest()[:10])))(scans)
+    return failed - head
+
+
 def new_scanner_failures(
     files: list[str],
     on_merged=None,
@@ -1342,11 +1354,15 @@ def new_scanner_failures(
     seen: Path | None = None,
     now=time.time,
     root: Path = ROOT,
+    on_package=None,
+    on_package_head=None,
 ) -> set[str]:
     """The failing `integration <target>::<test>` of the root scanners (tests that read sources and docs, SCANNERS) and of a test file the batch changes, on the merged tree, that the head
     passes. #3899 landed with `tests/selectiondag_registry.rs` red (SD403 had no row): the layer ran lib tests only, and the target was in no map. `on_merged(targets)` and
     `on_head(targets)` -> the failing names."""
     smoke = parity_smoke_module()
+    # the crates' own source scans: run for real (no injected root run) or when a test injects them
+    packages = new_package_scan_failures(on_package, on_package_head, root) if on_merged is None or on_package is not None else set()
     own = own_test_targets(files, ROOT)
     targets = sorted((set(only) if only else set(smoke.SCANNERS) | own) - set(smoke.NIGHTLY_ONLY))
     failed = (on_merged or smoke.integration_failures)(targets)
@@ -1356,11 +1372,11 @@ def new_scanner_failures(
     skipped = {name for name in failed if never_excused(name)}
     failed -= skipped
     if not failed:
-        return skipped
+        return skipped | packages
     head = (on_head or _scanners_failing_on_head)(targets)
     # a red the head has is excused for the PR, but named every cycle with its age; one older than HEAD_RED_HOURS (and it has no xfail row, or it would not be here) refuses
     stale = excused_head_failures(failed & head, seen or Path(os.environ.get("LAND_TMP", "/tmp")) / "head-failure-seen.json", now())
-    return (failed - head) | stale | skipped
+    return (failed - head) | stale | skipped | packages
 
 
 HEAD_RED_HOURS = float(os.environ.get("HEAD_RED_HOURS") or 2)  # runner.env / the runner's environment: a red head older than this refuses every batch
