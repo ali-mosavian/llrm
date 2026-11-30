@@ -131,11 +131,13 @@ pub struct Target {
     /// only as a module flag it may leave out.
     #[serde(default)]
     pub llc_reloc: bool,
-    /// DEVIATE UNROLL-O1 (owner x86-m32, exit 2026-11-27): `-funroll-loops` is
+    /// DEVIATE UNROLL-O1 (owner x86-m32, exit 2026-12-21): `-funroll-loops` is
     /// the default at `-O1`. clang's `UnrollLoops` is off there, so it marks
     /// every loop `llvm.loop.unroll.disable` (CGLoopInfo.cpp#L820) and the
     /// pin's -O1 never unrolls; gcc does (x_life O1: 64k taken `jne` against
-    /// gcc's 16k).
+    /// gcc's 16k). Measured 2026-11-30, m32 -O1, 30 bench cells: ours is -4.1%
+    /// clocks geomean against `-fno-unroll-loops` (8 cells faster, 1 slower:
+    /// nbody_fixed +0.5%; matmul -38%, crc -27%), +4396 B.
     #[serde(default)]
     pub unroll_at_o1: bool,
     /// DEVIATE DIRECT-EXTERN-PIE (owner w11, review 2027-01-31): clang's
@@ -153,11 +155,13 @@ pub struct Target {
     /// so clang's IR keeps a latch branch on a compare tested one block up.
     #[serde(default)]
     pub thread_jumps_at_o1: bool,
-    /// DEVIATE SPEED-O1 (owner x86-m32-b, exit 2026-11-24; user ruling
+    /// DEVIATE SPEED-O1 (owner x86-m32, exit 2026-12-21; user ruling
     /// 2026-11-14: -O1 to -O3 match the best compiler by clocks):
     /// `-fllrm-speed-rate` is the default at `-O1`, so the target's byte
     /// price at speed counts there as at -O2. The pin's -O1 gates every
-    /// metric alone.
+    /// metric alone. Measured 2026-11-30, m32 -O1, 30 bench cells: ours is
+    /// -5.4% clocks geomean against `-fno-llrm-speed-rate` (15 cells faster, 3
+    /// slower: fib +3.2%; matmul -39%, quicksort -11%), +4714 B; QB +30217 B.
     #[serde(default)]
     pub speed_rate_at_o1: bool,
     /// DEVIATE PRE-O1 (owner x86-m16, exit 2026-12-31; user ruling
@@ -171,12 +175,13 @@ pub struct Target {
     /// -37%, recfloat -14%, lru -9%).
     #[serde(default)]
     pub pre_at_o1: bool,
-    /// DEVIATE REC-O1 (owner x86-m32-b, exit 2026-11-24):
+    /// DEVIATE REC-O1 (owner x86-m32, exit 2026-12-21):
     /// `-fno-inline-recursive` is the default at `-O1`. gcc's recursive
     /// inlining is `-finline-small-functions` (-O2 and up), and neither bar
     /// compiler makes copies of a recursion at -O1; SPEED-O1 turned them on
     /// as a side effect (bintree -O1 995 B against 292 B, no counted clock
-    /// gained).
+    /// gained). Measured 2026-11-30: without it bintree is 1433 B against
+    /// 557, fib 708 B against 199 (the pin's clang -O1 makes none: 199 B).
     #[serde(default)]
     pub no_recursion_at_o1: bool,
     /// `-fwhole-program` is the default where the driver links one C source
