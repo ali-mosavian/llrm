@@ -1,6 +1,6 @@
 //! The five Borland memory models through clang and llrm-llc: code is near or
 //! far (`proc near`/`retf`), and a data pointer is near (`[bx]`) or far
-//! (`es:[bx]`). Needs the i8086 clang (`LLRM_CLANG_M16`).
+//! (`es:[bx..]`). Needs the i8086 clang (`LLRM_CLANG_M16`).
 
 #[path = "common/env_fault.rs"]
 mod env_fault;
@@ -28,7 +28,9 @@ fn listing(model: &str) -> String {
 }
 
 /// `-mcmodel=` once stopped at the driver ("unsupported argument") and every
-/// model compiled as medium.
+/// model compiled as medium. A far access is read as `es:[bx` whatever it adds:
+/// the loop in `sum` indexes `es:[bx+si]` since strength reduction, and the
+/// test, which read `es:[bx]` whole, failed on compact.
 #[test]
 fn each_model_picks_the_distance_of_its_code_and_its_data() {
     if std::env::var_os("LLRM_CLANG_M16").is_none() {
@@ -45,7 +47,7 @@ fn each_model_picks_the_distance_of_its_code_and_its_data() {
         let text = listing(model);
         assert_eq!(text.contains("proc far"), far_code, "{model} code:\n{text}");
         assert_eq!(text.contains("retf"), far_code, "{model} return:\n{text}");
-        assert_eq!(text.contains("es:[bx]"), far_data, "{model} data:\n{text}");
+        assert_eq!(text.contains("es:[bx"), far_data, "{model} data:\n{text}");
     }
 }
 
