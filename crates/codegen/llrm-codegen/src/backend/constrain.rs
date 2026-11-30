@@ -2109,12 +2109,13 @@ impl crate::model::passes::LIRTransform for FixedCopies {
 
 /// `InstrEmitter.cpp`'s `MinRCSize` copies for cold reads: a read outside a
 /// value's deepest loop that would leave it fewer than four registers reads a
-/// copy of its own. DEVIATE CR-1: the pin makes them at selection; here they
+/// copy of its own. DEVIATE CR-1 greedy-anyisa 2026-12-14: the pin makes them at selection; here they
 /// wait for the coalescer, whose joins make most of them (m16 `Dot%`: joining
 /// a counter with its start, read once as an index, left the counter in si
 /// and spilled both array offsets). `machined` keeps the cheaper of the
-/// function with and without them. Exit: greedy's `tryInstructionSplit`
-/// (`regionsplit.rs`) splits such a range around its narrow reads.
+/// function with and without them. Exit: closes when greedy's
+/// `tryInstructionSplit` (`regionsplit.rs`) is translated and the cold
+/// narrow-read counter is unchanged on the 230-EXE Os gate.
 pub struct ColdReadCopies {
     pub classes: std::rc::Rc<RegisterClasses>,
     pub segments: crate::backend::target::Segments,
