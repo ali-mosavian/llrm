@@ -9,7 +9,6 @@
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 #[path = "common/code_bytes.rs"]
 mod code_bytes;
