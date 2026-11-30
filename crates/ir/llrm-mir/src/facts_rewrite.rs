@@ -681,10 +681,6 @@ mod tests {
             // inbounds` it builds those flags itself; it rewrites no flag of an
             // existing instruction.
             "gepbyteindex.rs",
-            // `zeromerge` makes one `inbounds` GEP per member of the new
-            // `alloca` it builds (llrm only); it reads no flag off an
-            // existing instruction.
-            "zeromerge.rs",
             // `narrowiv` gives the narrow increment `nuw` (zext) or `nsw`
             // (sext) when the counter's range and the step fit the narrow
             // width, so it cannot wrap there. It reads no flag off an existing

@@ -677,12 +677,14 @@ pub struct Tuning {
     /// (QuickrBasic `pixmem.c` `blend` in `pm_box`'s pixel loop: `q45d25` +62%
     /// clocks). None: the bound holds there too.
     pub inline_size_hot_growth_percent: Option<i64>,
-    /// DEVIATE MEMSET-GAP (owner llrm-target-x86-m16-b, exit 2026-11-27): at
+    /// DEVIATE MEMSET-GAP (owner llrm-target-x86-m64-b, exit 2026-11-27): at
     /// size, `MemCpyOpt` joins two memsets of one byte whose gap later stores
     /// of another value overwrite whole, into one memset placed before the
     /// first of them. SROA splits a zeroed aggregate's memset where a field is
     /// then set, and each piece is a `rep stos` of its own (QB `forloop`: two
     /// of 73 and 23 bytes; gcc clears the 104 once and stores the fields).
+    /// Measured 2026-12-01 over the 126 QuickrBasic modules at -Os: m32 -149 B,
+    /// m64 -302 B.
     /// false: the pin's ranges, which end at a store of another value.
     pub memset_gap_merge_at_size: bool,
     /// An -Os caller's SZ2 trial also inlines the sites its splice brings,

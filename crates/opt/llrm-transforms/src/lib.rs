@@ -508,7 +508,6 @@ pub mod widenreturns;
 #[cfg(test)]
 mod widenreturns_tests;
 pub mod window;
-pub mod zeromerge;
 // Not ported, meaning nothing where a value is whole: `wholephis` and
 // `wholestores` joined word halves of the old MIR's split values (called
 // from `algebraic`).
