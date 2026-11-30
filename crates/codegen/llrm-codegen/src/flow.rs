@@ -820,9 +820,10 @@ mod tests {
         }
     }
 
-    /// x86-16 makes the fixed-register copies after the coalescer and before the
-    /// scheduler (DEVIATE FC-AFTER-COALESCE): before it, `far_move`'s frame was
-    /// 4 B larger (m16 Os, +16 B in 21 BASIC EXEs). One box, not two or three.
+    /// x86-16 makes the fixed-register copies after the coalescer and before
+    /// the scheduler (DEVIATE FC-AFTER-COALESCE): before it, `far_move`'s
+    /// frame was 4 B larger (m16 Os, +16 B in 21 BASIC EXEs). One box, not
+    /// two or three.
     #[test]
     fn test_x86_16_makes_its_fixed_copies_after_the_coalescer_once() {
         let names: Vec<&'static str> =

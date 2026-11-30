@@ -333,7 +333,19 @@ pub fn constrained(
                 }
                 if read_only && !pinned.contains_key(&value) {
                     let facts = facts.get_or_init(|| LiveAfterFacts::of(body));
-                    if live_after(facts, block, index, &insns, &before, &pins, &pinned, regs, &gives_back, value, register) {
+                    if live_after(
+                        facts,
+                        block,
+                        index,
+                        &insns,
+                        &before,
+                        &pins,
+                        &pinned,
+                        regs,
+                        &gives_back,
+                        value,
+                        register,
+                    ) {
                         // DEVIATE FC-LIVE-AFTER x87 2026-12-31: the
                         // pin copies the value into the register and the read
                         // after it keeps the original; here the value takes
@@ -541,17 +553,18 @@ fn live_after(
     }
     let touches = |other: &Arc<Insn>| {
         other.uses.contains(&value)
-            || other.requires.iter().chain(&other.delivers).any(|(held, at)| held.value != value && regs.root(*at) == root)
+            || other
+                .requires
+                .iter()
+                .chain(&other.delivers)
+                .any(|(held, at)| held.value != value && regs.root(*at) == root)
             || other.clobbers.iter().chain(&other.clobbers_high).any(|at| regs.root(*at) == root)
             || other.defines.iter().any(|defined| {
                 pins.get(defined).or_else(|| pinned.get(defined)).is_some_and(|at| regs.root(*at) == root)
             })
     };
     !made[copy + 1..].iter().chain(before).any(touches)
-        && !block.insns[index]
-            .requires
-            .iter()
-            .any(|(held, at)| held.value != value && regs.root(*at) == root)
+        && !block.insns[index].requires.iter().any(|(held, at)| held.value != value && regs.root(*at) == root)
 }
 
 /// Whether `one` redefines `value` or its copy `kept` in `root`, or puts
@@ -1246,13 +1259,24 @@ mod tests {
     /// v5 := add v3, v2`, the count read again after the shift.
     fn _count_read_again(between: Option<Insn>) -> LirBody {
         let count = Held { value: 2, width: 2, offset: 0 };
-        let mut insns = vec![_insn(semantics(Operation::Move, "mov", vec![held(2, 2)], vec![held(1, 2)]), &[2], &[1], 0)];
+        let mut insns =
+            vec![_insn(semantics(Operation::Move, "mov", vec![held(2, 2)], vec![held(1, 2)]), &[2], &[1], 0)];
         insns.extend(between);
-        let mut shift = _insn(semantics(Operation::Binary, "shl", vec![held(3, 2)], vec![held(4, 2), held(2, 2)]), &[3], &[4, 2], 8);
+        let mut shift = _insn(
+            semantics(Operation::Binary, "shl", vec![held(3, 2)], vec![held(4, 2), held(2, 2)]),
+            &[3],
+            &[4, 2],
+            8,
+        );
         shift.requires = vec![(count, RegId::CX)];
         shift.delivers = vec![(Held { value: 3, width: 2, offset: 0 }, RegId::CX)];
         insns.push(shift);
-        insns.push(_insn(semantics(Operation::Binary, "add", vec![held(5, 2)], vec![held(3, 2), held(2, 2)]), &[5], &[3, 2], 16));
+        insns.push(_insn(
+            semantics(Operation::Binary, "add", vec![held(5, 2)], vec![held(3, 2), held(2, 2)]),
+            &[5],
+            &[3, 2],
+            16,
+        ));
         _body(insns)
     }
 
@@ -1287,7 +1311,12 @@ mod tests {
     #[test]
     fn test_a_required_value_read_again_keeps_a_pinned_copy_when_the_register_is_used_between() {
         let other = Held { value: 9, width: 2, offset: 0 };
-        let mut between = _insn(semantics(Operation::Binary, "shr", vec![held(8, 2)], vec![held(7, 2), held(9, 2)]), &[8], &[7, 9], 4);
+        let mut between = _insn(
+            semantics(Operation::Binary, "shr", vec![held(8, 2)], vec![held(7, 2), held(9, 2)]),
+            &[8],
+            &[7, 9],
+            4,
+        );
         between.requires = vec![(other, RegId::CX)];
         let classes = crate::backend::classes::RegisterClasses::m16();
         let (_got, pins) = constrained(&_count_read_again(Some(between)), None, &classes);
@@ -2272,11 +2301,11 @@ impl crate::model::passes::LIRTransform for FixedCopies {
 
 /// `InstrEmitter.cpp`'s `MinRCSize` copies for cold reads: a read outside a
 /// value's deepest loop that would leave it fewer than four registers reads a
-/// copy of its own. DEVIATE CR-1 greedy-anyisa 2026-12-14: the pin makes them at selection; here they
-/// wait for the coalescer, whose joins make most of them (m16 `Dot%`: joining
-/// a counter with its start, read once as an index, left the counter in si
-/// and spilled both array offsets). `machined` keeps the cheaper of the
-/// function with and without them. Exit: closes when greedy's
+/// copy of its own. DEVIATE CR-1 greedy-anyisa 2026-12-14: the pin makes them
+/// at selection; here they wait for the coalescer, whose joins make most of
+/// them (m16 `Dot%`: joining a counter with its start, read once as an index,
+/// left the counter in si and spilled both array offsets). `machined` keeps the
+/// cheaper of the function with and without them. Exit: closes when greedy's
 /// `tryInstructionSplit` (`regionsplit.rs`) is translated and the cold
 /// narrow-read counter is unchanged on the 230-EXE Os gate.
 pub struct ColdReadCopies {

@@ -707,12 +707,11 @@ pub trait Target {
     /// at most the late one on QB m32 and m64 Os and the m16 gate; re-measure
     /// at every coalescer change.
     ///
-    /// DEVIATE FC-AFTER-SCHEDULER x87 2026-12-31: x86-64 makes them after the
-    /// scheduler too, as the tip did inside the allocator. After the
-    /// coalescer QB m64 Os grew +37 B against the tip (+140 B with the pin's
-    /// reversed parameter order: one `voice` of synth.c +178 B), the
-    /// allocator's ties falling the other way. Exit: closes when
-    /// `AfterCoalescer` is at most the tip on QB m64 Os.
+    /// DEVIATE FC-AFTER-SCHEDULER x87 2026-12-31: x86-64 makes them right
+    /// before the allocator, as the tip did inside it. After the coalescer QB
+    /// m64 Os grew +29 B against the tip (B_GPUT +25 B: the allocator's ties
+    /// fall the other way); here it is the tip's bytes, 126 objects. Exit:
+    /// closes when `AfterCoalescer` is at most the tip on QB m64 Os.
     fn fixed_copies_at(&self) -> FixedCopiesAt {
         FixedCopiesAt::BeforeTwoAddress
     }

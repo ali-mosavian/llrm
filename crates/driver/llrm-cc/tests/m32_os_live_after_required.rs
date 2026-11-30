@@ -32,7 +32,10 @@ fn listing() -> String {
     std::fs::write(dir.join("d.c"), SOURCE).unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", "x86_32-linux")
-        .env("LLRM_LLC", std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()))
+        .env(
+            "LLRM_LLC",
+            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
+        )
         .args(["-Os", "-w", "-S", "-march=i486", "-mabi=sysv", "-o"])
         .arg(dir.join("d.s"))
         .arg(dir.join("d.c"))
@@ -56,7 +59,10 @@ fn test_m32_os_a_digit_loop_moves_once_a_trip() {
     let listing = listing();
     let moves = trip(&listing)
         .into_iter()
-        .filter(|line| line.strip_prefix("mov e").is_some_and(|rest| rest.split_once(", e").is_some_and(|(_, from)| !from.contains('['))))
+        .filter(|line| {
+            line.strip_prefix("mov e")
+                .is_some_and(|rest| rest.split_once(", e").is_some_and(|(_, from)| !from.contains('[')))
+        })
         .count();
     assert_eq!(moves, 1, "{moves} register moves a trip, the tip made 1:\n{listing}");
 }
