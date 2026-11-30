@@ -33,7 +33,8 @@ class Parity(unittest.TestCase):
     def test_the_real_lines_of_a_no_inline_program_agree(self):
         """tail_calls has `-fno-inline-functions`: ours gets it as written, gcc as `-fno-inline`."""
         path = os.path.join(CORPUS, "tail_calls.c")
-        ours, gcc = ours_argv(path), gcc_argv(path)
+        # -fwhole-program is ours_cr's link mode (`WHOLE`), not a codegen flag of the program: gcc_6502_progs compares without it
+        ours, gcc = [t for t in ours_argv(path) if t != "-fwhole-program"], gcc_argv(path)
         self.assertIn("-fno-inline-functions", ours)
         self.assertIn("-fno-inline", gcc)
         self.assertEqual(flagset.mismatch(ours, gcc), "")

@@ -27,8 +27,13 @@ class ScratchInZeroPage(unittest.TestCase):
         members = mkrt.split_rt(self.rt, scratch_at=0x9A)
         self.assertNotIn("__rt_cells", members)
         head = members["__mulsi3"]
-        for line in ("__sa = $9A", "__ra = $9E", "__st = $A0", "__sr = $A4", "__sg = $A8"):
-            self.assertIn(line, head)
+        # the cells in the order the runtime declares them, from the scratch address on
+        cells = re.findall(r"^(__\w+): \.res (\d+)", self.rt.split('.segment "BSS"')[1].split('.segment "CODE"')[0], re.M)
+        self.assertGreaterEqual(len(cells), 5)
+        at = 0x9A
+        for name, size in cells:
+            self.assertIn(f"{name} = ${at:X}", head)
+            at += int(size)
 
     def test_the_rows_with_room_place_the_scratch_after_the_registers(self):
         self.assertEqual(mkrt.scratch_address("sim65-cc65"), 0x9A)
