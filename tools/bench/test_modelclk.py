@@ -106,3 +106,12 @@ def test_the_host_run_prices_as_the_emulation_does(tmp_path):
     at = {name: int(addr, 16) for addr, _, name in (line.split() for line in symbols if line)}
     low, high = at["loop"], at["done"]
     assert mc.model_clocks(exe, region=(low, high)) == (*emulated(exe, low, high), 0)
+
+
+def test_a_word_compare_costs_the_66h_prefix_clock_a_dword_compare_does_not():
+    """ring -O2 (m32-b): the pin emits `cmp cx,30003` (66 81 f9 33 75) and ours `cmp ecx,30003`, and both read 60354 model clocks: the operand-size prefix was unpriced.
+    The 486 pays `prefix` (machine/tune/x86/i486.toml) for it."""
+    word = [(BASE, bytes.fromhex("6681f93375"), 5)]
+    dword = [(BASE, bytes.fromhex("81f933750000"), 6)]
+    clocks = lambda segments: mc.priced(segments, {BASE: 1}, {})[0]  # noqa: E731
+    assert clocks(word) - clocks(dword) == mc.harness.clocks.PREFIX >= 1
