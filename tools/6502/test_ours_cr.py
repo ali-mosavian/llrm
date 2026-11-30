@@ -346,6 +346,13 @@ class RtLib(unittest.TestCase):
             self.assertLess(default[0], bss[0], "zero-page scratch is two-byte operands")
             self.assertLess(default[1], bss[1], "zero-page scratch is 3 clocks where absolute is 4")
 
+    def test_the_65c02_archive_builds(self):
+        """2026-11-30: mkrt assembled every member with `ca65 -t sim6502`: a 65C02 member (`stz`) was an error, the default link of OURS_CPU=65c02 died."""
+        with tempfile.TemporaryDirectory() as tmp:
+            made = subprocess.run([sys.executable, os.path.join(HERE, "mkrt.py"), CC, os.path.join(tmp, "rt.lib"), os.path.join(tmp, "w"), "--target=65c02-sim65"],
+                                  capture_output=True, text=True, timeout=1200)
+            self.assertEqual(made.returncode, 0, made.stderr[-300:])
+
 RT = os.path.join(HERE, "..", "..", "crates", "target", "llrm-6502", "runtime", "mos_rt.s")
 
 class NoOut(unittest.TestCase):
