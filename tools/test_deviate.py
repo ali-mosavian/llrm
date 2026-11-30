@@ -1,0 +1,85 @@
+"""The DEVIATE reader and scan (tools/deviate.py): a deviation names an owner and an exit; the one with an owner nobody has, no exit, or an exit in the past is a problem."""
+
+import datetime
+
+import deviate
+
+TODAY = datetime.date(2026, 11, 30)
+OWNERS = {"m68k", "m32", "w12", "greedy-anyisa"}
+
+
+def one(text: str) -> deviate.Deviation:
+    (found,) = deviate.read(text, "x.rs")
+    return found
+
+
+def problems(found: deviate.Deviation, rows: frozenset = frozenset()) -> list[str]:
+    return found.problems(TODAY, OWNERS, set(rows))
+
+
+def test_the_strict_grammar_names_id_owner_and_exit():
+    found = one("// DEVIATE DIV-HOT m68k 2026-12-15 an i64 divide in a hot block\n")
+    assert (found.id, found.owner, found.exit) == ("DIV-HOT", "m68k", "2026-12-15") and problems(found) == []
+
+
+def test_the_older_parenthesis_spelling_reads_the_same():
+    found = one("//! DEVIATE C16 (owner greedy-anyisa, exit 2026-12-01): `joinAllIntervals` takes\n//! the whole function.\n")
+    assert (found.id, found.owner, found.exit) == ("C16", "greedy-anyisa", "2026-12-01") and problems(found) == []
+
+
+def test_a_comment_with_no_owner_and_no_exit_is_two_problems():
+    """DIV-HOT, D-RS2 and AA2: comment-only deviations nobody removes."""
+    assert problems(one("// DEVIATE AA2: a constant pool entry has no offset\n")) == ["no owner", "no exit"]
+
+
+def test_an_exit_in_the_past_is_a_problem_and_today_is_not():
+    """REC-2 and REC-7 kept 11-20 and 11-27 exits for days."""
+    assert problems(one("// DEVIATE REC-2 m32 2026-11-20 x\n")) == ["exit 2026-11-20 has passed"]
+    assert problems(one("// DEVIATE REC-2 m32 2026-11-30 x\n")) == []
+
+
+def test_an_owner_nobody_on_the_bus_has_is_a_problem():
+    assert problems(one("// DEVIATE ZEXT-AND x86-m32-b 2026-12-20 x\n")) == ["owner x86-m32-b is not on the bus (tools/owners.txt)"]
+
+
+def test_a_cost_with_no_row_is_refused_and_with_a_row_is_not():
+    """M32-O2-BYTES: a measured cost on a judged cell recorded in a comment alone."""
+    found = one("// DEVIATE M32-O2-BYTES m32 2026-12-20 cost +86 B O2 m32\n")
+    assert found.cost == "+86 B O2 m32"
+    assert problems(found) == ["a measured cost with no row"]
+    assert problems(found, frozenset({"M32-O2-BYTES"})) == []
+
+
+def test_a_block_that_lists_several_ids_gives_each_its_own_owner_and_exit():
+    """A joined comment block was read as one line: the first id swallowed the rest (38 of m32-b's 370 ids were missing)."""
+    text = "//! DEVIATE C0: nobody is named\n//! DEVIATE C1 (owner m68k, exit 2026-12-01): a\n//! DEVIATE C2 (owner w12, exit 2026-12-02): b\n"
+    found = deviate.read(text, "x.rs")
+    assert [(d.id, d.owner, d.exit) for d in found] == [("C0", "", ""), ("C1", "m68k", "2026-12-01"), ("C2", "w12", "2026-12-02")]
+
+
+def test_prose_and_numbered_references_are_not_ids():
+    assert deviate.read("// DEVIATE FROM the pin here\n// see numbered DEVIATE 1 below\n", "x.rs") == []
+
+
+def test_a_declaration_elsewhere_is_the_record_and_a_reference_is_not(tmp_path, monkeypatch):
+    (tmp_path / "a.rs").write_text("// DEVIATE SD13: see the owner below\n")
+    (tmp_path / "b.rs").write_text("// DEVIATE SD13 m68k 2026-12-20 the declaration\n")
+    monkeypatch.setattr(deviate, "ROOT", tmp_path)
+    record = deviate.declarations(["a.rs", "b.rs"])["SD13"]
+    assert (record.owner, record.exit, record.where) == ("m68k", "2026-12-20", "b.rs:1")
+
+
+def test_a_new_deviation_with_a_problem_fails_and_a_baselined_one_only_shrinks():
+    bad = deviate.Deviation("NEW-1", "x.rs:1")
+    old = deviate.Deviation("OLD-1", "x.rs:2")
+    clean = deviate.Deviation("OLD-2", "x.rs:3", "m68k", "2026-12-20")
+    found = {d.id: d for d in (bad, old, clean)}
+    new, stale = deviate.check(found, TODAY, OWNERS, set(), {"OLD-1", "OLD-2"})
+    assert [line.split(" | ")[0] for line in new] == ["NEW-1"]
+    assert stale == ["OLD-2"], "a clean id stays in the baseline otherwise, and the baseline never shrinks"
+
+
+def test_the_tree_has_no_new_deviation_without_an_owner_and_an_exit():
+    """The scan itself, on the repository: a new comment-only deviation fails the gate."""
+    new, stale = deviate.check(deviate.declarations(), datetime.date.today(), deviate.owners(), deviate.row_ids(), deviate.baseline())
+    assert new == [] and stale == []
