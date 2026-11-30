@@ -33,5 +33,5 @@ fn a_gate_run_missing_a_tool_is_red() {
         .unwrap();
     let out = String::from_utf8_lossy(&run.stdout);
     assert!(!run.status.success(), "passed under LLRM_GATE:\n{out}");
-    assert!(out.contains("LLRM_TOOL_NO_HOST_HAS is missing"), "the failure names the tool:\n{out}");
+    assert!(out.contains("environment fault: LLRM_TOOL_NO_HOST_HAS is missing"), "the failure is the gate's fault, naming the tool:\n{out}");
 }

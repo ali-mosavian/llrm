@@ -2300,6 +2300,11 @@ pub trait Tti {
         true
     }
 
+    /// `Tuning::call_frames_in_bytes`.
+    fn call_frames_in_bytes(&self) -> bool {
+        false
+    }
+
     /// `Tuning::pops_arguments_cold_only_at_size`.
     fn pops_arguments_cold_only_at_size(&self) -> bool {
         false
@@ -3828,7 +3833,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LP1-FP: the values LICM (`licm/pressure.rs`) and GVN
+    /// LP1-FP: the values LICM (`licm/pressure.rs`) and GVN
     /// (`float_carry_fits`) may hold in the float file across a loop before
     /// they stop hoisting or carrying float loads; `None`: no limit, as the
     /// pin.
@@ -3845,7 +3850,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE IND-PREFIX (beyond the pin; exit 2026-11-24): an integer
+    /// DEVIATE IND-PREFIX (beyond the pin; exit 2026-12-21): an integer
     /// width `indvars_widens_narrow_counter_through_masks` also covers
     /// although it is legal, because every operation on it pays more than the
     /// register's width (the 486's operand-size prefix on 16 bits).

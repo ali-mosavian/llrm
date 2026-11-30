@@ -56,7 +56,7 @@ pub fn hoist_region(
 ) -> (Vec<Hoist>, Vec<(usize, Reassociation)>) {
     let mut found = Vec::new();
     let mut reassociated = Vec::new();
-    // Taken once for the loop, at its first float load (DEVIATE LP1-FP).
+    // Taken once for the loop, at its first float load (LP1-FP).
     let mut float_room: Option<Option<usize>> = None;
     let mut general_room: Option<Option<usize>> = None;
     for block in loop_blocks_rpo(ctx) {
@@ -101,7 +101,7 @@ pub fn hoist_region(
     (found, reassociated)
 }
 
-/// DEVIATE LP1-FP: whether hoisting `inst` keeps the values the loop holds in
+/// LP1-FP: whether hoisting `inst` keeps the values the loop holds in
 /// the float file within the target's registers. Only a float load is priced:
 /// reading it in the loop again costs what reloading a spilled copy does.
 fn float_load_has_room(

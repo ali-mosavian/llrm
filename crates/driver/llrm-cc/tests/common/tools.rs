@@ -3,6 +3,8 @@
 //! skip line and returns; under `LLRM_GATE` it fails.
 #![allow(dead_code, reason = "each test file includes this module; not all of them run every tool")]
 
+#[path = "env_fault.rs"]
+mod env_fault;
 #[path = "target_dir.rs"]
 mod target_dir;
 
@@ -81,13 +83,14 @@ pub fn ow() -> bool {
     present
 }
 
-/// One skip line, or under a gate run (`LLRM_GATE`) a failure: libtest captures
-/// a passing test's output, so a gate sees no skip line.
+/// One skip line, or under a gate run (`LLRM_GATE`) an environment fault:
+/// libtest captures a passing test's output, so a gate sees no skip line.
 pub fn skip(
     missing: &str,
     how: &str,
 ) {
-    let line = format!("skipped {}: {missing} is missing: {how}", std::thread::current().name().unwrap_or("a test"));
-    assert!(std::env::var_os("LLRM_GATE").is_none(), "{line}");
-    eprintln!("{line}");
+    if std::env::var_os("LLRM_GATE").is_some() {
+        env_fault::fail(env_fault::message(&format!("{missing} is missing"), how));
+    }
+    eprintln!("skipped {}: {missing} is missing: {how}", std::thread::current().name().unwrap_or("a test"));
 }

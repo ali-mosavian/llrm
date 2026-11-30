@@ -135,6 +135,10 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // pin's rule is +780 B on tests/run/c and bench (113 of 233 modules
         // change, none smaller), +361 B on 84 QuickrBasic modules.
         pops_arguments_at_size: true,
+        // DEVIATE CFO-BYTES (owner x87-cordic-2, exit 2026-12-31): the frame's
+        // phase is chosen for its calls, and push or reserve is decided in
+        // encoded bytes (rows M32-CFO-BYTES-OS/-O2).
+        call_frames_in_bytes: true,
         pops_arguments_cold_only_at_size: true,
         pushes_pad_at_size: true,
         // DEVIATE X87-FCMP-AH at -O1 (owner x87-c, exit 2026-11-24): `sahf`,
@@ -237,12 +241,13 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         counter_exit_compare_clocks: costs.add,
         rep_stos_at_size: true,
         rep_movs_at_size: true,
-        // DEVIATE MOVE-RATIO-OS (owner x86-m32-b, exit 2026-11-30): gcc moves a
+        // DEVIATE MOVE-RATIO-OS (owner x86-m32, exit 2026-12-21, measured
+        // 2026-11-30 QB m32 -Os: the pin is +197 B in 16 modules): gcc moves a
         // constant block by pieces only while their count is under MOVE_RATIO,
         // 3 when optimising for size (i386.h:1866; `set_ratio_size` above is
         // the memset side), else `rep movs`; the pin's four pairs
-        // (`MaxStoresPerMemcpyOptSize`) copied a 13-byte name as 8 moves
-        // (QB dialog.c `find`: 38 B against 7).
+        // (`MaxStoresPerMemcpyOptSize`) copied a 13-byte name as 8 moves (QB
+        // dialog.c `find`: 38 B against 7).
         max_stores_per_memcpy_opt_size: 2,
         sdiv_pow2_stays_at_size: false,
         // DEVIATE MERGEFUNC-OS (owner w12, exit 2026-12-22):
@@ -260,9 +265,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE LSR-PHI (owner x87, exit 2026-11-24):
         // see `Tuning::lsr_phi_operand_uses`.
         lsr_phi_operand_uses: true,
-        // DEVIATE LU14 (owner x86-m32, exit 2026-11-30):
-        // see `Tuning::lsr_both_use_orders`.
-        lsr_both_use_orders: true,
         // DEVIATE FMULADD-SPLIT (owner x87-c, exit 2026-11-24): see
         // `Tti::splits_invariant_fmuladd`.
         splits_invariant_fmuladd: true,
@@ -273,13 +275,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         inline_never_grows_without_rate: true,
         jump_threading_latch_trial_at_size: true,
         switch_lookup_trial_at_size: true,
-        jump_table_size_growth_ratio: Some(300),
-        // The x87 stack has eight slots; an operation in a loop needs three of
-        // them (its two operands and its result: `CARRY_RESERVE` of
-        // `machinelicm.rs`), so five values may cross the loop. The x_matmul_f
-        // O3 clocks bar (gcc 61,005) is kept at 5 (61,150) and lost at 6
-        // (64,485): the machine count and the measured flip agree.
-        licm_float_register_limit: Some(5),
         inline_trial_credit_gate: true,
         loop_idiom_copy_trial_at_size: true,
         // DEVIATE BACKTHREAD-M32 (owner x87-b, exit 2026-12-15): no backward
@@ -446,9 +441,12 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // into the arm. A taken `jcc` is 3 clocks, a fallen-through one 1
         // (`timings.times`).
         select_optimize_penalty: Some(2),
-        // DEVIATE IND-PREFIX (owner x87, exit 2026-11-30): `short i` is a
+        // DEVIATE IND-PREFIX (owner x86-m32, exit 2026-12-21): `short i` is a
         // 32-bit counter; the 486 and P5 pay a prefix on every 16-bit
-        // operation (ring -O2: 67177 clk, gcc 61179).
+        // operation (ring -O2: 67177 clk, gcc 61179). 2026-11-30: the pin
+        // emits `cmp cx, 30003` in ring where this emits `cmp ecx`; bytes
+        // -1 (ring) and +1 (tile). `modelclk.py` does not price the prefix
+        // (ring 60354 clk either way), so there is no clock re-measure yet.
         prefixed_16_bit_counters: true,
         // DEVIATE REC5-1 (owner w2, exit 2026-11-20), not at -Os:
         // see `Tuning::ipsccp_widen_keeps_sign`.
@@ -948,6 +946,19 @@ mod tests {
         assert_eq!(llrm_target::Target::loop_alignment_max_skip(&super::M32), 0);
     }
 
+    /// LU14, SWITCH-SIZE-RATIO and LP1-FP (exit 2026-11-30) lost on their
+    /// judged axis (QB m32 with the pin's value: LU14 -103 B -O2 and -53 B
+    /// -Os, the ratio -67 B -Os, no clock moved; LP1-FP x_jpeg_single -O3
+    /// -1.44% clk); m32 kept them and left code the pin does not make.
+    #[test]
+    fn test_the_dropped_deviations_have_the_pins_values() {
+        let tuning = super::tuning(&llrm_mir::target::OperationCosts::default());
+        let pin = llrm_mir::target::Tuning::PIN;
+        assert_eq!(tuning.lsr_both_use_orders, pin.lsr_both_use_orders);
+        assert_eq!(tuning.jump_table_size_growth_ratio, pin.jump_table_size_growth_ratio);
+        assert_eq!(tuning.licm_float_register_limit, pin.licm_float_register_limit);
+    }
+
     /// #9101 narrowed every target's -O1 unroll trial to nests; only m32 was
     /// fit on that (a lone loop paid in 1 of 46 programs), so m32 says so
     /// itself.
@@ -969,6 +980,18 @@ mod tests {
         let tti = llrm_x86::tti::X86::of_cpu("i486").unwrap().with_tuning(tuning);
         assert!(!tti.ipa_cp_clones_at_speed(), "-O3 does not");
         assert!(!tti.ipa_cp_clones_at_o2(), "-O2 does not");
+    }
+
+    /// The call frame's byte model is a fact m32 states (CFO-BYTES); the pin's
+    /// default keeps it off, so m16 and m64 keep the pin's phase 0 and
+    /// estimates until they state it.
+    #[test]
+    fn test_m32_states_the_call_frame_byte_model() {
+        use llrm_mir::tti::Tti;
+        let tuning = super::tuning(&llrm_mir::target::OperationCosts::default());
+        let tti = llrm_x86::tti::X86::of_cpu("i486").unwrap().with_tuning(tuning);
+        assert!(tti.call_frames_in_bytes());
+        assert!(!llrm_mir::target::Tuning::PIN.call_frames_in_bytes);
     }
 
     /// -O3 copied a recursion to depth 8 with the loop first, gcc's setting,

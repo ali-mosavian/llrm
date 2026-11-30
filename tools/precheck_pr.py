@@ -288,6 +288,14 @@ def docs_failures(root: Path, base: str = BASE, docs=None, docs_on_base=None) ->
     return [f"generated docs out of date: {', '.join(new[:6])}; run python3 tools/docs/docsbuild/build.py --sync and commit the pages"] if new else []
 
 
+TITLE_MAX = 65  # a conservative vouch limit; the runner's own max is parity_squash.SUBJECT_MAX
+
+
+def title_failures(title: str | None) -> list[str]:
+    n = len(title or "")
+    return [f"the PR title is {n} chars; the vouch limit is {TITLE_MAX} (the runner refuses past {parity_squash.SUBJECT_MAX}, warns from {parity_squash.SUBJECT_TARGET}): shorten it"] if n > TITLE_MAX else []
+
+
 def precheck(
     root: Path,
     title: str | None,
@@ -297,7 +305,7 @@ def precheck(
     on_base=None,
 ) -> list[str]:
     """Every failure, named."""
-    why = branch_merges(root, base)
+    why = title_failures(title) + branch_merges(root, base)
     files = git("diff", "--name-only", f"{base}...HEAD", cwd=root).split()
     if body is None:
         why.append("no PR description to check (open the PR as a draft first, or pass --body-file)")

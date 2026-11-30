@@ -50,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clangtree  # noqa: E402
 from stages import PREFIX, stage, summary as stage_summary  # noqa: E402
 import pidfile  # noqa: E402
+import rows_resurrected  # noqa: E402
 
 
 MERGE_DRIVER = "python3 tools/merge_tests_append.py %O %A %B"  # .gitattributes names it for the tests files; a git config is per clone, so every git below gets it here
@@ -350,7 +351,8 @@ def refusals(head: str, description: str, base: str = BASE, cwd: Path = ROOT, ti
         return [f"the PR head does not contain {base}: merge it in first (a stale head squashes other PRs' work away)"]
     why = [f"{page}: still links to {path}, which the squash deletes; remove or repoint the link in this PR" for path, page in dead_links(base, head, cwd)]
     soft = body_checks(head, description, base, cwd, title) if BODY_CHECKS == "refuse" else []
-    return subject_refusals(title) + subject_length(title)[1] + soft + why + conflict_markers(base, head, cwd) + assistant_mentions(title, description, base, head, cwd)
+    back = [f"{row}: a row release/next deleted, brought back unchanged (an old branch's `merge=union` attribute merges rows by union): drop it, or edit it if it is meant to return" for row in rows_resurrected.resurrected(base, head, cwd)]
+    return subject_refusals(title) + subject_length(title)[1] + soft + why + back + conflict_markers(base, head, cwd) + assistant_mentions(title, description, base, head, cwd)
 
 
 PRECHECK_CACHE = LANDED_LOG.parent / "precheck-cache.json"  # (PR head sha, release/next sha) -> the verdict line, and the head's own check failures per sha: ~40 candidates per cycle must not rebuild the dev checkout each
@@ -1512,6 +1514,20 @@ def _build_base_tree(tree: Path, target: Path, base_sha: str) -> None:
             one.touch()  # the runners refuse a binary older than its sources
 
 
+def pre_merge_deviate(found=None, today=None) -> list[str]:
+    """The DEVIATE comments of the merged tree that tools/deviate.py refuses (a new one with no owner or exit, an exit in the past, a clash), none when clean. It reads comments in crates,
+    which the tool tests of a batch never cover: tools/test_deviate.py runs only for a diff in tools/. The tree is the runner's own, so the scan is the merged one."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import deviate  # noqa: PLC0415
+
+    found = found if found is not None else deviate.declarations()
+    today = today or datetime.date.today()
+    for line in deviate.warnings(found, today, deviate.owners(), deviate.baseline()):
+        print(f"DEVIATE WARN: {line}")  # the owner reads it in the batch log; a refusal comes a week later
+    bad, stale = deviate.check(found, today, deviate.owners(), deviate.row_ids(), deviate.baseline(), deviate.baseline_marks())
+    return [*bad, *(f"{ident} | tools/deviate_baseline.txt | is clean: remove it from the baseline" for ident in stale)]
+
+
 def pre_merge_os_bytes(files: list[str], build=None, base=None, measure=None) -> list[str]:
     """The refusals of the -Os bytes gate on the merged tree (tools/os_bytes.py) for the targets the base or the head opts in, unless the batch changes docs only.
     A measurement that fails raises os_bytes.Fault: the batch crashes to its RETRY line and no PR is named."""
@@ -1763,7 +1779,12 @@ def refused_tests_line(
     smoke = parity_smoke_module()
     broken = [name for name in new if name.endswith("did-not-run")]
     real = [name for name in new if name not in broken and not never_excused(name)]
+    prefix = smoke.env_fault_prefix()
+    faults = [name for name in real if smoke.CAUSES.get(name, "").startswith(prefix)]
+    real = [name for name in real if name not in faults]
     parts = skip_parts(new)
+    for name in faults:  # a missing binary or variable of the gate's machine: the batch's code is not what failed
+        parts.append(f"the gate's environment lacks what {name} needs: {smoke.CAUSES[name]} (a gate fault, not the batch's)")
     for name in broken:
         what = f"the lib-test stage could not run {name[len('unit '):].split('::', 1)[0]}" if name.startswith("unit ") else "the integration stage could not run its targets"
         parts.append(f"{what}: {smoke.CAUSES.get(name, 'no cause recorded')} (instrument failure, not the batch's)")
@@ -2497,6 +2518,11 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
             if broken_tools := tool_test_failures(git("diff", "--name-only", BASE, "HEAD").split()):
                 print(f"REFUSED: the batch fails the tests of the tools it changes: {' / '.join(broken_tools)[:300]}")
                 failed_units.add("tools tests")
+                return False
+            stage("deviate")
+            if deviation := pre_merge_deviate():
+                print(f"REFUSED: the batch adds a DEVIATE with no owner or exit, or lets one expire (tools/deviate.py): {' / '.join(deviation)[:400]}")
+                failed_units.update(f"deviate {line.split(' | ')[0]}" for line in deviation)
                 return False
             return True
 

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slpschedule.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slpschedule.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slpschedule.rs sha256:115a208731bc7505abae61ec1e814395903e4491542e769bce1cce21571dc1cd -->
+<!-- src: crates/opt/llrm-transforms/src/slpschedule.rs sha256:255af7a79dbc6739ec03d91c966dc3539094bbb31de0a6a6f44dd7e8f8944dc6 -->
 
 # slpschedule
 
@@ -18,9 +18,9 @@ touch memory are the edges, and the vectors made for the tree are placed
 where the last scalar of their bundle stood, with whatever waits on them
 after.
 
-DEVIATE SLP6 (owner arm64, exit 2026-12-01): `calculateDependencies`' memory
-edges are the order of the writes, and each read between the writes it
-stood between, with no alias analysis.
+DEVIATE SLP6 (owner midend, exit 2026-12-01): `calculateDependencies`'
+memory edges are the order of the writes, and each read between the writes
+it stood between, with no alias analysis.
 
 ## Runs
 Under `slptree` (`schedulable_phis`, `emit`).

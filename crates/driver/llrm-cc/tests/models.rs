@@ -2,9 +2,10 @@
 //! far (`proc near`/`retf`), and a data pointer is near (`[bx]`) or far
 //! (`es:[bx]`). Needs the i8086 clang (`LLRM_CLANG_M16`).
 
+#[path = "common/env_fault.rs"]
+mod env_fault;
 #[path = "common/tools.rs"]
 mod tools;
-
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
@@ -149,6 +150,12 @@ fn a_program_runs_in_each_model() {
             .output()
             .unwrap();
         let _ = std::fs::remove_file(&exe);
+        if String::from_utf8_lossy(&ran.stderr).contains("stale binaries") {
+            env_fault::fail(env_fault::message(
+                "the release binaries tools/dosbatch/run_exe.py reads are older than their sources",
+                "cargo build --release --workspace --bins",
+            ));
+        }
         assert_eq!(
             String::from_utf8_lossy(&ran.stdout).trim(),
             "1028",
