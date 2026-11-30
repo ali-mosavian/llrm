@@ -356,7 +356,9 @@ fn data(
         }
         // Not raised as free padding: whether wasm-ld stores a BSS segment's
         // bytes is not checked.
-        let align = globals::alignment(module, Some(&layout), variable, false, false, false).unwrap_or(1);
+        let align =
+            globals::alignment(module, Some(&layout), variable, false, false, llrm_mir::datalayout::Placement::Stored)
+                .unwrap_or(1);
         let kind = match (variable.constant, bytes.iter().all(|&b| b == 0) && relocs.is_empty()) {
             (false, true) => DataKind::Bss,
             (true, _) => DataKind::Rodata,

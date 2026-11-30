@@ -1428,7 +1428,7 @@ pub struct GlobalVariable {
     pub align: Option<u64>,
     /// An alignment a pass found the accesses want where size is preferred:
     /// given only where the padding costs the image no byte
-    /// (`DataLayout::global_align`'s `free_padding`).
+    /// (`DataLayout::free_padding`).
     pub align_if_free: Option<u64>,
 }
 
