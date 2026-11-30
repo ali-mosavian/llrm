@@ -671,11 +671,16 @@ impl CallFrameOpt {
     /// Whether the body has a local: a frame cell below the frame register
     /// (the arguments lie above it).
     fn has_locals(body: &LirBody) -> bool {
-        body.blocks.iter().flat_map(|block| block.insns.iter()).filter_map(|one| one.what.as_ref()).any(|what| {
-            what.dests.iter().chain(&what.sources).any(|loc| {
-                loc.address().is_some_and(|address| address.in_frame() && address.addr.is_some_and(|addr| addr.disp < 0))
-            })
-        })
+        body.blocks
+            .iter()
+            .flat_map(|block| block.insns.iter())
+            .filter_map(|one| one.what.as_ref())
+            .any(
+                |what| what.dests.iter().chain(&what.sources).any(|loc| {
+                    loc.address()
+                        .is_some_and(|address| address.in_frame() && address.addr.is_some_and(|addr| addr.disp < 0))
+                }),
+            )
     }
 
     // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86CallFrameOptimization.cpp#L147
@@ -864,7 +869,8 @@ impl CallFrameOpt {
                 advantage += sub + add * returns;
             }
             // Without the area the frame still pads the calls' phase.
-            let Some(frame_pad) = padded_by((phase - self.slot % self.align.max(1)).rem_euclid(self.align.max(1)), returns)
+            let Some(frame_pad) =
+                padded_by((phase - self.slot % self.align.max(1)).rem_euclid(self.align.max(1)), returns)
             else {
                 return self.is_profitable(contexts, has_var_sized, phase);
             };
