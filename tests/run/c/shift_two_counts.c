@@ -26,6 +26,6 @@ int main(void)
                 masks(&m, x, last, back);
                 sum = (sum * 31 + m.first * 3UL + m.last) & 0xFFFFFFFFUL;
             }
-    report((long)sum);
+    report((long)((sum ^ 0x80000000ul) - 0x80000000ul));
     return 0;
 }
