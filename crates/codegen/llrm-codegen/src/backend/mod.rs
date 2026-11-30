@@ -278,7 +278,6 @@ pub mod regthrash;
 pub mod relayout;
 pub mod returnsplit;
 pub mod rmw;
-pub mod statustest;
 pub mod vectorsaves;
 pub use llrm_analysis::saverestore;
 pub mod schedboundary;
