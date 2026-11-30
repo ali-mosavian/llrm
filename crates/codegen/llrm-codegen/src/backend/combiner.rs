@@ -42,11 +42,12 @@
 //! `reduceRegisterPressure` and the throughput and accumulator patterns are
 //! not X86's.
 //!
-//! DEVIATE MC-OS (owner w3, exit: COMBINER-OS-TRIAL): at -Os a pattern is taken
-//! only where it inserts fewer instructions than it deletes, for every pattern
-//! on every target. The pin also falls back to the critical path there, which
-//! grew x86_64 -Os code (div8_os +7 B). No reassociation shrinks, so none is
-//! made at -Os.
+//! At -Os a pattern is taken only where it inserts fewer instructions than it
+//! deletes, for every pattern on every target: none shrinks, so none is made.
+//! The pin falls back to the critical path there, which grew x86_64 -Os code
+//! (div8_os +7 B) through the allocator's luck with the new order. A module
+//! with a chain so left is assembled again with the rule lifted and the smaller
+//! kept (COMBINER-OS-TRIAL, `driver::trial`).
 //!
 //! DEVIATE MC1 (owner w3, exit 2026-12-12): the trace is the
 //! block alone. `MachineTraceMetrics`
@@ -63,6 +64,7 @@
 //! are carried over, and the new instructions copy the old ones' fields except
 //! the operands.
 
+use std::cell::Cell;
 use std::sync::Arc;
 
 use llrm_lir::registers::Regs;
@@ -459,14 +461,41 @@ fn combine_block(
     changed.then_some(insns)
 }
 
-/// DEVIATE MC-OS: at -Os a pattern is taken only where it inserts fewer
-/// instructions than it deletes (`InsInstrs.size() < DelInstrs.size()`); the
-/// pin's critical-path fallback there grew -Os code.
+/// At -Os a pattern is taken only where it inserts fewer instructions than it
+/// deletes (`InsInstrs.size() < DelInstrs.size()`); the pin's critical-path
+/// fallback there grew -Os code. A module with a chain so left is assembled
+/// again with the rule lifted and the smaller kept (`driver::trial`).
 fn taken_at_size(
     inserted: usize,
     deleted: usize,
 ) -> bool {
     inserted < deleted
+}
+
+thread_local! {
+    /// Whether `combined` left a chain alone at -Os for its size rule since
+    /// `left_at_size` last said.
+    static LEFT: Cell<bool> = const { Cell::new(false) };
+    /// Whether the size rule is lifted: the -Os trial's other compile.
+    static REBUILD: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether a body had a chain `combined` left alone at -Os since this was last
+/// asked: the function the -Os trial compiles again with the rule lifted
+/// (`assemble::machined`).
+pub fn left_at_size() -> bool {
+    LEFT.with(|left| left.replace(false))
+}
+
+/// Run `route` with the -Os size rule lifted or not.
+pub fn rebuilding<T>(
+    on: bool,
+    route: impl FnOnce() -> T,
+) -> T {
+    let before = REBUILD.with(|one| one.replace(on));
+    let made = route();
+    REBUILD.with(|one| one.set(before));
+    made
 }
 
 /// Every pattern rebuilds `prev` and the root as two new instructions.
@@ -515,7 +544,11 @@ pub fn combined(
 ) -> LirBody {
     // The pin falls back to the critical path at -Os
     // (MachineCombiner.cpp#L670).
-    if (cpu.size && !taken_at_size(REASSOC_INSERTS, REASSOC_DELETES)) || !has_chain(&body) {
+    if !has_chain(&body) {
+        return body;
+    }
+    if cpu.size && !taken_at_size(REASSOC_INSERTS, REASSOC_DELETES) && !REBUILD.with(Cell::get) {
+        LEFT.with(|left| left.set(true));
         return body;
     }
     let mut facts = Facts::of(&body, cpu);
@@ -720,7 +753,7 @@ mod tests {
         assert!(taken_at_size(2, 3));
     }
 
-    /// The chain above at -Os (DEVIATE MC-OS): the rebuild is two
+    /// The chain above at -Os: the rebuild is two
     /// instructions for two, so it is left. The pin's critical-path fallback
     /// took it and grew div8_os -Os by 7 B.
     #[test]
