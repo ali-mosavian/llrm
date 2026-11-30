@@ -1133,7 +1133,11 @@ impl<'a> RAGreedy<'a> {
                 break;
             }
         }
-        let phys = self.cheapest_equal_register(virt, order, phys?);
+        let phys = phys?;
+        // C5 is held to -Os: its -O2 bytes are not judged and its clocks were
+        // never measured.
+        let phys =
+            if OPT_SIZE.with(std::cell::Cell::get) { self.cheapest_equal_register(virt, order, phys) } else { phys };
         // PhysReg is available, but there may be a better choice.
         // If we missed a simple hint, try to cheaply evict interference from
         // the preferred register.
@@ -1163,9 +1167,10 @@ impl<'a> RAGreedy<'a> {
         Some(self.try_evict(virt, order, new_vregs, cost, fixed).unwrap_or(phys))
     }
 
-    /// DEVIATE C5 (owner greedy-subreg; exit 2026-12-21, measured 2026-11-30:
-    /// m32 no object differs in 126 QB modules, 239 C cells, -Os/-O2/-O3; m64
-    /// QB -Os ours is -292 B vs the pin, -O2 +422 B (clocks not measured):
+    /// DEVIATE C5 (owner greedy-subreg; exit 2026-12-21, measured 2026-11-30,
+    /// held to -Os functions: m32 no object differs in 126 QB modules, 239 C
+    /// cells; m64 QB -Os ours is -292 B vs the pin; at -O2 it was +422 B with
+    /// no clock measured, so it is off there):
     /// replaced by a general rule or kept with a new number). Without it
     /// the m32+m64 bench has 17 rows worse, +299 B (grep O2 +48, matmul
     /// +32, nbody_fixed +32); it costs 30.9 M Ir on memory_expansion O2
