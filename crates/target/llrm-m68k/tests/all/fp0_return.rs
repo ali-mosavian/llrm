@@ -95,7 +95,7 @@ fn without_a_68881_a_float_result_stays_in_d0_d1() {
 
 /// gcc's 68020 code, its FPU on, calls ours and is called by it: `pow`, `fmod`,
 /// `cos`, `rint` and two plain functions return in `%fp0` both ways, the
-/// soft-float runtime (`fpu_rt.s`) in `%d0`/`%d1`.
+/// soft-float runtime (`runtime/softfloat.s`) in `%d0`/`%d1`.
 #[test]
 fn float_results_cross_calls_with_gcc_under_qemu() {
     let (Some(mut assemble_rt), Some(mut link)) = (binutils("as"), binutils("gcc")) else { return };
@@ -107,7 +107,7 @@ fn float_results_cross_calls_with_gcc_under_qemu() {
     let exe = support::unique_path("fp0-exe");
     std::fs::write(&ops, bytes).unwrap();
     assert!(
-        assemble_rt.args(["-m68040", "-o"]).arg(&rt).arg(fixture("softfloat_rt/fpu_rt.s")).status().unwrap().success()
+        assemble_rt.args(["-m68040", "-o"]).arg(&rt).arg(support::runtime("softfloat.s")).status().unwrap().success()
     );
     let linked = link
         .args(["-m68020", "-O1", "-nostdlib", "-static", "-ffreestanding", "-fno-builtin"])
