@@ -810,6 +810,27 @@ def red_tests(output: str) -> list[str]:
     return sorted(dict.fromkeys(found))
 
 
+def package_scans(root: Path = ROOT) -> list[tuple[str, str]]:
+    """(package, test target) of each `[[scan]]` of tools/gate/tiers.toml that names both: the source scans that live in a crate's tests/ (llrm-support's no_uncached_env_checks). The one table the gate's tiers
+    read: a scan added there is a runner scan with no second edit; no_uncached_env_checks was red on the tip and passed no landing because the runner's list was another one."""
+    table = tomllib.loads((root / "tools/gate/tiers.toml").read_text())
+    return sorted({(scan["package"], scan["test"]) for scan in table.get("scan", []) if "package" in scan and "test" in scan})
+
+
+def package_scan_failures(scans: list[tuple[str, str]], root: Path = ROOT, run=subprocess.run) -> set[str]:
+    """The failing `scan PACKAGE::TARGET::test` of the package scans `scans`; `scan-did-not-run` if nothing ran."""
+    if not scans:
+        return set()
+    command = ["cargo", "test", "--release", "--no-fail-fast", *[arg for package, test in scans for arg in ("-p", package, "--test", test)]]
+    done = run(slotted(command), cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    owner = {test: package for package, test in scans}
+    found = {f"scan {owner.get(name.split()[1].split('::')[0], '?')}::{name.split()[1]}" for name in red_tests(done.stdout)}
+    if done.returncode and not found:
+        found = {"scan-did-not-run"}
+        CAUSES["scan-did-not-run"] = did_not_run_cause(done.stdout, done.returncode)
+    return found
+
+
 def integration_failures(
     targets: list[str],
     root: Path = ROOT,
