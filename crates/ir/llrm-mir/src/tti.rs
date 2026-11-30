@@ -620,10 +620,10 @@ pub struct SizeRule {
     /// Whether the rule stands down where the pin's own cost, net of the
     /// instructions it folds, is below zero: the pin counts that inline as
     /// shrinking the caller (a one-instruction wrapper, a callee whose body
-    /// folds away). DEVIATE SZ-NEG-X64 (owner llrm-target-x86-m64-b, exit
-    /// 2026-12-31): x86-64 says false. Yielding there measured QB m64 -Os
-    /// 126 modules .text 268099 -> 269530 B (+1431; 19 of 28 changed larger),
-    /// llc f6b075b1d1 -> 4c73594193 (local). Exit: a variant that shrinks it.
+    /// folds away). x86-64 says false, DEVIATE SZ-NEG-X64 x86-m64 2026-12-31
+    /// (a variant that shrinks QB m64 -Os): yielding there measured 126
+    /// modules .text 268099 -> 269530 B (+1431), 19 of 28 changed larger,
+    /// on llc f6b075b1d1.
     pub yields_to_negative_cost: bool,
     /// Whether the rule stands down for a callee the pin's threshold raises
     /// for `inlinehint` (the C `inline` keyword): where its own cost is under
