@@ -123,11 +123,11 @@ unsigned qb_error_text(unsigned n, char *out)
 
 static void write_text(const char *text)
 {
-    unsigned length = 0;
+    const char *end = text;
 
-    while (text[length])
-        length++;
-    cn_write(text, length);
+    while (*end)
+        end++;
+    cn_write(text, end - text);
 }
 
 static void write_hex(unsigned value)
@@ -140,16 +140,22 @@ static void write_hex(unsigned value)
     cn_write(digits, 4);
 }
 
+/* One literal serves both forms: a module with no statement table is told by
+   its name alone, as BC's is, so the line part is skipped. */
+#define IN_LINE " in line No line number"
+static const char in_module[] = IN_LINE " in module ";
+
 /* The message an error nothing handles ends the program with. */
 static void fatal(unsigned n)
 {
     char name[MODULE_NAME_LENGTH], text[QB_ERROR_TEXT_MAX + 1];
+    unsigned statements;
 
     cn_crlf();
     qb_error_text(n, text);
     write_text(text);
-    write_text(" in line No line number in module ");
-    module_name(name);
+    statements = module_name(name);
+    write_text(in_module + (statements ? 0 : sizeof IN_LINE - 1));
     cn_write(name, MODULE_NAME_LENGTH);
     write_text(" at address ");
     write_hex(module_code_segment());

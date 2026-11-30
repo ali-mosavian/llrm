@@ -14,9 +14,17 @@ ModuleData *module_data(void);
 /* The module's name, blank padded to this many characters. */
 enum { MODULE_NAME_LENGTH = 8 };
 
-void module_name(char *name);
-/* Where the module's code is: the segment a far address is shown with. */
-unsigned module_code_segment(void);
+/* Writes the module's name to `name`; returns its statement table
+   (MODULE_CODE.OF_STA), 0 for none: BC leaves it zero when no ON ERROR gives
+   the program a line to report. */
+unsigned module_name(char *name);
+/* Where the module's code is: the segment a far address is shown with. The
+   start-up keeps it in a word, which needs no routine to read. */
+extern unsigned qb_module_segment;
+static inline unsigned module_code_segment(void)
+{
+    return qb_module_segment;
+}
 
 /* The ON ERROR handler's offset in the module's code, 0 for none. */
 unsigned md_on_error(const ModuleData *data);
