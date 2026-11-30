@@ -7,13 +7,10 @@
 #[path = "common/tools.rs"]
 mod tools;
 
-use std::process::Command;
-
 #[test]
 fn a_decrement_before_a_call_is_a_lea_at_x86_64() {
     let llc = tools::llc();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-Os", "-w", "-S", "-o", "-"])
         .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/fib_calls.c"))

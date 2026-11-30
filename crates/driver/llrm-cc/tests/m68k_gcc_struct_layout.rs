@@ -75,8 +75,7 @@ fn without_the_patched_clang_m68k_refuses_naming_it() {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m68knoclang-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("f.c"), "int x;\n").unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "m68k-68020")
+    let run = tools::cc("m68k-68020")
         .env_remove("LLRM_CLANG_M68K")
         .args(["-O0", "-S", "-o"])
         .arg(dir.join("f.s"))

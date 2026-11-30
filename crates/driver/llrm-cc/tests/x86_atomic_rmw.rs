@@ -9,7 +9,6 @@
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 fn listing(
     target: &str,
@@ -20,8 +19,7 @@ fn listing(
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let asm = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", target)
+    let run = tools::cc(target)
         .env("LLRM_LLC", llc)
         .args(if target == "x86_32-linux" { vec!["-march=i486"] } else { vec![] })
         .args([level, "-w", "-S", "-o"])
@@ -90,8 +88,7 @@ fn a_64_bit_exchange_encodes_to_an_object() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for level in ["-O1", "-Os"] {
-        let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", "x86_64-linux")
+        let run = tools::cc("x86_64-linux")
             .env("LLRM_LLC", &llc)
             .args([level, "-w", "-c", "-o"])
             .arg(dir.join("a.o"))

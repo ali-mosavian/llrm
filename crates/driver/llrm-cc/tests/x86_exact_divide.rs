@@ -8,12 +8,9 @@
 #[path = "common/tools.rs"]
 mod tools;
 
-use std::process::Command;
-
 fn compiled(target: &str) -> String {
     let llc = tools::llc();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", target)
+    let run = tools::cc(target)
         .env("LLRM_LLC", llc)
         .args(["-O2", "-w", "-S", "-o", "-"])
         .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/exact_divide.c"))

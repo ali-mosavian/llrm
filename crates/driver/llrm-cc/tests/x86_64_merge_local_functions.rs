@@ -6,12 +6,9 @@
 #[path = "common/tools.rs"]
 mod tools;
 
-use std::process::Command;
-
 fn defined(level: &str) -> Vec<&'static str> {
     let llc = tools::llc();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args([level, "-w", "-S", "-o", "-"])
         .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/merge_local_functions.c"))

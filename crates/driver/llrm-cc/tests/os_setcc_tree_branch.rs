@@ -9,7 +9,6 @@ mod target_dir;
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 const SOURCE: &str = "typedef unsigned u32;
 u32 round_up(u32 m)
@@ -36,8 +35,7 @@ fn compile(
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("d.c"), source).unwrap();
     let run = |mode: &str, out: &str| {
-        let result = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", "x86_32-linux")
+        let result = tools::cc("x86_32-linux")
             .env("LLRM_CLANG_M16", &m16)
             .env("LLRM_LLC", target_dir::llc(&root))
             .args([flag, "-w", mode, "-march=i486", "-mabi=sysv", "-o"])

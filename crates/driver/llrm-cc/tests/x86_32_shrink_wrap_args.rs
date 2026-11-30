@@ -9,7 +9,6 @@
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 const SOURCE: &str = "long f(int n)\n{\n    long best = 0; int i;\n    for (i = 1; i <= n; ++i) {\n        unsigned long x = (unsigned long)i; int steps = 0;\n        while (x != 1) { x = (x & 1) ? 3 * x + 1 : x >> 1; ++steps; }\n        if (steps > best) best = steps;\n    }\n    return best;\n}\n";
 
@@ -23,8 +22,7 @@ fn a_stack_argument_read_at_entry_keeps_the_saves_at_entry() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("d.c"), SOURCE).unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
+    let run = tools::cc("x86_32-linux")
         .env("LLRM_LLC", llc)
         .args(["-O3", "-w", "-S", "-march=i486", "-o"])
         .arg(dir.join("d.s"))

@@ -10,7 +10,6 @@
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 fn assembly(level: &str) -> String {
     let llc = tools::llc();
@@ -18,8 +17,7 @@ fn assembly(level: &str) -> String {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let asm = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args([level, "-w", "-fno-pic", "-S", "-o"])
         .arg(&asm)

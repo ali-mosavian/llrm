@@ -78,12 +78,12 @@ pub fn needs(target: &str) -> bool {
     names.iter().all(|name| require(name).is_some()) && (!ow_tree || ow())
 }
 
-/// llrm-cc for `target`, given the tools its row names.
+/// llrm-cc for `target`, given the tools its row names; one missing is a fault.
 pub fn cc(target: &str) -> Command {
     let mut cc = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"));
     cc.env("LLRM_CC_TARGET", target);
     for name in row_tools(target).0 {
-        if let Some(path) = tool(&name) {
+        if let Some(path) = require(&name) {
             cc.env(name, path);
         }
     }

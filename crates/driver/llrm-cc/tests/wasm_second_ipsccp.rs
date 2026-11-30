@@ -7,7 +7,6 @@
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn a_function_called_with_constants_after_inlining_keeps_its_parameters_on_wasm() {
@@ -16,8 +15,7 @@ fn a_function_called_with_constants_after_inlining_keeps_its_parameters_on_wasm(
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/second_ipsccp.c");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "wasm32")
+    let run = tools::cc("wasm32")
         .env("LLRM_CLANG_WASM", clang)
         .env("LLRM_WASM_IR", "1")
         .args(["-O2", "-w", "-c", "-o"])

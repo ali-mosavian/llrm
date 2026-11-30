@@ -16,8 +16,7 @@ fn a_four_byte_call_pad_at_os_is_a_push_not_a_sub() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let object = dir.join("a.o");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
+    let run = tools::cc("x86_32-linux")
         .env("LLRM_LLC", llc)
         .args(["-march=i486", "-Os", "-fomit-frame-pointer", "-w", "-ffreestanding", "-c", "-o"])
         .arg(&object)

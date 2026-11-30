@@ -9,7 +9,6 @@
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const DETECTS: &str = "#include <fenv.h>
@@ -36,8 +35,7 @@ fn compile(
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m68ksoftfenv-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("f.c"), source).unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", target)
+    let run = tools::cc(target)
         .env("LLRM_CLANG_M68K", clang)
         .args(["-O1", "-S"])
         .args(flags)

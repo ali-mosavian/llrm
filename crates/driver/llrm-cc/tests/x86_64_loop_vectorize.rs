@@ -32,8 +32,7 @@ fn assembly_of(
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let asm = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", target)
+    let run = tools::cc(target)
         .env("LLRM_LLC", llc)
         .args([level, "-w", "-S", "-o"])
         .arg(&asm)
@@ -211,8 +210,7 @@ fn overlapping_forward_and_backward_copies_keep_their_bytes_at_o2() {
     let mut objects = Vec::new();
     for source in ["lv_run.c", "lv_loops.c", "lv_lanes.c", "lv_casts.c", "lv_narrow.c"] {
         let object = dir.join(format!("{source}.o"));
-        let built = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", "x86_64-linux")
+        let built = tools::cc("x86_64-linux")
             .env("LLRM_LLC", tools::llc())
             .args(["-O2", "-w", "-c", "-o"])
             .arg(&object)
@@ -303,8 +301,7 @@ fn a_byte_multiply_from_memory_assembles() {
     let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("lv-mulb-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-O2", "-w", "-c", "-o"])
         .arg(dir.join("a.o"))

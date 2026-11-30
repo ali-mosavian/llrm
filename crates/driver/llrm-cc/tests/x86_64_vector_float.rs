@@ -16,8 +16,7 @@ fn a_loop_filling_doubles_from_an_int_counter_is_vector_code_at_x86_64() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let asm = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-O2", "-w", "-S", "-o"])
         .arg(&asm)
@@ -43,8 +42,7 @@ fn a_vector_float_compare_makes_the_mask_gcc_makes() {
     std::fs::create_dir_all(&dir).unwrap();
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c");
     let object = dir.join("a.o");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-m64", "-fno-pic", "-O2", "-w", "-c", "-o"])
         .arg(&object)
@@ -59,8 +57,7 @@ fn a_vector_float_compare_makes_the_mask_gcc_makes() {
     let out = Command::new(&exe).output().unwrap();
     let expected = std::fs::read_to_string(tests.join("vector_float_compare.out")).unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
-    let asm = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let asm = tools::cc("x86_64-linux")
         .env("LLRM_LLC", tools::llc())
         .args(["-O2", "-w", "-S", "-o", "-"])
         .arg(tests.join("vector_float_compare.c"))
@@ -82,8 +79,7 @@ fn the_sfm16_float_cmp_kernel_is_cmpps_at_o2() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let asm = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-m64", "-fno-pic", "-O2", "-w", "-S", "-Dmain=bench_main_", "-I"])
         .arg(root.join("bench"))
@@ -115,8 +111,7 @@ fn a_float_init_loop_from_an_int_counter_is_cvtdq2ps_at_o2() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let asm = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-O2", "-w", "-S", "-o"])
         .arg(&asm)
@@ -139,8 +134,7 @@ fn an_unsigned_vector_convert_rounds_as_the_scalar_one_does() {
     std::fs::create_dir_all(&dir).unwrap();
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c");
     let object = dir.join("a.o");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-m64", "-fno-pic", "-O2", "-w", "-c", "-o"])
         .arg(&object)

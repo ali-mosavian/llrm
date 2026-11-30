@@ -9,7 +9,6 @@
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn a_strict_64_bit_conversion_is_fild_and_fistp_on_the_x87() {
@@ -19,8 +18,7 @@ fn a_strict_64_bit_conversion_is_fild_and_fistp_on_the_x87() {
     std::fs::create_dir_all(&dir).unwrap();
     for level in ["-O1", "-Os"] {
         let asm = dir.join("a.s");
-        let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", "x86_32-linux")
+        let run = tools::cc("x86_32-linux")
             .env("LLRM_LLC", &llc)
             .args(["-march=i486", level, "-w", "-S", "-o"])
             .arg(&asm)

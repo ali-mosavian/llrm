@@ -6,7 +6,6 @@
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn an_empty_asm_on_a_target_without_inline_asm_facts_is_dropped() {
@@ -44,8 +43,7 @@ fn an_empty_asm_whose_output_is_its_input_compiles_without_facts() {
         "float f(float a, float b) { float p = a * b; __asm__(\"\" : \"+r\"(p)); return p; }\n",
     )
     .unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "m68k-68000")
+    let run = tools::cc("m68k-68000")
         .args(["-O2", "-w", "-S", "-o"])
         .arg(dir.join("t.s"))
         .arg(dir.join("t.c"))
@@ -63,8 +61,7 @@ fn an_empty_asm_whose_output_is_its_input_is_not_folded_through() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("o.c"), "int f(void) { int p = 12; __asm__(\"\" : \"+r\"(p)); return p + 1; }\n").unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "m68k-68000")
+    let run = tools::cc("m68k-68000")
         .args(["-O2", "-w", "-S", "-o"])
         .arg(dir.join("o.s"))
         .arg(dir.join("o.c"))

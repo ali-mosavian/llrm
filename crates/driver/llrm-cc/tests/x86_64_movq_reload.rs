@@ -8,7 +8,6 @@
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn the_bits_of_a_double_kept_across_a_call_compile_at_x86_64() {
@@ -18,8 +17,7 @@ fn the_bits_of_a_double_kept_across_a_call_compile_at_x86_64() {
     std::fs::create_dir_all(&dir).unwrap();
     for level in ["-O1", "-O2", "-Os"] {
         let object = dir.join("m.o");
-        let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", "x86_64-linux")
+        let run = tools::cc("x86_64-linux")
             .env("LLRM_LLC", &llc)
             .args([level, "-w", "-c", "-o"])
             .arg(&object)

@@ -8,7 +8,6 @@
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn a_call_with_a_constant_five_byte_struct_is_inlined_and_folded_at_x86_64() {
@@ -17,8 +16,7 @@ fn a_call_with_a_constant_five_byte_struct_is_inlined_and_folded_at_x86_64() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let asm = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-O1", "-w", "-S", "-o"])
         .arg(&asm)

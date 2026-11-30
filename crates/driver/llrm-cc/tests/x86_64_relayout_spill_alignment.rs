@@ -7,7 +7,6 @@
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn a_four_byte_spill_slot_is_aligned_as_four_bytes_when_the_frame_is_laid_again() {
@@ -17,8 +16,7 @@ fn a_four_byte_spill_slot_is_aligned_as_four_bytes_when_the_frame_is_laid_again(
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let asm = dir.join("s.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-Os", "-w", "-S", "-I"])
         .arg(root.join("runtime/shared/posix"))

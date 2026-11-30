@@ -19,8 +19,7 @@ fn two_arms_each_loading_the_offset_they_read_are_not_hoisted_above_the_branch()
     std::fs::create_dir_all(&dir).unwrap();
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c");
     let object = dir.join("a.o");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-m64", "-fno-pic", "-O1", "-w", "-c", "-o"])
         .arg(&object)

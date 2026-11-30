@@ -7,7 +7,6 @@
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 /// Indirect jumps through a word in the listing of `m32_dispatch_unfactor.c` at
 /// `level`.
@@ -22,8 +21,7 @@ fn indirect_jumps(level: &str) -> Option<usize> {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let listing = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_16-wat")
+    let run = tools::cc("x86_16-wat")
         .env("LLRM_LLC", llc)
         .env("LLRM_CLANG_M16", m16)
         .args([level, "-w", "-ffreestanding", "-S", "-o"])
@@ -60,8 +58,7 @@ fn an_os_return_block_with_a_frame_pop_is_not_copied() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let listing = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_16-wat")
+    let run = tools::cc("x86_16-wat")
         .env("LLRM_LLC", llc)
         .env("LLRM_CLANG_M16", m16)
         .args(["-Os", "-w", "-S", "-o"])

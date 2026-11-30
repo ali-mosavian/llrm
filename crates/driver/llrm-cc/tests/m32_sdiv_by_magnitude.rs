@@ -3,11 +3,13 @@
 //! -c` is `x % c`) the positive one: two `imul`, 13 to 42 clocks each on the
 //! 486 (div_constants_long -O2: 27,108 `imul` against gcc's 21,072, +4.1% clk).
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn test_m32_quotient_and_remainder_by_a_negative_constant_multiply_once() {
@@ -16,8 +18,7 @@ fn test_m32_quotient_and_remainder_by_a_negative_constant_multiply_once() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("d.c"), "void qr(long x, long *o) { o[0] = x / -3; o[1] = x % -3; }\n").unwrap();
-    let done = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
+    let done = tools::cc("x86_32-linux")
         .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-O2", "-w", "-S", "-march=i486", "-mabi=sysv", "-o"])
         .arg(dir.join("d.s"))
