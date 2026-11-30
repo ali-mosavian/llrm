@@ -218,7 +218,8 @@ pub fn tied_with_classes(
             .with_loop_carried(loop_carried)
             .with_loop_carried_flow(loop_carried_flow)
             .with_to_known_register(to_known_register)
-            .with_classes(classes);
+            .with_classes(classes)
+            .with_pins(&body.pins);
         let mut insns: Vec<Arc<Insn>> = Vec::with_capacity(block.insns.len() + block.insns.len() / 4);
         let mut work: Vec<Arc<Insn>> = block.insns.to_vec();
         let mut place = 0;

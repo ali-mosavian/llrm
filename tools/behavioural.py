@@ -45,6 +45,8 @@ PROGRAMS = (
     "initialized_then_escapes",
     # a call area stored from SP over a register the prologue saved below it (m64 #10666 exposed it, m32 when shrink-wrapped)
     "call_area_below_saved", "call_area_shrink_wrapped",
+    # TwoAddress moved a shift below the def of CL a second shift needs: GORILLA's sun painted wrong on m32 (qbrt paint_sun)
+    "shift_two_counts",
 )
 
 
