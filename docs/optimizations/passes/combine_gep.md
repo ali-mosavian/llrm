@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/combine_gep.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/combine_gep.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/combine_gep.rs sha256:cc9cc4e7e142c73a823597dc6929a2095090e7758cade7123161182f1c0e26a0 -->
+<!-- src: crates/opt/llrm-transforms/src/combine_gep.rs sha256:317f61235dcf321f5bc583c1705e2743b538abb55d3dfc1c2f4fe6b3144780b0 -->
 
 # combine_gep
 
@@ -38,4 +38,4 @@ derived `inbounds`/`nuw` (:3641-3680), `foldSelectGEP` and the `srem` form.
 ```
 
 ## Used by
-Named by `combine_compares`, `combine_gep_base`, `combine_gep_index`, `combine_gep_merge`, `combine_gep_phi`, `combine_icmp_table`, `combine_sub`.
+Named by `cgpunmerge`, `combine_compares`, `combine_gep_base`, `combine_gep_index`, `combine_gep_merge`, `combine_gep_phi`, `combine_icmp_table`, `combine_sub`.
