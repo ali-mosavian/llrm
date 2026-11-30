@@ -296,6 +296,7 @@ pub fn machine_with<'a>(
             pushes_pad: target.pushes_pad(1),
             slot_scratch: registers.slot_scratch,
             in_bytes: target.call_frames_in_bytes(),
+            saved: registers.saved.len(),
         }),
         // On SSA, right after the pushes are made: a pushed value a load made,
         // read nowhere else, is pushed from the load's cell (the pin:
