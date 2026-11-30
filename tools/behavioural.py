@@ -96,7 +96,7 @@ def run_all(cwd: Path, env: dict) -> str:
         qbrt = subprocess.run([sys.executable, "tools/dosbatch/qbrt_run.py", work, "--only", *qbrt_set()], cwd=cwd, env=env, capture_output=True, text=True, errors="replace", timeout=1800)
     unnamed = "" if qbrt.returncode == 0 or re.search(r"^(NOTPASS|COMPILE-FAIL) ", qbrt.stdout, re.M) else "NOTPASS qbrt run failed: no program named\n"
     keys = " or ".join(qbgfx_set())
-    gfx = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tools/dosbatch/test_qbgfx.py", "-k", keys], cwd=cwd, env=env, capture_output=True, text=True, errors="replace", timeout=1800)
+    gfx = subprocess.run(["uv", "run", "-q", "--project", "tools", "python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tools/dosbatch/test_qbgfx.py", "-k", keys], cwd=cwd, env=env, capture_output=True, text=True, errors="replace", timeout=1800)
     gfx_unnamed = "" if gfx.returncode == 0 or re.search(r"^FAILED .*test_graphics_probe", gfx.stdout, re.M) else "FAILED qbgfx run failed: no probe named\n"
     return done.stdout + done.stderr + f"\n{QBRT_HEADER}\n" + qbrt.stdout + qbrt.stderr + unnamed + f"\n{QBGFX_HEADER}\n" + gfx.stdout + gfx.stderr + gfx_unnamed
 
