@@ -260,7 +260,7 @@ pub fn machine_with<'a>(
             limit: classes.available.len(),
             classes: Rc::clone(classes),
             spare_ranges: target.size && target.target().tti().is_some_and(|tti| tti.sink_spares_ranges()),
-            split_bytes: target.split_bytes,
+            split_bytes: target.edge_split_bytes(),
         }),
         // On SSA, after sinking (the pin's PeepholeOptimizer): a subtract
         // nothing reads is a compare (optimizeCompareInstr).
@@ -311,7 +311,7 @@ pub fn machine_with<'a>(
         Box::new(phielim::PhiElimination {
             unoptimized: !target.optimized,
             size: target.size,
-            split_bytes: target.split_bytes,
+            split_bytes: target.edge_split_bytes(),
             share_congruent: target.share_congruent_phis,
         }),
         // After the shrinking of live ranges: a `setcc` zero-extended is a

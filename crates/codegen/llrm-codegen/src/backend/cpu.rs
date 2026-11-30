@@ -345,6 +345,15 @@ impl Profile {
         }
     }
 
+    /// `split_bytes`, with the copies a value costs where the target ties a
+    /// result to a source (`Machine::two_address`).
+    pub fn edge_split_bytes(&self) -> crate::backend::edges::SplitBytes {
+        crate::backend::edges::SplitBytes {
+            copies_per_value: 1 + i64::from(self.target().two_address()),
+            ..self.split_bytes
+        }
+    }
+
     /// The MIR target this profile prices: its target's cost model on its CPU.
     pub fn target(&self) -> std::rc::Rc<dyn llrm_mir::target::Machine> {
         llrm_mir::counts::bump(llrm_mir::counts::Event::MachineModels);

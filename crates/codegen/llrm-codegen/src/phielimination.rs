@@ -751,7 +751,7 @@ mod tests {
     }
 
     /// Under optsize an edge is split where the copies the block spares cost
-    /// at least its jump (DEVIATE EDGE-SPLIT-OS): the edge `0 -> 2` above
+    /// more than its jump (DEVIATE EDGE-SPLIT-OS): the edge `0 -> 2` above
     /// has one phi, so one copy against a jump. A transfer placed after
     /// allocation on a critical edge always gets its block, since in block 0
     /// it would also reach block 1.
@@ -769,14 +769,14 @@ mod tests {
         let blocks = |size: bool, jump: i64| {
             let mut pass = crate::backend::phielim::PhiElimination {
                 size,
-                split_bytes: SplitBytes { jump, copy: 2, op: 2 },
+                split_bytes: SplitBytes { jump, copy: 2, op: 2, copies_per_value: 1 },
                 ..Default::default()
             };
             pass.transform(was.clone()).expect("lowers").blocks.len()
         };
         assert_eq!(blocks(false, 5), 5, "the premise: a speed build splits it, whatever the jump");
-        assert_eq!(blocks(true, 5), 4, "a jump dearer than the copy it spares: no block");
-        assert_eq!(blocks(true, 2), 5, "a jump the copy pays for: the block");
+        assert_eq!(blocks(true, 2), 4, "a jump as dear as the copy it spares saves nothing: no block");
+        assert_eq!(blocks(true, 1), 5, "a jump the copy more than pays for: the block");
         let plain = body(vec![
             block(0, vec![def(1), branch(2)], &[2, 1], vec![]),
             block(1, vec![read(1), jump(3)], &[3], vec![]),

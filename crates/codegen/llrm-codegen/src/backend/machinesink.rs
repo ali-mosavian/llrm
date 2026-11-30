@@ -571,7 +571,7 @@ impl Sinker {
             flags_live_in: Vec::new(),
             limit: usize::MAX,
             spare_ranges: false,
-            bytes: SplitBytes::default(),
+            bytes: SplitBytes::FREE,
             cheap_immediate: llrm_target::x86_cheap_move_immediate,
             cheap_row: |_| false,
             pinned: HashSet::default(),
@@ -1293,7 +1293,7 @@ pub fn sunk_within(
     limit: usize,
     classes: Option<&crate::backend::classes::RegisterClasses>,
 ) -> LirBody {
-    sunk_within_ranges(body, size, limit, classes, false, SplitBytes::default())
+    sunk_within_ranges(body, size, limit, classes, false, SplitBytes::FREE)
 }
 
 /// [`sunk_within`], and with `spare_ranges` DEVIATE SINK-EXT.
@@ -1855,9 +1855,9 @@ mod tests {
         assert_eq!(moved.blocks.len(), 5, "and went into a block of its own on the edge to the join");
         // DEVIATE EDGE-SPLIT-OS: the block must pay for its jump in the copies
         // it spares (one here); QB gline.c -Os +32 B with every split.
-        let priced = |jump: i64| sunk_priced(&body, true, SplitBytes { jump, copy: 2, op: 2 }).blocks.len();
-        assert_eq!(priced(5), 4, "a jump dearer than the copy it spares: no block");
-        assert_eq!(priced(2), 5, "a jump the copy pays for: the block");
+        let priced = |jump: i64| sunk_priced(&body, true, SplitBytes { jump, copy: 2, op: 2, copies_per_value: 1 }).blocks.len();
+        assert_eq!(priced(2), 4, "a jump as dear as the copy it spares saves nothing: no block");
+        assert_eq!(priced(1), 5, "a jump the copy more than pays for: the block");
     }
 
     /// `x > 65520 ? x - 65521 : x` in a build for size: the `add` was computed
@@ -2005,7 +2005,7 @@ mod tests {
         body.registers = Some(llrm_lir::registers::Regs(&llrm_x86_m16::REGISTER_INFO));
         let first = |body: &LirBody| body.blocks[0].insns.first().and_then(|one| one.what.as_ref()?.name.clone());
         assert_ne!(first(&sunk_within(&body, true, usize::MAX, None)).as_deref(), Some("fadd"), "the pin sinks it");
-        let spared = sunk_within_ranges(&body, true, usize::MAX, None, true, SplitBytes::default());
+        let spared = sunk_within_ranges(&body, true, usize::MAX, None, true, SplitBytes::FREE);
         assert_eq!(first(&spared).as_deref(), Some("fadd"), "the size rule keeps it");
     }
 

@@ -35,9 +35,17 @@ pub struct SplitBytes {
     pub copy: i64,
     /// An instruction moved into the block, as a register operation.
     pub op: i64,
+    /// Copies a value costs where it is made and where a phi takes it: a
+    /// two-address target ties the result to a source, so a value made apart
+    /// from its phi is copied once more.
+    pub copies_per_value: i64,
 }
 
 impl SplitBytes {
+    /// A block on an edge that costs nothing: what a caller that prices no
+    /// target (a test, a probe) asks.
+    pub const FREE: Self = Self { jump: 0, copy: 1, op: 0, copies_per_value: 1 };
+
     /// The sizes `target` states, for values of `width` bytes.
     pub fn of(
         target: &dyn llrm_target::Target,
@@ -47,7 +55,12 @@ impl SplitBytes {
             || target.register_op_bytes(width),
             |bytes| (bytes.copy)(width, bytes.plain),
         );
-        Self { jump: target.jump_bytes(), copy, op: target.register_op_bytes(width) }
+        Self {
+            jump: target.jump_bytes(),
+            copy,
+            op: target.register_op_bytes(width),
+            copies_per_value: 1,
+        }
     }
 }
 
@@ -69,14 +82,14 @@ pub struct SplitGain {
 /// block's jump only grows the code unless it spares copies: x86_32 -Os
 /// div_constants_long +42 instructions without the split, arm64 QB gline.c
 /// +32 B with it. At size a split is made where the copies it spares cost
-/// at least the jump and the instructions made again, by the target's own
+/// more than the jump and the instructions made again, by the target's own
 /// sizes. `bytes`: none where the phase has no copy to spare (a preheader).
 pub fn may_split_for_size(
     size: bool,
     bytes: Option<&SplitBytes>,
     gain: SplitGain,
 ) -> bool {
-    !size || bytes.is_some_and(|b| gain.copies * b.copy >= b.jump + gain.duplicated * b.op)
+    !size || bytes.is_some_and(|b| gain.copies * b.copies_per_value * b.copy > b.jump + gain.duplicated * b.op)
 }
 
 /// `blocks` with the end of each block `touched` names settled for the order:
