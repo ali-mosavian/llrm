@@ -38,7 +38,7 @@ use llrm_transforms::trial::{self, differing, only};
 
 use super::{Options, assembled, assembled_module, compiled_module, optimized_program, stage_files};
 use crate::backend::cpu::Profile;
-use crate::backend::{combiner, executed, masm};
+use crate::backend::{assemble, combiner, executed, masm};
 
 /// The -O1 trial's loop-size limit, on a target that states one.
 fn o1_unroll_limit(options: &Options) -> Option<u32> {
@@ -414,6 +414,9 @@ struct Variant {
     ipra: bool,
     /// The combiner left a chain alone for its -Os size rule.
     chain: bool,
+    /// The functions as this variant's assembly made them, for the second
+    /// assembly of COMBINER-OS-TRIAL to take the unchanged ones from.
+    memo: Option<assemble::Memo>,
 }
 
 /// `program` assembled, noting whether the backend folded a leaf.
@@ -425,10 +428,11 @@ fn built(
     let _ = crate::backend::leaffold::take_folded();
     let _ = trial::take_ipra_matters();
     let _ = combiner::left_at_size();
-    let built = assembled(&program, name, options)?;
+    let (built, memo) = assemble::recording(|| assembled(&program, name, options));
+    let built = built?;
     let ipra = trial::take_ipra_matters();
     let chain = combiner::left_at_size();
-    Ok(Variant { built, program, folded: crate::backend::leaffold::take_folded(), ipra, chain })
+    Ok(Variant { built, program, folded: crate::backend::leaffold::take_folded(), ipra, chain, memo })
 }
 
 /// DEVIATE LEAF-FOLD-TRIAL: where the backend folded a leaf's constant into the
@@ -463,20 +467,25 @@ fn with_leaf_trial(
     // DEVIATE IPRA-OS-TRIAL: the module assembled with the locally binding
     // callees' register facts, kept where the object is smaller.
     if variant.ipra && ipra_trial(options) {
-        let second = remade(true, false)?;
+        let (second, memo) = assemble::recording(|| remade(true, false));
+        let second = second?;
         ipra_on = smaller_than(&variant.built, &second);
         if llrm_support::debug::enabled("trial") {
             eprintln!("trial ipra-local: {}", if ipra_on { "kept" } else { "put back" });
         }
         if ipra_on {
             variant.built = second;
+            variant.memo = memo;
         }
     }
     // COMBINER-OS-TRIAL: where the combiner left a chain
     // for its size rule, the module is assembled with the rule lifted and kept
     // where it is smaller (clocks break a tie).
     if variant.chain && combiner_trial(options) {
-        let second = remade(ipra_on, true)?;
+        let second = match &variant.memo {
+            Some(memo) => assemble::reusing(memo, || remade(ipra_on, true)),
+            None => remade(ipra_on, true),
+        }?;
         chain_on = combiner_pays(&variant.built, &second, options, unpadded)?;
         if llrm_support::debug::enabled("trial") {
             eprintln!("trial combiner-os: {}", if chain_on { "kept" } else { "put back" });

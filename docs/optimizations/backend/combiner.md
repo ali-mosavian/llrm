@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/combiner.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/combiner.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:50858c233f824a2ae21769f3eb9aea1e393f0d2b6c0ed7f7e661e7f51a62997e -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:690cc4e6e4e296f9caca468ae22fb8e280e2dfce4d111596512c616510229b2a -->
 
 # combiner
 
@@ -47,12 +47,16 @@ On SSA, after `leaopt` and before `phielim` (the pin's `addILPOpts`, after
 `reduceRegisterPressure` and the throughput and accumulator patterns are
 not X86's.
 
-At -Os a pattern is taken only where it inserts fewer instructions than it
-deletes, for every pattern on every target: none shrinks, so none is made.
-The pin falls back to the critical path there, which grew x86_64 -Os code
-(div8_os +7 B) through the allocator's luck with the new order. A module
-with a chain so left is assembled again with the rule lifted and the smaller
-kept (COMBINER-OS-TRIAL, `driver::trial`).
+DEVIATE COMBINER-OS-TRIAL x86 2026-12-31: at -Os a pattern is taken only
+where it inserts fewer instructions than it deletes, for every pattern on
+every target: none shrinks, so none is made. The pin falls back to the
+critical path there, which grew x86_64 -Os code (div8_os +7 B) through the
+allocator's luck with the new order. A module with a chain so left is
+assembled again, taking only the functions that can change, with the rule
+lifted, and the smaller kept (`driver::trial`). Exit: the pin's allocator
+order that gives c044's 287/293 B on div8_os and call_keeps is translated
+(row COMBINER-MC-OS-RA), and the first compile then takes the pin's
+reassociation at -Os.
 
 DEVIATE MC1 (owner w3, exit 2026-12-12): the trace is the
 block alone. `MachineTraceMetrics`

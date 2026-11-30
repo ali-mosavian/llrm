@@ -42,12 +42,16 @@
 //! `reduceRegisterPressure` and the throughput and accumulator patterns are
 //! not X86's.
 //!
-//! At -Os a pattern is taken only where it inserts fewer instructions than it
-//! deletes, for every pattern on every target: none shrinks, so none is made.
-//! The pin falls back to the critical path there, which grew x86_64 -Os code
-//! (div8_os +7 B) through the allocator's luck with the new order. A module
-//! with a chain so left is assembled again with the rule lifted and the smaller
-//! kept (COMBINER-OS-TRIAL, `driver::trial`).
+//! DEVIATE COMBINER-OS-TRIAL x86 2026-12-31: at -Os a pattern is taken only
+//! where it inserts fewer instructions than it deletes, for every pattern on
+//! every target: none shrinks, so none is made. The pin falls back to the
+//! critical path there, which grew x86_64 -Os code (div8_os +7 B) through the
+//! allocator's luck with the new order. A module with a chain so left is
+//! assembled again, taking only the functions that can change, with the rule
+//! lifted, and the smaller kept (`driver::trial`). Exit: the pin's allocator
+//! order that gives c044's 287/293 B on div8_os and call_keeps is translated
+//! (row COMBINER-MC-OS-RA), and the first compile then takes the pin's
+//! reassociation at -Os.
 //!
 //! DEVIATE MC1 (owner w3, exit 2026-12-12): the trace is the
 //! block alone. `MachineTraceMetrics`
@@ -487,6 +491,12 @@ pub fn left_at_size() -> bool {
     LEFT.with(|left| left.replace(false))
 }
 
+/// Note that a function was left a chain: the module's own, once its functions
+/// are made.
+pub fn note_left() {
+    LEFT.with(|left| left.set(true));
+}
+
 /// Run `route` with the -Os size rule lifted or not.
 pub fn rebuilding<T>(
     on: bool,
@@ -547,16 +557,19 @@ pub fn combined(
     if !has_chain(&body) {
         return body;
     }
-    if cpu.size && !taken_at_size(REASSOC_INSERTS, REASSOC_DELETES) && !REBUILD.with(Cell::get) {
-        LEFT.with(|left| left.set(true));
-        return body;
-    }
+    let left_alone = cpu.size && !taken_at_size(REASSOC_INSERTS, REASSOC_DELETES) && !REBUILD.with(Cell::get);
     let mut facts = Facts::of(&body, cpu);
     let mut next = body.next_value();
     let mut like: Vec<(u32, u32)> = Vec::new();
     let found: Vec<Option<Vec<Arc<Insn>>>> =
         body.blocks.iter().map(|block| combine_block(&mut facts, block, &mut next, &mut like)).collect();
     if found.iter().all(Option::is_none) {
+        return body;
+    }
+    // A rebuild the size rule refused, found: only a body it would change is
+    // one the trial has anything to make again for.
+    if left_alone {
+        LEFT.with(|left| left.set(true));
         return body;
     }
     let blocks: Vec<Block> = body
