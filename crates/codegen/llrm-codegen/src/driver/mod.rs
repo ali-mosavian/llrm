@@ -343,6 +343,7 @@ pub fn compiled(
                 options.machine.far_bss,
                 options.machine.bss_begin,
                 options.arch.layout().segment_bytes(),
+                options.cpu()?.size,
             )
         })?;
         let suffix = if program.modules.len() > 1 { format!("-{}", hir.name) } else { String::new() };
