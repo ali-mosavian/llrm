@@ -1366,7 +1366,19 @@ impl Parser {
                 if to != ty {
                     return self.fail_on(line, "a constant cast's type is the one it is given as");
                 }
-                ConstantKind::Expr(ConstantExpr::Cast { op, value })
+                // The m16 clang writes a label's address as `bitcast (ptr
+                // addrspace(1) blockaddress(..) to ptr)`, which LLVM's verifier
+                // refuses and nothing lowers: a label's address in the pointer
+                // type asked for is the same address.
+                if let ConstantKind::Expr(ConstantExpr::BlockAddress { function, block }) =
+                    self.module.context.get(value).kind
+                    && matches!(op, CastOp::BitCast | CastOp::AddrSpaceCast)
+                    && matches!(shape, Type::Pointer(_))
+                {
+                    ConstantKind::Expr(ConstantExpr::BlockAddress { function, block })
+                } else {
+                    ConstantKind::Expr(ConstantExpr::Cast { op, value })
+                }
             }
             _ => {
                 self.at -= 1;
