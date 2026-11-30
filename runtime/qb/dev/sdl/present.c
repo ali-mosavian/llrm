@@ -49,6 +49,7 @@ void sdl_present_close(void)
     window = 0;
 }
 
+/* The caller holds host_state_lock: the SDL thread writes the frame, its size and `shown` under it. */
 const uint32_t *sdl_present_argb(unsigned *width, unsigned *height)
 {
     if (!shown)
@@ -169,6 +170,8 @@ int sdl_present_frame(void)
     to = sdl_fit(width, height, (int)frame_width);
     SDL_RenderCopy(renderer, texture, 0, &(SDL_Rect){to.x, to.y, to.w, to.h});
     SDL_RenderPresent(renderer);
+    host_state_lock();
     shown = 1;
+    host_state_unlock();
     return 1;
 }
