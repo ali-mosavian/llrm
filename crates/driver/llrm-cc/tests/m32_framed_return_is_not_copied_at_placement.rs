@@ -9,7 +9,9 @@
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
+
+#[path = "common/code_bytes.rs"]
+mod code_bytes;
 
 #[test]
 fn test_m32_o2_a_return_with_a_frame_teardown_is_not_copied_by_placement() {
@@ -32,8 +34,6 @@ fn test_m32_o2_a_return_with_a_frame_teardown_is_not_copied_by_placement() {
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    let sizes = Command::new("size").arg(&object).output().unwrap();
-    let text = String::from_utf8_lossy(&sizes.stdout);
-    let code: u32 = text.lines().nth(1).and_then(|row| row.split_whitespace().next()).unwrap().parse().unwrap();
-    assert!(code <= 3600, "{code} B of code, 3556 expected, 3660 before the teardown was counted:\n{text}");
+    let code = code_bytes::code_bytes(&object);
+    assert!(code <= 3600, "{code} B of code, 3556 expected, 3660 before the teardown was counted");
 }

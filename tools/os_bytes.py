@@ -124,16 +124,25 @@ def measure(targets: list[str], work: Path, jobs: int = 8) -> dict[str, int | st
     return dict(sorted(sizes.items()))
 
 
+BASE_WRONG = "base miscompile"  # a waived row's cause starts with this: the base's bytes are a wrong program, so the program is not judged
+
+
+def _waiver_rows(rows_diff: str) -> list[dict]:
+    """The rows a diff of the rows file adds that are -Os bytes rows with a cause, an owner and an exit."""
+    header = next(line for line in (ROOT / ROWS_FILE).read_text().splitlines() if line.startswith("| id |"))
+    added = [line[1:] for line in rows_diff.splitlines() if line.startswith("+| ") and not line.startswith("+| id |")]
+    return [row for row in rows("\n".join([header, "| --- |", *added])) if "Os" in row.get("level", "") and "bytes" in row.get("metric", "") and all(row.get(field) for field in ("cause", "owner", "exit"))]
+
+
 def waived(rows_diff: str) -> set[str]:
     """The rows a diff of the rows file adds that excuse -Os bytes growth: level Os, metric bytes, a cause, an owner and an exit. A row names
     the programs it excuses in its program/module cell."""
-    header = next(line for line in (ROOT / ROWS_FILE).read_text().splitlines() if line.startswith("| id |"))
-    added = [line[1:] for line in rows_diff.splitlines() if line.startswith("+| ") and not line.startswith("+| id |")]
-    found = set()
-    for row in rows("\n".join([header, "| --- |", *added])):
-        if "Os" in row.get("level", "") and "bytes" in row.get("metric", "") and all(row.get(field) for field in ("cause", "owner", "exit")):
-            found.add(row["program/module"])
-    return found
+    return {row["program/module"] for row in _waiver_rows(rows_diff)}
+
+
+def base_wrong(rows_diff: str) -> set[str]:
+    """The program/module cells of the waived rows whose cause starts `base miscompile`: judge leaves those programs out of the net and the grown list."""
+    return {row["program/module"] for row in _waiver_rows(rows_diff) if row["cause"].strip().strip("`").startswith(BASE_WRONG)}
 
 
 def excused(key: str, programs: set[str]) -> bool:
@@ -142,10 +151,12 @@ def excused(key: str, programs: set[str]) -> bool:
     return any(named.search(cell) for cell in programs)
 
 
-def judge(base: dict[str, int | str], head: dict[str, int | str], programs: set[str]) -> tuple[list[str], str]:
+def judge(base: dict[str, int | str], head: dict[str, int | str], programs: set[str], wrong: set[str] = frozenset()) -> tuple[list[str], str]:
     """(refusals, summary): net -Os bytes over the programs both sides built must not grow, a grown program needs a waived row, and a program the
-    base built must build on the head."""
-    common = [key for key in base if key in head and isinstance(base[key], int) and isinstance(head[key], int)]
+    base built must build on the head. A program a `base miscompile` row names (`wrong`) is out of the net and the grown list, its bytes printed in the summary."""
+    both_built = [key for key in base if key in head and isinstance(base[key], int) and isinstance(head[key], int)]
+    left_out = [key for key in both_built if excused(key, wrong)]
+    common = [key for key in both_built if key not in left_out]
     net = sum(head[key] - base[key] for key in common)
     refusals = []
     if net > 0:
@@ -155,7 +166,7 @@ def judge(base: dict[str, int | str], head: dict[str, int | str], programs: set[
     refusals += [f"{key}: built on the base, not on the head ({head[key][len(REFUSED):][:160]})" for key in base if isinstance(base[key], int) and isinstance(head.get(key), str)]
     new = [key for key in head if key not in base]
     both = [key for key in base if isinstance(base[key], str) and isinstance(head.get(key), str)]
-    summary = f"{len(common)} programs, net {net:+d} B, {len(grown)} grown" + (f", {len(new)} new (not counted)" if new else "") + (f", {len(both)} refused on both: {' '.join(both)[:200]}" if both else "")
+    summary = f"{len(common)} programs, net {net:+d} B, {len(grown)} grown" + (f", {len(left_out)} excluded: base wrong ({'; '.join(f'{key} {base[key]} -> {head[key]} B' for key in left_out)})" if left_out else "") + (f", {len(new)} new (not counted)" if new else "") + (f", {len(both)} refused on both: {' '.join(both)[:200]}" if both else "")
     return refusals, summary
 
 
