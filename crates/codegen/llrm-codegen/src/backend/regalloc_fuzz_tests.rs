@@ -841,12 +841,13 @@ fn allocated(
     let mut phases: Vec<Box<dyn LIRTransform>> = vec![
         Box::new(crate::backend::constrain::FixedCopies::m16(&crate::support::hash::IndexMap::default())),
         Box::new(RegAlloc::new(
-        None,
-        None,
-        ProfileOrName::Name(cpu),
-        segments,
-        &crate::backend::classes::RegisterClasses::m16(),
-    )?)];
+            None,
+            None,
+            ProfileOrName::Name(cpu),
+            segments,
+            &crate::backend::classes::RegisterClasses::m16(),
+        )?),
+    ];
     if std::env::var_os("FUZZ_NO_PARCOPY").is_none() {
         phases.push(Box::new(ParallelCopy::default()));
     }

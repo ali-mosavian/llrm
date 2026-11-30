@@ -1759,8 +1759,10 @@ mod tests {
             index: Some(Held { value: 1, width: 2, offset: 0 }),
             ..Mem::new(Some(Addr::new(Space::Literal, 0)), 2)
         };
-        let lea = _insn(semantics(Operation::Address, "lea", vec![held(3, 2)], vec![Loc::Mem(cell)]), &[3], &[2, 1], 0x14);
-        let dec = _insn(semantics(Operation::Binary, "sub", vec![held(1, 2)], vec![held(1, 2), imm(1, 2)]), &[1], &[1], 0x20);
+        let lea =
+            _insn(semantics(Operation::Address, "lea", vec![held(3, 2)], vec![Loc::Mem(cell)]), &[3], &[2, 1], 0x14);
+        let dec =
+            _insn(semantics(Operation::Binary, "sub", vec![held(1, 2)], vec![held(1, 2), imm(1, 2)]), &[1], &[1], 0x20);
         let branch = _insn(semantics(Operation::Branch, "jne", vec![], vec![]), &[], &[], 0x22);
         let body = flow(vec![
             block_to(0x10, vec![defined(1, 0x10), defined(2, 0x12), lea], &[0x20]),
@@ -1773,7 +1775,11 @@ mod tests {
             crate::backend::regclass::classes(body, &BTreeSet::from([1]), &target::BUILT_IN, &m16).get(&1).cloned()
         };
         assert_eq!(class_of_1(&body), Some(indexes.clone()), "premise: the counter is confined to the indexes");
-        let mut step = super::ColdReadCopies { classes: m16.clone(), segments: target::BUILT_IN.clone(), pinned: IndexMap::default() };
+        let mut step = super::ColdReadCopies {
+            classes: m16.clone(),
+            segments: target::BUILT_IN.clone(),
+            pinned: IndexMap::default(),
+        };
         let got = crate::model::passes::LIRTransform::transform(&mut step, body).expect("copies");
         assert_ne!(class_of_1(&got), Some(indexes), "the counter is still confined to si/di");
     }
@@ -1987,7 +1993,9 @@ pub fn admitted(
     let outside: BTreeSet<u32> = pinned
         .iter()
         .filter(|(value, register)| {
-            confined.get(*value).is_some_and(|choices| !choices.iter().any(|choice| ir::root(*choice) == ir::root(**register)))
+            confined
+                .get(*value)
+                .is_some_and(|choices| !choices.iter().any(|choice| ir::root(*choice) == ir::root(**register)))
         })
         .map(|(value, _register)| *value)
         .collect();
@@ -2028,7 +2036,12 @@ impl FixedCopies {
     /// The step as the m16 built-in target runs it, before an allocator given
     /// `pinned`.
     pub(crate) fn m16(pinned: &IndexMap<u32, RegId>) -> Self {
-        Self { classes: RegisterClasses::m16(), size: false, segments: target::BUILT_IN.clone(), pinned: pinned.clone() }
+        Self {
+            classes: RegisterClasses::m16(),
+            size: false,
+            segments: target::BUILT_IN.clone(),
+            pinned: pinned.clone(),
+        }
     }
 }
 
@@ -2072,10 +2085,14 @@ impl crate::model::passes::LIRTransform for FixedCopies {
         }
         let (given, undelivered) = admitted(&body, &given, &confined, &self.segments, &body.pins);
         if let Some(value) = undelivered {
-            return Err(format!("value#{value} is pinned outside its register class and has no defining occurrence to split"));
+            return Err(format!(
+                "value#{value} is pinned outside its register class and has no defining occurrence to split"
+            ));
         }
         let (mut made, fixed) = constrained(&body, Some(&given), &self.classes, self.size);
-        if let Some(value) = fixed.iter().find(|(value, register)| given.get(*value).is_some_and(|had| had != *register)) {
+        if let Some(value) =
+            fixed.iter().find(|(value, register)| given.get(*value).is_some_and(|had| had != *register))
+        {
             return Err(format!("value#{} is pinned and required in different registers", value.0));
         }
         // A pin released above leaves the body too.

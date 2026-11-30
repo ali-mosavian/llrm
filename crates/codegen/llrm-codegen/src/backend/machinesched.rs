@@ -505,10 +505,12 @@ pub fn graph_pinned(
         for (one, effect) in insns.iter().zip(&mut effects) {
             if let Some(effect) = effect {
                 let lanes = |values: &[u32]| {
-                    values.iter().filter_map(|value| pins.get(value)).fold(
-                        crate::backend::peephole::Lanes::new(),
-                        |lanes, register| lanes.or(&crate::backend::peephole::_lanes(regs, *register)),
-                    )
+                    values
+                        .iter()
+                        .filter_map(|value| pins.get(value))
+                        .fold(crate::backend::peephole::Lanes::new(), |lanes, register| {
+                            lanes.or(&crate::backend::peephole::_lanes(regs, *register))
+                        })
                 };
                 effect.writes = effect.writes.or(&lanes(&one.defines));
                 effect.reads = effect.reads.or(&lanes(&one.uses));
@@ -1488,7 +1490,8 @@ pub fn scheduled(
                         let live_thru = live_out.iter().copied().filter(|value| !tied.contains(value)).collect();
                         Tracking { model, live_out, live_thru }
                     });
-                    let mut deps = graph_pinned(slice, regs, bits, sched, insns.get(region.end).map(|one| &**one), &body.pins);
+                    let mut deps =
+                        graph_pinned(slice, regs, bits, sched, insns.get(region.end).map(|one| &**one), &body.pins);
                     if trace() {
                         let held: Vec<_> = deps.exit_latency.iter().enumerate().filter(|(_, l)| **l > 0).collect();
                         eprintln!("machinesched exit edges {held:?}");

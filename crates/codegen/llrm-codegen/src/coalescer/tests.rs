@@ -1996,8 +1996,7 @@ fn test_a_parameter_the_entry_copies_out_of_its_delivery_keeps_its_split() {
     let mut delivery = Insn::new(0, None, None, vec![58], vec![]);
     delivery.delivers = vec![(Held { value: 58, width: 4, offset: 0 }, RegId::EAX)];
     let split = copy(46, 1);
-    let was =
-        body(&[(&[Arc::new(delivery), copy(1, 58), read(1)], &[1]), (&[Arc::clone(&split), read(46)], &[])]);
+    let was = body(&[(&[Arc::new(delivery), copy(1, 58), read(1)], &[1]), (&[Arc::clone(&split), read(46)], &[])]);
     let palette: BTreeSet<RegId> = [RegId::EAX, RegId::EBX].into_iter().collect();
     let env = TargetEnv {
         palettes: IndexMap::from_iter([1, 46, 58].map(|value| (value, std::rc::Rc::new(palette.clone())))).into(),
@@ -2060,7 +2059,10 @@ fn test_a_copy_into_a_kept_pinned_value_is_neither_local_nor_terminal() {
         free_when_unnarrowed: false,
     };
     let mut lis = LiveIntervals::new(&was);
-    assert!(super::driver::is_local_copy(&mut lis, &env(false), into.id()), "premise: a copy inside one block is local");
+    assert!(
+        super::driver::is_local_copy(&mut lis, &env(false), into.id()),
+        "premise: a copy inside one block is local"
+    );
     assert!(!super::driver::is_local_copy(&mut lis, &env(true), into.id()), "a copy into a fixed register was local");
     assert!(!super::driver::apply_terminal_rule(&mut lis, &env(true), into.id(), 0));
 }
