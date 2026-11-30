@@ -26,14 +26,57 @@ use std::sync::Arc;
 use crate::model::ir::{Operation, Semantics};
 use crate::model::lir::{self, Block, Insn, LirBlock, LirBody};
 
-/// Whether a phase may split an edge for speed in a body built under optsize
-/// (`size`). DEVIATE EDGE-SPLIT-OS: no. The pin splits at any size
+/// What a block of its own on an edge costs, in bytes, on one target.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SplitBytes {
+    /// The jump that ends the block.
+    pub jump: i64,
+    /// A register copy.
+    pub copy: i64,
+    /// An instruction moved into the block, as a register operation.
+    pub op: i64,
+}
+
+impl SplitBytes {
+    /// The sizes `target` states, for values of `width` bytes.
+    pub fn of(
+        target: &dyn llrm_target::Target,
+        width: i64,
+    ) -> Self {
+        let copy = target.move_bytes().map_or_else(
+            || target.register_op_bytes(width),
+            |bytes| (bytes.copy)(width, bytes.plain),
+        );
+        Self { jump: target.jump_bytes(), copy, op: target.register_op_bytes(width) }
+    }
+}
+
+/// What a split buys, in the units it is priced in.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SplitGain {
+    /// Copies the block spares: a value only a phi reads is made on the edge
+    /// and is the phi's copy, instead of being made above the branch and
+    /// copied.
+    pub copies: i64,
+    /// Instructions that would be made again in a second block.
+    pub duplicated: i64,
+}
+
+/// Whether a phase may split an edge in a body built under optsize (`size`).
+/// DEVIATE EDGE-SPLIT-OS: the pin splits at any size
 /// (`MachineSinking::isWorthBreakingCriticalEdge`,
-/// `MachineLoop::getOrCreatePreheader`, `SplitPHIEdges`), and the block's
-/// jump only grows the code: QB arm64 -Os 298828 B with these splits, 298268
-/// without. A split a phase needs for correctness does not ask.
-pub fn may_split_for_size(size: bool) -> bool {
-    !size
+/// `MachineLoop::getOrCreatePreheader`, `SplitPHIEdges`) for speed, and the
+/// block's jump only grows the code unless it spares copies: x86_32 -Os
+/// div_constants_long +42 instructions without the split, arm64 QB gline.c
+/// +32 B with it. At size a split is made where the copies it spares cost
+/// at least the jump and the instructions made again, by the target's own
+/// sizes. `bytes`: none where the phase has no copy to spare (a preheader).
+pub fn may_split_for_size(
+    size: bool,
+    bytes: Option<&SplitBytes>,
+    gain: SplitGain,
+) -> bool {
+    !size || bytes.is_some_and(|b| gain.copies * b.copy >= b.jump + gain.duplicated * b.op)
 }
 
 /// `blocks` with the end of each block `touched` names settled for the order:

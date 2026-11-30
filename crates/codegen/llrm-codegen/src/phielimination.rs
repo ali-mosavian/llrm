@@ -94,6 +94,7 @@ thread_local! {
 fn edges_to_split(
     body: &LirBody,
     at_of: &IndexMap<i64, &Block>,
+    pays: &dyn Fn(i64) -> bool,
 ) -> Vec<(i64, i64)> {
     // Asked one value and block at a time: the rows answer it, without a set
     // for every block's entry and exit (`LiveIntervals::liveAt`). Solved when
@@ -120,6 +121,8 @@ fn edges_to_split(
         crate::backend::liverows::LiveAt::live_in(rows, at, value)
     };
     let mut split: Vec<(i64, i64)> = Vec::new();
+    // The phis that asked for each edge: the copies a block there spares.
+    let mut asking: IndexMap<(i64, i64), i64> = IndexMap::default();
     for block in &body.blocks {
         if block.phis.is_empty() {
             continue;
@@ -162,12 +165,16 @@ fn edges_to_split(
                         !cur_loop.is_some_and(|inner| forest.contains(outer, forest.loops[inner].header))
                     });
                 }
-                if should_split && !split.contains(&(pre, block.at)) {
-                    split.push((pre, block.at));
+                if should_split {
+                    *asking.entry((pre, block.at)).or_insert(0) += 1;
+                    if !split.contains(&(pre, block.at)) {
+                        split.push((pre, block.at));
+                    }
                 }
             }
         }
     }
+    split.retain(|edge| pays(asking[edge]));
     split
 }
 
@@ -189,6 +196,25 @@ pub fn lowered(body: &LirBody) -> Result<LirBody, String> {
 pub fn lowered_with(
     body: &LirBody,
     split_edges: bool,
+    share: bool,
+) -> Result<LirBody, String> {
+    lowered_split(body, if split_edges { EdgeSplits::Always } else { EdgeSplits::Off }, share)
+}
+
+/// Which edges `SplitPHIEdges` may split.
+#[derive(Clone, Copy)]
+pub enum EdgeSplits<'a> {
+    Off,
+    Always,
+    /// Those whose phis, counted, pass the test: the copies a block there
+    /// spares (DEVIATE EDGE-SPLIT-OS).
+    When(&'a dyn Fn(i64) -> bool),
+}
+
+/// [`lowered`] with `SplitPHIEdges` as `policy` says.
+pub fn lowered_split(
+    body: &LirBody,
+    policy: EdgeSplits,
     share: bool,
 ) -> Result<LirBody, String> {
     if body.blocks.iter().all(|block| block.phis.is_empty()) {
@@ -217,7 +243,11 @@ pub fn lowered_with(
     let kept_phis = |body: &LirBody| -> IndexMap<i64, Vec<Phi>> {
         body.blocks.iter().map(|block| (block.at, block.phis.to_vec())).collect()
     };
-    let split = if split_edges { edges_to_split(body, &at_of) } else { Vec::new() };
+    let split = match policy {
+        EdgeSplits::Off => Vec::new(),
+        EdgeSplits::Always => edges_to_split(body, &at_of, &|_| true),
+        EdgeSplits::When(pays) => edges_to_split(body, &at_of, pays),
+    };
     let split_body;
     let body = if split.is_empty() {
         body
@@ -720,12 +750,14 @@ mod tests {
         assert_eq!(copies(made).len(), 1, "the copy is in the edge block");
     }
 
-    /// Under optsize no edge is split for speed (DEVIATE EDGE-SPLIT-OS): the
-    /// edge `0 -> 2` above keeps no block, its copy runs in block 0. A
-    /// transfer placed after allocation on a critical edge still gets its
-    /// block, since in block 0 it would also reach block 1.
+    /// Under optsize an edge is split where the copies the block spares cost
+    /// at least its jump (DEVIATE EDGE-SPLIT-OS): the edge `0 -> 2` above
+    /// has one phi, so one copy against a jump. A transfer placed after
+    /// allocation on a critical edge always gets its block, since in block 0
+    /// it would also reach block 1.
     #[test]
-    fn test_under_optsize_a_speed_split_is_refused_and_a_transfer_split_kept() {
+    fn test_under_optsize_an_edge_is_split_where_its_copies_pay_for_the_jump() {
+        use crate::backend::edges::SplitBytes;
         use crate::model::passes::LIRTransform;
         let mut was = body(vec![
             block(0, vec![def(1), branch(2)], &[2, 1], vec![]),
@@ -734,9 +766,17 @@ mod tests {
             block(3, vec![def(2), jump(2)], &[2], vec![]),
         ]);
         was.blocks[2] = Block::from(block(2, vec![read(10)], &[], was.blocks[2].phis.to_vec()));
-        let mut pass = |size: bool| crate::backend::phielim::PhiElimination { size, ..Default::default() };
-        assert_eq!(pass(false).transform(was.clone()).expect("lowers").blocks.len(), 5, "the premise: a speed split");
-        assert_eq!(pass(true).transform(was.clone()).expect("lowers").blocks.len(), 4, "no speed split under optsize");
+        let blocks = |size: bool, jump: i64| {
+            let mut pass = crate::backend::phielim::PhiElimination {
+                size,
+                split_bytes: SplitBytes { jump, copy: 2, op: 2 },
+                ..Default::default()
+            };
+            pass.transform(was.clone()).expect("lowers").blocks.len()
+        };
+        assert_eq!(blocks(false, 5), 5, "the premise: a speed build splits it, whatever the jump");
+        assert_eq!(blocks(true, 5), 4, "a jump dearer than the copy it spares: no block");
+        assert_eq!(blocks(true, 2), 5, "a jump the copy pays for: the block");
         let plain = body(vec![
             block(0, vec![def(1), branch(2)], &[2, 1], vec![]),
             block(1, vec![read(1), jump(3)], &[3], vec![]),

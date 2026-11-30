@@ -112,7 +112,7 @@ use std::sync::Arc;
 use llrm_mir::blockfrequency::BranchProbability;
 
 use crate::backend::liveness;
-use crate::backend::edges::may_split_for_size;
+use crate::backend::edges::{SplitBytes, SplitGain, may_split_for_size};
 use crate::liveness::blockfrequency::{Graph, MachineBlockFrequencyInfo, MachineBranchProbabilityInfo};
 use crate::liveness::cfg::{Cfg, DomTree};
 use crate::model::ir::{Imm, Loc, Operation};
@@ -145,6 +145,8 @@ pub struct MachineSink {
     pub limit: usize,
     /// DEVIATE SINK-EXT: see `Tuning::sink_spares_ranges`.
     pub spare_ranges: bool,
+    /// What a block of its own on an edge costs (DEVIATE EDGE-SPLIT-OS).
+    pub split_bytes: crate::backend::edges::SplitBytes,
 }
 
 impl LIRTransform for MachineSink {
@@ -160,7 +162,7 @@ impl LIRTransform for MachineSink {
         &mut self,
         body: LirBody,
     ) -> Result<LirBody, String> {
-        Ok(sunk_within_ranges(&body, self.size, self.limit, Some(&self.classes), self.spare_ranges))
+        Ok(sunk_within_ranges(&body, self.size, self.limit, Some(&self.classes), self.spare_ranges, self.split_bytes))
     }
 }
 
@@ -369,6 +371,8 @@ impl UseTable {
 /// One walk over the body: the blocks as lists of instructions, and what
 /// `MachineRegisterInfo`, the dominator trees and the cycle info answer.
 struct Sinker {
+    /// What a block of its own on an edge costs (DEVIATE EDGE-SPLIT-OS).
+    bytes: SplitBytes,
     size: bool,
     /// The values loads of an incoming stack argument define: the pin's
     /// immutable fixed objects, which `isDereferenceableInvariantLoad` takes
@@ -567,6 +571,7 @@ impl Sinker {
             flags_live_in: Vec::new(),
             limit: usize::MAX,
             spare_ranges: false,
+            bytes: SplitBytes::default(),
             cheap_immediate: llrm_target::x86_cheap_move_immediate,
             cheap_row: |_| false,
             pinned: HashSet::default(),
@@ -1064,10 +1069,6 @@ impl Sinker {
         to: usize,
         break_phi_edge: bool,
     ) -> bool {
-        // DEVIATE EDGE-SPLIT-OS.
-        if !may_split_for_size(self.size) && std::env::var_os("XX_SINK").is_none() {
-            return false;
-        }
         let mut deferred = None;
         if !self.worth_breaking_critical_edge(one, from, to, &mut deferred) {
             return false;
@@ -1075,7 +1076,17 @@ impl Sinker {
         let other_ok = deferred.is_none_or(|other| {
             self.to_split.contains(&(other, to)) || self.legal_to_break_critical_edge(other, to, break_phi_edge)
         });
-        if other_ok && self.legal_to_break_critical_edge(from, to, break_phi_edge) {
+        // DEVIATE EDGE-SPLIT-OS: at size the block must pay for itself. An
+        // instruction only phis read becomes their copy on the edge; one a
+        // second edge also takes is made again there.
+        let gain = SplitGain {
+            copies: if break_phi_edge { one.defines.len() as i64 } else { 0 },
+            duplicated: i64::from(deferred.is_some()),
+        };
+        if other_ok
+            && may_split_for_size(self.size, Some(&self.bytes), gain)
+            && self.legal_to_break_critical_edge(from, to, break_phi_edge)
+        {
             self.to_split.push((from, to));
             if let Some(other) = deferred {
                 self.to_split.push((other, to));
@@ -1265,6 +1276,15 @@ pub fn sunk(
     sunk_within(body, size, usize::MAX, None)
 }
 
+/// [`sunk`] with what a block on an edge costs, for a build for size.
+pub fn sunk_priced(
+    body: &LirBody,
+    size: bool,
+    bytes: SplitBytes,
+) -> LirBody {
+    sunk_within_ranges(body, size, usize::MAX, None, false, bytes)
+}
+
 /// `body` with what `MachineSinking::run` moves moved, no block to hold more
 /// than `limit` values.
 pub fn sunk_within(
@@ -1273,7 +1293,7 @@ pub fn sunk_within(
     limit: usize,
     classes: Option<&crate::backend::classes::RegisterClasses>,
 ) -> LirBody {
-    sunk_within_ranges(body, size, limit, classes, false)
+    sunk_within_ranges(body, size, limit, classes, false, SplitBytes::default())
 }
 
 /// [`sunk_within`], and with `spare_ranges` DEVIATE SINK-EXT.
@@ -1283,6 +1303,7 @@ pub fn sunk_within_ranges(
     limit: usize,
     classes: Option<&crate::backend::classes::RegisterClasses>,
     spare_ranges: bool,
+    split_bytes: SplitBytes,
 ) -> LirBody {
     // `ProcessBlock` (MachineSink.cpp#L959-L961) leaves a block with one
     // successor or fewer, or none of its own, at once: a body with no other
@@ -1299,6 +1320,7 @@ pub fn sunk_within_ranges(
         let mut sinker = Sinker::new(&body, size, before.take());
         sinker.limit = limit;
         sinker.spare_ranges = spare_ranges;
+        sinker.bytes = split_bytes;
         if let Some(classes) = classes {
             sinker.cheap_immediate = classes.cheap_move_immediate;
             sinker.cheap_row = classes.cheap_move_row;
@@ -1831,6 +1853,11 @@ mod tests {
             .collect();
         assert!(!above.iter().any(|name| &**name == "shl"), "the shl left the block of the test: {above:?}");
         assert_eq!(moved.blocks.len(), 5, "and went into a block of its own on the edge to the join");
+        // DEVIATE EDGE-SPLIT-OS: the block must pay for its jump in the copies
+        // it spares (one here); QB gline.c -Os +32 B with every split.
+        let priced = |jump: i64| sunk_priced(&body, true, SplitBytes { jump, copy: 2, op: 2 }).blocks.len();
+        assert_eq!(priced(5), 4, "a jump dearer than the copy it spares: no block");
+        assert_eq!(priced(2), 5, "a jump the copy pays for: the block");
     }
 
     /// `x > 65520 ? x - 65521 : x` in a build for size: the `add` was computed
@@ -1978,7 +2005,7 @@ mod tests {
         body.registers = Some(llrm_lir::registers::Regs(&llrm_x86_m16::REGISTER_INFO));
         let first = |body: &LirBody| body.blocks[0].insns.first().and_then(|one| one.what.as_ref()?.name.clone());
         assert_ne!(first(&sunk_within(&body, true, usize::MAX, None)).as_deref(), Some("fadd"), "the pin sinks it");
-        let spared = sunk_within_ranges(&body, true, usize::MAX, None, true);
+        let spared = sunk_within_ranges(&body, true, usize::MAX, None, true, SplitBytes::default());
         assert_eq!(first(&spared).as_deref(), Some("fadd"), "the size rule keeps it");
     }
 

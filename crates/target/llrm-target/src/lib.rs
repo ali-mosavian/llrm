@@ -948,6 +948,12 @@ pub trait Target {
         width: i64,
     ) -> i64;
 
+    /// Bytes of an unconditional jump (the block a split edge makes ends in
+    /// one). A target whose register operation is no guide states its own.
+    fn jump_bytes(&self) -> i64 {
+        self.register_op_bytes(self.operand_bytes())
+    }
+
     /// Bytes of a shift of a `width`-byte register by `count`.
     fn shift_op_bytes(
         &self,

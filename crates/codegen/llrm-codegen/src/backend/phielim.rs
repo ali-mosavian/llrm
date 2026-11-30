@@ -148,6 +148,9 @@ pub struct PhiElimination {
     pub unoptimized: bool,
     /// Optsize: no critical edge is split (DEVIATE EDGE-SPLIT-OS).
     pub size: bool,
+    /// What a block on an edge costs: `size` splits where the copies it
+    /// spares pay for it.
+    pub split_bytes: crate::backend::edges::SplitBytes,
     /// DEVIATE PHI-SHARE (`Profile::share_congruent_phis`).
     pub share_congruent: bool,
 }
@@ -167,8 +170,19 @@ impl LIRTransform for PhiElimination {
     ) -> Result<LirBody, String> {
         // `SplitPHIEdges` splits to keep a copy from interfering, never for
         // correctness: a speed split.
-        let split = !self.unoptimized && (crate::backend::edges::may_split_for_size(self.size) || std::env::var_os("XX_PHI").is_some());
-        crate::phielimination::lowered_with(&body, split, self.share_congruent)
+        let (size, bytes) = (self.size, self.split_bytes);
+        let policy = if self.unoptimized {
+            crate::phielimination::EdgeSplits::Off
+        } else {
+            crate::phielimination::EdgeSplits::When(&move |copies| {
+                crate::backend::edges::may_split_for_size(
+                    size,
+                    Some(&bytes),
+                    crate::backend::edges::SplitGain { copies, duplicated: 0 },
+                )
+            })
+        };
+        crate::phielimination::lowered_split(&body, policy, self.share_congruent)
     }
 }
 

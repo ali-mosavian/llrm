@@ -243,7 +243,7 @@ pub fn preheaders_to_make<I>(
     entry: i64,
     size: bool,
 ) -> Vec<(i64, i64)> {
-    if !crate::backend::edges::may_split_for_size(size) {
+    if !crate::backend::edges::may_split_for_size(size, None, Default::default()) {
         return Vec::new();
     }
     let found = loopy::loops(blocks, Some(entry));
