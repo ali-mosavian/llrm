@@ -1169,6 +1169,11 @@ impl Builder<'_> {
         if vt == MVT::Far.into() {
             return Ok((EVT::I16, 2));
         }
+        // the three words of its image, as a call passes it: an `i80` split
+        // as an integer of 128 bits was three registers and a zero
+        if self.is_f80_image(vt) {
+            return Ok((EVT::I32, 3));
+        }
         if let Some(int) = self.soft_float_integer(vt) {
             return self.parts(int);
         }
@@ -1570,6 +1575,9 @@ impl Builder<'_> {
             return Ok(false);
         }
         let vt = self.type_of(result)?;
+        if self.is_f80_image(vt) {
+            return Ok(!calling.can_lower_return(&self.calling_parts(vt)?));
+        }
         // Under soft float a float result is the integer of its width.
         let vt = self.soft_float_integer(vt).unwrap_or(vt);
         if vt.is_floating_point() || !vt.is_integer() {
@@ -2632,6 +2640,9 @@ impl Builder<'_> {
         &self,
         vt: EVT,
     ) -> Result<Vec<EVT>, Refused> {
+        if self.is_f80_image(vt) {
+            return Ok(vec![EVT::I32; 3]);
+        }
         // Without floating-point registers a float is the integer of its width.
         let vt = self.soft_float_integer(vt).unwrap_or(vt);
         // A float is one part, in a register of its own class: the target's
@@ -2662,6 +2673,11 @@ impl Builder<'_> {
     ) -> Result<Vec<SDValue>, Refused> {
         let mut value = value;
         let mut vt = self.dag.value_type(value);
+        if self.is_f80_image(vt) {
+            // the three words of its image, the first at the lowest address
+            let bits = self.dag.get_node(ISD::BitCast, super::f80::bits_type(), &[value]);
+            return Ok(super::f80::image_words(&mut self.dag, bits).to_vec());
+        }
         if let Some(int) = self.soft_float_integer(vt) {
             // `getCopyToParts` of a softened float: its bits as an integer.
             vt = int;
@@ -2689,6 +2705,10 @@ impl Builder<'_> {
         assert: Option<ISD>,
         pointer: bool,
     ) -> SDValue {
+        if let (true, [first, second, third]) = (self.is_f80_image(vt), parts) {
+            let bits = super::f80::from_image_words(&mut self.dag, [*first, *second, *third]);
+            return self.dag.get_node(ISD::BitCast, vt, &[bits]);
+        }
         if let Some(int) = self.soft_float_integer(vt) {
             // `getCopyFromParts` of a softened float: the integer, bitcast.
             let bits = self.join_from_calling(parts, int, None, false);
@@ -2715,6 +2735,15 @@ impl Builder<'_> {
         let (low, high) = if self.is_big_endian() { (second, first) } else { (first, second) };
         let pair = [self.join_from_calling(low, half, None, false), self.join_from_calling(high, half, None, false)];
         self.dag.get_node_flags(ISD::BuildPair, vt, &pair, pair_kind(vt, pointer))
+    }
+
+    /// An `f80` carried as the three words of the 68881's image: softened, on
+    /// a big-endian target (`F80Image::ExponentPadMantissa`).
+    fn is_f80_image(
+        &self,
+        vt: EVT,
+    ) -> bool {
+        vt == EVT::Simple(MVT::F80) && self.softens(vt) && self.is_big_endian()
     }
 
     fn is_big_endian(&self) -> bool {
@@ -3839,6 +3868,14 @@ impl Builder<'_> {
         vt: EVT,
         pointer: bool,
     ) -> Result<SDValue, Refused> {
+        if self.is_f80_image(vt) {
+            let mut pieces: Vec<SDValue> = Vec::new();
+            for reg in self.info.part_regs(reg, 3) {
+                let after = pieces.last().map_or(entry, |last| SDValue { node: last.node, res: 1 });
+                pieces.push(self.dag.get_copy_from_reg(after, reg, EVT::I32));
+            }
+            return Ok(self.join_from_calling(&pieces, vt, None, false));
+        }
         if let Some(int) = self.soft_float_integer(vt) {
             let bits = self.copy_from_reg_on(entry, reg, int, false)?;
             return Ok(self.dag.get_node(ISD::BitCast, vt, &[bits]));
@@ -3959,14 +3996,16 @@ impl Builder<'_> {
     ) -> Result<SDValue, Refused> {
         let mut vt = self.dag.value_type(value);
         let mut value = value;
-        if let Some(int) = self.soft_float_integer(vt) {
+        let image = self.is_f80_image(vt);
+        if !image && let Some(int) = self.soft_float_integer(vt) {
             value = self.dag.get_node(ISD::BitCast, int, &[value]);
             vt = int;
         }
         let (reg_vt, parts) = self.register_parts(vt)?;
         if parts > 1 {
             let regs = self.info.part_regs(reg, parts);
-            let halves = self.split_parts(value, reg_vt, parts);
+            let halves =
+                if image { self.split_for_calling(value, Ext::Any)? } else { self.split_parts(value, reg_vt, parts) };
             let copies: Vec<SDValue> =
                 halves.iter().zip(&regs).map(|(half, reg)| self.dag.get_copy_to_reg(chain, *reg, *half)).collect();
             return Ok(self.dag.get_token_factor(&copies));

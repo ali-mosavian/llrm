@@ -216,7 +216,6 @@ impl M68kCalling {
     /// panic on it.
     pub fn results_have_registers(
         &self,
-        dag: &SelectionDAG,
         parts: &[(EVT, bool)],
     ) -> bool {
         parts
@@ -224,7 +223,7 @@ impl M68kCalling {
             .enumerate()
             .all(
                 |(at, &(vt, pointer))| {
-                    let before = Self::results_before(dag, parts[..at].iter().copied(), vt, pointer);
+                    let before = Self::results_before(parts[..at].iter().copied(), vt, pointer);
                     let names = if pointer {
                         self.convention.results.get("address")
                     } else {
@@ -237,11 +236,10 @@ impl M68kCalling {
 
     pub fn returns_in_registers(
         &self,
-        dag: &SelectionDAG,
         ins: &[In],
     ) -> bool {
         let parts: Vec<(EVT, bool)> = ins.iter().map(|one| (one.vt, one.pointer)).collect();
-        self.results_have_registers(dag, &parts)
+        self.results_have_registers(&parts)
     }
 
     /// The register `RetCC_M68k_C` puts a result of `vt` in.
@@ -265,13 +263,11 @@ impl M68kCalling {
     /// How many of `earlier` results are of the register class of a result of
     /// `vt`, `pointer`.
     fn results_before(
-        dag: &SelectionDAG,
         earlier: impl Iterator<Item = (EVT, bool)>,
         vt: EVT,
         pointer: bool,
     ) -> usize {
         let class = |vt: EVT, pointer: bool| if pointer { 0 } else { (vt.size_in_bits() / 8).max(1) };
-        let _ = dag;
         earlier.filter(|&(one, ptr)| class(one, ptr) == class(vt, pointer)).count()
     }
 
@@ -362,7 +358,7 @@ impl M68kCalling {
         let mut values = Vec::new();
         for (at, result) in ins.iter().enumerate() {
             let before =
-                Self::results_before(dag, ins[..at].iter().map(|one| (one.vt, one.pointer)), result.vt, result.pointer);
+                Self::results_before(ins[..at].iter().map(|one| (one.vt, one.pointer)), result.vt, result.pointer);
             let register = self.result_register(result.vt, result.pointer, before);
             let copy = dag.get_copy_from_phys_reg(chain, register, result.vt, glue);
             chain = SDValue { node: copy.node, res: 1 };
@@ -453,7 +449,7 @@ impl M68kCalling {
             let register = if out.sret {
                 self.result_pointer_returned()
             } else {
-                let before = Self::results_before(dag, sent.iter().copied(), vt, out.pointer);
+                let before = Self::results_before(sent.iter().copied(), vt, out.pointer);
                 sent.push((vt, out.pointer));
                 self.result_register(vt, out.pointer, before)
             };
@@ -487,6 +483,17 @@ impl TargetCalling for M68kCalling {
 
     fn byval_in_area(&self) -> bool {
         true
+    }
+
+    /// A result of more words than `RetCC_M68k_C` has registers for (a third
+    /// word: an `i96`, an `f80`'s image) is returned through a hidden pointer
+    /// (`CanLowerReturn`).
+    fn can_lower_return(
+        &self,
+        parts: &[EVT],
+    ) -> bool {
+        let parts: Vec<(EVT, bool)> = parts.iter().map(|&vt| (vt, false)).collect();
+        self.results_have_registers(&parts)
     }
 
     /// The address is handed back in `aggregate_pointer_returned` (`%a0`,
@@ -553,9 +560,9 @@ impl TargetCalling for M68kCalling {
             Site::Return => {
                 let parts: Vec<(EVT, bool)> =
                     outs.iter().filter(|one| !one.sret).map(|one| (dag.value_type(one.value), one.pointer)).collect();
-                self.results_have_registers(dag, &parts)
+                self.results_have_registers(&parts)
             }
-            Site::Call => self.returns_in_registers(dag, ins),
+            Site::Call => self.returns_in_registers(ins),
             Site::Arguments => true,
         };
         if placed { Ok(()) } else { Err("an m68k result no register of RetCC_M68k_C holds") }

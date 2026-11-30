@@ -33,6 +33,12 @@ pub enum F80Image {
 }
 
 impl F80Image {
+    /// The image of a target: every big-endian target with the type is the
+    /// 68881's.
+    pub const fn of(big_endian: bool) -> Self {
+        if big_endian { F80Image::ExponentPadMantissa } else { F80Image::Contiguous }
+    }
+
     /// The bytes a value of this image occupies.
     pub const fn bytes(self) -> usize {
         match self {
@@ -639,7 +645,7 @@ impl DataLayout {
 
     /// The image of an `x86_fp80` here: a big-endian layout has the 68881's.
     pub fn f80_image(&self) -> F80Image {
-        if self.big_endian { F80Image::ExponentPadMantissa } else { F80Image::Contiguous }
+        F80Image::of(self.big_endian)
     }
 
     /// The memory image of the 80 bits `bits` (sign and exponent in 64..80).

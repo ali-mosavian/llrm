@@ -370,6 +370,20 @@ impl TargetLowering {
         }
     }
 
+    /// `RTLIB::ADD_F80` and the rest: libgcc's names for the `f80` arithmetic a
+    /// target with no x87 calls (DEVIATE F80-SOFT-LIBCALLS, `libcalls`).
+    pub fn set_soft_f80_libcall_names(&mut self) {
+        for (op, call) in [
+            (ISD::FAdd, Libcall::Add(MVT::F80)),
+            (ISD::FSub, Libcall::Sub(MVT::F80)),
+            (ISD::FMul, Libcall::Mul(MVT::F80)),
+            (ISD::FDiv, Libcall::Div(MVT::F80)),
+        ] {
+            let name = libcalls::name(call).expect("the table names f80 arithmetic");
+            self.set_libcall_name(op, MVT::F80, name);
+        }
+    }
+
     /// `RTLIB::RINT_F32` and the other libm routines of `RuntimeLibcalls.def`:
     /// the C library's names, `f` for `float`, none for `double`, `l` for
     /// the 80-bit `long double`.

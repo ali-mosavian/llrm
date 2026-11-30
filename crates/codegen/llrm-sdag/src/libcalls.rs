@@ -127,6 +127,34 @@ static TABLE: &[(Libcall, &str)] = &[
     (Fcmp3(Ogt, MVT::F64), "__gtdf2"),
     (Fcmp3(Uo, MVT::F32), "__unordsf2"),
     (Fcmp3(Uo, MVT::F64), "__unorddf2"),
+    // DEVIATE F80-SOFT-LIBCALLS: the pin's RuntimeLibcalls.td names no routine
+    // for `f80` (x86 computes it with the x87); a target with none (m68k
+    // without a 68881 pass) calls libgcc's, which gcc's soft-float `long
+    // double` calls. Owner m68k. Exit: the pin's M68k gains `f80`, or a
+    // re-check on 2027-03-31.
+    (Add(MVT::F80), "__addxf3"),
+    (Sub(MVT::F80), "__subxf3"),
+    (Mul(MVT::F80), "__mulxf3"),
+    (Div(MVT::F80), "__divxf3"),
+    (FpExt(MVT::F32, MVT::F80), "__extendsfxf2"),
+    (FpExt(MVT::F64, MVT::F80), "__extenddfxf2"),
+    (FpRound(MVT::F80, MVT::F32), "__truncxfsf2"),
+    (FpRound(MVT::F80, MVT::F64), "__truncxfdf2"),
+    (FpToSInt(MVT::F80, MVT::I32), "__fixxfsi"),
+    (FpToSInt(MVT::F80, MVT::I64), "__fixxfdi"),
+    (FpToUInt(MVT::F80, MVT::I32), "__fixunsxfsi"),
+    (FpToUInt(MVT::F80, MVT::I64), "__fixunsxfdi"),
+    (SIntToFp(MVT::I32, MVT::F80), "__floatsixf"),
+    (SIntToFp(MVT::I64, MVT::F80), "__floatdixf"),
+    (UIntToFp(MVT::I32, MVT::F80), "__floatunsixf"),
+    (UIntToFp(MVT::I64, MVT::F80), "__floatundixf"),
+    (Fcmp3(Oeq, MVT::F80), "__eqxf2"),
+    (Fcmp3(Une, MVT::F80), "__nexf2"),
+    (Fcmp3(Oge, MVT::F80), "__gexf2"),
+    (Fcmp3(Olt, MVT::F80), "__ltxf2"),
+    (Fcmp3(Ole, MVT::F80), "__lexf2"),
+    (Fcmp3(Ogt, MVT::F80), "__gtxf2"),
+    (Fcmp3(Uo, MVT::F80), "__unordxf2"),
 ];
 
 /// `getLibcallName` of `call`: the routine the pin's table names for it, if
