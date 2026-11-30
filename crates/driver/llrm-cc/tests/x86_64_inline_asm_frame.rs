@@ -11,7 +11,7 @@ use std::process::Command;
 
 fn assembly(level: &str, source: &str) -> String {
     let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ia-{}", std::process::id()));
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ia-{}-{level}-{source}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let asm = dir.join("a.s");
@@ -58,5 +58,18 @@ fn a_leaf_with_an_asm_block_uses_the_red_zone() {
         for adjust in ["sub rsp", "add rsp", "push", "pop"] {
             assert!(!body.contains(adjust), "{level}: `{adjust}` in a leaf with only an asm block:\n{body}");
         }
+    }
+}
+
+/// Any inline code that was not x87 or SSE register operations kept the frame
+/// register (`push rbp; mov rbp, rsp; ... leave`): the pin's `hasFPImpl` has no
+/// inline-asm term, only a clobbered stack pointer. A `nop` block cost the
+/// frame and `rbp` as a value register.
+#[test]
+fn an_asm_block_that_leaves_the_stack_pointer_alone_keeps_no_frame_register() {
+    for level in ["-O2", "-Os"] {
+        let text = assembly(level, "x86_64_inline_asm_leaf.c");
+        let body = procedure(&text, "barrier");
+        assert!(!body.contains("rbp"), "{level}: frame register kept for an asm block:\n{body}");
     }
 }

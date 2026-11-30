@@ -180,6 +180,12 @@ pub struct Callee {
     /// Inline assembly laid down in place of a call, possibly no bytes (an
     /// asm block that only places its operands); none for a call.
     pub code: Option<Vec<InlinePart>>,
+    /// The inline code names no frame cell and no frame register (an asm
+    /// block of 32- or 64-bit C, its operands in registers): the pin keeps no
+    /// frame for it unless it clobbers the stack pointer, which `moves_stack`
+    /// reads from the block's clobbers. Not so for code with frame places
+    /// patched in or for 16-bit code, whose bytes this printer cannot read.
+    pub frame_free: bool,
     /// A sibling call: a `jmp` after the epilogue, not a `call`.
     pub tail: bool,
 }
@@ -190,7 +196,7 @@ impl Callee {
         name: impl Into<String>,
         far: bool,
     ) -> Self {
-        Self { name: name.into(), far, pops: 0, code: None, tail: false }
+        Self { name: name.into(), far, pops: 0, code: None, frame_free: false, tail: false }
     }
 }
 
@@ -268,7 +274,7 @@ pub fn routine_of_parts(
         reserve: 0,
         callees: IndexMap::from_iter([(
             1,
-            Callee { name: name.into(), far: false, pops: 0, code: Some(code), tail: false },
+            Callee { name: name.into(), far: false, pops: 0, code: Some(code), frame_free: false, tail: false },
         )]),
         interrupt: None,
         size: false,
@@ -1198,7 +1204,7 @@ pub(crate) fn wrap_of(
     let movable = procedure.entry == 0
         && procedure.interrupt.is_none()
         && procedure.stack_check.is_none()
-        && procedure.callees.values().all(|one| !may_address_frame(one.code.as_deref().unwrap_or_default()));
+        && procedure.callees.values().all(|one| !callee_may_address_frame(one));
     let registers = &procedure.registers;
     crate::backend::shrinkwrap::wrapped(
         body,
@@ -1308,7 +1314,7 @@ pub fn saved_first(procedure: Procedure) -> Procedure {
             || !procedure.body.vector_saves.is_empty())
         // Inline code that cannot address the frame (a wide divide's register
         // bytes) moves nothing with it.
-        && procedure.callees.values().all(|one| !may_address_frame(one.code.as_deref().unwrap_or_default()))
+        && procedure.callees.values().all(|one| !callee_may_address_frame(one))
         && [false, true].iter().all(|omit| {
             // Nothing wrapped, or the frame and every register at the one Save
             // (the pin saves them together); a register saved later than the
@@ -1640,6 +1646,11 @@ fn lowered(
     (enter, leave)
 }
 
+/// Whether `callee`'s inline code may address the frame (see `Callee::frame_free`).
+fn callee_may_address_frame(callee: &Callee) -> bool {
+    !callee.frame_free && may_address_frame(callee.code.as_deref().unwrap_or_default())
+}
+
 /// Whether inline code, bytes this printer cannot read, may address the frame.
 /// Not the string moves the selector writes itself (`push ds; pop es; std; rep
 /// movsd; cld`, `add si, 3; add di, 3; mov cx, dx; rep movsb`): of the few
@@ -1782,7 +1793,7 @@ fn split_parts(
                 || moves_stack(&procedure.body)
                 || procedure.registers.kept
                 || roots.contains(&procedure.body.regs().root(procedure.registers.pointer))
-                || procedure.callees.values().any(|one| may_address_frame(one.code.as_deref().unwrap_or_default())))
+                || procedure.callees.values().any(callee_may_address_frame))
     };
     let locals = reserve != 0;
     let held = |reserve: i64| if omit && locals && !procedure.body.slot_dropped { reserve + slot } else { reserve };
@@ -3280,7 +3291,8 @@ fn moved_return(
 /// Whether a callee's inline code leaves the stack and the frame alone: none,
 /// or bytes that are only x87 register operations (`fsin`).
 fn inert(callee: &Callee) -> bool {
-    callee
+    callee.frame_free
+        || callee
         .code
         .iter()
         .flatten()

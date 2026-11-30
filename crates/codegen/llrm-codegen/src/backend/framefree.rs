@@ -222,6 +222,20 @@ pub fn sse_registers_only(bytes: &[u8]) -> bool {
     !bytes.is_empty()
 }
 
+/// Whether the inline code at a site names no frame cell: an asm block of 32-
+/// or 64-bit C (`basic` is a BASIC target, whose blocks name frame places) with
+/// none patched in (`places`). `X86FrameLowering::hasFPImpl` has no inline-asm
+/// term: only a clobbered stack pointer, `FunctionLoweringInfo`'s
+/// `setHasOpaqueSPAdjustment`, which `moves_stack` reads from the block's
+/// clobbers.
+pub fn inline_frame_free(
+    bits: u32,
+    basic: bool,
+    places: Option<&Vec<(usize, i64, i64)>>,
+) -> bool {
+    bits >= 32 && !basic && places.is_none_or(Vec::is_empty)
+}
+
 /// Whether inline code `bytes` are register operations only, x87 or SSE: it
 /// reads and writes no memory, so it cannot name the stack or the frame.
 pub fn register_operations_only(bytes: &[u8]) -> bool {
