@@ -48,7 +48,7 @@ fn object(
 
 /// `llrm` objects (the `.ll` stems) and `gcc` sources linked and run: exit 0 is
 /// right. `libc` links glibc.
-fn run(
+pub(crate) fn run(
     llrm: &[&str],
     gcc: &[&str],
     cpu: &str,

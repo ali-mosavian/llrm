@@ -106,7 +106,8 @@ pub fn program_for(
     let expected = crate::kernels::DATALAYOUT;
     match module.datalayout.as_deref() {
         Some(stated) if stated == expected => {}
-        // the pin's string lays `x86_fp80` out in 16 bytes, not the 12 of gcc's `long double`
+        // the pin's string lays `x86_fp80` out in 16 bytes, not the 12 of
+        // gcc's `long double`
         Some(stated) if stated == crate::kernels::PIN_DATALAYOUT && !text.contains("x86_fp80") => {}
         Some(stated) => return Err(format!("the module's datalayout `{stated}` is not m68k's `{expected}`")),
         None => return Err(format!("the module states no datalayout; m68k's is `{expected}`")),
