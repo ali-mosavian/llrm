@@ -1,0 +1,12 @@
+# The programs the behavioural tier runs beyond tests/run: tests/qbrt programs through tools/dosbatch/qbrt_run.py (m16 and m32 against QB45, a differential: the oracle is
+# QB45, not our compiler). One table, read by tools/behavioural.py; the precheck stage reads the same one.
+# paint_sun was wrong output from a shared shift-count register, and no stage ran it. The set is the shift, scan, fill and point paths (x87-cordic-2, 11-30).
+qbrt = [
+    "paint_sun",
+    "gfx_paint_sweep",
+    "gfx_paint_rules",
+    "gfx_line_sweep",
+    "gfx_circle_sweep",
+    "gfx_box_sweep",
+    "gfx_getput1",
+]

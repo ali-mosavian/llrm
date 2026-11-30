@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import argparse
 import os
+import tempfile
+import tomllib
 import re
 import subprocess
 import sys
@@ -69,9 +71,28 @@ def merges(old: str, new: str, cwd: Path = ROOT) -> list[tuple[str, str, bool]]:
     return [(sha, subject, touches(files)) for sha, subject, files in found]
 
 
+def qbrt_set() -> list[str]:
+    """The tests/qbrt programs of tools/behavioural_programs.toml."""
+    return list(tomllib.loads((ROOT / "tools/behavioural_programs.toml").read_text())["qbrt"])
+
+
+QBRT_HEADER = "== qbrt programs =="
+
+
+def run_all(cwd: Path, env: dict) -> str:
+    """The output of every program of the tier: the tests/run ones, then the tests/qbrt set against QB45. A qbrt run that fails with no program named is `qbrt` red."""
+    done = subprocess.run([sys.executable, "tools/dosbatch/run_tests.py", *PROGRAMS], cwd=cwd, env=env, capture_output=True, text=True, errors="replace", timeout=1800)
+    with tempfile.TemporaryDirectory(prefix="behavioural-qbrt-") as work:
+        qbrt = subprocess.run([sys.executable, "tools/dosbatch/qbrt_run.py", work, "--only", *qbrt_set()], cwd=cwd, env=env, capture_output=True, text=True, errors="replace", timeout=1800)
+    unnamed = "" if qbrt.returncode == 0 or re.search(r"^(NOTPASS|COMPILE-FAIL) ", qbrt.stdout, re.M) else "NOTPASS qbrt run failed: no program named\n"
+    return done.stdout + done.stderr + f"\n{QBRT_HEADER}\n" + qbrt.stdout + qbrt.stderr + unnamed
+
+
 def red_programs(output: str) -> list[str]:
-    """The programs `run_tests.py` printed a FAIL for: `FAIL  c/NAME.c [...]: ...`."""
-    return sorted({m.group(1) for m in re.finditer(r"^FAIL\s+\S*?/?([\w.]+?)\.(?:c|bas|nib)\b", output, re.M)})
+    """The programs `run_tests.py` printed a FAIL for (`FAIL  c/NAME.c [...]: ...`) and the qbrt ones that did not pass (`NOTPASS NAME target ...`, `COMPILE-FAIL NAME ...`)."""
+    red = {m.group(1) for m in re.finditer(r"^FAIL\s+\S*?/?([\w.]+?)\.(?:c|bas|nib)\b", output, re.M)}
+    red |= {m.group(1) for m in re.finditer(r"^(?:NOTPASS|COMPILE-FAIL)\s+(\S+)", output.partition(QBRT_HEADER)[2], re.M)}
+    return sorted(red)
 
 
 def red_lines(suspects: list[tuple[str, str, bool]], programs: list[str]) -> list[str]:
@@ -95,8 +116,7 @@ def build_and_run(tip: str) -> str:
         if one.is_file():
             one.touch()  # the runners refuse a binary older than its sources
     run_env = {**env, "LLRM_BIN": str(binaries), "DOSBOX_BIN": str(binaries / "dosbox-x")}
-    done = subprocess.run([sys.executable, "tools/dosbatch/run_tests.py", *PROGRAMS], cwd=WORKTREE, env=run_env, capture_output=True, text=True, timeout=1800)
-    return done.stdout + done.stderr
+    return run_all(WORKTREE, run_env)
 
 
 def check(tip: str, last: str | None, build=build_and_run, log: Path | None = None) -> list[str]:

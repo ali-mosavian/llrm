@@ -151,3 +151,28 @@ def test_a_red_both_times_names_a_missing_open_watcom_tree(monkeypatch, capsys):
     monkeypatch.setenv("HOME", "/nonexistent")
     assert ps.pre_merge_behavioural(["crates/codegen/llrm-codegen/src/backend/machinesched.rs"], build=lambda: None, run=lambda: RED)
     assert "tools/ow-fetch.sh" in capsys.readouterr().out
+
+
+def test_paint_sun_and_the_shift_scan_fill_paths_are_in_the_tier_and_are_real_qbrt_programs():
+    """x87's paint_sun was wrong output (a shared shift-count register, m32) and no stage ran it. The set is one table, and every name in it is a tests/qbrt program."""
+    names = b.qbrt_set()
+    assert "paint_sun" in names and len(names) == len(set(names)) == 7
+    assert [name for name in names if not (b.ROOT / "tests/qbrt" / f"{name}.bas").exists()] == []
+
+
+def test_a_qbrt_program_that_does_not_pass_is_red_and_one_in_the_run_tests_part_is_not_read_as_qbrt():
+    out = f"FAIL  c/shift_two_counts.c [x86-m32]: wrong\n{b.QBRT_HEADER}\nNOTPASS paint_sun m32 ok ok differs\nCOMPILE-FAIL gfx_getput1 -O2: x\nRESULT 5 of 14 pass\n"
+    assert b.red_programs(out) == ["gfx_getput1", "paint_sun", "shift_two_counts"]
+    assert b.red_programs("NOTPASS before_the_header m32\n") == []
+
+
+def test_a_qbrt_run_that_fails_with_no_program_named_is_red_not_silent(monkeypatch, tmp_path):
+    """qbrt_run exiting nonzero with no NOTPASS line (a crash, a missing dosbox) must not read as a pass."""
+    class Done:
+        def __init__(self, code, out=""):
+            self.returncode, self.stdout, self.stderr = code, out, ""
+
+    calls = []
+    monkeypatch.setattr(b.subprocess, "run", lambda argv, **kw: calls.append(argv) or (Done(0) if "run_tests.py" in " ".join(map(str, argv)) else Done(2, "Traceback: no dosbox\n")))
+    assert b.red_programs(b.run_all(tmp_path, {})) == ["qbrt"]
+    assert any("qbrt_run.py" in " ".join(map(str, argv)) and "paint_sun" in argv for argv in calls)
