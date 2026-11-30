@@ -103,6 +103,16 @@ fn a_computed_goto_round_trips_through_text() {
     assert_eq!(round(text), text);
 }
 
+/// Before: a `blockaddress` of the function's own block inside a constant
+/// cast (m16's clang writes `bitcast (ptr addrspace(1) blockaddress(..) to
+/// ptr)`) named the function's first block, not its label: `jump_to(1, 10)` at
+/// m16 -O1 returned 0 and `tests/run` computed_goto failed on x86-m16.
+#[test]
+fn a_cast_block_address_keeps_its_own_label() {
+    let text = "define i16 @f(i16 %0) {\n  %2 = icmp eq i16 %0, 0\n  %3 = select i1 %2, ptr bitcast (ptr addrspace(1) blockaddress(@f, %one) to ptr), ptr bitcast (ptr addrspace(1) blockaddress(@f, %two) to ptr)\n  indirectbr ptr %3, [label %one, label %two]\n\none:\n  ret i16 1\n\ntwo:\n  ret i16 2\n}\n";
+    assert_eq!(round(text), text);
+}
+
 /// Before: a `blockaddress` in a function read after the one it names printed
 /// as `inttoptr 1` (a gone block): the dump of a computed goto lost its
 /// targets.

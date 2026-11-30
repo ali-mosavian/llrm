@@ -3742,6 +3742,16 @@ impl Builder<'_> {
                 self.gep_value(base, *source, *nuw, *nusw || *inbounds, *inbounds, &indices)
             }
             ConstantKind::Expr(llrm_mir::context::ConstantExpr::Cast { op, value }) => {
+                // The m16 clang writes a label's address as `bitcast (ptr
+                // addrspace(1) blockaddress(..) to ptr)`: a jump within the
+                // function, so the near address of the label is the cast's.
+                if let ConstantKind::Expr(llrm_mir::context::ConstantExpr::BlockAddress { function, block }) =
+                    self.module.context.get(*value).kind
+                    && *op == CastOp::BitCast
+                    && vt != MVT::Far.into()
+                {
+                    return Ok(self.block_address_value(vt, function, block));
+                }
                 let operand = self.constant_value(*value)?;
                 if *op == CastOp::AddrSpaceCast
                     || self.dag.value_type(operand) == MVT::Far.into()
@@ -3766,18 +3776,27 @@ impl Builder<'_> {
             // `getValueImpl` of a `BlockAddress`: the address of the block's
             // symbol, or `inttoptr 1` where the block is gone (the printer's).
             ConstantKind::Expr(llrm_mir::context::ConstantExpr::BlockAddress { function, block }) => {
-                let target = match &self.module.global(*function).kind {
-                    llrm_mir::module::GlobalKind::Function(target) => target.resolve_block_address(*block),
-                    _ => None,
-                };
-                match target {
-                    Some(block) => {
-                        Ok(self.dag.get_global_address(vt, function.0, crate::backend::blockaddress::offset(block)))
-                    }
-                    None => Ok(self.dag.get_constant(1, vt)),
-                }
+                Ok(self.block_address_value(vt, *function, *block))
             }
             _ => Err(Refused("aggregate constant")),
+        }
+    }
+
+    /// `getValueImpl` of a `BlockAddress`: the address of the block's symbol,
+    /// or `inttoptr 1` where the block is gone (the printer's).
+    fn block_address_value(
+        &mut self,
+        vt: EVT,
+        function: llrm_mir::context::GlobalId,
+        block: llrm_mir::module::BlockId,
+    ) -> SDValue {
+        let target = match &self.module.global(function).kind {
+            llrm_mir::module::GlobalKind::Function(target) => target.resolve_block_address(block),
+            _ => None,
+        };
+        match target {
+            Some(block) => self.dag.get_global_address(vt, function.0, crate::backend::blockaddress::offset(block)),
+            None => self.dag.get_constant(1, vt),
         }
     }
 
