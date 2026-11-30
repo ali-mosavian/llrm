@@ -11,7 +11,8 @@ int sdl_present_open(void);
 void sdl_present_close(void);
 /* Draws the lines the program has touched since the last call; whether a frame went to the screen. */
 int sdl_present_frame(void);
-/* The last frame as ARGB, `width` by `height`, for a test; null before the first. */
+/* The last frame as ARGB, `width` by `height`, for a test; null before the first. The caller holds host_state_lock for
+   the call and for as long as it reads the frame. */
 const uint32_t *sdl_present_argb(unsigned *width, unsigned *height);
 
 /* input.c: SDL's events become keys (the main thread), and the keys are read by the worker. */

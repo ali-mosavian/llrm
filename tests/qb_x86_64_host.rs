@@ -47,6 +47,8 @@ fn run_at(
         .collect();
     for extra in [
         "posix/startup.c",
+        "posix/blockentries.c",
+        "posix/onerror_host.c",
         "posix/block.c",
         "posix/ad.c",
         "posix/mathops.c",
@@ -87,6 +89,19 @@ fn print_hello_runs_natively_on_x86_64() {
     assert_eq!(run("hello64", "PRINT \"HELLO\"\nEND\n").trim_end(), "HELLO");
 }
 
+/// LOG, EXP, ATN and `^` are x87 sequences, and a double lives in an XMM
+/// register on x86-64: the compile refused them ("no conversion rule:
+/// FloatUnary fln", "a floating value used as an integer (mulsd)").
+#[test]
+#[cfg(target_arch = "x86_64")]
+fn log_exp_atn_and_power_run_on_x86_64() {
+    let screen = run("math64", "PRINT LOG(10#); EXP(1#); ATN(1#) * 4#; 2# ^ .5#\nEND\n");
+    assert_eq!(
+        screen.split_whitespace().collect::<Vec<_>>(),
+        ["2.302585092994046", "2.718281828459045", "3.141592653589793", "1.414213562373095"],
+        "{screen}"
+    );
+}
 /// DATESERIAL called B$DTSR, which no flat runtime defined: a program using it
 /// did not link. A month or day out of range carries (month 14 of 1992 is
 /// February 1993, day 0 of March the 29th of February), a year of 0 to 99 is

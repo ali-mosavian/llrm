@@ -2508,6 +2508,16 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
                 let count = self.dag.get_node(op, to, &[top]);
                 self.dag.get_node(ISD::Truncate, from.into(), &[count])
             }
+            // `PromoteNode`, the float functions: in the wider type, rounded
+            // back to this one.
+            ISD::FSin | ISD::FCos | ISD::FAtan | ISD::FLog | ISD::FLog2 | ISD::FExp | ISD::FExp2 => {
+                let src = self.dag.operand(node, 0);
+                let wide = self.dag.get_node(ISD::FpExtend, to, &[src]);
+                let wide = self.dag.get_node(op, to, &[wide]);
+                let pointer = self.dag.config().pointer;
+                let exact = self.dag.get_constant_with(0, pointer, true, false);
+                self.dag.get_node(ISD::FpRound, from.into(), &[wide, exact])
+            }
             _ => return Err(LegalizeError::Unsupported { op, ty: from.into(), what: "promote node" }),
         };
         self.replace_node(node, result);
