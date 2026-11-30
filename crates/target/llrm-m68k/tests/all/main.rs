@@ -371,6 +371,7 @@ mod wide_compare_branch;
 mod wide_mul_chain;
 mod wide_mul_cost;
 mod wide_shift;
+mod wide_size_libcall;
 mod widemul;
 mod wordmul_source;
 mod zext_mask;

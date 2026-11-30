@@ -290,6 +290,10 @@ pub fn machine_with<'a>(
             slow_two_mem_ops: false,
             call_alignment: target.call_alignment(),
             phase_step: registers.object_align.max(registers.slot),
+            cleanup: Some(target.clone()),
+            pushes_pad: target.pushes_pad(1),
+            slot_scratch: registers.slot_scratch,
+            in_bytes: target.call_frames_in_bytes(),
         }),
         // On SSA, right after the pushes are made: a pushed value a load made,
         // read nowhere else, is pushed from the load's cell (the pin:
@@ -385,6 +389,7 @@ pub fn machine_with<'a>(
             stack: registers.stack,
             width: registers.slot as u32,
             frame: frame.clone(),
+            in_bytes: target.call_frames_in_bytes(),
         }),
         Box::new(prologue::Prologue::new(or_empty(), calls.cloned())),
         // After frame finalization, as the pin: a constant loaded again where

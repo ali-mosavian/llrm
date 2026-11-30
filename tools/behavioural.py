@@ -39,6 +39,8 @@ PROGRAMS = (
     "long_double_arguments", "old_style_extra_args", "pair_return", "register_args_truncate", "spill_store_order", "sysv_abi", "x87_arguments",
     # the other frontends and runtimes #4146 broke (10 of 1014 at a1d904596): a memfuncs C program, QB programs, Nib examples, grep in BASIC
     "memfuncs_runtime", "bounds", "range_power", "channels", "level", "grep",
+    # #11017 stored call arguments over the return address of the flat QB main: fib crashed on m32
+    "fib",
     # #8174's DSE deleted a call that fills a local before it escapes: LINE drew nothing on DOS
     "initialized_then_escapes",
     # a call area stored from SP over a register the prologue saved below it (m64 #10666 exposed it, m32 when shrink-wrapped)
