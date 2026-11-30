@@ -24,12 +24,10 @@ fn sieve_instructions(trial: bool) -> usize {
 /// sieve -Os: the outer loop's unfoldable `i*i <= n` test copied into the
 /// preheader is one instruction (4 B) over the unrotated loop, so the pass
 /// leaves it (51 instructions). Since #9699 the placer copies that test into
-/// the latch (TailDupPlacement), the same instruction: 52. The -Os phi
-/// lowering that does not split an edge for one copy spares two more: 50
-/// (208 -> 200 B).
+/// the latch (TailDupPlacement), the same instruction: 52.
 #[test]
 fn a_loop_whose_copied_exit_test_does_not_fold_is_not_rotated_by_the_pass_at_os() {
-    assert_eq!(sieve_instructions(false), 50);
+    assert_eq!(sieve_instructions(false), 52);
 }
 
 /// The trial's unrotated compile is 20 B smaller (208 -> 188) for 3.9% more

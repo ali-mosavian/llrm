@@ -123,9 +123,6 @@ fn edges_to_split(
     let mut split: Vec<(i64, i64)> = Vec::new();
     // The phis that asked for each edge: the copies a block there spares.
     let mut asking: IndexMap<(i64, i64), i64> = IndexMap::default();
-    // What each edge copies, `(phi result, source)`: edges into one block that
-    // copy the same values get blocks the branch folder merges into one.
-    let mut copying: IndexMap<(i64, i64), Vec<(u32, u32)>> = IndexMap::default();
     for block in &body.blocks {
         if block.phis.is_empty() {
             continue;
@@ -170,7 +167,6 @@ fn edges_to_split(
                 }
                 if should_split {
                     *asking.entry((pre, block.at)).or_insert(0) += 1;
-                    copying.entry((pre, block.at)).or_default().push((phi.result, reg));
                     if !split.contains(&(pre, block.at)) {
                         split.push((pre, block.at));
                     }
@@ -178,13 +174,7 @@ fn edges_to_split(
             }
         }
     }
-    // The edge blocks of one copy set into one block are one block and one
-    // jump after tail merging: each edge asks for the copies of them all.
-    let mut merged: IndexMap<(i64, &Vec<(u32, u32)>), i64> = IndexMap::default();
-    for (&(_, at), copies) in &copying {
-        *merged.entry((at, copies)).or_insert(0) += copies.len() as i64;
-    }
-    split.retain(|edge| pays(merged[&(edge.1, &copying[edge])]));
+    split.retain(|edge| pays(asking[edge]));
     split
 }
 
@@ -796,32 +786,6 @@ mod tests {
         let transfers: IndexMap<(i64, i64), Vec<Arc<Insn>>> = [((0, 2), vec![def(10)])].into_iter().collect();
         let placed = crate::backend::phielim::placed_on_edges(&plain, &transfers);
         assert_eq!(placed.blocks.len(), 5, "the transfer on the critical edge 0 -> 2 has a block of its own");
-    }
-
-    /// Two edges into one block that copy the same value get blocks the
-    /// branch folder merges into one (QB refs.c -Os, a returned 0 on four
-    /// early exits: the pin's one shared block, 8444 B; priced edge by edge
-    /// each tied with its jump and the copy was made four times, 8468 B).
-    #[test]
-    fn test_under_optsize_edges_that_copy_alike_are_priced_as_one_block() {
-        use crate::backend::edges::SplitBytes;
-        use crate::model::passes::LIRTransform;
-        let was = body(vec![
-            block(0, vec![def(1), branch(2)], &[2, 1], vec![]),
-            block(1, vec![read(1), branch(2)], &[2, 3], vec![]),
-            block(2, vec![read(10)], &[], vec![Phi { result: 10, incoming: vec![(0, 1), (1, 1)] }]),
-            block(3, vec![read(1)], &[], vec![]),
-        ]);
-        let blocks = |size: bool, jump: i64| {
-            let mut pass = crate::backend::phielim::PhiElimination {
-                size,
-                split_bytes: SplitBytes { jump, copy: 2, op: 2, copies_per_value: 1 },
-                ..Default::default()
-            };
-            pass.transform(was.clone()).expect("lowers").blocks.len()
-        };
-        assert_eq!(blocks(true, 4), 4, "two copies of 2 B only tie a jump of 4: no block");
-        assert_eq!(blocks(true, 3), 6, "each edge alone is under the jump of 3; together they pay: both get a block");
     }
 
     /// A loop with a kept preheader and a zero-trip join after it: the header
