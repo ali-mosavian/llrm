@@ -345,9 +345,17 @@ def test_a_program_that_prints_through_the_hosted_libc_is_not_run_for_macos():
 
 
 def test_a_vla_program_is_not_run_where_the_backend_has_no_dynamic_alloca():
-    """vla_callee_constant is in the sweeps for the targets that build it; m68k, 6502 and z80 refuse a dynamic alloca (rc 1) and read n/a, not FAIL (wasm32 builds it since #9566)."""
+    """vla_callee_constant is in the sweeps for the targets that build it; 6502 and z80 refuse a dynamic alloca (rc 1) and read n/a, not FAIL (wasm32 builds it since #9566, m68k since #10512)."""
     source = (RUN / "vla_callee_constant.c").read_text()
-    for target in ("m68k-68000", "m68k-68020", "6502-sim65", "65c02-sim65", "z80-sdcc"):
+    for target in ("6502-sim65", "65c02-sim65", "z80-sdcc"):
         assert not ct.applies(target, source), target
-    for target in ("arm64-linux", "x86_64-linux", "x86_32-linux", "x86_16-dos", "wasm32"):
+    for target in ("arm64-linux", "x86_64-linux", "x86_32-linux", "x86_16-dos", "wasm32", "m68k-68000", "m68k-68020"):
         assert ct.applies(target, source), target
+
+
+def test_a_nib_or_basic_targets_line_is_read_and_its_note_is_not_a_target():
+    """ticker.nib (`# targets: x86-m16   (an interrupt16 handler)`) read as untagged: offered m32, it failed for want of interrupt16."""
+    for comment in ("#", "'"):
+        source = f"{comment} targets: x86-m16   (an interrupt16 handler)\nx = 1\n"
+        assert ct.tags(source) == ["x86-m16"]
+        assert ct.applies("x86_16-dos", source) and not ct.applies("x86_32-wat", source)

@@ -963,7 +963,7 @@ def squash(number: str, info: dict, body: str, run=subprocess.run, update=update
         detail = conflict_detail(info["headRefOid"], info.get("body") or pr_body(number)) if "merge conflicts" in why else ""
         print(f"#{number}: REFUSED: the squash was refused by GitHub: {why}{detail}")
     if done.returncode == 0:
-        record_merge(number, "gate-ok", run)
+        remember_landed_os_bytes(record_merge(number, "gate-ok", run))
     return done.returncode == 0
 
 
@@ -1468,6 +1468,91 @@ def pre_merge_stale(files: list[str], build=None, run=None) -> list[str]:
     return [line.strip() for line in (done.stdout + done.stderr).splitlines() if line.strip() and not line.startswith("wall ")][:8] or [f"oracle_sweep exited {done.returncode} with no output"]
 
 
+def os_bytes_module():
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import os_bytes  # noqa: PLC0415
+
+    return os_bytes
+
+
+_OS_MEASURED: dict[str, tuple[list[str], dict]] = {}  # merged tree -> (targets, sizes): stored under the landed sha whose tree it is
+
+
+def base_os_bytes(base_sha: str, targets: list[str], bin_dir: Path, build=None, measure=None) -> dict | None:
+    """The base's -Os bytes: from the cache keyed on the exact base sha, else measured in a checkout and target dir of its own under LAND_TMP."""
+    tool = os_bytes_module()
+    key = tool.cache_key(base_sha, targets, bin_dir)
+    if (found := tool.cached(key)) is not None:
+        print(f"os bytes: base {base_sha[:10]} cache hit")
+        return found["sizes"]
+    known = sorted((one for one in tool.cache_dir().glob("*.json")), key=lambda one: one.stat().st_mtime)
+    last = json.loads(known[-1].read_text()).get("base", "none")[:10] if known else "none"
+    print(f"os bytes: base {base_sha[:10]} cache miss (last cached base {last}): measuring it")
+    tree, target = tool.cache_dir() / "base-tree", tool.cache_dir() / "base-target"
+    try:
+        (build or _build_base_tree)(tree, target, base_sha)
+    except (subprocess.CalledProcessError, OSError) as error:
+        raise tool.Fault(f"the base {base_sha[:10]} does not build in {tree}: {error}") from error
+    sizes = (measure or tool.measure_tree)(tree, target / "release", targets, tool.cache_dir() / "base-work")
+    if sizes is not None:
+        tool.remember(key, {"base": base_sha, "sizes": sizes})
+    return sizes
+
+
+def _build_base_tree(tree: Path, target: Path, base_sha: str) -> None:
+    from buildslot import slotted  # noqa: PLC0415
+
+    if not tree.exists():
+        git("worktree", "prune")
+        git("worktree", "add", "-q", "--detach", str(tree), base_sha)
+    git("checkout", "-q", "--detach", "--force", base_sha, cwd=tree)
+    subprocess.run(slotted(bins_command(target / "release")), cwd=tree, env={**os.environ, "CARGO_TARGET_DIR": str(target)}, check=True)
+    for one in (target / "release").iterdir():
+        if one.is_file():
+            one.touch()  # the runners refuse a binary older than its sources
+
+
+def pre_merge_os_bytes(files: list[str], build=None, base=None, measure=None) -> list[str]:
+    """The refusals of the -Os bytes gate on the merged tree (tools/os_bytes.py) for the targets the base or the head opts in, unless the batch changes docs only.
+    A measurement that fails raises os_bytes.Fault: the batch crashes to its RETRY line and no PR is named."""
+    tool = os_bytes_module()
+    if not tool.relevant(files):
+        print("os bytes: skipped (docs only)")
+        return []
+    base_sha = git("merge-base", "HEAD", BASE).strip()
+    # the base's opt-ins too: a PR that drops its target's `[gate] os_bytes` is still measured
+    targets = sorted(set(tool.gated_targets()) | set(tool.gated_targets(lambda target: git("show", f"{base_sha}:crates/target/llrm-{target}/src/machines/object.toml"))))
+    if not targets:
+        print("os bytes: skipped (no target opts in)")
+        return []
+    started = time.time()
+    (build or _build_release)()
+    bin_dir = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "release"
+    before = (base or base_os_bytes)(base_sha, targets, bin_dir)
+    if before is None:
+        print(f"os bytes: skipped (the base {base_sha[:10]} has no tools/os_bytes.py)")
+        return []
+    after = (measure or tool.measure_tree)(ROOT, bin_dir, targets, tool.cache_dir() / "head-work")
+    _OS_MEASURED[git("rev-parse", "HEAD^{tree}").strip()] = (targets, after)
+    refusals, summary = tool.judge(before, after, tool.waived(git("diff", base_sha, "HEAD", "--", tool.ROWS_FILE)))
+    print(f"os bytes: {' '.join(targets)} vs base {base_sha[:10]}: {summary}, {time.time() - started:.0f}s")
+    return refusals
+
+
+def remember_landed_os_bytes(sha: str) -> None:
+    """A landed sha whose tree the gate measured is the next batch's base: its bytes are kept under it."""
+    if not sha or not _OS_MEASURED:
+        return
+    try:
+        git("fetch", "-q", "origin", sha)
+        if measured := _OS_MEASURED.get(git("rev-parse", f"{sha}^{{tree}}").strip()):
+            targets, sizes = measured
+            tool = os_bytes_module()
+            tool.remember(tool.cache_key(sha, targets, Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "release"), {"base": sha, "sizes": sizes})
+    except (subprocess.CalledProcessError, OSError) as error:  # a cache, never a reason to fail a landing
+        print(f"os bytes: not kept for {sha[:10]}: {error}")
+
+
 def stale_culprits(group: list[str], files_of, on_base: set[str], merge_all, merge_alone, check=None) -> list[str]:
     """The PRs of `group` that add a stale finding kind the base lacks: crate-touching PRs asked first, by halving, then each alone. A red base with nothing added names nobody."""
     check = check or pre_merge_stale
@@ -1662,8 +1747,7 @@ def _scanners_failing_on_head(targets: list[str]) -> set[str]:
     """The scanners red on the head itself, once per head sha and target set: several are (docs naming a path, a link), and only a batch's new reds refuse it."""
 
     def compute() -> set[str]:
-        clean_checkout(BASE)
-        return parity_smoke_module().integration_failures(targets)
+        return parity_smoke_module().integration_failures(targets, root=base_tree())
 
     key = hashlib.sha1(",".join(targets).encode()).hexdigest()[:10]
     return head_failures(git("rev-parse", BASE).strip(), compute, cache=HEAD_FAILURES / "scanners" / key)
@@ -1709,14 +1793,25 @@ _BASE_RED: dict[tuple, set] = {}  # (base sha, the tests asked) -> those that fa
 def _base_red(by_package: dict[str, set[str]]) -> set[tuple[str, str]]:
     key = (git("rev-parse", BASE).strip(), tuple(sorted((package, tuple(sorted(tests))) for package, tests in by_package.items())))
     if key not in _BASE_RED:
-        clean_checkout(BASE)
-        _BASE_RED[key] = {(package, test) for package, tests in by_package.items() for test in failing_on_checkout(package, tests)}
+        tree = base_tree()
+        _BASE_RED[key] = {(package, test) for package, tests in by_package.items() for test in failing_on_checkout(package, tests, cwd=tree)}
     return _BASE_RED[key]
 
 
 def _failing_on_head(by_package: dict[str, set[str]]) -> set[str]:
-    clean_checkout(BASE)
-    return {f"unit {package}::{test}" for package, tests in by_package.items() for test in failing_on_checkout(package, tests)}
+    tree = base_tree()
+    return {f"unit {package}::{test}" for package, tests in by_package.items() for test in failing_on_checkout(package, tests, cwd=tree)}
+
+
+def base_tree() -> Path:
+    """BASE in a worktree of its own, where a batch's reds are asked of the head. Checked out in the runner's tree, it was never checked out back: with the reds
+    excused, the stages after them, and the workspace check running beside them, checked the base and not the batch."""
+    tree = Path(os.environ.get("LAND_TMP", "/tmp")) / "base-tree"
+    if not (tree / ".git").exists():
+        git("worktree", "prune", cwd=ROOT)
+        git("worktree", "add", "-q", "--detach", str(tree), BASE, cwd=ROOT)
+    clean_checkout(BASE, tree)
+    return tree
 
 
 def expected_tree(start: str, heads: list[str], cwd: Path = ROOT) -> tuple[str, str]:
@@ -2405,23 +2500,26 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
                 return False
             return True
 
-        def release_pass() -> tuple[list[str], list[str], list[str]]:
-            """The link check, then the behavioural programs unless something does not link, then the stale oracle: (unlinked, red, stale)."""
+        def release_pass() -> tuple[list[str], list[str], list[str], list[str]]:
+            """The link check, then the behavioural programs unless something does not link, then the -Os bytes, then the stale oracle: (unlinked, red, stale, grown)."""
             files = git("diff", "--name-only", BASE, "HEAD").split()
             stage("link")
             if unlinked := new_link_failures(files):
-                return unlinked, [], []
+                return unlinked, [], [], []
             stage("behavioural")
             red = pre_merge_behavioural(files)
             if red:
-                return [], red, []
+                return [], red, [], []
+            stage("os bytes")
+            if grown := pre_merge_os_bytes(files):
+                return [], [], [], grown
             stage("stale")
-            return [], [], pre_merge_stale(files)
+            return [], [], pre_merge_stale(files), []
 
         if OVERLAP:
             if broken := _workspace_check(ROOT):
                 return build_refused(broken)
-            tests_ok, (unlinked, red, stale) = beside(release_pass, tests_pass)
+            tests_ok, (unlinked, red, stale, grown) = beside(release_pass, tests_pass)
         else:
             # the dev-profile check (its own target dir) and the release scanner build share nothing: 60 s + 100 s in a row in sqb-5342
             why_serial = overlap_verdict()
@@ -2433,7 +2531,7 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
                 tests_ok = not broken and tests_pass()
             if broken:
                 return build_refused(broken)
-            unlinked, red, stale = release_pass() if tests_ok else ([], [], [])
+            unlinked, red, stale, grown = release_pass() if tests_ok else ([], [], [], [])
         if not tests_ok:
             return False
         if unlinked:
@@ -2443,6 +2541,10 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
         if red:
             print(f"BEHAVIOURAL RED pre-merge: the batch, {' '.join(red)}{red_env_cause()}")
             failed_units.update(f"behavioural {program}" for program in red)
+            return False
+        if grown:
+            print(f"REFUSED: the batch grows -Os bytes: {'; '.join(grown)[:600]}")
+            failed_units.add("os bytes")
             return False
         if stale:
             print(f"REFUSED: the batch fails LLRM_CHECK_STALE: {' / '.join(stale)[:600]}")
@@ -2492,6 +2594,18 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
             for number in culprits:
                 named[number] = f"BEHAVIOURAL RED pre-merge: {' '.join(wrong)}{red_env_cause()}"
                 print(f"BEHAVIOURAL RED pre-merge: #{number} {' '.join(wrong)}{red_env_cause()}")
+            return culprits
+        if "os bytes" in failed_units:
+            files_of = lambda number: head_files(infos[number]['headRefOid'])  # noqa: E731
+            movers = [number for number in group if os_bytes_module().relevant(files_of(number))]
+            culprits = red_members(
+                movers,
+                lambda subset: merge_all(subset) and bool(pre_merge_os_bytes(sorted({f for n in subset for f in files_of(n)}))),
+                lambda number: merge_alone(number) and bool(pre_merge_os_bytes(files_of(number))),
+            )
+            for number in culprits:
+                named[number] = "it grows -Os bytes (tools/os_bytes.py)"
+                print(f"OS BYTES RED pre-merge: #{number}")
             return culprits
         if "stale oracle" in failed_units:
             # a finding the base has too is no PR's: only the kinds a PR adds name it

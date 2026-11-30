@@ -22,6 +22,14 @@ RECORD_MERGE = ps.record_merge
 def _own_landed_log(tmp_path, monkeypatch):
     """No test writes the runner's landed.log; a fake `gh` that never names a merge commit stands for one that does."""
     monkeypatch.setattr(ps, "LANDED_LOG", tmp_path / "landed.log")
+    # nor any other runner state: inheriting the runner's LAND_TMP, a test wrote `{}` over head-failure-seen.json; others cached under ~/scratch/results
+    # and built in ~/.cache/llrm/warn-target. The toolchains stay where they are installed.
+    monkeypatch.setattr(ps, "HEAD_FAILURES", tmp_path / "headfail")
+    monkeypatch.setattr(ps, "PRECHECK_DIR", tmp_path / "precheck")
+    monkeypatch.setenv("LAND_TMP", str(tmp_path / "land"))
+    for name, default in (("RUSTUP_HOME", ".rustup"), ("CARGO_HOME", ".cargo")):
+        monkeypatch.setenv(name, os.environ.get(name) or str(Path.home() / default))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setattr(ps, "record_merge", lambda number, result, run=None, path=None, wait=0: "f" * 40)
 
 
@@ -2476,3 +2484,43 @@ def test_a_hold_is_read_from_land_tmp_not_the_tree(tmp_path, monkeypatch):
     (tmp_path / "waits.txt").write_text("11030 # owner waits\n")
     assert ps.waiting("11030") and not ps.waiting("11031")
     assert not (ps.ROOT / "tools/landing/waits.txt").exists() and not (ps.ROOT / "tools/landing/priority.txt").exists()
+
+
+def test_a_lib_red_the_head_shares_leaves_the_batch_checked_out(tmp_path, monkeypatch):
+    """Asking the head about a lib red checked the head out in the runner's tree and nothing checked the batch back out: with the red excused, the scanners, tool
+    tests and release stages that followed checked the base, not the batch."""
+    repo = tmp_path / "root"
+    base = _repo_with_commit(repo)
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/release/next", base], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "batch"], cwd=repo, check=True)
+    merged = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+    monkeypatch.setattr(ps, "ROOT", repo)
+    monkeypatch.setattr(ps.git, "__kwdefaults__", {"cwd": repo})
+    monkeypatch.setattr(ps.clean_checkout, "__defaults__", (repo,))
+    monkeypatch.setattr(ps, "BASE", "origin/release/next")
+    monkeypatch.setenv("LAND_TMP", str(tmp_path / "land"))
+    monkeypatch.setattr(ps, "failing_on_checkout", lambda crate, tests, cwd=None, env=None: set(tests))
+    red = ps.new_lib_failures(["crates/opt/llrm-transforms/src/deadstore.rs"], on_merged=lambda touched: {"unit llrm-transforms::shared_red"})
+    assert red == set(), "the head has the red: excused"
+    assert subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip() == merged, "the stages after it check the batch"
+
+
+def test_a_stage_after_an_excused_scanner_red_reads_the_batchs_files(tmp_path, monkeypatch):
+    """The same for a scanner red: a stage that read the tree after it read the base's files, so a batch's change was never what it checked."""
+    repo = tmp_path / "root"
+    base = _repo_with_commit(repo)
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/release/next", base], cwd=repo, check=True)
+    (repo / "marker").write_text("batch\n")
+    subprocess.run(["git", "add", "marker"], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "batch"], cwd=repo, check=True)
+    monkeypatch.setattr(ps, "ROOT", repo)
+    monkeypatch.setattr(ps.git, "__kwdefaults__", {"cwd": repo})
+    monkeypatch.setattr(ps.clean_checkout, "__defaults__", (repo,))
+    monkeypatch.setattr(ps, "BASE", "origin/release/next")
+    monkeypatch.setattr(ps, "HEAD_FAILURES", tmp_path / "headfail")
+    monkeypatch.setenv("LAND_TMP", str(tmp_path / "land"))
+    red = {"integration docs_links::shared_red"}
+    monkeypatch.setattr(ps.parity_smoke_module(), "integration_failures", lambda targets, root=None, **_: red)
+    new = ps.new_scanner_failures([], on_merged=lambda targets: red, only=("docs_links",), seen=tmp_path / "seen.json", root=repo)
+    assert new == set(), "the head has the red: excused"
+    assert (repo / "marker").read_text() == "batch\n", "the next stage reads the batch's tree"

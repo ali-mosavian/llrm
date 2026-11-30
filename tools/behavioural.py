@@ -41,6 +41,8 @@ PROGRAMS = (
     "memfuncs_runtime", "bounds", "range_power", "channels", "level", "grep",
     # #8174's DSE deleted a call that fills a local before it escapes: LINE drew nothing on DOS
     "initialized_then_escapes",
+    # a call area stored from SP over a register the prologue saved below it (m64 #10666 exposed it, m32 when shrink-wrapped)
+    "call_area_below_saved", "call_area_shrink_wrapped",
 )
 
 

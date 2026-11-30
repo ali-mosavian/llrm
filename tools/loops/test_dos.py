@@ -34,3 +34,10 @@ class LoadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReportTests(unittest.TestCase):
+    def test_a_crashed_job_is_a_failure_not_an_empty_run(self):
+        """A job DOSBox died in has no output: read as a run, it gave zero reports, wrong data with no error."""
+        got = dos.reports(dos.dosbatch.Result("crashed", detail="DOSBox ended during j3"))
+        self.assertEqual(got, "crashed: DOSBox ended during j3")
