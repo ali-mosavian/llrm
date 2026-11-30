@@ -159,3 +159,29 @@ def test_the_m64_os_table_asks_for_the_trial_cost_line_and_no_other_table_does(t
     assert qbclock.table_env("m64", str(tmp_path), "/o/p", {}, "Os")["QB_TRIAL_COST"] == "1"
     assert "QB_TRIAL_COST" not in qbclock.table_env("m64", str(tmp_path), "/o/p", {}, "O2")
     assert "QB_TRIAL_COST" not in qbclock.table_env("m32", str(tmp_path), "/o/p", {}, "Os")
+
+
+def test_two_modes_of_one_program_print_bimodal_not_a_ratio_of_the_mean():
+    """strings.bas at Os ran 86-92M cycles in one layout and 121.5M in the other (a 2x spread by run layout): two worst cells read mode luck as a loss. Ten runs of each mode print bimodal."""
+    import qbclock
+
+    modes = [86e6] * 10 + [122e6] * 10
+    cell = qbclock.cycle_cell(modes)
+    assert cell["bimodal"] and cell["median"] == 104e6 and "bimodal" in qbclock.cell_text(cell)
+    assert not qbclock.cycle_cell([100e6 + n * 1e5 for n in range(20)])["bimodal"]
+
+
+def test_a_program_with_fewer_than_twenty_runs_prints_no_per_program_ratio():
+    import qbclock
+
+    text = qbclock.ratio_text("strings.bas", [90e6] * 3, [80e6] * 3)
+    assert "no per-program ratio" in text and "3 runs" in text and "1." not in text
+    assert "1.125" in qbclock.ratio_text("strings.bas", [90e6] * 20, [80e6] * 20)
+
+
+def test_the_geomean_uses_the_medians_and_skips_programs_with_too_few_runs():
+    import qbclock
+
+    rows = {"a.bas": ([100.0] * 10 + [300.0] * 10, [100.0] * 20), "b.bas": ([400.0] * 3, [100.0] * 3), "c.bas": ([100.0] * 20, [100.0] * 20)}
+    value, used = qbclock.geomean_of_medians(rows)
+    assert used == 2 and abs(value - (2.0 * 1.0) ** 0.5) < 1e-9
