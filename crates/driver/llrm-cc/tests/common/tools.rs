@@ -1,6 +1,8 @@
 //! The tools a test runs: the variable when it is set, else the path
-//! toolchain/tool-defaults gives when it exists. A test without one prints one
-//! skip line and returns; under `LLRM_GATE` it fails.
+//! toolchain/tool-defaults gives when it exists. A tool the test needs and the
+//! machine lacks is an environment fault, on or off a gate; only a tool listed
+//! in `OPTIONAL` is skipped, and its skip line bypasses libtest's capture so
+//! a runner sees it beside a passing test.
 #![allow(dead_code, reason = "each test file includes this module; not all of them run every tool")]
 
 #[path = "env_fault.rs"]
@@ -9,8 +11,12 @@ mod env_fault;
 mod target_dir;
 
 use std::ffi::OsString;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+/// The tools a test may run without; any other tool a row names is required.
+const OPTIONAL: &[&str] = &[];
 
 pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -30,14 +36,24 @@ fn default(name: &str) -> Option<PathBuf> {
     Some(path.trim()).filter(|path| !path.is_empty()).map(PathBuf::from)
 }
 
-/// `tool(name)`, or `None` after a skip line that says how to set it.
+/// `tool(name)`; when it is missing, an environment fault, or for an
+/// `OPTIONAL` tool `None` after a skip line.
 pub fn require(name: &str) -> Option<PathBuf> {
+    require_in(name, OPTIONAL)
+}
+
+/// `require` with the optional tools named by the caller.
+pub fn require_in(
+    name: &str,
+    optional: &[&str],
+) -> Option<PathBuf> {
     let found = tool(name);
     if found.is_none() {
-        match default(name) {
-            Some(path) => skip(name, &format!("set {name}, or build the tool at {}", path.display())),
-            None => skip(name, &format!("set {name}")),
-        }
+        let how = match default(name) {
+            Some(path) => format!("set {name}, or build the tool at {}", path.display()),
+            None => format!("set {name}"),
+        };
+        absent(&format!("{name} is missing"), &how, optional.contains(&name));
     }
     found
 }
@@ -55,8 +71,8 @@ pub fn row_tools(target: &str) -> (Vec<String>, bool) {
     (std::iter::once(clang).chain(placeholders).collect(), words().any(|word| word.contains("{ow}")))
 }
 
-/// Whether every tool `target` needs is here; a skip line for the first one
-/// missing.
+/// Whether every tool `target` needs is here; a fault for the first required
+/// one missing.
 pub fn needs(target: &str) -> bool {
     let (names, ow_tree) = row_tools(target);
     names.iter().all(|name| require(name).is_some()) && (!ow_tree || ow())
@@ -74,23 +90,26 @@ pub fn cc(target: &str) -> Command {
     cc
 }
 
-/// Whether the Open Watcom tree is whole; a skip line when it is not.
+/// Whether the Open Watcom tree is whole; an environment fault when it is not.
 pub fn ow() -> bool {
     let present = llrm_cc::ow_present();
     if !present {
-        skip("the Open Watcom tree", "run tools/ow-fetch.sh");
+        absent("the Open Watcom tree is missing", "tools/ow-fetch.sh", false);
     }
     present
 }
 
-/// One skip line, or under a gate run (`LLRM_GATE`) an environment fault:
-/// libtest captures a passing test's output, so a gate sees no skip line.
-pub fn skip(
-    missing: &str,
+/// An environment fault, or when `optional` one skip line on the raw stderr:
+/// `eprintln!` goes to libtest's capture, which shows a passing test's output
+/// to no one.
+fn absent(
+    what: &str,
     how: &str,
+    optional: bool,
 ) {
-    if std::env::var_os("LLRM_GATE").is_some() {
-        env_fault::fail(env_fault::message(&format!("{missing} is missing"), how));
+    if !optional {
+        env_fault::fail(env_fault::message(what, how));
     }
-    eprintln!("skipped {}: {missing} is missing: {how}", std::thread::current().name().unwrap_or("a test"));
+    let name = std::thread::current().name().unwrap_or("a test").to_owned();
+    let _ = writeln!(std::io::stderr(), "skipped {name}: {what}: {how}");
 }

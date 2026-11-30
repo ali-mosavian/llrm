@@ -1,6 +1,5 @@
 //! Each target's `tests/cc/abi/<name>.c` compiles: its `_Static_assert`s state
-//! the sizes and layouts clang is told. A row whose tools are missing is
-//! skipped, by name.
+//! the sizes and layouts clang is told. A row whose tools are missing fails.
 
 #[path = "common/tools.rs"]
 mod tools;

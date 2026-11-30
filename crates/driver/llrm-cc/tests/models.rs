@@ -4,10 +4,10 @@
 
 #[path = "common/env_fault.rs"]
 mod env_fault;
-#[path = "common/tools.rs"]
-mod tools;
 #[path = "common/target_dir.rs"]
 mod target_dir;
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
 use std::process::Command;

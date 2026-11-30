@@ -15,23 +15,53 @@ fn each_row_names_the_clang_llrm_cc_runs_for_it() {
     }
 }
 
-/// Run by `a_gate_run_missing_a_tool_is_red` alone; on its own a skip.
+/// The child of the two tests below: a test that needs a tool no host has,
+/// run alone; on its own a pass.
 #[test]
-fn needs_a_tool_no_host_has() {
-    let _ = tools::require("LLRM_TOOL_NO_HOST_HAS");
+fn a_child_missing_its_tool() {
+    match std::env::var("LLRM_TOOLS_CHILD").as_deref() {
+        Ok("required") => {
+            tools::require("LLRM_TOOL_NO_HOST_HAS");
+        }
+        Ok("optional") => {
+            assert!(tools::require_in("LLRM_TOOL_NO_HOST_HAS", &["LLRM_TOOL_NO_HOST_HAS"]).is_none());
+        }
+        _ => {}
+    }
 }
 
-/// A gate run (`LLRM_GATE=1`) of a test missing its tool passed: the skip line
-/// went to libtest's capture, which shows a passing test's output to no one.
-#[test]
-fn a_gate_run_missing_a_tool_is_red() {
-    let run = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "needs_a_tool_no_host_has"])
-        .env("LLRM_GATE", "1")
+fn child(case: &str) -> std::process::Output {
+    std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_child_missing_its_tool"])
+        .env("LLRM_TOOLS_CHILD", case)
         .env_remove("LLRM_TOOL_NO_HOST_HAS")
+        .env_remove("LLRM_GATE")
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+/// A required tool missing off a gate passed: the skip line went to libtest's
+/// capture, and 247 llrm-cc tests read green on a machine with no tools.
+#[test]
+fn a_required_tool_missing_is_an_environment_fault_off_a_gate_too() {
+    let run = child("required");
     let out = String::from_utf8_lossy(&run.stdout);
-    assert!(!run.status.success(), "passed under LLRM_GATE:\n{out}");
-    assert!(out.contains("environment fault: LLRM_TOOL_NO_HOST_HAS is missing"), "the failure is the gate's fault, naming the tool:\n{out}");
+    assert!(!run.status.success(), "passed with the tool missing:\n{out}");
+    assert!(
+        out.contains("environment fault: LLRM_TOOL_NO_HOST_HAS is missing"),
+        "the failure names the tool as the machine's fault:\n{out}"
+    );
+}
+
+/// An optional tool is skipped, and the skip line reaches the runner beside
+/// the passing test, which libtest's capture would hide.
+#[test]
+fn an_optional_tool_missing_prints_its_skip_line_past_the_capture() {
+    let run = child("optional");
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "{err}");
+    assert!(
+        err.contains("skipped a_child_missing_its_tool: LLRM_TOOL_NO_HOST_HAS is missing: set LLRM_TOOL_NO_HOST_HAS"),
+        "no skip line without --nocapture:\n{err}"
+    );
 }
