@@ -9,7 +9,7 @@
 use std::path::Path;
 use std::process::Command;
 
-fn assembly(level: &str) -> String {
+fn assembly(level: &str, source: &str) -> String {
     let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ia-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -20,7 +20,7 @@ fn assembly(level: &str) -> String {
         .env("LLRM_LLC", llc)
         .args([level, "-w", "-fno-pic", "-S", "-o"])
         .arg(&asm)
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/x86_64_inline_asm_frame.c"))
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c").join(source))
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
@@ -30,7 +30,33 @@ fn assembly(level: &str) -> String {
 #[test]
 fn an_inline_register_only_sse_instruction_keeps_no_frame_pointer() {
     for level in ["-O2", "-Os"] {
-        let text = assembly(level);
+        let text = assembly(level, "x86_64_inline_asm_frame.c");
         assert!(!text.contains("mov rbp, rsp"), "{level}: frame pointer kept:\n{text}");
+    }
+}
+
+/// The body of `name` in `text`: from its label to the next procedure.
+fn procedure<'a>(
+    text: &'a str,
+    name: &str,
+) -> &'a str {
+    let from = text.find(&format!("{name} proc")).unwrap_or_else(|| panic!("no {name}:\n{text}"));
+    let rest = &text[from..];
+    &rest[..rest.find("endp").unwrap_or(rest.len())]
+}
+
+/// An asm block was a `call` to the frame decisions: a leaf with one kept a
+/// stack adjustment (`sub rsp, 24 ... add rsp, 24`, or `push rax ... pop rax`
+/// for its alignment) the pin does not have; it has the red zone. Cost: 2-3
+/// instructions per call of QB's `control` (fldcw), 4 calls per statement pair
+/// in dbl_fn.bas.
+#[test]
+fn a_leaf_with_an_asm_block_uses_the_red_zone() {
+    for level in ["-O2", "-Os"] {
+        let text = assembly(level, "x86_64_inline_asm_leaf.c");
+        let body = procedure(&text, "control");
+        for adjust in ["sub rsp", "add rsp", "push", "pop"] {
+            assert!(!body.contains(adjust), "{level}: `{adjust}` in a leaf with only an asm block:\n{body}");
+        }
     }
 }

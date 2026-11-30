@@ -1263,6 +1263,16 @@ pub fn realign_refusal(procedure: &Procedure) -> Option<String> {
     Some(format!("{}: an over-aligned local {why} is not realigned", procedure.name))
 }
 
+/// Whether `one` calls a routine: a `call` that is not inline code laid down in
+/// place (an asm block, `adjustsStack` false in the pin).
+fn makes_a_call(
+    procedure: &Procedure,
+    one: &lir::Insn,
+) -> bool {
+    one.what.as_ref().is_some_and(|what| what.op == Operation::Call)
+        && !procedure.callees.get(&one.at).is_some_and(|callee| callee.code.is_some())
+}
+
 /// `procedure` set up as a realigned frame where it has over-aligned locals,
 /// and as it is otherwise (unoptimized code keeps its registers after the
 /// locals' space), except where it calls: its outgoing arguments are stored at
@@ -1277,7 +1287,7 @@ pub fn realigned(procedure: Procedure) -> Procedure {
                 .blocks
                 .iter()
                 .flat_map(|block| block.insns.iter())
-                .any(|one| one.what.as_ref().is_some_and(|what| what.op == Operation::Call)));
+                .any(|one| makes_a_call(&procedure, one)));
     let leaf_cell = procedure.body.bits == 32 && procedure.registers.free && procedure.reserve != 0;
     if realign_of(&procedure.body) == 0 && !calls && !leaf_cell { procedure } else { saved_first(procedure) }
 }
@@ -1692,7 +1702,7 @@ fn aligns_for_calls(procedure: &Procedure) -> bool {
             .blocks
             .iter()
             .flat_map(|block| block.insns.iter())
-            .any(|one| one.what.as_ref().is_some_and(|what| what.op == Operation::Call));
+            .any(|one| makes_a_call(procedure, one));
     calls || (align > slot && !procedure.body.vector_saves.is_empty())
 }
 
@@ -1923,8 +1933,12 @@ fn red_zone(
     {
         return 0;
     }
-    let in_zone = |what: &Semantics| matches!(what.op, Operation::Call | Operation::Push);
-    if procedure.body.insns().iter().any(|one| one.what.as_ref().is_some_and(in_zone)) {
+    // An asm block is no call (`adjustsStack` is false); one that moves the
+    // stack pointer was refused above (`moves_stack`).
+    let in_zone = |one: &lir::Insn| {
+        makes_a_call(procedure, one) || one.what.as_ref().is_some_and(|what| matches!(what.op, Operation::Push))
+    };
+    if procedure.body.insns().iter().any(|one| in_zone(one)) {
         return 0;
     }
     let total = if procedure.body.slot_dropped || !omit { rounded } else { rounded + slot };
