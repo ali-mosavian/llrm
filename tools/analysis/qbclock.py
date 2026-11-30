@@ -170,17 +170,18 @@ def measure(exe, prog, cwd):
     return got.get("cycles:u"), got.get("instructions:u")
 
 
-def table_env(arch, src, prefix, environ=os.environ):
+def table_env(arch, src, prefix, environ=os.environ, level=""):
     """The environment qbbars.py reads the linked columns from: the images `build` made (ours, gcc, and clang where the arch has one) and the make target they link, so the
     table never ships with the linked column empty."""
     variants = ("ours", "gcc") if arch.startswith("m68k") else ("ours", "gcc", "clang")
     images = ",".join(f"{v}={prefix}-{v}/{BUILD_TARGET}" for v in variants)
-    return {**environ, "QB_TREE": src, "QB_LINKED_IMAGES": images, "QB_LINK_TARGET": BUILD_TARGET}
+    trial = {"QB_TRIAL_COST": "1"} if arch == "m64" and level == "Os" else {}  # COMBINER-OS-TRIAL's compile-cost bar
+    return {**environ, "QB_TREE": src, "QB_LINKED_IMAGES": images, "QB_LINK_TARGET": BUILD_TARGET, **trial}
 
 
 def table(arch, level, dist, src, prefix):
     qbbars = os.path.join(os.path.dirname(os.path.abspath(__file__)), "qbbars.py")
-    return subprocess.run([sys.executable, qbbars, arch, level, dist], env=table_env(arch, src, prefix)).returncode
+    return subprocess.run([sys.executable, qbbars, arch, level, dist], env=table_env(arch, src, prefix, level=level)).returncode
 
 
 def bench(prefixes):

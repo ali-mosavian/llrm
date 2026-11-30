@@ -23,6 +23,7 @@ fn walk(
 }
 
 fn main() {
+    llrm_buildstamp::emit();
     let root = Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets it")).join("../../../toolchain/clang");
     let root = root.canonicalize().expect("toolchain/clang exists");
     println!("cargo:rerun-if-changed={}", root.display());

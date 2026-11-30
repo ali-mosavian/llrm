@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/wasm_corpus.sh LEVEL FILE.c...: per program, the bytes (Code + Data sections; the last two columns Code alone) and the instructions executed (wasm-interp --trace) of
 # llrm-cc -target wasm32 and of the pin's clang at -LEVEL, and whether `report` saw the same values.
-#   LLRM_CLANG_WASM  the pin clang built with the WebAssembly target (default: $HOME/scratch/llvm-build-clang-wasm/bin/clang)
+#   LLRM_CLANG_WASM  the pin clang built with the WebAssembly target (else llrm-clang-wasm on PATH, see toolchain/tool-defaults)
 #   WASM_CPU         -mcpu for both sides (mvp: the secondary column; default: the pin's generic)
 # The stub is the same bytes on both sides: `run` calls main and answers a hash of what main reported.
 set -u
@@ -9,7 +9,7 @@ set -u
 . "$(dirname "$0")/wasm_corpus_lib.sh"
 ulimit -v 16777216 # one runaway compile must not take the box
 root=$(cd "$(dirname "$0")/.." && pwd)
-clang=${LLRM_CLANG_WASM:-$HOME/scratch/llvm-build-clang-wasm/bin/clang}
+clang=${LLRM_CLANG_WASM:-$(python3 "$root/tools/tool_default.py" LLRM_CLANG_WASM)}
 llrm_cc=${LLRM_CC:-$(python3 "$root/tools/llrmbin.py" bin)/llrm-cc}
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 level=$1; shift
