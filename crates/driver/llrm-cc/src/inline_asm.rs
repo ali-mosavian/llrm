@@ -870,7 +870,7 @@ fn empty_block(line: &str) -> Result<(String, String), String> {
         memory: constraints.split(',').any(|one| one == "~{memory}"),
         fixups: Vec::new(),
     });
-    let returns = returns.trim();
+    let returns = without_callee_address_space(returns.trim());
     let groups = groups.iter().map(|one| format!(" {one}")).collect::<String>();
     let call = format!("call {returns} @\"{name}\"({}){groups}", arguments.join(", "));
     let call = match destination {
@@ -878,6 +878,21 @@ fn empty_block(line: &str) -> Result<(String, String), String> {
         None => format!("  {call}"),
     };
     Ok((call, format!("declare {returns} @\"{name}\"({types})")))
+}
+
+/// A call's result text without the callee's `addrspace(N)` (`call addrspace(0)
+/// void asm ...`, x86_16's function address space): a declaration has none,
+/// and the block is declared in the program's own. An `addrspace` after `ptr`
+/// belongs to the type and stays.
+fn without_callee_address_space(returns: &str) -> String {
+    let mut words: Vec<&str> = Vec::new();
+    for word in returns.split_whitespace() {
+        if word.starts_with("addrspace(") && words.last() != Some(&"ptr") {
+            continue;
+        }
+        words.push(word);
+    }
+    words.join(" ")
 }
 
 /// What names an operand of an empty block tied to its output `n`:
@@ -1146,6 +1161,22 @@ mod tests {
         assert!(with_empty_asm_hidden(untied).unwrap_err().contains("tied to no input"), "untied");
         let float_class = "  %4 = tail call float asm \"\", \"=f,0\"(float %3) #1\n";
         assert!(with_empty_asm_hidden(float_class).unwrap_err().contains("general register"), "=f");
+    }
+
+    /// x86_16's clang writes `call addrspace(0) void asm`: the return text went
+    /// into the declaration, `declare addrspace(0) void @...`, which llrm-llc
+    /// does not parse (every x86_16 barrier failed to compile after #11011).
+    #[test]
+    fn an_empty_asm_call_in_an_address_space_declares_without_it() {
+        let line = "  tail call addrspace(0) void asm sideeffect \"\", \"~{memory}\"() #1, !srcloc !11\n";
+        let out = with_empty_asm_hidden(line).unwrap();
+        assert!(!out.contains("addrspace"), "{out}");
+        assert!(out.contains("declare void @\""), "{out}");
+        let kept = "  %1 = tail call ptr addrspace(1) asm \"\", \"=r,0\"(ptr addrspace(1) %0) #1\n";
+        assert!(
+            with_empty_asm_hidden(kept).unwrap().contains("declare ptr addrspace(1) @"),
+            "the type's own addrspace stays"
+        );
     }
 
     /// The registers an asm constraint may name come from the target's `@asm`

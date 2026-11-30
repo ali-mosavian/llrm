@@ -168,3 +168,12 @@ def test_a_shared_x86_site_is_owned_by_the_x86_role_not_a_session():
     assert "x86" in deviate.owners()
     shared = [d for d in deviate.declarations().values() if d.where.startswith(("crates/target/llrm-x86/", "crates/target/llrm-x86-backend/", "crates/target/llrm-x86-dagisel/"))]
     assert [d.id for d in shared if d.owner.startswith(("llrm-target", "x87-"))] == []
+
+
+def test_a_baselined_id_is_told_to_convert_not_that_it_will_be_refused():
+    """The grace WARN said `refused from <date>` for all 274 expired ids, which are baselined and never refused: owners read a refusal that could not come."""
+    found = {"GRACE-4": deviate.Deviation("GRACE-4", "crates/a.rs:9", "m68k", "2026-11-30")}
+    today = datetime.date(2026, 12, 3)
+    assert deviate.warnings(found, today, OWNERS) == ["GRACE-4 | crates/a.rs:9 | owner m68k: exit 2026-11-30 passed 3 days ago; refused from 2026-12-08"]
+    (line,) = deviate.warnings(found, today, OWNERS, {"GRACE-4"})
+    assert "refused" not in line and "baselined" in line and "convert or renew" in line
