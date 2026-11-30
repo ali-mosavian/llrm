@@ -60,3 +60,19 @@ define i32 @f(x86_fp80 %a) {
         driver::assembly(&ir, driver::cpu_of("68000").expect("a cpu"), Level::O2).unwrap_or_else(|why| panic!("{why}"));
     assert!(out.contains("jsr\tg") && out.contains("jsr\t__fixxfsi"), "{out}");
 }
+
+/// `llvm.floor.f80` is a call of `floorl` (#11097's expansion); it
+/// was refused ("a rounding intrinsic
+/// without its library call").
+#[test]
+fn the_floor_intrinsic_of_a_long_double_is_a_call_of_floorl() {
+    let ir = "declare x86_fp80 @llvm.floor.f80(x86_fp80)
+define x86_fp80 @f(x86_fp80 %a) \"target-features\"=\"+isa-68881\" {
+  %r = call x86_fp80 @llvm.floor.f80(x86_fp80 %a)
+  ret x86_fp80 %r
+}";
+    let ir = format!("target datalayout = \"{}\"\n{ir}", llrm_m68k::kernels::DATALAYOUT);
+    let out =
+        driver::assembly(&ir, driver::cpu_of("68020").expect("a cpu"), Level::O2).unwrap_or_else(|why| panic!("{why}"));
+    assert!(out.contains("jsr\tfloorl") || out.contains("bra\tfloorl"), "{out}");
+}
