@@ -173,6 +173,7 @@ pub fn constrained(
 
     // Worked out at the first copy that wants a source: most bodies make none.
     let constants = std::cell::OnceCell::new();
+    let facts: std::cell::OnceCell<LiveAfterFacts> = std::cell::OnceCell::new();
     // The constants some instruction reads wider than they were written, worked
     // out at the first such copy.
     let zero_extended = std::cell::OnceCell::new();
@@ -237,8 +238,14 @@ pub fn constrained(
         // A value already copied into a register some instruction required,
         // by its root: the next that requires it there reads that copy.
         let mut carried: IndexMap<(u32, RegId), Held> = IndexMap::default();
-        for one in &block.insns {
+        // Values the rest of the block reads through a copy made before the
+        // instruction that pinned them (`live_after`).
+        let mut later_reads: IndexMap<u32, u32> = IndexMap::default();
+        for (index, one) in block.insns.iter().enumerate() {
             let mut one = Arc::clone(one);
+            if !later_reads.is_empty() {
+                one = one.renamed(&|value| later_reads.get(&value).copied().unwrap_or(value));
+            }
             let start = insns.len();
             // CSE may feed several ABI slots from one value.
             let mut inputs: Vec<(Held, RegId)> = Vec::new();
@@ -316,6 +323,25 @@ pub fn constrained(
                     swap.insert(value, kept.value);
                     input_values.insert(value, kept.value);
                     continue;
+                }
+                if read_only && !pinned.contains_key(&value) {
+                    let facts = facts.get_or_init(|| LiveAfterFacts::of(body));
+                    if live_after(facts, block, index, &insns, &before, &pins, &pinned, regs, value, register) {
+                        // DEVIATE FC-LIVE-AFTER x87-cordic-2 2026-12-31: the
+                        // pin copies the value into the register and the read
+                        // after it keeps the original; here the value takes
+                        // the register and the later read takes the copy
+                        // (tip: 1 mov a trip in an IFOUT digit loop, pin: 2).
+                        // Exit: re-measure Os bytes of the digit loop at every
+                        // pin move; closes when pin <= tip.
+                        let kept = Held { value: fresh, width: held.width, offset: 0 };
+                        before.push(_move(&one, kept, Loc::Held(Held { value, width: held.width, offset: 0 })));
+                        pins.insert(value, register);
+                        pinned.insert(value, register);
+                        later_reads.insert(value, fresh);
+                        fresh += 1;
+                        continue;
+                    }
                 }
                 if read_only {
                     added.insert(key, held);
@@ -441,6 +467,76 @@ pub fn constrained(
         blocks.push(block.with_insns(insns));
     }
     (body.with_blocks(blocks), pins)
+}
+
+/// What `live_after` asks of the whole body, worked out once.
+struct LiveAfterFacts {
+    /// Defining instructions of each value.
+    defs: IndexMap<u32, u32>,
+    /// The blocks that read each value.
+    read_in: IndexMap<u32, BTreeSet<i64>>,
+}
+
+impl LiveAfterFacts {
+    fn of(body: &LirBody) -> Self {
+        let mut defs: IndexMap<u32, u32> = IndexMap::default();
+        let mut read_in: IndexMap<u32, BTreeSet<i64>> = IndexMap::default();
+        for block in &body.blocks {
+            for one in &block.insns {
+                for value in &one.defines {
+                    *defs.entry(*value).or_insert(0) += 1;
+                }
+                for value in &one.uses {
+                    read_in.entry(*value).or_default().insert(block.at);
+                }
+            }
+        }
+        Self { defs, read_in }
+    }
+}
+
+/// Whether the instruction at `index` of `block`, which requires `value` in
+/// `register` and names it nowhere, may have the value itself pinned there
+/// with the rest of the block reading a copy: the value is made once, by a
+/// copy in this block, nothing between that copy and the instruction reads it
+/// or touches the register, and only this block reads it again after.
+#[allow(clippy::too_many_arguments)]
+fn live_after(
+    facts: &LiveAfterFacts,
+    block: &crate::model::lir::LirBlock,
+    index: usize,
+    made: &[Arc<Insn>],
+    before: &[Arc<Insn>],
+    pins: &IndexMap<u32, RegId>,
+    pinned: &IndexMap<u32, RegId>,
+    regs: Regs,
+    value: u32,
+    register: RegId,
+) -> bool {
+    if facts.defs.get(&value) != Some(&1)
+        || facts.read_in.get(&value).is_none_or(|blocks| blocks.len() != 1 || !blocks.contains(&block.at))
+        || !block.insns[index + 1..].iter().any(|later| later.uses.contains(&value))
+    {
+        return false;
+    }
+    let Some(copy) = made.iter().rposition(|one| one.defines.contains(&value)) else { return false };
+    if crate::backend::optimizephis::plain_copy(&made[copy]).is_none_or(|(into, _from)| into != value) {
+        return false;
+    }
+    let root = regs.root(register);
+    let touches = |other: &Arc<Insn>| {
+        other.uses.contains(&value)
+            || other.requires.iter().chain(&other.delivers).any(|(held, at)| held.value != value && regs.root(*at) == root)
+            || other.clobbers.iter().chain(&other.clobbers_high).any(|at| regs.root(*at) == root)
+            || other.defines.iter().any(|defined| {
+                pins.get(defined).or_else(|| pinned.get(defined)).is_some_and(|at| regs.root(*at) == root)
+            })
+    };
+    !made[copy + 1..].iter().chain(before).any(touches)
+        && !block.insns[index]
+            .requires
+            .iter()
+            .any(|(held, at)| held.value != value && regs.root(*at) == root)
 }
 
 /// Whether `one` redefines `value` or its copy `kept` in `root`, or puts
@@ -1129,6 +1225,52 @@ mod tests {
 
     fn pinned(pairs: &[(u32, RegId)]) -> IndexMap<u32, RegId> {
         pairs.iter().copied().collect()
+    }
+
+    /// `v2 := mov v1; v3 := shl v4, v2 (v2 in CX); v5 := add v3, v2`, the
+    /// count read again after the shift.
+    fn _count_read_again(between: Option<Insn>) -> LirBody {
+        let count = Held { value: 2, width: 2, offset: 0 };
+        let mut insns = vec![_insn(semantics(Operation::Move, "mov", vec![held(2, 2)], vec![held(1, 2)]), &[2], &[1], 0)];
+        insns.extend(between);
+        let mut shift = _insn(semantics(Operation::Binary, "shl", vec![held(3, 2)], vec![held(4, 2), held(2, 2)]), &[3], &[4, 2], 8);
+        shift.requires = vec![(count, RegId::CX)];
+        insns.push(shift);
+        insns.push(_insn(semantics(Operation::Binary, "add", vec![held(5, 2)], vec![held(3, 2), held(2, 2)]), &[5], &[3, 2], 16));
+        _body(insns)
+    }
+
+    /// FC-LIVE-AFTER. The pin copied a required value into its register and let
+    /// the read after it keep the original: a value that arrives in the
+    /// register (a loop's quotient) then moved twice a trip (IFOUT's digit
+    /// loop, m16 Os +3 B in every BASIC EXE). The value takes the register and
+    /// the later read takes the copy.
+    #[test]
+    fn test_a_required_value_read_again_takes_the_register_and_the_later_read_a_copy() {
+        let classes = crate::backend::classes::RegisterClasses::m16();
+        let (got, pins) = constrained(&_count_read_again(None), None, &classes);
+        assert_eq!(pins.get(&2), Some(&RegId::CX), "the count itself is pinned: {pins:?}");
+        let insns = got.insns();
+        let shift = insns.iter().find(|one| what(one).name.as_deref() == Some("shl")).unwrap();
+        assert_eq!(shift.uses, vec![4, 2], "the shift reads the count itself");
+        let add = insns.iter().find(|one| what(one).name.as_deref() == Some("add")).unwrap();
+        let kept = add.uses.iter().copied().find(|value| *value != 3).unwrap();
+        assert_ne!(kept, 2, "the later read is of a copy: {add:?}");
+        let made = insns.iter().position(|one| one.defines == [kept]).unwrap();
+        let shifted = insns.iter().position(|one| Arc::ptr_eq(one, shift)).unwrap();
+        assert!(made < shifted, "the copy is made before the shift");
+    }
+
+    /// The same shape with another value required in CX in between: the count
+    /// cannot sit in CX across it, so it keeps its own pinned copy.
+    #[test]
+    fn test_a_required_value_read_again_keeps_a_pinned_copy_when_the_register_is_used_between() {
+        let other = Held { value: 9, width: 2, offset: 0 };
+        let mut between = _insn(semantics(Operation::Binary, "shr", vec![held(8, 2)], vec![held(7, 2), held(9, 2)]), &[8], &[7, 9], 4);
+        between.requires = vec![(other, RegId::CX)];
+        let classes = crate::backend::classes::RegisterClasses::m16();
+        let (_got, pins) = constrained(&_count_read_again(Some(between)), None, &classes);
+        assert_ne!(pins.get(&2), Some(&RegId::CX), "the count was pinned across a use of CX: {pins:?}");
     }
 
     /// JUMPS refused emission: ON GOTO read old v20 while its required input
