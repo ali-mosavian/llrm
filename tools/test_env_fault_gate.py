@@ -73,3 +73,40 @@ def test_every_test_stage_of_the_batch_refuses_through_the_one_function():
     source = Path(ps.__file__).read_text()
     batch = source[source.index("def merge_batch("):]
     assert batch.count("return refuse_tests(new)") == 4 and "failed_units.update(new)" not in batch
+
+
+TOOL_FAULT_OUTPUT = [
+    "E   SystemExit: environment fault: uv is not on PATH; install it or set LLRM_UV",
+    "FAILED tools/test_row_exit.py::test_a_good_build - SystemExit: environment fault: uv is not on PATH; install it or set LLRM_UV",
+    "1 failed in 0.4s",
+]
+
+
+def test_a_pytest_output_whose_only_failures_are_faults_is_a_fault():
+    """#11012 was refused as "tools tests" on a SystemExit whose whole text was `environment fault:`; the stage printed REFUSED and held the PR."""
+    assert ps.only_environment_faults(TOOL_FAULT_OUTPUT).startswith("environment fault: uv")
+    assert ps.only_environment_faults([*TOOL_FAULT_OUTPUT, "E   AssertionError: want 1"]) is None
+    assert ps.only_environment_faults(["1 passed"]) is None
+
+
+def test_a_tool_tests_failure_that_is_only_a_fault_prints_retry_and_holds_nothing(monkeypatch, capsys):
+    """The stage's refusal goes through refuse_failed_tests with its own line: RETRY, no failed unit, no blame."""
+    monkeypatch.setitem(parity_smoke.CAUSES, "tools tests", ps.only_environment_faults(TOOL_FAULT_OUTPUT))
+    units, blamed = set(), []
+    assert ps.refuse_failed_tests(["tools tests"], {}, units, blamed.extend, line="REFUSED: the batch fails the tests of the tools it changes: x") is False
+    out = capsys.readouterr().out
+    assert "RETRY" in out and units == set() and blamed == []
+
+
+def test_a_tool_tests_failure_with_a_code_failure_still_holds_and_blames(monkeypatch, capsys):
+    monkeypatch.setitem(parity_smoke.CAUSES, "tools tests", "an assertion")
+    units, blamed = set(), []
+    ps.refuse_failed_tests(["tools tests"], {}, units, blamed.extend, line="REFUSED: the batch fails the tests of the tools it changes: x")
+    assert units == {"tools tests"} and blamed == ["tools tests"] and "RETRY" not in capsys.readouterr().out
+
+
+def test_the_tool_tests_and_build_stages_refuse_through_the_one_function():
+    source = Path(ps.__file__).read_text()
+    batch = source[source.index("def merge_batch("):]
+    assert "return refuse_tool_tests(" in batch and 'refuse_if_environment_fault("build"' in batch
+    assert 'failed_units.add("tools tests")' not in batch
