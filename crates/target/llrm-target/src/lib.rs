@@ -710,10 +710,20 @@ pub trait Target {
     /// DEVIATE FC-AFTER-SCHEDULER x87 2026-12-31: x86-64 makes them right
     /// before the allocator, as the tip did inside it. After the coalescer QB
     /// m64 Os grew +29 B against the tip (B_GPUT +25 B: the allocator's ties
-    /// fall the other way); here it is the tip's bytes, 126 objects. Exit:
-    /// closes when `AfterCoalescer` is at most the tip on QB m64 Os.
+    /// fall the other way); here, with the entry's last-parameter-first order,
+    /// it is the tip's bytes. Exit: closes when `AfterCoalescer` is at most the
+    /// tip on QB m64 Os.
     fn fixed_copies_at(&self) -> FixedCopiesAt {
         FixedCopiesAt::BeforeTwoAddress
+    }
+
+    /// The entry copies a function's register parameters last first, as the
+    /// pin's selection does on x86-64 (161 of 176 QB-runtime entries with two
+    /// or more, from the pin's MIR) and as the allocator-side copies did at the
+    /// tip. The m16 convention is ours: the pin has no register parameters
+    /// there to compare.
+    fn entry_copies_last_first(&self) -> bool {
+        false
     }
 
     /// MachineCSE keeps a compare whose difference nothing reads apart from the

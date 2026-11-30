@@ -405,10 +405,15 @@ pub fn constrained(
                 fresh += 1;
             }
             let mut delivered: Vec<(u32, RegId)> = given.into_iter().collect();
-            // In the instruction's own order (the ABI's: a function's first
-            // parameter first), not by value id.
+            // In the instruction's own order, not by value id; the entry's
+            // arguments last first where the pin does
+            // (`Target::entry_copies_last_first`). In the other order the
+            // allocator sees the intervals start in the opposite order (QB
+            // m64 B_GPUT +27 B).
+            let entry = classes.entry_copies_last_first && !one.emits() && one.call.is_none();
             delivered.sort_by_key(|(value, _register)| {
-                (one.delivers.iter().position(|(held, _)| held.value == *value).unwrap_or(usize::MAX), *value)
+                let at = one.delivers.iter().position(|(held, _)| held.value == *value).unwrap_or(usize::MAX);
+                (if entry { usize::MAX - at } else { at }, *value)
             });
             for (value, register) in delivered {
                 // Behind the instruction, not in front of it.
@@ -1278,6 +1283,37 @@ mod tests {
             16,
         ));
         _body(insns)
+    }
+
+    /// The entry delivers v1 in AX and v2 in DX. The pin's selection copies
+    /// the last parameter first (`edx, rsi, rdi`); the first first made QB m64
+    /// B_GPUT 27 B larger, the allocator seeing the intervals start the other
+    /// way round.
+    #[test]
+    fn test_the_entrys_parameter_copies_come_last_parameter_first() {
+        let m16 = crate::backend::classes::RegisterClasses::m16();
+        let mut classes = (*m16).clone();
+        classes.entry_copies_last_first = true;
+        let mut entry = _insn(semantics(Operation::Nothing, "", vec![], vec![]), &[1, 2], &[], 0);
+        entry.delivers = vec![(Held { value: 1, width: 2, offset: 0 }, RegId::AX), (Held { value: 2, width: 2, offset: 0 }, RegId::DX)];
+        let add = _insn(semantics(Operation::Binary, "add", vec![held(3, 2)], vec![held(1, 2), held(2, 2)]), &[3], &[1, 2], 4);
+        let (entry_again, add_again) = (entry.clone(), add.clone());
+        let (got, _) = constrained(&_body(vec![entry, add]), None, &classes);
+        let copied: Vec<u32> = got
+            .insns()
+            .iter()
+            .filter(|one| what(one).name.as_deref() == Some("mov"))
+            .flat_map(|one| one.defines.iter().copied())
+            .collect();
+        assert_eq!(copied, [2, 1], "the values copied out of the entry's registers, in order");
+        let (first, _) = constrained(&_body(vec![entry_again, add_again]), None, &m16);
+        let plain: Vec<u32> = first
+            .insns()
+            .iter()
+            .filter(|one| what(one).name.as_deref() == Some("mov"))
+            .flat_map(|one| one.defines.iter().copied())
+            .collect();
+        assert_eq!(plain, [1, 2], "a target without the pin's order keeps the ABI's");
     }
 
     /// Whether value 2 is pinned to CX, under either of its names.

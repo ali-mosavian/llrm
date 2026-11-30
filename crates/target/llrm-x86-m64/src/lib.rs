@@ -86,6 +86,10 @@ impl llrm_target::Target for M64 {
         llrm_target::FixedCopiesAt::AfterScheduler
     }
 
+    fn entry_copies_last_first(&self) -> bool {
+        true
+    }
+
     fn objects(&self) -> &'static dyn llrm_debug::DebugObjectTarget {
         &llrm_x86::mc::X86Objects
     }
