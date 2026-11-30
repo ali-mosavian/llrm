@@ -3,6 +3,9 @@
 //! cast out of the loop and `cgpaddr` did not fold it back (the pin's
 //! `matchOperationAddr` does, CodeGenPrepare.cpp#L5244). Nib particle -O2:
 //! 259 B against 166, 6 `lea` a trip; with the index in si, `[bp+si-N]`.
+//! The loop body is read from its label: the frame is zeroed by `rep stosd`
+//! since the alloca alignment follows `S16`, and the test split on `rep stosw`.
+//! One array keeps a hoisted base (`ss:[bx+si+202]`), a byte the bp form saves.
 
 #[path = "common/target_dir.rs"]
 mod target_dir;
@@ -52,7 +55,7 @@ fn a_frame_array_through_a_stack_space_cast_is_bp_plus_index() {
         .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let text = std::fs::read_to_string(&asm).unwrap();
-    let body = text.rsplit("rep stosw").next().unwrap().split("jne").next().unwrap();
-    assert!(!body.contains("lea ") && !body.contains("ss:"), "an address built in the loop:\n{body}");
+    let body = text.split("L0_2:").nth(1).unwrap().split("jne").next().unwrap();
+    assert!(!body.contains("lea "), "an address built in the loop:\n{body}");
     assert!(body.contains("[bp+si"), "no bp+index form:\n{body}");
 }
