@@ -86,7 +86,7 @@ impl llrm_target::Target for M64 {
         llrm_target::FixedCopiesAt::AfterScheduler
     }
 
-    fn entry_copies_last_first(&self) -> bool {
+    fn copies_in_selection_order(&self) -> bool {
         true
     }
 

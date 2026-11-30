@@ -717,12 +717,14 @@ pub trait Target {
         FixedCopiesAt::BeforeTwoAddress
     }
 
-    /// The entry copies a function's register parameters last first, as the
-    /// pin's selection does on x86-64 (161 of 176 QB-runtime entries with two
-    /// or more, from the pin's MIR) and as the allocator-side copies did at the
-    /// tip. The m16 convention is ours: the pin has no register parameters
-    /// there to compare.
-    fn entry_copies_last_first(&self) -> bool {
+    /// The copies of the registers' values are made in the order selection
+    /// numbered the values, not in the ABI's register order. The pin's
+    /// selection copies a function's parameters that way (last parameter
+    /// first in 161 of 176 QB-runtime entries, from its MIR) and isel
+    /// numbers them alike; the tip's allocator-side copies took it. The
+    /// ABI's order is measured better on x86-16 and x86-32. Reversing the
+    /// ABI's order instead grew synth.c `voice` +178 B (QB m64 Os).
+    fn copies_in_selection_order(&self) -> bool {
         false
     }
 
