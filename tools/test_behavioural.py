@@ -176,3 +176,10 @@ def test_a_qbrt_run_that_fails_with_no_program_named_is_red_not_silent(monkeypat
     monkeypatch.setattr(b.subprocess, "run", lambda argv, **kw: calls.append(argv) or (Done(0) if "run_tests.py" in " ".join(map(str, argv)) else Done(2, "Traceback: no dosbox\n")))
     assert b.red_programs(b.run_all(tmp_path, {})) == ["qbrt"]
     assert any("qbrt_run.py" in " ".join(map(str, argv)) and "paint_sun" in argv for argv in calls)
+
+
+def test_the_tier_runs_on_existing_binaries_and_names_the_red_program(capsys, tmp_path):
+    """The positive control the stage needs on real input: red on a head whose paint_sun fails, ok on the tip."""
+    red = f"{b.QBRT_HEADER}\nNOTPASS paint_sun m32 ok ok byte 14 want 51 got 48\n"
+    assert b.run_bins(tmp_path, run=lambda cwd, env: red) == 1 and "BEHAVIOURAL RED: paint_sun" in capsys.readouterr().out
+    assert b.run_bins(tmp_path, run=lambda cwd, env: f"{b.QBRT_HEADER}\nRESULT 14 of 14 pass\n") == 0 and "behavioural: ok" in capsys.readouterr().out

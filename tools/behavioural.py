@@ -145,11 +145,22 @@ def once(tip_ref: str | None) -> int:
     return 1 if lines else 0
 
 
+def run_bins(bins: Path, run=None) -> int:
+    """The tier on existing release binaries: what a positive control runs on a known-bad head and a known-good tip."""
+    env = {**os.environ, "LLRM_BIN": str(bins), "DOSBOX_BIN": str(bins / "dosbox-x")}
+    red = red_programs((run or run_all)(ROOT, env))
+    print("\n".join(f"BEHAVIOURAL RED: {program}" for program in red) if red else "behavioural: ok")
+    return 1 if red else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--tip")
     parser.add_argument("--watch", type=int, metavar="SECONDS")
+    parser.add_argument("--bins", type=Path, metavar="DIR", help="run the tier on the release binaries in DIR (no build, no fetch): exit 1 and the red programs, or `behavioural: ok`")
     args = parser.parse_args()
+    if args.bins:
+        return run_bins(args.bins)
     if not args.watch:
         return once(args.tip)
     while True:
