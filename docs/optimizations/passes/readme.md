@@ -2,7 +2,7 @@
 
 # Passes
 
-From the `//!` headers of `crates/opt/llrm-transforms/src`: 328 documented, 0 undocumented.
+From the `//!` headers of `crates/opt/llrm-transforms/src`: 327 documented, 0 undocumented.
 
 The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipeline every driver runs: the order of the passes, the per-body fixed point, and which options switch them off.
 
@@ -35,7 +35,6 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | cgpsinkops | CodeGenPrepare's `tryToSinkFreeOperands`: operands the target folds into an instruction are made again beside it ([CodeGenPrepare.cpp#L7994](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/CodeGenPrepare.cpp#L7994)). | In `cgpaddr`'s run, before `SinkCast`. | [cgpsinkops](cgpsinkops.md) |
 | cgpsplitgep | CodeGenPrepare's `splitLargeGEPOffsets`: the constant-offset GEPs of one base that the target cannot fold into an address are made from one new base. | In `cgpaddr`, for a target whose `shouldConsiderGEPOffsetSplit` is true | [cgpsplitgep](cgpsplitgep.md) |
 | cgpswitch | CodeGenPrepare's `optimizeSwitchType`: a switch on an integer narrower than the target's preferred width is a switch on the extended condition ([CodeGenPrepare.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/CodeGenPrepare.cpp)). | In `cgpaddr`'s run. | [cgpswitch](cgpswitch.md) |
-| cgpunmerge | CodeGenPrepare's `tryUnmergingGEPsAcrossIndirectBr`: a pointer that is live across the edges of an `indirectbr` only to be offset again in the successors is read through the offset pointer that is already live there. | In `cgpaddr`'s run, before addresses are sunk. A target that expands its | [cgpunmerge](cgpunmerge.md) |
 | cmpopt | CodeGenPrepare's `optimizeCmp` steps after the overflow combines: the power-of-two test of `ctpop` unfolded, an equality made the opposite of the signed compare that dominates it, and compare operands swapped to match a subtract ([CodeGenPrepare.cpp#L8805](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/CodeGenPrepare.cpp#L8805)). | In `cgpaddr`'s run, after the compare sinks. | [cmpopt](cmpopt.md) |
 | cold_chrec | DEVIATE COLD-CHREC: a chained recurrence of an enclosing loop that an inner loop's entry skips on some trips is not expanded for the inner loop. | Named by `lsr_use`, `widen`. | [cold_chrec](cold_chrec.md) |
 | combine | One worklist over a function's instructions: each is visited, simplified to a value it equals when its operands say so, and what read it is visited again. | `combine_pass::Combine`, the `combine@N` slots of LLVM's order. | [combine](combine.md) |
@@ -65,7 +64,7 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | combine_fptrunc | InstCombine's `visitFPTrunc`, from [`InstCombineCasts.cpp`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstCombineCasts.cpp#L2256) at d1106deb71cc. | `combine` (its `visit`, the `FPTrunc` opcode). | [combine_fptrunc](combine_fptrunc.md) |
 | combine_freeze | InstCombine's `freeze`: `InstCombinerImpl::visitFreeze` ([InstructionCombining.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstructionCombining.cpp#L5402)). | `combine` (its dispatch on `Opcode::Freeze`). | [combine_freeze](combine_freeze.md) |
 | combine_funnel | `convertOrOfShiftsToFunnelShift` and `matchFunnelShift`: an `or` of two opposite shifts, or of a pair of concatenations, is a funnel shift. | `visitOr` ([`crate::combine_or`](combine_or.md)), and by `SimplifyDemandedBits` | [combine_funnel](combine_funnel.md) |
-| combine_gep | `visitGetElementPtrInst`: canonical forms of a `getelementptr`. | Named by `cgpunmerge`, `combine_compares`, `combine_gep_base`, `combine_gep_index`, `combine_gep_merge`, `combine_gep_phi`, `combine_icmp_table`, `combine_sub`. | [combine_gep](combine_gep.md) |
+| combine_gep | `visitGetElementPtrInst`: canonical forms of a `getelementptr`. | Named by `combine_compares`, `combine_gep_base`, `combine_gep_index`, `combine_gep_merge`, `combine_gep_phi`, `combine_icmp_table`, `combine_sub`. | [combine_gep](combine_gep.md) |
 | combine_gep_base | `CommonPointerBase` and `EmitGEPOffsets`: the pointer two GEP chains share and the offset each adds to it. | `foldGEPICmp` (`combine_compares.rs`). | [combine_gep_base](combine_gep_base.md) |
 | combine_gep_index | The rewrites of `visitGetElementPtrInst` that read its indices and flags (:3513-3705): a scaled single index, `inbounds` and `nuw` the object or the indices prove, a sum split in two GEPs, a select of constants, and `srem` as `urem`. | Named by `combine_gep`. | [combine_gep_index](combine_gep_index.md) |
 | combine_gep_merge | `visitGEPOfGEP`: a `getelementptr` of a `getelementptr` as one. | [`combine_gep`](combine_gep.md), which calls `visit_gep_of_gep` when a | [combine_gep_merge](combine_gep_merge.md) |

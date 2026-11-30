@@ -110,7 +110,6 @@ pub mod cgpsplitgep;
 #[cfg(test)]
 mod cgpsplitgep_tests;
 pub mod cgpswitch;
-pub mod cgpunmerge;
 pub mod cmpopt;
 #[cfg(test)]
 mod codegen_slots_tests;
