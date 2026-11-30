@@ -99,6 +99,23 @@ pub fn ow() -> bool {
     present
 }
 
+/// A required thing the machine lacks (a built binary, an installed tool): an
+/// environment fault.
+pub fn missing(
+    what: &str,
+    how: &str,
+) {
+    fault(&format!("{what} is missing"), how);
+}
+
+/// An environment fault: what is wrong with the machine, and how to mend it.
+pub fn fault(
+    what: &str,
+    how: &str,
+) {
+    absent(what, how, false);
+}
+
 /// An environment fault, or when `optional` one skip line on the raw stderr:
 /// `eprintln!` goes to libtest's capture, which shows a passing test's output
 /// to no one.

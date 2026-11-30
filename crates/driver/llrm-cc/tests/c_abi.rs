@@ -41,11 +41,11 @@ fn test_every_row_lays_types_out_as_its_description_says() {
         let Some(clang) =
             tools::tool(variable).filter(|one| !one.as_os_str().is_empty()).or_else(|| tools::tool("LLRM_PIN_CLANG"))
         else {
-            tools::skip(&format!("{name}'s {variable}"), &format!("set {variable}"));
+            tools::missing(&format!("{name}'s {variable}"), &format!("set {variable}"));
             continue;
         };
         if row.clang.iter().any(|word| word.contains("{env:")) && !llrm_cc::ow_present() {
-            tools::skip(&format!("{name}'s Open Watcom tree"), "run tools/ow-fetch.sh");
+            tools::missing(&format!("{name}'s Open Watcom tree"), "run tools/ow-fetch.sh");
             continue;
         }
         if row.clang.iter().any(|word| word.contains("ARM64_SYSROOT")) {

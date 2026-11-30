@@ -134,7 +134,7 @@ fn the_start_up_calls_the_entry_the_frontend_names() {
         let path = Path::new(&std::env::var_os("HOME")?).join(".local/bin/jwasm");
         path.exists().then_some(path)
     }) else {
-        tools::skip("jwasm", "install it as ~/.local/bin/jwasm");
+        tools::missing("jwasm", "install it as ~/.local/bin/jwasm");
         return;
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -281,7 +281,7 @@ fn an_m16_program_links_against_watcoms_start_up() {
         return;
     }
     if !llrm_cc::ow_tree().join("bld/clib/library/msdos.086/mm/clibm.lib").exists() {
-        tools::skip("the built Open Watcom C library", "build bld/clib in the Open Watcom tree");
+        tools::missing("the built Open Watcom C library", "build bld/clib in the Open Watcom tree");
         return;
     }
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("llrm-cc-m16-link-{}", std::process::id()));

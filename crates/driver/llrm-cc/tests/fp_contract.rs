@@ -75,7 +75,7 @@ fn arm64_listing(extra: &[&str]) -> Option<String> {
         return None;
     }
     if !llc.exists() {
-        tools::skip(&llc.display().to_string(), "build it: cargo build --bin llrm-arm64-llc");
+        tools::missing(&llc.display().to_string(), "build it: cargo build --bin llrm-arm64-llc");
         return None;
     }
     let out = std::env::temp_dir().join(format!("llrm-cc-fma-{}-{}.s", extra.len(), std::process::id()));
