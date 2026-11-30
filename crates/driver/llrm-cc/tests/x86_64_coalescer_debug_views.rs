@@ -47,8 +47,7 @@ fn the_coalescer_input_of_a_register_argument_function_prints_its_live_ins() {
          int g(int x) { return f(x, x + 1, x + 2); }",
     )
     .unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
+    let out = tools::cc("x86_32-linux")
         .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
         .env("LLRM_MIR_PRINT_PRECOAL", "f")
         .args(["-O2", "-w", "-m32", "-march=i486", "-c", "-o"])
