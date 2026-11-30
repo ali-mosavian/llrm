@@ -155,7 +155,10 @@ if __name__=='__main__':
         line,bad=coverage(linked,[f for f,_ in mods]); print(line)
         if bad: print('qbbars: '+bad,file=sys.stderr); rc=1
     if os.environ.get('QB_LINKED_IMAGES'):
-        images={k:executable(v) for k,v in (kv.split('=',1) for kv in os.environ['QB_LINKED_IMAGES'].split(','))}
+        paths=dict(kv.split('=',1) for kv in os.environ['QB_LINKED_IMAGES'].split(','))
+        missing=sorted(k for k,v in paths.items() if not os.path.isfile(v))
+        if missing: sys.exit(f"qbbars: no linked image for {', '.join(missing)} ({', '.join(paths[k] for k in missing)}): a missing image read as 0 bytes")
+        images={k:executable(v) for k,v in paths.items()}
         print('\n'.join(linked_lines(res,images)))
     if os.environ.get('QB_CLOCK_MAKE_TARGET'):
         want=bar_flags(R['family'],R['reloc'],gcc_major())

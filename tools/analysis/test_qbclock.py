@@ -115,3 +115,23 @@ def test_the_table_runner_sets_the_linked_columns_itself(tmp_path):
     assert env["QB_LINKED_IMAGES"] == "ours=/o/m32-Os-ours/build/hostperf/basic,gcc=/o/m32-Os-gcc/build/hostperf/basic,clang=/o/m32-Os-clang/build/hostperf/basic"
     assert env["QB_LINK_TARGET"] == "build/hostperf/basic" and env["QB_TREE"] == str(tmp_path)
     assert "clang" not in qbclock.table_env("m68k-68020", str(tmp_path), "/o/p", {})["QB_LINKED_IMAGES"]
+
+
+def test_a_read_only_tree_is_copied_writable(tmp_path):
+    """The real-input run of `table` on the handoff QB tree: copytree kept 0555 and `make.log` was refused (PermissionError), so no image was built and every linked size read 0."""
+    import qbclock
+
+    src, out = tmp_path / "src", tmp_path / "out"
+    (src / "sub").mkdir(parents=True)
+    (src / "sub/a.c").write_text("int a;")
+    (src / "sub/a.c").chmod(0o444)
+    for folder in (src / "sub", src):
+        folder.chmod(0o555)
+    try:
+        qbclock.copy_tree(str(src), str(out))
+        (out / "make.log").write_text("ok")
+        (out / "sub/b.o").write_text("ok")
+        (out / "sub/a.c").write_text("edited")
+    finally:
+        for folder in (src, src / "sub"):
+            folder.chmod(0o755)
