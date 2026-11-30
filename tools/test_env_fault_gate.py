@@ -151,3 +151,38 @@ def test_conftest_keeps_the_tool_vars_when_it_scrubs_the_runners_keys(tmp_path):
     env = {**__import__("os").environ, "RUNNER_ENV_KEYS": "LLRM_PIN_CLANG GRACE", "LLRM_PIN_CLANG": "/x", "GRACE": "0"}
     done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(probe)], cwd=tmp_path, env=env, capture_output=True, text=True)
     assert done.returncode == 0, done.stdout[-500:]
+
+
+TRUNCATED_FAULT_OUTPUT = [
+    "E       SystemExit: environment fault: llrm-cc not found; set LLRM_ARM64_CC or build the bin",
+    "FAILED tools/test_external_flags_arm64.py::test_a - SystemExit: enviro...",
+    "1 failed in 0.3s",
+]
+
+
+def test_a_pytest_summary_line_cut_short_does_not_hide_the_fault():
+    """pytest -q cuts the `FAILED ... - message` line to the terminal width (`SystemExit: enviro...`): the prefix was gone, the line counted as a code failure, and #11012 was refused
+    for a missing llrm-cc instead of printing RETRY."""
+    assert ps.only_environment_faults(TRUNCATED_FAULT_OUTPUT).startswith("environment fault: llrm-cc")
+    assert ps.only_environment_faults([*TRUNCATED_FAULT_OUTPUT, "E       assert 1 == 2"]) is None
+
+
+def test_the_tool_tests_find_llrm_cc_on_the_path_of_the_batchs_release_bins(monkeypatch, tmp_path):
+    """The stage's PATH had no llrm-cc and no LLRM_ARM64_CC, so a test that needs our compiler exited on a fault; the freshly built release dir is put on PATH once, in the stage."""
+    (tmp_path / "llrm-cc").write_text("#!/bin/sh\n")
+    (tmp_path / "llrm-cc").chmod(0o755)
+    monkeypatch.setenv("PARITY_BIN", str(tmp_path))
+    monkeypatch.setenv("PATH", "/usr/bin")
+    monkeypatch.setenv("LAND_TMP", str(tmp_path))
+    monkeypatch.setattr(ps, "tool_tests_for", lambda files, root=None: ["tools/test_x.py"])
+    seen = {}
+
+    def run(argv, **kwargs):
+        seen.update(kwargs["env"])
+        return type("Done", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    assert ps.tool_test_failures(["tools/x.py"], run=run, ensure=lambda: None) == []
+    import shutil
+
+    assert shutil.which("llrm-cc", path=seen["PATH"]) == str(tmp_path / "llrm-cc")
+    assert seen["PATH"].endswith("/usr/bin"), "the rest of PATH is kept"

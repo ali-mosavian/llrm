@@ -576,6 +576,14 @@ def bins_command(directory: Path) -> list[str]:
     return ["cargo", "build", "--release", "--bins", "-q"]
 
 
+def bins_dir_or_none() -> str | None:
+    """The release bin dir `smoke_bins` names, or None where the three binaries are not there (ensure_bins has already said so)."""
+    try:
+        return smoke_bins()
+    except SystemExit:
+        return None
+
+
 def ensure_bins(env: dict | None = None, build=None, cwd: Path = ROOT) -> str:
     """"" when the binaries the smoke will use are newer than the tree's sources; else rebuild them (`buildslot cargo build --release --bins`, CARGO_TARGET_DIR from
     the environment) and check again, and say which are still stale. The merge rewrites files after the binaries were built: llrmbin.stale_binaries then flagged them,
@@ -1303,7 +1311,7 @@ def tool_test_failures(files: list[str], root: Path = ROOT, run=subprocess.run, 
     stage("tool-tests")
     import tool_env  # noqa: PLC0415
 
-    env = tool_env.from_runner_env(os.environ)  # one resolver: a launch path that never exported the tool vars still finds them in runner.env
+    env = tool_env.with_bins_on_path(tool_env.from_runner_env(os.environ), bins_dir_or_none())  # one resolver: a launch path that never exported the tool vars still finds them in runner.env
     print(f"tool-tests: {tool_env.presence(env)}")
     cap = float(os.environ.get("TOOLTEST_CAP") or 1800)  # runner.env: seconds; a test file that runs 10-20 min refused every batch at the old 600
     try:
@@ -1783,7 +1791,9 @@ def only_environment_faults(lines: list[str], smoke=None) -> str | None:
     """The first `environment fault:` line of a pytest or cargo output when every failure line (`E  ...`, `FAILED ...`, `error...`) is one, else None: the stage failed on the gate's
     machine, not on the batch. #11012 was refused as "tools tests" on a SystemExit whose whole text was a fault."""
     prefix = (smoke or parity_smoke_module()).env_fault_prefix()
-    failing = [line for line in lines if line.startswith(("E  ", "FAILED ", "error"))]
+    failing = [line for line in lines if line.startswith(("E  ", "error"))]
+    if not failing:  # pytest -q cuts a `FAILED ... - message` summary to the terminal width, so the E lines carry the text; the summary alone is all there is without them
+        failing = [line for line in lines if line.startswith("FAILED ")]
     faults = [line for line in failing if prefix in line]
     return faults[0][faults[0].index(prefix) :].strip() if faults and len(faults) == len(failing) else None
 
