@@ -1652,7 +1652,7 @@ impl TargetLowering {
                 t.set_ops(&[FSin, FCos], &[vt], Expand);
                 // The x87 sequences (`LN_Fp80` and its kin) take an x87
                 // operand, not an XMM one: they run in `f80` and round back.
-                // DEVIATE FLOAT-FN-PROMOTE-1 x86-m64 2026-12-15: the pin expands
+                // DEVIATE FLOAT-FN-PROMOTE-1 x86 2026-12-15: the pin expands
                 // these to libcalls; x86 has no libm. Exit: a libm for x86-64.
                 t.set_ops(&[FLog, FLog2, FExp, FExp2, FAtan], &[vt], Promote);
                 // The pin's `rint` of an SSE value, strict or not, is the
