@@ -2,9 +2,10 @@
 //! frame is addressed from the stack pointer. It stayed `[ebp + esi]`, esi from
 //! -32: the array overlapped the saved registers and lay off its 16-byte
 //! alignment (over_aligned_local_after_even_pushes -O1 printed 5 for 250),
-//! 2026-11-09. The local is 32-aligned and the loops' bound is not constant:
-//! at 16 the row's 16-byte call alignment needs no realignment, and with a
-//! constant bound the loops unrolled and no array was left to index.
+//! 2026-11-09. The local is 32-aligned: at 16 the row's 16-byte call alignment
+//! needs no realignment. At -Os the constant-bound loops stay loops (at -O1
+//! they unroll and no array is left to index); without the fix this shape has
+//! two `[ebp+e..]` cells.
 
 #[path = "common/target_dir.rs"]
 mod target_dir;
@@ -45,7 +46,7 @@ fn function<'a>(
 
 #[test]
 fn test_a_realigned_frames_indexed_local_is_not_addressed_from_the_frame_register() {
-    for level in ["-O1"] {
+    for level in ["-Os"] {
         let asm = compiled(level);
         let run = function(&asm, "run");
         assert!(run.iter().any(|line| line.starts_with("and esp, -32")), "{level}: not realigned:\n{}", run.join("\n"));
