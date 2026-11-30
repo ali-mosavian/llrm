@@ -2,10 +2,10 @@
 //! expanded) merge into one `i64.store`. LSR's beyond-pin end-biased formula
 //! hoisted `a + 1031` out of the loop and addressed them at `-7..0` from it;
 //! it saved no counter and cost 8 bytes of setup: sieve -O2 wasm32 507 B
-//! against the pin's 500. Needs `LLRM_CLANG_WASM`; the backend under test is the
-//! `llrm-wasm-llc` built beside the driver (`LLRM_LLC` names the default
-//! `llrm-llc`, not this one: with it set, the x86 backend ran as the wasm one and
-//! died on `unknown option -filetype=obj`).
+//! against the pin's 500. Needs `LLRM_CLANG_WASM`; the backend under test is
+//! the `llrm-wasm-llc` built beside the driver (`LLRM_LLC` names the default
+//! `llrm-llc`, not this one: with it set, the x86 backend ran as the wasm one
+//! and died on `unknown option -filetype=obj`).
 
 #[path = "common/env_fault.rs"]
 mod env_fault;

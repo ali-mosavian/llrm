@@ -432,7 +432,7 @@ impl Builder<'_, '_, '_> {
     /// operands of each lane; returns them in the order each column best
     /// matches the lane before it.
     ///
-    /// DEVIATE SLP9 (owner arm64, exit 2026-12-01): the look-ahead score is
+    /// DEVIATE SLP9 (owner midend, exit 2026-12-01): the look-ahead score is
     /// `getShallowScore` (depth 1, not 2), the operands' alternate opcodes are
     /// not followed, and `Failed` is never a mode.
     fn reorder(
@@ -1273,7 +1273,7 @@ pub(crate) fn try_inserts(
 /// `isGatherShuffledEntry`, the whole-vector case: a gather of the scalars a
 /// bundle of the tree has, in its order, is that bundle's vector (the bundle
 /// may have been made after the gather: the tree is walked depth first, and
-/// stops at `MAX_DEPTH`). DEVIATE SLP8 (owner arm64, exit 2026-12-01): a
+/// stops at `MAX_DEPTH`). DEVIATE SLP8 (owner midend, exit 2026-12-01): a
 /// bundle in another order, or only some of whose scalars the gather reads,
 /// stays a gather.
 fn share_gathers(entries: &mut Vec<Entry>) {
@@ -1627,7 +1627,7 @@ fn trim_non_profitable(
     Some((tree, total))
 }
 
-/// DEVIATE SLP6 (owner arm64, exit 2026-12-01): the scalars of a tree of phis
+/// DEVIATE SLP6 (owner midend, exit 2026-12-01): the scalars of a tree of phis
 /// stand as vectors where the last of each bundle is (`BlockScheduling` would
 /// move them, and any scalar between): the block is one, no bundle stores or
 /// calls, a bundle of loads has no write among them (no alias analysis), and no
