@@ -456,6 +456,9 @@ fn instruction(
         ("push", None, [Loc::Held(s)]) if matches!(s.width, 2 | 4 | 8) => {
             writeln!(out, "    PUSH{}r {}, implicit-def ${sp}, implicit ${sp}", bits(s.width)?, vreg(s)?).unwrap()
         }
+        ("push", None, [Loc::Mem(m)]) if matches!(m.width, 2 | 4 | 8) => {
+            writeln!(out, "    PUSH{}rmm {}, implicit-def ${sp}, implicit ${sp}", bits(m.width)?, cell(m, symbols)?).unwrap()
+        }
         ("push", None, [Loc::Imm(i)]) if i.address.is_none() => {
             let form = if sp == "rsp" { "PUSH64i32" } else { "PUSH32i" };
             writeln!(out, "    {form} {}, implicit-def ${sp}, implicit ${sp}", immediate(i, symbols)?).unwrap()
@@ -1572,6 +1575,20 @@ mod tests {
         let body = LirBody::new("addr", 0, blocks, IndexMap::default(), IndexMap::default());
         let text = mir(&body, &IndexMap::default()).expect("prints");
         assert!(text.contains("LEA32r %stack.0, 1, $noreg, 0, $noreg"), "{text}");
+    }
+
+    /// A call argument pushed from a cell (`push [esi+24]`) was refused, so
+    /// `args` and `link_resolve` of QuickrBasic never reached the pin.
+    #[test]
+    fn test_a_push_of_a_cell_prints_as_push32rmm() {
+        use llrm_lir::{Addr, Mem, Space};
+        let place = Addr::new(Space::Frame, -8).in_slot(-8);
+        let push = insn("push", Operation::Push, vec![], vec![Loc::Mem(Mem::new(Some(place), 4))]);
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![push, ret]))];
+        let body = LirBody::new("pushed", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("PUSH32rmm %stack.0, 1, $noreg, 0, $noreg"), "{text}");
     }
 
     /// `setge` (a flags read into a byte) and `cmp` against a cell were
