@@ -1,5 +1,5 @@
 // flags: -O1 -march=i386 | -O2 -march=i386 | -Os -march=i386
-// targets: dos
+// targets: x86-m16
 /* m16 O1/O2/Os: a function with an alloca and no frame cell returned with sp unrestored, so `ret` popped the alloca as the return address. */
 extern void report(long value);
 

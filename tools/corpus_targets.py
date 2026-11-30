@@ -38,10 +38,10 @@ def default_tags(source: str, path: Path | None) -> list[str] | None:
 
 
 def tags(source: str) -> list[str] | None:
-    """The tokens of the program's `// targets:` line, or None where it has none."""
+    """The tokens of the program's `targets:` line (`//`, or `#` and `'` for Nib and BASIC), or None where it has none; a `(note)` after them is not a target."""
     for line in source.splitlines()[:HEADER_LINES]:
-        if line.startswith("// targets:"):
-            return line.removeprefix("// targets:").split()
+        if found := re.match(r"(?://|#|')\s*targets:(.*)", line):
+            return found.group(1).split("(")[0].split()
     return None
 
 
