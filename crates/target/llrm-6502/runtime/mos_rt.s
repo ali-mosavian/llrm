@@ -2280,6 +2280,10 @@ __udivmodsi4_fast_lean:
   jmp out32r
 
 udivmod32_fast_lean:                      ; the speed variant: __sa / __sb -> __sa, __sa % __sb -> __sr (unsigned)
+  lda rc2                       ; the whole body keeps the dividend in one piece (the byte loop, the chain shift)
+  sta __sa+2
+  lda rc3
+  sta __sa+3
   lda #0
   sta __sr
   sta __sr+1
@@ -2291,7 +2295,6 @@ udivmod32_fast_lean:                      ; the speed variant: __sa / __sb -> __
   bne @wide
   lda rc4
   beq @wide                     ; a zero divisor takes the general path: its quotient is all ones
-  jsr hi_to_sa
   lda #0
   ldx #3
 @byte:
@@ -2311,9 +2314,8 @@ udivmod32_fast_lean:                      ; the speed variant: __sa / __sb -> __
   dex
   bpl @byte
   sta __sr
-  jmp sa_to_hi
+  jmp @exit
 @wide:
-  jsr hi_to_sa                  ; the loops below keep the dividend in one piece, as the byte loop
   ldx #32
 ; While the remainder with the dividend's next byte appended is still below the divisor, the
 ; eight trips for that byte only shift it in: take the byte at once. A divisor of m bytes lets
@@ -2348,7 +2350,7 @@ udivmod32_fast_lean:                      ; the speed variant: __sa / __sb -> __
   sbc #8
   tax
   bne @skip
-  jmp sa_to_hi                  ; the whole dividend is remainder
+  jmp @exit                  ; the whole dividend is remainder
 @next:
   asl __sa
   rol __sa+1
@@ -2390,7 +2392,12 @@ udivmod32_fast_lean:                      ; the speed variant: __sa / __sb -> __
 @skipbit:
   dex
   bne @next
-  jmp sa_to_hi
+@exit:
+  lda __sa+2
+  sta rc2
+  lda __sa+3
+  sta rc3
+  rts
 
 s32_udivsi3_fast_lean:                 ; __sa / __sb -> __sa
   jmp udivmod32_fast_lean
