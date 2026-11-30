@@ -2,7 +2,7 @@
 
 # Backend phases
 
-From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 165 documented, 0 undocumented.
+From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 166 documented, 0 undocumented.
 
 | Name | Summary | Runs | Page |
 |---|---|---|---|
@@ -40,6 +40,7 @@ From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 165 documen
 | copysink | Move a register copy out of a loop to its exit when only code after the loop reads it. | Inside the peephole phase, after copy propagation and extension | [copysink](copysink.md) |
 | cpu | One immutable description of a code-generation tuning target: a CPU's prices and a target's registers, address forms and cost model. | The driver (`driver/mod.rs`, `Options::cpu`) builds it from the machine's | [cpu](cpu.md) |
 | datagroup | Make the data segment register a fourth selector register where the stack lives in the data group. | Register allocation (`allocate.rs`): `names_data_segment` before it, | [datagroup](datagroup.md) |
+| dataorder | The default data segment laid down for the last time. | `assemble.rs` and `driver/data.rs`. | [dataorder](dataorder.md) |
 | deadmi | An instruction nothing reads is gone: `DeadMachineInstructionElim` after selection. | Named by `flow`. | [deadmi](deadmi.md) |
 | deadspills | Drops a spill store no later read of its slot can see. | Named by `peephole`. | [deadspills](deadspills.md) |
 | debuginfo | `-g`: build a module's debug information as [`llrm_debug::Info`], the format-neutral model each object format's writer encodes. | `described` when a module is assembled (`assemble.rs`; `driver/basic.rs` | [debuginfo](debuginfo.md) |

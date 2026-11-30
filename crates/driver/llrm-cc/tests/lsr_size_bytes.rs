@@ -3,6 +3,9 @@
 //! bytes. Needs the Open Watcom tree (tools/ow-fetch.sh) and the m16 clang
 //! (`LLRM_CLANG_M16`).
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
@@ -19,22 +22,19 @@ void copy_w(short n) { short i; for (i = 0; i < n; ++i) b[i] = a[i]; }
 
 #[test]
 fn test_m32_os_lsr_picks_the_smaller_loop_formulae() {
-    assert!(llrm_cc::ow_present(), "the Open Watcom tree is missing: run tools/ow-fetch.sh; this test does not skip");
-    assert!(
-        std::env::var_os("LLRM_CLANG_M16").is_some(),
-        "LLRM_CLANG_M16 is not set: this test needs it and does not skip"
-    );
+    if !tools::ow() {
+        return;
+    }
+    let Some(m16) = tools::require("LLRM_CLANG_M16") else { return };
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("lsrsize-{}", std::process::id()));
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("f.c"), SOURCE).unwrap();
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
+        .env("LLRM_CLANG_M16", &m16)
         .env("LLRM_CC_TARGET", "x86_32-wat")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-Os", "-w", "-c", "-march=i486", "-mabi=sysv", "-o"])
         .arg(dir.join("f.o"))
         .arg(dir.join("f.c"))

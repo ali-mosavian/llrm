@@ -105,3 +105,57 @@ def test_the_guest_instruction_count_is_one_per_translation_block(tmp_path):
     env = dict(os.environ, PATH=f"{tmp_path}:" + os.environ["PATH"])
     out = subprocess.run(["python3", os.path.join(HERE, "qbclock.py"), "count", "exe", "prog.bas"], env=env, capture_output=True, text=True)
     assert out.stdout.strip() == "3", out
+
+
+def test_the_table_runner_sets_the_linked_columns_itself(tmp_path):
+    """qbbars.py read the linked columns from the environment and nothing set them: every table had them empty. `qbclock.py table` names the images `build` made and the link target."""
+    import qbclock
+
+    env = qbclock.table_env("m32", str(tmp_path), "/o/m32-Os", {})
+    assert env["QB_LINKED_IMAGES"] == "ours=/o/m32-Os-ours/build/hostperf/basic,gcc=/o/m32-Os-gcc/build/hostperf/basic,clang=/o/m32-Os-clang/build/hostperf/basic"
+    assert env["QB_LINK_TARGET"] == "build/hostperf/basic" and env["QB_TREE"] == str(tmp_path)
+    assert "clang" not in qbclock.table_env("m68k-68020", str(tmp_path), "/o/p", {})["QB_LINKED_IMAGES"]
+
+
+def test_a_read_only_tree_is_copied_writable(tmp_path):
+    """The real-input run of `table` on the handoff QB tree: copytree kept 0555 and `make.log` was refused (PermissionError), so no image was built and every linked size read 0."""
+    import qbclock
+
+    src, out = tmp_path / "src", tmp_path / "out"
+    (src / "sub").mkdir(parents=True)
+    (src / "sub/a.c").write_text("int a;")
+    (src / "sub/a.c").chmod(0o444)
+    for folder in (src / "sub", src):
+        folder.chmod(0o555)
+    try:
+        qbclock.copy_tree(str(src), str(out))
+        (out / "make.log").write_text("ok")
+        (out / "sub/b.o").write_text("ok")
+        (out / "sub/a.c").write_text("edited")
+    finally:
+        for folder in (src, src / "sub"):
+            folder.chmod(0o755)
+
+
+def test_a_read_only_leftover_copy_is_replaced_by_the_next_run(tmp_path):
+    """The rerun after the PermissionError: the first run's copy was 0555, `rmtree(ignore_errors)` left it, and the new copy landed on top of the old one."""
+    import qbclock
+
+    src, out = tmp_path / "src", tmp_path / "out"
+    src.mkdir()
+    (src / "a.c").write_text("new")
+    (out / "old").mkdir(parents=True)
+    (out / "old/stale.o").write_text("stale")
+    for folder in (out / "old", out):
+        folder.chmod(0o555)
+    qbclock.copy_tree(str(src), str(out))
+    assert sorted(p.name for p in out.iterdir()) == ["a.c"] and (out / "a.c").read_text() == "new"
+
+
+def test_the_m64_os_table_asks_for_the_trial_cost_line_and_no_other_table_does(tmp_path):
+    """COMBINER-OS-TRIAL's bar was enforced by no tier: only the m64 -Os table carries it (comp.c and the aggregate, +1.0%)."""
+    import qbclock
+
+    assert qbclock.table_env("m64", str(tmp_path), "/o/p", {}, "Os")["QB_TRIAL_COST"] == "1"
+    assert "QB_TRIAL_COST" not in qbclock.table_env("m64", str(tmp_path), "/o/p", {}, "O2")
+    assert "QB_TRIAL_COST" not in qbclock.table_env("m32", str(tmp_path), "/o/p", {}, "Os")

@@ -185,7 +185,7 @@ fn expansion_chosen_at_size(
     let clocks = |chosen: &[&Selection]| -> Result<u64, String> {
         let parts: Vec<(&str, &Selection)> = names.iter().map(String::as_str).zip(chosen.iter().copied()).collect();
         let pieces = crate::select::module_text(module, &parts)?;
-        if std::env::var_os("LLRM_DEBUG_TRIAL").is_some() {
+        if llrm_support::env_set("LLRM_DEBUG_TRIAL") {
             eprintln!("trial mul call: clocks priced");
         }
         Ok(crate::select::priced(module, &parts, &pieces)?.0)

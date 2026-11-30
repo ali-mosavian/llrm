@@ -5,6 +5,9 @@
 //! to an undefined `llrm.ia32.asm..-.-.-.m` that failed to link, and arm64
 //! needed an assembler for a block of no instructions.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -18,8 +21,7 @@ fn compile(
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("asm-barrier-{target}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("b.c"), SOURCE).unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", target)
+    let run = tools::cc(target)
         .env_remove("LLRM_A64_CLANG")
         .args(["-O2", "-w", stop, "-o"])
         .arg(dir.join(out))
@@ -55,6 +57,9 @@ fn keeps_reload(
 
 #[test]
 fn x86_16_reads_g_again_after_the_barrier() {
+    if !tools::needs("x86_16-dos") {
+        return;
+    }
     keeps_reload(
         "x86_16-dos",
         |line| line.starts_with("mov word ptr _g,"),
@@ -64,6 +69,9 @@ fn x86_16_reads_g_again_after_the_barrier() {
 
 #[test]
 fn x86_32_reads_g_again_after_the_barrier() {
+    if !tools::needs("x86_32-linux") {
+        return;
+    }
     keeps_reload(
         "x86_32-linux",
         |line| line.starts_with("mov dword ptr g,"),
@@ -73,6 +81,9 @@ fn x86_32_reads_g_again_after_the_barrier() {
 
 #[test]
 fn x86_64_reads_g_again_after_the_barrier() {
+    if !tools::needs("x86_64-linux") {
+        return;
+    }
     keeps_reload(
         "x86_64-linux",
         |line| line.starts_with("mov dword ptr g,"),
@@ -82,6 +93,9 @@ fn x86_64_reads_g_again_after_the_barrier() {
 
 #[test]
 fn arm64_reads_g_again_after_the_barrier() {
+    if !tools::needs("arm64-linux") {
+        return;
+    }
     keeps_reload(
         "arm64-linux",
         |line| line.starts_with("str ") && line.contains("g@PAGEOFF"),
@@ -91,6 +105,9 @@ fn arm64_reads_g_again_after_the_barrier() {
 
 #[test]
 fn m68k_reads_g_again_after_the_barrier() {
+    if !tools::needs("m68k-68000") {
+        return;
+    }
     // `move.l x, (%a0)` after `lea (g,%pc), %a0`; the reload names `g` or `%a0`
     // as its source.
     keeps_reload(
@@ -102,6 +119,9 @@ fn m68k_reads_g_again_after_the_barrier() {
 
 #[test]
 fn z80_reads_g_again_after_the_barrier() {
+    if !tools::needs("z80-sdcc") {
+        return;
+    }
     keeps_reload(
         "z80-sdcc",
         |line| line.starts_with("ld (_g),"),
@@ -111,6 +131,9 @@ fn z80_reads_g_again_after_the_barrier() {
 
 #[test]
 fn mos6502_reads_g_again_after_the_barrier() {
+    if !tools::needs("6502-sim65") {
+        return;
+    }
     keeps_reload(
         "6502-sim65",
         |line| line == "sta g",
@@ -121,6 +144,9 @@ fn mos6502_reads_g_again_after_the_barrier() {
 /// wasm's `-S` is the object too: its code is read with `wasm-objdump`.
 #[test]
 fn wasm_reads_g_again_after_the_barrier() {
+    if !tools::needs("wasm32") {
+        return;
+    }
     let object = compile("wasm32", "-c", "b.o");
     let dump = Command::new("wasm-objdump").arg("-d").arg(&object).output().expect("this test needs wasm-objdump");
     let text = String::from_utf8_lossy(&dump.stdout);

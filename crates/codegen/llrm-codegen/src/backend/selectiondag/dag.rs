@@ -343,7 +343,7 @@ pub struct DagConfig {
     /// The values live across the narrow divides of the block this DAG is of.
     pub div_live: u32,
     /// The block's frequency over the entry's (the IR `BlockFrequencies`); 0
-    /// where none was computed. DEVIATE DIV-HOT reads it.
+    /// where none was computed.
     pub block_frequency: f64,
     /// Prices that decide `isIntDivCheap` per divisor and width; see
     /// [`DivPrices`].

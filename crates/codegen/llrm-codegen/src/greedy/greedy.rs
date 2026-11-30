@@ -1133,7 +1133,11 @@ impl<'a> RAGreedy<'a> {
                 break;
             }
         }
-        let phys = self.cheapest_equal_register(virt, order, phys?);
+        let phys = phys?;
+        // C5 is held to -Os: its -O2 bytes are not judged and its clocks were
+        // never measured.
+        let phys =
+            if OPT_SIZE.with(std::cell::Cell::get) { self.cheapest_equal_register(virt, order, phys) } else { phys };
         // PhysReg is available, but there may be a better choice.
         // If we missed a simple hint, try to cheaply evict interference from
         // the preferred register.
@@ -1163,19 +1167,23 @@ impl<'a> RAGreedy<'a> {
         Some(self.try_evict(virt, order, new_vregs, cost, fixed).unwrap_or(phys))
     }
 
-    /// DEVIATE C5 (owner greedy-subreg; exit 2026-12-05: replaced by a general
-    /// rule or kept with a new number). Without it the m32+m64 bench has 17
-    /// rows worse, +299 B (grep O2 +48, matmul +32, nbody_fixed +32); it costs
-    /// 30.9 M Ir on memory_expansion O2 (0.3%). Pin: `tryAssign` takes the
-    /// first free register of the allocation order
+    /// DEVIATE C5 (owner greedy-subreg; exit 2026-12-21, measured 2026-11-30,
+    /// held to -Os functions: m32 no object differs in 126 QB modules, 239 C
+    /// cells; m64 QB -Os ours is -292 B vs the pin; at -O2 it was +422 B with
+    /// no clock measured, so it is off there):
+    /// replaced by a general rule or kept with a new number). Without it
+    /// the m32+m64 bench has 17 rows worse, +299 B (grep O2 +48, matmul
+    /// +32, nbody_fixed +32); it costs 30.9 M Ir on memory_expansion O2
+    /// (0.3%). Pin: `tryAssign` takes the first free register of the
+    /// allocation order
     /// (<https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/RegAllocGreedy.cpp#L532>),
     /// whatever its encoding costs. Evidence: m64 O2 frames 243 B against
     /// main's 241 (`xor r8d,r8d` for `xor edi,edi`), scroll 319/317, histo,
     /// shellsort; on those the pin makes the same pick, so main was luckier
-    /// than the pin. Of the registers after `first`
-    /// that are free for `virt` and equal to it on what costs bytes (cost per
-    /// use, a push and pop still to pay), the one whose
-    /// instructions encode shortest; the first in the pin's order on a tie.
+    /// than the pin. Of the registers after `first` that are free for `virt`
+    /// and equal to it on what costs bytes (cost per use, a push and pop still
+    /// to pay), the one whose instructions encode shortest; the first in the
+    /// pin's order on a tie.
     fn cheapest_equal_register(
         &mut self,
         virt: &Rc<LiveInterval>,

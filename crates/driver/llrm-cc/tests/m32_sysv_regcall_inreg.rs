@@ -6,17 +6,21 @@
 //! returned 28672, expected 6765). Only `ccc` with `inreg` (what `-mregparm=N`
 //! makes clang write) is placed; regcall's is dropped.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn test_a_regcall_function_under_the_sysv_abi_passes_its_arguments_on_the_stack() {
+    if !tools::needs("x86_32-wat") {
+        return;
+    }
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("sysv-regcall-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("c.c"), "extern void report(int);\nint f(int n) { report(n + 1); return n; }\n").unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-wat")
+    let run = tools::cc("x86_32-wat")
         .args(["-mabi=sysv", "-O1", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))

@@ -126,6 +126,26 @@ def test_the_runners_test_stage_calls_the_deviate_stage():
     assert "pre_merge_deviate" in called and "deviate" in names
 
 
+def test_an_exit_that_passed_a_week_ago_or_less_warns_the_owner_and_does_not_refuse():
+    """Exit 11-30 reached 21 owners' comments at once: a stale date in someone else's comment must not stop every landing overnight. 7 days of grace, then a refusal."""
+    found = {"GRACE-1": deviate.Deviation("GRACE-1", "x.rs:1", "m68k", "2026-11-30")}
+    for today, refused, warned in ((datetime.date(2026, 11, 30), 0, 0), (datetime.date(2026, 12, 1), 0, 1), (datetime.date(2026, 12, 7), 0, 1), (datetime.date(2026, 12, 8), 1, 0)):
+        new, stale = deviate.check(found, today, OWNERS, set(), set())
+        assert (len(new), len(deviate.warnings(found, today, OWNERS))) == (refused, warned), today
+        assert stale == []
+
+
+def test_a_baselined_id_inside_the_grace_is_not_reported_clean():
+    """Its exit passed 2 days ago: it warns, so it must stay in the baseline until it is converted or re-dated."""
+    found = {"GRACE-2": deviate.Deviation("GRACE-2", "x.rs:1", "m68k", "2026-11-30")}
+    assert deviate.check(found, datetime.date(2026, 12, 2), OWNERS, set(), {"GRACE-2"}) == ([], [])
+
+
+def test_the_warning_names_the_owner_the_id_and_the_days_since_the_exit():
+    found = {"GRACE-3": deviate.Deviation("GRACE-3", "crates/a.rs:9", "m68k", "2026-11-30")}
+    assert deviate.warnings(found, datetime.date(2026, 12, 3), OWNERS) == ["GRACE-3 | crates/a.rs:9 | owner m68k: exit 2026-11-30 passed 3 days ago; refused from 2026-12-08"]
+
+
 def test_a_clean_id_whose_exit_has_not_come_may_wait_in_the_baseline_and_leaves_once_renewed():
     """The 34 exits of the week: baselined once with `ID @exit`, so the scan neither refuses them on the day nor calls them clean before it. After the exit passes, a renewed (clean) id must leave."""
     found = {"WEEK-1": deviate.Deviation("WEEK-1", "x.rs:1", "m68k", "2026-12-20")}
@@ -141,3 +161,27 @@ def test_the_baseline_file_reads_an_exit_mark_after_the_id(tmp_path, monkeypatch
     path.write_text("# header\nOLD-1\nWEEK-1 @2026-12-01  # exit of the week\n")
     monkeypatch.setattr(deviate, "BASELINE", path)
     assert deviate.baseline() == {"OLD-1", "WEEK-1"} and deviate.baseline_marks() == {"WEEK-1": "2026-12-01"}
+
+
+def test_a_shared_x86_site_is_owned_by_the_x86_role_not_a_session():
+    """12 sites in llrm-x86, llrm-x86-backend and llrm-x86-dagisel named sessions (llrm-target-x86-m64-b, x87-b, x87-cordic-2): each was a problem with no registry owner to move to."""
+    assert "x86" in deviate.owners()
+    shared = [d for d in deviate.declarations().values() if d.where.startswith(("crates/target/llrm-x86/", "crates/target/llrm-x86-backend/", "crates/target/llrm-x86-dagisel/"))]
+    assert [d.id for d in shared if d.owner.startswith(("llrm-target", "x87-"))] == []
+
+
+def test_a_baselined_id_is_told_to_convert_not_that_it_will_be_refused():
+    """The grace WARN said `refused from <date>` for all 274 expired ids, which are baselined and never refused: owners read a refusal that could not come."""
+    found = {"GRACE-4": deviate.Deviation("GRACE-4", "crates/a.rs:9", "m68k", "2026-11-30")}
+    today = datetime.date(2026, 12, 3)
+    assert deviate.warnings(found, today, OWNERS) == ["GRACE-4 | crates/a.rs:9 | owner m68k: exit 2026-11-30 passed 3 days ago; refused from 2026-12-08"]
+    (line,) = deviate.warnings(found, today, OWNERS, {"GRACE-4"})
+    assert "refused" not in line and "baselined" in line and "convert or renew" in line
+
+
+def test_translate_is_a_role_and_owns_every_deviation_that_is_pin_code_not_yet_translated():
+    """VSEL1, VSEL2, FS1, SXS1, SD213 and SC1 say "not translated": a measured win cannot close them, a translation can (oversight 11-30). Their owner is the role, with a dated exit."""
+    assert "translate" in deviate.owners()
+    found = deviate.declarations()
+    mine = {ident: (found[ident].owner, found[ident].exit) for ident in ("VSEL1", "VSEL2", "FS1", "SXS1", "SD213", "SC1")}
+    assert all(owner == "translate" and exit for owner, exit in mine.values()), mine

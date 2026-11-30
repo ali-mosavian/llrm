@@ -64,14 +64,36 @@ fn time_limit() -> std::time::Duration {
     std::time::Duration::from_secs(std::env::var("CYCLES_TIMEOUT").ok().and_then(|s| s.parse().ok()).unwrap_or(120))
 }
 
+/// `CYCLES_ARGS`: the arguments the traced program gets (`--exe` of a program
+/// that reads a file named on its command line), split at spaces. Every qemu
+/// run of one pricing gets them: the traces must run the same program.
+fn program_args() -> Vec<String> {
+    words(&std::env::var("CYCLES_ARGS").unwrap_or_default())
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.split_whitespace().map(str::to_owned).collect()
+}
+
+/// The qemu run of `exe` with the `-d` log `log` (`-dfilter` and the like
+/// included): one instruction per block, the program's own arguments last.
+fn qemu_run(
+    cpu: &str,
+    log: &[&str],
+    exe: &Path,
+    args: &[String],
+) -> Command {
+    let mut command = Command::new("qemu-m68k");
+    command.args(["-cpu", cpu, "-one-insn-per-tb"]).args(log).args(["-D", "/dev/stderr"]).arg(exe).args(args);
+    command
+}
+
 fn trace(
     exe: &Path,
     cap: usize,
     cpu: &str,
 ) -> Trace {
-    let mut command = Command::new("qemu-m68k");
-    command.args(["-cpu", cpu, "-one-insn-per-tb", "-d", "exec", "-D", "/dev/stderr"]).arg(exe);
-    read_trace(command, cap, time_limit())
+    read_trace(qemu_run(cpu, &["-d", "exec"], exe, &program_args()), cap, time_limit())
 }
 
 /// Run `command`, hand each stderr line to `on_line` until it returns false,
@@ -149,10 +171,7 @@ fn shift_counts(
         return Vec::new();
     }
     let ranges: Vec<String> = shifts.keys().map(|pc| format!("0x{pc:x}+2")).collect();
-    let mut command = Command::new("qemu-m68k");
-    command
-        .args(["-cpu", cpu, "-one-insn-per-tb", "-d", "exec,cpu", "-dfilter", &ranges.join(","), "-D", "/dev/stderr"])
-        .arg(exe);
+    let command = qemu_run(cpu, &["-d", "exec,cpu", "-dfilter", &ranges.join(",")], exe, &program_args());
     read_shift_counts(command, shifts, time_limit())
 }
 
@@ -208,10 +227,7 @@ fn term_counts(
         .iter()
         .flat_map(|(pc, (len, _))| [format!("0x{pc:x}+2"), format!("0x{:x}+2", pc + *len as u32)])
         .collect();
-    let mut command = Command::new("qemu-m68k");
-    command
-        .args(["-cpu", cpu, "-one-insn-per-tb", "-d", "exec,cpu", "-dfilter", &ranges.join(","), "-D", "/dev/stderr"])
-        .arg(exe);
+    let command = qemu_run(cpu, &["-d", "exec,cpu", "-dfilter", &ranges.join(",")], exe, &program_args());
     read_term_counts(command, traced, time_limit())
 }
 
@@ -475,7 +491,22 @@ mod tests {
     use llrm_m68k::isa::Cpu as Model;
     use llrm_m68k::timing::DataRegisters;
 
-    use super::{Total, parse_listing, qemu_cpu_of, read_shift_counts, read_trace};
+    use super::{Total, parse_listing, qemu_cpu_of, qemu_run, read_shift_counts, read_trace, words};
+
+    /// `CYCLES_ARGS` reached none of the three qemu runs: a program that reads
+    /// the file named on its command line (QB's `basic prog.bas`) ran with no
+    /// argument and was priced as its usage message.
+    #[test]
+    fn every_traced_run_ends_with_the_program_and_its_arguments() {
+        let args = words(" prog.bas  -x ");
+        assert_eq!(args, ["prog.bas", "-x"]);
+        for log in [&["-d", "exec"][..], &["-d", "exec,cpu", "-dfilter", "0x10+2"]] {
+            let command = super::qemu_run("m68020", log, Path::new("/x/basic"), &args);
+            let got: Vec<_> = command.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+            assert_eq!(got[got.len() - 3..], ["/x/basic", "prog.bas", "-x"], "{got:?}");
+            assert!(got.contains(&"-one-insn-per-tb".to_owned()));
+        }
+    }
 
     /// A small program's hot loop is inlined into `main`; the default priced
     /// everything but `main`, so a 100-iteration loop read as 0 clocks and an
@@ -604,6 +635,18 @@ mod tests {
         assert!(!reload.partial, "the count is known");
         assert_eq!(reload.clocks[0] - shift.clocks[0], run(&["move.l (76,%sp), %d5"], None).clocks[0]);
         assert!(run(&["move.l (76,%sp), %d5", "asr.l %d5, %d0"], None).partial, "without the state it is a bound");
+    }
+
+    /// A traced run is read from a pipe and stopped at `cap`: a runaway trace
+    /// (redim_preserve_pds71 wrote 37 GB to a log file in /tmp, a RAM
+    /// filesystem, and froze four sessions) cannot grow past it.
+    #[test]
+    fn a_runaway_trace_is_stopped_at_the_cap_and_never_written_to_a_file() {
+        let mut runaway = std::process::Command::new("sh");
+        runaway.args(["-c", "while :; do echo 'Trace 0: 0x7f00 [00000000/00001000/00000000/0]' >&2; done"]);
+        let trace = read_trace(runaway, 1000, std::time::Duration::from_secs(60));
+        assert!(!trace.complete, "a run stopped at the cap is a prefix");
+        assert_eq!(trace.pcs.len(), 1001, "stopped one line past the cap");
     }
 
     /// The second run logs the cpu state at the shifts only; each record is a

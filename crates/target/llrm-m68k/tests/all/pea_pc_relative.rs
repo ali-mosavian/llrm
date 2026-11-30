@@ -26,7 +26,7 @@ fn a_pc_relative_address_argument_is_pushed_with_pea() {
     let refs: Vec<&Inst> = insts.iter().collect();
     let blocks = vec![0; insts.len()];
     for cpu in [Cpu::M68000, Cpu::M68020] {
-        let found = plan(&refs, &blocks, &Assignment::default(), cpu, Price::Size, true, true, |area| {
+        let found = plan(&refs, &blocks, &[], &Assignment::default(), cpu, Price::Size, true, true, |area| {
             Ok(if area > 0 { (4, 8) } else { (0, 0) })
         })
         .expect("plans");

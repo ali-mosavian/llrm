@@ -2,19 +2,21 @@
 //! the pinned clang (`LLRM_PIN_CLANG`) and the Open Watcom headers (`{ow}`,
 //! tools/ow-fetch.sh).
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 fn compile(
     name: &str,
     env: &[(&str, &str)],
     flags: &[&str],
 ) -> Option<(Output, std::path::PathBuf)> {
-    if std::env::var_os("LLRM_PIN_CLANG").is_none() || !llrm_cc::ow_present() {
-        eprintln!("skipped: LLRM_PIN_CLANG is not set or the Open Watcom tree is missing (tools/ow-fetch.sh)");
+    if !tools::needs("x86_32-wat") {
         return None;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -23,8 +25,7 @@ fn compile(
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("d.c"), "int f(int a, int b) { return a * b + 1; }\n").unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-wat")
+    let run = tools::cc("x86_32-wat")
         .env("LLRM_LLC", target_dir::llc(&root))
         .envs(env.iter().copied())
         .args(["-O2", "-w", "-c"])

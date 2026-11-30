@@ -17,9 +17,7 @@ fn test_a_literal_defined_twice_in_a_split_piece_is_remade_not_spilled() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let llc = std::env::var_os("LLRM_LLC")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc"));
+    let llc = target_dir::llc(&root);
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ll/m32_remat_split_literal.ll");
     let done = Command::new(llc)
         .args(["-m32", "-Os", "-march=i486", "--isel=dag", "-mabi=sysv", "-S", "-o"])

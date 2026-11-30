@@ -2,7 +2,7 @@
 # tools/wasm_corpus_lib_test.sh: the wasm matrix reports the stub it linked and ran, and refuses to judge a row whose sides ran different stubs.
 . "$(dirname "$0")/wasm_corpus_lib.sh"
 fail=0; t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
-clang=${LLRM_CLANG_WASM:-$HOME/scratch/llvm-build-clang-wasm/bin/clang}
+clang=${LLRM_CLANG_WASM:-$(python3 "$(dirname "$0")/tool_default.py" LLRM_CLANG_WASM)}
 check() { [ "$2" = "$3" ] || { echo "FAIL $1: got '$2', want '$3'"; fail=1; }; }
 echo 'int llrm_harness_run(void) { return 7; }' > "$t/p.c"
 echo 'int stub_value(void) { return 1; }' > "$t/a.c"; echo 'int stub_value(void) { return 2; }' > "$t/b.c"
