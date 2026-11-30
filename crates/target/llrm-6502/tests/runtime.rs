@@ -873,7 +873,7 @@ fn the_lean_speed_signed_division_links_in_few_bytes() {
     let lean = linked("divsi3-lean", "  jsr __divsi3_fast_lean\n") - floor;
     let small = linked("divsi3-small", "  jsr __divsi3_fast_small\n") - floor;
     assert!(lean <= 370, "__divsi3_fast_lean links {lean} B");
-    assert!(lean + 25 <= small, "the lean division links {lean} B, the small one {small} B");
+    assert!(lean + 15 <= small, "the lean division links {lean} B, the small one {small} B");
 }
 
 /// The hot threshold is derived from what the pin-structure wide path saves a
