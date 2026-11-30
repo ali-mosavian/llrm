@@ -32,7 +32,10 @@ join:
 }
 "#;
 
-fn assembly(attr: &str, level: Level) -> String {
+fn assembly(
+    attr: &str,
+    level: Level,
+) -> String {
     driver::assembly(&SOURCE.replace("ATTR", attr), Platform::Linux, level).expect("lowers")
 }
 

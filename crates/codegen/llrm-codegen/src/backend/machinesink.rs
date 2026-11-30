@@ -111,8 +111,8 @@ use std::sync::Arc;
 
 use llrm_mir::blockfrequency::BranchProbability;
 
-use crate::backend::liveness;
 use crate::backend::edges::{SplitBytes, SplitGain, may_split_for_size};
+use crate::backend::liveness;
 use crate::liveness::blockfrequency::{Graph, MachineBlockFrequencyInfo, MachineBranchProbabilityInfo};
 use crate::liveness::cfg::{Cfg, DomTree};
 use crate::model::ir::{Imm, Loc, Operation};
@@ -1855,7 +1855,8 @@ mod tests {
         assert_eq!(moved.blocks.len(), 5, "and went into a block of its own on the edge to the join");
         // DEVIATE EDGE-SPLIT-OS: the block must pay for its jump in the copies
         // it spares (one here); QB gline.c -Os +32 B with every split.
-        let priced = |jump: i64| sunk_priced(&body, true, SplitBytes { jump, copy: 2, op: 2, copies_per_value: 1 }).blocks.len();
+        let priced =
+            |jump: i64| sunk_priced(&body, true, SplitBytes { jump, copy: 2, op: 2, copies_per_value: 1 }).blocks.len();
         assert_eq!(priced(2), 4, "a jump as dear as the copy it spares saves nothing: no block");
         assert_eq!(priced(1), 5, "a jump the copy more than pays for: the block");
     }

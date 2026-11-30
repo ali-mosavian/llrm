@@ -51,16 +51,10 @@ impl SplitBytes {
         target: &dyn llrm_target::Target,
         width: i64,
     ) -> Self {
-        let copy = target.move_bytes().map_or_else(
-            || target.register_op_bytes(width),
-            |bytes| (bytes.copy)(width, bytes.plain),
-        );
-        Self {
-            jump: target.jump_bytes(),
-            copy,
-            op: target.register_op_bytes(width),
-            copies_per_value: 1,
-        }
+        let copy = target
+            .move_bytes()
+            .map_or_else(|| target.register_op_bytes(width), |bytes| (bytes.copy)(width, bytes.plain));
+        Self { jump: target.jump_bytes(), copy, op: target.register_op_bytes(width), copies_per_value: 1 }
     }
 }
 
