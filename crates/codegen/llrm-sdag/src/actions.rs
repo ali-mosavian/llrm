@@ -202,9 +202,6 @@ pub struct TargetLowering {
     /// The function is built for size: an `i64` divide calls the target's size
     /// routine.
     small_divide: bool,
-    /// DEVIATE DIV-HOT: an `i64` divide in a block that runs more than once a
-    /// call takes the speed routine even where `small_divide` is on.
-    fast_divide_in_loops: bool,
     /// The function is built for size alone (-Os), not -O1 where clocks are
     /// strict too: an `i64` divide by a dword takes the size form that
     /// always does two `div`s.
@@ -295,7 +292,6 @@ impl TargetLowering {
             signed_conversion_of_nonneg: false,
             inline_constant_mul: None,
             small_divide: false,
-            fast_divide_in_loops: false,
             size_only: false,
             libcall_symbols: HashMap::default(),
             c_symbol: None,
@@ -723,17 +719,6 @@ impl TargetLowering {
 
     pub fn small_divide(&self) -> bool {
         self.small_divide
-    }
-
-    pub fn set_fast_divide_in_loops(
-        &mut self,
-        on: bool,
-    ) {
-        self.fast_divide_in_loops = on;
-    }
-
-    pub fn fast_divide_in_loops(&self) -> bool {
-        self.fast_divide_in_loops
     }
 
     pub fn set_size_only(
@@ -1650,6 +1635,11 @@ impl TargetLowering {
                 t.set_ops(&[PseudoFMin, PseudoFMax], &[vt], Legal);
                 // (no FSINCOS node here: nothing builds one)
                 t.set_ops(&[FSin, FCos], &[vt], Expand);
+                // The x87 sequences (`LN_Fp80` and its kin) take an x87
+                // operand, not an XMM one: they run in `f80` and round back.
+                // DEVIATE FLOAT-FN-PROMOTE-1 x86 2026-12-15: the pin expands
+                // these to libcalls; x86 has no libm. Exit: a libm for x86-64.
+                t.set_ops(&[FLog, FLog2, FExp, FExp2, FAtan], &[vt], Promote);
                 // The pin's `rint` of an SSE value, strict or not, is the
                 // routine `rint`/`rintf` (`roundsd` needs SSE4.1); `frndint`
                 // is the x87's, and this type is not in an x87 register.
