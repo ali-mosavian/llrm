@@ -207,3 +207,66 @@ def test_the_report_has_no_clang_column_for_a_gcc_only_arch_and_ranks_by_gcc():
     assert 'total whole ours 180 gcc 165 sum(best) 165' in lines[2], lines
     assert lines[3].startswith('  +25 whole (  +20 text) big.c ours 120/130 gcc 100/105') and 'clang' not in ' '.join(lines)
     assert lines[-1] == 'worse 1 of 2 sum worse 25', lines
+
+
+def under_test(arch='m64'):
+    """qbbars.py's functions, its argv set as the script reads it."""
+    import sys as _s
+    ns3 = {'__name__': 'qbbars_under_test', '__file__': os.path.join(os.path.dirname(__file__), 'qbbars.py')}
+    old = _s.argv; _s.argv = ['qbbars.py', arch, 'Os', '.']
+    os.environ.setdefault('QB_TREE', '.'); os.environ.setdefault('PIN_BIN', '/nonexistent')
+    try: exec(compile(src, 'qbbars.py', 'exec'), ns3)
+    finally: _s.argv = old
+    return ns3
+
+
+def test_a_failed_module_or_an_empty_run_is_a_failing_exit():
+    """m68k read 0/126 with rc 0: a table of nothing is no table. One refused module is a failure too."""
+    f = under_test()['exit_code']
+    good = ('a.c', {'ours': 1, 'ours_whole': 1, 'gcc': 1, 'gcc_whole': 1, 'clang': 1, 'clang_whole': 1})
+    bad = ('b.c', {'ours': None, 'ours_whole': None, 'gcc': 1, 'gcc_whole': 1, 'clang': 1, 'clang_whole': 1})
+    assert f([good]) == 0 and f([good, bad]) == 1 and f([bad]) == 1 and f([]) == 1
+
+
+def test_the_process_exits_nonzero_when_a_module_is_refused(tmp_path):
+    tree, dist, pin = tmp_path / 'tree', tmp_path / 'dist', tmp_path / 'pin'
+    (tree / 'src/core').mkdir(parents=True); dist.mkdir(exist_ok=True); pin.mkdir()
+    (tree / 'src/core/a.c').write_text('int a(int x){return x*3+1;}')
+    (dist / 'llrm-cc').write_text('#!/bin/sh\nexit 1\n'); (pin / 'clang').write_text('#!/bin/sh\n' + GCC)
+    for p in (dist / 'llrm-cc', pin / 'clang'): p.chmod(0o755)
+    env = dict(os.environ, QB_TREE=str(tree), QB_SCRATCH=str(tmp_path), PIN_BIN=str(pin), PATH=stub_make(tmp_path, [('src/core/a.c', '')]))
+    done = subprocess.run(['python3', os.path.join(os.path.dirname(__file__), 'qbbars.py'), 'm64', 'Os', str(dist)], capture_output=True, text=True, env=env, cwd=tree)
+    assert done.returncode != 0, done.stdout
+
+
+def test_a_linked_image_that_disagrees_in_sign_with_the_object_sum_is_unresolved():
+    """The 126-module object sum is not the product: ours can lose on objects and win linked. The two signs must agree before the table is a verdict."""
+    ns3 = under_test()
+    res = [('a.c', {'ours': 110, 'ours_whole': 110, 'gcc': 100, 'gcc_whole': 100, 'clang': 105, 'clang_whole': 105})]
+    agree = ns3['linked_lines'](res, {'ours': 1100, 'gcc': 1000, 'clang': 1050})
+    differ = ns3['linked_lines'](res, {'ours': 900, 'gcc': 1000, 'clang': 1050})
+    assert 'UNRESOLVED' not in ' '.join(agree) and 'linked image ours 1100' in agree[0]
+    assert 'UNRESOLVED (the two columns disagree in sign)' in differ[1]
+    assert 'UNRESOLVED: a linked image is missing for gcc, clang' in ns3['linked_lines'](res, {'ours': 1})[1]
+
+
+def test_the_clock_binary_must_link_the_modules_the_bytes_compile():
+    """m32-b, 11-30: bytes came from build/hostperf/basic and clocks from a binary linked by another line; neither read the other's set."""
+    coverage = under_test()['coverage']
+    assert coverage(['a.c', 'b.c'], ['a.c', 'b.c']) == ('clocks cover 2 of 2 modules', '')
+    line, bad = coverage(['a.c', 'x.c'], ['a.c', 'b.c'])
+    assert line == 'clocks cover 1 of 2 modules' and "only linked ['x.c']" in bad and "only compiled ['b.c']" in bad
+
+
+def test_a_bar_build_line_without_the_shared_flags_is_named_and_the_override_carries_them():
+    """The qbrt rule dropped HOST_CFLAGS, so one module of the linked bar was built on the distro's defaults."""
+    ns3 = under_test()
+    flags = ['-fomit-frame-pointer', '-fcf-protection=none']
+    made = 'gcc -O1 -fomit-frame-pointer -fcf-protection=none -c a.c -o a.o\ngcc -O1 -c qbrt.c -o q.o\nld -o basic a.o q.o\n'
+    assert ns3['lines_lacking_flags'](made, flags) == ['gcc -O1 -c qbrt.c -o q.o']
+    assert ns3['bar_make_args']('gcc-15', flags) == ['HOST_CC=gcc-15 -fomit-frame-pointer -fcf-protection=none']
+
+
+def test_the_m68k_bar_says_it_is_module_objects_unlinked():
+    ns3 = under_test('m68k-68020')
+    assert 'module objects, unlinked' in ns3['report']([('a.c', {'ours': 1, 'ours_whole': 1, 'gcc': 1, 'gcc_whole': 1})])[0]
