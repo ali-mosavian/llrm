@@ -50,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clangtree  # noqa: E402
 from stages import PREFIX, stage, summary as stage_summary  # noqa: E402
 import pidfile  # noqa: E402
+import rows_resurrected  # noqa: E402
 
 
 MERGE_DRIVER = "python3 tools/merge_tests_append.py %O %A %B"  # .gitattributes names it for the tests files; a git config is per clone, so every git below gets it here
@@ -350,7 +351,8 @@ def refusals(head: str, description: str, base: str = BASE, cwd: Path = ROOT, ti
         return [f"the PR head does not contain {base}: merge it in first (a stale head squashes other PRs' work away)"]
     why = [f"{page}: still links to {path}, which the squash deletes; remove or repoint the link in this PR" for path, page in dead_links(base, head, cwd)]
     soft = body_checks(head, description, base, cwd, title) if BODY_CHECKS == "refuse" else []
-    return subject_refusals(title) + subject_length(title)[1] + soft + why + conflict_markers(base, head, cwd) + assistant_mentions(title, description, base, head, cwd)
+    back = [f"{row}: a row release/next deleted, brought back unchanged (an old branch's `merge=union` attribute merges rows by union): drop it, or edit it if it is meant to return" for row in rows_resurrected.resurrected(base, head, cwd)]
+    return subject_refusals(title) + subject_length(title)[1] + soft + why + back + conflict_markers(base, head, cwd) + assistant_mentions(title, description, base, head, cwd)
 
 
 PRECHECK_CACHE = LANDED_LOG.parent / "precheck-cache.json"  # (PR head sha, release/next sha) -> the verdict line, and the head's own check failures per sha: ~40 candidates per cycle must not rebuild the dev checkout each
@@ -1777,7 +1779,12 @@ def refused_tests_line(
     smoke = parity_smoke_module()
     broken = [name for name in new if name.endswith("did-not-run")]
     real = [name for name in new if name not in broken and not never_excused(name)]
+    prefix = smoke.env_fault_prefix()
+    faults = [name for name in real if smoke.CAUSES.get(name, "").startswith(prefix)]
+    real = [name for name in real if name not in faults]
     parts = skip_parts(new)
+    for name in faults:  # a missing binary or variable of the gate's machine: the batch's code is not what failed
+        parts.append(f"the gate's environment lacks what {name} needs: {smoke.CAUSES[name]} (a gate fault, not the batch's)")
     for name in broken:
         what = f"the lib-test stage could not run {name[len('unit '):].split('::', 1)[0]}" if name.startswith("unit ") else "the integration stage could not run its targets"
         parts.append(f"{what}: {smoke.CAUSES.get(name, 'no cause recorded')} (instrument failure, not the batch's)")
