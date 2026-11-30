@@ -177,3 +177,11 @@ def test_a_baselined_id_is_told_to_convert_not_that_it_will_be_refused():
     assert deviate.warnings(found, today, OWNERS) == ["GRACE-4 | crates/a.rs:9 | owner m68k: exit 2026-11-30 passed 3 days ago; refused from 2026-12-08"]
     (line,) = deviate.warnings(found, today, OWNERS, {"GRACE-4"})
     assert "refused" not in line and "baselined" in line and "convert or renew" in line
+
+
+def test_translate_is_a_role_and_owns_every_deviation_that_is_pin_code_not_yet_translated():
+    """VSEL1, VSEL2, FS1, SXS1, SD213 and SC1 say "not translated": a measured win cannot close them, a translation can (oversight 11-30). Their owner is the role, with a dated exit."""
+    assert "translate" in deviate.owners()
+    found = deviate.declarations()
+    mine = {ident: (found[ident].owner, found[ident].exit) for ident in ("VSEL1", "VSEL2", "FS1", "SXS1", "SD213", "SC1")}
+    assert all(owner == "translate" and exit for owner, exit in mine.values()), mine
