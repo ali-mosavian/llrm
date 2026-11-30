@@ -1512,6 +1512,20 @@ def _build_base_tree(tree: Path, target: Path, base_sha: str) -> None:
             one.touch()  # the runners refuse a binary older than its sources
 
 
+def pre_merge_deviate(found=None, today=None) -> list[str]:
+    """The DEVIATE comments of the merged tree that tools/deviate.py refuses (a new one with no owner or exit, an exit in the past, a clash), none when clean. It reads comments in crates,
+    which the tool tests of a batch never cover: tools/test_deviate.py runs only for a diff in tools/. The tree is the runner's own, so the scan is the merged one."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import deviate  # noqa: PLC0415
+
+    found = found if found is not None else deviate.declarations()
+    today = today or datetime.date.today()
+    for line in deviate.warnings(found, today, deviate.owners()):
+        print(f"DEVIATE WARN: {line}")  # the owner reads it in the batch log; a refusal comes a week later
+    bad, stale = deviate.check(found, today, deviate.owners(), deviate.row_ids(), deviate.baseline(), deviate.baseline_marks())
+    return [*bad, *(f"{ident} | tools/deviate_baseline.txt | is clean: remove it from the baseline" for ident in stale)]
+
+
 def pre_merge_os_bytes(files: list[str], build=None, base=None, measure=None) -> list[str]:
     """The refusals of the -Os bytes gate on the merged tree (tools/os_bytes.py) for the targets the base or the head opts in, unless the batch changes docs only.
     A measurement that fails raises os_bytes.Fault: the batch crashes to its RETRY line and no PR is named."""
@@ -2497,6 +2511,11 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
             if broken_tools := tool_test_failures(git("diff", "--name-only", BASE, "HEAD").split()):
                 print(f"REFUSED: the batch fails the tests of the tools it changes: {' / '.join(broken_tools)[:300]}")
                 failed_units.add("tools tests")
+                return False
+            stage("deviate")
+            if deviation := pre_merge_deviate():
+                print(f"REFUSED: the batch adds a DEVIATE with no owner or exit, or lets one expire (tools/deviate.py): {' / '.join(deviation)[:400]}")
+                failed_units.update(f"deviate {line.split(' | ')[0]}" for line in deviation)
                 return False
             return True
 

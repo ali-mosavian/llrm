@@ -49,9 +49,10 @@ fn a_struct_returned_through_a_hidden_pointer_arrives() {
     }
 }
 
-/// The pin copies the `sret` pointer to `d0` before the return.
+/// gcc's m68k-linux ABI (DEVIATE from the pin, which copies it to `d0`): the
+/// buffer's address is read from `a1` and handed back in `a0`.
 #[test]
-fn the_sret_pointer_is_returned_in_d0() {
+fn the_sret_pointer_arrives_in_a1_and_is_returned_in_a0() {
     let text = llrm_m68k::driver::assembly(
         &format!("target datalayout = \"{DATALAYOUT}\"\n{IR}"),
         Cpu::M68000,
@@ -59,5 +60,5 @@ fn the_sret_pointer_is_returned_in_d0() {
     )
     .expect("compiles");
     let mk = text.split("\n\t.globl\tf\nf:").next().unwrap();
-    assert!(mk.contains("%d0") && mk.trim_end().ends_with("rts"), "mk returns the pointer in d0:\n{mk}");
+    assert!(mk.contains("%a1") && mk.contains("%a0") && mk.trim_end().ends_with("rts"), "mk:\n{mk}");
 }

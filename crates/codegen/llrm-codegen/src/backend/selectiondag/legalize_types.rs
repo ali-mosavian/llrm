@@ -4098,11 +4098,12 @@ impl<'a> TypeLegalizer<'a> {
         // Lower with SETCCCARRY if the target supports it: the high halves
         // subtracted with the low halves' borrow; `>` and `<=` flip the
         // operands.
-        // DEVIATE SC1 (owner llrm-target-6502, exit 2026-12-05): a target that
-        // marks the node Custom on a half that is itself expanded gets the
-        // borrow chain across every piece (`ExpandIntOp_SETCCCARRY`
-        // below); the pin asks for a legal half, so a 64-bit compare on a
-        // byte machine was a select of two compares of 32-bit halves.
+        // DEVIATE 6502-SC1 (owner llrm-target-6502, exit 2026-12-05): a target
+        // that marks the node Custom on a half that is itself expanded
+        // gets the borrow chain across every piece
+        // (`ExpandIntOp_SETCCCARRY` below); the pin asks for a legal
+        // half, so a 64-bit compare on a byte machine was a select of
+        // two compares of 32-bit halves.
         let half_vt = self.dag.value_type(lh);
         let chain_by_expansion = !self.tli.types.is_type_legal(half_vt)
             && self.tli.operation_action(ISD::SetCCCarry, half_vt) == Action::Custom;
