@@ -379,14 +379,14 @@ pub fn machine_with<'a>(
             segments: segments.clone(),
             model: Rc::new(crate::backend::schedmodel::GenericModel),
         }),
-        Box::new(crate::backend::constrain::FixedCopies {
+        Box::new(crate::backend::constrain::ColdReadCopies {
             classes: Rc::clone(classes),
-            size: target.size,
             segments: segments.clone(),
             pinned: pinned.clone(),
         }),
-        Box::new(crate::backend::constrain::ColdReadCopies {
+        Box::new(crate::backend::constrain::FixedCopies {
             classes: Rc::clone(classes),
+            size: target.size,
             segments: segments.clone(),
             pinned: pinned.clone(),
         }),
