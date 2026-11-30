@@ -406,7 +406,9 @@ mod stack_facts_tests {
             "m68k",
             crate::kernels::DATALAYOUT,
             crate::frame::SHIPPED_STACK_ALIGN as u64,
-            Some(PIN),
+            // the pin's string and the one deviation, `f80:32`
+            // (M68K-F80-LAYOUT)
+            Some(&PIN.replace("-n8:", "-f80:32-n8:")),
         );
     }
 
