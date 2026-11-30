@@ -150,3 +150,12 @@ def test_a_read_only_leftover_copy_is_replaced_by_the_next_run(tmp_path):
         folder.chmod(0o555)
     qbclock.copy_tree(str(src), str(out))
     assert sorted(p.name for p in out.iterdir()) == ["a.c"] and (out / "a.c").read_text() == "new"
+
+
+def test_the_m64_os_table_asks_for_the_trial_cost_line_and_no_other_table_does(tmp_path):
+    """COMBINER-OS-TRIAL's bar was enforced by no tier: only the m64 -Os table carries it (comp.c and the aggregate, +1.0%)."""
+    import qbclock
+
+    assert qbclock.table_env("m64", str(tmp_path), "/o/p", {}, "Os")["QB_TRIAL_COST"] == "1"
+    assert "QB_TRIAL_COST" not in qbclock.table_env("m64", str(tmp_path), "/o/p", {}, "O2")
+    assert "QB_TRIAL_COST" not in qbclock.table_env("m32", str(tmp_path), "/o/p", {}, "Os")

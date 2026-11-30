@@ -1285,7 +1285,10 @@ def scanners_for(files: list[str]) -> tuple[str, ...]:
 
 # Tests that launch DOSBox bench programs for minutes each (29 min for one pytest id): the CI gate runs them, a landing batch does not (its cap is TOOLTEST_CAP, 1800 s).
 # Ids are relative to tools/, pytest's rootdir.
-GATE_ONLY_TESTS = ("dosbatch/test_qb32.py::test_bench_program_prints_what_it_should_on_both_targets",)
+GATE_ONLY_TESTS = (
+    "dosbatch/test_qb32.py::test_bench_program_prints_what_it_should_on_both_targets",
+    "analysis/test_combiner_trial_cost.py::test_the_trial_costs_at_most_one_percent_of_the_largest_qb_module_at_os",  # needs QB_TREE, PIN_BIN and LLRM_BIN (the QB table's): no landing batch has them
+)
 
 
 def tool_tests_for(files: list[str], root: Path = ROOT) -> list[str]:
@@ -1321,7 +1324,8 @@ def tool_test_failures(files: list[str], root: Path = ROOT, run=subprocess.run, 
     if done.returncode == 0:
         return []
     lines = (done.stdout + done.stderr).strip().splitlines()
-    return [*[line for line in lines if line.startswith("E  ")][:20], *lines[-6:]]  # the last lines are the summary; the error text sits above them
+    prefix = parity_smoke_module().env_fault_prefix()  # a fault line may sit far above the tail, bare or after `E  `: the classifier needs it
+    return [*dict.fromkeys([*[line for line in lines if line.startswith("E  ") or prefix in line][:20], *lines[-6:]])]  # the last lines are the summary; the error text sits above them
 
 
 def landing_scanner_failures(
@@ -1577,10 +1581,33 @@ def pre_merge_os_bytes(files: list[str], build=None, base=None, measure=None) ->
         print(f"os bytes: skipped (the base {base_sha[:10]} has no tools/os_bytes.py)")
         return []
     after = (measure or tool.measure_tree)(ROOT, bin_dir, targets, tool.cache_dir() / "head-work")
-    _OS_MEASURED[git("rev-parse", "HEAD^{tree}").strip()] = (targets, after)
+    tree = git("rev-parse", "HEAD^{tree}").strip()
+    _OS_MEASURED[tree] = (targets, after)
+    save_head_bytes(tree, after)
     refusals, summary = tool.judge(before, after, tool.waived(git("diff", base_sha, "HEAD", "--", tool.ROWS_FILE)))
     print(f"os bytes: {' '.join(targets)} vs base {base_sha[:10]}: {summary}, {time.time() - started:.0f}s")
     return refusals
+
+
+def save_head_bytes(tree: str, sizes: dict) -> None:
+    """The head's measurement, beside the base's in land-tmp/os-bytes: a refusal's full list stays readable after the run. A cache, never a reason to fail a batch."""
+    try:
+        directory = os_bytes_module().cache_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / f"head-{tree[:12]}.json").write_text(json.dumps(sizes, indent=1, sort_keys=True))
+    except OSError as error:
+        print(f"os bytes: head bytes not saved: {error}")
+
+
+def grown_line(refusals: list[str]) -> str:
+    """The REFUSED line of the -Os bytes gate naming every grown program, `key base -> head B`, with the row hint said once: #11058 grew 20 and the line, cut at 600 characters, named 2."""
+    grown = [found for found in (re.match(r"(\S+): (\d+) -> (\d+) B;", one) for one in refusals) if found]
+    others = [one for one in refusals if not re.match(r"\S+: \d+ -> \d+ B;", one)]
+    parts = list(others)
+    if grown:
+        rows = os_bytes_module().ROWS_FILE
+        parts.append(f"{len(grown)} grown: " + ", ".join(f"{found[1]} {found[2]}->{found[3]}" for found in grown) + f"; a row added to {rows} (level Os, metric bytes, cause, owner, exit) naming the source excuses it")
+    return "REFUSED: the batch grows -Os bytes: " + "; ".join(parts)
 
 
 def remember_landed_os_bytes(sha: str) -> None:
@@ -1804,14 +1831,17 @@ def batch_failures(new: list[str], smoke=None) -> list[str]:
 
 
 def only_environment_faults(lines: list[str], smoke=None) -> str | None:
-    """The first `environment fault:` line of a pytest or cargo output when every failure line (`E  ...`, `FAILED ...`, `error...`) is one, else None: the stage failed on the gate's
-    machine, not on the batch. #11012 was refused as "tools tests" on a SystemExit whose whole text was a fault."""
+    """The first `environment fault:` line of a pytest or cargo output when every failure is one, else None: the stage failed on the gate's machine, not on the batch. A fault line is any line
+    holding the prefix that is not a `FAILED` summary (`E   SystemExit: ...`, or the bare message `pytest.fail(..., pytrace=False)` prints); an `E`/`error` line without it, or a `FAILED` line
+    that is neither cut (`...`) nor names the prefix, is a code failure; and there must be a fault line for each `FAILED` line. #11012 and #11087 were refused as "tools tests" for a fault."""
     prefix = (smoke or parity_smoke_module()).env_fault_prefix()
-    failing = [line for line in lines if line.startswith(("E  ", "error"))]
-    if not failing:  # pytest -q cuts a `FAILED ... - message` summary to the terminal width, so the E lines carry the text; the summary alone is all there is without them
-        failing = [line for line in lines if line.startswith("FAILED ")]
-    faults = [line for line in failing if prefix in line]
-    return faults[0][faults[0].index(prefix) :].strip() if faults and len(faults) == len(failing) else None
+    summaries = [line for line in lines if line.startswith("FAILED ")]
+    others = [line for line in lines if line.startswith(("E  ", "error")) and prefix not in line]
+    faults = [line for line in lines if prefix in line and not line.startswith("FAILED ")]
+    named = [line for line in summaries if prefix not in line and not line.rstrip().endswith("...")]
+    if others or named or not faults or len(faults) < len(summaries):
+        return None
+    return faults[0][faults[0].index(prefix) :].strip()
 
 
 def refuse_if_environment_fault(unit: str, output: list[str], line: str, members_files, failed_units: set[str], blame, smoke=None) -> bool:
@@ -2632,7 +2662,7 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
             failed_units.update(f"behavioural {program}" for program in red)
             return False
         if grown:
-            print(f"REFUSED: the batch grows -Os bytes: {'; '.join(grown)[:600]}")
+            print(grown_line(grown))
             failed_units.add("os bytes")
             return False
         if stale:
