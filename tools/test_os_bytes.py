@@ -23,8 +23,8 @@ def _no_measured_trees_leak(monkeypatch):
     monkeypatch.setattr(ps, "_OS_MEASURED", {})
 
 
-def row(program: str, level: str = "Os", metric: str = "bytes", owner: str = "w9") -> str:
-    return f"+| OS-1 | {program} | {level} | {metric} | 100 | 110 | +10 | a cause | {owner} | 2026-12-31 | #1 |"
+def row(program: str, level: str = "Os", metric: str = "bytes", owner: str = "w9", cause: str = "a cause") -> str:
+    return f"+| OS-1 | {program} | {level} | {metric} | 100 | 110 | +10 | {cause} | {owner} | 2026-12-31 | #1 |"
 
 
 def test_net_growth_is_refused_though_a_row_names_every_grown_program():
@@ -169,3 +169,33 @@ def test_the_head_bytes_are_saved_beside_the_bases(tmp_path, monkeypatch):
     ps.pre_merge_os_bytes(["crates/x/src/a.rs"], build=lambda: None, base=lambda *args: BASE, measure=lambda *args: sizes)
     saved = list((tmp_path / "os-bytes").glob("head-*.json"))
     assert len(saved) == 1 and json.loads(saved[0].read_text()) == sizes
+
+
+WRONG = "base miscompile: jump_to(1,10) folded to report(0)"
+
+
+def test_a_program_whose_base_was_a_miscompile_is_left_out_of_the_net():
+    """#11102 (+30 B at m16 Os, computed_goto 2022 -> 2052) was refused: the base dropped the body, so the head's bytes are the right program. A row whose cause starts `base miscompile` takes the program out of the net and prints both sides."""
+    base = {"tests/run/c/a.c": 100, "tests/run/c/b.c": 2022}
+    head = {"tests/run/c/a.c": 100, "tests/run/c/b.c": 2052}
+    diff = row("`tests/run/c/b.c`", cause=WRONG)
+    refusals, summary = os_bytes.judge(base, head, os_bytes.waived(diff), os_bytes.base_wrong(diff))
+    assert refusals == [] and "1 excluded: base wrong" in summary and "tests/run/c/b.c 2022 -> 2052 B" in summary, (refusals, summary)
+    assert os_bytes.judge(base, head, os_bytes.waived(diff))[0] == ["net -Os bytes grow by 30 B over 2 programs"], "without the exclusion the same pair refuses"
+
+
+def test_a_row_without_the_base_miscompile_cause_excuses_no_more_than_before():
+    base = {"tests/run/c/a.c": 100, "tests/run/c/b.c": 2022}
+    head = {"tests/run/c/a.c": 100, "tests/run/c/b.c": 2052}
+    for cause in ("a cause", "the base miscompile was fixed", "Base miscompile?"):
+        diff = row("`tests/run/c/b.c`", cause=cause)
+        assert os_bytes.base_wrong(diff) == set()
+        assert os_bytes.judge(base, head, os_bytes.waived(diff), os_bytes.base_wrong(diff))[0] == ["net -Os bytes grow by 30 B over 2 programs"]
+
+
+def test_the_exclusion_takes_only_the_program_the_row_names():
+    base = {"tests/run/c/a.c": 100, "tests/run/c/b.c": 2022}
+    head = {"tests/run/c/a.c": 110, "tests/run/c/b.c": 2052}
+    diff = row("`tests/run/c/b.c`", cause=WRONG)
+    refusals, _ = os_bytes.judge(base, head, os_bytes.waived(diff), os_bytes.base_wrong(diff))
+    assert refusals and "net -Os bytes grow by 10 B over 1 programs" in refusals[0] and any(r.startswith("tests/run/c/a.c: 100 -> 110 B") for r in refusals)
