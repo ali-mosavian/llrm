@@ -134,12 +134,13 @@ def main():
         return
     target = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--target=")), "6502-sim65")
     cc, out = args[0], Path(args[1]).resolve()
+    rt_text = Path(next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--rt=")), MOS_RT)).read_text()
     work = Path(args[2]) if len(args) > 2 else Path(tempfile.mkdtemp(prefix="rt-"))
     work.mkdir(parents=True, exist_ok=True)
     sys.path.insert(0, str(HERE))
     import crlib
     rt = ROOT / "runtime" / "compiler-rt"
-    sources = {f"mos_{k}": v for k, v in split_rt(MOS_RT.read_text(), scratch_at=scratch_address(platform_of(target))).items()}
+    sources = {f"mos_{k}": v for k, v in split_rt(rt_text, scratch_at=scratch_address(platform_of(target))).items()}
     for f in sorted(set(crlib.index(rt).values())):
         sources[f.replace("/", "_")[:-2]] = ".autoimport +\n" + crlib.member(rt, cc, f, ["-Os"], target)
     objs = []

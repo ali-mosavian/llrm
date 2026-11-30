@@ -131,8 +131,14 @@ def sh(cmd, cwd, timeout=300, text=True):
 def expected(p):
     t = p.read_text().split()
     return [int(x) for x in t] if all(re.fullmatch(r"-?\d+", x) for x in t) else None
-RTLIB = os.environ.get("OURS_RTLIB")  # the runtime archive (tools/6502/mkrt.py): the product's link, ld65 pulls the members
-if RTLIB:
+# The runtime archive (tools/6502/mkrt.py): the product's link, ld65 pulls the members, the scratch cells (`__sa`, `__st`, `__sr`) in zero
+# page where the platform row says `scratch_zero_page`. The default builds it from OURS_RT; OURS_RTLIB=FILE names one; OURS_RTLIB=bss is the
+# harness's old paste of the runtime with the scratch in BSS (absolute operands): a program nobody ships. Every 6502 table and glue number
+# measured that link until 2026-11-30.
+RTLIB = os.environ.get("OURS_RTLIB")
+if RTLIB == "bss":
+    RTLIB = None
+elif RTLIB:
     RTLIB = str(Path(RTLIB).resolve())
 def bytes_of(mapfile, objs=()):
     tot = 0; cur = None
@@ -278,6 +284,10 @@ if __name__ == "__main__":
     OURS, level, out = sys.argv[1:4]; names = sys.argv[4:]
     WORK = tempfile.mkdtemp(prefix="o6progs-"); lib = None
     import atexit, signal; signal.signal(signal.SIGTERM, lambda *_: sys.exit(143)); atexit.register(shutil.rmtree, WORK, True)  # one work directory per run, gone at exit (516 left in /tmp ran it out of inodes, 2026-11-10)
+    if os.environ.get("OURS_RTLIB") is None and os.path.exists(OURS):
+        RTLIB = str(Path(WORK, "rt.a"))
+        built = subprocess.run([sys.executable, str(HERE / "mkrt.py"), OURS, RTLIB, str(Path(WORK, "rt-work")), f"--rt={os.environ['OURS_RT']}", f"--target={CPU}-sim65"], capture_output=True, text=True)
+        if built.returncode: sys.exit(f"ours_cr: the product runtime did not build: {built.stderr[-300:]}")
     BASE = base_members(WORK)
     pass82 = [x.strip() for x in open(HERE / "pass82.txt")]
     srcs = [src_of(n) for n in (names or pass82)]

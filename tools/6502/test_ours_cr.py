@@ -331,15 +331,20 @@ class RtLib(unittest.TestCase):
             env.pop("OURS_RTLIB", None)
             if rtlib:
                 env["OURS_RTLIB"] = rtlib
-            r = subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), CC, "Os", out, "idiv_loop_os"], capture_output=True, text=True, env=env, timeout=900)
+            r = subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), CC, "Os", out, "compound_assignment_types"], capture_output=True, text=True, env=env, timeout=900)
             self.assertEqual(r.returncode, 0, r.stderr[-300:])
-            return int(open(out).read().split("\t")[2])
+            return tuple(int(x) for x in open(out).read().split("\t")[2:4])
 
-    def test_the_archive_link_is_the_product_figure(self):
+    def test_the_default_link_is_the_product_link_and_bss_is_asked_for(self):
+        """2026-11-30: ours_cr linked the scratch cells in BSS unless OURS_RTLIB was set: every 6502 table and glue number (74 clk a call) was a
+        program nobody ships (loop_interchange read 24.9k clocks over the bar, on the product link it is 3.4% ahead). The default is the archive."""
         with tempfile.TemporaryDirectory() as tmp:
             lib = os.path.join(tmp, "rt.lib")
             subprocess.run([sys.executable, os.path.join(HERE, "mkrt.py"), CC, lib, os.path.join(tmp, "w")], check=True, capture_output=True, timeout=1200)
-            self.assertEqual(self.size(lib) - self.size(None), 3)
+            default, bss = self.size(None), self.size("bss")
+            self.assertEqual(default, self.size(lib))
+            self.assertLess(default[0], bss[0], "zero-page scratch is two-byte operands")
+            self.assertLess(default[1], bss[1], "zero-page scratch is 3 clocks where absolute is 4")
 
 RT = os.path.join(HERE, "..", "..", "crates", "target", "llrm-6502", "runtime", "mos_rt.s")
 
