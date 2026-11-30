@@ -1448,7 +1448,7 @@ def pre_merge_behavioural(files: list[str], build=None, run=None) -> list[str]:
     if red:  # one run is no proof: the same code was 0 wrong at 14:44 and 23 wrong at 14:46 (Open Watcom tree missing) and refused #5785
         print(f"behavioural: {len(red)} wrong; running once more on the same tree{red_env_cause()}")
         red = [program for program in behavioural.red_programs((run or _run_behavioural)()) if program in red]
-    print(f"behavioural: {len(behavioural.PROGRAMS)} programs, {len(red)} wrong, {time.time() - started:.0f}s{red_env_cause() if red else ''}")
+    print(f"behavioural: {len(behavioural.PROGRAMS) + len(behavioural.qbrt_set()) + len(behavioural.qbgfx_set())} programs, {len(red)} wrong, {time.time() - started:.0f}s{red_env_cause() if red else ''}")
     return red
 
 
@@ -1609,8 +1609,7 @@ def _run_behavioural() -> str:
         if one.is_file():
             one.touch()  # the runners refuse a binary older than its sources
     env = {**os.environ, "LLRM_BIN": str(target), "DOSBOX_BIN": str(target / "dosbox-x")}
-    done = subprocess.run([sys.executable, "tools/dosbatch/run_tests.py", *behavioural.PROGRAMS], cwd=ROOT, env=env, capture_output=True, text=True, errors="replace", timeout=1800)
-    return done.stdout + done.stderr
+    return behavioural.run_all(ROOT, env)
 
 
 def head_files(head: str, base: str = BASE, cwd: Path = ROOT) -> list[str]:
@@ -1767,6 +1766,25 @@ def _scanners_failing_on_head(targets: list[str]) -> set[str]:
 
     key = hashlib.sha1(",".join(targets).encode()).hexdigest()[:10]
     return head_failures(git("rev-parse", BASE).strip(), compute, cache=HEAD_FAILURES / "scanners" / key)
+
+
+def batch_failures(new: list[str], smoke=None) -> list[str]:
+    """`new` without the environment faults: a fault is the gate's, so it never counts in `failed_units` and never names a PR."""
+    smoke = smoke or parity_smoke_module()
+    prefix = smoke.env_fault_prefix()
+    return [name for name in new if not smoke.CAUSES.get(name, "").startswith(prefix)]
+
+
+def refuse_failed_tests(new: list[str], members_files, failed_units: set[str], blame, smoke=None) -> bool:
+    """Print the refusal for the failed tests `new`; only the batch's own failures reach `failed_units` and the blame, so an environment fault names no PR. A batch whose only
+    failures are faults prints RETRY: nothing about any PR's head or base is wrong, and the hold would deadlock the queue."""
+    print(refused_tests_line(new, members_files))
+    blamed = batch_failures(new, smoke)
+    failed_units.update(blamed)
+    blame(blamed)
+    if new and not blamed:
+        print(retry_line("every failure is a fault of the gate's environment, not a PR's"))
+    return False
 
 
 def refused_tests_line(
@@ -2483,6 +2501,9 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
                 for line in batch_blame({number: infos[number]["headRefOid"] for number in group}, BASE):
                     print(line)
 
+        def refuse_tests(new: list[str]) -> bool:
+            return refuse_failed_tests(new, members_files, failed_units, blame)
+
         def tests_pass() -> bool:
             """The lib tests and scanners on the merged tree; False after printing the refusal and noting the failed units."""
             with_pinned_clang(os.environ, ROOT)
@@ -2492,29 +2513,17 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
                 # The always-on scanners read sources and docs (milliseconds): a red one refuses the batch before the minutes of lib tests it would otherwise wait for.
                 stage("scanners-early")
                 if new := sorted(landing_scanner_failures(changed, False)):
-                    print(refused_tests_line(new, members_files))
-                    failed_units.update(new)
-                    blame(new)
-                    return False
+                    return refuse_tests(new)
                 stage("lib-tests")
                 if new := sorted(new_lib_failures(changed)):
-                    print(refused_tests_line(new, members_files))
-                    failed_units.update(new)
-                    blame(new)
-                    return False
+                    return refuse_tests(new)
                 stage("scanners")
                 if new := sorted(new_scanner_failures(changed)):
-                    print(refused_tests_line(new, members_files))
-                    failed_units.update(new)
-                    blame(new)
-                    return False
+                    return refuse_tests(new)
             if os.environ.get("LAND_FAST_TESTS") != "1":
                 stage("scanners")  # a cargo test build of the scanner targets: workspace-check's 58% of a batch hid it
             if os.environ.get("LAND_FAST_TESTS") != "1" and (new := sorted(landing_scanner_failures(git("diff", "--name-only", BASE, "HEAD").split(), False))):
-                print(refused_tests_line(new, members_files))
-                failed_units.update(new)
-                blame(new)
-                return False
+                return refuse_tests(new)
             if broken_tools := tool_test_failures(git("diff", "--name-only", BASE, "HEAD").split()):
                 print(f"REFUSED: the batch fails the tests of the tools it changes: {' / '.join(broken_tools)[:300]}")
                 failed_units.add("tools tests")

@@ -2,7 +2,7 @@
 //! ([source](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/CodeGen/StackColoring.cpp#L1)):
 //! the allocas never live together share one frame object. The grouping is the
 //! shared backend's (`llrm_codegen::backend::stackcoloring`, DEVIATE SC1:
-//! computed on the IR's lifetime markers, exit 2026-11-20 with the MIR-level
+//! computed on the IR's lifetime markers, exit: the MIR-level
 //! pass); like the pin it is applied after selection, so the DAG still tells
 //! the allocas apart.
 
