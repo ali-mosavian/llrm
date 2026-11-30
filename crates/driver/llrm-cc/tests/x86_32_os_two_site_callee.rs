@@ -9,6 +9,9 @@
 //! trials' own rounds, where a call is kept on purpose (`init`: cost 65,
 //! threshold 65), so a remark names no outcome.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
@@ -17,13 +20,12 @@ fn symbols(
     source: &str,
     flags: &[&str],
 ) -> String {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86-os-two-site-{}-{source}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let object = dir.join("a.o");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
+    let run = tools::cc("x86_32-linux")
         .env("LLRM_LLC", llc)
         .args(["-march=i486", "-Os", "-w", "-ffreestanding"])
         .args(flags)

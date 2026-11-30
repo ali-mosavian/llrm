@@ -3,12 +3,12 @@
 //! first, so the QuickrBasic runtime read glibc's `error.h` and failed on
 //! `b_errnum` and `b_inonerr`.
 
-use std::process::Command;
+#[path = "common/tools.rs"]
+mod tools;
 
 #[test]
 fn a_user_isystem_header_beats_the_arm64_sysroot_header() {
-    if std::env::var_os("LLRM_PIN_CLANG").is_none() {
-        eprintln!("skipped: LLRM_PIN_CLANG names no pinned clang");
+    if !tools::needs("arm64-glibc") {
         return;
     }
     let work = std::env::temp_dir().join(format!("llrm-cc-isystem-{}", std::process::id()));
@@ -19,8 +19,7 @@ fn a_user_isystem_header_beats_the_arm64_sysroot_header() {
     std::fs::write(sysroot_include.join("error.h"), "int from_sysroot;\n").unwrap();
     std::fs::write(project.join("error.h"), "int from_project;\n").unwrap();
     std::fs::write(work.join("main.c"), "#include \"error.h\"\n").unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "arm64-glibc")
+    let out = tools::cc("arm64-glibc")
         .env("LLRM_ARM64_SYSROOT", work.join("sysroot"))
         .arg("-E")
         .arg("-isystem")

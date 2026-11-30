@@ -9,7 +9,7 @@ set -u
 AB_ALLOW_ENV="${AB_ALLOW_ENV:-} LLRM_LLC"
 . "$(dirname "$0")/ab_env.sh"; ab_env_check || exit 2
 root=$(cd "$(dirname "$0")/.." && pwd)
-clang=${LLRM_PIN_CLANG:-$HOME/scratch/llvm-build/bin/clang}
+clang=${LLRM_PIN_CLANG:-$(python3 "$root/tools/tool_default.py" LLRM_PIN_CLANG)}
 llc=${LLRM_LLC:-$root/target/debug/llrm-llc}
 if [ -z "${LLRM_NO_BUILD:-}" ]; then  # a failed build must not leave the stale llrm-llc to run
   built=$(cd "$root" && buildslot cargo build --bin llrm-llc 2>&1) || { echo "$built" | grep -E "^error" -A8; echo "llc_check: building llrm-llc failed" >&2; exit 2; }

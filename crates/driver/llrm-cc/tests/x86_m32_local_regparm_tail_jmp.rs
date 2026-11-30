@@ -4,8 +4,10 @@
 //! stack argument and every call stayed a call: x_sf_i2d -Os ran 1078 calls to
 //! gcc's none.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn test_m32_a_local_functions_tail_call_is_a_jmp_through_three_registers() {
@@ -18,8 +20,7 @@ fn test_m32_a_local_functions_tail_call_is_a_jmp_through_three_registers() {
          long long f(int x) { return helper((long long)x << 3, (unsigned)x ^ 5u); }\n",
     )
     .unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
+    let run = tools::cc("x86_32-linux")
         .args(["-m32", "-march=i486", "-Os", "--isel=dag", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))

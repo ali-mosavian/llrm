@@ -5,6 +5,9 @@
 //! and -Os). The tests/run/c programs, compiled for the x86 targets, linked
 //! with a `report` that prints and run on the host.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
@@ -31,8 +34,7 @@ fn built_and_run(
     let llc: PathBuf =
         std::env::var_os("LLRM_LLC").map_or_else(|| target_dir::of(&root).join("release/llrm-llc"), Into::into);
     let compile = |output: &str, out: &Path| {
-        let made = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", target)
+        let made = tools::cc(target)
             .env("LLRM_LLC", &llc)
             .args([level, "-w", output])
             .args(flags)
