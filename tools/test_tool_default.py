@@ -2,6 +2,7 @@
 
 import os
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -46,3 +47,12 @@ def test_a_directory_tool_has_no_path_form(monkeypatch):
     monkeypatch.delenv("LLRM_ARM64_SYSROOT", raising=False)
     assert tool_default.resolve("LLRM_ARM64_SYSROOT") is None
     assert tool_default.hint("LLRM_ARM64_SYSROOT") == "set LLRM_ARM64_SYSROOT"
+
+
+def test_collecting_the_tool_tests_needs_no_tool(tmp_path):
+    """cc_cost resolved the pin clang when imported: with it unset and off PATH, `pytest` aborted collection (INTERNALERROR) and the runner refused the PR for every test of the changed tools."""
+    root = Path(__file__).resolve().parents[1]
+    tests = ["test_cc_cost.py", "test_elfsize.py", "test_external_flags_arm64.py", "test_slotscan.py", "test_llrmbin.py", "test_tool_default.py"]
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
+    run = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", *(f"tools/{name}" for name in tests)], cwd=root, env=env, capture_output=True, text=True)
+    assert run.returncode == 0 and "environment fault" not in run.stdout + run.stderr, run.stdout[-800:] + run.stderr[-800:]

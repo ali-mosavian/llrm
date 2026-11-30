@@ -35,7 +35,13 @@ import tool_default  # noqa: E402
 import external_flags  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-PIN = Path(tool_default.require("LLRM_PIN_CLANG"))
+
+
+def pin() -> Path:
+    """The pin's clang, resolved where a run needs it: importing this module must not need the tool."""
+    return Path(tool_default.require("LLRM_PIN_CLANG"))
+
+
 DATALAYOUT = "e-p:32:32-i8:8-i16:16-i32:32-i64:32-f32:32-f64:32-f80:32-n8:16:32-S32"  # targets.toml [x86_32-linux]
 
 # config -> (LLRM_CC_TARGET, -march, level)
@@ -66,7 +72,7 @@ def instructions(argv: list[str], env: dict[str, str]) -> int:
 
 def pin_ir_command(src: Path, level: str, march: str, includes: list[str]) -> list[str]:
     """The pin's front end as llrm-cc runs it. `-march` is required: without it clang targets pentium4 +sse2."""
-    return [str(PIN), "-ffp-contract=off", "-target", "i486-unknown-linux-gnu", *external_flags.flags("x86", reloc=("-fno-pic", "-fno-pie")),
+    return [str(pin()), "-ffp-contract=off", "-target", "i486-unknown-linux-gnu", *external_flags.flags("x86", reloc=("-fno-pic", "-fno-pie")),
             f"-march={march}", level, "-fno-builtin", *includes, "-S", "-emit-llvm",
             "-Xclang", "-disable-llvm-passes", "-Xclang", "-disable-O0-optnone"]
 
@@ -75,7 +81,7 @@ def pin_same_ir(src: Path, level: str, march: str, includes: list[str], tmp: Pat
     """The pin on llrm-cc's IR: front end, `opt`, `llc`. Returns (instructions of the three, object)."""
     stem = src.stem
     ll, opt_ll, obj = tmp / f"{stem}.pin.ll", tmp / f"{stem}.pin.opt.ll", tmp / f"{stem}.pin.o"
-    bins = PIN.parent
+    bins = pin().parent
     total = instructions([*pin_ir_command(src, level, march, includes), "-o", str(ll), str(src)], env)
     text = ll.read_text()
     ll.write_text(re.sub(r'target datalayout = "[^"]*"', f'target datalayout = "{DATALAYOUT}"', text, count=1))
@@ -102,14 +108,14 @@ def main() -> None:
     args = ap.parse_args()
     cc = Path(args.dist) / "llrm-cc"
     posix = ROOT / "runtime/shared/posix"
-    isystem = PIN.parent.parent / "lib/clang/24/include"
+    isystem = pin().parent.parent / "lib/clang/24/include"
     print(f"{'program':<12} {'config':<7} {'ours M':>9} {'pin M':>9} {'ratio':>6} {'ours B':>8} {'pin B':>8}")
     with tempfile.TemporaryDirectory() as tmp:
         for name in args.programs.split(","):
             src = ROOT / "bench" / name / f"{name}.c"
             for config in args.configs.split(","):
                 target, march, level = CONFIGS[config]
-                env = dict(os.environ, LLRM_CC_TARGET=target, LLRM_PIN_CLANG=str(PIN))
+                env = dict(os.environ, LLRM_CC_TARGET=target, LLRM_PIN_CLANG=str(pin()))
                 extra = ["-I", str(posix)]
                 ours_obj = Path(tmp) / f"{name}.{config}.ours.o"
                 ours = instructions(
@@ -119,7 +125,7 @@ def main() -> None:
                 if target == "x86_32-linux":
                     pin_obj = Path(tmp) / f"{name}.{config}.cc1.o"
                     pin = instructions(
-                        [str(PIN), "-cc1", "-triple", "i486-unknown-linux-gnu", "-target-cpu", march, level,
+                        [str(pin()), "-cc1", "-triple", "i486-unknown-linux-gnu", "-target-cpu", march, level,
                          "-fno-builtin", "-internal-isystem", str(isystem), "-I", str(posix), "-I", str(src.parent),
                          "-emit-obj", "-o", str(pin_obj), str(src)], env)
                     _, same_ir = pin_same_ir(src, level, march, ["-I", str(posix), "-I", str(src.parent)], Path(tmp), env)
