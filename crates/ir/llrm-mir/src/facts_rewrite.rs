@@ -327,6 +327,11 @@ mod tests {
             // (`stripAndAccumulateInBoundsConstantOffsets`,
             // `visitGetElementPtr`).
             "inlinecost.rs",
+            // CodeGenPrepare.cpp's `splitLargeGEPOffsets` rebases a GEP on
+            // another; `cgpunmerge.rs` gives the rebased GEP only the flags
+            // `GEPNoWrapFlags::intersectForOffsetAdd` keeps of the two
+            // (`nuw` dropped on a negative offset), never one it lacked.
+            "cgpunmerge.rs",
             // ScalarEvolution.cpp reads them in `createSCEV`
             // and `MatchBinaryOp`
             // (`getNoWrapFlagsFromUB`, `getNoWrapFlagsForGEP`); a pass that
