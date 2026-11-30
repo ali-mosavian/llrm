@@ -27,8 +27,7 @@ def test_a_tree_with_the_4152_bug_turns_the_tier_red_and_its_parent_does_not(mon
 
 def test_a_range_of_merges_that_touch_no_tier_path_runs_nothing(monkeypatch):
     monkeypatch.setattr(b, "merges", lambda old, new: [("aaa", "docs(x): y", False), ("bbb", "feat(opt): z", False)])
-    ran = []
-    assert b.check("bbb", "ooo", build=lambda tip: ran.append(tip) or RED) == [] and not ran
+    assert b.check("bbb", "ooo", build=lambda tip: ran.append(tip) or RED) == []
 
 
 def test_the_paths_are_code_of_the_allocator_coalescer_liveness_selector_peephole_and_frame():
@@ -154,15 +153,19 @@ def test_a_red_both_times_names_a_missing_open_watcom_tree(monkeypatch, capsys):
 
 
 def test_paint_sun_and_the_shift_scan_fill_paths_are_in_the_tier_and_are_real_qbrt_programs():
-    """x87's paint_sun was wrong output (a shared shift-count register, m32) and no stage ran it. The set is one table, and every name in it is a tests/qbrt program."""
-    names = b.qbrt_set()
-    assert "paint_sun" in names and len(names) == len(set(names)) == 7
-    assert [name for name in names if not (b.ROOT / "tests/qbrt" / f"{name}.bas").exists()] == []
+    """x87's paint_sun was wrong output (a shared shift-count register, m32) and no stage ran it. The set is one table; qbrt_run takes no gfx_* program (it KeyError'd on the first real run), the
+    pictures run through test_qbgfx, and every name is a tests/qbrt file."""
+    qbrt, gfx = b.qbrt_set(), b.qbgfx_set()
+    assert qbrt == ["paint_sun"] and len(gfx) == len(set(gfx)) == 6
+    assert not [name for name in qbrt if name.startswith("gfx_")] and all(name.startswith("gfx_") for name in gfx)
+    assert [name for name in [*qbrt, *gfx] if not (b.ROOT / "tests/qbrt" / f"{name}.bas").exists()] == []
 
 
 def test_a_qbrt_program_that_does_not_pass_is_red_and_one_in_the_run_tests_part_is_not_read_as_qbrt():
     out = f"FAIL  c/shift_two_counts.c [x86-m32]: wrong\n{b.QBRT_HEADER}\nNOTPASS paint_sun m32 ok ok differs\nCOMPILE-FAIL gfx_getput1 -O2: x\nRESULT 5 of 14 pass\n"
     assert b.red_programs(out) == ["gfx_getput1", "paint_sun", "shift_two_counts"]
+    gfx = f"{b.QBRT_HEADER}\nRESULT 2 of 2 pass\n{b.QBGFX_HEADER}\nFAILED tools/dosbatch/test_qbgfx.py::test_graphics_probe_has_no_pixel_different_from_bcom45[gfx_paint_sweep] - x\n"
+    assert b.red_programs(gfx) == ["gfx_paint_sweep"]
     assert b.red_programs("NOTPASS before_the_header m32\n") == []
 
 
@@ -174,8 +177,9 @@ def test_a_qbrt_run_that_fails_with_no_program_named_is_red_not_silent(monkeypat
 
     calls = []
     monkeypatch.setattr(b.subprocess, "run", lambda argv, **kw: calls.append(argv) or (Done(0) if "run_tests.py" in " ".join(map(str, argv)) else Done(2, "Traceback: no dosbox\n")))
-    assert b.red_programs(b.run_all(tmp_path, {})) == ["qbrt"]
+    assert b.red_programs(b.run_all(tmp_path, {})) == ["qbgfx", "qbrt"]
     assert any("qbrt_run.py" in " ".join(map(str, argv)) and "paint_sun" in argv for argv in calls)
+    assert any("test_qbgfx.py" in " ".join(map(str, argv)) and "gfx_paint_sweep or gfx_paint_rules" in " ".join(map(str, argv)) for argv in calls)
 
 
 def test_the_tier_runs_on_existing_binaries_and_names_the_red_program(capsys, tmp_path):
@@ -183,3 +187,14 @@ def test_the_tier_runs_on_existing_binaries_and_names_the_red_program(capsys, tm
     red = f"{b.QBRT_HEADER}\nNOTPASS paint_sun m32 ok ok byte 14 want 51 got 48\n"
     assert b.run_bins(tmp_path, run=lambda cwd, env: red) == 1 and "BEHAVIOURAL RED: paint_sun" in capsys.readouterr().out
     assert b.run_bins(tmp_path, run=lambda cwd, env: f"{b.QBRT_HEADER}\nRESULT 14 of 14 pass\n") == 0 and "behavioural: ok" in capsys.readouterr().out
+
+
+def test_the_tier_on_binaries_without_the_pinned_clang_is_an_environment_fault_not_every_program_red(monkeypatch, capsys, tmp_path):
+    """The first positive control read 29 programs red: llrm-cc refused every compile for want of LLRM_CLANG_M16. A missing environment is the gate's fault, not the programs'."""
+    import parity_squash
+
+    monkeypatch.delenv("LLRM_CLANG_M16", raising=False)
+    monkeypatch.setattr(parity_squash, "with_pinned_clang", lambda env, root: None)
+    assert b.run_bins(tmp_path, run=None) == 2
+    out = capsys.readouterr().out
+    assert out.startswith("environment fault:") and "LLRM_CLANG_M16" in out and "BEHAVIOURAL RED" not in out

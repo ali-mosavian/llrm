@@ -1446,7 +1446,7 @@ def pre_merge_behavioural(files: list[str], build=None, run=None) -> list[str]:
     if red:  # one run is no proof: the same code was 0 wrong at 14:44 and 23 wrong at 14:46 (Open Watcom tree missing) and refused #5785
         print(f"behavioural: {len(red)} wrong; running once more on the same tree{red_env_cause()}")
         red = [program for program in behavioural.red_programs((run or _run_behavioural)()) if program in red]
-    print(f"behavioural: {len(behavioural.PROGRAMS) + len(behavioural.qbrt_set())} programs, {len(red)} wrong, {time.time() - started:.0f}s{red_env_cause() if red else ''}")
+    print(f"behavioural: {len(behavioural.PROGRAMS) + len(behavioural.qbrt_set()) + len(behavioural.qbgfx_set())} programs, {len(red)} wrong, {time.time() - started:.0f}s{red_env_cause() if red else ''}")
     return red
 
 
