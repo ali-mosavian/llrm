@@ -1,5 +1,7 @@
-//! A prerequisite a test needs and the machine lacks (a binary, a variable, a fresh build) is an environment fault, never a code failure: one report for every
-//! test, `environment fault: <what is missing>; build it with `<command>``, so a harness reads it apart from a red.
+//! A prerequisite a test needs and the machine lacks (a binary, a variable, a
+//! fresh build) is an environment fault, never a code failure: one report for
+//! every test, `environment fault: <what is missing>; build it with
+//! `<command>``, so a harness reads it apart from a red.
 
 use std::ffi::OsString;
 use std::path::Path;

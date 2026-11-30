@@ -159,7 +159,10 @@ fn a_program_runs_in_each_model() {
             .unwrap();
         let _ = std::fs::remove_file(&exe);
         if String::from_utf8_lossy(&ran.stderr).contains("stale binaries") {
-            env_fault::fail(env_fault::message("the release binaries tools/dosbatch/run_exe.py reads are older than their sources", "cargo build --release --workspace --bins"));
+            env_fault::fail(env_fault::message(
+                "the release binaries tools/dosbatch/run_exe.py reads are older than their sources",
+                "cargo build --release --workspace --bins",
+            ));
         }
         assert_eq!(
             String::from_utf8_lossy(&ran.stdout).trim(),
