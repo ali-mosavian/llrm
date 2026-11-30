@@ -43,6 +43,8 @@ def rows(text: str) -> list[tuple[str, str, list[str]]]:
     for cells in table[2:]:
         row = dict(zip(header, cells))
         found.append((row[header[0]], row.get("owner", "?"), [glob.strip() for glob in row.get("tests", "").split(",") if glob.strip()]))
+    if not found:
+        raise SystemExit("root_reds: the rows file has no rows")
     return found
 
 
@@ -68,6 +70,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--rows", type=Path, default=ROWS)
     parser.add_argument("--diff", type=Path, metavar="PARENT_RUN")
     args = parser.parse_args(argv)
+    if not args.rows.is_file():
+        raise SystemExit(f"root_reds: rows file not found: {args.rows}; set ROOT_REDS_ROWS or pass --rows")
     now = reds(args.run.read_text(errors="replace"))
     lines, code = owners(now, rows(args.rows.read_text()))
     if args.diff:

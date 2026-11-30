@@ -72,3 +72,33 @@ def test_a_rows_file_without_a_tests_column_is_refused(tmp_path):
 def test_a_fail_line_with_a_target_glued_to_the_name_is_named_without_it():
     """`FAIL  nbody_single/nbody_single.nib[x86-m32]: ...` was named with its target and no row could own it (the first real corpus run: 1 of 19 UNOWNED)."""
     assert rr.reds("FAIL  nbody_single/nbody_single.nib[x86-m32]: x\n") == {"run_tests:nbody_single/nbody_single.nib"}
+
+
+def test_a_missing_rows_file_is_an_explicit_error_not_an_empty_table(tmp_path):
+    """An absent rows file read as no rows would call every red UNOWNED, or with no reds, say nothing is wrong."""
+    run = tmp_path / "run.txt"
+    run.write_text("FAIL  c/computed_goto.c [-O2]: x\n")
+    try:
+        rr.main([str(run), "--rows", str(tmp_path / "absent.md")])
+    except SystemExit as stop:
+        assert "rows file not found" in str(stop) and "ROOT_REDS_ROWS" in str(stop)
+    else:
+        raise AssertionError("a missing rows file did not stop the run")
+
+
+def test_a_rows_file_with_no_rows_is_an_error(tmp_path):
+    try:
+        rr.rows("| test | owner | tests |\n|---|---|---|\n")
+    except SystemExit as stop:
+        assert "no rows" in str(stop)
+    else:
+        raise AssertionError("an empty table mapped every red to nothing")
+
+
+def test_a_gone_red_alone_is_printed_and_exits_zero(tmp_path, capsys):
+    run, parent, rows = tmp_path / "run.txt", tmp_path / "parent.txt", tmp_path / "rows.md"
+    run.write_text("FAIL  c/computed_goto.c [-O2]: x\n")
+    parent.write_text("FAIL  c/computed_goto.c [-O2]: x\nFAIL  c/div8_os.c [-O2]: y\n")
+    rows.write_text(ROWS + "| div8 | x86-m16 | w9 | run_tests:c/div8_os.c |\n")
+    assert rr.main([str(run), "--rows", str(rows), "--diff", str(parent)]) == 0
+    assert "GONE run_tests:c/div8_os.c" in capsys.readouterr().out
