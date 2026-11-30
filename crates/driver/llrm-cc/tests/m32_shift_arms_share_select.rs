@@ -24,6 +24,5 @@ fn test_m32_o2_the_shift_arms_are_laid_out_after_the_pins_merge() {
     let sizes = Command::new("size").arg(&object).output().unwrap();
     let text = String::from_utf8_lossy(&sizes.stdout);
     let code: u32 = text.lines().nth(1).and_then(|row| row.split_whitespace().next()).unwrap().parse().unwrap();
-    // Row M32-CFO-REVERT: 391 until the call frame byte verdict is back.
-    assert!(code <= 391, "{code} B of code, 383 expected, 416 before the early tail merge:\n{text}");
+    assert!(code <= 390, "{code} B of code, 383 expected, 416 before the early tail merge:\n{text}");
 }

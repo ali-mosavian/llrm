@@ -8,6 +8,7 @@ extern const u8 QB_HEADER[] __asm__("_QB_HEADER");
 /* Offsets in the header. */
 enum ModuleWord {
     OF_MOD = 2,                       /* the name, 8 characters */
+    OF_STA = sizeof(uword) == 8 ? 16 : 12, /* the statement table, 0 for none */
     OF_DS = sizeof(uword) == 8 ? 24 : 16,  /* the READ/DATA lines */
     OF_DAT = sizeof(uword) == 8 ? 32 : 20, /* the module's data area */
     HEADER_SIZE = sizeof(uword) == 8 ? 80 : 48
@@ -31,12 +32,13 @@ ModuleData *module_data(void)
     return (ModuleData *)module_word(OF_DAT);
 }
 
-void module_name(char *name)
+unsigned module_name(char *name)
 {
     unsigned at;
 
     for (at = 0; at < MODULE_NAME_LENGTH; at++)
         name[at] = (char)QB_HEADER[OF_MOD + at];
+    return module_word(OF_STA);
 }
 
 unsigned module_code_segment(void)
