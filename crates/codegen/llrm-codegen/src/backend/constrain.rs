@@ -341,6 +341,7 @@ pub fn constrained(
                         // (tip: 1 mov a trip in an IFOUT digit loop, pin: 2).
                         // Exit: re-measure Os bytes of the digit loop at every
                         // pin move; closes when pin <= tip.
+                        llrm_support::debug!("livefter", "{} v{value} {register:?}", body.name);
                         let kept = Held { value: fresh, width: held.width, offset: 0 };
                         before.push(_move(&one, kept, Loc::Held(Held { value, width: held.width, offset: 0 })));
                         pins.insert(value, register);
