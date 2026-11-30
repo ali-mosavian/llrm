@@ -11,14 +11,19 @@
 //! that holds them: the instruction selector then sees a narrow   divide, whose
 //! result and remainder are known narrow in turn;
 //!
-//! DEVIATE NRW-1 (owner m68k, exit 2026-12-05): the pin narrows a divide by
-//! LazyValueInfo ranges only (`CorrelatedValuePropagation::narrowUDivOrURem`),
-//! which carry no loop bound, so its `div8_os`-like loops call `__udivsi3` and
-//! `__mulsi3` as ours did. The source is gcc's VRP, which refines the range of
-//! an induction variable by its number of iterations (`adjust_range_with_scev`,
-//! tree-vrp.cc) and expands the divide by the operands' `nonzero_bits`
-//! (`expand_divmod`, expmed.cc). Exit: LVI reads loop bounds, or this is
-//! deleted.
+//! DEVIATE NRW-1 (owner m68k, exit 2026-12-31: LVI reads loop bounds, or this
+//! is deleted): the pin narrows a divide by LazyValueInfo ranges only
+//! (`CorrelatedValuePropagation::narrowUDivOrURem`), which carry no loop bound,
+//! so its `div8_os`-like loops call `__udivsi3` and `__mulsi3` as ours did. The
+//! source is gcc's VRP, which refines the range of an induction variable by its
+//! number of iterations (`adjust_range_with_scev`, tree-vrp.cc) and expands the
+//! divide by the operands' `nonzero_bits` (`expand_divmod`, expmed.cc).
+//! Measured at ef12348a7f against the pin's behaviour (this and NRW-2 off),
+//! 68000, 47 bench programs: four change, all better. Clocks on/off: sieve Os
+//! 160080/179348 (-10.7%), switch Os 6397736/7047104 (-9.2%) and O2
+//! 6429638/6649570 (-3.3%), histo O2 873376/904670 (-3.5%), recpow O2
+//! 8054314/8243126 (-2.3%); bytes 128/138, 250/262, 280/306, 336/334. 68020 has
+//! `divu.l`: no change.
 //!
 //! # Runs
 //! After `remidiom`, in the strength slot ([`crate::pipeline::strength_slot`]),
@@ -112,7 +117,8 @@ impl FunctionPass for NarrowByRange {
 /// A separate entry, not a pipeline pass: the target's own strength reduction
 /// after the pipeline (`lsr_pass`) replaces `zext (trunc iv)` by the counter
 /// itself, as ScalarEvolution proves them equal, so the wrapper is made after
-/// it. DEVIATE NRW-2 (owner m68k, exit 2026-12-05): the pin does not narrow a
+/// it. DEVIATE NRW-2 (owner m68k, exit 2026-12-31: the pin narrows a multiply
+/// by ranges, or this is deleted; numbers at NRW-1): the pin does not narrow a
 /// multiply by ranges; gcc's `expand_mult` does by `nonzero_bits`.
 pub fn multiplies_narrowed(
     context: &mut llrm_mir::context::Context,
