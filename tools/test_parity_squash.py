@@ -1833,7 +1833,7 @@ def test_the_workspace_check_runs_beside_the_scanners_and_a_broken_build_wins():
 
     source = inspect.getsource(ps.merge_batch)
     assert "check_and_scan(" in source and "overlap_verdict()" in source
-    assert "failed_units.clear()" in source[source.find("def build_refused") :][:400]
+    assert "failed_units.clear()" in source[source.find("def build_refused") :][:800]
 
 
 def test_the_overlap_falls_back_to_serial_at_a_high_load_and_after_a_slower_run(tmp_path):

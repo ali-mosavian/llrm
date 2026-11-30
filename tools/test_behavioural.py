@@ -177,7 +177,7 @@ def test_a_qbrt_run_that_fails_with_no_program_named_is_red_not_silent(monkeypat
 
     calls = []
     monkeypatch.setattr(b.subprocess, "run", lambda argv, **kw: calls.append(argv) or (Done(0) if "run_tests.py" in " ".join(map(str, argv)) else Done(2, "Traceback: no dosbox\n")))
-    assert b.red_programs(b.run_all(tmp_path, {})) == ["qbgfx", "qbrt"]
+    assert b.red_programs(b.run_all(tmp_path, {})) == ["native@x86_32-linux", "native@x86_64-linux", "qbgfx", "qbrt"]
     assert any("qbrt_run.py" in " ".join(map(str, argv)) and "paint_sun" in argv for argv in calls)
     assert any("slow_dos" in argv and "[gfx_paint_sweep]" in " ".join(map(str, argv)) for argv in calls)
 
@@ -216,3 +216,34 @@ def test_a_gfx_run_that_skipped_its_probes_is_red_not_ok(monkeypatch, tmp_path):
     assert b.red_programs(b.run_all(tmp_path, {})) == []  # -m slow_dos is passed, so the probes run
     monkeypatch.setattr(b.subprocess, "run", lambda argv, **kw: Done(0, "6 skipped in 1.8s\n") if "test_qbgfx.py" in " ".join(map(str, argv)) else Done(0, "RESULT 2 of 2 pass\n"))
     assert b.red_programs(b.run_all(tmp_path, {})) == ["qbgfx"]
+
+
+def test_a_native_cell_that_is_wrong_names_the_program_and_target_and_a_compile_fail_is_not_red():
+    """The same tests/run/c programs as processes on the host: a shared shift-count register is allocator output on every x86 target, so a wrong host run is red without a DOS screen."""
+    out = f"{b.NATIVE_HEADER}\nNATIVE-TARGET x86_64-linux\n('-O1', 'ok') 12\nCOMPILE-FAIL -O1 sysv_abi.c\nNATIVE-TARGET x86_32-linux\nWRONG        -O2 shift_two_counts.c\nTIMEOUT      -O1 call_keeps.c\nFAILED-NATIVE x86_64-linux\n"
+    assert b.red_programs(out) == ["call_keeps@x86_32-linux", "native@x86_64-linux", "shift_two_counts@x86_32-linux"]
+
+
+def test_the_native_run_names_the_programs_that_are_c_and_asks_each_host_target(monkeypatch, tmp_path):
+    (tmp_path / "tests/run/c").mkdir(parents=True)
+    (tmp_path / "tests/run/c/call_keeps.c").write_text("")
+    calls = []
+
+    class Done:
+        returncode, stdout, stderr = 0, "", ""
+
+    monkeypatch.setattr(b.subprocess, "run", lambda argv, **kw: calls.append(argv) or Done())
+    text = b.run_native(tmp_path, {"LLRM_BIN": "/bins"})
+    targets = [argv[argv.index("--target") + 1] for argv in calls]
+    assert targets == b.native_targets() == ["x86_64-linux", "x86_32-linux"] and all(argv[argv.index("--only") + 1] == "call_keeps" for argv in calls)
+    assert text.count("NATIVE-TARGET") == 2
+
+
+def test_the_build_command_names_no_home_directory_and_runs_cargo_directly_without_a_slot_tool(monkeypatch):
+    """The build slot was found at a fixed home-directory path in a tracked tool: LLRM_BUILDSLOT, then PATH, then cargo directly."""
+    monkeypatch.delenv("LLRM_BUILDSLOT", raising=False)
+    monkeypatch.setenv("PATH", "/nonexistent")
+    assert b.build_command() == ["nice", "-n", "10", "cargo", "build", "--release", "-q", "--bins"]
+    monkeypatch.setenv("LLRM_BUILDSLOT", "/opt/slot")
+    assert b.build_command()[3:5] == ["/opt/slot", "cargo"]
+    assert ".local/bin/buildslot" not in Path(b.__file__).read_text()

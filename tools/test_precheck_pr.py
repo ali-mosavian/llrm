@@ -267,6 +267,31 @@ def test_a_title_over_65_chars_fails_before_the_vouch_not_in_the_gate():
     assert len(pc.title_failures("fix(x): " + "y" * 58)) == 1
 
 
+# Gate step 3: an allocator change met paint_sun only in the runner's batch, after the vouch.
+BACKEND_DIFF = ["crates/codegen/llrm-codegen/src/backend/coalesce.rs", "docs/x.md"]
+
+
+def test_a_diff_the_tier_does_not_touch_builds_and_runs_nothing(tmp_path):
+    def never(*args):
+        raise AssertionError("a docs or test diff must not build the release bins")
+
+    assert pc.behavioural_failures(tmp_path, ["docs/x.md", "crates/codegen/llrm-codegen/src/backend/coalesce_tests.rs", "tools/parity_squash.py"], build=never) == []
+
+
+def test_a_backend_diff_with_a_red_qb_program_is_refused_before_the_vouch(tmp_path):
+    """paint_sun (a shared shift-count register) was wrong output and the precheck passed: now its NOTPASS line names it."""
+    out = "== qbrt programs ==\nNOTPASS paint_sun x86-m32 byte 6\n== qbgfx probes ==\n== native programs ==\n"
+    why = pc.behavioural_failures(tmp_path, BACKEND_DIFF, build=lambda root, target: tmp_path, run=lambda cwd, env: out)
+    assert why and "BEHAVIOURAL RED: paint_sun" in why[0]
+
+
+def test_a_backend_diff_whose_tier_is_green_passes(tmp_path):
+    assert pc.behavioural_failures(tmp_path, BACKEND_DIFF, build=lambda root, target: tmp_path, run=lambda cwd, env: "ok\n") == []
+
+
+def test_a_release_build_that_fails_refuses_rather_than_passing_unchecked(tmp_path):
+    why = pc.behavioural_failures(tmp_path, BACKEND_DIFF, build=lambda root, target: "FAIL  build: boom")
+    assert why and "release build failed" in why[0]
 def test_the_title_message_names_the_vouch_limit_and_the_runner_max_not_a_suffix():
     """The first wording blamed the squash's ' (#NNNNN)'; the runner checks len(title) against 72 and warns from 60."""
     (said,) = pc.title_failures("fix(x): " + "y" * 58)
