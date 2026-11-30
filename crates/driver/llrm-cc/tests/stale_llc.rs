@@ -85,6 +85,62 @@ fn an_llc_at_head_passes_with_its_dirty_and_incremental_marks() {
     fs::remove_dir_all(dir).ok();
 }
 
+/// llrm-cc runs a target's backend from the driver's own directory, whatever
+/// `LLRM_LLC` says: a stale `llrm-m68k-llc` beside the driver passed with a
+/// fresh `LLRM_LLC` (wasm-3 reported it; the six reds of 2026-11-30).
+#[test]
+fn a_stale_backend_beside_the_driver_is_a_fault_with_a_fresh_llrm_llc() {
+    let _serial = serial();
+    let Some(own) = own() else { return };
+    let fresh = backends("drv_fresh", own, &["llrm-llc"]);
+    let driver_dir = backends("drv_old", OLD, &["llrm-m68k-llc", "llrm-llc"]);
+    let driver = driver_dir.join("llrm-cc-bin");
+    assert_eq!(stamp::require_beside(&fresh.join("llrm-llc"), own), Ok(()), "premise: LLRM_LLC is fresh");
+    let report = stamp::require_driver_backends(&driver, own).unwrap_err();
+    assert!(report.starts_with("environment fault:"), "{report}");
+    assert!(report.contains("llrm-m68k-llc") && report.contains(OLD), "{report}");
+    fs::remove_dir_all(fresh).ok();
+    fs::remove_dir_all(driver_dir).ok();
+}
+
+/// The driver's own `llrm-llc` is not run when `LLRM_LLC` is set.
+#[test]
+fn the_default_llc_beside_the_driver_is_not_compared() {
+    let _serial = serial();
+    let Some(own) = own() else { return };
+    let driver_dir = backends("drv_default", OLD, &["llrm-llc"]);
+    assert_eq!(stamp::require_driver_backends(&driver_dir.join("llrm-cc-bin"), own), Ok(()));
+    fs::remove_dir_all(driver_dir).ok();
+}
+
+/// The helper a test runs the llc through, with a stale backend beside the
+/// driver and a fresh `LLRM_LLC`. Run by the next test, in a child.
+#[test]
+#[ignore = "run by a_stale_backend_beside_the_driver_stops_the_test_that_resolves_it"]
+fn resolves_the_llc_beside_a_stale_driver() {
+    let dir = std::env::var_os("STALE_DRIVER_DIR").map(PathBuf::from).unwrap();
+    let _ = target_dir::resolve(&root(), &dir.join("llrm-cc-bin"));
+}
+
+#[test]
+fn a_stale_backend_beside_the_driver_stops_the_test_that_resolves_it() {
+    let _serial = serial();
+    let Some(own) = own() else { return };
+    let fresh = backends("drv2_fresh", own, &["llrm-llc"]);
+    let driver_dir = backends("drv2_old", OLD, &["llrm-m68k-llc"]);
+    let ran = Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact", "resolves_the_llc_beside_a_stale_driver", "--nocapture"])
+        .env("LLRM_LLC", fresh.join("llrm-llc"))
+        .env("STALE_DRIVER_DIR", &driver_dir)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert!(!ran.status.success(), "a stale backend beside the driver passed: {said}");
+    assert!(said.contains("llrm-m68k-llc") && said.contains(OLD), "{said}");
+    fs::remove_dir_all(fresh).ok();
+    fs::remove_dir_all(driver_dir).ok();
+}
+
 /// The helper a test runs the llc through, under a stale `LLRM_LLC`: it must
 /// stop, not hand the stale binary on. Run by the next test, in a child.
 #[test]
