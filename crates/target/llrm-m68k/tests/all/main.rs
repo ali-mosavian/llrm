@@ -326,6 +326,7 @@ mod slot_register;
 mod soft_compare_classes;
 mod soft_uitofp_nonneg;
 mod softfloat;
+mod softfloat_helpers;
 mod softfloat_run;
 mod spill_fold;
 mod spill_hoist;
