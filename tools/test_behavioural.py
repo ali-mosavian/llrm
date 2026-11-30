@@ -179,7 +179,7 @@ def test_a_qbrt_run_that_fails_with_no_program_named_is_red_not_silent(monkeypat
     monkeypatch.setattr(b.subprocess, "run", lambda argv, **kw: calls.append(argv) or (Done(0) if "run_tests.py" in " ".join(map(str, argv)) else Done(2, "Traceback: no dosbox\n")))
     assert b.red_programs(b.run_all(tmp_path, {})) == ["qbgfx", "qbrt"]
     assert any("qbrt_run.py" in " ".join(map(str, argv)) and "paint_sun" in argv for argv in calls)
-    assert any("test_qbgfx.py" in " ".join(map(str, argv)) and "gfx_paint_sweep or gfx_paint_rules" in " ".join(map(str, argv)) for argv in calls)
+    assert any("slow_dos" in argv and "[gfx_paint_sweep]" in " ".join(map(str, argv)) for argv in calls)
 
 
 def test_the_tier_runs_on_existing_binaries_and_names_the_red_program(capsys, tmp_path):
@@ -198,3 +198,21 @@ def test_the_tier_on_binaries_without_the_pinned_clang_is_an_environment_fault_n
     assert b.run_bins(tmp_path, run=None) == 2
     out = capsys.readouterr().out
     assert out.startswith("environment fault:") and "LLRM_CLANG_M16" in out and "BEHAVIOURAL RED" not in out
+
+
+def test_a_gfx_run_that_skipped_its_probes_is_red_not_ok(monkeypatch, tmp_path):
+    """The first positive control printed `behavioural: ok` while all 7 probes were SKIPPED (they need -m slow_dos): a skip is not a pass."""
+    class Done:
+        def __init__(self, code, out=""):
+            self.returncode, self.stdout, self.stderr = code, out, ""
+
+    def fake(argv, **kw):
+        text = " ".join(map(str, argv))
+        if "test_qbgfx.py" in text:
+            return Done(0, "ssssss\n6 skipped in 1.8s\n" if "slow_dos" not in text else "6 passed in 90s\n")
+        return Done(0, "RESULT 2 of 2 pass\n")
+
+    monkeypatch.setattr(b.subprocess, "run", fake)
+    assert b.red_programs(b.run_all(tmp_path, {})) == []  # -m slow_dos is passed, so the probes run
+    monkeypatch.setattr(b.subprocess, "run", lambda argv, **kw: Done(0, "6 skipped in 1.8s\n") if "test_qbgfx.py" in " ".join(map(str, argv)) else Done(0, "RESULT 2 of 2 pass\n"))
+    assert b.red_programs(b.run_all(tmp_path, {})) == ["qbgfx"]
