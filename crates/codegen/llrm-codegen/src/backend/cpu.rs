@@ -499,9 +499,8 @@ impl Profile {
         _listed(&self._costs, operation).ok_or_else(|| format!("{} has no cost for {operation}", self.name))
     }
 
-    /// Whether a compare read from the status word is `test ah, mask` rather
-    /// than `sahf` (the DAG path's DEVIATE X87-STATUS; the LIR pass that used it,
-    /// X87-FCMP-AH, was dropped 2026-11-30): where the table prices `sahf` above
+    /// DEVIATE X87-FCMP-AH: whether a compare read from the status word is
+    /// `test ah, mask` rather than `sahf`: where the table prices `sahf` above
     /// a register-immediate operation, code is not tuned for size, and the
     /// clock saved pays for the two bytes the test adds at the target's
     /// speed rate (m16's 500 milli-clocks a byte makes it a tie, which

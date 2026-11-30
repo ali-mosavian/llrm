@@ -141,7 +141,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         call_frames_in_bytes: true,
         pops_arguments_cold_only_at_size: true,
         pushes_pad_at_size: true,
-        // The gate of DEVIATE X87-STATUS at -O1 (DAG path): `sahf`,
+        // DEVIATE X87-FCMP-AH at -O1 (owner x87-c, exit 2026-11-24): `sahf`,
         // not `test ah`, where bytes are held: x_ld_cmp3 O1 184 -> 180 B. m16
         // O1 keeps the test until its counted cells are judged.
         keeps_sahf_where_bytes_are_held: true,

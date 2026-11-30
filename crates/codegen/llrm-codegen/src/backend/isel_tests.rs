@@ -1893,7 +1893,7 @@ define i1 @uge(double %a, double %b) addrspace(1) {
             .filter(|line| !prologue.contains(&line.as_str()) && !line.ends_with(':') && !compares(line))
             .collect::<Vec<_>>()
     };
-    // The DAG path's DEVIATE X87-STATUS: the status word's carry bit is `test ah, 1` only
+    // DEVIATE X87-FCMP-AH: the status word's carry bit is `test ah, 1` only
     // where the clock it saves pays for its two bytes at the speed rate;
     // m16's 500 milliclocks a byte make it a tie, which keeps `sahf` (#9259).
     let (ult, uge) = (answered("ult"), answered("uge"));
