@@ -48,10 +48,13 @@
 //! critical path there, which grew x86_64 -Os code (div8_os +7 B) through the
 //! allocator's luck with the new order. A module with a chain so left is
 //! assembled again, taking only the functions that can change, with the rule
-//! lifted, and the smaller kept (`driver::trial`). Exit: the pin's allocator
-//! order that gives c044's 287/293 B on div8_os and call_keeps is translated
-//! (row COMBINER-MC-OS-RA), and the first compile then takes the pin's
-//! reassociation at -Os.
+//! lifted, and the smaller kept (`driver::trial`). Measured: -26 B on the
+//! 230-EXE gate, -5 B on the QB worse-sum; compile cost +0.50% over the QB
+//! modules at m64 -Os, +0.80% on comp.c (bar +1.0%,
+//! `test_combiner_trial_cost`). Exit: re-measure at every pin move and on
+//! 2026-12-31; closes when the pin's combiner is within 0 B on the 230-EXE
+//! gate, or the aggregate cost passes +1.0%. The pin's allocator order (row
+//! COMBINER-MC-OS-RA) would replace it.
 //!
 //! DEVIATE MC1 (owner w3, exit 2026-12-12): the trace is the
 //! block alone. `MachineTraceMetrics`
@@ -491,6 +494,12 @@ pub fn left_at_size() -> bool {
     LEFT.with(|left| left.replace(false))
 }
 
+/// Whether COMBINER-OS-TRIAL is off (`LLRM_NO_COMBINER_TRIAL=1`): -Os leaves
+/// every chain, and the combiner does not look at what it left.
+pub fn trial_off() -> bool {
+    llrm_support::env_flag!("LLRM_NO_COMBINER_TRIAL")
+}
+
 /// Note that a function was left a chain: the module's own, once its functions
 /// are made.
 pub fn note_left() {
@@ -558,6 +567,9 @@ pub fn combined(
         return body;
     }
     let left_alone = cpu.size && !taken_at_size(REASSOC_INSERTS, REASSOC_DELETES) && !REBUILD.with(Cell::get);
+    if left_alone && trial_off() {
+        return body;
+    }
     let mut facts = Facts::of(&body, cpu);
     let mut next = body.next_value();
     let mut like: Vec<(u32, u32)> = Vec::new();

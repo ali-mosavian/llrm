@@ -10,12 +10,13 @@ mod target_dir;
 use std::path::Path;
 use std::process::Command;
 
-/// The `.text` bytes of `tests/run/c/<program>.c` at -Os for `target`, as
-/// `objdump -h` lists them.
-fn text_bytes(
+/// The object of `tests/run/c/<program>.c` at -Os for `target`, made with `env`
+/// set.
+fn object(
     target: &str,
     program: &str,
-) -> u64 {
+    env: &[(&str, &str)],
+) -> std::path::PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("os-combiner-trial-{target}-{program}-{}", std::process::id()));
@@ -25,12 +26,23 @@ fn text_bytes(
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", target)
         .env("LLRM_LLC", target_dir::llc(&root))
+        .envs(env.iter().copied())
         .args(["-Os", "-w", "-c", "-o"])
         .arg(&object)
         .arg(root.join("tests/run/c").join(format!("{program}.c")))
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    object
+}
+
+/// The `.text` bytes of `tests/run/c/<program>.c` at -Os for `target`, as
+/// `objdump -h` lists them.
+fn text_bytes(
+    target: &str,
+    program: &str,
+) -> u64 {
+    let object = object(target, program, &[]);
     let heads = Command::new("objdump").arg("-h").arg(&object).output().unwrap();
     let heads = String::from_utf8_lossy(&heads.stdout).into_owned();
     let line = heads.lines().find(|line| line.split_whitespace().nth(1) == Some(".text")).expect("a .text section");
@@ -47,4 +59,20 @@ fn a_chain_the_size_rule_left_is_rebuilt_where_the_object_is_smaller_on_x86_32()
 fn a_chain_the_size_rule_left_is_rebuilt_where_the_object_is_smaller_on_x86_64() {
     let bytes = text_bytes("x86_64-linux", "int64_division");
     assert!(bytes <= 255, "int64_division -Os x86-64 .text is {bytes} B: the rebuilt chain gives 255");
+}
+
+/// The second assembly takes the functions the lifted rule cannot change from
+/// the first (COMBINER-OS-TRIAL costs +0.5% of a QB build, not +4.3%): the
+/// object is the one made with every function made again, byte for byte.
+#[test]
+fn the_functions_taken_from_the_first_assembly_give_the_bytes_of_making_every_one_again() {
+    for target in ["x86_32-linux", "x86_64-linux"] {
+        for program in
+            ["wide_shift_by_one", "int64_division", "call_keeps", "div8_os", "known_loads_walks", "int64_divmod_edges"]
+        {
+            let reused = std::fs::read(object(target, program, &[])).unwrap();
+            let again = std::fs::read(object(target, program, &[("LLRM_NO_COMBINER_REUSE", "1")])).unwrap();
+            assert!(reused == again, "{program} {target}: {} B reused, {} B made again", reused.len(), again.len());
+        }
+    }
 }

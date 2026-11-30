@@ -247,6 +247,11 @@ pub fn reusing<T>(
 /// The function `name` as the memo has it, where it stands: no chain was left
 /// in it and no callee's facts changed.
 fn remembered(name: &str) -> Option<Machined> {
+    // `LLRM_NO_COMBINER_REUSE=1`: every function made again, what the reuse
+    // must give the same bytes as.
+    if llrm_support::env_flag!("LLRM_NO_COMBINER_REUSE") {
+        return None;
+    }
     PHASE.with(|phase| match &*phase.borrow() {
         Phase::Reusing(memo, changed) => {
             let (made, chain, _) = memo.functions.get(name)?;

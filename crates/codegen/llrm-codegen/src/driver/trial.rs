@@ -529,7 +529,7 @@ fn combiner_pays(
 /// Whether the module is assembled with and without COMBINER-OS-TRIAL: a size
 /// build.
 fn combiner_trial(options: &Options) -> bool {
-    options.cpu().is_ok_and(|cpu| cpu.size) && !llrm_support::env_flag!("LLRM_NO_COMBINER_TRIAL")
+    options.cpu().is_ok_and(|cpu| cpu.size) && !combiner::trial_off()
 }
 
 /// Whether the module is assembled with and without IPRA-OS-TRIAL: a size
