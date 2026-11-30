@@ -126,6 +126,26 @@ def test_the_runners_test_stage_calls_the_deviate_stage():
     assert "pre_merge_deviate" in called and "deviate" in names
 
 
+def test_an_exit_that_passed_a_week_ago_or_less_warns_the_owner_and_does_not_refuse():
+    """Exit 11-30 reached 21 owners' comments at once: a stale date in someone else's comment must not stop every landing overnight. 7 days of grace, then a refusal."""
+    found = {"GRACE-1": deviate.Deviation("GRACE-1", "x.rs:1", "m68k", "2026-11-30")}
+    for today, refused, warned in ((datetime.date(2026, 11, 30), 0, 0), (datetime.date(2026, 12, 1), 0, 1), (datetime.date(2026, 12, 7), 0, 1), (datetime.date(2026, 12, 8), 1, 0)):
+        new, stale = deviate.check(found, today, OWNERS, set(), set())
+        assert (len(new), len(deviate.warnings(found, today, OWNERS))) == (refused, warned), today
+        assert stale == []
+
+
+def test_a_baselined_id_inside_the_grace_is_not_reported_clean():
+    """Its exit passed 2 days ago: it warns, so it must stay in the baseline until it is converted or re-dated."""
+    found = {"GRACE-2": deviate.Deviation("GRACE-2", "x.rs:1", "m68k", "2026-11-30")}
+    assert deviate.check(found, datetime.date(2026, 12, 2), OWNERS, set(), {"GRACE-2"}) == ([], [])
+
+
+def test_the_warning_names_the_owner_the_id_and_the_days_since_the_exit():
+    found = {"GRACE-3": deviate.Deviation("GRACE-3", "crates/a.rs:9", "m68k", "2026-11-30")}
+    assert deviate.warnings(found, datetime.date(2026, 12, 3), OWNERS) == ["GRACE-3 | crates/a.rs:9 | owner m68k: exit 2026-11-30 passed 3 days ago; refused from 2026-12-08"]
+
+
 def test_a_clean_id_whose_exit_has_not_come_may_wait_in_the_baseline_and_leaves_once_renewed():
     """The 34 exits of the week: baselined once with `ID @exit`, so the scan neither refuses them on the day nor calls them clean before it. After the exit passes, a renewed (clean) id must leave."""
     found = {"WEEK-1": deviate.Deviation("WEEK-1", "x.rs:1", "m68k", "2026-12-20")}
