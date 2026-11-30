@@ -32,7 +32,7 @@ fn folded(between: Vec<Inst>) -> Option<usize> {
     insts.push(Inst::new(Kind::Op("ADJCALLSTACKUP"), vec![Operand::Imm(4), Operand::Imm(0)]));
     let refs: Vec<&Inst> = insts.iter().collect();
     let blocks = vec![0; insts.len()];
-    plan(&refs, &blocks, &Assignment::default(), Cpu::M68000, Price::Rate, true, true, |area| {
+    plan(&refs, &blocks, &[], &Assignment::default(), Cpu::M68000, Price::Rate, true, true, |area| {
         Ok(if area > 0 { (4, 8) } else { (0, 0) })
     })
     .expect("plans")
@@ -96,7 +96,7 @@ fn pea_with(after: Inst) -> Option<llrm_m68k::callpush::Address> {
     ];
     let refs: Vec<&Inst> = insts.iter().collect();
     let blocks = vec![0; insts.len()];
-    plan(&refs, &blocks, &Assignment::default(), Cpu::M68000, Price::Rate, true, true, |area| {
+    plan(&refs, &blocks, &[], &Assignment::default(), Cpu::M68000, Price::Rate, true, true, |area| {
         Ok(if area > 0 { (4, 8) } else { (0, 0) })
     })
     .expect("plans")

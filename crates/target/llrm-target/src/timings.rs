@@ -108,7 +108,7 @@ pub struct CpuTable {
     /// lifted). Off: the guards stand.
     pub tail_merge_pin_faithful: bool,
     /// Runs of equal literal stores outside loops share a register where bytes
-    /// are strict (DEVIATE ISS1, owner x86-m32, exit 2026-11-30); -Os
+    /// are strict (DEVIATE ISS1, owner x86-m32, exit 2026-12-21); -Os
     /// always. Off: the pin's `MOV32mi`s.
     pub share_literal_stores: bool,
     /// The same at -O1 to -O3, where the bytes outweigh the clock of loading
