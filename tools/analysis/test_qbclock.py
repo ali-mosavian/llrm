@@ -4,7 +4,6 @@ and a module llrm-cc refused was compiled by gcc, so 'ours' read as gcc's code. 
 import os
 import shutil
 import subprocess
-import sys
 
 HERE = os.path.dirname(__file__)
 QBCC = os.path.join(HERE, "qbcc")
@@ -106,33 +105,3 @@ def test_the_guest_instruction_count_is_one_per_translation_block(tmp_path):
     env = dict(os.environ, PATH=f"{tmp_path}:" + os.environ["PATH"])
     out = subprocess.run(["python3", os.path.join(HERE, "qbclock.py"), "count", "exe", "prog.bas"], env=env, capture_output=True, text=True)
     assert out.stdout.strip() == "3", out
-
-
-QBCLOCK = os.path.join(HERE, "qbclock.py")
-
-
-def built_tree(tmp_path, build):
-    """A product of two modules; BUILD lists the ones whose objects exist."""
-    tree = tmp_path / "tree"
-    (tree / "build/hostperf").mkdir(parents=True)
-    (tree / "Makefile").write_text(
-        "build/hostperf/basic: build/hostperf/a.o build/hostperf/b.o\n\tcc -o $@ $^\n"
-        "build/hostperf/%.o: %.c\n\tcc -O2 -c $< -o $@\n"
-    )
-    for name in ("a", "b"):
-        (tree / f"{name}.c").write_text(f"int {name}(int x) {{ return x * 3; }}\n")
-    for name in build:
-        subprocess.run([REAL_GCC, "-c", f"{name}.c", "-o", f"build/hostperf/{name}.o"], cwd=tree, check=True)
-    return tree
-
-
-def test_text_refuses_a_partial_build(tmp_path):
-    """A per-module table over the objects found would read a build missing modules as a smaller one."""
-    got = subprocess.run([sys.executable, QBCLOCK, "text", str(built_tree(tmp_path, ["a"]))], capture_output=True, text=True)
-    assert got.returncode != 0 and "1 of 2 modules not built" in got.stderr
-
-
-def test_text_counts_every_module_of_the_build(tmp_path):
-    got = subprocess.run([sys.executable, QBCLOCK, "text", str(built_tree(tmp_path, ["a", "b"]))], capture_output=True, text=True)
-    assert got.returncode == 0, got.stderr
-    assert "over 2 modules" in got.stdout and int(got.stdout.split()[-4]) > 0

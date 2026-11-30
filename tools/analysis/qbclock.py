@@ -3,7 +3,6 @@
 
   qbclock.py build ARCH LEVEL VARIANT DIST SRC OUT   copy SRC to OUT and make build/hostperf/basic (VARIANT ours|gcc|clang; ARCH m32|m64|arm64)
   qbclock.py bench OUT_PREFIX...                      perf stat each OUT_PREFIX-{ours,gcc,clang}/build/hostperf/basic over tools/bench/*.bas
-  qbclock.py text OUT                                 code bytes of every module OUT's build compiled (the set from `make -n -B`); a missing object fails
   qbclock.py count EXE PROG                           guest instructions of an arm64 EXE on PROG (qemu-aarch64, one instruction per block)
   qbclock.py cc ARGS...                               the make's HOST_CC (env QBV, QBA, QBDIST, PIN_BIN)
 
@@ -20,7 +19,6 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-import qbmodules  # noqa: E402
 import qbrow  # noqa: E402
 import stamp  # noqa: E402
 from external_flags import flags as external_flags  # noqa: E402
@@ -178,21 +176,6 @@ def bench(prefixes):
     return 0
 
 
-def text(out):
-    """One line per module (object path, code bytes) and the total; every object the build's compile lines name must exist, so a partial build cannot read as a smaller one."""
-    objects = [tokens[tokens.index("-o") + 1] for tokens in qbmodules.compiles(out, BUILD_TARGET) if "-o" in tokens]
-    missing = [one for one in objects if not os.path.exists(os.path.join(out, one))]
-    if not objects or missing:
-        sys.exit(f"qbclock text: {len(missing)} of {len(objects)} modules not built in {out}: {missing[:5]}")
-    total = 0
-    for one in objects:
-        size = qbmodules.executable(os.path.join(out, one))
-        total += size
-        print(one, size)
-    print(f"total {total} over {len(objects)} modules")
-    return 0
-
-
 if __name__ == "__main__":
     command, rest = sys.argv[1], sys.argv[2:]
-    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*rest), "bench": lambda: bench(rest), "count": lambda: print(count(*rest)) or 0, "text": lambda: text(*rest)}[command]())
+    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*rest), "bench": lambda: bench(rest), "count": lambda: print(count(*rest)) or 0}[command]())
