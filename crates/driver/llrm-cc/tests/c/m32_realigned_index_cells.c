@@ -3,7 +3,7 @@ __attribute__((noinline)) void report(long v) { got[n++] = v; }
 __attribute__((noinline)) long twice(long v) { return v * 2; }
 __attribute__((noinline)) long run(long a, long b, long c)
 {
-    long m[8] __attribute__((aligned(16)));
+    long m[8] __attribute__((aligned(32)));
     long x = twice(a), y = twice(b), z = twice(c);
     for (int j = 0; j < 8; ++j) m[j] = j * x;
     for (int j = 0; j < 8; ++j) report(m[j]);
