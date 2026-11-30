@@ -163,6 +163,13 @@ def test_the_baseline_file_reads_an_exit_mark_after_the_id(tmp_path, monkeypatch
     assert deviate.baseline() == {"OLD-1", "WEEK-1"} and deviate.baseline_marks() == {"WEEK-1": "2026-12-01"}
 
 
+def test_a_shared_x86_site_is_owned_by_the_x86_role_not_a_session():
+    """12 sites in llrm-x86, llrm-x86-backend and llrm-x86-dagisel named sessions (llrm-target-x86-m64-b, x87-b, x87-cordic-2): each was a problem with no registry owner to move to."""
+    assert "x86" in deviate.owners()
+    shared = [d for d in deviate.declarations().values() if d.where.startswith(("crates/target/llrm-x86/", "crates/target/llrm-x86-backend/", "crates/target/llrm-x86-dagisel/"))]
+    assert [d.id for d in shared if d.owner.startswith(("llrm-target", "x87-"))] == []
+
+
 def test_a_baselined_id_is_told_to_convert_not_that_it_will_be_refused():
     """The grace WARN said `refused from <date>` for all 274 expired ids, which are baselined and never refused: owners read a refusal that could not come."""
     found = {"GRACE-4": deviate.Deviation("GRACE-4", "crates/a.rs:9", "m68k", "2026-11-30")}

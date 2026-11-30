@@ -1,5 +1,6 @@
 # Who may own a DEVIATE: a target or a role, never a session (sessions come and go; a name here outlives them).
 # One name per line. A DEVIATE comment names one of these as its owner; tools/deviate.py checks it. Add a line when a new target or role exists.
+x86
 x86-m16
 x86-m32
 x86-m64
