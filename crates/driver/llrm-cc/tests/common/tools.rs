@@ -6,7 +6,7 @@
 #![allow(dead_code, reason = "each test file includes this module; not all of them run every tool")]
 
 #[path = "env_fault.rs"]
-mod env_fault;
+pub mod env_fault;
 #[path = "target_dir.rs"]
 mod target_dir;
 
@@ -108,7 +108,8 @@ pub fn missing(
     fault(&format!("{what} is missing"), how);
 }
 
-/// An environment fault: what is wrong with the machine, and how to mend it.
+/// An environment fault, reporting what is wrong with the machine and how to
+/// mend it.
 pub fn fault(
     what: &str,
     how: &str,

@@ -65,7 +65,7 @@ fn a_required_tool_missing_is_an_environment_fault_off_a_gate_too() {
     let out = String::from_utf8_lossy(&run.stdout);
     assert!(!run.status.success(), "passed with the tool missing:\n{out}");
     assert!(
-        out.contains("environment fault: LLRM_TOOL_NO_HOST_HAS is missing"),
+        out.contains(&format!("{} LLRM_TOOL_NO_HOST_HAS is missing", tools::env_fault::PREFIX)),
         "the failure names the tool as the machine's fault:\n{out}"
     );
 }
@@ -92,7 +92,7 @@ fn a_tool_on_neither_the_variable_nor_the_path_is_a_fault_naming_both() {
     let out = String::from_utf8_lossy(&run.stdout);
     assert!(!run.status.success(), "passed with no clang:\n{out}");
     assert!(
-        out.contains("environment fault: LLRM_PIN_CLANG is missing")
+        out.contains(&format!("{} LLRM_PIN_CLANG is missing", tools::env_fault::PREFIX))
             && out.contains("put llrm-pin-clang on PATH or set LLRM_PIN_CLANG"),
         "{out}"
     );
