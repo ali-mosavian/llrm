@@ -556,6 +556,14 @@ pub fn x86_uncheap_move_immediate_at_size(
     matches!(bytes, 2 | 4) && matches!(value, 1 | -1)
 }
 
+/// Where `FixedCopies` runs (`Target::fixed_copies_at`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FixedCopiesAt {
+    BeforeTwoAddress,
+    AfterCoalescer,
+    AfterScheduler,
+}
+
 pub trait Target {
     /// The target's name, for messages.
     fn name(&self) -> &'static str;
@@ -689,8 +697,8 @@ pub trait Target {
         false
     }
 
-    /// The copies that put each fixed-register operand in its register
-    /// (`FixedCopies`) are made after the register coalescer, not before it.
+    /// Where the copies that put each fixed-register operand in its register
+    /// (`FixedCopies`) are made: after the register coalescer, not before it.
     /// DEVIATE FC-AFTER-COALESCE x87 2026-12-31: the pin selects them before
     /// `RegisterCoalescer`, and a coalescer that sees them changed QuickrBasic
     /// at -Os against the tip's order (qb-canonical, 126 objects: m32 +54 B,
@@ -698,16 +706,15 @@ pub trait Target {
     /// -48 B, m64 +39 B, m16 net -232 B). Exit: closes when the early order is
     /// at most the late one on QB m32 and m64 Os and the m16 gate; re-measure
     /// at every coalescer change.
-    fn fixed_copies_after_coalescer(&self) -> bool {
-        false
-    }
-
-    /// The entry copies a function's register parameters last first, as the
-    /// pin's selection does on x86-64 (161 of 176 QB-runtime entries with two
-    /// or more; checked against the pin's MIR). The m16 convention is ours: the
-    /// pin has no register parameters there to compare.
-    fn entry_copies_last_first(&self) -> bool {
-        false
+    ///
+    /// DEVIATE FC-AFTER-SCHEDULER x87 2026-12-31: x86-64 makes them after the
+    /// scheduler too, as the tip did inside the allocator. After the
+    /// coalescer QB m64 Os grew +37 B against the tip (+140 B with the pin's
+    /// reversed parameter order: one `voice` of synth.c +178 B), the
+    /// allocator's ties falling the other way. Exit: closes when
+    /// `AfterCoalescer` is at most the tip on QB m64 Os.
+    fn fixed_copies_at(&self) -> FixedCopiesAt {
+        FixedCopiesAt::BeforeTwoAddress
     }
 
     /// MachineCSE keeps a compare whose difference nothing reads apart from the

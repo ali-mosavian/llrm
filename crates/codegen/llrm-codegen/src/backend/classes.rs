@@ -89,10 +89,8 @@ pub struct RegisterClasses {
     pub leaf_fold_at_size: bool,
     /// `Target::splits_params_for_shrink_wrap`.
     pub splits_params_for_shrink_wrap: bool,
-    /// `Target::fixed_copies_after_coalescer`.
-    pub fixed_copies_after_coalescer: bool,
-    /// `Target::entry_copies_last_first`.
-    pub entry_copies_last_first: bool,
+    /// `Target::fixed_copies_at`.
+    pub fixed_copies_at: llrm_target::FixedCopiesAt,
     /// `Target::cse_keeps_compare_with_live_minuend`.
     pub cse_keeps_compare_with_live_minuend: bool,
     /// `Target::cheap_move_immediate`.
@@ -204,8 +202,7 @@ impl RegisterClasses {
             pressure: arch.pressure(),
             leaf_fold_at_size: arch.leaf_fold_at_size(),
             splits_params_for_shrink_wrap: arch.splits_params_for_shrink_wrap(),
-            fixed_copies_after_coalescer: arch.fixed_copies_after_coalescer(),
-            entry_copies_last_first: arch.entry_copies_last_first(),
+            fixed_copies_at: arch.fixed_copies_at(),
             cse_keeps_compare_with_live_minuend: arch.cse_keeps_compare_with_live_minuend(),
             cheap_move_immediate: arch.cheap_move_immediate(),
             cheap_move_row: arch.cheap_move_row(),
@@ -356,6 +353,18 @@ mod tests {
     }
 
     use super::*;
+
+    /// QB m64 Os grew +37 B (+140 B with the pin's parameter order) against
+    /// the tip with the fixed-register copies made after the coalescer, a
+    /// `voice` of synth.c +178 B: x86-64 makes them after the scheduler, as the
+    /// tip did.
+    #[test]
+    fn test_x86_64_makes_its_fixed_copies_after_the_scheduler() {
+        use llrm_target::FixedCopiesAt::{AfterCoalescer, AfterScheduler};
+        assert_eq!(RegisterClasses::of(&llrm_x86_m64::M64).fixed_copies_at, AfterScheduler);
+        assert_eq!(RegisterClasses::of(&llrm_x86_m32::M32).fixed_copies_at, AfterCoalescer);
+        assert_eq!(RegisterClasses::of(&llrm_x86_m16::M16).fixed_copies_at, AfterCoalescer);
+    }
 
     /// What `registers.regs` says of m16 is what the allocator's statics and
     /// `llrm_x86_m16`'s constants say.

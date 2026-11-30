@@ -363,9 +363,9 @@ pub fn machine_with<'a>(
             keeps_split_params: classes.splits_params_for_shrink_wrap,
             ..Coalescer::new(None, segments, classes)
         }),
-        // The same phase where `Target::fixed_copies_after_coalescer` says
-        // (DEVIATE FC-AFTER-COALESCE): the one the target does not want is
-        // dropped below.
+        // The same phase at each place `Target::fixed_copies_at` says
+        // (DEVIATE FC-AFTER-COALESCE, FC-AFTER-SCHEDULER): the two the target
+        // does not want are dropped below.
         Box::new(crate::backend::constrain::FixedCopies {
             classes: Rc::clone(classes),
             size: target.size,
@@ -378,6 +378,12 @@ pub fn machine_with<'a>(
             classes: Rc::clone(classes),
             segments: segments.clone(),
             model: Rc::new(crate::backend::schedmodel::GenericModel),
+        }),
+        Box::new(crate::backend::constrain::FixedCopies {
+            classes: Rc::clone(classes),
+            size: target.size,
+            segments: segments.clone(),
+            pinned: pinned.clone(),
         }),
         Box::new(crate::backend::constrain::ColdReadCopies {
             classes: Rc::clone(classes),
@@ -481,8 +487,18 @@ pub fn machine_with<'a>(
     ];
     let fixed: Vec<usize> =
         phases.iter().enumerate().filter(|(_, phase)| phase.class_name() == "FixedCopies").map(|(at, _)| at).collect();
-    if let [early, late] = fixed[..] {
-        phases.remove(if classes.fixed_copies_after_coalescer { early } else { late });
+    if let [early, middle, late] = fixed[..] {
+        use llrm_target::FixedCopiesAt::{AfterCoalescer, AfterScheduler, BeforeTwoAddress};
+        let kept = match classes.fixed_copies_at {
+            BeforeTwoAddress => early,
+            AfterCoalescer => middle,
+            AfterScheduler => late,
+        };
+        for at in [late, middle, early] {
+            if at != kept {
+                phases.remove(at);
+            }
+        }
     }
     // A target's own phase list (the pin's TargetPassConfig): what it names is
     // left out, and a name that is no phase is an error, not a silent no-op.
@@ -802,6 +818,23 @@ mod tests {
         for later in ["MachineLICM", "MachineCSE", "MachineSink", "PeepholeOptimizer"] {
             assert!(at("MachineCombiner") < at(later), "{later}: {names:?}");
         }
+    }
+
+    /// x86-16 makes the fixed-register copies after the coalescer and before the
+    /// scheduler (DEVIATE FC-AFTER-COALESCE): before it, `far_move`'s frame was
+    /// 4 B larger (m16 Os, +16 B in 21 BASIC EXEs). One box, not two or three.
+    #[test]
+    fn test_x86_16_makes_its_fixed_copies_after_the_coalescer_once() {
+        let names: Vec<&'static str> =
+            machine(&IndexMap::default(), None, None, None, false, "486", &crate::backend::target::BUILT_IN)
+                .expect("phases")
+                .iter()
+                .map(|phase| phase.class_name())
+                .collect();
+        let fixed: Vec<usize> = (0..names.len()).filter(|&at| names[at] == "FixedCopies").collect();
+        let at = |one: &str| names.iter().position(|name| *name == one).expect(one);
+        assert_eq!(fixed.len(), 1, "{names:?}");
+        assert!(at("Coalescer") < fixed[0] && fixed[0] < at("MachineScheduler"), "{names:?}");
     }
 
     /// `llc -O2 -debug-pass` has X86FixupSetCC before the pre-RA scheduler;
