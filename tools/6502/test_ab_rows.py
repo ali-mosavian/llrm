@@ -75,7 +75,7 @@ class Void(unittest.TestCase):
         cc = work / "panicking-cc"
         cc.write_text("#!/bin/sh\necho \"thread 'main' panicked at dag.rs:1080:29:\" >&2\nexit 101\n"); cc.chmod(0o755)
         out = work / "p.tsv"
-        env = dict(os.environ, OURS_RT=str(here.parents[1] / "crates/target/llrm-6502/runtime/mos_rt.s"),
+        env = dict(os.environ, OURS_RTLIB="bss", OURS_RT=str(here.parents[1] / "crates/target/llrm-6502/runtime/mos_rt.s"),
                    OURS_CORPUS=str(here.parents[1] / "tests/run/c"))
         subprocess.run([sys.executable, str(here / "ours_cr.py"), str(cc), "O1", str(out), "bit_setclear"], env=env, cwd=here,
                        capture_output=True, timeout=120)
