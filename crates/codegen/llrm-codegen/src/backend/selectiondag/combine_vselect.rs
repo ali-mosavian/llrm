@@ -15,7 +15,7 @@
 //! concat that narrow its mask and makes one `bic`; here the `not` stays under
 //! them (`mvn` x2, 13 instructions against 11 on the `ugt` clamp). `freeze` is
 //! pushed through vector `truncate` and `concat_vectors` as it is through the
-//! scalar nodes (`SD213` still holds for the rest).
+//! scalar nodes.
 //!
 //! # See also
 //! LLVM's `DAGCombiner::visitVSELECT`
