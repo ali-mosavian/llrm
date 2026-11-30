@@ -334,7 +334,7 @@ pub fn constrained(
                 if read_only && !pinned.contains_key(&value) {
                     let facts = facts.get_or_init(|| LiveAfterFacts::of(body));
                     if live_after(facts, block, index, &insns, &before, &pins, &pinned, regs, &gives_back, value, register) {
-                        // DEVIATE FC-LIVE-AFTER x87-cordic-2 2026-12-31: the
+                        // DEVIATE FC-LIVE-AFTER x87 2026-12-31: the
                         // pin copies the value into the register and the read
                         // after it keeps the original; here the value takes
                         // the register and the later read takes the copy
