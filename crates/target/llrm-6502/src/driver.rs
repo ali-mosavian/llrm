@@ -332,7 +332,17 @@ fn save_drop_trial(
     if llrm_support::env_set("LLRM_DEBUG_TRIAL") {
         eprintln!("trial save drop: {drops} drops; {other_bytes} B after allocation against {kept_bytes} B before");
     }
-    Ok(if other_bytes < kept_bytes { other } else { kept })
+    Ok(if save_drop_keeps_other(kept_bytes, other_bytes) { other } else { kept })
+}
+
+/// Whether the module written with the carry saves dropped after allocation
+/// (`other_bytes`) replaces the one with them dropped before (`kept_bytes`): it
+/// does only when it is smaller, a tie keeps the first.
+pub fn save_drop_keeps_other(
+    kept_bytes: i64,
+    other_bytes: i64,
+) -> bool {
+    other_bytes < kept_bytes
 }
 
 fn flow_once(
