@@ -5,8 +5,14 @@
 //! M68k one (`p:32:16:32`, `i32:16:32`), so `int`, `long`, pointers and
 //! `size_t` are 32 bits.
 
-/// The pin's M68k datalayout, as clang prints it for `m68k-linux-gnu`.
-pub const DATALAYOUT: &str = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16";
+/// The M68k datalayout of the patched clang for `m68k-linux-gnu`
+/// (toolchain/clang/m68k-linux.patch): the pin's, with `f80:32` for the 12-byte
+/// `long double` (DEVIATE M68K-LONG-DOUBLE).
+pub const DATALAYOUT: &str = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-f80:32-n8:16:32-a:0:16-S16";
+
+/// The pin's own, which every module without an `x86_fp80` may state: it
+/// differs from [`DATALAYOUT`] only in how that type is laid out.
+pub const PIN_DATALAYOUT: &str = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16";
 
 use crate::compile::Item;
 use crate::mc::Operand;

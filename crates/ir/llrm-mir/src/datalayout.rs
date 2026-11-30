@@ -18,6 +18,30 @@ pub struct PointerSpec {
     pub unstable: bool,
 }
 
+/// How an `x86_fp80` lies in memory: the one place that knows, so every site
+/// that writes or reads its bytes (a global's initializer, a load of constant
+/// memory) asks [`DataLayout::f80_image`] and [`DataLayout::f80_bytes`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum F80Image {
+    /// The 80 bits as one integer, low byte first: 10 bytes (x87).
+    Contiguous,
+    /// The 68881's: the sign and 15-bit exponent as a big-endian word, a zero
+    /// word, then the 64-bit mantissa, big-endian: 12 bytes. It is the layout
+    /// of every big-endian target with the type (m68k), as the `fmove.x` that
+    /// loads and stores it reads it.
+    ExponentPadMantissa,
+}
+
+impl F80Image {
+    /// The bytes a value of this image occupies.
+    pub const fn bytes(self) -> usize {
+        match self {
+            F80Image::Contiguous => 10,
+            F80Image::ExponentPadMantissa => 12,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DataLayout {
     pub big_endian: bool,
@@ -556,6 +580,46 @@ impl DataLayout {
         }
     }
 
+    /// The image of an `x86_fp80` here: a big-endian layout has the 68881's.
+    pub fn f80_image(&self) -> F80Image {
+        if self.big_endian { F80Image::ExponentPadMantissa } else { F80Image::Contiguous }
+    }
+
+    /// The memory image of the 80 bits `bits` (sign and exponent in 64..80).
+    pub fn f80_bytes(
+        &self,
+        bits: u128,
+    ) -> Vec<u8> {
+        match self.f80_image() {
+            F80Image::Contiguous => bits.to_le_bytes()[..10].to_vec(),
+            F80Image::ExponentPadMantissa => {
+                let mut bytes = Vec::with_capacity(12);
+                bytes.extend_from_slice(&((bits >> 64) as u16).to_be_bytes());
+                bytes.extend_from_slice(&[0, 0]);
+                bytes.extend_from_slice(&(bits as u64).to_be_bytes());
+                bytes
+            }
+        }
+    }
+
+    /// The 80 bits of a memory image ([`Self::f80_bytes`]'s inverse); `None`
+    /// for a slice of the wrong length.
+    pub fn f80_value(
+        &self,
+        image: &[u8],
+    ) -> Option<u128> {
+        if image.len() != self.f80_image().bytes() {
+            return None;
+        }
+        Some(match self.f80_image() {
+            F80Image::Contiguous => image.iter().rev().fold(0, |acc, byte| acc << 8 | u128::from(*byte)),
+            F80Image::ExponentPadMantissa => {
+                let exponent = u128::from(u16::from_be_bytes([image[0], image[1]]));
+                exponent << 64 | u128::from(u64::from_be_bytes(image[4..12].try_into().ok()?))
+            }
+        })
+    }
+
     /// The bytes a store of `ty` writes.
     pub fn store_size(
         &self,
@@ -563,6 +627,7 @@ impl DataLayout {
         ty: TypeId,
     ) -> u64 {
         match types.get(ty) {
+            Type::Float(FloatKind::X86Fp80) => self.f80_image().bytes() as u64,
             Type::Array { element, count } => self.alloc_size(types, *element) * count,
             Type::Struct { .. } | Type::Named(_) => self.shared_struct_layout(types, ty).0,
             _ => bytes(self.size_bits(types, ty)),
@@ -896,5 +961,36 @@ mod tests {
             assert_eq!(layout.align(types, outer), 4);
         }
         assert_eq!(super::struct_aligns_computed() - before, 2, "outer and inner, once each");
+    }
+
+    const M68K: &str = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-f80:32-n8:16:32-a:0:16-S16";
+    const X86_32: &str = "e-m:e-p:32:32-f64:32:64-f80:32-n8:16:32-S128";
+
+    /// A big-endian layout stored an `x86_fp80` as x87's 10 contiguous bytes
+    /// (`3.0L` as `40 00 C0 00 .. 00`, 2 bytes short of what `fmove.x` reads),
+    /// so a `long double` global read as garbage. gcc's `.long 0x40000000,
+    /// 0xC0000000, 0`: the exponent word, a zero word, the mantissa.
+    #[test]
+    fn an_x86_fp80_is_laid_out_as_the_layouts_target_has_it() {
+        let three = 0x4000_u128 << 64 | 0xC000_0000_0000_0000;
+        let m68k = DataLayout::parse(M68K).unwrap();
+        assert_eq!(m68k.f80_bytes(three), [0x40, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(m68k.f80_value(&m68k.f80_bytes(three)), Some(three));
+        let x86 = DataLayout::parse(X86_32).unwrap();
+        assert_eq!(x86.f80_bytes(three), [0, 0, 0, 0, 0, 0, 0, 0xC0, 0x00, 0x40]);
+        assert_eq!(x86.f80_value(&x86.f80_bytes(three)), Some(three));
+        assert_eq!(m68k.f80_value(&[0; 10]), None);
+    }
+
+    /// The store size of an `x86_fp80` is what its image is, so an array of
+    /// them is 12 apart at `f80:32` on both.
+    #[test]
+    fn an_x86_fp80_stores_the_bytes_of_its_image() {
+        let mut types = crate::types::Types::default();
+        let f80 = types.intern(crate::types::Type::Float(crate::types::FloatKind::X86Fp80));
+        for (text, stored) in [(M68K, 12), (X86_32, 10)] {
+            let layout = DataLayout::parse(text).unwrap();
+            assert_eq!((layout.store_size(&types, f80), layout.alloc_size(&types, f80)), (stored, 12), "{text}");
+        }
     }
 }

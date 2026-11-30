@@ -396,7 +396,7 @@ impl Target for M68k {
 mod stack_facts_tests {
     /// The pin's string, from its `opt -mtriple=m68k-unknown-linux-gnu`: S16 is
     /// two bytes, the frames keep four (M68K-STACK-ALIGN).
-    const PIN: &str = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16";
+    const PIN: &str = crate::kernels::PIN_DATALAYOUT;
 
     /// An `S` above what the frames keep lets a pass raise an alloca past the
     /// frame's alignment: silent misalignment.

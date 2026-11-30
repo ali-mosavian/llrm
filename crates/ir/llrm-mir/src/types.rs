@@ -35,6 +35,12 @@ pub fn x87_image(bits: u128) -> [u8; 10] {
     bytes
 }
 
+/// The 80 bits of the extended value that holds the double whose bits are
+/// `double`; [`x87_extended`] as the integer it images.
+pub fn x87_bits_of_double(double: u64) -> u128 {
+    x87_extended(double).iter().rev().fold(0, |acc, byte| acc << 8 | u128::from(*byte))
+}
+
 /// The 10 bytes of x87's extended format holding the double whose bits
 /// are `double`: its sign and exponent rebiased to 15 bits, and its fraction
 /// under an explicit integer bit.

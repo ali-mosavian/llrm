@@ -398,10 +398,12 @@ impl Initializer<'_> {
             ConstantKind::Int(bits) => self.bytes(&bits.to_le_bytes()[..size]),
             ConstantKind::Float(bits) => match types.get(constant.ty) {
                 Type::Float(FloatKind::Float) => self.bytes(&(*bits as u32).to_le_bytes()),
-                Type::Float(FloatKind::X86Fp80) => self.bytes(&llrm_mir::types::x87_extended(*bits)),
+                Type::Float(FloatKind::X86Fp80) => {
+                    self.bytes(&self.layout.f80_bytes(llrm_mir::types::x87_bits_of_double(*bits)))
+                }
                 _ => self.bytes(&bits.to_le_bytes()[..size]),
             },
-            ConstantKind::Float80(bits) => self.bytes(&llrm_mir::types::x87_image(*bits)),
+            ConstantKind::Float80(bits) => self.bytes(&self.layout.f80_bytes(*bits)),
             ConstantKind::Float128(bits) => self.bytes(&bits.to_le_bytes()),
             // An undef initializer is any bytes: zero. A poison one is a hole
             // of a switch lookup table (the pin's holes are `poison` too),
