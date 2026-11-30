@@ -337,6 +337,17 @@ def causes_of(names) -> str:
     return f" [{text}]" if text else ""
 
 
+ENV_FAULT_SOURCE = ROOT / "crates/driver/llrm-cc/tests/common/env_fault.rs"
+
+
+def env_fault_prefix() -> str:
+    """The prefix a test's missing-prerequisite report starts with, read from the one file that writes it (tests/common/env_fault.rs): a copy here would drift from it."""
+    found = re.search(r'pub const PREFIX: &str = "([^"]+)";', ENV_FAULT_SOURCE.read_text())
+    if not found:
+        raise RuntimeError(f"{ENV_FAULT_SOURCE} defines no PREFIX: the runner cannot tell an environment fault from a code failure")
+    return found[1]
+
+
 def panic_reasons(output: str, more: int = 0) -> dict[str, str]:
     """Each test's first panic message from a `cargo test` output: `thread 'NAME' (id) panicked at FILE:L:C:` and the line after it, with a `left:`/`right:` pair appended. A refusal that
     names only the test sent its author to rerun the runner's command to see what failed (#4172's `debug_assert_eq!`, which fires in the debug profile the runner uses and not in release)."""
