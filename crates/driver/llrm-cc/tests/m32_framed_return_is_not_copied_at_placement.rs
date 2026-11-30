@@ -30,8 +30,16 @@ fn test_m32_o2_a_return_with_a_frame_teardown_is_not_copied_by_placement() {
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    let sizes = Command::new("size").arg(&object).output().unwrap();
+    // `.text` alone: `size`'s text column adds `.rodata` (the program's 17,600
+    // B vector table made it 21,886 B).
+    let sizes = Command::new("size").arg("-A").arg(&object).output().unwrap();
     let text = String::from_utf8_lossy(&sizes.stdout);
-    let code: u32 = text.lines().nth(1).and_then(|row| row.split_whitespace().next()).unwrap().parse().unwrap();
+    let code: u32 = text
+        .lines()
+        .find_map(|row| row.strip_prefix(".text"))
+        .and_then(|rest| rest.split_whitespace().next())
+        .unwrap()
+        .parse()
+        .unwrap();
     assert!(code <= 3600, "{code} B of code, 3556 expected, 3660 before the teardown was counted:\n{text}");
 }

@@ -606,7 +606,8 @@ pub struct Tuning {
     /// -Os, both sets: x_switch_ranges (vsgcc, DOS) is 407 B against 446 B
     /// with the pin's density alone (the only one of 151 programs that moves);
     /// QB m32: the pin's is 67 B smaller over 126 modules. The counted cell
-    /// decides: dropped by #11060, restored here.
+    /// decides: dropped by #11060, restored here. Exit 2026-12-21: both sets
+    /// measured again; it goes when no counted cell is worse without it.
     pub jump_table_size_growth_ratio: Option<u64>,
     /// Two compares joined by `and`/`or` stay two branches at every level, as
     /// the pin does at optsize; false: the pin's cost rule decides.
