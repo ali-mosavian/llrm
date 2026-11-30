@@ -472,7 +472,7 @@ fn merge_set(
                 module.sections.contains_key(&name),
                 true,
                 true,
-                bss,
+                llrm_mir::datalayout::Placement::bss(bss),
                 variable.align_if_free,
             );
             let padding = merged_size.next_multiple_of(align) - merged_size;

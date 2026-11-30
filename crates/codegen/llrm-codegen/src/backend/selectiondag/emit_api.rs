@@ -159,34 +159,8 @@ pub trait FrameMap {
     }
 }
 
-/// What the x87 forms cost, in clocks per form and in thousandths of a clock
-/// per code byte: the prices [`Emitter::sharing_pays`] weighs a pool constant
-/// loaded once against a memory operand at each reader.
-#[derive(Clone, Copy, Debug)]
-pub struct X87Prices {
-    pub load: i64,
-    pub add: i64,
-    pub add_m: i64,
-    pub mul: i64,
-    pub mul_m: i64,
-    pub div: i64,
-    pub div_m: i64,
-    pub milliclocks_per_byte: i64,
-    /// The bytes of `fld m` / `fadd m` on a pool cell (6 flat, 4 real mode);
-    /// the register forms take 2.
-    pub memory_bytes: i64,
-    /// Bytes decide over clocks (`Profile::bytes_strict`: -O1, -Os).
-    pub bytes_strict: bool,
-}
-
 /// The pin's machine opcode names, by number.
 pub struct EmitContext<'a> {
-    /// DEVIATE X87-POOL-SHARE (owner x87, exit 2026-11-20): the prices that
-    /// decide whether a pool constant read several times is loaded once (the
-    /// pin: `IsProfitableToFold` needs `hasOneUse`) or read as a memory
-    /// operand at each reader, where that is cheaper (i486: `fmul m` 14 clocks
-    /// against `fmul st` 16). None: the pin's rule.
-    pub x87_prices: Option<X87Prices>,
     /// The registers a call destroys (EAX, ECX, EDX at m32).
     pub caller_saved: &'a std::collections::BTreeSet<llrm_lir::registers::RegId>,
     /// The stack pointer: a `CopyFromReg` of it is the base `SP`, not a value.
