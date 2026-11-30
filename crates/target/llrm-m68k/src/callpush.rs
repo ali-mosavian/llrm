@@ -859,10 +859,27 @@ fn cheaper(
     price.beats(cpu, a, b)
 }
 
+/// Whether the blocks from `first` to `last` are entered only at `first`:
+/// every edge into one of the others comes from within them. A call in a tail
+/// that another path reaches without the `ADJCALLSTACKDOWN` of `first` is not
+/// the call of that sequence: the other path's stores stay stores, the
+/// tail's become pushes, and its cleanup pops what they did not push.
+/// `entries[b]` are the blocks that go to `b`; a block it does not list has
+/// none.
+fn entered_only_through(
+    first: usize,
+    last: usize,
+    entries: &[Vec<usize>],
+) -> bool {
+    (first + 1..=last)
+        .all(|block| entries.get(block).is_none_or(|from| from.iter().all(|&at| (first..=last).contains(&at))))
+}
+
 /// The sequences of `insts` whose stores can be pushes, with their prices.
 fn sequences(
     insts: &[&Inst],
     blocks: &[usize],
+    entries: &[Vec<usize>],
     assignment: &Assignment,
     cpu: Cpu,
     price: Price,
@@ -895,12 +912,13 @@ fn sequences(
         // after.
         let own_up = call
             .zip(up)
-            .filter(
-                |&(call, up)| blocks[up] == blocks[call]
+            .filter(|&(call, _)| entered_only_through(blocks[down], blocks[call], entries))
+            .filter(|&(call, up)| {
+                blocks[up] == blocks[call]
                     && insts[call + 1..up]
                         .iter()
-                        .all(|inst| !inst.call && !matches!(inst.kind, Kind::Op("ADJCALLSTACKDOWN"))),
-            );
+                        .all(|inst| !inst.call && !matches!(inst.kind, Kind::Op("ADJCALLSTACKDOWN")))
+            });
         let Some((call, up)) = own_up else {
             others.push(bytes);
             at += 1;
@@ -1264,6 +1282,7 @@ fn codes_live_across(
 pub fn plan(
     insts: &[&Inst],
     blocks: &[usize],
+    entries: &[Vec<usize>],
     assignment: &Assignment,
     cpu: Cpu,
     price: Price,
@@ -1271,7 +1290,7 @@ pub fn plan(
     frame_reach: bool,
     frame_price: impl Fn(i64) -> Result<(usize, u32), String>,
 ) -> Result<Plan, String> {
-    let (found, others) = sequences(insts, blocks, assignment, cpu, price, short, frame_reach)?;
+    let (found, others) = sequences(insts, blocks, entries, assignment, cpu, price, short, frame_reach)?;
     if found.is_empty() {
         return Ok(Plan::default());
     }
