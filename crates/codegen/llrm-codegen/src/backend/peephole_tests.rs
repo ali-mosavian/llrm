@@ -6604,16 +6604,16 @@ fn test_a_float_slot_copy_is_skipped_on_a_register_file_without_x87() {
     assert!(float_copy(&input, false).is_none(), "without x87 registers it is not");
 }
 
-/// nbody -O1 kept 24 `mov dword ptr [m], imm` stores of its f64 constants (7 B
-/// each, +82 B against gcc with 3.8% fewer clocks): -Os shared one register for
-/// them. At -O1, where bytes decide, a target that allows sharing
-/// (`share_literal_stores`) shares a run outside any cycle, and not in a loop.
+/// nbody -O1 kept 24 `mov dword ptr [m], imm` stores of its f64 constants, as the
+/// pin does; sharing a register there was DEVIATE ISS2 (dropped 2026-11-30). At -O1
+/// on a speed-goal target (`speed_rate` off) a run of equal literal stores stays
+/// `mov m, imm` in and out of a loop; a target that does not allow sharing never shares.
 #[test]
-fn test_stores_of_one_literal_are_shared_at_o1_outside_any_loop() {
+fn test_stores_of_one_literal_stay_as_the_pin_has_them_at_o1() {
     let mut cpu = crate::backend::cpu::tuned("486", false).unwrap().clone();
     cpu.share_literal_stores = true;
     cpu.speed_rate = false;
-    assert!(cpu.bytes_strict(), "-O1");
+    assert!(cpu.bytes_strict() && cpu.has_speed_goal(), "-O1");
     let classes = crate::backend::classes::RegisterClasses::m16();
     let shared = |looped: bool| {
         let stores: Vec<Arc<Insn>> =
@@ -6623,8 +6623,8 @@ fn test_stores_of_one_literal_are_shared_at_o1_outside_any_loop() {
         let input = body("stores", 0, vec![first.into(), block(1, next, vec![]).into()]);
         names(&sharedstores::shared(&input, &cpu, &saved(), &classes).blocks[0].insns)
     };
-    assert_eq!(shared(false), ["xor", "mov", "mov"], "outside a loop: one zero, two register stores");
-    assert_eq!(shared(true), ["mov", "mov"], "in a loop the load is a clock every trip");
+    assert_eq!(shared(false), ["mov", "mov"], "outside a loop: the pin's two immediate stores");
+    assert_eq!(shared(true), ["mov", "mov"], "in a loop too");
 
     cpu.share_literal_stores = false;
     let stores: Vec<Arc<Insn>> =
@@ -6640,7 +6640,7 @@ fn test_stores_of_one_literal_are_shared_at_o1_outside_any_loop() {
 
 /// wrapv_overflow_check -O1 stored its lone zero as `xor eax,eax; mov [m],eax`
 /// (7 B for the pin's 10 B): +1 clk for 3 B, a worse cell against main. A lone
-/// literal store stays at -O1 (the pin); a run of two still shares.
+/// literal store stays at -O1 (the pin), and since ISS2 was dropped (2026-11-30) so does a run of two.
 #[test]
 fn test_a_lone_literal_store_is_not_shared_at_o1() {
     let mut cpu = crate::backend::cpu::tuned("486", false).unwrap().clone();
@@ -6658,7 +6658,7 @@ fn test_a_lone_literal_store_is_not_shared_at_o1() {
         names(&sharedstores::shared(&input, &cpu, &saved(), &classes).blocks[0].insns)
     };
     assert_eq!(shared(1), ["mov"], "a lone store");
-    assert_eq!(shared(2), ["xor", "mov", "mov"], "a run of two");
+    assert_eq!(shared(2), ["mov", "mov"], "a run of two stays too");
 }
 
 /// `mov r32, imm8` is `push imm8; pop r` at minsize (`ExpandMOVImmSExti8`); a
