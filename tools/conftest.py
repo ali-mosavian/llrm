@@ -28,8 +28,12 @@ RUNNER_ENV = (
 )
 
 # and every key runner.env set (runner_env_load lists them in RUNNER_ENV_KEYS): GRACE=0 reached test-build-queue.sh, which no name above covered
+# except the tool variables (tool_env.TOOL_VARS): they are the machine's, not the runner's settings, and a test that needs a clang reads them
+import tool_env  # noqa: E402
+
 for name in (*RUNNER_ENV, *os.environ.get("RUNNER_ENV_KEYS", "").split(), "RUNNER_ENV_KEYS"):
-    os.environ.pop(name, None)
+    if name not in tool_env.TOOL_VARS:
+        os.environ.pop(name, None)
 
 
 def _stub(directory, name, body):
