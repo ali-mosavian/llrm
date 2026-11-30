@@ -36,11 +36,21 @@ def decoded(segments, address):
     return None
 
 
-def clocks_of(ins, count, taken):
-    """`count` executions of `ins`, `taken` of them branching: harness.cost's price of each."""
+def prefixes_at(segments, address):
+    """The operand- and address-size prefixes (66h, 67h) of the instruction at `address`: the 486 spends a clock on each (`prefix` in
+    machine/tune/x86/i486.toml, `clocks.PREFIX`). Unpriced, `cmp cx,30003` and `cmp ecx,30003` read the same."""
+    for va, blob, _ in segments:
+        if va <= address < va + len(blob):
+            offset = address - va
+            return harness.clocks.prefixes(blob[offset:offset + 15])
+    return 0
+
+
+def clocks_of(ins, count, taken, prefixes=0):
+    """`count` executions of `ins`, `taken` of them branching: harness.cost's price of each, with its `prefixes`."""
     if ins.mnemonic == Mnemonic.INVALID:
         return None
-    price = lambda branch: harness.cost(ins, branch, True, None, WORST_MULTIPLIER)  # noqa: E731
+    price = lambda branch: harness.cost(ins, branch, True, None, WORST_MULTIPLIER, prefixes)  # noqa: E731
     if ins.is_jcc_short_or_near:
         return taken * price(True) + (count - taken) * price(False)
     return count * price(False)
@@ -54,7 +64,7 @@ def priced(segments, counts, taken, region=None):
         if region and not region[0] <= address < region[1]:
             continue
         ins = decoded(segments, address)
-        price = clocks_of(ins, count, taken.get(address, 0)) if ins is not None else None
+        price = clocks_of(ins, count, taken.get(address, 0), prefixes_at(segments, address)) if ins is not None else None
         if price is None:
             unpriced += count
             continue

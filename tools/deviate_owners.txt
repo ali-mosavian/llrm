@@ -22,3 +22,4 @@ qb-metadata
 o0-pipeline
 arm64-lir
 midend
+translate
