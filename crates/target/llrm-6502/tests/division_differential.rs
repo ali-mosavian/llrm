@@ -30,9 +30,15 @@ struct Entry {
 
 fn entries() -> Vec<Entry> {
     let mut all = Vec::new();
-    for (family, byte) in
-        [("", false), ("_fast", false), ("_fast_byte", true), ("_fast_small", false), ("_fast_lean", false)]
-    {
+    for (family, byte) in [
+        ("", false),
+        ("_fast", false),
+        ("_fast_byte", true),
+        ("_fast_g", false),
+        ("_fast_byte_g", true),
+        ("_fast_small", false),
+        ("_fast_lean", false),
+    ] {
         for signed in [false, true] {
             for (op, stem) in [(Op::Div, "div"), (Op::Mod, "mod"), (Op::DivMod, "divmod")] {
                 let digit = if op == Op::DivMod { 4 } else { 3 };

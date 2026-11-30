@@ -3337,3 +3337,41 @@ fn a_byte_walk_is_indexed_on_the_65c02_as_on_the_6502() {
         assert!(text.contains("iny") || text.contains("inx"), "{cpu:?} bumps a pointer:\n{text}");
     }
 }
+
+/// A module that links several speed long divisions at -O1, judged on bytes
+/// counted, shares their glue (`_g`): the in-place entries are 7 B each over
+/// the shared ones and div_constants_long (8 of them) came out 30 B over the
+/// tree before the entries copied the dividend in place. -O2 and -O3 keep the
+/// in-place entries.
+#[test]
+fn several_long_divisions_share_their_glue_at_o1_and_not_at_the_judge() {
+    // in a counted loop, which makes the divisions hot: the cold ones are the
+    // lean entries
+    let four = module(
+        "@a = global i32 50000\n@b = global i32 7\n@c = global i32 -9000\n@d = global i32 13\n\
+         define i8 @g() {\n\
+         e:\n  br label %l\n\
+         l:\n  %i = phi i32 [ 0, %e ], [ %n, %l ]\n  %acc = phi i32 [ 0, %e ], [ %w, %l ]\n\
+         \x20 %a = load volatile i32, ptr @a\n  %b = load volatile i32, ptr @b\n\
+         \x20 %c = load volatile i32, ptr @c\n  %d = load volatile i32, ptr @d\n\
+         \x20 %q = udiv i32 %a, %b\n  %r = urem i32 %a, %d\n  %s = sdiv i32 %c, %b\n  %t = srem i32 %c, %d\n\
+         \x20 %u = add i32 %q, %r\n  %v = add i32 %s, %t\n  %x = xor i32 %u, %v\n  %w = add i32 %acc, %x\n\
+         \x20 %n = add i32 %i, 1\n  %go = icmp ult i32 %n, 100\n  br i1 %go, label %l, label %x1\n\
+         x1:\n  %y = trunc i32 %w to i8\n  ret i8 %y\n}",
+    );
+    let o1 = assembly(&four, &Request::new(Level::O1)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(o1.contains("si3_fast_g\n"), "four divisions at -O1 share their glue:\n{o1}");
+    for level in [Level::O2, Level::O3] {
+        let text = assembly(&four, &Request::new(level)).unwrap_or_else(|e| panic!("{e}"));
+        assert!(text.contains("si3_fast\n") && !text.contains("_fast_g"), "glued entries at the judge:\n{text}");
+    }
+    // the two forms compute the same answer
+    let o2 = assembly(&four, &Request::new(Level::O2)).unwrap_or_else(|e| panic!("{e}"));
+    let glued = format!("{o1}\n{}", common::pipeline::reachable_runtime(&o1));
+    let inline = format!("{o2}\n{}", common::pipeline::reachable_runtime(&o2));
+    assert_eq!(
+        exit_code_of(&glued, "g"),
+        exit_code_of(&inline, "g"),
+        "the glued entries differ from the in-place ones"
+    );
+}

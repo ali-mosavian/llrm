@@ -65,6 +65,7 @@ impl Level {
     pub(crate) fn tuning(self) -> Tuning {
         match self {
             Self::Os | Self::Oz => Tuning::SIZE,
+            Self::O1 => Tuning::O1,
             _ => Tuning::SPEED,
         }
     }

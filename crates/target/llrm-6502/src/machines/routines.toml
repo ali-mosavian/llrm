@@ -59,6 +59,19 @@ calls = [
 set = ["wide_division"]
 
 [[size_variant]]
+# The speed long divisions that copy their operands to the cells the entries share (`_g`): 9 bytes an entry in place of
+# 16, the glue linked once, the clocks of two calls more. -O1 is judged on bytes counted, so it chooses them too
+# (`at_o1`), where the in-place entries grow a module that links several.
+name = "division32_glue"
+calls = [
+  "__udivsi3_fast", "__divsi3_fast", "__umodsi3_fast", "__modsi3_fast", "__divmodsi4_fast", "__udivmodsi4_fast",
+  "__udivsi3_fast_byte", "__divsi3_fast_byte", "__umodsi3_fast_byte", "__modsi3_fast_byte", "__divmodsi4_fast_byte",
+  "__udivmodsi4_fast_byte",
+]
+set = ["glued_division"]
+at_o1 = true
+
+[[size_variant]]
 # The 16-bit divisions: the compact bit loop, or the speed routine (a byte divisor takes a short path).
 name = "division16"
 calls = ["__udivhi3c", "__divhi3c", "__umodhi3c", "__modhi3c", "__divmodhi4c"]
