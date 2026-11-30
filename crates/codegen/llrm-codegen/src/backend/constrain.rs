@@ -1255,6 +1255,11 @@ mod tests {
         _body(insns)
     }
 
+    /// Whether value 2 is pinned to CX, under either of its names.
+    fn in_cx(pins: &IndexMap<u32, RegId>) -> bool {
+        pins.get(&2).is_some_and(|register| format!("{register:?}").ends_with("CX"))
+    }
+
     /// FC-LIVE-AFTER. The pin copied a required value into its register and let
     /// the read after it keep the original: a value that arrives in the
     /// register (a loop's quotient) then moved twice a trip (IFOUT's digit
@@ -1264,7 +1269,7 @@ mod tests {
     fn test_a_required_value_read_again_takes_the_register_and_the_later_read_a_copy() {
         let classes = crate::backend::classes::RegisterClasses::m16();
         let (got, pins) = constrained(&_count_read_again(None), None, &classes);
-        assert_eq!(pins.get(&2), Some(&RegId::CX), "the count itself is pinned: {pins:?}");
+        assert!(in_cx(&pins), "the count itself is pinned: {pins:?}");
         let insns = got.insns();
         let shift = insns.iter().find(|one| what(one).name.as_deref() == Some("shl")).unwrap();
         assert_eq!(shift.uses, vec![4, 2], "the shift reads the count itself");
@@ -1285,7 +1290,7 @@ mod tests {
         between.requires = vec![(other, RegId::CX)];
         let classes = crate::backend::classes::RegisterClasses::m16();
         let (_got, pins) = constrained(&_count_read_again(Some(between)), None, &classes);
-        assert_ne!(pins.get(&2), Some(&RegId::CX), "the count was pinned across a use of CX: {pins:?}");
+        assert!(!in_cx(&pins), "the count was pinned across a use of CX: {pins:?}");
     }
 
     /// JUMPS refused emission: ON GOTO read old v20 while its required input
