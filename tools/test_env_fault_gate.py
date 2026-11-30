@@ -110,3 +110,44 @@ def test_the_tool_tests_and_build_stages_refuse_through_the_one_function():
     batch = source[source.index("def merge_batch("):]
     assert "return refuse_tool_tests(" in batch and 'refuse_if_environment_fault("build"' in batch
     assert 'failed_units.add("tools tests")' not in batch
+
+
+def test_the_tool_tests_fill_unset_tool_vars_from_runner_env_and_print_names_only(tmp_path, monkeypatch, capsys):
+    """#11012 was refused four times on tool vars the tests read from runner.env's keys, which conftest scrubbed and a launch path did not export."""
+    import tool_env
+
+    runner = tmp_path / "runner.env"
+    runner.write_text("LAND_FAST=1\nLLRM_PIN_CLANG=/opt/secret/clang\nexport GCC_M68K='/opt/gcc'\nLLRM_CLANG_M16=/already\n")
+    for name in tool_env.TOOL_VARS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("LLRM_CLANG_M16", "/set-by-the-launch")
+    monkeypatch.setenv("LAND_TMP", str(tmp_path))
+    monkeypatch.setattr(ps, "tool_tests_for", lambda files, root=None: ["tools/test_x.py"])
+    seen = {}
+
+    def run(argv, **kwargs):
+        seen.update(kwargs["env"])
+        return type("Done", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    assert ps.tool_test_failures(["tools/x.py"], run=run, ensure=lambda: None) == []
+    assert seen["LLRM_PIN_CLANG"] == "/opt/secret/clang" and seen["GCC_M68K"] == "/opt/gcc"
+    assert seen["LLRM_CLANG_M16"] == "/set-by-the-launch", "a variable already set is kept"
+    assert "LAND_FAST" not in seen or seen.get("LAND_FAST") != "1" or "LAND_FAST" in __import__("os").environ
+    out = capsys.readouterr().out
+    assert "tool-tests: tool vars: present" in out and "LLRM_PIN_CLANG" in out and "missing LLRM_CLANG_M68K" in out
+    assert "/opt/secret" not in out, "values are never printed"
+
+
+def test_conftest_keeps_the_tool_vars_when_it_scrubs_the_runners_keys(tmp_path):
+    """The scrub popped every runner.env key, the tool vars among them: a test that needs a clang saw `environment fault:`."""
+    import subprocess
+    import sys
+
+    here = Path(__file__).resolve().parent
+    probe = tmp_path / "test_probe.py"
+    probe.write_text("import os\n\ndef test_probe():\n    assert os.environ.get('LLRM_PIN_CLANG') == '/x' and 'GRACE' not in os.environ\n")
+    (tmp_path / "conftest.py").write_text((here / "conftest.py").read_text())
+    (tmp_path / "tool_env.py").write_text((here / "tool_env.py").read_text())
+    env = {**__import__("os").environ, "RUNNER_ENV_KEYS": "LLRM_PIN_CLANG GRACE", "LLRM_PIN_CLANG": "/x", "GRACE": "0"}
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(probe)], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout[-500:]
