@@ -1,5 +1,8 @@
 //! The Open Watcom tree `{ow}` names, with no environment variable set.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -12,7 +15,10 @@ fn commit() -> String {
 
 /// `llrm-cc -c` for `x86_16-wat` with `home` as HOME and no `LLRM_OW`; its
 /// stderr.
-fn stderr_with(home: &Path) -> String {
+fn stderr_with(
+    home: &Path,
+    m16: &Path,
+) -> String {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ow-tree-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("d.c"), "int f(int a) { return a + 1; }\n").unwrap();
@@ -21,6 +27,7 @@ fn stderr_with(home: &Path) -> String {
         .env_remove("XDG_CACHE_HOME")
         .env("HOME", home)
         .env("LLRM_CC_TARGET", "x86_16-wat")
+        .env("LLRM_CLANG_M16", m16)
         .args(["-c", "-o"])
         .arg(dir.join("d.o"))
         .arg(dir.join("d.c"))
@@ -34,19 +41,21 @@ fn stderr_with(home: &Path) -> String {
 /// first line names the command that makes the tree.
 #[test]
 fn a_missing_open_watcom_tree_names_the_command_that_makes_it() {
+    let Some(m16) = tools::require("LLRM_CLANG_M16") else { return };
     let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ow-home-missing-{}", std::process::id()));
     std::fs::create_dir_all(&home).unwrap();
-    let first = stderr_with(&home).lines().next().unwrap_or_default().to_owned();
+    let first = stderr_with(&home, &m16).lines().next().unwrap_or_default().to_owned();
     assert!(first.contains("tools/ow-fetch.sh") && first.contains(&format!("ow-src-{}", commit())), "{first}");
 }
 
 #[test]
 fn the_tree_under_cache_is_found_with_no_environment_variable() {
+    let Some(m16) = tools::require("LLRM_CLANG_M16") else { return };
     let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ow-home-present-{}", std::process::id()));
     let tree = home.join(format!(".cache/llrm/ow-src-{}", commit()));
     std::fs::create_dir_all(&tree).unwrap();
     std::fs::write(tree.join(".complete"), "").unwrap();
-    let text = stderr_with(&home);
+    let text = stderr_with(&home, &m16);
     assert!(!text.contains("ow-fetch.sh") && !text.contains("LLRM_OW"), "{text}");
 }
 
@@ -55,8 +64,9 @@ fn the_tree_under_cache_is_found_with_no_environment_variable() {
 /// naming the command that makes the tree.
 #[test]
 fn a_tree_without_its_complete_mark_is_missing() {
+    let Some(m16) = tools::require("LLRM_CLANG_M16") else { return };
     let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ow-home-partial-{}", std::process::id()));
     std::fs::create_dir_all(home.join(format!(".cache/llrm/ow-src-{}", commit()))).unwrap();
-    let first = stderr_with(&home).lines().next().unwrap_or_default().to_owned();
+    let first = stderr_with(&home, &m16).lines().next().unwrap_or_default().to_owned();
     assert!(first.contains("tools/ow-fetch.sh"), "{first}");
 }

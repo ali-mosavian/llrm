@@ -3,8 +3,10 @@
 //! selector and gcc fill with `rep stos` (9-11 B). os_more -Os was 228 B
 //! against 214.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn test_m32_dag_os_a_constant_memset_past_the_store_limit_is_rep_stos() {
@@ -16,8 +18,7 @@ fn test_m32_dag_os_a_constant_memset_past_the_store_limit_is_rep_stos() {
         "extern unsigned char *more(int);\nvoid f(void) { unsigned char *p = more(64); __builtin_memset(p, 1, 64); }\n",
     )
     .unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
+    let run = tools::cc("x86_32-linux")
         .args(["-m32", "-march=i486", "-Os", "--isel=dag", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))

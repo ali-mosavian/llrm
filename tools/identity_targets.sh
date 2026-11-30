@@ -12,7 +12,7 @@ python3 "$root/tools/stamp.py" --require-clean base_sha "$(dirname "$base")" && 
 # (x86_16-dos refused=215 on #10190 and #10193, read as "unmeasurable").
 case $target in
 x86_16-* | x86_32-dos | x86_32-wat)
-    m16=$HOME/scratch/clang-by-sha/$(sed -n 2p "$root/toolchain/clang/pin" | cut -d' ' -f1)/bin/clang
+    m16=$(python3 "$root/tools/tool_default.py" LLRM_CLANG_M16)
     [ -n "${LLRM_CLANG_M16:-}" ] || ! [ -x "$m16" ] || export LLRM_CLANG_M16=$m16 ;;
 m68k-*)
     # gcc's layout needs the patched clang (toolchain/clangbuild.sh m68k); llrm-cc refuses these rows without it
