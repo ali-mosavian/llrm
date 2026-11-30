@@ -1860,9 +1860,9 @@ impl InlineSpiller<'_> {
         // load).
         // Only a value this copy alone defines: one a tied instruction redefines
         // (`mov v, [h]; mulsd v, [k]`) is not the load afterwards.
-        // DEVIATE: the tables are per register, the pin remakes per value number
-        // (`getVNInfoAt`); this guard narrows them. Exit: answer from the
-        // reaching def by value number.
+        // DEVIATE REMAT-VN-1 x86-m64 2026-12-15: the tables are per register, the pin
+        // remakes per value number (`getVNInfoAt`); this guard narrows them. Exit:
+        // answer from the reaching def by value number.
         let alone = |lis: &LiveIntervals, value: u32| {
             lis.operands(value).iter().all(|operand| !operand.is_def || operand.instr == user)
         };
