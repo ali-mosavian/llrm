@@ -134,10 +134,11 @@ pub trait CombineHooks {
 
     /// `foldSextSetcc`'s closing arm for a scalar: `sext (setcc)` is `select
     /// (setcc), -1, 0`. The pin does it for every target that keeps selects
-    /// of constants. DEVIATE SXS1 (owner translate, exit 2026-12-31: translated or measured and dropped):
-    /// off by default; m68k and wasm32 grow by a few bytes on it (the
-    /// select's lowering there is not the pin's), z80 and 6502 shrink. Exit:
-    /// each target's owner answers true once its select lowering matches.
+    /// of constants. DEVIATE SXS1 (owner translate, exit 2026-12-31: translated
+    /// or measured and dropped): off by default; m68k and wasm32 grow by a
+    /// few bytes on it (the select's lowering there is not the pin's), z80
+    /// and 6502 shrink. Exit: each target's owner answers true once its
+    /// select lowering matches.
     fn sext_setcc_as_select(&self) -> bool {
         false
     }
@@ -2544,10 +2545,11 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
     /// operands, `sext (setcc x, y)` is the compare made at the sext's own type
     /// (or at the matching integer vector, then resized).
     ///
-    /// DEVIATE FS1 (owner translate, exit 2026-12-31: translated or measured and dropped): the pin's vector
-    /// arm for a compare whose operands are free to extend (constants, simple
-    /// loads), and `SimplifySelectCC` ahead of the closing select, are not
-    /// translated. A scalar `sext (setcc x, y)` is `select (setcc x, y), -1,
+    /// DEVIATE FS1 (owner translate, exit 2026-12-31: translated or measured
+    /// and dropped): the pin's vector arm for a compare whose operands are
+    /// free to extend (constants, simple loads), and `SimplifySelectCC`
+    /// ahead of the closing select, are not translated. A scalar `sext
+    /// (setcc x, y)` is `select (setcc x, y), -1,
     /// 0` ([`Self::sext_setcc_as_select`]).
     fn fold_sext_setcc(
         &mut self,
@@ -4061,7 +4063,8 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
     ///
     /// DEVIATE SD213: any node not listed is taken to create poison (the
     /// pin lists more: the saturating adds, `abs`, `rotate`, `fshl`, the FP
-    /// sign ops, vector shuffles). Exit: those; owner translate, exit 2026-12-31: translated or measured and dropped.
+    /// sign ops, vector shuffles). Exit: those; owner translate, exit
+    /// 2026-12-31: translated or measured and dropped.
     fn cannot_create_undef_or_poison_without_flags(
         &self,
         op: SDValue,

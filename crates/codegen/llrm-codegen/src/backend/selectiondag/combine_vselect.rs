@@ -3,19 +3,19 @@
 //! an all-zero or all-ones arm over a condition as wide as the arms is a
 //! bitwise `and`/`or` of the condition (`and`-not where the target has one).
 //!
-//! DEVIATE VSEL1 (owner translate, exit 2026-12-31: translated or measured and dropped): the rest of `visitVSELECT`
-//! is not translated: `simplifySelect`, `foldBoolSelectToLogic`, the abs,
-//! min/max, saturating add/sub and `foldSelectToABD` folds,
-//! `foldVSelectOfConstants`, `foldVSelectToSignBitSplatMask`,
-//! `SimplifyDemandedVectorElts`; and `combineVSelectWithAllOnesOrZeros`'s
-//! `setgt -1, 1, -1` to `sra`/`or` arm.
+//! DEVIATE VSEL1 (owner translate, exit 2026-12-31: translated or measured and
+//! dropped): the rest of `visitVSELECT` is not translated: `simplifySelect`,
+//! `foldBoolSelectToLogic`, the abs, min/max, saturating add/sub and
+//! `foldSelectToABD` folds, `foldVSelectOfConstants`,
+//! `foldVSelectToSignBitSplatMask`, `SimplifyDemandedVectorElts`; and
+//! `combineVSelectWithAllOnesOrZeros`'s `setgt -1, 1, -1` to `sra`/`or` arm.
 //!
-//! DEVIATE VSEL2 (owner translate, exit 2026-12-31: translated or measured and dropped): the pin hoists the `not` of
-//! a compare above the truncates and concat that narrow its mask and makes one
-//! `bic`; here the `not` stays under them (`mvn` x2, 13 instructions against
-//! 11 on the `ugt` clamp). `freeze` is pushed through vector `truncate` and
-//! `concat_vectors` as it is through the scalar nodes (`SD213` still holds for
-//! the rest).
+//! DEVIATE VSEL2 (owner translate, exit 2026-12-31: translated or measured and
+//! dropped): the pin hoists the `not` of a compare above the truncates and
+//! concat that narrow its mask and makes one `bic`; here the `not` stays under
+//! them (`mvn` x2, 13 instructions against 11 on the `ugt` clamp). `freeze` is
+//! pushed through vector `truncate` and `concat_vectors` as it is through the
+//! scalar nodes (`SD213` still holds for the rest).
 //!
 //! # See also
 //! LLVM's `DAGCombiner::visitVSELECT`
