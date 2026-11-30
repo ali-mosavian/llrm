@@ -542,6 +542,12 @@ impl CombineHooks for X86Lowering<'_> {
         true
     }
 
+    /// DEVIATE SD213-OS (see `poison::Assume`): at `-Os` a load through a
+    /// defined pointer is defined.
+    fn loads_are_defined(&self) -> bool {
+        self.min_size
+    }
+
     fn fold_sext_in_reg_of_load(&self) -> bool {
         self.sext_load
     }

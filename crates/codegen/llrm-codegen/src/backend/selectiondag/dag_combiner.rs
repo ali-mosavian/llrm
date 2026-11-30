@@ -211,6 +211,13 @@ pub trait CombineHooks {
         false
     }
 
+    /// A load through a defined pointer is defined (`poison::Assume`). The
+    /// pin's table has no `LOAD`. DEVIATE SD213-OS: off by default; x86
+    /// turns it on at `-Os`. Exit: see `poison::Assume`.
+    fn loads_are_defined(&self) -> bool {
+        false
+    }
+
     /// `visitFREEZE`'s `freeze(op(x, ...))` is `op(freeze(x), ...)`, so a
     /// frozen compare tree is a compare tree of frozen leaves. DEVIATE: off by
     /// default, as above; and only for an integer `setcc` or bitwise/add
@@ -3968,7 +3975,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         node: SDValue,
     ) -> Option<SDValue> {
         let x = self.dag.operand(node, 0);
-        if !poison::guaranteed_not_undef_or_poison(self.dag, x, 0) {
+        if !poison::guaranteed_not_undef_or_poison(self.dag, self.assume_defined(), x, 0) {
             // "If we have frozen and unfrozen users of N0, update so everything
             // uses N."
             if !self.dag.is_undef(x) && !self.dag.has_one_use_of_value(x) {
@@ -4001,6 +4008,12 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
                 Rauw::Merged { into, .. } => self.add_to_worklist_with_users(into),
             }
         }
+    }
+
+    /// What `visitFREEZE` takes as defined beyond the pin's table (the target's
+    /// `-Os` rule, `poison::Assume`).
+    fn assume_defined(&self) -> poison::Assume {
+        poison::Assume { loads: self.hooks.loads_are_defined() }
     }
 
     /// `visitFREEZE`'s `freeze(op(x, ...))` to `op(freeze(x), ...)`: the
@@ -4056,7 +4069,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         let mut maybe_poison: Vec<usize> = Vec::new();
         for at in 0..self.dag.node(op).ops.len() {
             let operand = self.dag.operand(op, at);
-            if poison::guaranteed_not_undef_or_poison(self.dag, operand, 0) {
+            if poison::guaranteed_not_undef_or_poison(self.dag, self.assume_defined(), operand, 0) {
                 continue;
             }
             let had_maybe_poison = !maybe_poison.is_empty();

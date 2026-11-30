@@ -152,22 +152,36 @@ fn peek_through_inserts(
     vector
 }
 
+/// What a caller takes as defined beyond the pin's table.
+///
+/// DEVIATE SD213-OS translate 2026-12-31: at `-Os` the combiner takes a load
+/// through a defined pointer as defined, as the list before the translation
+/// did (`wrapv_overflow_check`: +3 B at x86_16, +1 B at x86_32 with the pin's
+/// table, which has no `LOAD`). Exit: re-measure on the 230-EXE gate at every
+/// pin move; closes when the translated form is no larger on the gate.
+#[derive(Clone, Copy, Default)]
+pub struct Assume {
+    pub loads: bool,
+}
+
 /// `isGuaranteedNotToBeUndefOrPoison(Op, UndefOrPoison, Depth)`: the kind the
 /// combiner asks for.
 pub fn guaranteed_not_undef_or_poison(
     dag: &SelectionDAG,
+    assume: Assume,
     op: SDValue,
     depth: u32,
 ) -> bool {
     if dag.opcode(op) == ISD::Freeze {
         return true;
     }
-    Lanes::all(dag, op).is_some_and(|lanes| guaranteed_lanes(dag, op, lanes, depth))
+    Lanes::all(dag, op).is_some_and(|lanes| guaranteed_lanes(dag, assume, op, lanes, depth))
 }
 
 /// `isGuaranteedNotToBeUndefOrPoison(Op, DemandedElts, UndefOrPoison, Depth)`.
 fn guaranteed_lanes(
     dag: &SelectionDAG,
+    assume: Assume,
     op: SDValue,
     demanded: Lanes,
     depth: u32,
@@ -183,8 +197,8 @@ fn guaranteed_lanes(
         return true;
     }
     // An operand asked as a whole: every lane it has.
-    let whole = |operand: SDValue| guaranteed_not_undef_or_poison(dag, operand, depth + 1);
-    let lanes_of = |operand: SDValue, lanes: Lanes| guaranteed_lanes(dag, operand, lanes, depth + 1);
+    let whole = |operand: SDValue| guaranteed_not_undef_or_poison(dag, assume, operand, depth + 1);
+    let lanes_of = |operand: SDValue, lanes: Lanes| guaranteed_lanes(dag, assume, operand, lanes, depth + 1);
     let creates = |lanes: Lanes| can_create_lanes(dag, op, lanes, true, depth);
     match opcode {
         // A `Register` leaf stands for the `CopyFromReg` of a built DAG: the
@@ -237,7 +251,7 @@ fn guaranteed_lanes(
             let lanes = dag.value_type(source).lanes();
             match dag.constant(dag.operand(op, 1)) {
                 Some(at) if at < u128::from(lanes) && lanes <= 128 => lanes_of(source, Lanes(1 << at)),
-                _ => creates_nothing_from_operands(dag, op, depth),
+                _ => creates_nothing_from_operands(dag, assume, op, depth),
             }
         }
         ISD::InsertVectorElt => {
@@ -251,7 +265,7 @@ fn guaranteed_lanes(
                     let rest = Lanes(demanded.0 & !(1 << at));
                     rest.0 == 0 || lanes_of(peek_through_inserts(dag, vector, rest), rest)
                 }
-                _ => creates_nothing_from_operands(dag, op, depth),
+                _ => creates_nothing_from_operands(dag, assume, op, depth),
             }
         }
         ISD::ScalarToVector => {
@@ -260,6 +274,8 @@ fn guaranteed_lanes(
             }
             !demanded.has(0) || whole(dag.operand(op, 0))
         }
+        // The load's value (not its chain) is defined where its pointer is.
+        ISD::Load if assume.loads && op.res == 0 => whole(dag.operand(op, 1)),
         ISD::Select => {
             !creates(demanded)
                 && whole(dag.operand(op, 0))
@@ -300,7 +316,7 @@ fn guaranteed_lanes(
         | ISD::VSelect => {
             !creates(demanded) && (0..dag.node(op).ops.len()).all(|at| lanes_of(dag.operand(op, at), demanded))
         }
-        _ => creates_nothing_from_operands(dag, op, depth),
+        _ => creates_nothing_from_operands(dag, assume, op, depth),
     }
 }
 
@@ -308,11 +324,13 @@ fn guaranteed_lanes(
 /// undef or poison (every lane of each).
 fn creates_nothing_from_operands(
     dag: &SelectionDAG,
+    assume: Assume,
     op: SDValue,
     depth: u32,
 ) -> bool {
     !can_create_undef_or_poison(dag, op, true, depth)
-        && (0..dag.node(op).ops.len()).all(|at| guaranteed_not_undef_or_poison(dag, dag.operand(op, at), depth + 1))
+        && (0..dag.node(op).ops.len())
+            .all(|at| guaranteed_not_undef_or_poison(dag, assume, dag.operand(op, at), depth + 1))
 }
 
 /// `canCreateUndefOrPoison(Op, UndefOrPoison, ConsiderFlags, Depth)`.

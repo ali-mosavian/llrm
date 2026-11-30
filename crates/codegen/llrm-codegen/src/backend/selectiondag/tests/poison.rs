@@ -6,7 +6,7 @@
 //! way and the list the other.
 
 use super::super::dag_combiner::{CombineHooks, CombineLevel, DagCombiner};
-use super::super::poison;
+use super::super::poison::{self, Assume};
 use super::*;
 use crate::backend::selectiondag::{MemBase, MemInfo};
 
@@ -14,6 +14,18 @@ struct Pushes;
 
 impl CombineHooks for Pushes {
     fn push_freeze_through_operands(&self) -> bool {
+        true
+    }
+}
+
+struct PushesAndTrustsLoads;
+
+impl CombineHooks for PushesAndTrustsLoads {
+    fn push_freeze_through_operands(&self) -> bool {
+        true
+    }
+
+    fn loads_are_defined(&self) -> bool {
         true
     }
 }
@@ -52,7 +64,7 @@ fn a_frozen_load_stays_frozen() {
     let frozen = dag.get_node(ISD::Freeze, EVT::I32, &[load]);
     let root = combine(&mut dag, frozen);
     assert_eq!(dag.opcode(root), ISD::Freeze, "{}", dag.dump());
-    assert!(!poison::guaranteed_not_undef_or_poison(&dag, load, 0));
+    assert!(!poison::guaranteed_not_undef_or_poison(&dag, Assume::default(), load, 0));
 }
 
 /// A shift by `y & 7` of a 32-bit value is in range
@@ -122,8 +134,8 @@ fn a_count_with_a_zero_poison_is_defined_for_a_known_nonzero_operand() {
     let nonzero = dag.get_node(ISD::Or, EVT::I32, &[x, one]);
     let counted = dag.get_node(ISD::CtTzZeroPoison, EVT::I32, &[nonzero]);
     let plain = dag.get_node(ISD::CtTzZeroPoison, EVT::I32, &[x]);
-    assert!(poison::guaranteed_not_undef_or_poison(&dag, counted, 0));
-    assert!(!poison::guaranteed_not_undef_or_poison(&dag, plain, 0));
+    assert!(poison::guaranteed_not_undef_or_poison(&dag, Assume::default(), counted, 0));
+    assert!(!poison::guaranteed_not_undef_or_poison(&dag, Assume::default(), plain, 0));
 }
 
 /// `extractelt (build_vector a, x << y), 0` reads the lane that is defined:
@@ -139,8 +151,8 @@ fn an_extract_of_a_defined_lane_is_defined() {
     let (zero, one) = (dag.get_constant(0, EVT::I32), dag.get_constant(1, EVT::I32));
     let first = dag.get_node(ISD::ExtractElement, EVT::I32, &[vector, zero]);
     let second = dag.get_node(ISD::ExtractElement, EVT::I32, &[vector, one]);
-    assert!(poison::guaranteed_not_undef_or_poison(&dag, first, 0));
-    assert!(!poison::guaranteed_not_undef_or_poison(&dag, second, 0));
+    assert!(poison::guaranteed_not_undef_or_poison(&dag, Assume::default(), first, 0));
+    assert!(!poison::guaranteed_not_undef_or_poison(&dag, Assume::default(), second, 0));
 }
 
 /// An assertion makes poison where it fails; an add without flags makes none.
@@ -153,4 +165,27 @@ fn an_assertion_can_create_poison_and_a_plain_add_cannot() {
     assert!(poison::can_create_undef_or_poison(&dag, asserted, false, 0));
     let sum = dag.get_node(ISD::Add, EVT::I32, &[x, x]);
     assert!(!poison::can_create_undef_or_poison(&dag, sum, true, 0));
+}
+
+/// DEVIATE SD213-OS: a target that trusts loads (x86 at -Os) drops the freeze
+/// of a load through a defined pointer, as the list did before the translation;
+/// the pin's table, the default, keeps it (`a_frozen_load_stays_frozen`).
+#[test]
+fn a_target_that_trusts_loads_drops_the_freeze_of_a_load() {
+    let mut dag = dag();
+    let (ptr, chain) = (dag.get_register(EVT::I32, 7), dag.entry_node());
+    let info = MemInfo {
+        mem_vt: EVT::I32,
+        align: 4,
+        volatile: false,
+        base: MemBase::Stack(0),
+        ext: None,
+        space: 0,
+        ordering: None,
+    };
+    let load = dag.get_load(EVT::I32, chain, ptr, info);
+    let frozen = dag.get_node(ISD::Freeze, EVT::I32, &[load]);
+    dag.set_root(frozen);
+    DagCombiner::new(&mut dag, &mut PushesAndTrustsLoads, CombineLevel::BeforeLegalizeTypes).run();
+    assert_eq!(dag.get_root(), load, "{}", dag.dump());
 }
