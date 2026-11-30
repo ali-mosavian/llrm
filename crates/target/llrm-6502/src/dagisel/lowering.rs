@@ -190,7 +190,7 @@ pub fn target_lowering(c_symbol_prefix: &str) -> TargetLowering {
         tl.set_operation_action(SetCCCarry, vt, Action::Custom);
     }
     // a compare of two longs is one borrow chain over every byte: the node on
-    // the halves is expanded into the chain (DEVIATE SC1)
+    // the halves is expanded into the chain (DEVIATE 6502-SC1)
     tl.set_operation_action(SetCCCarry, MVT::I32, Action::Custom);
     // softened floats: compiler-rt's routines
     tl.set_soft_float_libcall_names();
