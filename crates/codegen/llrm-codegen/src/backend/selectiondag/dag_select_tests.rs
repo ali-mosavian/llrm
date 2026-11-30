@@ -122,7 +122,6 @@ fn through(text: &str) -> Result<Vec<Vec<String>>, String> {
     let frame = Frame(cells.collect());
     let ctx = EmitContext {
         indirect: &HashMap::default(),
-        x87_prices: None,
         tables: &[],
         caller_saved: &Default::default(),
         conventions: &super::emit_api::NoConventions,

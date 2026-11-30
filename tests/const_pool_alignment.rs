@@ -58,14 +58,15 @@ fn test_a_dword_constant_after_an_extended_one_is_on_a_dword_boundary() {
 /// Four-byte constants that already sit on a dword boundary were each given an
 /// `align 4`, which raised every such program's data segment from word to dword
 /// and grew nine linked m16 programs by 2 bytes at -Os (float_bits, floats,
-/// fpbench: 1,852 -> 1,854).
+/// fpbench: 1,852 -> 1,854). Only -Os: at O1-O3 the `align 4` is what keeps the
+/// constant on a dword address wherever the segment lands.
 #[test]
-fn test_dword_constants_on_their_boundary_ask_for_no_alignment() {
+fn test_at_os_dword_constants_on_their_boundary_ask_for_no_alignment() {
     let scratch = tempfile::tempdir().unwrap();
     std::fs::write(scratch.path().join("a.c"), "float f(float x) { return x * 0.3f + 1.5f; }\n").unwrap();
     let output = common::cc::llrm_c()
         .current_dir(scratch.path())
-        .args(["--target=x86_32-wat", "-m32", "-mabi=sysv", "-march=i486", "-O2", "-S", "-o", "a.s", "a.c"])
+        .args(["--target=x86_32-wat", "-m32", "-mabi=sysv", "-march=i486", "-Os", "-S", "-o", "a.s", "a.c"])
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
