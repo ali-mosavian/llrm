@@ -594,6 +594,12 @@ pub fn finish_with(
                 .filter_map(|(id, _)| function.blocks.iter().position(|block| block.id == *id)),
         )
         .collect();
+    let mut entries = vec![Vec::new(); function.blocks.len()];
+    for (from, next) in crate::regalloc::successors(function).into_iter().enumerate() {
+        for to in next {
+            entries[to].push(from);
+        }
+    }
     let inputs = FrameInputs::of(&insts, function, assignment, slots, short);
     let frame_indices = &inputs.frame_indices;
     let call_area = |kept_sequences: &dyn Fn(usize) -> bool| call_area(&insts, kept_sequences);
@@ -612,12 +618,20 @@ pub fn finish_with(
         .unwrap_or(0);
     let frame_reach = frame_of(widest_call).stack_size + widest_call < 32000;
     let pushes = match pushes {
-        Some(price) => {
-            crate::callpush::plan(&insts, &blocks, assignment, cpu, price, short, frame_reach, |max_call_frame| {
+        Some(price) => crate::callpush::plan(
+            &insts,
+            &blocks,
+            &entries,
+            assignment,
+            cpu,
+            price,
+            short,
+            frame_reach,
+            |max_call_frame| {
                 let (opening, closing) = frame_ops(&frame_of(max_call_frame), cpu, push_frame, short, wants_size)?;
                 frame_cost_with(&[opening, closing].concat(), cpu, short)
-            })?
-        }
+            },
+        )?,
         None => crate::callpush::Plan::default(),
     };
     let kept_area = call_area(&|at| pushes.keeps_frame(at));

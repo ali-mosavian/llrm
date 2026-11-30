@@ -42,6 +42,26 @@ impl F80Image {
     }
 }
 
+/// Where a global's bytes lie, which decides whether padding it is free
+/// (`DataLayout::free_padding`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    /// In a segment the image stores no bytes of (BSS).
+    Unstored,
+    /// In stored data, at an offset not known yet.
+    Stored,
+    /// In stored data at `offset` of a segment that starts `segment`-aligned.
+    At { offset: i64, segment: i64 },
+}
+
+impl Placement {
+    /// BSS where `uninitialized`, else stored data at an offset not known yet.
+    #[must_use]
+    pub fn bss(uninitialized: bool) -> Self {
+        if uninitialized { Self::Unstored } else { Self::Stored }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DataLayout {
     pub big_endian: bool,
@@ -435,6 +455,25 @@ impl DataLayout {
         }
     }
 
+    /// Whether aligning an item at `place` to `to` costs the image no byte:
+    /// the one predicate every raise kept only where free asks (DEVIATE
+    /// ZEROINIT-PREFERRED-ALIGN, `global_align`, and the -Os data of
+    /// DATA-ORDER-OS). Free in a segment the image stores no bytes of, or at
+    /// an offset already a multiple of `to` in a segment that starts at least
+    /// that aligned: stating it pads nothing and raises no segment the linker
+    /// would pad before.
+    #[must_use]
+    pub fn free_padding(
+        place: Placement,
+        to: i64,
+    ) -> bool {
+        match place {
+            Placement::Unstored => true,
+            Placement::Stored => false,
+            Placement::At { offset, segment } => offset % to == 0 && segment >= to,
+        }
+    }
+
     /// The alignment a global variable is emitted at:
     /// `DataLayout::getPreferredAlign(GV)`
     /// (<https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/IR/DataLayout.cpp#L1003-L1038>)
@@ -446,10 +485,10 @@ impl DataLayout {
     /// A stated alignment of a global in a section is kept exactly.
     ///
     /// DEVIATE ZEROINIT-PREFERRED-ALIGN: where the padding costs the image no
-    /// byte (`free_padding`: the emitter stores the global as uninitialized
-    /// data), a stated alignment below the preferred one is raised to it, not
-    /// only to the ABI's, and to `if_free`, the raise a pass left for here
-    /// where size is preferred: it trades nothing for aligned accesses.
+    /// byte (`free_padding` at `place`), a stated alignment below the
+    /// preferred one is raised to it, not only to the ABI's, and to `if_free`,
+    /// the raise a pass left for here where size is preferred: it trades
+    /// nothing for aligned accesses.
     pub fn global_align(
         &self,
         types: &Types,
@@ -458,19 +497,37 @@ impl DataLayout {
         in_section: bool,
         initialized: bool,
         large_to_16: bool,
-        free_padding: bool,
+        place: Placement,
+        if_free: Option<u64>,
+    ) -> u64 {
+        let align =
+            |free: bool| self.global_align_if(types, ty, stated, in_section, initialized, large_to_16, free, if_free);
+        let raised = align(true);
+        if Self::free_padding(place, raised as i64) { raised } else { align(false) }
+    }
+
+    /// `global_align` where its padding is free or not.
+    fn global_align_if(
+        &self,
+        types: &Types,
+        ty: TypeId,
+        stated: Option<u64>,
+        in_section: bool,
+        initialized: bool,
+        large_to_16: bool,
+        free: bool,
         if_free: Option<u64>,
     ) -> u64 {
         let mut align = self.pref_align(types, ty);
         match stated {
             Some(stated) if in_section => return stated,
             Some(stated) if stated >= align => align = stated,
-            Some(_) if free_padding => {}
+            Some(_) if free => {}
             Some(stated) => align = stated.max(self.align(types, ty)),
             None if large_to_16 && initialized && align < 16 && self.size_bits(types, ty) > 128 => align = 16,
             None => {}
         }
-        if free_padding {
+        if free {
             align = align.max(if_free.unwrap_or(1));
         }
         match stated {
@@ -751,7 +808,19 @@ pub fn float_bits(kind: FloatKind) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::DataLayout;
+    use super::{DataLayout, Placement};
+
+    /// A raise is free in BSS, or at an offset already on the boundary of a
+    /// segment already that aligned; a word-aligned segment would have to be
+    /// raised, which the linker pays for before it.
+    #[test]
+    fn test_free_padding_is_bss_or_an_offset_on_the_boundary_of_a_segment_that_wide() {
+        assert!(DataLayout::free_padding(Placement::Unstored, 4));
+        assert!(!DataLayout::free_padding(Placement::Stored, 4));
+        assert!(DataLayout::free_padding(Placement::At { offset: 8, segment: 4 }, 4));
+        assert!(!DataLayout::free_padding(Placement::At { offset: 8, segment: 2 }, 4));
+        assert!(!DataLayout::free_padding(Placement::At { offset: 6, segment: 4 }, 4));
+    }
 
     /// `size_bits` and `store_size` called each other for a `metadata` type
     /// (the operand of a constrained FP intrinsic) until the stack ended:
@@ -867,7 +936,7 @@ mod tests {
         };
         let layout = DataLayout::parse("i32:32-i8:8").unwrap();
         let align = |name, stated, section, initialized| {
-            layout.global_align(types, of(name), stated, section, initialized, true, false, None)
+            layout.global_align(types, of(name), stated, section, initialized, true, Placement::Stored, None)
         };
         assert_eq!(align("w", None, false, true), 4);
         assert_eq!(align("b", None, false, true), 1);
@@ -877,7 +946,7 @@ mod tests {
         assert_eq!(align("w", Some(1), false, true), 4, "raised to the type's ABI alignment");
         assert_eq!(align("w", Some(1), true, true), 1, "kept exactly in a section");
         assert_eq!(
-            layout.global_align(types, of("big"), None, false, true, false, false, None),
+            layout.global_align(types, of("big"), None, false, true, false, Placement::Stored, None),
             1,
             "a target of 64K segments does not raise a large global"
         );
@@ -896,12 +965,17 @@ mod tests {
             _ => unreachable!("a variable"),
         };
         let layout = DataLayout::parse("f32:16:32-f64:16:64").unwrap();
-        let align = |free| layout.global_align(&module.context.types, ty, Some(2), false, true, true, free, None);
+        let align = |free| {
+            layout.global_align(&module.context.types, ty, Some(2), false, true, true, Placement::bss(free), None)
+        };
         assert_eq!(align(false), 2, "stored data: the ABI's alignment");
         assert_eq!(align(true), 4, "free padding: the preferred alignment");
-        let in_section = layout.global_align(&module.context.types, ty, Some(2), true, true, true, true, None);
+        let in_section =
+            layout.global_align(&module.context.types, ty, Some(2), true, true, true, Placement::Unstored, None);
         assert_eq!(in_section, 2, "a section keeps its stated alignment");
-        let left = |free| layout.global_align(&module.context.types, ty, Some(2), false, true, true, free, Some(8));
+        let left = |free| {
+            layout.global_align(&module.context.types, ty, Some(2), false, true, true, Placement::bss(free), Some(8))
+        };
         assert_eq!(left(false), 2, "a pass's raise left for free padding is not given to stored data");
         assert_eq!(left(true), 8, "free padding: the raise the pass left");
     }

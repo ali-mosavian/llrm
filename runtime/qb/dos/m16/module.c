@@ -1,11 +1,10 @@
 /* The compiled module's header (QB B$GETMODCODE). */
 #include "module.h"
 
-extern unsigned qb_module_segment;
-
 /* Offsets in the header (MODULE_CODE). */
 enum ModuleWord {
-    OF_MOD = 2, /* the name, 8 characters */
+    OF_MOD = 2,  /* the name, 8 characters */
+    OF_STA = 10, /* the statement table, 0 for none */
     OF_DS = 12, /* the READ/DATA lines, in DGROUP */
     OF_DAT = 14 /* the module's data area, in DGROUP */
 };
@@ -30,18 +29,14 @@ ModuleData *module_data(void)
     return (ModuleData *)module_word(OF_DAT);
 }
 
-void module_name(char *name)
+unsigned module_name(char *name)
 {
     u8 QB_FAR *header = (u8 QB_FAR *)((unsigned long)qb_module_segment << 16);
     unsigned at;
 
     for (at = 0; at < MODULE_NAME_LENGTH; at++)
         name[at] = header[OF_MOD + at];
-}
-
-unsigned module_code_segment(void)
-{
-    return qb_module_segment;
+    return ((u16 QB_FAR *)header)[OF_STA / 2];
 }
 
 const char *module_first_data(void)

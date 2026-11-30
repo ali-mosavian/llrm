@@ -1110,7 +1110,6 @@ fn selected_in(
     };
     tli.set_small_divide(cpu.bytes_strict() && (cpu.size || arch.small_divide_at_o1()));
     tli.set_size_only(cpu.size);
-    tli.set_fast_divide_in_loops(arch.fast_divide_in_loops_at_size());
     // The soft-float routines are spelled as the C compiler spelled their
     // definitions.
     for (name, number, symbol) in libcalls {
@@ -1426,23 +1425,6 @@ fn selected_in(
         .map(|r| regs.root(*r))
         .filter(|r| !kept.contains(r) && !frame_registers.contains(r))
         .collect();
-    let x87_prices = (!arch.scalar_sse())
-        .then(|| {
-            let cost = |name: &str| cpu.cost(name).ok();
-            Some(llrm_codegen::backend::selectiondag::emit_api::X87Prices {
-                load: cost("x87_load")?,
-                add: cost("x87_add")?,
-                add_m: cost("x87_add_m")?,
-                mul: cost("x87_mul")?,
-                mul_m: cost("x87_mul_m")?,
-                div: cost("x87_div")?,
-                div_m: cost("x87_div_m")?,
-                milliclocks_per_byte: cpu.speed_milliclocks_per_byte_on(&*machine),
-                memory_bytes: if matches!(address_mode, AddrMode::Real16) { 4 } else { 6 },
-                bytes_strict: cpu.bytes_strict(),
-            })
-        })
-        .flatten();
     let indirect: HashMap<i64, Vec<i64>> = info
         .indirect_targets
         .iter()
@@ -1450,7 +1432,6 @@ fn selected_in(
         .collect();
     let ctx = EmitContext {
         indirect: &indirect,
-        x87_prices,
         tables: &tables_of_function,
         caller_saved: &caller_saved,
         conventions: &CallConventions { module, arch, contracts, general: &cpu.general },
@@ -1513,7 +1494,6 @@ fn selected_in(
     // DEVIATE SELB: a select of two constants is a branch where the block runs
     // often enough to pay its bytes.
     let select_branch = if cpu.speed_rate && !cpu.size { cpu.branch_constant_selects } else { 0 };
-    let fast_divide = tli.small_divide() && tli.fast_divide_in_loops();
     // DEVIATE MUL-HOT: see `X86Lowering::hot_chains`.
     let hot_mul = cpu.size && !cpu.min_size && machine.tti().is_some_and(|tti| tti.mul_chains_hot_at_size());
     // How often the function runs per run of the program, from its direct
@@ -1524,11 +1504,7 @@ fn selected_in(
     } else {
         1.0
     };
-    let frequencies = (((mul_rate > 0 || price_pin) && !mul_by_clocks)
-        || divide_bytes
-        || select_branch > 0
-        || fast_divide
-        || hot_mul)
+    let frequencies = (((mul_rate > 0 || price_pin) && !mul_by_clocks) || divide_bytes || select_branch > 0 || hot_mul)
         .then(|| {
             let bpi = info
                 .bpi

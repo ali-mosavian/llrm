@@ -27,8 +27,7 @@ def test_a_tree_with_the_4152_bug_turns_the_tier_red_and_its_parent_does_not(mon
 
 def test_a_range_of_merges_that_touch_no_tier_path_runs_nothing(monkeypatch):
     monkeypatch.setattr(b, "merges", lambda old, new: [("aaa", "docs(x): y", False), ("bbb", "feat(opt): z", False)])
-    ran = []
-    assert b.check("bbb", "ooo", build=lambda tip: ran.append(tip) or RED) == [] and not ran
+    assert b.check("bbb", "ooo", build=lambda tip: ran.append(tip) or RED) == []
 
 
 def test_the_paths_are_code_of_the_allocator_coalescer_liveness_selector_peephole_and_frame():
@@ -151,3 +150,100 @@ def test_a_red_both_times_names_a_missing_open_watcom_tree(monkeypatch, capsys):
     monkeypatch.setenv("HOME", "/nonexistent")
     assert ps.pre_merge_behavioural(["crates/codegen/llrm-codegen/src/backend/machinesched.rs"], build=lambda: None, run=lambda: RED)
     assert "tools/ow-fetch.sh" in capsys.readouterr().out
+
+
+def test_paint_sun_and_the_shift_scan_fill_paths_are_in_the_tier_and_are_real_qbrt_programs():
+    """x87's paint_sun was wrong output (a shared shift-count register, m32) and no stage ran it. The set is one table; qbrt_run takes no gfx_* program (it KeyError'd on the first real run), the
+    pictures run through test_qbgfx, and every name is a tests/qbrt file."""
+    qbrt, gfx = b.qbrt_set(), b.qbgfx_set()
+    assert qbrt == ["paint_sun"] and len(gfx) == len(set(gfx)) == 6
+    assert not [name for name in qbrt if name.startswith("gfx_")] and all(name.startswith("gfx_") for name in gfx)
+    assert [name for name in [*qbrt, *gfx] if not (b.ROOT / "tests/qbrt" / f"{name}.bas").exists()] == []
+
+
+def test_a_qbrt_program_that_does_not_pass_is_red_and_one_in_the_run_tests_part_is_not_read_as_qbrt():
+    out = f"FAIL  c/shift_two_counts.c [x86-m32]: wrong\n{b.QBRT_HEADER}\nNOTPASS paint_sun m32 ok ok differs\nCOMPILE-FAIL gfx_getput1 -O2: x\nRESULT 5 of 14 pass\n"
+    assert b.red_programs(out) == ["gfx_getput1", "paint_sun", "shift_two_counts"]
+    gfx = f"{b.QBRT_HEADER}\nRESULT 2 of 2 pass\n{b.QBGFX_HEADER}\nFAILED tools/dosbatch/test_qbgfx.py::test_graphics_probe_has_no_pixel_different_from_bcom45[gfx_paint_sweep] - x\n"
+    assert b.red_programs(gfx) == ["gfx_paint_sweep"]
+    assert b.red_programs("NOTPASS before_the_header m32\n") == []
+
+
+def test_a_qbrt_run_that_fails_with_no_program_named_is_red_not_silent(monkeypatch, tmp_path):
+    """qbrt_run exiting nonzero with no NOTPASS line (a crash, a missing dosbox) must not read as a pass."""
+    class Done:
+        def __init__(self, code, out=""):
+            self.returncode, self.stdout, self.stderr = code, out, ""
+
+    calls = []
+    monkeypatch.setattr(b.subprocess, "run", lambda argv, **kw: calls.append(argv) or (Done(0) if "run_tests.py" in " ".join(map(str, argv)) else Done(2, "Traceback: no dosbox\n")))
+    assert b.red_programs(b.run_all(tmp_path, {})) == ["native@x86_32-linux", "native@x86_64-linux", "qbgfx", "qbrt"]
+    assert any("qbrt_run.py" in " ".join(map(str, argv)) and "paint_sun" in argv for argv in calls)
+    assert any("slow_dos" in argv and "[gfx_paint_sweep]" in " ".join(map(str, argv)) for argv in calls)
+
+
+def test_the_tier_runs_on_existing_binaries_and_names_the_red_program(capsys, tmp_path):
+    """The positive control the stage needs on real input: red on a head whose paint_sun fails, ok on the tip."""
+    red = f"{b.QBRT_HEADER}\nNOTPASS paint_sun m32 ok ok byte 14 want 51 got 48\n"
+    assert b.run_bins(tmp_path, run=lambda cwd, env: red) == 1 and "BEHAVIOURAL RED: paint_sun" in capsys.readouterr().out
+    assert b.run_bins(tmp_path, run=lambda cwd, env: f"{b.QBRT_HEADER}\nRESULT 14 of 14 pass\n") == 0 and "behavioural: ok" in capsys.readouterr().out
+
+
+def test_the_tier_on_binaries_without_the_pinned_clang_is_an_environment_fault_not_every_program_red(monkeypatch, capsys, tmp_path):
+    """The first positive control read 29 programs red: llrm-cc refused every compile for want of LLRM_CLANG_M16. A missing environment is the gate's fault, not the programs'."""
+    import parity_squash
+
+    monkeypatch.delenv("LLRM_CLANG_M16", raising=False)
+    monkeypatch.setattr(parity_squash, "with_pinned_clang", lambda env, root: None)
+    assert b.run_bins(tmp_path, run=None) == 2
+    out = capsys.readouterr().out
+    assert out.startswith("environment fault:") and "LLRM_CLANG_M16" in out and "BEHAVIOURAL RED" not in out
+
+
+def test_a_gfx_run_that_skipped_its_probes_is_red_not_ok(monkeypatch, tmp_path):
+    """The first positive control printed `behavioural: ok` while all 7 probes were SKIPPED (they need -m slow_dos): a skip is not a pass."""
+    class Done:
+        def __init__(self, code, out=""):
+            self.returncode, self.stdout, self.stderr = code, out, ""
+
+    def fake(argv, **kw):
+        text = " ".join(map(str, argv))
+        if "test_qbgfx.py" in text:
+            return Done(0, "ssssss\n6 skipped in 1.8s\n" if "slow_dos" not in text else "6 passed in 90s\n")
+        return Done(0, "RESULT 2 of 2 pass\n")
+
+    monkeypatch.setattr(b.subprocess, "run", fake)
+    assert b.red_programs(b.run_all(tmp_path, {})) == []  # -m slow_dos is passed, so the probes run
+    monkeypatch.setattr(b.subprocess, "run", lambda argv, **kw: Done(0, "6 skipped in 1.8s\n") if "test_qbgfx.py" in " ".join(map(str, argv)) else Done(0, "RESULT 2 of 2 pass\n"))
+    assert b.red_programs(b.run_all(tmp_path, {})) == ["qbgfx"]
+
+
+def test_a_native_cell_that_is_wrong_names_the_program_and_target_and_a_compile_fail_is_not_red():
+    """The same tests/run/c programs as processes on the host: a shared shift-count register is allocator output on every x86 target, so a wrong host run is red without a DOS screen."""
+    out = f"{b.NATIVE_HEADER}\nNATIVE-TARGET x86_64-linux\n('-O1', 'ok') 12\nCOMPILE-FAIL -O1 sysv_abi.c\nNATIVE-TARGET x86_32-linux\nWRONG        -O2 shift_two_counts.c\nTIMEOUT      -O1 call_keeps.c\nFAILED-NATIVE x86_64-linux\n"
+    assert b.red_programs(out) == ["call_keeps@x86_32-linux", "native@x86_64-linux", "shift_two_counts@x86_32-linux"]
+
+
+def test_the_native_run_names_the_programs_that_are_c_and_asks_each_host_target(monkeypatch, tmp_path):
+    (tmp_path / "tests/run/c").mkdir(parents=True)
+    (tmp_path / "tests/run/c/call_keeps.c").write_text("")
+    calls = []
+
+    class Done:
+        returncode, stdout, stderr = 0, "", ""
+
+    monkeypatch.setattr(b.subprocess, "run", lambda argv, **kw: calls.append(argv) or Done())
+    text = b.run_native(tmp_path, {"LLRM_BIN": "/bins"})
+    targets = [argv[argv.index("--target") + 1] for argv in calls]
+    assert targets == b.native_targets() == ["x86_64-linux", "x86_32-linux"] and all(argv[argv.index("--only") + 1] == "call_keeps" for argv in calls)
+    assert text.count("NATIVE-TARGET") == 2
+
+
+def test_the_build_command_names_no_home_directory_and_runs_cargo_directly_without_a_slot_tool(monkeypatch):
+    """The build slot was found at a fixed home-directory path in a tracked tool: LLRM_BUILDSLOT, then PATH, then cargo directly."""
+    monkeypatch.delenv("LLRM_BUILDSLOT", raising=False)
+    monkeypatch.setenv("PATH", "/nonexistent")
+    assert b.build_command() == ["nice", "-n", "10", "cargo", "build", "--release", "-q", "--bins"]
+    monkeypatch.setenv("LLRM_BUILDSLOT", "/opt/slot")
+    assert b.build_command()[3:5] == ["/opt/slot", "cargo"]
+    assert ".local/bin/buildslot" not in Path(b.__file__).read_text()

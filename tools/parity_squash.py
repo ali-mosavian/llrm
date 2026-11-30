@@ -50,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clangtree  # noqa: E402
 from stages import PREFIX, stage, summary as stage_summary  # noqa: E402
 import pidfile  # noqa: E402
+import rows_resurrected  # noqa: E402
 
 
 MERGE_DRIVER = "python3 tools/merge_tests_append.py %O %A %B"  # .gitattributes names it for the tests files; a git config is per clone, so every git below gets it here
@@ -350,7 +351,8 @@ def refusals(head: str, description: str, base: str = BASE, cwd: Path = ROOT, ti
         return [f"the PR head does not contain {base}: merge it in first (a stale head squashes other PRs' work away)"]
     why = [f"{page}: still links to {path}, which the squash deletes; remove or repoint the link in this PR" for path, page in dead_links(base, head, cwd)]
     soft = body_checks(head, description, base, cwd, title) if BODY_CHECKS == "refuse" else []
-    return subject_refusals(title) + subject_length(title)[1] + soft + why + conflict_markers(base, head, cwd) + assistant_mentions(title, description, base, head, cwd)
+    back = [f"{row}: a row release/next deleted, brought back unchanged (an old branch's `merge=union` attribute merges rows by union): drop it, or edit it if it is meant to return" for row in rows_resurrected.resurrected(base, head, cwd)]
+    return subject_refusals(title) + subject_length(title)[1] + soft + why + back + conflict_markers(base, head, cwd) + assistant_mentions(title, description, base, head, cwd)
 
 
 PRECHECK_CACHE = LANDED_LOG.parent / "precheck-cache.json"  # (PR head sha, release/next sha) -> the verdict line, and the head's own check failures per sha: ~40 candidates per cycle must not rebuild the dev checkout each
@@ -572,6 +574,14 @@ def smoke_bins(env: dict | None = None) -> str:
 def bins_command(directory: Path) -> list[str]:
     """The cargo build that refreshes every binary."""
     return ["cargo", "build", "--release", "--bins", "-q"]
+
+
+def bins_dir_or_none() -> str | None:
+    """The release bin dir `smoke_bins` names, or None where the three binaries are not there (ensure_bins has already said so)."""
+    try:
+        return smoke_bins()
+    except SystemExit:
+        return None
 
 
 def ensure_bins(env: dict | None = None, build=None, cwd: Path = ROOT) -> str:
@@ -1299,9 +1309,13 @@ def tool_test_failures(files: list[str], root: Path = ROOT, run=subprocess.run, 
     if why := (ensure or ensure_bins)():  # the tools resolve the release binaries and refuse stale ones: the 02:32 batch died on "stale binaries" here, before the build stage ran
         return [why]
     stage("tool-tests")
+    import tool_env  # noqa: PLC0415
+
+    env = tool_env.with_bins_on_path(tool_env.from_runner_env(os.environ), bins_dir_or_none())  # one resolver: a launch path that never exported the tool vars still finds them in runner.env
+    print(f"tool-tests: {tool_env.presence(env)}")
     cap = float(os.environ.get("TOOLTEST_CAP") or 1800)  # runner.env: seconds; a test file that runs 10-20 min refused every batch at the old 600
     try:
-        done = run(["uv", "run", "-q", "--project", "tools", "python", "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *[f"--deselect={one}" for one in GATE_ONLY_TESTS], *tests], cwd=root, capture_output=True, text=True, errors="replace", timeout=cap)
+        done = run(["uv", "run", "-q", "--project", "tools", "python", "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *[f"--deselect={one}" for one in GATE_ONLY_TESTS], *tests], cwd=root, env=env, capture_output=True, text=True, errors="replace", timeout=cap)
     except subprocess.TimeoutExpired:  # an uncaught timeout killed the batch with no REFUSED line, and the PR came back every pass
         return [f"the tool tests ran past {cap:g} s"]
     if done.returncode == 0:
@@ -1446,7 +1460,7 @@ def pre_merge_behavioural(files: list[str], build=None, run=None) -> list[str]:
     if red:  # one run is no proof: the same code was 0 wrong at 14:44 and 23 wrong at 14:46 (Open Watcom tree missing) and refused #5785
         print(f"behavioural: {len(red)} wrong; running once more on the same tree{red_env_cause()}")
         red = [program for program in behavioural.red_programs((run or _run_behavioural)()) if program in red]
-    print(f"behavioural: {len(behavioural.PROGRAMS)} programs, {len(red)} wrong, {time.time() - started:.0f}s{red_env_cause() if red else ''}")
+    print(f"behavioural: {len(behavioural.PROGRAMS) + len(behavioural.qbrt_set()) + len(behavioural.qbgfx_set())} programs, {len(red)} wrong, {time.time() - started:.0f}s{red_env_cause() if red else ''}")
     return red
 
 
@@ -1510,6 +1524,20 @@ def _build_base_tree(tree: Path, target: Path, base_sha: str) -> None:
     for one in (target / "release").iterdir():
         if one.is_file():
             one.touch()  # the runners refuse a binary older than its sources
+
+
+def pre_merge_deviate(found=None, today=None) -> list[str]:
+    """The DEVIATE comments of the merged tree that tools/deviate.py refuses (a new one with no owner or exit, an exit in the past, a clash), none when clean. It reads comments in crates,
+    which the tool tests of a batch never cover: tools/test_deviate.py runs only for a diff in tools/. The tree is the runner's own, so the scan is the merged one."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import deviate  # noqa: PLC0415
+
+    found = found if found is not None else deviate.declarations()
+    today = today or datetime.date.today()
+    for line in deviate.warnings(found, today, deviate.owners(), deviate.baseline()):
+        print(f"DEVIATE WARN: {line}")  # the owner reads it in the batch log; a refusal comes a week later
+    bad, stale = deviate.check(found, today, deviate.owners(), deviate.row_ids(), deviate.baseline(), deviate.baseline_marks())
+    return [*bad, *(f"{ident} | tools/deviate_baseline.txt | is clean: remove it from the baseline" for ident in stale)]
 
 
 def pre_merge_os_bytes(files: list[str], build=None, base=None, measure=None) -> list[str]:
@@ -1593,8 +1621,7 @@ def _run_behavioural() -> str:
         if one.is_file():
             one.touch()  # the runners refuse a binary older than its sources
     env = {**os.environ, "LLRM_BIN": str(target), "DOSBOX_BIN": str(target / "dosbox-x")}
-    done = subprocess.run([sys.executable, "tools/dosbatch/run_tests.py", *behavioural.PROGRAMS], cwd=ROOT, env=env, capture_output=True, text=True, errors="replace", timeout=1800)
-    return done.stdout + done.stderr
+    return behavioural.run_all(ROOT, env)
 
 
 def head_files(head: str, base: str = BASE, cwd: Path = ROOT) -> list[str]:
@@ -1753,6 +1780,46 @@ def _scanners_failing_on_head(targets: list[str]) -> set[str]:
     return head_failures(git("rev-parse", BASE).strip(), compute, cache=HEAD_FAILURES / "scanners" / key)
 
 
+def batch_failures(new: list[str], smoke=None) -> list[str]:
+    """`new` without the environment faults: a fault is the gate's, so it never counts in `failed_units` and never names a PR."""
+    smoke = smoke or parity_smoke_module()
+    prefix = smoke.env_fault_prefix()
+    return [name for name in new if not smoke.CAUSES.get(name, "").startswith(prefix)]
+
+
+def only_environment_faults(lines: list[str], smoke=None) -> str | None:
+    """The first `environment fault:` line of a pytest or cargo output when every failure line (`E  ...`, `FAILED ...`, `error...`) is one, else None: the stage failed on the gate's
+    machine, not on the batch. #11012 was refused as "tools tests" on a SystemExit whose whole text was a fault."""
+    prefix = (smoke or parity_smoke_module()).env_fault_prefix()
+    failing = [line for line in lines if line.startswith(("E  ", "error"))]
+    if not failing:  # pytest -q cuts a `FAILED ... - message` summary to the terminal width, so the E lines carry the text; the summary alone is all there is without them
+        failing = [line for line in lines if line.startswith("FAILED ")]
+    faults = [line for line in failing if prefix in line]
+    return faults[0][faults[0].index(prefix) :].strip() if faults and len(faults) == len(failing) else None
+
+
+def refuse_if_environment_fault(unit: str, output: list[str], line: str, members_files, failed_units: set[str], blame, smoke=None) -> bool:
+    """For a stage that runs pytest or cargo: when the output's only failures are environment faults, refuse through `refuse_failed_tests` (RETRY, no blame) and return True."""
+    smoke = smoke or parity_smoke_module()
+    if not (fault := only_environment_faults(output, smoke)):
+        return False
+    smoke.CAUSES[unit] = fault
+    refuse_failed_tests([unit], members_files, failed_units, blame, smoke, line=line)
+    return True
+
+
+def refuse_failed_tests(new: list[str], members_files, failed_units: set[str], blame, smoke=None, line: str | None = None) -> bool:
+    """Print the refusal for the failed tests `new` (or the stage's own `line`); only the batch's own failures reach `failed_units` and the blame, so an environment fault names no PR. A batch whose only
+    failures are faults prints RETRY: nothing about any PR's head or base is wrong, and the hold would deadlock the queue."""
+    print(line or refused_tests_line(new, members_files))
+    blamed = batch_failures(new, smoke)
+    failed_units.update(blamed)
+    blame(blamed)
+    if new and not blamed:
+        print(retry_line("every failure is a fault of the gate's environment, not a PR's"))
+    return False
+
+
 def refused_tests_line(
     new: list[str],
     members_files,
@@ -1763,7 +1830,12 @@ def refused_tests_line(
     smoke = parity_smoke_module()
     broken = [name for name in new if name.endswith("did-not-run")]
     real = [name for name in new if name not in broken and not never_excused(name)]
+    prefix = smoke.env_fault_prefix()
+    faults = [name for name in real if smoke.CAUSES.get(name, "").startswith(prefix)]
+    real = [name for name in real if name not in faults]
     parts = skip_parts(new)
+    for name in faults:  # a missing binary or variable of the gate's machine: the batch's code is not what failed
+        parts.append(f"the gate's environment lacks what {name} needs: {smoke.CAUSES[name]} (a gate fault, not the batch's)")
     for name in broken:
         what = f"the lib-test stage could not run {name[len('unit '):].split('::', 1)[0]}" if name.startswith("unit ") else "the integration stage could not run its targets"
         parts.append(f"{what}: {smoke.CAUSES.get(name, 'no cause recorded')} (instrument failure, not the batch's)")
@@ -2451,7 +2523,10 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
         stage("workspace-check")
 
         def build_refused(broken: str) -> bool:
-            print(f"REFUSED: the batch does not build: {broken[:300]}")
+            line = f"REFUSED: the batch does not build: {broken[:300]}"
+            if refuse_if_environment_fault("build", broken.splitlines(), line, members_files, failed_units, blame):  # the gate's machine, not the batch's tree: RETRY
+                return False
+            print(line)
             failed_build.append(broken)
             failed_units.clear()  # a scanner run beside a tree that does not build says nothing; the build is the reason
             return False
@@ -2462,6 +2537,13 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
                 for line in batch_blame({number: infos[number]["headRefOid"] for number in group}, BASE):
                     print(line)
 
+        def refuse_tests(new: list[str]) -> bool:
+            return refuse_failed_tests(new, members_files, failed_units, blame)
+
+        def refuse_tool_tests(line: str, output: list[str]) -> bool:
+            """The tool-tests stage refuses through `refuse_failed_tests`; an output of environment faults alone is the gate's (RETRY, no blame)."""
+            return refuse_if_environment_fault("tools tests", output, line, members_files, failed_units, blame) or refuse_failed_tests(["tools tests"], members_files, failed_units, blame, line=line)
+
         def tests_pass() -> bool:
             """The lib tests and scanners on the merged tree; False after printing the refusal and noting the failed units."""
             with_pinned_clang(os.environ, ROOT)
@@ -2471,32 +2553,23 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
                 # The always-on scanners read sources and docs (milliseconds): a red one refuses the batch before the minutes of lib tests it would otherwise wait for.
                 stage("scanners-early")
                 if new := sorted(landing_scanner_failures(changed, False)):
-                    print(refused_tests_line(new, members_files))
-                    failed_units.update(new)
-                    blame(new)
-                    return False
+                    return refuse_tests(new)
                 stage("lib-tests")
                 if new := sorted(new_lib_failures(changed)):
-                    print(refused_tests_line(new, members_files))
-                    failed_units.update(new)
-                    blame(new)
-                    return False
+                    return refuse_tests(new)
                 stage("scanners")
                 if new := sorted(new_scanner_failures(changed)):
-                    print(refused_tests_line(new, members_files))
-                    failed_units.update(new)
-                    blame(new)
-                    return False
+                    return refuse_tests(new)
             if os.environ.get("LAND_FAST_TESTS") != "1":
                 stage("scanners")  # a cargo test build of the scanner targets: workspace-check's 58% of a batch hid it
             if os.environ.get("LAND_FAST_TESTS") != "1" and (new := sorted(landing_scanner_failures(git("diff", "--name-only", BASE, "HEAD").split(), False))):
-                print(refused_tests_line(new, members_files))
-                failed_units.update(new)
-                blame(new)
-                return False
+                return refuse_tests(new)
             if broken_tools := tool_test_failures(git("diff", "--name-only", BASE, "HEAD").split()):
-                print(f"REFUSED: the batch fails the tests of the tools it changes: {' / '.join(broken_tools)[:300]}")
-                failed_units.add("tools tests")
+                return refuse_tool_tests(f"REFUSED: the batch fails the tests of the tools it changes: {' / '.join(broken_tools)[:300]}", broken_tools)
+            stage("deviate")
+            if deviation := pre_merge_deviate():
+                print(f"REFUSED: the batch adds a DEVIATE with no owner or exit, or lets one expire (tools/deviate.py): {' / '.join(deviation)[:400]}")
+                failed_units.update(f"deviate {line.split(' | ')[0]}" for line in deviation)
                 return False
             return True
 

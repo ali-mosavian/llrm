@@ -82,7 +82,7 @@
 //! After `FixupSetCC`, before `FlagsCopy` (the pin's pre-allocation order).
 //! Optimizing levels only, as the pin (`addPreRegAlloc`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use llrm_lir::registers::RegId;
@@ -123,6 +123,8 @@ pub struct CallFrameOpt {
     /// `Profile::call_frames_in_bytes`: the phase is chosen and the verdict
     /// priced in bytes; else the pin's phase 0 and estimates.
     pub in_bytes: bool,
+    /// How many callee-saved registers the prologue may push.
+    pub saved: usize,
 }
 
 impl LIRTransform for CallFrameOpt {
@@ -200,6 +202,7 @@ impl LIRTransform for ReserveCallFrame {
             pushes_pad: false,
             slot_scratch: None,
             in_bytes: true,
+            saved: 0,
         };
         let dynamic = probe.allocates_dynamically(&body);
         let phase = if dynamic { 0 } else { self.call_phase(&body) };
@@ -636,8 +639,12 @@ impl CallFrameOpt {
             }
         }
         let dynamic = self.has_var_sized || self.allocates_dynamically(body);
-        let phase = self.call_phase(&contexts, dynamic, Self::has_locals(body));
-        if !self.is_profitable_in_bytes(body, &contexts, dynamic, phase) {
+        // The stack at the first local: the return address and the registers
+        // the prologue will push, not known before allocation.
+        let pushed = if self.in_bytes && self.call_alignment > self.slot { self.saved_pushes(body) } else { 0 };
+        let entry = (self.slot + self.slot * pushed) % self.call_alignment.max(1);
+        let phase = self.call_phase(entry, &contexts, dynamic, Self::has_locals(body));
+        if !self.is_profitable_in_bytes(body, &contexts, dynamic, phase, entry) {
             return body.clone();
         }
         let mut out = body.clone();
@@ -654,6 +661,7 @@ impl CallFrameOpt {
     /// for good).
     fn call_phase(
         &self,
+        entry: i64,
         contexts: &[CallContext],
         dynamic: bool,
         has_locals: bool,
@@ -663,9 +671,157 @@ impl CallFrameOpt {
             return 0;
         }
         let sizes: Vec<i64> = contexts.iter().map(|one| imm_of(&one.setup, 0).unwrap_or(0)).collect();
-        // The stack at the first local is the return address alone: the
-        // registers the prologue pushes are not known yet.
-        best_phase(&sizes, Some(self.slot % align), align, self.phase_step.max(self.slot), has_locals)
+        best_phase(&sizes, Some(entry), align, self.phase_step.max(self.slot), has_locals)
+    }
+
+    /// The registers the prologue will push, estimated before allocation: the
+    /// values live across a call, as many as are live at once, at most the
+    /// callee-saved registers there are. Live ranges are linear (definition to
+    /// last use in block order), stretched over a loop a value is live
+    /// into.
+    fn saved_pushes(
+        &self,
+        body: &LirBody,
+    ) -> i64 {
+        let index: BTreeMap<i64, usize> = body.blocks.iter().enumerate().map(|(at, one)| (one.at, at)).collect();
+        let mut start = vec![0; body.blocks.len()];
+        let mut end = vec![0; body.blocks.len()];
+        let mut first: BTreeMap<u32, usize> = BTreeMap::new();
+        let mut last: BTreeMap<u32, usize> = BTreeMap::new();
+        let mut read: BTreeMap<u32, usize> = BTreeMap::new();
+        let mut calls: Vec<usize> = Vec::new();
+        // The calls where control goes on to a later block, and for each
+        // call of a block that ends the function the values read after it:
+        // nothing else is held across it, whatever the layout puts next.
+        let mut plain: Vec<usize> = Vec::new();
+        // `d = s` between values: the allocator gives both one register.
+        let mut copies: Vec<(u32, u32)> = Vec::new();
+        let mut ending: Vec<(usize, BTreeSet<u32>)> = Vec::new();
+        let mut at = 0;
+        for (block, one) in body.blocks.iter().enumerate() {
+            start[block] = at;
+            for phi in one.phis.iter() {
+                first.entry(phi.result).or_insert(at);
+            }
+            let mut open: Vec<usize> = Vec::new();
+            for insn in one.insns.iter() {
+                at += 1;
+                if let Some(what) = insn.what.as_ref() {
+                    let stored = what.dests.iter().filter(|dest| !matches!(dest, Loc::Held(_)));
+                    for held in what.sources.iter().chain(stored).flat_map(|place| llrm_lir::values(place)) {
+                        read.entry(held.value).or_insert(at);
+                        last.insert(held.value, at);
+                        for &call in &open {
+                            ending[call].1.insert(held.value);
+                        }
+                    }
+                    for dest in &what.dests {
+                        if let Loc::Held(held) = dest {
+                            first.entry(held.value).or_insert(at);
+                        }
+                    }
+                    if let (Operation::Move, [Loc::Held(to)], [Loc::Held(from)]) =
+                        (what.op, what.dests.as_slice(), what.sources.as_slice())
+                    {
+                        copies.push((to.value, from.value));
+                    }
+                }
+                if name_of(insn) == Some("call_frame_destroy") {
+                    calls.push(at);
+                    if one.succ.is_empty() {
+                        open.push(ending.len());
+                        ending.push((at, BTreeSet::new()));
+                    } else {
+                        plain.push(at);
+                    }
+                }
+            }
+            end[block] = at;
+        }
+        if calls.is_empty() {
+            return 0;
+        }
+        let mut alias: BTreeMap<u32, u32> = BTreeMap::new();
+        for &(to, from) in &copies {
+            let root = alias.get(&from).copied().unwrap_or(from);
+            alias.insert(to, root);
+            for root_of in alias.values_mut().filter(|root_of| **root_of == to) {
+                *root_of = root;
+            }
+            if let Some(used) = last.remove(&to) {
+                let kept = last.entry(root).or_insert(used);
+                *kept = (*kept).max(used);
+            }
+            first.remove(&to);
+            read.remove(&to);
+        }
+        for (_, values) in ending.iter_mut() {
+            *values = values.iter().map(|value| alias.get(value).copied().unwrap_or(*value)).collect();
+        }
+        for one in body.blocks.iter() {
+            for phi in one.phis.iter() {
+                for (from, value) in &phi.incoming {
+                    if let Some(&pred) = index.get(from) {
+                        read.entry(*value).or_insert(end[pred]);
+                        let used = last.entry(*value).or_insert(0);
+                        *used = (*used).max(end[pred]);
+                    }
+                }
+            }
+        }
+        // No instruction defines a call's result: it starts at its call.
+        for (value, &at) in &read {
+            let born = calls.partition_point(|&destroy| destroy < at);
+            first.entry(*value).or_insert(born.checked_sub(1).map_or(at, |call| calls[call]));
+        }
+        let mut loops: Vec<(usize, usize)> = Vec::new();
+        for (latch, one) in body.blocks.iter().enumerate() {
+            loops.extend(
+                one.succ
+                    .iter()
+                    .filter_map(|to| index.get(to))
+                    .filter(|&&head| head <= latch)
+                    .map(|&head| (head, latch)),
+            );
+        }
+        loops.sort_by_key(|&(head, latch)| end[latch] - start[head]);
+        for (head, latch) in loops {
+            for (value, used) in last.iter_mut() {
+                if first.get(value).is_none_or(|&made| made < start[head]) && *used > start[head] && *used <= end[latch]
+                {
+                    *used = end[latch];
+                }
+            }
+        }
+        // A value is held across a call where it is made before the call and
+        // read after it; those values are what sit in callee-saved
+        // registers, as many at once as overlap.
+        let held_at_end: BTreeSet<u32> = ending
+            .iter()
+            .flat_map(|(destroy, values)| {
+                values.iter().filter(|value| first.get(value).is_some_and(|made| made < destroy))
+            })
+            .copied()
+            .collect();
+        let mut events: Vec<(usize, i64)> = Vec::new();
+        for (value, &used) in last.iter() {
+            let made = first.get(value).copied().unwrap_or(0);
+            let from = plain.partition_point(|&destroy| destroy <= made);
+            let to = plain.partition_point(|&destroy| destroy < used);
+            if from < to || held_at_end.contains(value) {
+                events.push((made, 1));
+                events.push((used, -1));
+            }
+        }
+        // A range ending where another starts shares its register.
+        events.sort();
+        let mut busiest = 0;
+        let mut running = 0;
+        for (_, delta) in events {
+            running += delta;
+            busiest = busiest.max(running);
+        }
+        busiest.min(self.saved as i64)
     }
 
     /// Whether the body has a local: a frame cell below the frame register
@@ -795,6 +951,7 @@ impl CallFrameOpt {
         contexts: &[CallContext],
         has_var_sized: bool,
         phase: i64,
+        entry: i64,
     ) -> bool {
         if has_var_sized {
             return true;
@@ -857,7 +1014,7 @@ impl CallFrameOpt {
             if area > 0 {
                 // A one-slot area is a push where the frame leaves the calls
                 // aligned with it; else it is the aligned `sub`.
-                let aligned = self.align <= self.slot || (self.slot + area) % self.align == 0;
+                let aligned = self.align <= self.slot || (entry + area) % self.align == 0;
                 let (sub, add) = if area == self.slot && self.slot_scratch.is_some() && aligned {
                     (Some(push), Some(pop))
                 } else {
@@ -869,12 +1026,15 @@ impl CallFrameOpt {
                 advantage += sub + add * returns;
             }
             // Without the area the frame still pads the calls' phase.
-            let Some(frame_pad) =
-                padded_by((phase - self.slot % self.align.max(1)).rem_euclid(self.align.max(1)), returns)
-            else {
-                return self.is_profitable(contexts, has_var_sized, phase);
-            };
-            advantage -= frame_pad;
+            // The frame's own pad is a `sub` in the prologue, whatever a
+            // call's is (`pushes_pad` is the peephole before a call).
+            let pad = (phase - entry).rem_euclid(self.align.max(1));
+            if pad != 0 {
+                let (Some(make), Some(undo)) = (encoded(&stack(pad, "sub")), encoded(&stack(pad, "add"))) else {
+                    return self.is_profitable(contexts, has_var_sized, phase);
+                };
+                advantage -= make + undo * returns;
+            }
         }
         for context in contexts {
             if context.no_stack_params {
@@ -1306,6 +1466,7 @@ mod tests {
             pushes_pad: false,
             slot_scratch: None,
             in_bytes: true,
+            saved: 0,
         }
     }
 
