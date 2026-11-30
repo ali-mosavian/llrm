@@ -88,11 +88,11 @@ def one(mod):
     finally: shutil.rmtree(t,ignore_errors=True)
     return f,out
 def best(o,k=''): return min(o[v+k] for v in BARS)
-def report(res):
+def report(res,note=''):
     """The report lines for per-module results [(file, {column: bytes})]: totals per column, the worst modules, the worse count."""
     ok=[(n,o) for n,o in res if all(v is not None for v in o.values())]
     cols=('ours',*BARS)
-    lines=[f'{A} -{L}: {len(ok)}/{len(res)} files with all {('one','two','three')[len(cols)-1]}; failed: {[n for n,o in res if not all(v is not None for v in o.values())]}'+(f" | bar: {R['label']}" if R.get('label') else '')+('' if os.environ.get('QB_LINKED_IMAGES') else ' | linked: not measured')]
+    lines=[f'{A} -{L}: {len(ok)}/{len(res)} files with all {('one','two','three')[len(cols)-1]}; failed: {[n for n,o in res if not all(v is not None for v in o.values())]}'+f" | best = per-module min({', '.join(BARS)})"+(f" | bar: {R['label']}" if R.get('label') else '')+('' if os.environ.get('QB_LINKED_IMAGES') else ' | linked: not measured')+(f' | {note}' if note else '')]
     rows=sorted(((o['ours_whole']-best(o,'_whole'),n,o) for n,o in ok),reverse=True)
     for k,label in (('','.text'),('_whole','whole')):
         lines.append(f'total {label} '+' '.join(f'{c} {sum(o[c+k] for _,o in ok)}' for c in cols)+f' sum(best) {sum(best(o,k) for _,o in ok)}')
@@ -100,6 +100,31 @@ def report(res):
         lines.append(f'{d:+5d} whole ({o["ours"]-best(o):+5d} text) {n} '+' '.join(f'{c} {o[c]}/{o[c+"_whole"]}' for c in cols)+'  (text/whole)')
     lines.append(f'worse {sum(1 for d,_,_ in rows if d>0)} of {len(rows)} sum worse {sum(d for d,_,_ in rows if d>0)}')
     return lines
+TRIAL_BAR=1.0  # COMBINER-OS-TRIAL: the trial's compile cost, comp.c and the aggregate each, in percent over the same build with LLRM_NO_COMBINER_TRIAL
+TRIAL_SWITCH='LLRM_NO_COMBINER_TRIAL'
+def trial_cost(times):
+    """(lines, failed) for {source: (cpu seconds with the trial, without)}: comp.c and the aggregate against TRIAL_BAR. None: the dist's llc has no switch, so both sides would be one build, and a pass read off it would be vacuous."""
+    if times is None: return [f'combiner trial cost: not measured (the dist\'s llc has no {TRIAL_SWITCH}); no bar checked'],False
+    pct=lambda a,b: (a/b-1)*100 if b else 0.0
+    comp=[v for k,v in times.items() if k.endswith('comp/comp.c')]
+    c=pct(*comp[0]) if comp else None
+    agg=pct(sum(a for a,_ in times.values()),sum(b for _,b in times.values()))
+    failed=agg>TRIAL_BAR or (c is not None and c>TRIAL_BAR)
+    return [f'combiner trial cost {"FAIL" if failed else "PASS"} (bar +{TRIAL_BAR:.1f}%): '+(f'comp.c {c:+.1f}%, ' if c is not None else 'comp.c not in the module set, ')+f'aggregate {agg:+.1f}%, with/without {TRIAL_SWITCH}'],failed
+def trial_times(mods):
+    """{source: (cpu s with the trial, cpu s without)} of the ours compile of each module, run one at a time (CPU time of the child: load does not move it); None when the dist's llc does not know TRIAL_SWITCH."""
+    import resource
+    llc=f"{D}/{R['llc']}" if R['llc'] else None
+    if llc and TRIAL_SWITCH.encode() not in open(llc,'rb').read(): return None
+    def cpu(f,own,off):
+        env=dict(os.environ,LLRM_CC_TARGET=tgt,**({TRIAL_SWITCH:'1'} if off else {}))
+        if R['llc']: env['LLRM_LLC']=llc
+        t=tempfile.mkdtemp(dir=b)
+        try:
+            before=resource.getrusage(resource.RUSAGE_CHILDREN); subprocess.run([f'{D}/llrm-cc',*own,*CF,'-c',f,'-o',f'{t}/o.o'],cwd=T,env=env,capture_output=True); after=resource.getrusage(resource.RUSAGE_CHILDREN)
+        finally: shutil.rmtree(t,ignore_errors=True)
+        return after.ru_utime+after.ru_stime-before.ru_utime-before.ru_stime
+    return {f:(cpu(f,own,False),cpu(f,own,True)) for f,own in mods}
 def exit_code(res):
     """1 unless at least one module was measured and every module has every column: a refused module or an empty run (m68k read 0/126 with rc 0) is a failure, not a smaller table."""
     return 0 if res and all(all(v is not None for v in o.values()) for _,o in res) else 1
@@ -111,7 +136,7 @@ def linked_lines(res,images):
     lines=['linked image '+' '.join(f'{c} {images[c]}' for c in ('ours',*BARS) if c in images)+' | objects '+' '.join(f'{c} {obj[c]}' for c in obj)]
     if all(c in images for c in ('ours',*BARS)):
         o_obj=obj['ours']-min(obj[c] for c in BARS); o_img=images['ours']-min(images[c] for c in BARS)
-        lines.append(f'ours vs best: objects {o_obj:+d}, linked {o_img:+d}'+(': UNRESOLVED (the two columns disagree in sign)' if sign(o_obj)!=sign(o_img) else ''))
+        lines.append(f'ours vs the lower total (not the per-module best): objects {o_obj:+d}, linked {o_img:+d}'+(': UNRESOLVED (the two columns disagree in sign)' if sign(o_obj)!=sign(o_img) else ''))
     else: lines.append('UNRESOLVED: a linked image is missing for '+', '.join(c for c in ('ours',*BARS) if c not in images))
     return lines
 def coverage(linked,compiled):
@@ -146,8 +171,9 @@ if __name__=='__main__':
     qbrow.require_hosted(f'{D}/llrm-cc',tgt,{'LLRM_LLC':f"{D}/{R['llc']}"} if R['llc'] else {})
     if not mods: sys.exit('qbbars: `make -n -B` named no compile in '+T)
     with ThreadPoolExecutor(6) as ex: res=list(ex.map(one,mods))
-    print('\n'.join(report(res)))
-    rc=exit_code(res)
+    cost,cost_failed=trial_cost(trial_times(mods)) if os.environ.get('QB_TRIAL_COST') else ([],False)
+    print('\n'.join(report(res,'trial cost FAIL' if cost_failed else '')+cost))
+    rc=exit_code(res) or int(cost_failed)
     linked=None
     if os.environ.get('QB_LINK_SET'): linked=[l.strip() for l in open(os.environ['QB_LINK_SET']) if l.strip()]
     elif os.environ.get('QB_LINK_TARGET'): linked=link_sources(subprocess.run(['make','-n','-B',os.environ['QB_LINK_TARGET']],cwd=T,capture_output=True,text=True).stdout)
