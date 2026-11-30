@@ -13,7 +13,7 @@
 //! where the last scalar of their bundle stood, with whatever waits on them
 //! after.
 //!
-//! DEVIATE SLP6 (owner arm64, exit 2026-12-01): `calculateDependencies`' memory
+//! DEVIATE SLP6 (owner midend, exit 2026-12-01): `calculateDependencies`' memory
 //! edges are the order of the writes, and each read between the writes it
 //! stood between, with no alias analysis.
 //!

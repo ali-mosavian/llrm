@@ -19,7 +19,7 @@ down to the narrowest, a window whose tree costs less than the
 `slp-threshold` of 0 being made. nbody's sixteen loop-carried doubles
 become four `<2 x double>` phis.
 
-DEVIATE SLP6 (owner arm64, exit 2026-12-01): `slptree` states the trees of
+DEVIATE SLP6 (owner midend, exit 2026-12-01): `slptree` states the trees of
 phis it takes; the phis' windows are not reordered (`reorderTopToBottom`).
 
 ## Runs
