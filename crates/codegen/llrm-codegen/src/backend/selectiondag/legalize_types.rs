@@ -4116,10 +4116,11 @@ impl<'a> TypeLegalizer<'a> {
                 CondCode::SetULe => (CondCode::SetUGe, true),
                 other => (other, false),
             };
-            // DEVIATE CC1 (owner x86-m16, exit 2026-12-21; measured 2026-11-30: dropping it
-            // costs +22 B in 3 of 230 m16 -Os cells, jpeg_single +16, switch_i64 +4,
-            // wrapv_overflow_check +2, and wins none): against a
-            // constant, `x > c` is `x >= c + 1` and `x <= c` is `x < c + 1`,
+            // DEVIATE CC1 (owner x86-m16, exit 2026-12-21; measured 2026-11-30:
+            // dropping it costs +22 B in 3 of 230 m16 -Os cells,
+            // jpeg_single +16, switch_i64 +4, wrapv_overflow_check
+            // +2, and wins none): against a constant, `x > c` is `x
+            // >= c + 1` and `x <= c` is `x < c + 1`,
             // so the operands stay in place and the constant an immediate
             // (`cmp lo, c.lo; sbb hi, c.hi`); the pin swaps them and
             // materializes the constant in registers. The pin's own form is the

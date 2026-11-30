@@ -384,9 +384,9 @@ fn an_x87_add_copied_to_a_virtual_register_defines_it() {
 }
 
 /// A pool constant read by several x87 operations is one `fld`, as the pin
-/// keeps it (`IsProfitableToFold` needs `hasOneUse`). DEVIATE X87-POOL-SHARE read a
-/// memory operand at each reader where the i486 prices made that cheaper;
-/// it was dropped 2026-11-30, so a speed build loads it once as well.
+/// keeps it (`IsProfitableToFold` needs `hasOneUse`). DEVIATE X87-POOL-SHARE
+/// read a memory operand at each reader where the i486 prices made that
+/// cheaper; it was dropped 2026-11-30, so a speed build loads it once as well.
 #[test]
 fn a_pool_constant_read_three_times_is_loaded_once_at_speed_as_the_pin_does() {
     let mut dag = SelectionDAG::new(DagConfig::default());

@@ -129,10 +129,11 @@ pub fn shared(
     if !cpu.size && !(cpu.share_literal_stores && (at_speed || cpu.bytes_strict())) {
         return body.clone();
     }
-    // At -O1 on a speed-goal target (`speed_rate` off) the pin keeps every literal
-    // store as it is (`mov m, imm`). Sharing there was ISS2 (owner x87),
-    // dropped 2026-11-30 for want of a current A/B number (the old cells: memory_expansion
-    // -1944 B +69 clk, bitcount_u64 -6 B +1 clk, 15 cells slower by the `xor`).
+    // At -O1 on a speed-goal target (`speed_rate` off) the pin keeps every
+    // literal store as it is (`mov m, imm`). Sharing there was ISS2 (owner
+    // x87), dropped 2026-11-30 for want of a current A/B number (the old
+    // cells: memory_expansion -1944 B +69 clk, bitcount_u64 -6 B +1 clk, 15
+    // cells slower by the `xor`).
     if !cpu.size && cpu.has_speed_goal() && !cpu.speed_rate {
         return body.clone();
     }

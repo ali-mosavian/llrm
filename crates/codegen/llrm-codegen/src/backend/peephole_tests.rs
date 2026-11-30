@@ -6604,10 +6604,11 @@ fn test_a_float_slot_copy_is_skipped_on_a_register_file_without_x87() {
     assert!(float_copy(&input, false).is_none(), "without x87 registers it is not");
 }
 
-/// nbody -O1 kept 24 `mov dword ptr [m], imm` stores of its f64 constants, as the
-/// pin does; sharing a register there was DEVIATE ISS2 (dropped 2026-11-30). At -O1
-/// on a speed-goal target (`speed_rate` off) a run of equal literal stores stays
-/// `mov m, imm` in and out of a loop; a target that does not allow sharing never shares.
+/// nbody -O1 kept 24 `mov dword ptr [m], imm` stores of its f64 constants, as
+/// the pin does; sharing a register there was DEVIATE ISS2 (dropped
+/// 2026-11-30). At -O1 on a speed-goal target (`speed_rate` off) a run of equal
+/// literal stores stays `mov m, imm` in and out of a loop; a target that does
+/// not allow sharing never shares.
 #[test]
 fn test_stores_of_one_literal_stay_as_the_pin_has_them_at_o1() {
     let mut cpu = crate::backend::cpu::tuned("486", false).unwrap().clone();
@@ -6640,7 +6641,8 @@ fn test_stores_of_one_literal_stay_as_the_pin_has_them_at_o1() {
 
 /// wrapv_overflow_check -O1 stored its lone zero as `xor eax,eax; mov [m],eax`
 /// (7 B for the pin's 10 B): +1 clk for 3 B, a worse cell against main. A lone
-/// literal store stays at -O1 (the pin), and since ISS2 was dropped (2026-11-30) so does a run of two.
+/// literal store stays at -O1 (the pin), and since ISS2 was dropped
+/// (2026-11-30) so does a run of two.
 #[test]
 fn test_a_lone_literal_store_is_not_shared_at_o1() {
     let mut cpu = crate::backend::cpu::tuned("486", false).unwrap().clone();
