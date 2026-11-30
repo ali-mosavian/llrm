@@ -1285,7 +1285,10 @@ def scanners_for(files: list[str]) -> tuple[str, ...]:
 
 # Tests that launch DOSBox bench programs for minutes each (29 min for one pytest id): the CI gate runs them, a landing batch does not (its cap is TOOLTEST_CAP, 1800 s).
 # Ids are relative to tools/, pytest's rootdir.
-GATE_ONLY_TESTS = ("dosbatch/test_qb32.py::test_bench_program_prints_what_it_should_on_both_targets",)
+GATE_ONLY_TESTS = (
+    "dosbatch/test_qb32.py::test_bench_program_prints_what_it_should_on_both_targets",
+    "analysis/test_combiner_trial_cost.py::test_the_trial_costs_at_most_one_percent_of_the_largest_qb_module_at_os",  # needs QB_TREE, PIN_BIN and LLRM_BIN (the QB table's): no landing batch has them
+)
 
 
 def tool_tests_for(files: list[str], root: Path = ROOT) -> list[str]:
@@ -1321,7 +1324,8 @@ def tool_test_failures(files: list[str], root: Path = ROOT, run=subprocess.run, 
     if done.returncode == 0:
         return []
     lines = (done.stdout + done.stderr).strip().splitlines()
-    return [*[line for line in lines if line.startswith("E  ")][:20], *lines[-6:]]  # the last lines are the summary; the error text sits above them
+    prefix = parity_smoke_module().env_fault_prefix()  # a fault line may sit far above the tail, bare or after `E  `: the classifier needs it
+    return [*dict.fromkeys([*[line for line in lines if line.startswith("E  ") or prefix in line][:20], *lines[-6:]])]  # the last lines are the summary; the error text sits above them
 
 
 def landing_scanner_failures(
@@ -1811,14 +1815,17 @@ def batch_failures(new: list[str], smoke=None) -> list[str]:
 
 
 def only_environment_faults(lines: list[str], smoke=None) -> str | None:
-    """The first `environment fault:` line of a pytest or cargo output when every failure line (`E  ...`, `FAILED ...`, `error...`) is one, else None: the stage failed on the gate's
-    machine, not on the batch. #11012 was refused as "tools tests" on a SystemExit whose whole text was a fault."""
+    """The first `environment fault:` line of a pytest or cargo output when every failure is one, else None: the stage failed on the gate's machine, not on the batch. A fault line is any line
+    holding the prefix that is not a `FAILED` summary (`E   SystemExit: ...`, or the bare message `pytest.fail(..., pytrace=False)` prints); an `E`/`error` line without it, or a `FAILED` line
+    that is neither cut (`...`) nor names the prefix, is a code failure; and there must be a fault line for each `FAILED` line. #11012 and #11087 were refused as "tools tests" for a fault."""
     prefix = (smoke or parity_smoke_module()).env_fault_prefix()
-    failing = [line for line in lines if line.startswith(("E  ", "error"))]
-    if not failing:  # pytest -q cuts a `FAILED ... - message` summary to the terminal width, so the E lines carry the text; the summary alone is all there is without them
-        failing = [line for line in lines if line.startswith("FAILED ")]
-    faults = [line for line in failing if prefix in line]
-    return faults[0][faults[0].index(prefix) :].strip() if faults and len(faults) == len(failing) else None
+    summaries = [line for line in lines if line.startswith("FAILED ")]
+    others = [line for line in lines if line.startswith(("E  ", "error")) and prefix not in line]
+    faults = [line for line in lines if prefix in line and not line.startswith("FAILED ")]
+    named = [line for line in summaries if prefix not in line and not line.rstrip().endswith("...")]
+    if others or named or not faults or len(faults) < len(summaries):
+        return None
+    return faults[0][faults[0].index(prefix) :].strip()
 
 
 def refuse_if_environment_fault(unit: str, output: list[str], line: str, members_files, failed_units: set[str], blame, smoke=None) -> bool:
