@@ -2,16 +2,25 @@
 //! expanded) merge into one `i64.store`. LSR's beyond-pin end-biased formula
 //! hoisted `a + 1031` out of the loop and addressed them at `-7..0` from it;
 //! it saved no counter and cost 8 bytes of setup: sieve -O2 wasm32 507 B
-//! against the pin's 500. Needs `LLRM_LLC` (the `llrm-wasm-llc` to test) and
-//! `LLRM_CLANG_WASM`.
+//! against the pin's 500. Needs `LLRM_CLANG_WASM`; the backend under test is the
+//! `llrm-wasm-llc` built beside the driver (`LLRM_LLC` names the default
+//! `llrm-llc`, not this one: with it set, the x86 backend ran as the wasm one and
+//! died on `unknown option -filetype=obj`).
+
+#[path = "common/env_fault.rs"]
+mod env_fault;
 
 use std::path::Path;
 use std::process::Command;
 
 #[test]
 fn a_cleared_array_keeps_the_pins_base_not_a_hoisted_end_base_on_wasm() {
-    for name in ["LLRM_LLC", "LLRM_CLANG_WASM"] {
-        assert!(std::env::var_os(name).is_some(), "{name} is not set: this test needs it and does not skip");
+    if let Err(report) = env_fault::require_var("LLRM_CLANG_WASM", "toolchain/clangbuild.sh wasm") {
+        env_fault::fail(report);
+    }
+    let wasm_llc = Path::new(env!("CARGO_BIN_EXE_llrm-cc-bin")).with_file_name("llrm-wasm-llc");
+    if let Err(report) = env_fault::require_file(&wasm_llc, "cargo build --workspace --bins") {
+        env_fault::fail(report);
     }
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("wasm-store-run-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -22,7 +31,7 @@ fn a_cleared_array_keeps_the_pins_base_not_a_hoisted_end_base_on_wasm() {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::copy(env!("CARGO_BIN_EXE_llrm-cc-bin"), bin.join("llrm-cc-bin")).unwrap();
-    std::fs::copy(std::env::var_os("LLRM_LLC").unwrap(), bin.join("llrm-wasm-llc")).unwrap();
+    std::fs::copy(&wasm_llc, bin.join("llrm-wasm-llc")).unwrap();
     let run = Command::new(bin.join("llrm-cc-bin"))
         .env("LLRM_CC_TARGET", "wasm32")
         .env("LLRM_WASM_DUMP", dir.join("stages"))
