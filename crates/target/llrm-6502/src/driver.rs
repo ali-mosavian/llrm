@@ -967,8 +967,7 @@ fn tail(
     // 46,669: `add4`'s `d * 4` was two calls of a 4-instruction shift in a
     // function a loop calls. The rate is the one every size-reducing choice of
     // the target is made at (`alloc::Tuning`).
-    let rate =
-        matches!(request.level, Level::O1 | Level::Os | Level::Oz).then(|| request.level.tuning().clocks_per_byte);
+    let rate = outline_rate(request.level);
     // at -O1 to -O3 a place is given up by the share of the module's clocks its
     // calls add against the share of its bytes they save (`[share.speed]
     // outline`)
@@ -1204,6 +1203,24 @@ fn instructions(program: &Program) -> usize {
 /// 85,508 bytes more (2,008,446 clocks saved, 23 clk/B) and would not have
 /// fitted.
 const TRIAL_GROWTH_LIMIT: i64 = 16 * 1024;
+
+/// Clocks a byte at -O2 and -O3: the judge of those levels (clocks + 3 * bytes,
+/// oversight ruling 2026-11-24, user ruling 2026-11-25).
+pub const JUDGE_CLOCKS_PER_BYTE: u32 = 3;
+
+/// The rate at which the outliner gives up a place inside a loop: a byte it
+/// saves may cost this many clocks. -O1 and -Os price at the rate of every
+/// size-reducing choice of the target (`alloc::Tuning`); -O2 and -O3 at the
+/// judge's, as the unroll and inline trials do (DEVIATE 6502-OUTLINE-RATE,
+/// owner llrm-target-6502, exit 2026-12-22): at 12 a loop body of 97 trips kept
+/// two calls a trip for 105 bytes, 23 clocks a byte (copy_runs -O2).
+pub fn outline_rate(level: Level) -> Option<u32> {
+    match level {
+        Level::O1 | Level::Os | Level::Oz => Some(level.tuning().clocks_per_byte),
+        Level::O2 | Level::O3 => Some(JUDGE_CLOCKS_PER_BYTE),
+        _ => None,
+    }
+}
 
 /// Thousandths of a clock a byte at -O2 and -O3: the judge of those levels
 /// (clocks + 3 * bytes, user ruling 2026-11-25). DEVIATE 6502-UNROLL-RATE
