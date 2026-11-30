@@ -36,3 +36,27 @@ fn every_long_double_operation_compiles_at_68000() {
 fn a_long_double_result_is_read_from_fp0_where_there_is_a_68881() {
     run_with(&["ld_fp"], &["ld_fp_main.c", "ld_fp_gcc.c"], "68020", true, &["softfloat.s"]);
 }
+
+/// A `long double` carried round a loop went through a 10-byte stack image
+/// (`PromoteIntRes_BITCAST` ignored `TypeSoftenFloat`): the sum of one element
+/// came back as its words shifted by one.
+#[test]
+fn a_long_double_carried_across_blocks_keeps_its_words() {
+    run_with(&["ld_phi"], &["ld_phi_main.c"], "68020", false, &["softfloat.s"]);
+}
+
+/// A call of a function returning a `long double` had no frame object for the
+/// result buffer: "an unknown frame index".
+#[test]
+fn a_call_returning_a_long_double_has_a_buffer_in_the_frame() {
+    let ir = "declare x86_fp80 @g(x86_fp80)
+define i32 @f(x86_fp80 %a) {
+  %r = call x86_fp80 @g(x86_fp80 %a)
+  %i = fptosi x86_fp80 %r to i32
+  ret i32 %i
+}";
+    let ir = format!("target datalayout = \"{}\"\n{ir}", llrm_m68k::kernels::DATALAYOUT);
+    let out =
+        driver::assembly(&ir, driver::cpu_of("68000").expect("a cpu"), Level::O2).unwrap_or_else(|why| panic!("{why}"));
+    assert!(out.contains("jsr\tg") && out.contains("jsr\t__fixxfsi"), "{out}");
+}
