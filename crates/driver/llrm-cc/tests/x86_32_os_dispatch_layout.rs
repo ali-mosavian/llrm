@@ -4,11 +4,12 @@
 //! `-apply-ext-tsp-for-size` keeps the jumps near (586 B). QuickrBasic's
 //! ctrl_stmt was +39 long jumps over gcc. Needs `LLRM_LLC`.
 
+#[path = "common/code_bytes.rs"]
+mod code_bytes;
 #[path = "common/tools.rs"]
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn a_dispatch_at_os_keeps_its_conditional_jumps_short() {
@@ -25,13 +26,6 @@ fn a_dispatch_at_os_keeps_its_conditional_jumps_short() {
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    let sizes = Command::new("size").arg("-A").arg(&object).output().unwrap();
-    let text = String::from_utf8_lossy(&sizes.stdout).into_owned();
-    let bytes: u32 = text
-        .lines()
-        .find(|line| line.starts_with(".text"))
-        .and_then(|line| line.split_whitespace().nth(1))
-        .and_then(|bytes| bytes.parse().ok())
-        .unwrap_or_else(|| panic!("no .text in:\n{text}"));
+    let bytes = code_bytes::code_bytes(&object);
     assert!(bytes <= 620, ".text is {bytes} B (the pin's placement: 668, ext-tsp for size: 586)");
 }

@@ -3,11 +3,12 @@
 //! a dead register (1 B): `.text` was 121 B, 117 B with the push.
 //! QuickrBasic m32 Os has 330 such pads. Needs `LLRM_LLC`.
 
+#[path = "common/code_bytes.rs"]
+mod code_bytes;
 #[path = "common/tools.rs"]
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn a_four_byte_call_pad_at_os_is_a_push_not_a_sub() {
@@ -24,13 +25,6 @@ fn a_four_byte_call_pad_at_os_is_a_push_not_a_sub() {
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    let sizes = Command::new("size").arg("-A").arg(&object).output().unwrap();
-    let text = String::from_utf8_lossy(&sizes.stdout).into_owned();
-    let bytes: u32 = text
-        .lines()
-        .find(|line| line.starts_with(".text"))
-        .and_then(|line| line.split_whitespace().nth(1))
-        .and_then(|bytes| bytes.parse().ok())
-        .unwrap_or_else(|| panic!("no .text in:\n{text}"));
+    let bytes = code_bytes::code_bytes(&object);
     assert!(bytes <= 118, ".text is {bytes} B (the pad as `sub esp,4`: 121, as a push: 117)");
 }
