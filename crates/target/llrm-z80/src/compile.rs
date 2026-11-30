@@ -716,6 +716,7 @@ fn machine_function_with(
     function.returns_twice = selection.returns_twice;
     expand_cmov(&mut function)?;
     crate::ldir::copy_loops_to_ldir(&mut function);
+    crate::ldir::known_counts_to_bare_ldir(&mut function);
     if duplicate {
         tail_duplicate_returns(&mut function);
     }
