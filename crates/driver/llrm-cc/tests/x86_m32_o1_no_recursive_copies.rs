@@ -3,8 +3,10 @@
 //! against the bar's 292 B, and fib -O1 six calls of itself where its
 //! tail-call elimination leaves one.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
-use std::process::Command;
 
 const SOURCE: &str = "static int fib(int n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }\n\
                        int f(int n) { return fib(n); }\n";
@@ -14,8 +16,7 @@ fn self_calls(level: &str) -> usize {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("c.c"), SOURCE).unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
+    let run = tools::cc("x86_32-linux")
         .args(["-m32", "-march=i486", level, "--isel=dag", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))

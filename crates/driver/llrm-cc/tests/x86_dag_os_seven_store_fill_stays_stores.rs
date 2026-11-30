@@ -3,8 +3,10 @@
 //! `rep stosd` (DEVIATE REPFILL took it for the bytes): lru -Os 201 clk
 //! against clang's 143.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn test_m32_dag_os_a_fill_within_the_store_limit_is_stores_not_rep_stos() {
@@ -17,8 +19,7 @@ fn test_m32_dag_os_a_fill_within_the_store_limit_is_stores_not_rep_stos() {
          void f(void) { __builtin_memset(s.b, 0xff, 28); }\n",
     )
     .unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
+    let run = tools::cc("x86_32-linux")
         .args(["-m32", "-march=i486", "-Os", "--isel=dag", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))

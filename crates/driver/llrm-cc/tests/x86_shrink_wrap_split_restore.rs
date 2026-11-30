@@ -16,9 +16,7 @@ fn test_late_exits_into_the_shared_return_share_one_restore() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let llc = std::env::var_os("LLRM_LLC")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc"));
+    let llc = target_dir::llc(&root);
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ll/x86_shrink_wrap_split_restore.ll");
     let done = Command::new(llc)
         .args(["-Os", "-relocation-model=pic", "-S", "-o"])

@@ -9,21 +9,24 @@
 //! 28 B against the pin's 3,562,992 clk and 33 B, i486 model, n < 4000).
 //! Needs the Open Watcom tree (tools/ow-fetch.sh) and `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
-use std::process::Command;
 
 const SOURCE: &str = "unsigned long f(int n)\n{\n    unsigned long x = n, steps = 0;\n    while (x != 1) { x = (x & 1) ? 3 * x + 1 : x >> 1; ++steps; }\n    return steps;\n}\n";
 
 #[test]
 fn a_select_of_even_odds_falls_through_to_the_arm_of_the_false_value() {
-    assert!(llrm_cc::ow_present(), "the Open Watcom tree is missing: run tools/ow-fetch.sh; this test does not skip");
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    if !tools::needs("x86_32-wat") {
+        return;
+    }
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("select-arm-order-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("d.c"), SOURCE).unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-wat")
+    let run = tools::cc("x86_32-wat")
         .env("LLRM_LLC", llc)
         .args(["-Os", "-w", "-S", "-march=i486", "-o"])
         .arg(dir.join("d.s"))
