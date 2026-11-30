@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slpphi.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slpphi.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slpphi.rs sha256:349bcb41609abfa2188bd83139a28af4b298ca2c18f490f6bead5d36662382fa -->
+<!-- src: crates/opt/llrm-transforms/src/slpphi.rs sha256:6e68f8c62018d4eccb546696f36e1af705c2a5d4ff7bea3bea2a3f64b02b6924 -->
 
 # slpphi
 
