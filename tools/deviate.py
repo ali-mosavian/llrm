@@ -9,7 +9,7 @@
 
     tools/deviate.py [--list] [--today YYYY-MM-DD]     prints every id with its owner, exit and cost; exit 1 for a problem not in tools/deviate_baseline.txt
 
-A problem is: no owner, an owner not in tools/deviate_owners.txt, no exit, an exit in the past, a cost without a row. tools/deviate_baseline.txt lists the ids that had a problem
+A problem is: no owner, an owner not in tools/deviate_owners.txt, no exit, an exit more than GRACE_DAYS in the past (inside the grace it is a WARN line for the owner), a cost without a row, a clash. tools/deviate_baseline.txt lists the ids that had a problem
 when the scan landed; it only shrinks (a baselined id that is clean must leave it), and a new id with a problem fails. A bumped date with nothing re-measured is refused in review.
 """
 
@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+GRACE_DAYS = 7  # an exit that passed this recently warns its owner; a refusal needs a week of notice, so a stale date in someone else's comment cannot stop every landing overnight
 BASELINE = ROOT / "tools/deviate_baseline.txt"
 OWNERS = ROOT / "tools/deviate_owners.txt"  # targets and roles, not sessions
 SCAN = ("crates", "tools", "docs/working")
@@ -45,6 +46,14 @@ class Deviation:
     cost: str = ""
     clash: str = ""  # where the same id is declared with another owner or exit: ids are unique across the tree
 
+    def warning(self, today: datetime.date, owners: set[str]) -> str:
+        """The notice for an exit that passed inside the grace; empty otherwise (or when the owner is wrong: that is a problem, not a notice)."""
+        if not self.exit or self.owner not in owners:
+            return ""
+        late = (today - datetime.date.fromisoformat(self.exit)).days
+        until = datetime.date.fromisoformat(self.exit) + datetime.timedelta(days=GRACE_DAYS + 1)
+        return f"{self.id} | {self.where} | owner {self.owner}: exit {self.exit} passed {late} days ago; refused from {until}" if 0 < late <= GRACE_DAYS else ""
+
     def problems(self, today: datetime.date, owners: set[str], rows: set[str]) -> list[str]:
         found = []
         if not self.owner:
@@ -53,7 +62,7 @@ class Deviation:
             found.append(f"owner {self.owner} is not a target or role in tools/deviate_owners.txt")
         if not self.exit:
             found.append("no exit")
-        elif datetime.date.fromisoformat(self.exit) < today:
+        elif datetime.date.fromisoformat(self.exit) + datetime.timedelta(days=GRACE_DAYS) < today:
             found.append(f"exit {self.exit} has passed")
         if self.cost and self.id not in rows:
             found.append("a measured cost with no row")
@@ -156,6 +165,11 @@ def baseline() -> set[str]:
     return {line.split("#")[0].strip() for line in BASELINE.read_text().splitlines() if line.split("#")[0].strip()} if BASELINE.exists() else set()
 
 
+def warnings(found: dict[str, Deviation], today: datetime.date, known: set[str]) -> list[str]:
+    """One line per deviation whose exit passed within the grace, for its owner."""
+    return [line for ident, one in sorted(found.items()) if (line := one.warning(today, known))]
+
+
 def check(found: dict[str, Deviation], today: datetime.date, known: set[str], rows: set[str], allowed: set[str]) -> tuple[list[str], list[str]]:
     """(new problems, baselined ids that are clean now). Both fail the scan: a baseline only shrinks."""
     bad, stale = [], []
@@ -163,7 +177,7 @@ def check(found: dict[str, Deviation], today: datetime.date, known: set[str], ro
         problems = one.problems(today, known, rows)
         if problems and ident not in allowed:
             bad.append(f"{ident} | {one.where} | " + "; ".join(problems))
-        if not problems and ident in allowed:
+        if not problems and ident in allowed and not one.warning(today, known):
             stale.append(ident)
     return bad, stale
 
@@ -175,6 +189,8 @@ def main(argv: list[str]) -> int:
         for ident, one in sorted(found.items()):
             print(f"{ident}\t{one.where}\t{one.owner or '-'}\t{one.exit or '-'}\t{one.cost or '-'}\t{'row' if ident in rows else 'no row'}")
     bad, stale = check(found, today, known, rows, allowed)
+    for line in warnings(found, today, known):
+        print("DEVIATE WARN:", line)
     for line in bad:
         print("DEVIATE problem:", line)
     for ident in stale:
