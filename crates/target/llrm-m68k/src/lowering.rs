@@ -5,8 +5,8 @@
 //! and overrides none of the hooks the steps read, so every other answer is
 //! the base class's ([`llrm_mir::lowering::Lowering`]'s defaults).
 //!
-//! The pin runs every step. A step is listed in [`runs`] once it is measured
-//! not worse on the corpus (68000 and 68020, O1/O2/Os).
+//! The pin runs every step. [`runs`] names the one that does not, with its
+//! measured cost.
 
 use llrm_mir::lowering::{CgpStep, Lowering};
 
@@ -16,20 +16,17 @@ pub struct M68kLowering;
 
 /// Whether `step` runs on m68k.
 ///
-/// DEVIATE M68K-CGP-STAGED (owner m68k, exit 2026-11-30): the steps not
-/// listed do not run yet. `OverflowMath` is worse on 18 corpus cells
-/// (+186 B at 68000: the carry of an overflow node feeding a branch is
-/// materialised); the others change nothing and join in a later commit.
+/// DEVIATE M68K-CGP-STAGED (owner m68k, exit 2026-12-31: `OverflowMath` not
+/// worse on `bench/grep` and `bench/recfloat` at O2 clocks): `OverflowMath`
+/// does not run. At ef12348a7f with it, `grep` 68020 O2 costs +2079 clk
+/// (+1.65%), `grep` 68000 O2 +224 (+0.09%), `recfloat` 68000 O2 +8002 (+0.09%),
+/// bytes -4/+4; the 126 QB modules gain 152 B at 68020 O2 (`synth.c` +146 B)
+/// and lose 60 B at 68000 O2; the other 37 bench programs are identical. The
+/// carry of an overflow node feeding a branch is materialised. The other steps
+/// run: with them on, no bench object changes; 12 QB modules do at 68020 O2
+/// (+24 B net), 11 at 68000 Os (0 B).
 pub fn runs(step: CgpStep) -> bool {
-    match step {
-        CgpStep::Branches
-        | CgpStep::SwitchType
-        | CgpStep::OverflowMath
-        | CgpStep::Compares
-        | CgpStep::MaskSinking
-        | CgpStep::SplitStores => false,
-        CgpStep::CastSinking | CgpStep::ExtPromotion => true,
-    }
+    !matches!(step, CgpStep::OverflowMath)
 }
 
 impl Lowering for M68kLowering {
@@ -45,5 +42,29 @@ impl Lowering for M68kLowering {
         bits: u32,
     ) -> bool {
         matches!(bits, 8 | 16 | 32)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The pin runs every CodeGenPrepare step; the staging held back five that
+    /// change no bench object. Only `OverflowMath` is withheld
+    /// (M68K-CGP-STAGED).
+    #[test]
+    fn only_overflow_math_is_withheld() {
+        for step in [
+            CgpStep::Branches,
+            CgpStep::SwitchType,
+            CgpStep::Compares,
+            CgpStep::MaskSinking,
+            CgpStep::SplitStores,
+            CgpStep::CastSinking,
+            CgpStep::ExtPromotion,
+        ] {
+            assert!(runs(step), "{step:?} does not run");
+        }
+        assert!(!runs(CgpStep::OverflowMath));
     }
 }
