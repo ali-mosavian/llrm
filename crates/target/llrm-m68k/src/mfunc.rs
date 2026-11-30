@@ -264,16 +264,25 @@ impl Emitter<'_> {
         match self.dag.node(node).data {
             NodeData::PhysReg(id) => Some(Reg::Phys(id)),
             NodeData::Register(number) => {
-                let class = Class::of_type(self.dag.value_type(node));
-                let made = self.builder.get(&number).copied();
-                Some(made.unwrap_or_else(|| {
-                    let made = self.new_reg(class);
-                    self.builder.insert(number, made);
-                    made
-                }))
+                Some(self.builder_register(number, Class::of_type(self.dag.value_type(node))))
             }
             _ => None,
         }
+    }
+
+    /// The virtual register of the builder's register `number`, made in
+    /// `class` the first time it is named.
+    fn builder_register(
+        &mut self,
+        number: u32,
+        class: Class,
+    ) -> Reg {
+        if let Some(&made) = self.builder.get(&number) {
+            return made;
+        }
+        let made = self.new_reg(class);
+        self.builder.insert(number, made);
+        made
     }
 
     /// `InstrEmitter`'s `AddRegisterOperand`: a register an instruction reads
@@ -795,6 +804,11 @@ pub fn emit_with(
         emitter.saved.clear();
         emitter.save = emitter.nodes_to_save(one);
         let mut insts = Vec::new();
+        // `EmitLiveInCopies`: each argument register into its builder register
+        for &(register, number) in &one.live_ins {
+            let dst = emitter.builder_register(number, Class::of_type(EVT::I32));
+            insts.push(Inst::copy(dst, Reg::Phys(register)));
+        }
         // A unit lists its glued nodes last first.
         for unit in &one.units {
             for &node in unit.nodes.iter().rev() {

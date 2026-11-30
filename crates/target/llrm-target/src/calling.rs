@@ -580,6 +580,17 @@ impl Calling {
 }
 
 impl Convention {
+    /// The register a struct result's address arrives in, where the convention
+    /// holds it in one rather than on the stack.
+    pub fn result_pointer_register(&self) -> Option<&str> {
+        self.aggregate.as_ref().and_then(|one| one.pointer_register.as_deref())
+    }
+
+    /// The register a function hands its struct result's address back in.
+    pub fn result_pointer_returned(&self) -> Option<&str> {
+        self.aggregate.as_ref().map(|one| one.pointer_returned.as_str())
+    }
+
     /// What `argument` is to this convention's registers, with `slot` bytes in
     /// a stack slot: a word that fits a slot, an integer that fits a
     /// register wider than a slot (a long in a 32-bit register on a 16-bit

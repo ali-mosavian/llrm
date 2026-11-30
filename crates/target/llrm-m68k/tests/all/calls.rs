@@ -120,6 +120,7 @@ fn formal_arguments_are_loaded_from_their_slots() {
             In { vt: EVT::I8, pointer: false, arg_vt: EVT::I8, split: false, sret: false, ext: Ext::Any, byval: None },
         ],
         &mut fixed,
+        &mut |_| unreachable!("every argument is on the stack"),
     );
 
     assert_eq!(objects, [(4, 0), (1, 7)]);

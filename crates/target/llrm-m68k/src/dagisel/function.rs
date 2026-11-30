@@ -125,6 +125,9 @@ pub struct Selected {
     pub dag: SelectionDAG,
     pub units: Vec<Unit>,
     pub phis: Vec<PhiUpdate>,
+    /// On the entry block: the argument registers and the builder registers
+    /// they are copied to (`EmitLiveInCopies`).
+    pub live_ins: Vec<(llrm_lir::registers::RegId, u32)>,
     /// On the entry block: the function's static allocas, `(frame index, size,
     /// alignment)`.
     pub locals: Vec<(i32, i64, i64)>,
@@ -336,6 +339,7 @@ pub fn select_function_with(
             dag: built.dag,
             units,
             phis: Vec::new(),
+            live_ins: std::mem::take(&mut built.live_ins),
             locals: Vec::new(),
             ends_unreachable,
             tables: Vec::new(),
@@ -371,6 +375,7 @@ pub fn select_function_with(
                 dag: extra.dag,
                 units,
                 phis: Vec::new(),
+                live_ins: Vec::new(),
                 locals: Vec::new(),
                 ends_unreachable: false,
                 tables: Vec::new(),
