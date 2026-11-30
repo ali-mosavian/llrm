@@ -1036,14 +1036,37 @@ impl CallFrameOpt {
                 advantage -= make + undo * returns;
             }
         }
+        // The `add` a call's cleanup or pad leaves, as (block, bytes, cost):
+        // the next call's pad in the block takes its bytes out of it
+        // ([`defer_cleanup`]), one step in place of the two.
+        let mut pending: Option<(usize, i64, i64)> = None;
+        let deferred = |pending: Option<(usize, i64, i64)>, block: usize, pad: i64| -> Option<i64> {
+            let Some((_, freed, undo)) = pending.filter(|&(at, freed, _)| at == block && freed > 0 && pad > 0) else {
+                return Some(0);
+            };
+            let make = if pad == self.slot && self.pushes_pad { push } else { encoded(&stack(pad, "sub"))? };
+            let step = match freed - pad {
+                0 => 0,
+                left if left > 0 => encoded(&stack(left, "add"))?,
+                left => encoded(&stack(-left, "sub"))?,
+            };
+            Some((undo + make - step).max(0))
+        };
         for context in contexts {
             if context.no_stack_params {
                 // A call with no arguments is aligned in the reserved frame;
                 // pushes leave it the phase's pad.
-                let Some(pad) = padded_by((self.align - phase % self.align) % self.align, 1) else {
+                let raw = (self.align - phase % self.align) % self.align;
+                let Some(pad) = padded_by(raw, 1) else {
                     return self.is_profitable(contexts, has_var_sized, phase);
                 };
-                advantage -= pad;
+                let Some(credit) = deferred(pending, context.block, raw) else {
+                    return self.is_profitable(contexts, has_var_sized, phase);
+                };
+                advantage += credit - pad;
+                let undo =
+                    if raw == self.slot && self.pushes_pad { pop } else { encoded(&stack(raw, "add")).unwrap_or(0) };
+                pending = Some((context.block, raw, undo));
                 continue;
             }
             let dist = context.expected_dist.max(self.slot);
@@ -1052,16 +1075,23 @@ impl CallFrameOpt {
             };
             if !context.use_push {
                 advantage -= sub + add;
+                pending = None;
                 continue;
             }
             // The cleanup takes the pad with the arguments.
             let pad = (self.align - (phase + context.expected_dist) % self.align) % self.align;
             let words = (dist + pad) / self.slot;
             let runs = body.frequencies.as_ref().and_then(|kept| kept.0.get(&body.blocks[context.block].at)).copied();
-            advantage -= if self.pops_cleanup(words, runs) { words * pop } else { add };
+            let cleanup = if self.pops_cleanup(words, runs) { words * pop } else { add };
+            advantage -= cleanup;
             if pad != 0 {
                 advantage -= if pad == self.slot && self.pushes_pad { push } else { sub };
             }
+            let Some(credit) = deferred(pending, context.block, pad) else {
+                return self.is_profitable(contexts, has_var_sized, phase);
+            };
+            advantage += credit;
+            pending = Some((context.block, words * self.slot, cleanup));
             for store in context.stores.iter().flatten() {
                 let what = store.what.as_ref().expect("semantics");
                 let source = match (what.op, what.sources.as_slice()) {
