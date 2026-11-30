@@ -98,6 +98,8 @@ pub struct Profile {
     pub arch_call_alignment: i64,
     pub issue_width: i64,
     pub in_order: bool,
+    /// `CpuTable::instr_sched_model`: the latency rows are the pin's model's.
+    pub instr_sched_model: bool,
     pub prefix_cost: i64,
     pub partial_register_stall: i64,
     pub register_capacity: i64,
@@ -409,6 +411,7 @@ impl Profile {
             name: name.to_owned(),
             issue_width,
             in_order,
+            instr_sched_model: false,
             prefix_cost,
             partial_register_stall,
             register_capacity: arch.register_capacity(),
@@ -698,6 +701,12 @@ impl Profile {
                 || words * self.cost("pop_r")? <= self.cost("alu_rr")?))
     }
 
+    /// Whether call frames are phased and priced in encoded bytes
+    /// (`Tuning::call_frames_in_bytes`).
+    pub fn call_frames_in_bytes(&self) -> bool {
+        self.target().tti().is_some_and(|tti| tti.call_frames_in_bytes())
+    }
+
     /// [`Self::pops_arguments`] for a block that runs `runs` times a call of
     /// its function (None: unknown): where the size choice is the target's
     /// and it keeps the add in a loop, the add stays there.
@@ -852,6 +861,7 @@ fn _profile(
         branch_constant_selects: table.branch_constant_selects,
         mispredict_penalty: table.mispredict_penalty,
         mispredict_penalty_size: table.mispredict_penalty_size,
+        instr_sched_model: table.instr_sched_model,
         ..Profile::new(arch, name, table.issue, table.in_order, table.prefix, table.partial_stall)
     })
 }

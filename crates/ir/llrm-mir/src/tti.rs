@@ -645,11 +645,14 @@ pub struct InlinePolicy {
     /// thousandths of a clock against the call's latency, weighted by the
     /// site's frequency. 0: the pin's threshold alone.
     pub by_rate: i64,
+    /// Whether the rate refuses a speed site whose cost is under the level's
+    /// bar; false: it only prices the trials past the bar.
+    pub rate_cuts_under_bar: bool,
 }
 
 impl InlinePolicy {
     /// The pin's verdict: neither rule.
-    pub const PIN: InlinePolicy = InlinePolicy { by_size: None, by_rate: 0 };
+    pub const PIN: InlinePolicy = InlinePolicy { by_size: None, by_rate: 0, rate_cuts_under_bar: true };
 }
 
 /// A call site: its arguments and the static frame its callee builds.
@@ -1167,7 +1170,15 @@ pub trait Tti {
                     },
                 ),
             by_rate: self.speed_inline_milliclocks_per_byte(),
+            rate_cuts_under_bar: self.speed_inline_rate_cuts_under_bar(),
         }
+    }
+
+    /// Whether `speed_inline_milliclocks_per_byte` refuses a speed site the
+    /// level's bar inlines. True (the default): bytes are priced at every
+    /// site; false: the pin's bar decides under it, the rate the trials above.
+    fn speed_inline_rate_cuts_under_bar(&self) -> bool {
+        true
     }
 
     /// Whether isel selects a load or store of an integer whose byte size is no
@@ -1615,14 +1626,6 @@ pub trait Tti {
         0
     }
 
-    /// INL-HOT: the least site frequency (over the caller's entry) at which a
-    /// call the pin's threshold alone refused is tried inlined at -O2/-O3 and
-    /// kept where the rate pays. Whole units of relative frequency. None: the
-    /// threshold is final.
-    fn inline_hot_trial_frequency(&self) -> Option<i64> {
-        None
-    }
-
     /// DEVIATE INL-SPEED-OS (owner w11, exit 2026-12-05): at a size build an
     /// SZ2 trial the byte count refuses is kept where its sites run at
     /// least this many times per call of the caller and the copies save clocks,
@@ -1638,11 +1641,6 @@ pub trait Tti {
     /// `inline_trial_speed_at_size` keeps, is also tried inlined at a size
     /// build (the sites the by-size bound refused are always tried).
     fn inline_hot_trial_at_size(&self) -> bool {
-        false
-    }
-
-    /// Whether INL-HOT's trials run at -O3 too (false: -O2 only).
-    fn inline_hot_trial_at_o3(&self) -> bool {
         false
     }
 
@@ -2300,6 +2298,11 @@ pub trait Tti {
     /// `Tuning::pops_arguments_at_size`.
     fn pops_arguments_at_size(&self) -> bool {
         true
+    }
+
+    /// `Tuning::call_frames_in_bytes`.
+    fn call_frames_in_bytes(&self) -> bool {
+        false
     }
 
     /// `Tuning::pops_arguments_cold_only_at_size`.
@@ -3830,7 +3833,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LP1-FP: the values LICM (`licm/pressure.rs`) and GVN
+    /// LP1-FP: the values LICM (`licm/pressure.rs`) and GVN
     /// (`float_carry_fits`) may hold in the float file across a loop before
     /// they stop hoisting or carrying float loads; `None`: no limit, as the
     /// pin.
@@ -3847,7 +3850,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE IND-PREFIX (beyond the pin; exit 2026-11-24): an integer
+    /// DEVIATE IND-PREFIX (beyond the pin; exit 2026-12-21): an integer
     /// width `indvars_widens_narrow_counter_through_masks` also covers
     /// although it is legal, because every operation on it pays more than the
     /// register's width (the 486's operand-size prefix on 16 bits).

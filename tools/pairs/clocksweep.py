@@ -99,8 +99,8 @@ def measure(out: Path, select: list[str], limit: int, dosbox: bool = False) -> N
         ran = dosbatch.run(list(linking.values()), work / f"link-{dialect}", tools=tools)
         for name, job in linking.items():
             exe = work / f"link-{dialect}" / f"{job.stem.upper()}.EXE"
-            if ran[job.stem].status == "not built" or not exe.exists():
-                rows[name] = {"error": "link: " + ran[job.stem].detail[:200]}
+            if ran[job.stem].failure or not exe.exists():
+                rows[name] = {"error": "link: " + ran[job.stem].failure[:200]}
             else:
                 exes[name] = (exe, job)
     jobs, names = [], []

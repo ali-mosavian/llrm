@@ -101,6 +101,33 @@ impl M68kCalling {
         (offsets, placement.stack_bytes)
     }
 
+    /// The register a function hands its struct result's address back in
+    /// (`aggregate_pointer_returned`).
+    fn result_pointer_returned(&self) -> llrm_lir::registers::RegId {
+        abi::register(self.convention.result_pointer_returned().expect("calling.toml describes a struct result"))
+    }
+
+    /// The register a struct result's address travels in, where the convention
+    /// holds it in one (`aggregate_pointer_register`).
+    fn result_pointer_register(&self) -> Option<llrm_lir::registers::RegId> {
+        self.convention.result_pointer_register().map(abi::register)
+    }
+
+    /// [`Self::place_parts`] of the parts not in a register: each part is
+    /// (`sret`, `byval`); an `sret` one the convention holds in
+    /// [`Self::result_pointer_register`] has no offset.
+    fn place_arguments(
+        &self,
+        parts: &[(bool, Option<ByVal>)],
+    ) -> (Vec<Option<i64>>, i64) {
+        let in_register = |sret: bool| sret && self.result_pointer_register().is_some();
+        let stacked: Vec<Option<ByVal>> =
+            parts.iter().filter(|(sret, _)| !in_register(*sret)).map(|(_, byval)| *byval).collect();
+        let (offsets, bytes) = self.place_parts(&stacked);
+        let mut offsets = offsets.into_iter();
+        (parts.iter().map(|(sret, _)| if in_register(*sret) { None } else { offsets.next() }).collect(), bytes)
+    }
+
     /// [`Self::place`] for arguments of which some are `byval`
     /// (`CCState::HandleByVal`): a `byval` one takes its size, at least 4 and
     /// rounded to 4, at the larger of its alignment and 4; the rest a word.
@@ -258,12 +285,17 @@ impl M68kCalling {
         outs: &[Out],
         ins: &[In],
     ) -> (SDValue, Vec<SDValue>) {
-        let parts: Vec<Option<ByVal>> = outs.iter().map(|out| out.byval).collect();
-        let (offsets, bytes) = self.place_parts(&parts);
+        let parts: Vec<(bool, Option<ByVal>)> = outs.iter().map(|out| (out.sret, out.byval)).collect();
+        let (offsets, bytes) = self.place_arguments(&parts);
         let mut chain = dag.get_callseq_start(chain, bytes as u64);
         let mut stack_pointer = None;
         let mut stores = Vec::new();
+        let mut in_registers = Vec::new();
         for (out, offset) in outs.iter().zip(offsets) {
+            let Some(offset) = offset else {
+                in_registers.push(out.value);
+                continue;
+            };
             if let Some(byval) = out.byval {
                 let sp =
                     *stack_pointer.get_or_insert_with(|| dag.get_copy_from_phys_reg_plain(chain, reg::SP, EVT::I32));
@@ -293,13 +325,26 @@ impl M68kCalling {
         if !stores.is_empty() {
             chain = dag.get_token_factor(&stores);
         }
+        // the struct result's address, copied to its register just before the
+        // call and glued to it
+        let mut glue = None;
+        let mut operands = Vec::new();
+        for value in in_registers {
+            let register = self.result_pointer_register().expect("place_arguments put it in a register");
+            let copy = dag.get_copy_to_phys_reg(chain, register, value, glue);
+            chain = SDValue { node: copy.node, res: 0 };
+            glue = Some(SDValue { node: copy.node, res: 1 });
+            operands.push(dag.get_phys_register(EVT::I32, register));
+        }
         let callee = self.callee(dag, callee);
         // The callee leaves the condition codes undefined, but the descriptions
         // list only `SP` and the pin's mask is the preserved set, so
         // the scheduler must be told: a flag live across the call is
         // recomputed after it.
         let mask = dag.get_register_mask_clobbering(&[super::generated::ids::reg::CCR]);
-        let call = dag.get_node_multi(m68kisd::CALL, &[EVT::OTHER, EVT::GLUE], &[chain, callee, mask]);
+        let mut operands = [vec![chain, callee], operands, vec![mask]].concat();
+        operands.extend(glue);
+        let call = dag.get_node_multi(m68kisd::CALL, &[EVT::OTHER, EVT::GLUE], &operands);
         let end = dag.get_callseq_end(
             SDValue { node: call.node, res: 0 },
             bytes as u64,
@@ -343,19 +388,25 @@ impl M68kCalling {
     }
 
     /// `LowerFormalArguments`: each argument loaded from its slot in the
-    /// caller's outgoing area. `fixed` creates the stack object.
+    /// caller's outgoing area, the struct result's address read from its
+    /// register. `fixed` creates the stack object.
     pub fn lower_formal_arguments(
         &self,
         dag: &mut SelectionDAG,
         chain: SDValue,
         ins: &[In],
         fixed: FixedObject,
+        live_in: LiveIn,
     ) -> Vec<SDValue> {
-        let parts: Vec<Option<ByVal>> = ins.iter().map(|arg| arg.byval).collect();
-        let (offsets, _) = self.place_parts(&parts);
+        let parts: Vec<(bool, Option<ByVal>)> = ins.iter().map(|arg| (arg.sret, arg.byval)).collect();
+        let (offsets, _) = self.place_arguments(&parts);
         ins.iter()
             .zip(offsets)
             .map(|(arg, offset)| {
+                let Some(offset) = offset else {
+                    let register = self.result_pointer_register().expect("place_arguments put it in a register");
+                    return dag.get_copy_from_reg(chain, live_in(register), EVT::I32);
+                };
                 // `LowerMemArgument`: a `byval` parameter is the address of its
                 // bytes in the caller's area
                 if let Some(byval) = arg.byval {
@@ -399,9 +450,13 @@ impl M68kCalling {
                 value = dag.get_node(out.ext.node(), EVT::I8, &[value]);
             }
             let vt = dag.value_type(value);
-            let before = Self::results_before(dag, sent.iter().copied(), vt, out.pointer);
-            sent.push((vt, out.pointer));
-            let register = self.result_register(vt, out.pointer, before);
+            let register = if out.sret {
+                self.result_pointer_returned()
+            } else {
+                let before = Self::results_before(dag, sent.iter().copied(), vt, out.pointer);
+                sent.push((vt, out.pointer));
+                self.result_register(vt, out.pointer, before)
+            };
             let copy = dag.get_copy_to_phys_reg(chain, register, value, glue);
             chain = SDValue { node: copy.node, res: 0 };
             glue = Some(SDValue { node: copy.node, res: 1 });
@@ -421,7 +476,8 @@ impl M68kCalling {
 }
 
 impl TargetCalling for M68kCalling {
-    /// A hidden result pointer is the first stack argument, as any pointer.
+    /// A hidden result pointer is placed by [`M68kCalling::place_arguments`]:
+    /// in its register where the convention names one, else a stack argument.
     fn passes_in_place(
         &self,
         attribute: &str,
@@ -433,8 +489,8 @@ impl TargetCalling for M68kCalling {
         true
     }
 
-    /// `ABI require that for returning structs by value we copy the sret
-    /// argument into %D0`.
+    /// The address is handed back in `aggregate_pointer_returned` (`%a0`,
+    /// gcc's; DEVIATE: the pin copies it into `%d0`).
     fn returns_sret_pointer(&self) -> bool {
         true
     }
@@ -457,9 +513,9 @@ impl TargetCalling for M68kCalling {
         chain: SDValue,
         ins: &[In],
         fixed: FixedObject,
-        _live_in: LiveIn,
+        live_in: LiveIn,
     ) -> Vec<SDValue> {
-        M68kCalling::lower_formal_arguments(self, dag, chain, ins, fixed)
+        M68kCalling::lower_formal_arguments(self, dag, chain, ins, fixed, live_in)
     }
 
     /// The variadic arguments start where the named ones' stack words end.
@@ -467,10 +523,11 @@ impl TargetCalling for M68kCalling {
         &self,
         fixed: &[In],
     ) -> Option<i64> {
-        let parts: Vec<Option<ByVal>> = fixed.iter().map(|arg| arg.byval).collect();
-        let (offsets, _) = self.place_parts(&parts);
+        let parts: Vec<(bool, Option<ByVal>)> = fixed.iter().map(|arg| (arg.sret, arg.byval)).collect();
+        let (offsets, _) = self.place_arguments(&parts);
         let size = |byval: Option<ByVal>| byval.map_or(4, |one| (i64::from(one.size).max(4) + 3) / 4 * 4);
-        Some(offsets.last().zip(parts.last()).map_or(0, |(last, byval)| last + size(*byval)))
+        let stacked = offsets.iter().zip(&parts).filter_map(|(offset, (_, byval))| offset.map(|at| (at, *byval)));
+        Some(stacked.last().map_or(0, |(last, byval)| last + size(byval)))
     }
 
     fn lower_return(
@@ -494,7 +551,8 @@ impl TargetCalling for M68kCalling {
     ) -> Result<(), &'static str> {
         let placed = match site {
             Site::Return => {
-                let parts: Vec<(EVT, bool)> = outs.iter().map(|one| (dag.value_type(one.value), one.pointer)).collect();
+                let parts: Vec<(EVT, bool)> =
+                    outs.iter().filter(|one| !one.sret).map(|one| (dag.value_type(one.value), one.pointer)).collect();
                 self.results_have_registers(dag, &parts)
             }
             Site::Call => self.returns_in_registers(dag, ins),
@@ -522,7 +580,8 @@ impl TargetCalling for M68kCalling {
         callee: SDValue,
         outs: &[Out],
     ) -> Option<SDValue> {
-        if outs.iter().any(|out| out.byval.is_some()) {
+        // `IsCalleeStructRet`: the pin keeps such a call
+        if outs.iter().any(|out| out.byval.is_some() || out.sret) {
             return None;
         }
         // a direct callee, already the target form (`callee` above)

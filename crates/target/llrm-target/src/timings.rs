@@ -108,7 +108,7 @@ pub struct CpuTable {
     /// lifted). Off: the guards stand.
     pub tail_merge_pin_faithful: bool,
     /// Runs of equal literal stores outside loops share a register where bytes
-    /// are strict (DEVIATE ISS1, owner x86-m32, exit 2026-11-30); -Os
+    /// are strict (DEVIATE ISS1, owner x86-m32, exit 2026-12-21); -Os
     /// always. Off: the pin's `MOV32mi`s.
     pub share_literal_stores: bool,
     /// The same at -O1 to -O3, where the bytes outweigh the clock of loading
@@ -143,6 +143,9 @@ pub struct CpuTable {
     pub mispredict_penalty: Option<i64>,
     /// The same at -O1, -Os and -Oz; `None`: the plain penalty applies.
     pub mispredict_penalty_size: Option<i64>,
+    /// The pin's model for this CPU states each instruction's latency
+    /// (`TargetSchedModel::hasInstrSchedModel`): the `latency` rows are its.
+    pub instr_sched_model: bool,
     /// Form and clocks, in file order.
     pub clocks: Vec<(String, i64)>,
     pub latency: Vec<(String, i64)>,
@@ -285,6 +288,7 @@ impl Timings {
                     ("scalars", "loop_top_prices_jumps") => table.loop_top_prices_jumps = number()? != 0,
                     ("scalars", "mispredict_penalty") => table.mispredict_penalty = Some(number()?),
                     ("scalars", "mispredict_penalty_size") => table.mispredict_penalty_size = Some(number()?),
+                    ("scalars", "instr_sched_model") => table.instr_sched_model = number()? != 0,
                     ("scalars", "commute_loop_carried") => table.commute_loop_carried = number()? != 0,
                     ("scalars", "widen_word_immediate") => table.widen_word_immediate = number()? != 0,
                     ("scalars", "three_address_to_known_register") => {

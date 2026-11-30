@@ -243,7 +243,8 @@ impl Builder<'_> {
             | Intrinsic::Abs
             | Intrinsic::LRint
             | Intrinsic::LLRint
-            | Intrinsic::Unary(_) => self.visit_math(instruction, intrinsic),
+            | Intrinsic::Unary(_)
+            | Intrinsic::Binary(_) => self.visit_math(instruction, intrinsic),
             // the counter a phi carries, less what an iteration takes off
             Intrinsic::LoopDecrementReg => {
                 let (left, right) =
@@ -1699,6 +1700,11 @@ impl Builder<'_> {
         let calling = self.calling().expect("a target with a calling hook");
         let callee = self.dag.get_external_symbol(self.target.dag.pointer, name);
         let pointer = self.module.context.types.ptr(0);
+        // `getMemset` / `getMemcpy` pass the size as `DL.getIntPtrType`, and
+        // `getCopyToParts` truncates an `i64` length to it; as its own type it
+        // went as two words, and m68k's callee read the high one
+        let [dst, other, size] = args;
+        let args = [dst, other, self.dag.get_zext_or_trunc(size, self.target.dag.pointer)];
         self.dag.set_root(chain);
         // `memset`'s second argument is the fill byte
         self.call_pointers = vec![true, name != "memset", false];
@@ -2179,7 +2185,9 @@ impl Builder<'_> {
         let tail_plan = plan_of(self, void)?;
         let target_symbol = self.dag.get_target_external_symbol(self.target.dag.pointer, &routine_symbol);
         let _ = symbol;
-        let values = vec![first_two[0], first_two[1], size];
+        // the size as `word`, the pointer-sized integer, as `getMemset` and
+        // `getMemcpy` type it (see `hooked_mem_libcall`)
+        let values = vec![first_two[0], first_two[1], self.dag.get_zext_or_trunc(size, self.target.dag.pointer)];
         self.dag.set_root(chain_in);
         let extends = [ISD::AnyExtend; 3];
         // `memset`'s second argument is the fill byte

@@ -18,6 +18,26 @@ pub struct PointerSpec {
     pub unstable: bool,
 }
 
+/// Where a global's bytes lie, which decides whether padding it is free
+/// (`DataLayout::free_padding`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    /// In a segment the image stores no bytes of (BSS).
+    Unstored,
+    /// In stored data, at an offset not known yet.
+    Stored,
+    /// In stored data at `offset` of a segment that starts `segment`-aligned.
+    At { offset: i64, segment: i64 },
+}
+
+impl Placement {
+    /// BSS where `uninitialized`, else stored data at an offset not known yet.
+    #[must_use]
+    pub fn bss(uninitialized: bool) -> Self {
+        if uninitialized { Self::Unstored } else { Self::Stored }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DataLayout {
     pub big_endian: bool,
@@ -173,7 +193,7 @@ impl DataLayout {
                             },
                         );
                 }
-                "i" | "f" | "a" => {
+                "i" | "f" => {
                     let fields = numbers(rest)?;
                     match (head, fields.as_slice()) {
                         ("i", [size, abi, rest @ ..]) => {
@@ -184,12 +204,21 @@ impl DataLayout {
                             layout.floats.insert(*size as u32, bytes(*abi));
                             layout.float_prefs.insert(*size as u32, bytes(rest.first().copied().unwrap_or(*abi)));
                         }
-                        ("a", [_, abi, rest @ ..]) | ("a", [abi, rest @ ..]) if rest.len() <= 1 => {
-                            layout.aggregate_align = bytes(*abi).max(1);
-                            layout.aggregate_pref = bytes(rest.first().copied().unwrap_or(*abi)).max(1);
-                        }
                         _ => return Err(format!("`{spec}` in the datalayout")),
                     }
+                }
+                "a" => {
+                    // `a[<size>]:<abi>[:<pref>]`: the size, if stated, is
+                    // before the first colon.
+                    let fields = numbers(rest.split_once(':').map_or("", |(_, fields)| fields))?;
+                    let [abi, pref @ ..] = fields.as_slice() else {
+                        return Err(format!("`{spec}` in the datalayout"));
+                    };
+                    if pref.len() > 1 {
+                        return Err(format!("`{spec}` in the datalayout"));
+                    }
+                    layout.aggregate_align = bytes(*abi).max(1);
+                    layout.aggregate_pref = bytes(pref.first().copied().unwrap_or(*abi)).max(1);
                 }
                 "v" => {}
                 _ => return Err(format!("`{spec}` in the datalayout")),
@@ -402,6 +431,25 @@ impl DataLayout {
         }
     }
 
+    /// Whether aligning an item at `place` to `to` costs the image no byte:
+    /// the one predicate every raise kept only where free asks (DEVIATE
+    /// ZEROINIT-PREFERRED-ALIGN, `global_align`, and the -Os data of
+    /// DATA-ORDER-OS). Free in a segment the image stores no bytes of, or at
+    /// an offset already a multiple of `to` in a segment that starts at least
+    /// that aligned: stating it pads nothing and raises no segment the linker
+    /// would pad before.
+    #[must_use]
+    pub fn free_padding(
+        place: Placement,
+        to: i64,
+    ) -> bool {
+        match place {
+            Placement::Unstored => true,
+            Placement::Stored => false,
+            Placement::At { offset, segment } => offset % to == 0 && segment >= to,
+        }
+    }
+
     /// The alignment a global variable is emitted at:
     /// `DataLayout::getPreferredAlign(GV)`
     /// (<https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/IR/DataLayout.cpp#L1003-L1038>)
@@ -411,6 +459,12 @@ impl DataLayout {
     /// initialized global over 128 bits that states none (`large_to_16`; a
     /// target of 64K segments does not make it, `driver/data.rs` DEVIATE E2).
     /// A stated alignment of a global in a section is kept exactly.
+    ///
+    /// DEVIATE ZEROINIT-PREFERRED-ALIGN: where the padding costs the image no
+    /// byte (`free_padding` at `place`), a stated alignment below the
+    /// preferred one is raised to it, not only to the ABI's, and to `if_free`,
+    /// the raise a pass left for here where size is preferred: it trades
+    /// nothing for aligned accesses.
     pub fn global_align(
         &self,
         types: &Types,
@@ -419,14 +473,38 @@ impl DataLayout {
         in_section: bool,
         initialized: bool,
         large_to_16: bool,
+        place: Placement,
+        if_free: Option<u64>,
+    ) -> u64 {
+        let align =
+            |free: bool| self.global_align_if(types, ty, stated, in_section, initialized, large_to_16, free, if_free);
+        let raised = align(true);
+        if Self::free_padding(place, raised as i64) { raised } else { align(false) }
+    }
+
+    /// `global_align` where its padding is free or not.
+    fn global_align_if(
+        &self,
+        types: &Types,
+        ty: TypeId,
+        stated: Option<u64>,
+        in_section: bool,
+        initialized: bool,
+        large_to_16: bool,
+        free: bool,
+        if_free: Option<u64>,
     ) -> u64 {
         let mut align = self.pref_align(types, ty);
         match stated {
             Some(stated) if in_section => return stated,
             Some(stated) if stated >= align => align = stated,
+            Some(_) if free => {}
             Some(stated) => align = stated.max(self.align(types, ty)),
             None if large_to_16 && initialized && align < 16 && self.size_bits(types, ty) > 128 => align = 16,
             None => {}
+        }
+        if free {
+            align = align.max(if_free.unwrap_or(1));
         }
         match stated {
             Some(stated) if stated > align => stated,
@@ -665,7 +743,19 @@ pub fn float_bits(kind: FloatKind) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::DataLayout;
+    use super::{DataLayout, Placement};
+
+    /// A raise is free in BSS, or at an offset already on the boundary of a
+    /// segment already that aligned; a word-aligned segment would have to be
+    /// raised, which the linker pays for before it.
+    #[test]
+    fn test_free_padding_is_bss_or_an_offset_on_the_boundary_of_a_segment_that_wide() {
+        assert!(DataLayout::free_padding(Placement::Unstored, 4));
+        assert!(!DataLayout::free_padding(Placement::Stored, 4));
+        assert!(DataLayout::free_padding(Placement::At { offset: 8, segment: 4 }, 4));
+        assert!(!DataLayout::free_padding(Placement::At { offset: 8, segment: 2 }, 4));
+        assert!(!DataLayout::free_padding(Placement::At { offset: 6, segment: 4 }, 4));
+    }
 
     /// `size_bits` and `store_size` called each other for a `metadata` type
     /// (the operand of a constrained FP intrinsic) until the stack ended:
@@ -744,6 +834,25 @@ mod tests {
         module.globals.clear();
     }
 
+    /// `a:0:16` (m68k) was read as size 0 and ABI 16 bits, so `{ i8, i8, i8 }`
+    /// took 4 bytes, not clang's 3, and every later field moved. QuickrBasic on
+    /// m68k printed nothing: a GEP into a packed struct around such a field
+    /// missed clang's `offsetof` by a byte. The size comes before the first
+    /// colon, stated (`a0:0:64`) or not.
+    #[test]
+    fn an_aggregate_spec_without_a_size_starts_with_its_abi_alignment() {
+        let mut module =
+            crate::parse::module("%c = type { i8, i8, i8 }\n@g = global { i16, %c, i8 } zeroinitializer\n").unwrap();
+        let types = &module.context.types;
+        let crate::module::GlobalKind::Variable(variable) = &module.globals[0].kind else { unreachable!("a variable") };
+        for text in ["E-p:32:16:32-i32:16:32-a:0:16", "E-p:32:16:32-i32:16:32-a0:0:16"] {
+            let layout = DataLayout::parse(text).unwrap();
+            assert_eq!(layout.struct_layout(types, variable.ty), (6, vec![0, 2, 5]), "{text}");
+            assert_eq!(layout.pref_align(types, variable.ty), 2, "{text}");
+        }
+        module.globals.clear();
+    }
+
     /// Globals with no stated alignment were emitted byte aligned (a dword a
     /// loop reads misaligned across two cache lines on a 486). `getGVAlignment`
     /// gives the type's preferred alignment, 16 over 128 bits, and keeps a
@@ -762,7 +871,7 @@ mod tests {
         };
         let layout = DataLayout::parse("i32:32-i8:8").unwrap();
         let align = |name, stated, section, initialized| {
-            layout.global_align(types, of(name), stated, section, initialized, true)
+            layout.global_align(types, of(name), stated, section, initialized, true, Placement::Stored, None)
         };
         assert_eq!(align("w", None, false, true), 4);
         assert_eq!(align("b", None, false, true), 1);
@@ -772,10 +881,38 @@ mod tests {
         assert_eq!(align("w", Some(1), false, true), 4, "raised to the type's ABI alignment");
         assert_eq!(align("w", Some(1), true, true), 1, "kept exactly in a section");
         assert_eq!(
-            layout.global_align(types, of("big"), None, false, true, false),
+            layout.global_align(types, of("big"), None, false, true, false, Placement::Stored, None),
             1,
             "a target of 64K segments does not raise a large global"
         );
+    }
+
+    /// A float array of zeros stated at 2 under `f32:16:32` was emitted at the
+    /// ABI's 2 although uninitialized data stores no padding: stft_single -Os
+    /// ran 6.0M misaligned operands (+10.5% 486 clocks) for no byte. Where the
+    /// padding is free the preferred alignment wins; stored data keeps the
+    /// ABI's.
+    #[test]
+    fn a_global_whose_padding_is_free_takes_the_preferred_alignment() {
+        let module = crate::parse::module("@a = global [6 x float] zeroinitializer, align 2\n").unwrap();
+        let ty = match &module.globals[0].kind {
+            crate::module::GlobalKind::Variable(variable) => variable.ty,
+            _ => unreachable!("a variable"),
+        };
+        let layout = DataLayout::parse("f32:16:32-f64:16:64").unwrap();
+        let align = |free| {
+            layout.global_align(&module.context.types, ty, Some(2), false, true, true, Placement::bss(free), None)
+        };
+        assert_eq!(align(false), 2, "stored data: the ABI's alignment");
+        assert_eq!(align(true), 4, "free padding: the preferred alignment");
+        let in_section =
+            layout.global_align(&module.context.types, ty, Some(2), true, true, true, Placement::Unstored, None);
+        assert_eq!(in_section, 2, "a section keeps its stated alignment");
+        let left = |free| {
+            layout.global_align(&module.context.types, ty, Some(2), false, true, true, Placement::bss(free), Some(8))
+        };
+        assert_eq!(left(false), 2, "a pass's raise left for free padding is not given to stored data");
+        assert_eq!(left(true), 8, "free padding: the raise the pass left");
     }
 
     /// The m16 datalayout names `f80:16` since the fork's clang does; the

@@ -35,6 +35,7 @@ fn legalized_add(tli: &TargetLowering) -> (SelectionDAG, SDValue) {
         tli,
         &mut X86Lowering {
             multiply_early_out: None,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,
@@ -81,6 +82,7 @@ fn an_i64_select_is_a_cmov() {
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,
@@ -127,6 +129,7 @@ fn legalized_float_op(
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,
@@ -186,6 +189,11 @@ fn the_sse2_table_does_the_scalar_float_work_in_xmm() {
         for op in [ISD::FSin, ISD::FCos] {
             assert_eq!(sse.operation_action(op, EVT::from(vt)), Action::Expand, "{op:?} {vt:?}");
         }
+        // Left Legal, the x87 sequences were selected for an XMM operand: "no
+        // conversion rule: FloatUnary fln" refused every LOG, EXP, ATN and ^.
+        for op in [ISD::FLog, ISD::FLog2, ISD::FExp, ISD::FExp2, ISD::FAtan] {
+            assert_eq!(sse.operation_action(op, EVT::from(vt)), Action::Promote, "{op:?} {vt:?}");
+        }
         assert_eq!(x87.operation_action(ISD::FCopySign, EVT::from(vt)), Action::Expand);
         assert_ne!(x87.operation_action(ISD::FAbs, EVT::from(vt)), Action::Custom);
         assert!(sse.is_fp_imm_legal(vt, 0) && !sse.is_fp_imm_legal(vt, 1u128 << if vt == MVT::F32 { 31 } else { 63 }));
@@ -214,6 +222,7 @@ fn fcopysign_of_a_float_is_two_masks_and_an_or() {
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,
@@ -254,6 +263,7 @@ fn an_f32_to_f64_extend_survives_legalization() {
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,
@@ -298,6 +308,7 @@ fn int_to_float_at_sse2_is_a_register_convert() {
             &tli,
             &mut X86Lowering {
                 multiply_early_out: None,
+                locked_stack_op: Default::default(),
                 imul_if_smaller: false,
                 hot_chains: false,
                 share_products: false,
@@ -343,6 +354,7 @@ fn float_to_int_at_sse2_is_a_register_convert() {
             &tli,
             &mut X86Lowering {
                 multiply_early_out: None,
+                locked_stack_op: Default::default(),
                 imul_if_smaller: false,
                 hot_chains: false,
                 share_products: false,
@@ -383,6 +395,7 @@ fn a_float_compare_at_sse2_is_fcmp_and_setcc() {
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,
@@ -421,6 +434,7 @@ fn a_float_constant_at_sse2_is_a_pool_load() {
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,
@@ -462,6 +476,7 @@ fn a_dynamic_alloca_moves_the_stack_pointer() {
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,
@@ -506,6 +521,7 @@ fn stacksave_and_stackrestore_copy_the_stack_pointer() {
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,

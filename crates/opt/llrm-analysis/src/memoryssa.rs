@@ -570,6 +570,12 @@ impl Accesses {
                     if unmodeled_write(unit, inst) { writes } else { Some(none()) },
                 )
             }
+            // Its bytes are not modeled: any it may touch.
+            Opcode::Atomic(_) => {
+                let effects = llrm_mir::memory::atomic(opcode)?;
+                let touched = |does: bool| if does { None } else { Some(none()) };
+                (touched(effects.reads), touched(effects.writes))
+            }
             _ => return None,
         })
     }

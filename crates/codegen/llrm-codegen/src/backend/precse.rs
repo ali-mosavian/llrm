@@ -129,6 +129,12 @@ fn candidate(
     classes: &RegisterClasses,
 ) -> bool {
     let Some(what) = &one.what else { return false };
+    // `MI->mayStore()` is never a candidate, and `MI->mayLoad()` only where the
+    // load is invariant, operands naming the cell or not (`move.l (a0), d0`
+    // read twice across a store to the cell is two values).
+    if one.may_store() || one.may_load() && !one.invariant() {
+        return false;
+    }
     // An instruction that reads the flags is not a candidate: `sbb v, v` after
     // two different compares is two values (the pin: an operation that uses a
     // physical register, EFLAGS, is not a CSE candidate).
@@ -739,7 +745,8 @@ fn pre_candidate(
     bits: u32,
 ) -> bool {
     candidate(one, classes)
-        && !one.what.as_ref().is_some_and(|what| what.sources.iter().any(|place| matches!(place, Loc::Mem(_))))
+        && !one.may_load()
+        && !one.names_a_cell()
         && !cheap(one, classes)
         && !sets_flags(regs, bits, one)
         && !reads_flags(regs, bits, one)
@@ -1163,6 +1170,51 @@ mod tests {
         };
         assert_eq!(count(&body), 2, "the premise: two leas");
         assert_eq!(count(&shared(&body, &RegisterClasses::m16())), 1);
+    }
+
+    /// A load or store the target declares but no operand names (m68k's
+    /// `move.l (4,a0), d0` is a `Binary` on `a0`; `move.l d0, (a0)+` defines
+    /// only `a0`) looked pure: two loads of one address across a store to it
+    /// were made one (`*a + *b` with `b = *p` read again after `*q = r` gave
+    /// `*a + *a`), and two writeback stores of one value one store.
+    #[test]
+    fn test_a_declared_load_or_store_is_not_shared() {
+        let body = |declared: bool| {
+            let load = |at, into| {
+                let disp = Loc::Imm(llrm_lir::Imm { value: 4, width: 4, address: None });
+                let one =
+                    insn(at, Operation::Binary, "load", vec![held(into)], vec![disp, held(1)], vec![into], vec![1]);
+                Arc::new(Insn { declared_load: declared, ..(*one).clone() })
+            };
+            let store = |at, into| {
+                let one = insn(
+                    at,
+                    Operation::Binary,
+                    "store+",
+                    vec![held(into)],
+                    vec![held(2), held(1)],
+                    vec![into],
+                    vec![2, 1],
+                );
+                Arc::new(Insn { declared_store: declared, ..(*one).clone() })
+            };
+            let block = LirBlock::new(0, vec![load(0, 10), load(1, 11), store(2, 20), store(3, 21)]);
+            let mut body = LirBody::new("declared", 0, vec![block.into()], IndexMap::default(), IndexMap::default());
+            body.inputs = [1, 2].into_iter().collect();
+            body.registers = Some(llrm_lir::registers::Regs(&llrm_x86_m16::REGISTER_INFO));
+            body
+        };
+        let count = |body: &LirBody, name: &str| {
+            body.blocks
+                .iter()
+                .flat_map(|block| block.insns.iter())
+                .filter(|one| one.what.as_ref().and_then(|what| what.name.as_deref()) == Some(name))
+                .count()
+        };
+        let pure = shared(&body(false), &RegisterClasses::m16());
+        assert_eq!((count(&pure, "load"), count(&pure, "store+")), (1, 1), "the premise: undeclared, each pair is one");
+        let declared = shared(&body(true), &RegisterClasses::m16());
+        assert_eq!((count(&declared, "load"), count(&declared, "store+")), (2, 2));
     }
 
     /// `V_SET0` of two vector types in one loop body (the unpack steps of a

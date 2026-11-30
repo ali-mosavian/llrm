@@ -34,6 +34,7 @@ fn a_one_bit_sign_extension_legalizes_to_a_negated_mask() {
         &tli,
         &mut X86Lowering {
             multiply_early_out: None,
+            locked_stack_op: Default::default(),
             imul_if_smaller: false,
             hot_chains: false,
             share_products: false,

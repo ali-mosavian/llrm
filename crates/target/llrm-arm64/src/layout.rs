@@ -1008,8 +1008,7 @@ pub fn fold_with_odds(
         }
     }
     crate::taildup::drop_unreferenced(&mut ordered, tables, kept);
-    crate::taildup::propagate_forward(&mut ordered);
-    crate::taildup::propagate_backward(&mut ordered, exits);
+    crate::copyprop::run_lowered(&mut ordered, exits);
     // A branch to the next block falls through; a conditional branch over an
     // unconditional one is the inverse conditional (`cbz`/`tbz` too).
     for at in 0..ordered.len() {

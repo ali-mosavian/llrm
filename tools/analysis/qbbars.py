@@ -18,7 +18,8 @@ ARCHES={
  'arm64':{'tgt':'arm64-glibc','sysroot':'LLRM_ARM64_SYSROOT','family':'arm64','cc':[],'reloc':('-fPIE',),'gcc':'aarch64-linux-gnu-gcc-15','gcc_cc':[],'extra':[],'clang':['--target=aarch64-linux-gnu'],'llc':'llrm-arm64-llc','std':'c2x'},
 }
 for cpu in ('68000','68020'):  # gcc-only bar: no clang for m68k
-    ARCHES['m68k-'+cpu]={'tgt':'m68k-'+cpu,'family':'none','cc':[],'reloc':(),'gcc':'m68k-linux-gnu-gcc','gcc_cc':[f'-m{cpu}',*gcc_float('m68k')],'extra':[],'clang':None,'llc':None,'std':'gnu2x'}
+    ARCHES['m68k-'+cpu]={'tgt':'m68k-'+cpu,'family':'none','cc':[],'reloc':(),'gcc':'m68k-linux-gnu-gcc','gcc_cc':[f'-m{cpu}',*gcc_float('m68k')],'extra':[],'clang':None,'llc':None,'std':'gnu2x',
+        'label':'module objects, unlinked; gcc -msoft-float'+('; its 68020 float returns are in d0/d1, ours in fp0 (by design): return-site bytes differ' if cpu=='68020' else '')}
 if A not in ARCHES: sys.exit(f'qbbars: ARCH is one of {", ".join(ARCHES)}')
 R=ARCHES[A]; tgt=R['tgt']
 SYSROOT=os.environ.get(R['sysroot']) if R.get('sysroot') else None
@@ -91,7 +92,7 @@ def report(res):
     """The report lines for per-module results [(file, {column: bytes})]: totals per column, the worst modules, the worse count."""
     ok=[(n,o) for n,o in res if all(v is not None for v in o.values())]
     cols=('ours',*BARS)
-    lines=[f'{A} -{L}: {len(ok)}/{len(res)} files with all {('one','two','three')[len(cols)-1]}; failed: {[n for n,o in res if not all(v is not None for v in o.values())]}']
+    lines=[f'{A} -{L}: {len(ok)}/{len(res)} files with all {('one','two','three')[len(cols)-1]}; failed: {[n for n,o in res if not all(v is not None for v in o.values())]}'+(f" | bar: {R['label']}" if R.get('label') else '')+('' if os.environ.get('QB_LINKED_IMAGES') else ' | linked: not measured')]
     rows=sorted(((o['ours_whole']-best(o,'_whole'),n,o) for n,o in ok),reverse=True)
     for k,label in (('','.text'),('_whole','whole')):
         lines.append(f'total {label} '+' '.join(f'{c} {sum(o[c+k] for _,o in ok)}' for c in cols)+f' sum(best) {sum(best(o,k) for _,o in ok)}')
@@ -99,6 +100,46 @@ def report(res):
         lines.append(f'{d:+5d} whole ({o["ours"]-best(o):+5d} text) {n} '+' '.join(f'{c} {o[c]}/{o[c+"_whole"]}' for c in cols)+'  (text/whole)')
     lines.append(f'worse {sum(1 for d,_,_ in rows if d>0)} of {len(rows)} sum worse {sum(d for d,_,_ in rows if d>0)}')
     return lines
+def exit_code(res):
+    """1 unless at least one module was measured and every module has every column: a refused module or an empty run (m68k read 0/126 with rc 0) is a failure, not a smaller table."""
+    return 0 if res and all(all(v is not None for v in o.values()) for _,o in res) else 1
+def sign(n): return (n>0)-(n<0)
+def linked_lines(res,images):
+    """The linked-image column beside the module-object sum. `images` {column: executable bytes of its linked image}. Ours against the best bar is read twice, on the object sum and on the linked images; when the two signs disagree the verdict is unresolved (the module sum is not the product)."""
+    ok=[o for _,o in res if all(v is not None for v in o.values())]
+    obj={c:sum(o[c] for o in ok) for c in ('ours',*BARS)}
+    lines=['linked image '+' '.join(f'{c} {images[c]}' for c in ('ours',*BARS) if c in images)+' | objects '+' '.join(f'{c} {obj[c]}' for c in obj)]
+    if all(c in images for c in ('ours',*BARS)):
+        o_obj=obj['ours']-min(obj[c] for c in BARS); o_img=images['ours']-min(images[c] for c in BARS)
+        lines.append(f'ours vs best: objects {o_obj:+d}, linked {o_img:+d}'+(': UNRESOLVED (the two columns disagree in sign)' if sign(o_obj)!=sign(o_img) else ''))
+    else: lines.append('UNRESOLVED: a linked image is missing for '+', '.join(c for c in ('ours',*BARS) if c not in images))
+    return lines
+def coverage(linked,compiled):
+    """(line, failure): `clocks cover N of M modules`, and why the sets are not one: a linked-only or compiled-only source reads a different program."""
+    only_linked,only_compiled=sorted(set(linked)-set(compiled)),sorted(set(compiled)-set(linked))
+    line=f'clocks cover {len(set(linked)&set(compiled))} of {len(set(compiled))} modules'
+    bad=f'the clock binary links {len(linked)} sources, the byte set compiles {len(compiled)}: only linked {only_linked[:5]}, only compiled {only_compiled[:5]}' if only_linked or only_compiled else ''
+    return line,bad
+def link_sources(made):
+    """The sources whose objects the link line of a `make -n` text names: the link line is the one with objects and no -c, each object mapped back to the source that a compile line (`-c SRC -o OBJ`) made it from. An object no compile line makes (a prebuilt one) is named by its own path."""
+    source_of,linked=dict(),[]
+    for line in made.splitlines():
+        try: toks=shlex.split(line)
+        except ValueError: continue
+        if '-c' in toks[:-1] and '-o' in toks[:-1]: source_of[toks[toks.index('-o')+1]]=toks[toks.index('-c')+1]
+        elif '-o' in toks[:-1] and any(t.endswith('.o') for t in toks): linked+=[t for t in toks if t.endswith('.o')]
+    return sorted({source_of.get(o,o) for o in linked})
+def lines_lacking_flags(made,flags):
+    """The compile lines of a bar build (`make -n` text) that lack any shared external flag: the qbrt rule dropped HOST_CFLAGS, so one module of the bar was built on the distro's defaults."""
+    out=[]
+    for line in made.splitlines():
+        try: toks=shlex.split(line)
+        except ValueError: continue
+        if '-c' in toks[:-1] and not set(flags)<=set(toks): out.append(line)
+    return out
+def bar_make_args(cc,flags):
+    """The make-variable override that gives every compile line of a bar build the flags, whatever rule built it (a command-line variable beats the Makefile's)."""
+    return [f'HOST_CC={cc} '+' '.join(flags)]
 if __name__=='__main__':
     mods=product_modules()
     stamp.require_named(D)  # DIST is the commit LLRM_EXPECT_SHA names, built clean
@@ -106,5 +147,24 @@ if __name__=='__main__':
     if not mods: sys.exit('qbbars: `make -n -B` named no compile in '+T)
     with ThreadPoolExecutor(6) as ex: res=list(ex.map(one,mods))
     print('\n'.join(report(res)))
+    rc=exit_code(res)
+    linked=None
+    if os.environ.get('QB_LINK_SET'): linked=[l.strip() for l in open(os.environ['QB_LINK_SET']) if l.strip()]
+    elif os.environ.get('QB_LINK_TARGET'): linked=link_sources(subprocess.run(['make','-n','-B',os.environ['QB_LINK_TARGET']],cwd=T,capture_output=True,text=True).stdout)
+    if linked is not None:
+        line,bad=coverage(linked,[f for f,_ in mods]); print(line)
+        if bad: print('qbbars: '+bad,file=sys.stderr); rc=1
+    if os.environ.get('QB_LINKED_IMAGES'):
+        paths=dict(kv.split('=',1) for kv in os.environ['QB_LINKED_IMAGES'].split(','))
+        missing=sorted(k for k,v in paths.items() if not os.path.isfile(v))
+        if missing: sys.exit(f"qbbars: no linked image for {', '.join(missing)} ({', '.join(paths[k] for k in missing)}): a missing image read as 0 bytes")
+        images={k:executable(v) for k,v in paths.items()}
+        print('\n'.join(linked_lines(res,images)))
+    if os.environ.get('QB_CLOCK_MAKE_TARGET'):
+        want=bar_flags(R['family'],R['reloc'],gcc_major())
+        made=subprocess.run(['make','-n','-B',os.environ['QB_CLOCK_MAKE_TARGET'],*bar_make_args(GCC,want)],cwd=T,capture_output=True,text=True).stdout
+        lacking=lines_lacking_flags(made,want)
+        if lacking: print(f'qbbars: {len(lacking)} compile lines of {os.environ["QB_CLOCK_MAKE_TARGET"]} lack the shared external flags, e.g. {lacking[0][:200]}',file=sys.stderr); rc=1
     import json
     if os.environ.get('QBJSON'): json.dump({n:o for n,o in res},open(os.environ['QBJSON'],'w'))
+    sys.exit(rc)

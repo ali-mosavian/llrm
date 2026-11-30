@@ -9,12 +9,19 @@ llvm_triple = "i386-unknown-unknown-code16"
 llvm_cpu = "i486"
 tti = "X86"
 
-datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32"
+datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16"
 
-# No `S` on purpose: the pin's m16 datalayout (the clang fork's, `llrm-cc/targets.toml` x86_16-*) names none, so the pin's alloca raise to a type's
-# preferred alignment is unbounded at m16 and ours follows it (bench/parity/qbsp -Os: the packed 16-byte local is raised to 4 and zeroed by
-# `rep stosw` x8; S16 made it `rep stosb` x16). tools/test_datalayout_stack.py and assert_stack_facts read this key: a target with it must not declare an S.
-stack_alignment_unstated = "the pin's m16 datalayout has no S"
+# A float and a double are aligned 2 as clang's m16 `_Alignof` and Open Watcom's default pack (-zp2) place them; their preferred
+# alignment stays the pin's 4 and 8. The natural stack
+# alignment is the 2 bytes a real-mode frame keeps: the passes that raise an alloca stop there (`exceedsNaturalStackAlignment`). The
+# clang fork's string names neither; llrm-cc replaces it with this one (targets.toml `clang_datalayout`).
+
+# The ABI alignments the pin's backend emits a defined global at: its llc lays out globals by the i386 target's datalayout
+# ("…-f64:32:64-f80:32-n8:16:32-S128", f32 by default 32), not the module's, so a float or double array clang states `align 2`
+# is emitted at 4 (`getGVAlignment`, max(stated, ABI)); a module string of f32:128 still emitted `.comm pos_x,24,4`. The same
+# holds for i32, i64, f80 and the far pointers (pin llc on clang -m16 IR, -O2 and -Os: `long b[3]` and a `ptr addrspace(1)` at
+# `.p2align 2`). Struct layout keeps Watcom's 2 above.
+emitted_global_alignments = "i32:32-i64:32-f32:32-f64:32-f80:32-p1:32:32:32:16-p3:32:32:32:32-p4:32:32:32:16"
 
 # What a real-mode frame keeps, in bytes: SP stays even and nothing realigns it (an over-aligned local is clamped to this at pipeline entry,
 # so the optimizer assumes no more), and the largest `alloca` alignment accepted (a larger one is a named refusal). Machine::kept_stack_align,

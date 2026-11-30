@@ -202,9 +202,6 @@ pub struct TargetLowering {
     /// The function is built for size: an `i64` divide calls the target's size
     /// routine.
     small_divide: bool,
-    /// DEVIATE DIV-HOT: an `i64` divide in a block that runs more than once a
-    /// call takes the speed routine even where `small_divide` is on.
-    fast_divide_in_loops: bool,
     /// The function is built for size alone (-Os), not -O1 where clocks are
     /// strict too: an `i64` divide by a dword takes the size form that
     /// always does two `div`s.
@@ -242,20 +239,40 @@ pub struct TargetLowering {
     min_stack_argument_alignment: u32,
 }
 
-/// The C library's routines of `RuntimeLibcalls.def` that
-/// [`TargetLowering::set_libm_libcall_names`] names, by `f32`, `f64`, `f80`.
-const LIBM: [(ISD, [&str; 3]); 10] = [
-    (ISD::FRem, ["fmodf", "fmod", "fmodl"]),
-    (ISD::FRint, ["rintf", "rint", "rintl"]),
-    (ISD::FSqrt, ["sqrtf", "sqrt", "sqrtl"]),
-    (ISD::FMA, ["fmaf", "fma", "fmal"]),
-    (ISD::FSin, ["sinf", "sin", "sinl"]),
-    (ISD::FCos, ["cosf", "cos", "cosl"]),
-    (ISD::FExp, ["expf", "exp", "expl"]),
-    (ISD::FExp2, ["exp2f", "exp2", "exp2l"]),
-    (ISD::FLog, ["logf", "log", "logl"]),
-    (ISD::FLog2, ["log2f", "log2", "log2l"]),
+/// The C library's float routines of `RuntimeLibcalls.def` that
+/// [`TargetLowering::set_libm_libcall_names`] names: the node, its operand
+/// count, and the routine by `f32`, `f64`, `f80`. The legalizer calls one for
+/// a node the target does not have ([`libm_operands`]).
+const LIBM: [(ISD, usize, [&str; 3]); 21] = [
+    (ISD::FRem, 2, ["fmodf", "fmod", "fmodl"]),
+    (ISD::FPow, 2, ["powf", "pow", "powl"]),
+    (ISD::FAtan2, 2, ["atan2f", "atan2", "atan2l"]),
+    (ISD::FMA, 3, ["fmaf", "fma", "fmal"]),
+    (ISD::FRint, 1, ["rintf", "rint", "rintl"]),
+    (ISD::FSqrt, 1, ["sqrtf", "sqrt", "sqrtl"]),
+    (ISD::FSin, 1, ["sinf", "sin", "sinl"]),
+    (ISD::FCos, 1, ["cosf", "cos", "cosl"]),
+    (ISD::FTan, 1, ["tanf", "tan", "tanl"]),
+    (ISD::FAsin, 1, ["asinf", "asin", "asinl"]),
+    (ISD::FAcos, 1, ["acosf", "acos", "acosl"]),
+    (ISD::FAtan, 1, ["atanf", "atan", "atanl"]),
+    (ISD::FSinh, 1, ["sinhf", "sinh", "sinhl"]),
+    (ISD::FCosh, 1, ["coshf", "cosh", "coshl"]),
+    (ISD::FTanh, 1, ["tanhf", "tanh", "tanhl"]),
+    (ISD::FExp, 1, ["expf", "exp", "expl"]),
+    (ISD::FExp2, 1, ["exp2f", "exp2", "exp2l"]),
+    (ISD::FExp10, 1, ["exp10f", "exp10", "exp10l"]),
+    (ISD::FLog, 1, ["logf", "log", "logl"]),
+    (ISD::FLog2, 1, ["log2f", "log2", "log2l"]),
+    (ISD::FLog10, 1, ["log10f", "log10", "log10l"]),
 ];
+
+/// How many operands `op` passes to its C library routine, when it is one of
+/// [`LIBM`]'s nodes (`ExpandFPLibCall` and `SoftenFloatRes_Unary`/`_Binary`
+/// call it on every operand).
+pub fn libm_operands(op: ISD) -> Option<usize> {
+    LIBM.iter().find(|(one, _, _)| *one == op).map(|(_, operands, _)| *operands)
+}
 
 impl TargetLowering {
     /// Every action `Legal`: a table nothing has been set in.
@@ -275,7 +292,6 @@ impl TargetLowering {
             signed_conversion_of_nonneg: false,
             inline_constant_mul: None,
             small_divide: false,
-            fast_divide_in_loops: false,
             size_only: false,
             libcall_symbols: HashMap::default(),
             c_symbol: None,
@@ -358,7 +374,7 @@ impl TargetLowering {
     /// the C library's names, `f` for `float`, none for `double`, `l` for
     /// the 80-bit `long double`.
     pub fn set_libm_libcall_names(&mut self) {
-        for (op, names) in LIBM {
+        for (op, _, names) in LIBM {
             for (vt, name) in [MVT::F32, MVT::F64, MVT::F80].into_iter().zip(names) {
                 self.set_c_library_libcall_name(op, vt, name);
             }
@@ -705,17 +721,6 @@ impl TargetLowering {
         self.small_divide
     }
 
-    pub fn set_fast_divide_in_loops(
-        &mut self,
-        on: bool,
-    ) {
-        self.fast_divide_in_loops = on;
-    }
-
-    pub fn fast_divide_in_loops(&self) -> bool {
-        self.fast_divide_in_loops
-    }
-
     pub fn set_size_only(
         &mut self,
         size_only: bool,
@@ -992,6 +997,10 @@ impl TargetLowering {
         // pseudo min/max node, so `combineSelectToPseudoMinMax`
         // (legal-or-custom only) leaves the select alone.
         self.set_ops(&[PseudoFMin, PseudoFMax], &FLOATS, Action::Expand);
+        // TargetLoweringBase.cpp#L842: the C library's functions without an
+        // instruction are expanded (a call of the routine, [`LIBM`]); the
+        // nodes the table had before keep the targets' own actions.
+        self.set_ops(&[FTan, FAsin, FAcos, FAtan2, FSinh, FCosh, FTanh, FExp10, FLog10], &FLOATS, Action::Expand);
         // TargetLoweringBase.cpp#L930: constrained operations default to
         // expand (ConstrainedOps.def's DAG_INSTRUCTION list).
         // The default covers every type (a conversion is keyed by either side).
@@ -1393,6 +1402,8 @@ impl TargetLowering {
         t.set_ops(&[SetCC, BrCC, Select, SelectCC], &floats, Custom);
         t.set_ops(&[FRem], &floats, LibCall);
         t.set_ops(&[FSin, FCos], &floats, Expand);
+        // L829..L830
+        t.set_ops(&[FPow], &floats, Expand);
         t.set_ops(&[FCopySign], &floats, Custom);
         t.set_ops(&[FpExtend], &[MVT::F32], Legal);
         t.set_ops(&[FpExtend], &[MVT::F64], Custom);
@@ -1473,6 +1484,8 @@ impl TargetLowering {
         // `lowerAtomicArith`, `LowerCMP_SWAP`).
         t.set_ops(&[AtomicLoadAdd, AtomicLoadSub, AtomicLoadAnd, AtomicLoadOr, AtomicLoadXor], native, Custom);
         t.set_ops(&[AtomicCmpSwapWithSuccess], native, Custom);
+        // `LowerATOMIC_FENCE`.
+        t.set_ops(&[AtomicFence], &[MVT::Other], Custom);
 
         // L186..L203
         for vt in INTS {
@@ -1622,6 +1635,11 @@ impl TargetLowering {
                 t.set_ops(&[PseudoFMin, PseudoFMax], &[vt], Legal);
                 // (no FSINCOS node here: nothing builds one)
                 t.set_ops(&[FSin, FCos], &[vt], Expand);
+                // The x87 sequences (`LN_Fp80` and its kin) take an x87
+                // operand, not an XMM one: they run in `f80` and round back.
+                // DEVIATE FLOAT-FN-PROMOTE-1 x86 2026-12-15: the pin expands
+                // these to libcalls; x86 has no libm. Exit: a libm for x86-64.
+                t.set_ops(&[FLog, FLog2, FExp, FExp2, FAtan], &[vt], Promote);
                 // The pin's `rint` of an SSE value, strict or not, is the
                 // routine `rint`/`rintf` (`roundsd` needs SSE4.1); `frndint`
                 // is the x87's, and this type is not in an x87 register.
@@ -1638,6 +1656,8 @@ impl TargetLowering {
         // L806..L870: f80
         t.set_ops(&[Undef, Poison], &[MVT::F80], Expand);
         t.set_operation_action(FCopySign, MVT::F80, Expand);
+        // L936..L938: `pow` is the C library's
+        t.set_ops(&[FPow], &[MVT::F32, MVT::F64, MVT::F80], Expand);
         t.keeps_f64_constants = features.sse2;
         t.set_libm_libcall_names();
         // L764..L860: the x87 loads of 0.0 and 1.0 (`fldz`, `fld1`, and `fchs`)

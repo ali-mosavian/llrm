@@ -38,7 +38,8 @@ cached() {
     if [ ! -f "$dir/.complete" ]; then
         rm -rf "$dir"
         mkdir -p "$dir"
-        if "$@" "$dir"; then
+        # in a subshell: a producer's names (clangbuild's `made`) are not ours
+        if ("$@" "$dir"); then
             touch "$dir/.complete"
         else
             made=1

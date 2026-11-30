@@ -15,6 +15,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import parity_squash as ps  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
+RECORD_MERGE = ps.record_merge
+
+
+@pytest.fixture(autouse=True)
+def _own_landed_log(tmp_path, monkeypatch):
+    """No test writes the runner's landed.log; a fake `gh` that never names a merge commit stands for one that does."""
+    monkeypatch.setattr(ps, "LANDED_LOG", tmp_path / "landed.log")
+    # nor any other runner state: inheriting the runner's LAND_TMP, a test wrote `{}` over head-failure-seen.json; others cached under ~/scratch/results
+    # and built in ~/.cache/llrm/warn-target. The toolchains stay where they are installed.
+    monkeypatch.setattr(ps, "HEAD_FAILURES", tmp_path / "headfail")
+    monkeypatch.setattr(ps, "PRECHECK_DIR", tmp_path / "precheck")
+    monkeypatch.setenv("LAND_TMP", str(tmp_path / "land"))
+    for name, default in (("RUSTUP_HOME", ".rustup"), ("CARGO_HOME", ".cargo")):
+        monkeypatch.setenv(name, os.environ.get(name) or str(Path.home() / default))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(ps, "record_merge", lambda number, result, run=None, path=None, wait=0: "f" * 40)
+
 
 def sh(repo: Path, *args: str) -> str:
     done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=repo, capture_output=True, text=True)
@@ -294,6 +311,59 @@ def test_a_feat_parity_commit_absent_from_the_landing_log_is_listed(tmp_path):
     ps.log_landed("bbbbbbb2222", "2701", "gate-ok", log)
     assert ps.unlogged(log, ["aaaaaaa", "ccccccc", "bbbbbbb"]) == ["ccccccc"]
     assert ps.unlogged(tmp_path / "none.log", ["ddddddd"]) == ["ddddddd"]
+
+
+def _history(tmp_path, n: int) -> tuple[Path, list[str]]:
+    """A repository with `n` commits on one line: (its path, their shas, oldest first)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    run = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a], cwd=repo, capture_output=True, text=True, check=True).stdout  # noqa: E731
+    run("init", "-q")
+    for k in range(n):
+        run("commit", "-q", "--allow-empty", "-m", f"c{k}")
+    return repo, run("log", "--reverse", "--format=%H").split()
+
+
+def test_a_missing_landing_log_is_created_with_a_cut_at_the_tip_not_read_as_empty(tmp_path):
+    """There was no landed.log on tinytim: `unlogged` read the missing file as no cut and listed nothing, while lanes merged 914 PRs past the runner."""
+    repo, shas = _history(tmp_path, 3)
+    log = tmp_path / "coord" / "landed.log"
+    assert ps.unlogged_landings(log, "HEAD", cwd=repo) == []
+    assert log.read_text().splitlines()[0] == f"cut {shas[-1]}"
+
+
+def test_a_commit_after_the_cut_that_no_landing_logged_refuses(tmp_path):
+    """A merge by hand (gh pr merge, a lane script) skips -D warnings and the whole pytest step: the next batch names it and refuses until it is logged."""
+    repo, shas = _history(tmp_path, 4)
+    log = tmp_path / "landed.log"
+    log.write_text(f"cut {shas[0]}\n{shas[1]} #1 gate-ok 2026-11-28\n{shas[3]} #3 gate-ok 2026-11-28\n")
+    assert ps.unlogged_landings(log, "HEAD", cwd=repo) == [shas[2]]
+    why = ps.unlogged_refusal(log, "HEAD", cwd=repo)
+    assert why.startswith("REFUSED: ") and shas[2][:9] in why, why
+
+
+def test_the_batch_that_lands_the_guard_writes_the_cut_at_its_own_last_commit(tmp_path):
+    """The runner that lands the guard still runs the old code, whose log_landed creates the missing log with `<pushed tip> #N gate-ok <date>` lines: that first sha is
+    the cut. A merge by hand between that batch and the next cycle refuses instead of being taken into a cut written at whatever tip the next cycle sees."""
+    repo, shas = _history(tmp_path, 4)
+    log = tmp_path / "coord" / "landed.log"
+    ps.log_landed(shas[1], "7", "gate-ok", log)  # the carrying batch, pushed as one tip; the old code logs it for each PR
+    ps.log_landed(shas[1], "8", "gate-ok", log)
+    assert ps.landing_cut(log, shas[-1]) == shas[1]
+    assert ps.unlogged_landings(log, "HEAD", cwd=repo) == shas[2:]
+
+
+def test_every_commit_after_the_cut_that_a_landing_logged_passes(tmp_path):
+    repo, shas = _history(tmp_path, 4)
+    log = tmp_path / "landed.log"
+    log.write_text(f"cut {shas[0]}\n" + "".join(f"{sha} #{k} gate-ok 2026-11-28\n" for k, sha in enumerate(shas[1:])))
+    assert ps.unlogged_landings(log, "HEAD", cwd=repo) == [] and ps.unlogged_refusal(log, "HEAD", cwd=repo) == ""
+
+
+def test_both_landing_commands_check_the_log_before_they_land():
+    import inspect
+
+    assert "stop_for_unlogged(" in inspect.getsource(ps.merge_batch) and "stop_for_unlogged(" in inspect.getsource(ps._merge)
 
 
 def test_bins_older_than_the_merged_tree_are_rebuilt_or_named_not_an_empty_refusal(tmp_path, monkeypatch):
@@ -1763,7 +1833,7 @@ def test_the_workspace_check_runs_beside_the_scanners_and_a_broken_build_wins():
 
     source = inspect.getsource(ps.merge_batch)
     assert "check_and_scan(" in source and "overlap_verdict()" in source
-    assert "failed_units.clear()" in source[source.find("def build_refused") :][:400]
+    assert "failed_units.clear()" in source[source.find("def build_refused") :][:800]
 
 
 def test_the_overlap_falls_back_to_serial_at_a_high_load_and_after_a_slower_run(tmp_path):
@@ -2275,12 +2345,182 @@ def test_a_stage_that_could_not_run_is_refused_as_an_instrument_failure_not_a_re
     smoke.CAUSES["unit llrm-cc::did-not-run"] = "error: the package 'llrm-cc' does not contain this feature: toolchain"
     line = ps.refused_tests_line(["unit llrm-cc::did-not-run"], {})
     assert line.startswith("REFUSED: the lib-test stage could not run llrm-cc: error: the package 'llrm-cc' does not contain this feature"), line
-    assert "which the head passes" not in line
-    mixed = ps.refused_tests_line(["unit llrm-cc::did-not-run", "unit llrm-mir::scan"], {})
-    assert "could not run llrm-cc" in mixed and "the batch fails unit llrm-mir::scan, which the head passes" in mixed
+    assert "passes" not in line
+    mixed = ps.refused_tests_line(["unit llrm-cc::did-not-run", "unit llrm-mir::scan"], {}, base="8dd4c016282f")
+    assert "could not run llrm-cc" in mixed and "the batch fails unit llrm-mir::scan, which the base 8dd4c0162 passes" in mixed
 
 
 def test_the_lib_tests_line_says_how_many_crates_the_batch_changed_and_how_many_depend_on_them():
     """#10982 changed llrm-transforms alone and the log said "lib tests: 36 crates": llrm-cc's run looked like a crate the batch changed."""
     line = ps.lib_tests_line({"llrm-transforms", "llrm-cc", ps.SCAN_CRATE}, {"passed": 5, "names": "x", "seconds": 1}, {"llrm-transforms"})
     assert line.startswith("lib tests: 3 crates (1 changed, 1 depending on them and the scan crate), 5 tests passed"), line
+
+
+def test_a_refusal_names_the_base_it_was_compared_with_never_the_head():
+    """#11005 was refused with "the batch fails integration target_facts::…, which the head passes" while its own head was red: the comparison was with the base (release/next
+    at 8dd4c0162), and "the head" read as the PR's. Every comparison line names the base and its sha."""
+    sha = ps.git("rev-parse", ps.BASE).strip()[:9]
+    lines = [
+        ps.refused_tests_line(["integration target_facts::shared_code_holds_no_copy_of_a_target_fact"], {}),
+        *ps.subset_refusals(set(), {"unit llrm-mir::scan"}, fixes=False),
+        *ps.subset_refusals({"unit llrm-mir::scan"}, {"unit llrm-mir::scan"}, fixes=True),
+    ]
+    assert len(lines) == 3, lines
+    for line in lines:
+        assert f"the base {sha}" in line and "the head" not in line and "head fails" not in line, line
+
+
+def test_a_skipped_test_in_a_gate_run_is_a_refusal_naming_the_tool_and_the_host():
+    """A test that returns after `skipped <test>: <tool> is missing` tests nothing, and the gate read it as a pass (#11012 turns 126 panics and silent returns into such
+    lines). It refuses the batch, names the tool and the host, and the base skipping it too excuses nothing."""
+    smoke = ps.parity_smoke_module()
+
+    class Done:
+        returncode = 0
+        stdout = "running 2 tests\nskipped m68k_soft_fenv: LLRM_CLANG_M68K is missing: set LLRM_CLANG_M68K\ntest m68k_soft_fenv ... ok\ntest other ... ok\n\ntest result: ok. 2 passed; 0 failed\n"
+        stderr = ""
+
+    ran = smoke.dependants_lib_failures({"llrm-cc"}, run=lambda command, **kwargs: Done())
+    assert ran == {"skipped m68k_soft_fenv"}, ran
+    new = ps.new_lib_failures(["crates/driver/llrm-cc/src/lib.rs"], on_merged=lambda packages: set(ran), on_head=lambda by_package: set(by_package))
+    assert new == {"skipped m68k_soft_fenv"}, new
+    line = ps.refused_tests_line(sorted(new), {})
+    host = __import__("socket").gethostname()
+    assert line.startswith("REFUSED: the gate skipped m68k_soft_fenv: LLRM_CLANG_M68K is missing") and f"(on {host})" in line, line
+
+
+def test_no_comparison_with_the_base_excuses_a_skip():
+    """The single-PR path compares failure sets with `subset_refusals`: a skip the base shared was dropped there, so a missing tool on the runner host passed every PR."""
+    smoke = ps.parity_smoke_module()
+    skipped = smoke.skipped_tests("skipped m68k_soft_fenv: LLRM_CLANG_M68K is missing: set LLRM_CLANG_M68K\n", host="tinytim")
+    assert skipped == {"skipped m68k_soft_fenv"}
+    why = ps.subset_refusals(set(skipped), set(skipped), fixes=False, base="8dd4c016282f")
+    assert len(why) == 1 and "the gate skipped m68k_soft_fenv: LLRM_CLANG_M68K is missing" in why[0] and "(on tinytim)" in why[0], why
+
+
+def test_a_refusal_that_is_no_fault_of_the_pr_says_retry(tmp_path, monkeypatch, capsys):
+    """land.sh held a tool fault or a missing landed.log line against the PR's head and base (refused.state): 11007/11017/11019/11020 waited on a base that could not
+    move while nothing landed. Such a refusal prints a RETRY line, which hold-refusal.sh reads."""
+    repo, shas = _history(tmp_path, 3)
+    log = tmp_path / "landed.log"
+    log.write_text(f"cut {shas[0]}\n")
+    assert ps.stop_for_unlogged(log=log, base="HEAD", cwd=repo)
+    monkeypatch.setattr(ps, "merge_batch", lambda numbers, known: (_ for _ in ()).throw(RuntimeError("HTTP 504")))
+    monkeypatch.setattr(sys, "argv", ["parity_squash.py", "merge-batch", "11020"])
+    with pytest.raises(RuntimeError):
+        ps.dispatch()
+    lines = capsys.readouterr().out.splitlines()
+    assert sum(line.startswith(ps.RETRY) for line in lines) == 2, lines
+
+
+def test_a_merge_is_logged_before_the_fetch_after_it_can_fail(tmp_path, monkeypatch):
+    """#11006 merged, the fetch after it failed ("incorrect old value"), and its landed.log line was never written: every later batch was refused for it."""
+    monkeypatch.setattr(ps, "record_merge", RECORD_MERGE)
+    log = tmp_path / "landed.log"
+
+    def run(command, **kwargs):
+        if command[:3] == ["gh", "pr", "view"]:
+            return SimpleNamespace(returncode=0, stdout='{"mergeCommit": {"oid": "87be4a0f2c"}}', stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def failing_fetch(*args, **kwargs):
+        raise SystemExit("error: fetching ref refs/remotes/origin/release/next failed: incorrect old value provided")
+
+    monkeypatch.setattr(ps, "git", failing_fetch)
+    monkeypatch.setattr(ps, "FAST", False)
+    monkeypatch.setattr(ps, "waiting", lambda number: False)
+    monkeypatch.setattr(ps, "vouch_line", lambda number, head: "vouched")
+    info = {"headRefOid": "a" * 40, "title": "fix(x): a thing", "mergeable": "MERGEABLE", "headRefName": "w/x", "body": ""}
+    assert ps.squash("11006", info, "", run=run, settle=0, retry_wait=0, recheck=lambda number, info: "")
+    assert "87be4a0f2c #11006 gate-ok" in log.read_text()
+
+
+def test_the_unlogged_refusal_names_the_command_that_logs_a_verified_landing(tmp_path):
+    repo, shas = _history(tmp_path, 3)
+    log = tmp_path / "landed.log"
+    log.write_text(f"cut {shas[0]}\n")
+    assert ps.LOG_LANDED_COMMAND in ps.unlogged_refusal(log, "HEAD", cwd=repo)
+
+
+def test_only_a_merge_the_runner_made_is_logged_by_hand(tmp_path):
+    """log-landed is what the refusal tells a blocked session to run: a merge commit alone also names a PR merged by hand, which it must not log as gate-ok."""
+    log, logs, vouched = tmp_path / "landed.log", tmp_path / "land", tmp_path / "vouched.state"
+    logs.mkdir()
+    vouched.write_text(f"11006 {'a' * 40} 2026-11-29T11:56Z oversight\n")
+    merged = lambda number: SimpleNamespace(returncode=0, stdout=f'[{{"number": {number}, "mergeCommit": {{"oid": "87be4a0f2cdead"}}}}]', stderr="")
+    (logs / "sq-11006.log").write_text(f"#11006: vouched: 11006 {'a' * 40} 2026-11-29T11:56Z oversight\n13:27:37 STAGE squash #11006\nerror: fetching ref failed\n")
+    assert ps.log_verified_landing("87be4a0f2c", lambda *a, **k: merged(11006), log, logs, vouched) == ""
+    assert log.read_text().startswith("87be4a0f2cdead #11006 ")
+    by_hand = ps.log_verified_landing("87be4a0f2c", lambda *a, **k: merged(10906), log, logs, vouched)
+    assert "no squash log" in by_hand and "#10906" not in log.read_text(), by_hand
+    (logs / "sq-10907.log").write_text(f"#10907: vouched: 10907 {'b' * 40} x oversight\n13:00:00 STAGE squash #10907\n")
+    unvouched = ps.log_verified_landing("87be4a0f2c", lambda *a, **k: merged(10907), log, logs, vouched)
+    assert "no vouch line" in unvouched and "#10907" not in log.read_text(), unvouched
+    none = SimpleNamespace(returncode=0, stdout="[]", stderr="")
+    assert "not logged" in ps.log_verified_landing("deadbeef", lambda *a, **k: none, log, logs, vouched)
+
+
+def test_a_gh_read_that_fails_once_on_githubs_side_is_run_again_not_a_crash(monkeypatch):
+    """#11020 was refused as a crash: one `gh pr view` returned HTTP 504; the same call worked a minute later."""
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        if len(calls) == 1:
+            return SimpleNamespace(returncode=1, stdout="", stderr="HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)")
+        return SimpleNamespace(returncode=0, stdout='{"headRefOid": "a"}', stderr="")
+
+    view = ["gh", "pr", "view", "11020", "--json", "headRefOid"]
+    assert ps.rate_limit_proof(run, transient_wait=0)(view).returncode == 0 and len(calls) == 2
+    calls.clear()
+    merge = ["gh", "pr", "merge", "11020", "--squash"]
+    assert ps.rate_limit_proof(run, transient_wait=0)(merge).returncode == 1 and len(calls) == 1, "a write is not run twice"
+
+
+def test_a_hold_is_read_from_land_tmp_not_the_tree(tmp_path, monkeypatch):
+    """waits.txt and priority.txt are runtime state: the tracked copies took local edits in the runner's worktree, and a landed change to them broke its tooling checkout."""
+    monkeypatch.delenv("WAITS", raising=False)
+    monkeypatch.setenv("LAND_TMP", str(tmp_path))
+    (tmp_path / "waits.txt").write_text("11030 # owner waits\n")
+    assert ps.waiting("11030") and not ps.waiting("11031")
+    assert not (ps.ROOT / "tools/landing/waits.txt").exists() and not (ps.ROOT / "tools/landing/priority.txt").exists()
+
+
+def test_a_lib_red_the_head_shares_leaves_the_batch_checked_out(tmp_path, monkeypatch):
+    """Asking the head about a lib red checked the head out in the runner's tree and nothing checked the batch back out: with the red excused, the scanners, tool
+    tests and release stages that followed checked the base, not the batch."""
+    repo = tmp_path / "root"
+    base = _repo_with_commit(repo)
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/release/next", base], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "batch"], cwd=repo, check=True)
+    merged = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+    monkeypatch.setattr(ps, "ROOT", repo)
+    monkeypatch.setattr(ps.git, "__kwdefaults__", {"cwd": repo})
+    monkeypatch.setattr(ps.clean_checkout, "__defaults__", (repo,))
+    monkeypatch.setattr(ps, "BASE", "origin/release/next")
+    monkeypatch.setenv("LAND_TMP", str(tmp_path / "land"))
+    monkeypatch.setattr(ps, "failing_on_checkout", lambda crate, tests, cwd=None, env=None: set(tests))
+    red = ps.new_lib_failures(["crates/opt/llrm-transforms/src/deadstore.rs"], on_merged=lambda touched: {"unit llrm-transforms::shared_red"})
+    assert red == set(), "the head has the red: excused"
+    assert subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip() == merged, "the stages after it check the batch"
+
+
+def test_a_stage_after_an_excused_scanner_red_reads_the_batchs_files(tmp_path, monkeypatch):
+    """The same for a scanner red: a stage that read the tree after it read the base's files, so a batch's change was never what it checked."""
+    repo = tmp_path / "root"
+    base = _repo_with_commit(repo)
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/release/next", base], cwd=repo, check=True)
+    (repo / "marker").write_text("batch\n")
+    subprocess.run(["git", "add", "marker"], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "batch"], cwd=repo, check=True)
+    monkeypatch.setattr(ps, "ROOT", repo)
+    monkeypatch.setattr(ps.git, "__kwdefaults__", {"cwd": repo})
+    monkeypatch.setattr(ps.clean_checkout, "__defaults__", (repo,))
+    monkeypatch.setattr(ps, "BASE", "origin/release/next")
+    monkeypatch.setattr(ps, "HEAD_FAILURES", tmp_path / "headfail")
+    monkeypatch.setenv("LAND_TMP", str(tmp_path / "land"))
+    red = {"integration docs_links::shared_red"}
+    monkeypatch.setattr(ps.parity_smoke_module(), "integration_failures", lambda targets, root=None, **_: red)
+    new = ps.new_scanner_failures([], on_merged=lambda targets: red, only=("docs_links",), seen=tmp_path / "seen.json", root=repo)
+    assert new == set(), "the head has the red: excused"
+    assert (repo / "marker").read_text() == "batch\n", "the next stage reads the batch's tree"

@@ -1189,7 +1189,10 @@ pub(crate) fn llvm_order(
                 Box::new(crate::dropunnecessaryassumes::DropUnnecessaryAssumes { drop_dereferenceable: true }),
             ),
             // InferAlignmentPass (l.1362), before LoopLoadElimination.
-            slot("infer-alignment@1362", Box::new(crate::inferalignment::InferAlignment)),
+            slot(
+                "infer-alignment@1362",
+                Box::new(crate::inferalignment::InferAlignment { size: applied.options.prefers_size() }),
+            ),
             // LoopLoadEliminationPass (l.1400), before the SimplifyCFG of
             // L1438; llrm's targets have no vector registers.
             slot("loop-load-elim@1400", Box::new(crate::looploadelim::LoopLoadElim::default())),
@@ -1245,7 +1248,10 @@ pub(crate) fn llvm_order(
             // the unroll and the combine that follow it: "helps to clean up
             // some loop-invariant code created by the loop unroll pass".
             // InferAlignmentPass (l.1498), after the unroll and SROA.
-            slot("infer-alignment@1498", Box::new(crate::inferalignment::InferAlignment)),
+            slot(
+                "infer-alignment@1498",
+                Box::new(crate::inferalignment::InferAlignment { size: applied.options.prefers_size() }),
+            ),
             combine("combine@1499"),
             licm("licm@1508", true),
             slot("instsimplify@1662", Box::new(crate::instsimplify::InstSimplify)),
@@ -1711,6 +1717,35 @@ pub fn constrain_allocas(program: &mut Program) -> Result<(), String> {
     Ok(())
 }
 
+/// A defined global stating less than its type's emitted alignment
+/// (`Machine::emitted_global_alignments`) states that alignment, as the pin's
+/// `getGVAlignment` emits it (max(stated, ABI) under its backend's datalayout,
+/// AsmPrinter.cpp#L382). A global in a section keeps its own. `if_free`
+/// (-Os): the raise is kept only where its padding is free
+/// (`GlobalVariable::align_if_free`).
+pub fn raise_globals_to_emitted_alignment(
+    program: &mut Program,
+    if_free: bool,
+) -> Result<(), String> {
+    let Some(specs) = program.target.emitted_global_alignments() else { return Ok(()) };
+    for module in &mut program.modules {
+        let Some(own) = module.datalayout.as_deref() else { continue };
+        let emitted = llrm_mir::datalayout::DataLayout::parse(&format!("{own}-{specs}"))?;
+        let llrm_mir::module::Module { globals, context, sections, .. } = module;
+        for global in globals.iter_mut() {
+            let llrm_mir::module::GlobalKind::Variable(variable) = &mut global.kind else { continue };
+            let in_section = global.name.as_deref().is_some_and(|name| sections.contains_key(name));
+            let (Some(stated), Some(_)) = (variable.align, variable.initializer) else { continue };
+            let floor = emitted.align(&context.types, variable.ty);
+            if !in_section && floor > stated {
+                let kept = if if_free { &mut variable.align_if_free } else { &mut variable.align };
+                *kept = Some(kept.map_or(floor, |raised| raised.max(floor)));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `applied`, with what the pipeline did to each function.
 pub fn recorded(
     program: &mut Program,
@@ -1718,6 +1753,8 @@ pub fn recorded(
 ) -> Result<Vec<Stage>, String> {
     refuse_vectors(program)?;
     constrain_allocas(program)?;
+    // At -Os bytes decide: the raise stays only where its padding is free.
+    raise_globals_to_emitted_alignment(program, applied.options.prefers_size())?;
     timed();
     let mut manager = PassManager::default();
     manager.verify_each = llrm_support::debug::verifying();

@@ -689,6 +689,19 @@ fn a_row_whose_clang_is_unset_is_refused_naming_its_variable() {
     }
 }
 
+/// The m16 series gave the table a float and double layout the fork's clang
+/// does not print, and the check compared clang's layout with the table's:
+/// `-mcmodel=small`, whose layout has no `P1`, was refused ("lays types out
+/// differently") in every m16 row.
+#[test]
+fn the_small_models_layout_is_the_m16_rows_clang_layout() {
+    let table = targets(TARGETS).unwrap();
+    let row = &table["x86_16-dos"];
+    let small = row.clang_datalayout.as_deref().unwrap().replace("e-P1-", "e-");
+    assert!(clang_layout_matches(&small, row), "{small}");
+    assert!(!clang_layout_matches("e-m:e-p:32:32", row));
+}
+
 /// Every `-nostdinc` compile spawned `clang -print-resource-dir` (~1 process
 /// per compile) although the dir follows from the binary's path.
 #[test]

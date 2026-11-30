@@ -922,12 +922,18 @@ impl<'a> Dse<'a> {
         }
         let same_object = self.same_object(dead, killing);
         // The killing store overwrites the whole object.
-        if same_object {
+        if same_object && !killing.unbounded {
             if let Some(object) = self.object_of(killing).filter(Self::is_identified) {
                 if object.extent == Some(i64::from(killing.reference.width)) {
                     return Overwrite::Complete;
                 }
             }
+        }
+        // "If we don't know the sizes of either access, then we can't do a
+        // comparison": a call's write (`getAfter`) is none of its bytes. The
+        // pin's masked-store case has no counterpart here.
+        if killing.unbounded || dead.unbounded {
+            return Overwrite::Unknown;
         }
         let (killing_size, dead_size) = (u64::from(killing.reference.width), u64::from(dead.reference.width));
         let result = self.aa.alias(killing, dead);

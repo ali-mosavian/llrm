@@ -545,6 +545,26 @@ pub struct Semantics {
 }
 
 impl Semantics {
+    /// Whether a source names a cell, read or only addressed (`lea`): the
+    /// operands' shape. Whether it reads memory is `Insn::may_load`.
+    #[must_use]
+    pub fn names_a_cell(&self) -> bool {
+        self.sources.iter().any(|place| matches!(place, Loc::Mem(_)))
+    }
+
+    /// Whether a destination is a cell: the operands' shape. Whether it writes
+    /// memory is `Insn::may_store`.
+    #[must_use]
+    pub fn writes_a_cell(&self) -> bool {
+        self.dests.iter().any(|place| matches!(place, Loc::Mem(_)))
+    }
+
+    /// Whether any operand is a cell: the operands' shape.
+    #[must_use]
+    pub fn has_a_cell(&self) -> bool {
+        self.names_a_cell() || self.writes_a_cell()
+    }
+
     /// A copy with other operands and name, the rest carried over.
     #[must_use]
     pub fn with_operands(

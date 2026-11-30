@@ -740,12 +740,6 @@ impl llrm_target::Target for M64 {
                             // DEVIATE IMM-1 (owner greedy-os-causes, exit
                             // 2026-11-20): see Tuning.
                             immediate_forms_at_size: true,
-                            // DEVIATE IPACP-O3-M64 (owner x87-cordic-2, exit
-                            // 2026-12-20): gcc clones `place` for each row of
-                            // queens; 4 left rows 4.. generic (+4.3% clk). 8
-                            // clones grow each body past the unroll threshold:
-                            // queens -O3 +2% instructions, so 7.
-                            ipa_cp_max_clones: 7,
                             // DEVIATE DIVCONST-SIZE (owner
                             // llrm-target-x86-m64-b, exit 2026-11-30): see
                             // Tuning.
@@ -860,6 +854,9 @@ mod tests {
         let tti = (M64.cost_model())(&prices).tti().expect("m64 states its cost model");
         assert!(!tti.ipa_cp_clones_at_speed());
         assert!(!tti.ipa_cp_clones_at_o2());
+        // A `-fipa-cp-clone` build clones to the shared depth: m64's own 7
+        // outlived the clones it was tuned for (IPACP-O3 ended).
+        assert_eq!(tti.ipa_cp_max_clones(), llrm_mir::target::Tuning::PIN.ipa_cp_max_clones);
     }
 
     /// REC-7 at m64: recursion copies went 8 deep (gcc's default), so rectwo

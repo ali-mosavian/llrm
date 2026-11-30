@@ -233,7 +233,7 @@ impl Usage {
         let mut outside = BTreeMap::<usize, BTreeSet<String>>::new();
         for (index, procedure) in procedures.iter().enumerate() {
             callees.entry(index).or_default();
-            for callee in procedure.callees.values().filter(|one| one.code.is_empty()) {
+            for callee in procedure.callees.values().filter(|one| one.code.is_none()) {
                 match at.get(callee.name.as_str()) {
                     Some(&to) => {
                         callees.entry(index).or_default().insert(to);

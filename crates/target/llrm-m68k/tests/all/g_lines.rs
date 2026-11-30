@@ -12,10 +12,19 @@ fn assembly_of(
     fixture: &str,
     debug: bool,
 ) -> String {
+    assembly_on(fixture, debug, &[])
+}
+
+/// [`assembly_of`] with more `llrm-m68k-llc` arguments (`-mcpu=68020`).
+fn assembly_on(
+    fixture: &str,
+    debug: bool,
+    more: &[&str],
+) -> String {
     let directory = tempfile::tempdir().unwrap();
     let out = directory.path().join("lines.s");
     let mut command = Command::new(env!("CARGO_BIN_EXE_llrm-m68k-llc"));
-    command.args(["-S", "-O2"]);
+    command.args(["-S", "-O2"]).args(more);
     if debug {
         command.arg("-g");
     }
@@ -102,4 +111,19 @@ fn the_first_instruction_of_a_block_has_a_row_of_its_own() {
         checked += 1;
     }
     assert!(checked >= 2, "the fixture has blocks to check: {text}");
+}
+
+/// `x << 16` is `SUBREG_TO_REG (CLR16dd (EXTRACT_SUBREG (SWAP x)))`, whose
+/// emitter drops the clear and the extract made before it. With `-g` the
+/// node's instructions were tagged from the list's old length, past its new
+/// end: llrm-m68k-llc panicked ("range start index 8 out of range for slice
+/// of length 7") on 58 of QuickrBasic's 156 modules.
+#[test]
+fn a_word_shifted_up_compiles_with_g_and_has_its_row() {
+    let on = assembly_on("shl16.ll", true, &["-mcpu=68020"]);
+    assert!(on.contains("swap"), "premise: `x << 16` is the swapped word\n{on}");
+    assert!(rows(&on).iter().any(|(line, _)| *line == 1), "{on}");
+    let off = assembly_on("shl16.ll", false, &["-mcpu=68020"]);
+    let kept: Vec<&str> = on.lines().filter(|line| !line.trim_start().starts_with(".loc")).collect();
+    assert_eq!(kept, off.lines().collect::<Vec<_>>());
 }

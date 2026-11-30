@@ -594,6 +594,12 @@ pub fn finish_with(
                 .filter_map(|(id, _)| function.blocks.iter().position(|block| block.id == *id)),
         )
         .collect();
+    let mut entries = vec![Vec::new(); function.blocks.len()];
+    for (from, next) in crate::regalloc::successors(function).into_iter().enumerate() {
+        for to in next {
+            entries[to].push(from);
+        }
+    }
     let inputs = FrameInputs::of(&insts, function, assignment, slots, short);
     let frame_indices = &inputs.frame_indices;
     let call_area = |kept_sequences: &dyn Fn(usize) -> bool| call_area(&insts, kept_sequences);
@@ -612,12 +618,20 @@ pub fn finish_with(
         .unwrap_or(0);
     let frame_reach = frame_of(widest_call).stack_size + widest_call < 32000;
     let pushes = match pushes {
-        Some(price) => {
-            crate::callpush::plan(&insts, &blocks, assignment, cpu, price, short, frame_reach, |max_call_frame| {
+        Some(price) => crate::callpush::plan(
+            &insts,
+            &blocks,
+            &entries,
+            assignment,
+            cpu,
+            price,
+            short,
+            frame_reach,
+            |max_call_frame| {
                 let (opening, closing) = frame_ops(&frame_of(max_call_frame), cpu, push_frame, short, wants_size)?;
                 frame_cost_with(&[opening, closing].concat(), cpu, short)
-            })?
-        }
+            },
+        )?,
         None => crate::callpush::Plan::default(),
     };
     let kept_area = call_area(&|at| pushes.keeps_frame(at));
@@ -735,6 +749,9 @@ pub fn finish_with(
             }
             None => {}
         }
+        if let Some((opcode, _)) = pushes.fp0_push(store) {
+            return Ok(mc::Inst { opcode, operands: vec![] });
+        }
         match pushes.folded_load(store) {
             Some(load) => {
                 let Kind::Op(name) = insts[load].kind else { return Err("a folded load is an instruction".to_owned()) };
@@ -832,7 +849,7 @@ pub fn finish_with(
             waiting.sort_by(|a, b| b.0.cmp(&a.0));
             for (_, store) in waiting.drain(..) {
                 out.push(push_for(store, pushed)?);
-                pushed += 4;
+                pushed += pushes.push_bytes(store);
             }
         }
         let operands = convert(inst, pushed)?;
@@ -845,7 +862,7 @@ pub fn finish_with(
         }
         if pushes.is_push(index) {
             out.push(push_for(index, pushed)?);
-            pushed += 4;
+            pushed += pushes.push_bytes(index);
             continue;
         }
         if pushes.is_down(index) {
@@ -980,14 +997,18 @@ pub fn finish_with(
             Kind::Op(name) if let Some(sequence) = crate::dagisel::fpret::expansion(name) => {
                 out.extend(sequence.iter().map(|&opcode| mc::Inst { opcode, operands: vec![] }));
             }
-            Kind::Op("RET") => {
-                merged_closing(&closing, std::mem::take(&mut owed)).iter().for_each(|op| frame_op(op, &mut out, short));
-                out.push(mc::Inst { opcode: "RTS", operands: vec![] });
-            }
-            Kind::Op("TCRETURNq") => {
-                let [target, _] = &operands[..] else { return Err("TCRETURNq operands".to_owned()) };
-                merged_closing(&closing, std::mem::take(&mut owed)).iter().for_each(|op| frame_op(op, &mut out, short));
-                out.push(mc::Inst { opcode: "BRA16", operands: vec![target.clone()] });
+            Kind::Op(name @ ("RET" | "TCRETURNq")) => {
+                let leave = match (name, &operands[..]) {
+                    ("RET", _) => mc::Inst { opcode: "RTS", operands: vec![] },
+                    (_, [target, _]) => mc::Inst { opcode: "BRA16", operands: vec![target.clone()] },
+                    _ => return Err("TCRETURNq operands".to_owned()),
+                };
+                // the epilogue takes the owed cleanups: the blocks laid out
+                // after it are entered from elsewhere, without them
+                let taken = std::mem::take(&mut owed);
+                pushed -= taken;
+                merged_closing(&closing, taken).iter().for_each(|op| frame_op(op, &mut out, short));
+                out.push(leave);
             }
             Kind::Op("MOVM32pm_P") => {
                 let [mc::Operand::Imm(disp), ref base, mc::Operand::Reg(src)] = operands[..] else {

@@ -661,7 +661,7 @@ fn fold_with_classes(
     // address to a cell has no encoding (the object writer dropped the
     // displacement and used a PC32 fixup, or refused the instruction).
     if bits == 64
-        && made.dests.iter().any(|loc| matches!(loc, Loc::Mem(_)))
+        && made.writes_a_cell()
         && made.sources.iter().any(|loc| matches!(loc, Loc::Imm(imm) if imm.address.is_some()))
     {
         return None;

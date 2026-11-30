@@ -99,7 +99,6 @@ fn context_in(
     let no_blocks = HashMap::default();
     f(&EmitContext {
         indirect: &HashMap::default(),
-        x87_prices: None,
         tables: &[],
         caller_saved: &Default::default(),
         conventions: &llrm_codegen::backend::selectiondag::emit_api::NoConventions,
@@ -384,31 +383,40 @@ fn an_x87_add_copied_to_a_virtual_register_defines_it() {
     });
 }
 
-/// i486 prices (`fmul m` 14 clocks, `fmul st` 16), real mode, speed rate 0 as
-/// at -O1. Three readers of one pool constant: a memory operand at each is
-/// 12 B, one `fld` and three register forms 10 B. x_nbody_f -O1 read its `K14`
-/// three times as memory forms: +2 B over the shared load, at a level whose
-/// bytes are strict. Even a lone reader shares there, as at -Os (`FloatFold`
-/// decides on exact bytes).
+/// A pool constant read by several x87 operations is one `fld`, as the pin
+/// keeps it (`IsProfitableToFold` needs `hasOneUse`). DEVIATE X87-POOL-SHARE
+/// read a memory operand at each reader where the i486 prices made that
+/// cheaper; it was dropped 2026-11-30, so a speed build loads it once as well.
 #[test]
-fn test_a_constant_read_three_times_is_loaded_once_where_bytes_are_strict() {
-    use llrm_codegen::backend::selectiondag::emit_api::X87Prices;
-    let prices = |bytes_strict| X87Prices {
-        load: 3,
-        add: 8,
-        add_m: 8,
-        mul: 16,
-        mul_m: 14,
-        div: 73,
-        div_m: 73,
-        milliclocks_per_byte: 0,
-        memory_bytes: 4,
-        bytes_strict,
-    };
-    let readers = || [(1, 16, 14); 3].into_iter();
-    assert!(crate::emit::shared_load_pays(&prices(true), readers()), "10 B against 12 B");
-    assert!(crate::emit::shared_load_pays(&prices(true), [(1, 16, 14)].into_iter()), "as at -Os");
-    assert!(!crate::emit::shared_load_pays(&prices(false), readers()), "at speed the cheaper memory form stays");
+fn a_pool_constant_read_three_times_is_loaded_once_at_speed_as_the_pin_does() {
+    let mut dag = SelectionDAG::new(DagConfig::default());
+    let entry = dag.entry_node();
+    let f64v = EVT::Simple(MVT::F64);
+    dag.constant_pool.push((0x3ff0_0000_0000_0000, f64v));
+    let none = dag.get_register(EVT::I32, 0);
+    let one = dag.get_constant(1, EVT::I8);
+    let pool = dag.intern(
+        ISD::TargetConstantPool,
+        &[EVT::I32],
+        &[],
+        llrm_codegen::backend::selectiondag::dag::SDNodeFlags::default(),
+        llrm_codegen::backend::selectiondag::dag::NodeData::PoolIndex(0, 0),
+    );
+    let k = machine(&mut dag, "LD_Fp64m", &[f64v, EVT::OTHER], &[none, one, none, pool, none, entry]);
+    let a_reg = dag.get_register(f64v, 10);
+    let a = dag.get_node_multi(ISD::CopyFromReg, &[f64v, EVT::OTHER], &[entry, a_reg]);
+    let s1 = machine(&mut dag, "ADD_Fp64", &[f64v], &[k, a]);
+    let s2 = machine(&mut dag, "ADD_Fp64", &[f64v], &[k, s1]);
+    let s3 = machine(&mut dag, "ADD_Fp64", &[f64v], &[k, s2]);
+    let out = dag.get_register(f64v, 12);
+    let root = dag.get_node_multi(ISD::CopyToReg, &[EVT::OTHER], &[entry, out, s3]);
+    context(|ctx| {
+        let units = schedule(&mut dag, root, &Info);
+        let blocks = emit(&dag, &units, ctx).expect("emits").blocks;
+        let lines = text(&blocks[0].insns);
+        let loads = lines.iter().filter(|line| line.contains(":= fld [")).count();
+        assert_eq!(loads, 1, "{lines:?}");
+    });
 }
 
 /// Every call's argument area rebuilt the block and walked all of it again
@@ -489,4 +497,34 @@ fn argument_areas_are_not_rescanned_once_per_call() {
     let visits = seen() - before;
     assert_eq!(insns.len(), 2 * calls as usize, "each area and its mov go: push imm, call");
     assert!(visits > 0 && visits <= 4 * calls as usize, "{visits} instructions visited for {calls} calls");
+}
+
+/// The seq_cst fence's `lock or [esp], 0` is a load and a store to the shared
+/// query (`Insn::may_load`/`may_store`, #11004) and names no object
+/// (`memory` none, the pin's empty memoperands), so `may_alias` keeps every
+/// access on its side: CSE, sink, LICM and the scheduler move none across it.
+#[test]
+fn the_seq_cst_fence_is_a_load_and_a_store_of_any_memory() {
+    let mut dag = SelectionDAG::new(DagConfig::default());
+    let entry = dag.entry_node();
+    let fence = dag.get_atomic_fence(entry, 7, false);
+    let root = crate::x86_lowering::lower_atomic_fence(
+        &mut dag,
+        fence,
+        crate::x86_lowering::LockedStackOp {
+            opcode: opcode("LOCK_OR32mi8") as u16,
+            stack_pointer: RegId::ESP,
+            red_zone: false,
+        },
+    );
+    context(|ctx| {
+        let units = schedule(&mut dag, root, &Info);
+        let blocks = emit(&dag, &units, ctx).expect("emits").blocks;
+        let insns = &blocks[0].insns;
+        let lines = text(insns);
+        let locked = insns.iter().find(|one| one.what.as_ref().is_some_and(|what| what.name.as_deref() == Some("or")));
+        let locked = locked.unwrap_or_else(|| panic!("no `or`: {lines:?}"));
+        assert!(locked.may_load() && locked.may_store(), "{lines:?}");
+        assert!(locked.memory.is_none() && locked.may_alias(locked), "{lines:?}");
+    });
 }

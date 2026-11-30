@@ -895,7 +895,7 @@ impl Emitter<'_, '_> {
                 .what
                 .as_ref()
                 .is_some_and(
-                    |what| what.dests.iter().chain(&what.sources).any(|loc| matches!(loc, Loc::Mem(_)))
+                    |what| what.has_a_cell()
                         && matches!(
                             what.op,
                             Operation::Move | Operation::FloatLoad | Operation::FloatStore | Operation::Binary
@@ -983,7 +983,7 @@ impl Emitter<'_, '_> {
         else {
             return None;
         };
-        if what.dests.iter().any(|dest| matches!(dest, Loc::Mem(_))) {
+        if what.writes_a_cell() {
             return None;
         }
         let entry = self.fresh(8);
@@ -1514,19 +1514,9 @@ impl Emitter<'_, '_> {
         let Some(index) = what.sources.iter().position(|source| matches!(source, Loc::Mem(_))) else { return compare };
         let Loc::Mem(cell) = &what.sources[index] else { return compare };
         let width = cell.width;
-        let found = self
-            .blocks
-            .iter()
-            .enumerate()
-            .find_map(
-                |(block, one)| one.insns
-                    .iter()
-                    .position(|insn| {
-                        insn.at == compare.at
-                            && insn.what.as_ref().is_some_and(|w| w.sources.iter().any(|s| matches!(s, Loc::Mem(_))))
-                    })
-                    .map(|place| (block, place)),
-            );
+        let found = self.blocks.iter().enumerate().find_map(|(block, one)| {
+            one.insns.iter().position(|insn| insn.at == compare.at && insn.names_a_cell()).map(|place| (block, place))
+        });
         let Some((block, place)) = found else { return compare };
         let original = Arc::clone(&self.blocks[block].insns[place]);
         let held = self.fresh(width);
@@ -4110,6 +4100,13 @@ impl Emitter<'_, '_> {
             cell.base = None;
             return Ok(cell);
         }
+        // `emitLockedStackOp`'s base: the stack pointer register itself, `esp`
+        // at m16 as in the pin's `code16`.
+        if let NodeData::PhysReg(register @ (RegId::ESP | RegId::RSP)) = self.dag.node(group[0]).data {
+            let mut cell = self.cell_through(group, cell_width, register)?;
+            cell.base = None;
+            return Ok(cell);
+        }
         // A base made of the address of a pool entry (`MOV32ri` of the
         // constant) reads that entry: as wide as its constant, and no wider.
         if let ISD::Machine(op) = self.dag.opcode(group[0])
@@ -4438,38 +4435,6 @@ impl Emitter<'_, '_> {
         }
     }
 
-    /// Whether one load of the pool constant `value` beats a memory operand at
-    /// each of its readers (DEVIATE X87-POOL-SHARE, see [`EmitContext`]): the
-    /// load and the register forms against the memory forms, clocks plus
-    /// bytes at the target's rate. A size build, or no prices: shared (fewer
-    /// bytes from two readers on).
-    fn sharing_pays(
-        &self,
-        value: SDValue,
-    ) -> bool {
-        let Some(p) = self.ctx.x87_prices else { return true };
-        if self.ctx.opt_size {
-            return true;
-        }
-        let readers = self.dag.users(value).map(|user| {
-            let reads =
-                self.dag.node(SDValue { node: user, res: 0 }).ops.iter().filter(|op| **op == value).count() as i64;
-            let name = match self.dag.opcode(SDValue { node: user, res: 0 }) {
-                ISD::Machine(op) => self.ctx.names.get(&(op as u16)).copied().unwrap_or(""),
-                _ => "",
-            };
-            let (register, memory) = if name.contains("MUL") {
-                (p.mul, p.mul_m)
-            } else if name.contains("DIV") {
-                (p.div, p.div_m)
-            } else {
-                (p.add, p.add_m)
-            };
-            (reads, register, memory)
-        });
-        shared_load_pays(&p, readers)
-    }
-
     fn operand(
         &mut self,
         value: SDValue,
@@ -4485,9 +4450,8 @@ impl Emitter<'_, '_> {
             let at = (self.stack_breaks, self.blocks.len());
             // A pool constant with one reader is loaded there, for the memory
             // operand it folds into; with several it is one load, as the pin
-            // keeps it (`IsProfitableToFold` needs `hasOneUse`), unless the
-            // CPU's prices make a memory operand at each reader cheaper.
-            let constant = cell.is_none() || (!self.dag.has_one_use(value.node) && self.sharing_pays(value));
+            // keeps it (`IsProfitableToFold` needs `hasOneUse`).
+            let constant = cell.is_none() || !self.dag.has_one_use(value.node);
             if constant {
                 if let Some(&(held, breaks, blocks)) = self.loaded.get(&value) {
                     if (breaks, blocks) == at {
@@ -4761,28 +4725,4 @@ fn sign_extend(
 fn is_gpr_copy(name: &str) -> bool {
     let name = name.strip_suffix("_REV").unwrap_or(name);
     matches!(name, "MOV8rr" | "MOV16rr" | "MOV32rr" | "MOV64rr")
-}
-/// Whether a pool constant read by `readers` (reads, register-form clocks,
-/// memory-form clocks) is loaded once rather than read as a memory operand at
-/// each. Where bytes are strict (`-O1`, `-Os`) it is always loaded once, as at
-/// -Os: one load serves a segment's readers, and `FloatFold` takes the memory
-/// forms back where the exact bytes pay (the count here cannot see a call that
-/// splits the readers into segments, each with its own load). Elsewhere clocks
-/// and bytes at the rate decide.
-pub(crate) fn shared_load_pays(
-    p: &llrm_codegen::backend::selectiondag::emit_api::X87Prices,
-    readers: impl Iterator<Item = (i64, i64, i64)>,
-) -> bool {
-    if p.bytes_strict {
-        return true;
-    }
-    let rate = p.milliclocks_per_byte;
-    let (mut fold, mut shared) = (0i64, p.load * 1000 + p.memory_bytes * rate);
-    for (reads, register, memory) in readers {
-        fold += reads * (memory * 1000 + p.memory_bytes * rate);
-        shared += reads * (register * 1000 + 2 * rate);
-    }
-    // The tables hold whole clocks: a difference under one is rounding,
-    // and the old shape (a memory operand at each reader) stays.
-    shared + 1000 <= fold
 }

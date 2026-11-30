@@ -38,6 +38,15 @@ pub fn stack_keeps() -> (Option<u64>, Option<u64>) {
     (read("kept_stack_align"), read("max_alloca_align"))
 }
 
+/// `emitted_global_alignments` of `DATALAYOUT_TOML`.
+pub fn emitted_global_alignments() -> Option<&'static str> {
+    static SPECS: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| {
+        let table: toml::Table = DATALAYOUT_TOML.parse().expect("real mode's datalayout.toml parses");
+        table.get("emitted_global_alignments").and_then(|one| one.as_str()).map(str::to_owned)
+    });
+    SPECS.as_deref()
+}
+
 /// `DATALAYOUT_TOML`, parsed.
 pub fn layout() -> llrm_target::layout::Layout {
     LAYOUT.clone()
@@ -474,10 +483,12 @@ mod tests {
     /// A value confined to bx, si, di (a word address) was counted against
     /// all of GR32's registers (limit 12), so the MachineLICM gate kept a
     /// loop-invariant `lea` in bintree -O1's loop (+6,579 clk). Its class holds
-    /// the three allocatable address registers: limit 8 - bp's 2 = 6.
+    /// the three allocatable address registers: limit 8 - bp's 2 = 6. The
+    /// class named ebx, esi, edi, while the pressure model asks with a word
+    /// value's names, so such a value fell to GR16 (limit 16).
     #[test]
     fn test_address_registers_are_their_own_pressure_class() {
-        let class = PRESSURE.class_holding(&["ebx", "esi", "edi"]).unwrap();
+        let class = PRESSURE.class_holding(&["bx", "si", "di"]).unwrap();
         assert_eq!(class.name, "ADDR16");
         let set = PRESSURE.sets.iter().position(|one| one.largest == "ADDR16").unwrap();
         assert_eq!(M16::pressure_limit(set), 6);
@@ -785,28 +796,45 @@ mod stack_natural_alignment_tests {
         super::DATALAYOUT_TOML.lines().find_map(|line| line.strip_prefix(key)?.strip_prefix(" = \"")?.strip_suffix('"'))
     }
 
-    /// S16 made bench/parity/qbsp -Os zero a packed 16-byte local with `rep
-    /// stosb` x16 where the pin's m16 (no S in its string) raises the local
-    /// and zeroes it with `rep stosw` x8. The datalayout follows the pin: no S,
-    /// and the reason is data.
+    /// Before: no `f32`, `f64` or `S`. LLVM's defaults aligned a float 4 and a
+    /// double 8 where clang's m16 `_Alignof` and Open Watcom's default pack
+    /// (`-zp2`: either after a char at offset 2) give 2, and with no natural
+    /// stack alignment the passes raised a local past the 2 bytes the frame
+    /// keeps.
     #[test]
-    fn the_datalayout_follows_the_pin_in_naming_no_stack_alignment() {
-        llrm_target::testing::assert_unstated_stack(
-            "x86-m16",
-            stated("datalayout").unwrap(),
-            stated("stack_alignment_unstated"),
-        );
+    fn the_datalayout_aligns_a_double_and_the_stack_as_watcom_does() {
+        let datalayout = stated("datalayout").unwrap();
+        let layout = llrm_mir::datalayout::DataLayout::parse(datalayout).unwrap();
+        for kind in [llrm_mir::types::FloatKind::Float, llrm_mir::types::FloatKind::Double] {
+            assert_eq!(layout.float_align(kind), 2, "{kind:?}: {datalayout}");
+        }
+        llrm_target::testing::assert_stack_facts("x86-m16", datalayout, 2, None);
     }
 
-    /// A target that is exempt for having no S in its pin string and declares
-    /// one anyway is caught by name.
+    /// `f64:16` alone also made 2 the preferred alignment: a global double that
+    /// states no alignment went from 8 to 2, where the pin's string (no
+    /// `f64`) prefers 8. The preferred alignment stays the pin's.
     #[test]
-    #[should_panic(expected = "declares an S though its pin string has none")]
-    fn an_exempt_target_that_declares_a_stack_alignment_fails() {
-        llrm_target::testing::assert_unstated_stack(
-            "x86-m16",
-            "e-p:16:16-S16",
-            Some("the pin's m16 datalayout has no S"),
-        );
+    fn a_global_float_or_double_keeps_the_pins_preferred_alignment() {
+        let module = llrm_mir::parse::module(
+            "@d = internal global [4 x double] zeroinitializer\n@f = internal global [4 x float] zeroinitializer\n",
+        )
+        .unwrap();
+        let layout = llrm_mir::datalayout::DataLayout::parse(stated("datalayout").unwrap()).unwrap();
+        let align = |name: &str| {
+            let global = module.globals.iter().find(|one| one.name.as_deref() == Some(name)).unwrap();
+            let llrm_mir::module::GlobalKind::Variable(variable) = &global.kind else { unreachable!("a variable") };
+            layout.global_align(
+                &module.context.types,
+                variable.ty,
+                None,
+                false,
+                false,
+                false,
+                llrm_mir::datalayout::Placement::Stored,
+                None,
+            )
+        };
+        assert_eq!((align("d"), align("f")), (8, 4));
     }
 }

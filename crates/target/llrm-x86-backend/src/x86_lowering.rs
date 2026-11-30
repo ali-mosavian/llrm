@@ -250,6 +250,19 @@ pub struct X86Lowering<'a> {
     /// early-out): `Some(flat)`, `flat` for the 32- and 64-bit address modes.
     /// DEVIATE SD444 ([`CombineHooks::multiply_high_magic_first`]).
     pub multiply_early_out: Option<bool>,
+    /// What a seq_cst fence is lowered to.
+    pub locked_stack_op: LockedStackOp,
+}
+
+/// `emitLockedStackOp`'s `lock or dword [sp + disp], 0`.
+#[derive(Clone, Copy, Default)]
+pub struct LockedStackOp {
+    /// `X86::LOCK_OR32mi8`, by name from the target's table.
+    pub opcode: u16,
+    /// The base: `rsp` at 64 bits, else `esp` (m16 too, as the pin's `code16`).
+    pub stack_pointer: llrm_lir::registers::RegId,
+    /// `has128ByteRedZone`: `disp` is -64.
+    pub red_zone: bool,
 }
 
 /// The sheet, the target and the block a constant multiply is priced against.
@@ -781,7 +794,7 @@ pub fn promotes_i16(tli: &TargetLowering) -> bool {
     !tli.types.has_far_pointer()
 }
 
-/// DEVIATE I8-LEA (owner llrm-target-x86-m64-b, exit 2026-12-15, m64 only: at
+/// DEVIATE I8-LEA (owner x86, exit 2026-12-15, m64 only: at
 /// m32 -Os the extra zero-extends and moves cost +86 B on QB): `(x << 1) + C`
 /// at `i8`, and the shift feeding only it, is done in `i32` so it selects one
 /// `lea C(x, x)`. gcc's `ix86_expand_int_movcc` does the same for a constant
@@ -957,6 +970,7 @@ impl Hooks for X86Lowering<'_> {
                 lower_atomic_arith(dag, node)
             }
             ISD::AtomicCmpSwapWithSuccess => lower_cmp_swap(dag, node),
+            ISD::AtomicFence => Some(lower_atomic_fence(dag, node, self.locked_stack_op)),
             ISD::SSubSat => Some(lower_ssubsat(dag, node)),
             ISD::FShl | ISD::FShr => lower_funnel_shift(dag, node),
             ISD::FNeg | ISD::FAbs => lower_fabs_or_fneg(dag, node),
@@ -1159,7 +1173,7 @@ fn status_word_pays(
 
 /// The flags of `lhs` against `rhs` for the `sahf` condition `code` and the
 /// code that reads them: `FCMP` and `code`; with `status`, the compare's status
-/// word tested for that condition (DEVIATE X87-STATUS, owner x87-b, exit
+/// word tested for that condition (DEVIATE X87-STATUS, owner x86, exit
 /// 2026-11-24, gated by `Profile::tests_status_word`: the pin keeps `sahf`;
 /// gcc's `ix86_expand_fp_compare`, the `IX86_FPCMP_ARITH` strategy). The word
 /// is one value for every reader of the pair; each reader tests it where it
@@ -1445,6 +1459,44 @@ fn lower_atomic_arith(
         _ => x86isd::LXOR,
     };
     Some(dag.get_mem_intrinsic_node(locked, &[EVT::I32, EVT::OTHER], &[chain, ptr, rhs], info))
+}
+
+/// `LowerATOMIC_FENCE`: only a system-scope seq_cst fence needs an
+/// instruction. The pin's `MFENCE` needs SSE2 and a 32-bit target
+/// (`avoidMFence` is `is64Bit`), which no llrm x86 target is, so it is
+/// `emitLockedStackOp`'s `lock or dword [sp + disp], 0`, `disp` -64 under a
+/// red zone.
+pub(crate) fn lower_atomic_fence(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+    op: LockedStackOp,
+) -> SDValue {
+    const SEQ_CST: u128 = 7;
+    let chain = dag.operand(node, 0);
+    let ordering = dag.operand(node, 1);
+    let system = dag.operand(node, 2);
+    let constant = |dag: &SelectionDAG, value: SDValue| match dag.node(value).data {
+        NodeData::Const { bits, .. } => bits,
+        _ => unreachable!("an ATOMIC_FENCE's ordering and scope are constants"),
+    };
+    if constant(dag, ordering) != SEQ_CST || constant(dag, system) == 0 {
+        return dag.get_membarrier(chain);
+    }
+    let pointer = if op.stack_pointer == llrm_lir::registers::RegId::RSP { EVT::I64 } else { EVT::I32 };
+    let base = dag.get_phys_register(pointer, op.stack_pointer);
+    let scale = dag.get_constant_with(1, EVT::I8, true, false);
+    let index = dag.get_register(pointer, 0);
+    let disp = dag.get_constant_with(if op.red_zone { (-64i32) as u32 as u128 } else { 0 }, EVT::I32, true, false);
+    let segment = dag.get_register(EVT::I16, 0);
+    let zero = dag.get_constant_with(0, EVT::I32, true, false);
+    let locked = dag.intern(
+        ISD::Machine(u32::from(op.opcode)),
+        &[EVT::I32, EVT::OTHER],
+        &[base, scale, index, disp, segment, zero, chain],
+        SDNodeFlags::default(),
+        NodeData::None,
+    );
+    SDValue { node: locked.node, res: 1 }
 }
 
 /// `LowerCMP_SWAP`: the expected value into the accumulator, the `lock cmpxchg`
@@ -3667,7 +3719,7 @@ fn truncate_vector(
 /// lanes. The SSE4.1 `pmulld` shortcut does not apply here: this target has
 /// none.
 ///
-/// DEVIATE WIDEN-MULT (owner llrm-target-x86-m64-b, exit 2026-11-30): the same
+/// DEVIATE WIDEN-MULT (owner x86, exit 2026-11-30): the same
 /// for an `<8 x i64>` multiply whose operands have 16 significant bits each
 /// (`(long)a[i] * b[i]`): the product fits 32 bits, so it is an `i32` multiply
 /// and a sign extension, as gcc's `vect_recog_widen_mult_pattern` does; the pin
@@ -4333,7 +4385,7 @@ fn lower_shuffle_reduction(
 ///
 /// DEVIATE X86V6: the pin reads a word with `pextrw` and a byte as a word's
 /// half. Reason: no `X86ISD::PEXTRW` node here yet. Exit: add the node and its
-/// pattern; owner x87-cordic-2, review 2026-12-10.
+/// pattern; owner x86, review 2026-12-10.
 fn lower_extract_vector_elt(
     dag: &mut SelectionDAG,
     node: SDValue,

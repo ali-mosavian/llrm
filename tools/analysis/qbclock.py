@@ -4,6 +4,7 @@
   qbclock.py build ARCH LEVEL VARIANT DIST SRC OUT   copy SRC to OUT and make build/hostperf/basic (VARIANT ours|gcc|clang; ARCH m32|m64|arm64)
   qbclock.py bench OUT_PREFIX...                      perf stat each OUT_PREFIX-{ours,gcc,clang}/build/hostperf/basic over tools/bench/*.bas
   qbclock.py count EXE PROG                           guest instructions of an arm64 EXE on PROG (qemu-aarch64, one instruction per block)
+  qbclock.py table ARCH LEVEL DIST SRC OUT_PREFIX     the bytes table (qbbars.py) with the linked images of OUT_PREFIX-{ours,gcc,clang} and their link line's module set
   qbclock.py cc ARGS...                               the make's HOST_CC (env QBV, QBA, QBDIST, PIN_BIN)
 
 A module llrm-cc refuses fails the build: there is no gcc fallback, so a refused module cannot read as 'unchanged'.
@@ -97,12 +98,27 @@ def cc(argv, env=os.environ):
 TARGETS = {"m64": "x86_64-linux", "m32": "x86_32-linux", "arm64": "arm64-glibc"}
 
 
+def copy_tree(src, out):
+    """A writable copy of `src` at `out`: the QB tree may be read-only (a handoff or checked-out one), and the build writes make.log and the objects into its copy. copytree kept the
+    modes: make.log was refused (PermissionError) on a 0555 tree and no linked image was built."""
+    make_writable(out)  # a leftover copy of an earlier run is as read-only as its source was
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(src, out, copy_function=shutil.copyfile)
+    make_writable(out)
+
+
+def make_writable(path):
+    for root, dirs, files in os.walk(path):
+        for name in [root, *(os.path.join(root, one) for one in dirs + files)]:
+            if not os.path.islink(name):
+                os.chmod(name, os.stat(name).st_mode | 0o200 | (0o100 if os.path.isdir(name) else 0))
+
+
 def build(arch, level, variant, dist, src, out):
     if variant == "ours":
         stamp.require_named(dist)  # the commit LLRM_EXPECT_SHA names, built clean
         qbrow.require_hosted(os.path.join(dist, "llrm-cc"), TARGETS[arch], {} if arch == "arm64" else {"LLRM_LLC": os.path.join(dist, "llrm-llc")})
-    shutil.rmtree(out, ignore_errors=True)
-    shutil.copytree(src, out)
+    copy_tree(src, out)
     wrapper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "qbcc")
     env = dict(os.environ, QBA=arch, QBV=variant, QBDIST=dist, QBL=level)
     made = subprocess.run(
@@ -154,6 +170,19 @@ def measure(exe, prog, cwd):
     return got.get("cycles:u"), got.get("instructions:u")
 
 
+def table_env(arch, src, prefix, environ=os.environ):
+    """The environment qbbars.py reads the linked columns from: the images `build` made (ours, gcc, and clang where the arch has one) and the make target they link, so the
+    table never ships with the linked column empty."""
+    variants = ("ours", "gcc") if arch.startswith("m68k") else ("ours", "gcc", "clang")
+    images = ",".join(f"{v}={prefix}-{v}/{BUILD_TARGET}" for v in variants)
+    return {**environ, "QB_TREE": src, "QB_LINKED_IMAGES": images, "QB_LINK_TARGET": BUILD_TARGET}
+
+
+def table(arch, level, dist, src, prefix):
+    qbbars = os.path.join(os.path.dirname(os.path.abspath(__file__)), "qbbars.py")
+    return subprocess.run([sys.executable, qbbars, arch, level, dist], env=table_env(arch, src, prefix)).returncode
+
+
 def bench(prefixes):
     for prefix in prefixes:
         rows = {}
@@ -178,4 +207,4 @@ def bench(prefixes):
 
 if __name__ == "__main__":
     command, rest = sys.argv[1], sys.argv[2:]
-    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*rest), "bench": lambda: bench(rest), "count": lambda: print(count(*rest)) or 0}[command]())
+    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*rest), "bench": lambda: bench(rest), "count": lambda: print(count(*rest)) or 0, "table": lambda: table(*rest)}[command]())

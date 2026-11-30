@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use llrm_mir::{GlobalId, GlobalKind, Linkage, Module};
 use llrm_support::hash::IndexMap;
 
-use crate::backend::{constpool, globals, masm};
+use crate::backend::{constpool, dataorder, globals, masm};
 use crate::hir::model;
 use crate::objectfile::module::Space;
 use crate::support::hash::HashMap;
@@ -61,27 +61,17 @@ impl Placed {
         far_bss: bool,
         bss_begin: bool,
         segment_bytes: Option<usize>,
+        size: bool,
     ) -> Result<(), String> {
         // Assembly's far segment, if any, is laid out again below with the
         // rest.
         let (default, items) = built.data.drain(..).next().ok_or("an assembled module without its data segment")?;
         built.private.clear();
-        // What assembly adds after the globals' data: its constant pool and
-        // jump tables.
-        let is_pool = |one: &masm::Datum| {
-            matches!(
-                one,
-                masm::Datum::Label(label) | masm::Datum::Object(label) if constpool::is_pool(&label.name)
-            )
-        };
-        let start = items
-            .iter()
-            .enumerate()
-            .position(|(at, one)| {
-                is_pool(one) || (matches!(one, masm::Datum::Align(_)) && items.get(at + 1).is_some_and(is_pool))
-            })
-            .unwrap_or(items.len());
-        let pool: Vec<masm::Datum> = items.into_iter().skip(start).collect();
+        // What assembly adds to the globals' data, wherever its order put it
+        // (at -Os the pool goes among the variables): its constant pool
+        // and jump tables. The globals are laid out again below.
+        let mut pool: Vec<dataorder::Item> =
+            objects(items).into_iter().filter_map(|object| pool_item(object, size)).collect();
         let placed: BTreeSet<&str> = self.segments.iter().flat_map(|(_, names)| names).map(String::as_str).collect();
         let mut unplaced = Vec::new();
         for (at, global) in module.globals.iter().enumerate() {
@@ -121,34 +111,59 @@ impl Placed {
             if !zero.is_empty() {
                 bss.push((format!("{segment}_BSS"), zero));
             }
-            let mut items = Vec::new();
+            // The default segment is laid down widest first at -Os
+            // (`dataorder`), the pool with it unless it has a segment of its
+            // own.
+            let mut laid = Vec::new();
             for global in members {
                 let GlobalKind::Variable(variable) = &module.global(global).kind else { continue };
                 // A table assembly put in the code of its reader stays there.
                 if in_code.contains(built.names[&(globals::space(module, global), i64::from(global.0))].as_str()) {
                     continue;
                 }
-                if let Some(to) = crate::backend::globals::alignment(
-                    module,
-                    layout.as_ref(),
-                    variable,
-                    placed_here,
-                    segment_bytes.is_some(),
-                ) {
-                    items.push(masm::Datum::Align(masm::Align { to }));
-                }
+                let alignment = |place| {
+                    crate::backend::globals::alignment(
+                        module,
+                        layout.as_ref(),
+                        variable,
+                        placed_here,
+                        segment_bytes.is_some(),
+                        place,
+                    )
+                };
+                let mut datums: Vec<masm::Datum> =
+                    alignment(llrm_mir::datalayout::Placement::bss(uninitialized(&segment)))
+                        .map(|to| masm::Datum::Align(masm::Align { to }))
+                        .into_iter()
+                        .collect();
                 for datum in globals::datums(module, global, &built.names)? {
-                    items.push(match datum {
+                    datums.push(match datum {
                         masm::Datum::Bytes(bytes) if uninitialized(&segment) => {
                             masm::Datum::Fill(masm::Fill { size: bytes.len() as i64, byte: None })
                         }
                         datum => datum,
                     });
                 }
+                // `zero_to_bss` moves it after this, as it does from
+                // assembly's.
+                let zeros = number == 0
+                    && !variable.constant
+                    && module.global(global).address_space == data_space
+                    && stored_zero(module, global, &built.names);
+                let if_free = alignment(llrm_mir::datalayout::Placement::Unstored).unwrap_or(1);
+                laid.push(dataorder::Item { datums, comdat: None, zeros, if_free });
                 if module.global(global).linkage == Linkage::External {
                     built.publics.push(built.names[&(globals::space(module, global), i64::from(global.0))].clone());
                 }
             }
+            if number == 0 && constants.is_none() {
+                laid.append(&mut pool);
+            }
+            let items = if number == 0 {
+                dataorder::laid_down(laid, size).0
+            } else {
+                laid.into_iter().flat_map(|one| one.datums).collect()
+            };
             // An object past 64K runs on through further segments, each a full
             // 64K and paragraph aligned, which the linker lays end
             // to end: the segment value of a huge pointer's next
@@ -174,6 +189,7 @@ impl Placed {
                         variable,
                         true,
                         segment_bytes.is_some(),
+                        llrm_mir::datalayout::Placement::Unstored,
                     )
                 {
                     items.push(masm::Datum::Align(masm::Align { to }));
@@ -205,9 +221,10 @@ impl Placed {
         // is `zeroinitializer` all the same).
         // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/TargetLoweringObjectFile.cpp#L246-L285
         zero_to_bss(built, module, data_space, false, segment_bytes.is_some());
-        match constants {
-            Some(segment) if !pool.is_empty() => built.data.push((segment.to_owned(), pool)),
-            _ => built.data[0].1.extend(pool),
+        if let Some(segment) = constants
+            && !pool.is_empty()
+        {
+            built.data.push((segment.to_owned(), dataorder::laid_down(pool, size).0));
         }
         // The first segment of the near uninitialised data, empty, ahead of it
         // in this object: whichever object the linker meets first, `BSSB` is
@@ -243,7 +260,7 @@ pub fn zero_to_bss(
     bss_begin: bool,
     pack: bool,
 ) {
-    let mut bss = zeros_out(built, module, 0, |space| space == data_space);
+    let mut bss = zeros_out(built, module, 0, pack, |space| space == data_space);
     if bss.is_empty() {
         return;
     }
@@ -264,21 +281,57 @@ pub fn zero_to_bss(
     built.data.push(("_BSS".to_owned(), bss));
 }
 
+/// `items` cut into objects: an optional `align`, a label, and what follows
+/// up to the next of either.
+fn objects(items: Vec<masm::Datum>) -> Vec<Vec<masm::Datum>> {
+    use masm::Datum;
+    let mut parts: Vec<Vec<Datum>> = Vec::new();
+    for datum in items {
+        match (&datum, parts.last()) {
+            (Datum::Label(_) | Datum::Object(_), Some(last)) if matches!(last.as_slice(), [Datum::Align(_)]) => {}
+            (Datum::Align(_) | Datum::Label(_) | Datum::Object(_), _) | (_, None) => parts.push(Vec::new()),
+            _ => {}
+        }
+        parts.last_mut().expect("pushed above").push(datum);
+    }
+    parts
+}
+
+/// An object of assembly's own (`constpool::is_pool`) as the segment lays it
+/// down again: a constant by the pool's own rule (`constpool::entry`), whose
+/// `align` assembly decided at an offset it no longer has; a jump table as it
+/// is. None for a global's, which is laid out again from the module.
+fn pool_item(
+    object: Vec<masm::Datum>,
+    size: bool,
+) -> Option<dataorder::Item> {
+    use masm::Datum;
+    let name = object
+        .iter()
+        .find_map(
+            |one| match one {
+                Datum::Label(label) | Datum::Object(label) => Some(label.name.clone()),
+                _ => None,
+            },
+        )?;
+    if !constpool::is_pool(&name) {
+        return None;
+    }
+    if let [.., Datum::Label(_), Datum::Bytes(bytes)] = object.as_slice()
+        && name.starts_with("$K")
+    {
+        return Some(constpool::entry(name, bytes.clone(), size));
+    }
+    Some(dataorder::Item { datums: object, comdat: None, zeros: false, if_free: 1 })
+}
+
 /// `objects` (an optional `align`, a label, a fill each) by decreasing
 /// alignment, the ones whose size is not a multiple of it last in their class,
 /// so no `align` pads: GNU ld's `--sort-common` (descending). The sort is
 /// stable.
 fn packed(objects: Vec<masm::Datum>) -> Vec<masm::Datum> {
     use masm::Datum;
-    let mut parts: Vec<Vec<Datum>> = Vec::new();
-    for datum in objects {
-        match (&datum, parts.last()) {
-            (Datum::Label(_), Some(last)) if matches!(last.as_slice(), [Datum::Align(_)]) => {}
-            (Datum::Align(_) | Datum::Label(_), _) => parts.push(Vec::new()),
-            _ => {}
-        }
-        parts.last_mut().expect("an object starts with an align or a label").push(datum);
-    }
+    let mut parts = self::objects(objects);
     let key = |part: &Vec<Datum>| {
         let align =
             part.iter().find_map(|one| if let Datum::Align(masm::Align { to }) = one { Some(*to) } else { None });
@@ -300,7 +353,7 @@ pub fn zero_far_to_bss(
     module: &Module,
 ) {
     let Some(at) = built.data.iter().position(|(name, _)| name.ends_with("_FARDATA")) else { return };
-    let bss = zeros_out(built, module, at, |space| space == crate::backend::assemble::FAR_SPACE);
+    let bss = zeros_out(built, module, at, true, |space| space == crate::backend::assemble::FAR_SPACE);
     if bss.is_empty() {
         return;
     }
@@ -332,7 +385,7 @@ pub fn zero_far_with_init(
     let far_segment = built.data.iter().position(|(name, _)| name.ends_with("_FARDATA"));
     if let Some(at) = far_segment {
         let (items, comdats) = (built.data[at].1.clone(), built.comdats.clone());
-        let bss = zeros_out(built, module, at, |space| space == crate::backend::assemble::FAR_SPACE);
+        let bss = zeros_out(built, module, at, true, |space| space == crate::backend::assemble::FAR_SPACE);
         let size = masm::data_size(&bss, 0);
         if size > ZEROING_BYTES {
             let name = format!("{}_BSS", built.data[at].0);
@@ -447,7 +500,7 @@ pub fn inline_procedure(
         reserve: 0,
         callees: crate::support::hash::IndexMap::from_iter([(
             1,
-            masm::Callee { name: format!("${name}"), far: false, pops: 0, code, tail: false },
+            masm::Callee { name: format!("${name}"), far: false, pops: 0, code: Some(code), tail: false },
         )]),
         interrupt: None,
         size: false,
@@ -464,8 +517,10 @@ fn zeros_out(
     built: &mut masm::Module,
     module: &Module,
     at: usize,
+    segmented: bool,
     wanted: impl Fn(u32) -> bool,
 ) -> Vec<masm::Datum> {
+    let layout = module.datalayout.as_deref().and_then(|text| llrm_mir::datalayout::DataLayout::parse(text).ok());
     let mut bss: Vec<masm::Datum> = Vec::new();
     for (index, global) in module.globals.iter().enumerate() {
         let GlobalKind::Variable(variable) = &global.kind else { continue };
@@ -493,7 +548,19 @@ fn zeros_out(
         let (from, removed) = (start, end - start);
         let segment = built.data[at].0.clone();
         let moved_to = bss.len();
-        bss.extend(object.into_iter().filter(|one| matches!(one, masm::Datum::Align(_) | masm::Datum::Label(_))));
+        // Its alignment is decided again where padding costs no byte.
+        let in_section = global.name.as_deref().is_some_and(|name| module.sections.contains_key(name));
+        if let Some(to) = globals::alignment(
+            module,
+            layout.as_ref(),
+            variable,
+            in_section,
+            segmented,
+            llrm_mir::datalayout::Placement::Unstored,
+        ) {
+            bss.push(masm::Datum::Align(masm::Align { to }));
+        }
+        bss.extend(object.into_iter().filter(|one| matches!(one, masm::Datum::Label(_))));
         bss.push(masm::Datum::Fill(masm::Fill { size: size as i64, byte: None }));
         // A COMDAT records where its items are: the ones after the moved items
         // shift down, and the moved ones are now in `_BSS`.
@@ -644,7 +711,14 @@ mod tests {
             ["w", "big", "b", "s"].map(|name| {
                 let id = module.named(name).unwrap();
                 let GlobalKind::Variable(variable) = &module.global(id).kind else { unreachable!("a variable") };
-                crate::backend::globals::alignment(&module, layout.as_ref(), variable, false, segmented)
+                crate::backend::globals::alignment(
+                    &module,
+                    layout.as_ref(),
+                    variable,
+                    false,
+                    segmented,
+                    llrm_mir::datalayout::Placement::Stored,
+                )
             })
         };
         let flat = "target datalayout = \"e-i32:32-i8:8\"\n";
@@ -707,6 +781,28 @@ mod tests {
             .filter_map(|one| if let Datum::Label(Label { name }) = one { Some(name) } else { None })
             .collect();
         assert_eq!(names, ["even", "odd", "plain"]);
+    }
+
+    /// A jump table (an `Object`, with no `align` before it) that followed a
+    /// variable's bytes was cut into the variable's object, which the layout
+    /// drops with the variable: the table's label was never defined (jpeg_fixed
+    /// -Omax -m32: "references to nothing defined or declared: ['$J64']").
+    #[test]
+    fn test_a_jump_table_after_a_variable_is_an_object_of_its_own() {
+        let label = |name: &str| Label { name: name.into() };
+        let items = vec![
+            Datum::Label(label("_v")),
+            Datum::Bytes(vec![1, 2]),
+            Datum::Object(label("$J64")),
+            Datum::Pointer(Pointer { name: "L1".into(), offset: 0, far: false, bytes: 4 }),
+        ];
+        let kept: Vec<Option<String>> = objects(items)
+            .into_iter()
+            .map(|one| pool_item(one, false).map(|item| format!("{:?}", item.datums.first())))
+            .collect();
+        assert_eq!(kept.len(), 2);
+        assert!(kept[0].is_none(), "a variable is laid out again from the module");
+        assert!(kept[1].as_deref().is_some_and(|first| first.contains("$J64")), "{kept:?}");
     }
 
     fn size(part: &[Datum]) -> usize {

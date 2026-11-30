@@ -295,3 +295,18 @@ def test_a_compile_by_llrm_cc_gets_the_pinned_m16_clang_when_the_environment_nam
     monkeypatch.setenv("LLRM_CLANG_M16", "/mine/clang")
     dosbatch._host(["/x/llrm-cc", "a.c"])
     assert seen["env"]["LLRM_CLANG_M16"] == "/mine/clang"
+
+
+def test_a_guest_that_kills_dosbox_fails_alone(tmp_path):
+    """A flat program that wrote outside memory aborted dosbox-x ("No byte handler for write to ffff0025") and its end event never came: collect raised
+    "DOSBox ran 26 of 27 jobs" and every one of test_qbrt's 173 cases errored, the 25 that had run among them."""
+    jobs = [dosbatch.Job(stem, "exe", tmp_path / f"{stem}.exe") for stem in ("J000", "J001", "J002")]
+    for job in jobs:
+        (tmp_path / f"{job.stem}.EXE").write_bytes(b"MZ")
+    (tmp_path / "J000.TXT").write_text("first\r\n", encoding="latin1")
+    events = tmp_path / "events.txt"
+    events.write_text('{"ev":"end","reason":"exit"}\n{"ev":"end","reason":"exit","exit_code":0}\n')
+    got = dosbatch.collect(jobs, tmp_path, events)
+    assert (got["J000"].status, got["J000"].text) == ("ok", "first\n"), "a job that ran keeps its result"
+    assert got["J001"].status == "crashed" and "J001" in got["J001"].detail, got["J001"]
+    assert got["J002"].status == "stopped" and "J001" in got["J002"].detail, "after the crash nothing ran"

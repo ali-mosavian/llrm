@@ -583,8 +583,12 @@ fn written_basic_inner(
     // A module with no row in its table states no line: BC /O leaves OF_STA 0,
     // and B$STOP then reports "at address" where a non-zero word reports a
     // line.
-    let has_rows =
-        module.procedures.last().is_some_and(|table| table.callees.values().any(|callee| callee.code.len() > 1));
+    let has_rows = module
+        .procedures
+        .last()
+        .is_some_and(
+            |table| table.callees.values().any(|callee| callee.code.as_ref().is_some_and(|code| code.len() > 1)),
+        );
     code.fixups = has_rows
         .then(|| objbuild::Fixup::new(words.statements, offset_kind, statement_data))
         .into_iter()
@@ -707,7 +711,7 @@ pub fn finalized(
                     name: format!("$inline_{name}"),
                     far: false,
                     pops: 0,
-                    code: vec![masm::InlinePart::Bytes(code)],
+                    code: Some(vec![masm::InlinePart::Bytes(code)]),
                     tail: false,
                 },
             );
@@ -1037,6 +1041,8 @@ pub fn assembled(
             basic: true,
             zeroed: matches!(frame, Frame::Runtime { .. }),
             libcalls: &options.libcalls,
+            // The main body's frame is static and a naked one has none.
+            reserves_call_frame: id != main && super::framed(module, id) && matches!(frame, Frame::Own),
         };
         let (procedure, landing, statics) =
             llrm_support::debug::in_function(module.global(id).name.as_deref().unwrap_or_default(), || {
@@ -1047,7 +1053,7 @@ pub fn assembled(
         main_frame += statics;
         // A call laid down as inline code (the landing pad's `cld`) names
         // no routine to link.
-        for callee in procedure.callees.values().filter(|callee| callee.code.is_empty()) {
+        for callee in procedure.callees.values().filter(|callee| callee.code.is_none()) {
             referenced.insert(callee.name.clone(), callee.far);
         }
         rows.extend(procedure.body.blocks.first().map(|entry| super::entry_row(procedures.len(), entry.at)));
@@ -1096,7 +1102,7 @@ pub fn assembled(
             for callee in
                 procedures.iter_mut().flat_map(|one| one.callees.values_mut()).filter(|one| one.name == ZERO_BSS)
             {
-                callee.code = vec![masm::InlinePart::Bytes(Vec::new())];
+                callee.code = Some(Vec::new());
             }
         }
     }
@@ -1271,7 +1277,7 @@ fn procedure(
                     name: callee.clone(),
                     far: false,
                     pops: 0,
-                    code: vec![masm::InlinePart::Bytes(code.clone())],
+                    code: Some(vec![masm::InlinePart::Bytes(code.clone())]),
                     tail: false,
                 },
             );

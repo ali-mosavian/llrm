@@ -751,18 +751,12 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             ISD::SDiv | ISD::SRem => (true, 2),
             ISD::UDiv | ISD::URem | ISD::Mul => (false, 2),
             // `ExpandFPLibCall`: every operand, none signed.
-            ISD::FRem | ISD::FAdd | ISD::FSub | ISD::FMul | ISD::FDiv => (false, 2),
-            ISD::FSin
-            | ISD::FCos
-            | ISD::FAtan
-            | ISD::FLog
-            | ISD::FLog2
-            | ISD::FExp
-            | ISD::FExp2
-            | ISD::FRint
-            | ISD::LRint
-            | ISD::LLRint => (false, 1),
-            _ => return Err(refused),
+            ISD::FAdd | ISD::FSub | ISD::FMul | ISD::FDiv => (false, 2),
+            ISD::LRint | ISD::LLRint => (false, 1),
+            op => match llrm_sdag::actions::libm_operands(op) {
+                Some(operands) => (false, operands),
+                None => return Err(refused),
+            },
         };
         let Some(name) = self.tli.libcall_name(op, vt) else { return Err(refused) };
         let args: Vec<SDValue> = (0..arity).map(|at| self.dag.operand(node, at)).collect();
@@ -2513,6 +2507,16 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
                 let top = self.dag.get_node(ISD::Shl, to, &[wide, shift]);
                 let count = self.dag.get_node(op, to, &[top]);
                 self.dag.get_node(ISD::Truncate, from.into(), &[count])
+            }
+            // `PromoteNode`, the float functions: in the wider type, rounded
+            // back to this one.
+            ISD::FSin | ISD::FCos | ISD::FAtan | ISD::FLog | ISD::FLog2 | ISD::FExp | ISD::FExp2 => {
+                let src = self.dag.operand(node, 0);
+                let wide = self.dag.get_node(ISD::FpExtend, to, &[src]);
+                let wide = self.dag.get_node(op, to, &[wide]);
+                let pointer = self.dag.config().pointer;
+                let exact = self.dag.get_constant_with(0, pointer, true, false);
+                self.dag.get_node(ISD::FpRound, from.into(), &[wide, exact])
             }
             _ => return Err(LegalizeError::Unsupported { op, ty: from.into(), what: "promote node" }),
         };

@@ -25,12 +25,18 @@ fn reads_fp0(line: &str) -> bool {
     line.starts_with("fmove") && line.contains("%fp0,")
 }
 
-/// The lines after each `jsr name`.
+/// Each `jsr name` and the first `fmove` or `jsr` after it: where a result in
+/// `%fp0` is read (other arguments of the next call may be pushed first).
 fn after_calls(text: &str) -> Vec<(String, String)> {
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
     lines
-        .windows(2)
-        .filter_map(|pair| pair[0].strip_prefix("jsr\t").map(|name| (name.to_owned(), pair[1].to_owned())))
+        .iter()
+        .enumerate()
+        .filter_map(|(at, line)| {
+            let name = line.strip_prefix("jsr\t")?;
+            let next = lines[at + 1..].iter().find(|one| one.starts_with("fmove") || one.starts_with("jsr"))?;
+            Some((name.to_owned(), (*next).to_owned()))
+        })
         .collect()
 }
 
@@ -50,6 +56,31 @@ fn a_c_call_reads_its_float_result_from_fp0_and_a_runtime_call_from_d0() {
     }
 }
 
+/// A result that is only the next call's argument is pushed from `%fp0`:
+/// moved to `%d0`/`%d1` through the stack and pushed back, `fptosi` of `pow`
+/// cost 8 bytes a call (rint_libcall -Os +42 B). At -O2 a single goes through
+/// `%d0`: the 68881 takes 78 clocks to `%d0`, 86 to `-(%sp)` (Tables 8-1,
+/// 8-2); priced 0 both, the push won and cost 8 clocks a call.
+#[test]
+fn a_result_passed_to_the_next_call_is_pushed_from_fp0() {
+    let ir = std::fs::read_to_string(fixture("fp0_rt/ops.ll")).unwrap();
+    for level in [Level::O2, Level::Os] {
+        let text = driver::assembly(&ir, driver::cpu_of("68020").unwrap(), level).expect("compiles");
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        let single = if level == Level::Os { "fmove.s\t%fp0, -(%sp)" } else { "fmove.s\t%fp0, %d0" };
+        for (name, push) in [("pow", "fmove.d\t%fp0, -(%sp)"), ("rint", "fmove.d\t%fp0, -(%sp)"), ("scalef", single)] {
+            let at = lines
+                .iter()
+                .position(|line| *line == format!("jsr\t{name}"))
+                .unwrap_or_else(|| panic!("no {name}:\n{text}"));
+            assert!(
+                lines[at + 1] == push && !lines[at + 2].starts_with("move.l\t(%sp)+"),
+                "{level:?} {name}: not pushed from %fp0:\n{text}"
+            );
+        }
+    }
+}
+
 /// clang gives a 68000, or `-msoft-float`, no 68881: every result stays in
 /// `%d0`/`%d1`.
 #[test]
@@ -64,7 +95,7 @@ fn without_a_68881_a_float_result_stays_in_d0_d1() {
 
 /// gcc's 68020 code, its FPU on, calls ours and is called by it: `pow`, `fmod`,
 /// `cos`, `rint` and two plain functions return in `%fp0` both ways, the
-/// soft-float runtime (`fpu_rt.s`) in `%d0`/`%d1`.
+/// soft-float runtime (`runtime/softfloat.s`) in `%d0`/`%d1`.
 #[test]
 fn float_results_cross_calls_with_gcc_under_qemu() {
     let (Some(mut assemble_rt), Some(mut link)) = (binutils("as"), binutils("gcc")) else { return };
@@ -76,7 +107,7 @@ fn float_results_cross_calls_with_gcc_under_qemu() {
     let exe = support::unique_path("fp0-exe");
     std::fs::write(&ops, bytes).unwrap();
     assert!(
-        assemble_rt.args(["-m68040", "-o"]).arg(&rt).arg(fixture("softfloat_rt/fpu_rt.s")).status().unwrap().success()
+        assemble_rt.args(["-m68040", "-o"]).arg(&rt).arg(support::runtime("softfloat.s")).status().unwrap().success()
     );
     let linked = link
         .args(["-m68020", "-O1", "-nostdlib", "-static", "-ffreestanding", "-fno-builtin"])

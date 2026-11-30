@@ -647,7 +647,8 @@ pub fn compute_with(
                 if matches!(op.opcode, Opcode::Call(_) | Opcode::Invoke(_)) {
                     continue;
                 }
-                // MIR has no atomics: a load reads, and writes if volatile.
+                // A load reads, and writes if volatile; an atomic access as
+                // `memory::atomic` says.
                 match op.opcode {
                     Opcode::Load { volatile, .. } => {
                         info.add_mod_ref(ModRefInfo::Ref);
@@ -656,6 +657,15 @@ pub fn compute_with(
                         }
                     }
                     Opcode::Store { .. } => info.add_mod_ref(ModRefInfo::Mod),
+                    Opcode::Atomic(_) => {
+                        let effects = llrm_mir::memory::atomic(&op.opcode).unwrap_or(llrm_mir::memory::Effects::ANY);
+                        if effects.reads {
+                            info.add_mod_ref(ModRefInfo::Ref);
+                        }
+                        if effects.writes {
+                            info.add_mod_ref(ModRefInfo::Mod);
+                        }
+                    }
                     _ => {}
                 }
             }

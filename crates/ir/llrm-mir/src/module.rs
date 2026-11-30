@@ -1426,6 +1426,10 @@ pub struct GlobalVariable {
     pub externally_initialized: bool,
     pub initializer: Option<ConstantId>,
     pub align: Option<u64>,
+    /// An alignment a pass found the accesses want where size is preferred:
+    /// given only where the padding costs the image no byte
+    /// (`DataLayout::free_padding`).
+    pub align_if_free: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

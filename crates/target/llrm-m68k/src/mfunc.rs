@@ -183,6 +183,10 @@ fn is_value(vt: EVT) -> bool {
 struct Emitter<'a> {
     /// The block being emitted.
     dag: &'a SelectionDAG,
+    /// Where what the node being emitted makes starts in the block's list:
+    /// its length before the node, less the earlier instructions the node
+    /// dropped ([`Emitter::drop_definitions`]).
+    start: usize,
     function: MFunction,
     /// The virtual register each defined result is in.
     values: HashMap<(u32, u8), Reg>,
@@ -260,16 +264,25 @@ impl Emitter<'_> {
         match self.dag.node(node).data {
             NodeData::PhysReg(id) => Some(Reg::Phys(id)),
             NodeData::Register(number) => {
-                let class = Class::of_type(self.dag.value_type(node));
-                let made = self.builder.get(&number).copied();
-                Some(made.unwrap_or_else(|| {
-                    let made = self.new_reg(class);
-                    self.builder.insert(number, made);
-                    made
-                }))
+                Some(self.builder_register(number, Class::of_type(self.dag.value_type(node))))
             }
             _ => None,
         }
+    }
+
+    /// The virtual register of the builder's register `number`, made in
+    /// `class` the first time it is named.
+    fn builder_register(
+        &mut self,
+        number: u32,
+        class: Class,
+    ) -> Reg {
+        if let Some(&made) = self.builder.get(&number) {
+            return made;
+        }
+        let made = self.new_reg(class);
+        self.builder.insert(number, made);
+        made
     }
 
     /// `InstrEmitter`'s `AddRegisterOperand`: a register an instruction reads
@@ -368,12 +381,7 @@ impl Emitter<'_> {
         // the clear and the extract were emitted on the way here: drop them
         let dead: Vec<Reg> =
             [clear, extract].iter().filter_map(|v| self.values.get(&(v.node, v.res)).copied()).collect();
-        into.retain(|inst| {
-            !matches!(
-                inst.operands.first(),
-                Some(Operand::Def(reg)) if dead.contains(reg)
-            )
-        });
+        self.drop_definitions(into, &dead);
         // one definition of the result: a register defined twice (the copy,
         // then the mask) is not what `machine_sink` expects, and it
         // sank the mask out of a loop
@@ -387,6 +395,28 @@ impl Emitter<'_> {
         // the mask sets the codes the cleared word (`CLR16dd`) was to set
         self.flags_from = None;
         Ok(())
+    }
+
+    /// `into` without the instructions that define one of `dead`; one made
+    /// before the node moves [`Emitter::start`] back, as what the node makes
+    /// is no longer only what `into` gained.
+    fn drop_definitions(
+        &mut self,
+        into: &mut Vec<Inst>,
+        dead: &[Reg],
+    ) {
+        let mut at = 0;
+        let mut gone = 0;
+        into.retain(|inst| {
+            let keep = !matches!(
+                inst.operands.first(),
+                Some(Operand::Def(reg)) if dead.contains(reg)
+            );
+            gone += usize::from(!keep && at < self.start);
+            at += 1;
+            keep
+        });
+        self.start -= gone;
     }
 
     /// `SUBREG_TO_REG (ROL16di (EXTRACT_SUBREG x) k)`: the pin's `bswap`
@@ -415,12 +445,7 @@ impl Emitter<'_> {
         let Some(amount) = self.operand(amount)? else { return Err(unsupported()) };
         let dead: Vec<Reg> =
             [rotate, extract].iter().filter_map(|v| self.values.get(&(v.node, v.res)).copied()).collect();
-        into.retain(|inst| {
-            !matches!(
-                inst.operands.first(),
-                Some(Operand::Def(reg)) if dead.contains(reg)
-            )
-        });
+        self.drop_definitions(into, &dead);
         let dst = self.new_reg(Class::Dr32);
         self.values.insert((node, 0), dst);
         into.push(op_inst("ROL16di", desc, vec![Operand::Def(dst), Operand::Use(source), amount]));
@@ -755,6 +780,7 @@ pub fn emit_with(
     let first = blocks.first().ok_or("a function with no block")?;
     let mut emitter = Emitter {
         dag: &first.dag,
+        start: 0,
         function: MFunction::new(name),
         values: HashMap::default(),
         builder: HashMap::default(),
@@ -778,11 +804,17 @@ pub fn emit_with(
         emitter.saved.clear();
         emitter.save = emitter.nodes_to_save(one);
         let mut insts = Vec::new();
+        // `EmitLiveInCopies`: each argument register into its builder register
+        for &(register, number) in &one.live_ins {
+            let dst = emitter.builder_register(number, Class::of_type(EVT::I32));
+            insts.push(Inst::copy(dst, Reg::Phys(register)));
+        }
         // A unit lists its glued nodes last first.
         for unit in &one.units {
             for &node in unit.nodes.iter().rev() {
-                let before = insts.len();
+                emitter.start = insts.len();
                 emitter.emit(node, &mut insts)?;
+                let before = emitter.start;
                 // `SDLoc` to `DebugLoc`: what the node emitted is of its IR
                 // instruction's place.
                 let order = one.dag.node(SDValue { node, res: 0 }).order as usize;

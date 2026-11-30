@@ -100,10 +100,6 @@ pub struct BuilderTarget {
     /// (phi edges): the pin has none at this point, so a switch's layout
     /// successor is the next block without it.
     pub preselection_blocks: Option<&'static str>,
-    /// A call of an `llvm.` name nothing lowered is refused by name; where
-    /// unset it stays a call of that symbol (a target that names its own
-    /// intrinsics by call).
-    pub refuse_unknown_intrinsics: bool,
     /// `isOperationLegal(SHL, pointer)`: a switch may be bit tests (`1 << x`).
     pub variable_shift_legal: bool,
     /// The pin optimizes (`getOptLevel() != None`): the jump table search, bit
@@ -204,6 +200,12 @@ pub struct BuilderTarget {
     /// read-modify-write nodes itself; x86 gets only the exchange its lock
     /// prefix covers.
     pub native_atomics: bool,
+    /// The weakest ordering whose system-scope fence the target has an
+    /// instruction for; a weaker fence, a single-thread one, and every fence
+    /// where this is none order only the compiler (`MEMBARRIER`: X86's
+    /// `LowerATOMIC_FENCE` below seq_cst, M68k's `LowerATOMICFENCE`, a
+    /// WebAssembly without atomics).
+    pub fence_instruction: Option<llrm_mir::opcode::AtomicOrdering>,
     /// For a program whose ABI gives its runtime routines contracts: whether
     /// the convention models each call of a `llrm.qb.` routine, by call. A call
     /// not listed, or listed with a reason, is refused.
@@ -585,7 +587,6 @@ impl BuilderTarget {
             min_jump_table_density: None,
             jump_table_size_growth_ratio: None,
             preselection_blocks: None,
-            refuse_unknown_intrinsics: false,
             variable_shift_legal: true,
             switch_optimize: true,
             trap_unreachable: false,
@@ -612,6 +613,7 @@ impl BuilderTarget {
             ordered_copies: false,
             string_instructions: true,
             native_atomics: false,
+            fence_instruction: Some(llrm_mir::opcode::AtomicOrdering::SeqCst),
             tail_calls: false,
             is_zext_free: |_, _, _| false,
             tti: None,
@@ -1933,12 +1935,54 @@ impl Builder<'_> {
     /// `ATOMIC_CMP_SWAP_WITH_SUCCESS` (`visitAtomicRMW`,
     /// `visitAtomicCmpXchg`), which the target's tables select as `lock
     /// xadd`, `lock add` and `lock cmpxchg`.
+    /// Whether the fence `info` orders only the compiler: single-thread scope,
+    /// or weaker than the target's fence instruction, or no such instruction.
+    fn compiler_fence(
+        &self,
+        info: llrm_mir::opcode::AtomicInfo,
+    ) -> bool {
+        info.single_thread || self.target.fence_instruction.is_none_or(|weakest| info.ordering < weakest)
+    }
+
+    /// A fence that needs no instruction is `MEMBARRIER`: no code, and no
+    /// memory access moves across it.
+    fn visit_compiler_fence(&mut self) -> Result<(), Refused> {
+        let root = self.root();
+        let barrier = self.dag.get_membarrier(root);
+        self.dag.set_root(barrier);
+        Ok(())
+    }
+
+    /// `visitFence`: an `ATOMIC_FENCE` the target lowers to its fence
+    /// instruction.
+    fn visit_fence(
+        &mut self,
+        info: llrm_mir::opcode::AtomicInfo,
+    ) -> Result<(), Refused> {
+        use llrm_mir::opcode::AtomicOrdering::*;
+        let ordering = match info.ordering {
+            Unordered => 1,
+            Monotonic => 2,
+            Acquire => 4,
+            Release => 5,
+            AcqRel => 6,
+            SeqCst => 7,
+        };
+        let root = self.root();
+        let fence = self.dag.get_atomic_fence(root, ordering, info.single_thread);
+        self.dag.set_root(fence);
+        Ok(())
+    }
+
     fn visit_atomic(
         &mut self,
         instruction: &llrm_mir::module::Instruction,
         info: llrm_mir::opcode::AtomicInfo,
     ) -> Result<(), Refused> {
         use llrm_mir::opcode::{AtomicKind, RmwOp};
+        if info.kind == AtomicKind::Fence {
+            return if self.compiler_fence(info) { self.visit_compiler_fence() } else { self.visit_fence(info) };
+        }
         let arguments = &instruction.operands[..instruction.operands.len() - 1];
         if self.target.native_atomics {
             return self.visit_native_atomic(instruction, info);
@@ -1990,21 +2034,6 @@ impl Builder<'_> {
     ) -> Result<(), Refused> {
         use llrm_mir::opcode::{AtomicKind, RmwOp};
         let arguments = &instruction.operands[..instruction.operands.len() - 1];
-        if info.kind == AtomicKind::Fence {
-            use llrm_mir::opcode::AtomicOrdering::*;
-            let ordering = match info.ordering {
-                Unordered => 1,
-                Monotonic => 2,
-                Acquire => 4,
-                Release => 5,
-                AcqRel => 6,
-                SeqCst => 7,
-            };
-            let root = self.root();
-            let fence = self.dag.get_atomic_fence(root, ordering, info.single_thread);
-            self.dag.set_root(fence);
-            return Ok(());
-        }
         let (pointer, value) = match info.kind {
             AtomicKind::Load => (arguments[0], None),
             AtomicKind::Store => (arguments[1], Some(arguments[0])),
@@ -2190,10 +2219,11 @@ impl Builder<'_> {
             return self.visit_target_intrinsic(instruction, info, found);
         }
         // An `llvm.` name that no case above lowered is an intrinsic nobody
-        // wrote: a call to a symbol of that name is silent wrong code
-        // (`llvm.frameaddress` was tail called by name on z80).
-        if self.target.refuse_unknown_intrinsics
-            && let Some(name) = direct.and_then(|global| self.module.global(global).name.owned())
+        // wrote (the pin's `visitIntrinsicCall` has a case for each): a call to
+        // a symbol of that name is silent wrong code, no library defines it
+        // (`llvm.frameaddress` was tail called by name on z80, `llvm.pow.f64`
+        // called by name on m68k).
+        if let Some(name) = direct.and_then(|global| self.module.global(global).name.owned())
             && name.starts_with("llvm.")
         {
             return Err(Refused(Box::leak(format!("intrinsic call {name}").into_boxed_str())));
@@ -2207,12 +2237,6 @@ impl Builder<'_> {
             && !calling.supports_convention(info.calling_convention)
         {
             return Err(Refused("a calling convention the target's hook does not place"));
-        }
-        if let Some(name) = direct.and_then(|global| self.module.global(global).name.owned())
-            && name.starts_with("llvm.")
-            && self.calling().is_some_and(|calling| !calling.calls_unlowered_intrinsic(&name))
-        {
-            return Err(Refused(Box::leak(format!("intrinsic call {name}").into_boxed_str())));
         }
         let mut flags_answer = false;
         if let Some(verdicts) = &self.target.runtime_calls
@@ -3396,7 +3420,8 @@ impl Builder<'_> {
             }
         }
         if let Some(reg) = self.info.sret_reg {
-            // `LowerReturn`: the saved `sret` pointer is a result too
+            // `LowerReturn`: the saved `sret` pointer is a result too, marked
+            // so the hook can put it where its convention returns it
             let pointer = self.target.dag.pointer;
             let saved = self.dag.get_copy_from_reg(chain, reg, pointer);
             outs.push(Out {
@@ -3405,7 +3430,7 @@ impl Builder<'_> {
                 pointer: false,
                 arg_vt: pointer,
                 split: false,
-                sret: false,
+                sret: true,
                 variadic: false,
                 byval: None,
             });
@@ -3802,12 +3827,23 @@ impl Builder<'_> {
         vt: EVT,
         pointer: bool,
     ) -> Result<SDValue, Refused> {
+        let entry = self.dag.entry_node();
+        self.copy_from_reg_on(entry, reg, vt, pointer)
+    }
+
+    /// [`Self::copy_from_reg`] after `entry`, a chain.
+    pub(super) fn copy_from_reg_on(
+        &mut self,
+        entry: SDValue,
+        reg: u32,
+        vt: EVT,
+        pointer: bool,
+    ) -> Result<SDValue, Refused> {
         if let Some(int) = self.soft_float_integer(vt) {
-            let bits = self.copy_from_reg(reg, int, false)?;
+            let bits = self.copy_from_reg_on(entry, reg, int, false)?;
             return Ok(self.dag.get_node(ISD::BitCast, vt, &[bits]));
         }
         let (reg_vt, parts) = self.register_parts(vt)?;
-        let entry = self.dag.entry_node();
         if parts > 1 {
             // each part's copy chained to the one before; the parts paired
             let regs = self.info.part_regs(reg, parts);
@@ -3906,6 +3942,21 @@ impl Builder<'_> {
         reg: u32,
         extend: ISD,
     ) -> Result<(), Refused> {
+        let entry = self.dag.entry_node();
+        let chain = self.copy_to_reg_on(entry, value, reg, extend)?;
+        self.pending_exports.push(chain);
+        Ok(())
+    }
+
+    /// `RegsForValue::getCopyToRegs` on `chain`: `value` into `reg` (and its
+    /// parts' registers), the copies' chain.
+    pub(super) fn copy_to_reg_on(
+        &mut self,
+        chain: SDValue,
+        value: SDValue,
+        reg: u32,
+        extend: ISD,
+    ) -> Result<SDValue, Refused> {
         let mut vt = self.dag.value_type(value);
         let mut value = value;
         if let Some(int) = self.soft_float_integer(vt) {
@@ -3913,15 +3964,12 @@ impl Builder<'_> {
             vt = int;
         }
         let (reg_vt, parts) = self.register_parts(vt)?;
-        let entry = self.dag.entry_node();
         if parts > 1 {
             let regs = self.info.part_regs(reg, parts);
             let halves = self.split_parts(value, reg_vt, parts);
             let copies: Vec<SDValue> =
-                halves.iter().zip(&regs).map(|(half, reg)| self.dag.get_copy_to_reg(entry, *reg, *half)).collect();
-            let chain = self.dag.get_token_factor(&copies);
-            self.pending_exports.push(chain);
-            return Ok(());
+                halves.iter().zip(&regs).map(|(half, reg)| self.dag.get_copy_to_reg(chain, *reg, *half)).collect();
+            return Ok(self.dag.get_token_factor(&copies));
         }
         // `RegsForValue::getCopyToRegs`: "if (ExtendKind == ISD::ANY_EXTEND) if
         // (TLI.isZExtFree(peekThroughFreeze(Val), RegisterVT))".
@@ -3935,9 +3983,7 @@ impl Builder<'_> {
             extend
         };
         let value = if reg_vt == vt { value } else { self.dag.get_node(extend, reg_vt, &[value]) };
-        let chain = self.dag.get_copy_to_reg(entry, reg, value);
-        self.pending_exports.push(chain);
-        Ok(())
+        Ok(self.dag.get_copy_to_reg(chain, reg, value))
     }
 
     fn set_value(
@@ -4024,6 +4070,9 @@ impl Builder<'_> {
                 if instruction.result.is_some_and(|value| !self.function.users(value).is_empty()) {
                     return Err(Refused("a landing pad's value read after the backend prepared it"));
                 }
+            }
+            Opcode::Atomic(info) if info.kind == llrm_mir::opcode::AtomicKind::Fence => {
+                self.visit_atomic(&instruction, *info)?
             }
             other => return Err(Refused(Box::leak(format!("instruction {}", other.mnemonic()).into_boxed_str()))),
         }

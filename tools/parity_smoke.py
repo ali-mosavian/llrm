@@ -23,6 +23,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -336,6 +337,17 @@ def causes_of(names) -> str:
     return f" [{text}]" if text else ""
 
 
+ENV_FAULT_SOURCE = ROOT / "crates/driver/llrm-cc/tests/common/env_fault.rs"
+
+
+def env_fault_prefix() -> str:
+    """The prefix a test's missing-prerequisite report starts with, read from the one file that writes it (tests/common/env_fault.rs): a copy here would drift from it."""
+    found = re.search(r'pub const PREFIX: &str = "([^"]+)";', ENV_FAULT_SOURCE.read_text())
+    if not found:
+        raise RuntimeError(f"{ENV_FAULT_SOURCE} defines no PREFIX: the runner cannot tell an environment fault from a code failure")
+    return found[1]
+
+
 def panic_reasons(output: str, more: int = 0) -> dict[str, str]:
     """Each test's first panic message from a `cargo test` output: `thread 'NAME' (id) panicked at FILE:L:C:` and the line after it, with a `left:`/`right:` pair appended. A refusal that
     names only the test sent its author to rerun the runner's command to see what failed (#4172's `debug_assert_eq!`, which fires in the debug profile the runner uses and not in release)."""
@@ -621,6 +633,22 @@ def lib_command(package: str, *extra: str) -> list[str]:
 LAST_LIB: dict = {}
 
 
+# A test that skips for a missing tool (`skipped <test>: <tool> is missing: <how>`, tests/common/tools.rs) tests nothing: in a gate run it is a refusal naming the tool and
+# the host, never a pass and never excused by the base skipping it too.
+SKIPPED = re.compile(r"^skipped (\S+?):? (.+)$", re.M)
+
+
+def skipped_tests(output: str, host: str | None = None) -> set[str]:
+    """`skipped <test>` for each skip line of `output`, its cause (the tool and the host) in CAUSES."""
+    host = host or socket.gethostname()
+    found = set()
+    for test, why in SKIPPED.findall(output):
+        name = f"skipped {test}"
+        CAUSES[name] = f"{why} (on {host})"
+        found.add(name)
+    return found
+
+
 def dependants_lib_failures(
     packages: set[str],
     root: Path = ROOT,
@@ -639,7 +667,7 @@ def dependants_lib_failures(
     for package in sorted(packages):
         done = run(slotted(lib_command(package)), cwd=root, capture_output=True, text=True)
         output = done.stdout + done.stderr
-        found = {f"unit {package}::{test}" for test in failed_tests(output)}
+        found = {f"unit {package}::{test}" for test in failed_tests(output)} | skipped_tests(output)
         if done.returncode and not found and "no library targets" not in output and "error: " in output:
             found = {f"unit {package}::did-not-run"}
             CAUSES[f"unit {package}::did-not-run"] = did_not_run_cause(output, done.returncode)
@@ -796,7 +824,7 @@ def integration_failures(
     command = ["cargo", "test", "--release", "--no-fail-fast", "-p", "llrm", *[arg for name in targets for arg in ("--test", name)]]
     # one stream: cargo prints `Running tests/X.rs` on stderr and the test lines on stdout, and stdout + stderr read as two blocks lost which target a test belonged to
     done = run(slotted(command), cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    found = set(red_tests(done.stdout))
+    found = set(red_tests(done.stdout)) | skipped_tests(done.stdout)
     if done.returncode and not found:
         found = {"integration-did-not-run"}
         CAUSES["integration-did-not-run"] = did_not_run_cause(done.stdout, done.returncode)

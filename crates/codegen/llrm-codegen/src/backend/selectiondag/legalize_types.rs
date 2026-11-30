@@ -544,21 +544,11 @@ impl<'a> TypeLegalizer<'a> {
                 let call = self.tli.libcall_name(op, vt).and_then(|name| self.soft_call(name, &args, int));
                 call.ok_or(LegalizeError::Unsupported { op, ty: vt, what: "soften: the target names no routine" })?
             }
-            op
-            @ (ISD::FRint | ISD::FSqrt | ISD::FSin | ISD::FCos | ISD::FExp | ISD::FExp2 | ISD::FLog | ISD::FLog2) => {
-                // `SoftenFloatRes_Unary`: the C library's routine over the
-                // softened operand (`rint` for `FRINT`).
-                let args = [self.softened_float(self.dag.operand(value, 0))];
-                let call = self.tli.libcall_name(op, vt).and_then(|name| self.soft_call(name, &args, int));
-                call.ok_or(LegalizeError::Unsupported { op, ty: vt, what: "soften: the target names no routine" })?
-            }
-            op @ ISD::FMA => {
-                // `SoftenFloatRes_FMA`: `fma` over the three softened operands.
-                let args = [
-                    self.softened_float(self.dag.operand(value, 0)),
-                    self.softened_float(self.dag.operand(value, 1)),
-                    self.softened_float(self.dag.operand(value, 2)),
-                ];
+            op if let Some(operands) = llrm_sdag::actions::libm_operands(op) => {
+                // `SoftenFloatRes_Unary`, `_Binary` and `_FMA`: the C library's
+                // routine over the softened operands (`rint` for `FRINT`).
+                let args: Vec<SDValue> =
+                    (0..operands).map(|at| self.softened_float(self.dag.operand(value, at))).collect();
                 let call = self.tli.libcall_name(op, vt).and_then(|name| self.soft_call(name, &args, int));
                 call.ok_or(LegalizeError::Unsupported { op, ty: vt, what: "soften: the target names no routine" })?
             }
@@ -2225,10 +2215,11 @@ impl<'a> TypeLegalizer<'a> {
                 Some(parts) => parts,
                 None => self.expand_ctpop(value, half),
             },
-            // `ExpandIntRes_BITREVERSE`: each half reversed, and swapped.
-            ISD::BitReverse => {
+            // `ExpandIntRes_BITREVERSE` and `ExpandIntRes_BSWAP`: each half
+            // reversed, the halves exchanged.
+            op @ (ISD::BitReverse | ISD::BSwap) => {
                 let (lo, hi) = self.expanded_integer(self.dag.operand(value, 0));
-                (self.dag.get_node(ISD::BitReverse, half, &[hi]), self.dag.get_node(ISD::BitReverse, half, &[lo]))
+                (self.dag.get_node(op, half, &[hi]), self.dag.get_node(op, half, &[lo]))
             }
             op @ (ISD::CtLz | ISD::CtLzZeroPoison) => match self.expand_count_by_libcall(value, op, half) {
                 Some(parts) => parts,
@@ -3485,10 +3476,9 @@ impl<'a> TypeLegalizer<'a> {
         let (lhs, rhs) = (self.dag.operand(value, 0), self.dag.operand(value, 1));
         let ((dividend_lo, dividend_hi), (divisor_lo, divisor_hi)) =
             (self.expanded_integer(lhs), self.expanded_integer(rhs));
-        // DEVIATE DIV64-LIBCALL (owner x86-m32, exit 2026-11-20): where the
-        // platform's runtime lists the routine (libgcc's `__divdi3` family:
-        // the driver names it for hosted objects), the pin's call, not the
-        // inline routine; its bytes are the library's.
+        // Where the platform's runtime lists the routine (libgcc's `__divdi3`
+        // family: the driver names it for hosted objects), the pin's call, not
+        // the inline routine; its bytes are the library's.
         if let Some(name) = self.tli.libcall_name(op, vt).filter(|name| self.tli.libcall_convention(name).is_some()) {
             let env = super::libcall::CallEnv {
                 arch,
@@ -3508,11 +3498,13 @@ impl<'a> TypeLegalizer<'a> {
             }
         }
         let wide = self.dag.constant(divisor_hi) != Some(0);
-        // DEVIATE DIVREM-HELPER (owner m32, exit 2026-11-27; the pin's
+        // DEVIATE DIVREM-HELPER (owner x86-m32, exit 2026-12-21; the pin's
         // `useDivRem` for a target whose routine makes both, e.g. ARM's
         // `__aeabi_uldivmod`; the pin's x86 has none for i64): the quotient and
         // the remainder of the same operands are one call of the routine, which
-        // returns both.
+        // returns both. Measured 2026-11-30 on m32 DOS, 5 programs, 18 cells:
+        // ours is -30..-137 B and -22..-50% clocks against two calls, no cell
+        // worse.
         let sibling = match op {
             ISD::UDiv => ISD::URem,
             ISD::URem => ISD::UDiv,
@@ -3527,11 +3519,7 @@ impl<'a> TypeLegalizer<'a> {
         };
         // A dword divisor's size form always does two `div`s: -Os only, -O1
         // keeps the clocks.
-        // DEVIATE DIV-HOT (owner x86-m32, exit 2026-11-24): in a block that
-        // runs more than once a call the speed routine, whose bytes the
-        // module pays once.
-        let hot = self.tli.fast_divide_in_loops() && self.dag.config().block_frequency > 1.0;
-        let small = (self.tli.small_divide() && (wide || self.tli.size_only()) && !hot)
+        let small = (self.tli.small_divide() && (wide || self.tli.size_only()))
             .then(|| arch.divide_routine_small(signed, wide, used).ok())
             .flatten();
         let Some(routine) = small.or_else(|| arch.divide_routine_used(signed, wide, used).ok()) else {
@@ -4107,11 +4095,12 @@ impl<'a> TypeLegalizer<'a> {
         // Lower with SETCCCARRY if the target supports it: the high halves
         // subtracted with the low halves' borrow; `>` and `<=` flip the
         // operands.
-        // DEVIATE SC1 (owner llrm-target-6502, exit 2026-12-05): a target that
-        // marks the node Custom on a half that is itself expanded gets the
-        // borrow chain across every piece (`ExpandIntOp_SETCCCARRY`
-        // below); the pin asks for a legal half, so a 64-bit compare on a
-        // byte machine was a select of two compares of 32-bit halves.
+        // DEVIATE 6502-SC1 (owner llrm-target-6502, exit 2026-12-05): a target
+        // that marks the node Custom on a half that is itself expanded
+        // gets the borrow chain across every piece
+        // (`ExpandIntOp_SETCCCARRY` below); the pin asks for a legal
+        // half, so a 64-bit compare on a byte machine was a select of
+        // two compares of 32-bit halves.
         let half_vt = self.dag.value_type(lh);
         let chain_by_expansion = !self.tli.types.is_type_legal(half_vt)
             && self.tli.operation_action(ISD::SetCCCarry, half_vt) == Action::Custom;
@@ -4124,8 +4113,11 @@ impl<'a> TypeLegalizer<'a> {
                 CondCode::SetULe => (CondCode::SetUGe, true),
                 other => (other, false),
             };
-            // DEVIATE CC1 (owner greedy-subreg, exit 2026-11-27): against a
-            // constant, `x > c` is `x >= c + 1` and `x <= c` is `x < c + 1`,
+            // DEVIATE CC1 (owner x86-m16, exit 2026-12-21; measured 2026-11-30:
+            // dropping it costs +22 B in 3 of 230 m16 -Os cells,
+            // jpeg_single +16, switch_i64 +4, wrapv_overflow_check
+            // +2, and wins none): against a constant, `x > c` is `x
+            // >= c + 1` and `x <= c` is `x < c + 1`,
             // so the operands stay in place and the constant an immediate
             // (`cmp lo, c.lo; sbb hi, c.hi`); the pin swaps them and
             // materializes the constant in registers. The pin's own form is the
