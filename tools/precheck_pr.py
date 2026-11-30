@@ -19,7 +19,9 @@ stays draft. The checks are the runner's (tools/parity_squash.py `refusals`, `ne
    `tools/docs/docsbuild/build.py --check` finds no generated page stale that the tip has not (seconds);
 6. the lib tests of the changed crates (`cargo test -p <crate> --lib`, the layer's command) have no failure the release/next tip
    does not have, and where the change touches the backend's phase list or the parity registry, the slot-list tests of
-   llrm-transforms (`parity`) run too: a new phase not listed in `parity_tests` is the trap that refused #3708.
+   llrm-transforms (`parity`) run too: a new phase not listed in `parity_tests` is the trap that refused #3708;
+8. a diff that `behavioural.touches` (the `[touches]` table of tools/behavioural_programs.toml) builds the release bins and runs the behavioural tier (tests/run
+   programs, the QB set against QB45, the native sweeps): a red program refuses, a QB or program set that cannot run is an environment fault, not a pass. Minutes.
 """
 from __future__ import annotations
 
@@ -34,6 +36,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import behavioural  # noqa: E402
 import parity_smoke  # noqa: E402
 import parity_squash  # noqa: E402
 from buildslot import slotted  # noqa: E402
@@ -296,6 +299,21 @@ def title_failures(title: str | None) -> list[str]:
     return [f"the PR title is {n} chars; the vouch limit is {TITLE_MAX} (the runner refuses past {parity_squash.SUBJECT_MAX}, warns from {parity_squash.SUBJECT_TARGET}): shorten it"] if n > TITLE_MAX else []
 
 
+def behavioural_failures(root: Path, files: list[str], build=None, run=None) -> list[str]:
+    """Nothing when the diff does not touch the tier's paths; else one line per red program on a release build of the branch (the batch's check, one stage earlier)."""
+    if not behavioural.touches(files):
+        return []
+    target = Path(os.environ.get("PRECHECK_BEHAVIOURAL_TARGET") or root.parent / f"{root.name}-tgt-behavioural")
+    binaries = (build or behavioural.build_bins)(root, target)
+    if isinstance(binaries, str):
+        return [f"behavioural: the release build failed: {binaries}"]
+    env = {**os.environ, "LLRM_BIN": str(binaries), "DOSBOX_BIN": str(binaries / "dosbox-x")}
+    parity_squash.with_pinned_clang(env, root)
+    if run is None and "LLRM_CLANG_M16" not in env:
+        return [f"{parity_smoke.env_fault_prefix()} behavioural: LLRM_CLANG_M16 is unset and no pinned clang is built for this tree; run `sh toolchain/clangbuild.sh m16`"]
+    return [f"BEHAVIOURAL RED: {program}: the branch changes backend code and this program is wrong on its build; fix before ready" for program in behavioural.red_programs((run or behavioural.run_all)(root, env))]
+
+
 def precheck(
     root: Path,
     title: str | None,
@@ -324,6 +342,7 @@ def precheck(
     why += lib_failures(root, packages, files, base, run, on_base)
     why += scanner_failures(root, files, base, run)
     why += docs_failures(root, base)
+    why += behavioural_failures(root, files)
     return list(dict.fromkeys(why))
 
 

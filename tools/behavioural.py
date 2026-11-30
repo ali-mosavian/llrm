@@ -15,6 +15,7 @@ import os
 import tempfile
 import tomllib
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -28,11 +29,6 @@ LOG = Path(os.environ.get("BEHAVIOURAL_LOG") or Path.home() / "scratch/coordwork
 STATE = Path(os.environ.get("BEHAVIOURAL_STATE") or Path.home() / "scratch/coordwork/behavioural.state")
 WORKTREE = Path(os.environ.get("BEHAVIOURAL_WORKTREE") or Path.home() / "scratch/wt-behavioural")
 TARGET = Path(os.environ.get("BEHAVIOURAL_TARGET") or Path.home() / "scratch/tgt-behavioural")
-
-# What turns a value across a call wrong: any backend source (the coalescer, the allocator, the machine scheduler, liveness, the selector, the peephole, the frame, the
-# two-address pass), and the target's selection rules. Not the DAG path under selectiondag/ (the default compile does not use it), and not tests. The first rule here
-# named fixed paths and missed machinesched.rs and flow.rs: #4146 landed red with a tier that read "no merge touched the paths".
-TARGET_RULES = re.compile(r"^crates/target/[^/]+/src/isel/")
 
 # tests/run/c programs (a stem without a .out is skipped by discovery): the matrix family and the ones that keep a value, a frame or a register across a call
 PROGRAMS = (
@@ -53,10 +49,10 @@ PROGRAMS = (
 
 
 def touches(files: list[str]) -> bool:
-    """Whether a merge changes code the call-shaped programs depend on: mid-end or backend source or a target's selection rule, not a doc, a test, or the DAG path."""
-    backend = lambda f: f.startswith(("crates/backend/", "crates/codegen/", "crates/driver/llrm-driver/", "crates/opt/")) and f.endswith(".rs") and "/selectiondag" not in f  # noqa: E731
-    rule = lambda f: bool(TARGET_RULES.match(f)) and f.endswith((".rs", ".peep"))  # noqa: E731
-    return any((backend(f) or rule(f)) and "_tests" not in f and "/tests/" not in f for f in files)
+    """Whether the files change code the call-shaped programs depend on: the `[touches]` table of tools/behavioural_programs.toml."""
+    rules = table()["touches"]
+    include, exclude = (re.compile("|".join(rules[key])) for key in ("include", "exclude"))
+    return any(include.search(f) and not exclude.search(f) for f in files)
 
 
 def merges(old: str, new: str, cwd: Path = ROOT) -> list[tuple[str, str, bool]]:
@@ -89,6 +85,24 @@ def qbgfx_set() -> list[str]:
 
 QBRT_HEADER = "== qbrt programs =="
 QBGFX_HEADER = "== qbgfx probes =="
+NATIVE_HEADER = "== native programs =="
+
+
+def native_targets() -> list[str]:
+    """The host targets of tools/behavioural_programs.toml: the same C programs, built for them and run as processes (tools/runsweep.py), against the same `.out`."""
+    return list(table()["native"])
+
+
+def run_native(cwd: Path, env: dict) -> str:
+    """runsweep's report per native target, each under a `NATIVE-TARGET <t>` line. A sweep that fails with no WRONG or TIMEOUT cell (a crash, no runner) is `FAILED-NATIVE <t>`."""
+    dist = env.get("LLRM_BIN", "")
+    only = ",".join(name for name in PROGRAMS if (cwd / "tests/run/c" / f"{name}.c").exists())
+    out = []
+    for target in native_targets():
+        done = subprocess.run([sys.executable, "tools/runsweep.py", "--dist", dist, "--target", target, "--levels", "O1,O2", "--jobs", "4", "--only", only], cwd=cwd, env=env, capture_output=True, text=True, errors="replace", timeout=1800)
+        named = re.search(r"^(WRONG|TIMEOUT)\s", done.stdout, re.M)
+        out.append(f"NATIVE-TARGET {target}\n{done.stdout}{done.stderr}" + ("" if done.returncode == 0 or named else f"FAILED-NATIVE {target}\n"))
+    return "\n".join(out)
 
 
 def run_all(cwd: Path, env: dict) -> str:
@@ -102,12 +116,22 @@ def run_all(cwd: Path, env: dict) -> str:
     passed = re.search(r"(\d+) passed", gfx.stdout)
     # A skipped or missing case is not a pass: the first control read `ok` with all of them skipped (they need -m slow_dos).
     gfx_unnamed = "" if gfx.returncode == 0 and passed and int(passed[1]) == len(nodes) else ("" if re.search(r"^FAILED .*test_graphics_probe", gfx.stdout, re.M) else f"FAILED qbgfx run failed: {passed[1] if passed else 0} of {len(nodes)} probes passed, no probe named\n")
-    return done.stdout + done.stderr + f"\n{QBRT_HEADER}\n" + qbrt.stdout + qbrt.stderr + unnamed + f"\n{QBGFX_HEADER}\n" + gfx.stdout + gfx.stderr + gfx_unnamed
+    return done.stdout + done.stderr + f"\n{QBRT_HEADER}\n" + qbrt.stdout + qbrt.stderr + unnamed + f"\n{QBGFX_HEADER}\n" + gfx.stdout + gfx.stderr + gfx_unnamed + f"\n{NATIVE_HEADER}\n" + run_native(cwd, env)
 
 
 def red_programs(output: str) -> list[str]:
     """The programs `run_tests.py` printed a FAIL for (`FAIL  c/NAME.c [...]: ...`) and the qbrt ones that did not pass (`NOTPASS NAME target ...`, `COMPILE-FAIL NAME ...`)."""
     red = {m.group(1) for m in re.finditer(r"^FAIL\s+\S*?/?([\w.]+?)\.(?:c|bas|nib)\b", output, re.M)}
+    native = output.partition(NATIVE_HEADER)
+    target = None
+    for line in native[2].splitlines():
+        if line.startswith("NATIVE-TARGET "):
+            target = line.split()[1]
+        elif found := re.match(r"^(?:WRONG|TIMEOUT)\s+-O\w+\s+(\w+)\.c", line):
+            red.add(f"{found[1]}@{target}")
+        elif line.startswith("FAILED-NATIVE "):
+            red.add(f"native@{line.split()[1]}")
+    output = native[0]
     qb = output.partition(QBRT_HEADER)[2]
     red |= {m.group(1) for m in re.finditer(r"^(?:NOTPASS|COMPILE-FAIL)\s+(\S+)", qb.partition(QBGFX_HEADER)[0], re.M)}
     red |= {m.group(1) for m in re.finditer(r"^FAILED \S*test_qbgfx\.py::test_graphics_probe_has_no_pixel_different_from_bcom45\[(\w+)\]", qb.partition(QBGFX_HEADER)[2], re.M)}
@@ -122,21 +146,35 @@ def red_lines(suspects: list[tuple[str, str, bool]], programs: list[str]) -> lis
     return [f"BEHAVIOURAL RED: {who} {program}" for program in programs]
 
 
+def build_command() -> list[str]:
+    """The release build, behind the build slot when one is named (LLRM_BUILDSLOT) or on PATH; cargo directly otherwise."""
+    slot = os.environ.get("LLRM_BUILDSLOT") or shutil.which("buildslot")
+    return ["nice", "-n", "10", *([slot] if slot else []), "cargo", "build", "--release", "-q", "--bins"]
+
+
+def build_bins(worktree: Path, target: Path) -> Path | str:
+    """The release binaries of `worktree` built into `target` (touched, the runners refuse a binary older than its sources), or the build's failure text."""
+    env = {k: v for k, v in os.environ.items() if k != "RUSTFLAGS"} | {"CARGO_INCREMENTAL": "0", "CARGO_TARGET_DIR": str(target)}
+    built = subprocess.run(build_command(), cwd=worktree, env=env, capture_output=True, text=True)
+    if built.returncode:
+        return f"FAIL  build: {built.stderr.strip()[-200:]}"
+    binaries = target / "release"
+    for one in binaries.iterdir():
+        if one.is_file():
+            one.touch()
+    return binaries
+
+
 def build_and_run(tip: str) -> str:
     """The output of the programs on a release build of `tip` (built in its own worktree and target)."""
     if not WORKTREE.exists():
         subprocess.run(["git", "worktree", "add", "-q", "--detach", str(WORKTREE), tip], cwd=ROOT, check=True)
     subprocess.run(["git", "checkout", "-q", "--detach", tip], cwd=WORKTREE, check=True)
-    env = {k: v for k, v in os.environ.items() if k != "RUSTFLAGS"} | {"CARGO_INCREMENTAL": "0", "CARGO_TARGET_DIR": str(TARGET)}
-    built = subprocess.run(["nice", "-n", "10", str(Path.home() / ".local/bin/buildslot"), "cargo", "build", "--release", "-q", "--bins"], cwd=WORKTREE, env=env, capture_output=True, text=True)
-    if built.returncode:
-        return f"FAIL  build: {built.stderr.strip()[-200:]}"
-    binaries = TARGET / "release"
-    for one in binaries.iterdir():
-        if one.is_file():
-            one.touch()  # the runners refuse a binary older than its sources
-    run_env = {**env, "LLRM_BIN": str(binaries), "DOSBOX_BIN": str(binaries / "dosbox-x")}
-    return run_all(WORKTREE, run_env)
+    binaries = build_bins(WORKTREE, TARGET)
+    if isinstance(binaries, str):
+        return binaries
+    env = {**os.environ, "CARGO_TARGET_DIR": str(TARGET), "LLRM_BIN": str(binaries), "DOSBOX_BIN": str(binaries / "dosbox-x")}
+    return run_all(WORKTREE, env)
 
 
 def check(tip: str, last: str | None, build=build_and_run, log: Path | None = None) -> list[str]:
