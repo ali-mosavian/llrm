@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -149,3 +150,22 @@ def test_release_pass_runs_the_os_bytes_stage_after_behavioural_and_before_stale
     body = body[: body.index("if OVERLAP:")]
     assert body.index('stage("behavioural")') < body.index('stage("os bytes")') < body.index('stage("stale")')
     assert "pre_merge_os_bytes(files)" in body
+
+
+def test_the_refusal_names_every_grown_exe_not_the_first_two(tmp_path, monkeypatch):
+    """#11058 grew 20 programs and the refusal printed 2: it was cut at 600 characters, each entry carrying the same row hint, so 18 owners could not see theirs."""
+    ps, _ = _runner(monkeypatch, tmp_path)
+    base = {f"tests/run/c/p{n:02d}.c": 100 for n in range(20)}
+    refusals, _ = os_bytes.judge(base, {key: 101 for key in base}, set())
+    line = ps.grown_line(refusals)
+    assert all(key in line for key in base), line
+    assert line.count("above-main-rows.md") == 1, "the row hint is said once, not per program"
+
+
+def test_the_head_bytes_are_saved_beside_the_bases(tmp_path, monkeypatch):
+    """The refusal's full list must be readable after the run: the head's measurement is kept next to the base's under land-tmp/os-bytes."""
+    ps, _ = _runner(monkeypatch, tmp_path)
+    sizes = {"tests/run/c/a.c": 100, "tests/run/c/b.c": 201}
+    ps.pre_merge_os_bytes(["crates/x/src/a.rs"], build=lambda: None, base=lambda *args: BASE, measure=lambda *args: sizes)
+    saved = list((tmp_path / "os-bytes").glob("head-*.json"))
+    assert len(saved) == 1 and json.loads(saved[0].read_text()) == sizes

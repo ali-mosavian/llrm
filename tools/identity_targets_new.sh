@@ -10,7 +10,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 # (x86_16-dos refused=215 on #10190 and #10193, read as "unmeasurable").
 case $target in
 x86_16-* | x86_32-dos | x86_32-wat)
-    m16=$HOME/scratch/clang-by-sha/$(sed -n 2p "$root/toolchain/clang/pin" | cut -d' ' -f1)/bin/clang
+    m16=$(python3 "$root/tools/tool_default.py" LLRM_CLANG_M16)
     [ -n "${LLRM_CLANG_M16:-}" ] || ! [ -x "$m16" ] || export LLRM_CLANG_M16=$m16 ;;
 esac
 python3 "$root/tools/llrmbin.py" sides "$base" "$new" $same --target "$target" || exit 2  # prints cc + llc md5 per side; refuses one llc

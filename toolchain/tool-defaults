@@ -1,0 +1,11 @@
+# One line per tool: VARIABLE EXECUTABLE required|optional. A tool is its variable, else EXECUTABLE on PATH, else an environment
+# fault naming the variable. No machine path lives here: each machine's own go in an untracked env file it sources.
+# A trailing `target=T` means a clang that lists T in --print-targets: PATH's clang is no match without it.
+# EXECUTABLE `-` means a directory or a tree: the variable only. tools/tool_default.py reads this file.
+LLRM_PIN_CLANG llrm-pin-clang required
+LLRM_ARM64_CLANG clang required target=aarch64
+LLRM_CLANG_WASM llrm-clang-wasm required
+LLRM_CLANG_M16 llrm-clang-m16 required
+LLRM_CLANG_M68K llrm-clang-m68k required
+LLRM_ARM64_SYSROOT - required
+LLRM_JWASM jwasm required

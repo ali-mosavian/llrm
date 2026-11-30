@@ -2062,6 +2062,14 @@ def test_the_tool_tests_of_a_landing_leave_the_dosbox_bench_programs_to_the_gate
     assert ps.GATE_ONLY_TESTS and all(f"--deselect={one}" in ran[0] for one in ps.GATE_ONLY_TESTS), ran
 
 
+def test_the_combiner_trial_cost_measurement_is_left_to_the_measurement_tier_and_still_exists():
+    """#11087's tool-tests stage ran the comp.c compile-cost test without QB_TREE and a dist (`environment fault: QB_TREE is not set`): a measurement, refused as a tool unit test."""
+    one = "analysis/test_combiner_trial_cost.py::test_the_trial_costs_at_most_one_percent_of_the_largest_qb_module_at_os"
+    assert one in ps.GATE_ONLY_TESTS
+    path, name = one.split("::")
+    assert f"def {name}(" in (ps.ROOT / "tools" / path).read_text(), "a deselected test that no longer exists measures nothing"
+
+
 def test_a_tool_test_that_times_out_refuses_the_batch_instead_of_crashing_it(tmp_path, monkeypatch):
     """#5690's pytest ran past 600 s: TimeoutExpired went uncaught, the batch died with a traceback and no REFUSED line, and the PR came back every pass."""
     monkeypatch.setenv("TOOLTEST_CAP", "600")

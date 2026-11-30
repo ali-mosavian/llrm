@@ -12,6 +12,8 @@ import os
 import re
 from pathlib import Path
 
+from tool_env import TOOL_VARS
+
 FAMILIES = ("LLRM_CHECK_", "LLRM_EXP_", "LLRM_NO_")  # the switches this guard was written for; ab_env.sh's list is the rule
 
 
@@ -22,9 +24,9 @@ def tool_locations() -> set[str]:
 
 
 def stray(env: dict | None = None, allow: tuple[str, ...] | list[str] = ()) -> list[str]:
-    """The `NAME=value` of every LLRM_* variable in `env` outside `tool_locations()` that `allow` does not name (CHECK_/EXP_/NO_ among them)."""
+    """The `NAME=value` of every LLRM_* variable in `env` outside `tool_locations()` and tool_env.TOOL_VARS (they locate a tool, never change the pipeline) that `allow` does not name (CHECK_/EXP_/NO_ among them)."""
     env = os.environ if env is None else env
-    ok = tool_locations() | set(allow)
+    ok = tool_locations() | set(TOOL_VARS) | set(allow)
     return sorted(f"{k}={v}" for k, v in env.items() if k.startswith("LLRM_") and k not in ok)
 
 

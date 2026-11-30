@@ -3,11 +3,13 @@
 //! reads), and each join it tried, could not be read, so a copy left in the
 //! code had no stated cause.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn the_coalescer_prints_its_input_and_each_join_it_tries() {
@@ -15,8 +17,7 @@ fn the_coalescer_prints_its_input_and_each_join_it_tries() {
     let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let source = tmp.join(format!("coal-{}.c", std::process::id()));
     std::fs::write(&source, "int g(int); int f(int a, int b) { int c = g(a); return c + g(b) + a; }").unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let out = tools::cc("x86_64-linux")
         .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
         .env("LLRM_MIR_PRINT_PRECOAL", "f")
         .env("LLRM_COALESCE_LOG", "1")
