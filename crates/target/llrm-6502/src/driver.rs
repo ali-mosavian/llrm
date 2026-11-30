@@ -655,7 +655,7 @@ pub fn inline_pays(
     callers: usize,
 ) -> bool {
     added <= speed_growth_bound(callers)
-        && i128::from(saved) * 1000 >= i128::from(added) * i128::from(TRIAL_MILLICLOCKS_PER_BYTE)
+        && i128::from(saved) * 1000 >= i128::from(added) * i128::from(trial_milliclocks_per_byte())
 }
 
 /// The largest program, in instructions, whose refused copies are tried.
@@ -1204,10 +1204,6 @@ fn instructions(program: &Program) -> usize {
 /// fitted.
 const TRIAL_GROWTH_LIMIT: i64 = 16 * 1024;
 
-/// Clocks a byte at -O2 and -O3: the judge of those levels (clocks + 3 * bytes,
-/// oversight ruling 2026-11-24, user ruling 2026-11-25).
-pub const JUDGE_CLOCKS_PER_BYTE: u32 = 3;
-
 /// The rate at which the outliner gives up a place inside a loop: a byte it
 /// saves may cost this many clocks. -O1 and -Os price at the rate of every
 /// size-reducing choice of the target (`alloc::Tuning`); -O2 and -O3 at the
@@ -1217,16 +1213,18 @@ pub const JUDGE_CLOCKS_PER_BYTE: u32 = 3;
 pub fn outline_rate(level: Level) -> Option<u32> {
     match level {
         Level::O1 | Level::Os | Level::Oz => Some(level.tuning().clocks_per_byte),
-        Level::O2 | Level::O3 => Some(JUDGE_CLOCKS_PER_BYTE),
+        Level::O2 | Level::O3 => Some(crate::routines::judge_clocks_per_byte()),
         _ => None,
     }
 }
 
-/// Thousandths of a clock a byte at -O2 and -O3: the judge of those levels
-/// (clocks + 3 * bytes, user ruling 2026-11-25). DEVIATE 6502-UNROLL-RATE
-/// (owner x87, exit 2026-12-15): an infinite rate there refused every unroll
-/// that repays its bytes.
-const TRIAL_MILLICLOCKS_PER_BYTE: i64 = 3000;
+/// Thousandths of a clock a byte at -O2 and -O3: the judge's rate
+/// (`routines.toml` `[judge]`). DEVIATE 6502-UNROLL-RATE (owner x87, exit
+/// 2026-12-15): an infinite rate there refused every unroll that repays its
+/// bytes.
+fn trial_milliclocks_per_byte() -> i64 {
+    1000 * i64::from(crate::routines::judge_clocks_per_byte())
+}
 
 /// The most a priced trial may add for each function it unrolls in: the pin's
 /// full-unroll threshold (`UnrollThreshold`, 300 instructions at -O3) at two
@@ -1261,7 +1259,7 @@ pub fn trial_pays(
         Level::O1 => llrm_transforms::loopunrollpass::trial::keeps_at_o1(saved, added, 0),
         Level::O2 | Level::O3 => {
             added <= speed_growth_bound(functions)
-                && llrm_transforms::loopunrollpass::trial::keeps_at_o1(saved, added, TRIAL_MILLICLOCKS_PER_BYTE)
+                && llrm_transforms::loopunrollpass::trial::keeps_at_o1(saved, added, trial_milliclocks_per_byte())
         }
         _ => llrm_transforms::trial::chooses_at_size(added, Some(saved as f64)),
     }
