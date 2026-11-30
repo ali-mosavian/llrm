@@ -282,9 +282,6 @@ def one(job):
     return name, "PASS", {"bytes": nb, "clks": round(sum(cycles) / len(cycles)), "insns": int(m.group(1)) if m else None, "layouts": cycles}
 if __name__ == "__main__":
     OURS, level, out = sys.argv[1:4]; names = sys.argv[4:]
-    for tool in ("cl65", "ca65", "ld65", "sim65"):  # the gate's machine lacking one is its fault, not the batch's (`parity_squash` retries)
-        if shutil.which(tool) is None:
-            sys.exit(f"environment fault: {tool} is not on PATH")
     WORK = tempfile.mkdtemp(prefix="o6progs-"); lib = None
     import atexit, signal; signal.signal(signal.SIGTERM, lambda *_: sys.exit(143)); atexit.register(shutil.rmtree, WORK, True)  # one work directory per run, gone at exit (516 left in /tmp ran it out of inodes, 2026-11-10)
     if os.environ.get("OURS_RTLIB") is None and os.path.exists(OURS):

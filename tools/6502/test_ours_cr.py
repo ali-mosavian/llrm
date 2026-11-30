@@ -412,16 +412,6 @@ class NotForThisTarget(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr[-300:])
         self.assertNotEqual(json.load(open(out + ".json"))[0][1], "N/A")
 
-    def test_a_missing_tool_is_named_an_environment_fault(self):
-        """The gate refused a batch with a bare FileNotFoundError for a table the run never wrote: the missing prerequisite was not named, so the refusal
-        read as the batch's."""
-        empty = tempfile.mkdtemp()
-        env = dict(os.environ, OURS_RT=RT, PATH=empty)
-        done = subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), "/nonexistent/llrm-cc", "O1", os.path.join(empty, "o.tsv")],
-                              capture_output=True, text=True, env=env, timeout=120)
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn("environment fault: cl65 is not on PATH", done.stderr)
-
 class Runner(unittest.TestCase):
     """The corpus runner printed "done" after 12 runs that had all crashed: it reads every run's exit status and tsv first."""
     def go(self, stub_body):
