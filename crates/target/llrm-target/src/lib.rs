@@ -702,6 +702,14 @@ pub trait Target {
         false
     }
 
+    /// The entry copies a function's register parameters last first, as the
+    /// pin's selection does on x86-64 (161 of 176 QB-runtime entries with two
+    /// or more; checked against the pin's MIR). The m16 convention is ours: the
+    /// pin has no register parameters there to compare.
+    fn entry_copies_last_first(&self) -> bool {
+        false
+    }
+
     /// MachineCSE keeps a compare whose difference nothing reads apart from the
     /// same difference made in a later block, when that difference overwrites
     /// an operand still live (CSE-CMP): sharing them moves the subtract in
