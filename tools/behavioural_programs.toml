@@ -13,3 +13,17 @@ qbgfx = [
     "gfx_box_sweep",
     "gfx_getput1",
 ]
+
+# The same tests/run/c programs built for a host target and run as processes (tools/runsweep.py, O1 and O2), against the same `.out`: no DOS, seconds. A shared shift-count register is
+# allocator output on every x86 target, so a host run finds it without a screen. COMPILE-FAIL cells are listed by runsweep and are not red here (4 programs refuse on x86_64-linux at the green tip).
+native = ["x86_64-linux", "x86_32-linux"]
+
+# What `touches` reads: a branch diff or a merge range whose files match an include and no exclude runs the tier (the precheck refuses a red one; the runner and the sweep run it). One table, no
+# second list in code. Any backend or mid-end source (coalescer, allocator, scheduler, liveness, selector, peephole, frame, two-address pass) and a target's selection rules; not the DAG path
+# under selectiondag/ (the default compile does not use it), not tests. #4146 landed red with a tier that read "no merge touched the paths".
+[touches]
+include = [
+    '^(crates/backend/|crates/codegen/|crates/driver/llrm-driver/|crates/opt/).*\.rs$',
+    '^crates/target/[^/]+/src/isel/.*\.(rs|peep)$',
+]
+exclude = ['/selectiondag', '_tests', '/tests/']
