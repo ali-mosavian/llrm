@@ -237,3 +237,13 @@ def test_the_native_run_names_the_programs_that_are_c_and_asks_each_host_target(
     targets = [argv[argv.index("--target") + 1] for argv in calls]
     assert targets == b.native_targets() == ["x86_64-linux", "x86_32-linux"] and all(argv[argv.index("--only") + 1] == "call_keeps" for argv in calls)
     assert text.count("NATIVE-TARGET") == 2
+
+
+def test_the_build_command_names_no_home_directory_and_runs_cargo_directly_without_a_slot_tool(monkeypatch):
+    """The build slot was found at a fixed home-directory path in a tracked tool: LLRM_BUILDSLOT, then PATH, then cargo directly."""
+    monkeypatch.delenv("LLRM_BUILDSLOT", raising=False)
+    monkeypatch.setenv("PATH", "/nonexistent")
+    assert b.build_command() == ["nice", "-n", "10", "cargo", "build", "--release", "-q", "--bins"]
+    monkeypatch.setenv("LLRM_BUILDSLOT", "/opt/slot")
+    assert b.build_command()[3:5] == ["/opt/slot", "cargo"]
+    assert ".local/bin/buildslot" not in Path(b.__file__).read_text()

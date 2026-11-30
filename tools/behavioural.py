@@ -15,6 +15,7 @@ import os
 import tempfile
 import tomllib
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -143,10 +144,16 @@ def red_lines(suspects: list[tuple[str, str, bool]], programs: list[str]) -> lis
     return [f"BEHAVIOURAL RED: {who} {program}" for program in programs]
 
 
+def build_command() -> list[str]:
+    """The release build, behind the build slot when one is named (LLRM_BUILDSLOT) or on PATH; cargo directly otherwise."""
+    slot = os.environ.get("LLRM_BUILDSLOT") or shutil.which("buildslot")
+    return ["nice", "-n", "10", *([slot] if slot else []), "cargo", "build", "--release", "-q", "--bins"]
+
+
 def build_bins(worktree: Path, target: Path) -> Path | str:
     """The release binaries of `worktree` built into `target` (touched, the runners refuse a binary older than its sources), or the build's failure text."""
     env = {k: v for k, v in os.environ.items() if k != "RUSTFLAGS"} | {"CARGO_INCREMENTAL": "0", "CARGO_TARGET_DIR": str(target)}
-    built = subprocess.run(["nice", "-n", "10", str(Path.home() / ".local/bin/buildslot"), "cargo", "build", "--release", "-q", "--bins"], cwd=worktree, env=env, capture_output=True, text=True)
+    built = subprocess.run(build_command(), cwd=worktree, env=env, capture_output=True, text=True)
     if built.returncode:
         return f"FAIL  build: {built.stderr.strip()[-200:]}"
     binaries = target / "release"
