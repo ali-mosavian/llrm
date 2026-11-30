@@ -311,16 +311,19 @@ def test_a_missing_linked_image_fails_the_run_instead_of_reading_zero_bytes(tmp_
 def test_a_trial_cost_over_the_bar_prints_fail_in_the_table_header():
     """COMBINER-OS-TRIAL's bar (comp.c and the aggregate each <= +1.0% compile cost) was enforced by no tier: a synthetic +1.5% on comp.c must say FAIL in the header and in the cost line."""
     qb = under_test()
-    times = {'src/core/comp/comp.c': (101.5, 100.0), 'src/other.c': (100.0, 100.0)}
-    lines, failed = qb['trial_cost'](times)
-    assert failed and 'FAIL' in lines[0] and 'comp.c +1.5%' in lines[0], lines
+    times = {'src/core/comp/comp.c': ([101.5, 101.6, 101.4], [100.0, 100.1, 99.9]), 'src/other.c': ([100.0], [100.0])}
+    lines, failed = qb['trial_cost'](times, 4.0)
+    assert failed and 'FAIL' in lines[0] and 'comp.c +1.5%' in lines[0] and 'spread' in lines[0] and 'load 4' in lines[0], lines
     head = qb['report']([('a.c', {'ours': 1, 'ours_whole': 1, 'gcc': 1, 'gcc_whole': 1, 'clang': 1, 'clang_whole': 1})], note='trial cost FAIL')[0]
     assert head.endswith('trial cost FAIL'), head
 
 
-def test_a_trial_cost_inside_the_bar_passes_and_an_unmeasured_one_is_not_a_pass():
+def test_a_trial_cost_inside_the_bar_passes_only_unloaded_and_an_unmeasured_one_is_not_a_pass():
     qb = under_test()
-    lines, failed = qb['trial_cost']({'src/core/comp/comp.c': (100.5, 100.0), 'b.c': (100.0, 100.0)})
+    times = {'src/core/comp/comp.c': ([100.5, 100.4, 100.6], [100.0, 100.0, 100.0]), 'b.c': ([100.0], [100.0])}
+    lines, failed = qb['trial_cost'](times, 4.0)
     assert not failed and 'PASS' in lines[0], lines
+    lines, failed = qb['trial_cost'](times, 45.0)
+    assert not failed and 'PASS' not in lines[0] and 'NO VERDICT (load 45 > 30)' in lines[0], "a single loaded run is no pass"
     lines, failed = qb['trial_cost'](None)
     assert 'not measured' in lines[0] and 'PASS' not in lines[0], "a dist whose llc has no switch ran both sides the same: a vacuous pass"

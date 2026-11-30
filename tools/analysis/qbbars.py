@@ -102,17 +102,23 @@ def report(res,note=''):
     return lines
 TRIAL_BAR=1.0  # COMBINER-OS-TRIAL: the trial's compile cost, comp.c and the aggregate each, in percent over the same build with LLRM_NO_COMBINER_TRIAL
 TRIAL_SWITCH='LLRM_NO_COMBINER_TRIAL'
-def trial_cost(times):
-    """(lines, failed) for {source: (cpu seconds with the trial, without)}: comp.c and the aggregate against TRIAL_BAR. None: the dist's llc has no switch, so both sides would be one build, and a pass read off it would be vacuous."""
+TRIAL_LOAD=30  # CPU time of a compile moves with the host's load above this: no PASS from a loaded run
+TRIAL_REPS=3  # comp.c is timed this often per side (the spread is printed); every other module once
+def median(xs): xs=sorted(xs); return xs[len(xs)//2]
+def trial_cost(times,load=0.0):
+    """(lines, failed) for {source: ([cpu s with the trial per rep], [cpu s without])}: comp.c and the aggregate against TRIAL_BAR, the load and comp.c's spread beside them. None: the dist's llc has no switch, so both
+    sides would be one build, and a pass read off it would be vacuous. Over the bar is FAIL; under it is PASS only at a load of TRIAL_LOAD or less, else no verdict."""
     if times is None: return [f'combiner trial cost: not measured (the dist\'s llc has no {TRIAL_SWITCH}); no bar checked'],False
     pct=lambda a,b: (a/b-1)*100 if b else 0.0
     comp=[v for k,v in times.items() if k.endswith('comp/comp.c')]
-    c=pct(*comp[0]) if comp else None
-    agg=pct(sum(a for a,_ in times.values()),sum(b for _,b in times.values()))
+    c=pct(median(comp[0][0]),median(comp[0][1])) if comp else None
+    spread=max((max(xs)-min(xs))/median(xs)*100 for xs in comp[0] if median(xs)) if comp else 0.0
+    agg=pct(sum(median(a) for a,_ in times.values()),sum(median(b) for _,b in times.values()))
     failed=agg>TRIAL_BAR or (c is not None and c>TRIAL_BAR)
-    return [f'combiner trial cost {"FAIL" if failed else "PASS"} (bar +{TRIAL_BAR:.1f}%): '+(f'comp.c {c:+.1f}%, ' if c is not None else 'comp.c not in the module set, ')+f'aggregate {agg:+.1f}%, with/without {TRIAL_SWITCH}'],failed
+    verdict='FAIL' if failed else ('PASS' if load<=TRIAL_LOAD else f'NO VERDICT (load {load:.0f} > {TRIAL_LOAD})')
+    return [f'combiner trial cost {verdict} (bar +{TRIAL_BAR:.1f}%): '+(f'comp.c {c:+.1f}% (spread {spread:.1f}% over {len(comp[0][0])} reps), ' if c is not None else 'comp.c not in the module set, ')+f'aggregate {agg:+.1f}%, with/without {TRIAL_SWITCH}, load {load:.0f}'],failed
 def trial_times(mods):
-    """{source: (cpu s with the trial, cpu s without)} of the ours compile of each module, run one at a time (CPU time of the child: load does not move it); None when the dist's llc does not know TRIAL_SWITCH."""
+    """{source: ([cpu s with the trial per rep], [without])} of the ours compile of each module, run one at a time (CPU time of the child); None when the dist's llc does not know TRIAL_SWITCH."""
     import resource
     llc=f"{D}/{R['llc']}" if R['llc'] else None
     if llc and TRIAL_SWITCH.encode() not in open(llc,'rb').read(): return None
@@ -124,7 +130,11 @@ def trial_times(mods):
             before=resource.getrusage(resource.RUSAGE_CHILDREN); subprocess.run([f'{D}/llrm-cc',*own,*CF,'-c',f,'-o',f'{t}/o.o'],cwd=T,env=env,capture_output=True); after=resource.getrusage(resource.RUSAGE_CHILDREN)
         finally: shutil.rmtree(t,ignore_errors=True)
         return after.ru_utime+after.ru_stime-before.ru_utime-before.ru_stime
-    return {f:(cpu(f,own,False),cpu(f,own,True)) for f,own in mods}
+    out={}
+    for f,own in mods:
+        reps=TRIAL_REPS if f.endswith('comp/comp.c') else 1
+        out[f]=([cpu(f,own,False) for _ in range(reps)],[cpu(f,own,True) for _ in range(reps)])
+    return out
 def exit_code(res):
     """1 unless at least one module was measured and every module has every column: a refused module or an empty run (m68k read 0/126 with rc 0) is a failure, not a smaller table."""
     return 0 if res and all(all(v is not None for v in o.values()) for _,o in res) else 1
@@ -171,7 +181,7 @@ if __name__=='__main__':
     qbrow.require_hosted(f'{D}/llrm-cc',tgt,{'LLRM_LLC':f"{D}/{R['llc']}"} if R['llc'] else {})
     if not mods: sys.exit('qbbars: `make -n -B` named no compile in '+T)
     with ThreadPoolExecutor(6) as ex: res=list(ex.map(one,mods))
-    cost,cost_failed=trial_cost(trial_times(mods)) if os.environ.get('QB_TRIAL_COST') else ([],False)
+    cost,cost_failed=trial_cost(trial_times(mods),os.getloadavg()[0]) if os.environ.get('QB_TRIAL_COST') else ([],False)
     print('\n'.join(report(res,'trial cost FAIL' if cost_failed else '')+cost))
     rc=exit_code(res) or int(cost_failed)
     linked=None
