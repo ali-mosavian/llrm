@@ -5,8 +5,9 @@ __attribute__((noinline)) long run(long a, long b, long c)
 {
     long m[8] __attribute__((aligned(16)));
     long x = twice(a), y = twice(b), z = twice(c);
-    for (int j = 0; j < 8; ++j) m[j] = j * x;
-    for (int j = 0; j < 8; ++j) report(m[j]);
+    long len = z + 2; /* 8, but not known: the loops stay loops, the array stays in memory */
+    for (int j = 0; j < len; ++j) m[j] = j * x;
+    for (int j = 0; j < len; ++j) report(m[j]);
     return x + y + z;
 }
 int main(void)
