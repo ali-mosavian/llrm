@@ -324,6 +324,9 @@ fn jump_table_range(
 /// idx,-low` (3), `cmp idx,n` (3), `ja` (4), `jmp [idx*4+table]` (7); a
 /// compare on a value is `cmp r,imm` (3 with an 8-bit immediate, else 5) and
 /// the jump (4); on a range an `add` (3) comes before them.
+/// Fitted, not derived: the jump's 4 (the mean) was chosen on the 22 QB m32
+/// modules whose tables flip, after a first model with 5/8/15 B per compare
+/// overshot (whole -103 B, 12 modules larger). The other parts are encodings.
 const TABLE_DISPATCH_BYTES: u64 = 3 + 3 + JCC_BYTES + 7;
 const JCC_BYTES: u64 = 4;
 

@@ -603,8 +603,10 @@ pub struct Tuning {
     /// jump table is built only where its bytes (slots and dispatch) are no
     /// more than the compares of the clusters it replaces. A percentage of the
     /// compares (GCC's `jump-table-max-growth-ratio-for-size`,
-    /// SWITCH-SIZE-RATIO) cost QB m32 -Os +67 B and was dropped 2026-11-30.
-    /// false: the pin's density alone.
+    /// SWITCH-SIZE-RATIO) is dropped: on QB m32 -Os it measured +67 B `.text`
+    /// and -1 B whole, against -513 B whole for this. Exit 2026-12-21: the
+    /// pin's density rule is measured again, QB m32 -Os whole; it goes when
+    /// that is no larger. false: the pin's density alone.
     pub jump_table_by_bytes: bool,
     /// Two compares joined by `and`/`or` stay two branches at every level, as
     /// the pin does at optsize; false: the pin's cost rule decides.
