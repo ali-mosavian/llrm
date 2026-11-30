@@ -1720,8 +1720,13 @@ pub fn constrain_allocas(program: &mut Program) -> Result<(), String> {
 /// A defined global stating less than its type's emitted alignment
 /// (`Machine::emitted_global_alignments`) states that alignment, as the pin's
 /// `getGVAlignment` emits it (max(stated, ABI) under its backend's datalayout,
-/// AsmPrinter.cpp#L382). A global in a section keeps its own.
-pub fn raise_globals_to_emitted_alignment(program: &mut Program) -> Result<(), String> {
+/// AsmPrinter.cpp#L382). A global in a section keeps its own. `if_free`
+/// (-Os): the raise is kept only where its padding is free
+/// (`GlobalVariable::align_if_free`).
+pub fn raise_globals_to_emitted_alignment(
+    program: &mut Program,
+    if_free: bool,
+) -> Result<(), String> {
     let Some(specs) = program.target.emitted_global_alignments() else { return Ok(()) };
     for module in &mut program.modules {
         let Some(own) = module.datalayout.as_deref() else { continue };
@@ -1733,7 +1738,8 @@ pub fn raise_globals_to_emitted_alignment(program: &mut Program) -> Result<(), S
             let (Some(stated), Some(_)) = (variable.align, variable.initializer) else { continue };
             let floor = emitted.align(&context.types, variable.ty);
             if !in_section && floor > stated {
-                variable.align = Some(floor);
+                let kept = if if_free { &mut variable.align_if_free } else { &mut variable.align };
+                *kept = Some(kept.map_or(floor, |raised| raised.max(floor)));
             }
         }
     }
@@ -1747,10 +1753,8 @@ pub fn recorded(
 ) -> Result<Vec<Stage>, String> {
     refuse_vectors(program)?;
     constrain_allocas(program)?;
-    // Above -Os only: at -Os bytes decide, and the ABI alignment packs tighter.
-    if !applied.options.prefers_size() {
-        raise_globals_to_emitted_alignment(program)?;
-    }
+    // At -Os bytes decide: the raise stays only where its padding is free.
+    raise_globals_to_emitted_alignment(program, applied.options.prefers_size())?;
     timed();
     let mut manager = PassManager::default();
     manager.verify_each = llrm_support::debug::verifying();

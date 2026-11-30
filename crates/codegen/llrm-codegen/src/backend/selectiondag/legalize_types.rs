@@ -3476,10 +3476,9 @@ impl<'a> TypeLegalizer<'a> {
         let (lhs, rhs) = (self.dag.operand(value, 0), self.dag.operand(value, 1));
         let ((dividend_lo, dividend_hi), (divisor_lo, divisor_hi)) =
             (self.expanded_integer(lhs), self.expanded_integer(rhs));
-        // DEVIATE DIV64-LIBCALL (owner x86-m32, exit 2026-11-20): where the
-        // platform's runtime lists the routine (libgcc's `__divdi3` family:
-        // the driver names it for hosted objects), the pin's call, not the
-        // inline routine; its bytes are the library's.
+        // Where the platform's runtime lists the routine (libgcc's `__divdi3`
+        // family: the driver names it for hosted objects), the pin's call, not
+        // the inline routine; its bytes are the library's.
         if let Some(name) = self.tli.libcall_name(op, vt).filter(|name| self.tli.libcall_convention(name).is_some()) {
             let env = super::libcall::CallEnv {
                 arch,
@@ -3499,11 +3498,13 @@ impl<'a> TypeLegalizer<'a> {
             }
         }
         let wide = self.dag.constant(divisor_hi) != Some(0);
-        // DEVIATE DIVREM-HELPER (owner m32, exit 2026-11-27; the pin's
+        // DEVIATE DIVREM-HELPER (owner x86-m32, exit 2026-12-21; the pin's
         // `useDivRem` for a target whose routine makes both, e.g. ARM's
         // `__aeabi_uldivmod`; the pin's x86 has none for i64): the quotient and
         // the remainder of the same operands are one call of the routine, which
-        // returns both.
+        // returns both. Measured 2026-11-30 on m32 DOS, 5 programs, 18 cells:
+        // ours is -30..-137 B and -22..-50% clocks against two calls, no cell
+        // worse.
         let sibling = match op {
             ISD::UDiv => ISD::URem,
             ISD::URem => ISD::UDiv,
@@ -3518,11 +3519,7 @@ impl<'a> TypeLegalizer<'a> {
         };
         // A dword divisor's size form always does two `div`s: -Os only, -O1
         // keeps the clocks.
-        // DEVIATE DIV-HOT (owner x86-m32, exit 2026-11-24): in a block that
-        // runs more than once a call the speed routine, whose bytes the
-        // module pays once.
-        let hot = self.tli.fast_divide_in_loops() && self.dag.config().block_frequency > 1.0;
-        let small = (self.tli.small_divide() && (wide || self.tli.size_only()) && !hot)
+        let small = (self.tli.small_divide() && (wide || self.tli.size_only()))
             .then(|| arch.divide_routine_small(signed, wide, used).ok())
             .flatten();
         let Some(routine) = small.or_else(|| arch.divide_routine_used(signed, wide, used).ok()) else {
@@ -4116,8 +4113,11 @@ impl<'a> TypeLegalizer<'a> {
                 CondCode::SetULe => (CondCode::SetUGe, true),
                 other => (other, false),
             };
-            // DEVIATE CC1 (owner greedy-subreg, exit 2026-11-27): against a
-            // constant, `x > c` is `x >= c + 1` and `x <= c` is `x < c + 1`,
+            // DEVIATE CC1 (owner x86-m16, exit 2026-12-21; measured 2026-11-30:
+            // dropping it costs +22 B in 3 of 230 m16 -Os cells,
+            // jpeg_single +16, switch_i64 +4, wrapv_overflow_check
+            // +2, and wins none): against a constant, `x > c` is `x
+            // >= c + 1` and `x <= c` is `x < c + 1`,
             // so the operands stay in place and the constant an immediate
             // (`cmp lo, c.lo; sbb hi, c.hi`); the pin swaps them and
             // materializes the constant in registers. The pin's own form is the

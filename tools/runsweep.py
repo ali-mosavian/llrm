@@ -22,6 +22,7 @@ import argparse
 import collections
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -114,6 +115,12 @@ def classify(produced: bytes, expected: bytes) -> str:
 
 
 def cell(program: Path, level: str, target: str, dist: Path, shim: Path, posix: Path | None) -> tuple[str, str, str]:
+    """One cell, in a directory of its own that is removed whatever the outcome (a sweep left runsweep-* directories behind: /tmp ran out of inodes and stalled the runner)."""
+    with tempfile.TemporaryDirectory(prefix="runsweep-") as work:
+        return _cell(program, level, target, dist, shim, posix, Path(work))
+
+
+def _cell(program: Path, level: str, target: str, dist: Path, shim: Path, posix: Path | None, work: Path) -> tuple[str, str, str]:
     source = program.read_text()
     if not corpus_targets.applies(target, source):
         return program.name, level, "NA"
@@ -123,7 +130,6 @@ def cell(program: Path, level: str, target: str, dist: Path, shim: Path, posix: 
     runner = RUNNERS[target]
     family = target.split("-")[0]
     links = (header(source, "link") or "").split()
-    work = Path(tempfile.mkdtemp(prefix="runsweep-"))
     env = dict(os.environ, LLRM_CC_TARGET=target, LLRM_LLC=str(next(dist.glob("llrm-llc"))))
     objects = []
     for at, one in enumerate([program, *(program.parent / name for name in links)]):
@@ -171,10 +177,11 @@ def host_objects(target: str) -> tuple[Path, Path | None]:
 def empty_count(target: str, shim: Path) -> int | None:
     """Instructions of a `main` that returns 0, linked as the programs are: the runtime's start-up, which every count includes."""
     runner = RUNNERS[target]
-    work = Path(tempfile.mkdtemp(prefix="runsweep-empty-"))
-    (work / "e.c").write_text("int main(void) { return 0; }\n")
-    built = subprocess.run([*runner.driver, str(work / "e.c"), str(shim), "-o", str(work / "x"), "-lm"], capture_output=True)
-    return None if built.returncode else count(runner.launcher, work / "x", work, b"")
+    with tempfile.TemporaryDirectory(prefix="runsweep-empty-") as tmp:
+        work = Path(tmp)
+        (work / "e.c").write_text("int main(void) { return 0; }\n")
+        built = subprocess.run([*runner.driver, str(work / "e.c"), str(shim), "-o", str(work / "x"), "-lm"], capture_output=True)
+        return None if built.returncode else count(runner.launcher, work / "x", work, b"")
 
 
 def sweep(dist: Path, target: str, levels: list[str], jobs: int, only: set[str]) -> list[tuple[str, str, str]]:
@@ -182,8 +189,11 @@ def sweep(dist: Path, target: str, levels: list[str], jobs: int, only: set[str])
         raise SystemExit(f"runsweep: no runner for {target}; have {sorted(RUNNERS)}")
     shim, posix = host_objects(target)
     programs = [p for p in sorted(CORPUS.glob("*.c")) if not only or p.stem in only]
-    with ThreadPoolExecutor(jobs) as pool:
-        return list(pool.map(lambda job: cell(*job, target, dist, shim, posix), [(p, level) for p in programs for level in levels]))
+    try:
+        with ThreadPoolExecutor(jobs) as pool:
+            return list(pool.map(lambda job: cell(*job, target, dist, shim, posix), [(p, level) for p in programs for level in levels]))
+    finally:
+        shutil.rmtree(shim.parent, ignore_errors=True)  # the host objects of this sweep
 
 
 def report(results: list[tuple[str, str, str]]) -> int:
@@ -210,7 +220,11 @@ def main(argv: list[str]) -> int:
     only = {name for name in args.only.split(",") if name}
     status = report(sweep(args.dist, args.target, [f"-{level.lstrip('-')}" for level in args.levels.split(",")], args.jobs, only))
     if args.clocks is not None:
-        empty = empty_count(args.target, host_objects(args.target)[0]) or 0
+        shim = host_objects(args.target)[0]
+        try:
+            empty = empty_count(args.target, shim) or 0
+        finally:
+            shutil.rmtree(shim.parent, ignore_errors=True)
         args.clocks.write_text(json.dumps({"empty": empty, "n": {k: max(v - empty, 0) for k, v in sorted(CLOCKS.items())}}, indent=0))
         print(f"{len(CLOCKS)} cells counted, empty main {empty}")
     return status
