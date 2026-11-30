@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/combiner.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/combiner.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:6e924e056016de9804353f05811520e5815b0bf2da5564683c33b20c78dc8f14 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:50858c233f824a2ae21769f3eb9aea1e393f0d2b6c0ed7f7e661e7f51a62997e -->
 
 # combiner
 
@@ -50,9 +50,9 @@ not X86's.
 At -Os a pattern is taken only where it inserts fewer instructions than it
 deletes, for every pattern on every target: none shrinks, so none is made.
 The pin falls back to the critical path there, which grew x86_64 -Os code
-(div8_os +7 B) through the allocator's luck with the new order. A module with
-a chain so left is assembled again with the rule lifted and the smaller kept
-(COMBINER-OS-TRIAL, `driver::trial`).
+(div8_os +7 B) through the allocator's luck with the new order. A module
+with a chain so left is assembled again with the rule lifted and the smaller
+kept (COMBINER-OS-TRIAL, `driver::trial`).
 
 DEVIATE MC1 (owner w3, exit 2026-12-12): the trace is the
 block alone. `MachineTraceMetrics`
