@@ -3,11 +3,13 @@
 //! mode, `tree-vect-generic.cc`). Ours xor'ed one element a trip: x_bigadd -O3
 //! 336,072 clk against gcc's 286,005.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
 use std::path::Path;
-use std::process::Command;
 
 const SOURCE: &str = "unsigned short a[64], c[65];\n\
     void xr(long r) { long i; for (i = 0; i < 64; ++i) a[i] = (unsigned short)(c[i] ^ r); }\n";
@@ -18,12 +20,8 @@ fn xr(level: &str) -> Vec<String> {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("c.c"), SOURCE).unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+    let run = tools::cc("x86_32-linux")
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-m32", "-march=i486", level, "--isel=dag", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))
@@ -72,12 +70,8 @@ fn test_m32_a_reduction_loop_stays_scalar_and_compiles() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("c.c"), source).unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+    let run = tools::cc("x86_32-linux")
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-m32", "-march=i486", "-O2", "--isel=dag", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))
@@ -98,12 +92,8 @@ fn test_m32_a_lane_read_of_an_already_lowered_splat_compiles() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("c.c"), source).unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+    let run = tools::cc("x86_32-linux")
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-m32", "-march=i486", "-O2", "-fno-builtin", "--isel=dag", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))

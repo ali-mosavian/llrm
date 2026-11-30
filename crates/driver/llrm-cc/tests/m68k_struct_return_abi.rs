@@ -4,6 +4,9 @@
 //! called by value went to a callee that read a hidden pointer. Needs
 //! `LLRM_CLANG_M68K`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
@@ -13,8 +16,7 @@ const DESCRIPTION: &str = include_str!("../../../target/llrm-m68k/src/machines/c
 
 #[test]
 fn clang_returns_through_a_buffer_the_structs_calling_toml_leaves_out_of_registers() {
-    let clang = std::env::var("LLRM_CLANG_M68K")
-        .expect("LLRM_CLANG_M68K names the patched clang (toolchain/clangbuild.sh m68k)");
+    let Some(clang) = tools::require("LLRM_CLANG_M68K") else { return };
     let calling = Calling::parse(DESCRIPTION).expect("calling.toml parses");
     let in_registers = &calling
         .named("c")

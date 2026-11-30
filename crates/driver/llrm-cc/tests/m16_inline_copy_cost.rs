@@ -5,11 +5,13 @@
 //! caller is smaller. Needs the pinned clang (`LLRM_PIN_CLANG`) and the Open
 //! Watcom headers.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
 use std::path::Path;
-use std::process::Command;
 
 fn assembly() -> Option<String> {
     assembly_of("x86_16-dos", "m16_inline_copy_cost.c", &["-march=i386"])
@@ -20,8 +22,7 @@ fn assembly_of(
     source: &str,
     extra: &[&str],
 ) -> Option<String> {
-    if std::env::var_os("LLRM_PIN_CLANG").is_none() || !llrm_cc::ow_present() {
-        eprintln!("skipped: LLRM_PIN_CLANG is not set or the Open Watcom tree is missing (tools/ow-fetch.sh)");
+    if !tools::needs(target) {
         return None;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -32,12 +33,8 @@ fn assembly_of(
     ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", target)
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+    let run = tools::cc(target)
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-Os", "-w", "-S"])
         .args(extra)
         .arg("-o")

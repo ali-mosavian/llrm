@@ -4,11 +4,13 @@
 //! a libc that reads 8). Needs the fork's clang (`LLRM_CLANG_M16`) and the Open
 //! Watcom headers (`{ow}`, tools/ow-fetch.sh).
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
 use std::path::Path;
-use std::process::Command;
 
 fn listing(
     name: &str,
@@ -20,8 +22,7 @@ fn listing(
     let (c, s) = (dir.join("a.c"), dir.join("a.s"));
     std::fs::write(&c, source).unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", target)
+    let run = tools::cc(target)
         .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-O2", "-S", "-o"])
         .arg(&s)
@@ -34,11 +35,7 @@ fn listing(
 }
 
 fn configured() -> bool {
-    let set = std::env::var_os("LLRM_CLANG_M16").is_some() && llrm_cc::ow_present();
-    if !set {
-        eprintln!("skipped: LLRM_CLANG_M16 is not set or the Open Watcom tree is missing (tools/ow-fetch.sh)");
-    }
-    set
+    tools::needs("x86_32-wat") && tools::needs("x86_16-wat")
 }
 
 #[test]

@@ -45,3 +45,9 @@ def test_a_pipeline_switch_outside_the_three_families_is_refused_and_a_tool_loca
         envguard.require_clean("abmeasure", {"LLRM_WASM_BACKEND_ONLY": "1"})
     envguard.require_clean("abmeasure", {"LLRM_CLANG_M16": "/m", "LLRM_PIN_CLANG": "/c"})
 
+
+
+def test_a_tool_variable_of_the_runner_env_is_not_a_pipeline_switch():
+    """runner.env carries LLRM_ARM64_CLANG; envguard.stray flagged it and the tool-tests stage refused #11012 ("changes the pipeline")."""
+    assert envguard.stray({"LLRM_ARM64_CLANG": "/x", "LLRM_BORLAND_INC": "/y"}) == []
+    assert envguard.stray({"LLRM_ARM64_CLANG": "/x", "LLRM_WASM_BACKEND_ONLY": "1"}) == ["LLRM_WASM_BACKEND_ONLY=1"]

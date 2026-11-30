@@ -3,11 +3,13 @@
 //! `tryEnforceAlignment` does. Needs the pinned clang (`LLRM_PIN_CLANG`) and
 //! the Open Watcom headers (`{ow}`, tools/ow-fetch.sh).
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
 use std::path::Path;
-use std::process::Command;
 
 fn has(
     code: &[u8],
@@ -23,8 +25,7 @@ fn has(
 /// test was pinned to the unbounded raise and failed from #8570 on.
 #[test]
 fn a_packed_local_is_not_raised_past_the_stack_alignment() {
-    if std::env::var_os("LLRM_PIN_CLANG").is_none() || !llrm_cc::ow_present() {
-        eprintln!("skipped: LLRM_PIN_CLANG is not set or the Open Watcom tree is missing (tools/ow-fetch.sh)");
+    if !tools::needs("x86_16-wat") {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -45,12 +46,8 @@ fn a_packed_local_is_not_raised_past_the_stack_alignment() {
          }\n",
     )
     .unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_16-wat")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+    let run = tools::cc("x86_16-wat")
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-Os", "-w", "-c", "-march=i386", "-o"])
         .arg(dir.join("d.o"))
         .arg(dir.join("d.c"))
