@@ -13,3 +13,7 @@ qbgfx = [
     "gfx_box_sweep",
     "gfx_getput1",
 ]
+
+# The same tests/run/c programs built for a host target and run as processes (tools/runsweep.py, O1 and O2), against the same `.out`: no DOS, seconds. A shared shift-count register is
+# allocator output on every x86 target, so a host run finds it without a screen. COMPILE-FAIL cells are listed by runsweep and are not red here (4 programs refuse on x86_64-linux at the green tip).
+native = ["x86_64-linux", "x86_32-linux"]

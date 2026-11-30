@@ -87,6 +87,24 @@ def qbgfx_set() -> list[str]:
 
 QBRT_HEADER = "== qbrt programs =="
 QBGFX_HEADER = "== qbgfx probes =="
+NATIVE_HEADER = "== native programs =="
+
+
+def native_targets() -> list[str]:
+    """The host targets of tools/behavioural_programs.toml: the same C programs, built for them and run as processes (tools/runsweep.py), against the same `.out`."""
+    return list(table()["native"])
+
+
+def run_native(cwd: Path, env: dict) -> str:
+    """runsweep's report per native target, each under a `NATIVE-TARGET <t>` line. A sweep that fails with no WRONG or TIMEOUT cell (a crash, no runner) is `FAILED-NATIVE <t>`."""
+    dist = env.get("LLRM_BIN", "")
+    only = ",".join(name for name in PROGRAMS if (cwd / "tests/run/c" / f"{name}.c").exists())
+    out = []
+    for target in native_targets():
+        done = subprocess.run([sys.executable, "tools/runsweep.py", "--dist", dist, "--target", target, "--levels", "O1,O2", "--jobs", "4", "--only", only], cwd=cwd, env=env, capture_output=True, text=True, errors="replace", timeout=1800)
+        named = re.search(r"^(WRONG|TIMEOUT)\s", done.stdout, re.M)
+        out.append(f"NATIVE-TARGET {target}\n{done.stdout}{done.stderr}" + ("" if done.returncode == 0 or named else f"FAILED-NATIVE {target}\n"))
+    return "\n".join(out)
 
 
 def run_all(cwd: Path, env: dict) -> str:
@@ -100,12 +118,22 @@ def run_all(cwd: Path, env: dict) -> str:
     passed = re.search(r"(\d+) passed", gfx.stdout)
     # A skipped or missing case is not a pass: the first control read `ok` with all of them skipped (they need -m slow_dos).
     gfx_unnamed = "" if gfx.returncode == 0 and passed and int(passed[1]) == len(nodes) else ("" if re.search(r"^FAILED .*test_graphics_probe", gfx.stdout, re.M) else f"FAILED qbgfx run failed: {passed[1] if passed else 0} of {len(nodes)} probes passed, no probe named\n")
-    return done.stdout + done.stderr + f"\n{QBRT_HEADER}\n" + qbrt.stdout + qbrt.stderr + unnamed + f"\n{QBGFX_HEADER}\n" + gfx.stdout + gfx.stderr + gfx_unnamed
+    return done.stdout + done.stderr + f"\n{QBRT_HEADER}\n" + qbrt.stdout + qbrt.stderr + unnamed + f"\n{QBGFX_HEADER}\n" + gfx.stdout + gfx.stderr + gfx_unnamed + f"\n{NATIVE_HEADER}\n" + run_native(cwd, env)
 
 
 def red_programs(output: str) -> list[str]:
     """The programs `run_tests.py` printed a FAIL for (`FAIL  c/NAME.c [...]: ...`) and the qbrt ones that did not pass (`NOTPASS NAME target ...`, `COMPILE-FAIL NAME ...`)."""
     red = {m.group(1) for m in re.finditer(r"^FAIL\s+\S*?/?([\w.]+?)\.(?:c|bas|nib)\b", output, re.M)}
+    native = output.partition(NATIVE_HEADER)
+    target = None
+    for line in native[2].splitlines():
+        if line.startswith("NATIVE-TARGET "):
+            target = line.split()[1]
+        elif found := re.match(r"^(?:WRONG|TIMEOUT)\s+-O\w+\s+(\w+)\.c", line):
+            red.add(f"{found[1]}@{target}")
+        elif line.startswith("FAILED-NATIVE "):
+            red.add(f"native@{line.split()[1]}")
+    output = native[0]
     qb = output.partition(QBRT_HEADER)[2]
     red |= {m.group(1) for m in re.finditer(r"^(?:NOTPASS|COMPILE-FAIL)\s+(\S+)", qb.partition(QBGFX_HEADER)[0], re.M)}
     red |= {m.group(1) for m in re.finditer(r"^FAILED \S*test_qbgfx\.py::test_graphics_probe_has_no_pixel_different_from_bcom45\[(\w+)\]", qb.partition(QBGFX_HEADER)[2], re.M)}
