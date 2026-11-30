@@ -1275,9 +1275,13 @@ def scanners_for(files: list[str]) -> tuple[str, ...]:
     return ALWAYS_SCANNERS
 
 
-# Tests that launch DOSBox bench programs for minutes each (29 min for one pytest id): the CI gate runs them, a landing batch does not (its cap is TOOLTEST_CAP, 1800 s).
+# Tests that measure, not check: DOSBox bench programs for minutes each (29 min for one pytest id), and a compile cost that needs a QB tree, the pin's bin and a dist (perf counters
+# flake at load 40). The CI gate and the measurement tier run them with that environment; a landing batch does not (its cap is TOOLTEST_CAP, 1800 s).
 # Ids are relative to tools/, pytest's rootdir.
-GATE_ONLY_TESTS = ("dosbatch/test_qb32.py::test_bench_program_prints_what_it_should_on_both_targets",)
+GATE_ONLY_TESTS = (
+    "dosbatch/test_qb32.py::test_bench_program_prints_what_it_should_on_both_targets",
+    "analysis/test_combiner_trial_cost.py::test_the_trial_costs_at_most_one_percent_of_the_largest_qb_module_at_os",
+)
 
 
 def tool_tests_for(files: list[str], root: Path = ROOT) -> list[str]:
