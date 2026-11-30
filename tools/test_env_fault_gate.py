@@ -40,3 +40,36 @@ def test_a_code_failure_beside_a_fault_is_still_the_batchs(monkeypatch):
     monkeypatch.setitem(parity_smoke.CAUSES, "integration llrm-cc::b", "the even step falls through")
     line = ps.refused_tests_line(["integration llrm-cc::a", "integration llrm-cc::b"], {})
     assert "the batch fails integration llrm-cc::b" in line and "integration llrm-cc::a" not in line.split("the batch fails")[1]
+
+
+def test_an_environment_fault_is_no_failed_unit_and_names_no_pr(monkeypatch):
+    """A fault-only batch counted its fault test in `failed_units` and blamed it on the batch's PRs: the false blame behind the llrm-cc refusals."""
+    monkeypatch.setitem(parity_smoke.CAUSES, "unit llrm-cc::wasm_store_run_lsr", FAULT)
+    monkeypatch.setitem(parity_smoke.CAUSES, "unit llrm-cc::models", "assertion failed")
+    assert ps.batch_failures(["unit llrm-cc::wasm_store_run_lsr"]) == []
+    assert ps.batch_failures(["unit llrm-cc::wasm_store_run_lsr", "unit llrm-cc::models"]) == ["unit llrm-cc::models"]
+
+
+def test_a_batch_whose_only_failure_is_a_fault_blames_no_pr_and_asks_for_a_retry(monkeypatch, capsys):
+    """The runner's decision for a failed test stage, driven as the batch drives it: the fault leaves `failed_units` empty (so no PR is offending), the blame is asked about nothing, RETRY is printed."""
+    monkeypatch.setitem(parity_smoke.CAUSES, "unit llrm-cc::wasm_store_run_lsr", FAULT)
+    units, blamed = set(), []
+    assert ps.refuse_failed_tests(["unit llrm-cc::wasm_store_run_lsr"], lambda: {}, units, blamed.extend) is False
+    out = capsys.readouterr().out
+    assert units == set() and blamed == []
+    assert "a gate fault, not the batch's" in out and ps.RETRY in out and "the batch fails" not in out
+
+
+def test_a_code_failure_beside_a_fault_still_blames_and_never_retries(monkeypatch, capsys):
+    monkeypatch.setitem(parity_smoke.CAUSES, "unit llrm-cc::a", FAULT)
+    monkeypatch.setitem(parity_smoke.CAUSES, "unit llrm-cc::b", "assertion failed")
+    units, blamed = set(), []
+    ps.refuse_failed_tests(["unit llrm-cc::a", "unit llrm-cc::b"], lambda: {}, units, blamed.extend)
+    assert units == {"unit llrm-cc::b"} and blamed == ["unit llrm-cc::b"] and ps.RETRY not in capsys.readouterr().out
+
+
+def test_every_test_stage_of_the_batch_refuses_through_the_one_function():
+    """merge_batch needs gh, git and cargo and cannot run in a unit test; its four test stages must not count failures themselves."""
+    source = Path(ps.__file__).read_text()
+    batch = source[source.index("def merge_batch("):]
+    assert batch.count("return refuse_tests(new)") == 4 and "failed_units.update(new)" not in batch

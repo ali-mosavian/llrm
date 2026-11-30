@@ -292,3 +292,7 @@ def test_a_backend_diff_whose_tier_is_green_passes(tmp_path):
 def test_a_release_build_that_fails_refuses_rather_than_passing_unchecked(tmp_path):
     why = pc.behavioural_failures(tmp_path, BACKEND_DIFF, build=lambda root, target: "FAIL  build: boom")
     assert why and "release build failed" in why[0]
+def test_the_title_message_names_the_vouch_limit_and_the_runner_max_not_a_suffix():
+    """The first wording blamed the squash's ' (#NNNNN)'; the runner checks len(title) against 72 and warns from 60."""
+    (said,) = pc.title_failures("fix(x): " + "y" * 58)
+    assert "vouch limit is 65" in said and "past 72" in said and "from 60" in said and "#NNNNN" not in said

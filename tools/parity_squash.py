@@ -50,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clangtree  # noqa: E402
 from stages import PREFIX, stage, summary as stage_summary  # noqa: E402
 import pidfile  # noqa: E402
+import rows_resurrected  # noqa: E402
 
 
 MERGE_DRIVER = "python3 tools/merge_tests_append.py %O %A %B"  # .gitattributes names it for the tests files; a git config is per clone, so every git below gets it here
@@ -350,7 +351,8 @@ def refusals(head: str, description: str, base: str = BASE, cwd: Path = ROOT, ti
         return [f"the PR head does not contain {base}: merge it in first (a stale head squashes other PRs' work away)"]
     why = [f"{page}: still links to {path}, which the squash deletes; remove or repoint the link in this PR" for path, page in dead_links(base, head, cwd)]
     soft = body_checks(head, description, base, cwd, title) if BODY_CHECKS == "refuse" else []
-    return subject_refusals(title) + subject_length(title)[1] + soft + why + conflict_markers(base, head, cwd) + assistant_mentions(title, description, base, head, cwd)
+    back = [f"{row}: a row release/next deleted, brought back unchanged (an old branch's `merge=union` attribute merges rows by union): drop it, or edit it if it is meant to return" for row in rows_resurrected.resurrected(base, head, cwd)]
+    return subject_refusals(title) + subject_length(title)[1] + soft + why + back + conflict_markers(base, head, cwd) + assistant_mentions(title, description, base, head, cwd)
 
 
 PRECHECK_CACHE = LANDED_LOG.parent / "precheck-cache.json"  # (PR head sha, release/next sha) -> the verdict line, and the head's own check failures per sha: ~40 candidates per cycle must not rebuild the dev checkout each
@@ -1766,6 +1768,25 @@ def _scanners_failing_on_head(targets: list[str]) -> set[str]:
     return head_failures(git("rev-parse", BASE).strip(), compute, cache=HEAD_FAILURES / "scanners" / key)
 
 
+def batch_failures(new: list[str], smoke=None) -> list[str]:
+    """`new` without the environment faults: a fault is the gate's, so it never counts in `failed_units` and never names a PR."""
+    smoke = smoke or parity_smoke_module()
+    prefix = smoke.env_fault_prefix()
+    return [name for name in new if not smoke.CAUSES.get(name, "").startswith(prefix)]
+
+
+def refuse_failed_tests(new: list[str], members_files, failed_units: set[str], blame, smoke=None) -> bool:
+    """Print the refusal for the failed tests `new`; only the batch's own failures reach `failed_units` and the blame, so an environment fault names no PR. A batch whose only
+    failures are faults prints RETRY: nothing about any PR's head or base is wrong, and the hold would deadlock the queue."""
+    print(refused_tests_line(new, members_files))
+    blamed = batch_failures(new, smoke)
+    failed_units.update(blamed)
+    blame(blamed)
+    if new and not blamed:
+        print(retry_line("every failure is a fault of the gate's environment, not a PR's"))
+    return False
+
+
 def refused_tests_line(
     new: list[str],
     members_files,
@@ -2480,6 +2501,9 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
                 for line in batch_blame({number: infos[number]["headRefOid"] for number in group}, BASE):
                     print(line)
 
+        def refuse_tests(new: list[str]) -> bool:
+            return refuse_failed_tests(new, members_files, failed_units, blame)
+
         def tests_pass() -> bool:
             """The lib tests and scanners on the merged tree; False after printing the refusal and noting the failed units."""
             with_pinned_clang(os.environ, ROOT)
@@ -2489,29 +2513,17 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
                 # The always-on scanners read sources and docs (milliseconds): a red one refuses the batch before the minutes of lib tests it would otherwise wait for.
                 stage("scanners-early")
                 if new := sorted(landing_scanner_failures(changed, False)):
-                    print(refused_tests_line(new, members_files))
-                    failed_units.update(new)
-                    blame(new)
-                    return False
+                    return refuse_tests(new)
                 stage("lib-tests")
                 if new := sorted(new_lib_failures(changed)):
-                    print(refused_tests_line(new, members_files))
-                    failed_units.update(new)
-                    blame(new)
-                    return False
+                    return refuse_tests(new)
                 stage("scanners")
                 if new := sorted(new_scanner_failures(changed)):
-                    print(refused_tests_line(new, members_files))
-                    failed_units.update(new)
-                    blame(new)
-                    return False
+                    return refuse_tests(new)
             if os.environ.get("LAND_FAST_TESTS") != "1":
                 stage("scanners")  # a cargo test build of the scanner targets: workspace-check's 58% of a batch hid it
             if os.environ.get("LAND_FAST_TESTS") != "1" and (new := sorted(landing_scanner_failures(git("diff", "--name-only", BASE, "HEAD").split(), False))):
-                print(refused_tests_line(new, members_files))
-                failed_units.update(new)
-                blame(new)
-                return False
+                return refuse_tests(new)
             if broken_tools := tool_test_failures(git("diff", "--name-only", BASE, "HEAD").split()):
                 print(f"REFUSED: the batch fails the tests of the tools it changes: {' / '.join(broken_tools)[:300]}")
                 failed_units.add("tools tests")

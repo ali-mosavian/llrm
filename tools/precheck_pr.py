@@ -291,12 +291,12 @@ def docs_failures(root: Path, base: str = BASE, docs=None, docs_on_base=None) ->
     return [f"generated docs out of date: {', '.join(new[:6])}; run python3 tools/docs/docsbuild/build.py --sync and commit the pages"] if new else []
 
 
-TITLE_MAX = 65  # the squash appends " (#NNNNN)" and the runner refuses past 72: a vouch needs room
+TITLE_MAX = 65  # a conservative vouch limit; the runner's own max is parity_squash.SUBJECT_MAX
 
 
 def title_failures(title: str | None) -> list[str]:
     n = len(title or "")
-    return [f"the PR title is {n} chars; at most {TITLE_MAX} (the squash adds ' (#NNNNN)', the runner refuses past {parity_squash.SUBJECT_MAX}): shorten it"] if n > TITLE_MAX else []
+    return [f"the PR title is {n} chars; the vouch limit is {TITLE_MAX} (the runner refuses past {parity_squash.SUBJECT_MAX}, warns from {parity_squash.SUBJECT_TARGET}): shorten it"] if n > TITLE_MAX else []
 
 
 def behavioural_failures(root: Path, files: list[str], build=None, run=None) -> list[str]:
