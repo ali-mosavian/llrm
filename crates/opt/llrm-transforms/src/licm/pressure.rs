@@ -19,7 +19,7 @@
 //! each, the most-accessed locations first. Floating values are not counted
 //! there: they live in the target's float file.
 //!
-//! DEVIATE LP1-FP (owner x86-m32, exit 2026-11-30): the same count over the
+//! LP1-FP (owner x86-m32, exit 2026-12-21): the same count over the
 //! float file prices the hoisting of a float load
 //! (`Tti::licm_float_register_limit`: the values a loop may hold across its
 //! trips, the x87 stack's eight slots less the three an operation's two

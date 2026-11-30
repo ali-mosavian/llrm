@@ -81,7 +81,7 @@ pub const LLRM_MOVE128: ISD = ISD::Target(24594);
 /// then `fnstsw`). The word stays live across the code between the compares'
 /// readers, each of which tests it ([`LLRM_STATUS_TEST`]). DEVIATE X87-STATUS
 /// (the pin moves it to `AH` and `sahf`s it); gcc's `ix86_expand_fp_compare`.
-/// Owner x87-b.
+/// Owner x86.
 pub const LLRM_FSTATUS: ISD = ISD::Target(24595);
 /// The flags of one condition of a status word: `word, mask, value, ...` ->
 /// `EFLAGS` where `word & mask == value` is `E`. `test ah, mask` for a zero or

@@ -259,3 +259,15 @@ def test_a_source_hidden_by_a_bare_target_ignore_fails_the_check_and_an_anchored
     assert len(found) == 1 and found[0].startswith("crates/target/x/new.rs: git ignores"), found
     (repo / ".gitignore").write_text("/target\n__pycache__\n")
     assert pc.ignored_sources(repo) == []
+
+
+def test_a_title_over_65_chars_fails_before_the_vouch_not_in_the_gate():
+    """#11051 (78 chars) and #11053 (71) were refused by the runner's 72 max after the vouch; the squash adds ' (#NNNNN)'."""
+    assert pc.title_failures("fix(x): " + "y" * 57) == []
+    assert len(pc.title_failures("fix(x): " + "y" * 58)) == 1
+
+
+def test_the_title_message_names_the_vouch_limit_and_the_runner_max_not_a_suffix():
+    """The first wording blamed the squash's ' (#NNNNN)'; the runner checks len(title) against 72 and warns from 60."""
+    (said,) = pc.title_failures("fix(x): " + "y" * 58)
+    assert "vouch limit is 65" in said and "past 72" in said and "from 60" in said and "#NNNNN" not in said

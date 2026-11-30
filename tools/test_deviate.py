@@ -161,3 +161,27 @@ def test_the_baseline_file_reads_an_exit_mark_after_the_id(tmp_path, monkeypatch
     path.write_text("# header\nOLD-1\nWEEK-1 @2026-12-01  # exit of the week\n")
     monkeypatch.setattr(deviate, "BASELINE", path)
     assert deviate.baseline() == {"OLD-1", "WEEK-1"} and deviate.baseline_marks() == {"WEEK-1": "2026-12-01"}
+
+
+def test_a_shared_x86_site_is_owned_by_the_x86_role_not_a_session():
+    """12 sites in llrm-x86, llrm-x86-backend and llrm-x86-dagisel named sessions (llrm-target-x86-m64-b, x87-b, x87-cordic-2): each was a problem with no registry owner to move to."""
+    assert "x86" in deviate.owners()
+    shared = [d for d in deviate.declarations().values() if d.where.startswith(("crates/target/llrm-x86/", "crates/target/llrm-x86-backend/", "crates/target/llrm-x86-dagisel/"))]
+    assert [d.id for d in shared if d.owner.startswith(("llrm-target", "x87-"))] == []
+
+
+def test_a_baselined_id_is_told_to_convert_not_that_it_will_be_refused():
+    """The grace WARN said `refused from <date>` for all 274 expired ids, which are baselined and never refused: owners read a refusal that could not come."""
+    found = {"GRACE-4": deviate.Deviation("GRACE-4", "crates/a.rs:9", "m68k", "2026-11-30")}
+    today = datetime.date(2026, 12, 3)
+    assert deviate.warnings(found, today, OWNERS) == ["GRACE-4 | crates/a.rs:9 | owner m68k: exit 2026-11-30 passed 3 days ago; refused from 2026-12-08"]
+    (line,) = deviate.warnings(found, today, OWNERS, {"GRACE-4"})
+    assert "refused" not in line and "baselined" in line and "convert or renew" in line
+
+
+def test_translate_is_a_role_and_owns_every_deviation_that_is_pin_code_not_yet_translated():
+    """VSEL1, VSEL2, FS1, SXS1, SD213 and SC1 say "not translated": a measured win cannot close them, a translation can (oversight 11-30). Their owner is the role, with a dated exit."""
+    assert "translate" in deviate.owners()
+    found = deviate.declarations()
+    mine = {ident: (found[ident].owner, found[ident].exit) for ident in ("VSEL1", "VSEL2", "FS1", "SXS1", "SD213", "SC1")}
+    assert all(owner == "translate" and exit for owner, exit in mine.values()), mine

@@ -46,13 +46,16 @@ class Deviation:
     cost: str = ""
     clash: str = ""  # where the same id is declared with another owner or exit: ids are unique across the tree
 
-    def warning(self, today: datetime.date, owners: set[str]) -> str:
-        """The notice for an exit that passed inside the grace; empty otherwise (or when the owner is wrong: that is a problem, not a notice)."""
+    def warning(self, today: datetime.date, owners: set[str], baselined: bool = False) -> str:
+        """The notice for an exit that passed inside the grace; empty otherwise (or when the owner is wrong: that is a problem, not a notice). A baselined id is never refused, so it is told to convert."""
         if not self.exit or self.owner not in owners:
             return ""
         late = (today - datetime.date.fromisoformat(self.exit)).days
         until = datetime.date.fromisoformat(self.exit) + datetime.timedelta(days=GRACE_DAYS + 1)
-        return f"{self.id} | {self.where} | owner {self.owner}: exit {self.exit} passed {late} days ago; refused from {until}" if 0 < late <= GRACE_DAYS else ""
+        if not 0 < late <= GRACE_DAYS:
+            return ""
+        what = "baselined: convert or renew it, the scan does not refuse it" if baselined else f"refused from {until}"
+        return f"{self.id} | {self.where} | owner {self.owner}: exit {self.exit} passed {late} days ago; {what}"
 
     def problems(self, today: datetime.date, owners: set[str], rows: set[str]) -> list[str]:
         found = []
@@ -175,9 +178,9 @@ def baseline() -> set[str]:
     return set(baseline_entries())
 
 
-def warnings(found: dict[str, Deviation], today: datetime.date, known: set[str]) -> list[str]:
+def warnings(found: dict[str, Deviation], today: datetime.date, known: set[str], allowed: set[str] = frozenset()) -> list[str]:
     """One line per deviation whose exit passed within the grace, for its owner."""
-    return [line for ident, one in sorted(found.items()) if (line := one.warning(today, known))]
+    return [line for ident, one in sorted(found.items()) if (line := one.warning(today, known, ident in allowed))]
 
 
 def baseline_marks() -> dict[str, str]:
@@ -203,7 +206,7 @@ def main(argv: list[str]) -> int:
     if "--list" in argv:
         for ident, one in sorted(found.items()):
             print(f"{ident}\t{one.where}\t{one.owner or '-'}\t{one.exit or '-'}\t{one.cost or '-'}\t{'row' if ident in rows else 'no row'}")
-    for line in warnings(found, today, known):
+    for line in warnings(found, today, known, allowed):
         print("DEVIATE WARN:", line)
     bad, stale = check(found, today, known, rows, allowed, baseline_marks())
     for line in bad:
