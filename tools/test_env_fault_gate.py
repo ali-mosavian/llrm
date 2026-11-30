@@ -40,3 +40,11 @@ def test_a_code_failure_beside_a_fault_is_still_the_batchs(monkeypatch):
     monkeypatch.setitem(parity_smoke.CAUSES, "integration llrm-cc::b", "the even step falls through")
     line = ps.refused_tests_line(["integration llrm-cc::a", "integration llrm-cc::b"], {})
     assert "the batch fails integration llrm-cc::b" in line and "integration llrm-cc::a" not in line.split("the batch fails")[1]
+
+
+def test_an_environment_fault_is_no_failed_unit_and_names_no_pr(monkeypatch):
+    """A fault-only batch counted its fault test in `failed_units` and blamed it on the batch's PRs: the false blame behind the llrm-cc refusals."""
+    monkeypatch.setitem(parity_smoke.CAUSES, "unit llrm-cc::wasm_store_run_lsr", FAULT)
+    monkeypatch.setitem(parity_smoke.CAUSES, "unit llrm-cc::models", "assertion failed")
+    assert ps.batch_failures(["unit llrm-cc::wasm_store_run_lsr"]) == []
+    assert ps.batch_failures(["unit llrm-cc::wasm_store_run_lsr", "unit llrm-cc::models"]) == ["unit llrm-cc::models"]
