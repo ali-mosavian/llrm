@@ -359,7 +359,11 @@ pub fn constrained(
                 fresh += 1;
             }
             let mut delivered: Vec<(u32, RegId)> = given.into_iter().collect();
-            delivered.sort_by_key(|(value, _register)| *value);
+            // In the instruction's own order (the ABI's: a function's first
+            // parameter first), not by value id.
+            delivered.sort_by_key(|(value, _register)| {
+                (one.delivers.iter().position(|(held, _)| held.value == *value).unwrap_or(usize::MAX), *value)
+            });
             for (value, register) in delivered {
                 // Behind the instruction, not in front of it.
                 let held = Held { value: fresh, width: _declared(&widths, &one, value), offset: 0 };
