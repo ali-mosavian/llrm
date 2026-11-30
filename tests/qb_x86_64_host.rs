@@ -16,13 +16,22 @@ fn run(
     name: &str,
     source: &str,
 ) -> String {
+    run_at("-O2", name, source)
+}
+
+/// [`run`] compiled at `level`.
+fn run_at(
+    level: &str,
+    name: &str,
+    source: &str,
+) -> String {
     let dir: PathBuf = std::env::temp_dir().join(format!("{name}_{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let bas = dir.join(format!("{name}.bas"));
     fs::write(&bas, source).unwrap();
     let object = dir.join(format!("{name}.o"));
     let compiled = Command::new(env!("CARGO_BIN_EXE_llrm-qb"))
-        .args(["-m64", "-O2", "-fobject-format=elf"])
+        .args(["-m64", level, "-fobject-format=elf"])
         .arg(&bas)
         .arg("-o")
         .arg(&object)
@@ -127,4 +136,19 @@ fn clear_zeroes_the_module_variables_on_x86_64() {
         "' dialect: qb45\nDIM a(3) AS INTEGER\nx% = 5: l& = 70000: s$ = \"hello\": a(2) = 9\nCLEAR\nPRINT STR$(x%); STR$(l&); s$; \"|\"; STR$(a(2))\nEND\n",
     );
     assert_eq!(screen.trim_end(), " 0 0| 0");
+}
+
+/// `r = r + h * 1D-3` in a loop that prints `h` added `h` itself at -O1 and
+/// -Os: a copy of the loaded `h` folded into the load was entered as a value
+/// to remake, though `mulsd` redefines it, so the product was reloaded from
+/// `h`'s cell (pow_stack_depth printed 19.91, 28.71 for 11.1188, 11.1276).
+#[test]
+#[cfg(target_arch = "x86_64")]
+fn a_value_a_tied_instruction_redefines_is_not_remade_from_its_load_on_x86_64() {
+    let source = "DIM h AS DOUBLE, r AS DOUBLE\nh = 8.8#: r = 11.11#\nFOR i% = 1 TO 3\n    r = r + h * 1D-3\n    PRINT h, r\nNEXT\n";
+    for level in ["-O0", "-O1", "-O2", "-Os"] {
+        let screen = run_at(level, "remat64", source);
+        let last: Vec<&str> = screen.lines().map(|line| line.split_whitespace().last().unwrap_or("")).collect();
+        assert_eq!(last, ["11.1188", "11.1276", "11.1364"], "{level}: {screen}");
+    }
 }
