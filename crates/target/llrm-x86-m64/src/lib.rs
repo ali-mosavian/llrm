@@ -82,6 +82,10 @@ static ADDRESS_FORMS: LazyLock<Vec<AddressForm>> = LazyLock::new(|| {
 });
 
 impl llrm_target::Target for M64 {
+    fn fixed_copies_after_coalescer(&self) -> bool {
+        true
+    }
+
     fn objects(&self) -> &'static dyn llrm_debug::DebugObjectTarget {
         &llrm_x86::mc::X86Objects
     }

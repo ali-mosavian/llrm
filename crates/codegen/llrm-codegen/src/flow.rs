@@ -363,6 +363,15 @@ pub fn machine_with<'a>(
             keeps_split_params: classes.splits_params_for_shrink_wrap,
             ..Coalescer::new(None, segments, classes)
         }),
+        // The same phase where `Target::fixed_copies_after_coalescer` says
+        // (DEVIATE FC-AFTER-COALESCE): the one the target does not want is
+        // dropped below.
+        Box::new(crate::backend::constrain::FixedCopies {
+            classes: Rc::clone(classes),
+            size: target.size,
+            segments: segments.clone(),
+            pinned: pinned.clone(),
+        }),
         // After TwoAddress and the coalescer, before any value is placed: the
         // pin's pre-RA scheduler, bottom-up by pressure.
         Box::new(crate::backend::machinesched::MachineScheduler {
@@ -470,6 +479,11 @@ pub fn machine_with<'a>(
         // The pin's pre-emit pass: the distances are those of the final order.
         Box::new(crate::backend::breakfalsedeps::BreakFalseDeps),
     ];
+    let fixed: Vec<usize> =
+        phases.iter().enumerate().filter(|(_, phase)| phase.class_name() == "FixedCopies").map(|(at, _)| at).collect();
+    if let [early, late] = fixed[..] {
+        phases.remove(if classes.fixed_copies_after_coalescer { early } else { late });
+    }
     // A target's own phase list (the pin's TargetPassConfig): what it names is
     // left out, and a name that is no phase is an error, not a silent no-op.
     for name in omitted {

@@ -689,6 +689,19 @@ pub trait Target {
         false
     }
 
+    /// The copies that put each fixed-register operand in its register
+    /// (`FixedCopies`) are made after the register coalescer, not before it.
+    /// DEVIATE FC-AFTER-COALESCE x87 2026-12-31: the pin selects them before
+    /// `RegisterCoalescer`, and a coalescer that sees them changed QuickrBasic
+    /// at -Os against the tip's order (qb-canonical, 126 objects: m32 +54 B,
+    /// m64 +84 B, m16 EXEs +16 B in 21 programs; after the coalescer m32
+    /// -48 B, m64 +39 B, m16 net -232 B). Exit: closes when the early order is
+    /// at most the late one on QB m32 and m64 Os and the m16 gate; re-measure
+    /// at every coalescer change.
+    fn fixed_copies_after_coalescer(&self) -> bool {
+        false
+    }
+
     /// MachineCSE keeps a compare whose difference nothing reads apart from the
     /// same difference made in a later block, when that difference overwrites
     /// an operand still live (CSE-CMP): sharing them moves the subtract in

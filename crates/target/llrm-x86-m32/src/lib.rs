@@ -478,6 +478,10 @@ impl M32 {
 }
 
 impl llrm_target::Target for M32 {
+    fn fixed_copies_after_coalescer(&self) -> bool {
+        true
+    }
+
     fn objects(&self) -> &'static dyn llrm_debug::DebugObjectTarget {
         &llrm_x86::mc::X86Objects
     }
