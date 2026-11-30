@@ -30,6 +30,10 @@ SOURCES = {name: path for name, path in ALL_SOURCES.items() if not name.startswi
 # test so the entry goes.
 KNOWN: dict[tuple[str, str], str] = {
     ("scores", qbbuild.FLAT): "#1542: a library for BASIC is not supported at a flat target (llrm-nib refuses it by saying so)",
+    ("color_masks", qbbuild.REAL): "oracle: the QB45 build corrupts the program's own variables (DATA 1 prints as `mode 50`, `mode 16385`, and the loop ends after one block); ours and the host QuickrBasic agree",
+    ("color_masks", qbbuild.FLAT): "oracle: the QB45 build corrupts the program's own variables (DATA 1 prints as `mode 50`, `mode 16385`, and the loop ends after one block); ours and the host QuickrBasic agree",
+    ("color_ranges", qbbuild.REAL): "oracle: the QB45 build prints `mode 0` for DATA 1 and ends after one block (same corruption as color_masks); the host QuickrBasic did not finish, so no second opinion",
+    ("color_ranges", qbbuild.FLAT): "oracle: the QB45 build prints `mode 0` for DATA 1 and ends after one block (same corruption as color_masks); the host QuickrBasic did not finish, so no second opinion",
     ("byref_far_copyout", qbbuild.FLAT): "a flat target passes an element's own address (no copy-in slot), so a write through the array during the call survives; BC's copy-out undoes it",
 }
 
