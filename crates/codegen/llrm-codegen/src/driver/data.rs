@@ -288,8 +288,8 @@ fn objects(items: Vec<masm::Datum>) -> Vec<Vec<masm::Datum>> {
     let mut parts: Vec<Vec<Datum>> = Vec::new();
     for datum in items {
         match (&datum, parts.last()) {
-            (Datum::Label(_), Some(last)) if matches!(last.as_slice(), [Datum::Align(_)]) => {}
-            (Datum::Align(_) | Datum::Label(_), _) | (_, None) => parts.push(Vec::new()),
+            (Datum::Label(_) | Datum::Object(_), Some(last)) if matches!(last.as_slice(), [Datum::Align(_)]) => {}
+            (Datum::Align(_) | Datum::Label(_) | Datum::Object(_), _) | (_, None) => parts.push(Vec::new()),
             _ => {}
         }
         parts.last_mut().expect("pushed above").push(datum);
@@ -781,6 +781,28 @@ mod tests {
             .filter_map(|one| if let Datum::Label(Label { name }) = one { Some(name) } else { None })
             .collect();
         assert_eq!(names, ["even", "odd", "plain"]);
+    }
+
+    /// A jump table (an `Object`, with no `align` before it) that followed a
+    /// variable's bytes was cut into the variable's object, which the layout
+    /// drops with the variable: the table's label was never defined (jpeg_fixed
+    /// -Omax -m32: "references to nothing defined or declared: ['$J64']").
+    #[test]
+    fn test_a_jump_table_after_a_variable_is_an_object_of_its_own() {
+        let label = |name: &str| Label { name: name.into() };
+        let items = vec![
+            Datum::Label(label("_v")),
+            Datum::Bytes(vec![1, 2]),
+            Datum::Object(label("$J64")),
+            Datum::Pointer(Pointer { name: "L1".into(), offset: 0, far: false, bytes: 4 }),
+        ];
+        let kept: Vec<Option<String>> = objects(items)
+            .into_iter()
+            .map(|one| pool_item(one, false).map(|item| format!("{:?}", item.datums.first())))
+            .collect();
+        assert_eq!(kept.len(), 2);
+        assert!(kept[0].is_none(), "a variable is laid out again from the module");
+        assert!(kept[1].as_deref().is_some_and(|first| first.contains("$J64")), "{kept:?}");
     }
 
     fn size(part: &[Datum]) -> usize {
