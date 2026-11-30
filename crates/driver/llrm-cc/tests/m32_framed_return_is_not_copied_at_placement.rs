@@ -8,6 +8,9 @@
 use std::path::Path;
 use std::process::Command;
 
+#[path = "common/code_bytes.rs"]
+mod code_bytes;
+
 #[test]
 fn test_m32_o2_a_return_with_a_frame_teardown_is_not_copied_by_placement() {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("framed-ret-{}", std::process::id()));
@@ -30,16 +33,6 @@ fn test_m32_o2_a_return_with_a_frame_teardown_is_not_copied_by_placement() {
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    // `.text` alone: `size`'s text column adds `.rodata` (the program's 17,600
-    // B vector table made it 21,886 B).
-    let sizes = Command::new("size").arg("-A").arg(&object).output().unwrap();
-    let text = String::from_utf8_lossy(&sizes.stdout);
-    let code: u32 = text
-        .lines()
-        .find_map(|row| row.strip_prefix(".text"))
-        .and_then(|rest| rest.split_whitespace().next())
-        .unwrap()
-        .parse()
-        .unwrap();
-    assert!(code <= 3600, "{code} B of code, 3556 expected, 3660 before the teardown was counted:\n{text}");
+    let code = code_bytes::code_bytes(&object);
+    assert!(code <= 3600, "{code} B of code, 3556 expected, 3660 before the teardown was counted");
 }
