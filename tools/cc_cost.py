@@ -35,7 +35,7 @@ import tool_default  # noqa: E402
 import external_flags  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-PIN = Path(os.environ.get("LLRM_PIN_CLANG") or tool_default.default("LLRM_PIN_CLANG"))
+PIN = Path(tool_default.require("LLRM_PIN_CLANG"))
 DATALAYOUT = "e-p:32:32-i8:8-i16:16-i32:32-i64:32-f32:32-f64:32-f80:32-n8:16:32-S32"  # targets.toml [x86_32-linux]
 
 # config -> (LLRM_CC_TARGET, -march, level)

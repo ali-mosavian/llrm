@@ -20,7 +20,7 @@ def pin() -> str:
 
 def path() -> str:
     """The pin's clang, checked: exits with the reason when it does not run or is not the pin's commit. Its --version line goes to stderr."""
-    clang = os.environ.get("LLRM_PIN_CLANG") or tool_default.default("LLRM_PIN_CLANG")
+    clang = tool_default.require("LLRM_PIN_CLANG")
     try:
         version = subprocess.run([clang, "--version"], capture_output=True, text=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError) as error:

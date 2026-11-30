@@ -46,7 +46,7 @@ def cc_environment() -> dict[str, str]:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import tool_default
 
-    if len(lines) > 1 and "LLRM_CLANG_M16" not in env and Path(m16 := tool_default.default("LLRM_CLANG_M16")).exists():
+    if len(lines) > 1 and "LLRM_CLANG_M16" not in env and (m16 := tool_default.resolve("LLRM_CLANG_M16")):
         env["LLRM_CLANG_M16"] = m16
     if len(lines) > 2 and "LLRM_CLANG_M68K" not in env:
         import clangtree

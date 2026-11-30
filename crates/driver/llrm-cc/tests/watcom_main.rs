@@ -130,13 +130,7 @@ fn the_address_of_a_library_builtin_fits_a_default_convention_pointer_at_m32() {
 /// (llrm-nib, llrm-qb), `main_` for a program from llrm-cc.
 #[test]
 fn the_start_up_calls_the_entry_the_frontend_names() {
-    let Some(jwasm) = ["JWASM", "HOME"].iter().find_map(|_| {
-        let path = Path::new(&std::env::var_os("HOME")?).join(".local/bin/jwasm");
-        path.exists().then_some(path)
-    }) else {
-        tools::missing("jwasm", "install it as ~/.local/bin/jwasm");
-        return;
-    };
+    let Some(jwasm) = tools::require("LLRM_JWASM") else { return };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("llrm-cc-start-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

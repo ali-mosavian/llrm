@@ -44,7 +44,7 @@ def compile_to(compiler, flags, tmp_path, name, kind):
     src.write_text(PROBE)
     out = tmp_path / f"{name}.{'s' if kind == '-S' else 'o'}"
     cmd = [compiler, *flags, "-Os", kind, "-o", str(out), str(src)]
-    done = subprocess.run(cmd, capture_output=True, text=True, env={"LLRM_ARM64_SYSROOT": tool_default.default("LLRM_ARM64_SYSROOT"), **os.environ})
+    done = subprocess.run(cmd, capture_output=True, text=True, env={"LLRM_ARM64_SYSROOT": tool_default.require("LLRM_ARM64_SYSROOT"), **os.environ})
     assert done.returncode == 0, f"{cmd}\n{done.stderr}"
     return out
 

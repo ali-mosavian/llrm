@@ -23,8 +23,11 @@ fn a_child_missing_its_tool() {
         Ok("required") => {
             tools::require("LLRM_TOOL_NO_HOST_HAS");
         }
+        Ok("pin") => {
+            tools::require("LLRM_PIN_CLANG");
+        }
         Ok("optional") => {
-            assert!(tools::require_in("LLRM_TOOL_NO_HOST_HAS", &["LLRM_TOOL_NO_HOST_HAS"]).is_none());
+            assert!(tools::require_in("LLRM_TOOL_NO_HOST_HAS", true).is_none());
         }
         _ => {}
     }
@@ -35,9 +38,23 @@ fn child(case: &str) -> std::process::Output {
         .args(["--exact", "a_child_missing_its_tool"])
         .env("LLRM_TOOLS_CHILD", case)
         .env_remove("LLRM_TOOL_NO_HOST_HAS")
-        .env_remove("LLRM_GATE")
+        .env_remove("LLRM_PIN_CLANG")
+        .env("PATH", python_dir())
         .output()
         .unwrap()
+}
+
+/// A PATH that holds python3 and nothing else: tools/tool_default.py runs, and
+/// no tool of toolchain/tool-defaults is found on it.
+fn python_dir() -> std::ffi::OsString {
+    let path = std::env::var_os("PATH").unwrap();
+    let dir = std::env::split_paths(&path).find(|dir| dir.join("python3").exists()).expect("python3 on PATH");
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let only = std::env::temp_dir().join(format!("python-only-{}-{call}", std::process::id()));
+    std::fs::create_dir_all(&only).unwrap();
+    std::os::unix::fs::symlink(dir.join("python3"), only.join("python3")).unwrap();
+    only.into_os_string()
 }
 
 /// A required tool missing off a gate passed: the skip line went to libtest's
@@ -63,5 +80,20 @@ fn an_optional_tool_missing_prints_its_skip_line_past_the_capture() {
     assert!(
         err.contains("skipped a_child_missing_its_tool: LLRM_TOOL_NO_HOST_HAS is missing: set LLRM_TOOL_NO_HOST_HAS"),
         "no skip line without --nocapture:\n{err}"
+    );
+}
+
+/// With the variable unset and the executable not on PATH, a pin-clang test
+/// went on with a clang from a path that is one machine's: the fault names the
+/// variable and says how to supply it.
+#[test]
+fn a_tool_on_neither_the_variable_nor_the_path_is_a_fault_naming_both() {
+    let run = child("pin");
+    let out = String::from_utf8_lossy(&run.stdout);
+    assert!(!run.status.success(), "passed with no clang:\n{out}");
+    assert!(
+        out.contains("environment fault: LLRM_PIN_CLANG is missing")
+            && out.contains("put llrm-pin-clang on PATH or set LLRM_PIN_CLANG"),
+        "{out}"
     );
 }
