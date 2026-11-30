@@ -1,0 +1,75 @@
+"""A test that reports `environment fault:` (a missing binary or variable of the gate's machine) is refused as the gate's fault, naming what is missing, never as the batch's failure.
+The prefix is written once, in crates/driver/llrm-cc/tests/common/env_fault.rs, and the runner reads it from there."""
+
+import re
+from pathlib import Path
+
+import parity_smoke
+import parity_squash as ps
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "crates/driver/llrm-cc/tests/common/env_fault.rs"
+FAULT = "environment fault: /t/debug/llrm-wasm-llc is missing; build it with `cargo build --workspace --bins`"
+
+
+def test_the_runner_reads_the_prefix_from_the_one_place_that_writes_it():
+    written = re.search(r'pub const PREFIX: &str = "([^"]+)";', SOURCE.read_text())[1]
+    assert parity_smoke.env_fault_prefix() == written == "environment fault:"
+
+
+def test_no_test_source_copies_the_prefix():
+    """A copied string drifts: the reporter says one thing and the runner looks for another, and the fault reads as a code failure again."""
+    copies = [
+        str(path.relative_to(ROOT))
+        for path in (ROOT / "crates").rglob("*.rs")
+        if path != SOURCE and path.name != "env_fault.rs" and "environment fault:" in path.read_text(errors="replace")
+    ]
+    assert copies == []
+
+
+def test_a_test_that_reports_an_environment_fault_is_refused_as_the_gates_fault(monkeypatch):
+    """wasm_store_run_lsr with llrm-wasm-llc unbuilt was refused as `the batch fails wasm_store_run_lsr`: its author was sent to debug code that was right."""
+    monkeypatch.setitem(parity_smoke.CAUSES, "integration llrm-cc::wasm_store_run_lsr", FAULT)
+    line = ps.refused_tests_line(["integration llrm-cc::wasm_store_run_lsr"], {})
+    assert "the batch fails" not in line
+    assert "the gate" in line and "llrm-wasm-llc is missing" in line and "cargo build --workspace --bins" in line
+
+
+def test_a_code_failure_beside_a_fault_is_still_the_batchs(monkeypatch):
+    monkeypatch.setitem(parity_smoke.CAUSES, "integration llrm-cc::a", FAULT)
+    monkeypatch.setitem(parity_smoke.CAUSES, "integration llrm-cc::b", "the even step falls through")
+    line = ps.refused_tests_line(["integration llrm-cc::a", "integration llrm-cc::b"], {})
+    assert "the batch fails integration llrm-cc::b" in line and "integration llrm-cc::a" not in line.split("the batch fails")[1]
+
+
+def test_an_environment_fault_is_no_failed_unit_and_names_no_pr(monkeypatch):
+    """A fault-only batch counted its fault test in `failed_units` and blamed it on the batch's PRs: the false blame behind the llrm-cc refusals."""
+    monkeypatch.setitem(parity_smoke.CAUSES, "unit llrm-cc::wasm_store_run_lsr", FAULT)
+    monkeypatch.setitem(parity_smoke.CAUSES, "unit llrm-cc::models", "assertion failed")
+    assert ps.batch_failures(["unit llrm-cc::wasm_store_run_lsr"]) == []
+    assert ps.batch_failures(["unit llrm-cc::wasm_store_run_lsr", "unit llrm-cc::models"]) == ["unit llrm-cc::models"]
+
+
+def test_a_batch_whose_only_failure_is_a_fault_blames_no_pr_and_asks_for_a_retry(monkeypatch, capsys):
+    """The runner's decision for a failed test stage, driven as the batch drives it: the fault leaves `failed_units` empty (so no PR is offending), the blame is asked about nothing, RETRY is printed."""
+    monkeypatch.setitem(parity_smoke.CAUSES, "unit llrm-cc::wasm_store_run_lsr", FAULT)
+    units, blamed = set(), []
+    assert ps.refuse_failed_tests(["unit llrm-cc::wasm_store_run_lsr"], lambda: {}, units, blamed.extend) is False
+    out = capsys.readouterr().out
+    assert units == set() and blamed == []
+    assert "a gate fault, not the batch's" in out and ps.RETRY in out and "the batch fails" not in out
+
+
+def test_a_code_failure_beside_a_fault_still_blames_and_never_retries(monkeypatch, capsys):
+    monkeypatch.setitem(parity_smoke.CAUSES, "unit llrm-cc::a", FAULT)
+    monkeypatch.setitem(parity_smoke.CAUSES, "unit llrm-cc::b", "assertion failed")
+    units, blamed = set(), []
+    ps.refuse_failed_tests(["unit llrm-cc::a", "unit llrm-cc::b"], lambda: {}, units, blamed.extend)
+    assert units == {"unit llrm-cc::b"} and blamed == ["unit llrm-cc::b"] and ps.RETRY not in capsys.readouterr().out
+
+
+def test_every_test_stage_of_the_batch_refuses_through_the_one_function():
+    """merge_batch needs gh, git and cargo and cannot run in a unit test; its four test stages must not count failures themselves."""
+    source = Path(ps.__file__).read_text()
+    batch = source[source.index("def merge_batch("):]
+    assert batch.count("return refuse_tests(new)") == 4 and "failed_units.update(new)" not in batch
