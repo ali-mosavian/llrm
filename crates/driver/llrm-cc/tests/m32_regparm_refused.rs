@@ -4,8 +4,10 @@
 //! them in EAX, EDX and ECX, and the compile said nothing. Only the i386
 //! System V convention places them (`m32_regparm3.rs`).
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
-use std::process::Command;
 
 fn compile(
     name: &str,
@@ -16,8 +18,7 @@ fn compile(
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("c.c"), source).unwrap();
-    Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
+    tools::cc("x86_32-linux")
         .args(["-m32", "-mabi=watcom", "-march=i486", "-O2", "--isel=dag", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))

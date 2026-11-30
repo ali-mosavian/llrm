@@ -4,7 +4,7 @@
 # One row per program and level: SAME, DIFF, or `llc FAIL`/`clang FAIL`/`none` (no result: never counted as SAME).
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
-clang=${LLRM_CLANG_WASM:-$HOME/scratch/llvm-build-clang-wasm/bin/clang}
+clang=${LLRM_CLANG_WASM:-$(python3 "$root/tools/tool_default.py" LLRM_CLANG_WASM)}
 llc=${LLRM_WASM_LLC:?path of llrm-wasm-llc}
 cc=${LLRM_CC_DIR:?dir holding llrm-cc, to emit the IR}
 levels=${*:-O0 O2}

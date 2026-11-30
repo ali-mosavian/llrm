@@ -12,7 +12,7 @@ base=${1:?base dir}; new=${2:?head dir}; out=${3:?out dir}
 root=$(cd "$(dirname "$0")/.." && pwd)
 python3 -c "import sys; sys.path.insert(0, '$root/tools'); import llrmbin; llrmbin.assert_distinct_llc(sys.argv[1] + '/llrm-cc', sys.argv[2] + '/llrm-cc', bool(sys.argv[3]), llrmbin.backends_of('wasm32'), True)" "$base" "$new" "${IDENTITY_SAME_LLC:-}" || exit 2
 mkdir -p "$out"; rm -f "$out/rows.txt"
-export LLRM_CLANG_WASM=${LLRM_CLANG_WASM:-$HOME/scratch/llvm-build-clang-wasm/bin/clang} LLRM_CC_TARGET=wasm32 base new out root
+export LLRM_CLANG_WASM=${LLRM_CLANG_WASM:-$(python3 "$root/tools/tool_default.py" LLRM_CLANG_WASM)} LLRM_CC_TARGET=wasm32 base new out root
 cd "$root" || exit 2
 one() {
     level=$1; source=$2; name=$(echo "$source" | tr '/' '_' | sed 's/\.c$//')

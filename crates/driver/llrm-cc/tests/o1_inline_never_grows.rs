@@ -3,6 +3,9 @@
 //! helper into each site: sfm16_dbg 24,284 B against 23,372 B priced. Needs the
 //! Open Watcom tree (tools/ow-fetch.sh) and the m16 clang (`LLRM_CLANG_M16`).
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
@@ -13,12 +16,11 @@ fn compile(
     name: &str,
     source: &str,
     flags: &[&str],
-) -> (String, u64) {
-    assert!(llrm_cc::ow_present(), "the Open Watcom tree is missing: run tools/ow-fetch.sh; this test does not skip");
-    assert!(
-        std::env::var_os("LLRM_CLANG_M16").is_some(),
-        "LLRM_CLANG_M16 is not set: this test needs it and does not skip"
-    );
+) -> Option<(String, u64)> {
+    if !tools::ow() {
+        return None;
+    }
+    let m16 = tools::require("LLRM_CLANG_M16")?;
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("inlo1-{name}-{}", std::process::id()));
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let _ = std::fs::remove_dir_all(&dir);
@@ -26,11 +28,9 @@ fn compile(
     std::fs::write(dir.join("d.c"), source).unwrap();
     let run = |mode: &str, out: &str| {
         let result = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
+            .env("LLRM_CLANG_M16", &m16)
             .env("LLRM_CC_TARGET", "x86_32-linux")
-            .env(
-                "LLRM_LLC",
-                std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-            )
+            .env("LLRM_LLC", target_dir::llc(&root))
             .args(flags)
             .args(["-w", mode, "-march=i486", "-mabi=sysv", "-o"])
             .arg(dir.join(out))
@@ -41,14 +41,14 @@ fn compile(
     };
     run("-S", "d.s");
     run("-c", "d.o");
-    (std::fs::read_to_string(dir.join("d.s")).unwrap(), std::fs::metadata(dir.join("d.o")).unwrap().len())
+    Some((std::fs::read_to_string(dir.join("d.s")).unwrap(), std::fs::metadata(dir.join("d.o")).unwrap().len()))
 }
 
 #[test]
 fn test_m32_o1_straight_line_helpers_are_priced_not_all_copied() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let source = std::fs::read_to_string(root.join("bench/sfm16_dbg/sfm16_dbg.c")).unwrap();
-    let (_, size) = compile("soft", &source, &["-O1"]);
+    let Some((_, size)) = compile("soft", &source, &["-O1"]) else { return };
     assert!(size < 23_800, "object is {size} B; copying every helper into each site gave 24,284, pricing them 23,372");
 }
 
@@ -62,7 +62,7 @@ fn test_m32_o1_inline_weighs_how_often_the_caller_runs() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let source =
         std::fs::read_to_string(root.join("crates/target/llrm-x86-m32/vsgcc/kernels/x_sf_mul/x_sf_mul.c")).unwrap();
-    let (listing, _) = compile("entry", &source, &["-O1"]);
+    let Some((listing, _)) = compile("entry", &source, &["-O1"]) else { return };
     let calls = listing.lines().filter(|line| line.contains("call") && line.contains("sf32_pack")).count();
     assert!(calls <= 2, "{calls} calls of sf32_pack: the hot caller's copies were not made (3 without the weight)");
 }
@@ -77,7 +77,7 @@ fn test_m32_o2_inline_prices_the_call_sequence_and_the_caller_s_run_count() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let source =
         std::fs::read_to_string(root.join("crates/target/llrm-x86-m32/vsgcc/kernels/x_sf_add/x_sf_add.c")).unwrap();
-    let (_, size) = compile("o2rate", &source, &["-O2"]);
+    let Some((_, size)) = compile("o2rate", &source, &["-O2"]) else { return };
     assert!(size < 22_700, "object is {size} B; the call priced as one instruction gave 22,860");
 }
 
@@ -100,7 +100,7 @@ int caller(int count)
     return sum;
 }
 "#;
-    let (listing, _) = compile("bytes", source, &["-O1", "-fno-llrm-speed-rate"]);
+    let Some((listing, _)) = compile("bytes", source, &["-O1", "-fno-llrm-speed-rate"]) else { return };
     let calls_of = |name: &str| listing.lines().filter(|line| line.contains("call") && line.contains(name)).count();
     assert_eq!(calls_of("put"), 3, "a callee of long stores is copied into its sites");
     assert_eq!(calls_of("set"), 0, "a one-store callee stays a call");
@@ -132,7 +132,7 @@ long rot(short n, float seed)
 static volatile short trips = 7;
 int main(void) { report(rot(trips, 1.0f)); return 0; }
 "#;
-    let (listing, _) = compile("phis", source, &["-O1"]);
+    let Some((listing, _)) = compile("phis", source, &["-O1"]) else { return };
     let calls = listing.lines().filter(|line| line.contains("call") && line.contains("rot")).count();
     assert_eq!(calls, 1, "a loop callee of ten rotating values stays a call:\n{listing}");
 }
@@ -174,7 +174,7 @@ int main(void)
     return 0;
 }
 "#;
-    let (listing, _) = compile("folds", source, &["-O1"]);
+    let Some((listing, _)) = compile("folds", source, &["-O1"]) else { return };
     let calls = listing
         .lines()
         .filter(|line| line.contains("call") && (line.contains("below") || line.contains("from")))
@@ -208,7 +208,7 @@ int main(void)
     return 0;
 }
 "#;
-    let (listing, _) = compile("emptied", source, &["-O1"]);
+    let Some((listing, _)) = compile("emptied", source, &["-O1"]) else { return };
     let calls = listing.lines().filter(|line| line.contains("call") && line.contains("bar")).count();
     assert_eq!(calls, 0, "`bar` is empty after the folds: its call is gone:\n{listing}");
 }
@@ -221,7 +221,7 @@ int main(void)
 fn test_m32_os_inline_keeps_the_units_its_bound_was_fitted_in() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let source = std::fs::read_to_string(root.join("tests/run/c/uint64_to_float.c")).unwrap();
-    let (listing, _) = compile("yields", &source, &["-Os"]);
+    let Some((listing, _)) = compile("yields", &source, &["-Os"]) else { return };
     let calls = listing.lines().filter(|line| line.contains("call") && !line.contains("report")).count();
     assert_eq!(calls, 0, "the conversions fold at their constant calls and `classify` follows:\n{listing}");
 }
