@@ -29,11 +29,6 @@ STATE = Path(os.environ.get("BEHAVIOURAL_STATE") or Path.home() / "scratch/coord
 WORKTREE = Path(os.environ.get("BEHAVIOURAL_WORKTREE") or Path.home() / "scratch/wt-behavioural")
 TARGET = Path(os.environ.get("BEHAVIOURAL_TARGET") or Path.home() / "scratch/tgt-behavioural")
 
-# What turns a value across a call wrong: any backend source (the coalescer, the allocator, the machine scheduler, liveness, the selector, the peephole, the frame, the
-# two-address pass), and the target's selection rules. Not the DAG path under selectiondag/ (the default compile does not use it), and not tests. The first rule here
-# named fixed paths and missed machinesched.rs and flow.rs: #4146 landed red with a tier that read "no merge touched the paths".
-TARGET_RULES = re.compile(r"^crates/target/[^/]+/src/isel/")
-
 # tests/run/c programs (a stem without a .out is skipped by discovery): the matrix family and the ones that keep a value, a frame or a register across a call
 PROGRAMS = (
     "regparm3_matrix_22", "regparm3_matrix_31", "regparm3_matrix_4", "call_keeps", "double_across_a_call_result", "far_pointer_call", "far_return", "float_return",
@@ -51,10 +46,10 @@ PROGRAMS = (
 
 
 def touches(files: list[str]) -> bool:
-    """Whether a merge changes code the call-shaped programs depend on: mid-end or backend source or a target's selection rule, not a doc, a test, or the DAG path."""
-    backend = lambda f: f.startswith(("crates/backend/", "crates/codegen/", "crates/driver/llrm-driver/", "crates/opt/")) and f.endswith(".rs") and "/selectiondag" not in f  # noqa: E731
-    rule = lambda f: bool(TARGET_RULES.match(f)) and f.endswith((".rs", ".peep"))  # noqa: E731
-    return any((backend(f) or rule(f)) and "_tests" not in f and "/tests/" not in f for f in files)
+    """Whether the files change code the call-shaped programs depend on: the `[touches]` table of tools/behavioural_programs.toml."""
+    rules = table()["touches"]
+    include, exclude = (re.compile("|".join(rules[key])) for key in ("include", "exclude"))
+    return any(include.search(f) and not exclude.search(f) for f in files)
 
 
 def merges(old: str, new: str, cwd: Path = ROOT) -> list[tuple[str, str, bool]]:
@@ -148,21 +143,29 @@ def red_lines(suspects: list[tuple[str, str, bool]], programs: list[str]) -> lis
     return [f"BEHAVIOURAL RED: {who} {program}" for program in programs]
 
 
+def build_bins(worktree: Path, target: Path) -> Path | str:
+    """The release binaries of `worktree` built into `target` (touched, the runners refuse a binary older than its sources), or the build's failure text."""
+    env = {k: v for k, v in os.environ.items() if k != "RUSTFLAGS"} | {"CARGO_INCREMENTAL": "0", "CARGO_TARGET_DIR": str(target)}
+    built = subprocess.run(["nice", "-n", "10", str(Path.home() / ".local/bin/buildslot"), "cargo", "build", "--release", "-q", "--bins"], cwd=worktree, env=env, capture_output=True, text=True)
+    if built.returncode:
+        return f"FAIL  build: {built.stderr.strip()[-200:]}"
+    binaries = target / "release"
+    for one in binaries.iterdir():
+        if one.is_file():
+            one.touch()
+    return binaries
+
+
 def build_and_run(tip: str) -> str:
     """The output of the programs on a release build of `tip` (built in its own worktree and target)."""
     if not WORKTREE.exists():
         subprocess.run(["git", "worktree", "add", "-q", "--detach", str(WORKTREE), tip], cwd=ROOT, check=True)
     subprocess.run(["git", "checkout", "-q", "--detach", tip], cwd=WORKTREE, check=True)
-    env = {k: v for k, v in os.environ.items() if k != "RUSTFLAGS"} | {"CARGO_INCREMENTAL": "0", "CARGO_TARGET_DIR": str(TARGET)}
-    built = subprocess.run(["nice", "-n", "10", str(Path.home() / ".local/bin/buildslot"), "cargo", "build", "--release", "-q", "--bins"], cwd=WORKTREE, env=env, capture_output=True, text=True)
-    if built.returncode:
-        return f"FAIL  build: {built.stderr.strip()[-200:]}"
-    binaries = TARGET / "release"
-    for one in binaries.iterdir():
-        if one.is_file():
-            one.touch()  # the runners refuse a binary older than its sources
-    run_env = {**env, "LLRM_BIN": str(binaries), "DOSBOX_BIN": str(binaries / "dosbox-x")}
-    return run_all(WORKTREE, run_env)
+    binaries = build_bins(WORKTREE, TARGET)
+    if isinstance(binaries, str):
+        return binaries
+    env = {**os.environ, "CARGO_TARGET_DIR": str(TARGET), "LLRM_BIN": str(binaries), "DOSBOX_BIN": str(binaries / "dosbox-x")}
+    return run_all(WORKTREE, env)
 
 
 def check(tip: str, last: str | None, build=build_and_run, log: Path | None = None) -> list[str]:
