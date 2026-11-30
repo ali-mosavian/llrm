@@ -102,3 +102,17 @@ def test_a_gone_red_alone_is_printed_and_exits_zero(tmp_path, capsys):
     rows.write_text(ROWS + "| div8 | x86-m16 | w9 | run_tests:c/div8_os.c |\n")
     assert rr.main([str(run), "--rows", str(rows), "--diff", str(parent)]) == 0
     assert "GONE run_tests:c/div8_os.c" in capsys.readouterr().out
+
+
+def test_no_rows_file_is_an_error_and_the_tool_names_no_home_directory(tmp_path, monkeypatch):
+    """The default rows path baked a machine layout into a tracked tool: the caller passes the file."""
+    monkeypatch.delenv("ROOT_REDS_ROWS", raising=False)
+    run = tmp_path / "run.txt"
+    run.write_text("FAIL  c/computed_goto.c [-O2]: x\n")
+    try:
+        rr.main([str(run)])
+    except SystemExit as stop:
+        assert "rows file not found" in str(stop) and "ROOT_REDS_ROWS" in str(stop)
+    else:
+        raise AssertionError("with no rows file named the tool read a default")
+    assert "Path.home" not in Path(rr.__file__).read_text()
