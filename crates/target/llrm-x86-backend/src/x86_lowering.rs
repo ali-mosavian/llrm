@@ -211,6 +211,9 @@ pub struct X86Lowering<'a> {
     /// than the pin's chain (DEVIATE MUL-OS): `min_size` then holds for the
     /// other rules, not for `combineMul`.
     pub imul_if_smaller: bool,
+    /// The build is for size (`-Os`, `-Oz`): `hasOptSize`, whatever `min_size`
+    /// says.
+    pub for_size: bool,
     /// DEVIATE MUL-HOT (owner x86-m32, exit 2026-11-24): the block runs more
     /// than once per run of the program (its frequency over the function's
     /// entry times how often its direct callers run it) at
@@ -545,7 +548,7 @@ impl CombineHooks for X86Lowering<'_> {
     /// DEVIATE SD213-OS (see `poison::Assume`): at `-Os` a load through a
     /// defined pointer is defined.
     fn loads_are_defined(&self) -> bool {
-        self.min_size
+        self.for_size
     }
 
     fn fold_sext_in_reg_of_load(&self) -> bool {

@@ -17,6 +17,7 @@ fn combined(build: impl FnOnce(&mut SelectionDAG, SDValue, SDValue, SDValue) -> 
     dag.set_root(root);
     let mut hooks = X86Lowering {
         imul_if_smaller: false,
+        for_size: false,
         hot_chains: false,
         share_products: false,
         cmov: true,
