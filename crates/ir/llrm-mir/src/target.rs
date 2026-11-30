@@ -599,11 +599,14 @@ pub struct Tuning {
     /// carries around a loop (`Tti::licm_float_register_limit`); none: both
     /// do every one, as the pin.
     pub licm_float_register_limit: Option<u32>,
-    /// SWITCH-SIZE-RATIO, no target sets it since 2026-11-30 (QB m32 -Os: the
-    /// pin is 67 B smaller, clocks equal): GCC's
+    /// DEVIATE SWITCH-SIZE-RATIO (owner x86-m32, exit 2026-12-21): GCC's
     /// `jump-table-max-growth-ratio-for-size`, in percent: tuned for size, a
     /// jump table's range may be at most this share of the compares its
-    /// clusters need. none: the pin's density alone.
+    /// clusters need. none: the pin's density alone. Measured 2026-11-30, m32
+    /// -Os, both sets: x_switch_ranges (vsgcc, DOS) is 407 B against 446 B
+    /// with the pin's density alone (the only one of 151 programs that moves);
+    /// QB m32: the pin's is 67 B smaller over 126 modules. The counted cell
+    /// decides: dropped by #11060, restored here.
     pub jump_table_size_growth_ratio: Option<u64>,
     /// Two compares joined by `and`/`or` stay two branches at every level, as
     /// the pin does at optsize; false: the pin's cost rule decides.
