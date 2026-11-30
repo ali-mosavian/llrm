@@ -241,12 +241,13 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         counter_exit_compare_clocks: costs.add,
         rep_stos_at_size: true,
         rep_movs_at_size: true,
-        // DEVIATE MOVE-RATIO-OS (owner x86-m32-b, exit 2026-11-30): gcc moves a
+        // DEVIATE MOVE-RATIO-OS (owner x86-m32, exit 2026-12-21, measured
+        // 2026-11-30 QB m32 -Os: the pin is +197 B in 16 modules): gcc moves a
         // constant block by pieces only while their count is under MOVE_RATIO,
         // 3 when optimising for size (i386.h:1866; `set_ratio_size` above is
         // the memset side), else `rep movs`; the pin's four pairs
-        // (`MaxStoresPerMemcpyOptSize`) copied a 13-byte name as 8 moves
-        // (QB dialog.c `find`: 38 B against 7).
+        // (`MaxStoresPerMemcpyOptSize`) copied a 13-byte name as 8 moves (QB
+        // dialog.c `find`: 38 B against 7).
         max_stores_per_memcpy_opt_size: 2,
         sdiv_pow2_stays_at_size: false,
         // DEVIATE MERGEFUNC-OS (owner w12, exit 2026-12-22):
@@ -264,9 +265,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE LSR-PHI (owner x87, exit 2026-11-24):
         // see `Tuning::lsr_phi_operand_uses`.
         lsr_phi_operand_uses: true,
-        // DEVIATE LU14 (owner x86-m32, exit 2026-11-30):
-        // see `Tuning::lsr_both_use_orders`.
-        lsr_both_use_orders: true,
         // DEVIATE FMULADD-SPLIT (owner x87-c, exit 2026-11-24): see
         // `Tti::splits_invariant_fmuladd`.
         splits_invariant_fmuladd: true,
@@ -277,7 +275,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         inline_never_grows_without_rate: true,
         jump_threading_latch_trial_at_size: true,
         switch_lookup_trial_at_size: true,
-        jump_table_size_growth_ratio: Some(300),
         // The x87 stack has eight slots; an operation in a loop needs three of
         // them (its two operands and its result: `CARRY_RESERVE` of
         // `machinelicm.rs`), so five values may cross the loop. The x_matmul_f
@@ -450,9 +447,12 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // into the arm. A taken `jcc` is 3 clocks, a fallen-through one 1
         // (`timings.times`).
         select_optimize_penalty: Some(2),
-        // DEVIATE IND-PREFIX (owner x87, exit 2026-11-30): `short i` is a
+        // DEVIATE IND-PREFIX (owner x86-m32, exit 2026-12-21): `short i` is a
         // 32-bit counter; the 486 and P5 pay a prefix on every 16-bit
-        // operation (ring -O2: 67177 clk, gcc 61179).
+        // operation (ring -O2: 67177 clk, gcc 61179). 2026-11-30: the pin
+        // emits `cmp cx, 30003` in ring where this emits `cmp ecx`; bytes
+        // -1 (ring) and +1 (tile). `modelclk.py` does not price the prefix
+        // (ring 60354 clk either way), so there is no clock re-measure yet.
         prefixed_16_bit_counters: true,
         // DEVIATE REC5-1 (owner w2, exit 2026-11-20), not at -Os:
         // see `Tuning::ipsccp_widen_keeps_sign`.
@@ -950,6 +950,18 @@ mod tests {
     #[test]
     fn test_a_loop_header_pad_has_no_byte_limit_as_the_pin() {
         assert_eq!(llrm_target::Target::loop_alignment_max_skip(&super::M32), 0);
+    }
+
+    /// LU14 and SWITCH-SIZE-RATIO (exit 2026-11-30) bought no clocks on the 14
+    /// QB programs and cost bytes (QB m32 with the pin's value: -103 B at -O2,
+    /// -53 B at -Os for LU14, -67 B at -Os for the ratio); m32 kept them and
+    /// left code the pin does not make.
+    #[test]
+    fn test_the_dropped_deviations_have_the_pins_values() {
+        let tuning = super::tuning(&llrm_mir::target::OperationCosts::default());
+        let pin = llrm_mir::target::Tuning::PIN;
+        assert_eq!(tuning.lsr_both_use_orders, pin.lsr_both_use_orders);
+        assert_eq!(tuning.jump_table_size_growth_ratio, pin.jump_table_size_growth_ratio);
     }
 
     /// #9101 narrowed every target's -O1 unroll trial to nests; only m32 was

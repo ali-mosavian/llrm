@@ -718,7 +718,7 @@ impl GvnPass<'_> {
     /// the Os A/B supports (refinement tried 2026-11-24: -1 B, 4 modules grow).
     /// `optsize`/`minsize` on a target that says so
     /// (`Tti::load_pre_off_at_size`). DEVIATE LP1-FP (owner x86-m32, exit
-    /// 2026-11-30): whether replacing `load` by the values
+    /// 2026-12-21): whether replacing `load` by the values
     /// `values_per_block` gives it (and a load in each of
     /// `unavailable_blocks`) leaves the float file room. A float load in a loop
     /// whose value comes from outside it is a phi at the loop's header, held

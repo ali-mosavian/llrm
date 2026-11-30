@@ -1163,7 +1163,9 @@ impl<'a> RAGreedy<'a> {
         Some(self.try_evict(virt, order, new_vregs, cost, fixed).unwrap_or(phys))
     }
 
-    /// DEVIATE C5 (owner greedy-subreg; exit 2026-12-05: replaced by a general
+    /// DEVIATE C5 (owner greedy-subreg; exit 2026-12-21, measured 2026-11-30:
+    /// m32 no object differs 126 QB modules, 239 C cells, -Os/-O2/-O3; m64 QB
+    /// -Os the pin is +292 B, -O2 -422 B: replaced by a general
     /// rule or kept with a new number). Without it the m32+m64 bench has 17
     /// rows worse, +299 B (grep O2 +48, matmul +32, nbody_fixed +32); it costs
     /// 30.9 M Ir on memory_expansion O2 (0.3%). Pin: `tryAssign` takes the

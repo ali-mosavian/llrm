@@ -19,13 +19,13 @@
 //! join.
 //!
 //! # Deviation
-//! DEVIATE MERGEFUNC-CMP (owner x86-m32, exit 2026-11-30): the pin answers a
-//! three-way order (`int`) so that a `std::set` can sort functions; this
-//! answers a symmetric yes/no, and the caller buckets by `function_hash` and
-//! compares a function against one representative of each class in its bucket.
-//! The pin's order is only a means to the same classes. A function with an
-//! instruction the comparison does not know is equal to nothing: a
-//! missed merge, never a wrong one.
+//! MERGEFUNC-CMP, a difference of form only (the classes are the pin's): the
+//! pin answers a three-way order (`int`) so that a `std::set` can sort
+//! functions; this answers a symmetric yes/no, and the caller buckets by
+//! `function_hash` and compares a function against one representative of each
+//! class in its bucket. The pin's order is only a means to the same classes. A
+//! function with an instruction the comparison does not know is equal to
+//! nothing: a missed merge, never a wrong one.
 //!
 //! # Example
 //! ```text
@@ -313,10 +313,11 @@ impl Comparator<'_> {
 /// other becomes a thunk, a tail call of the kept one with its own arguments
 /// (`writeThunk`). A thunk is a `jmp` once lowered.
 ///
-/// DEVIATE MERGEFUNC-ALIAS (owner x86-m32, exit 2026-11-30): the pin writes an
-/// alias where the target allows one; this writes a thunk. DEVIATE
-/// MERGEFUNC-ROUNDS: merging can make two callers equal, so the pass repeats
-/// while it merges (the pin's `Deferred`).
+/// DEVIATE MERGEFUNC-ALIAS (owner x86-m32, exit 2026-12-21, measured 2026-11-30
+/// QB m32 -Os: at most 30 thunks of 5 B in 126 modules, a trial recompile may
+/// count one twice, -O2 none): the pin writes an alias where the target allows
+/// one; this writes a thunk. DEVIATE MERGEFUNC-ROUNDS: merging can make two
+/// callers equal, so the pass repeats while it merges (the pin's `Deferred`).
 pub struct MergeFunctions;
 
 impl ProgramPass for MergeFunctions {
