@@ -4,6 +4,7 @@
   qbclock.py build ARCH LEVEL VARIANT DIST SRC OUT   copy SRC to OUT and make build/hostperf/basic (VARIANT ours|gcc|clang; ARCH m32|m64|arm64)
   qbclock.py bench OUT_PREFIX...                      perf stat each OUT_PREFIX-{ours,gcc,clang}/build/hostperf/basic over tools/bench/*.bas
   qbclock.py count EXE PROG                           guest instructions of an arm64 EXE on PROG (qemu-aarch64, one instruction per block)
+  qbclock.py table ARCH LEVEL DIST SRC OUT_PREFIX     the bytes table (qbbars.py) with the linked images of OUT_PREFIX-{ours,gcc,clang} and their link line's module set
   qbclock.py cc ARGS...                               the make's HOST_CC (env QBV, QBA, QBDIST, PIN_BIN)
 
 A module llrm-cc refuses fails the build: there is no gcc fallback, so a refused module cannot read as 'unchanged'.
@@ -154,6 +155,19 @@ def measure(exe, prog, cwd):
     return got.get("cycles:u"), got.get("instructions:u")
 
 
+def table_env(arch, src, prefix, environ=os.environ):
+    """The environment qbbars.py reads the linked columns from: the images `build` made (ours, gcc, and clang where the arch has one) and the make target they link, so the
+    table never ships with the linked column empty."""
+    variants = ("ours", "gcc") if arch.startswith("m68k") else ("ours", "gcc", "clang")
+    images = ",".join(f"{v}={prefix}-{v}/{BUILD_TARGET}" for v in variants)
+    return {**environ, "QB_TREE": src, "QB_LINKED_IMAGES": images, "QB_LINK_TARGET": BUILD_TARGET}
+
+
+def table(arch, level, dist, src, prefix):
+    qbbars = os.path.join(os.path.dirname(os.path.abspath(__file__)), "qbbars.py")
+    return subprocess.run([sys.executable, qbbars, arch, level, dist], env=table_env(arch, src, prefix)).returncode
+
+
 def bench(prefixes):
     for prefix in prefixes:
         rows = {}
@@ -178,4 +192,4 @@ def bench(prefixes):
 
 if __name__ == "__main__":
     command, rest = sys.argv[1], sys.argv[2:]
-    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*rest), "bench": lambda: bench(rest), "count": lambda: print(count(*rest)) or 0}[command]())
+    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*rest), "bench": lambda: bench(rest), "count": lambda: print(count(*rest)) or 0, "table": lambda: table(*rest)}[command]())

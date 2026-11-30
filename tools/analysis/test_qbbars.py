@@ -269,3 +269,18 @@ def test_a_bar_build_line_without_the_shared_flags_is_named_and_the_override_car
 def test_the_m68k_bar_says_it_is_module_objects_unlinked():
     ns3 = under_test('m68k-68020')
     assert 'module objects, unlinked' in ns3['report']([('a.c', {'ours': 1, 'ours_whole': 1, 'gcc': 1, 'gcc_whole': 1})])[0]
+
+
+def test_the_link_line_names_the_sources_of_its_objects_and_a_prebuilt_one_by_its_path():
+    """The clock binary's module set is read from the link line of `make -n`: each object mapped to the source a compile line made it from."""
+    made = 'cc -c src/a.c -o build/a.o\ncc -c src/b.c -o build/b.o\ncc -o build/basic build/b.o build/a.o lib/prebuilt.o -lm\n'
+    assert under_test()['link_sources'](made) == ['lib/prebuilt.o', 'src/a.c', 'src/b.c']
+
+
+def test_a_table_without_linked_images_says_linked_not_measured_in_its_header(monkeypatch):
+    """Until the runner sets QB_LINKED_IMAGES every table must say its linked column is empty, not look complete."""
+    res = [('a.c', {'ours': 1, 'ours_whole': 1, 'gcc': 1, 'gcc_whole': 1, 'clang': 1, 'clang_whole': 1})]
+    monkeypatch.delenv('QB_LINKED_IMAGES', raising=False)
+    assert under_test()['report'](res)[0].endswith('| linked: not measured')
+    monkeypatch.setenv('QB_LINKED_IMAGES', 'ours=x')
+    assert 'not measured' not in under_test()['report'](res)[0]

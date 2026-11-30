@@ -105,3 +105,13 @@ def test_the_guest_instruction_count_is_one_per_translation_block(tmp_path):
     env = dict(os.environ, PATH=f"{tmp_path}:" + os.environ["PATH"])
     out = subprocess.run(["python3", os.path.join(HERE, "qbclock.py"), "count", "exe", "prog.bas"], env=env, capture_output=True, text=True)
     assert out.stdout.strip() == "3", out
+
+
+def test_the_table_runner_sets_the_linked_columns_itself(tmp_path):
+    """qbbars.py read the linked columns from the environment and nothing set them: every table had them empty. `qbclock.py table` names the images `build` made and the link target."""
+    import qbclock
+
+    env = qbclock.table_env("m32", str(tmp_path), "/o/m32-Os", {})
+    assert env["QB_LINKED_IMAGES"] == "ours=/o/m32-Os-ours/build/hostperf/basic,gcc=/o/m32-Os-gcc/build/hostperf/basic,clang=/o/m32-Os-clang/build/hostperf/basic"
+    assert env["QB_LINK_TARGET"] == "build/hostperf/basic" and env["QB_TREE"] == str(tmp_path)
+    assert "clang" not in qbclock.table_env("m68k-68020", str(tmp_path), "/o/p", {})["QB_LINKED_IMAGES"]
