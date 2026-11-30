@@ -7,7 +7,8 @@
 
 /// The M68k datalayout of the patched clang for `m68k-linux-gnu`
 /// (toolchain/clang/m68k-linux.patch): the pin's, with `f80:32` for the 12-byte
-/// `long double` (DEVIATE M68K-LONG-DOUBLE).
+/// `long double` (DEVIATE M68K-F80-LAYOUT m68k 2027-03-31: the pin's M68k has
+/// no `f80`; exit when it gains one, or a re-check on that date).
 pub const DATALAYOUT: &str = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-f80:32-n8:16:32-a:0:16-S16";
 
 /// The pin's own, which every module without an `x86_fp80` may state: it

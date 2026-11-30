@@ -127,11 +127,11 @@ static TABLE: &[(Libcall, &str)] = &[
     (Fcmp3(Ogt, MVT::F64), "__gtdf2"),
     (Fcmp3(Uo, MVT::F32), "__unordsf2"),
     (Fcmp3(Uo, MVT::F64), "__unorddf2"),
-    // DEVIATE F80-SOFT-LIBCALLS: the pin's RuntimeLibcalls.td names no routine
-    // for `f80` (x86 computes it with the x87); a target with none (m68k
-    // without a 68881 pass) calls libgcc's, which gcc's soft-float `long
-    // double` calls. Owner m68k. Exit: the pin's M68k gains `f80`, or a
-    // re-check on 2027-03-31.
+    // DEVIATE M68K-F80-SOFT-LIBCALLS m68k 2027-03-31: the pin's
+    // RuntimeLibcalls.td names no routine for `f80` (x86 computes it with the
+    // x87); a target with none (m68k) calls libgcc's, which gcc's soft-float
+    // `long double` calls. Exit: the pin's M68k gains `f80`, or a re-check on
+    // 2027-03-31.
     (Add(MVT::F80), "__addxf3"),
     (Sub(MVT::F80), "__subxf3"),
     (Mul(MVT::F80), "__mulxf3"),

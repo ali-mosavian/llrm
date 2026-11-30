@@ -371,7 +371,8 @@ impl TargetLowering {
     }
 
     /// `RTLIB::ADD_F80` and the rest: libgcc's names for the `f80` arithmetic a
-    /// target with no x87 calls (DEVIATE F80-SOFT-LIBCALLS, `libcalls`).
+    /// target with no x87 calls (DEVIATE M68K-F80-SOFT-LIBCALLS, see
+    /// `libcalls`).
     pub fn set_soft_f80_libcall_names(&mut self) {
         for (op, call) in [
             (ISD::FAdd, Libcall::Add(MVT::F80)),
