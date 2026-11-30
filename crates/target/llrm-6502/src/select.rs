@@ -213,7 +213,7 @@ impl Default for TextCache {
 
 impl Drop for TextCache {
     fn drop(&mut self) {
-        if std::env::var_os("LLRM_DEBUG_TRIAL").is_some() {
+        if llrm_support::env_set("LLRM_DEBUG_TRIAL") {
             eprintln!("trial texts: {} written, {} found", text_compiles(), text_hits());
         }
         TEXTS.with(|texts| *texts.borrow_mut() = None);
