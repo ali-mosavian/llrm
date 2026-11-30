@@ -38,7 +38,7 @@ use llrm_transforms::trial::{self, differing, only};
 
 use super::{Options, assembled, assembled_module, compiled_module, optimized_program, stage_files};
 use crate::backend::cpu::Profile;
-use crate::backend::{executed, masm};
+use crate::backend::{assemble, combiner, executed, masm};
 
 /// The -O1 trial's loop-size limit, on a target that states one.
 fn o1_unroll_limit(options: &Options) -> Option<u32> {
@@ -412,6 +412,11 @@ struct Variant {
     folded: bool,
     /// A function calls a locally binding callee the facts skip.
     ipra: bool,
+    /// The combiner left a chain alone for its -Os size rule.
+    chain: bool,
+    /// The functions as this variant's assembly made them, for the second
+    /// assembly of COMBINER-OS-TRIAL to take the unchanged ones from.
+    memo: Option<assemble::Memo>,
 }
 
 /// `program` assembled, noting whether the backend folded a leaf.
@@ -422,9 +427,12 @@ fn built(
 ) -> Result<Variant, String> {
     let _ = crate::backend::leaffold::take_folded();
     let _ = trial::take_ipra_matters();
-    let built = assembled(&program, name, options)?;
+    let _ = combiner::left_at_size();
+    let (built, memo) = assemble::recording(|| assembled(&program, name, options));
+    let built = built?;
     let ipra = trial::take_ipra_matters();
-    Ok(Variant { built, program, folded: crate::backend::leaffold::take_folded(), ipra })
+    let chain = combiner::left_at_size();
+    Ok(Variant { built, program, folded: crate::backend::leaffold::take_folded(), ipra, chain, memo })
 }
 
 /// DEVIATE LEAF-FOLD-TRIAL: where the backend folded a leaf's constant into the
@@ -444,32 +452,55 @@ fn with_leaf_trial(
             (Some(a), Some(b)) if b.total() < a.total()
         )
     };
+    // The module assembled again under each trial's setting; a trial kept stays
+    // on for the ones after it.
+    let (mut ipra_on, mut chain_on) = (false, false);
+    let remade = |ipra_on: bool, chain_on: bool| {
+        combiner::rebuilding(chain_on, || {
+            if ipra_on {
+                trial::with_ipra_binds_local(|| assembled(&variant.program, name, options))
+            } else {
+                assembled(&variant.program, name, options)
+            }
+        })
+    };
     // DEVIATE IPRA-OS-TRIAL: the module assembled with the locally binding
     // callees' register facts, kept where the object is smaller.
-    let mut ipra_on = false;
     if variant.ipra && ipra_trial(options) {
-        let second = trial::with_ipra_binds_local(|| assembled(&variant.program, name, options))?;
+        let (second, memo) = assemble::recording(|| remade(true, false));
+        let second = second?;
         ipra_on = smaller_than(&variant.built, &second);
         if llrm_support::debug::enabled("trial") {
             eprintln!("trial ipra-local: {}", if ipra_on { "kept" } else { "put back" });
         }
         if ipra_on {
             variant.built = second;
+            variant.memo = memo;
+        }
+    }
+    // COMBINER-OS-TRIAL: where the combiner left a chain
+    // for its size rule, the module is assembled with the rule lifted and kept
+    // where it is smaller (clocks break a tie).
+    if variant.chain && combiner_trial(options) {
+        let second = match &variant.memo {
+            Some(memo) => assemble::reusing(memo, || remade(ipra_on, true)),
+            None => remade(ipra_on, true),
+        }?;
+        chain_on = combiner_pays(&variant.built, &second, options, unpadded)?;
+        if llrm_support::debug::enabled("trial") {
+            eprintln!("trial combiner-os: {}", if chain_on { "kept" } else { "put back" });
+        }
+        if chain_on {
+            variant.built = second;
         }
     }
     if !variant.folded || !leaf_fold_trial(options) {
-        if ipra_on {
+        if ipra_on || chain_on {
             stage_files(options, "", &variant.built)?;
         }
         return Ok(variant.built);
     }
-    let second = crate::backend::leaffold::without(|| {
-        if ipra_on {
-            trial::with_ipra_binds_local(|| assembled(&variant.program, name, options))
-        } else {
-            assembled(&variant.program, name, options)
-        }
-    })?;
+    let second = crate::backend::leaffold::without(|| remade(ipra_on, chain_on))?;
     let smaller = smaller_than(&variant.built, &second);
     if llrm_support::debug::enabled("trial") {
         eprintln!("trial leaffold: {}", if smaller { "put back" } else { "kept" });
@@ -477,6 +508,28 @@ fn with_leaf_trial(
     let chosen = if smaller { second } else { variant.built };
     stage_files(options, "", &chosen)?;
     Ok(chosen)
+}
+
+/// Whether `second` replaces `first`: `trial::chooses_at_size_priced` on the
+/// unpadded bytes, the clocks priced only on a tie.
+fn combiner_pays(
+    first: &masm::Module,
+    second: &masm::Module,
+    options: &Options,
+    unpadded: &dyn Fn(&masm::Module) -> Option<Sizes>,
+) -> Result<bool, String> {
+    let (Some(kept), Some(other)) = (unpadded(first), unpadded(second)) else { return Ok(false) };
+    trial::chooses_at_size_priced(other.total() - kept.total(), || {
+        let priced = |built: &masm::Module| rotation_work(built, options, false, false);
+        priced(first).zip(priced(second)).map(|(was, is)| was - is).ok_or_else(|| String::from("unpriced"))
+    })
+    .or_else(|_| Ok(false))
+}
+
+/// Whether the module is assembled with and without COMBINER-OS-TRIAL: a size
+/// build.
+fn combiner_trial(options: &Options) -> bool {
+    options.cpu().is_ok_and(|cpu| cpu.size) && !combiner::trial_off()
 }
 
 /// Whether the module is assembled with and without IPRA-OS-TRIAL: a size
@@ -527,7 +580,7 @@ pub fn compiled_module_trying(
     }
     let dimensions = if over_trial_cap(&module, options) { Vec::new() } else { Dimension::of(options) };
     if dimensions.is_empty() {
-        if !leaf_fold_trial(options) && !ipra_trial(options) {
+        if !leaf_fold_trial(options) && !ipra_trial(options) && !combiner_trial(options) {
             return compiled_module(module, name, options);
         }
         let variant = built(optimized_program(module, options)?, name, options)?;

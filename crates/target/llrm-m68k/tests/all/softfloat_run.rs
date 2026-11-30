@@ -1,6 +1,6 @@
 //! Float code run against gcc's: `softfloat_rt/ops.ll` compiled by us, called
 //! from a C `main` that gcc builds with `-msoft-float`, so that both sides call
-//! the same runtime routines (`softfloat_rt/fpu_rt.s`, the libgcc names over
+//! the same runtime routines (`runtime/softfloat.s`, the libgcc names over
 //! the FPU, run on a 68040 model). The doubles and floats cross the call in the
 //! ABI's words, the high word first; an operation mapped to the wrong routine,
 //! a comparison read with the wrong sign, or a swapped word is a MISMATCH.
@@ -54,7 +54,9 @@ fn run_with(cpu: &str) {
     let exe = support::unique_path("softfloat-exe");
     std::fs::write(&source, globalised(&text)).unwrap();
     assert!(assemble.arg(format!("-m{cpu}")).arg("-o").arg(&ops).arg(&source).status().unwrap().success());
-    assert!(assemble_rt.args(["-m68040", "-o"]).arg(&rt).arg(fixture("fpu_rt.s")).status().unwrap().success());
+    assert!(
+        assemble_rt.args(["-m68040", "-o"]).arg(&rt).arg(support::runtime("softfloat.s")).status().unwrap().success()
+    );
     let linked = link
         .args(["-msoft-float", &format!("-m{cpu}"), "-O1", "-nostdlib", "-static", "-ffreestanding"])
         .arg(fixture("main.c"))

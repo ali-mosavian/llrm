@@ -3,19 +3,20 @@
 //! Itanium ABI would. Needs the patched clang (`LLRM_CLANG_M16`) and the Open
 //! Watcom headers (`{ow}`, tools/ow-fetch.sh).
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
 use std::path::Path;
-use std::process::Command;
 
 /// volatile_bitfield.c -Os was 283 B against 230 B built the DOS compilers'
 /// way: `unsigned a:3, f:15` shared one 32-bit container, so each access was a
 /// dword read-modify-write instead of a byte or a word.
 #[test]
 fn bit_fields_are_laid_out_in_units_of_their_declared_type() {
-    if std::env::var_os("LLRM_CLANG_M16").is_none() || !llrm_cc::ow_present() {
-        eprintln!("skipped: LLRM_CLANG_M16 is not set or the Open Watcom tree is missing (tools/ow-fetch.sh)");
+    if !tools::needs("x86_16-wat") {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -33,12 +34,8 @@ fn bit_fields_are_laid_out_in_units_of_their_declared_type() {
          int x;\n",
     )
     .unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_16-wat")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+    let run = tools::cc("x86_16-wat")
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-O2", "-w", "-c", "-march=i486", "-o"])
         .arg(dir.join("b.o"))
         .arg(dir.join("b.c"))

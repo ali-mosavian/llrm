@@ -6,6 +6,9 @@
 //! push; across a call of one that calls an unseen routine it still needs the
 //! saved registers. Needs `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
@@ -42,7 +45,7 @@ fn assembly_run(
     binds_local: bool,
     env: &[(&str, &str)],
 ) -> String {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "ipra-local-{}-{source}-{level}-{}-{binds_local}-{}",
         std::process::id(),

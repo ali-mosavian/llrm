@@ -2,11 +2,14 @@
 //! the pin keeps one dword load and `shld`. Needs the pinned clang
 //! (`LLRM_CLANG_M16`) and the Open Watcom headers (`{ow}`, tools/ow-fetch.sh).
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 fn has(
@@ -25,12 +28,8 @@ fn compile(
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("d.c"), source).unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_16-dos")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+    let run = tools::cc("x86_16-dos")
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-Os", "-w", "-c", "-march=i386", "-o"])
         .arg(dir.join("d.o"))
         .arg(dir.join("d.c"))
@@ -41,11 +40,7 @@ fn compile(
 }
 
 fn available() -> bool {
-    let set = std::env::var_os("LLRM_CLANG_M16").is_some() && llrm_cc::ow_present();
-    if !set {
-        eprintln!("skipped: LLRM_CLANG_M16 is not set or the Open Watcom tree is missing (tools/ow-fetch.sh)");
-    }
-    set
+    tools::needs("x86_16-dos")
 }
 
 /// `long g(long *p) { return *p; }` was `mov eax,[bx]; shld edx,eax,16` (8 B,
@@ -87,12 +82,8 @@ fn one_half_of_a_dword_load_does_not_loop() {
         "struct S { long a; long b; };\nextern void use(short v);\nvoid f(struct S *p) { use((short)p->b); }\n",
     )
     .unwrap();
-    let mut run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_16-dos")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+    let mut run = tools::cc("x86_16-dos")
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-Os", "-w", "-c", "-march=i386", "-o"])
         .arg(dir.join("d.o"))
         .arg(dir.join("d.c"))

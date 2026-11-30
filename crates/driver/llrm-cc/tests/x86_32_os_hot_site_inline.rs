@@ -5,13 +5,16 @@
 //! (`suggest.c` +92 B), so HOT-INLINE-TRIAL compiles again with the calls kept
 //! and the finished object decides. Needs `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
 /// The object of `m32_os_hot_site_inline.c` at -Os: its listing and its code
 /// and data bytes.
 fn object(trial: bool) -> (String, u32) {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let name = format!("x86-os-hot-site-inline-{}-{trial}", std::process::id());
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);

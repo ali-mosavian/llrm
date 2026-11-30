@@ -5,8 +5,10 @@
 //! other arms of u64_shift_select_arms behind long jumps (+33 B against the
 //! pin).
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn test_m32_o2_an_even_branch_falls_into_its_true_arm() {
@@ -20,8 +22,7 @@ fn test_m32_o2_an_even_branch_falls_into_its_true_arm() {
          u64 m = (a & 0x7FFFFF) | 0x800000;\n    report((long)(e >= 23 ? m << (e - 23) : m >> (23 - e)));\n}\n",
     )
     .unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
+    let run = tools::cc("x86_32-linux")
         .args(["-m32", "-march=i486", "-O2", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))

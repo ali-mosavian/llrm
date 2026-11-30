@@ -14,4 +14,9 @@ mkdir -p $VSGCC_WORK/b $VSGCC_WORK/o; cp -a $BASE/main24d/b/. $VSGCC_WORK/b/; cp
 export VSGCC_ONLY=llrm
 built=$($H/build.sh $PROG 2>&1) || { echo "$built" >&2; exit 1; }
 if grep -qE "FAIL" <<<"$built"; then echo "$built" >&2; exit 1; fi
-uv run -q --project $R/tools python $H/harness.py $PROG $VARIANT | tail -n 1
+UV=${LLRM_UV:-$(command -v uv || true)}
+if [ -z "$UV" ]; then  # the gate's machine lacks it: the prefix is the one tests/common/env_fault.rs writes
+  PREFIX=$(sed -n 's/.*PREFIX: &str = "\(.*\)";/\1/p' "$R/crates/driver/llrm-cc/tests/common/env_fault.rs")
+  echo "${PREFIX:-environment fault:} uv is not on PATH; install it or set LLRM_UV" >&2; exit 2
+fi
+"$UV" run -q --project $R/tools python $H/harness.py $PROG $VARIANT | tail -n 1

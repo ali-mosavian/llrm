@@ -6,6 +6,9 @@
 //! AArch64 binutils objcopy and `llrm-arm64-llc` built beside the driver: a
 //! missing tool fails the test.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "../../../target/llrm-arm64/tests/support/clang.rs"]
 mod clang;
 
@@ -27,8 +30,7 @@ fn test_arm64_asm_blocks_compute_what_the_source_says_at_every_level() {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let object = dir.join("a.o");
-        let done = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", "arm64-linux")
+        let done = tools::cc("arm64-linux")
             .env("LLRM_A64_CLANG", &clang)
             .args([level, "-w", "-c", "-o"])
             .arg(&object)
@@ -58,8 +60,7 @@ fn test_a_block_may_clobber_callee_saved_registers_and_the_frame_saves_them() {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (object, program) = (dir.join("a.o"), dir.join("a.out"));
-        let done = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", "arm64-linux")
+        let done = tools::cc("arm64-linux")
             .env("LLRM_A64_CLANG", &clang)
             .args([level, "-w", "-c", "-o"])
             .arg(&object)
@@ -87,8 +88,7 @@ fn test_a_value_kept_across_an_asm_block_stays_in_its_register() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let listing = dir.join("a.s");
-    let done = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "arm64-linux")
+    let done = tools::cc("arm64-linux")
         .env("LLRM_A64_CLANG", &clang)
         .args(["-O2", "-w", "-S", "-o"])
         .arg(&listing)
@@ -120,8 +120,7 @@ fn test_accesses_around_an_asm_block_are_not_paired_across_it() {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (object, program) = (dir.join("a.o"), dir.join("a.out"));
-        let done = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", "arm64-linux")
+        let done = tools::cc("arm64-linux")
             .env("LLRM_A64_CLANG", &clang)
             .args([level, "-w", "-c", "-o"])
             .arg(&object)
@@ -148,8 +147,7 @@ fn test_an_empty_template_needs_no_assembler() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let (object, program) = (dir.join("a.o"), dir.join("a.out"));
-    let done = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "arm64-linux")
+    let done = tools::cc("arm64-linux")
         .env("LLRM_A64_CLANG", dir.join("no-assembler"))
         .args(["-O2", "-w", "-c", "-o"])
         .arg(&object)
