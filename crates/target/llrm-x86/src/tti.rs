@@ -871,7 +871,7 @@ impl Tti for X86 {
         "X86"
     }
 
-    /// x86-64 first (DEVIATE VPEE6, owner x87-cordic-2, exit 2026-12-10): the
+    /// x86-64 first (DEVIATE VPEE6, owner x86, exit 2026-12-10): the
     /// other ports' backends are not known to select the vector loop's
     /// `reduce.or` and `reduce.umin`.
     fn vectorizes_early_exit(&self) -> bool {
@@ -930,7 +930,7 @@ impl Tti for X86 {
 
     /// DEVIATE UNROLL-THROUGH-CALLS: x86-64 (switch_jump_table O2: gcc unrolls
     /// the 10-trip `byte()` loop and folds its switch, 228 instructions).
-    /// owner: llrm-target-x86-m16-b, exit: 2026-11-30, or when the pin's
+    /// owner: x86, exit: 2026-11-30, or when the pin's
     /// analysis prices calls.
     fn unroll_prices_calls(&self) -> bool {
         self.quad
@@ -1083,7 +1083,7 @@ impl Tti for X86 {
         (self.size_bytes && kind == CostKind::CodeSize).then(|| crate::sizes::memory_intrinsic(family, length))
     }
 
-    /// D11-MEM (owner llrm-target-x86-m16-b, exit 2026-11-30): where the size
+    /// D11-MEM (owner x86, exit 2026-11-30): where the size
     /// guard holds, a constant-length copy or fill the DAG builder expands
     /// counts as the loads and stores it becomes, not the pin's one
     /// instruction: a 48-byte copy was inlined for a call of 10 bytes
@@ -1155,7 +1155,7 @@ impl Tti for X86 {
         Cost::BASIC * (arguments + 1)
     }
 
-    /// DEVIATE INLINE-BODY-CALL (owner llrm-target-x86-m64-b, exit 2026-12-15;
+    /// DEVIATE INLINE-BODY-CALL (owner x86, exit 2026-12-15;
     /// the m68k and z80 entries; the pin prices a call as one instruction and
     /// inlines these wrappers): a call inside an inlined body costs what the
     /// site's own call does, its argument setup and `call_code_size_percent`.
@@ -1325,7 +1325,7 @@ impl Tti for X86 {
         self.tuning.imul_at_size
     }
 
-    /// DEVIATE MERGEFUNC-LOCAL-X64 (owner llrm-target-x86-m16-b, exit
+    /// DEVIATE MERGEFUNC-LOCAL-X64 (owner x86, exit
     /// 2026-11-30): x86-64 drops a local function that is the same code as
     /// another at -O1 to -O3, as gcc's `-fipa-icf` does at -O2 (signbit_idioms:
     /// 8 of 24 functions were copies; each function is an FDE the start-up
@@ -1784,7 +1784,7 @@ impl Tti for X86 {
     /// registers (`movups`): one per register; a type under a register is one
     /// `movq` or `movd` (widened). A lane that is not an integer of 8 to 64
     /// bits, or a count with no `MVT`, is not priced (DEVIATE X86V1, owner
-    /// llrm-target-x86-m64-b, exit 2026-11-30).
+    /// x86, exit 2026-11-30).
     fn vector_memory_op_cost(
         &self,
         op: MemoryOp,
@@ -1815,7 +1815,7 @@ impl Tti for X86 {
     /// two; the predicates SSE2 has no compare for cost the instructions that
     /// make them (L3877), taking the second operand as no constant. A float
     /// lane or a 64-bit compare is not priced (DEVIATE X86V3, owner
-    /// llrm-target-x86-m64-b, exit 2026-12-10).
+    /// x86, exit 2026-12-10).
     fn vector_cmp_sel_cost(
         &self,
         op: CmpSel,
@@ -1876,7 +1876,7 @@ impl Tti for X86 {
     /// model, one per register for the throughput and one for the other
     /// kinds (`TCK_RecipThroughput` only scales). Byte shifts, a variable
     /// shift count and the divisions are not priced, so a loop holding one
-    /// stays scalar (DEVIATE X86V2, owner llrm-target-x86-m64-b, exit
+    /// stays scalar (DEVIATE X86V2, owner x86, exit
     /// 2026-11-24).
     fn vector_arithmetic_cost(
         &self,
@@ -1957,8 +1957,8 @@ impl Tti for X86 {
     /// and constants that differ by lane dearer ones (`SSE2ConstCostTable`);
     /// the operand information has no uniform flag, so the first is priced as
     /// the dearer variable and the second as a uniform constant (DEVIATE
-    /// X86V5, owner llrm-target-x86-m64-b, exit 2026-11-27).
-    /// DEVIATE WIDEN-MULT (owner llrm-target-x86-m64-b, exit 2026-11-30): a
+    /// X86V5, owner x86, exit 2026-11-27).
+    /// DEVIATE WIDEN-MULT (owner x86, exit 2026-11-30): a
     /// multiply of two lanes that are signed extensions of 16 bits or fewer
     /// is lowered as `pmullw`, `pmulhw`, the two unpacks and a
     /// sign extension of the 32-bit products (gcc's
@@ -2798,7 +2798,7 @@ impl Tti for X86 {
 
     /// DEVIATE WIDEN-COLD-CHREC: x86-64 (sieve O2/O3: +595 instructions of the
     /// 15223 for 2 phis the scan loop steps for 11 marking-loop entries).
-    /// owner: llrm-target-x86-m16-b, exit: 2026-11-30, or when the pin
+    /// owner: x86, exit: 2026-11-30, or when the pin
     /// weighs the entry frequency.
     fn avoids_cold_outer_addrec_expansion(&self) -> bool {
         self.quad

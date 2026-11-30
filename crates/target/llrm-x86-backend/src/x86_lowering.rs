@@ -794,7 +794,7 @@ pub fn promotes_i16(tli: &TargetLowering) -> bool {
     !tli.types.has_far_pointer()
 }
 
-/// DEVIATE I8-LEA (owner llrm-target-x86-m64-b, exit 2026-12-15, m64 only: at
+/// DEVIATE I8-LEA (owner x86, exit 2026-12-15, m64 only: at
 /// m32 -Os the extra zero-extends and moves cost +86 B on QB): `(x << 1) + C`
 /// at `i8`, and the shift feeding only it, is done in `i32` so it selects one
 /// `lea C(x, x)`. gcc's `ix86_expand_int_movcc` does the same for a constant
@@ -1173,7 +1173,7 @@ fn status_word_pays(
 
 /// The flags of `lhs` against `rhs` for the `sahf` condition `code` and the
 /// code that reads them: `FCMP` and `code`; with `status`, the compare's status
-/// word tested for that condition (DEVIATE X87-STATUS, owner x87-b, exit
+/// word tested for that condition (DEVIATE X87-STATUS, owner x86, exit
 /// 2026-11-24, gated by `Profile::tests_status_word`: the pin keeps `sahf`;
 /// gcc's `ix86_expand_fp_compare`, the `IX86_FPCMP_ARITH` strategy). The word
 /// is one value for every reader of the pair; each reader tests it where it
@@ -3719,7 +3719,7 @@ fn truncate_vector(
 /// lanes. The SSE4.1 `pmulld` shortcut does not apply here: this target has
 /// none.
 ///
-/// DEVIATE WIDEN-MULT (owner llrm-target-x86-m64-b, exit 2026-11-30): the same
+/// DEVIATE WIDEN-MULT (owner x86, exit 2026-11-30): the same
 /// for an `<8 x i64>` multiply whose operands have 16 significant bits each
 /// (`(long)a[i] * b[i]`): the product fits 32 bits, so it is an `i32` multiply
 /// and a sign extension, as gcc's `vect_recog_widen_mult_pattern` does; the pin
@@ -4385,7 +4385,7 @@ fn lower_shuffle_reduction(
 ///
 /// DEVIATE X86V6: the pin reads a word with `pextrw` and a byte as a word's
 /// half. Reason: no `X86ISD::PEXTRW` node here yet. Exit: add the node and its
-/// pattern; owner x87-cordic-2, review 2026-12-10.
+/// pattern; owner x86, review 2026-12-10.
 fn lower_extract_vector_elt(
     dag: &mut SelectionDAG,
     node: SDValue,
