@@ -1773,7 +1773,12 @@ def refused_tests_line(
     smoke = parity_smoke_module()
     broken = [name for name in new if name.endswith("did-not-run")]
     real = [name for name in new if name not in broken and not never_excused(name)]
+    prefix = smoke.env_fault_prefix()
+    faults = [name for name in real if smoke.CAUSES.get(name, "").startswith(prefix)]
+    real = [name for name in real if name not in faults]
     parts = skip_parts(new)
+    for name in faults:  # a missing binary or variable of the gate's machine: the batch's code is not what failed
+        parts.append(f"the gate's environment lacks what {name} needs: {smoke.CAUSES[name]} (a gate fault, not the batch's)")
     for name in broken:
         what = f"the lib-test stage could not run {name[len('unit '):].split('::', 1)[0]}" if name.startswith("unit ") else "the integration stage could not run its targets"
         parts.append(f"{what}: {smoke.CAUSES.get(name, 'no cause recorded')} (instrument failure, not the batch's)")
