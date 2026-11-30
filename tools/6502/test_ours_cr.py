@@ -407,9 +407,20 @@ class NotForThisTarget(unittest.TestCase):
         # the stub compiler exists, so the default would build the product runtime with it: this test is about N/A, not the link
         env = dict(os.environ, OURS_RT=RT, OURS_CORPUS=corpus, OURS_RTLIB="bss")
         cc = os.path.join(corpus, "cc"); Path(cc).write_text("#!/bin/sh\nexit 1\n"); os.chmod(cc, 0o755)
-        subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), cc, "O1", out, "m32"],
-                       capture_output=True, text=True, env=env, timeout=120)
+        done = subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), cc, "O1", out, "m32"],
+                              capture_output=True, text=True, env=env, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr[-300:])
         self.assertNotEqual(json.load(open(out + ".json"))[0][1], "N/A")
+
+    def test_a_missing_tool_is_named_an_environment_fault(self):
+        """The gate refused a batch with a bare FileNotFoundError for a table the run never wrote: the missing prerequisite was not named, so the refusal
+        read as the batch's."""
+        empty = tempfile.mkdtemp()
+        env = dict(os.environ, OURS_RT=RT, PATH=empty)
+        done = subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), "/nonexistent/llrm-cc", "O1", os.path.join(empty, "o.tsv")],
+                              capture_output=True, text=True, env=env, timeout=120)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("environment fault: cl65 is not on PATH", done.stderr)
 
 class Runner(unittest.TestCase):
     """The corpus runner printed "done" after 12 runs that had all crashed: it reads every run's exit status and tsv first."""
