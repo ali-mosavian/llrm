@@ -1858,9 +1858,18 @@ impl InlineSpiller<'_> {
         // hold what the body had at the start, so a copy folded into a
         // load is entered as a value to remake (its split pieces remake the
         // load).
+        // Only a value this copy alone defines: one a tied instruction
+        // redefines (`mov v, [h]; mulsd v, [k]`) is not the load
+        // afterwards. DEVIATE REMAT-VN-1 x86 2026-12-15: the tables are
+        // per register, the pin remakes per value number
+        // (`getVNInfoAt`); this guard narrows them. Exit: answer from
+        // the reaching def by value number.
+        let alone = |lis: &LiveIntervals, value: u32| {
+            lis.operands(value).iter().all(|operand| !operand.is_def || operand.instr == user)
+        };
         if self.tii.remat_shape(&folded) && folded.uses.is_empty() {
             let mut roots = self.tables.remat_roots.borrow_mut();
-            for value in &folded.defines {
+            for value in folded.defines.iter().filter(|value| alone(lis, **value)) {
                 self.tables.remat.borrow_mut().insert(*value);
                 roots.insert(*value, Arc::clone(&folded));
             }
