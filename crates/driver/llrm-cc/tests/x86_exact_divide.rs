@@ -5,12 +5,12 @@
 //! cqo; idiv rcx`): twice the instructions of clang's, and a 64-bit divide each
 //! call. Needs `LLRM_LLC`.
 
-use std::process::Command;
+#[path = "common/tools.rs"]
+mod tools;
 
 fn compiled(target: &str) -> String {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", target)
+    let llc = tools::llc();
+    let run = tools::cc(target)
         .env("LLRM_LLC", llc)
         .args(["-O2", "-w", "-S", "-o", "-"])
         .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/exact_divide.c"))

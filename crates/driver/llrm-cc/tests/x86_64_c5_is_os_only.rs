@@ -2,19 +2,20 @@
 //! at -O2 its m64 QB bytes were +422 B over the pin with no clock measured.
 //! `byte_multiply.c` at -O2 took `ebp` for a counter the pin gives `r9d`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
 use std::path::Path;
-use std::process::Command;
 
 fn listing(level: &str) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("c5-os-only-{level}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let done = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let done = tools::cc("x86_64-linux")
         .env(
             "LLRM_LLC",
             std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),

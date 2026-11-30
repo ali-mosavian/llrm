@@ -203,6 +203,9 @@ impl CgpAddr {
             unit.function,
             lowering_for(analyses, CgpStep::Branches).as_deref(),
         );
+        // After `splitBranchCondition`, as the pin: an `indirectbr` target's
+        // direct and indirect edges reach it through separate phis.
+        let split_indirect = llrm_analysis::edges::split_indirect_branch_critical_edges(unit.function);
         // DEVIATE CS1: a dear conversion of a select with a constant arm.
         let costs = analyses.outer().target().costs();
         let converted = crate::cgpselect::casts_branched(
@@ -314,6 +317,12 @@ impl CgpAddr {
             }
             None => false,
         };
+        // `optimizeInst`'s gep case, before the addresses are sunk: a pointer
+        // live across an `indirectbr`'s edges is read through its offset.
+        let unmerged = match analyses.outer().target().tti() {
+            Some(tti) => crate::cgpunmerge::geps_unmerged(unit.context, &*tti, unit.function),
+            None => false,
+        };
         let cold = cold_calls(unit.context, &analyses.outer().globals, unit.function);
         let cold = &cold;
         let addresses = match analyses.outer().target().tti() {
@@ -340,7 +349,7 @@ impl CgpAddr {
             Some(tti) => crate::cgpsplitgep::large_offsets_split(unit.context, unit.layout, &*tti, unit.function),
             None => false,
         };
-        if merged || converted {
+        if merged || converted || split_indirect {
             // A block went or came: the blocks and edges are not as they were.
             PreservedAnalyses::none()
         } else if phis
@@ -351,6 +360,7 @@ impl CgpAddr {
             || masks
             || addresses
             || split_gep
+            || unmerged
             || extended
             || sunk_casts
             || sunk_operands

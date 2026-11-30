@@ -3,18 +3,20 @@
 //! trial (DEVIATE UNROLL-OS-TRIAL) is on at m64 and keeps the unroll where the
 //! object is smaller. Needs `LLRM_LLC`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
 #[test]
 fn a_two_trip_double_loop_that_folds_is_unrolled_at_x86_64_os() {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("unroll-trial-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let asm = dir.join("u.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-Os", "-w", "-S", "-o"])
         .arg(&asm)
@@ -31,13 +33,12 @@ fn a_two_trip_double_loop_that_folds_is_unrolled_at_x86_64_os() {
 /// trial compares code alone.
 #[test]
 fn an_unroll_that_only_drops_constants_is_not_kept_at_x86_64_os() {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("unroll-trial-code-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let object = dir.join("u.o");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-Os", "-w", "-c", "-o"])
         .arg(&object)

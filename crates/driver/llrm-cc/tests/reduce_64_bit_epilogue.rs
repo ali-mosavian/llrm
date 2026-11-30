@@ -3,8 +3,10 @@
 //! lowering: `llrm-arm64-llc: @g: CannotSelect("Add")` and no object.
 //! The pin selects `addv h0, v0.4h`.
 
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
-use std::process::Command;
 
 const SOURCE: &str = "unsigned short g(const unsigned short *p, int n)\n{\n    unsigned short count = 0;\n    for (int i = 0; i < n; i++)\n        if (p[i] > 3) count++;\n    return count;\n}\n";
 
@@ -14,8 +16,7 @@ fn a_four_lane_epilogue_reduction_compiles() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("g.c"), SOURCE).unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "arm64-linux")
+    let run = tools::cc("arm64-linux")
         .args(["-O3", "-w", "-S", "-ffreestanding", "-o"])
         .arg(dir.join("g.s"))
         .arg(dir.join("g.c"))

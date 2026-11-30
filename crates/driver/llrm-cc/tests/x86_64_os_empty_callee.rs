@@ -1,20 +1,22 @@
 //! A callee emptied by the write-only removal of its only store keeps the
 //! `llrm.reads` it was stamped with, so the calls of it stay
 //! (byvalue_struct_address -Os: `foo` 40 B against clang's 1; here `forward` is
-//! a `jmp` to an empty `add_row`). Needs `LLRM_LLC`.
+//! a `jmp` to an empty `add_row`).
+
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
 use std::process::Command;
 
 /// The object and its disassembly.
 fn listing() -> (std::path::PathBuf, String) {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86_64-os-empty-callee-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let object = dir.join("a.o");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-Os", "-w", "-ffreestanding", "-c", "-o"])
         .arg(&object)

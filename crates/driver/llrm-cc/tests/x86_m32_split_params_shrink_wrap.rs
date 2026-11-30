@@ -5,11 +5,13 @@
 //! reserved the frame first for every leaf call (x_mergesort -O2: 1,598 pops
 //! against 797, 57,252 clk against gcc's 54,411).
 
+#[path = "common/tools.rs"]
+mod tools;
+
 #[path = "common/target_dir.rs"]
 mod target_dir;
 
 use std::path::Path;
-use std::process::Command;
 
 const SOURCE: &str = "static int a[256], b[256];\n\
     static void msort(int lo, int hi) {\n\
@@ -33,12 +35,8 @@ fn lines_before_first_push() -> Vec<String> {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("c.c"), SOURCE).unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+    let run = tools::cc("x86_32-linux")
+        .env("LLRM_LLC", target_dir::llc(&root))
         .args(["-m32", "-march=i486", "-O2", "--isel=dag", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))
