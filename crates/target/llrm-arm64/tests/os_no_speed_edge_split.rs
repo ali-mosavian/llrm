@@ -32,13 +32,18 @@ join:
 }
 "#;
 
-fn edge_blocks(attr: &str, level: Level) -> usize {
-    let asm = driver::assembly(&SOURCE.replace("ATTR", attr), Platform::Linux, level).expect("lowers");
+fn assembly(attr: &str, level: Level) -> String {
+    driver::assembly(&SOURCE.replace("ATTR", attr), Platform::Linux, level).expect("lowers")
+}
+
+fn edge_blocks(asm: &str) -> usize {
     asm.lines().filter(|line| line.contains(".made") && line.trim_end().ends_with(':')).count()
 }
 
 #[test]
 fn at_optsize_no_edge_gets_a_block_for_speed() {
-    assert!(edge_blocks("", Level::O2) > 0, "the premise: a speed build splits the edge");
-    assert_eq!(edge_blocks("optsize", Level::Os), 0, "an -Os build keeps the load above the branch");
+    let speed = assembly("", Level::O2);
+    assert!(edge_blocks(&speed) > 0, "the premise: a speed build splits the edge:\n{speed}");
+    let size = assembly("optsize", Level::Os);
+    assert_eq!(edge_blocks(&size), 0, "an -Os build keeps the load above the branch:\n{size}");
 }
