@@ -1766,7 +1766,7 @@ mod tests {
         let m16 = crate::backend::classes::RegisterClasses::m16();
         let indexes = m16.word_indexes.clone();
         let class_of_1 = |body: &LirBody| {
-            crate::backend::regclass::classes(body, &BTreeSet::new(), &target::BUILT_IN, &m16).get(&1).cloned()
+            crate::backend::regclass::classes(body, &BTreeSet::from([1]), &target::BUILT_IN, &m16).get(&1).cloned()
         };
         assert_eq!(class_of_1(&body), Some(indexes.clone()), "premise: the counter is confined to the indexes");
         let mut step = super::ColdReadCopies { classes: m16.clone(), segments: target::BUILT_IN.clone(), pinned: IndexMap::default() };
