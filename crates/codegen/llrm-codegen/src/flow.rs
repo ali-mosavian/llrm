@@ -284,8 +284,10 @@ pub fn machine_with<'a>(
             align: registers.align,
             stack: registers.stack,
             // A function with variable-sized objects reserves no frame and
-            // pushes every area (`CallFrameOpt::allocates_dynamically`).
-            has_var_sized: false,
+            // pushes every area (`CallFrameOpt::allocates_dynamically`); so
+            // does one whose frame cannot hold the area (the pin's
+            // `CannotReserveFrame`).
+            has_var_sized: frame.as_ref().is_some_and(|frame| !frame.borrow().reserves_call_frame),
             slow_two_mem_ops: false,
             call_alignment: target.call_alignment(),
             phase_step: registers.object_align.max(registers.slot),

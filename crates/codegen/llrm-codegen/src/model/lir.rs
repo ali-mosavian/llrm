@@ -1592,6 +1592,9 @@ pub struct LirBody {
     /// bytes takes the phase that leaves them aligned, one pad for all
     /// (`ReserveCallFrame`).
     pub call_phase: i64,
+    /// The bytes of the reserved call area (`ReserveCallFrame`): the lowest
+    /// of the frame, where the calls' arguments are stored from SP.
+    pub call_area: i64,
     /// The locals wanting more than the stack's alignment, as (displacement
     /// below BP, alignment): the frame realigns the stack pointer for them
     /// and they lie that far below the aligned top, not below BP.
@@ -1819,6 +1822,7 @@ impl LirBody {
             unwrapped: false,
             object_align: 0,
             call_phase: 0,
+            call_area: 0,
             over_aligned: Vec::new(),
             frame_exit: None,
             stack_checked: None,
@@ -1898,6 +1902,7 @@ impl LirBody {
             unwrapped: self.unwrapped,
             object_align: self.object_align,
             call_phase: self.call_phase,
+            call_area: self.call_area,
             over_aligned: self.over_aligned.clone(),
             frame_exit: self.frame_exit,
             stack_checked: self.stack_checked,

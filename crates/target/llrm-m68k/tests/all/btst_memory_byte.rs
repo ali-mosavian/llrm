@@ -4,7 +4,10 @@
 //! QB `suggest.c` had 65 such `and.b` and `declare.c` 22 `and.l` (gcc: 2 and
 //! 0).
 
+use llrm_m68k::compile::{Options, items_with, text_with};
+use llrm_m68k::dagisel::hooks::Cpu;
 use llrm_m68k::driver::{Level, assembly, cpu_of};
+use llrm_m68k::object::{executable, start, write_executable};
 use llrm_m68k::timing::cost;
 
 const CPUS: [&str; 6] = ["68000", "68010", "68020", "68030", "68040", "68060"];
@@ -71,4 +74,54 @@ fn a_two_bit_mask_is_not_a_bit_test() {
 fn the_sign_bit_of_a_loaded_byte_is_a_tst() {
     let out = assembly(&test_of(128), cpu_of("68020").unwrap(), Level::Os).expect("compiles");
     assert!(out.contains("tst.b") && !out.contains("btst"), "{out}");
+}
+
+/// `btst #k,<mem>` was printed right but encoded as `btst %dk,<mem>`, the
+/// bit number read from whatever register `k` names: QB's `tty_parse`
+/// caller saw Alt's bit 3 as clear and 25 editor tests failed. Run: the
+/// byte holds only bit `k`, so the test must find it set.
+#[test]
+fn a_bit_tested_in_memory_is_the_bit_named() {
+    let Some(qemu) = crate::support::qemu() else { return };
+    for bit in [3u32, 6] {
+        let ir = format!(
+            r#"{DATALAYOUT}
+define internal i32 @g(ptr %a) #0 {{
+  ret i32 0
+}}
+define i32 @f(i32 %n) {{
+  %v = alloca [2 x i8]
+  %p = getelementptr [2 x i8], ptr %v, i32 0, i32 1
+  %b = trunc i32 %n to i8
+  store i8 %b, ptr %p
+  %c = call i32 @g(ptr %v)
+  %x = load i8, ptr %p
+  %m = and i8 %x, {mask}
+  %t = icmp ne i8 %m, 0
+  br i1 %t, label %set, label %clear
+set:
+  ret i32 15
+clear:
+  ret i32 5
+}}
+attributes #0 = {{ noinline }}
+"#,
+            mask = 1 << bit
+        );
+        let module = llrm_mir::parse::module(&ir).expect("parses");
+        for (cpu, model) in [(Cpu::M68000, "m68000"), (Cpu::M68020, "m68020")] {
+            let options = Options { size: true, call_targets: false, ..Options::default() };
+            let text = text_with(&module, "f", cpu, options.clone()).expect("compiles");
+            assert!(text.contains(&format!("btst\t#{bit}, (")), "{cpu:?}: no btst on memory:\n{text}");
+            let mut all = start("f", &[1 << bit]);
+            for name in ["f", "g"] {
+                all.extend(items_with(&module, name, cpu, options.clone()).expect("compiles"));
+            }
+            let path = crate::support::unique_path("btst_memory_bit");
+            write_executable(&path, &executable(&all).unwrap()).unwrap();
+            let code = crate::support::run(&qemu, &["-cpu", model], &path);
+            std::fs::remove_file(&path).ok();
+            assert_eq!(code, Some(15), "{cpu:?} bit {bit}:\n{text}");
+        }
+    }
 }

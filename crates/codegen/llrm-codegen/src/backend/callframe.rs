@@ -210,7 +210,8 @@ impl LIRTransform for ReserveCallFrame {
             phase,
             defer: self.call_alignment > i64::from(self.width),
         };
-        let Some(frame) = self.frame.as_ref().filter(|_| !pushed && !dynamic) else {
+        let Some(frame) = self.frame.as_ref().filter(|frame| !pushed && !dynamic && frame.borrow().reserves_call_frame)
+        else {
             let mut out = lowering.transform(body)?;
             out.call_phase = phase;
             return Ok(out);
@@ -251,6 +252,7 @@ impl LIRTransform for ReserveCallFrame {
             *block = block.with_insns(insns);
         }
         frame.borrow_mut().call_area = area;
+        out.call_area = area;
         Ok(out)
     }
 }
@@ -634,7 +636,7 @@ impl CallFrameOpt {
             }
         }
         let dynamic = self.has_var_sized || self.allocates_dynamically(body);
-        let phase = self.call_phase(&contexts, dynamic);
+        let phase = self.call_phase(&contexts, dynamic, Self::has_locals(body));
         if !self.is_profitable_in_bytes(body, &contexts, dynamic, phase) {
             return body.clone();
         }
@@ -654,13 +656,31 @@ impl CallFrameOpt {
         &self,
         contexts: &[CallContext],
         dynamic: bool,
+        has_locals: bool,
     ) -> i64 {
         let align = self.call_alignment;
         if align <= self.slot || dynamic || !self.in_bytes {
             return 0;
         }
         let sizes: Vec<i64> = contexts.iter().map(|one| imm_of(&one.setup, 0).unwrap_or(0)).collect();
-        best_phase(&sizes, None, align, self.phase_step.max(self.slot), false)
+        // The stack at the first local is the return address alone: the
+        // registers the prologue pushes are not known yet.
+        best_phase(&sizes, Some(self.slot % align), align, self.phase_step.max(self.slot), has_locals)
+    }
+
+    /// Whether the body has a local: a frame cell below the frame register
+    /// (the arguments lie above it).
+    fn has_locals(body: &LirBody) -> bool {
+        body.blocks
+            .iter()
+            .flat_map(|block| block.insns.iter())
+            .filter_map(|one| one.what.as_ref())
+            .any(
+                |what| what.dests.iter().chain(&what.sources).any(|loc| {
+                    loc.address()
+                        .is_some_and(|address| address.in_frame() && address.addr.is_some_and(|addr| addr.disp < 0))
+                }),
+            )
     }
 
     // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86CallFrameOptimization.cpp#L147
@@ -815,18 +835,30 @@ impl CallFrameOpt {
         // prologue and an `add` before each return; with objects it joins
         // their `sub`.
         let operands = || body.blocks.iter().flat_map(|block| block.insns.iter()).filter_map(|one| one.what.as_ref());
-        // A local is a frame cell below the frame register; the arguments lie
-        // above it.
-        let local = |loc: &Loc| {
-            loc.address().is_some_and(|address| address.in_frame() && address.addr.is_some_and(|addr| addr.disp < 0))
+        let framed = Self::has_locals(body);
+        let returns = operands().filter(|what| what.op == Operation::Return).count().max(1) as i64;
+        // What a pad of `pad` bytes costs where the frame or a call makes it:
+        // a one-slot pad is a push of a dead register where the target says
+        // so, else a `sub`; each is undone once per return or call.
+        let padded_by = |pad: i64, undone: i64| -> Option<i64> {
+            if pad == 0 {
+                return Some(0);
+            }
+            let (make, undo) = if pad == self.slot && self.pushes_pad {
+                (push, pop)
+            } else {
+                (encoded(&stack(pad, "sub"))?, encoded(&stack(pad, "add"))?)
+            };
+            Some(make + undo * undone)
         };
-        let framed = operands().any(|what| what.dests.iter().chain(&what.sources).any(local));
         if !framed {
             let area =
                 contexts.iter().filter(|one| !one.no_stack_params).map(|one| one.expected_dist).max().unwrap_or(0);
             if area > 0 {
-                let returns = operands().filter(|what| what.op == Operation::Return).count().max(1) as i64;
-                let (sub, add) = if area == self.slot && self.slot_scratch.is_some() {
+                // A one-slot area is a push where the frame leaves the calls
+                // aligned with it; else it is the aligned `sub`.
+                let aligned = self.align <= self.slot || (self.slot + area) % self.align == 0;
+                let (sub, add) = if area == self.slot && self.slot_scratch.is_some() && aligned {
                     (Some(push), Some(pop))
                 } else {
                     (encoded(&stack(area, "sub")), encoded(&stack(area, "add")))
@@ -836,9 +868,22 @@ impl CallFrameOpt {
                 };
                 advantage += sub + add * returns;
             }
+            // Without the area the frame still pads the calls' phase.
+            let Some(frame_pad) =
+                padded_by((phase - self.slot % self.align.max(1)).rem_euclid(self.align.max(1)), returns)
+            else {
+                return self.is_profitable(contexts, has_var_sized, phase);
+            };
+            advantage -= frame_pad;
         }
         for context in contexts {
             if context.no_stack_params {
+                // A call with no arguments is aligned in the reserved frame;
+                // pushes leave it the phase's pad.
+                let Some(pad) = padded_by((self.align - phase % self.align) % self.align, 1) else {
+                    return self.is_profitable(contexts, has_var_sized, phase);
+                };
+                advantage -= pad;
                 continue;
             }
             let dist = context.expected_dist.max(self.slot);
