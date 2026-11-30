@@ -3,7 +3,7 @@
 //! target has no instruction for is built from the ones it has, instead of one
 //! scalar shift a lane.
 //!
-//! DEVIATE X86V5 (owner llrm-target-x86-m64-b, exit 2026-11-27): there is no
+//! DEVIATE X86V5 (owner x86, exit 2026-11-27): there is no
 //! legal float vector, so a variable `v4i32`/`v8i16` left shift is not the
 //! `cvttps2dq` scale multiply (L31337) but the per-lane and the `pcmpgt`
 //! ladder; a lane shuffle is `punpck*`/`pshufd` (the vector shuffle is not
