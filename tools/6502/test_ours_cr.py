@@ -404,7 +404,8 @@ class NotForThisTarget(unittest.TestCase):
         corpus = tempfile.mkdtemp(); out = os.path.join(tempfile.mkdtemp(), "o.tsv")
         Path(corpus, "m32.c").write_text("// flags: -O2 -m32\nint main(void) { return 0; }\n")
         Path(corpus, "m32.out").write_text("1\n")
-        env = dict(os.environ, OURS_RT=RT, OURS_CORPUS=corpus)
+        # the stub compiler exists, so the default would build the product runtime with it: this test is about N/A, not the link
+        env = dict(os.environ, OURS_RT=RT, OURS_CORPUS=corpus, OURS_RTLIB="bss")
         cc = os.path.join(corpus, "cc"); Path(cc).write_text("#!/bin/sh\nexit 1\n"); os.chmod(cc, 0o755)
         subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), cc, "O1", out, "m32"],
                        capture_output=True, text=True, env=env, timeout=120)
