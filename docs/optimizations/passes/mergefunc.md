@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/mergefunc.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/mergefunc.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/mergefunc.rs sha256:bde29a3fec93b2764cd3f91b347a37f2e70d1436c3b23bb0908d6cb41239f972 -->
+<!-- src: crates/opt/llrm-transforms/src/mergefunc.rs sha256:7fab04dff49f476ca6a6acf8b28fbc8966c8cfd85d4147e2c246bb2c25ea51de -->
 
 # mergefunc
 
@@ -24,13 +24,13 @@ instruction's opcode, so it never separates two functions `equivalent` would
 join.
 
 ## Deviation
-DEVIATE MERGEFUNC-CMP (owner x86-m32, exit 2026-11-30): the pin answers a
-three-way order (`int`) so that a `std::set` can sort functions; this
-answers a symmetric yes/no, and the caller buckets by `function_hash` and
-compares a function against one representative of each class in its bucket.
-The pin's order is only a means to the same classes. A function with an
-instruction the comparison does not know is equal to nothing: a
-missed merge, never a wrong one.
+MERGEFUNC-CMP, a difference of form only (the classes are the pin's): the
+pin answers a three-way order (`int`) so that a `std::set` can sort
+functions; this answers a symmetric yes/no, and the caller buckets by
+`function_hash` and compares a function against one representative of each
+class in its bucket. The pin's order is only a means to the same classes. A
+function with an instruction the comparison does not know is equal to
+nothing: a missed merge, never a wrong one.
 
 ## Example
 ```text
