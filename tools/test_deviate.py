@@ -161,3 +161,10 @@ def test_the_baseline_file_reads_an_exit_mark_after_the_id(tmp_path, monkeypatch
     path.write_text("# header\nOLD-1\nWEEK-1 @2026-12-01  # exit of the week\n")
     monkeypatch.setattr(deviate, "BASELINE", path)
     assert deviate.baseline() == {"OLD-1", "WEEK-1"} and deviate.baseline_marks() == {"WEEK-1": "2026-12-01"}
+
+
+def test_a_shared_x86_site_is_owned_by_the_x86_role_not_a_session():
+    """12 sites in llrm-x86, llrm-x86-backend and llrm-x86-dagisel named sessions (llrm-target-x86-m64-b, x87-b, x87-cordic-2): each was a problem with no registry owner to move to."""
+    assert "x86" in deviate.owners()
+    shared = [d for d in deviate.declarations().values() if d.where.startswith(("crates/target/llrm-x86/", "crates/target/llrm-x86-backend/", "crates/target/llrm-x86-dagisel/"))]
+    assert [d.id for d in shared if d.owner.startswith(("llrm-target", "x87-"))] == []
