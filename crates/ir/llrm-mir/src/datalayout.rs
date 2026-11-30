@@ -193,7 +193,7 @@ impl DataLayout {
                             },
                         );
                 }
-                "i" | "f" | "a" => {
+                "i" | "f" => {
                     let fields = numbers(rest)?;
                     match (head, fields.as_slice()) {
                         ("i", [size, abi, rest @ ..]) => {
@@ -204,12 +204,21 @@ impl DataLayout {
                             layout.floats.insert(*size as u32, bytes(*abi));
                             layout.float_prefs.insert(*size as u32, bytes(rest.first().copied().unwrap_or(*abi)));
                         }
-                        ("a", [_, abi, rest @ ..]) | ("a", [abi, rest @ ..]) if rest.len() <= 1 => {
-                            layout.aggregate_align = bytes(*abi).max(1);
-                            layout.aggregate_pref = bytes(rest.first().copied().unwrap_or(*abi)).max(1);
-                        }
                         _ => return Err(format!("`{spec}` in the datalayout")),
                     }
+                }
+                "a" => {
+                    // `a[<size>]:<abi>[:<pref>]`: the size, if stated, is
+                    // before the first colon.
+                    let fields = numbers(rest.split_once(':').map_or("", |(_, fields)| fields))?;
+                    let [abi, pref @ ..] = fields.as_slice() else {
+                        return Err(format!("`{spec}` in the datalayout"));
+                    };
+                    if pref.len() > 1 {
+                        return Err(format!("`{spec}` in the datalayout"));
+                    }
+                    layout.aggregate_align = bytes(*abi).max(1);
+                    layout.aggregate_pref = bytes(pref.first().copied().unwrap_or(*abi)).max(1);
                 }
                 "v" => {}
                 _ => return Err(format!("`{spec}` in the datalayout")),
@@ -822,6 +831,25 @@ mod tests {
             (stated.pref_align(types, of("g")), stated.pref_align(types, of("h")), stated.pref_align(types, of("p"))),
             (4, 16, 16)
         );
+        module.globals.clear();
+    }
+
+    /// `a:0:16` (m68k) was read as size 0 and ABI 16 bits, so `{ i8, i8, i8 }`
+    /// took 4 bytes, not clang's 3, and every later field moved. QuickrBasic on
+    /// m68k printed nothing: a GEP into a packed struct around such a field
+    /// missed clang's `offsetof` by a byte. The size comes before the first
+    /// colon, stated (`a0:0:64`) or not.
+    #[test]
+    fn an_aggregate_spec_without_a_size_starts_with_its_abi_alignment() {
+        let mut module =
+            crate::parse::module("%c = type { i8, i8, i8 }\n@g = global { i16, %c, i8 } zeroinitializer\n").unwrap();
+        let types = &module.context.types;
+        let crate::module::GlobalKind::Variable(variable) = &module.globals[0].kind else { unreachable!("a variable") };
+        for text in ["E-p:32:16:32-i32:16:32-a:0:16", "E-p:32:16:32-i32:16:32-a0:0:16"] {
+            let layout = DataLayout::parse(text).unwrap();
+            assert_eq!(layout.struct_layout(types, variable.ty), (6, vec![0, 2, 5]), "{text}");
+            assert_eq!(layout.pref_align(types, variable.ty), 2, "{text}");
+        }
         module.globals.clear();
     }
 
