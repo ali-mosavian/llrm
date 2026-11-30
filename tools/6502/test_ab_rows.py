@@ -77,8 +77,9 @@ class Void(unittest.TestCase):
         out = work / "p.tsv"
         env = dict(os.environ, OURS_RTLIB="bss", OURS_RT=str(here.parents[1] / "crates/target/llrm-6502/runtime/mos_rt.s"),
                    OURS_CORPUS=str(here.parents[1] / "tests/run/c"))
-        subprocess.run([sys.executable, str(here / "ours_cr.py"), str(cc), "O1", str(out), "bit_setclear"], env=env, cwd=here,
-                       capture_output=True, timeout=120)
+        done = subprocess.run([sys.executable, str(here / "ours_cr.py"), str(cc), "O1", str(out), "bit_setclear"], env=env, cwd=here,
+                              capture_output=True, text=True, timeout=120)
+        self.assertTrue(os.path.exists(str(out) + ".json"), f"no table (exit {done.returncode}): {done.stderr[-300:]}")
         status = [row[1] for row in json.load(open(str(out) + ".json"))]
         self.assertEqual(status, ["REFUSED"])
         good = tsv([("bit_setclear", 10, 10)])

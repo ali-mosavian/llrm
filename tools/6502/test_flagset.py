@@ -19,8 +19,9 @@ def ours_argv(path, level="O2"):
         cc = os.path.join(d, "cc"); rt = os.path.join(d, "rt.s")
         open(cc, "w").write(f'#!/bin/sh\necho "$@" > {d}/argv\nexit 1\n'); os.chmod(cc, 0o755); open(rt, "w").close()
         env = dict(os.environ, OURS_RT=rt, OURS_PADS="0,37,101,200", OURS_RTLIB="bss")  # a stub compiler cannot build the product runtime
-        subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), cc, level, os.path.join(d, "o.tsv"), os.path.basename(path)[:-2]],
-                       capture_output=True, env=env, timeout=120, cwd=d)
+        done = subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), cc, level, os.path.join(d, "o.tsv"), os.path.basename(path)[:-2]],
+                              capture_output=True, text=True, env=env, timeout=120, cwd=d)
+        assert os.path.exists(os.path.join(d, "argv")), f"ours_cr never ran its compiler (exit {done.returncode}): {done.stderr[-300:]}"
         return open(os.path.join(d, "argv")).read().split()
 
 
