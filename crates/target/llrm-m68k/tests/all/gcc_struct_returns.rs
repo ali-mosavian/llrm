@@ -97,8 +97,9 @@ pub(crate) fn run_with(
     let exe = support::unique_path("sret-exe");
     let mut link = tool("gcc");
     link.args([&format!("-m{cpu}"), "-O1", "-static", "-w"]);
-    // a runtime of soft-float helpers is the gcc side's too: no 68881 calls
-    if cpu == "68000" || !runtime.is_empty() {
+    // a runtime of soft-float helpers is the gcc side's too, where it links no
+    // C library (glibc's is the 68881's)
+    if cpu == "68000" || (!runtime.is_empty() && !libc) {
         link.arg("-msoft-float");
     }
     if !libc {
@@ -109,6 +110,9 @@ pub(crate) fn run_with(
         .args(runtime.iter().map(|one| one.to_path_buf()))
         .arg("-o")
         .arg(&exe);
+    if libc {
+        link.arg("-lm");
+    }
     assert!(link.status().unwrap().success(), "{llrm:?} with {gcc:?} at {cpu}");
     let cpu_flags: &[&str] = if runtime.is_empty() { &[] } else { &["-cpu", "m68040"] };
     let code = support::run(&qemu, cpu_flags, &exe);

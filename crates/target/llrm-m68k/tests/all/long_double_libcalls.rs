@@ -29,3 +29,10 @@ fn every_long_double_operation_compiles_at_68000() {
     let ir = std::fs::read_to_string(fixture("ld_ops.ll")).unwrap();
     driver::assembly(&ir, driver::cpu_of("68000").expect("a cpu"), Level::O2).unwrap_or_else(|why| panic!("{why}"));
 }
+
+/// A 68020 with a 68881 has a `long double` result in `%fp0`, glibc's and
+/// gcc's `-m68020`: `floorl` and `sinl` read from `%d0`/`%a1` were garbage.
+#[test]
+fn a_long_double_result_is_read_from_fp0_where_there_is_a_68881() {
+    run_with(&["ld_fp"], &["ld_fp_main.c", "ld_fp_gcc.c"], "68020", true, &["softfloat.s"]);
+}

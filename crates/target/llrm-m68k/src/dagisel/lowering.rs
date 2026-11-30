@@ -589,7 +589,13 @@ fn lib_call(
         // an `f80` result comes back through a buffer whose address is in `%a1`
         // (gcc's soft-float `long double`); an `f80` argument is the three
         // words of its 12-byte image, the first at the lowest address
-        let buffer = rets.contains(&f80::bits_type()).then(|| dag.create_stack_temporary(12, 2));
+        let wide = rets.contains(&f80::bits_type());
+        // a C library's `long double` result is in `%fp0`, as the 68881 returns
+        // it: not lowered here, a call of the routine is (`call.rs`)
+        if wide && libm {
+            return None;
+        }
+        let buffer = wide.then(|| dag.create_stack_temporary(12, 2));
         if let Some(cell) = buffer {
             let address = dag.get_frame_index(EVT::I32, cell);
             outs.push(Out { pointer: true, sret: true, ..out(address, dag) });

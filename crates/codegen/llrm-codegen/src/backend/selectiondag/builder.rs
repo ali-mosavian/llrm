@@ -1576,7 +1576,7 @@ impl Builder<'_> {
         }
         let vt = self.type_of(result)?;
         if self.is_f80_image(vt) {
-            return Ok(!calling.can_lower_return(&self.calling_parts(vt)?));
+            return Ok(!calling.returns_f80_in_registers() && !calling.can_lower_return(&self.calling_parts(vt)?));
         }
         // Under soft float a float result is the integer of its width.
         let vt = self.soft_float_integer(vt).unwrap_or(vt);

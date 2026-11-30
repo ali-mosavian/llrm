@@ -213,6 +213,13 @@ pub trait TargetCalling: Debug + Sync {
         true
     }
 
+    /// Whether an `f80` result leaves in registers (a 68881's `%fp0`, moved to
+    /// the three words of its image), where it would go through a hidden
+    /// pointer.
+    fn returns_f80_in_registers(&self) -> bool {
+        false
+    }
+
     /// Whether a function with an `sret` parameter returns that pointer in the
     /// result register as well (the pin's `SRetReturnReg`; M68k copies it to
     /// `d0`), as an extra integer part of `lower_return`'s `outs`.
