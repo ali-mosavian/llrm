@@ -43,7 +43,8 @@ fn each_model_picks_the_distance_of_its_code_and_its_data() {
         let text = listing(model);
         assert_eq!(text.contains("proc far"), far_code, "{model} code:\n{text}");
         assert_eq!(text.contains("retf"), far_code, "{model} return:\n{text}");
-        assert_eq!(text.contains("es:[bx]"), far_data, "{model} data:\n{text}");
+        // `es:[bx]`, or `es:[bx+si]` where the loop index is strength-reduced.
+        assert_eq!(text.contains("es:[bx"), far_data, "{model} data:\n{text}");
     }
 }
 
