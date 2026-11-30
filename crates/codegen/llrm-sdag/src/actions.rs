@@ -1650,6 +1650,9 @@ impl TargetLowering {
                 t.set_ops(&[PseudoFMin, PseudoFMax], &[vt], Legal);
                 // (no FSINCOS node here: nothing builds one)
                 t.set_ops(&[FSin, FCos], &[vt], Expand);
+                // The x87 sequences (`LN_Fp80` and its kin) take an x87
+                // operand, not an XMM one: they run in `f80` and round back.
+                t.set_ops(&[FLog, FLog2, FExp, FExp2, FAtan], &[vt], Promote);
                 // The pin's `rint` of an SSE value, strict or not, is the
                 // routine `rint`/`rintf` (`roundsd` needs SSE4.1); `frndint`
                 // is the x87's, and this type is not in an x87 register.
