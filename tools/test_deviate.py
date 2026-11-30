@@ -99,7 +99,7 @@ def test_the_registry_names_targets_and_roles_never_sessions():
 
 def test_the_tree_has_no_new_deviation_without_an_owner_and_an_exit():
     """The scan itself, on the repository: a new comment-only deviation fails the gate."""
-    new, stale = deviate.check(deviate.declarations(), datetime.date.today(), deviate.owners(), deviate.row_ids(), deviate.baseline())
+    new, stale = deviate.check(deviate.declarations(), datetime.date.today(), deviate.owners(), deviate.row_ids(), deviate.baseline(), deviate.baseline_marks())
     assert new == [] and stale == []
 
 
@@ -144,3 +144,20 @@ def test_a_baselined_id_inside_the_grace_is_not_reported_clean():
 def test_the_warning_names_the_owner_the_id_and_the_days_since_the_exit():
     found = {"GRACE-3": deviate.Deviation("GRACE-3", "crates/a.rs:9", "m68k", "2026-11-30")}
     assert deviate.warnings(found, datetime.date(2026, 12, 3), OWNERS) == ["GRACE-3 | crates/a.rs:9 | owner m68k: exit 2026-11-30 passed 3 days ago; refused from 2026-12-08"]
+
+
+def test_a_clean_id_whose_exit_has_not_come_may_wait_in_the_baseline_and_leaves_once_renewed():
+    """The 34 exits of the week: baselined once with `ID @exit`, so the scan neither refuses them on the day nor calls them clean before it. After the exit passes, a renewed (clean) id must leave."""
+    found = {"WEEK-1": deviate.Deviation("WEEK-1", "x.rs:1", "m68k", "2026-12-20")}
+    marks = {"WEEK-1": "2026-12-01"}
+    assert deviate.check(found, datetime.date(2026, 11, 30), OWNERS, set(), {"WEEK-1"}, marks) == ([], [])
+    assert deviate.check(found, datetime.date(2026, 12, 1), OWNERS, set(), {"WEEK-1"}, marks) == ([], [])
+    assert deviate.check(found, datetime.date(2026, 12, 2), OWNERS, set(), {"WEEK-1"}, marks)[1] == ["WEEK-1"], "renewed, and past its mark: it leaves"
+    assert deviate.check(found, datetime.date(2026, 11, 30), OWNERS, set(), {"WEEK-1"})[1] == ["WEEK-1"], "no mark: a clean baselined id is stale"
+
+
+def test_the_baseline_file_reads_an_exit_mark_after_the_id(tmp_path, monkeypatch):
+    path = tmp_path / "baseline.txt"
+    path.write_text("# header\nOLD-1\nWEEK-1 @2026-12-01  # exit of the week\n")
+    monkeypatch.setattr(deviate, "BASELINE", path)
+    assert deviate.baseline() == {"OLD-1", "WEEK-1"} and deviate.baseline_marks() == {"WEEK-1": "2026-12-01"}

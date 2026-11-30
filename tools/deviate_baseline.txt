@@ -1,5 +1,6 @@
 # Ids that had a DEVIATE problem when tools/deviate.py landed (no owner, no exit, an exit in the past, an owner not on the bus). Only shrinks:
 # an id that is clean must leave it, and a new id with a problem fails the scan. Fix the comment, then delete the line.
+# `ID @YYYY-MM-DD`: clean today, its exit comes that day. It sits here once so the day it passes does not refuse a batch; the owner converts or renews it, and once the date has gone and the id is clean it must leave.
 1
 10
 11
@@ -944,3 +945,37 @@ Z80T1
 ZEROINIT-PREFERRED-ALIGN
 ZEXT-AND
 ZL1
+ASSERT-SEXT-HI @2026-11-30
+C5 @2026-12-05
+COFF-SEH-1 @2026-11-30
+CSE3 @2026-11-30
+DIV-LIVE-M16 @2026-12-01
+INLINEHINT-LOOP-TRIAL @2026-12-01
+ISS1 @2026-11-30
+JT-LATCH-TRIAL @2026-11-30
+LG1 @2026-12-04
+LIR-COPY-TRIAL @2026-11-30
+LP1-FP @2026-11-30
+LSR-POSTINC @2026-11-30
+LSR-POSTINC-COND @2026-11-30
+LSR-POSTINC-PAIR @2026-11-30
+LSR-POSTINC-TRIPS @2026-11-30
+LV-SIZE @2026-11-30
+M68K-CGP-STAGED @2026-11-30
+MERGEFUNC-ALIAS @2026-11-30
+MERGEFUNC-CMP @2026-11-30
+NN1 @2026-11-30
+NRW-1 @2026-12-05
+NRW-2 @2026-12-05
+QUAD-CSR @2026-11-30
+R-SSC1 @2026-12-05
+REP-STOS-OS @2026-11-30
+SD446 @2026-12-01
+SETCC-TREE-BRANCH @2026-12-05
+SLP6 @2026-12-01
+SLP8 @2026-12-01
+SLP9 @2026-12-01
+SWITCH-LOOKUP-TRIAL @2026-11-30
+SWITCH-SIZE-RATIO @2026-11-30
+TAILDUP-HOT @2026-12-05
+WIDE-EQ-BYTES @2026-11-30

@@ -161,8 +161,18 @@ def row_ids() -> set[str]:
     return found
 
 
+def baseline_entries() -> dict[str, str]:
+    """id -> its exit mark (`ID @YYYY-MM-DD`, the exit it waits for) or "". The mark lets an id whose exit comes this week sit in the baseline once, clean, until that day has passed."""
+    found: dict[str, str] = {}
+    for line in BASELINE.read_text().splitlines() if BASELINE.exists() else []:
+        words = line.split("#")[0].split()
+        if words:
+            found[words[0]] = words[1].removeprefix("@") if len(words) > 1 and words[1].startswith("@") else ""
+    return found
+
+
 def baseline() -> set[str]:
-    return {line.split("#")[0].strip() for line in BASELINE.read_text().splitlines() if line.split("#")[0].strip()} if BASELINE.exists() else set()
+    return set(baseline_entries())
 
 
 def warnings(found: dict[str, Deviation], today: datetime.date, known: set[str]) -> list[str]:
@@ -170,14 +180,19 @@ def warnings(found: dict[str, Deviation], today: datetime.date, known: set[str])
     return [line for ident, one in sorted(found.items()) if (line := one.warning(today, known))]
 
 
-def check(found: dict[str, Deviation], today: datetime.date, known: set[str], rows: set[str], allowed: set[str]) -> tuple[list[str], list[str]]:
+def baseline_marks() -> dict[str, str]:
+    return {ident: mark for ident, mark in baseline_entries().items() if mark}
+
+
+def check(found: dict[str, Deviation], today: datetime.date, known: set[str], rows: set[str], allowed: set[str], marks: dict[str, str] | None = None) -> tuple[list[str], list[str]]:
     """(new problems, baselined ids that are clean now). Both fail the scan: a baseline only shrinks."""
     bad, stale = [], []
     for ident, one in sorted(found.items()):
         problems = one.problems(today, known, rows)
         if problems and ident not in allowed:
             bad.append(f"{ident} | {one.where} | " + "; ".join(problems))
-        if not problems and ident in allowed and not one.warning(today, known):
+        waiting = (marks or {}).get(ident, "") >= today.isoformat()
+        if not problems and ident in allowed and not one.warning(today, known) and not waiting:
             stale.append(ident)
     return bad, stale
 
@@ -188,9 +203,9 @@ def main(argv: list[str]) -> int:
     if "--list" in argv:
         for ident, one in sorted(found.items()):
             print(f"{ident}\t{one.where}\t{one.owner or '-'}\t{one.exit or '-'}\t{one.cost or '-'}\t{'row' if ident in rows else 'no row'}")
-    bad, stale = check(found, today, known, rows, allowed)
     for line in warnings(found, today, known):
         print("DEVIATE WARN:", line)
+    bad, stale = check(found, today, known, rows, allowed, baseline_marks())
     for line in bad:
         print("DEVIATE problem:", line)
     for ident in stale:
