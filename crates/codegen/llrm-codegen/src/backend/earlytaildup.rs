@@ -47,11 +47,12 @@
 //! `INLINEASM_BR`, EH pads or subregister phi operands, so those tests are not
 //! made.
 //!
-//! DEVIATE ET4 (row TAILDUP-INDIRECT-OS): under the function's optsize a block
-//! ending in an indirect jump keeps the size limit of one instruction. The pin
-//! raises it to `TailDupIndirectBranchSize` (20) before allocation whatever the
-//! size (TailDuplicator.cpp L582-L609), a speed rule for branch prediction; at
-//! -Os bytes decide (computed_goto -Os arm64: 296 B kept, 348 B copied).
+//! DEVIATE ET4 (owner arm64, exit 2026-12-14; row TAILDUP-INDIRECT-OS): under
+//! the function's optsize a block ending in an indirect jump keeps the size
+//! limit of one instruction. The pin raises it to `TailDupIndirectBranchSize`
+//! (20) before allocation whatever the size (TailDuplicator.cpp L582-L609), a
+//! speed rule for branch prediction; at -Os bytes decide (computed_goto -Os
+//! arm64: 296 B kept, 348 B copied).
 //!
 //! # Example
 //! The unit tests: a join of two arms with one `mov` is a candidate;

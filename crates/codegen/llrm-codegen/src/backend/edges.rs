@@ -70,7 +70,8 @@ pub struct SplitGain {
 }
 
 /// Whether a phase may split an edge in a body built under optsize (`size`).
-/// DEVIATE EDGE-SPLIT-OS: the pin splits at any size
+/// DEVIATE EDGE-SPLIT-OS (owner arm64, exit 2026-12-14; row EDGE-SPLIT-OS): the
+/// pin splits at any size
 /// (`MachineSinking::isWorthBreakingCriticalEdge`,
 /// `MachineLoop::getOrCreatePreheader`, `SplitPHIEdges`) for speed, and the
 /// block's jump only grows the code unless it spares copies: x86_32 -Os
