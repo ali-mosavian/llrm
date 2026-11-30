@@ -1774,6 +1774,18 @@ def batch_failures(new: list[str], smoke=None) -> list[str]:
     return [name for name in new if not smoke.CAUSES.get(name, "").startswith(prefix)]
 
 
+def refuse_failed_tests(new: list[str], members_files, failed_units: set[str], blame, smoke=None) -> bool:
+    """Print the refusal for the failed tests `new`; only the batch's own failures reach `failed_units` and the blame, so an environment fault names no PR. A batch whose only
+    failures are faults prints RETRY: nothing about any PR's head or base is wrong, and the hold would deadlock the queue."""
+    print(refused_tests_line(new, members_files))
+    blamed = batch_failures(new, smoke)
+    failed_units.update(blamed)
+    blame(blamed)
+    if new and not blamed:
+        print(retry_line("every failure is a fault of the gate's environment, not a PR's"))
+    return False
+
+
 def refused_tests_line(
     new: list[str],
     members_files,
@@ -2489,14 +2501,7 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
                     print(line)
 
         def refuse_tests(new: list[str]) -> bool:
-            """Print the refusal for the failed tests `new`; only the batch's own failures count in `failed_units` and in the blame. A gate fault names no PR."""
-            print(refused_tests_line(new, members_files))
-            blamed = batch_failures(new)
-            failed_units.update(blamed)
-            blame(blamed)
-            if new and not blamed:
-                print(retry_line("every failure is a fault of the gate's environment, not a PR's"))
-            return False
+            return refuse_failed_tests(new, members_files, failed_units, blame)
 
         def tests_pass() -> bool:
             """The lib tests and scanners on the merged tree; False after printing the refusal and noting the failed units."""
