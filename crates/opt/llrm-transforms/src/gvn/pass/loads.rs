@@ -690,7 +690,7 @@ impl GvnPass<'_> {
         if values_per_block.is_empty() {
             return changed;
         }
-        // DEVIATE LP1-FP: a float value is not carried around a loop's back
+        // LP1-FP: a float value is not carried around a loop's back
         // edge past the float file.
         if !self.float_carry_fits(load, &values_per_block, &unavailable_blocks) {
             return changed;
@@ -717,7 +717,7 @@ impl GvnPass<'_> {
     /// Exit: retires into a size-neutral refinement or the pin's PRE, whichever
     /// the Os A/B supports (refinement tried 2026-11-24: -1 B, 4 modules grow).
     /// `optsize`/`minsize` on a target that says so
-    /// (`Tti::load_pre_off_at_size`). DEVIATE LP1-FP (owner x86-m32, exit
+    /// (`Tti::load_pre_off_at_size`). LP1-FP (owner x86-m32, exit
     /// 2026-12-21): whether replacing `load` by the values
     /// `values_per_block` gives it (and a load in each of
     /// `unavailable_blocks`) leaves the float file room. A float load in a loop

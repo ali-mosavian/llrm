@@ -134,13 +134,14 @@ fn succ_seen(
 }
 
 /// DEVIATE TAILDUP-HOT (owner x86-m32, exit 2026-12-21, measured 2026-11-30 QB
-/// m32 -O2: the pin is -1819 B 42 of 126 modules and +0.40% model clk on 14
-/// programs, worst int_index +3.1%): a block of up to `size` instructions above
-/// the pin's bound (`TailDupSize`, 2 at -O2, 4 at -O3) is copied into the
-/// predecessors that jump to it when the jumps the copies save, at those
-/// predecessors' own run counts, are worth more than the copies' bytes at the
-/// speed rate. A loop latch is priced like any block, less the taken branch
-/// back its copy ends in (x_cordic -O2, x_collatz -O2).
+/// m32 -O2: ours is +1819 B (bytes are not judged at -O2) and -0.40% model clk
+/// (judged) vs the pin, 42 of 126 modules on 14 programs, worst int_index
+/// +3.1%): a block of up to `size` instructions above the pin's bound
+/// (`TailDupSize`, 2 at -O2, 4 at -O3) is copied into the predecessors that
+/// jump to it when the jumps the copies save, at those predecessors' own run
+/// counts, are worth more than the copies' bytes at the speed rate. A loop
+/// latch is priced like any block, less the taken branch back its copy ends in
+/// (x_cordic -O2, x_collatz -O2).
 #[derive(Clone, Copy, Debug)]
 pub struct HotTailDup {
     pub size: usize,

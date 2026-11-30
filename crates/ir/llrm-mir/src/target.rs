@@ -123,7 +123,7 @@ pub struct Tuning {
     /// list in memory.
     pub promote_va_list: bool,
     /// DEVIATE SETCC-TREE-BRANCH (owner x86-m32, exit 2026-12-21, measured
-    /// 2026-11-30 QB m32 -Os: the pin is +41 B in 4 modules): at -Os a
+    /// 2026-11-30 QB m32 -Os: ours is -41 B vs the pin in 4 modules): at -Os a
     /// sum `x + zext(c)` whose `c` is an `and`/`or` of two or more word
     /// compares is a branch around `x + 1` (the byte price of the `setcc`
     /// chain decides), where the pin keeps the `setcc`/`or`/`movzx` chain.
@@ -205,24 +205,25 @@ pub struct Tuning {
     /// copied only if it does not grow the code); false: the pin's threshold.
     pub inline_never_grows_without_rate: bool,
     /// DEVIATE SWITCH-LOOKUP-TRIAL (owner x86-m32, exit 2026-12-21, measured
-    /// 2026-11-30 QB m32 -Os: the pin is +24 B 2 of 126 modules): at -Os
-    /// the module is compiled again with the switches `simplifySwitchLookup`
-    /// turned into a lookup table left as switches (compares, or the backend's
-    /// own jump table) and the smaller object kept. false: the pin's.
+    /// 2026-11-30 QB m32 -Os: ours is -24 B vs the pin 2 of 126 modules): at
+    /// -Os the module is compiled again with the switches
+    /// `simplifySwitchLookup` turned into a lookup table left as switches
+    /// (compares, or the backend's own jump table) and the smaller object
+    /// kept. false: the pin's.
     pub switch_lookup_trial_at_size: bool,
     /// gcc `estimate_growth`: an -Os SZ2 trial that only the dying callee's
     /// credit made acceptable by the instruction count must also leave the
     /// bytes no larger (`Tti::opt_size_inline_credit_gate`).
     pub inline_trial_credit_gate: bool,
     /// DEVIATE LIR-COPY-TRIAL (owner x86-m32, exit 2026-12-21, measured
-    /// 2026-11-30 QB m32 -Os: the pin is +45 B in 1 module): at -Os the
+    /// 2026-11-30 QB m32 -Os: ours is -45 B vs the pin in 1 module): at -Os the
     /// module is compiled again with the copy loops of a count the loop alone
     /// knows left as loops (no `memcpy` call) and the smaller object kept.
     /// false: the pin's, which always calls.
     pub loop_idiom_copy_trial_at_size: bool,
     /// DEVIATE JT-LATCH-TRIAL (owner x86-m32, exit 2026-12-21, measured
-    /// 2026-11-30 QB m32 -Os: the pin is +55 B in 4 modules): at -Os the
-    /// module is compiled again without the copies of a loop latch
+    /// 2026-11-30 QB m32 -Os: ours is -55 B vs the pin in 4 modules): at -Os
+    /// the module is compiled again without the copies of a loop latch
     /// JumpThreading made (gcc's backward threader refuses a path through the
     /// latch) and the smaller object kept. false: the pin's.
     pub jump_threading_latch_trial_at_size: bool,
@@ -318,7 +319,7 @@ pub struct Tuning {
     /// (`emitConstantSizeRepstos`: `Size > MaxInlineSizeThreshold`, 128). Like
     /// `rep_movs_at_size_max`; DEVIATE REP-STOS-OS bounds itself to the pin's
     /// limit (owner x86-m32, exit 2026-12-21, measured 2026-11-30 QB m32 -Os:
-    /// the pin is +167 B in 12 modules, -O2 none).
+    /// ours is -167 B vs the pin in 12 modules, -O2 none).
     pub rep_stos_at_size_max: u64,
     /// DEVIATE TRIAL-CAP (owner m68k, exit 2026-12-20): a size bound, not a
     /// function condition. A function whose first build has more instructions
@@ -591,15 +592,15 @@ pub struct Tuning {
     /// `getMinimumJumpTableDensity`, in percent, at every level; none: the
     /// pin's 10 (40 when tuned for size).
     pub min_jump_table_density: Option<u64>,
-    /// DEVIATE LP1-FP (owner x86-m32, exit 2026-12-21, measured 2026-11-30:
-    /// jpeg_single -O3 the pin is +736 B; nbody_single -O2/-O3 the pin is -32 B
-    /// and -0.26% model clk; QB m32 no module differs): the float registers
+    /// LP1-FP, no target sets it since 2026-11-30 (the pin is faster at -O3:
+    /// x_jpeg_single -1.44% model clk, nbody_single -0.26%, x_nbody_f -0.02%,
+    /// x_matmul_f equal): the float registers
     /// LICM may fill with hoisted float loads and GVN with float loads it
     /// carries around a loop (`Tti::licm_float_register_limit`); none: both
     /// do every one, as the pin.
     pub licm_float_register_limit: Option<u32>,
     /// SWITCH-SIZE-RATIO, no target sets it since 2026-11-30 (QB m32 -Os: the
-    /// pin is -67 B, clocks equal): GCC's
+    /// pin is 67 B smaller, clocks equal): GCC's
     /// `jump-table-max-growth-ratio-for-size`, in percent: tuned for size, a
     /// jump table's range may be at most this share of the compares its
     /// clusters need. none: the pin's density alone.

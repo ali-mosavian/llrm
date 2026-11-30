@@ -313,10 +313,9 @@ impl Comparator<'_> {
 /// other becomes a thunk, a tail call of the kept one with its own arguments
 /// (`writeThunk`). A thunk is a `jmp` once lowered.
 ///
-/// DEVIATE MERGEFUNC-ALIAS (owner x86-m32, exit 2026-12-21, measured 2026-11-30
-/// QB m32 -Os: at most 30 thunks of 5 B in 126 modules, a trial recompile may
-/// count one twice, -O2 none): the pin writes an alias where the target allows
-/// one; this writes a thunk. DEVIATE MERGEFUNC-ROUNDS: merging can make two
+/// MERGEFUNC-ALIAS, not a deviation: the pin writes an alias only under the
+/// hidden `-mergefunc-use-aliases` (off by default), so its default is the
+/// thunk written here. DEVIATE MERGEFUNC-ROUNDS: merging can make two
 /// callers equal, so the pass repeats while it merges (the pin's `Deferred`).
 pub struct MergeFunctions;
 

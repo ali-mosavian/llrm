@@ -3833,7 +3833,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LP1-FP: the values LICM (`licm/pressure.rs`) and GVN
+    /// LP1-FP: the values LICM (`licm/pressure.rs`) and GVN
     /// (`float_carry_fits`) may hold in the float file across a loop before
     /// they stop hoisting or carrying float loads; `None`: no limit, as the
     /// pin.

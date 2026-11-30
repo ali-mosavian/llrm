@@ -130,7 +130,7 @@ pub fn shared(
         return body.clone();
     }
     // DEVIATE ISS1 (owner x86-m32, exit 2026-12-21, measured 2026-11-30 QB m32
-    // -Os: the pin is +744 B; -O2/-O3 sharing is off on the 486 per
+    // -Os: ours is -744 B vs the pin; -O2/-O3 sharing is off on the 486 per
     // timings.times 0 and reads 0 B in 126 modules and 239 cells): at -O2/-O3
     // the load costs a clock a run, so a run is shared only outside any
     // cycle (it runs once a call) and where its bytes at the speed rate

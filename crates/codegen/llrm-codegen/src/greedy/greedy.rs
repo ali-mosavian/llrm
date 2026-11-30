@@ -1164,20 +1164,21 @@ impl<'a> RAGreedy<'a> {
     }
 
     /// DEVIATE C5 (owner greedy-subreg; exit 2026-12-21, measured 2026-11-30:
-    /// m32 no object differs 126 QB modules, 239 C cells, -Os/-O2/-O3; m64 QB
-    /// -Os the pin is +292 B, -O2 -422 B: replaced by a general
-    /// rule or kept with a new number). Without it the m32+m64 bench has 17
-    /// rows worse, +299 B (grep O2 +48, matmul +32, nbody_fixed +32); it costs
-    /// 30.9 M Ir on memory_expansion O2 (0.3%). Pin: `tryAssign` takes the
-    /// first free register of the allocation order
+    /// m32 no object differs in 126 QB modules, 239 C cells, -Os/-O2/-O3; m64
+    /// QB -Os ours is -292 B vs the pin, -O2 +422 B (clocks not measured):
+    /// replaced by a general rule or kept with a new number). Without it
+    /// the m32+m64 bench has 17 rows worse, +299 B (grep O2 +48, matmul
+    /// +32, nbody_fixed +32); it costs 30.9 M Ir on memory_expansion O2
+    /// (0.3%). Pin: `tryAssign` takes the first free register of the
+    /// allocation order
     /// (<https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/RegAllocGreedy.cpp#L532>),
     /// whatever its encoding costs. Evidence: m64 O2 frames 243 B against
     /// main's 241 (`xor r8d,r8d` for `xor edi,edi`), scroll 319/317, histo,
     /// shellsort; on those the pin makes the same pick, so main was luckier
-    /// than the pin. Of the registers after `first`
-    /// that are free for `virt` and equal to it on what costs bytes (cost per
-    /// use, a push and pop still to pay), the one whose
-    /// instructions encode shortest; the first in the pin's order on a tie.
+    /// than the pin. Of the registers after `first` that are free for `virt`
+    /// and equal to it on what costs bytes (cost per use, a push and pop still
+    /// to pay), the one whose instructions encode shortest; the first in the
+    /// pin's order on a tie.
     fn cheapest_equal_register(
         &mut self,
         virt: &Rc<LiveInterval>,

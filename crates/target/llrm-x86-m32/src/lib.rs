@@ -275,12 +275,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         inline_never_grows_without_rate: true,
         jump_threading_latch_trial_at_size: true,
         switch_lookup_trial_at_size: true,
-        // The x87 stack has eight slots; an operation in a loop needs three of
-        // them (its two operands and its result: `CARRY_RESERVE` of
-        // `machinelicm.rs`), so five values may cross the loop. The x_matmul_f
-        // O3 clocks bar (gcc 61,005) is kept at 5 (61,150) and lost at 6
-        // (64,485): the machine count and the measured flip agree.
-        licm_float_register_limit: Some(5),
         inline_trial_credit_gate: true,
         loop_idiom_copy_trial_at_size: true,
         // DEVIATE BACKTHREAD-M32 (owner x87-b, exit 2026-12-15): no backward
@@ -952,16 +946,17 @@ mod tests {
         assert_eq!(llrm_target::Target::loop_alignment_max_skip(&super::M32), 0);
     }
 
-    /// LU14 and SWITCH-SIZE-RATIO (exit 2026-11-30) bought no clocks on the 14
-    /// QB programs and cost bytes (QB m32 with the pin's value: -103 B at -O2,
-    /// -53 B at -Os for LU14, -67 B at -Os for the ratio); m32 kept them and
-    /// left code the pin does not make.
+    /// LU14, SWITCH-SIZE-RATIO and LP1-FP (exit 2026-11-30) lost on their
+    /// judged axis (QB m32 with the pin's value: LU14 -103 B -O2 and -53 B
+    /// -Os, the ratio -67 B -Os, no clock moved; LP1-FP x_jpeg_single -O3
+    /// -1.44% clk); m32 kept them and left code the pin does not make.
     #[test]
     fn test_the_dropped_deviations_have_the_pins_values() {
         let tuning = super::tuning(&llrm_mir::target::OperationCosts::default());
         let pin = llrm_mir::target::Tuning::PIN;
         assert_eq!(tuning.lsr_both_use_orders, pin.lsr_both_use_orders);
         assert_eq!(tuning.jump_table_size_growth_ratio, pin.jump_table_size_growth_ratio);
+        assert_eq!(tuning.licm_float_register_limit, pin.licm_float_register_limit);
     }
 
     /// #9101 narrowed every target's -O1 unroll trial to nests; only m32 was
