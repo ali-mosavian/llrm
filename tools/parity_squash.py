@@ -576,6 +576,14 @@ def bins_command(directory: Path) -> list[str]:
     return ["cargo", "build", "--release", "--bins", "-q"]
 
 
+def bins_dir_or_none() -> str | None:
+    """The release bin dir `smoke_bins` names, or None where the three binaries are not there (ensure_bins has already said so)."""
+    try:
+        return smoke_bins()
+    except SystemExit:
+        return None
+
+
 def ensure_bins(env: dict | None = None, build=None, cwd: Path = ROOT) -> str:
     """"" when the binaries the smoke will use are newer than the tree's sources; else rebuild them (`buildslot cargo build --release --bins`, CARGO_TARGET_DIR from
     the environment) and check again, and say which are still stale. The merge rewrites files after the binaries were built: llrmbin.stale_binaries then flagged them,
@@ -1277,7 +1285,10 @@ def scanners_for(files: list[str]) -> tuple[str, ...]:
 
 # Tests that launch DOSBox bench programs for minutes each (29 min for one pytest id): the CI gate runs them, a landing batch does not (its cap is TOOLTEST_CAP, 1800 s).
 # Ids are relative to tools/, pytest's rootdir.
-GATE_ONLY_TESTS = ("dosbatch/test_qb32.py::test_bench_program_prints_what_it_should_on_both_targets",)
+GATE_ONLY_TESTS = (
+    "dosbatch/test_qb32.py::test_bench_program_prints_what_it_should_on_both_targets",
+    "analysis/test_combiner_trial_cost.py::test_the_trial_costs_at_most_one_percent_of_the_largest_qb_module_at_os",  # needs QB_TREE, PIN_BIN and LLRM_BIN (the QB table's): no landing batch has them
+)
 
 
 def tool_tests_for(files: list[str], root: Path = ROOT) -> list[str]:
@@ -1303,7 +1314,7 @@ def tool_test_failures(files: list[str], root: Path = ROOT, run=subprocess.run, 
     stage("tool-tests")
     import tool_env  # noqa: PLC0415
 
-    env = tool_env.from_runner_env(os.environ)  # one resolver: a launch path that never exported the tool vars still finds them in runner.env
+    env = tool_env.with_bins_on_path(tool_env.from_runner_env(os.environ), bins_dir_or_none())  # one resolver: a launch path that never exported the tool vars still finds them in runner.env
     print(f"tool-tests: {tool_env.presence(env)}")
     cap = float(os.environ.get("TOOLTEST_CAP") or 1800)  # runner.env: seconds; a test file that runs 10-20 min refused every batch at the old 600
     try:
@@ -1313,7 +1324,8 @@ def tool_test_failures(files: list[str], root: Path = ROOT, run=subprocess.run, 
     if done.returncode == 0:
         return []
     lines = (done.stdout + done.stderr).strip().splitlines()
-    return [*[line for line in lines if line.startswith("E  ")][:20], *lines[-6:]]  # the last lines are the summary; the error text sits above them
+    prefix = parity_smoke_module().env_fault_prefix()  # a fault line may sit far above the tail, bare or after `E  `: the classifier needs it
+    return [*dict.fromkeys([*[line for line in lines if line.startswith("E  ") or prefix in line][:20], *lines[-6:]])]  # the last lines are the summary; the error text sits above them
 
 
 def landing_scanner_failures(
@@ -1326,6 +1338,18 @@ def landing_scanner_failures(
     return new_scanner_failures(files, on_merged, on_head, only=None if tests else scanners_for(files))
 
 
+def new_package_scan_failures(on_merged=None, on_head=None, root: Path = ROOT) -> set[str]:
+    """The source scans of tools/gate/tiers.toml `[[scan]]` that live in a crate's tests/ and are red on the merged tree but not on the head: no NEW reds, nobody blamed for one the tip has."""
+    smoke = parity_smoke_module()
+    scans = smoke.package_scans(root)
+    failed = (on_merged or (lambda found: smoke.package_scan_failures(found, root)))(scans)
+    if not failed:
+        return set()
+    print(f"package scans: {len(scans)} run, {len(failed)} red: {' '.join(sorted(failed))[:300]}")
+    head = (on_head or (lambda found: head_failures(git("rev-parse", BASE).strip(), lambda: smoke.package_scan_failures(found, base_tree()), cache=HEAD_FAILURES / "package-scans" / hashlib.sha1(repr(found).encode()).hexdigest()[:10])))(scans)
+    return failed - head
+
+
 def new_scanner_failures(
     files: list[str],
     on_merged=None,
@@ -1334,11 +1358,15 @@ def new_scanner_failures(
     seen: Path | None = None,
     now=time.time,
     root: Path = ROOT,
+    on_package=None,
+    on_package_head=None,
 ) -> set[str]:
     """The failing `integration <target>::<test>` of the root scanners (tests that read sources and docs, SCANNERS) and of a test file the batch changes, on the merged tree, that the head
     passes. #3899 landed with `tests/selectiondag_registry.rs` red (SD403 had no row): the layer ran lib tests only, and the target was in no map. `on_merged(targets)` and
     `on_head(targets)` -> the failing names."""
     smoke = parity_smoke_module()
+    # the crates' own source scans: run for real (no injected root run) or when a test injects them
+    packages = new_package_scan_failures(on_package, on_package_head, root) if on_merged is None or on_package is not None else set()
     own = own_test_targets(files, ROOT)
     targets = sorted((set(only) if only else set(smoke.SCANNERS) | own) - set(smoke.NIGHTLY_ONLY))
     failed = (on_merged or smoke.integration_failures)(targets)
@@ -1348,11 +1376,11 @@ def new_scanner_failures(
     skipped = {name for name in failed if never_excused(name)}
     failed -= skipped
     if not failed:
-        return skipped
+        return skipped | packages
     head = (on_head or _scanners_failing_on_head)(targets)
     # a red the head has is excused for the PR, but named every cycle with its age; one older than HEAD_RED_HOURS (and it has no xfail row, or it would not be here) refuses
     stale = excused_head_failures(failed & head, seen or Path(os.environ.get("LAND_TMP", "/tmp")) / "head-failure-seen.json", now())
-    return (failed - head) | stale | skipped
+    return (failed - head) | stale | skipped | packages
 
 
 HEAD_RED_HOURS = float(os.environ.get("HEAD_RED_HOURS") or 2)  # runner.env / the runner's environment: a red head older than this refuses every batch
@@ -1553,10 +1581,33 @@ def pre_merge_os_bytes(files: list[str], build=None, base=None, measure=None) ->
         print(f"os bytes: skipped (the base {base_sha[:10]} has no tools/os_bytes.py)")
         return []
     after = (measure or tool.measure_tree)(ROOT, bin_dir, targets, tool.cache_dir() / "head-work")
-    _OS_MEASURED[git("rev-parse", "HEAD^{tree}").strip()] = (targets, after)
+    tree = git("rev-parse", "HEAD^{tree}").strip()
+    _OS_MEASURED[tree] = (targets, after)
+    save_head_bytes(tree, after)
     refusals, summary = tool.judge(before, after, tool.waived(git("diff", base_sha, "HEAD", "--", tool.ROWS_FILE)))
     print(f"os bytes: {' '.join(targets)} vs base {base_sha[:10]}: {summary}, {time.time() - started:.0f}s")
     return refusals
+
+
+def save_head_bytes(tree: str, sizes: dict) -> None:
+    """The head's measurement, beside the base's in land-tmp/os-bytes: a refusal's full list stays readable after the run. A cache, never a reason to fail a batch."""
+    try:
+        directory = os_bytes_module().cache_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / f"head-{tree[:12]}.json").write_text(json.dumps(sizes, indent=1, sort_keys=True))
+    except OSError as error:
+        print(f"os bytes: head bytes not saved: {error}")
+
+
+def grown_line(refusals: list[str]) -> str:
+    """The REFUSED line of the -Os bytes gate naming every grown program, `key base -> head B`, with the row hint said once: #11058 grew 20 and the line, cut at 600 characters, named 2."""
+    grown = [found for found in (re.match(r"(\S+): (\d+) -> (\d+) B;", one) for one in refusals) if found]
+    others = [one for one in refusals if not re.match(r"\S+: \d+ -> \d+ B;", one)]
+    parts = list(others)
+    if grown:
+        rows = os_bytes_module().ROWS_FILE
+        parts.append(f"{len(grown)} grown: " + ", ".join(f"{found[1]} {found[2]}->{found[3]}" for found in grown) + f"; a row added to {rows} (level Os, metric bytes, cause, owner, exit) naming the source excuses it")
+    return "REFUSED: the batch grows -Os bytes: " + "; ".join(parts)
 
 
 def remember_landed_os_bytes(sha: str) -> None:
@@ -1780,12 +1831,17 @@ def batch_failures(new: list[str], smoke=None) -> list[str]:
 
 
 def only_environment_faults(lines: list[str], smoke=None) -> str | None:
-    """The first `environment fault:` line of a pytest or cargo output when every failure line (`E  ...`, `FAILED ...`, `error...`) is one, else None: the stage failed on the gate's
-    machine, not on the batch. #11012 was refused as "tools tests" on a SystemExit whose whole text was a fault."""
+    """The first `environment fault:` line of a pytest or cargo output when every failure is one, else None: the stage failed on the gate's machine, not on the batch. A fault line is any line
+    holding the prefix that is not a `FAILED` summary (`E   SystemExit: ...`, or the bare message `pytest.fail(..., pytrace=False)` prints); an `E`/`error` line without it, or a `FAILED` line
+    that is neither cut (`...`) nor names the prefix, is a code failure; and there must be a fault line for each `FAILED` line. #11012 and #11087 were refused as "tools tests" for a fault."""
     prefix = (smoke or parity_smoke_module()).env_fault_prefix()
-    failing = [line for line in lines if line.startswith(("E  ", "FAILED ", "error"))]
-    faults = [line for line in failing if prefix in line]
-    return faults[0][faults[0].index(prefix) :].strip() if faults and len(faults) == len(failing) else None
+    summaries = [line for line in lines if line.startswith("FAILED ")]
+    others = [line for line in lines if line.startswith(("E  ", "error")) and prefix not in line]
+    faults = [line for line in lines if prefix in line and not line.startswith("FAILED ")]
+    named = [line for line in summaries if prefix not in line and not line.rstrip().endswith("...")]
+    if others or named or not faults or len(faults) < len(summaries):
+        return None
+    return faults[0][faults[0].index(prefix) :].strip()
 
 
 def refuse_if_environment_fault(unit: str, output: list[str], line: str, members_files, failed_units: set[str], blame, smoke=None) -> bool:
@@ -2606,7 +2662,7 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
             failed_units.update(f"behavioural {program}" for program in red)
             return False
         if grown:
-            print(f"REFUSED: the batch grows -Os bytes: {'; '.join(grown)[:600]}")
+            print(grown_line(grown))
             failed_units.add("os bytes")
             return False
         if stale:
