@@ -405,17 +405,17 @@ fn float(
     format!("0x{:016X}", value.to_bits())
 }
 
-/// The pin's spelling of an x86_fp80 a double holds: `%e` when that text reads
-/// back as the same x86_fp80 (not as the same double: 0.1 is two values), else
-/// `0xK` and the 80 bits, which the pin's reader takes (the double's hex it
-/// refuses). The text is read as `digits * 10^e` with both exact in 64 bits,
-/// one rounding, like `APFloat::convertFromString`; beyond 10^27 it is hex.
-fn x86_fp80(
-    bits: u64,
-    widened: &ApFloat,
-) -> String {
+/// An x86_fp80 as the pin's `writeAPFloatInternal` (AsmWriter.cpp) spells it:
+/// `%e` with 6 digits when that text reads back as the same x86_fp80 (not as
+/// the same double: 0.1 is two values), else the 80 bits, here as `0xK` (the
+/// pin writes `f0x`; its reader takes both, not the double's hex). The text
+/// is read as `digits * 10^e` with both exact in 64 bits, one rounding, like
+/// `APFloat::convertFromString`; beyond 10^27 it is hex. The digits come from
+/// the nearest double: a miss only costs the decimal form, never a wrong
+/// value.
+fn x86_fp80(widened: &ApFloat) -> String {
     let hex = || format!("0xK{:020X}", widened.to_bits());
-    let value = f64::from_bits(bits);
+    let value = f64::from_bits(crate::fp80::to_double_bits(widened.to_bits()));
     if !value.is_finite() {
         return hex();
     }
@@ -1090,14 +1090,14 @@ impl Printer<'_> {
                 Some(width) => signed(*bits, width).to_string(),
                 None => unreachable!("an integer constant has an integer type"),
             },
-            ConstantKind::Float(bits) if matches!(self.types().get(*ty), Type::Float(FloatKind::X86Fp80)) => {
-                x86_fp80(*bits, &crate::fp80::value(kind).expect("a double widens to x86_fp80"))
+            ConstantKind::Float(_) if matches!(self.types().get(*ty), Type::Float(FloatKind::X86Fp80)) => {
+                x86_fp80(&crate::fp80::value(kind).expect("a double widens to x86_fp80"))
             }
             ConstantKind::Float(bits) => match self.types().get(*ty) {
                 Type::Float(kind) => float(*kind, *bits),
                 _ => unreachable!("a floating constant has a floating type"),
             },
-            ConstantKind::Float80(bits) => format!("0xK{bits:020X}"),
+            ConstantKind::Float80(_) => x86_fp80(&crate::fp80::value(kind).expect("a Float80 is an x86_fp80")),
             ConstantKind::Float128(bits) => format!("0xL{:016X}{:016X}", *bits as u64, (*bits >> 64) as u64),
             ConstantKind::Null => "null".to_owned(),
             ConstantKind::Poison => "poison".to_owned(),
