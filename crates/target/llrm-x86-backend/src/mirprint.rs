@@ -1338,6 +1338,15 @@ pub fn mir(
     for s in &symbols {
         writeln!(out, "  @seg{s} = global [65536 x i8] zeroinitializer").unwrap();
     }
+    // The pin's llc reads a global it was not told of as an error.
+    let externals: BTreeSet<&str> = text
+        .match_indices("@ext")
+        .map(|(at, _)| text[at + 4..].split(|c: char| !c.is_ascii_digit()).next().unwrap_or(""))
+        .filter(|digits| !digits.is_empty())
+        .collect();
+    for index in externals {
+        writeln!(out, "  @ext{index} = external global [65536 x i8]").unwrap();
+    }
     for callee in &callees {
         writeln!(out, "  declare void @callee{callee}()").unwrap();
     }
@@ -1575,6 +1584,21 @@ mod tests {
         let body = LirBody::new("addr", 0, blocks, IndexMap::default(), IndexMap::default());
         let text = mir(&body, &IndexMap::default()).expect("prints");
         assert!(text.contains("LEA32r %stack.0, 1, $noreg, 0, $noreg"), "{text}");
+    }
+
+    /// A load of an external symbol named `@ext0` that the header never
+    /// declared was an error in the pin's llc: `check.py` on a function that
+    /// reads one (QuickrBasic `prog_fill`) stopped there.
+    #[test]
+    fn test_an_external_symbol_a_function_reads_is_declared_in_the_header() {
+        use llrm_lir::{Addr, Mem, Space};
+        let place = Addr::new(Space::External, 0);
+        let load = insn("mov", Operation::Move, vec![held(1)], vec![Loc::Mem(Mem::new(Some(place), 4))]);
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![load, ret]))];
+        let body = LirBody::new("reads", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("@ext0 = external global"), "{text}");
     }
 
     /// A call argument pushed from a cell (`push [esi+24]`) was refused, so
