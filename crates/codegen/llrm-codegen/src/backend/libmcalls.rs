@@ -41,6 +41,23 @@ fn routine(name: &str) -> Option<String> {
     FAMILY.contains(&op).then(|| format!("{op}{suffix}"))
 }
 
+/// The family's routines in all three precisions, each as (name, convention
+/// number, symbol), the `libcalls` of [`expanded`]: `spell` gives a name its
+/// symbol in the target's object format.
+pub fn routines(
+    number: u32,
+    spell: impl Fn(&str) -> String,
+) -> Vec<(String, u32, String)> {
+    FAMILY
+        .iter()
+        .flat_map(|op| ["", "f", "l"].map(|suffix| format!("{op}{suffix}")))
+        .map(|name| {
+            let symbol = spell(&name);
+            (name, number, symbol)
+        })
+        .collect()
+}
+
 /// Every call of the family in `module` as a call of its routine in `libcalls`
 /// (name, LLVM's convention number, symbol).
 pub fn expanded(
