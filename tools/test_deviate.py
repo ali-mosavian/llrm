@@ -101,3 +101,26 @@ def test_the_tree_has_no_new_deviation_without_an_owner_and_an_exit():
     """The scan itself, on the repository: a new comment-only deviation fails the gate."""
     new, stale = deviate.check(deviate.declarations(), datetime.date.today(), deviate.owners(), deviate.row_ids(), deviate.baseline())
     assert new == [] and stale == []
+
+
+def test_the_runner_refuses_a_batch_that_adds_an_unowned_deviation():
+    """The gate ran tools/test_deviate.py only for a diff in tools/: a new comment-only DEVIATE in crates/ was never scanned. The runner's own stage refuses it."""
+    import parity_squash as ps
+
+    bad = deviate.Deviation("NEW-DEMO-1", "crates/ir/llrm-mir/src/passes.rs:4096")
+    refused = ps.pre_merge_deviate({"NEW-DEMO-1": bad}, TODAY)
+    assert len(refused) == 1 and refused[0].startswith("NEW-DEMO-1 | crates/ir/llrm-mir/src/passes.rs:4096 | no owner; no exit")
+    owned = deviate.Deviation("NEW-DEMO-2", "x.rs:1", "m68k", "2026-12-20")
+    assert ps.pre_merge_deviate({"NEW-DEMO-2": owned}, TODAY) == []
+
+
+def test_the_runners_test_stage_calls_the_deviate_stage():
+    """Wiring: tests_pass of the batch gate calls pre_merge_deviate under its own stage name, whatever the diff touches."""
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse((Path(__file__).resolve().parent / "parity_squash.py").read_text())
+    tests_pass = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "tests_pass")
+    called = {call.func.id for call in ast.walk(tests_pass) if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)}
+    names = {call.args[0].value for call in ast.walk(tests_pass) if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "stage" and call.args and isinstance(call.args[0], ast.Constant)}
+    assert "pre_merge_deviate" in called and "deviate" in names

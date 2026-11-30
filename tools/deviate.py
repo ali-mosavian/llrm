@@ -9,7 +9,7 @@
 
     tools/deviate.py [--list] [--today YYYY-MM-DD]     prints every id with its owner, exit and cost; exit 1 for a problem not in tools/deviate_baseline.txt
 
-A problem is: no owner, an owner not in tools/owners.txt, no exit, an exit in the past, a cost without a row. tools/deviate_baseline.txt lists the ids that had a problem
+A problem is: no owner, an owner not in tools/deviate_owners.txt, no exit, an exit in the past, a cost without a row. tools/deviate_baseline.txt lists the ids that had a problem
 when the scan landed; it only shrinks (a baselined id that is clean must leave it), and a new id with a problem fails. A bumped date with nothing re-measured is refused in review.
 """
 
