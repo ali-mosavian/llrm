@@ -428,9 +428,12 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // spilled (22,268 clk, +3.6% without it).
         lsr_spill_pressure_margin: Some(2),
         peel_folded_entry: true,
-        // DEVIATE UP1 (owner x86-m32; exit 2026-11-20: the pin's cost model or
+        // DEVIATE UP1 (owner x86-m32; exit 2026-12-21: the pin's cost model or
         // gcc's unroll estimate priced in clocks and bytes replaces it): a
-        // full unroll must repay its bytes at the speed rate.
+        // full unroll must repay its bytes at the speed rate. Measured
+        // 2026-11-30 against the pin's 0: nbody -6.0% clocks and -176 B,
+        // nbody_single -1.3% and -252 B, fpbench -0.7% and -416 B; QB O3 -656
+        // B.
         unroll_milliclocks_per_byte: per_byte,
         sink_select_arms: true,
         // DEVIATE SELECT-OPT-I486 (owner x86-m32-b, exit 2026-12-20; the
@@ -783,10 +786,6 @@ impl llrm_target::Target for M32 {
         used: llrm_target::routines::Used,
     ) -> Result<llrm_target::routines::Divide, String> {
         llrm_x86::helpers::divide_used(signed, wide_divisor, 32, used).map_err(|refused| refused.message)
-    }
-
-    fn fast_divide_in_loops_at_size(&self) -> bool {
-        true
     }
 
     fn divide_routine_small(
