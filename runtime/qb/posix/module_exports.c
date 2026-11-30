@@ -22,23 +22,19 @@ ModuleData *module_data(void)
     return &area;
 }
 
-void module_name(char *name)
+/* QB_STATEMENTS is always exported, so a line is always reported. */
+unsigned module_name(char *name)
 {
     unsigned at;
 
     for (at = 0; at < MODULE_NAME_LENGTH; at++)
         name[at] = " BASIC  "[at];
+    return 1;
 }
 
 unsigned module_code_segment(void)
 {
     return 0;
-}
-
-/* QB_STATEMENTS is always exported, so a line is always reported. */
-int module_states_lines(void)
-{
-    return 1;
 }
 
 const char *module_first_data(void)

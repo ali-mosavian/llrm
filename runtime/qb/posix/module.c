@@ -32,12 +32,13 @@ ModuleData *module_data(void)
     return (ModuleData *)module_word(OF_DAT);
 }
 
-void module_name(char *name)
+unsigned module_name(char *name)
 {
     unsigned at;
 
     for (at = 0; at < MODULE_NAME_LENGTH; at++)
         name[at] = (char)QB_HEADER[OF_MOD + at];
+    return module_word(OF_STA);
 }
 
 unsigned module_code_segment(void)
@@ -48,11 +49,6 @@ unsigned module_code_segment(void)
 const char *module_first_data(void)
 {
     return (const char *)module_word(OF_DS);
-}
-
-int module_states_lines(void)
-{
-    return module_word(OF_STA) != 0;
 }
 
 int md_restored(const ModuleData *data)

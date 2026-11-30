@@ -12,12 +12,13 @@ ModuleData *module_data(void)
     return &data;
 }
 
-void module_name(char *name)
+unsigned module_name(char *name)
 {
     int at;
 
     for (at = 0; at < MODULE_NAME_LENGTH; at++)
         name[at] = "HOSTTEST"[at];
+    return 0;
 }
 
 unsigned module_code_segment(void)
@@ -33,11 +34,6 @@ unsigned md_on_error(const ModuleData *module)
 void md_set_on_error(ModuleData *module, unsigned offset)
 {
     module->on_error = offset;
-}
-
-int module_states_lines(void)
-{
-    return 0;
 }
 
 const char *module_first_data(void)
