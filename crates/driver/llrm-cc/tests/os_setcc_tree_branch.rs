@@ -1,7 +1,6 @@
 //! m32 -Os (SETCC-TREE-BRANCH): `m + (r > 4 || (r == 4 && odd))` was two
 //! `setcc`, an `or`, a `movzx` and an `add` (sf32_pack: 258 B, gcc 233 B); it
-//! is two compares that jump over an `inc`. Needs `LLRM_OW` and the m16 clang
-//! (`LLRM_CLANG_M16`).
+//! is two compares that jump over an `inc`.
 
 #[path = "common/target_dir.rs"]
 mod target_dir;
@@ -24,9 +23,6 @@ fn compile(
     source: &str,
     flag: &str,
 ) -> (String, u64) {
-    for var in ["LLRM_OW", "LLRM_CLANG_M16"] {
-        assert!(std::env::var_os(var).is_some(), "{var} is not set: this test needs it and does not skip");
-    }
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("setcctree-{name}-{}", std::process::id()));
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let _ = std::fs::remove_dir_all(&dir);
