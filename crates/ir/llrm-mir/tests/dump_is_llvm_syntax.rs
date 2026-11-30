@@ -49,3 +49,28 @@ fn test_llvm_as_reads_a_dump() {
     let done = child.wait_with_output().expect("finishes");
     assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
 }
+
+/// An x86_fp80 held as a double was dumped as that double's hex, which the
+/// pin's reader refuses: its llc rejected the staged IR of QuickrBasic's
+/// `pfpu.c` ("floating point constant does not have type 'x86_fp80'").
+#[test]
+fn test_the_pins_llc_reads_every_wide_float_constant_a_dump_prints() {
+    let Some(clang) = std::env::var_os("LLRM_PIN_CLANG") else {
+        eprintln!("skipped: LLRM_PIN_CLANG is not set, so the pin's llc is not known");
+        return;
+    };
+    let llc = std::path::Path::new(&clang).with_file_name("llc");
+    assert!(llc.exists(), "LLRM_PIN_CLANG={clang:?} has no llc beside it");
+    let source = "@a = global x86_fp80 0x41E0000000000000\n@b = global x86_fp80 0x3FB999999999999A\n\
+                  @c = global x86_fp80 f0x3FFF8000000000000001\n@d = global fp128 1.5\n";
+    let text = print::module(&parse::module(source).expect("parses"));
+    let mut child = std::process::Command::new(&llc)
+        .args(["-mtriple=x86_64-unknown-linux-gnu", "-o", "/dev/null", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("the pin's llc runs");
+    std::io::Write::write_all(child.stdin.as_mut().expect("stdin"), text.as_bytes()).expect("writes");
+    let done = child.wait_with_output().expect("finishes");
+    assert!(done.status.success(), "{text}\n{}", String::from_utf8_lossy(&done.stderr));
+}

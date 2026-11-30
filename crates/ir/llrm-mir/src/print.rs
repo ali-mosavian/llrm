@@ -387,7 +387,8 @@ fn float(
     bits: u64,
 ) -> String {
     let value = match kind {
-        FloatKind::Double | FloatKind::X86Fp80 => f64::from_bits(bits),
+        FloatKind::Double => f64::from_bits(bits),
+        FloatKind::X86Fp80 => unreachable!("an x86_fp80 constant is printed as 0xK"),
         FloatKind::Float => f64::from(f32::from_bits(bits as u32)),
         FloatKind::F128 => unreachable!("an fp128 constant is Float128, printed in hex"),
     };
@@ -1052,6 +1053,13 @@ impl Printer<'_> {
                 Some(width) => signed(*bits, width).to_string(),
                 None => unreachable!("an integer constant has an integer type"),
             },
+            // LLVM writes every x86_fp80 as `0xK` and its 80 bits: the double
+            // held here is widened, and its decimal or double-hex spelling is
+            // another value or one the reader refuses.
+            ConstantKind::Float(_) if matches!(self.types().get(*ty), Type::Float(FloatKind::X86Fp80)) => {
+                let widened = crate::fp80::value(kind).expect("a double widens to x86_fp80");
+                format!("0xK{:020X}", widened.to_bits())
+            }
             ConstantKind::Float(bits) => match self.types().get(*ty) {
                 Type::Float(kind) => float(*kind, *bits),
                 _ => unreachable!("a floating constant has a floating type"),
