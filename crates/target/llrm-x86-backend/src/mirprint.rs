@@ -843,6 +843,15 @@ fn instruction(
             };
             writeln!(out, "    {} = {upper}{}{form} {}, {right}, {eflags}", vreg(d)?, bits(d.width)?, vreg(a)?).unwrap()
         }
+        (op @ ("bts" | "btr" | "btc"), Some(Loc::Held(d)), [Loc::Held(a), bit]) => {
+            let (form, right) = match bit {
+                Loc::Held(b) => ("rr", vreg(b)?),
+                Loc::Imm(i) => ("ri8", immediate(i, symbols)?),
+                _ => return Err(format!("{op} of that bit")),
+            };
+            writeln!(out, "    {} = {}{}{form} {}, {right}, {eflags}", vreg(d)?, op.to_uppercase(), bits(d.width)?, vreg(a)?)
+                .unwrap()
+        }
         (op @ ("sar" | "shl" | "shr" | "rol" | "ror"), Some(Loc::Held(d)), [Loc::Held(a), Loc::Imm(i)]) => writeln!(
             out,
             "    {} = {}{}ri {}, {}, {eflags}",
@@ -1217,6 +1226,9 @@ pub fn mir(
                     | "rol"
                     | "ror"
                     | "bt"
+                    | "bts"
+                    | "btr"
+                    | "btc"
                     | "adc"
                     | "sbb"
                     | "imul"
@@ -1599,6 +1611,17 @@ mod tests {
         let body = LirBody::new("reads", 0, blocks, IndexMap::default(), IndexMap::default());
         let text = mir(&body, &IndexMap::default()).expect("prints");
         assert!(text.contains("@ext0 = external global"), "{text}");
+    }
+
+    /// `bts` (a bit set in a register, QuickrBasic's `B_GPUT`) was refused, so
+    /// a function with one never reached the pin.
+    #[test]
+    fn test_a_bit_set_prints_as_bts32rr() {
+        let set = insn("bts", Operation::Binary, vec![held(1)], vec![held(1), held(2)]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![set]))];
+        let body = LirBody::new("bits", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("= BTS32rr %"), "{text}");
     }
 
     /// A call argument pushed from a cell (`push [esi+24]`) was refused, so
