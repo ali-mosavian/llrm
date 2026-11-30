@@ -1448,7 +1448,7 @@ def pre_merge_behavioural(files: list[str], build=None, run=None) -> list[str]:
     if red:  # one run is no proof: the same code was 0 wrong at 14:44 and 23 wrong at 14:46 (Open Watcom tree missing) and refused #5785
         print(f"behavioural: {len(red)} wrong; running once more on the same tree{red_env_cause()}")
         red = [program for program in behavioural.red_programs((run or _run_behavioural)()) if program in red]
-    print(f"behavioural: {len(behavioural.PROGRAMS)} programs, {len(red)} wrong, {time.time() - started:.0f}s{red_env_cause() if red else ''}")
+    print(f"behavioural: {len(behavioural.PROGRAMS) + len(behavioural.qbrt_set()) + len(behavioural.qbgfx_set())} programs, {len(red)} wrong, {time.time() - started:.0f}s{red_env_cause() if red else ''}")
     return red
 
 
@@ -1609,8 +1609,7 @@ def _run_behavioural() -> str:
         if one.is_file():
             one.touch()  # the runners refuse a binary older than its sources
     env = {**os.environ, "LLRM_BIN": str(target), "DOSBOX_BIN": str(target / "dosbox-x")}
-    done = subprocess.run([sys.executable, "tools/dosbatch/run_tests.py", *behavioural.PROGRAMS], cwd=ROOT, env=env, capture_output=True, text=True, errors="replace", timeout=1800)
-    return done.stdout + done.stderr
+    return behavioural.run_all(ROOT, env)
 
 
 def head_files(head: str, base: str = BASE, cwd: Path = ROOT) -> list[str]:
