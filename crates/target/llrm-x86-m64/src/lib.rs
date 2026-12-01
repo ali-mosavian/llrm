@@ -492,8 +492,7 @@ impl llrm_target::Target for M64 {
                             merge_functions_at_size: true,
                             rep_movs_at_size: true,
                             rep_movs_at_size_max: u64::MAX,
-                            // DEVIATE REP-MOVS-SPEED (owner
-                            // llrm-target-x86-m64-b, exit 2026-11-30): see
+                            // DEVIATE REP-MOVS-SPEED (owner x86-m64): see
                             // Tuning.
                             rep_movs_at_speed_max: 8192,
                             lsr_size_order: true,
@@ -558,8 +557,7 @@ impl llrm_target::Target for M64 {
                             trial_insts_max: Some(TRIAL_INSTS_MAX),
                             rep_stos_at_size: true,
                             rep_stos_at_size_max: u64::MAX,
-                            // DEVIATE REP-STOS-UNIT (owner llrm-target-x86-m64,
-                            // exit 2026-11-30): see
+                            // DEVIATE REP-STOS-UNIT (owner x86-m64): see
                             // `Tuning::rep_stos_priced_unit`. gcc fills a frame
                             // object with `rep stosb`.
                             rep_stos_priced_unit: true,

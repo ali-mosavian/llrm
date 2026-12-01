@@ -357,11 +357,12 @@ pub struct Tuning {
     /// unit is the destination's alignment: a `rep stosb` is a 2-byte `mov
     /// al` and a 2-byte op, a `rep stosq` of 0xEE.. is a 10-byte
     /// `movabs`, a 3-byte op and a tail store. DEVIATE REP-STOS-UNIT (owner
-    /// llrm-target-x86-m64, exit 2026-11-30):
-    /// `X86SelectionDAGInfo::emitConstantSizeRepstos` takes the alignment's
-    /// unit. Assumes ERMS/FSRM: `rep stosb` is no slower than `rep stosq` plus
-    /// a tail (measured 24..4000 B, Zen 5); a target whose CPUs lack it
-    /// must not set this. false: the pin's.
+    /// x86-m64, exit 2026-12-31 or when the pin's is no larger on QB m64 Os
+    /// whole bytes; measured 2026-12-01 at 8839355d1e, the pin's minus ours:
+    /// QB m64 Os whole +106 B): `X86SelectionDAGInfo::emitConstantSizeRepstos`
+    /// takes the alignment's unit. Assumes ERMS/FSRM: `rep stosb` is no slower
+    /// than `rep stosq` plus a tail (measured 24..4000 B, Zen 5); a target
+    /// whose CPUs lack it must not set this. false: the pin's.
     pub rep_stos_priced_unit: bool,
     /// A constant `memcpy` is `rep movsb` at `-Os` (any alignment, up to
     /// `rep_movs_at_size_max`), not the library call: the setup is a few
@@ -381,8 +382,11 @@ pub struct Tuning {
     /// The largest constant copy (bytes) a `-O2`/`-O3` build does with `rep
     /// movs` of the pointer's width when the blocks are aligned, past the
     /// pin's 128-byte limit (`emitConstantSizeRepmov`), instead of the
-    /// `memcpy` call. 0: the pin's. DEVIATE REP-MOVS-SPEED (owner
-    /// llrm-target-x86-m64-b, exit 2026-11-30): gcc's generic `memcpy`
+    /// `memcpy` call. 0: the pin's. DEVIATE REP-MOVS-SPEED (owner x86-m64,
+    /// exit 2026-12-31 or when the pin's instructions:u on scroll are within
+    /// 1%; measured 2026-12-01 at 8839355d1e, native m64 bench, the pin's
+    /// instructions:u over ours on scroll: O1 1.169, O2 1.370, O3 1.377): gcc's
+    /// generic `memcpy`
     /// strategy is `rep movsq` up to 8192 bytes, which `perf` counts as one
     /// instruction against the library's ~190 for 4000 bytes (scroll O2).
     pub rep_movs_at_speed_max: u64,
