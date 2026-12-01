@@ -802,6 +802,10 @@ impl X86<'_> {
 }
 
 impl licm::Policy<Wrapped> for X86<'_> {
+    fn large_switch(&self) -> Option<usize> {
+        (self.classes.licm_large_switch)(self.size)
+    }
+
     fn may_stand_for(
         &mut self,
         dups: &[u32],
@@ -1288,6 +1292,84 @@ mod tests {
         // nil and the pin hoists it with the sum.
         assert_eq!(names(0), ["add", "mov", "jmp"]);
         assert_eq!(names(1), ["jcxz"]);
+    }
+
+    /// `HoistOutOfLoop` does not walk below a block of 25 or more successors.
+    /// Ours did, and hoisted the frame address and constants of QB
+    /// `exec_loop`'s handlers out of its 222-way dispatch: one more register
+    /// held across every handler, and +25 B on exec.c when an asm operand
+    /// stopped needing the address.
+    #[test]
+    fn test_nothing_is_hoisted_from_below_a_switch_of_25_successors() {
+        assert!(
+            hoisted_below_a_switch(24, &RegisterClasses::m16(), false),
+            "below 25 successors the handler's sum is hoisted"
+        );
+        assert!(
+            !hoisted_below_a_switch(25, &RegisterClasses::m16(), false),
+            "below a 25-way switch nothing is hoisted"
+        );
+    }
+
+    /// `Target::licm_large_switch` by level: QB exec_loop's 222-way dispatch
+    /// grew +47 B at m32 -Os with the pin's stop, so m32 walks below the
+    /// switch at -Os only.
+    #[test]
+    fn test_a_target_without_the_stop_at_size_hoists_below_the_switch_only_at_size() {
+        let mut classes = (*RegisterClasses::m16()).clone();
+        classes.licm_large_switch = |size| (!size).then_some(llrm_target::LICM_LARGE_SWITCH);
+        assert!(hoisted_below_a_switch(25, &classes, true), "at -Os the walk goes below the switch");
+        assert!(!hoisted_below_a_switch(25, &classes, false), "at speed it stops above it");
+    }
+
+    /// Whether the sum in the first handler of a `handlers`-way switch in a
+    /// loop reaches the preheader.
+    fn hoisted_below_a_switch(
+        handlers: i64,
+        classes: &RegisterClasses,
+        size: bool,
+    ) -> bool {
+        let hoisted_from_a_handler = |handlers: i64| {
+            let block = |at: i64, succ: Vec<i64>, insns: Vec<Arc<Insn>>| LirBlock {
+                succ: succ.into(),
+                ..LirBlock::new(at, insns)
+            };
+            let jump = |at: i64| insn(at, Operation::Jump, "jmp", vec![], vec![], vec![], vec![]);
+            let branch = |at: i64| insn(at, Operation::Branch, "jcxz", vec![], vec![], vec![], vec![]);
+            let add = insn(10, Operation::Binary, "add", vec![held(10)], vec![held(1), held(2)], vec![10], vec![1, 2]);
+            let exit = 3 + handlers;
+            let mut blocks: Vec<crate::model::lir::Block> = vec![
+                block(0, vec![1], vec![jump(0)]).into(),
+                block(1, vec![2, exit], vec![branch(1)]).into(),
+                block(2, (3..exit).collect(), vec![jump(2)]).into(),
+            ];
+            for at in 3..exit {
+                let mut insns = vec![jump(100 + at)];
+                if at == 3 {
+                    insns.insert(0, Arc::clone(&add));
+                }
+                blocks.push(block(at, vec![1], insns).into());
+            }
+            blocks.push(
+                block(exit, vec![], vec![insn(99, Operation::Return, "ret", vec![], vec![], vec![], vec![])]).into(),
+            );
+            let mut body = LirBody::new("dispatch", 0, blocks, IndexMap::default(), IndexMap::default());
+            body.inputs = [1, 2].into_iter().collect();
+            body.registers = Some(llrm_lir::registers::Regs(&llrm_x86_m16::REGISTER_INFO));
+            let registers = body.registers.unwrap();
+            let flat = Segments {
+                selectors: Vec::new(),
+                data: registers.data_segment,
+                through: None,
+                stack_shares_data: false,
+                huge_shift: None,
+                offset_bytes: 0,
+                registers,
+            };
+            let done = hoisted_sized(&body, classes, size, &flat);
+            done.blocks[0].insns.iter().any(|one| one.what.as_ref().and_then(|w| w.name.as_deref()) == Some("add"))
+        };
+        hoisted_from_a_handler(handlers)
     }
 
     /// `IsProfitableToHoist`: a sum made in a branch of a loop whose header

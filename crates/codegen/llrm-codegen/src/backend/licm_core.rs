@@ -226,6 +226,13 @@ pub trait Policy<I: Inst> {
     ) -> bool {
         true
     }
+
+    /// The successor count from which the walk stops below a switch
+    /// (`Target::licm_large_switch` at the build's level); `None` walks every
+    /// block.
+    fn large_switch(&self) -> Option<usize> {
+        Some(llrm_target::LICM_LARGE_SWITCH)
+    }
 }
 
 /// `getOrCreatePreheader`
@@ -324,12 +331,28 @@ pub fn hoist<I: Inst, P: Policy<I>>(
             *nest.entry(*at).or_default() += 1;
         }
     }
+    // `HoistOutOfLoop` walks a top-level loop's dominator tree from its
+    // header and stops below a block of `large_switch` or more successors
+    // ("Don't hoist things out of a large switch statement"): the blocks such
+    // a switch strictly dominates are not walked, nor the loops among them.
+    let large = policy.large_switch();
+    let switches: Vec<i64> = blocks
+        .iter()
+        .filter(|block| large.is_some_and(|large| block.succ.iter().collect::<HashSet<_>>().len() >= large))
+        .map(|block| block.at)
+        .collect();
+    let tops: Vec<_> =
+        found.iter().filter(|one| nest.get(&one.header) == Some(&1)).map(|one| one.body.to_set()).collect();
+    let walked = |at: i64| {
+        let Some(top) = tops.iter().find(|top| top.contains(&at)) else { return true };
+        !switches.iter().any(|&switch| switch != at && top.contains(&switch) && dominance.dominates(switch, at))
+    };
     let mut order: Vec<&loopy::Loop> = found.iter().collect();
     order.sort_by_key(|one| one.body.to_set().len());
     let mut changed = false;
     for lp in order {
         let inside = lp.body.to_set();
-        let mut members: Vec<usize> = inside.iter().map(|at| place[at]).collect();
+        let mut members: Vec<usize> = inside.iter().filter(|&&at| walked(at)).map(|at| place[at]).collect();
         members.sort_unstable();
         let outside_entries: Vec<i64> =
             entries.get(&lp.header).into_iter().flatten().copied().filter(|at| !inside.contains(at)).collect();
