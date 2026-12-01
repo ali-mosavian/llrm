@@ -1182,9 +1182,17 @@ fn status_word_pays(
 
 /// The flags of `lhs` against `rhs` for the `sahf` condition `code` and the
 /// code that reads them: `FCMP` and `code`; with `status`, the compare's status
-/// word tested for that condition (DEVIATE X87-STATUS, owner x86, exit
-/// 2026-11-24, gated by `Profile::tests_status_word`: the pin keeps `sahf`;
-/// gcc's `ix86_expand_fp_compare`, the `IX86_FPCMP_ARITH` strategy). The word
+/// word tested for that condition (DEVIATE X87-STATUS, owner x86-m32, exit
+/// 2026-12-21, gated by `Profile::tests_status_word`: the pin keeps `sahf`;
+/// gcc's `ix86_expand_fp_compare`, the `IX86_FPCMP_ARITH` strategy). Measured
+/// 2026-12-01 by ablation (stamp 96da9de292 plus a switch that makes
+/// `tests_status_word` false): vsgcc m32, 13 of 121 programs differ at each of
+/// O1, O2 and O3, and without the deviation their clocks are +7.8% (geomean;
+/// sfm16_float_cmp +78%, the least x_jpeg_single +0.5%, every program slower)
+/// for 138 to 168 B less code. QuickrBasic m32 whole bytes without it: -248 B
+/// O1, -616 B O2, -632 B O3 (gfx.c -384 B at O2), Os none. O1-O3 are judged by
+/// clocks. Exit: at 2026-12-21, or when the pin's `sahf` path is no slower on
+/// those 13 programs. The word
 /// is one value for every reader of the pair; each reader tests it where it
 /// needs the flags, so no `setcc` byte is held across an instruction that kills
 /// them.
