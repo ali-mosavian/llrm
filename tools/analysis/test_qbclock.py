@@ -5,6 +5,8 @@ import os
 import shutil
 import subprocess
 
+import pytest
+
 HERE = os.path.dirname(__file__)
 QBCC = os.path.join(HERE, "qbcc")
 REAL_GCC = shutil.which("gcc")
@@ -264,3 +266,23 @@ def test_a_relative_prefix_is_timed_by_its_absolute_paths(tmp_path, monkeypatch)
     qbclock.bench(["m64-Os"])
     exes, prog = seen[0]
     assert all(os.path.isabs(one) for one in [*exes.values(), prog]) and prog == str(bench / "a.bas")
+
+
+def test_the_instructions_bench_reports_ours_against_the_best_column_without_a_quiet_core(tmp_path, monkeypatch, capsys):
+    """At load 28 every SMT pair had a busy thread: bench refused every m64 program, so the O1-O3 rows (judged by instructions:u) came from a scratch script."""
+    import qbclock
+
+    bench = tmp_path / "m64-O2-gcc" / "tools" / "bench"
+    bench.mkdir(parents=True)
+    for name in ("a.bas", "b.bas"):
+        (bench / name).write_text("")
+    for variant in ("ours", "clang"):
+        (tmp_path / f"m64-O2-{variant}").mkdir()
+    counts = {("ours", "a.bas"): 90.0, ("gcc", "a.bas"): 100.0, ("clang", "a.bas"): 120.0, ("ours", "b.bas"): 110.0, ("gcc", "b.bas"): 200.0, ("clang", "b.bas"): 100.0}
+    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd: counts[(exe.split("m64-O2-")[1].split("/")[0], os.path.basename(prog))], raising=False)
+    monkeypatch.setattr(qbclock, "quiet_core", lambda *a, **k: pytest.fail("the instructions bench asked for a quiet core"))
+    monkeypatch.chdir(tmp_path)
+    assert qbclock.bench(["--instructions", "m64-O2"]) == 0
+    out = capsys.readouterr().out
+    assert "a.bas: instructions ours/best(gcc) 0.9000" in out and "b.bas: instructions ours/best(clang) 1.1000" in out
+    assert f"GEOMEAN ours/best instructions {(0.9 * 1.1) ** 0.5:.4f} over 2 programs; worse 1; worst b.bas 1.100" in out

@@ -404,9 +404,12 @@ pub fn shared_stage(
     })
 }
 
-/// The shared flow's `PhiElimination` and `TwoAddress`, in the order
-/// `flow::machine_with` runs them, as the body-to-body step
-/// [`allocate_greedy_after`] takes.
+/// The phases of `flow::machine_with` m68k runs before its allocator, by
+/// class name; [`shared_prelude`] runs them in the flow's order.
+pub const SHARED_PRELUDE: [&str; 3] = ["MachineSink", "PhiElimination", "TwoAddress"];
+
+/// The shared flow's [`SHARED_PRELUDE`], in the order `flow::machine_with`
+/// runs them, as the body-to-body step [`allocate_greedy_after`] takes.
 pub fn shared_prelude(body: llrm_codegen::model::lir::LirBody) -> Result<llrm_codegen::model::lir::LirBody, String> {
     thread_local! {
         static CLASSES: std::rc::Rc<llrm_codegen::backend::classes::RegisterClasses> =
@@ -436,10 +439,7 @@ pub fn shared_prelude(body: llrm_codegen::model::lir::LirBody) -> Result<llrm_co
     )?;
     let mut body = body;
     for phase in phases.iter_mut() {
-        if matches!(
-            phase.class_name(),
-            "MachineSink" | "PhiElimination" | "TwoAddress"
-        ) {
+        if SHARED_PRELUDE.contains(&phase.class_name()) {
             body = phase.transform(body)?;
         }
     }

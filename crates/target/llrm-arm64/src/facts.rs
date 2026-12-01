@@ -4,7 +4,8 @@
 //! state them, so they come from one place.
 
 use crate::flagcse::writes_flags;
-use crate::mc::inst::Inst;
+use crate::mc::inst::{Fill, Gpr, Inst, Logic, Shift, Wide};
+use crate::mc::visit::Reg;
 use crate::mfunc::Op;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -21,6 +22,9 @@ pub struct Facts {
     /// Its results are written before its inputs are dead (a store-exclusive
     /// style sequence, a jump table).
     pub early_clobber: bool,
+    /// No dearer than a move (`AArch64InstrInfo::isAsCheapAsAMove` on the
+    /// generic CPU).
+    pub cheap_as_move: bool,
 }
 
 /// The facts of `op`.
@@ -71,5 +75,26 @@ pub fn of(op: &Op) -> Facts {
             Op::I(Inst::Svc { .. } | Inst::Dmb { .. } | Inst::Atomic { .. } | Inst::Brk { .. } | Inst::Word { .. })
         ),
         early_clobber: matches!(op, Op::I(Inst::Atomic { .. }) | Op::JumpTable { .. }),
+        cheap_as_move: cheap_as_move(op),
+    }
+}
+
+/// The pin's `isAsCheapAsAMove`. A register form with no shift is its `rr`
+/// pseudo (`ADDXrr`, `EORXrr`, `BICXrr`, ...), flagged cheap; a shifted one
+/// is cheap only with `ALULSLFast`, which the generic CPU lacks. `movk` is not
+/// flagged.
+fn cheap_as_move(op: &Op) -> bool {
+    match op {
+        Op::Copy { dst: Reg::Gpr(_), src: Reg::Gpr(Gpr(31)) } | Op::Imm { .. } => true,
+        Op::I(Inst::AddSubImm { op, .. } | Inst::AddSubShifted { op, shift: Shift::Lsl, amount: 0, .. }) => {
+            !op.set_flags
+        }
+        Op::I(
+            Inst::LogicImm { op: Logic::And | Logic::Orr | Logic::Eor, .. }
+            | Inst::LogicShifted { op: Logic::And | Logic::Orr | Logic::Eor, shift: Shift::Lsl, amount: 0, .. }
+            | Inst::MoveWide { op: Wide::Zero | Wide::Not, .. }
+            | Inst::VectorFill { fill: Fill::Zero | Fill::Mask(_), .. },
+        ) => true,
+        _ => false,
     }
 }
