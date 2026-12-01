@@ -324,7 +324,7 @@ def test_one_binary_in_every_column_counts_equal_instructions(tmp_path, monkeypa
 
 
 def test_a_ratio_inside_the_programs_own_run_spread_is_a_tie(tmp_path, monkeypatch, capsys):
-    """instructions:u counts the QB runtime's 18.2 Hz tick thread too, so counts move with wall time (oversight 12-01): a 1% ratio inside a 2% A/A spread was read as worse."""
+    """QB's main thread polls the wall clock (localtime) and calls getrandom, so instructions:u moves run to run (oversight 12-01): a 1% ratio inside a 2% A/A spread was read as worse."""
     import qbclock
 
     bench = tmp_path / "m64-O2-gcc" / "tools" / "bench"

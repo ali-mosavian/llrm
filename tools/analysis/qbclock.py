@@ -343,7 +343,7 @@ def instructions_bench(prefixes):
                 exes = staged({v: f"{prefix}-{v}/{BUILD_TARGET}" for v in variants}, scratch)
                 runs = {v: [instructions_once(exes[v], prog, scratch) for _ in range(INSN_RUNS)] for v in variants}
             got = {v: median(one) for v, one in runs.items()}
-            noise = max(max(one) / min(one) - 1 for one in runs.values())  # A/A: a column's own runs; the tick thread moves them with wall time
+            noise = max(max(one) / min(one) - 1 for one in runs.values())  # A/A: a column's own runs; wall-clock event polls (localtime) and getrandom move them
             best = min(variants[1:], key=got.get)
             name = os.path.basename(prog)
             ratio = got["ours"] / got[best]
