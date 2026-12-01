@@ -117,8 +117,8 @@ pub(super) fn full_unroll_pays(
     // -O3 is speed: the pin's decision holds there. A byte rate priced at -O3
     // (250 down to 3 clocks a byte) trades matmul 672 -> 5,009 instructions (or
     // 857 at 6) for 700 -> 292 B, and no rate keeps shellsort and jpeg at the
-    // pin's bytes: DEVIATE ARM64-NEST-O3 (owner arm64, exit 2026-11-30) leaves
-    // the rows slower than gcc and clang at the pin's value.
+    // pin's bytes: the pin's value is kept at -O3, which leaves the rows
+    // slower than gcc and clang.
     // DEVIATE UP1-O3 (owner arm64, exit 2026-12-21): arm64 takes the pin's
     // threshold alone at -O3, the price off (`unroll_milliclocks_per_byte_at`):
     // modelled clocks on 12 cells, none worse than the best bar (matmul -6.1%,
@@ -1558,10 +1558,11 @@ fn reads_outer_counter(
                     one.opcode,
                     Opcode::Binary(_) | Opcode::Cast(_) | Opcode::ICmp(_) | Opcode::Phi | Opcode::GetElementPtr { .. }
                 );
-                // DEVIATE ARM64-UNROLL-PRICE (owner arm64, exit 2026-11-30): a
-                // load reads its address, which is addressing,
-                // not data (tile -O2: `tile[(y + dy) & 63]
-                // [(x + dx) & 63]` bypassed the pricing for 364 B and 2,155
+                // DEVIATE ARM64-UNROLL-PRICE arm64 2026-12-15 (closes when
+                // class row LOOP lands): a load reads its
+                // address, which is addressing, not data (tile
+                // -O2: `tile[(y + dy) & 63] [(x + dx) & 63]`
+                // bypassed the pricing for 364 B and 2,155
                 // instructions where the rolled loop is 68 B
                 // and 4,181).
                 let mut sink = !passes && !matches!(one.opcode, Opcode::Br | Opcode::Load { .. });
@@ -1572,10 +1573,11 @@ fn reads_outer_counter(
                 // gcc's 212).
                 sink &=
                     !matches!(one.opcode, Opcode::Call(_) | Opcode::Invoke(_)) || call_may_fold_arguments(run, inst);
-                // DEVIATE ARM64-UNROLL-PRICE: nor a store into a local array
-                // that stays in memory, which the copies still
-                // run (matmul -O2: `a` and `b` filled by `(i +
-                // j) % 3`, read by the rolled `k` loop).
+                // DEVIATE ARM64-UNROLL-PRICE arm64 2026-12-15 (closes when
+                // class row LOOP lands): nor a store into a
+                // local array that stays in memory, which the copies still run
+                // (matmul -O2: `a` and `b` filled by `(i + j) %
+                // 3`, read by the rolled `k` loop).
                 if sink
                     && matches!(one.opcode, Opcode::Store { .. })
                     && let Some(Base::Local(root)) = local_array_at(run, one.operands[1], &known)

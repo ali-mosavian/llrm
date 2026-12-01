@@ -788,9 +788,10 @@ pub trait Tti {
 
     /// Whether the vectorizer widens the remainder of a vector loop too
     /// (`EpilogueVectorizerMainLoop`; `preferEpilogueVectorization`, which
-    /// every target of the pin answers true to). DEVIATE LV-E1 (owner
-    /// llrm-arm64, exit 2026-11-27): opt-in, so a target's vector backend is
-    /// shown to select the epilogue's vectors before the planner asks for them.
+    /// the pin answers by `getMaxInterleaveFactor > 1`). DEVIATE LV-E1 arm64
+    /// 2026-12-15 (closes when class row VEC lands): opt-in, so a target's
+    /// vector backend is shown to select the epilogue's vectors before the
+    /// planner asks for them.
     fn vectorizes_epilogues(&self) -> bool {
         false
     }
@@ -810,8 +811,8 @@ pub trait Tti {
     /// Whether the backend selects the wide access and shuffles of an
     /// interleave group (`ld2`/`st2` and their zip/uzp fallbacks): the loop
     /// vectorizer widens a strided access only where it does. DEVIATE LV-I0
-    /// (owner llrm-arm64-vec, exit 2026-11-24): the pin's targets all do; here
-    /// each backend says when its selector has them.
+    /// arm64 2026-12-15 (closes when class row VEC lands): the pin's
+    /// targets all do; here each backend says when its selector has them.
     fn selects_interleaved_accesses(&self) -> bool {
         false
     }
@@ -1022,9 +1023,9 @@ pub trait Tti {
 
     /// Whether the SLP vectorizer's tree and store chains run: only where the
     /// target's vector costs are priced against the pin (arm64, and x86-64
-    /// where it holds vector values). DEVIATE SLP2 (owner arm64, exit
-    /// 2026-11-24): a target with vector registers and no priced hooks keeps
-    /// its scalar code.
+    /// where it holds vector values). DEVIATE SLP2 arm64 2026-12-15 (closes
+    /// when class row SLP lands): a target with vector registers and no
+    /// priced hooks keeps its scalar code.
     fn slp_priced(&self) -> bool {
         false
     }
@@ -1687,12 +1688,13 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE ARM64-UNROLL-PRICE: whether a loop of a nest of known trips
-    /// that reads no counter of the loops around it is priced like any other
-    /// full unroll instead of following the nest's decision (unrolling the
-    /// nest folds nothing there), and a priced unroll counts the constant trips
-    /// of the loops around it, not 32 each. False: the nest bypass holds for
-    /// every such loop, the pin's threshold alone, and 32 a loop. A load's
+    /// DEVIATE ARM64-UNROLL-PRICE arm64 2026-12-15 (closes when class row LOOP
+    /// lands): whether a loop of a nest of known trips that reads no
+    /// counter of the loops around it is priced like any other full unroll
+    /// instead of following the nest's decision (unrolling the nest folds
+    /// nothing there), and a priced unroll counts the constant trips of the
+    /// loops around it, not 32 each. False: the nest bypass holds for every
+    /// such loop, the pin's threshold alone, and 32 a loop. A load's
     /// address does not count as a counter read (2026-11-07, owner w15, exit
     /// 2026-11-30: tile -O2 364 B and 2,155 instructions, rolled 68 B and
     /// 4,181).
@@ -1752,11 +1754,11 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LICM-FRAME (size builds, target opt-in, owner arm64, exit
-    /// 2026-11-30): the speculative LICM does not hoist an instruction the loop
-    /// might never execute into the entry block of a function when the loop
-    /// calls: the value would live across the call in a callee-saved register
-    /// and the frame could no longer start after the guard (shrink wrapping).
+    /// DEVIATE LICM-FRAME arm64 2026-12-15 (closes when class row LOOP lands):
+    /// the speculative LICM does not hoist an instruction the loop might
+    /// never execute into the entry block of a function when the loop calls:
+    /// the value would live across the call in a callee-saved register and
+    /// the frame could no longer start after the guard (shrink wrapping).
     /// False: the pin's rule.
     fn licm_speculation_keeps_frame_late(&self) -> bool {
         false
@@ -1769,12 +1771,13 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LM2 (target opt-in, owner arm64, exit 2026-11-24): LICM may
-    /// hoist a load behind a loop guard when SCEV bounds the offset of its
-    /// pointer inside the object it is based on (`licm::range_deref`), not
-    /// only where the pin's constant-offset rule proves it dereferenceable.
-    /// Not at `optsize` or `minsize`: the hoisted value costs a register
-    /// for the loop's length. False: the pin's rule.
+    /// DEVIATE LM2 arm64 2026-12-20 (closes when nbody_fixed -O3 stays at
+    /// 645,136 instrs under the pin's rule; cost +68 B O3 arm64; row LM2): LICM
+    /// may hoist a load behind a loop guard when SCEV bounds the offset of
+    /// its pointer inside the object it is based on (`licm::range_deref`),
+    /// not only where the pin's constant-offset rule proves it
+    /// dereferenceable. Not at `optsize` or `minsize`: the hoisted value
+    /// costs a register for the loop's length. False: the pin's rule.
     fn licm_range_deref(&self) -> bool {
         false
     }
@@ -1806,11 +1809,12 @@ pub trait Tti {
         true
     }
 
-    /// DEVIATE LV-SIZE (owner arm64, exit 2026-11-30): at `optsize` a vector
-    /// loop is taken only where its body and the work outside it (the
-    /// accumulators' start, the reduction's horizontal step) cost less than the
-    /// scalar loop. The pin prices the loop region alone (`VPlan::cost`,
-    /// VPlan.cpp L1024) and, short of `minsize`, by throughput. false: the pin.
+    /// DEVIATE LV-SIZE arm64 2026-12-20 (as in loopvectorizeplan.rs): at
+    /// `optsize` a vector loop is taken only where its body and the work
+    /// outside it (the accumulators' start, the reduction's horizontal
+    /// step) cost less than the scalar loop. The pin prices the loop region
+    /// alone (`VPlan::cost`, VPlan.cpp L1024) and, short of `minsize`, by
+    /// throughput. false: the pin.
     fn vectorizes_size_priced(&self) -> bool {
         false
     }
@@ -2600,11 +2604,12 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE REC-1: the bounds of the recursion the target takes by default
-    /// when optimizing for speed: (depth of a function's copies of itself,
-    /// the largest recursive body in `gcc_insns` that is copied); none: the
-    /// pin's inliner, which copies no recursive callee (`-finline-recursive`
-    /// asks for gcc's).
+    /// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands): the
+    /// bounds of the recursion the target takes by default when optimizing
+    /// for speed: (depth of a function's copies of itself, the largest
+    /// recursive body in `gcc_insns` that is copied); none: the pin's
+    /// inliner, which copies no recursive callee (`-finline-recursive` asks
+    /// for gcc's).
     fn recursive_inlining(&self) -> Option<(u32, i64)> {
         None
     }
@@ -2663,11 +2668,12 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE REC-9: whether a linear recursion (one call of itself) called
-    /// from another function is copied into the caller and peeled there, as
-    /// gcc does, without the pin's `recursive` refusal or the
-    /// bytes-against-clocks rule (gcc prices no clocks; the peeling's
-    /// own caps bound it). false: REC-1's bounds and the price, as for a tree.
+    /// DEVIATE REC-9 arm64 2026-12-15 (closes when class row LOOP lands):
+    /// whether a linear recursion (one call of itself) called from another
+    /// function is copied into the caller and peeled there, as gcc does,
+    /// without the pin's `recursive` refusal or the bytes-against-clocks
+    /// rule (gcc prices no clocks; the peeling's own caps bound it). false:
+    /// REC-1's bounds and the price, as for a tree.
     fn peels_linear_recursion(&self) -> bool {
         false
     }
@@ -2684,9 +2690,10 @@ pub trait Tti {
         (false, false)
     }
 
-    /// DEVIATE REC-1: the ceilings (depth, callee size in `gcc_insns`) within
-    /// which a tree-recursive function's copies of itself are chosen by
-    /// price: each level of copies is made while the clocks it saves, at
+    /// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands): the
+    /// ceilings (depth, callee size in `gcc_insns`) within which a
+    /// tree-recursive function's copies of itself are chosen by price: each
+    /// level of copies is made while the clocks it saves, at
     /// `speed_milliclocks_per_byte`, are worth the bytes it adds. None: the
     /// bounds of `recursive_inlining` are the rule.
     fn priced_self_inlining(&self) -> Option<(u32, i64)> {
@@ -3309,14 +3316,14 @@ pub trait Tti {
         AddressingMode::None
     }
 
-    /// DEVIATE LSR-POSTINC-TRIPS (owner arm64, exit 2026-11-30; gcc's ivopts
-    /// divides what an invariant costs by the loop's average trip count, no
-    /// pin pass): a loop that makes few trips keeps no post-indexed
-    /// preference, since each of its pointers is started again on every entry
-    /// to it (a copy and an add) and the walk saves one add a trip; a size
-    /// build keeps none, as ARM's `getPreferredAddressingMode` (the walk's
-    /// setup is code). `false`: the preference holds in every loop, as the
-    /// pin's.
+    /// DEVIATE LSR-POSTINC-TRIPS arm64 2026-12-20 (closes when LSR-POSTINC's 13
+    /// O1 cells hold without it; gcc's ivopts divides what an invariant
+    /// costs by the loop's average trip count, no pin pass): a loop that
+    /// makes few trips keeps no post-indexed preference, since each of its
+    /// pointers is started again on every entry to it (a copy and an add)
+    /// and the walk saves one add a trip; a size build keeps none, as ARM's
+    /// `getPreferredAddressingMode` (the walk's setup is code). `false`:
+    /// the preference holds in every loop, as the pin's.
     fn lsr_post_indexed_amortized(&self) -> bool {
         false
     }
@@ -3332,12 +3339,14 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE LSR-POSTINC-PAIR (target flag): the pair form of a load or
-    /// store (`ldp`/`stp`) folds a pointer's bump only into its first access,
-    /// so a post-indexed walk rates the lower access of an adjacent pair
-    /// before the pointer (a negative offset) as costlier. The pin's
-    /// two's complement `ImmCost` rates `-4` below `4` and starts the walk at
-    /// the second access (gcc's ivopts starts it at the first). `false`: the
+    /// DEVIATE LSR-POSTINC-PAIR arm64 2026-12-20 (closes when the pin's
+    /// per-access imm_cost ties on the 37 cells it changes; row
+    /// LSR-POSTINC-PAIR): the pair form of a load or store (`ldp`/`stp`)
+    /// folds a pointer's bump only into its first access, so a post-indexed
+    /// walk rates the lower access of an adjacent pair before the pointer
+    /// (a negative offset) as costlier. The pin's two's complement
+    /// `ImmCost` rates `-4` below `4` and starts the walk at the second
+    /// access (gcc's ivopts starts it at the first). `false`: the
     /// pin's rating.
     fn lsr_pair_first_walk(&self) -> bool {
         false
@@ -3805,11 +3814,12 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE IND-MASK (beyond the pin; exit 2026-11-24): whether `indvars`
-    /// also widens a counter of an illegal narrow width whose chain is
-    /// masked by a constant and then extended (`(i*5+3)&1023` indexing a
-    /// table, `short i`). The pin sees only an extension of the counter's own
-    /// recurrence, so the chain stays narrow and `LSR` skips it.
+    /// DEVIATE IND-MASK arm64 2026-12-15 (closes when class row VEC lands):
+    /// whether `indvars` also widens a counter of an illegal narrow width
+    /// whose chain is masked by a constant and then extended
+    /// (`(i*5+3)&1023` indexing a table, `short i`). The pin sees only an
+    /// extension of the counter's own recurrence, so the chain stays narrow
+    /// and `LSR` skips it.
     fn indvars_widens_narrow_counter_through_masks(&self) -> bool {
         false
     }
