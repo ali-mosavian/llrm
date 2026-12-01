@@ -257,8 +257,9 @@ def test_a_relative_prefix_is_timed_by_its_absolute_paths(tmp_path, monkeypatch)
     bench = tmp_path / "m64-Os-gcc" / "tools" / "bench"
     bench.mkdir(parents=True)
     (bench / "a.bas").write_text("")
-    for variant in ("ours", "clang"):
-        (tmp_path / f"m64-Os-{variant}").mkdir()
+    for variant in ("ours", "gcc", "clang"):
+        (tmp_path / f"m64-Os-{variant}" / "build" / "hostperf").mkdir(parents=True, exist_ok=True)
+        (tmp_path / f"m64-Os-{variant}" / "build" / "hostperf" / "basic").write_text("")
     seen = []
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(qbclock, "measure", lambda exes, prog, cwd: seen.append((exes, prog)) or {v: ([1.0] * 20, [1.0] * 20) for v in exes})
@@ -276,13 +277,69 @@ def test_the_instructions_bench_reports_ours_against_the_best_column_without_a_q
     bench.mkdir(parents=True)
     for name in ("a.bas", "b.bas"):
         (bench / name).write_text("")
-    for variant in ("ours", "clang"):
-        (tmp_path / f"m64-O2-{variant}").mkdir()
+    for variant in ("ours", "gcc", "clang"):
+        (tmp_path / f"m64-O2-{variant}" / "build" / "hostperf").mkdir(parents=True, exist_ok=True)
+        (tmp_path / f"m64-O2-{variant}" / "build" / "hostperf" / "basic").write_text("")
     counts = {("ours", "a.bas"): 90.0, ("gcc", "a.bas"): 100.0, ("clang", "a.bas"): 120.0, ("ours", "b.bas"): 110.0, ("gcc", "b.bas"): 200.0, ("clang", "b.bas"): 100.0}
-    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd: counts[(exe.split("m64-O2-")[1].split("/")[0], os.path.basename(prog))], raising=False)
+    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd: counts[(os.path.basename(exe).rstrip("_"), os.path.basename(prog))], raising=False)
     monkeypatch.setattr(qbclock, "quiet_core", lambda *a, **k: pytest.fail("the instructions bench asked for a quiet core"))
     monkeypatch.chdir(tmp_path)
     assert qbclock.bench(["--instructions", "m64-O2"]) == 0
     out = capsys.readouterr().out
     assert "a.bas: instructions ours/best(gcc) 0.9000" in out and "b.bas: instructions ours/best(clang) 1.1000" in out
-    assert f"GEOMEAN ours/best instructions {(0.9 * 1.1) ** 0.5:.4f} over 2 programs; worse 1; worst b.bas 1.100" in out
+    assert f"GEOMEAN ours/best instructions {(0.9 * 1.1) ** 0.5:.4f} over 2 programs; worse 1 beyond the A/A noise, ties 0; worst b.bas 1.100" in out
+
+
+LAYOUT_PROBE = r"""
+#include <string.h>
+int main(int argc, char **argv) {
+    volatile unsigned long n = 0;  /* work grows with the exe path's length and the stack's address */
+    unsigned long k = (strlen(argv[0]) + (((unsigned long)&n >> 4) & 0xff)) * 1000;
+    for (unsigned long i = 0; i < k; i++) n++;
+    return 0;
+}
+"""
+
+
+def test_one_binary_in_every_column_counts_equal_instructions(tmp_path, monkeypatch, capsys):
+    """Columns ran from OUT_PREFIX-{ours,gcc,clang} paths with ASLR on: path length and stack address moved instructions:u by 0.1-0.3% (oversight 12-01). The same binary in every column must read 1.0000."""
+    import qbclock
+
+    if subprocess.run(["perf", "stat", "-e", "instructions:u", "true"], capture_output=True).returncode:
+        pytest.skip("perf cannot count instructions:u here")
+    (tmp_path / "probe.c").write_text(LAYOUT_PROBE)
+    probe = tmp_path / "probe"
+    subprocess.run([REAL_GCC, "-O0", str(tmp_path / "probe.c"), "-o", str(probe)], check=True)
+    for variant in ("ours", "gcc", "clang"):
+        build = tmp_path / f"m64-O2-{variant}" / "build" / "hostperf"
+        build.mkdir(parents=True)
+        shutil.copy2(probe, build / "basic")
+    bench = tmp_path / "m64-O2-gcc" / "tools" / "bench"
+    bench.mkdir(parents=True)
+    (bench / "a.bas").write_text("")
+    monkeypatch.chdir(tmp_path)
+    assert qbclock.bench(["--instructions", "m64-O2"]) == 0
+    ratio = float(capsys.readouterr().out.split("instructions ours/best(")[1].split(") ")[1].split()[0])
+    assert abs(ratio - 1) < 1e-3, ratio
+
+
+def test_a_ratio_inside_the_programs_own_run_spread_is_a_tie(tmp_path, monkeypatch, capsys):
+    """instructions:u counts the QB runtime's 18.2 Hz tick thread too, so counts move with wall time (oversight 12-01): a 1% ratio inside a 2% A/A spread was read as worse."""
+    import qbclock
+
+    bench = tmp_path / "m64-O2-gcc" / "tools" / "bench"
+    bench.mkdir(parents=True)
+    for name in ("a.bas", "b.bas"):
+        (bench / name).write_text("")
+    for variant in ("ours", "gcc"):
+        (tmp_path / f"m64-O2-{variant}" / "build" / "hostperf").mkdir(parents=True, exist_ok=True)
+        (tmp_path / f"m64-O2-{variant}" / "build" / "hostperf" / "basic").write_text("")
+    runs = {("ours", "a.bas"): [101.0, 100.0, 102.0], ("gcc", "a.bas"): [100.0] * 3, ("ours", "b.bas"): [110.0] * 3, ("gcc", "b.bas"): [100.0, 100.5, 100.0]}
+    left = {k: iter(v) for k, v in runs.items()}
+    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd: next(left[(os.path.basename(exe).rstrip("_"), os.path.basename(prog))]))
+    monkeypatch.chdir(tmp_path)
+    assert qbclock.bench(["--instructions", "m64-O2"]) == 0
+    out = capsys.readouterr().out
+    assert "a.bas: instructions ours/best(gcc) 1.0100 (A/A noise 2.00%, tie)" in out
+    assert "b.bas: instructions ours/best(gcc) 1.1000 (A/A noise 0.50%)" in out
+    assert "worse 1 beyond the A/A noise, ties 1" in out

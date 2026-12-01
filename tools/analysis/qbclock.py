@@ -2,7 +2,7 @@
 """QuickrBasic host-build clock harness: every column (ours, gcc, clang) is compiled with `tools/external_flags.py`'s set.
 
   qbclock.py build ARCH LEVEL VARIANT DIST SRC OUT   copy SRC to OUT and make build/hostperf/basic (VARIANT ours|gcc|clang; ARCH m32|m64|arm64)
-  qbclock.py bench OUT_PREFIX...                      perf stat each OUT_PREFIX-{ours,gcc,clang}/build/hostperf/basic over tools/bench/*.bas, then the module drivers (qbdrivers.py)
+  qbclock.py bench OUT_PREFIX...                      perf stat each OUT_PREFIX-{ours,gcc,clang}/build/hostperf/basic (copied to equal-length paths, ASLR off) over tools/bench/*.bas, then the module drivers (qbdrivers.py)
   qbclock.py bench --instructions OUT_PREFIX...       instructions:u only, ours against the per-program best column: no quiet core needed (x86 O1-O3 judge)
   qbclock.py count EXE PROG                           guest instructions of an arm64 EXE on PROG (qemu-aarch64, one instruction per block)
   qbclock.py table ARCH LEVEL DIST SRC OUT_PREFIX     the bytes table (qbbars.py) with the linked images of OUT_PREFIX-{ours,gcc,clang} and their link line's module set
@@ -214,9 +214,24 @@ def quiet_core(candidates, siblings, stat=read_stat, wait=time.sleep):
     return next((cpu for cpu in candidates if all(share[one] < QUIET for one in [cpu, *siblings[cpu]])), None)
 
 
+AB = ["setarch", "-R"]  # ASLR off for every counted run
+
+
+def staged(exes, cwd):
+    """{column: copy}: each column's binary copied into one directory under a name of one length, so the sides run from equal-length paths (oversight 12-01:
+    per-build paths and ASLR moved instructions:u by 0.1-0.3%)."""
+    into = os.path.join(cwd, ".ab")
+    os.makedirs(into, exist_ok=True)
+    width = max(map(len, exes))
+    out = {name: os.path.join(into, name.ljust(width, "_")) for name in exes}
+    for name, exe in exes.items():
+        shutil.copy2(exe, out[name])
+    return out
+
+
 def run_once(exe, prog, cwd, cpu):
     """(cycles, instructions) of one run of `exe prog` pinned to `cpu`, or None when perf read neither."""
-    run = subprocess.run(["taskset", "-c", str(cpu), "perf", "stat", "-x,", "-e", "instructions:u,cycles:u", exe, prog], capture_output=True, text=True, cwd=cwd, timeout=300)
+    run = subprocess.run([*AB, "taskset", "-c", str(cpu), "perf", "stat", "-x,", "-e", "instructions:u,cycles:u", exe, prog], capture_output=True, text=True, cwd=cwd, timeout=300)
     got = {}
     for line in run.stderr.splitlines():
         part = line.split(",")
@@ -306,7 +321,7 @@ INSN_RUNS = 3  # instructions:u moves by a few hundred per run, not with the cor
 
 def instructions_once(exe, prog, cwd):
     """instructions:u of one unpinned run of `exe prog`."""
-    run = subprocess.run(["perf", "stat", "-x,", "-e", "instructions:u", exe, prog], capture_output=True, text=True, cwd=cwd, timeout=300)
+    run = subprocess.run([*AB, "perf", "stat", "-x,", "-e", "instructions:u", exe, prog], capture_output=True, text=True, cwd=cwd, timeout=300)
     for line in run.stderr.splitlines():
         part = line.split(",")
         if len(part) > 3 and part[2] == "instructions:u":
@@ -325,15 +340,21 @@ def instructions_bench(prefixes):
         ratios = []
         for prog in sorted(glob.glob(f"{prefix}-gcc/tools/bench/*.bas")):
             with tempfile.TemporaryDirectory() as scratch:
-                got = {v: median([instructions_once(f"{prefix}-{v}/{BUILD_TARGET}", prog, scratch) for _ in range(INSN_RUNS)]) for v in variants}
+                exes = staged({v: f"{prefix}-{v}/{BUILD_TARGET}" for v in variants}, scratch)
+                runs = {v: [instructions_once(exes[v], prog, scratch) for _ in range(INSN_RUNS)] for v in variants}
+            got = {v: median(one) for v, one in runs.items()}
+            noise = max(max(one) / min(one) - 1 for one in runs.values())  # A/A: a column's own runs; the tick thread moves them with wall time
             best = min(variants[1:], key=got.get)
             name = os.path.basename(prog)
-            ratios.append((got["ours"] / got[best], name))
-            print(given, f"{name}: instructions ours/best({best}) {ratios[-1][0]:.4f} (" + ", ".join(f"{v} {got[v] / 1e6:.2f}M" for v in variants) + ")", flush=True)
+            ratio = got["ours"] / got[best]
+            ratios.append((ratio, name, abs(ratio - 1) <= noise))
+            tie = ", tie" if ratios[-1][2] else ""
+            print(given, f"{name}: instructions ours/best({best}) {ratio:.4f} (A/A noise {noise * 100:.2f}%{tie}) (" + ", ".join(f"{v} {got[v] / 1e6:.2f}M" for v in variants) + ")", flush=True)
         if ratios:
             worst = max(ratios)
-            geomean = math.exp(sum(math.log(r) for r, _ in ratios) / len(ratios))
-            print(given, f"GEOMEAN ours/best instructions {geomean:.4f} over {len(ratios)} programs; worse {sum(r > 1 for r, _ in ratios)}; worst {worst[1]} {worst[0]:.3f} (instructions, cycles pending)", flush=True)
+            geomean = math.exp(sum(math.log(r) for r, *_ in ratios) / len(ratios))
+            worse = sum(r > 1 and not tie for r, _, tie in ratios)
+            print(given, f"GEOMEAN ours/best instructions {geomean:.4f} over {len(ratios)} programs; worse {worse} beyond the A/A noise, ties {sum(t for *_, t in ratios)}; worst {worst[1]} {worst[0]:.3f} (instructions, cycles pending)", flush=True)
     return 0
 
 
@@ -347,7 +368,7 @@ def bench(prefixes):
         for prog in sorted(glob.glob(f"{prefix}-gcc/tools/bench/*.bas")):
             scratch = tempfile.mkdtemp()
             try:
-                row = measure({v: f"{prefix}-{v}/{BUILD_TARGET}" for v in variants}, prog, scratch)
+                row = measure(staged({v: f"{prefix}-{v}/{BUILD_TARGET}" for v in variants}, scratch), prog, scratch)
             finally:
                 shutil.rmtree(scratch, ignore_errors=True)
             rows[os.path.basename(prog)] = row
@@ -360,7 +381,7 @@ def bench(prefixes):
             if pairs:
                 insns = math.exp(sum(math.log(a / b) for a, b in pairs) / len(pairs))
                 print(given, f"GEOMEAN ours/{other}: instructions {insns:.4f} over {len(pairs)} programs; cycles {'%.4f' % cycles if cycles else 'n/a'} (mins), {'%.4f' % medians if medians else 'n/a'} (medians) over {used} programs with >= {MIN_RUNS} runs")
-        for line in qbdrivers.lines(prefix, variants, measure, ratio_text):
+        for line in qbdrivers.lines(prefix, variants, lambda exes, prog, cwd: measure(staged(exes, cwd), prog, cwd), ratio_text):
             print(given, line, flush=True)
     return 0
 
