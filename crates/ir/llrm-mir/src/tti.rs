@@ -801,18 +801,6 @@ pub trait Tti {
         false
     }
 
-    /// A reduction wider than a vector register keeps one register of lanes
-    /// (see `Tuning::narrow_reduction_accumulators`).
-    fn narrows_reduction_accumulators(&self) -> bool {
-        false
-    }
-
-    /// A VF above the widest type's, taken for the bandwidth, needs a trip
-    /// count it divides (see `Tuning::bandwidth_vf_without_epilogue`).
-    fn bandwidth_vf_without_epilogue(&self) -> bool {
-        false
-    }
-
     /// `enableAggressiveInterleaving(HasReductions)`: interleave a loop that is
     /// not small.
     fn enable_aggressive_interleaving(&self) -> bool {
@@ -894,10 +882,12 @@ pub trait Tti {
         true
     }
 
-    /// DEVIATE LV-NARROW-IV (owner llrm-target-x86-m64-b, exit 2026-11-30): a
-    /// loop chosen for widening has its integer chains of the counter
-    /// narrowed first (`loopvectorizenarrow`), as gcc's over-widening pattern
-    /// does.
+    /// DEVIATE LV-NARROW-IV (owner x86-m64, exit 2026-12-31 or when the pin's
+    /// instructions:u on scroll are within 1%; measured 2026-12-01 at
+    /// 8839355d1e, native m64 bench, the pin's instructions:u over ours: O2
+    /// 1.209, O3 1.213 (scroll)): a loop chosen for widening has its integer
+    /// chains of the counter narrowed first (`loopvectorizenarrow`), as gcc's
+    /// over-widening pattern does.
     fn narrows_induction_chains(&self) -> bool {
         false
     }
@@ -1691,19 +1681,8 @@ pub trait Tti {
         None
     }
 
-    /// Whether a priced full unroll counts a promoted local array's accesses
-    /// as free only while its elements fit the registers (UP1).
-    fn unroll_promotion_fits_registers(&self) -> bool {
-        false
-    }
-
-    /// The signed bits of the immediate a store takes; 0: none (the stored
-    /// constant needs a register).
-    fn unroll_store_immediate_bits(&self) -> u32 {
-        0
-    }
-
-    /// The same for the floats of an x87 target, against the stack's slots.
+    /// Whether a priced full unroll counts a promoted local array's float
+    /// accesses as free only while its elements fit the x87 stack's slots.
     fn unroll_promotion_fits_x87_stack(&self) -> bool {
         false
     }
@@ -1813,19 +1792,6 @@ pub trait Tti {
     /// away in the preheader, the pin's no-copy limit notwithstanding.
     /// False: the pin.
     fn rotation_free_guard_at_minsize(&self) -> bool {
-        false
-    }
-
-    /// The fewest calls a callee has in the module for the bound above to hold
-    /// its sites (a callee called once is the pin's: the copy
-    /// meets constants the cost model follows, and folds with the sites around
-    /// it).
-    /// Whether an -Os caller's SZ2 trial also inlines the sites its splice
-    /// brings (`Tuning::inline_chain_trial`).
-    /// An -Os caller's SZ2 trial leaves a callee that stays, with two or more
-    /// calls left, to the by-size guard
-    /// (`Tuning::inline_trial_defers_to_shared_growth`).
-    fn inline_trial_defers_to_shared_growth(&self) -> bool {
         false
     }
 
@@ -1947,13 +1913,6 @@ pub trait Tti {
     /// it for post-indexed targets only): where registers are scarcer than
     /// the winner-register heuristic assumes (x86-m16: six).
     fn lsr_address_fewest_registers(&self) -> bool {
-        false
-    }
-
-    /// `Tuning::lsr_constant_setup_is_one`: a constant in a formula's setup
-    /// costs one, whatever `int_imm_cost` says (LLVM 20.1.8's
-    /// `getSetupCost`; the pin's is free for a free constant).
-    fn lsr_constant_setup_is_one(&self) -> bool {
         false
     }
 
@@ -2190,11 +2149,6 @@ pub trait Tti {
     /// counts what folds away; the pin's optsize threshold is 0 and never
     /// looks.
     fn unroll_trial_by_analyzed_cost(&self) -> bool {
-        false
-    }
-
-    /// `Tuning::unroll_trial_bytes_strict`.
-    fn unroll_trial_bytes_strict(&self) -> bool {
         false
     }
 
@@ -2809,11 +2763,6 @@ pub trait Tti {
     /// table); none: `unroll_partial_threshold_override`'s.
     fn unroll_jam_partial_threshold_override(&self) -> Option<u32> {
         None
-    }
-
-    /// Tuning `unroll_jam_exact_count`.
-    fn unroll_jam_exact_count(&self) -> bool {
-        false
     }
 
     /// Tuning `constant_hoisting`.
@@ -3660,9 +3609,12 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-DROP-AT-SIZE (owner llrm-target-x86-m64-b, exit 2026-11-30;
-    /// gcc's ivopts keeps the original candidates when its set costs more,
-    /// `find_optimal_iv_set` against `origset`, tree-ssa-loop-ivopts.cc): in a
+    /// DEVIATE LSR-DROP-AT-SIZE (owner x86-m64, exit 2026-12-31 or when the
+    /// pin's is no larger on QB m64 Os whole bytes; measured 2026-12-01 at
+    /// 8839355d1e, the pin's minus ours: QB m64 Os whole +259 B; native Os
+    /// queens instructions:u pin/ours 0.903, for the pin): as gcc's ivopts
+    /// keeps the original candidates when its set costs more
+    /// (`find_optimal_iv_set` against `origset`, tree-ssa-loop-ivopts.cc), in a
     /// function built for size, a solution that needs more registers or more
     /// instructions than the loop as written is dropped. queens -Os: three
     /// counters for 24 B more than the one the loop had.
@@ -3881,13 +3833,14 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE IU1 (owner llrm-target-x86-m64, exit 2026-11-24): with use-list
-    /// order, whether `IVUsers` meets a phi before the other users of a value.
-    /// The pin keeps the one operand of a phi it meets first (`Processed`, "do
-    /// not recurse into a phi twice"); use-list order is edit history, so
-    /// which operand that is changes with edits. A phi first is the order
-    /// program order gives. div_constants m64 -O1: 4334 B -> 4173 B and
-    /// 6960 B -> 6854 B, no cell larger by more than 3 B.
+    /// DEVIATE IU1-PHI (owner x86-m64, exit 2026-12-31 or when the pin's
+    /// instructions:u on shellsort O2 and O3 are within 1%; measured
+    /// 2026-12-01 at 8839355d1e, the pin's over ours: shellsort O2 1.0190, O3
+    /// 1.0193, +22 B; QB m64 Os 0 B): with use-list order, whether `IVUsers`
+    /// meets a phi before the other users of a value. The pin keeps the one
+    /// operand of a phi it meets first (`Processed`, "do not recurse into a
+    /// phi twice"); use-list order is edit history, so which operand that is
+    /// changes with edits. A phi first is the order program order gives.
     fn lsr_phi_users_first(&self) -> bool {
         false
     }
