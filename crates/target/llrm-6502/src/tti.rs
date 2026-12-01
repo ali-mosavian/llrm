@@ -240,7 +240,7 @@ impl Tti for Mos6502 {
         true
     }
 
-    /// DEVIATE OS-INLINE-TRIAL (speed; owner w11, exit 2026-12-20, row
+    /// DEVIATE OS-INLINE-TRIAL (speed; owner 6502, exit 2026-12-20, row
     /// 6502-INLINE-RATE): a copy the rate refused is built inlined as well
     /// and kept where the finished program wins in clocks at 3 a byte
     /// (`driver::inline_pays`).

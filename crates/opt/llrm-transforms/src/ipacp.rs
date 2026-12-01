@@ -366,10 +366,11 @@ pub fn cloned(
             if recursive.contains(&name) && !own {
                 context_benefit = context_benefit * (100 - RECURSION_PENALTY) / 100;
             }
-            // DEVIATE IPACP-SHARED (owner w10, exit 2026-11-24): gcc credits a
-            // value every call site that passes it. A recursion's context two
-            // sites pass (`fib(n - 1)` here, `fib(n - 2)` there) is one the
-            // copies share: it has two callers, is not inlined back, and the
+            // DEVIATE IPACP-SHARED (owner x86-m64, exit 2026-11-24): gcc
+            // credits a value every call site that passes it. A
+            // recursion's context two sites pass (`fib(n - 1)`
+            // here, `fib(n - 2)` there) is one the copies share: it
+            // has two callers, is not inlined back, and the
             // calls to one pure callee in different functions are merged by
             // nothing (m64 -O2 fib(20) runs fib(16) three times, +50% clk;
             // frames +2%). A copy with one caller is inlined into it.
@@ -835,8 +836,8 @@ fn time_saved(
                     let moving = |operand: &Operand| {
                         matches!(operand, Operand::Value(v) if varying.contains(v)).then(|| starts_known(operand)).flatten()
                     };
-                    // DEVIATE IPACP-LOOPS (owner w10, exit 2026-11-24): gcc's
-                    // hint counts any known trip count; here a loop the
+                    // DEVIATE IPACP-LOOPS (owner x86-m64, exit 2026-11-24):
+                    // gcc's hint counts any known trip count; here a loop the
                     // unroller cannot take whole (`MAX_PEEL_TIMES`, gcc's
                     // `max-completely-peel-times`) is grown by the clone's
                     // inlining instead: m64 nbody -O2 655 -> 1189 B for 3

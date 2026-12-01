@@ -2402,10 +2402,11 @@ impl Selector<'_, '_, '_> {
             self.extents.push((disp, size));
             // The pin realigns where `MaxAlignment > StackAlignment`
             // (https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/CodeGen/MachineFrameInfo.h#L641),
-            // DEVIATE OA-1 (owner w2, exit: x86-m32's sysv32 stack_alignment
-            // = 16 lands, then the pin's threshold is this value): the
-            // threshold is the target's stack alignment, at least two slots.
-            // The m32 native alignment is 4, and the pin's rule would realign
+            // DEVIATE OA-1 (owner x86-m32, exit: x86-m32's sysv32
+            // stack_alignment = 16 lands, then the pin's threshold
+            // is this value): the threshold is the target's stack
+            // alignment, at least two slots. The m32 native
+            // alignment is 4, and the pin's rule would realign
             // every 8-aligned double or i64 local the frame lays on its own
             // alignment (the 486 clocks): +775 B in fcmp_all -O0.
             if self.arch.can_realign_stack()

@@ -36,12 +36,12 @@
 //!   ready at 4 for c (arrives at 0)                ready at 3
 //! ```
 //!
-//! DEVIATE MC-T1 (owner w15, exit: a trace over single-predecessor chains,
+//! DEVIATE MC-T1 (owner anyisa, exit: a trace over single-predecessor chains,
 //! `MachineTraceMetrics`' min-instruction strategy): the trace is the block
 //! alone, as the pin's `TS_Local`; a register made outside the block has depth
 //! 0 and no latency. The pin's default strategy also follows predecessors.
 //!
-//! DEVIATE MC-S (owner w15, same exit): the slack is computed inside the
+//! DEVIATE MC-S (owner anyisa, same exit): the slack is computed inside the
 //! block; a value read after the block has height 0.
 //!
 //! # Example

@@ -63,7 +63,7 @@ pub fn block_weights(
 /// shape and how many calls have it. Collected once a module.
 ///
 /// DEVIATE INLINE-SITE-TRIPS (beyond the pin, whose `InlineCost` knows no trip
-/// counts; owner w11, exit 2026-12-20, row 6502-INLINE-SITE-TRIPS): an inlined
+/// counts; owner 6502, exit 2026-12-20, row 6502-INLINE-SITE-TRIPS): an inlined
 /// copy has the constants and the call it is judged against did not, so the
 /// call's loops weighed ten trips against the copy's counted ones and the
 /// paying copy was put back.

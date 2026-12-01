@@ -21,7 +21,7 @@
 //! counter, and gcc's ivopts (`iv_period`, `iv_elimination_compare`,
 //! tree-ssa-loop-ivopts.cc) rewrites an exit test by the counter's period but
 //! never the mask; exit: pin LSR gains the formula, this is deleted; owner
-//! w-2).
+//! x86-m16).
 //!
 //! # Example
 //! The ring loop of c's `ring` at m16 (schematic):

@@ -14,7 +14,8 @@ A session name maps to its role through the `session = role` lines of tools/devi
     tools/deviate.py [--list] [--today YYYY-MM-DD]     prints every id with its owner, exit and cost; exit 1 for a problem not in tools/deviate_baseline.txt
 
 A problem is: no owner, an owner not in tools/deviate_owners.txt, no exit, an exit more than GRACE_DAYS in the past (inside the grace it is a WARN line for the owner), a cost without a row, a clash. tools/deviate_baseline.txt lists the ids that had a problem
-when the scan landed; it only shrinks (a baselined id that is clean must leave it), and a new id with a problem fails. A bumped date with nothing re-measured is refused in review.
+when the scan landed; it only shrinks (a baselined id that is clean, or that no marker declares, must leave it), and a new id with a problem fails. The baseline never covers an
+owner not in the registry. A line `ID until YYYY-MM-DD` covers the id through that day: a WARN before, a refusal after. A bumped date with nothing re-measured is refused in review.
 """
 
 from __future__ import annotations
@@ -55,11 +56,15 @@ class Deviation:
     clash: str = ""  # where the same id is declared with another owner or exit: ids are unique across the tree
     raw: str = ""  # the declaration's text when it names no owner or no exit
 
-    def warning(self, today: datetime.date, owners: set[str], baselined: bool = False) -> str:
-        """The notice for an exit that passed inside the grace; empty otherwise (or when the owner is wrong: that is a problem, not a notice). A baselined id is never refused, so it is told to convert."""
-        if self.owner and self.owner not in owners and baselined:
-            return f"{self.id} | {self.where} | owner {self.owner} is not a target or role in tools/deviate_owners.txt"
-        if not self.exit or self.owner not in owners:
+    def warning(self, today: datetime.date, owners: set[str], baselined: bool = False, until: str = "") -> str:
+        """The notice for an exit that passed inside the grace, or for a baselined id before its `until`; empty otherwise (or when the owner is wrong: that is a problem, not a notice).
+        A baselined id with no `until` is never refused, so it is told to convert."""
+        if self.owner not in owners:
+            return ""
+        if baselined and until:
+            after = datetime.date.fromisoformat(until) + datetime.timedelta(days=1)
+            return f"{self.id} | {self.where} | owner {self.owner}: baselined until {until}; refused from {after}" if today < after else ""
+        if not self.exit:
             return ""
         late = (today - datetime.date.fromisoformat(self.exit)).days
         until = datetime.date.fromisoformat(self.exit) + datetime.timedelta(days=GRACE_DAYS + 1)
@@ -224,40 +229,60 @@ def row_ids() -> set[str]:
     return found
 
 
-def baseline_entries() -> dict[str, str]:
-    """id -> its exit mark (`ID @YYYY-MM-DD`, the exit it waits for) or "". The mark lets an id whose exit comes this week sit in the baseline once, clean, until that day has passed."""
-    found: dict[str, str] = {}
+def baseline_lines() -> dict[str, list[str]]:
+    """id -> the words after it on its baseline line."""
+    found: dict[str, list[str]] = {}
     for line in BASELINE.read_text().splitlines() if BASELINE.exists() else []:
         words = line.split("#")[0].split()
         if words:
-            found[words[0]] = words[1].removeprefix("@") if len(words) > 1 and words[1].startswith("@") else ""
+            found[words[0]] = words[1:]
     return found
+
+
+def baseline_entries() -> dict[str, str]:
+    """id -> its exit mark (`ID @YYYY-MM-DD`, the exit it waits for) or "". The mark lets an id whose exit comes this week sit in the baseline once, clean, until that day has passed."""
+    return {ident: next((word.removeprefix("@") for word in words if word.startswith("@")), "") for ident, words in baseline_lines().items()}
+
+
+def baseline_untils() -> dict[str, str]:
+    """id -> the last day its baseline line covers it (`ID until YYYY-MM-DD`)."""
+    return {ident: words[words.index("until") + 1] for ident, words in baseline_lines().items() if "until" in words[:-1]}
 
 
 def baseline() -> set[str]:
     return set(baseline_entries())
 
 
-def warnings(found: dict[str, Deviation], today: datetime.date, known: set[str], allowed: set[str] = frozenset()) -> list[str]:
-    """One line per deviation whose exit passed within the grace, for its owner."""
-    return [line for ident, one in sorted(found.items()) if (line := one.warning(today, known, ident in allowed))]
+def warnings(found: dict[str, Deviation], today: datetime.date, known: set[str], allowed: set[str] = frozenset(), untils: dict[str, str] | None = None) -> list[str]:
+    """One line per deviation whose exit passed within the grace, or whose baseline line runs out, for its owner."""
+    return [line for ident, one in sorted(found.items()) if (line := one.warning(today, known, ident in allowed, (untils or {}).get(ident, "")))]
 
 
 def baseline_marks() -> dict[str, str]:
     return {ident: mark for ident, mark in baseline_entries().items() if mark}
 
 
-def check(found: dict[str, Deviation], today: datetime.date, known: set[str], rows: set[str], allowed: set[str], marks: dict[str, str] | None = None) -> tuple[list[str], list[str]]:
-    """(new problems, baselined ids that are clean now). Both fail the scan: a baseline only shrinks."""
+def check(
+    found: dict[str, Deviation], today: datetime.date, known: set[str], rows: set[str], allowed: set[str], marks: dict[str, str] | None = None, untils: dict[str, str] | None = None
+) -> tuple[list[str], list[str]]:
+    """(refused problems, baselined ids that are clean now). Both fail the scan: a baseline only shrinks."""
     bad, stale = [], []
     for ident, one in sorted(found.items()):
         problems = one.problems(today, known, rows)
-        if problems and ident not in allowed:
-            bad.append(f"{ident} | {one.where} | " + "; ".join(problems))
+        until = (untils or {}).get(ident, "")
+        lapsed = ident in allowed and until and today.isoformat() > until
+        refused = problems if ident not in allowed or lapsed else [problem for problem in problems if problem.startswith("owner ")]
+        if refused:
+            bad.append(f"{ident} | {one.where} | " + "; ".join(refused) + (f"; baselined until {until}" if lapsed else ""))
         waiting = (marks or {}).get(ident, "") >= today.isoformat()
         if not problems and ident in allowed and not one.warning(today, known) and not waiting:
             stale.append(ident)
     return bad, stale
+
+
+def orphans(found: dict[str, Deviation], allowed: set[str]) -> list[str]:
+    """Baseline ids no marker of the whole tree declares: a renewed or dropped marker's line goes in the same change."""
+    return sorted(set(allowed) - set(found))
 
 
 def list_line(one: Deviation, rows: set[str]) -> str:
@@ -271,13 +296,15 @@ def main(argv: list[str]) -> int:
     if "--list" in argv:
         for _, one in sorted(found.items()):
             print(list_line(one, rows))
-    for line in warnings(found, today, known, allowed):
+    untils = baseline_untils()
+    for line in warnings(found, today, known, allowed, untils):
         print("DEVIATE WARN:", line)
-    bad, stale = check(found, today, known, rows, allowed, baseline_marks())
+    bad, stale = check(found, today, known, rows, allowed, baseline_marks(), untils)
+    stale += orphans(found, allowed)
     for line in bad:
         print("DEVIATE problem:", line)
     for ident in stale:
-        print(f"DEVIATE {ident} is clean: remove it from tools/deviate_baseline.txt")
+        print(f"DEVIATE {ident} is {'clean' if ident in found else 'declared by no marker'}: remove it from tools/deviate_baseline.txt")
     costed = [one for one in found.values() if one.cost]
     print(f"{len(found)} deviations; {len(costed)} with a measured cost, {len(found) - len(costed)} without; {len(bad)} new problems, {len(allowed)} baselined", file=sys.stderr)
     return 1 if bad or stale else 0

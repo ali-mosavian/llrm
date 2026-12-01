@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/ivzero.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/ivzero.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/ivzero.rs sha256:c8202afed4aaa5209cc17d3a9bf7cd1cfbd69de0234a38cdcb208340de8bf253 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/ivzero.rs sha256:fe854d4c33dba48e8b9688c9ae54215ff3a592adf758017de8280f17c3bc7841 -->
 
 # ivzero
 
@@ -47,7 +47,7 @@ either way, one byte more than `xor` of zero. Never larger at any level.
 
 Complexity: O(instructions) per loop.
 
-DEVIATE LSR3 (owner w12, exit: the pin's LSR over outer loops once its
+DEVIATE LSR3 (owner anyisa, exit: the pin's LSR over outer loops once its
 register model sees the inner body's pressure, and the allocator
 splits what the pin's does): no pin mechanism at this level; precedent
 LLVM's `ICmpZero` formulae in LSR and gcc's `iv_elimination_compare`.
