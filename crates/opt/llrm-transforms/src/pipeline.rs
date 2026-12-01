@@ -231,8 +231,8 @@ pub struct Options {
     pub sink: bool,
     /// `Spares`: a fixed-cell load rematerialized past the writes alias proves
     /// disjoint. llrm only (the pin rematerializes invariant loads alone); off
-    /// by default, `-fllrm-spares`. DEVIATE (no number; owner w2, exit
-    /// 2026-11-20: delete or justify with numbers), 8.0 M Ir at d_faces.
+    /// by default, `-fllrm-spares`. DEVIATE (no number; owner w2,
+    /// exit 2026-11-20: delete or justify with numbers), 8.0 M Ir at d_faces.
     pub spare_loads: bool,
     /// A CFG simplification ahead of loop strength reduction, to tidy the
     /// compare-and-branch that follows a `cmpxchg`: the pin's
@@ -297,7 +297,7 @@ pub struct Options {
     /// -O2 and up.
     pub vectorize: bool,
     /// gcc's `--param vect-cost-model=very-cheap`: `LoopVectorizePass` plans no
-    /// loop that would end in a scalar epilogue (DEVIATE VP9 of the planner).
+    /// loop that would end in a scalar epilogue (VP9 of the planner).
     pub vect_very_cheap: bool,
     /// LPM1's `loop-rotate` between the two LICM runs
     /// (PassBuilderPipelines.cpp L728), the first LICM not speculating; on, as
@@ -449,7 +449,7 @@ impl Options {
     /// copy budget is LLVM's -O3 (`UnrollThresholdAggressive`, twice the
     /// target's), not gcc's. No ipa-cp clones by default: the pin makes
     /// none. A target that states `Tti::ipa_cp_clones_at_speed` takes gcc's
-    /// `-fipa-cp-clone` here (DEVIATE IPACP-O3, resolved in `recorded`).
+    /// `-fipa-cp-clone` here (IPACP-O3, resolved in `recorded`).
     pub fn speed() -> Self {
         Self {
             inline: inline::Threshold::new(250),
@@ -1041,7 +1041,7 @@ pub(crate) fn llvm_order(
     };
     let earlycse = |name, memory_ssa| slot(name, Box::new(crate::earlycse::EarlyCse { memory_ssa }));
     // `licm<allowspeculation>` or `licm<no-allowspeculation>`; under
-    // `LLRM_NO_LICM` the slot stays and holds nothing. DEVIATE FMULADD-SPLIT:
+    // `LLRM_NO_LICM` the slot stays and holds nothing. FMULADD-SPLIT:
     // each one splits the products it could hoist first, loops at -O1 having
     // no other slot where the factors stand outside.
     let licm = |name, speculate| -> Box<dyn FunctionPass> {
@@ -1098,7 +1098,7 @@ pub(crate) fn llvm_order(
             }),
             combine("combine@1242"),
             dead("dead@1242"),
-            // DEVIATE BACKTHREAD-REL: before `decide@1244` makes selects of the
+            // BACKTHREAD-REL: before `decide@1244` makes selects of the
             // branches.
             slot(
                 "backthread@1243",
@@ -1990,7 +1990,7 @@ pub fn recorded(
     // not run through the simplification pipeline again.
     if let Some(stage) = late_stage {
         manager.add(stage);
-        // DEVIATE WRITEONLY-LATE (`Tti::write_only_after_late_unroll`).
+        // WRITEONLY-LATE (`Tti::write_only_after_late_unroll`).
         if program.target.tti().is_some_and(|tti| tti.write_only_after_late_unroll()) {
             manager.add_module(globalopt::WriteOnly);
             manager.add(dead::Dead);
@@ -2091,7 +2091,7 @@ pub fn recorded(
     // After gvn's last partial redundancy elimination, which makes the phis it
     // sinks.
     // The pin's `addIRPasses` slot for SelectOptimize, before CodeGenPrepare;
-    // DEVIATE SELOPT-C at the speed rate.
+    // SELOPT-C at the speed rate.
     if applied.options.prices_bytes() && applied.options.wanted("selectoptimize") {
         manager.add(crate::selectoptimize::SelectOptimizePass { late: false });
     }
@@ -2160,7 +2160,7 @@ pub fn recorded(
     // The pin's last module pass (PassBuilderPipelines.cpp#L1714), after every
     // body is final.
     // `MergeFunctions`: off in the pin's pipeline; a target that wants it at
-    // -Os says so (DEVIATE MERGEFUNC-OS).
+    // -Os says so (MERGEFUNC-OS).
     if applied.options.optimize
         && applied.options.prefers_size()
         && program.target.tti().is_some_and(|tti| tti.merge_functions_at_size())
@@ -2252,7 +2252,7 @@ pub fn strength_slot(applied: &Applied) -> Vec<Box<dyn FunctionPass>> {
         // where the divide stays.
         passes.push(Box::new(crate::remidiom::RemainderIdiom { size: applied.options.prefers_size() }));
         // A divide whose operands ScalarEvolution proves narrow, in the narrow
-        // type, where the target has one (DEVIATE NRW-1); at speed
+        // type, where the target has one (NRW-1); at speed
         // only: the call it replaces is the smaller code.
         if applied.options.wanted("narrowrange") && !applied.options.prefers_size() && !applied.options.at_o1() {
             passes.push(Box::new(crate::narrowrange::NarrowByRange));
