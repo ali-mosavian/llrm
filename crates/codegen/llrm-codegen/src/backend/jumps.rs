@@ -396,6 +396,9 @@ fn aligned(
         }
         let before = &blocks[place - 1];
         let enters = before.succ.contains(&at);
+        if body.name == "args" {
+            eprintln!("ALIGNPROBE place {place} at {at} here {here:.4} entry {entry:.4} header {:.4} enters {enters} edge {:.4} insns_before {} insns_here {}", busy.block(round.header), busy.edge(before.at, at), before.insns.len(), blocks[place].insns.len());
+        }
         if !enters || busy.edge(before.at, at) <= here * COLD {
             blocks[place] = LirBlock {
                 align: cpu.loop_alignment,
