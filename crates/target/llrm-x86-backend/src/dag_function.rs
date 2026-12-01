@@ -1056,9 +1056,6 @@ fn selected_in(
     pool: &mut Pool,
 ) -> Result<Selected, Unselected> {
     let bitness = arch.object().bitness;
-    // One cost model for the function: `Profile::target` builds one (and clones
-    // the price tables) per call.
-    let machine = cpu.target();
     let m16 = match bitness {
         16 => true,
         32 | 64 => false,
@@ -1070,6 +1067,11 @@ fn selected_in(
     let Some(function) = module.global(id).function().filter(|one| !one.is_declaration()) else {
         return refuse(format!("@{name} has no body"));
     };
+    let profile = cpu.for_function(function);
+    let cpu = &*profile;
+    // One cost model for the function: `Profile::target` builds one (and clones
+    // the price tables) per call.
+    let machine = cpu.target();
     let Some(text) = module.datalayout.as_deref() else { return refuse("a module with no datalayout") };
     let layout = DataLayout::parse(text).map_err(Unselected)?;
     // The pin's combineMul declines only at `minsize`. Where a pointer is
@@ -1331,7 +1333,7 @@ fn selected_in(
         },
         opt_none: !cpu.optimized,
         opt_for_size: cpu.size,
-        min_size: llrm_mir::memory::has(&function.attrs, "minsize"),
+        min_size: cpu.min_size,
         has_frame_pointer: true,
         multiply_early_out,
         address_mode,
