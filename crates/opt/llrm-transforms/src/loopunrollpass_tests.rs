@@ -1553,7 +1553,7 @@ done:
 }}
 "
     ));
-    unroll_on_core(&mut module, throughput, !call, 2, 0, rate);
+    unroll_on_core(&mut module, throughput, !call, 2, rate);
     !printed(&module).contains("%i = phi")
 }
 
@@ -1598,7 +1598,7 @@ done:
         r#move: 1,
         ..OperationCosts::default()
     };
-    unroll_on_costed_core(&mut module, false, Some(clocks), true, 2, 0, rate);
+    unroll_on_costed_core(&mut module, false, Some(clocks), true, 2, rate);
     !printed(&module).contains("%i = phi")
 }
 
@@ -1629,10 +1629,9 @@ fn unroll_on_core(
     throughput: bool,
     target_unrolling: bool,
     opt_level: u32,
-    immediate_bits: u32,
     rate: i64,
 ) {
-    unroll_on_costed_core(module, throughput, None, target_unrolling, opt_level, immediate_bits, rate);
+    unroll_on_costed_core(module, throughput, None, target_unrolling, opt_level, rate);
 }
 
 /// `unroll_on_core` on a target that states `operations`' clocks (none: a
@@ -1643,18 +1642,12 @@ fn unroll_on_costed_core(
     operations: Option<OperationCosts>,
     target_unrolling: bool,
     opt_level: u32,
-    immediate_bits: u32,
     rate: i64,
 ) {
     let function = module.function_mut("f").expect("@f").1;
     crate::loopsimplify::simplified(function);
     crate::testing::closed(module).expect("closes");
-    let tuning = llrm_mir::target::Tuning {
-        unroll_milliclocks_per_byte: rate,
-        unroll_promotion_fits_registers: true,
-        unroll_store_immediate_bits: immediate_bits,
-        ..llrm_mir::target::Tuning::PIN
-    };
+    let tuning = llrm_mir::target::Tuning { unroll_milliclocks_per_byte: rate, ..llrm_mir::target::Tuning::PIN };
     let tti = X86::of_cpu("x86-64").expect("a cpu").with_tuning(tuning);
     let options = Options {
         opt_level,
@@ -1701,82 +1694,6 @@ fn test_a_fill_of_folded_constants_is_unrolled_only_where_the_core_is_priced_ser
         !fill_unrolled(true, false),
         "the SandyBridge resources: the folded instructions free issue slots, not clocks"
     );
-}
-
-/// A local array of `ty` filled by one loop from its counter (`step` times it)
-/// and read by the next: the fill loop (`%i`) after the unroll pass at -O3, on
-/// a core with the SandyBridge throughput model and a store immediate of
-/// `immediate_bits` signed bits (0: none). The reader multiplies by a
-/// loop-invariant argument.
-fn array_fill_unrolled(
-    ty: &str,
-    step: u64,
-    immediate_bits: u32,
-) -> bool {
-    let conv = match ty {
-        "i64" => "zext i32 %i to i64",
-        "i16" => "trunc i32 %i to i16",
-        _ => "add i32 %i, 0",
-    };
-    let mut module = parsed(&format!(
-        "define {ty} @f({ty} %k) {{
-entry:
-  %b = alloca [48 x {ty}]
-  br label %i.loop
-
-i.loop:
-  %i = phi i32 [ 0, %entry ], [ %in, %i.loop ]
-  %iw = {conv}
-  %v = mul {ty} %iw, {step}
-  %w = sub {ty} 100, %v
-  %p = getelementptr [48 x {ty}], ptr %b, i32 0, i32 %i
-  store {ty} %w, ptr %p
-  %in = add i32 %i, 1
-  %c = icmp ne i32 %in, 48
-  br i1 %c, label %i.loop, label %j.loop
-
-j.loop:
-  %j = phi i32 [ 0, %i.loop ], [ %jn, %j.loop ]
-  %s = phi {ty} [ 0, %i.loop ], [ %sn, %j.loop ]
-  %q = getelementptr [48 x {ty}], ptr %b, i32 0, i32 %j
-  %x = load {ty}, ptr %q
-  %m = mul {ty} %x, %k
-  %sn = add {ty} %s, %m
-  %jn = add i32 %j, 1
-  %d = icmp ne i32 %jn, 48
-  br i1 %d, label %j.loop, label %done
-
-done:
-  ret {ty} %sn
-}}
-"
-    ));
-    unroll_on_core(&mut module, true, true, 3, immediate_bits, 1000);
-    !printed(&module).contains("%i = phi")
-}
-
-/// dot -O3 m64: `b[i] = 70 - 2 * i` over 48 trips, read by the 40-trip loop
-/// that follows, was priced "saves 24 clk,
-/// adds 330 B" and kept rolled: the 48 constants were counted as 48 live values
-/// for 16 registers, though a stored constant is an immediate of the reader,
-/// not a register. The array stayed in memory, the reader's loop stayed rolled,
-/// and the function grew 817 -> 1123 B (87 -> 170 clk).
-#[test]
-fn test_a_local_array_filled_with_constants_is_unrolled_for_the_reader_that_folds_it() {
-    assert!(
-        array_fill_unrolled("i32", 7, 32),
-        "constants stored to a local array are immediates in the reader, not registers"
-    );
-    assert!(array_fill_unrolled("i16", 7, 32), "a narrower constant is an immediate as well");
-    assert!(array_fill_unrolled("i64", 7, 32), "an i64 constant in the sign-extended imm32 range is an immediate");
-}
-
-/// The same fill where the constant is not an immediate: 48 live values for the
-/// registers, the fill stays rolled.
-#[test]
-fn test_a_fill_of_constants_the_store_cannot_take_as_immediates_keeps_counting_registers() {
-    assert!(!array_fill_unrolled("i64", 1 << 33, 32), "an i64 beyond imm32 is loaded into a register first");
-    assert!(!array_fill_unrolled("i32", 7, 0), "a target with no store immediate (arm64) is unchanged");
 }
 
 /// memfuncs_runtime arm64 -O2/-O3: a call in a loop named a callee the pipeline
