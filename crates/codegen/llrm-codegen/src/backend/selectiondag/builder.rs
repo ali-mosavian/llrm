@@ -436,7 +436,7 @@ impl BuilderTarget {
         self
     }
 
-    /// DEVIATE DIV-LIVE: see `Tuning::narrow_divide_live_limit`.
+    /// DEVIATE DIV-LIVE-M16: see `Tuning::narrow_divide_live_limit`.
     pub fn with_div_live_limit(
         mut self,
         limit: u32,

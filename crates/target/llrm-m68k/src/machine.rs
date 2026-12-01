@@ -311,7 +311,7 @@ impl Tti for M68k {
         bits == 64 && !self.cpu.has_wide_multiply()
     }
 
-    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-11-27; m68k joins it):
+    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-12-21; m68k joins it):
     /// `va_list` is `char *`, so `va_start` is a store of the first
     /// variadic argument's address and the list lives in a register, as gcc has
     /// it.

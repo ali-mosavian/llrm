@@ -539,7 +539,7 @@ pub fn take_rotated() -> Vec<String> {
     ROTATED.with(|list| std::mem::take(&mut *list.borrow_mut()))
 }
 
-/// DEVIATE ROTATION-HOT (beyond the pin; owner x86-m32, exit 2026-11-24):
+/// DEVIATE ROTATION-HOT (beyond the pin; owner x86-m32, exit 2026-12-21):
 /// whether the trial compile that also rotates the loops of an unfolded guard
 /// and uncounted trips is running. The pin rotates them at -Os; RS1 leaves
 /// them, and the finished code decides which pays (hot loops: fewer executed

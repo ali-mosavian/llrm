@@ -23,7 +23,7 @@
 //! case. `Target::leaf_fold_at_size` turns it on (m32); only at -Os, where the
 //! jump counts and the move on the path that does not branch does not.
 //!
-//! DEVIATE LEAF-FOLD-TRIAL (owner m32, exit 2026-11-24): the fold changes the
+//! DEVIATE LEAF-FOLD-TRIAL (owner m32, exit 2026-12-21): the fold changes the
 //! registers after it, so a module it folded is assembled again without it
 //! (`driver::trial`) and the smaller object is kept.
 //!
@@ -39,6 +39,10 @@
 //!   becomes
 //! p:  v := mov 3 ; cmp x, 7 ; je j               j: r = phi [p: v]
 //! ```
+//! Measured 2026-12-01 by ablation (the pin's value for this id, stamp
+//! 4d95b42c51), the pin's minus ours: QB m32 Os whole +97 B (12 modules, none
+//! smaller); vsgcc Os +12 B in 9 cells, clocks equal. Exit 2026-12-21: re-
+//! measured; it goes when the pin's is no worse.
 
 use std::sync::Arc;
 

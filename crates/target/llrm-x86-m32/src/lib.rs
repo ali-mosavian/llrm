@@ -150,11 +150,16 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // in the preheader, as gcc's header copy does (mandel -O1: 2 `imul` a
         // pixel).
         rotate_exiting_latch_when_guard_folds: true,
-        // DEVIATE SZ4 (owner x86-m32, exit 2026-11-27): -Os copies a loop
+        // DEVIATE SZ4 (owner x86-m32, exit 2026-12-21): -Os copies a loop
         // header of at most 4 instructions, not the pin's 16 (the copy is a
         // compare and a branch, more than the jump rotation removes). m32 -Os
         // kernels (73): x_hash -29 B, x_rle -8 B, none larger; limits 1..3 grow
         // x_insertion/x_jpeg_single, 1 grows 60 cells.
+        // Measured 2026-12-01 by ablation (the pin's value for this id, stamp
+        // 4d95b42c51), the pin's minus ours: QB m32 Os whole +10 B (6 modules:
+        // 5 larger, 1 smaller, using.c -52); vsgcc Os +8 B in 2 cells, clocks
+        // -1.1%. Exit 2026-12-21: re-measured; it goes when the pin's is no
+        // worse.
         size_rotation_header_limit: Some(4),
         // DEVIATE RS1 at m32 (owners x86-m32-bytes, exit 2026-12-20, as m64 and
         // arm64): -Os rotates a loop only if its copied exit test folds in the
@@ -176,8 +181,12 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // x_idioms -16, x_prefix -12), 64 larger (x_transpose +34,
         // x_matmul_f +29, x_life +25).
         rotation_trial_at_size: true,
-        // DEVIATE ROTATION-HOT (owner x86-m32, exit 2026-11-24):
+        // DEVIATE ROTATION-HOT (owner x86-m32, exit 2026-12-21):
         // see `Tti::rotation_hot_at_size`.
+        // Measured 2026-12-01 by ablation (the pin's value for this id, stamp
+        // 4d95b42c51), the pin's minus ours: QB m32 Os whole +124 B (11
+        // modules, none smaller); vsgcc Os x_jpeg_single +3 B, clocks equal.
+        // Exit 2026-12-21: re-measured; it goes when the pin's is no worse.
         rotation_hot_at_size: true,
         // DEVIATE GVN-PRE-OPTSIZE (owner w12, exit 2026-12-22):
         // QB -Os 11-24: m64 -778 B (8 modules +81 B), m32 -1166 B (13 modules
@@ -198,7 +207,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // is +1601 B and stays rolled.
         unroll_trial_at_o1: Some(150),
         unroll_trial_nests_only: true,
-        // DEVIATE UNROLL-OS-TRIAL (owner x86-m32, exit 2026-11-24):
+        // DEVIATE UNROLL-OS-TRIAL (owner x86-m32, exit 2026-12-21):
         // see `Tuning::unroll_trial_at_size`. gcc completely peels a small loop
         // at -Os when the code does not grow (x_life: the 3x3 window, 360 ->
         // 347 B).
@@ -215,15 +224,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // one IPSCCP; a second one after promotion folds them. m32
         // memory_expansion -1332 B (-O2/-O3), second_ipsccp.c -368 B.
         second_ipsccp: true,
-        // DEVIATE SLOT-ADD (owner x86-m32, exit 2026-11-24):
-        // see `Tti::frame_slot_add_with_saved`.
-        frame_slot_add_with_saved: true,
-        // DEVIATE SZ2-COLD (owner x86-m32, exit 2026-11-24):
+        // DEVIATE SZ2-COLD (owner x86-m32, exit 2026-12-21):
         // see `Tti::inline_trial_cold_margin`.
         inline_trial_cold_margin: 3,
-        // DEVIATE MUL-HOT (owner x86-m32, exit 2026-11-24):
-        // see `Tuning::mul_chains_hot_at_size`.
-        mul_chains_hot_at_size: true,
         // DEVIATE LFTR1 (owner w12, review 2026-12-20):
         // see `Tuning::lftr_any_stride`.
         lftr_any_stride: true,
@@ -268,7 +271,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE FMULADD-SPLIT (owner x87-c, exit 2026-11-24): see
         // `Tti::splits_invariant_fmuladd`.
         splits_invariant_fmuladd: true,
-        narrow_divide_live_limit: 4,
         sink_spares_ranges: true,
         promote_va_list: true,
         branch_compare_trees_at_size: true,
@@ -339,12 +341,17 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // address 10/9/7; `xor eax, eax` 2,
         // `or eax, -1` 3, `mov eax, imm32` 5; `lea edi, [esp+d8]` (4) or `mov
         // edi, imm32` (5), `mov ecx, imm32` 5, `rep stos` 2; `fst qword` 4 / 6.
-        // DEVIATE SINK-CONST-PHI (owner x86-m32, exit 2026-11-27): the pin
+        // DEVIATE SINK-CONST-PHI (owner x86-m32, exit 2026-12-21): the pin
         // sinks
         // `z -= a` / `z += b` of a diamond into the join as `z += phi(-a, b)`;
         // on a 486 each arm then pays a `mov imm` and one a taken `jmp`
         // (x_cordic -O3
         // +20% against gcc, which keeps an immediate op per arm). Not at -Os.
+        // Measured 2026-12-01 by ablation (the pin's value for this id, stamp
+        // 4d95b42c51), the pin's minus ours: QB m32 O1 whole -5 B (indent.c),
+        // O2/O3/Os 0; vsgcc O3 x_cordic +6 B, clocks +1.5%. Row M32-SINK-
+        // CONST-PHI. Exit 2026-12-21: re-measured; it goes when the pin's is
+        // no worse.
         keep_constant_arith_operands: true,
         // DEVIATE PHICONST-2 (owner x87, exit 2026-11-24):
         // see `Tti::folds_phi_constant_chains`.
@@ -403,11 +410,16 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // worse with 450; their O3 card is open). Owner x86-m32, exit
         // 2026-11-20.
         recursive_inlining_growth: Some((450, 150)),
-        // DEVIATE REC-7 (owner m32, exit 2026-11-27): depth 2 at -O2 and -O3.
+        // DEVIATE REC-7 (owner m32, exit 2026-12-21): depth 2 at -O2 and -O3.
         // rectwo -O2 1449397 -> 347314 clk (1965 -> 277 B), fib 99618 -> 19993
         // (962 -> 215 B), frames 5035113 -> 4585856. -O3 had gcc's 8: over 12
         // recursion programs it cost +5556 B and
         // +1.12 M instructions over -O2 (REC-8).
+        // Measured 2026-12-01 by ablation (the pin's value for this id, stamp
+        // 4d95b42c51), the pin's minus ours: QB m32 whole +2115 B O2, +1763 B
+        // O3 (3 modules); vsgcc O2 +13209 B and clocks x1.69 (fib x5.1), O3
+        // +2434 B and x2.25 (fib x12.4). Exit 2026-12-21: re-measured; it goes
+        // when the pin's is no worse.
         recursive_inlining_depth: Some((2, 2)),
         // A callee that keeps more than eax/ecx/edx live pushes and pops ebx,
         // esi, edi, ebp once per call: the trial's clocks saved count it.
@@ -522,9 +534,8 @@ impl llrm_target::Target for M32 {
         true
     }
 
-    // DEVIATE UNCHEAP-IMM-M16 (owner x86-m32, exit 2026-11-24): m16 is also
-    // `Not64BitMode` and the pin makes +1/-1 there the same way; it keeps the
-    // default until the m16 owner prices it.
+    // The pin's rule (`MOV32r1`, `MOV32r_1` under `Not64BitMode`). m16 is also
+    // `Not64BitMode` and keeps the default, none, until its owner prices it.
     fn uncheap_move_immediate_at_size(&self) -> fn(u8, i64) -> bool {
         llrm_target::x86_uncheap_move_immediate_at_size
     }
@@ -862,8 +873,13 @@ impl llrm_target::Target for M32 {
         4
     }
 
-    /// DEVIATE ALIGN-O1 (owner m32, exit 2026-11-27): no loop alignment at
+    /// DEVIATE ALIGN-O1 (owner m32, exit 2026-12-21): no loop alignment at
     /// -O1, as gcc. `mandel` -O1 ran 5,376 one-byte nops against gcc's 0.
+    /// Measured 2026-12-01 by ablation (the pin's value for this id, stamp
+    /// 4d95b42c51), the pin's minus ours: QB m32 O1 whole +9944 B (93 modules,
+    /// none smaller); vsgcc O1 +46 B in 118 cells, clocks +0.29% (queens
+    /// +4.8%). Exit 2026-12-21: re-measured; it goes when the pin's is no
+    /// worse.
     fn align_loops_at_o1(&self) -> bool {
         false
     }
@@ -963,6 +979,11 @@ mod tests {
         let pin = llrm_mir::target::Tuning::PIN;
         assert_eq!(tuning.lsr_both_use_orders, pin.lsr_both_use_orders);
         assert_eq!(tuning.licm_float_register_limit, pin.licm_float_register_limit);
+        // Dropped 2026-12-01 (ablated: no QB or vsgcc cell moves, or a larger
+        // one).
+        assert_eq!(tuning.narrow_divide_live_limit, pin.narrow_divide_live_limit);
+        assert_eq!(tuning.mul_chains_hot_at_size, pin.mul_chains_hot_at_size);
+        assert_eq!(tuning.frame_slot_add_with_saved, pin.frame_slot_add_with_saved);
     }
 
     /// #9101 narrowed every target's -O1 unroll trial to nests; only m32 was

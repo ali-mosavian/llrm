@@ -4,13 +4,14 @@
 //! copied is not (a 64-trip dot product grew 125 -> 246 B when the pin's
 //! partial unroll ran). Needs `LLRM_LLC`.
 
+#[path = "common/code_bytes.rs"]
+mod code_bytes;
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 fn compile(
     source: &str,
@@ -36,14 +37,7 @@ fn assembly(source: &str) -> String {
 
 fn text_bytes(source: &str) -> u32 {
     let object = compile(source, "-c");
-    let sizes = Command::new("size").arg("-A").arg(&object).output().unwrap();
-    let sizes = String::from_utf8_lossy(&sizes.stdout).into_owned();
-    sizes
-        .lines()
-        .find_map(|line| line.strip_prefix(".text"))
-        .and_then(|rest| rest.split_whitespace().next())
-        .and_then(|number| number.parse().ok())
-        .unwrap_or_else(|| panic!("no .text in:\n{sizes}"))
+    code_bytes::code_bytes(&object)
 }
 
 #[test]
