@@ -61,6 +61,23 @@ impl<T, R> Default for Memo<T, R> {
     }
 }
 
+thread_local! {
+    static OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether nothing is taken: `LLRM_NO_REUSE`, or inside `without`.
+fn off() -> bool {
+    llrm_support::env_flag!("LLRM_NO_REUSE") || OFF.with(std::cell::Cell::get)
+}
+
+/// `run` with nothing taken from an earlier build, on this thread.
+pub fn without<T>(run: impl FnOnce() -> T) -> T {
+    let was = OFF.with(|one| one.replace(true));
+    let made = run();
+    OFF.with(|one| one.set(was));
+    made
+}
+
 /// A lowering, and whether it was taken from an earlier build.
 pub struct Lowered<T> {
     pub made: T,
@@ -79,7 +96,7 @@ impl<T: Clone, R: Clone> Memo<T, R> {
         same: impl Fn(&T, &T) -> bool,
         make: impl FnOnce() -> Result<(T, Vec<R>), String>,
     ) -> Result<Lowered<T>, String> {
-        if llrm_support::env_flag!("LLRM_NO_REUSE") {
+        if off() {
             return Ok(Lowered { made: make()?.0, taken: false });
         }
         let found = self.entries.borrow().get(name).and_then(|all| {
