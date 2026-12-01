@@ -41,7 +41,9 @@
 //! `isPredictableSelectExpensive` is false (in-order i486, `CodeGenPrepare.cpp`
 //! `isFormingBranchFromSelectProfitable`), and `X86TargetLowering::
 //! EmitLoweredSelect` then expands the select to a diamond on machine IR, with
-//! both operands computed before it. Ours expands in MIR. The operand sinking
+//! both operands computed before it. Ours expands in MIR what the DAG does not
+//! keep (a far pointer, i128, x87) and every select for `--isel=old` and
+//! `shadow`; the DAG run keeps the rest (`kept_for_isel`). The operand sinking
 //! of `sinkSelectOperand`, which the pin does not do here, is deleted: it
 //! moved nothing over 834 objects. Exit: the expansion at selection, the
 //! registry slot `emit-lowered-select` (lir-cleanup-port, PR by 2026-11-13;
@@ -288,13 +290,18 @@ pub fn minmax_expanded(module: &mut Module) -> Result<(), String> {
 /// (S2's exit); `(c & 1) ? x ^ k : x` is then `x ^ (k & -(c & 1))`, where the
 /// branch it was made into computed both arms and jumped. A `float` or
 /// `double` select is kept too, for `combineSelectToPseudoMinMax` (`minss`,
-/// `maxss`) and `CMOV_FR*`; the rest are still branched here.
+/// `maxss`) and `CMOV_FR*`. A near pointer is an integer of the address width
+/// to the DAG, so it is kept too; a far pointer (`ptr addrspace(1)`), a wider
+/// integer and an x87 select are still branched here.
 pub fn kept_for_isel(
     isel: crate::backend::shadow::Selector,
     ty: &str,
 ) -> bool {
     isel == crate::backend::shadow::Selector::Dag
-        && matches!(ty, "i1" | "i8" | "i16" | "i32" | "i64" | "float" | "double")
+        && matches!(
+            ty,
+            "i1" | "i8" | "i16" | "i32" | "i64" | "ptr" | "float" | "double"
+        )
 }
 
 /// Every select of `module`'s functions made a branch and a phi.
@@ -910,7 +917,7 @@ done:
     #[test]
     fn the_dag_run_keeps_an_integer_select_for_its_own_lowering() {
         use crate::backend::shadow::Selector;
-        for ty in ["i8", "i16", "i32", "i64"] {
+        for ty in ["i8", "i16", "i32", "i64", "ptr"] {
             assert!(super::kept_for_isel(Selector::Dag, ty), "{ty}");
             assert!(!super::kept_for_isel(Selector::Old, ty), "{ty}");
         }
@@ -918,7 +925,7 @@ done:
             assert!(super::kept_for_isel(Selector::Dag, ty), "{ty}: the DAG makes minss/maxss of it");
             assert!(!super::kept_for_isel(Selector::Old, ty), "{ty}");
         }
-        for ty in ["i128", "ptr", "x86_fp80"] {
+        for ty in ["i128", "ptr addrspace(1)", "x86_fp80"] {
             assert!(!super::kept_for_isel(Selector::Dag, ty), "{ty}: the rest are still branched here");
         }
     }
