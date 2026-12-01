@@ -175,7 +175,7 @@ pub struct Tuning {
     /// +542 B, no executed-instruction gain; row IPRA-DSO-LOCAL). The
     /// environment variable `LLRM_IPRA_BINDS_LOCAL` turns it on for a run.
     pub ipra_binds_local: bool,
-    /// DEVIATE IPRA-OS-TRIAL (beyond the pin; owner x87-cordic-2, exit
+    /// DEVIATE IPRA-OS-TRIAL (beyond the pin; owner x87, exit
     /// 2026-12-05): at -Os a module where a function calls a locally binding
     /// one is assembled again with `ipra_binds_local` and the smaller object
     /// kept. QB core m64 Os -426 B, tests/c Os -190 B, none worse. false: the
@@ -437,8 +437,12 @@ pub struct Tuning {
     /// loop's `b`) is then 450 units in LLVM 20, which keeps it, and 302 in the
     /// pin, which unrolls it at the raised -O3 threshold into four
     /// multiply-high sequences per trip: 130,449 executed instructions against
-    /// clang's 116,608. DEVIATE DIVVAR-SIZE (owner x87-cordic-2, exit
-    /// 2026-11-30, with DIVCONST-SIZE); none: the pin's.
+    /// clang's 116,608. DEVIATE DIVVAR-SIZE (owner x87, exit 2027-01-31, or
+    /// when the pin's cost is within 0.2% instructions on div_constants_long
+    /// m64 -O2). Measured 2026-12-01, pin's cost vs this: m64 -O2
+    /// div_constants_long +0.70% instructions and +2,769 B, short +0.18%,
+    /// ulong -0.14%; -O3 u64_divide_wide_divisor -0.10% and +924 B; QB pscr
+    /// +48 B at -O2/-O3. None: the pin's.
     pub div_by_variable_size_cost: Option<u32>,
     /// gcc's `-fsplit-paths` (on at `-O3`): the join block of a loop's latch
     /// diamond is copied into its arm (`splitpaths.rs`). DEVIATE SP-O3
@@ -602,7 +606,7 @@ pub struct Tuning {
     /// so the deviation stays.
     /// false: the pin's.
     pub cold_site_ignores_sinks: bool,
-    /// DEVIATE LASTCALL-COLD (owner x87-cordic-2, exit 2026-12-05): a local
+    /// DEVIATE LASTCALL-COLD (owner x87, exit 2026-12-05): a local
     /// function with one call keeps the `LastCallToStatic` bonus where the
     /// call site is cold. GCC's `-finline-functions-called-once` inlines it
     /// whatever the site's frequency (inlining it removes the body and the
@@ -850,7 +854,8 @@ pub struct Tuning {
     /// UP1 for the floats of an x87 target: the register file a promoted
     /// float array's elements must fit is the x87 stack (`x87_stack_slots`,
     /// 8), which holds nothing across the nest's inner loops. Ints keep the
-    /// rule above. false: floats are free (DEVIATE UP1-X87, owner x87).
+    /// rule above. false: floats are free (DEVIATE UP1-X87, owner x87, exit
+    /// 2027-01-31: see the unroll price).
     pub unroll_promotion_fits_x87_stack: bool,
     /// A size build rotates a loop only when the header's exit test folds in
     /// the preheader (RS1): an unfolded copy is a compare and a branch, more

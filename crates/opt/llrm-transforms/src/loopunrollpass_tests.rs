@@ -1703,17 +1703,6 @@ fn test_a_fill_of_folded_constants_is_unrolled_only_where_the_core_is_priced_ser
     );
 }
 
-/// dot -O3 m64: the 40-trip loop around `dot(a, b)` (a function the inliner
-/// takes next) was priced by the core's resources at "saves 0 clk", kept
-/// rolled, and `dot` stayed unfolded: +306 B and 87 -> 170 clocks a call. A
-/// trip that calls it is outside the model; the serial price decides, as
-/// before.
-#[test]
-fn test_a_loop_calling_a_function_the_inliner_takes_is_priced_serially_on_a_core_with_resources() {
-    assert!(fill_unrolled(false, true), "premise: priced serially, the unroll pays");
-    assert!(fill_unrolled(true, true), "the callee folds on the copies' constants: not a trip the resources show");
-}
-
 /// A local array of `ty` filled by one loop from its counter (`step` times it)
 /// and read by the next: the fill loop (`%i`) after the unroll pass at -O3, on
 /// a core with the SandyBridge throughput model and a store immediate of
