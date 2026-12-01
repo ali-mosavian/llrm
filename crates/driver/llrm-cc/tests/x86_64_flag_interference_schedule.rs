@@ -5,6 +5,8 @@
 //! predecessors too), re-cloned the flag setters and loaded everything up
 //! front. The pin's count on the same IR is 288. Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -13,9 +15,7 @@ use std::process::Command;
 
 fn instructions() -> usize {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86_64-flag-schedule-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("x86_64-flag-schedule");
     let object = dir.join("a.o");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

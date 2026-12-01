@@ -4,6 +4,8 @@
 
 #[path = "common/code_bytes.rs"]
 mod code_bytes;
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -12,9 +14,7 @@ use std::path::Path;
 #[test]
 fn a_call_that_shrinks_the_caller_is_inlined_at_x86_64_o1() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("inline-o1-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("inline-o1");
     let object = dir.join("a.o");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

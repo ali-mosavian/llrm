@@ -5,13 +5,12 @@
 //! and -Os). The tests/run/c programs, compiled for the x86 targets, linked
 //! with a `report` that prints and run on the host.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 const M32: (&str, &[&str], &[&str]) = ("x86_32-linux", &["-march=i486", "-mabi=sysv"], &["-m32"]);
@@ -27,12 +26,10 @@ fn built_and_run(
 ) -> (Vec<String>, String) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let source = root.join(format!("tests/run/c/{program}.c"));
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("call-area-{}-{program}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("call-area-{program}"));
     let report = dir.join("report.c");
     std::fs::write(&report, "#include <stdio.h>\nvoid report(long value) { printf(\"%ld\\n\", value); }\n").unwrap();
-    let llc: PathBuf =
-        std::env::var_os("LLRM_LLC").map_or_else(|| target_dir::of(&root).join("release/llrm-llc"), Into::into);
+    let llc = tools::llc();
     let compile = |output: &str, out: &Path| {
         let made = tools::cc(target)
             .env("LLRM_LLC", &llc)

@@ -7,6 +7,8 @@
 
 #[path = "common/code_bytes.rs"]
 mod code_bytes;
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -19,9 +21,7 @@ fn code_bytes_at_os(
     source: &str,
 ) -> i64 {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("os-trial-order-{}-{target}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("os-trial-order-{target}"));
     let object = dir.join("a.o");
     let run = tools::cc(target)
         .env("LLRM_LLC", llc)

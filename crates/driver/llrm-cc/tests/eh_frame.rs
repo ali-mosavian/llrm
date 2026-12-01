@@ -1,10 +1,9 @@
 //! `.eh_frame` describes the stack pointer as the code moves it.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
 
 use std::path::Path;
 use std::process::Command;
@@ -78,9 +77,9 @@ fn described(
 #[test]
 fn eh_frame_describes_the_stack_pointer_moves_the_code_makes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let object = std::env::temp_dir().join(format!("eh_frame_{}.o", std::process::id()));
+    let object = scratch::dir("eh_frame").join("out.o");
     let made = tools::cc("x86_64-linux")
-        .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+        .env("LLRM_LLC", tools::llc())
         .args(["-c", "-m64", "-O2", "-fomit-frame-pointer", "-fobject-format=elf"])
         .arg(root.join("tests/cc/eh_frame/leaf.c"))
         .arg("-o")

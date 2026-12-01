@@ -2,13 +2,11 @@
 //! the pinned clang (`LLRM_PIN_CLANG`) and the Open Watcom headers (`{ow}`,
 //! tools/ow-fetch.sh).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::Path;
 use std::process::Output;
 
 fn compile(
@@ -19,14 +17,11 @@ fn compile(
     if !tools::needs("x86_32-wat") {
         return None;
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     // On disk: `--dump` refuses a tmpfs.
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("{name}"));
     std::fs::write(dir.join("d.c"), "int f(int a, int b) { return a * b + 1; }\n").unwrap();
     let run = tools::cc("x86_32-wat")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .envs(env.iter().copied())
         .args(["-O2", "-w", "-c"])
         .args(flags)
@@ -43,7 +38,7 @@ fn compile(
 /// each pass besides, with its `manifest.txt`.
 #[test]
 fn dump_and_dump_inputs_reach_the_backend() {
-    let dump = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("dump-out-{}", std::process::id()));
+    let dump = scratch::dir("dump-out");
     let flags = ["--dump", dump.to_str().unwrap()];
     let Some((_, dir)) = compile("dump", &[("LLRM_DUMP_INPUTS", "1")], &flags) else {
         return;

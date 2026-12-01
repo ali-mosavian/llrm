@@ -89,7 +89,9 @@ fn clang_agrees_with_the_target_on_sizes_and_datalayout() {
     let ir = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "clang rejected the size assertions: {}", String::from_utf8_lossy(&out.stderr));
     assert!(
-        ir.contains(&format!("target datalayout = \"{}\"", llrm_m68k::kernels::DATALAYOUT)),
+        // the clang on the PATH is the pin's: ours differs by `f80:32`
+        // (M68K-F80-LAYOUT)
+        ir.contains(&format!("target datalayout = \"{}\"", llrm_m68k::kernels::DATALAYOUT.replace("-f80:32", ""))),
         "datalayout differs:\n{ir}"
     );
 }

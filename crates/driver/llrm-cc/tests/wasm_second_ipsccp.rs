@@ -3,6 +3,8 @@
 //! pin's one IPSCCP leaves them, and the copy loops stay word-wise there
 //! (`memory_expansion` -O2 wasm32: +248 B). Needs `LLRM_CLANG_WASM`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -11,9 +13,7 @@ use std::path::Path;
 #[test]
 fn a_function_called_with_constants_after_inlining_keeps_its_parameters_on_wasm() {
     let Some(clang) = tools::require("LLRM_CLANG_WASM") else { return };
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("wasm-ipsccp-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("wasm-ipsccp");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/second_ipsccp.c");
     let run = tools::cc("wasm32")
         .env("LLRM_CLANG_WASM", clang)

@@ -3,6 +3,8 @@
 //! (byvalue_struct_address -Os: `foo` 40 B against clang's 1; here `forward` is
 //! a `jmp` to an empty `add_row`).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -12,9 +14,7 @@ use std::process::Command;
 /// The object and its disassembly.
 fn listing() -> (std::path::PathBuf, String) {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86_64-os-empty-callee-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("x86_64-os-empty-callee");
     let object = dir.join("a.o");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

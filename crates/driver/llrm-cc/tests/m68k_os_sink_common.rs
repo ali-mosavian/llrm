@@ -3,6 +3,8 @@
 //! only. QuickrBasic `synth.c` `voice()` (20 copies of a 15-store tail) was
 //! 29,812 B at m68k against gcc's 26,330 B.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -13,9 +15,7 @@ fn the_write_back_of_four_inlined_copies_is_stored_once_at_os() {
     if !tools::needs("m68k-68020") {
         return;
     }
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m68k-os-sink-common-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m68k-os-sink-common");
     let run = tools::cc("m68k-68020")
         .args(["-Os", "-w", "-ffreestanding", "-S", "-o"])
         .arg(dir.join("a.s"))

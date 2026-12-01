@@ -3,13 +3,10 @@
 //! Needs the m16 clang (`LLRM_CLANG_M16`) and the Open Watcom headers
 //! (tools/ow-fetch.sh).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::Path;
 
 const SIEVE: &str = "extern void report(long value);
 unsigned long bench_sieve(unsigned short limit)
@@ -35,13 +32,10 @@ fn a_zero_is_not_moved_into_a_register_that_already_holds_it() {
     if !tools::needs("x86_16-wat") {
         return;
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m16zero-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m16zero");
     std::fs::write(dir.join("sieve.c"), SIEVE).unwrap();
     let run = tools::cc("x86_16-wat")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args(["-Os", "-w", "-S", "-march=i386", "-o"])
         .arg(dir.join("sieve.s"))
         .arg(dir.join("sieve.c"))

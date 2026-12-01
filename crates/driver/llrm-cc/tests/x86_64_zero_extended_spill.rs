@@ -4,6 +4,8 @@
 //! 4-byte ints: 41 `[rsp+disp32]` operands against gcc's 22, +48 B. Needs
 //! `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -12,9 +14,7 @@ use std::path::Path;
 #[test]
 fn a_dword_defined_value_spills_in_a_dword_cell_at_x86_64() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("zext-spill-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("zext-spill");
     let asm = dir.join("s.s");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

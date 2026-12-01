@@ -3,24 +3,22 @@
 //! the extended-precision intermediate: 1 + 2^-29 + 2^-60 does not survive a
 //! rounding to double, so a result of zero would mean the product was rounded.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
 
 use std::path::Path;
 use std::process::Command;
 
 fn run(contract: Option<&str>) -> (String, String) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let work =
-        std::env::temp_dir().join(format!("llrm-cc-contract-{}-{}", contract.unwrap_or("default"), std::process::id()));
+    let work = scratch::dir(&format!("llrm-cc-contract-{}", contract.unwrap_or("default")));
     std::fs::create_dir_all(&work).unwrap();
     let source = root.join("tests/cc/fp_contract/contract.c");
     let compile = |extra: &[&str], output: &Path, listing: bool| {
         let mut command = tools::cc("x86_32-linux");
-        command.env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc")).args(["-O2"]).args(extra);
+        command.env("LLRM_LLC", tools::llc()).args(["-O2"]).args(extra);
         if listing {
             command.arg("-S");
         }
@@ -78,7 +76,7 @@ fn arm64_listing(extra: &[&str]) -> Option<String> {
         tools::missing(&llc.display().to_string(), "build it: cargo build --bin llrm-arm64-llc");
         return None;
     }
-    let out = std::env::temp_dir().join(format!("llrm-cc-fma-{}-{}.s", extra.len(), std::process::id()));
+    let out = scratch::dir(&format!("llrm-cc-fma-{}", extra.len())).join("out.s");
     let ran = tools::cc("arm64-linux")
         .args(["-O2", "-S"])
         .args(extra)

@@ -5,6 +5,8 @@
 
 #[path = "common/code_bytes.rs"]
 mod code_bytes;
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -13,9 +15,7 @@ use std::path::Path;
 #[test]
 fn a_two_trip_double_loop_that_folds_is_unrolled_at_x86_64_os() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("unroll-trial-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("unroll-trial");
     let asm = dir.join("u.s");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
@@ -35,9 +35,7 @@ fn a_two_trip_double_loop_that_folds_is_unrolled_at_x86_64_os() {
 #[test]
 fn an_unroll_that_only_drops_constants_is_not_kept_at_x86_64_os() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("unroll-trial-code-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("unroll-trial-code");
     let object = dir.join("u.o");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

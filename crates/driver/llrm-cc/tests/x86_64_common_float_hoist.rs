@@ -5,6 +5,8 @@
 //! 1)` printed 2 for 199, and `-201` for 0. The program prints what gcc prints.
 //! Needs a host `cc` for the link.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -14,9 +16,7 @@ use std::process::Command;
 #[test]
 fn two_arms_each_loading_the_offset_they_read_are_not_hoisted_above_the_branch() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("float-hoist-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("float-hoist");
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c");
     let object = dir.join("a.o");
     let run = tools::cc("x86_64-linux")

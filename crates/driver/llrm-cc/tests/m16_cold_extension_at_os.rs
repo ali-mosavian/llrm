@@ -5,13 +5,10 @@
 //! Needs the m16 clang (`LLRM_CLANG_M16`) and the Open Watcom headers
 //! (tools/ow-fetch.sh).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::Path;
 
 const HIT: &str = "extern unsigned char tab[256];
 extern unsigned char byte_at(unsigned i);
@@ -32,13 +29,10 @@ fn a_widening_that_only_the_rare_arm_reads_is_not_hoisted_to_its_load_at_os() {
     if !tools::needs("x86_16-wat") {
         return;
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m16cold-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m16cold");
     std::fs::write(dir.join("hit.c"), HIT).unwrap();
     let run = tools::cc("x86_16-wat")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args(["-Os", "-w", "-S", "-o"])
         .arg(dir.join("hit.s"))
         .arg(dir.join("hit.c"))

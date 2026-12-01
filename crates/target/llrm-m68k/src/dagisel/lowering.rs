@@ -21,6 +21,7 @@
 //! (L2103), `LowerSETCC` (L2126), `LowerSELECT` (L2244), `LowerBRCOND` (L2433).
 
 use llrm_codegen::backend::selectiondag::actions::SymbolOrigin;
+use llrm_codegen::backend::selectiondag::f80;
 use llrm_codegen::backend::selectiondag::isd::{CondCode, ISD};
 use llrm_codegen::backend::selectiondag::legalize_dag::Hooks;
 use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
@@ -96,11 +97,16 @@ pub fn target_lowering_with(
     let int = [MVT::I8, MVT::I16, MVT::I32];
     let m68020 = cpu.at_least(Cpu::M68020);
     let mut tl = TargetLowering::empty(
-        TargetLoweringInfo::new(&int, false).with_shift_by_value_type().with_soft_float().with_soft_compare_classes(),
+        TargetLoweringInfo::new(&int, false)
+            .with_shift_by_value_type()
+            .with_soft_float()
+            .with_soft_f80()
+            .with_soft_compare_classes(),
     );
     tl.init_actions();
     // no FPU at any CPU: every float operation is a compiler-rt call
     tl.set_soft_float_libcall_names();
+    tl.set_soft_f80_libcall_names();
     // RuntimeLibcalls.def: the C library's `rint`, `sqrt`, ... for every target
     tl.set_libm_libcall_names();
     tl.set_signed_conversion_of_nonneg();
@@ -580,11 +586,27 @@ fn lib_call(
         // `getCopyToParts`: a 64-bit argument is two words, the high one first
         // on a big-endian target.
         let mut outs: Vec<Out> = Vec::new();
+        // an `f80` result comes back through a buffer whose address is in `%a1`
+        // (gcc's soft-float `long double`); an `f80` argument is the three
+        // words of its 12-byte image, the first at the lowest address
+        let wide = rets.contains(&f80::bits_type());
+        // a C library's `long double` result is in `%fp0`, as the 68881 returns
+        // it: not lowered here, a call of the routine is (`call.rs`)
+        if wide && libm {
+            return None;
+        }
+        let buffer = wide.then(|| dag.create_stack_temporary(12, 2));
+        if let Some(cell) = buffer {
+            let address = dag.get_frame_index(EVT::I32, cell);
+            outs.push(Out { pointer: true, sret: true, ..out(address, dag) });
+        }
         for &value in args {
             if dag.value_type(value) == EVT::I64 {
                 let [low, high] = split_words(dag, value);
                 outs.push(out(high, dag));
                 outs.push(out(low, dag));
+            } else if dag.value_type(value) == f80::bits_type() {
+                outs.extend(f80::image_words(dag, value).map(|word| out(word, dag)));
             } else {
                 outs.push(out(value, dag));
             }
@@ -600,6 +622,9 @@ fn lib_call(
         };
         let mut ins: Vec<In> = Vec::new();
         for &ret in rets {
+            if ret == f80::bits_type() {
+                continue;
+            }
             if ret == EVT::I64 {
                 let arg_vt = if libm { EVT::Simple(MVT::F64) } else { EVT::I32 };
                 ins.extend([In { arg_vt, ..word }, In { arg_vt, ..word }]);
@@ -621,7 +646,7 @@ fn lib_call(
         let calling = super::call::M68kCalling::with_fp_results(fp_results.is_some());
         // an `f80` routine result has no register: the pin rejects it too ("do
         // not know how to soften")
-        if !calling.returns_in_registers(dag, &ins) {
+        if !calling.returns_in_registers(&ins) {
             return None;
         }
         let (chain, values) = calling.lower_call(dag, root, callee, &outs, &ins);
@@ -631,7 +656,26 @@ fn lib_call(
         // a 64-bit result: the high word in `d0`, the low in `d1`
         let mut joined = Vec::new();
         let mut next = values.into_iter();
+        let mut chain = chain;
         for &ret in rets {
+            if let (true, Some(cell)) = (ret == f80::bits_type(), buffer) {
+                // the buffer, read back after the call
+                let address = dag.get_frame_index(EVT::I32, cell);
+                let at = [address, dag.get_object_ptr_offset(address, 4), dag.get_object_ptr_offset(address, 8)];
+                let info = MemInfo {
+                    mem_vt: EVT::I32,
+                    align: 2,
+                    volatile: false,
+                    base: MemBase::Stack(cell),
+                    ext: None,
+                    space: 0,
+                    ordering: None,
+                };
+                let words = at.map(|place| dag.get_load(EVT::I32, chain, place, info));
+                chain = dag.get_token_factor(&words.map(|word| SDValue { node: word.node, res: 1 }));
+                joined.push(f80::from_image_words(dag, words));
+                continue;
+            }
             if ret == EVT::I64 {
                 let (high, low) = (next.next()?, next.next()?);
                 joined.push(dag.get_node(ISD::BuildPair, EVT::I64, &[low, high]));

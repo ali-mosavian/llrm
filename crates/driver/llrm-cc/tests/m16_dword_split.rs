@@ -2,13 +2,11 @@
 //! the pin keeps one dword load and `shld`. Needs the pinned clang
 //! (`LLRM_CLANG_M16`) and the Open Watcom headers (`{ow}`, tools/ow-fetch.sh).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -23,13 +21,10 @@ fn compile(
     name: &str,
     source: &str,
 ) -> Vec<u8> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m16split-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("m16split-{name}"));
     std::fs::write(dir.join("d.c"), source).unwrap();
     let run = tools::cc("x86_16-dos")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args(["-Os", "-w", "-c", "-march=i386", "-o"])
         .arg(dir.join("d.o"))
         .arg(dir.join("d.c"))
@@ -73,17 +68,14 @@ fn one_half_of_a_dword_load_does_not_loop() {
     if !available() {
         return;
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m16split-half-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m16split-half");
     std::fs::write(
         dir.join("d.c"),
         "struct S { long a; long b; };\nextern void use(short v);\nvoid f(struct S *p) { use((short)p->b); }\n",
     )
     .unwrap();
     let mut run = tools::cc("x86_16-dos")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args(["-Os", "-w", "-c", "-march=i386", "-o"])
         .arg(dir.join("d.o"))
         .arg(dir.join("d.c"))

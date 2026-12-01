@@ -3,6 +3,8 @@
 //! first, so the QuickrBasic runtime read glibc's `error.h` and failed on
 //! `b_errnum` and `b_inonerr`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -11,7 +13,7 @@ fn a_user_isystem_header_beats_the_arm64_sysroot_header() {
     if !tools::needs("arm64-glibc") {
         return;
     }
-    let work = std::env::temp_dir().join(format!("llrm-cc-isystem-{}", std::process::id()));
+    let work = scratch::dir("llrm-cc-isystem");
     let sysroot_include = work.join("sysroot/usr/aarch64-linux-gnu/include");
     let project = work.join("project");
     std::fs::create_dir_all(&sysroot_include).unwrap();

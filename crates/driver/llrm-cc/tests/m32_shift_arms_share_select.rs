@@ -3,6 +3,8 @@
 //! code, 383 B with the early merge): `BranchFolder` runs ahead of placement,
 //! where the arms' select `mov`s, behind edge blocks, are merged first.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -11,9 +13,7 @@ use std::process::Command;
 
 #[test]
 fn test_m32_o2_the_shift_arms_are_laid_out_after_the_pins_merge() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("shift-arms-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("shift-arms");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/run/c/u64_shift_select_arms.c");
     let object = dir.join("c.o");
     let run = tools::cc("x86_32-linux")

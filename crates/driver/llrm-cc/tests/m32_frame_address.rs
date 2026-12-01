@@ -3,22 +3,20 @@
 //! assemble.rs:401), 2026-11-09. Until the intrinsic is lowered it is refused
 //! by name, never a panic or a call to a symbol.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
 
 use std::path::Path;
 
 #[test]
 fn test_frame_address_is_lowered_or_refused_by_name_never_a_panic() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m32frameaddr-{}", std::process::id()));
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = scratch::dir("m32frameaddr");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let done = tools::cc("x86_32-linux")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args(["-O1", "-w", "-S", "-march=i486", "-mabi=sysv", "-o"])
         .arg(dir.join("d.s"))
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/m32_frame_address.c"))

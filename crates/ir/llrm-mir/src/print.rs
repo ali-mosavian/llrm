@@ -9,6 +9,7 @@ use std::fmt::Write;
 pub(crate) const SCOPE_DECL_KIND: &str = "noalias.scope.decl";
 pub(crate) const SCOPE_DECL_NAME: &str = "llvm.experimental.noalias.scope.decl";
 
+use crate::apfloat::ApFloat;
 use crate::context::{Constant, ConstantExpr, ConstantId, ConstantKind, Context, GlobalId, signed};
 use crate::hash::HashMap;
 use crate::lexer::is_name;
@@ -387,7 +388,8 @@ fn float(
     bits: u64,
 ) -> String {
     let value = match kind {
-        FloatKind::Double | FloatKind::X86Fp80 => f64::from_bits(bits),
+        FloatKind::Double => f64::from_bits(bits),
+        FloatKind::X86Fp80 => unreachable!("an x86_fp80 constant is printed as 0xK"),
         FloatKind::Float => f64::from(f32::from_bits(bits as u32)),
         FloatKind::F128 => unreachable!("an fp128 constant is Float128, printed in hex"),
     };
@@ -401,6 +403,42 @@ fn float(
         }
     }
     format!("0x{:016X}", value.to_bits())
+}
+
+/// An x86_fp80 as the pin's `writeAPFloatInternal` (AsmWriter.cpp) spells it:
+/// `%e` with 6 digits when that text reads back as the same x86_fp80 (not as
+/// the same double: 0.1 is two values), else the 80 bits, here as `0xK` (the
+/// pin writes `f0x`; its reader takes both, not the double's hex). The text
+/// is read as `digits * 10^e` with both exact in 64 bits, one rounding, like
+/// `APFloat::convertFromString`; beyond 10^27 it is hex. The digits come from
+/// the nearest double: a miss only costs the decimal form, never a wrong
+/// value.
+fn x86_fp80(widened: &ApFloat) -> String {
+    let hex = || format!("0xK{:020X}", widened.to_bits());
+    let value = f64::from_bits(crate::fp80::to_double_bits(widened.to_bits()));
+    if !value.is_finite() {
+        return hex();
+    }
+    let text = format!("{value:.6e}");
+    let (mantissa, exponent) = text.split_once('e').expect("exponent form");
+    let negative = mantissa.starts_with('-');
+    let digits: u64 = mantissa.chars().filter(char::is_ascii_digit).collect::<String>().parse().expect("digits");
+    let power: i32 = exponent.parse::<i32>().expect("an exponent") - 6;
+    let ten = crate::fp80::from_integer(10, false);
+    let scale = (0..power.unsigned_abs()).fold(crate::fp80::from_integer(1, false), |one, _| one.times(&ten));
+    let mut read = match power {
+        -27..=-1 => crate::fp80::from_integer(digits, negative).divided_by(&scale),
+        0..=27 => crate::fp80::from_integer(digits, negative).times(&scale),
+        _ => return hex(),
+    };
+    if negative && read.is_zero() {
+        read.change_sign();
+    }
+    if read.bitwise_is_equal(widened) {
+        format!("{}e{}{:02}", mantissa, if power + 6 < 0 { '-' } else { '+' }, (power + 6).abs())
+    } else {
+        hex()
+    }
 }
 
 fn attributes(
@@ -1052,11 +1090,14 @@ impl Printer<'_> {
                 Some(width) => signed(*bits, width).to_string(),
                 None => unreachable!("an integer constant has an integer type"),
             },
+            ConstantKind::Float(_) if matches!(self.types().get(*ty), Type::Float(FloatKind::X86Fp80)) => {
+                x86_fp80(&crate::fp80::value(kind).expect("a double widens to x86_fp80"))
+            }
             ConstantKind::Float(bits) => match self.types().get(*ty) {
                 Type::Float(kind) => float(*kind, *bits),
                 _ => unreachable!("a floating constant has a floating type"),
             },
-            ConstantKind::Float80(bits) => format!("0xK{bits:020X}"),
+            ConstantKind::Float80(_) => x86_fp80(&crate::fp80::value(kind).expect("a Float80 is an x86_fp80")),
             ConstantKind::Float128(bits) => format!("0xL{:016X}{:016X}", *bits as u64, (*bits >> 64) as u64),
             ConstantKind::Null => "null".to_owned(),
             ConstantKind::Poison => "poison".to_owned(),

@@ -5,6 +5,8 @@
 //! "`cmpxchg monotonic`") and QuickrBasic's `pmou.c` did not compile on either.
 //! Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -15,9 +17,7 @@ fn listing(
     level: &str,
 ) -> String {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86-rmw-{target}-{level}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("x86-rmw-{target}-{level}"));
     let asm = dir.join("a.s");
     let run = tools::cc(target)
         .env("LLRM_LLC", llc)
@@ -84,9 +84,7 @@ fn x86_add_sub_or_and_cmpxchg_are_the_locked_instructions() {
 #[test]
 fn a_64_bit_exchange_encodes_to_an_object() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86-xchg64-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("x86-xchg64");
     for level in ["-O1", "-Os"] {
         let run = tools::cc("x86_64-linux")
             .env("LLRM_LLC", &llc)

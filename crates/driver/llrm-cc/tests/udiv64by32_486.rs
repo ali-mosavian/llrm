@@ -3,10 +3,11 @@
 //! `unsigned long long` result. Needs the Open Watcom tree (tools/ow-fetch.sh)
 //! and the m16 clang (`LLRM_CLANG_M16`).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-use std::path::Path;
 use std::process::Command;
 
 const SOURCE: &str = "unsigned long long udiv64by32(unsigned hi, unsigned lo, unsigned d) __asm__(\"llrm.x86.udiv64by32\") __attribute__((const));\nunsigned g(unsigned hi, unsigned lo, unsigned d, unsigned *r)\n{\n    unsigned long long x = udiv64by32(hi, lo, d);\n    *r = (unsigned)(x >> 32);\n    return (unsigned)x;\n}\n";
@@ -17,9 +18,7 @@ fn the_builtin_is_one_div_and_no_call() {
         return;
     }
     let Some(m16) = tools::require("LLRM_CLANG_M16") else { return };
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("udiv64-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("udiv64");
     std::fs::write(dir.join("d.c"), SOURCE).unwrap();
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CLANG_M16", &m16)

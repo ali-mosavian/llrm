@@ -3,10 +3,10 @@
 //! 24,667): the pattern fill formed was expanded to that loop before isel. m32
 //! now lets isel make it `rep stosw`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-use std::path::Path;
 
 const SOURCE: &str = "short t[64][64];
 void f(void)
@@ -22,9 +22,7 @@ fn a_word_fill_nest_at_m32_speed_is_rep_stosw() {
     if !tools::needs("x86_32-dos") {
         return;
     }
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("wordfill-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("wordfill");
     std::fs::write(dir.join("w.c"), SOURCE).unwrap();
     let run = tools::cc("x86_32-dos")
         // -fhosted: the default -ffreestanding turns the loop idioms off.

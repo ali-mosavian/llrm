@@ -5,6 +5,8 @@
 
 #[path = "common/code_bytes.rs"]
 mod code_bytes;
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -13,9 +15,7 @@ use std::path::Path;
 #[test]
 fn a_one_slot_frame_at_os_is_released_as_the_pin_does() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86-slot-release-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("slot-release");
     let object = dir.join("a.o");
     let run = tools::cc("x86_32-linux")
         .env("LLRM_LLC", llc)
