@@ -475,7 +475,7 @@ pub struct Tuning {
     /// scheduler, as the x86 numbers were tuned (A/B 2026-11-07: x86_32 O1
     /// 14 cells +704 B worse).
     pub carry_slot_indexes: bool,
-    /// DEVIATE RA-CLK (x86 m16; owner x86-m16, exit 2026-11-29): the spill
+    /// DEVIATE RA-CLK (x86 m16; owner x86-m16, exit 2026-12-31): the spill
     /// weight of a value that is an address component (the base, index or
     /// selector of a memory operand) is this many thousandths of a reference
     /// alike; 1000: the pin's `getSpillWeight`, which weighs every reference
@@ -500,7 +500,10 @@ pub struct Tuning {
     /// clk against 284/23679 at 1000 is this weight's price, not a defect.
     /// The heavier address component evicts v91 from ECX, adding 3 stack
     /// moves (+5 B at -Os, -6 B at -O1); dists cc 381b0a8398f2, llc
-    /// 16601539e87f.
+    /// 16601539e87f. Re-measured 2026-12-01 against 1000: -Os +728 B over 43
+    /// of 230 programs; C and Nib bench -O2 +184 B, -O3 +201 B over 25 of 110
+    /// cells, clocks geomean 0.09% better; worst cell stft_fixed C -O2, +2.5%
+    /// clk, +10 B.
     pub address_reference_milliweight: u32,
     /// DEVIATE RU-REC (owner x86-m64, exit 2026-11-24): a loop whose
     /// loop-carried latency exceeds its issue-bound time is not unrolled at
@@ -536,13 +539,16 @@ pub struct Tuning {
     /// saves (`arms - 1` per column) outnumber the moves of its phis (one per
     /// arm each). 0: any sink (the pin).
     pub sink_common_phi_cost: usize,
-    /// DEVIATE SPILL-FOLD (owner x86-m16, exit 2026-11-29): the clocks a
+    /// DEVIATE SPILL-FOLD (owner x86-m16, exit 2026-12-31): the clocks a
     /// spilled value costs where its references fold into memory operands,
     /// which `tryRegionSplit` weighs against the split's copies. The pin
     /// splits any range with a compact region and never prices the spill,
     /// which charges a reload and a store per reference (`calcSpillCost`)
     /// even where `foldMemoryOperand` makes them memory operands. none: the
-    /// pin's.
+    /// pin's. Re-measured 2026-12-01 against none: not reached at -O1 or size
+    /// (bytes strict); C and Nib bench -O2 28 of 110 cells, +62 B, clocks
+    /// geomean 0.20% better (-O3: 27 cells, +59 B); best grep C -12.4% clk,
+    /// -11 B; worst frames C +4.2% clk, +7 B (row M16-SPILL-FOLD-1).
     pub spill_fold: Option<SpillFoldClocks>,
     /// `-unswitch-threshold` of the non-trivial loop unswitch (-O3): the cost
     /// (loop size times copies) a candidate must stay under; none: 50.
