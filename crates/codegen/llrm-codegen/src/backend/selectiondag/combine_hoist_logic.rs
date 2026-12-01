@@ -5,9 +5,7 @@
 //! Ported: the extension hands (`zext`, `sext`, `anyext`, `sext_inreg`),
 //! `trunc`, the shifts and `and` by a shared amount, `bswap`, the funnel shifts
 //! and an integer `bitcast`. Not ported: the vector hands (`scalar_to_vector`,
-//! `vector_shuffle`, `*_extend_vector_inreg`). DEVIATE HLO1 (owner m64-b, exit
-//! 2026-11-27): `anyext` is not hoisted after type legalization, where the pin
-//! asks `isTypeDesirableForOp`.
+//! `vector_shuffle`, `*_extend_vector_inreg`).
 //!
 //! # See also
 //! LLVM's `DAGCombiner::hoistLogicOpWithSameOpcodeHands`
@@ -55,7 +53,14 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
             if (vt.is_vector() || self.legal_operations()) && !self.logic_legal_or_custom(logic, x_vt) {
                 return None;
             }
-            if hand == ISD::AnyExtend && self.level >= CombineLevel::AfterLegalizeTypes {
+            // Against `PromoteIntBinOp` looping: after type legalization an
+            // `anyext` is hoisted only into a type the target wants the logic
+            // in.
+            let legal = self.tli.is_some_and(|tli| tli.types.is_type_legal(x_vt));
+            if hand == ISD::AnyExtend
+                && self.level >= CombineLevel::AfterLegalizeTypes
+                && !self.hooks.is_type_desirable_for_op(logic, x_vt, legal)
+            {
                 return None;
             }
             let disjoint = self.dag.node(node).flags.has(SDNodeFlags::DISJOINT) && is_ext;

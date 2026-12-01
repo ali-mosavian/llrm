@@ -42,6 +42,13 @@ pub struct Aarch64Lowering {
 }
 
 impl CombineHooks for Aarch64Lowering {
+    /// DEVIATE VEC4 (see `vector::lower_vector_shift`): a shift by a vector
+    /// that is no splat is refused here, so a multiply by powers of two lane
+    /// by lane stays a multiply.
+    fn lowers_vector_shift_by_vector(&self) -> bool {
+        false
+    }
+
     /// `AArch64TargetLowering::isLegalICmpImmediate`: compares are `subs`, so
     /// the add/sub immediate (12 bits, optionally shifted left 12), either
     /// sign:

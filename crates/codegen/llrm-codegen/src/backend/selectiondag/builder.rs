@@ -282,6 +282,9 @@ pub struct LoweringNodes {
     pub far_call: Option<ISD>,
     /// A boolean from a condition of the flags (`0` or `1`).
     pub flag_boolean: Option<ISD>,
+    /// The vector shifts by an immediate (`X86ISD::VSHLI`, `VSRLI`, `VSRAI`),
+    /// whose known bits are the shifted operand's.
+    pub vector_shifts_by_immediate: Option<[ISD; 3]>,
     /// An inline assembly block, and inline code naming frame places.
     pub asm: Option<ISD>,
     pub code: Option<ISD>,

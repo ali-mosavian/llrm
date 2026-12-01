@@ -101,8 +101,8 @@ def test_arm64_columns_use_the_arm64_compilers_flags_and_link_static(tmp_path):
 
 
 def test_the_guest_instruction_count_is_one_per_translation_block(tmp_path):
-    """count() reads qemu's one-instruction-per-block `Trace 0:` lines, skipping the program's own output: a stub qemu prints 3 of them and noise."""
-    (tmp_path / "qemu-aarch64").write_text('#!/bin/sh\nprintf "Trace 0: a\\nhello\\nTrace 0: b\\nTrace 0: c\\n"\n')
+    """count() reads qemu's one-instruction-per-block `Trace 0:` lines from its log (stderr), not the program's output: a stub qemu logs 3."""
+    (tmp_path / "qemu-aarch64").write_text('#!/bin/sh\nprintf "Trace 0: a\\nTrace 0: b\\nTrace 0: c\\n" >&2; echo "Trace 0: output"\n')
     (tmp_path / "qemu-aarch64").chmod(0o755)
     env = dict(os.environ, PATH=f"{tmp_path}:" + os.environ["PATH"])
     out = subprocess.run(["python3", os.path.join(HERE, "qbclock.py"), "count", "exe", "prog.bas"], env=env, capture_output=True, text=True)
@@ -257,8 +257,9 @@ def test_a_relative_prefix_is_timed_by_its_absolute_paths(tmp_path, monkeypatch)
     bench = tmp_path / "m64-Os-gcc" / "tools" / "bench"
     bench.mkdir(parents=True)
     (bench / "a.bas").write_text("")
-    for variant in ("ours", "clang"):
-        (tmp_path / f"m64-Os-{variant}").mkdir()
+    for variant in ("ours", "gcc", "clang"):
+        (tmp_path / f"m64-Os-{variant}/build/hostperf").mkdir(parents=True)
+        (tmp_path / f"m64-Os-{variant}/build/hostperf/basic").write_text(variant)
     seen = []
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(qbclock, "measure", lambda exes, prog, cwd: seen.append((exes, prog)) or {v: ([1.0] * 20, [1.0] * 20) for v in exes})
@@ -276,13 +277,39 @@ def test_the_instructions_bench_reports_ours_against_the_best_column_without_a_q
     bench.mkdir(parents=True)
     for name in ("a.bas", "b.bas"):
         (bench / name).write_text("")
-    for variant in ("ours", "clang"):
-        (tmp_path / f"m64-O2-{variant}").mkdir()
+    for variant in ("ours", "gcc", "clang"):
+        (tmp_path / f"m64-O2-{variant}/build/hostperf").mkdir(parents=True)
+        (tmp_path / f"m64-O2-{variant}/build/hostperf/basic").write_text(variant)
     counts = {("ours", "a.bas"): 90.0, ("gcc", "a.bas"): 100.0, ("clang", "a.bas"): 120.0, ("ours", "b.bas"): 110.0, ("gcc", "b.bas"): 200.0, ("clang", "b.bas"): 100.0}
-    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd: counts[(exe.split("m64-O2-")[1].split("/")[0], os.path.basename(prog))], raising=False)
+    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd: counts[(open(exe).read(), os.path.basename(prog))], raising=False)
     monkeypatch.setattr(qbclock, "quiet_core", lambda *a, **k: pytest.fail("the instructions bench asked for a quiet core"))
     monkeypatch.chdir(tmp_path)
     assert qbclock.bench(["--instructions", "m64-O2"]) == 0
     out = capsys.readouterr().out
     assert "a.bas: instructions ours/best(gcc) 0.9000" in out and "b.bas: instructions ours/best(clang) 1.1000" in out
     assert f"GEOMEAN ours/best instructions {(0.9 * 1.1) ** 0.5:.4f} over 2 programs; worse 1; worst b.bas 1.100" in out
+
+
+def test_the_instructions_bench_runs_every_column_from_one_directory_under_one_path_length(tmp_path, monkeypatch):
+    """Each column ran from its own `{prefix}-{ours,gcc,clang}` build path: argv[0] lengths differ, which moves a count."""
+    import qbclock
+
+    bench = tmp_path / "m64-O2-gcc" / "tools" / "bench"
+    bench.mkdir(parents=True)
+    (bench / "a.bas").write_text("")
+    for variant in ("ours", "gcc", "clang"):
+        (tmp_path / f"m64-O2-{variant}/build/hostperf").mkdir(parents=True)
+        (tmp_path / f"m64-O2-{variant}/build/hostperf/basic").write_text(variant)
+    seen = []
+    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd: seen.append(exe) or 1.0)
+    monkeypatch.chdir(tmp_path)
+    qbclock.bench(["--instructions", "m64-O2"])
+    assert len({os.path.dirname(one) for one in seen}) == 1 and len({len(one) for one in seen}) == 1
+
+
+def test_an_ab_line_states_its_noise_and_conditions():
+    """A ratio inside the program's own A/A spread is a tie, and a line without its conditions is no judge."""
+    import qbclock
+
+    assert qbclock.ab_line(1000, 1001, 1002).startswith("1000 1001 1.00100 noise 0.00200 tie (one cwd,")
+    assert " tie" not in qbclock.ab_line(1000, 1010, 1002)

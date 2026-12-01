@@ -1396,7 +1396,9 @@ pub fn saved_first(procedure: Procedure) -> Procedure {
     // registers had a `push rax` slot, and a caller with one had `sub rsp, 16`
     // (the call alignment is `frame`'s, below), where the pin has neither.
     let gap = if procedure.reserve == 0 { 0 } else { (align - (above + pushed) % align) % align };
-    // DEVIATE FR1 (owner m64, exit 2026-11-14): the pin pads the total to the
+    // DEVIATE FR1 (owner x86-m64, exit 2026-12-31 or when the pin's is no
+    // larger on QB m64 Os whole bytes; measured 2026-12-01 at 8839355d1e, the
+    // pin's minus ours: QB m64 Os whole +319 B): the pin pads the total to the
     // stack alignment below the locals (`calculateFrameObjectOffsets`, the
     // final `alignTo(Offset, StackAlign)`), so its lowest local sits at
     // `[rsp+pad]`, a disp8 more than ours. Where the frame register is

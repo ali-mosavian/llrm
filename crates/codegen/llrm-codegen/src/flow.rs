@@ -234,6 +234,7 @@ pub fn machine_with<'a>(
             segments: segments.clone(),
             size: target.size || target.min_size,
             constrain: None,
+            splits_edges: true,
         }),
         // After the loop-invariant values are in the preheader: streams that
         // share one index share one pointer (DEVIATE LSR2).

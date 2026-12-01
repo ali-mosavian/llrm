@@ -12,7 +12,7 @@ import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from runsweep import GUEST_ENV  # noqa: E402
+from execcount import GUEST_ENV, trace_command  # noqa: E402
 
 
 
@@ -22,7 +22,7 @@ class Refused(Exception):
 
 def profile(exe, args, launcher="qemu-aarch64", timeout=3000):
     """Counts the trace as it streams: a long run's trace is far larger than memory."""
-    cmd = [launcher, "-one-insn-per-tb", "-d", "exec,nochain", "-D", "/dev/stderr", exe, *args]
+    cmd = trace_command((launcher,), exe, args)
     try:
         run = subprocess.Popen(cmd, env=GUEST_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     except FileNotFoundError as e:
