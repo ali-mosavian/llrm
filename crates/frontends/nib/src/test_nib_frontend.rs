@@ -1173,9 +1173,9 @@ fn test_unroll_is_priced_against_the_loop_as_optimized() {
     let assembly = listing_on(&parsed(&source), "main", &level("Os"), "486");
     let body = &assembly[assembly.find("_value proc").unwrap()..assembly.find("_value endp").unwrap()];
 
-    // `a` and `b` are 256-byte zero fills, one string fill each: unrolled, `b`'s
-    // would be eight dword stores. (The pass that merged the two into one
-    // 512-byte fill, `zeromerge`, is gone: the pin has none.)
+    // `a` and `b` are 256-byte zero fills, one string fill each: unrolled,
+    // `b`'s would be eight dword stores. (The pass that merged the two into
+    // one 512-byte fill, `zeromerge`, is gone: the pin has none.)
     let fills = Regex::new(r"rep stos[bwd]\n").unwrap().find_iter(body).count();
     let stores = Regex::new(r"mov dword ptr \[[^\]]*\], 0\n").unwrap().find_iter(body).count();
     assert_eq!((fills, stores), (2, 0), "{body}");
