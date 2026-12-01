@@ -3020,7 +3020,7 @@ fn combine_masked_xor_difference(
 /// `(a >= b) + 1`: a `setge` and an `inc`, not a load of the constant and a
 /// `sub`).
 ///
-/// DEVIATE SW1 (owner w9, recheck 2026-11-20 against gcc and clang): at `i8`
+/// DEVIATE SW1 (owner x86, recheck 2026-11-20 against gcc and clang): at `i8`
 /// the setcc is the operand itself, with no `zext` for the pin's match to see
 /// (`c ? 5 : 6` is `setl cl; mov al, 6; sub al, cl`). The inverted form is
 /// `setge al; add al, 5`: m64 -Os select_of_constants 12987 B with the old

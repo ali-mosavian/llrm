@@ -140,7 +140,7 @@ pub struct Target {
     /// nbody_fixed +0.5%; matmul -38%, crc -27%), +4396 B.
     #[serde(default)]
     pub unroll_at_o1: bool,
-    /// DEVIATE DIRECT-EXTERN-PIE (owner w11, review 2027-01-31): clang's
+    /// DEVIATE DIRECT-EXTERN-PIE (owner anyisa, review 2027-01-31): clang's
     /// `-fdirect-access-external-data` is the default under `-fPIE` (an
     /// executable), never `-fPIC`. The pin's clang reads an external variable
     /// through the GOT; gcc and the linker's copy relocation read it with one

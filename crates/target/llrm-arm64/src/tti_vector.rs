@@ -596,7 +596,7 @@ pub(crate) fn reduction_cost(
 /// move; an insert of a one-use load is a `ld1` lane, free where the cpu has a
 /// fast one (`fast_ld1_single`).
 ///
-/// DEVIATE VI1 (owner w12, exit 2026-11-30): an extract that fuses with a
+/// DEVIATE VI1 (owner arm64, exit 2026-11-30): an extract that fuses with a
 /// scalar `fmul` (`ExtractCanFuseWithFmul`, L4772) is priced as any other
 /// extract, since the hook is not given its users. Types the port does not
 /// price (`vector_pieces`) are `None`.
@@ -767,7 +767,7 @@ pub(crate) fn shuffle_cost(
 /// ([L537](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64TargetTransformInfo.h#L537)):
 /// a chain of 4 or more `i8` stores in a power-of-two count is cut to 4;
 /// else `BasicTTIImpl::getStoreMinimumVF` halves the VF while a store of half
-/// the lanes is a legal one (at most one register). DEVIATE VI2 (owner w12,
+/// the lanes is a legal one (at most one register). DEVIATE VI2 (owner arm64,
 /// exit 2026-11-30): the pin's truncating-store test for an illegal half is
 /// not made (no vector truncating store is priced).
 pub(crate) fn store_minimum_vf(

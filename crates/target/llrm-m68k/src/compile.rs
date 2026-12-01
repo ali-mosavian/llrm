@@ -798,7 +798,7 @@ fn licm_trial_wanted(
 
 /// Whether the shared `MachineLICM` runs on a function.
 ///
-/// DEVIATE M68K-LICM-SPEED (owner w9-tests, exit 2026-11-26): the pin runs it
+/// DEVIATE M68K-LICM-SPEED (owner m68k, exit 2026-11-26): the pin runs it
 /// at every level but -O0. -O2/-O3 run it; -O1 and -Os run it in a trial build
 /// (`licm_trial`) kept only where it pays: a hoisted address holds a register
 /// for the loop and the private passes lose bytes to the spills (-Os +1.5 KB

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/combiner.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/combiner.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:ea31273e215863bc13f9d20816751dc94ac4dd8b66009f509309d6db74d3cc2c -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:719409b14650dd2ba8ca0ead57b6b9a731f7bb509ca505c315be3ec33ea1ec0b -->
 
 # combiner
 
@@ -61,7 +61,7 @@ modules at m64 -Os, +0.80% on comp.c (bar +1.0%,
 gate, or the aggregate cost passes +1.0%. The pin's allocator order (row
 COMBINER-MC-OS-RA) would replace it.
 
-DEVIATE MC1 (owner w3, exit 2026-12-12): the trace is the
+DEVIATE MC1 (owner anyisa, exit 2026-12-12): the trace is the
 block alone. `MachineTraceMetrics`
 ([updatePhysDepsDownwards](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineTraceMetrics.cpp#L745))
 also follows predecessors and every physical register; here only the stack
