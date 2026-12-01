@@ -143,6 +143,12 @@ pub trait CoalescerEnv {
         false
     }
 
+    /// DEVIATE C16: whether a split edge is taken before the other blocks
+    /// (the pin only under `-join-splitedges`).
+    fn joins_split_edges_first(&self) -> bool {
+        true
+    }
+
     /// `MRI->setRegClass(CP.getDstReg(), CP.getNewRC())`: `src` was merged into
     /// `dst`, which may now take only the registers both could.
     fn narrow(

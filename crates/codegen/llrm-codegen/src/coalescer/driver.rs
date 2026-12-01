@@ -415,7 +415,7 @@ pub fn run(
         .map(|block| MbbPriority {
             block,
             depth: depth[block],
-            is_split: is_split_edge(lis, block, pick_of(env)),
+            is_split: env.joins_split_edges_first() && is_split_edge(lis, block, pick_of(env)),
             connectivity: lis.cfg.preds[block].len() + lis.cfg.succs[block].len(),
             carried: 0,
         })
