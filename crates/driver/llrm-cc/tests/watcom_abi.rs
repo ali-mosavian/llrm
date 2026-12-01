@@ -4,31 +4,21 @@
 //! a libc that reads 8). Needs the fork's clang (`LLRM_CLANG_M16`) and the Open
 //! Watcom headers (`{ow}`, tools/ow-fetch.sh).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::Path;
 
 fn listing(
     name: &str,
     target: &str,
     source: &str,
 ) -> Result<String, String> {
-    let dir = std::env::temp_dir().join(format!("llrm-cc-watabi-{name}-{target}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("llrm-cc-watabi-{name}-{target}"));
     let (c, s) = (dir.join("a.c"), dir.join("a.s"));
     std::fs::write(&c, source).unwrap();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let run = tools::cc(target)
-        .env("LLRM_LLC", target_dir::llc(&root))
-        .args(["-O2", "-S", "-o"])
-        .arg(&s)
-        .arg(&c)
-        .output()
-        .unwrap();
+    let run =
+        tools::cc(target).env("LLRM_LLC", tools::llc()).args(["-O2", "-S", "-o"]).arg(&s).arg(&c).output().unwrap();
     let text = std::fs::read_to_string(&s).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&dir);
     if run.status.success() { Ok(text) } else { Err(String::from_utf8_lossy(&run.stderr).into_owned()) }

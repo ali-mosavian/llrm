@@ -3,25 +3,19 @@
 //! mode, `tree-vect-generic.cc`). Ours xor'ed one element a trip: x_bigadd -O3
 //! 336,072 clk against gcc's 286,005.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::Path;
 
 const SOURCE: &str = "unsigned short a[64], c[65];\n\
     void xr(long r) { long i; for (i = 0; i < 64; ++i) a[i] = (unsigned short)(c[i] ^ r); }\n";
 
 fn xr(level: &str) -> Vec<String> {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("word-vectors-{}-{level}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("word-vectors-{level}"));
     std::fs::write(dir.join("c.c"), SOURCE).unwrap();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let run = tools::cc("x86_32-linux")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args(["-m32", "-march=i486", level, "--isel=dag", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))
@@ -65,13 +59,10 @@ fn test_m32_os_a_xor_loop_over_shorts_stays_element_wise() {
 fn test_m32_a_reduction_loop_stays_scalar_and_compiles() {
     let source =
         "unsigned char xr(unsigned char n) { unsigned char t = 0, i; for (i = 0; i < n; ++i) t ^= 1; return t; }\n";
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("word-reduce-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("word-reduce");
     std::fs::write(dir.join("c.c"), source).unwrap();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let run = tools::cc("x86_32-linux")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args(["-m32", "-march=i486", "-O2", "--isel=dag", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))
@@ -87,13 +78,10 @@ fn test_m32_a_reduction_loop_stays_scalar_and_compiles() {
 #[test]
 fn test_m32_a_lane_read_of_an_already_lowered_splat_compiles() {
     let source = "unsigned char bench(unsigned char v) { unsigned char a[70]; int i; for (i = 0; i < 63; ++i) a[i] = v; return a[0]; }\n";
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("word-splat-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("word-splat");
     std::fs::write(dir.join("c.c"), source).unwrap();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let run = tools::cc("x86_32-linux")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args(["-m32", "-march=i486", "-O2", "-fno-builtin", "--isel=dag", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))

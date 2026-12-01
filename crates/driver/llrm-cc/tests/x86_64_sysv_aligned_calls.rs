@@ -6,6 +6,8 @@
 //! that pads least` made the frame's job, leaving that test failing
 //! on a tip that was correct. Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -37,9 +39,7 @@ fn call_depths(
 
 fn listing(level: &str) -> String {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("sysv64-aligned-{level}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("sysv64-aligned-{level}"));
     let asm = dir.join("a.s");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

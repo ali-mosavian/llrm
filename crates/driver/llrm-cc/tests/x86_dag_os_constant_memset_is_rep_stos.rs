@@ -3,16 +3,14 @@
 //! selector and gcc fill with `rep stos` (9-11 B). os_more -Os was 228 B
 //! against 214.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-use std::path::Path;
-
 #[test]
 fn test_m32_dag_os_a_constant_memset_past_the_store_limit_is_rep_stos() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("os-memset-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("os-memset");
     std::fs::write(
         dir.join("c.c"),
         "extern unsigned char *more(int);\nvoid f(void) { unsigned char *p = more(64); __builtin_memset(p, 1, 64); }\n",

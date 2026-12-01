@@ -6,9 +6,6 @@
 #[path = "common/tools.rs"]
 mod tools;
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
 use std::path::Path;
 use std::process::Command;
 
@@ -22,13 +19,12 @@ fn sections(
     target: &str,
     flags: &[&str],
 ) -> Vec<(String, u64)> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let stem = format!("constdata-{target}-{}-{}", flags.join(""), std::process::id());
+    let stem = format!("constdata-{target}-{}", flags.join(""));
     let (source, object) = (tmp.join(format!("{stem}.c")), tmp.join(format!("{stem}.o")));
     std::fs::write(&source, SOURCE).unwrap();
     let made = tools::cc(target)
-        .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+        .env("LLRM_LLC", tools::llc())
         .args(["-O2", "-w", "-c", "-isystem", "/usr/include/x86_64-linux-gnu"])
         .args(flags)
         .arg(&source)

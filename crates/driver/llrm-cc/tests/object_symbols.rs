@@ -1,11 +1,10 @@
 //! What a C unit says of its symbols reaches the object file: an alias is a
 //! symbol at its target's address, `visibility("hidden")` is `STV_HIDDEN`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
 
 use std::path::Path;
 
@@ -35,9 +34,9 @@ fn symbols(bytes: &[u8]) -> Vec<(String, u64, u8)> {
 #[test]
 fn an_alias_is_a_symbol_at_its_targets_address_and_hidden_is_hidden() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let out = std::env::temp_dir().join(format!("object_symbols_{}.o", std::process::id()));
+    let out = scratch::dir("object_symbols").join("out.o");
     let made = tools::cc("x86_64-linux")
-        .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+        .env("LLRM_LLC", tools::llc())
         .args(["-c", "-m64", "-O2", "-fobject-format=elf"])
         .arg(root.join("tests/cc/object_symbols/alias.c"))
         .arg("-o")

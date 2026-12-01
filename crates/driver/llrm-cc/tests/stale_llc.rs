@@ -4,6 +4,8 @@
 //! `target/debug/llrm-llc` that `cargo test -p llrm-cc` does not rebuild. They
 //! now stop with an environment fault naming both commits.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/stamp.rs"]
 mod stamp;
 #[path = "common/target_dir.rs"]
@@ -36,7 +38,7 @@ fn backends(
     sha: &str,
     names: &[&str],
 ) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("stale_llc_{tag}_{}", std::process::id()));
+    let dir = scratch::dir(&format!("stale_llc_{tag}"));
     fs::create_dir_all(&dir).unwrap();
     for name in names {
         let path = dir.join(name);

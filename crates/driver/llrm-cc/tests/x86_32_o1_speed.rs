@@ -3,10 +3,10 @@
 //! against gcc -O1's 60,034 on a 1,500-trip run. Needs the Open Watcom tree
 //! (tools/ow-fetch.sh) and `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-use std::path::Path;
 
 const PRIMES: &str = "long f(int n)\n{\n    int i, d, count = 0;\n    for (i = 2; i < n; ++i) { for (d = 2; d * d <= i; ++d) if (i % d == 0) break; if (d * d > i) ++count; }\n    return count;\n}\n";
 const FIR: &str = "static short x[512], coef[16];\nlong f(long n)\n{\n    long i, k, sum = 0; unsigned long s = 17;\n    for (i = 0; i < 16; ++i) coef[i] = (short)(i * 100 - 700);\n    for (i = 0; i < n + 16; ++i) { s = s * 1103515245ul + 12345ul; x[i] = (short)((s >> 16) & 0xFFF); }\n    for (i = 0; i < n; ++i) { long acc = 0; for (k = 0; k < 16; ++k) acc += (long)x[i + k] * coef[k]; sum += acc >> 8; }\n    return sum;\n}\n";
@@ -18,14 +18,7 @@ fn compile(
     extra: &[&str],
 ) -> String {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "o1-speed-{}-{}-{}",
-        std::process::id(),
-        extra.len(),
-        source.len()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("o1-speed-{}-{}", extra.len(), source.len()));
     std::fs::write(dir.join("d.c"), source).unwrap();
     let run = tools::cc("x86_32-wat")
         .env("LLRM_LLC", llc)

@@ -1,11 +1,10 @@
 //! Each target's `tests/cc/abi/<name>.c` compiles: its `_Static_assert`s state
 //! the sizes and layouts clang is told. A row whose tools are missing fails.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
 
 use std::path::Path;
 
@@ -15,7 +14,7 @@ fn compile(
 ) -> Result<(), String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let out = tools::cc(target)
-        .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+        .env("LLRM_LLC", tools::llc())
         .arg("-fsyntax-only")
         .arg(root.join("tests/cc/abi").join(file))
         .output()
@@ -53,9 +52,9 @@ fn m16_objects_name_their_code_segment_after_the_source_and_export_globals() {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let listing_path = std::env::temp_dir().join(format!("llrm-cc-segments-{}.s", std::process::id()));
+    let listing_path = scratch::dir("llrm-cc-segments").join("out.s");
     let listing = tools::cc("x86_16-dos")
-        .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+        .env("LLRM_LLC", tools::llc())
         .args(["-S", "-O1", "-o"])
         .arg(&listing_path)
         .arg(root.join("tests/cc/segments/first.c"))

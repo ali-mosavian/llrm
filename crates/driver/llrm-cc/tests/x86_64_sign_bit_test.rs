@@ -3,6 +3,8 @@
 //! not `test; setns` and an add. The fold was not translated: signbit_idioms
 //! -O2 ran 1,013 instructions over gcc (+1.4%). Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -10,8 +12,7 @@ use std::path::Path;
 
 fn body(name: &str) -> String {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("sign-bit-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("sign-bit");
     let asm = dir.join("a.s");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

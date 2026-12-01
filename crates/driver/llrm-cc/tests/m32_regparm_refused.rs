@@ -4,19 +4,17 @@
 //! them in EAX, EDX and ECX, and the compile said nothing. Only the i386
 //! System V convention places them (`m32_regparm3.rs`).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-use std::path::Path;
 
 fn compile(
     name: &str,
     source: &str,
     flags: &[&str],
 ) -> std::process::Output {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("regparm-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("regparm-{name}"));
     std::fs::write(dir.join("c.c"), source).unwrap();
     tools::cc("x86_32-linux")
         .args(["-m32", "-mabi=watcom", "-march=i486", "-O2", "--isel=dag", "-w", "-S", "-o"])

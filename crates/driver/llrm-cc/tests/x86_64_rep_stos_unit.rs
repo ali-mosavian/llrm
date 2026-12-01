@@ -1,6 +1,8 @@
 //! x86-64 -Os: a constant fill is the `rep stos` unit with the fewest bytes
 //! (DEVIATE REP-STOS-UNIT). Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -8,9 +10,7 @@ use std::path::Path;
 
 fn assembly(source: &str) -> String {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("rep-stos-{}-{source}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("rep-stos-{source}"));
     let asm = dir.join("a.s");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
