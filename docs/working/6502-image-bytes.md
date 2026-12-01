@@ -1,5 +1,6 @@
 # 6502 bytes are linked image bytes, in every column
 
+> BSS link: `ours_cr.py` linked the runtime scratch cells (`__sa`, `__st`, `__sr`) in BSS until 2026-11-30; the product has them in zero page (row 6502-SCRATCH-ZP). Relative A/B, not re-run; absolute clocks and bytes here are not the product's.
 Read from `crates/target/llrm-6502/tests/bench.rs`, `bench/{llvmmos,sdcc}.rs` and `tools/6502/ours_cr.py`, 2026-11-12.
 
 Kernel table (`bench`): bytes = linked image with the kernel minus the image with `fn: rts`, plus 1. Library members the kernel calls are in. A cell prints `N B linked, M B body`; `rank.py` reads N.
