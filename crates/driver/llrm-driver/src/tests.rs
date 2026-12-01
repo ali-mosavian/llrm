@@ -7330,17 +7330,23 @@ fn constrained_unsigned_i64_conversions_select_as_the_pin_does_at_m64() {
 
 /// The listing of `@f` in `text` (an m64 module) at `-O2`, backend only.
 fn m64_backend_listing(text: &str) -> String {
-    let module = format!("target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n{text}");
+    let module =
+        format!("target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n{text}");
     let (built, _) = compiled(&flags(&["-m64", "-O2", "--no-midend"]), &module, "f").unwrap();
     llrm_codegen::backend::masm::text(&built).unwrap()
 }
 
-fn mnemonics(listing: &str, name: &str) -> usize {
+fn mnemonics(
+    listing: &str,
+    name: &str,
+) -> usize {
     listing.lines().filter(|line| line.split_whitespace().next() == Some(name)).count()
 }
 
 fn times_constant(constant: &str) -> String {
-    format!("define void @f(ptr %p) {{\n  %x = load <2 x i64>, ptr %p\n  %r = mul <2 x i64> %x, {constant}\n  store <2 x i64> %r, ptr %p\n  ret void\n}}\n")
+    format!(
+        "define void @f(ptr %p) {{\n  %x = load <2 x i64>, ptr %p\n  %r = mul <2 x i64> %x, {constant}\n  store <2 x i64> %r, ptr %p\n  ret void\n}}\n"
+    )
 }
 
 /// `x * <2, 1>` was two `pmuludq`, two shifts and an add; the pin's
@@ -7403,8 +7409,8 @@ fn a_wide_multiply_of_two_narrow_variables_stays_narrowed_at_m64() {
 }
 
 /// Lane 0 of a `v2i64` known to fit 32 bits is read by `movd r32` (the pin's
-/// `X86upperzero` pattern), one byte under `movq r64`; the predicate was
-/// never true (VEC-PRED1).
+/// `X86upperzero` pattern), one byte under `movq r64`; the predicate
+/// was never true before.
 #[test]
 fn a_v2i64_lane_that_fits_32_bits_is_read_by_movd_at_m64() {
     let module = "target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n\
