@@ -163,8 +163,10 @@ pub fn select_block(
     // narrowing of a loaded boolean (`lda g`), leaving `lda (zp),y`. Measured
     // 2026-12-01 (0d2de4a353, the pin's form vs this, tests/run/c, Os-O3):
     // 1 of 1,220 cells moves, memory_expansion +9 B, +13 cy (6502) and +7 B,
-    // +11 cy (65c02); test bool_global_load.rs. Exit: re-measure at every pin
-    // move; the pin's form when no 6502 cell is larger.
+    // +11 cy (65c02). Test: llrm-6502/tests/bool_global_load.rs,
+    // `a_boolean_global_is_loaded_from_its_address` (red without this call).
+    // Exit: re-measure at every pin move; the pin's form when no 6502 cell is
+    // larger.
     drop_assertions_read_as_bytes(dag);
     DagCombiner::new(dag, &mut MosLateCombines, CombineLevel::AfterLegalizeDag).with_tli(&tli).run();
     super::combine::reload_into_memory_operands(dag);
