@@ -3,11 +3,10 @@
 //! after it. The tip made one (`mov ecx, eax`): m16 IFOUT +3 B in every BASIC
 //! EXE when it became two.
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::Path;
-use std::process::Command;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 const SOURCE: &str = "extern volatile unsigned D;
 unsigned digits(unsigned long m, char *out)
@@ -25,17 +24,10 @@ unsigned digits(unsigned long m, char *out)
 ";
 
 fn listing() -> String {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("livefter-{}", std::process::id()));
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("livefter");
     std::fs::write(dir.join("d.c"), SOURCE).unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+    let result = tools::cc("x86_32-linux")
+        .env("LLRM_LLC", tools::llc())
         .args(["-Os", "-w", "-S", "-march=i486", "-mabi=sysv", "-o"])
         .arg(dir.join("d.s"))
         .arg(dir.join("d.c"))

@@ -6,28 +6,21 @@
 //! Needs the pinned clang (`LLRM_PIN_CLANG`) and the Open Watcom headers
 //! (tools/ow-fetch.sh).
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn a_size_added_to_in_a_later_register_is_an_lea_at_m16_os() {
-    if std::env::var_os("LLRM_PIN_CLANG").is_none() || !llrm_cc::ow_present() {
-        eprintln!("skipped: LLRM_PIN_CLANG is not set or the Open Watcom tree is missing (tools/ow-fetch.sh)");
+    if tools::require("LLRM_PIN_CLANG").is_none() || !tools::ow() {
         return;
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m16paramorder-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_16-wat")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+    let dir = scratch::dir("m16paramorder");
+    let run = tools::cc("x86_16-wat")
+        .env("LLRM_LLC", tools::llc())
         .args(["-Os", "-w", "-S", "-o"])
         .arg(dir.join("d.s"))
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/m16_param_copies_in_order.c"))

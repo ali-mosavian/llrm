@@ -3,10 +3,10 @@
 //! frame four bytes larger than the tip's `enter 10, 0` and 2 B of code in
 //! every BASIC EXE that links it.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-use std::path::Path;
 
 const SOURCE: &str = "typedef unsigned short u16;
 typedef u16 __far *FarWords;
@@ -33,8 +33,7 @@ fn test_x86_16_os_far_move_keeps_its_ten_byte_frame() {
     if !tools::needs("x86_16-dos") {
         return;
     }
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("far-move-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("far-move");
     std::fs::write(dir.join("f.c"), SOURCE).unwrap();
     let run = tools::cc("x86_16-dos")
         .args(["-Os", "-w", "-S", "-o"])
