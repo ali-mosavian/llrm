@@ -9,6 +9,12 @@
 //! (`long_step_trial`), which it keeps: 16 more, 32 in all, and as many
 //! allocations again. Its dead carry saves (dropped before allocation) make a
 //! third pass, with them dropped after (`save_drop_trial`): 64 in all.
+//!
+//! #11058's copy order moved one emission of `bench_recmany` to a text the
+//! cache had not seen: 14 allocations of it, not 13, so 26 in all, not 25
+//! (`LLRM_6502_GREEDY_ONLY='?' cargo test -p llrm-6502 --test alloc_cache --
+//! --nocapture` names each; no other function moved). The property is that an
+//! emission allocates only when its text changed: 26 of 64.
 
 use llrm_6502::alloc::{allocations, emit_runs};
 use llrm_6502::driver::{Level, Request, assembly};
@@ -25,5 +31,6 @@ fn a_function_emitted_again_is_allocated_again_only_when_it_changed() {
     // doubled by the second compile (`long_step_trial`), whose selections are
     // new ones, and by the third (`save_drop_trial`), whose carry saves are not
     // the same text: 12 more
-    assert_eq!(made, 25, "allocations of them");
+    assert!(made < runs / 2, "{made} allocations for {runs} emissions: the cache is not reused");
+    assert_eq!(made, 26, "allocations of them");
 }
