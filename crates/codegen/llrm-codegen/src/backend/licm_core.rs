@@ -228,6 +228,10 @@ pub trait Policy<I: Inst> {
     }
 }
 
+/// The successor count from which `HoistOutOfLoop` walks no further
+/// ([MachineLICM.cpp#L860](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineLICM.cpp#L860)).
+const LARGE_SWITCH: usize = 25;
+
 /// `getOrCreatePreheader`
 /// ([MachineLICM.cpp#L1709](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineLICM.cpp#L1709)),
 /// which `HoistOutOfLoop` calls before it walks (L829): the edges
@@ -324,12 +328,27 @@ pub fn hoist<I: Inst, P: Policy<I>>(
             *nest.entry(*at).or_default() += 1;
         }
     }
+    // `HoistOutOfLoop` walks a top-level loop's dominator tree from its
+    // header and stops below a block of 25 or more successors ("Don't hoist
+    // things out of a large switch statement"): the blocks such a switch
+    // strictly dominates are not walked, nor the loops among them.
+    let switches: Vec<i64> = blocks
+        .iter()
+        .filter(|block| block.succ.iter().collect::<HashSet<_>>().len() >= LARGE_SWITCH)
+        .map(|block| block.at)
+        .collect();
+    let tops: Vec<_> =
+        found.iter().filter(|one| nest.get(&one.header) == Some(&1)).map(|one| one.body.to_set()).collect();
+    let walked = |at: i64| {
+        let Some(top) = tops.iter().find(|top| top.contains(&at)) else { return true };
+        !switches.iter().any(|&switch| switch != at && top.contains(&switch) && dominance.dominates(switch, at))
+    };
     let mut order: Vec<&loopy::Loop> = found.iter().collect();
     order.sort_by_key(|one| one.body.to_set().len());
     let mut changed = false;
     for lp in order {
         let inside = lp.body.to_set();
-        let mut members: Vec<usize> = inside.iter().map(|at| place[at]).collect();
+        let mut members: Vec<usize> = inside.iter().filter(|&&at| walked(at)).map(|at| place[at]).collect();
         members.sort_unstable();
         let outside_entries: Vec<i64> =
             entries.get(&lp.header).into_iter().flatten().copied().filter(|at| !inside.contains(at)).collect();
