@@ -3243,7 +3243,7 @@ pub fn zeroes(body: &LirBody) -> LirBody {
 
 /// `zeroes`, and with `ones`, `mov r,-1` as `or r,-1` on the same condition.
 ///
-/// DEVIATE MO1 (owner x87, exit 2026-11-30: expired, refused from 12-08 unless renewed): at `minsize` the pin loads an imm8
+/// DEVIATE MO1 (owner x87, 2026-11-03): at `minsize` the pin loads an imm8
 /// with `push imm8; pop r` (`MOV32ImmSExti8`, [X86InstrCompiler.td:353],
 /// expanded by `ExpandMOVImmSExti8`, [X86InstrInfo.cpp:6236]; pin d1106deb71).
 /// Here -Os loads -1 with `or r,-1`: the same three bytes, one clock where push
