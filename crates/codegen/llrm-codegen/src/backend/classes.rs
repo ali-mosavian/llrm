@@ -89,8 +89,8 @@ pub struct RegisterClasses {
     pub leaf_fold_at_size: bool,
     /// `Target::splits_params_for_shrink_wrap`.
     pub splits_params_for_shrink_wrap: bool,
-    /// `Target::joins_split_edges_first_at_size`.
-    pub joins_split_edges_first_at_size: bool,
+    /// `Target::joins_split_edges_first`.
+    pub joins_split_edges_first: bool,
     /// `Target::fixed_copies_at`.
     pub fixed_copies_at: llrm_target::FixedCopiesAt,
     /// `Target::copies_in_selection_order`.
@@ -206,7 +206,7 @@ impl RegisterClasses {
             pressure: arch.pressure(),
             leaf_fold_at_size: arch.leaf_fold_at_size(),
             splits_params_for_shrink_wrap: arch.splits_params_for_shrink_wrap(),
-            joins_split_edges_first_at_size: arch.joins_split_edges_first_at_size(),
+            joins_split_edges_first: arch.joins_split_edges_first(),
             fixed_copies_at: arch.fixed_copies_at(),
             copies_in_selection_order: arch.copies_in_selection_order(),
             cse_keeps_compare_with_live_minuend: arch.cse_keeps_compare_with_live_minuend(),

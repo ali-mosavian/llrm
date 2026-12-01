@@ -361,7 +361,7 @@ pub fn machine_with<'a>(
             size: target.size,
             moves: target.move_bytes,
             keeps_split_params: classes.splits_params_for_shrink_wrap,
-            joins_split_edges_first: classes.joins_split_edges_first_at_size || !target.size,
+            joins_split_edges_first: classes.joins_split_edges_first,
             ..Coalescer::new(None, segments, classes)
         }),
         // The same phase at each place `Target::fixed_copies_at` says

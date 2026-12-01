@@ -104,7 +104,7 @@ fn cost_model(prices: &llrm_target::CpuPrices) -> std::rc::Rc<dyn llrm_mir::targ
 }
 
 impl llrm_target::Target for M16 {
-    fn joins_split_edges_first_at_size(&self) -> bool {
+    fn joins_split_edges_first(&self) -> bool {
         false
     }
 
