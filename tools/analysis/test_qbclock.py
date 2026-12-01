@@ -406,3 +406,39 @@ def test_a_count_on_the_simulated_clock_says_so(tmp_path):
     a, b = execcount.staged([tmp_path / "sim", tmp_path / "real"], tmp_path / "s")
     with pytest.raises(execcount.Refused):
         execcount.same_setup(execcount.Run(a, (), tmp_path), execcount.Run(b, (), tmp_path))
+
+
+def test_a_stripped_build_still_reads_as_on_both_clocks(tmp_path):
+    """The clocks were found by symbol name (`simulated_clock`, a static): a stripped image read as on the real clock."""
+    import qbclock
+
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import execcount
+
+    if not shutil.which("cc") or not shutil.which("strip"):
+        pytest.skip("no cc or strip")
+    (tmp_path / "p.c").write_text("#include <stdbool.h>\n#include <time.h>\nvoid qbrt_realtime(bool yes) { (void)yes; }\nint main(void) { struct timespec t; return clock_gettime(CLOCK_MONOTONIC, &t); }\n")
+    simulated = execcount.object_once(["cc"], qbclock.SIMCLOCK_SRC, tmp_path / "qbsimclock.o")
+    fixed = execcount.detclock_link_args(execcount.detclock_object(["cc"], tmp_path / "detclock.o"))
+    subprocess.run(["cc", "p.c", str(simulated), *fixed, "-o", "both"], cwd=tmp_path, check=True)
+    subprocess.run(["strip", "both"], cwd=tmp_path, check=True)
+    said = execcount.conditions(tmp_path / "both")
+    assert "fixed clock (detclock)" in said and "QB simulated clock" in said, said
+
+
+def test_a_build_linked_with_the_first_shims_still_reads_as_on_both_clocks(tmp_path):
+    """The marker strings replaced #11152's marker symbols: builds linked under #11152 would read as on the real clock
+    and need a second relink."""
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import execcount
+
+    if not shutil.which("cc"):
+        pytest.skip("no cc")
+    (tmp_path / "old.c").write_text(
+        "const int llrm_detclock_step_ns = 1000000;\n"
+        "__attribute__((constructor, used)) static void simulated_clock(void) {}\n"
+        "int main(void) { return 0; }\n"
+    )
+    subprocess.run(["cc", "old.c", "-o", "old"], cwd=tmp_path, check=True)
+    said = execcount.conditions(tmp_path / "old")
+    assert "fixed clock (detclock)" in said and "QB simulated clock" in said, said
