@@ -246,8 +246,8 @@ pub fn lower_build_vector(
     // "If all else fails, just use a sequence of INSERT_VECTOR_ELT": lane 0 by
     // `SCALAR_TO_VECTOR`, the others inserted. DEVIATE VEC6 (owner
     // llrm-arm64-vec, exit 2026-11-24): the branches before it in the pin
-    // (`PreferDUPAndInsert`, a constant splat with other lanes inserted, two
-    // `DUP`s joined, `ReconstructShuffle`) are not translated.
+    // (`PreferDUPAndInsert`, two `DUP`s joined, `ReconstructShuffle`) are not
+    // translated.
     let index_ty = EVT::I64;
     let mut vec = dag.get_undef(vt);
     let mut at = 0;
@@ -266,8 +266,8 @@ pub fn lower_build_vector(
 
 /// `LowerBUILD_VECTOR`'s `MaybeLowHalfZeroHigh` block.
 ///
-/// DEVIATE VEC8 (owner arm64, exit 2026-11-24): a vector of two `f64` lanes is
-/// not made (the half is a `v1f64`, which is no type here); one of `i64` lanes
+/// DEVIATE VEC8-HALF arm64 2026-12-20 (closes when a `v1f64` type exists here): a
+/// vector of two `f64` lanes is not made (the half is a `v1f64`, which is no type here); one of `i64` lanes
 /// is the `FMOVDXr` the pin's pattern selects.
 fn low_half_zero_high(
     dag: &mut SelectionDAG,
@@ -325,7 +325,7 @@ fn unroll_vector_op(
 /// goes through the wider float otherwise; to a wider float the operand is
 /// extended first; one of the same size is as it is.
 ///
-/// DEVIATE VEC7 (owner llrm-arm64-vec, exit 2026-11-24): the `f16` target of
+/// DEVIATE VEC7 arm64 2026-12-20 (closes when these forms are translated): the `f16` target of
 /// a split conversion, a conversion of a one-lane vector and the SVE forms are
 /// not translated.
 pub fn lower_vector_int_to_fp(
@@ -881,7 +881,7 @@ fn reduction_node(
 /// the halves combined as one 64-bit value, whose own halves are then
 /// combined by shifts until one lane is left.
 ///
-/// DEVIATE VEC8 (owner llrm-arm64-vec, exit 2026-11-24): the pin splits a
+/// DEVIATE VEC8-REDUCE arm64 2026-12-20 (closes when a 64-bit vector type exists here): the pin splits a
 /// 128-bit vector into two 64-bit vectors (`and v0.8b`); there are none here,
 /// so the two `i64` lanes are taken and combined as scalars. The same
 /// instructions, in another order and register file.

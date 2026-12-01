@@ -597,7 +597,7 @@ pub(crate) fn reduction_cost(
 /// fast one (`fast_ld1_single`).
 ///
 /// DEVIATE VI1 (owner arm64, exit 2026-11-30): an extract that fuses with a
-/// scalar `fmul` (`ExtractCanFuseWithFmul`, L4772) is priced as any other
+/// scalar `fmul` (`ExtractCanFuseWithFmul`, L4738) is priced as any other
 /// extract, since the hook is not given its users. Types the port does not
 /// price (`vector_pieces`) are `None`.
 pub(crate) fn vector_instr_cost(

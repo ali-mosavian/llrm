@@ -421,7 +421,7 @@ fn vector_memory_op_cost(
     kind: CostKind,
 ) -> Option<Cost> {
     let (first, lane) = vector_pieces(ty)?;
-    // DEVIATE VT3 (owner arm64, exit 2026-11-24): a memory access under 64
+    // DEVIATE VT3-MEM arm64 2026-12-20 (closes when the selector has a class for them): a memory access under 64
     // bits (`<2 x i8>`, `<4 x i8>`, `<2 x i16>`) is not priced: the selector
     // has no register class for it, and SLP's `store <2 x i8>` was refused by
     // llc (jpeg -Os).
@@ -471,10 +471,11 @@ fn vector_memory_op_cost(
 
 /// `AArch64TTIImpl::getArithmeticInstrCost` for a fixed vector, throughput:
 /// `add`/`sub`/`mul` and the bitwise and shift operations of a legal type are
-/// one instruction per register (L4985-4990, then `BaseT`). DEVIATE VT3: a
-/// `mul` of `<2 x i64>` (14 in the pin: no `mul.2d`) and the integer divisions
-/// are not priced, so a loop that has one is not vectorized; `frem` of a vector
-/// (24 to 52 in the pin: libcalls) is not priced either.
+/// one instruction per register (L4985-4990, then `BaseT`). DEVIATE VT3-ARITH arm64
+/// 2026-12-20 (closes when these are priced): a `mul` of `<2 x i64>` (14 in
+/// the pin: no `mul.2d`) and the integer divisions are not priced, so a loop
+/// that has one is not vectorized; `frem` of a vector (24 to 52 in the pin:
+/// libcalls) is not priced either.
 pub(crate) fn vector_arithmetic_cost(
     op: ArithOp,
     ty: VectorTy,
