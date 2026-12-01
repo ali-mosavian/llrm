@@ -92,3 +92,37 @@ def test_an_entry_far_under_one_percent_of_the_run_reads_nonzero(tmp_path):
     counts = qbdrivers.reached(str(tmp_path / "x"), (), ("tiny", "hot"))
     assert counts["hot"] > 1000 * max(counts["tiny"], 1), counts
     assert counts["tiny"] > 0, counts
+
+
+NONPIC_PLT = """
+\t.text
+\t.globl copy
+copy:
+\tpushl %ebx
+\txorl %ebx, %ebx
+\tpushl 16(%esp)
+\tpushl 16(%esp)
+\tpushl 16(%esp)
+\tcall memcpy@PLT
+\taddl $12, %esp
+\tpopl %ebx
+\tret
+"""
+COPY_DRIVER = """
+#include <stdio.h>
+void *copy(void *, const void *, unsigned);
+int main(void) { char b[8] = {0}; copy(b, "hello", 6); puts(b); return 0; }
+"""
+
+
+@needs_tools
+def test_an_m32_non_pic_module_calling_through_the_plt_runs(tmp_path):
+    """QB's m32 objects are -fno-pic (qbclock links -no-pie): ours' synth.o calls memcpy@PLT with %ebx in use, and the PIE-linked driver SIGSEGVed."""
+    (tmp_path / "m.s").write_text(NONPIC_PLT)
+    (tmp_path / "d.c").write_text(COPY_DRIVER)
+    obj = str(tmp_path / "m.o")
+    subprocess.run(["gcc-15", "-m32", "-c", str(tmp_path / "m.s"), "-o", obj], check=True)
+    assert qbdrivers.machine(obj) == "Intel 80386"
+    exe = qbdrivers.link({"driver": str(tmp_path / "d.c")}, str(tmp_path), obj, str(tmp_path), "x")
+    ran = subprocess.run([exe], capture_output=True, text=True)
+    assert (ran.returncode, ran.stdout) == (0, "hello\n"), ran

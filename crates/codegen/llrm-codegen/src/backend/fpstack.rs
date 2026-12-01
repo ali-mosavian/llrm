@@ -52,13 +52,19 @@
 //! are split first, as `floatalloc` does (`_split_for_the_stack`): the values
 //! are popped on that edge only.
 //!
-//! DEVIATE 9 (owner x87, exit 2026-11-20): a memory-form operation (`fadd
-//! [m]`) whose other operand dies below the top is `fld [m]` and the popping
-//! operation (`faddp st(i)`) where the target prices `fxch` and the memory
-//! form above them, not `fxch` and `fadd [m]` (`unfold_memory_form`). The pin
-//! keeps the memory form and exchanges.
+//! DEVIATE X87-UNFOLD-MEM (was 9; owner x87, exit 2027-01-31, or when the
+//! pin's form is within 0.2% instructions on nbody_single m32 -O2): a
+//! memory-form operation (`fadd [m]`) whose other operand dies below the top
+//! is `fld [m]` and the popping operation (`faddp st(i)`) where the target
+//! prices `fxch` and the memory form above them, not `fxch` and `fadd [m]`
+//! (`unfold_memory_form`). The pin keeps the memory form and exchanges.
+//! Measured 2026-12-01, pin's form vs this (6e0e55560d): nbody_single m32
+//! -O1..-O3 +0.63% instructions (+5,998), fpbench +0.05%, bytes equal; -Os
+//! and QB m32/m16 bytes unchanged.
 //!
-//! DEVIATE 10 (owner x87, exit 2026-11-20): a memory-form operation (`fsub
+//! DEVIATE X87-UNFOLD-COPY (was 10; owner x87, exit 2027-01-31, or when the
+//! independent 486/P5 clock model lands and re-judges it): a memory-form
+//! operation (`fsub
 //! [m]`) whose other operand stays live is `fld [m]` and the register form
 //! reading that operand (`fsubr st, st(i)`) where the target prices the copy
 //! (`fld st(i)`) and the memory form above the load and the register form
@@ -66,6 +72,9 @@
 //! (`handleOneArgFPRW`'s `duplicateToTop` branch,
 //! <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86FloatingPoint.cpp#L1300-L1304>):
 //! on a 486 `fld st(i)` is 4 clocks and `fld m` 3 (nbody -O2 m16, 1,200 trips).
+//! A clock case: host instructions cannot see it. Measured 2026-12-01, pin's
+//! form vs this: instructions equal on every cell; x87rotate m32 -O2/-O3
+//! +16 B; QB m32 and m16 -Os bytes unchanged.
 //!
 //! DEVIATE 4: an unreachable block with live floating values has no predecessor
 //! to fix its entry; its live values are taken in ascending order (LLVM
@@ -206,11 +215,13 @@ struct Fps<'a> {
     next: Option<(usize, HashSet<u32>, Vec<u32>)>,
     /// Positions of stores already emitted with the one before them.
     swallowed: BTreeSet<usize>,
-    /// DEVIATE 9: per operation (add, mul, div), whether the target prices
-    /// `fxch` and the memory form above `fld` and the register form.
+    /// DEVIATE X87-UNFOLD-MEM: per operation (add, mul, div), whether the
+    /// target prices `fxch` and the memory form above `fld` and the
+    /// register form.
     unfold: [bool; 3],
-    /// DEVIATE 10: per operation, whether the target prices the copy (`fld
-    /// st(i)`) and the memory form above `fld` and the register form.
+    /// DEVIATE X87-UNFOLD-COPY: per operation, whether the target prices the
+    /// copy (`fld st(i)`) and the memory form above `fld` and the register
+    /// form.
     unfold_copy: [bool; 3],
     /// The order (`st(0)` first) the block's exit bundle is already fixed to.
     exit_order: Option<Vec<u32>>,
@@ -748,7 +759,7 @@ impl Fps<'_> {
         });
     }
 
-    /// DEVIATE 9 (exit 2026-11-20): `fadd [m]` reads and writes `st(0)`, so a
+    /// DEVIATE X87-UNFOLD-MEM: `fadd [m]` reads and writes `st(0)`, so a
     /// dying operand below the top costs an `fxch` to bring it up, and often a
     /// second to put the next value back (`t += (float)v` in a loop with two
     /// constants above `t`). Where the target prices that above `fld [m]` and
@@ -791,10 +802,10 @@ impl Fps<'_> {
         Ok(true)
     }
 
-    /// DEVIATE 10: the memory form on a copy of an operand that stays is `fld
-    /// [m]` and the register form reading the operand where it lies: `fsub
-    /// [m]` (operand - cell) is `fld [m]; fsubr st, st(i)`. True when it
-    /// emitted the instruction.
+    /// DEVIATE X87-UNFOLD-COPY: the memory form on a copy of an operand that
+    /// stays is `fld [m]` and the register form reading the operand where
+    /// it lies: `fsub [m]` (operand - cell) is `fld [m]; fsubr st, st(i)`.
+    /// True when it emitted the instruction.
     fn unfold_copy_form(
         &mut self,
         step: &Step,

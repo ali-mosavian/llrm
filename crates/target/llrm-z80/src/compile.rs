@@ -2158,7 +2158,7 @@ fn settle(
         frequencies = Some(moved);
     }
     // `MachineBlockPlacement` after the last branch fold, as the pin orders
-    // them. DEVIATE Z80-PLACE-OS (owner w8, exit 2026-11-28): not at -Os/-Oz,
+    // them. DEVIATE Z80-PLACE-OS (owner z80, exit 2026-11-28): not at -Os/-Oz,
     // where the whole-corpus A/B grew bytes (+124 B over 138 programs: a
     // rotated loop pushes a `jr` out of range and it becomes a `jp`).
     if !bytes_first {

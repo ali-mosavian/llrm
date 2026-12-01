@@ -49,30 +49,30 @@
 //! advances the accumulator of a multiply-add by 2). Every other instruction is
 //! one cycle.
 //!
-//! DEVIATE MC-N (owner w15, exit: the pass moves before phi elimination, on
+//! DEVIATE MC-N (owner arm64, exit: the pass moves before phi elimination, on
 //! SSA): the pin runs on SSA, so a product's operands cannot change between
 //! the `mul` and the `add`. The body here still has the several-definition
 //! registers phis become; a pattern is not made when either operand of the
 //! product, or the other operand of the sum, is defined between them.
 //!
-//! DEVIATE MC-A (owner w15, exit: the pass moves before phi elimination, on
+//! DEVIATE MC-A (owner arm64, exit: the pass moves before phi elimination, on
 //! SSA): `hasReassociableOperands` asks a unique definition for each operand;
 //! here a register with several is a phi's result and counts as made in the
 //! block. The instructions the pair becomes stand where the root does, so a
 //! pattern is not made when either operand of `prev` is defined between the
 //! two.
 //!
-//! DEVIATE MC-F (owner w15, exit: flags as a register of the trace): the trace
-//! does not follow `NZCV`, as the pin's `MachineTraceMetrics` does, so a value
-//! that waits for a compare (`csel`, `cset`) is as deep as one that does not;
-//! the tree can differ from the pin's where depths there differ.
+//! DEVIATE MC-F (owner arm64, exit: flags as a register of the trace): the
+//! trace does not follow `NZCV`, as the pin's `MachineTraceMetrics` does, so a
+//! value that waits for a compare (`csel`, `cset`) is as deep as one that does
+//! not; the tree can differ from the pin's where depths there differ.
 //!
-//! DEVIATE MC-R (owner w15, exit: `preservesResourceLen` over the A510 unit
+//! DEVIATE MC-R (owner arm64, exit: `preservesResourceLen` over the A510 unit
 //! tables): the resources test accepts every replacement; each fusion removes
 //! an instruction.
 //!
-//! DEVIATE MC-P (owner w15, review 2026-11-07): the flag-setting forms and the
-//! integer vector patterns of the `_indexed` kind are not made. The
+//! DEVIATE MC-P (owner arm64, review 2026-11-07): the flag-setting forms and
+//! the integer vector patterns of the `_indexed` kind are not made. The
 //! floating-point patterns need the `contract` flag on the `fadd`/`fsub`
 //! (`isCombineInstrCandidateFP`), which `MFunc` does not carry; `fmuladd` is
 //! already fused in selection.

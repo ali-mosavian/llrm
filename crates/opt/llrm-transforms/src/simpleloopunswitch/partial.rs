@@ -10,7 +10,7 @@
 //! path: the loads and what feeds them are copied before the loop, and the loop
 //! is unswitched on the copy.
 //!
-//! DEVIATE SU12 (owner w9, exit: MemorySSA is passed to the pass): the pin
+//! DEVIATE SU12 (owner anyisa, exit: MemorySSA is passed to the pass): the pin
 //! walks the uses of each load's defining `MemoryAccess`, up to `MSSAThreshold`
 //! accesses, for a `MemoryDef` on the path that may modify the location. Here
 //! every store, call and atomic in the path's blocks is asked of the alias

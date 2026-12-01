@@ -391,7 +391,7 @@ impl OpCost {
     }
 }
 
-/// DEVIATE LSR-SIZE (owner w12): the target's byte table for the code LSR's
+/// DEVIATE LSR-SIZE (owner x86): the target's byte table for the code LSR's
 /// formulae leave behind, in the place of the numbers `lsr_use.rs` held.
 /// `None` from [`Tti::lsr_size_model`] is the pin's order.
 #[derive(Clone, Copy, Debug)]
@@ -1597,7 +1597,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE INL-O1-HOT (owner w10, exit 2026-11-24): where -O1 holds a
+    /// DEVIATE INL-O1-HOT (owner anyisa, exit 2026-11-24): where -O1 holds a
     /// growing inline (`by_size`), a site the pin calls locally hot
     /// (`HotCallSiteRelFreq`, 60 times the caller's entry) still inlines when
     /// its growth is at most this percent of the call sequence removed. None:
@@ -1618,7 +1618,7 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE INL-SPEED-OS (owner w11, exit 2026-12-05): at a size build an
+    /// DEVIATE INL-SPEED-OS (owner anyisa, exit 2026-12-05): at a size build an
     /// SZ2 trial the byte count refuses is kept where its sites run at
     /// least this many times per call of the caller and the copies save clocks,
     /// for at most `INLINE_SPEED_BYTES_PER_SITE` bytes a site. The pin's
@@ -1727,7 +1727,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE ROTATION-TRIAL (beyond the pin, owner greedy-os-causes, exit
+    /// DEVIATE ROTATION-TRIAL (beyond the pin, owner anyisa, exit
     /// 2026-12-05): at a size build a counted loop RS1 still rotates is
     /// also tried unrotated in a second compile, and the smaller object is
     /// kept. Needs [`Self::rotation_guard_must_fold_at_size`]. False: no
@@ -1752,7 +1752,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LICM-FRAME (size builds, target opt-in, owner w15, exit
+    /// DEVIATE LICM-FRAME (size builds, target opt-in, owner arm64, exit
     /// 2026-11-30): the speculative LICM does not hoist an instruction the loop
     /// might never execute into the entry block of a function when the loop
     /// calls: the value would live across the call in a callee-saved register
@@ -1769,12 +1769,12 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LM2 (target opt-in, owner w11, exit 2026-11-24): LICM may hoist
-    /// a load behind a loop guard when SCEV bounds the offset of its pointer
-    /// inside the object it is based on (`licm::range_deref`), not only where
-    /// the pin's constant-offset rule proves it dereferenceable. Not at
-    /// `optsize` or `minsize`: the hoisted value costs a register for the
-    /// loop's length. False: the pin's rule.
+    /// DEVIATE LM2 (target opt-in, owner arm64, exit 2026-11-24): LICM may
+    /// hoist a load behind a loop guard when SCEV bounds the offset of its
+    /// pointer inside the object it is based on (`licm::range_deref`), not
+    /// only where the pin's constant-offset rule proves it dereferenceable.
+    /// Not at `optsize` or `minsize`: the hoisted value costs a register
+    /// for the loop's length. False: the pin's rule.
     fn licm_range_deref(&self) -> bool {
         false
     }
@@ -2068,7 +2068,7 @@ pub trait Tti {
         self.unroll_milliclocks_per_byte()
     }
 
-    /// DEVIATE UNROLL-MUL-CALL (owner w12, exit 2026-12-20): the clocks of an
+    /// DEVIATE UNROLL-MUL-CALL (owner m68k, exit 2026-12-20): the clocks of an
     /// `i32` multiply by `factor` (`None`: not known) on a target that runs it
     /// as a call (the 68000 has no `muls.l`); 0 where it is an instruction or
     /// a short chain. A loop whose counter is multiplied by an invariant is
@@ -2223,7 +2223,8 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE UP1-CALL at -O1: the size-neutral rule above prices a call the
+    /// DEVIATE UP1-CALL-O1 (owner x87, exit 2026-12-15: measured on m68k -O1,
+    /// renewed or dropped): the size-neutral rule above prices a call the
     /// copies keep as one instruction with its operands, where the pin's
     /// analysis gives up on a call (gcc's `estimate_num_insns` prices it).
     fn unroll_o1_prices_calls(&self) -> bool {
@@ -2538,10 +2539,10 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE LG1, LG2: `GenerateICmpZeroScales` scales a compare against zero
-    /// by a factor whose product may wrap, where it is still a zero test
-    /// (`lsr_generate`). False: `getExactSDiv`'s no-overflow check alone, as
-    /// the pin has it (wasm). owner: wasm, exit: 2026-12-04.
+    /// DEVIATE LG1, LG2 (owner wasm, exit 2026-12-04): `GenerateICmpZeroScales`
+    /// scales a compare against zero by a factor whose product may wrap, where
+    /// it is still a zero test (`lsr_generate`). False: `getExactSDiv`'s
+    /// no-overflow check alone, as the pin has it (wasm).
     fn lsr_scales_zero_compare_past_overflow(&self) -> bool {
         true
     }
@@ -3188,7 +3189,7 @@ pub trait Tti {
         }
     }
 
-    /// DEVIATE LSR-PREFIX (owner w12, exit 2026-12-22): what stepping a
+    /// DEVIATE LSR-PREFIX (owner anyisa, exit 2026-12-22): what stepping a
     /// recurrence of type `ty` costs beyond one add. Real mode steps a 32-bit
     /// value with an operand-size prefix, a clock the pin's `LSRCost` does not
     /// see: a 16-bit counter built as a truncation of a wider recurrence
@@ -3214,7 +3215,7 @@ pub trait Tti {
         key(a) < key(b)
     }
 
-    /// DEVIATE LG4 (owner w8, exit 2026-11-26): where post-indexed addressing
+    /// DEVIATE LG4 (owner m68k, exit 2026-11-26): where post-indexed addressing
     /// is favored, a pointer walk the end-biased formula would replace
     /// stays unless that formula saves a recurrence or a register
     /// (m68k `(An)+`). `false`: the end-biased formula wins on its saved
@@ -3231,14 +3232,14 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE LSR-SIZE (owner w12, exit 2026-11-24): LSR ranks formulae by
+    /// DEVIATE LSR-SIZE (owner x86, exit 2026-11-24): LSR ranks formulae by
     /// the bytes of this table first when the function is built for size;
     /// none is the pin's order at every level.
     fn lsr_size_model(&self) -> Option<LsrSizeModel> {
         None
     }
 
-    /// DEVIATE CIV1 (owner alloc-small, exit 2026-11-24): `replaceCongruentIVs`
+    /// DEVIATE CIV1 (owner x86, exit 2026-11-24): `replaceCongruentIVs`
     /// maps each wide counter's truncation to the type of the header's last
     /// phi (`Phis.back()`, ScalarEvolutionExpander.cpp#L1965), which is a
     /// pointer phi when the loop has one (pointers sort to the back), and

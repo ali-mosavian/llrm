@@ -33,6 +33,7 @@ pub fn nodes() -> LoweringNodes {
         far_selector_register: Some(super::x86_lowering::ES),
         far_call: Some(own::LLRM_FARCALL),
         flag_boolean: Some(pin::SETCC),
+        vector_shifts_by_immediate: Some([pin::VSHLI, pin::VSRLI, pin::VSRAI]),
         asm: Some(own::LLRM_ASM),
         code: Some(own::LLRM_CODE),
     }

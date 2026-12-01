@@ -66,15 +66,8 @@ pub fn compare_mbb_priority(
         .then_with(|| lhs.block.cmp(&rhs.block))
 }
 
-/// The copies the pass looks at: moves between any widths, or with the joins
-/// between widths off (DEVIATE C13) only the moves it saw before they
-/// existed, so the work lists and the terminal rule are as they were.
+/// What the pass takes for a copy: a move between any widths.
 type Pick = fn(&crate::model::lir::Insn) -> Option<(crate::model::ir::Held, crate::model::ir::Held)>;
-
-pub(super) fn pick_of(env: &dyn CoalescerEnv) -> Pick {
-    let _ = env;
-    move_copy
-}
 
 /// `isSplitEdge`: a block to vacate to eliminate branches: one predecessor, one
 /// successor, nothing but copies and an unconditional jump.
@@ -180,7 +173,7 @@ pub(super) fn is_local_copy(
     env: &dyn CoalescerEnv,
     copy: InstrKey,
 ) -> bool {
-    let Some((dst, src)) = pick_of(env)(lis.instr(copy)) else { return false };
+    let Some((dst, src)) = move_copy(lis.instr(copy)) else { return false };
     if env.keeps(dst.value) || env.keeps(src.value) {
         return false;
     }
@@ -205,7 +198,7 @@ pub(super) fn apply_terminal_rule(
     copy: InstrKey,
     block: usize,
 ) -> bool {
-    let pick = pick_of(env);
+    let pick: Pick = move_copy;
     let Some((dst, src)) = pick(lis.instr(copy)) else { return false };
     // A copy with a physical end is not coalesced by the rule's order.
     if env.keeps(dst.value) || env.keeps(src.value) || !is_terminal_reg(lis, dst.value, copy, pick) {
@@ -290,8 +283,7 @@ impl Coalescer<'_> {
                 self.list(which)[at] = None;
                 continue;
             }
-            let shown =
-                logging().then(|| pick_of(self.env)(self.lis.instr(copy)).map(|(dst, src)| (dst.value, src.value)));
+            let shown = logging().then(|| move_copy(self.lis.instr(copy)).map(|(dst, src)| (dst.value, src.value)));
             let result = join_copy(self.lis, self.env, &mut self.state, &mut current_erased, copy);
             if let Some(Some((dst, src))) = shown {
                 eprintln!(
@@ -318,14 +310,12 @@ impl Coalescer<'_> {
         progress
     }
 
-    /// A copy the work lists take: any move, or with the joins between widths
-    /// off (DEVIATE C13) only the copies the pass joined before they existed,
-    /// so the lists, and the order the joins see, are unchanged.
+    /// A copy the work lists take: any move.
     fn is_listed(
         &self,
         one: &crate::model::lir::Insn,
     ) -> bool {
-        pick_of(self.env)(one).is_some()
+        move_copy(one).is_some()
     }
 
     /// `copyCoalesceInMBB`.
@@ -415,14 +405,14 @@ pub fn run(
         .map(|block| MbbPriority {
             block,
             depth: depth[block],
-            is_split: is_split_edge(lis, block, pick_of(env)),
+            is_split: is_split_edge(lis, block, move_copy),
             connectivity: lis.cfg.preds[block].len() + lis.cfg.succs[block].len(),
             carried: 0,
         })
         .collect();
     if env.joins_loop_carried_first() {
         for info in &mut order {
-            info.carried = carried_copies(lis, depth, info.block, pick_of(env));
+            info.carried = carried_copies(lis, depth, info.block, move_copy);
         }
     }
     order.sort_by(compare_mbb_priority);

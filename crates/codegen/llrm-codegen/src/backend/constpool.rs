@@ -233,13 +233,16 @@ pub fn wide_first<'a>(entries: impl Iterator<Item = (&'a [u8], i64)>) -> Vec<(&'
 
 /// [`wide_first`] with the narrow entries that fit the gap before the first
 /// 8-byte one put in it, `at` being where the pool starts. DEVIATE KP1 (owner
-/// x87, exit 2026-11-20): the pin's `emitConstantPool` puts the pool in its own
-/// section (ELF: one mergeable `.rodata.cstN` a size), aligned once to its
-/// widest entry, so no writable object sits before the first constant and
-/// there is no gap to fill (entries keep pool-index order, padded to their own
-/// alignment: no sort either). Ours shares the data segment with the globals,
-/// so an 8-aligned double after a dword global padded 4 bytes (x_horner -Os
-/// m32: data 84 B against gcc's 80, code +2, 208 vs 202 B). The rest keep
+/// x87, exit 2027-01-31, or when the pool goes in a section of its own, as the
+/// pin's): the pin's `emitConstantPool` puts the pool in its own section (ELF:
+/// one mergeable `.rodata.cstN` a size), aligned once to its widest entry, so
+/// no writable object sits before the first constant and there is no gap to
+/// fill (entries keep pool-index order, padded to their own alignment: no sort
+/// either). Ours shares the data segment with the globals (DOS, at speed: -Os
+/// orders `.data` as a whole), so an 8-aligned double after a dword global
+/// padded 4 bytes. Measured 2026-12-01, pool-index order vs this, tests/run/c
+/// and bench at -O1..-O3: nbody +4 B on m16 and m32 DOS,
+/// x87_asm_value_live_across +2 B on m32 DOS, no cell smaller. The rest keep
 /// their order.
 pub fn gap_filled<'a>(
     entries: impl Iterator<Item = (&'a [u8], i64)>,
