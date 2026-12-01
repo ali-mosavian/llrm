@@ -9,7 +9,7 @@
 //! match, so the pin's llc has the dead `ext.l` too); the 68020's `extb.l`
 //! is one instruction either way and is left alone.
 //!
-//! DEVIATE M68K-NARROW-SEXT (owner w9, exit 2026-12-31): the pin keeps the
+//! DEVIATE M68K-NARROW-SEXT (owner m68k, exit 2026-12-31): the pin keeps the
 //! long extension. Translation: the narrowing of a def to the width its uses
 //! demand, as LLVM's `PeepholeOptimizer` and X86's `OptimizeExtInstr` do for
 //! sub-register uses.

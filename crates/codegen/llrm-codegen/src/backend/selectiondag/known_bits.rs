@@ -208,6 +208,24 @@ fn walk_vector(
         return KnownBits::unknown(width);
     }
     let lane = |at: usize| walk(dag, dag.operand(value, at), depth + 1);
+    // `X86TargetLowering::computeKnownBitsForTargetNode` of `VSHLI`, `VSRLI`
+    // and `VSRAI`: the operand's bits shifted; a logical shift out of the lane
+    // is zero, an arithmetic one shifts by the lane width less one.
+    if let Some([shl, srl, sra]) = dag.config().nodes.vector_shifts_by_immediate {
+        let op = dag.opcode(value);
+        let amount = [shl, srl, sra].contains(&op).then(|| dag.constant(dag.operand(value, 1))).flatten();
+        if let Some(amount) = amount {
+            if amount >= u128::from(width) && op != sra {
+                return KnownBits { zero: all, one: 0, width };
+            }
+            let amount = KnownBits::constant(amount.min(u128::from(width) - 1), width);
+            return match op {
+                o if o == shl => binary(lane(0), amount, |a, b| Bits::shl(a, b, false, false, b.is_non_zero())),
+                o if o == srl => binary(lane(0), amount, |a, b| Bits::lshr(a, b, false, false)),
+                _ => binary(lane(0), amount, |a, b| Bits::ashr(a, b, false, false)),
+            };
+        }
+    }
     match dag.opcode(value) {
         ISD::BuildVector => {
             let mut known = KnownBits { zero: all, one: all, width };

@@ -7,6 +7,7 @@ the one each bench program states (bench/NAME/NAME.out).
 from __future__ import annotations
 
 import argparse
+import functools
 import os
 import re
 import sys
@@ -21,10 +22,28 @@ import qbruntime  # noqa: E402
 
 TARGET = dosbatch.linkrecipe.named(32)
 RUNTIME = qbruntime.RUNTIME
-# The OS layer's directory is the target's to say; the QB runtime's code for it sits beside it under runtime/qb.
-SHARED = Path(dosbatch.os_layer(TARGET, "directory", "c"))
-PLATFORM = RUNTIME / SHARED.parent.name / SHARED.name
-START_FILES = [str((PLATFORM / "start.asm").relative_to(dosbatch.ROOT)), str((SHARED / "start.asm").relative_to(dosbatch.ROOT))]
+
+
+# The OS layer's directory is the target's to say (the compiler's --os-layer); the QB runtime's code for it sits beside it under runtime/qb. Asked on
+# first use, not at import: importing a tool must not need a built compiler (33 test modules failed collection without one).
+@functools.cache
+def shared() -> Path:
+    return Path(dosbatch.os_layer(TARGET, "directory", "c"))
+
+
+def platform() -> Path:
+    return RUNTIME / shared().parent.name / shared().name
+
+
+def start_files() -> list[str]:
+    return [str((platform() / "start.asm").relative_to(dosbatch.ROOT)), str((shared() / "start.asm").relative_to(dosbatch.ROOT))]
+
+
+def __getattr__(name):
+    lazy = {"SHARED": shared, "PLATFORM": platform, "START_FILES": start_files}
+    if name in lazy:
+        return lazy[name]()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 OBJECTS = Path.home() / ".cache" / "llrm" / "qb32-objs"
@@ -150,14 +169,14 @@ def build(work: Path) -> dict[str, Path]:
     made: dict[str, Path] = {}
     failures = []
     tree, tools = runtime_inputs(TARGET, "jwasm", "jwlink")
-    for source in runtime_sources(list(RUNTIME.glob("*.c")), qbruntime.platform_sources_of(PLATFORM)):
+    for source in runtime_sources(list(RUNTIME.glob("*.c")), qbruntime.platform_sources_of(platform())):
         if source.name == "start.asm":
             continue
         obj = work / f"{source.stem}.obj"
 
         def produce(source=source, obj=obj):
             if source.suffix == ".c":
-                dosbatch._host(*dosbatch.c_compile(source, obj, TARGET, "-Os", include, [], ["-I", str(RUNTIME), "-I", str(PLATFORM), *qbruntime.device_includes(PLATFORM)]))
+                dosbatch._host(*dosbatch.c_compile(source, obj, TARGET, "-Os", include, [], ["-I", str(RUNTIME), "-I", str(platform()), *qbruntime.device_includes(platform())]))
             else:
                 dosbatch.assemble(source, obj)
 
@@ -233,7 +252,7 @@ def _compile_basic(source: Path, obj: Path, flags: tuple[str, ...]) -> None:
 
 
 def link(program: Path, objects: dict[str, Path], exe: Path, work: Path) -> tuple[Path, ...]:
-    return dosbatch.link_target(TARGET, program, exe, work, runtime=(START_FILES, []), objects_after=tuple(closure(program, objects)), defines=dosbatch.os_defines(TARGET, "qb"))
+    return dosbatch.link_target(TARGET, program, exe, work, runtime=(start_files(), []), objects_after=tuple(closure(program, objects)), defines=dosbatch.os_defines(TARGET, "qb"))
 
 
 # Every dos32 run is on virtual time (the fork's `[cpu] virtual time`): the guest clock follows the instructions it

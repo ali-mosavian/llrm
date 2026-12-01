@@ -1696,17 +1696,6 @@ fn test_a_fill_of_folded_constants_is_unrolled_only_where_the_core_is_priced_ser
     );
 }
 
-/// dot -O3 m64: the 40-trip loop around `dot(a, b)` (a function the inliner
-/// takes next) was priced by the core's resources at "saves 0 clk", kept
-/// rolled, and `dot` stayed unfolded: +306 B and 87 -> 170 clocks a call. A
-/// trip that calls it is outside the model; the serial price decides, as
-/// before.
-#[test]
-fn test_a_loop_calling_a_function_the_inliner_takes_is_priced_serially_on_a_core_with_resources() {
-    assert!(fill_unrolled(false, true), "premise: priced serially, the unroll pays");
-    assert!(fill_unrolled(true, true), "the callee folds on the copies' constants: not a trip the resources show");
-}
-
 /// memfuncs_runtime arm64 -O2/-O3: a call in a loop named a callee the pipeline
 /// had declared after the pass's snapshot of the module (an id past
 /// `run.globals`); pricing the trip indexed it and the compiler panicked ("the

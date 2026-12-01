@@ -294,6 +294,20 @@ impl X86Lowering<'_> {
 }
 
 impl CombineHooks for X86Lowering<'_> {
+    /// `X86TargetLowering::isVectorClearMaskLegal` is `isShuffleMaskLegal`, a
+    /// legal type that is not 64 bits wide. DEVIATE X86V3 (owner x86-m64,
+    /// exit 2026-12-31 or when the port of `lowerVECTOR_SHUFFLE` lands):
+    /// refused, so the `and` stays a `pand`; a shuffle here goes through the
+    /// stack (`VECTOR_SHUFFLE` is Expand).
+    fn is_vector_clear_mask_legal(
+        &self,
+        _mask: &[i32],
+        _vt: EVT,
+        _type_legal: bool,
+    ) -> bool {
+        false
+    }
+
     /// `X86TargetLowering::shouldNormalizeToSelectSequence` is true unless CCMP
     /// (APX) keeps the `and`/`or` tree.
     ///
@@ -3006,7 +3020,7 @@ fn combine_masked_xor_difference(
 /// `(a >= b) + 1`: a `setge` and an `inc`, not a load of the constant and a
 /// `sub`).
 ///
-/// DEVIATE SW1 (owner w9, recheck 2026-11-20 against gcc and clang): at `i8`
+/// DEVIATE SW1 (owner x86, recheck 2026-11-20 against gcc and clang): at `i8`
 /// the setcc is the operand itself, with no `zext` for the pin's match to see
 /// (`c ? 5 : 6` is `setl cl; mov al, 6; sub al, cl`). The inverted form is
 /// `setge al; add al, 5`: m64 -Os select_of_constants 12987 B with the old
@@ -3778,13 +3792,16 @@ fn truncate_vector(
 /// none.
 ///
 /// DEVIATE WIDEN-MULT (owner x86-m64, exit 2026-12-31): the same
-/// for an `<8 x i64>` multiply whose operands have 16 significant bits each
-/// (`(long)a[i] * b[i]`): the product fits 32 bits, so it is an `i32` multiply
-/// and a sign extension, as gcc's `vect_recog_widen_mult_pattern` does; the pin
-/// keeps the `i64` multiply (three `pmuludq` a pair of lanes). Measured
-/// 2026-12-01, off vs on (llc 27b74b8db4): bench scroll runs 9,253 fewer
-/// instructions at -O2 and -O3 (-135 B), dot 3,319 fewer at -O2 (+282 B),
-/// matmul 266 fewer (+736 B); QB m64 -O2/-O3: 0 B, instructions 1.0000.
+/// for an `<8 x i64>` multiply of two non-constant operands with 16
+/// significant bits each (`(long)a[i] * b[i]`): the product fits 32 bits, so
+/// it is an `i32` multiply and a sign extension, as gcc's
+/// `vect_recog_widen_mult_pattern` does; the pin keeps the `i64` multiply
+/// (three `pmuludq` a pair of lanes). A constant multiplier is left to the
+/// pin's folds (`visitMUL`: shifts, a clearing mask), which beat it: matmul
+/// -O2 1,633 instructions a run against 1,955 narrowed. Measured 2026-12-01,
+/// ours on vs off and the pin's llc on the same IR, instructions a run: dot
+/// -O2 6,172 / 20,092 / 18,212; scroll -O2 29,873 / 42,746 / 48,556, -O3
+/// 29,323 / 42,196 / 48,006; QB m64 -O2/-O3: 0 B, instructions 1.0000.
 ///
 /// [pin]:
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L50582
@@ -3800,6 +3817,14 @@ fn combine_vector_mul_width(
     let (a, b) = (dag.operand(node, 0), dag.operand(node, 1));
     let bits = vt.element().size_in_bits();
     if bits == 64 {
+        let constant = |dag: &SelectionDAG, value: SDValue| {
+            dag.opcode(value) == ISD::BuildVector
+                && (0..8)
+                    .all(|at| dag.constant(dag.operand(value, at)).is_some() || dag.is_undef(dag.operand(value, at)))
+        };
+        if constant(dag, a) || constant(dag, b) {
+            return None;
+        }
         let significant = |dag: &SelectionDAG, value: SDValue| 65 - num_sign_bits(dag, value);
         if significant(dag, a) + significant(dag, b) > 32 {
             return None;

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/inferspace.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/inferspace.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/inferspace.rs sha256:2aea7f2644346987cd8ebd6bee01bdef934bc3ca10c85860c7a45212a85ef23b -->
+<!-- src: crates/opt/llrm-transforms/src/inferspace.rs sha256:a00e72775760ad66ed539b570a79ad8f73febb7c3500778877159d97947a80a8 -->
 
 # inferspace
 
@@ -33,7 +33,7 @@ spaces stays far.
 DEVIATE LP-5 (no pin pass on x86: infer-address-spaces is a target pass
 (none for x86); the near pointer under a far cast matters at m16 only; exit:
 deleted if the m16 rows do not lose without it, else folded into LP-4; owner
-w-6; review 2026-11-13).
+x86-m16; review 2026-11-13).
 
 ## Example
 Before:

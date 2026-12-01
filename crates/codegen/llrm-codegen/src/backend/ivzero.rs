@@ -42,7 +42,7 @@
 //!
 //! Complexity: O(instructions) per loop.
 //!
-//! DEVIATE LSR3 (owner w12, exit: the pin's LSR over outer loops once its
+//! DEVIATE LSR3 (owner anyisa, exit: the pin's LSR over outer loops once its
 //! register model sees the inner body's pressure, and the allocator
 //! splits what the pin's does): no pin mechanism at this level; precedent
 //! LLVM's `ICmpZero` formulae in LSR and gcc's `iv_elimination_compare`.

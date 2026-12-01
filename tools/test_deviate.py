@@ -114,6 +114,18 @@ def test_the_runner_refuses_a_batch_that_adds_an_unowned_deviation():
     assert ps.pre_merge_deviate({"NEW-DEMO-2": owned}, TODAY) == []
 
 
+def test_the_runner_refuses_a_baselined_marker_past_its_until(tmp_path, monkeypatch):
+    """The landing runner, not only the scan, reads `until`: otherwise the date never refuses a batch."""
+    import parity_squash as ps
+
+    path = tmp_path / "baseline.txt"
+    path.write_text("OLD-6 until 2026-12-04\n")
+    monkeypatch.setattr(deviate, "BASELINE", path)
+    found = {"OLD-6": deviate.Deviation("OLD-6", "crates/a.rs:6", "m68k", "2026-11-20")}
+    assert ps.pre_merge_deviate(found, datetime.date(2026, 12, 4)) == []
+    assert ps.pre_merge_deviate(found, datetime.date(2026, 12, 5)) == ["OLD-6 | crates/a.rs:6 | exit 2026-11-20 has passed; baselined until 2026-12-04"]
+
+
 def test_the_runners_test_stage_calls_the_deviate_stage():
     """Wiring: tests_pass of the batch gate calls pre_merge_deviate under its own stage name, whatever the diff touches."""
     import ast
@@ -185,3 +197,79 @@ def test_translate_is_a_role_and_owns_every_deviation_that_is_pin_code_not_yet_t
     found = deviate.declarations()
     mine = {ident: (found[ident].owner, found[ident].exit) for ident in ("VSEL1", "VSEL2", "FS1", "SXS1", "SD213", "SC1")}
     assert all(owner == "translate" and exit for owner, exit in mine.values()), mine
+
+
+def test_prose_after_an_id_names_no_owner():
+    """`owners the three x86 sessions` read owner "the", and `Exit and owner: https://...` read owner "https": a word of prose became an owner."""
+    (carry,) = deviate.read("/// DEVIATE CARRY-SI (x86 m16, m32, m64: owners the three x86 sessions, exit 2026-11-21): x\n", "x.rs")
+    (gvn,) = deviate.read("/// DEVIATE GV-1 (temporary): x. Exit and owner: https://github.com/a/b\n", "x.rs")
+    assert (carry.owner, gvn.owner) == ("", "")
+    assert carry.raw.startswith("DEVIATE CARRY-SI (x86 m16") and gvn.raw.startswith("DEVIATE GV-1 (temporary)")
+
+
+def test_a_numeric_id_is_a_problem_and_a_numbered_prose_mention_is_no_record():
+    """`DEVIATE 11`, `DEVIATE 12` are file-local numbers (gvn/table.rs, driver tests.rs): ids that collide across files and that prose reuses."""
+    (numbered,) = deviate.read("// DEVIATE 5 (owner m32, exit 2026-12-20): x\n", "x.rs")
+    assert "a numeric id is not unique across the tree: name it" in problems(numbered)
+    assert deviate.read("// DEVIATE 11 converted it in every order\n", "x.rs") == []
+
+
+def test_a_mention_of_an_id_is_not_a_marker():
+    """`(DEVIATE SD220)`, `see DEVIATE SD13,` and `DEVIATE TA-11 on (...)` mention a deviation declared elsewhere; each was listed as one with no owner."""
+    text = "// sunk (DEVIATE SD220) here, see DEVIATE SD13, and DEVIATE TA-11 on (`x`).\n"
+    assert deviate.read(text, "x.rs") == []
+
+
+def test_the_list_prints_an_unparsed_marker_with_its_text():
+    (found,) = deviate.read("// DEVIATE AA2: a constant pool entry has no offset\n", "x.rs")
+    assert "\tunparsed: DEVIATE AA2: a constant pool entry has no offset\t" in deviate.list_line(found, set())
+
+
+def test_a_session_name_maps_to_its_role_through_the_registry(tmp_path, monkeypatch):
+    path = tmp_path / "owners.txt"
+    path.write_text("m68k\nx86-m32\n# sessions\nx86-m32-b = x86-m32\n")
+    monkeypatch.setattr(deviate, "OWNERS", path)
+    assert deviate.owners() == {"m68k", "x86-m32"} and deviate.aliases() == {"x86-m32-b": "x86-m32"}
+    (tmp_path / "a.rs").write_text("// DEVIATE ZEXT-AND x86-m32-b 2026-12-20 x\n")
+    monkeypatch.setattr(deviate, "ROOT", tmp_path)
+    assert deviate.declarations(["a.rs"])["ZEXT-AND"].owner == "x86-m32"
+
+
+def test_a_baselined_id_with_an_unknown_owner_is_refused_not_warned():
+    """94 markers named a session nickname (w15, w12, alloc-small, ...) and the baseline let each through with a WARN nobody acted on: a nickname outlives its session."""
+    found = {"OLD-9": deviate.Deviation("OLD-9", "crates/a.rs:9", "x15", "2026-12-20")}
+    new, _ = deviate.check(found, TODAY, OWNERS, set(), {"OLD-9"})
+    assert new == ["OLD-9 | crates/a.rs:9 | owner x15 is not a target or role in tools/deviate_owners.txt"]
+    assert deviate.warnings(found, TODAY, OWNERS, {"OLD-9"}) == []
+
+
+def test_a_baselined_marker_past_its_until_is_refused_with_its_file_and_line():
+    """An expired id sat in the baseline with no date: the scan never refused it, so nobody converted it (274 expired ids at 12-01)."""
+    found = {"OLD-7": deviate.Deviation("OLD-7", "crates/a.rs:7", "m68k", "2026-11-20")}
+    untils = {"OLD-7": "2026-12-04"}
+    assert deviate.check(found, datetime.date(2026, 12, 4), OWNERS, set(), {"OLD-7"}, untils=untils)[0] == []
+    new, _ = deviate.check(found, datetime.date(2026, 12, 5), OWNERS, set(), {"OLD-7"}, untils=untils)
+    assert new == ["OLD-7 | crates/a.rs:7 | exit 2026-11-20 has passed; baselined until 2026-12-04"]
+
+
+def test_a_baselined_marker_before_its_until_warns_the_day_it_is_refused_from():
+    found = {"OLD-8": deviate.Deviation("OLD-8", "crates/a.rs:8", "m68k", "2026-11-20")}
+    assert deviate.warnings(found, datetime.date(2026, 12, 3), OWNERS, {"OLD-8"}, {"OLD-8": "2026-12-04"}) == [
+        "OLD-8 | crates/a.rs:8 | owner m68k: baselined until 2026-12-04; refused from 2026-12-05"
+    ]
+
+
+def test_a_baseline_id_no_marker_declares_must_leave(tmp_path, monkeypatch):
+    """10, HLO1 and UJ3 sat in the baseline with no marker anywhere: a renewed or dropped marker left its line behind."""
+    path = tmp_path / "baseline.txt"
+    path.write_text("GONE-1\nOLD-1 until 2026-12-08\n")
+    monkeypatch.setattr(deviate, "BASELINE", path)
+    found = {"OLD-1": deviate.Deviation("OLD-1", "x.rs:1", "m68k", "2026-11-01")}
+    assert deviate.baseline_untils() == {"OLD-1": "2026-12-08"}
+    assert deviate.orphans(found, deviate.baseline()) == ["GONE-1"]
+
+
+def test_a_list_of_ids_shares_its_declaration_and_a_leading_number_is_part_of_the_id():
+    """`DEVIATE 6502-COMMUTE:` was read as id 6502, and `DEVIATE LG1, LG2:` or `SD215; owner w12` as a bare mention."""
+    text = "// DEVIATE 6502-COMMUTE: a\n// DEVIATE LG1, LG2 (owner wasm, exit 2026-12-04): b\n// x (DEVIATE SD215; owner w12, exit 2026-12-10): c\n"
+    assert [(d.id, d.owner, d.exit) for d in deviate.read(text, "x.rs")] == [("6502-COMMUTE", "", ""), ("LG1", "wasm", "2026-12-04"), ("LG2", "wasm", "2026-12-04"), ("SD215", "w12", "2026-12-10")]

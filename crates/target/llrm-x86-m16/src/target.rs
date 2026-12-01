@@ -423,7 +423,7 @@ impl Machine for Dos {
                 // `setcc` pair and an `or` that took `bp` addressing out of the
                 // loop; split, sieve bq16 -O2 is 8780 -> 8436 memory operands.
                 split_merged_conditions: true,
-                // DEVIATE LFTR1 (owner w12, review 2026-12-20):
+                // DEVIATE LFTR1 (owner anyisa, review 2026-12-20):
                 // see `Tuning::lftr_any_stride`.
                 lftr_any_stride: true,
                 // D13: the units undercount a 16-bit copy (inlinecost.rs).

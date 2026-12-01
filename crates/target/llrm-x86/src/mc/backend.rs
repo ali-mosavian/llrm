@@ -65,12 +65,15 @@ pub fn nops(
         &[0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00],
     ];
     const NOPS_16: [&[u8]; 4] = [&[0x90], &[0x66, 0x90], &[0x8d, 0x74, 0x00], &[0x8d, 0xb4, 0x00, 0x00]];
-    // DEVIATE NOP-LEA (owner x87, exit 2026-11-21): where the CPU has no `nopl`
-    // (`longest` 1: 386, 486, Pentium) the pin writes one `nop` a byte, each an
-    // executed clock when the pad falls into a loop; GNU as writes the
-    // `mov esi,esi` / `lea esi,[esi+0]` forms (`i386_align_code`'s `f32_patt`),
-    // up to 7 bytes an instruction, which change nothing and which the size
-    // judge's `is_pad` already reads as padding.
+    // DEVIATE NOP-LEA (owner x87, exit 2027-01-31, or when the pin's single
+    // `nop`s are within 0.2% instructions on QB localarr m32 -O2): where the
+    // CPU has no `nopl` (`longest` 1: 386, 486, Pentium) the pin writes one
+    // `nop` a byte, each an executed clock when the pad falls into a loop; GNU
+    // as writes the `mov esi,esi` / `lea esi,[esi+0]` forms
+    // (`i386_align_code`'s `f32_patt`), up to 7 bytes an instruction, which
+    // change nothing and which the size judge's `is_pad` already reads as
+    // padding. Measured 2026-12-01, pin's pads vs these: QB m32 -O2/-O3
+    // +0.06% instructions geomean, localarr +0.86%; bytes equal.
     const NOPS_NO_NOPL: [&[u8]; 7] = [
         &[0x90],
         &[0x89, 0xf6],

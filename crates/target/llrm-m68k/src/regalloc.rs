@@ -123,12 +123,6 @@ impl<const ADDRESS_FIRST: bool, const ARGUMENT_REMAT: bool, const GLOBAL_COPIES:
         true
     }
 
-    /// DEVIATE C13 (coalescer/mod.rs): the joins raised `movem` 71 -> 89 in
-    /// div_constants_short and made 15 of 90 cell-CPU rows worse.
-    fn joins_sub_registers() -> bool {
-        false
-    }
-
     /// `JoinGlobalCopies`: true is what the allocator was tuned with; false is
     /// the pin's M68k. A function is built both ways and the cheaper kept
     /// (`compile::items_with`): false fixed `fib` -Os (the local copy joined
@@ -472,6 +466,11 @@ pub fn shared_licm(
             segments,
             size,
             constrain: Some(constrain),
+            // DEVIATE LICM-NO-SPLIT-M68K m68k 2027-01-31, or when `from_ssa`
+            // takes added blocks: the pin splits a critical edge to make a
+            // preheader; `from_ssa` takes back no block a stage adds, so a
+            // loop with no preheader is not hoisted.
+            splits_edges: false,
         })
     })
 }

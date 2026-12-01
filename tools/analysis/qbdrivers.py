@@ -17,7 +17,8 @@ DRIVERS = (
     {"module": "src/plat/synth/synth.c", "entries": ("voice", "voices", "render"), "driver": "qbdrivers/synth.c", "args": ("3",)},
 )
 # The driver's one compiler, per the module object's machine (readelf): a column's own compiler would vary the driver too.
-FIXED = {"Advanced Micro Devices X86-64": ("gcc-15", []), "Intel 80386": ("gcc-15", ["-m32", "-march=i486"])}
+# m32 objects are -fno-pic, so the driver links -no-pie like qbclock's m32 link.
+FIXED = {"Advanced Micro Devices X86-64": ("gcc-15", []), "Intel 80386": ("gcc-15", ["-m32", "-march=i486", "-fno-pie", "-no-pie"])}
 
 
 def module_object(prefix, variant, module):

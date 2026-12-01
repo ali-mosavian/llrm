@@ -197,12 +197,6 @@ pub trait Target {
         false
     }
 
-    /// DEVIATE C13: whether a copy between widths is joined (the pin always
-    /// does). Exit for a target that says false: its profitability rule.
-    fn joins_sub_registers() -> bool {
-        true
-    }
-
     /// The bytes of a use operand `inst` reads, where it reads less than the
     /// whole: `(operand, byte offset, bytes)`. The sign test of a pair reads
     /// its high byte; liveness takes the rest of the pair as not read there.

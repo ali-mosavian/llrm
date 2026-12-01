@@ -166,7 +166,7 @@ pub fn expand_when_unshared(
 /// choice (`trial::chooses_at_size`) on the module's bytes, the routines linked
 /// counted, and its clocks breaking a tie.
 ///
-/// DEVIATE 6502-MUL-IMAGE (owner x87-cordic-2, exit 2026-12-31): the pin
+/// DEVIATE 6502-MUL-IMAGE (owner x87, exit 2026-12-31): the pin
 /// decides each multiply alone; here the module decides, as a call stays linked
 /// for any multiply left.
 fn expansion_chosen_at_size(
@@ -447,8 +447,12 @@ fn module_bytes(
 /// 2,200 clocks a multiply, so the bytes it saves must repay them at
 /// `CLOCKS_PER_BYTE`; a place in a loop keeps the expansion.
 ///
-/// DEVIATE 6502-MUL-CALL-TRIAL (owner 6502, exit 2026-11-24, with
-/// 6502-MUL-IMAGE): translation of the repo's module-level re-selections
+/// Measured 2026-12-01 against the pin's value by a switch (81 programs, 6502
+/// product link, llc 0d2de4a353): -337 B and +4,165 clk at -O1 (call_keeps
+/// -155, frameless -93, compound_assignment_types -89 B), no program larger;
+/// -O2 to -Os unchanged. Exit: the pin's value no larger on those three
+/// programs at -O1. DEVIATE 6502-MUL-CALL-TRIAL (owner 6502, exit 2026-12-31,
+/// with 6502-MUL-IMAGE): translation of the repo's module-level re-selections
 /// (`expand_when_unshared`, `widen_when_it_pays`, and `OS-INLINE-TRIAL`'s
 /// compile-twice-keep-the-fewer-bytes); the pin decides each multiply alone
 /// ([`DAGCombiner::visitMUL`]), and llvm-mos and gcc expand it. The module is

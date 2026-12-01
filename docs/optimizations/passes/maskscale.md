@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/maskscale.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/maskscale.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/maskscale.rs sha256:2a9d1e8d5946d4ae52965b2c034c27b788537ed607df16340129e9d823c1bcaa -->
+<!-- src: crates/opt/llrm-transforms/src/maskscale.rs sha256:dbe40b2479d528ec50f5e71aabb8f3eef893a7ef2655d4d2a2a6720642ead7d6 -->
 
 # maskscale
 
@@ -26,7 +26,7 @@ DEVIATE LP-7 (no pin pass: LLVM's LSR has no formula for a masked, scaled
 counter, and gcc's ivopts (`iv_period`, `iv_elimination_compare`,
 tree-ssa-loop-ivopts.cc) rewrites an exit test by the counter's period but
 never the mask; exit: pin LSR gains the formula, this is deleted; owner
-w-2).
+x86-m16).
 
 ## Example
 The ring loop of c's `ring` at m16 (schematic):

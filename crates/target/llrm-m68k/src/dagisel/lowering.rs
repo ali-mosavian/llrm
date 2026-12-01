@@ -1166,7 +1166,7 @@ fn lower_and_to_narrow_sign_test(
     Some(dag.get_node(m68kisd::SETCC, EVT::I8, &[code, flags]))
 }
 
-/// DEVIATE M68K-BTST-MEM (owner w9, exit 2026-12-31): the pin's `MxBITPatM`
+/// DEVIATE M68K-BTST-MEM (owner m68k, exit 2026-12-31): the pin's `MxBITPatM`
 /// patterns select `btst` on a byte in memory, but `LowerAndToBTST` makes a
 /// `BTST` only of an `i32` and `getBitTestCondition` extends a byte first, so
 /// no pattern sees a loaded byte. `(load i8 p) & (1 << k)` against zero is

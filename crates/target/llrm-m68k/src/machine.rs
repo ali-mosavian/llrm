@@ -323,7 +323,7 @@ impl Tti for M68k {
         Some(crate::dagisel::lowering::VA_SLOT)
     }
 
-    /// DEVIATE LFTR1 (owner w12, review 2026-12-20): any constant
+    /// DEVIATE LFTR1 (owner anyisa, review 2026-12-20): any constant
     /// non-wrapping stride counts; the pin's step-one rule costs bytes here.
     fn lftr_any_stride(&self) -> bool {
         true
@@ -489,7 +489,7 @@ impl Tti for M68k {
         "M68k"
     }
 
-    /// DEVIATE SINK-COMMON-SIZE (owner w12, exit 2026-12-05;
+    /// DEVIATE SINK-COMMON-SIZE (owner anyisa, exit 2026-12-05;
     /// M32-SINK-COMMON-SIZE, gcc `-fcrossjumping`): at -Os SimplifyCFG
     /// sinks common code in every slot; the pin does so only in the late
     /// one. Priced by the phis it makes.

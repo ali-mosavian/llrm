@@ -494,8 +494,9 @@ fn reclass_by_operands(
         if pinned.contains(&reg) {
             continue;
         }
-        // The (offset, width) of every lane of `reg` an instruction reads.
-        let mut lanes: Vec<(u32, u32)> = Vec::new();
+        // The (offset, width) of every lane of `reg` an instruction reads, with
+        // the registers that instruction allows there.
+        let mut lanes: Vec<(u32, u32, Vec<RegId>)> = Vec::new();
         let mut seen = crate::support::hash::HashSet::default();
         // Start from the larger class the parent's has, if any, and let the
         // instructions narrow it again.
@@ -511,8 +512,9 @@ fn reclass_by_operands(
                 if reads_a_lane(tables, lis.instr(op.instr), reg) {
                     if let Some(what) = &lis.instr(op.instr).what {
                         for place in what.dests.iter().chain(&what.sources).flat_map(crate::model::ir::values) {
-                            if place.value == reg && !lanes.contains(&(place.offset, place.width)) {
-                                lanes.push((place.offset, place.width));
+                            let lane = (place.offset, place.width, order.clone());
+                            if place.value == reg && !lanes.contains(&lane) {
+                                lanes.push(lane);
                             }
                         }
                     }
@@ -525,18 +527,25 @@ fn reclass_by_operands(
             }
         }
         // `recomputeRegClass`'s `getMatchingSuperRegClass`: a register read
-        // through a lane stays in the order only if it has that lane.
+        // through a lane stays in the order only if that lane is one the
+        // reading instruction allows (by itself or by its root).
         if let Some(order) = &mut allowed {
             let kept: Vec<RegId> = order
                 .iter()
                 .copied()
                 .filter(|one| {
-                    lanes.iter().all(|&(offset, width)| registers.lane_register(*one, offset, width).is_some())
+                    lanes
+                        .iter()
+                        .all(
+                            |(offset, width, takes)| registers
+                                .lane_register(*one, *offset, *width)
+                                .is_some_and(|lane| takes.contains(&lane) || takes.contains(&registers.root(lane))),
+                        )
                 })
                 .collect();
-            if !kept.is_empty() {
-                *order = kept;
-            }
+            // None kept: the pin's `recomputeRegClass` returns false and the
+            // register keeps its class.
+            *order = kept;
         }
         match allowed {
             Some(order) if !order.is_empty() => {

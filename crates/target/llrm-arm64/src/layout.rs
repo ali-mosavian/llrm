@@ -278,7 +278,7 @@ fn common_tail(
 /// length, and at optsize two instructions are enough where a block is all tail
 /// (`ProfitableToMerge`'s layout-successor and `OptForSize` rules).
 ///
-/// DEVIATE TM-PAIRS-OS (owner w11, review 2027-01-31): at optsize two
+/// DEVIATE TM-PAIRS-OS (owner arm64, review 2027-01-31): at optsize two
 /// instructions are enough for any pair, not only where a block is all tail, as
 /// gcc's cross-jumping (`-fcrossjumping`, `min-crossjump-insns` 2) does: arm64
 /// QB -Os, 156 modules, -1,624 B, 48 modules smaller, none larger, none

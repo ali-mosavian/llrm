@@ -56,7 +56,7 @@
 //! gate, or the aggregate cost passes +1.0%. The pin's allocator order (row
 //! COMBINER-MC-OS-RA) would replace it.
 //!
-//! DEVIATE MC1 (owner w3, exit 2026-12-12): the trace is the
+//! DEVIATE MC1 (owner anyisa, exit 2026-12-12): the trace is the
 //! block alone. `MachineTraceMetrics`
 //! ([updatePhysDepsDownwards](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineTraceMetrics.cpp#L745))
 //! also follows predecessors and every physical register; here only the stack

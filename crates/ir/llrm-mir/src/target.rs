@@ -59,7 +59,7 @@ pub struct Tuning {
     /// -O1..-O3); false: the chain where `speed_milliclocks_per_byte` pays
     /// for its bytes.
     pub multiply_by_clocks: bool,
-    /// DEVIATE MEMSET-PATTERN-SPEED (owner w10, exit 2026-11-24): isel fills a
+    /// DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2026-11-24): isel fills a
     /// word or dword pattern with `rep stosw`/`rep stosd`, so
     /// `LoopIdiomRecognize` forms the fill with no `memset_pattern16` and the
     /// pre-ISel store loop is not made, at the speeds the fill's price pays
@@ -175,7 +175,7 @@ pub struct Tuning {
     /// +542 B, no executed-instruction gain; row IPRA-DSO-LOCAL). The
     /// environment variable `LLRM_IPRA_BINDS_LOCAL` turns it on for a run.
     pub ipra_binds_local: bool,
-    /// DEVIATE IPRA-OS-TRIAL (beyond the pin; owner x87-cordic-2, exit
+    /// DEVIATE IPRA-OS-TRIAL (beyond the pin; owner x87, exit
     /// 2026-12-05): at -Os a module where a function calls a locally binding
     /// one is assembled again with `ipra_binds_local` and the smaller object
     /// kept. QB core m64 Os -426 B, tests/c Os -190 B, none worse. false: the
@@ -250,7 +250,7 @@ pub struct Tuning {
     /// x_sf_mul 82587 -> 88263 (88107). Recovery: weigh callee size against
     /// the site's frequency and loop depth.
     pub inline_o1_unit_bytes_milli: i64,
-    /// DEVIATE INL-O2 RATE (owner x86-m32, exit 2026-11-22): what a byte of
+    /// DEVIATE INL-O2 (rate; owner x86-m32, exit 2026-11-22): what a byte of
     /// growth is worth, in thousandths of a clock, to a speed caller's inline
     /// (`Tti::speed_inline_milliclocks_per_byte`; the pin has no such rule).
     /// m32 keeps it for trials only (`speed_inline_rate_cuts_under_bar`).
@@ -264,7 +264,7 @@ pub struct Tuning {
     /// `Tti::callee_saved_clocks`: (scratch registers, preserved registers,
     /// clocks to save and restore one). None: not priced.
     pub callee_saved: Option<(i64, i64, i64)>,
-    /// DEVIATE SD-DIVMAG (owner w12, exit 2026-12-22): a signed divide by a
+    /// DEVIATE SD-DIVMAG (owner x86, exit 2026-12-22): a signed divide by a
     /// negative constant is the negation of the divide by its magnitude, so it
     /// shares the multiply-high of the remainder (`x % -c` is `x % c`); the
     /// pin multiplies twice (div_constants_long -O2 +4.1% clk over gcc).
@@ -303,9 +303,9 @@ pub struct Tuning {
     /// pin's own decompositions included (a tie keeps the `imul`); false:
     /// the pin's `combineMul` decomposes unconditionally.
     pub price_pin_multiplies: bool,
-    /// DEVIATE LFTR1 (owner w12, review 2026-12-20): `FindLoopCounter` takes a
-    /// counter with any constant step that cannot wrap, and a limit that costs
-    /// one operation at most for it, not the pin's step of one
+    /// DEVIATE LFTR1 (owner anyisa, review 2026-12-20): `FindLoopCounter` takes
+    /// a counter with any constant step that cannot wrap, and a limit that
+    /// costs one operation at most for it, not the pin's step of one
     /// (`isLoopCounter`, `m_scev_One`). x86 only: a step of two or `--i` kept
     /// its `ult`/signed test for the pin's LSR, and removing the rewrite is
     /// worse on every x86 width (m64 jpeg_single +16 B, m16 jpeg +4 B x8,
@@ -316,16 +316,16 @@ pub struct Tuning {
     /// rule, which the pin applies at -Oz only): the chain is no smaller.
     /// A constant `memset` past the store limit is `rep stos` at `-Os`
     /// (alignment or not), not the library call: the setup is 9-11 B against
-    /// the call's 12-16. DEVIATE REP-OS (owner w12, exit 2026-12-22): the pin
+    /// the call's 12-16. DEVIATE REP-OS (owner x86, exit 2026-12-22): the pin
     /// calls `memset` unless the destination is dword aligned and the size
     /// within 128 bytes.
     pub rep_stos_at_size: bool,
     /// The largest constant fill (bytes) of less than dword alignment
     /// `rep_stos_at_size` takes; a larger one is the pin's `memset` call
     /// (`emitConstantSizeRepstos`: `Size > MaxInlineSizeThreshold`, 128). Like
-    /// `rep_movs_at_size_max`; DEVIATE REP-STOS-OS bounds itself to the pin's
-    /// limit (owner x86-m32, exit 2026-12-21, measured 2026-11-30 QB m32 -Os:
-    /// ours is -167 B vs the pin in 12 modules, -O2 none).
+    /// `rep_movs_at_size_max`. DEVIATE REP-STOS-OS (owner x86-m32, exit
+    /// 2026-12-21, measured 2026-11-30 QB m32 -Os: ours is -167 B vs the pin in
+    /// 12 modules, -O2 none): bounds itself to the pin's limit.
     pub rep_stos_at_size_max: u64,
     /// DEVIATE TRIAL-CAP anyisa 2026-12-20 bytes saved per G of compile
     /// re-measured; where it is poor the trial set shrinks, the cap does not
@@ -366,7 +366,7 @@ pub struct Tuning {
     /// A constant `memcpy` is `rep movsb` at `-Os` (any alignment, up to
     /// `rep_movs_at_size_max`), not the library call: the setup is a few
     /// bytes against the call's push and pop. DEVIATE REP-MOVS-OS (owner
-    /// w12, exit 2026-12-22): the pin does this at `-Oz` only
+    /// x86, exit 2026-12-22): the pin does this at `-Oz` only
     /// (`EmitTargetCodeForMemcpy`, `hasMinSize`).
     pub rep_movs_at_size: bool,
     /// The largest constant copy (bytes), of any alignment,
@@ -374,7 +374,7 @@ pub struct Tuning {
     /// (`emitConstantSizeRepmov`: `Size > MaxInlineSizeThreshold`, 128). The
     /// library copies by dwords, twice as fast as `rep movsw` of a 2-aligned
     /// block (scroll -Os, 4000 B: 682,269 against 533,965 clk). DEVIATE
-    /// REP-MOVS-OS bounds itself to the pin's limit (owner w12, exit
+    /// REP-MOVS-OS bounds itself to the pin's limit (owner x86, exit
     /// 2026-12-22), aligned or not: a longer `rep movs` fixed ESI/EDI/ECX at
     /// exec.c's entry and the interpreter pc spilled in every handler.
     pub rep_movs_at_size_max: u64,
@@ -402,7 +402,7 @@ pub struct Tuning {
     pub sdiv_pow2_stays_at_size: bool,
     /// Functions with the same body become one at `-Os` (`MergeFunctions`,
     /// `llrm_transforms::mergefunc`): a local copy is dropped, an exported
-    /// one is a `jmp` to the other. DEVIATE MERGEFUNC-OS (owner w12, exit
+    /// one is a `jmp` to the other. DEVIATE MERGEFUNC-OS (owner anyisa, exit
     /// 2026-12-22): the pin's default pipeline does not run the pass
     /// (`-enable-merge-functions` is off), gcc folds them at `-Os`
     /// (`-fipa-icf`).
@@ -442,8 +442,12 @@ pub struct Tuning {
     /// loop's `b`) is then 450 units in LLVM 20, which keeps it, and 302 in the
     /// pin, which unrolls it at the raised -O3 threshold into four
     /// multiply-high sequences per trip: 130,449 executed instructions against
-    /// clang's 116,608. DEVIATE DIVVAR-SIZE (owner x87-cordic-2, exit
-    /// 2026-11-30, with DIVCONST-SIZE); none: the pin's.
+    /// clang's 116,608. DEVIATE DIVVAR-SIZE (owner x87, exit 2027-01-31, or
+    /// when the pin's cost is within 0.2% instructions on div_constants_long
+    /// m64 -O2). Measured 2026-12-01, pin's cost vs this: m64 -O2
+    /// div_constants_long +0.70% instructions and +2,769 B, short +0.18%,
+    /// ulong -0.14%; -O3 u64_divide_wide_divisor -0.10% and +924 B; QB pscr
+    /// +48 B at -O2/-O3. None: the pin's.
     pub div_by_variable_size_cost: Option<u32>,
     /// gcc's `-fsplit-paths` (on at `-O3`): the join block of a loop's latch
     /// diamond is copied into its arm (`splitpaths.rs`). DEVIATE SP-O3
@@ -605,7 +609,7 @@ pub struct Tuning {
     /// so the deviation stays.
     /// false: the pin's.
     pub cold_site_ignores_sinks: bool,
-    /// DEVIATE LASTCALL-COLD (owner x87-cordic-2, exit 2026-12-05): a local
+    /// DEVIATE LASTCALL-COLD (owner x87, exit 2026-12-05): a local
     /// function with one call keeps the `LastCallToStatic` bonus where the
     /// call site is cold. GCC's `-finline-functions-called-once` inlines it
     /// whatever the site's frequency (inlining it removes the body and the
@@ -676,7 +680,7 @@ pub struct Tuning {
     /// i486 `movzx` is 3 clocks against 1, and the hit test runs every
     /// trip). 0: the pin.
     pub ext_load_extra_clocks: i64,
-    /// DEVIATE IMM-1 (owner greedy-os-causes, exit 2026-11-20): at size an
+    /// DEVIATE IMM-1 (owner x86, exit 2026-11-20): at size an
     /// `add`/`sub`/`and`/`or`/`xor` whose immediate has several users keeps
     /// the table's immediate form, where the pin's `X86DAGToDAGISel::Select`
     /// loads the constant once and takes the register form. The pin's form is
@@ -809,7 +813,7 @@ pub struct Tuning {
     /// B, -O2 +81, -Os -15; goes when the pin's is no worse): see
     /// `Tti::lsr_phi_operand_uses`.
     pub lsr_phi_operand_uses: bool,
-    /// DEVIATE LU14 on a flat target (owner x86-m16, exit 2026-12-21; m32
+    /// DEVIATE LU14 (on a flat target; owner x86-m16, exit 2026-12-21; m32
     /// dropped it 2026-11-30: with the pin's order QB m32 is -103 B at -O2
     /// and -53 B at -Os, clocks equal on 14 programs): LSR's
     /// search also takes the uses in the opposite order and keeps that
@@ -827,8 +831,9 @@ pub struct Tuning {
     pub splits_invariant_fmuladd: bool,
     /// UP1 for the floats of an x87 target: the register file a promoted
     /// float array's elements must fit is the x87 stack (`x87_stack_slots`,
-    /// 8), which holds nothing across the nest's inner loops. false: floats
-    /// are free (DEVIATE UP1-X87, owner x87).
+    /// 8), which holds nothing across the nest's inner loops. Ints keep the
+    /// rule above. false: floats are free (DEVIATE UP1-X87, owner x87, exit
+    /// 2027-01-31: see the unroll price).
     pub unroll_promotion_fits_x87_stack: bool,
     /// A size build rotates a loop only when the header's exit test folds in
     /// the preheader (RS1): an unfolded copy is a compare and a branch, more
@@ -931,7 +936,7 @@ pub struct Tuning {
     /// DEVIATE IND-PREFIX (`Tti::narrow_counter_is_taxed`): 16-bit counters
     /// are widened like illegal ones, for the operand-size prefix.
     pub prefixed_16_bit_counters: bool,
-    /// DEVIATE PIL-OS (owner alim, exit 2026-11-27): PartiallyInlineLibCalls
+    /// DEVIATE PIL-OS (owner x86, exit 2026-11-27): PartiallyInlineLibCalls
     /// leaves a call in a function tuned for size (`optsize`, `minsize`)
     /// alone. false: the pin's, which splits it there too and grows the code
     /// by a compare, a branch and a copy of the call.
@@ -943,7 +948,7 @@ pub struct Tuning {
     /// counts pieces (`MaxStoresPerMemcpyOptSize`). gcc -Os calls from 32 B
     /// (mv64 10 B against the pin's 31). None: the pin's pieces.
     pub size_copy_price: Option<CopyPrice>,
-    /// DEVIATE REC5-1 (owner w2, exit 2026-11-20): IPSCCP widens a range that
+    /// DEVIATE REC5-1 (owner x86, exit 2026-11-20): IPSCCP widens a range that
     /// keeps growing to its half-line, keeping the sign, not to overdefined
     /// (the pin). recpow -O2: `i % 97` of a loop counter was a signed divide
     /// all the way into the callee.
@@ -1188,10 +1193,11 @@ pub struct GlobalMerge {
     pub max_offset: u64,
     /// `OnlyOptimizeForSize`: only uses in `minsize` functions count.
     pub size_only: bool,
-    /// DEVIATE ARM64-GM-OPTSIZE (owner w15, exit 2026-11-30): with `size_only`,
-    /// uses in `optsize` functions count too, not only `minsize` ones (the
-    /// pin's `-Os` merges nothing; gcc's section anchors do: stft_fixed -Os
-    /// 15 `adrp` against gcc's 5). False: the pin.
+    /// DEVIATE ARM64-GM-OPTSIZE (owner arm64, exit 2026-11-30): with
+    /// `size_only`, uses in `optsize` functions count too, not only
+    /// `minsize` ones (the pin's `-Os` merges nothing; gcc's section
+    /// anchors do: stft_fixed -Os 15 `adrp` against gcc's 5). False: the
+    /// pin.
     pub optsize_counts: bool,
     /// DEVIATE ARM64-GM-INDEXED (owner llrm-arm64-vec, exit 2026-11-30): a
     /// global stays unmerged when a loop indexes it by a value that is neither

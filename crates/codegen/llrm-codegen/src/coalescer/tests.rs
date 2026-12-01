@@ -697,7 +697,6 @@ fn test_a_constant_the_target_names_its_own_way_is_made_again() {
         joins_global_copies: false,
         joins_pinned_copies: true,
         keeps_split_params: false,
-        joins_sub_registers: true,
         joins_lanes: false,
         joins_loop_carried_first: false,
         regs: None,
@@ -740,7 +739,6 @@ fn test_a_constant_dearer_than_the_copy_it_replaces_is_not_made_again() {
         joins_global_copies: false,
         joins_pinned_copies: true,
         keeps_split_params: false,
-        joins_sub_registers: true,
         joins_lanes: false,
         joins_loop_carried_first: false,
         regs: None,
@@ -818,7 +816,6 @@ fn test_a_join_narrows_the_class_the_next_join_is_judged_against() {
         joins_global_copies: true,
         joins_pinned_copies: true,
         keeps_split_params: false,
-        joins_sub_registers: true,
         joins_lanes: false,
         joins_loop_carried_first: false,
         palettes: palettes.into(),
@@ -1141,57 +1138,6 @@ fn add_at(
     Arc::new(Insn::new(0, None, Some(what), vec![value], vec![value]))
 }
 
-/// A target that switches the joins between widths off (DEVIATE C13).
-struct NoSubRegisterJoins;
-
-impl CoalescerEnv for NoSubRegisterJoins {
-    fn can_share(
-        &self,
-        a: u32,
-        b: u32,
-    ) -> bool {
-        SubRegisters.can_share(a, b)
-    }
-
-    fn can_share_sub(
-        &self,
-        narrow: u32,
-        wide: u32,
-    ) -> bool {
-        SubRegisters.can_share_sub(narrow, wide)
-    }
-
-    fn joins_sub_registers(&self) -> bool {
-        false
-    }
-}
-
-/// m68k joined 16-bit copies of longs into the long (div_constants_short,
-/// 68020 -O1): `movem` 71 -> 89 and 15 of 90 cell-CPU rows worse. A target
-/// that says `joins_sub_registers() == false` keeps the copy, as before the
-/// join existed.
-#[test]
-fn test_a_target_can_leave_every_copy_between_widths_unjoined() {
-    let (wide, c, r) = (def_at(1, 4), copy_at((2, 2), (1, 4)), read_at(2, 2));
-    let was = body(&[(&[wide, Arc::clone(&c), r], &[])]);
-    let mut lis = LiveIntervals::new(&was);
-    lis.interval(1);
-    lis.interval(2);
-    let result = join_copy(&mut lis, &NoSubRegisterJoins, &mut State::new(), &mut Default::default(), c.id());
-    assert_eq!(result, JoinResult::Rejected);
-}
-
-/// The driver sees a copy between widths whatever the target says (#7968):
-/// `join_copy` decides, so a narrow copy that lies inside its wide value joins
-/// even with the joins between widths off.
-#[test]
-fn test_with_the_joins_between_widths_off_the_driver_still_sees_the_copy() {
-    let (narrow, same) = (copy_at((2, 2), (1, 4)), copy_at((3, 4), (1, 4)));
-    for pick in [super::driver::pick_of(&NoSubRegisterJoins), super::driver::pick_of(&SubRegisters)] {
-        assert!(pick(&narrow).is_some() && pick(&same).is_some());
-    }
-}
-
 /// `v1:4 := def; v2:2 := mov v1:4; read v2:2`, the truncating copy of a
 /// sub-register extract (s67 on m68k: 53 of the 89 copies the join left were
 /// "width differs"): the copy goes and the read names `v1` at two bytes.
@@ -1286,7 +1232,6 @@ fn env_with_palettes(palettes: &[(u32, &[RegId])]) -> TargetEnv {
         joins_global_copies: false,
         joins_pinned_copies: true,
         keeps_split_params: false,
-        joins_sub_registers: true,
         joins_lanes: true,
         joins_loop_carried_first: false,
         aliases: Default::default(),
@@ -1349,7 +1294,6 @@ fn test_a_copy_from_a_pinned_argument_is_left_to_the_allocator_when_the_target_s
             aliases: Default::default(),
             should_join: None,
             freq: Vec::new(),
-            joins_sub_registers: true,
             joins_lanes: false,
             joins_loop_carried_first: false,
             regs: None,
@@ -1748,7 +1692,6 @@ fn test_a_target_with_no_opinion_on_a_join_is_not_asked_to_build_one() {
             joins_global_copies: false,
             joins_pinned_copies: true,
             keeps_split_params: false,
-            joins_sub_registers: true,
             joins_lanes: false,
             joins_loop_carried_first: false,
             regs: None,
@@ -1890,7 +1833,6 @@ fn size_copy_of_def_is_remade_after(
         joins_global_copies: false,
         joins_pinned_copies: true,
         keeps_split_params: false,
-        joins_sub_registers: true,
         joins_lanes: false,
         joins_loop_carried_first: false,
         regs: None,
@@ -1906,9 +1848,9 @@ fn size_copy_of_def_is_remade_after(
 
 /// The target's encodings decide at size: a word zero (`xor` 2 B against a 66h
 /// copy, 3 B) is remade, a dword zero is a tie with the copy and stays one, and
-/// so does a constant dearer than the copy. A qword zero is left a copy (C13):
-/// its `xor` beat the REX.W copy (m64 `recgcd`, +2 B) but a remade zero that
-/// spills is a 9 B `movq $0, slot` (jpeg_fixed m64 -Os +42 B,
+/// so does a constant dearer than the copy. A qword zero is left a copy
+/// (WIDE-ZERO-REMAT): its `xor` beat the REX.W copy (m64 `recgcd`, +2 B) but a
+/// remade zero that spills is a 9 B `movq $0, slot` (jpeg_fixed m64 -Os +42 B,
 /// over_aligned_local_after_even_pushes +9).
 #[test]
 fn test_for_size_a_zero_that_stays_read_is_made_again_where_the_target_prices_it() {
@@ -1916,7 +1858,7 @@ fn test_for_size_a_zero_that_stays_read_is_made_again_where_the_target_prices_it
     assert!(size_copy_of_constant_is_remade(0, 2, price()), "xor 2 B against a 3 B copy");
     assert!(!size_copy_of_constant_is_remade(0, 4, price()), "a tie keeps the copy");
     assert!(!size_copy_of_constant_is_remade(7, 2, price()), "5 B against a 3 B copy");
-    assert!(!size_copy_of_constant_is_remade(0, 8, price()), "a qword zero may spill (C13)");
+    assert!(!size_copy_of_constant_is_remade(0, 8, price()), "a qword zero may spill (WIDE-ZERO-REMAT)");
 }
 
 /// A target that states no price keeps DEVIATE C10: at size no copy of a
@@ -2011,7 +1953,6 @@ fn test_a_parameter_the_entry_copies_out_of_its_delivery_keeps_its_split() {
         joins_global_copies: true,
         joins_pinned_copies: false,
         keeps_split_params: true,
-        joins_sub_registers: true,
         joins_lanes: false,
         joins_loop_carried_first: false,
         regs: None,
@@ -2049,7 +1990,6 @@ fn test_a_copy_into_a_kept_pinned_value_is_neither_local_nor_terminal() {
         joins_global_copies: true,
         joins_pinned_copies: false,
         keeps_split_params: false,
-        joins_sub_registers: true,
         joins_lanes: false,
         joins_loop_carried_first: false,
         regs: None,
