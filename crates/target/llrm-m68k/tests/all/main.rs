@@ -10,6 +10,7 @@ mod far_tail_call;
 mod fp0_return;
 mod frame_reach_error;
 mod index_far_displacement;
+mod joined_width_copy;
 mod libm_intrinsics;
 mod stack_coloring;
 mod stacksave_vla_loop;
