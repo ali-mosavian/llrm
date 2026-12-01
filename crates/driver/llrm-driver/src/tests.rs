@@ -6034,6 +6034,44 @@ fn the_address_of_an_extern_global_at_m64_pie_is_a_lea_under_the_flag() {
     assert_eq!(opcode, 0x8d, "`lea rax, [rip + e]`, not `mov rax, [rip + e]` (the contents)");
 }
 
+/// CSE3: the entry of the GOT is a load of memory nothing writes
+/// (`MachineMemOperand::getGOT` is invariant), so the entry of an extern read
+/// in a loop is loaded before the loop, once. The row said ours lacked this.
+#[test]
+fn an_extern_read_in_a_loop_at_m64_pie_loads_the_got_entry_once() {
+    let text = "target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n\
+                @g = external global i32\n\
+                define i32 @f(i32 %n) {\nentry:\n  br label %l\nl:\n  \
+                %i = phi i32 [ 0, %entry ], [ %j, %l ]\n  %a = phi i32 [ 0, %entry ], [ %s, %l ]\n  \
+                %v = load volatile i32, ptr @g\n  %s = add i32 %a, %v\n  %j = add i32 %i, 1\n  \
+                %c = icmp slt i32 %j, %n\n  br i1 %c, label %l, label %x\nx:\n  ret i32 %s\n}\n\
+                !llvm.module.flags = !{!0, !1}\n!0 = !{i32 8, !\"PIC Level\", i32 2}\n\
+                !1 = !{i32 2, !\"PIE Level\", i32 2}\n";
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), text, "f").unwrap();
+    let object = llrm_codegen::backend::objbuild::built(
+        &built,
+        "f.ll",
+        llrm_codegen::backend::objbuild::CodeLayout::OneSegment,
+        llrm_target::Target::objects(&llrm_x86_m64::M64),
+    )
+    .unwrap()
+    .object;
+    let text = object.sections.iter().find(|one| one.role == llrm_object::Role::Text).expect("a text section");
+    let got = llrm_x86::mc::fixup::got_pc_rel(4).kind;
+    let loads = text
+        .relocs
+        .iter()
+        .filter(|one| {
+            one.kind == got
+                && matches!(
+                    one.target,
+                    llrm_object::Target::Symbol(at) if object.symbols[at].name == "g"
+                )
+        })
+        .count();
+    assert_eq!(loads, 1, "one GOT entry load for `g`, before the loop");
+}
+
 /// A symbol's address pushed as a stack argument at m64 (static code: `push
 /// offset g`, an absolute sign-extended imm32) had no field for its relocation
 /// in the object encoder: QB `draw.c` and `help.c` -Os were refused ("push

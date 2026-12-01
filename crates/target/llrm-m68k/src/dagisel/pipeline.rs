@@ -418,6 +418,15 @@ impl Temporaries {
     pub fn new(first: i32) -> Temporaries {
         Temporaries { next: first, made: Vec::new() }
     }
+
+    /// Numbering resumes at `next`: the function's frame objects the builder
+    /// made since (`FunctionLoweringInfo::next_stack_object`) come first.
+    pub fn resume_at(
+        &mut self,
+        next: i32,
+    ) {
+        self.next = next;
+    }
 }
 
 impl llrm_codegen::backend::selectiondag::dag_target::FrameObjects for Temporaries {

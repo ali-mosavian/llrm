@@ -205,6 +205,8 @@ mod llc_stdout;
 mod llc_uses_the_slab;
 mod load_across_store;
 mod logic_merge;
+mod long_double_layout;
+mod long_double_libcalls;
 mod loop_carried_join;
 mod loop_post_inc;
 mod loop_symbol_address;

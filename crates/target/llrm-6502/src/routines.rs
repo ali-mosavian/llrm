@@ -268,6 +268,9 @@ pub struct SizeVariant {
     pub calls: Vec<String>,
     pub set: Vec<String>,
     pub clear: Vec<String>,
+    /// Chosen at -O1 too, where bytes counted decide (`[[size_variant]]
+    /// at_o1`).
+    pub at_o1: bool,
 }
 
 /// The `[[size_variant]]` families, in the order they are chosen.
@@ -291,6 +294,7 @@ pub fn size_variants() -> &'static [SizeVariant] {
                     calls: words(family, "calls"),
                     set: words(family, "set"),
                     clear: words(family, "clear"),
+                    at_o1: family.get("at_o1").and_then(|v| v.as_bool()).unwrap_or(false),
                 }
             })
             .collect()

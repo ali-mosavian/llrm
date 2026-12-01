@@ -313,6 +313,7 @@ pub fn select_function_with(
         // follow the block that made them, as x86's driver lays them
         // out
         let extras = std::mem::take(&mut built.extra);
+        temporaries.resume_at(info.next_stack_object());
         let units = select_block_with(
             &mut built.dag,
             cpu,
@@ -329,6 +330,7 @@ pub fn select_function_with(
             Some(&mut info),
         )
         .map_err(|why| format!("{why:?}"))?;
+        adopt_temporaries(&mut temporaries, &mut info);
         updates.push(built.phi_updates);
         let ends_unreachable = function
             .terminator(block)
@@ -352,6 +354,7 @@ pub fn select_function_with(
             address_symbols: Vec::new(),
         });
         for (id, mut extra) in extras {
+            temporaries.resume_at(info.next_stack_object());
             let units = select_block_with(
                 &mut extra.dag,
                 cpu,
@@ -368,6 +371,7 @@ pub fn select_function_with(
                 Some(&mut info),
             )
             .map_err(|why| format!("{why:?}"))?;
+            adopt_temporaries(&mut temporaries, &mut info);
             updates.push(extra.phi_updates);
             selected.push(Selected {
                 block: id,
@@ -386,7 +390,15 @@ pub fn select_function_with(
     }
     let mut locals: Vec<(i32, i64, i64)> =
         objects.into_iter().enumerate().map(|(at, (size, align))| (at as i32, size, align)).collect();
-    locals.extend(temporaries.made);
+    // the builder's objects (a demoted call result's slot) and the legalizer's
+    // temporaries, numbered after the allocas in the order they were made
+    let first = locals.len() as i32;
+    locals.extend(
+        info.objects
+            .iter()
+            .enumerate()
+            .map(|(at, &(size, align))| (first + at as i32, i64::from(size), i64::from(align))),
+    );
     locals.sort();
     if let Some(entry) = selected.first_mut() {
         entry.locals = locals;
@@ -417,4 +429,17 @@ pub fn select_function_with(
         }
     }
     Ok(selected)
+}
+
+/// The temporaries a block's selection made, recorded as the function's frame
+/// objects after the ones the builder made: one numbering, so a later block's
+/// builder never takes an index an earlier block's temporary has.
+fn adopt_temporaries(
+    temporaries: &mut Temporaries,
+    info: &mut FunctionLoweringInfo,
+) {
+    for (index, size, align) in std::mem::take(&mut temporaries.made) {
+        let made = info.new_stack_object(size as u32, align as u32);
+        debug_assert_eq!(made, index, "a temporary numbered where the function's objects are");
+    }
 }

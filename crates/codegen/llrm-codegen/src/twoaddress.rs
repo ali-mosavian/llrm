@@ -1454,11 +1454,15 @@ impl<'a> Commuter<'a> {
                 return false;
             }
         }
-        // DEVIATE TA-LC (owner anyisa, exit 2026-11-27): the pin's bail below
+        // DEVIATE TA-LC (owner wasm, exit 2026-12-31): the pin's bail below
         // is a profitability heuristic, not a correctness rule. Where the
         // result is copied back into C (the loop's back-edge copy), tying C
         // costs no copy, whatever read C had in between (`x &= x - 1`: the pin
-        // keeps `mov tmp, x` every iteration).
+        // keeps `mov tmp, x` every iteration). Measured 2026-12-01 (e61f10c315,
+        // off vs on, vsgcc kernels): `x_popcount` +16 B m32 and +19 B
+        // m64 at -O1 to -O3, `x_adler` +2 B m32; tests/run/c +6 B m32
+        // -O2, QB 0 B. Exit: re-measure at every pin move; off when the
+        // pin's order is not worse.
         if self.loop_carried
             && self.is_rev_copy_chain(c, a, MAX_DATA_FLOW_EDGE)
             && !self.is_rev_copy_chain(b, a, MAX_DATA_FLOW_EDGE)
