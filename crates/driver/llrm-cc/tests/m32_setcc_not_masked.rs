@@ -4,17 +4,15 @@
 //! +131 B against the pin llc. Needs `LLRM_PIN_CLANG` and `LLRM_LLC`
 //! (a built llrm-llc).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-use std::path::Path;
 
 #[test]
 fn test_m32_o2_a_compare_result_is_zeroed_before_the_compare_not_masked() {
     let Some(pin_clang) = tools::require("LLRM_PIN_CLANG") else { return };
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("setcc-mask-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("setcc-mask");
     std::fs::write(dir.join("c.c"), "unsigned long ult(unsigned long a, unsigned long b) { return a < b; }\n").unwrap();
     let run = tools::cc("x86_32-linux")
         .env("LLRM_PIN_CLANG", &pin_clang)

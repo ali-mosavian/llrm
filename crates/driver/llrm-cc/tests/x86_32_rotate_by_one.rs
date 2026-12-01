@@ -3,6 +3,8 @@
 //! the node's operands and stopped at `ROR32r1: missing source`, so the file
 //! was refused. Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -11,9 +13,7 @@ use std::path::Path;
 #[test]
 fn a_rotate_by_one_emits_its_amount() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86-rotate1-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("x86-rotate1");
     for level in ["-O1", "-O2"] {
         let asm = dir.join("a.s");
         let run = tools::cc("x86_32-linux")

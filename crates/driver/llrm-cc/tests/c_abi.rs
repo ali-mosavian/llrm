@@ -4,6 +4,8 @@
 //! (`LLRM_PIN_CLANG`, `LLRM_CLANG_M16`) and the Open Watcom headers
 //! (`{ow}`, tools/ow-fetch.sh).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -31,8 +33,7 @@ fn sizes(ir: &str) -> Vec<(String, u32)> {
 #[test]
 fn test_every_row_lays_types_out_as_its_description_says() {
     let table = llrm_cc::targets(include_str!("../targets.toml")).unwrap();
-    let dir = std::env::temp_dir().join(format!("llrm-cc-cabi-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("llrm-cc-cabi");
     std::fs::write(dir.join("p.c"), PROBE).unwrap();
     let mut checked = 0;
     for (name, row) in &table {

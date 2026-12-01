@@ -6,6 +6,8 @@
 //! push; across a call of one that calls an unseen routine it still needs the
 //! saved registers. Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -46,14 +48,11 @@ fn assembly_run(
     env: &[(&str, &str)],
 ) -> String {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "ipra-local-{}-{source}-{level}-{}-{binds_local}-{}",
-        std::process::id(),
+    let dir = scratch::dir(&format!(
+        "ipra-local-{source}-{level}-{}-{binds_local}-{}",
         flags.join("_"),
         env.iter().map(|(name, _)| *name).collect::<Vec<_>>().join("_")
     ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
     let asm = dir.join("a.s");
     let mut command = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"));
     if binds_local {

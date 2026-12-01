@@ -6,6 +6,8 @@
 //! live range was 0.82x as long, and its spill weight, queue priority and
 //! local-split estimate with it. Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -14,9 +16,7 @@ use std::path::Path;
 #[test]
 fn a_call_without_stack_arguments_holds_its_call_frame_pair_at_x86_64() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("slots64-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("slots64");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .env("LLRM_SLOT_COUNT", "1")

@@ -4,6 +4,8 @@
 //! cell already runs and under gcc's 81,200. The trial keeps the calls at up to
 //! a clock a byte saved (here 0.1). Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -12,9 +14,7 @@ use std::path::Path;
 #[test]
 fn a_hinted_callee_stays_a_call_where_the_calls_cost_four_percent_clocks() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("os-call-clocks-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("os-call-clocks");
     let asm = dir.join("a.s");
     let run = tools::cc("x86_32-linux")
         .env("LLRM_LLC", llc)

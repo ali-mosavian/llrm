@@ -4,21 +4,19 @@
 //! (sfm16_float_{add,sub,mul,div} -Os, 14,426 against 14,423 clk). With nothing
 //! to restore the `ret` is next: `pop`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
 
 use std::path::Path;
 
 fn function(name: &str) -> Vec<String> {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m32slot-{name}-{}", std::process::id()));
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = scratch::dir(&format!("m32slot-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let done = tools::cc("x86_32-linux")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         // The one-slot epilogue shapes pin the 4-aligned frame; the 16-aligned
         // default has its own (x86_32_sysv_aligned_calls).
         .args(["-Os", "-w", "-S", "-march=i486", "-mabi=sysv", "-mstack-alignment=4", "-o"])

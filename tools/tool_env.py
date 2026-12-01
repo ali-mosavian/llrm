@@ -41,3 +41,11 @@ def with_bins_on_path(environ, directory: str | Path | None) -> dict[str, str]:
     found = dict(environ)
     found["PATH"] = os.pathsep.join(filter(None, [directory and str(directory), found.get("PATH")]))
     return found
+
+
+if __name__ == "__main__":
+    import sys
+
+    if sys.argv[1:] != ["--vars"]:
+        raise SystemExit("usage: tool_env.py --vars   (the tool variable names, one line, for shell drivers)")
+    print(" ".join(TOOL_VARS))

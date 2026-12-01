@@ -1,9 +1,9 @@
 //! x86-64 -O3 recursive inlining (gcc `recursive_inlining`). Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-use std::path::Path;
 
 fn assembly(
     name: &str,
@@ -11,9 +11,7 @@ fn assembly(
     level: &str,
 ) -> String {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("recinline-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("recinline-{name}"));
     std::fs::write(dir.join("r.c"), source).unwrap();
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

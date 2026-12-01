@@ -4,25 +4,21 @@
 //! walk had grown were never simplified again, and a module of many-armed
 //! synthesis loops came out a quarter larger.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::Path;
-
 #[test]
 fn test_m32_o1_walks_twice_with_the_byte_price_on() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("o1-walk2-{}", std::process::id()));
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = scratch::dir("o1-walk2");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("stages")).unwrap();
     std::fs::write(dir.join("d.c"), "static int twice(int a) { return a * 2; }\nint f(int a) { return twice(a); }\n")
         .unwrap();
     let result = tools::cc("x86_32-linux")
         .env("LLRM_MIR_STAGES", dir.join("stages"))
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args(["-O1", "-w", "-S", "-march=i486", "-o"])
         .arg(dir.join("d.s"))
         .arg(dir.join("d.c"))

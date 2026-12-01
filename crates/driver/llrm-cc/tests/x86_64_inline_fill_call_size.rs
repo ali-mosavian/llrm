@@ -4,6 +4,8 @@
 //! QuickrBasic's `justify` was copied into `set` three times (`file.c`, 445 B
 //! against gcc's 212). Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -11,9 +13,7 @@ use std::path::Path;
 
 fn assembly() -> String {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("inline-fill-call-size-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("inline-fill-call-size");
     let asm = dir.join("a.s");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

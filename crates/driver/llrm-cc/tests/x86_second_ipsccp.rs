@@ -5,6 +5,8 @@
 //! positive control of the SD443 A/B: the bench corpus never reached the pass.
 //! Needs the Open Watcom tree (tools/ow-fetch.sh) and `LLRM_PIN_CLANG`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -20,9 +22,7 @@ fn stage(
         return None;
     }
     let pin_clang = tools::require("LLRM_PIN_CLANG")?;
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86-ipsccp-{target}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("x86-ipsccp-{target}"));
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/second_ipsccp.c");
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_PIN_CLANG", &pin_clang)

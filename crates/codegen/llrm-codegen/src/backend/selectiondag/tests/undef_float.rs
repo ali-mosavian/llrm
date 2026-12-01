@@ -32,6 +32,7 @@ fn an_undef_float_is_zero() {
                 multiply_early_out: None,
                 locked_stack_op: Default::default(),
                 imul_if_smaller: false,
+                for_size: false,
                 hot_chains: false,
                 share_products: false,
                 cmov: false,

@@ -37,6 +37,7 @@ fn a_mask_of_what_an_assert_zext_holds_is_dropped() {
         multiply_early_out: None,
         locked_stack_op: Default::default(),
         imul_if_smaller: false,
+        for_size: false,
         hot_chains: false,
         share_products: false,
         cmov: true,

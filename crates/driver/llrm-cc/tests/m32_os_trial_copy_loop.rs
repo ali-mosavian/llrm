@@ -5,6 +5,8 @@
 //! call's `rep movsd` cost; at -Os bytes decide (ruling of 2026-11-28), so the
 //! 23 B smaller loop stays. Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -12,13 +14,7 @@ use std::path::Path;
 
 fn asm_of(source: &Path) -> String {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "os-copy-loop-{}-{}",
-        std::process::id(),
-        source.as_os_str().len()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("os-copy-loop-{}", source.as_os_str().len()));
     let asm = dir.join("a.s");
     let run = tools::cc("x86_32-linux")
         .env("LLRM_LLC", llc)
@@ -45,9 +41,7 @@ fn a_row_copy_of_run_time_length_stays_the_smaller_loop_though_the_call_runs_les
 /// weight must not make one.
 #[test]
 fn a_copy_of_three_known_words_is_never_a_memcpy_call() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("os-copy-three-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("os-copy-three");
     let path = dir.join("copy3.c");
     std::fs::write(&path, "extern int s[3], d[3];\nvoid copy3(void) { int i; for (i = 0; i < 3; i++) d[i] = s[i]; }\n")
         .unwrap();

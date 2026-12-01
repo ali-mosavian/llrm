@@ -3,16 +3,14 @@
 //! Semantics(op=div ...)") because `divide_mem` refused width 1. The corpus
 //! sweep lost div8.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-use std::path::Path;
-
 #[test]
 fn test_m32_dag_a_byte_divide_by_a_stack_argument_assembles() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("div8-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("div8");
     std::fs::write(
         dir.join("c.c"),
         "unsigned char ud(unsigned char a, unsigned char b) { return a / b; }\n\

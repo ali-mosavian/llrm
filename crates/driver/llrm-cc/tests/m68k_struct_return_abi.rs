@@ -4,10 +4,11 @@
 //! called by value went to a callee that read a hidden pointer. Needs
 //! `LLRM_CLANG_M68K`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-use std::path::Path;
 use std::process::Command;
 
 use llrm_target::calling::Calling;
@@ -34,8 +35,7 @@ fn clang_returns_through_a_buffer_the_structs_calling_toml_leaves_out_of_registe
             )
         })
         .collect();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m68ksret-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m68ksret");
     std::fs::write(dir.join("f.c"), source).unwrap();
     let run = Command::new(clang)
         .args(["--target=m68k-linux-gnu", "-O1", "-S", "-emit-llvm", "-o", "-"])

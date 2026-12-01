@@ -62,6 +62,30 @@ def flag_configurations(source: str) -> list[list[str]]:
     return []
 
 
+MODE_FLAG = re.compile(r"-m(16|32|64)")
+
+
+def configuration_for(target: str, source: str) -> list[str]:
+    """The `// flags:` configuration a cell of TARGET is built with. An x86 target takes the one that names its `-m<N>`; a
+    configuration that names none, beside one that does, is real mode (`dosbatch.REAL_MODE`, what the run harness reads), and
+    where none names a mode every one is for every x86 target. Any other target, or none, takes the first."""
+    configurations = flag_configurations(source)
+    if not configurations:
+        return []
+    family = FAMILY.match(target)
+    if family is None:
+        return configurations[0]
+
+    def mode(flags: list[str]) -> int | None:
+        return next((int(found[1]) for one in flags if (found := MODE_FLAG.fullmatch(one))), None)
+
+    named = any(mode(one) for one in configurations)
+    for one in configurations:
+        if (mode(one) or (16 if named else None)) in (None, int(family.group(1))):
+            return one
+    return configurations[0]
+
+
 def x86_32_only(source: str) -> bool:
     """Every configuration of the program's flags forces a 32-bit x86 mode (`-m32`, `-mabi=sysv`): its .out was written for 32-bit int and pointers."""
     configurations = flag_configurations(source)
