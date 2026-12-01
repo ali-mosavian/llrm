@@ -1,26 +1,22 @@
-//! m32 (i486) -Os: a loop is rotated where the finished code runs less for a
-//! few bytes (ROTATION-HOT), priced with its `fxch`es at their clocks. One
-//! module per case: the trial keeps or puts back a module's rotations together.
+//! m32 (i486) -Os: the rotation trials (ROTATION-HOT) keep the smaller module,
+//! a tie broken by the clocks, priced with its `fxch`es. One module per case:
+//! the trial keeps or puts back a module's rotations together.
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 fn compiled(file: &str) -> String {
     static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m32osrot-{}-{call}", std::process::id()));
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = scratch::dir(&format!("m32osrot-{call}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let done = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+    let done = tools::cc("x86_32-linux")
+        .env("LLRM_LLC", tools::llc())
         .args(["-Os", "-w", "-S", "-march=i486", "-mabi=sysv", "-o"])
         .arg(dir.join("d.s"))
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c").join(file))
@@ -42,13 +38,13 @@ fn function(
         .collect()
 }
 
-/// A counted loop was left with its exit test at the top and a `jmp` back on
-/// every trip, for 5 bytes over the 4 a loop was allowed (floats -Os: 112,090
-/// clk against clang's rotated 111,087).
+/// A counted loop rotated is 5 bytes larger for fewer clocks (floats -Os:
+/// 112,090 clk against clang's rotated 111,087); 8 B a loop kept it. At -Os
+/// bytes decide (ruling of 2026-11-28): the exit test stays at the top.
 #[test]
-fn test_a_counted_loop_is_rotated_for_a_guard_of_bytes() {
+fn test_a_counted_loop_that_grows_rotated_stays_unrotated() {
     let body = function(&compiled("m32_os_rotation_count.c"), "bench_floats");
-    assert!(!body.iter().any(|line| line.starts_with("jmp ")), "a `jmp` closes the loop:\n{}", body.join("\n"));
+    assert!(body.iter().any(|line| line.starts_with("jmp ")), "the larger rotated loop was kept:\n{}", body.join("\n"));
 }
 
 /// The rotated loop of a tail recursion holds two `fxch` a trip, 4 clocks each

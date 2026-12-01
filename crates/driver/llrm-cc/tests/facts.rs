@@ -4,11 +4,12 @@
 //! `LLRM_REQUIRE_PIN_CLANG` is set (tools/debug-gate.env, and CI's setup action
 //! when it requires clang), so a gate cannot pass them by skipping.
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 
 const SOURCE: &str = "int add(int *restrict a, int *restrict b, int *restrict c) { return *a + *b + *c; }\n\
                       int halve(int x) { return x / 2; }\n";
@@ -16,27 +17,21 @@ const SOURCE: &str = "int add(int *restrict a, int *restrict b, int *restrict c)
 /// The `define` lines of the first and the last stage dump of `SOURCE`
 /// compiled at -O2, or `None` without the clang.
 fn defines(name: &str) -> Option<(Vec<String>, Vec<String>)> {
-    if std::env::var_os("LLRM_PIN_CLANG").is_none() {
+    if tools::tool("LLRM_PIN_CLANG").is_none() {
         assert!(
             std::env::var_os("LLRM_REQUIRE_PIN_CLANG").is_none(),
             "LLRM_REQUIRE_PIN_CLANG is set, and LLRM_PIN_CLANG is not"
         );
-        eprintln!("SKIPPED: LLRM_PIN_CLANG names no pinned clang");
+    }
+    if !tools::needs("x86_32-linux") {
         return None;
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     // On disk: `--dump` refuses a tmpfs.
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("{name}"));
     std::fs::write(dir.join("f.c"), SOURCE).unwrap();
     let dump = dir.join("dump");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+    let run = tools::cc("x86_32-linux")
+        .env("LLRM_LLC", tools::llc())
         .args(["-m32", "-O2", "-c", "--dump"])
         .arg(&dump)
         .arg("-o")
@@ -65,8 +60,14 @@ fn defines(name: &str) -> Option<(Vec<String>, Vec<String>)> {
     Some(found)
 }
 
-fn of<'a>(defines: &'a [String], function: &str) -> &'a str {
-    defines.iter().find(|line| line.contains(&format!("@{function}("))).unwrap_or_else(|| panic!("{function}: {defines:?}"))
+fn of<'a>(
+    defines: &'a [String],
+    function: &str,
+) -> &'a str {
+    defines
+        .iter()
+        .find(|line| line.contains(&format!("@{function}(")))
+        .unwrap_or_else(|| panic!("{function}: {defines:?}"))
 }
 
 /// C99 6.7.3.1: the three restrict parameters of `add` reach the backend

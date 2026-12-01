@@ -62,6 +62,7 @@ pub fn machine<'a>(
 const UNOPTIMIZED: &[&str] = &[
     "EarlyTailDuplicate",
     "LoopSlots",
+    "PostRaLicm",
     "Scheduler",
     "Coalescer",
     "JoinStackPointer",
@@ -146,9 +147,11 @@ const SLOTS: &[(&str, &str)] = &[
     ("FloatAssign", "floatassign@7"),
     ("FloatPrep", "floatassign@7"),
     ("FloatAlloc", "floatalloc@8"),
+    ("FixedCopies", "fixedcopies@9"),
     ("TwoAddress", "twoaddr@9"),
     ("Coalescer", "coalesce@10"),
     ("JoinStackPointer", "coalesce@10"),
+    ("ColdReadCopies", "coldreadcopies@11"),
     ("RegAlloc", "allocate@11"),
     ("ParallelCopy", "parcopy@12"),
     ("Prologue", "prologue@13"),
@@ -157,6 +160,7 @@ const SLOTS: &[(&str, &str)] = &[
     ("FixupBW", "fixupbw@14"),
     ("FixupLEAs", "fixupleas@14"),
     ("LoopSlots", "loopslots@15"),
+    ("PostRaLicm", "postralicm@15"),
     ("Scheduler", "schedule@16"),
     ("BranchFolder", "jumps@17"),
     ("TailDuplicate", "jumps@17"),
@@ -219,7 +223,7 @@ pub fn machine_with<'a>(
         // On SSA, ahead of the cmov conversion and EarlyMachineLICM (the pin's
         // addILPOpts): a chain of one integer operation rebuilt so its late
         // operand joins last.
-        Box::new(crate::backend::combiner::MachineCombiner),
+        Box::new(crate::backend::combiner::MachineCombiner { cpu: target }),
         // On SSA, right after it (the pin's addILPOpts): a conditional move of
         // a load, or one that waits on its condition in a loop, is a branch.
         Box::new(crate::backend::cmovconversion::CmovConversion { cpu: target }),
@@ -262,6 +266,9 @@ pub fn machine_with<'a>(
         // On SSA, after sinking (the pin's PeepholeOptimizer): a subtract
         // nothing reads is a compare (optimizeCompareInstr).
         Box::new(crate::backend::peepholeopt::PeepholeOptimizer { size: target.size }),
+        // The pin's second `DeadMachineInstructionElim`, after sinking and the
+        // peephole, before PHI elimination: what they left unread.
+        Box::new(crate::backend::deadmi::DeadMachineInstructionElim),
         // On SSA, before the pin allocates: two addresses that differ in a
         // displacement are one (X86OptimizeLEAs, pre-RA).
         Box::new(crate::backend::leaopt::OptimizeLeas { size: target.size }),
@@ -278,11 +285,18 @@ pub fn machine_with<'a>(
             align: registers.align,
             stack: registers.stack,
             // A function with variable-sized objects reserves no frame and
-            // pushes every area (`CallFrameOpt::allocates_dynamically`).
-            has_var_sized: false,
+            // pushes every area (`CallFrameOpt::allocates_dynamically`); so
+            // does one whose frame cannot hold the area (the pin's
+            // `CannotReserveFrame`).
+            has_var_sized: frame.as_ref().is_some_and(|frame| !frame.borrow().reserves_call_frame),
             slow_two_mem_ops: false,
             call_alignment: target.call_alignment(),
             phase_step: registers.object_align.max(registers.slot),
+            cleanup: Some(target.clone()),
+            pushes_pad: target.pushes_pad(1),
+            slot_scratch: registers.slot_scratch,
+            in_bytes: target.call_frames_in_bytes(),
+            saved: registers.saved.len(),
         }),
         // On SSA, right after the pushes are made: a pushed value a load made,
         // read nowhere else, is pushed from the load's cell (the pin:
@@ -326,6 +340,12 @@ pub fn machine_with<'a>(
             status_word: classes.status_word(),
         }),
         Box::new(floatalloc::FloatAlloc { frame: frame.clone(), classes: Rc::clone(classes), cpu: Some(target), pool }),
+        Box::new(crate::backend::constrain::FixedCopies {
+            classes: Rc::clone(classes),
+            size: target.size,
+            segments: segments.clone(),
+            pinned: pinned.clone(),
+        }),
         Box::new(twoaddr::TwoAddress {
             lea: target.three_address_for(target.size || target.min_size),
             loop_carried: target.commutes_loop_carried(),
@@ -343,12 +363,32 @@ pub fn machine_with<'a>(
             keeps_split_params: classes.splits_params_for_shrink_wrap,
             ..Coalescer::new(None, segments, classes)
         }),
+        // The same phase at each place `Target::fixed_copies_at` says
+        // (DEVIATE FC-AFTER-COALESCE, FC-AFTER-SCHEDULER): the two the target
+        // does not want are dropped below.
+        Box::new(crate::backend::constrain::FixedCopies {
+            classes: Rc::clone(classes),
+            size: target.size,
+            segments: segments.clone(),
+            pinned: pinned.clone(),
+        }),
         // After TwoAddress and the coalescer, before any value is placed: the
         // pin's pre-RA scheduler, bottom-up by pressure.
         Box::new(crate::backend::machinesched::MachineScheduler {
             classes: Rc::clone(classes),
             segments: segments.clone(),
             model: Rc::new(crate::backend::schedmodel::GenericModel),
+        }),
+        Box::new(crate::backend::constrain::ColdReadCopies {
+            classes: Rc::clone(classes),
+            segments: segments.clone(),
+            pinned: pinned.clone(),
+        }),
+        Box::new(crate::backend::constrain::FixedCopies {
+            classes: Rc::clone(classes),
+            size: target.size,
+            segments: segments.clone(),
+            pinned: pinned.clone(),
         }),
         Box::new(
             allocate::RegAlloc::new(Some(&pinned), frame.clone(), ProfileOrName::Profile(target), segments, classes)?
@@ -378,6 +418,7 @@ pub fn machine_with<'a>(
             stack: registers.stack,
             width: registers.slot as u32,
             frame: frame.clone(),
+            in_bytes: target.call_frames_in_bytes(),
         }),
         Box::new(prologue::Prologue::new(or_empty(), calls.cloned())),
         // After frame finalization, as the pin: a constant loaded again where
@@ -411,6 +452,8 @@ pub fn machine_with<'a>(
         }),
         // Once spill traffic is final: which slots a loop still reaches.
         Box::new(loopslots::LoopSlots::new(frame.clone(), target, registers.slot as u32, classes)?),
+        // The pin's post-allocation MachineLICM.
+        Box::new(crate::backend::postralicm::PostRaLicm { classes: Rc::clone(classes) }),
         // Scheduling may only move fully allocated machine occurrences.
         Box::new(schedule::Scheduler::new(target)?),
         // The pin's BranchFolderPass, which runs before TailDuplicatePass.
@@ -442,6 +485,21 @@ pub fn machine_with<'a>(
         // The pin's pre-emit pass: the distances are those of the final order.
         Box::new(crate::backend::breakfalsedeps::BreakFalseDeps),
     ];
+    let fixed: Vec<usize> =
+        phases.iter().enumerate().filter(|(_, phase)| phase.class_name() == "FixedCopies").map(|(at, _)| at).collect();
+    if let [early, middle, late] = fixed[..] {
+        use llrm_target::FixedCopiesAt::{AfterCoalescer, AfterScheduler, BeforeTwoAddress};
+        let kept = match classes.fixed_copies_at {
+            BeforeTwoAddress => early,
+            AfterCoalescer => middle,
+            AfterScheduler => late,
+        };
+        for at in [late, middle, early] {
+            if at != kept {
+                phases.remove(at);
+            }
+        }
+    }
     // A target's own phase list (the pin's TargetPassConfig): what it names is
     // left out, and a name that is no phase is an error, not a silent no-op.
     for name in omitted {
@@ -494,6 +552,7 @@ pub fn verified(
     let mut complaints = verify::verify_for(&body, in_ssa, spaces);
     if let Some(arguments) = allocated {
         complaints.extend(verify::physical(&body, arguments));
+        complaints.extend(verify::physical_vector(&body, arguments));
     }
     if let Some(first) = complaints.first() {
         return Err(Malformed(format!("{stage}: {first}")));
@@ -761,6 +820,24 @@ mod tests {
         }
     }
 
+    /// x86-16 makes the fixed-register copies after the coalescer and before
+    /// the scheduler (DEVIATE FC-AFTER-COALESCE): before it, `far_move`'s
+    /// frame was 4 B larger (m16 Os, +16 B in 21 BASIC EXEs). One box, not
+    /// two or three.
+    #[test]
+    fn test_x86_16_makes_its_fixed_copies_after_the_coalescer_once() {
+        let names: Vec<&'static str> =
+            machine(&IndexMap::default(), None, None, None, false, "486", &crate::backend::target::BUILT_IN)
+                .expect("phases")
+                .iter()
+                .map(|phase| phase.class_name())
+                .collect();
+        let fixed: Vec<usize> = (0..names.len()).filter(|&at| names[at] == "FixedCopies").collect();
+        let at = |one: &str| names.iter().position(|name| *name == one).expect(one);
+        assert_eq!(fixed.len(), 1, "{names:?}");
+        assert!(at("Coalescer") < fixed[0] && fixed[0] < at("MachineScheduler"), "{names:?}");
+    }
+
     /// `llc -O2 -debug-pass` has X86FixupSetCC before the pre-RA scheduler;
     /// ours ran after it, so the zero a `setcc` needs was placed once the
     /// order was fixed (x_rle m32: a `lea` in another place).
@@ -902,6 +979,22 @@ mod tests {
             assert!(!names.contains(&gone), "{gone} runs at -O0: {names:?}");
         }
         assert!(names.contains(&"ControlFlow"), "the jump to the next block is dropped at -O0: {names:?}");
+    }
+
+    /// The pin runs `DeadMachineInstructionElim` twice, the second after
+    /// `PeepholeOptimizer` and before PHI elimination; ours ran it once, so
+    /// what sinking and the peephole left unread reached the coalescer.
+    #[test]
+    fn test_dead_instruction_elimination_runs_again_after_the_peephole() {
+        let o2 = crate::backend::cpu::named("486").unwrap().clone();
+        let phases = machine(&IndexMap::default(), None, None, None, false, &o2, &crate::backend::target::BUILT_IN)
+            .expect("the phases");
+        let names: Vec<&str> = phases.iter().map(|phase| phase.class_name()).collect();
+        let dead: Vec<usize> = (0..names.len()).filter(|&at| names[at] == "DeadMachineInstructionElim").collect();
+        let peephole = names.iter().position(|&one| one == "PeepholeOptimizer").expect("peephole");
+        let phis = names.iter().position(|&one| one == "PhiElimination").expect("phis");
+        assert_eq!(dead.len(), 2, "{names:?}");
+        assert!(peephole < dead[1] && dead[1] < phis, "{names:?}");
     }
 
     /// Every phase `-O0` leaves out is a phase with a slot.

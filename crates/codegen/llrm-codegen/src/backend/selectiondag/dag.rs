@@ -131,6 +131,18 @@ pub struct MemInfo {
     pub ordering: Option<llrm_mir::opcode::AtomicOrdering>,
 }
 
+impl MemInfo {
+    /// `MemSDNode::isSimple`: neither volatile nor ordered past unordered.
+    pub fn is_simple(&self) -> bool {
+        !self.volatile && self.ordering.is_none_or(|one| one == llrm_mir::opcode::AtomicOrdering::Unordered)
+    }
+
+    /// `MemSDNode::isAtomic`.
+    pub fn is_atomic(&self) -> bool {
+        self.ordering.is_some()
+    }
+}
+
 /// `MachinePointerInfo`'s value: what the access is relative to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MemBase {
@@ -319,14 +331,19 @@ pub struct DagConfig {
     /// libcall for the wide one (the 68000's `divs.w` against `__divsi3`).
     /// DEVIATE: the pin's hooks answer for every width at once. Owner m68k.
     pub int_div_cheap_narrow: u32,
-    /// DEVIATE DIV-LIVE: see `Tuning::narrow_divide_live_limit`; 0 is off.
+    /// DEVIATE EXACT-DIV-OS: where `int_div_cheap` keeps divides, an `exact`
+    /// divide by a constant is still `BuildExactSDIV`'s shift and multiply
+    /// (the multiply by the odd part's inverse costs no more bytes than the
+    /// divide's operand setup and clocks far fewer). Owner x86-m32.
+    pub exact_div_inverse: bool,
+    /// DEVIATE DIV-LIVE-M16: see `Tuning::narrow_divide_live_limit`; 0 is off.
     pub div_live_limit: u32,
     /// The widest divide `div_live_limit` governs.
     pub div_live_max_bits: u32,
     /// The values live across the narrow divides of the block this DAG is of.
     pub div_live: u32,
     /// The block's frequency over the entry's (the IR `BlockFrequencies`); 0
-    /// where none was computed. DEVIATE DIV-HOT reads it.
+    /// where none was computed.
     pub block_frequency: f64,
     /// Prices that decide `isIntDivCheap` per divisor and width; see
     /// [`DivPrices`].
@@ -411,6 +428,7 @@ impl Default for DagConfig {
             pointer: EVT::I32,
             int_div_cheap: false,
             int_div_cheap_narrow: 0,
+            exact_div_inverse: false,
             div_live_limit: 0,
             div_live_max_bits: 31,
             div_live: 0,
@@ -512,6 +530,12 @@ pub struct SelectionDAG {
     /// The IR instruction each `IROrder` was made for, in order: what a
     /// debug record's `before` names.
     pub inst_order: Vec<(llrm_mir::module::InstId, u32)>,
+    /// What the middle end proves of the dividend of each divide node
+    /// (`BuilderTarget::dividend_ranges`), by node.
+    pub dividend_ranges: llrm_support::hash::HashMap<u32, super::builder::DividendRange>,
+    /// The range of the divide whose libcall is being made: what the target's
+    /// `make_lib_call` reads of it.
+    pub libcall_dividend: Option<super::builder::DividendRange>,
 
     /// The (low, high) halves type legalization expanded each integer value
     /// into (`ExpandedIntegers`): where a debug record's value went.
@@ -587,7 +611,7 @@ pub struct SelectionDAG {
     /// which `computeKnownBits` of a `LOAD` reads): the node's known-zero
     /// and known-one bits. A load a combine or the legalizer remakes is not
     /// in it.
-    pub load_ranges: std::collections::HashMap<u32, (u128, u128)>,
+    pub load_ranges: llrm_support::hash::HashMap<u32, (u128, u128)>,
     /// The loads of a GOT entry (`MachinePointerInfo::getGOT`); like
     /// `invariant_loads`, the number follows the node into a machine node. The
     /// emitter makes such a load the symbol's External immediate, which the
@@ -654,6 +678,8 @@ impl SelectionDAG {
             live_in_phys: Default::default(),
             lines: Vec::new(),
             inst_order: Vec::new(),
+            dividend_ranges: Default::default(),
+            libcall_dividend: None,
             expanded_integers: Default::default(),
             forwarded: Default::default(),
             replacements: Vec::new(),
@@ -722,8 +748,8 @@ impl SelectionDAG {
         }
     }
 
-    /// DEVIATE DIV-LIVE: the most values live across a narrow divide of this
-    /// block.
+    /// DEVIATE DIV-LIVE-M16: the most values live across a narrow divide of
+    /// this block.
     pub fn set_divide_live(
         &mut self,
         live: u32,
@@ -1975,6 +2001,14 @@ impl SelectionDAG {
         let node = self.intern(op, &types, &[chain, ptr, expected, new], SDNodeFlags::default(), NodeData::Mem(info));
         self.volatile_accesses.insert(node.node);
         node
+    }
+
+    /// `MEMBARRIER`: only a chain, selected to the zero-byte `MEMBARRIER`.
+    pub fn get_membarrier(
+        &mut self,
+        chain: SDValue,
+    ) -> SDValue {
+        self.intern(ISD::Membarrier, &[EVT::OTHER], &[chain], SDNodeFlags::default(), NodeData::None)
     }
 
     /// `ATOMIC_FENCE`: only a chain. The ordering (LLVM's numbering) and the

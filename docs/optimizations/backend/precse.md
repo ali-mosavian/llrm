@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/precse.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/precse.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/precse.rs sha256:c63e593f5c91b0235b63d62c2f70d815ce35f74fbc4e2d85e44e405657bf54b7 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/precse.rs sha256:4efe0b46f42672d60e4690773c219cb4b90da071d8ee725a6833874655e8ed71 -->
 
 # precse
 
@@ -58,12 +58,14 @@ shares it and ours cannot make it again. 71 programs -O2 net 0 (lru -1,
 x_ll_div +1), -Os and m16 unchanged; the skip-edge zero of x_life waits on
 phi operands without a copy (DAG isel).
 
-DEVIATE CSE3 (owner anyisa, exit 2026-11-30: GOT loads taken, or measured
-not to matter): the DAG selector marks a load
-invariant when it reads a constant global or says so (`!invariant.load`, a
-`noalias readonly` argument), and the load of an incoming stack argument (an
-immutable fixed object) and of a constant-pool entry. The pin also takes GOT
-loads, which ours lacks.
+Row CSE3 (a deviation until 2026-12-01): the DAG selector marks a
+load invariant when it reads a constant global or says so
+(`!invariant.load`, a `noalias readonly` argument), and the load of an
+incoming stack argument (an immutable fixed object) and of a constant-pool
+entry. The pin also takes GOT loads; ours does at m64 (`x86_lowering.rs`),
+and the entry is one load before a loop whether or not the mark is there
+(the load is a symbol immediate by then). x86_64 `-fPIC`, two externs read
+three times: two GOT relocations, the pin's two, same sites.
 
 Row CSE5 (was DEVIATE CSE5, retired 2026-10-25): `machinecse.rs`, the same
 elimination after allocation, was ours alone (the pin runs MachineCSE once,

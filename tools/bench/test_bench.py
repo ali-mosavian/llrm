@@ -1216,7 +1216,7 @@ def test_a_kernel_folded_to_a_constant_is_an_error_not_a_row(tmp_path, monkeypat
     exe.write_bytes(b"")
 
     def run(instructions):
-        region = types.SimpleNamespace(instructions=instructions, memory_operands=0, clocks=15, layout_clocks=15, pad_nops=0)
+        region = types.SimpleNamespace(instructions=instructions, memory_operands=0, clocks=15, layout_clocks=15, pad_nops=0, misaligned=0, misaligned_p5=0)
         return lambda *a, **k: types.SimpleNamespace(output=b"15007\n", error="", region=region)
 
     monkeypatch.setattr(bench.maps, "locate", lambda *_: 0)
@@ -1254,7 +1254,8 @@ def test_a_file_program_is_counted_with_its_declared_files_in_a_folder_of_its_ow
     input file, stft_fixed printed -1 for 30825279; the emulator now gets the files the source's `data:` header names."""
     for name in ("jpeg_fixed", "jpeg_single", "stft_fixed", "stft_single"):
         for variant in bench.variants(bench.BENCH / name):
-            assert variant.emulated and variant.ci_bytes == 0, (name, variant.language)
+            # a cut corpus (stft_fixed: ci_bytes since #10685) is checked against the .ci.out made from it
+            assert variant.emulated and (not variant.ci_bytes or (bench.BENCH / name / f"{name}.ci.out").exists()), (name, variant.language)
     exe = tmp_path / "V0.exe"
     exe.write_bytes(b"")
     data = tmp_path / "PHOTO.JPG"
@@ -1579,6 +1580,26 @@ def test_bcc_sh_without_any_dosbox_says_so_not_exit_127(tmp_path):
     done = subprocess.run(["bash", str(bench.ROOT / "tools/callconv/bcc.sh"), str(tmp_path / "out"), "a.c"], capture_output=True, text=True,
                           env={**os.environ, "HOME": str(tmp_path), "LLRM_BIN": str(dist), "DOSRUN": str(tmp_path / "none")})
     assert done.returncode == 2 and "no DOSBox" in done.stderr, (done.returncode, done.stderr)
+
+
+def test_a_borland_level_with_no_c_program_runs_no_job_and_cries_no_failure(tmp_path, monkeypatch, capsys):
+    """A Nib + BASIC run printed "BORLAND JOB FAILED (bcc O1): the job exited 0 and built no object" for each of bcc, tc and tcpp at each level: it had no C program to build."""
+    (tmp_path / "lib").mkdir()
+    monkeypatch.setattr(bench, "BORLAND", {"bcc": (tmp_path, "bcc", {"O1": "-O1"})})
+    monkeypatch.setattr(bench.native, "run_limited", lambda *a, **k: (_ for _ in ()).throw(AssertionError("a job ran")))
+    assert bench.build_borland("bcc", [], "O1", tmp_path / "work") == {}
+    assert "BORLAND JOB FAILED" not in capsys.readouterr().err
+
+
+def test_each_counted_cell_prints_a_stage_line_with_its_place_in_the_level(monkeypatch, capsys):
+    """The 3 h C run printed one line per level and nothing while 3 workers each counted a heavy program for over an hour: slow or stuck could not be told, and no ETA read."""
+    monkeypatch.setattr(bench, "measure", lambda job: {"clocks": job})
+    jobs = [(("a", "c", "O1"), 1), (("b", "c", "O1"), 2), (("c", "c", "O1"), 3)]
+    with bench.ThreadPoolExecutor(max_workers=2) as pool:
+        got = bench.count_cells(pool, jobs, "O1")
+    assert list(got) == [key for key, _ in jobs] and got[("c", "c", "O1")] == {"clocks": 3}
+    lines = [line for line in capsys.readouterr().err.splitlines() if "counted" in line]
+    assert len(lines) == 3 and lines[-1].endswith("O1: counted 3/3 (" + lines[-1].split("(")[1]) and "/3 (" in lines[0], lines
 
 
 def test_a_source_touched_mid_run_refuses_the_next_reference_level_not_the_end(tmp_path, monkeypatch):

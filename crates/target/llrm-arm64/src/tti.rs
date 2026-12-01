@@ -66,6 +66,21 @@ pub enum Cpu {
 }
 
 impl Cpu {
+    /// DEVIATE INLINE-BAR-O2-ARM64 (owner qb-arm64-synth-gfx, exit 2026-12-20):
+    /// the inliner's `DefaultThreshold` at -O2, where the pin's 225 left QB
+    /// text 30,104 B over the best of gcc and clang (86 of 126 modules); gcc
+    /// inlines less. Measured tuning, `generic` only: the smallest bar of
+    /// 150, 160, 175, 200 and 225 at which no bench program newly exceeds the
+    /// best in instructions (150 puts one over; 160: text +11,588 B over the
+    /// best, instructions 0.953 of it against 0.952). A profile with no entry
+    /// keeps the pin's bar.
+    fn inline_threshold_o2(self) -> Option<i64> {
+        match self {
+            Cpu::Generic => Some(160),
+            Cpu::AppleM1 => None,
+        }
+    }
+
     fn name(self) -> &'static str {
         match self {
             Cpu::Generic => "generic",
@@ -558,13 +573,6 @@ pub(crate) fn vector_divide_by_constant_cost(
 }
 
 impl Tti for AArch64 {
-    /// DEVIATE OS-TRIAL-CLOCK-CAP (owner arm64, exit 2026-12-21): the -Os
-    /// unrotated trial keeps a smaller object that costs at most 1% of the
-    /// laid-out work (the strict rule put back fib's 12 B for 0.3%).
-    fn os_trial_clock_cap_percent(&self) -> Option<i64> {
-        Some(1)
-    }
-
     /// DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32-b, exit 2026-12-12): see
     /// `Tuning::late_memcpyopt_at_size`. QB arm64 Os -116 B (dialog -92), no
     /// file worse.
@@ -616,6 +624,22 @@ impl Tti for AArch64 {
     /// own cost is below zero it counts the inline as shrinking the caller.
     fn opt_size_inline_guard_yields_to_negative_cost(&self) -> bool {
         true
+    }
+
+    /// DEVIATE OS-INLINE-TRIAL (owner qb-arm64-synth-gfx, exit 2026-12-04, row
+    /// ARM64-OS-GUARD-SMALL): a call the -Os size guard refused and the
+    /// pin's cost accepts is built inlined in a second compile, kept where
+    /// the finished code is smaller for work within the cap (the units
+    /// cannot see the loads copies share).
+    fn opt_size_inline_finished_trial(&self) -> bool {
+        true
+    }
+
+    /// OS-INLINE-TRIAL: a refused site is built only where the byte model
+    /// reads the copies as at most 5% of the caller larger (QB Os: every
+    /// module the trial shrank had one; most of those it left alone had none).
+    fn opt_size_inline_finished_trial_band(&self) -> Option<i64> {
+        Some(5)
     }
 
     /// `Tti::opt_size_inline_guard_yields_to_inlinehint`: the pin's hint
@@ -740,12 +764,6 @@ impl Tti for AArch64 {
         BYTES_PER_COST_UNIT_MILLI
     }
 
-    /// DEVIATE INL-O1-HOT: a hot -O1 site inlines where the code grows by no
-    /// more than the call it removes.
-    fn inline_o1_hot_growth_percent(&self) -> Option<i64> {
-        Some(100)
-    }
-
     /// The pin's threshold alone at -O2/-O3: AArch64 is a large platform, and
     /// the 11-04 rule of bytes against clocks on a hot path is for the small
     /// ones (6502, z80, m68k, m16). The earlier fit (62.5 milliclocks a byte)
@@ -777,6 +795,16 @@ impl Tti for AArch64 {
     }
 
     /// 250 clocks a byte (the bar's price, as UP1 and the speed inline rate).
+    fn inline_threshold_at_level(
+        &self,
+        level: u8,
+    ) -> Option<i64> {
+        match level {
+            2 => self.cpu.inline_threshold_o2(),
+            _ => None,
+        }
+    }
+
     fn speed_milliclocks_per_byte(&self) -> i64 {
         250_000
     }

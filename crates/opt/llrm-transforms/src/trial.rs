@@ -27,6 +27,32 @@
 
 use std::cell::{Cell, RefCell};
 
+/// A build stage's results by the settings of that stage and of every stage
+/// before it. A trial declares the first stage it changes by the settings it
+/// changes: a stage whose key is as before is taken, not built again.
+pub struct Reuse<K, V>(RefCell<Vec<(K, V)>>);
+
+impl<K, V> Default for Reuse<K, V> {
+    fn default() -> Self {
+        Reuse(RefCell::new(Vec::new()))
+    }
+}
+
+impl<K: PartialEq, V: Clone> Reuse<K, V> {
+    pub fn get_or(
+        &self,
+        key: K,
+        make: impl FnOnce() -> Result<V, String>,
+    ) -> Result<V, String> {
+        if let Some((_, found)) = self.0.borrow().iter().find(|(one, _)| *one == key) {
+            return Ok(found.clone());
+        }
+        let made = make()?;
+        self.0.borrow_mut().push((key, made.clone()));
+        Ok(made)
+    }
+}
+
 thread_local! {
     /// The unrolled size under which every loop is unrolled, set while the
     /// trial compile runs.
@@ -42,7 +68,6 @@ thread_local! {
     static ROTATED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// The loops ROTATION-TRIAL noted, counted apart from the functions they
     /// are in.
-    static ROTATED_LOOPS: Cell<usize> = const { Cell::new(0) };
     /// Set while the trial compile of ROTATION-HOT runs: a loop whose copied
     /// guard does not fold and whose trips are not counted is rotated as well.
     static MORE: Cell<bool> = const { Cell::new(false) };
@@ -67,6 +92,12 @@ thread_local! {
     /// size guard binds an `inlinehint` callee as it does any other.
     static HINTED_CALLS_KEPT: Cell<bool> = const { Cell::new(false) };
     static NEGATIVE_CALLS_KEPT: Cell<bool> = const { Cell::new(false) };
+    /// Set while the trial compile of INLINEHINT-LOOP-TRIAL runs: the size
+    /// guard binds a callee at a site in a loop as it does elsewhere.
+    static LOOP_CALLS_KEPT: Cell<bool> = const { Cell::new(false) };
+    /// The callers with a loop-site call that only a yield let the size guard
+    /// pass.
+    static LOOP_YIELDS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static NEGATIVE_YIELDS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// The callers with a call of an `inlinehint` callee that only the hint's
     /// yield let the size guard pass.
@@ -77,6 +108,36 @@ thread_local! {
     /// The callers with a call that only the hot-site yield let the size bound
     /// pass.
     static HOT_YIELDS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// Set while the trial compile of IPRA-OS-TRIAL runs: a function that
+    /// binds locally takes part in the callee-written-register facts.
+    static IPRA_BINDS_LOCAL: Cell<bool> = const { Cell::new(false) };
+    /// Whether a module compiled since the last take had a locally binding
+    /// function a caller in it calls.
+    static IPRA_MATTERS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// DEVIATE IPRA-OS-TRIAL: whether the trial compile that lets locally binding
+/// functions take part in the callee-written-register facts is running.
+pub fn ipra_binds_local() -> bool {
+    IPRA_BINDS_LOCAL.with(Cell::get)
+}
+
+/// Runs `body` with those functions taking part.
+pub fn with_ipra_binds_local<T>(body: impl FnOnce() -> T) -> T {
+    let before = IPRA_BINDS_LOCAL.with(|cell| cell.replace(true));
+    let value = body();
+    IPRA_BINDS_LOCAL.with(|cell| cell.set(before));
+    value
+}
+
+/// Notes that the facts would differ for the module being compiled.
+pub fn note_ipra_matters() {
+    IPRA_MATTERS.with(|cell| cell.set(true));
+}
+
+/// Whether [`note_ipra_matters`] was called since the last call.
+pub fn take_ipra_matters() -> bool {
+    IPRA_MATTERS.with(|cell| cell.replace(false))
 }
 
 /// DEVIATE HOT-INLINE-TRIAL (beyond the pin; owner x86-m32-b, exit
@@ -115,10 +176,12 @@ pub fn take_hot_yields() -> Vec<String> {
 /// DEVIATE INLINEHINT-GROWTH-TRIAL (beyond the pin; gcc's `-Os` inliner takes
 /// a callee only while the unit does not grow, `ipa-inline.cc`
 /// `want_inline_small_function_p` over `estimate_edge_growth`; owner x86-m32,
-/// exit 2026-11-30): whether the trial compile that keeps the call of an
-/// `inlinehint` callee the size guard would refuse is running. The pin's hint
-/// threshold (325) lets the callee in whatever it costs in bytes; the units
-/// cannot say what the copies fold to, so the finished object decides.
+/// exit 2026-12-21, measured 2026-11-30 QB m32 -Os: both hint trials: ours is
+/// -1492 B vs the pin of it the loop one +212 B): whether the trial compile
+/// that keeps the call of an `inlinehint` callee the size guard would refuse is
+/// running. The pin's hint threshold (325) lets the callee in whatever it costs
+/// in bytes; the units cannot say what the copies fold to, so the finished
+/// object decides.
 pub fn keeping_hinted_calls() -> bool {
     HINTED_CALLS_KEPT.with(Cell::get)
 }
@@ -145,6 +208,40 @@ pub fn with_kept_negative_calls<T>(body: impl FnOnce() -> T) -> T {
     let value = body();
     NEGATIVE_CALLS_KEPT.with(|cell| cell.set(before));
     value
+}
+
+/// DEVIATE INLINEHINT-LOOP-TRIAL (beyond the pin, which has no loop exemption
+/// without a profile; owner x86-m32, exit 2026-12-21, measured 2026-11-30 QB
+/// m32 -Os: ours is -212 B vs the pin in 3 modules): whether the trial compile
+/// that keeps the calls the size guard's yields let through at a site in a loop
+/// is running. A loop site is its own bundle, so a bundle the clock cap refuses
+/// cannot put back the cold sites' bytes (see [`keeping_hinted_calls`]).
+pub fn keeping_loop_calls() -> bool {
+    LOOP_CALLS_KEPT.with(Cell::get)
+}
+
+/// Runs `body` with those calls kept.
+pub fn with_kept_loop_calls<T>(body: impl FnOnce() -> T) -> T {
+    let before = LOOP_CALLS_KEPT.with(|cell| cell.replace(true));
+    let value = body();
+    LOOP_CALLS_KEPT.with(|cell| cell.set(before));
+    value
+}
+
+/// Notes that a yield let a loop-site call in `function` through the size
+/// guard, which a trial may refuse.
+pub(crate) fn note_loop_yield(function: &str) {
+    LOOP_YIELDS.with(|list| {
+        let mut list = list.borrow_mut();
+        if !list.iter().any(|one| one == function) {
+            list.push(function.to_owned());
+        }
+    });
+}
+
+/// The callers [`note_loop_yield`] saw since the last call.
+pub fn take_loop_yields() -> Vec<String> {
+    LOOP_YIELDS.with(|list| std::mem::take(&mut *list.borrow_mut()))
 }
 
 /// Notes that the negative-cost yield let a call in `function` through the
@@ -180,7 +277,7 @@ pub fn take_hint_yields() -> Vec<String> {
 }
 
 /// DEVIATE SWITCH-LOOKUP-TRIAL (beyond the pin; gcc's `-Os` keeps the compares
-/// of a sparse switch; owner x86-m32, exit 2026-11-30): whether the trial
+/// of a sparse switch; owner x86-m32, exit 2026-12-21): whether the trial
 /// compile that builds no lookup table is running. The table is data bytes
 /// against the compares' code bytes, which only the object prices.
 pub fn refusing_lookup_tables() -> bool {
@@ -205,7 +302,7 @@ pub fn take_lookup_tables() -> usize {
     LOOKUPS_BUILT.with(|count| count.replace(0))
 }
 
-/// DEVIATE LIR-COPY-TRIAL (beyond the pin; owner x86-m32, exit 2026-11-30):
+/// DEVIATE LIR-COPY-TRIAL (beyond the pin; owner x86-m32, exit 2026-12-21):
 /// whether the trial compile that keeps copy loops of an unknown count is
 /// running. The pin calls `memcpy` for them; whether the call is fewer bytes
 /// than the loop depends on the sequence around it, so the object decides.
@@ -238,7 +335,7 @@ pub fn take_copy_calls() -> Vec<String> {
 }
 
 /// DEVIATE JT-LATCH-TRIAL (beyond the pin; gcc's `-Os` backward threader
-/// refuses a path through a loop latch; owner x86-m32, exit 2026-11-30):
+/// refuses a path through a loop latch; owner x86-m32, exit 2026-12-21):
 /// whether the trial compile that does not copy a loop latch is running.
 pub fn keeping_latches() -> bool {
     LATCH_KEPT.with(Cell::get)
@@ -370,32 +467,25 @@ pub fn keeps_at_o1(
 
 #[cfg(test)]
 mod tests {
-    use super::{keeps_at_o1, keeps_smaller_at_size};
-
-    /// jpeg_fixed -Os after an address-pair change: the work model priced one
-    /// shape at 2.5e17 against 4e10 for the other, and `-saved * 100`
-    /// overflowed i64 (a debug panic; a release wrap kept or dropped the
-    /// trial at random). The work an astronomically worse shape adds is
-    /// over any cap.
     #[test]
-    fn extreme_work_does_not_overflow_the_trial_rules() {
-        assert!(!keeps_smaller_at_size(-4, -250_727_428_995_872_928, 39_774_383_718, Some(1)));
-        assert!(!keeps_smaller_at_size(-4, i64::MIN, i64::MAX, Some(1)));
-        assert!(keeps_smaller_at_size(-4, i64::MAX, i64::MAX, Some(1)), "it runs less");
-        assert!(keeps_at_o1(i64::MAX, 4, i64::MAX));
-        assert!(!keeps_at_o1(1, i64::MAX, i64::MAX));
+    fn the_work_is_priced_only_on_a_tie_in_bytes() {
+        let unpriced = || -> Result<f64, ()> { panic!("priced though the bytes decide") };
+        assert_eq!(super::chooses_at_size_priced(-1, unpriced), Ok(true));
+        assert_eq!(super::chooses_at_size_priced(1, unpriced), Ok(false));
+        assert_eq!(super::chooses_at_size_priced(0, || Ok::<f64, ()>(5.0)), Ok(true));
+        assert_eq!(super::chooses_at_size_priced(0, || Ok::<f64, ()>(0.0)), Ok(false));
     }
 
-    /// x_transpose -Os (m32): the copy loop saved 20 B and added 178,500 of
-    /// about 1.1M work (+16%); x_switch_ranges: 35 B for +11%.
+    use super::keeps_at_o1;
+
+    /// jpeg_fixed -Os after an address-pair change: the work model priced one
+    /// shape at 2.5e17 against 4e10 for the other, and the rate's products
+    /// overflowed i64 (a debug panic; a release wrap kept or dropped the
+    /// trial at random).
     #[test]
-    fn a_smaller_shape_is_kept_only_within_the_clock_cap() {
-        assert!(!keeps_smaller_at_size(-20, -178_500, 1_100_000, Some(2)));
-        assert!(keeps_smaller_at_size(-20, -178_500, 1_100_000, None), "no cap: bytes alone");
-        assert!(keeps_smaller_at_size(-23, -1_000, 1_100_000, Some(2)));
-        assert!(keeps_smaller_at_size(-4, 15, 1_100_000, Some(2)), "it runs less");
-        assert!(!keeps_smaller_at_size(0, 100, 1_100_000, Some(2)), "no byte saved");
-        assert!(keeps_smaller_at_size(-4, -50, 0, Some(2)), "no work known: bytes alone");
+    fn extreme_work_does_not_overflow_the_trial_rules() {
+        assert!(keeps_at_o1(i64::MAX, 4, i64::MAX));
+        assert!(!keeps_at_o1(1, i64::MAX, i64::MAX));
     }
 
     /// x_life -O1 (m32): the 3x3 nest unrolled ran half the work (212,914
@@ -436,7 +526,6 @@ pub fn with_unrotated<T>(body: impl FnOnce() -> T) -> T {
 /// Notes that `function` has a counted loop of an unfolded guard that was
 /// rotated and a trial may leave as it was.
 pub(crate) fn note_rotated(function: &str) {
-    ROTATED_LOOPS.with(|count| count.set(count.get() + 1));
     ROTATED.with(|list| {
         let mut list = list.borrow_mut();
         if !list.iter().any(|one| one == function) {
@@ -445,22 +534,12 @@ pub(crate) fn note_rotated(function: &str) {
     });
 }
 
-/// The loops [`note_rotated`] saw since [`clear_rotated_loops`].
-pub fn rotated_loops() -> usize {
-    ROTATED_LOOPS.with(Cell::get)
-}
-
-/// Forgets the loops counted for an earlier compile.
-pub fn clear_rotated_loops() {
-    ROTATED_LOOPS.with(|count| count.set(0));
-}
-
 /// The functions noted by [`note_rotated`] since the last call.
 pub fn take_rotated() -> Vec<String> {
     ROTATED.with(|list| std::mem::take(&mut *list.borrow_mut()))
 }
 
-/// DEVIATE ROTATION-HOT (beyond the pin; owner x86-m32, exit 2026-11-24):
+/// DEVIATE ROTATION-HOT (beyond the pin; owner x86-m32, exit 2026-12-21):
 /// whether the trial compile that also rotates the loops of an unfolded guard
 /// and uncounted trips is running. The pin rotates them at -Os; RS1 leaves
 /// them, and the finished code decides which pays (hot loops: fewer executed
@@ -494,22 +573,6 @@ pub fn take_left() -> (Vec<String>, usize) {
     LEFT.with(|list| std::mem::take(&mut *list.borrow_mut()))
 }
 
-/// Bytes a loop that ROTATION-HOT rotates may add (a copied guard: a compare
-/// and a jump), where the target (`Tti::rotation_hot_bytes_per_loop`) does not
-/// say.
-pub const ROTATION_HOT_BYTES_PER_LOOP: i64 = 4;
-
-/// Whether the ROTATION-HOT compile is kept: it executes less, and grows the
-/// code by no more than `bytes` for each loop it rotated.
-pub fn keeps_rotation_hot(
-    saved: i64,
-    added: i64,
-    loops: usize,
-    bytes: i64,
-) -> bool {
-    saved > 0 && added <= bytes * loops as i64
-}
-
 /// A function of more instructions than this is not priced twice: the second
 /// compile of a big function costs more than the loops in it can save
 /// (known_loads_walks.c -Os: one 6219-instruction `main`, 2.27x the
@@ -517,45 +580,29 @@ pub fn keeps_rotation_hot(
 /// 2038 (x_jpeg_fixed -Os, -213 B), so 1024 gave that away.
 pub const ROTATION_TRIAL_MAX_INSTRUCTIONS: usize = 4096;
 
-/// Whether the unrotated trial is kept at -Os, where bytes are the one strict
-/// axis: it is smaller. A tie keeps the pass's own result.
-pub fn keeps_at_size(added: i64) -> bool {
-    added < 0
+/// The -Os choice between the compile in force and a trial's other compile
+/// (ruling of 2026-11-28): the one of fewer bytes; on equal bytes the one that
+/// runs less. `added` is the other's bytes over the kept one's, `saved` the
+/// work it saves, None (or not finite) where either is unpriced. A full tie
+/// keeps the pass's own result.
+pub fn chooses_at_size(
+    added: i64,
+    saved: Option<f64>,
+) -> bool {
+    added < 0 || (added == 0 && saved.is_some_and(|saved| saved > 0.0))
 }
 
-/// DEVIATE OS-TRIAL-CLOCK-CAP: whether a trial that keeps a smaller shape at
-/// -Os is kept. The object is smaller (`added` < 0) and, where the target caps
-/// the clocks a trial may cost (`cap`, percent of the code's work without it,
-/// `base`), the work it adds (`-saved`) stays within the cap. Where the model
-/// has no work for either shape (`base` 0) bytes alone decide, as without a
-/// cap.
-pub fn keeps_smaller_at_size(
+/// [`chooses_at_size`] where the work saved is priced by `saved`, run only on
+/// a tie in bytes: a target whose clocks cost a compile prices them only where
+/// they decide.
+pub fn chooses_at_size_priced<E>(
     added: i64,
-    saved: i64,
-    base: i64,
-    cap: Option<i64>,
-) -> bool {
-    if added >= 0 {
-        return false;
+    saved: impl FnOnce() -> Result<f64, E>,
+) -> Result<bool, E> {
+    if added != 0 {
+        return Ok(chooses_at_size(added, None));
     }
-    match cap {
-        Some(cap) if base > 0 && saved < 0 => -i128::from(saved) * 100 <= i128::from(cap) * i128::from(base),
-        _ => true,
-    }
-}
-
-/// DEVIATE UNROLL-OS-TRIAL: whether the -Os unroll trial is kept: the object is
-/// smaller, or it grows by at most `ROTATION_HOT_BYTES_PER_LOOP` for each
-/// function the trial took and the code runs less. `bytes_strict`
-/// (`Tuning::unroll_trial_bytes_strict`): bytes are the one axis at -Os, so
-/// only the smaller object is kept.
-pub fn keeps_unroll_at_size(
-    saved: i64,
-    added: i64,
-    functions: usize,
-    bytes_strict: bool,
-) -> bool {
-    added < 0 || (!bytes_strict && saved > 0 && added <= ROTATION_HOT_BYTES_PER_LOOP * functions as i64)
+    Ok(chooses_at_size(0, Some(saved()?)))
 }
 
 /// The names of the functions whose finished bodies differ between two modules
@@ -667,6 +714,8 @@ pub fn with_pin_inlines<T>(body: impl FnOnce() -> T) -> T {
 thread_local! {
     /// The sites the second compile keeps as calls, while it runs.
     static OUTLINED: RefCell<Vec<Site>> = const { RefCell::new(Vec::new()) };
+    /// Set while the second compile keeps every site the bound accepts a call.
+    static OUTLINE_ALL: Cell<bool> = const { Cell::new(false) };
     /// The sites a compile accepted within the byte model's error, at -Os.
     static ACCEPTED: RefCell<Vec<Site>> = const { RefCell::new(Vec::new()) };
 }
@@ -682,12 +731,22 @@ pub fn with_outlined<T>(
     value
 }
 
+/// Runs `body` with every site the size bound accepts (and
+/// [`note_accepted`] notes) kept as a call.
+pub fn with_outlined_all<T>(body: impl FnOnce() -> T) -> T {
+    let before = OUTLINE_ALL.with(|cell| cell.replace(true));
+    let value = body();
+    OUTLINE_ALL.with(|cell| cell.set(before));
+    value
+}
+
 /// Whether the trial compile in force keeps this site a call.
 pub(crate) fn outlines(
     caller: &str,
     callees: &[String],
 ) -> bool {
-    OUTLINED.with(|list| list.borrow().iter().any(|one| one.caller == caller && one.callees == callees))
+    OUTLINE_ALL.with(Cell::get)
+        || OUTLINED.with(|list| list.borrow().iter().any(|one| one.caller == caller && one.callees == callees))
 }
 
 /// Notes a site accepted at -Os, a candidate for [`with_outlined`].
@@ -918,22 +977,6 @@ mod moved_tests {
         };
         assert!(defined("f") && !defined("g"));
         assert!(differing(&one, &module("1")).is_empty());
-    }
-}
-
-#[cfg(test)]
-mod unroll_keep_tests {
-    use super::*;
-
-    /// x86_64 -Os kept an unroll that grew long_double_union_pun by 13 B (53 ->
-    /// 66; clang 53) because the code ran less: the one strict axis at -Os
-    /// is bytes. A target that says so keeps only the smaller object.
-    #[test]
-    fn a_bytes_strict_unroll_trial_keeps_only_a_smaller_object() {
-        assert!(keeps_unroll_at_size(10, 3, 1, false), "m32 keeps a few bytes for less work");
-        assert!(!keeps_unroll_at_size(10, 3, 1, true), "strict: a grown object is put back");
-        assert!(keeps_unroll_at_size(0, -1, 1, true), "strict: a smaller one stays");
-        assert!(!keeps_unroll_at_size(10, 0, 1, true), "strict: a tie keeps the pass's own result");
     }
 }
 

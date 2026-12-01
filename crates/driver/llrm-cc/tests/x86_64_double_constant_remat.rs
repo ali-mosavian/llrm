@@ -1,21 +1,24 @@
-//! x86-64: a double constant read from the pool and used on both sides of a call is read again, not spilled, and the
-//! load folds into the multiply after the call. The remat predicate knew `movsd` but the scalar double load is
-//! `movsd_x`, so the constant was stored to the stack and reloaded (`mulsd xmm0, [rsp]`, soft_double_add_sub -O1
-//! `main` 113 B against the pin's 107); remade alone it was a load beside the multiply (115 B), where the pin
+//! x86-64: a double constant read from the pool and used on both sides of a
+//! call is read again, not spilled, and the load folds into the multiply after
+//! the call. The remat predicate knew `movsd` but the scalar double load is
+//! `movsd_x`, so the constant was stored to the stack and reloaded (`mulsd
+//! xmm0, [rsp]`, soft_double_add_sub -O1 `main` 113 B against the pin's 107);
+//! remade alone it was a load beside the multiply (115 B), where the pin
 //! (`canFoldAsLoad`) folds it: `mulsd xmm0, [pool]`. Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn a_double_constant_used_across_a_call_is_read_from_the_pool_again_at_x86_64() {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("double-remat-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let llc = tools::llc();
+    let dir = scratch::dir("double-remat");
     let asm = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-O1", "-w", "-S", "-o"])
         .arg(&asm)

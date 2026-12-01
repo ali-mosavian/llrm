@@ -7,7 +7,7 @@ use crate::datalayout::DataLayout;
 use crate::facts::{Fact, Facts};
 use crate::hash::HashMap;
 use crate::module::{Function, GlobalKind, GlobalValue, InstId, Module, Operand, ValueDef};
-use crate::opcode::{Attribute, BinaryOp, Opcode};
+use crate::opcode::{AtomicKind, AtomicOrdering, Attribute, BinaryOp, Opcode};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Effects {
@@ -212,11 +212,55 @@ pub fn noretain(
     inst: InstId,
     index: usize,
 ) -> bool {
-    let (Opcode::Call(info) | Opcode::Invoke(info)) = &function.instruction(inst).opcode else { return false };
-    let declared =
-        callee(context, function, inst).and_then(|one| globals.get(one.0 as usize)).and_then(|one| one.function());
-    info.argument_attrs.get(index).is_some_and(|attrs| Fact::NoRetain.stated_by(attrs))
-        || declared.and_then(|one| one.parameter_attrs.get(index)).is_some_and(|attrs| Fact::NoRetain.stated_by(attrs))
+    argument_attrs(context, globals, function, inst, index).any(|attrs| Fact::NoRetain.stated_by(attrs))
+}
+
+/// `doesNotCapture(i) && (onlyReadsMemory() || onlyReadsMemory(i))` of the
+/// call `inst` and its argument `index`, at the site or on the callee among
+/// `globals`; never an `inalloca` argument, which the call clobbers.
+pub fn only_reads_argument(
+    context: &Context,
+    globals: &[GlobalValue],
+    function: &Function,
+    inst: InstId,
+    index: usize,
+) -> bool {
+    let Opcode::Call(info) = &function.instruction(inst).opcode else { return false };
+    let attrs = || argument_attrs(context, globals, function, inst, index);
+    let states = |fact: Fact| attrs().any(|one| fact.stated_by(one));
+    let in_alloca = attrs().flatten().any(|one| matches!(one, Attribute::Type(name, _) if name == "inalloca"));
+    let reads_only = !stated(&info.attrs).writes
+        || declared(context, globals, function, inst).is_some_and(|one| !stated(&one.attrs).writes);
+    !in_alloca && states(Fact::NoCapture) && (reads_only || states(Fact::ReadOnly) || states(Fact::ReadNone))
+}
+
+/// The declaration among `globals` of the function `inst` calls.
+fn declared<'a>(
+    context: &Context,
+    globals: &'a [GlobalValue],
+    function: &Function,
+    inst: InstId,
+) -> Option<&'a Function> {
+    callee(context, function, inst).and_then(|one| globals.get(one.0 as usize)).and_then(|one| one.function())
+}
+
+/// The attribute lists of argument `index` of the call or invoke `inst`: the
+/// site's, and the callee's parameter's.
+fn argument_attrs<'a>(
+    context: &Context,
+    globals: &'a [GlobalValue],
+    function: &'a Function,
+    inst: InstId,
+    index: usize,
+) -> impl Iterator<Item = &'a Vec<Attribute>> {
+    let (site, parameter) = match &function.instruction(inst).opcode {
+        Opcode::Call(info) | Opcode::Invoke(info) => (
+            info.argument_attrs.get(index),
+            declared(context, globals, function, inst).and_then(|one| one.parameter_attrs.get(index)),
+        ),
+        _ => (None, None),
+    };
+    site.into_iter().chain(parameter)
 }
 
 /// Whether `attrs` confine every access to memory the pointer arguments
@@ -548,6 +592,31 @@ pub fn accessible(
     }
 }
 
+/// What an atomic instruction does to memory, as `mayReadFromMemory` and
+/// `mayWriteToMemory` (Instruction.cpp:1137, :1157) have it: only an
+/// unordered load or store is a plain access. None for any other opcode.
+pub fn atomic(opcode: &Opcode) -> Option<Effects> {
+    let Opcode::Atomic(info) = opcode else { return None };
+    let unordered = !info.volatile && info.ordering == AtomicOrdering::Unordered;
+    Some(match info.kind {
+        AtomicKind::Load if unordered => Effects { reads: true, writes: false },
+        AtomicKind::Store if unordered => Effects { reads: false, writes: true },
+        _ => Effects::ANY,
+    })
+}
+
+/// `Instruction::maySynchronize` (Instruction.cpp:1246) of an instruction that
+/// is no call: a fence other than a single-thread one, a read-modify-write, a
+/// compare-exchange, and a load or store stronger than unordered.
+pub fn may_synchronize(opcode: &Opcode) -> bool {
+    let Opcode::Atomic(info) = opcode else { return false };
+    match info.kind {
+        AtomicKind::Fence => !info.single_thread,
+        AtomicKind::Rmw(_) | AtomicKind::CmpXchg { .. } => true,
+        AtomicKind::Load | AtomicKind::Store => info.ordering > AtomicOrdering::Unordered,
+    }
+}
+
 /// What `inst` may do to memory.
 pub fn of(
     context: &Context,
@@ -557,18 +626,29 @@ pub fn of(
 ) -> Effects {
     let instruction = function.instruction(inst);
     match &instruction.opcode {
-        Opcode::Load { volatile: false, .. } => Effects { reads: true, writes: false },
-        Opcode::Store { volatile: false, .. } => Effects { reads: false, writes: true },
-        // Volatile, as LLVM has it: ordered with every other access.
-        Opcode::Load { .. } | Opcode::Store { .. } => Effects::ANY,
-        // `VAArgInst` reads the list and writes it back advanced.
-        Opcode::VaArg => Effects::ANY,
         Opcode::Call(info) | Opcode::Invoke(info) => {
             let callee = callee(context, function, inst).and_then(|one| callees.get(&one)).map(|one| one.effects);
             let at_site = stated(&info.attrs);
             let declared = callee.unwrap_or(Effects::ANY);
             Effects { reads: at_site.reads && declared.reads, writes: at_site.writes && declared.writes }
         }
+        other => operation(other),
+    }
+}
+
+/// What an instruction other than a call may do to memory
+/// (`mayReadFromMemory`, `mayWriteToMemory`): the one classifier of loads,
+/// stores and atomics. A call or invoke is [`of`]'s.
+pub fn operation(opcode: &Opcode) -> Effects {
+    match opcode {
+        Opcode::Load { volatile: false, .. } => Effects { reads: true, writes: false },
+        Opcode::Store { volatile: false, .. } => Effects { reads: false, writes: true },
+        // Volatile, as LLVM has it: ordered with every other access.
+        Opcode::Load { .. } | Opcode::Store { .. } => Effects::ANY,
+        // `VAArgInst` reads the list and writes it back advanced.
+        Opcode::VaArg => Effects::ANY,
+        Opcode::Atomic(_) => atomic(opcode).unwrap_or(Effects::ANY),
+        Opcode::Call(_) | Opcode::Invoke(_) => Effects::ANY,
         _ => Effects::NONE,
     }
 }

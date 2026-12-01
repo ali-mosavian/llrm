@@ -48,6 +48,7 @@ fn assembled_text(
         selector,
         &llrm_x86_m16::M16,
         &[],
+        false,
     )
 }
 
@@ -166,6 +167,6 @@ fn test_the_dag_route_holds_the_i64_divide_routine_once_per_module() {
     assert_eq!(held, ["$div64_s"], "one routine for three divides");
     let calls = module.procedures.iter().filter(|p| !p.name.starts_with('$')).flat_map(|p| p.callees.values());
     let (shared, pasted): (Vec<_>, Vec<_>) =
-        calls.filter(|c| c.name.contains("div64_")).partition(|c| c.code.is_empty());
+        calls.filter(|c| c.name.contains("div64_")).partition(|c| c.code.is_none());
     assert_eq!((shared.len(), pasted.len()), (3, 0), "every divide calls it");
 }

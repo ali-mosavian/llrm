@@ -1,20 +1,19 @@
 //! x86-64 -O3 recursive inlining (gcc `recursive_inlining`). Needs `LLRM_LLC`.
 
-use std::path::Path;
-use std::process::Command;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 fn assembly(
     name: &str,
     source: &str,
     level: &str,
 ) -> String {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("recinline-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let llc = tools::llc();
+    let dir = scratch::dir(&format!("recinline-{name}"));
     std::fs::write(dir.join("r.c"), source).unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-m64", level, "-w", "-S", "-o"])
         .arg(dir.join("r.s"))

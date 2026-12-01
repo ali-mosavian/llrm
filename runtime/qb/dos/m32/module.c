@@ -10,7 +10,8 @@ extern const u8 *qb_module_header;
 
 /* Offsets in the header. */
 enum ModuleWord {
-    OF_MOD = 2, /* the name, 8 characters */
+    OF_MOD = 2,  /* the name, 8 characters */
+    OF_STA = 12, /* the statement table, 0 for none */
     OF_DS = 16, /* the READ/DATA lines */
     OF_DAT = 20 /* the module's data area */
 };
@@ -34,12 +35,13 @@ ModuleData *module_data(void)
     return (ModuleData *)module_word(OF_DAT);
 }
 
-void module_name(char *name)
+unsigned module_name(char *name)
 {
     unsigned at;
 
     for (at = 0; at < MODULE_NAME_LENGTH; at++)
         name[at] = qb_module_header[OF_MOD + at];
+    return module_word(OF_STA);
 }
 
 /* The part of a fatal error's address that stands for the segment: the code is

@@ -2,9 +2,9 @@
 //! multiply.
 //!
 //! # How it works
-//! `__mulsi3_fast` walks the multiplier a byte at a time and stops at its last
-//! set byte; the compact `__mulsi3` always walks 32 bits. A call saves
-//! [`SAVED_CLOCKS`] on average over multipliers of one to four bytes, the
+//! `__mulsi3_fast` stops its walk of the multiplier after the top set bit
+//! (llvm-mos's `__mulsi3`); the compact `__mulsi3` always walks 32 bits. A call
+//! saves [`SAVED_CLOCKS`] on average over multipliers of one to four bytes, the
 //! routine is [`fast_bytes`] longer, so a site
 //! that runs repays it at once. The static count cannot tell a site that runs
 //! from one that is dead after folding (an exported function nothing calls
@@ -44,9 +44,14 @@ pub const SAVED_CLOCKS: f64 = 550.0;
 /// Static runs from which a module's multiplies are taken to run.
 pub const MIN_RUNS: f64 = 3.0;
 
-/// Whether the 32-bit multiplies of `module` count [`MIN_RUNS`] runs together.
-pub fn hot(module: &Module) -> bool {
-    runs(module) >= MIN_RUNS
+/// Whether, at speed, the multiplies of `module` run often enough that the
+/// clocks the speed routine saves reach `clocks_per_byte` for each byte it
+/// adds: the rate every speed form of the target is taken at
+/// (`select::speed_division16_pays`). One run of a multiply repays it
+/// (uint64_to_float: the module's one multiply ran the compact routine, 2,685
+/// clocks against llvm-mos's early-exit walk's 1,977.)
+pub fn hot_at_speed(module: &Module) -> bool {
+    runs(module) * SAVED_CLOCKS >= fast_bytes() * f64::from(crate::alloc::Tuning::SPEED.clocks_per_byte)
 }
 
 /// The static runs of the 32-bit multiplies of `module`: 10 per level of loop

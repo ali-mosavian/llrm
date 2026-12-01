@@ -41,6 +41,8 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use llrm_lir::valuelanes::ValueLanes;
+
 use super::joinvals::JoinVals;
 use super::pair::{CoalescerEnv, CoalescerPair, full_copy};
 use crate::backend::twoaddr::commutative;
@@ -50,7 +52,6 @@ use crate::liveness::liverangecalc::Operand;
 use crate::liveness::slotindex::{InstrKey, SlotIndex};
 use crate::model::ir::{Held, Loc};
 use crate::model::lir::Insn;
-use llrm_lir::valuelanes::ValueLanes;
 use crate::support::hash::{HashMap, HashSet};
 
 /// Whether `one` does nothing but define its values: a copy or a definition
@@ -90,6 +91,11 @@ pub enum JoinResult {
     Deferred,
 }
 
+/// `LateRematUpdateThreshold` (RegisterCoalescer.cpp#L102): a value with this
+/// many copy uses left to rematerialize has its interval cut back once, after
+/// them all, not after each.
+const LATE_REMAT_UPDATE_THRESHOLD: usize = 100;
+
 /// `LargeIntervalSizeThreshold` and `LargeIntervalFreqThreshold`
 /// (RegisterCoalescer.cpp#L111-L117): an interval with this many values has
 /// been joined this many times is not worth another try.
@@ -109,6 +115,9 @@ pub struct State {
     moved: HashMap<InstrKey, InstrKey>,
     /// `(absorbed, survivor)` of each join, in order.
     pub renames: Vec<(u32, u32)>,
+    /// `ToBeUpdated`: registers whose interval a rematerialization left too
+    /// long, to be cut back once at the end (`lateLiveIntervalUpdate`).
+    to_be_updated: indexmap::IndexSet<u32>,
 }
 
 impl State {
@@ -183,16 +192,14 @@ pub fn join_copy(
     }
     let block = lis.indexes.get_mbb_from_index(&lis.indexes.get_instruction_index(copy));
     // DEVIATE SPLIT-PARAMS: see `CoalescerEnv::keeps_split_params`.
-    if env.keeps_split_params()
-        && block != lis.cfg.entry
-        && lis.blocks()[lis.cfg.entry].iter().any(|one| one.delivers.iter().any(|(held, _)| held.value == cp.src_reg()))
-    {
+    if env.keeps_split_params() && block != lis.cfg.entry && is_parameter(&lis.blocks()[lis.cfg.entry], cp.src_reg()) {
         return JoinResult::Rejected;
     }
     // Dead code elimination. This really should be handled by MachineDCE, but
     // sometimes dead copies slip through, and we can't generate invalid live
     // ranges.
     if lis.all_defs_are_dead(copy) {
+        llrm_mir::counts::bump(llrm_mir::counts::Event::DeadCopiesErased);
         eliminate_dead_defs(lis, state, vec![copy]);
         lis.remove_interval(cp.dst_reg());
         return JoinResult::Joined;
@@ -304,11 +311,40 @@ pub fn join_copy(
         current_erased.insert(copy);
     }
     // Rewrite all SrcReg operands to DstReg.
-    update_reg_defs_uses(lis, state, cp.src_reg(), cp.dst_reg(), cp.is_partial().then_some(cp.lane_offset()), None, false);
+    update_reg_defs_uses(
+        lis,
+        state,
+        cp.src_reg(),
+        cp.dst_reg(),
+        cp.is_partial().then_some(cp.lane_offset()),
+        None,
+        false,
+    );
+    // SrcReg's interval is not up to date where it is in `to_be_updated`, and
+    // it has been merged into DstReg's: cut the merged one back here.
+    if state.to_be_updated.contains(&cp.src_reg()) {
+        let dead = lis.shrink_to_uses(cp.dst_reg()).1;
+        eliminate_dead_defs(lis, state, dead);
+    }
     // SrcReg is guaranteed to be the register whose live interval that is
     // being merged.
     lis.remove_interval(cp.src_reg());
     JoinResult::Joined
+}
+
+/// `lateLiveIntervalUpdate`: the intervals `to_be_updated` named are cut back
+/// to their uses, once.
+pub fn late_live_interval_update(
+    lis: &mut LiveIntervals,
+    state: &mut State,
+) {
+    for reg in std::mem::take(&mut state.to_be_updated) {
+        if !lis.has_interval(reg) {
+            continue;
+        }
+        let dead = lis.shrink_to_uses(reg).1;
+        eliminate_dead_defs(lis, state, dead);
+    }
 }
 
 /// Whether some def of `value` names the lanes it defines.
@@ -373,7 +409,9 @@ fn join_lane(
 ) -> JoinResult {
     // A def of `src` that names lanes of its own, or keeps the rest of it,
     // would need its lanes shifted too: left alone.
-    if has_lane_defs(lis, cp.src_reg()) || lis.operands(cp.src_reg()).iter().any(|operand| operand.reads_reg && operand.is_def) {
+    if has_lane_defs(lis, cp.src_reg())
+        || lis.operands(cp.src_reg()).iter().any(|operand| operand.reads_reg && operand.is_def)
+    {
         return JoinResult::Rejected;
     }
     let copy_at = lis.indexes.get_instruction_index(copy);
@@ -410,7 +448,9 @@ fn keep_joined_lanes_through_undef_defs(
     let mut keys: Vec<InstrKey> = lis
         .operands(dst)
         .iter()
-        .filter(|operand| operand.is_def && !operand.reads_reg && operand.lanes != Operand::ALL && lis.has_instr(operand.instr))
+        .filter(|operand| {
+            operand.is_def && !operand.reads_reg && operand.lanes != Operand::ALL && lis.has_instr(operand.instr)
+        })
         .map(|operand| operand.instr)
         .collect();
     keys.sort_unstable();
@@ -419,11 +459,14 @@ fn keep_joined_lanes_through_undef_defs(
     for key in keys {
         let at = lis.indexes.get_instruction_index(key);
         let old = Arc::clone(lis.instr(key));
-        let mine = old.def_lanes.iter().filter(|(value, _)| *value == dst).fold(None, |all: Option<ValueLanes>, (_, lanes)| {
-            Some(all.map_or(*lanes, |a| a.union(*lanes)))
-        });
+        let mine = old
+            .def_lanes
+            .iter()
+            .filter(|(value, _)| *value == dst)
+            .fold(None, |all: Option<ValueLanes>, (_, lanes)| Some(all.map_or(*lanes, |a| a.union(*lanes))));
         let Some(mine) = mine else { continue };
-        let live_other = lis.interval(dst).sub_ranges().iter().any(|sub| !sub.lanes.overlaps(mine) && sub.range.live_at(&at));
+        let live_other =
+            lis.interval(dst).sub_ranges().iter().any(|sub| !sub.lanes.overlaps(mine) && sub.range.live_at(&at));
         if live_other {
             let block = lis.indexes.get_mbb_from_index(&at);
             let mut made = (*old).clone();
@@ -448,12 +491,18 @@ fn lanes_overlap(
     b: &LiveRange,
     copy_at: &SlotIndex,
 ) -> bool {
-    a.segments.iter().any(|x| {
-        b.segments.iter().any(|y| {
-            let start = std::cmp::max(&x.start, &y.start);
-            start < std::cmp::min(&x.end, &y.end) && !SlotIndex::is_same_instr(start, copy_at)
-        })
-    })
+    a.segments
+        .iter()
+        .any(
+            |x| b.segments
+                .iter()
+                .any(
+                    |y| {
+                        let start = std::cmp::max(&x.start, &y.start);
+                        start < std::cmp::min(&x.end, &y.end) && !SlotIndex::is_same_instr(start, copy_at)
+                    },
+                ),
+        )
 }
 
 /// `joinVirtRegs`.
@@ -540,7 +589,9 @@ fn update_reg_defs_uses(
             let at = lis.indexes.get_instruction_index(key);
             // the lanes a copy keeps are not read when this instruction
             // defines them itself: another lane of `dst` was joined here first
-            let reads = (keeps_rest && !old.defines.contains(&dst)) || old.uses.contains(&src) || lis.interval(dst).live_at(&at);
+            let reads = (keeps_rest && !old.defines.contains(&dst))
+                || old.uses.contains(&src)
+                || lis.interval(dst).live_at(&at);
             if reads && !renamed.partial_defs.contains(&dst) {
                 let mut made = (*renamed).clone();
                 made.partial_defs.push(dst);
@@ -553,7 +604,13 @@ fn update_reg_defs_uses(
             // stands after the defs of `dst` that come before it
             let at = old.defines.iter().position(|v| *v == src).unwrap_or(0);
             let before = old.defines[..at].iter().filter(|v| **v == dst).count();
-            let place = made.def_lanes.iter().enumerate().filter(|(_, (v, _))| *v == dst).nth(before).map_or(made.def_lanes.len(), |(i, _)| i);
+            let place = made
+                .def_lanes
+                .iter()
+                .enumerate()
+                .filter(|(_, (v, _))| *v == dst)
+                .nth(before)
+                .map_or(made.def_lanes.len(), |(i, _)| i);
             made.def_lanes.insert(place, (dst, lanes));
             renamed = Arc::new(made);
         }
@@ -627,8 +684,12 @@ fn re_materialize_def(
     }) {
         return false;
     }
-    // DEVIATE C10: in a build for size the copy (2 bytes) becomes the move
-    // (3 to 5) and pays for itself only where the source's own move goes.
+    // DEVIATE C10 (owner: arm64 for frame addresses): in a build for size the
+    // copy (2 bytes) becomes the move (3 to 5) and pays for itself only where
+    // the source's own move goes. The pin has no such guard. A target whose
+    // move is copy-sized (`literal_move_is_copy_sized`: arm64's zero,
+    // one-instruction immediates, add/sub immediates, frame addresses) is
+    // exempt; the others keep the guard until priced per target.
     let alone = lis.operands(src.value).len() <= 2;
     if env.tuned_for_size() && !env.prices_remat() && !alone {
         return false;
@@ -644,9 +705,21 @@ fn re_materialize_def(
     lis.rewrite_instr(block, copy, made);
     state.erased.insert(copy);
     // The source interval can become smaller because we removed a use, and
-    // its definition may now be dead.
-    let dead = lis.shrink_to_uses(src.value).1;
-    eliminate_dead_defs(lis, state, dead);
+    // its definition may now be dead: now, or, where many copies of it are
+    // still to be rematerialized, once after them all.
+    if !state.to_be_updated.contains(&src.value) {
+        let copy_uses = lis
+            .operands(src.value)
+            .iter()
+            .filter(|operand| !operand.is_def && lis.instr(operand.instr).copy_of().is_some())
+            .count();
+        if copy_uses < LATE_REMAT_UPDATE_THRESHOLD {
+            let dead = lis.shrink_to_uses(src.value).1;
+            eliminate_dead_defs(lis, state, dead);
+        } else {
+            state.to_be_updated.insert(src.value);
+        }
+    }
     // The move owns the definition's bytes only where the definition went; else
     // two instructions claim them.
     if !state.erased.contains(&def) {
@@ -1199,4 +1272,16 @@ mod tests {
         assert_eq!(order(9), [both.id()]);
         assert!(order(7).is_empty());
     }
+}
+
+/// Whether the entry block delivers `value`, or copies it out of a value it
+/// delivers: a fixed delivery is split as instruction selection's live-in
+/// `COPY` (`FixedCopies`), and the copy is the parameter the body reads.
+fn is_parameter(
+    entry: &[std::sync::Arc<crate::model::lir::Insn>],
+    value: u32,
+) -> bool {
+    let delivered = |value: u32| entry.iter().any(|one| one.delivers.iter().any(|(held, _)| held.value == value));
+    delivered(value)
+        || entry.iter().any(|one| one.copy_of().is_some_and(|(into, out_of)| into == value && delivered(out_of)))
 }

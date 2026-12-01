@@ -193,6 +193,22 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         self
     }
 
+    /// `makeLibCall` of a node with no chain: the target's own way, else the
+    /// chained call from the entry node (the pin's `InChain` default).
+    fn lib_call(
+        &mut self,
+        name: &'static str,
+        args: &[SDValue],
+        ret: EVT,
+        signed: bool,
+    ) -> Option<SDValue> {
+        if let Some(result) = self.hooks.make_lib_call(self.dag, name, args, ret, signed) {
+            return Some(result);
+        }
+        let entry = self.dag.entry_node();
+        self.lib_call_chained(name, args, ret, signed, entry).map(|(result, _)| result)
+    }
+
     /// `makeLibCall` on `chain`: the hooks' call, else (where they ask for it)
     /// the routine called by the target's native C convention.
     fn lib_call_chained(
@@ -701,7 +717,7 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             let Some(name) = self.tli.libcall_name(op, vt) else { return Err(refused) };
             let int = EVT::integer(self.tli.types.int_size());
             let arg = self.dag.operand(node, 0);
-            let Some(call) = self.hooks.make_lib_call(self.dag, name, &[arg], int, false) else { return Err(refused) };
+            let Some(call) = self.lib_call(name, &[arg], int, false) else { return Err(refused) };
             let ret = self.dag.value_type(node);
             let result = self.dag.get_sext_or_trunc(call, ret);
             self.replace_node(node, result);
@@ -723,29 +739,31 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         ) {
             return self.convert_strict_node_to_libcall(node, op).ok_or(refused);
         }
+        // `ExpandNode`, `TRAP` the target does not have: a call of `abort`
+        // on the node's chain.
+        if op == ISD::Trap {
+            let chain = self.dag.operand(node, 0);
+            let (_, out) = self.lib_call_chained("abort", &[], EVT::OTHER, false, chain).ok_or(refused)?;
+            self.replace_node(node, out);
+            return Ok(());
+        }
         let (signed, arity) = match op {
             ISD::SDiv | ISD::SRem => (true, 2),
             ISD::UDiv | ISD::URem | ISD::Mul => (false, 2),
             // `ExpandFPLibCall`: every operand, none signed.
-            ISD::FRem | ISD::FAdd | ISD::FSub | ISD::FMul | ISD::FDiv => (false, 2),
-            ISD::FSin
-            | ISD::FCos
-            | ISD::FAtan
-            | ISD::FLog
-            | ISD::FLog2
-            | ISD::FExp
-            | ISD::FExp2
-            | ISD::FRint
-            | ISD::LRint
-            | ISD::LLRint => (false, 1),
-            _ => return Err(refused),
+            ISD::FAdd | ISD::FSub | ISD::FMul | ISD::FDiv => (false, 2),
+            ISD::LRint | ISD::LLRint => (false, 1),
+            op => match llrm_sdag::actions::libm_operands(op) {
+                Some(operands) => (false, operands),
+                None => return Err(refused),
+            },
         };
         let Some(name) = self.tli.libcall_name(op, vt) else { return Err(refused) };
         let args: Vec<SDValue> = (0..arity).map(|at| self.dag.operand(node, at)).collect();
         // `vt` is the type the action is keyed by: `LRINT` of a float returns
         // an integer.
         let ret = self.dag.value_type(node);
-        let Some(result) = self.hooks.make_lib_call(self.dag, name, &args, ret, signed) else { return Err(refused) };
+        let Some(result) = self.lib_call(name, &args, ret, signed) else { return Err(refused) };
         self.replace_node(node, result);
         Ok(())
     }
@@ -2489,6 +2507,16 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
                 let top = self.dag.get_node(ISD::Shl, to, &[wide, shift]);
                 let count = self.dag.get_node(op, to, &[top]);
                 self.dag.get_node(ISD::Truncate, from.into(), &[count])
+            }
+            // `PromoteNode`, the float functions: in the wider type, rounded
+            // back to this one.
+            ISD::FSin | ISD::FCos | ISD::FAtan | ISD::FLog | ISD::FLog2 | ISD::FExp | ISD::FExp2 => {
+                let src = self.dag.operand(node, 0);
+                let wide = self.dag.get_node(ISD::FpExtend, to, &[src]);
+                let wide = self.dag.get_node(op, to, &[wide]);
+                let pointer = self.dag.config().pointer;
+                let exact = self.dag.get_constant_with(0, pointer, true, false);
+                self.dag.get_node(ISD::FpRound, from.into(), &[wide, exact])
             }
             _ => return Err(LegalizeError::Unsupported { op, ty: from.into(), what: "promote node" }),
         };

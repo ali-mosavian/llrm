@@ -309,6 +309,7 @@ impl Parser {
                                         constant: false,
                                         initializer: None,
                                         align: None,
+                                        align_if_free: None,
                                     }),
                                 },
                             );
@@ -652,7 +653,20 @@ impl Parser {
         let Some(&aliasee) = self.globals.get(&target) else {
             return self.fail(format!("@{} is never defined", display(&target)));
         };
-        self.module.aliases.push(Alias { name: text, linkage, visibility, unnamed_addr, address_space, ty, aliasee, offset: 0 });
+        self.module
+            .aliases
+            .push(
+                Alias {
+                    name: text,
+                    linkage,
+                    visibility,
+                    unnamed_addr,
+                    address_space,
+                    ty,
+                    aliasee,
+                    offset: 0,
+                },
+            );
         Ok(())
     }
 
@@ -709,7 +723,14 @@ impl Parser {
             visibility,
             unnamed_addr,
             address_space,
-            kind: GlobalKind::Variable(GlobalVariable { externally_initialized, ty, constant, initializer, align }),
+            kind: GlobalKind::Variable(GlobalVariable {
+                externally_initialized,
+                ty,
+                constant,
+                initializer,
+                align,
+                align_if_free: None,
+            }),
         };
         self.defined_globals.insert(id);
         Ok(())
@@ -1143,6 +1164,17 @@ impl Parser {
         &mut self,
         ty: TypeId,
     ) -> Parsed<ConstantId> {
+        self.constant_in(None, ty)
+    }
+
+    /// A constant inside a function body: its `blockaddress` of the function's
+    /// own blocks, however deep in a cast or `getelementptr`, names them by
+    /// the function's labels (`local`).
+    fn constant_in(
+        &mut self,
+        mut local: Option<&mut Local>,
+        ty: TypeId,
+    ) -> Parsed<ConstantId> {
         self.refuse_subset()?;
         let line = self.line();
         let shape = self.module.context.types.get(ty).clone();
@@ -1211,7 +1243,7 @@ impl Parser {
             }
             Token::Word(word) if word == "blockaddress" => {
                 self.at -= 1;
-                let (function, block) = self.block_address(None)?;
+                let (function, block) = self.block_address(local.as_deref_mut())?;
                 ConstantKind::Expr(ConstantExpr::BlockAddress { function, block })
             }
             Token::Word(word) if word == "poison" => ConstantKind::Poison,
@@ -1254,7 +1286,7 @@ impl Parser {
                             ),
                         );
                     }
-                    members.push(self.constant(member_ty)?);
+                    members.push(self.constant_in(local.as_deref_mut(), member_ty)?);
                 }
                 if packed {
                     self.expect_punct('>')?;
@@ -1281,7 +1313,7 @@ impl Parser {
                 if member_ty != element {
                     return self.fail_on(line, "a splat's element is the vector's element type");
                 }
-                let member = self.constant(member_ty)?;
+                let member = self.constant_in(local.as_deref_mut(), member_ty)?;
                 self.expect_punct(')')?;
                 ConstantKind::Aggregate(vec![member; count as usize])
             }
@@ -1293,7 +1325,7 @@ impl Parser {
                 let mut operands = Vec::new();
                 while self.eat_punct(',') {
                     let operand_ty = self.ty()?;
-                    operands.push(self.constant(operand_ty)?);
+                    operands.push(self.constant_in(local.as_deref_mut(), operand_ty)?);
                 }
                 self.expect_punct(')')?;
                 ConstantKind::Expr(ConstantExpr::GetElementPtr {
@@ -1313,10 +1345,10 @@ impl Parser {
                 let _ = flags;
                 self.expect_punct('(')?;
                 let left_ty = self.ty()?;
-                let lhs = self.constant(left_ty)?;
+                let lhs = self.constant_in(local.as_deref_mut(), left_ty)?;
                 self.expect_punct(',')?;
                 let right_ty = self.ty()?;
-                let rhs = self.constant(right_ty)?;
+                let rhs = self.constant_in(local.as_deref_mut(), right_ty)?;
                 self.expect_punct(')')?;
                 if left_ty != ty || right_ty != ty {
                     return self.fail_on(line, "a constant binary operator's operands are of its own type");
@@ -1327,14 +1359,26 @@ impl Parser {
                 let op = spelled(&CAST, &word).expect("a cast");
                 self.expect_punct('(')?;
                 let from = self.ty()?;
-                let value = self.constant(from)?;
+                let value = self.constant_in(local.as_deref_mut(), from)?;
                 self.expect_word("to")?;
                 let to = self.ty()?;
                 self.expect_punct(')')?;
                 if to != ty {
                     return self.fail_on(line, "a constant cast's type is the one it is given as");
                 }
-                ConstantKind::Expr(ConstantExpr::Cast { op, value })
+                // The m16 clang writes a label's address as `bitcast (ptr
+                // addrspace(1) blockaddress(..) to ptr)`, which LLVM's verifier
+                // refuses and nothing lowers: a label's address in the pointer
+                // type asked for is the same address.
+                if let ConstantKind::Expr(ConstantExpr::BlockAddress { function, block }) =
+                    self.module.context.get(value).kind
+                    && matches!(op, CastOp::BitCast | CastOp::AddrSpaceCast)
+                    && matches!(shape, Type::Pointer(_))
+                {
+                    ConstantKind::Expr(ConstantExpr::BlockAddress { function, block })
+                } else {
+                    ConstantKind::Expr(ConstantExpr::Cast { op, value })
+                }
             }
             _ => {
                 self.at -= 1;
@@ -1883,7 +1927,7 @@ impl Parser {
                     kind: ConstantKind::Expr(ConstantExpr::BlockAddress { function, block }),
                 })))
             }
-            _ => Ok(Operand::Constant(self.constant(ty)?)),
+            _ => Ok(Operand::Constant(self.constant_in(Some(local), ty)?)),
         }
     }
 

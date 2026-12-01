@@ -1,24 +1,27 @@
-//! x86-64 -O2/-O3: a full unroll is the pin's threshold, not a price in clocks against bytes. Bytes are not counted at
-//! O1-O3 (ruling 2026-11-14); the byte price (312 milliclocks a byte) vetoed the 3-trip outer loop of `rotate_small`
-//! because it saw "saves 18 clk, adds 241 B" and not the nest that folds once the table's elements are constants:
-//! 1925 executed instructions in `main` where clang's is 690. Needs `LLRM_LLC`.
+//! x86-64 -O2/-O3: a full unroll is the pin's threshold, not a price in clocks
+//! against bytes. Bytes are not counted at O1-O3 (ruling 2026-11-14); the byte
+//! price (312 milliclocks a byte) vetoed the 3-trip outer loop of
+//! `rotate_small` because it saw "saves 18 clk, adds 241 B" and not the nest
+//! that folds once the table's elements are constants: 1925 executed
+//! instructions in `main` where clang's is 690. Needs `LLRM_LLC`.
+
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 fn assembly(
     source: &str,
     level: &str,
 ) -> String {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fu-{}-{call}-{level}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("fu-{call}-{level}"));
     let asm = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args([level, "-w", "-S", "-o"])
         .arg(&asm)
@@ -29,8 +32,9 @@ fn assembly(
     std::fs::read_to_string(&asm).unwrap()
 }
 
-/// `rotate_small.c`: the outer loop over `bytes[i]`/`words[i]` is unrolled, the inner loops fold on the constants, and
-/// `main` no longer reads the two tables (it did: 86 lines against 19).
+/// `rotate_small.c`: the outer loop over `bytes[i]`/`words[i]` is unrolled, the
+/// inner loops fold on the constants, and `main` no longer reads the two tables
+/// (it did: 86 lines against 19).
 #[test]
 fn a_nest_over_constant_tables_is_unrolled_and_no_longer_reads_them() {
     for level in ["-O2", "-O3"] {

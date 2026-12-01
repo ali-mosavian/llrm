@@ -224,16 +224,18 @@ def test_a_binary_that_no_longer_compiles_is_named():
     assert pc.bin_failures(Path("."), [], clean, {}) == []
 
 
-def test_a_pr_touching_llrm_c_is_checked_and_tested_with_the_toolchain_feature():
-    """llrm-cc's lib tests are a compile_error without `--features toolchain`: the precheck's cargo check and lib run failed ("did-not-run") for any PR touching llrm-cc, for a reason that was not the PR's."""
+def test_a_package_with_lib_features_is_checked_and_tested_with_them(monkeypatch):
+    """A package whose lib tests need a feature (LIB_FEATURES) failed the precheck's cargo check and lib run ("did-not-run") for a reason that was not the PR's."""
+    monkeypatch.setitem(pc.parity_smoke.LIB_FEATURES, "llrm-x", ("extra",))
+    monkeypatch.setattr(pc.parity_smoke, "declared_features", lambda root=None: {"llrm-x": {"extra"}})
 
     def cargo(command, **kwargs):
-        has = any("toolchain" in part for part in command)
-        refused = SimpleNamespace(returncode=101, stdout="", stderr="error: llrm-cc's lib tests need --features toolchain\n")
+        has = any("extra" in part for part in command)
+        refused = SimpleNamespace(returncode=101, stdout="", stderr="error: llrm-x's lib tests need --features extra\n")
         return SimpleNamespace(returncode=0, stdout="test result: ok. 1 passed\n", stderr="") if has else refused
 
-    assert pc.warning_failures(Path("."), ["llrm-cc"], cargo, {}) == []
-    assert pc._failing(Path("."), "llrm-cc", None, cargo) == set()
+    assert pc.warning_failures(Path("."), ["llrm-x"], cargo, {}) == []
+    assert pc._failing(Path("."), "llrm-x", None, cargo) == set()
 
 
 def test_a_branch_that_leaves_a_generated_page_stale_is_told_before_it_is_marked_ready(tmp_path):
@@ -257,3 +259,40 @@ def test_a_source_hidden_by_a_bare_target_ignore_fails_the_check_and_an_anchored
     assert len(found) == 1 and found[0].startswith("crates/target/x/new.rs: git ignores"), found
     (repo / ".gitignore").write_text("/target\n__pycache__\n")
     assert pc.ignored_sources(repo) == []
+
+
+def test_a_title_over_65_chars_fails_before_the_vouch_not_in_the_gate():
+    """#11051 (78 chars) and #11053 (71) were refused by the runner's 72 max after the vouch; the squash adds ' (#NNNNN)'."""
+    assert pc.title_failures("fix(x): " + "y" * 57) == []
+    assert len(pc.title_failures("fix(x): " + "y" * 58)) == 1
+
+
+# Gate step 3: an allocator change met paint_sun only in the runner's batch, after the vouch.
+BACKEND_DIFF = ["crates/codegen/llrm-codegen/src/backend/coalesce.rs", "docs/x.md"]
+
+
+def test_a_diff_the_tier_does_not_touch_builds_and_runs_nothing(tmp_path):
+    def never(*args):
+        raise AssertionError("a docs or test diff must not build the release bins")
+
+    assert pc.behavioural_failures(tmp_path, ["docs/x.md", "crates/codegen/llrm-codegen/src/backend/coalesce_tests.rs", "tools/parity_squash.py"], build=never) == []
+
+
+def test_a_backend_diff_with_a_red_qb_program_is_refused_before_the_vouch(tmp_path):
+    """paint_sun (a shared shift-count register) was wrong output and the precheck passed: now its NOTPASS line names it."""
+    out = "== qbrt programs ==\nNOTPASS paint_sun x86-m32 byte 6\n== qbgfx probes ==\n== native programs ==\n"
+    why = pc.behavioural_failures(tmp_path, BACKEND_DIFF, build=lambda root, target: tmp_path, run=lambda cwd, env: out)
+    assert why and "BEHAVIOURAL RED: paint_sun" in why[0]
+
+
+def test_a_backend_diff_whose_tier_is_green_passes(tmp_path):
+    assert pc.behavioural_failures(tmp_path, BACKEND_DIFF, build=lambda root, target: tmp_path, run=lambda cwd, env: "ok\n") == []
+
+
+def test_a_release_build_that_fails_refuses_rather_than_passing_unchecked(tmp_path):
+    why = pc.behavioural_failures(tmp_path, BACKEND_DIFF, build=lambda root, target: "FAIL  build: boom")
+    assert why and "release build failed" in why[0]
+def test_the_title_message_names_the_vouch_limit_and_the_runner_max_not_a_suffix():
+    """The first wording blamed the squash's ' (#NNNNN)'; the runner checks len(title) against 72 and warns from 60."""
+    (said,) = pc.title_failures("fix(x): " + "y" * 58)
+    assert "vouch limit is 65" in said and "past 72" in said and "from 60" in said and "#NNNNN" not in said

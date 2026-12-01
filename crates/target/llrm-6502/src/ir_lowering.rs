@@ -23,13 +23,17 @@ pub const STEPS: &[CgpStep] = &[];
 /// The action table, built once.
 fn table() -> &'static TargetLowering {
     static TABLE: OnceLock<TargetLowering> = OnceLock::new();
-    TABLE.get_or_init(target_lowering)
+    TABLE.get_or_init(|| target_lowering(""))
 }
 
 /// The answers of the 6502's `TargetLowering`.
 pub struct MosIrLowering;
 
 impl Lowering for MosIrLowering {
+    fn libcall_routines(&self) -> Vec<&'static str> {
+        table().libcall_routines().into_iter().collect()
+    }
+
     fn runs_cgp_step(
         &self,
         step: CgpStep,

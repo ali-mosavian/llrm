@@ -1,8 +1,9 @@
 #!/bin/sh
-# The pinned clang, built into ~/.cache/llrm/clang-<sha12> (pin) or clang-m16-<sha12> (m16), and its path printed.
-#   toolchain/clangbuild.sh pin|m16          build (cached per sha) and print the install directory
-#   toolchain/clangbuild.sh --print pin|m16  print the directory it would be, building nothing
-# The shas are toolchain/clang/pin's lines 1 and 2 (TOOLCHAIN_PIN overrides the file): a pin bump names a new tree, so nothing is stale.
+# The pinned clang, built into ~/.cache/llrm/clang-<sha12> (pin), clang-m16-<sha12> (m16) or clang-m68k-<sha12> (m68k), and its path printed.
+#   toolchain/clangbuild.sh pin|m16|m68k          build (cached per sha) and print the install directory
+#   toolchain/clangbuild.sh --print pin|m16|m68k  print the directory it would be, building nothing
+# The shas are toolchain/clang/pin's lines 1, 2 and 3 (TOOLCHAIN_PIN overrides the file): a pin bump names a new tree, so nothing is stale.
+# m68k is the pin with toolchain/clang/m68k-linux.patch committed by a fixed committer and date, so the commit is line 3's on every machine.
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PIN="${TOOLCHAIN_PIN:-$HERE/clang/pin}"
@@ -16,7 +17,8 @@ fi
 case "${1:-}" in
 pin) line=1 name=clang repo=https://github.com/llvm/llvm-project.git ;;
 m16) line=2 name=clang-m16 repo=https://github.com/ali-mosavian/llvm-project.git ;;
-*) echo "usage: clangbuild.sh [--print] pin|m16" >&2; exit 2 ;;
+m68k) line=3 name=clang-m68k repo=https://github.com/llvm/llvm-project.git ;;
+*) echo "usage: clangbuild.sh [--print] pin|m16|m68k" >&2; exit 2 ;;
 esac
 sha=$(sed -n "${line}p" "$PIN" | cut -d' ' -f1)
 [ "${#sha}" = 40 ] || { echo "clangbuild.sh: line $line of $PIN is not a commit sha" >&2; exit 2; }
@@ -33,8 +35,18 @@ exec 3>&1 1>&2
 build() {
     src=$(mktemp -d)
     git init -q "$src"
-    git -C "$src" fetch -q --depth 1 "$repo" "$sha"
-    git -C "$src" checkout -q FETCH_HEAD
+    if [ "$line" = 3 ]; then
+        base=$(sed -n 1p "$PIN" | cut -d' ' -f1)
+        git -C "$src" fetch -q --depth 1 "$repo" "$base"
+        git -C "$src" checkout -q FETCH_HEAD
+        GIT_COMMITTER_NAME=llrm GIT_COMMITTER_EMAIL=llrm@localhost \
+            git -C "$src" -c commit.gpgsign=false am -q --committer-date-is-author-date "$HERE/clang/m68k-linux.patch" || return 1
+        made=$(git -C "$src" rev-parse HEAD)
+        [ "$made" = "$sha" ] || { echo "clangbuild.sh: the m68k patch makes $made, line 3 of $PIN names $sha" >&2; return 1; }
+    else
+        git -C "$src" fetch -q --depth 1 "$repo" "$sha"
+        git -C "$src" checkout -q FETCH_HEAD
+    fi
     extra=""
     command -v ld.lld >/dev/null 2>&1 && extra="$extra -DLLVM_USE_LINKER=lld"
     command -v ccache >/dev/null 2>&1 && extra="$extra -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"

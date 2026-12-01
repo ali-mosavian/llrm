@@ -139,16 +139,31 @@ pub fn operand_class(
     index: usize,
 ) -> Option<Class> {
     let desc = local::desc(local::code_of(name)?)?;
-    Class::of_pin(desc.operands.get(index)?.reg_class).map(|class| extension_result(name, class))
+    extension_source(name, desc.operands.get(index)?.reg_class)
 }
 
-/// DEVIATE from the pin, whose `MOVZXd32d16` and `MOVSXd32d16` define and read
-/// an `XR32` and so may be given an address register: `ExpandMOVSZX_RR` then
-/// does `move.w` into a cleared register (`movea.w`, which sign-extends) or
-/// `ext.l` on it (not encodable), and its `MOV16dd` encodes a source `%a0` as
-/// `%d0`. The result and the source of an extension are data registers, for the
-/// emitter and for the passes that widen a class (`widen_compare_operands` read
-/// the table's `XR32` as free).
+/// The class operand `reg_class` of `name` asks for. The source of an extension
+/// is the pin's `XR16`, a 16-bit register: a data register's word here
+/// (`Dr16`), as a value of its own is, so the selector reads it where it is,
+/// as the pin does (`constrainRegClass` narrows it), and the extension reads
+/// two bytes of it.
+fn extension_source(
+    name: &str,
+    reg_class: i16,
+) -> Option<Class> {
+    if (name.starts_with("MOVZX") || name.starts_with("MOVSX")) && u16::try_from(reg_class) == Ok(pin::XR16RegClassID) {
+        return Some(Class::Dr16);
+    }
+    Class::of_pin(reg_class).map(|class| extension_result(name, class))
+}
+
+/// DEVIATE from the pin, whose `MOVZXd32d16` and `MOVSXd32d16` define an `XR32`
+/// and so may be given an address register: `ExpandMOVSZX_RR` then does
+/// `move.w` into a cleared register (`movea.w`, which sign-extends) or `ext.l`
+/// on it (not encodable). The result of an extension is a data register, for
+/// the emitter and for the passes that widen a class (`widen_compare_operands`
+/// read the table's `XR32` as free). The source is the pin's `XR16`, read as it
+/// is ([`extension_source`]).
 fn extension_result(
     name: &str,
     class: Class,
@@ -168,6 +183,10 @@ fn is_value(vt: EVT) -> bool {
 struct Emitter<'a> {
     /// The block being emitted.
     dag: &'a SelectionDAG,
+    /// Where what the node being emitted makes starts in the block's list:
+    /// its length before the node, less the earlier instructions the node
+    /// dropped ([`Emitter::drop_definitions`]).
+    start: usize,
     function: MFunction,
     /// The virtual register each defined result is in.
     values: HashMap<(u32, u8), Reg>,
@@ -191,6 +210,8 @@ struct Emitter<'a> {
     /// ends the block goes through it (`BR_JT` expands to a load from the
     /// table, then `BRIND`).
     table_taken: Option<u32>,
+    /// The blocks the indirect jump that ends the block may go to.
+    indirect: &'a [u32],
 }
 
 impl Emitter<'_> {
@@ -243,16 +264,25 @@ impl Emitter<'_> {
         match self.dag.node(node).data {
             NodeData::PhysReg(id) => Some(Reg::Phys(id)),
             NodeData::Register(number) => {
-                let class = Class::of_type(self.dag.value_type(node));
-                let made = self.builder.get(&number).copied();
-                Some(made.unwrap_or_else(|| {
-                    let made = self.new_reg(class);
-                    self.builder.insert(number, made);
-                    made
-                }))
+                Some(self.builder_register(number, Class::of_type(self.dag.value_type(node))))
             }
             _ => None,
         }
+    }
+
+    /// The virtual register of the builder's register `number`, made in
+    /// `class` the first time it is named.
+    fn builder_register(
+        &mut self,
+        number: u32,
+        class: Class,
+    ) -> Reg {
+        if let Some(&made) = self.builder.get(&number) {
+            return made;
+        }
+        let made = self.new_reg(class);
+        self.builder.insert(number, made);
+        made
     }
 
     /// `InstrEmitter`'s `AddRegisterOperand`: a register an instruction reads
@@ -267,9 +297,7 @@ impl Emitter<'_> {
         into: &mut Vec<Inst>,
     ) -> Operand {
         let (Operand::Use(Reg::Virt(v)), Some(wanted)) = (&operand, wanted) else { return operand };
-        let Some(class) = Class::of_pin(wanted.reg_class).map(|class| extension_result(name, class)) else {
-            return operand;
-        };
+        let Some(class) = extension_source(name, wanted.reg_class) else { return operand };
         let have = self.function.classes[*v as usize];
         match have.meet(class) {
             Some(narrowed) => {
@@ -303,6 +331,11 @@ impl Emitter<'_> {
             }
             (ISD::FrameIndex | ISD::TargetFrameIndex, NodeData::FrameIndex(index)) => Operand::Frame(index),
             (ISD::TargetGlobalAddress | ISD::GlobalAddress, NodeData::Global { symbol, offset }) => {
+                // `blockaddress`: the symbol at the block's label
+                if let Some(block) = llrm_codegen::backend::blockaddress::decode(offset) {
+                    let function = llrm_mir::context::GlobalId(symbol);
+                    return Ok(Some(Operand::Symbol(llrm_codegen::backend::blockaddress::symbol(function, block), 0)));
+                }
                 let name = self.dag.global_names.get(symbol as usize).ok_or("a global with no name")?;
                 Operand::Symbol(name.clone(), offset)
             }
@@ -348,12 +381,7 @@ impl Emitter<'_> {
         // the clear and the extract were emitted on the way here: drop them
         let dead: Vec<Reg> =
             [clear, extract].iter().filter_map(|v| self.values.get(&(v.node, v.res)).copied()).collect();
-        into.retain(|inst| {
-            !matches!(
-                inst.operands.first(),
-                Some(Operand::Def(reg)) if dead.contains(reg)
-            )
-        });
+        self.drop_definitions(into, &dead);
         // one definition of the result: a register defined twice (the copy,
         // then the mask) is not what `machine_sink` expects, and it
         // sank the mask out of a loop
@@ -367,6 +395,28 @@ impl Emitter<'_> {
         // the mask sets the codes the cleared word (`CLR16dd`) was to set
         self.flags_from = None;
         Ok(())
+    }
+
+    /// `into` without the instructions that define one of `dead`; one made
+    /// before the node moves [`Emitter::start`] back, as what the node makes
+    /// is no longer only what `into` gained.
+    fn drop_definitions(
+        &mut self,
+        into: &mut Vec<Inst>,
+        dead: &[Reg],
+    ) {
+        let mut at = 0;
+        let mut gone = 0;
+        into.retain(|inst| {
+            let keep = !matches!(
+                inst.operands.first(),
+                Some(Operand::Def(reg)) if dead.contains(reg)
+            );
+            gone += usize::from(!keep && at < self.start);
+            at += 1;
+            keep
+        });
+        self.start -= gone;
     }
 
     /// `SUBREG_TO_REG (ROL16di (EXTRACT_SUBREG x) k)`: the pin's `bswap`
@@ -395,12 +445,7 @@ impl Emitter<'_> {
         let Some(amount) = self.operand(amount)? else { return Err(unsupported()) };
         let dead: Vec<Reg> =
             [rotate, extract].iter().filter_map(|v| self.values.get(&(v.node, v.res)).copied()).collect();
-        into.retain(|inst| {
-            !matches!(
-                inst.operands.first(),
-                Some(Operand::Def(reg)) if dead.contains(reg)
-            )
-        });
+        self.drop_definitions(into, &dead);
         let dst = self.new_reg(Class::Dr32);
         self.values.insert((node, 0), dst);
         into.push(op_inst("ROL16di", desc, vec![Operand::Def(dst), Operand::Use(source), amount]));
@@ -490,9 +535,11 @@ impl Emitter<'_> {
                     }
                     return Ok(());
                 }
-                // `InstrEmitter::EmitCopyToRegNode`: the copy of an `IMPLICIT_DEF` into a physical register
-                // is an `IMPLICIT_DEF` of that register, which `ProcessImplicitDefs` drops: no code, the
-                // register keeps whatever it holds (`ret i32 undef`)
+                // `InstrEmitter::EmitCopyToRegNode`: the copy of an
+                // `IMPLICIT_DEF` into a physical register is an
+                // `IMPLICIT_DEF` of that register, which `ProcessImplicitDefs`
+                // drops: no code, the register keeps whatever
+                // it holds (`ret i32 undef`)
                 if matches!(dst, Reg::Phys(_)) && self.dag.opcode(source) == ISD::Machine(10) {
                     return Ok(());
                 }
@@ -536,8 +583,9 @@ impl Emitter<'_> {
                 if !is_value(n.values[0]) {
                     return Ok(());
                 }
-                // read only by copies into physical registers, which make no code of their own
-                // (`EmitCopyToRegNode`, above): nothing to define
+                // read only by copies into physical registers, which make no
+                // code of their own (`EmitCopyToRegNode`,
+                // above): nothing to define
                 let users: Vec<u32> = self.dag.users(value).collect();
                 if users.into_iter().all(|user| {
                     let copy = SDValue { node: user, res: 0 };
@@ -564,6 +612,16 @@ impl Emitter<'_> {
                 };
                 self.values.insert((node, 0), dst);
                 into.push(op_inst(name, desc, vec![Operand::Def(dst), Operand::Imm(0)]));
+            }
+            // An empty inline-asm block: no bytes, but no pass moves a memory
+            // access across it (`MEMBARRIER`, `hasSideEffects`).
+            ISD::Machine(code) if code == u32::from(llrm_dagisel::generated::ids::target_opcode::MEMBARRIER) => {
+                into.push(Inst {
+                    may_load: true,
+                    may_store: true,
+                    side_effects: true,
+                    ..Inst::new(Kind::Op("MEMBARRIER"), Vec::new())
+                });
             }
             ISD::Machine(code) => {
                 let name = opcode_name(code).ok_or_else(|| {
@@ -641,11 +699,17 @@ impl Emitter<'_> {
                 }
                 // The jump through a table names every block of it, so the
                 // passes see the successors (`MachineJumpTableInfo`).
+                // and `indirectbr` the blocks it lists (`visitIndirectBr`)
                 if name == "JMP32j" {
-                    let table = self.table_taken.take().ok_or("an indirect jump of no jump table")?;
-                    let blocks = self.tables.get(table as usize).ok_or("a jump table the builder did not make")?;
-                    operands.push(Operand::Symbol(table_symbol(&self.function.name, table), 0));
-                    operands.extend(blocks.iter().map(|&block| Operand::Block(block)));
+                    match self.table_taken.take() {
+                        Some(table) => {
+                            let blocks =
+                                self.tables.get(table as usize).ok_or("a jump table the builder did not make")?;
+                            operands.push(Operand::Symbol(table_symbol(&self.function.name, table), 0));
+                            operands.extend(blocks.iter().map(|&block| Operand::Block(block)));
+                        }
+                        None => operands.extend(self.indirect.iter().map(|&block| Operand::Block(block))),
+                    }
                 }
                 let mut inst = op_inst(name, desc, operands);
                 // a volatile access keeps its place among the others
@@ -716,6 +780,7 @@ pub fn emit_with(
     let first = blocks.first().ok_or("a function with no block")?;
     let mut emitter = Emitter {
         dag: &first.dag,
+        start: 0,
         function: MFunction::new(name),
         values: HashMap::default(),
         builder: HashMap::default(),
@@ -725,22 +790,31 @@ pub fn emit_with(
         shape,
         tables: &first.tables,
         table_taken: None,
+        indirect: &[],
     };
     emitter.function.locals.extend(first.locals.iter().copied());
+    emitter.function.address_symbols.clone_from(&first.address_symbols);
     let mut place_numbers: HashMap<llrm_codegen::model::lir::SrcLoc, usize> = HashMap::default();
     for one in blocks {
         emitter.dag = &one.dag;
         emitter.values.clear();
         emitter.flags_from = None;
         emitter.table_taken = None;
+        emitter.indirect = &one.indirect;
         emitter.saved.clear();
         emitter.save = emitter.nodes_to_save(one);
         let mut insts = Vec::new();
+        // `EmitLiveInCopies`: each argument register into its builder register
+        for &(register, number) in &one.live_ins {
+            let dst = emitter.builder_register(number, Class::of_type(EVT::I32));
+            insts.push(Inst::copy(dst, Reg::Phys(register)));
+        }
         // A unit lists its glued nodes last first.
         for unit in &one.units {
             for &node in unit.nodes.iter().rev() {
-                let before = insts.len();
+                emitter.start = insts.len();
                 emitter.emit(node, &mut insts)?;
+                let before = emitter.start;
                 // `SDLoc` to `DebugLoc`: what the node emitted is of its IR
                 // instruction's place.
                 let order = one.dag.node(SDValue { node, res: 0 }).order as usize;

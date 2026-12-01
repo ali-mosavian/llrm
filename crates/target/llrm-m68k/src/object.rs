@@ -14,7 +14,7 @@ use llrm_support::hash::HashMap;
 
 use crate::compile::Item;
 use crate::dagisel::enc::encoding;
-use crate::encode::{Encoded, encode};
+use crate::encode::{Encoded, encode_final};
 use crate::mc::{Inst, Operand};
 use crate::reg;
 
@@ -129,13 +129,89 @@ pub(crate) fn relaxed(opcode: &str) -> Option<&'static str> {
     encoding(&wide).map(|(name, ..)| *name)
 }
 
+/// `getRelaxedOpcodeBranch`: the 32-bit form of a 16-bit branch (68020 and
+/// later only: the 68000 has none).
+pub(crate) fn relaxed_long(opcode: &str) -> Option<&'static str> {
+    let wide = format!("{}32", opcode.strip_suffix("16")?);
+    encoding(&wide).map(|(name, ..)| *name)
+}
+
+/// The next wider form of a branch: 8 -> 16, and 16 -> 32 where
+/// `long_branches`.
+pub(crate) fn relax_step(
+    opcode: &str,
+    long_branches: bool,
+) -> Option<&'static str> {
+    relaxed(opcode).or_else(|| long_branches.then(|| relaxed_long(opcode)).flatten())
+}
+
+/// The far form of a 16-bit branch where the CPU has no 32-bit one (the
+/// 68000): the same transfer through `jmp`/`jsr (xxx).l`, an absolute 32-bit
+/// address (gas `jbra`, `jbsr`, `jbcc`). A conditional branch becomes the
+/// opposite condition over the jump. `skip` names the label after it. `None`
+/// for anything else, or a target with an addend.
+///
+/// DEVIATE M68K-FAR-BRANCH: the pin's `MCAssembler` relax loop has no 16 -> 32
+/// step on the 68000 (`fixupNeedsRelaxationAdvanced` is unreachable); gas
+/// does. Owner: m68k backend; exit 2026-12-22 (the pin adds a far form).
+pub(crate) fn far_branch(
+    inst: &Inst,
+    skip: String,
+) -> Option<Vec<Item>> {
+    let [Operand::Symbol(target, 0)] = &inst.operands[..] else { return None };
+    let jump = |opcode: u8| vec![Item::Bytes(vec![0x4E, opcode]), Item::Table(vec![target.clone()])];
+    let condition = inst.opcode.strip_prefix('B')?.strip_suffix("16")?;
+    match condition {
+        "RA" => Some(jump(0xF9)),
+        "SR" => Some(jump(0xB9)),
+        _ => {
+            let opposite = match condition {
+                "cc" => "Bcs8",
+                "cs" => "Bcc8",
+                "eq" => "Bne8",
+                "ne" => "Beq8",
+                "ge" => "Blt8",
+                "lt" => "Bge8",
+                "gt" => "Ble8",
+                "le" => "Bgt8",
+                "hi" => "Bls8",
+                "ls" => "Bhi8",
+                "mi" => "Bpl8",
+                "pl" => "Bmi8",
+                "vc" => "Bvs8",
+                "vs" => "Bvc8",
+                _ => return None,
+            };
+            let mut items = vec![inst_item(opposite, vec![Operand::Symbol(skip.clone(), 0)])];
+            items.extend(jump(0xF9));
+            items.push(Item::Label(skip));
+            Some(items)
+        }
+    }
+}
+
+/// The absolute-long twin of an instruction with a `(d16,%pc)` operand
+/// (`q`, the pin's `PCD` mode): the same operation on `(xxx).l` (`b`), which
+/// has no reach to run out of. `None` where no twin exists.
+pub(crate) fn absolute_twin(opcode: &str) -> Option<&'static str> {
+    let twin = format!("{}b", opcode.strip_suffix('q')?);
+    encoding(&twin).map(|(name, ..)| *name)
+}
+
+fn inst_item(
+    opcode: &'static str,
+    operands: Vec<Operand>,
+) -> Item {
+    Item::Inst(Inst { opcode, operands })
+}
+
 /// A `bra` to a label the items define starts as the 8-bit branch, which the
 /// layout widens where the displacement needs it, as gas does for a symbol of
 /// its own section (`MCAssembler::relaxInstruction`). `TCRETURNq` expands to
 /// the 16-bit form because the callee may be another object's.
 pub(crate) fn tail_jumps_narrowed(items: &[Item]) -> Vec<Item> {
     use crate::mc::Operand;
-    let defined: std::collections::HashSet<&str> =
+    let defined: llrm_support::hash::HashSet<&str> =
         items.iter().filter_map(|item| if let Item::Label(name) = item { Some(name.as_str()) } else { None }).collect();
     items
         .iter()
@@ -159,9 +235,10 @@ pub(crate) fn tail_jumps_narrowed(items: &[Item]) -> Vec<Item> {
 /// "16 bits follow"), becomes its 16-bit form and the code is laid out again
 /// (`fixupNeedsRelaxationAdvanced`, `relaxInstruction`).
 ///
-/// DEVIATE: no 16 -> 32 relaxation. Reason: that form is 68020 and this
-/// function is not told the cpu; a branch beyond 32 KiB is an error. Exit:
-/// the object refactor passing the subtarget.
+/// No 16 -> 32 relaxation here: the images this builds (Atari, Amiga, Mac,
+/// the test executable) are 68000, where the pin has no 32-bit branch either
+/// (`fixupNeedsRelaxationAdvanced` is unreachable). The ELF path relaxes
+/// ([`crate::elf::object_with_branches`]).
 pub fn assemble(
     items: &[Item],
     base: u32,
@@ -210,7 +287,7 @@ fn place(
             }
             Item::Loc(_) => {}
             Item::Inst(one) => {
-                let encoded = encode(one)?;
+                let encoded = encode_final(one)?;
                 pending.push((code.len(), index, encoded.clone()));
                 code.extend_from_slice(&encoded.bytes);
             }

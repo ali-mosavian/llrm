@@ -37,6 +37,11 @@ fn fixture() -> Vec<(Semantics, usize)> {
     let floats: Vec<usize> = ops
         .iter()
         .map(|op| {
+            // A raw word names no operand: every register is its implicit def
+            // and use (`Inst::visit`), none a floating-point operand of a row.
+            if matches!(op, Op::I(Inst::Word { .. })) {
+                return 0;
+            }
             let (defs, uses) = op.defs_and_uses();
             defs.iter().chain(&uses).filter(|one| matches!(one, Reg::Fpr(_))).count()
         })
@@ -119,6 +124,7 @@ fn a_name_without_a_suffix_is_llvms_or_is_listed() {
         ("ORRv16b", "ORRv16i8"),
         ("TBZ", "TBZ"),
         ("TBNZ", "TBNZ"),
+        ("WORD", "BRK"),
     ];
     const FAMILIES: &[&str] = &["FCMP", "FCVTZ", "SCVTF", "UCVTF", "TB"];
     let mut odd = Vec::new();
@@ -150,7 +156,7 @@ fn a_name_without_a_suffix_is_llvms_or_is_listed() {
 /// that make the same name and counts would hide the second.
 #[test]
 fn a_name_with_its_operand_counts_is_made_once() {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = llrm_support::hash::HashSet::default();
     for one in opcodes() {
         let key = (one.name.clone(), one.form.dests.len(), one.form.sources.len());
         assert!(seen.insert(key.clone()), "{key:?} is made twice");

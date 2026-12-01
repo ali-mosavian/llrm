@@ -16,6 +16,60 @@ const MOV_EAX: u64 = 5;
 const MOV_RAX_MINUS_ONE: u64 = 7;
 const MOVABS_RAX: u64 = 10;
 
+/// Where a constant fill goes, which sets the bytes of its stores and of the
+/// `lea` of its address (x86-64 encodings).
+#[derive(Clone, Copy)]
+enum StorePlace {
+    /// `[rsp+disp8]`: a SIB byte on every access.
+    Frame,
+    /// `[reg+disp8]`.
+    Register,
+    /// `[rip+disp32]`.
+    Global,
+}
+
+/// Bytes of `mov [reg+disp8], imm` by operand width; a wider store is 8.
+const IMMEDIATE_STORE_BYTES: [(u64, u64); 3] = [(1, 4), (2, 6), (4, 7)];
+
+/// Bytes of a 4-byte-opcode-and-modrm instruction (`movups [m], xmm0`,
+/// `lea rdi, [m]`) by place: frame, register, global.
+const MEMORY_FORM_BYTES: (u64, u64, u64) = (5, 4, 7);
+
+impl StorePlace {
+    fn pick(
+        self,
+        frame: u64,
+        register: u64,
+        global: u64,
+    ) -> u64 {
+        match self {
+            Self::Frame => frame,
+            Self::Register => register,
+            Self::Global => global,
+        }
+    }
+
+    /// `mov [m], imm` of `width` bytes.
+    fn immediate_store(
+        self,
+        width: u64,
+    ) -> u64 {
+        let register = IMMEDIATE_STORE_BYTES.iter().find(|(wide, _)| *wide == width).map_or(8, |(_, bytes)| *bytes);
+        self.pick(register + 1, register, register + 3)
+    }
+
+    /// `movups [m], xmm0`.
+    fn wide_store(self) -> u64 {
+        let (frame, register, global) = MEMORY_FORM_BYTES;
+        self.pick(frame, register, global)
+    }
+
+    /// `lea rdi, [m]`.
+    fn lea(self) -> u64 {
+        self.wide_store()
+    }
+}
+
 use llrm_mir::context::ConstantKind;
 use llrm_mir::intrinsics::Intrinsic;
 use llrm_mir::module::{Instruction, Operand, ValueDef};
@@ -27,7 +81,6 @@ use super::super::mvt::{EVT, MVT};
 use super::super::target_calling::TargetCalling;
 use super::LoweringNodes;
 use super::{Builder, Refused, convention_for};
-use crate::backend::isel::Convention;
 use crate::backend::memcpycall::inline_widths;
 
 /// `X86Subtarget::getMaxInlineSizeThreshold`.
@@ -190,7 +243,8 @@ impl Builder<'_> {
             | Intrinsic::Abs
             | Intrinsic::LRint
             | Intrinsic::LLRint
-            | Intrinsic::Unary(_) => self.visit_math(instruction, intrinsic),
+            | Intrinsic::Unary(_)
+            | Intrinsic::Binary(_) => self.visit_math(instruction, intrinsic),
             // the counter a phi carries, less what an iteration takes off
             Intrinsic::LoopDecrementReg => {
                 let (left, right) =
@@ -459,8 +513,9 @@ impl Builder<'_> {
             || (self.has_opt_size() && self.target.tti.as_ref().is_some_and(|tti| tti.0.rep_movs_at_size()))
     }
 
-    /// The largest constant copy done with `rep movs` where the blocks are aligned: the pin's 128 bytes
-    /// (`emitConstantSizeRepmov`), or the target's DEVIATE REP-MOVS-SPEED limit at -O2 and -O3.
+    /// The largest constant copy done with `rep movs` where the blocks are
+    /// aligned: the pin's 128 bytes (`emitConstantSizeRepmov`), or the
+    /// target's DEVIATE REP-MOVS-SPEED limit at -O2 and -O3.
     fn rep_movs_inline_limit(
         &self,
         opt_size: bool,
@@ -469,17 +524,16 @@ impl Builder<'_> {
         MAX_INLINE_SIZE.max(speed)
     }
 
-    /// `-Oz` is `rep movsb` whatever the size; REP-MOVS-OS keeps a block
-    /// narrower than a dword to the target's limit (the pin's 128 bytes on
-    /// m32), past which the call copies by dwords.
+    /// `-Oz` is `rep movsb` whatever the size; REP-MOVS-OS keeps a block of
+    /// any alignment to the target's limit (the pin's 128 bytes on m32), past
+    /// which the call copies by dwords. A longer `rep movs` fixes ESI/EDI/ECX
+    /// over the copy, which a whole-function value cannot then use (exec.c's
+    /// interpreter pc spilled in every handler).
     fn rep_movs_within_limit(
         &self,
         bytes: u64,
-        alignment: u64,
     ) -> bool {
-        self.has_min_size()
-            || alignment >= 4
-            || self.target.tti.as_ref().is_none_or(|tti| bytes <= tti.0.rep_movs_at_size_max())
+        self.has_min_size() || self.target.tti.as_ref().is_none_or(|tti| bytes <= tti.0.rep_movs_at_size_max())
     }
 
     /// DEVIATE REP-MOVS-OS keeps `rep movs` up to the target's limit at `-Os`,
@@ -603,8 +657,8 @@ impl Builder<'_> {
     ) -> u64 {
         let tuning = &self.target.tuning;
         let limit = if opt_size { tuning.max_stores_per_memcpy_opt_size } else { tuning.max_stores_per_memcpy };
-        let Some(first) = Self::mem_ops(size, self.widest_mem_op_sse(size, false), limit, self.volatile_memory)
-            .and_then(|ops| ops.first().copied())
+        let Some(first) =
+            self.copy_ops(size, self.widest_mem_op_sse(size, false), limit).and_then(|ops| ops.first().copied())
         else {
             return align;
         };
@@ -623,7 +677,19 @@ impl Builder<'_> {
         limit: usize,
         volatile: bool,
     ) -> Option<Vec<u64>> {
-        inline_widths(size, widest, limit, volatile)
+        inline_widths(size, widest, limit, volatile, false)
+    }
+
+    /// [`Self::mem_ops`] of a copy, whose tail overlaps where the target says
+    /// so (`Tti::overlapping_copy_tail`).
+    fn copy_ops(
+        &self,
+        size: u64,
+        widest: u64,
+        limit: usize,
+    ) -> Option<Vec<u64>> {
+        let exact = self.target.tti.as_ref().is_some_and(|tti| tti.0.overlapping_copy_tail());
+        inline_widths(size, widest, limit, self.volatile_memory, exact)
     }
 
     /// The address space an access through `ptr` is in: a far pointer's
@@ -659,12 +725,15 @@ impl Builder<'_> {
     ) -> Result<Option<SDValue>, Refused> {
         let slice = if self.volatile_memory { None } else { self.constant_slice(src) };
         let widest = self.widest_mem_op_sse(size, slice.is_some());
-        let Some(ops) = Self::mem_ops(size, widest, limit, self.volatile_memory) else { return Ok(None) };
+        let Some(ops) = self.copy_ops(size, widest, limit) else { return Ok(None) };
         let (mut src_off, mut dst_off, mut left) = (0u64, 0u64, size);
         let mut chains = Vec::new();
         let mut order = chain;
+        let mut last_store = None;
+        let ordered_tail = self.target.tti.as_ref().is_some_and(|tti| tti.0.overlapping_copy_tail());
         for width in ops {
-            if width > left {
+            let overlapped = width > left;
+            if overlapped {
                 src_off -= width - left;
                 dst_off -= width - left;
             }
@@ -739,7 +808,16 @@ impl Builder<'_> {
                 space: self.space_of(dst),
                 ordering: None,
             };
-            let store = self.dag.get_store(order, value, to, info);
+            // DEVIATE MEMCPY-EXACT-TAIL: an overlapping tail is stored after
+            // the piece it overlaps, so a load of the pair reads
+            // the tail from one store (the pin leaves the two
+            // stores unordered).
+            let chain_in = match (overlapped && ordered_tail, last_store) {
+                (true, Some(previous)) => previous,
+                _ => order,
+            };
+            let store = self.dag.get_store(chain_in, value, to, info);
+            last_store = Some(store);
             if self.target.ordered_copies {
                 order = store;
             }
@@ -845,6 +923,7 @@ impl Builder<'_> {
         opt_size: bool,
         fill: Option<u128>,
         frame: bool,
+        place: StorePlace,
         alignment: u64,
     ) -> bool {
         let zero = fill == Some(0);
@@ -853,7 +932,7 @@ impl Builder<'_> {
             && self.target.dag.pointer.size_in_bits() == 64
             && self.target.target_nodes.is_none()
         {
-            return self.sse_fill_is_longer(length, fill.unwrap_or(0));
+            return self.sse_fill_is_longer(length, fill.unwrap_or(0), alignment, place);
         }
         if opt_size && let Some(costs) = self.target.tti.as_ref().and_then(|tti| tti.0.size_fill()) {
             // `rep stosd` takes whole aligned dwords; a tail or an unaligned
@@ -919,16 +998,15 @@ impl Builder<'_> {
         (stored - FILL_BYTES) as i64 * trade.milliclocks_per_byte >= (fill - stores) * 1000
     }
 
-    /// DEVIATE SD541 (x86-64, tuned for size): a constant fill whose 16-byte
-    /// stores (and the `xorps`, or the pool load of the splat) take more bytes
-    /// than a `rep stosq` fill is the fill. The pin counts stores
-    /// (`MaxStoresPerMemsetOptSize`), so a 128-byte clear is eight `movaps`
-    /// there (pattern_fill -Os +50 B, huffman_decode +12 B over the `rep stosq`
-    /// this port had). The sizes are the encodings at a `[rsp+disp8]` address:
-    /// `xorps` 3, the splat's `movaps` load 7, `movaps` store 5, `mov qword
-    /// [m], 0` 8, and the fill: the value in `rax` (`xor eax, eax` 2, `mov
-    /// rax, -1` 7, `movabs` 10), `lea rdi`, `mov ecx` and `rep stosq` 13.
-    /// Owner m64. Exit 2026-11-20: a store-cost hook on the target
+    /// DEVIATE SD541 (x86-64, tuned for size): a constant fill whose stores
+    /// take more bytes than the `rep stos` fill is the fill. The pin counts
+    /// stores (`MaxStoresPerMemsetOptSize`), so a 128-byte clear is eight
+    /// `movaps` there (+50 B on a pattern fill over the `rep stosq` this port
+    /// had). Both sides are priced at the encodings of the destination
+    /// ([`StorePlace`]): `mov [m], imm` of a byte, word, dword and qword, the
+    /// `movups` store, `xorps` 3 or the splat's pool load 7; the fill is the
+    /// unit `rep_stos` takes (`fill_unit_bytes`) and the `lea` of the address.
+    /// Owner m64. Exit 2026-12-22: a store-cost hook on the target
     /// description, as for SD223. The pin: [`getMemset`][memset] tries the
     /// stores first, within [`MaxStoresPerMemsetOptSize = 8`][limit].
     ///
@@ -940,13 +1018,17 @@ impl Builder<'_> {
         &self,
         length: u64,
         byte: u128,
+        alignment: u64,
+        place: StorePlace,
     ) -> bool {
-        let value = match byte {
-            0 => 2,
-            0xff => 7,
-            _ => 10,
+        // The unit `rep_stos` takes at -Os, and what its fill costs.
+        let block = alignment.min(self.pointer_bytes());
+        let unit = if self.target.tti.as_ref().is_some_and(|tti| tti.0.rep_stos_priced_unit()) {
+            Self::cheapest_fill_unit(block, length, byte as u64 & 255)
+        } else {
+            block
         };
-        let fill = value + 5 + 5 + 3;
+        let fill = Self::fill_unit_bytes(unit, length, byte as u64 & 255) + place.lea();
         let Some(ops) = Self::mem_ops(length, 16, usize::MAX, self.volatile_memory) else { return false };
         let wide = ops.iter().filter(|width| **width == 16).count() as u64;
         let setup = match (wide, byte) {
@@ -954,7 +1036,8 @@ impl Builder<'_> {
             (_, 0) => 3,
             _ => 7,
         };
-        setup + wide * 5 + (ops.len() as u64 - wide) * 8 > fill
+        let immediates: u64 = ops.iter().filter(|width| **width != 16).map(|width| place.immediate_store(*width)).sum();
+        setup + wide * place.wide_store() + immediates > fill
     }
 
     /// DEVIATE MEM-OS (`Tuning::size_copy_price`, x86-64 tuned for size):
@@ -1388,7 +1471,7 @@ impl Builder<'_> {
                     (Some(chain), _, _) => chain,
                     (None, Intrinsic::MemCpy, _) if hooked.is_some() => hooked.expect("checked"),
                     (None, Intrinsic::MemCpy, Some(bytes))
-                        if strings_exist && self.rep_movsb_copy() && self.rep_movs_within_limit(bytes, alignment) =>
+                        if strings_exist && self.rep_movsb_copy() && self.rep_movs_within_limit(bytes) =>
                     {
                         self.rep_movs(root, dst, other, bytes, dst_align.min(src_align), dst_align, src_align)?
                     }
@@ -1413,29 +1496,6 @@ impl Builder<'_> {
                     }
                     _ if strings_exist && matches!(which, Intrinsic::MemCpy) && !self.runtime_has("memcpy") => {
                         self.rep_movs_dwords(root, dst, other, size)
-                    }
-                    // DEVIATE MEM-1: a length known at run time is `rep movsd`
-                    // inline at -O2/-O3 where the target's tuning says so (the
-                    // pin calls `memcpy`; -O1 and size keep the call)
-                    _ if strings_exist
-                        && matches!(which, Intrinsic::MemCpy)
-                        && constant.is_none()
-                        && !opt_size
-                        && !self.target.bytes_strict
-                        && self.target.tti.as_ref().is_some_and(|tti| tti.0.inlines_variable_memcpy()) =>
-                    {
-                        self.rep_movs_dwords(root, dst, other, size)
-                    }
-                    // DEVIATE MEM-OS-REP: tuned for size, a length known at run
-                    // time that `memcpycall` left (outside every loop) is one
-                    // `rep movsb`, as gcc's `rep_prefix_1_byte`.
-                    _ if strings_exist
-                        && matches!(which, Intrinsic::MemCpy)
-                        && constant.is_none()
-                        && opt_size
-                        && self.target.tti.as_ref().is_some_and(|tti| tti.0.inlines_variable_memcpy_at_size()) =>
-                    {
-                        self.rep_movsb(root, dst, other, size)
                     }
                     // a move a pass proved forward, past the inline limit: `rep
                     // movs` ascends, as the move needs (DEVIATE: the pin calls
@@ -1498,6 +1558,11 @@ impl Builder<'_> {
                             opt_size,
                             self.dag.constant(other).map(|byte| byte & 0xff),
                             self.dag.opcode(dst) == ISD::FrameIndex,
+                            match self.dag.opcode(dst) {
+                                ISD::FrameIndex => StorePlace::Frame,
+                                ISD::GlobalAddress | ISD::ExternalSymbol | ISD::ConstantPool => StorePlace::Global,
+                                _ => StorePlace::Register,
+                            },
                             alignment,
                         ) =>
                     {
@@ -1555,16 +1620,6 @@ impl Builder<'_> {
                             && bytes % self.pointer_bytes() == 0 =>
                     {
                         self.rep_stos(root, dst, other, bytes, self.pointer_bytes())?
-                    }
-                    // DEVIATE MEM-OS-REP: gcc's `rep_prefix_1_byte` for a fill of unknown size;
-                    // `memcpycall` marked the ones in loops.
-                    (None, None)
-                        if strings_exist
-                            && opt_size
-                            && !llrm_mir::memory::has(&info.attrs, crate::backend::memcpycall::FILL_CALL)
-                            && self.target.tti.as_ref().is_some_and(|tti| tti.0.inlines_variable_memcpy_at_size()) =>
-                    {
-                        self.rep_stosb(root, dst, other, size)
                     }
                     _ if strings_exist && !self.runtime_has("memset") => self.rep_stosb(root, dst, other, size),
                     _ => self.mem_libcall(info, operands[0], "memset", root, &[dst, other], size)?,
@@ -1645,6 +1700,11 @@ impl Builder<'_> {
         let calling = self.calling().expect("a target with a calling hook");
         let callee = self.dag.get_external_symbol(self.target.dag.pointer, name);
         let pointer = self.module.context.types.ptr(0);
+        // `getMemset` / `getMemcpy` pass the size as `DL.getIntPtrType`, and
+        // `getCopyToParts` truncates an `i64` length to it; as its own type it
+        // went as two words, and m68k's callee read the high one
+        let [dst, other, size] = args;
+        let args = [dst, other, self.dag.get_zext_or_trunc(size, self.target.dag.pointer)];
         self.dag.set_root(chain);
         // `memset`'s second argument is the fill byte
         self.call_pointers = vec![true, name != "memset", false];
@@ -1703,13 +1763,7 @@ impl Builder<'_> {
                 &[EVT::OTHER, EVT::GLUE],
                 &[chain, dword, glue],
             );
-        // DEVIATE MEM-1: where the target inlines variable copies, a length
-        // whose low two bits are known zero (`n << 2`) has no byte tail
-        let inlines =
-            !self.target.bytes_strict && self.target.tti.as_ref().is_some_and(|tti| tti.0.inlines_variable_memcpy());
-        if self.constant_size(count).is_some_and(|bytes| bytes % 4 == 0)
-            || inlines && super::super::known_bits::masked_value_is_zero(&self.dag, count, 3)
-        {
+        if self.constant_size(count).is_some_and(|bytes| bytes % 4 == 0) {
             return SDValue { node: rep.node, res: 0 };
         }
         // The tail goes on from where the dword copy left di/si (read back
@@ -2131,7 +2185,9 @@ impl Builder<'_> {
         let tail_plan = plan_of(self, void)?;
         let target_symbol = self.dag.get_target_external_symbol(self.target.dag.pointer, &routine_symbol);
         let _ = symbol;
-        let values = vec![first_two[0], first_two[1], size];
+        // the size as `word`, the pointer-sized integer, as `getMemset` and
+        // `getMemcpy` type it (see `hooked_mem_libcall`)
+        let values = vec![first_two[0], first_two[1], self.dag.get_zext_or_trunc(size, self.target.dag.pointer)];
         self.dag.set_root(chain_in);
         let extends = [ISD::AnyExtend; 3];
         // `memset`'s second argument is the fill byte
@@ -2350,29 +2406,37 @@ impl Builder<'_> {
         size: u64,
         byte: u64,
     ) -> u64 {
-        let bytes = |unit: u64| {
-            let value = match (byte, unit) {
-                (0, _) | (_, 1) => XOR_OR_MOV_AL,
-                (_, 2) => MOV_AX,
-                (_, 4) => MOV_EAX,
-                (0xff, _) => MOV_RAX_MINUS_ONE,
-                _ => MOVABS_RAX,
-            };
-            let op = if unit == 1 || unit == 4 { 2 } else { 3 };
-            let left = size % unit;
-            value + 5 + op + left / 4 * 6 + (left % 4 / 2) * 7 + left % 2 * 3
-        };
         // Every unit up to the pin's, the widest on a tie: a `rep stosb` of the
         // same bytes runs the count of a `stosd` four times over.
         let mut best = block;
         let mut unit = block;
         while unit > 1 {
             unit /= 2;
-            if bytes(unit) < bytes(best) {
+            if Self::fill_unit_bytes(unit, size, byte) < Self::fill_unit_bytes(best, size, byte) {
                 best = unit;
             }
         }
         best
+    }
+
+    /// The bytes of a constant `rep stos` of `size` bytes in `unit`-byte
+    /// steps, less the `lea` of the destination: the value, `mov ecx`, the
+    /// string op and the stores of the tail.
+    fn fill_unit_bytes(
+        unit: u64,
+        size: u64,
+        byte: u64,
+    ) -> u64 {
+        let value = match (byte, unit) {
+            (0, _) | (_, 1) => XOR_OR_MOV_AL,
+            (_, 2) => MOV_AX,
+            (_, 4) => MOV_EAX,
+            (0xff, _) => MOV_RAX_MINUS_ONE,
+            _ => MOVABS_RAX,
+        };
+        let op = if unit == 1 || unit == 4 { 2 } else { 3 };
+        let left = size % unit;
+        value + 5 + op + left / 4 * 6 + (left % 4 / 2) * 7 + left % 2 * 3
     }
 
     /// `emitConstantSizeRepstos`.

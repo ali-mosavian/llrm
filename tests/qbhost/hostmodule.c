@@ -12,12 +12,13 @@ ModuleData *module_data(void)
     return &data;
 }
 
-void module_name(char *name)
+unsigned module_name(char *name)
 {
     int at;
 
     for (at = 0; at < MODULE_NAME_LENGTH; at++)
         name[at] = "HOSTTEST"[at];
+    return 0;
 }
 
 unsigned module_code_segment(void)

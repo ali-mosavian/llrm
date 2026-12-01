@@ -11,7 +11,7 @@ use llrm_target::Target;
 use llrm_transforms::pipeline::{Applied, Options};
 
 use crate::alloc::Tuning;
-use crate::dagisel::function::select_function;
+use crate::dagisel::function::select_function_with;
 use crate::dagisel::hooks::Cpu;
 use crate::emit::equates;
 use crate::platform::{Platform, SIM65};
@@ -65,6 +65,7 @@ impl Level {
     pub(crate) fn tuning(self) -> Tuning {
         match self {
             Self::Os | Self::Oz => Tuning::SIZE,
+            Self::O1 => Tuning::O1,
             _ => Tuning::SPEED,
         }
     }
@@ -189,14 +190,20 @@ fn whole_program(request: &Request) -> bool {
 }
 
 /// What LTO does to a whole program before its optimizer runs:
-/// everything but `main` becomes internal (`Internalize`), so `GlobalOpt` can
-/// make a global nothing stores to a constant and fold its loads.
+/// everything but `main` and the routines code generation may call
+/// (`isLibcall`: `rint` is a call only after the DAG) becomes internal
+/// (`Internalize`), so `GlobalOpt` can make a global nothing stores to a
+/// constant and fold its loads.
 fn whole_program_internalized(
     program: &mut Program,
     main: &str,
+    prefix: &str,
 ) -> Result<(), String> {
+    let libcalls = program.target.lowering().map(|lowering| lowering.libcall_routines()).unwrap_or_default();
+    let preserved =
+        std::iter::once(main.to_owned()).chain(libcalls.into_iter().map(|name| crate::abi::c_symbol(prefix, name)));
     let mut manager = llrm_mir::passes::PassManager::default();
-    manager.add_program(llrm_transforms::internalize::Internalize::new([main.to_owned()]));
+    manager.add_program(llrm_transforms::internalize::Internalize::new(preserved));
     manager.run(program).map(|_| ())
 }
 
@@ -216,6 +223,7 @@ fn program(
     // a private function takes arguments in rc16..rc25 (`calling.toml`
     // `[mos_private]`), where the platform has them
     crate::abi::allow_private_row(request.platform.zero_page >= crate::alloc::MOST_CELLS);
+    MID_ENDS.with(|count| count.set(count.get() + 1));
     let mut module =
         llrm_mir::parse::module(&without_reserved_symbols(&without_triple(text), &request.platform.c_symbol_prefix))
             .map_err(|error| error.to_string())?;
@@ -230,13 +238,13 @@ fn program(
     let mut program = Program::new(vec![module], machine())?;
     let main = format!("{}main", request.platform.c_symbol_prefix);
     if whole_program(request) {
-        whole_program_internalized(&mut program, &main)?;
+        whole_program_internalized(&mut program, &main, &request.platform.c_symbol_prefix)?;
     }
     if request.level != Level::O0 {
         let dump = std::env::var_os("LLRM_MIR_STAGES").filter(|one| !one.is_empty()).map(Into::into);
         let mut options = request.level.options();
         options.second_inline = !request.passes.iter().any(|flag| flag == "-fno-second-inline")
-            && std::env::var_os("LLRM_6502_NO_ROUND2").is_none();
+            && !llrm_support::env_set("LLRM_6502_NO_ROUND2");
         for flag in &request.passes {
             apply_pass_flag(&mut options, flag);
         }
@@ -244,8 +252,13 @@ fn program(
         // the 6502 has no scaled or indexed 16-bit address: a stepping pointer,
         // not `base + i * size` every trip
         program.modules.iter_mut().try_for_each(llrm_transforms::memsetpattern::expanded_stepping)?;
+    }
+    // the frame takes each `alloca`'s stated alignment: clamped here at every
+    // level, `-O0` included, and for any a pass added
+    llrm_transforms::pipeline::constrain_allocas(&mut program)?;
+    if request.level != Level::O0 {
         let static_locals = !request.passes.iter().any(|flag| flag == "-fno-static-locals")
-            && std::env::var_os("LLRM_6502_NO_STATIC_LOCALS").is_none();
+            && !llrm_support::env_set("LLRM_6502_NO_STATIC_LOCALS");
         if static_locals {
             for module in &mut program.modules {
                 crate::staticlocals::applied(module)?;
@@ -269,52 +282,74 @@ pub fn assembly(
     crate::dagisel::function::take_step_sites();
     let kept = assembly_flow(text, request)?;
     let steps = crate::dagisel::function::take_step_sites();
-    long_step_trial(kept, steps, text, request)
+    long_step_trial(kept, steps, request).map(|done| done.text)
 }
 
 fn assembly_flow(
     text: &str,
     request: &Request,
-) -> Result<String, String> {
+) -> Result<Assembled, String> {
     crate::alloc::take_save_drops();
     let kept = flow_once(text, request)?;
-    save_drop_trial(kept, crate::alloc::take_save_drops(), text, request)
+    save_drop_trial(kept, crate::alloc::take_save_drops(), request)
+}
+
+/// The backend alone on the program a flow kept: the mid-end and its trials
+/// are not run again (`save_drop_trial`, `long_step_trial`).
+fn backend_flow(
+    kept: &Assembled,
+    request: &Request,
+) -> Result<Assembled, String> {
+    crate::alloc::take_save_drops();
+    let done = tail(kept.source.clone(), request, false, false)?;
+    save_drop_trial(done, crate::alloc::take_save_drops(), request)
 }
 
 /// DEVIATE 6502-SAVE-DROP-TRIAL (owner llrm-target-6502, exit 2026-12-06): a
-/// module whose carry saves were dropped before allocation (`drops`) is
-/// compiled again with them dropped after it, and the text with fewer bytes is
-/// kept (a tie keeps the first). The pin has one form. Reason: the free `a`
-/// helps some modules and defeats the outliner in others, whose sites of one
-/// chain allocate differently (wide_shift_by_one -O2 843 B after, 916 B before;
-/// call_keeps -O2 1,402 B before, 1,409 B after).
+/// module whose carry saves were dropped before allocation (`drops`) has its
+/// kept program written again with them dropped after it, and the text with
+/// fewer bytes is kept (a tie keeps the first). The pin has one form. Reason:
+/// the free `a` helps some modules and defeats the outliner in others, whose
+/// sites of one chain allocate differently (wide_shift_by_one -O2 843 B after,
+/// 916 B before; call_keeps -O2 1,402 B before, 1,409 B after).
 ///
-/// Compile time: only a module with two such saves compiles twice.
+/// Compile time: only a module with two such saves runs the backend twice; the
+/// mid-end and its trials run once (`backend_flow`).
 fn save_drop_trial(
-    kept: String,
+    kept: Assembled,
     drops: usize,
-    text: &str,
     request: &Request,
-) -> Result<String, String> {
+) -> Result<Assembled, String> {
     // a chain the outliner shares needs two sites
-    if drops < 2 || request.level == Level::O0 || std::env::var_os("LLRM_6502_NO_SAVE_TRIAL").is_some() {
+    if drops < 2 || request.level == Level::O0 || llrm_support::env_set("LLRM_6502_NO_SAVE_TRIAL") {
         return Ok(kept);
     }
-    let Ok(other) = crate::alloc::with_early_save_drop(false, || flow_once(text, request)) else {
+    let Ok(other) = crate::alloc::with_early_save_drop(false, || tail(kept.source.clone(), request, false, false))
+    else {
         return Ok(kept);
     };
     crate::alloc::take_save_drops();
-    let (kept_bytes, other_bytes) = (image_bytes_of(&kept, request)?, image_bytes_of(&other, request)?);
-    if std::env::var_os("LLRM_DEBUG_TRIAL").is_some() {
+    let (kept_bytes, other_bytes) = (image_bytes_of(&kept.text, request)?, image_bytes_of(&other.text, request)?);
+    if llrm_support::env_set("LLRM_DEBUG_TRIAL") {
         eprintln!("trial save drop: {drops} drops; {other_bytes} B after allocation against {kept_bytes} B before");
     }
-    Ok(if other_bytes < kept_bytes { other } else { kept })
+    Ok(if save_drop_keeps_other(kept_bytes, other_bytes) { other } else { kept })
+}
+
+/// Whether the module written with the carry saves dropped after allocation
+/// (`other_bytes`) replaces the one with them dropped before (`kept_bytes`): it
+/// does only when it is smaller, a tie keeps the first.
+pub fn save_drop_keeps_other(
+    kept_bytes: i64,
+    other_bytes: i64,
+) -> bool {
+    other_bytes < kept_bytes
 }
 
 fn flow_once(
     text: &str,
     request: &Request,
-) -> Result<String, String> {
+) -> Result<Assembled, String> {
     llrm_transforms::trial::take_speed_unrolls();
     let built = program(text, request)?;
     let made = llrm_transforms::trial::take_speed_unrolls().made;
@@ -326,30 +361,31 @@ fn flow_once(
 /// DEVIATE 6502-LONG-STEP-TRIAL (owner llrm-target-6502, exit 2026-12-06): a
 /// module that has a long plus or minus one stepped with an early exit
 /// (`INC32`/`DEC32`, llvm-mos `G_INC`/`G_DEC`) or a long equality tested byte
-/// by byte (`CMPZ32`, llvm-mos `G_CMPZ`) is compiled again with the carry chain
-/// and the word compare, and the text with fewer bytes is kept. The pin has one
+/// by byte (`CMPZ32`, llvm-mos `G_CMPZ`) has its kept program written again
+/// with the carry chain and the word compare, and the text with fewer bytes is
+/// kept. The pin has one
 /// form. Reason: those forms have labels and branches, which the outliner (the
 /// pin's `MachineOutliner`) does not share, and the chain of many sites is one
 /// `jsr` each (div_constants_long -O1: 13,520 B with the chains, 14,464
 /// stepped, 15,431 with the byte compares), while one loop counter is 14 B
 /// stepped against 22 B as a chain (licm_graph_callee_footprint: 306 B, 284 B).
 ///
-/// Compile time: only a module with such a site compiles twice.
+/// Compile time: only a module with such a site runs the backend twice; the
+/// mid-end and its trials run once (`backend_flow`).
 fn long_step_trial(
-    kept: String,
+    kept: Assembled,
     steps: usize,
-    text: &str,
     request: &Request,
-) -> Result<String, String> {
-    if steps == 0 || request.level == Level::O0 || std::env::var_os("LLRM_6502_NO_STEP_TRIAL").is_some() {
+) -> Result<Assembled, String> {
+    if steps == 0 || request.level == Level::O0 || llrm_support::env_set("LLRM_6502_NO_STEP_TRIAL") {
         return Ok(kept);
     }
-    let debug = std::env::var_os("LLRM_DEBUG_TRIAL").is_some();
-    let Ok(other) = crate::dagisel::function::with_long_steps(false, || assembly_flow(text, request)) else {
+    let debug = llrm_support::env_set("LLRM_DEBUG_TRIAL");
+    let Ok(other) = crate::dagisel::function::with_long_steps(false, || backend_flow(&kept, request)) else {
         return Ok(kept);
     };
     crate::dagisel::function::take_step_sites();
-    let (kept_bytes, other_bytes) = (image_bytes_of(&kept, request)?, image_bytes_of(&other, request)?);
+    let (kept_bytes, other_bytes) = (image_bytes_of(&kept.text, request)?, image_bytes_of(&other.text, request)?);
     if debug {
         eprintln!("trial long step: {steps} steps; {other_bytes} B carry chain against {kept_bytes} B stepped");
     }
@@ -360,9 +396,14 @@ fn assembly_trials(
     built: Program,
     text: &str,
     request: &Request,
-) -> Result<String, String> {
+) -> Result<Assembled, String> {
+    let at_speed = matches!(request.level, Level::O2 | Level::O3)
+        && built.target.tti().is_some_and(|tti| tti.speed_inline_finished_trial());
+    if at_speed {
+        return judged_inlines(built, text, request);
+    }
     let (built, inlined, assembled, joint) = trial_inlined(built, text, request)?;
-    llrm_transforms::trial::with_inlined(&inlined, || trial_unrolled(built, assembled, joint, text, request))
+    llrm_transforms::trial::with_inlined(&inlined, || trial_unrolled(built, assembled, joint, false, text, request))
 }
 
 /// DEVIATE UNROLL-SPEED-TRIAL (owner 6502, exit 2026-11-24; the z80's
@@ -378,22 +419,22 @@ fn assembly_trials(
 /// kept one (`size`): a variant with as many or more cannot be fewer bytes
 /// (write_through_parameter's folded 43 B against 249 B).
 fn speed_unroll_trial(
-    kept: String,
+    kept: Assembled,
     made: usize,
     size: usize,
     text: &str,
     request: &Request,
-) -> Result<String, String> {
+) -> Result<Assembled, String> {
     use llrm_transforms::trial::{SpeedUnroll, with_speed_unroll};
     let tried = matches!(request.level, Level::O2 | Level::O3)
         && made > 0
         && machine().tti().is_some_and(|tti| tti.unroll_speed_trial())
-        && std::env::var_os("LLRM_6502_NO_SPEED_UNROLL_TRIAL").is_none();
+        && !llrm_support::env_set("LLRM_6502_NO_SPEED_UNROLL_TRIAL");
     if !tried {
         return Ok(kept);
     }
-    let debug = std::env::var_os("LLRM_DEBUG_TRIAL").is_some();
-    let variant = |text: &str| -> Result<Option<String>, String> {
+    let debug = llrm_support::env_set("LLRM_DEBUG_TRIAL");
+    let variant = |text: &str| -> Result<Option<Assembled>, String> {
         let built = program(text, request)?;
         if debug {
             eprintln!("trial speed unroll: {} instructions against {size}", instructions(&built));
@@ -407,12 +448,12 @@ fn speed_unroll_trial(
             }
             return Ok(None);
         }
-        tail(built, request, false, false).map(|done| Some(done.text))
+        tail(built, request, false, false).map(Some)
     };
     let Ok(Some(other)) = with_speed_unroll(Some(SpeedUnroll::NoGrow), || variant(text)) else {
         return Ok(kept);
     };
-    let bytes = |assembly: &str| -> Result<i64, String> { image_bytes_of(assembly, request) };
+    let bytes = |assembly: &Assembled| -> Result<i64, String> { image_bytes_of(&assembly.text, request) };
     let (kept_bytes, other_bytes) = (bytes(&kept)?, bytes(&other)?);
     if debug {
         eprintln!("trial speed unroll: {made} unrolls; {other_bytes} B no-growth against {kept_bytes} B kept");
@@ -436,7 +477,8 @@ fn image_bytes_of(
     Ok(code + data_bytes(assembly) + crate::mulimage::image_bytes(&routines))
 }
 
-/// DEVIATE OS-INLINE-TRIAL (owner 6502-c, exit 2026-12-05): the copies the -Os
+/// DEVIATE OS-INLINE-TRIAL (owner 6502-c, exit 2026-12-05), at -O1 and -Os,
+/// strict on bytes (-O2 and -O3: `judged_inlines`): the copies the -Os
 /// byte model refused within its error, inlined in a second compile and kept
 /// per chain (caller and callees) if the backend writes those functions in
 /// fewer bytes. The model is within 25% of the written bytes for two functions
@@ -453,18 +495,12 @@ fn trial_inlined(
 ) -> Result<(Program, Vec<llrm_transforms::trial::Site>, Option<Assembled>, bool), String> {
     use llrm_transforms::trial;
     let sites = trial::take_refused();
-    let limit = built
-        .target
-        .tti()
-        .and_then(|tti| tti.opt_size_inline_trial_limits())
-        .map_or(0, |(_, instructions)| instructions);
-    let at_speed = matches!(request.level, Level::O2 | Level::O3)
-        && built.target.tti().is_some_and(|tti| tti.speed_inline_finished_trial());
-    if !(matches!(request.level, Level::O1 | Level::Os) || at_speed) || sites.is_empty() {
+    let limit = inline_trial_limit(&built);
+    if !matches!(request.level, Level::O1 | Level::Os) || sites.is_empty() {
         return Ok((built, Vec::new(), None, false));
     }
     if instructions(&built) > limit {
-        if std::env::var_os("LLRM_DEBUG_TRIAL").is_some() {
+        if llrm_support::env_set("LLRM_DEBUG_TRIAL") {
             eprintln!(
                 "trial inline: skipped, {} sites in {} instructions (limit {limit})",
                 sites.len(),
@@ -474,7 +510,7 @@ fn trial_inlined(
         return Ok((built, Vec::new(), None, false));
     }
     let kept_unroll = trial::take();
-    let debug = std::env::var_os("LLRM_DEBUG_TRIAL").is_some();
+    let debug = llrm_support::env_set("LLRM_DEBUG_TRIAL");
     let chain = |program: &Program,
                  cut: &std::collections::BTreeSet<String>|
      -> Option<std::collections::BTreeMap<String, i64>> {
@@ -490,7 +526,7 @@ fn trial_inlined(
     let other_unroll = trial::take();
     // The loops the inlined copies hold that the threshold refused: the unroll
     // trial may take them with the pin's inlines made (`trial_unrolled`).
-    let joint = (at_speed || request.level == Level::Os) && !other_unroll.0.is_empty();
+    let joint = request.level == Level::Os && !other_unroll.0.is_empty();
     let cut = trial::differing(&built.modules[0], &other.modules[0]);
     // The kept side is priced from its own assembly, which the result carries
     // to the unroll trial and the output; only the second compile's chain
@@ -544,6 +580,100 @@ fn trial_inlined(
     }
 }
 
+/// DEVIATE OS-INLINE-TRIAL at speed (6502-INLINE-RATE; owner w11, exit
+/// 2026-12-20): at -O2 and -O3 the copies the byte rate refused are priced on
+/// finished programs (unrolled, outlined, runtime linked), clocks against
+/// bytes (`inline_pays`). Sites that share a function are one group, tried on
+/// top of the groups already kept. Neither earlier price will do: bytes before
+/// the outliner refuse copied loops it then shares, and clocks before the
+/// unroll trial refuse a copy whose loop that trial then takes.
+///
+/// Compile time: a program with no refused site compiles once; one with some
+/// runs the mid-end, the unroll trial and the backend once more a group.
+fn judged_inlines(
+    built: Program,
+    text: &str,
+    request: &Request,
+) -> Result<Assembled, String> {
+    use llrm_transforms::trial;
+    let sites = trial::take_refused();
+    let limit = inline_trial_limit(&built);
+    let debug = llrm_support::env_set("LLRM_DEBUG_TRIAL");
+    if sites.is_empty() || instructions(&built) > limit {
+        if debug && !sites.is_empty() {
+            eprintln!("trial inline: skipped, {} sites past {limit} instructions", sites.len());
+        }
+        return trial_unrolled(built, None, false, false, text, request);
+    }
+    let kept_unroll = trial::take();
+    let Ok(all) = trial::with_inlined(&sites, || program(text, request)) else {
+        trial::restore(kept_unroll);
+        return trial_unrolled(built, None, false, false, text, request);
+    };
+    let all_unroll = trial::take();
+    // The loops the copies hold that the threshold refused: the unroll trial
+    // may take them with the pin's inlines made.
+    let joint = !all_unroll.0.is_empty();
+    // The inline+unroll pair makes every inline of the pin's, so it is the
+    // kept side's alone: a candidate would build the same program again.
+    let finished = |built: Program, noted, inlined: &[trial::Site], joint: bool| {
+        trial::restore(noted);
+        trial::with_inlined(inlined, || trial_unrolled(built, None, joint, true, text, request))
+    };
+    let mut best = finished(built, kept_unroll, &[], joint)?;
+    let mut chosen: Vec<trial::Site> = Vec::new();
+    let groups = trial::groups(&sites, &[]);
+    let mut all = Some((all, all_unroll));
+    for group in &groups {
+        let mut tried = chosen.clone();
+        tried.extend(group.refused.iter().map(|&one| sites[one].clone()));
+        let candidate = match all.take().filter(|_| groups.len() == 1) {
+            Some(done) => Ok(done),
+            None => trial::with_inlined(&tried, || program(text, request)).map(|other| (other, trial::take())),
+        };
+        let Ok((other, noted)) = candidate else {
+            trial::take();
+            continue;
+        };
+        let Ok(priced) = finished(other, noted, &tried, false) else {
+            continue;
+        };
+        let callers: std::collections::BTreeSet<&str> =
+            group.refused.iter().map(|&one| sites[one].caller.as_str()).collect();
+        let (saved, added) = (best.clocks - priced.clocks, priced.bytes - best.bytes);
+        let pays = inline_pays(saved, added, callers.len());
+        if debug {
+            eprintln!(
+                "trial inline: {} sites, {added:+} bytes, {saved:+} clocks saved: {}",
+                group.refused.len(),
+                if pays { "kept" } else { "put back" }
+            );
+        }
+        if pays {
+            (best, chosen) = (priced, tried);
+        }
+    }
+    Ok(best)
+}
+
+/// Whether an inline that saves `saved` clocks for `added` bytes, in `callers`
+/// functions, is kept at -O2 and -O3: the judge of those levels, 3 clocks a
+/// byte (user ruling 2026-11-25), so a smaller copy may cost the clocks its
+/// bytes repay. A growth stays under the bounds of `trial_pays`.
+pub fn inline_pays(
+    saved: i64,
+    added: i64,
+    callers: usize,
+) -> bool {
+    added <= speed_growth_bound(callers)
+        && i128::from(saved) * 1000 >= i128::from(added) * i128::from(trial_milliclocks_per_byte())
+}
+
+/// The largest program, in instructions, whose refused copies are tried.
+fn inline_trial_limit(program: &Program) -> usize {
+    program.target.tti().and_then(|tti| tti.opt_size_inline_trial_limits()).map_or(0, |(_, instructions)| instructions)
+}
+
 pub use llrm_transforms::walk::SizeRow;
 
 /// The size audit of one program: per function, the bytes `function_bytes` says
@@ -577,6 +707,13 @@ pub fn size_audit(
 
 thread_local! {
     static SELECTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static MID_ENDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The mid-end runs this thread has made: a trial that only changes a switch
+/// of the backend must not add one (`backend_flow`).
+pub fn mid_ends() -> usize {
+    MID_ENDS.with(std::cell::Cell::get)
 }
 
 /// The functions this thread has selected: the cost of a compile, which the
@@ -616,6 +753,9 @@ struct Assembled {
     bytes: i64,
     /// Each function's bytes, when asked for (`size_audit`).
     functions: Vec<(String, i64)>,
+    /// The program as `tail` was given it: written again by the backend
+    /// trials, which change a switch of the backend and not the mid-end.
+    source: Program,
 }
 
 /// The assembly of `program`: every function selected (the copies as loops and
@@ -626,6 +766,7 @@ fn tail(
     price: bool,
     audit: bool,
 ) -> Result<Assembled, String> {
+    let source = program.clone();
     // The copies as loops, for the functions that call `memcpy`: priced
     // against the calls below.
     let copies = if request.level == Level::O0 {
@@ -720,7 +861,7 @@ fn tail(
     let mut sources: Vec<Option<&llrm_mir::module::Module>> = Vec::new();
     for name in &names {
         SELECTED.with(|count| count.set(count.get() + 1));
-        let mut selection = select_function(module, name, request.cpu)?;
+        let mut selection = select_function_with(module, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
         let mut as_called = true;
         let mut paged_chosen = false;
         let mut counted_chosen = false;
@@ -728,7 +869,7 @@ fn tail(
         selection.zero_page = request.platform.zero_page;
         selection.tuning = request.level.tuning();
         if let Some(looped) = looped.as_ref().filter(|_| copies.contains(name)) {
-            let mut other = select_function(looped, name, request.cpu)?;
+            let mut other = select_function_with(looped, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
             other.zero_page = request.platform.zero_page;
             other.tuning = request.level.tuning();
             if cheaper(module, name, &other, looped, &selection, request, false)? {
@@ -738,7 +879,7 @@ fn tail(
             }
         }
         if let Some((_, paged)) = paged.as_ref().filter(|(names, _)| as_called && names.contains(name)) {
-            let mut other = select_function(paged, name, request.cpu)?;
+            let mut other = select_function_with(paged, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
             other.zero_page = request.platform.zero_page;
             other.tuning = request.level.tuning();
             if cheaper(module, name, &other, paged, &selection, request, true)? {
@@ -747,8 +888,8 @@ fn tail(
                 source = Some(paged);
             }
         }
-        if let Some((_, counted)) = counted.as_ref().filter(|(names, _)| paged_chosen && names.contains(name)) {
-            let mut other = select_function(counted, name, request.cpu)?;
+        if let Some((_, counted)) = counted.as_ref().filter(|(names, _)| names.contains(name)) {
+            let mut other = select_function_with(counted, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
             other.zero_page = request.platform.zero_page;
             other.tuning = request.level.tuning();
             let kept = source.unwrap_or(module);
@@ -766,7 +907,8 @@ fn tail(
                 _ => ranged_base.as_ref(),
             };
             if let Some((_, split)) = candidate.filter(|(names, _)| names.contains(name)) {
-                let mut other = select_function(split, name, request.cpu)?;
+                let mut other =
+                    select_function_with(split, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
                 other.zero_page = request.platform.zero_page;
                 other.tuning = request.level.tuning();
                 let kept = source.unwrap_or(module);
@@ -806,7 +948,7 @@ fn tail(
     };
     let (mut clocks, mut bytes) = (0i64, 0i64);
     if price {
-        let weights = estimate_weights(module, &names, &sources, &program.layout);
+        let weights = estimate_weights(module, &names, &sources, &program.layout, request.level);
         let (run, size) = crate::weights::run_cost(request.cpu, &names, &pieces, &weights)?;
         (clocks, bytes) = (run as i64, size as i64);
     }
@@ -818,13 +960,25 @@ fn tail(
         text = text.replace(name.as_str(), label);
     }
     let files = file.map_or_else(String::new, |name| format!(".dbg file, \"{name}\", 0, 0\n"));
-    // `-fno-outline` is the kill switch, for a test of what the backend wrote
-    let outlined = request.level != Level::O0 && !request.passes.iter().any(|flag| flag == "-fno-outline");
-    // A place in a loop is given up for its clocks at -O1 only: at -O2 and -O3
-    // that takes div_constants_long and div_constants_ulong out of the bytes
-    // that beat the other compilers', and bytes come first (row
-    // 6502-OUTLINE-CLOCKS). At -Os the pass is the pin's, bytes alone.
-    let rate = (request.level == Level::O1).then(|| request.level.tuning().clocks_per_byte);
+    // `-fno-outline` is the kill switch, for a test of what the backend wrote;
+    // `LLRM_6502_NO_OUTLINE=1` is the same for an A/B of one binary through
+    // `llrm-cc` (which does not take the flag)
+    let outlined = request.level != Level::O0
+        && !request.passes.iter().any(|flag| flag == "-fno-outline")
+        && !llrm_support::env_set("LLRM_6502_NO_OUTLINE");
+    // A place in a loop is given up for its clocks at -O1 and -Os: at -O2 and
+    // -O3 that takes div_constants_long and div_constants_ulong out of the
+    // bytes that beat the other compilers', and bytes come first (row
+    // 6502-OUTLINE-CLOCKS). At -Os the loop is a loop the function's callers
+    // make too (`outline::weights`).
+    //
+    // DEVIATE 6502-OUTLINE-OS-RATE (owner llrm-target-6502, review
+    // 2027-01-31): the pin's `MachineOutliner` prices bytes alone, and the pass
+    // was that at -Os. frameless -Os ran 54,218 clocks against llvm-mos's
+    // 46,669: `add4`'s `d * 4` was two calls of a 4-instruction shift in a
+    // function a loop calls. The rate is the one every size-reducing choice of
+    // the target is made at (`alloc::Tuning`).
+    let rate = outline_rate(request.level);
     // at -O1 to -O3 a place is given up by the share of the module's clocks its
     // calls add against the share of its bytes they save (`[share.speed]
     // outline`)
@@ -834,7 +988,8 @@ fn tail(
     // before the transfer of known constants, which that pass makes differ
     // between copies of one run; it then runs on the outlined text, and the
     // smaller module is kept.
-    // `LLRM_6502_OUTLINE_PLAIN=0` is the kill switch, for an A/B of one binary
+    // `LLRM_6502_OUTLINE_PLAIN=0` drops only this variant, not the outliner
+    // (see `LLRM_6502_NO_OUTLINE`)
     let plain = (outlined
         && crate::copyprop::enabled(std::env::var_os("LLRM_6502_OUTLINE_PLAIN").as_deref())
         && plain_pieces.iter().zip(&pieces).any(|(plain, piece)| plain != piece))
@@ -884,12 +1039,12 @@ fn tail(
     // constants none (tail_calls `framed`: kept at -6 B, then put back at +10 B
     // against a rolled copy 89 B larger once linked).
     // `LLRM_6502_MODEL_BYTES` is the kill switch, for an A/B of one binary
-    if price && std::env::var_os("LLRM_6502_MODEL_BYTES").is_none() {
+    if price && !llrm_support::env_set("LLRM_6502_MODEL_BYTES") {
         if let Ok(finished) = image_bytes_of(&text, request) {
             bytes = finished + data_bytes(&data.0);
         }
     }
-    Ok(Assembled { text: equates(&request.platform) + &files + &text + &data.0, clocks, bytes, functions })
+    Ok(Assembled { text: equates(&request.platform) + &files + &text + &data.0, clocks, bytes, functions, source })
 }
 
 /// DEVIATE UNROLL-TRIAL (owner llrm-target-6502, exit 2026-12-05): the program
@@ -908,15 +1063,16 @@ fn trial_unrolled(
     built: Program,
     assembled: Option<Assembled>,
     joint: bool,
+    price_kept: bool,
     text: &str,
     request: &Request,
-) -> Result<String, String> {
+) -> Result<Assembled, String> {
     use llrm_transforms::loopunrollpass::trial;
     // `assembled`: `built` as the inline trial already wrote it (price and text
     // of `tail`)
     let kept_text = |built: Program, assembled: Option<Assembled>| match assembled {
-        Some(done) => Ok(done.text),
-        None => tail(built, request, false, false).map(|done| done.text),
+        Some(done) => Ok(done),
+        None => tail(built, request, price_kept, false),
     };
     let tti = built.target.tti();
     let Some(limit) = tti.as_ref().and_then(|tti| tti.unroll_trial_threshold()) else {
@@ -927,7 +1083,7 @@ fn trial_unrolled(
     if !level_tried || (eligible.is_empty() && !joint) {
         return kept_text(built, assembled);
     }
-    let debug = std::env::var_os("LLRM_DEBUG_TRIAL").is_some();
+    let debug = llrm_support::env_set("LLRM_DEBUG_TRIAL");
     if debug {
         eprintln!("trial candidates: {} functions, {units} units", eligible.len());
     }
@@ -938,7 +1094,6 @@ fn trial_unrolled(
     let mut built = Some(built);
     let own = |program: &mut Option<Program>| if joint { program.clone() } else { program.take() };
     let mut best: Option<Assembled> = None;
-    let mut unrolled = false;
     let mut kept = assembled;
     if !eligible.is_empty() {
         let other = trial::with(limit, || program(text, request))?;
@@ -954,7 +1109,7 @@ fn trial_unrolled(
             };
             let tried = tail(other, request, true, false)?;
             let (saved, added) = (priced.clocks - tried.clocks, tried.bytes - priced.bytes);
-            let pays = trial_pays(request.level, saved, added);
+            let pays = trial_pays(request.level, saved, added, eligible.len());
             if debug {
                 eprintln!(
                     "trial unroll: {added:+} bytes, {saved:+} clocks saved: {}",
@@ -963,17 +1118,18 @@ fn trial_unrolled(
             }
             if pays {
                 best = Some(tried);
-                unrolled = true;
                 kept = Some(priced);
             } else {
                 best = Some(priced);
             }
         }
     }
-    // An unroll the trial kept has taken the loops the pair would unroll.
-    if !joint || unrolled {
+    // An unroll the trial kept is the baseline the pair is priced against: at
+    // -O2 and -O3 it may have grown the code (loop_fusion: +1,701 B kept, the
+    // pair 131 B).
+    if !joint {
         return match best {
-            Some(done) => Ok(done.text),
+            Some(done) => Ok(done),
             None => kept_text(built.take().expect("the program"), kept),
         };
     }
@@ -1001,7 +1157,7 @@ fn trial_unrolled(
     };
     let Ok(both) = llrm_transforms::trial::with_pin_inlines(|| trial::with(limit, || program(text, &pair_request)))
     else {
-        return Ok(priced.text);
+        return Ok(priced);
     };
     // Priced by the backend only where the byte model finds it smaller: the
     // pair wins by folding the program away, and a pair that does not is the
@@ -1011,18 +1167,18 @@ fn trial_unrolled(
         eprintln!("trial inline+unroll: model {model} B against {modeled} B");
     }
     if model >= modeled || !trial_fits(instructions(&both).saturating_sub(size)) {
-        return Ok(priced.text);
+        return Ok(priced);
     }
     let tried = tail(both, request, true, false)?;
     let (saved, added) = (priced.clocks - tried.clocks, tried.bytes - priced.bytes);
-    let pays = trial_pays(request.level, saved, added);
+    let pays = trial_pays(request.level, saved, added, eligible.len().max(1));
     if debug {
         eprintln!(
             "trial inline+unroll: {added:+} bytes, {saved:+} clocks saved: {}",
             if pays { "kept" } else { "put back" }
         );
     }
-    Ok(if pays { tried.text } else { priced.text })
+    Ok(if pays { tried } else { priced })
 }
 
 /// The instructions a trial may add before it is priced: the byte limit below
@@ -1059,13 +1215,52 @@ fn instructions(program: &Program) -> usize {
 /// fitted.
 const TRIAL_GROWTH_LIMIT: i64 = 16 * 1024;
 
-/// Whether a trial that saved `saved` clocks for `added` bytes is kept: bytes
-/// first at every level (user ruling 2026-11-14), so one that adds none, and
-/// saves no fewer clocks, or one that removes some.
+/// The rate at which the outliner gives up a place inside a loop: a byte it
+/// saves may cost this many clocks. -O1 and -Os price at the rate of every
+/// size-reducing choice of the target (`alloc::Tuning`); -O2 and -O3 at the
+/// judge's, as the unroll and inline trials do (DEVIATE 6502-OUTLINE-RATE,
+/// owner llrm-target-6502, exit 2026-12-22): at 12 a loop body of 97 trips kept
+/// two calls a trip for 105 bytes, 23 clocks a byte (copy_runs -O2).
+pub fn outline_rate(level: Level) -> Option<u32> {
+    match level {
+        Level::O1 | Level::Os | Level::Oz => Some(level.tuning().clocks_per_byte),
+        Level::O2 | Level::O3 => Some(crate::routines::judge_clocks_per_byte()),
+        _ => None,
+    }
+}
+
+/// Thousandths of a clock a byte at -O2 and -O3: the judge's rate
+/// (`routines.toml` `[judge]`). DEVIATE 6502-UNROLL-RATE (owner x87, exit
+/// 2026-12-15): an infinite rate there refused every unroll that repays its
+/// bytes.
+fn trial_milliclocks_per_byte() -> i64 {
+    1000 * i64::from(crate::routines::judge_clocks_per_byte())
+}
+
+/// The most a priced trial may add for each function it unrolls in: the pin's
+/// full-unroll threshold (`UnrollThreshold`, 300 instructions at -O3) at two
+/// bytes an instruction. Priced alone the judge's rate kept loop_interchange
+/// +13,418 B for -2.8% clocks and div_constants_short +5,912 B for -1.6%;
+/// the pin's own bound is on size too.
+const TRIAL_BYTES_PER_FUNCTION: i64 = 300 * 2;
+
+/// The most a trial that grows `functions` functions may add at -O2 and -O3.
+fn speed_growth_bound(functions: usize) -> i64 {
+    TRIAL_GROWTH_LIMIT.min(TRIAL_BYTES_PER_FUNCTION * functions.max(1) as i64)
+}
+
+/// Whether a trial that saved `saved` clocks for `added` bytes in `functions`
+/// functions is kept. -O1: bytes first (user ruling 2026-11-14), so one that
+/// adds none and saves no fewer clocks, or one that removes some. -Os: the
+/// shared choice (`trial::chooses_at_size`). -O2 and
+/// -O3: one that adds bytes is kept too where the clocks it saves repay them at
+/// the judge's rate (`keeps_at_o1`, the rule of every target's priced trial)
+/// and it stays under the pin's size bound.
 pub fn trial_pays(
     level: Level,
     saved: i64,
     added: i64,
+    functions: usize,
 ) -> bool {
     if added > TRIAL_GROWTH_LIMIT {
         return false;
@@ -1073,7 +1268,11 @@ pub fn trial_pays(
     match level {
         // strict: no more bytes and no more clocks (6502-UNROLL-O1)
         Level::O1 => llrm_transforms::loopunrollpass::trial::keeps_at_o1(saved, added, 0),
-        _ => added < 0 || (added == 0 && saved >= 0),
+        Level::O2 | Level::O3 => {
+            added <= speed_growth_bound(functions)
+                && llrm_transforms::loopunrollpass::trial::keeps_at_o1(saved, added, trial_milliclocks_per_byte())
+        }
+        _ => llrm_transforms::trial::chooses_at_size(added, Some(saved as f64)),
     }
 }
 
@@ -1123,7 +1322,7 @@ fn cheaper(
         Some((priced.cycles, u64::from(priced.bytes) + library))
     };
     let (alt_cost, kept_cost) = (cost(alt_module, alt), cost(module, selected));
-    if std::env::var_os("LLRM_DEBUG_TRIAL").is_some() {
+    if llrm_support::env_set("LLRM_DEBUG_TRIAL") {
         eprintln!("cheaper {name}: alternative (clocks, bytes) {alt_cost:?} against kept {kept_cost:?}");
     }
     Ok(match (alt_cost, kept_cost) {
@@ -1171,18 +1370,18 @@ struct Mos6502Machine;
 
 impl llrm_mir::target::Machine for Mos6502Machine {
     /// DEVIATE 6502-ALLOCA-ALIGN (owner llrm-target-6502, exit 2026-12-15): the
-    /// soft stack is not realigned and the frame keeps `STACK_ALIGN` (1);
-    /// an `align 2` local from the front end is clamped to it at pipeline
-    /// entry, so `ptr & 1` is no longer folded to 0 for an object on an odd
-    /// frame. The pin states what a frame keeps the same
-    /// way (`TargetFrameLowering::getStackAlignment`). Exit: even frames and
-    /// argument areas, then 2.
+    /// frame keeps `STACK_ALIGN` (1); an `align 2` local from the front end is
+    /// clamped to it at pipeline entry, so `ptr & 1` is no longer folded to 0
+    /// for an object on an odd frame. The pin states what a frame keeps the
+    /// same way (`TargetFrameLowering::getStackAlignment`). Exit: even frames
+    /// and argument areas, then 2.
     fn kept_stack_align(&self) -> Option<u64> {
         Some(crate::frame::STACK_ALIGN as u64)
     }
 
-    fn max_alloca_align(&self) -> Option<u64> {
-        Some(crate::frame::MAX_ALLOCA_ALIGN)
+    /// An `alloca` aligned past this realigns the stack.
+    fn realigned_above(&self) -> Option<u64> {
+        Some(crate::frame::REALIGN_ABOVE)
     }
 
     /// `lda (zp),y`: the index is `y`.
@@ -1261,6 +1460,10 @@ impl llrm_mir::target::Machine for Mos6502Machine {
 /// initializer is refused. Reason: the corpus has none. Exit: floats, with the
 /// softfloat path. A word holding the address of a global (plus a constant
 /// offset) is a `.word` for ca65 to relocate.
+/// The largest alignment of a global: the one the linker cfgs give their
+/// aligned segments.
+const MAX_DATA_ALIGN: u64 = 256;
+
 fn data_text(
     module: &llrm_mir::module::Module,
     layout: &llrm_mir::datalayout::DataLayout,
@@ -1282,13 +1485,35 @@ fn data_text(
         if crate::select::exported(global.linkage) && label == name {
             out.push_str(&format!(".export {label}\n"));
         }
+        // up to the widest scalar the front end states a type's own alignment,
+        // asked for or not, and nothing is placed for it (row 6502-DATA-ALIGN).
+        // `.align` counts from the segment's start, which the linker's cfg
+        // must align as far: `machines/*.cfg` align to `MAX_DATA_ALIGN`
+        let (align, aligned) = match variable.align {
+            Some(align) if align > MAX_DATA_ALIGN => {
+                return Err(format!("{name} is aligned to {align}: past {MAX_DATA_ALIGN}"));
+            }
+            Some(align) if align > crate::frame::REALIGN_ABOVE => (format!(".align {align}\n"), true),
+            _ => (String::new(), false),
+        };
         // a variable of zeros is BSS, which the platform's startup clears: it
         // costs no bytes in the image
         if !variable.constant && words.is_empty() && bytes.iter().all(|&b| b == 0) {
-            out.push_str(&format!(".segment \"BSS\"\n{label}: .res {}\n.segment \"CODE\"\n", bytes.len().max(1)));
+            out.push_str(&format!(
+                ".segment \"BSS\"\n{align}{label}: .res {}\n.segment \"CODE\"\n",
+                bytes.len().max(1)
+            ));
             continue;
         }
-        out.push_str(&format!(".segment \"{}\"\n{label}:\n", if variable.constant { "RODATA" } else { "DATA" }));
+        // aligned data has segments of its own: a program without it is not
+        // padded, and a cfg without them is refused by ld65
+        let segment = match (variable.constant, aligned) {
+            (true, false) => "RODATA",
+            (false, false) => "DATA",
+            (true, true) => "ALIGNEDRO",
+            (false, true) => "ALIGNED",
+        };
+        out.push_str(&format!(".segment \"{segment}\"\n{align}{label}:\n"));
         let mut at = 0;
         for (word_at, symbol, addend) in words {
             for chunk in bytes[at..word_at].chunks(16) {
@@ -1409,17 +1634,33 @@ fn write_constant(
 
 /// The trips each block of each function runs, from the module a function was
 /// selected from.
-fn estimate_weights(
-    module: &llrm_mir::module::Module,
+fn estimate_weights<'a>(
+    module: &'a llrm_mir::module::Module,
     names: &[String],
-    sources: &[Option<&llrm_mir::module::Module>],
+    sources: &[Option<&'a llrm_mir::module::Module>],
     layout: &llrm_mir::datalayout::DataLayout,
+    level: Level,
 ) -> Vec<Vec<u64>> {
+    // the call sites of each module selected from, collected once
+    let mut sites: Vec<(&llrm_mir::module::Module, crate::weights::CallSites)> = Vec::new();
     names
         .iter()
         .zip(sources)
         .map(|(name, source)| {
             let from = source.unwrap_or(module);
+            // -O2 and -O3 judge clocks; -O1 and -Os break ties by them
+            if matches!(level, Level::O2 | Level::O3) {
+                let at = sites
+                    .iter()
+                    .position(|(one, _)| std::ptr::eq(*one, from))
+                    .unwrap_or_else(
+                        || {
+                            sites.push((from, crate::weights::CallSites::of(from)));
+                            sites.len() - 1
+                        },
+                    );
+                return sites[at].1.block_weights(from, name, layout);
+            }
             let function = from.named(name).and_then(|id| from.global(id).function());
             function.map_or_else(Vec::new, |function| crate::weights::block_weights(from, function, layout))
         })

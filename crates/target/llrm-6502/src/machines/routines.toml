@@ -19,27 +19,72 @@ __divhi3 = "__divhi3c"
 __modhi3 = "__modhi3c"
 __divmodhi4 = "__divmodhi4c"
 
+[judge]
+# What a byte of code is worth in clocks at -O2 and -O3: the judge of those levels is clocks + 3 * bytes (user
+# ruling 2026-11-25). The unroll and inline trials and the outliner's in-loop places price a byte at it.
+clocks_per_byte = 3
+
 [share]
 # Policy, for a speed routine linked at size (the speed multiply): the share of its estimated clocks a
 # module must save for each percent of its bytes the routine adds.
 percent_per_percent = 4
 
-[share.size]
-# The same, per routine, where the general rate is not the routine's. DEVIATE 6502-DIV-16-OS (owner llrm-target-6502,
-# exit 2026-12-12): the pin's `__udivhi3` is one routine. The 16-bit speed division at size (131-166 bytes of image over the
-# compact one): bytes are first on this target at every level (user ruling 2026-11-14), so 2, not the speed table's 1
-# (ruling 2026-11-18): at 1 compound_assignment_types Os went 892 -> 1,044 B, over sdcc's 1,015.
-division16 = 2
-# The multiply by a constant expanded in line instead of called (`mulimage::expand_when_unshared`).
-mul_expand = 2
-# ... and only where the expansion removes at least this percent of the module's estimated clocks: a module whose
-# clocks are elsewhere keeps its bytes (bytes are first at size; call_keeps +190 B for -21% clocks stays a call).
-mul_expand_floor = 60
-
 [share.speed]
 # The same, at the speed levels (O1-O3), per routine: clocks are the second goal there and a module's bytes
-# under the bytes bar are headroom (coordinator ruling 2026-11-18).
-division16 = 1
+# under the bytes bar are headroom (coordinator ruling 2026-11-18). 0 for the 16-bit division: the speed routine is
+# taken wherever its clocks repay its bytes (`select::speed_division16_pays`, 12 clocks a byte; a cold division stays
+# compact). The static run estimate rates a recursion's divisions low (idiv_loop_os -O1: 200 runs of 2,800), so the
+# share test kept the compact routine there: 2.34M clocks against llvm-mos's 1.07M. Corpus A/B of the test off, both
+# CPUs at O1-Os: one cell changes (idiv_loop_os O1 385 -> 519 B, 2.34M -> 1.03M clocks; bytes bar 685).
+division16 = 0
 # The outliner at -O2 and -O3: a place is kept where the share of the module's clocks its calls add is at most
 # this many times the share of the module's bytes it saves.
 outline = 1
+
+# The runtime families a module chooses an entry of at size (-Os, -Oz), in this order, each on the texts the earlier
+# ones left: the texts calling one of `calls` are written again with the choices `set` made and `clear` unmade, and
+# the module keeps the variant of fewer bytes, routines linked counted, clocks breaking a tie (`trial::chooses_at_size`,
+# `select::variant_chosen_at_size`). DEVIATE 6502-RT-VARIANT-OS (owner x87-cordic-2, exit 2026-12-31): the pin's runtime
+# has one entry a routine.
+[[size_variant]]
+# The long divisions: the compact 32-step walk, or the speed family with the small wide path (stops at the
+# quotient's first bit).
+name = "division32"
+calls = ["__udivsi3", "__divsi3", "__umodsi3", "__modsi3", "__divmodsi4", "__udivmodsi4"]
+set = ["size_fast_division"]
+clear = ["wide_division"]
+
+[[size_variant]]
+# The speed long divisions' wide path in place of the small one.
+name = "division32_wide"
+calls = [
+  "__udivsi3_fast_small", "__divsi3_fast_small", "__umodsi3_fast_small", "__modsi3_fast_small",
+  "__divmodsi4_fast_small", "__udivmodsi4_fast_small",
+]
+set = ["wide_division"]
+
+[[size_variant]]
+# The speed long divisions that copy their operands to the cells the entries share (`_g`): 9 bytes an entry in place of
+# 16, the glue linked once, the clocks of two calls more. -O1 is judged on bytes counted, so it chooses them too
+# (`at_o1`), where the in-place entries grow a module that links several.
+name = "division32_glue"
+calls = [
+  "__udivsi3_fast", "__divsi3_fast", "__umodsi3_fast", "__modsi3_fast", "__divmodsi4_fast", "__udivmodsi4_fast",
+  "__udivsi3_fast_byte", "__divsi3_fast_byte", "__umodsi3_fast_byte", "__modsi3_fast_byte", "__divmodsi4_fast_byte",
+  "__udivmodsi4_fast_byte",
+]
+set = ["glued_division"]
+at_o1 = true
+
+[[size_variant]]
+# The 16-bit divisions: the compact bit loop, or the speed routine (a byte divisor takes a short path).
+name = "division16"
+calls = ["__udivhi3c", "__divhi3c", "__umodhi3c", "__modhi3c", "__divmodhi4c"]
+set = ["size_fast_division16"]
+
+[[size_variant]]
+# The long multiply: the compact walk (jumps to the `out32_st` tail) or the speed one (stops at the multiplier's
+# top set bit, returns itself).
+name = "multiply"
+calls = ["__mulsi3", "__mulsi3_byte"]
+set = ["fast_multiply"]

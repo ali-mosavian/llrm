@@ -150,6 +150,55 @@ fn a_use_after_the_loop_runs_its_adds_once_where_the_target_says_so() {
     });
 }
 
+/// A register's setup cost was walked again for every formula that holds it:
+/// a byte-divide loop at -O3 spent 13 M node visits (15% of its compile) on a
+/// few hundred registers. Rating one formula five times visits the nodes of
+/// its registers once; the cost is the same each time.
+#[test]
+fn a_registers_setup_cost_is_walked_once_however_often_it_is_rated() {
+    use llrm_mir::counts::{Event, get};
+    with_loop(|cx, se, a, b, header, _| {
+        let tti = X86::of_cpu("core2").unwrap();
+        let mut f = Formula { base_regs: vec![a, b], has_base_reg: true, ..Formula::default() };
+        f.canonicalize(se, header);
+        let lu = basic_use(&[0]);
+        se.reset_setup_costs();
+        let before = get(Event::LsrSetupVisits);
+        let first = rated_by(&tti, cx, se, header, &lu, &f, &HashSet::default());
+        let one_rating = get(Event::LsrSetupVisits) - before;
+        assert!(one_rating > 0, "the registers' trees are walked");
+        for _ in 0..4 {
+            assert_eq!(rated_by(&tti, cx, se, header, &lu, &f, &HashSet::default()).c.setup_cost, first.c.setup_cost);
+        }
+        assert_eq!(get(Event::LsrSetupVisits) - before, one_rating, "five ratings walk what one does");
+    });
+}
+
+/// Whether a register's tree holds a recurrence of the loop was walked, with
+/// a set made for the walk, for every formula that held it: 8% of the compile
+/// of a byte-divide loop at -O3. Asked five times, the tree is walked once.
+#[test]
+fn a_registers_tree_is_walked_once_however_often_it_is_asked() {
+    use llrm_mir::counts::{Event, get};
+    with_loop(|cx, se, a, b, header, ar| {
+        // Invariants only, as large as is kept: a tree without a recurrence.
+        let mut sum = se.get_add_expr(cx, vec![Operand32::of(a), Operand32::of(b)], Flags::default(), 0).scev;
+        while se.expression_size(sum) < llrm_analysis::scev::disposition::MEMOIZED_TREE_SIZE {
+            let scaled = se.get_mul_expr(cx, vec![Operand32::of(sum), Operand32::of(a)], Flags::default(), 0);
+            sum = se.get_add_expr(cx, vec![scaled, Operand32::of(b)], Flags::default(), 0).scev;
+        }
+        let before = get(Event::ScevContainsVisits);
+        assert!(se.contains_add_rec_dependent_on_loop(ar, header), "a recurrence of the loop");
+        assert!(!se.contains_add_rec_dependent_on_loop(sum, header));
+        let one_ask = get(Event::ScevContainsVisits) - before;
+        assert!(one_ask > 0, "the sum's tree is walked");
+        for _ in 0..4 {
+            assert!(!se.contains_add_rec_dependent_on_loop(sum, header));
+        }
+        assert_eq!(get(Event::ScevContainsVisits) - before, one_ask, "five asks walk what one does");
+    });
+}
+
 /// The loop's own recurrence is one register and one recurrence, and a start of
 /// 0 needs no setup: `1 instruction, 1 reg, with addrec cost 1`.
 #[test]
@@ -287,7 +336,16 @@ fn the_default_order_ranks_registers_before_instructions() {
 fn what_an_address_mode_folds_by_kind() {
     let tti = X86::of_cpu("core2").unwrap();
     let fold = |kind, gv, offset, base, scale| {
-        is_am_completely_folded_at(&tti, kind, MemAccessTy::unknown(0), gv, Immediate(offset), base, scale, Default::default())
+        is_am_completely_folded_at(
+            &tti,
+            kind,
+            MemAccessTy::unknown(0),
+            gv,
+            Immediate(offset),
+            base,
+            scale,
+            Default::default(),
+        )
     };
     assert!(fold(Kind::Address, false, 8, true, 4));
     assert!(!fold(Kind::Address, false, 1 << 40, true, 1), "a displacement is 32 bits");
@@ -891,9 +949,11 @@ fn a_frame_slot_takes_the_base_register_and_leaves_one_for_an_index() {
     assert_eq!(global.mode(), Some(Mode { global: false, has_base_reg: true, scale: 2, bits: Default::default() }));
 }
 
-/// DEVIATE LSR-SIZE at m16: two solutions of the same instructions and registers, one holding two address registers where the other
-/// holds one for more bytes of setup. Ranked by bytes alone the two-register one won, and QCport render/d_alias grew 159 B at -Os
-/// (the allocator then spills the restricted base/index registers).
+/// DEVIATE LSR-SIZE at m16: two solutions of the same instructions and
+/// registers, one holding two address registers where the other holds one for
+/// more bytes of setup. Ranked by bytes alone the two-register one won, and
+/// QCport render/d_alias grew 159 B at -Os (the allocator then spills the
+/// restricted base/index registers).
 #[test]
 fn fewer_address_registers_win_before_fewer_bytes_when_sized() {
     let real = RealMode {
@@ -922,7 +982,8 @@ fn fewer_address_registers_win_before_fewer_bytes_when_sized() {
     };
     let (one_register, two_registers) = (sized(&[1], 9), sized(&[1, 2], 6));
     assert!(one_register.is_less(&tti, &two_registers) && !two_registers.is_less(&tti, &one_register));
-    // Flat addressing takes any register: the count is no key and the fewer bytes win.
+    // Flat addressing takes any register: the count is no key and the fewer
+    // bytes win.
     let flat = X86::of_cpu("i486")
         .unwrap()
         .with_tuning(llrm_mir::target::Tuning { lsr_size_order: true, ..llrm_mir::target::Tuning::PIN });
@@ -940,11 +1001,15 @@ fn the_loop_as_written_pays_no_setup_for_a_recurrence_it_derives_from_its_counte
         let step = se.get_constant_of_type(cx, Ty::Int(32), 16);
         let row = se.get_add_rec_expr(cx, vec![Operand32::of(a), Operand32::of(step)], header, Flags::default()).scev;
         let f = Formula { base_regs: vec![row], has_base_reg: true, ..Formula::default() };
-        let tti = X86::of_cpu("core2").unwrap().with_tuning(llrm_mir::target::Tuning {
-            lsr_size_order: true,
-            lsr_derived_setup_free: true,
-            ..llrm_mir::target::Tuning::PIN
-        });
+        let tti = X86::of_cpu("core2")
+            .unwrap()
+            .with_tuning(
+                llrm_mir::target::Tuning {
+                    lsr_size_order: true,
+                    lsr_derived_setup_free: true,
+                    ..llrm_mir::target::Tuning::PIN
+                },
+            );
         let bytes = |as_written: bool, se: &mut ScalarEvolution| {
             let mut rating = Rating {
                 se,
@@ -968,8 +1033,9 @@ fn the_loop_as_written_pays_no_setup_for_a_recurrence_it_derives_from_its_counte
     });
 }
 
-/// A target that did not state the fact keeps the pin's count: m16 -Os grew 28 QCport modules by
-/// 302 B and `huge` by 27% with the discount (#9587), its setup being real bytes.
+/// A target that did not state the fact keeps the pin's count: m16 -Os grew 28
+/// QCport modules by 302 B and `huge` by 27% with the discount (#9587), its
+/// setup being real bytes.
 #[test]
 fn a_target_without_the_fact_pays_setup_for_a_derived_recurrence() {
     with_loop(|cx, se, a, _, header, _| {

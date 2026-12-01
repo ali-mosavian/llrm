@@ -142,9 +142,9 @@ impl Tti for Mos6502 {
 
     /// DEVIATE COMMON-INSTS-O1 (owner wasm-3, exit 2026-12-12, row
     /// COMMON-INSTS-O1): the -O2 function pipeline's hoisting and sinking
-    /// SimplifyCFG (L832) also runs at -O1, as before the pin's plain one (L621)
-    /// was mirrored; the flip is not measured here (computed_goto -O1 +369 B,
-    /// word_compare_branches +265 B on 6502 without it).
+    /// SimplifyCFG (L832) also runs at -O1, as before the pin's plain one
+    /// (L621) was mirrored; the flip is not measured here (computed_goto
+    /// -O1 +369 B, word_compare_branches +265 B on 6502 without it).
     fn common_insts_at_o1(&self) -> bool {
         true
     }
@@ -155,8 +155,10 @@ impl Tti for Mos6502 {
         true
     }
 
-    /// Bytes first at every level (6502-UNROLL-RATE): a run of copies is a
-    /// `memcpy` where the call and its routine are fewer bytes.
+    /// A run of copies is a `memcpy` at every level where the call and its
+    /// routine are fewer bytes. The size gate is lifted by bytes alone: at
+    /// -O2/-O3, where clocks and 3 B per clock judge, a run the loop would
+    /// copy faster costs clocks (6502-UNROLL-RATE).
     fn string_runs_at_speed(&self) -> bool {
         true
     }
@@ -222,16 +224,22 @@ impl Tti for Mos6502 {
         true
     }
 
+    /// DEVIATE SZ1-O1 (row SZ1-O1): the SZ1 rule holds -O1 too; a small
+    /// platform pays for bytes at every level.
+    fn opt_size_inline_rule_at_o1(&self) -> bool {
+        true
+    }
+
     /// `function_bytes` is calibrated against the objects
     /// (tests/size_calibration.rs).
     fn opt_size_inline_trial_by_bytes(&self) -> bool {
         true
     }
 
-    /// DEVIATE OS-INLINE-TRIAL (speed; owner 6502, exit 2026-11-24, row
+    /// DEVIATE OS-INLINE-TRIAL (speed; owner w11, exit 2026-12-20, row
     /// 6502-INLINE-RATE): a copy the rate refused is built inlined as well
-    /// and kept where the backend writes the chain smaller (memcpy_libcall
-    /// -O2: `same` folded into `main`, 100 B).
+    /// and kept where the finished program wins in clocks at 3 a byte
+    /// (`driver::inline_pays`).
     fn speed_inline_finished_trial(&self) -> bool {
         true
     }
@@ -254,12 +262,19 @@ impl Tti for Mos6502 {
         true
     }
 
-    /// An inline at -O2/-O3 that grows the code is refused: bytes first at
-    /// every level (user ruling 2026-11-14), at the rate no clocks can
-    /// repay. DEVIATE 6502-RATE (owner llrm-target-6502, exit 2026-11-24,
-    /// row 6502-INLINE-RATE): the pin's threshold alone priced 6.8 KB for 4.05M
-    /// clocks (div_constants_long) and tail_calls +12.6k clocks for 944 B;
-    /// a price by clocks a byte weighs a loop at about 32 trips.
+    /// The rate refuses under the pin's bar too: the 6502's -O2/-O3 price a
+    /// byte at 3 clocks (user ruling 2026-11-25).
+    fn speed_inline_rate_cuts_under_bar(&self) -> bool {
+        true
+    }
+
+    /// The inliner itself refuses every copy that grows the code at -O2/-O3,
+    /// at a rate no clocks repay; the refused copies it notes are judged on
+    /// finished programs at 3 clocks a byte (`driver::inline_pays`, user
+    /// ruling 2026-11-25). DEVIATE 6502-RATE (owner w11, exit 2026-12-20,
+    /// row 6502-INLINE-RATE): a price in the inliner sees neither the outliner
+    /// nor what the copy folds, and the pin's threshold alone does not price
+    /// the bytes.
     fn speed_inline_milliclocks_per_byte(&self) -> i64 {
         1 << 40
     }
@@ -368,10 +383,15 @@ impl Tti for Mos6502 {
     ) -> bool {
         let key = |c: &LsrCost| {
             // u64: a rejected formula carries `u32::MAX` terms.
-            let work = 3 * u64::from(c.add_rec_cost)
-                + 7 * u64::from(c.num_base_adds)
-                + 40 * u64::from(c.num_iv_muls)
-                + 4 * u64::from(c.imm_cost);
+            // Half instructions: a step counts 2 for a width `n8` does not
+            // hold and 1 for a byte (llvm-mos `RateRegister`), at 4 each: a
+            // word step is `inc; bne; inc` and its branch, a byte step is
+            // half that. The other terms are doubled to match.
+            let work = 4 * u64::from(c.add_rec_cost)
+                + 14 * u64::from(c.num_base_adds)
+                + 80 * u64::from(c.num_iv_muls)
+                + 2 * u64::from(c.written_work)
+                + 8 * u64::from(c.imm_cost);
             (work, c.num_regs, c.scale_cost, c.setup_cost)
         };
         key(a) < key(b)
@@ -390,7 +410,8 @@ impl Tti for Mos6502 {
         true
     }
 
-    /// llvm-mos: `n8` makes a 16-bit counter illegal, and LFTR still tests the exit on it.
+    /// llvm-mos: `n8` makes a 16-bit counter illegal, and LFTR still tests the
+    /// exit on it.
     fn allow_illegal_integer_iv(&self) -> bool {
         true
     }
@@ -428,6 +449,21 @@ impl Tti for Mos6502 {
         bits: u32,
     ) -> u32 {
         u32::from(!crate::dagisel::combine::mul_by_constant_stays_in_line(bits, i128::from(step), false))
+    }
+
+    /// `i * 7` the loop writes is a shift-and-add chain a counter stepped by 7
+    /// removes: its instructions (a 16-bit shift is `asl; rol`, an add seven),
+    /// where the baseline read 0 and LSR kept the multiply (copy_runs -O1: the
+    /// 48-trip init loop, `i * 7 + 1` and `i * 5 + 2`, 170 clk a trip against
+    /// llvm-mos's ~100, which strength-reduces both).
+    fn lsr_written_step_work(
+        &self,
+        step: i64,
+        bits: u32,
+    ) -> u32 {
+        let parts = bits.div_ceil(8);
+        crate::dagisel::combine::in_line_multiply_steps(bits, i128::from(step))
+            .map_or(0, |(shifts, adds)| shifts * parts + adds * (3 * parts + 1))
     }
 
     /// DEVIATE LSR-OUTER (hook of x87's #9182): `i * 54` feeding an inner loop
@@ -597,6 +633,16 @@ impl Tti for Mos6502 {
         matches!((from, to), (Ty::Int(from), Ty::Int(to)) if to < from)
     }
 
+    /// llvm-mos `MOSTargetLowering::isZExtFree`: a byte widened by zeros is
+    /// the byte and a zero in the high lane.
+    fn is_zext_free(
+        &self,
+        from: Ty,
+        to: Ty,
+    ) -> bool {
+        matches!((from, to), (Ty::Int(from), Ty::Int(to)) if from < to)
+    }
+
     fn is_legal_addressing_mode(
         &self,
         gv: bool,
@@ -614,11 +660,11 @@ impl Tti for Mos6502 {
         }
     }
 
-    // llvm-mos's `isLegalAddressingMode`, which reads the widths of the base and
-    // the scaled register: a byte register is the `x` or `y` of an absolute
-    // indexed (`lda g,x`) or indirect indexed (`lda (zp),y`) address, so a
-    // 16-bit base and a byte index fold. Widths not known (0) answer as the
-    // untyped hook does.
+    // llvm-mos's `isLegalAddressingMode`, which reads the widths of the base
+    // and the scaled register: a byte register is the `x` or `y` of an
+    // absolute indexed (`lda g,x`) or indirect indexed (`lda (zp),y`)
+    // address, so a 16-bit base and a byte index fold. Widths not known (0)
+    // answer as the untyped hook does.
     fn is_legal_addressing_mode_typed(
         &self,
         _addr_space: u32,

@@ -30,6 +30,7 @@ mod m68020;
 mod m68030;
 mod m68040;
 mod m68060;
+mod m68881;
 mod table;
 pub use table::keys_made;
 
@@ -314,6 +315,11 @@ fn is_shift(base: &str) -> bool {
     )
 }
 
+/// Whether the mnemonic's symbol operand is a code target.
+fn takes_target(base: &str) -> bool {
+    matches!(base, "bra" | "bsr" | "jmp" | "jsr") || condition_branch(base) || base.starts_with("db")
+}
+
 fn condition_branch(base: &str) -> bool {
     matches!(
         base,
@@ -515,11 +521,30 @@ fn priced(
         Some((base, suffix)) => (base, Some(suffix)),
         None => (name, None),
     };
+    if base == "fmove" {
+        return Ok(Cost { clocks: m68881::clocks(cpu, suffix, rest)?, partial: false, maximum: false });
+    }
     let mut operands: Vec<Operand> = split_operands(rest).into_iter().map(operand).collect::<Result<_, _>>()?;
+    // `divsl.l %d0, %d0:%d1` is the 32 / 32 `divs.l %d0, %d1` with the
+    // remainder register named (as in [`from_gnu`]): the manual's one `DIVS.L`
+    // row prices both
+    let base = match (base, suffix) {
+        ("divsl", Some("l")) => "divs",
+        ("divul", Some("l")) => "divu",
+        _ => base,
+    };
     if matches!(base, "lea" | "pea") {
         // the address of a symbol is absolute short in four bytes, long in six
         if let Some(one @ Operand::Target) = operands.first_mut() {
             *one = Operand::Mode(if bytes == 4 { Mode::AbsW } else { Mode::AbsL }, 0);
+        }
+    } else if !takes_target(base) {
+        // a symbol where data is read or written is a 32-bit relocated
+        // absolute address, not a branch target
+        for one in &mut operands {
+            if *one == Operand::Target {
+                *one = Operand::Mode(Mode::AbsL, 0);
+            }
         }
     }
     if base == "movem" {
@@ -550,6 +575,11 @@ fn priced(
     // the n = 16 bound. An immediate source is known, so its count is exact.
     let product = product_ones(cpu, base, suffix, &operands, count);
     let clocks = product.map_or(clocks, |ones| clocks - 32 + 2 * ones);
+    // The 68000's `Scc` to a data register takes 2 more when it sets the byte;
+    // `count` is then 1, and 0 when it clears it
+    let conditional =
+        cpu == Cpu::M68000 && set_on_condition(base) && matches!(operands[..], [Operand::Mode(Mode::Dn, _)]);
+    let clocks = clocks + 2 * count.filter(|_| conditional).unwrap_or(0);
     let partial = if product.is_some() {
         false
     } else if cpu == Cpu::M68060 {
@@ -562,7 +592,7 @@ fn priced(
     } else {
         matches!(base, "mulu" | "muls" | "divu" | "divs")
             || (by_register && !counted)
-            || (set_on_condition(base) && cpu == Cpu::M68000)
+            || (conditional && count.is_none())
     };
     let maximum = partial && matches!(base, "mulu" | "muls" | "divu" | "divs") && cpu != Cpu::M68060;
     Ok(Cost { clocks, partial, maximum })
@@ -662,7 +692,8 @@ pub fn from_gnu(text: &str) -> Result<String, String> {
         .map(|one| {
             if !target && !one.is_empty() && one.chars().all(|c| c.is_ascii_hexdigit()) {
                 // a short address is the 16-bit absolute form (`pea 0:w`)
-                format!("0x{one}:{}", if one.len() >= 4 { 'l' } else { 'w' })
+                let short = u32::from_str_radix(&one, 16).is_ok_and(|at| at <= 0x7fff || at >= 0xffff_8000);
+                format!("0x{one}:{}", if short { 'w' } else { 'l' })
             } else {
                 one
             }

@@ -54,8 +54,6 @@
 //! fadd <4 x float>; store <4 x float>
 //! ```
 
-use std::collections::HashMap;
-
 use llrm_analysis::memory::{MemRef, Unit as MemUnit};
 use llrm_analysis::scev::{Cx, ScalarEvolution};
 use llrm_mir::context::{Constant, ConstantKind, Context};
@@ -67,10 +65,10 @@ use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef, ValueId};
 use llrm_mir::opcode::{BinaryOp, CallInfo, CastOp, Flags, FloatPredicate, IntPredicate, Opcode, Tail};
 use llrm_mir::passes::Declared;
 use llrm_mir::tti::{
-    ArithOp, CastKind, CmpSel, CostKind, LaneOp, MemoryOp, OperandInfo, Predicate, Tti, Ty, VectorInstrContext,
-    VectorTy,
+    ArithOp, CastKind, CmpSel, CostKind, LaneOp, MemoryOp, Predicate, Tti, Ty, VectorInstrContext, VectorTy,
 };
 use llrm_mir::types::{FloatKind, Type, TypeId};
+use llrm_support::hash::HashMap;
 
 use crate::slpgather::{self, constant_of};
 
@@ -434,7 +432,7 @@ impl Builder<'_, '_, '_> {
     /// operands of each lane; returns them in the order each column best
     /// matches the lane before it.
     ///
-    /// DEVIATE SLP9 (owner arm64, exit 2026-12-01): the look-ahead score is
+    /// DEVIATE SLP9 (owner midend, exit 2026-12-01): the look-ahead score is
     /// `getShallowScore` (depth 1, not 2), the operands' alternate opcodes are
     /// not followed, and `Failed` is never a mode.
     fn reorder(
@@ -478,7 +476,7 @@ impl Builder<'_, '_, '_> {
         if data.iter().all(|pair| unique.contains(&pair[1])) && unique.len() != 2 {
             return data;
         }
-        let mut scores: HashMap<(usize, usize), i32> = HashMap::new();
+        let mut scores: HashMap<(usize, usize), i32> = HashMap::default();
         for _pass in 0..2 {
             let mut failed = false;
             used.iter_mut().for_each(|flags| *flags = [false; 2]);
@@ -1004,10 +1002,10 @@ pub(crate) fn try_window(
     stores: &[InstId],
     store_ty: TypeId,
     align: u64,
+    position: &IdMap<InstId, usize>,
     tti: &dyn Tti,
     scaler: &Scaler,
 ) -> Option<Tree> {
-    let position = positions(function);
     let values: Vec<Operand> = stores.iter().map(|store| function.instruction(*store).operands[0]).collect();
     let mut builder = Builder {
         scaler,
@@ -1017,7 +1015,7 @@ pub(crate) fn try_window(
         block,
         entries: Vec::new(),
         made: IdMap::new(),
-        position: std::borrow::Cow::Owned(position),
+        position: std::borrow::Cow::Borrowed(position),
         failed: false,
     };
     // The root: the stores.
@@ -1055,8 +1053,8 @@ pub(crate) fn try_window(
     share_gathers(&mut entries);
     let tree = Tree { entries, block, pure_calls: Default::default(), reschedule: false, reduction: None };
     let made = builder.made;
-    let position = builder.position.into_owned();
-    if !schedulable(unit, function, &tree, &made, &position) {
+    let builder_position = builder.position;
+    if !schedulable(unit, function, &tree, &made, &builder_position) {
         llrm_support::debug!("slp", "tree: not schedulable");
         return None;
     }
@@ -1072,10 +1070,10 @@ pub(crate) fn try_phis(
     function: &Function,
     block: BlockId,
     phis: &[InstId],
+    facts: &BlockFacts,
     tti: &dyn Tti,
     scaler: &Scaler,
 ) -> Option<Tree> {
-    let position = positions(function);
     let values: Vec<Operand> = phis.iter().map(|phi| result_of(function, *phi)).collect();
     let mut builder = Builder {
         scaler,
@@ -1085,7 +1083,7 @@ pub(crate) fn try_phis(
         block,
         entries: Vec::new(),
         made: IdMap::new(),
-        position: std::borrow::Cow::Owned(position),
+        position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
     };
     let root = builder.build(values, 0);
@@ -1098,20 +1096,9 @@ pub(crate) fn try_phis(
         );
         return None;
     }
-    let pure_calls: IdSet<InstId> = function
-        .iter_block(block)
-        .filter(|inst| {
-            llrm_mir::memory::callee(unit.context, function, *inst)
-                .and_then(|callee| unit.globals.get(callee.0 as usize)?.intrinsic())
-                .is_some_and(llrm_analysis::vectorutils::is_trivially_vectorizable)
-        })
-        .collect();
-    let divides = crate::slpschedule::safe_divides(unit.context, function, block);
-    let mut pure_calls = pure_calls;
-    pure_calls.extend(function.iter_block(block).filter(|inst| divides.contains(inst)));
     let mut entries = builder.entries;
     share_gathers(&mut entries);
-    let tree = Tree { entries, block, pure_calls, reschedule: false, reduction: None };
+    let tree = Tree { entries, block, pure_calls: facts.pure_calls.clone(), reschedule: false, reduction: None };
     let made = builder.made;
     if tiny_and_not_fully_vectorizable(&tree) {
         llrm_support::debug!("slp", "phi tree x{}: tiny", phis.len());
@@ -1130,7 +1117,7 @@ pub(crate) fn try_phis(
 /// stand anywhere those do: the calls of a trivially vectorizable intrinsic,
 /// and the divisions whose divisor is a constant that cannot trap
 /// (`isSafeToSpeculativelyExecute`).
-fn pure_instructions(
+pub(crate) fn pure_instructions(
     unit: &MemUnit,
     function: &Function,
     block: BlockId,
@@ -1169,7 +1156,7 @@ pub(crate) fn try_seeds(
     function: &Function,
     block: BlockId,
     seeds: &[InstId],
-    position: &IdMap<InstId, usize>,
+    facts: &BlockFacts,
     tti: &dyn Tti,
     scaler: &Scaler,
 ) -> Option<Tree> {
@@ -1182,7 +1169,7 @@ pub(crate) fn try_seeds(
         block,
         entries: Vec::new(),
         made: IdMap::new(),
-        position: std::borrow::Cow::Borrowed(position),
+        position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
     };
     let root = builder.build(values, 0);
@@ -1190,10 +1177,9 @@ pub(crate) fn try_seeds(
         llrm_support::debug!("slp", "seed tree x{}: no tree", seeds.len());
         return None;
     }
-    let pure_calls = pure_instructions(unit, function, block);
     let mut entries = builder.entries;
     share_gathers(&mut entries);
-    let tree = Tree { entries, block, pure_calls, reschedule: true, reduction: None };
+    let tree = Tree { entries, block, pure_calls: facts.pure_calls.clone(), reschedule: true, reduction: None };
     let made = builder.made;
     if tiny_and_not_fully_vectorizable(&tree) {
         llrm_support::debug!("slp", "seed tree x{}: tiny", seeds.len());
@@ -1215,6 +1201,7 @@ pub(crate) fn try_inserts(
     function: &Function,
     block: BlockId,
     inserts: &[InstId],
+    facts: &BlockFacts,
     tti: &dyn Tti,
     scaler: &Scaler,
 ) -> Option<Tree> {
@@ -1233,7 +1220,6 @@ pub(crate) fn try_inserts(
     };
     let values: Vec<Operand> = inserts.iter().map(|insert| function.instruction(*insert).operands[1]).collect();
     let lane_ty = function.operand_type(context, values[0])?;
-    let position = positions(function);
     let mut builder = Builder {
         scaler,
         tti,
@@ -1242,7 +1228,7 @@ pub(crate) fn try_inserts(
         block,
         entries: Vec::new(),
         made: IdMap::new(),
-        position: std::borrow::Cow::Owned(position),
+        position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
     };
     builder
@@ -1268,21 +1254,9 @@ pub(crate) fn try_inserts(
         llrm_support::debug!("slp", "insert tree x{}: no tree", inserts.len());
         return None;
     }
-    let pure_calls: IdSet<InstId> = function
-        .iter_block(block)
-        .filter(|inst| {
-            llrm_mir::memory::callee(unit.context, function, *inst)
-                .and_then(|callee| unit.globals.get(callee.0 as usize)?.intrinsic())
-                .is_some_and(llrm_analysis::vectorutils::is_trivially_vectorizable)
-        })
-        .collect();
-    let divides = crate::slpschedule::safe_divides(unit.context, function, block);
-    let mut pure_calls = pure_calls;
-    pure_calls.extend(function.iter_block(block).filter(|inst| divides.contains(inst)));
     let mut entries = builder.entries;
     share_gathers(&mut entries);
-    let tree = Tree { entries, block, pure_calls, reschedule: false, reduction: None };
-    let made = builder.made;
+    let tree = Tree { entries, block, pure_calls: facts.pure_calls.clone(), reschedule: false, reduction: None };
     if tiny_and_not_fully_vectorizable(&tree) {
         llrm_support::debug!("slp", "insert tree x{}: tiny", inserts.len());
         return None;
@@ -1299,7 +1273,7 @@ pub(crate) fn try_inserts(
 /// `isGatherShuffledEntry`, the whole-vector case: a gather of the scalars a
 /// bundle of the tree has, in its order, is that bundle's vector (the bundle
 /// may have been made after the gather: the tree is walked depth first, and
-/// stops at `MAX_DEPTH`). DEVIATE SLP8 (owner arm64, exit 2026-12-01): a
+/// stops at `MAX_DEPTH`). DEVIATE SLP8 (owner midend, exit 2026-12-01): a
 /// bundle in another order, or only some of whose scalars the gather reads,
 /// stays a gather.
 fn share_gathers(entries: &mut Vec<Entry>) {
@@ -1417,10 +1391,10 @@ pub(crate) fn try_reduction(
     block: BlockId,
     info: &ReductionInfo,
     values: &[Operand],
+    facts: &BlockFacts,
     tti: &dyn Tti,
     scaler: &Scaler,
 ) -> Option<Tree> {
-    let position = positions(function);
     let root = info.links[0];
     let mut builder = Builder {
         scaler,
@@ -1430,7 +1404,7 @@ pub(crate) fn try_reduction(
         block,
         entries: Vec::new(),
         made: IdMap::new(),
-        position: std::borrow::Cow::Owned(position),
+        position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
     };
     // The root: the chain, whose uses of the values are not external ones.
@@ -1469,13 +1443,8 @@ pub(crate) fn try_reduction(
         llrm_support::debug!("slp", "reduction tree x{}: tiny", values.len());
         return None;
     }
-    let tree = Tree {
-        entries,
-        block,
-        pure_calls: crate::slpschedule::safe_divides(unit.context, function, block),
-        reschedule: false,
-        reduction: Some(info.clone()),
-    };
+    let tree =
+        Tree { entries, block, pure_calls: facts.divides.clone(), reschedule: false, reduction: Some(info.clone()) };
     let (tree, total) = trim_non_profitable(unit, function, tree, 0, tti, scaler)?;
     // Scheduling is of the tree that stays: the trimmed subtrees are scalars.
     if !schedulable_phis(function, &tree) {
@@ -1658,7 +1627,7 @@ fn trim_non_profitable(
     Some((tree, total))
 }
 
-/// DEVIATE SLP6 (owner arm64, exit 2026-12-01): the scalars of a tree of phis
+/// DEVIATE SLP6 (owner midend, exit 2026-12-01): the scalars of a tree of phis
 /// stand as vectors where the last of each bundle is (`BlockScheduling` would
 /// move them, and any scalar between): the block is one, no bundle stores or
 /// calls, a bundle of loads has no write among them (no alias analysis), and no
@@ -2289,6 +2258,31 @@ fn last_phi(
         .take_while(|inst| function.instruction(*inst).opcode == Opcode::Phi)
         .last()
         .expect("a block with a phi")
+}
+
+/// What the attempts at one block read of a function that does not change
+/// between them: where each instruction stands, the instructions that may stand
+/// anywhere their operands do, and the divides among them. `BlockScheduling`
+/// keeps a block's data across the bundles it tries; an attempt that made no
+/// tree leaves the function as it was, so these stand until one is emitted.
+pub(crate) struct BlockFacts {
+    pub(crate) position: IdMap<InstId, usize>,
+    pub(crate) pure_calls: IdSet<InstId>,
+    pub(crate) divides: IdSet<InstId>,
+}
+
+impl BlockFacts {
+    pub(crate) fn of(
+        unit: &MemUnit,
+        function: &Function,
+        block: BlockId,
+    ) -> Self {
+        Self {
+            position: positions(function),
+            pure_calls: pure_instructions(unit, function, block),
+            divides: crate::slpschedule::safe_divides(unit.context, function, block),
+        }
+    }
 }
 
 /// Where each instruction stands in its block.

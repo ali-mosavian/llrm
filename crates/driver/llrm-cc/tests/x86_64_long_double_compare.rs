@@ -1,0 +1,29 @@
+//! x86-64 `long double` compares read the status word (`fcom; fnstsw ax; sahf`)
+//! and a `?:` on one branched: the pin sets the flags with `fucomi` and selects
+//! with `fcmov`. Needs `LLRM_LLC`.
+
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
+
+use std::path::Path;
+
+#[test]
+fn a_long_double_compare_sets_the_flags_and_a_select_is_an_fcmov() {
+    let llc = tools::llc();
+    let dir = scratch::dir("long-double-compare");
+    let asm = dir.join("a.s");
+    let run = tools::cc("x86_64-linux")
+        .env("LLRM_LLC", llc)
+        .args(["-O2", "-w", "-S", "-o"])
+        .arg(&asm)
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/long_double_compare.c"))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(&asm).unwrap();
+    assert!(text.contains("fucomi"), "no fucomi:\n{text}");
+    assert!(text.contains("fcmovnbe"), "the select branched:\n{text}");
+    assert!(!text.contains("fnstsw") && !text.contains("sahf"), "the status word was read:\n{text}");
+}

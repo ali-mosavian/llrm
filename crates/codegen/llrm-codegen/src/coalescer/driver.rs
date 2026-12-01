@@ -32,7 +32,7 @@
 
 use std::cmp::Ordering;
 
-use super::pair::{CoalescerEnv, full_copy, move_copy};
+use super::pair::{CoalescerEnv, move_copy};
 use super::register_coalescer::{JoinResult, State, join_copy};
 use crate::liveness::liveintervals::LiveIntervals;
 use crate::liveness::slotindex::{InstrKey, SlotIndex};
@@ -109,10 +109,22 @@ fn loop_header(
         )
 }
 
+#[cfg(test)]
+thread_local! {
+    static CARRIED_LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many instructions [`is_carried`] looked at on this thread since the
+/// last call, for a test that it reads the definitions of a register only.
+#[cfg(test)]
+pub(super) fn take_carried_looks() -> usize {
+    CARRIED_LOOKS.with(|one| one.replace(0))
+}
+
 /// Whether `reg` is live at `start`, or is a copy, however many, of such a
 /// value: the header's own copy of a loop-carried value (what phi lowering
 /// leaves at the top of the header) is that value too.
-fn is_carried(
+pub(super) fn is_carried(
     lis: &mut LiveIntervals,
     reg: u32,
     start: &SlotIndex,
@@ -127,7 +139,12 @@ fn is_carried(
         let defs: Vec<u32> = lis
             .operands(reg)
             .iter()
-            .filter_map(|one| pick(lis.instr(one.instr)).filter(|(dst, _)| dst.value == reg).map(|(_, src)| src.value))
+            .filter(|one| one.is_def)
+            .filter_map(|one| {
+                #[cfg(test)]
+                CARRIED_LOOKS.with(|looks| looks.set(looks.get() + 1));
+                pick(lis.instr(one.instr)).filter(|(dst, _)| dst.value == reg).map(|(_, src)| src.value)
+            })
             .collect();
         match defs[..] {
             [src] => reg = src,
@@ -155,13 +172,18 @@ fn carried_copies(
         .count()
 }
 
-/// `isLocalCopy`: the copy defines or uses a value that lives in one block.
-fn is_local_copy(
+/// `isLocalCopy`: the copy defines or uses a value that lives in one block,
+/// and neither end is a physical register (a value the coalescer keeps
+/// pinned, [`CoalescerEnv::keeps`]).
+pub(super) fn is_local_copy(
     lis: &mut LiveIntervals,
+    env: &dyn CoalescerEnv,
     copy: InstrKey,
-    pick: Pick,
 ) -> bool {
-    let Some((dst, src)) = pick(lis.instr(copy)) else { return false };
+    let Some((dst, src)) = pick_of(env)(lis.instr(copy)) else { return false };
+    if env.keeps(dst.value) || env.keeps(src.value) {
+        return false;
+    }
     let (src, dst) = (lis.interval_rc(src.value), lis.interval_rc(dst.value));
     lis.interval_is_in_one_mbb(&src).is_some() || lis.interval_is_in_one_mbb(&dst).is_some()
 }
@@ -177,14 +199,16 @@ fn is_terminal_reg(
 }
 
 /// `applyTerminalRule`.
-fn apply_terminal_rule(
+pub(super) fn apply_terminal_rule(
     lis: &mut LiveIntervals,
+    env: &dyn CoalescerEnv,
     copy: InstrKey,
     block: usize,
-    pick: Pick,
 ) -> bool {
+    let pick = pick_of(env);
     let Some((dst, src)) = pick(lis.instr(copy)) else { return false };
-    if !is_terminal_reg(lis, dst.value, copy, pick) {
+    // A copy with a physical end is not coalesced by the rule's order.
+    if env.keeps(dst.value) || env.keeps(src.value) || !is_terminal_reg(lis, dst.value, copy, pick) {
         return false;
     }
     // DstReg is a terminal node: does it interfere with any other copy
@@ -202,7 +226,7 @@ fn apply_terminal_rule(
         }
         let other_reg = if other_dst.value == src.value { other_src.value } else { other_dst.value };
         // Check if OtherReg is a non-terminal.
-        if is_terminal_reg(lis, other_reg, other, pick) {
+        if env.keeps(other_reg) || is_terminal_reg(lis, other_reg, other, pick) {
             continue;
         }
         // Check that OtherReg interferes with DstReg.
@@ -266,7 +290,15 @@ impl Coalescer<'_> {
                 self.list(which)[at] = None;
                 continue;
             }
+            let shown =
+                logging().then(|| pick_of(self.env)(self.lis.instr(copy)).map(|(dst, src)| (dst.value, src.value)));
             let result = join_copy(self.lis, self.env, &mut self.state, &mut current_erased, copy);
+            if let Some(Some((dst, src))) = shown {
+                eprintln!(
+                    "COAL\t{}\tv{dst} <- v{src}\t{result:?}",
+                    if matches!(which, List::Work) { "work" } else { "local" }
+                );
+            }
             if result == JoinResult::Joined {
                 progress = true;
                 self.joined += 1;
@@ -310,8 +342,8 @@ impl Coalescer<'_> {
         if self.env.joins_global_copies() {
             let (mut local_terminals, mut global_terminals) = (Vec::new(), Vec::new());
             for copy in copies {
-                let terminal = apply_terminal_rule(self.lis, copy, block, pick_of(self.env));
-                match (is_local_copy(self.lis, copy, pick_of(self.env)), terminal) {
+                let terminal = apply_terminal_rule(self.lis, self.env, copy, block);
+                match (is_local_copy(self.lis, self.env, copy), terminal) {
                     (true, true) => local_terminals.push(Some(copy)),
                     (true, false) => self.local.push(Some(copy)),
                     (false, true) => global_terminals.push(Some(copy)),
@@ -325,7 +357,7 @@ impl Coalescer<'_> {
         } else {
             let mut terminals = Vec::new();
             for copy in copies {
-                if apply_terminal_rule(self.lis, copy, block, pick_of(self.env)) {
+                if apply_terminal_rule(self.lis, self.env, copy, block) {
                     terminals.push(Some(copy));
                 } else {
                     self.work.push(Some(copy));
@@ -351,6 +383,10 @@ impl Coalescer<'_> {
     }
 
     /// `coalesceLocals`.
+    fn late_live_interval_update(&mut self) {
+        super::register_coalescer::late_live_interval_update(self.lis, &mut self.state);
+    }
+
     fn coalesce_locals(&mut self) {
         self.copy_coalesce_work_list(List::Local, 0);
         let local = std::mem::take(&mut self.local);
@@ -360,11 +396,21 @@ impl Coalescer<'_> {
 
 /// `joinAllIntervals`: tries every copy of the function, `depth[b]` being the
 /// loop depth of block `b`.
+/// `LLRM_COALESCE_LOG`, read once when a run starts: a join reads this atomic,
+/// never the environment (its first read snapshots the whole environment, a
+/// cost the allocation test of a refused join counts).
+static LOGGING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn logging() -> bool {
+    LOGGING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn run(
     lis: &mut LiveIntervals,
     env: &dyn CoalescerEnv,
     depth: &[u32],
 ) -> Stats {
+    LOGGING.store(llrm_support::env_flag!("LLRM_COALESCE_LOG"), std::sync::atomic::Ordering::Relaxed);
     let mut order: Vec<MbbPriority> = (0..lis.cfg.len())
         .map(|block| MbbPriority {
             block,
@@ -391,10 +437,12 @@ pub fn run(
         }
         coalescer.copy_coalesce_in_mbb(info.block);
     }
+    coalescer.late_live_interval_update();
     coalescer.coalesce_locals();
     // Joining intervals can allow other intervals to be joined. Iteratively
     // join until we make no progress.
     while coalescer.copy_coalesce_work_list(List::Work, 0) {}
+    coalescer.late_live_interval_update();
     let left = coalescer.work.iter().flatten().count();
     Stats { joined: coalescer.joined, left, renames: coalescer.state.renames }
 }

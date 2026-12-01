@@ -209,6 +209,9 @@ pub struct Options {
     /// A sum in an address register adds a sign-extended word with `adda.w`
     /// ([`crate::sextacc`]).
     pub sext_adds: bool,
+    /// A byte extended to a long and read only as a word is `ext.w`
+    /// ([`crate::narrowext`]).
+    pub narrow_sext: bool,
     /// A block that only returns is copied into the predecessors that go only
     /// there (`TailDuplicator`); kept when the function is cheaper for it.
     pub return_dup: bool,
@@ -218,6 +221,10 @@ pub struct Options {
     /// The destination of a long compare may be an address register
     /// (`cmpa.l`, [`crate::addrcmp`]); kept when the function is cheaper.
     pub compare_destinations: bool,
+    /// A pointer add whose result a store or another either-class operand
+    /// reads stays in an address register (`lea`/`addq`/`adda`,
+    /// [`crate::addrarith`]); kept when the function is cheaper.
+    pub address_data_uses: bool,
     /// A 64-bit add or subtract is `add`/`addx` (`ADDC`/`ADDE`, the pin's
     /// lowering); a function it changed is also built with the compare form
     /// and the cheaper kept: `addx` needs data registers on both halves.
@@ -238,6 +245,9 @@ pub struct Options {
     /// register ([`crate::moveqremat::hold_in_data_registers`]): a function
     /// built for size is also built without, and the smaller kept.
     pub data_constants: bool,
+    /// A trial build whose rewrite found nothing stops after the rewrites,
+    /// with no items: it would be the build already kept.
+    pub stop_if_unchanged: bool,
     /// Multiplies by `(2^n +- 1) << k` (DEVIATE M68K-MUL-LATE,
     /// [`crate::dagisel::mulprice`]).
     pub mul: crate::dagisel::mulprice::Mode,
@@ -282,12 +292,15 @@ impl Options {
         call_targets: false,
         pc_calls: false,
         sext_adds: false,
+        narrow_sext: false,
         return_dup: false,
         class_split: false,
         compare_destinations: false,
+        address_data_uses: false,
         carry_chain: true,
         global_copies: true,
         relax_classes: false,
+        stop_if_unchanged: false,
         remat_constants: false,
         data_constants: false,
         mul: crate::dagisel::mulprice::Mode::Pin,
@@ -328,12 +341,15 @@ impl Default for Options {
             call_targets: true,
             pc_calls: false,
             sext_adds: true,
+            narrow_sext: true,
             return_dup: true,
             class_split: true,
             compare_destinations: true,
+            address_data_uses: true,
             carry_chain: true,
             global_copies: true,
             relax_classes: true,
+            stop_if_unchanged: false,
             remat_constants: true,
             data_constants: true,
             mul: crate::dagisel::mulprice::Mode::Trial,
@@ -408,7 +424,7 @@ pub fn items_with(
         if !options.relax_classes || !saved || one_build {
             return Ok((plain, shared, chosen));
         }
-        let relaxed_options = Options { relax_classes: true, ..chosen };
+        let relaxed_options = Options { relax_classes: true, stop_if_unchanged: true, ..chosen };
         let (relaxed, touched) = items_once(module, name, cpu, relaxed_options, &prefixes)?;
         let relax = touched.relax_classes && crate::trial::keeps(&relaxed, &plain, cpu, price);
         Ok(if relax { (relaxed, shared, relaxed_options) } else { (plain, shared, chosen) })
@@ -420,6 +436,9 @@ pub fn items_with(
     let held = options.data_constants && wants_size;
     let options = Options { slot_registers: false, data_constants: false, ..options };
     let (mut kept, (shared, licm_changes), mut kept_options) = finished(options)?;
+    if prefixes.capped.get() {
+        return Ok(kept);
+    }
     // The shared `MachineCSE` lengthens live ranges, and across calls they
     // spill. A function it changed is built through the whole sequence both
     // ways (the other trials' choices depend on the shape), the cheaper kept.
@@ -453,8 +472,13 @@ pub fn items_with(
         kept = best;
     }
     if held {
-        let (items, touched) =
-            items_once(module, name, cpu, Options { data_constants: true, ..kept_options }, &prefixes)?;
+        let (items, touched) = items_once(
+            module,
+            name,
+            cpu,
+            Options { data_constants: true, stop_if_unchanged: true, ..kept_options },
+            &prefixes,
+        )?;
         if touched.data_constants && crate::trial::keeps(&items, &kept, cpu, price) {
             trial_won(name, "data_constants", crate::trial::keeps(&items, &kept, cpu, price));
             kept = items;
@@ -502,6 +526,16 @@ fn items_trials(
     let mut options = options;
     let (mut kept, touched) = items_once(module, name, cpu, options, prefixes)?;
     let saved = touched.global_copies;
+    let tuning = crate::dagisel::function::tuning();
+    let cap = if size_build(module, name, options) {
+        tuning.trial_insts_max_at_size.or(tuning.trial_insts_max)
+    } else {
+        tuning.trial_insts_max
+    };
+    if cap.is_some_and(|most| kept.iter().filter(|item| matches!(item, Item::Inst(_))).count() > most) {
+        prefixes.capped.set(true);
+        return Ok((kept, false, options, (false, false)));
+    }
     if llrm_support::debug::enabled("builds") {
         eprintln!(
             "[builds] {name} trials: tail_dup {} return_dup {} class_split {} compare_destinations {} carry_chain {} global_copies {} mul_trial {} remat_constants {} data_constants {} shared_cse {}",
@@ -555,6 +589,17 @@ fn items_trials(
             }
         } else if crate::trial::prefers_without_linking(&kept, &plain, cpu, price, true, linked) {
             trial_won(name, "mul", crate::trial::keeps(&plain, &kept, cpu, price));
+            kept = plain;
+            options = without;
+        }
+    }
+    // before the rest: the other trials price their builds with this one's
+    // choice made
+    if touched.address_data_uses {
+        let without = Options { address_data_uses: false, ..options };
+        let (plain, _) = items_once(module, name, cpu, without, prefixes)?;
+        if !crate::trial::keeps(&kept, &plain, cpu, price) {
+            trial_won(name, "address_data_uses", crate::trial::keeps(&plain, &kept, cpu, price));
             kept = plain;
             options = without;
         }
@@ -682,6 +727,9 @@ struct Touched {
     /// A compare's destination was left to the allocator's choice of an
     /// address or a data register ([`crate::addrcmp`]).
     compare_destinations: bool,
+    /// A pointer add was kept in an address register for a result an
+    /// either-class operand reads ([`crate::addrarith::address_adds`]).
+    address_data_uses: bool,
     /// The function has an `addx`, `subx` or `negx` ([`uses_extend`]).
     carry_chain: bool,
     /// The build saved a callee-saved register: the join order may have cost
@@ -717,6 +765,7 @@ impl Touched {
             || self.return_dup
             || self.class_split
             || self.compare_destinations
+            || self.address_data_uses
             || self.carry_chain
             || self.global_copies
             || self.mul_trial
@@ -807,6 +856,7 @@ pub fn libcalls_for(
                 return_dup: false,
                 class_split: false,
                 compare_destinations: false,
+                address_data_uses: false,
                 global_copies: false,
                 relax_classes: false,
                 remat_constants: false,
@@ -838,7 +888,7 @@ struct Selection {
 }
 
 thread_local! {
-    static RUNS: std::cell::Cell<Runs> = const { std::cell::Cell::new(Runs { builds: 0, selections: 0, early: 0, late: 0 }) };
+    static RUNS: std::cell::Cell<Runs> = const { std::cell::Cell::new(Runs { builds: 0, selections: 0, early: 0, late: 0, allocations: 0, expansions: 0, searches: 0 }) };
 }
 
 /// How often this thread ran each stage of a build: the regression tests of
@@ -851,6 +901,12 @@ pub struct Runs {
     pub early: usize,
     /// The rewrites from `MachineSink` to allocation.
     pub late: usize,
+    /// Builds that reached allocation.
+    pub allocations: usize,
+    /// Expansions of a function to its instructions (`finish_with`).
+    pub expansions: usize,
+    /// Call-target searches made (the others took an answer given before).
+    pub searches: usize,
 }
 
 pub fn runs() -> Runs {
@@ -893,6 +949,53 @@ impl<K: Eq + std::hash::Hash, V: Clone> Memo<K, V> {
     }
 }
 
+/// The call targets chosen, and the expansion that priced the choice.
+type Found = (Vec<(String, llrm_lir::registers::RegId)>, Option<Vec<Line>>);
+
+/// One question put to [`crate::calltarget::choose`] and its answer: the
+/// search reads nothing but these, so a build that reaches the same function
+/// with the same allocation (a trial that left it as it was, a lowering of the
+/// module that left it as it was) takes the answer.
+struct Search {
+    function: crate::mfunc::MFunction,
+    assignment: Vec<llrm_lir::registers::RegId>,
+    slots: Vec<i32>,
+    /// What the expansion reads besides: the function's number, the cpu, size,
+    /// the frame and argument pushes and the short forms.
+    reads: (usize, Cpu, bool, bool, bool, bool),
+    found: Found,
+}
+
+/// The instructions the searches kept hold: past this the kept ones go.
+const SEARCHES_KEPT_INSTS: usize = 3_000_000;
+
+thread_local! {
+    /// The searches made on this thread, by function name.
+    static SEARCHES: std::cell::RefCell<(usize, llrm_support::hash::HashMap<String, Vec<Search>>)> =
+        std::cell::RefCell::new((0, Default::default()));
+}
+
+fn remembered_search(
+    name: &str,
+    same: impl Fn(&Search) -> bool,
+) -> Option<Found> {
+    SEARCHES.with(|kept| kept.borrow().1.get(name)?.iter().find(|one| same(one)).map(|one| one.found.clone()))
+}
+
+fn remember_search(
+    name: &str,
+    search: Search,
+) {
+    SEARCHES.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        if kept.0 > SEARCHES_KEPT_INSTS {
+            *kept = (0, Default::default());
+        }
+        kept.0 += search.function.blocks.iter().map(|block| block.insts.len()).sum::<usize>();
+        kept.1.entry(name.to_string()).or_default().push(search);
+    });
+}
+
 /// The function before allocation, with what its rewrites touched.
 type Prepared = (crate::mfunc::MFunction, Touched);
 
@@ -910,12 +1013,20 @@ struct Prefixes {
     late: Memo<(Selection, String), Prepared>,
     /// Some build had a spill slot ([`crate::slotreg`] has something to move).
     had_slots: std::cell::Cell<bool>,
+    /// The first build is over `Tuning::trial_insts_max`: no other is made.
+    capped: std::cell::Cell<bool>,
 }
 
 /// The options that only the stages after `MachineCSE` read, left out of the
 /// key of the stage before it.
 fn before_late_stage(options: Options) -> Options {
-    Options { relax_classes: false, remat_constants: false, data_constants: false, ..before_allocation(options) }
+    Options {
+        relax_classes: false,
+        remat_constants: false,
+        data_constants: false,
+        stop_if_unchanged: false,
+        ..before_allocation(options)
+    }
 }
 
 /// The options that only allocation and the stages after it read.
@@ -1020,10 +1131,10 @@ fn items_once(
             touched.mul_synthesized = mul_synthesized;
             function.returns_twice =
                 module.global(id).function().is_some_and(|one| llrm_mir::memory::calls_returns_twice(module, one));
+            // `addMachineSSAOptimization`: what selection built and nothing
+            // reads, before the selects become branches
+            llrm_spike_mf::dead_machine_instruction_elim(&mut function);
             if options.short {
-                // `addMachineSSAOptimization`: what selection built and nothing
-                // reads, before the selects become branches
-                llrm_spike_mf::dead_machine_instruction_elim(&mut function);
                 crate::cmpelim::eliminate_tests(
                     &mut function,
                     options.hoist_flag_setters,
@@ -1036,7 +1147,18 @@ fn items_once(
                 crate::negadd::negative_adds_to_subq(&mut function);
                 crate::boolbyte::scc_booleans(&mut function);
                 crate::addrroles::address_roles(&mut function);
-                crate::addrarith::address_adds(&mut function, cpu, wants_size, options.compare_destinations);
+                crate::addrarith::address_adds(&mut function, cpu, wants_size, options.compare_destinations, false);
+                // a trial only runs at a size or strict build: elsewhere the
+                // first build is the one kept
+                if options.address_data_uses && (wants_size || options.strict) {
+                    touched.address_data_uses = crate::addrarith::address_adds(
+                        &mut function,
+                        cpu,
+                        wants_size,
+                        options.compare_destinations,
+                        true,
+                    ) > 0;
+                }
                 crate::foldload::fold_loads(&mut function);
                 crate::divrem::remainders_from_quotients(&mut function);
                 if wants_size {
@@ -1049,6 +1171,9 @@ fn items_once(
                 // not built again
                 if options.sext_adds {
                     crate::sextacc::sign_extended_words(&mut function, cpu, crate::timing::Price::of(wants_size));
+                }
+                if options.narrow_sext {
+                    crate::narrowext::narrow_extensions(&mut function, cpu);
                 }
                 if options.class_split {
                     touched.class_split = crate::classsplit::hold_in_data_registers(&mut function) > 0;
@@ -1079,10 +1204,13 @@ fn items_once(
             Ok((function, touched))
         })?;
     let (mut function, mut touched) =
-        prefixes.late.get_or((selection, format!("{:?}", before_allocation(options))), || {
+        prefixes.late.get_or((selection, format!("{:?}", before_late_stage(options))), || {
             counted(|runs| runs.late += 1);
-            let (mut function, mut touched) = (function, touched);
+            let (mut function, touched) = (function, touched);
             machine_sink(&mut function);
+            // The pin's second `DeadMachineInstructionElim`, after sinking and
+            // before PHI elimination: what they left unread.
+            llrm_spike_mf::dead_machine_instruction_elim(&mut function);
             if options.short && options.reuse_shift_out_flags {
                 crate::cmpcarry::reuse_shift_out_flags(&mut function);
                 crate::cmpcarry::reuse_borrow_flags(&mut function);
@@ -1099,24 +1227,30 @@ fn items_once(
                 commute_tied(&mut function);
                 two_address(&mut function);
             }
-            if options.indexed && options.relax_classes && !options.shared_prelude {
-                touched.relax_classes = crate::regalloc::relax_copy_only_classes(&mut function);
-            }
-            if options.remat_constants {
-                touched.remat_constants = crate::moveqremat::rematerializable_constants(&mut function) > 0;
-            }
-            if options.data_constants && wants_size {
-                touched.data_constants = crate::moveqremat::hold_in_data_registers(&mut function) > 0;
-            }
             Ok((function, touched))
         })?;
+    // the last rewrites, outside the shared stage: a trial of one of them
+    // reads the stage's result instead of making it again
+    if options.indexed && options.relax_classes && !options.shared_prelude {
+        touched.relax_classes = crate::regalloc::relax_copy_only_classes(&mut function);
+    }
+    if options.remat_constants {
+        touched.remat_constants = crate::moveqremat::rematerializable_constants(&mut function) > 0;
+    }
+    if options.data_constants && wants_size {
+        touched.data_constants = crate::moveqremat::hold_in_data_registers(&mut function) > 0;
+    }
+    if options.stop_if_unchanged && !touched.relax_classes && !touched.data_constants {
+        return Ok((Vec::new(), touched));
+    }
     drop(sp);
     // spill slots are numbered after the static allocas
     let first_slot = function.locals.iter().map(|local| local.0 + 1).max().unwrap_or(0);
     crate::mirdump::dump("before allocation", &function, None);
+    counted(|runs| runs.allocations += 1);
     let allocating = llrm_support::debug::span("m68k allocate");
     let a6_for_calls = options.short && options.call_targets && crate::calltarget::pays(&function, cpu);
-    let (assignment, slots) = if std::env::var_os("LLRM_M68K_SPIKE").is_some() {
+    let (assignment, slots) = if llrm_support::env_set("LLRM_M68K_SPIKE") {
         crate::regalloc::allocate_spilling_by_frequency(&mut function, first_slot)?
     } else {
         crate::spillfold::scoped(options.spill_fold, || {
@@ -1182,8 +1316,12 @@ fn items_once(
     preserve_flags(&mut function, &assignment)?;
     restore_remade_flags(&mut function);
     crate::ccrcopy::drop_redundant_restores(&mut function, &assignment);
-    branch_fold(&mut function, &assignment);
+    branch_fold(&mut function, &assignment, wants_size);
     if !wants_size {
+        // gcc's `duplicate_computed_gotos` is off when optimizing for size
+        llrm_spike_mf::taildup::duplicate_indirect_jumps(&mut function, 20, &|inst| {
+            inst.kind == crate::mfunc::Kind::Op("JMP32j")
+        });
         if options.tail_duplicate {
             touched.tail_dup =
                 llrm_spike_mf::taildup::tail_duplicate::<_, crate::regalloc::M68kRegisters>(&mut function, 2);
@@ -1194,10 +1332,15 @@ fn items_once(
     }
     crate::regalloc::place_blocks(&mut function, &edge_odds(module, name)?, wants_size, options.loop_top_by_jumps);
     if options.short {
-        let returns_value = module.global(id).function().is_none_or(|one| {
-            matches!(module.context.types.get(one.ty), llrm_mir::types::Type::Function { returns, .. }
-                if !module.context.types.is_void(*returns))
-        });
+        let returns_value = module
+            .global(id)
+            .function()
+            .is_none_or(
+                |one| matches!(
+                    module.context.types.get(one.ty),
+                    llrm_mir::types::Type::Function { returns, .. } if !module.context.types.is_void(*returns)
+                ),
+            );
         crate::doloop::doloops(&mut function, &assignment, cpu, returns_value);
     }
     drop(sp);
@@ -1214,7 +1357,7 @@ fn items_once(
         }));
     }
     let price = crate::timing::Price::of(wants_size);
-    let expand = |function: &crate::mfunc::MFunction| {
+    let unmetered = |function: &crate::mfunc::MFunction| {
         finish_with(
             function,
             &assignment,
@@ -1226,35 +1369,136 @@ fn items_once(
             options.push_arguments.then_some(price),
         )
     };
+    let expand = |function: &crate::mfunc::MFunction| {
+        counted(|runs| runs.expansions += 1);
+        unmetered(function)
+    };
     if options.short && options.pc_calls {
         crate::pccall::local_calls(&mut function, |callee| is_local_callee(module, callee));
     }
+    let mut priced = None;
     if options.short && options.call_targets {
-        let chosen = crate::calltarget::choose(&function, &assignment, cpu, price, expand)?;
+        let reads = (number, cpu, wants_size, options.push_frame, options.push_arguments, options.short);
+        let same = |one: &Search| {
+            one.reads == reads && one.assignment == assignment.0 && one.slots == slots && one.function == function
+        };
+        let (chosen, expansion) = match remembered_search(name, same) {
+            Some(found) => {
+                debug_assert!(
+                    crate::calltarget::choose(&function, &assignment, cpu, price, unmetered)? == found,
+                    "the search answered differently the second time"
+                );
+                found
+            }
+            None => {
+                counted(|runs| runs.searches += 1);
+                let found = crate::calltarget::choose(&function, &assignment, cpu, price, expand)?;
+                remember_search(
+                    name,
+                    Search {
+                        function: function.clone(),
+                        assignment: assignment.0.clone(),
+                        slots: slots.clone(),
+                        reads,
+                        found: found.clone(),
+                    },
+                );
+                found
+            }
+        };
         crate::calltarget::through_registers(&mut function, &chosen)?;
+        // the search expanded the function as it now stands to price it
+        priced = expansion;
     }
     let word_tables = word_table_labels(&function, number);
-    for line in expand(&function)? {
-        let table = match &line {
-            Line::Inst(inst) if inst.opcode == crate::dagisel::wordjump::NAME => match inst.operands.first() {
-                Some(mc::Operand::Symbol(table, _)) => Some(table.clone()),
-                _ => None,
-            },
-            _ => None,
-        };
-        out.push(match line {
-            Line::Label(at) => Item::Label(format!(".LBB{number}_{at}")),
-            Line::Inst(inst) => Item::Inst(inst),
-            Line::Loc(place) => Item::Loc(place),
-        });
-        // the table starts where the `jmp` through it ends
-        if let Some(table) = table {
-            let labels = word_tables.get(&table).ok_or("a word jump of no table")?.clone();
-            out.push(Item::Label(table));
-            out.push(Item::WordTable(labels));
+    let lines = match priced {
+        Some(lines) => {
+            debug_assert!(unmetered(&function)? == lines, "the priced expansion is not the function's");
+            lines
         }
-    }
-    out.extend(jump_tables(&function, number));
+        None => expand(&function)?,
+    };
+    let folded = {
+        let fresh = lines
+            .iter()
+            .filter_map(|line| if let Line::Label(at) = line { Some(*at + 1) } else { None })
+            .max()
+            .unwrap_or(0)
+            .max(function.blocks.len());
+        let tables = table_target_blocks(&function);
+        let address_taken = function
+            .address_symbols
+            .iter()
+            .filter_map(|(id, _)| function.blocks.iter().position(|block| block.id == *id))
+            .collect();
+        crate::latefold::merge_tails(lines.clone(), number, fresh, tables, address_taken, wants_size)
+    };
+    let head = out;
+    let emit = |lines: Vec<Line>| -> Result<Vec<Item>, String> {
+        let mut out = head.clone();
+        for line in lines {
+            let at_label = if let Line::Label(at) = &line { Some(*at) } else { None };
+            let table = match &line {
+                Line::Inst(inst) if inst.opcode == crate::dagisel::wordjump::NAME => match inst.operands.first() {
+                    Some(mc::Operand::Symbol(table, _)) => Some(table.clone()),
+                    _ => None,
+                },
+                _ => None,
+            };
+            // DEVIATE M68K-FAR-TAIL: the pin's `TAILJMPq` is always `bra`,
+            // whose PC16 reaches 32 KiB. Where the model has
+            // absolute data (`-mcmodel=medium|large`) a tail call
+            // to another function goes through `%a0`, the pin's
+            // `TAILJMPj` form. +4 B per external tail call. Owner:
+            // m68k (w11). Review: 2026-12-15, or when the pin picks a
+            // reaching tail-call form, whichever is first.
+            let line = match line {
+                Line::Inst(inst)
+                    if options.code_model.absolute_data()
+                        && inst.opcode == "BRA16"
+                        && matches!(
+                            &inst.operands[..],
+                            [mc::Operand::Symbol(target, 0)] if target != name
+                        ) =>
+                {
+                    let target = inst.operands[0].clone();
+                    out.push(Item::Inst(mc::Inst {
+                        opcode: "LEA32b",
+                        operands: vec![mc::Operand::Reg(crate::reg::A0), target],
+                    }));
+                    Line::Inst(mc::Inst { opcode: "JMP32j", operands: vec![mc::Operand::Reg(crate::reg::A0)] })
+                }
+                other => other,
+            };
+            out.push(match line {
+                Line::Label(at) => Item::Label(format!(".LBB{number}_{at}")),
+                Line::Inst(inst) => Item::Inst(inst),
+                Line::Loc(place) => Item::Loc(place),
+            });
+            // `AsmPrinter::GetBlockAddressSymbol`: a block whose address is
+            // taken is also named by its symbol
+            if let Some(at) = at_label.filter(|at| *at < function.blocks.len()) {
+                let id = function.blocks[at].id;
+                let names = function.address_symbols.iter().filter(|(block, _)| *block == id);
+                out.extend(names.map(|(_, name)| Item::Label(name.clone())));
+            }
+            // the table starts where the `jmp` through it ends
+            if let Some(table) = table {
+                let labels = word_tables.get(&table).ok_or("a word jump of no table")?.clone();
+                out.push(Item::Label(table));
+                out.push(Item::WordTable(labels));
+            }
+        }
+        out.extend(jump_tables(&function, number));
+        Ok(out)
+    };
+    // the late fold stays where the level's price says it pays; at size a
+    // shared tail is bytes saved
+    let out = if wants_size || folded == lines {
+        emit(folded)?
+    } else {
+        crate::trial::cheaper(emit(folded)?, emit(lines)?, cpu, price)
+    };
     drop(sp);
     prefixes.had_slots.set(prefixes.had_slots.get() || !slots.is_empty());
     Ok((out, touched))
@@ -1284,6 +1528,27 @@ fn word_table_labels(
             Some((table.clone(), labels))
         })
         .collect()
+}
+
+/// The blocks a table jump of the function may go to.
+fn table_target_blocks(function: &crate::mfunc::MFunction) -> Vec<usize> {
+    let mut out: Vec<usize> = function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.insts)
+        .filter(|inst| {
+            inst.kind == crate::mfunc::Kind::Op("JMP32j")
+                || inst.kind == crate::mfunc::Kind::Op(crate::dagisel::wordjump::NAME)
+        })
+        .flat_map(|inst| &inst.operands)
+        .filter_map(|operand| match operand {
+            crate::mfunc::Operand::Block(id) => function.blocks.iter().position(|block| block.id == *id),
+            _ => None,
+        })
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 /// Each jump table the function dispatches through: its label, then the

@@ -10,6 +10,7 @@ use llrm_codegen::backend::isel;
 use llrm_codegen::backend::selectiondag::SelectionDAG;
 use llrm_codegen::backend::selectiondag::builder::{BuilderTarget, TargetNodes, build_block};
 use llrm_codegen::backend::selectiondag::function_lowering::FunctionLoweringInfo;
+use llrm_codegen::backend::selectiondag::live_out;
 use llrm_codegen::backend::selectiondag::mvt::EVT;
 use llrm_codegen::backend::selectiondag::schedule::Unit;
 use llrm_codegen::backend::selectiondag::{BooleanContents, DagConfig};
@@ -23,6 +24,7 @@ use super::pipeline::{Temporaries, select_block_with};
 use crate::target::M68k;
 
 static CALLING: LazyLock<M68kCalling> = LazyLock::new(M68kCalling::default);
+static CALLING_FP: LazyLock<M68kCalling> = LazyLock::new(|| M68kCalling::with_fp_results(true));
 
 /// The DAG builder lowers the module's `switch` instructions (clusters, bit
 /// tests and jump tables, `SwitchLoweringUtils`), as the pin's does with no
@@ -37,13 +39,29 @@ pub fn tuning() -> llrm_mir::target::Tuning {
     llrm_mir::target::Tuning {
         max_stores_per_memset: 8,
         max_stores_per_memset_opt_size: 4,
+        // DEVIATE INLINE-O1 (owner m68k, exit 2026-12-20): half the pin's 225
+        // at -O1, as m64's 112. QB 68020 -O1 bytes against gcc: +23,414 at
+        // 225, -978 at 112; 68000: +25,384 -> +1,298; no module newly over.
+        // 68020 bench clocks +0.005% on the one program that moves. QB clocks
+        // are not measurable on m68k: the clock side is that thin set.
+        // -O2, -O3 and -Os are under gcc already and keep the pin's bars.
+        inline_threshold_o1: Some(112),
+        // QB, 68020: no function over it at -Os, one at -O1 (`voice`)
+        trial_insts_max: Some(5000),
+        // DEVIATE TRIAL-CAP (owner m68k, exit 2026-12-20; user ruling
+        // 2026-11-26): the -Os trials build the function again once each;
+        // m32 and arm64 cap at 2,000. 113 modules: exec.c +150 B and
+        // suggest.c +94 B, nothing else moves; at -O1 the same cap grows
+        // exec.c by 30 %.
+        trial_insts_max_at_size: Some(2000),
         ..llrm_mir::target::Tuning::PIN
     }
 }
 
 /// The builder's view of m68k: 32-bit pointers, `i8` to `i32` in registers,
 /// and the `CALL`/`RET` nodes of the pin.
-pub fn builder_target() -> BuilderTarget {
+/// `fp_results`: a float result is in `%fp0` ([`super::fpret`]).
+pub fn builder_target(fp_results: bool) -> BuilderTarget {
     BuilderTarget {
         // `setBooleanContents(ZeroOrNegativeOneBooleanContent)`: `Scc` sets
         // 0xFF
@@ -70,13 +88,18 @@ pub fn builder_target() -> BuilderTarget {
             ret: m68kisd::RET,
             stack_pointer: "sp",
             big_endian: true,
-            calling: Some(&*CALLING),
+            calling: Some(if fp_results { &*CALLING_FP } else { &*CALLING }),
         }),
         // the ABI packs stack arguments at 4 (gcc callers do); DEVIATE VA-ALIGN
         // in `BuilderTarget`
         va_arg_align_cap: Some(super::lowering::VA_SLOT),
         // `Machine::max_alloca_align`: the frame realigns the stack pointer
         max_alloca_align: None,
+        // `atomic_load_N` and `atomic_store_N` are `move`s
+        // (M68kInstrAtomics.td)
+        native_atomics: true,
+        // `LowerATOMICFENCE`: every fence is an empty asm barrier.
+        fence_instruction: None,
         ..BuilderTarget::for_pointer_bits(32)
     }
     .with_tuning(tuning())
@@ -102,6 +125,9 @@ pub struct Selected {
     pub dag: SelectionDAG,
     pub units: Vec<Unit>,
     pub phis: Vec<PhiUpdate>,
+    /// On the entry block: the argument registers and the builder registers
+    /// they are copied to (`EmitLiveInCopies`).
+    pub live_ins: Vec<(llrm_lir::registers::RegId, u32)>,
     /// On the entry block: the function's static allocas, `(frame index, size,
     /// alignment)`.
     pub locals: Vec<(i32, i64, i64)>,
@@ -112,6 +138,11 @@ pub struct Selected {
     /// The blocks each of the function's jump tables goes to, by table number
     /// (`MachineJumpTableInfo`; the same on every block).
     pub tables: Vec<Vec<u32>>,
+    /// The blocks an `indirectbr` that ends this block may go to.
+    pub indirect: Vec<u32>,
+    /// The symbol of each block whose address is taken, defined at its label
+    /// (`AsmPrinter::GetBlockAddressSymbol`; the same on every block).
+    pub address_symbols: Vec<(u32, String)>,
 }
 
 /// Function `name` of `module`, block by block in layout order.
@@ -171,7 +202,8 @@ pub fn select_function_with(
     // DEVIATE M68K-DIVSIZE-NARROW: below the 68020 the byte and word divides
     // are still one `divs.w`/`divu.w` (4 B) in a size build, where the wide
     // one is `__divsi3`. Owner m68k. Exit: none.
-    let mut target = builder_target()
+    let fp_results = super::fpret::has_fpu(&function.attrs);
+    let mut target = builder_target(fp_results)
         .with_int_div_cheap(size && cpu.at_least(Cpu::M68020))
         .with_int_div_cheap_narrow(if size { 16 } else { 0 });
     // The pin's O1 has no correlated-propagation to narrow a divide of values
@@ -189,6 +221,40 @@ pub fn select_function_with(
     target.min_jump_table_entries = limits.min_entries;
     target.min_jump_table_density = Some(limits.min_density);
     let mut info = FunctionLoweringInfo::new(function);
+    // `FunctionLoweringInfo`: a static alloca is a frame object of the type's
+    // size (times a constant count) on the larger of the alignment asked for
+    // and the type's preferred one
+    let types = &module.context.types;
+    let mut sizes = Vec::new();
+    for (value, _) in info.static_allocas.iter() {
+        let ValueDef::Instruction(def) = function.value(value).def else {
+            return Err("an alloca that is no instruction".to_owned());
+        };
+        let instruction = function.instruction(def);
+        let llrm_mir::opcode::Opcode::Alloca { allocated, align: wanted, .. } = instruction.opcode else {
+            return Err("an alloca that is not an alloca".to_owned());
+        };
+        let count = match instruction.operands.first() {
+            None => 1,
+            Some(llrm_mir::module::Operand::Constant(id)) => match module.context.get(*id).kind {
+                llrm_mir::context::ConstantKind::Int(count) => i64::try_from(count).map_err(|_| "an alloca count")?,
+                _ => return Err("an alloca whose count is not a number".to_owned()),
+            },
+            Some(_) => return Err("an alloca with a count that is not a constant".to_owned()),
+        };
+        let size = i64::try_from(layout.alloc_size(types, allocated)).map_err(|_| "an alloca too large")? * count;
+        let align =
+            i64::try_from(layout.pref_align(types, allocated)).unwrap_or(1).max(wanted.map_or(1, |one| one as i64));
+        sizes.push((value, size, align));
+    }
+    sizes.sort_by_key(|(value, _, _)| info.static_allocas[value]);
+    // DEVIATE SC1: StackColoring over the IR's lifetime markers
+    // (`llrm_codegen::backend::stackcoloring`), the surviving objects in
+    // the pin's order: a group sits where its largest member did
+    let coloring = llrm_codegen::backend::stackcoloring::color_frame(module, function, &sizes);
+    let count = coloring.objects.len() as i32;
+    info.share_allocas(sizes.iter().zip(&coloring.colors).map(|((value, _, _), &group)| (*value, group)), count);
+    let objects = coloring.objects;
     let mut temporaries = Temporaries::new(info.static_allocas.iter().map(|(_, &index)| index + 1).max().unwrap_or(0));
     let mut selected = Vec::new();
     let mut updates = Vec::new();
@@ -210,7 +276,34 @@ pub fn select_function_with(
             );
         llrm_analysis::blockfreq::BlockFrequencies::of_bpi(function, bpi)
     });
+    let mut visited = llrm_support::hash::HashSet::default();
     for &block in function.layout() {
+        // `SelectAllBasicBlocks`: a phi knows what its incoming values do once
+        // all its predecessors are selected.
+        let ready = function.predecessors(block).iter().all(|pred| visited.contains(pred));
+        let phis: Vec<_> = function
+            .iter_block(block)
+            .take_while(|&inst| function.instruction(inst).opcode == llrm_mir::opcode::Opcode::Phi)
+            .collect();
+        for phi in phis {
+            if ready {
+                let bits = |bits: u32| {
+                    (bits != 0 && bits <= 32).then(|| {
+                        if bits <= 8 {
+                            8
+                        } else if bits <= 16 {
+                            16
+                        } else {
+                            32
+                        }
+                    })
+                };
+                live_out::compute_phi_live_out_reg_info(module, function, phi, &bits, &mut info);
+            } else if let Some(reg) = function.instruction(phi).result.and_then(|r| info.value_regs.get(&r)) {
+                info.live_out.remove(reg);
+            }
+        }
+        visited.insert(block);
         let mut built = build_block(module, function, &layout, &target, &arch, &convention, &mut info, block)
             .map_err(|why| why.0.to_owned())?;
         if let Some(frequencies) = &frequencies {
@@ -220,6 +313,7 @@ pub fn select_function_with(
         // follow the block that made them, as x86's driver lays them
         // out
         let extras = std::mem::take(&mut built.extra);
+        temporaries.resume_at(info.next_stack_object());
         let units = select_block_with(
             &mut built.dag,
             cpu,
@@ -231,9 +325,12 @@ pub fn select_function_with(
             price,
             mul.clone(),
             libcalls,
+            fp_results,
             &mut temporaries,
+            Some(&mut info),
         )
         .map_err(|why| format!("{why:?}"))?;
+        adopt_temporaries(&mut temporaries, &mut info);
         updates.push(built.phi_updates);
         let ends_unreachable = function
             .terminator(block)
@@ -244,11 +341,20 @@ pub fn select_function_with(
             dag: built.dag,
             units,
             phis: Vec::new(),
+            live_ins: std::mem::take(&mut built.live_ins),
             locals: Vec::new(),
             ends_unreachable,
             tables: Vec::new(),
+            indirect: info
+                .indirect_targets
+                .iter()
+                .filter(|(from, _)| *from == block)
+                .flat_map(|(_, targets)| targets.iter().map(|target| target.0))
+                .collect(),
+            address_symbols: Vec::new(),
         });
         for (id, mut extra) in extras {
+            temporaries.resume_at(info.next_stack_object());
             let units = select_block_with(
                 &mut extra.dag,
                 cpu,
@@ -260,9 +366,12 @@ pub fn select_function_with(
                 price,
                 mul.clone(),
                 libcalls,
+                fp_results,
                 &mut temporaries,
+                Some(&mut info),
             )
             .map_err(|why| format!("{why:?}"))?;
+            adopt_temporaries(&mut temporaries, &mut info);
             updates.push(extra.phi_updates);
             selected.push(Selected {
                 block: id,
@@ -270,45 +379,39 @@ pub fn select_function_with(
                 dag: extra.dag,
                 units,
                 phis: Vec::new(),
+                live_ins: Vec::new(),
                 locals: Vec::new(),
                 ends_unreachable: false,
                 tables: Vec::new(),
+                indirect: Vec::new(),
+                address_symbols: Vec::new(),
             });
         }
     }
-    // `FunctionLoweringInfo`: a static alloca is a frame object of the type's
-    // size (times a constant count) on the larger of the alignment asked for
-    // and the type's preferred one
-    let types = &module.context.types;
-    let mut locals = Vec::new();
-    for (value, &index) in info.static_allocas.iter() {
-        let ValueDef::Instruction(def) = function.value(value).def else {
-            return Err("an alloca that is no instruction".to_owned());
-        };
-        let instruction = function.instruction(def);
-        let llrm_mir::opcode::Opcode::Alloca { allocated, align: wanted, .. } = instruction.opcode else {
-            return Err("an alloca that is not an alloca".to_owned());
-        };
-        let count = match instruction.operands.first() {
-            None => 1,
-            Some(llrm_mir::module::Operand::Constant(id)) => match module.context.get(*id).kind {
-                llrm_mir::context::ConstantKind::Int(count) => i64::try_from(count).map_err(|_| "an alloca count")?,
-                _ => return Err("an alloca whose count is not a number".to_owned()),
-            },
-            Some(_) => return Err("an alloca with a count that is not a constant".to_owned()),
-        };
-        let size = i64::try_from(layout.alloc_size(types, allocated)).map_err(|_| "an alloca too large")? * count;
-        let align =
-            i64::try_from(layout.pref_align(types, allocated)).unwrap_or(1).max(wanted.map_or(1, |one| one as i64));
-        locals.push((index, size, align));
-    }
-    locals.extend(temporaries.made);
+    let mut locals: Vec<(i32, i64, i64)> =
+        objects.into_iter().enumerate().map(|(at, (size, align))| (at as i32, size, align)).collect();
+    // the builder's objects (a demoted call result's slot) and the legalizer's
+    // temporaries, numbered after the allocas in the order they were made
+    let first = locals.len() as i32;
+    locals.extend(
+        info.objects
+            .iter()
+            .enumerate()
+            .map(|(at, &(size, align))| (first + at as i32, i64::from(size), i64::from(align))),
+    );
     locals.sort();
     if let Some(entry) = selected.first_mut() {
         entry.locals = locals;
     }
+    let mut address_symbols: Vec<(u32, String)> = function
+        .address_taken_blocks()
+        .map(|block| (block.0, llrm_codegen::backend::blockaddress::symbol(id, block)))
+        .collect();
+    address_symbols.sort();
+    address_symbols.dedup();
     for one in &mut selected {
         one.tables.clone_from(&info.jump_tables);
+        one.address_symbols.clone_from(&address_symbols);
     }
     for (one, pending) in selected.iter_mut().zip(updates) {
         for (at, &(phi, incoming)) in pending.iter().enumerate() {
@@ -326,4 +429,17 @@ pub fn select_function_with(
         }
     }
     Ok(selected)
+}
+
+/// The temporaries a block's selection made, recorded as the function's frame
+/// objects after the ones the builder made: one numbering, so a later block's
+/// builder never takes an index an earlier block's temporary has.
+fn adopt_temporaries(
+    temporaries: &mut Temporaries,
+    info: &mut FunctionLoweringInfo,
+) {
+    for (index, size, align) in std::mem::take(&mut temporaries.made) {
+        let made = info.new_stack_object(size as u32, align as u32);
+        debug_assert_eq!(made, index, "a temporary numbered where the function's objects are");
+    }
 }

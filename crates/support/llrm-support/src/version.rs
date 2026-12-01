@@ -33,9 +33,50 @@ pub fn asked(
     asked
 }
 
+/// What `binary --version` says: the name and the commit (`SHA`, with its
+/// `+dirty` and `+incremental` marks when it has them). The one reader of the
+/// line [`line`] writes.
+pub fn read(binary: &std::path::Path) -> Result<(String, String), String> {
+    let out = std::process::Command::new(binary)
+        .arg("--version")
+        .output()
+        .map_err(|error| format!("{} does not run: {error}", binary.display()))?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut words = text.split_whitespace();
+    match (out.status.success(), words.next(), words.next()) {
+        (true, Some(name), Some(sha)) => Ok((name.to_owned(), sha.to_owned())),
+        _ => Err(format!("{} --version printed {text:?}", binary.display())),
+    }
+}
+
+/// A test's check that `binary` answers `--version` with `name` and the commit
+/// its package was built from (`sha`, the package's `LLRM_BUILD_SHA`). A
+/// backend whose llc printed nothing could not be told from another build's in
+/// a dist.
+pub fn assert_answers(
+    binary: &str,
+    name: &str,
+    sha: &str,
+) {
+    let (said, found) = read(std::path::Path::new(binary)).unwrap_or_else(|why| panic!("{why}"));
+    assert!(said == name && found.starts_with(sha), "{binary} --version: {said} {found}, wanted {name} {sha}");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_gives_the_name_and_the_sha_of_the_line() {
+        let dir = std::env::temp_dir().join(format!("version_read_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("llrm-llc");
+        std::fs::write(&script, "#!/bin/sh\necho 'llrm-llc abc+dirty'\n").unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        assert_eq!(read(&script), Ok(("llrm-llc".to_owned(), "abc+dirty".to_owned())));
+        assert!(read(&dir.join("absent")).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn a_dirty_tree_shows_in_the_line() {

@@ -1268,7 +1268,8 @@ fn same_node(
     a: MetadataId,
     b: MetadataId,
 ) -> bool {
-    // A node this pass made is not in `metadata` yet: it is itself and no other.
+    // A node this pass made is not in `metadata` yet: it is itself and no
+    // other.
     match (metadata.get(a.0 as usize), metadata.get(b.0 as usize)) {
         _ if a == b => true,
         (Some(x), Some(y)) => !x.distinct && !y.distinct && x == y,
@@ -1366,6 +1367,9 @@ fn combine_metadata(
             // Dropped, the merged `inttoptr` forges a pointer into the data
             // segment (`forging`).
             DESCRIPTOR_WORD => set_metadata(function, k, &kind, jmd.map(|_| kmd)),
+            // The list is the declaration's operand (`scope.decl(metadata)` in
+            // the pin), which K keeps.
+            crate::inlinemetadata::DECL => {}
             // Remove unknown metadata.
             _ => set_metadata(function, k, &kind, None),
         }

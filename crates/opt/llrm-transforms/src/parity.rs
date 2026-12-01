@@ -106,7 +106,7 @@ pub(crate) const REGISTRY: &[Entry] = &[
         "decide@1178",
         Early,
         "simplifycfg",
-        "translated SimplifyCfg at the pin's default options runs here and Decide does not (#2907); untranslated: SimplifyCondBranchToCondBranch, simplifyUncondBranch's remainder, simplifySwitch, simplifyUnreachable's noreturn and assume folds; criterion: opt -passes=simplifycfg on the same inputs (tools/difftest/difftest.py inputs decide@1178) is identical on the rows corpus; exit: those pieces translated (simplifycfg-fold-2148, 2026-10-23)",
+        "translated SimplifyCfg at the pin's default options runs here and Decide does not (#2907); untranslated: simplifyUncondBranch's remainder, simplifyUnreachable's noreturn and assume folds; criterion: opt -passes=simplifycfg on the same inputs (tools/difftest/difftest.py inputs decide@1178) is identical on the rows corpus; exit: those pieces translated (w11, 2026-12-15)",
     ),
     entry("vastart@1178", Early, "none (DEVIATE VASTART-PROMOTE, no pin pass)", Old, ""),
     entry("sroa@1179", Early, "sroa<modify-cfg>", Translated, "sroa.rs"),
@@ -130,7 +130,7 @@ pub(crate) const REGISTRY: &[Entry] = &[
         "decide@1244",
         Cleanup,
         "simplifycfg",
-        "translated SimplifyCfg at the default options (convertSwitchRangeToICmp is read by simplifySwitch, untranslated) runs here and Decide does not; untranslated: SimplifyCondBranchToCondBranch, simplifyUncondBranch's remainder, simplifySwitch, simplifyUnreachable's noreturn and assume folds; criterion: opt -passes=simplifycfg on the same inputs (tools/difftest/difftest.py inputs decide@1244) is identical on the rows corpus; exit: those pieces translated (simplifycfg-fold-2148, 2026-10-23)",
+        "translated SimplifyCfg at the default options runs here and Decide does not; untranslated: simplifyUncondBranch's remainder, simplifyUnreachable's noreturn and assume folds; criterion: opt -passes=simplifycfg on the same inputs (tools/difftest/difftest.py inputs decide@1244) is identical on the rows corpus; exit: those pieces translated (w11, 2026-12-15)",
     ),
     entry("sroa@646", Simplify, "sroa", Translated, "sroa.rs"),
     entry("earlycse@649", Simplify, "early-cse<memssa>", Translated, ""),
@@ -147,7 +147,7 @@ pub(crate) const REGISTRY: &[Entry] = &[
         "decide@675",
         Simplify,
         "simplifycfg, jump-threading, correlated-propagation",
-        "translated SimplifyCfg at the default options (convertSwitchRangeToICmp is read by simplifySwitch, untranslated) runs here and Decide does not (the jump threading and CVP before it have their own slots; what Decide decided here by value facts they do not is now lost until rows say it matters); untranslated: SimplifyCondBranchToCondBranch, simplifyUncondBranch's remainder, simplifySwitch, simplifyUnreachable's noreturn and assume folds; criterion: opt -passes=simplifycfg on the same inputs (tools/difftest/difftest.py inputs decide@675) is identical on the rows corpus; exit: those pieces translated (simplifycfg-fold-2148, 2026-10-23)",
+        "translated SimplifyCfg at the default options runs here and Decide does not (the jump threading and CVP before it have their own slots; what Decide decided here by value facts they do not is now lost until rows say it matters); untranslated: simplifyUncondBranch's remainder, simplifyUnreachable's noreturn and assume folds; criterion: opt -passes=simplifycfg on the same inputs (tools/difftest/difftest.py inputs decide@675) is identical on the rows corpus; exit: those pieces translated (w11, 2026-12-15)",
     ),
     partial(
         "combine@677",
@@ -166,7 +166,7 @@ pub(crate) const REGISTRY: &[Entry] = &[
         "decide@690",
         Simplify,
         "simplifycfg",
-        "translated SimplifyCfg at the default options (convertSwitchRangeToICmp is read by simplifySwitch, untranslated) runs here and Decide does not; untranslated: SimplifyCondBranchToCondBranch, simplifyUncondBranch's remainder, simplifySwitch, simplifyUnreachable's noreturn and assume folds; criterion: opt -passes=simplifycfg on the same inputs (tools/difftest/difftest.py inputs decide@690) is identical on the rows corpus; exit: those pieces translated (simplifycfg-fold-2148, 2026-10-23)",
+        "translated SimplifyCfg at the default options runs here and Decide does not; untranslated: simplifyUncondBranch's remainder, simplifyUnreachable's noreturn and assume folds; criterion: opt -passes=simplifycfg on the same inputs (tools/difftest/difftest.py inputs decide@690) is identical on the rows corpus; exit: those pieces translated (w11, 2026-12-15)",
     ),
     entry("reassociate@696", Simplify, "reassociate", Translated, ""),
     entry("constraint-elimination@699", Simplify, "constraint-elimination", Translated, ""),
@@ -184,7 +184,7 @@ pub(crate) const REGISTRY: &[Entry] = &[
         "decide@766",
         Simplify,
         "simplifycfg",
-        "translated SimplifyCfg at the default options (convertSwitchRangeToICmp is read by simplifySwitch, untranslated) runs here and Decide does not; untranslated: SimplifyCondBranchToCondBranch, simplifyUncondBranch's remainder, simplifySwitch, simplifyUnreachable's noreturn and assume folds; criterion: opt -passes=simplifycfg on the same inputs (tools/difftest/difftest.py inputs decide@766) is identical on the rows corpus; exit: those pieces translated (simplifycfg-fold-2148, 2026-10-23)",
+        "translated SimplifyCfg at the default options runs here and Decide does not; untranslated: simplifyUncondBranch's remainder, simplifyUnreachable's noreturn and assume folds; criterion: opt -passes=simplifycfg on the same inputs (tools/difftest/difftest.py inputs decide@766) is identical on the rows corpus; exit: those pieces translated (w11, 2026-12-15)",
     ),
     partial(
         "combine@768",
@@ -279,7 +279,7 @@ pub(crate) const REGISTRY: &[Entry] = &[
         "decide@832",
         Simplify,
         "simplifycfg",
-        "translated SimplifyCfg at the option set of that slot (hoist and sink common code on; convertSwitchToArithmetic and convertSwitchRangeToICmp are read by simplifySwitch, untranslated) runs here and Decide does not; untranslated: SimplifyCondBranchToCondBranch, simplifyUncondBranch's remainder, simplifySwitch, simplifyUnreachable's noreturn and assume folds; criterion: opt -passes=simplifycfg on the same inputs (tools/difftest/difftest.py inputs decide@832) is identical on the rows corpus; exit: those pieces translated (simplifycfg-fold-2148, 2026-10-23)",
+        "translated SimplifyCfg at the option set of that slot (hoist and sink common code on) runs here and Decide does not; untranslated: simplifyUncondBranch's remainder, simplifyUnreachable's noreturn and assume folds; criterion: opt -passes=simplifycfg on the same inputs (tools/difftest/difftest.py inputs decide@832) is identical on the rows corpus; exit: those pieces translated (w11, 2026-12-15)",
     ),
     partial(
         "combine@837",
@@ -327,7 +327,7 @@ pub(crate) const REGISTRY: &[Entry] = &[
         "simplifycfg@1438",
         Late,
         "simplifycfg",
-        "translated SimplifyCfg at hoistCommonInsts, sinkCommonInsts and no canonical loops runs here; The jam follows at L1474 as at the pin; untranslated: speculateUnpredictables and hoistLoadsStoresWithCondFaulting; criterion: opt -passes=simplifycfg on the same inputs is identical on the rows corpus; exit: those translated (llrm-w-4, 2026-10-30)",
+        "translated SimplifyCfg at hoistCommonInsts, sinkCommonInsts and no canonical loops runs here; The jam follows at L1474 as at the pin; untranslated: speculateUnpredictables and hoistLoadsStoresWithCondFaulting; criterion: opt -passes=simplifycfg on the same inputs is identical on the rows corpus; exit: those translated (w11, 2026-12-15)",
     ),
     partial(
         "slp@1455",
@@ -376,7 +376,7 @@ pub(crate) const REGISTRY: &[Entry] = &[
         "simplifycfg@1682",
         Late,
         "simplifycfg",
-        "translated SimplifyCfg at the default options runs here; untranslated: speculateUnpredictables and hoistLoadsStoresWithCondFaulting; criterion: opt -passes=simplifycfg on the same inputs is identical on the rows corpus; exit: those translated (llrm-w-4, 2026-10-30)",
+        "translated SimplifyCfg at the default options runs here; untranslated: speculateUnpredictables and hoistLoadsStoresWithCondFaulting; criterion: opt -passes=simplifycfg on the same inputs is identical on the rows corpus; exit: those translated (w11, 2026-12-15)",
     ),
     // LSR runs in llc's IR preparation (`TargetPassConfig::addIRPasses`,
     // l.874), after this pipeline, so a Module slot (it follows the
@@ -468,6 +468,18 @@ pub(crate) const REGISTRY: &[Entry] = &[
     ),
     entry("floatassign@7", Backend, "x87 stack slots (regalloc, target)", Old, "regalloc-core-poc"),
     entry("floatalloc@8", Backend, "x86-fp-stackifier (X86FloatingPoint.cpp)", Translated, ""),
+    partial(
+        "fixedcopies@9",
+        Backend,
+        "isel fixed-register copies (InstrEmitter.cpp, ScheduleDAGSDNodes)",
+        "criterion: every fixed register operand gets its copy here, the allocator makes none; exit: made at the end of ISel through one shared clobber query (2026-12-13)",
+    ),
+    partial(
+        "coldreadcopies@11",
+        Backend,
+        "isel MinRCSize copies (InstrEmitter.cpp AddRegisterOperand)",
+        "DEVIATE CR-1 greedy-anyisa 2026-12-14: made after the coalescer, whose joins make the cold narrow reads; criterion: the cold narrow-read counter on the 230-EXE Os gate; exit: closes when tryInstructionSplit is translated and the counter is unchanged",
+    ),
     entry("twoaddr@9", Backend, "two-address-instruction", Old, "lir-cleanup-poc"),
     partial(
         "coalesce@10",
@@ -494,6 +506,12 @@ pub(crate) const REGISTRY: &[Entry] = &[
     entry("fixupbw@14", Backend, "x86-fixup-bw-insts (X86FixupBWInsts.cpp)", Translated, ""),
     entry("fixupleas@14", Backend, "x86-fixup-leas (X86FixupLEAs.cpp)", Translated, ""),
     entry("loopslots@15", Backend, "greedy region splitting (SplitKit)", Old, "regalloc-core-poc"),
+    partial(
+        "postralicm@15",
+        Backend,
+        "machinelicm (post-RA: HoistRegionPostRA)",
+        "criterion: queens -O1 `safe` makes its `return 0` once, before the loop; exit: preheader splitting for a loop with several entries (none is hoisted from now), 2026-12-20; stack reloads stay with loopslots",
+    ),
     entry("schedule@16", Backend, "post-RA scheduler", Old, ""),
     partial(
         "jumps@17",

@@ -1,13 +1,14 @@
-//! x86-64: a local function that is the same code as another is dropped at -O1 to -O3, as gcc's
-//! `-fipa-icf` does. signbit_idioms -O2 kept `ge_*` beside `bit_*` (8 of 24 functions were copies): 75,560 instructions against gcc's
+//! x86-64: a local function that is the same code as another is dropped at -O1
+//! to -O3, as gcc's `-fipa-icf` does. signbit_idioms -O2 kept `ge_*` beside
+//! `bit_*` (8 of 24 functions were copies): 75,560 instructions against gcc's
 //! 74,628, 74,888 with one body each. Needs `LLRM_LLC`.
 
-use std::process::Command;
+#[path = "common/tools.rs"]
+mod tools;
 
 fn defined(level: &str) -> Vec<&'static str> {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let llc = tools::llc();
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args([level, "-w", "-S", "-o", "-"])
         .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/merge_local_functions.c"))

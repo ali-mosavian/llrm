@@ -18,6 +18,38 @@ fn the_table_parses_and_names_each_field() {
     assert!(target_named(&table, "x86_64-unknown-linux-gnu").is_ok());
 }
 
+/// An empty file's compile spent 10 M of its 30 M instructions parsing and
+/// resolving the 23 rows to read one: the row alone is made, equal to the
+/// whole table's.
+#[test]
+fn one_row_made_alone_is_the_row_of_the_whole_table() {
+    let whole = targets(TARGETS).unwrap();
+    let names = whole.keys().cloned().chain(whole.values().map(|row| row.triple.clone()));
+    for wanted in names {
+        let alone = targets_for(TARGETS, &wanted).unwrap();
+        let row = target_named(&whole, &wanted).unwrap();
+        assert_eq!(alone.len(), 1, "{wanted}");
+        assert_eq!(format!("{:?}", target_named(&alone, &wanted).unwrap()), format!("{row:?}"), "{wanted}");
+    }
+}
+
+/// A row the compile does not read is not read: a broken row elsewhere failed
+/// every compile before.
+#[test]
+fn a_broken_row_elsewhere_does_not_fail_another_targets_compile() {
+    let broken = format!("{TARGETS}\n[broken]\ntriple = 7\n");
+    assert!(targets(&broken).is_err(), "premise: the whole table refuses it");
+    assert!(targets_for(&broken, "arm64-glibc").is_ok());
+}
+
+/// A name no row has is told the table's names, as before.
+#[test]
+fn an_unknown_target_is_refused_with_the_table_of_names() {
+    let table = targets_for(TARGETS, "no-such-target").unwrap();
+    let why = target_named(&table, "no-such-target").unwrap_err();
+    assert!(why.contains("arm64-glibc") && why.contains("x86_64-linux"), "{why}");
+}
+
 #[test]
 fn phase_flags_set_the_stop_and_the_output() {
     let one = built("-O2 -c -o x.o x.c");
@@ -474,6 +506,31 @@ fn m32_rows_unroll_at_o1_unless_told_otherwise() {
     assert!(!clang.iter().any(|f| f == "-funroll-loops"), "m16 as before");
 }
 
+/// An x86_64 `-fPIE` executable read every external variable through the GOT
+/// (two loads), where gcc and a copy relocation read it with one. The row
+/// takes `-fdirect-access-external-data` under `-fPIE` only: never under
+/// `-fPIC` (shared code), a later `-fno-pie`, or where the command line states
+/// either spelling; other rows are as before.
+#[test]
+fn the_m64_row_reads_extern_data_directly_at_pie_only() {
+    let table = targets(TARGETS).unwrap();
+    let direct = |row: &str, line: &str| {
+        clang_flags(&table[row], &built(line)).iter().any(|f| f == "-fdirect-access-external-data")
+    };
+    assert!(direct("x86_64-linux", "-O2 -fPIE -c x.c"));
+    assert!(direct("x86_64-linux", "-O2 -fPIC -fPIE -c x.c"));
+    for line in [
+        "-O2 -c x.c",
+        "-O2 -fPIC -c x.c",
+        "-O2 -fPIE -fPIC -c x.c",
+        "-O2 -fPIE -fno-pie -c x.c",
+        "-O2 -fPIE -fno-direct-access-external-data -c x.c",
+    ] {
+        assert!(!direct("x86_64-linux", line), "{line}");
+    }
+    assert!(!direct("x86_32-linux", "-O2 -fPIE -c x.c"), "other rows as before");
+}
+
 /// The m68k rows take `-funroll-loops` at -O1 (M68K-UNROLL-O1):
 /// float_in_place_update kept a two-trip float loop, 170 B at -O1 against gcc's
 /// 16. Other levels are as before, and a command line that names either
@@ -617,17 +674,32 @@ fn every_toolchain_header_a_recipe_includes_is_embedded() {
 
 /// An m16 compile on a box with only `LLRM_PIN_CLANG` died with "clang's
 /// datalayout `e-m:e-p:32:32...` lays types out differently" and no word of the
-/// variable that picks the fork's clang. The message names it when it is unset,
-/// and only then.
+/// variable that picks the fork's clang; an m68k one compiled silently with
+/// the pin's 8-byte `double` members (the datalayout strings agree). A row
+/// whose clang is unset is refused naming the variable, before any compile.
 #[test]
-fn a_layout_mismatch_names_the_variable_of_the_forks_clang_when_it_is_unset() {
+fn a_row_whose_clang_is_unset_is_refused_naming_its_variable() {
+    let table = targets(TARGETS).unwrap();
+    for row in ["x86_16-dos", "m68k-68000", "m68k-68020"] {
+        let target = &table[row];
+        let name = target.clang_env.as_deref().unwrap_or_else(|| panic!("{row} names no clang variable"));
+        let refused = missing_clang(target, |_| None).unwrap_or_else(|| panic!("{row} compiles without {name}"));
+        assert!(refused.contains(name) && refused.contains("toolchain/clangbuild.sh"), "{refused}");
+        assert_eq!(missing_clang(target, |_| Some("clang".into())), None, "{row}");
+    }
+}
+
+/// The m16 series gave the table a float and double layout the fork's clang
+/// does not print, and the check compared clang's layout with the table's:
+/// `-mcmodel=small`, whose layout has no `P1`, was refused ("lays types out
+/// differently") in every m16 row.
+#[test]
+fn the_small_models_layout_is_the_m16_rows_clang_layout() {
     let table = targets(TARGETS).unwrap();
     let row = &table["x86_16-dos"];
-    let name = row.clang_env.as_deref().unwrap();
-    let unset = layout_mismatch("f.c", "e-m:e-p:32:32", row, |_| None);
-    assert!(unset.contains(name), "{unset}");
-    let set = layout_mismatch("f.c", "e-m:e-p:32:32", row, |_| Some("clang".into()));
-    assert!(!set.contains(name), "{set}");
+    let small = row.clang_datalayout.as_deref().unwrap().replace("e-P1-", "e-");
+    assert!(clang_layout_matches(&small, row), "{small}");
+    assert!(!clang_layout_matches("e-m:e-p:32:32", row));
 }
 
 /// Every `-nostdinc` compile spawned `clang -print-resource-dir` (~1 process

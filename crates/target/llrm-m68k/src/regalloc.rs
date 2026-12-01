@@ -13,7 +13,7 @@ use crate::mfunc::{Class, MFunction};
 use crate::{REGISTER_INFO, reg};
 
 const DATA: [RegId; 8] = [reg::D0, reg::D1, reg::D2, reg::D3, reg::D4, reg::D5, reg::D6, reg::D7];
-const ADDRESS: [RegId; 6] = [reg::A0, reg::A1, reg::A2, reg::A3, reg::A4, reg::A5];
+pub(crate) const ADDRESS: [RegId; 6] = [reg::A0, reg::A1, reg::A2, reg::A3, reg::A4, reg::A5];
 
 /// `%a6` after `a2` to `a5`: the allocator's last address register where the
 /// function has no frame pointer.
@@ -408,7 +408,6 @@ pub fn shared_stage(
 /// `flow::machine_with` runs them, as the body-to-body step
 /// [`allocate_greedy_after`] takes.
 pub fn shared_prelude(body: llrm_codegen::model::lir::LirBody) -> Result<llrm_codegen::model::lir::LirBody, String> {
-    use llrm_codegen::model::passes::LIRTransform;
     thread_local! {
         static CLASSES: std::rc::Rc<llrm_codegen::backend::classes::RegisterClasses> =
             std::rc::Rc::new(llrm_codegen::backend::classes::RegisterClasses::of(&crate::target::M68k));
@@ -437,7 +436,10 @@ pub fn shared_prelude(body: llrm_codegen::model::lir::LirBody) -> Result<llrm_co
     )?;
     let mut body = body;
     for phase in phases.iter_mut() {
-        if matches!(phase.class_name(), "MachineSink" | "PhiElimination" | "TwoAddress") {
+        if matches!(
+            phase.class_name(),
+            "MachineSink" | "PhiElimination" | "TwoAddress"
+        ) {
             body = phase.transform(body)?;
         }
     }
@@ -465,16 +467,28 @@ pub fn shared_licm(
         arch.operand_bytes(),
     );
     shared_stage(function, |classes, constrain| {
-        Box::new(llrm_codegen::backend::machinelicm::MachineLicm { classes, segments, size, constrain: Some(constrain) })
+        Box::new(llrm_codegen::backend::machinelicm::MachineLicm {
+            classes,
+            segments,
+            size,
+            constrain: Some(constrain),
+        })
     })
 }
 
-/// `BranchFolder` over the m68k function.
+/// `BranchFolder` over the m68k function. With `size`, a shared tail leaves a
+/// call's arguments in the block that made them: they are pushed there and
+/// [`crate::latefold`] shares what the paths close with.
 pub fn branch_fold(
     function: &mut MFunction,
     assignment: &Assignment,
+    size: bool,
 ) -> bool {
-    llrm_spike_mf::branch_fold_hoisting::<M68kRegisters>(function, assignment)
+    if size {
+        llrm_spike_mf::branch_fold_hoisting_keeping_call_areas::<M68kRegisters>(function, assignment)
+    } else {
+        llrm_spike_mf::branch_fold_hoisting::<M68kRegisters>(function, assignment)
+    }
 }
 
 /// `MachineBlockPlacement` over the m68k function. M68kPassConfig does not
@@ -611,6 +625,14 @@ impl<const ADDRESS_FIRST: bool, const ARGUMENT_REMAT: bool, const GLOBAL_COPIES:
                 },
             )?;
         Some(llrm_spike_mf::Inst { kind: Kind::Op(opposite), ..branch.clone() })
+    }
+
+    fn call_area(inst: &llrm_spike_mf::Inst) -> Option<bool> {
+        match inst.kind {
+            Kind::Op("ADJCALLSTACKDOWN") => Some(true),
+            Kind::Op("ADJCALLSTACKUP") => Some(false),
+            _ => None,
+        }
     }
 
     fn jump(block: u32) -> llrm_spike_mf::Inst {

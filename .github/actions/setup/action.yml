@@ -26,7 +26,7 @@ runs:
         curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
         echo "deb https://apt.llvm.org/noble/ llvm-toolchain-noble-20 main" | sudo tee /etc/apt/sources.list.d/llvm20.list
         sudo apt-get update -qq
-        sudo apt-get install -y -qq build-essential gcc-multilib autoconf automake libtool pkg-config nasm valgrind libpng-dev zlib1g-dev libncurses-dev gdb binutils llvm-20 clang-20 lld-20 zstd
+        sudo apt-get install -y -qq build-essential gcc-multilib autoconf automake libtool pkg-config nasm valgrind libpng-dev zlib1g-dev libncurses-dev gdb binutils llvm-20 clang-20 lld-20 zstd sdcc
         # qb_arm64: qemu and the arm64 cross libraries only (no cross compiler); the newest libgcc-N-dev the image lists.
         libgcc=$(apt-cache pkgnames libgcc- | grep -E '^libgcc-[0-9]+-dev-arm64-cross$' | sort -t- -k2,2n | tail -n 1)
         sudo apt-get install -y -qq qemu-user libc6-dev-arm64-cross libc6-arm64-cross linux-libc-dev-arm64-cross libgcc-s1-arm64-cross "$libgcc"
@@ -58,7 +58,7 @@ runs:
       id: clang
       shell: bash
       run: |
-        for kind in pin m16; do
+        for kind in pin m16 m68k; do
           dir=$(sh toolchain/clangbuild.sh --print $kind)
           echo "$kind=$dir" >> "$GITHUB_OUTPUT"
           echo "${kind}_name=$(basename "$dir")" >> "$GITHUB_OUTPUT"
@@ -83,6 +83,10 @@ runs:
       with:
         path: ${{ steps.clang.outputs.m16 }}
         key: llrm-${{ steps.clang.outputs.m16_name }}
+    - uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.clang.outputs.m68k }}
+        key: llrm-${{ steps.clang.outputs.m68k_name }}
     - name: The clang trees, from the toolchain workflow's artifacts where the cache missed
       shell: bash
       env:
@@ -91,6 +95,7 @@ runs:
         # A pull request into main cannot read the caches saved on release/next (toolchain/clangfetch.sh). A tree with no artifact either stays missing.
         sh toolchain/clangfetch.sh "llrm-${{ steps.clang.outputs.pin_name }}" "${{ steps.clang.outputs.pin }}" || true
         sh toolchain/clangfetch.sh "llrm-${{ steps.clang.outputs.m16_name }}" "${{ steps.clang.outputs.m16 }}" || true
+        sh toolchain/clangfetch.sh "llrm-${{ steps.clang.outputs.m68k_name }}" "${{ steps.clang.outputs.m68k }}" || true
     - name: The pin's tools tree (built by the pintools job)
       if: inputs.pintools == 'required'
       shell: bash
@@ -115,9 +120,11 @@ runs:
         # fail on it: red, not skipped. The pin tree must report the pin's sha (tools/pin_clang.py).
         pin="${{ steps.clang.outputs.pin }}/bin/clang"
         m16="${{ steps.clang.outputs.m16 }}/bin/clang"
+        m68k="${{ steps.clang.outputs.m68k }}/bin/clang"
         miss() { if [ "${{ inputs.clang }}" = required ]; then echo "::error::$1"; exit 1; else echo "::warning::$1"; fi; }
         if [ -x "$pin" ] && LLRM_PIN_CLANG="$pin" python3 tools/pin_clang.py >/dev/null; then echo "LLRM_PIN_CLANG=$pin" >> "$GITHUB_ENV"; else miss "no pinned clang tree at $pin (the toolchain job builds it)"; fi
         if [ -x "$m16" ]; then echo "LLRM_CLANG_M16=$m16" >> "$GITHUB_ENV"; else miss "no m16 clang tree at $m16 (the toolchain job builds it)"; fi
+        if [ -x "$m68k" ]; then echo "LLRM_CLANG_M68K=$m68k" >> "$GITHUB_ENV"; else miss "no m68k clang tree at $m68k (the toolchain job builds it)"; fi
     - name: Drop trees whose pin is gone
       shell: bash
       run: |

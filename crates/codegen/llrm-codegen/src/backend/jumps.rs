@@ -248,13 +248,17 @@ pub fn optimized_folded(
     folded: bool,
 ) -> Result<LirBody, masm::Unprintable> {
     let size = cpu.size;
+    // The size order of `-apply-ext-tsp-for-size` skips `buildCFGChains`, where
+    // placement copies a computed goto: only above -Os.
+    let goto_copies = !size;
     // `BranchFolder` ahead of placement: in the order the blocks were made,
     // where a block falling into the common successor takes any tail.
     let hoisted = _hoisted(body);
     // `OptimizeBranches` changes the function whether or not a tail merged: the
     // placement sees a select's empty `copy0MBB` gone, not a block to fall
     // into.
-    let early = if folded { hoisted } else { tails_merged(hoisted, size, calls, false, cpu.tail_merge_pin_faithful)?.0 };
+    let early =
+        if folded { hoisted } else { tails_merged(hoisted, size, calls, false, cpu.tail_merge_pin_faithful)?.0 };
     let start = early.with_blocks(_explicit(&early)?);
     let mut placed = threaded(&_placed_ext(
         &start,
@@ -265,6 +269,7 @@ pub fn optimized_folded(
         cpu.loop_top_clocks(),
         epilogue,
         cpu.operations.ext_tsp_for_size.then_some(cpu.operations.ext_tsp_by_frequency),
+        goto_copies,
     )?);
     // Tail duplication before the merge, as LLVM places with it: after, the
     // merge would give back what the copy gained.
@@ -286,6 +291,7 @@ pub fn optimized_folded(
             cpu.loop_top_clocks(),
             epilogue,
             cpu.operations.ext_tsp_for_size.then_some(cpu.operations.ext_tsp_by_frequency),
+            goto_copies,
         )?);
     }
     let done = aligned(&inverted(&placed, size), cpu);
@@ -359,7 +365,11 @@ fn aligned(
     body: &LirBody,
     cpu: &cpu::Profile,
 ) -> LirBody {
-    if cpu.size || cpu.loop_alignment == 0 || body.blocks.len() < 2 || !((cpu.speed_rate && cpu.speed_level) || cpu.align_loops_at_o1) {
+    if cpu.size
+        || cpu.loop_alignment == 0
+        || body.blocks.len() < 2
+        || !((cpu.speed_rate && cpu.speed_level) || cpu.align_loops_at_o1)
+    {
         return body.clone();
     }
     const COLD: f64 = 0.2;
@@ -387,7 +397,12 @@ fn aligned(
         let before = &blocks[place - 1];
         let enters = before.succ.contains(&at);
         if !enters || busy.edge(before.at, at) <= here * COLD {
-            blocks[place] = LirBlock { align: cpu.loop_alignment, max_skip: cpu.loop_max_skip, ..blocks[place].clone().into_inner() }.into();
+            blocks[place] = LirBlock {
+                align: cpu.loop_alignment,
+                max_skip: cpu.loop_max_skip,
+                ..blocks[place].clone().into_inner()
+            }
+            .into();
         }
     }
     body.with_blocks(blocks)
@@ -570,7 +585,7 @@ fn _placed(
     hot: Option<placement::HotTailDup>,
     epilogue: usize,
 ) -> Result<LirBody, masm::Unprintable> {
-    _placed_ext(body, size, aggressive, tail_dup, hot, None, epilogue, None)
+    _placed_ext(body, size, aggressive, tail_dup, hot, None, epilogue, None, true)
 }
 
 /// `_placed`, with the size order of `-apply-ext-tsp-for-size` where
@@ -584,12 +599,13 @@ fn _placed_ext(
     top: Option<placement::TopClocks>,
     epilogue: usize,
     ext_tsp: Option<bool>,
+    goto_copies: bool,
 ) -> Result<LirBody, masm::Unprintable> {
     let explicit = _explicit(body)?;
     if body.source_order {
         return Ok(body.with_blocks(explicit));
     }
-    Ok(placed_explicit(body, explicit, size, aggressive, tail_dup, hot, top, epilogue, ext_tsp))
+    Ok(placed_explicit(body, explicit, size, aggressive, tail_dup, hot, top, epilogue, ext_tsp, goto_copies))
 }
 
 /// `_placed_ext` for blocks whose fall-throughs are already jumps: a target
@@ -605,11 +621,24 @@ pub fn placed_explicit(
     top: Option<placement::TopClocks>,
     epilogue: usize,
     ext_tsp: Option<bool>,
+    goto_copies: bool,
 ) -> LirBody {
     let natural = loopy::loops(&explicit, Some(body.entry));
     let busy = Frequency::of(body);
     let (blocks, odds) = placement::order(
-        &explicit, body.entry, &body.odds, &busy, &natural, size, aggressive, tail_dup, hot, top, epilogue, ext_tsp,
+        &explicit,
+        body.entry,
+        &body.odds,
+        &busy,
+        &natural,
+        size,
+        aggressive,
+        tail_dup,
+        hot,
+        top,
+        epilogue,
+        ext_tsp,
+        goto_copies.then(|| body.address_symbols.keys().copied().collect()),
     );
     _reachable(&LirBody { odds, ..body.clone() }, blocks)
 }
@@ -619,11 +648,7 @@ pub fn placed_explicit(
 /// `indirectbr` reaches by it (`MachineBasicBlock::hasAddressTaken`, which
 /// `BranchFolding` checks before it removes or merges a block).
 fn _protected(body: &LirBody) -> BTreeSet<i64> {
-    body.loop_trip_counts
-        .iter()
-        .map(|(header, _count)| *header)
-        .chain(body.address_symbols.keys().copied())
-        .collect()
+    body.loop_trip_counts.iter().map(|(header, _count)| *header).chain(body.address_symbols.keys().copied()).collect()
 }
 
 pub fn threaded(body: &LirBody) -> LirBody {
@@ -1209,17 +1234,31 @@ pub fn _reachable(
     made
 }
 
-/// The table of `after` without the blocks whose predecessors differ from
-/// `before`'s: a block that gained or lost an edge (copied, threaded, merged)
-/// runs as often as what now reaches it, and a block the table does not hold
-/// is worked out from its predecessors. A stale entry stays until a later
-/// rewrite leaves the verifier ("runs 1.000 times, its predecessors 0.383").
+// The table of `after` without the blocks whose predecessors differ from
+// `before`'s: a block that gained or lost an edge (copied, threaded, merged)
+// runs as often as what now reaches it, and a block the table does not hold
+// is worked out from its predecessors. A stale entry stays until a later
+// rewrite leaves the verifier ("runs 1.000 times, its predecessors 0.383").
+#[cfg(test)]
+thread_local! {
+    /// Predecessor maps `_forget_moved_inflow` built.
+    pub(super) static PREDECESSOR_MAPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub(super) fn _forget_moved_inflow(
     before: &LirBody,
     after: &mut LirBody,
 ) {
     let Some(kept) = after.frequencies.as_ref() else { return };
+    // The same blocks with the same successors have the same predecessors.
+    if before.blocks.len() == after.blocks.len()
+        && before.blocks.iter().zip(&after.blocks).all(|(was, is)| was.at == is.at && was.succ == is.succ)
+    {
+        return;
+    }
     let reached = |body: &LirBody| {
+        #[cfg(test)]
+        PREDECESSOR_MAPS.with(|count| count.set(count.get() + 1));
         let mut from: IndexMap<i64, BTreeSet<i64>> = IndexMap::default();
         for one in &body.blocks {
             for to in one.succ.iter() {

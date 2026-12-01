@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""The one reader of `DEVIATE` comments: a deviation from the pin is recorded in the comment, and the comment names who removes it and when.
+
+    DEVIATE <id> <owner> <exit>                 e.g. `// DEVIATE DIV-HOT m68k 2026-12-15`
+    DEVIATE <id> (owner <name>, exit <date>)    the older spelling, read the same
+
+`exit` is a date, `YYYY-MM-DD`, optionally followed by the condition that ends it. A deviation that costs a judged cell also says `cost +12 B Os m32` (or `clk`,
+`Ir`); one with a cost and no row in docs/working/*rows*.md (first column) is a refusal. Neutral or structural deviations carry no cost and stay comments.
+
+    tools/deviate.py [--list] [--today YYYY-MM-DD]     prints every id with its owner, exit and cost; exit 1 for a problem not in tools/deviate_baseline.txt
+
+A problem is: no owner, an owner not in tools/deviate_owners.txt, no exit, an exit more than GRACE_DAYS in the past (inside the grace it is a WARN line for the owner), a cost without a row, a clash. tools/deviate_baseline.txt lists the ids that had a problem
+when the scan landed; it only shrinks (a baselined id that is clean must leave it), and a new id with a problem fails. A bumped date with nothing re-measured is refused in review.
+"""
+
+from __future__ import annotations
+
+import datetime
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+GRACE_DAYS = 7  # an exit that passed this recently warns its owner; a refusal needs a week of notice, so a stale date in someone else's comment cannot stop every landing overnight
+BASELINE = ROOT / "tools/deviate_baseline.txt"
+OWNERS = ROOT / "tools/deviate_owners.txt"  # targets and roles, not sessions
+SCAN = ("crates", "tools", "docs/working")
+SKIP_TEXT = ("_tests.rs", "/tests/", "/test_", "deviate.py", "deviate_baseline.txt", "-rows.md", "_rows.md", "rows.md")
+ID = r"(?=[A-Za-z0-9-]*[0-9-])[A-Z][A-Z0-9]*(?:-[A-Za-z0-9]+)*[a-z]?|[0-9]+"  # an id has a digit or a hyphen: `DEVIATE FROM` is prose
+HEAD = re.compile(rf"(?<!numbered )\bDEVIATE\s+(?P<id>{ID})\b")
+STRICT = re.compile(r"^\s+(?P<owner>[A-Za-z0-9][A-Za-z0-9_-]*)\s+(?P<exit>\d{4}-\d\d-\d\d)\b")
+OWNER = re.compile(r"\bowners?[ :=]+`?(?P<name>[A-Za-z0-9][A-Za-z0-9_@-]*)")
+EXIT = re.compile(r"\bexit\b[^0-9\n]{0,40}?(?P<date>\d{4}-\d\d-\d\d)")
+COST = re.compile(r"\bcost\s+(?P<cost>[+-]\d+(?:\.\d+)?\s*(?:B|clk|Ir)\b[^;.)]*)")
+COMMENT = re.compile(r"^\s*(?://[/!]?|#|\*|/\*+|--)\s?(?P<text>.*)$")
+
+
+@dataclass
+class Deviation:
+    id: str
+    where: str
+    owner: str = ""
+    exit: str = ""
+    cost: str = ""
+    clash: str = ""  # where the same id is declared with another owner or exit: ids are unique across the tree
+
+    def warning(self, today: datetime.date, owners: set[str], baselined: bool = False) -> str:
+        """The notice for an exit that passed inside the grace; empty otherwise (or when the owner is wrong: that is a problem, not a notice). A baselined id is never refused, so it is told to convert."""
+        if not self.exit or self.owner not in owners:
+            return ""
+        late = (today - datetime.date.fromisoformat(self.exit)).days
+        until = datetime.date.fromisoformat(self.exit) + datetime.timedelta(days=GRACE_DAYS + 1)
+        if not 0 < late <= GRACE_DAYS:
+            return ""
+        what = "baselined: convert or renew it, the scan does not refuse it" if baselined else f"refused from {until}"
+        return f"{self.id} | {self.where} | owner {self.owner}: exit {self.exit} passed {late} days ago; {what}"
+
+    def problems(self, today: datetime.date, owners: set[str], rows: set[str]) -> list[str]:
+        found = []
+        if not self.owner:
+            found.append("no owner")
+        elif self.owner not in owners:
+            found.append(f"owner {self.owner} is not a target or role in tools/deviate_owners.txt")
+        if not self.exit:
+            found.append("no exit")
+        elif datetime.date.fromisoformat(self.exit) + datetime.timedelta(days=GRACE_DAYS) < today:
+            found.append(f"exit {self.exit} has passed")
+        if self.cost and self.id not in rows:
+            found.append("a measured cost with no row")
+        if self.clash:
+            found.append(f"the id is also declared at {self.clash} with another owner or exit: rename one")
+        return found
+
+
+def blocks(text: str):
+    """(first line number, joined comment text) of each run of comment lines."""
+    start, run = 0, []
+    for number, line in enumerate([*text.splitlines(), ""], 1):
+        found = COMMENT.match(line)
+        if found:
+            start = start or number
+            run.append(found["text"])
+            continue
+        if run:
+            yield start, " ".join(run)
+        start, run = 0, []
+
+
+def read(text: str, where: str) -> list[Deviation]:
+    """The deviations declared in `text`. One block can declare several ids: each takes the owner, exit and cost that follow it up to the next id."""
+    out = []
+    for number, block in blocks(text):
+        marks = list(HEAD.finditer(block))
+        for at, mark in enumerate(marks):
+            end = marks[at + 1].start() if at + 1 < len(marks) else len(block)
+            body = block[mark.end() : end]
+            strict = STRICT.match(body)
+            owner, date = OWNER.search(body), EXIT.search(body)
+            cost = COST.search(body)
+            out.append(
+                Deviation(
+                    mark["id"],
+                    f"{where}:{number}",
+                    strict["owner"] if strict else owner["name"] if owner else "",
+                    strict["exit"] if strict else date["date"] if date else "",
+                    cost["cost"].strip() if cost else "",
+                )
+            )
+    return out
+
+
+def files() -> list[str]:
+    listed = subprocess.run(["git", "ls-files", "-z", "--", *SCAN], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\0")
+    return [one for one in listed if one and one.endswith((".rs", ".py", ".toml", ".td", ".md", ".sh", ".peep")) and not any(skip in one for skip in SKIP_TEXT)]
+
+
+def declarations(paths: list[str] | None = None) -> dict[str, Deviation]:
+    """One record per id: the first declaration that names an owner and an exit, else the first with either, else the first mention (a reference elsewhere, `see DEVIATE SD13`,
+    is no record). A cost stated in any declaration of the id belongs to the record."""
+    best: dict[str, Deviation] = {}
+    cost: dict[str, str] = {}
+    declared: dict[str, list[Deviation]] = {}
+    for path in paths if paths is not None else files():
+        try:
+            text = (ROOT / path).read_text(errors="replace")
+        except OSError:
+            continue
+        for one in read(text, path):
+            if one.cost:
+                cost.setdefault(one.id, one.cost)
+            if one.owner or one.exit:
+                declared.setdefault(one.id, []).append(one)
+            have = best.get(one.id)
+            if have is None or (bool(one.owner) + bool(one.exit)) > (bool(have.owner) + bool(have.exit)):
+                best[one.id] = one
+    for ident, text in cost.items():
+        best[ident].cost = text
+    for ident, sites in declared.items():
+        chosen = best[ident]
+        for one in sites:  # a field one site lacks is read from another site of the same id
+            chosen.owner = chosen.owner or one.owner
+            chosen.exit = chosen.exit or one.exit
+        other = next((one for one in sites if (one.owner and chosen.owner and one.owner != chosen.owner) or (one.exit and chosen.exit and one.exit != chosen.exit)), None)
+        if other:
+            best[ident].clash = other.where
+    return best
+
+
+def owners() -> set[str]:
+    return {line.split("#")[0].strip() for line in OWNERS.read_text().splitlines() if line.split("#")[0].strip()}
+
+
+def row_ids() -> set[str]:
+    """The first column of every rows table under docs/working."""
+    found = set()
+    for path in (ROOT / "docs/working").glob("*rows*.md"):
+        for line in path.read_text(errors="replace").splitlines():
+            if line.startswith("|"):
+                cell = line.split("|")[1].strip().strip("`")
+                if re.fullmatch(ID, cell):
+                    found.add(cell)
+    return found
+
+
+def baseline_entries() -> dict[str, str]:
+    """id -> its exit mark (`ID @YYYY-MM-DD`, the exit it waits for) or "". The mark lets an id whose exit comes this week sit in the baseline once, clean, until that day has passed."""
+    found: dict[str, str] = {}
+    for line in BASELINE.read_text().splitlines() if BASELINE.exists() else []:
+        words = line.split("#")[0].split()
+        if words:
+            found[words[0]] = words[1].removeprefix("@") if len(words) > 1 and words[1].startswith("@") else ""
+    return found
+
+
+def baseline() -> set[str]:
+    return set(baseline_entries())
+
+
+def warnings(found: dict[str, Deviation], today: datetime.date, known: set[str], allowed: set[str] = frozenset()) -> list[str]:
+    """One line per deviation whose exit passed within the grace, for its owner."""
+    return [line for ident, one in sorted(found.items()) if (line := one.warning(today, known, ident in allowed))]
+
+
+def baseline_marks() -> dict[str, str]:
+    return {ident: mark for ident, mark in baseline_entries().items() if mark}
+
+
+def check(found: dict[str, Deviation], today: datetime.date, known: set[str], rows: set[str], allowed: set[str], marks: dict[str, str] | None = None) -> tuple[list[str], list[str]]:
+    """(new problems, baselined ids that are clean now). Both fail the scan: a baseline only shrinks."""
+    bad, stale = [], []
+    for ident, one in sorted(found.items()):
+        problems = one.problems(today, known, rows)
+        if problems and ident not in allowed:
+            bad.append(f"{ident} | {one.where} | " + "; ".join(problems))
+        waiting = (marks or {}).get(ident, "") >= today.isoformat()
+        if not problems and ident in allowed and not one.warning(today, known) and not waiting:
+            stale.append(ident)
+    return bad, stale
+
+
+def main(argv: list[str]) -> int:
+    today = datetime.date.fromisoformat(argv[argv.index("--today") + 1]) if "--today" in argv else datetime.date.today()
+    found, known, rows, allowed = declarations(), owners(), row_ids(), baseline()
+    if "--list" in argv:
+        for ident, one in sorted(found.items()):
+            print(f"{ident}\t{one.where}\t{one.owner or '-'}\t{one.exit or '-'}\t{one.cost or '-'}\t{'row' if ident in rows else 'no row'}")
+    for line in warnings(found, today, known, allowed):
+        print("DEVIATE WARN:", line)
+    bad, stale = check(found, today, known, rows, allowed, baseline_marks())
+    for line in bad:
+        print("DEVIATE problem:", line)
+    for ident in stale:
+        print(f"DEVIATE {ident} is clean: remove it from tools/deviate_baseline.txt")
+    costed = [one for one in found.values() if one.cost]
+    print(f"{len(found)} deviations; {len(costed)} with a measured cost, {len(found) - len(costed)} without; {len(bad)} new problems, {len(allowed)} baselined", file=sys.stderr)
+    return 1 if bad or stale else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

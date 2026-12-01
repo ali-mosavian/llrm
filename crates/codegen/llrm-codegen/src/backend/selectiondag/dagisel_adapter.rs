@@ -17,7 +17,7 @@
 //! # Used by
 //! The shadow harness (sdag-d) through `llrm_dagisel::interp::Selector`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use llrm_dagisel::addr::{AddrDag, Symbol, SymbolKind, Wrapped};
 use llrm_dagisel::dag::{Dag, FpClass, LoadExt, MemRef, SDValue as PinValue};
@@ -173,6 +173,8 @@ pub fn pin_opcode(opcode: ISD) -> u16 {
         FSin => pin::FSIN,
         FCos => pin::FCOS,
         FAtan => pin::FATAN,
+        // No pattern of the pin's tables names these: a C library call.
+        FTan | FAsin | FAcos | FAtan2 | FSinh | FCosh | FTanh | FPow | FExp10 | FLog10 => u16::MAX,
         FLog => pin::FLOG,
         FLog2 => pin::FLOG2,
         FExp => pin::FEXP,
@@ -196,6 +198,7 @@ pub fn pin_opcode(opcode: ISD) -> u16 {
         AtomicLoad => pin::ATOMIC_LOAD,
         AtomicStore => pin::ATOMIC_STORE,
         AtomicFence => pin::ATOMIC_STORE - 2,
+        Membarrier => pin::MEMBARRIER,
         AtomicLoadAdd => pin::ATOMIC_LOAD_ADD,
         // No x86 table names these, so the generated ids lack
         // them: `ISD::NodeType`'s order after
@@ -954,7 +957,7 @@ impl Dag for DagisAdapter<'_> {
         node: u32,
     ) -> bool {
         match self.dag.nodes()[node as usize].data {
-            NodeData::Mem(info) => !info.volatile,
+            NodeData::Mem(info) => info.is_simple(),
             _ => false,
         }
     }

@@ -171,9 +171,10 @@ fn pin_form(code: Code) -> Code {
 /// Every `op r, r/m` code whose `op r/m, r` twin of the same width exists,
 /// found by name: what `pin_form` must say, kept as its oracle.
 #[cfg(test)]
-fn twins_by_name() -> std::collections::HashMap<Code, Code> {
-    let named: std::collections::HashMap<String, Code> = Code::values().map(|one| (format!("{one:?}"), one)).collect();
-    let mut twins = std::collections::HashMap::new();
+fn twins_by_name() -> llrm_support::hash::HashMap<Code, Code> {
+    let named: llrm_support::hash::HashMap<String, Code> =
+        Code::values().map(|one| (format!("{one:?}"), one)).collect();
+    let mut twins = llrm_support::hash::HashMap::default();
     for one in Code::values() {
         let name = format!("{one:?}");
         let Some((mnemonic, forms)) = name.split_once('_') else { continue };
@@ -539,9 +540,12 @@ pub fn place_operand(
         return _scaled_operand(what, bits);
     }
     let Some(addr) = addr else {
-        // Encodable where it is reached through a register.
+        // Encodable where it is reached through a register; at 16 bits also
+        // `[esp]` under `67h`, as the pin's `code16` locked stack op reads it.
+        // No other 32-bit base: real mode has no such operand to forward into.
         if [RegId::SI, RegId::DI, RegId::BX, RegId::BP].contains(&what.through)
             || (bits >= 32 && width_of(what.through) >= Some(4))
+            || (bits == 16 && what.through == RegId::ESP)
         {
             let wide = if what.disp_width != 0 {
                 displacement_in(what.disp_width, bits)
@@ -1594,7 +1598,8 @@ pub fn test_immediate(
     match dest {
         Loc::Reg(one) => {
             // `optimizeToFixedRegisterForm`: `test al, imm8` (`a8`) and
-            // `test eax, imm32` (`a9`) are a byte shorter than the `f6`/`f7` form.
+            // `test eax, imm32` (`a9`) are a byte shorter than the `f6`/`f7`
+            // form.
             let register = match (width, ACCUMULATOR.get(&width) == Some(&one.register)) {
                 (1, true) => Some("AL"),
                 (2, true) => Some("AX"),
@@ -2119,12 +2124,42 @@ pub fn float_stack(
         (what.op == Operation::Compare && dests.is_empty() && sources.len() == 2 && st_index(&sources[0]) == Some(0))
             .then(|| st_index(&sources[1]))
             .flatten();
-    if let (Some(index), Some(name @ ("fcom" | "fcomp" | "fucom" | "fucomp"))) = (compare, name) {
+    if let (
+        Some(index),
+        Some(name @ ("fcom" | "fcomp" | "fucom" | "fucomp" | "fcomi" | "fcomip" | "fucomi" | "fucomip")),
+    ) = (compare, name)
+    {
         let code = match name {
             "fcom" => Code::Fcom_st0_sti,
             "fcomp" => Code::Fcomp_st0_sti,
             "fucom" => Code::Fucom_st0_sti,
+            "fcomi" => Code::Fcomi_st0_sti,
+            "fcomip" => Code::Fcomip_st0_sti,
+            "fucomi" => Code::Fucomi_st0_sti,
+            "fucomip" => Code::Fucomip_st0_sti,
             _ => Code::Fucomp_st0_sti,
+        };
+        return _assemble(&raised(create_reg_reg(code, RegId::ST0, stack_register(index))), at, true);
+    }
+    // SELECT, "fcmovcc", (St(0),), (St(0), St(index))
+    let fcmov = (what.op == Operation::Select
+        && dests.len() == 1
+        && st_index(&dests[0]) == Some(0)
+        && sources.len() == 2
+        && st_index(&sources[0]) == Some(0))
+    .then(|| st_index(&sources[1]))
+    .flatten();
+    if let (Some(index), Some(name)) = (fcmov, name) {
+        let code = match name {
+            "fcmovb" => Code::Fcmovb_st0_sti,
+            "fcmovnb" => Code::Fcmovnb_st0_sti,
+            "fcmove" => Code::Fcmove_st0_sti,
+            "fcmovne" => Code::Fcmovne_st0_sti,
+            "fcmovbe" => Code::Fcmovbe_st0_sti,
+            "fcmovnbe" => Code::Fcmovnbe_st0_sti,
+            "fcmovu" => Code::Fcmovu_st0_sti,
+            "fcmovnu" => Code::Fcmovnu_st0_sti,
+            _ => return None,
         };
         return _assemble(&raised(create_reg_reg(code, RegId::ST0, stack_register(index))), at, true);
     }
@@ -2590,11 +2625,9 @@ fn scalar_sse(
         (Loc::Reg(into), Loc::Imm(order)) if matches!(name, "pshufd" | "pshuflw") && sources.len() == 2 => {
             let code = code_of!(upper, "_XMM_XMMM128_IMM8")?;
             match &sources[0] {
-                Loc::Reg(outof) => _assemble(
-                    &raised(create_reg_reg_i32(code, into.register, outof.register, order.value)),
-                    at,
-                    true,
-                ),
+                Loc::Reg(outof) => {
+                    _assemble(&raised(create_reg_reg_i32(code, into.register, outof.register, order.value)), at, true)
+                }
                 Loc::Mem(cell) => {
                     let (built, relocated) = operand_of(cell, at.bits)?;
                     _assemble(&raised(create_reg_mem_i32(code, into.register, built, order.value)), at, relocated)
@@ -2723,7 +2756,7 @@ pub fn emit_in(
     let name = what.name.as_deref().unwrap_or("");
     if matches!(
         what.op,
-        Operation::FloatLoad | Operation::FloatArith | Operation::Exchange
+        Operation::FloatLoad | Operation::FloatArith | Operation::Exchange | Operation::Select
     )
         && !sources.is_empty()
         && all().all(|operand| operand.st_index().is_some())
@@ -2824,7 +2857,8 @@ pub fn emit_in(
                 load_symbol_zero_extended(into.register, at)
             }
             (Loc::Reg(into), Loc::Imm(imm))
-                if at.bits == 64 && imm.address.is_some_and(|addr| addr.space == Space::External) =>
+                if at.bits == 64
+                    && imm.address.is_some_and(|addr| addr.space == Space::External && !addr.linked_direct) =>
             {
                 got_symbol(into.register, at)
             }
@@ -3124,7 +3158,12 @@ pub fn emit_in(
     if op == Operation::Compare && name.starts_with('f') {
         // st(0) is implicit; what is encoded is the memory operand, if any.
         let memory: Vec<&ir::Mem> = sources.iter().filter_map(mem_of).collect();
-        if memory.is_empty() && matches!(name, "fcom" | "fcomp" | "fucom" | "fucomp") {
+        if memory.is_empty()
+            && matches!(
+                name,
+                "fcom" | "fcomp" | "fucom" | "fucomp" | "fcomi" | "fcomip" | "fucomi" | "fucomip"
+            )
+        {
             return float_stack(what, at);
         }
         return if memory.is_empty() { bare(name, at) } else { float_memory(name, memory[0], at) };
@@ -3339,7 +3378,7 @@ mod sweep_support {
         base: R,
         segment: R,
     ) -> Addr {
-        Addr { space, disp, index, base: base.iced(), segment: segment.iced() }
+        Addr { space, disp, index, base: base.iced(), segment: segment.iced(), linked_direct: false }
     }
 
     pub fn h(

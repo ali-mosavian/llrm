@@ -30,6 +30,14 @@
 //! (1,%a3)`: 4 B for the 8 of the copy, the add and the store, and no codes
 //! change, so no later branch may read the ones the add left.
 //!
+//! A float result of a call that is only the next call's argument is pushed
+//! from `%fp0` (`fmove.d %fp0, -(%sp)`): the result pseudo ([`FROM_FP0`])
+//! moved it into `%d0`/`%d1` through the stack, and the stores pushed them
+//! back (8 B a double). The pseudo and the stores go; nothing may read the
+//! registers or the codes they left, and no call may come between.
+//!
+//! [`FROM_FP0`]: crate::dagisel::fpret::FROM_FP0
+//!
 //! DEVIATE: the pin keeps the reserved call frame and stores
 //! (`M68kFrameLowering` has no `X86CallFrameOptimization`); gcc pushes. Reason:
 //! best of gcc and clang is the goal. Exit: none.
@@ -37,7 +45,7 @@
 //! # See also
 //! `X86CallFrameOptimization::runOnMachineFunction` (`isProfitable`).
 
-use std::collections::{HashMap, HashSet};
+use llrm_support::hash::{HashMap, HashSet};
 
 use crate::dagisel::hooks::Cpu;
 use crate::mfunc::{Inst, Kind, Operand, Reg};
@@ -64,6 +72,9 @@ pub struct Plan {
     fused: HashMap<usize, usize>,
     /// Argument stores whose push is `pea (k,An)`, or `pea` of a frame object.
     addressed: HashMap<usize, Address>,
+    /// Argument stores whose push is a result pseudo's push from `%fp0`, with
+    /// the instruction and its bytes; the result's other stores are dropped.
+    from_fp0: HashMap<usize, (&'static str, i64)>,
     /// Instructions that vanish into a push: loads, and copies and adds.
     dropped: HashSet<usize>,
     /// `ADJCALLSTACKDOWN`s that vanish.
@@ -121,6 +132,22 @@ impl Plan {
         self.addressed.get(&at).copied()
     }
 
+    /// The push from `%fp0` that is the push of store `at`, and its bytes.
+    pub fn fp0_push(
+        &self,
+        at: usize,
+    ) -> Option<(&'static str, i64)> {
+        self.from_fp0.get(&at).copied()
+    }
+
+    /// The bytes the push of store `at` moves the stack pointer.
+    pub fn push_bytes(
+        &self,
+        at: usize,
+    ) -> i64 {
+        self.from_fp0.get(&at).map_or(4, |&(_, bytes)| bytes)
+    }
+
     /// Whether the instruction `at` is part of a push.
     pub fn is_dropped(
         &self,
@@ -160,6 +187,9 @@ pub enum Address {
     /// The frame object a `LEA32p` (the instruction at this index) addressed:
     /// the displacement is known only when the push is placed.
     Frame(usize),
+    /// The PC-relative symbol address a `LEA32q` (the instruction at this
+    /// index) made.
+    Symbol(usize),
 }
 
 /// One call sequence with a plan to make: where it is, how big, and the two
@@ -184,6 +214,9 @@ struct Sequence {
     /// Stores that push an address register plus a constant: the instructions
     /// that made the value, the register and the constant.
     addresses: Vec<(usize, Vec<usize>, Address)>,
+    /// Results pushed from `%fp0`: the store pushed, the push, the pseudo and
+    /// the result's other stores.
+    from_fp0: Vec<FromFp0>,
     kept: (usize, u32),
     pushed: (usize, u32),
     /// The cleanup `pushed` includes: owed calls merge theirs.
@@ -302,6 +335,14 @@ pub fn address_push(
         opcode: crate::dagisel::pea::DISPLACED,
         operands: vec![mc::Operand::Imm(offset), mc::Operand::Reg(base)],
     }
+}
+
+/// `pea (symbol,%pc)`.
+pub fn symbol_push(
+    name: &str,
+    addend: i64,
+) -> mc::Inst {
+    mc::Inst { opcode: crate::dagisel::pea::PC_RELATIVE, operands: vec![mc::Operand::Symbol(name.to_owned(), addend)] }
 }
 
 /// The push that reads what the load `load` reads: `move.l (4,%a0), %d1` is
@@ -620,19 +661,56 @@ fn frame_address_of(
     src: llrm_lir::registers::RegId,
     reach: bool,
 ) -> Option<usize> {
+    reach
+        .then(|| {
+            lea_pushed(insts, assignment, blocks, store, src, |lea| {
+                matches!(
+                    (lea.kind, &lea.operands[..]),
+                    (Kind::Op("LEA32p"), [Operand::Def(_), Operand::Imm(_), Operand::Frame(_)])
+                )
+            })
+        })
+        .flatten()
+}
+
+/// The `lea (d,%pc), An` of a symbol that is the value of store `store` and
+/// nothing else reads: `pea (d,%pc)` pushes the same address in 4 bytes.
+fn symbol_address_of(
+    insts: &[&Inst],
+    assignment: &Assignment,
+    blocks: &[usize],
+    store: usize,
+    src: llrm_lir::registers::RegId,
+) -> Option<usize> {
+    lea_pushed(insts, assignment, blocks, store, src, |lea| {
+        matches!(
+            (lea.kind, &lea.operands[..]),
+            (Kind::Op("LEA32q"), [Operand::Def(_), Operand::Symbol(..)])
+        )
+    })
+}
+
+/// The `lea` (one `accepts`) whose address register is the value of store
+/// `store` and nothing else reads.
+fn lea_pushed(
+    insts: &[&Inst],
+    assignment: &Assignment,
+    blocks: &[usize],
+    store: usize,
+    src: llrm_lir::registers::RegId,
+    accepts: impl Fn(&Inst) -> bool,
+) -> Option<usize> {
     let root = REGISTER_INFO.root(src);
-    if !reach || ![reg::D0, reg::D1, reg::A0, reg::A1].iter().any(|scratch| REGISTER_INFO.root(*scratch) == root) {
+    if ![reg::D0, reg::D1, reg::A0, reg::A1].iter().any(|scratch| REGISTER_INFO.root(*scratch) == root) {
         return None;
     }
     let lea = (0..store)
         .rev()
         .take_while(|&i| blocks[i] == blocks[store] && !insts[i].call && insts[i].kind != Kind::Op("ADJCALLSTACKUP"))
         .find(|&i| defines(insts[i], src, assignment))?;
-    let (Kind::Op("LEA32p"), [Operand::Def(_), Operand::Imm(_), Operand::Frame(_)]) =
-        (insts[lea].kind, &insts[lea].operands[..])
-    else {
+    if !accepts(insts[lea]) {
         return None;
-    };
+    }
     // the push can wait for the call: nothing may touch the register between
     let touched = insts[lea + 1..store]
         .iter()
@@ -648,6 +726,113 @@ fn frame_address_of(
                 ),
         );
     (!touched && unread_after(insts, assignment, store, root, src)).then_some(lea)
+}
+
+/// A call's float result that is only stored into the call area, pushed from
+/// `%fp0` instead of its registers.
+#[derive(Clone)]
+struct FromFp0 {
+    /// The store of the result's last word, the first one pushed: where the
+    /// push goes.
+    first: usize,
+    push: (&'static str, i64),
+    pseudo: usize,
+    /// The other words' stores.
+    rest: Vec<usize>,
+}
+
+/// The result pseudo whose words the stores of `parts` push, high word first at
+/// the lower offset, as [`FromFp0`]: no call between, nothing else reading
+/// `%d0`/`%d1` or the codes the pseudo and the stores leave. `point` gives
+/// where a store's push is made.
+fn from_fp0(
+    insts: &[&Inst],
+    assignment: &Assignment,
+    blocks: &[usize],
+    parts: &[(usize, i64, Source, (usize, u32), (usize, u32))],
+    point: impl Fn(usize) -> usize,
+) -> Vec<FromFp0> {
+    let words = [reg::D0, reg::D1];
+    let root_of = |r: llrm_lir::registers::RegId| REGISTER_INFO.root(r);
+    let stored = |store: usize| {
+        parts
+            .iter()
+            .find(|part| part.0 == store)
+            .and_then(
+                |part| match part.2 {
+                    Source::Register(src) => Some(root_of(src)),
+                    _ => None,
+                },
+            )
+    };
+    let mut found = Vec::new();
+    for &(high, offset, source, _, _) in parts {
+        let Source::Register(src) = source else { continue };
+        if root_of(src) != root_of(words[0]) {
+            continue;
+        }
+        // the nearest instruction before the store that leaves `%d0`, with no
+        // call between
+        let Some(pseudo) = (0..high).rev().take_while(|&i| blocks[i] == blocks[high] && !insts[i].call).find(|&i| {
+            defines(insts[i], src, assignment)
+                || matches!(
+                    insts[i].kind,
+                    Kind::Op(name) if crate::dagisel::fpret::push_form(name).is_some()
+                )
+        }) else {
+            continue;
+        };
+        let Kind::Op(name) = insts[pseudo].kind else { continue };
+        let Some(push) = crate::dagisel::fpret::push_form(name) else { continue };
+        let count = (push.1 / 4) as usize;
+        // word `n` at `offset + 4n` from `words[n]`
+        let stores: Option<Vec<usize>> = (0..count)
+            .map(|n| {
+                parts
+                    .iter()
+                    .find(|part| part.1 == offset + 4 * n as i64)
+                    .map(|part| part.0)
+                    .filter(|&store| store > pseudo && stored(store) == Some(root_of(words[n])))
+            })
+            .collect();
+        let Some(stores) = stores else { continue };
+        let first = *stores.last().expect("a word");
+        let at = point(first);
+        // the registers: read by the stores alone until a call or a new value
+        let roots: Vec<_> = words[..count].iter().map(|&r| root_of(r)).collect();
+        let mut clean = true;
+        for i in pseudo + 1..insts.len() {
+            if stores.contains(&i) {
+                continue;
+            }
+            let other = insts[i];
+            let reads = other
+                .operands
+                .iter()
+                .any(
+                    |operand| match operand {
+                        Operand::Use(r) => roots.contains(&root_of(physical(*r, assignment))),
+                        _ => false,
+                    },
+                );
+            if reads || (i <= at && other.call) {
+                clean = false;
+                break;
+            }
+            if other.call || words[..count].iter().all(|&r| defines(other, r, assignment)) {
+                break;
+            }
+        }
+        // the codes: the pseudo's pops and the stores set them, the push does
+        // not; nothing reads them before the call
+        let codes_read = (pseudo + 1..insts.len())
+            .take_while(|&i| blocks[i] == blocks[pseudo] && !insts[i].call)
+            .any(|i| insts[i].reads_flags());
+        if clean && !codes_read {
+            found.push(FromFp0 { first, push, pseudo, rest: stores[..count - 1].to_vec() });
+        }
+    }
+    found
 }
 
 fn cost(
@@ -674,10 +859,27 @@ fn cheaper(
     price.beats(cpu, a, b)
 }
 
+/// Whether the blocks from `first` to `last` are entered only at `first`:
+/// every edge into one of the others comes from within them. A call in a tail
+/// that another path reaches without the `ADJCALLSTACKDOWN` of `first` is not
+/// the call of that sequence: the other path's stores stay stores, the
+/// tail's become pushes, and its cleanup pops what they did not push.
+/// `entries[b]` are the blocks that go to `b`; a block it does not list has
+/// none.
+fn entered_only_through(
+    first: usize,
+    last: usize,
+    entries: &[Vec<usize>],
+) -> bool {
+    (first + 1..=last)
+        .all(|block| entries.get(block).is_none_or(|from| from.iter().all(|&at| (first..=last).contains(&at))))
+}
+
 /// The sequences of `insts` whose stores can be pushes, with their prices.
 fn sequences(
     insts: &[&Inst],
     blocks: &[usize],
+    entries: &[Vec<usize>],
     assignment: &Assignment,
     cpu: Cpu,
     price: Price,
@@ -710,12 +912,13 @@ fn sequences(
         // after.
         let own_up = call
             .zip(up)
-            .filter(
-                |&(call, up)| blocks[up] == blocks[call]
+            .filter(|&(call, _)| entered_only_through(blocks[down], blocks[call], entries))
+            .filter(|&(call, up)| {
+                blocks[up] == blocks[call]
                     && insts[call + 1..up]
                         .iter()
-                        .all(|inst| !inst.call && !matches!(inst.kind, Kind::Op("ADJCALLSTACKDOWN"))),
-            );
+                        .all(|inst| !inst.call && !matches!(inst.kind, Kind::Op("ADJCALLSTACKDOWN")))
+            });
         let Some((call, up)) = own_up else {
             others.push(bytes);
             at += 1;
@@ -759,7 +962,7 @@ fn sequences(
         }
         // stores that push `pea (k,An)`: the value never exists in a register,
         // so the order of the pushes depends on the address register alone
-        let mut addressed: HashMap<usize, (Vec<usize>, Address, (usize, u32), (usize, u32))> = HashMap::new();
+        let mut addressed: HashMap<usize, (Vec<usize>, Address, (usize, u32), (usize, u32))> = HashMap::default();
         if convertible {
             for &(store, _, source, _, pushed) in &parts {
                 let Source::Register(src) = source else { continue };
@@ -768,6 +971,10 @@ fn sequences(
                     .or_else(|| {
                         frame_address_of(insts, assignment, blocks, store, src, frame_reach)
                             .map(|lea| (vec![lea], Address::Frame(lea)))
+                    })
+                    .or_else(|| {
+                        symbol_address_of(insts, assignment, blocks, store, src)
+                            .map(|lea| (vec![lea], Address::Symbol(lea)))
                     })
                 else {
                     continue;
@@ -787,11 +994,15 @@ fn sequences(
                     );
                 // a frame displacement is priced as 16 bits: `frame_reach` says
                 // it is
-                let (base, offset) = match address {
-                    Address::Register(base, offset) => (base, offset),
-                    Address::Frame(_) => (reg::SP, 0),
+                let pea_inst = match address {
+                    Address::Register(base, offset) => address_push(base, offset),
+                    Address::Frame(_) => address_push(reg::SP, 0),
+                    Address::Symbol(lea) => {
+                        let Some(Operand::Symbol(name, addend)) = insts[lea].operands.get(1) else { continue };
+                        symbol_push(name, *addend)
+                    }
                 };
-                if let (Some(made), Ok(pea)) = (made, cost(&address_push(base, offset), cpu))
+                if let (Some(made), Ok(pea)) = (made, cost(&pea_inst, cpu))
                     && cheaper(pea, add(made, pushed), price, cpu)
                 {
                     addressed.insert(store, (producers, address, made, pea));
@@ -809,9 +1020,9 @@ fn sequences(
         // arguments are the load) are pushed from its memory together,
         // each push reading it again, when that is cheaper than the load
         // and the stores: the load goes only if every reader goes.
-        let mut group_folds: HashMap<usize, usize> = HashMap::new();
-        let mut group_first: HashSet<usize> = HashSet::new();
-        let mut group_reads: HashMap<usize, ((usize, u32), (usize, u32))> = HashMap::new();
+        let mut group_folds: HashMap<usize, usize> = HashMap::default();
+        let mut group_first: HashSet<usize> = HashSet::default();
+        let mut group_reads: HashMap<usize, ((usize, u32), (usize, u32))> = HashMap::default();
         if convertible {
             let mut readers: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
             for &(store, _, source, _, _) in &parts {
@@ -887,12 +1098,47 @@ fn sequences(
         if !in_order && flush < call && codes_live_across(insts, blocks, flush) {
             keeps_values = false;
         }
+        // results pushed from `%fp0` where that beats the pseudo's own moves
+        // and the pushes of its registers
+        let mut results = Vec::new();
+        if convertible {
+            let point = |store: usize| if in_order { store } else { flush - 1 };
+            for one in from_fp0(insts, assignment, blocks, &parts, point) {
+                if addressed.contains_key(&one.first) || group_folds.contains_key(&one.first) {
+                    continue;
+                }
+                let Kind::Op(name) = insts[one.pseudo].kind else { continue };
+                let moves =
+                    crate::dagisel::fpret::expansion(name).unwrap_or(&[]).iter().try_fold((0, 0), |sum, &opcode| {
+                        cost(&mc::Inst { opcode, operands: vec![] }, cpu).map(|one| add(sum, one))
+                    });
+                let Ok(moves) = moves else { continue };
+                let Ok(push) = cost(&mc::Inst { opcode: one.push.0, operands: vec![] }, cpu) else { continue };
+                let pushes = parts
+                    .iter()
+                    .filter(|part| part.0 == one.first || one.rest.contains(&part.0))
+                    .fold(moves, |sum, part| add(sum, part.4));
+                if cheaper(push, pushes, price, cpu) {
+                    results.push((one, moves, push));
+                }
+            }
+        }
         let mut priced = ((0usize, 0u32), (0usize, 0u32));
         let mut folds = Vec::new();
         let mut fusions = Vec::new();
         let mut addresses = Vec::new();
         for &(store, _, source, kept, pushed) in &parts {
             let (mut kept, mut pushed) = (kept, pushed);
+            // both sides pay the pseudo: kept, its moves; pushed, its push
+            if let Some((_, moves, push)) = results.iter().find(|(one, _, _)| one.first == store) {
+                priced.0 = add(priced.0, add(kept, *moves));
+                priced.1 = add(priced.1, *push);
+                continue;
+            }
+            if results.iter().any(|(one, _, _)| one.rest.contains(&store)) {
+                priced.0 = add(priced.0, kept);
+                continue;
+            }
             if let Some((producers, address, made, pea)) = addressed.remove(&store) {
                 addresses.push((store, producers, address));
                 kept = add(kept, made);
@@ -980,6 +1226,7 @@ fn sequences(
             folds,
             fusions,
             addresses,
+            from_fp0: results.into_iter().map(|(one, _, _)| one).collect(),
             kept: priced.0,
             pushed: add(priced.1, cost(&cleanup, cpu)?),
             cleanup: cost(&cleanup, cpu)?,
@@ -1035,6 +1282,7 @@ fn codes_live_across(
 pub fn plan(
     insts: &[&Inst],
     blocks: &[usize],
+    entries: &[Vec<usize>],
     assignment: &Assignment,
     cpu: Cpu,
     price: Price,
@@ -1042,7 +1290,7 @@ pub fn plan(
     frame_reach: bool,
     frame_price: impl Fn(i64) -> Result<(usize, u32), String>,
 ) -> Result<Plan, String> {
-    let (found, others) = sequences(insts, blocks, assignment, cpu, price, short, frame_reach)?;
+    let (found, others) = sequences(insts, blocks, entries, assignment, cpu, price, short, frame_reach)?;
     if found.is_empty() {
         return Ok(Plan::default());
     }
@@ -1121,6 +1369,11 @@ pub fn plan(
             for (store, producers, address) in &one.addresses {
                 plan.addressed.insert(*store, *address);
                 plan.dropped.extend(producers.iter().copied());
+            }
+            for result in &one.from_fp0 {
+                plan.from_fp0.insert(result.first, result.push);
+                plan.dropped.insert(result.pseudo);
+                plan.dropped.extend(result.rest.iter().copied());
             }
             if one.deferred {
                 plan.deferred.extend(one.stores.iter().copied().zip(one.offsets.iter().copied()));

@@ -31,6 +31,9 @@ use super::asm::{AsmOperand, asm};
 use super::enc::{Enc, Piece, encoding};
 use super::generated::instrinfo;
 
+pub(crate) const TABLE: super::local::Table =
+    super::local::Table { code_of, name_of, desc, text: short_asm, bits: short_encoding };
+
 /// Codes of the short instructions, above those of the writebacks.
 pub const FIRST: u16 = 0xF100;
 
@@ -346,10 +349,7 @@ fn narrow_node(
     }
     let vts: Vec<_> =
         (0..adapter.num_values(node)).map(|res| adapter.value_type(SDValue { node, res: res as u8 })).collect();
-    let (morphed, _) = adapter.morph_node_to(node, FIRST + target as u16, &vts, &operands);
-    if morphed != node {
-        adapter.replace_node(node, morphed);
-    }
+    super::local::morph(adapter, node, FIRST + target as u16, &vts, &operands);
 }
 
 /// `ADDQ32di` for `SUBQ32di` and back.

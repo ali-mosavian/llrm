@@ -615,7 +615,8 @@ pub fn encode(inst: &Inst) -> Result<Encoded, Error> {
         }
         // "AdvSIMD load/store multiple structures": `L` is bit 22, the opcode
         // 8 (two registers), 4 (three) or 0 (four).
-        Inst::VectorLoadStructure { count, lanes, rt, base } | Inst::VectorStoreStructure { count, lanes, rt, base } => {
+        Inst::VectorLoadStructure { count, lanes, rt, base }
+        | Inst::VectorStoreStructure { count, lanes, rt, base } => {
             let load = u32::from(matches!(inst, Inst::VectorLoadStructure { .. }));
             let opcode = match count {
                 2 => 0b1000,
@@ -623,11 +624,23 @@ pub fn encode(inst: &Inst) -> Result<Encoded, Error> {
                 4 => 0b0000,
                 _ => return error(format!("a structure access of {count} registers")),
             };
-            0x0C00_0000 | lanes.q() << 30 | load << 22 | opcode << 12 | lanes.size() << 10 | reg(*base)? << 5 | vreg(*rt)?
+            0x0C00_0000
+                | lanes.q() << 30
+                | load << 22
+                | opcode << 12
+                | lanes.size() << 10
+                | reg(*base)? << 5
+                | vreg(*rt)?
         }
         Inst::VectorIntUnary { op, lanes, rd, rn } => {
             let (u, opcode) = op.fields();
-            0x0E20_0800 | lanes.q() << 30 | u << 29 | op.size(*lanes) << 22 | opcode << 12 | vreg(*rn)? << 5 | vreg(*rd)?
+            0x0E20_0800
+                | lanes.q() << 30
+                | u << 29
+                | op.size(*lanes) << 22
+                | opcode << 12
+                | vreg(*rn)? << 5
+                | vreg(*rd)?
         }
         Inst::VectorUmov { lanes, rd, rn, index } => {
             let imm5 = (u32::from(*index) << (lanes.imm5().trailing_zeros() + 1)) | lanes.imm5();
@@ -662,7 +675,14 @@ pub fn encode(inst: &Inst) -> Result<Encoded, Error> {
         Inst::VectorFpUnary { op, lanes, rd, rn } => {
             let (u, high, opcode) = op.fields();
             let sz = u32::from(*lanes == Arrangement::D2);
-            0x0E20_0800 | lanes.q() << 30 | u << 29 | high << 23 | sz << 22 | opcode << 12 | vreg(*rn)? << 5 | vreg(*rd)?
+            0x0E20_0800
+                | lanes.q() << 30
+                | u << 29
+                | high << 23
+                | sz << 22
+                | opcode << 12
+                | vreg(*rn)? << 5
+                | vreg(*rd)?
         }
         Inst::VectorFill { rd, fill } => match fill {
             Fill::Zero => 0x6F00_E400 | vreg(*rd)?,
@@ -686,12 +706,17 @@ pub fn encode(inst: &Inst) -> Result<Encoded, Error> {
             Fill::MaskD(imm8) => 0x2F00_E400 | u32::from(imm8 >> 5) << 16 | u32::from(imm8 & 31) << 5 | vreg(*rd)?,
         },
         Inst::FpMoveImm { size, rd, imm8 } => 0x1E20_1000 | size.field() << 22 | u32::from(*imm8) << 13 | vreg(*rd)?,
-        Inst::FpLaneToFp { signed, size, rd, rn } => {
-            let base = if *signed { 0x5E21_D800 } else { 0x7E21_D800 };
+        Inst::FpLaneToFp { signed, size, rd, rn } | Inst::FpToLane { signed, size, rd, rn } => {
+            let base = match (inst, signed) {
+                (Inst::FpLaneToFp { .. }, true) => 0x5E21_D800,
+                (Inst::FpLaneToFp { .. }, false) => 0x7E21_D800,
+                (_, true) => 0x5EA1_B800,
+                (_, false) => 0x7EA1_B800,
+            };
             let double = match size {
                 FpSize::S => 0,
                 FpSize::D => 1,
-                FpSize::H => return error("an integer lane converted to a half"),
+                FpSize::H => return error("a half converted in an integer lane"),
             };
             base | double << 22 | vreg(*rn)? << 5 | vreg(*rd)?
         }
@@ -768,6 +793,7 @@ pub fn encode(inst: &Inst) -> Result<Encoded, Error> {
             Barrier::IshSt => 0xD503_3ABF,
         },
         Inst::Brk { imm16 } => 0xD420_0000 | u32::from(*imm16) << 5,
+        Inst::Word { word } => *word,
         Inst::Nop => 0xD503_201F,
         Inst::Prefetch { op, base } => 0xF980_0000 | reg(*base)? << 5 | u32::from(*op),
     };

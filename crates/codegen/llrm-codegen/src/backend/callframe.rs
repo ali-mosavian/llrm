@@ -82,7 +82,7 @@
 //! After `FixupSetCC`, before `FlagsCopy` (the pin's pre-allocation order).
 //! Optimizing levels only, as the pin (`addPreRegAlloc`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use llrm_lir::registers::RegId;
@@ -110,6 +110,21 @@ pub struct CallFrameOpt {
     /// The widest alignment of a frame object: the post-prologue stack keeps
     /// it.
     pub phase_step: i64,
+    /// The emitter's profile: its cleanup choice
+    /// (`Profile::pops_arguments_in_block`) prices the cleanup here. None
+    /// prices `add sp`.
+    pub cleanup: Option<crate::backend::cpu::Profile>,
+    /// A one-slot pad before a call's pushes is a push of a dead register
+    /// (`Profile::pushes_pad`).
+    pub pushes_pad: bool,
+    /// The registers a one-slot frame pushes and pops
+    /// (`FrameRegisters::slot_scratch`); None where it is a `sub`/`add`.
+    pub slot_scratch: Option<(RegId, RegId)>,
+    /// `Profile::call_frames_in_bytes`: the phase is chosen and the verdict
+    /// priced in bytes; else the pin's phase 0 and estimates.
+    pub in_bytes: bool,
+    /// How many callee-saved registers the prologue may push.
+    pub saved: usize,
 }
 
 impl LIRTransform for CallFrameOpt {
@@ -148,6 +163,9 @@ pub struct ReserveCallFrame {
     pub width: u32,
     /// The frame the prologue reserves; a function with none lowers every call.
     pub frame: Option<std::rc::Rc<std::cell::RefCell<crate::backend::frame::Frame>>>,
+    /// `Profile::call_frames_in_bytes`: the frame's phase is chosen for its
+    /// calls; else 0, as the pin.
+    pub in_bytes: bool,
 }
 
 impl LIRTransform for ReserveCallFrame {
@@ -180,12 +198,23 @@ impl LIRTransform for ReserveCallFrame {
             slow_two_mem_ops: false,
             call_alignment: 1,
             phase_step: 1,
+            cleanup: None,
+            pushes_pad: false,
+            slot_scratch: None,
+            in_bytes: true,
+            saved: 0,
         };
         let dynamic = probe.allocates_dynamically(&body);
         let phase = if dynamic { 0 } else { self.call_phase(&body) };
-        let mut lowering =
-            LowerCallFrame { stack: self.stack, width: self.width, call_alignment: self.call_alignment, phase };
-        let Some(frame) = self.frame.as_ref().filter(|_| !pushed && !dynamic) else {
+        let mut lowering = LowerCallFrame {
+            stack: self.stack,
+            width: self.width,
+            call_alignment: self.call_alignment,
+            phase,
+            defer: self.call_alignment > i64::from(self.width),
+        };
+        let Some(frame) = self.frame.as_ref().filter(|frame| !pushed && !dynamic && frame.borrow().reserves_call_frame)
+        else {
             let mut out = lowering.transform(body)?;
             out.call_phase = phase;
             return Ok(out);
@@ -198,9 +227,10 @@ impl LIRTransform for ReserveCallFrame {
             .filter_map(|one| imm_of(one, 0))
             .max()
             .unwrap_or(0);
-        // The area is not padded: the frame's own size is aligned to the call alignment past the return address (a
-        // 40-byte Win64 area is `sub rsp, 40`, not 48 + 8).
-        // The destroys that re-reserve what a callee popped become `sub`.
+        // The area is not padded: the frame's own size is aligned to the call
+        // alignment past the return address (a 40-byte Win64 area is
+        // `sub rsp, 40`, not 48 + 8). The destroys that re-reserve what
+        // a callee popped become `sub`.
         let mut out = body.clone();
         for block in &mut out.blocks {
             let insns: Vec<Arc<Insn>> = block
@@ -225,6 +255,7 @@ impl LIRTransform for ReserveCallFrame {
             *block = block.with_insns(insns);
         }
         frame.borrow_mut().call_area = area;
+        out.call_area = area;
         Ok(out)
     }
 }
@@ -247,7 +278,7 @@ impl ReserveCallFrame {
     ) -> i64 {
         let align = self.call_alignment;
         let slot = i64::from(self.width);
-        if align <= slot || slot != 4 {
+        if align <= slot || !self.in_bytes {
             return 0;
         }
         let sizes: Vec<i64> = body
@@ -276,9 +307,22 @@ impl ReserveCallFrame {
             })
             .collect();
         let pushed = self.saved.iter().filter(|whole| written.contains(whole)).count() as i64;
-        let locals = self.frame.as_ref().map_or(0, |frame| frame.borrow().size());
+        // The frame's own size is the spill slots below the floor; the objects
+        // the body addresses itself (static allocas) lie above it, and the
+        // phase counts them too: a four-byte local read as no local put the
+        // phase four bytes off and padded the frame and every call.
+        let locals = self
+            .frame
+            .as_ref()
+            .map_or(
+                0,
+                |frame| {
+                    let frame = frame.borrow();
+                    frame.size() - frame.floor
+                },
+            );
         let base = (slot + slot * pushed + (locals + slot - 1) / slot * slot) % align;
-        best_phase(&sizes, Some(base), align, self.phase_step.max(slot))
+        best_phase(&sizes, Some(base), align, self.phase_step.max(slot), locals > 0)
     }
 }
 
@@ -290,10 +334,14 @@ fn best_phase(
     base: Option<i64>,
     align: i64,
     step: i64,
+    has_locals: bool,
 ) -> i64 {
     let cost = |phase: i64| -> i64 {
+        // A frame that has locals has its `sub` already: the pad is a larger
+        // immediate, no code.
         let frame = match base.map_or(0, |base| (phase - base).rem_euclid(align)) {
             0 => 0,
+            _ if has_locals => 0,
             4 => 2,
             _ => 6,
         };
@@ -324,6 +372,9 @@ struct LowerCallFrame {
     pub call_alignment: i64,
     /// `LirBody::call_phase`.
     pub phase: i64,
+    /// Whether the cleanup of one call is deferred into the padding of the
+    /// next ([`defer_cleanup`]).
+    pub defer: bool,
 }
 
 impl LIRTransform for LowerCallFrame {
@@ -348,7 +399,7 @@ impl LIRTransform for LowerCallFrame {
             // The indirect call of the frame open now, to be told what its
             // callee pops.
             let mut open_call: Option<i64> = None;
-            for one in block.insns.iter() {
+            for (index, one) in block.insns.iter().enumerate() {
                 if one.what.as_ref().is_some_and(|what| what.op == Operation::Call && what.indirect) {
                     open_call = Some(one.at);
                 }
@@ -356,6 +407,16 @@ impl LIRTransform for LowerCallFrame {
                     && let Some(call) = open_call.take()
                 {
                     Arc::make_mut(&mut out.call_pops).insert(call, imm_of(one, 1).unwrap_or(0));
+                }
+                // `blockEndIsUnreachable` (X86FrameLowering.cpp,
+                // eliminateCallFramePseudoInstr): no dead adjustment where
+                // the block has no successor and nothing runs after the
+                // call, a noreturn call's.
+                if name_of(one) == Some("call_frame_destroy")
+                    && block.succ.is_empty()
+                    && block.insns.iter().skip(index + 1).all(|later| later.what.is_none())
+                {
+                    continue;
                 }
                 let (verb, count) = match name_of(one) {
                     Some("call_frame_setup") => (
@@ -385,9 +446,132 @@ impl LIRTransform for LowerCallFrame {
                     insns.push(Arc::new(Insn::new(one.at, one.covers, Some(what), vec![], vec![])));
                 }
             }
+            if self.defer && body.over_aligned.is_empty() {
+                insns = defer_cleanup(insns, self.stack);
+            }
             out.blocks[at] = block.with_insns(insns);
         }
         Ok(out)
+    }
+}
+
+/// The amount of a `sub sp, n` (negative) or `add sp, n` of the stack pointer
+/// `stack` that lowering made, else none.
+fn sp_step(
+    one: &Insn,
+    stack: RegId,
+) -> Option<i64> {
+    let what = one.what.as_ref()?;
+    let [Loc::Reg(dest)] = what.dests.as_slice() else { return None };
+    let (name, [Loc::Reg(source), Loc::Imm(amount)]) = (what.name.as_deref()?, what.sources.as_slice()) else {
+        return None;
+    };
+    if dest.register != stack || source.register != stack {
+        return None;
+    }
+    match name {
+        "add" => Some(amount.value),
+        "sub" => Some(-amount.value),
+        _ => None,
+    }
+}
+
+/// Whether an instruction between two stack steps pins them apart: a call (it
+/// finds the stack aligned), a push or a pop, or anything that names the stack
+/// pointer but as the base of a memory operand, whose displacement the frame
+/// readers keep right whatever the steps before it.
+fn pins_stack(
+    one: &Insn,
+    stack: RegId,
+) -> bool {
+    let Some(what) = one.what.as_ref() else { return true };
+    // Only what computes, loads and stores moves past a stack step: anything
+    // else (a call, a push or pop, a jump, inline assembly, a frame pseudo)
+    // may look at the stack pointer or leave it in a place of its own.
+    let plain = matches!(
+        what.op,
+        Operation::Move
+            | Operation::Exchange
+            | Operation::Address
+            | Operation::Binary
+            | Operation::Multiply
+            | Operation::Divide
+            | Operation::Compare
+            | Operation::Unary
+            | Operation::Funnel
+            | Operation::Extend
+            | Operation::Select
+            | Operation::BitField
+            | Operation::FloatLoad
+            | Operation::FloatStore
+            | Operation::FloatArith
+            | Operation::FloatArithPop
+            | Operation::FloatUnary
+    );
+    if !plain {
+        return true;
+    }
+    let names = |loc: &Loc| matches!(loc, Loc::Reg(reg) if reg.register == stack);
+    what.dests.iter().chain(&what.sources).any(names) || !one.requires.is_empty() || !one.delivers.is_empty()
+}
+
+/// GCC's deferred stack adjustment (`expr.c`: `pending_stack_adjust`,
+/// `do_pending_stack_adjust`; `compute_argument_block_size` pads a call's
+/// arguments against the bytes still pending). The bytes a call's cleanup
+/// frees are not freed until something needs the stack pointer where it was:
+/// the next call's pad is taken out of them. Here: an `add sp, A` and a later
+/// `sub sp, B` of one block with nothing between that pins the stack
+/// ([`pins_stack`]) become the one step `A - B`, where the later of the two
+/// was. Every call keeps the alignment it had: the stack at the `sub` is the
+/// same either way, and no call lies between the two.
+fn defer_cleanup(
+    mut insns: Vec<Arc<Insn>>,
+    stack: RegId,
+) -> Vec<Arc<Insn>> {
+    let mut at = 0;
+    while at < insns.len() {
+        let Some(freed) = sp_step(&insns[at], stack).filter(|&step| step > 0) else {
+            at += 1;
+            continue;
+        };
+        let mut next = at + 1;
+        while next < insns.len() && sp_step(&insns[next], stack).is_none() && !pins_stack(&insns[next], stack) {
+            next += 1;
+        }
+        let Some(taken) = insns.get(next).and_then(|one| sp_step(one, stack)).filter(|&step| step < 0) else {
+            at += 1;
+            continue;
+        };
+        let net = freed + taken;
+        let (keep, drop) = if net >= 0 { (at, next) } else { (next, at) };
+        if net == 0 {
+            insns.remove(next);
+            insns.remove(at);
+            continue;
+        }
+        let one = &insns[keep];
+        let what = one.what.as_ref().expect("a stack step");
+        let (name, count) = if net > 0 { ("add", net) } else { ("sub", -net) };
+        let amount = Loc::Imm(Imm { value: count, width: stack_width(what), address: None });
+        let what = Semantics {
+            name: Some(name.into()),
+            dests: what.dests.clone(),
+            sources: vec![what.sources[0].clone(), amount],
+            ..Semantics::new(Operation::Binary)
+        };
+        insns[keep] = Arc::new(Insn::new(one.at, one.covers, Some(what), vec![], vec![]));
+        insns.remove(drop);
+        // The merged step can take the next one too.
+        at = keep.min(drop);
+    }
+    insns
+}
+
+/// The width of the stack pointer a step of `what` was written for.
+fn stack_width(what: &Semantics) -> u32 {
+    match what.dests.first() {
+        Some(Loc::Reg(reg)) => reg.width,
+        _ => 4,
     }
 }
 
@@ -455,8 +639,12 @@ impl CallFrameOpt {
             }
         }
         let dynamic = self.has_var_sized || self.allocates_dynamically(body);
-        let phase = self.call_phase(&contexts, dynamic);
-        if !self.is_profitable(&contexts, dynamic, phase) {
+        // The stack at the first local: the return address and the registers
+        // the prologue will push, not known before allocation.
+        let pushed = if self.in_bytes && self.call_alignment > self.slot { self.saved_pushes(body) } else { 0 };
+        let entry = (self.slot + self.slot * pushed) % self.call_alignment.max(1);
+        let phase = self.call_phase(entry, &contexts, dynamic, Self::has_locals(body));
+        if !self.is_profitable_in_bytes(body, &contexts, dynamic, phase, entry) {
             return body.clone();
         }
         let mut out = body.clone();
@@ -473,15 +661,182 @@ impl CallFrameOpt {
     /// for good).
     fn call_phase(
         &self,
+        entry: i64,
         contexts: &[CallContext],
         dynamic: bool,
+        has_locals: bool,
     ) -> i64 {
         let align = self.call_alignment;
-        if align <= self.slot || dynamic || self.slot != 4 {
+        if align <= self.slot || dynamic || !self.in_bytes {
             return 0;
         }
         let sizes: Vec<i64> = contexts.iter().map(|one| imm_of(&one.setup, 0).unwrap_or(0)).collect();
-        best_phase(&sizes, None, align, self.phase_step.max(self.slot))
+        best_phase(&sizes, Some(entry), align, self.phase_step.max(self.slot), has_locals)
+    }
+
+    /// The registers the prologue will push, estimated before allocation: the
+    /// values live across a call, as many as are live at once, at most the
+    /// callee-saved registers there are. Live ranges are linear (definition to
+    /// last use in block order), stretched over a loop a value is live
+    /// into.
+    fn saved_pushes(
+        &self,
+        body: &LirBody,
+    ) -> i64 {
+        let index: BTreeMap<i64, usize> = body.blocks.iter().enumerate().map(|(at, one)| (one.at, at)).collect();
+        let mut start = vec![0; body.blocks.len()];
+        let mut end = vec![0; body.blocks.len()];
+        let mut first: BTreeMap<u32, usize> = BTreeMap::new();
+        let mut last: BTreeMap<u32, usize> = BTreeMap::new();
+        let mut read: BTreeMap<u32, usize> = BTreeMap::new();
+        let mut calls: Vec<usize> = Vec::new();
+        // The calls where control goes on to a later block, and for each
+        // call of a block that ends the function the values read after it:
+        // nothing else is held across it, whatever the layout puts next.
+        let mut plain: Vec<usize> = Vec::new();
+        // `d = s` between values: the allocator gives both one register.
+        let mut copies: Vec<(u32, u32)> = Vec::new();
+        let mut ending: Vec<(usize, BTreeSet<u32>)> = Vec::new();
+        let mut at = 0;
+        for (block, one) in body.blocks.iter().enumerate() {
+            start[block] = at;
+            for phi in one.phis.iter() {
+                first.entry(phi.result).or_insert(at);
+            }
+            let mut open: Vec<usize> = Vec::new();
+            for insn in one.insns.iter() {
+                at += 1;
+                if let Some(what) = insn.what.as_ref() {
+                    let stored = what.dests.iter().filter(|dest| !matches!(dest, Loc::Held(_)));
+                    for held in what.sources.iter().chain(stored).flat_map(|place| llrm_lir::values(place)) {
+                        read.entry(held.value).or_insert(at);
+                        last.insert(held.value, at);
+                        for &call in &open {
+                            ending[call].1.insert(held.value);
+                        }
+                    }
+                    for dest in &what.dests {
+                        if let Loc::Held(held) = dest {
+                            first.entry(held.value).or_insert(at);
+                        }
+                    }
+                    if let (Operation::Move, [Loc::Held(to)], [Loc::Held(from)]) =
+                        (what.op, what.dests.as_slice(), what.sources.as_slice())
+                    {
+                        copies.push((to.value, from.value));
+                    }
+                }
+                if name_of(insn) == Some("call_frame_destroy") {
+                    calls.push(at);
+                    if one.succ.is_empty() {
+                        open.push(ending.len());
+                        ending.push((at, BTreeSet::new()));
+                    } else {
+                        plain.push(at);
+                    }
+                }
+            }
+            end[block] = at;
+        }
+        if calls.is_empty() {
+            return 0;
+        }
+        let mut alias: BTreeMap<u32, u32> = BTreeMap::new();
+        for &(to, from) in &copies {
+            let root = alias.get(&from).copied().unwrap_or(from);
+            alias.insert(to, root);
+            for root_of in alias.values_mut().filter(|root_of| **root_of == to) {
+                *root_of = root;
+            }
+            if let Some(used) = last.remove(&to) {
+                let kept = last.entry(root).or_insert(used);
+                *kept = (*kept).max(used);
+            }
+            first.remove(&to);
+            read.remove(&to);
+        }
+        for (_, values) in ending.iter_mut() {
+            *values = values.iter().map(|value| alias.get(value).copied().unwrap_or(*value)).collect();
+        }
+        for one in body.blocks.iter() {
+            for phi in one.phis.iter() {
+                for (from, value) in &phi.incoming {
+                    if let Some(&pred) = index.get(from) {
+                        read.entry(*value).or_insert(end[pred]);
+                        let used = last.entry(*value).or_insert(0);
+                        *used = (*used).max(end[pred]);
+                    }
+                }
+            }
+        }
+        // No instruction defines a call's result: it starts at its call.
+        for (value, &at) in &read {
+            let born = calls.partition_point(|&destroy| destroy < at);
+            first.entry(*value).or_insert(born.checked_sub(1).map_or(at, |call| calls[call]));
+        }
+        let mut loops: Vec<(usize, usize)> = Vec::new();
+        for (latch, one) in body.blocks.iter().enumerate() {
+            loops.extend(
+                one.succ
+                    .iter()
+                    .filter_map(|to| index.get(to))
+                    .filter(|&&head| head <= latch)
+                    .map(|&head| (head, latch)),
+            );
+        }
+        loops.sort_by_key(|&(head, latch)| end[latch] - start[head]);
+        for (head, latch) in loops {
+            for (value, used) in last.iter_mut() {
+                if first.get(value).is_none_or(|&made| made < start[head]) && *used > start[head] && *used <= end[latch]
+                {
+                    *used = end[latch];
+                }
+            }
+        }
+        // A value is held across a call where it is made before the call and
+        // read after it; those values are what sit in callee-saved
+        // registers, as many at once as overlap.
+        let held_at_end: BTreeSet<u32> = ending
+            .iter()
+            .flat_map(|(destroy, values)| {
+                values.iter().filter(|value| first.get(value).is_some_and(|made| made < destroy))
+            })
+            .copied()
+            .collect();
+        let mut events: Vec<(usize, i64)> = Vec::new();
+        for (value, &used) in last.iter() {
+            let made = first.get(value).copied().unwrap_or(0);
+            let from = plain.partition_point(|&destroy| destroy <= made);
+            let to = plain.partition_point(|&destroy| destroy < used);
+            if from < to || held_at_end.contains(value) {
+                events.push((made, 1));
+                events.push((used, -1));
+            }
+        }
+        // A range ending where another starts shares its register.
+        events.sort();
+        let mut busiest = 0;
+        let mut running = 0;
+        for (_, delta) in events {
+            running += delta;
+            busiest = busiest.max(running);
+        }
+        busiest.min(self.saved as i64)
+    }
+
+    /// Whether the body has a local: a frame cell below the frame register
+    /// (the arguments lie above it).
+    fn has_locals(body: &LirBody) -> bool {
+        body.blocks
+            .iter()
+            .flat_map(|block| block.insns.iter())
+            .filter_map(|one| one.what.as_ref())
+            .any(
+                |what| what.dests.iter().chain(&what.sources).any(|loc| {
+                    loc.address()
+                        .is_some_and(|address| address.in_frame() && address.addr.is_some_and(|addr| addr.disp < 0))
+                }),
+            )
     }
 
     // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86CallFrameOptimization.cpp#L147
@@ -580,6 +935,238 @@ impl CallFrameOpt {
         advantage >= 0
     }
 
+    /// `isProfitable` in the bytes the target encodes each form in, in place
+    /// of its ~3-byte estimates: a push from a folded load, the cleanup as
+    /// pops, a one-slot pad as a push, and the reserved area's own
+    /// prologue `sub` and epilogue `add`s. Still one verdict per function.
+    ///
+    /// DEVIATE CFO-BYTES (owner x87-cordic-2, exit 2026-12-31): the pin
+    /// prices ~3 bytes a form and realigns by `isAligned(StackAlign,
+    /// ExpectedDist)` from phase 0; ours realigns at the frame's chosen phase
+    /// ([`Self::call_phase`]), where the estimates chose pushes the encoder
+    /// makes longer. Rows M32-CFO-BYTES-OS / -O2.
+    fn is_profitable_in_bytes(
+        &self,
+        body: &LirBody,
+        contexts: &[CallContext],
+        has_var_sized: bool,
+        phase: i64,
+        entry: i64,
+    ) -> bool {
+        if has_var_sized {
+            return true;
+        }
+        let stack = |value: i64, op: &str| Semantics {
+            name: Some(op.into()),
+            dests: vec![Loc::Reg(llrm_lir::Reg { register: self.stack, width: self.slot as u32 })],
+            sources: vec![
+                Loc::Reg(llrm_lir::Reg { register: self.stack, width: self.slot as u32 }),
+                Loc::Imm(llrm_lir::Imm { value, width: self.slot as u32, address: None }),
+            ],
+            ..Semantics::new(Operation::Binary)
+        };
+        // Stand-ins for a value and an address: the one-slot frame's push and
+        // pop registers, else the target's first two scratch registers.
+        let regs = body.regs();
+        let wide = |one: &RegId| regs.view(regs.root(*one), (self.slot * 8) as u32);
+        let stand_ins = self.slot_scratch.or_else(|| Some((wide(regs.scratch.first()?)?, wide(regs.scratch.get(1)?)?)));
+        let Some((value, address)) = stand_ins else {
+            return self.is_profitable(contexts, has_var_sized, phase);
+        };
+        let encoded = |what: &Semantics| self.encoded(what, value, address);
+        let mut advantage: i64 = 0;
+        let pop = Semantics {
+            name: Some("pop".into()),
+            dests: vec![Loc::Reg(llrm_lir::Reg { register: value, width: self.slot as u32 })],
+            ..Semantics::new(Operation::Pop)
+        };
+        let push = Semantics {
+            name: Some("push".into()),
+            sources: vec![Loc::Reg(llrm_lir::Reg { register: value, width: self.slot as u32 })],
+            ..Semantics::new(Operation::Push)
+        };
+        let (Some(pop), Some(push)) = (encoded(&pop), encoded(&push)) else {
+            return self.is_profitable(contexts, has_var_sized, phase);
+        };
+        // A reserved call area with no other frame object is a `sub` in the
+        // prologue and an `add` before each return; with objects it joins
+        // their `sub`.
+        let operands = || body.blocks.iter().flat_map(|block| block.insns.iter()).filter_map(|one| one.what.as_ref());
+        let framed = Self::has_locals(body);
+        let returns = operands().filter(|what| what.op == Operation::Return).count().max(1) as i64;
+        // What a pad of `pad` bytes costs where the frame or a call makes it:
+        // a one-slot pad is a push of a dead register where the target says
+        // so, else a `sub`; each is undone once per return or call.
+        let padded_by = |pad: i64, undone: i64| -> Option<i64> {
+            if pad == 0 {
+                return Some(0);
+            }
+            let (make, undo) = if pad == self.slot && self.pushes_pad {
+                (push, pop)
+            } else {
+                (encoded(&stack(pad, "sub"))?, encoded(&stack(pad, "add"))?)
+            };
+            Some(make + undo * undone)
+        };
+        if !framed {
+            let area =
+                contexts.iter().filter(|one| !one.no_stack_params).map(|one| one.expected_dist).max().unwrap_or(0);
+            if area > 0 {
+                // A one-slot area is a push where the frame leaves the calls
+                // aligned with it; else it is the aligned `sub`.
+                let aligned = self.align <= self.slot || (entry + area) % self.align == 0;
+                let (sub, add) = if area == self.slot && self.slot_scratch.is_some() && aligned {
+                    (Some(push), Some(pop))
+                } else {
+                    (encoded(&stack(area, "sub")), encoded(&stack(area, "add")))
+                };
+                let (Some(sub), Some(add)) = (sub, add) else {
+                    return self.is_profitable(contexts, has_var_sized, phase);
+                };
+                advantage += sub + add * returns;
+            }
+            // Without the area the frame still pads the calls' phase.
+            // The frame's own pad is a `sub` in the prologue, whatever a
+            // call's is (`pushes_pad` is the peephole before a call).
+            let pad = (phase - entry).rem_euclid(self.align.max(1));
+            if pad != 0 {
+                let (Some(make), Some(undo)) = (encoded(&stack(pad, "sub")), encoded(&stack(pad, "add"))) else {
+                    return self.is_profitable(contexts, has_var_sized, phase);
+                };
+                advantage -= make + undo * returns;
+            }
+        }
+        // The `add` a call's cleanup or pad leaves, as (block, bytes, cost):
+        // the next call's pad in the block takes its bytes out of it
+        // ([`defer_cleanup`]), one step in place of the two.
+        let mut pending: Option<(usize, i64, i64)> = None;
+        let deferred = |pending: Option<(usize, i64, i64)>, block: usize, pad: i64| -> Option<i64> {
+            let Some((_, freed, undo)) = pending.filter(|&(at, freed, _)| at == block && freed > 0 && pad > 0) else {
+                return Some(0);
+            };
+            let make = if pad == self.slot && self.pushes_pad { push } else { encoded(&stack(pad, "sub"))? };
+            let step = match freed - pad {
+                0 => 0,
+                left if left > 0 => encoded(&stack(left, "add"))?,
+                left => encoded(&stack(-left, "sub"))?,
+            };
+            Some((undo + make - step).max(0))
+        };
+        for context in contexts {
+            if context.no_stack_params {
+                // A call with no arguments is aligned in the reserved frame;
+                // pushes leave it the phase's pad.
+                let raw = (self.align - phase % self.align) % self.align;
+                let Some(pad) = padded_by(raw, 1) else {
+                    return self.is_profitable(contexts, has_var_sized, phase);
+                };
+                let Some(credit) = deferred(pending, context.block, raw) else {
+                    return self.is_profitable(contexts, has_var_sized, phase);
+                };
+                advantage += credit - pad;
+                let undo =
+                    if raw == self.slot && self.pushes_pad { pop } else { encoded(&stack(raw, "add")).unwrap_or(0) };
+                pending = Some((context.block, raw, undo));
+                continue;
+            }
+            let dist = context.expected_dist.max(self.slot);
+            let (Some(sub), Some(add)) = (encoded(&stack(dist, "sub")), encoded(&stack(dist, "add"))) else {
+                return self.is_profitable(contexts, has_var_sized, phase);
+            };
+            if !context.use_push {
+                advantage -= sub + add;
+                pending = None;
+                continue;
+            }
+            // The cleanup takes the pad with the arguments.
+            let pad = (self.align - (phase + context.expected_dist) % self.align) % self.align;
+            let words = (dist + pad) / self.slot;
+            let runs = body.frequencies.as_ref().and_then(|kept| kept.0.get(&body.blocks[context.block].at)).copied();
+            let cleanup = if self.pops_cleanup(words, runs) { words * pop } else { add };
+            advantage -= cleanup;
+            if pad != 0 {
+                advantage -= if pad == self.slot && self.pushes_pad { push } else { sub };
+            }
+            let Some(credit) = deferred(pending, context.block, pad) else {
+                return self.is_profitable(contexts, has_var_sized, phase);
+            };
+            advantage += credit;
+            pending = Some((context.block, words * self.slot, cleanup));
+            for store in context.stores.iter().flatten() {
+                let what = store.what.as_ref().expect("semantics");
+                let source = match (what.op, what.sources.as_slice()) {
+                    (Operation::Binary, [_, Loc::Imm(imm)]) | (Operation::Move, [Loc::Imm(imm)]) => {
+                        Loc::Imm(imm.clone())
+                    }
+                    (Operation::Move, [Loc::Held(held)]) => Loc::Held(*held),
+                    _ => return self.is_profitable(contexts, has_var_sized, phase),
+                };
+                let push_of = |source: Loc| Semantics {
+                    name: Some("push".into()),
+                    sources: vec![source],
+                    ..Semantics::new(Operation::Push)
+                };
+                // A once-read load of the argument folds into `push [m]`: its
+                // `mov` goes too.
+                let insns: Vec<Arc<Insn>> = body.blocks[context.block].insns.iter().cloned().collect();
+                let folded = match &source {
+                    Loc::Held(held) if !self.slow_two_mem_ops => self
+                        .can_fold_into_reg_push(body, &insns, &context.setup, held.value)
+                        .and_then(|at| insns[at].what.clone()),
+                    _ => None,
+                };
+                let (push, load) = match &folded {
+                    Some(load) => (push_of(load.sources[0].clone()), encoded(load)),
+                    None => (push_of(source), Some(0)),
+                };
+                let (Some(stored), Some(pushed), Some(load)) = (encoded(what), encoded(&push), load) else {
+                    return self.is_profitable(contexts, has_var_sized, phase);
+                };
+                advantage += stored + load - pushed;
+            }
+        }
+        advantage >= 0
+    }
+
+    /// Whether the call cleanup of `words` slots in a block that runs `runs`
+    /// times a call is pops, as the emitter decides it.
+    fn pops_cleanup(
+        &self,
+        words: i64,
+        runs: Option<f64>,
+    ) -> bool {
+        self.cleanup.as_ref().is_some_and(|cpu| cpu.pops_arguments_in_block(words, runs).unwrap_or(false))
+    }
+
+    /// The bytes the target encodes `what` in, every value in `value` and
+    /// every address part in `address`.
+    fn encoded(
+        &self,
+        what: &Semantics,
+        value: RegId,
+        address: RegId,
+    ) -> Option<i64> {
+        if !self.in_bytes {
+            return None;
+        }
+        let bits = (self.slot * 8) as u32;
+        let mut held = crate::support::hash::IndexMap::default();
+        for loc in what.dests.iter().chain(&what.sources) {
+            match loc {
+                Loc::Held(one) => {
+                    held.insert(one.value, value);
+                }
+                Loc::Mem(cell) => {
+                    for one in cell.base.iter().chain(&cell.index) {
+                        held.insert(one.value, address);
+                    }
+                }
+                _ => {}
+            }
+        }
+        crate::backend::select::emit_in(bits, what, 0, None, false, false, Some(&held)).map(|one| one.code.len() as i64)
+    }
+
     // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86CallFrameOptimization.cpp#L282
     /// `classifyInstruction`.
     fn classify_instruction(
@@ -613,7 +1200,7 @@ impl CallFrameOpt {
         }
         // Any instruction that writes no memory, makes no call, and touches
         // neither the stack pointer nor a register an earlier store reads.
-        if what.op == Operation::Call || what.dests.iter().any(|dest| matches!(dest, Loc::Mem(_))) {
+        if what.op == Operation::Call || one.may_store() {
             return Class::Exit;
         }
         let (regs, bits) = (body.regs(), body.bits);
@@ -905,6 +1492,11 @@ mod tests {
             slow_two_mem_ops: false,
             call_alignment: 1,
             phase_step: 4,
+            cleanup: None,
+            pushes_pad: false,
+            slot_scratch: None,
+            in_bytes: true,
+            saved: 0,
         }
     }
 
@@ -957,6 +1549,15 @@ mod tests {
     }
 
     fn body(insns: Vec<Arc<Insn>>) -> LirBody {
+        // A block with a successor: one that ends the function is `exit_body`.
+        let mut block = LirBlock::new(0, insns);
+        block.succ = vec![1].into();
+        let mut body = LirBody::new("g", 0, vec![block.into()], IndexMap::default(), IndexMap::default());
+        body.bits = 32;
+        body
+    }
+
+    fn exit_body(insns: Vec<Arc<Insn>>) -> LirBody {
         let mut body =
             LirBody::new("g", 0, vec![LirBlock::new(0, insns).into()], IndexMap::default(), IndexMap::default());
         body.bits = 32;
@@ -1132,6 +1733,7 @@ mod tests {
             stack: RegId::SP,
             width: 4,
             frame: Some(frame.clone()),
+            in_bytes: true,
         };
         let after = pass.transform(body(insns)).expect("reserves");
         let area = frame.borrow().call_area;
@@ -1187,13 +1789,30 @@ mod tests {
         call_alignment: i64,
         phase: i64,
     ) -> Vec<(String, i64)> {
-        let mut lowering = LowerCallFrame { stack: RegId::SP, width: 4, call_alignment, phase };
+        let mut lowering = LowerCallFrame { stack: RegId::SP, width: 4, call_alignment, phase, defer: false };
         let after = lowering.transform(body(insns)).expect("lowers");
         after.blocks[0]
             .insns
             .iter()
             .map(|one| (name_of(one).unwrap().to_owned(), imm_of(one, 1).unwrap_or(0)))
             .collect()
+    }
+
+    /// `abort()`-like call at the end of a block with no successor: the `add
+    /// esp` after `call g` (g noreturn) was emitted, 3 B dead per site (87
+    /// sites in QuickrBasic m32 -Os, fault_raise 14 B against 11; clang and
+    /// gcc emit none). A call a `ret` follows keeps it.
+    #[test]
+    fn no_cleanup_follows_a_call_that_ends_a_block_with_no_successor() {
+        let ret = || insn(10, Operation::Return, "ret", vec![], vec![], vec![], vec![]);
+        let run = |insns: Vec<Arc<Insn>>| -> Vec<String> {
+            let mut lowering = LowerCallFrame { stack: RegId::SP, width: 4, call_alignment: 1, phase: 0, defer: false };
+            let after = lowering.transform(exit_body(insns)).expect("lowers");
+            names(&after)
+        };
+        assert_eq!(run(vec![setup(8), call(), destroy(8)]), ["sub", "call"]);
+        assert_eq!(run(vec![setup(8), call(), destroy(8), ret()]), ["sub", "call", "add", "ret"]);
+        assert_eq!(lower(vec![setup(8), call(), destroy(8)]), ["sub", "call", "add"], "a block with a successor");
     }
 
     /// A 16-aligned call padded an 8-byte push block by 8 whatever the frame
@@ -1220,18 +1839,83 @@ mod tests {
     #[test]
     fn the_frame_takes_the_phase_that_pads_the_fewest_bytes() {
         // calls of 8, 8, 8 and 0 bytes
-        assert_eq!(best_phase(&[8, 8, 8, 0], Some(8), 16, 4), 8);
+        assert_eq!(best_phase(&[8, 8, 8, 0], Some(8), 16, 4, false), 8);
         // two calls of 0 bytes and one of 8: no pad at 0, and the frame is
         // aligned already
-        assert_eq!(best_phase(&[8, 0, 0], Some(0), 16, 4), 0);
+        assert_eq!(best_phase(&[8, 0, 0], Some(0), 16, 4, false), 0);
         // one call of 8 bytes from a frame whose own pad is 8 at phase 0: phase
         // 8 pays neither
-        assert_eq!(best_phase(&[8], Some(8), 16, 4), 8);
+        assert_eq!(best_phase(&[8], Some(8), 16, 4, false), 8);
         // a frame object 8-aligned keeps the phase a multiple of 8
-        assert_eq!(best_phase(&[4], Some(4), 16, 8) % 8, 0);
+        assert_eq!(best_phase(&[4], Some(4), 16, 8, false) % 8, 0);
         // `isProfitable` prices the calls alone: a one-argument call is aligned
         // at phase 12, not 0
-        assert_eq!(best_phase(&[4, 4], None, 16, 4), 12);
+        assert_eq!(best_phase(&[4, 4], None, 16, 4, false), 12);
+    }
+
+    fn lower_deferred(
+        insns: Vec<Arc<Insn>>,
+        over_aligned: bool,
+    ) -> Vec<(String, i64)> {
+        let mut lowering = LowerCallFrame { stack: RegId::SP, width: 4, call_alignment: 16, phase: 0, defer: true };
+        let mut input = body(insns);
+        if over_aligned {
+            input.over_aligned.push((0, 16));
+        }
+        let after = lowering.transform(input).expect("lowers");
+        after.blocks[0]
+            .insns
+            .iter()
+            .map(|one| (name_of(one).unwrap().to_owned(), imm_of(one, 1).unwrap_or(0)))
+            .collect()
+    }
+
+    fn pushed_call(n: i64) -> Vec<Arc<Insn>> {
+        let pushed =
+            insn(0, Operation::Barrier, "call_frame_setup", vec![], vec![imm(n), imm(0), imm(n)], vec![], vec![]);
+        vec![pushed, call(), destroy(n)]
+    }
+
+    /// Two calls of 4 bytes each freed 16 and padded 12 again: the stack where
+    /// the second finds it is the same, with one step of 4 between them
+    /// (GCC's `pending_stack_adjust`; a block of 4 bytes needs a pad of 12 at
+    /// phase 0).
+    #[test]
+    fn the_cleanup_of_one_call_is_the_pad_of_the_next() {
+        let calls: Vec<_> = pushed_call(4).into_iter().chain(pushed_call(4)).collect();
+        assert_eq!(
+            lower_deferred(calls, false),
+            [("sub".into(), 12), ("call".into(), 0), ("add".into(), 4), ("call".into(), 0), ("add".into(), 16)]
+        );
+    }
+
+    /// Nothing is deferred across what pins the stack: a push, a pop, a call
+    /// that is not between the two steps' own, a use of the stack pointer as a
+    /// register (an `alloca`), or a function that has an over-aligned object
+    /// addressed from the stack pointer.
+    #[test]
+    fn nothing_is_deferred_across_what_pins_the_stack() {
+        let cx = || Loc::Reg(Reg { register: RegId::CX, width: 4 });
+        let sp = || Loc::Reg(Reg { register: RegId::SP, width: 4 });
+        let kept = [("sub".into(), 12), ("call".into(), 0), ("add".into(), 16)];
+        let two = |between: Arc<Insn>| -> Vec<Arc<Insn>> {
+            pushed_call(4).into_iter().chain([between]).chain(pushed_call(4)).collect()
+        };
+        for between in [
+            insn(0, Operation::Push, "push", vec![], vec![cx()], vec![], vec![]),
+            insn(0, Operation::Pop, "pop", vec![cx()], vec![], vec![], vec![]),
+            insn(0, Operation::Binary, "sub", vec![sp()], vec![sp(), cx()], vec![], vec![]),
+            insn(0, Operation::Escape, "asm", vec![], vec![], vec![], vec![]),
+            call(),
+        ] {
+            let after = lower_deferred(two(between), false);
+            assert_eq!(&after[..3], &kept, "{after:?}");
+            let steps = |name: &str, amount: i64| after.iter().filter(|one| **one == (name.to_owned(), amount)).count();
+            assert_eq!((steps("sub", 12), steps("add", 16)), (2, 2), "both pads and both cleanups stay: {after:?}");
+        }
+        let calls: Vec<_> = pushed_call(4).into_iter().chain(pushed_call(4)).collect();
+        let after = lower_deferred(calls, true);
+        assert_eq!(after.iter().map(|(_, amount)| *amount).collect::<Vec<_>>(), [12, 0, 16, 12, 0, 16], "{after:?}");
     }
 
     /// The frame pseudos that no push replaced were `sub`/`add` in the DAG

@@ -328,6 +328,24 @@ fn test_pruning_unreachable_blocks_keeps_the_frequencies_of_the_others() {
     assert!(crate::analysis::frequency::Frequency::violations(&kept).is_empty());
 }
 
+/// A fold that changed no block's successors rebuilt both predecessor maps of
+/// the whole function to learn that nothing moved: 38 M Ir of an Os module's
+/// 8.5 G, once per fold.
+#[test]
+fn test_a_fold_that_moved_no_edge_builds_no_predecessor_map() {
+    let mut start = body(
+        "f",
+        1,
+        vec![block(1, vec![_move(1, bx()), _jump(2, 9)], vec![9]).into(), block(9, vec![_return(9)], vec![]).into()],
+    );
+    start.frequencies = Some(Arc::new(crate::model::lir::BlockFrequencies([(1, 1.0), (9, 1.0)].into_iter().collect())));
+    let mut after = start.clone();
+    super::PREDECESSOR_MAPS.with(|count| count.set(0));
+    _forget_moved_inflow(&start, &mut after);
+    assert_eq!(super::PREDECESSOR_MAPS.with(|count| count.get()), 0);
+    assert_eq!(after.frequencies, start.frequencies, "the table stays whole");
+}
+
 /// Folding branches pruned the unreachable block 5 in place and left it in
 /// the kept table: the verifier said "frequency kept for block 0x5, which is
 /// gone" after `jumps`, and every QB and Nib program failed to compile.
@@ -672,6 +690,42 @@ fn test_merged_tails_share_their_values() {
     assert_eq!(undefined, Vec::<String>::new());
 }
 
+/// Two arms stored through the same register but the allocator had split the
+/// address into a value per arm (`Mem::base` 36 and 37): the stores compared
+/// unequal, so QB `tty_parse` m64 -Os kept eight `host_bios_key` calls where
+/// the pin has five (1,461 B against 1,446).
+#[test]
+fn test_stores_through_one_register_are_one_tail_whatever_their_values_are_named() {
+    let store = |at: i64, value: u32| {
+        let cell = Loc::Mem(llrm_lir::Mem {
+            through: RegId::BX,
+            base: Some(crate::model::ir::Held { value, width: 2, offset: 0 }),
+            ..llrm_lir::Mem::new(None, 2)
+        });
+        Arc::new(Insn {
+            uses: vec![value],
+            ..(*_inserted(_insn(at, Operation::Move, "mov", vec![cell], vec![ax()], None))).clone()
+        })
+    };
+    let source = body(
+        "f",
+        1,
+        vec![
+            block(1, vec![_compare(1), _branch(2, "je", 20)], vec![20, 10]).into(),
+            block(10, vec![store(10, 36), _inserted(_jump(11, 30))], vec![30]).into(),
+            block(20, vec![store(20, 37), _inserted(_jump(21, 30))], vec![30]).into(),
+            block(30, vec![_compare(30), _compare(31), _compare(32), _return(33)], vec![]).into(),
+        ],
+    );
+    let result = merged(&placed(&source).unwrap()).unwrap();
+
+    assert_eq!(
+        physical(&result).iter().filter(|what| what.op == Operation::Move).count(),
+        1,
+        "the two stores stayed apart"
+    );
+}
+
 /// Both ways of a branch led to bare jumps to one block: threading sent each
 /// to it, which left `jae L; jmp L` with the successor listed twice. A second
 /// threading then took the jump to `L` and stranded `L` under the branch's
@@ -752,6 +806,20 @@ fn test_a_tail_of_one_is_not_shared() {
     let source = arms_sharing_a_tail(1);
 
     assert!(tailmerge::merged(&source, false, None).unwrap().is_none());
+}
+
+/// `BranchFolder` as a pass of its own, ahead of placement, asks for 3
+/// (`TailMergeSize`) at every level, and 2 only for a tail that is a whole
+/// block (`ProfitableToMerge`). At `-Os` a tail of one instruction and a jump
+/// shared by the ends of two arms was merged (minimum 2): QB `exec_loop` m32
+/// -Os merged the handlers' tails into shared blocks, each ending in a jump to
+/// the dispatch, +21.0M executed jumps and 56 dispatch copies where the pin has
+/// 122.
+#[test]
+fn test_a_tail_of_one_is_not_shared_before_placement_at_os_either() {
+    let source = arms_sharing_a_tail(1);
+
+    assert!(tailmerge::merged_in(&source, true, None, false, false).unwrap().is_none());
 }
 
 /// A tail of one move and two zero-code anchors was shared: `x_cordic` -O3
@@ -1557,8 +1625,9 @@ fn test_a_target_threshold_keeps_a_join_the_pin_copies() {
 
 /// DEVIATE TAILDUP-HOT. x_cordic -O3 ran a jump per step over the next step's
 /// six-instruction head (31734 clk against gcc's 26743): the pin copies up to
-/// four instructions, gcc eight. A target's hot bound copies a longer join where
-/// the jump saved, at the join's frequency, outweighs the bytes of the copy.
+/// four instructions, gcc eight. A target's hot bound copies a longer join
+/// where the jump saved, at the join's frequency, outweighs the bytes of the
+/// copy.
 #[test]
 fn test_a_hot_join_above_the_pin_bound_is_copied_where_the_jump_pays() {
     use super::placement::HotTailDup;
@@ -1574,13 +1643,15 @@ fn test_a_hot_join_above_the_pin_bound_is_copied_where_the_jump_pays() {
 }
 
 /// A loop's latch is copied above the pin's bound only where the jump it saves
-/// is worth more than the back edge the copy takes (`HotTailDup::back_edge_clocks`,
-/// #9145): x_jpeg_fixed -O2 ran 137354 clocks longer when `inc; jne` latches went
-/// into their predecessors at a back edge as dear as the jump.
+/// is worth more than the back edge the copy takes
+/// (`HotTailDup::back_edge_clocks`, #9145): x_jpeg_fixed -O2 ran 137354 clocks
+/// longer when `inc; jne` latches went into their predecessors at a back edge
+/// as dear as the jump.
 #[test]
 fn test_a_loop_latch_is_copied_only_where_the_jump_outweighs_the_back_edge() {
     use super::placement::HotTailDup;
-    let hot = |back_edge_clocks: f64| Some(HotTailDup { size: 8, jump_clocks: 3.0, back_edge_clocks, clocks_per_byte: 0.01 });
+    let hot =
+        |back_edge_clocks: f64| Some(HotTailDup { size: 8, jump_clocks: 3.0, back_edge_clocks, clocks_per_byte: 0.01 });
     let looped = |latch_back: bool, back_edge_clocks: f64| {
         let to_header = if latch_back { 2 } else { 50 };
         let mut made = body(
@@ -1593,7 +1664,14 @@ fn test_a_loop_latch_is_copied_only_where_the_jump_outweighs_the_back_edge() {
                 block(20, vec![_move(20, imm(2)), _jump(21, 30)], vec![30]).into(),
                 block(
                     30,
-                    vec![_move(30, imm(3)), _move(31, imm(4)), _move(32, imm(5)), _move(33, imm(6)), _compare(34), _branch(35, "jne", to_header)],
+                    vec![
+                        _move(30, imm(3)),
+                        _move(31, imm(4)),
+                        _move(32, imm(5)),
+                        _move(33, imm(6)),
+                        _compare(34),
+                        _branch(35, "jne", to_header),
+                    ],
                     vec![to_header, 40],
                 )
                 .into(),
@@ -1606,9 +1684,18 @@ fn test_a_loop_latch_is_copied_only_where_the_jump_outweighs_the_back_edge() {
         made.odds.taken.insert((2, 20), fixed(0.5));
         _placed(&made, false, false, None, hot(back_edge_clocks), 0).unwrap()
     };
-    assert!(looped(true, 3.0).blocks.iter().any(|one| one.at == 30), "a back edge as dear as the jump: the latch is kept");
-    assert!(looped(true, 0.0).blocks.iter().all(|one| one.at != 30), "a free back edge: the jump pays, the latch is copied");
-    assert!(looped(false, 3.0).blocks.iter().all(|one| one.at != 30), "premise: the same block, no back edge, is copied");
+    assert!(
+        looped(true, 3.0).blocks.iter().any(|one| one.at == 30),
+        "a back edge as dear as the jump: the latch is kept"
+    );
+    assert!(
+        looped(true, 0.0).blocks.iter().all(|one| one.at != 30),
+        "a free back edge: the jump pays, the latch is copied"
+    );
+    assert!(
+        looped(false, 3.0).blocks.iter().all(|one| one.at != 30),
+        "premise: the same block, no back edge, is copied"
+    );
 }
 
 /// Only a block that goes to the join and nowhere else takes a copy: one that
@@ -1663,8 +1750,9 @@ fn test_a_copied_test_keeps_its_loops_odds() {
 /// Size places as speed does, but for a loop's top (`findBestLoopTop`).
 #[test]
 fn test_for_size_a_diamond_is_placed_as_for_speed() {
-    let order =
-        |body: LirBody| _placed(&body, true, false, None, None, 0).unwrap().blocks.iter().map(|one| one.at).collect::<Vec<_>>();
+    let order = |body: LirBody| {
+        _placed(&body, true, false, None, None, 0).unwrap().blocks.iter().map(|one| one.at).collect::<Vec<_>>()
+    };
     assert_eq!(order(weighted_diamond(0.7)), vec![1, 10, 20, 30]);
     assert_eq!(order(weighted_diamond(0.9)), vec![1, 10, 30, 20]);
 }
@@ -2076,7 +2164,7 @@ fn test_a_target_that_does_not_align_at_o1_aligns_no_loop_there() {
     assert_eq!(aligned_blocks(&on), 1, "-O2 aligns");
 }
 
-/// DEVIATE SD545: an aligned loop header takes at most the target's
+/// An aligned loop header takes at most the target's
 /// `loop_max_skip` bytes of padding. jpeg_single -O2 m32 padded 15 bytes of
 /// one-byte nops before a loop it falls into 58% of the time, 216,077 nops
 /// executed (+1.4%).
@@ -2177,6 +2265,85 @@ fn visits_threading_passages(cases: i64) -> usize {
     let result = threaded(&body("f", 0, blocks.into_iter().collect()));
     assert!(result.blocks.len() < 2 * cases as usize, "the passages are threaded past");
     super::branchfold::VISITS.with(|one| one.get())
+}
+
+/// A dispatch replicated into every handler (`exec.c`: 250 handlers each ending
+/// in a jump through the same table) asks `hasSameSuccessors` of each pair, and
+/// each test scanned the successor list for every successor: `lir jumps` 16.3 G
+/// of 24.2 G. The pin keeps the successors in a set: one probe each, so a test
+/// costs the successors it has, not their square.
+#[test]
+fn placing_replicated_dispatch_tests_each_handler_pair_in_linear_probes() {
+    let probes = |handlers: i64| {
+        let ids: Vec<i64> = (0..handlers).map(|one| 100 + 10 * one).collect();
+        let mut blocks = vec![block(1, vec![_jump(1, ids[0])], vec![ids[0]])];
+        for &at in &ids {
+            let others: Vec<i64> = ids.iter().copied().filter(|&one| one != at).collect();
+            let table = Semantics {
+                name: Some("jmp".into()),
+                sources: vec![bx()],
+                indirect: true,
+                table: others.clone(),
+                ..Semantics::new(Operation::Jump)
+            };
+            let dispatch = Arc::new(Insn::new(at + 1, Some((at + 1, at + 1)), Some(table), Vec::new(), Vec::new()));
+            blocks.push(block(at, vec![_move(at, imm(at)), dispatch], others));
+        }
+        super::placement::SUCCESSOR_PROBES.with(|one| one.set((0, 0)));
+        let mut dispatch = body("f", 1, blocks.into_iter().collect());
+        dispatch.address_symbols =
+            Arc::new(ids.iter().map(|&at| (at, format!("L{at}"))).collect::<std::collections::BTreeMap<_, _>>());
+        _placed(&dispatch, false, true, Some(8), None, 0).unwrap();
+        super::placement::SUCCESSOR_PROBES.with(|one| one.get())
+    };
+    for handlers in [24, 96] {
+        let (calls, probes) = probes(handlers);
+        assert!(calls > 0, "premise: the dispatch is asked");
+        assert!(probes <= calls * (handlers as usize + 1), "{probes} probes in {calls} tests at {handlers} handlers");
+    }
+}
+
+/// exec.c -O2: the dispatch copied into 156 blocks, each ending in the same
+/// 194-entry table, asked `hasSameSuccessors` of each pair and probed the set
+/// for every entry of every copy: `lir jumps` 3.58 G of 10.96 G. A copy whose
+/// list is the one the set was made from is the same set at once.
+#[test]
+fn placing_dispatch_copies_of_one_table_compares_each_pair_once() {
+    let probes = |handlers: i64| {
+        let ids: Vec<i64> = (0..handlers).map(|one| 10_000 + 10 * one).collect();
+        let copies: Vec<i64> = (0..handlers).map(|one| 100 + 10 * one).collect();
+        let mut blocks = vec![block(1, vec![_jump(1, copies[0])], vec![copies[0]])];
+        for &at in &copies {
+            let table = Semantics {
+                name: Some("jmp".into()),
+                sources: vec![bx()],
+                indirect: true,
+                table: ids.clone(),
+                ..Semantics::new(Operation::Jump)
+            };
+            let dispatch = Arc::new(Insn::new(at + 1, Some((at + 1, at + 1)), Some(table), Vec::new(), Vec::new()));
+            blocks.push(block(at, vec![_move(at, imm(at)), dispatch], ids.clone()));
+        }
+        for (index, &at) in ids.iter().enumerate() {
+            let (back, other) = (copies[index % copies.len()], copies[(index + 1) % copies.len()]);
+            blocks.push(block(
+                at,
+                vec![_compare(at), _branch(at + 1, "je", other), _jump(at + 2, back)],
+                vec![other, back],
+            ));
+        }
+        super::placement::SUCCESSOR_PROBES.with(|one| one.set((0, 0)));
+        let mut copied = body("f", 1, blocks.into_iter().collect());
+        copied.address_symbols =
+            Arc::new(ids.iter().map(|&at| (at, format!("L{at}"))).collect::<std::collections::BTreeMap<_, _>>());
+        _placed(&copied, false, true, Some(8), None, 0).unwrap();
+        super::placement::SUCCESSOR_PROBES.with(|one| one.get())
+    };
+    for handlers in [24, 96] {
+        let (calls, probes) = probes(handlers);
+        assert!(calls > 0, "premise: the copies are asked");
+        assert!(probes <= 2 * calls, "{probes} probes in {calls} tests at {handlers} copies of one table");
+    }
 }
 
 /// A table jump to one passage in several entries freed the passage once for
@@ -2503,7 +2670,12 @@ fn test_a_jump_where_the_other_way_falls_does_not_hide_the_common_tail() {
     let copy = |at| _inserted(_insn(at, Operation::Move, "mov", vec![cx()], vec![si()], None));
     let lines = _printed(vec![
         block(1, vec![_compare(1), _branch(2, "je", 9)], vec![9, 4]).into(),
-        block(4, vec![_inserted(_insn(4, Operation::Move, "mov", vec![dx()], vec![imm(1)], None)), copy(5), _jump(6, 20)], vec![20]).into(),
+        block(
+            4,
+            vec![_inserted(_insn(4, Operation::Move, "mov", vec![dx()], vec![imm(1)], None)), copy(5), _jump(6, 20)],
+            vec![20],
+        )
+        .into(),
         block(9, vec![copy(9)], vec![20]).into(),
         block(20, vec![_return(20)], vec![]).into(),
     ]);
@@ -2845,7 +3017,7 @@ fn test_the_latch_stays_below_the_inner_loop_it_falls_from() {
         made
     };
     let order = |top: Option<TopClocks>| {
-        let placed = super::_placed_ext(&source, false, false, None, None, top, 0, None).unwrap();
+        let placed = super::_placed_ext(&source, false, false, None, None, top, 0, None, true).unwrap();
         placed.blocks.iter().map(|one| one.at).collect::<Vec<_>>()
     };
     let at = |order: &[i64], block: i64| order.iter().position(|&one| one == block).unwrap();
@@ -2884,12 +3056,15 @@ fn test_a_latch_copied_into_two_arms_goes_above_the_header() {
         made
     };
     let order = |top: Option<TopClocks>| {
-        let placed = super::_placed_ext(&source, false, false, None, None, top, 0, None).unwrap();
+        let placed = super::_placed_ext(&source, false, false, None, None, top, 0, None, true).unwrap();
         placed.blocks.iter().map(|one| one.at).collect::<Vec<_>>()
     };
     let at = |order: &[i64], block: i64| order.iter().position(|&one| one == block).unwrap();
     let pin = order(None);
-    assert!(at(&pin, 5) < at(&pin, 3), "premise: the pin has an arm, with the latch copied in, above the header: {pin:?}");
+    assert!(
+        at(&pin, 5) < at(&pin, 3),
+        "premise: the pin has an arm, with the latch copied in, above the header: {pin:?}"
+    );
     let priced = order(Some(TopClocks { jump_clocks: 3.0, saved_clocks: 2.0 }));
     assert!(at(&priced, 5) < at(&priced, 3), "an arm with the latch is the loop top: {priced:?}");
 }
@@ -2901,7 +3076,7 @@ fn test_a_latch_copied_into_two_arms_goes_above_the_header() {
 fn test_a_diamond_is_placed_as_the_pin_does_under_the_loop_top_clocks() {
     use super::placement::TopClocks;
     let order = |top: Option<TopClocks>| {
-        let placed = super::_placed_ext(&weighted_diamond(0.7), false, false, None, None, top, 0, None).unwrap();
+        let placed = super::_placed_ext(&weighted_diamond(0.7), false, false, None, None, top, 0, None, true).unwrap();
         placed.blocks.iter().map(|one| one.at).collect::<Vec<_>>()
     };
     assert_eq!(order(Some(TopClocks { jump_clocks: 3.0, saved_clocks: 2.0 })), order(None));
@@ -2937,7 +3112,8 @@ fn loop_with_rare_arm(hot: f64) -> LirBody {
 #[test]
 fn test_ext_tsp_at_size_keeps_a_loops_hot_arm_falling_through_the_loop() {
     let order = |ext_tsp: Option<bool>| {
-        let placed = super::_placed_ext(&loop_with_rare_arm(0.9), true, false, None, None, None, 0, ext_tsp).unwrap();
+        let placed =
+            super::_placed_ext(&loop_with_rare_arm(0.9), true, false, None, None, None, 0, ext_tsp, true).unwrap();
         placed.blocks.iter().map(|one| one.at).collect::<Vec<_>>()
     };
     let falls = |order: &[i64]| order.windows(2).any(|pair| pair == [30, 3]);

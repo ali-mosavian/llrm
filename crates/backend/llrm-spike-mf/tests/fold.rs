@@ -260,14 +260,18 @@ fn a_copy_that_sets_flags_stays_below_the_branch_that_reads_them() {
     assert_eq!(first_block(&function), names(&["compare", "set", "branch 2"]));
 }
 
-/// The shared greedy put a spill after a block's conditional branch (`spill_store_order`, `pack_ref`). `analyze` reads the terminators after the
-/// last non-terminator, saw none, and the fall-through block was merged into a block whose branch still named it: `tailmerge` died at a stale
-/// label far from the cause. A non-terminator after a terminator is refused where the block is read, as the pin's MachineVerifier does
-/// ("Non-terminator instruction after the first terminator").
+/// The shared greedy put a spill after a block's conditional branch
+/// (`spill_store_order`, `pack_ref`). `analyze` reads the terminators after the
+/// last non-terminator, saw none, and the fall-through block was merged into a
+/// block whose branch still named it: `tailmerge` died at a stale
+/// label far from the cause. A non-terminator after a terminator is refused
+/// where the block is read, as the pin's MachineVerifier does ("Non-terminator
+/// instruction after the first terminator").
 #[test]
 #[should_panic(expected = "non-terminator after a terminator")]
 fn a_block_with_an_instruction_after_its_branch_is_refused() {
-    let mut function = layout(vec![vec![terminator("branch", false, Some(2)), op("spill", vec![])], vec![ret()], vec![halt()]]);
+    let mut function =
+        layout(vec![vec![terminator("branch", false, Some(2)), op("spill", vec![])], vec![ret()], vec![halt()]]);
     branch_fold::<Two>(&mut function);
 }
 
@@ -327,7 +331,6 @@ impl llrm_spike_mf::Jump for Windowed {
 /// stay ahead of the compare it precedes.
 #[test]
 fn a_twin_compare_does_not_cross_a_copy_that_sets_flags() {
-    use llrm_spike_mf::regalloc::Target as _;
     let copy = Inst::new(Kind::Copy, vec![Operand::Def(v(3)), Operand::Use(v(1))]);
     let mut reads = op("reads", vec![Operand::Def(v(4))]);
     reads.reads_flags = true;
@@ -335,4 +338,120 @@ fn a_twin_compare_does_not_cross_a_copy_that_sets_flags() {
         guard(compare(0), [vec![compare(0), reads.clone(), ret()], vec![copy, compare(0), reads, halt()]]);
     branch_fold_hoisting::<Windowed>(&mut function, &registers());
     assert_eq!(shape(&function)[2].1, names(&["copy", "compare", "reads", "halt"]));
+}
+
+fn address_taken(
+    mut function: MFunction<()>,
+    id: u32,
+) -> MFunction<()> {
+    function.address_symbols.push((id, format!("$BA0_{id}")));
+    function
+}
+
+fn ids(function: &MFunction<()>) -> Vec<u32> {
+    function.blocks.iter().map(|block| block.id).collect()
+}
+
+/// Before: a block only a table names was dropped as dead, and its `$BA` symbol
+/// went undefined (a link error). `BranchFolder` keeps it (`hasAddressTaken`).
+#[test]
+fn an_address_taken_block_nothing_branches_to_is_kept() {
+    let mut function = address_taken(layout(vec![vec![ret()], vec![op("work", vec![]), ret()]]), 1);
+    branch_fold::<Two>(&mut function);
+    assert_eq!(ids(&function), [0, 1]);
+}
+
+/// Before: an empty block was removed and its `$BA` symbol went undefined.
+#[test]
+fn an_empty_address_taken_block_is_kept() {
+    let mut function =
+        address_taken(layout(vec![vec![terminator("branch", false, Some(1)), jump(2)], vec![], vec![ret()]]), 1);
+    branch_fold::<Two>(&mut function);
+    assert!(ids(&function).contains(&1), "{:?}", shape(&function));
+}
+
+/// Before: a block that is the sole successor of its predecessor was merged
+/// into it and its `$BA` symbol went undefined.
+#[test]
+fn an_address_taken_block_is_not_merged_into_its_predecessor() {
+    let mut function = address_taken(layout(vec![vec![op("work", vec![])], vec![op("more", vec![]), ret()]]), 1);
+    branch_fold::<Two>(&mut function);
+    assert_eq!(ids(&function), [0, 1]);
+}
+
+/// Before: a branch-only block was bypassed and dropped, and its `$BA` symbol
+/// went undefined.
+#[test]
+fn an_address_taken_block_that_only_jumps_is_kept() {
+    let mut function = address_taken(
+        layout(vec![
+            vec![terminator("branch", false, Some(2))],
+            vec![ret()],
+            vec![jump(3)],
+            vec![op("work", vec![]), ret()],
+        ]),
+        2,
+    );
+    branch_fold::<Two>(&mut function);
+    assert!(ids(&function).contains(&2), "{:?}", shape(&function));
+}
+
+/// `blocks` blocks that each test and fall into the next, all branching to one
+/// sink after a return: nothing to fold.
+fn fixed_chain(blocks: u32) -> MFunction<()> {
+    let mut all = Vec::new();
+    for at in 0..blocks {
+        all.push(vec![op("work", vec![Operand::Block(at)]), terminator("branch", false, Some(blocks + 1))]);
+    }
+    all.push(vec![ret()]);
+    all.push(vec![halt()]);
+    layout(all)
+}
+
+/// Every query for a block's predecessors scanned the terminators of all
+/// blocks, so a function of many blocks that folded nothing took time in
+/// proportion to blocks x blocks (a very large function: 6% of its compile
+/// instructions). The predecessors are kept until the function changes.
+#[test]
+fn a_function_that_folds_nothing_scans_each_blocks_terminators_a_few_times() {
+    let scans = |groups: u32| {
+        let mut function = fixed_chain(groups);
+        let before = shape(&function);
+        llrm_spike_mf::fold::take_scanned();
+        let folded = branch_fold::<Two>(&mut function);
+        assert!(!folded, "premise: the layout folded");
+        assert_eq!(shape(&function), before, "premise: the layout changed");
+        llrm_spike_mf::fold::take_scanned()
+    };
+    let (small, large) = (scans(20), scans(80));
+    assert!(small > 0, "premise: no predecessor was asked for");
+    // 4x the blocks: 4x the work if linear, 16x if each query scans every block
+    assert!(large <= 6 * small, "{small} instructions scanned for 20 blocks, {large} for 80");
+}
+
+/// `blocks` blocks that each end in a jump to the next one: every jump folds.
+fn jump_chain(blocks: u32) -> MFunction<()> {
+    let mut all: Vec<Vec<Inst>> = (0..blocks).map(|at| vec![op("work", vec![]), jump(at + 1)]).collect();
+    all.push(vec![ret()]);
+    layout(all)
+}
+
+/// Every branch edit dropped the kept predecessors and the next query scanned
+/// every block's terminators again, so a function of many blocks whose jumps
+/// fold took time in proportion to blocks x blocks (exec.c's `exec_loop`:
+/// 47 000 rebuilds, about 10 % of its compile instructions). The edits keep
+/// the predecessors.
+#[test]
+fn a_function_whose_branches_fold_scans_each_blocks_terminators_a_few_times() {
+    let scans = |blocks: u32| {
+        let mut function = jump_chain(blocks);
+        llrm_spike_mf::fold::take_scanned();
+        let folded = branch_fold::<Two>(&mut function);
+        assert!(folded, "premise: nothing folded");
+        assert_eq!(function.blocks.len(), 1, "premise: the chain stayed {:?}", shape(&function));
+        llrm_spike_mf::fold::take_scanned()
+    };
+    let (small, large) = (scans(20), scans(80));
+    assert!(small > 0, "premise: no predecessor was asked for");
+    assert!(large <= 6 * small, "{small} instructions scanned for 20 blocks, {large} for 80");
 }

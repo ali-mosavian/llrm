@@ -329,15 +329,6 @@ fn frame_address_space(
     }
 }
 
-/// `containsAddRecDependentOnLoop`.
-fn contains_add_rec_dependent_on_loop(
-    se: &ScalarEvolution,
-    s: Scev,
-    l: BlockId,
-) -> bool {
-    se.expr_contains(s, &|expr| se.addrec_header(expr) == Some(l))
-}
-
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/LoopStrengthReduce.cpp#L543
 /// `DoInitialMatch`.
 fn do_initial_match(
@@ -483,7 +474,7 @@ impl Formula {
             return false;
         }
 
-        if contains_add_rec_dependent_on_loop(se, scaled, l) {
+        if se.contains_add_rec_dependent_on_loop(scaled, l) {
             return true;
         }
 
@@ -491,7 +482,7 @@ impl Formula {
         // the current loop, meanwhile BaseRegs contains a recurrent expr reg
         // related with the current loop, we want to swap the reg in BaseRegs
         // with ScaledReg.
-        !self.base_regs.iter().any(|&reg| contains_add_rec_dependent_on_loop(se, reg, l))
+        !self.base_regs.iter().any(|&reg| se.contains_add_rec_dependent_on_loop(reg, l))
     }
 
     /// `Formula::canonicalize`: every formula having more than one base
@@ -525,8 +516,8 @@ impl Formula {
         // BaseRegs containing the recurrent expr related with Loop L, and swap
         // the reg with ScaledReg.
         let scaled = self.scaled_reg.expect("a scaled register");
-        if !contains_add_rec_dependent_on_loop(se, scaled, l)
-            && let Some(at) = self.base_regs.iter().position(|&reg| contains_add_rec_dependent_on_loop(se, reg, l))
+        if !se.contains_add_rec_dependent_on_loop(scaled, l)
+            && let Some(at) = self.base_regs.iter().position(|&reg| se.contains_add_rec_dependent_on_loop(reg, l))
         {
             self.scaled_reg = Some(self.base_regs[at]);
             self.base_regs[at] = scaled;
@@ -572,22 +563,34 @@ impl Formula {
         usize::from(self.scaled_reg.is_some()) + self.base_regs.len()
     }
 
-    /// `Formula::getType`: meaningless except for the bit size.
+    /// `Formula::getType`: meaningless except for the bit size. llvm-mos keeps
+    /// the formula's type through `GenerateZExts`, so with a register narrowed
+    /// it is the widest register's: the type the sum is done in must hold
+    /// every register and the address (a byte index beside a word pointer is a
+    /// word sum, not a byte one). A pointer is taken over an integer of the
+    /// same width.
     pub fn ty(
         &self,
         se: &ScalarEvolution,
         cx: &Cx,
     ) -> Option<Ty> {
-        if let Some(&first) = self.base_regs.first() {
-            Some(se.type_of(first))
-        } else if let Some(scaled) = self.scaled_reg {
-            Some(se.type_of(scaled))
-        } else {
-            self.symbol.map(|symbol| match symbol {
-                Symbol::Global(global) => Ty::Ptr(cx.globals[global.0 as usize].address_space),
-                Symbol::Frame(value) => Ty::Ptr(frame_address_space(cx, value)),
-            })
+        let symbol = self
+            .symbol
+            .map(
+                |symbol| match symbol {
+                    Symbol::Global(global) => Ty::Ptr(cx.globals[global.0 as usize].address_space),
+                    Symbol::Frame(value) => Ty::Ptr(frame_address_space(cx, value)),
+                },
+            );
+        let mut widest: Option<(u32, Ty)> = None;
+        for ty in self.base_regs.iter().chain(&self.scaled_reg).map(|&reg| se.type_of(reg)).chain(symbol) {
+            let bits = se.get_type_size_in_bits(cx, ty);
+            if widest.is_none_or(|(most, held)| bits > most || (bits == most && ty.is_pointer() && !held.is_pointer()))
+            {
+                widest = Some((bits, ty));
+            }
         }
+        widest.map(|(_, ty)| ty)
     }
 
     /// `Formula::deleteBaseReg`: the register at `at` is swapped with the last

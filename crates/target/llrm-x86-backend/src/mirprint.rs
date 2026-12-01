@@ -228,6 +228,12 @@ fn cell(
             let a = addr.expect("an address");
             Ok(format!("{base}, {}, {}, {}, $noreg", index.0, index.1, a.disp + mem.offset))
         }
+        // A function's or a datum's address outside the module: named by its
+        // index, for reading; no symbol is declared for it.
+        Some(Space::External) => {
+            let a = addr.expect("an address");
+            Ok(format!("{base}, {}, {}, @ext{} + {}, $noreg", index.0, index.1, a.index, a.disp + mem.offset))
+        }
         Some(other) => Err(format!("an address in {other:?}")),
     }
 }
@@ -249,6 +255,9 @@ fn symbolic(
     imm: &Imm,
     symbols: &mut BTreeSet<i64>,
 ) -> Result<String, String> {
+    if let Some(addr) = imm.address.as_ref().filter(|a| a.space == Space::External) {
+        return Ok(format!("@ext{} + {}", addr.index, addr.disp + imm.value));
+    }
     let Some(addr) = imm.address.as_ref().filter(|a| a.space == Space::Segment) else {
         return Err("an immediate address outside the data segment".to_owned());
     };
@@ -277,7 +286,8 @@ fn condition(name: &str) -> Option<u8> {
 }
 
 /// The last `$eflags` definition of the block being printed is read by the
-/// branch about to follow: it is not `dead`, which the pin's verifier refuses.
+/// instruction about to follow (a branch, `set`, `cmov`, `adc` or `sbb`): it
+/// is not `dead`, which the pin's verifier refuses.
 fn flags_are_read(text: &mut String) {
     let mut end = text.len();
     while end > 0 {
@@ -416,6 +426,9 @@ fn instruction(
                 )
                 .unwrap();
             }
+            (defines, uses) if llrm_support::env_flag!("LLRM_MIR_PRINT_LENIENT") => {
+                writeln!(out, "    ; anchor: defines {defines:?} uses {uses:?}").unwrap()
+            }
             _ => return Err("an anchor of other than one value".to_owned()),
         },
         ("", None, []) if what.op == llrm_lir::Operation::Return => {
@@ -442,6 +455,9 @@ fn instruction(
         .unwrap(),
         ("push", None, [Loc::Held(s)]) if matches!(s.width, 2 | 4 | 8) => {
             writeln!(out, "    PUSH{}r {}, implicit-def ${sp}, implicit ${sp}", bits(s.width)?, vreg(s)?).unwrap()
+        }
+        ("push", None, [Loc::Mem(m)]) if matches!(m.width, 2 | 4 | 8) => {
+            writeln!(out, "    PUSH{}rmm {}, implicit-def ${sp}, implicit ${sp}", bits(m.width)?, cell(m, symbols)?).unwrap()
         }
         ("push", None, [Loc::Imm(i)]) if i.address.is_none() => {
             let form = if sp == "rsp" { "PUSH64i32" } else { "PUSH32i" };
@@ -511,6 +527,43 @@ fn instruction(
             };
             writeln!(out, "    {}{}{form} {}, {right}, {eflags}", op.to_uppercase(), bits(m.width)?, cell(m, symbols)?)
                 .unwrap()
+        }
+        // The carry half of a wide add of a cell (`add [c], 1` then `adc [c+4],
+        // 0`).
+        (op @ ("adc" | "sbb"), Some(Loc::Mem(m)), [Loc::Mem(read), rhs]) if read == m => {
+            let (form, right) = match rhs {
+                Loc::Held(b) => ("mr", vreg(b)?),
+                Loc::Imm(i) => (imm("mi", m.width), immediate(i, symbols)?),
+                _ => return Err(format!("{op} to a cell from that source")),
+            };
+            writeln!(
+                out,
+                "    {}{}{form} {}, {right}, implicit-def dead $eflags, implicit $eflags",
+                op.to_uppercase(),
+                bits(m.width)?,
+                cell(m, symbols)?
+            )
+            .unwrap()
+        }
+        // A call through a cell (`call [table + 4 * index]`).
+        ("call", None, [Loc::Mem(target)]) if what.indirect => {
+            let used: String =
+                one.requires.iter().map(|(held, r)| format!(", implicit ${}", copy_register(*r, held.width))).collect();
+            let made: String = one
+                .delivers
+                .iter()
+                .map(|(held, r)| format!(", implicit-def ${}", copy_register(*r, held.width)))
+                .collect();
+            let (form, saved) = if sp == "rsp" { ("CALL64m", "csr_64") } else { ("CALL32m", "csr_32") };
+            writeln!(
+                out,
+                "    {form} {}, {saved}, implicit ${sp}, implicit $ssp, implicit-def ${sp}, implicit-def $ssp{used}{made}",
+                cell(target, symbols)?
+            )
+            .unwrap();
+            for (held, register) in &one.delivers {
+                writeln!(out, "    {} = COPY ${}", vreg(held)?, copy_register(*register, held.width)).unwrap();
+            }
         }
         // A call through a register.
         ("call", None, [Loc::Held(target)]) if what.indirect => {
@@ -718,11 +771,20 @@ fn instruction(
             let code = condition(&format!("j{}", &set[3..])).unwrap_or(0);
             writeln!(out, "    SETCCm {}, {code}, implicit $eflags", cell(m, symbols)?).unwrap()
         }
-        ("cmp", None, [Loc::Mem(m), Loc::Imm(i)]) => {
-            writeln!(out, "    CMP{}{} {}, {}, implicit-def $eflags", bits(m.width)?, imm("mi", m.width), cell(m, symbols)?, immediate(i, symbols)?).unwrap()
+        (op @ ("cmp" | "test"), None, [Loc::Mem(m), Loc::Imm(i)]) => {
+            writeln!(
+                out,
+                "    {}{}{} {}, {}, implicit-def $eflags",
+                op.to_uppercase(),
+                bits(m.width)?,
+                imm("mi", m.width),
+                cell(m, symbols)?,
+                immediate(i, symbols)?
+            )
+            .unwrap()
         }
-        ("cmp", None, [Loc::Mem(m), Loc::Held(a)]) => {
-            writeln!(out, "    CMP{}mr {}, {}, implicit-def $eflags", bits(a.width)?, cell(m, symbols)?, vreg(a)?).unwrap()
+        (op @ ("cmp" | "test"), None, [Loc::Mem(m), Loc::Held(a)]) => {
+            writeln!(out, "    {}{}mr {}, {}, implicit-def $eflags", op.to_uppercase(), bits(a.width)?, cell(m, symbols)?, vreg(a)?).unwrap()
         }
         ("cmp", None, [Loc::Held(a), Loc::Mem(m)]) => {
             writeln!(out, "    CMP{}rm {}, {}, implicit-def $eflags", bits(a.width)?, vreg(a)?, cell(m, symbols)?).unwrap()
@@ -780,6 +842,15 @@ fn instruction(
                 _ => return Err(format!("{op} with that source")),
             };
             writeln!(out, "    {} = {upper}{}{form} {}, {right}, {eflags}", vreg(d)?, bits(d.width)?, vreg(a)?).unwrap()
+        }
+        (op @ ("bts" | "btr" | "btc"), Some(Loc::Held(d)), [Loc::Held(a), bit]) => {
+            let (form, right) = match bit {
+                Loc::Held(b) => ("rr", vreg(b)?),
+                Loc::Imm(i) => ("ri8", immediate(i, symbols)?),
+                _ => return Err(format!("{op} of that bit")),
+            };
+            writeln!(out, "    {} = {}{}{form} {}, {right}, {eflags}", vreg(d)?, op.to_uppercase(), bits(d.width)?, vreg(a)?)
+                .unwrap()
         }
         (op @ ("sar" | "shl" | "shr" | "rol" | "ror"), Some(Loc::Held(d)), [Loc::Held(a), Loc::Imm(i)]) => writeln!(
             out,
@@ -855,6 +926,26 @@ fn instruction(
             vreg(a)?
         )
         .unwrap(),
+        // `LLRM_MIR_PRINT_LENIENT=1`: a view for reading copies and phis, not
+        // MIR the pin can read: an operation printed here is a comment.
+        _ if llrm_support::env_flag!("LLRM_MIR_PRINT_LENIENT") => {
+            let names = |locs: &[Loc]| -> String {
+                locs.iter()
+                    .map(|loc| match loc {
+                        Loc::Held(held) => vreg(held).unwrap_or_else(|_| "?".to_owned()),
+                        Loc::Mem(m) => {
+                            let part = |held: &Option<Held>| {
+                                held.as_ref().map_or("-".to_owned(), |h| vreg(h).unwrap_or_else(|_| "?".to_owned()))
+                            };
+                            format!("[base {} index {} disp {}]", part(&m.base), part(&m.index), m.addr.map_or(0, |a| a.disp) + m.offset)
+                        }
+                        other => format!("{other:?}").chars().take(24).collect(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            writeln!(out, "    ; {name}: {} <- {}", names(&what.dests), names(&what.sources)).unwrap()
+        }
         _ => return Err(format!("`{name}` ({:?}) with {} destinations and {} sources: {:?} <- {:?}", what.op, what.dests.len(), what.sources.len(), what.dests, what.sources)),
     }
     Ok(())
@@ -886,17 +977,33 @@ fn undef_first_partial_defs(text: &str) -> String {
         }
     }
     let only_in_part: BTreeSet<&str> = partial.difference(&whole).copied().collect();
-    let mut defined = BTreeSet::new();
-    let mut out = String::with_capacity(text.len());
-    for line in text.lines() {
+    // The written part of each register: one sub-register throughout, or
+    // `None` once it is written whole or through two. One written through a
+    // single sub-register never holds the rest, so no write keeps it.
+    let written = |line: &str| {
         let first = line.trim_start().split(" = ").next().unwrap_or("");
-        let token = first.split(':').next().unwrap_or("");
+        let token = first.split(':').next().unwrap_or("").to_owned();
         let marked = line.trim_start().contains(" = ")
             && token.starts_with('%')
             && token[1..].split('.').next().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()) && !n.is_empty());
-        if marked {
-            let value = token[1..].split('.').next().unwrap_or("").to_owned();
-            if token.contains(".sub_") && (!defined.contains(&value) || only_in_part.contains(value.as_str())) {
+        marked.then(|| {
+            let (value, part) = token[1..].split_once('.').unwrap_or((&token[1..], ""));
+            (value.to_owned(), part.to_owned())
+        })
+    };
+    let mut parts: std::collections::BTreeMap<String, Option<String>> = Default::default();
+    for (value, part) in text.lines().filter_map(written) {
+        let seen = parts.entry(value).or_insert_with(|| Some(part.clone()));
+        if part.is_empty() || seen.as_deref() != Some(part.as_str()) {
+            *seen = None;
+        }
+    }
+    let mut defined = BTreeSet::new();
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        if let Some((value, part)) = written(line) {
+            let one_part = parts.get(&value).is_some_and(Option::is_some);
+            if !part.is_empty() && (!defined.contains(&value) || only_in_part.contains(value.as_str()) || one_part) {
                 let indent = &line[..line.len() - line.trim_start().len()];
                 out.push_str(&format!("{indent}undef {}\n", line.trim_start()));
                 defined.insert(value);
@@ -964,10 +1071,26 @@ fn implicit_defs_for_unset_reads(text: &str) -> String {
     out
 }
 
+/// `pins` and the registers the entry's arguments arrive in, which its first
+/// instruction delivers: before the coalescer no pins are handed over, and
+/// those arguments were an anchor of three values the printer refused.
+fn with_arrivals(
+    body: &LirBody,
+    pins: &IndexMap<u32, RegId>,
+) -> IndexMap<u32, RegId> {
+    let mut all = pins.clone();
+    let arrive = body.blocks.first().and_then(|block| block.insns.first());
+    for (held, register) in arrive.map(|one| one.delivers.as_slice()).unwrap_or_default() {
+        all.entry(held.value).or_insert(*register);
+    }
+    all
+}
+
 pub fn mir(
     body: &LirBody,
     pins: &IndexMap<u32, RegId>,
 ) -> Result<String, String> {
+    let pins = &with_arrivals(body, pins);
     let at: Vec<i64> = body.blocks.iter().map(|b| b.at).collect();
     let odds = llrm_codegen::liveness::blockfrequency::MachineBranchProbabilityInfo::of(body);
     let mut symbols = BTreeSet::new();
@@ -1103,6 +1226,9 @@ pub fn mir(
                     | "rol"
                     | "ror"
                     | "bt"
+                    | "bts"
+                    | "btr"
+                    | "btc"
                     | "adc"
                     | "sbb"
                     | "imul"
@@ -1170,11 +1296,7 @@ pub fn mir(
                 register_only.insert(dest.value);
                 continue;
             }
-            if one.what.as_ref().and_then(|w| w.name.as_deref()).is_some_and(|name| {
-                condition(name).is_some()
-                    || name.strip_prefix("set").is_some_and(|rest| condition(&format!("j{rest}")).is_some())
-                    || name.strip_prefix("cmov").is_some_and(|rest| condition(&format!("j{rest}")).is_some())
-            }) {
+            if one.what.as_ref().and_then(|w| w.name.as_deref()).is_some_and(reads_flags) {
                 flags_are_read(&mut text);
             }
             instruction_in_quadwords(
@@ -1227,6 +1349,15 @@ pub fn mir(
     writeln!(out, "--- |").unwrap();
     for s in &symbols {
         writeln!(out, "  @seg{s} = global [65536 x i8] zeroinitializer").unwrap();
+    }
+    // The pin's llc reads a global it was not told of as an error.
+    let externals: BTreeSet<&str> = text
+        .match_indices("@ext")
+        .map(|(at, _)| text[at + 4..].split(|c: char| !c.is_ascii_digit()).next().unwrap_or(""))
+        .filter(|digits| !digits.is_empty())
+        .collect();
+    for index in externals {
+        writeln!(out, "  @ext{index} = external global [65536 x i8]").unwrap();
     }
     for callee in &callees {
         writeln!(out, "  declare void @callee{callee}()").unwrap();
@@ -1467,6 +1598,46 @@ mod tests {
         assert!(text.contains("LEA32r %stack.0, 1, $noreg, 0, $noreg"), "{text}");
     }
 
+    /// A load of an external symbol named `@ext0` that the header never
+    /// declared was an error in the pin's llc: `check.py` on a function that
+    /// reads one (QuickrBasic `prog_fill`) stopped there.
+    #[test]
+    fn test_an_external_symbol_a_function_reads_is_declared_in_the_header() {
+        use llrm_lir::{Addr, Mem, Space};
+        let place = Addr::new(Space::External, 0);
+        let load = insn("mov", Operation::Move, vec![held(1)], vec![Loc::Mem(Mem::new(Some(place), 4))]);
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![load, ret]))];
+        let body = LirBody::new("reads", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("@ext0 = external global"), "{text}");
+    }
+
+    /// `bts` (a bit set in a register, QuickrBasic's `B_GPUT`) was refused, so
+    /// a function with one never reached the pin.
+    #[test]
+    fn test_a_bit_set_prints_as_bts32rr() {
+        let set = insn("bts", Operation::Binary, vec![held(1)], vec![held(1), held(2)]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![set]))];
+        let body = LirBody::new("bits", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("= BTS32rr %"), "{text}");
+    }
+
+    /// A call argument pushed from a cell (`push [esi+24]`) was refused, so
+    /// `args` and `link_resolve` of QuickrBasic never reached the pin.
+    #[test]
+    fn test_a_push_of_a_cell_prints_as_push32rmm() {
+        use llrm_lir::{Addr, Mem, Space};
+        let place = Addr::new(Space::Frame, -8).in_slot(-8);
+        let push = insn("push", Operation::Push, vec![], vec![Loc::Mem(Mem::new(Some(place), 4))]);
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![push, ret]))];
+        let body = LirBody::new("pushed", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("PUSH32rmm %stack.0, 1, $noreg, 0, $noreg"), "{text}");
+    }
+
     /// `setge` (a flags read into a byte) and `cmp` against a cell were
     /// refused, so a function with either never reached the pin.
     #[test]
@@ -1480,6 +1651,27 @@ mod tests {
         let text = mir(&body, &IndexMap::default()).expect("prints");
         assert!(text.contains("CMP32rm %1, %fixed-stack.0"), "{text}");
         assert!(text.contains("%2 = SETCCr 13, implicit $eflags"), "{text}");
+    }
+
+    /// `test byte [cell], imm` (a flag bit of a table entry, QB `repl_relink`)
+    /// was refused, so `LLRM_MIR_PRINT=repl_relink` printed nothing, and so
+    /// was a call through or a load from an address outside the module
+    /// (`@ext`).
+    #[test]
+    fn test_a_test_of_a_cell_and_an_external_address_print() {
+        use llrm_lir::{Addr, Mem, Space};
+        let cell = Loc::Mem(Mem::new(Some(Addr::new(Space::External, 3)), 1));
+        let test = insn(
+            "test",
+            Operation::Compare,
+            vec![],
+            vec![cell.clone(), Loc::Imm(Imm { value: 4, width: 1, address: None })],
+        );
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![test, ret]))];
+        let body = LirBody::new("t", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("TEST8mi $noreg, 1, $noreg, @ext0 + 3, $noreg, 4, implicit-def $eflags"), "{text}");
     }
 
     /// `cmp [cell], reg` was refused ("`cmp` ... 2 sources"), so
@@ -1571,10 +1763,8 @@ mod tests {
     /// grep.c at m32.
     #[test]
     fn test_the_first_partial_write_of_a_register_is_undef() {
-        let text = super::undef_first_partial_defs(
-            "    %5.sub_8bit = MOV8ri 1\n    %5.sub_8bit = MOV8ri 2\n    %6 = COPY %5\n",
-        );
-        assert_eq!(text, "    undef %5.sub_8bit = MOV8ri 1\n    %5.sub_8bit = MOV8ri 2\n    %6 = COPY %5\n");
+        let text = super::undef_first_partial_defs("    %5.sub_8bit = MOV8ri 1\n    %5 = ADD32ri %5, 2\n");
+        assert_eq!(text, "    undef %5.sub_8bit = MOV8ri 1\n    %5 = ADD32ri %5, 2\n");
     }
 
     /// A byte written on three paths and read only as a byte (x_life's
@@ -1732,6 +1922,54 @@ mod tests {
         assert!(text.contains("%4 = COPY $rsi\n    %5 = COPY $rdi\n    %6 = COPY $rcx"), "{text}");
     }
 
+    /// `adc [cell], imm` (the high half of QB's 64-bit instruction counter,
+    /// `EXEC_COUNT`) was refused ("`adc` (Binary) with 1 destinations and 2
+    /// sources"), so `exec_loop` at m32 never reached `LLRM_MIR_PRINT`: the
+    /// pin's MIR of it could not be compared with ours.
+    #[test]
+    fn test_an_add_with_carry_to_a_cell_prints_as_adc32mi() {
+        use llrm_lir::Mem;
+        let cell = Mem { width: 4, ..Mem::new(None, 0) };
+        let adc = insn(
+            "adc",
+            Operation::Binary,
+            vec![Loc::Mem(cell.clone())],
+            vec![Loc::Mem(cell), Loc::Imm(Imm { value: 0, width: 4, address: None })],
+        );
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![adc, ret]))];
+        let body = LirBody::new("adc", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("ADC32mi") && text.contains("implicit-def dead $eflags, implicit $eflags"), "{text}");
+    }
+
+    /// `call [table + 4 * index]` (QB's opcode handler call) was refused
+    /// ("`call` (Call) with 0 destinations and 1 sources"), so `exec_loop` at
+    /// m32 printed nothing.
+    #[test]
+    fn test_a_call_through_a_cell_prints_as_call32m() {
+        use llrm_lir::{Addr, Mem, Space};
+        let table = Mem {
+            width: 4,
+            scale: 4,
+            index: Some(Held { value: 2, width: 4, offset: 0 }),
+            ..Mem::new(Some(Addr::new(Space::Segment, 1)), 0)
+        };
+        let what = Semantics {
+            name: Some("call".into()),
+            dests: vec![],
+            sources: vec![Loc::Mem(table)],
+            indirect: true,
+            ..Semantics::new(Operation::Call)
+        };
+        let call = Arc::new(Insn::new(0, None, Some(what), vec![], vec![2]));
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![call, ret]))];
+        let body = LirBody::new("callm", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("CALL32m $noreg, 4, %2, @seg0 + 1, $noreg, csr_32"), "{text}");
+    }
+
     /// `shld` (a double-register shift, the carry of a multi-word shift) was
     /// refused ("`shld` (Funnel) with 1 destinations and 3 sources"), so
     /// `___mulsf3` at m32 never reached the pin's greedy.
@@ -1861,6 +2099,43 @@ mod tests {
         assert!(text.contains("%1 = BSR32rr %1, %2, implicit-def dead $eflags"), "{text}");
         assert!(text.contains("BT32ri8 %2, 3, implicit-def $eflags"), "{text}");
         assert!(text.contains("%2 = ADC32ri %2, 3, implicit-def dead $eflags, implicit $eflags"), "{text}");
+    }
+
+    /// The carry an `add` hands to the `adc` after it was printed `dead`, so
+    /// the pin's verifier refused synth.c's `voice` ("using an undefined
+    /// physical register") and its greedy never allocated our input.
+    #[test]
+    fn test_an_add_keeps_the_carry_the_adc_after_it_reads() {
+        let imm = |value| Loc::Imm(Imm { value, width: 4, address: None });
+        let low = insn("add", Operation::Binary, vec![held(1)], vec![held(1), held(2)]);
+        let high = insn("adc", Operation::Binary, vec![held(3)], vec![held(3), imm(0)]);
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![low, high, ret]))];
+        let body = LirBody::new("c", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("%1 = ADD32rr %1, %2, implicit-def $eflags\n"), "{text}");
+    }
+
+    /// A byte value never written whole but read whole (`%110 = COPY %104`
+    /// before `and 255`) had only its first write `undef`; a later write on
+    /// another path then read the never-defined rest, and the pin's verifier
+    /// refused synth.c's `voice` ("defs don't dominate all uses").
+    #[test]
+    fn test_every_byte_write_of_a_register_never_written_whole_is_undef() {
+        let text = super::undef_first_partial_defs(
+            "    %5.sub_8bit = MOV8ri 1\n    %5.sub_8bit = MOV8ri 2\n    %6 = COPY %5\n",
+        );
+        assert_eq!(text, "    undef %5.sub_8bit = MOV8ri 1\n    undef %5.sub_8bit = MOV8ri 2\n    %6 = COPY %5\n");
+    }
+
+    /// A low-byte write after a high-byte one keeps the high byte: only a
+    /// register written through one sub-register throughout drops the rest.
+    #[test]
+    fn test_a_byte_write_after_another_sub_register_write_keeps_it() {
+        let text = super::undef_first_partial_defs(
+            "    %5.sub_8bit_hi = MOV8ri 1\n    %5.sub_8bit = MOV8ri 2\n    %6 = COPY %5\n",
+        );
+        assert_eq!(text, "    undef %5.sub_8bit_hi = MOV8ri 1\n    %5.sub_8bit = MOV8ri 2\n    %6 = COPY %5\n");
     }
 
     #[test]
@@ -2053,7 +2328,7 @@ mod tests {
     /// as the pin's own selection spells it.
     #[test]
     fn test_what_the_m64_sweep_had_the_pins_verifier_refuse_prints_as_the_pin_spells_it() {
-        use llrm_lir::{Addr, Mem, Space};
+        use llrm_lir::{Addr, Mem};
         let quad = |value| Loc::Held(Held { value, width: 8, offset: 0 });
         let word = |value| Loc::Held(Held { value, width: 2, offset: 0 });
         let dword = |value| Loc::Held(Held { value, width: 4, offset: 0 });

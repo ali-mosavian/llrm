@@ -83,7 +83,7 @@ pub fn prepare(
         cached_both(ir, request)?
     } else {
         let (selections, alternatives) = selections_with_alternatives(ir, request)?;
-        (Selections::new(selections), Selections::new(alternatives))
+        settled(Selections::new(selections), Selections::new(alternatives), request)
     };
     Ok(Prepared { selections, alternatives, sources, level: request.level })
 }
@@ -110,8 +110,8 @@ thread_local! {
     /// (selection, function, number) -> lines. The choice allocates every
     /// function at both levels; the one kept is not allocated a third time for
     /// its text.
-    static KEPT_LINES: std::cell::RefCell<std::collections::HashMap<(usize, String, usize), Vec<Line>>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
+    static KEPT_LINES: std::cell::RefCell<llrm_support::hash::HashMap<(usize, String, usize), Vec<Line>>> =
+        std::cell::RefCell::new(llrm_support::hash::HashMap::default());
     /// The request `effective` chose for the module most recently asked about.
     static CHOSEN: std::cell::RefCell<Option<(String, SelectionKey, Request)>> = const { std::cell::RefCell::new(None) };
     /// The request `effective` chose between the module's compile and its
@@ -216,7 +216,7 @@ fn effective_level(
                 Request { level: Level::Os, optsize_only: true, ..request.clone() },
             ];
             let sizes: Vec<Result<u32, String>> = candidates.iter().map(|one| module_bytes(ir, one)).collect();
-            if std::env::var_os("LLRM_DEBUG_BESTOF").is_some() {
+            if llrm_support::env_set("LLRM_DEBUG_BESTOF") {
                 eprintln!("best-of oz, os, os without minsize: {sizes:?}");
             }
             let mut best = 0;
@@ -268,7 +268,7 @@ pub fn effective(
     } else {
         let other = Request { refuse_loop_copies: true, ..base.clone() };
         let sizes = (module_priced(ir, &base), module_priced(ir, &other));
-        if std::env::var_os("LLRM_DEBUG_LOOP_COPIES").is_some() {
+        if llrm_support::env_set("LLRM_DEBUG_LOOP_COPIES") {
             eprintln!("loop copies {copies}: with {:?}, refused {:?}", sizes.0, sizes.1);
         }
         let chosen = match sizes {
@@ -313,7 +313,7 @@ fn lsr_choice(
     }
     let other = Request { lsr_alternate: true, ..request.clone() };
     let prices = (module_priced(ir, &request), module_priced(ir, &other));
-    if std::env::var_os("LLRM_DEBUG_LSR_KEY").is_some() {
+    if llrm_support::env_set("LLRM_DEBUG_LSR_KEY") {
         eprintln!("lsr key: {} loops differ, held {:?}, alternate {:?}", decisions.lsr_orders, prices.0, prices.1);
     }
     let chosen = match prices {
@@ -375,7 +375,7 @@ fn unroll_choice(
         // a variant whose mid-end leaves the module as it is gives the same
         // object: not selected again
         let price = crate::driver::with_unroll_base(fingerprint, || module_priced(ir, &other));
-        if std::env::var_os("LLRM_DEBUG_UNROLL").is_some() && price.is_err() {
+        if llrm_support::env_set("LLRM_DEBUG_UNROLL") && price.is_err() {
             eprintln!("unroll {variant:?}: {price:?}");
         }
         // the policy's refusal alone leaks where the SZ2 trial inlined growth
@@ -385,7 +385,7 @@ fn unroll_choice(
             variants.push(SpeedUnroll::NoInlineGrowthAll);
         }
         let Ok(price) = price else { continue };
-        if std::env::var_os("LLRM_DEBUG_UNROLL").is_some() {
+        if llrm_support::env_set("LLRM_DEBUG_UNROLL") {
             eprintln!("unroll {variant:?}: {price:?}, held {:?}", best.0);
         }
         // an unswitch that buys clocks is kept even where the module is
@@ -426,34 +426,48 @@ pub fn module_priced(
 ) -> Result<(u32, u64), String> {
     let (selected, alternatives) = cached_both(ir, request)?;
     let speed = !matches!(request.level, Level::Os | Level::Oz);
-    let (mut bytes, mut reached) = (0, std::collections::HashSet::new());
+    let (mut bytes, mut reached) = (0, llrm_support::hash::HashSet::default());
     let at = std::rc::Rc::as_ptr(&selected) as usize;
-    let names: Vec<&str> = selected.iter().map(|(name, ..)| name.as_str()).collect();
-    let mut own = vec![0u64; names.len()];
-    let mut calls: Vec<Vec<(usize, f64)>> = vec![Vec::new(); names.len()];
+    let mut forms = Vec::with_capacity(selected.len());
     for (number, (name, ..)) in selected.iter().enumerate() {
         let lines = lines_in(&selected, &alternatives, name, number, request)?;
         let ((one_bytes, one_clocks), called) = expand::price_emitted_calls(&lines, speed);
         bytes += one_bytes;
-        own[number] = one_clocks;
-        for (callee, times) in called {
-            if let Some(to) = names.iter().position(|one| format!("_{one}") == callee || *one == callee) {
-                calls[number].push((to, times));
-            }
-        }
+        forms.push((name.as_str(), one_clocks, called));
         reached.extend(crate::runtime_size::referenced(&lines));
         KEPT_LINES.with(|kept| kept.borrow_mut().insert((at, name.clone(), number), lines));
     }
-    // the runs of each function from the roots down, a back edge of a recursion
-    // ignored
-    let mut called = vec![false; names.len()];
+    let clocks = run_clocks(&forms.iter().map(|(name, own, calls)| (*name, *own, &calls[..])).collect::<Vec<_>>());
+    let image = crate::data::image_bytes(&crate::data::text_at(ir, request)?);
+    Ok((bytes + crate::runtime_size::reached(&reached) + image, clocks))
+}
+
+/// The module's clocks from each function's own: by name, its clocks for one
+/// entry and the functions it calls with how often. Each is run as often as the
+/// calls to it say, from the roots down, a back edge of a recursion ignored.
+fn run_clocks(functions: &[(&str, u64, &[(String, f64)])]) -> u64 {
+    let calls: Vec<Vec<(usize, f64)>> = functions
+        .iter()
+        .map(|(.., called)| {
+            called
+                .iter()
+                .filter_map(|(callee, times)| {
+                    functions
+                        .iter()
+                        .position(|(one, ..)| format!("_{one}") == *callee || one == callee)
+                        .map(|to| (to, *times))
+                })
+                .collect()
+        })
+        .collect();
+    let mut called = vec![false; functions.len()];
     for list in &calls {
         list.iter().for_each(|(to, _)| called[*to] = true);
     }
-    let mut runs = vec![0.0f64; names.len()];
-    let mut state = vec![0u8; names.len()];
+    let mut runs = vec![0.0f64; functions.len()];
+    let mut state = vec![0u8; functions.len()];
     let mut order = Vec::new();
-    for root in (0..names.len()).filter(|&one| !called[one]) {
+    for root in (0..functions.len()).filter(|&one| !called[one]) {
         runs[root] = 1.0;
         let mut stack = vec![(root, 0usize)];
         state[root] = 1;
@@ -474,7 +488,7 @@ pub fn module_priced(
             }
         }
     }
-    let mut position = vec![usize::MAX; names.len()];
+    let mut position = vec![usize::MAX; functions.len()];
     order.iter().rev().enumerate().for_each(|(at, function)| position[*function] = at);
     for &function in order.iter().rev() {
         for &(to, times) in &calls[function] {
@@ -483,9 +497,7 @@ pub fn module_priced(
             }
         }
     }
-    let clocks = own.iter().zip(&runs).map(|(own, runs)| *own as f64 * runs.max(1.0)).sum::<f64>().round() as u64;
-    let image = crate::data::image_bytes(&crate::data::text_at(ir, request)?);
-    Ok((bytes + crate::runtime_size::reached(&reached) + image, clocks))
+    functions.iter().zip(&runs).map(|((_, own, _), runs)| *own as f64 * runs.max(1.0)).sum::<f64>().round() as u64
 }
 
 /// The module's code bytes at `request.level`: its functions as emitted and the
@@ -495,7 +507,7 @@ fn module_bytes(
     request: &Request,
 ) -> Result<u32, String> {
     let (selected, alternatives) = cached_both(ir, request)?;
-    let (mut bytes, mut reached) = (0, std::collections::HashSet::new());
+    let (mut bytes, mut reached) = (0, llrm_support::hash::HashSet::default());
     let at = std::rc::Rc::as_ptr(&selected) as usize;
     for (number, (name, ..)) in selected.iter().enumerate() {
         let lines = lines_in(&selected, &alternatives, name, number, request)?;
@@ -534,6 +546,82 @@ fn cached_selections(
     cached_both(ir, request).map(|(selected, _)| selected)
 }
 
+thread_local! {
+    /// The selections and alternatives as the driver made them, and as
+    /// [`settled`] left them.
+    static SETTLED: std::cell::RefCell<Option<(Selections, Selections, Selections, Selections)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The main selections and the alternatives with the divide's speed routines
+/// settled first: a sized function with a multiply alternative and a long
+/// divide has the speed routines as an alternative of its own
+/// (`driver::DIVIDE`) and beside the multiply's (`driver::BOTH`). The module
+/// chooser ([`decomposed_functions`]) takes the divide's over the functions'
+/// plain forms; the functions it takes become the main form (`DIVIDE`), their
+/// multiply alternative the one with both (`BOTH`), and the chooser of the
+/// multiplies then runs as it always did. Priced one axis at a time, a function
+/// has the choice on each (bench/switch -Os kept `__s_modsi3` because the
+/// multiply's alternative held its one slot).
+fn settled(
+    main: Selections,
+    alternatives: Selections,
+    request: &Request,
+) -> (Selections, Selections) {
+    use crate::driver::{BOTH, DIVIDE, EXTRA};
+    if !alternatives.iter().any(|(name, ..)| name.contains(EXTRA)) {
+        return (main, alternatives);
+    }
+    let held = SETTLED.with(|held| {
+        held.borrow()
+            .as_ref()
+            .filter(|(one, other, ..)| std::rc::Rc::ptr_eq(one, &main) && std::rc::Rc::ptr_eq(other, &alternatives))
+            .map(|(.., one, other)| (one.clone(), other.clone()))
+    });
+    if let Some(done) = held {
+        return done;
+    }
+    let extra = |name: &str, kind: &str| {
+        name.split_once(EXTRA).filter(|(_, rest)| *rest == kind).map(|(base, _)| base.to_owned())
+    };
+    let renamed = |kind: &str| -> Vec<_> {
+        alternatives
+            .iter()
+            .filter_map(|(name, source, scheduled)| {
+                extra(name, kind).map(|base| (base, source.clone(), scheduled.clone()))
+            })
+            .collect()
+    };
+    let divides = Selections::new(renamed(DIVIDE));
+    let mut both = renamed(BOTH);
+    // the multiply's choice is its own: the combined form is not priced by the
+    // regret rule
+    for (_, source, scheduled) in &mut both {
+        for form in [source, scheduled].into_iter().filter_map(|form| form.as_mut().ok()) {
+            form.wide_alternative = false;
+        }
+    }
+    let taken = decomposed_functions(&main, &divides, request);
+    let main_after: Vec<_> = main
+        .iter()
+        .map(|entry| match divides.iter().find(|(name, ..)| *name == entry.0).filter(|_| taken.contains(&entry.0)) {
+            Some(speed) => speed.clone(),
+            None => entry.clone(),
+        })
+        .collect();
+    let alternatives_after: Vec<_> = alternatives
+        .iter()
+        .filter(|(name, ..)| !name.contains(EXTRA))
+        .map(|entry| match both.iter().find(|(name, ..)| *name == entry.0).filter(|_| taken.contains(&entry.0)) {
+            Some(combined) => combined.clone(),
+            None => entry.clone(),
+        })
+        .collect();
+    let (one, other) = (Selections::new(main_after), Selections::new(alternatives_after));
+    SETTLED.with(|held| *held.borrow_mut() = Some((main.clone(), alternatives.clone(), one.clone(), other.clone())));
+    (one, other)
+}
+
 /// [`cached_selections`] and the alternatives of the functions that call
 /// `__mulsi3`.
 fn cached_both(
@@ -560,8 +648,9 @@ fn cached_with_copies(
             .find(|(text, was, ..)| text == ir && *was == key)
             .map(|(_, _, one, other, copies, _)| (one.clone(), other.clone(), *copies))
     });
-    if let Some(one) = held {
-        return Ok(one);
+    if let Some((one, other, copies)) = held {
+        let (one, other) = settled(one, other, request);
+        return Ok((one, other, copies));
     }
     SELECTION_RUNS.with(|runs| runs.set(runs.get() + 1));
     // the twin of a compile held (`Request::lsr_alternate`) keeps what that
@@ -604,6 +693,7 @@ fn cached_with_copies(
         held.insert(0, (ir.to_owned(), key, one.clone(), other.clone(), copies, digests));
         held.truncate(6);
     });
+    let (one, other) = settled(one, other, request);
     Ok((one, other, copies))
 }
 
@@ -730,7 +820,6 @@ fn eliminate_dead(function: &mut MFunction) {
                     && inst.operands.iter().all(|o| match o {
                         Operand::Def(Reg::Virt(v)) => !read.contains(v),
                         Operand::Def(Reg::Phys(p)) => judged(*p) && !live[slot(*p)],
-                        Operand::Def(_) => false,
                         _ => true,
                     })
                     && !(inst.sets_flags() && live[slot(FLAGS)])
@@ -927,7 +1016,7 @@ fn price_now(
 const PRICES_KEPT: usize = 4096;
 
 thread_local! {
-    static PRICES: std::cell::RefCell<std::collections::HashMap<(u64, u64), Option<(u32, u64)>>> =
+    static PRICES: std::cell::RefCell<llrm_support::hash::HashMap<(u64, u64), Option<(u32, u64)>>> =
         std::cell::RefCell::new(Default::default());
     /// Pricings asked for, and run, since the last [`take_pricings`].
     static PRICINGS: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
@@ -944,7 +1033,7 @@ fn price_key(
     one: &Allocated,
     level: Level,
 ) -> (u64, u64) {
-    use std::hash::{Hash, Hasher};
+    use std::hash::Hash;
     let (function, assignment, slots, reads, frequencies) = one;
     let mut both = Both::new();
     let _ = std::fmt::Write::write_fmt(&mut both, format_args!("{level:?}|"));
@@ -1043,7 +1132,7 @@ mod tests {
         let base: Vec<u8> = (0..70u8).map(|at| at.wrapping_mul(37)).collect();
         let (first, second) = (wyhash(&base, 1), wyhash(&base, 2));
         assert_ne!(first, second, "the seeds");
-        let mut seen = std::collections::HashSet::from([first]);
+        let mut seen = llrm_support::hash::HashSet::from_iter([first]);
         for at in 0..base.len() {
             for bit in 0..8 {
                 let mut flipped = base.clone();
@@ -1183,11 +1272,19 @@ mod tests {
     /// module price cannot see the call's clocks and the bytes either way.
     #[test]
     fn at_o1_a_call_is_priced_against_its_own_function_not_the_module() {
-        let routines = std::collections::HashSet::from(["__ashlsi3".to_owned()]);
-        let hot_loop = (4000, 40_000_000, std::collections::HashSet::new());
-        let step = ("step".to_owned(), (30, 700, routines), Some((44, 120, std::collections::HashSet::new())));
+        let routines = llrm_support::hash::HashSet::from_iter(["__ashlsi3".to_owned()]);
+        let priced = |name: &str, bytes, clocks, reached| Priced {
+            name: name.to_owned(),
+            bytes,
+            clocks,
+            reached,
+            calls: Vec::new(),
+        };
+        let hot_loop = priced("main", 4000, 40_000_000, Default::default());
+        let step =
+            ("step".to_owned(), priced("step", 30, 700, routines), Some(priced("step", 44, 120, Default::default())));
         let variants: Variants = (vec![hot_loop], vec![step]);
-        let (calls, inline) = (std::collections::HashSet::new(), std::collections::HashSet::from([0]));
+        let (calls, inline) = (llrm_support::hash::HashSet::default(), llrm_support::hash::HashSet::from_iter([0]));
         let module = |form| module_price(&variants, form);
         assert!(prefers(Level::O1, module(&calls), module(&inline)));
         assert!(prefers(Level::O1, own_price(&variants, &calls, 0), own_price(&variants, &inline, 0)));
@@ -1498,7 +1595,7 @@ fn reads_its_cell(inst: &Inst) -> bool {
 }
 
 thread_local! {
-    /// Whether `allocate_once` joins the guard and latch of the loops that
+    /// Whether `allocate_once_with` joins the guard and latch of the loops that
     /// repeat ([`repeating_loops`]).
     static HOT_LOOP_FOLD: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
     /// Whether the last allocations folded a repeating loop's guard and latch.
@@ -1571,17 +1668,8 @@ pub fn take_forms_built() -> usize {
     FORMS_BUILT.with(|one| one.replace(0))
 }
 
-/// One allocation, and whether `strict` held a byte back from `a`.
-fn allocate_once(
-    function: MFunction,
-    name: &str,
-    strict: bool,
-    level: Level,
-) -> Result<(Allocated, bool), String> {
-    allocate_once_with(function, name, strict, level, false).map(|(best, held, _)| (best, held))
-}
-
-/// [`allocate_once`], and with `want_apart` also the function finished without
+/// One allocation, and whether `strict` held a byte back from `a`; with
+/// `want_apart` also the function finished without
 /// the hot loops' tail merge where that merge changed it: one allocation
 /// serves both finishes, as the fold decision needs them
 /// (`repeating_loop_fold_wins`).
@@ -1592,7 +1680,7 @@ fn allocate_once_with(
     level: Level,
     want_apart: bool,
 ) -> Result<(Allocated, bool, Option<Allocated>), String> {
-    if std::env::var_os("LLRM_NO_Z80_MEMO").is_some() {
+    if llrm_support::env_set("LLRM_NO_Z80_MEMO") {
         return allocate_once_computed(function, name, strict, level, want_apart);
     }
     let key = allocation_key(&function, name, strict, level, want_apart);
@@ -1650,8 +1738,8 @@ thread_local! {
     /// kept return blocks, the joined and unjoined copies) mostly feed the
     /// allocator the same function again: loop_fusion
     /// -O2 ran it 84 times on 64 distinct inputs, idioms -O2 992 times on 312.
-    static ALLOCATED: std::cell::RefCell<std::collections::HashMap<(u64, u64), AllocatedBefore>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
+    static ALLOCATED: std::cell::RefCell<llrm_support::hash::HashMap<(u64, u64), AllocatedBefore>> =
+        std::cell::RefCell::new(llrm_support::hash::HashMap::default());
 }
 
 /// Everything [`allocate_once_computed`] reads: the function as it is, the
@@ -1666,7 +1754,7 @@ fn allocation_key(
     want_apart: bool,
 ) -> (u64, u64) {
     use std::fmt::Write;
-    use std::hash::Hasher;
+
     // The scalars as text, the function as its fields: `Debug` of a function is
     // the cost of the key (`int64_divmod_edges`: a fifth of the compile),
     // and most of it is the selector's `form` of each instruction.
@@ -1813,7 +1901,7 @@ thread_local! {
     /// The hash of the `Debug` text of each selector form seen, by the address
     /// of its `Arc`; the `Arc` is held, so the address names the form for as
     /// long as the entry stays.
-    static FORM_HASHES: std::cell::RefCell<std::collections::HashMap<usize, (std::sync::Arc<llrm_lir::Semantics>, u64)>> =
+    static FORM_HASHES: std::cell::RefCell<llrm_support::hash::HashMap<usize, (std::sync::Arc<llrm_lir::Semantics>, u64)>> =
         std::cell::RefCell::new(Default::default());
 }
 
@@ -1873,6 +1961,7 @@ fn hash_function(
         places,
         variables,
         odds,
+        address_symbols: _,
     } = function;
     (name, classes.len(), fixed, locals, optimize_for_size, optnone, returns_twice, places).hash(into);
     for class in classes {
@@ -2049,11 +2138,11 @@ fn settle(
     // `BranchFolder::OptimizeFunction` with `TailMergeBlocks`, its
     // `MBBFreqInfo` kept as blocks split and merge.
     let bytes_first = matches!(level, Level::Os | Level::Oz);
-    if bytes_first {
-        llrm_spike_mf::branch_fold_hoisting_across_loops::<Z80Registers>(&mut function, &assignment);
+    let mut moved = expand::frequencies();
+    let changed = if bytes_first {
+        llrm_spike_mf::branch_fold_hoisting_across_loops::<Z80Registers>(&mut function, &assignment, &mut moved)
     } else {
         let hot = if HOT_LOOP_FOLD.with(|one| one.get()) { repeating_loops(&function) } else { Default::default() };
-        let mut moved = expand::frequencies();
         let changed = llrm_spike_mf::branch_fold_hoisting_across_hot_loops::<Z80Registers>(
             &mut function,
             &assignment,
@@ -2062,8 +2151,11 @@ fn settle(
         );
         if changed && !hot.is_empty() {
             LOOPS_FOLDED.with(|one| one.set(true));
-            frequencies = Some(moved);
         }
+        changed
+    };
+    if changed {
+        frequencies = Some(moved);
     }
     // `MachineBlockPlacement` after the last branch fold, as the pin orders
     // them. DEVIATE Z80-PLACE-OS (owner w8, exit 2026-11-28): not at -Os/-Oz,
@@ -2124,7 +2216,7 @@ fn settle(
         let mut candidate = if nest { nested.clone() } else { function.clone() };
         let report = stack_slot_report_by(&mut candidate, &assignment, peek, by_conflicts);
         if peek && !by_conflicts && !nest {
-            if std::env::var_os("LLRM_Z80_STACK_WHY").is_some() {
+            if llrm_support::env_set("LLRM_Z80_STACK_WHY") {
                 for (slot, (stores, loads)) in &report.accesses {
                     let verdict = match report.refused.iter().find(|(one, _)| one == slot) {
                         Some((_, why)) => format!("refused {why:?}"),
@@ -2148,7 +2240,7 @@ fn settle(
         }
         let stacked = (candidate, assignment.clone(), slots, reads.clone(), frequencies.clone());
         let now = priced_in_loops(&stacked, level);
-        if std::env::var_os("LLRM_Z80_STACK_PRICE").is_some() {
+        if llrm_support::env_set("LLRM_Z80_STACK_PRICE") {
             eprintln!(
                 "stack-price {name} {level:?} peek {peek} conflicts {by_conflicts} nest {nest} best {best_price:?} stacked {now:?}"
             );
@@ -3985,7 +4077,7 @@ fn lines_in(
 thread_local! {
     /// The functions of the module whose alternatives are `__mulsi3`'s
     /// (by the address of that list) that keep the shifts and adds.
-    static DECOMPOSED: std::cell::RefCell<Option<(usize, std::rc::Rc<std::collections::HashSet<String>>)>> =
+    static DECOMPOSED: std::cell::RefCell<Option<(usize, std::rc::Rc<llrm_support::hash::HashSet<String>>)>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -4022,7 +4114,14 @@ fn decomposes(
 /// The priced forms of the module's functions: those with one form, and
 /// those that call `__mulsi3` with the form built with shifts and adds too
 /// (bytes, runtime routines reached).
-type Priced = (u32, u64, std::collections::HashSet<String>);
+struct Priced {
+    name: String,
+    bytes: u32,
+    /// For one entry of the function.
+    clocks: u64,
+    reached: llrm_support::hash::HashSet<String>,
+    calls: Vec<(String, f64)>,
+}
 type Variants = (Vec<Priced>, Vec<(String, Priced, Option<Priced>)>);
 
 fn variants(
@@ -4033,14 +4132,14 @@ fn variants(
     let speed = !matches!(request.level, Level::Os | Level::Oz);
     // the printed form of every function, and for those with an alternative
     // the form with the shifts
-    let priced = |lines: Vec<Line>| {
-        let (bytes, clocks) = expand::price_emitted(&lines, speed);
-        (bytes, clocks, crate::runtime_size::referenced(&lines))
+    let priced = |name: &str, lines: Vec<Line>| {
+        let ((bytes, clocks), calls) = expand::price_emitted_calls(&lines, speed);
+        Priced { name: name.to_owned(), bytes, clocks, reached: crate::runtime_size::referenced(&lines), calls }
     };
     let mut fixed: Vec<Priced> = Vec::new();
     let mut either: Vec<(String, Priced, Option<Priced>)> = Vec::new();
     for (one, ..) in selected.iter() {
-        let call = lines_of(selected, one, 0, request).ok().map(priced);
+        let call = lines_of(selected, one, 0, request).ok().map(|lines| priced(one, lines));
         let Some(call) = call else { continue };
         if !alternatives.iter().any(|(other, ..)| other == one) {
             fixed.push(call);
@@ -4050,35 +4149,35 @@ fn variants(
             let (a, b) = (machine_function_with(selected, one, true), machine_function_with(alternatives, one, true));
             !matches!((a, b), (Ok(a), Ok(b)) if format!("{a:?}") == format!("{b:?}"))
         };
-        let decomposed = if differs { lines_of(alternatives, one, 0, request).ok().map(priced) } else { None };
+        let decomposed =
+            if differs { lines_of(alternatives, one, 0, request).ok().map(|lines| priced(one, lines)) } else { None };
         either.push((one.clone(), call, decomposed));
     }
     (fixed, either)
 }
 
 /// The module's bytes with the functions of `decomposes` built with shifts
-/// and adds: theirs and the runtime routines reached, each linked once.
+/// and adds, theirs and the runtime routines reached, each linked once; and its
+/// clocks, each function as often as it is called ([`run_clocks`]).
 fn module_price(
     (fixed, either): &Variants,
-    decomposes: &std::collections::HashSet<usize>,
+    decomposes: &llrm_support::hash::HashSet<usize>,
 ) -> (u32, u64) {
-    use std::collections::HashSet;
-    let mut reached: HashSet<String> = HashSet::new();
-    let (mut bytes, mut clocks) = (0, 0);
-    for (one_bytes, one_clocks, refs) in fixed {
-        bytes += one_bytes;
-        clocks += one_clocks;
-        reached.extend(refs.iter().cloned());
-    }
-    for (at, (_, call, decomposed)) in either.iter().enumerate() {
-        let (one_bytes, one_clocks, refs) = match decomposed {
-            Some(decomposed) if decomposes.contains(&at) => decomposed,
-            _ => call,
-        };
-        bytes += one_bytes;
-        clocks += one_clocks;
-        reached.extend(refs.iter().cloned());
-    }
+    use llrm_support::hash::HashSet;
+    let chosen = either
+        .iter()
+        .enumerate()
+        .map(
+            |(at, (_, call, decomposed))| match decomposed {
+                Some(decomposed) if decomposes.contains(&at) => decomposed,
+                _ => call,
+            },
+        );
+    let forms: Vec<&Priced> = fixed.iter().chain(chosen).collect();
+    let reached: HashSet<String> = forms.iter().flat_map(|one| one.reached.iter().cloned()).collect();
+    let bytes: u32 = forms.iter().map(|one| one.bytes).sum();
+    let clocks =
+        run_clocks(&forms.iter().map(|one| (one.name.as_str(), one.clocks, &one.calls[..])).collect::<Vec<_>>());
     (bytes + crate::runtime_size::reached(&reached), clocks)
 }
 
@@ -4091,7 +4190,7 @@ pub fn module_prices(
     let (selected, alternatives) = cached_both(ir, request)?;
     let variants = variants(&selected, &alternatives, request);
     let every = (0..variants.1.len()).filter(|at| variants.1[*at].2.is_some()).collect();
-    Ok((module_price(&variants, &std::collections::HashSet::new()).0, module_price(&variants, &every).0))
+    Ok((module_price(&variants, &llrm_support::hash::HashSet::default()).0, module_price(&variants, &every).0))
 }
 
 /// The price of function `at` alone in the form `decomposes` gives it: its
@@ -4102,29 +4201,29 @@ pub fn module_prices(
 /// function the loop calls would not register.
 fn own_price(
     (fixed, either): &Variants,
-    decomposes: &std::collections::HashSet<usize>,
+    decomposes: &llrm_support::hash::HashSet<usize>,
     at: usize,
 ) -> (u32, u64) {
-    use std::collections::HashSet;
+    use llrm_support::hash::HashSet;
     let others: HashSet<String> = fixed
         .iter()
-        .flat_map(|(.., refs)| refs.iter())
+        .flat_map(|one| one.reached.iter())
         .chain(either.iter().enumerate().filter(|(one, _)| *one != at).flat_map(|(one, (_, call, decomposed))| {
             match decomposed {
-                Some(decomposed) if decomposes.contains(&one) => decomposed.2.iter(),
-                _ => call.2.iter(),
+                Some(decomposed) if decomposes.contains(&one) => decomposed.reached.iter(),
+                _ => call.reached.iter(),
             }
         }))
         .cloned()
         .collect();
     let (_, call, decomposed) = &either[at];
-    let (bytes, clocks, refs) = match decomposed {
+    let one = match decomposed {
         Some(decomposed) if decomposes.contains(&at) => decomposed,
         _ => call,
     };
     let mut with = others.clone();
-    with.extend(refs.iter().cloned());
-    (bytes + crate::runtime_size::reached(&with) - crate::runtime_size::reached(&others), *clocks)
+    with.extend(one.reached.iter().cloned());
+    (one.bytes + crate::runtime_size::reached(&with) - crate::runtime_size::reached(&others), one.clocks)
 }
 
 /// The functions of the module that call `__mulsi3`, built with the shifts
@@ -4134,8 +4233,8 @@ fn decomposed_functions(
     selected: &Selections,
     alternatives: &Selections,
     request: &Request,
-) -> std::collections::HashSet<String> {
-    use std::collections::HashSet;
+) -> llrm_support::hash::HashSet<String> {
+    use llrm_support::hash::HashSet;
     let variants = variants(selected, alternatives, request);
     let either = &variants.1;
     let level = request.level;
@@ -4229,9 +4328,9 @@ fn decomposed_functions(
     // inline form, at the others the all-calls form
     let module_level = if all_sized { Level::Os } else { level };
     let (first, second) = if all_sized || regretful {
-        (descend(every), descend(HashSet::new()))
+        (descend(every), descend(HashSet::default()))
     } else {
-        (descend(HashSet::new()), descend(every))
+        (descend(HashSet::default()), descend(every))
     };
     let every_lone = with_alternative().all(|at| lone[at]);
     let second_wins = if regretful {
@@ -4347,8 +4446,8 @@ thread_local! {
     /// The finished lines of functions, by what the mid-end made of them and
     /// the request (`lines_of`), with the block frequencies their prices weigh
     /// by.
-    static LINES_MEMO: std::cell::RefCell<std::collections::HashMap<(u64, u64), (Result<Vec<Line>, String>, llrm_support::hash::HashMap<u32, f64>)>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
+    static LINES_MEMO: std::cell::RefCell<llrm_support::hash::HashMap<(u64, u64), (Result<Vec<Line>, String>, llrm_support::hash::HashMap<u32, f64>)>> =
+        std::cell::RefCell::new(llrm_support::hash::HashMap::default());
     /// The functions whose lines were made, not found.
     static LINES_MADE: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -4370,21 +4469,53 @@ fn lines_made(
         one == name && [source, scheduled].into_iter().any(|form| form.as_ref().is_ok_and(|s| s.generic.is_some()))
     });
     if !has_generic {
-        return carry;
+        return carry.map(Form::lines_in_force);
     }
     crate::dagisel::pipeline::GENERIC_FORM.with(|one| one.set(true));
     let generic = lines_of_form(selected, name, number, request);
     crate::dagisel::pipeline::GENERIC_FORM.with(|one| one.set(false));
+    let speed = !matches!(request.level, Level::Os | Level::Oz);
     match (carry, generic) {
         (Ok(carry), Ok(generic)) => {
-            let price = |lines: &[Line]| expand::price_emitted(lines, !matches!(request.level, Level::Os | Level::Oz));
-            let (with, without) = (price(&carry), price(&generic));
+            let (with, without) = (carry.price(speed), generic.price(speed));
             // the generic add only where it is no worse on either axis
             let take = without != with && without.0 <= with.0 && without.1 <= with.1;
-            Ok(if take { generic } else { carry })
+            Ok(if take { generic } else { carry }.lines_in_force())
         }
-        (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one),
+        (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one.lines_in_force()),
         (Err(why), Err(_)) => Err(why),
+    }
+}
+
+/// A function's lines with the block frequencies of the allocation that made
+/// them. Tail merging numbers the blocks it splits per allocation, so a map
+/// weighs only its own lines.
+#[derive(Clone)]
+struct Form {
+    lines: Vec<Line>,
+    frequencies: llrm_support::hash::HashMap<u32, f64>,
+}
+
+impl Form {
+    /// The lines of the allocation just made, whose frequencies are in force.
+    fn made(lines: Vec<Line>) -> Self {
+        Form { lines, frequencies: expand::frequencies() }
+    }
+
+    fn price(
+        &self,
+        speed: bool,
+    ) -> (u32, u64) {
+        let held = expand::replace_frequencies(self.frequencies.clone());
+        let price = expand::price_emitted(&self.lines, speed);
+        expand::replace_frequencies(held);
+        price
+    }
+
+    /// The lines, kept: their frequencies are what the later prices weigh by.
+    fn lines_in_force(self) -> Vec<Line> {
+        expand::replace_frequencies(self.frequencies);
+        self.lines
     }
 }
 
@@ -4393,11 +4524,11 @@ fn lines_of_form(
     name: &str,
     number: usize,
     request: &Request,
-) -> Result<Vec<Line>, String> {
-    let compile = |duplicate: bool| -> Result<Vec<Line>, String> {
+) -> Result<Form, String> {
+    let compile = |duplicate: bool| -> Result<Form, String> {
         FORMS_BUILT.with(|one| one.set(one.get() + 1));
         let (function, assignment, slots, reads, _) = allocated_with(selected, name, request, duplicate)?;
-        finish(&function, &assignment, number, &slots, reads)
+        finish(&function, &assignment, number, &slots, reads).map(Form::made)
     };
     // Copying a return block into its predecessors saves a `jp` and often a
     // move, or costs a copy of the block: the smaller result, then the faster,
@@ -4416,7 +4547,7 @@ fn lines_of_form(
         };
         let kept = if copied.is_ok() && alike() { copied.clone() } else { compile(false) };
         match (copied, kept) {
-            (Ok(one), Ok(two)) => Ok(if expand::price(&one) <= expand::price(&two) { one } else { two }),
+            (Ok(one), Ok(two)) => Ok(if expand::price(&one.lines) <= expand::price(&two.lines) { one } else { two }),
             (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one),
             (Err(why), Err(_)) => Err(why),
         }
@@ -4429,16 +4560,16 @@ fn lines_of_form(
     crate::dagisel::pipeline::ILP.with(|one| one.set(false));
     match (source, ilp) {
         (Ok(source), Ok(ilp)) => {
-            let price = |lines: &[Line]| expand::price_emitted(lines, !matches!(request.level, Level::Os | Level::Oz));
-            Ok(if cheaper(request.level, price(&ilp), price(&source)) { ilp } else { source })
+            let speed = !matches!(request.level, Level::Os | Level::Oz);
+            Ok(if cheaper(request.level, ilp.price(speed), source.price(speed)) { ilp } else { source })
         }
         (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one),
         (Err(why), Err(_)) => Err(why),
     }
-    .map(|lines| {
+    .map(|form| {
         let speed = !matches!(request.level, Level::Os | Level::Oz);
-        let lines = if request.sp_frame { crate::sp_frame::without_ix(lines, speed) } else { lines };
-        expand::relax(lines, speed)
+        let lines = if request.sp_frame { crate::sp_frame::without_ix(form.lines, speed) } else { form.lines };
+        Form { lines: expand::relax(lines, speed), ..form }
     })
 }
 
@@ -4841,7 +4972,7 @@ pub fn tail_duplicate_returns(function: &mut MFunction) {
             // (`duplicateInstruction`'s `LocalVRMap`): one register
             // defined in every predecessor is a single live range,
             // placed in one register for all paths.
-            let mut fresh: std::collections::HashMap<u32, Reg> = std::collections::HashMap::new();
+            let mut fresh: llrm_support::hash::HashMap<u32, Reg> = llrm_support::hash::HashMap::default();
             let mut moves = Vec::new();
             for phi in &mut function.blocks[j].phis {
                 if let Some(at) = phi.incoming.iter().position(|(pred, _)| *pred == p) {
@@ -4921,7 +5052,7 @@ pub fn tail_duplicate_returns(function: &mut MFunction) {
 /// of the tail; a physical register is its own.
 fn renamed_def(
     classes: &mut Vec<crate::mfunc::Class>,
-    fresh: &mut std::collections::HashMap<u32, Reg>,
+    fresh: &mut llrm_support::hash::HashMap<u32, Reg>,
     reg: Reg,
 ) -> Reg {
     let Reg::Virt(old) = reg else { return reg };

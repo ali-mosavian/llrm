@@ -917,7 +917,7 @@ fn divide_live_limit(
     }
 }
 
-/// DEVIATE DIV-LIVE: for each block with a divide by a constant of a type
+/// DEVIATE DIV-LIVE-M16: for each block with a divide by a constant of a type
 /// narrower than a word, the most values live across one (a value of more
 /// than a word counts its words, the target's own). O(function) once, and only
 /// when the function has such a divide.
@@ -1110,7 +1110,6 @@ fn selected_in(
     };
     tli.set_small_divide(cpu.bytes_strict() && (cpu.size || arch.small_divide_at_o1()));
     tli.set_size_only(cpu.size);
-    tli.set_fast_divide_in_loops(arch.fast_divide_in_loops_at_size());
     // The soft-float routines are spelled as the C compiler spelled their
     // definitions.
     for (name, number, symbol) in libcalls {
@@ -1171,10 +1170,15 @@ fn selected_in(
         // Isolated divides are smaller kept than in gcc or clang. Decision:
         // keep the divide at
         // -Os, the pin's `int_div_cheap(min_size)` is not taken. Owner x86-m32;
-        // open, exit 2026-11-20 (kept by measurement 2026-11-06). m16 -Os was
+        // open, exit 2026-12-20 (kept by measurement 2026-11-06; again
+        // 2026-11-25, pin rule, m64 -Os 126 modules: +803 B, qbbars +5 cells,
+        // +484 B; m32 +3 cells, +357 B; clocks tie). m16 -Os was
         // +763 B over 309 programs (2026-10-27). Cost: an idiv is ~40 clocks
         // on a 486 where the multiply is ~13.
         .with_int_div_cheap(cpu.size || cpu.min_size || cpu.bytes_strict() && arch.small_divide_at_o1())
+        // EXACT-DIV-OS: not at m16, where a 32-bit multiply costs prefixes and
+        // is unmeasured; open, owner x86-m32-b.
+        .with_exact_div_inverse(bitness != 16)
         .with_sdiv_pow2_stays(
             cpu.min_size
                 || llrm_mir::memory::has(&function.attrs, "minsize")
@@ -1198,7 +1202,7 @@ fn selected_in(
                 }),
         )
         .with_min_jump_table_density(machine.tti().and_then(|tti| tti.min_jump_table_density()))
-        .with_jump_table_size_growth_ratio(machine.tti().and_then(|tti| tti.jump_table_size_growth_ratio()))
+        .with_jump_table_by_bytes(machine.tti().is_some_and(|tti| tti.jump_table_by_bytes()))
         .with_opt_size(cpu.size || cpu.min_size)
         .with_bytes_strict(cpu.bytes_strict())
         .with_min_size(cpu.min_size)
@@ -1421,23 +1425,6 @@ fn selected_in(
         .map(|r| regs.root(*r))
         .filter(|r| !kept.contains(r) && !frame_registers.contains(r))
         .collect();
-    let x87_prices = (!arch.scalar_sse())
-        .then(|| {
-            let cost = |name: &str| cpu.cost(name).ok();
-            Some(llrm_codegen::backend::selectiondag::emit_api::X87Prices {
-                load: cost("x87_load")?,
-                add: cost("x87_add")?,
-                add_m: cost("x87_add_m")?,
-                mul: cost("x87_mul")?,
-                mul_m: cost("x87_mul_m")?,
-                div: cost("x87_div")?,
-                div_m: cost("x87_div_m")?,
-                milliclocks_per_byte: cpu.speed_milliclocks_per_byte_on(&*machine),
-                memory_bytes: if matches!(address_mode, AddrMode::Real16) { 4 } else { 6 },
-                bytes_strict: cpu.bytes_strict(),
-            })
-        })
-        .flatten();
     let indirect: HashMap<i64, Vec<i64>> = info
         .indirect_targets
         .iter()
@@ -1445,7 +1432,6 @@ fn selected_in(
         .collect();
     let ctx = EmitContext {
         indirect: &indirect,
-        x87_prices,
         tables: &tables_of_function,
         caller_saved: &caller_saved,
         conventions: &CallConventions { module, arch, contracts, general: &cpu.general },
@@ -1508,8 +1494,7 @@ fn selected_in(
     // DEVIATE SELB: a select of two constants is a branch where the block runs
     // often enough to pay its bytes.
     let select_branch = if cpu.speed_rate && !cpu.size { cpu.branch_constant_selects } else { 0 };
-    let fast_divide = tli.small_divide() && tli.fast_divide_in_loops();
-    // DEVIATE MUL-HOT: see `X86Lowering::hot_chains`.
+    // MUL-HOT (no target sets it): see `X86Lowering::hot_chains`.
     let hot_mul = cpu.size && !cpu.min_size && machine.tti().is_some_and(|tti| tti.mul_chains_hot_at_size());
     // How often the function runs per run of the program, from its direct
     // callers: a block of a function called from a loop runs more than once
@@ -1519,11 +1504,7 @@ fn selected_in(
     } else {
         1.0
     };
-    let frequencies = (((mul_rate > 0 || price_pin) && !mul_by_clocks)
-        || divide_bytes
-        || select_branch > 0
-        || fast_divide
-        || hot_mul)
+    let frequencies = (((mul_rate > 0 || price_pin) && !mul_by_clocks) || divide_bytes || select_branch > 0 || hot_mul)
         .then(|| {
             let bpi = info
                 .bpi
@@ -1552,6 +1533,8 @@ fn selected_in(
         llrm_mir::dense::IdMap::new()
     };
     let mut selected_blocks = llrm_support::hash::HashSet::default();
+    // One answer a function: each ask builds a cost model.
+    let status_word_tests = !m16 && !m64 && cpu.tests_status_word();
     for (block, parent, mut built) in work {
         if cpu.optimized && !fast_ids.contains(&block.0) && block == parent {
             // `SelectAllBasicBlocks`: a phi knows what its incoming values do
@@ -1614,6 +1597,7 @@ fn selected_in(
                         || bytes_beat_clocks
                         || (cpu.size && machine.tti().is_some_and(|tti| tti.imul_at_size())),
                     imul_if_smaller: cpu.size && !cpu.min_size && machine.tti().is_some_and(|tti| tti.imul_at_size()),
+                    for_size: cpu.size || cpu.min_size,
                     hot_chains: hot_mul
                         && frequencies
                             .as_ref()
@@ -1628,7 +1612,16 @@ fn selected_in(
                     i16_mul_chains: !super::x86_lowering::promotes_i16(&tli),
                     sext_load: true,
                     zext_free: m64,
-                    status_word_tests: !m16 && !m64 && cpu.tests_status_word(),
+                    locked_stack_op: super::x86_lowering::LockedStackOp {
+                        opcode: tables.opcode_named("LOCK_OR32mi8").expect("the x86 table names LOCK_OR32mi8"),
+                        stack_pointer: if m64 {
+                            llrm_lir::registers::RegId::RSP
+                        } else {
+                            llrm_lir::registers::RegId::ESP
+                        },
+                        red_zone: arch.frame_red_zone() >= 128,
+                    },
+                    status_word_tests,
                     branch_constant_selects: select_branch > 0
                         && frequencies.as_ref().is_some_and(|frequencies| {
                             frequencies.relative_to_entry(parent) >= f64::from(select_branch)

@@ -179,12 +179,20 @@ pub struct Insn {
     pub spill_reload: bool,
     pub spill_store: bool,
     pub frame_adjust: bool,
+    /// A `push` that only moves the stack pointer (a call's alignment pad): the
+    /// register it names is no read, as an `undef` use is none to the pin's
+    /// MachineVerifier.
+    pub pad: bool,
     pub rematerialized: bool,
     /// Its memory access must happen exactly as written.
     pub volatile: bool,
     /// A load of memory that never changes (a constant global:
     /// `isDereferenceableInvariantLoad`).
     pub invariant: bool,
+    /// The target's `mayLoad` flag ([`Insn::may_load`] is the question).
+    pub declared_load: bool,
+    /// The target's `mayStore` flag ([`Insn::may_store`] is the question).
+    pub declared_store: bool,
     /// What its load or store reaches (`MachineMemOperand`), where the target
     /// knows; none: it may reach anything (`Insn::may_alias`).
     pub memory: Option<crate::model::memref::MemRef>,
@@ -577,9 +585,12 @@ impl Insn {
             spill_reload,
             spill_store,
             frame_adjust,
+            pad,
             rematerialized,
             volatile,
             invariant,
+            declared_load,
+            declared_store,
             memory,
             reads_complete,
             pair,
@@ -617,9 +628,12 @@ impl Insn {
             spill_reload: spill_reload.clone(),
             spill_store: spill_store.clone(),
             frame_adjust: frame_adjust.clone(),
+            pad: pad.clone(),
             rematerialized: rematerialized.clone(),
             volatile: volatile.clone(),
             invariant: invariant.clone(),
+            declared_load: declared_load.clone(),
+            declared_store: declared_store.clone(),
             memory: memory.clone(),
             reads_complete: reads_complete.clone(),
             pair: pair.clone(),
@@ -818,9 +832,12 @@ impl Insn {
             spill_reload: false,
             spill_store: false,
             frame_adjust: false,
+            pad: false,
             rematerialized: false,
             volatile: false,
             invariant: false,
+            declared_load: false,
+            declared_store: false,
             memory: None,
             reads_complete: false,
             pair: None,
@@ -919,6 +936,42 @@ impl Insn {
         self.invariant
     }
 
+    /// `MCInstrDesc::mayLoad`, the one question every machine pass asks: a
+    /// cell among its sources (`lea` names one and reads none), the memory lane
+    /// its declared effect reads, or the target's flag (an m68k `move.l (a0),
+    /// d0` is a `Binary` on `a0`).
+    #[must_use]
+    pub fn may_load(&self) -> bool {
+        self.declared_load
+            || self.declares_memory(|(reads, _)| reads)
+            || self.what.as_ref().is_some_and(|what| what.op != Operation::Address && what.names_a_cell())
+    }
+
+    /// `MCInstrDesc::mayStore`: a cell among its destinations, the memory lane
+    /// its declared effect writes (arm64 names a `STR`'s cell as a source), or
+    /// the target's flag (an m68k `move.l d0, (a0)+` defines only `a0`).
+    #[must_use]
+    pub fn may_store(&self) -> bool {
+        self.declared_store
+            || self.declares_memory(|(_, writes)| writes)
+            || self.what.as_ref().is_some_and(Semantics::writes_a_cell)
+    }
+
+    /// Whether a source names a cell, read or only addressed (`lea`): the
+    /// operands' shape, for a price or a form, not an effect.
+    #[must_use]
+    pub fn names_a_cell(&self) -> bool {
+        self.what.as_ref().is_some_and(Semantics::names_a_cell)
+    }
+
+    fn declares_memory(
+        &self,
+        lanes: impl Fn(&(crate::backend::lanes::Lanes, crate::backend::lanes::Lanes)) -> &crate::backend::lanes::Lanes,
+    ) -> bool {
+        let memory = crate::backend::lanes::Lanes::flags(crate::backend::lanes::Lanes::MEMORY);
+        self.declared.as_ref().is_some_and(|declared| !lanes(declared).and(&memory).is_empty())
+    }
+
     /// Whether it reads no register beyond its `requires` and the epilogue's.
     #[must_use]
     pub fn reads_complete(&self) -> bool {
@@ -961,6 +1014,18 @@ impl Insn {
             // A call selected with its effects listed, not an inserted copy.
             None => self.call.is_some() && !self.inserted(),
         }
+    }
+
+    /// What [`anchor`] leaves of an elided copy: no bytes, no register, only
+    /// the values it names.
+    #[must_use]
+    pub fn is_elided_copy(&self) -> bool {
+        !self.emits()
+            && self.clobbers.is_empty()
+            && self.clobbers_high.is_empty()
+            && self.requires.is_empty()
+            && self.delivers.is_empty()
+            && !self.defines.is_empty()
     }
 
     /// LLVM's `isMetaInstruction`: emits nothing and names no value or
@@ -1539,6 +1604,9 @@ pub struct LirBody {
     /// bytes takes the phase that leaves them aligned, one pad for all
     /// (`ReserveCallFrame`).
     pub call_phase: i64,
+    /// The bytes of the reserved call area (`ReserveCallFrame`): the lowest
+    /// of the frame, where the calls' arguments are stored from SP.
+    pub call_area: i64,
     /// The locals wanting more than the stack's alignment, as (displacement
     /// below BP, alignment): the frame realigns the stack pointer for them
     /// and they lie that far below the aligned top, not below BP.
@@ -1766,6 +1834,7 @@ impl LirBody {
             unwrapped: false,
             object_align: 0,
             call_phase: 0,
+            call_area: 0,
             over_aligned: Vec::new(),
             frame_exit: None,
             stack_checked: None,
@@ -1845,6 +1914,7 @@ impl LirBody {
             unwrapped: self.unwrapped,
             object_align: self.object_align,
             call_phase: self.call_phase,
+            call_area: self.call_area,
             over_aligned: self.over_aligned.clone(),
             frame_exit: self.frame_exit,
             stack_checked: self.stack_checked,

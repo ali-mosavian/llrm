@@ -251,6 +251,9 @@ fn query(
     inst: &Inst,
 ) -> Effects {
     let mut found = Effects::default();
+    if inst.opcode == crate::mir::MEMBARRIER {
+        return Effects { read: true, write: true, effects: true, stack_pointer: false };
+    }
     let Some(info) = desc(inst.opcode) else {
         // `CALL` and `CALL_INDIRECT` are in no table (variadic defs): a call.
         if crate::branch::is_call(inst) {
@@ -355,7 +358,15 @@ impl Registers {
             }
         }
         let live_out = if optimize { crate::liveness::liveness(f).1 } else { Vec::new() };
-        Registers { optimize, live_out, defs, uses, first_def, positions: HashMap::default(), entering: HashMap::default() }
+        Registers {
+            optimize,
+            live_out,
+            defs,
+            uses,
+            first_def,
+            positions: HashMap::default(),
+            entering: HashMap::default(),
+        }
     }
 
     /// The block holding the one definition of `reg` whose value is live on
@@ -370,7 +381,8 @@ impl Registers {
     ) -> Option<usize> {
         if !self.entering.contains_key(&reg) {
             let n = f.blocks.len();
-            let defines: Vec<bool> = f.blocks.iter().map(|b| b.iter().any(|inst| inst.defs().any(|r| r == reg))).collect();
+            let defines: Vec<bool> =
+                f.blocks.iter().map(|b| b.iter().any(|inst| inst.defs().any(|r| r == reg))).collect();
             // The definitions (by block) that reach each block's entry.
             let mut reaching: Vec<Vec<usize>> = vec![Vec::new(); n];
             let mut work: Vec<usize> = (0..n).filter(|&b| defines[b]).collect();

@@ -14,13 +14,18 @@
 //! uses allow.
 //!
 //! DEVIATE: the pin keeps the DAG's order. Reason: a second register and two
-//! copies per loop (seed 210: +62 B with the pin's 0-based counter). Exit:
-//! review 2026-11-20.
+//! copies per loop (seed 210: +62 B with the pin's 0-based counter). Measured
+//! 2026-11-25 with the pass off, QB 126 modules: +212 B (68000 Os), +316 B
+//! (68000 O1), +200 B (68020 Os), +360 B (68020 O1), larger in 18-20 modules
+//! each and smaller in 2 at most; bench cells at O1 (clocks): sieve 68000
+//! 142,062 -> 171,714, shellsort 81,870 -> 99,882, ring 539,240 -> 611,240,
+//! nbody and fpbench +0.1%. Exit: review 2026-12-22, or when the pin's
+//! `SelectARII` orders base and index by role.
 
 use llrm_spike_mf::{Kind, Operand, Reg};
 
+use crate::dagisel::local::memory_at;
 use crate::mfunc::{Class, MFunction, operand_class};
-use crate::scaledindex::memory_at;
 
 /// `operand_class`, with the base and the index of an extending load (it has
 /// no printed operands, so the row names no class for them).
@@ -28,7 +33,7 @@ fn class_at(
     name: &str,
     position: usize,
 ) -> Option<Class> {
-    match (crate::scaledindex::memory_at(name), position) {
+    match (memory_at(name), position) {
         (Some((base, _)), at) if at == base => Some(Class::Ar32),
         (Some((_, index)), at) if at == index => Some(Class::Xr32),
         _ => operand_class(name, position),
@@ -75,13 +80,12 @@ pub fn address_roles(function: &mut MFunction) {
                 }
                 Kind::Op(name) => {
                     for (position, operand) in inst.operands.iter().enumerate() {
-                        if let (Operand::Def(Reg::Virt(v)) | Operand::Use(Reg::Virt(v))) = operand {
+                        if let Operand::Def(Reg::Virt(v)) | Operand::Use(Reg::Virt(v)) = operand {
                             let slot = &mut arm[*v as usize];
                             *slot = slot.and_then(|class| class.meet(class_at(name, position)?));
                         }
                     }
                 }
-                _ => {}
             }
         }
     }

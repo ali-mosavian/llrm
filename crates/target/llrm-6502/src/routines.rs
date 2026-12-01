@@ -22,6 +22,17 @@ pub fn copy_prices() -> CopyPrices {
     CopyPrices { call_clocks: number("entry_clocks") + number("typical_bytes") * number("clocks_per_byte") }
 }
 
+/// Clocks a byte of code is worth at -O2 and -O3 (`[judge] clocks_per_byte`).
+pub fn judge_clocks_per_byte() -> u32 {
+    let doc: toml::Table = ROUTINES.parse().expect("routines.toml is well formed");
+    doc.get("judge")
+        .and_then(|t| t.as_table())
+        .and_then(|t| t.get("clocks_per_byte"))
+        .and_then(|v| v.as_integer())
+        .and_then(|v| u32::try_from(v).ok())
+        .expect("judge.clocks_per_byte is a count")
+}
+
 /// The compact variant of the runtime routine `name`, called at size, if it has
 /// one.
 pub fn compact_variant(name: &str) -> Option<&'static str> {
@@ -49,18 +60,6 @@ pub fn share_percent() -> u64 {
         .and_then(|v| v.as_integer())
         .and_then(|v| u64::try_from(v).ok())
         .expect("share.percent_per_percent is a count")
-}
-
-/// The same for `routine` at the size levels (`[share.size]`), where a routine
-/// has a rate of its own; the general one otherwise.
-pub fn size_share_percent(routine: &str) -> u64 {
-    share_table()
-        .get("size")
-        .and_then(|t| t.as_table())
-        .and_then(|t| t.get(routine))
-        .and_then(|v| v.as_integer())
-        .and_then(|v| u64::try_from(v).ok())
-        .unwrap_or_else(share_percent)
 }
 
 /// The same for `routine` at the speed levels (`[share.speed]`).
@@ -118,7 +117,9 @@ fn named<T>(
     name: &str,
     answer: impl Fn(&Option<std::collections::BTreeSet<u8>>) -> T,
 ) -> T {
-    use std::collections::{BTreeSet, HashMap};
+    use std::collections::BTreeSet;
+
+    use llrm_support::hash::HashMap;
     type Answers = HashMap<String, Option<BTreeSet<u8>>>;
     static ANSWERS: std::sync::Mutex<Option<Answers>> = std::sync::Mutex::new(None);
     let mut answers = ANSWERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -129,7 +130,7 @@ fn named<T>(
     answer(answers.entry(name.to_owned()).or_insert_with(|| scan_cells(name)))
 }
 
-use std::collections::HashMap;
+use llrm_support::hash::HashMap;
 
 /// The runtime's routines (top-level labels) and macros, by name.
 pub(crate) struct Runtime {
@@ -184,7 +185,7 @@ pub(crate) fn runtime() -> &'static Runtime {
     static RUNTIME: std::sync::OnceLock<Runtime> = std::sync::OnceLock::new();
     RUNTIME.get_or_init(|| {
         let source: &'static str = crate::RUNTIME;
-        let (mut routines, mut macros) = (HashMap::new(), HashMap::new());
+        let (mut routines, mut macros) = (HashMap::default(), HashMap::default());
         let mut start: Option<(&'static str, usize)> = None;
         let mut macro_start: Option<(&'static str, usize)> = None;
         let mut offset = 0;
@@ -217,10 +218,12 @@ pub(crate) fn runtime() -> &'static Runtime {
 }
 
 fn scan_cells(name: &str) -> Option<std::collections::BTreeSet<u8>> {
-    use std::collections::{BTreeSet, HashSet};
+    use std::collections::BTreeSet;
+
+    use llrm_support::hash::HashSet;
     let runtime = runtime();
     let mut cells = BTreeSet::new();
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut pending = vec![name];
     while let Some(routine) = pending.pop() {
         if !seen.insert(routine) {
@@ -255,4 +258,45 @@ fn scan_cells(name: &str) -> Option<std::collections::BTreeSet<u8>> {
         }
     }
     Some(cells)
+}
+
+/// A runtime family the module chooses an entry of at size
+/// (`[[size_variant]]`): the texts calling one of `calls` are written again
+/// with the choices `set` made and `clear` unmade.
+pub struct SizeVariant {
+    pub name: String,
+    pub calls: Vec<String>,
+    pub set: Vec<String>,
+    pub clear: Vec<String>,
+    /// Chosen at -O1 too, where bytes counted decide (`[[size_variant]]
+    /// at_o1`).
+    pub at_o1: bool,
+}
+
+/// The `[[size_variant]]` families, in the order they are chosen.
+pub fn size_variants() -> &'static [SizeVariant] {
+    static FAMILIES: std::sync::OnceLock<Vec<SizeVariant>> = std::sync::OnceLock::new();
+    FAMILIES.get_or_init(|| {
+        let doc: toml::Table = ROUTINES.parse().expect("routines.toml is well formed");
+        let words = |family: &toml::Table, key: &str| -> Vec<String> {
+            family.get(key).and_then(|v| v.as_array()).map_or_else(Vec::new, |list| {
+                list.iter().map(|one| one.as_str().expect("size_variant lists are words").to_owned()).collect()
+            })
+        };
+        doc.get("size_variant")
+            .and_then(|v| v.as_array())
+            .expect("routines.toml has [[size_variant]]")
+            .iter()
+            .map(|family| {
+                let family = family.as_table().expect("a size_variant is a table");
+                SizeVariant {
+                    name: family.get("name").and_then(|v| v.as_str()).expect("a size_variant has a name").to_owned(),
+                    calls: words(family, "calls"),
+                    set: words(family, "set"),
+                    clear: words(family, "clear"),
+                    at_o1: family.get("at_o1").and_then(|v| v.as_bool()).unwrap_or(false),
+                }
+            })
+            .collect()
+    })
 }

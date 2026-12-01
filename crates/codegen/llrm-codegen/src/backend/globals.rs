@@ -127,7 +127,10 @@ pub fn names(
         out.extend(segment_name(module, id, &symbol, spaces));
         if let GlobalKind::Function(function) = &global.kind {
             for block in function.address_taken_blocks() {
-                out.insert((Space::Segment, crate::backend::blockaddress::key(id, block)), crate::backend::blockaddress::symbol(id, block));
+                out.insert(
+                    (Space::Segment, crate::backend::blockaddress::key(id, block)),
+                    crate::backend::blockaddress::symbol(id, block),
+                );
             }
         }
         out.insert((space(module, id), i64::from(id.0)), symbol);
@@ -256,12 +259,14 @@ pub fn far_pointer(
 /// 16 (`DataLayout::getPreferredAlign`, DataLayout.cpp#L1175): the object's
 /// segment would become paragraph aligned, up to 15 dead bytes of the scarce
 /// DGROUP per object (QB runtime `input.c`: +32 B, `dgroup_nearly_full`).
+/// `place`: where its bytes lie (`DataLayout::free_padding`).
 pub fn alignment(
     module: &Module,
     layout: Option<&llrm_mir::datalayout::DataLayout>,
     variable: &llrm_mir::module::GlobalVariable,
     in_section: bool,
     segmented: bool,
+    place: llrm_mir::datalayout::Placement,
 ) -> Option<i64> {
     // A module with no data layout states its own alignments only.
     let Some(layout) = layout else { return variable.align.map(|to| to as i64) };
@@ -272,6 +277,8 @@ pub fn alignment(
         in_section,
         variable.initializer.is_some(),
         !segmented,
+        place,
+        variable.align_if_free,
     );
     (to > 1).then_some(to as i64)
 }
@@ -391,10 +398,12 @@ impl Initializer<'_> {
             ConstantKind::Int(bits) => self.bytes(&bits.to_le_bytes()[..size]),
             ConstantKind::Float(bits) => match types.get(constant.ty) {
                 Type::Float(FloatKind::Float) => self.bytes(&(*bits as u32).to_le_bytes()),
-                Type::Float(FloatKind::X86Fp80) => self.bytes(&llrm_mir::types::x87_extended(*bits)),
+                Type::Float(FloatKind::X86Fp80) => {
+                    self.bytes(&self.layout.f80_bytes(llrm_mir::types::x87_bits_of_double(*bits)))
+                }
                 _ => self.bytes(&bits.to_le_bytes()[..size]),
             },
-            ConstantKind::Float80(bits) => self.bytes(&llrm_mir::types::x87_image(*bits)),
+            ConstantKind::Float80(bits) => self.bytes(&self.layout.f80_bytes(*bits)),
             ConstantKind::Float128(bits) => self.bytes(&bits.to_le_bytes()),
             // An undef initializer is any bytes: zero. A poison one is a hole
             // of a switch lookup table (the pin's holes are `poison` too),
@@ -487,9 +496,13 @@ impl Initializer<'_> {
             // The same through the cast from the code address space that a
             // segmented target's label value is: its offset in the segment.
             (ConstantKind::Expr(ConstantExpr::Cast { op: CastOp::AddrSpaceCast, value }), Type::Pointer(0))
-                if matches!(context.get(*value).kind, ConstantKind::Expr(ConstantExpr::BlockAddress { .. })) =>
+                if matches!(
+                    context.get(*value).kind,
+                    ConstantKind::Expr(ConstantExpr::BlockAddress { .. })
+                ) =>
             {
-                let ConstantKind::Expr(ConstantExpr::BlockAddress { function, block }) = &context.get(*value).kind else {
+                let ConstantKind::Expr(ConstantExpr::BlockAddress { function, block }) = &context.get(*value).kind
+                else {
                     unreachable!("guarded")
                 };
                 let Some(datum) = self.block_address(*function, *block) else { return Ok(()) };

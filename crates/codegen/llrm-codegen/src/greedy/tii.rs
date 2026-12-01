@@ -385,7 +385,7 @@ impl TargetInstrInfo for X86InstrInfo<'_> {
         entering || !address
     }
 
-    /// DEVIATE RA-CLK (owner x86-m16, exit 2026-11-29; the A/B is on
+    /// DEVIATE RA-CLK (owner x86-m16, exit 2026-12-31; the A/B is on
     /// `Tuning::address_reference_milliweight`): a value that is an address
     /// component (the base, index or selector of a memory operand) weighs that
     /// many thousandths of a reference in the spill weight. Spilled, it must be
@@ -661,7 +661,7 @@ fn fold_with_classes(
     // address to a cell has no encoding (the object writer dropped the
     // displacement and used a PC32 fixup, or refused the instruction).
     if bits == 64
-        && made.dests.iter().any(|loc| matches!(loc, Loc::Mem(_)))
+        && made.writes_a_cell()
         && made.sources.iter().any(|loc| matches!(loc, Loc::Imm(imm) if imm.address.is_some()))
     {
         return None;

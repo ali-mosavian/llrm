@@ -1943,3 +1943,126 @@ fn test_for_size_an_lea_of_a_register_that_stays_read_stays_a_copy() {
     let price = Some(super::pass::remat_priced(flat_bytes()));
     assert!(!size_copy_of_def_is_remade_after(vec![def(9)], vec![read(9)], lea, 4, price));
 }
+
+/// `is_carried` asked every instruction that names a register whether it is
+/// a copy into it, reads included: a value read 300 times looked at 300
+/// instructions for each step of its chain of copies (exec.c's `exec_loop`:
+/// 2.5 % of its compile). Only the definitions are looked at.
+#[test]
+fn test_a_carried_value_looks_at_the_definitions_of_each_register_in_its_chain() {
+    let reads: Vec<Arc<Insn>> = (0..300).map(|_| read(2)).collect();
+    let was = body(&[(&[def(1)], &[1]), (&[copy(2, 1)], &[2]), (&reads, &[])]);
+    let mut lis = LiveIntervals::new(&was);
+    let start = lis.indexes.get_mbb_start_idx(0);
+    super::driver::take_carried_looks();
+    assert!(!super::driver::is_carried(&mut lis, 2, &start, super::pair::move_copy));
+    let looks = super::driver::take_carried_looks();
+    assert!(looks > 0, "premise: no definition was looked at");
+    assert!(looks <= 4, "{looks} instructions looked at for a register with one definition and 300 reads");
+}
+
+/// One value of an immediate, copied 150 times, then defined again so that no
+/// copy can join it: each copy is made again as the immediate, and each took
+/// a read from the source. The source's interval was cut back to its uses once
+/// per copy, not once after them all as the pin defers it
+/// (`LateRematUpdateThreshold`, `lateLiveIntervalUpdate`).
+#[test]
+fn test_a_value_with_many_copies_made_again_is_cut_back_once() {
+    let copies = 150u32;
+    let mut insns = vec![def(1)];
+    insns.extend((0..copies).map(|k| copy(10 + k, 1)));
+    insns.push(def(1));
+    insns.push(read(1));
+    insns.extend((0..copies).map(|k| read(10 + k)));
+    let was = body(&[(&insns, &[])]);
+    let mut lis = LiveIntervals::new(&was);
+    crate::liveness::liveintervals::SHRUNK.with(|one| one.borrow_mut().clear());
+    super::driver::run(&mut lis, &AnyClass, &[0]);
+    let shrunk = crate::liveness::liveintervals::SHRUNK.with(|one| one.borrow().iter().filter(|&&r| r == 1).count());
+    assert!(shrunk <= 2, "the source was cut back {shrunk} times for {copies} copies");
+    let made_again = names(&lis).iter().filter(|(d, u)| d.len() == 1 && d[0] >= 10 && u.is_empty()).count();
+    assert_eq!(made_again, copies as usize, "premise: every copy is made again as the immediate");
+}
+
+/// DEVIATE SPLIT-PARAMS keeps a parameter's copy outside the entry apart. With
+/// fixed copies made before the coalescer, the entry delivers a fresh value and
+/// copies it into the parameter (the live-in `COPY`); the rule looked only at
+/// the delivered value, joined the split, and msort's `lo` held a saved
+/// register from entry: its base-case test came after the pushes.
+#[test]
+fn test_a_parameter_the_entry_copies_out_of_its_delivery_keeps_its_split() {
+    use std::collections::BTreeSet;
+
+    let mut delivery = Insn::new(0, None, None, vec![58], vec![]);
+    delivery.delivers = vec![(Held { value: 58, width: 4, offset: 0 }, RegId::EAX)];
+    let split = copy(46, 1);
+    let was = body(&[(&[Arc::new(delivery), copy(1, 58), read(1)], &[1]), (&[Arc::clone(&split), read(46)], &[])]);
+    let palette: BTreeSet<RegId> = [RegId::EAX, RegId::EBX].into_iter().collect();
+    let env = TargetEnv {
+        palettes: IndexMap::from_iter([1, 46, 58].map(|value| (value, std::rc::Rc::new(palette.clone())))).into(),
+        pins: IndexMap::from_iter([(58, RegId::EAX)]),
+        size: false,
+        keep_pinned: true,
+        aliases: Default::default(),
+        should_join: None,
+        freq: Vec::new(),
+        remat: None,
+        remat_wins: None,
+        joins_global_copies: true,
+        joins_pinned_copies: false,
+        keeps_split_params: true,
+        joins_sub_registers: true,
+        joins_lanes: false,
+        joins_loop_carried_first: false,
+        regs: None,
+        kind_of: None,
+        kinds: Default::default(),
+        check_kinds: false,
+        free_when_unnarrowed: false,
+    };
+    let mut lis = LiveIntervals::new(&was);
+    let result = join_copy(&mut lis, &env, &mut State::new(), &mut Default::default(), split.id());
+    assert_eq!(result, JoinResult::Rejected, "the parameter's split was joined back into the entry's value");
+}
+
+/// `isLocalCopy` and `applyTerminalRule` pass over a copy with a physical end
+/// (RegisterCoalescer.cpp, `SrcReg.isPhysical() || DstReg.isPhysical()`): a
+/// value kept pinned (`FixedCopies`' register) is one. Ours listed the copy
+/// into a fixed register as local, ahead of the copies the pin tries first.
+#[test]
+fn test_a_copy_into_a_kept_pinned_value_is_neither_local_nor_terminal() {
+    use std::collections::BTreeSet;
+
+    let into = copy(2, 1);
+    let was = body(&[(&[constant_named(1, "CONST_I32"), Arc::clone(&into), read(2)], &[])]);
+    let palette: BTreeSet<RegId> = [RegId::EAX, RegId::EBX].into_iter().collect();
+    let env = |keep_pinned: bool| TargetEnv {
+        palettes: IndexMap::from_iter([1, 2].map(|value| (value, std::rc::Rc::new(palette.clone())))).into(),
+        pins: IndexMap::from_iter([(2, RegId::EAX)]),
+        size: false,
+        keep_pinned,
+        aliases: Default::default(),
+        should_join: None,
+        freq: Vec::new(),
+        remat: None,
+        remat_wins: None,
+        joins_global_copies: true,
+        joins_pinned_copies: false,
+        keeps_split_params: false,
+        joins_sub_registers: true,
+        joins_lanes: false,
+        joins_loop_carried_first: false,
+        regs: None,
+        kind_of: None,
+        kinds: Default::default(),
+        check_kinds: false,
+        free_when_unnarrowed: false,
+    };
+    let mut lis = LiveIntervals::new(&was);
+    assert!(
+        super::driver::is_local_copy(&mut lis, &env(false), into.id()),
+        "premise: a copy inside one block is local"
+    );
+    assert!(!super::driver::is_local_copy(&mut lis, &env(true), into.id()), "a copy into a fixed register was local");
+    assert!(!super::driver::apply_terminal_rule(&mut lis, &env(true), into.id(), 0));
+}

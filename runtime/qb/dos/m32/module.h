@@ -14,7 +14,10 @@ ModuleData *module_data(void);
 /* The module's name, blank padded to this many characters. */
 enum { MODULE_NAME_LENGTH = 8 };
 
-void module_name(char *name);
+/* Writes the module's name to `name`; returns its statement table
+   (MODULE_CODE.OF_STA), 0 for none: BC leaves it zero when no ON ERROR gives
+   the program a line to report. */
+unsigned module_name(char *name);
 /* Where the module's code is: the address a fatal error shows. */
 unsigned module_code_segment(void);
 

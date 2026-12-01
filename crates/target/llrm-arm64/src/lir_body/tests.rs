@@ -102,6 +102,7 @@ pub(super) fn instructions() -> Vec<Inst> {
     out.push(Inst::BranchReg { link: true, rn });
     out.push(Inst::Svc { imm16: 0x80 });
     out.push(Inst::Brk { imm16: 1 });
+    out.push(Inst::Word { word: 0x9acc_0969 });
     out.push(Inst::Nop);
     out.push(Inst::Prefetch { op: 3, base: rn });
     for barrier in [Barrier::Ish, Barrier::IshLd, Barrier::IshSt] {
@@ -220,6 +221,7 @@ pub(super) fn instructions() -> Vec<Inst> {
         if size != FpSize::H {
             for signed in [false, true] {
                 out.push(Inst::FpLaneToFp { signed, size, rd: v(0), rn: v(1) });
+                out.push(Inst::FpToLane { signed, size, rd: v(0), rn: v(1) });
             }
         }
         for width in WIDTHS {
@@ -430,6 +432,7 @@ fn variant(inst: &Inst) -> &'static str {
         Inst::FpMoveImm { .. } => "FpMoveImm",
         Inst::FpToFp { .. } => "FpToFp",
         Inst::FpLaneToFp { .. } => "FpLaneToFp",
+        Inst::FpToLane { .. } => "FpToLane",
         Inst::FpInt { .. } => "FpInt",
         Inst::FpFixed { .. } => "FpFixed",
         Inst::VectorFill { .. } => "VectorFill",
@@ -469,6 +472,7 @@ fn variant(inst: &Inst) -> &'static str {
         Inst::Atomic { .. } => "Atomic",
         Inst::Dmb { .. } => "Dmb",
         Inst::Brk { .. } => "Brk",
+        Inst::Word { .. } => "Word",
         Inst::Nop => "Nop",
         Inst::Prefetch { .. } => "Prefetch",
     }
@@ -477,7 +481,7 @@ fn variant(inst: &Inst) -> &'static str {
 /// The variants after frame lowering, which the body is never made from.
 const AFTER_FRAME: [&str; 3] = ["Mark", "Label", "Cfi"];
 
-const ALL: [&str; 80] = [
+const ALL: [&str; 82] = [
     "Mark",
     "Label",
     "Cfi",
@@ -517,6 +521,7 @@ const ALL: [&str; 80] = [
     "FpMoveImm",
     "FpToFp",
     "FpLaneToFp",
+    "FpToLane",
     "FpInt",
     "FpFixed",
     "VectorFill",
@@ -556,6 +561,7 @@ const ALL: [&str; 80] = [
     "Atomic",
     "Dmb",
     "Brk",
+    "Word",
     "Nop",
     "Prefetch",
 ];

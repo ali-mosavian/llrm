@@ -39,7 +39,6 @@ use llrm_mir::datalayout::DataLayout;
 use llrm_mir::tti::*;
 use llrm_target::Target as _;
 
-use crate::driver::Level;
 use crate::target::Z80;
 use crate::timing::cost;
 
@@ -179,11 +178,19 @@ pub const SPEED_MILLICLOCKS_PER_BYTE: i64 = 3000;
 impl Tti for Z80Tti {
     /// DEVIATE COMMON-INSTS-O1 (owner wasm-3, exit 2026-12-12, row
     /// COMMON-INSTS-O1): the -O2 function pipeline's hoisting and sinking
-    /// SimplifyCFG (L832) also runs at -O1, as before the pin's plain one (L621)
-    /// was mirrored; the flip is not measured here (computed_goto -O1 +369 B,
-    /// word_compare_branches +265 B on 6502 without it).
+    /// SimplifyCFG (L832) also runs at -O1, as before the pin's plain one
+    /// (L621) was mirrored; the flip is not measured here (computed_goto
+    /// -O1 +369 B, word_compare_branches +265 B on 6502 without it).
     fn common_insts_at_o1(&self) -> bool {
         true
+    }
+
+    /// The pin keeps a recursion whose result joins a phi before the
+    /// operation. With three register pairs, a loop that carries several wide
+    /// arguments copies them through the frame each trip, which costs more
+    /// than the call's pushes.
+    fn eliminates_accumulator_through_join(&self) -> bool {
+        false
     }
 
     /// No jump through a register: `indirectbr` is a `switch` over block
@@ -192,7 +199,7 @@ impl Tti for Z80Tti {
         true
     }
 
-    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-11-27; z80 joins it):
+    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-12-21; z80 joins it):
     /// `va_list` is `char *`, so `va_start` is a store of the first
     /// variadic argument's address and the list lives in a register, as SDCC
     /// has it.
@@ -549,6 +556,12 @@ impl Tti for Z80Tti {
         true
     }
 
+    /// The rate refuses under the pin's bar too: the z80 judges bytes at every
+    /// level.
+    fn speed_inline_rate_cuts_under_bar(&self) -> bool {
+        true
+    }
+
     /// A byte of growth is worth 3 T at -O2 and -O3, the rate the program table
     /// is judged at: an inline that costs more bytes than its call saves
     /// clocks is refused (a callee that stays and is copied into its one
@@ -636,6 +649,12 @@ impl Tti for Z80Tti {
     /// `OptSizeThreshold` 50 allows growth, and a word update is 6 B where the
     /// call is 3.
     fn opt_size_inline_by_code_size(&self) -> bool {
+        true
+    }
+
+    /// DEVIATE SZ1-O1 (row SZ1-O1): the SZ1 rule holds -O1 too; a small
+    /// platform pays for bytes at every level.
+    fn opt_size_inline_rule_at_o1(&self) -> bool {
         true
     }
 

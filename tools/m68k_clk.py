@@ -4,7 +4,9 @@
 m68k_clk.py [--cc LLRM_CC] [--cpus 68000,68020] [--levels O1,O2,Os] [--jobs N] FILE.c...
 
 Each program is linked with the support objects of `m68k_exec_sweep`, run under qemu-m68k and priced by the `cycles` example (CYCLES_CPUS).
-An empty clocks cell is unmeasured: no row or uncovered code (`?`); never a number.
+The support objects (compiler-rt archive) are built by the compiler under test and linked into BOTH the ours and the gcc executables: cells that call the library (soft float, multiply, divide) compare user code only, and library codegen differences against gcc are invisible.
+A cell that is not measured says why (`unmeasured: REASON`); never a number and never empty. Each side's clocks are
+its own; the `pair` column says whether the two may be compared (gcc's card reads it, an A/B of ours does not).
 Environment: GCC_M68K (the cross toolchain root), LLRM_CC, CYCLES (the built `cycles` example; default under CARGO_TARGET_DIR).
 """
 import argparse
@@ -17,6 +19,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
+
+import external_flags  # noqa: E402  (used by gcc_command and by the link of both columns)
 
 
 def sources_stamp(root):
@@ -48,7 +52,7 @@ def verify_cycles(cycles, root, target_dir):
 
 
 def gcc_is_comparable(source):
-    """False where gcc's column is not like-for-like: a program naming `long double` (gcc's is 12-byte extended, ours and the pin's 8-byte double; the corpus matrix leaves the column empty). Reading them, long_double_layout -Os was +435% bytes."""
+    """False where gcc's column is not like-for-like: a program naming `long double` (gcc's layout differs from ours and the pin's; the corpus matrix leaves the column empty). Reading them, long_double_layout -Os was +435% bytes."""
     import m68k_corpus_matrix
 
     return not m68k_corpus_matrix.long_double_abi_mismatch(source)
@@ -87,6 +91,30 @@ def parse_clocks(stdout):
     return None
 
 
+def unmeasured(reason):
+    """The cell of what was not measured: the reason, which a card reads as unmeasured. An empty cell said nothing (memory_expansion's ours clocks were blank because gcc's column had no run)."""
+    return f"unmeasured: {reason}"
+
+
+def clocks_cell(stdout):
+    """`parse_clocks`, or why there is no number: no program row, or a cell that is empty or uncovered (`?`)."""
+    cell = parse_clocks(stdout)
+    if cell is not None:
+        return cell
+    rows = [line for line in stdout.splitlines() if line.startswith("| ") and ".exe" in line]
+    return unmeasured("no program row in the cycles table" if not rows else "uncovered code in the cycles table")
+
+
+def verdict(runs, columns_run):
+    """Whether the pair's clocks may be compared: both ran and printed and exited alike. Each side's clocks are its own and stay (an ours-against-ours A/B reads them); a gcc card reads this column."""
+    if columns_run != ("ours", "gcc"):
+        return "not compared: no gcc column"
+    missing = [side for side in columns_run if runs.get(side) is None]
+    if missing:
+        return f"not compared: no {missing[0]} run"
+    return "compared" if same_output([runs["ours"], runs["gcc"]]) else "not compared: outputs differ"
+
+
 def cycles_env(cpu, gcc_root):
     """`cycles --exe` traces on the qemu CPU its path names (`m68020` for a path containing 68020, else `m68000`): the temp exe's path names none, so a 68020 program ran on a 68000 and stopped at its first 68020-only instruction (gcc's, 23 instructions of u64_divide_wide_divisor against ours's 137258), pricing a handful of clocks."""
     return {**os.environ, "CYCLES_CPUS": cpu, "CYCLES_QEMU_CPU": f"m{cpu}", "GCC_M68K": gcc_root}
@@ -100,7 +128,12 @@ def price(cycles, exe, cpu, gcc_root):
         text=True,
         timeout=900,
     )
-    return parse_clocks(run.stdout)
+    return clocks_cell(run.stdout)
+
+
+def columns(ours_only):
+    """The compilers measured: ours alone for a base-against-head run of ours."""
+    return ("ours",) if ours_only else ("ours", "gcc")
 
 
 def same_output(runs):
@@ -122,10 +155,8 @@ def gcc_command(gcc, gcc_root, cpu, level, path, obj, pcrel, flags=()):
     `flags` are the program's own `// flags:` in gcc's spelling (ValueError for one gcc cannot take): ours was built with `-fno-inline-functions`
     and gcc without, so licm_graph_callee_footprint priced 188244 against 77282 clocks, gcc having inlined the call the program is about.
     Hosted, as ours is since #10561: `-ffreestanding` kept gcc from forming memset/memcpy calls, so ours called the harness stub where gcc inlined its fills."""
-    import external_flags
-
     return [gcc, f"-B{gcc_root}/usr/lib/gcc-cross/m68k-linux-gnu/15/", f"-B{gcc_root}/usr/m68k-linux-gnu/bin/",
-            "-nostdlib", "-w", "-msoft-float", *(["-mpcrel"] if pcrel else []), f"-mcpu={cpu}", f"-{level}",
+            "-nostdlib", "-w", *external_flags.gcc_float("m68k"), *external_flags.flags("none", (), 15), *(["-mpcrel"] if pcrel else []), f"-mcpu={cpu}", f"-{level}",
             *external_flags.GCC_DIALECT, *external_flags.gcc_source_defines(Path(path).read_text() if Path(path).is_file() else ""), *external_flags.gcc_program_flags(flags), *(["-isystem", os.environ["M68K_GCC_HEADERS"]] if os.environ.get("M68K_GCC_HEADERS") else []), "-isystem", str(ROOT / "runtime/shared/posix"), "-c", str(path), "-o", str(obj)]
 
 
@@ -141,6 +172,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--gcc-pcrel", action="store_true", help="gcc -mpcrel: ours's data model")
     ap.add_argument("--libs-only", action="store_true", help="bytes and library bytes only: no link, no run, no clocks (a card's lib columns without its hours of qemu)")
+    ap.add_argument("--ours-only", action="store_true", help="no gcc column: base against head of the compiler on programs gcc cannot build (soft float, input data)")
     ap.add_argument("files", nargs="+")
     args = ap.parse_args()
     gcc_root = os.environ["GCC_M68K"]
@@ -150,7 +182,7 @@ def main():
         verify_cycles(cycles, ROOT, target)
     gcc = f"{gcc_root}/usr/bin/m68k-linux-gnu-gcc"
     size = f"{gcc_root}/usr/bin/m68k-linux-gnu-size"
-    print("cpu\tprogram\tlevel\tours_B\tours_clk\tgcc_B\tgcc_clk\tours_lib\tgcc_lib")
+    print("cpu\tprogram\tlevel\tours_B\tours_clk\tgcc_B\tgcc_clk\tours_lib\tgcc_lib\tpair")
     for cpu in args.cpus.split(","):
         support = sweep.build_support(args.cc, gcc_root, cpu, sweep.cache_dir(args.cc), args.jobs)
         for name in args.files:
@@ -158,7 +190,7 @@ def main():
             for level in args.levels.split(","):
                 cells, runs, libs = {}, {}, {}
                 with tempfile.TemporaryDirectory() as tmp:
-                    for side in ("ours", "gcc"):
+                    for side in columns(args.ours_only):
                         obj, exe = Path(tmp) / f"{side}.o", Path(tmp) / f"{side}.exe"
                         if side == "ours":
                             env = {**os.environ, **llrmbin.cc_environment(), "LLRM_CC_TARGET": f"m68k-{cpu}"}
@@ -167,34 +199,35 @@ def main():
                         else:
                             env = sweep.tool_env(gcc_root)
                             if not gcc_is_comparable(path.read_text()):
-                                cells[side] = ("", "")
+                                cells[side] = (unmeasured("gcc's long double layout differs from ours"),) * 2
                                 continue
                             try:
                                 cmd = gcc_command(gcc, gcc_root, cpu, level, path, obj, args.gcc_pcrel, o0_sweep.flags_of(path.read_text(), f"m68k-{cpu}"))
-                            except ValueError:
-                                cells[side] = ("", "")
+                            except ValueError as why:
+                                cells[side] = (unmeasured(f"no gcc command: {why}"),) * 2
                                 continue
                         if subprocess.run(cmd, capture_output=True, text=True, env=env).returncode:
-                            cells[side] = ("", "")
+                            cells[side] = (unmeasured(f"{side} did not compile it"),) * 2
                             continue
                         if args.libs_only:
                             library = library_bytes(args.cc, gcc_root, cpu, level, obj)
                             libs[side] = "" if library is None else str(library)
-                            cells[side] = (loaded_bytes(subprocess.run([size, str(obj)], capture_output=True, text=True, env=sweep.tool_env(gcc_root)).stdout), "")
+                            cells[side] = (loaded_bytes(subprocess.run([size, str(obj)], capture_output=True, text=True, env=sweep.tool_env(gcc_root)).stdout), unmeasured("--libs-only"))
                             continue
-                        link = subprocess.run([gcc, f"-m{cpu}", "-msoft-float", "-nostdlib", "-static", "-ffreestanding", "-o", str(exe), str(obj), *support],
+                        link = subprocess.run([gcc, f"-m{cpu}", *external_flags.gcc_float("m68k"), "-nostdlib", "-static", "-ffreestanding", "-o", str(exe), str(obj), *support],
                                               capture_output=True, text=True, env=sweep.tool_env(gcc_root))
                         if link.returncode:
-                            cells[side] = ("", "")
+                            cells[side] = (unmeasured(f"{side} did not link"),) * 2
                             continue
                         text = subprocess.run([size, str(obj)], capture_output=True, text=True, env=sweep.tool_env(gcc_root)).stdout
                         runs[side] = run_once(exe, cpu)
                         library = library_bytes(args.cc, gcc_root, cpu, level, obj)
                         libs[side] = "" if library is None else str(library)
-                        cells[side] = (loaded_bytes(text), price(cycles, exe, cpu, gcc_root) or "")
-                    if not args.libs_only and not same_output([runs.get("ours"), runs.get("gcc")]):
-                        cells = {side: (cell[0], "") for side, cell in cells.items()}  # bytes stay, clocks of unequal runs do not
-                print("\t".join([cpu, path.stem, level, *cells.get("ours", ("", "")), *cells.get("gcc", ("", "")), libs.get("ours", ""), libs.get("gcc", "")]), flush=True)
+                        cells[side] = (loaded_bytes(text), unmeasured("did not finish under qemu") if runs[side] is None else price(cycles, exe, cpu, gcc_root))
+                    pair = "not compared: --libs-only" if args.libs_only else verdict(runs, columns(args.ours_only))
+                absent = (unmeasured("no gcc column (--ours-only)"),) * 2
+                lib = {side: libs.get(side) or unmeasured("no library bytes") for side in ("ours", "gcc")}
+                print("\t".join([cpu, path.stem, level, *cells.get("ours", absent), *cells.get("gcc", absent), lib["ours"], lib["gcc"], pair]), flush=True)
 
 
 if __name__ == "__main__":

@@ -142,10 +142,9 @@ fn _already_there(
     let Some(had) = pinned.get(&value) else {
         return false;
     };
-    if regs.root(*had) != regs.root(register) {
-        return false;
-    }
-    regs.width_of(register) == Some(i64::from(width))
+    // A word pinned to EAX is in AX: the instruction's name for the register
+    // may be wider than the value.
+    _same_register(regs, *had, register, width)
 }
 
 /// `widths.get(value) or _width(one, value)`.
@@ -174,6 +173,7 @@ pub fn constrained(
 
     // Worked out at the first copy that wants a source: most bodies make none.
     let constants = std::cell::OnceCell::new();
+    let facts: std::cell::OnceCell<LiveAfterFacts> = std::cell::OnceCell::new();
     // The constants some instruction reads wider than they were written, worked
     // out at the first such copy.
     let zero_extended = std::cell::OnceCell::new();
@@ -183,7 +183,10 @@ pub fn constrained(
             CONSTANTS_WORKED.with(|n| n.set(n.get() + 1));
             let defined: BTreeSet<u32> =
                 body.blocks.iter().flat_map(|block| &block.insns).flat_map(|one| one.defines.iter().copied()).collect();
-            crate::backend::bodyfacts::_constants(body, &defined)
+            // Whatever else reads the value wider: each copy is judged at its
+            // own width below (`reMaterializeDef` remakes every copy by
+            // itself).
+            crate::backend::bodyfacts::_literals(body, &defined, true)
         });
         match constants.get(&value) {
             // Not a qword symbol address: the pin rematerialises a copy to a
@@ -235,8 +238,14 @@ pub fn constrained(
         // A value already copied into a register some instruction required,
         // by its root: the next that requires it there reads that copy.
         let mut carried: IndexMap<(u32, RegId), Held> = IndexMap::default();
-        for one in &block.insns {
+        // Values the rest of the block reads through a copy made before the
+        // instruction that pinned them (`live_after`).
+        let mut later_reads: IndexMap<u32, u32> = IndexMap::default();
+        for (index, one) in block.insns.iter().enumerate() {
             let mut one = Arc::clone(one);
+            if !later_reads.is_empty() {
+                one = one.renamed(&|value| later_reads.get(&value).copied().unwrap_or(value));
+            }
             let start = insns.len();
             // CSE may feed several ABI slots from one value.
             let mut inputs: Vec<(Held, RegId)> = Vec::new();
@@ -302,6 +311,13 @@ pub fn constrained(
             let mut added: IndexMap<(u32, RegId), Held> = IndexMap::default();
             let mut ordered = wanted;
             ordered.sort_by_key(|got| got.value);
+            // The registers this instruction writes a result to.
+            let gives_back: Vec<RegId> = ordered
+                .iter()
+                .filter(|got| got.places.iter().any(|(side, _)| *side == "dest"))
+                .map(|got| regs.root(got.register))
+                .chain(given.values().map(|register| regs.root(*register)))
+                .collect();
             for Wanted { value, register, places } in ordered {
                 let held = Held { value: fresh, width: _declared(&widths, &one, value), offset: 0 };
                 let read_only = places.iter().all(|(side, _)| *side == "source");
@@ -314,6 +330,38 @@ pub fn constrained(
                     swap.insert(value, kept.value);
                     input_values.insert(value, kept.value);
                     continue;
+                }
+                if read_only && !pinned.contains_key(&value) {
+                    let facts = facts.get_or_init(|| LiveAfterFacts::of(body));
+                    if live_after(
+                        facts,
+                        block,
+                        index,
+                        &insns,
+                        &before,
+                        &pins,
+                        &pinned,
+                        regs,
+                        &gives_back,
+                        value,
+                        register,
+                    ) {
+                        // DEVIATE FC-LIVE-AFTER x87 2026-12-31: the
+                        // pin copies the value into the register and the read
+                        // after it keeps the original; here the value takes
+                        // the register and the later read takes the copy
+                        // (tip: 1 mov a trip in an IFOUT digit loop, pin: 2).
+                        // Exit: re-measure Os bytes of the digit loop at every
+                        // pin move; closes when pin <= tip.
+                        llrm_support::debug!("livefter", "{} v{value} {register:?}", body.name);
+                        let kept = Held { value: fresh, width: held.width, offset: 0 };
+                        before.push(_move(&one, kept, Loc::Held(Held { value, width: held.width, offset: 0 })));
+                        pins.insert(value, register);
+                        pinned.insert(value, register);
+                        later_reads.insert(value, fresh);
+                        fresh += 1;
+                        continue;
+                    }
                 }
                 if read_only {
                     added.insert(key, held);
@@ -357,7 +405,13 @@ pub fn constrained(
                 fresh += 1;
             }
             let mut delivered: Vec<(u32, RegId)> = given.into_iter().collect();
-            delivered.sort_by_key(|(value, _register)| *value);
+            // In the instruction's own order (the ABI's: a function's first
+            // parameter first), or where the pin's is the order selection
+            // numbered the values in (`Target::copies_in_selection_order`).
+            delivered.sort_by_key(|(value, _register)| {
+                let at = one.delivers.iter().position(|(held, _)| held.value == *value).unwrap_or(usize::MAX);
+                (if classes.copies_in_selection_order { 0 } else { at }, *value)
+            });
             for (value, register) in delivered {
                 // Behind the instruction, not in front of it.
                 let held = Held { value: fresh, width: _declared(&widths, &one, value), offset: 0 };
@@ -435,6 +489,84 @@ pub fn constrained(
         blocks.push(block.with_insns(insns));
     }
     (body.with_blocks(blocks), pins)
+}
+
+/// What `live_after` asks of the whole body, worked out once.
+struct LiveAfterFacts {
+    /// Defining instructions of each value.
+    defs: IndexMap<u32, u32>,
+    /// The blocks that read each value.
+    read_in: IndexMap<u32, BTreeSet<i64>>,
+}
+
+impl LiveAfterFacts {
+    fn of(body: &LirBody) -> Self {
+        let mut defs: IndexMap<u32, u32> = IndexMap::default();
+        let mut read_in: IndexMap<u32, BTreeSet<i64>> = IndexMap::default();
+        for block in &body.blocks {
+            for one in &block.insns {
+                for value in &one.defines {
+                    *defs.entry(*value).or_insert(0) += 1;
+                }
+                for value in &one.uses {
+                    read_in.entry(*value).or_default().insert(block.at);
+                }
+            }
+        }
+        Self { defs, read_in }
+    }
+}
+
+/// Whether the instruction at `index` of `block`, which requires `value` in
+/// `register` and names it nowhere, may have the value itself pinned there
+/// with the rest of the block reading a copy: the instruction delivers that
+/// register too, the value is made once, by a copy in this block, nothing
+/// between that copy and the instruction reads it or touches the register,
+/// and only this block reads it again after.
+#[allow(clippy::too_many_arguments)]
+fn live_after(
+    facts: &LiveAfterFacts,
+    block: &crate::model::lir::LirBlock,
+    index: usize,
+    made: &[Arc<Insn>],
+    before: &[Arc<Insn>],
+    pins: &IndexMap<u32, RegId>,
+    pinned: &IndexMap<u32, RegId>,
+    regs: Regs,
+    gives_back: &[RegId],
+    value: u32,
+    register: RegId,
+) -> bool {
+    if facts.defs.get(&value) != Some(&1)
+        || facts.read_in.get(&value).is_none_or(|blocks| blocks.len() != 1 || !blocks.contains(&block.at))
+        || !block.insns[index + 1..].iter().any(|later| later.uses.contains(&value))
+    {
+        return false;
+    }
+    let Some(copy) = made.iter().rposition(|one| one.defines.contains(&value)) else { return false };
+    if crate::backend::optimizephis::plain_copy(&made[copy]).is_none_or(|(into, _from)| into != value) {
+        return false;
+    }
+    let root = regs.root(register);
+    // The instruction gives the register back (`div`'s EAX in and out): the
+    // value can sit in it up to there and the result take it on.
+    if !gives_back.contains(&root) {
+        return false;
+    }
+    let touches = |other: &Arc<Insn>| {
+        other.uses.contains(&value)
+            || other
+                .requires
+                .iter()
+                .chain(&other.delivers)
+                .any(|(held, at)| held.value != value && regs.root(*at) == root)
+            || other.clobbers.iter().chain(&other.clobbers_high).any(|at| regs.root(*at) == root)
+            || other.defines.iter().any(|defined| {
+                pins.get(defined).or_else(|| pinned.get(defined)).is_some_and(|at| regs.root(*at) == root)
+            })
+    };
+    !made[copy + 1..].iter().chain(before).any(touches)
+        && !block.insns[index].requires.iter().any(|(held, at)| held.value != value && regs.root(*at) == root)
 }
 
 /// Whether `one` redefines `value` or its copy `kept` in `root`, or puts
@@ -515,6 +647,25 @@ pub fn distinct_classes_given(
     floor: u32,
     uses: &[regclass::Use],
 ) -> Option<LirBody> {
+    peeled_given(body, floor, uses, Peels { disjoint: true, cold_reads: true })
+}
+
+/// Which reads `peeled_given` gives a copy of their own.
+#[derive(Clone, Copy)]
+pub struct Peels {
+    /// Reads whose class shares no register with the value's other reads.
+    pub disjoint: bool,
+    /// `MinRCSize` reads outside the value's deepest loop (`NARROW`).
+    pub cold_reads: bool,
+}
+
+/// `distinct_classes_given` for the reads `peels` names.
+pub fn peeled_given(
+    body: &LirBody,
+    floor: u32,
+    uses: &[regclass::Use],
+    peels: Peels,
+) -> Option<LirBody> {
     let mut by_value: IndexMap<u32, Vec<&regclass::Use>> = IndexMap::default();
     for one in uses.iter().filter(|one| !one.spare) {
         by_value.entry(one.value).or_default().push(one);
@@ -526,7 +677,7 @@ pub fn distinct_classes_given(
     }
     // Which (block, instruction, value, role) reads take a copy.
     let mut peeled: BTreeSet<(usize, usize, u32, u8)> = BTreeSet::new();
-    for (value, all) in &by_value {
+    for (value, all) in by_value.iter().filter(|_| peels.disjoint) {
         if shared(all.iter().map(|one| &one.class)).is_none_or(|count| count > 0) {
             continue;
         }
@@ -580,7 +731,7 @@ pub fn distinct_classes_given(
         });
         referenced.get(value).copied().unwrap_or(0)
     };
-    for (value, all) in every.iter().filter(|_| NARROW.with(Cell::get)) {
+    for (value, all) in every.iter().filter(|_| peels.cold_reads && NARROW.with(Cell::get)) {
         let class = |chosen: &[&&regclass::Use]| {
             chosen.iter().fold(None::<BTreeSet<RegId>>, |had, one| {
                 Some(had.map_or_else(|| one.class.clone(), |had| had.intersection(&one.class).copied().collect()))
@@ -1106,6 +1257,107 @@ mod tests {
         pairs.iter().copied().collect()
     }
 
+    /// `v2 := mov v1; v3 := shl v4, v2 (v2 in CX, the result back in CX);
+    /// v5 := add v3, v2`, the count read again after the shift.
+    fn _count_read_again(between: Option<Insn>) -> LirBody {
+        let count = Held { value: 2, width: 2, offset: 0 };
+        let mut insns =
+            vec![_insn(semantics(Operation::Move, "mov", vec![held(2, 2)], vec![held(1, 2)]), &[2], &[1], 0)];
+        insns.extend(between);
+        let mut shift = _insn(
+            semantics(Operation::Binary, "shl", vec![held(3, 2)], vec![held(4, 2), held(2, 2)]),
+            &[3],
+            &[4, 2],
+            8,
+        );
+        shift.requires = vec![(count, RegId::CX)];
+        shift.delivers = vec![(Held { value: 3, width: 2, offset: 0 }, RegId::CX)];
+        insns.push(shift);
+        insns.push(_insn(
+            semantics(Operation::Binary, "add", vec![held(5, 2)], vec![held(3, 2), held(2, 2)]),
+            &[5],
+            &[3, 2],
+            16,
+        ));
+        _body(insns)
+    }
+
+    /// The entry delivers v2 in AX and v1 in DX. The tip's allocator made the
+    /// copies in value order (v1, v2), the pin's order for parameters; the
+    /// ABI's order (v2, v1) made QB m64 B_GPUT 27 B larger, the allocator
+    /// seeing the intervals start the other way round. x86-64 asks for the
+    /// first, the 16-bit targets keep the second.
+    #[test]
+    fn test_a_target_can_copy_the_entrys_values_in_selection_order() {
+        let m16 = crate::backend::classes::RegisterClasses::m16();
+        let mut selection = (*m16).clone();
+        selection.copies_in_selection_order = true;
+        let copies = |classes: &crate::backend::classes::RegisterClasses| -> Vec<u32> {
+            let mut entry = _insn(semantics(Operation::Nothing, "", vec![], vec![]), &[2, 1], &[], 0);
+            entry.delivers = vec![
+                (Held { value: 2, width: 2, offset: 0 }, RegId::AX),
+                (Held { value: 1, width: 2, offset: 0 }, RegId::DX),
+            ];
+            let add = _insn(
+                semantics(Operation::Binary, "add", vec![held(3, 2)], vec![held(1, 2), held(2, 2)]),
+                &[3],
+                &[1, 2],
+                4,
+            );
+            let (got, _) = constrained(&_body(vec![entry, add]), None, classes);
+            got.insns()
+                .iter()
+                .filter(|one| what(one).name.as_deref() == Some("mov"))
+                .flat_map(|one| one.defines.iter().copied())
+                .collect()
+        };
+        assert_eq!(copies(&selection), [1, 2], "selection order");
+        assert_eq!(copies(&m16), [2, 1], "the ABI's order");
+    }
+
+    /// Whether value 2 is pinned to CX, under either of its names.
+    fn in_cx(pins: &IndexMap<u32, RegId>) -> bool {
+        pins.get(&2).is_some_and(|register| format!("{register:?}").ends_with("CX"))
+    }
+
+    /// FC-LIVE-AFTER. The pin copied a required value into its register and let
+    /// the read after it keep the original: a value that arrives in the
+    /// register (a loop's quotient) then moved twice a trip (IFOUT's digit
+    /// loop, m16 Os +3 B in every BASIC EXE). The value takes the register and
+    /// the later read takes the copy.
+    #[test]
+    fn test_a_required_value_read_again_takes_the_register_and_the_later_read_a_copy() {
+        let classes = crate::backend::classes::RegisterClasses::m16();
+        let (got, pins) = constrained(&_count_read_again(None), None, &classes);
+        assert!(in_cx(&pins), "the count itself is pinned: {pins:?}");
+        let insns = got.insns();
+        let shift = insns.iter().find(|one| what(one).name.as_deref() == Some("shl")).unwrap();
+        assert_eq!(shift.uses, vec![4, 2], "the shift reads the count itself");
+        let add = insns.iter().find(|one| what(one).name.as_deref() == Some("add")).unwrap();
+        let kept = add.uses.iter().copied().find(|value| *value != 3).unwrap();
+        assert_ne!(kept, 2, "the later read is of a copy: {add:?}");
+        let made = insns.iter().position(|one| one.defines == [kept]).unwrap();
+        let shifted = insns.iter().position(|one| Arc::ptr_eq(one, shift)).unwrap();
+        assert!(made < shifted, "the copy is made before the shift");
+    }
+
+    /// The same shape with another value required in CX in between: the count
+    /// cannot sit in CX across it, so it keeps its own pinned copy.
+    #[test]
+    fn test_a_required_value_read_again_keeps_a_pinned_copy_when_the_register_is_used_between() {
+        let other = Held { value: 9, width: 2, offset: 0 };
+        let mut between = _insn(
+            semantics(Operation::Binary, "shr", vec![held(8, 2)], vec![held(7, 2), held(9, 2)]),
+            &[8],
+            &[7, 9],
+            4,
+        );
+        between.requires = vec![(other, RegId::CX)];
+        let classes = crate::backend::classes::RegisterClasses::m16();
+        let (_got, pins) = constrained(&_count_read_again(Some(between)), None, &classes);
+        assert!(!in_cx(&pins), "the count was pinned across a use of CX: {pins:?}");
+    }
+
     /// JUMPS refused emission: ON GOTO read old v20 while its required input
     /// became v143.
     #[test]
@@ -1246,6 +1498,42 @@ mod tests {
                 .expect("a copy into rdx");
             assert_eq!(what(&copy).sources, vec![imm(wanted, 8)], "mov {written}");
             assert!(copy.uses.is_empty(), "the copy reads no register: {:?}", copy.uses);
+        }
+    }
+
+    /// A zero read by a call as `i32 0` and as `ptr null` was copied from its
+    /// register at the dword read (`mov esi, r15d`, three bytes, a callee-saved
+    /// register held across the loop) because the qword read made `_constants`
+    /// drop the value: synth.c-shaped `voices` 327 B, 263 B with each read
+    /// remade at its own width. The pin remakes every copy.
+    #[test]
+    fn test_a_constant_read_at_two_widths_is_remade_at_each() {
+        let constant = _insn(semantics(Operation::Move, "mov", vec![held(1, 4)], vec![imm(0, 4)]), &[1], &[], 0x100);
+        let mut wide = _insn(
+            semantics(Operation::Divide, "div", vec![held(2, 8), held(3, 8)], vec![held(1, 8), held(4, 8), held(5, 8)]),
+            &[2, 3],
+            &[1, 4, 5],
+            0x108,
+        );
+        wide.requires = vec![(Held { value: 1, width: 8, offset: 0 }, RegId::RDX)];
+        let mut narrow = _insn(
+            semantics(Operation::Binary, "shl", vec![held(9, 4)], vec![held(9, 4), held(1, 4)]),
+            &[9],
+            &[9, 1],
+            0x110,
+        );
+        narrow.requires = vec![(Held { value: 1, width: 4, offset: 0 }, RegId::RCX)];
+        let mut body = _body(vec![constant, wide, narrow]);
+        body.bits = 64;
+        let (done, pins) = constrained(&body, None, &crate::backend::classes::RegisterClasses::m16());
+        for (register, wanted) in [(RegId::RDX, imm(0, 8)), (RegId::RCX, imm(0, 4))] {
+            let copy = done
+                .insns()
+                .into_iter()
+                .find(|one| !one.defines.is_empty() && pins.get(&one.defines[0]) == Some(&register))
+                .expect("a copy into the required register");
+            assert_eq!(what(&copy).sources, vec![wanted], "{register:?}");
+            assert!(copy.uses.is_empty(), "{register:?} reads no register: {:?}", copy.uses);
         }
     }
 
@@ -1508,6 +1796,68 @@ mod tests {
         assert_eq!(got.insns()[0].uses, vec![2], "the instruction was given a fresh value it did not need");
     }
 
+    /// A word pinned to EAX is in AX where an idiom names EAX: it was copied
+    /// again on every run (`stosw`'s value, 1,531 copies over vsgcc m32 made
+    /// by the allocator after the early copies had placed them).
+    #[test]
+    fn test_a_word_already_in_the_wide_register_an_idiom_names_is_not_copied() {
+        let restore = semantics(Operation::Restore, "restore", vec![], vec![]);
+        let mut one = Insn::new(0x10, Some((0x10, 0x14)), Some(restore), vec![], vec![2]);
+        one.requires = vec![(Held { value: 2, width: 2, offset: 0 }, RegId::EAX)];
+        let body = LirBody::new(
+            "one",
+            0x10,
+            vec![LirBlock::new(0x10, vec![Arc::new(one)]).into()],
+            IndexMap::default(),
+            IndexMap::default(),
+        );
+        let (got, fixed) =
+            constrained(&body, Some(&pinned(&[(2, RegId::EAX)])), &crate::backend::classes::RegisterClasses::m16());
+        assert!(fixed.is_empty(), "a copy was minted for a word already in eax: {fixed:?}");
+        assert_eq!(got.insns()[0].uses, vec![2]);
+    }
+
+    /// Constraining what was constrained adds nothing: the copies the first
+    /// run made are where the instructions want them, a word in EAX among
+    /// them.
+    #[test]
+    fn test_constraining_twice_is_constraining_once() {
+        let restore = semantics(Operation::Restore, "restore", vec![], vec![]);
+        let mut one = Insn::new(0x10, Some((0x10, 0x14)), Some(restore), vec![], vec![2]);
+        one.requires = vec![(Held { value: 2, width: 2, offset: 0 }, RegId::EAX)];
+        let body = LirBody::new(
+            "one",
+            0x10,
+            vec![LirBlock::new(0x10, vec![Arc::new(one)]).into()],
+            IndexMap::default(),
+            IndexMap::default(),
+        );
+        let classes = crate::backend::classes::RegisterClasses::m16();
+        let (once, fixed) = constrained(&body, Some(&IndexMap::default()), &classes);
+        assert!(!fixed.is_empty(), "the first run copies the word into eax");
+        let (twice, again) = constrained(&once, Some(&fixed), &classes);
+        assert!(again.keys().all(|value| fixed.contains_key(value)), "a second copy was made: {again:?}");
+        assert_eq!(twice.insns().len(), once.insns().len());
+    }
+
+    /// A byte pinned to AH is not in AL: the low byte is a register of its own.
+    #[test]
+    fn test_a_byte_in_ah_is_copied_where_an_idiom_wants_al() {
+        let restore = semantics(Operation::Restore, "restore", vec![], vec![]);
+        let mut one = Insn::new(0x10, Some((0x10, 0x14)), Some(restore), vec![], vec![2]);
+        one.requires = vec![(Held { value: 2, width: 1, offset: 0 }, RegId::AL)];
+        let body = LirBody::new(
+            "one",
+            0x10,
+            vec![LirBlock::new(0x10, vec![Arc::new(one)]).into()],
+            IndexMap::default(),
+            IndexMap::default(),
+        );
+        let (_, fixed) =
+            constrained(&body, Some(&pinned(&[(2, RegId::AH)])), &crate::backend::classes::RegisterClasses::m16());
+        assert!(!fixed.is_empty(), "a byte in ah was taken for one in al");
+    }
+
     /// `a[i] = (char)i` into a frame array: `trunc` reads the low byte of the
     /// index in place, so one value needed a byte register (ax..dx) and si
     /// or di at once, and the allocator refused the body ("value may be in
@@ -1622,6 +1972,43 @@ mod tests {
         assert_eq!(stuck(&body), 1, "premise: the index has no register");
         let got = super::distinct_classes(&body, 7, &target::BUILT_IN, &m16);
         assert_eq!(stuck(&got), 0);
+    }
+
+    /// m16 BASIC `Dot%` -O2: the coalescer joined a loop counter with its
+    /// start, which the entry reads once as an index. The read confined the
+    /// counter to si/di for the whole loop, and both array offsets read there
+    /// as indexes were spilled. The cold index read takes a copy of its own
+    /// after the coalescer, so the counter keeps every word register.
+    #[test]
+    fn test_a_counter_read_once_as_an_index_outside_its_loop_keeps_every_register() {
+        let cell = Mem {
+            base: Some(Held { value: 2, width: 2, offset: 0 }),
+            index: Some(Held { value: 1, width: 2, offset: 0 }),
+            ..Mem::new(Some(Addr::new(Space::Literal, 0)), 2)
+        };
+        let lea =
+            _insn(semantics(Operation::Address, "lea", vec![held(3, 2)], vec![Loc::Mem(cell)]), &[3], &[2, 1], 0x14);
+        let dec =
+            _insn(semantics(Operation::Binary, "sub", vec![held(1, 2)], vec![held(1, 2), imm(1, 2)]), &[1], &[1], 0x20);
+        let branch = _insn(semantics(Operation::Branch, "jne", vec![], vec![]), &[], &[], 0x22);
+        let body = flow(vec![
+            block_to(0x10, vec![defined(1, 0x10), defined(2, 0x12), lea], &[0x20]),
+            block_to(0x20, vec![dec, branch], &[0x20, 0x30]),
+            block_to(0x30, vec![], &[]),
+        ]);
+        let m16 = crate::backend::classes::RegisterClasses::m16();
+        let indexes = m16.word_indexes.clone();
+        let class_of_1 = |body: &LirBody| {
+            crate::backend::regclass::classes(body, &BTreeSet::from([1]), &target::BUILT_IN, &m16).get(&1).cloned()
+        };
+        assert_eq!(class_of_1(&body), Some(indexes.clone()), "premise: the counter is confined to the indexes");
+        let mut step = super::ColdReadCopies {
+            classes: m16.clone(),
+            segments: target::BUILT_IN.clone(),
+            pinned: IndexMap::default(),
+        };
+        let got = crate::model::passes::LIRTransform::transform(&mut step, body).expect("copies");
+        assert_ne!(class_of_1(&got), Some(indexes), "the counter is still confined to si/di");
     }
 
     // ---- hoisted ----
@@ -1811,5 +2198,181 @@ mod laziness_tests {
         assert_eq!(shared([&ax_bx].into_iter()), Some(2));
         assert_eq!(shared([&ax_bx, &bx_cx].into_iter()), Some(1));
         assert_eq!(shared([&ax_bx, &bx_cx, &si_di].into_iter()), Some(0));
+    }
+}
+
+/// POC (LLRM_FIXED_COPIES_EARLY): the copies into and out of required
+/// registers made before TwoAddress and the coalescer, where the pin's ISel
+/// makes them (`CopyToReg`/`CopyFromReg`), instead of inside `RegAlloc`.
+/// The pins `confined` admits. A pin outside every register its value's uses
+/// allow is released: the delivery that made it is split instead. A selector
+/// pin is released for the allocator to choose again, unless a fixed operand
+/// placed it (`kept`). The value is named when a released pin has no
+/// delivering occurrence to split (only meaningful before any split).
+pub fn admitted(
+    body: &LirBody,
+    pinned: &IndexMap<u32, RegId>,
+    confined: &regclass::Classes,
+    segments: &target::Segments,
+    kept: &IndexMap<u32, RegId>,
+) -> (IndexMap<u32, RegId>, Option<u32>) {
+    let regs = body.regs();
+    let outside: BTreeSet<u32> = pinned
+        .iter()
+        .filter(|(value, register)| {
+            confined
+                .get(*value)
+                .is_some_and(|choices| !choices.iter().any(|choice| ir::root(*choice) == ir::root(**register)))
+        })
+        .map(|(value, _register)| *value)
+        .collect();
+    let undelivered = if outside.is_empty() {
+        None
+    } else {
+        let delivered: BTreeSet<u32> = body
+            .blocks
+            .iter()
+            .flat_map(|block| &block.insns)
+            .flat_map(|one| one.delivers.iter().map(|(held, _register)| held.value))
+            .collect();
+        outside.difference(&delivered).next().copied()
+    };
+    let selectors: BTreeSet<RegId> = segments.selectors.iter().copied().collect();
+    let kept_pins = pinned
+        .iter()
+        .filter(|(value, register)| {
+            !outside.contains(*value)
+                && (kept.contains_key(*value)
+                    || !(regs.is_segment(**register) && confined.get(*value) == Some(&selectors)))
+        })
+        .map(|(value, register)| (*value, *register))
+        .collect();
+    (kept_pins, undelivered)
+}
+
+pub struct FixedCopies {
+    pub classes: std::rc::Rc<RegisterClasses>,
+    pub size: bool,
+    pub segments: crate::backend::target::Segments,
+    /// The pins the allocator is given (`RegAlloc::new`).
+    pub pinned: IndexMap<u32, RegId>,
+}
+
+#[cfg(test)]
+impl FixedCopies {
+    /// The step as the m16 built-in target runs it, before an allocator given
+    /// `pinned`.
+    pub(crate) fn m16(pinned: &IndexMap<u32, RegId>) -> Self {
+        Self {
+            classes: RegisterClasses::m16(),
+            size: false,
+            segments: target::BUILT_IN.clone(),
+            pinned: pinned.clone(),
+        }
+    }
+}
+
+impl crate::model::passes::LIRTransform for FixedCopies {
+    fn class_name(&self) -> &'static str {
+        "FixedCopies"
+    }
+
+    fn name(&self) -> &str {
+        "fixedcopies"
+    }
+
+    fn transform(
+        &mut self,
+        body: LirBody,
+    ) -> Result<LirBody, String> {
+        if body.blocks.iter().any(|block| !block.phis.is_empty()) {
+            return Ok(body);
+        }
+        // What the allocator did before its own constraints: a value read in
+        // two classes takes a copy for each, and a far operand names its
+        // selector.
+        let mut given = self.pinned.clone();
+        for (value, register) in &body.pins {
+            given.entry(*value).or_insert(*register);
+        }
+        let floor = given.keys().copied().max().map_or(0, |one| one + 1);
+        let (uses, mut confined) = regclass::confining(&body, &self.segments, &self.classes);
+        // The cold reads wait for `ColdReadCopies`: the coalescer's joins make
+        // most of them.
+        let mut body = match peeled_given(&body, floor, &uses, Peels { disjoint: true, cold_reads: false }) {
+            Some(peeled) => {
+                confined = regclass::classes(&peeled, &BTreeSet::new(), &self.segments, &self.classes);
+                peeled
+            }
+            None => body,
+        };
+        if let Some(rewritten) = regclass::explicit_selectors_given(&body, Some(&given), &self.segments, &confined) {
+            confined = regclass::classes(&rewritten, &BTreeSet::new(), &self.segments, &self.classes);
+            body = rewritten;
+        }
+        let (given, undelivered) = admitted(&body, &given, &confined, &self.segments, &body.pins);
+        if let Some(value) = undelivered {
+            return Err(format!(
+                "value#{value} is pinned outside its register class and has no defining occurrence to split"
+            ));
+        }
+        let (mut made, fixed) = constrained(&body, Some(&given), &self.classes, self.size);
+        if let Some(value) =
+            fixed.iter().find(|(value, register)| given.get(*value).is_some_and(|had| had != *register))
+        {
+            return Err(format!("value#{} is pinned and required in different registers", value.0));
+        }
+        // A pin released above leaves the body too.
+        made.pins.retain(|value, _register| given.contains_key(value));
+        made.pins.extend(fixed.iter().map(|(value, register)| (*value, *register)));
+        let mut made = hoisted(&made, &fixed);
+        // A copy of an undefined value is undefined too.
+        if made.insns().iter().any(|one| crate::processimpdefs::implicit_def_of(one).is_some()) {
+            made = crate::processimpdefs::processed_before_allocation(&made);
+        }
+        Ok(made)
+    }
+}
+
+/// `InstrEmitter.cpp`'s `MinRCSize` copies for cold reads: a read outside a
+/// value's deepest loop that would leave it fewer than four registers reads a
+/// copy of its own. DEVIATE CR-1 greedy-anyisa 2026-12-14: the pin makes them
+/// at selection; here they wait for the coalescer, whose joins make most of
+/// them (m16 `Dot%`: joining a counter with its start, read once as an index,
+/// left the counter in si and spilled both array offsets). `machined` keeps the
+/// cheaper of the function with and without them. Exit: closes when greedy's
+/// `tryInstructionSplit` (`regionsplit.rs`) is translated and the cold
+/// narrow-read counter is unchanged on the 230-EXE Os gate.
+pub struct ColdReadCopies {
+    pub classes: std::rc::Rc<RegisterClasses>,
+    pub segments: crate::backend::target::Segments,
+    /// The pins the allocator is given (`RegAlloc::new`).
+    pub pinned: IndexMap<u32, RegId>,
+}
+
+impl crate::model::passes::LIRTransform for ColdReadCopies {
+    fn class_name(&self) -> &'static str {
+        "ColdReadCopies"
+    }
+
+    fn name(&self) -> &str {
+        "coldreadcopies"
+    }
+
+    fn transform(
+        &mut self,
+        body: LirBody,
+    ) -> Result<LirBody, String> {
+        if !NARROW.with(Cell::get) || body.blocks.iter().any(|block| !block.phis.is_empty()) {
+            return Ok(body);
+        }
+        // A pinned value's register is chosen; `FixedCopies` placed its reads.
+        let pinned = |value: u32| self.pinned.contains_key(&value) || body.pins.contains_key(&value);
+        let floor = self.pinned.keys().chain(body.pins.keys()).copied().max().map_or(0, |one| one + 1);
+        let uses: Vec<regclass::Use> = regclass::confining_uses(&body, &self.segments, &self.classes)
+            .into_iter()
+            .filter(|one| !pinned(one.value))
+            .collect();
+        Ok(peeled_given(&body, floor, &uses, Peels { disjoint: false, cold_reads: true }).unwrap_or(body))
     }
 }

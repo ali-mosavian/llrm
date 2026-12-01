@@ -331,15 +331,27 @@ class RtLib(unittest.TestCase):
             env.pop("OURS_RTLIB", None)
             if rtlib:
                 env["OURS_RTLIB"] = rtlib
-            r = subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), CC, "Os", out, "idiv_loop_os"], capture_output=True, text=True, env=env, timeout=900)
+            r = subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), CC, "Os", out, "compound_assignment_types"], capture_output=True, text=True, env=env, timeout=900)
             self.assertEqual(r.returncode, 0, r.stderr[-300:])
-            return int(open(out).read().split("\t")[2])
+            return tuple(int(x) for x in open(out).read().split("\t")[2:4])
 
-    def test_the_archive_link_is_the_product_figure(self):
+    def test_the_default_link_is_the_product_link_and_bss_is_asked_for(self):
+        """2026-11-30: ours_cr linked the scratch cells in BSS unless OURS_RTLIB was set: every 6502 table and glue number (74 clk a call) was a
+        program nobody ships (loop_interchange read 24.9k clocks over the bar, on the product link it is 3.4% ahead). The default is the archive."""
         with tempfile.TemporaryDirectory() as tmp:
             lib = os.path.join(tmp, "rt.lib")
             subprocess.run([sys.executable, os.path.join(HERE, "mkrt.py"), CC, lib, os.path.join(tmp, "w")], check=True, capture_output=True, timeout=1200)
-            self.assertEqual(self.size(lib) - self.size(None), 3)
+            default, bss = self.size(None), self.size("bss")
+            self.assertEqual(default, self.size(lib))
+            self.assertLess(default[0], bss[0], "zero-page scratch is two-byte operands")
+            self.assertLess(default[1], bss[1], "zero-page scratch is 3 clocks where absolute is 4")
+
+    def test_the_65c02_archive_builds(self):
+        """2026-11-30: mkrt assembled every member with `ca65 -t sim6502`: a 65C02 member (`stz`) was an error, the default link of OURS_CPU=65c02 died."""
+        with tempfile.TemporaryDirectory() as tmp:
+            made = subprocess.run([sys.executable, os.path.join(HERE, "mkrt.py"), CC, os.path.join(tmp, "rt.lib"), os.path.join(tmp, "w"), "--target=65c02-sim65"],
+                                  capture_output=True, text=True, timeout=1200)
+            self.assertEqual(made.returncode, 0, made.stderr[-300:])
 
 RT = os.path.join(HERE, "..", "..", "crates", "target", "llrm-6502", "runtime", "mos_rt.s")
 
@@ -392,10 +404,12 @@ class NotForThisTarget(unittest.TestCase):
         corpus = tempfile.mkdtemp(); out = os.path.join(tempfile.mkdtemp(), "o.tsv")
         Path(corpus, "m32.c").write_text("// flags: -O2 -m32\nint main(void) { return 0; }\n")
         Path(corpus, "m32.out").write_text("1\n")
-        env = dict(os.environ, OURS_RT=RT, OURS_CORPUS=corpus)
+        # the stub compiler exists, so the default would build the product runtime with it: this test is about N/A, not the link
+        env = dict(os.environ, OURS_RT=RT, OURS_CORPUS=corpus, OURS_RTLIB="bss")
         cc = os.path.join(corpus, "cc"); Path(cc).write_text("#!/bin/sh\nexit 1\n"); os.chmod(cc, 0o755)
-        subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), cc, "O1", out, "m32"],
-                       capture_output=True, text=True, env=env, timeout=120)
+        done = subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), cc, "O1", out, "m32"],
+                              capture_output=True, text=True, env=env, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr[-300:])
         self.assertNotEqual(json.load(open(out + ".json"))[0][1], "N/A")
 
 class Runner(unittest.TestCase):

@@ -3,6 +3,7 @@
 
 pub mod addressing;
 pub mod calling;
+pub mod inline_asm;
 pub mod instr;
 pub mod isa;
 pub mod layout;
@@ -425,6 +426,13 @@ pub trait BuilderArch {
     fn x87_stack_top(&self) -> Option<RegId> {
         None
     }
+    /// [`Target::asm_register`].
+    fn asm_register(
+        &self,
+        name: &str,
+    ) -> inline_asm::AsmRegister {
+        inline_asm::AsmRegister::Register(self.register_named(name))
+    }
 }
 
 impl<T: Target> BuilderArch for T {
@@ -458,6 +466,12 @@ impl<T: Target> BuilderArch for T {
     fn x87_stack_top(&self) -> Option<RegId> {
         Target::x87_stack_top(self)
     }
+    fn asm_register(
+        &self,
+        name: &str,
+    ) -> inline_asm::AsmRegister {
+        Target::asm_register(self, name)
+    }
 }
 
 impl BuilderArch for &dyn Target {
@@ -487,6 +501,12 @@ impl BuilderArch for &dyn Target {
     }
     fn x87_stack_top(&self) -> Option<RegId> {
         Target::x87_stack_top(*self)
+    }
+    fn asm_register(
+        &self,
+        name: &str,
+    ) -> inline_asm::AsmRegister {
+        Target::asm_register(*self, name)
     }
     fn full(&self) -> Option<&dyn Target> {
         Some(*self)
@@ -534,6 +554,14 @@ pub fn x86_uncheap_move_immediate_at_size(
     value: i64,
 ) -> bool {
     matches!(bytes, 2 | 4) && matches!(value, 1 | -1)
+}
+
+/// Where `FixedCopies` runs (`Target::fixed_copies_at`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FixedCopiesAt {
+    BeforeTwoAddress,
+    AfterCoalescer,
+    AfterScheduler,
 }
 
 pub trait Target {
@@ -669,6 +697,37 @@ pub trait Target {
         false
     }
 
+    /// Where the copies that put each fixed-register operand in its register
+    /// (`FixedCopies`) are made: after the register coalescer, not before it.
+    /// DEVIATE FC-AFTER-COALESCE x87 2026-12-31: the pin selects them before
+    /// `RegisterCoalescer`, and a coalescer that sees them changed QuickrBasic
+    /// at -Os against the tip's order (qb-canonical, 126 objects: m32 +54 B,
+    /// m64 +84 B, m16 EXEs +16 B in 21 programs; after the coalescer m32
+    /// -48 B, m64 +39 B, m16 net -232 B). Exit: closes when the early order is
+    /// at most the late one on QB m32 and m64 Os and the m16 gate; re-measure
+    /// at every coalescer change.
+    ///
+    /// DEVIATE FC-AFTER-SCHEDULER x87 2026-12-31: x86-64 makes them right
+    /// before the allocator, as the tip did inside it. After the coalescer QB
+    /// m64 Os grew +29 B against the tip (B_GPUT +25 B: the allocator's ties
+    /// fall the other way); here, with the entry's last-parameter-first order,
+    /// it is the tip's bytes. Exit: closes when `AfterCoalescer` is at most the
+    /// tip on QB m64 Os.
+    fn fixed_copies_at(&self) -> FixedCopiesAt {
+        FixedCopiesAt::BeforeTwoAddress
+    }
+
+    /// The copies of the registers' values are made in the order selection
+    /// numbered the values, not in the ABI's register order. The pin's
+    /// selection copies a function's parameters that way (last parameter
+    /// first in 161 of 176 QB-runtime entries, from its MIR) and isel
+    /// numbers them alike; the tip's allocator-side copies took it. The
+    /// ABI's order is measured better on x86-16 and x86-32. Reversing the
+    /// ABI's order instead grew synth.c `voice` +178 B (QB m64 Os).
+    fn copies_in_selection_order(&self) -> bool {
+        false
+    }
+
     /// MachineCSE keeps a compare whose difference nothing reads apart from the
     /// same difference made in a later block, when that difference overwrites
     /// an operand still live (CSE-CMP): sharing them moves the subtract in
@@ -707,9 +766,10 @@ pub trait Target {
         true
     }
 
-    /// Whether `MachineLICM` takes an instruction that reads no register (an address of a
-    /// symbol) as a candidate, as the pin's `IsLoopInvariantInst` does. DEVIATE: off where a
-    /// port has not measured it; the allocator makes a constant again where it wants it.
+    /// Whether `MachineLICM` takes an instruction that reads no register (an
+    /// address of a symbol) as a candidate, as the pin's
+    /// `IsLoopInvariantInst` does. DEVIATE: off where a port has not
+    /// measured it; the allocator makes a constant again where it wants it.
     fn hoists_register_free_ops(&self) -> bool {
         false
     }
@@ -778,6 +838,20 @@ pub trait Target {
     /// The register the DAG names the top of the x87 stack by (the pin's
     /// `FP0`), where the target has an x87 unit.
     fn x87_stack_top(&self) -> Option<RegId> {
+        None
+    }
+
+    /// Where a register an inline block names lives: by default the register
+    /// `name` is.
+    fn asm_register(
+        &self,
+        name: &str,
+    ) -> inline_asm::AsmRegister {
+        inline_asm::AsmRegister::Register(self.register_named(name))
+    }
+
+    /// The target's facts for GCC inline assembly, where it takes it.
+    fn inline_asm(&self) -> Option<inline_asm::InlineAsm> {
         None
     }
 
@@ -887,14 +961,6 @@ pub trait Target {
     /// Whether -O1 code (bytes and clocks both strict) takes the size divide
     /// too: only where its clocks stay under the bar; -Os always does.
     fn small_divide_at_o1(&self) -> bool {
-        false
-    }
-
-    /// DEVIATE DIV-HOT: where a size build takes the size divide, an `i64`
-    /// divide in a loop takes the speed routine. The size routine is a bit
-    /// a round, some 600 instructions slower; the module pays the speed
-    /// one's extra bytes once.
-    fn fast_divide_in_loops_at_size(&self) -> bool {
         false
     }
 

@@ -28,7 +28,7 @@ use llrm_mir::context::ConstantKind;
 use llrm_mir::edit::Position;
 use llrm_mir::intrinsics::Intrinsic;
 use llrm_mir::module::{Linkage, Module, Operand};
-use llrm_mir::opcode::{AttrName, Attribute, CallInfo, CastOp, Flags, Opcode};
+use llrm_mir::opcode::{Attribute, CallInfo, CastOp, Flags, Opcode};
 
 use super::expansion;
 
@@ -54,11 +54,18 @@ pub(crate) fn stored_bytes(length: i64) -> i64 {
 /// memory operation covering `size` bytes, the widest being `i32`; `None` past
 /// `limit` operations. A last operation wider than the bytes left overlaps the
 /// one before it.
+///
+/// DEVIATE MEMCPY-EXACT-TAIL (owner x87, exit 2026-12-31): the pin overlaps
+/// only where the next narrower type cannot cover the rest (`NewVTSize <
+/// Size`); with `exact_tail` it also overlaps where that type covers it
+/// exactly (6 bytes: `i32` at 0 and 2, not `i32` and `i16`), so a later load
+/// straddling the split still forwards from one store.
 pub(crate) fn inline_widths(
     size: u64,
     widest: u64,
     limit: usize,
     volatile: bool,
+    exact_tail: bool,
 ) -> Option<Vec<u64>> {
     let (mut left, mut width) = (size, widest);
     let mut ops = Vec::new();
@@ -66,7 +73,7 @@ pub(crate) fn inline_widths(
         let mut taken = width;
         while taken > left {
             let narrower = width / 2;
-            if !ops.is_empty() && !volatile && narrower < left {
+            if !ops.is_empty() && !volatile && (narrower < left || (exact_tail && narrower == left && narrower > 1)) {
                 // a misaligned access is fast on x86: overlap the previous
                 // bytes
                 taken = left;
@@ -90,10 +97,8 @@ pub fn expanded(
     module: &mut Module,
     convention: u32,
     symbol: &str,
-    inline_variable: bool,
     rep_movsb: bool,
     rep_movs_speed_max: u64,
-    inline_variable_unlooped: bool,
 ) -> Result<(), String> {
     let needs = |intrinsic: Intrinsic| matches!(intrinsic, Intrinsic::MemCpy).then_some(());
     // SSE2 is x86-64's baseline, so its pieces are 16 bytes
@@ -107,46 +112,17 @@ pub fn expanded(
         .as_deref()
         .and_then(|text| llrm_mir::datalayout::DataLayout::parse(text).ok())
         .map_or(4, |layout| if layout.pointer(0).bits == 64 { 16 } else { 4 });
-    // DEVIATE MEM-OS-REP: a variable fill in a loop keeps the call; the selector
-    // makes the others `rep stosb`.
-    if inline_variable_unlooped {
-        let fills = |intrinsic: Intrinsic| matches!(intrinsic, Intrinsic::MemSet).then_some(());
-        expansion::expand_calls(module, fills, |_, function, call, ()| {
-            let at_size = llrm_mir::memory::has(&function.attrs, "optsize")
-                || llrm_mir::memory::has(&function.attrs, "minsize");
-            let instruction = function.instruction(call);
-            if !at_size
-                || matches!(instruction.operands[2], Operand::Constant(_))
-                || !in_loop(function, call)
-            {
-                return Ok(());
-            }
-            let Opcode::Call(info) = &instruction.opcode else { return Ok(()) };
-            let mut info = info.clone();
-            info.attrs.push(Attribute::Flag(AttrName::new(FILL_CALL)));
-            function.set_opcode(call, Opcode::Call(info));
-            Ok(())
-        })?;
-    }
     let mut any = false;
     expansion::expand_calls(module, needs, |context, function, call, ()| {
-        any |= calls(
-            context,
-            function,
-            call,
-            widest,
-            inline_variable,
-            rep_movsb,
-            rep_movs_speed_max,
-            inline_variable_unlooped,
-        );
+        any |= calls(context, function, call, widest, rep_movsb, rep_movs_speed_max);
         Ok(())
     })?;
     if !any {
         return Ok(());
     }
-    // The routine's result is dropped, as `getMemcpy`'s void `RetTy` has it: a copy ending the function is then a
-    // sibling call (the caller's void return matches).
+    // The routine's result is dropped, as `getMemcpy`'s void `RetTy` has it: a
+    // copy ending the function is then a sibling call (the caller's void
+    // return matches).
     let (pointer, word, returns) = {
         let types = &module.context.types;
         (types.ptr(0), types.int(32), types.void())
@@ -167,16 +143,7 @@ pub fn expanded(
     };
     let reference = module.reference(id);
     expansion::expand_calls(module, needs, |context, function, call, ()| {
-        if !calls(
-            context,
-            function,
-            call,
-            widest,
-            inline_variable,
-            rep_movsb,
-            rep_movs_speed_max,
-            inline_variable_unlooped,
-        ) {
+        if !calls(context, function, call, widest, rep_movsb, rep_movs_speed_max) {
             return Ok(());
         }
         let instruction = function.instruction(call).clone();
@@ -194,7 +161,8 @@ pub fn expanded(
                 Operand::Value(function.instruction(made).result.expect("a value"))
             }
         };
-        // `EmitTargetCodeForMemcpy`'s `isTailCall`: the call is a tail call as the intrinsic was.
+        // `EmitTargetCodeForMemcpy`'s `isTailCall`: the call is a tail call as
+        // the intrinsic was.
         let tail = match &instruction.opcode {
             Opcode::Call(original) => original.tail,
             _ => Default::default(),
@@ -225,10 +193,8 @@ fn calls(
     function: &llrm_mir::module::Function,
     call: llrm_mir::module::InstId,
     widest: u64,
-    inline_variable: bool,
     rep_movsb: bool,
     rep_movs_speed_max: u64,
-    inline_variable_unlooped: bool,
 ) -> bool {
     let instruction = function.instruction(call);
     let Opcode::Call(info) = &instruction.opcode else { return false };
@@ -262,32 +228,15 @@ fn calls(
         let at_size =
             llrm_mir::memory::has(&function.attrs, "optsize") || llrm_mir::memory::has(&function.attrs, "minsize");
         let limit = if at_size { 4 } else { 8 };
-        if u64::try_from(bytes).is_ok_and(|bytes| inline_widths(bytes, widest, limit, volatile).is_some()) {
+        if u64::try_from(bytes).is_ok_and(|bytes| inline_widths(bytes, widest, limit, volatile, false).is_some()) {
             return false;
         }
-        // DEVIATE REP-MOVS-SPEED (`Tuning::rep_movs_at_speed_max`): at speed, aligned blocks up to the target's limit
-        // are `rep movs`, as gcc's generic strategy has them.
+        // DEVIATE REP-MOVS-SPEED (`Tuning::rep_movs_at_speed_max`): at speed,
+        // aligned blocks up to the target's limit are `rep movs`, as
+        // gcc's generic strategy has them.
         if !at_size && align(0) >= 4 && align(1) >= 4 && bytes <= u128::from(rep_movs_speed_max) {
             return false;
         }
-    }
-    // DEVIATE MEM-1 (`Tuning::inline_variable_memcpy`, exit 2026-11-20): at
-    // speed a length known only at run time is left to the selector's `rep
-    // movs`.
-    let sized = llrm_mir::memory::has(&function.attrs, "optsize") || llrm_mir::memory::has(&function.attrs, "minsize");
-    if inline_variable && !sized && !matches!(instruction.operands[2], Operand::Constant(_)) {
-        return false;
-    }
-    // DEVIATE MEM-OS-REP (`Tuning::inline_variable_memcpy_at_size`, exit
-    // 2026-12-06): tuned for size, a variable length outside every loop is
-    // `rep movsb` (gcc's `decide_alg`: `optimize_insn_for_size_p` takes
-    // `rep_prefix_1_byte` for an unknown size), the pin's call otherwise.
-    if inline_variable_unlooped
-        && sized
-        && !matches!(instruction.operands[2], Operand::Constant(_))
-        && !in_loop(function, call)
-    {
-        return false;
     }
     if align(0) < 4 || align(1) < 4 {
         return true;
@@ -300,17 +249,4 @@ fn calls(
         },
         _ => true,
     }
-}
-
-/// The call attribute marking a fill the target keeps a call.
-pub const FILL_CALL: &str = "llrm-fill-call";
-
-/// Whether `call` is in a natural loop: a copy in one keeps the call (glibc's is faster than the `rep` startup).
-fn in_loop(
-    function: &llrm_mir::module::Function,
-    call: llrm_mir::module::InstId,
-) -> bool {
-    let Some(block) = function.parent(call) else { return false };
-    let shape = llrm_analysis::cfg::Shape::of(function);
-    shape.loops.iter().any(|one| one.body.contains(&llrm_analysis::cfg::id(block)))
 }

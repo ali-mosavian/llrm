@@ -6,18 +6,23 @@
 //! At -Os the pass rotates a counted loop whose copied guard does not fold, and
 //! leaves an uncounted one (`Tti::rotation_guard_must_fold_at_size`), noting
 //! both. A module with a noted loop is compiled again with the decision
-//! reversed, and the finished code decides:
-//! - the unrotated compile is kept if it is smaller (`keeps_at_size`) and
-//!   executes no more, laid out (`Price::laid_out`);
-//! - the compile that also rotates the left loops is kept if it executes less
-//!   for at most `ROTATION_HOT_BYTES_PER_LOOP` bytes a loop
-//!   (`keeps_rotation_hot`).
+//! reversed, and the finished code decides. Every trial here keeps the other
+//! compile by the -Os choice (`trial::chooses_at_size`): fewer bytes, a tie
+//! broken by the work.
+//!
+//! DEVIATE OS-INLINE-TRIAL (owner qb-arm64-synth-gfx, exit 2026-12-04): the
+//! calls the -Os size guard refused and the pin's cost accepts are built
+//! inlined in a second compile, group by group (`trial::accepted`), and kept
+//! by the -Os choice, a tie broken by the call-weighted work ([`weighted`],
+//! [`keeps_inlined`]). The weighting differs on purpose
+//! from the trials above, which read `work` per function alone (row
+//! ARM64-TRIAL-CALL-REACH): a copy inlined in a loop would otherwise read as
+//! that many runs against one run of the callee it replaces.
 //!
 //! DEVIATE SD535 (owner llrm-arm64-vec, exit 2026-12-05): the pin expands a
 //! divide by a constant at -Os and keeps it at `minsize`. A module with such a
-//! divide is compiled both ways, and the divides are kept where the clocks the
-//! expansion saves are too small a share for the bytes it adds
-//! ([`expansion_pays`]).
+//! divide is compiled both ways, and the divides are kept by the -Os choice
+//! ([`keeps_divided`]).
 //!
 //! # Price
 //! [`price`]: bytes are four a word plus the pool; work is `executed` of each
@@ -33,7 +38,6 @@
 use llrm_codegen::backend::executed;
 use llrm_codegen::model::lir::{BlockOdds, LirBlock, LirBody};
 use llrm_support::hash::HashMap;
-use llrm_transforms::trial;
 
 use crate::emit::Function;
 use crate::frame::Lowered;
@@ -52,6 +56,9 @@ pub struct Price {
     pub laid_out: f64,
     /// Divides executed: slow, so a clock more than a unit of `work`.
     pub divides: f64,
+    /// `work` with each function counted as often as the module calls it
+    /// ([`weighted`]); NaN where a call could not be read.
+    pub weighted: f64,
 }
 
 thread_local! {
@@ -59,6 +66,7 @@ thread_local! {
     static UNMERGED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static MERGED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static WORK: std::cell::Cell<Option<(f64, f64, f64)>> = const { std::cell::Cell::new(None) };
+    static SHAPES: std::cell::RefCell<Vec<Shape>> = const { std::cell::RefCell::new(Vec::new()) };
     static DIVIDES_KEPT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -106,31 +114,13 @@ pub fn divides_by_constant(module: &llrm_mir::module::Module) -> bool {
 const CLOCKS_PER_WORK: f64 = 0.3;
 const CLOCKS_PER_DIVIDE: f64 = 8.0;
 
-/// Percent of its clocks a module must save for each percent of its bytes the
-/// expansion adds (SD535): the 6502's `[share] percent_per_percent` for its
-/// speed multiply at -Os. At 1 (break-even) recpow and switch expanded, +39%
-/// and +22% bytes for -15% and -17% clocks that stay over gcc's bytes; at 4
-/// only the four cells whose bytes grow by under 8% expand (frames, jpeg_fixed,
-/// nbody_fixed, stft_fixed). The static price cannot see a divide overlap, so
-/// the threshold, not the price, keeps the rest.
-const SHARE_PERCENT_PER_PERCENT: f64 = 4.0;
-
-/// Whether the compile that expands a divide by a constant (`expanded`) is
-/// kept over the one that keeps the divides (`divided`): it is no larger, or
-/// the share of clocks it saves is at least `SHARE_PERCENT_PER_PERCENT` times
-/// the share of bytes it adds. A price with no finite estimate keeps the pin's
-/// expansion.
-pub fn expansion_pays(
+/// Whether the compile that keeps the divides by a constant (`divided`) is
+/// kept over the pin's expansion (`expanded`), a tie broken by the clocks.
+pub fn keeps_divided(
     expanded: Price,
     divided: Price,
 ) -> bool {
-    let clocks = |price: Price| CLOCKS_PER_WORK * price.work + CLOCKS_PER_DIVIDE * price.divides;
-    let (now, was) = (clocks(expanded), clocks(divided));
-    if now.is_nan() || was.is_nan() || was <= 0.0 || divided.bytes <= 0 {
-        return true;
-    }
-    let added = expanded.bytes - divided.bytes;
-    added <= 0 || (was - now) / was >= SHARE_PERCENT_PER_PERCENT * added as f64 / divided.bytes as f64
+    chooses(expanded, divided, |price| CLOCKS_PER_WORK * price.work + CLOCKS_PER_DIVIDE * price.divides)
 }
 
 /// Whether the compile that merges no global of an `optsize` function is
@@ -157,37 +147,134 @@ pub fn take_merged() -> usize {
     MERGED.with(|cell| cell.replace(0))
 }
 
-/// Bytes one unmerged global costs: its own `adrp` and `add`.
-const BYTES_PER_UNMERGED_GLOBAL: i64 = 8;
-
-/// The model's frequencies are estimates: a gain under this share of the work
-/// is noise (jpeg_fixed -Os modelled 0.004% and ran 5,497 instructions more).
-const MIN_GAIN: f64 = 0.001;
+/// Bytes of each function by symbol, as [`price`] counts them: what
+/// `trial::accepted` compares per group of inlined sites.
+pub fn bytes_by_function(functions: &[Function]) -> std::collections::BTreeMap<String, i64> {
+    functions
+        .iter()
+        .map(|function| {
+            let words: usize = function.blocks.iter().map(crate::emit::words).sum();
+            let pool: usize = function.pool.iter().map(|entry| entry.bytes.len()).sum();
+            (function.symbol.clone(), 4 * words as i64 + pool as i64)
+        })
+        .collect()
+}
 
 /// DEVIATE GM-TRIAL: whether the compile that merges nothing at -Os is kept
-/// over `kept`, which merged `merged` globals GM-OPTSIZE takes: it executes
-/// less, for no more than the `adrp`+`add` each global needs of its own. A
-/// merged base reaches its members by offset, so a loop that indexes them pays
-/// an `add` a trip (particle -Os: 6.5% more instructions than gcc and clang, 36
-/// B smaller). Or it is the smaller object and runs no more (a merged base
-/// held across a call took a callee-saved register and a frame: QuickrBasic
-/// prnval.c -Os +12 B, nhstutil.c +20 B): -Os is bytes first.
+/// over `kept`, a tie broken by the work. A merged base held across a call
+/// took a callee-saved register and a frame (QuickrBasic prnval.c -Os +12 B,
+/// nhstutil.c +20 B).
 pub fn keeps_unmerged(
     kept: Price,
     other: Price,
-    merged: usize,
 ) -> bool {
-    if kept.work.is_nan() || other.work.is_nan() {
-        return false;
+    chooses(kept, other, |price| price.work)
+}
+
+/// One finished function for [`weighted`]: its work per call, and the calls it
+/// makes with how often each runs per call of it.
+struct Shape {
+    name: String,
+    work: f64,
+    calls: Vec<(String, f64)>,
+}
+
+/// Each function's work times the calls it takes: a callee kept apart runs
+/// once per call of it, not once. Summing the functions alone counts a copy
+/// inlined at a loop site as that many runs and the callee it replaces as
+/// one (gline -Os: `cut` into the clip loop, 144 B smaller, read 3% slower
+/// by `work`). A function nothing in the module calls runs once; a function
+/// in a cycle is taken once (the back edge is dropped). NaN where the work or
+/// a call could not be read.
+fn weighted(shapes: &[Shape]) -> f64 {
+    let at: HashMap<&str, usize> = shapes.iter().enumerate().map(|(at, shape)| (shape.name.as_str(), at)).collect();
+    if shapes.iter().any(|shape| shape.work.is_nan()) {
+        return f64::NAN;
     }
-    let runs_less = kept.work - other.work >= MIN_GAIN * kept.work;
-    let runs_no_more = other.work - kept.work <= MIN_GAIN * kept.work;
-    (runs_less && other.bytes - kept.bytes <= BYTES_PER_UNMERGED_GLOBAL * merged as i64)
-        || (other.bytes < kept.bytes && runs_no_more)
+    // Callers before callees: a depth-first order over the call edges, a back
+    // edge ignored.
+    let mut order = Vec::with_capacity(shapes.len());
+    let mut state = vec![0u8; shapes.len()];
+    for root in 0..shapes.len() {
+        if state[root] != 0 {
+            continue;
+        }
+        let mut stack = vec![(root, 0usize)];
+        while let Some((now, next)) = stack.pop() {
+            if state[now] == 0 {
+                state[now] = 1;
+            }
+            let edges = &shapes[now].calls;
+            if let Some(callee) =
+                edges.iter().skip(next).enumerate().find_map(|(skip, (name, _))| {
+                    at.get(name.as_str()).filter(|&&to| state[to] == 0).map(|&to| (skip, to))
+                })
+            {
+                stack.push((now, next + callee.0 + 1));
+                stack.push((callee.1, 0));
+            } else {
+                state[now] = 2;
+                order.push(now);
+            }
+        }
+    }
+    order.reverse();
+    let mut times = vec![0.0f64; shapes.len()];
+    let mut called = vec![false; shapes.len()];
+    let position: HashMap<usize, usize> = order.iter().enumerate().map(|(place, &one)| (one, place)).collect();
+    for &one in &order {
+        for (name, _) in &shapes[one].calls {
+            if let Some(&to) = at.get(name.as_str())
+                && position[&to] > position[&one]
+            {
+                called[to] = true;
+            }
+        }
+    }
+    for &one in &order {
+        let runs = if called[one] { times[one] } else { 1.0 };
+        times[one] = runs;
+        for (name, per_call) in &shapes[one].calls {
+            if let Some(&to) = at.get(name.as_str())
+                && position[&to] > position[&one]
+            {
+                times[to] += runs * per_call;
+            }
+        }
+    }
+    shapes.iter().zip(&times).map(|(shape, runs)| shape.work * if *runs > 0.0 { *runs } else { 1.0 }).sum()
+}
+
+/// The callee of each call and tail call of `function`, in block order.
+fn callees(function: &MFunc) -> Vec<Option<String>> {
+    function
+        .blocks
+        .iter()
+        .flat_map(|block| block.ops.iter())
+        .filter_map(|op| match op {
+            Op::Call { callee, .. } => Some(match callee {
+                crate::mfunc::Callee::Symbol(name) => Some(name.clone()),
+                crate::mfunc::Callee::Register(_) => None,
+            }),
+            Op::Return { tail: Some(callee), .. } => Some(match callee {
+                crate::mfunc::Callee::Symbol(name) => Some(name.clone()),
+                crate::mfunc::Callee::Register(_) => None,
+            }),
+            // A call the selector made after the ops (a libcall, an atomic
+            // helper).
+            Op::I(Inst::Branch { link: true, target }) => Some(match target {
+                crate::mc::inst::Target::Symbol { name, .. } => Some(name.clone()),
+                _ => None,
+            }),
+            Op::I(Inst::BranchReg { link: true, .. }) => Some(None),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Starts summing the work of the functions lowered on this thread.
 pub fn start() {
+    SHAPES.with(|shapes| shapes.borrow_mut().clear());
     WORK.with(|work| work.set(Some((0.0, 0.0, 0.0))));
 }
 
@@ -208,7 +295,15 @@ pub fn add(
     let before = crate::lir_body::to_lir(function).ok().map(|lowered| lowered.body);
     let early = before.as_ref().and_then(work);
     // A function the layout cannot be read for is priced as it was.
-    let placed = finished(function, blocks, likelihood).as_ref().and_then(work).or(early);
+    // Layout moves jumps, it does not make code run a thousand times more: a
+    // laid-out estimate past `LAID_OUT_LIMIT` times the unplaced one is the
+    // model's frequency running away (a recursive `chop` read 5e11 for 10300),
+    // and the function is priced as it was.
+    let placed = finished(function, blocks, likelihood)
+        .as_ref()
+        .and_then(work)
+        .filter(|placed| early.is_none_or(|early| *placed <= LAID_OUT_LIMIT * early.max(1.0)))
+        .or(early);
     let is_divide = |one: &llrm_codegen::model::lir::Insn| {
         one.what
             .as_ref()
@@ -216,6 +311,42 @@ pub fn add(
             .is_some_and(|name| name.starts_with("SDIV") || name.starts_with("UDIV"))
     };
     let divides = before.as_ref().and_then(|body| executed::count_where(body, &is_divide));
+    // The calls the work weighs a callee by: the k-th call of the body is the
+    // k-th call op; a count that differs leaves the work unweighted (NaN).
+    let calls = before.as_ref().and_then(|body| {
+        let runs = executed::executed(body)?;
+        // `calls` also lists every return: only a call or a tail jump is one.
+        let named: HashMap<i64, bool> = body
+            .blocks
+            .iter()
+            .flat_map(|block| block.insns.iter())
+            .map(|one| {
+                let name = one.what.as_ref().and_then(|what| what.name.as_deref()).unwrap_or_default();
+                (one.at, name.starts_with("CALL") || name.starts_with("TCRETURN") || name == "BL" || name == "BLR")
+            })
+            .collect();
+        let mut at: Vec<(i64, f64)> =
+            runs.calls.into_iter().filter(|(at, _)| named.get(at).copied().unwrap_or(false)).collect();
+        at.sort_by_key(|(at, _)| *at);
+        let names = callees(function);
+        (names.len() == at.len()).then(|| {
+            names.into_iter().zip(at).filter_map(|(name, (_, per_call))| name.map(|name| (name, per_call))).collect()
+        })
+    });
+    SHAPES.with(|shapes| {
+        shapes
+            .borrow_mut()
+            .push(
+                Shape {
+                    name: function.name.clone(),
+                    work: early.unwrap_or(f64::NAN),
+                    calls: calls.clone().unwrap_or_default(),
+                },
+            )
+    });
+    if calls.is_none() {
+        SHAPES.with(|shapes| shapes.borrow_mut().last_mut().expect("pushed").work = f64::NAN);
+    }
     WORK.with(|cell| {
         // A function with no finite estimate poisons the sum: no work saved is
         // claimed.
@@ -228,6 +359,10 @@ pub fn add(
         }));
     });
 }
+
+/// How many times the unplaced work the laid-out work of a function may be:
+/// the taken branches and jumps layout adds are a few times the instructions.
+const LAID_OUT_LIMIT: f64 = 8.0;
 
 /// The finished `blocks` of `function` as a body: what runs is the placed
 /// code's, a loop's test copied into its latch and a `b` to the next block
@@ -372,71 +507,59 @@ pub fn price(functions: &[Function]) -> Price {
         })
         .sum();
     let (work, laid_out, divides) = finish();
-    Price { bytes, work, laid_out, divides }
+    let weighted = SHAPES.with(|shapes| weighted(&shapes.borrow()));
+    Price { bytes, work, laid_out, divides, weighted }
+}
+
+/// The -Os choice between `kept` and `other` (`trial::chooses_at_size`), the
+/// work saved read by `work`: unpriced (NaN) counts as unknown, which a byte
+/// fewer still wins.
+fn chooses(
+    kept: Price,
+    other: Price,
+    work: impl Fn(Price) -> f64,
+) -> bool {
+    llrm_transforms::trial::chooses_at_size(other.bytes - kept.bytes, Some(work(kept) - work(other)))
 }
 
 /// Whether `other` is kept over `kept` after a compile that left the loops
-/// unrotated.
+/// unrotated, a tie broken by the laid-out work.
 pub fn keeps_unrotated(
     kept: Price,
     other: Price,
-    hot: bool,
-    loops: usize,
-    cap: Option<i64>,
 ) -> bool {
-    if kept.laid_out.is_nan() || other.laid_out.is_nan() || kept.work.is_nan() || other.work.is_nan() {
-        return false;
-    }
-    let added = other.bytes - kept.bytes;
-    let laid_saved = (kept.laid_out - other.laid_out).round() as i64;
-    let saved = (kept.work - other.work).round() as i64;
-    // Smaller, and costing at most the target's cap (DEVIATE
-    // OS-TRIAL-CLOCK-CAP) of the laid-out work: a 0.3% model difference
-    // does not outweigh a 10% smaller object (fib -Os, 124 -> 112 B).
-    trial::keeps_smaller_at_size(added, laid_saved, kept.laid_out.round() as i64, cap)
-        && !(hot && trial::keeps_rotation_hot(-saved, -added, loops, trial::ROTATION_HOT_BYTES_PER_LOOP))
+    chooses(kept, other, |price| price.laid_out)
 }
 
 /// DEVIATE INLINEHINT-GROWTH-TRIAL (owner m16-b, exit 2026-12-20): whether the
 /// compile that keeps the calls of `inlinehint` callees the -Os size guard
-/// would refuse is kept over `kept`: the object is smaller and the work grows
-/// by at most the target's cap. gcc's `-Os` inlines a declared-`inline`
+/// would refuse is kept over `kept`. gcc's `-Os` inlines a declared-`inline`
 /// callee only where the unit does not grow; the pin's hint threshold lets it
 /// in at any size (QuickrBasic array.c: `arry_esize`, 23 units, into four
 /// callers), and what the copies fold to only the object says.
-///
-/// gcc weighs no clocks there, so the work the calls cost may grow by the
-/// target's `cap` or by a quarter of the percent of bytes the object saves,
-/// whichever is more (sfm16_dbg -Os: `sf_clz32`, 18 units, into six sites,
-/// 2472 -> 2072 B for 1.5% more work, put back by a flat 1% cap).
 pub fn keeps_unhinted(
     kept: Price,
     other: Price,
-    cap: Option<i64>,
 ) -> bool {
-    if kept.work.is_nan() || other.work.is_nan() {
-        return false;
-    }
-    let saved = (kept.work - other.work).round() as i64;
-    let added = other.bytes - kept.bytes;
-    let share = if kept.bytes > 0 { -added * 100 / kept.bytes / 4 } else { 0 };
-    let cap = cap.map(|cap| cap.max(share));
-    trial::keeps_smaller_at_size(added, saved, kept.work.round() as i64, cap)
+    chooses(kept, other, |price| price.work)
+}
+
+/// DEVIATE OS-INLINE-TRIAL: whether the compile that inlines the calls the
+/// size guard refused is kept over `kept`, a tie broken by the work with each
+/// function counted as often as it is called ([`weighted`]).
+pub fn keeps_inlined(
+    kept: Price,
+    other: Price,
+) -> bool {
+    chooses(kept, other, |price| price.weighted)
 }
 
 /// Whether the compile that also rotates the left loops is kept over `kept`.
 pub fn keeps_rotated(
     kept: Price,
     other: Price,
-    loops: usize,
 ) -> bool {
-    !(kept.work.is_nan() || other.work.is_nan())
-        && trial::keeps_rotation_hot(
-            (kept.work - other.work).round() as i64,
-            other.bytes - kept.bytes,
-            loops,
-            trial::ROTATION_HOT_BYTES_PER_LOOP,
-        )
+    chooses(kept, other, |price| price.work)
 }
 
 /// Whether `platform`'s target asks for the trial at `size` builds.
@@ -450,4 +573,67 @@ pub fn asked(
     let tti = crate::machine::Arm64Machine { platform };
     let tti = llrm_mir::target::Machine::tti(&tti)?;
     (size && tti.rotation_guard_must_fold_at_size() && tti.rotation_trial_at_size()).then(|| tti.rotation_hot_at_size())
+}
+
+#[cfg(test)]
+mod size_choice_tests {
+    use super::*;
+
+    const KINDS: [&str; 6] =
+        ["unrotated", "keep-hinted-calls", "inline-refused", "rotation-hot", "unmerged", "divides"];
+
+    fn price(
+        bytes: i64,
+        work: f64,
+    ) -> Price {
+        Price { bytes, work, laid_out: work, divides: 0.0, weighted: work }
+    }
+
+    /// Whether the trial `kind`'s compile of `bytes` and `work` replaces a
+    /// kept one of 100 B and 1000 work.
+    fn chosen(
+        kind: &str,
+        bytes: i64,
+        work: f64,
+    ) -> bool {
+        let (kept, other) = (price(100, 1000.0), price(bytes, work));
+        match kind {
+            "unrotated" => keeps_unrotated(kept, other),
+            "keep-hinted-calls" => keeps_unhinted(kept, other),
+            "inline-refused" => keeps_inlined(kept, other),
+            "rotation-hot" => keeps_rotated(kept, other),
+            "unmerged" => keeps_unmerged(kept, other),
+            "divides" => keeps_divided(kept, other),
+            _ => unreachable!(),
+        }
+    }
+
+    /// The -Os trials weighed clocks against bytes, each by its own rule
+    /// (a 1% cap, a share of the bytes saved, bytes per global or a share of
+    /// clocks per share of bytes). At -Os bytes decide; clocks only break a
+    /// tie (ruling of 2026-11-28).
+    #[test]
+    fn at_os_a_byte_fewer_wins_whatever_it_costs_in_clocks() {
+        for kind in KINDS {
+            assert!(chosen(kind, 99, 1e9), "{kind}: 1 B smaller put back");
+            assert!(!chosen(kind, 101, 1.0), "{kind}: 1 B larger kept");
+        }
+    }
+
+    #[test]
+    fn at_os_clocks_break_a_tie_in_bytes() {
+        for kind in KINDS {
+            assert!(chosen(kind, 100, 999.0), "{kind}: as small and faster put back");
+            assert!(!chosen(kind, 100, 1001.0), "{kind}: as small and slower kept");
+            assert!(!chosen(kind, 100, 1000.0), "{kind}: a full tie replaced the pass's result");
+        }
+    }
+
+    /// A work the model could not price does not stop a smaller object.
+    #[test]
+    fn at_os_an_unpriced_smaller_object_still_wins() {
+        for kind in KINDS {
+            assert!(chosen(kind, 99, f64::NAN), "{kind}: 1 B smaller, unpriced, put back");
+        }
+    }
 }

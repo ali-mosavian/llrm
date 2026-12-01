@@ -22,6 +22,9 @@ const PREDECESSOR_LIMIT: usize = 1000;
 /// `TailDupPlacementThreshold`: the instructions a block may hold and be
 /// copied (1 for size).
 const TAIL_DUPLICATION: usize = 2;
+/// What a computed goto may hold after allocation (`TailDuplicator`'s
+/// `max(MaxDuplicateCount, 10)`).
+const COMPUTED_GOTO_SIZE: usize = 10;
 
 /// `TailDupPlacementAggressiveThreshold`, at -O3.
 const TAIL_DUPLICATION_AGGRESSIVE: usize = 4;
@@ -55,6 +58,13 @@ fn above(
 /// to be placed over a block that other blocks also reach.
 const HOT: f64 = llrm_analysis::branchprob::LIKELY;
 
+#[cfg(test)]
+thread_local! {
+    /// `(calls, membership probes)` of `has_same_successors`, for the test that
+    /// keeps a call to the successors it has, not their square.
+    pub(super) static SUCCESSOR_PROBES: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
 struct Chain {
     blocks: Vec<usize>,
     /// Predecessors outside the chain not yet placed
@@ -81,7 +91,8 @@ struct Placer {
     active: u32,
     serial: u32,
     optimize_size: bool,
-    /// DEVIATE LOOP-TOP-JMP: fall-throughs weighed in clocks; `None`: the pin's count.
+    /// DEVIATE LOOP-TOP-JMP: fall-throughs weighed in clocks; `None`: the pin's
+    /// count.
     top: Option<TopClocks>,
     entry: usize,
     /// The loop's blocks in layout order (`BlockFilterSet`), and where
@@ -95,6 +106,8 @@ struct Placer {
     /// reaching them.
     blocks: Vec<Block>,
     dead: Vec<bool>,
+    /// The blocks whose address is taken, where a computed goto is copied.
+    goto_targets: Option<HashSet<i64>>,
     /// The tail-duplication threshold in instructions (`TailDupSize`).
     dup_size: usize,
     /// DEVIATE TAILDUP-HOT: blocks above `dup_size` copied where it pays.
@@ -120,12 +133,15 @@ fn succ_seen(
     index.get(&to).is_some_and(|to| seen.contains(to))
 }
 
-/// DEVIATE TAILDUP-HOT (owner x86-m32, exit 2026-12-05): a block of up to
-/// `size` instructions above the pin's bound (`TailDupSize`, 2 at -O2, 4 at
-/// -O3) is copied into the predecessors that jump to it when the jumps the
-/// copies save, at those predecessors' own run counts, are worth more than the
-/// copies' bytes at the speed rate. A loop latch is priced like any block,
-/// less the taken branch back its copy ends in (x_cordic -O2, x_collatz -O2).
+/// DEVIATE TAILDUP-HOT (owner x86-m32, exit 2026-12-21, measured 2026-11-30 QB
+/// m32 -O2: ours is +1819 B (bytes are not judged at -O2) and -0.40% model clk
+/// (judged) vs the pin, 42 of 126 modules on 14 programs, worst int_index
+/// +3.1%): a block of up to `size` instructions above the pin's bound
+/// (`TailDupSize`, 2 at -O2, 4 at -O3) is copied into the predecessors that
+/// jump to it when the jumps the copies save, at those predecessors' own run
+/// counts, are worth more than the copies' bytes at the speed rate. A loop
+/// latch is priced like any block, less the taken branch back its copy ends in
+/// (x_cordic -O2, x_collatz -O2).
 #[derive(Clone, Copy, Debug)]
 pub struct HotTailDup {
     pub size: usize,
@@ -187,6 +203,7 @@ pub(super) fn order(
     top: Option<TopClocks>,
     epilogue: usize,
     ext_tsp: Option<bool>,
+    goto_targets: Option<HashSet<i64>>,
 ) -> (Vec<Block>, BlockOdds) {
     let index: IndexMap<i64, usize> = blocks.iter().enumerate().map(|(place, block)| (block.at, place)).collect();
     let entry = index.get(&entry).copied().unwrap_or(0);
@@ -199,6 +216,7 @@ pub(super) fn order(
     let mut placer = Placer::new(blocks, odds, busy, &index, size, aggressive, tail_dup, hot, entry);
     placer.top = top;
     placer.epilogue = epilogue;
+    placer.goto_targets = goto_targets;
     for found in natural {
         let Some(&header) = index.get(&found.header) else { continue };
         for at in found.body.to_set().iter() {
@@ -280,17 +298,22 @@ impl Placer {
             blocks: blocks.to_vec(),
             dead: vec![false; n],
             // DEVIATE (timings.times): a target may state a smaller bound.
-            dup_size: tail_dup.unwrap_or(usize::MAX).min(if size {
-                1
-            } else if aggressive {
-                TAIL_DUPLICATION_AGGRESSIVE
-            } else {
-                TAIL_DUPLICATION
-            }),
+            dup_size: tail_dup
+                .unwrap_or(usize::MAX)
+                .min(
+                    if size {
+                        1
+                    } else if aggressive {
+                        TAIL_DUPLICATION_AGGRESSIVE
+                    } else {
+                        TAIL_DUPLICATION
+                    },
+                ),
             hot: hot.filter(|_| !size),
             latch: vec![false; n],
             rerouted: Vec::new(),
             epilogue: 0,
+            goto_targets: None,
         }
     }
 
@@ -590,15 +613,33 @@ impl Placer {
         (best, dup)
     }
 
-    /// `hasSameSuccessors`.
+    /// `hasSameSuccessors`: `successors` is the set the pin keeps (a
+    /// `SmallPtrSet`) of the list `list`, so a test is one probe per
+    /// successor, not a scan of the list; a block whose list is `list` itself
+    /// (a dispatch copied into its handlers) is all of them in one comparison.
     fn has_same_successors(
         &self,
         block: usize,
-        successors: &[usize],
+        list: &[usize],
+        successors: &HashSet<usize>,
     ) -> bool {
-        self.succ[block].len() == successors.len()
-            && !successors.contains(&block)
-            && self.succ[block].iter().all(|to| successors.contains(to))
+        let theirs = &self.succ[block];
+        let probed = |probes: usize| {
+            #[cfg(test)]
+            SUCCESSOR_PROBES.with(|one| one.set((one.get().0 + 1, one.get().1 + probes)));
+            #[cfg(not(test))]
+            let _ = probes;
+        };
+        if theirs.len() != successors.len() || successors.contains(&block) {
+            probed(1);
+            return false;
+        }
+        if theirs == list {
+            probed(1);
+            return true;
+        }
+        probed(1 + theirs.len());
+        theirs.iter().all(|to| successors.contains(to))
     }
 
     /// `isTrellis`: `block` and the other blocks that go to its two viable
@@ -613,6 +654,7 @@ impl Placer {
             return false;
         }
         let successors = &self.succ[block];
+        let successor_set: HashSet<usize> = successors.iter().copied().collect();
         let mut seen: HashSet<usize> = HashSet::default();
         for &to in viable {
             if self.pred[to].len() > PREDECESSOR_LIMIT {
@@ -634,7 +676,7 @@ impl Placer {
                 if !seen.insert(from) {
                     continue;
                 }
-                if !self.has_same_successors(from, successors) {
+                if !self.has_same_successors(from, successors, &successor_set) {
                     return false;
                 }
             }

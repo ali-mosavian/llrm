@@ -33,6 +33,7 @@
 use llrm_lir::registers::RegId;
 use llrm_support::hash::{HashMap, HashSet};
 
+use crate::graph::{Graph, Layout};
 use crate::mfunc::{Inst, Kind, MFunction, Operand, Reg};
 use crate::regalloc::{Assignment, Target};
 use crate::sink::{Jump, flags_live_after, safe_to_move};
@@ -195,6 +196,15 @@ fn position<C>(
     function.blocks.iter().position(|block| block.id == id).expect("a block that exists")
 }
 
+/// `MachineBasicBlock::hasAddressTaken`: a table or a `goto *` reaches the
+/// block by its symbol, so the fold keeps it where it is and as it is.
+fn address_taken<C>(
+    function: &MFunction<C>,
+    id: u32,
+) -> bool {
+    function.address_symbols.iter().any(|(block, _)| *block == id)
+}
+
 /// `MachineBasicBlock::canFallThrough`: control can run off the end into the
 /// next block, or a branch names the next block ("it can obviously reach, even
 /// though the branch should get folded to fall through implicitly").
@@ -204,20 +214,25 @@ fn can_fall_through<C>(
 ) -> bool {
     let Some(next) = function.blocks.get(at + 1) else { return false };
     !function.blocks[at].insts.last().is_some_and(|last| last.barrier)
-        || analyze(function, at).is_some_and(|branches| branches.taken == Some(next.id) || branches.other == Some(next.id))
+        || analyze(function, at)
+            .is_some_and(|branches| branches.taken == Some(next.id) || branches.other == Some(next.id))
 }
 
 /// The blocks that name `id` in a terminator, and the block before it when
-/// that falls into it (`predecessors`).
-fn predecessors<C>(
+/// that falls into it (`predecessors`): the scan the kept lists are checked
+/// against in a debug build.
+#[cfg(debug_assertions)]
+fn scanned_predecessors<C>(
     function: &MFunction<C>,
     id: u32,
 ) -> Vec<usize> {
     let at = position(function, id);
     (0..function.blocks.len())
         .filter(|&other| {
-            terminators(&function.blocks[other].insts).iter().any(|inst| names(inst, id))
-                || (other + 1 == at && can_fall_through(function, other))
+            let insts = &function.blocks[other].insts;
+            // not `terminators`: this check is not the work the count measures
+            let first = insts.iter().rposition(|inst| !inst.terminator).map_or(0, |last| last + 1);
+            insts[first..].iter().any(|inst| names(inst, id)) || (other + 1 == at && can_fall_through(function, other))
         })
         .collect()
 }
@@ -284,8 +299,184 @@ enum Step {
     Done(bool),
 }
 
-struct Folder<'a, C, J> {
+/// The function being folded, and the edges of its blocks, kept as the folds
+/// edit it through the methods here (`MachineBasicBlock::predecessors` is kept
+/// current by the pin; each query here scanned every block). Any other change
+/// through the mutable borrow drops them.
+struct Tracked<'a, C> {
     function: &'a mut MFunction<C>,
+    graph: std::cell::RefCell<Option<Graph>>,
+    layout: std::cell::RefCell<Layout>,
+}
+
+/// The edges out of the block at `at`, sorted, without repeats: the blocks its
+/// terminators name and the one after it when it can fall into it.
+fn edges_of<C>(
+    function: &MFunction<C>,
+    at: usize,
+    out: &mut Vec<u32>,
+) {
+    out.clear();
+    for inst in terminators(&function.blocks[at].insts) {
+        if inst.terminator {
+            out.extend(inst.operands.iter().filter_map(|operand| match operand {
+                Operand::Block(id) => Some(*id),
+                _ => None,
+            }));
+        }
+    }
+    if can_fall_through(function, at) {
+        out.push(function.blocks[at + 1].id);
+    }
+    out.sort_unstable();
+    out.dedup();
+}
+
+impl<'a, C> Tracked<'a, C> {
+    fn new(function: &'a mut MFunction<C>) -> Self {
+        Tracked { function, graph: std::cell::RefCell::new(None), layout: std::cell::RefCell::new(Layout::default()) }
+    }
+
+    fn at(
+        &self,
+        id: u32,
+    ) -> usize {
+        self.layout.borrow_mut().at(&self.function.blocks, id, || {})
+    }
+
+    /// The blocks that name `id` in a terminator, and the block before it when
+    /// that falls into it, in layout order (`predecessors`).
+    fn predecessors(
+        &self,
+        id: u32,
+    ) -> Vec<usize> {
+        let mut cached = self.graph.borrow_mut();
+        let graph = cached.get_or_insert_with(|| {
+            let function: &MFunction<C> = &*self.function;
+            Graph::build(&function.blocks, |at, out| edges_of(function, at, out))
+        });
+        let mut kept: Vec<usize> = graph.predecessors(id).iter().map(|&from| self.at(from)).collect();
+        kept.sort_unstable();
+        #[cfg(debug_assertions)]
+        assert_eq!(kept, scanned_predecessors(&*self.function, id), "stale predecessors of block {id}");
+        kept
+    }
+
+    /// The jumps of these blocks changed, or their neighbours in the layout.
+    fn relink(
+        &mut self,
+        ids: &[u32],
+    ) {
+        let Some(mut graph) = self.graph.get_mut().take() else { return };
+        let function: &MFunction<C> = &*self.function;
+        let layout = self.layout.get_mut();
+        graph.relink(ids, |id| layout.at(&function.blocks, id, || {}), |at, out| edges_of(function, at, out));
+        *self.graph.get_mut() = Some(graph);
+    }
+
+    fn remove_branch(
+        &mut self,
+        at: usize,
+    ) {
+        let id = self.function.blocks[at].id;
+        remove_branch(self.function, at);
+        self.relink(&[id]);
+    }
+
+    fn insert_branch<J: Jump>(
+        &mut self,
+        at: usize,
+        taken: u32,
+        other: Option<u32>,
+        cond: Option<&Inst>,
+    ) {
+        let id = self.function.blocks[at].id;
+        insert_branch::<C, J>(self.function, at, taken, other, cond);
+        self.relink(&[id]);
+    }
+
+    fn replace_uses(
+        &mut self,
+        at: usize,
+        old: u32,
+        new: u32,
+    ) {
+        let id = self.function.blocks[at].id;
+        replace_uses(self.function, at, old, new);
+        self.relink(&[id]);
+    }
+
+    /// The block, and the ones whose next block changes: the one before it and
+    /// the one before its new place.
+    fn move_to(
+        &mut self,
+        id: u32,
+        index: impl FnOnce(&MFunction<C>) -> usize,
+    ) {
+        let before = position(self.function, id).checked_sub(1).map(|at| self.function.blocks[at].id);
+        move_to(self.function, id, index);
+        self.layout.get_mut().invalidate();
+        let after = position(self.function, id).checked_sub(1).map(|at| self.function.blocks[at].id);
+        let ids: Vec<u32> = [before, Some(id), after].into_iter().flatten().collect();
+        self.relink(&ids);
+    }
+
+    /// The block at `at` is dropped: it reaches no one, and the block before it
+    /// falls into the one after it.
+    fn remove_block(
+        &mut self,
+        at: usize,
+    ) {
+        let before = at.checked_sub(1).map(|at| self.function.blocks[at].id);
+        let gone = self.function.blocks.remove(at);
+        self.forget(gone.id, before);
+    }
+
+    /// The block at `at` ends the block before it (`splice`).
+    fn merge_into_previous(
+        &mut self,
+        at: usize,
+    ) {
+        let before = self.function.blocks[at - 1].id;
+        let gone = self.function.blocks.remove(at);
+        let gone_id = gone.id;
+        self.function.blocks[at - 1].insts.extend(gone.insts);
+        self.forget(gone_id, Some(before));
+    }
+
+    fn forget(
+        &mut self,
+        gone: u32,
+        before: Option<u32>,
+    ) {
+        self.layout.get_mut().invalidate();
+        if let Some(graph) = self.graph.get_mut() {
+            graph.forget(gone);
+        }
+        if let Some(before) = before {
+            self.relink(&[before]);
+        }
+    }
+}
+
+impl<C> std::ops::Deref for Tracked<'_, C> {
+    type Target = MFunction<C>;
+
+    fn deref(&self) -> &MFunction<C> {
+        self.function
+    }
+}
+
+impl<C> std::ops::DerefMut for Tracked<'_, C> {
+    fn deref_mut(&mut self) -> &mut MFunction<C> {
+        *self.graph.get_mut() = None;
+        self.layout.get_mut().invalidate();
+        self.function
+    }
+}
+
+struct Folder<'a, C, J> {
+    function: Tracked<'a, C>,
     /// Where the registers are, for `HoistCommonCodeInSuccs`.
     assignment: Option<&'a Assignment>,
     /// `getNumber` of each block, by id, as the sweep began.
@@ -294,6 +485,9 @@ struct Folder<'a, C, J> {
     crossing: crate::tailmerge::Crossing<'a>,
     /// Block frequencies by id that tail merging keeps current.
     frequencies: Option<&'a mut HashMap<u32, f64>>,
+    /// Whether a call area stays in the block that opens it
+    /// ([`Jump::call_area`]).
+    keep_areas: bool,
     jump: std::marker::PhantomData<J>,
 }
 
@@ -303,89 +497,89 @@ impl<C, J: Jump> Folder<'_, C, J> {
         &mut self,
         id: u32,
     ) -> Step {
-        let at = position(self.function, id);
+        let at = position(&self.function, id);
         let fall_through = (at + 1 < self.function.blocks.len()).then(|| self.function.blocks[at + 1].id);
-        let current = analyze(self.function, at);
+        let current = analyze(&self.function, at);
 
-        if self.function.blocks[at].insts.is_empty() {
-            let preds = predecessors(self.function, id);
+        if self.function.blocks[at].insts.is_empty() && !address_taken(&self.function, id) {
+            let preds = self.function.predecessors(id);
             if preds.is_empty() {
                 return Step::Done(false);
             }
             let Some(next) = fall_through else { return Step::Done(false) };
             for pred in preds {
-                replace_uses(self.function, pred, id, next);
+                self.function.replace_uses(pred, id, next);
             }
             // nothing names it now, and what fell into it falls into `next`
-            self.function.blocks.remove(at);
+            self.function.remove_block(at);
             return Step::Done(true);
         }
 
         let prev = at - 1;
-        let prior = analyze(self.function, prev);
+        let prior = analyze(&self.function, prev);
         if let Some(prior) = &prior {
             if let (Some(taken), Some(other)) = (prior.taken, prior.other) {
                 if taken == other {
-                    remove_branch(self.function, prev);
+                    self.function.remove_branch(prev);
                     if taken != id {
-                        insert_branch::<C, J>(self.function, prev, taken, None, None);
+                        self.function.insert_branch::<J>(prev, taken, None, None);
                     }
                     return Step::Again;
                 }
             }
             if prior.cond.is_none()
                 && prior.taken.is_none()
-                && predecessors(self.function, id).len() == 1
-                && prior_successors(self.function, prev) == 1
-                && is_successor(self.function, prev, id)
+                && self.function.predecessors(id).len() == 1
+                && prior_successors(&self.function, prev) == 1
+                && is_successor(&self.function, prev, id)
+                && !address_taken(&self.function, id)
             {
-                let block = self.function.blocks.remove(at);
-                self.function.blocks[prev].insts.extend(block.insts);
+                self.function.merge_into_previous(at);
                 return Step::Done(true);
             }
             if prior.taken == Some(id) && prior.other.is_none() {
-                remove_branch(self.function, prev);
+                self.function.remove_branch(prev);
                 return Step::Again;
             }
             if prior.other == Some(id) {
-                remove_branch(self.function, prev);
-                insert_branch::<C, J>(self.function, prev, prior.taken.unwrap(), None, prior.cond.as_ref());
+                self.function.remove_branch(prev);
+                self.function.insert_branch::<J>(prev, prior.taken.unwrap(), None, prior.cond.as_ref());
                 return Step::Again;
             }
             if prior.taken == Some(id) {
                 if let Some(reversed) = prior.cond.as_ref().and_then(|cond| J::reverse(cond)) {
-                    remove_branch(self.function, prev);
-                    insert_branch::<C, J>(self.function, prev, prior.other.unwrap(), None, Some(&reversed));
+                    self.function.remove_branch(prev);
+                    self.function.insert_branch::<J>(prev, prior.other.unwrap(), None, Some(&reversed));
                     return Step::Again;
                 }
             }
             if self.function.blocks[at].insts.len() == 1
-                && can_fall_through(self.function, prev)
+                && can_fall_through(&self.function, prev)
                 && current.as_ref().is_some_and(|cur| {
                     cur.taken.is_some()
                         && cur.taken == prior.taken
                         && cur.cond.as_ref().zip(prior.cond.as_ref()).is_some_and(|(a, b)| same_branch(a, b))
                 })
             {
-                remove_branch(self.function, prev);
+                self.function.remove_branch(prev);
                 return Step::Again;
             }
             if self.function.blocks[at].insts.last().is_some_and(|last| last.barrier)
-                && !is_branching(self.function, at)
+                && !is_branching(&self.function, at)
                 && prior.cond.is_some()
                 && prior.other.is_none()
                 && prior.taken == fall_through
             {
                 let mut transform = true;
-                if at + 2 == self.function.blocks.len() && !better_fallthrough(self.function, prior.taken.unwrap(), id)
+                if at + 2 == self.function.blocks.len() && !better_fallthrough(&self.function, prior.taken.unwrap(), id)
                 {
                     transform = false;
                 }
                 if transform {
                     if let Some(reversed) = prior.cond.as_ref().and_then(|cond| J::reverse(cond)) {
-                        remove_branch(self.function, prev);
-                        insert_branch::<C, J>(self.function, prev, id, None, Some(&reversed));
-                        move_to(self.function, id, |function| function.blocks.len());
+                        self.function.remove_branch(prev);
+                        self.function.insert_branch::<J>(prev, id, None, Some(&reversed));
+                        self.function.move_to(id, |function| function.blocks.len());
                         return Step::Done(true);
                     }
                 }
@@ -396,8 +590,8 @@ impl<C, J: Jump> Folder<'_, C, J> {
             if let (Some(taken), Some(other)) = (cur.taken, cur.other) {
                 if other == id && taken != id {
                     if let Some(reversed) = cur.cond.as_ref().and_then(|cond| J::reverse(cond)) {
-                        remove_branch(self.function, at);
-                        insert_branch::<C, J>(self.function, at, other, Some(taken), Some(&reversed));
+                        self.function.remove_branch(at);
+                        self.function.insert_branch::<J>(at, other, Some(taken), Some(&reversed));
                         return Step::Again;
                     }
                 }
@@ -408,12 +602,13 @@ impl<C, J: Jump> Folder<'_, C, J> {
                     .first()
                     .is_some_and(|first| first.terminator && target(first).is_some() && !names_many(first))
                     && taken != id
+                    && !address_taken(&self.function, id)
                 {
-                    remove_branch(self.function, at);
-                    let prev_falls = can_fall_through(self.function, prev);
-                    if !prev_falls || prior.is_some() || !is_successor(self.function, prev, id) {
+                    self.function.remove_branch(at);
+                    let prev_falls = can_fall_through(&self.function, prev);
+                    if !prev_falls || prior.is_some() || !is_successor(&self.function, prev, id) {
                         if prev_falls
-                            && is_successor(self.function, prev, id)
+                            && is_successor(&self.function, prev, id)
                             && let Some(prior) = &prior
                             && prior.taken != Some(id)
                             && prior.other != Some(id)
@@ -422,22 +617,22 @@ impl<C, J: Jump> Folder<'_, C, J> {
                                 None => (id, None),
                                 Some(taken) => (taken, Some(id)),
                             };
-                            remove_branch(self.function, prev);
-                            insert_branch::<C, J>(self.function, prev, new_taken, new_other, prior.cond.as_ref());
+                            self.function.remove_branch(prev);
+                            self.function.insert_branch::<J>(prev, new_taken, new_other, prior.cond.as_ref());
                         }
                         let mut changed = false;
                         let mut to_self = false;
-                        for pred in predecessors(self.function, id) {
+                        for pred in self.function.predecessors(id) {
                             if self.function.blocks[pred].id == id {
                                 to_self = true;
                                 continue;
                             }
                             changed = true;
-                            replace_uses(self.function, pred, id, taken);
-                            if let Some(after) = analyze(self.function, pred) {
+                            self.function.replace_uses(pred, id, taken);
+                            if let Some(after) = analyze(&self.function, pred) {
                                 if after.taken.is_some() && after.taken == after.other {
-                                    remove_branch(self.function, pred);
-                                    insert_branch::<C, J>(self.function, pred, after.taken.unwrap(), None, None);
+                                    self.function.remove_branch(pred);
+                                    self.function.insert_branch::<J>(pred, after.taken.unwrap(), None, None);
                                 }
                             }
                         }
@@ -445,29 +640,29 @@ impl<C, J: Jump> Folder<'_, C, J> {
                             return Step::Done(true);
                         }
                     }
-                    insert_branch::<C, J>(self.function, at, taken, None, None);
+                    self.function.insert_branch::<J>(at, taken, None, None);
                 }
             }
         }
 
-        if !can_fall_through(self.function, prev) {
-            let current_falls = can_fall_through(self.function, at);
+        if !can_fall_through(&self.function, prev) {
+            let current_falls = can_fall_through(&self.function, at);
             let here = *self.number.get(&id).unwrap_or(&at);
-            for pred in predecessors(self.function, id) {
-                let Some(branches) = analyze(self.function, pred) else { continue };
+            for pred in self.function.predecessors(id) {
+                let Some(branches) = analyze(&self.function, pred) else { continue };
                 let pred_id = self.function.blocks[pred].id;
                 let pred_number = *self.number.get(&pred_id).unwrap_or(&pred);
                 if pred_id != id
-                    && !can_fall_through(self.function, pred)
+                    && !can_fall_through(&self.function, pred)
                     && (branches.taken == Some(id) || branches.other == Some(id))
                     && (!current_falls || current.as_ref().is_none_or(|cur| cur.taken.is_none() || cur.other.is_none()))
                     && (!current_falls || here >= pred_number)
                 {
                     if current_falls {
                         let next = self.function.blocks[at + 1].id;
-                        insert_branch::<C, J>(self.function, at, next, None, None);
+                        self.function.insert_branch::<J>(at, next, None, None);
                     }
-                    move_to(self.function, id, |function| position(function, pred_id) + 1);
+                    self.function.move_to(id, |function| position(function, pred_id) + 1);
                     return Step::Again;
                 }
             }
@@ -477,22 +672,22 @@ impl<C, J: Jump> Folder<'_, C, J> {
                     // to, else the one it branches to;
                     // trying both moved it back and forth forever
                     if let Some(succ) = cur.other.or(cur.taken) {
-                        let succ_at = position(self.function, succ);
+                        let succ_at = position(&self.function, succ);
                         if succ != id
                             && succ_at > 0
                             && self.function.blocks[succ_at - 1].id != id
-                            && !can_fall_through(self.function, succ_at - 1)
+                            && !can_fall_through(&self.function, succ_at - 1)
                         {
-                            move_to(self.function, id, |function| position(function, succ));
+                            self.function.move_to(id, |function| position(function, succ));
                             return Step::Again;
                         }
                     }
                 }
                 if let Some(next) = fall_through
-                    && analyze(self.function, prev).is_some()
-                    && is_successor(self.function, prev, next)
+                    && analyze(&self.function, prev).is_some()
+                    && is_successor(&self.function, prev, next)
                 {
-                    move_to(self.function, id, |function| function.blocks.len());
+                    self.function.move_to(id, |function| function.blocks.len());
                     return Step::Done(true);
                 }
             }
@@ -519,8 +714,8 @@ impl<C, J: Jump> Folder<'_, C, J> {
             }
             // dead: nothing branches to it and nothing falls into it
             if let Some(now) = self.function.blocks.iter().position(|block| block.id == id) {
-                if now > 0 && predecessors(self.function, id).is_empty() {
-                    self.function.blocks.remove(now);
+                if now > 0 && self.function.predecessors(id).is_empty() && !address_taken(&self.function, id) {
+                    self.function.remove_block(now);
                     changed = true;
                 }
             }
@@ -745,10 +940,10 @@ impl<C, T: Target<Class = C> + Jump> Folder<'_, C, T> {
         at: usize,
         assignment: &Assignment,
     ) -> bool {
-        let Some(branches) = analyze(self.function, at) else { return false };
+        let Some(branches) = analyze(&self.function, at) else { return false };
         let (Some(taken), Some(_)) = (branches.taken, &branches.cond) else { return false };
         let Some(other) =
-            branches.other.or_else(|| can_fall_through(self.function, at).then(|| self.function.blocks[at + 1].id))
+            branches.other.or_else(|| can_fall_through(&self.function, at).then(|| self.function.blocks[at + 1].id))
         else {
             return false;
         };
@@ -756,17 +951,19 @@ impl<C, T: Target<Class = C> + Jump> Folder<'_, C, T> {
             return false;
         }
         // only this block enters either: an obvious win
-        if predecessors(self.function, taken).len() > 1 || predecessors(self.function, other).len() > 1 {
+        if self.function.predecessors(taken).len() > 1 || self.function.predecessors(other).len() > 1 {
             return false;
         }
         let Some((loc, effects)) = self.hoisting_position(at, assignment) else { return false };
-        let (one, two) = (position(self.function, taken), position(self.function, other));
+        let (one, two) = (position(&self.function, taken), position(&self.function, other));
         let mut run = 0;
         loop {
             let same = {
                 let (first, second) = (&self.function.blocks[one].insts, &self.function.blocks[two].insts);
                 let (Some(head), Some(tail)) = (first.get(run), second.get(run)) else { break };
-                identical(head, tail, assignment) && safe_to_move(&self.function.fixed, head, &mut true)
+                identical(head, tail, assignment)
+                    && safe_to_move(&self.function.fixed, head, &mut true)
+                    && !(self.keep_areas && T::call_area(head).is_some())
             };
             if !same {
                 // HC1: the twin of one head may sit a few independent
@@ -816,7 +1013,7 @@ impl<C, T: Target<Class = C> + Jump> Folder<'_, C, T> {
 /// `BranchFolder::OptimizeFunction` without tail merging or hoisting: true
 /// when anything changed.
 pub fn branch_fold<T: Target + Jump>(function: &mut MFunction<T::Class>) -> bool {
-    fold::<T>(function, None, crate::tailmerge::Crossing::Never, None)
+    fold::<T>(function, None, crate::tailmerge::Crossing::Never, None, false)
 }
 
 /// [`branch_fold`] with `HoistCommonCodeInSuccs`, which needs to know which
@@ -825,16 +1022,29 @@ pub fn branch_fold_hoisting<T: Target + Jump>(
     function: &mut MFunction<T::Class>,
     assignment: &Assignment,
 ) -> bool {
-    fold::<T>(function, Some(assignment), crate::tailmerge::Crossing::Never, None)
+    fold::<T>(function, Some(assignment), crate::tailmerge::Crossing::Never, None, false)
 }
 
-/// [`branch_fold_hoisting`] whose tail merging also joins blocks of different
-/// loops ([`crate::tailmerge::merge_tails_across_loops`]).
-pub fn branch_fold_hoisting_across_loops<T: Target + Jump>(
+/// [`branch_fold_hoisting`] whose tail merging leaves a call's arguments with
+/// their call: a tail does not close a call area it did not open, so the
+/// arguments can be pushed where the call is made and the closing code shared
+/// after (gcc's `-fcrossjumping` runs on the pushed code).
+pub fn branch_fold_hoisting_keeping_call_areas<T: Target + Jump>(
     function: &mut MFunction<T::Class>,
     assignment: &Assignment,
 ) -> bool {
-    fold::<T>(function, Some(assignment), crate::tailmerge::Crossing::Always, None)
+    fold::<T>(function, Some(assignment), crate::tailmerge::Crossing::Never, None, true)
+}
+
+/// [`branch_fold_hoisting`] whose tail merging also joins blocks of different
+/// loops ([`crate::tailmerge::merge_tails_across_loops`]). `frequencies`, by
+/// block id, is kept current as blocks split and merge.
+pub fn branch_fold_hoisting_across_loops<T: Target + Jump>(
+    function: &mut MFunction<T::Class>,
+    assignment: &Assignment,
+    frequencies: &mut HashMap<u32, f64>,
+) -> bool {
+    fold::<T>(function, Some(assignment), crate::tailmerge::Crossing::Always, Some(frequencies), false)
 }
 
 /// [`branch_fold_hoisting`] whose tail merging joins the blocks of the named
@@ -845,7 +1055,7 @@ pub fn branch_fold_hoisting_across_hot_loops<T: Target + Jump>(
     hot: &HashSet<u32>,
     frequencies: &mut HashMap<u32, f64>,
 ) -> bool {
-    fold::<T>(function, Some(assignment), crate::tailmerge::Crossing::Loops(hot), Some(frequencies))
+    fold::<T>(function, Some(assignment), crate::tailmerge::Crossing::Loops(hot), Some(frequencies), false)
 }
 
 fn fold<T: Target + Jump>(
@@ -853,22 +1063,25 @@ fn fold<T: Target + Jump>(
     assignment: Option<&Assignment>,
     crossing: crate::tailmerge::Crossing<'_>,
     frequencies: Option<&mut HashMap<u32, f64>>,
+    keep_areas: bool,
 ) -> bool {
     let mut folder = Folder::<T::Class, T> {
-        function,
+        function: Tracked::new(function),
         assignment,
         number: HashMap::default(),
         crossing,
         frequencies,
+        keep_areas,
         jump: std::marker::PhantomData,
     };
     let mut ever = false;
     loop {
         let mut changed = crate::tailmerge::merge_tails_crossing::<T, _>(
-            folder.function,
+            &mut folder.function,
             folder.assignment,
             folder.crossing,
             folder.frequencies.as_deref_mut(),
+            keep_areas,
         );
         changed |= folder.optimize_branches();
         changed |= folder.hoist_common_code();

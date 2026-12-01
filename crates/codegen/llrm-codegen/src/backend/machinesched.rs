@@ -41,7 +41,7 @@ use std::sync::Arc;
 use llrm_lir::registers::{RegId, Regs};
 
 use crate::backend::classes::RegisterClasses;
-use crate::backend::genericdriver::{RegionPolicy, Scheduler, ZonePressure};
+use crate::backend::genericdriver::{Scheduler, ZonePressure};
 use crate::backend::genericsched::Reason;
 use crate::backend::liveness;
 use crate::backend::liverows::{LiveAt, live_rows};
@@ -160,10 +160,10 @@ pub fn regions(
 /// Whether `one` reads memory and whether it writes it. A `lea` names a cell
 /// and reads none.
 fn memory(one: &Insn) -> (bool, bool) {
-    let Some(what) = &one.what else { return (true, true) };
-    let reads = what.op != Operation::Address && what.sources.iter().any(|place| matches!(place, Loc::Mem(_)));
-    let writes = what.dests.iter().any(|place| matches!(place, Loc::Mem(_)));
-    (reads, writes)
+    if one.what.is_none() {
+        return (true, true);
+    }
+    (one.may_load(), one.may_store())
 }
 
 /// CF, PF, AF, ZF, SF, OF, in the lane numbering of `Lanes::flags`
@@ -485,8 +485,38 @@ pub fn graph(
     model: &dyn SchedulingModel,
     exit: Option<&Insn>,
 ) -> Graph {
+    graph_pinned(insns, regs, bits, model, exit, &IndexMap::default())
+}
+
+/// [`graph`] where the values `pins` names are their registers.
+pub fn graph_pinned(
+    insns: &[Arc<Insn>],
+    regs: Regs,
+    bits: u32,
+    model: &dyn SchedulingModel,
+    exit: Option<&Insn>,
+    pins: &IndexMap<u32, RegId>,
+) -> Graph {
     let n = insns.len();
     let mut effects: Vec<_> = insns.iter().map(|one| liveness::effect(regs, bits, one)).collect();
+    // `addPhysRegDeps`: a value pinned before allocation is its register, so
+    // its defs and uses order with the register's other defs and uses.
+    if !pins.is_empty() {
+        for (one, effect) in insns.iter().zip(&mut effects) {
+            if let Some(effect) = effect {
+                let lanes = |values: &[u32]| {
+                    values
+                        .iter()
+                        .filter_map(|value| pins.get(value))
+                        .fold(crate::backend::peephole::Lanes::new(), |lanes, register| {
+                            lanes.or(&crate::backend::peephole::_lanes(regs, *register))
+                        })
+                };
+                effect.writes = effect.writes.or(&lanes(&one.defines));
+                effect.reads = effect.reads.or(&lanes(&one.uses));
+            }
+        }
+    }
     let decoded = effects.clone();
     // `MOV32r0` writes EFLAGS (it becomes `xor`): a zero made between a flag
     // writer and its reader would break `add; adc` (the pin's scheduler
@@ -600,7 +630,9 @@ pub fn graph(
             register_succ[earlier] = true;
         }
         if aliasing {
-            let apart = |earlier: usize| !insns[earlier].may_alias(one) && one.memory.is_some() && insns[earlier].memory.is_some();
+            let apart = |earlier: usize| {
+                !insns[earlier].may_alias(one) && one.memory.is_some() && insns[earlier].memory.is_some()
+            };
             if reads_memory || writes_memory {
                 edges.extend(stores_before.iter().filter(|&&earlier| !apart(earlier)).map(|&earlier| (earlier, 0)));
             }
@@ -932,8 +964,8 @@ fn constrain_local_copy(
 }
 
 /// `-fast-cluster-threshold`: a region whose accesses times instructions pass
-/// this per thousand is clustered by chain predecessor in the pin. DEVIATE SB5b:
-/// such a region is not clustered at all.
+/// this per thousand is clustered by chain predecessor in the pin. DEVIATE
+/// SB5b: such a region is not clustered at all.
 const FAST_CLUSTER_THRESHOLD: usize = 1000;
 
 /// `MemOpInfo::operator<`: by base operand (registers before frame indices; a
@@ -1008,8 +1040,7 @@ pub fn cluster_mem_ops(
                 }
             } else {
                 // What the second store waits for comes before the first.
-                let before: Vec<usize> =
-                    graph.preds[second].iter().chain(&graph.weak_preds[second]).copied().collect();
+                let before: Vec<usize> = graph.preds[second].iter().chain(&graph.weak_preds[second]).copied().collect();
                 for pred in before.into_iter().filter(|&pred| pred != first) {
                     graph.add_artificial(pred, first);
                 }
@@ -1021,10 +1052,14 @@ pub fn cluster_mem_ops(
         let mut ids: HashMap<usize, u32> = HashMap::default();
         for node in members {
             let top = find(&mut leader, node);
-            let id = *ids.entry(top).or_insert_with(|| {
-                next_cluster += 1;
-                next_cluster - 1
-            });
+            let id = *ids
+                .entry(top)
+                .or_insert_with(
+                    || {
+                        next_cluster += 1;
+                        next_cluster - 1
+                    },
+                );
             graph.parent_cluster[node] = Some(id);
         }
     }
@@ -1241,6 +1276,9 @@ impl LIRTransform for MachineScheduler {
         &mut self,
         body: LirBody,
     ) -> Result<LirBody, String> {
+        if llrm_support::env_flag!("LLRM_POC_NO_MISCHED") {
+            return Ok(body);
+        }
         let registers = &self.classes;
         let segments = &self.segments;
         Ok(scheduled(&body, registers.available.len(), &*self.model, |body, counted| {
@@ -1298,8 +1336,9 @@ pub(crate) fn pressure_model(
         |set| limits[set],
         allowed.iter().map(|(value, width, roots)| (*value, *width, roots.as_deref().unwrap_or(&everywhere))),
     );
-    // A value takes the class its definition constrains it to (the pin's vreg class is its
-    // def operand's `RegClass`), where the registers its uses allow name no smaller one.
+    // A value takes the class its definition constrains it to (the pin's vreg
+    // class is its def operand's `RegClass`), where the registers its uses
+    // allow name no smaller one.
     for one in body.blocks.iter().flat_map(|block| block.insns.iter()) {
         let class = one.what.as_ref().and_then(|what| what.name.as_deref()).and_then(registers.def_register_class);
         if let (Some(class), [value]) = (class.and_then(|name| sets.class(name)), one.defines.as_slice())
@@ -1451,7 +1490,8 @@ pub fn scheduled(
                         let live_thru = live_out.iter().copied().filter(|value| !tied.contains(value)).collect();
                         Tracking { model, live_out, live_thru }
                     });
-                    let mut deps = graph(slice, regs, bits, sched, insns.get(region.end).map(|one| &**one));
+                    let mut deps =
+                        graph_pinned(slice, regs, bits, sched, insns.get(region.end).map(|one| &**one), &body.pins);
                     if trace() {
                         let held: Vec<_> = deps.exit_latency.iter().enumerate().filter(|(_, l)| **l > 0).collect();
                         eprintln!("machinesched exit edges {held:?}");
@@ -1483,7 +1523,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::{graph, regions};
-    use crate::backend::schedmodel::{GenericModel, SchedulingModel};
+    use crate::backend::schedmodel::GenericModel;
     use crate::model::ir::{Held, Loc, Mem, Operation, Semantics};
     use crate::model::lir::Insn;
 
@@ -1667,7 +1707,8 @@ mod tests {
         use crate::model::memref::MemRef;
         let memory = Lanes::flags(Lanes::MEMORY);
         let name = if store { "str" } else { "ldr" };
-        let mut one = Insn::new(at, Some((at, at)), Some(semantics(Operation::Move, name, vec![], vec![])), vec![], vec![]);
+        let mut one =
+            Insn::new(at, Some((at, at)), Some(semantics(Operation::Move, name, vec![], vec![])), vec![], vec![]);
         one.declared = Some((memory, if store { memory } else { Lanes::new() }));
         one.memory = object.map(|(slot, offset, bytes)| MemRef {
             object: Some(llrm_analysis::placealias::Object::Frame { id: slot, fixed: false }),
@@ -1679,8 +1720,8 @@ mod tests {
     }
 
     /// The memory lane ordered every store before every later access, so a load
-    /// from one frame slot stayed behind a store to another: the scheduler could
-    /// not move it above the store (`addChainDependencies` asks
+    /// from one frame slot stayed behind a store to another: the scheduler
+    /// could not move it above the store (`addChainDependencies` asks
     /// `MachineInstr::mayAlias`). A load of the stored bytes stays behind; an
     /// access that says nothing is ordered with everything before it.
     #[test]
@@ -1759,6 +1800,44 @@ mod tests {
     /// The long region of a block was kept in source order whatever the
     /// pressure: three constants were all live at once (3 values) with a limit
     /// of 2. Through the pass the third load sits just above its reader.
+    /// A value pinned before allocation (`FixedCopies`) is its register, so it
+    /// orders by the register's lanes (`addPhysRegDeps`), not as a region
+    /// boundary: a boundary at each pinned copy kept the loads above an `idiv`
+    /// and live across it, and QB operands.o spilled (+48 B at m32 -Os).
+    #[test]
+    fn test_a_load_sinks_past_the_fixed_registers_of_a_division() {
+        use super::scheduled;
+        use crate::model::lir::{LirBlock, LirBody};
+        let insns = vec![
+            insn(0, semantics(Operation::Move, "mov", vec![held(1)], vec![cell(0)]), vec![1], vec![]),
+            insn(1, semantics(Operation::Move, "mov", vec![held(2)], vec![cell(4)]), vec![2], vec![]),
+            insn(2, semantics(Operation::Move, "mov", vec![held(3)], vec![held(2)]), vec![3], vec![2]),
+            insn(3, semantics(Operation::Extend, "cdq", vec![held(4)], vec![held(3)]), vec![4], vec![3]),
+            insn(4, semantics(Operation::Binary, "add", vec![held(5)], vec![held(3), held(4)]), vec![5], vec![3, 4]),
+            insn(5, semantics(Operation::Move, "mov", vec![held(6)], vec![held(5)]), vec![6], vec![5]),
+            insn(6, semantics(Operation::Binary, "add", vec![held(7)], vec![held(6), held(1)]), vec![7], vec![6, 1]),
+            insn(7, semantics(Operation::Return, "ret", vec![], vec![held(7)]), vec![], vec![7]),
+        ];
+        let mut body = LirBody::new(
+            "division",
+            0,
+            vec![LirBlock::new(0, insns).into()],
+            crate::support::hash::IndexMap::default(),
+            crate::support::hash::IndexMap::default(),
+        );
+        body.registers = Some(llrm_lir::registers::Regs(&llrm_x86_m16::REGISTER_INFO));
+        use llrm_lir::registers::RegId;
+        body.pins = [(3, RegId::EAX), (4, RegId::EDX), (5, RegId::EAX)].into_iter().collect();
+        let defined: Vec<u32> = scheduled(&body, 2, &GenericModel, |_, _| one_set(2)).blocks[0]
+            .insns
+            .iter()
+            .flat_map(|one| one.defines.clone())
+            .collect();
+        let at = |value: u32| defined.iter().position(|one| *one == value).expect("defined");
+        assert!(at(1) > at(5), "the load stayed above the division: {defined:?}");
+        assert!(at(3) < at(4) && at(4) < at(5), "the fixed registers lost their order: {defined:?}");
+    }
+
     #[test]
     fn test_the_pass_orders_a_long_region_by_pressure() {
         use super::scheduled;
@@ -2364,8 +2443,11 @@ mod tests {
             crate::support::hash::IndexMap::default(),
         );
         body.registers = Some(llrm_lir::registers::Regs(&llrm_x86_m16::REGISTER_INFO));
-        let defined: Vec<u32> =
-            scheduled(&body, 2, &GenericModel, |_, _| one_set(3)).blocks[0].insns.iter().flat_map(|one| one.defines.clone()).collect();
+        let defined: Vec<u32> = scheduled(&body, 2, &GenericModel, |_, _| one_set(3)).blocks[0]
+            .insns
+            .iter()
+            .flat_map(|one| one.defines.clone())
+            .collect();
         assert_eq!(defined, [7, 1, 2, 3, 4, 5, 6], "the region peaks at 3 of 3: no critical set, source order");
     }
 

@@ -16,6 +16,12 @@
 //! 2026-12-05, the shared flow prices a call target as a register candidate
 //! (convergence step 5) or this stays as the m68k value.
 //!
+//! Row M68K-CALLREG (owner m68k, exit 2026-12-06): a value the allocation
+//! keeps in a callee-saved address register across a call takes one a target
+//! would have. memory_expansion -O1 68000: after #11004 `bad` is read again
+//! after `jsr report` with `&bad` in %a2 (the pin's shape too), so ref_move's
+//! 62 calls stay `jsr name`, +244 B. The pin holds no call targets.
+//!
 //! The price is static (each instruction once, as [`crate::callpush`] prices a
 //! sequence): a call in a loop gains more than it counts.
 //!
@@ -23,10 +29,9 @@
 //! `GCSE`/`cse_main` in gcc's `cse.cc`, which costs `jsr name` against `jsr
 //! (an)`.
 
-use std::collections::HashMap;
-
 use llrm_lir::registers::RegId;
 use llrm_spike_mf::{Kind, Operand, Reg};
+use llrm_support::hash::HashMap;
 
 use crate::dagisel::generated::instrinfo;
 use crate::dagisel::hooks::Cpu;
@@ -48,7 +53,7 @@ pub fn repeated(function: &MFunction) -> Vec<String> {
 
 /// [`repeated`], each with its number of calls.
 fn repeated_counts(function: &MFunction) -> Vec<(String, usize)> {
-    let mut count: HashMap<&str, usize> = HashMap::new();
+    let mut count: HashMap<&str, usize> = HashMap::default();
     let mut order: Vec<&str> = Vec::new();
     for inst in function.blocks.iter().flat_map(|block| &block.insts) {
         if let (Kind::Op("CALLb" | "CALLq"), Some(Operand::Symbol(name, 0))) = (inst.kind, inst.operands.first()) {
@@ -242,30 +247,32 @@ fn price_of(
 
 /// The callees to call through registers, each with its register: those that
 /// make the function cheaper under `price`, tried most called first. `lines`
-/// expands a function to its instructions.
+/// expands a function to its instructions. With them, the expansion of the
+/// function as it stands once they are called through registers, when the
+/// search made it (the expansion it priced the choice by).
 pub fn choose(
     function: &MFunction,
     assignment: &Assignment,
     cpu: Cpu,
     price: Price,
     lines: impl Fn(&MFunction) -> Result<Vec<Line>, String>,
-) -> Result<Vec<(String, RegId)>, String> {
+) -> Result<(Vec<(String, RegId)>, Option<Vec<Line>>), String> {
     let mut chosen: Vec<(String, RegId)> = Vec::new();
     if function.returns_twice {
-        return Ok(chosen);
+        return Ok((chosen, None));
     }
     let counted = repeated_counts(function);
     let candidates: Vec<String> = counted.iter().map(|(name, _)| name.clone()).collect();
     let calls = |name: &str| counted.iter().find(|(callee, _)| callee == name).map_or(0, |(_, count)| *count);
     let mut free = unused(function, assignment);
     if candidates.is_empty() || free.is_empty() {
-        return Ok(chosen);
+        return Ok((chosen, None));
     }
     // a price the tables cannot give keeps the calls as they are
-    let mut seen = Prices::new();
-    let Some(mut best) = lines(function).and_then(|lines| price_of(&lines, cpu, &mut seen)).ok() else {
-        return Ok(chosen);
-    };
+    let mut seen = Prices::default();
+    let Ok(base) = lines(function) else { return Ok((chosen, None)) };
+    let Ok(mut best) = price_of(&base, cpu, &mut seen) else { return Ok((chosen, None)) };
+    let mut expansion = Some(base);
     // A callee that does not pay alone may pay with the ones tried before it:
     // the register's save and restore is paid once for them all.
     let mut pending: Vec<String> = Vec::new();
@@ -300,6 +307,7 @@ pub fn choose(
             if price.beats(cpu, cost, best) {
                 best = cost;
                 taken = Some((targets, set.len()));
+                expansion = Some(expanded);
                 break;
             }
         }
@@ -314,7 +322,7 @@ pub fn choose(
             None => pending.push(name),
         }
     }
-    Ok(chosen)
+    Ok((chosen, expansion))
 }
 
 #[cfg(test)]
@@ -336,7 +344,7 @@ mod tests {
         let first = [line("NOP", 0), line("RTS", 0)];
         let second = [line("NOP", 0), line("RTS", 0), line("NOP", 0)];
         let before = PRICED.with(std::cell::Cell::get);
-        let mut seen = Prices::new();
+        let mut seen = Prices::default();
         let one = price_of(&first, Cpu::M68000, &mut seen).expect("priced");
         let two = price_of(&second, Cpu::M68000, &mut seen).expect("priced");
         assert_eq!(PRICED.with(std::cell::Cell::get) - before, 2, "NOP and RTS, once each");

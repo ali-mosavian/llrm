@@ -32,7 +32,7 @@ fn folded(between: Vec<Inst>) -> Option<usize> {
     insts.push(Inst::new(Kind::Op("ADJCALLSTACKUP"), vec![Operand::Imm(4), Operand::Imm(0)]));
     let refs: Vec<&Inst> = insts.iter().collect();
     let blocks = vec![0; insts.len()];
-    plan(&refs, &blocks, &Assignment::default(), Cpu::M68000, Price::Rate, true, true, |area| {
+    plan(&refs, &blocks, &[], &Assignment::default(), Cpu::M68000, Price::Rate, true, true, |area| {
         Ok(if area > 0 { (4, 8) } else { (0, 0) })
     })
     .expect("plans")
@@ -96,7 +96,7 @@ fn pea_with(after: Inst) -> Option<llrm_m68k::callpush::Address> {
     ];
     let refs: Vec<&Inst> = insts.iter().collect();
     let blocks = vec![0; insts.len()];
-    plan(&refs, &blocks, &Assignment::default(), Cpu::M68000, Price::Rate, true, true, |area| {
+    plan(&refs, &blocks, &[], &Assignment::default(), Cpu::M68000, Price::Rate, true, true, |area| {
         Ok(if area > 0 { (4, 8) } else { (0, 0) })
     })
     .expect("plans")
@@ -178,7 +178,7 @@ fn after_a_pointer_add(after: Inst) -> usize {
     let mut function = MFunction::new("f");
     function.classes = vec![Class::Ar32, Class::Xr32, Class::Xr32];
     function.blocks.push(Block { id: 0, insts, phis: vec![] });
-    address_adds(&mut function, Cpu::M68000, false, false);
+    address_adds(&mut function, Cpu::M68000, false, false, false);
     function.blocks[0].insts.len()
 }
 

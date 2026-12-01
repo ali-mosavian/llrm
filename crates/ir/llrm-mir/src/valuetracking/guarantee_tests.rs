@@ -250,3 +250,43 @@ fn test_plain_opcodes_never_reach_the_attribute_paths() {
     assert!(!transfers(&q, insts[5]), "a call to a function without willreturn/nounwind");
     assert!(!transfers(&q, insts[6]), "ret");
 }
+
+/// `mayReadFromMemory`/`mayWriteToMemory` answered false for every atomic, so
+/// an acquire load or a release store counted as touching no memory.
+#[test]
+fn test_ordered_atomics_read_and_write_and_unordered_ones_only_their_side() {
+    let module = parse::module(
+        "@g = global i32 0
+define void @f() {
+entry:
+  %a = load atomic i32, ptr @g acquire, align 4
+  store atomic i32 %a, ptr @g release, align 4
+  %u = load atomic i32, ptr @g unordered, align 4
+  store atomic i32 %u, ptr @g unordered, align 4
+  ret void
+}
+",
+    )
+    .expect("parses");
+    let layout = DataLayout::default();
+    let GlobalKind::Function(function) = &module.globals.iter().find(|g| g.name.as_deref() == Some("f")).unwrap().kind
+    else {
+        panic!("a function");
+    };
+    let query = Query::new(&module, function, &layout);
+    let found: Vec<_> = function
+        .walk()
+        .map(|(_, inst)| inst)
+        .filter(|&inst| matches!(
+            function.instruction(inst).opcode,
+            crate::opcode::Opcode::Atomic(_)
+        ))
+        .map(|inst| {
+            (
+                crate::valuetracking::guarantee::may_read_from_memory(&query, inst),
+                crate::valuetracking::guarantee::may_write_to_memory(&query, inst),
+            )
+        })
+        .collect();
+    assert_eq!(found, [(true, true), (true, true), (true, false), (false, true)]);
+}

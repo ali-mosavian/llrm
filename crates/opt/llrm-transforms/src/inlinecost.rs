@@ -230,13 +230,24 @@ pub struct InlineParams {
     /// The `LastCallToStatic` bonus applies. The pin's always does;
     /// `-fno-inline-functions-called-once` turns it off.
     pub last_call_to_static: bool,
-    /// DEVIATE BFS-1 (owner x86-m16-b, exit: A/B, then land or drop): the
+    /// DEVIATE BFS-1 (see `Tuning::cold_site_ignores_sinks`): the
     /// cold-site test reads the frequency in which failure sinks carry no mass.
     /// Off: the pin's.
     pub cold_site_ignores_sinks: bool,
     /// DEVIATE LASTCALL-COLD: the `LastCallToStatic` bonus stays at a cold
     /// call site of a caller optimized for size. Off: the pin's.
     pub last_call_in_cold_site: bool,
+    /// DEVIATE LASTCALL-NOGROWTH: the bonus also applies where size growth
+    /// is barred (the call's block ends in `unreachable`). Off: the pin's.
+    pub last_call_when_growth_barred: bool,
+    /// The level's own `DefaultThreshold` where the target's tuning table
+    /// states a lower one in `default_threshold`: a speed site the lower bar
+    /// refuses and the own bar would inline is `blocked`, for the priced
+    /// trial to decide. No pin counterpart. None: no bar was cut.
+    pub cut_from: Option<i64>,
+    /// The bar is the pin's for the level: the target's tuning table states
+    /// none (`Tti::inline_threshold_at_level`, `inline_threshold_override`).
+    pub pins_bar: bool,
     /// Which target's answers `getInstructionCost` and its kin give (D2).
     pub tti: Tti,
 }
@@ -272,6 +283,9 @@ impl InlineParams {
             last_call_to_static: true,
             cold_site_ignores_sinks: false,
             last_call_in_cold_site: false,
+            last_call_when_growth_barred: false,
+            cut_from: None,
+            pins_bar: true,
             tti: Tti::Generic,
         }
     }
@@ -352,8 +366,8 @@ pub enum InlineCost {
         /// Refused by the target's -Os bound alone (D11): the pin's threshold
         /// would have allowed it.
         blocked: bool,
-        /// Refused by the pin's threshold alone at a site hot enough to try
-        /// (INL-HOT): the walk inlines it where the rate pays.
+        /// Refused by a size build's threshold alone at a site hot enough to
+        /// try (INL-SPEED-OS): the walk inlines it where the clocks pay.
         hot: bool,
     },
 }
@@ -2052,6 +2066,19 @@ impl<'a> Analyzer<'a> {
         let allow_growth = self.allow_size_growth();
         if !allow_growth {
             self.threshold = 0;
+            // DEVIATE LASTCALL-NOGROWTH (gcc `-finline-functions-called-once`,
+            // `Tti::inline_last_call_when_growth_barred`): the pin returns here
+            // with no last-call bonus, so a static function called
+            // once before a noreturn call stays a call; gcc inlines
+            // it wherever the call is.
+            if self.params.last_call_when_growth_barred
+                && self.params.last_call_to_static
+                && self.site.caller_size == CallerSize::OptSize
+                && self.site.sole_call_to_local
+            {
+                self.add_cost(-LAST_CALL_TO_STATIC_BONUS);
+                self.static_bonus_applied = LAST_CALL_TO_STATIC_BONUS;
+            }
         } else {
             let mut single_bb_percent = 50;
             let mut vector_percent = VECTOR_BONUS_PERCENT;
@@ -2322,8 +2349,7 @@ impl<'a> Analyzer<'a> {
             return size;
         }
         let view = self.size_view();
-        if view.is_none()
-            && self.site.caller_size != CallerSize::Speed
+        if self.site.caller_size != CallerSize::Speed
             && let Some(units) = memory_expansion_units(
                 self.context,
                 &self.site.module.globals,
@@ -2335,7 +2361,7 @@ impl<'a> Analyzer<'a> {
                     Simple::Int(_, bits) => u64::try_from(bits).ok(),
                     _ => None,
                 },
-                true,
+                Some(UnknownLength::Guard),
             )
         {
             return units;
@@ -2644,6 +2670,12 @@ impl<'a> Analyzer<'a> {
         {
             return false;
         }
+        // a copy the site folds away to nothing is free: nothing to outline
+        // (QB exec.c: 430 such sites of `hot_size`/`hot_fsize`, the trial
+        // compile +9016 B and a quarter of the trial's compile cost)
+        if tti.opt_size_inline_outline_skips_folded_copies() && self.size_units - self.folded_caller_stores() <= 0 {
+            return false;
+        }
         let name = |id: GlobalId| self.site.module.global(id).name.as_deref().unwrap_or_default().to_owned();
         let site = crate::trial::Site { caller: name(self.site.caller_id), callees: vec![name(self.site.callee_id)] };
         if crate::trial::outlines(&site.caller, &site.callees) {
@@ -2668,7 +2700,7 @@ impl<'a> Analyzer<'a> {
             let mut derived = IdSet::<ValueId>::new();
             derived.insert(root);
             let mut stores = Vec::new();
-            let mut folded_by_calls = 0;
+            let mut folded_by_calls;
             let mut sound = true;
             loop {
                 let before = derived.len();
@@ -2833,7 +2865,14 @@ impl<'a> Analyzer<'a> {
         };
         let grows =
             self.grows_more_than_it_saves_at(rate, tti.inline_o1_unit_bytes_milli(), tti.inline_o1_weighs_entry());
-        if !grows
+        // Under the pin's own bar its verdict stands where the target says so;
+        // under a bar of the target's, and in the no-growth trial variant, the
+        // rate still refuses.
+        let cuts = rate == trial::NO_GROW_RATE
+            || self.params.o1_bound
+            || !self.params.pins_bar
+            || tti.inline_policy().rate_cuts_under_bar;
+        if (!grows || !cuts)
             && rate > 0
             && !self.params.o1_bound
             && trial::speed_unroll().is_none()
@@ -2842,7 +2881,7 @@ impl<'a> Analyzer<'a> {
         {
             trial::note_speed_inline();
         }
-        grows
+        grows && cuts
     }
 
     /// Whether the inline may add bytes the estimate cannot see: it prices the
@@ -2979,13 +3018,17 @@ impl<'a> Analyzer<'a> {
                             })
                     })
             };
-            // A site in a loop is the speed side's: the hint's yield stands
-            // there in the trial too, as `outlined_by_trial` leaves it.
+            // A site in a loop is the speed side's: the yields stand there
+            // except in the loop trial (INLINEHINT-LOOP-TRIAL), a bundle of
+            // its own; the cold trials leave it as `outlined_by_trial` does.
             let in_loop = self.site.relative_frequency.is_some_and(|ratio| ratio > 1.0);
-            let bound = bound_with(
-                !crate::trial::keeping_hinted_calls() || in_loop,
-                !crate::trial::keeping_negative_calls() || in_loop,
-            );
+            let (hint_yields, negative_yields) = if in_loop {
+                let stands = !crate::trial::keeping_loop_calls();
+                (stands, stands)
+            } else {
+                (!crate::trial::keeping_hinted_calls(), !crate::trial::keeping_negative_calls())
+            };
+            let bound = bound_with(hint_yields, negative_yields);
             // DEVIATE HOT-INLINE-TRIAL: the hot-site yield stands except in the
             // trial compile that keeps those calls; each it lets through is
             // noted for that trial.
@@ -3001,9 +3044,13 @@ impl<'a> Analyzer<'a> {
                 bound && self.grows_the_code() && !(at_o1 && self.hot_site_within_growth_budget()) && !hot_yield;
             // INLINEHINT-GROWTH-TRIAL: noted where only the yield let a growing
             // call through at -Os, outside a loop.
-            if !bound && !at_o1 && !in_loop && self.grows_the_code() {
+            if !bound && !at_o1 && self.grows_the_code() {
                 let name = || self.site.module.global(self.site.caller_id).name.as_deref().unwrap_or_default();
-                if self.hint_applied && bound_with(false, true) {
+                let yielded =
+                    (self.hint_applied && bound_with(false, true)) || (self.cost < 0 && bound_with(false, false));
+                if yielded && in_loop {
+                    crate::trial::note_loop_yield(name());
+                } else if self.hint_applied && bound_with(false, true) {
                     crate::trial::note_hint_yield(name());
                 } else if self.cost < 0 && bound_with(false, false) {
                     crate::trial::note_negative_yield(name());
@@ -3028,6 +3075,16 @@ impl<'a> Analyzer<'a> {
     }
 }
 
+/// Which count prices a `memcpy`, `memmove` or `memset` of unknown length that
+/// stays a call.
+#[derive(Clone, Copy)]
+pub(crate) enum UnknownLength {
+    /// The -Os size guard (`Tti::size_caller_memory_call_units`).
+    Guard,
+    /// The SZ2 trial's body sizes (`Tti::size_trial_memory_call_units`).
+    Trial,
+}
+
 /// D11-MEM: the loads and stores a constant-length `memcpy`, `memmove` or
 /// `memset` at `inst` becomes (`length_at`: its length, constant at the call
 /// site where the arguments fix it), or the call it stays, in the units of the
@@ -3044,7 +3101,7 @@ pub(crate) fn memory_expansion_units(
     tti: &dyn llrm_mir::tti::Tti,
     layout: &llrm_mir::datalayout::DataLayout,
     length_at: &dyn Fn(Operand) -> Option<u64>,
-    unknown_length: bool,
+    unknown_length: Option<UnknownLength>,
 ) -> Option<i64> {
     let operation = function.instruction(inst);
     if !matches!(operation.opcode, Opcode::Call(_)) {
@@ -3076,7 +3133,11 @@ pub(crate) fn memory_expansion_units(
                     )
                 ),
             );
-        if unknown_length && !local { tti.size_caller_memory_call_units() } else { None }
+        match unknown_length {
+            Some(UnknownLength::Guard) if !local => tti.size_caller_memory_call_units(),
+            Some(UnknownLength::Trial) if !local => tti.size_trial_memory_call_units(),
+            _ => None,
+        }
     })
 }
 
@@ -3140,6 +3201,16 @@ fn stores_through(
     }
 }
 
+/// Whether the call passes at least one argument and every one is a constant:
+/// the callee's copy may fold whole (a pure function of constants), which the
+/// cost does not follow past a loop. A trial costs the caller's cleanup list
+/// once more, so only such a site earns one.
+fn every_argument_is_constant(site: &Site) -> bool {
+    let operands = &site.caller.instruction(site.call).operands;
+    let arguments = &operands[..operands.len().saturating_sub(1)];
+    !arguments.is_empty() && arguments.iter().all(|one| matches!(one, llrm_mir::module::Operand::Constant(_)))
+}
+
 /// `getInlineCost` (InlineCost.cpp:3265): what the call costs, or why it is
 /// always or never to be inlined.
 pub fn inline_cost(
@@ -3155,28 +3226,34 @@ pub fn inline_cost(
     let mut analyzer = Analyzer::new(site, params);
     let verdict = analyzer.analyze();
     if analyzer.decided_by_threshold {
+        // The target's cut bar refused a speed site the level's own bar
+        // inlines: the priced trial decides it (`InlineParams::cut_from`).
+        let cut_refused = verdict.is_err()
+            && !analyzer.blocked_by_bound
+            && !params.o1_bound
+            && site.caller_size == CallerSize::Speed
+            && every_argument_is_constant(site)
+            && params.cut_from.is_some_and(|own| {
+                let mut pin = Analyzer::new(site, InlineParams { default_threshold: own, cut_from: None, ..params });
+                // Inlined at the own bar, or held there by the rate alone.
+                pin.analyze().is_ok() || pin.blocked_by_bound
+            });
         return InlineCost::Cost {
             cost: analyzer.cost,
             threshold: analyzer.threshold,
             static_bonus: analyzer.static_bonus_applied,
-            blocked: analyzer.blocked_by_bound,
+            blocked: analyzer.blocked_by_bound || cut_refused,
             hot: !analyzer.blocked_by_bound
+                && !cut_refused
                 && analyzer.verdict_is_over_threshold()
-                && (!params.o1_bound || site.caller_size != CallerSize::Speed)
+                // At a size build the hot loop INL-SPEED-OS keeps
+                // (switch_peeled_table -Os: `pick` over the -Os threshold,
+                // 29429 T inlined at -O1 against 88421 T called); a speed
+                // caller keeps the pin's verdict.
+                && site.caller_size != CallerSize::Speed
                 && site
                     .tti
-                    .and_then(|tti| {
-                        // a speed caller's INL-HOT trial, or at a size build
-                        // the hot loop INL-SPEED-OS
-                        // keeps (switch_peeled_table -Os:
-                        // `pick` over the -Os threshold, 29429 T inlined at -O1
-                        // against 88421 T called)
-                        if site.caller_size == CallerSize::Speed {
-                            tti.inline_hot_trial_frequency()
-                        } else {
-                            tti.inline_hot_trial_at_size().then(|| tti.inline_trial_speed_at_size()).flatten()
-                        }
-                    })
+                    .and_then(|tti| tti.inline_hot_trial_at_size().then(|| tti.inline_trial_speed_at_size()).flatten())
                     .is_some_and(|least| site.relative_frequency.is_some_and(|ratio| ratio >= least as f64)),
         };
     }
@@ -3342,24 +3419,12 @@ fn only_reads_memory(info: &CallInfo) -> bool {
     !llrm_mir::memory::stated(&info.attrs).writes
 }
 
-/// Whether the natural loop of `header` holds no other loop
-/// (`Loop::isInnermost`): the blocks that reach a latch (a block reached from
-/// `header` that branches back to it) without passing `header`, none of them
-/// another header.
-fn is_innermost(
-    function: &Function,
-    header: BlockId,
-    headers: &IdSet<BlockId>,
-) -> bool {
-    innermost_body(function, header, headers).is_some()
-}
-
 /// The blocks of the natural loop of `header` where it holds no other loop.
 fn innermost_body(
     function: &Function,
     header: BlockId,
     headers: &IdSet<BlockId>,
-) -> Option<std::collections::HashSet<u32>> {
+) -> Option<llrm_support::hash::HashSet<u32>> {
     let blocks: Vec<BlockId> = function.layout().to_vec();
     let mut predecessors: HashMap<u32, Vec<BlockId>> = HashMap::default();
     for &block in &blocks {
@@ -3367,14 +3432,14 @@ fn innermost_body(
             predecessors.entry(next.0).or_default().push(block);
         }
     }
-    let mut reached: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    let mut reached: llrm_support::hash::HashSet<u32> = llrm_support::hash::HashSet::default();
     let mut stack = vec![header];
     while let Some(block) = stack.pop() {
         if reached.insert(block.0) {
             stack.extend(function.successors(block));
         }
     }
-    let mut body: std::collections::HashSet<u32> = std::collections::HashSet::from([header.0]);
+    let mut body: llrm_support::hash::HashSet<u32> = llrm_support::hash::HashSet::from_iter([header.0]);
     let mut work: Vec<BlockId> =
         predecessors.get(&header.0).into_iter().flatten().copied().filter(|latch| reached.contains(&latch.0)).collect();
     while let Some(block) = work.pop() {
@@ -3853,8 +3918,8 @@ pub fn sites_with_trials(
             decided.push((inst, decision.callee, decision.cost.clone()));
         }
         let blocked = matches!(decision.cost, InlineCost::Cost { blocked: true, .. });
-        // INL-HOT: a caller that goes with its one call is inlined where its
-        // arguments are known, and that site decides
+        // A hot site's caller that goes with its one call is inlined where
+        // its arguments are known, and that site decides
         // (x_spill_store_order -O2: `pack_ref` into `run_main` first: +40%
         // clk).
         let leaving = local_linkage(module.global(caller_id).linkage)
@@ -3914,6 +3979,54 @@ pub struct DecideContext<'a> {
     pub tti: Option<&'a dyn llrm_mir::tti::Tti>,
 }
 
+thread_local! {
+    /// Set while the other sites of a callee are being priced, so that their
+    /// own verdicts do not ask the same question back.
+    static PROBING_SITES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether every direct call of `callee_id` but `except` is inlined on its
+/// own verdict (not refused by the bound, the threshold or a caller that
+/// cannot take a copy).
+fn other_sites_inline(
+    module: &Module,
+    layout: &DataLayout,
+    callee_id: GlobalId,
+    except: (GlobalId, InstId),
+    context: &DecideContext,
+) -> bool {
+    let before = PROBING_SITES.with(|flag| flag.replace(true));
+    let mut all = true;
+    'callers: for (at, global) in module.globals.iter().enumerate() {
+        let GlobalKind::Function(other) = &global.kind else { continue };
+        if other.layout().is_empty() {
+            continue;
+        }
+        let other_id = GlobalId(at as u32);
+        let calls: Vec<InstId> = other
+            .walk()
+            .map(|(_, one)| one)
+            .filter(|&one| llrm_mir::memory::callee(&module.context, other, one) == Some(callee_id))
+            .filter(|&one| (other_id, one) != except)
+            .collect();
+        if calls.is_empty() {
+            continue;
+        }
+        let frequencies = caller_frequencies(module, layout, other);
+        for one in calls {
+            let inlined = decide(module, layout, other_id, one, context, &frequencies, None).is_some_and(|decision| {
+                decision.inline && !matches!(decision.cost, InlineCost::Cost { blocked: true, .. })
+            });
+            if !inlined {
+                all = false;
+                break 'callers;
+            }
+        }
+    }
+    PROBING_SITES.with(|flag| flag.set(before));
+    all
+}
+
 /// One call site's verdict.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Decision {
@@ -3945,7 +4058,7 @@ pub fn decide(
         return None;
     }
     let entry_weight = || caller_entry_weight(module, layout, caller_id, context.addressed);
-    let site = Site {
+    let mut site = Site {
         module,
         layout,
         caller,
@@ -3967,7 +4080,21 @@ pub fn decide(
         planned,
         tti: context.tti,
     };
-    let cost = inline_cost(&site, context.params);
+    let mut cost = inline_cost(&site, context.params);
+    // gcc's `estimate_growth`: a private callee dies with its last call, and
+    // the order the sites are met in does not change what is left. A site the
+    // size bound alone refuses is priced as that last call when every other
+    // site is inlined on its own verdict, as it is once they are gone.
+    if matches!(cost, InlineCost::Cost { blocked: true, .. })
+        && site.callee_dies
+        && site.callee_calls >= 2
+        && context.size != CallerSize::Speed
+        && !PROBING_SITES.with(std::cell::Cell::get)
+        && other_sites_inline(module, layout, callee_id, (caller_id, call), context)
+    {
+        site.sole_call_to_local = true;
+        cost = inline_cost(&site, context.params);
+    }
     if llrm_support::debug::enabled("inline") {
         eprintln!(
             "inline: {} -> {}: {} (site frequency {:?})",

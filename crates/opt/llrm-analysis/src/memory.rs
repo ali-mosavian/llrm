@@ -2585,6 +2585,7 @@ pub fn unmodeled_write(
             llrm_mir::memory::stated(&info.attrs).writes
                 && callee.is_none_or(|callee| llrm_mir::memory::stated(&callee.attrs).writes)
         }
+        Opcode::Atomic(_) => llrm_mir::memory::atomic(&instruction.opcode).is_some_and(|one| one.writes),
         _ => false,
     }
 }

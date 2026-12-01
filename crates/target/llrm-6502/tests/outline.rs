@@ -218,6 +218,19 @@ fn a_sequence_in_a_loop_pays_for_each_run_of_the_loop() {
     assert!(run_at(&looped, None).contains("jsr __outl_0"), "bytes alone do not outline them");
 }
 
+/// A function that calls itself runs its lines once per depth: frameless -O1
+/// outlined the 4-instruction frame release of `descend(10)`, 24 clocks for
+/// each of eleven runs. The copies are outlined where the function does not
+/// recurse and given up where it does.
+#[test]
+fn a_sequence_in_a_recursive_function_pays_for_each_depth() {
+    let sum = "  lda rc16\n  clc\n  adc rc17\n  sta rc18\n";
+    let once = format!(".export down\ndown:\n{}  rts\n", sum.repeat(4));
+    assert!(run(&once).contains("jsr __outl_0"), "the copies are not outlined where they run once");
+    let recursive = format!(".export down\ndown:\n{}  jsr down\n  rts\n", sum.repeat(4));
+    assert_eq!(run(&recursive), recursive, "the copies are outlined in a recursion");
+}
+
 /// Six copies of a 2-instruction move save 1 byte for 72 clocks: priced at
 /// 12 clocks a byte, the first rule gave them up in straight-line code, where
 /// they run once and the program is no slower for more than a byte of them.
@@ -282,4 +295,89 @@ fn five_calls_with_one_constant_are_inline_at_every_speed_level() {
     }
     let text = assembly(&ir, &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
     assert!(text.contains("__outl_"), "-Os outlines them for bytes\n{text}");
+}
+
+/// frameless -Os ran 54,218 clocks against llvm-mos's 46,669: `add4`'s `d * 4`
+/// was `jsr __outl_0` twice (a 4-instruction shift, 1 byte saved, 24 clocks a
+/// run) in a function a 12-trip loop calls. The pass saw no loop in `add4`; the
+/// share rule prices it by its callers' runs. Called once (cold) it stays
+/// outlined, for the byte.
+#[test]
+fn a_function_a_loop_calls_keeps_its_shift_inline_at_os_and_a_cold_one_outlines_it() {
+    let ir = |hot: bool| {
+        let call = if hot {
+            "entry:\n  br label %l\nl:\n  %i = phi i32 [ 0, %entry ], [ %in, %l ]\n  %s = phi i32 [ 0, %entry ], [ %sn, %l ]\n  %r = call i32 @add4(i32 %s, i32 %i)\n  %sn = add i32 %r, 1\n  %in = add i32 %i, 1\n  %c = icmp ult i32 %in, 12\n  br i1 %c, label %l, label %done\ndone:\n  ret i32 %sn\n"
+        } else {
+            "entry:\n  %r = call i32 @add4(i32 %n, i32 3)\n  ret i32 %r\n"
+        };
+        format!(
+            "target datalayout = \"{}\"\ndefine internal i32 @add4(i32 %a, i32 %d) noinline {{\n  %x = shl i32 %d, 2\n  %y = add i32 %a, %x\n  ret i32 %y\n}}\ndefine i32 @chain(i32 %n) {{\n{call}}}\n",
+            datalayout()
+        )
+    };
+    let hot = assembly(&ir(true), &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(!hot.contains("__outl_"), "called from a loop:\n{hot}");
+    let cold = assembly(&ir(false), &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(cold.contains("__outl_") || !cold.contains("asl"), "called once:\n{cold}");
+}
+
+/// Four volatile 32-bit adds of two globals, as one function writes them.
+const FOUR_ADDS: &str = "@x = global i32 0
+@y = global i32 0
+define void @f() {
+  %a1 = load volatile i32, ptr @x
+  %b1 = load volatile i32, ptr @y
+  %s1 = add i32 %a1, %b1
+  store volatile i32 %s1, ptr @x
+  %a2 = load volatile i32, ptr @x
+  %b2 = load volatile i32, ptr @y
+  %s2 = add i32 %a2, %b2
+  store volatile i32 %s2, ptr @x
+  %a3 = load volatile i32, ptr @x
+  %b3 = load volatile i32, ptr @y
+  %s3 = add i32 %a3, %b3
+  store volatile i32 %s3, ptr @x
+  %a4 = load volatile i32, ptr @x
+  %b4 = load volatile i32, ptr @y
+  %s4 = add i32 %a4, %b4
+  store volatile i32 %s4, ptr @x
+  ret void
+}";
+
+/// `-fno-outline` (a `Request` pass, the only kill switch: `llrm-6502-llc` and
+/// `llrm-cc` do not take it, and `LLRM_6502_OUTLINE_PLAIN=0` only drops the
+/// variant outlined before known constants move) must change the output: an A/B
+/// "outliner off" that does not switch it off measures nothing. The 2026-11-23
+/// volatile_bitfield run found `LLRM_6502_OUTLINE_PLAIN=0` leaving all 28
+/// `__outl` references in place.
+#[test]
+fn the_no_outline_request_flag_removes_every_outlined_routine() {
+    let ir = format!("target datalayout = \"{}\"\n{FOUR_ADDS}\n", datalayout());
+    let on = assembly(&ir, &Request::new(Level::Os)).expect("compiles");
+    let mut request = Request::new(Level::Os);
+    request.passes.push("-fno-outline".to_owned());
+    let off = assembly(&ir, &request).expect("compiles");
+    assert!(on.contains("__outl_"), "no routine to remove:\n{on}");
+    assert!(!off.contains("__outl_"), "-fno-outline left a routine:\n{off}");
+}
+
+/// copy_runs at -O2 inlines `sum` twice, two 48-trip loops of one body, and the
+/// outliner shared the body's multiply and add between them: a `jsr __outl_` in
+/// every trip, 2,417 clocks for 105 bytes (23 a byte) against the judge's 3;
+/// the run took 58,281 clocks against llvm-mos's 48,561. A place in a loop is
+/// given up where a byte it saves would cost more clocks than the level's rate
+/// (`outline_rate`): the judge's 3 at -O2 and -O3, 12 at -O1 and -Os. 45 bytes
+/// of body, a place saves about 90 bytes and runs 32 times (the loop scale) at
+/// 12 clocks: 384 clocks against 12 * 87 at the size rate and 3 * 87 at the
+/// judge's.
+#[test]
+fn a_loop_body_is_outlined_at_the_size_rate_and_given_up_at_the_judges() {
+    use llrm_6502::driver::outline_rate;
+    let body: String = (0..9)
+        .map(|n| format!("  lda rc{}\n  clc\n  adc rc{}\n  sta rc{}\n  eor #{}\n", 16 + n, 17 + n, 18 + n, n))
+        .collect();
+    let looped = probe(&format!("one:\n{body}  dec rc30\n  bne one\ntwo:\n{body}  dec rc31\n  bne two\n"));
+    assert!(run_at(&looped, outline_rate(Level::O1)).contains("jsr __outl_0"), "the size rate keeps the shared body");
+    assert_eq!(run_at(&looped, outline_rate(Level::O2)), looped, "the judge's rate outlines a hot loop's body");
+    assert_eq!(run_at(&looped, outline_rate(Level::O3)), looped, "the judge's rate outlines a hot loop's body");
 }

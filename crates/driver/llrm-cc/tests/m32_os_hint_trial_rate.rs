@@ -1,0 +1,39 @@
+//! x86-32 -Os: the keep-hinted-calls trial found the smaller object (-428 B of
+//! 717 in all) and put it back because the calls add work over the 2% clock cap
+//! then in force: +180 clocks on a module of 217 (+83%), 0.42 a byte saved. At
+//! -Os bytes decide (ruling of 2026-11-28), as in gcc, which keeps the calls.
+//! Needs `LLRM_LLC`.
+
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
+
+use std::path::Path;
+use std::process::Command;
+
+fn text_bytes() -> u64 {
+    let llc = tools::llc();
+    let dir = scratch::dir("os-hint-uncapped");
+    let object = dir.join("a.o");
+    let run = tools::cc("x86_32-linux")
+        .env("LLRM_LLC", llc)
+        .args(["-Os", "-w", "-c", "-o"])
+        .arg(&object)
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/os_hint_trial_calls.c"))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let headers = Command::new("objdump").args(["-h"]).arg(&object).output().unwrap();
+    String::from_utf8_lossy(&headers.stdout)
+        .lines()
+        .find(|line| line.split_whitespace().nth(1) == Some(".text"))
+        .and_then(|line| u64::from_str_radix(line.split_whitespace().nth(2)?, 16).ok())
+        .expect(".text size")
+}
+
+#[test]
+fn a_hinted_callee_with_many_sites_stays_a_call_where_the_object_is_smaller() {
+    let bytes = text_bytes();
+    assert!(bytes <= 300, "{bytes} bytes of .text: the 15 copies were kept (637 B), the calls are 209 B (gcc 236 B)");
+}

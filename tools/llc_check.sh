@@ -5,9 +5,11 @@
 # pin's llc on the same IR llrm-llc gets; llrm = llrm-llc. Read llrm against pin for codegen, never against clang.
 # Needs the pin (~/scratch/llvm-build, d1106deb71cc) and target/debug/llrm-llc (buildslot cargo build --bin llrm-llc).
 set -u
+# One build: LLRM_LLC names the llc under test (ab_env.sh refuses it for an A/B).
+AB_ALLOW_ENV="${AB_ALLOW_ENV:-} LLRM_LLC"
 . "$(dirname "$0")/ab_env.sh"; ab_env_check || exit 2
 root=$(cd "$(dirname "$0")/.." && pwd)
-clang=${LLRM_PIN_CLANG:-$HOME/scratch/llvm-build/bin/clang}
+clang=${LLRM_PIN_CLANG:-$(python3 "$root/tools/tool_default.py" LLRM_PIN_CLANG)}
 llc=${LLRM_LLC:-$root/target/debug/llrm-llc}
 if [ -z "${LLRM_NO_BUILD:-}" ]; then  # a failed build must not leave the stale llrm-llc to run
   built=$(cd "$root" && buildslot cargo build --bin llrm-llc 2>&1) || { echo "$built" | grep -E "^error" -A8; echo "llc_check: building llrm-llc failed" >&2; exit 2; }

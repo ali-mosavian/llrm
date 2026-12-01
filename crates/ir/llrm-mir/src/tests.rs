@@ -103,8 +103,21 @@ fn a_computed_goto_round_trips_through_text() {
     assert_eq!(round(text), text);
 }
 
+/// Before: a `blockaddress` of the function's own block inside a constant
+/// cast (m16's clang writes `bitcast (ptr addrspace(1) blockaddress(..) to
+/// ptr)`) named the function's first block, not its label: `jump_to(1, 10)` at
+/// m16 -O1 returned 0 and `tests/run` computed_goto failed on x86-m16. The cast
+/// is the label's address in the type asked for.
+#[test]
+fn a_cast_block_address_is_its_label() {
+    let cast = "define i16 @f(i16 %0) {\n  %2 = icmp eq i16 %0, 0\n  %3 = select i1 %2, ptr bitcast (ptr addrspace(1) blockaddress(@f, %one) to ptr), ptr bitcast (ptr addrspace(1) blockaddress(@f, %two) to ptr)\n  indirectbr ptr %3, [label %one, label %two]\n\none:\n  ret i16 1\n\ntwo:\n  ret i16 2\n}\n";
+    let plain = cast.replace("bitcast (ptr addrspace(1) ", "").replace(" to ptr)", "");
+    assert_eq!(round(cast), plain);
+}
+
 /// Before: a `blockaddress` in a function read after the one it names printed
-/// as `inttoptr 1` (a gone block): the dump of a computed goto lost its targets.
+/// as `inttoptr 1` (a gone block): the dump of a computed goto lost its
+/// targets.
 #[test]
 fn a_block_address_in_a_later_function_keeps_its_block() {
     let text = "define i16 @f(ptr %0) {\n  indirectbr ptr %0, [label %one, label %two]\n\none:\n  ret i16 1\n\ntwo:\n  ret i16 2\n}\n\ndefine ptr @g(i1 %0) {\n  %2 = select i1 %0, ptr blockaddress(@f, %one), ptr blockaddress(@f, %two)\n  ret ptr %2\n}\n";
@@ -208,6 +221,26 @@ fn an_x86_fp80_decimal_is_rounded_at_64_bits_not_through_a_double() {
             round(&format!("@a = global x86_fp80 f0x{hex}\n")),
             "{decimal}"
         );
+    }
+}
+
+/// An x86_fp80 held as the double it widens exactly was printed as that
+/// double's hex (`x86_fp80 0x41E0000000000000`), which the pin's reader
+/// refuses ("floating point constant does not have type 'x86_fp80'"): every
+/// pin-llc-on-our-IR run skipped pfpu. Its decimal form read back as a
+/// different value (0.1). The pin writes `%e` when it reads back as the same
+/// x86_fp80, else `0xK` and 20 digits (`combine_fp` expected `1.250000e-01`).
+#[test]
+fn an_x86_fp80_held_as_a_double_prints_as_the_pins_0xk_form() {
+    for (held, printed) in [
+        ("0x41E0000000000000", "0xK401E8000000000000000"),
+        ("0x3FB999999999999A", "0xK3FFBCCCCCCCCCCCCD000"),
+        ("1.0", "1.000000e+00"),
+        ("-2.0", "-2.000000e+00"),
+        ("0.125", "1.250000e-01"),
+    ] {
+        let text = round(&format!("@a = global x86_fp80 {held}\n"));
+        assert!(text.contains(&format!("x86_fp80 {printed}")), "{held} printed as {text}");
     }
 }
 
@@ -859,6 +892,30 @@ fn noretain_is_a_parameter_attribute_that_round_trips() {
     assert_eq!(round(&once), once);
 }
 
+/// A call a pass made carries no argument attribute lists (`ehprepare`,
+/// `inlinealias`, `vastart`), so the callee's parameter is the only word on the
+/// argument: read as "may write", a local such a call only reads was kept. One
+/// the callee may keep is still refused.
+#[test]
+fn a_callees_parameter_attributes_say_an_argument_is_only_read_without_site_lists() {
+    let only_read = |parameter: &str| {
+        let text = format!(
+            "{DATALAYOUT}\ndeclare void @use({parameter})\n\ndefine void @f(ptr %p) {{\nb0:\n  call void @use(ptr %p)\n  ret void\n}}\n"
+        );
+        let mut module = crate::parse::module(&text).expect("parses");
+        let (_, function) = module.function_mut("f").expect("@f");
+        let call = function.iter_block(function.layout()[0]).next().expect("the call");
+        let crate::opcode::Opcode::Call(info) = function.instruction(call).opcode.clone() else { panic!("a call") };
+        function.set_call_attributes(call, info.attrs, info.return_attrs, Vec::new());
+        let (_, _, function) =
+            module.functions().find(|(_, global, _)| global.name.as_deref() == Some("f")).expect("@f");
+        crate::memory::only_reads_argument(&module.context, &module.globals, function, call, 0)
+    };
+    assert!(only_read("ptr readonly nocapture"));
+    assert!(!only_read("ptr readonly"), "the callee may keep it");
+    assert!(!only_read("ptr nocapture"), "the callee may write it");
+}
+
 /// `noipa` is a function attribute (GCC's: no interprocedural pass uses the
 /// body for anyone else); it is read, written back and found by `opaque`.
 #[test]
@@ -1073,7 +1130,8 @@ fn strictfp_and_the_other_valueless_attributes_are_read() {
     let once = round(&text);
     assert!(once.contains("strictfp"), "{once}");
     assert_eq!(round(&once), once);
-    for word in crate::opcode::TARGET_FLAG_ATTRIBUTES.iter().filter(|word| !matches!(**word, "allockind" | "allocsize")) {
+    for word in crate::opcode::TARGET_FLAG_ATTRIBUTES.iter().filter(|word| !matches!(**word, "allockind" | "allocsize"))
+    {
         round(&format!("{DATALAYOUT}\ndeclare void @g() {word}\n"));
     }
 }
@@ -1645,9 +1703,10 @@ fn a_globals_intrinsic_follows_its_name_through_renames_and_copies() {
     assert_eq!(intrinsic(&module), None);
 }
 
-/// clang 24 prints `/* (nan) */` before the class mask of `llvm.is.fpclass`; the reader stopped at it
-/// (`unexpected character `/``), so `runtime/compiler-rt/tests/host_fp8.c` did not compile on arm64 at any level.
-/// A C comment is white space, and it counts its lines.
+/// clang 24 prints `/* (nan) */` before the class mask of `llvm.is.fpclass`;
+/// the reader stopped at it (`unexpected character `/``), so
+/// `runtime/compiler-rt/tests/host_fp8.c` did not compile on arm64 at any
+/// level. A C comment is white space, and it counts its lines.
 #[test]
 fn a_c_style_comment_in_the_text_is_white_space() {
     let text = "declare i1 @llvm.is.fpclass.f64(double, i32)\ndefine i1 @f(double %x) {\nentry:\n  %c = call i1 @llvm.is.fpclass.f64(double %x, /* (nan) */ i32 3)\n  ret i1 %c\n}\n";
@@ -1657,8 +1716,9 @@ fn a_c_style_comment_in_the_text_is_white_space() {
     assert_eq!(round(&spanning), round(&without));
 }
 
-/// A comment opener inside a string is text: a `c"..."` constant, a quoted name and a metadata string holding `/*`
-/// and `*/` read as the base lexer read them. (A guard: it passes on the base too, as it must.)
+/// A comment opener inside a string is text: a `c"..."` constant, a quoted name
+/// and a metadata string holding `/*` and `*/` read as the base lexer read
+/// them. (A guard: it passes on the base too, as it must.)
 #[test]
 fn a_comment_opener_inside_a_string_is_not_a_comment() {
     let text = "@s = constant [6 x i8] c\"a/*b*/\"\n@\"x/*y\" = global i32 0\n@t = constant [5 x i8] c\"*/ /*\"\ndefine void @f() !dbg !0 {\n  ret void\n}\n!0 = !{!\"p/*q*/r\"}\n";
@@ -1668,7 +1728,8 @@ fn a_comment_opener_inside_a_string_is_not_a_comment() {
     }
 }
 
-/// An unterminated comment is an error at the line it opens, not the end of the text read as nothing.
+/// An unterminated comment is an error at the line it opens, not the end of the
+/// text read as nothing.
 #[test]
 fn an_unterminated_c_comment_is_refused_at_its_line() {
     let why = refusal("define void @f() {\n  ret void /* open\n}\n");
@@ -1777,9 +1838,10 @@ fn a_name_made_on_another_thread_costs_one_table() {
 }
 
 /// The count of tables made was one for the whole process: a test that made
-/// a module's table beside `test_a_module_makes_one_symbol_table_for_all_its_lookups`
-/// failed it (5 of 40 runs red at the tip). A table made on another thread is
-/// not this thread's.
+/// a module's table beside
+/// `test_a_module_makes_one_symbol_table_for_all_its_lookups` failed it (5 of
+/// 40 runs red at the tip). A table made on another thread is not this thread'
+/// s.
 #[test]
 fn a_table_made_on_another_thread_is_not_counted() {
     let module = module_of_functions(3);
@@ -1869,4 +1931,19 @@ fn a_scope_declaration_prints_its_node_as_the_argument_and_reads_back() {
     assert!(!printed.contains("!noalias.scope.decl"), "{printed}");
     let again = parse::module(&printed).unwrap();
     assert_eq!(crate::print::module(&again), printed);
+}
+
+/// An AArch64 block (`llrm.a64.asm.`) keeps its tag through its name and takes
+/// `i64` (`x`), `i32` (`w`) and vector (`v`) registers.
+#[test]
+fn an_aarch64_inline_assembly_block_keeps_its_isa_and_takes_x_w_and_v_registers() {
+    // udiv x9, x10, x11 ; msub x12, x9, x11, x10
+    let name = "llrm.a64.asm.490ac89b2cc9ab9b.x10_x11.x9_x12.-.n";
+    let block = crate::intrinsics::asm(name).expect("parses");
+    assert_eq!(block.bits, crate::intrinsics::AARCH64);
+    assert_eq!(crate::intrinsics::asm_name(&block), name);
+    let problems = |text: &str| crate::verify::verify(&parse::module(text).unwrap_or_else(|error| panic!("{error}")));
+    assert_eq!(problems(&format!("declare {{i64, i64}} @{name}(i64, i64)\n")), Vec::<String>::new());
+    let wrong = problems(&format!("declare {{i64, i64}} @{name}(i64)\n"));
+    assert!(wrong.first().is_some_and(|one| one.contains("incorrect argument type")), "{wrong:?}");
 }

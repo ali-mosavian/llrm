@@ -60,6 +60,46 @@ pub(crate) fn sp_adjust(
     }
 }
 
+/// gcc's `combine-stack-adjustments` (`combine_stack_adjustments_for_block`):
+/// the `owed` bytes of finished calls' arguments are taken by the epilogue's
+/// own stack adjustment, as one `adda`, a frame pointer's `unlk` drops them
+/// (it reloads `%sp`), and a slot read from `%sp` before the adjustment is
+/// that much further. Any other closing step finds them paid first.
+fn merged_closing(
+    closing: &[FrameOp],
+    owed: i64,
+) -> Vec<FrameOp> {
+    let mut carry = owed;
+    let mut merged = Vec::with_capacity(closing.len() + 1);
+    for op in closing {
+        match op {
+            FrameOp::AddSp(bytes) if carry > 0 => {
+                merged.push(FrameOp::AddSp(bytes + carry));
+                carry = 0;
+            }
+            FrameOp::Restore { registers, base: Base::Sp, offset } if carry > 0 => {
+                merged.push(FrameOp::Restore { registers: registers.clone(), base: Base::Sp, offset: offset + carry });
+            }
+            FrameOp::Restore { base: Base::Fp, .. } => merged.push(op.clone()),
+            FrameOp::Unlink => {
+                carry = 0;
+                merged.push(op.clone());
+            }
+            _ => {
+                if carry > 0 {
+                    merged.push(FrameOp::AddSp(carry));
+                    carry = 0;
+                }
+                merged.push(op.clone());
+            }
+        }
+    }
+    if carry > 0 {
+        merged.push(FrameOp::AddSp(carry));
+    }
+    merged
+}
+
 fn frame_op(
     op: &FrameOp,
     out: &mut Vec<mc::Inst>,
@@ -342,6 +382,8 @@ pub(crate) struct FrameInputs {
     pub(crate) frame_indices: Vec<i32>,
     /// The frame operands that name each, in the same order.
     uses: Vec<u64>,
+    /// The allocation left `%a6` unused: the frame may take it as its pointer.
+    frame_pointer_free: bool,
 }
 
 impl FrameInputs {
@@ -403,26 +445,47 @@ impl FrameInputs {
                     .count() as u64
             })
             .collect();
-        FrameInputs { fixed, objects, used, has_calls, short, has_var_sized, frame_indices, uses }
+        let frame_pointer_free = !used.contains(&reg::A6);
+        FrameInputs { fixed, objects, used, has_calls, short, has_var_sized, frame_indices, uses, frame_pointer_free }
     }
 
-    /// The laid-out frame for a call area of `max_call_frame` bytes.
+    /// The laid-out frame for a call area of `max_call_frame` bytes. A frame
+    /// whose incoming arguments the stack pointer cannot reach in 16 bits
+    /// takes `%a6` as its pointer when the allocation left it free (the
+    /// pre-allocation rule, [`frame::needs_frame_pointer`], only sees the
+    /// locals' sizes: the spill slots, saved registers and call area still
+    /// to come can push an argument past the reach).
     pub(crate) fn layout(
         &self,
         max_call_frame: i64,
     ) -> frame::Layout {
-        frame::layout(&Function {
-            fixed: self.fixed.len(),
-            objects: self.objects.clone(),
-            saved: self.used.clone(),
-            max_call_frame,
-            stack_align: if self.short { frame::SHIPPED_STACK_ALIGN } else { 0 },
-            adjusts_stack: self.has_calls,
-            has_var_sized: self.has_var_sized,
-            uses: self.uses.clone(),
-            ..Function::default()
-        })
+        let of = |frame_pointer_all: bool| {
+            frame::layout(&Function {
+                fixed: self.fixed.len(),
+                objects: self.objects.clone(),
+                saved: self.used.clone(),
+                max_call_frame,
+                stack_align: if self.short { frame::SHIPPED_STACK_ALIGN } else { 0 },
+                adjusts_stack: self.has_calls,
+                has_var_sized: self.has_var_sized,
+                uses: self.uses.clone(),
+                frame_pointer_all,
+                ..Function::default()
+            })
+        };
+        let layout = of(false);
+        if self.frame_pointer_free && !layout.has_fp && layout.fixed_out_of_reach() { of(true) } else { layout }
     }
+}
+
+/// Whether the `move.l` a copy of `src` to `dst` expands to sets N and Z by
+/// the value: into a data register it does; into an address register it is
+/// `movea`, which keeps the codes, and a copy onto itself expands to nothing.
+pub(crate) fn copy_sets_codes(
+    dst: RegId,
+    src: RegId,
+) -> bool {
+    REGISTER_INFO.root(dst) != REGISTER_INFO.root(src) && crate::addrarith::is_data(dst)
 }
 
 /// `MachineFrameInfo::hasVarSizedObjects`: the pin sets it where a dynamic
@@ -522,7 +585,21 @@ pub fn finish_with(
             Operand::Block(id) => function.blocks.iter().position(|block| block.id == *id),
             _ => None,
         })
+        // a block whose address is taken is named by its symbol, so it has a
+        // label
+        .chain(
+            function
+                .address_symbols
+                .iter()
+                .filter_map(|(id, _)| function.blocks.iter().position(|block| block.id == *id)),
+        )
         .collect();
+    let mut entries = vec![Vec::new(); function.blocks.len()];
+    for (from, next) in crate::regalloc::successors(function).into_iter().enumerate() {
+        for to in next {
+            entries[to].push(from);
+        }
+    }
     let inputs = FrameInputs::of(&insts, function, assignment, slots, short);
     let frame_indices = &inputs.frame_indices;
     let call_area = |kept_sequences: &dyn Fn(usize) -> bool| call_area(&insts, kept_sequences);
@@ -541,12 +618,20 @@ pub fn finish_with(
         .unwrap_or(0);
     let frame_reach = frame_of(widest_call).stack_size + widest_call < 32000;
     let pushes = match pushes {
-        Some(price) => {
-            crate::callpush::plan(&insts, &blocks, assignment, cpu, price, short, frame_reach, |max_call_frame| {
+        Some(price) => crate::callpush::plan(
+            &insts,
+            &blocks,
+            &entries,
+            assignment,
+            cpu,
+            price,
+            short,
+            frame_reach,
+            |max_call_frame| {
                 let (opening, closing) = frame_ops(&frame_of(max_call_frame), cpu, push_frame, short, wants_size)?;
                 frame_cost_with(&[opening, closing].concat(), cpu, short)
-            })?
-        }
+            },
+        )?,
         None => crate::callpush::Plan::default(),
     };
     let kept_area = call_area(&|at| pushes.keeps_frame(at));
@@ -562,6 +647,11 @@ pub fn finish_with(
         }
     }
     let layout = frame_of(kept_area);
+    // `layout` takes `%a6` when it is free; an argument past `(d16,%sp)` with
+    // `%a6` allocated cannot be named
+    if !layout.has_fp && layout.fixed_out_of_reach() {
+        return Err(format!("{}: an argument is past the reach of (d16,%sp) and %a6 is allocated", function.name));
+    }
     let mut out = Vec::new();
     let (opening, closing) = frame_ops(&layout, cpu, push_frame, short, wants_size)?;
     opening.iter().for_each(|op| frame_op(op, &mut out, short));
@@ -591,7 +681,7 @@ pub fn finish_with(
     let convert = |inst: &crate::mfunc::Inst, pushed: i64| -> Result<Vec<mc::Operand>, String> {
         let mut converted = Vec::new();
         let indexed_base = match inst.kind {
-            Kind::Op(name) => crate::scaledindex::memory_at(name).map(|(base, _)| base),
+            Kind::Op(name) => crate::dagisel::local::memory_at(name).map(|(base, _)| base),
             Kind::Copy => None,
         };
         let mut it = inst.operands.iter().enumerate().peekable();
@@ -651,7 +741,16 @@ pub fn finish_with(
                 }
                 return Ok(crate::callpush::address_push(base, offset));
             }
+            Some(crate::callpush::Address::Symbol(lea)) => {
+                let [_, mc::Operand::Symbol(name, addend)] = &convert(insts[lea], pushed)?[..] else {
+                    return Err("a symbol address is a symbol".to_owned());
+                };
+                return Ok(crate::callpush::symbol_push(name, *addend));
+            }
             None => {}
+        }
+        if let Some((opcode, _)) = pushes.fp0_push(store) {
+            return Ok(mc::Inst { opcode, operands: vec![] });
         }
         match pushes.folded_load(store) {
             Some(load) => {
@@ -750,7 +849,7 @@ pub fn finish_with(
             waiting.sort_by(|a, b| b.0.cmp(&a.0));
             for (_, store) in waiting.drain(..) {
                 out.push(push_for(store, pushed)?);
-                pushed += 4;
+                pushed += pushes.push_bytes(store);
             }
         }
         let operands = convert(inst, pushed)?;
@@ -763,7 +862,7 @@ pub fn finish_with(
         }
         if pushes.is_push(index) {
             out.push(push_for(index, pushed)?);
-            pushed += 4;
+            pushed += pushes.push_bytes(index);
             continue;
         }
         if pushes.is_down(index) {
@@ -793,18 +892,38 @@ pub fn finish_with(
         }
         // an instruction that reads the stack pointer as the frame has it, or
         // leaves the block, finds the cleanups done
+        let closes = matches!(inst.kind, Kind::Op("RET" | "TCRETURNq"));
         if owed > 0
+            && !closes
             && (inst.terminator
                 || inst.barrier
-                || matches!(
-                    inst.kind,
-                    Kind::Op("RET" | "TCRETURNq" | "UNREACHABLE" | "ADJCALLSTACKDOWN")
-                )
+                || matches!(inst.kind, Kind::Op("UNREACHABLE" | "ADJCALLSTACKDOWN"))
                 || crate::callpush::names_sp(inst, assignment))
         {
             frame_op(&FrameOp::AddSp(owed), &mut out, short);
             pushed -= owed;
             owed = 0;
+        }
+        // `(d16,%a6)` names an object within 32 KiB of the frame pointer; one
+        // further (a frame of several large objects) is reached by moving
+        // `%a6` to it and back: `adda` and `suba` leave the condition codes
+        // alone, and nothing reads the frame pointer in between.
+        let mut operands = operands;
+        let mut restore = None;
+        if let Some(at) = far_frame_pair(&operands).filter(|_| inst.kind != Kind::Op("LEA32p")) {
+            let mc::Operand::Imm(disp) = operands[at] else { return Err("a far frame displacement".to_owned()) };
+            if operands.iter().filter(|one| matches!(one, mc::Operand::Reg(r) if *r == reg::A6)).count() > 1 {
+                return Err("a far frame operand beside another use of %a6".to_owned());
+            }
+            let near = (disp + 32768).rem_euclid(65536) - 32768;
+            let moved = disp - near;
+            let a6 = mc::Operand::Reg(reg::A6);
+            let step =
+                |opcode| mc::Inst { opcode, operands: vec![a6.clone(), a6.clone(), mc::Operand::Imm(moved.abs())] };
+            let (forth, back) = if moved >= 0 { ("ADD32ai", "SUB32ai") } else { ("SUB32ai", "ADD32ai") };
+            operands[at] = mc::Operand::Imm(near);
+            out.push(step(forth));
+            restore = Some(step(back));
         }
         match inst.kind {
             Kind::Copy => {
@@ -818,6 +937,8 @@ pub fn finish_with(
                     });
                 }
             }
+            // an empty inline-asm block: no bytes
+            Kind::Op("MEMBARRIER") => {}
             // `copyPhysReg` of `CCR`: the 68000 reads the codes with `move from
             // SR`, which is privileged from the 68010 on, where `move from CCR`
             // takes its place
@@ -872,14 +993,22 @@ pub fn finish_with(
                 }
             }
             Kind::Op("UNREACHABLE") => {}
-            Kind::Op("RET") => {
-                closing.iter().for_each(|op| frame_op(op, &mut out, short));
-                out.push(mc::Inst { opcode: "RTS", operands: vec![] });
+            // the push and pop balance: no stack offset after them moves
+            Kind::Op(name) if let Some(sequence) = crate::dagisel::fpret::expansion(name) => {
+                out.extend(sequence.iter().map(|&opcode| mc::Inst { opcode, operands: vec![] }));
             }
-            Kind::Op("TCRETURNq") => {
-                let [target, _] = &operands[..] else { return Err("TCRETURNq operands".to_owned()) };
-                closing.iter().for_each(|op| frame_op(op, &mut out, short));
-                out.push(mc::Inst { opcode: "BRA16", operands: vec![target.clone()] });
+            Kind::Op(name @ ("RET" | "TCRETURNq")) => {
+                let leave = match (name, &operands[..]) {
+                    ("RET", _) => mc::Inst { opcode: "RTS", operands: vec![] },
+                    (_, [target, _]) => mc::Inst { opcode: "BRA16", operands: vec![target.clone()] },
+                    _ => return Err("TCRETURNq operands".to_owned()),
+                };
+                // the epilogue takes the owed cleanups: the blocks laid out
+                // after it are entered from elsewhere, without them
+                let taken = std::mem::take(&mut owed);
+                pushed -= taken;
+                merged_closing(&closing, taken).iter().for_each(|op| frame_op(op, &mut out, short));
+                out.push(leave);
             }
             Kind::Op("MOVM32pm_P") => {
                 let [mc::Operand::Imm(disp), ref base, mc::Operand::Reg(src)] = operands[..] else {
@@ -969,9 +1098,22 @@ pub fn finish_with(
             }
             Kind::Op(name) => out.push(mc::Inst { opcode: name, operands }),
         }
+        out.extend(restore);
     }
     flush(&mut out, &mut marks, &mut lines);
     Ok(lines)
+}
+
+/// The position of a displacement past 16 bits that is taken from `%a6`.
+fn far_frame_pair(operands: &[mc::Operand]) -> Option<usize> {
+    operands
+        .windows(2)
+        .position(
+            |pair| matches!(
+                pair,
+                [mc::Operand::Imm(d), mc::Operand::Reg(base)] if *base == reg::A6 && i16::try_from(*d).is_err()
+            ),
+        )
 }
 
 /// `ExpandMOVI` for a long: a clear, a `moveq` where the register is a data

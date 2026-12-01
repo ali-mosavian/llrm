@@ -102,6 +102,16 @@ def test_gcc_is_hosted_like_ours():
     assert "-ffreestanding" not in command, command
 
 
+def test_gcc_takes_the_shared_external_flags():
+    """The clock column's gcc was built with distro defaults (no -fomit-frame-pointer, stack protector and unwind tables on): every clock bar of the m68k census was against a gcc that is not the bar."""
+    import external_flags
+    import m68k_clk
+
+    command = m68k_clk.gcc_command("gcc", "/", "68000", "Os", "p.c", "p.o", False)
+    for flag in external_flags.flags("none", (), 15):
+        assert flag in command, (flag, command)
+
+
 def _fake_cycles(path, stamp):
     path.write_text(f"#!/bin/sh\necho {stamp}\n")
     path.chmod(0o755)
@@ -133,3 +143,65 @@ def test_a_cycles_binary_of_this_checkouts_sources_is_accepted(tmp_path):
 
     _fake_cycles(tmp_path / "cycles", m68k_clk.sources_stamp(m68k_clk.ROOT))
     m68k_clk.verify_cycles(tmp_path / "cycles", m68k_clk.ROOT, tmp_path)
+
+
+def test_the_link_of_the_ours_column_finds_external_flags_without_a_gcc_compile():
+    """`external_flags` was imported inside `gcc_command`: a program gcc could not take never ran it, and the link of ours raised NameError (every m68k bench cell of an A/B died)."""
+    import m68k_clk
+
+    assert m68k_clk.external_flags.gcc_float("m68k") is not None
+
+
+def test_ours_only_measures_one_column():
+    import m68k_clk
+
+    assert m68k_clk.columns(True) == ("ours",)
+    assert m68k_clk.columns(False) == ("ours", "gcc")
+
+
+def test_no_cell_is_written_empty():
+    """memory_expansion's ours clocks printed as an empty cell (gcc's column had no run, so the pair was not compared) and read as nothing at all; every cell is a number or `unmeasured: REASON`."""
+    from pathlib import Path
+
+    source = (Path(__file__).parent / "m68k_clk.py").read_text()
+    assert '("", "")' not in source and 'or ""' not in source
+
+
+def test_the_pair_verdict_is_its_own_column():
+    """Clocks of ours were erased when gcc had no run, so an A/B of ours could not see memory_expansion; each side keeps its clocks and the verdict says whether they compare."""
+    import m68k_clk
+
+    both = ("ours", "gcc")
+    assert m68k_clk.verdict({"ours": (0, "ok\n")}, both) == "not compared: no gcc run"
+    assert m68k_clk.verdict({"ours": (0, "a"), "gcc": (0, "b")}, both) == "not compared: outputs differ"
+    assert m68k_clk.verdict({"ours": (0, "a"), "gcc": (0, "a")}, both) == "compared"
+    assert m68k_clk.verdict({"ours": (0, "a")}, ("ours",)) == "not compared: no gcc column"
+
+
+def test_a_table_with_no_number_says_why():
+    import m68k_clk
+
+    assert m68k_clk.clocks_cell("") == "unmeasured: no program row in the cycles table"
+    assert m68k_clk.clocks_cell("| rc.exe | 5035 | ? | ? |\n") == "unmeasured: uncovered code in the cycles table"
+    assert m68k_clk.clocks_cell(TABLE) == "43404"
+
+
+def test_memory_expansion_prints_no_blank_cell():
+    """The symptom: memory_expansion -O1 68000 printed its ours clocks as an empty cell, erased because gcc's column had no run. Run where the toolchain is."""
+    import os
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    import pytest
+
+    here = Path(__file__).resolve().parent
+    cc, cycles = os.environ.get("LLRM_CC"), os.environ.get("CYCLES", str(here.parent / "target/release/examples/cycles"))
+    if not (cc and os.environ.get("GCC_M68K") and shutil.which("qemu-m68k") and Path(cycles).exists()):
+        pytest.skip("LLRM_CC, GCC_M68K, qemu-m68k and the cycles example are needed")
+    run = subprocess.run([sys.executable, str(here / "m68k_clk.py"), "--cc", cc, "--cpus", "68000", "--levels", "O1",
+                          str(here.parent / "tests/run/c/memory_expansion.c")], capture_output=True, text=True, timeout=1800)
+    row = run.stdout.splitlines()[-1].split("\t")
+    assert len(row) == 10 and all(row), row
+    assert row[4].isdigit() or row[4][:2] in ("<=", ">="), f"ours' clocks are ours alone: {row}"
+    assert row[9] == "not compared: no gcc run", row

@@ -28,7 +28,7 @@ import tomllib
 from datetime import date
 from pathlib import Path
 from dataclasses import dataclass
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dosbatch"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -123,6 +123,8 @@ BORLAND = {
 }
 STARTUP = Path(__file__).with_name("startup")  # an empty kernel per language: what a toolchain's start-up costs
 IO_SKELETON = Path(__file__).with_name("io_skeleton")  # a Nib program of std.io's file calls and nothing else: what the I/O of a bench's Nib cell costs (io_cost)
+NO_INT64_REFERENCES = ("bcc", "tc", "tcpp")  # Borland's 16-bit C compilers: no 64-bit integer, `long long` is a 32-bit long
+UNMEASURABLE_LONG_LONG = "unmeasurable: reference has no long long (32-bit product overflows)"
 REFERENCES = {"c": ("ow", "bcc", "tc", "tcpp"), "bas": ("bc", "pds71", "vbdos"), "bq16": ("bc", "pds71", "vbdos")}  # the reference compilers per language; the BCs have one level, /O
 # BASIC references: the name in expected.toml -> the toolchain (run_tests.TOOLS) whose BC compiles and whose runtime links.
 BASIC_REFERENCES = {"bc": "qb45", "pds71": "pds71", "vbdos": "vbdos"}
@@ -352,8 +354,8 @@ def link_basic(objs: dict[str, tuple[Path, str]], work: Path) -> dict[str, str]:
             continue
         ran = dosbatch.run([Job(stem, "obj", path, map=True) for stem, path in mine.items()], work / f"link-{dialect}", tools=tools)
         for stem in mine:
-            if ran[stem].status == "not built":
-                failed[stem] = "link: " + ran[stem].detail
+            if ran[stem].failure:
+                failed[stem] = "link: " + ran[stem].failure
             else:
                 for suffix in ("EXE", "MAP"):
                     shutil.copy(work / f"link-{dialect}" / f"{stem.upper()}.{suffix}", work / f"{stem}.{suffix.lower()}")
@@ -463,6 +465,17 @@ def links_helpers(reference: str) -> bool:
     return reference in REFERENCES["c"]
 
 
+def count_cells(pool, jobs: list[tuple[tuple[str, ...], tuple]], label: str) -> dict[tuple[str, ...], dict]:
+    """`measure` of each (key, job), in the order given, with a stage line as each cell finishes: a counted run of a heavy program is an hour of
+    emulation, and the one-line-per-level log gave no way to tell a slow run from a stuck one or to read an ETA (2026-11-22: 3 h of "counting")."""
+    futures = {pool.submit(measure, job): key for key, job in jobs}
+    counted: dict[tuple[str, ...], dict] = {}
+    for at, future in enumerate(as_completed(futures), 1):
+        counted[futures[future]] = future.result()
+        stage(f"{label}: counted {at}/{len(jobs)} ({'/'.join(futures[future])})")
+    return {key: counted[key] for key, _ in jobs}
+
+
 def measure(job: tuple[str, Path, Path, str, list[str], Path]) -> dict:
     """Counts of one built variant: the entry address from its map, the emulated run, the output check, and the bytes
     of its own object `obj` (tools/sizes.py): not the image, which holds the start-up and the libraries as well."""
@@ -492,7 +505,7 @@ def measure(job: tuple[str, Path, Path, str, list[str], Path]) -> dict:
         return {"instructions": 0, **code_fields(obj, *(counted or ())), "data_bytes": data, "bss_bytes": bss}
     if result.region.instructions < FOLDED_BELOW:
         return {"error": f"unmeasured: kernel folded away: {region} ran {result.region.instructions} instructions (a kernel that did its work runs {FOLDED_BELOW} or more)"}
-    return {"instructions": result.region.instructions, "memory_operands": result.region.memory_operands, "clocks": result.region.clocks, "layout_clocks": result.region.layout_clocks, "pad_nops": result.region.pad_nops, **code_fields(obj, *(counted or ())), "data_bytes": data, "bss_bytes": bss}
+    return {"instructions": result.region.instructions, "memory_operands": result.region.memory_operands, "clocks": result.region.clocks, "layout_clocks": result.region.layout_clocks, "pad_nops": result.region.pad_nops, "misaligned": result.region.misaligned, "misaligned_p5": result.region.misaligned_p5, **code_fields(obj, *(counted or ())), "data_bytes": data, "bss_bytes": bss}
 
 
 def references_available() -> bool:
@@ -585,6 +598,8 @@ def build_borland(language: str, variants_: list[tuple[Variant, str]], opt: str,
     Turbo C++ 3.0's CM.LIB (SETUPIO) calls `_isatty`, which jwlink does not find in CM.LIB's dictionary: tcpp links that module as a file.
     (CS.LIB defines it too, but small-model: it linked, and 94 of 116 programs then never entered their kernel.)"""
     home, compiler, levels = BORLAND[language]
+    if not variants_:  # a run of Nib and BASIC alone has no C program to give a Borland job: it printed "BORLAND JOB FAILED ... no object" nine times
+        return {}
     folder = work / f"{language}{opt}"
     folder.mkdir(parents=True)
     for variant, stem in variants_:
@@ -627,6 +642,14 @@ def with_startup(selected: list[str], timing: bool) -> list[tuple[Path, Variant]
     return todo + [(STARTUP, variant) for variant in variants(STARTUP) if timing]
 
 
+def unmeasurable_reference(reference: str, source: Path) -> str | None:
+    """Why `reference` cannot be a bar for the program at `source` (a program that computes in `long long` is wrong on a compiler without
+    one, whatever it prints), or None."""
+    if reference in NO_INT64_REFERENCES and re.search(r"\blong\s+long\b", source.read_text(errors="replace")):
+        return UNMEASURABLE_LONG_LONG
+    return None
+
+
 def reference_programs(todo: list[tuple[Path, Variant]]) -> list[tuple[Path, Variant]]:
     """`todo` less the programs whose bench.toml says `references = false` (C99 or llrm-only sources the reference compilers cannot build),
     each named on a line: a program left out is announced, not silently absent."""
@@ -648,7 +671,9 @@ def measure_references(selected: list[str], opts: list[str], work: Path, timing:
     stems = [f"R{at:03d}" for at in range(len(todo))]
     jobs, owned, plain, needs = [], [], {}, {}
     def own(key, stem, directory, variant, built, obj=None):
-        if isinstance(built, str):
+        if cause := unmeasurable_reference(key[1], variant.source):
+            out[key] = {"unmeasurable": cause}
+        elif isinstance(built, str):
             out[key] = {"error": built}
         elif directory == STARTUP:
             plain[key] = built[0]
@@ -677,16 +702,15 @@ def measure_references(selected: list[str], opts: list[str], work: Path, timing:
         ran = dosbatch.run(jobs, folder / reference, tools=tools)
         for (directory, variant, stem) in bas:
             key = (variant.name, reference, "O2")
-            if ran[stem].status == "not built":
-                out[key] = {"error": f"{reference}: " + ran[stem].detail}
+            if ran[stem].failure:
+                out[key] = {"error": f"{reference}: " + ran[stem].failure}
                 continue
             exe, listing, obj = folder / f"{reference}-{stem}.exe", folder / f"{reference}-{stem}.map", folder / f"{reference}-{stem}.obj"
             for source, target in ((f"{stem}.EXE", exe), (f"{stem}.MAP", listing), (f"{stem}.OBJ", obj)):
                 shutil.copy(folder / reference / source, target)
             own(key, stem, directory, variant, (exe, listing), obj)
     with ProcessPoolExecutor(max_workers=workers()) as pool:
-        for (key, _), counts in zip(owned, pool.map(measure, [job for _, job in owned])):
-            out[key] = counts
+        out |= count_cells(pool, owned, "references")
     if timing:
         exes = {key: job[1] for key, job in owned if "error" not in out[key]} | plain
         for key, timed in time_programs(exes, folder / "time", {key: needs[key] for key in exes if needs.get(key)}).items():
@@ -869,9 +893,7 @@ def measure_opt(selected: list[str], opt: str, work: Path, timing: bool = False)
             jobs.append((key, (stem, exe, listing, variant.region if counted else None, want, folder / f"{stem}.obj", files)))
             needs[key] = timing_input(variant, directory, None if timing else folder / "ci-input" / stem)
     with ProcessPoolExecutor(max_workers=workers()) as pool:
-        counted = [(key, job) for key, job in jobs if job is not None]
-        for (key, _), counts in zip(counted, pool.map(measure, [job for _, job in counted])):
-            out[key] = counts
+        out |= count_cells(pool, [(key, job) for key, job in jobs if job is not None], opt)
     stage(f"{opt}: counted {len(jobs)} programs")
     out |= measure_flat(flat, folder / "flat")
     stage(f"{opt}: flat target done")
@@ -981,7 +1003,21 @@ def time_programs(exes: dict[tuple[str, str, str], Path], work: Path, inputs: di
     out |= {key: {"error": "skipped: " + one["skip"]} for key, one in inputs.items() if "skip" in one}
     keys = [key for key in exes if key not in out]
     jobs = [Job(f"W{at:03d}", "exe", exes[key], runner="TIMEIT.COM", files=(stub, *LOADERS.get(exes[key], ()), *inputs.get(key, {}).get("files", ())), budget_ms=600_000 if key in inputs else None) for at, key in enumerate(keys)]
-    ran = dosbatch.run(jobs, work / "run", conf=TIMING_CONF)
+    # One folder holds one file of each name: programs whose corpus files share a name and differ in content (a cut
+    # of SIGNAL for stft_fixed, the whole for stft_single) run in folders of their own, or one reads the other's.
+    groups: list[tuple[dict[str, str], list[Job]]] = []
+    for key, job in zip(keys, jobs):
+        named = {file.name: hashlib.md5(file.read_bytes()).hexdigest() for file in inputs.get(key, {}).get("files", ())}
+        for seen, members in groups:
+            if all(seen.get(name, digest) == digest for name, digest in named.items()):
+                seen |= named
+                members.append(job)
+                break
+        else:
+            groups.append((dict(named), [job]))
+    ran = {}
+    for at, (_, members) in enumerate(groups):
+        ran |= dosbatch.run(members, work / ("run" if len(groups) == 1 else f"run{at}"), conf=TIMING_CONF)
     for key, job in zip(keys, jobs):
         text = ran[job.stem].text
         found = [line for line in text.splitlines() if line.startswith("TSC ")]

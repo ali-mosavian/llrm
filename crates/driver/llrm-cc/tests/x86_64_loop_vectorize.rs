@@ -6,6 +6,11 @@
 //! 0 and no loop was widened (copy_runs, loop_fusion, fill_nest: 15-59% more
 //! instructions than clang). Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
@@ -21,16 +26,13 @@ fn assembly_of(
     target: &str,
     level: &str,
 ) -> String {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     // Tests run in parallel: a directory of its own for each call.
     static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("lv-{}-{call}-{target}-{level}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("lv-{call}-{target}-{level}"));
     let asm = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", target)
+    let run = tools::cc(target)
         .env("LLRM_LLC", llc)
         .args([level, "-w", "-S", "-o"])
         .arg(&asm)
@@ -202,15 +204,12 @@ fn a_byte_sum_into_a_wide_total_does_not_spill() {
 /// low at IC 2 (`bad 340`).
 #[test]
 fn overlapping_forward_and_backward_copies_keep_their_bytes_at_o2() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("lv-run-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("lv-run");
     let mut objects = Vec::new();
     for source in ["lv_run.c", "lv_loops.c", "lv_lanes.c", "lv_casts.c", "lv_narrow.c"] {
         let object = dir.join(format!("{source}.o"));
-        let built = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", "x86_64-linux")
-            .env("LLRM_LLC", std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set"))
+        let built = tools::cc("x86_64-linux")
+            .env("LLRM_LLC", tools::llc())
             .args(["-O2", "-w", "-c", "-o"])
             .arg(&object)
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c").join(source))
@@ -297,11 +296,9 @@ fn a_byte_multiply_by_a_constant_is_pmullw_and_packuswb() {
 /// one-operand `mul` took no memory byte.
 #[test]
 fn a_byte_multiply_from_memory_assembles() {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("lv-mulb-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let llc = tools::llc();
+    let dir = scratch::dir("lv-mulb");
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-O2", "-w", "-c", "-o"])
         .arg(dir.join("a.o"))

@@ -2,16 +2,21 @@
 //!
 //! # How it works
 //! [`cheaper`] prices both builds on the CPU: bytes as they are, clocks
-//! weighted by loop depth (a backward branch to a label makes the lines
-//! between that can reach it a loop; each nesting multiplies by ten), then asks
-//! the level's [`Price`] whether the first beats the second. A price the tables
-//! cannot give keeps the second (the build without the optional pass).
+//! weighted by the control-flow graph of the items (the share of runs reaching
+//! each, times ten per natural loop it is in, at most three), then asks the
+//! level's [`Price`] whether the first beats the second. The weights do not
+//! depend on the order the blocks are laid out in. A price the tables cannot
+//! give keeps the second (the build without the optional pass).
 //!
 //! A pass whose price needs the allocation (the moves an address register
 //! costs) is decided here, by building the function both ways, instead of
 //! guessing before allocation.
 
-use std::collections::HashMap;
+use llrm_mir::blocklist::BlockList;
+use llrm_mir::cycleinfo::{CycleInfo, FlowGraph};
+use llrm_mir::domtree::DomGraph;
+use llrm_mir::module::BlockId;
+use llrm_support::hash::HashMap;
 
 use crate::compile::Item;
 use crate::dagisel::hooks::Cpu;
@@ -24,7 +29,6 @@ enum Ending {
     Return,
     Jump(usize),
     Branch(usize),
-    Falls,
 }
 
 fn ending(
@@ -44,7 +48,8 @@ fn ending(
         ("RTS", _) => Some(Ending::Return),
         (name, Some(to)) if name.starts_with("BRA") => Some(Ending::Jump(to)),
         (name, Some(to)) if name.starts_with('B') && !name.starts_with("BSR") => Some(Ending::Branch(to)),
-        // `dbf` is the loop's back edge: left out, its loop is not weighted by depth and looks ten times cheaper
+        // `dbf` is the loop's back edge: left out, its loop is not weighted by
+        // depth and looks ten times cheaper
         (name, Some(to)) if name.starts_with("DBF") => Some(Ending::Branch(to)),
         _ => None,
     }
@@ -116,13 +121,16 @@ fn callee_clocks(
     if inst.opcode.starts_with("CALL") && (direct || through) { crate::routine::mulsi3_floor(cpu) } else { 0 }
 }
 
-/// The registers `lea __mulsi3, An` loads.
-fn mulsi3_registers(items: &[Item]) -> Vec<llrm_lir::registers::RegId> {
+/// The registers `lea symbol, An` loads (the call-target hoist).
+fn loaded_registers(
+    items: &[Item],
+    symbol: &str,
+) -> Vec<llrm_lir::registers::RegId> {
     items
         .iter()
         .filter_map(|item| match item {
             Item::Inst(inst) if inst.opcode == "LEA32b" => match inst.operands.as_slice() {
-                [mc::Operand::Reg(reg), mc::Operand::Symbol(name, 0)] if name == "__mulsi3" => Some(*reg),
+                [mc::Operand::Reg(reg), mc::Operand::Symbol(name, 0)] if name == symbol => Some(*reg),
                 _ => None,
             },
             _ => None,
@@ -130,41 +138,208 @@ fn mulsi3_registers(items: &[Item]) -> Vec<llrm_lir::registers::RegId> {
         .collect()
 }
 
-/// The items of the loop headed at `header` whose back edges are at `latches`:
-/// those in the span that can reach a back edge without leaving it. The exit
-/// path laid out between two back edges (a `bra` to the code after the loop)
-/// is in the span but runs once per call, not once per trip.
-fn loop_members(
+/// The registers `lea __mulsi3, An` loads.
+fn mulsi3_registers(items: &[Item]) -> Vec<llrm_lir::registers::RegId> {
+    loaded_registers(items, "__mulsi3")
+}
+
+fn labels_of(items: &[Item]) -> HashMap<&str, usize> {
+    items
+        .iter()
+        .enumerate()
+        .filter_map(|(at, item)| if let Item::Label(name) = item { Some((name.as_str(), at)) } else { None })
+        .collect()
+}
+
+/// The blocks of `items` and how each ends: a block starts at the first item,
+/// at a label, and after a branch, jump or return. Returns the block of each
+/// item and, per block, the ending of its last item with targets as blocks.
+fn blocks_of(
+    items: &[Item],
     ends: &[Option<Ending>],
-    header: usize,
-    latches: &[usize],
-) -> Vec<bool> {
-    let last = latches.iter().copied().max().unwrap_or(header);
-    let mut member = vec![false; ends.len()];
-    for &latch in latches {
-        member[latch] = true;
-    }
-    loop {
-        let mut changed = false;
-        for at in (header..=last).rev() {
-            if member[at] {
-                continue;
+) -> (Vec<usize>, Vec<Option<Ending>>) {
+    let mut block_of = Vec::with_capacity(items.len());
+    let mut count = 0usize;
+    let mut open = false;
+    for (item, end) in items.iter().zip(ends) {
+        if !open || matches!(item, Item::Label(_)) {
+            if open {
+                count += 1;
             }
-            let (first, second) = match ends[at] {
-                Some(Ending::Return) => (None, None),
-                Some(Ending::Jump(to)) => (Some(to), None),
-                Some(Ending::Branch(to)) => (Some(to), Some(at + 1)),
-                _ => (Some(at + 1), None),
-            };
-            if [first, second].into_iter().flatten().any(|next| (header..=last).contains(&next) && member[next]) {
-                member[at] = true;
-                changed = true;
-            }
+            open = true;
         }
-        if !changed {
-            return member;
+        block_of.push(count);
+        if end.is_some() {
+            count += 1;
+            open = false;
         }
     }
+    let blocks = if open { count + 1 } else { count };
+    let mut block_ends = vec![None; blocks];
+    for (at, end) in ends.iter().enumerate() {
+        let to_block = |to: usize| block_of.get(to).copied().unwrap_or(usize::MAX);
+        block_ends[block_of[at]] = match end {
+            Some(Ending::Jump(to)) => Some(Ending::Jump(to_block(*to))),
+            Some(Ending::Branch(to)) => Some(Ending::Branch(to_block(*to))),
+            other => *other,
+        };
+    }
+    (block_of, block_ends)
+}
+
+/// The blocks as a graph: its edges are where control goes next. The loops and
+/// the shares read off this graph do not depend on the order the blocks are
+/// laid out in.
+struct ItemGraph {
+    nodes: Vec<BlockId>,
+    succs: Vec<BlockList>,
+    preds: Vec<BlockList>,
+}
+
+impl ItemGraph {
+    fn of(ends: &[Option<Ending>]) -> Self {
+        let n = ends.len();
+        let mut succs = vec![BlockList::new(); n];
+        let mut preds = vec![BlockList::new(); n];
+        let mut edge = |from: usize, to: usize| {
+            if to < n && !succs[from].contains(&BlockId(to as u32)) {
+                succs[from].push(BlockId(to as u32));
+                preds[to].push(BlockId(from as u32));
+            }
+        };
+        for (at, end) in ends.iter().enumerate() {
+            match end {
+                Some(Ending::Return) => {}
+                Some(Ending::Jump(to)) => edge(at, *to),
+                Some(Ending::Branch(to)) => {
+                    edge(at, *to);
+                    edge(at, at + 1);
+                }
+                _ => edge(at, at + 1),
+            }
+        }
+        ItemGraph { nodes: (0..n as u32).map(BlockId).collect(), succs, preds }
+    }
+}
+
+impl DomGraph for ItemGraph {
+    fn entry(&self) -> Option<BlockId> {
+        (!self.nodes.is_empty()).then_some(BlockId(0))
+    }
+
+    fn max_number(&self) -> usize {
+        self.nodes.len()
+    }
+
+    fn nodes(&self) -> &[BlockId] {
+        &self.nodes
+    }
+
+    fn successors(
+        &self,
+        block: BlockId,
+    ) -> BlockList {
+        self.succs[block.0 as usize].clone()
+    }
+
+    fn predecessors(
+        &self,
+        block: BlockId,
+    ) -> BlockList {
+        self.preds[block.0 as usize].clone()
+    }
+}
+
+impl FlowGraph for ItemGraph {}
+
+/// For each item of `items`, the share of runs that reach it (thousandths, a
+/// two-way branch splits evenly) and the loops it sits in, three at most.
+///
+/// Translation: the loops are `MachineCycleInfo`'s cycles of the item graph
+/// (the pin's `MachineLoopInfo` for a reducible graph), not the layout span
+/// between a backward branch and its label; the share flows along the edges
+/// that are not a cycle's back edge, in reverse postorder, so the same graph
+/// laid out in another block order has the same weights.
+fn run_weights(items: &[Item]) -> Vec<(u64, usize)> {
+    let labels = labels_of(items);
+    let ends: Vec<Option<Ending>> = items
+        .iter()
+        .map(|item| match item {
+            Item::Inst(inst) => ending(inst, &labels),
+            _ => None,
+        })
+        .collect();
+    let (block_of, ends) = blocks_of(items, &ends);
+    let graph = ItemGraph::of(&ends);
+    let cycles = CycleInfo::compute(&graph);
+    let n = ends.len();
+    // an edge into the header of a cycle that holds its source is that cycle's
+    // back edge
+    let is_back = |from: usize, to: usize| {
+        let cycle = cycles.get_cycle(BlockId(to as u32));
+        cycle.is_valid()
+            && cycles.get_header(cycle) == BlockId(to as u32)
+            && cycles.contains(cycle, BlockId(from as u32))
+    };
+    let forward = |at: usize| -> Vec<usize> {
+        graph.succs[at].iter().map(|one| one.0 as usize).filter(|&to| !is_back(at, to)).collect()
+    };
+    // reverse postorder of the graph without its back edges, from the entry
+    let mut order = Vec::with_capacity(n);
+    let mut seen = vec![false; n];
+    if n > 0 {
+        let mut stack = vec![(0usize, forward(0), 0usize)];
+        seen[0] = true;
+        while let Some((node, next, at)) = stack.last_mut() {
+            if let Some(&to) = next.get(*at) {
+                *at += 1;
+                if !seen[to] {
+                    seen[to] = true;
+                    let edges = forward(to);
+                    stack.push((to, edges, 0));
+                }
+            } else {
+                order.push(*node);
+                stack.pop();
+            }
+        }
+    }
+    order.reverse();
+    // Whether control can leave the function from an item without taking a back
+    // edge: a branch whose one way only goes round the loop again sends its
+    // share the other way, however the blocks are laid out (a loop's exit
+    // test is a forward branch past a `bra` back, or a backward branch over
+    // the exit).
+    let mut leaves = vec![false; n];
+    for &at in order.iter().rev() {
+        let next = forward(at);
+        leaves[at] = graph.succs[at].is_empty() || next.iter().any(|&to| leaves[to]);
+    }
+    let mut share = vec![0u64; n];
+    if n > 0 {
+        share[0] = 1000;
+    }
+    for &at in &order {
+        let mut next = forward(at);
+        if matches!(ends[at], Some(Ending::Branch(_))) {
+            let leaving: Vec<usize> = next.iter().copied().filter(|&to| leaves[to]).collect();
+            if !leaving.is_empty() {
+                next = leaving;
+            }
+        }
+        match (&ends[at], next.as_slice()) {
+            (Some(Ending::Branch(_)), [first, second]) => {
+                share[*first] += share[at] / 2;
+                share[*second] += share[at] - share[at] / 2;
+            }
+            (_, edges) => {
+                for &to in edges {
+                    share[to] += share[at];
+                }
+            }
+        }
+    }
+    block_of.iter().map(|&at| (share[at], (cycles.get_cycle_depth(BlockId(at as u32)) as usize).min(3))).collect()
 }
 
 /// Bytes, and clocks of `items` on `cpu` weighted by how often each runs: an
@@ -175,70 +350,21 @@ fn price_of(
     cpu: Cpu,
     cold_clocks: bool,
 ) -> Option<(usize, u32)> {
-    let labels: HashMap<&str, usize> = items
-        .iter()
-        .enumerate()
-        .filter_map(|(at, item)| if let Item::Label(name) = item { Some((name.as_str(), at)) } else { None })
-        .collect();
-    // header -> its back edges: several to one label are one loop
-    let mut loops: HashMap<usize, Vec<usize>> = HashMap::new();
-    let mut ends_of: Vec<Option<Ending>> = Vec::with_capacity(items.len());
-    // the share of runs reaching each item, along forward edges only, in
-    // thousandths
-    let mut share = vec![0u64; items.len() + 1];
-    share[0] = 1000;
-    for (at, item) in items.iter().enumerate() {
-        let Item::Inst(inst) = item else {
-            // a label or a line mark passes the share on
-            share[at + 1] += share[at];
-            ends_of.push(None);
-            continue;
-        };
-        let ends = ending(inst, &labels);
-        ends_of.push(ends);
-        let (jump, branch) = match ends {
-            Some(Ending::Jump(to)) => (Some(to), None),
-            Some(Ending::Branch(to)) => (None, Some(to)),
-            _ => (None, None),
-        };
-        for to in jump.into_iter().chain(branch) {
-            if to <= at {
-                loops.entry(to).or_default().push(at);
-            }
-        }
-        match ends {
-            Some(Ending::Return) => {}
-            Some(Ending::Jump(to)) => {
-                if to > at {
-                    share[to] += share[at];
-                }
-            }
-            Some(Ending::Branch(to)) => {
-                if to > at {
-                    share[to] += share[at] / 2;
-                    share[at + 1] += share[at] - share[at] / 2;
-                } else {
-                    share[at + 1] += share[at];
-                }
-            }
-            _ => share[at + 1] += share[at],
-        }
-    }
+    let labels = labels_of(items);
+    let weights = run_weights(items);
     let sizes = relaxed_sizes(items, &labels)?;
-    let members: Vec<Vec<bool>> =
-        loops.iter().map(|(&header, latches)| loop_members(&ends_of, header, latches)).collect();
     let (mut bytes, mut clocks) = (0usize, 0u64);
     let hoisted = mulsi3_registers(items);
     for (at, item) in items.iter().enumerate() {
         let Item::Inst(inst) = item else { continue };
         let size = sizes[at];
         let cost = crate::instprice::clocks_of(cpu, inst, size as u32).ok()? + callee_clocks(inst, cpu, &hoisted);
-        let depth = members.iter().filter(|member| member[at]).count().min(3);
+        let (run, depth) = weights[at];
         bytes += size;
         if depth == 0 && !cold_clocks {
             continue;
         }
-        clocks += u64::from(cost) * share[at] * 10u64.pow(depth as u32);
+        clocks += u64::from(cost) * run * 10u64.pow(depth as u32);
     }
     // thousandths of a run, rounded to the nearest clock
     Some((bytes, u32::try_from((clocks + 500) / 1000).unwrap_or(u32::MAX)))
@@ -312,10 +438,8 @@ pub fn keeps_linking(
     if llrm_support::debug::enabled("trial") {
         eprintln!("trial keeps: with {with_cost:?} without {without_cost:?}");
     }
-    // at -Os both axes count: bytes grow only for a far larger share of the
-    // clocks ([`pays_by`])
     if price == Price::Size {
-        pays_by(with_cost, without_cost, UNROLL_CLOCK_SHARE)
+        chooses_at_size(with_cost, without_cost)
     } else {
         price.beats(cpu, with_cost, without_cost)
     }
@@ -332,15 +456,33 @@ fn price_of_functions(
 ) -> Option<(usize, u32)> {
     let priced: Vec<(usize, u32)> =
         functions.iter().map(|(_, items)| price_of(items, cpu, true)).collect::<Option<_>>()?;
-    let calls = |from: &[Item], to: &str| -> u64 {
-        from.iter()
-            .filter(|item| {
+    // A call is by name or through the register `lea to, An` loaded (the
+    // call-target hoist), and runs as often as its site does: a call in a loop
+    // is `put64` run once per pass (`long_shift_by_bits`: 28 calls through a
+    // register in loops, the callee priced as run once).
+    let site_runs: Vec<Vec<(u64, usize)>> = functions.iter().map(|(_, items)| run_weights(items)).collect();
+    let calls = |from: usize, to: &str| -> u64 {
+        let items = &functions[from].1;
+        let hoisted = loaded_registers(items, to);
+        items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| {
                 matches!(
                     item,
-                    Item::Inst(inst) if (inst.opcode.starts_with("CALL") || inst.opcode.starts_with("BSR")) && inst.operands.iter().any(|operand| matches!(operand, mc::Operand::Symbol(name, 0) if name == to))
+                    Item::Inst(inst) if (inst.opcode.starts_with("CALL") || inst.opcode.starts_with("BSR"))
+                        && inst.operands.iter().any(|operand| match operand {
+                            mc::Operand::Symbol(name, 0) => name == to,
+                            mc::Operand::Reg(reg) => inst.opcode == "CALLj" && hoisted.contains(reg),
+                            _ => false,
+                        })
                 )
             })
-            .count() as u64
+            .map(|(at, _)| {
+                let (run, depth) = site_runs[from][at];
+                (run * 10u64.pow(depth as u32) / 1000).max(1)
+            })
+            .sum()
     };
     let mut weight = vec![1u64; functions.len()];
     // a call chain is as long as the functions here; a cycle stops at the cap
@@ -350,9 +492,10 @@ fn price_of_functions(
             .map(|(name, _)| {
                 let runs: u64 = functions
                     .iter()
+                    .enumerate()
                     .zip(&weight)
-                    .filter(|((from, _), _)| from != name)
-                    .map(|((_, items), w)| w * calls(items, name))
+                    .filter(|((_, (from, _)), _)| from != name)
+                    .map(|((at, _), w)| w * calls(at, name))
                     .sum();
                 runs.clamp(1, 1000)
             })
@@ -386,7 +529,7 @@ pub fn calls_mulsi3(functions: &[(String, Vec<Item>)]) -> bool {
 
 /// DEVIATE OS-OUTLINE-TRIAL: whether `with` has fewer bytes than `without` (a
 /// function a compile does not define is 0), the `__mulsi3` routine counted
-/// once where only one side links it, as in [`keeps_within_headroom`].
+/// once where only one side links it, as in [`keeps_inlined_at_size`].
 pub fn keeps_fewer_bytes(
     with: &[(String, Vec<Item>)],
     without: &[(String, Vec<Item>)],
@@ -407,13 +550,9 @@ pub fn keeps_fewer_bytes(
     with_bytes < bytes
 }
 
-/// The bytes `with` may have in [`keeps_within_headroom`], in percent of
-/// `without`'s.
-pub const HEADROOM_PERCENT: usize = 150;
-
-/// DEVIATE OS-INLINE-TRIAL-CLOCKS: whether `with` is the build to keep at -Os,
-/// which counts bytes and clocks against the best compiler's. See [`pays`].
-pub fn keeps_within_headroom(
+/// DEVIATE OS-INLINE-TRIAL-CLOCKS: whether `with` is the build to keep at -Os
+/// ([`chooses_at_size`]).
+pub fn keeps_inlined_at_size(
     with: &[(String, Vec<Item>)],
     without: &[(String, Vec<Item>)],
     rest_calls_mulsi3: impl FnOnce() -> bool,
@@ -429,89 +568,21 @@ pub fn keeps_within_headroom(
         if links_with != links_without && !rest_calls_mulsi3() { crate::routine::mulsi3_bytes(cpu) } else { 0 };
     let (with_bytes, bytes) = if links_with { (with_bytes + routine, bytes) } else { (with_bytes, bytes + routine) };
     if llrm_support::debug::enabled("trial") {
-        eprintln!("trial headroom: with {with_bytes} B {with_clocks} clk, without {bytes} B {clocks} clk");
+        eprintln!("trial inline: with {with_bytes} B {with_clocks} clk, without {bytes} B {clocks} clk");
     }
-    pays((with_bytes, with_clocks), (bytes, clocks))
+    chooses_at_size((with_bytes, with_clocks), (bytes, clocks))
 }
 
-/// `with` (bytes, clocks) against `without`: fewer bytes (clocks then), or more
-/// bytes only while they stay within [`HEADROOM_PERCENT`] of `without`'s and
-/// the clocks fall by at least 1.5 times the share the bytes grow by (the bytes
-/// are exact, the clocks estimated). Measured at -Os 68000 with the ceiling
-/// alone: `loop_versioning` +43 % bytes for -10 % clocks went over gcc's bytes
-/// bar, and so did `loop_interchange` (+23 % for -5 %); `u64_shift_select_arms`
-/// (+28 % for -47 %) is under it.
-fn pays(
+/// `with` (bytes, clocks) against `without` at -Os: the shared choice
+/// (`trial::chooses_at_size`), fewer bytes, a tie broken by the clocks.
+fn chooses_at_size(
     with: (usize, u32),
     without: (usize, u32),
 ) -> bool {
-    pays_by(with, without, 1.5)
-}
-
-/// How many times the share of bytes an unrolled loop grows by the share of
-/// clocks it saves must be: the unroll trial priced `known_loads_walks` at +0.2
-/// % bytes for -29 % clocks (145 times) and put it back for 4 B, a program that
-/// then ran 5 times the instructions; the pairs that cost bytes for clocks at
-/// 1.7 to 10 times (`spill_store_order` +27 % for -45 %) are worth less than
-/// the bytes at -Os.
-const UNROLL_CLOCK_SHARE: f64 = 16.0;
-
-/// [`pays`] with the clocks falling by at least `share` times the share the
-/// bytes grow by.
-fn pays_by(
-    with: (usize, u32),
-    without: (usize, u32),
-    share: f64,
-) -> bool {
-    let ((with_bytes, with_clocks), (bytes, clocks)) = (with, without);
-    if (with_bytes, with_clocks) < (bytes, clocks) {
-        return true;
-    }
-    let grown = (with_bytes.saturating_sub(bytes)) as f64;
-    let saved = f64::from(clocks.saturating_sub(with_clocks));
-    with_bytes * 100 <= bytes * HEADROOM_PERCENT
-        && with_clocks < clocks
-        && grown / bytes as f64 * share <= saved / f64::from(clocks)
-}
-
-#[cfg(test)]
-mod pays_tests {
-    use super::{UNROLL_CLOCK_SHARE, pays, pays_by};
-
-    /// The -Os trial priced these pairs (`LLRM_DEBUG=trial`, bytes and weighted
-    /// clocks of the differing functions). With the ceiling alone
-    /// `loop_versioning`, `loop_interchange` and `stack_arrays_copy` were kept
-    /// and then sat over the best compiler's bytes at 68000 (242 -> 346 B
-    /// against 288).
-    #[test]
-    fn growth_must_be_paid_for_by_as_large_a_share_of_clocks() {
-        assert!(pays((302, 820), (236, 1556)), "u64_shift_select_arms: +28 % bytes for -47 % clocks");
-        assert!(pays((520, 4092), (512, 4440)), "copy_runs: +1.6 % for -8 %");
-        assert!(
-            !pays((302, 820), (228, 1540)),
-            "u64_shift_select_arms with the volatile loads fused (#10057): +32 % for -10 % real clocks (8590 -> 7704 qemu), 228 B against gcc's 354 with its library"
-        );
-        assert!(!pays((346, 9092), (242, 10130)), "loop_versioning: +43 % for -10 %");
-        assert!(!pays((358, 52284), (290, 55054)), "loop_interchange: +23 % for -5 %");
-        assert!(!pays((174, 1414), (100, 1606)), "stack_arrays_copy with __mulsi3: +74 % for -12 %");
-        assert!(!pays((108, 649), (98, 730)), "stack_arrays_copy 68020: +10 % for -11 % went 2 B over gcc's bar");
-        assert!(pays((90, 900), (100, 1000)), "smaller and faster");
-        assert!(!pays((100, 1000), (100, 1000)), "a tie goes to the plain build");
-    }
-
-    /// The -Os unroll trial priced these pairs (`LLRM_DEBUG=trial`): unrolled
-    /// against the loop. The bytes-first rule put `known_loads_walks` back
-    /// for 4 B and the program ran 75185 instructions against 32920 (-Os
-    /// 68000).
-    #[test]
-    fn an_unroll_costs_bytes_only_for_a_far_larger_share_of_clocks() {
-        let unroll = |with, without| pays_by(with, without, UNROLL_CLOCK_SHARE);
-        assert!(unroll((1996, 192910), (1992, 272731)), "known_loads_walks: +0.2 % bytes for -29 % clocks");
-        assert!(!unroll((384, 9151), (302, 16735)), "spill_store_order: +27 % for -45 %");
-        assert!(!unroll((122, 492), (104, 902)), "byval_inline: +17 % for -45 %");
-        assert!(!unroll((110, 5876), (106, 9372)), "rep_count: +3.8 % for -37 %");
-        assert!(unroll((2066, 204767), (2212, 310206)), "fewer bytes and clocks");
-    }
+    llrm_transforms::trial::chooses_at_size(
+        with.0 as i64 - without.0 as i64,
+        Some(f64::from(without.1) - f64::from(with.1)),
+    )
 }
 
 /// Whether `without` replaces `with`: `with` stays only where it beats
@@ -570,19 +641,191 @@ pub fn cheaper(
 
 #[cfg(test)]
 mod ending_tests {
+    use llrm_support::hash::HashMap;
+
     use super::{Ending, ending};
     use crate::mc;
-    use std::collections::HashMap;
 
-    /// A counted loop ending in `dbf` was priced as one pass: the unroll trial (loop_interchange 68020 -O1) read
-    /// it ten times cheaper than the `bne` loop it replaced, and kept an unrolled nest 586 B larger and slower.
+    /// A counted loop ending in `dbf` was priced as one pass: the unroll trial
+    /// (loop_interchange 68020 -O1) read it ten times cheaper than the
+    /// `bne` loop it replaced, and kept an unrolled nest 586 B larger and
+    /// slower.
     #[test]
     fn a_dbf_loop_ends_in_a_branch_back_to_its_label() {
         let labels: HashMap<&str, usize> = [(".L1", 0)].into_iter().collect();
         let dbf = mc::Inst {
             opcode: "DBF16dl",
-            operands: vec![mc::Operand::Reg(llrm_lir::registers::RegId::from(crate::reg::D0)), mc::Operand::Symbol(".L1".into(), 0)],
+            operands: vec![
+                mc::Operand::Reg(llrm_lir::registers::RegId::from(crate::reg::D0)),
+                mc::Operand::Symbol(".L1".into(), 0),
+            ],
         };
         assert!(matches!(ending(&dbf, &labels), Some(Ending::Branch(0))));
+    }
+}
+
+#[cfg(test)]
+mod call_weight_tests {
+    use llrm_lir::registers::RegId;
+
+    use super::price_of_functions;
+    use crate::compile::Item;
+    use crate::dagisel::hooks::Cpu;
+    use crate::mc;
+
+    fn inst(
+        opcode: &'static str,
+        operands: Vec<mc::Operand>,
+    ) -> Item {
+        Item::Inst(mc::Inst { opcode, operands })
+    }
+
+    /// `long_shift_by_bits` -Os 68000: 28 calls of `put64` went through the
+    /// register the call-target hoist loaded (`lea put64, %a4; jsr (%a4)`),
+    /// which the trial did not count as calls, so `put64` was priced as run
+    /// once: the kept-call build looked cheaper than the inline (48,758 clk
+    /// against 51,452) while it ran 4,156 clk slower. A callee is priced
+    /// once for each call, hoisted or not.
+    #[test]
+    fn a_callee_reached_through_a_hoisted_register_is_priced_once_per_call() {
+        let a4 = RegId::from(crate::reg::A4);
+        let body = || vec![inst("CALLb", vec![mc::Operand::Symbol("report".into(), 0)]), inst("RTS", vec![])];
+        let mut main = vec![inst("LEA32b", vec![mc::Operand::Reg(a4), mc::Operand::Symbol("put64".into(), 0)])];
+        main.extend((0..4).map(|_| inst("CALLj", vec![mc::Operand::Reg(a4)])));
+        main.push(inst("RTS", vec![]));
+        let price = |functions: &[(String, Vec<Item>)]| price_of_functions(functions, Cpu::M68000).expect("priced");
+        let (_, main_clocks) = price(&[("main".into(), main.clone())]);
+        let (_, put_clocks) = price(&[("put64".into(), body())]);
+        let (_, both) = price(&[("main".into(), main), ("put64".into(), body())]);
+        assert_eq!(both, main_clocks + 4 * put_clocks, "put64 is priced once, not once per call");
+    }
+
+    /// The same call sat in a loop: the callee ran once per pass, ten to the
+    /// loop depth, and was priced as run once for the one call instruction
+    /// (`put64` in `long_shift_by_bits`' loops).
+    #[test]
+    fn a_call_in_a_loop_prices_its_callee_once_per_pass() {
+        let body = || vec![inst("CALLb", vec![mc::Operand::Symbol("report".into(), 0)]), inst("RTS", vec![])];
+        let main = vec![
+            Item::Label(".L1".into()),
+            inst("CALLb", vec![mc::Operand::Symbol("put64".into(), 0)]),
+            inst("BRA8", vec![mc::Operand::Symbol(".L1".into(), 0)]),
+            inst("RTS", vec![]),
+        ];
+        let price = |functions: &[(String, Vec<Item>)]| price_of_functions(functions, Cpu::M68000).expect("priced");
+        let (_, main_clocks) = price(&[("main".into(), main.clone())]);
+        let (_, put_clocks) = price(&[("put64".into(), body())]);
+        let (_, both) = price(&[("main".into(), main), ("put64".into(), body())]);
+        assert_eq!(both, main_clocks + 10 * put_clocks, "put64 is priced for one run, not one per pass");
+    }
+}
+
+#[cfg(test)]
+mod weights {
+    use super::*;
+
+    fn inst(
+        opcode: &'static str,
+        target: Option<&str>,
+    ) -> Item {
+        Item::Inst(mc::Inst {
+            opcode,
+            operands: target.map(|name| vec![mc::Operand::Symbol(name.to_owned(), 0)]).unwrap_or_default(),
+        })
+    }
+
+    fn label(name: &str) -> Item {
+        Item::Label(name.to_owned())
+    }
+
+    /// The run weights of the first instruction named `opcode`.
+    fn weight(
+        items: &[Item],
+        opcode: &str,
+    ) -> (u64, usize) {
+        let at = items.iter().position(|item| matches!(item, Item::Inst(one) if one.opcode == opcode)).expect(opcode);
+        run_weights(items)[at]
+    }
+
+    /// The CFG was one node per instruction: +1.0% compile instructions on
+    /// QB comp.c at -O1 for the same weights. A straight run is one block.
+    #[test]
+    fn a_straight_run_of_instructions_is_one_block() {
+        let mut items = vec![label("H")];
+        items.extend((0..50).map(|_| inst("NOP", None)));
+        items.extend([inst("Bne16", Some("H")), inst("RTS", None)]);
+        let ends: Vec<_> = {
+            let labels = labels_of(&items);
+            items.iter().map(|item| if let Item::Inst(one) = item { ending(one, &labels) } else { None }).collect()
+        };
+        let (block_of, block_ends) = blocks_of(&items, &ends);
+        assert_eq!(block_ends.len(), 2, "loop body and exit");
+        assert_eq!(block_of[0], block_of[50]);
+        assert_ne!(block_of[51], block_of[52]);
+    }
+
+    /// One loop, its exit test laid out two ways: a backward branch over the
+    /// exit, and a forward branch past a `bra` back. The graph is the same;
+    /// the exit's share of the runs was 1000 and 500, and `price_of` priced
+    /// a function by the order of its blocks.
+    #[test]
+    fn the_same_loop_in_two_block_orders_has_the_same_weights() {
+        let rotated = [label("H"), inst("NOP", None), inst("Bne16", Some("H")), inst("RTS", None)];
+        let exit_first = [
+            label("H"),
+            inst("NOP", None),
+            inst("Beq16", Some("X")),
+            inst("BRA16", Some("H")),
+            label("X"),
+            inst("RTS", None),
+        ];
+        for items in [&rotated[..], &exit_first[..]] {
+            assert_eq!(weight(items, "NOP"), (1000, 1), "the body runs every trip");
+            assert_eq!(weight(items, "RTS"), (1000, 0), "the exit runs once a call");
+        }
+    }
+}
+
+#[cfg(test)]
+mod size_choice_tests {
+    use super::{Price, keeps_inlined_at_size, keeps_linking};
+    use crate::compile::Item;
+    use crate::dagisel::hooks::Cpu;
+    use crate::mc;
+
+    /// `n` times the 2-byte `opcode`: n NOPs run 4n clocks on the 68000, n
+    /// RTSs 16 (the first returns).
+    fn twice(
+        opcode: &'static str,
+        n: usize,
+    ) -> Vec<(String, Vec<Item>)> {
+        vec![("f".into(), (0..n).map(|_| Item::Inst(mc::Inst { opcode, operands: vec![] })).collect())]
+    }
+
+    type Keeps = fn(&[(String, Vec<Item>)], &[(String, Vec<Item>)]) -> bool;
+    /// The -Os trials: `keeps_linking` at `Price::Size` and the inline trial.
+    const KINDS: [(&str, Keeps); 2] = [
+        ("linking", |with, without| keeps_linking(with, without, || false, Cpu::M68000, Price::Size)),
+        ("inline", |with, without| keeps_inlined_at_size(with, without, || false, Cpu::M68000)),
+    ];
+
+    /// Both -Os trials traded bytes for a share of the clocks (16 and 1.5
+    /// times the share of bytes). At -Os bytes decide; clocks only break a tie
+    /// (ruling of 2026-11-28).
+    #[test]
+    fn at_os_fewer_bytes_win_whatever_they_cost_in_clocks() {
+        for (kind, keeps) in KINDS {
+            assert!(keeps(&twice("NOP", 9), &twice("RTS", 10)), "{kind}: 2 B smaller, 20 clk slower, put back");
+            assert!(!keeps(&twice("RTS", 10), &twice("NOP", 9)), "{kind}: 2 B larger, 20 clk faster, kept");
+        }
+    }
+
+    #[test]
+    fn at_os_clocks_break_a_tie_in_bytes() {
+        for (kind, keeps) in KINDS {
+            assert!(keeps(&twice("RTS", 10), &twice("NOP", 10)), "{kind}: as small and faster put back");
+            assert!(!keeps(&twice("NOP", 10), &twice("RTS", 10)), "{kind}: as small and slower kept");
+            assert!(!keeps(&twice("NOP", 10), &twice("NOP", 10)), "{kind}: a full tie replaced the pass's result");
+        }
     }
 }

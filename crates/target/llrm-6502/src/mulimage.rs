@@ -38,7 +38,28 @@ fn routine_code(routine: &str) -> &'static str {
 
 /// Bytes the runtime label `routine` adds to an image: its own code, up to the
 /// next label.
+static ROUTINE_PRICINGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many times a runtime label was priced from the text (not remembered):
+/// what a test counts instead of seconds.
+pub fn routine_pricings() -> usize {
+    ROUTINE_PRICINGS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn label_bytes(routine: &str) -> u32 {
+    // the runtime text is fixed: each label is priced once a process
+    static PRICED: std::sync::Mutex<std::collections::BTreeMap<String, u32>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
+    if let Some(&bytes) = PRICED.lock().unwrap().get(routine) {
+        return bytes;
+    }
+    ROUTINE_PRICINGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let bytes = label_bytes_uncached(routine);
+    PRICED.lock().unwrap().insert(routine.to_owned(), bytes);
+    bytes
+}
+
+fn label_bytes_uncached(routine: &str) -> u32 {
     // the routine's macros are defined elsewhere in the file
     let mut macros = String::new();
     let mut inside = false;
@@ -104,7 +125,7 @@ pub fn expand_when_unshared(
             left += selection.mul_calls();
             continue;
         }
-        let mut other = select_function_with(module, name, request.cpu, true)?;
+        let mut other = select_function_with(module, name, request.cpu, true, &request.platform.c_symbol_prefix)?;
         other.zero_page = request.platform.zero_page;
         other.tuning = request.level.tuning();
         left += other.mul_calls();
@@ -112,7 +133,7 @@ pub fn expand_when_unshared(
         again.push((at, other));
     }
     // a call that stays keeps the routine linked: the expansions then only
-    // add bytes, which at size the share rule below may still take
+    // add bytes, which at size the module's bytes decide below
     if left != 0 && !at_size {
         return Ok(());
     }
@@ -125,9 +146,14 @@ pub fn expand_when_unshared(
         growth += bytes(&names[*at], other)? - bytes(&names[*at], &selections[*at])?;
     }
     let net = growth - if left == 0 { i64::from(library_bytes("__mulsi3")) } else { 0 };
-    let pays = net < 0
-        || (at_size && expansion_pays_by_share(module, names, selections, &again, request)?)
-        || (!at_size && request.level != Level::O1 && removed * CALL_CLOCKS >= CLOCKS_PER_BYTE * net);
+    // At size the module is priced whole: `net` counts `__mulsi3` as the
+    // routine freed, where the one linked may be another (word_compare_branches
+    // 65c02: `__mulsi3_fast`, 90 B; `net` < 0 expanded to 725 B against 723).
+    let pays = if at_size {
+        expansion_chosen_at_size(module, names, selections, &again, request)?
+    } else {
+        net < 0 || (request.level != Level::O1 && removed * CALL_CLOCKS >= CLOCKS_PER_BYTE * net)
+    };
     if pays {
         for (at, other) in again {
             selections[at] = other;
@@ -136,20 +162,14 @@ pub fn expand_when_unshared(
     Ok(())
 }
 
-/// Whether, at size, the module with `again` expanded takes the growth in bytes
-/// for the clocks it saves: the share of its clocks saved is at least
-/// `[share.size] mul_expand` times the share of its bytes added, and the
-/// expansion removes at least `mul_expand_floor` percent of its clocks, both
-/// read from the module as written, the routines linked counted. A tie in bytes
-/// pays (a module the expansion does not grow).
+/// Whether, at size, the module with `again` expanded is kept: the shared -Os
+/// choice (`trial::chooses_at_size`) on the module's bytes, the routines linked
+/// counted, and its clocks breaking a tie.
 ///
-/// DEVIATE 6502-MUL-IMAGE (owner llrm-target-6502, exit 2026-12-12): the pin
-/// decides each multiply alone, so the clocks are never traded for bytes;
-/// here a module takes them by the rule it takes the speed multiply and
-/// divide by (`select::fast_multiply_pays_at_size`). copy_runs and
-/// mul_constants -Os ran the constant multiplies as calls, 1.4x llvm-mos's
-/// clocks.
-fn expansion_pays_by_share(
+/// DEVIATE 6502-MUL-IMAGE (owner x87-cordic-2, exit 2026-12-31): the pin
+/// decides each multiply alone; here the module decides, as a call stays linked
+/// for any multiply left.
+fn expansion_chosen_at_size(
     module: &llrm_mir::module::Module,
     names: &[String],
     selections: &[Selection],
@@ -165,24 +185,16 @@ fn expansion_pays_by_share(
     let clocks = |chosen: &[&Selection]| -> Result<u64, String> {
         let parts: Vec<(&str, &Selection)> = names.iter().map(String::as_str).zip(chosen.iter().copied()).collect();
         let pieces = crate::select::module_text(module, &parts)?;
+        if llrm_support::env_set("LLRM_DEBUG_TRIAL") {
+            eprintln!("trial mul call: clocks priced");
+        }
         Ok(crate::select::priced(module, &parts, &pieces)?.0)
     };
-    let (before, after) = (clocks(&current)?, clocks(&expanded)?);
     let (kept, tried) =
         (module_bytes(module, names, &current, request)?, module_bytes(module, names, &expanded, request)?);
-    let saved = before.saturating_sub(after);
-    if tried - kept > 0
-        && u128::from(saved) * 100
-            < u128::from(crate::routines::size_share_percent("mul_expand_floor")) * u128::from(before)
-    {
-        return Ok(false);
-    }
-    Ok(pays_by_share_at(
-        crate::routines::size_share_percent("mul_expand"),
-        (saved, tried - kept),
-        before,
-        kept.max(1) as u64,
-    ))
+    llrm_transforms::trial::chooses_at_size_priced(tried - kept, || {
+        Ok(clocks(&current)? as f64 - clocks(&expanded)? as f64)
+    })
 }
 
 /// The `mos_rt.s` routines the functions' text calls, each once.
@@ -268,7 +280,7 @@ pub fn widen_when_it_pays(
         if selection.mul_calls() == 0 || !from_module[at] {
             continue;
         }
-        let mut other = select_function_with(module, name, request.cpu, false);
+        let mut other = select_function_with(module, name, request.cpu, false, &request.platform.c_symbol_prefix);
         if let Ok(other) = other.as_mut() {
             other.zero_page = request.platform.zero_page;
             other.tuning = request.level.tuning();
@@ -312,18 +324,6 @@ pub fn widen_when_it_pays(
     Ok(())
 }
 
-/// Whether a module, of `clocks` and `bytes` by the static estimate, takes a
-/// speed routine at size that saves `saved` clocks for `growth` bytes: when the
-/// share of its clocks it saves is at least `[share] percent_per_percent` times
-/// the share of its bytes it adds.
-pub fn pays_by_share(
-    (saved, growth): (u64, i64),
-    clocks: u64,
-    bytes: u64,
-) -> bool {
-    pays_by_share_at(crate::routines::share_percent(), (saved, growth), clocks, bytes)
-}
-
 /// [`pays_by_share`] at `percent` clocks per percent of bytes.
 pub fn pays_by_share_at(
     percent: u64,
@@ -357,6 +357,60 @@ pub fn image_of_texts(
     found
 }
 
+/// The runtime's scratch cells as the product link places them: in zero page
+/// (the platform rows with room, `mkrt.py --target`), where an operand is one
+/// byte shorter than in BSS. The estimator knows only `rcN` as zero page, so
+/// the cells are priced as registers.
+const SCRATCH_CELLS: [(&str, &str); 5] =
+    [("__sa", "rc90"), ("__sr", "rc94"), ("__ra", "rc98"), ("__st", "rc100"), ("__sg", "rc104")];
+
+fn label_bytes_product(routine: &str) -> u32 {
+    static PRICED: std::sync::Mutex<std::collections::BTreeMap<String, u32>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
+    if let Some(&bytes) = PRICED.lock().unwrap().get(routine) {
+        return bytes;
+    }
+    let mut text = routine_code(routine).to_owned();
+    for (cell, register) in SCRATCH_CELLS {
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(cell) {
+            let after = rest[at + cell.len()..].chars().next();
+            let named = after.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'));
+            out.push_str(&rest[..at]);
+            out.push_str(if named { register } else { cell });
+            rest = &rest[at + cell.len()..];
+        }
+        out.push_str(rest);
+        text = out;
+    }
+    let mut macros = String::new();
+    let mut inside = false;
+    for line in crate::RUNTIME.lines() {
+        let word = line.trim_start();
+        inside |= word.starts_with(".macro");
+        if inside {
+            macros.push_str(line);
+            macros.push('\n');
+        }
+        inside &= !word.starts_with(".endmacro");
+    }
+    let bytes = estimate(Cpu::Mos6502, &format!("{macros}{text}")).unwrap_or_else(|e| panic!("{e}")).bytes;
+    PRICED.lock().unwrap().insert(routine.to_owned(), bytes);
+    bytes
+}
+
+/// The bytes the routines add to an image linked with the scratch in zero page
+/// (the product's): what a choice between two runtime forms is priced by.
+///
+/// DEVIATE SCRATCH-PRICE 6502 2026-12-08 the other users of `image_bytes`
+/// (save-drop, inline and multiply trials) still price the scratch as BSS, a
+/// byte a reference over the product link. Exit: `image_bytes` reads the
+/// placement from `routines.toml` and this function is deleted.
+pub fn image_bytes_product(routines: &std::collections::BTreeSet<String>) -> i64 {
+    routines.iter().map(|one| i64::from(label_bytes_product(one))).sum()
+}
+
 /// The bytes the routines add to an image.
 pub fn image_bytes(routines: &std::collections::BTreeSet<String>) -> i64 {
     routines.iter().map(|one| i64::from(label_bytes(one))).sum()
@@ -378,7 +432,7 @@ fn module_bytes(
         bytes += i64::from(estimate(request.cpu, piece)?.bytes);
     }
     let routines = image_of_texts(names, &pieces);
-    if std::env::var_os("LLRM_DEBUG_TRIAL").is_some() {
+    if llrm_support::env_set("LLRM_DEBUG_TRIAL") {
         eprintln!("trial mul call: functions {bytes} B, routines {} B {routines:?}", image_bytes(&routines));
     }
     Ok(bytes + image_bytes(&routines))
@@ -388,9 +442,10 @@ fn module_bytes(
 /// tuned for size expands in line is a call of `__mulsi3` when the module is
 /// written in fewer bytes so: the routine is linked once, for every call
 /// (compound_assignment_types at -O2: twelve expansions of `check * 7` of
-/// 22 B against twelve calls of 8 B and one routine). Bytes first at every
-/// level (user ruling 2026-11-14); a place in a loop keeps the expansion, a
-/// call is some 1,900 clocks a multiply.
+/// 22 B against twelve calls of 8 B and one routine). Bytes first at -O1
+/// (user ruling 2026-11-14); -O2 and -O3 at the judge's rate: a call is some
+/// 2,200 clocks a multiply, so the bytes it saves must repay them at
+/// `CLOCKS_PER_BYTE`; a place in a loop keeps the expansion.
 ///
 /// DEVIATE 6502-MUL-CALL-TRIAL (owner 6502, exit 2026-11-24, with
 /// 6502-MUL-IMAGE): translation of the repo's module-level re-selections
@@ -411,9 +466,7 @@ pub fn call_when_it_pays(
     request: &Request,
 ) -> Result<(), String> {
     use crate::dagisel::function::with_cold_multiply_calls;
-    if !matches!(request.level, Level::O1 | Level::O2 | Level::O3)
-        || std::env::var_os("LLRM_6502_NO_MUL_CALL").is_some()
-    {
+    if !matches!(request.level, Level::O1 | Level::O2 | Level::O3) || llrm_support::env_set("LLRM_6502_NO_MUL_CALL") {
         return Ok(());
     }
     // static call weight, as `hotmultiply` counts it: ten a level of loop
@@ -426,16 +479,22 @@ pub fn call_when_it_pays(
         .cloned()
         .collect();
     let mut again = Vec::new();
+    // The clocks the calls add, a call at `CALL_CLOCKS` for each time the
+    // function is called (`call_weights`; one where nothing calls it).
+    let mut added_clocks = 0;
     for (at, (name, selection)) in names.iter().zip(selections.iter()).enumerate() {
         let function = module.named(name).and_then(|id| module.global(id).function());
         if selection.call_candidates == 0 || !from_module[at] || function.is_some_and(is_sized) {
             continue;
         }
-        let mut other =
-            with_cold_multiply_calls(loop_called.clone(), || select_function_with(module, name, request.cpu, false))?;
+        let mut other = with_cold_multiply_calls(loop_called.clone(), || {
+            select_function_with(module, name, request.cpu, false, &request.platform.c_symbol_prefix)
+        })?;
         other.zero_page = request.platform.zero_page;
         other.tuning = request.level.tuning();
         if other.mul_calls() > selection.mul_calls() {
+            let runs = module.named(name).and_then(|id| calls.get(&(id.0 as usize))).copied().unwrap_or(1.0).max(1.0);
+            added_clocks += ((other.mul_calls() - selection.mul_calls()) as f64 * runs * CALL_CLOCKS as f64) as i64;
             again.push((at, other));
         }
     }
@@ -450,10 +509,17 @@ pub fn call_when_it_pays(
         .collect();
     let (kept, tried) =
         (module_bytes(module, names, &current, request)?, module_bytes(module, names, &called, request)?);
-    if std::env::var_os("LLRM_DEBUG_TRIAL").is_some() {
+    if llrm_support::env_set("LLRM_DEBUG_TRIAL") {
         eprintln!("trial mul call: {} functions, {tried} B against {kept} B kept", again.len());
     }
-    if tried < kept {
+    // -O1: bytes strict, clocks free. -O2/-O3: the judge's rate: the bytes the
+    // calls save must repay the clocks they add (`expand_when_unshared`'s
+    // rule, seen from the other side).
+    let pays = match request.level {
+        Level::O1 => tried < kept,
+        _ => tried < kept && (kept - tried) * CLOCKS_PER_BYTE >= added_clocks,
+    };
+    if pays {
         for (at, other) in again {
             selections[at] = other;
         }

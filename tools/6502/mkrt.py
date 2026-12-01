@@ -122,7 +122,7 @@ def pulled(map_text):
     for line in map_text[map_text.index("Modules list"):map_text.index("Segment list")].splitlines():
         if line.endswith(":") and not line.startswith(" "):
             cur = line[:-1]
-        elif cur and re.match(r"\s+(CODE|RODATA|DATA)\s", line) and "sim6502.lib" not in cur and cur != "d.o":
+        elif cur and re.match(r"\s+(CODE|RODATA|DATA|ALIGNED|ALIGNEDRO)\s", line) and "sim6502.lib" not in cur and cur != "d.o":
             name = re.sub(r".*\((.*)\)", r"\1", cur)
             sizes[name] = sizes.get(name, 0) + int(re.search(r"Size=([0-9A-F]+)", line).group(1), 16)
     return sizes
@@ -134,18 +134,19 @@ def main():
         return
     target = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--target=")), "6502-sim65")
     cc, out = args[0], Path(args[1]).resolve()
+    rt_text = Path(next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--rt=")), MOS_RT)).read_text()
     work = Path(args[2]) if len(args) > 2 else Path(tempfile.mkdtemp(prefix="rt-"))
     work.mkdir(parents=True, exist_ok=True)
     sys.path.insert(0, str(HERE))
     import crlib
     rt = ROOT / "runtime" / "compiler-rt"
-    sources = {f"mos_{k}": v for k, v in split_rt(MOS_RT.read_text(), scratch_at=scratch_address(platform_of(target))).items()}
+    sources = {f"mos_{k}": v for k, v in split_rt(rt_text, scratch_at=scratch_address(platform_of(target))).items()}
     for f in sorted(set(crlib.index(rt).values())):
         sources[f.replace("/", "_")[:-2]] = ".autoimport +\n" + crlib.member(rt, cc, f, ["-Os"], target)
     objs = []
     for stem, text in sources.items():
         (work / f"{stem}.s").write_text(text)
-        a = subprocess.run(["ca65", "-t", "sim6502", "-I", str(rt / "config/6502"), "-o", f"{stem}.o", f"{stem}.s"], cwd=work, capture_output=True, text=True)
+        a = subprocess.run(["ca65", "-t", "sim65c02" if target.startswith("65c02") else "sim6502", "-I", str(rt / "config/6502"), "-o", f"{stem}.o", f"{stem}.s"], cwd=work, capture_output=True, text=True)
         if a.returncode:
             sys.exit(f"ca65 {stem}: {a.stderr[-200:]}")
         objs.append(f"{stem}.o")

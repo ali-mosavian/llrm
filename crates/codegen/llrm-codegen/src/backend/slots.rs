@@ -76,11 +76,11 @@ pub(crate) fn heaviest_first(
 }
 
 /// DEVIATE SLOTS-LOOPWIDTH (owner greedy-subreg, exit 2026-11-20: keep with
-/// the bench rows in `Tuning`, or drop): whether the slot at hand may hold `home`. A slot
-/// shares with a slot of its own kind (scratch or spill); with the width rule
-/// on, only with one as wide, or where neither is held in a register through a
-/// loop (`loopslots`: a word shares no slot a double word is read from).
-/// `ColorSlot` has no such rule.
+/// the bench rows in `Tuning`, or drop): whether the slot at hand may hold
+/// `home`. A slot shares with a slot of its own kind (scratch or spill); with
+/// the width rule on, only with one as wide, or where neither is held in a
+/// register through a loop (`loopslots`: a word shares no slot a double word is
+/// read from). `ColorSlot` has no such rule.
 fn width_rule_allows(
     same_kind: bool,
     same_capacity: bool,
@@ -603,10 +603,6 @@ pub(crate) fn _identities_dropped(body: &LirBody) -> LirBody {
             }
             let Some(store) = block.insns.get(next) else { continue };
             if !same.iter().any(|alias| cell_move(store, false) == Some((*alias, cell))) {
-                if let Some(later) = store_kept_value(&block.insns, at, value, cell) {
-                    changed = true;
-                    gone[later] = true;
-                }
                 continue;
             }
             changed = true;
@@ -620,82 +616,6 @@ pub(crate) fn _identities_dropped(body: &LirBody) -> LirBody {
         blocks.push(LirBlock { insns: insns.into(), ..block.clone().into_inner() }.into());
     }
     if changed { body.with_blocks(blocks) } else { body.clone() }
-}
-
-/// How far past a load `store_kept_value` looks.
-const KEPT_VALUE_WINDOW: usize = 8;
-
-/// The index of a store that puts back what the load at `at` took from `cell`:
-/// the same value (or a copy of it) to the same cell, with nothing between
-/// that writes the cell, defines the value, or may write memory the cell
-/// shares (a store through a pointer, a call).
-///
-/// DEVIATE D-SSC2 (exit 2026-11-20): `RemoveDeadStores` takes only the store
-/// that follows the load at once (its FIXME: "could be much more
-/// aggressive"). A region split's loop piece loads an invariant slot and stores
-/// it back on exit with the loop's reads between; the store is one per trip.
-fn store_kept_value(
-    insns: &[Arc<Insn>],
-    at: usize,
-    value: u32,
-    cell: (i64, u32),
-) -> Option<usize> {
-    let mut same = vec![value];
-    let overlaps = |disp: i64, width: u32| disp < cell.0 + i64::from(cell.1) && cell.0 < disp + i64::from(width);
-    for next in at + 1..insns.len().min(at + 1 + KEPT_VALUE_WINDOW) {
-        let one = &insns[next];
-        if same.iter().any(|alias| _cell_move(one, false, true) == Some((*alias, cell))) {
-            return Some(next);
-        }
-        let what = one.what.as_ref()?;
-        if one.group.is_some()
-            || !one.clobbers.is_empty()
-            || matches!(
-                what.op,
-                Operation::Call
-                    | Operation::Barrier
-                    | Operation::Escape
-                    | Operation::Copy
-                    | Operation::Fill
-                    | Operation::Push
-                    | Operation::Pop
-                    | Operation::Leave
-                    | Operation::Restore
-                    | Operation::Exchange
-                    | Operation::Jump
-                    | Operation::Branch
-                    | Operation::Return
-                    | Operation::Data
-            )
-        {
-            return None;
-        }
-        // Memory it writes: only a plain frame cell that is not this one.
-        for dest in &what.dests {
-            if let Loc::Mem(place) = dest {
-                let plain =
-                    place.addr.is_some_and(|addr| addr.space == Space::Frame && !overlaps(addr.disp, place.width))
-                        && place.index.is_none()
-                        && place.index_through == RegId::None;
-                if !plain {
-                    return None;
-                }
-            }
-        }
-        // A copy of the value is the value; any other write to it ends the
-        // search.
-        match one.copy_of() {
-            Some((to, from)) if same.contains(&from) => {
-                same.push(to);
-                continue;
-            }
-            _ => {}
-        }
-        if one.defines.iter().any(|defined| same.contains(defined)) {
-            return None;
-        }
-    }
-    None
 }
 
 /// Spill-slot colors already present in the current rewritten body, and
@@ -1586,6 +1506,42 @@ mod tests {
         );
         let out = slots_colored(&body, &mut frame, true);
         assert_eq!(out.insns().len(), 2, "fistp converts, it is no store back");
+    }
+
+    /// `RemoveDeadStores` takes only the store that follows its load at once
+    /// (its FIXME: "could be much more aggressive"). D-SSC2 took a store back
+    /// of the same value past up to eight instructions: 0 B on the 230-EXE Os
+    /// gate, +10,725 model clocks over 4.6e9 on QB m32 O2, so it is dropped.
+    #[test]
+    fn test_a_store_back_past_other_instructions_is_kept_as_the_pin_keeps_it() {
+        let mut frame = Frame::new(0);
+        let at = frame.slot(1i64, 4).expect("slot");
+        let cell = Loc::Mem(Mem {
+            through: llrm_lir::registers::RegId::BP,
+            disp_width: 4,
+            ..Mem::new(Some(Addr::new(Space::Frame, at).in_slot(at)), 4)
+        });
+        let held = |value: u32| Loc::Held(Held { value, width: 4, offset: 0 });
+        let imm = Loc::Imm(crate::model::ir::Imm { value: 1, width: 4, address: None });
+        let body = LirBody::new(
+            "f",
+            0,
+            vec![
+                LirBlock::new(
+                    0,
+                    vec![
+                        mov(0, held(7), cell.clone(), vec![7], vec![]),
+                        mov(1, held(8), imm, vec![8], vec![]),
+                        mov(2, cell, held(7), vec![], vec![7]),
+                    ],
+                )
+                .into(),
+            ],
+            Default::default(),
+            Default::default(),
+        );
+        let out = slots_colored(&body, &mut frame, true);
+        assert_eq!(out.insns().len(), 3, "the store back of a loaded value, with an instruction between, stays");
     }
 
     /// The colouring tried four orders of the homes and kept the fewest bytes;

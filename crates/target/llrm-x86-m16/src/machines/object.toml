@@ -13,3 +13,7 @@ format = ["format", "dos"]
 first = ["runtime/shared/dos/m16/start.asm", "runtime/c/x86-m16/init.asm"]
 last = ["runtime/c/x86-m16/ext.asm"]
 final = ["runtime/shared/dos/m16/os.asm"]
+
+[gate]
+# The landing gate refuses a batch that grows this target's -Os EXE bytes (tools/os_bytes.py).
+os_bytes = true

@@ -37,6 +37,7 @@
 //! `ReplaceValueWith`
 //! ([L636](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/LegalizeTypes.cpp#L636)).
 
+use llrm_mir::datalayout::F80Image;
 use llrm_mir::hash::HashSet;
 use llrm_sdag::actions::Action;
 use llrm_sdag::lowering::ShiftAmount;
@@ -544,26 +545,11 @@ impl<'a> TypeLegalizer<'a> {
                 let call = self.tli.libcall_name(op, vt).and_then(|name| self.soft_call(name, &args, int));
                 call.ok_or(LegalizeError::Unsupported { op, ty: vt, what: "soften: the target names no routine" })?
             }
-            op @ (ISD::FRint
-            | ISD::FSqrt
-            | ISD::FSin
-            | ISD::FCos
-            | ISD::FExp
-            | ISD::FExp2
-            | ISD::FLog
-            | ISD::FLog2) => {
-                // `SoftenFloatRes_Unary`: the C library's routine over the softened operand (`rint` for `FRINT`).
-                let args = [self.softened_float(self.dag.operand(value, 0))];
-                let call = self.tli.libcall_name(op, vt).and_then(|name| self.soft_call(name, &args, int));
-                call.ok_or(LegalizeError::Unsupported { op, ty: vt, what: "soften: the target names no routine" })?
-            }
-            op @ ISD::FMA => {
-                // `SoftenFloatRes_FMA`: `fma` over the three softened operands.
-                let args = [
-                    self.softened_float(self.dag.operand(value, 0)),
-                    self.softened_float(self.dag.operand(value, 1)),
-                    self.softened_float(self.dag.operand(value, 2)),
-                ];
+            op if let Some(operands) = llrm_sdag::actions::libm_operands(op) => {
+                // `SoftenFloatRes_Unary`, `_Binary` and `_FMA`: the C library's
+                // routine over the softened operands (`rint` for `FRINT`).
+                let args: Vec<SDValue> =
+                    (0..operands).map(|at| self.softened_float(self.dag.operand(value, at))).collect();
                 let call = self.tli.libcall_name(op, vt).and_then(|name| self.soft_call(name, &args, int));
                 call.ok_or(LegalizeError::Unsupported { op, ty: vt, what: "soften: the target names no routine" })?
             }
@@ -573,9 +559,13 @@ impl<'a> TypeLegalizer<'a> {
                 let NodeData::Mem(info) = self.dag.node(value).data else {
                     unreachable!("a load has a memory operand")
                 };
-                let load = self.dag.get_load(int, chain, ptr, super::dag::MemInfo { mem_vt: int, ..info });
-                self.replace_value_with(SDValue { node: value.node, res: 1 }, SDValue { node: load.node, res: 1 });
-                load
+                if vt == EVT::Simple(MVT::F80) && self.f80_image() == F80Image::ExponentPadMantissa {
+                    self.f80_load(value, chain, ptr, info)
+                } else {
+                    let load = self.dag.get_load(int, chain, ptr, super::dag::MemInfo { mem_vt: int, ..info });
+                    self.replace_value_with(SDValue { node: value.node, res: 1 }, SDValue { node: load.node, res: 1 });
+                    load
+                }
             }
             ISD::VAArg => {
                 // `SoftenFloatRes_VAARG`: the same read as an integer.
@@ -595,22 +585,28 @@ impl<'a> TypeLegalizer<'a> {
                     let (EVT::Simple(from), EVT::Simple(to)) = (from, vt) else {
                         return Err(unsupported("soften a conversion between these floats"));
                     };
+                    // a legal operand is the routine's argument as it is
+                    let softened = self.action(EVT::Simple(from)) == TypeAction::SoftenFloat;
                     (
-                        self.softened_float(operand),
+                        if softened { self.softened_float(operand) } else { operand },
                         if op == ISD::FpExtend { Libcall::FpExt(from, to) } else { Libcall::FpRound(from, to) },
                     )
                 } else {
                     let bits = from.size_in_bits();
-                    // DEVIATE SOFT-UITOFP-NONNEG: the signed routine for a value known non-negative (`nneg`, or
-                    // a clear sign bit), where the target asks (`TargetLowering::signed_conversion_of_nonneg`)
+                    // DEVIATE SOFT-UITOFP-NONNEG: the signed routine for a
+                    // value known non-negative (`nneg`, or
+                    // a clear sign bit), where the target asks
+                    // (`TargetLowering::signed_conversion_of_nonneg`)
                     let nonneg = op == ISD::UIntToFp
                         && self.tli.signed_conversion_of_nonneg()
                         && (self.dag.node(value).flags.0 & SDNodeFlags::NON_NEG.0 != 0
                             || bits < INT_BITS
                             || (bits <= INT_BITS
                                 && super::known_bits::masked_value_is_zero(self.dag, operand, 1u128 << (bits - 1))));
-                    let op = if nonneg { ISD::SIntToFp } else { op };
+                    // the operand is widened as its own type reads it,
+                    // whichever routine takes it
                     let extension = if op == ISD::SIntToFp { ISD::SignExtend } else { ISD::ZeroExtend };
+                    let op = if nonneg { ISD::SIntToFp } else { op };
                     let arg =
                         if bits < INT_BITS { self.dag.get_node(extension, EVT::I32, &[operand]) } else { operand };
                     let (EVT::Simple(to), true) = (vt, op != ISD::FpExtend) else {
@@ -656,6 +652,56 @@ impl<'a> TypeLegalizer<'a> {
         Ok(())
     }
 
+    /// How an `x86_fp80` lies in memory on this target.
+    fn f80_image(&self) -> F80Image {
+        F80Image::of(self.dag.config().big_endian)
+    }
+
+    /// The three words of the 68881's 12-byte image, at `ptr`, `ptr + 4` and
+    /// `ptr + 8`: the big-endian sign and exponent with a zero pad, then the
+    /// 64-bit mantissa. A word is at most 4-aligned, 2 for gcc's `long double`.
+    fn f80_words(
+        &mut self,
+        ptr: SDValue,
+        info: super::dag::MemInfo,
+    ) -> ([SDValue; 3], super::dag::MemInfo) {
+        let word = super::dag::MemInfo { mem_vt: EVT::I32, align: info.align.clamp(1, 4), ext: None, ..info };
+        let at = [ptr, self.address_plus(ptr, 4), self.address_plus(ptr, 8)];
+        (at, word)
+    }
+
+    /// `SoftenFloatRes_LOAD` of an `f80` read in the 68881's image: the three
+    /// words loaded and joined into the `i80` of its bits.
+    fn f80_load(
+        &mut self,
+        value: SDValue,
+        chain: SDValue,
+        ptr: SDValue,
+        info: super::dag::MemInfo,
+    ) -> SDValue {
+        let (at, word) = self.f80_words(ptr, info);
+        let loads = at.map(|place| self.dag.get_load(EVT::I32, chain, place, word));
+        let chains = self.dag.get_token_factor(&loads.map(|load| SDValue { node: load.node, res: 1 }));
+        self.replace_value_with(SDValue { node: value.node, res: 1 }, chains);
+        super::f80::from_image_words(self.dag, loads)
+    }
+
+    /// `SoftenFloatOp_STORE` of an `f80` written in the 68881's image: the
+    /// words of its `i80` bits stored at `ptr`, `ptr + 4` and `ptr + 8`.
+    fn f80_store(
+        &mut self,
+        chain: SDValue,
+        bits: SDValue,
+        ptr: SDValue,
+        info: super::dag::MemInfo,
+    ) -> SDValue {
+        let (at, word) = self.f80_words(ptr, info);
+        let words = super::f80::image_words(self.dag, bits);
+        let stores: Vec<SDValue> =
+            words.iter().zip(at).map(|(&one, place)| self.dag.get_store(chain, one, place, word)).collect();
+        self.dag.get_token_factor(&stores)
+    }
+
     /// `SoftenFloatOperand`: a float operand read as the integer that
     /// stands for it. True if `n` is to be looked at again.
     fn soften_float_operand(
@@ -674,9 +720,27 @@ impl<'a> TypeLegalizer<'a> {
                 };
                 let bits = self.softened_float(value);
                 let int = self.dag.value_type(bits);
-                self.dag.get_store(chain, bits, ptr, super::dag::MemInfo { mem_vt: int, ..info })
+                if self.dag.value_type(value) == EVT::Simple(MVT::F80)
+                    && self.f80_image() == F80Image::ExponentPadMantissa
+                {
+                    self.f80_store(chain, bits, ptr, info)
+                } else {
+                    self.dag.get_store(chain, bits, ptr, super::dag::MemInfo { mem_vt: int, ..info })
+                }
             }
             ISD::BitCast => self.softened_float(self.dag.operand(node, 0)),
+            op @ ISD::FpRound => {
+                // `SoftenFloatOp_FP_ROUND`: the routine over the integer, its
+                // result the legal float.
+                let to = self.dag.value_type(node);
+                let operand = self.dag.operand(node, 0);
+                let from = self.dag.value_type(operand);
+                let unsupported = || LegalizeError::Unsupported { op, ty: from, what: "soften a rounding" };
+                let (EVT::Simple(from), EVT::Simple(narrow)) = (from, to) else { return Err(unsupported()) };
+                let name = libcalls::name(Libcall::FpRound(from, narrow)).ok_or_else(unsupported)?;
+                let arg = self.softened_float(operand);
+                self.soft_c_call(name, &[arg], to, op, to)?
+            }
             ISD::SetCC if at < 2 => self.soften_setcc(node)?,
             op @ (ISD::FpToSInt | ISD::FpToUInt) => {
                 // `SoftenFloatOp_FP_TO_XINT`: the routine over the integer
@@ -1508,6 +1572,16 @@ impl<'a> TypeLegalizer<'a> {
                 let added = self.shift_const(u128::from(to.size_in_bits() - vt.size_in_bits()), to);
                 self.dag.get_node(ISD::Srl, to, &[reversed, added])
             }
+            ISD::BitCast
+                if self.tli.types.type_action(self.dag.value_type(self.dag.operand(value, 0)))
+                    == TypeAction::SoftenFloat =>
+            {
+                // `PromoteIntRes_BITCAST`, `TypeSoftenFloat`: the integer that
+                // stands for the float, extended. Through a slot it was stored
+                // as the float's own 10 bytes: not the 12 of an `f80` image.
+                let softened = self.softened_float(self.dag.operand(value, 0));
+                self.dag.get_node(ISD::AnyExtend, to, &[softened])
+            }
             ISD::BitCast => {
                 // `PromoteIntRes_BITCAST`: through a stack slot, the value
                 // stored as its own type and loaded as the narrow integer.
@@ -1600,11 +1674,16 @@ impl<'a> TypeLegalizer<'a> {
                     source
                 };
                 let (in_lane, out_lane) = (self.dag.value_type(source).element(), to.element());
-                let at = self.dag.constant(base).ok_or(LegalizeError::Unsupported {
-                    op: ISD::ExtractSubvector,
-                    ty: vt,
-                    what: "promote an extract at a variable index",
-                })?;
+                let at = self
+                    .dag
+                    .constant(base)
+                    .ok_or(
+                        LegalizeError::Unsupported {
+                            op: ISD::ExtractSubvector,
+                            ty: vt,
+                            what: "promote an extract at a variable index",
+                        },
+                    )?;
                 let ops: Vec<SDValue> = (0..vt.lanes())
                     .map(|lane| {
                         let index = self.dag.get_constant(at + u128::from(lane), self.dag.value_type(base));
@@ -1639,8 +1718,10 @@ impl<'a> TypeLegalizer<'a> {
                 let operand = self.promoted_integer(self.dag.operand(node, 1));
                 self.dag.get_atomic_store(chain, ptr, operand, info)
             }
-            // `PromoteIntOp_VECREDUCE` (`PromoteIntOpVectorReduction`): `add`, `mul`, `and`, `or`, `xor` of the
-            // promoted lanes, whose extra bits the truncate of the result drops.
+            // `PromoteIntOp_VECREDUCE`
+            // (`PromoteIntOpVectorReduction`): `add`, `mul`, `and`, `or`, `xor`
+            // of the promoted lanes, whose extra bits the truncate of the
+            // result drops.
             ISD::VecReduceAdd | ISD::VecReduceMul | ISD::VecReduceAnd | ISD::VecReduceOr | ISD::VecReduceXor => {
                 let operand = self.promoted_integer(self.dag.operand(node, at));
                 let lane = self.dag.value_type(operand).element();
@@ -1669,6 +1750,15 @@ impl<'a> TypeLegalizer<'a> {
                 let element = self.promoted_integer(self.dag.operand(node, 1));
                 let updated = self.dag.update_node_operands(n, &[vector, element, index]);
                 SDValue { node: updated, res: 0 }
+            }
+            ISD::ExtractElement if at == 0 => {
+                // `PromoteIntOp_EXTRACT_VECTOR_ELT`: the lane read from the
+                // promoted vector at its own lane type, then narrowed or
+                // widened to the node's type.
+                let (promoted, index) = (self.promoted_integer(self.dag.operand(node, 0)), self.dag.operand(node, 1));
+                let lane = self.dag.value_type(promoted).element();
+                let read = self.dag.get_node(ISD::ExtractElement, lane, &[promoted, index]);
+                self.dag.get_any_ext_or_trunc(read, self.dag.value_type(node))
             }
             ISD::ScalarToVector => {
                 // `PromoteIntOp_SCALAR_TO_VECTOR`.
@@ -1963,7 +2053,8 @@ impl<'a> TypeLegalizer<'a> {
                 self.dag.get_store(chain, promoted, ptr, info)
             }
             ISD::ConcatVectors => {
-                // `PromoteIntOp_CONCAT_VECTORS`: every lane of every promoted piece read out, narrowed to the result
+                // `PromoteIntOp_CONCAT_VECTORS`: every lane of every promoted
+                // piece read out, narrowed to the result
                 // lane, and built.
                 let result_vt = self.dag.value_type(node);
                 let lane_vt = result_vt.element();
@@ -1978,8 +2069,7 @@ impl<'a> TypeLegalizer<'a> {
                     let incoming_vt = self.dag.value_type(incoming);
                     for lane in 0..incoming_vt.lanes() {
                         let index = self.dag.get_constant(u128::from(lane), EVT::I64);
-                        let element =
-                            self.dag.get_node(ISD::ExtractElement, incoming_vt.element(), &[incoming, index]);
+                        let element = self.dag.get_node(ISD::ExtractElement, incoming_vt.element(), &[incoming, index]);
                         lanes.push(self.dag.get_any_ext_or_trunc(element, lane_vt));
                     }
                 }
@@ -2139,8 +2229,8 @@ impl<'a> TypeLegalizer<'a> {
                 if self.dag.value_type(self.dag.operand(value, 0)).is_floating_point()
                     || self.dag.value_type(self.dag.operand(value, 0)).is_vector() =>
             {
-                // `ExpandRes_BITCAST` of a float or a legal vector: stored to a stack slot, the
-                // halves loaded from it.
+                // `ExpandRes_BITCAST` of a float or a legal vector: stored to a
+                // stack slot, the halves loaded from it.
                 let src = self.dag.operand(value, 0);
                 let (slot, store, cell) = self.store_to_slot(src);
                 let info = super::dag::MemInfo {
@@ -2196,10 +2286,11 @@ impl<'a> TypeLegalizer<'a> {
                 Some(parts) => parts,
                 None => self.expand_ctpop(value, half),
             },
-            // `ExpandIntRes_BITREVERSE`: each half reversed, and swapped.
-            ISD::BitReverse => {
+            // `ExpandIntRes_BITREVERSE` and `ExpandIntRes_BSWAP`: each half
+            // reversed, the halves exchanged.
+            op @ (ISD::BitReverse | ISD::BSwap) => {
                 let (lo, hi) = self.expanded_integer(self.dag.operand(value, 0));
-                (self.dag.get_node(ISD::BitReverse, half, &[hi]), self.dag.get_node(ISD::BitReverse, half, &[lo]))
+                (self.dag.get_node(op, half, &[hi]), self.dag.get_node(op, half, &[lo]))
             }
             op @ (ISD::CtLz | ISD::CtLzZeroPoison) => match self.expand_count_by_libcall(value, op, half) {
                 Some(parts) => parts,
@@ -3183,7 +3274,10 @@ impl<'a> TypeLegalizer<'a> {
         if super::known_bits::masked_value_is_zero(self.dag, lhs, high_mask)
             && super::known_bits::masked_value_is_zero(self.dag, rhs, high_mask)
             && !self.product_fits(lhs, rhs, bits)
-            && ![lhs, rhs].into_iter().filter_map(|one| self.dag.constant(one)).any(|c| self.tli.multiply_by_constant_stays_inline(c))
+            && ![lhs, rhs]
+                .into_iter()
+                .filter_map(|one| self.dag.constant(one))
+                .any(|c| self.tli.multiply_by_constant_stays_inline(c))
             && let Some(name) = self.tli.libcall_name(ISD::UMulLoHi, half)
         {
             let vt = self.dag.value_type(value);
@@ -3199,13 +3293,18 @@ impl<'a> TypeLegalizer<'a> {
         {
             return Ok(pair);
         }
-        // DEVIATE: the same call for two sign-extended operands, to the target's `SMulLoHi` routine (AVR libgcc's
-        // `__mulhisi3`). The pin has no routine to call; without this the product is the 32 x 32 `__mulsi3` (bench dot:
-        // 7.3M T against SDCC's 3.3M). Exit: none.
+        // DEVIATE: the same call for two sign-extended operands, to the
+        // target's `SMulLoHi` routine (AVR libgcc's `__mulhisi3`). The
+        // pin has no routine to call; without this the product is the 32 x 32
+        // `__mulsi3` (bench dot: 7.3M T against SDCC's 3.3M). Exit:
+        // none.
         if super::known_bits::max_significant_bits(self.dag, lhs) <= bits
             && super::known_bits::max_significant_bits(self.dag, rhs) <= bits
             && !self.product_fits(lhs, rhs, bits)
-            && ![lhs, rhs].into_iter().filter_map(|one| self.dag.constant(one)).any(|c| self.tli.multiply_by_constant_stays_inline(c))
+            && ![lhs, rhs]
+                .into_iter()
+                .filter_map(|one| self.dag.constant(one))
+                .any(|c| self.tli.multiply_by_constant_stays_inline(c))
             && let Some(name) = self.tli.libcall_name(ISD::SMulLoHi, half)
         {
             let vt = self.dag.value_type(value);
@@ -3417,8 +3516,10 @@ impl<'a> TypeLegalizer<'a> {
     ) -> Option<(SDValue, SDValue)> {
         let vt = self.dag.value_type(value);
         let name = self.tli.libcall_name(op, vt)?;
-        let result = self.hooks.as_mut()?.make_lib_call(self.dag, name, &args, vt, signed)?;
-        Some(self.split_integer(result, half))
+        self.dag.libcall_dividend = self.dag.dividend_ranges.get(&value.node).copied();
+        let result = self.hooks.as_mut()?.make_lib_call(self.dag, name, &args, vt, signed);
+        self.dag.libcall_dividend = None;
+        Some(self.split_integer(result?, half))
     }
 
     /// `ExpandIntRes_SDIV` and the others, as the library call the pin makes
@@ -3446,10 +3547,9 @@ impl<'a> TypeLegalizer<'a> {
         let (lhs, rhs) = (self.dag.operand(value, 0), self.dag.operand(value, 1));
         let ((dividend_lo, dividend_hi), (divisor_lo, divisor_hi)) =
             (self.expanded_integer(lhs), self.expanded_integer(rhs));
-        // DEVIATE DIV64-LIBCALL (owner x86-m32, exit 2026-11-20): where the
-        // platform's runtime lists the routine (libgcc's `__divdi3` family:
-        // the driver names it for hosted objects), the pin's call, not the
-        // inline routine; its bytes are the library's.
+        // Where the platform's runtime lists the routine (libgcc's `__divdi3`
+        // family: the driver names it for hosted objects), the pin's call, not
+        // the inline routine; its bytes are the library's.
         if let Some(name) = self.tli.libcall_name(op, vt).filter(|name| self.tli.libcall_convention(name).is_some()) {
             let env = super::libcall::CallEnv {
                 arch,
@@ -3469,11 +3569,13 @@ impl<'a> TypeLegalizer<'a> {
             }
         }
         let wide = self.dag.constant(divisor_hi) != Some(0);
-        // DEVIATE DIVREM-HELPER (owner m32, exit 2026-11-27; the pin's
+        // DEVIATE DIVREM-HELPER (owner x86-m32, exit 2026-12-21; the pin's
         // `useDivRem` for a target whose routine makes both, e.g. ARM's
         // `__aeabi_uldivmod`; the pin's x86 has none for i64): the quotient and
         // the remainder of the same operands are one call of the routine, which
-        // returns both.
+        // returns both. Measured 2026-11-30 on m32 DOS, 5 programs, 18 cells:
+        // ours is -30..-137 B and -22..-50% clocks against two calls, no cell
+        // worse.
         let sibling = match op {
             ISD::UDiv => ISD::URem,
             ISD::URem => ISD::UDiv,
@@ -3488,10 +3590,7 @@ impl<'a> TypeLegalizer<'a> {
         };
         // A dword divisor's size form always does two `div`s: -Os only, -O1
         // keeps the clocks.
-        // DEVIATE DIV-HOT (owner x86-m32, exit 2026-11-24): in a block that runs more than once a
-        // call the speed routine, whose bytes the module pays once.
-        let hot = self.tli.fast_divide_in_loops() && self.dag.config().block_frequency > 1.0;
-        let small = (self.tli.small_divide() && (wide || self.tli.size_only()) && !hot)
+        let small = (self.tli.small_divide() && (wide || self.tli.size_only()))
             .then(|| arch.divide_routine_small(signed, wide, used).ok())
             .flatten();
         let Some(routine) = small.or_else(|| arch.divide_routine_used(signed, wide, used).ok()) else {
@@ -3583,8 +3682,9 @@ impl<'a> TypeLegalizer<'a> {
             && info.mem_vt.size_in_bits() > half.size_in_bits()
             && !self.dag.config().big_endian
         {
-            // `ExpandIntRes_LOAD`, an extending load from memory wider than the half: the low half
-            // is a plain load, the high an extending load of the bits left over at +half.
+            // `ExpandIntRes_LOAD`, an extending load from memory wider than the
+            // half: the low half is a plain load, the high an
+            // extending load of the bits left over at +half.
             let lo = self.dag.get_load(half, chain, ptr, super::dag::MemInfo { ext: None, mem_vt: half, ..info });
             let excess = EVT::integer(info.mem_vt.size_in_bits() - half.size_in_bits());
             let high_ptr = self.address_plus(ptr, u128::from(half.size_in_bits() / 8));
@@ -4066,11 +4166,12 @@ impl<'a> TypeLegalizer<'a> {
         // Lower with SETCCCARRY if the target supports it: the high halves
         // subtracted with the low halves' borrow; `>` and `<=` flip the
         // operands.
-        // DEVIATE SC1 (owner llrm-target-6502, exit 2026-12-05): a target that
-        // marks the node Custom on a half that is itself expanded gets the
-        // borrow chain across every piece (`ExpandIntOp_SETCCCARRY`
-        // below); the pin asks for a legal half, so a 64-bit compare on a
-        // byte machine was a select of two compares of 32-bit halves.
+        // DEVIATE 6502-SC1 (owner llrm-target-6502, exit 2026-12-05): a target
+        // that marks the node Custom on a half that is itself expanded
+        // gets the borrow chain across every piece
+        // (`ExpandIntOp_SETCCCARRY` below); the pin asks for a legal
+        // half, so a 64-bit compare on a byte machine was a select of
+        // two compares of 32-bit halves.
         let half_vt = self.dag.value_type(lh);
         let chain_by_expansion = !self.tli.types.is_type_legal(half_vt)
             && self.tli.operation_action(ISD::SetCCCarry, half_vt) == Action::Custom;
@@ -4083,8 +4184,11 @@ impl<'a> TypeLegalizer<'a> {
                 CondCode::SetULe => (CondCode::SetUGe, true),
                 other => (other, false),
             };
-            // DEVIATE CC1 (owner greedy-subreg, exit 2026-11-27): against a
-            // constant, `x > c` is `x >= c + 1` and `x <= c` is `x < c + 1`,
+            // DEVIATE CC1 (owner x86-m16, exit 2026-12-21; measured 2026-11-30:
+            // dropping it costs +22 B in 3 of 230 m16 -Os cells,
+            // jpeg_single +16, switch_i64 +4, wrapv_overflow_check
+            // +2, and wins none): against a constant, `x > c` is `x
+            // >= c + 1` and `x <= c` is `x < c + 1`,
             // so the operands stay in place and the constant an immediate
             // (`cmp lo, c.lo; sbb hi, c.hi`); the pin swaps them and
             // materializes the constant in registers. The pin's own form is the

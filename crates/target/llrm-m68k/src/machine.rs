@@ -136,7 +136,6 @@ impl Machine for M68kMachine {
 /// tables: clocks first, then the extension word's bytes at the CPU's price
 /// (`timing::order`). On the 68000 it is 14 clk against 8 for a long.
 pub fn index_is_dearer_than_plain(cpu: crate::dagisel::hooks::Cpu) -> bool {
-    use crate::dagisel::hooks::Cpu;
     static DEARER: crate::percpu::PerCpu<bool> = crate::percpu::PerCpu::new();
     *DEARER.get(cpu, |cpu| {
         let price = |text: &str, bytes: u32| {
@@ -169,6 +168,21 @@ pub struct M68k {
     /// quotient by a constant is the magic multiply, not the divide
     /// (`sizes::constant_division`).
     pub speed_lowering: bool,
+}
+
+impl M68k {
+    /// Clocks of `__mulsi3` on a CPU without `muls.l`, from the timing table:
+    /// `jsr`, three `mulu.w` partial products, two `add.l`, a `swap`, `rts`.
+    fn mulsi3_clocks(&self) -> i64 {
+        let of = |text: &str, bytes: u32| {
+            crate::timing::cost(self.cpu, text, bytes, false).map_or(0, |cost| i64::from(cost.clocks))
+        };
+        of("jsr (%a0)", 2)
+            + 3 * of("mulu.w %d1, %d0", 2)
+            + 2 * of("add.l %d1, %d0", 2)
+            + of("swap %d0", 2)
+            + of("rts", 2)
+    }
 }
 
 impl M68k {
@@ -262,13 +276,16 @@ fn size_letter(bits: u32) -> Option<char> {
 }
 
 impl Tti for M68k {
-    /// `indirectbr` is a `switch` over block numbers (`IndirectBrExpandPass`).
-    /// DEVIATE M68K-INDIRECTBR: the pin's M68k selects `brind` as `jmp (An)`
-    /// of a block's address; this backend has no block-address operand yet.
-    /// Exit 2026-12-21: lower `blockaddress` and `brind` natively; the five pieces
-    /// are in the row M68K-INDIRECTBR (`docs/working/above-main-rows.md`).
-    fn expands_indirect_br(&self) -> bool {
-        true
+    /// The -O1 bar of `Tuning::inline_threshold_o1`; -O2 and -O3 keep the
+    /// pass's own.
+    fn inline_threshold_at_level(
+        &self,
+        level: u8,
+    ) -> Option<i64> {
+        match level {
+            1 => crate::dagisel::function::tuning().inline_threshold_o1,
+            _ => None,
+        }
     }
 
     /// The pin's M68k has no FP register class: `FADD` is not legal on `float`
@@ -294,7 +311,7 @@ impl Tti for M68k {
         bits == 64 && !self.cpu.has_wide_multiply()
     }
 
-    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-11-27; m68k joins it):
+    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-12-21; m68k joins it):
     /// `va_list` is `char *`, so `va_start` is a store of the first
     /// variadic argument's address and the list lives in a register, as gcc has
     /// it.
@@ -472,12 +489,54 @@ impl Tti for M68k {
         "M68k"
     }
 
+    /// DEVIATE SINK-COMMON-SIZE (owner w12, exit 2026-12-05;
+    /// M32-SINK-COMMON-SIZE, gcc `-fcrossjumping`): at -Os SimplifyCFG
+    /// sinks common code in every slot; the pin does so only in the late
+    /// one. Priced by the phis it makes.
+    fn sink_common_at_size(&self) -> bool {
+        true
+    }
+
+    fn sink_common_phi_cost(&self) -> usize {
+        1
+    }
+
     fn call_sequence_cost(
         &self,
         shape: &llrm_mir::tti::CallShape,
         kind: CostKind,
     ) -> Option<Cost> {
         Some(crate::sizes::call_sequence(self.cpu, shape, kind))
+    }
+
+    /// DEVIATE INLINE-BODY-CALL (the z80's `body_call_cost`; the pin prices a
+    /// call as one instruction): a call inside an inlined body is its `jsr` and
+    /// pushed arguments, as bytes. Priced flat, a helper of two calls looked 15
+    /// B and was copied into seven wrappers at -Os (num_fpmath +252 B).
+    fn body_call_cost(
+        &self,
+        shape: &llrm_mir::tti::CallShape,
+        kind: CostKind,
+    ) -> Option<Cost> {
+        Some(crate::sizes::body_call_sequence(self.cpu, shape, kind))
+    }
+
+    /// D11-MEM, as x86: the size guard counts a memset, memmove or memcpy of
+    /// unknown length, in bytes, as the call it stays (three pushed words and
+    /// a `jsr`), not the pin's one instruction: `justify` (94 B of fills and
+    /// a move) read as 12 B and went into `set` three times (file.c Os 408 B
+    /// against gcc's 336).
+    fn size_caller_memory_call_units(&self) -> Option<i64> {
+        use llrm_mir::tti::{CallArgument, CallShape, Ty};
+        let word = CallArgument { ty: Some(Ty::Int(32)), byval_bytes: None };
+        let shape = CallShape { arguments: vec![word; 3], callee_frame_bytes: 0, caller_frame_bytes: 0 };
+        Some(crate::sizes::body_call_sequence(self.cpu, &shape, CostKind::CodeSize).value)
+    }
+
+    /// D11-MEM in the SZ2 trial's units: the same call, as the plain
+    /// `CodeSize` count prices three arguments.
+    fn size_trial_memory_call_units(&self) -> Option<i64> {
+        Some(self.direct_call_cost(3, CostKind::CodeSize).value)
     }
 
     fn callee_frame_cost(
@@ -494,10 +553,23 @@ impl Tti for M68k {
         true
     }
 
+    /// DEVIATE SZ1-O1 (row SZ1-O1): the SZ1 rule holds -O1 too; a small
+    /// platform pays for bytes at every level.
+    fn opt_size_inline_rule_at_o1(&self) -> bool {
+        true
+    }
+
     /// DEVIATE LASTCALL-COLD (gcc `-finline-functions-called-once`): a static
     /// function with one caller is inlined at -Os wherever its call sits;
     /// the pin drops the bonus at a cold site.
     fn inline_last_call_in_cold_site(&self) -> bool {
+        true
+    }
+
+    /// DEVIATE LASTCALL-NOGROWTH (gcc `-finline-functions-called-once`): a
+    /// static function called once before a noreturn call is inlined at -Os;
+    /// the pin's `allowSizeGrowth` gives threshold 0 and no last-call bonus.
+    fn inline_last_call_when_growth_barred(&self) -> bool {
         true
     }
 
@@ -591,12 +663,33 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE NRW-1 (`narrowrange`, owner m68k, exit 2026-12-05): where the
+    /// DEVIATE NRW-1 (`narrowrange`, owner m68k, exit 2026-12-31): where the
     /// CPU has no 32-bit divide instruction (68000, 68010) the divide is a
     /// libcall, and `divu.w` (16 bits) is one instruction.
     fn range_narrowing_width(&self) -> Option<u32> {
         let has_long_divide = self.cpu.at_least(crate::dagisel::hooks::Cpu::M68020);
         (!has_long_divide).then_some(16)
+    }
+
+    /// DEVIATE UNROLL-MUL-CALL: without `muls.l` a multiply by `(2^n +- 1) <<
+    /// k` is the combiner's chain, which the loop's own overhead repays;
+    /// any other is `__mulsi3`, priced from the timing table as its
+    /// sequence: the call, three `mulu.w` partial products, two adds, a
+    /// `swap` and the return.
+    fn multiply_by_constant_clocks(
+        &self,
+        factor: Option<i64>,
+    ) -> i64 {
+        if self.cpu.at_least(crate::dagisel::hooks::Cpu::M68020) {
+            return 0;
+        }
+        match factor {
+            Some(0 | 1) => 0,
+            Some(factor) => {
+                crate::dagisel::mulprice::chain(self.cpu, factor as u32).map_or_else(|| self.mulsi3_clocks(), |_| 0)
+            }
+            None => self.mulsi3_clocks(),
+        }
     }
 
     /// DEVIATE UNROLL-OS-TRIAL (owner m68k, exit 2026-11-24): the unrolled size
@@ -775,10 +868,12 @@ impl Tti for M68k {
 
     /// DEVIATE: the pin's M68k states no preference; `(An)+` steps a pointer
     /// by the access size for free (descriptors in `indexed.rs`), so LSR keeps
-    /// a pointer walk rather than an index beside a counter. Exit: 2026-11-20,
-    /// when LSR rates the indexed formula beside the walk (M68K-COPY-OS).
+    /// a pointer walk rather than an index beside a counter, up to one walk
+    /// for each address register a function always has (`%a6` may hold the
+    /// frame). Exit: 2026-12-17, when LSR rates the indexed formula beside the
+    /// walk (M68K-COPY-OS).
     fn lsr_post_indexed_walk_limit(&self) -> Option<u32> {
-        Some(5)
+        Some(crate::regalloc::ADDRESS.len() as u32)
     }
 
     fn preferred_addressing_mode(&self) -> AddressingMode {
@@ -951,11 +1046,15 @@ impl Tti for M68k {
         i32::try_from(imm).is_ok()
     }
 
-    /// DEVIATE 17: a size build keeps a store or copy loop (a `memset` call
-    /// is three pushes, `jsr` and `lea`: 16 B, the loop 10 to 14). Exit
-    /// 2026-11-12.
-    fn memory_idioms_at_optsize(&self) -> bool {
-        false
+    /// DEVIATE 17 (gcc 15.2 -Os: a call for a constant length, the loop for a
+    /// runtime one): a `memset` call is three pushes, `jsr` and `lea` (16 B,
+    /// the loop 10 to 14), repaid in clocks by a long constant copy. Owner
+    /// m68k. Review: 2026-12-20.
+    fn memory_idioms_at_optsize(
+        &self,
+        constant_length: bool,
+    ) -> bool {
+        constant_length
     }
 
     fn arithmetic_cost(

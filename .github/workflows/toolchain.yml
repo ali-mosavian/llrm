@@ -1,5 +1,5 @@
-# The clang trees the llrm-cc tests need, built once per sha and cached (toolchain/clangbuild.sh): `pin` (LLRM_PIN_CLANG) and `m16`
-# (LLRM_CLANG_M16). One job per tree: cold, a tree is 3127 ninja steps, 74-76 min on a hosted runner (run 40785285056, no ccache hit), so both in one job
+# The clang trees the llrm-cc tests need, built once per sha and cached (toolchain/clangbuild.sh): `pin` (LLRM_PIN_CLANG), `m16`
+# (LLRM_CLANG_M16) and `m68k` (LLRM_CLANG_M68K). One job per tree: cold, a tree is 3127 ninja steps, 74-76 min on a hosted runner (run 40785285056, no ccache hit), so both in one job
 # would take 2.5 h. The setup action restores them; a missing one is red.
 name: toolchain
 on:
@@ -10,7 +10,7 @@ on:
         default: all
   push:
     branches: [release/next, main]
-    paths: [toolchain/clang/pin, toolchain/clangbuild.sh, toolchain/cache.sh, toolchain/pintoolsbuild.sh, .github/actions/pintools-tree/action.yml, .github/workflows/toolchain.yml]
+    paths: [toolchain/clang/pin, toolchain/clang/m68k-linux.patch, toolchain/clangbuild.sh, toolchain/cache.sh, toolchain/pintoolsbuild.sh, .github/actions/pintools-tree/action.yml, .github/workflows/toolchain.yml]
 jobs:
   clang:
     if: ${{ inputs.jobs != 'pintools' }}
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [pin, m16]
+        kind: [pin, m16, m68k]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/clang-tree

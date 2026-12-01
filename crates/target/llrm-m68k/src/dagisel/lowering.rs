@@ -20,6 +20,8 @@
 //! constructor (L48), `TranslateM68kCC` (L1774), `EmitTest` (L1888), `EmitCmp`
 //! (L2103), `LowerSETCC` (L2126), `LowerSELECT` (L2244), `LowerBRCOND` (L2433).
 
+use llrm_codegen::backend::selectiondag::actions::SymbolOrigin;
+use llrm_codegen::backend::selectiondag::f80;
 use llrm_codegen::backend::selectiondag::isd::{CondCode, ISD};
 use llrm_codegen::backend::selectiondag::legalize_dag::Hooks;
 use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
@@ -94,11 +96,17 @@ pub fn target_lowering_with(
     use ISD::*;
     let int = [MVT::I8, MVT::I16, MVT::I32];
     let m68020 = cpu.at_least(Cpu::M68020);
-    let mut tl =
-        TargetLowering::empty(TargetLoweringInfo::new(&int, false).with_shift_by_value_type().with_soft_float().with_soft_compare_classes());
+    let mut tl = TargetLowering::empty(
+        TargetLoweringInfo::new(&int, false)
+            .with_shift_by_value_type()
+            .with_soft_float()
+            .with_soft_f80()
+            .with_soft_compare_classes(),
+    );
     tl.init_actions();
     // no FPU at any CPU: every float operation is a compiler-rt call
     tl.set_soft_float_libcall_names();
+    tl.set_soft_f80_libcall_names();
     // RuntimeLibcalls.def: the C library's `rint`, `sqrt`, ... for every target
     tl.set_libm_libcall_names();
     tl.set_signed_conversion_of_nonneg();
@@ -201,6 +209,12 @@ pub fn target_lowering_with(
     // is asked.
     set(&[StackSave], &[MVT::I32], Action::Expand);
     set(&[DynamicStackAlloc], &[MVT::I32], Action::Custom);
+    // `setMaxAtomicSizeInBitsSupported(32)`; the compare-and-swap is the `cas`
+    // of a 68020 and a `__sync_val_compare_and_swap` call below it. The
+    // success flag is the legalizer's own compare of the old value
+    // (`TargetLoweringBase` default).
+    set(&[AtomicCmpSwapWithSuccess], &int, Action::Expand);
+    set(&[AtomicCmpSwap], &int, if m68020 { Action::Legal } else { Action::LibCall });
     // `RTLIB::MUL_I32` and the others: libgcc's names, the pin's defaults
     // (`RuntimeLibcalls.def`)
     for (op, name) in
@@ -253,6 +267,9 @@ pub struct M68kLowering {
     pub cpu: Cpu,
     pub price: crate::timing::Price,
     pub mul: super::mulprice::Chain,
+    /// With an FPU, the table that tells a C library routine, whose float
+    /// result is in `%fp0` ([`super::fpret`]), from the soft-float runtime's.
+    pub fp_results: Option<std::rc::Rc<TargetLowering>>,
 }
 
 /// Whether `mulu.w` is no slower than `mulu.l` on `cpu`, by the timing
@@ -505,6 +522,23 @@ impl Hooks for M68kLowering {
         self.make_lib_call_parts(dag, name, args, &[ret], signed)?.first().copied()
     }
 
+    /// `makeLibCall` on `chain`: the call is ordered after it, and its out
+    /// chain comes back with the result (`EVT::OTHER`: a routine with none,
+    /// the chain stands for its value).
+    fn make_lib_call_chained(
+        &mut self,
+        dag: &mut SelectionDAG,
+        name: &'static str,
+        args: &[SDValue],
+        ret: EVT,
+        signed: bool,
+        chain: SDValue,
+    ) -> Option<(SDValue, SDValue)> {
+        let rets: &[EVT] = if ret == EVT::OTHER { &[] } else { &[ret] };
+        let (values, out) = lib_call(dag, name, args, rets, signed, chain, self.fp_results.as_deref())?;
+        Some((values.first().copied().unwrap_or(out), out))
+    }
+
     fn make_lib_call_parts(
         &mut self,
         dag: &mut SelectionDAG,
@@ -513,6 +547,30 @@ impl Hooks for M68kLowering {
         rets: &[EVT],
         signed: bool,
     ) -> Option<Vec<SDValue>> {
+        let root = dag.entry_node();
+        Some(lib_call(dag, name, args, rets, signed, root, self.fp_results.as_deref())?.0)
+    }
+
+    fn little_endian(&self) -> bool {
+        false
+    }
+}
+
+/// `makeLibCall` through `LowerCall` on `root`: the values the routine
+/// returns (a 64-bit one in `d0:d1`) and the out chain. With `fp_results` a C
+/// library routine's (`rint`, `fmodf`) float result is in `%fp0`, as any C
+/// call's; the soft-float runtime's (`__adddf3`) stays in `d0:d1`.
+fn lib_call(
+    dag: &mut SelectionDAG,
+    name: &'static str,
+    args: &[SDValue],
+    rets: &[EVT],
+    signed: bool,
+    root: SDValue,
+    fp_results: Option<&TargetLowering>,
+) -> Option<(Vec<SDValue>, SDValue)> {
+    let libm = fp_results.is_some_and(|tli| tli.libcall_origin(name) == SymbolOrigin::CLibrary);
+    {
         use super::call::{Ext, In, Out};
         let ext = if signed { Ext::Sign } else { Ext::Zero };
         let out = |value: SDValue, dag: &SelectionDAG| Out {
@@ -528,11 +586,27 @@ impl Hooks for M68kLowering {
         // `getCopyToParts`: a 64-bit argument is two words, the high one first
         // on a big-endian target.
         let mut outs: Vec<Out> = Vec::new();
+        // an `f80` result comes back through a buffer whose address is in `%a1`
+        // (gcc's soft-float `long double`); an `f80` argument is the three
+        // words of its 12-byte image, the first at the lowest address
+        let wide = rets.contains(&f80::bits_type());
+        // a C library's `long double` result is in `%fp0`, as the 68881 returns
+        // it: not lowered here, a call of the routine is (`call.rs`)
+        if wide && libm {
+            return None;
+        }
+        let buffer = wide.then(|| dag.create_stack_temporary(12, 2));
+        if let Some(cell) = buffer {
+            let address = dag.get_frame_index(EVT::I32, cell);
+            outs.push(Out { pointer: true, sret: true, ..out(address, dag) });
+        }
         for &value in args {
             if dag.value_type(value) == EVT::I64 {
                 let [low, high] = split_words(dag, value);
                 outs.push(out(high, dag));
                 outs.push(out(low, dag));
+            } else if dag.value_type(value) == f80::bits_type() {
+                outs.extend(f80::image_words(dag, value).map(|word| out(word, dag)));
             } else {
                 outs.push(out(value, dag));
             }
@@ -548,8 +622,14 @@ impl Hooks for M68kLowering {
         };
         let mut ins: Vec<In> = Vec::new();
         for &ret in rets {
+            if ret == f80::bits_type() {
+                continue;
+            }
             if ret == EVT::I64 {
-                ins.extend([word, word]);
+                let arg_vt = if libm { EVT::Simple(MVT::F64) } else { EVT::I32 };
+                ins.extend([In { arg_vt, ..word }, In { arg_vt, ..word }]);
+            } else if libm && ret == EVT::I32 {
+                ins.push(In { arg_vt: EVT::Simple(MVT::F32), ..word });
             } else {
                 ins.push(In {
                     vt: ret,
@@ -563,21 +643,39 @@ impl Hooks for M68kLowering {
             }
         }
         let callee = dag.get_target_external_symbol(EVT::I32, name);
-        let root = dag.entry_node();
-        let calling = super::call::M68kCalling::default();
+        let calling = super::call::M68kCalling::with_fp_results(fp_results.is_some());
         // an `f80` routine result has no register: the pin rejects it too ("do
         // not know how to soften")
-        if !calling.returns_in_registers(dag, &ins) {
+        if !calling.returns_in_registers(&ins) {
             return None;
         }
-        let (_chain, values) = calling.lower_call(dag, root, callee, &outs, &ins);
+        let (chain, values) = calling.lower_call(dag, root, callee, &outs, &ins);
         if values.len() != ins.len() {
             return None;
         }
         // a 64-bit result: the high word in `d0`, the low in `d1`
         let mut joined = Vec::new();
         let mut next = values.into_iter();
+        let mut chain = chain;
         for &ret in rets {
+            if let (true, Some(cell)) = (ret == f80::bits_type(), buffer) {
+                // the buffer, read back after the call
+                let address = dag.get_frame_index(EVT::I32, cell);
+                let at = [address, dag.get_object_ptr_offset(address, 4), dag.get_object_ptr_offset(address, 8)];
+                let info = MemInfo {
+                    mem_vt: EVT::I32,
+                    align: 2,
+                    volatile: false,
+                    base: MemBase::Stack(cell),
+                    ext: None,
+                    space: 0,
+                    ordering: None,
+                };
+                let words = at.map(|place| dag.get_load(EVT::I32, chain, place, info));
+                chain = dag.get_token_factor(&words.map(|word| SDValue { node: word.node, res: 1 }));
+                joined.push(f80::from_image_words(dag, words));
+                continue;
+            }
             if ret == EVT::I64 {
                 let (high, low) = (next.next()?, next.next()?);
                 joined.push(dag.get_node(ISD::BuildPair, EVT::I64, &[low, high]));
@@ -585,11 +683,7 @@ impl Hooks for M68kLowering {
                 joined.push(next.next()?);
             }
         }
-        Some(joined)
-    }
-
-    fn little_endian(&self) -> bool {
-        false
+        Some((joined, chain))
     }
 }
 
@@ -1059,6 +1153,39 @@ fn lower_and_to_narrow_sign_test(
     Some(dag.get_node(m68kisd::SETCC, EVT::I8, &[code, flags]))
 }
 
+/// DEVIATE M68K-BTST-MEM (owner w9, exit 2026-12-31): the pin's `MxBITPatM`
+/// patterns select `btst` on a byte in memory, but `LowerAndToBTST` makes a
+/// `BTST` only of an `i32` and `getBitTestCondition` extends a byte first, so
+/// no pattern sees a loaded byte. `(load i8 p) & (1 << k)` against zero is
+/// `btst #k,(p)`: 6 B against `move.b` + `and.b #imm` (8 B) with no register
+/// taken, and no dearer in clocks on any CPU (the tables, see the test). The
+/// load must have no other user (it is folded into the `btst`) and be a plain
+/// one: the pattern takes a non-extending load.
+fn lower_byte_and_to_btst_memory(
+    dag: &mut SelectionDAG,
+    and: SDValue,
+    cc: CondCode,
+) -> Option<SDValue> {
+    if dag.value_type(and) != EVT::I8 {
+        return None;
+    }
+    let (load, mask) = (dag.operand(and, 0), dag.constant(dag.operand(and, 1))?);
+    if !mask.is_power_of_two()
+        || dag.opcode(load) != ISD::Load
+        || !matches!(
+            &dag.node(load).data,
+            NodeData::Mem(info) if info.ext.is_none() && info.ordering.is_none()
+        )
+        || !dag.has_one_use(load.node)
+    {
+        return None;
+    }
+    let bit_no = dag.get_constant_with(u128::from(mask.trailing_zeros()), EVT::I8, true, false);
+    let test = dag.get_node(m68kisd::BTST, EVT::I8, &[load, bit_no]);
+    let code = cc_operand(dag, if cc == CondCode::SetEq { cond::EQ } else { cond::NE });
+    Some(dag.get_node(m68kisd::SETCC, EVT::I8, &[code, test]))
+}
+
 /// `LowerAndToBTST`: `(1 << n) & x` and `(x >> n) & 1` against zero are a bit
 /// test.
 fn lower_and_to_btst(
@@ -1067,6 +1194,9 @@ fn lower_and_to_btst(
     cc: CondCode,
     cpu: Cpu,
 ) -> Option<SDValue> {
+    if let Some(test) = lower_byte_and_to_btst_memory(dag, and, cc) {
+        return Some(test);
+    }
     if dag.value_type(and) != EVT::I32 {
         return None;
     }

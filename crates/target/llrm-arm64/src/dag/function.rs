@@ -27,6 +27,26 @@ use crate::machine::Platform;
 static DARWIN: LazyLock<Aarch64Calling> = LazyLock::new(Aarch64Calling::default);
 static LINUX: LazyLock<Aarch64Calling> = LazyLock::new(|| Aarch64Calling { linux: true });
 
+/// The inline expansion has no `q` type (SD13): the calling hook makes every
+/// constant copy and fill within the pin's limits.
+pub fn tuning() -> llrm_mir::target::Tuning {
+    llrm_mir::target::Tuning {
+        max_stores_per_memset: 0,
+        max_stores_per_memset_opt_size: 0,
+        max_stores_per_memcpy: 0,
+        max_stores_per_memcpy_opt_size: 0,
+        max_stores_per_memmove: 0,
+        max_stores_per_memmove_opt_size: 0,
+        // DEVIATE TRIAL-CAP (owner qb-arm64-synth-gfx, exit 2026-12-20):
+        // the -Os trials build the whole module again, once each. Over 126 QB
+        // modules and 232 run/c files at -Os, no function over 5,000
+        // instructions is changed by a trial; 2,000: +0.019% bytes (two files),
+        // 0.73 of the compile instructions; 1,500: +0.151%.
+        trial_insts_max: Some(2_000),
+        ..llrm_mir::target::Tuning::PIN
+    }
+}
+
 pub fn builder_target(platform: Platform) -> BuilderTarget {
     BuilderTarget {
         dag: DagConfig {
@@ -42,6 +62,10 @@ pub fn builder_target(platform: Platform) -> BuilderTarget {
             known_bits_for_target_node: Some(known_bits_for_target_node),
             fma_faster: true,
             vectors: crate::machine::vectors_enabled(),
+            nodes: llrm_codegen::backend::selectiondag::builder::LoweringNodes {
+                asm: Some(ISD::Machine(super::call::LLRM_ASM)),
+                ..llrm_codegen::backend::selectiondag::builder::LoweringNodes::installed()
+            },
             ..DagConfig::default()
         },
         shift_amount: EVT::I64,
@@ -53,16 +77,10 @@ pub fn builder_target(platform: Platform) -> BuilderTarget {
         max_alloca_align: Some(16),
         // The inline expansion has no `q` type (SD13): the calling hook makes
         // every constant copy and fill within the pin's limits.
-        tuning: llrm_mir::target::Tuning {
-            max_stores_per_memset: 0,
-            max_stores_per_memset_opt_size: 0,
-            max_stores_per_memcpy: 0,
-            max_stores_per_memcpy_opt_size: 0,
-            max_stores_per_memmove: 0,
-            max_stores_per_memmove_opt_size: 0,
-            ..llrm_mir::target::Tuning::PIN
-        },
+        tuning: tuning(),
         native_atomics: true,
+        // `dmb` for every system fence (a monotonic one is not IR).
+        fence_instruction: Some(llrm_mir::opcode::AtomicOrdering::Acquire),
         jump_tables: true,
         // AArch64Subtarget.cpp#L345: 10 (4 at minsize, not modelled).
         min_jump_table_entries: 10,

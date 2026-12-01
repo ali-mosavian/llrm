@@ -681,7 +681,7 @@ pub fn pushed_pads(
             match scratch {
                 Some(register) if cpu.pushes_pad(words) && Lanes::flags(arithmetic).is_subset(dead) => {
                     let push = || {
-                        Arc::new(with_what(
+                        let mut push = with_what(
                             one,
                             semantics(
                                 Operation::Push,
@@ -689,7 +689,9 @@ pub fn pushed_pads(
                                 vec![],
                                 vec![Loc::Reg(reg(regs.named(register, unit), unit as u32))],
                             ),
-                        ))
+                        );
+                        push.pad = true;
+                        Arc::new(push)
                     };
                     insns.extend((0..words).map(|_| push()));
                 }
@@ -747,12 +749,17 @@ pub fn pushed_constants(
 /// marker between two instructions never stops a rewrite. `rewrite` answers
 /// how many it consumed and what replaces them; markers inside a consumed
 /// run follow the replacement.
+///
+/// `elided` skips the anchor of a copy the allocator gave one register as
+/// well: LLVM erases that COPY, so the instructions around it are adjacent.
 fn _code_windows<E>(
     insns: &[Arc<Insn>],
     width: usize,
+    elided: bool,
     mut rewrite: impl FnMut(&[Arc<Insn>]) -> Result<Option<(usize, Vec<Arc<Insn>>)>, E>,
 ) -> Result<Vec<Arc<Insn>>, E> {
-    let code: Vec<usize> = (0..insns.len()).filter(|&at| !insns[at].is_meta()).collect();
+    let skipped = |one: &Insn| one.is_meta() || (elided && one.is_elided_copy());
+    let code: Vec<usize> = (0..insns.len()).filter(|&at| !skipped(&insns[at])).collect();
     let only: Vec<Arc<Insn>> = code.iter().map(|&at| Arc::clone(&insns[at])).collect();
     let mut out = Vec::with_capacity(insns.len());
     let (mut next, mut at) = (0, 0);
@@ -762,7 +769,7 @@ fn _code_windows<E>(
             Some((consumed, replacement)) => {
                 let last = code[at + consumed - 1];
                 out.extend(replacement);
-                out.extend(insns[code[at] + 1..last].iter().filter(|one| one.is_meta()).cloned());
+                out.extend(insns[code[at] + 1..last].iter().filter(|one| skipped(one)).cloned());
                 next = last + 1;
                 at += consumed;
             }
@@ -879,7 +886,7 @@ pub fn high_extracts<'a>(
                 .clone()
         };
         let sunk = _copies_sunk_to_high_shifts(regs, body.bits, &block.insns);
-        let insns = _code_windows(sunk.as_deref().unwrap_or(&block.insns), 3, |run| -> Result<_, String> {
+        let insns = _code_windows(sunk.as_deref().unwrap_or(&block.insns), 3, false, |run| -> Result<_, String> {
             if run.len() == 3 {
                 if let Some(changed) =
                     _register_high_extract(regs, body.bits, run, &dead_after, &virtual_uses, profile)?
@@ -2348,7 +2355,7 @@ pub fn addresses<'a>(
             target_cpu,
         )?;
         let dead = std::cell::OnceCell::new();
-        let insns = _code_windows(&block.insns, block.insns.len(), |rest| -> Result<_, String> {
+        let insns = _code_windows(&block.insns, block.insns.len(), true, |rest| -> Result<_, String> {
             let dead_after = |at: usize| {
                 dead.get_or_init(|| _flags_dead_after(regs, body.bits, &block, flags_dead_out())).contains(&at)
             };
@@ -2943,8 +2950,10 @@ pub fn _flag_effect(
     if one.what.as_ref().is_some_and(|what| what.op == Operation::Return) {
         return (Lanes::new(), every);
     }
+    // A call clobbers the flags and reads none: the pin's CALL has EFLAGS in
+    // its regmask, never as a use.
     if one.what.as_ref().is_some_and(|what| what.op == Operation::Call) {
-        return (_exit_flags(), Lanes::new());
+        return (Lanes::new(), every);
     }
     // Bytes this cannot encode -- a relocated operand, an x87 form --
     // still name their instruction, and only a few instructions read

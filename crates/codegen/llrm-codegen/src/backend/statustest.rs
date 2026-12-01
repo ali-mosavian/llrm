@@ -1,6 +1,8 @@
 //! An x87 compare read from the status word: `fnstsw ax; test ah, mask; jcc`
 //! for `fnstsw ax; sahf; jcc`. DEVIATE X87-FCMP-AH (owner x87, exit
-//! 2026-11-20; no pin pass: the pin's `SAHF` is kept everywhere). gcc's
+//! 2026-12-21; no pin pass: the pin's `SAHF` is kept everywhere; dropping it
+//! costs a clock a compare on the 486, `sahf` 2 against `test r8, imm` 1, so it
+//! stays). gcc's
 //! `ix86_expand_fp_compare` makes the same choice; its code is not translated.
 //!
 //! # How it works
@@ -33,7 +35,6 @@ use std::sync::Arc;
 
 use llrm_lir::registers::RegId;
 
-use crate::backend::lanes::Lanes;
 use crate::backend::peephole::{_ARITHMETIC_LANES, _flag_effect, _flags_live_out, _skippable_nothing};
 use crate::model::ir::{Imm, Loc, Operation, Reg, Semantics};
 use crate::model::lir::{Insn, LirBody};

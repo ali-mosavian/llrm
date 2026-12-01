@@ -1,17 +1,18 @@
 //! x86-64 -Os: a constant fill is the `rep stos` unit with the fewest bytes
 //! (DEVIATE REP-STOS-UNIT). Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
-use std::process::Command;
 
 fn assembly(source: &str) -> String {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("rep-stos-{}-{source}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let llc = tools::llc();
+    let dir = scratch::dir(&format!("rep-stos-{source}"));
     let asm = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-Os", "-w", "-S", "-o"])
         .arg(&asm)
@@ -32,8 +33,9 @@ fn a_frame_object_fill_at_size_is_a_rep_stosb_when_that_is_fewer_bytes() {
     assert!(!text.contains("movabs") && !text.contains("stosq"), "the quadword form:\n{text}");
 }
 
-/// A loop storing a copied byte and a constant became a `rep movs` and kept the constant stores as a 21 B loop
-/// (`mov byte [rsp+rax], 0xee; inc; cmp; jne`), which the fill left over after the copy is judged again only at speed
+/// A loop storing a copied byte and a constant became a `rep movs` and kept the
+/// constant stores as a 21 B loop (`mov byte [rsp+rax], 0xee; inc; cmp; jne`),
+/// which the fill left over after the copy is judged again only at speed
 /// (memory_expansion `lr<N>` -Os +4 B each, 31 functions).
 #[test]
 fn a_fill_left_beside_a_copied_store_is_a_rep_stos_at_size() {

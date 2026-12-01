@@ -69,6 +69,23 @@ fn priced_hot(
     (calls, dies): (i64, bool),
     frequency: Option<f64>,
 ) -> (i64, i64) {
+    match inline_cost_hot(text, at, sole, size, tti, params, (calls, dies), frequency) {
+        InlineCost::Cost { cost, threshold, .. } => (cost, threshold),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn inline_cost_hot(
+    text: &str,
+    at: usize,
+    sole: bool,
+    size: CallerSize,
+    tti: Option<&dyn llrm_mir::tti::Tti>,
+    params: InlineParams,
+    (calls, dies): (i64, bool),
+    frequency: Option<f64>,
+) -> InlineCost {
     let module: Module = parsed(text);
     let layout = DataLayout::default();
     let (caller_id, _, caller) = module.functions().find(|(_, global, _)| global.name.as_deref() == Some("f")).unwrap();
@@ -100,10 +117,7 @@ fn priced_hot(
         planned: None,
         tti,
     };
-    match inline_cost(&site, params) {
-        InlineCost::Cost { cost, threshold, .. } => (cost, threshold),
-        other => panic!("{other:?}"),
-    }
+    inline_cost(&site, params)
 }
 
 fn priced(
@@ -1274,9 +1288,10 @@ b0:
     assert_eq!(cost, -15025, "the pin prices this callee at -15025");
 }
 
-/// A target that states only its `inline_policy`, and whether its rate binds at
-/// -O1.
-struct PolicyOnly(llrm_mir::tti::InlinePolicy, Option<bool>, bool);
+/// A target that states only its inline policy, the -O1 rate, hints of a known
+/// loop bound, whether the size rule holds a speed caller at -O1, and the -O1
+/// hot-site growth budget.
+struct PolicyOnly(llrm_mir::tti::InlinePolicy, Option<bool>, bool, bool, Option<i64>);
 
 impl llrm_mir::tti::Tti for PolicyOnly {
     fn inline_policy(&self) -> llrm_mir::tti::InlinePolicy {
@@ -1289,6 +1304,14 @@ impl llrm_mir::tti::Tti for PolicyOnly {
 
     fn inline_hints_known_loop_bound(&self) -> bool {
         self.2
+    }
+
+    fn opt_size_inline_rule_at_o1(&self) -> bool {
+        self.3
+    }
+
+    fn inline_o1_hot_growth_percent(&self) -> Option<i64> {
+        self.4
     }
 
     fn cmp_sel_cost(
@@ -1393,13 +1416,46 @@ impl llrm_mir::tti::Tti for PolicyOnly {
 fn the_inliner_reads_the_inline_policy_of_the_target() {
     use llrm_mir::tti::{InlinePolicy, Tti};
     let arm = llrm_arm64::tti::AArch64::of_cpu("generic").unwrap();
-    let pin = PolicyOnly(InlinePolicy::PIN, Some(true), false);
+    let pin = PolicyOnly(InlinePolicy::PIN, Some(true), false, false, None);
     assert_eq!(arm.inline_policy().by_rate, 0, "AArch64 inlines as the pin does");
-    let priced = PolicyOnly(InlinePolicy { by_rate: 62_500, ..InlinePolicy::PIN }, Some(true), false);
+    let priced = PolicyOnly(InlinePolicy { by_rate: 62_500, ..InlinePolicy::PIN }, Some(true), false, false, None);
     let (cost, threshold) = priced_with(COMPARE_LOOP, 0, false, CallerSize::Speed, Some(&pin));
     assert!(cost < threshold, "the premise: the pin inlines it ({cost} against {threshold})");
     let (cost, threshold) = priced_with(COMPARE_LOOP, 0, false, CallerSize::Speed, Some(&priced));
     assert!(cost >= threshold, "{cost} against {threshold}");
+}
+
+/// m64 -O2 kept `bench_crc(0)` a call (21 executed instructions became 561):
+/// the target's bar of 150 refused a cost of 180 the level's own 225 takes, and
+/// a refusal by the bar alone never reached the priced trial. A speed site the
+/// cut bar refuses and the own bar takes is `blocked`, for the trial to decide;
+/// without the own bar it is a plain refusal.
+#[test]
+fn a_site_over_the_cut_bar_and_under_the_levels_own_is_blocked_for_the_trial() {
+    let own = InlineParams::from_level(2).default_threshold;
+    let (cost, _) = priced(COMPARE_LOOP, 0, false, CallerSize::Speed);
+    assert!(0 < cost && cost < own, "the fixture's cost {cost} is not between 0 and {own}");
+    let blocked = |cut_from, o1_bound, size| {
+        let params = InlineParams { default_threshold: cost, cut_from, o1_bound, ..InlineParams::from_level(2) };
+        match inline_cost_hot(COMPARE_LOOP, 0, false, size, None, params, (2, false), None) {
+            InlineCost::Cost { blocked, .. } => blocked,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert!(blocked(Some(own), false, CallerSize::Speed), "the cut bar's refusal is not a trial");
+    assert!(!blocked(None, false, CallerSize::Speed), "a bar that was not cut made a trial");
+    assert!(!blocked(Some(own), true, CallerSize::Speed), "-O1 takes the pin's verdict, no trial");
+    // A trial costs the caller's cleanup list again: a call with an argument
+    // that is not a constant has nothing to fold whole (+4.55% compile at -O2
+    // when every refused site was tried).
+    let unknown = COMPARE_LOOP
+        .replace("define void @f() {", "define void @f(i32 %x) {")
+        .replace("@callee(i32 noundef 1)", "@callee(i32 noundef %x)");
+    let params = InlineParams { default_threshold: cost, cut_from: Some(own), ..InlineParams::from_level(2) };
+    match inline_cost_hot(&unknown, 0, false, CallerSize::Speed, None, params, (2, false), None) {
+        InlineCost::Cost { blocked, .. } => assert!(!blocked, "a call of an unknown argument made a trial"),
+        other => panic!("{other:?}"),
+    }
 }
 
 /// z80 -O1 inlined with the -O2 byte price (1 B = 3 T): 5 cells bigger or
@@ -1409,8 +1465,8 @@ fn the_inliner_reads_the_inline_policy_of_the_target() {
 fn a_rate_that_binds_from_o2_leaves_o1_to_the_pin() {
     use llrm_mir::tti::InlinePolicy;
     let policy = InlinePolicy { by_rate: 250_000, ..InlinePolicy::PIN };
-    let from_o2 = PolicyOnly(policy, Some(false), false);
-    let always = PolicyOnly(policy, Some(true), false);
+    let from_o2 = PolicyOnly(policy, Some(false), false, false, None);
+    let always = PolicyOnly(policy, Some(true), false, false, None);
     let verdict = |tti: &dyn llrm_mir::tti::Tti, o1_bound| {
         let params = InlineParams { compute_full_inline_cost: true, o1_bound, ..InlineParams::from_level(2) };
         let (cost, threshold) = priced_params(COMPARE_LOOP, 0, false, CallerSize::Speed, Some(tti), params, (2, false));
@@ -1427,7 +1483,7 @@ fn a_rate_that_binds_from_o2_leaves_o1_to_the_pin() {
 #[test]
 fn a_target_stating_only_a_rate_leaves_o1_to_the_pin() {
     use llrm_mir::tti::InlinePolicy;
-    let rate_only = PolicyOnly(InlinePolicy { by_rate: 250_000, ..InlinePolicy::PIN }, None, false);
+    let rate_only = PolicyOnly(InlinePolicy { by_rate: 250_000, ..InlinePolicy::PIN }, None, false, false, None);
     let params = InlineParams { compute_full_inline_cost: true, o1_bound: true, ..InlineParams::from_level(2) };
     let (cost, threshold) =
         priced_params(COMPARE_LOOP, 0, false, CallerSize::Speed, Some(&rate_only), params, (2, false));
@@ -1444,11 +1500,36 @@ fn the_size_rule_holds_a_growing_inline_in_a_speed_caller_at_o1() {
     let policy = InlinePolicy {
         by_size: Some(SizeRule { min_sites: 2, yields_to_negative_cost: false, yields_to_inlinehint: false }),
         by_rate: 0,
+        rate_cuts_under_bar: true,
     };
-    let tti = PolicyOnly(policy, Some(false), false);
+    // A target that opts in (SZ1-O1: m68k, 6502, z80).
+    let tti = PolicyOnly(policy, Some(false), false, true, None);
     let params = InlineParams { compute_full_inline_cost: true, o1_bound: true, ..InlineParams::from_level(2) };
     let (cost, threshold) = priced_params(COMPARE_LOOP, 0, false, CallerSize::Speed, Some(&tti), params, (2, false));
     assert!(cost >= threshold, "-O1 took a growing inline the size rule holds");
+}
+
+/// The pin's default: the size rule does not reach a speed caller at -O1, so
+/// the same growing inline is taken (arm64 int_math ran 586M instructions
+/// against clang -O1's 270M while it did).
+#[test]
+fn the_size_rule_leaves_a_speed_caller_at_o1_to_the_pin_by_default() {
+    use llrm_mir::tti::{InlinePolicy, SizeRule};
+    let policy = InlinePolicy {
+        by_size: Some(SizeRule { min_sites: 2, yields_to_negative_cost: false, yields_to_inlinehint: false }),
+        by_rate: 0,
+        rate_cuts_under_bar: true,
+    };
+    let tti = PolicyOnly(
+        policy,
+        Some(false),
+        false,
+        llrm_mir::tti::Tti::opt_size_inline_rule_at_o1(&llrm_mir::tti::Basic),
+        None,
+    );
+    let params = InlineParams { compute_full_inline_cost: true, o1_bound: true, ..InlineParams::from_level(2) };
+    let (cost, threshold) = priced_params(COMPARE_LOOP, 0, false, CallerSize::Speed, Some(&tti), params, (2, false));
+    assert!(cost < threshold, "-O1 held a growing inline the pin takes");
 }
 
 const BOUNDED_LOOP: &str = "@dst = internal global [1200 x i8] zeroinitializer
@@ -1493,7 +1574,8 @@ b0:
 fn a_constant_loop_bound_exempts_a_copy_from_the_rate_where_the_target_hints_it() {
     use llrm_mir::tti::InlinePolicy;
     let policy = InlinePolicy { by_rate: 250_000, ..InlinePolicy::PIN };
-    let (hints, silent) = (PolicyOnly(policy, Some(true), true), PolicyOnly(policy, Some(true), false));
+    let (hints, silent) =
+        (PolicyOnly(policy, Some(true), true, false, None), PolicyOnly(policy, Some(true), false, false, None));
     let inlined = |tti: &dyn llrm_mir::tti::Tti, at| {
         let (cost, threshold) = priced_with(BOUNDED_LOOP, at, false, CallerSize::Speed, Some(tti));
         cost < threshold
@@ -1520,7 +1602,11 @@ fn the_default_inline_policy_is_made_from_the_hooks_a_target_states() {
     assert!(arm.opt_size_inline_by_code_size());
     assert_eq!(
         arm.inline_policy(),
-        InlinePolicy { by_size: Some(by_size), by_rate: arm.speed_inline_milliclocks_per_byte() }
+        InlinePolicy {
+            by_size: Some(by_size),
+            by_rate: arm.speed_inline_milliclocks_per_byte(),
+            rate_cuts_under_bar: true
+        }
     );
     assert_eq!(arm.inline_policy().by_rate, 0, "arm64 is a large platform: the pin's threshold alone");
     let x86 = |guard: bool| {
@@ -1575,8 +1661,9 @@ fn the_size_rule_prices_a_callee_with_the_constants_of_the_site() {
     let policy = InlinePolicy {
         by_size: Some(SizeRule { min_sites: 2, yields_to_negative_cost: false, yields_to_inlinehint: false }),
         by_rate: 0,
+        rate_cuts_under_bar: true,
     };
-    let tti = PolicyOnly(policy, None, false);
+    let tti = PolicyOnly(policy, None, false, false, None);
     let inlined = |at| {
         let (cost, threshold) = priced_with(ROTATE, at, false, CallerSize::OptSize, Some(&tti));
         cost < threshold
@@ -1765,8 +1852,9 @@ fn test_the_size_guard_prices_a_call_sequence_without_the_arguments_nothing_read
     let policy = InlinePolicy {
         by_size: Some(SizeRule { min_sites: 1, yields_to_negative_cost: false, yields_to_inlinehint: false }),
         by_rate: 0,
+        rate_cuts_under_bar: true,
     };
-    let tti = Sequenced(PolicyOnly(policy, None, false));
+    let tti = Sequenced(PolicyOnly(policy, None, false, false, None));
     let params =
         InlineParams { compute_full_inline_cost: true, opt_size_threshold: 100_000, ..InlineParams::from_level(2) };
     let held = |text: &str| {
@@ -1827,8 +1915,18 @@ entry:
             priced_hot(text, 0, false, CallerSize::Speed, Some(tti), params.clone(), (6, true), Some(frequency));
         cost < threshold
     };
-    assert!(at(&arm, 29_791.0), "hot: inlined");
-    assert!(!at(&arm, 1.0), "cold: held");
+    // arm64 states no -O1 guard: the pin's verdict at either frequency.
+    assert!(at(&arm, 29_791.0) && at(&arm, 1.0), "arm64 held an -O1 inline the pin takes");
+    // A target whose size rule binds at -O1 with a hot-site budget.
+    use llrm_mir::tti::{InlinePolicy, SizeRule};
+    let policy = InlinePolicy {
+        by_size: Some(SizeRule { min_sites: 2, yields_to_negative_cost: false, yields_to_inlinehint: false }),
+        by_rate: 0,
+        rate_cuts_under_bar: true,
+    };
+    let guarded = PolicyOnly(policy, Some(false), false, true, Some(100));
+    assert!(at(&guarded, 29_791.0), "hot: inlined");
+    assert!(!at(&guarded, 1.0), "cold: held");
     let x86 = llrm_x86::tti::X86::of_cpu("x86-64").unwrap();
     assert!(at(&x86, 29_791.0), "a target with no guard: the pin's verdict");
 }
@@ -1954,8 +2052,9 @@ fn a_hinted_call_in_a_loop_is_inlined_in_the_keep_calls_trial() {
     let policy = InlinePolicy {
         by_size: Some(SizeRule { min_sites: 2, yields_to_negative_cost: false, yields_to_inlinehint: true }),
         by_rate: 0,
+        rate_cuts_under_bar: true,
     };
-    let tti = PolicyOnly(policy, None, false);
+    let tti = PolicyOnly(policy, None, false, false, None);
     let text = ROTATE.replace("@callee(i16 %x, i16 %n) nounwind", "@callee(i16 %x, i16 %n) nounwind inlinehint");
     let inlined = |frequency, trial: bool| {
         let params = InlineParams { compute_full_inline_cost: true, ..InlineParams::from_level(2) };
@@ -2005,15 +2104,23 @@ b0:
 /// An x86 -Os target whose size bound yields at a hot site within `percent`.
 fn hot_yield_tti(percent: Option<i64>) -> impl llrm_mir::tti::Tti {
     use llrm_mir::target::Tuning;
-    llrm_x86::tti::X86::of_cpu("i486").unwrap().with_tuning(Tuning {
-        inline_size_guard_at_size: true,
-        inline_size_hot_growth_percent: percent,
-        ..Tuning::PIN
-    })
+    llrm_x86::tti::X86::of_cpu("i486")
+        .unwrap()
+        .with_tuning(
+            Tuning {
+                inline_size_guard_at_size: true,
+                inline_size_hot_growth_percent: percent,
+                ..Tuning::PIN
+            },
+        )
 }
 
-/// Whether the first call of `HOT_CALLEE` is inlined at a site `frequency` times its caller's entry.
-fn hot_callee_inlined(percent: Option<i64>, frequency: f64) -> bool {
+/// Whether the first call of `HOT_CALLEE` is inlined at a site `frequency`
+/// times its caller's entry.
+fn hot_callee_inlined(
+    percent: Option<i64>,
+    frequency: f64,
+) -> bool {
     let params = InlineParams { compute_full_inline_cost: true, ..InlineParams::from_level(2) };
     let (cost, threshold) = priced_hot(
         HOT_CALLEE,
@@ -2039,24 +2146,20 @@ fn a_hot_site_passes_the_size_bound_within_the_growth_budget() {
     use llrm_mir::target::Tuning;
     let text = HOT_CALLEE;
     let tti = |percent: Option<i64>| {
-        llrm_x86::tti::X86::of_cpu("i486").unwrap().with_tuning(Tuning {
-            inline_size_guard_at_size: true,
-            inline_size_hot_growth_percent: percent,
-            ..Tuning::PIN
-        })
+        llrm_x86::tti::X86::of_cpu("i486")
+            .unwrap()
+            .with_tuning(
+                Tuning {
+                    inline_size_guard_at_size: true,
+                    inline_size_hot_growth_percent: percent,
+                    ..Tuning::PIN
+                },
+            )
     };
     let inlined = |percent: Option<i64>, frequency: f64| {
         let params = InlineParams { compute_full_inline_cost: true, ..InlineParams::from_level(2) };
-        let (cost, threshold) = priced_hot(
-            text,
-            0,
-            false,
-            CallerSize::OptSize,
-            Some(&tti(percent)),
-            params,
-            (2, true),
-            Some(frequency),
-        );
+        let (cost, threshold) =
+            priced_hot(text, 0, false, CallerSize::OptSize, Some(&tti(percent)), params, (2, true), Some(frequency));
         cost < threshold
     };
     assert!(!inlined(None, 961.0), "premise: the bound holds a hot site where the target states no share");
@@ -2065,8 +2168,8 @@ fn a_hot_site_passes_the_size_bound_within_the_growth_budget() {
     assert!(!inlined(Some(0), 961.0), "growth over the share keeps the bound");
 }
 
-/// The hot-site yield trusts the units' growth, which credits the callee's death
-/// over all its sites; cold sites that keep it make the inline cost bytes
+/// The hot-site yield trusts the units' growth, which credits the callee's
+/// death over all its sites; cold sites that keep it make the inline cost bytes
 /// (QuickrBasic `suggest.c` +92 B, `comp.c` +49 B, `x_idioms` +143 B). The
 /// trial compile that keeps those calls refuses the yield, and notes each
 /// caller where it stood, so the finished object can decide.
@@ -2075,10 +2178,7 @@ fn a_hot_yield_is_noted_and_refused_in_the_keep_hot_calls_trial() {
     let _ = crate::trial::take_hot_yields();
     assert!(hot_callee_inlined(Some(1000), 961.0), "premise: the yield inlines the hot site");
     assert_eq!(crate::trial::take_hot_yields(), ["f"], "the caller where the yield stood is noted");
-    assert!(
-        !crate::trial::with_kept_hot_calls(|| hot_callee_inlined(Some(1000), 961.0)),
-        "the trial keeps the call"
-    );
+    assert!(!crate::trial::with_kept_hot_calls(|| hot_callee_inlined(Some(1000), 961.0)), "the trial keeps the call");
     assert!(crate::trial::take_hot_yields().is_empty(), "the trial notes nothing");
     assert!(!hot_callee_inlined(Some(1000), 1.0));
     assert!(crate::trial::take_hot_yields().is_empty(), "a cold site is not a yield");

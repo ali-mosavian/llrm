@@ -493,15 +493,28 @@ pub fn scaling_factor_cost(
         Kind::Address => {
             // The price at both ends of the offsets.
             // Folded above, so the formula has a mode.
-            let mode = f.mode().expect("a folded formula has a mode");
+            let mode = f.mode_in(se).expect("a folded formula has a mode");
             let at = |offset: Immediate| {
-                tti.scaling_factor_cost_at(
-                    lu.access_ty.bytes,
-                    mode.global,
-                    f.base_offset.add_unsigned(offset).0,
-                    mode.has_base_reg,
-                    mode.scale,
-                )
+                let offset = f.base_offset.add_unsigned(offset).0;
+                let cost =
+                    tti.scaling_factor_cost_at(lu.access_ty.bytes, mode.global, offset, mode.has_base_reg, mode.scale);
+                // llvm-mos's `getScalingFactorCost` reads the widths too: a
+                // mode legal for them is free, not invalid.
+                if !cost.valid
+                    && tti.is_legal_addressing_mode_typed(
+                        lu.access_ty.addr_space,
+                        lu.access_ty.bytes,
+                        mode.global,
+                        offset,
+                        mode.has_base_reg,
+                        mode.scale,
+                        mode.bits.base,
+                        mode.bits.scaled,
+                    )
+                {
+                    return TtiCost::FREE;
+                }
+                cost
             };
             let (min, max) = (at(lu.min_offset), at(lu.max_offset));
             assert!(min.valid && max.valid, "Legal addressing mode has an illegal cost!");
@@ -595,7 +608,9 @@ impl Cost {
             insns: u32::MAX,
             num_regs: u32::MAX,
             add_rec_cost: u32::MAX,
+            wide_steps: u32::MAX,
             num_iv_muls: u32::MAX,
+            written_work: u32::MAX,
             num_base_adds: u32::MAX,
             imm_cost: u32::MAX,
             setup_cost: u32::MAX,
@@ -811,7 +826,8 @@ impl Cost {
             if f.has_global() {
                 // Symbolic values are rated conservatively.
                 self.c.imm_cost += 64;
-            } else if offset.is_non_zero() && !(lu.kind == Kind::ICmpZero && r.tti.lsr_exit_compare_immediate_is_free()) {
+            } else if offset.is_non_zero() && !(lu.kind == Kind::ICmpZero && r.tti.lsr_exit_compare_immediate_is_free())
+            {
                 let bits = 65 - (offset.0 ^ (offset.0 >> 63)).leading_zeros();
                 self.c.imm_cost += bits;
             }
@@ -960,7 +976,14 @@ impl Cost {
                 return;
             }
 
-            let mut loop_cost = 1;
+            // llvm-mos `RateRegister`: a step of an illegal width is several
+            // machine adds. Not translated: its `RateFormula` doubling of the
+            // base adds: a word-wide table pointer kept beside a counter, the
+            // loop one counter shorter without it (+42 B at -Os); the 6502
+            // prices base adds by width itself.
+            let reg_ty = r.se.type_of(reg);
+            let mut loop_cost =
+                if r.cx.layout.is_illegal_width(r.se.get_type_size_in_bits(r.cx, reg_ty)) { 2 } else { 1 };
             // A pointer that steps by a constant from an invariant start is a
             // post-indexed access's own increment: free where every fixup of
             // the use runs each trip.
@@ -986,10 +1009,10 @@ impl Cost {
                 loop_cost = 0;
             }
             self.c.add_rec_cost += loop_cost;
-            if loop_cost > 0
-                && !lu.all_fixups_unconditional
-                && lu.kind == Kind::Address
-            {
+            if loop_cost > 0 {
+                self.c.wide_steps += r.tti.lsr_wide_step_cost(ty);
+            }
+            if loop_cost > 0 && !lu.all_fixups_unconditional && lu.kind == Kind::Address {
                 self.c.add_rec_cost += r.tti.lsr_conditional_use_step_cost();
             }
             if loop_cost > 0
@@ -1022,6 +1045,8 @@ impl Cost {
             {
                 let bits = r.se.get_type_size_in_bits(r.cx, r.se.type_of(reg));
                 self.c.num_iv_muls += r.tti.lsr_written_step_multiplies(c.sext_value() as i64, bits);
+                self.c.written_work =
+                    self.c.written_work.saturating_add(r.tti.lsr_written_step_work(c.sext_value() as i64, bits));
             }
             // DEVIATE LU23: `gep p, n` where only `n` is a phi forms the
             // pointer addrec by an add each trip it is used, not a recurrence
@@ -1121,7 +1146,8 @@ impl Cost {
 
         // Favor registers that need no setup in the preheader.
         let prev_setup = self.c.setup_cost;
-        self.c.setup_cost += setup_cost(r.se, r.cx, r.tti, reg, SETUP_COST_DEPTH_LIMIT);
+        let (cx, tti) = (r.cx, r.tti);
+        self.c.setup_cost += r.se.memoized_setup_cost(reg, |se| setup_cost(se, cx, tti, reg, SETUP_COST_DEPTH_LIMIT));
         // Even with the depth limit, the cost stays valid.
         self.c.setup_cost = self.c.setup_cost.min(1 << 16);
         if r.bytes_counted
@@ -1334,6 +1360,7 @@ pub fn setup_cost(
     reg: Scev,
     depth: u32,
 ) -> u32 {
+    llrm_mir::counts::bump(llrm_mir::counts::Event::LsrSetupVisits);
     match se.scev_type(reg) {
         Type::Unknown => 1,
         Type::Constant => {

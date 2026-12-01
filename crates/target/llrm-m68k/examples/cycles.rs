@@ -15,7 +15,6 @@
 //! true total is at most it; `?` counts executed instructions the tables do not
 //! cover.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -25,6 +24,7 @@ use llrm_m68k::isa::Cpu as Model;
 use llrm_m68k::kernels::{data, library_data, library_table, program_with_data, source_in, table};
 use llrm_m68k::object::{assemble, executable, write_executable};
 use llrm_m68k::timing::{DataRegisters, cost_on, cost_on_counted, from_gnu};
+use llrm_support::hash::HashMap;
 
 // An explicit path: matrix.rs includes this file as a module, where `mod
 // tempdir;` would look beside it.
@@ -64,14 +64,36 @@ fn time_limit() -> std::time::Duration {
     std::time::Duration::from_secs(std::env::var("CYCLES_TIMEOUT").ok().and_then(|s| s.parse().ok()).unwrap_or(120))
 }
 
+/// `CYCLES_ARGS`: the arguments the traced program gets (`--exe` of a program
+/// that reads a file named on its command line), split at spaces. Every qemu
+/// run of one pricing gets them: the traces must run the same program.
+fn program_args() -> Vec<String> {
+    words(&std::env::var("CYCLES_ARGS").unwrap_or_default())
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.split_whitespace().map(str::to_owned).collect()
+}
+
+/// The qemu run of `exe` with the `-d` log `log` (`-dfilter` and the like
+/// included): one instruction per block, the program's own arguments last.
+fn qemu_run(
+    cpu: &str,
+    log: &[&str],
+    exe: &Path,
+    args: &[String],
+) -> Command {
+    let mut command = Command::new("qemu-m68k");
+    command.args(["-cpu", cpu, "-one-insn-per-tb"]).args(log).args(["-D", "/dev/stderr"]).arg(exe).args(args);
+    command
+}
+
 fn trace(
     exe: &Path,
     cap: usize,
     cpu: &str,
 ) -> Trace {
-    let mut command = Command::new("qemu-m68k");
-    command.args(["-cpu", cpu, "-one-insn-per-tb", "-d", "exec", "-D", "/dev/stderr"]).arg(exe);
-    read_trace(command, cap, time_limit())
+    read_trace(qemu_run(cpu, &["-d", "exec"], exe, &program_args()), cap, time_limit())
 }
 
 /// Run `command`, hand each stderr line to `on_line` until it returns false,
@@ -149,10 +171,7 @@ fn shift_counts(
         return Vec::new();
     }
     let ranges: Vec<String> = shifts.keys().map(|pc| format!("0x{pc:x}+2")).collect();
-    let mut command = Command::new("qemu-m68k");
-    command
-        .args(["-cpu", cpu, "-one-insn-per-tb", "-d", "exec,cpu", "-dfilter", &ranges.join(","), "-D", "/dev/stderr"])
-        .arg(exe);
+    let command = qemu_run(cpu, &["-d", "exec,cpu", "-dfilter", &ranges.join(",")], exe, &program_args());
     read_shift_counts(command, shifts, time_limit())
 }
 
@@ -179,37 +198,42 @@ fn read_shift_counts(
     counts
 }
 
-/// A 16-bit multiply by a register or memory source: `(destination data
-/// register, instruction bytes, signed)`.
-type Multiplies = HashMap<u32, (usize, usize, bool)>;
-
-/// `n` of each execution of a 16-bit multiply (`mulu.w`/`muls.w`), in execution
-/// order: `(pc, n)`, `None` where the state could not show it. The 68000 prices
-/// the multiply by its source (38 + 2n clocks), which may sit in memory, so a
-/// second run logs the cpu state at each multiply and at the instruction after
-/// it: the destination's low word before, the product after, give the source.
-fn multiply_counts(
-    exe: &Path,
-    cpu: &str,
-    multiplies: &Multiplies,
-) -> Vec<(u32, Option<u32>)> {
-    if multiplies.is_empty() {
-        return Vec::new();
-    }
-    let ranges: Vec<String> = multiplies
-        .iter()
-        .flat_map(|(pc, (_, len, _))| [format!("0x{pc:x}+2"), format!("0x{:x}+2", pc + *len as u32)])
-        .collect();
-    let mut command = Command::new("qemu-m68k");
-    command
-        .args(["-cpu", cpu, "-one-insn-per-tb", "-d", "exec,cpu", "-dfilter", &ranges.join(","), "-D", "/dev/stderr"])
-        .arg(exe);
-    read_multiply_counts(command, multiplies, time_limit())
+/// The term the 68000 prices an instruction by that only the cpu state shows.
+#[derive(Clone, Copy)]
+enum Term {
+    /// A 16-bit multiply: the ones of its source.
+    Product { source: Option<usize>, destination: usize, signed: bool },
+    /// `Scc Dn`: 1 when it set the byte.
+    Condition { destination: usize },
 }
 
-fn read_multiply_counts(
+/// `(instruction bytes, term)` by address.
+type Traced = HashMap<u32, (usize, Term)>;
+
+/// The term of each execution of a traced instruction, in execution order:
+/// `(pc, term)`, `None` where the state could not show it. A second run logs
+/// the cpu state at each such instruction and at the one after it. A multiply
+/// by a register reads its source's value before; by memory, the destination's
+/// low word before and the product after give the source.
+fn term_counts(
+    exe: &Path,
+    cpu: &str,
+    traced: &Traced,
+) -> Vec<(u32, Option<u32>)> {
+    if traced.is_empty() {
+        return Vec::new();
+    }
+    let ranges: Vec<String> = traced
+        .iter()
+        .flat_map(|(pc, (len, _))| [format!("0x{pc:x}+2"), format!("0x{:x}+2", pc + *len as u32)])
+        .collect();
+    let command = qemu_run(cpu, &["-d", "exec,cpu", "-dfilter", &ranges.join(",")], exe, &program_args());
+    read_term_counts(command, traced, time_limit())
+}
+
+fn read_term_counts(
     command: Command,
-    multiplies: &Multiplies,
+    traced: &Traced,
     limit: std::time::Duration,
 ) -> Vec<(u32, Option<u32>)> {
     let mut entries: Vec<(u32, [Option<u32>; 8])> = Vec::new();
@@ -226,14 +250,16 @@ fn read_multiply_counts(
     });
     let mut counts = Vec::new();
     for (index, (pc, state)) in entries.iter().enumerate() {
-        let Some(&(register, len, signed)) = multiplies.get(pc) else { continue };
-        let ones = entries
-            .get(index + 1)
-            .filter(|next| next.0 == pc + len as u32)
-            .and_then(
-                |next| {
-                    let before = state[register]? & 0xffff;
-                    let product = next.1[register]?;
+        let Some(&(len, term)) = traced.get(pc) else { continue };
+        let after = entries.get(index + 1).filter(|next| next.0 == pc + len as u32).map(|next| next.1);
+        let count = match term {
+            Term::Product { source: Some(source), signed, .. } => {
+                state[source].map(|value| llrm_m68k::timing::word_ones(signed, value & 0xffff))
+            }
+            Term::Product { source: None, destination, signed } => {
+                (|| {
+                    let before = state[destination]? & 0xffff;
+                    let product = after?[destination]?;
                     if before == 0 {
                         return None; // the product is 0 whatever the source was
                     }
@@ -243,9 +269,13 @@ fn read_multiply_counts(
                         product / before
                     };
                     Some(llrm_m68k::timing::word_ones(signed, source))
-                },
-            );
-        counts.push((*pc, ones));
+                })()
+            }
+            Term::Condition { destination } => {
+                after.and_then(|state| state[destination]).map(|value| u32::from(value & 0xff == 0xff))
+            }
+        };
+        counts.push((*pc, count));
     }
     counts
 }
@@ -322,8 +352,8 @@ pub(crate) struct Total {
     /// A partial term that is not a published maximum (a shift count at its
     /// lower bound...): the total is no upper bound.
     pub(crate) open_above: bool,
-    /// The instructions that made `open_above` (an unnamed lower bound is an instrument gap), by text, with the times
-    /// each ran.
+    /// The instructions that made `open_above` (an unnamed lower bound is an
+    /// instrument gap), by text, with the times each ran.
     pub(crate) open_terms: std::collections::BTreeMap<String, u64>,
     /// Executed instructions with no disassembly: unpriced on every model.
     pub(crate) unknown: usize,
@@ -357,7 +387,7 @@ impl Total {
         bytes: u32,
         taken: bool,
         places: Option<u32>,
-        seen: &mut std::collections::HashSet<String>,
+        seen: &mut llrm_support::hash::HashSet<String>,
     ) {
         for (slot, cpu) in models.iter().copied().enumerate() {
             match cost_on_counted(cpu, text, bytes, taken, places) {
@@ -392,7 +422,7 @@ impl Total {
         bytes: u32,
         taken: bool,
         counted: Option<u32>,
-        seen: &mut std::collections::HashSet<String>,
+        seen: &mut llrm_support::hash::HashSet<String>,
     ) {
         self.charge(models, text, bytes, taken, counted.or_else(|| registers.places_of(text)), seen);
         registers.execute(text);
@@ -416,8 +446,9 @@ impl Total {
         format!("{before}{}{after}{unknown}", self.clocks[slot])
     }
 
-    /// The instructions behind a `*`, most often run first: `muls.l %d1, %d0 x4; bfextu (%a0){0:8}, %d1 x2`. Empty for a
-    /// total with no open lower bound.
+    /// The instructions behind a `*`, most often run first: `muls.l %d1, %d0
+    /// x4; bfextu (%a0){0:8}, %d1 x2`. Empty for a total with no open lower
+    /// bound.
     pub(crate) fn open_terms_line(&self) -> String {
         let mut terms: Vec<(&String, &u64)> = self.open_terms.iter().collect();
         terms.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
@@ -460,7 +491,22 @@ mod tests {
     use llrm_m68k::isa::Cpu as Model;
     use llrm_m68k::timing::DataRegisters;
 
-    use super::{Total, parse_listing, qemu_cpu_of, read_shift_counts, read_trace};
+    use super::{Total, parse_listing, qemu_cpu_of, qemu_run, read_shift_counts, read_trace, words};
+
+    /// `CYCLES_ARGS` reached none of the three qemu runs: a program that reads
+    /// the file named on its command line (QB's `basic prog.bas`) ran with no
+    /// argument and was priced as its usage message.
+    #[test]
+    fn every_traced_run_ends_with_the_program_and_its_arguments() {
+        let args = words(" prog.bas  -x ");
+        assert_eq!(args, ["prog.bas", "-x"]);
+        for log in [&["-d", "exec"][..], &["-d", "exec,cpu", "-dfilter", "0x10+2"]] {
+            let command = super::qemu_run("m68020", log, Path::new("/x/basic"), &args);
+            let got: Vec<_> = command.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+            assert_eq!(got[got.len() - 3..], ["/x/basic", "prog.bas", "-x"], "{got:?}");
+            assert!(got.contains(&"-one-insn-per-tb".to_owned()));
+        }
+    }
 
     /// A small program's hot loop is inlined into `main`; the default priced
     /// everything but `main`, so a 100-iteration loop read as 0 clocks and an
@@ -492,7 +538,7 @@ mod tests {
     fn an_instruction_one_model_lacks_marks_only_that_models_column() {
         let models = [Model::M68000, Model::M68020];
         let mut total = Total::new(&models);
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = llrm_support::hash::HashSet::default();
         for _ in 0..16 {
             total.charge(&models, "extb.l %d2", 2, false, None, &mut seen);
         }
@@ -510,7 +556,7 @@ mod tests {
         let run = |trace: &[&str]| {
             let mut total = Total::new(&models);
             let mut registers = DataRegisters::new();
-            let mut seen = std::collections::HashSet::new();
+            let mut seen = llrm_support::hash::HashSet::default();
             for text in trace {
                 total.charge_executed(&models, &mut registers, text, 4, false, None, &mut seen);
             }
@@ -523,14 +569,15 @@ mod tests {
         );
     }
 
-    /// A `*` named no instruction, so a `>=` cell could not be told from a cut run (register_upper_half 68020 -Os: ours
-    /// `>=4524`, gcc `>=4137`, undecidable). The open terms are listed by text with their counts.
+    /// A `*` named no instruction, so a `>=` cell could not be told from a cut
+    /// run (register_upper_half 68020 -Os: ours `>=4524`, gcc `>=4137`,
+    /// undecidable). The open terms are listed by text with their counts.
     #[test]
     fn an_open_lower_bound_names_its_instructions() {
         let models = [Model::M68020];
         let mut total = Total::new(&models);
         let mut registers = DataRegisters::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = llrm_support::hash::HashSet::default();
         for text in ["muls.l %d1, %d0", "bfextu (%a0){0:8}, %d1", "bfextu (%a0){0:8}, %d1"] {
             total.charge_executed(&models, &mut registers, text, 4, false, None, &mut seen);
         }
@@ -550,7 +597,7 @@ mod tests {
         let run = |trace: &[&str]| {
             let mut total = Total::new(&models);
             let mut registers = DataRegisters::new();
-            let mut seen = std::collections::HashSet::new();
+            let mut seen = llrm_support::hash::HashSet::default();
             for text in trace {
                 total.charge_executed(&models, &mut registers, text, 2, false, None, &mut seen);
             }
@@ -576,7 +623,7 @@ mod tests {
         let run = |trace: &[&str], counted: Option<u32>| {
             let mut total = Total::new(&models);
             let mut registers = DataRegisters::new();
-            let mut seen = std::collections::HashSet::new();
+            let mut seen = llrm_support::hash::HashSet::default();
             for text in trace {
                 total.charge_executed(&models, &mut registers, text, 2, false, counted, &mut seen);
             }
@@ -590,6 +637,18 @@ mod tests {
         assert!(run(&["move.l (76,%sp), %d5", "asr.l %d5, %d0"], None).partial, "without the state it is a bound");
     }
 
+    /// A traced run is read from a pipe and stopped at `cap`: a runaway trace
+    /// (redim_preserve_pds71 wrote 37 GB to a log file in /tmp, a RAM
+    /// filesystem, and froze four sessions) cannot grow past it.
+    #[test]
+    fn a_runaway_trace_is_stopped_at_the_cap_and_never_written_to_a_file() {
+        let mut runaway = std::process::Command::new("sh");
+        runaway.args(["-c", "while :; do echo 'Trace 0: 0x7f00 [00000000/00001000/00000000/0]' >&2; done"]);
+        let trace = read_trace(runaway, 1000, std::time::Duration::from_secs(60));
+        assert!(!trace.complete, "a run stopped at the cap is a prefix");
+        assert_eq!(trace.pcs.len(), 1001, "stopped one line past the cap");
+    }
+
     /// The second run logs the cpu state at the shifts only; each record is a
     /// `Trace` line, then `D<n> = value` among the other registers.
     #[test]
@@ -599,7 +658,7 @@ mod tests {
             echo 'Trace 0: 0x7f00 [00000000/00001000/00000000/0]' >&2; echo 'D5 = 0000001a   A5 = 0' >&2";
         let mut command = std::process::Command::new("sh");
         command.args(["-c", log]);
-        let shifts = std::collections::HashMap::from([(0x1000, 5)]);
+        let shifts = llrm_support::hash::HashMap::from_iter([(0x1000, 5)]);
         let counts = read_shift_counts(command, &shifts, std::time::Duration::from_secs(30));
         assert_eq!(counts, [(0x1000, 0x5f % 64), (0x1000, 0x1a)]);
     }
@@ -616,11 +675,48 @@ mod tests {
             echo 'Trace 0: 0x7f00 [00000000/00001002/00000000/0]' >&2; echo 'D3 = 00000000   A3 = 0' >&2";
         let mut command = std::process::Command::new("sh");
         command.args(["-c", log]);
-        let multiplies = std::collections::HashMap::from([(0x1000, (3, 2, true))]);
-        let counts = super::read_multiply_counts(command, &multiplies, std::time::Duration::from_secs(30));
+        let traced = llrm_support::hash::HashMap::from_iter([(
+            0x1000,
+            (2, super::Term::Product { source: None, destination: 3, signed: true }),
+        )]);
+        let counts = super::read_term_counts(command, &traced, std::time::Duration::from_secs(30));
         // -5 = 0xfffb, a 0 appended: 01/10 transitions at the bottom and at
         // both ends of the 0 bit: 3
         assert_eq!(counts, [(0x1000, Some(3)), (0x1000, None)], "a zero destination fixes no source");
+    }
+
+    /// `mulu.w %d2, %d3` with `%d3` zero was priced at the 70-clock maximum,
+    /// the source taken from product / destination: nbody_single read 66.1
+    /// clocks a multiply where it runs 41.6.
+    #[test]
+    fn a_multiply_by_a_register_takes_its_ones_from_that_register() {
+        let log = "echo 'Trace 0: 0x7f00 [00000000/00001000/00000000/0]' >&2; echo 'D2 = 00000007   A2 = 0' >&2; \
+            echo 'D3 = 00000000   A3 = 0' >&2";
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", log]);
+        let term = llrm_m68k::timing::DataRegisters::multiply_operands("mulu.w %d2, %d3").unwrap();
+        assert_eq!(term, (Some(2), 3, false));
+        let traced = llrm_support::hash::HashMap::from_iter([(
+            0x1000,
+            (2, super::Term::Product { source: term.0, destination: term.1, signed: term.2 }),
+        )]);
+        let counts = super::read_term_counts(command, &traced, std::time::Duration::from_secs(30));
+        assert_eq!(counts, [(0x1000, Some(3))]);
+    }
+
+    /// 41 of 140 68000 program totals were lower bounds for an `Scc`, priced
+    /// as if it always cleared the byte: the state after shows which.
+    #[test]
+    fn the_state_after_a_set_on_condition_shows_whether_it_set() {
+        let log = "for v in 000000ff 00000000; do echo 'Trace 0: 0x7f00 [00000000/00001000/00000000/0]' >&2; \
+            echo 'D1 = 12345678   A1 = 0' >&2; echo 'Trace 0: 0x7f00 [00000000/00001002/00000000/0]' >&2; \
+            echo \"D1 = $v   A1 = 0\" >&2; done";
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", log]);
+        let destination = llrm_m68k::timing::DataRegisters::set_destination("sne %d1").unwrap();
+        let traced = llrm_support::hash::HashMap::from_iter([(0x1000, (2, super::Term::Condition { destination }))]);
+        let counts = super::read_term_counts(command, &traced, std::time::Duration::from_secs(30));
+        assert_eq!(counts, [(0x1000, Some(1)), (0x1000, Some(0))]);
     }
 
     /// jpeg_single's trace (516 M instructions, 200 s) was killed at the 120 s
@@ -675,23 +771,26 @@ pub(crate) fn price(
     let shifts: HashMap<u32, usize> = if models.iter().any(|m| matches!(m, Model::M68000 | Model::M68010)) {
         at.iter().filter_map(|(pc, (_, text))| Some((*pc, DataRegisters::count_register(text)?))).collect()
     } else {
-        HashMap::new()
+        HashMap::default()
     };
     let mut counted = shift_counts(exe, &cpu, &shifts).into_iter();
-    let multiplies: Multiplies = if models.iter().any(|m| matches!(m, Model::M68000 | Model::M68010)) {
+    let traced: Traced = if models.iter().any(|m| matches!(m, Model::M68000 | Model::M68010)) {
         at.iter()
             .filter_map(|(pc, (len, text))| {
-                let (register, signed) = DataRegisters::multiply_destination(text)?;
-                Some((*pc, (register, *len, signed)))
+                let term = match DataRegisters::multiply_operands(text) {
+                    Some((source, destination, signed)) => Term::Product { source, destination, signed },
+                    None => Term::Condition { destination: DataRegisters::set_destination(text)? },
+                };
+                Some((*pc, (*len, term)))
             })
             .collect()
     } else {
-        HashMap::new()
+        HashMap::default()
     };
-    let mut multiplied = multiply_counts(exe, &cpu, &multiplies).into_iter();
+    let mut shown = term_counts(exe, &cpu, &traced).into_iter();
     let mut total = Total::new(models);
     total.truncated = !complete;
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = llrm_support::hash::HashSet::default();
     // CYCLES_LISTING=1: each distinct executed instruction, its count and
     // clocks
     let mut counts: std::collections::BTreeMap<u32, usize> = std::collections::BTreeMap::new();
@@ -709,11 +808,11 @@ pub(crate) fn price(
                 }
                 None => None,
             }
-        } else if multiplies.contains_key(pc) {
-            match multiplied.next() {
-                Some((at, ones)) if at == *pc => ones,
+        } else if traced.contains_key(pc) {
+            match shown.next() {
+                Some((at, term)) if at == *pc => term,
                 Some(_) => {
-                    multiplied = Vec::new().into_iter();
+                    shown = Vec::new().into_iter();
                     None
                 }
                 None => None,

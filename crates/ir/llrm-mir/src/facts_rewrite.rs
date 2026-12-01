@@ -327,6 +327,11 @@ mod tests {
             // (`stripAndAccumulateInBoundsConstantOffsets`,
             // `visitGetElementPtr`).
             "inlinecost.rs",
+            // CodeGenPrepare.cpp's `splitLargeGEPOffsets` rebases a GEP on
+            // another; `cgpunmerge.rs` gives the rebased GEP only the flags
+            // `GEPNoWrapFlags::intersectForOffsetAdd` keeps of the two
+            // (`nuw` dropped on a negative offset), never one it lacked.
+            "cgpunmerge.rs",
             // ScalarEvolution.cpp reads them in `createSCEV`
             // and `MatchBinaryOp`
             // (`getNoWrapFlagsFromUB`, `getNoWrapFlagsForGEP`); a pass that
@@ -662,22 +667,25 @@ mod tests {
             // instructions its non-refining simplification went through
             // (`DropFlags`). It grants no flag.
             "combine_select_equivalence.rs",
-            // `strcat`, `strncat` and `strncpy` expand to `inbounds` GEPs of the destination
-            // (`emitStrLenMemCpy`'s `CreateInBoundsGEP`); they read no flag off an existing
-            // instruction.
+            // `strcat`, `strncat` and `strncpy` expand to `inbounds` GEPs of
+            // the destination (`emitStrLenMemCpy`'s `CreateInBoundsGEP`); they
+            // read no flag off an existing instruction.
             "copy.rs",
-            // `lsr_prepare` reads the `nsw`/`nuw` of an integer increment to know that the float
-            // counter it makes beside the conversion counts the same trips (beyond the pin); the
-            // increment is read, never rewritten.
+            // `lsr_prepare` reads the `nsw`/`nuw` of an integer increment to
+            // know that the float counter it makes beside the conversion counts
+            // the same trips (beyond the pin); the increment is read, never
+            // rewritten.
             "lsr_prepare.rs",
-            // `gepbyteindex` requires `inbounds` on the GEP it narrows (the object extent bounds the
-            // index) and gives the `mul nuw` and `gep inbounds` it builds those flags itself; it
-            // rewrites no flag of an existing instruction.
-            "gepbyteindex.rs",
-            // `zeromerge` makes one `inbounds` GEP per member of the new
-            // `alloca` it builds (llrm only); it reads no flag off an
+            // `gepbyteindex` requires `inbounds` on the GEP it narrows (the
+            // object extent bounds the index) and gives the `mul nuw` and `gep
+            // inbounds` it builds those flags itself; it rewrites no flag of an
             // existing instruction.
-            "zeromerge.rs",
+            "gepbyteindex.rs",
+            // `narrowiv` gives the narrow increment `nuw` (zext) or `nsw`
+            // (sext) when the counter's range and the step fit the narrow
+            // width, so it cannot wrap there. It reads no flag off an existing
+            // instruction.
+            "narrowiv.rs",
         ];
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let reads =

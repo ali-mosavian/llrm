@@ -60,9 +60,7 @@ fn a_hot_remainder_loop_calls_the_speed_routine_at_o2() {
     assert!(text.contains("__modhi3\n") && !text.contains("__modhi3c"), "the speed remainder at -O2:\n{text}");
 }
 
-/// -Os takes the speed 16-bit division where the share of the module's clocks
-/// it saves is at least twice the share of its bytes it adds (`[share.size]
-/// division16`): a hot remainder loop among 360 B of other code.
+/// A hot remainder loop among `code_stores` stores of other code.
 fn hot_rem_loop_with_code(code_stores: usize) -> String {
     let mut ir = String::new();
     for i in 0..code_stores {
@@ -94,32 +92,29 @@ done:
     format!("target datalayout = \"{}\"\n{ir}", datalayout())
 }
 
-/// div_constants_short -Os ran 76.3M clocks against llvm-mos's 65.6M with the
-/// compact remainder in 1000-trip loops: a module whose loop dominates its
-/// clocks takes the speed routine for its 131 B.
+/// The loop alone in its module: the compact routine links fewer bytes, and
+/// bytes decide at -Os.
 #[test]
-fn a_hot_remainder_loop_among_other_code_calls_the_speed_routine_at_os() {
-    let text = assembly(&hot_rem_loop_with_code(60), &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
-    assert!(text.contains("__umodhi3\n") && !text.contains("__umodhi3c"), "the speed remainder at -Os:\n{text}");
-}
-
-/// The same loop alone in its module: the speed routine's 131 B are most of
-/// the module's bytes, so its share is not twice the clocks it saves. The
-/// compact routine stays (bytes first at -Os).
-#[test]
-fn a_remainder_loop_that_is_the_whole_module_keeps_the_compact_routine_at_os() {
+fn an_unsigned_remainder_loop_that_is_the_whole_module_keeps_the_compact_routine_at_os() {
     let text = assembly(&hot_rem_loop_with_code(0), &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
     assert!(text.contains("__umodhi3c\n"), "the compact remainder at -Os:\n{text}");
 }
 
-/// idiv_loop_os at -Os: the Euclid loop saves 1.5 times its byte share by the
-/// estimate (-57% clocks measured): under the rule, so compact. Row
-/// 6502-DIV-16-CALLEE-SAVES.
+/// k_itoa -Os (a digit loop: `u % radix`, `u /= radix` stored a byte at a time)
+/// was 200 B on the compact routines; the unsigned speed routine made it 325 B,
+/// over sdcc's 288 though its 169 B image is under the pin's 174 B: the
+/// unsigned kind keeps the share rule and the compact routines.
 #[test]
-fn the_euclid_loop_stays_compact_at_os_under_the_rule() {
-    let ir = format!("target datalayout = \"{}\"\n{GCD_SUM}", datalayout());
+fn an_unsigned_digit_loop_keeps_the_compact_routines_at_os() {
+    let ir = format!(
+        "target datalayout = \"{}\"\ndefine void @itoa(i16 %n, ptr %buf, i16 %radix) {{\nentry:\n  br label %l\nl:\n  %v = phi i16 [ %n, %entry ], [ %q, %l ]\n  %p = phi ptr [ %buf, %entry ], [ %pn, %l ]\n  %q = udiv i16 %v, %radix\n  %r = urem i16 %v, %radix\n  %c = trunc i16 %r to i8\n  %d = add i8 %c, 48\n  store i8 %d, ptr %p\n  %pn = getelementptr i8, ptr %p, i16 1\n  %go = icmp ne i16 %q, 0\n  br i1 %go, label %l, label %done\ndone:\n  ret void\n}}\n",
+        datalayout()
+    );
     let text = assembly(&ir, &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
-    assert!(text.contains("__modhi3c\n"), "the compact remainder at -Os:\n{text}");
+    assert!(
+        text.contains("hi3c\n") && !text.contains("__udivhi3\n") && !text.contains("__umodhi3\n"),
+        "the digit loop at -Os:\n{text}"
+    );
 }
 
 /// A division that runs once repays no byte: -Os keeps the compact routine.

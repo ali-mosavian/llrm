@@ -322,6 +322,7 @@ pub fn compiled(
                 options.isel,
                 &*options.arch,
                 &options.libcalls,
+                options.object_format == "elf",
             )
         })?;
         // What a frontend asks the linker for though nothing names it.
@@ -342,6 +343,7 @@ pub fn compiled(
                 options.machine.far_bss,
                 options.machine.bss_begin,
                 options.arch.layout().segment_bytes(),
+                options.cpu()?.size,
             )
         })?;
         let suffix = if program.modules.len() > 1 { format!("-{}", hir.name) } else { String::new() };
@@ -433,6 +435,7 @@ pub fn assembled_module(
             options.isel,
             &*options.arch,
             &options.libcalls,
+            options.object_format == "elf",
         )
     })?;
     let mut assembled = assembled;
@@ -597,9 +600,13 @@ pub fn optimized(
     // The widest atomic access: a 64-bit one needs `cmpxchg8b` below 64 bits.
     let native = if llrm_target::Target::layout(&*options.arch).mode == 64 { 64 } else { 32 };
     let tso = options.arch.name().starts_with("x86");
-    // `lock xadd`, `lock cmpxchg` and `lock add` come with a 486: not in 16-bit code.
+    // `lock xadd`, `lock cmpxchg` and `lock add` come with a 486: not in 16-bit
+    // code.
     let rmw = tso && llrm_target::Target::layout(&*options.arch).mode >= 32;
-    program.modules.iter_mut().try_for_each(|module| llrm_mir::atomic::lowered(module, native, tso, tso, rmw))?;
+    program
+        .modules
+        .iter_mut()
+        .try_for_each(|module| llrm_mir::atomic::lowered(module, native, tso, tso, rmw, false, false))?;
     timed("mir markers", || program.modules.iter_mut().for_each(llrm_transforms::dead::markers_dropped));
     timed("mir ehprepare", || {
         program
@@ -621,24 +628,12 @@ pub fn optimized(
         program.modules.iter_mut().try_for_each(|module| crate::backend::libmcalls::expanded(module, &options.libcalls))
     })?;
     if let Some((_, convention, symbol)) = options.libcalls.iter().find(|(name, ..)| name == "memcpy") {
-        let inline_variable = !options.cpu()?.bytes_strict()
-            && options.cpu()?.target().tti().is_some_and(|tti| tti.inlines_variable_memcpy());
         let rep_movsb = options.cpu()?.min_size
             || (options.cpu()?.size && options.cpu()?.target().tti().is_some_and(|tti| tti.rep_movs_at_size()));
         let rep_movs_speed_max = options.cpu()?.target().tti().map_or(0, |tti| tti.rep_movs_at_speed_max());
-        let inline_variable_unlooped = options.cpu()?.size
-            && options.cpu()?.target().tti().is_some_and(|tti| tti.inlines_variable_memcpy_at_size());
         timed("mir memcpy calls", || {
             program.modules.iter_mut().try_for_each(|module| {
-                crate::backend::memcpycall::expanded(
-                    module,
-                    *convention,
-                    symbol,
-                    inline_variable,
-                    rep_movsb,
-                    rep_movs_speed_max,
-                    inline_variable_unlooped,
-                )
+                crate::backend::memcpycall::expanded(module, *convention, symbol, rep_movsb, rep_movs_speed_max)
             })
         })?;
     }
@@ -871,7 +866,14 @@ pub fn statement_table(
         reserve: 0,
         callees: crate::support::hash::IndexMap::from_iter([(
             1,
-            masm::Callee { name: "$statement-table".into(), far: false, pops: 0, code, tail: false },
+            masm::Callee {
+                name: "$statement-table".into(),
+                far: false,
+                pops: 0,
+                code: Some(code),
+                frame_free: false,
+                tail: false,
+            },
         )]),
         interrupt: None,
         size: false,

@@ -1,0 +1,187 @@
+"""The clock bars were built with their own flag list, at m32 against gcc's i686 and clang's pentium4 (cmov, SSE2) while ours is an i486,
+and a module llrm-cc refused was compiled by gcc, so 'ours' read as gcc's code. Every column carries external_flags' set; a refusal fails."""
+
+import os
+import shutil
+import subprocess
+
+HERE = os.path.dirname(__file__)
+QBCC = os.path.join(HERE, "qbcc")
+REAL_GCC = shutil.which("gcc")
+
+
+def rig(tmp_path, refuse=False):
+    dist, pin, bindir, log = tmp_path / "dist", tmp_path / "pin", tmp_path / "bin", tmp_path / "log"
+    for one in (dist, pin, bindir):
+        one.mkdir()
+    spy = f'#!/bin/sh\ncase " $* " in *" -c "*) echo "$0 $*" >> {log};; esac\nexit 0\n'
+    (bindir / "gcc-15").write_text(f'#!/bin/sh\ncase " $* " in *" -c "*) echo "$0 $*" >> {log};; esac\ncase "$1" in -dumpversion) exec {REAL_GCC} "$@";; esac\nexit 0\n')
+    (pin / "clang").write_text(spy)
+    (dist / "llrm-cc").write_text(spy.replace("exit 0", "echo refused >&2; exit 1") if refuse else spy)
+    for one in (bindir / "gcc-15", pin / "clang", dist / "llrm-cc"):
+        one.chmod(0o755)
+    env = dict(os.environ, QBDIST=str(dist), PIN_BIN=str(pin), PATH=f"{bindir}:" + os.environ["PATH"])
+    return env, log
+
+
+def compile_line(env, arch, variant):
+    env = dict(env, QBA=arch, QBV=variant, QBL="Os")
+    return subprocess.run([QBCC, "-std=c23", "-O2", "-g", "-Wall", "-c", "x.c", "-o", "x.o"], env=env, capture_output=True, text=True)
+
+
+def test_every_column_carries_the_shared_flags(tmp_path):
+    env, log = rig(tmp_path)
+    want = {
+        "m64": ["-fomit-frame-pointer", "-fno-stack-protector", "-fcf-protection=none", "-fno-stack-clash-protection", "-fPIE"],
+        "m32": ["-fomit-frame-pointer", "-fno-stack-protector", "-fcf-protection=none", "-fno-pic", "-fno-pie", "-march=i486"],
+    }
+    for arch, flags in want.items():
+        log.write_text("")
+        for variant in ("gcc", "clang", "ours"):
+            assert compile_line(env, arch, variant).returncode == 0
+        lines = log.read_text().splitlines()
+        assert len(lines) == 3, lines
+        for line in lines:
+            for flag in flags:
+                assert flag in line.split(), f"{arch}: {flag} missing in {line}"
+
+
+def test_a_refused_module_fails_and_is_not_compiled_by_gcc(tmp_path):
+    env, log = rig(tmp_path, refuse=True)
+    run = compile_line(env, "m64", "ours")
+    assert run.returncode != 0 and "refused" in run.stderr, run.stderr
+    assert "bin/gcc-15" not in log.read_text(), "gcc compiled the refused module"
+
+
+def test_gcc_at_m32_takes_fast_excess_precision(tmp_path):
+    """pfpu.c's constexpr doubles do not compile for gcc -m32 under x87 excess precision (the gcc column built nothing)."""
+    env, log = rig(tmp_path)
+    assert compile_line(env, "m32", "gcc").returncode == 0
+    assert "-fexcess-precision=fast" in log.read_text().split()
+
+
+def test_the_gcc_bar_is_gcc_15_not_the_distro_gcc(tmp_path):
+    """`gcc` is the distro's 13.4 here: it left hot helpers out of line and read 2.6x the cycles of ours at m32 Os (arrays.bas)."""
+    env, log = rig(tmp_path)
+    (tmp_path / "bin/gcc").write_text(f'#!/bin/sh\necho "$0 distro" >> {log}\n')
+    (tmp_path / "bin/gcc").chmod(0o755)
+    assert compile_line(env, "m64", "gcc").returncode == 0
+    assert "bin/gcc-15" in log.read_text() and "distro" not in log.read_text()
+
+
+def test_the_level_under_test_replaces_the_perf_builds_own(tmp_path):
+    """build/hostperf appends -O2 and -g to every compile: a column built at -O2 whatever level was asked."""
+    env, log = rig(tmp_path)
+    for variant in ("gcc", "clang", "ours"):
+        assert compile_line(env, "m64", variant).returncode == 0
+    for line in log.read_text().splitlines():
+        words = line.split()
+        assert "-Os" in words and "-O2" not in words and "-g" not in words, line
+
+
+def test_arm64_columns_use_the_arm64_compilers_flags_and_link_static(tmp_path):
+    """arm64 columns: aarch64 gcc, clang with its own headers and the cross glibc last, no x86 words, PAC/BTI off; the link is static (qemu-user needs no guest sysroot)."""
+    env, log = rig(tmp_path)
+    shutil.copy(tmp_path / "bin" / "gcc-15", tmp_path / "bin" / "aarch64-linux-gnu-gcc-15")
+    env["LLRM_ARM64_SYSROOT"] = "/sys/root"
+    for variant in ("gcc", "clang", "ours"):
+        assert compile_line(env, "arm64", variant).returncode == 0
+    gcc, clang, ours = (log.read_text().splitlines()[i].split() for i in (0, 1, 2))
+    assert "aarch64-linux-gnu-gcc-15" in gcc[0] and "gcc-15" in gcc[0]
+    for words in (gcc, clang, ours):
+        assert "-mbranch-protection=none" in words and "-fPIE" in words, words
+        assert not {"-m64", "-m32", "-fcf-protection=none", "-march=i486"} & set(words), words
+    assert "--target=aarch64-linux-gnu" in clang and "-nostdinc" in clang and clang[clang.index("-idirafter") + 1] == "/sys/root/usr/aarch64-linux-gnu/include"
+    every = tmp_path / "every"
+    (tmp_path / "bin" / "aarch64-linux-gnu-gcc-15").write_text(f'#!/bin/sh\necho "$0 $*" >> {every}\nexit 0\n')
+    link = subprocess.run([QBCC, "a.o", "-lm", "-o", "basic"], env=dict(env, QBA="arm64", QBV="gcc", QBL="Os"), capture_output=True, text=True)
+    assert link.returncode == 0 and "-static" in every.read_text().split(), link.stderr
+
+
+def test_the_guest_instruction_count_is_one_per_translation_block(tmp_path):
+    """count() reads qemu's one-instruction-per-block `Trace 0:` lines, skipping the program's own output: a stub qemu prints 3 of them and noise."""
+    (tmp_path / "qemu-aarch64").write_text('#!/bin/sh\nprintf "Trace 0: a\\nhello\\nTrace 0: b\\nTrace 0: c\\n"\n')
+    (tmp_path / "qemu-aarch64").chmod(0o755)
+    env = dict(os.environ, PATH=f"{tmp_path}:" + os.environ["PATH"])
+    out = subprocess.run(["python3", os.path.join(HERE, "qbclock.py"), "count", "exe", "prog.bas"], env=env, capture_output=True, text=True)
+    assert out.stdout.strip() == "3", out
+
+
+def test_the_table_runner_sets_the_linked_columns_itself(tmp_path):
+    """qbbars.py read the linked columns from the environment and nothing set them: every table had them empty. `qbclock.py table` names the images `build` made and the link target."""
+    import qbclock
+
+    env = qbclock.table_env("m32", str(tmp_path), "/o/m32-Os", {})
+    assert env["QB_LINKED_IMAGES"] == "ours=/o/m32-Os-ours/build/hostperf/basic,gcc=/o/m32-Os-gcc/build/hostperf/basic,clang=/o/m32-Os-clang/build/hostperf/basic"
+    assert env["QB_LINK_TARGET"] == "build/hostperf/basic" and env["QB_TREE"] == str(tmp_path)
+    assert "clang" not in qbclock.table_env("m68k-68020", str(tmp_path), "/o/p", {})["QB_LINKED_IMAGES"]
+
+
+def test_a_read_only_tree_is_copied_writable(tmp_path):
+    """The real-input run of `table` on the handoff QB tree: copytree kept 0555 and `make.log` was refused (PermissionError), so no image was built and every linked size read 0."""
+    import qbclock
+
+    src, out = tmp_path / "src", tmp_path / "out"
+    (src / "sub").mkdir(parents=True)
+    (src / "sub/a.c").write_text("int a;")
+    (src / "sub/a.c").chmod(0o444)
+    for folder in (src / "sub", src):
+        folder.chmod(0o555)
+    try:
+        qbclock.copy_tree(str(src), str(out))
+        (out / "make.log").write_text("ok")
+        (out / "sub/b.o").write_text("ok")
+        (out / "sub/a.c").write_text("edited")
+    finally:
+        for folder in (src, src / "sub"):
+            folder.chmod(0o755)
+
+
+def test_a_read_only_leftover_copy_is_replaced_by_the_next_run(tmp_path):
+    """The rerun after the PermissionError: the first run's copy was 0555, `rmtree(ignore_errors)` left it, and the new copy landed on top of the old one."""
+    import qbclock
+
+    src, out = tmp_path / "src", tmp_path / "out"
+    src.mkdir()
+    (src / "a.c").write_text("new")
+    (out / "old").mkdir(parents=True)
+    (out / "old/stale.o").write_text("stale")
+    for folder in (out / "old", out):
+        folder.chmod(0o555)
+    qbclock.copy_tree(str(src), str(out))
+    assert sorted(p.name for p in out.iterdir()) == ["a.c"] and (out / "a.c").read_text() == "new"
+
+
+def test_the_m64_os_table_asks_for_the_trial_cost_line_and_no_other_table_does(tmp_path):
+    """COMBINER-OS-TRIAL's bar was enforced by no tier: only the m64 -Os table carries it (comp.c and the aggregate, +1.0%)."""
+    import qbclock
+
+    assert qbclock.table_env("m64", str(tmp_path), "/o/p", {}, "Os")["QB_TRIAL_COST"] == "1"
+    assert "QB_TRIAL_COST" not in qbclock.table_env("m64", str(tmp_path), "/o/p", {}, "O2")
+    assert "QB_TRIAL_COST" not in qbclock.table_env("m32", str(tmp_path), "/o/p", {}, "Os")
+
+
+def test_two_modes_of_one_program_print_bimodal_not_a_ratio_of_the_mean():
+    """strings.bas at Os ran 86-92M cycles in one layout and 121.5M in the other (a 2x spread by run layout): two worst cells read mode luck as a loss. Ten runs of each mode print bimodal."""
+    import qbclock
+
+    modes = [86e6] * 10 + [122e6] * 10
+    cell = qbclock.cycle_cell(modes)
+    assert cell["bimodal"] and cell["median"] == 104e6 and "bimodal" in qbclock.cell_text(cell)
+    assert not qbclock.cycle_cell([100e6 + n * 1e5 for n in range(20)])["bimodal"]
+
+
+def test_a_program_with_fewer_than_twenty_runs_prints_no_per_program_ratio():
+    import qbclock
+
+    text = qbclock.ratio_text("strings.bas", [90e6] * 3, [80e6] * 3)
+    assert "no per-program ratio" in text and "3 runs" in text and "1." not in text
+    assert "1.125" in qbclock.ratio_text("strings.bas", [90e6] * 20, [80e6] * 20)
+
+
+def test_the_geomean_uses_the_medians_and_skips_programs_with_too_few_runs():
+    import qbclock
+
+    rows = {"a.bas": ([100.0] * 10 + [300.0] * 10, [100.0] * 20), "b.bas": ([400.0] * 3, [100.0] * 3), "c.bas": ([100.0] * 20, [100.0] * 20)}
+    value, used = qbclock.geomean_of_medians(rows)
+    assert used == 2 and abs(value - (2.0 * 1.0) ** 0.5) < 1e-9

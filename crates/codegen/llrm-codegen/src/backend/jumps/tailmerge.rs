@@ -96,7 +96,8 @@ fn identical(
             _ => return false,
         }
     }
-    a.what == b.what
+    a.what.is_some() == b.what.is_some()
+        && a.what.as_ref().zip(b.what.as_ref()).is_none_or(|(x, y)| x.machine_eq(y))
         && a.clobbers == b.clobbers
         && a.clobbers_high == b.clobbers_high
         && a.frame_adjust == b.frame_adjust
@@ -533,9 +534,7 @@ impl Folder {
                 let what = item.insn.what.as_ref();
                 if what.is_some_and(|what| what.op == Operation::Call) {
                     10
-                } else if what.is_some_and(|what| {
-                    what.dests.iter().chain(&what.sources).any(|place| matches!(place, crate::model::ir::Loc::Mem(_)))
-                }) {
+                } else if what.is_some_and(crate::model::ir::Semantics::has_a_cell) {
                     2
                 } else {
                     1
@@ -954,6 +953,7 @@ fn _leaving(
 /// `TailMergeBlocks` to a fixed point on a placed body whose every fall-through
 /// is an explicit jump (`None` where nothing merged); `size` for a body that is
 /// optimised for size.
+#[cfg(test)]
 pub fn merged(
     body: &LirBody,
     size: bool,
@@ -978,7 +978,8 @@ pub fn merged_in(
             return Ok(None);
         }
     }
-    // T14: `BranchFolding.cpp` has no minimum on the blocks; `faithful` (m64) lifts it, and D1.
+    // T14: `BranchFolding.cpp` has no minimum on the blocks; `faithful` (m64)
+    // lifts it, and D1.
     if body.blocks.len() <= 3 && !faithful {
         return Ok(None);
     }
@@ -998,7 +999,10 @@ pub fn merged_in(
         touched: IndexMap::default(),
         rename: IndexMap::default(),
         next: body.blocks.iter().map(|block| block.at).max().unwrap_or(0) + 1,
-        minimum: if size { 2 } else { 3 },
+        // The pass of its own takes `TailMergeSize` (3) at every level; the one
+        // in
+        // `MachineBlockPlacement` takes `TailDupSize + 1`, 2 at `-Os` (T7).
+        minimum: if size && after_placement { 2 } else { 3 },
         size,
         after_placement,
         faithful,

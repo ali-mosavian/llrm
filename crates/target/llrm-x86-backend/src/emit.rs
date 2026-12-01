@@ -137,6 +137,8 @@ struct Emitter<'a, 'd> {
     /// The carry a flag producer made, saved in a byte before another unit
     /// wrote the flags, for the `adc`/`sbb` that still reads it.
     saved_carry: HashMap<u32, Held>,
+    saved_condition: HashMap<(u32, usize), Held>,
+    condition_tested: HashMap<u32, usize>,
     /// The machine nodes emitted: the scheduler's clone of a unit emits its
     /// node again.
     machine_emitted: llrm_support::hash::HashSet<u32>,
@@ -158,18 +160,9 @@ struct Select {
     result: u32,
 }
 
-/// The LIR blocks for `units` of `dag`, in order: one, plus the three a
-/// `select` without `cmov` makes.
-pub fn emit(
-    dag: &SelectionDAG,
-    units: &[Unit],
-    ctx: &EmitContext<'_>,
-) -> Result<Emitted, EmitError> {
-    emit_in(dag, units, ctx, &mut EmitState::default(), 0)
-}
-
-/// [`emit`] for one MIR block of a function: values and addresses continue
-/// from `state`, and the first block made is at `first_at`.
+/// The LIR blocks for `units` of `dag` in one MIR block of a function, in
+/// order: one, plus the three a `select` without `cmov` makes. Values and
+/// addresses continue from `state`, and the first block made is at `first_at`.
 pub fn emit_in(
     dag: &SelectionDAG,
     units: &[Unit],
@@ -208,6 +201,8 @@ pub fn emit_in(
         last_select: None,
         flag_insns: HashMap::default(),
         saved_carry: HashMap::default(),
+        saved_condition: HashMap::default(),
+        condition_tested: HashMap::default(),
         machine_emitted: Default::default(),
         cloned_nodes: {
             let mut seen = llrm_support::hash::HashSet::default();
@@ -355,77 +350,68 @@ fn fold_immediate_pushes(
     state: &mut EmitState,
     split_wide: Option<i64>,
 ) {
-    let mut at = 0;
-    while at < insns.len() {
-        let pushed = insns[at]
-            .what
-            .as_ref()
-            .filter(|what| what.op == Operation::Push)
-            .and_then(
-                |what| match what.sources.first() {
-                    Some(Loc::Held(held)) => Some(held.value),
-                    _ => None,
-                },
-            );
-        let Some(value) = pushed else {
-            at += 1;
+    let vregs: llrm_support::hash::HashSet<u32> = state.vregs.values().copied().collect();
+    let mut defined: HashMap<u32, usize> = HashMap::default();
+    for (place, insn) in insns.iter().enumerate() {
+        if let [value] = insn.defines[..] {
+            defined.entry(value).or_insert(place);
+        }
+    }
+    llrm_mir::counts::add(llrm_mir::counts::Event::PushFoldVisits, insns.len() as u64);
+    let mut gone: llrm_support::hash::HashSet<usize> = Default::default();
+    let mut made: HashMap<usize, Vec<Arc<Insn>>> = HashMap::default();
+    for (at, old) in insns.iter().enumerate() {
+        let Some(&Loc::Held(held)) =
+            old.what.as_ref().filter(|what| what.op == Operation::Push).and_then(|what| what.sources.first())
+        else {
             continue;
         };
-        let reads = if state.vregs.values().any(|v| *v == value) { 0 } else { reads.get(&value).copied().unwrap_or(0) };
-        let made = insns.iter().position(|insn| insn.defines == [value]);
-        let immediate = made.and_then(|place| {
-            let what = insns[place].what.as_ref()?;
-            match (&what.op, &what.dests[..], &what.sources[..]) {
+        let reads = if vregs.contains(&held.value) { 0 } else { reads.get(&held.value).copied().unwrap_or(0) };
+        let Some(&place) = defined.get(&held.value) else { continue };
+        let immediate =
+            insns[place].what.as_ref().and_then(|what| match (&what.op, &what.dests[..], &what.sources[..]) {
                 (Operation::Move, [Loc::Held(_)], [Loc::Imm(imm)]) => Some(imm.clone()),
                 _ => None,
-            }
-        });
-        let (Some(place), Some(imm), 1) = (made, immediate, reads) else {
-            at += 1;
-            continue;
-        };
-        let old = insns[at].clone();
+            });
+        let (Some(imm), 1) = (immediate, reads) else { continue };
         let mut what = old.what.clone().expect("a push");
         // DEVIATE SD243 (real mode): tuned for size, a dword constant with a
         // byte-sized half is two `pushw` (high, then low), 4 or 5 bytes
         // against `pushd imm32`'s 6; the pin has no 16-bit push. The old
         // selector's pair. Owner w12. Exit: a cost hook on the target.
         let halves = split_wide.and_then(|word| word_halves(&imm, word).map(|halves| (halves, word)));
-        let split_at = place < at;
-        let Some(((high, low), word)) = halves else {
+        gone.insert(place);
+        let pushes = if let Some(((high, low), word)) = halves {
+            let word = |half: i64| Loc::Imm(Imm { value: half, width: word as u32, address: None });
+            let mut first = what.clone();
+            first.sources[0] = word(high);
+            let mut second = what;
+            second.sources[0] = word(low);
+            let next = state.next_address();
+            vec![
+                Arc::new(Insn::new(old.at, old.covers, Some(first), old.defines.clone(), Vec::new())),
+                Arc::new(Insn::new(next, Some((next, next)), Some(second), vec![], Vec::new())),
+            ]
+        } else {
             what.sources[0] = Loc::Imm(imm);
-            insns[at] = Arc::new(Insn::new(old.at, old.covers, Some(what), old.defines.clone(), Vec::new()));
-            insns.remove(place);
-            if split_at {
-                at -= 1;
-            }
-            at += 1;
-            continue;
+            vec![Arc::new(Insn::new(old.at, old.covers, Some(what), old.defines.clone(), Vec::new()))]
         };
-        let word = |half: i64| Loc::Imm(Imm { value: half, width: word as u32, address: None });
-        let mut first = what.clone();
-        first.sources[0] = word(high);
-        let mut second = what;
-        second.sources[0] = word(low);
-        let made = state.next_address();
-        insns[at] = Arc::new(Insn::new(old.at, old.covers, Some(first), old.defines.clone(), Vec::new()));
-        insns.insert(at + 1, Arc::new(Insn::new(made, Some((made, made)), Some(second), vec![], Vec::new())));
-        insns.remove(place);
-        if split_at {
-            at -= 1;
-        }
-        at += 2;
+        made.insert(at, pushes);
     }
+    if made.is_empty() {
+        return;
+    }
+    let mut rebuilt = Vec::with_capacity(insns.len());
+    for (place, insn) in insns.drain(..).enumerate() {
+        match made.remove(&place) {
+            Some(pushes) => rebuilt.extend(pushes),
+            None if !gone.contains(&place) => rebuilt.push(insn),
+            None => {}
+        }
+    }
+    *insns = rebuilt;
 }
 
-/// Real-mode addressing has no `[sp+k]`: the arguments a call takes on the
-/// stack are pushed, last first, where the lowering stored them into the area
-/// it made (`sub sp, n` and a store to each cell before the call): the
-/// pin's `X86CallFrameOptimization`, which also turns those stores into
-/// pushes. The stores must cover the area; one left over is refused, as an
-/// address no instruction encodes (`mov [sp+2], ax` stopped 32 QCport modules
-/// from assembling).
-///
 /// The constant a store of the minsize patterns writes: `and [m], 0` stores 0,
 /// `or [m], -1` stores -1 (the pin's `classifyInstruction` converts both).
 fn constant_store(what: &Semantics) -> Option<i64> {
@@ -438,10 +424,18 @@ fn constant_store(what: &Semantics) -> Option<i64> {
     }
 }
 
+/// Real-mode addressing has no `[sp+k]`: the arguments a call takes on the
+/// stack are pushed, last first, where the lowering stored them into the area
+/// it made (`sub sp, n` and a store to each cell before the call): the
+/// pin's `X86CallFrameOptimization`, which also turns those stores into
+/// pushes. The stores must cover the area; one left over is refused, as an
+/// address no instruction encodes (`mov [sp+2], ax` stopped 32 QCport modules
+/// from assembling).
+///
 /// A floating argument cannot be pushed (`fstp` stores to memory): an area with
 /// one is stored through a register that holds the stack pointer, `mov bx, sp`
 /// and `fstp [bx+k]`, as the old selector does.
-fn pushed_arguments(
+pub(crate) fn pushed_arguments(
     insns: &mut Vec<Arc<Insn>>,
     sp: llrm_lir::registers::RegId,
     state: &mut EmitState,
@@ -465,6 +459,7 @@ fn pushed_arguments(
             )
     };
     let mut at = 0;
+    let mut pushed = false;
     let mut refused = false;
     // The areas stored through a register already.
     let mut based: Vec<i64> = Vec::new();
@@ -667,22 +662,25 @@ fn pushed_arguments(
             pushes.push(Arc::new(Insn::new(made, Some((made, made)), Some(pusher(word(low))), vec![], vec![])));
         }
         let gone: std::collections::BTreeSet<usize> = stores.iter().map(|&(place, _, _)| place).chain([at]).collect();
-        let mut rebuilt = Vec::with_capacity(insns.len());
-        for (place, insn) in insns.drain(..).enumerate() {
+        // Only what lies from the area to the last store changes.
+        let to = last.max(at);
+        let mut rebuilt = Vec::with_capacity(to + 1 - at + pushes.len());
+        for (place, insn) in (at..).zip(&insns[at..=to]) {
             if place == last {
                 rebuilt.append(&mut pushes);
             } else if !gone.contains(&place) {
-                rebuilt.push(insn);
+                rebuilt.push(insn.clone());
             }
         }
-        *insns = rebuilt;
+        insns.splice(at..=to, rebuilt);
+        pushed = true;
+        // What lies before `at` cannot change again, past the first call:
+        // up to it there may be pushes made here to look at.
+        let first_call = insns.iter().position(|insn| insn.what.as_ref().is_some_and(|w| w.op == Operation::Call));
+        at = at.max(first_call.map_or(insns.len(), |call| call + 1));
+    }
+    if pushed {
         fold_immediate_pushes(insns, reads, state, split_wide);
-        // Back to the start: indices moved.
-        at = 0;
-        while at < insns.len() && !insns[at].what.as_ref().is_some_and(|w| w.op == Operation::Call) {
-            at += 1;
-        }
-        at += 1;
     }
     if insns.iter().any(|insn| is_store(insn)) {
         return Err(EmitError::Unsupported("a store through the stack pointer at m16".to_owned()));
@@ -835,6 +833,26 @@ fn based_areas(
 }
 
 /// `X86::CondCode` order, the jump on each.
+const NE: usize = 5;
+
+/// The x87 conditional moves: condition code, `fcmov` mnemonic.
+const FCMOV: [(usize, &str); 8] = [
+    (2, "fcmovb"),
+    (3, "fcmovnb"),
+    (4, "fcmove"),
+    (5, "fcmovne"),
+    (6, "fcmovbe"),
+    (7, "fcmovnbe"),
+    (10, "fcmovu"),
+    (11, "fcmovnu"),
+];
+
+/// The condition code a `CMOV<cc>_Fp80` names.
+fn fp80_condition(name: &str) -> Option<usize> {
+    let cc = name.strip_prefix("CMOV")?.strip_suffix("_Fp80")?;
+    ["B", "NB", "E", "NE", "BE", "NBE", "P", "NP"].iter().position(|one| *one == cc).map(|at| FCMOV[at].0)
+}
+
 const CONDITIONS: [&str; 16] =
     ["jo", "jno", "jb", "jae", "je", "jne", "jbe", "ja", "js", "jns", "jp", "jnp", "jl", "jge", "jle", "jg"];
 
@@ -877,7 +895,7 @@ impl Emitter<'_, '_> {
                 .what
                 .as_ref()
                 .is_some_and(
-                    |what| what.dests.iter().chain(&what.sources).any(|loc| matches!(loc, Loc::Mem(_)))
+                    |what| what.has_a_cell()
                         && matches!(
                             what.op,
                             Operation::Move | Operation::FloatLoad | Operation::FloatStore | Operation::Binary
@@ -965,7 +983,7 @@ impl Emitter<'_, '_> {
         else {
             return None;
         };
-        if what.dests.iter().any(|dest| matches!(dest, Loc::Mem(_))) {
+        if what.writes_a_cell() {
             return None;
         }
         let entry = self.fresh(8);
@@ -1211,6 +1229,7 @@ impl Emitter<'_, '_> {
         self.machine_in(n, opcode)?;
         if writes_flags && let Some(previous) = previous {
             self.save_carry(previous, before);
+            self.save_conditions(previous, before);
         }
         // What it left in EFLAGS: a compare with no result is cheap to make
         // again where a consumer needs it (`ensure_flags`).
@@ -1296,6 +1315,87 @@ impl Emitter<'_, '_> {
         })
     }
 
+    /// The condition code the node `user` reads, when it reads one.
+    fn condition_read(
+        &self,
+        user: u32,
+    ) -> Option<usize> {
+        let ISD::Machine(op) = self.dag.opcode(SDValue { node: user, res: 0 }) else { return None };
+        let name = self.ctx.names.get(&(op as u16)).copied()?.split('|').next()?;
+        let node = self.dag.node(SDValue { node: user, res: 0 });
+        let at = match name {
+            "SETCCr" | "JCC_1" => return node.ops.iter().find_map(|op| self.dag.constant(*op)).map(|cc| cc as usize),
+            "SETCCm" => 5,
+            "CMOV16rm" | "CMOV32rm" | "CMOV64rm" => 6,
+            "CMOV16rr" | "CMOV32rr" | "CMOV64rr" => 2,
+            _ if name.starts_with("CMOV_") => 2,
+            _ => return fp80_condition(name),
+        };
+        node.ops.get(at).and_then(|op| self.dag.constant(*op)).map(|cc| cc as usize)
+    }
+
+    /// The one condition every unit glued after the flags copy `copy` reads.
+    fn consumers_condition(
+        &self,
+        copy: u32,
+    ) -> Option<usize> {
+        let users = self.glue_users.get(&SDValue { node: copy, res: 1 })?;
+        let mut conditions = users.iter().map(|&user| self.condition_read(user));
+        let first = conditions.next()??;
+        conditions.all(|condition| condition == Some(first)).then_some(first)
+    }
+
+    /// The condition code `n` reads: `ne` when a byte saved from the flags is
+    /// tested again for it.
+    fn condition_of(
+        &self,
+        n: u32,
+        read: usize,
+    ) -> usize {
+        self.condition_tested.get(&n).copied().unwrap_or(read)
+    }
+
+    /// X86FlagsCopyLowering for the flags a unit that writes them is about to
+    /// overwrite while a consumer is still to come (the scheduler's EFLAGS
+    /// copy): the condition the consumer reads goes in a byte (`setcc`) put
+    /// before the unit, and `ensure_flags` tests the byte again. Producers that
+    /// are made again or whose carry alone is read are left to those paths.
+    fn save_conditions(
+        &mut self,
+        previous: u32,
+        before: (usize, usize),
+    ) {
+        if self.flag_insns.contains_key(&previous) {
+            return;
+        }
+        let copies: Vec<u32> = (0..self.dag.node(SDValue { node: previous, res: 0 }).values.len() as u8)
+            .flat_map(|res| self.glue_users.get(&SDValue { node: previous, res }).into_iter().flatten().copied())
+            .filter(|&user| {
+                self.dag.opcode(SDValue { node: user, res: 0 }) == ISD::CopyToReg
+                    && self.writes_flags(self.dag.node(SDValue { node: user, res: 0 }).ops[1])
+                    && !self.flag_copies_done.contains(&user)
+                    && !(self.saved_carry.contains_key(&previous) && self.reads_only_carry(user))
+            })
+            .collect();
+        for copy in copies {
+            let Some(condition) = self.consumers_condition(copy) else { continue };
+            if self.saved_condition.contains_key(&(previous, condition)) {
+                continue;
+            }
+            let held = self.fresh(1);
+            let name = format!("set{}", &CONDITIONS[condition][1..]);
+            let what =
+                Semantics { name: Some(name.into()), dests: vec![Loc::Held(held)], ..Semantics::new(Operation::Unary) };
+            let at = self.next_address();
+            let insn = Arc::new(Insn::new(at, Some((at, at)), Some(what), vec![held.value], vec![]));
+            let (block, place) = before;
+            if let Some(target) = self.blocks.get_mut(block) {
+                target.insns.insert(place.min(target.insns.len()), insn);
+                self.saved_condition.insert((previous, condition), held);
+            }
+        }
+    }
+
     /// The carry `previous` made, put in a byte before the insns node `before`
     /// pushed when a flags copy of it is still to come: the unit being emitted
     /// writes the flags first.
@@ -1364,6 +1464,19 @@ impl Emitter<'_, '_> {
             self.flags_now = Some(producer);
             return Ok(());
         }
+        if !self.flag_insns.contains_key(&producer)
+            && let Some(condition) = self.consumers_condition(copy)
+            && let Some(&saved) = self.saved_condition.get(&(producer, condition))
+        {
+            // The pin's X86FlagsCopyLowering: the condition saved in a byte
+            // is tested again and its readers read `ne`.
+            self.push(Operation::Compare, "test", Vec::new(), vec![Loc::Held(saved), Loc::Held(saved)]);
+            for &user in self.glue_users.get(&SDValue { node: copy, res: 1 }).into_iter().flatten() {
+                self.condition_tested.insert(user, NE);
+            }
+            self.flags_now = None;
+            return Ok(());
+        }
         let Some(compare) = self.flag_insns.get(&producer).cloned() else {
             return Err(EmitError::Unsupported("flags overwritten between their producer and a consumer".to_owned()));
         };
@@ -1401,19 +1514,9 @@ impl Emitter<'_, '_> {
         let Some(index) = what.sources.iter().position(|source| matches!(source, Loc::Mem(_))) else { return compare };
         let Loc::Mem(cell) = &what.sources[index] else { return compare };
         let width = cell.width;
-        let found = self
-            .blocks
-            .iter()
-            .enumerate()
-            .find_map(
-                |(block, one)| one.insns
-                    .iter()
-                    .position(|insn| {
-                        insn.at == compare.at
-                            && insn.what.as_ref().is_some_and(|w| w.sources.iter().any(|s| matches!(s, Loc::Mem(_))))
-                    })
-                    .map(|place| (block, place)),
-            );
+        let found = self.blocks.iter().enumerate().find_map(|(block, one)| {
+            one.insns.iter().position(|insn| insn.at == compare.at && insn.names_a_cell()).map(|place| (block, place))
+        });
         let Some((block, place)) = found else { return compare };
         let original = Arc::clone(&self.blocks[block].insns[place]);
         let held = self.fresh(width);
@@ -1486,6 +1589,12 @@ impl Emitter<'_, '_> {
             self.push(Operation::Move, "mov", vec![Loc::Held(held)], vec![Loc::Imm(word)]);
             return Ok(());
         }
+        if opcode == u32::from(llrm_dagisel::generated::ids::target_opcode::MEMBARRIER) {
+            // an empty inline-asm block: no bytes, but no pass moves a memory
+            // access across it
+            self.push(Operation::Barrier, "membarrier", Vec::new(), Vec::new());
+            return Ok(());
+        }
         let name =
             *self.ctx.names.get(&(opcode as u16)).ok_or_else(|| EmitError::Unsupported(format!("opcode {opcode}")))?;
         if name == "COPY" {
@@ -1540,15 +1649,30 @@ impl Emitter<'_, '_> {
         ) {
             return self.lowered_select(n, None);
         }
-        // The x87 conditional moves (`fcmov`) name their condition in the
-        // opcode; with no `fcmov` in the LIR they are the same diamond.
-        if let Some(cc) = name.strip_prefix("CMOV").and_then(|rest| rest.strip_suffix("_Fp80")).and_then(|cc| {
-            ["B", "NB", "E", "NE", "BE", "NBE", "P", "NP"]
-                .iter()
-                .position(|one| *one == cc)
-                .map(|at| [2, 3, 4, 5, 6, 7, 10, 11][at])
-        }) {
-            return self.lowered_select(n, Some(cc));
+        // The x87 conditional moves name their condition in the opcode
+        // (`CMOVNBE_Fp80`): `fcmovnbe`, which `handleCondMovFP` places with the
+        // false value on top.
+        if let Some(cc) = fp80_condition(name) {
+            let node = self.dag.node(SDValue { node: n, res: 0 });
+            let cc = self.condition_of(n, cc);
+            let Some(fcmov) = FCMOV.iter().find(|(code, _)| *code == cc).map(|(_, name)| *name) else {
+                return self.lowered_select(n, Some(cc));
+            };
+            let (Loc::Held(when_false), Loc::Held(when_true)) =
+                (self.operand(node.ops[0])?, self.operand(node.ops[1])?)
+            else {
+                return Err(EmitError::Unsupported("a conditional move of a non-register".to_owned()));
+            };
+            let held =
+                self.result_register(SDValue { node: n, res: 0 }, width(self.ctx.map.scalar_sse(), node.values[0]));
+            self.values.insert(SDValue { node: n, res: 0 }, held.value);
+            self.push(
+                Operation::Select,
+                fcmov,
+                vec![Loc::Held(held)],
+                vec![Loc::Held(when_false), Loc::Held(when_true)],
+            );
+            return Ok(());
         }
         if name == "VASTART_SAVE_XMM_REGS" {
             return self.lowered_vastart_save_xmm(n);
@@ -1660,7 +1784,10 @@ impl Emitter<'_, '_> {
             // and one by one (`ROR32r1`, `SHL8m1`) has the amount 1 in the name
             let implicit = || {
                 if name.ends_with("r1") || name.ends_with("m1") {
-                    return matches!(form.name.as_str(), "shl" | "shr" | "sar" | "sal" | "rol" | "ror" | "rcl" | "rcr")
+                    return matches!(
+                        form.name.as_str(),
+                        "shl" | "shr" | "sar" | "sal" | "rol" | "ror" | "rcl" | "rcr"
+                    )
                         .then(|| Loc::Imm(Imm { value: 1, width: 8, address: None }));
                 }
                 (name.ends_with("rCL") || name.ends_with("mCL"))
@@ -1788,6 +1915,7 @@ impl Emitter<'_, '_> {
             Some(cc) => cc,
             None => self.constant(node.ops[2])? as usize,
         };
+        let cc = self.condition_of(n, cc);
         let jump = *CONDITIONS.get(cc).ok_or_else(|| EmitError::Unsupported(format!("condition code {cc}")))?;
         // `CreateVirtualRegisters`: a result only exported by a `CopyToReg` is
         // made in that register, so the export emits no copy between this
@@ -1880,13 +2008,28 @@ impl Emitter<'_, '_> {
         let first = self.constant(offset)?;
         let area =
             self.ctx.frame.cell(index, 16).ok_or_else(|| EmitError::Unsupported(format!("frame index {index}")))?;
+        let skipped = ((first - 48) / 16) as usize;
+        // The registers the save reads arrive with the call: named as
+        // delivered here, as the entry names the unnamed integer registers,
+        // so a read of an xmm register nothing wrote can be told from this one.
+        let arrived: Vec<(Held, llrm_lir::registers::RegId)> = XMM
+            .iter()
+            .skip(skipped)
+            .map(|register| (self.fresh(16), llrm_lir::registers::RegId::new(*register)))
+            .collect();
+        let at = self.next_address();
+        let anchor = Insn {
+            defines: arrived.iter().map(|(held, _)| held.value).collect(),
+            delivers: arrived,
+            ..Insn::new(at, Some((at, at)), Some(Semantics::new(Operation::Nothing)), vec![], vec![])
+        };
+        self.blocks.last_mut().expect("a block").insns.push(Arc::new(anchor));
         let sink_at = self.next_address();
         self.push(Operation::Compare, "test", vec![], vec![Loc::Held(al), Loc::Held(al)]);
         let what = Semantics { target: Some(sink_at), name: Some("je".into()), ..Semantics::new(Operation::Branch) };
         self.push_semantics(what);
         let save_at = self.next_address();
         self.blocks.push(EmitBlock { at: save_at, ..EmitBlock::default() });
-        let skipped = ((first - 48) / 16) as usize;
         for (at, register) in XMM.iter().enumerate().skip(skipped) {
             let disp = first + 16 * (at - skipped) as i64;
             let addr = area.addr.map(|addr| Addr { disp: addr.disp + disp, ..addr });
@@ -3081,6 +3224,13 @@ impl Emitter<'_, '_> {
                 else {
                     return Err(EmitError::Unsupported(format!("{name}: an operand that is no register")));
                 };
+                // `UCOM_FpIr*` / `COM_FpIr*` (CMOV targets): `fucomi` / `fcomi`
+                // write the flags themselves: no status word, no `sahf`.
+                if name.contains("FpIr") {
+                    let flags = if name.starts_with("UCOM") { "fucomi" } else { "fcomi" };
+                    self.push(Operation::Compare, flags, Vec::new(), vec![Loc::Held(left), Loc::Held(right)]);
+                    return Ok(Some(()));
+                }
                 // A chained compare is a constrained one: the quiet one is
                 // `fucom`, which does not raise invalid on a quiet NaN, and the
                 // signaling one `fcom`. The plain compare is `fcom` as before.
@@ -3494,7 +3644,7 @@ impl Emitter<'_, '_> {
             // source replaces the first, tied to the result, when the
             // condition holds.
             "CMOV16rr" | "CMOV32rr" | "CMOV64rr" => {
-                let cc = self.constant(node.ops[2])? as usize;
+                let cc = self.condition_of(n, self.constant(node.ops[2])? as usize);
                 let jump = CONDITIONS.get(cc).ok_or_else(|| EmitError::Unsupported(format!("condition code {cc}")))?;
                 let (Loc::Held(when_false), Loc::Held(when_true)) =
                     (self.operand(node.ops[0])?, self.operand(node.ops[1])?)
@@ -3515,7 +3665,7 @@ impl Emitter<'_, '_> {
             // The same from memory: the second source is the cell, read only
             // when the condition holds (`CMOV64rm src1, [mem], cc`).
             "CMOV16rm" | "CMOV32rm" | "CMOV64rm" => {
-                let cc = self.constant(node.ops[6])? as usize;
+                let cc = self.condition_of(n, self.constant(node.ops[6])? as usize);
                 let jump = CONDITIONS.get(cc).ok_or_else(|| EmitError::Unsupported(format!("condition code {cc}")))?;
                 let Loc::Held(when_false) = self.operand(node.ops[0])? else {
                     return Err(EmitError::Unsupported("a conditional move of a non-register".to_owned()));
@@ -3535,6 +3685,7 @@ impl Emitter<'_, '_> {
                     .find_map(|op| self.dag.constant(*op))
                     .ok_or_else(|| EmitError::Unsupported("a setcc without a condition".to_owned()))?
                     as usize;
+                let cc = self.condition_of(n, cc);
                 let jump = CONDITIONS.get(cc).ok_or_else(|| EmitError::Unsupported(format!("condition code {cc}")))?;
                 let held = self.result_register(SDValue { node: n, res: 0 }, 1);
                 self.values.insert(SDValue { node: n, res: 0 }, held.value);
@@ -3551,6 +3702,7 @@ impl Emitter<'_, '_> {
                     .and_then(|op| self.dag.constant(*op))
                     .ok_or_else(|| EmitError::Unsupported("a setcc without a condition".to_owned()))?
                     as usize;
+                let cc = self.condition_of(n, cc);
                 let jump = CONDITIONS.get(cc).ok_or_else(|| EmitError::Unsupported(format!("condition code {cc}")))?;
                 let cell = self.cell(group, 1)?;
                 let name = format!("set{}", &jump[1..]);
@@ -3827,6 +3979,7 @@ impl Emitter<'_, '_> {
                 .find_map(|op| self.dag.constant(*op))
                 .ok_or_else(|| EmitError::Unsupported("a branch without a condition".to_owned()))?
                 as usize;
+            let cc = self.condition_of(n, cc);
             (
                 Operation::Branch,
                 *CONDITIONS.get(cc).ok_or_else(|| EmitError::Unsupported(format!("condition code {cc}")))?,
@@ -3947,6 +4100,13 @@ impl Emitter<'_, '_> {
             cell.base = None;
             return Ok(cell);
         }
+        // `emitLockedStackOp`'s base: the stack pointer register itself, `esp`
+        // at m16 as in the pin's `code16`.
+        if let NodeData::PhysReg(register @ (RegId::ESP | RegId::RSP)) = self.dag.node(group[0]).data {
+            let mut cell = self.cell_through(group, cell_width, register)?;
+            cell.base = None;
+            return Ok(cell);
+        }
         // A base made of the address of a pool entry (`MOV32ri` of the
         // constant) reads that entry: as wide as its constant, and no wider.
         if let ISD::Machine(op) = self.dag.opcode(group[0])
@@ -4018,7 +4178,7 @@ impl Emitter<'_, '_> {
             });
         }
         if let NodeData::Global { symbol, offset } = self.dag.node(group[3]).data {
-            let addr = overridden(self.ctx.globals.address(symbol, offset));
+            let addr = overridden(self.global_address(symbol, offset));
             if !through_ss && self.address_register(group[4], Role::Segment)?.is_some() {
                 return Err(EmitError::Unsupported("a segment override".to_owned()));
             }
@@ -4215,6 +4375,20 @@ impl Emitter<'_, '_> {
         self.ctx.tables.get(table as usize).cloned().ok_or_else(|| EmitError::Unsupported("a jump table".to_owned()))
     }
 
+    /// A global's address. `classifyGlobalReference`: a local symbol is
+    /// reached from the instruction pointer (`lea r, [rip + sym]`), a GOT
+    /// entry's load only for the rest.
+    fn global_address(
+        &self,
+        symbol: u32,
+        offset: i64,
+    ) -> Addr {
+        let mut addr = self.ctx.globals.address(symbol, offset);
+        addr.linked_direct = !self.dag.config().absolute_symbols
+            && self.dag.local_symbols.get(symbol as usize).copied().unwrap_or(false);
+        addr
+    }
+
     /// An address component: a value, or the `$noreg` register.
     fn address_register(
         &mut self,
@@ -4261,38 +4435,6 @@ impl Emitter<'_, '_> {
         }
     }
 
-    /// Whether one load of the pool constant `value` beats a memory operand at
-    /// each of its readers (DEVIATE X87-POOL-SHARE, see [`EmitContext`]): the
-    /// load and the register forms against the memory forms, clocks plus
-    /// bytes at the target's rate. A size build, or no prices: shared (fewer
-    /// bytes from two readers on).
-    fn sharing_pays(
-        &self,
-        value: SDValue,
-    ) -> bool {
-        let Some(p) = self.ctx.x87_prices else { return true };
-        if self.ctx.opt_size {
-            return true;
-        }
-        let readers = self.dag.users(value).map(|user| {
-            let reads =
-                self.dag.node(SDValue { node: user, res: 0 }).ops.iter().filter(|op| **op == value).count() as i64;
-            let name = match self.dag.opcode(SDValue { node: user, res: 0 }) {
-                ISD::Machine(op) => self.ctx.names.get(&(op as u16)).copied().unwrap_or(""),
-                _ => "",
-            };
-            let (register, memory) = if name.contains("MUL") {
-                (p.mul, p.mul_m)
-            } else if name.contains("DIV") {
-                (p.div, p.div_m)
-            } else {
-                (p.add, p.add_m)
-            };
-            (reads, register, memory)
-        });
-        shared_load_pays(&p, readers)
-    }
-
     fn operand(
         &mut self,
         value: SDValue,
@@ -4308,9 +4450,8 @@ impl Emitter<'_, '_> {
             let at = (self.stack_breaks, self.blocks.len());
             // A pool constant with one reader is loaded there, for the memory
             // operand it folds into; with several it is one load, as the pin
-            // keeps it (`IsProfitableToFold` needs `hasOneUse`), unless the
-            // CPU's prices make a memory operand at each reader cheaper.
-            let constant = cell.is_none() || (!self.dag.has_one_use(value.node) && self.sharing_pays(value));
+            // keeps it (`IsProfitableToFold` needs `hasOneUse`).
+            let constant = cell.is_none() || !self.dag.has_one_use(value.node);
             if constant {
                 if let Some(&(held, breaks, blocks)) = self.loaded.get(&value) {
                     if (breaks, blocks) == at {
@@ -4340,7 +4481,7 @@ impl Emitter<'_, '_> {
             return self.register(value);
         }
         if let NodeData::Global { symbol, offset } = self.dag.node(value).data {
-            let addr = self.ctx.globals.address(symbol, offset);
+            let addr = self.global_address(symbol, offset);
             return Ok(Loc::Imm(Imm {
                 value: 0,
                 width: width_of(self.ctx.map.scalar_sse(), self.dag, value),
@@ -4584,28 +4725,4 @@ fn sign_extend(
 fn is_gpr_copy(name: &str) -> bool {
     let name = name.strip_suffix("_REV").unwrap_or(name);
     matches!(name, "MOV8rr" | "MOV16rr" | "MOV32rr" | "MOV64rr")
-}
-/// Whether a pool constant read by `readers` (reads, register-form clocks,
-/// memory-form clocks) is loaded once rather than read as a memory operand at
-/// each. Where bytes are strict (`-O1`, `-Os`) it is always loaded once, as at
-/// -Os: one load serves a segment's readers, and `FloatFold` takes the memory
-/// forms back where the exact bytes pay (the count here cannot see a call that
-/// splits the readers into segments, each with its own load). Elsewhere clocks
-/// and bytes at the rate decide.
-pub(crate) fn shared_load_pays(
-    p: &llrm_codegen::backend::selectiondag::emit_api::X87Prices,
-    readers: impl Iterator<Item = (i64, i64, i64)>,
-) -> bool {
-    if p.bytes_strict {
-        return true;
-    }
-    let rate = p.milliclocks_per_byte;
-    let (mut fold, mut shared) = (0i64, p.load * 1000 + p.memory_bytes * rate);
-    for (reads, register, memory) in readers {
-        fold += reads * (memory * 1000 + p.memory_bytes * rate);
-        shared += reads * (register * 1000 + 2 * rate);
-    }
-    // The tables hold whole clocks: a difference under one is rounding,
-    // and the old shape (a memory operand at each reader) stays.
-    shared + 1000 <= fold
 }

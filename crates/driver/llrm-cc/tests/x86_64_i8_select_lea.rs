@@ -1,0 +1,38 @@
+//! `(x << 1) + C` at i8 stayed an i8 `add al, al; add al, 2`: the add clobbered
+//! EFLAGS, so a three-way relation compared its operands twice (9 instructions,
+//! the same select costs gcc `setne; lea`). The pair is done in i32 as one
+//! `lea`. Needs `LLRM_LLC`.
+
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
+
+use std::path::Path;
+use std::process::Command;
+
+#[test]
+fn a_three_way_relation_compares_once_and_doubles_with_a_lea() {
+    let llc = tools::llc();
+    let dir = scratch::dir("i8-select-lea");
+    let object = dir.join("a.o");
+    let run = tools::cc("x86_64-linux")
+        .env("LLRM_LLC", llc)
+        .args(["-O3", "-w", "-ffreestanding", "-c", "-o"])
+        .arg(&object)
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/relation_select.c"))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let dump = Command::new("objdump").args(["-d", "--no-show-raw-insn"]).arg(&object).output().unwrap();
+    let text = String::from_utf8_lossy(&dump.stdout).into_owned();
+    let body: Vec<_> = text
+        .lines()
+        .skip_while(|line| !line.contains("<relation>:"))
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .collect();
+    let compares = body.iter().filter(|line| line.contains("cmp")).count();
+    assert_eq!(compares, 1, "the operands are compared once:\n{text}");
+    assert!(body.iter().any(|line| line.contains("lea")), "the doubling and the add are one lea:\n{text}");
+}

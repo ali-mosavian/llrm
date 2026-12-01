@@ -61,6 +61,12 @@ pub enum Event {
     /// An exit test or integer-to-float conversion LSR prepared before
     /// planning (`lsr_prepared`).
     LsrPrepared,
+    /// A node `setup_cost` visited while working out a register's setup cost.
+    LsrSetupVisits,
+    /// A node the walk of `contains_add_rec_dependent_on_loop` visited.
+    ScevContainsVisits,
+    /// A buffer `ScalarEvolution`'s operand sort made to merge through.
+    ScevSortBuffers,
     /// A loop LSR chose a solution for (`lsr_solutions`).
     LsrSolutions,
     /// A loop whose solution changed the IR (`lsr_rewritten`).
@@ -87,7 +93,8 @@ pub enum Event {
     SinkAssumeLookups,
     /// An instruction `hoist_min_max` built a pattern query for.
     HoistMinMaxQueries,
-    /// A lookup of where a simulated move put an instruction (`LoopCtx::contains`).
+    /// A lookup of where a simulated move put an instruction
+    /// (`LoopCtx::contains`).
     LoopCtxMovedLookups,
     /// A list of a block's predecessors LVI built (`predecessors`).
     LviPredecessorLists,
@@ -104,7 +111,8 @@ pub enum Event {
     CombineDrains,
     /// An instruction `combine` visited.
     CombineVisits,
-    /// An instruction the combine worklist was first filled with (`prepareWorklist`).
+    /// An instruction the combine worklist was first filled with
+    /// (`prepareWorklist`).
     CombineInitial,
     /// An instruction put on the combine worklist that was not already on it.
     CombineInserts,
@@ -113,7 +121,8 @@ pub enum Event {
     /// A constant visited for the globals it holds the address of
     /// (`globalsaa::embedded_once`).
     ConstantsEmbedded,
-    /// A cost model built from a `Profile` (`Profile::target`): it clones the price tables.
+    /// A cost model built from a `Profile` (`Profile::target`): it clones the
+    /// price tables.
     MachineModels,
     /// A list of attributes scanned for the fact one flag states
     /// (`Fact::stated_by`).
@@ -127,11 +136,19 @@ pub enum Event {
     LoopAnalyses,
     /// A top-level `computeKnownBits` of a value (`compute_known_bits`).
     KnownBitsComputed,
+    /// A body `FunctionUses` walked for the globals it names.
+    UseBodies,
+    /// An instruction x86's immediate push fold looked at
+    /// (`fold_immediate_pushes`).
+    PushFoldVisits,
+    /// A copy nothing reads that reached the coalescer and was erased there:
+    /// `DeadMachineInstructionElim` should have removed it.
+    DeadCopiesErased,
 }
 
 const SLOTS: usize = 64;
 
-const NAMES: [&str; 47] = [
+const NAMES: [&str; 53] = [
     "function_clones",
     "function_forks",
     "machinings",
@@ -149,6 +166,9 @@ const NAMES: [&str; 47] = [
     "fingerprints",
     "lsr_loops",
     "lsr_prepared",
+    "lsr_setup_visits",
+    "scev_contains_visits",
+    "scev_sort_buffers",
     "lsr_solutions",
     "lsr_rewritten",
     "lir_rename_asks",
@@ -176,10 +196,12 @@ const NAMES: [&str; 47] = [
     "machine_models",
     "attribute_scans",
     "flag_names_resolved",
-
     "fact_sets",
     "loop_analyses",
     "known_bits_computed",
+    "use_bodies",
+    "push_fold_visits",
+    "dead_copies_erased",
 ];
 
 /// A pass's runs and the instructions of the functions it ran over.
@@ -196,7 +218,7 @@ thread_local! {
     static PASSES: RefCell<Vec<PassRow>> = const { RefCell::new(Vec::new()) };
     /// (pass, analysis, misses): the analyses a pass made the manager compute.
     static ASKS: RefCell<Vec<(&'static str, &'static str, u64)>> = const { RefCell::new(Vec::new()) };
-    static EVENTS: [Cell<u64>; 47] = const { [const { Cell::new(0) }; 47] };
+    static EVENTS: [Cell<u64>; NAMES.len()] = const { [const { Cell::new(0) }; NAMES.len()] };
     /// (name, hits, misses) by the address of the name, which is a literal.
     static FOUND: [Cell<usize>; SLOTS] = const { [const { Cell::new(0) }; SLOTS] };
     static ANALYSES: RefCell<Vec<(&'static str, u64, u64)>> = const { RefCell::new(Vec::new()) };
@@ -280,6 +302,17 @@ fn asked(analysis: &'static str) {
             Some(row) => row.2 += 1,
             None => rows.push((pass, analysis, 1)),
         }
+    });
+}
+
+/// `n` events at once: a loop counts locally and adds when it ends.
+pub fn add(
+    event: Event,
+    n: u64,
+) {
+    EVENTS.with(|events| {
+        let one = &events[event as usize];
+        one.set(one.get() + n);
     });
 }
 

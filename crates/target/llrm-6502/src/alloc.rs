@@ -73,16 +73,22 @@ pub struct Tuning {
     /// trial keeps them where the clocks they save pay for it
     /// (`select::module_text`).
     pub fast_routines: bool,
+    /// Whether the level is judged on bytes counted, clocks second: the size
+    /// levels and -O1 (`[[size_variant]] at_o1`).
+    pub bytes_counted: bool,
 }
 
 impl Tuning {
     /// Speed: bytes first as at size (user ruling 2026-11-14); the speed
     /// routines' entries stay.
-    pub const SPEED: Tuning = Tuning { clocks_per_byte: 12, fast_routines: true };
+    pub const SPEED: Tuning = Tuning { clocks_per_byte: 12, fast_routines: true, bytes_counted: false };
+    /// -O1: the speed routines' entries, judged on bytes counted as the size
+    /// levels are (user ruling 2026-11-25).
+    pub const O1: Tuning = Tuning { clocks_per_byte: 12, fast_routines: true, bytes_counted: true };
     /// Size: a byte saved is worth up to twelve clocks (a shift loop of 3 bits
     /// is 3 bytes and 16 clocks; three shared callee-saved cells are 9
     /// bytes and 99 clocks).
-    pub const SIZE: Tuning = Tuning { clocks_per_byte: 12, fast_routines: false };
+    pub const SIZE: Tuning = Tuning { clocks_per_byte: 12, fast_routines: false, bytes_counted: true };
 }
 
 thread_local! {
@@ -110,6 +116,9 @@ thread_local! {
     /// Whether a long division calls the speed routine at size too (see
     /// [`with_size_fast_division`]).
     static SIZE_FAST_DIVISION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the speed long divisions call the entries that share their glue
+    /// (`_g`, see [`with_glued_division`]).
+    static GLUED_DIVISION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Whether a 16-bit division calls its compact routine at speed too (see
     /// [`with_compact_division16`]).
     static COMPACT_DIVISION16: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -118,7 +127,7 @@ thread_local! {
     static SIZE_FAST_DIVISION16: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The functions of the module in hand that save their cells inline (see
     /// [`keep_saves_inline`]).
-    static INLINE_SAVES: std::cell::RefCell<std::collections::HashSet<String>> = std::cell::RefCell::new(Default::default());
+    static INLINE_SAVES: std::cell::RefCell<llrm_support::hash::HashSet<String>> = std::cell::RefCell::new(Default::default());
     /// Whether `commute_accumulator` makes its wider choice (see
     /// [`with_wide_commute`]).
     static WIDE_COMMUTE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
@@ -213,6 +222,16 @@ pub fn keep_saves_inline(name: &str) {
     INLINE_SAVES.with(|set| set.borrow_mut().insert(name.to_owned()));
 }
 
+/// The functions [`keep_saves_inline`] named so far.
+pub fn inline_saves() -> llrm_support::hash::HashSet<String> {
+    INLINE_SAVES.with(|set| set.borrow().clone())
+}
+
+/// The choices [`keep_saves_inline`] made, as [`inline_saves`] read them.
+pub fn set_inline_saves(saves: llrm_support::hash::HashSet<String>) {
+    INLINE_SAVES.with(|set| *set.borrow_mut() = saves);
+}
+
 /// Forget the choices [`keep_saves_inline`] made (a new module).
 pub fn forget_inline_saves() {
     INLINE_SAVES.with(|set| set.borrow_mut().clear());
@@ -221,7 +240,7 @@ pub fn forget_inline_saves() {
 /// Every choice outside a selection that the text of a function depends on
 /// (see [`with_shared_saves`], [`with_fast_division`] and the others): two
 /// compiles of one selection under equal flags write the same text.
-pub fn text_flags(name: &str) -> (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool) {
+pub fn text_flags(name: &str) -> (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool) {
     (
         BYTE_MULTIPLY.with(|a| a.get()),
         SPIKE.with(|a| a.get()),
@@ -229,6 +248,7 @@ pub fn text_flags(name: &str) -> (bool, bool, bool, bool, bool, bool, bool, bool
         FAST_DIVISION.with(|a| a.get()),
         FAST_MULTIPLY.with(|a| a.get()),
         SIZE_FAST_DIVISION.with(|a| a.get()),
+        GLUED_DIVISION.with(|a| a.get()),
         COMPACT_DIVISION16.with(|a| a.get()),
         SIZE_FAST_DIVISION16.with(|a| a.get()),
         WIDE_COMMUTE.with(|a| a.get()),
@@ -300,6 +320,19 @@ pub fn with_size_fast_division<R>(
     let before = SIZE_FAST_DIVISION.with(|a| a.replace(allowed));
     let result = f();
     SIZE_FAST_DIVISION.with(|a| a.set(before));
+    result
+}
+
+/// `f` with the speed long divisions calling their `_g` entries, which share
+/// the glue between them: a module that links several asks for them where
+/// bytes decide (`select::module_text`, `[[size_variant]] division32_glue`).
+pub fn with_glued_division<R>(
+    allowed: bool,
+    f: impl FnOnce() -> R,
+) -> R {
+    let before = GLUED_DIVISION.with(|a| a.replace(allowed));
+    let result = f();
+    GLUED_DIVISION.with(|a| a.set(before));
     result
 }
 
@@ -399,7 +432,7 @@ fn runtime_clobbers(callee: &str) -> Option<std::sync::Arc<std::collections::BTr
 /// after the allocation, and the registers the call reads are the same in each.
 fn entries_of(callee: &str) -> Vec<String> {
     let base = callee.strip_suffix("_byte").unwrap_or(callee);
-    ["_fast", "_fast_byte", "_fast_small", "_fast_lean", "_byte", ""]
+    ["_fast", "_fast_byte", "_fast_g", "_fast_byte_g", "_fast_small", "_fast_lean", "_byte", ""]
         .iter()
         .map(|entry| format!("{base}{entry}"))
         .collect()
@@ -2273,6 +2306,7 @@ fn pointer_cells(
                     }
                     code if crate::pointer_alu::pointer_alu(code).is_some_and(|fold| at == fold.ptr) => true,
                     op::STZP | op::LEASP16 | op::JSRI => at == 0,
+                    code if code == spill::LEAOLD => at == 0,
                     _ => false,
                 };
             if !pointer_use {
@@ -2314,6 +2348,7 @@ fn pointer_bases(items: &[Item]) -> HashSet<String> {
                 crate::pointer_alu::pointer_alu(code).expect("guarded").ptr
             }
             op::STZP | op::LEASP16 | op::JSRI => 0,
+            code if code == spill::LEAOLD => 0,
             _ => continue,
         };
         if let Some(Machine::Reg(cell)) = operands.get(at)
@@ -3316,6 +3351,44 @@ pub fn build_with_places(
                 let n = immediate(&o[0])? as u16;
                 b.push(Inst::new(Kind::Op("ADJSP"), vec![Operand::Def(Reg::Phys(reg::A)), Operand::Imm(i64::from(n))]));
             }
+            // rs0 := (rs0 - size) & -align, the old rs0 stored at rs0 + slot
+            code if code == spill::ALIGNSP => {
+                let mut align = Inst::new(
+                    Kind::Op("ALIGNSP"),
+                    vec![
+                        Operand::Def(Reg::Phys(reg::A)),
+                        Operand::Def(Reg::Phys(reg::Y)),
+                        Operand::Imm(immediate(&o[0])?),
+                        Operand::Imm(immediate(&o[1])?),
+                        Operand::Imm(immediate(&o[2])?),
+                    ],
+                );
+                align.side_effects = true;
+                b.push(align);
+            }
+            // d := the old rs0 + n
+            code if code == spill::LEAOLD => {
+                let (low, high) = b.write_word(name(&o[0])?)?;
+                let mut lea = Inst::new(
+                    Kind::Op("LEAOLD"),
+                    vec![
+                        Operand::Def(low),
+                        Operand::Def(high),
+                        Operand::Def(Reg::Phys(reg::A)),
+                        Operand::Def(Reg::Phys(reg::Y)),
+                        Operand::Imm(immediate(&o[1])? as u16 as i64),
+                        Operand::Imm(immediate(&o[2])?),
+                    ],
+                );
+                lea.may_load = true;
+                b.push(lea);
+            }
+            // rs0 := the old rs0, after the result copies: `a` is kept
+            code if code == spill::RESTORESP => {
+                let mut restore = Inst::new(Kind::Op("RESTORESP"), vec![Operand::Imm(immediate(&o[0])?)]);
+                restore.side_effects = true;
+                b.push(restore);
+            }
             op::JSR => {
                 let Machine::Label(callee) = &o[0] else { return Err(Unsupported("a call to a non-label".into())) };
                 b.call(callee);
@@ -3448,6 +3521,14 @@ pub fn build_with_places(
                 ret.barrier = true;
                 b.push(ret);
             }
+            // an empty inline-asm block: no bytes, but no pass moves a memory
+            // access across it
+            crate::select::MEMBARRIER => b.push(Inst {
+                may_load: true,
+                may_store: true,
+                side_effects: true,
+                ..Inst::new(Kind::Op("MEMBARRIER"), Vec::new())
+            }),
             other => return Err(Unsupported(format!("opcode {other}"))),
         }
         b.flush_packs();
@@ -3487,6 +3568,32 @@ impl<const STACK: bool> Jump for Mos<STACK> {
     }
 }
 
+/// The bytes `inst` opens the frame by: a downward move of `rs0`, or the
+/// realigning one.
+fn opened_bytes(inst: &Inst) -> Option<i64> {
+    match (inst.kind, &inst.operands[..]) {
+        (Kind::Op("ADJSP"), [_, Operand::Imm(n)]) if (*n as u16 as i16) < 0 => Some(-i64::from(*n as u16 as i16)),
+        (Kind::Op("ALIGNSP"), [_, _, Operand::Imm(size), ..]) => Some(*size),
+        _ => None,
+    }
+}
+
+/// An `ADJSP` either way, or the realigning prologue: at the entry, what opens
+/// the frame.
+fn adjusts_frame(inst: &Inst) -> bool {
+    matches!(inst.kind, Kind::Op("ADJSP" | "ALIGNSP"))
+}
+
+/// Gives back a realigned frame: `rs0` is reloaded from its slot.
+fn releases_realigned_frame(inst: &Inst) -> bool {
+    inst.kind == Kind::Op("RESTORESP")
+}
+
+/// Writes `rs0`.
+pub(crate) fn moves_stack_pointer(inst: &Inst) -> bool {
+    adjusts_frame(inst) || releases_realigned_frame(inst)
+}
+
 /// The physical registers the run of copies just before the return sets: the
 /// result. The frame is released between the copies of a result that does not
 /// need `a`, and those of the rest; the split of a word into the bytes of two
@@ -3497,7 +3604,8 @@ fn results(insts: &[Inst]) -> Vec<RegId> {
     for inst in insts.iter().rev() {
         match (inst.kind, inst.operands.first()) {
             (Kind::Copy, Some(Operand::Def(Reg::Phys(p)))) => out.push(*p),
-            (Kind::Op("ADJSP" | "UNPACK"), _) => {}
+            (Kind::Op("UNPACK"), _) => {}
+            _ if moves_stack_pointer(inst) => {}
             _ => break,
         }
     }
@@ -4446,7 +4554,12 @@ fn save_preserved<const STACK: bool>(
         let mut out = Vec::with_capacity(block.insts.len());
         for inst in std::mem::take(&mut block.insts) {
             if inst.kind == Kind::Op("RTS") {
+                // soft-stack slots are reloaded from `rs0`, so before a
+                // realigned frame gives it back. The hardware-stack
+                // restore may end in a jump that returns, so it stays after.
+                let release = out.pop_if(|inst: &mut Inst| STACK && releases_realigned_frame(inst));
                 out.extend(restores.iter().cloned());
+                out.extend(release);
             }
             out.push(inst);
         }
@@ -4455,7 +4568,7 @@ fn save_preserved<const STACK: bool>(
     // after the frame is allocated: its slots are addressed from the adjusted
     // stack pointer
     let entry = &mut function.blocks[0].insts;
-    let mut at = usize::from(entry.first().is_some_and(|inst| inst.kind == Kind::Op("ADJSP")));
+    let mut at = usize::from(entry.first().is_some_and(adjusts_frame));
     // an argument that arrives in `a` or `x` is copied out first: a push goes
     // through `a`. Not into a cell the push is about to save: the push would
     // keep the argument, and the caller's value of the cell would be lost.
@@ -4490,7 +4603,7 @@ fn save_preserved<const STACK: bool>(
 /// in `a` on the stack around itself.
 fn open_frame_before_slots(function: &mut MFunction<Class>) {
     let entry = &mut function.blocks[0].insts;
-    let Some(open) = entry.iter().position(|inst| inst.kind == Kind::Op("ADJSP")) else { return };
+    let Some(open) = entry.iter().position(adjusts_frame) else { return };
     let addresses_slot = |inst: &Inst| {
         matches!(inst.kind, Kind::Op("SPILL" | "RELOAD"))
             || inst.operands.iter().any(|o| matches!(o, Operand::Frame(_)))
@@ -4563,7 +4676,7 @@ fn emit_with<const STACK: bool>(
     }
     keep_carry_in_c(&mut function);
     // `LLRM_6502_NO_LICM` is the kill switch, for an A/B of one binary
-    if std::env::var_os("LLRM_6502_NO_LICM").is_none() {
+    if !llrm_support::env_set("LLRM_6502_NO_LICM") {
         crate::licm::hoist(&mut function);
     }
     let sunk = sink && machine_sink_in_place::<Mos<STACK>>(&mut function);
@@ -4586,14 +4699,8 @@ fn emit_with<const STACK: bool>(
     // the old frame (`old`: an incoming argument) moves up by them.
     let spilled: i64 = if STACK { slots.iter().map(|(_, class)| size_of(class)).sum::<usize>() as i64 } else { 0 };
     let all = function.blocks.iter().flat_map(|b| &b.insts);
-    let old: i64 = all
-        .clone()
-        .find_map(|i| match (i.kind, &i.operands[..]) {
-            (Kind::Op("ADJSP"), [_, Operand::Imm(n)]) if (*n as u16 as i16) < 0 => Some(-i64::from(*n as u16 as i16)),
-            _ => None,
-        })
-        .unwrap_or(0);
-    let has_frame = all.clone().any(|i| i.kind == Kind::Op("ADJSP"));
+    let old: i64 = all.clone().find_map(opened_bytes).unwrap_or(0);
+    let has_frame = all.clone().any(adjusts_frame);
     let slot_offset = |slot: i32| -> i64 {
         old + slots.iter().take_while(|(s, _)| *s != slot).map(|(_, class)| size_of(class) as i64).sum::<i64>()
     };
@@ -4647,16 +4754,29 @@ fn emit_with<const STACK: bool>(
     // DEVIATE (6502-2): decided at emission, where the pin's `isTailCall` is
     // decided in call lowering (as llvm-mos does). Exit: tail calls in the
     // 6502's call lowering.
-    let tail_call = |block: &Block, i: usize, pending: Option<i64>| {
+    //
+    // The `rts` is the next instruction, or, when the call ends its block, the
+    // whole of the block laid out after it (tail merging leaves one shared
+    // `rts` that the call falls into); that block keeps its other callers.
+    let tail_call = |b: usize, i: usize, pending: Option<i64>| {
+        let block = &function.blocks[b];
         let named = |inst: &Inst| {
             matches!(
                 &inst.operands[..],
                 [Operand::Symbol(callee, _), ..] if !callee.starts_with("__csave")
             )
         };
+        let returns = match block.insts.get(i + 1) {
+            Some(next) => next.kind == Kind::Op("RTS"),
+            None => function
+                .blocks
+                .get(b + 1)
+                .and_then(|after| after.insts.first())
+                .is_some_and(|first| first.kind == Kind::Op("RTS")),
+        };
         block.insts[i].kind == Kind::Op("JSR")
             && named(&block.insts[i])
-            && block.insts.get(i + 1).is_some_and(|next| next.kind == Kind::Op("RTS"))
+            && returns
             && pending.is_none()
             && !(spilled > 0 && !has_frame)
     };
@@ -4909,7 +5029,7 @@ fn emit_with<const STACK: bool>(
                     }
                 }
                 (Kind::Op("JSR"), [Operand::Symbol(callee, _), ..]) => {
-                    let jump = tail_call(block, i, pending);
+                    let jump = tail_call(b, i, pending);
                     // the speed variants of the variable long shifts move whole
                     // bytes first: 45 bytes more each, linked once, for 200
                     // clocks fewer per 8 bits. `__mulsi3_fast` (19 bytes more)
@@ -4955,7 +5075,13 @@ fn emit_with<const STACK: bool>(
                     } else {
                         ""
                     };
-                    writeln!(out, "  {} {callee}{entry}", if jump { "jmp" } else { "jsr" }).unwrap()
+                    let glued =
+                        if division && matches!(entry, "_fast" | "_fast_byte") && GLUED_DIVISION.with(|f| f.get()) {
+                            "_g"
+                        } else {
+                            ""
+                        };
+                    writeln!(out, "  {} {callee}{entry}{glued}", if jump { "jmp" } else { "jsr" }).unwrap()
                 }
                 // return address, then target-1, then rts into the callee; its
                 // own rts lands on the label
@@ -5166,7 +5292,7 @@ fn emit_with<const STACK: bool>(
                 (Kind::Op("RTS"), _) => {
                     // on the stack the frame is released last: the result
                     // copies after the epilogue may still reload spills
-                    let jumped = i.checked_sub(1).is_some_and(|before| tail_call(block, before, pending));
+                    let jumped = i.checked_sub(1).is_some_and(|before| tail_call(b, before, pending));
                     let release = pending.take().or((spilled > 0 && !has_frame).then_some(spilled));
                     if let Some(n) = release {
                         out.push_str("  pha\n");
@@ -5192,6 +5318,51 @@ fn emit_with<const STACK: bool>(
                             out.push_str("  pla\n");
                         }
                     }
+                }
+                (Kind::Op("ALIGNSP"), [_, _, Operand::Imm(size), Operand::Imm(align), Operand::Imm(slot)]) => {
+                    let size = (*size + spilled) as u16;
+                    let mask = (-*align) as u16;
+                    if a_live {
+                        out.push_str("  pha\n");
+                    }
+                    writeln!(out, "  lda rc1\n  pha\n  lda rc0\n  pha").unwrap();
+                    writeln!(out, "  sec\n  lda rc0\n  sbc #{}\n  and #{}\n  sta rc0", size & 0xFF, mask & 0xFF)
+                        .unwrap();
+                    writeln!(out, "  lda rc1\n  sbc #{}", size >> 8).unwrap();
+                    if mask >> 8 != 0xFF {
+                        writeln!(out, "  and #{}", mask >> 8).unwrap();
+                    }
+                    writeln!(out, "  sta rc1\n  ldy #{slot}\n  pla\n  sta (rc0),y\n  iny\n  pla\n  sta (rc0),y")
+                        .unwrap();
+                    if a_live {
+                        out.push_str("  pla\n");
+                    }
+                }
+                (Kind::Op("RESTORESP"), [Operand::Imm(slot)]) => {
+                    if a_live {
+                        out.push_str("  pha\n");
+                    }
+                    writeln!(
+                        out,
+                        "  ldy #{slot}\n  lda (rc0),y\n  pha\n  iny\n  lda (rc0),y\n  sta rc1\n  pla\n  sta rc0"
+                    )
+                    .unwrap();
+                    if a_live {
+                        out.push_str("  pla\n");
+                    }
+                }
+                (Kind::Op("LEAOLD"), [_, _, _, _, Operand::Imm(n), Operand::Imm(slot)]) => {
+                    let n = *n as u16;
+                    writeln!(out, "  ldy #{slot}\n  lda (rc0),y").unwrap();
+                    if n != 0 {
+                        writeln!(out, "  clc\n  adc #{}", n & 0xFF).unwrap();
+                    }
+                    move_byte(&mut out, regs[0], reg::A, false, None, None);
+                    writeln!(out, "  iny\n  lda (rc0),y").unwrap();
+                    if n != 0 {
+                        writeln!(out, "  adc #{}", n >> 8).unwrap();
+                    }
+                    move_byte(&mut out, regs[1], reg::A, false, None, None);
                 }
                 (Kind::Op("LEA"), [_, _, _, Operand::Imm(n)]) => {
                     let n = i64::from(*n as u16);
@@ -5394,12 +5565,14 @@ fn emit_with<const STACK: bool>(
                         }
                     }
                 }
+                // an empty inline-asm block: no bytes
+                (Kind::Op("MEMBARRIER"), _) => {}
                 (other, _) => return Err(format!("{other:?} has no expansion")),
             }
         }
         starts[b].push(out.lines.len());
     }
-    if std::env::var_os("LLRM_6502_CHECK_FLAGS").is_some() {
+    if llrm_support::env_set("LLRM_6502_CHECK_FLAGS") {
         crate::flagcheck::verify(&function, &starts, &out.lines)?;
     }
     let slots: Vec<(String, usize)> =
@@ -5664,7 +5837,7 @@ fn with_lines(
 /// Whether `LLRM_6502_SPIKE` asks for the spike graph-colouring allocator, to
 /// measure against.
 fn spike_asked() -> bool {
-    SPIKE.with(|one| one.get()) || std::env::var_os("LLRM_6502_SPIKE").is_some()
+    SPIKE.with(|one| one.get()) || llrm_support::env_set("LLRM_6502_SPIKE")
 }
 
 /// `f` with the spike allocator doing the allocation: the tests of its spill
@@ -5773,7 +5946,7 @@ fn allocate_greedy<T: Target<Class = Class>>(
             }
         }
     }
-    if std::env::var_os("LLRM_6502_CHECK").is_some() {
+    if llrm_support::env_set("LLRM_6502_CHECK") {
         llrm_spike_mf::regalloc::GraphColoring::<T>::by_frequency(false).check(function, &assignment)?;
     }
     Ok((assignment, slots))

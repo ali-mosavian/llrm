@@ -1,6 +1,12 @@
 //! Repeated instruction sequences of a module as called routines, when that is
 //! fewer bytes.
 //!
+//! # Switches
+//! Off: the `Request` pass `-fno-outline` (tests; `llrm-cc` and `llrm-6502-llc`
+//! do not take it) or `LLRM_6502_NO_OUTLINE=1` in the environment (an A/B of
+//! one binary). `LLRM_6502_OUTLINE_PLAIN=0` drops only the variant outlined
+//! before known constants move.
+//!
 //! # How it works
 //! Translation of the pin's `MachineOutliner` (`llvm/lib/CodeGen/
 //! MachineOutliner.cpp`), over the finished text of the module:
@@ -41,7 +47,7 @@
 //! pushes a frame (`__csave`): a call to a function of the program may recurse,
 //! and every level would hold two more bytes of the return stack.
 
-use std::collections::HashMap;
+use llrm_support::hash::HashMap;
 
 use crate::asm::{Inst, Line, Op, Operand};
 
@@ -156,7 +162,7 @@ fn legal(
 /// around it: a backward branch makes a loop of the lines from its target to
 /// itself.
 fn weights(lines: &[Line]) -> Vec<u64> {
-    let mut labels: HashMap<&str, usize> = HashMap::new();
+    let mut labels: HashMap<&str, usize> = HashMap::default();
     for (at, line) in lines.iter().enumerate() {
         if let Line::Label(name) = line {
             labels.insert(name, at);
@@ -176,12 +182,84 @@ fn weights(lines: &[Line]) -> Vec<u64> {
         }
     }
     let mut depth = 0i32;
-    change[..lines.len()]
+    let in_function: Vec<u64> = change[..lines.len()]
         .iter()
         .map(|delta| {
             depth += delta;
             LOOP_TRIPS.pow((depth as u32).min(MOST_LOOPS))
         })
+        .collect();
+    scaled_by_callers(lines, in_function)
+}
+
+/// `in_function` weights each line by the loops of its own function; a
+/// function called from a loop runs as often as that loop does, so its lines
+/// are scaled by the weight of its call sites (`staticlocals::call_weights`:
+/// each `jsr` counts the run of its own line, the callers' entry runs
+/// included). A call of a function by itself is one more loop level of its
+/// own lines: the recursion runs the body again for each depth.
+fn scaled_by_callers(
+    lines: &[Line],
+    in_function: Vec<u64>,
+) -> Vec<u64> {
+    let calls = |line: &Line| match line {
+        Line::Inst(Inst { op: Op::Jsr, operand, .. }) => operand.name().map(str::to_owned),
+        _ => None,
+    };
+    // a function is a label something calls or the module exports
+    let mut callees: llrm_support::hash::HashSet<String> = lines.iter().filter_map(calls).collect();
+    for line in lines {
+        if let Line::Raw(text) = line {
+            if let Some(name) = text.trim().strip_prefix(".export ") {
+                callees.insert(name.trim().to_owned());
+            }
+        }
+    }
+    // the function a line is in: the last label that something calls
+    let mut owner: Vec<Option<usize>> = Vec::with_capacity(lines.len());
+    let mut names: Vec<&str> = Vec::new();
+    let mut at_name: HashMap<&str, usize> = HashMap::default();
+    let mut current = None;
+    for line in lines {
+        if let Line::Label(name) = line {
+            if callees.contains(name.as_str()) {
+                names.push(name);
+                at_name.insert(name, names.len() - 1);
+                current = Some(names.len() - 1);
+            }
+        }
+        owner.push(current);
+    }
+    if names.is_empty() {
+        return in_function;
+    }
+    let most = LOOP_TRIPS.pow(MOST_LOOPS);
+    let mut entry = vec![1u64; names.len()];
+    let mut recursive = vec![false; names.len()];
+    for _ in 0..4 {
+        let mut next = vec![0u64; names.len()];
+        for (at, line) in lines.iter().enumerate() {
+            let Some(callee) = calls(line).and_then(|name| at_name.get(name.as_str()).copied()) else { continue };
+            if owner[at] == Some(callee) {
+                recursive[callee] = true;
+                continue;
+            }
+            let caller = owner[at].map_or(1, |function| entry[function]);
+            next[callee] = (next[callee] + in_function[at] * caller).min(most);
+        }
+        for (one, sum) in entry.iter_mut().zip(next) {
+            *one = sum.max(1);
+        }
+    }
+    for (one, recursion) in entry.iter_mut().zip(&recursive) {
+        if *recursion {
+            *one = (*one * LOOP_TRIPS).min(most);
+        }
+    }
+    in_function
+        .iter()
+        .zip(&owner)
+        .map(|(weight, function)| (weight * function.map_or(1, |one| entry[one])).min(most))
         .collect()
 }
 
@@ -194,7 +272,7 @@ struct Mapper {
 
 impl Mapper {
     fn new(lines: &[Line]) -> Mapper {
-        let mut by_text: HashMap<String, u32> = HashMap::new();
+        let mut by_text: HashMap<String, u32> = HashMap::default();
         let (mut ids, mut legal_at) = (Vec::with_capacity(lines.len() + 1), Vec::with_capacity(lines.len()));
         let mut unique = u32::MAX;
         let mut in_macro = false;
@@ -249,7 +327,8 @@ struct SuffixTree<'a> {
 
 impl<'a> SuffixTree<'a> {
     fn new(text: &'a [u32]) -> SuffixTree<'a> {
-        let mut tree = SuffixTree { text, nodes: vec![Node { start: 0, end: 0, link: 0, children: HashMap::new() }] };
+        let mut tree =
+            SuffixTree { text, nodes: vec![Node { start: 0, end: 0, link: 0, children: HashMap::default() }] };
         let (mut active_node, mut active_edge, mut active_len) = (0usize, 0usize, 0usize);
         let mut remainder = 0usize;
         for i in 0..text.len() {
@@ -286,7 +365,7 @@ impl<'a> SuffixTree<'a> {
                 }
                 let split = tree.nodes.len();
                 let start = tree.nodes[next].start;
-                tree.nodes.push(Node { start, end: start + active_len, link: 0, children: HashMap::new() });
+                tree.nodes.push(Node { start, end: start + active_len, link: 0, children: HashMap::default() });
                 tree.nodes[active_node].children.insert(edge, split);
                 let leaf = tree.leaf(i);
                 tree.nodes[split].children.insert(text[i], leaf);
@@ -325,7 +404,7 @@ impl<'a> SuffixTree<'a> {
         &mut self,
         start: usize,
     ) -> usize {
-        self.nodes.push(Node { start, end: LEAF, link: 0, children: HashMap::new() });
+        self.nodes.push(Node { start, end: LEAF, link: 0, children: HashMap::default() });
         self.nodes.len() - 1
     }
 
@@ -345,7 +424,7 @@ impl<'a> SuffixTree<'a> {
         let mut found = Vec::new();
         // (node, string length at it, children done)
         let mut stack: Vec<(usize, usize, bool)> = vec![(0, 0, false)];
-        let mut starts: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut starts: HashMap<usize, Vec<usize>> = HashMap::default();
         while let Some((node, depth, done)) = stack.pop() {
             let me = &self.nodes[node];
             if me.children.is_empty() {
@@ -526,7 +605,7 @@ fn rewrite(
     chosen: &[Chosen],
     newline: bool,
 ) -> String {
-    let mut replace: HashMap<usize, usize> = HashMap::new();
+    let mut replace: HashMap<usize, usize> = HashMap::default();
     for (index, one) in chosen.iter().enumerate() {
         for &place in &one.places {
             replace.insert(place, index);

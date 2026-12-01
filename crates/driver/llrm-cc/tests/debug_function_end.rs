@@ -1,7 +1,9 @@
 //! A function's debug range ends where its code ends.
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
 use std::process::Command;
@@ -47,10 +49,9 @@ fn high_pcs(info: &str) -> Vec<(String, u64)> {
 #[test]
 fn a_functions_debug_range_ends_at_its_size_not_at_the_next_function() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let object = std::env::temp_dir().join(format!("debug_end_{}.o", std::process::id()));
-    let made = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
-        .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+    let object = scratch::dir("debug_end").join("out.o");
+    let made = tools::cc("x86_64-linux")
+        .env("LLRM_LLC", tools::llc())
         .args(["-c", "-m64", "-O2", "-g", "-fobject-format=elf"])
         .arg(root.join("tests/cc/eh_frame/leaf.c"))
         .arg("-o")

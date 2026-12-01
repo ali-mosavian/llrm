@@ -96,8 +96,8 @@ pub struct Target {
     /// What llrm-llc is told the module's layout is (its target's
     /// `datalayout.toml`).
     pub datalayout: String,
-    /// What clang prints for the triple where it spells the same layout
-    /// differently; absent, `datalayout`.
+    /// What clang prints for the triple where it differs from `datalayout`,
+    /// which replaces it; absent, `datalayout`.
     pub clang_datalayout: Option<String>,
     pub clang: Vec<String>,
     pub llc: Vec<String>,
@@ -131,13 +131,22 @@ pub struct Target {
     /// only as a module flag it may leave out.
     #[serde(default)]
     pub llc_reloc: bool,
-    /// DEVIATE UNROLL-O1 (owner x86-m32, exit 2026-11-27): `-funroll-loops` is
+    /// DEVIATE UNROLL-O1 (owner x86-m32, exit 2026-12-21): `-funroll-loops` is
     /// the default at `-O1`. clang's `UnrollLoops` is off there, so it marks
     /// every loop `llvm.loop.unroll.disable` (CGLoopInfo.cpp#L820) and the
     /// pin's -O1 never unrolls; gcc does (x_life O1: 64k taken `jne` against
-    /// gcc's 16k).
+    /// gcc's 16k). Measured 2026-11-30, m32 -O1, 30 bench cells: ours is -4.1%
+    /// clocks geomean against `-fno-unroll-loops` (8 cells faster, 1 slower:
+    /// nbody_fixed +0.5%; matmul -38%, crc -27%), +4396 B.
     #[serde(default)]
     pub unroll_at_o1: bool,
+    /// DEVIATE DIRECT-EXTERN-PIE (owner w11, review 2027-01-31): clang's
+    /// `-fdirect-access-external-data` is the default under `-fPIE` (an
+    /// executable), never `-fPIC`. The pin's clang reads an external variable
+    /// through the GOT; gcc and the linker's copy relocation read it with one
+    /// `mov eax, [rip + sym]`.
+    #[serde(default)]
+    pub direct_extern_at_pie: bool,
     /// DEVIATE JUMPTHREAD-O1 (owner m68k-lsr-addressing, exit 2026-12-04; the
     /// m32 rows extend it, owner x87, exit 2026-11-27; the m64 rows, owner
     /// x86-m64, exit 2026-11-24; the 6502 rows, owner 6502, exit
@@ -146,25 +155,33 @@ pub struct Target {
     /// so clang's IR keeps a latch branch on a compare tested one block up.
     #[serde(default)]
     pub thread_jumps_at_o1: bool,
-    /// DEVIATE SPEED-O1 (owner x86-m32-b, exit 2026-11-24; user ruling
+    /// DEVIATE SPEED-O1 (owner x86-m32, exit 2026-12-21; user ruling
     /// 2026-11-14: -O1 to -O3 match the best compiler by clocks):
     /// `-fllrm-speed-rate` is the default at `-O1`, so the target's byte
     /// price at speed counts there as at -O2. The pin's -O1 gates every
-    /// metric alone.
+    /// metric alone. Measured 2026-11-30, m32 -O1, 30 bench cells: ours is
+    /// -5.4% clocks geomean against `-fno-llrm-speed-rate` (15 cells faster, 3
+    /// slower: fib +3.2%; matmul -39%, quicksort -11%), +4714 B; QB +30217 B.
     #[serde(default)]
     pub speed_rate_at_o1: bool,
-    /// DEVIATE PRE-O1 (owner x86-m16-b, exit 2026-11-24; user ruling
+    /// DEVIATE PRE-O1 (owner x86-m16, exit 2026-12-31; user ruling
     /// 2026-11-14: -O1 to -O3 match the best compiler by clocks): `-ftree-pre`
     /// is the default at `-O1`, so GVN makes a partial redundancy full there as
     /// at -O2. The pin's -O1 GVN does not (`GVNOptions` default, PRE off).
+    ///
+    /// Measured 2026-11-26 (d08d2613c7, m16 C/Nib/BASIC at -O1, 194 cells): the
+    /// pin's rule is +0.26% geomean clocks and +195 B; 17 cells slower
+    /// (rectwo +43%, bintree +17%, grep +11%), 9 faster (stft_fixed~bounds
+    /// -37%, recfloat -14%, lru -9%).
     #[serde(default)]
     pub pre_at_o1: bool,
-    /// DEVIATE REC-O1 (owner x86-m32-b, exit 2026-11-24):
+    /// DEVIATE REC-O1 (owner x86-m32, exit 2026-12-21):
     /// `-fno-inline-recursive` is the default at `-O1`. gcc's recursive
     /// inlining is `-finline-small-functions` (-O2 and up), and neither bar
     /// compiler makes copies of a recursion at -O1; SPEED-O1 turned them on
     /// as a side effect (bintree -O1 995 B against 292 B, no counted clock
-    /// gained).
+    /// gained). Measured 2026-11-30: without it bintree is 1433 B against
+    /// 557, fib 708 B against 199 (the pin's clang -O1 makes none: 199 B).
     #[serde(default)]
     pub no_recursion_at_o1: bool,
     /// `-fwhole-program` is the default where the driver links one C source
@@ -358,11 +375,27 @@ fn description_path(
     format!("{ROOT}/crates/target/llrm-{name}/src/machines/{}", file.unwrap_or("datalayout.toml"))
 }
 
-fn c_abi_of(target: &Target) -> Result<Option<CAbi>, String> {
+fn description_of(target: &Target) -> Result<Option<(String, toml::Table)>, String> {
     let Some(name) = &target.description else { return Ok(None) };
     let path = description_path(name, target.description_file.as_deref());
     let text = description_text(name, target.description_file.as_deref(), &path)?;
-    let table: toml::Table = text.parse().map_err(|error| format!("{path}: {error}"))?;
+    let table = text.parse().map_err(|error| format!("{path}: {error}"))?;
+    Ok(Some((path, table)))
+}
+
+/// The description's `predefines` as clang's `-D` words.
+fn predefine_flags(target: &Target) -> Result<Vec<String>, String> {
+    let Some((path, table)) = description_of(target)? else { return Ok(Vec::new()) };
+    let Some(predefines) = table.get("predefines") else { return Ok(Vec::new()) };
+    let words = predefines.as_array().ok_or(format!("{path}: predefines is not a list"))?;
+    words
+        .iter()
+        .map(|word| word.as_str().map(|word| format!("-D{word}")).ok_or(format!("{path}: a predefine is not a string")))
+        .collect()
+}
+
+fn c_abi_of(target: &Target) -> Result<Option<CAbi>, String> {
+    let Some((path, table)) = description_of(target)? else { return Ok(None) };
     let c = table.get("c").and_then(toml::Value::as_table).ok_or(format!("{path}: no [c]"))?;
     let size = |key: &str| -> Result<u32, String> {
         c.get(key)
@@ -388,20 +421,77 @@ fn c_abi_of(target: &Target) -> Result<Option<CAbi>, String> {
     Ok(Some(sizes))
 }
 
+/// The inline-assembly facts of the target crate `description` names.
+pub fn inline_asm_facts(description: &str) -> Option<llrm_target::inline_asm::InlineAsm> {
+    let arm64: std::rc::Rc<dyn llrm_target::Target> = std::rc::Rc::new(llrm_arm64::description::Arm64);
+    llrm_driver::all().into_iter().chain([arm64]).find(|one| one.name() == description)?.inline_asm()
+}
+
 pub fn targets(text: &str) -> Result<BTreeMap<String, Target>, String> {
     let mut table: BTreeMap<String, Target> = toml::from_str(text).map_err(|error| format!("targets.toml: {error}"))?;
     for target in table.values_mut() {
-        target.datalayout = expanded(&target.datalayout)?;
-        target.c_abi = c_abi_of(target)?;
-        target.clang_datalayout = target.clang_datalayout.take().map(|one| expanded(&one)).transpose()?;
-        for word in target.clang.iter_mut().chain(&mut target.llc) {
-            *word = with_root(word);
-        }
-        for word in target.clang.iter_mut().chain(&mut target.llc).chain(&mut target.link) {
-            *word = with_ow(&with_environment(word), &cache_dir());
-        }
+        finished(target)?;
     }
     Ok(table)
+}
+
+/// `target` with its `{datalayout:..}` filled in, its C ABI and its flags
+/// resolved.
+fn finished(target: &mut Target) -> Result<(), String> {
+    target.datalayout = expanded(&target.datalayout)?;
+    target.c_abi = c_abi_of(target)?;
+    target.clang.extend(predefine_flags(target)?);
+    target.clang_datalayout = target.clang_datalayout.take().map(|one| expanded(&one)).transpose()?;
+    for word in target.clang.iter_mut().chain(&mut target.llc) {
+        *word = with_root(word);
+    }
+    for word in target.clang.iter_mut().chain(&mut target.llc).chain(&mut target.link) {
+        *word = with_ow(&with_environment(word), &cache_dir());
+    }
+    Ok(())
+}
+
+/// The table [`targets`] gives, holding only the row `wanted` names (by name
+/// or by triple): a compile reads one row, and parsing and resolving all of
+/// them cost 10 M instructions, a third of an empty file's compile. Where the
+/// text has no such row, or a shape the split does not read, the whole table
+/// is made.
+pub fn targets_for(
+    text: &str,
+    wanted: &str,
+) -> Result<BTreeMap<String, Target>, String> {
+    let mut rows: Vec<(&str, &str)> = Vec::new();
+    let mut at = 0;
+    let mut open: Option<(&str, usize)> = None;
+    for line in text.split_inclusive('\n') {
+        let header = line.trim_end().strip_prefix('[').and_then(|rest| rest.strip_suffix(']'));
+        if let Some(name) = header.filter(|name| !name.contains(['[', ']', '.', '"', '\''])) {
+            if let Some((was, from)) = open.replace((name, at + line.len())) {
+                rows.push((was, &text[from..at]));
+            }
+        } else if open.is_none() && !line.trim().is_empty() && !line.trim_start().starts_with('#') {
+            return targets(text);
+        } else if line.trim_start().starts_with('[') {
+            return targets(text);
+        }
+        at += line.len();
+    }
+    if let Some((was, from)) = open {
+        rows.push((was, &text[from..]));
+    }
+    let by_triple = format!("triple = \"{wanted}\"");
+    let row = rows
+        .iter()
+        .find(|(name, _)| *name == wanted)
+        // As `target_named` has it: of rows sharing a triple, the first by
+        // name.
+        .or_else(|| {
+            rows.iter().filter(|(_, body)| body.lines().any(|line| line.trim() == by_triple)).min_by_key(|row| row.0)
+        });
+    let Some(&(name, body)) = row else { return targets(text) };
+    let mut target: Target = toml::from_str(body).map_err(|error| format!("targets.toml: [{name}]: {error}"))?;
+    finished(&mut target)?;
+    Ok(BTreeMap::from([(name.to_owned(), target)]))
 }
 
 #[derive(Debug, PartialEq)]
@@ -735,11 +825,34 @@ pub fn clang_flags(
     if unrolls_at_o1(target, build) {
         flags.push("-funroll-loops".into());
     }
+    if directs_extern_data(target, build) {
+        flags.push("-fdirect-access-external-data".into());
+    }
     // Clang takes `-fexcess-precision=` where the backend does not.
     if !target.llc_passes {
         flags.extend(build.llc.iter().filter(|flag| flag.starts_with("-fexcess-precision=")).cloned());
     }
     flags
+}
+
+/// Whether the target's `-fPIE` takes `-fdirect-access-external-data` as its
+/// default: unless the command line states either
+/// `-f[no-]direct-access-external-data`, and never where the last of the
+/// `-f[no-]pic`/`-f[no-]pie` family is `-fpic`/`-fPIC` (shared code).
+fn directs_extern_data(
+    target: &Target,
+    build: &Build,
+) -> bool {
+    target.direct_extern_at_pie
+        && build.clang.iter().rev().find_map(|flag| match flag.as_str() {
+            "-fpie" | "-fPIE" => Some(true),
+            "-fpic" | "-fPIC" | "-fno-pic" | "-fno-PIC" | "-fno-pie" | "-fno-PIE" => Some(false),
+            _ => None,
+        }) == Some(true)
+        && !build
+            .clang
+            .iter()
+            .any(|flag| flag == "-fdirect-access-external-data" || flag == "-fno-direct-access-external-data")
 }
 
 /// Whether the target's `-O1` takes `-funroll-loops` as its default: unless the
@@ -945,24 +1058,40 @@ pub fn link_command(
     Ok(command)
 }
 
-/// The error for a clang whose datalayout differs from the table's. A row with
-/// a `clang_env` takes the fork's clang from that variable, and falls back to
-/// the pin's, which has no 16-bit layout: the message names the variable when
-/// it is unset.
+/// Whether clang's printed datalayout lays types out as the one the row
+/// expects clang to print, which `datalayout` then replaces.
+fn clang_layout_matches(
+    printed: &str,
+    target: &Target,
+) -> bool {
+    let expected = target.clang_datalayout.as_deref().unwrap_or(&target.datalayout);
+    printed == expected || layout_facts(printed) == layout_facts(expected)
+}
+
+/// The error for a clang whose datalayout differs from the row's.
 fn layout_mismatch(
     path: &str,
     printed: &str,
     target: &Target,
-    var: impl Fn(&str) -> Option<std::ffi::OsString>,
 ) -> String {
-    let mut message = format!(
-        "{path}: clang's datalayout `{printed}` lays types out differently from the table's `{}`",
-        target.datalayout
-    );
-    if let Some(name) = target.clang_env.as_deref().filter(|name| var(name).is_none()) {
-        message.push_str(&format!(" (this row needs the fork's clang: set {name}; the pin's clang was used)"));
-    }
-    message
+    format!(
+        "{path}: clang's datalayout `{printed}` lays types out differently from the row's `{}`",
+        target.clang_datalayout.as_deref().unwrap_or(&target.datalayout)
+    )
+}
+
+/// A row with a `clang_env` needs that clang: its ABI is not the pin's (m16's
+/// 16-bit layout, m68k's 2-byte alignment), so the pin's would compile it to
+/// another layout, silently where the datalayout strings agree (m68k).
+fn missing_clang(
+    target: &Target,
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Option<String> {
+    let name = target.clang_env.as_deref().filter(|name| var(name).is_none())?;
+    Some(format!(
+        "{} needs the clang {name} names (its ABI layout is not the pin's clang's): set {name}, or build it with toolchain/clangbuild.sh",
+        target.triple
+    ))
 }
 
 fn clang_path(target: &Target) -> PathBuf {
@@ -1045,6 +1174,9 @@ fn stem(input: &str) -> String {
 /// unset `{env:NAME}` or the Open Watcom tree `{ow}`. Said before anything
 /// runs, so a missing tree never reads as a failed compile.
 fn unresolved(target: &Target) -> Option<String> {
+    if let Some(why) = missing_clang(target, |name| std::env::var_os(name)) {
+        return Some(why);
+    }
     let words = || target.clang.iter().chain(&target.llc);
     if let Some(open) = words().find(|word| word.contains("{env:")) {
         return Some(unset(open).trim_start_matches("llrm-cc: ").to_owned());
@@ -1164,26 +1296,22 @@ fn build(
                 }
                 std::fs::write(&ir, &text).map_err(|error| fail(format!("{}: {error}", ir.display())))?;
                 let printed = datalayout_of(&text).unwrap_or_default();
-                let expected = target.clang_datalayout.as_deref().unwrap_or(&target.datalayout);
-                if printed != expected && layout_facts(printed) != layout_facts(&target.datalayout) {
-                    return Err(fail(layout_mismatch(path, printed, target, |name| std::env::var_os(name))));
+                if !clang_layout_matches(printed, target) {
+                    return Err(fail(layout_mismatch(path, printed, target)));
                 }
                 if printed != target.datalayout {
                     let line = format!("target datalayout = \"{printed}\"");
                     let fixed = text.replacen(&line, &format!("target datalayout = \"{}\"", target.datalayout), 1);
                     std::fs::write(&ir, fixed).map_err(|error| fail(format!("{}: {error}", ir.display())))?;
                 }
-                // flat x86 code: the mode the block is assembled and named in
-                let flat: Option<u8> = if target.triple.starts_with("x86_64") {
-                    Some(64)
-                } else if target.triple.starts_with("i486")
-                    || target.triple.starts_with("i386") && !target.triple.contains("code16")
-                {
-                    Some(32)
+                let facts = if text.contains(" asm ") {
+                    target.description.as_deref().and_then(inline_asm_facts)
                 } else {
                     None
                 };
-                if text.contains(" asm ") && flat.is_some() || text.contains(" asm sideeffect ") {
+                if let Some(facts) = facts.filter(|one| one.flat || text.contains(" asm sideeffect ")) {
+                    // flat code: the mode the block is assembled and named in
+                    let flat = facts.flat.then_some(facts.bits);
                     let mut scratch_number = 0;
                     let mut assemble = |source: &str| -> Result<Vec<u8>, String> {
                         scratch_number += 1;
@@ -1197,21 +1325,52 @@ fn build(
                             Command::new(program).args(args).status().map(|one| one.success()).unwrap_or(false)
                         };
                         let (sp, op, bp) = (s.display().to_string(), o.display().to_string(), b.display().to_string());
-                        let assembler = if flat == Some(64) { "x86_64-unknown-none" } else { "i386-unknown-none" };
-                        if !ran(&clang, &["-target", assembler, "-x", "assembler", "-c", &sp, "-o", &op])
-                            || !ran(Path::new("objcopy"), &["-O", "binary", "--only-section=.text", &op, &bp])
-                        {
-                            return Err(format!("asm: could not assemble\n{source}"));
+                        let assembler = match flat {
+                            Some(llrm_mir::intrinsics::AARCH64) => "aarch64-unknown-none",
+                            Some(64) => "x86_64-unknown-none",
+                            _ => "i386-unknown-none",
+                        };
+                        // A block is assembled by the pin clang the route
+                        // resolves (`clang_path`);
+                        // LLRM_A64_CLANG names one built with the
+                        // AArch64 target, and a binutils objcopy for AArch64
+                        // (LLRM_A64_OBJCOPY) cuts out its `.text`.
+                        let (assembler_program, objcopy) = if flat == Some(llrm_mir::intrinsics::AARCH64) {
+                            (
+                                std::env::var_os("LLRM_A64_CLANG").map_or_else(|| clang.clone(), PathBuf::from),
+                                std::env::var_os("LLRM_A64_OBJCOPY")
+                                    .map_or_else(|| PathBuf::from("aarch64-linux-gnu-objcopy"), PathBuf::from),
+                            )
+                        } else {
+                            (clang.clone(), PathBuf::from("objcopy"))
+                        };
+                        if !ran(&assembler_program, &["-target", assembler, "-x", "assembler", "-c", &sp, "-o", &op]) {
+                            return Err(format!(
+                                "asm: could not assemble with {} (set LLRM_A64_CLANG to a pin clang with the AArch64 target)\n{source}",
+                                assembler_program.display()
+                            ));
+                        }
+                        if !ran(&objcopy, &["-O", "binary", "--only-section=.text", &op, &bp]) {
+                            return Err(format!(
+                                "asm: could not cut .text with {} (set LLRM_A64_OBJCOPY)\n{source}",
+                                objcopy.display()
+                            ));
                         }
                         std::fs::read(&b).map_err(|error| error.to_string())
                     };
                     let source = std::fs::read_to_string(&ir).map_err(|e| fail(e.to_string()))?;
-                    let translated = match flat {
-                        Some(bits) => inline_asm::translate_flat(&source, bits, &mut assemble),
-                        None => inline_asm::translate(&source, &mut assemble),
+                    let translated = if facts.flat {
+                        inline_asm::translate_flat(&source, facts, &mut assemble)
+                    } else {
+                        inline_asm::translate(&source, &facts, &mut assemble)
                     }
                     .map_err(|why| fail(format!("{path}: {why}")))?;
                     std::fs::write(&ir, translated).map_err(|error| fail(format!("{}: {error}", ir.display())))?;
+                } else if text.contains(" asm ") {
+                    let source = std::fs::read_to_string(&ir).map_err(|e| fail(e.to_string()))?;
+                    let hidden =
+                        inline_asm::with_empty_asm_hidden(&source).map_err(|why| fail(format!("{path}: {why}")))?;
+                    std::fs::write(&ir, hidden).map_err(|error| fail(format!("{}: {error}", ir.display())))?;
                 }
                 let object = want(if build.stop == Stop::Assembly { "s" } else { "o" });
                 // A switch clang got as well is taken there.
@@ -1291,15 +1450,15 @@ pub fn run_main(argv: &[String]) -> i32 {
             eprintln!("llrm-cc: {why}");
             2
         })?;
-        let table = targets(TARGETS).map_err(|why| {
-            eprintln!("llrm-cc: {why}");
-            1
-        })?;
         let (named, job) = parse(argv).map_err(|why| {
             eprintln!("llrm-cc: {why}");
             1
         })?;
         let name = named.or_else(|| std::env::var("LLRM_CC_TARGET").ok()).unwrap_or_else(|| DEFAULT_TARGET.into());
+        let table = targets_for(TARGETS, &name).map_err(|why| {
+            eprintln!("llrm-cc: {why}");
+            1
+        })?;
         let target = target_named(&table, &name).map_err(|why| {
             eprintln!("llrm-cc: {why}");
             1

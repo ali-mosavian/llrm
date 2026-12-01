@@ -57,6 +57,7 @@ fn opcode_name(code: u32) -> Option<&'static str> {
             super::call::MEMMOVE_Q => Some("LLRM_MEMMOVE_Q"),
             super::call::MEMSET_Q => Some("LLRM_MEMSET_Q"),
             super::call::SAVE_Q => Some("LLRM_SAVE_Q"),
+            super::call::LLRM_ASM => Some("LLRM_ASM"),
             _ => None,
         })
 }
@@ -768,7 +769,7 @@ fn vector_inst(
             Arrangement::D2 => "i64",
             Arrangement::B8 | Arrangement::H4 | Arrangement::S2 => unreachable!("listed above"),
         };
-        if name == format!("DUP{suffix}") {
+        if is_name(name, &["DUP", suffix]) {
             return Some(match operands {
                 [Operand::Fpr(rn), Operand::Imm(index)] => {
                     Ok(Inst::VectorDupScalar { lanes, rd, rn: *rn, index: *index as u8 })
@@ -808,8 +809,7 @@ fn vector_inst(
         VectorLongOp::Umlal,
         VectorLongOp::Smlal,
     ] {
-        let Some(rest) = name.strip_prefix(&op.mnemonic().to_uppercase()).and_then(|rest| rest.strip_prefix('v'))
-        else {
+        let Some(rest) = strip_mnemonic(name, op.mnemonic()).and_then(|rest| rest.strip_prefix('v')) else {
             continue;
         };
         let narrow = rest.split('_').next().unwrap_or(rest);
@@ -884,7 +884,7 @@ fn vector_inst(
             (Arrangement::D2, false) => "v2i32",
             _ => "v4i32",
         };
-        if name == format!("XTN{narrow}") {
+        if is_name(name, &["XTN", narrow]) {
             return Some(match operands {
                 [Operand::Fpr(rn)] | [Operand::Fpr(_), Operand::Fpr(rn)] => {
                     Ok(Inst::VectorNarrow { high, shift: None, wide, rd, rn: *rn })
@@ -892,7 +892,7 @@ fn vector_inst(
                 _ => wrong(),
             });
         }
-        if name == format!("SHRN{narrow}_shift") {
+        if is_name(name, &["SHRN", narrow, "_shift"]) {
             return Some(match operands {
                 [Operand::Fpr(rn), Operand::Imm(amount)]
                 | [Operand::Fpr(_), Operand::Fpr(rn), Operand::Imm(amount)] => {
@@ -922,7 +922,7 @@ fn vector_inst(
                 Arrangement::H4 => "v4i16",
                 Arrangement::S2 => "v2i32",
             };
-            if name == format!("{}{lane}", kind.stem()) {
+            if is_name(name, &[kind.stem(), lane]) {
                 return Some(match operands {
                     [Operand::Fpr(rn), Operand::Fpr(rm)] => {
                         Ok(Inst::VectorPermute { kind, lanes, rd, rn: *rn, rm: *rm })
@@ -1098,6 +1098,38 @@ fn vector_inst(
     None
 }
 
+/// Whether `name` is `parts` written one after another: the comparison
+/// `name == parts.concat()` without building the string.
+fn is_name(
+    name: &str,
+    parts: &[&str],
+) -> bool {
+    let mut rest = name;
+    for part in parts {
+        match rest.strip_prefix(part) {
+            Some(after) => rest = after,
+            None => return false,
+        }
+    }
+    rest.is_empty()
+}
+
+/// `name` without its leading `mnemonic`, which the name writes in capitals.
+fn strip_mnemonic<'a>(
+    name: &'a str,
+    mnemonic: &str,
+) -> Option<&'a str> {
+    let head = name.get(..mnemonic.len())?;
+    head.eq_ignore_ascii_case(mnemonic).then(|| &name[mnemonic.len()..])
+}
+
+/// Whether `name` is a float or vector row `float_inst` reads: the question
+/// the emitter asks of every selected node, so it must cost no allocation.
+#[doc(hidden)]
+pub fn names_a_float_row(name: &str) -> bool {
+    float_inst(name, Vreg(0), Gpr(0), &[]).is_some()
+}
+
 /// A float machine node as an instruction: the float arithmetic, compare,
 /// select, conversion and move rows. `None` for any other opcode. The
 /// destination is a float register, or a general one for a conversion to an
@@ -1250,15 +1282,20 @@ fn float_inst(
             });
         }
     }
-    // `UCVTFv1i32`: the integer in the low lane of a vector register.
-    if let Some(rest) = name.strip_prefix("SCVTFv1i").or_else(|| name.strip_prefix("UCVTFv1i")) {
+    // `UCVTFv1i32`: the integer in the low lane of a vector register;
+    // `FCVTZSv1i64`: a float to the integer there.
+    for (stem, to_fp, signed) in
+        [("SCVTFv1i", true, true), ("UCVTFv1i", true, false), ("FCVTZSv1i", false, true), ("FCVTZUv1i", false, false)]
+    {
+        let Some(rest) = name.strip_prefix(stem) else { continue };
         let size = match rest {
             "32" => FpSize::S,
             "64" => FpSize::D,
             _ => return None,
         };
         return Some(match operands {
-            [Operand::Fpr(rn)] => Ok(Inst::FpLaneToFp { signed: name.starts_with('S'), size, rd, rn: *rn }),
+            [Operand::Fpr(rn)] if to_fp => Ok(Inst::FpLaneToFp { signed, size, rd, rn: *rn }),
+            [Operand::Fpr(rn)] => Ok(Inst::FpToLane { signed, size, rd, rn: *rn }),
             _ => wrong(),
         });
     }
@@ -1381,9 +1418,6 @@ struct Emitter<'a> {
     /// `llvm.stackrestore`): the outgoing area is no longer reserved in the
     /// frame (`hasReservedCallFrame`), each call makes room for it.
     moves_sp: bool,
-    /// The register each phi's edges copy into, by the phi's register
-    /// (`PHIElimination`'s `IncomingReg`): the block's first copies read it.
-    incoming: HashMap<u32, Reg>,
 }
 
 /// A block split in two where a pseudo-instruction is expanded to control flow
@@ -1550,6 +1584,28 @@ impl Emitter<'_> {
         }
     }
 
+    /// The registers the `CopyFromReg`s glued after node `id` read: a call's
+    /// results (through its `CALLSEQ_END`) or a block's outputs.
+    fn glued_results(
+        &mut self,
+        id: u32,
+    ) -> Result<Vec<Reg>, String> {
+        let mut defs = Vec::new();
+        let mut glue = SDValue { node: id, res: self.dag.node(SDValue { node: id, res: 0 }).values.len() as u8 - 1 };
+        while let Some(user) = self.dag.users(glue).next() {
+            let user_node = self.dag.node(SDValue { node: user, res: 0 });
+            match user_node.opcode {
+                ISD::CopyFromReg => {
+                    let NodeData::PhysReg(register) = self.dag.node(user_node.ops[1]).data else { break };
+                    defs.push(reg_of(register)?);
+                    glue = SDValue { node: user, res: 2 };
+                }
+                _ => glue = SDValue { node: user, res: user_node.values.len() as u8 - 1 },
+            }
+        }
+        Ok(defs)
+    }
+
     /// `BL symbol` or `BLR reg`: the registers it reads are the `Register`
     /// operands (the arguments), those it writes the physical registers a
     /// glued `CopyFromReg` after its `CALLSEQ_END` reads (the results).
@@ -1577,23 +1633,54 @@ impl Emitter<'_> {
                 _ => None,
             })
             .collect::<Result<Vec<_>, _>>()?;
-        // The glue out of the call goes to `CALLSEQ_END`, and from it to the
-        // result copies.
-        let mut defs = Vec::new();
-        let mut glue = SDValue { node: id, res: self.dag.node(SDValue { node: id, res: 0 }).values.len() as u8 - 1 };
-        while let Some(user) = self.dag.users(glue).next() {
-            let user_node = self.dag.node(SDValue { node: user, res: 0 });
-            match user_node.opcode {
-                ISD::CopyFromReg => {
-                    let NodeData::PhysReg(register) = self.dag.node(user_node.ops[1]).data else { break };
-                    defs.push(reg_of(register)?);
-                    glue = SDValue { node: user, res: 2 };
-                }
-                _ => glue = SDValue { node: user, res: user_node.values.len() as u8 - 1 },
-            }
-        }
+        let defs = self.glued_results(id)?;
         self.mf.calls = true;
         self.ops.push(Op::Call { callee, uses, defs, tail: false });
+        Ok(())
+    }
+
+    /// An inline assembly block: a call of its words, reading the registers
+    /// the node names and writing those its results copy out. It is no call
+    /// of a function (the frame keeps no link register for it).
+    fn asm(
+        &mut self,
+        id: u32,
+    ) -> Result<(), String> {
+        let node = self.dag.node(SDValue { node: id, res: 0 });
+        let NodeData::Symbol(symbol) = self.dag.node(node.ops[1]).data else {
+            return Err("an asm block without its name".into());
+        };
+        let name = self.dag.symbol_names[symbol as usize].clone();
+        let uses = node.ops[2..]
+            .iter()
+            .filter_map(|op| match self.dag.node(*op).data {
+                NodeData::PhysReg(register) => Some(reg_of(register)),
+                _ => None,
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let defs = self.glued_results(id)?;
+        let block = llrm_mir::intrinsics::asm(&name).ok_or("an asm block that does not parse")?;
+        if block.code.len() % 4 != 0 {
+            return Err(format!("{name}: asm code that is not whole words"));
+        }
+        // Each register the block declares it clobbers is one more def of the
+        // op, as the pin's `INLINEASM` has them implicit defs: the allocator
+        // keeps nothing in it across the block, and the frame saves a
+        // callee-saved one it writes (`PrologEpilogInserter`).
+        let mut defs = defs;
+        for clobber in &block.clobbers {
+            let (number, fpr) = match clobber.split_at(1) {
+                ("x" | "w", digits) => (digits.parse::<u32>().ok(), false),
+                ("v" | "d" | "s" | "h" | "b" | "q", digits) => (digits.parse::<u32>().ok(), true),
+                _ => continue,
+            };
+            let Some(number) = number else { continue };
+            let register = if fpr { Reg::Fpr(Vreg(number)) } else { Reg::Gpr(Gpr(number)) };
+            if !defs.contains(&register) {
+                defs.push(register);
+            }
+        }
+        self.ops.push(Op::Call { callee: Callee::Symbol(name), uses, defs, tail: false });
         Ok(())
     }
 
@@ -2391,10 +2478,14 @@ impl Emitter<'_> {
                     }
                     "LLRM_MEMCPY_Q" | "LLRM_MEMMOVE_Q" | "LLRM_MEMSET_Q" => return self.block_memory(id, name),
                     "LLRM_SAVE_Q" => return self.save_q(id),
+                    "LLRM_ASM" => return self.asm(id),
                     // The jump through a table is one terminator, made at its
                     // `JumpTableDest32`: the debug info and the `BR` are no
                     // code.
                     "JUMP_TABLE_DEBUG_INFO" => return Ok(()),
+                    // An empty inline-asm block: its place in the order is all
+                    // it is (`MEMBARRIER`, no bytes).
+                    "MEMBARRIER" => return Ok(()),
                     "BR" if node.ops.iter().any(|&op| {
                         matches!(
                             self.dag.opcode(op),
@@ -2491,7 +2582,9 @@ impl Emitter<'_> {
                 {
                     let mut targets = Vec::new();
                     for &block in &self.exits {
-                        let Target::Label(label) = self.label(block)? else { return Err("a block without a label".into()) };
+                        let Target::Label(label) = self.label(block)? else {
+                            return Err("a block without a label".into());
+                        };
                         if !targets.contains(&label) {
                             targets.push(label);
                         }
@@ -2516,6 +2609,9 @@ impl Emitter<'_> {
                         // `DUPi16` reads a lane into an `h` register, which has
                         // no type of ours: it reads as an `i16`.
                         || matches!(probe, Ok(Inst::VectorDupScalar { .. }))
+                        // `FCVTZSv1i64` leaves its integer in a `d` register:
+                        // it reads as an `i64`.
+                        || matches!(probe, Ok(Inst::FpToLane { .. }))
                         || matches!(probe, Ok(Inst::FpUnary { op: FpUnary::Mov, .. }));
                     let (rd, gd) = if float_result { (self.mf.fpr(), Gpr(0)) } else { (Vreg(0), self.mf.gpr()) };
                     let inst = float_inst(name, rd, gd, &operands).expect("a float row")?;
@@ -2919,7 +3015,6 @@ pub fn emit(
         cuts: Vec::new(),
         splits: 0,
         sp_copies: rustc_hash::FxHashSet::default(),
-        incoming: HashMap::default(),
         moves_sp: writes_stack_pointer(blocks),
     };
     for &(size, align) in &first.frame {

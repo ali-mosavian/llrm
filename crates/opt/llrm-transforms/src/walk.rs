@@ -111,7 +111,12 @@ impl ProgramPass for ModuleIpo {
         if self.tail_recursion {
             for at in 0..count {
                 for &id in &private[at] {
-                    if crate::tailcallelim::eliminate_linear_recursion(&mut program.modules[at], &program.layout, id) {
+                    if crate::tailcallelim::eliminate_linear_recursion(
+                        &mut program.modules[at],
+                        &program.layout,
+                        std::rc::Rc::clone(&program.target),
+                        id,
+                    ) {
                         modules[at].changed(id);
                         changed = true;
                     }
@@ -318,6 +323,25 @@ fn has_pointer_parameter(
         )
 }
 
+impl Walk {
+    /// `callee`'s body as the Simplify list `stage` would leave it. The module
+    /// keeps the body it had.
+    fn cleaned(
+        &mut self,
+        module: &mut Module,
+        analyses: &mut ModuleAnalyses,
+        callee: GlobalId,
+        stage: &str,
+    ) -> llrm_mir::module::Function {
+        let held = function_mut(module, callee).1.clone();
+        (self.simplify)(module, analyses, callee, stage);
+        let cleaned = std::mem::replace(function_mut(module, callee).1, held);
+        analyses.changed(callee);
+        analyses.invalidate_bodies(&PreservedAnalyses::none().preserve_module::<GlobalsAA>());
+        cleaned
+    }
+}
+
 impl ProgramPass for Walk {
     fn name(&self) -> &'static str {
         "walk"
@@ -345,11 +369,20 @@ impl ProgramPass for Walk {
             o1_bound: !self.speed_rate,
             cold_site_ignores_sinks: program.target.tti().is_some_and(|tti| tti.cold_site_ignores_sinks()),
             last_call_in_cold_site: program.target.tti().is_some_and(|tti| tti.inline_last_call_in_cold_site()),
+            last_call_when_growth_barred: program
+                .target
+                .tti()
+                .is_some_and(|tti| tti.inline_last_call_when_growth_barred()),
             ..crate::inlinecost::InlineParams::from_level(if self.inline.limit >= 250 { 3 } else { 2 })
         };
-        // The target's tuning table.
-        if let Some(threshold) = program.target.tti().and_then(|tti| tti.inline_threshold_override()) {
+        // The target's tuning table, at the level the pass runs at.
+        let level = self.inline.level();
+        if let Some(threshold) = threshold_override(program.target.tti().as_deref(), level) {
+            // A level entry of the tuning table is a cut; a flat bar is the
+            // target's own and keeps its verdict.
+            params.cut_from = cut_from(program.target.tti().as_deref(), level, params.default_threshold);
             params.default_threshold = threshold;
+            params.pins_bar = false;
         }
         let size = self.inline.caller_size();
         for at in 0..program.modules.len() {
@@ -371,6 +404,8 @@ impl ProgramPass for Walk {
                 .collect();
             let remarks = llrm_support::env_flag!("LLRM_INLINE_REMARKS");
             let mut visited: BTreeSet<GlobalId> = BTreeSet::new();
+            // SZ2 at speed: each callee's clocks after the list its copy gets.
+            let mut settled: BTreeMap<(GlobalId, bool), i64> = BTreeMap::new();
             for members in components {
                 for &id in &members {
                     // `DevirtSCCRepeatedPass<4>`: a call the simplification
@@ -421,6 +456,7 @@ impl ProgramPass for Walk {
                                     size != crate::inlinecost::CallerSize::Speed
                                         || (tti.inline_policy().by_rate > 0
                                             && (self.speed_rate || tti.speed_inline_rate_at_o1()))
+                                        || (params.cut_from.is_some() && self.speed_rate)
                                         || (!self.speed_rate && tti.inline_trials_at_o1())
                                 }))
                                 .then_some(&mut trials),
@@ -684,14 +720,11 @@ impl ProgramPass for Walk {
                             let mut accepted_light = false;
                             let mut hot_tried = 0;
                             for (calls, credit) in units {
-                                // INL-HOT: a unit of sites the pin's threshold
-                                // alone refused; a trial costs the
-                                // Simplify list over the caller, so a caller
-                                // tries at most HOT_TRIALS of them.
+                                // A unit of hot sites a size build's threshold
+                                // alone refused (INL-SPEED-OS); a trial costs
+                                // the Simplify list over the caller, so a
+                                // caller tries at most HOT_TRIALS of them.
                                 let hot = calls.iter().all(|one| trials[one].hot);
-                                if hot && self.inline.limit >= 250 && !tti.inline_hot_trial_at_o3() {
-                                    continue;
-                                }
                                 if hot {
                                     if hot_tried >= HOT_TRIALS {
                                         continue;
@@ -833,7 +866,13 @@ impl ProgramPass for Walk {
                                 } else {
                                     0
                                 };
-                                let (saved, growth) = if size == crate::inlinecost::CallerSize::Speed && rate > 0 {
+                                // A cut bar's trial (`InlineParams::cut_from`)
+                                // is priced
+                                // though the target states no rate: the copy
+                                // stays where the
+                                // module is no larger and the clocks fewer.
+                                let at_price = rate > 0 || (params.cut_from.is_some() && self.speed_rate);
+                                let (saved, growth) = if size == crate::inlinecost::CallerSize::Speed && at_price {
                                     let costs = program.target.speed_trial_costs();
                                     let now = module.global(id).function().expect("a body");
                                     let callees: Vec<&llrm_mir::module::Function> = calls
@@ -873,17 +912,44 @@ impl ProgramPass for Walk {
                                     // copy among them: the callee's
                                     // run and saves are what the site's
                                     // frequency repeats.
-                                    let saved = if by_trips {
-                                        (kept_clocks as f64 + (run + saves) as f64 * trips - now_clocks as f64) as i64
-                                    } else {
-                                        ((kept_clocks + run + saves - now_clocks) as f64 * trips) as i64
+                                    let saved_over = |run: i64| {
+                                        if by_trips {
+                                            (kept_clocks as f64 + (run + saves) as f64 * trips - now_clocks as f64)
+                                                as i64
+                                        } else {
+                                            ((kept_clocks + run + saves - now_clocks) as f64 * trips) as i64
+                                        }
                                     };
-                                    (
-                                        saved,
-                                        function_bytes(module, &program.layout, &costs, now)
-                                            - function_bytes(module, &program.layout, &costs, &kept)
-                                            - gone,
-                                    )
+                                    let growth = function_bytes(module, &program.layout, &costs, now)
+                                        - function_bytes(module, &program.layout, &costs, &kept)
+                                        - gone;
+                                    let mut saved = saved_over(run);
+                                    // The copy met the cleanup list a second
+                                    // time. Where its clocks would buy growth,
+                                    // the callee they are compared with meets
+                                    // it too, or what a second run finds in
+                                    // any body reads as saved by inlining.
+                                    if growth > 0 && growth * rate <= saved * 1000 {
+                                        let stage = if light { TRIAL_LIGHT } else { "walk.trial." };
+                                        let mut run = 0;
+                                        for callee in calls.iter().filter_map(|one| trials[one].callee) {
+                                            if module.global(callee).function().is_none() {
+                                                continue;
+                                            }
+                                            run += match settled.get(&(callee, light)) {
+                                                Some(&known) => known,
+                                                None => {
+                                                    let body = self.cleaned(module, &mut modules[at], callee, stage);
+                                                    let clocks =
+                                                        trial_clocks(by_trips, module, &program.layout, tti, &body);
+                                                    settled.insert((callee, light), clocks);
+                                                    clocks
+                                                }
+                                            };
+                                        }
+                                        saved = saved_over(run);
+                                    }
+                                    (saved, growth)
                                 } else {
                                     // At size the units count a call by its
                                     // parameters, not the words and address
@@ -1007,7 +1073,7 @@ impl ProgramPass for Walk {
                                 // register
                                 // pairs saved on every call, +441k
                                 // instructions).
-                                let priced = rate > 0 && size == crate::inlinecost::CallerSize::Speed;
+                                let priced = at_price && size == crate::inlinecost::CallerSize::Speed;
                                 let kept_bytes =
                                     function_bytes(module, &program.layout, &program.target.trial_costs(), &kept);
                                 // DEVIATE OS-INLINE-TRIAL (`trial::Site`): a
@@ -1019,10 +1085,15 @@ impl ProgramPass for Walk {
                                 // DEVIATE OS-INLINE-TRIAL-CLOCKS: every site
                                 // the size bound alone refused is the
                                 // backend's to price, whatever the model says
-                                // of its bytes.
+                                // of its bytes, unless the target asks only
+                                // where the bytes are within a band
+                                // (`..._finished_trial_band`).
                                 let finished = tti.opt_size_inline_finished_trial()
                                     && !priced
-                                    && size != crate::inlinecost::CallerSize::Speed;
+                                    && size != crate::inlinecost::CallerSize::Speed
+                                    && tti
+                                        .opt_size_inline_finished_trial_band()
+                                        .is_none_or(|band| growth * 100 <= kept_bytes * band);
                                 let site = (by_bytes || finished).then(|| crate::trial::Site {
                                     caller: module.global(id).name.as_deref().unwrap_or_default().to_owned(),
                                     callees: calls
@@ -1055,29 +1126,33 @@ impl ProgramPass for Walk {
                                 } else {
                                     0
                                 };
-                                // DEVIATE UNROLL-SPEED-TRIAL: the variant that takes no growth
-                                // refuses this trial's too, and a base compile notes the growth
+                                // DEVIATE UNROLL-SPEED-TRIAL: the variant that
+                                // takes no growth
+                                // refuses this trial's too, and a base compile
+                                // notes the growth
                                 // it takes, for the driver to try that variant.
                                 let refuses_growth = priced
                                     && growth > 0
-                                    && crate::trial::speed_unroll().is_some_and(crate::trial::SpeedUnroll::refuses_trial_growth);
-                                let ruled = !refuses_growth && (speed_at_size
-                                    || trial_accepted(
-                                        tti.opt_size_inline_byte_gate(),
-                                        tti.opt_size_inline_credit_gate(),
-                                        tti.opt_size_inline_trial_by_bytes(),
-                                        tti.inline_trial_keeps_shrinking_copy(),
-                                        priced,
-                                        hot || (priced && by_trips),
-                                        tried + margin,
-                                        best,
-                                        credit,
-                                        saved,
-                                        growth,
-                                        rate,
-                                        kept_bytes,
-                                        size == crate::inlinecost::CallerSize::Speed,
-                                    ));
+                                    && crate::trial::speed_unroll()
+                                        .is_some_and(crate::trial::SpeedUnroll::refuses_trial_growth);
+                                let ruled = !refuses_growth
+                                    && (speed_at_size
+                                        || trial_accepted(
+                                            tti.opt_size_inline_byte_gate(),
+                                            tti.opt_size_inline_credit_gate(),
+                                            tti.opt_size_inline_trial_by_bytes(),
+                                            tti.inline_trial_keeps_shrinking_copy(),
+                                            priced,
+                                            hot || (priced && by_trips),
+                                            tried + margin,
+                                            best,
+                                            credit,
+                                            saved,
+                                            growth,
+                                            rate,
+                                            kept_bytes,
+                                            size == crate::inlinecost::CallerSize::Speed,
+                                        ));
                                 if ruled
                                     && priced
                                     && growth > 0
@@ -1643,6 +1718,31 @@ impl SelfInline {
     }
 }
 
+/// The level's own bar `own`, where the target's tuning table states a lower
+/// one for `level`: that bar is a cut (`InlineParams::cut_from`). A flat bar of
+/// the target's is not one.
+fn cut_from(
+    tti: Option<&dyn llrm_mir::tti::Tti>,
+    level: Option<u8>,
+    own: i64,
+) -> Option<i64> {
+    // -O1 prices no byte in clocks: its cut is the bar's verdict, with no
+    // trial.
+    let level = level.filter(|level| *level >= 2)?;
+    let bar = tti?.inline_threshold_at_level(level)?;
+    (bar < own).then_some(own)
+}
+
+/// The target's `DefaultThreshold` for a caller at `level` (1, 2, 3; none for
+/// a size caller): its level entry, else its flat one; none: the pass's own.
+fn threshold_override(
+    tti: Option<&dyn llrm_mir::tti::Tti>,
+    level: Option<u8>,
+) -> Option<i64> {
+    let tti = tti?;
+    level.and_then(|level| tti.inline_threshold_at_level(level)).or_else(|| tti.inline_threshold_override())
+}
+
 #[cfg(test)]
 #[path = "walk_tests.rs"]
 mod tests;
@@ -2052,7 +2152,7 @@ pub fn function_bytes(
         / 100
 }
 
-/// INL-HOT: the most trials of hot sites a caller tries.
+/// The most trials of hot sites a caller tries.
 const HOT_TRIALS: usize = 4;
 
 /// SZ2: whether a trial's copies are kept. Priced (speed, a byte rate): the
@@ -2106,9 +2206,12 @@ fn trial_accepted(
 ) -> bool {
     if priced {
         // A copy that leaves the module no larger and runs in fewer clocks
-        // needs no callee to go with it. INL-HOT: a hot site needs no
-        // callee going with the copy; the rate alone decides.
-        return (credit > 0 || hot || (keeps_shrinking && growth <= 0 && saved > 0)) && growth * rate <= saved * 1000;
+        // needs no callee to go with it, nor does a hot site: the rate alone
+        // decides.
+        // No rate: the copy must not grow the module.
+        return (credit > 0 || hot || (keeps_shrinking && growth <= 0 && saved > 0))
+            && growth * rate <= saved * 1000
+            && (rate > 0 || growth <= 0);
     }
     if by_bytes {
         // Bytes decide; clocks only where they tie exactly.
@@ -2316,7 +2419,7 @@ fn sized(
                         },
                         _ => None,
                     },
-                    false,
+                    Some(crate::inlinecost::UnknownLength::Trial),
                 )
             {
                 return units;

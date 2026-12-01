@@ -168,6 +168,20 @@ fn collect_subexprs(
     }
 }
 
+/// `factor` as a constant of the width `reg` is summed in (its effective
+/// type): a formula's registers differ in width where `GenerateZExts` narrowed
+/// one, and a product or a quotient takes operands of one type.
+fn factor_in_width_of(
+    se: &mut ScalarEvolution,
+    cx: &llrm_analysis::scev::Cx,
+    reg: Scev,
+    factor: i64,
+) -> Scev {
+    let ty = se.type_of(reg);
+    let ty = se.get_effective_scev_type(cx, ty);
+    se.get_constant_of_type(cx, ty, i128::from(factor))
+}
+
 impl Collection<'_, '_> {
     /// The formula `f` of use `lu_idx` is legal as it is: used before
     /// inserting a variant.
@@ -625,7 +639,6 @@ impl Collection<'_, '_> {
             // The use has its minimum offset built in.
             f.base_offset = f.base_offset.add_unsigned(offset).sub_unsigned(min_offset);
 
-            let factor_s = se.get_constant_of_type(cx, int_ty, i128::from(factor));
             // DEVIATE LG1: `x == 0` and `x * c == 0` are the same compare for
             // an odd `c` (multiplying by it is a bijection of the
             // integers mod 2^bits), so the product may wrap where
@@ -641,7 +654,10 @@ impl Collection<'_, '_> {
                     && !self.size
                     && self.factor_keeps_zero(se, cx, &base, factor, bits));
             // No base register may overflow when multiplied.
+            // (each in its own width: a register `GenerateZExts` narrowed is
+            // not a word)
             for i in 0..f.base_regs.len() {
+                let factor_s = factor_in_width_of(se, cx, f.base_regs[i], factor);
                 f.base_regs[i] = se
                     .get_mul_expr(cx, vec![ScevUse::of(f.base_regs[i]), ScevUse::of(factor_s)], Flags::default(), 0)
                     .scev;
@@ -651,6 +667,7 @@ impl Collection<'_, '_> {
             }
             // Nor the scaled register.
             if let Some(scaled) = f.scaled_reg {
+                let factor_s = factor_in_width_of(se, cx, scaled, factor);
                 let product =
                     se.get_mul_expr(cx, vec![ScevUse::of(scaled), ScevUse::of(factor_s)], Flags::default(), 0).scev;
                 f.scaled_reg = Some(product);
@@ -718,7 +735,9 @@ impl Collection<'_, '_> {
         mut base: Formula,
     ) {
         let cx = self.cx;
-        let Some(int_ty) = base.ty(se, cx) else { return };
+        if base.ty(se, cx).is_none() {
+            return;
+        }
         // A formula with a scaled register cannot take another: unscale it to
         // find a better scale.
         if base.scale != 0 && !base.unscale() {
@@ -770,7 +789,7 @@ impl Collection<'_, '_> {
                 if header != self.l && !outside {
                     continue;
                 }
-                let factor_s = se.get_constant_of_type(cx, int_ty, i128::from(factor));
+                let factor_s = factor_in_width_of(se, cx, reg, factor);
                 if se.match_zero(factor_s) {
                     continue;
                 }
@@ -882,6 +901,81 @@ impl Collection<'_, '_> {
         }
     }
 
+    /// llvm-mos `LSRInstance::GenerateZExts`
+    /// ([LoopStrengthReduce.cpp](https://github.com/llvm-mos/llvm-mos/blob/main/llvm/lib/Transforms/Scalar/LoopStrengthReduce.cpp)):
+    /// a register of an illegal integer width, known non-negative at every
+    /// fixup and whose unsigned range needs fewer bytes, is also offered
+    /// truncated to the widest of those byte counts, where the target widens
+    /// it free (`Tti::is_zext_free`): the step is then a byte add and the
+    /// high lane a constant zero. Not in the pin, whose registers keep the
+    /// type of their use.
+    ///
+    /// DEVIATE: a register that needs its whole width is left alone (llvm-mos
+    /// truncates to the same type there, which `getTruncateExpr` does not
+    /// allow).
+    pub fn generate_zexts(
+        &mut self,
+        se: &mut ScalarEvolution,
+        lu_idx: usize,
+        base: Formula,
+    ) {
+        let cx = self.cx;
+        if base.ty(se, cx).is_none() {
+            return;
+        }
+        let mut f = base.clone();
+        let mut changed = false;
+        // The base registers, then the scaled one when it has scale one.
+        let scaled_too = f.scale == 1 && f.scaled_reg.is_some();
+        let count = f.base_regs.len() + usize::from(scaled_too);
+        for idx in 0..count {
+            let reg = if idx == f.base_regs.len() { f.scaled_reg.expect("scaled") } else { f.base_regs[idx] };
+            let ty = se.type_of(reg);
+            let Ty::Int(width) = ty else { continue };
+            if cx.layout.legal_integer(width) {
+                continue;
+            }
+            let mut narrow_width = 0;
+            let mut cannot = false;
+            let loops: Vec<Vec<llrm_mir::module::BlockId>> =
+                self.uses[lu_idx].fixups.iter().map(|fixup| fixup.post_inc_loops.clone()).collect();
+            for l in &loops {
+                let r = se.denormalize_for_post_inc_use(cx, reg, l);
+                if !se.is_known_non_negative(cx, r) {
+                    cannot = true;
+                    break;
+                }
+                let bytes = se.get_unsigned_range(cx, r).get_active_bits().div_ceil(8);
+                if bytes == 0 {
+                    cannot = true;
+                    break;
+                }
+                narrow_width = narrow_width.max(bytes * 8);
+            }
+            if cannot || narrow_width >= width || !cx.layout.legal_integer(narrow_width) {
+                continue;
+            }
+            if !self.tti.is_zext_free(tti_ty(Ty::Int(narrow_width)), tti_ty(ty)) {
+                continue;
+            }
+            let narrow = se.get_truncate_expr(cx, ScevUse::of(reg), Ty::Int(narrow_width), 0);
+            if idx == f.base_regs.len() {
+                f.scaled_reg = Some(narrow);
+            } else {
+                f.base_regs[idx] = narrow;
+            }
+            changed = true;
+        }
+        if !changed {
+            return;
+        }
+        f.canonicalize(se, self.l);
+        // The narrowed registers may leave the mode the use cannot fold.
+        if self.legal(se, lu_idx, &f) {
+            let _ = self.insert_formula(se, lu_idx, &f);
+        }
+    }
+
     /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/LoopStrengthReduce.cpp#L4608
     /// `GenerateCrossUseConstantOffsets`: registers a constant apart, with
     /// formulae that take the one from the other.
@@ -987,6 +1081,11 @@ impl Collection<'_, '_> {
                         }
                     }
                     new_f.canonicalize(se, self.l);
+                    // The register now carries the immediate: its width is
+                    // the one the mode is judged by (llvm-mos's typed modes).
+                    if !self.legal(se, lu_idx, &new_f) {
+                        continue;
+                    }
                     let _ = self.insert_formula(se, lu_idx, &new_f);
                 } else {
                     // The immediate in a base register.
@@ -1031,6 +1130,9 @@ impl Collection<'_, '_> {
                             continue;
                         }
                         new_f.canonicalize(se, self.l);
+                        if !self.legal(se, lu_idx, &new_f) {
+                            continue;
+                        }
                         let _ = self.insert_formula(se, lu_idx, &new_f);
                         break;
                     }
@@ -1054,6 +1156,10 @@ impl Collection<'_, '_> {
             for i in 0..self.uses[lu_idx].formulae.len() {
                 let f = self.uses[lu_idx].formulae[i].clone();
                 self.generate_combinations(se, lu_idx, f);
+            }
+            for i in 0..self.uses[lu_idx].formulae.len() {
+                let f = self.uses[lu_idx].formulae[i].clone();
+                self.generate_zexts(se, lu_idx, f);
             }
         }
         for lu_idx in 0..self.uses.len() {

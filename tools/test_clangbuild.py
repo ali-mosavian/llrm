@@ -48,3 +48,14 @@ def test_the_setup_action_keys_the_forks_cache_on_the_scripts_that_build_the_lib
     action = (ROOT / ".github/actions/setup/action.yml").read_text()
     for script in ("toolchain/owclib.sh", "tools/build-ow-clib.sh", "tools/ow-clib-make.py"):
         assert action.count(script) >= 2, script
+
+
+def test_a_producer_that_sets_the_callers_names_still_completes(tmp_path):
+    """clangbuild.sh's m68k `build` sets `made` to the patched commit, which was `cached`'s own status variable: the first
+    build of every m68k clang ended in `return: Illegal number` (exit 2) after installing it."""
+    script = f""". {ROOT}/toolchain/cache.sh
+build() {{ made=2a4703efb5955495181054738caa53a3729fe193; dir=/nowhere; lock=/nowhere; touch "$1/bin"; }}
+cached {tmp_path}/tree build"""
+    done = subprocess.run(["sh", "-c", script], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "tree/.complete").is_file() and not (tmp_path / "tree.lock").exists()

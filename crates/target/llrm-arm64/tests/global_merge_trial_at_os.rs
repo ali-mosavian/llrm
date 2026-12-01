@@ -1,8 +1,9 @@
 //! DEVIATE GM-TRIAL: at -Os the module is also compiled without GlobalMerge (as
-//! the pin, which merges nothing there), and that is kept if it executes less
-//! for the `adrp`+`add` each global needs. particle -Os: six arrays merged into
+//! the pin, which merges nothing there), and that is kept by the -Os choice:
+//! fewer bytes, a tie broken by the work. particle -Os: six arrays merged into
 //! one base cost an `add` a trip in the hot loop, 164,544 instructions against
-//! 154,252 unmerged, for 28 B.
+//! 154,252 unmerged, and were kept apart for 28 B until bytes decided (ruling
+//! of 2026-11-28).
 
 use std::process::Command;
 
@@ -29,11 +30,10 @@ fn the_pass_alone_merges_the_arrays_at_os() {
     assert!(adrps(false) <= 2);
 }
 
-/// With it each array has its own base: the hot loop indexes them without an
-/// `add`.
+/// With it the arrays still share one base: apart they are 28 B larger.
 #[test]
-fn the_trial_keeps_the_arrays_apart_when_that_executes_less_at_os() {
-    assert!(adrps(true) >= 6);
+fn the_trial_keeps_the_merged_arrays_that_are_smaller_however_much_less_apart_runs() {
+    assert!(adrps(true) <= 2);
 }
 
 /// Pricing walks every function of a compile (`to_lir` and `executed`): a
@@ -54,33 +54,31 @@ fn a_module_nothing_was_noted_in_is_not_priced_at_os() {
     assert!(llrm_arm64::trial::priced() > before, "premise: a module that noted a merge is priced");
 }
 
-/// The model's frequencies are estimates. jpeg_fixed -Os: unmerging modelled
-/// 0.004% less work (14,241,593,806 -> 14,241,052,075) and the harness counted
-/// 5,497 instructions more; the model's gain there is noise, and nbody_fixed's
-/// 0.3% (683,286 -> 681,179, harness -1.3%) is not.
+/// jpeg_fixed -Os unmerged is 48 B larger, nbody_fixed 4 B for 0.3% less
+/// work: both stay merged.
 #[test]
-fn a_modelled_gain_under_the_noise_margin_does_not_unmerge() {
+fn a_larger_unmerged_object_is_put_back_however_much_less_it_runs() {
     use llrm_arm64::trial::{Price, keeps_unmerged};
     let jpeg = (
         Price { bytes: 3348, work: 14241593806.5, ..Price::default() },
         Price { bytes: 3396, work: 14241052075.1, ..Price::default() },
     );
-    assert!(!keeps_unmerged(jpeg.0, jpeg.1, 15));
+    assert!(!keeps_unmerged(jpeg.0, jpeg.1));
     let nbody = (
         Price { bytes: 400, work: 683286.0, ..Price::default() },
         Price { bytes: 404, work: 681179.0, ..Price::default() },
     );
-    assert!(keeps_unmerged(nbody.0, nbody.1, 4));
+    assert!(!keeps_unmerged(nbody.0, nbody.1));
 }
 
 /// QuickrBasic prnval.c -Os: the merged base was held across a call (a
-/// callee-saved register and a frame), 12 B larger and not faster; the compile
-/// without the merge is the smaller object and runs no more.
+/// callee-saved register and a frame), 12 B larger; the compile without the
+/// merge is the smaller object.
 #[test]
-fn the_smaller_unmerged_object_is_kept_where_it_runs_no_more() {
+fn the_smaller_unmerged_object_is_kept_whatever_it_runs() {
     use llrm_arm64::trial::{Price, keeps_unmerged};
-    let price = |bytes, work| Price { bytes, work, laid_out: work, divides: 0.0 };
-    assert!(keeps_unmerged(price(968, 1000.0), price(956, 1000.0), 2), "smaller, as fast");
-    assert!(!keeps_unmerged(price(956, 1000.0), price(968, 1000.0), 2), "larger, as fast: merged stays");
-    assert!(!keeps_unmerged(price(968, 1000.0), price(956, 1100.0), 2), "smaller but slower: merged stays");
+    let price = |bytes, work| Price { bytes, work, laid_out: work, divides: 0.0, weighted: work };
+    assert!(keeps_unmerged(price(968, 1000.0), price(956, 1000.0)), "smaller, as fast");
+    assert!(!keeps_unmerged(price(956, 1000.0), price(968, 1000.0)), "larger, as fast: merged stays");
+    assert!(keeps_unmerged(price(968, 1000.0), price(956, 1100.0)), "smaller but slower");
 }

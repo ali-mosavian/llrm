@@ -1026,7 +1026,14 @@ impl Fast<'_> {
         global: llrm_mir::context::GlobalId,
     ) -> bool {
         self.module.global(global).name.intrinsic_id().is_some()
-            || self.module.global(global).name.as_deref().is_some_and(|name| name.starts_with("llvm."))
+            || self.module.global(global).name.as_deref().is_some_and(|name| {
+                // An asm block's registers are in its name, not the ABI's:
+                // FastISel declines inline asm for the DAG, and an atomic
+                // (DEVIATE F3), which is no function to call.
+                name.starts_with("llvm.")
+                    || llrm_mir::intrinsics::asm(name).is_some()
+                    || llrm_mir::atomic::decode(name).is_some()
+            })
     }
 
     /// The address of the folded load that `operand` is, if it is one.
@@ -1512,7 +1519,11 @@ impl Fast<'_> {
                 // `tail` that `FastISel::lowerCall` found in tail position
                 // (`isInTailCallPosition`).
                 Opcode::Call(_)
-                    if llrm_codegen::backend::selectiondag::builder::tail_position(self.function, insts[at - 1]) =>
+                    if llrm_codegen::backend::selectiondag::builder::tail_position(
+                        self.module,
+                        self.function,
+                        insts[at - 1],
+                    ) =>
                 {
                     return None;
                 }

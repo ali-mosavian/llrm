@@ -17,9 +17,14 @@
 
 use llrm_codegen::backend::registerinfo::RegId;
 use llrm_codegen::backend::selectiondag::SelectionDAG;
-use llrm_codegen::backend::selectiondag::dag_target::{DagTarget, Phases, Select, select_units};
+use llrm_codegen::backend::selectiondag::dag_target::{DagTarget, FrameObjects, Phases, Select, select_units};
 use llrm_codegen::backend::selectiondag::dagisel_adapter::PinRegisters;
+use llrm_codegen::backend::selectiondag::function_lowering::FunctionLoweringInfo;
+use llrm_codegen::backend::selectiondag::isd::ISD;
+use llrm_codegen::backend::selectiondag::live_out;
+use llrm_codegen::backend::selectiondag::mvt::EVT;
 use llrm_codegen::backend::selectiondag::schedule::{Preference, SchedInfo, Unit};
+use llrm_codegen::backend::selectiondag::{NodeData, SDValue};
 use llrm_dagisel::interp::Selector;
 
 use super::generated::ids::reg as pin;
@@ -147,6 +152,32 @@ impl SchedInfo for M68kSched {
         Some(u32::from(super::generated::ids::opcode::ADJCALLSTACKUP))
     }
 
+    /// A `move.l`, `clr.l` store of a call's argument: `(%sp)` or `(d,%sp)`.
+    fn call_argument_slot(
+        &self,
+        dag: &SelectionDAG,
+        node: u32,
+    ) -> Option<(u32, i64)> {
+        use super::generated::ids::opcode as op;
+        let of = |at: u32| dag.node(SDValue { node: at, res: 0 });
+        let this = of(node);
+        let ISD::Machine(code) = this.opcode else { return None };
+        // the displacement operand comes first in the `(d,An)` forms
+        let (base, displacement) = match code as u16 {
+            op::MOV32jr | op::MOV32ji | op::CLR32j => (this.ops.first()?, 0),
+            op::MOV32pr | op::MOV32pi | op::CLR32p => {
+                let NodeData::Const { bits, .. } = of(this.ops.first()?.node).data else { return None };
+                (this.ops.get(1)?, bits as i64)
+            }
+            _ => return None,
+        };
+        let copy = of(base.node);
+        let sp = copy.opcode == ISD::CopyFromReg
+            && copy.ops.get(1).is_some_and(|reg| matches!(of(reg.node).data, NodeData::PhysReg(id) if id == reg::SP));
+        let chain = this.ops.last()?;
+        (sp && dag.value_type(*chain) == EVT::OTHER).then_some((chain.node, displacement))
+    }
+
     fn copy_clobbers(&self) -> Option<u16> {
         Some(pin::CCR)
     }
@@ -201,7 +232,9 @@ pub fn select_block(
         Default::default(),
         Default::default(),
         &[],
+        false,
         &mut Temporaries::new(0),
+        None,
     )
 }
 
@@ -262,7 +295,9 @@ pub fn select_block_with(
     price: crate::timing::Price,
     mul: super::mulprice::Chain,
     libcalls: &[crate::libcalls::Kind],
+    fp_results: bool,
     frame: &mut Temporaries,
+    live: Option<&mut FunctionLoweringInfo>,
 ) -> Result<Vec<Unit>, Refusal> {
     let tli = lowering_for(cpu, carry_chain, libcalls, price == crate::timing::Price::Size);
     let mut lowering = M68kLowering {
@@ -273,6 +308,7 @@ pub fn select_block_with(
         cpu,
         price,
         mul,
+        fp_results: fp_results.then(|| tli.clone()),
     };
     let selector = Selector::new(match cpu {
         Cpu::M68000 | Cpu::M68010 => m68k_m68000::TABLE,
@@ -283,6 +319,7 @@ pub fn select_block_with(
         lowering: &mut lowering,
         chooser: M68kChooser { selector: &selector, hooks: M68kHooks::new(cpu, false), free_any_extend: short },
         short,
+        live,
     };
     select_units(dag, &mut target, &M68kSched { source_order }, frame).map_err(|why| match why {
         llrm_codegen::backend::selectiondag::dag_select::Refusal::Legalize(why) => Refusal::Legalize(why),
@@ -295,6 +332,9 @@ struct M68kTarget<'a> {
     lowering: &'a mut M68kLowering,
     chooser: M68kChooser<'a>,
     short: bool,
+    /// What the blocks before this one said of the registers they copied out
+    /// (`FunctionLoweringInfo::LiveOutRegInfo`).
+    live: Option<&'a mut FunctionLoweringInfo>,
 }
 
 struct M68kChooser<'a> {
@@ -327,6 +367,28 @@ impl DagTarget for M68kTarget<'_> {
         Phases { tli: self.tli, lowering: &mut *self.lowering, arch: Some(&M68k), opt_none: false }
     }
 
+    /// `getCopyFromRegs`: a register the earlier blocks said something about
+    /// is read back asserted.
+    fn prepare(
+        &mut self,
+        dag: &mut SelectionDAG,
+    ) {
+        if let Some(live) = &self.live {
+            live_out::assert_live_out_copies(dag, live);
+        }
+    }
+
+    /// `ComputeLiveOutVRegInfo`, after the last combine.
+    fn preprocess(
+        &mut self,
+        dag: &mut SelectionDAG,
+        _temporaries: &mut dyn FrameObjects,
+    ) {
+        if let Some(live) = &mut self.live {
+            live_out::compute_live_out_vreg_info(dag, live);
+        }
+    }
+
     fn selection(&mut self) -> (&dyn PinRegisters, &mut dyn Select) {
         (&M68kPins, &mut self.chooser)
     }
@@ -355,6 +417,15 @@ impl Temporaries {
     /// Frame indices from `first` on: the number of frame objects there are.
     pub fn new(first: i32) -> Temporaries {
         Temporaries { next: first, made: Vec::new() }
+    }
+
+    /// Numbering resumes at `next`: the function's frame objects the builder
+    /// made since (`FunctionLoweringInfo::next_stack_object`) come first.
+    pub fn resume_at(
+        &mut self,
+        next: i32,
+    ) {
+        self.next = next;
     }
 }
 

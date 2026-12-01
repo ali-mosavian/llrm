@@ -30,6 +30,7 @@ use std::hash::Hash;
 use llrm_support::hash::{HashMap, HashSet};
 
 use crate::fold::{self, Branches};
+use crate::graph::{Graph, Layout};
 use crate::mfunc::{Block, Inst, MFunction, Operand};
 use crate::regalloc::Assignment;
 use crate::sink::Jump;
@@ -54,6 +55,28 @@ pub trait TailMergeFunction {
 
     /// Every block, in layout order.
     fn blocks(&self) -> Vec<Self::Block>;
+    /// The block laid out right after `block` (`std::next`).
+    fn layout_next(
+        &self,
+        block: Self::Block,
+    ) -> Option<Self::Block> {
+        let blocks = self.blocks();
+        let at = blocks.iter().position(|one| *one == block)?;
+        blocks.get(at + 1).copied()
+    }
+    /// The block laid out right before `block` (`std::prev`).
+    fn layout_prev(
+        &self,
+        block: Self::Block,
+    ) -> Option<Self::Block> {
+        let blocks = self.blocks();
+        let at = blocks.iter().position(|one| *one == block)?;
+        at.checked_sub(1).map(|prev| blocks[prev])
+    }
+    /// The first block.
+    fn entry(&self) -> Self::Block {
+        self.blocks()[0]
+    }
     fn successors(
         &self,
         block: Self::Block,
@@ -86,6 +109,15 @@ pub trait TailMergeFunction {
         &self,
         inst: &Self::Inst,
     ) -> bool;
+    /// How many leading instructions of a candidate tail to leave out so it
+    /// does not end a call area it did not open (`ADJCALLSTACKUP` without its
+    /// `ADJCALLSTACKDOWN`): the arguments stay in the block that made them.
+    fn call_area_split(
+        &self,
+        _tail: &[Self::Inst],
+    ) -> usize {
+        0
+    }
     fn is_call(
         &self,
         inst: &Self::Inst,
@@ -216,18 +248,14 @@ impl<F: TailMergeFunction> Merger<'_, F> {
         &self,
         block: F::Block,
     ) -> Option<F::Block> {
-        let blocks = self.function.blocks();
-        let at = blocks.iter().position(|one| *one == block)?;
-        blocks.get(at + 1).copied()
+        self.function.layout_next(block)
     }
 
     fn layout_prev(
         &self,
         block: F::Block,
     ) -> Option<F::Block> {
-        let blocks = self.function.blocks();
-        let at = blocks.iter().position(|one| *one == block)?;
-        at.checked_sub(1).map(|prev| blocks[prev])
+        self.function.layout_prev(block)
     }
 
     /// `a->isLayoutSuccessor(b)`: `b` is laid out right after `a`.
@@ -299,6 +327,7 @@ impl<F: TailMergeFunction> Merger<'_, F> {
             }
             length += 1;
         }
+        length -= self.function.call_area_split(&a[a.len() - length..]);
         (length, a.len() - length, b.len() - length)
     }
 
@@ -480,7 +509,7 @@ impl<F: TailMergeFunction> Merger<'_, F> {
                 self.remove_blocks_with_hash(hash, succ, pred);
                 continue;
             }
-            let entry = self.function.blocks()[0];
+            let entry = self.function.entry();
             let tails = self.same_tails.clone();
             let mut index = tails.len();
             if tails.len() == 2 && self.follows(tails[0].block, tails[1].block) && tails[1].whole_block() {
@@ -548,7 +577,7 @@ impl<F: TailMergeFunction> Merger<'_, F> {
         }
 
         // blocks with several predecessors, each predecessor in canonical form
-        let mut cursor = self.function.blocks().first().and_then(|entry| self.layout_next(*entry));
+        let mut cursor = self.layout_next(self.function.entry());
         while let Some(ibb) = cursor {
             cursor = self.layout_next(ibb);
             if self.function.predecessors(ibb).len() < 2 {
@@ -627,26 +656,17 @@ struct Mf<'a, C, J> {
     /// A loop's header to the header of the loop around it, for the loops that
     /// have one.
     enclosing: HashMap<u32, u32>,
-    /// Positions and edges of the blocks as they are, built on the first ask
-    /// after a change (LLVM keeps these on the block).
+    /// The edges of the blocks, built on the first ask and kept as the pass
+    /// edits (LLVM keeps these on the block).
     graph: std::cell::RefCell<Option<Graph>>,
     /// Block id to its place in the layout: rebuilt only when a block is
-    /// inserted, not after every branch edit that drops [`Mf::graph`].
-    positions: std::cell::RefCell<Option<Vec<usize>>>,
+    /// inserted.
+    positions: std::cell::RefCell<Layout>,
+    /// Whether a tail stops short of a call area it did not open
+    /// ([`Jump::call_area`]).
+    keep_areas: bool,
     jump: std::marker::PhantomData<J>,
 }
-
-/// Where each block is and which blocks reach it, as flat tables indexed by
-/// block id: a rebuild costs a few allocations, not one per block.
-struct Graph {
-    position: Vec<usize>,
-    /// The predecessors of block `b` are `from[start[b]..start[b + 1]]`, in
-    /// layout order.
-    start: Vec<u32>,
-    from: Vec<u32>,
-}
-
-const ABSENT: usize = usize::MAX;
 
 thread_local! {
     /// Walks over every block of a function made to answer a position or
@@ -655,8 +675,8 @@ thread_local! {
 }
 
 /// How many times this thread's tail merging walked a whole function to place a
-/// block or list the predecessors of one: the cost that grew with every branch
-/// edit (exec.c's `exec_loop`: 40 % of the compile).
+/// block, list its blocks or list the predecessors of one: the cost that grew
+/// with every branch edit (exec.c's `exec_loop`: 40 % of the compile).
 pub fn layout_scans() -> usize {
     LAYOUT_SCANS.with(std::cell::Cell::get)
 }
@@ -694,63 +714,35 @@ impl<C, J> Mf<'_, C, J> {
 
     fn build_graph(&self) -> Graph {
         scanned();
-        let blocks = &self.function.blocks;
-        let size = blocks.iter().map(|block| block.id as usize + 1).max().unwrap_or(0);
-        let mut position = vec![ABSENT; size];
-        for (at, block) in blocks.iter().enumerate() {
-            position[block.id as usize] = at;
-        }
-        let mut edges: Vec<(u32, u32)> = Vec::new();
-        let mut out = Vec::new();
-        for (at, block) in blocks.iter().enumerate() {
-            self.edges(at, &mut out);
-            // a jump to a block that is not there reaches no one
-            edges.extend(out.iter().filter(|&&to| (to as usize) < size).map(|&to| (to, block.id)));
-        }
-        let mut start = vec![0u32; size + 1];
-        for &(to, _) in &edges {
-            start[to as usize + 1] += 1;
-        }
-        for b in 0..size {
-            start[b + 1] += start[b];
-        }
-        // filled in edge order, which is layout order of the sources
-        let mut next = start.clone();
-        let mut from = vec![0u32; edges.len()];
-        for &(to, source) in &edges {
-            from[next[to as usize] as usize] = source;
-            next[to as usize] += 1;
-        }
-        Graph { position, start, from }
+        Graph::build(&self.function.blocks, |at, out| self.edges(at, out))
     }
 
-    /// The function changed: the next question rebuilds the graph.
-    fn changed(&mut self) {
-        *self.graph.get_mut() = None;
+    /// The jumps of these blocks changed: their edges are read again, both
+    /// ends. Blocks that were not there are added.
+    fn relink(
+        &mut self,
+        ids: &[u32],
+    ) {
+        let Some(mut graph) = self.graph.get_mut().take() else { return };
+        graph.relink(ids, |id| self.at(id), |at, out| self.edges(at, out));
+        *self.graph.get_mut() = Some(graph);
     }
 
-    /// A block was inserted: the positions change with the graph.
-    fn layout_changed(&mut self) {
-        *self.positions.get_mut() = None;
-        self.changed();
+    /// A block was inserted: the positions change, and the edges of the blocks
+    /// around the cut.
+    fn layout_changed(
+        &mut self,
+        ids: &[u32],
+    ) {
+        self.positions.get_mut().invalidate();
+        self.relink(ids);
     }
 
     fn at(
         &self,
         id: u32,
     ) -> usize {
-        let mut cached = self.positions.borrow_mut();
-        let positions = cached.get_or_insert_with(|| {
-            scanned();
-            let blocks = &self.function.blocks;
-            let size = blocks.iter().map(|block| block.id as usize + 1).max().unwrap_or(0);
-            let mut position = vec![ABSENT; size];
-            for (at, block) in blocks.iter().enumerate() {
-                position[block.id as usize] = at;
-            }
-            position
-        });
-        positions.get(id as usize).copied().filter(|&at| at != ABSENT).expect("a block that exists")
+        self.positions.borrow_mut().at(&self.function.blocks, id, scanned)
     }
 }
 
@@ -776,26 +768,75 @@ impl<C, J: Jump> TailMergeFunction for Mf<'_, C, J> {
     type Cond = Inst;
 
     fn blocks(&self) -> Vec<u32> {
+        scanned();
         self.function.blocks.iter().map(|block| block.id).collect()
+    }
+
+    fn layout_next(
+        &self,
+        block: u32,
+    ) -> Option<u32> {
+        let next = self.function.blocks.get(self.at(block) + 1).map(|next| next.id);
+        #[cfg(debug_assertions)]
+        {
+            let blocks = &self.function.blocks;
+            let at = blocks.iter().position(|one| one.id == block).expect("a block that exists");
+            assert_eq!(next, blocks.get(at + 1).map(|next| next.id), "stale position of block {block}");
+        }
+        next
+    }
+
+    fn layout_prev(
+        &self,
+        block: u32,
+    ) -> Option<u32> {
+        let prev = self.at(block).checked_sub(1).map(|prev| self.function.blocks[prev].id);
+        #[cfg(debug_assertions)]
+        {
+            let blocks = &self.function.blocks;
+            let at = blocks.iter().position(|one| one.id == block).expect("a block that exists");
+            assert_eq!(prev, at.checked_sub(1).map(|prev| blocks[prev].id), "stale position of block {block}");
+        }
+        prev
+    }
+
+    fn entry(&self) -> u32 {
+        self.function.blocks[0].id
     }
 
     fn successors(
         &self,
         block: u32,
     ) -> Vec<u32> {
-        let mut out = Vec::new();
-        self.edges(self.at(block), &mut out);
-        out
+        let kept = self.with_graph(|graph| graph.successors(block).to_vec());
+        #[cfg(debug_assertions)]
+        {
+            let mut scanned = Vec::new();
+            self.edges(self.at(block), &mut scanned);
+            assert_eq!(kept, scanned, "stale successors of block {block}");
+        }
+        kept
     }
 
     fn predecessors(
         &self,
         block: u32,
     ) -> Vec<u32> {
-        self.with_graph(|graph| match (graph.start.get(block as usize), graph.start.get(block as usize + 1)) {
-            (Some(&from), Some(&to)) => graph.from[from as usize..to as usize].to_vec(),
-            _ => Vec::new(),
-        })
+        let mut kept = self.with_graph(|graph| graph.predecessors(block).to_vec());
+        kept.sort_unstable_by_key(|&from| self.at(from));
+        #[cfg(debug_assertions)]
+        {
+            let mut out = Vec::new();
+            let scanned: Vec<u32> = (0..self.function.blocks.len())
+                .filter(|&at| {
+                    self.edges(at, &mut out);
+                    out.contains(&block)
+                })
+                .map(|at| self.function.blocks[at].id)
+                .collect();
+            assert_eq!(kept, scanned, "stale predecessors of block {block}");
+        }
+        kept
     }
 
     fn insts(
@@ -851,6 +892,25 @@ impl<C, J: Jump> TailMergeFunction for Mf<'_, C, J> {
         inst: &Inst,
     ) -> bool {
         inst.barrier
+    }
+
+    fn call_area_split(
+        &self,
+        tail: &[Inst],
+    ) -> usize {
+        if !self.keep_areas {
+            return 0;
+        }
+        let (mut open, mut cut) = (0usize, 0usize);
+        for (at, inst) in tail.iter().enumerate() {
+            match J::call_area(inst) {
+                Some(true) => open += 1,
+                Some(false) if open == 0 => cut = at + 1,
+                Some(false) => open -= 1,
+                None => {}
+            }
+        }
+        cut
     }
 
     fn is_call(
@@ -917,7 +977,7 @@ impl<C, J: Jump> TailMergeFunction for Mf<'_, C, J> {
             self.removed.insert(block, jump.clone());
         }
         fold::remove_branch(self.function, at);
-        self.changed();
+        self.relink(&[block]);
     }
 
     fn insert_branch(
@@ -937,11 +997,11 @@ impl<C, J: Jump> TailMergeFunction for Mf<'_, C, J> {
                 }
             }
             self.function.blocks[at].insts.push(jump);
-            self.changed();
+            self.relink(&[block]);
             return;
         }
         fold::insert_branch::<C, J>(self.function, at, taken, other, cond);
-        self.changed();
+        self.relink(&[block]);
     }
 
     fn loop_header(
@@ -983,7 +1043,7 @@ impl<C, J: Jump> TailMergeFunction for Mf<'_, C, J> {
         }
         let tail = self.function.blocks[position].insts.split_off(at);
         self.function.insert_block(position + 1, Block { id, insts: tail, phis: Vec::new() });
-        self.layout_changed();
+        self.layout_changed(&[block, id]);
         Some(id)
     }
 
@@ -1010,7 +1070,7 @@ impl<C, J: Jump> TailMergeFunction for Mf<'_, C, J> {
         if self.function.blocks.get(position + 1).map(|next| next.id) != Some(dest) {
             fold::insert_branch::<C, J>(self.function, position, dest, None, None);
         }
-        self.changed();
+        self.relink(&[block]);
     }
 }
 
@@ -1049,6 +1109,7 @@ pub fn merge_tails_across_loops<J: Jump, C>(
         assignment,
         if across_loops { Crossing::Always } else { Crossing::Never },
         None,
+        false,
     )
 }
 
@@ -1060,6 +1121,7 @@ pub fn merge_tails_crossing<J: Jump, C>(
     assignment: Option<&Assignment>,
     crossing: Crossing<'_>,
     frequencies: Option<&mut HashMap<u32, f64>>,
+    keep_areas: bool,
 ) -> bool {
     if function.blocks.iter().any(|block| !block.phis.is_empty()) {
         return false;
@@ -1076,7 +1138,8 @@ pub fn merge_tails_crossing<J: Jump, C>(
             _ => None,
         },
         graph: std::cell::RefCell::new(None),
-        positions: std::cell::RefCell::new(None),
+        positions: std::cell::RefCell::new(Layout::default()),
+        keep_areas,
         jump: std::marker::PhantomData,
     };
     if !matches!(crossing, Crossing::Always) {

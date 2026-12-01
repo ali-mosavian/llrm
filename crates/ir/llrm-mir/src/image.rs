@@ -88,8 +88,8 @@ impl Writer<'_> {
                 let Some(symbol_of) = self.block_symbol else {
                     return Err("a blockaddress in a constant: this target has no symbol for a block".into());
                 };
-                // The block the address follows to, or LLVM's `inttoptr 1` where
-                // it is gone.
+                // The block the address follows to, or LLVM's `inttoptr 1`
+                // where it is gone.
                 let target = match &self.module.global(*function).kind {
                     GlobalKind::Function(target) => target.resolve_block_address(*block),
                     _ => None,
@@ -112,6 +112,17 @@ impl Writer<'_> {
                 let bytes = self.layout.pointer(0).bits as usize / 8;
                 self.put(out, at, &number.to_le_bytes()[..bytes]);
                 Ok(())
+            }
+            // `ptrtoint` into a slot of the pointer's own size is the address
+            // (`AsmPrinter::lowerConstant`). The pin also takes a narrower
+            // slot and a narrower relocation; none is made here.
+            (ConstantKind::Expr(ConstantExpr::Cast { op: CastOp::PtrToInt, value }), Type::Int(bits))
+                if matches!(
+                    types.get(context.get(*value).ty),
+                    Type::Pointer(space) if self.layout.pointer(*space).bits == *bits
+                ) =>
+            {
+                self.write(*value, context.get(*value).ty, out, at, relocs)
             }
             (ConstantKind::Global(global), Type::Pointer(_)) => {
                 let name = self.module.global(*global).name.owned().ok_or("an unnamed global")?;
@@ -198,6 +209,21 @@ pub struct Variable {
     pub zero: bool,
 }
 
+impl Variable {
+    /// Whether a section without contents (`.bss`) holds it.
+    pub fn uninitialized(&self) -> bool {
+        uninitialized(self.zero, self.constant)
+    }
+}
+
+/// `TargetLoweringObjectFile::getKindForGlobal`'s BSS: a variable of zeros.
+fn uninitialized(
+    zero: bool,
+    constant: bool,
+) -> bool {
+    zero && !constant
+}
+
 /// `llvm.global_ctors` as the object's init-function pointers: the function of
 /// each `{ i32 priority, ptr function, ptr data }` entry (`3 * pointer` bytes),
 /// lowest priority first and in order within one, as
@@ -267,9 +293,18 @@ pub fn variables_with_blocks(
         let size = layout.alloc_size(types, variable.ty) as usize;
         let mut bytes = vec![0u8; size];
         let mut relocs = Vec::new();
-        Writer { module, layout, symbol_of, block_symbol }.write(initializer, variable.ty, &mut bytes, 0, &mut relocs)?;
-        let align = layout.global_align(types, variable.ty, variable.align, false, true, true) as usize;
+        Writer { module, layout, symbol_of, block_symbol }.write(
+            initializer,
+            variable.ty,
+            &mut bytes,
+            0,
+            &mut relocs,
+        )?;
         let zero = relocs.is_empty() && bytes.iter().all(|byte| *byte == 0);
+        let place = crate::datalayout::Placement::bss(uninitialized(zero, variable.constant));
+        let align =
+            layout.global_align(types, variable.ty, variable.align, false, true, true, place, variable.align_if_free)
+                as usize;
         out.push(Variable {
             name,
             linkage: global.linkage,
@@ -284,9 +319,35 @@ pub fn variables_with_blocks(
     Ok(out)
 }
 
+/// The order a section lays its items down in when size is preferred: by
+/// decreasing alignment, the module's order among equals, so no narrow item
+/// pads the wider one after it and the widest start the section.
+///
+/// DEVIATE DATA-ORDER-OS x86-m16 2026-12-31: the pin's AsmPrinter emits
+/// globals in the module's order (`emitGlobalVariable` over `M.globals()`),
+/// padding each to its alignment; at -Os the padding is bytes saved for
+/// nothing. Exit: the Os bytes stage over the m16 programs, with this order
+/// off, no longer exceeds it (net -56 B at 60c9c52c0b), or the pin orders
+/// globals by alignment.
+pub fn size_first<T>(
+    items: &mut [T],
+    align: impl Fn(&T) -> u64,
+) {
+    items.sort_by_key(|one| std::cmp::Reverse(align(one)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A word between two dwords padded 2 bytes before the second, and a
+    /// byte first padded 3: laid down widest first, neither pads.
+    #[test]
+    fn test_size_first_lays_the_widest_down_first_and_keeps_order_among_equals() {
+        let mut items = [("b", 1), ("w", 2), ("d1", 4), ("w2", 2), ("d2", 4)];
+        size_first(&mut items, |one| one.1);
+        assert_eq!(items.map(|one| one.0), ["d1", "d2", "w", "w2", "b"]);
+    }
 
     fn bytes_of(
         text: &str,
@@ -313,6 +374,24 @@ mod tests {
         assert_eq!(bytes_of(&big, "l"), [1, 2, 3, 4]);
         assert_eq!(bytes_of(&little, "w"), [2, 1]);
         assert_eq!(bytes_of(&little, "l"), [4, 3, 2, 1]);
+    }
+
+    /// A struct initializer holding `(uint32_t)(uintptr_t)array` was refused
+    /// by m68k and arm64: QuickrBasic `plat/dos32/pmem.c` and `psys.c` did not
+    /// compile.
+    #[test]
+    fn a_pointer_sized_ptrtoint_is_the_address_it_converts() {
+        let module = crate::parse::module(
+            "target datalayout = \"E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16\"\n\
+             @g = global [4 x i8] zeroinitializer\n\
+             @r = global i32 ptrtoint (ptr getelementptr (i8, ptr @g, i32 2) to i32)\n",
+        )
+        .expect("parses");
+        let layout = DataLayout::parse(module.datalayout.as_deref().expect("a datalayout")).expect("a layout");
+        let all = variables(&module, &layout, &|name| name.to_owned()).expect("laid out");
+        let relocs = &all.iter().find(|one| one.name == "r").expect("the variable").relocs;
+        assert_eq!(relocs.len(), 1);
+        assert_eq!((relocs[0].at, relocs[0].symbol.as_str(), relocs[0].addend), (0, "g", 2));
     }
 
     /// `ConstantKind::Bytes` is the image of an `[N x i8]`; given a wider

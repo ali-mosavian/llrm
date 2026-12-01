@@ -143,6 +143,23 @@ enum Pending {
     Table(String, crate::module::GlobalVariable, crate::module::UnnamedAddr),
 }
 
+/// The variables of `module` in a section that state an alignment.
+fn fixed_alignments(module: &Module) -> HashSet<GlobalId> {
+    if module.sections.is_empty() {
+        return HashSet::default();
+    }
+    (module.globals.iter().enumerate())
+        .filter(|(_, one)| {
+            matches!(
+                &one.kind,
+                GlobalKind::Variable(variable) if variable.align.is_some()
+            )
+        })
+        .filter(|(_, one)| one.name.as_deref().is_some_and(|name| module.sections.contains_key(name)))
+        .map(|(at, _)| GlobalId(at as u32))
+        .collect()
+}
+
 /// The size of each function a global variable's initializer names.
 fn referenced_sizes(module: &Module) -> HashMap<GlobalId, Size> {
     use crate::context::{ConstantExpr, ConstantId, ConstantKind};
@@ -210,6 +227,13 @@ pub struct Declared {
     /// The live instructions of the functions a constant names, while a pass
     /// that `wants_sizes` runs (`size_of`).
     sizes: HashMap<GlobalId, Size>,
+    /// Variables a pass raised the alignment of (`GlobalObject::setAlignment`),
+    /// set on the module by `place`; with `true`, only where the padding is
+    /// free (`GlobalVariable::align_if_free`).
+    raised: Vec<(GlobalId, u64, bool)>,
+    /// Variables in a section that state an alignment: `canIncreaseAlignment`
+    /// refuses them. Known only from `of`; `None`: no variable is raised.
+    fixed: Option<HashSet<GlobalId>>,
 }
 
 /// How big another function is (`Function::getInstructionCount`), which a
@@ -298,6 +322,8 @@ impl Declared {
             located: HashMap::default(),
             first_node: module.metadata.len() as u32,
             sizes: HashMap::default(),
+            raised: Vec::new(),
+            fixed: Some(fixed_alignments(module)),
         }
     }
 
@@ -322,6 +348,8 @@ impl Declared {
             located: HashMap::default(),
             first_node: metadata as u32,
             sizes: HashMap::default(),
+            raised: Vec::new(),
+            fixed: None,
         }
     }
 
@@ -345,6 +373,8 @@ impl Declared {
             located: HashMap::default(),
             first_node: metadata as u32,
             sizes: HashMap::default(),
+            raised: Vec::new(),
+            fixed: None,
         }
     }
 
@@ -594,9 +624,38 @@ impl Declared {
             constant: true,
             initializer: Some(initializer),
             align,
+            align_if_free: None,
         };
         self.pending.push(Pending::Table(name, variable, unnamed_addr));
         id
+    }
+
+    /// `GlobalObject::canIncreaseAlignment` of variable `id`: a strong
+    /// definition, not in a section with a stated alignment.
+    pub fn can_raise_alignment(
+        &self,
+        id: GlobalId,
+        global: &GlobalValue,
+    ) -> bool {
+        let GlobalKind::Variable(variable) = &global.kind else { return false };
+        let strong = matches!(
+            global.linkage,
+            crate::module::Linkage::External | crate::module::Linkage::Internal | crate::module::Linkage::Private
+        );
+        strong && variable.initializer.is_some() && self.fixed.as_ref().is_some_and(|fixed| !fixed.contains(&id))
+    }
+
+    /// `GlobalObject::setAlignment(align)` of variable `id`, once the pass has
+    /// run over the function. Where size is preferred (`if_free`), the raise
+    /// is kept only where its padding costs the image no byte: DEVIATE
+    /// ZEROINIT-PREFERRED-ALIGN (`DataLayout::global_align`).
+    pub fn raise_alignment(
+        &mut self,
+        id: GlobalId,
+        align: u64,
+        if_free: bool,
+    ) {
+        self.raised.push((id, align, if_free));
     }
 
     /// Whether a table is among the declarations made: its initializer may
@@ -631,6 +690,12 @@ impl Declared {
                 }
             };
             assert_eq!(Some(&id), self.names().get(&name), "declared in order");
+        }
+        for (id, align, if_free) in std::mem::take(&mut self.raised) {
+            if let GlobalKind::Variable(variable) = &mut module.globals[id.0 as usize].kind {
+                let kept = if if_free { &mut variable.align_if_free } else { &mut variable.align };
+                *kept = Some(kept.map_or(align, |stated| stated.max(align)));
+            }
         }
         assert_eq!(module.metadata.len() as u32, self.first_node, "nodes numbered after the module's");
         module.metadata.append(&mut self.nodes);
@@ -900,28 +965,20 @@ impl ModuleAnalysis for CalleeEffects {
         // function does not summarize every global again.
         if let Some(then) = then
             && let Some(moved) = analyses.declarations_moved_since(then)
-            && analyses.dropped.contains_key(&TypeId::of::<Self>())
+            && let Some(Ok(mut callees)) = analyses.take_unshared::<Self>()
         {
-            analyses.release_outer_holders();
-            if let Some(last) = analyses.take_dropped::<Self>() {
-                match Rc::try_unwrap(last) {
-                    Ok(mut callees) => {
-                        for id in moved {
-                            let global = module.global(id);
-                            match &global.kind {
-                                GlobalKind::Function(function) => {
-                                    callees.insert(id, crate::memory::global_summary(global.name.as_deref(), function));
-                                }
-                                GlobalKind::Variable(_) => {
-                                    callees.remove(&id);
-                                }
-                            }
-                        }
-                        return callees;
+            for id in moved {
+                let global = module.global(id);
+                match &global.kind {
+                    GlobalKind::Function(function) => {
+                        callees.insert(id, crate::memory::global_summary(global.name.as_deref(), function));
                     }
-                    Err(_) => {}
+                    GlobalKind::Variable(_) => {
+                        callees.remove(&id);
+                    }
                 }
             }
+            return callees;
         }
         SCANS.with(|scans| scans.set(scans.get() + 1));
         crate::memory::callees(module)
@@ -1016,12 +1073,16 @@ impl Uses {
     ) {
         if let Some(old) = self.by_body.remove(&id) {
             for (named, count) in old {
-                if let Some(total) = self.total.get_mut(&named) {
-                    *total -= count;
+                if let std::collections::btree_map::Entry::Occupied(mut total) = self.total.entry(named) {
+                    *total.get_mut() -= count;
+                    if *total.get() == 0 {
+                        total.remove();
+                    }
                 }
             }
         }
         let GlobalKind::Function(function) = &module.global(id).kind else { return };
+        crate::counts::bump(crate::counts::Event::UseBodies);
         let mut names: BTreeMap<GlobalId, u32> = BTreeMap::new();
         for (_, inst) in function.walk() {
             for operand in &function.instruction(inst).operands {
@@ -1077,7 +1138,7 @@ impl ModuleAnalysis for FunctionUses {
     ) -> Self::Result {
         let now = Self::position(module, analyses);
         let then = analyses.memo::<UsesMade>().made.replace(now);
-        let before = analyses.take_dropped::<Self>().and_then(|held| Rc::try_unwrap(held).ok());
+        let before = analyses.take_unshared::<Self>().and_then(Result::ok);
         if let (Some(then), Some(mut uses)) = (then, before)
             && then.0 == now.0
             && then.2 == now.2
@@ -1268,9 +1329,8 @@ impl ModuleAnalysis for Declarations {
                 last.downcast_ref::<Vec<GlobalValue>>().is_some_and(|last| last.len() == module.globals.len())
             })
         {
-            analyses.release_outer_holders();
-            if let Some(last) = analyses.take_dropped::<Declarations>() {
-                match Rc::try_unwrap(last) {
+            if let Some(last) = analyses.take_unshared::<Declarations>() {
+                match last {
                     Ok(mut patched) => {
                         for id in edited {
                             let now = module.global(id).declaration();
@@ -1913,8 +1973,9 @@ thread_local! {
     static CHECKING_MODULES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Runs `body` with `LLRM_CHECK_MODULES` on for this thread, for a test of a pass that must tell the analyses what it changed
-/// (the variable is read once per process, so a test cannot set it).
+/// Runs `body` with `LLRM_CHECK_MODULES` on for this thread, for a test of a
+/// pass that must tell the analyses what it changed (the variable is read once
+/// per process, so a test cannot set it).
 pub fn with_module_check<R>(body: impl FnOnce() -> R) -> R {
     let before = CHECKING_MODULES.with(|on| on.replace(true));
     let done = body();
@@ -1927,8 +1988,9 @@ fn check_modules() -> bool {
     CHECKING_MODULES.with(std::cell::Cell::get) || *ON.get_or_init(|| llrm_env::set("LLRM_CHECK_MODULES"))
 }
 
-/// The other bodies as they stand now, for `LLRM_CHECK_CAPTURES` to read a callee in. Every place that runs a pass on a function
-/// takes it first: one taken earlier holds bodies the later edits have changed.
+/// The other bodies as they stand now, for `LLRM_CHECK_CAPTURES` to read a
+/// callee in. Every place that runs a pass on a function takes it first: one
+/// taken earlier holds bodies the later edits have changed.
 pub fn snapshot_for_audit(module: &Module) {
     if check_captures() {
         MODULE_SNAPSHOT.with(|held| *held.borrow_mut() = Some(Rc::new(module.clone())));
@@ -2914,7 +2976,8 @@ impl ModuleAnalyses {
     /// The result of `M` a pass dropped, handed over to the run that brings it
     /// up to date: not kept, so that it is the only holder where nothing else
     /// holds it. A run that does not take it leaves it to be compared. None
-    /// for a run afresh (`LLRM_CHECK_MODULES`), which keeps nothing of the last.
+    /// for a run afresh (`LLRM_CHECK_MODULES`), which keeps nothing of the
+    /// last.
     pub fn take_dropped<M: ModuleAnalysis>(&mut self) -> Option<Rc<M::Result>> {
         if self.scratch {
             return None;
@@ -2922,6 +2985,16 @@ impl ModuleAnalyses {
         let one = self.dropped.remove(&TypeId::of::<M>())?;
         self.taken.insert(TypeId::of::<M>());
         Some(one.downcast::<M::Result>().expect("keyed by its type"))
+    }
+
+    /// `take_dropped`, to be brought up to date in place: `Ok` once the outer
+    /// proxies let go of it, `Err` where something else still holds it.
+    pub fn take_unshared<M: ModuleAnalysis>(&mut self) -> Option<Result<M::Result, Rc<M::Result>>> {
+        if !self.dropped.contains_key(&TypeId::of::<M>()) {
+            return None;
+        }
+        self.release_outer_holders();
+        self.take_dropped::<M>().map(Rc::try_unwrap)
     }
 
     /// Lets go of every outer manager the functions' analyses stand under, for
@@ -3034,7 +3107,8 @@ impl ModuleAnalyses {
         result
     }
 
-    /// Whether `result` is what `kind` gives worked out afresh; else what differs, where the analysis can say.
+    /// Whether `result` is what `kind` gives worked out afresh; else what
+    /// differs, where the analysis can say.
     fn agrees_afresh(
         &mut self,
         kind: Kind,
@@ -3047,7 +3121,9 @@ impl ModuleAnalyses {
         if (kind.agree)(result, &*again) {
             return Ok(());
         }
-        let (Some(kept), Some(afresh)) = (result.downcast_ref::<Vec<GlobalValue>>(), again.downcast_ref::<Vec<GlobalValue>>()) else {
+        let (Some(kept), Some(afresh)) =
+            (result.downcast_ref::<Vec<GlobalValue>>(), again.downcast_ref::<Vec<GlobalValue>>())
+        else {
             return Err(String::new());
         };
         let Some(at) = kept.iter().zip(afresh).position(|(a, b)| a != b) else { return Err(String::new()) };
@@ -3055,7 +3131,8 @@ impl ModuleAnalyses {
         Err(format!("; @{name} (id {at}) kept {:.300?} afresh {:.300?}", kept[at], afresh[at]))
     }
 
-    /// `agrees_afresh` for a test: `M` run twice as `LLRM_CHECK_MODULES` runs it.
+    /// `agrees_afresh` for a test: `M` run twice as `LLRM_CHECK_MODULES` runs
+    /// it.
     #[cfg(test)]
     pub(crate) fn run_agrees_afresh<M: ModuleAnalysis>(
         &mut self,

@@ -29,7 +29,6 @@
 //! # Used by
 //! `lir_view`'s `AllocTarget::scheduling_model`.
 
-use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use llrm_codegen::backend::genericdriver::RegionPolicy;
@@ -41,8 +40,9 @@ use llrm_codegen::model::lir::Insn;
 use llrm_dagisel::generated::aarch64::aarch64_apple_m1::MACHINE_OPCODES;
 use llrm_dagisel::generated::aarch64::sched::CORTEX_A510_MODEL;
 use llrm_dagisel::sched::{Modeled, SchedModel, SchedPred};
+use llrm_support::hash::HashMap;
 
-use crate::opcode_rows::llvm_names;
+use crate::opcode_rows::{FORM_NAMES, llvm_names};
 
 /// The pin's opcode number of each opcode name the DAG tables emit.
 fn opcode_numbers() -> &'static HashMap<&'static str, u16> {
@@ -92,6 +92,18 @@ impl Arm64Model {
             Modeled::Unmodeled | Modeled::Unsupported => None,
         }
     }
+}
+
+/// Every form name the scheduler can map to an opcode, in table order.
+#[doc(hidden)]
+pub fn opcode_names() -> Vec<&'static str> {
+    FORM_NAMES.iter().map(|(name, _)| *name).collect()
+}
+
+/// The first LLVM opcode form `name` stands for.
+#[doc(hidden)]
+pub fn opcode_of_name(name: &str) -> Option<&'static str> {
+    llvm_names(name).first().copied()
 }
 
 /// The opcode the pin has for `insn` where the scheduler runs: the LLVM name
@@ -485,7 +497,7 @@ mod tests {
     /// unmodeled (matmul O2: `SUBXri`).
     #[test]
     fn every_opcode_a_form_stands_for_has_a_number_in_the_table() {
-        let numbered: std::collections::HashSet<&str> =
+        let numbered: llrm_support::hash::HashSet<&str> =
             opcode_numbers().keys().flat_map(|names| names.split('|')).collect();
         let missing: Vec<_> =
             crate::opcode_rows::LLVM_OPCODES.iter().filter(|name| !numbered.contains(**name)).collect();

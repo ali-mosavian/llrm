@@ -627,9 +627,10 @@ __ashrhi3:                      ; rs1 >> rc4 (arithmetic) -> A:X
 ; `__udivmodsi4`) leaves the remainder in rc4..rc7. The routines change A, X, Y and rc2..rc7.
 ; Division by zero gives the all-ones quotient and the dividend.
 ;
-; The shifts and the multiplies work in the argument cells. The divides are entries (`jsr in32`, the
-; body, `jmp out32`) that copy the first operand to __sa, work there and in rc4..rc7 (`__sb` in the
-; comments), and copy __sa back; the bodies are the s32_ labels.
+; The shifts and the multiplies work in the argument cells. So do the divides, as llvm-mos's `__udivsi3` does: the entry
+; keeps A:X in __sa, __sa+1 and works on them, rc2:rc3 (the dividend's high bytes) and rc4..rc7 (`__sb` in the comments)
+; where they are; the bodies are the s32_ labels and read `__sa` as {__sa, __sa+1, rc2, rc3}. The loops that index the
+; dividend (the byte loops) copy rc2:rc3 beside the low bytes for the length of the loop (`hi_to_sa`, `sa_to_hi`).
 
 ; zero-page equates after the registers where the platform row has `scratch_zero_page` (tools/6502/mkrt.py), BSS otherwise
 .segment "BSS"
@@ -640,16 +641,7 @@ __st: .res 4
 __sg: .res 1
 .segment "CODE"
 
-in32:                           ; A:X:rc2:rc3 -> __sa
-  sta __sa
-  stx __sa+1
-  lda rc2
-  sta __sa+2
-  lda rc3
-  sta __sa+3
-  rts
-
-out32r:                         ; the remainder __sr -> rc4..rc7, then the quotient as out32
+out32r:                         ; the remainder __sr -> rc4..rc7, the quotient in A:X
   lda __sr
   sta rc4
   lda __sr+1
@@ -658,12 +650,6 @@ out32r:                         ; the remainder __sr -> rc4..rc7, then the quoti
   sta rc6
   lda __sr+3
   sta rc7
-  jmp out32                     ; no fall-through: a linker keeps routines apart
-out32:                          ; __sa -> A:X:rc2:rc3
-  lda __sa+2
-  sta rc2
-  lda __sa+3
-  sta rc3
   ldx __sa+1
   lda __sa
   rts
@@ -680,145 +666,201 @@ out32_st:                       ; the product __st -> A:X:rc2:rc3
 ; the entries: the glue, the body, the glue
 .export __udivsi3
 __udivsi3:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_udivsi3
-  jmp out32
+  ldx __sa+1
+  lda __sa
+  rts
 
 .export __umodsi3
 __umodsi3:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_umodsi3
-  jmp out32
+  ldx __sa+1
+  lda __sa
+  rts
 
 .export __divsi3
 __divsi3:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_divsi3
-  jmp out32
+  ldx __sa+1
+  lda __sa
+  rts
 
 .export __modsi3
 __modsi3:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_modsi3
-  jmp out32
+  ldx __sa+1
+  lda __sa
+  rts
 
 .export __udivsi3_fast
 __udivsi3_fast:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_udivsi3_fast
-  jmp out32
+  ldx __sa+1
+  lda __sa
+  rts
 
 .export __udivsi3_fast_byte
 __udivsi3_fast_byte:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_udivsi3_fast_byte
-  jmp out32
+  ldx __sa+1
+  lda __sa
+  rts
 
 .export __udivsi3_fast_small
 __udivsi3_fast_small:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_udivsi3_fast_small
-  jmp out32
+  ldx __sa+1
+  lda __sa
+  rts
 
 .export __umodsi3_fast
 __umodsi3_fast:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_umodsi3_fast
-  jmp out32
+  ldx __sa+1
+  lda __sa
+  rts
 
 .export __umodsi3_fast_byte
 __umodsi3_fast_byte:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_umodsi3_fast_byte
-  jmp out32
+  ldx __sa+1
+  lda __sa
+  rts
 
 .export __umodsi3_fast_small
 __umodsi3_fast_small:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_umodsi3_fast_small
-  jmp out32
+  ldx __sa+1
+  lda __sa
+  rts
 
 .export __divsi3_fast
 __divsi3_fast:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_divsi3_fast
-  jmp out32
+  ldx __sa+1
+  lda __sa
+  rts
 
 .export __divsi3_fast_byte
 __divsi3_fast_byte:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_divsi3_fast_byte
-  jmp out32
+  ldx __sa+1
+  lda __sa
+  rts
 
 .export __divsi3_fast_small
 __divsi3_fast_small:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_divsi3_fast_small
-  jmp out32
+  ldx __sa+1
+  lda __sa
+  rts
 
 .export __modsi3_fast
 __modsi3_fast:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_modsi3_fast
-  jmp out32
+  ldx __sa+1
+  lda __sa
+  rts
 
 .export __modsi3_fast_byte
 __modsi3_fast_byte:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_modsi3_fast_byte
-  jmp out32
+  ldx __sa+1
+  lda __sa
+  rts
 
 .export __modsi3_fast_small
 __modsi3_fast_small:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_modsi3_fast_small
-  jmp out32
+  ldx __sa+1
+  lda __sa
+  rts
 
 .export __divmodsi4
 __divmodsi4:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_divmodsi4
   jmp out32r
 
 .export __divmodsi4_fast
 __divmodsi4_fast:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_divmodsi4_fast
   jmp out32r
 
 .export __divmodsi4_fast_byte
 __divmodsi4_fast_byte:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_divmodsi4_fast_byte
   jmp out32r
 
 .export __divmodsi4_fast_small
 __divmodsi4_fast_small:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_divmodsi4_fast_small
   jmp out32r
 
 .export __udivmodsi4
 __udivmodsi4:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_udivsi3
   jmp out32r
 
 .export __udivmodsi4_fast
 __udivmodsi4_fast:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_udivsi3_fast
   jmp out32r
 
 .export __udivmodsi4_fast_byte
 __udivmodsi4_fast_byte:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_udivsi3_fast_byte
   jmp out32r
 
 .export __udivmodsi4_fast_small
 __udivmodsi4_fast_small:
-  jsr in32
+  sta __sa
+  stx __sa+1
   jsr s32_udivsi3_fast_small
   jmp out32r
 
@@ -860,8 +902,9 @@ __mulsi3:                       ; A:X:rc2:rc3 * rc4..rc7 -> A:X:rc2:rc3 (the low
   bne @next
   jmp out32_st
 
-; __mulsi3 for speed: the multiplier is walked a byte at a time and the walk
-; stops at its last set byte, 19 bytes more, a third of the clocks for a byte.
+; __mulsi3 for speed: llvm-mos's `__mulsi3` (compiler-rt, the same shift-and-add): the walk stops
+; after the multiplier's top set bit, not at a byte, and the top two bytes of the product are kept in
+; y:x. Its zero test on entry is left out: a zero multiplier walks one trip.
 .export __mulsi3_fast
 __mulsi3_fast:                       ; A:X:rc2:rc3 * rc4..rc7 -> A:X:rc2:rc3 (the low 32 bits)
   sta __sa
@@ -869,11 +912,8 @@ __mulsi3_fast:                       ; A:X:rc2:rc3 * rc4..rc7 -> A:X:rc2:rc3 (th
   lda #0
   sta __st
   sta __st+1
-  sta __st+2
-  sta __st+3
-  ldy #4
-@byte:
-  ldx #8
+  tay
+  tax
 @next:
   lsr rc7
   ror rc6
@@ -887,28 +927,30 @@ __mulsi3_fast:                       ; A:X:rc2:rc3 * rc4..rc7 -> A:X:rc2:rc3 (th
   lda __st+1
   adc __sa+1
   sta __st+1
-  lda __st+2
+  tya
   adc rc2
-  sta __st+2
-  lda __st+3
+  tay
+  txa
   adc rc3
-  sta __st+3
+  tax
 @skip:
   asl __sa
   rol __sa+1
   rol rc2
   rol rc3
-  dex
+  lda rc7
+  bne @next
+  lda rc6
+  bne @next
+  lda rc5
   bne @next
   lda rc4
-  ora rc5
-  ora rc6
-  ora rc7
-  beq @done
-  dey
-  bne @byte
-@done:
-  jmp out32_st
+  bne @next
+  sty rc2
+  stx rc3
+  ldx __st+1
+  lda __st
+  rts
 
 ; 16 x 16 -> 32: the words A:X and rc4:rc5 in, the product in A:X:rc2:rc3. The product is built in
 ; __st:rc4:rc5, the multiplier shifting out of rc4:rc5 as the low half shifts in. A multiplier whose
@@ -1086,8 +1128,8 @@ udivmod32:                      ; __sa / __sb -> __sa, __sa % __sb -> __sr (unsi
 @next:
   asl __sa
   rol __sa+1
-  rol __sa+2
-  rol __sa+3
+  rol rc2
+  rol rc3
   rol __sr
   rol __sr+1
   rol __sr+2
@@ -1119,9 +1161,23 @@ copy_sr_to_sa:
   lda __sr+1
   sta __sa+1
   lda __sr+2
-  sta __sa+2
+  sta rc2
   lda __sr+3
+  sta rc3
+  rts
+
+hi_to_sa:                       ; the high bytes (rc2, rc3) beside the low ones, for the loops that index __sa
+  lda rc2
+  sta __sa+2
+  lda rc3
   sta __sa+3
+  rts
+
+sa_to_hi:                       ; and back; A is kept
+  ldx __sa+2
+  stx rc2
+  ldx __sa+3
+  stx rc3
   rts
 
 neg_sa:
@@ -1133,11 +1189,11 @@ neg_sa:
   sbc __sa+1
   sta __sa+1
   lda #0
-  sbc __sa+2
-  sta __sa+2
+  sbc rc2
+  sta rc2
   lda #0
-  sbc __sa+3
-  sta __sa+3
+  sbc rc3
+  sta rc3
   rts
 
 neg_sb:
@@ -1197,7 +1253,7 @@ s32_umodsi3:                      ; __sa % __sb -> __sa
 divmod32s:
   lda #0
   sta __sg
-  lda __sa+3
+  lda rc3
   bpl @a
   lda #3
   sta __sg
@@ -1526,6 +1582,1089 @@ memmove:
 ; ---- speed variants of the 32-bit division (after the other routines: their addresses, and the
 ; page crossings the clock tests count, stay where they were) ----
 udivmod32_fast_byte:                 ; __sa / __sb -> __sa, __sa % __sb -> __sr for a divisor of 1 to 255 (the caller
+  jsr hi_to_sa                  ; knows it; a zero divisor gives the quotient all ones, the remainder unspecified)
+  lda #0
+  sta __sr+1                    ; the remainder stays in A, a byte at a time
+  sta __sr+2
+  sta __sr+3
+  ldx #3
+@byte:
+  ldy #8
+@bit:
+  asl __sa,x
+  rol a
+  bcs @t                        ; the remainder overflowed 8 bits: it is above the divisor
+  cmp rc4
+  bcc @s
+@t:
+  sbc rc4                      ; C is set
+  inc __sa,x                    ; the quotient bit (bit 0 is clear after the shift)
+@s:
+  dey
+  bne @bit
+  dex
+  bpl @byte
+  sta __sr
+  jmp sa_to_hi
+
+udivmod32_fast:                      ; the speed variant: __sa / __sb -> __sa, __sa % __sb -> __sr (unsigned)
+  lda rc5                    ; a divisor below 256 takes the byte loop
+  ora rc6
+  ora rc7
+  bne udivmod32_wide
+  lda rc4
+  beq udivmod32_wide            ; a zero divisor takes the wide path: its quotient is all ones
+  jmp udivmod32_fast_byte
+
+udivmod32_wide:
+  lda rc4                      ; a zero divisor: all-ones quotient, the dividend as remainder
+  ora rc5
+  ora rc6
+  ora rc7
+  bne @nz
+  jsr hi_to_sa
+  ldx #3
+@zero:
+  lda __sa,x
+  sta __sr,x
+  lda #$FF
+  sta __sa,x
+  dex
+  bpl @zero
+  jmp sa_to_hi
+@nz:
+  lda __sa                      ; the remainder starts as the dividend
+  sta __sr
+  lda __sa+1
+  sta __sr+1
+  lda rc2
+  sta __sr+2
+  lda rc3
+  sta __sr+3
+  lda rc3                       ; a divisor above the dividend: quotient 0
+  cmp rc7
+  bne @cmpe
+  lda rc2
+  cmp rc6
+  bne @cmpe
+  lda __sa+1
+  cmp rc5
+  bne @cmpe
+  lda __sa                      ; equal: C is set
+  cmp rc4
+@cmpe:
+  bcs @big
+  lda #0
+  sta __sa
+  sta __sa+1
+  sta rc2
+  sta rc3
+  rts
+; The pin's compiler-rt `__udivXi3` (int_div_impl.inc) runs for the quotient's bit length. The
+; divisor is shifted left while it stays at or below half the dividend (X counts the shifts), then
+; each trip subtracts it from the remainder when it fits, shifts that answer into the quotient
+; and halves the divisor: X + 1 trips, one for each bit of the quotient.
+@big:
+  lda rc3                    ; half the dividend, in __st
+  lsr a
+  sta __st+3
+  lda rc2
+  ror a
+  sta __st+2
+  lda __sa+1
+  ror a
+  sta __st+1
+  lda __sa
+  ror a
+  sta __st
+  ldx #0
+@abyte:                         ; a whole byte at once while the divisor shifted by 8 stays at or below half
+  lda rc7
+  bne @align
+  lda rc6
+  cmp __st+3
+  bne @cb
+  lda rc5
+  cmp __st+2
+  bne @cb
+  lda rc4
+  cmp __st+1
+  beq @bshift                   ; equal above, and the divisor's low byte is 0 after the shift
+@cb:
+  bcs @align
+@bshift:
+  lda rc6
+  sta rc7
+  lda rc5
+  sta rc6
+  lda rc4
+  sta rc5
+  lda #0
+  sta rc4
+  txa
+  clc
+  adc #8
+  tax
+  bne @abyte
+@align:
+  lda rc7                    ; the divisor above half the dividend: aligned
+  cmp __st+3
+  bne @cmph
+  lda rc6
+  cmp __st+2
+  bne @cmph
+  lda rc5
+  cmp __st+1
+  bne @cmph
+  lda rc4
+  cmp __st
+  beq @shift
+@cmph:
+  bcs @aligned
+@shift:
+  asl rc4
+  rol rc5
+  rol rc6
+  rol rc7
+  inx
+  bne @align                    ; X is never 0 here: the loop is past a short branch's reach otherwise
+@aligned:
+  lda #0
+  sta __sa
+  sta __sa+1
+  sta rc2
+  sta rc3
+  inx
+@trip:
+  lda __sr+3                    ; compare from the high byte: most trips end at the first
+  cmp rc7
+  bne @c2
+  lda __sr+2
+  cmp rc6
+  bne @c2
+  lda __sr+1
+  cmp rc5
+  bne @c2
+  lda __sr
+  cmp rc4
+@c2:
+  bcc @no                       ; the remainder is below the divisor: the quotient bit is 0 (C clear)
+  lda __sr                      ; C is set: no borrow, and the quotient bit is 1
+  sbc rc4
+  sta __sr
+  lda __sr+1
+  sbc rc5
+  sta __sr+1
+  lda __sr+2
+  sbc rc6
+  sta __sr+2
+  lda __sr+3
+  sbc rc7
+  sta __sr+3
+@no:
+  rol __sa                      ; the quotient bit comes in at the bottom
+  rol __sa+1
+  rol rc2
+  rol rc3
+  lsr rc7
+  ror rc6
+  ror rc5
+  ror rc4
+  dex
+  bne @trip
+  rts
+
+s32_udivsi3_fast:                 ; __sa / __sb -> __sa
+  jmp udivmod32_fast
+
+s32_udivsi3_fast_byte:            ; __sa / __sb -> __sa, a divisor of 1 to 255
+  jmp udivmod32_fast_byte
+
+s32_umodsi3_fast:                 ; __sa % __sb -> __sa
+  jmp umod32_fast
+
+s32_umodsi3_fast_byte:            ; __sa % __sb -> __sa, a divisor of 1 to 255
+  jsr udivmod32_fast_byte
+  jmp copy_sr_to_sa
+
+divmod32s_fast:                 ; the signs split off, then the speed division
+  lda #0
+  sta __sg
+  lda rc3
+  bpl @a
+  lda #3
+  sta __sg
+  jsr neg_sa
+@a:
+  lda rc7
+  bpl @b
+  lda __sg
+  eor #1
+  sta __sg
+  jsr neg_sb
+@b:
+  jmp udivmod32_fast
+
+s32_divsi3_fast:                  ; __sa / __sb -> __sa (signed, truncated toward zero)
+  jsr divmod32s_fast
+  lda __sg
+  and #1
+  beq @done
+  jsr neg_sa
+@done:
+  rts
+
+s32_modsi3_fast:                  ; __sa % __sb -> __sa (signed, the sign of the dividend)
+  jmp umod32s_fast
+
+divmod32s_fast_byte:            ; the dividend's sign split off (the divisor is 1 to 255), then the byte loop
+  lda #0
+  sta __sg
+  lda rc3
+  bpl @a
+  lda #3
+  sta __sg
+  jsr neg_sa
+@a:
+  jmp udivmod32_fast_byte
+
+s32_divsi3_fast_byte:             ; __sa / __sb -> __sa (signed), a divisor of 1 to 255
+  jsr divmod32s_fast_byte
+  lda __sg
+  and #1
+  beq @done
+  jsr neg_sa
+@done:
+  rts
+
+s32_modsi3_fast_byte:             ; __sa % __sb -> __sa (signed), a divisor of 1 to 255
+  jsr divmod32s_fast_byte
+  jsr copy_sr_to_sa
+  lda __sg
+  and #2
+  beq @done
+  jsr neg_sa
+@done:
+  rts
+
+s32_divmodsi4_fast:               ; __sa / __sb -> __sa, __sa % __sb -> __sr (signed)
+  jsr divmod32s_fast
+  jmp divmod32s_signs
+
+s32_divmodsi4_fast_byte:          ; __sa / __sb -> __sa, __sa % __sb -> __sr (signed), a divisor of 1 to 255
+  jsr divmod32s_fast_byte
+  jmp divmod32s_signs
+
+; ---- the speed division with the small wide path: the routines of the module that divides cold
+; (sites that run fewer than 3 times together, `hotdivision`) are the ones of the first speed variant,
+; byte for byte: the pin-structure wide path above is 141 bytes more and pays only where it runs ----
+udivmod32_fast_small:                      ; the speed variant: __sa / __sb -> __sa, __sa % __sb -> __sr (unsigned)
+  lda #0
+  sta __sr
+  sta __sr+1
+  sta __sr+2
+  sta __sr+3
+  lda rc5                    ; a divisor below 256: the remainder stays in A, a byte at a time
+  ora rc6
+  ora rc7
+  bne @wide
+  lda rc4
+  beq @wide                     ; a zero divisor takes the general path: its quotient is all ones
+  jsr hi_to_sa
+  lda #0
+  ldx #3
+@byte:
+  ldy #8
+@bit:
+  asl __sa,x
+  rol a
+  bcs @t                        ; the remainder overflowed 8 bits: it is above the divisor
+  cmp rc4
+  bcc @s
+@t:
+  sbc rc4                      ; C is set
+  inc __sa,x                    ; the quotient bit (bit 0 is clear after the shift)
+@s:
+  dey
+  bne @bit
+  dex
+  bpl @byte
+  sta __sr
+  jmp sa_to_hi
+@wide:
+  ldx #32
+; While the remainder with the dividend's next byte appended is still below the divisor, the
+; eight trips for that byte only shift it in: take the byte at once. A divisor of m bytes lets
+; m-1 bytes go this way, a dividend of fewer bytes than that is all remainder, and a zero divisor
+; never passes the test, so its quotient is all ones.
+@skip:
+  lda __sr+3
+  bne @next
+  lda __sr+2
+  cmp rc7
+  bne @below
+  lda __sr+1
+  cmp rc6
+  bne @below
+  lda __sr
+  cmp rc5
+  bne @below
+  lda rc3
+  cmp rc4
+@below:
+  bcs @next                     ; the remainder reaches the divisor: the trips start here
+  lda __sr+2
+  sta __sr+3
+  lda __sr+1
+  sta __sr+2
+  lda __sr
+  sta __sr+1
+  lda rc3
+  sta __sr
+  lda rc2
+  sta rc3
+  lda __sa+1
+  sta rc2
+  lda __sa
+  sta __sa+1
+  lda #0
+  sta __sa
+  txa
+  sec
+  sbc #8
+  tax
+  bne @skip
+  rts                           ; the whole dividend is remainder
+@next:
+  asl __sa
+  rol __sa+1
+  rol rc2
+  rol rc3
+  rol __sr
+  rol __sr+1
+  rol __sr+2
+  rol __sr+3
+  bcs @take                     ; the remainder overflowed 32 bits: it is above any divisor
+  lda __sr+3                    ; compare from the high byte: most trips end at the first
+  cmp rc7
+  bne @cmp
+  lda __sr+2
+  cmp rc6
+  bne @cmp
+  lda __sr+1
+  cmp rc5
+  bne @cmp
+  lda __sr
+  cmp rc4
+@cmp:
+  bcc @skipbit                  ; the remainder is below the divisor
+@take:
+  sec
+  lda __sr
+  sbc rc4
+  sta __sr
+  lda __sr+1
+  sbc rc5
+  sta __sr+1
+  lda __sr+2
+  sbc rc6
+  sta __sr+2
+  lda __sr+3
+  sbc rc7
+  sta __sr+3
+  inc __sa                      ; the quotient bit (bit 0 of __sa is clear after the shift)
+@skipbit:
+  dex
+  bne @next
+  rts
+
+s32_udivsi3_fast_small:                 ; __sa / __sb -> __sa
+  jmp udivmod32_fast_small
+
+s32_umodsi3_fast_small:                 ; __sa % __sb -> __sa
+  jsr udivmod32_fast_small
+  jmp copy_sr_to_sa
+
+divmod32s_fast_small:                 ; the signs split off, then the speed division
+  lda #0
+  sta __sg
+  lda rc3
+  bpl @a
+  lda #3
+  sta __sg
+  jsr neg_sa
+@a:
+  lda rc7
+  bpl @b
+  lda __sg
+  eor #1
+  sta __sg
+  jsr neg_sb
+@b:
+  jmp udivmod32_fast_small
+
+s32_divsi3_fast_small:                  ; __sa / __sb -> __sa (signed, truncated toward zero)
+  jsr divmod32s_fast_small
+  lda __sg
+  and #1
+  beq @done
+  jsr neg_sa
+@done:
+  rts
+
+s32_modsi3_fast_small:                  ; __sa % __sb -> __sa (signed, the sign of the dividend)
+  jsr divmod32s_fast_small
+  jsr copy_sr_to_sa
+  lda __sg
+  and #2
+  beq @done
+  jsr neg_sa
+@done:
+  rts
+
+s32_divmodsi4_fast_small:         ; __sa / __sb -> __sa, __sa % __sb -> __sr (signed)
+  jsr divmod32s_fast_small
+  jmp divmod32s_signs
+
+; ---- the speed remainder: the quotient is never built, as in llvm-mos's `__umodsi3`. The dividend is
+; the remainder, in place in __sa; the divisor is shifted up as far as the quotient's first bit, and each
+; trip subtracts it when it fits and halves it ----
+umod32_fast:                         ; __sa % __sb -> __sa (unsigned)
+  lda rc4
+  ora rc5
+  ora rc6
+  ora rc7
+  beq @zero                     ; a zero divisor: the dividend is the remainder
+  lda rc5                    ; a divisor below 256 takes the byte loop
+  ora rc6
+  ora rc7
+  bne umod32_wide
+  jsr udivmod32_fast_byte
+  jmp copy_sr_to_sa
+@zero:
+  rts
+
+umod32_wide:
+  lda rc3                       ; a divisor above the dividend: the dividend is the remainder
+  cmp rc7
+  bne @cmpe
+  lda rc2
+  cmp rc6
+  bne @cmpe
+  lda __sa+1
+  cmp rc5
+  bne @cmpe
+  lda __sa                      ; equal: C is set
+  cmp rc4
+@cmpe:
+  bcs @big
+  rts
+@big:
+  lda rc3                    ; half the dividend, in __st
+  lsr a
+  sta __st+3
+  lda rc2
+  ror a
+  sta __st+2
+  lda __sa+1
+  ror a
+  sta __st+1
+  lda __sa
+  ror a
+  sta __st
+  ldx #0
+@abyte:                         ; a whole byte at once while the divisor shifted by 8 stays at or below half
+  lda rc7
+  bne @align
+  lda rc6
+  cmp __st+3
+  bne @cb
+  lda rc5
+  cmp __st+2
+  bne @cb
+  lda rc4
+  cmp __st+1
+  beq @bshift                   ; equal above, and the divisor's low byte is 0 after the shift
+@cb:
+  bcs @align
+@bshift:
+  lda rc6
+  sta rc7
+  lda rc5
+  sta rc6
+  lda rc4
+  sta rc5
+  lda #0
+  sta rc4
+  txa
+  clc
+  adc #8
+  tax
+  bne @abyte
+@align:
+  lda rc7                    ; the divisor above half the dividend: aligned
+  cmp __st+3
+  bne @cmph
+  lda rc6
+  cmp __st+2
+  bne @cmph
+  lda rc5
+  cmp __st+1
+  bne @cmph
+  lda rc4
+  cmp __st
+  beq @shift
+@cmph:
+  bcs @aligned
+@shift:
+  asl rc4
+  rol rc5
+  rol rc6
+  rol rc7
+  inx
+  bne @align                    ; X is never 0 here: the loop is past a short branch's reach otherwise
+@aligned:
+  inx
+@trip:
+  lda rc3                    ; compare from the high byte: most trips end at the first
+  cmp rc7
+  bne @c2
+  lda rc2
+  cmp rc6
+  bne @c2
+  lda __sa+1
+  cmp rc5
+  bne @c2
+  lda __sa
+  cmp rc4
+@c2:
+  bcc @no                       ; the remainder is below the divisor: the quotient bit is 0 (C clear)
+  lda __sa                      ; C is set: no borrow, and the quotient bit is 1
+  sbc rc4
+  sta __sa
+  lda __sa+1
+  sbc rc5
+  sta __sa+1
+  lda rc2
+  sbc rc6
+  sta rc2
+  lda rc3
+  sbc rc7
+  sta rc3
+@no:
+  lsr rc7
+  ror rc6
+  ror rc5
+  ror rc4
+  dex
+  bne @trip
+  rts
+
+
+umod32s_fast:                        ; __sa % __sb -> __sa (signed, the sign of the dividend)
+  lda #0
+  sta __sg
+  lda rc3
+  bpl @a
+  lda #2
+  sta __sg
+  jsr neg_sa
+@a:
+  lda rc7
+  bpl @b
+  jsr neg_sb
+@b:
+  jsr umod32_fast
+  lda __sg
+  beq @done
+  jmp neg_sa
+@done:
+  rts
+
+; ---- save helpers that keep A and X (last in the file: no routine above moves) ----------------------
+
+; __csave_ax and __crest_ax: the same for a function that has a value in A and X (a word argument at
+; entry, a word result at return), the way RISC-V's save-restore libcalls leave the argument registers
+; alone. Y = n and is changed; A and X come back as they went in.
+.export __csave_ax
+__csave_ax:
+  sta __sa
+  stx __sa+1
+  pla
+  sta __ra
+  pla
+  sta __ra+1
+  ldx #1
+@next:
+  lda rc7,x                     ; [rc8..rc15]
+  pha
+  inx
+  dey
+  bne @next
+  lda __ra+1
+  pha
+  lda __ra
+  pha
+  lda __sa
+  ldx __sa+1
+  rts
+
+.export __crest_ax
+__crest_ax:
+  sta __sa
+  stx __sa+1
+  tya
+  tax
+@next:
+  pla
+  sta rc7,x                     ; [rc8..rc15]
+  dex
+  bne @next
+  lda __sa
+  ldx __sa+1
+  rts
+
+; ---- the lean speed division (last in the file: no routine above moves): the small speed division with the
+; dividend's byte skip a loop over {__sa, __sr}, 31 bytes fewer for 43 clocks more a skipped byte. The calls
+; of modules that divide cold at the speed levels (`hotdivision`) are these; `_fast_small` stays the unrolled
+; one that the size levels choose where the division is hot ----
+
+.export __udivsi3_fast_lean
+__udivsi3_fast_lean:
+  sta __sa
+  stx __sa+1
+  jsr s32_udivsi3_fast_lean
+  ldx __sa+1
+  lda __sa
+  rts
+
+.export __umodsi3_fast_lean
+__umodsi3_fast_lean:
+  sta __sa
+  stx __sa+1
+  jsr s32_umodsi3_fast_lean
+  ldx __sa+1
+  lda __sa
+  rts
+
+.export __divsi3_fast_lean
+__divsi3_fast_lean:
+  sta __sa
+  stx __sa+1
+  jsr s32_divsi3_fast_lean
+  ldx __sa+1
+  lda __sa
+  rts
+
+.export __modsi3_fast_lean
+__modsi3_fast_lean:
+  sta __sa
+  stx __sa+1
+  jsr s32_modsi3_fast_lean
+  ldx __sa+1
+  lda __sa
+  rts
+
+.export __divmodsi4_fast_lean
+__divmodsi4_fast_lean:
+  sta __sa
+  stx __sa+1
+  jsr s32_divmodsi4_fast_lean
+  jmp out32r
+
+.export __udivmodsi4_fast_lean
+__udivmodsi4_fast_lean:
+  sta __sa
+  stx __sa+1
+  jsr s32_udivsi3_fast_lean
+  jmp out32r
+
+udivmod32_fast_lean:                      ; the speed variant: __sa / __sb -> __sa, __sa % __sb -> __sr (unsigned)
+  lda rc2                       ; the whole body keeps the dividend in one piece (the byte loop, the chain shift)
+  sta __sa+2
+  lda rc3
+  sta __sa+3
+  lda #0
+  sta __sr
+  sta __sr+1
+  sta __sr+2
+  sta __sr+3
+  lda rc5                    ; a divisor below 256: the remainder stays in A, a byte at a time
+  ora rc6
+  ora rc7
+  bne @wide
+  lda rc4
+  beq @wide                     ; a zero divisor takes the general path: its quotient is all ones
+  lda #0
+  ldx #3
+@byte:
+  ldy #8
+@bit:
+  asl __sa,x
+  rol a
+  bcs @t                        ; the remainder overflowed 8 bits: it is above the divisor
+  cmp rc4
+  bcc @s
+@t:
+  sbc rc4                      ; C is set
+  inc __sa,x                    ; the quotient bit (bit 0 is clear after the shift)
+@s:
+  dey
+  bne @bit
+  dex
+  bpl @byte
+  sta __sr
+  jmp @exit
+@wide:
+  ldx #32
+; While the remainder with the dividend's next byte appended is still below the divisor, the
+; eight trips for that byte only shift it in: take the byte at once. A divisor of m bytes lets
+; m-1 bytes go this way, a dividend of fewer bytes than that is all remainder, and a zero divisor
+; never passes the test, so its quotient is all ones.
+@skip:
+  lda __sr+3
+  bne @next
+  lda __sr+2
+  cmp rc7
+  bne @below
+  lda __sr+1
+  cmp rc6
+  bne @below
+  lda __sr
+  cmp rc5
+  bne @below
+  lda __sa+3
+  cmp rc4
+@below:
+  bcs @next                     ; the remainder reaches the divisor: the trips start here
+  ldy #6                        ; {__sr, __sa} one byte up, the high byte of __sr out
+@up:
+  lda __sa,y
+  sta __sa+1,y
+  dey
+  bpl @up
+  lda #0
+  sta __sa
+  txa
+  sec
+  sbc #8
+  tax
+  bne @skip
+  jmp @exit                  ; the whole dividend is remainder
+@next:
+  asl __sa
+  rol __sa+1
+  rol __sa+2
+  rol __sa+3
+  rol __sr
+  rol __sr+1
+  rol __sr+2
+  rol __sr+3
+  bcs @take                     ; the remainder overflowed 32 bits: it is above any divisor
+  lda __sr+3                    ; compare from the high byte: most trips end at the first
+  cmp rc7
+  bne @cmp
+  lda __sr+2
+  cmp rc6
+  bne @cmp
+  lda __sr+1
+  cmp rc5
+  bne @cmp
+  lda __sr
+  cmp rc4
+@cmp:
+  bcc @skipbit                  ; the remainder is below the divisor
+@take:
+  sec
+  lda __sr
+  sbc rc4
+  sta __sr
+  lda __sr+1
+  sbc rc5
+  sta __sr+1
+  lda __sr+2
+  sbc rc6
+  sta __sr+2
+  lda __sr+3
+  sbc rc7
+  sta __sr+3
+  inc __sa                      ; the quotient bit (bit 0 of __sa is clear after the shift)
+@skipbit:
+  dex
+  bne @next
+@exit:
+  lda __sa+2
+  sta rc2
+  lda __sa+3
+  sta rc3
+  rts
+
+s32_udivsi3_fast_lean:                 ; __sa / __sb -> __sa
+  jmp udivmod32_fast_lean
+
+s32_umodsi3_fast_lean:                 ; __sa % __sb -> __sa
+  jsr udivmod32_fast_lean
+  jmp copy_sr_to_sa
+
+divmod32s_fast_lean:                 ; the signs split off, then the speed division
+  lda #0
+  sta __sg
+  lda rc3
+  bpl @a
+  lda #3
+  sta __sg
+  jsr neg_sa
+@a:
+  lda rc7
+  bpl @b
+  lda __sg
+  eor #1
+  sta __sg
+  jsr neg_sb
+@b:
+  jmp udivmod32_fast_lean
+
+s32_divsi3_fast_lean:                  ; __sa / __sb -> __sa (signed, truncated toward zero)
+  jsr divmod32s_fast_lean
+  lda __sg
+  and #1
+  beq @done
+  jsr neg_sa
+@done:
+  rts
+
+s32_modsi3_fast_lean:                  ; __sa % __sb -> __sa (signed, the sign of the dividend)
+  jsr divmod32s_fast_lean
+  jsr copy_sr_to_sa
+  lda __sg
+  and #2
+  beq @done
+  jsr neg_sa
+@done:
+  rts
+
+s32_divmodsi4_fast_lean:         ; __sa / __sb -> __sa, __sa % __sb -> __sr (signed)
+  jsr divmod32s_fast_lean
+  jmp divmod32s_signs
+
+; ---- the multiply by a byte (last in the file: no routine above moves): A:X:rc2:rc3 * rc4, rc5..rc7 not read
+; (the caller does not set them). The compact walk is 8 trips; the speed walk stops at the multiplier's last set bit ----
+.export __mulsi3_byte
+__mulsi3_byte:
+  sta __sa
+  stx __sa+1
+  lda #0
+  sta __st
+  sta __st+1
+  sta __st+2
+  sta __st+3
+  ldx #8
+@next:
+  lsr rc4
+  bcc @skip
+  clc
+  lda __st
+  adc __sa
+  sta __st
+  lda __st+1
+  adc __sa+1
+  sta __st+1
+  lda __st+2
+  adc rc2
+  sta __st+2
+  lda __st+3
+  adc rc3
+  sta __st+3
+@skip:
+  asl __sa
+  rol __sa+1
+  rol rc2
+  rol rc3
+  dex
+  bne @next
+  jmp out32_st
+
+.export __mulsi3_fast_byte
+__mulsi3_fast_byte:
+  sta __sa
+  stx __sa+1
+  lda #0
+  sta __st
+  sta __st+1
+  sta __st+2
+  sta __st+3
+@next:
+  lsr rc4
+  bcc @skip
+  clc
+  lda __st
+  adc __sa
+  sta __st
+  lda __st+1
+  adc __sa+1
+  sta __st+1
+  lda __st+2
+  adc rc2
+  sta __st+2
+  lda __st+3
+  adc rc3
+  sta __st+3
+@skip:
+  asl __sa
+  rol __sa+1
+  rol rc2
+  rol rc3
+  lda rc4
+  bne @next
+  jmp out32_st
+
+; ---- the speed divisions in the calling convention of the entries that copy the dividend whole (`_g`) ----
+; The speed entries above work on rc2:rc3 in place (69 clocks a call fewer, the loops copy the high bytes beside the
+; low ones); each costs 7 bytes more as an entry and the helpers 22 bytes once. A module that links several of them
+; at -O1 or -Os, where bytes decide, takes these: the glue (`in32_g`, `out32_g`) shared, the body reading `__sa` as
+; four bytes (`select`, `[[size_variant]] division32_glue`).
+.segment "CODE"
+in32_g:                           ; A:X:rc2:rc3 -> __sa
+  sta __sa
+  stx __sa+1
+  lda rc2
+  sta __sa+2
+  lda rc3
+  sta __sa+3
+  rts
+
+out32r_g:                         ; the remainder __sr -> rc4..rc7, then the quotient as out32
+  lda __sr
+  sta rc4
+  lda __sr+1
+  sta rc5
+  lda __sr+2
+  sta rc6
+  lda __sr+3
+  sta rc7
+  jmp out32_g                     ; no fall-through: a linker keeps routines apart
+out32_g:                          ; __sa -> A:X:rc2:rc3
+  lda __sa+2
+  sta rc2
+  lda __sa+3
+  sta rc3
+  ldx __sa+1
+  lda __sa
+  rts
+
+.export __udivsi3_fast_g
+__udivsi3_fast_g:
+  jsr in32_g
+  jsr s32_udivsi3_fast_g
+  jmp out32_g
+
+.export __udivsi3_fast_byte_g
+__udivsi3_fast_byte_g:
+  jsr in32_g
+  jsr s32_udivsi3_fast_byte_g
+  jmp out32_g
+
+.export __umodsi3_fast_g
+__umodsi3_fast_g:
+  jsr in32_g
+  jsr s32_umodsi3_fast_g
+  jmp out32_g
+
+.export __umodsi3_fast_byte_g
+__umodsi3_fast_byte_g:
+  jsr in32_g
+  jsr s32_umodsi3_fast_byte_g
+  jmp out32_g
+
+.export __divsi3_fast_g
+__divsi3_fast_g:
+  jsr in32_g
+  jsr s32_divsi3_fast_g
+  jmp out32_g
+
+.export __divsi3_fast_byte_g
+__divsi3_fast_byte_g:
+  jsr in32_g
+  jsr s32_divsi3_fast_byte_g
+  jmp out32_g
+
+.export __modsi3_fast_g
+__modsi3_fast_g:
+  jsr in32_g
+  jsr s32_modsi3_fast_g
+  jmp out32_g
+
+.export __modsi3_fast_byte_g
+__modsi3_fast_byte_g:
+  jsr in32_g
+  jsr s32_modsi3_fast_byte_g
+  jmp out32_g
+
+.export __divmodsi4_fast_g
+__divmodsi4_fast_g:
+  jsr in32_g
+  jsr s32_divmodsi4_fast_g
+  jmp out32r_g
+
+.export __divmodsi4_fast_byte_g
+__divmodsi4_fast_byte_g:
+  jsr in32_g
+  jsr s32_divmodsi4_fast_byte_g
+  jmp out32r_g
+
+.export __udivmodsi4_fast_g
+__udivmodsi4_fast_g:
+  jsr in32_g
+  jsr s32_udivsi3_fast_g
+  jmp out32r_g
+
+.export __udivmodsi4_fast_byte_g
+__udivmodsi4_fast_byte_g:
+  jsr in32_g
+  jsr s32_udivsi3_fast_byte_g
+  jmp out32r_g
+
+copy_sr_to_sa_g:
+  lda __sr
+  sta __sa
+  lda __sr+1
+  sta __sa+1
+  lda __sr+2
+  sta __sa+2
+  lda __sr+3
+  sta __sa+3
+  rts
+
+neg_sa_g:
+  sec
+  lda #0
+  sbc __sa
+  sta __sa
+  lda #0
+  sbc __sa+1
+  sta __sa+1
+  lda #0
+  sbc __sa+2
+  sta __sa+2
+  lda #0
+  sbc __sa+3
+  sta __sa+3
+  rts
+
+divmod32s_signs_g:                ; the signs of the quotient (__sg bit 0) and the remainder (bit 1)
+  lda __sg
+  and #1
+  beq @r
+  jsr neg_sa_g
+@r:
+  lda __sg
+  and #2
+  beq @done
+  jmp neg_sr
+@done:
+  rts
+
+udivmod32_fast_byte_g:                 ; __sa / __sb -> __sa, __sa % __sb -> __sr for a divisor of 1 to 255 (the caller
   lda #0                        ; knows it; a zero divisor gives the quotient all ones, the remainder unspecified)
   sta __sr+1                    ; the remainder stays in A, a byte at a time
   sta __sr+2
@@ -1550,16 +2689,16 @@ udivmod32_fast_byte:                 ; __sa / __sb -> __sa, __sa % __sb -> __sr 
   sta __sr
   rts
 
-udivmod32_fast:                      ; the speed variant: __sa / __sb -> __sa, __sa % __sb -> __sr (unsigned)
+udivmod32_fast_g:                      ; the speed variant: __sa / __sb -> __sa, __sa % __sb -> __sr (unsigned)
   lda rc5                    ; a divisor below 256 takes the byte loop
   ora rc6
   ora rc7
-  bne udivmod32_wide
+  bne udivmod32_wide_g
   lda rc4
-  beq udivmod32_wide            ; a zero divisor takes the wide path: its quotient is all ones
-  jmp udivmod32_fast_byte
+  beq udivmod32_wide_g            ; a zero divisor takes the wide path: its quotient is all ones
+  jmp udivmod32_fast_byte_g
 
-udivmod32_wide:
+udivmod32_wide_g:
   lda rc4                      ; a zero divisor: all-ones quotient, the dividend as remainder
   ora rc5
   ora rc6
@@ -1713,27 +2852,27 @@ udivmod32_wide:
   bne @trip
   rts
 
-s32_udivsi3_fast:                 ; __sa / __sb -> __sa
-  jmp udivmod32_fast
+s32_udivsi3_fast_g:                 ; __sa / __sb -> __sa
+  jmp udivmod32_fast_g
 
-s32_udivsi3_fast_byte:            ; __sa / __sb -> __sa, a divisor of 1 to 255
-  jmp udivmod32_fast_byte
+s32_udivsi3_fast_byte_g:            ; __sa / __sb -> __sa, a divisor of 1 to 255
+  jmp udivmod32_fast_byte_g
 
-s32_umodsi3_fast:                 ; __sa % __sb -> __sa
-  jmp umod32_fast
+s32_umodsi3_fast_g:                 ; __sa % __sb -> __sa
+  jmp umod32_fast_g
 
-s32_umodsi3_fast_byte:            ; __sa % __sb -> __sa, a divisor of 1 to 255
-  jsr udivmod32_fast_byte
-  jmp copy_sr_to_sa
+s32_umodsi3_fast_byte_g:            ; __sa % __sb -> __sa, a divisor of 1 to 255
+  jsr udivmod32_fast_byte_g
+  jmp copy_sr_to_sa_g
 
-divmod32s_fast:                 ; the signs split off, then the speed division
+divmod32s_fast_g:                 ; the signs split off, then the speed division
   lda #0
   sta __sg
   lda __sa+3
   bpl @a
   lda #3
   sta __sg
-  jsr neg_sa
+  jsr neg_sa_g
 @a:
   lda rc7
   bpl @b
@@ -1742,232 +2881,62 @@ divmod32s_fast:                 ; the signs split off, then the speed division
   sta __sg
   jsr neg_sb
 @b:
-  jmp udivmod32_fast
+  jmp udivmod32_fast_g
 
-s32_divsi3_fast:                  ; __sa / __sb -> __sa (signed, truncated toward zero)
-  jsr divmod32s_fast
+s32_divsi3_fast_g:                  ; __sa / __sb -> __sa (signed, truncated toward zero)
+  jsr divmod32s_fast_g
   lda __sg
   and #1
   beq @done
-  jsr neg_sa
+  jsr neg_sa_g
 @done:
   rts
 
-s32_modsi3_fast:                  ; __sa % __sb -> __sa (signed, the sign of the dividend)
-  jmp umod32s_fast
+s32_modsi3_fast_g:                  ; __sa % __sb -> __sa (signed, the sign of the dividend)
+  jmp umod32s_fast_g
 
-divmod32s_fast_byte:            ; the dividend's sign split off (the divisor is 1 to 255), then the byte loop
+divmod32s_fast_byte_g:            ; the dividend's sign split off (the divisor is 1 to 255), then the byte loop
   lda #0
   sta __sg
   lda __sa+3
   bpl @a
   lda #3
   sta __sg
-  jsr neg_sa
+  jsr neg_sa_g
 @a:
-  jmp udivmod32_fast_byte
+  jmp udivmod32_fast_byte_g
 
-s32_divsi3_fast_byte:             ; __sa / __sb -> __sa (signed), a divisor of 1 to 255
-  jsr divmod32s_fast_byte
+s32_divsi3_fast_byte_g:             ; __sa / __sb -> __sa (signed), a divisor of 1 to 255
+  jsr divmod32s_fast_byte_g
   lda __sg
   and #1
   beq @done
-  jsr neg_sa
+  jsr neg_sa_g
 @done:
   rts
 
-s32_modsi3_fast_byte:             ; __sa % __sb -> __sa (signed), a divisor of 1 to 255
-  jsr divmod32s_fast_byte
-  jsr copy_sr_to_sa
+s32_modsi3_fast_byte_g:             ; __sa % __sb -> __sa (signed), a divisor of 1 to 255
+  jsr divmod32s_fast_byte_g
+  jsr copy_sr_to_sa_g
   lda __sg
   and #2
   beq @done
-  jsr neg_sa
+  jsr neg_sa_g
 @done:
   rts
 
-s32_divmodsi4_fast:               ; __sa / __sb -> __sa, __sa % __sb -> __sr (signed)
-  jsr divmod32s_fast
-  jmp divmod32s_signs
+s32_divmodsi4_fast_g:               ; __sa / __sb -> __sa, __sa % __sb -> __sr (signed)
+  jsr divmod32s_fast_g
+  jmp divmod32s_signs_g
 
-s32_divmodsi4_fast_byte:          ; __sa / __sb -> __sa, __sa % __sb -> __sr (signed), a divisor of 1 to 255
-  jsr divmod32s_fast_byte
-  jmp divmod32s_signs
+s32_divmodsi4_fast_byte_g:          ; __sa / __sb -> __sa, __sa % __sb -> __sr (signed), a divisor of 1 to 255
+  jsr divmod32s_fast_byte_g
+  jmp divmod32s_signs_g
 
 ; ---- the speed division with the small wide path: the routines of the module that divides cold
 ; (sites that run fewer than 3 times together, `hotdivision`) are the ones of the first speed variant,
 ; byte for byte: the pin-structure wide path above is 141 bytes more and pays only where it runs ----
-udivmod32_fast_small:                      ; the speed variant: __sa / __sb -> __sa, __sa % __sb -> __sr (unsigned)
-  lda #0
-  sta __sr
-  sta __sr+1
-  sta __sr+2
-  sta __sr+3
-  lda rc5                    ; a divisor below 256: the remainder stays in A, a byte at a time
-  ora rc6
-  ora rc7
-  bne @wide
-  lda rc4
-  beq @wide                     ; a zero divisor takes the general path: its quotient is all ones
-  lda #0
-  ldx #3
-@byte:
-  ldy #8
-@bit:
-  asl __sa,x
-  rol a
-  bcs @t                        ; the remainder overflowed 8 bits: it is above the divisor
-  cmp rc4
-  bcc @s
-@t:
-  sbc rc4                      ; C is set
-  inc __sa,x                    ; the quotient bit (bit 0 is clear after the shift)
-@s:
-  dey
-  bne @bit
-  dex
-  bpl @byte
-  sta __sr
-  rts
-@wide:
-  ldx #32
-; While the remainder with the dividend's next byte appended is still below the divisor, the
-; eight trips for that byte only shift it in: take the byte at once. A divisor of m bytes lets
-; m-1 bytes go this way, a dividend of fewer bytes than that is all remainder, and a zero divisor
-; never passes the test, so its quotient is all ones.
-@skip:
-  lda __sr+3
-  bne @next
-  lda __sr+2
-  cmp rc7
-  bne @below
-  lda __sr+1
-  cmp rc6
-  bne @below
-  lda __sr
-  cmp rc5
-  bne @below
-  lda __sa+3
-  cmp rc4
-@below:
-  bcs @next                     ; the remainder reaches the divisor: the trips start here
-  lda __sr+2
-  sta __sr+3
-  lda __sr+1
-  sta __sr+2
-  lda __sr
-  sta __sr+1
-  lda __sa+3
-  sta __sr
-  lda __sa+2
-  sta __sa+3
-  lda __sa+1
-  sta __sa+2
-  lda __sa
-  sta __sa+1
-  lda #0
-  sta __sa
-  txa
-  sec
-  sbc #8
-  tax
-  bne @skip
-  rts                           ; the whole dividend is remainder
-@next:
-  asl __sa
-  rol __sa+1
-  rol __sa+2
-  rol __sa+3
-  rol __sr
-  rol __sr+1
-  rol __sr+2
-  rol __sr+3
-  bcs @take                     ; the remainder overflowed 32 bits: it is above any divisor
-  lda __sr+3                    ; compare from the high byte: most trips end at the first
-  cmp rc7
-  bne @cmp
-  lda __sr+2
-  cmp rc6
-  bne @cmp
-  lda __sr+1
-  cmp rc5
-  bne @cmp
-  lda __sr
-  cmp rc4
-@cmp:
-  bcc @skipbit                  ; the remainder is below the divisor
-@take:
-  sec
-  lda __sr
-  sbc rc4
-  sta __sr
-  lda __sr+1
-  sbc rc5
-  sta __sr+1
-  lda __sr+2
-  sbc rc6
-  sta __sr+2
-  lda __sr+3
-  sbc rc7
-  sta __sr+3
-  inc __sa                      ; the quotient bit (bit 0 of __sa is clear after the shift)
-@skipbit:
-  dex
-  bne @next
-  rts
-
-s32_udivsi3_fast_small:                 ; __sa / __sb -> __sa
-  jmp udivmod32_fast_small
-
-s32_umodsi3_fast_small:                 ; __sa % __sb -> __sa
-  jsr udivmod32_fast_small
-  jmp copy_sr_to_sa
-
-divmod32s_fast_small:                 ; the signs split off, then the speed division
-  lda #0
-  sta __sg
-  lda __sa+3
-  bpl @a
-  lda #3
-  sta __sg
-  jsr neg_sa
-@a:
-  lda rc7
-  bpl @b
-  lda __sg
-  eor #1
-  sta __sg
-  jsr neg_sb
-@b:
-  jmp udivmod32_fast_small
-
-s32_divsi3_fast_small:                  ; __sa / __sb -> __sa (signed, truncated toward zero)
-  jsr divmod32s_fast_small
-  lda __sg
-  and #1
-  beq @done
-  jsr neg_sa
-@done:
-  rts
-
-s32_modsi3_fast_small:                  ; __sa % __sb -> __sa (signed, the sign of the dividend)
-  jsr divmod32s_fast_small
-  jsr copy_sr_to_sa
-  lda __sg
-  and #2
-  beq @done
-  jsr neg_sa
-@done:
-  rts
-
-s32_divmodsi4_fast_small:         ; __sa / __sb -> __sa, __sa % __sb -> __sr (signed)
-  jsr divmod32s_fast_small
-  jmp divmod32s_signs
-
-; ---- the speed remainder: the quotient is never built, as in llvm-mos's `__umodsi3`. The dividend is
-; the remainder, in place in __sa; the divisor is shifted up as far as the quotient's first bit, and each
-; trip subtracts it when it fits and halves it ----
-umod32_fast:                         ; __sa % __sb -> __sa (unsigned)
+umod32_fast_g:                         ; __sa % __sb -> __sa (unsigned)
   lda rc4
   ora rc5
   ora rc6
@@ -1976,13 +2945,13 @@ umod32_fast:                         ; __sa % __sb -> __sa (unsigned)
   lda rc5                    ; a divisor below 256 takes the byte loop
   ora rc6
   ora rc7
-  bne umod32_wide
-  jsr udivmod32_fast_byte
-  jmp copy_sr_to_sa
+  bne umod32_wide_g
+  jsr udivmod32_fast_byte_g
+  jmp copy_sr_to_sa_g
 @zero:
   rts
 
-umod32_wide:
+umod32_wide_g:
   ldx #3                        ; a divisor above the dividend: the dividend is the remainder
 @cmpd:
   lda __sa,x
@@ -2096,336 +3065,22 @@ umod32_wide:
   rts
 
 
-umod32s_fast:                        ; __sa % __sb -> __sa (signed, the sign of the dividend)
+umod32s_fast_g:                        ; __sa % __sb -> __sa (signed, the sign of the dividend)
   lda #0
   sta __sg
   lda __sa+3
   bpl @a
   lda #2
   sta __sg
-  jsr neg_sa
+  jsr neg_sa_g
 @a:
   lda rc7
   bpl @b
   jsr neg_sb
 @b:
-  jsr umod32_fast
+  jsr umod32_fast_g
   lda __sg
   beq @done
-  jmp neg_sa
+  jmp neg_sa_g
 @done:
   rts
-
-; ---- save helpers that keep A and X (last in the file: no routine above moves) ----------------------
-
-; __csave_ax and __crest_ax: the same for a function that has a value in A and X (a word argument at
-; entry, a word result at return), the way RISC-V's save-restore libcalls leave the argument registers
-; alone. Y = n and is changed; A and X come back as they went in.
-.export __csave_ax
-__csave_ax:
-  sta __sa
-  stx __sa+1
-  pla
-  sta __ra
-  pla
-  sta __ra+1
-  ldx #1
-@next:
-  lda rc7,x                     ; [rc8..rc15]
-  pha
-  inx
-  dey
-  bne @next
-  lda __ra+1
-  pha
-  lda __ra
-  pha
-  lda __sa
-  ldx __sa+1
-  rts
-
-.export __crest_ax
-__crest_ax:
-  sta __sa
-  stx __sa+1
-  tya
-  tax
-@next:
-  pla
-  sta rc7,x                     ; [rc8..rc15]
-  dex
-  bne @next
-  lda __sa
-  ldx __sa+1
-  rts
-
-; ---- the lean speed division (last in the file: no routine above moves): the small speed division with the
-; dividend's byte skip a loop over {__sa, __sr}, 31 bytes fewer for 43 clocks more a skipped byte. The calls
-; of modules that divide cold at the speed levels (`hotdivision`) are these; `_fast_small` stays the unrolled
-; one that the size levels choose where the division is hot ----
-
-.export __udivsi3_fast_lean
-__udivsi3_fast_lean:
-  jsr in32
-  jsr s32_udivsi3_fast_lean
-  jmp out32
-
-.export __umodsi3_fast_lean
-__umodsi3_fast_lean:
-  jsr in32
-  jsr s32_umodsi3_fast_lean
-  jmp out32
-
-.export __divsi3_fast_lean
-__divsi3_fast_lean:
-  jsr in32
-  jsr s32_divsi3_fast_lean
-  jmp out32
-
-.export __modsi3_fast_lean
-__modsi3_fast_lean:
-  jsr in32
-  jsr s32_modsi3_fast_lean
-  jmp out32
-
-.export __divmodsi4_fast_lean
-__divmodsi4_fast_lean:
-  jsr in32
-  jsr s32_divmodsi4_fast_lean
-  jmp out32r
-
-.export __udivmodsi4_fast_lean
-__udivmodsi4_fast_lean:
-  jsr in32
-  jsr s32_udivsi3_fast_lean
-  jmp out32r
-
-udivmod32_fast_lean:                      ; the speed variant: __sa / __sb -> __sa, __sa % __sb -> __sr (unsigned)
-  lda #0
-  sta __sr
-  sta __sr+1
-  sta __sr+2
-  sta __sr+3
-  lda rc5                    ; a divisor below 256: the remainder stays in A, a byte at a time
-  ora rc6
-  ora rc7
-  bne @wide
-  lda rc4
-  beq @wide                     ; a zero divisor takes the general path: its quotient is all ones
-  lda #0
-  ldx #3
-@byte:
-  ldy #8
-@bit:
-  asl __sa,x
-  rol a
-  bcs @t                        ; the remainder overflowed 8 bits: it is above the divisor
-  cmp rc4
-  bcc @s
-@t:
-  sbc rc4                      ; C is set
-  inc __sa,x                    ; the quotient bit (bit 0 is clear after the shift)
-@s:
-  dey
-  bne @bit
-  dex
-  bpl @byte
-  sta __sr
-  rts
-@wide:
-  ldx #32
-; While the remainder with the dividend's next byte appended is still below the divisor, the
-; eight trips for that byte only shift it in: take the byte at once. A divisor of m bytes lets
-; m-1 bytes go this way, a dividend of fewer bytes than that is all remainder, and a zero divisor
-; never passes the test, so its quotient is all ones.
-@skip:
-  lda __sr+3
-  bne @next
-  lda __sr+2
-  cmp rc7
-  bne @below
-  lda __sr+1
-  cmp rc6
-  bne @below
-  lda __sr
-  cmp rc5
-  bne @below
-  lda __sa+3
-  cmp rc4
-@below:
-  bcs @next                     ; the remainder reaches the divisor: the trips start here
-  ldy #6                        ; {__sr, __sa} one byte up, the high byte of __sr out
-@up:
-  lda __sa,y
-  sta __sa+1,y
-  dey
-  bpl @up
-  lda #0
-  sta __sa
-  txa
-  sec
-  sbc #8
-  tax
-  bne @skip
-  rts                           ; the whole dividend is remainder
-@next:
-  asl __sa
-  rol __sa+1
-  rol __sa+2
-  rol __sa+3
-  rol __sr
-  rol __sr+1
-  rol __sr+2
-  rol __sr+3
-  bcs @take                     ; the remainder overflowed 32 bits: it is above any divisor
-  lda __sr+3                    ; compare from the high byte: most trips end at the first
-  cmp rc7
-  bne @cmp
-  lda __sr+2
-  cmp rc6
-  bne @cmp
-  lda __sr+1
-  cmp rc5
-  bne @cmp
-  lda __sr
-  cmp rc4
-@cmp:
-  bcc @skipbit                  ; the remainder is below the divisor
-@take:
-  sec
-  lda __sr
-  sbc rc4
-  sta __sr
-  lda __sr+1
-  sbc rc5
-  sta __sr+1
-  lda __sr+2
-  sbc rc6
-  sta __sr+2
-  lda __sr+3
-  sbc rc7
-  sta __sr+3
-  inc __sa                      ; the quotient bit (bit 0 of __sa is clear after the shift)
-@skipbit:
-  dex
-  bne @next
-  rts
-
-s32_udivsi3_fast_lean:                 ; __sa / __sb -> __sa
-  jmp udivmod32_fast_lean
-
-s32_umodsi3_fast_lean:                 ; __sa % __sb -> __sa
-  jsr udivmod32_fast_lean
-  jmp copy_sr_to_sa
-
-divmod32s_fast_lean:                 ; the signs split off, then the speed division
-  lda #0
-  sta __sg
-  lda __sa+3
-  bpl @a
-  lda #3
-  sta __sg
-  jsr neg_sa
-@a:
-  lda rc7
-  bpl @b
-  lda __sg
-  eor #1
-  sta __sg
-  jsr neg_sb
-@b:
-  jmp udivmod32_fast_lean
-
-s32_divsi3_fast_lean:                  ; __sa / __sb -> __sa (signed, truncated toward zero)
-  jsr divmod32s_fast_lean
-  lda __sg
-  and #1
-  beq @done
-  jsr neg_sa
-@done:
-  rts
-
-s32_modsi3_fast_lean:                  ; __sa % __sb -> __sa (signed, the sign of the dividend)
-  jsr divmod32s_fast_lean
-  jsr copy_sr_to_sa
-  lda __sg
-  and #2
-  beq @done
-  jsr neg_sa
-@done:
-  rts
-
-s32_divmodsi4_fast_lean:         ; __sa / __sb -> __sa, __sa % __sb -> __sr (signed)
-  jsr divmod32s_fast_lean
-  jmp divmod32s_signs
-
-; ---- the multiply by a byte (last in the file: no routine above moves): A:X:rc2:rc3 * rc4, rc5..rc7 not read
-; (the caller does not set them). The compact walk is 8 trips; the speed walk stops at the multiplier's last set bit ----
-.export __mulsi3_byte
-__mulsi3_byte:
-  sta __sa
-  stx __sa+1
-  lda #0
-  sta __st
-  sta __st+1
-  sta __st+2
-  sta __st+3
-  ldx #8
-@next:
-  lsr rc4
-  bcc @skip
-  clc
-  lda __st
-  adc __sa
-  sta __st
-  lda __st+1
-  adc __sa+1
-  sta __st+1
-  lda __st+2
-  adc rc2
-  sta __st+2
-  lda __st+3
-  adc rc3
-  sta __st+3
-@skip:
-  asl __sa
-  rol __sa+1
-  rol rc2
-  rol rc3
-  dex
-  bne @next
-  jmp out32_st
-
-.export __mulsi3_fast_byte
-__mulsi3_fast_byte:
-  sta __sa
-  stx __sa+1
-  lda #0
-  sta __st
-  sta __st+1
-  sta __st+2
-  sta __st+3
-@next:
-  lsr rc4
-  bcc @skip
-  clc
-  lda __st
-  adc __sa
-  sta __st
-  lda __st+1
-  adc __sa+1
-  sta __st+1
-  lda __st+2
-  adc rc2
-  sta __st+2
-  lda __st+3
-  adc rc3
-  sta __st+3
-@skip:
-  asl __sa
-  rol __sa+1
-  rol rc2
-  rol rc3
-  lda rc4
-  bne @next
-  jmp out32_st

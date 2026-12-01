@@ -91,17 +91,17 @@ done:
     }
 }
 
-/// A `float` extended to `x86_fp80` (plain, and the constrained form) panicked
-/// the compiler (`RetCC_M68k_C has a register for every result`, call.rs): the
-/// routine's 10-byte result has no register. The pin rejects it too; the
-/// compile is now an error, not a crash.
+/// A `float` extended to `x86_fp80` panicked the compiler (`RetCC_M68k_C has a
+/// register for every result`, call.rs): the routine's 10-byte result has no
+/// register. It is gcc's now: `__extendsfxf2` writes the 12-byte image through
+/// the buffer the caller's `%a1` names. The constrained form is refused, not a
+/// crash.
 #[test]
-fn a_long_double_result_is_refused_not_a_panic() {
-    for ir in [
-        "define x86_fp80 @f(float %a) { %r = fpext float %a to x86_fp80 ret x86_fp80 %r }",
-        "define x86_fp80 @f(float %a) strictfp { %r = call x86_fp80 @llvm.experimental.constrained.fpext.f80.f32(float %a, metadata !\"fpexcept.strict\") strictfp ret x86_fp80 %r }\ndeclare x86_fp80 @llvm.experimental.constrained.fpext.f80.f32(float, metadata)",
-    ] {
-        let outcome = std::panic::catch_unwind(|| text(ir, "f", Cpu::M68000));
-        assert!(matches!(outcome, Ok(Err(_))), "{ir}: {outcome:?}");
-    }
+fn a_long_double_result_goes_through_the_buffer() {
+    let ir = "define x86_fp80 @f(float %a) { %r = fpext float %a to x86_fp80 ret x86_fp80 %r }";
+    let out = text(ir, "f", Cpu::M68000).unwrap_or_else(|error| panic!("{ir}: {error}"));
+    assert!(out.contains("jsr\t__extendsfxf2"), "{ir}:\n{out}");
+    let strict = "define x86_fp80 @f(float %a) strictfp { %r = call x86_fp80 @llvm.experimental.constrained.fpext.f80.f32(float %a, metadata !\"fpexcept.strict\") strictfp ret x86_fp80 %r }\ndeclare x86_fp80 @llvm.experimental.constrained.fpext.f80.f32(float, metadata)";
+    let outcome = std::panic::catch_unwind(|| text(strict, "f", Cpu::M68000));
+    assert!(matches!(outcome, Ok(Err(_))), "{strict}: {outcome:?}");
 }

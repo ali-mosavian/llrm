@@ -30,10 +30,11 @@
 //! `llrm_codegen::backend::licm_core` (the walk); `llrm-arm64`'s `licm` (the
 //! other policy over an `MFunction`).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use llrm_codegen::backend::licm_core::{self, Block, Facts, Inst as CoreInst, Policy};
 use llrm_spike_mf::mfunc::{Inst, Kind, MFunction, Operand, Reg};
+use llrm_support::hash::HashMap;
 
 use crate::alloc::Class;
 
@@ -205,8 +206,9 @@ impl Policy<Wrapped> for Mos {
         facts: &Facts<'_, Wrapped>,
     ) {
         self.calls = facts.inside_blocks().any(|block| block.insns.iter().any(|one| one.inst.call));
-        self.moves_sp =
-            facts.inside_blocks().any(|block| block.insns.iter().any(|one| matches!(one.inst.kind, Kind::Op("ADJSP"))));
+        self.moves_sp = facts
+            .inside_blocks()
+            .any(|block| block.insns.iter().any(|one| crate::alloc::moves_stack_pointer(&one.inst)));
         // `a` read before any write of it in its block comes from before the
         // block: from the preheader or an earlier trip, which the hoisted
         // `LEA` would overwrite.

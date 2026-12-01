@@ -2,9 +2,13 @@
    worker thread; the SDL thread shows it. Checks that the frame on its way to the window is the framebuffer in the
    palette's colours, that keys made of SDL events reach INKEY$, that a tone reaches the audio callback, and that closing
    the window ends the program. Prints ok, or what differed. */
+#define _GNU_SOURCE
 #include <SDL.h>
+#include <dlfcn.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "console.h"
 #include "dev.h"
@@ -30,6 +34,22 @@ static int failures;
         }                                                                                  \
     } while (0)
 
+/* A present held for 150 ms, between the SDL thread's release of the state lock and its write of `shown`: longer than
+   two frame requests wait, so the reader that gave up on them looks while the write is still to come. The smoke's
+   executable defines the symbol, so the platform's call lands here. */
+static atomic_int hold_present;
+
+void SDL_RenderPresent(SDL_Renderer *renderer)
+{
+    static void (*real)(SDL_Renderer *);
+
+    if (!real)
+        real = (void (*)(SDL_Renderer *))dlsym(RTLD_NEXT, "SDL_RenderPresent");
+    if (atomic_exchange(&hold_present, 0))
+        usleep(150000);
+    real(renderer);
+}
+
 /* The frame the SDL thread last drew against what the framebuffer and palette say it should be. */
 static int frame_matches_once(void)
 {
@@ -39,12 +59,14 @@ static int frame_matches_once(void)
 
     sdl_sync_request();
     sdl_sync_request(); /* the first can answer a frame that began before the last write */
-    shown = sdl_present_argb(&width, &height);
-    if (!shown || width != host_width() || height != host_height())
-        return 0;
+    /* A request that timed out (a slow SDL thread) orders nothing: the frame is read under the lock the thread writes it under. */
     host_state_lock();
+    shown = sdl_present_argb(&width, &height);
+    if (!shown || width != host_width() || height != host_height()) {
+        host_state_unlock();
+        return 0;
+    }
     host_colors(rgb);
-    host_state_unlock();
     for (y = 0; y < height; y++)
         for (x = 0; x < width; x++) {
             const uint8_t *color = rgb[host_pixels()[y * width + x]];
@@ -56,6 +78,7 @@ static int frame_matches_once(void)
             else if (shown[y * width + x] != want && y % HOST_CELL_HEIGHT < HOST_CELL_HEIGHT - 2)
                 wrong++;
         }
+    host_state_unlock();
     return wrong == 0;
 }
 
@@ -124,6 +147,11 @@ int qb_host_program(int argc, char **argv)
     (void)argc, (void)argv;
     check_square_wave();
     qb_start();
+    /* A frame's present is held past what a request waits: the reader gives up and reads the frame while the thread has
+       yet to write `shown` (ThreadSanitizer, under load, in the frame check below; here every run). */
+    atomic_store(&hold_present, 1);
+    cn_write("HOLD", 4);
+    (void)frame_matches_once();
     cn_write("HELLO FROM THE WORKER", 21);
     CHECK(frame_matches());
 

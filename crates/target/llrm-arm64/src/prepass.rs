@@ -256,6 +256,7 @@ fn removable(op: &Op) -> bool {
             | Inst::FpMoveImm { .. }
             | Inst::FpToFp { .. }
             | Inst::FpLaneToFp { .. }
+            | Inst::FpToLane { .. }
             | Inst::FpInt { .. } => true,
             _ => false,
         },
@@ -288,25 +289,28 @@ pub fn run(
     function: &mut MFunc,
     optsize: bool,
 ) {
-    dead_code(function);
-    unsplit_edges(function);
+    use llrm_support::debug::timed;
+    timed("arm64 prepass dead code", || dead_code(function));
+    timed("arm64 prepass unsplit edges", || unsplit_edges(function));
     if function.blocks.len() < 2 && function.blocks.iter().all(|block| block.ops.len() < 3) {
         return;
     }
     // No stage below adds, removes or retargets a block: the edges stay.
-    let graph = cfg(function);
-    cse(function, &graph, optsize);
-    hoist(function, &graph);
+    let graph = timed("arm64 prepass cfg", || cfg(function));
+    timed("arm64 prepass cse", || cse(function, &graph, optsize));
+    timed("arm64 prepass hoist", || hoist(function, &graph));
     // What was hoisted from several blocks is one value in the preheader.
-    cse(function, &graph, optsize);
-    sink(function, &graph);
-    crate::sinkfold::run(function, &graph);
-    dead_definitions(function);
-    non_flag_setting(function);
-    redundant_zero_extends(function);
-    redundant_zero_high_moves(function);
-    narrow_extension_uses(function);
-    dead_code(function);
+    timed("arm64 prepass cse", || cse(function, &graph, optsize));
+    timed("arm64 prepass sink", || sink(function, &graph));
+    timed("arm64 prepass sink fold", || crate::sinkfold::run(function, &graph));
+    timed("arm64 prepass dead definitions", || dead_definitions(function));
+    timed("arm64 prepass non flag setting", || non_flag_setting(function));
+    timed("arm64 prepass extensions", || {
+        redundant_zero_extends(function);
+        redundant_zero_high_moves(function);
+        narrow_extension_uses(function);
+    });
+    timed("arm64 prepass dead code", || dead_code(function));
 }
 
 /// The registers `op` reads as 32 bits: the operands of a `W` form and of the
@@ -996,6 +1000,11 @@ impl Liveness {
         self.index.get(&register).is_some_and(|&at| self.row(block)[at as usize / 64] >> (at % 64) & 1 == 1)
     }
 
+    /// How many registers the rows run over.
+    pub fn tracked(&self) -> usize {
+        self.registers.len()
+    }
+
     /// The registers live into `block`.
     pub fn iter(
         &self,
@@ -1048,6 +1057,35 @@ pub fn live_in(
             ends.push((at, touches.len()));
         }
     }
+    // A register is live into a block only if some block reads it before it
+    // writes it (`LiveVariables` marks only those alive across blocks): the
+    // rows run over those registers, not over every one the function names.
+    let mut exposed = vec![false; registers.len()];
+    let mut killed_in = vec![usize::MAX; registers.len()];
+    let mut from = 0;
+    for &(block, end) in &ends {
+        for &(number, reads, _) in &touches[from..end] {
+            if reads && killed_in[number as usize] != block {
+                exposed[number as usize] = true;
+            }
+        }
+        for &(number, _, writes) in &touches[from..end] {
+            if writes {
+                killed_in[number as usize] = block;
+            }
+        }
+        from = end;
+    }
+    let mut row_of = vec![u32::MAX; registers.len()];
+    let mut kept: Vec<Reg> = Vec::new();
+    for (number, register) in registers.iter().enumerate() {
+        if exposed[number] {
+            row_of[number] = kept.len() as u32;
+            kept.push(*register);
+        }
+    }
+    index = kept.iter().enumerate().map(|(row, register)| (*register, row as u32)).collect();
+    registers = kept;
     let words = registers.len().div_ceil(64);
     let mut gen_rows = vec![0u64; count * words];
     let mut kill_rows = vec![0u64; count * words];
@@ -1057,13 +1095,18 @@ pub fn live_in(
         let (gen_row, kill_row) = (&mut gen_rows[row.clone()], &mut kill_rows[row]);
         // Reads happen before the writes of the same operation.
         for &(number, reads, _) in &touches[from..end] {
+            let number = row_of[number as usize];
+            if number == u32::MAX {
+                continue;
+            }
             let (word, bit) = (number as usize / 64, number % 64);
             if reads && kill_row[word] >> bit & 1 == 0 {
                 gen_row[word] |= 1 << bit;
             }
         }
         for &(number, _, writes) in &touches[from..end] {
-            if writes {
+            let number = row_of[number as usize];
+            if writes && number != u32::MAX {
                 kill_row[number as usize / 64] |= 1 << (number % 64);
             }
         }
@@ -1379,6 +1422,38 @@ mod tests {
         assert!(liveness_runs() > before, "the premise: a merge asks what is live");
     }
 
+    /// Two loops, each with a back edge block holding one phi copy: both are
+    /// merged, and liveness is made once for the two (it was made again after
+    /// each merge: 56 of the 84 M instructions `unsplit_edges` spent on one
+    /// module's 23 functions).
+    #[test]
+    fn liveness_is_made_once_however_many_edges_are_merged() {
+        let mut function = MFunc::new("f");
+        let (a, b, d, e, c1, c2) = (64, 65, 67, 68, 70, 71);
+        function.next_register = 80;
+        let cbnz = |reg: u32, target: &str| {
+            Op::I(Inst::CompareBranch {
+                nonzero: true,
+                width: Width::X,
+                rt: Gpr(reg),
+                target: Target::Label(target.into()),
+            })
+        };
+        let copy = |dst: u32, src: u32| Op::Copy { dst: Reg::Gpr(Gpr(dst)), src: Reg::Gpr(Gpr(src)) };
+        function.blocks = vec![
+            MBlock { label: "entry".into(), ops: vec![movz(a, 1), movz(b, 2), branch_to("one")].into() },
+            MBlock { label: "one".into(), ops: vec![add(d, a, b), cbnz(d, "one.e1"), branch_to("two")].into() },
+            MBlock { label: "one.e1".into(), ops: vec![copy(c1, a), branch_to("one")].into() },
+            MBlock { label: "two".into(), ops: vec![add(e, a, b), cbnz(e, "two.e2"), branch_to("exit")].into() },
+            MBlock { label: "two.e2".into(), ops: vec![copy(c2, b), branch_to("two")].into() },
+            MBlock { label: "exit".into(), ops: vec![Op::Return { uses: vec![], tail: None }].into() },
+        ];
+        let before = liveness_runs();
+        unsplit_edges(&mut function);
+        assert_eq!(function.blocks.len(), 4, "the premise: both back edge blocks are merged");
+        assert_eq!(liveness_runs() - before, 1);
+    }
+
     /// Every stage of `run` built the block graph again (13 times in queens'
     /// one function, 0.3 M of its prepass) although none changes the edges.
     #[test]
@@ -1402,6 +1477,50 @@ mod tests {
         assert!(live.contains(1, b) && !live.contains(0, b), "b is made in the entry and read in the loop");
         assert!(!live.contains(1, c) && !live.contains(0, c), "c is made and read in the loop");
         assert_eq!(live.iter(1).collect::<Vec<_>>(), vec![b]);
+    }
+
+    /// 3,000 blocks each make and read four registers of their own and one
+    /// value crosses them: the rows ran over all 12,001 registers, one bit row
+    /// of 188 words per block (a function of thousands of blocks and vregs
+    /// spent a sixth of its compile in the walk of them). Only a register some
+    /// block reads before it writes can be live into a block: the rows run over
+    /// that one.
+    #[test]
+    fn liveness_tracks_only_the_registers_that_cross_blocks() {
+        let mut function = MFunc::new("f");
+        let shared = function.gpr();
+        let mut entry = vec![Op::I(Inst::MoveWide { op: Wide::Zero, width: Width::X, rd: shared, imm16: 1, lsl: 0 })];
+        entry.push(branch_to("b0"));
+        function.blocks.push(MBlock { label: "entry".into(), ops: entry.into() });
+        for at in 0..3_000 {
+            let own: Vec<Gpr> = (0..4).map(|_| function.gpr()).collect();
+            let mut ops = vec![Op::I(Inst::MoveWide { op: Wide::Zero, width: Width::X, rd: own[0], imm16: 7, lsl: 0 })];
+            for pair in own.windows(2) {
+                ops.push(Op::I(Inst::AddSubShifted {
+                    op: AddSub { subtract: false, set_flags: false },
+                    width: Width::X,
+                    rd: pair[1],
+                    rn: pair[0],
+                    rm: pair[0],
+                    shift: Shift::Lsl,
+                    amount: 0,
+                }));
+            }
+            ops.push(branch_to(&format!("b{}", at + 1)));
+            function.blocks.push(MBlock { label: format!("b{at}"), ops: ops.into() });
+        }
+        function
+            .blocks
+            .push(
+                MBlock {
+                    label: "b3000".into(),
+                    ops: vec![add(0, shared.0, shared.0), Op::Return { uses: vec![], tail: None }].into(),
+                },
+            );
+        let live = live_in(&function, &cfg(&function));
+        assert_eq!(live.tracked(), 1, "every register the function names was tracked");
+        assert!(live.contains(1_500, Reg::Gpr(shared)) && !live.contains(0, Reg::Gpr(shared)));
+        assert_eq!(live.iter(3_000).collect::<Vec<_>>(), vec![Reg::Gpr(shared)]);
     }
 
     /// The loop made 5000 again on each trip although the entry had it in a
@@ -1964,10 +2083,18 @@ pub fn unsplit_edges(function: &mut MFunc) {
             Op::I(Inst::Branch { .. } | Inst::BranchCond { .. } | Inst::CompareBranch { .. } | Inst::TestBranch { .. })
         )
     };
+    if !function.blocks.iter().any(|block| is_edge(&block.label)) {
+        return;
+    }
+    // What is live into each block, made when an edge first asks and kept: an
+    // unsplit moves copies the other successors do not read, to the end of a
+    // block that read what they read, so it changes no block's live-in
+    // registers that a later edge asks about. `numbered` maps each block now
+    // to its row when the liveness was made (a removed block shifts the rest).
+    let mut live: Option<Liveness> = None;
+    let mut numbered: Vec<usize> = Vec::new();
     loop {
         let graph = cfg(function);
-        // Only an edge that passes every other test asks what is live.
-        let mut live: Option<Liveness> = None;
         let found = (0..function.blocks.len()).find_map(|edge| {
             let block = &function.blocks[edge];
             if !is_edge(&block.label) || graph.predecessors[edge].len() != 1 {
@@ -2002,8 +2129,11 @@ pub fn unsplit_edges(function: &mut MFunc) {
                 return None;
             }
             let touched = defined.clone();
-            let live = live.get_or_insert_with(|| live_in(function, &graph));
-            if others.iter().any(|&one| touched.iter().any(|reg| live.contains(one, *reg))) {
+            let live = live.get_or_insert_with(|| {
+                numbered = (0..function.blocks.len()).collect();
+                live_in(function, &graph)
+            });
+            if others.iter().any(|&one| touched.iter().any(|reg| live.contains(numbered[one], *reg))) {
                 return None;
             }
             let reads_defined = function.blocks[from]
@@ -2039,6 +2169,9 @@ pub fn unsplit_edges(function: &mut MFunc) {
             ops.insert(at + offset, copy.0);
         }
         function.blocks.remove(edge);
+        if !numbered.is_empty() {
+            numbered.remove(edge);
+        }
     }
 }
 

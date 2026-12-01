@@ -70,6 +70,14 @@ impl BuilderTarget {
     }
 }
 
+/// What the middle end proves of a divide's dividend: it lies in
+/// `low..=high`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DividendRange {
+    pub low: i64,
+    pub high: i64,
+}
+
 /// The target facts the builder asks (`TLI->` in the pin).
 #[derive(Clone, Debug)]
 pub struct BuilderTarget {
@@ -86,16 +94,12 @@ pub struct BuilderTarget {
     pub min_jump_table_entries: usize,
     /// `getMinimumJumpTableDensity`, where the target states one.
     pub min_jump_table_density: Option<u64>,
-    /// `SwitchTarget::size_growth_ratio`.
-    pub jump_table_size_growth_ratio: Option<u64>,
+    /// `SwitchTarget::by_bytes`.
+    pub jump_table_by_bytes: bool,
     /// Name prefix of the blocks the target added to the IR before selection
     /// (phi edges): the pin has none at this point, so a switch's layout
     /// successor is the next block without it.
     pub preselection_blocks: Option<&'static str>,
-    /// A call of an `llvm.` name nothing lowered is refused by name; where
-    /// unset it stays a call of that symbol (a target that names its own
-    /// intrinsics by call).
-    pub refuse_unknown_intrinsics: bool,
     /// `isOperationLegal(SHL, pointer)`: a switch may be bit tests (`1 << x`).
     pub variable_shift_legal: bool,
     /// The pin optimizes (`getOptLevel() != None`): the jump table search, bit
@@ -158,6 +162,14 @@ pub struct BuilderTarget {
     /// `-fexcess-precision=standard`: an integer too wide for its float type's
     /// mantissa is rounded to that type (x87 would keep it exact).
     pub float_store: bool,
+    /// The bits the middle end proves a divide's dividend needs, by divide:
+    /// the divide libcall's target hook reads them
+    /// (`SelectionDAG::libcall_dividend`). DEVIATE DIV-RANGE-NOTE (owner
+    /// w12, exit 2026-12-13): the pin's libcall has no operand facts but
+    /// the DAG's known bits; a target opt-in (z80), none elsewhere. Exit:
+    /// the ranges ride on the IR as metadata the builder reads and the DAG
+    /// asserts.
+    pub dividend_ranges: std::sync::Arc<IdMap<InstId, DividendRange>>,
     /// A dense switch may be a jump table: the target prices one (the MIR pass
     /// reads the same cost).
     pub jump_tables: bool,
@@ -188,6 +200,12 @@ pub struct BuilderTarget {
     /// read-modify-write nodes itself; x86 gets only the exchange its lock
     /// prefix covers.
     pub native_atomics: bool,
+    /// The weakest ordering whose system-scope fence the target has an
+    /// instruction for; a weaker fence, a single-thread one, and every fence
+    /// where this is none order only the compiler (`MEMBARRIER`: X86's
+    /// `LowerATOMIC_FENCE` below seq_cst, M68k's `LowerATOMICFENCE`, a
+    /// WebAssembly without atomics).
+    pub fence_instruction: Option<llrm_mir::opcode::AtomicOrdering>,
     /// For a program whose ABI gives its runtime routines contracts: whether
     /// the convention models each call of a `llrm.qb.` routine, by call. A call
     /// not listed, or listed with a reason, is refused.
@@ -357,6 +375,16 @@ impl BuilderTarget {
         self
     }
 
+    /// This target with the dividend ranges of its divides asserted
+    /// ([`BuilderTarget::dividend_ranges`]).
+    pub fn with_dividend_ranges(
+        mut self,
+        ranges: IdMap<InstId, DividendRange>,
+    ) -> BuilderTarget {
+        self.dividend_ranges = std::sync::Arc::new(ranges);
+        self
+    }
+
     /// This target rounding conversions to their float type.
     pub fn with_float_store(
         mut self,
@@ -387,6 +415,16 @@ impl BuilderTarget {
         self
     }
 
+    /// This target with an `exact` divide by a constant a multiply where
+    /// divides are kept (`DagConfig::exact_div_inverse`).
+    pub fn with_exact_div_inverse(
+        mut self,
+        on: bool,
+    ) -> BuilderTarget {
+        self.dag.exact_div_inverse = on;
+        self
+    }
+
     /// This target with divides by constants of at most `bits` bits kept as
     /// divides (`isIntDivCheap`, per width; see
     /// `DagConfig::int_div_cheap_narrow`).
@@ -398,7 +436,7 @@ impl BuilderTarget {
         self
     }
 
-    /// DEVIATE DIV-LIVE: see `Tuning::narrow_divide_live_limit`.
+    /// DEVIATE DIV-LIVE-M16: see `Tuning::narrow_divide_live_limit`.
     pub fn with_div_live_limit(
         mut self,
         limit: u32,
@@ -437,12 +475,13 @@ impl BuilderTarget {
         self
     }
 
-    /// This target with GCC's size growth ratio for jump tables.
-    pub fn with_jump_table_size_growth_ratio(
+    /// This target with jump tables priced in bytes against the compares at
+    /// size.
+    pub fn with_jump_table_by_bytes(
         mut self,
-        percent: Option<u64>,
+        by_bytes: bool,
     ) -> BuilderTarget {
-        self.jump_table_size_growth_ratio = percent;
+        self.jump_table_by_bytes = by_bytes;
         self
     }
 
@@ -547,9 +586,8 @@ impl BuilderTarget {
             shift_amount_of: None,
             min_jump_table_entries: 4,
             min_jump_table_density: None,
-            jump_table_size_growth_ratio: None,
+            jump_table_by_bytes: false,
             preselection_blocks: None,
-            refuse_unknown_intrinsics: false,
             variable_shift_legal: true,
             switch_optimize: true,
             trap_unreachable: false,
@@ -566,6 +604,7 @@ impl BuilderTarget {
             max_alloca_align: None,
             va_arg_align_cap: None,
             float_store: false,
+            dividend_ranges: Default::default(),
             jump_tables: true,
             opt_size: false,
             bytes_strict: false,
@@ -575,6 +614,7 @@ impl BuilderTarget {
             ordered_copies: false,
             string_instructions: true,
             native_atomics: false,
+            fence_instruction: Some(llrm_mir::opcode::AtomicOrdering::SeqCst),
             tail_calls: false,
             is_zext_free: |_, _, _| false,
             tti: None,
@@ -1130,6 +1170,11 @@ impl Builder<'_> {
         if vt == MVT::Far.into() {
             return Ok((EVT::I16, 2));
         }
+        // the three words of its image, as a call passes it: an `i80` split
+        // as an integer of 128 bits was three registers and a zero
+        if self.is_f80_image(vt) {
+            return Ok((EVT::I32, 3));
+        }
         if let Some(int) = self.soft_float_integer(vt) {
             return self.parts(int);
         }
@@ -1491,6 +1536,9 @@ impl Builder<'_> {
                 let copy = self.dag.get_copy_to_reg(entry_node, reg, value);
                 self.dag.set_root(copy);
             }
+            if self.arrives_in_virtual_register(arg, value) {
+                continue;
+            }
             if outside.contains(&arg) {
                 let reg = self.info.create_reg(arg);
                 self.copy_value_to_register(Operand::Value(arg), reg, ISD::AnyExtend)?;
@@ -1528,6 +1576,9 @@ impl Builder<'_> {
             return Ok(false);
         }
         let vt = self.type_of(result)?;
+        if self.is_f80_image(vt) {
+            return Ok(!calling.returns_f80_in_registers() && !calling.can_lower_return(&self.calling_parts(vt)?));
+        }
         // Under soft float a float result is the integer of its width.
         let vt = self.soft_float_integer(vt).unwrap_or(vt);
         if vt.is_floating_point() || !vt.is_integer() {
@@ -1684,6 +1735,9 @@ impl Builder<'_> {
                 let entry = self.dag.entry_node();
                 let copy = self.dag.get_copy_to_reg(entry, reg, value);
                 self.dag.set_root(copy);
+            }
+            if self.arrives_in_virtual_register(arg, value) {
+                continue;
             }
             if outside.contains(&arg) {
                 let reg = self.info.create_reg(arg);
@@ -1890,12 +1944,54 @@ impl Builder<'_> {
     /// `ATOMIC_CMP_SWAP_WITH_SUCCESS` (`visitAtomicRMW`,
     /// `visitAtomicCmpXchg`), which the target's tables select as `lock
     /// xadd`, `lock add` and `lock cmpxchg`.
+    /// Whether the fence `info` orders only the compiler: single-thread scope,
+    /// or weaker than the target's fence instruction, or no such instruction.
+    fn compiler_fence(
+        &self,
+        info: llrm_mir::opcode::AtomicInfo,
+    ) -> bool {
+        info.single_thread || self.target.fence_instruction.is_none_or(|weakest| info.ordering < weakest)
+    }
+
+    /// A fence that needs no instruction is `MEMBARRIER`: no code, and no
+    /// memory access moves across it.
+    fn visit_compiler_fence(&mut self) -> Result<(), Refused> {
+        let root = self.root();
+        let barrier = self.dag.get_membarrier(root);
+        self.dag.set_root(barrier);
+        Ok(())
+    }
+
+    /// `visitFence`: an `ATOMIC_FENCE` the target lowers to its fence
+    /// instruction.
+    fn visit_fence(
+        &mut self,
+        info: llrm_mir::opcode::AtomicInfo,
+    ) -> Result<(), Refused> {
+        use llrm_mir::opcode::AtomicOrdering::*;
+        let ordering = match info.ordering {
+            Unordered => 1,
+            Monotonic => 2,
+            Acquire => 4,
+            Release => 5,
+            AcqRel => 6,
+            SeqCst => 7,
+        };
+        let root = self.root();
+        let fence = self.dag.get_atomic_fence(root, ordering, info.single_thread);
+        self.dag.set_root(fence);
+        Ok(())
+    }
+
     fn visit_atomic(
         &mut self,
         instruction: &llrm_mir::module::Instruction,
         info: llrm_mir::opcode::AtomicInfo,
     ) -> Result<(), Refused> {
         use llrm_mir::opcode::{AtomicKind, RmwOp};
+        if info.kind == AtomicKind::Fence {
+            return if self.compiler_fence(info) { self.visit_compiler_fence() } else { self.visit_fence(info) };
+        }
         let arguments = &instruction.operands[..instruction.operands.len() - 1];
         if self.target.native_atomics {
             return self.visit_native_atomic(instruction, info);
@@ -1947,21 +2043,6 @@ impl Builder<'_> {
     ) -> Result<(), Refused> {
         use llrm_mir::opcode::{AtomicKind, RmwOp};
         let arguments = &instruction.operands[..instruction.operands.len() - 1];
-        if info.kind == AtomicKind::Fence {
-            use llrm_mir::opcode::AtomicOrdering::*;
-            let ordering = match info.ordering {
-                Unordered => 1,
-                Monotonic => 2,
-                Acquire => 4,
-                Release => 5,
-                AcqRel => 6,
-                SeqCst => 7,
-            };
-            let root = self.root();
-            let fence = self.dag.get_atomic_fence(root, ordering, info.single_thread);
-            self.dag.set_root(fence);
-            return Ok(());
-        }
         let (pointer, value) = match info.kind {
             AtomicKind::Load => (arguments[0], None),
             AtomicKind::Store => (arguments[1], Some(arguments[0])),
@@ -2147,10 +2228,11 @@ impl Builder<'_> {
             return self.visit_target_intrinsic(instruction, info, found);
         }
         // An `llvm.` name that no case above lowered is an intrinsic nobody
-        // wrote: a call to a symbol of that name is silent wrong code
-        // (`llvm.frameaddress` was tail called by name on z80).
-        if self.target.refuse_unknown_intrinsics
-            && let Some(name) = direct.and_then(|global| self.module.global(global).name.owned())
+        // wrote (the pin's `visitIntrinsicCall` has a case for each): a call to
+        // a symbol of that name is silent wrong code, no library defines it
+        // (`llvm.frameaddress` was tail called by name on z80, `llvm.pow.f64`
+        // called by name on m68k).
+        if let Some(name) = direct.and_then(|global| self.module.global(global).name.owned())
             && name.starts_with("llvm.")
         {
             return Err(Refused(Box::leak(format!("intrinsic call {name}").into_boxed_str())));
@@ -2164,12 +2246,6 @@ impl Builder<'_> {
             && !calling.supports_convention(info.calling_convention)
         {
             return Err(Refused("a calling convention the target's hook does not place"));
-        }
-        if let Some(name) = direct.and_then(|global| self.module.global(global).name.owned())
-            && name.starts_with("llvm.")
-            && self.calling().is_some_and(|calling| !calling.calls_unlowered_intrinsic(&name))
-        {
-            return Err(Refused(Box::leak(format!("intrinsic call {name}").into_boxed_str())));
         }
         let mut flags_answer = false;
         if let Some(verdicts) = &self.target.runtime_calls
@@ -2565,6 +2641,9 @@ impl Builder<'_> {
         &self,
         vt: EVT,
     ) -> Result<Vec<EVT>, Refused> {
+        if self.is_f80_image(vt) {
+            return Ok(vec![EVT::I32; 3]);
+        }
         // Without floating-point registers a float is the integer of its width.
         let vt = self.soft_float_integer(vt).unwrap_or(vt);
         // A float is one part, in a register of its own class: the target's
@@ -2595,6 +2674,11 @@ impl Builder<'_> {
     ) -> Result<Vec<SDValue>, Refused> {
         let mut value = value;
         let mut vt = self.dag.value_type(value);
+        if self.is_f80_image(vt) {
+            // the three words of its image, the first at the lowest address
+            let bits = self.dag.get_node(ISD::BitCast, super::f80::bits_type(), &[value]);
+            return Ok(super::f80::image_words(&mut self.dag, bits).to_vec());
+        }
         if let Some(int) = self.soft_float_integer(vt) {
             // `getCopyToParts` of a softened float: its bits as an integer.
             vt = int;
@@ -2622,6 +2706,10 @@ impl Builder<'_> {
         assert: Option<ISD>,
         pointer: bool,
     ) -> SDValue {
+        if let (true, [first, second, third]) = (self.is_f80_image(vt), parts) {
+            let bits = super::f80::from_image_words(&mut self.dag, [*first, *second, *third]);
+            return self.dag.get_node(ISD::BitCast, vt, &[bits]);
+        }
         if let Some(int) = self.soft_float_integer(vt) {
             // `getCopyFromParts` of a softened float: the integer, bitcast.
             let bits = self.join_from_calling(parts, int, None, false);
@@ -2648,6 +2736,15 @@ impl Builder<'_> {
         let (low, high) = if self.is_big_endian() { (second, first) } else { (first, second) };
         let pair = [self.join_from_calling(low, half, None, false), self.join_from_calling(high, half, None, false)];
         self.dag.get_node_flags(ISD::BuildPair, vt, &pair, pair_kind(vt, pointer))
+    }
+
+    /// An `f80` carried as the three words of the 68881's image: softened, on
+    /// a big-endian target (`F80Image::ExponentPadMantissa`).
+    fn is_f80_image(
+        &self,
+        vt: EVT,
+    ) -> bool {
+        vt == EVT::Simple(MVT::F80) && self.softens(vt) && self.is_big_endian()
     }
 
     fn is_big_endian(&self) -> bool {
@@ -3353,7 +3450,8 @@ impl Builder<'_> {
             }
         }
         if let Some(reg) = self.info.sret_reg {
-            // `LowerReturn`: the saved `sret` pointer is a result too
+            // `LowerReturn`: the saved `sret` pointer is a result too, marked
+            // so the hook can put it where its convention returns it
             let pointer = self.target.dag.pointer;
             let saved = self.dag.get_copy_from_reg(chain, reg, pointer);
             outs.push(Out {
@@ -3362,7 +3460,7 @@ impl Builder<'_> {
                 pointer: false,
                 arg_vt: pointer,
                 split: false,
-                sret: false,
+                sret: true,
                 variadic: false,
                 byval: None,
             });
@@ -3759,12 +3857,31 @@ impl Builder<'_> {
         vt: EVT,
         pointer: bool,
     ) -> Result<SDValue, Refused> {
+        let entry = self.dag.entry_node();
+        self.copy_from_reg_on(entry, reg, vt, pointer)
+    }
+
+    /// [`Self::copy_from_reg`] after `entry`, a chain.
+    pub(super) fn copy_from_reg_on(
+        &mut self,
+        entry: SDValue,
+        reg: u32,
+        vt: EVT,
+        pointer: bool,
+    ) -> Result<SDValue, Refused> {
+        if self.is_f80_image(vt) {
+            let mut pieces: Vec<SDValue> = Vec::new();
+            for reg in self.info.part_regs(reg, 3) {
+                let after = pieces.last().map_or(entry, |last| SDValue { node: last.node, res: 1 });
+                pieces.push(self.dag.get_copy_from_reg(after, reg, EVT::I32));
+            }
+            return Ok(self.join_from_calling(&pieces, vt, None, false));
+        }
         if let Some(int) = self.soft_float_integer(vt) {
-            let bits = self.copy_from_reg(reg, int, false)?;
+            let bits = self.copy_from_reg_on(entry, reg, int, false)?;
             return Ok(self.dag.get_node(ISD::BitCast, vt, &[bits]));
         }
         let (reg_vt, parts) = self.register_parts(vt)?;
-        let entry = self.dag.entry_node();
         if parts > 1 {
             // each part's copy chained to the one before; the parts paired
             let regs = self.info.part_regs(reg, parts);
@@ -3777,6 +3894,27 @@ impl Builder<'_> {
         }
         let copy = self.dag.get_copy_from_reg(entry, reg, reg_vt);
         Ok(if reg_vt == vt { copy } else { self.dag.get_node(ISD::Truncate, vt, &[copy]) })
+    }
+
+    /// `LowerArguments`: an argument that is a `CopyFromReg` of a virtual
+    /// register (an `AssertZext` around it aside) is that register to the other
+    /// blocks, "skipping an unnecessary vreg" and the second copy into it.
+    /// Whether it was.
+    fn arrives_in_virtual_register(
+        &mut self,
+        arg: ValueId,
+        value: SDValue,
+    ) -> bool {
+        let mut res = value;
+        if self.dag.opcode(res) == ISD::AssertZext {
+            res = self.dag.operand(res, 0);
+        }
+        if self.dag.opcode(res) != ISD::CopyFromReg {
+            return false;
+        }
+        let super::dag::NodeData::Register(reg) = self.dag.node(self.dag.operand(res, 1)).data else { return false };
+        self.info.value_regs.insert(arg, reg);
+        true
     }
 
     /// `CopyValueToVirtualRegister`.
@@ -3842,22 +3980,36 @@ impl Builder<'_> {
         reg: u32,
         extend: ISD,
     ) -> Result<(), Refused> {
+        let entry = self.dag.entry_node();
+        let chain = self.copy_to_reg_on(entry, value, reg, extend)?;
+        self.pending_exports.push(chain);
+        Ok(())
+    }
+
+    /// `RegsForValue::getCopyToRegs` on `chain`: `value` into `reg` (and its
+    /// parts' registers), the copies' chain.
+    pub(super) fn copy_to_reg_on(
+        &mut self,
+        chain: SDValue,
+        value: SDValue,
+        reg: u32,
+        extend: ISD,
+    ) -> Result<SDValue, Refused> {
         let mut vt = self.dag.value_type(value);
         let mut value = value;
-        if let Some(int) = self.soft_float_integer(vt) {
+        let image = self.is_f80_image(vt);
+        if !image && let Some(int) = self.soft_float_integer(vt) {
             value = self.dag.get_node(ISD::BitCast, int, &[value]);
             vt = int;
         }
         let (reg_vt, parts) = self.register_parts(vt)?;
-        let entry = self.dag.entry_node();
         if parts > 1 {
             let regs = self.info.part_regs(reg, parts);
-            let halves = self.split_parts(value, reg_vt, parts);
+            let halves =
+                if image { self.split_for_calling(value, Ext::Any)? } else { self.split_parts(value, reg_vt, parts) };
             let copies: Vec<SDValue> =
-                halves.iter().zip(&regs).map(|(half, reg)| self.dag.get_copy_to_reg(entry, *reg, *half)).collect();
-            let chain = self.dag.get_token_factor(&copies);
-            self.pending_exports.push(chain);
-            return Ok(());
+                halves.iter().zip(&regs).map(|(half, reg)| self.dag.get_copy_to_reg(chain, *reg, *half)).collect();
+            return Ok(self.dag.get_token_factor(&copies));
         }
         // `RegsForValue::getCopyToRegs`: "if (ExtendKind == ISD::ANY_EXTEND) if
         // (TLI.isZExtFree(peekThroughFreeze(Val), RegisterVT))".
@@ -3871,9 +4023,7 @@ impl Builder<'_> {
             extend
         };
         let value = if reg_vt == vt { value } else { self.dag.get_node(extend, reg_vt, &[value]) };
-        let chain = self.dag.get_copy_to_reg(entry, reg, value);
-        self.pending_exports.push(chain);
-        Ok(())
+        Ok(self.dag.get_copy_to_reg(chain, reg, value))
     }
 
     fn set_value(
@@ -3961,6 +4111,9 @@ impl Builder<'_> {
                     return Err(Refused("a landing pad's value read after the backend prepared it"));
                 }
             }
+            Opcode::Atomic(info) if info.kind == llrm_mir::opcode::AtomicKind::Fence => {
+                self.visit_atomic(&instruction, *info)?
+            }
             other => return Err(Refused(Box::leak(format!("instruction {}", other.mnemonic()).into_boxed_str()))),
         }
         if !instruction.opcode.is_terminator() {
@@ -4015,6 +4168,9 @@ impl Builder<'_> {
         }
         let vt = self.dag.value_type(lhs);
         let node = self.dag.get_node_flags(opcode, vt, &[lhs, rhs], flags);
+        if let Some(range) = self.current.and_then(|at| self.target.dividend_ranges.get(&at)) {
+            self.dag.dividend_ranges.insert(node.node, *range);
+        }
         self.set_value(instruction.result.expect("a binary operator has a result"), node);
         Ok(())
     }
@@ -4429,9 +4585,16 @@ impl Builder<'_> {
         &mut self,
         instruction: &llrm_mir::module::Instruction,
     ) -> Result<(), Refused> {
-        let value = self.get_value(instruction.operands[0])?;
-        let vt = self.dag.value_type(value);
-        let node = self.dag.get_node(ISD::Freeze, vt, &[value]);
+        // `visitFreeze`: a `FREEZE` of each leaf, merged.
+        let parts = self.value_parts(instruction.operands[0])?;
+        let frozen: Vec<SDValue> = parts
+            .into_iter()
+            .map(|part| {
+                let vt = self.dag.value_type(part);
+                self.dag.get_node(ISD::Freeze, vt, &[part])
+            })
+            .collect();
+        let node = self.merge(&frozen);
         self.set_value(instruction.result.expect("a freeze has a result"), node);
         Ok(())
     }
@@ -4486,7 +4649,7 @@ impl Builder<'_> {
         let result = self.type_of(instruction.ty)?;
         let input = self.dag.value_type(first);
         let (mut sources, lanes) = (input.lanes() as usize, mask.len());
-        let mut remapped: Vec<i32> = Vec::new();
+        let remapped: Vec<i32>;
         let mut mask = mask;
         let node = 'shuffled: {
             if sources == lanes {

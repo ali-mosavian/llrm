@@ -36,6 +36,9 @@ use super::asm::AsmOperand;
 use super::enc::{Enc, Piece};
 use super::generated::instrinfo;
 
+pub(crate) const TABLE: super::local::Table =
+    super::local::Table { code_of, name_of, desc, text: bfextu_asm, bits: bfextu_encoding };
+
 /// Code of the row, above the `jmp` forms.
 pub const FIRST: u16 = 0xF900;
 
@@ -160,6 +163,6 @@ pub fn select(
     let vt = adapter.value_type(SDValue { node, res: 0 });
     let offset = adapter.target_constant(offset, vt);
     let width = adapter.target_constant(width, vt);
-    adapter.morph_node_to(node, FIRST, &[vt], &[value, offset, width]);
+    super::local::morph(adapter, node, FIRST, &[vt], &[value, offset, width]);
     Some(Outcome::Selected)
 }

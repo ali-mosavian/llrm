@@ -106,6 +106,9 @@ pub fn program_for(
     let expected = crate::kernels::DATALAYOUT;
     match module.datalayout.as_deref() {
         Some(stated) if stated == expected => {}
+        // the pin's string lays `x86_fp80` out in 16 bytes, not the 12 of
+        // gcc's `long double`
+        Some(stated) if stated == crate::kernels::PIN_DATALAYOUT && !text.contains("x86_fp80") => {}
         Some(stated) => return Err(format!("the module's datalayout `{stated}` is not m68k's `{expected}`")),
         None => return Err(format!("the module states no datalayout; m68k's is `{expected}`")),
     }
@@ -259,11 +262,10 @@ fn lowered(
         let items = lower_functions(module, &defined, cpu, Options { libcalls: Some(libcalls), ..backend }, true)?;
         Ok(Kept { libcalls, items })
     };
-    let flat = |kept: &Kept| -> Vec<Item> { kept.items.iter().flat_map(|(_, items)| items.iter().cloned()).collect() };
     // DEVIATE OS-INLINE-TRIAL-CLOCKS (`Tti::opt_size_inline_finished_trial`):
     // the calls the -Os size bound alone refused, inlined in a second
-    // compile, kept where the finished code is faster within the bytes ceiling
-    // (`trial::keeps_within_headroom`). A module with no such call is compiled
+    // compile, kept by the -Os choice: fewer bytes, a tie broken by the clocks
+    // (`trial::keeps_inlined_at_size`). A module with no such call is compiled
     // once. DEVIATE INLINEHINT-GROWTH-TRIAL (gcc `ipa-inline.cc`
     // `want_inline_small_function_p` over `estimate_edge_growth`;
     // `Tti::opt_size_inline_guard_yields_to_inlinehint` and
@@ -272,39 +274,59 @@ fn lowered(
     // price. The module compiled again with those calls kept is kept where
     // its differing functions are fewer bytes.
     let mut base_kept: Option<Kept> = None;
-    let yielded = !trial::take_hint_yields().is_empty() | !trial::take_negative_yields().is_empty();
-    if small && yielded {
-        let other = trial::with_kept_hinted_calls(|| {
-            trial::with_kept_negative_calls(|| lowered_once(text, cpu, level, None, policy))
-        });
-        if let Ok(other) = other {
-            let other_state = (trial::take(), trial::take_refused(), trial::take_accepted());
-            let _ = (trial::take_hint_yields(), trial::take_negative_yields());
-            let cut = trial::differing(&base, &other);
-            if !cut.is_empty() {
-                let (calls, yields) = (lower(&other, &cut)?, lower(&base, &cut)?);
-                let rest_calls_mulsi3 = || {
-                    let rest: std::collections::BTreeSet<String> = other
-                        .functions()
-                        .filter(|(_, _, function)| !function.is_declaration())
-                        .filter_map(|(_, global, _)| global.name.owned().filter(|name| !cut.contains(name)))
-                        .collect();
-                    lower(&base, &rest).map_or(true, |kept| crate::trial::calls_mulsi3(&kept.items))
-                };
-                let keeps = crate::trial::keeps_fewer_bytes(&calls.items, &yields.items, rest_calls_mulsi3, cpu);
-                if llrm_support::debug::enabled("trial") {
-                    eprintln!(
-                        "trial hint {level:?}: {} functions differ: calls {}",
-                        cut.len(),
-                        if keeps { "kept" } else { "put back" }
-                    );
-                }
-                if keeps {
-                    base = other;
-                    base_kept = Some(calls);
-                    ((noted, units), refused_sites, accepted_sites) = other_state;
-                } else {
-                    base_kept = Some(yields);
+    // INLINEHINT-LOOP-TRIAL: the calls at a loop site are their own trial,
+    // compiled on top of the hint trial where that was kept.
+    let hint_yielded = !trial::take_hint_yields().is_empty() | !trial::take_negative_yields().is_empty();
+    let loop_yielded = !trial::take_loop_yields().is_empty();
+    let mut hint_kept = false;
+    for looped in [false, true] {
+        if small && if looped { loop_yielded } else { hint_yielded } {
+            let other = if looped {
+                trial::with_kept_loop_calls(|| {
+                    if hint_kept {
+                        trial::with_kept_hinted_calls(|| {
+                            trial::with_kept_negative_calls(|| lowered_once(text, cpu, level, None, policy))
+                        })
+                    } else {
+                        lowered_once(text, cpu, level, None, policy)
+                    }
+                })
+            } else {
+                trial::with_kept_hinted_calls(|| {
+                    trial::with_kept_negative_calls(|| lowered_once(text, cpu, level, None, policy))
+                })
+            };
+            if let Ok(other) = other {
+                let other_state = (trial::take(), trial::take_refused(), trial::take_accepted());
+                let _ = (trial::take_hint_yields(), trial::take_negative_yields(), trial::take_loop_yields());
+                let cut = trial::differing(&base, &other);
+                if !cut.is_empty() {
+                    let (calls, yields) = (lower(&other, &cut)?, lower(&base, &cut)?);
+                    let rest_calls_mulsi3 = || {
+                        let rest: std::collections::BTreeSet<String> = other
+                            .functions()
+                            .filter(|(_, _, function)| !function.is_declaration())
+                            .filter_map(|(_, global, _)| global.name.owned().filter(|name| !cut.contains(name)))
+                            .collect();
+                        lower(&base, &rest).map_or(true, |kept| crate::trial::calls_mulsi3(&kept.items))
+                    };
+                    let keeps = crate::trial::keeps_fewer_bytes(&calls.items, &yields.items, rest_calls_mulsi3, cpu);
+                    if llrm_support::debug::enabled("trial") {
+                        eprintln!(
+                            "trial {} {level:?}: {} functions differ: calls {}",
+                            if looped { "loop" } else { "hint" },
+                            cut.len(),
+                            if keeps { "kept" } else { "put back" }
+                        );
+                    }
+                    if keeps {
+                        base = other;
+                        hint_kept |= !looped;
+                        base_kept = Some(calls);
+                        ((noted, units), refused_sites, accepted_sites) = other_state;
+                    } else {
+                        base_kept = Some(yields);
+                    }
                 }
             }
         }
@@ -373,7 +395,7 @@ fn lowered(
                     .map(|group| {
                         let (with, without) = (only(&with.items, &group.names), only(&without.items, &group.names));
                         if group.accepted.is_empty() {
-                            crate::trial::keeps_within_headroom(&with, &without, rest_calls_mulsi3, cpu)
+                            crate::trial::keeps_inlined_at_size(&with, &without, rest_calls_mulsi3, cpu)
                         } else {
                             crate::trial::keeps_fewer_bytes(&with, &without, rest_calls_mulsi3, cpu)
                         }
@@ -494,14 +516,29 @@ fn lowered_once(
         std::fs::create_dir_all(dump).map_err(|error| format!("{}: {error}", dump.display()))?;
     }
     let applied = Applied { options, dump: dump.map(Into::into), ..Applied::default() };
-    // The pipeline sees an atomic access as a call it cannot move; then the target's own form: the pin selects a
-    // plain `move` for an atomic load or store of at most 32 bits (M68kInstrAtomics.td).
+    // The pipeline sees an atomic access as a call it cannot move; then the
+    // target's own form: the pin selects a plain `move` for an atomic load
+    // or store of at most 32 bits (M68kInstrAtomics.td).
+    // DEVIATE M68K-ATOMIC-INLINE-FRONTEND (owner w9, review 2027-01-31): see
+    // `atomic::generic_accesses_inlined`.
+    program.modules.iter_mut().try_for_each(|module| llrm_mir::atomic::generic_accesses_inlined(module, 32))?;
     program.modules.iter_mut().try_for_each(llrm_mir::atomic::hidden)?;
     llrm_transforms::pipeline::applied(&mut program, &applied)?;
-    // DEVIATE M68K-ATOMIC-SYNC: a 68020 expands a read-modify-write to a `cas` loop (`shouldExpandAtomicRMWInIR`,
-    // AtomicExpandPass, not translated): it calls the `__sync_*` routine as a 68000 does. Exit: 2026-12-15, w8.
-    program.modules.iter_mut().try_for_each(|module| llrm_mir::atomic::sync_libcalled(module, 32))?;
-    program.modules.iter_mut().try_for_each(|module| llrm_mir::atomic::lowered(module, 32, false, false, false))?;
+    // below a 68020 a read-modify-write and a compare-exchange are the
+    // `__sync_*` calls (`LibCall`, M68kISelLowering.cpp) from a 68020:
+    // `ATOMIC_CMP_SWAP` is `Legal` (`cas`) and `shouldExpandAtomicRMWInIR` is
+    // `CmpXChg`, the loop of `AtomicExpandPass`
+    let cas = cpu.at_least(Cpu::M68020);
+    if cas {
+        program.modules.iter_mut().try_for_each(|module| llrm_transforms::atomicexpand::expanded(module, 32))?;
+    }
+    program.modules.iter_mut().try_for_each(|module| llrm_mir::atomic::sync_libcalled(module, 32, cas))?;
+    // A load or store of at most 32 bits stays the atomic node, its ordering in
+    // the memory operand, which keeps it in place (M68kInstrAtomics.td).
+    program
+        .modules
+        .iter_mut()
+        .try_for_each(|module| llrm_mir::atomic::lowered(module, 32, false, false, false, cas, true))?;
     program.modules.iter_mut().try_for_each(llrm_transforms::memsetpattern::expanded)?;
     // `llvm.is.constant` and `llvm.objectsize` left by -O0 (the pin runs
     // `LowerConstantIntrinsics` at every level)
@@ -509,6 +546,10 @@ fn lowered_once(
     // `llvm.scmp` and `llvm.ucmp` have no m68k instruction: the generic
     // expansion
     program.modules.iter_mut().try_for_each(|module| llrm_codegen::backend::compares::expanded(module, |_| true))?;
+    // `llvm.floor` and its family have no m68k instruction: calls of the C
+    // library, as a source that called `floor` made (x86 does the same).
+    let rounding = llrm_codegen::backend::libmcalls::routines(0, str::to_owned);
+    program.modules.iter_mut().try_for_each(|module| llrm_codegen::backend::libmcalls::expanded(module, &rounding))?;
     // The mid-end is the module's, run once: `text_with` runs it over the whole
     // module for each function it is given.
     let module = crate::compile::mid_end_for_narrowing(
@@ -677,7 +718,12 @@ fn model_of(
     }
     let layout =
         llrm_mir::datalayout::DataLayout::parse(module.datalayout.as_deref().ok_or("a module with no datalayout")?)?;
-    let variables = llrm_mir::image::variables(module, &layout, &|name| crate::data::symbol(name))?;
+    let variables = llrm_mir::image::variables_with_blocks(
+        module,
+        &layout,
+        &|name| crate::data::symbol(name),
+        Some(&llrm_codegen::backend::blockaddress::symbol),
+    )?;
     Ok(model.resolved(variables.iter().map(|one| one.bytes.len()).sum()))
 }
 
@@ -727,18 +773,47 @@ pub fn object_flagged(
     let backend = Options { code_model: model, ..default_backend(level) };
     let lowered = lowered(text, cpu, level, dump, policy, backend)?;
     let module = lowered.module;
-    let backend = Options { code_model: model_of(&module, model)?, ..backend };
-    let mut items = Vec::new();
-    let mut exports = llrm_support::hash::HashMap::default();
-    for (function_name, one) in function_items(&module, cpu, backend, lowered.kept.as_ref())? {
-        let global = module.global(module.named(&function_name).ok_or("a function with no global")?);
-        exports.insert(function_name, llrm_mir::image::Export::of(global.linkage));
-        items.extend(one);
-    }
+    let long_branches = cpu.at_least(Cpu::M68020);
     let layout =
         llrm_mir::datalayout::DataLayout::parse(module.datalayout.as_deref().ok_or("a module with no datalayout")?)?;
-    let variables = crate::data::with_constructors(llrm_mir::image::variables(&module, &layout, &|name| crate::data::symbol(name))?)?;
-    crate::elf::relocatable_with(name, &items, &exports, &variables)
+    let variables = llrm_mir::image::variables_with_blocks(
+        &module,
+        &layout,
+        &|name| crate::data::symbol(name),
+        Some(&llrm_codegen::backend::blockaddress::symbol),
+    )?;
+    let data_bytes = variables.iter().map(|one| one.bytes.len()).sum();
+    let variables = crate::data::with_constructors(variables)?;
+    let build = |settled: CodeModel| -> Result<llrm_object::Object, String> {
+        let backend = Options { code_model: settled, ..backend };
+        let mut items = Vec::new();
+        let mut exports = llrm_support::hash::HashMap::default();
+        for (function_name, one) in function_items(&module, cpu, backend, lowered.kept.as_ref())? {
+            let global = module.global(module.named(&function_name).ok_or("a function with no global")?);
+            exports.insert(function_name, llrm_mir::image::Export::of(global.linkage));
+            items.extend(one);
+        }
+        crate::elf::object_with_branches(name, &items, &exports, &variables, long_branches)
+    };
+    let mut settled = model.resolved(data_bytes);
+    let mut object = build(settled)?;
+    // Auto assumes the globals sit within a 16-bit displacement of the code
+    // that names them, and the code is in front of them: the module's `.text`
+    // counts with its data. Known only once compiled, so a module whose text
+    // and data together pass the reach is built again with absolute data.
+    if model == CodeModel::Auto
+        && settled == CodeModel::Small
+        && text_bytes(&object) + data_bytes > CodeModel::SMALL_REACH
+    {
+        settled = CodeModel::Medium;
+        object = build(settled)?;
+    }
+    crate::elf::write(&object).map_err(|error| error.0)
+}
+
+/// The bytes of `.text` of `object`.
+fn text_bytes(object: &llrm_object::Object) -> usize {
+    object.sections.iter().filter(|section| section.name == ".text").map(|section| section.image.len()).sum()
 }
 
 /// The compare routines of the platform's C library, by their IR names:

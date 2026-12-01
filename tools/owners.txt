@@ -2,6 +2,7 @@
 coordinator
 oversight
 w2
+w3
 w9
 w10
 w12
@@ -28,6 +29,7 @@ arm64-lir
 target-6502
 target-m68k
 target-wasm
+target-wasm-3
 target-x86-m16
 target-x86-m32
 target-x86-m64
@@ -55,3 +57,4 @@ llrm-oversight
 llrm-coordinator
 w15-arm64
 z80-argpush
+qb-arm64-synth-gfx

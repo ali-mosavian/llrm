@@ -10,6 +10,8 @@ use llrm_transforms::pipeline::{Applied, Options};
 
 use crate::machine::{Arm64Machine, Platform};
 
+mod stages;
+
 /// `text`, LLVM IR, without the lines and words MIR's reader leaves out of
 /// LLVM (`target triple`, comments, `dso_local`), and the triple it stated.
 pub fn without_triple(text: &str) -> (Option<String>, String) {
@@ -64,7 +66,9 @@ pub fn program(
     platform: Platform,
 ) -> Result<Program, String> {
     let (_, text) = without_triple(text);
+    let parsing = llrm_support::debug::span("arm64 parse IR");
     let mut module = llrm_mir::parse::module(&text).map_err(|error| error.to_string())?;
+    drop(parsing);
     llrm_mir::parse::upgrade_lifetimes(&mut module);
     // Atomics are calls the mid-end moves nothing across; the selector makes
     // them instructions.
@@ -188,7 +192,38 @@ pub fn optimized_at(
     program: &mut Program,
     level: Level,
 ) -> Result<(), String> {
-    let dump = std::env::var_os("LLRM_MIR_STAGES").filter(|one| !one.is_empty()).map(Into::into);
+    optimized_dumping(program, level, true)
+}
+
+/// `optimized_at`, writing the stages where `LLRM_MIR_STAGES` names only if
+/// `dumped`: a trial compiles the module again and again, and the stages must
+/// be the compile that was kept.
+pub fn optimized_dumping(
+    program: &mut Program,
+    level: Level,
+    dumped: bool,
+) -> Result<(), String> {
+    mid_end(program, level, dumped)?;
+    merged_globals(program, level)
+}
+
+thread_local! {
+    static MID_ENDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread has run the mid-end.
+pub fn mid_ends() -> usize {
+    MID_ENDS.with(std::cell::Cell::get)
+}
+
+/// The mid-end at `level`, and what it leaves lowered for selection.
+fn mid_end(
+    program: &mut Program,
+    level: Level,
+    dumped: bool,
+) -> Result<(), String> {
+    MID_ENDS.with(|runs| runs.set(runs.get() + 1));
+    let dump = std::env::var_os("LLRM_MIR_STAGES").filter(|one| !one.is_empty() && dumped).map(Into::into);
     let mut options = level.options();
     {
         let policy = POLICY.lock().unwrap();
@@ -197,7 +232,15 @@ pub fn optimized_at(
     }
     options.library = c_library();
     llrm_transforms::pipeline::applied(program, &Applied { dump, options, ..Applied::default() })?;
-    lowered_before_selection(program)?;
+    lowered_before_selection(program)
+}
+
+/// What runs between the mid-end and selection on the whole program
+/// (`addIRPasses`).
+fn merged_globals(
+    program: &mut Program,
+    level: Level,
+) -> Result<(), String> {
     // `addIRPasses`: GlobalMerge, after the mid-end, before selection.
     if let Some(mut merge) = program.target.global_merge(level == Level::O3) {
         // DEVIATE GM-TRIAL (`crate::trial`): the trial compile merges as the
@@ -270,9 +313,12 @@ fn lower_function(
     let global = module.global(id);
     let function = global.function().ok_or("not a function")?;
     let name = global.name.owned().ok_or("an unnamed function")?;
+    let selecting = llrm_support::debug::span("arm64 select");
     let mut machine =
         dag_select(module, &name, &program.layout, platform, lines).map_err(|why| format!("@{name}: {why}"))?;
+    drop(selecting);
     dump("Select", &machine);
+    let before_allocation = llrm_support::debug::span("arm64 machine passes before allocation");
     crate::mfunc::remove_unreachable_blocks(&mut machine);
     // `AArch64ConditionalCompares` runs just before early if-conversion and
     // skips an `optnone` function too; `LLRM_ARM64_CCMP=off` is
@@ -280,22 +326,28 @@ fn lower_function(
     let ccmp = std::env::var("LLRM_ARM64_CCMP");
     if !flagged(function, &["optnone"]) && ccmp.as_deref() != Ok("off") {
         // `stress` is `-aarch64-stress-ccmp`: every candidate converts.
-        crate::ccmp::run(&mut machine, flagged(function, &["minsize"]), ccmp.as_deref() == Ok("stress"));
+        // DEVIATE CCMP-OS (owner x87, exit 2026-12-31): the pin takes the
+        // code-size branch of `shouldConvert` at `minsize`; here at `optsize`
+        // too (-Os is optsize alone, D8).
+        llrm_support::debug::timed("arm64 ccmp", || {
+            crate::ccmp::run(&mut machine, flagged(function, &["minsize", "optsize"]), ccmp.as_deref() == Ok("stress"))
+        });
         dump("ConditionalCompares", &machine);
     }
     // `EarlyIfConverter` skips an `optnone` function (`skipFunction`).
     if !flagged(function, &["optnone"])
         && let Some(mode) = crate::ifcvt::mode_from_env()
     {
-        crate::ifcvt::run(&mut machine, mode);
+        llrm_support::debug::timed("arm64 early if-conversion", || crate::ifcvt::run(&mut machine, mode));
         dump("EarlyIfConversion", &machine);
     }
     // The shared phases that need SSA see the body as selection made it,
     // phis and all; the private phases below see it after phi elimination.
     if llrm_support::env_flag!("LLRM_ARM64_STAGES") {
-        crate::lir_body::stages::observe(&machine)?;
+        llrm_support::debug::timed("arm64 stage observation", || crate::lir_body::stages::observe(&machine))?;
     }
-    crate::mfunc::lower_phis(&mut machine).map_err(|why| format!("@{name}: {why}"))?;
+    llrm_support::debug::timed("arm64 phi elimination", || crate::mfunc::lower_phis(&mut machine))
+        .map_err(|why| format!("@{name}: {why}"))?;
     dump("PhiElimination", &machine);
     if llrm_support::env_flag!("LLRM_ARM64_VERIFY") {
         let undefined = crate::mfunc::undefined_reads(&machine);
@@ -307,25 +359,40 @@ fn lower_function(
     machine.unwind = crate::cfi::Unwind::of(function);
     let optsize = flagged(function, &["optsize", "minsize"]);
     machine.optnone = flagged(function, &["optnone"]);
-    crate::prepass::run(&mut machine, optsize);
+    llrm_support::debug::timed("arm64 prepass", || crate::prepass::run(&mut machine, optsize));
     dump("Prepass", &machine);
     if !llrm_support::env_flag!("LLRM_ARM64_NO_COMBINE") {
-        crate::combine::run(&mut machine, optsize);
+        llrm_support::debug::timed("arm64 combine", || crate::combine::run(&mut machine, optsize));
         dump("Combine", &machine);
     }
-    crate::cmpzero::run(&mut machine);
+    llrm_support::debug::timed("arm64 cmpzero", || crate::cmpzero::run(&mut machine));
     dump("CmpZero", &machine);
-    crate::flagcse::run(&mut machine);
+    llrm_support::debug::timed("arm64 flagcse", || crate::flagcse::run(&mut machine));
     dump("FlagCse", &machine);
     // The pin runs it after MachineCSE and MachineCombiner, which make the
     // value read once and the `msub` it must leave alone.
-    crate::condbrtuning::run(&mut machine);
+    llrm_support::debug::timed("arm64 condbrtuning", || crate::condbrtuning::run(&mut machine));
     dump("CondBrTuning", &machine);
-    crate::memcluster::run(&mut machine);
+    llrm_support::debug::timed("arm64 memcluster", || crate::memcluster::run(&mut machine));
     dump("MemCluster", &machine);
-    crate::sibcall::run(&mut machine);
+    llrm_support::debug::timed("arm64 sibcall", || crate::sibcall::run(&mut machine));
     dump("SibCall", &machine);
-    crate::prepass::order_copies(&mut machine);
+    machine.calls_never_return = {
+        let has = |attrs: &[llrm_mir::opcode::Attribute], name: &str| {
+            attrs.iter().any(|attr| matches!(attr, llrm_mir::opcode::Attribute::Flag(flag) if flag == name))
+        };
+        crate::frame::calls_never_return(
+            &machine,
+            llrm_mir::opcode::unwind_table(&function.attrs).is_some(),
+            |callee| {
+                module
+                    .named(callee)
+                    .and_then(|id| module.global(id).function())
+                    .is_some_and(|called| has(&called.attrs, "noreturn") && has(&called.attrs, "nounwind"))
+            },
+        )
+    };
+    llrm_support::debug::timed("arm64 order copies", || crate::prepass::order_copies(&mut machine));
     dump("OrderCopies", &machine);
     if crate::lir_body::checking() {
         // The body carries the edge odds by block position; no pass between
@@ -333,14 +400,17 @@ fn lower_function(
         machine.alloc_odds = Some(crate::layout::edge_odds(module, function, &program.layout, &machine));
         machine = crate::lir_body::round_trip(&machine)?;
     }
+    drop(before_allocation);
+    let allocating = llrm_support::debug::span("arm64 register allocation");
     // The shared greedy allocator, unless `LLRM_ARM64_LINEAR` asks for the
     // linear scan; a function greedy refuses goes to the scan, reported.
     // `x16`/`x17` are the lowerer's scratch pair where an offset does not
     // encode; they are the allocator's while the frame stays small. A
     // spill slot is at most 16 B, a register mostly 8: between the two
     // bounds the allocation is kept only if the frame came out small.
-    let (tight, loose) = crate::frame::scratch_estimate(&machine);
-    let snapshot = (tight && !loose).then(|| machine.clone());
+    let (tight, loose) =
+        llrm_support::debug::timed("arm64 scratch estimate", || crate::frame::scratch_estimate(&machine));
+    let snapshot = llrm_support::debug::timed("arm64 machine snapshot", || (tight && !loose).then(|| machine.clone()));
     crate::lir_view::set_frame_pointer_free(
         platform != Platform::Darwin
             && !(machine.dynamic
@@ -351,7 +421,9 @@ fn lower_function(
                 )),
     );
     crate::lir_view::set_quad_callee_saved_free(!machine.calls);
-    machine.alloc_odds = Some(crate::layout::edge_odds(module, function, &program.layout, &machine));
+    machine.alloc_odds = llrm_support::debug::timed("arm64 edge odds", || {
+        Some(crate::layout::edge_odds(module, function, &program.layout, &machine))
+    });
     let allocate = |machine: &mut crate::mfunc::MFunc, scratch: bool| {
         crate::lir_view::set_scratch_free(scratch);
         // The shared greedy allocator, unless `LLRM_ARM64_LINEAR` asks for
@@ -376,7 +448,9 @@ fn lower_function(
         machine = before;
         allocation = allocate(&mut machine, false);
     }
+    drop(allocating);
     dump("RegAlloc", &machine);
+    let after_allocation = llrm_support::debug::span("arm64 lowering after allocation");
     crate::copyprop::run(&mut machine);
     crate::postrasink::run(&mut machine);
     dump("PostRaSink", &machine);
@@ -386,7 +460,7 @@ fn lower_function(
     let blocks = crate::expand_pseudo::run(blocks);
     let mut tables = crate::jumptable::tables_of(&machine);
     let dead_ends = crate::mfunc::dead_end_labels(&machine);
-    let (blocks, likelihood) = crate::layout::fold_with_odds(
+    let (blocks, likelihood, dead_ends) = crate::layout::fold_with_odds(
         blocks,
         &mut tables,
         &crate::layout::odds_by_label_number(
@@ -401,9 +475,11 @@ fn lower_function(
     );
     let blocks = crate::pairs::fold(blocks);
     let mut blocks = crate::ldst_update::fold(blocks, &crate::mfunc::returned_registers(&machine), &tables);
+    crate::branchrelax::run(&mut blocks).map_err(|why| format!("@{name}: {why}"))?;
     crate::jumptable::compress(&mut blocks, &mut tables).map_err(|why| format!("@{name}: {why}"))?;
     crate::trial::add(&machine, &blocks, &likelihood);
     let written = crate::ipra::written(&machine);
+    drop(after_allocation);
     Ok((
         crate::emit::Function {
             tables,
@@ -446,7 +522,8 @@ pub fn functions_with(
         return Ok(out);
     }
     // Callees first, so a call is priced by what its callee wrote.
-    let mut lowered: std::collections::HashMap<llrm_mir::context::GlobalId, crate::emit::Function> = Default::default();
+    let mut lowered: llrm_support::hash::HashMap<llrm_mir::context::GlobalId, crate::emit::Function> =
+        Default::default();
     let graph = llrm_mir::callgraph::CallGraph::new(module);
     for (component, _) in graph.bottom_up_components() {
         for id in component.iter().copied() {
@@ -521,7 +598,9 @@ pub fn object_with(
     debug: bool,
 ) -> Result<llrm_debug::Described, String> {
     let (program, lowered) = compiled(text, platform, level.into(), debug, false)?;
+    let emitting = llrm_support::debug::span("arm64 object emit");
     let object = crate::emit::object(&program.modules[0], &program.layout, platform, name, &lowered)?;
+    drop(emitting);
     let debug = if debug { crate::debug::info(&program.modules[0], platform, &object, &lowered, name)? } else { None };
     Ok(llrm_debug::Described { object, debug })
 }
@@ -542,13 +621,13 @@ fn compiled(
     #[derive(Default)]
     struct Notes {
         left: Vec<String>,
-        left_loops: usize,
         rotated: Vec<String>,
-        loops: usize,
         merged: usize,
         hinted: bool,
         negative: bool,
+        looped: bool,
         divides: bool,
+        refused: Vec<llrm_transforms::trial::Site>,
     }
     type Built = (Program, Vec<crate::emit::Function>, crate::trial::Price, Notes);
     let size = matches!(level, Level::Os | Level::Oz);
@@ -561,51 +640,43 @@ fn compiled(
     let hint_trial = divide_trial
         && crate::tti::AArch64::of_cpu(platform.cpu())
             .is_some_and(|tti| llrm_mir::tti::Tti::opt_size_inline_guard_yields_to_inlinehint(&tti));
+    // DEVIATE OS-INLINE-TRIAL: -Os, where the target builds the calls its size
+    // guard refused inlined too (`Tti::opt_size_inline_finished_trial`).
+    let inline_trial = divide_trial
+        && crate::tti::AArch64::of_cpu(platform.cpu())
+            .is_some_and(|tti| llrm_mir::tti::Tti::opt_size_inline_finished_trial(&tti));
+    // The sites the compile in force inlines whatever the guard says.
+    let forced: std::cell::RefCell<Vec<llrm_transforms::trial::Site>> = std::cell::RefCell::new(Vec::new());
+    let dumping = std::cell::Cell::new(true);
+    let stages = stages::Stages::new(text, platform, level, debug, refuse_aliases);
     let once = |(unrotated, more, unmerged, divided, hinted): (bool, bool, bool, bool, u8)| -> Result<Built, String> {
-        let mut program = program(text, platform)?;
-        if refuse_aliases {
-            // The text carries no alias: refuse it rather than drop the symbol.
-            program.modules[0].refuse_aliases("arm64")?;
-        }
-        if debug {
-            llrm_mir::dbgimport::types_and_globals(&mut program.modules[0]);
-        }
-        if level != Level::O0 {
-            let run = |program: &mut Program| with_aliases(!refuse_aliases, || optimized_at(program, level));
-            let go = |program: &mut Program| match (unrotated, more) {
-                (true, _) => llrm_transforms::trial::with_unrotated(|| run(program)),
-                (_, true) => llrm_transforms::trial::with_more_rotation(|| run(program)),
-                _ => run(program),
-            };
-            let go = |program: &mut Program| match hinted {
-                0 => go(program),
-                1 => llrm_transforms::trial::with_kept_hinted_calls(|| go(program)),
-                _ => llrm_transforms::trial::with_kept_hinted_calls(|| {
-                    llrm_transforms::trial::with_kept_negative_calls(|| go(program))
-                }),
-            };
-            if unmerged { crate::trial::without_merge(|| go(&mut program))? } else { go(&mut program)? }
-        } else {
-            lowered_before_selection(&mut program)?;
-        }
+        let settings = stages::MidEnd { unrotated, more_rotation: more, hinted, inlined: forced.borrow().clone() };
+        let program = stages.built(settings, unmerged, dumping.get())?;
         let mut notes = Notes::default();
         if divide_trial {
             notes.divides = crate::trial::divides_by_constant(&program.modules[0]);
         }
-        if asked.is_some() || notes.divides || hint_trial {
+        if asked.is_some() || notes.divides || hint_trial || inline_trial {
             use llrm_transforms::trial;
-            (notes.left, notes.left_loops) = trial::take_left();
-            (notes.rotated, notes.loops) = (trial::take_rotated(), trial::rotated_loops());
+            notes.left = trial::take_left().0;
+            notes.rotated = trial::take_rotated();
             notes.merged = crate::trial::take_merged();
             notes.hinted = !trial::take_hint_yields().is_empty();
             notes.negative = !trial::take_negative_yields().is_empty();
+            notes.looped = !trial::take_loop_yields().is_empty();
+            notes.refused = if inline_trial { trial::take_refused() } else { Vec::new() };
             // A module nothing was noted in is compiled once, unpriced: the
             // pricing is a second walk of every function.
             let noted = !(notes.left.is_empty() && notes.rotated.is_empty() && notes.merged == 0)
                 || notes.divides
                 || notes.hinted
-                || notes.negative;
-            if noted || (unrotated, more, unmerged, divided, hinted) != (false, false, false, false, 0) {
+                || notes.negative
+                || notes.looped
+                || !notes.refused.is_empty();
+            if noted
+                || !forced.borrow().is_empty()
+                || (unrotated, more, unmerged, divided, hinted) != (false, false, false, false, 0)
+            {
                 crate::trial::start();
             }
         }
@@ -617,13 +688,11 @@ fn compiled(
         let cost = crate::trial::price(&lowered);
         Ok((program, lowered, cost, notes))
     };
-    if asked.is_none() && !divide_trial && !hint_trial {
+    if asked.is_none() && !divide_trial && !hint_trial && !inline_trial {
         let (program, lowered, _, _) = once((false, false, false, false, 0))?;
         return Ok((program, lowered));
     }
     let hot = asked.unwrap_or(false);
-    let rotation_cap = crate::tti::AArch64::of_cpu(platform.cpu())
-        .and_then(|tti| llrm_mir::tti::Tti::os_trial_clock_cap_percent(&tti));
     use llrm_transforms::trial;
     let _ = (
         trial::take_left(),
@@ -631,73 +700,219 @@ fn compiled(
         crate::trial::take_merged(),
         trial::take_hint_yields(),
         trial::take_negative_yields(),
+        trial::take_loop_yields(),
+        trial::take_refused(),
     );
-    trial::clear_rotated_loops();
+    // Only the compile that is kept writes the stages, where it is made again.
+    dumping.set(false);
     let mut best = once((false, false, false, false, 0))?;
     let notes = std::mem::take(&mut best.3);
-    let mut state = (false, false, false, 0u8);
-    let mut try_one = |best: &mut Built,
-                       other: (bool, bool, bool, bool, u8),
-                       what: &str,
-                       pays: &dyn Fn(crate::trial::Price, crate::trial::Price) -> bool|
-     -> Result<bool, String> {
-        trial::clear_rotated_loops();
-        let other_built = once(other)?;
-        let (kept, now) = (best.2, other_built.2);
-        let keeps = pays(kept, now);
+    // DEVIATE TRIAL-CAP (`Tuning::trial_insts_max`): a module with a function
+    // over the bound is built once; each trial below builds the whole module
+    // again.
+    let cap = crate::dag::function::tuning().trial_insts_max;
+    if cap.is_some_and(|most| {
+        best.1.iter().any(|function| function.blocks.iter().map(crate::emit::words).sum::<usize>() > most)
+    }) {
+        return Ok((best.0, best.1));
+    }
+    // Each trial is built against the base alone; those that pay are then
+    // added largest saving first, each kept only where it is chosen over the
+    // code so far. A trial built on another's code can find nothing left to
+    // save (split_loops: unrotated -12 B kept first left the refused calls
+    // no group to inline, -68 B alone), and the first added is the best
+    // alone, so the object is never larger than any one trial makes it.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Trial {
+        Unrotated,
+        Unmerged,
+        Hinted(u8),
+        Inlined,
+        RotationHot,
+        Divides,
+    }
+    #[derive(Clone, Default)]
+    struct State {
+        unrotated: bool,
+        more: bool,
+        unmerged: bool,
+        divided: bool,
+        hinted: u8,
+        inlined: Vec<llrm_transforms::trial::Site>,
+    }
+    impl State {
+        fn with(
+            &self,
+            trial: Trial,
+            sites: &[llrm_transforms::trial::Site],
+        ) -> State {
+            let mut next = self.clone();
+            match trial {
+                Trial::Unrotated => next.unrotated = true,
+                Trial::Unmerged => next.unmerged = true,
+                // Hinted calls (1) and negative-cost calls (2) are kept
+                // instead of each other; the loop calls (4) with either.
+                Trial::Hinted(4) => next.hinted |= 4,
+                Trial::Hinted(mode) => next.hinted = (next.hinted & 4) | mode,
+                Trial::Inlined => next.inlined = sites.to_vec(),
+                Trial::RotationHot => next.more = true,
+                Trial::Divides => next.divided = true,
+            }
+            next
+        }
+    }
+    let build = |state: &State| -> Result<Built, String> {
+        *forced.borrow_mut() = state.inlined.clone();
+        once((state.unrotated, state.more, state.unmerged, state.divided, state.hinted))
+    };
+    let keeps = |trial: Trial, kept: crate::trial::Price, now: crate::trial::Price| match trial {
+        Trial::Unrotated => crate::trial::keeps_unrotated(kept, now),
+        Trial::Unmerged => crate::trial::keeps_unmerged(kept, now),
+        Trial::Hinted(_) => crate::trial::keeps_unhinted(kept, now),
+        Trial::Inlined => crate::trial::keeps_inlined(kept, now),
+        Trial::RotationHot => crate::trial::keeps_rotated(kept, now),
+        Trial::Divides => crate::trial::keeps_divided(kept, now),
+    };
+    let name = |trial: Trial| match trial {
+        Trial::Unrotated => "unrotated",
+        Trial::Unmerged => "unmerged",
+        Trial::Hinted(1) => "keep-hinted-calls",
+        Trial::Hinted(2) => "keep-negative-calls",
+        Trial::Hinted(_) => "keep-loop-calls",
+        Trial::Inlined => "inline-refused",
+        Trial::RotationHot => "rotation-hot",
+        Trial::Divides => "divides",
+    };
+    let log = |what: &str, kept: crate::trial::Price, now: crate::trial::Price, keeps: bool| {
         if llrm_support::debug::enabled("trial") {
             eprintln!("trial {what}: {kept:?} -> {now:?}: {}", if keeps { "kept" } else { "put back" });
         }
-        if keeps {
-            *best = other_built;
-        }
-        Ok(keeps)
     };
-    if !notes.rotated.is_empty()
-        && try_one(&mut best, (true, false, false, false, 0), "unrotated", &|kept, now| {
-            crate::trial::keeps_unrotated(kept, now, hot, notes.loops, rotation_cap)
-        })?
-    {
-        state.0 = true;
-    }
-    if hot
-        && !notes.left.is_empty()
-        && try_one(&mut best, (state.0, true, false, false, 0), "rotation-hot", &|kept, now| {
-            crate::trial::keeps_rotated(kept, now, notes.left_loops)
-        })?
-    {
-        state = (false, true, false, 0);
+    let mut trials = Vec::new();
+    if !notes.rotated.is_empty() {
+        trials.push(Trial::Unrotated);
     }
     if notes.merged > 0 {
-        state.2 = try_one(&mut best, (state.0, state.1, true, false, 0), "unmerged", &|kept, now| {
-            crate::trial::keeps_unmerged(kept, now, notes.merged)
-        })?;
+        trials.push(Trial::Unmerged);
     }
-    if notes.hinted
-        && hint_trial
-        && try_one(&mut best, (state.0, state.1, state.2, false, 1), "keep-hinted-calls", &|kept, now| {
-            crate::trial::keeps_unhinted(kept, now, rotation_cap)
-        })?
-    {
-        state.3 = 1;
+    if hint_trial {
+        for (noted, mode) in [(notes.hinted, 1), (notes.negative, 2), (notes.looped, 4)] {
+            if noted {
+                trials.push(Trial::Hinted(mode));
+            }
+        }
     }
-    if notes.negative
-        && hint_trial
-        && try_one(&mut best, (state.0, state.1, state.2, false, 2), "keep-negative-calls", &|kept, now| {
-            crate::trial::keeps_unhinted(kept, now, rotation_cap)
-        })?
-    {
-        state.3 = 2;
+    if inline_trial && !notes.refused.is_empty() {
+        trials.push(Trial::Inlined);
+    }
+    if hot && !notes.left.is_empty() {
+        trials.push(Trial::RotationHot);
     }
     if notes.divides {
-        try_one(&mut best, (state.0, state.1, state.2, true, state.3), "divides", &|kept, now| {
-            !crate::trial::expansion_pays(kept, now)
-        })?;
+        trials.push(Trial::Divides);
     }
-    Ok((best.0, best.1))
+    let base = State::default();
+    // The trials that pay alone: the trial, the sites it inlines, its price
+    // and its build.
+    let mut paid: Vec<(Trial, Vec<llrm_transforms::trial::Site>, Built)> = Vec::new();
+    // DEVIATE OS-INLINE-TRIAL: the calls the size guard refused and the pin's
+    // cost accepts, inlined on the code of `on` (`kept` its build), group by
+    // group (the sites that share a caller or a callee), each group kept where
+    // its functions come out fewer bytes; a mixed verdict takes a third
+    // compile of the kept groups. None where no group is kept.
+    let inlined_on = |on: &State, kept: &Built| -> Result<Option<(Vec<llrm_transforms::trial::Site>, Built)>, String> {
+        let sites = notes.refused.clone();
+        let mut before = crate::trial::bytes_by_function(&kept.1);
+        let all = build(&on.with(Trial::Inlined, &sites))?;
+        let mut other = crate::trial::bytes_by_function(&all.1);
+        // A caller neither compile defines was inlined away in both (`clip`
+        // into `line`): its sites are priced with the functions that remain.
+        for site in &sites {
+            if !before.contains_key(&site.caller) && !other.contains_key(&site.caller) {
+                before.insert(site.caller.clone(), 0);
+                other.insert(site.caller.clone(), 0);
+            }
+        }
+        let verdict = trial::accepted(&sites, &before, &other);
+        let chosen: Vec<_> =
+            sites.iter().zip(&verdict).filter(|(_, keep)| **keep).map(|(site, _)| site.clone()).collect();
+        if llrm_support::debug::enabled("trial") {
+            eprintln!("trial inline-refused: {} site(s), {} groups kept", sites.len(), chosen.len());
+        }
+        Ok(if chosen.is_empty() {
+            None
+        } else if chosen.len() == sites.len() {
+            Some((chosen, all))
+        } else {
+            let built = build(&on.with(Trial::Inlined, &chosen))?;
+            Some((chosen, built))
+        })
+    };
+    let mut unpaid = Vec::new();
+    for trial in trials {
+        let (sites, built) = if trial == Trial::Inlined {
+            match inlined_on(&base, &best)? {
+                Some(one) => one,
+                None => {
+                    unpaid.push(trial);
+                    continue;
+                }
+            }
+        } else {
+            (Vec::new(), build(&base.with(trial, &[]))?)
+        };
+        let pays = keeps(trial, best.2, built.2);
+        log(name(trial), best.2, built.2, pays);
+        if pays {
+            paid.push((trial, sites, built));
+        } else {
+            unpaid.push(trial);
+        }
+    }
+    let finished = |state: State, best: Built| -> Result<(Program, Vec<crate::emit::Function>), String> {
+        *forced.borrow_mut() = state.inlined.clone();
+        if std::env::var_os("LLRM_MIR_STAGES").is_some_and(|one| !one.is_empty()) {
+            dumping.set(true);
+            build(&state)?;
+        }
+        Ok((best.0, best.1))
+    };
+    // Fewest bytes first, less work breaking a tie.
+    paid.sort_by(|(_, _, a), (_, _, b)| a.2.bytes.cmp(&b.2.bytes).then(a.2.work.total_cmp(&b.2.work)));
+    let mut paid = paid.into_iter();
+    let mut state = base;
+    let Some((trial, sites, built)) = paid.next() else { return finished(state, best) };
+    state = state.with(trial, &sites);
+    best = built;
+    // A trial that saved nothing alone may save on the code the others made
+    // (QB inspect.c: the loop calls kept, -144 B, only once the hinted and
+    // negative-cost calls are): it is tried once more there.
+    let again: Vec<_> = paid
+        .map(|(trial, sites, _)| (trial, sites))
+        .chain(unpaid.into_iter().map(|trial| (trial, Vec::new())))
+        .collect();
+    for (trial, sites) in again {
+        // The groups to inline are decided again on the code so far
+        // (QB refs.c: four groups against the base, two on the others').
+        let (next, built) = if trial == Trial::Inlined {
+            let Some((sites, built)) = inlined_on(&state, &best)? else { continue };
+            (state.with(trial, &sites), built)
+        } else {
+            let next = state.with(trial, &sites);
+            let built = build(&next)?;
+            (next, built)
+        };
+        let pays = keeps(trial, best.2, built.2);
+        log(&format!("{} with the others", name(trial)), best.2, built.2, pays);
+        if pays {
+            state = next;
+            best = built;
+        }
+    }
+    finished(state, best)
 }
 
-/// The assembly of the lowered functions, one instruction a line.
+// The assembly of the lowered functions, one instruction a line.
 thread_local! {
     static GREEDY_FALLBACKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
