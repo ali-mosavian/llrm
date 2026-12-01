@@ -200,6 +200,11 @@ trait Item: Clone + PartialEq {
     fn copy(&self) -> Option<(Reg, Reg, bool)>;
     fn opaque(&self) -> bool;
     fn valid(&self) -> bool;
+    /// An `indirectbr` (`br` that links nothing): the register it reads. Where
+    /// its targets are known it reads only that; they carry the rest.
+    fn goto_reads(&self) -> Option<Mask> {
+        None
+    }
 }
 
 impl Item for Inst {
@@ -229,6 +234,13 @@ impl Item for Inst {
 
     fn valid(&self) -> bool {
         inst_valid(self)
+    }
+
+    fn goto_reads(&self) -> Option<Mask> {
+        match self {
+            Inst::BranchReg { link: false, rn } => mask_of(&[Reg::Gpr(*rn)]),
+            _ => None,
+        }
     }
 }
 
@@ -301,6 +313,21 @@ struct Arm64Block<I> {
     items: Vec<Option<I>>,
     /// What a return reads.
     exits: Mask,
+    /// The block ends in an `indirectbr` whose targets are known.
+    known_goto: bool,
+}
+
+/// What `item` reads and writes; an `indirectbr` with known targets reads its
+/// register alone (the pin's `BR` names no other use).
+fn item_masks<I: Item>(
+    item: &I,
+    exits: Mask,
+    known_goto: bool,
+) -> Option<(Mask, Mask)> {
+    match item.goto_reads().filter(|_| known_goto) {
+        Some(reads) => Some((reads, 0)),
+        None => item.masks(exits),
+    }
 }
 
 impl<I: Item> mcp::Block for Arm64Block<I> {
@@ -327,7 +354,7 @@ impl<I: Item> mcp::Block for Arm64Block<I> {
         &self,
         at: usize,
     ) -> Option<(Mask, Mask)> {
-        self.items[at].as_ref().map_or(Some((0, 0)), |item| item.masks(self.exits))
+        self.items[at].as_ref().map_or(Some((0, 0)), |item| item_masks(item, self.exits, self.known_goto))
     }
 
     fn opaque(
@@ -468,9 +495,13 @@ fn live_outs<I: Item>(
     blocks: &[Vec<I>],
     successors: &[Option<Vec<usize>>],
     exits: Mask,
+    known_gotos: &[bool],
 ) -> Vec<Mask> {
-    let masks: Vec<Vec<Option<(Mask, Mask)>>> =
-        blocks.iter().map(|items| items.iter().map(|item| item.masks(exits)).collect()).collect();
+    let masks: Vec<Vec<Option<(Mask, Mask)>>> = blocks
+        .iter()
+        .zip(known_gotos)
+        .map(|(items, &known)| items.iter().map(|item| item_masks(item, exits, known)).collect())
+        .collect();
     let mut live_in = vec![0 as Mask; blocks.len()];
     let out_of = |live_in: &[Mask], at: usize| {
         successors[at].as_ref().map_or(ALL, |next| next.iter().fold(0, |all, &one| all | live_in[one]))
@@ -498,8 +529,9 @@ fn walk<I: Item>(
     items: &[I],
     exits: Mask,
     live_out: Mask,
+    known_goto: bool,
 ) -> Option<Vec<Option<I>>> {
-    let mut block = Arm64Block { items: items.iter().cloned().map(Some).collect(), exits };
+    let mut block = Arm64Block { items: items.iter().cloned().map(Some).collect(), exits, known_goto };
     let copies: Vec<Option<Copy>> = (0..items.len()).map(|at| mcp::Block::copy_of(&block, at)).collect();
     if copies.iter().all(Option::is_none) {
         return None;
@@ -523,9 +555,9 @@ pub fn run(function: &mut MFunc) {
         })
         .collect();
     let blocks: Vec<Vec<Op>> = function.blocks.iter().map(|block| block.ops.to_vec()).collect();
-    let live = live_outs(&blocks, &successors, 0);
+    let live = live_outs(&blocks, &successors, 0, &vec![false; blocks.len()]);
     for (block, (ops, live_out)) in function.blocks.iter_mut().zip(blocks.iter().zip(live)) {
-        let Some(rewritten) = walk(ops, 0, live_out) else { continue };
+        let Some(rewritten) = walk(ops, 0, live_out, false) else { continue };
         for (at, item) in rewritten.iter().enumerate() {
             if let Some(op) = item
                 && *op != block.ops[at]
@@ -542,10 +574,11 @@ pub fn run(function: &mut MFunc) {
 }
 
 /// After tail duplication, on the laid-out blocks; `exits` are the registers
-/// the function returns.
+/// the function returns, `gotos` each `indirectbr` block's targets.
 pub fn run_lowered(
     blocks: &mut [Lowered],
     exits: &[Reg],
+    gotos: &llrm_support::hash::HashMap<String, Vec<String>>,
 ) {
     for block in blocks.iter_mut() {
         let keep: Vec<bool> =
@@ -561,6 +594,11 @@ pub fn run_lowered(
     let successors: Vec<Option<Vec<usize>>> = (0..blocks.len())
         .map(|at| {
             let insts = &blocks[at].insts;
+            if let Some(targets) = gotos.get(&blocks[at].label)
+                && matches!(insts.last(), Some(Inst::BranchReg { link: false, .. }))
+            {
+                return targets.iter().map(|label| labels.get(label.as_str()).copied()).collect();
+            }
             let mut out = Vec::new();
             for label in insts.iter().filter_map(crate::layout::label_of) {
                 out.push(*labels.get(label)?);
@@ -584,9 +622,15 @@ pub fn run_lowered(
         })
         .collect();
     let insts: Vec<Vec<Inst>> = blocks.iter().map(|block| block.insts.clone()).collect();
-    let live = live_outs(&insts, &successors, exits);
-    for (block, (items, live_out)) in blocks.iter_mut().zip(insts.iter().zip(live)) {
-        let Some(rewritten) = walk(items, exits, live_out) else { continue };
+    let known: Vec<bool> = blocks
+        .iter()
+        .map(|block| {
+            gotos.contains_key(&block.label) && matches!(block.insts.last(), Some(Inst::BranchReg { link: false, .. }))
+        })
+        .collect();
+    let live = live_outs(&insts, &successors, exits, &known);
+    for ((block, (items, live_out)), &known) in blocks.iter_mut().zip(insts.iter().zip(live)).zip(&known) {
+        let Some(rewritten) = walk(items, exits, live_out, known) else { continue };
         let locs = std::mem::take(&mut block.locs);
         (block.insts, block.locs) =
             rewritten.into_iter().zip(locs).filter_map(|(inst, loc)| Some((inst?, loc))).unzip();
@@ -679,7 +723,7 @@ mod tests {
     fn after(insts: Vec<Inst>) -> Vec<Inst> {
         let locs = vec![None; insts.len()];
         let mut blocks = vec![Lowered { label: "f".into(), insts, locs }];
-        run_lowered(&mut blocks, &[]);
+        run_lowered(&mut blocks, &[], &Default::default());
         blocks.remove(0).insts
     }
 
@@ -701,6 +745,22 @@ mod tests {
         let branch = Inst::BranchReg { link: false, rn: Gpr(9) };
         let copy = vec![mov(20, 25), mov(23, 9), add(9, 9), add(9, 26), mov(25, 20), branch.clone()];
         assert_eq!(after(copy), vec![mov(20, 25), mov(23, 9), add(9, 9), add(9, 26), branch]);
+    }
+
+    /// A computed goto copied into a handler: `add x9, x22, #1 ... mov x22, x9;
+    /// br`. The `br` was taken to read every register, so x9 never died at the
+    /// copy and it stayed (QB arm64 `exec_loop` -O1: 83 copies, no
+    /// pre-indexed `ldrb`, single +18.5% instructions). Its targets carry
+    /// what is live, as the pin's `BR` reads only its register.
+    #[test]
+    fn a_computed_gotos_copy_back_folds_into_the_producer() {
+        let branch = Inst::BranchReg { link: false, rn: Gpr(10) };
+        let insts = vec![add(9, 22), add(10, 9), mov(22, 9), branch.clone()];
+        let mut blocks = vec![Lowered { label: "f".into(), locs: vec![None; insts.len()], insts }];
+        let gotos: llrm_support::hash::HashMap<String, Vec<String>> = [("f".to_string(), Vec::new())].into_iter().collect();
+        run_lowered(&mut blocks, &[Reg::Gpr(Gpr(0))], &gotos);
+        let got = blocks.remove(0).insts;
+        assert_eq!(got, vec![add(22, 22), add(10, 22), branch]);
     }
 
     #[test]
