@@ -222,6 +222,20 @@ pub fn sse_registers_only(bytes: &[u8]) -> bool {
     !bytes.is_empty()
 }
 
+/// Whether the inline code at a site names no frame cell: an asm block of C for
+/// a flat-address target (not segmented; `basic` is a BASIC target, whose
+/// blocks name frame places) with none patched in (`places`).
+/// `X86FrameLowering::hasFPImpl` has no inline-asm term: only a clobbered stack
+/// pointer, `FunctionLoweringInfo`'s `setHasOpaqueSPAdjustment`, which
+/// `moves_stack` reads from the block's clobbers.
+pub fn inline_frame_free(
+    bits: u32,
+    basic: bool,
+    places: Option<&Vec<(usize, i64, i64)>>,
+) -> bool {
+    !llrm_target::object::CodeModel::of(bits).segmented() && !basic && places.is_none_or(Vec::is_empty)
+}
+
 /// Whether inline code `bytes` are register operations only, x87 or SSE: it
 /// reads and writes no memory, so it cannot name the stack or the frame.
 pub fn register_operations_only(bytes: &[u8]) -> bool {
@@ -492,7 +506,7 @@ pub fn pinned_by(
 
 #[cfg(test)]
 mod tests {
-    use super::{sse_registers_only, x87_registers_only, x87_through_registers_only};
+    use super::{inline_frame_free, sse_registers_only, x87_registers_only, x87_through_registers_only};
 
     /// QB's `fsin`, `fatan` and `fexp2` are bytes the assembler has no
     /// mnemonic for. Any inline code kept the frame register, and a function
@@ -528,6 +542,17 @@ mod tests {
         assert!(!x87_through_registers_only(&[0x8b, 0x18]), "not x87");
         assert!(!x87_through_registers_only(&[0xdb]), "half an instruction");
         assert!(!x87_through_registers_only(&[0xdb, 0x59]), "a displacement short");
+    }
+
+    /// An asm block names no frame cell on a flat target: not on a segmented
+    /// one, not in BASIC, not with frame places patched in.
+    #[test]
+    fn test_inline_code_is_frame_free_only_on_a_flat_c_target_without_places() {
+        assert!(inline_frame_free(32, false, None));
+        assert!(inline_frame_free(64, false, Some(&vec![])));
+        assert!(!inline_frame_free(16, false, None), "segmented");
+        assert!(!inline_frame_free(64, true, None), "BASIC");
+        assert!(!inline_frame_free(64, false, Some(&vec![(0, 4, 8)])), "a frame place");
     }
 
     /// QB's `pfpu_rint32` is `__asm__("cvtss2si %1, %0")`: bytes of an SSE
