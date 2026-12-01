@@ -1301,8 +1301,14 @@ mod tests {
     /// stopped needing the address.
     #[test]
     fn test_nothing_is_hoisted_from_below_a_switch_of_25_successors() {
-        assert!(hoisted_below_a_switch(24, &RegisterClasses::m16(), false), "below 25 successors the handler's sum is hoisted");
-        assert!(!hoisted_below_a_switch(25, &RegisterClasses::m16(), false), "below a 25-way switch nothing is hoisted");
+        assert!(
+            hoisted_below_a_switch(24, &RegisterClasses::m16(), false),
+            "below 25 successors the handler's sum is hoisted"
+        );
+        assert!(
+            !hoisted_below_a_switch(25, &RegisterClasses::m16(), false),
+            "below a 25-way switch nothing is hoisted"
+        );
     }
 
     /// `Target::licm_large_switch` by level: QB exec_loop's 222-way dispatch
@@ -1344,7 +1350,9 @@ mod tests {
                 }
                 blocks.push(block(at, vec![1], insns).into());
             }
-            blocks.push(block(exit, vec![], vec![insn(99, Operation::Return, "ret", vec![], vec![], vec![], vec![])]).into());
+            blocks.push(
+                block(exit, vec![], vec![insn(99, Operation::Return, "ret", vec![], vec![], vec![], vec![])]).into(),
+            );
             let mut body = LirBody::new("dispatch", 0, blocks, IndexMap::default(), IndexMap::default());
             body.inputs = [1, 2].into_iter().collect();
             body.registers = Some(llrm_lir::registers::Regs(&llrm_x86_m16::REGISTER_INFO));

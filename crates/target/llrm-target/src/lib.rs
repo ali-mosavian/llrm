@@ -29,7 +29,8 @@ use llrm_mir::target::{AddressForm, OperationCosts};
 use machine::Machine;
 
 /// `MachineLICM`'s large switch: "Don't hoist things out of a large switch
-/// statement" ([MachineLICM.cpp#L860](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineLICM.cpp#L860)).
+/// statement"
+/// ([MachineLICM.cpp#L860](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineLICM.cpp#L860)).
 pub const LICM_LARGE_SWITCH: usize = 25;
 
 /// The encoded sizes a target states of a register copy and a constant load.
@@ -781,7 +782,8 @@ pub trait Target {
     /// The successor count from which `MachineLICM`'s `HoistOutOfLoop` walks
     /// no further below a switch, by whether the build is for size; `None`
     /// walks every block. The pin stops at [`LICM_LARGE_SWITCH`] at every
-    /// level ([MachineLICM.cpp#L860](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineLICM.cpp#L860)).
+    /// level
+    /// ([MachineLICM.cpp#L860](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineLICM.cpp#L860)).
     /// QB m64 -Os exec.c: -284 B with `-fPIE` (the product build), +850 B
     /// without it, where the extern `mem_base` is reached through the GOT and
     /// the stop leaves that GOT load in 113 handlers instead of hoisting it
