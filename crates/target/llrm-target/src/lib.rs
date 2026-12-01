@@ -697,12 +697,11 @@ pub trait Target {
         false
     }
 
-    /// DEVIATE C16 (owner x87, exit 2026-12-22): the coalescer takes a split
-    /// edge before the other blocks, as the pin does only under
-    /// `-join-splitedges`. False: the pin's order. m16 is smaller without it
-    /// at every level (known_loads_walks -54 B -Os, -41 B -O1..-O3;
-    /// sfm16_dbg -11 B, same clocks), 2026-12-01.
-    fn joins_split_edges_first(&self) -> bool {
+    /// DEVIATE C16 (owner x87, exit 2026-12-22): at size the coalescer takes
+    /// a split edge before the other blocks, as the pin does only under
+    /// `-join-splitedges`. False: the pin's order at size. m16 -Os is 54 B
+    /// smaller with it (known_loads_walks, 2026-12-01).
+    fn joins_split_edges_first_at_size(&self) -> bool {
         true
     }
 
