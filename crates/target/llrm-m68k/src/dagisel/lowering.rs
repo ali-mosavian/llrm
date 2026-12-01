@@ -1138,7 +1138,7 @@ fn tst_beats_btst(cpu: Cpu) -> bool {
     })
 }
 
-/// DEVIATE M68K-BTST-SIGN (owner m68k-lsr-addressing, exit 2026-12-31): the
+/// DEVIATE M68K-BTST-SIGN (owner m68k, exit 2026-12-31): the
 /// pin has no counterpart (its `LowerAndToBTST` leaves a constant mask that
 /// fits a `TEST` alone). A mask that is the sign bit of the low byte or word,
 /// `(x & 0x80) != 0` or `(x & 0x8000) != 0` of an `i32`, is the sign of that
@@ -1233,7 +1233,7 @@ fn lower_and_to_btst(
     if mask == 1 && dag.opcode(op0) == ISD::Srl {
         return Some(bit_test(dag, dag.operand(op0, 0), dag.operand(op0, 1), cc));
     }
-    // DEVIATE M68K-BTST (owner m68k-lsr-addressing, exit 2026-12-31): the pin
+    // DEVIATE M68K-BTST (owner m68k, exit 2026-12-31): the pin
     // takes a constant mask to BTST only when the immediate does not fit a
     // `TEST` (`!isUInt<32>`, M68kISelLowering.cpp#L1731), never at i32. A
     // single bit below the sign bit is `btst #k,Dn` (4 B, no copy, flags Z
