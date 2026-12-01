@@ -1846,10 +1846,14 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE WRITEONLY-LATE (beyond the pin; owner 6502, exit 2026-11-24, row
-    /// 6502-INLINE-RATE): whether the stores of a global no body loads any more
-    /// are removed after the late unroll as well. The pin's GlobalOpt runs
-    /// before it, so an array the unrolled loops fold every read of keeps its
+    /// Measured 2026-12-01 against the pin's value by a switch (81 programs,
+    /// 6502 product link, llc bdecfe9cc0): loop_fusion -506 B and -1,548 clk at
+    /// -O2/-O3, -505 B at -Os, the only program it changes. Exit: the pin's
+    /// value is no larger on loop_fusion at -Os. DEVIATE WRITEONLY-LATE
+    /// (beyond the pin; owner 6502, exit 2026-12-31, row 6502-INLINE-RATE):
+    /// whether the stores of a global no body loads any more are removed
+    /// after the late unroll as well. The pin's GlobalOpt runs before it,
+    /// so an array the unrolled loops fold every read of keeps its
     /// stores (loop_fusion -O2 inlined and unrolled: 1,237 B against 133 B).
     fn write_only_after_late_unroll(&self) -> bool {
         false
@@ -2107,13 +2111,16 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE UNROLL-PRICED-OS (owner 6502, exit 2026-11-24): whether a full
-    /// unroll that `-Os` admits by the pin's size estimate (`LoopSize + 1`,
-    /// counted in IR instructions) is priced on the backend's bytes as at
-    /// -O2, so one that adds a byte stays a loop. The estimate counts the
-    /// loop's counter and exit test as code the copies lose; a target whose
-    /// loop control is cheaper than the copies it replaces writes the
-    /// unrolled code larger.
+    /// Measured 2026-12-01 against the pin's value by a switch (81 programs,
+    /// 6502 product link, llc bdecfe9cc0): huffman_decode -37 B at -Os, the
+    /// only program it changes. Exit: the pin's value is no larger on
+    /// huffman_decode at -Os. DEVIATE UNROLL-PRICED-OS (owner 6502, exit
+    /// 2026-12-31): whether a full unroll that `-Os` admits by the pin's
+    /// size estimate (`LoopSize + 1`, counted in IR instructions) is priced
+    /// on the backend's bytes as at -O2, so one that adds a byte stays a
+    /// loop. The estimate counts the loop's counter and exit test as code
+    /// the copies lose; a target whose loop control is cheaper than the
+    /// copies it replaces writes the unrolled code larger.
     fn unroll_priced_at_size(&self) -> bool {
         false
     }
@@ -2132,12 +2139,16 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE UNROLL-TRIAL-NEST-OS (owner 6502, exit 2026-11-24): the same
-    /// at -Os: an innermost loop the pin refuses by `LoopSize + 1` is tried
-    /// at the cost the analysis finds once the trips' constants fold, scaled by
-    /// the boost the pin gives at -O2 (its -Os boost is 100), and kept only if
-    /// the module is smaller (`trial_pays`). A nest the pin unrolls whole at
-    /// -O2 folds to 62 B (int64_division); at -Os it stayed 3,336 B.
+    /// Measured 2026-12-01 against the pin's value by a switch (81 programs,
+    /// 6502 product link, llc bdecfe9cc0): int64_division -3,099 B at -Os, the
+    /// only program it changes. Exit: the pin's value is no larger on
+    /// int64_division at -Os. DEVIATE UNROLL-TRIAL-NEST-OS (owner 6502,
+    /// exit 2026-12-31): the same at -Os: an innermost loop the pin refuses
+    /// by `LoopSize + 1` is tried at the cost the analysis finds once the
+    /// trips' constants fold, scaled by the boost the pin gives at -O2 (its
+    /// -Os boost is 100), and kept only if the module is smaller
+    /// (`trial_pays`). A nest the pin unrolls whole at -O2 folds to 62 B
+    /// (int64_division); at -Os it stayed 3,336 B.
     fn unroll_trial_analyzed_at_size(&self) -> bool {
         false
     }
@@ -3559,10 +3570,15 @@ pub trait Tti {
 
     /// Whether InstCombine leaves `icmp (udiv X, C), K` alone while the
     /// quotient has another use. The pin folds it into a range test of `X`
-    /// on every target (`foldICmpDivConstant`). DEVIATE ICMPDIV-1 (owner
-    /// llrm-target-6502, exit 2026-11-24): where a divide is a library call,
-    /// the fold keeps the dividend live across it beside the quotient the
-    /// loop carries (digits Os: two callee-saved cells, 12 B of push and pop).
+    /// on every target (`foldICmpDivConstant`). DEVIATE ICMPDIV-1 (owner 6502,
+    /// exit 2026-12-31): where a divide is a library call, the fold keeps the
+    /// dividend live across it beside the quotient the loop carries. Measured
+    /// 2026-12-01 against the pin's value by a switch (81 programs, 6502
+    /// product link, llc 0d2de4a353): only idioms differs; the pin is 7 B
+    /// smaller at -O1/-Os (bytes decide, so the pin wins there) and slower by
+    /// 24, 2,533 and 102,733 clk at -O1, -O2, -Os: at -O2 the deviation wins
+    /// on clocks + 3 B by about 2,500. Exit: the fold is level-gated to the
+    /// pin's at -O1/-Os, or the pin ties idioms at -O1.
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp#L2857)
     fn keeps_icmp_of_shared_division(&self) -> bool {
         false
@@ -3910,10 +3926,16 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE GEP-BYTE-INDEX (owner llrm-target-6502, exit 2026-11-24): the
-    /// largest object offset a byte index reaches in one address instruction
-    /// (the 6502's `abs,x`: 255). An `inbounds` GEP into a global no larger
-    /// than this has a byte offset (`gepbyteindex`). None: the pass is off.
+    /// DEVIATE GEP-BYTE-INDEX (owner 6502, exit 2026-12-31): measured
+    /// 2026-12-01 against the pin's value by a switch (81 programs, 6502
+    /// product link, llc 0d2de4a353): no change on the corpus at any level; the
+    /// test `gep_byte_index.rs` fails without it (the sat_builtins `la[i]`
+    /// stays a 16-bit shift and add in a pointer pair, no `g,x`). Exit: the
+    /// pin's value passes that test, or the corpus holds a program they
+    /// differ on. The largest object offset a byte index reaches in one
+    /// address instruction (the 6502's `abs,x`: 255). An `inbounds` GEP
+    /// into a global no larger than this has a byte offset
+    /// (`gepbyteindex`). None: the pass is off.
     fn address_index_max(&self) -> Option<u64> {
         None
     }

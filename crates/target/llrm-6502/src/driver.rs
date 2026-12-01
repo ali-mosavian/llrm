@@ -1133,7 +1133,11 @@ fn trial_unrolled(
             None => kept_text(built.take().expect("the program"), kept),
         };
     }
-    // DEVIATE INLINE-UNROLL-TRIAL (owner 6502, exit 2026-11-24, row
+    // Measured 2026-12-01 against the pin's value by a switch (81 programs,
+    // 6502 product link, llc bdecfe9cc0): loop_fusion -648 B and -73,501 clk at
+    // -O2/-O3, -723 B at -Os, the only program it changes. Exit: the pin's
+    // value is no larger on loop_fusion at -Os and no worse at clocks + 3 B at
+    // -O2. DEVIATE INLINE-UNROLL-TRIAL (owner 6502, exit 2026-12-31, row
     // 6502-INLINE-RATE): the pin's inlines all made and the loops they bring
     // unrolled. Neither trial above prices that pair: the inline trial prices
     // the chain rolled, the unroll trial the callees as calls (loop_fusion -O2:
@@ -1350,13 +1354,17 @@ pub fn machine() -> Rc<dyn llrm_mir::target::Machine> {
     Rc::new(Mos6502Machine)
 }
 
-/// DEVIATE 6502-MEM-LIMITS (owner 6502, exit 2026-11-24): bytes first at every
-/// level (6502-UNROLL-RATE). The pin's `MaxStoresPerMemcpy` and
-/// `MaxStoresPerMemmove` are 8 at speed and 4 tuned for size
-/// (X86ISelLowering.cpp); a constant copy of more than four pieces is a call
-/// at -Os (memmove_overlap's 27 bytes: about 14 word pairs inline against a
-/// 6-byte call) and stays inline at -O1..-O3. This target takes the size
-/// limits at every level.
+/// Measured 2026-12-01 against the pin's value by a switch (81 programs, 6502
+/// product link, llc 0d2de4a353): memmove_overlap -67 B at -O1 to -O3 (+166 to
+/// +226 clk; clocks + 3 B -35 at -O1, -27 at -O2, +25 at -O3), the only program
+/// it changes; -Os is the pin's. Exit: the pin's value no larger on
+/// memmove_overlap at -O1. DEVIATE 6502-MEM-LIMITS (owner 6502, exit
+/// 2026-12-31): bytes first at every level (6502-UNROLL-RATE). The pin's
+/// `MaxStoresPerMemcpy` and `MaxStoresPerMemmove` are 8 at speed and 4 tuned
+/// for size (X86ISelLowering.cpp); a constant copy of more than four pieces is
+/// a call at -Os (memmove_overlap's 27 bytes: about 14 word pairs inline
+/// against a 6-byte call) and stays inline at -O1..-O3. This target takes the
+/// size limits at every level.
 pub(crate) fn bytes_first_tuning() -> llrm_mir::target::Tuning {
     let pin = llrm_mir::target::Tuning::PIN;
     llrm_mir::target::Tuning {
