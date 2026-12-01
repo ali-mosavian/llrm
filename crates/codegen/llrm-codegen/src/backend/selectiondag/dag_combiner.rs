@@ -82,6 +82,13 @@ pub struct HalfMul {
 
 /// `TLI.hasTargetDAGCombine` and `TLI.PerformDAGCombine`.
 pub trait CombineHooks {
+    /// Whether a vector shift by a vector of different amounts lowers. The pin
+    /// assumes every target does (`visitMUL` makes one of a multiply by
+    /// powers of two); one that refuses it keeps the multiply.
+    fn lowers_vector_shift_by_vector(&self) -> bool {
+        true
+    }
+
     /// `isVectorClearMaskLegal`: whether `and x, mask` of all-zero and
     /// all-ones lanes may become a shuffle of `x` with zero, of type `vt`
     /// (`type_legal`: the target's `isTypeLegal(vt)`). The pin's default
@@ -5320,7 +5327,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         // A vector of powers of two, one per lane, is a shift lane by lane
         // (`BuildLogBase2` of a constant vector), until vector operations are
         // legal.
-        if c1.is_none() && vt.is_vector() && self.level <= CombineLevel::AfterLegalizeVectorOps {
+        if c1.is_none() && vt.is_vector() && self.level <= CombineLevel::AfterLegalizeVectorOps && self.hooks.lowers_vector_shift_by_vector() {
             let logs = self.constant_lanes(n1, width).and_then(|lanes| {
                 lanes.iter().map(|lane| lane.filter(|c| c.is_power_of_two()).map(u128::trailing_zeros)).collect::<Option<Vec<_>>>()
             });
