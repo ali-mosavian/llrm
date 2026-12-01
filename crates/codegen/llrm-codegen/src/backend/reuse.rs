@@ -6,9 +6,10 @@
 //!
 //! - its printed IR, header and body (`llrm_mir::print::functions`): the
 //!   attributes, `optsize`/`minsize` and `target-features` among them;
-//! - the module around it (`llrm_mir::print::surroundings` and every defined
-//!   function's header): the data layout, types, variables, declarations, the
-//!   callees' signatures and linkage, metadata;
+//! - the headers of the defined functions it names ([`text`]): a call reads its
+//!   callee's signature, attributes and linkage;
+//! - the module around it (`llrm_mir::print::surroundings`): the data layout,
+//!   types, variables, declarations, metadata;
 //! - the target's settings for the build ([`Key::settings`]): the level and
 //!   each trial switch the backend reads;
 //! - each fact of another function its lowering read (a callee's written
@@ -86,19 +87,37 @@ impl<T: Clone, R: Clone> Memo<T, R> {
     }
 }
 
-/// The module's surroundings for [`Key`]: everything but the bodies of the
-/// functions it defines, their headers included.
-pub fn surroundings(
-    module: &llrm_mir::module::Module,
+/// The key text of the function `name` among the printed `texts` of a
+/// module's defined functions: its own text and the headers of the defined
+/// functions it names (a call reads its callee's signature, attributes and
+/// linkage; another function's header changing leaves it as it was).
+pub fn text(
+    name: &str,
     texts: &HashMap<String, String>,
-) -> Rc<str> {
-    let mut out = llrm_mir::print::surroundings(module);
-    let mut names: Vec<&String> = texts.keys().collect();
-    names.sort();
-    for name in names {
-        let text = &texts[name];
-        out.push_str(text.split_once('{').map_or(text.as_str(), |(header, _)| header));
+) -> Option<String> {
+    let own = texts.get(name)?;
+    let mut named: Vec<&str> = referenced(own).filter(|one| *one != name && texts.contains_key(*one)).collect();
+    named.sort_unstable();
+    named.dedup();
+    let mut out = own.clone();
+    for callee in named {
+        let callee_text = &texts[callee];
         out.push('\n');
+        out.push_str(callee_text.split_once('{').map_or(callee_text.as_str(), |(header, _)| header));
     }
-    out.into()
+    Some(out)
+}
+
+/// The global names `text` refers to: `@name` and `@"name"`.
+fn referenced(text: &str) -> impl Iterator<Item = &str> {
+    text.match_indices('@').filter_map(move |(at, _)| {
+        let rest = &text[at + 1..];
+        if let Some(quoted) = rest.strip_prefix('"') {
+            return quoted.split_once('"').map(|(name, _)| name);
+        }
+        let end = rest
+            .find(|one: char| !(one.is_ascii_alphanumeric() || matches!(one, '_' | '.' | '$' | '-')))
+            .unwrap_or(rest.len());
+        (end > 0).then(|| &rest[..end])
+    })
 }

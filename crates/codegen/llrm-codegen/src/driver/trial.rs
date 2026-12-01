@@ -670,6 +670,9 @@ fn compiled_module_at_size(
         if cut.is_empty() {
             continue;
         }
+        // DEVIATE MEMO-MIGRATE arm64 2026-12-05 removed by PR 1b: the cut is
+        // priced in a module whose other functions are declarations, so a
+        // callee's facts are not read; `crate::backend::reuse` replaces it.
         // Pricing the cut twice costs `2 * cut` instructions of backend work,
         // the variant whole `all`: the cut is the cheaper only while it
         // is under half.
