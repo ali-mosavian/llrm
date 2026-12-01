@@ -6740,6 +6740,15 @@ fn a_swap_through_a_dead_temporary_is_one_xchg_for_size() {
     assert_eq!(names_of(&made), ["xchg", "ret"]);
 }
 
+/// DEVIATE XCHG-SWAP-OS is an m16 fact: m32 and m64 have no `xchg` rule
+/// (it saved 0 B on their QB Os, where m16's os_bytes gate saves 12 B).
+#[test]
+fn only_m16_has_the_xchg_swap_rule() {
+    assert!(crate::backend::targets::x86_m16::RULES.swapped_registers.is_some());
+    assert!(crate::backend::targets::x86_m32::RULES.swapped_registers.is_none());
+    assert!(crate::backend::targets::x86_m64::RULES.swapped_registers.is_none());
+}
+
 /// An `xchg` of registers is slower than three moves: not where the code is
 /// for speed.
 #[test]
