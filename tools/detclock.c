@@ -9,8 +9,9 @@
 #include <time.h>
 
 enum { STEP_NS = 1000000 };
-/* The name `execcount.detclock_linked` looks for: another wrap of clock_gettime is not this clock. */
-const int llrm_detclock_step_ns = STEP_NS;
+/* The bytes `execcount` looks for in an image: another wrap of clock_gettime is not this clock, and a stripped
+   image keeps them. */
+__attribute__((used)) const char llrm_clock_marker_detclock[] = "llrm-clock-marker:detclock";
 static const int64_t EPOCH = 1767225600; /* 2026-01-01T00:00:00Z */
 static uint64_t now_ns, alarm_at, alarm_every; /* alarm_at 0: no timer armed */
 
