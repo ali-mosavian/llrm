@@ -185,3 +185,50 @@ def test_translate_is_a_role_and_owns_every_deviation_that_is_pin_code_not_yet_t
     found = deviate.declarations()
     mine = {ident: (found[ident].owner, found[ident].exit) for ident in ("VSEL1", "VSEL2", "FS1", "SXS1", "SD213", "SC1")}
     assert all(owner == "translate" and exit for owner, exit in mine.values()), mine
+
+
+def test_prose_after_an_id_names_no_owner():
+    """`owners the three x86 sessions` read owner "the", and `Exit and owner: https://...` read owner "https": a word of prose became an owner."""
+    (carry,) = deviate.read("/// DEVIATE CARRY-SI (x86 m16, m32, m64: owners the three x86 sessions, exit 2026-11-21): x\n", "x.rs")
+    (gvn,) = deviate.read("/// DEVIATE GV-1 (temporary): x. Exit and owner: https://github.com/a/b\n", "x.rs")
+    assert (carry.owner, gvn.owner) == ("", "")
+    assert carry.raw.startswith("DEVIATE CARRY-SI (x86 m16") and gvn.raw.startswith("DEVIATE GV-1 (temporary)")
+
+
+def test_a_numeric_id_is_a_problem_and_a_numbered_prose_mention_is_no_record():
+    """`DEVIATE 11`, `DEVIATE 12` are file-local numbers (gvn/table.rs, driver tests.rs): ids that collide across files and that prose reuses."""
+    (numbered,) = deviate.read("// DEVIATE 5 (owner m32, exit 2026-12-20): x\n", "x.rs")
+    assert "a numeric id is not unique across the tree: name it" in problems(numbered)
+    assert deviate.read("// DEVIATE 11 converted it in every order\n", "x.rs") == []
+
+
+def test_a_mention_of_an_id_is_not_a_marker():
+    """`(DEVIATE SD220)`, `see DEVIATE SD13,` and `DEVIATE TA-11 on (...)` mention a deviation declared elsewhere; each was listed as one with no owner."""
+    text = "// sunk (DEVIATE SD220) here, see DEVIATE SD13, and DEVIATE TA-11 on (`x`).\n"
+    assert deviate.read(text, "x.rs") == []
+
+
+def test_the_list_prints_an_unparsed_marker_with_its_text():
+    (found,) = deviate.read("// DEVIATE AA2: a constant pool entry has no offset\n", "x.rs")
+    assert "\tunparsed: DEVIATE AA2: a constant pool entry has no offset\t" in deviate.list_line(found, set())
+
+
+def test_a_session_name_maps_to_its_role_through_the_registry(tmp_path, monkeypatch):
+    path = tmp_path / "owners.txt"
+    path.write_text("m68k\nx86-m32\n# sessions\nx86-m32-b = x86-m32\n")
+    monkeypatch.setattr(deviate, "OWNERS", path)
+    assert deviate.owners() == {"m68k", "x86-m32"} and deviate.aliases() == {"x86-m32-b": "x86-m32"}
+    (tmp_path / "a.rs").write_text("// DEVIATE ZEXT-AND x86-m32-b 2026-12-20 x\n")
+    monkeypatch.setattr(deviate, "ROOT", tmp_path)
+    assert deviate.declarations(["a.rs"])["ZEXT-AND"].owner == "x86-m32"
+
+
+def test_a_baselined_id_with_an_unknown_owner_warns_with_its_file_and_line():
+    found = {"OLD-9": deviate.Deviation("OLD-9", "crates/a.rs:9", "w15", "2026-12-20")}
+    assert deviate.warnings(found, TODAY, OWNERS, {"OLD-9"}) == ["OLD-9 | crates/a.rs:9 | owner w15 is not a target or role in tools/deviate_owners.txt"]
+
+
+def test_a_list_of_ids_shares_its_declaration_and_a_leading_number_is_part_of_the_id():
+    """`DEVIATE 6502-COMMUTE:` was read as id 6502, and `DEVIATE LG1, LG2:` or `SD215; owner w12` as a bare mention."""
+    text = "// DEVIATE 6502-COMMUTE: a\n// DEVIATE LG1, LG2 (owner wasm, exit 2026-12-04): b\n// x (DEVIATE SD215; owner w12, exit 2026-12-10): c\n"
+    assert [(d.id, d.owner, d.exit) for d in deviate.read(text, "x.rs")] == [("6502-COMMUTE", "", ""), ("LG1", "wasm", "2026-12-04"), ("LG2", "wasm", "2026-12-04"), ("SD215", "w12", "2026-12-10")]

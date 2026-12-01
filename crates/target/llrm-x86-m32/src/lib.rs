@@ -135,7 +135,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // pin's rule is +780 B on tests/run/c and bench (113 of 233 modules
         // change, none smaller), +361 B on 84 QuickrBasic modules.
         pops_arguments_at_size: true,
-        // DEVIATE CFO-BYTES (owner x87-cordic-2, exit 2026-12-31): the frame's
+        // DEVIATE CFO-BYTES (owner x87, exit 2026-12-31): the frame's
         // phase is chosen for its calls, and push or reserve is decided in
         // encoded bytes (rows M32-CFO-BYTES-OS/-O2).
         call_frames_in_bytes: true,

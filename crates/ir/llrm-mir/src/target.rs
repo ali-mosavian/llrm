@@ -175,7 +175,7 @@ pub struct Tuning {
     /// +542 B, no executed-instruction gain; row IPRA-DSO-LOCAL). The
     /// environment variable `LLRM_IPRA_BINDS_LOCAL` turns it on for a run.
     pub ipra_binds_local: bool,
-    /// DEVIATE IPRA-OS-TRIAL (beyond the pin; owner x87-cordic-2, exit
+    /// DEVIATE IPRA-OS-TRIAL (beyond the pin; owner x87, exit
     /// 2026-12-05): at -Os a module where a function calls a locally binding
     /// one is assembled again with `ipra_binds_local` and the smaller object
     /// kept. QB core m64 Os -426 B, tests/c Os -190 B, none worse. false: the
@@ -250,7 +250,7 @@ pub struct Tuning {
     /// x_sf_mul 82587 -> 88263 (88107). Recovery: weigh callee size against
     /// the site's frequency and loop depth.
     pub inline_o1_unit_bytes_milli: i64,
-    /// DEVIATE INL-O2 RATE (owner x86-m32, exit 2026-11-22): what a byte of
+    /// DEVIATE INL-O2 (rate; owner x86-m32, exit 2026-11-22): what a byte of
     /// growth is worth, in thousandths of a clock, to a speed caller's inline
     /// (`Tti::speed_inline_milliclocks_per_byte`; the pin has no such rule).
     /// m32 keeps it for trials only (`speed_inline_rate_cuts_under_bar`).
@@ -323,9 +323,9 @@ pub struct Tuning {
     /// The largest constant fill (bytes) of less than dword alignment
     /// `rep_stos_at_size` takes; a larger one is the pin's `memset` call
     /// (`emitConstantSizeRepstos`: `Size > MaxInlineSizeThreshold`, 128). Like
-    /// `rep_movs_at_size_max`; DEVIATE REP-STOS-OS bounds itself to the pin's
-    /// limit (owner x86-m32, exit 2026-12-21, measured 2026-11-30 QB m32 -Os:
-    /// ours is -167 B vs the pin in 12 modules, -O2 none).
+    /// `rep_movs_at_size_max`. DEVIATE REP-STOS-OS (owner x86-m32, exit
+    /// 2026-12-21, measured 2026-11-30 QB m32 -Os: ours is -167 B vs the pin in
+    /// 12 modules, -O2 none): bounds itself to the pin's limit.
     pub rep_stos_at_size_max: u64,
     /// DEVIATE TRIAL-CAP anyisa 2026-12-20 bytes saved per G of compile
     /// re-measured; where it is poor the trial set shrinks, the cap does not
@@ -442,8 +442,12 @@ pub struct Tuning {
     /// loop's `b`) is then 450 units in LLVM 20, which keeps it, and 302 in the
     /// pin, which unrolls it at the raised -O3 threshold into four
     /// multiply-high sequences per trip: 130,449 executed instructions against
-    /// clang's 116,608. DEVIATE DIVVAR-SIZE (owner x87-cordic-2, exit
-    /// 2026-11-30, with DIVCONST-SIZE); none: the pin's.
+    /// clang's 116,608. DEVIATE DIVVAR-SIZE (owner x87, exit 2027-01-31, or
+    /// when the pin's cost is within 0.2% instructions on div_constants_long
+    /// m64 -O2). Measured 2026-12-01, pin's cost vs this: m64 -O2
+    /// div_constants_long +0.70% instructions and +2,769 B, short +0.18%,
+    /// ulong -0.14%; -O3 u64_divide_wide_divisor -0.10% and +924 B; QB pscr
+    /// +48 B at -O2/-O3. None: the pin's.
     pub div_by_variable_size_cost: Option<u32>,
     /// gcc's `-fsplit-paths` (on at `-O3`): the join block of a loop's latch
     /// diamond is copied into its arm (`splitpaths.rs`). DEVIATE SP-O3
@@ -605,7 +609,7 @@ pub struct Tuning {
     /// so the deviation stays.
     /// false: the pin's.
     pub cold_site_ignores_sinks: bool,
-    /// DEVIATE LASTCALL-COLD (owner x87-cordic-2, exit 2026-12-05): a local
+    /// DEVIATE LASTCALL-COLD (owner x87, exit 2026-12-05): a local
     /// function with one call keeps the `LastCallToStatic` bonus where the
     /// call site is cold. GCC's `-finline-functions-called-once` inlines it
     /// whatever the site's frequency (inlining it removes the body and the
@@ -809,7 +813,7 @@ pub struct Tuning {
     /// B, -O2 +81, -Os -15; goes when the pin's is no worse): see
     /// `Tti::lsr_phi_operand_uses`.
     pub lsr_phi_operand_uses: bool,
-    /// DEVIATE LU14 on a flat target (owner x86-m16, exit 2026-12-21; m32
+    /// DEVIATE LU14 (on a flat target; owner x86-m16, exit 2026-12-21; m32
     /// dropped it 2026-11-30: with the pin's order QB m32 is -103 B at -O2
     /// and -53 B at -Os, clocks equal on 14 programs): LSR's
     /// search also takes the uses in the opposite order and keeps that
@@ -827,8 +831,9 @@ pub struct Tuning {
     pub splits_invariant_fmuladd: bool,
     /// UP1 for the floats of an x87 target: the register file a promoted
     /// float array's elements must fit is the x87 stack (`x87_stack_slots`,
-    /// 8), which holds nothing across the nest's inner loops. false: floats
-    /// are free (DEVIATE UP1-X87, owner x87).
+    /// 8), which holds nothing across the nest's inner loops. Ints keep the
+    /// rule above. false: floats are free (DEVIATE UP1-X87, owner x87, exit
+    /// 2027-01-31: see the unroll price).
     pub unroll_promotion_fits_x87_stack: bool,
     /// A size build rotates a loop only when the header's exit test folds in
     /// the preheader (RS1): an unfolded copy is a compare and a branch, more

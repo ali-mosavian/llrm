@@ -166,7 +166,7 @@ pub fn expand_when_unshared(
 /// choice (`trial::chooses_at_size`) on the module's bytes, the routines linked
 /// counted, and its clocks breaking a tie.
 ///
-/// DEVIATE 6502-MUL-IMAGE (owner x87-cordic-2, exit 2026-12-31): the pin
+/// DEVIATE 6502-MUL-IMAGE (owner x87, exit 2026-12-31): the pin
 /// decides each multiply alone; here the module decides, as a call stays linked
 /// for any multiply left.
 fn expansion_chosen_at_size(

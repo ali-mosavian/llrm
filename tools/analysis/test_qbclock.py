@@ -4,6 +4,7 @@ and a module llrm-cc refused was compiled by gcc, so 'ours' read as gcc's code. 
 import os
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -313,3 +314,95 @@ def test_an_ab_line_states_its_noise_and_conditions():
 
     assert qbclock.ab_line(1000, 1001, 1002).startswith("1000 1001 1.00100 noise 0.00200 tie (one cwd,")
     assert " tie" not in qbclock.ab_line(1000, 1010, 1002)
+
+
+# QB's music in small: realtime, a tick thread plays it beside the program; on the simulated clock
+# (`qbrt_realtime(false)`, qbsimclock.c) the program's own polls do, one tick a beat.
+SONG_LIKE = r"""
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <time.h>
+static bool realtime = true;
+static volatile int stop;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static long notes;
+void qbrt_realtime(bool yes) { realtime = yes; }
+static void *ticking(void *a) {
+    while (!stop) {
+        pthread_mutex_lock(&lock);
+        notes++;
+        pthread_mutex_unlock(&lock);
+        struct timespec wait = {0, 1000000};
+        nanosleep(&wait, 0);
+    }
+    return a;
+}
+int main(void) {
+    pthread_t t;
+    if (realtime) pthread_create(&t, 0, ticking, 0);
+    long work = 0;
+    for (int beat = 0; beat < 40; beat++) {
+        for (int i = 0; i < 20000; i++) work += i ^ beat;
+        if (pthread_mutex_trylock(&lock) == 0) {
+            if (!realtime) notes++;
+            work += notes;
+            pthread_mutex_unlock(&lock);
+        }
+    }
+    stop = 1;
+    if (realtime) pthread_join(t, 0);
+    printf("notes %ld\n", realtime ? -1 : notes);
+    return (int)(work & 1);
+}
+"""
+
+
+@pytest.mark.parametrize(
+    "launcher, cc",
+    [((), ["cc"]), (("qemu-aarch64",), ["aarch64-linux-gnu-gcc", "-static"])],
+    ids=["perf", "qemu"],
+)
+def test_a_music_program_counts_the_same_every_run_on_the_simulated_clock(tmp_path, launcher, cc):
+    """song.bas on detclock still spread 0.5%: the host tick thread played its music. Linked with qbsimclock.c the
+    program plays its 40 notes from its own polls, one thread, and an A/A reads equal; realtime is refused."""
+    import qbclock
+
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import execcount
+
+    tool = launcher[0] if launcher else "strace"
+    if not shutil.which(tool) or not shutil.which(cc[0]):
+        pytest.skip(f"no {tool} or {cc[0]}")
+    (tmp_path / "song.c").write_text(SONG_LIKE)
+    simulated = execcount.object_once(cc, qbclock.SIMCLOCK_SRC, tmp_path / "qbsimclock.o")
+    for name, extra in (("real", []), ("sim", [str(simulated)])):
+        subprocess.run([*cc, "-O1", "-pthread", "song.c", *extra, "-o", name], cwd=tmp_path, check=True)
+    out = subprocess.run([*launcher, str(tmp_path / "sim")], capture_output=True, text=True).stdout
+    assert out == "notes 40\n"
+    a, b = execcount.staged([tmp_path / "sim", tmp_path / "sim"], tmp_path / "s")
+    first, second = execcount.count_pair(launcher, execcount.Run(a, (), tmp_path), execcount.Run(b, (), tmp_path))
+    assert first is not None and abs(first - second) <= 4  # glibc's malloc init reads getrandom
+    with pytest.raises(execcount.Refused, match="threaded"):
+        execcount.count(launcher, execcount.Run(tmp_path / "real", (), tmp_path))
+
+
+def test_a_count_on_the_simulated_clock_says_so(tmp_path):
+    """count-ab lines named the fixed clock only: a song.bas line on the simulated clock misstated its conditions,
+    and a pair with the shim on one side only was not refused."""
+    import qbclock
+
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import execcount
+
+    if not shutil.which("cc"):
+        pytest.skip("no cc")
+    (tmp_path / "p.c").write_text("#include <stdbool.h>\nvoid qbrt_realtime(bool yes) { (void)yes; }\nint main(void) { return 0; }\n")
+    simulated = execcount.object_once(["cc"], qbclock.SIMCLOCK_SRC, tmp_path / "qbsimclock.o")
+    subprocess.run(["cc", "p.c", str(simulated), "-o", "sim"], cwd=tmp_path, check=True)
+    subprocess.run(["cc", "p.c", "-o", "real"], cwd=tmp_path, check=True)
+    assert "QB simulated clock" in execcount.conditions(tmp_path / "sim")
+    assert "QB simulated clock" not in execcount.conditions(tmp_path / "real")
+    a, b = execcount.staged([tmp_path / "sim", tmp_path / "real"], tmp_path / "s")
+    with pytest.raises(execcount.Refused):
+        execcount.same_setup(execcount.Run(a, (), tmp_path), execcount.Run(b, (), tmp_path))

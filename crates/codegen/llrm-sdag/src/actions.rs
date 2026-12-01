@@ -1059,13 +1059,15 @@ impl TargetLowering {
         // A `BUILD_VECTOR` is selected by no pattern: the legalizer expands a
         // constant one to a pool load (`ExpandBUILD_VECTOR`) and any other
         // through the stack (`ExpandVectorBuildThroughStack`). DEVIATE X86V3
-        // (owner x86-m64, exit 2026-12-31 or when the port of
-        // `X86TargetLowering::LowerBUILD_VECTOR` lands; measured
-        // 2026-12-01, the pin's llc on our IR over 31 native programs, whole
-        // backend, ours/pin instructions per run: matmul O2 1.330, tile
-        // 1.053, recchop 1.016-1.018, shellsort 0.997-1.000): the pin's
-        // `LowerBUILD_VECTOR` makes a splat `movd` + `pshufd` and the
-        // rest `punpck`/`pinsr`; the stack form is correct and slower.
+        // (owner x86-m64, exit 2026-12-31 or when the ports of
+        // `X86TargetLowering::LowerBUILD_VECTOR` and `lowerVECTOR_SHUFFLE`
+        // land; measured 2026-12-01, the pin's llc on our IR, ours/pin
+        // instructions per run, attributed by opcode diff: matmul O2 1.111
+        // (shuffles: the pin's `movsd` blend, `pslldq`), tile O2/O3 1.053
+        // (a `v8i16` splat and its truncate: 7 ops, the pin's `movd` +
+        // `pshuflw` + `pshufd`), recchop O3 1.018 (7 shuffles through the
+        // stack), recchop O2 1.016 unattributed, shellsort 0.997-1.000): the
+        // stack form is correct and slower.
         t.set_ops(&[ISD::BuildVector], &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Expand);
         // `LowerBUILD_VECTOR`: a splat of a scalar is `movd` + `pshufd`; the
         // other builds (and the constant ones, a pool load) stay the
