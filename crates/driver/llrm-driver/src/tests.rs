@@ -335,20 +335,17 @@ fn a_loop_exit_limit_that_needs_a_clamp_is_not_replaced_at_m64_os() {
 }
 
 /// A private callee called six times (`unpack`, three callers with two calls
-/// each) stayed out of line for the by-size guard, but the -Os trial of the
-/// first callers' sites measured -22 B a copy (the objects grew +5), accepted,
-/// and the guard of the last caller then saw two calls left and let its own
-/// through: all six inlined. gcc refuses at -Os where the growth over every
-/// call left is above zero (`estimate_growth`). m64 -Os sfm16_float_mul +39 B
-/// over the guard's verdict. DEVIATE OS-INLINE-GROWTH (gcc-bar only): the
-/// copies are 523 B against 553 B out of line here.
+/// each) stays out of line for the by-size guard, but the -Os trial of the
+/// first callers' sites accepts, and the guard of the last caller then sees
+/// two calls left and lets its own through: all six inlined. OS-INLINE-GROWTH
+/// held them out of line; it was dropped 2026-12-01 (QB m64 Os 69 B larger).
 #[test]
-fn a_callee_the_size_guard_keeps_out_of_line_is_not_inlined_by_the_trial_at_m64_os() {
+fn a_callee_the_size_guard_keeps_out_of_line_is_inlined_by_the_trial_at_m64_os() {
     let text = include_str!("testdata/shared_unpack.ll");
     let (built, _) = compiled(&flags(&["-m64", "-Os", "--isel=dag"]), text, "f1").unwrap();
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
     let calls = listing.lines().filter(|line| line.trim().starts_with("call unpack")).count();
-    assert_eq!(calls, 6, "{listing}");
+    assert_eq!(calls, 0, "{listing}");
 }
 
 /// Three prints of `(x op y) * K` with a call after each, K = 100.0 first and
@@ -6422,26 +6419,18 @@ fn a_hidden_or_internal_callee_at_pic_is_resolved_and_a_weak_one_never_is() {
     );
 }
 
-/// Two 64-bit arguments swapped for a call (`g(b, a)`, the caller keeps
-/// neither) were three moves through `rax` at m64 -Os, 9 B where gcc's `xchg
-/// rdi, rsi` is 3 B. The rewrite has a unit test on a hand-built body; this is
-/// the pipeline's, at 64 bits, where the `rax` the swap borrows is read nowhere
-/// after it.
+/// m64 follows the pin: a swap of two 64-bit arguments for a call (`g(b, a)`)
+/// stays three moves at -Os. The `xchg` rule (DEVIATE XCHG-SWAP-OS) is m16's
+/// alone; at m64 it made one `xchg` where the pin has none, 0 B on QB.
 #[test]
-fn a_swap_of_two_64_bit_arguments_for_a_call_is_one_xchg_at_m64_os() {
+fn a_swap_of_two_64_bit_arguments_for_a_call_stays_three_moves_at_m64_os() {
     let text = "target datalayout = \"@m64-datalayout@\"\n\
                 target triple = \"x86_64-unknown-linux-gnu\"\n\
                 declare i64 @g(i64, i64)\n\
                 define i64 @f(i64 %a, i64 %b) {\n  %r = call i64 @g(i64 %b, i64 %a)\n  %s = add i64 %r, 1\n  ret i64 %s\n}\n";
-    let xchgs = |level: &str| {
-        let (built, _) = compiled(&flags(&["-m64", level, "--isel=dag"]), text, "f").unwrap();
-        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
-        (listing.lines().filter(|line| line.trim_start().starts_with("xchg")).count(), listing)
-    };
-    let (size, listing) = xchgs("-Os");
-    assert_eq!(size, 1, "{listing}");
-    let (speed, listing) = xchgs("-O2");
-    assert_eq!(speed, 0, "{listing}");
+    let (built, _) = compiled(&flags(&["-m64", "-Os", "--isel=dag"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(!listing.lines().any(|line| line.trim_start().starts_with("xchg")), "{listing}");
 }
 
 /// A 16-trip loop of calls in an internal function that nothing will inline
@@ -7337,4 +7326,98 @@ fn constrained_unsigned_i64_conversions_select_as_the_pin_does_at_m64() {
         let count = 1;
         assert_eq!(listing.matches(converts).count(), count, "{op} {arg}: {converts} count\n{listing}");
     }
+}
+
+/// The listing of `@f` in `text` (an m64 module) at `-O2`, backend only.
+fn m64_backend_listing(text: &str) -> String {
+    let module =
+        format!("target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n{text}");
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--no-midend"]), &module, "f").unwrap();
+    llrm_codegen::backend::masm::text(&built).unwrap()
+}
+
+fn mnemonics(
+    listing: &str,
+    name: &str,
+) -> usize {
+    listing.lines().filter(|line| line.split_whitespace().next() == Some(name)).count()
+}
+
+fn times_constant(constant: &str) -> String {
+    format!(
+        "define void @f(ptr %p) {{\n  %x = load <2 x i64>, ptr %p\n  %r = mul <2 x i64> %x, {constant}\n  store <2 x i64> %r, ptr %p\n  ret void\n}}\n"
+    )
+}
+
+/// `x * <2, 1>` was two `pmuludq`, two shifts and an add; the pin's
+/// `visitMUL` makes it `x << <1, 0>`, one shift and a blend.
+#[test]
+fn a_v2i64_multiply_by_powers_of_two_lane_by_lane_is_a_shift_at_m64() {
+    let listing = m64_backend_listing(&times_constant("<i64 2, i64 1>"));
+    assert_eq!(mnemonics(&listing, "pmuludq"), 0, "{listing}");
+    assert_eq!(mnemonics(&listing, "psllq"), 1, "a shift by 0 is the value: {listing}");
+}
+
+/// `x * <0, 1>` was two `pmuludq`, two shifts and an add; the pin's
+/// `visitMUL` makes it `x & <0, -1>`.
+#[test]
+fn a_v2i64_multiply_by_zeros_and_ones_is_a_mask_at_m64() {
+    let listing = m64_backend_listing(&times_constant("<i64 0, i64 1>"));
+    assert_eq!(mnemonics(&listing, "pmuludq"), 0, "{listing}");
+    assert_eq!(mnemonics(&listing, "pand"), 1, "{listing}");
+}
+
+/// `x * <2, 2>` stays one shift (the pin's `paddq` is its MI tuning pass).
+#[test]
+fn a_v2i64_multiply_by_a_splat_power_of_two_is_one_shift_at_m64() {
+    let listing = m64_backend_listing(&times_constant("<i64 2, i64 2>"));
+    assert_eq!(mnemonics(&listing, "pmuludq"), 0, "{listing}");
+    assert_eq!(mnemonics(&listing, "psllq"), 1, "{listing}");
+}
+
+/// matmul -O2: splats of a sign-extended `i16` times constant rows of 0, 1
+/// and 2. WIDEN-MULT narrowed them to `pmullw`/`pmulhw` and unpacked back,
+/// 1,955 instructions a run against the pin's 1,470; the pin's folds give
+/// shifts, masks and `pmuludq` only where a lane pair is neither, 1,633.
+#[test]
+fn a_constant_multiplier_of_a_wide_multiply_is_left_to_the_pins_folds_at_m64() {
+    let listing = m64_backend_listing(
+        "define void @f(ptr %p, ptr %q, ptr %o) {\n  %a = load i16, ptr %p\n  %b = load i16, ptr %q\n\
+         %ae = sext i16 %a to i64\n  %be = sext i16 %b to i64\n\
+         %s0 = insertelement <8 x i64> poison, i64 %ae, i64 0\n\
+         %sa = shufflevector <8 x i64> %s0, <8 x i64> poison, <8 x i32> zeroinitializer\n\
+         %s1 = insertelement <8 x i64> poison, i64 %be, i64 0\n\
+         %sb = shufflevector <8 x i64> %s1, <8 x i64> poison, <8 x i32> zeroinitializer\n\
+         %m0 = mul nsw <8 x i64> %sa, <i64 2, i64 1, i64 2, i64 0, i64 1, i64 2, i64 0, i64 1>\n\
+         %m1 = mul nsw <8 x i64> %sb, <i64 1, i64 2, i64 0, i64 1, i64 2, i64 0, i64 1, i64 2>\n\
+         %r = add nsw <8 x i64> %m0, %m1\n  store <8 x i64> %r, ptr %o\n  ret void\n}\n",
+    );
+    assert_eq!(mnemonics(&listing, "pmullw") + mnemonics(&listing, "pmulhw"), 0, "{listing}");
+    assert_eq!(mnemonics(&listing, "pmuludq"), 4, "the pin's count: {listing}");
+}
+
+/// dot and scroll: `(long)a[i] * b[i]` of two loaded `i16` lanes is still
+/// WIDEN-MULT's `pmullw` (dot -O2 6,172 instructions a run, the pin 18,212).
+#[test]
+fn a_wide_multiply_of_two_narrow_variables_stays_narrowed_at_m64() {
+    let listing = m64_backend_listing(
+        "define void @f(ptr %p, ptr %q, ptr %o) {\n  %a = load <8 x i16>, ptr %p\n  %b = load <8 x i16>, ptr %q\n\
+         %ae = sext <8 x i16> %a to <8 x i64>\n  %be = sext <8 x i16> %b to <8 x i64>\n\
+         %m = mul nsw <8 x i64> %ae, %be\n  store <8 x i64> %m, ptr %o\n  ret void\n}\n",
+    );
+    assert!(mnemonics(&listing, "pmullw") > 0, "{listing}");
+}
+
+/// Lane 0 of a `v2i64` known to fit 32 bits is read by `movd r32` (the pin's
+/// `X86upperzero` pattern), one byte under `movq r64`; the predicate
+/// was never true before.
+#[test]
+fn a_v2i64_lane_that_fits_32_bits_is_read_by_movd_at_m64() {
+    let module = "target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n\
+        define i64 @f(ptr %p, ptr %q) {\n  %x = load <2 x i64>, ptr %p\n  %y = load <2 x i64>, ptr %q\n\
+        %s = add <2 x i64> %x, %y\n  %m = lshr <2 x i64> %s, <i64 32, i64 32>\n  store <2 x i64> %m, ptr %q\n\
+        %e = extractelement <2 x i64> %m, i64 0\n  ret i64 %e\n}\n";
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--no-midend"]), module, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(listing.lines().any(|line| line.trim_start().starts_with("movd") && line.contains("eax")), "{listing}");
 }
