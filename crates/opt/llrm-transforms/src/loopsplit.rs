@@ -464,10 +464,11 @@ fn plan_for(
                 IntPredicate::Sle | IntPredicate::Ule => (Code::Le, Some(gpred.is_signed())),
                 IntPredicate::Sgt | IntPredicate::Ugt => (Code::Gt, Some(gpred.is_signed())),
                 IntPredicate::Sge | IntPredicate::Uge => (Code::Ge, Some(gpred.is_signed())),
-                // Not split (the pin has no loop split; LSPLIT is the deviation): a test of
-                // the first iteration (`==`, `!=` against the counter's first
-                // value) peels one iteration; GCC's later complete unroll
-                // folds the copy, here nothing does (fpbench -O3 +612 B,
+                // Not split (the pin has no loop split; LSPLIT is the
+                // deviation): a test of the first iteration (`==`, `!=` against
+                // the counter's first value) peels one iteration; GCC's later
+                // complete unroll folds the copy, here nothing does
+                // (fpbench -O3 +612 B,
                 // +161 instrs).
                 IntPredicate::Eq | IntPredicate::Ne => continue,
             };

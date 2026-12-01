@@ -10,12 +10,12 @@
 //! operands, lane by lane for the lanes asked about; a `ConstantFP` is
 //! classified.
 //!
-//! DEVIATE NN1 arm64 2026-12-15 (closes when class row VLEG lands): the pin ends in
-//! `computeKnownFPClass` and the target hook `isKnownNeverNaNForTargetNode`;
-//! neither is translated, so a node they alone would know (a `fabs` of an
-//! `fcmp`-masked value, an `fmaxnum` pair that the class analysis proves)
-//! answers "may be a NaN". The answer is conservative: a caller that gets
-//! `false` keeps the code it had.
+//! DEVIATE NN1 arm64 2026-12-15 (closes when class row VLEG lands): the pin
+//! ends in `computeKnownFPClass` and the target hook
+//! `isKnownNeverNaNForTargetNode`; neither is translated, so a node they alone
+//! would know (a `fabs` of an `fcmp`-masked value, an `fmaxnum` pair that the
+//! class analysis proves) answers "may be a NaN". The answer is conservative: a
+//! caller that gets `false` keeps the code it had.
 //!
 //! # Runs
 //! Called by the arm64 vector `setcc` lowering (`LowerVSETCC`).

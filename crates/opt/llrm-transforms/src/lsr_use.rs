@@ -1203,7 +1203,8 @@ pub fn may_use_post_inc_mode(
     let Some((start, step, _)) = se.match_affine_add_rec(s) else { return false };
     let Some(step_bytes) = se.as_constant(step).map(|c| c.sext_value() as i64) else { return false };
     let ty = crate::lsr_generate::tti_ty(se.type_of(s));
-    // DEVIATE LSR-POSTINC-COND arm64 2026-12-20 (closes when quicksort O2/O3 hold 119,494 without it; cost +12,000 Ir O2 arm64; where
+    // DEVIATE LSR-POSTINC-COND arm64 2026-12-20 (closes when quicksort O2/O3
+    // hold 119,494 without it; cost +12,000 Ir O2 arm64; where
     // `lsr_post_indexed_amortized`): a use with a conditional fixup cannot
     // fold the step into an access on every trip (`RateRegister` prices it as
     // a step), so the pointer walk is no better than the index with a scaled

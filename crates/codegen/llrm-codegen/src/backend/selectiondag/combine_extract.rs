@@ -13,17 +13,18 @@
 //! constant lane of a normal load becomes a load at the lane's address, the
 //! old load's chain joined to the new one's.
 //!
-//! DEVIATE EV1 arm64 2026-12-15 (closes when class row VLEG lands): the pin's `BITCAST`,
-//! `VECTOR_SHUFFLE`, `CONCAT_VECTORS` and `FREEZE` sources, the variable
-//! lane, the demanded-elements simplification, `scalarizeExtractedBinOp`, the
-//! known-constant `fp` lane and the pairwise forms are not made.
+//! DEVIATE EV1 arm64 2026-12-15 (closes when class row VLEG lands): the pin's
+//! `BITCAST`, `VECTOR_SHUFFLE`, `CONCAT_VECTORS` and `FREEZE` sources, the
+//! variable lane, the demanded-elements simplification,
+//! `scalarizeExtractedBinOp`, the known-constant `fp` lane and the pairwise
+//! forms are not made.
 //!
-//! DEVIATE EV2 arm64 2026-12-15 (closes when class row VLEG lands): the pin's source asks
-//! that the extract be the load's only use (`hasNUsesOfValue(1, 0)`), yet its
-//! binary scalarizes a load read by two or three lane extracts (probed with
-//! `llc` on `<2 x i64>` and `<4 x i32>`), and keeps the vector load when one
-//! other node reads it. This port scalarizes when every reader is a
-//! constant-lane extract. The cause of the difference is not located.
+//! DEVIATE EV2 arm64 2026-12-15 (closes when class row VLEG lands): the pin's
+//! source asks that the extract be the load's only use (`hasNUsesOfValue(1,
+//! 0)`), yet its binary scalarizes a load read by two or three lane extracts
+//! (probed with `llc` on `<2 x i64>` and `<4 x i32>`), and keeps the vector
+//! load when one other node reads it. This port scalarizes when every reader is
+//! a constant-lane extract. The cause of the difference is not located.
 //!
 //! # Used by
 //! `DagCombiner::visit`.
@@ -120,8 +121,8 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         if info.volatile || info.ordering.is_some() || info.ext.is_some() {
             return None;
         }
-        // DEVIATE EV2 arm64 2026-12-15 (closes when class row VLEG lands): every reader is a constant-lane extract of
-        // the load.
+        // DEVIATE EV2 arm64 2026-12-15 (closes when class row VLEG lands):
+        // every reader is a constant-lane extract of the load.
         let readers_are_lanes = self
             .dag
             .users(vec)
