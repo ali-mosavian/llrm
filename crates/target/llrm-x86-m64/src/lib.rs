@@ -759,6 +759,32 @@ mod tests {
         assert!(!tti.carries_slot_indexes());
     }
 
+    /// Dropping IU1 at m64 (12-01) left `IVUsers` in descending program order,
+    /// which is not the pin's: the pin walks use lists. It also lost
+    /// phi-first, which costs shellsort O2/O3 1.9% more instructions:u.
+    #[test]
+    fn test_m64_walks_iv_users_in_use_list_order_phis_first() {
+        let layout = M64.layout();
+        let prices = llrm_target::CpuPrices {
+            costs: Vec::new(),
+            prefix: 1,
+            address_stall: 0,
+            registers: 6,
+            call_registers: 3,
+            float_registers: 0,
+            address_forms: Vec::new(),
+            operations: OperationCosts::default(),
+            spaces: layout.spaces.roles,
+            private: None,
+            calling: None,
+            foreign: llrm_target::Foreign::none(),
+            ports: M64.flat_ports(),
+        };
+        let tti = (M64.cost_model())(&prices).tti().expect("m64 states its cost model");
+        assert!(tti.lsr_users_in_use_list_order());
+        assert!(tti.lsr_phi_users_first());
+    }
+
     /// spill_store_order -O3: a full-unroll threshold of 400 (the pin's is 300)
     /// unrolled a 19-trip loop of 19 units that folds to nothing, 35 times
     /// over an inlined nest: 650 to 2,609 instructions, 2,018 M compile
