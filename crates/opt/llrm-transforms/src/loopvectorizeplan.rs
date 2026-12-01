@@ -592,12 +592,12 @@ fn is_more_profitable(
     for_trip_count(vf_a, cost_a, scalar_a) < for_trip_count(vf_b, cost_b, scalar_b)
 }
 
-/// DEVIATE LV-SIZE (owner arm64, exit 2026-11-30): the work outside the vector
-/// loop at `vf`, which `VPlan::cost` leaves out (VPlan.cpp L1024: the loop
-/// region only). Each reduction starts one accumulator (an insert) and ends in
-/// a horizontal step in the middle block (`ComputeReductionResult`), priced as
-/// an `add` reduction of its width: the plan keeps a reduction's width, not
-/// its kind.
+/// DEVIATE LV-SIZE arm64 2026-12-20 (closes when dot Os stays 140 B under the
+/// pin's VPlan::cost; row LV-SIZE): the work outside the vector loop at `vf`,
+/// which `VPlan::cost` leaves out (VPlan.cpp L1024: the loop region only). Each
+/// reduction starts one accumulator (an insert) and ends in a horizontal step
+/// in the middle block (`ComputeReductionResult`), priced as an `add` reduction
+/// of its width: the plan keeps a reduction's width, not its kind.
 fn outside_loop_cost(
     tti: &dyn Tti,
     facts: &LoopFacts,
@@ -714,8 +714,8 @@ fn registers_of(
 /// read later, the registers of the values open across it (those made before
 /// and read after), the largest such sum, and the registers of the
 /// loop-invariant values. A value the loop makes and does not read again is
-/// not open. DEVIATE VP5 (owner llrm-arm64-vec, exit 2026-11-24): the values
-/// are those the widening makes, not the VPlan's recipes.
+/// not open. DEVIATE VP5 arm64 2026-12-15 (closes when class row VEC lands):
+/// the values are those the widening makes, not the VPlan's recipes.
 fn register_usage(
     tti: &dyn Tti,
     pressure: &Pressure,

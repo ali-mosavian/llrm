@@ -209,7 +209,7 @@ fn add_v32i8_adds_the_halves_then_addv() {
 }
 
 /// `and`, `or` and `xor` combine the two `i64` halves, then the halves of that
-/// (DEVIATE VEC8: the pin's first split is a 64-bit vector, which has no type
+/// (VEC8-REDUCE: the pin's first split is a 64-bit vector, which has no type
 /// here): one combine per halving, as many as lanes are left to fold.
 #[test]
 fn bitwise_reductions_of_64_bit_vectors_fold_the_one_scalar() {

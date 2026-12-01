@@ -307,6 +307,10 @@ impl GreedyEnv for BodyEnv<'_> {
         self.tri.csr_cost_scale()
     }
 
+    fn csr_cost(&self) -> u32 {
+        self.tri.csr_cost()
+    }
+
     fn csr_spill_first(&self) -> bool {
         self.tri.csr_spill_first()
     }
