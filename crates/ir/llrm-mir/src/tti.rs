@@ -1769,7 +1769,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LM2 (target opt-in, owner arm64, exit 2026-11-24): LICM may
+    /// DEVIATE LM2 arm64 2026-12-20 (closes when nbody_fixed -O3 stays at 645,136 instrs under the pin's rule; cost +68 B O3 arm64; row LM2): LICM may
     /// hoist a load behind a loop guard when SCEV bounds the offset of its
     /// pointer inside the object it is based on (`licm::range_deref`), not
     /// only where the pin's constant-offset rule proves it dereferenceable.
@@ -1806,7 +1806,7 @@ pub trait Tti {
         true
     }
 
-    /// DEVIATE LV-SIZE (owner arm64, exit 2026-11-30): at `optsize` a vector
+    /// DEVIATE LV-SIZE arm64 2026-12-20 (as in loopvectorizeplan.rs): at `optsize` a vector
     /// loop is taken only where its body and the work outside it (the
     /// accumulators' start, the reduction's horizontal step) cost less than the
     /// scalar loop. The pin prices the loop region alone (`VPlan::cost`,

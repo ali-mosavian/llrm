@@ -732,7 +732,7 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE LM2 (owner arm64, exit 2026-11-24): nbody_fixed -O3 723,134
+    /// DEVIATE LM2 (as in mir tti.rs): nbody_fixed -O3 723,134
     /// instructions against 645,136; the pos[body] loads of the unrolled pair
     /// loop were redone in every copy.
     fn licm_range_deref(&self) -> bool {
