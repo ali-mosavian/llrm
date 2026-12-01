@@ -933,6 +933,47 @@ fn a_writeback_base_is_a_value_of_its_own_in_the_body() {
     assert_eq!(round_trip(&function).expect("round-trips").blocks[0].ops.len(), 3);
 }
 
+/// A shared phase renames a writeback's new base (early tail duplication
+/// numbers each copy's values afresh), so the way back finds the tie by what
+/// the load names, not by number, and puts one register back. Where the base
+/// before the update is still read after it, one register cannot hold both
+/// (the pin's TwoAddress copies it): the way back refuses instead of merging
+/// the two into a miscompile.
+#[test]
+fn a_renamed_writeback_joins_its_base_unless_the_old_base_is_read_after() {
+    let (base, loaded, stepped) = (g(0), g(1), g(2));
+    let function = function(vec![
+        Op::Copy { dst: Reg::Gpr(stepped), src: Reg::Gpr(base) },
+        Op::I(Inst::Load {
+            mem: Memory::Int { width: Width::X, bytes: 8, sign: false, reg: loaded },
+            addr: Addr::Post { base: stepped, imm: 8 },
+            mmo: Default::default(),
+        }),
+        Op::Copy { dst: Reg::Gpr(Gpr(0)), src: Reg::Gpr(stepped) },
+    ]);
+    let renamed = |read_after: bool| {
+        let mut lowered = to_lir(&function).expect("maps");
+        let (&new, &old) = lowered.tied.iter().next().expect("a writeback value");
+        let fresh = lowered.body.next_value();
+        lowered.tied.clear();
+        let insns = &lowered.body.blocks[0].insns;
+        let update = insns[1].renamed(&|value| if value == new { fresh } else { value });
+        let reader = insns[2].renamed(&|value| if value == new { if read_after { old } else { fresh } } else { value });
+        let mut block = LirBlock::clone(&lowered.body.blocks[0]);
+        block.insns = vec![Arc::clone(&insns[0]), update, reader].into();
+        let mut blocks: Vec<_> = lowered.body.blocks.to_vec();
+        blocks[0] = block.into();
+        lowered.body = lowered.body.with_blocks(blocks);
+        from_lir(&lowered, &function)
+    };
+    let back = renamed(false).unwrap_or_else(|Unmapped(why)| panic!("{why}"));
+    assert_eq!(
+        back.blocks[0].ops.iter().cloned().collect::<Vec<_>>(),
+        function.blocks[0].ops.iter().cloned().collect::<Vec<_>>()
+    );
+    assert!(renamed(true).is_err_and(|Unmapped(why)| why.contains("read after the update")));
+}
+
 /// A value an `fadd` defines is confined to the float registers. The class
 /// rule knew `xmm` only, so an arm64 `d` value was free to take a general
 /// register (3 of the corpus's 43 functions got one for a 16-byte value).
@@ -1136,4 +1177,206 @@ fn a_constant_a_loop_copies_is_made_in_the_preheader() {
     };
     assert!(has(&body, 1, "MOVImm"), "the premise: the constant starts in the loop");
     assert!(has(&after, 0, "MOVImm") && !has(&after, 1, "MOVImm"), "the constant stayed in the loop");
+}
+
+/// Register 31 of an immediate add is the stack pointer: `add x, sp, #0` (a
+/// VLA's `stacksave`) read the zero register in the shared phases' view, so
+/// their MachineSink moved it below the allocation it guards and
+/// vla_stack_restored ran with the stack pointer restored too low (arm64
+/// -O1/-O2 WRONG). A flag-setting add's destination 31 stays the zero
+/// register.
+#[test]
+fn an_immediate_add_of_register_31_reads_the_stack_pointer() {
+    let save = Op::I(Inst::AddSubImm {
+        op: AddSub { subtract: false, set_flags: false },
+        width: Width::X,
+        rd: g(0),
+        rn: Gpr::R31,
+        imm12: 0,
+        shift12: false,
+    });
+    let lowered = to_lir(&function(vec![save.clone()])).expect("maps");
+    let what = lowered.body.blocks[0].insns[0].what.clone().expect("selected");
+    let read = match &what.sources[0] {
+        Loc::Reg(register) => register.register,
+        other => panic!("a register source, found {other:?}"),
+    };
+    assert_eq!(rooted(read), crate::reg::SP);
+    let back = round_trip(&function(vec![save.clone()])).expect("round-trips");
+    assert_eq!(back.blocks[0].ops.iter().next(), Some(&save));
+}
+
+/// Two dispatches (each an indirect jump to the same three handlers) hand each
+/// handler the same phi of the program counter. The shared `PhiElimination`
+/// lowers identical phis through one register (`LoweredPHIs`), so each
+/// dispatch makes one copy, not one per handler: arm64's own lowering made a
+/// copy per handler, 582 in QB `exec_loop`'s second dispatch, and its handler
+/// dispatches each kept two moves (296 against tip's 125).
+#[test]
+fn identical_handler_phis_take_one_copy_on_each_dispatch() {
+    let (pc1, pc2) = (g(0), g(1));
+    let handlers = ["h1", "h2", "h3"];
+    let dispatch = |label: &str, pc: Gpr, target: Gpr| MBlock {
+        label: label.into(),
+        ops: vec![
+            Op::Imm { dst: pc, bits: 64, value: 7 },
+            Op::Imm { dst: target, bits: 64, value: 0 },
+            Op::IndirectJump { rn: target, targets: handlers.iter().map(|one| one.to_string()).collect() },
+        ]
+        .into(),
+    };
+    let mut function = MFunc::new("t");
+    function.next_register = Gpr::FIRST_VIRTUAL + 64;
+    function.blocks = vec![
+        MBlock {
+            label: "entry".into(),
+            ops: vec![
+                Op::Imm { dst: g(9), bits: 64, value: 0 },
+                Op::I(Inst::CompareBranch {
+                    nonzero: true,
+                    width: Width::X,
+                    rt: g(9),
+                    target: Target::Label("d2".into()),
+                }),
+            ]
+            .into(),
+        },
+        dispatch("d1", pc1, g(2)),
+        dispatch("d2", pc2, g(3)),
+    ];
+    for (at, label) in handlers.iter().enumerate() {
+        let result = g(10 + at as u32);
+        function
+            .blocks
+            .push(
+                MBlock {
+                    label: (*label).into(),
+                    ops: vec![
+                        Op::Phi {
+                            dst: Reg::Gpr(result),
+                            incoming: vec![(Reg::Gpr(pc1), "d1".into()), (Reg::Gpr(pc2), "d2".into())],
+                        },
+                        Op::Copy { dst: Reg::Gpr(Gpr(0)), src: Reg::Gpr(result) },
+                        Op::Return { uses: vec![Reg::Gpr(Gpr(0))], tail: None },
+                    ]
+                    .into(),
+                },
+            );
+    }
+    crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
+    let copies = |label: &str| {
+        let block = function.blocks.iter().find(|one| one.label == label).expect("kept");
+        block.ops.iter().filter(|op| matches!(op, Op::Copy { .. })).count()
+    };
+    assert_eq!((copies("d1"), copies("d2")), (1, 1));
+}
+
+/// A value a phi takes on a critical edge, and that the other successor reads
+/// too, gets the edge split (`SplitPHIEdges`): the way back names the block
+/// the shared phase made and turns its generic jump into a `B`. It had no
+/// label for a block the template lacks and no way back for `jmp`.
+#[test]
+fn a_split_edge_comes_back_as_a_block_of_its_own() {
+    let value = g(0);
+    let mut function = MFunc::new("t");
+    function.next_register = Gpr::FIRST_VIRTUAL + 64;
+    function.blocks = vec![
+        MBlock {
+            label: "entry".into(),
+            ops: vec![
+                Op::Imm { dst: value, bits: 64, value: 7 },
+                Op::I(Inst::CompareBranch {
+                    nonzero: true,
+                    width: Width::X,
+                    rt: value,
+                    target: Target::Label("join".into()),
+                }),
+            ]
+            .into(),
+        },
+        MBlock {
+            label: "other".into(),
+            ops: vec![
+                Op::Copy { dst: Reg::Gpr(Gpr(0)), src: Reg::Gpr(value) },
+                Op::I(Inst::Branch { link: false, target: Target::Label("join".into()) }),
+            ]
+            .into(),
+        },
+        MBlock {
+            label: "join".into(),
+            ops: vec![
+                Op::Phi {
+                    dst: Reg::Gpr(g(1)),
+                    incoming: vec![(Reg::Gpr(value), "entry".into()), (Reg::Gpr(g(2)), "other".into())],
+                },
+                Op::Copy { dst: Reg::Gpr(Gpr(0)), src: Reg::Gpr(g(1)) },
+                Op::Return { uses: vec![Reg::Gpr(Gpr(0))], tail: None },
+            ]
+            .into(),
+        },
+    ];
+    function.blocks[1].ops.push(Op::Imm { dst: g(2), bits: 64, value: 1 });
+    let ops: Vec<Op> = function.blocks[1].ops.iter().cloned().collect();
+    function.blocks[1].ops = vec![ops[2].clone(), ops[0].clone(), ops[1].clone()].into();
+    crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
+    assert!(function.blocks.iter().all(|block| !block.ops.iter().any(|op| matches!(op, Op::Phi { .. }))));
+    let labels: Vec<&str> = function.blocks.iter().map(|block| block.label.as_str()).collect();
+    assert!(labels.iter().any(|label| label.contains(".made")), "{labels:?}");
+}
+
+/// A block a shared phase made on an edge had no edge odds: the allocator
+/// priced the cold overflow edge of QB `exec_loop` as nothing, and spilled
+/// and reloaded the flag a phi carried on the hot path (arm64 QB `sng_math`
+/// -O1: +3M executed `ldr`). The split edge is noted in `split_edges`.
+#[test]
+fn a_split_edge_comes_back_with_its_edge_noted() {
+    let value = g(0);
+    let mut function = MFunc::new("t");
+    function.next_register = Gpr::FIRST_VIRTUAL + 64;
+    function.blocks = vec![
+        MBlock {
+            label: "entry".into(),
+            ops: vec![
+                Op::Imm { dst: value, bits: 64, value: 7 },
+                Op::I(Inst::CompareBranch {
+                    nonzero: true,
+                    width: Width::X,
+                    rt: value,
+                    target: Target::Label("join".into()),
+                }),
+            ]
+            .into(),
+        },
+        MBlock {
+            label: "other".into(),
+            ops: vec![
+                Op::Copy { dst: Reg::Gpr(Gpr(0)), src: Reg::Gpr(value) },
+                Op::I(Inst::Branch { link: false, target: Target::Label("join".into()) }),
+            ]
+            .into(),
+        },
+        MBlock {
+            label: "join".into(),
+            ops: vec![
+                Op::Phi {
+                    dst: Reg::Gpr(g(1)),
+                    incoming: vec![(Reg::Gpr(value), "entry".into()), (Reg::Gpr(g(2)), "other".into())],
+                },
+                Op::Copy { dst: Reg::Gpr(Gpr(0)), src: Reg::Gpr(g(1)) },
+                Op::Return { uses: vec![Reg::Gpr(Gpr(0))], tail: None },
+            ]
+            .into(),
+        },
+    ];
+    function.blocks[1].ops.push(Op::Imm { dst: g(2), bits: 64, value: 1 });
+    let ops: Vec<Op> = function.blocks[1].ops.iter().cloned().collect();
+    function.blocks[1].ops = vec![ops[2].clone(), ops[0].clone(), ops[1].clone()].into();
+    crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
+    assert!(function.blocks.iter().all(|block| !block.ops.iter().any(|op| matches!(op, Op::Phi { .. }))));
+    let made = function.blocks.iter().find(|block| block.label.contains(".made")).expect("an edge split").label.clone();
+    assert!(
+        function.split_edges.iter().any(|(from, to, edge)| from == "entry" && to == "join" && *edge == made),
+        "{:?}",
+        function.split_edges
+    );
 }

@@ -164,7 +164,7 @@ pub(super) fn back(
             table: gpr_of(&s[0]),
             index: gpr_of(&s[1]),
             id: what.table_id? as u32,
-            targets: what.table.iter().map(|&at| cx.template.blocks[at as usize].label.clone()).collect(),
+            targets: what.table.iter().map(|&at| cx.labels[&(at as i64)].clone()).collect(),
         },
         "RET" => Op::I(Inst::Ret { rn: gpr_of(&s[0]) }),
         "B" => Op::I(Inst::Branch { link: false, target: block()? }),
@@ -172,7 +172,7 @@ pub(super) fn back(
         "Bcc" => Op::I(Inst::BranchCond { cond: member(&CONDS, &s[0]), target: block()? }),
         "BR" if what.computed => Op::IndirectJump {
             rn: gpr_of(&s[0]),
-            targets: what.table.iter().map(|&at| cx.template.blocks[at as usize].label.clone()).collect(),
+            targets: what.table.iter().map(|&at| cx.labels[&(at as i64)].clone()).collect(),
         },
         "BR" => Op::I(Inst::BranchReg { link: false, rn: gpr_of(&s[0]) }),
         "BLR" => Op::I(Inst::BranchReg { link: true, rn: gpr_of(&s[0]) }),

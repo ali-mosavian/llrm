@@ -24,7 +24,7 @@
 
 use std::sync::OnceLock;
 
-use llrm_mir::tti::{ArithOp, CastKind, Cost, CostKind, LaneOp, MemoryOp, Ty, VectorTy};
+use llrm_mir::tti::{ArithOp, CastKind, Cost, CostKind, LaneOp, MemoryOp, OperandInfo, Ty, VectorTy};
 use llrm_support::hash::HashMap;
 
 const ORACLE: &str = include_str!("tti_vector_oracle.txt");
@@ -109,6 +109,36 @@ pub(crate) fn cast_cost(
         _ => return None,
     };
     lookup(format!("{} {op} {} {}", kind_name(cost_kind), type_name(dst)?, type_name(src)?))
+}
+
+/// `getArithmeticInstrCost` of an integer divide or remainder of whole
+/// registers by a splat constant: the multiply-high sequence the backend makes
+/// (`LowerMULH`), a shift sequence for a power of two. The rows are the pin's
+/// (`sdiv-pow2`, `sdiv-neg` for the negation of one, `sdiv-const`; likewise
+/// `udiv`, `srem`, `urem`). A variable divisor, lanes that differ, and 64-bit
+/// lanes are not priced.
+pub(crate) fn division_by_constant_cost(
+    op: ArithOp,
+    ty: VectorTy,
+    second: OperandInfo,
+    cost_kind: CostKind,
+) -> Option<Cost> {
+    let op = match op {
+        ArithOp::SDiv => "sdiv",
+        ArithOp::UDiv => "udiv",
+        ArithOp::SRem => "srem",
+        ArithOp::URem => "urem",
+        _ => return None,
+    };
+    if !second.constant || second.non_uniform || !matches!(ty.lane, Ty::Int(16 | 32)) {
+        return None;
+    }
+    let class = match (second.power_of_two, second.negated_power_of_two) {
+        (true, _) => "pow2",
+        (_, true) => "neg",
+        _ => "const",
+    };
+    lookup(format!("{} {op}-{class} {}", kind_name(cost_kind), type_name(ty)?))
 }
 
 /// `getArithmeticInstrCost` of a float operation on vectors.

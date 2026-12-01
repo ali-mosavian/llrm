@@ -240,6 +240,11 @@ impl Target for Mos {
         1
     }
 
+    /// `jmp abs` / `jp nn`.
+    fn jump_bytes(&self) -> i64 {
+        3
+    }
+
     fn shift_op_bytes(
         &self,
         _count: i64,

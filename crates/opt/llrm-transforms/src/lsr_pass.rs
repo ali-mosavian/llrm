@@ -319,8 +319,8 @@ fn plan_loop(
     // Skip nested loops until we can model them better with formulae: the
     // shadow variables and the exit tests above are made on every loop, as the
     // pin's constructor does before it looks at the nesting.
-    // DEVIATE LSR-OUTER (owner x87, exit 2026-11-27; the pin skips every loop
-    // that has a subloop): where the target prices it
+    // DEVIATE LSR-OUTER (owner x86-m32, exit 2026-12-22; the pin skips every
+    // loop that has a subloop): where the target prices it
     // (`Tti::reduces_outer_multiply`: the multiply's clocks against a
     // counter held across the inner loop) and not at -Os unless the target
     // says so (`reduces_outer_multiply_at_size`), an outer loop

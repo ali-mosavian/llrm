@@ -504,3 +504,25 @@ fn a_masked_i64_counter_stored_as_short_is_added_in_sixteen_bit_lanes() {
     // vector.
     assert!(!init.contains("paddq") && init.matches("pshufd").count() <= 1, "the add is done in 64-bit lanes: {init}");
 }
+
+/// A divide by a constant kept its loop scalar (X86V2): `<4 x i32>` division
+/// was neither priced nor lowered, so `b[i] / 10` ran a multiply-high
+/// sequence a lane at -O2 where the pin's clang runs it four lanes wide
+/// (`pmuludq`), and 16-bit lanes `pmulhuw`. A variable divisor stays scalar in
+/// the pin too.
+#[test]
+fn a_loop_dividing_by_a_constant_is_vectorized_at_o2() {
+    let text = assembly_of("lv_divide.c", "x86_64-linux", "-O2");
+    for (name, wanted) in [
+        ("div_ten", "pmuludq"),
+        ("udiv_ten", "pmuludq"),
+        ("rem_ten", "pmuludq"),
+        ("div_eight", "psrad"),
+        ("udiv16_ten", "pmulhuw"),
+    ] {
+        let function = body(&text, name);
+        assert!(function.contains(wanted) && function.contains("movaps"), "{name}:\n{function}");
+    }
+    let variable = body(&text, "div_variable");
+    assert!(variable.contains("idiv") && !variable.contains("xmm"), "{variable}");
+}

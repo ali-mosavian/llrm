@@ -987,6 +987,12 @@ pub trait Target {
         width: i64,
     ) -> i64;
 
+    /// Bytes of an unconditional jump (the block a split edge makes ends in
+    /// one). A target whose register operation is no guide states its own.
+    fn jump_bytes(&self) -> i64 {
+        self.register_op_bytes(self.operand_bytes())
+    }
+
     /// Bytes of a shift of a `width`-byte register by `count`.
     fn shift_op_bytes(
         &self,
@@ -1134,6 +1140,7 @@ pub trait Target {
             enter: self.frame_enter(),
             wrap_split_size: self.frame_wrap_split_size(),
             object_aligned: self.frame_object_aligned(),
+            pad_above: false,
             red_zone: self.frame_red_zone(),
             slot_scratch: self.frame_slot_scratch(),
             slot_dead_checked: false,
@@ -1245,6 +1252,11 @@ pub struct FrameRegisters {
     /// The locals' base takes the widest object's alignment
     /// (`frame_object_aligned`).
     pub object_aligned: bool,
+    /// Where the frame register is omitted and the size is what counts, the
+    /// pad to the call alignment lies above the locals, so the lowest one is
+    /// `[esp]`, a byte shorter than `[esp+4]` (`calling.toml`'s
+    /// `frame_pad_above_locals`).
+    pub pad_above: bool,
     /// The bytes below the stack pointer a leaf function's locals may use
     /// without a `sub`; 0 where the ABI has no red zone.
     pub red_zone: i64,

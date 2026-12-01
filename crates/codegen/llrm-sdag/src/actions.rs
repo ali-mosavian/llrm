@@ -496,7 +496,10 @@ impl TargetLowering {
         self.libcall_for_small_variable_shift = true;
     }
 
-    /// DEVIATE FP3 (owner x87, exit 2026-11-28): gcc's `negate_expr_p` calls
+    /// DEVIATE FP3 (owner x86-m16, exit 2026-12-22, measured 2026-12-01 by
+    /// ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
+    /// minus ours: m16 +4 B in 2 files of 542 at every level, m32 equal; goes
+    /// when the pin's is no worse): gcc's `negate_expr_p` calls
     /// only a negative real constant cheap to negate, so `a + y * -K` is `a
     /// - y * K` and a pool keeps one cell for `K` and `-K`.
     pub fn set_positive_fp_constants(&mut self) {
@@ -1133,6 +1136,14 @@ impl TargetLowering {
         // `LowerMUL`: `v4i32` without `pmulld` is `pmuludq` on the even and the
         // odd lanes; `v2i64` without `pmullq` is three `pmuludq`.
         t.set_ops(&[ISD::Mul], &[MVT::V4I32, MVT::V16I8, MVT::V2I64], Action::Custom);
+        // The pin's default for every vector type, then `LowerMULH`'s: the
+        // high multiply is `pmulhw` for `v8i16` and a sequence for `v4i32`;
+        // the rest is expanded (no node, so no divide by a constant of
+        // `v2i64` is a multiply).
+        let mulh = [ISD::MulHU, ISD::MulHS, ISD::UMulLoHi, ISD::SMulLoHi];
+        t.set_ops(&mulh, &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Expand);
+        t.set_ops(&[ISD::MulHU, ISD::MulHS], &[MVT::V4I32], Action::Custom);
+        t.set_ops(&[ISD::MulHU, ISD::MulHS], &[MVT::V8I16], Action::Legal);
         // `LowerShift`: every 128-bit integer shift (`psllw`... by a constant
         // or a register, and the sequences for the rest; the 64-bit arithmetic
         // shift, `psraq` being AVX-512, is `srl`/`xor`/`sub`).

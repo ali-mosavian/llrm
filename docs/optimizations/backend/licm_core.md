@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/licm_core.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/licm_core.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/licm_core.rs sha256:edfbd40600e4029cd1aa250ae845401b975c18dbc9234989fddb8ce8cf3eb64a -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/licm_core.rs sha256:68ad5633300a5e0d938906d5fd0254f5867771c1c12dc2098a133b2944dbc89b -->
 
 # licm_core
 
@@ -13,7 +13,9 @@ so the x86 LIR and the arm64 machine function run one pass.
 
 ## How it works
 The caller states its function as `Block`s of its own instruction type.
-[`hoist`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/licm/hoist.rs) takes the loops inner first. A loop with one block outside it
+`preheaders_to_make` names the edges the caller splits first, so a loop
+entered from one block has a preheader. [`hoist`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/licm/hoist.rs) takes the loops inner
+first. A loop with one block outside it
 that enters the header, and that block leaving only for the header, has a
 preheader. Each such loop is walked in layout order until nothing moves; the
 `Policy` says for each instruction whether it moves, given `Facts` of

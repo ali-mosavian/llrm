@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/edges.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/edges.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/edges.rs sha256:650bcbf8d262ac6147fda44ff831f55f8ba3f938a6916f7aabed603577347c92 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/edges.rs sha256:3359a7085ed00b4388245596854a1e1e43ad5fd02900745d0618d63815b72077 -->
 
 # edges
 
@@ -23,4 +23,5 @@ with `b1: jne b2; e: jmp b4; b2: ...`, and `b4`'s phi that read `b1` reads
 `e`.
 
 ## Used by
-`machinesink`, and `phielim` for the blocks it makes.
+`machinesink`, and `phielim` for the blocks it makes; `machinesink` and
+`licm_core` ask `may_split_for_size` before they make one.

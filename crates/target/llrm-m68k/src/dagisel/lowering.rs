@@ -591,11 +591,9 @@ fn lib_call(
         // words of its 12-byte image, the first at the lowest address
         let wide = rets.contains(&f80::bits_type());
         // a C library's `long double` result is in `%fp0`, as the 68881 returns
-        // it: not lowered here, a call of the routine is (`call.rs`)
-        if wide && libm {
-            return None;
-        }
-        let buffer = wide.then(|| dag.create_stack_temporary(12, 2));
+        // it: three words, moved there by `fpret`'s pseudo (`call.rs`)
+        let in_fp0 = wide && libm;
+        let buffer = (wide && !in_fp0).then(|| dag.create_stack_temporary(12, 2));
         if let Some(cell) = buffer {
             let address = dag.get_frame_index(EVT::I32, cell);
             outs.push(Out { pointer: true, sret: true, ..out(address, dag) });
@@ -623,6 +621,9 @@ fn lib_call(
         let mut ins: Vec<In> = Vec::new();
         for &ret in rets {
             if ret == f80::bits_type() {
+                if in_fp0 {
+                    ins.extend([In { arg_vt: EVT::Simple(MVT::F80), ..word }; 3]);
+                }
                 continue;
             }
             if ret == EVT::I64 {
@@ -673,6 +674,11 @@ fn lib_call(
                 };
                 let words = at.map(|place| dag.get_load(EVT::I32, chain, place, info));
                 chain = dag.get_token_factor(&words.map(|word| SDValue { node: word.node, res: 1 }));
+                joined.push(f80::from_image_words(dag, words));
+                continue;
+            }
+            if in_fp0 && ret == f80::bits_type() {
+                let words = [next.next()?, next.next()?, next.next()?];
                 joined.push(f80::from_image_words(dag, words));
                 continue;
             }
