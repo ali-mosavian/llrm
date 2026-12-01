@@ -16,7 +16,9 @@
 //!   registers, a constant pool's state), checked again at the take.
 //!
 //! `LLRM_MEMO_VERIFY=1`: every function a build would take is lowered again
-//! and must come out equal; a difference panics.
+//! and must come out equal; a difference panics. `LLRM_NO_REUSE=1`: nothing
+//! is taken, what a build with reuse must give the same bytes as (a read
+//! missed in a function's replay shows only there).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -67,6 +69,9 @@ impl<T: Clone, R: Clone> Memo<T, R> {
         same: impl Fn(&T, &T) -> bool,
         make: impl FnOnce() -> Result<(T, Vec<R>), String>,
     ) -> Result<Lowered<T>, String> {
+        if llrm_support::env_flag!("LLRM_NO_REUSE") {
+            return Ok(Lowered { made: make()?.0, taken: false });
+        }
         let found = self.entries.borrow().get(name).and_then(|all| {
             all.iter().find(|entry| entry.key == key && entry.reads.iter().all(&stands)).map(|entry| entry.made.clone())
         });
