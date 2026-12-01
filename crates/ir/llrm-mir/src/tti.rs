@@ -3930,11 +3930,12 @@ pub trait Tti {
     /// 2026-12-01 against the pin's value by a switch (81 programs, 6502
     /// product link, llc 0d2de4a353): no change on the corpus at any level; the
     /// test `gep_byte_index.rs` fails without it (the sat_builtins `la[i]`
-    /// stays a 16-bit shift and add in a pointer pair, no `g,x`). Exit: the pin's
-    /// value passes that test, or the corpus holds a program they differ on. The
-    /// largest object offset a byte index reaches in one address instruction
-    /// (the 6502's `abs,x`: 255). An `inbounds` GEP into a global no larger
-    /// than this has a byte offset (`gepbyteindex`). None: the pass is off.
+    /// stays a 16-bit shift and add in a pointer pair, no `g,x`). Exit: the
+    /// pin's value passes that test, or the corpus holds a program they
+    /// differ on. The largest object offset a byte index reaches in one
+    /// address instruction (the 6502's `abs,x`: 255). An `inbounds` GEP
+    /// into a global no larger than this has a byte offset
+    /// (`gepbyteindex`). None: the pass is off.
     fn address_index_max(&self) -> Option<u64> {
         None
     }
