@@ -5,6 +5,7 @@
   qbclock.py bench OUT_PREFIX...                      perf stat each OUT_PREFIX-{ours,gcc,clang}/build/hostperf/basic over tools/bench/*.bas, then the module drivers (qbdrivers.py)
   qbclock.py bench --instructions OUT_PREFIX...       instructions:u only, ours against the per-program best column: no quiet core needed (x86 O1-O3 judge)
   qbclock.py count EXE PROG                           guest instructions of an arm64 EXE on PROG (qemu-aarch64, one instruction per block)
+  qbclock.py count-ab EXE_A EXE_B PROG                the same for two builds, copied into one directory and run from one cwd: an A/B
   qbclock.py table ARCH LEVEL DIST SRC OUT_PREFIX     the bytes table (qbbars.py) with the linked images of OUT_PREFIX-{ours,gcc,clang} and their link line's module set
   qbclock.py cc ARGS...                               the make's HOST_CC (env QBV, QBA, QBDIST, PIN_BIN)
 
@@ -20,8 +21,10 @@ import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import execcount  # noqa: E402
 import qbdrivers  # noqa: E402
 import qbrow  # noqa: E402
 import stamp  # noqa: E402
@@ -138,20 +141,17 @@ def build(arch, level, variant, dist, src, out):
 
 
 def count(exe, prog, cwd="."):
-    """Guest instructions executed by an arm64 `exe prog` under qemu-user: one instruction per translation block, one log line per block."""
-    run = subprocess.Popen(
-        ["qemu-aarch64", "-one-insn-per-tb", "-d", "exec,nochain", "-D", "/dev/stdout", exe, prog],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        cwd=cwd,
-    )
-    mark, total, tail = b"Trace 0: ", 0, b""
-    while chunk := run.stdout.read(1 << 22):
-        data = tail + chunk
-        total += data.count(mark)
-        tail = data[-(len(mark) - 1) :]
-    run.wait()
-    return total
+    """Guest instructions executed by an arm64 `exe prog` under qemu-user (`execcount.count`). One side alone: an A/B
+    is `count_ab`, never two of these from two build directories (the QB runtime reads its directory)."""
+    return execcount.count(("qemu-aarch64",), execcount.Run(Path(exe).resolve(), (prog,), Path(cwd)))
+
+
+def count_ab(exe_a, exe_b, prog, cwd="."):
+    """`exe_a prog` and `exe_b prog`, both copied into one directory and run from `cwd`: the counts of an A/B."""
+    with tempfile.TemporaryDirectory(prefix="qbclock-ab-") as tmp:
+        a, b = execcount.staged([Path(exe_a), Path(exe_b)], Path(tmp))
+        runs = [execcount.Run(one, (prog,), Path(cwd)) for one in (a, b)]
+        return execcount.count_pair(("qemu-aarch64",), *runs)
 
 
 MIN_RUNS = 20  # a per-program cycle cell needs this many runs: strings.bas at Os ran 86-92M cycles in one run layout and 121.5M in the other
@@ -216,7 +216,7 @@ def quiet_core(candidates, siblings, stat=read_stat, wait=time.sleep):
 
 def run_once(exe, prog, cwd, cpu):
     """(cycles, instructions) of one run of `exe prog` pinned to `cpu`, or None when perf read neither."""
-    run = subprocess.run(["taskset", "-c", str(cpu), "perf", "stat", "-x,", "-e", "instructions:u,cycles:u", exe, prog], capture_output=True, text=True, cwd=cwd, timeout=300)
+    run = subprocess.run([*execcount.NO_ASLR, "taskset", "-c", str(cpu), "perf", "stat", "-x,", "-e", "instructions:u,cycles:u", exe, prog], capture_output=True, text=True, cwd=cwd, timeout=300)
     got = {}
     for line in run.stderr.splitlines():
         part = line.split(",")
@@ -306,7 +306,7 @@ INSN_RUNS = 3  # instructions:u moves by a few hundred per run, not with the cor
 
 def instructions_once(exe, prog, cwd):
     """instructions:u of one unpinned run of `exe prog`."""
-    run = subprocess.run(["perf", "stat", "-x,", "-e", "instructions:u", exe, prog], capture_output=True, text=True, cwd=cwd, timeout=300)
+    run = subprocess.run([*execcount.NO_ASLR, "perf", "stat", "-x,", "-e", "instructions:u", exe, prog], capture_output=True, text=True, cwd=cwd, timeout=300)
     for line in run.stderr.splitlines():
         part = line.split(",")
         if len(part) > 3 and part[2] == "instructions:u":
@@ -317,15 +317,24 @@ def instructions_once(exe, prog, cwd):
     raise SystemExit(f"qbclock: perf read no instructions from {exe} {prog}")
 
 
+def staged_columns(prefix, variants, into):
+    """{column: its build's binary copied into `into`}: every column starts from one directory under a name of one
+    length (`execcount.staged`); `ours`, `gcc` and `clang` paths differ in length, which moves a count."""
+    copies = execcount.staged([Path(f"{prefix}-{v}/{BUILD_TARGET}") for v in variants], Path(into))
+    return {v: str(copy) for v, copy in zip(variants, copies)}
+
+
 def instructions_bench(prefixes):
     """Per program ours/best instructions:u (best: the fewer of the other columns, median of INSN_RUNS runs each), then the geomean, worse count and worst program."""
     for given in prefixes:
         prefix = os.path.abspath(given)
         variants = [v for v in ("ours", "gcc", "clang") if os.path.isdir(f"{prefix}-{v}")]
         ratios = []
+        bins = tempfile.mkdtemp(prefix="qbclock-bins-")
+        exes = staged_columns(prefix, variants, bins)
         for prog in sorted(glob.glob(f"{prefix}-gcc/tools/bench/*.bas")):
             with tempfile.TemporaryDirectory() as scratch:
-                got = {v: median([instructions_once(f"{prefix}-{v}/{BUILD_TARGET}", prog, scratch) for _ in range(INSN_RUNS)]) for v in variants}
+                got = {v: median([instructions_once(exes[v], prog, scratch) for _ in range(INSN_RUNS)]) for v in variants}
             best = min(variants[1:], key=got.get)
             name = os.path.basename(prog)
             ratios.append((got["ours"] / got[best], name))
@@ -334,6 +343,7 @@ def instructions_bench(prefixes):
             worst = max(ratios)
             geomean = math.exp(sum(math.log(r) for r, _ in ratios) / len(ratios))
             print(given, f"GEOMEAN ours/best instructions {geomean:.4f} over {len(ratios)} programs; worse {sum(r > 1 for r, _ in ratios)}; worst {worst[1]} {worst[0]:.3f} (instructions, cycles pending)", flush=True)
+        shutil.rmtree(bins, ignore_errors=True)
     return 0
 
 
@@ -344,10 +354,12 @@ def bench(prefixes):
         prefix = os.path.abspath(given)  # the runs start in a scratch directory
         rows = {}
         variants = [v for v in ("ours", "gcc", "clang") if os.path.isdir(f"{prefix}-{v}")]
+        bins = tempfile.mkdtemp(prefix="qbclock-bins-")
+        exes = staged_columns(prefix, variants, bins)
         for prog in sorted(glob.glob(f"{prefix}-gcc/tools/bench/*.bas")):
             scratch = tempfile.mkdtemp()
             try:
-                row = measure({v: f"{prefix}-{v}/{BUILD_TARGET}" for v in variants}, prog, scratch)
+                row = measure(exes, prog, scratch)
             finally:
                 shutil.rmtree(scratch, ignore_errors=True)
             rows[os.path.basename(prog)] = row
@@ -367,4 +379,4 @@ def bench(prefixes):
 
 if __name__ == "__main__":
     command, rest = sys.argv[1], sys.argv[2:]
-    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*rest), "bench": lambda: bench(rest), "count": lambda: print(count(*rest)) or 0, "table": lambda: table(*rest)}[command]())
+    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*rest), "bench": lambda: bench(rest), "count": lambda: print(count(*rest)) or 0, "count-ab": lambda: print(*count_ab(*rest)) or 0, "table": lambda: table(*rest)}[command]())
