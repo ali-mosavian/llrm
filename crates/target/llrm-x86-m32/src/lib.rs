@@ -526,7 +526,7 @@ impl llrm_target::Target for M32 {
         true
     }
 
-    // DEVIATE LICM-SWITCH-OS (owner x86-m32, exit 2026-12-31): at -Os the
+    // DEVIATE LICM-SWITCH-OS-M32 (owner x86-m32, exit 2026-12-31): at -Os the
     // walk goes below a large switch. With the pin's stop QB m32 -Os grew
     // +47 B (exec.c, the 222-way dispatch of exec_loop; 126/126 modules); at
     // O1-O3 the stop cut instructions:u (QB bench geomean 0.9995).
@@ -957,7 +957,7 @@ impl llrm_target::Target for M32 {
 
 #[cfg(test)]
 mod tests {
-    /// LICM-SWITCH-OS: the pin's stop below a large switch grew QB m32 -Os
+    /// LICM-SWITCH-OS-M32: the pin's stop below a large switch grew QB m32 -Os
     /// +47 B (exec.c); m32 keeps it at O1-O3 only.
     #[test]
     fn test_m32_licm_stops_below_a_large_switch_except_at_size() {
