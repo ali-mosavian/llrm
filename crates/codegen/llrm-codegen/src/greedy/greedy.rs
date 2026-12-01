@@ -1664,7 +1664,8 @@ impl<'a> RAGreedy<'a> {
         self.csr_cost = BlockFrequency(0);
         let Some(split) = &self.split else { return };
         let entry = split.mbfi.get_entry_freq().get_frequency();
-        self.csr_cost = csr_cost_of(self.env.csr_cost(), self.env.csr_first_use_cost(), self.env.csr_cost_scale(), entry);
+        self.csr_cost =
+            csr_cost_of(self.env.csr_cost(), self.env.csr_first_use_cost(), self.env.csr_cost_scale(), entry);
     }
 
     /// `tryAssignCSRFirstTime` (RegAllocGreedy.cpp#L2384): a callee-saved

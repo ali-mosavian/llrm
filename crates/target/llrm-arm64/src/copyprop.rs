@@ -757,7 +757,8 @@ mod tests {
         let branch = Inst::BranchReg { link: false, rn: Gpr(10) };
         let insts = vec![add(9, 22), add(10, 9), mov(22, 9), branch.clone()];
         let mut blocks = vec![Lowered { label: "f".into(), locs: vec![None; insts.len()], insts }];
-        let gotos: llrm_support::hash::HashMap<String, Vec<String>> = [("f".to_string(), Vec::new())].into_iter().collect();
+        let gotos: llrm_support::hash::HashMap<String, Vec<String>> =
+            [("f".to_string(), Vec::new())].into_iter().collect();
         run_lowered(&mut blocks, &[Reg::Gpr(Gpr(0))], &gotos);
         let got = blocks.remove(0).insts;
         assert_eq!(got, vec![add(22, 22), add(10, 22), branch]);
