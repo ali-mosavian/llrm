@@ -60,6 +60,19 @@ for tn, tb in INTS.items():
             others.append((f"load {ty}, ptr %p, align {al}", ty, ("load", f"{n}x{tn} align {al}"), ty))
             others.append((f"store {ty} %a{{i}}, ptr %p, align {al}", ty, ("store", f"{n}x{tn} align {al}"), ty))
             ODD.update([("load", f"{n}x{tn} align {al}"), ("store", f"{n}x{tn} align {al}")])
+# An integer divide or remainder by a splat constant of lanes the backend divides (a whole register or more of 16-
+# or 32-bit lanes; 8-bit with `LowerMULH` of `v16i8`): by a power of two, by its negation, and by another constant.
+# `X86TTIImpl::getArithmeticInstrCost` gives these a row of their own where a variable divisor has none.
+DIV_SPLAT = {"pow2": 8, "neg": -8, "const": 10}
+for n in LANES:
+    for tn, tb in INTS.items():
+        if tb == 64 or (tb * n) % 128 or tb * n > MAX_BITS:
+            continue
+        ty = f"<{n} x {tn}>"
+        for o in ("sdiv", "udiv", "srem", "urem"):
+            for cls, value in DIV_SPLAT.items():
+                splat = ", ".join([f"{tn} {value}"] * n)
+                others.append((f"{o} {ty} %a{{i}}, <{splat}>", ty, (f"{o}-{cls}", f"{n}x{tn}"), ty))
 # A mask extended to integer lanes (`zext <4 x i1>` of a float compare).
 for n in LANES:
     for dn, db in INTS.items():

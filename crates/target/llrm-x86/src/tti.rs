@@ -1890,15 +1890,21 @@ impl Tti for X86 {
     /// of 8-bit lanes within 64 bits is multiplied as 16-bit lanes (extend,
     /// `pmullw`, truncate). Other adds and subtracts have no row: the base
     /// model, one per register for the throughput and one for the other
-    /// kinds (`TCK_RecipThroughput` only scales). Byte shifts, a variable
-    /// shift count and the divisions are not priced, so a loop holding one
-    /// stays scalar (DEVIATE X86V2, owner x86-m64, exit 2026-12-31). Measured
-    /// 2026-12-01: only integer `sdiv`/`udiv`/`srem`/`urem` reach the unpriced
-    /// exit: 27 queries in 6 of 287 tests and bench programs, 74 in 7 QB files
-    /// (-O1..-O3). The pin prices a variable divisor at 44 (`sdiv <4 x i32>`)
-    /// to 2000 (`udiv <4 x i32>`), so such a loop is rejected there too; a
-    /// constant splat divisor it prices at 4-6, which this does not: closing
-    /// it is pricing and lowering division by constants.
+    /// kinds (`TCK_RecipThroughput` only scales). Byte shifts and a variable
+    /// shift count are not priced, so a loop holding one stays scalar.
+    ///
+    /// DEVIATE X86V2 (owner x86-m64, exit 2026-12-31): a divide or remainder
+    /// is priced by `vector_arithmetic_cost_op2` where the backend lowers it
+    /// (a splat constant, whole registers of 16- or 32-bit lanes). Not priced,
+    /// so its loop stays scalar: a variable divisor (the pin 44 to 2000), a
+    /// constant that differs by lane, 8- and 64-bit lanes, and a type under a
+    /// register (`<2 x i32>`: the pin widens it, then unrolls the divide).
+    /// Measured 2026-12-01 at -O2: 16 such queries in QB (10 `<2 x i{8,16,32}>`
+    /// by a splat, 3 by lane constants, 2 `<2 x i64>`, 1 variable), 12 in the
+    /// tests and bench (9 by lane constants). QB .text with the rows off
+    /// against on: -O2 and -O3 +496 B (`synth.c` `voices`), -O1 and -Os
+    /// identical; the pin also vectorizes `synth_init` and `render` there
+    /// (83,542 B against 81,923).
     fn vector_arithmetic_cost(
         &self,
         op: ArithOp,
@@ -2026,6 +2032,12 @@ impl Tti for X86 {
         second: OperandInfo,
         kind: CostKind,
     ) -> Option<Cost> {
+        if self.vector_values() && matches!(
+            op,
+            ArithOp::SDiv | ArithOp::UDiv | ArithOp::SRem | ArithOp::URem
+        ) {
+            return crate::tti_vector::division_by_constant_cost(op, ty, second, kind);
+        }
         if !self.vector_values() || second.constant || !matches!(op, ArithOp::Shl | ArithOp::LShr | ArithOp::AShr) {
             return self.vector_arithmetic_cost(op, ty, kind);
         }
