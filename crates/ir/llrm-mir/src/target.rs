@@ -327,20 +327,30 @@ pub struct Tuning {
     /// limit (owner x86-m32, exit 2026-12-21, measured 2026-11-30 QB m32 -Os:
     /// ours is -167 B vs the pin in 12 modules, -O2 none).
     pub rep_stos_at_size_max: u64,
-    /// DEVIATE TRIAL-CAP (owner m68k, exit 2026-12-20): a size bound, not a
-    /// function condition. A function whose first build has more instructions
-    /// than this is built once, with every optional rewrite as that build
-    /// has it; the backend's trials build a function again per rewrite, and
-    /// a 17,000-instruction function took 21 builds (synth.c at -O1: 311 s,
-    /// 20 s capped). `None`: the pin's, which builds once. Other targets'
-    /// whole-function trials can read it: the m32 -Os hinted-call trial and
-    /// the arm64 ccmp trial (a `Tti`-level limit, default off).
+    /// DEVIATE TRIAL-CAP anyisa 2026-12-20 bytes saved per G of compile
+    /// re-measured; where it is poor the trial set shrinks, the cap does not
+    /// move: a size bound on the trials, read through [`Tuning::trial_builds`].
+    /// A trial builds the module or the function again (8-14x a build on QB
+    /// arm64 -Os); a function past this many instructions in the first build
+    /// leaves fewer, by [`Tuning::trial_decay_milli`]. Each target counts in
+    /// its own unit: arm64 emitted words, x86 IR instructions, m68k machine
+    /// instructions. m68k: 5,000 (synth.c at -O1, 21 builds of a
+    /// 17,000-instruction function: 311 s, 20 s capped); x86 and arm64 2,000
+    /// (QB exec.c -Os built 7 times, 59.6 G against 2.5 G for clang). `None`:
+    /// the pin's, which builds once.
     pub trial_insts_max: Option<usize>,
     /// `trial_insts_max` for a build that wants size, where it differs: the
     /// speed builds' trials can pay for a big function what the size builds'
     /// do not (QB `exec.c` m68k: the -O1 trials shrink it by a third, the -Os
     /// ones by nothing). `None`: `trial_insts_max`.
     pub trial_insts_max_at_size: Option<usize>,
+    /// How the trial builds fall past the cap ([`Tuning::trial_builds`]):
+    /// `full * (cap / largest) ^ (decay / 1000)`. `None` (infinite): none past
+    /// it, the cliff. arm64 170 (0.17), the exponent of one build's compile
+    /// instructions in its largest function: fit on QB arm64 -Os at
+    /// 53738e4df1, 71 modules, `instr ~ largest^0.17 * module^0.68`, R^2
+    /// 0.972.
+    pub trial_decay_milli: Option<u32>,
     /// At `-Os` a constant `rep stos` takes the unit with the fewest bytes
     /// (value setup, count, string op and the inline tail), where the pin's
     /// unit is the destination's alignment: a `rep stosb` is a 2-byte `mov
@@ -971,6 +981,28 @@ pub struct SizeFill {
 }
 
 impl Tuning {
+    /// How many of `full` trial builds a module or function whose largest
+    /// function has `largest` instructions makes: all up to the cap
+    /// (`trial_insts_max_at_size` for a size build, where set), past it
+    /// `full * (cap / largest) ^ trial_decay_milli/1000` rounded up, none where
+    /// the decay is infinite. The trials kept are the first in the caller's
+    /// order.
+    #[must_use]
+    pub fn trial_builds(
+        &self,
+        at_size: bool,
+        largest: usize,
+        full: usize,
+    ) -> usize {
+        let cap = if at_size { self.trial_insts_max_at_size.or(self.trial_insts_max) } else { self.trial_insts_max };
+        match cap {
+            Some(cap) if largest > cap => self.trial_decay_milli.map_or(0, |milli| {
+                (full as f64 * (cap as f64 / largest as f64).powf(f64::from(milli) / 1000.0)).ceil() as usize
+            }),
+            _ => full,
+        }
+    }
+
     /// X86ISelLowering.cpp: 16/8, 8/4, 8/4 stores; no clock price for a byte.
     pub const PIN: Tuning = Tuning {
         size_fill: None,
@@ -1037,6 +1069,7 @@ impl Tuning {
         rep_stos_at_size_max: 128,
         trial_insts_max: None,
         trial_insts_max_at_size: None,
+        trial_decay_milli: None,
         rep_stos_priced_unit: false,
         rep_movs_at_size: false,
         rep_movs_at_size_max: 128,
@@ -2181,5 +2214,35 @@ mod tests {
         assert_eq!(pin.address_reference_milliweight, 1000);
         assert_eq!(pin.inline_threshold, None);
         assert_eq!((pin.inline_threshold_o1, pin.inline_threshold_o2, pin.inline_threshold_o3), (None, None, None));
+    }
+}
+
+#[cfg(test)]
+mod trial_builds_tests {
+    use super::Tuning;
+
+    fn capped(decay: Option<u32>) -> Tuning {
+        Tuning { trial_insts_max: Some(2000), trial_decay_milli: decay, ..Tuning::PIN }
+    }
+
+    /// An infinite decay is the cliff it replaced: every build up to the cap,
+    /// none past it.
+    #[test]
+    fn an_infinite_decay_is_the_cliff() {
+        let tuning = capped(None);
+        assert_eq!(tuning.trial_builds(true, 2000, 12), 12);
+        assert_eq!(tuning.trial_builds(true, 2001, 12), 0);
+        assert_eq!(Tuning::PIN.trial_builds(true, 1_000_000, 12), 12, "no cap, every build");
+    }
+
+    /// A finite decay keeps `full * (cap / largest) ^ decay`, rounded up: one
+    /// word past the cap loses nothing (suggest.c's cliff), ten times the cap
+    /// keeps 0.676 of 12 at 0.17.
+    #[test]
+    fn a_finite_decay_falls_with_the_largest_function() {
+        let tuning = capped(Some(170));
+        assert_eq!(tuning.trial_builds(true, 2029, 12), 12);
+        assert_eq!(tuning.trial_builds(true, 20_000, 12), 9);
+        assert_eq!(tuning.trial_builds(true, 2000, 12), 12);
     }
 }

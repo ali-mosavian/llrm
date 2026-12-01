@@ -539,20 +539,20 @@ fn leaf_fold_trial(options: &Options) -> bool {
     options.cpu().is_ok_and(|cpu| cpu.size) && options.arch.leaf_fold_at_size()
 }
 
-/// Whether a function of `module` is over `Tuning::trial_insts_max` (read
-/// through `Tti::trial_insts_max`, as the arm64 and m68k caps are). Those cap
-/// one function's own trial builds; an -Os dimension here re-runs the mid-end
-/// over the whole module, so the bound is module-wide: any function over it
-/// leaves the module no -Os dimension, and it is built once. Read on the
-/// module's own IR.
-fn over_trial_cap(
+/// How many of `full` -Os trial builds `module` makes (`Tti::trial_builds`):
+/// an -Os dimension re-runs the mid-end over the whole module, so the bound is
+/// read on its largest function, counted on its own IR.
+fn trial_builds(
     module: &llrm_mir::module::Module,
     options: &Options,
-) -> bool {
-    let Some(most) = options.cpu().ok().and_then(|cpu| cpu.target().tti()).and_then(|tti| tti.trial_insts_max()) else {
-        return false;
-    };
-    module.functions().any(|(_, _, function)| function.live_instructions() > most)
+    full: usize,
+) -> usize {
+    let largest = module.functions().map(|(_, _, function)| function.live_instructions()).max().unwrap_or(0);
+    options
+        .cpu()
+        .ok()
+        .and_then(|cpu| Some((cpu.size, cpu.target().tti()?)))
+        .map_or(full, |(size, tti)| tti.trial_builds(size, largest, full))
 }
 
 /// `module` compiled as `compiled_module` does and, where the target has
@@ -572,7 +572,10 @@ pub fn compiled_module_trying(
     if let Some(limit) = o1_unroll_limit(options) {
         return compiled_module_at_o1(module, name, options, limit, bytes);
     }
-    let dimensions = if over_trial_cap(&module, options) { Vec::new() } else { Dimension::of(options) };
+    let dimensions = Dimension::of(options);
+    // Each dimension is built alone and again with the others kept.
+    let budget = trial_builds(&module, options, 2 * dimensions.len());
+    let dimensions = if budget == 0 { Vec::new() } else { dimensions };
     if dimensions.is_empty() {
         if !leaf_fold_trial(options) && !ipra_trial(options) && !combiner_trial(options) {
             return compiled_module(module, name, options);
@@ -580,7 +583,7 @@ pub fn compiled_module_trying(
         let variant = built(optimized_program(module, options)?, name, options)?;
         return with_leaf_trial(variant, name, options, unpadded);
     }
-    compiled_module_at_size(module, name, options, &dimensions, unpadded)
+    compiled_module_at_size(module, name, options, &dimensions, budget, unpadded)
 }
 
 /// UNROLL-O1-TRIAL: the loops under the trial size unrolled by the pin's
@@ -634,8 +637,12 @@ fn compiled_module_at_size(
     name: &str,
     options: &Options,
     dimensions: &[Dimension],
+    budget: usize,
     unpadded: &dyn Fn(&masm::Module) -> Option<Sizes>,
 ) -> Result<masm::Module, String> {
+    // The builds left: a dimension past them is not tried.
+    let budget = std::cell::Cell::new(budget);
+    let afford = || budget.get().checked_sub(1).map(|left| budget.set(left)).is_some();
     let _ = Noted::take();
     let base_program = optimized_program(module.clone(), options)?;
     let noted = Noted::take();
@@ -661,6 +668,9 @@ fn compiled_module_at_size(
     let mut kept: Vec<(Dimension, (i64, Option<f64>), Result<Variant, Program>)> = Vec::new();
     let mut unpaid = Vec::new();
     for dimension in active {
+        if !afford() {
+            continue;
+        }
         let program = dimension.compile(|| optimized_program(module.clone(), &again))?;
         let _ = Noted::take();
         let cut = differing(&base.program.modules[0], &program.modules[0]);
@@ -754,6 +764,9 @@ fn compiled_module_at_size(
     let (kept_outline, kept): (Vec<_>, Vec<_>) =
         kept.map(|(one, _, _)| one).partition(|one| *one == Dimension::OutlineCalls);
     for dimension in kept.into_iter().chain(unpaid).chain(kept_outline).chain(unpaid_outline) {
+        if !afford() {
+            continue;
+        }
         accepted.push(dimension);
         let program = compiled_with(&accepted, || optimized_program(module.clone(), &again))?;
         let _ = Noted::take();

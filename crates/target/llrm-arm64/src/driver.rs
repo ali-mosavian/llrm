@@ -752,15 +752,11 @@ fn compiled(
     dumping.set(false);
     let mut best = once((false, false, false, false, 0))?;
     let notes = std::mem::take(&mut best.3);
-    // DEVIATE TRIAL-CAP (`Tuning::trial_insts_max`): a module with a function
-    // over the bound is built once; each trial below builds the whole module
-    // again.
-    let cap = crate::dag::function::tuning().trial_insts_max;
-    if cap.is_some_and(|most| {
-        best.1.iter().any(|function| function.blocks.iter().map(crate::emit::words).sum::<usize>() > most)
-    }) {
-        return Ok((best.0, best.1));
-    }
+    // TRIAL-CAP (`Tuning::trial_builds`): each trial below builds the whole
+    // module again; past the cap a module makes fewer, the first in the order
+    // the trials are tried.
+    let largest =
+        best.1.iter().map(|function| function.blocks.iter().map(crate::emit::words).sum::<usize>()).max().unwrap_or(0);
     // Each trial is built against the base alone; those that pay are then
     // added largest saving first, each kept only where it is chosen over the
     // code so far. A trial built on another's code can find nothing left to
@@ -856,6 +852,18 @@ fn compiled(
     if notes.divides {
         trials.push(Trial::Divides);
     }
+    // A trial's builds: the inline trial's two (every group, then the groups
+    // kept), the others' one; each trial is tried alone and with the others.
+    let builds = |trial: Trial| if trial == Trial::Inlined { 2 } else { 1 };
+    let full = 2 * trials.iter().map(|one| builds(*one)).sum::<usize>();
+    let budget = std::cell::Cell::new(crate::dag::function::tuning().trial_builds(true, largest, full));
+    if budget.get() == 0 {
+        return Ok((best.0, best.1));
+    }
+    let afford = |trial: Trial| {
+        let left = budget.get();
+        (left >= builds(trial)).then(|| budget.set(left - builds(trial))).is_some()
+    };
     let base = State::default();
     // The trials that pay alone: the trial, the sites it inlines, its price
     // and its build.
@@ -895,6 +903,9 @@ fn compiled(
     };
     let mut unpaid = Vec::new();
     for trial in trials {
+        if !afford(trial) {
+            continue;
+        }
         let (sites, built) = if trial == Trial::Inlined {
             match inlined_on(&base, &best)? {
                 Some(one) => one,
@@ -937,6 +948,9 @@ fn compiled(
         .chain(unpaid.into_iter().map(|trial| (trial, Vec::new())))
         .collect();
     for (trial, sites) in again {
+        if !afford(trial) {
+            continue;
+        }
         // The groups to inline are decided again on the code so far
         // (QB refs.c: four groups against the base, two on the others').
         let (next, built) = if trial == Trial::Inlined {

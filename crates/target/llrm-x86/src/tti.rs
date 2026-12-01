@@ -1352,8 +1352,13 @@ impl Tti for X86 {
         self.tuning.rep_stos_at_size_max
     }
 
-    fn trial_insts_max(&self) -> Option<usize> {
-        self.tuning.trial_insts_max
+    fn trial_builds(
+        &self,
+        at_size: bool,
+        largest: usize,
+        full: usize,
+    ) -> usize {
+        self.tuning.trial_builds(at_size, largest, full)
     }
 
     fn rep_stos_priced_unit(&self) -> bool {
