@@ -7412,3 +7412,17 @@ fn a_wide_multiply_of_two_narrow_variables_stays_narrowed_at_m64() {
     );
     assert!(mnemonics(&listing, "pmullw") > 0, "{listing}");
 }
+
+/// Lane 0 of a `v2i64` known to fit 32 bits is read by `movd r32` (the pin's
+/// `X86upperzero` pattern), one byte under `movq r64`; the predicate was
+/// never true (VEC-PRED1).
+#[test]
+fn a_v2i64_lane_that_fits_32_bits_is_read_by_movd_at_m64() {
+    let module = "target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n\
+        define i64 @f(ptr %p, ptr %q) {\n  %x = load <2 x i64>, ptr %p\n  %y = load <2 x i64>, ptr %q\n\
+        %s = add <2 x i64> %x, %y\n  %m = lshr <2 x i64> %s, <i64 32, i64 32>\n  store <2 x i64> %m, ptr %q\n\
+        %e = extractelement <2 x i64> %m, i64 0\n  ret i64 %e\n}\n";
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--no-midend"]), module, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(listing.lines().any(|line| line.trim_start().starts_with("movd") && line.contains("eax")), "{listing}");
+}
