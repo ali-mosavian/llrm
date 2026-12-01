@@ -15,7 +15,7 @@
 //! b2: %m = mul <8 x i64> %e, %s            =>     %m = mul <8 x i64> %e, %s
 //! ```
 //!
-//! DEVIATE SK1 (owner llrm-arm64-vec, exit 2026-11-27): the other arms (the
+//! DEVIATE SK1 arm64 2026-12-15 (closes when class row MISC lands): the other arms (the
 //! `smull`/`umull`/`sqdmull`/`fma` intrinsics, `FMul`, `Add`, `Sub`, the
 //! shifts, `Select`, `GetElementPtr`, the SVE and SME ones) are not
 //! translated: nothing here selects what they sink for.

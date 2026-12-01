@@ -20,7 +20,7 @@
 //! (`slptree`); the first such window that pays is made and the function is
 //! looked at again, so no plan names a scalar another has gone from.
 //!
-//! DEVIATE SLP1 (owner arm64, exit 2026-11-24): the narrower tree
+//! DEVIATE SLP1 arm64 2026-12-15 (closes when class row SLP lands): the narrower tree
 //! `slptree` states.
 //!
 //! # Runs

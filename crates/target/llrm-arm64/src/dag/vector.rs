@@ -6,16 +6,13 @@
 //! ([AArch64AddressingModes.h
 //! L486](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/MCTargetDesc/AArch64AddressingModes.h#L486)).
 //!
-//! DEVIATE VEC1: a `BUILD_VECTOR` that is a splat of a constant, the all-zeros
-//! and all-ones vectors, a splat of one value, a value in lane 0 alone, or one
-//! constant in several lanes with the others inserted is lowered; a constant
-//! that is no splat is declined to the legalizer's pool load; any other (the
-//! pin builds it with `INSERT_VECTOR_ELT`) is declined and the block refused. A
-//! constant with undefined lanes is tried only as the splat of its defined
-//! lanes (`UndefBits` of `ConstantBuildVector` is not tried), and `FMOV`, the
-//! `FNEG` forms and SVE are not made. A shuffle is lowered where it is a
-//! splat of a scalar (`DUP`); `DUPLANE` and the other masks are declined.
-//! Exit: the rest of both lowerings, with reverse (`REV64`) first.
+//! DEVIATE VEC1 arm64 2026-12-15 (closes when class row VEC lands): a `BUILD_VECTOR` that is a splat of a constant, the
+//! all-zeros and all-ones vectors, a splat of one value, a value in lane 0 alone, or one constant in several lanes with
+//! the others inserted is lowered; a constant that is no splat is declined to the legalizer's pool load; any other (the
+//! pin builds it with `INSERT_VECTOR_ELT`) is declined and the block refused. A constant with undefined lanes is tried
+//! only as the splat of its defined lanes (`UndefBits` of `ConstantBuildVector` is not tried), and `FMOV`, the `FNEG`
+//! forms and SVE are not made. A shuffle is lowered where it is a splat of a scalar (`DUP`); `DUPLANE` and the other
+//! masks are declined. Exit: the rest of both lowerings, with reverse (`REV64`) first.
 
 use llrm_codegen::backend::selectiondag::SDNodeFlags;
 use llrm_codegen::backend::selectiondag::SDValue;
@@ -244,10 +241,8 @@ pub fn lower_build_vector(
         return Some(vec);
     }
     // "If all else fails, just use a sequence of INSERT_VECTOR_ELT": lane 0 by
-    // `SCALAR_TO_VECTOR`, the others inserted. DEVIATE VEC6 (owner
-    // llrm-arm64-vec, exit 2026-11-24): the branches before it in the pin
-    // (`PreferDUPAndInsert`, two `DUP`s joined, `ReconstructShuffle`) are not
-    // translated.
+    // `SCALAR_TO_VECTOR`, the others inserted. DEVIATE VEC6 arm64 2026-12-15 (closes when class row VEC lands): the
+    // branches before it in the pin (`PreferDUPAndInsert`, two `DUP`s joined, `ReconstructShuffle`) are not translated.
     let index_ty = EVT::I64;
     let mut vec = dag.get_undef(vt);
     let mut at = 0;
@@ -550,9 +545,8 @@ fn skip_extension_for_vector_mull(
 
 /// `performTruncateCombine`, the `DUP` arm
 /// ([L23964](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L23964)):
-/// a 64-bit truncate of a splat is the splat of the truncated scalar. DEVIATE
-/// MUL2 (owner llrm-arm64-vec, exit 2026-11-24): the `ADDHN` and the
-/// `extract_vector_elt` arms are not translated.
+/// a 64-bit truncate of a splat is the splat of the truncated scalar. DEVIATE MUL2 arm64 2026-12-15 (closes when class
+/// row VEC lands): the `ADDHN` and the `extract_vector_elt` arms are not translated.
 pub fn truncate_combine(
     dag: &mut SelectionDAG,
     node: SDValue,
@@ -574,9 +568,8 @@ pub fn truncate_combine(
 /// `performDUPCombine`, the first arm
 /// ([L22164](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L22164)):
 /// "If "v2i32 DUP(x)" and "v4i32 DUP(x)" both exist, use an extract from the
-/// 128bit vector version." DEVIATE MUL3 (owner llrm-arm64-vec, exit
-/// 2026-11-24): the `DUP` of a load, of a float compare or of an extracted
-/// lane, and `performPostLD1Combine`, are not translated.
+/// 128bit vector version." DEVIATE MUL3 arm64 2026-12-15 (closes when class row VEC lands): the `DUP` of a load, of a
+/// float compare or of an extracted lane, and `performPostLD1Combine`, are not translated.
 pub fn dup_combine(
     dag: &mut SelectionDAG,
     node: SDValue,
@@ -628,9 +621,8 @@ fn double_lanes(vt: EVT) -> Option<EVT> {
 /// `performMULLCombine`, `tryCombineLongOpWithDup`
 /// ([L24761](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L24761)):
 /// a long multiply of the high half of a vector and a splat takes the high
-/// half of a wider splat, so that `SMULL2` matches. DEVIATE MUL4 (owner
-/// llrm-arm64-vec, exit 2026-11-24): `tryCombineMULLWithUZP1` is not
-/// translated.
+/// half of a wider splat, so that `SMULL2` matches. DEVIATE MUL4 arm64 2026-12-15 (closes when class row VEC lands):
+/// `tryCombineMULLWithUZP1` is not translated.
 pub fn mull_combine(
     dag: &mut SelectionDAG,
     node: SDValue,
@@ -714,10 +706,9 @@ pub fn lower_vector_shuffle(
     if dag.opcode(v1) == ISD::BuildVector && dag.constant(dag.operand(v1, lane as usize)).is_none() {
         return Some(dag.get_node(ISD::Target(aarch64_isd::DUP), vt, &[dag.operand(v1, lane as usize)]));
     }
-    // `constructDup`: `DUPLANE` of the lane of the vector. DEVIATE VEC1
-    // (owner llrm-arm64-vec, exit 2026-11-24): only a 128-bit source of the
-    // result's own type; the pin also widens a 64-bit one and extracts a
-    // lane from a wider one.
+    // `constructDup`: `DUPLANE` of the lane of the vector. DEVIATE VEC1 arm64 2026-12-15 (closes when class row VEC
+    // lands): only a 128-bit source of the result's own type; the pin also widens a 64-bit one and extracts a lane from
+    // a wider one.
     if dag.value_type(v1) != vt || vt.size_in_bits() != 128 {
         return None;
     }
@@ -864,7 +855,7 @@ fn reduction_node(
 ) -> SDValue {
     let vector = dag.operand(node, 0);
     let reduced = dag.get_node(ISD::Target(opcode), dag.value_type(vector), &[vector]);
-    // DEVIATE VEC9 (owner llrm-arm64-vec, exit 2026-11-24): the pin takes lane
+    // DEVIATE VEC9 arm64 2026-12-15 (closes when class row VEC lands): the pin takes lane
     // 0 of a 64-bit result by `EXTRACT_VECTOR_ELT` of the widened vector;
     // no 64-bit vector is extracted from here, so the register is read
     // whole (`fmov`), the same instruction the pin ends on.
@@ -921,7 +912,7 @@ fn bitwise_reduce(
 /// A `v2i32` reduction: the register read whole, its two lanes combined as
 /// scalars.
 ///
-/// DEVIATE VEC10 (owner llrm-arm64-vec, exit 2026-11-24): the pin selects
+/// DEVIATE VEC10 arm64 2026-12-15 (closes when class row VEC lands): the pin selects
 /// `ADDPv2i32`/`SMAXPv2i32` and reads lane 0; the pairwise forms of a
 /// 64-bit vector are not here, so `fmov`, `lsr` and the scalar operation take
 /// their place (the same result, more instructions).
@@ -1079,9 +1070,8 @@ pub fn lower_vsetcc(
 /// ([L8126](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L8126)):
 /// an extending load of a vector that is 32 bits wide in memory (`v4i8`,
 /// `v2i16`) is one scalar load into a vector register, then widened by
-/// extensions in registers. DEVIATE VEC12 (owner llrm-arm64-vec, exit
-/// 2026-11-24): `v2i8`, which the pin loads as an `f16`, has no type here and
-/// is declined, and so is a volatile access.
+/// extensions in registers. DEVIATE VEC12 arm64 2026-12-15 (closes when class row VEC lands): `v2i8`, which the pin
+/// loads as an `f16`, has no type here and is declined, and so is a volatile access.
 pub fn lower_small_vector_ext_load(
     dag: &mut SelectionDAG,
     node: SDValue,

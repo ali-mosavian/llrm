@@ -1558,7 +1558,7 @@ fn reads_outer_counter(
                     one.opcode,
                     Opcode::Binary(_) | Opcode::Cast(_) | Opcode::ICmp(_) | Opcode::Phi | Opcode::GetElementPtr { .. }
                 );
-                // DEVIATE ARM64-UNROLL-PRICE (owner arm64, exit 2026-11-30): a
+                // DEVIATE ARM64-UNROLL-PRICE arm64 2026-12-15 (closes when class row LOOP lands): a
                 // load reads its address, which is addressing,
                 // not data (tile -O2: `tile[(y + dy) & 63]
                 // [(x + dx) & 63]` bypassed the pricing for 364 B and 2,155
@@ -1572,9 +1572,8 @@ fn reads_outer_counter(
                 // gcc's 212).
                 sink &=
                     !matches!(one.opcode, Opcode::Call(_) | Opcode::Invoke(_)) || call_may_fold_arguments(run, inst);
-                // DEVIATE ARM64-UNROLL-PRICE: nor a store into a local array
-                // that stays in memory, which the copies still
-                // run (matmul -O2: `a` and `b` filled by `(i +
+                // DEVIATE ARM64-UNROLL-PRICE arm64 2026-12-15 (closes when class row LOOP lands): nor a store into a
+                // local array that stays in memory, which the copies still run (matmul -O2: `a` and `b` filled by `(i +
                 // j) % 3`, read by the rolled `k` loop).
                 if sink
                     && matches!(one.opcode, Opcode::Store { .. })

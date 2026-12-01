@@ -20,7 +20,7 @@
 //! `vectorizeTree` makes each bundle's vector after its last scalar, and the
 //! vector store at the last store.
 //!
-//! DEVIATE SLP1 (owner arm64, exit 2026-11-24): the tree has no reordered or
+//! DEVIATE SLP1 arm64 2026-12-15 (closes when class row SLP lands): the tree has no reordered or
 //! reversed loads, no alternate-opcode or gather-of-loads entries and
 //! no operand look-ahead past the shallow score; the scale by the loop's trip
 //! count is left out (it multiplies every entry alike, so the sign of the
@@ -28,7 +28,7 @@
 //! as a gather lane, or an external user placed before its bundle's last
 //! scalar, makes the tree not form (the pin's scheduler may order it).
 //!
-//! DEVIATE SLP3 (owner arm64, exit 2026-11-24): `BlockScheduling`'s dependency
+//! DEVIATE SLP3 arm64 2026-12-15 (closes when class row SLP lands): `BlockScheduling`'s dependency
 //! graph is not built: a load that stands after one of the window's stores must
 //! be one that `BasicAA`, scoped-noalias and TBAA say cannot read its bytes,
 //! and nothing else between the first load and the last store may write memory,
@@ -919,8 +919,8 @@ impl Builder<'_, '_, '_> {
     }
 
     /// `canReuseExtract`: the `extractelement`s read lane `i` of one vector of
-    /// their own count at `i`, in order (DEVIATE SLP5: no other order, no
-    /// resize, no vector the tree makes); the vector.
+    /// their own count at `i`, in order (DEVIATE SLP5 arm64 2026-12-15 (closes when class row SLP lands): no other
+    /// order, no resize, no vector the tree makes); the vector.
     fn extracted_vector(
         &self,
         insts: &[InstId],
@@ -1746,8 +1746,8 @@ impl<'a> StoreSeparation<'a> {
     }
 }
 
-/// DEVIATE SLP3: the scalars of the tree can stand as vectors where the last of
-/// each bundle is.
+/// DEVIATE SLP3 arm64 2026-12-15 (closes when class row SLP lands): the scalars of the tree can stand as vectors where
+/// the last of each bundle is.
 fn schedulable(
     unit: &MemUnit,
     function: &Function,
@@ -1845,9 +1845,8 @@ fn schedulable(
 }
 
 /// `getScaleToLoopIterations`: how often an entry's cost is paid
-/// (`-slp-cost-loop-trip-count` 2). DEVIATE SLP4 (owner arm64, exit
-/// 2026-11-24): `getLoopEstimatedTripCount` (profile weights) is not read; a
-/// loop without a constant trip count counts 2.
+/// (`-slp-cost-loop-trip-count` 2). DEVIATE SLP4 arm64 2026-12-15 (closes when class row SLP lands):
+/// `getLoopEstimatedTripCount` (profile weights) is not read; a loop without a constant trip count counts 2.
 pub(crate) struct Scaler<'a> {
     se: std::cell::RefCell<&'a mut ScalarEvolution>,
     cx: &'a Cx<'a>,
@@ -2023,9 +2022,8 @@ fn entry_costs(
                 // The first user outside fixes the scale
                 // (`ExtractCostCalculated`).
                 if let Some(used) = function.users(result).iter().find(|used| !made.contains_key(&used.user)) {
-                    // DEVIATE SLP5: the extract of an extract (the pin keeps
-                    // the scalar when it costs less) is not
-                    // made.
+                    // DEVIATE SLP5 arm64 2026-12-15 (closes when class row SLP lands): the extract of an extract (the
+                    // pin keeps the scalar when it costs less) is not made.
                     if matches!(entry.kind, Kind::Extract(_)) {
                         return None;
                     }

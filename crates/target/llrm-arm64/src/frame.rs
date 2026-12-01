@@ -417,7 +417,7 @@ fn layout(
     // register that would leave a half pair below takes the gap under it.
     let mut gap = area != 8 * registers;
     let mut top = area;
-    // DEVIATE FR-LOW (beyond the pin; owner arm64, exit 2026-11-30): on ELF a
+    // DEVIATE FR-LOW arm64 2026-12-15 (closes when class row LOOP lands): on ELF a
     // frame that has locals and saved registers and fits one `stp [sp, #-N]!`
     // puts the saved registers lowest and the locals above them, as gcc does:
     // the stack pointer moves in the first store and the last load, not in a

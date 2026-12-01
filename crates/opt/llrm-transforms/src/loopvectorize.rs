@@ -625,7 +625,7 @@ fn extract(
                 let lane = element_ty(cx, value_ty).ok_or(Skipped("An element type the target has no vector of"))?;
                 // `CM_Interleave`: a member of a full group of two or four
                 // (a factor of three needs the pin's padded concatenation,
-                // DEVIATE LV-I2, owner llrm-arm64-vec, exit 2026-11-24) is
+                // DEVIATE LV-I2 arm64 2026-12-15 (closes when class row VEC lands)) is
                 // widened with the group, at its insert position; the other
                 // members have no recipe of their own.
                 if !reverse
@@ -680,13 +680,10 @@ fn extract(
                 // is a reverse access (`CM_Widen_Reverse`), widened on the
                 // lowest address of its lanes. The pin's reverses cancel
                 // (`simplifyReverses`) when every access of the loop is one,
-                // and then no lane is permuted. DEVIATE LV-R1 (owner
-                // llrm-arm64-lv, exit 2026-11-24): any other access of such a
-                // loop would keep a reverse `shufflevector`, which the arm64
-                // selector declines (VEC1).
-                // `CM_Scalarize` of an access whose stride is no constant: the
-                // address is replicated per lane, so it must be arithmetic
-                // of the induction and of loop-invariant values only.
+                // and then no lane is permuted. DEVIATE LV-R1 arm64 2026-12-15 (closes when class row VEC lands): any
+                // other access of such a loop would keep a reverse `shufflevector`, which the arm64 selector declines
+                // (VEC1). `CM_Scalarize` of an access whose stride is no constant: the address is replicated per lane,
+                // so it must be arithmetic of the induction and of loop-invariant values only.
                 let mut replicate = false;
                 let stride = match get_ptr_stride(se, cx, value_ty, ptr, header, &strides, true) {
                     Some(1) if !reverse => 1,
@@ -1174,7 +1171,7 @@ fn extract(
     }
     // The lanes of an induction count down in iteration order, those of a
     // reverse access in memory order: the pin reverses one of them.
-    // DEVIATE LV-R1 (owner llrm-arm64-lv, exit 2026-11-27): left scalar.
+    // DEVIATE LV-R1 arm64 2026-12-15 (closes when class row VEC lands): left scalar.
     if reverse
         && steps.iter().any(|one| matches!(one, Step::Induction(_)))
         && steps.iter().any(|one| matches!(one, Step::Access(_)))
@@ -2347,9 +2344,8 @@ impl FunctionPass for LoopVectorize {
                 let dep = lai.dep_checker();
                 let widen_compares = self.compares || tti.selects_vector_compares();
                 // The groups; a gapped load group needs a scalar epilogue,
-                // which the skeleton does not keep (DEVIATE
-                // LV-I3, owner llrm-arm64-vec, exit
-                // 2026-11-24): released.
+                // which the skeleton does not keep (DEVIATE LV-I3 arm64 2026-12-15 (closes when class row VEC lands)):
+                // released.
                 let groups = (self.interleaves || tti.selects_interleaved_accesses()).then(|| {
                     let mut groups = InterleavedAccessInfo::analyze(se, &cx, header, &lai, false);
                     groups.invalidate_groups_requiring_scalar_epilogue();

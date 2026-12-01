@@ -1147,10 +1147,9 @@ fn strengthen_right_shift(
 /// `visitIVCast`: update the information about the induction variable that is
 /// extended by this sign or zero extend operation. This is used to determine
 /// the final width of the IV before actually widening it.
-/// DEVIATE IND-MASK: the extensions of `mask`, an `and` of the counter's chain
-/// with a constant, count as extensions of the counter on a target that asks
-/// (`Tti::indvars_widens_narrow_counter_through_masks`) and whose width for
-/// the counter is not legal.
+/// DEVIATE IND-MASK arm64 2026-12-15 (closes when class row VEC lands): the extensions of `mask`, an `and` of the
+/// counter's chain with a constant, count as extensions of the counter on a target that asks
+/// (`Tti::indvars_widens_narrow_counter_through_masks`) and whose width for the counter is not legal.
 fn visit_masked_extensions(
     e: &mut Edit,
     mask: InstId,

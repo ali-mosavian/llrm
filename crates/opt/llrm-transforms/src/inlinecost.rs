@@ -1668,8 +1668,8 @@ impl<'a> Analyzer<'a> {
         if target == self.site.callee_id
             && (!self.params.allow_recursive_call
                 || if self.peels_linear_recursion() {
-                    // DEVIATE REC-9: gcc's bar for a copy of a small function;
-                    // the rest is the peeling's own caps.
+                    // DEVIATE REC-9 arm64 2026-12-15 (closes when class row LOOP lands): gcc's bar for a copy of a
+                    // small function; the rest is the peeling's own caps.
                     crate::inline::gcc_insns(self.callee) - 1 > crate::inline::MAX_INLINE_INSNS_AUTO
                 } else {
                     crate::inline::gcc_work(self.callee) > self.params.recursive_callee_limit

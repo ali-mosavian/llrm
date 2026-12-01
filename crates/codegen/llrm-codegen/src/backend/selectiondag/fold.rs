@@ -383,7 +383,7 @@ impl SelectionDAG {
             // [SelectionDAG.cpp#L8733](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/SelectionDAG.cpp#L8733)):
             // of undef, of a lane past the end, of a `BUILD_VECTOR` and of an
             // `INSERT_VECTOR_ELT`, "often formed while vector operations are
-            // lowered to scalars". DEVIATE EV1:
+            // lowered to scalars". DEVIATE EV1 arm64 2026-12-15 (closes when class row VLEG lands):
             // the `CONCAT_VECTORS`, `SPLAT_VECTOR` and
             // one-lane `EXTRACT_SUBVECTOR` cases are not made.
             ISD::ExtractElement if self.value_type(n1).is_vector() => {
