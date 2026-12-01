@@ -250,7 +250,7 @@ pub struct Tuning {
     /// x_sf_mul 82587 -> 88263 (88107). Recovery: weigh callee size against
     /// the site's frequency and loop depth.
     pub inline_o1_unit_bytes_milli: i64,
-    /// DEVIATE INL-O2 RATE (owner x86-m32, exit 2026-11-22): what a byte of
+    /// DEVIATE INL-O2 (rate; owner x86-m32, exit 2026-11-22): what a byte of
     /// growth is worth, in thousandths of a clock, to a speed caller's inline
     /// (`Tti::speed_inline_milliclocks_per_byte`; the pin has no such rule).
     /// m32 keeps it for trials only (`speed_inline_rate_cuts_under_bar`).
@@ -323,9 +323,9 @@ pub struct Tuning {
     /// The largest constant fill (bytes) of less than dword alignment
     /// `rep_stos_at_size` takes; a larger one is the pin's `memset` call
     /// (`emitConstantSizeRepstos`: `Size > MaxInlineSizeThreshold`, 128). Like
-    /// `rep_movs_at_size_max`; DEVIATE REP-STOS-OS bounds itself to the pin's
-    /// limit (owner x86-m32, exit 2026-12-21, measured 2026-11-30 QB m32 -Os:
-    /// ours is -167 B vs the pin in 12 modules, -O2 none).
+    /// `rep_movs_at_size_max`. DEVIATE REP-STOS-OS (owner x86-m32, exit
+    /// 2026-12-21, measured 2026-11-30 QB m32 -Os: ours is -167 B vs the pin in
+    /// 12 modules, -O2 none): bounds itself to the pin's limit.
     pub rep_stos_at_size_max: u64,
     /// DEVIATE TRIAL-CAP (owner m68k, exit 2026-12-20): a size bound, not a
     /// function condition. A function whose first build has more instructions
@@ -803,7 +803,7 @@ pub struct Tuning {
     /// B, -O2 +81, -Os -15; goes when the pin's is no worse): see
     /// `Tti::lsr_phi_operand_uses`.
     pub lsr_phi_operand_uses: bool,
-    /// DEVIATE LU14 on a flat target (owner x86-m16, exit 2026-12-21; m32
+    /// DEVIATE LU14 (on a flat target; owner x86-m16, exit 2026-12-21; m32
     /// dropped it 2026-11-30: with the pin's order QB m32 is -103 B at -O2
     /// and -53 B at -Os, clocks equal on 14 programs): LSR's
     /// search also takes the uses in the opposite order and keeps that

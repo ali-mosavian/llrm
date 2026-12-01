@@ -38,7 +38,7 @@
 //! reads floats, null and aggregates), and `processStore`'s promotion of an
 //! aggregate store to a memset is absent. Exit: S2, with the float constants.
 //! DEVIATE 4: unreachable blocks are walked. Exit: none needed.
-//! DEVIATE 5 (MEMSET-GAP, owner x86-m64, exit 2026-12-31;
+//! DEVIATE MEMSET-GAP (owner x86-m64, exit 2026-12-31;
 //! `Tuning::memset_gap_merge_at_size`, optsize functions): a store of another
 //! value to the same object does not end the scan. Two memsets, and what lies
 //! between them, are one memset placed before the first such store when those

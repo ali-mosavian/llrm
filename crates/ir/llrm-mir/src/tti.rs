@@ -2534,10 +2534,10 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE LG1, LG2: `GenerateICmpZeroScales` scales a compare against zero
-    /// by a factor whose product may wrap, where it is still a zero test
-    /// (`lsr_generate`). False: `getExactSDiv`'s no-overflow check alone, as
-    /// the pin has it (wasm). owner: wasm, exit: 2026-12-04.
+    /// DEVIATE LG1, LG2 (owner wasm, exit 2026-12-04): `GenerateICmpZeroScales`
+    /// scales a compare against zero by a factor whose product may wrap, where
+    /// it is still a zero test (`lsr_generate`). False: `getExactSDiv`'s
+    /// no-overflow check alone, as the pin has it (wasm).
     fn lsr_scales_zero_compare_past_overflow(&self) -> bool {
         true
     }
