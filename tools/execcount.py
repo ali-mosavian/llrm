@@ -153,7 +153,7 @@ def defines(exe, symbol: str) -> bool:
 
 
 def detclock_linked(exe) -> bool:
-    return defines(exe, "__wrap_clock_gettime")
+    return defines(exe, "llrm_detclock_step_ns")
 
 
 def conditions(exe) -> str:
