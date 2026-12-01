@@ -510,10 +510,14 @@ pub struct Mos<const STACK: bool>;
 impl<const STACK: bool> Target for Mos<STACK> {
     /// DEVIATE 6502-COPY-ORDER (owner x87, exit 2026-12-31): the coalescer's
     /// copy order treats a pinned end as a register since #11058; here the
-    /// pinned copies stay in the ordinary order (the loop index lived in `a`,
-    /// `clc; adc #1` for `inx`: tests/run/c 197 programs at -Os +5,030 B,
-    /// 40 grown). Exit: closes when the register order is at most the
-    /// ordinary one on that corpus at -Os and -O2.
+    /// pinned copies stay in the ordinary order. The loop index then lives in
+    /// x (`inx; cpx`), not in `a` (`clc; adc #1`): tests/run/c, 197 programs,
+    /// -Os +5,030 B and 40 grown with the register order. The pin's llvm-mos
+    /// (a40207a371b6, `clang --target=mos -O2`) keeps that index in `a` as
+    /// the register order does, so this is measured against our own parent
+    /// and not mirrored. Exit: closes when the register order gives a
+    /// corpus no larger than the ordinary one at -Os and -O2 and
+    /// `a_loop_bound_in_x_is_compared_with_cpx` passes with it.
     fn pins_are_physical() -> bool {
         false
     }

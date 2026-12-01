@@ -455,3 +455,11 @@ fn a_function_whose_branches_fold_scans_each_blocks_terminators_a_few_times() {
     assert!(small > 0, "premise: no predecessor was asked for");
     assert!(large <= 6 * small, "{small} instructions scanned for 20 blocks, {large} for 80");
 }
+
+/// The copy order's reading of a pinned value is true unless a target says
+/// otherwise (#11058's order; 6502 alone states false).
+#[test]
+fn a_target_that_says_nothing_keeps_pinned_copies_as_registers_in_the_copy_order() {
+    use llrm_spike_mf::regalloc::Target;
+    assert!(Windowed::pins_are_physical());
+}
