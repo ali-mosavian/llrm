@@ -421,8 +421,10 @@ pub struct Tuning {
     /// the pin). LLVM 20 priced it 4: a 32-trip loop with a `srem` by a
     /// constant (loop_interchange's `checksum`) was 259 units against the
     /// threshold 300 there and 386 in the pin, so clang 20 unrolls it and the
-    /// pin does not. DEVIATE DIVCONST-SIZE (owner llrm-target-x86-m64-b, exit
-    /// 2026-11-30); none: the pin's.
+    /// pin does not. DEVIATE DIVCONST-SIZE (owner x86-m64, exit 2026-12-31 or
+    /// when the pin's is no larger on QB m64 Os whole bytes; measured
+    /// 2026-12-01 at 8839355d1e, the pin's minus ours: QB m64 Os whole +4 B,
+    /// channel.c); none: the pin's.
     pub div_by_constant_size_cost: Option<u32>,
     /// The code-size cost of a scalar divide or remainder by a variable: the
     /// pin's X86 table says 2, LLVM 20 priced every divide 4. A loop whose

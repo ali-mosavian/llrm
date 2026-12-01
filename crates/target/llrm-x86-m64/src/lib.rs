@@ -605,8 +605,7 @@ impl llrm_target::Target for M64 {
                             inline_last_call_in_cold_site: true,
                             unroll_prices_nest: true,
                             rotation_guard_must_fold_at_size: true,
-                            // DEVIATE SELOPT-C (owner m64-b, exit 2026-11-24):
-                            // see
+                            // DEVIATE SELOPT-C (owner x86-m64): see
                             // `selectoptimize::SelectOptimizePass`.
                             branch_constant_arm_selects: true,
                             // INL-O2 RATE is retired at m64: bytes are not
@@ -652,16 +651,7 @@ impl llrm_target::Target for M64 {
                             // 2026-11-30), as m32: copies are 2 deep at -O2
                             // and -O3, not gcc's 8.
                             recursive_inlining_depth: Some((2, 2)),
-                            // DEVIATE REC-2-LOSERS (owner m64, exit
-                            // 2026-11-21): the copies cost net (clk + 0.312 B)
-                            // against none on recchop -O3 +1020 (2194 B),
-                            // bintree -O3 +134 (1160 B, 0 clk),
-                            // recpow -O2 +4002 (peeled). Their bodies are load
-                            // chains the call overhead hides under (call share
-                            // 52%, 45%); fib/frames/rectwo are 83-93% and win
-                            // 42k-250k. A call-share bar costs queens -O3 -2492
-                            // (share 24%); the fix is a trial copy priced by
-                            // the sheet's latencies. DEVIATE REC5-1 (owner w2,
+                            // DEVIATE REC5-1 (owner w2,
                             // exit 2026-11-20), as m32.
                             ipsccp_widen_keeps_sign: true,
                             ipsccp_widen_keeps_sign_at_size: true,
@@ -696,8 +686,7 @@ impl llrm_target::Target for M64 {
                             // DEVIATE IMM-1 (owner greedy-os-causes, exit
                             // 2026-11-20): see Tuning.
                             immediate_forms_at_size: true,
-                            // DEVIATE DIVCONST-SIZE (owner
-                            // llrm-target-x86-m64-b, exit 2026-11-30): see
+                            // DEVIATE DIVCONST-SIZE (owner x86-m64): see
                             // Tuning.
                             div_by_constant_size_cost: Some(4),
                             // DEVIATE DIVVAR-SIZE (owner x87-cordic-2, exit
