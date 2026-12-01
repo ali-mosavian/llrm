@@ -562,10 +562,8 @@ fn priced_verdict(
     }
     // The analysis has already folded the loads of a constant table out of the
     // bytes it counts: crediting them again took mul_words_to_long -O3's
-    // +51 B to 0 B. Only in the no-growth variant, which a compile of the
-    // module must beat to be kept (the default rate keeps its credit, as the
-    // other targets' rows were tuned on it).
-    let credited = if analysis.is_some() && rate >= NO_GROW_RATE { promoted - tables } else { promoted };
+    // +51 B to 0 B, and QB keymap's 21-trip string scan from ~84 B to 3.
+    let credited = if analysis.is_some() { promoted - tables } else { promoted };
     let added = (added - i64::from(trips) * credited * bytes.load).max(0);
     let added = (added - merged_store_credit(run, se, analyzed, lp, trips)).max(0);
     let credited_operands =
@@ -650,32 +648,30 @@ fn priced_verdict(
             (((milli + 500) / 1000 - spill_clocks) * runs, (throughput::resource_bound(tp, &trip.load), trip.chain))
         }
     };
-    why(
-        run,
-        lp,
-        &Priced {
-            trips,
-            saved,
-            added,
-            body_bytes,
-            units: unrolled_units,
-            rolled: unit,
-            promoted,
-            ints,
-            floats,
-            rmw,
-            spilled,
-            float_file: run.outer.target().float_registers(),
-            rate,
-            saved_units,
-            unit_clocks: body_clocks / unit,
-            constant_clocks,
-            runs,
-            resource: bound.0,
-            chain: bound.1,
-        }
-        .line(),
-    );
+    let priced = Priced {
+        trips,
+        saved,
+        added,
+        body_bytes,
+        units: unrolled_units,
+        rolled: unit,
+        promoted,
+        ints,
+        floats,
+        rmw,
+        spilled,
+        float_file: run.outer.target().float_registers(),
+        rate,
+        saved_units,
+        unit_clocks: body_clocks / unit,
+        constant_clocks,
+        runs,
+        resource: bound.0,
+        chain: bound.1,
+    };
+    #[cfg(test)]
+    PRICED.with(|seen| seen.borrow_mut().push((added, priced.line())));
+    why(run, lp, &priced.line());
     unroll_pays(saved, added, rate)
 }
 
@@ -715,6 +711,13 @@ fn enclosing_runs(
         around = parent.get_parent_loop();
     }
     runs
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The bytes each priced unroll on this thread was found to add, with its
+    /// line.
+    pub(crate) static PRICED: std::cell::RefCell<Vec<(i64, String)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// What a priced unroll weighed, the line of `LLRM_DEBUG=unroll`: `floats` and

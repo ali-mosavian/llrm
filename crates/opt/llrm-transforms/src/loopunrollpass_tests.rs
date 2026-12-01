@@ -2234,3 +2234,58 @@ done:
     let after = printed(&module);
     assert_eq!(after.matches("load i64, ptr @g").count(), after.matches("store atomic").count(), "{after}");
 }
+
+/// QB keymap m32 -O1: a 21-trip scan of a constant string was priced "adds 0
+/// B". The analysis had already folded the table's loads out of the copies it
+/// counts (a compare and a branch each), and the price credited the same loads
+/// again: here it priced 3 B where the folded copies alone price 24 B.
+#[test]
+fn test_a_scan_of_a_constant_table_is_priced_at_the_copies_it_leaves() {
+    let mut module = parsed(
+        "@s = internal constant [22 x i8] c\"~!@#$%^&*()_+{}|:\\22<>?\\00\"
+
+define i32 @f(i8 %c) {
+entry:
+  br label %loop
+
+loop:
+  %i = phi i32 [ 0, %entry ], [ %next, %latch ]
+  %p = getelementptr inbounds i8, ptr @s, i32 %i
+  %v = load i8, ptr %p
+  %hit = icmp eq i8 %v, %c
+  br i1 %hit, label %found, label %latch
+
+latch:
+  %next = add i32 %i, 1
+  %more = icmp ne i32 %next, 21
+  br i1 %more, label %loop, label %done
+
+found:
+  ret i32 %i
+
+done:
+  ret i32 -1
+}
+",
+    );
+    let function = module.function_mut("f").expect("@f").1;
+    crate::loopsimplify::simplified(function);
+    crate::testing::closed(&mut module).expect("closes");
+    let tuning = llrm_mir::target::Tuning { unroll_milliclocks_per_byte: 312, ..llrm_mir::target::Tuning::PIN };
+    let tti = X86::of_cpu("i486").expect("a cpu").with_tuning(tuning);
+    let options = Options {
+        opt_level: 2,
+        opt_size: false,
+        min_size: false,
+        only_when_forced: false,
+        prepare_for_lto: false,
+        target_unrolling: false,
+        inliner_follows: false,
+        speed_rate: true,
+    };
+    super::price::PRICED.with(|seen| seen.borrow_mut().clear());
+    super::unroll_function_hiding(&mut module, "f", &tti, options, None, 1).expect("unrolls");
+    let priced = super::price::PRICED.with(|seen| seen.borrow().clone());
+    assert!(!priced.is_empty(), "the scan was priced");
+    assert!(priced.iter().all(|(bytes, _)| *bytes >= 24), "the folded loads credited twice: {priced:?}");
+}
