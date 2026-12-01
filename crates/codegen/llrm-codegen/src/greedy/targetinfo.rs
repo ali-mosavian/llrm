@@ -24,6 +24,12 @@ pub trait TargetRegisterInfo {
         30
     }
 
+    /// `getCSRCost`: a callee-saved register's cost against an entry block of
+    /// frequency 2^14; nonzero, it replaces the first-use cost and its scale.
+    fn csr_cost(&self) -> u32 {
+        0
+    }
+
     /// `GreedyEnv::csr_spill_first`.
     fn csr_spill_first(&self) -> bool {
         false

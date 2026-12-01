@@ -989,6 +989,12 @@ impl AllocTarget for Arm64 {
         1
     }
 
+    /// `AArch64RegisterInfo::getCSRCost`: 5 against an entry of 2^14, so only
+    /// a really cold path is split or spilled instead of taking one.
+    fn csr_cost() -> u32 {
+        5
+    }
+
     /// `stp`/`ldp` save two registers in 4 bytes; a spill is one 4-byte
     /// `str`/`ldr`; a made-again constant is a `movz` or an `adrp`+`add`.
     fn size_bytes() -> Option<llrm_codegen::greedy::targetinfo::SizeBytes> {

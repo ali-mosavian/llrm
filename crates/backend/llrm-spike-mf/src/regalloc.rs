@@ -163,6 +163,12 @@ pub trait Target {
         30
     }
 
+    /// `getCSRCost`: a callee-saved register's cost against an entry block of
+    /// frequency 2^14; nonzero, greedy reads it in place of the two above.
+    fn csr_cost() -> u32 {
+        0
+    }
+
     /// `STI.enableJoinGlobalCopies()`: the coalescer's `JoinGlobalCopies`. The
     /// pin's is `enableMachineScheduler()`: x86 and AArch64 true; M68k and
     /// WebAssembly false (the default of a target that sets nothing). Here
