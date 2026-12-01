@@ -308,7 +308,8 @@ fn lower_function(
     id: llrm_mir::context::GlobalId,
     platform: Platform,
     lines: bool,
-) -> Result<(crate::emit::Function, crate::ipra::Written), String> {
+) -> Result<crate::lowered::Lowering, String> {
+    llrm_mir::counts::bump(llrm_mir::counts::Event::Selections);
     let module = &program.modules[0];
     let global = module.global(id);
     let function = global.function().ok_or("not a function")?;
@@ -493,7 +494,7 @@ fn lower_function(
     let mut blocks = crate::ldst_update::fold(blocks, &crate::mfunc::returned_registers(&machine), &tables);
     crate::branchrelax::run(&mut blocks).map_err(|why| format!("@{name}: {why}"))?;
     crate::jumptable::compress(&mut blocks, &mut tables).map_err(|why| format!("@{name}: {why}"))?;
-    crate::trial::add(&machine, &blocks, &likelihood);
+    let priced = crate::trial::add(&machine, &blocks, &likelihood);
     let written = crate::ipra::written(&machine);
     drop(after_allocation);
     Ok((
@@ -509,6 +510,7 @@ fn lower_function(
             block_symbols: machine.block_symbols.clone(),
         },
         written,
+        priced,
     ))
 }
 
@@ -523,17 +525,37 @@ pub fn functions_with(
     program: &Program,
     lines: bool,
 ) -> Result<Vec<crate::emit::Function>, String> {
+    lowered_with(program, lines, None)
+}
+
+/// [`functions_with`], each function taken from `memo` where a build of this
+/// compile lowered it from the same inputs (`crate::lowered`).
+fn lowered_with(
+    program: &Program,
+    lines: bool,
+    memo: Option<&crate::lowered::Memo>,
+) -> Result<Vec<crate::emit::Function>, String> {
     let module = &program.modules[0];
     let platform = platform_of_machine(program);
     crate::lir_view::set_darwin(platform == Platform::Darwin);
     crate::ipra::clear();
+    let mut texts: llrm_support::hash::HashMap<String, String> =
+        memo.map(|_| llrm_mir::print::functions(module).into_iter().collect()).unwrap_or_default();
+    let surroundings: std::rc::Rc<str> = memo.map(|_| llrm_mir::print::surroundings(module)).unwrap_or_default().into();
+    let mut lower = |id: llrm_mir::context::GlobalId| -> Result<(crate::emit::Function, crate::ipra::Written), String> {
+        let fresh = || lower_function(program, id, platform, lines);
+        let Some(memo) = memo else { return fresh().map(|(function, written, _)| (function, written)) };
+        let name = module.global(id).name.owned().ok_or("an unnamed function")?;
+        let text = texts.remove(&name).ok_or_else(|| format!("@{name}: not printed"))?;
+        memo.lowered(&name, text, &surroundings, fresh)
+    };
     if !interprocedural_register_use(platform) {
         let mut out = Vec::new();
         for (id, _, function) in module.functions() {
             if function.is_declaration() {
                 continue;
             }
-            out.push(lower_function(program, id, platform, lines)?.0);
+            out.push(lower(id)?.0);
         }
         return Ok(out);
     }
@@ -551,7 +573,7 @@ pub fn functions_with(
             let name = global.name.owned().ok_or("an unnamed function")?;
             let optnone = flagged(function, &["optnone"]);
             let usable = !optnone && !global.linkage.is_interposable();
-            let (done, written) = lower_function(program, id, platform, lines)?;
+            let (done, written) = lower(id)?;
             if usable {
                 crate::ipra::record(&name, written);
             }
@@ -664,6 +686,8 @@ fn compiled(
     // The sites the compile in force inlines whatever the guard says.
     let forced: std::cell::RefCell<Vec<llrm_transforms::trial::Site>> = std::cell::RefCell::new(Vec::new());
     let dumping = std::cell::Cell::new(true);
+    // A compile that may build the module again keeps what it lowered.
+    let memo = (asked.is_some() || divide_trial || hint_trial || inline_trial).then(crate::lowered::Memo::default);
     let stages = stages::Stages::new(text, platform, level, debug, refuse_aliases);
     let once = |(unrotated, more, unmerged, divided, hinted): (bool, bool, bool, bool, u8)| -> Result<Built, String> {
         let settings = stages::MidEnd { unrotated, more_rotation: more, hinted, inlined: forced.borrow().clone() };
@@ -697,9 +721,9 @@ fn compiled(
             }
         }
         let lowered = if divided {
-            crate::trial::keeping_divides(|| functions_with(&program, debug))?
+            crate::trial::keeping_divides(|| lowered_with(&program, debug, memo.as_ref()))?
         } else {
-            functions_with(&program, debug)?
+            lowered_with(&program, debug, memo.as_ref())?
         };
         let cost = crate::trial::price(&lowered);
         Ok((program, lowered, cost, notes))
