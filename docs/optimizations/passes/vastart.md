@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/vastart.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/vastart.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/vastart.rs sha256:60a57700c8173850280c0f5694765db73810483fdf20b7aa771a1801dd412d8f -->
+<!-- src: crates/opt/llrm-transforms/src/vastart.rs sha256:c15d825ba524977e89a355f99f9b730b881c76ee0ee55beea0077ceeb4e6987d -->
 
 # vastart
 
