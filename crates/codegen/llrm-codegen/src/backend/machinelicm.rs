@@ -802,6 +802,10 @@ impl X86<'_> {
 }
 
 impl licm::Policy<Wrapped> for X86<'_> {
+    fn large_switch(&self) -> Option<usize> {
+        (self.classes.licm_large_switch)(self.size)
+    }
+
     fn may_stand_for(
         &mut self,
         dups: &[u32],
@@ -1297,6 +1301,28 @@ mod tests {
     /// stopped needing the address.
     #[test]
     fn test_nothing_is_hoisted_from_below_a_switch_of_25_successors() {
+        assert!(hoisted_below_a_switch(24, &RegisterClasses::m16(), false), "below 25 successors the handler's sum is hoisted");
+        assert!(!hoisted_below_a_switch(25, &RegisterClasses::m16(), false), "below a 25-way switch nothing is hoisted");
+    }
+
+    /// `Target::licm_large_switch` by level: QB exec_loop's 222-way dispatch
+    /// grew +47 B at m32 -Os with the pin's stop, so m32 walks below the
+    /// switch at -Os only.
+    #[test]
+    fn test_a_target_without_the_stop_at_size_hoists_below_the_switch_only_at_size() {
+        let mut classes = (*RegisterClasses::m16()).clone();
+        classes.licm_large_switch = |size| (!size).then_some(llrm_target::LICM_LARGE_SWITCH);
+        assert!(hoisted_below_a_switch(25, &classes, true), "at -Os the walk goes below the switch");
+        assert!(!hoisted_below_a_switch(25, &classes, false), "at speed it stops above it");
+    }
+
+    /// Whether the sum in the first handler of a `handlers`-way switch in a
+    /// loop reaches the preheader.
+    fn hoisted_below_a_switch(
+        handlers: i64,
+        classes: &RegisterClasses,
+        size: bool,
+    ) -> bool {
         let hoisted_from_a_handler = |handlers: i64| {
             let block = |at: i64, succ: Vec<i64>, insns: Vec<Arc<Insn>>| LirBlock {
                 succ: succ.into(),
@@ -1322,11 +1348,20 @@ mod tests {
             let mut body = LirBody::new("dispatch", 0, blocks, IndexMap::default(), IndexMap::default());
             body.inputs = [1, 2].into_iter().collect();
             body.registers = Some(llrm_lir::registers::Regs(&llrm_x86_m16::REGISTER_INFO));
-            let done = hoisted(&body, &RegisterClasses::m16());
+            let registers = body.registers.unwrap();
+            let flat = Segments {
+                selectors: Vec::new(),
+                data: registers.data_segment,
+                through: None,
+                stack_shares_data: false,
+                huge_shift: None,
+                offset_bytes: 0,
+                registers,
+            };
+            let done = hoisted_sized(&body, classes, size, &flat);
             done.blocks[0].insns.iter().any(|one| one.what.as_ref().and_then(|w| w.name.as_deref()) == Some("add"))
         };
-        assert!(hoisted_from_a_handler(24), "below 25 successors the handler's sum is hoisted");
-        assert!(!hoisted_from_a_handler(25), "below a 25-way switch nothing is hoisted");
+        hoisted_from_a_handler(handlers)
     }
 
     /// `IsProfitableToHoist`: a sum made in a branch of a loop whose header

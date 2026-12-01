@@ -226,11 +226,14 @@ pub trait Policy<I: Inst> {
     ) -> bool {
         true
     }
-}
 
-/// The successor count from which `HoistOutOfLoop` walks no further
-/// ([MachineLICM.cpp#L860](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineLICM.cpp#L860)).
-const LARGE_SWITCH: usize = 25;
+    /// The successor count from which the walk stops below a switch
+    /// (`Target::licm_large_switch` at the build's level); `None` walks every
+    /// block.
+    fn large_switch(&self) -> Option<usize> {
+        Some(llrm_target::LICM_LARGE_SWITCH)
+    }
+}
 
 /// `getOrCreatePreheader`
 /// ([MachineLICM.cpp#L1709](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineLICM.cpp#L1709)),
@@ -329,12 +332,13 @@ pub fn hoist<I: Inst, P: Policy<I>>(
         }
     }
     // `HoistOutOfLoop` walks a top-level loop's dominator tree from its
-    // header and stops below a block of 25 or more successors ("Don't hoist
-    // things out of a large switch statement"): the blocks such a switch
-    // strictly dominates are not walked, nor the loops among them.
+    // header and stops below a block of `large_switch` or more successors
+    // ("Don't hoist things out of a large switch statement"): the blocks such
+    // a switch strictly dominates are not walked, nor the loops among them.
+    let large = policy.large_switch();
     let switches: Vec<i64> = blocks
         .iter()
-        .filter(|block| block.succ.iter().collect::<HashSet<_>>().len() >= LARGE_SWITCH)
+        .filter(|block| large.is_some_and(|large| block.succ.iter().collect::<HashSet<_>>().len() >= large))
         .map(|block| block.at)
         .collect();
     let tops: Vec<_> =

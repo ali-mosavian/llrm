@@ -526,6 +526,14 @@ impl llrm_target::Target for M32 {
         true
     }
 
+    // DEVIATE LICM-SWITCH-OS (owner x86-m32-b, exit 2026-12-31): at -Os the
+    // walk goes below a large switch. With the pin's stop QB m32 -Os grew
+    // +47 B (exec.c, the 222-way dispatch of exec_loop; 126/126 modules); at
+    // O1-O3 the stop cut instructions:u (QB bench geomean 0.9995).
+    fn licm_large_switch(&self) -> fn(bool) -> Option<usize> {
+        |size| (!size).then_some(llrm_target::LICM_LARGE_SWITCH)
+    }
+
     // DEVIATE SPLIT-PARAMS (owner x86-m32-b, exit 2026-11-24): the pin has no
     // such split; its entry copy of an argument into a kept register (RA
     // placement) blocks ShrinkWrap. gcc's IRA splits it
@@ -949,6 +957,14 @@ impl llrm_target::Target for M32 {
 
 #[cfg(test)]
 mod tests {
+    /// LICM-SWITCH-OS: the pin's stop below a large switch grew QB m32 -Os
+    /// +47 B (exec.c); m32 keeps it at O1-O3 only.
+    #[test]
+    fn test_m32_licm_stops_below_a_large_switch_except_at_size() {
+        let stop = llrm_target::Target::licm_large_switch(&super::M32);
+        assert_eq!([stop(false), stop(true)], [Some(25), None]);
+    }
+
     /// m32's inline bar is 125 at -O1 and the pin's at -O2 and -O3: gcc's -O1
     /// inlines less than the pin's 225 (QB m32 text +111028 B over the best
     /// bar).

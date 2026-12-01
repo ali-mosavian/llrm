@@ -28,6 +28,10 @@ use llrm_lir::registers::RegId;
 use llrm_mir::target::{AddressForm, OperationCosts};
 use machine::Machine;
 
+/// `MachineLICM`'s large switch: "Don't hoist things out of a large switch
+/// statement" ([MachineLICM.cpp#L860](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineLICM.cpp#L860)).
+pub const LICM_LARGE_SWITCH: usize = 25;
+
 /// The encoded sizes a target states of a register copy and a constant load.
 #[derive(Clone, Copy, Debug)]
 pub struct MoveBytes {
@@ -772,6 +776,14 @@ pub trait Target {
     /// measured it; the allocator makes a constant again where it wants it.
     fn hoists_register_free_ops(&self) -> bool {
         false
+    }
+
+    /// The successor count from which `MachineLICM`'s `HoistOutOfLoop` walks
+    /// no further below a switch, by whether the build is for size; `None`
+    /// walks every block. The pin stops at [`LICM_LARGE_SWITCH`] at every
+    /// level ([MachineLICM.cpp#L860](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineLICM.cpp#L860)).
+    fn licm_large_switch(&self) -> fn(bool) -> Option<usize> {
+        |_| Some(LICM_LARGE_SWITCH)
     }
 
     /// Whether the opcode `name` is flagged `isReMaterializable` in the

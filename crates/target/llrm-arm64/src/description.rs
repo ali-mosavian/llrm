@@ -57,6 +57,13 @@ impl Target for Arm64 {
         crate::expand_imm::cheap_move_immediate
     }
 
+    // DEVIATE LICM-SWITCH-OS (owner arm64, exit 2026-12-31): at -Os the
+    // walk goes below a large switch. With the pin's stop QB arm64 -Os grew
+    // +504 B (exec.o, the dispatch of exec_loop; 126/126 modules).
+    fn licm_large_switch(&self) -> fn(bool) -> Option<usize> {
+        |size| (!size).then_some(llrm_target::LICM_LARGE_SWITCH)
+    }
+
     fn objects(&self) -> &'static dyn llrm_debug::DebugObjectTarget {
         &crate::mc::Arm64Objects
     }
@@ -343,6 +350,14 @@ impl Target for Arm64 {
 mod tests {
     use super::*;
     use crate::reg;
+
+    /// LICM-SWITCH-OS: the pin's stop below a large switch grew QB arm64 -Os
+    /// +504 B (exec.o); arm64 keeps it at O1-O3 only.
+    #[test]
+    fn test_arm64_licm_stops_below_a_large_switch_except_at_size() {
+        let stop = Target::licm_large_switch(&Arm64);
+        assert_eq!([stop(false), stop(true)], [Some(25), None]);
+    }
 
     /// The existing data files must read under `llrm_target`'s schemas, or the
     /// shared stages would see a different arm64 than the private driver.
