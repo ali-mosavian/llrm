@@ -1173,21 +1173,25 @@ fn test_unroll_is_priced_against_the_loop_as_optimized() {
     let assembly = listing_on(&parsed(&source), "main", &level("Os"), "486");
     let body = &assembly[assembly.find("_value proc").unwrap()..assembly.find("_value endp").unwrap()];
 
-    // The two adjacent 256-byte zero fills are merged (zero-memset merge) into
-    // one 512-byte string fill; unrolled, `b`'s would be eight dword stores.
+    // `a` and `b` are 256-byte zero fills, one string fill each: unrolled, `b`'s
+    // would be eight dword stores. (The pass that merged the two into one
+    // 512-byte fill, `zeromerge`, is gone: the pin has none.)
     let fills = Regex::new(r"rep stos[bwd]\n").unwrap().find_iter(body).count();
     let stores = Regex::new(r"mov dword ptr \[[^\]]*\], 0\n").unwrap().find_iter(body).count();
-    assert_eq!((fills, stores), (1, 0), "{body}");
-    let counted = Regex::new(r"mov cx, (\d+)\n(?:[^\n]*\n){0,6}?\s*rep stos([bwd])\n")
+    assert_eq!((fills, stores), (2, 0), "{body}");
+    let sizes: Vec<usize> = Regex::new(r"mov cx, (\d+)\n(?:[^\n]*\n){0,6}?\s*rep stos([bwd])\n")
         .unwrap()
-        .captures(body)
-        .expect("a counted fill");
-    let width = match &counted[2] {
-        "b" => 1,
-        "w" => 2,
-        _ => 4,
-    };
-    assert_eq!(counted[1].parse::<usize>().unwrap() * width, 512, "{body}");
+        .captures_iter(body)
+        .map(|counted| {
+            let width = match &counted[2] {
+                "b" => 1,
+                "w" => 2,
+                _ => 4,
+            };
+            counted[1].parse::<usize>().unwrap() * width
+        })
+        .collect();
+    assert_eq!(sizes, [256, 256], "{body}");
 }
 
 /// -O2 with function inlining off: the function under test stays a function.
