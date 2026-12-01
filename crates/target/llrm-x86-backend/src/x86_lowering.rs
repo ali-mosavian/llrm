@@ -3819,7 +3819,8 @@ fn combine_vector_mul_width(
     if bits == 64 {
         let constant = |dag: &SelectionDAG, value: SDValue| {
             dag.opcode(value) == ISD::BuildVector
-                && (0..8).all(|at| dag.constant(dag.operand(value, at)).is_some() || dag.is_undef(dag.operand(value, at)))
+                && (0..8)
+                    .all(|at| dag.constant(dag.operand(value, at)).is_some() || dag.is_undef(dag.operand(value, at)))
         };
         if constant(dag, a) || constant(dag, b) {
             return None;

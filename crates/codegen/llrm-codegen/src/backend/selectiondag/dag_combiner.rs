@@ -3259,10 +3259,12 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
             // vector (`i + sub_lanes`); an undefined lane is zero (`x & undef`
             // is 0, not undef).
             let indices: Option<Vec<i32>> = (0..sub_lanes)
-                .map(|i| match lane_values[(i / split) as usize].map(|bits| bits >> ((i % split) * sub_bits) & sub_mask) {
-                    None | Some(0) => Some((i + sub_lanes) as i32),
-                    Some(sub) if sub == sub_mask => Some(i as i32),
-                    Some(_) => None,
+                .map(|i| {
+                    match lane_values[(i / split) as usize].map(|bits| bits >> ((i % split) * sub_bits) & sub_mask) {
+                        None | Some(0) => Some((i + sub_lanes) as i32),
+                        Some(sub) if sub == sub_mask => Some(i as i32),
+                        Some(_) => None,
+                    }
                 })
                 .collect();
             let Some(indices) = indices else { continue };
@@ -5338,10 +5340,19 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         // A vector of powers of two, one per lane, is a shift lane by lane
         // (`BuildLogBase2` of a constant vector), until vector operations are
         // legal.
-        if c1.is_none() && vt.is_vector() && self.level <= CombineLevel::AfterLegalizeVectorOps && self.hooks.lowers_vector_shift_by_vector() {
-            let logs = self.constant_lanes(n1, width).and_then(|lanes| {
-                lanes.iter().map(|lane| lane.filter(|c| c.is_power_of_two()).map(u128::trailing_zeros)).collect::<Option<Vec<_>>>()
-            });
+        if c1.is_none()
+            && vt.is_vector()
+            && self.level <= CombineLevel::AfterLegalizeVectorOps
+            && self.hooks.lowers_vector_shift_by_vector()
+        {
+            let logs = self
+                .constant_lanes(n1, width)
+                .and_then(
+                    |lanes| lanes
+                        .iter()
+                        .map(|lane| lane.filter(|c| c.is_power_of_two()).map(u128::trailing_zeros))
+                        .collect::<Option<Vec<_>>>(),
+                );
             if let Some(logs) = logs {
                 let amounts: Vec<SDValue> =
                     logs.iter().map(|log| self.dag.get_constant(u128::from(*log), vt.element())).collect();
@@ -5400,9 +5411,12 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
             }
         }
         // Lanes of 0 (or undefined) and 1 are a clearing mask: `and x, mask`.
-        let and_ok = !self.legal_operations() || self.tli.is_some_and(|tli| tli.is_operation_legal_or_custom(ISD::And, vt));
+        let and_ok =
+            !self.legal_operations() || self.tli.is_some_and(|tli| tli.is_operation_legal_or_custom(ISD::And, vt));
         if vt.is_vector() && and_ok {
-            if let Some(lanes) = self.constant_lanes(n1, width).filter(|lanes| lanes.iter().all(|c| matches!(c, None | Some(0 | 1)))) {
+            if let Some(lanes) =
+                self.constant_lanes(n1, width).filter(|lanes| lanes.iter().all(|c| matches!(c, None | Some(0 | 1))))
+            {
                 let scalar = self.dag.value_type(self.dag.operand(n1, 0));
                 let (zero, all) = (self.dag.get_constant(0, scalar), self.dag.get_all_ones_constant(scalar));
                 let mask: Vec<SDValue> = lanes.iter().map(|c| if *c == Some(1) { all } else { zero }).collect();
