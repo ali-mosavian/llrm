@@ -360,3 +360,24 @@ fn the_no_outline_request_flag_removes_every_outlined_routine() {
     assert!(on.contains("__outl_"), "no routine to remove:\n{on}");
     assert!(!off.contains("__outl_"), "-fno-outline left a routine:\n{off}");
 }
+
+/// copy_runs at -O2 inlines `sum` twice, two 48-trip loops of one body, and the
+/// outliner shared the body's multiply and add between them: a `jsr __outl_` in
+/// every trip, 2,417 clocks for 105 bytes (23 a byte) against the judge's 3;
+/// the run took 58,281 clocks against llvm-mos's 48,561. A place in a loop is
+/// given up where a byte it saves would cost more clocks than the level's rate
+/// (`outline_rate`): the judge's 3 at -O2 and -O3, 12 at -O1 and -Os. 45 bytes
+/// of body, a place saves about 90 bytes and runs 32 times (the loop scale) at
+/// 12 clocks: 384 clocks against 12 * 87 at the size rate and 3 * 87 at the
+/// judge's.
+#[test]
+fn a_loop_body_is_outlined_at_the_size_rate_and_given_up_at_the_judges() {
+    use llrm_6502::driver::outline_rate;
+    let body: String = (0..9)
+        .map(|n| format!("  lda rc{}\n  clc\n  adc rc{}\n  sta rc{}\n  eor #{}\n", 16 + n, 17 + n, 18 + n, n))
+        .collect();
+    let looped = probe(&format!("one:\n{body}  dec rc30\n  bne one\ntwo:\n{body}  dec rc31\n  bne two\n"));
+    assert!(run_at(&looped, outline_rate(Level::O1)).contains("jsr __outl_0"), "the size rate keeps the shared body");
+    assert_eq!(run_at(&looped, outline_rate(Level::O2)), looped, "the judge's rate outlines a hot loop's body");
+    assert_eq!(run_at(&looped, outline_rate(Level::O3)), looped, "the judge's rate outlines a hot loop's body");
+}
