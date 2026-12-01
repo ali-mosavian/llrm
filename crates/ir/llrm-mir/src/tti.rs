@@ -1846,11 +1846,14 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE WRITEONLY-LATE (beyond the pin; owner 6502, exit 2026-11-24, row
-    /// 6502-INLINE-RATE): whether the stores of a global no body loads any more
-    /// are removed after the late unroll as well. The pin's GlobalOpt runs
-    /// before it, so an array the unrolled loops fold every read of keeps its
-    /// stores (loop_fusion -O2 inlined and unrolled: 1,237 B against 133 B).
+    /// Measured 2026-12-01, the pin's value by a switch, 81 programs, 6502
+    /// product link: loop_fusion -506 B at -O2/-O3, -505 B at -Os, the only
+    /// program it changes. DEVIATE WRITEONLY-LATE (beyond the pin; owner
+    /// 6502, exit 2026-12-31, row 6502-INLINE-RATE): whether the stores of
+    /// a global no body loads any more are removed after the late unroll as
+    /// well. The pin's GlobalOpt runs before it, so an array the unrolled
+    /// loops fold every read of keeps its stores (loop_fusion -O2 inlined
+    /// and unrolled: 1,237 B against 133 B).
     fn write_only_after_late_unroll(&self) -> bool {
         false
     }
@@ -2107,7 +2110,9 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE UNROLL-PRICED-OS (owner 6502, exit 2026-11-24): whether a full
+    /// Measured 2026-12-01, the pin's value by a switch, 81 programs, 6502
+    /// product link: huffman_decode -37 B at -Os, the only program it changes.
+    /// DEVIATE UNROLL-PRICED-OS (owner 6502, exit 2026-12-31): whether a full
     /// unroll that `-Os` admits by the pin's size estimate (`LoopSize + 1`,
     /// counted in IR instructions) is priced on the backend's bytes as at
     /// -O2, so one that adds a byte stays a loop. The estimate counts the
@@ -2132,12 +2137,15 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE UNROLL-TRIAL-NEST-OS (owner 6502, exit 2026-11-24): the same
-    /// at -Os: an innermost loop the pin refuses by `LoopSize + 1` is tried
-    /// at the cost the analysis finds once the trips' constants fold, scaled by
-    /// the boost the pin gives at -O2 (its -Os boost is 100), and kept only if
-    /// the module is smaller (`trial_pays`). A nest the pin unrolls whole at
-    /// -O2 folds to 62 B (int64_division); at -Os it stayed 3,336 B.
+    /// Measured 2026-12-01, the pin's value by a switch, 81 programs, 6502
+    /// product link: int64_division -3,099 B at -Os, the only program it
+    /// changes. DEVIATE UNROLL-TRIAL-NEST-OS (owner 6502, exit 2026-12-31):
+    /// the same at -Os: an innermost loop the pin refuses by `LoopSize + 1`
+    /// is tried at the cost the analysis finds once the trips' constants
+    /// fold, scaled by the boost the pin gives at -O2 (its -Os boost is
+    /// 100), and kept only if the module is smaller (`trial_pays`). A nest
+    /// the pin unrolls whole at -O2 folds to 62 B (int64_division); at -Os
+    /// it stayed 3,336 B.
     fn unroll_trial_analyzed_at_size(&self) -> bool {
         false
     }

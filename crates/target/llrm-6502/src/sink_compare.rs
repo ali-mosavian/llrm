@@ -12,7 +12,9 @@
 //! ```
 //!
 //! Pass: LLVM's `MachineSink` moves an instruction into the one successor
-//! that uses its result. DEVIATE SINK-COMPARE (owner 6502, exit 2026-11-24):
+//! that uses its result. Measured 2026-12-01, the pin's value by a switch, 81
+//! programs, 6502 product link: div_constants_short -24/-29/-12 B at
+//! -O1/-O2/-Os, no program larger. DEVIATE SINK-COMPARE (owner 6502, exit 2026-12-31):
 //! it works on the expanded 6502 text, for the instructions that write only `a`
 //! and the flags, and the fall-through must leave the flags unread (it sees the
 //! work's, not the compare's) and the work must not read the carry it enters

@@ -1133,12 +1133,14 @@ fn trial_unrolled(
             None => kept_text(built.take().expect("the program"), kept),
         };
     }
-    // DEVIATE INLINE-UNROLL-TRIAL (owner 6502, exit 2026-11-24, row
-    // 6502-INLINE-RATE): the pin's inlines all made and the loops they bring
-    // unrolled. Neither trial above prices that pair: the inline trial prices
-    // the chain rolled, the unroll trial the callees as calls (loop_fusion -O2:
-    // 1,190 B and 92,367 clk kept, the pair 133 B and 2,825 clk). Kept if it
-    // prices cheaper than the best of the above.
+    // Measured 2026-12-01, the pin's value by a switch, 81 programs, 6502
+    // product link: loop_fusion -648 B at -O2/-O3, -723 B at -Os, the only
+    // program it changes. DEVIATE INLINE-UNROLL-TRIAL (owner 6502, exit
+    // 2026-12-31, row 6502-INLINE-RATE): the pin's inlines all made and the
+    // loops they bring unrolled. Neither trial above prices that pair: the
+    // inline trial prices the chain rolled, the unroll trial the callees as
+    // calls (loop_fusion -O2: 1,190 B and 92,367 clk kept, the pair 133 B
+    // and 2,825 clk). Kept if it prices cheaper than the best of the above.
     let priced = match best {
         Some(done) => done,
         None => match kept {
