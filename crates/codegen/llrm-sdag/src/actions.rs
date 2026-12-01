@@ -1059,7 +1059,9 @@ impl TargetLowering {
         // A `BUILD_VECTOR` is selected by no pattern: the legalizer expands a
         // constant one to a pool load (`ExpandBUILD_VECTOR`) and any other
         // through the stack (`ExpandVectorBuildThroughStack`). DEVIATE X86V3
-        // (owner llrm-target-x86-m64-b, exit 2026-11-20, the C2 PR): the pin's
+        // (owner x86-m64, exit 2026-12-31 or when the port of
+        // `X86TargetLowering::LowerBUILD_VECTOR` lands; measured
+        // NUMBER-PENDING): the pin's
         // `LowerBUILD_VECTOR` makes a splat `movd` + `pshufd` and the
         // rest `punpck`/`pinsr`; the stack form is correct and slower.
         t.set_ops(&[ISD::BuildVector], &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Expand);
@@ -1102,8 +1104,8 @@ impl TargetLowering {
         );
         // `LowerINSERT_VECTOR_ELT`: lane 0 of an undefined or zero vector is a
         // `movd`; another position is `ExpandINSERT_VECTOR_ELT` (the stack).
-        // DEVIATE X86V3 (owner llrm-target-x86-m64-b, exit 2026-11-24):
-        // the pin shuffles (`movss`, `punpck`) or uses
+        // DEVIATE X86V3 (owner x86-m64): the pin shuffles (`movss`, `punpck`)
+        // or uses
         // `pinsrw`/`pinsrb`.
         t.set_ops(&[ISD::InsertVectorElt], &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Custom);
         // `LowerEXTRACT_VECTOR_ELT`: a constant lane is a shuffle and a `movd`;
@@ -1118,8 +1120,8 @@ impl TargetLowering {
         // The SSE2 float vectors (`v4f32`, `v2f64`): `addps`..`divpd` are
         // patterns; builds, shuffles, lane inserts and extracts take
         // the expansions (a constant is a pool load, the rest goes through the
-        // stack). DEVIATE X86V3 (owner llrm-target-x86-m64-b, exit
-        // 2026-11-24): the pin shuffles (`shufps`, `unpcklpd`, `movss`).
+        // stack). DEVIATE X86V3 (owner x86-m64): the pin shuffles (`shufps`,
+        // `unpcklpd`, `movss`).
         let float_vectors = [MVT::V4F32, MVT::V2F64];
         t.set_ops(
             &[ISD::BuildVector, ISD::VectorShuffle, ISD::InsertVectorElt, ISD::ScalarToVector],
@@ -1159,9 +1161,10 @@ impl TargetLowering {
             Action::Custom,
         );
         // The product and the minima and maxima stay `expandVecReduce`: the
-        // spilled lanes folded as scalars. DEVIATE X86V4 (owner
-        // llrm-target-x86-m64-b, exit 2026-11-24): the pin shuffles those too
-        // (a vector multiply, `pcmpgt` and blend steps).
+        // spilled lanes folded as scalars. DEVIATE X86V4 (owner x86-m64, exit
+        // 2026-12-31 or when the port of `ExpandReductions`'s
+        // `getShuffleReduction` for them lands; measured NUMBER-PENDING): the
+        // pin shuffles those too (a vector multiply, `pcmpgt` and blend steps).
         t.set_ops(
             &[ISD::VecReduceMul, ISD::VecReduceSMax, ISD::VecReduceSMin, ISD::VecReduceUMax, ISD::VecReduceUMin],
             &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64],

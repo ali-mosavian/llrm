@@ -491,8 +491,7 @@ impl llrm_target::Target for M64 {
                             // Tuning.
                             rep_movs_at_speed_max: 8192,
                             lsr_size_order: true,
-                            // DEVIATE X86V3 (owner llrm-target-x86-m64-b, exit
-                            // 2026-11-30): see Tuning.
+                            // DEVIATE X86V3 (owner x86-m64): see Tuning.
                             vector_float_costs: true,
                             // DEVIATE LSR-DROP-AT-SIZE (owner x86-m64): see
                             // Tuning.

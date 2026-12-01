@@ -1795,7 +1795,7 @@ impl Tti for X86 {
     /// bit lanes cost one per register, the selects (`pand`, `pandn`, `por`)
     /// two; the predicates SSE2 has no compare for cost the instructions that
     /// make them (L3877), taking the second operand as no constant. A float
-    /// lane or a 64-bit compare is not priced (DEVIATE X86V3, owner
+    /// lane or a 64-bit compare is not priced (DEVIATE X86V3-CMP, owner
     /// x86, exit 2026-12-10).
     fn vector_cmp_sel_cost(
         &self,
