@@ -114,8 +114,8 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // pin's bars (225, 250): QB strings -O2 left `strg_alloc` (cost 135)
         // a call under 125.
         inline_threshold_o1: Some(125),
-        // DEVIATE TRIAL-CAP-M32 (owner llrm-target-x86-m32, exit 2026-12-20):
-        // the pin builds once. A module with a function of more than
+        // TRIAL-CAP (`Tuning::trial_insts_max`): the pin builds once. A module
+        // with a function of more than
         // `TRIAL_INSTS_MAX` IR instructions takes no -Os trial: each re-runs
         // the mid-end over all of it (such a module: 4.3x the compile time,
         // +2% bytes). 208 files of tests/run/c and QB at -Os: two modules

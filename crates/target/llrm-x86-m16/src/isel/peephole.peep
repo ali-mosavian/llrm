@@ -96,3 +96,20 @@ rule paired_loads
             free(@3, loaded_word), defines_only(@3, lv), !stack_based(l), unchanged(@3, @0),
             above(h, l), same_registers(h, l)
     rewrite @1: =@1 dword_cell(l) {uses: @3.uses, call: @3.call, symbol: @3.symbol} ; drop @2 ; drop @3
+
+
+// DEVIATE XCHG-SWAP-OS (owner x86-m16, exit 2026-12-31 or when the pin's is no larger on the m16
+// os_bytes gate programs): `mov t,a; mov a,b; mov b,t` with t dead is `xchg a,b` where the code is
+// for size (gcc -Os does it; the pin does not). -12 B over the gate: pair_return.c -6 and tail_calls.c
+// (-fno-inline-functions -fno-inline-functions-called-once) -6; m32 and m64 QB Os 0 B, so they follow
+// the pin. A register `xchg` costs more clocks than the three moves, so only where the profile is for size.
+group swapped_registers
+    walk window skip nothing
+
+rule swapped_registers
+    match   mov t:reg, a:reg ; mov a, b:reg ; mov b, t
+    when    for_size(), free(@0, synthetic_tied), free(@1, synthetic_tied), free(@2, synthetic_tied),
+            same_width(t, a), same_width(a, b), width_in(t, [16, 32, 64]),
+            !same_root(t, a), !same_root(a, b), !same_root(t, b), dead(@2, lanes(t)), encodable($1)
+    rewrite anchor @0 ; @1: xchg a, b, b, a {defines: joined_defines(@1, @2), uses: joined_uses(@1, @2)} ;
+            anchor @2 {defines: [], uses: []}

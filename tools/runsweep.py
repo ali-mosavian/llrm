@@ -34,6 +34,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 import corpus_targets  # noqa: E402
+import execcount  # noqa: E402
+from execcount import GUEST_ENV, retired  # noqa: E402,F401
 
 CORPUS = ROOT / "tests/run/c"
 POSIX = ROOT / "runtime/shared/posix"
@@ -77,36 +79,22 @@ CLOCKS: dict[str, int] = {}  # "program@level" -> instructions retired, filled b
 MEASURE = False
 
 
-def retired(stderr: str) -> int | None:
-    """The `instructions:u` count of a `perf stat -x,` report, None where perf printed none."""
-    for line in stderr.splitlines():
-        fields = line.split(",")
-        if len(fields) > 2 and fields[2].startswith("instructions") and fields[0].isdigit():
-            return int(fields[0])
-    return None
+# Counted cells run from one fixed directory per program and level, under one exe name (`execcount`): two sweeps
+# compared by clockpair start each cell the same way.
+COUNT_DIR = Path(tempfile.gettempdir()) / "runsweep-count"
 
 
-# What every guest process sees, whatever configured the compiler: the stack
-# a process starts with holds its environment, so a guest's count moved with
-# the length of the compiler's variables (an A/B whose sides differed only by
-# a backend switch read every small program 120 instructions apart).
-GUEST_ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
+def count(launcher: tuple[str, ...], exe: Path, name: str, stdin: bytes) -> int | None:
+    """Instructions `exe` retires, run as `COUNT_DIR/name/x` from that directory (`execcount.count`)."""
+    run_dir = COUNT_DIR / name
+    shutil.rmtree(run_dir, ignore_errors=True)
+    (copy,) = execcount.staged([exe], run_dir)
+    return execcount.count(launcher, execcount.Run(copy, (), run_dir, stdin), timeout=600)
 
 
-def count(launcher: tuple[str, ...], exe: Path, run_dir: Path, stdin: bytes) -> int | None:
-    """Instructions `exe` retires: `perf stat` natively; under an emulator the guest's own, one instruction per
-    translation block and one log line per block (qbclock's count), as the host's would be the emulator's."""
-    if launcher:
-        done = subprocess.run(
-            [*launcher, "-one-insn-per-tb", "-d", "exec,nochain", "-D", "/dev/stderr", str(exe)],
-            cwd=run_dir, input=stdin, capture_output=True, timeout=600, env=GUEST_ENV,
-        )
-        return done.stderr.count(b"Trace ") or None
-    done = subprocess.run(
-        ["perf", "stat", "-x,", "-e", "instructions:u", "--", *launcher, str(exe)],
-        cwd=run_dir, input=stdin, capture_output=True, timeout=60, env=GUEST_ENV,
-    )
-    return retired(done.stderr.decode(errors="replace"))
+def setup() -> dict:
+    """How the counts were taken: clockpair refuses two files that differ here."""
+    return {"count_dir": str(COUNT_DIR), "env": GUEST_ENV, "aslr": "off", "threads": "main"}
 
 
 def classify(produced: bytes, expected: bytes) -> str:
@@ -156,7 +144,7 @@ def _cell(program: Path, level: str, target: str, dist: Path, shim: Path, posix:
         return program.name, level, "TIMEOUT"
     status = classify(done.stdout, expected.read_bytes())
     if MEASURE and status == "ok":
-        measured = count(runner.launcher, work / "x", run_dir, stdin)
+        measured = count(runner.launcher, work / "x", f"{program.stem}@{level}", stdin)
         if measured is not None:
             CLOCKS[f"{program.name}@{level}"] = measured
     return program.name, level, status
@@ -181,7 +169,7 @@ def empty_count(target: str, shim: Path) -> int | None:
         work = Path(tmp)
         (work / "e.c").write_text("int main(void) { return 0; }\n")
         built = subprocess.run([*runner.driver, str(work / "e.c"), str(shim), "-o", str(work / "x"), "-lm"], capture_output=True)
-        return None if built.returncode else count(runner.launcher, work / "x", work, b"")
+        return None if built.returncode else count(runner.launcher, work / "x", "empty", b"")
 
 
 def sweep(dist: Path, target: str, levels: list[str], jobs: int, only: set[str]) -> list[tuple[str, str, str]]:
@@ -225,7 +213,8 @@ def main(argv: list[str]) -> int:
             empty = empty_count(args.target, shim) or 0
         finally:
             shutil.rmtree(shim.parent, ignore_errors=True)
-        args.clocks.write_text(json.dumps({"empty": empty, "n": {k: max(v - empty, 0) for k, v in sorted(CLOCKS.items())}}, indent=0))
+        counts = {k: max(v - empty, 0) for k, v in sorted(CLOCKS.items())}
+        args.clocks.write_text(json.dumps({"empty": empty, "setup": setup(), "n": counts}, indent=0))
         print(f"{len(CLOCKS)} cells counted, empty main {empty}")
     return status
 

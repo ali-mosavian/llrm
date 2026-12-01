@@ -59,7 +59,7 @@ enum Dimension {
     RotateMore,
     /// DEVIATE UNROLL-OS-TRIAL: unroll the loops under this size that the -Os
     /// threshold refused.
-    Unroll { limit: u32, bytes_strict: bool },
+    Unroll { limit: u32 },
     /// DEVIATE JT-LATCH-TRIAL: JumpThreading does not copy a loop latch.
     KeepLatch,
     /// DEVIATE SWITCH-LOOKUP-TRIAL: no switch becomes a lookup table.
@@ -162,7 +162,7 @@ impl Dimension {
             all.push(Dimension::KeepHotCalls);
         }
         if let Some(limit) = tti.unroll_trial_at_size().filter(|_| !NO_SIZE_UNROLL.with(|one| one.get())) {
-            all.push(Dimension::Unroll { limit, bytes_strict: tti.unroll_trial_bytes_strict() });
+            all.push(Dimension::Unroll { limit });
         }
         if tti.rotation_guard_must_fold_at_size() && tti.rotation_trial_at_size() && tti.rotation_hot_at_size() {
             all.push(Dimension::RotateMore);
@@ -181,7 +181,7 @@ impl Dimension {
         match self {
             Dimension::Unrotate { .. } => trial::with_unrotated(body),
             Dimension::RotateMore { .. } => trial::with_more_rotation(body),
-            Dimension::Unroll { limit, .. } => trial::with(limit, body),
+            Dimension::Unroll { limit } => trial::with(limit, body),
             Dimension::KeepLatch => trial::with_kept_latches(body),
             Dimension::KeepSwitch => trial::with_refused_lookup_tables(body),
             Dimension::KeepCopyLoop => trial::with_kept_copy_loops(body),
@@ -258,13 +258,7 @@ impl Dimension {
         (kept_sizes, kept_work): (Sizes, Option<f64>),
         (other_sizes, other_work): (Sizes, Option<f64>),
     ) -> (i64, Option<f64>) {
-        // A bytes-strict unroll trial compares the code alone: the constants a
-        // loop's removal frees are data, which a code-size column does
-        // not count.
-        let strict = matches!(self, Dimension::Unroll { bytes_strict: true, .. });
-        let (kept_bytes, other_bytes) =
-            if strict { (kept_sizes.code, other_sizes.code) } else { (kept_sizes.total(), other_sizes.total()) };
-        (other_bytes - kept_bytes, kept_work.zip(other_work).map(|(kept, other)| kept - other))
+        (other_sizes.total() - kept_sizes.total(), kept_work.zip(other_work).map(|(kept, other)| kept - other))
     }
 }
 
@@ -545,20 +539,20 @@ fn leaf_fold_trial(options: &Options) -> bool {
     options.cpu().is_ok_and(|cpu| cpu.size) && options.arch.leaf_fold_at_size()
 }
 
-/// Whether a function of `module` is over `Tuning::trial_insts_max` (read
-/// through `Tti::trial_insts_max`, as the arm64 and m68k caps are). Those cap
-/// one function's own trial builds; an -Os dimension here re-runs the mid-end
-/// over the whole module, so the bound is module-wide: any function over it
-/// leaves the module no -Os dimension, and it is built once. Read on the
-/// module's own IR.
-fn over_trial_cap(
+/// How many of `full` -Os trial builds `module` makes (`Tti::trial_builds`):
+/// an -Os dimension re-runs the mid-end over the whole module, so the bound is
+/// read on its largest function, counted on its own IR.
+fn trial_builds(
     module: &llrm_mir::module::Module,
     options: &Options,
-) -> bool {
-    let Some(most) = options.cpu().ok().and_then(|cpu| cpu.target().tti()).and_then(|tti| tti.trial_insts_max()) else {
-        return false;
-    };
-    module.functions().any(|(_, _, function)| function.live_instructions() > most)
+    full: usize,
+) -> usize {
+    let largest = module.functions().map(|(_, _, function)| function.live_instructions()).max().unwrap_or(0);
+    options
+        .cpu()
+        .ok()
+        .and_then(|cpu| Some((cpu.size, cpu.target().tti()?)))
+        .map_or(full, |(size, tti)| tti.trial_builds(size, largest, full))
 }
 
 /// `module` compiled as `compiled_module` does and, where the target has
@@ -576,9 +570,12 @@ pub fn compiled_module_trying(
     unpadded: &dyn Fn(&masm::Module) -> Option<Sizes>,
 ) -> Result<masm::Module, String> {
     if let Some(limit) = o1_unroll_limit(options) {
-        return compiled_module_at_o1(module, name, options, limit, bytes, unpadded);
+        return compiled_module_at_o1(module, name, options, limit, bytes);
     }
-    let dimensions = if over_trial_cap(&module, options) { Vec::new() } else { Dimension::of(options) };
+    let dimensions = Dimension::of(options);
+    // Each dimension is built alone and again with the others kept.
+    let budget = trial_builds(&module, options, 2 * dimensions.len());
+    let dimensions = if budget == 0 { Vec::new() } else { dimensions };
     if dimensions.is_empty() {
         if !leaf_fold_trial(options) && !ipra_trial(options) && !combiner_trial(options) {
             return compiled_module(module, name, options);
@@ -586,7 +583,7 @@ pub fn compiled_module_trying(
         let variant = built(optimized_program(module, options)?, name, options)?;
         return with_leaf_trial(variant, name, options, unpadded);
     }
-    compiled_module_at_size(module, name, options, &dimensions, unpadded)
+    compiled_module_at_size(module, name, options, &dimensions, budget, unpadded)
 }
 
 /// UNROLL-O1-TRIAL: the loops under the trial size unrolled by the pin's
@@ -597,13 +594,7 @@ fn compiled_module_at_o1(
     options: &Options,
     limit: u32,
     bytes: &dyn Fn(&masm::Module) -> Option<i64>,
-    unpadded: &dyn Fn(&masm::Module) -> Option<Sizes>,
 ) -> Result<masm::Module, String> {
-    // A bytes-strict target (`unroll_trial_bytes_strict`) compares the code
-    // alone, as at -Os: the constants a loop's removal frees are data,
-    // which a code-size column does not count (call_cleanup_keeps_pair +13 B).
-    let strict =
-        options.cpu().ok().and_then(|cpu| cpu.target().tti()).is_some_and(|tti| tti.unroll_trial_bytes_strict());
     let _ = trial::take();
     let kept = optimized_program(module.clone(), options)?;
     if trial::take().0.is_empty() {
@@ -616,7 +607,7 @@ fn compiled_module_at_o1(
     let other = assembled(&other, name, &again)?;
     let price = |built: &masm::Module| -> Option<(i64, f64)> {
         let work = built.procedures.iter().map(|one| executed::work(&one.body)).sum::<Option<f64>>()?;
-        Some((if strict { unpadded(built)?.code } else { bytes(built)? }, work))
+        Some((bytes(built)?, work))
     };
     let (Some(kept_price), Some(other_price)) = (price(&kept), price(&other)) else { return Ok(kept) };
     let added = other_price.0 - kept_price.0;
@@ -646,8 +637,12 @@ fn compiled_module_at_size(
     name: &str,
     options: &Options,
     dimensions: &[Dimension],
+    budget: usize,
     unpadded: &dyn Fn(&masm::Module) -> Option<Sizes>,
 ) -> Result<masm::Module, String> {
+    // The builds left: a dimension past them is not tried.
+    let budget = std::cell::Cell::new(budget);
+    let afford = || budget.get().checked_sub(1).map(|left| budget.set(left)).is_some();
     let _ = Noted::take();
     let base_program = optimized_program(module.clone(), options)?;
     let noted = Noted::take();
@@ -673,6 +668,9 @@ fn compiled_module_at_size(
     let mut kept: Vec<(Dimension, (i64, Option<f64>), Result<Variant, Program>)> = Vec::new();
     let mut unpaid = Vec::new();
     for dimension in active {
+        if !afford() {
+            continue;
+        }
         let program = dimension.compile(|| optimized_program(module.clone(), &again))?;
         let _ = Noted::take();
         let cut = differing(&base.program.modules[0], &program.modules[0]);
@@ -682,6 +680,9 @@ fn compiled_module_at_size(
         if cut.is_empty() {
             continue;
         }
+        // DEVIATE MEMO-MIGRATE arm64 2026-12-05 removed by PR 1b: the cut is
+        // priced in a module whose other functions are declarations, so a
+        // callee's facts are not read; `crate::backend::reuse` replaces it.
         // Pricing the cut twice costs `2 * cut` instructions of backend work,
         // the variant whole `all`: the cut is the cheaper only while it
         // is under half.
@@ -763,6 +764,9 @@ fn compiled_module_at_size(
     let (kept_outline, kept): (Vec<_>, Vec<_>) =
         kept.map(|(one, _, _)| one).partition(|one| *one == Dimension::OutlineCalls);
     for dimension in kept.into_iter().chain(unpaid).chain(kept_outline).chain(unpaid_outline) {
+        if !afford() {
+            continue;
+        }
         accepted.push(dimension);
         let program = compiled_with(&accepted, || optimized_program(module.clone(), &again))?;
         let _ = Noted::take();
@@ -823,11 +827,10 @@ pub fn without_size_unroll<T>(body: impl FnOnce() -> T) -> T {
 mod tests {
     use super::{Dimension, Sizes};
 
-    const ALL: [Dimension; 11] = [
+    const ALL: [Dimension; 10] = [
         Dimension::Unrotate,
         Dimension::RotateMore,
-        Dimension::Unroll { limit: 16, bytes_strict: false },
-        Dimension::Unroll { limit: 16, bytes_strict: true },
+        Dimension::Unroll { limit: 16 },
         Dimension::KeepLatch,
         Dimension::KeepSwitch,
         Dimension::KeepCopyLoop,

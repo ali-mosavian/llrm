@@ -155,8 +155,11 @@ pub fn memory_vt_v4i32<D: Dag, H: Hooks<D>>(args: Args<D, H>) -> bool {
 }
 
 /// The pin's `MaskedValueIsZero(Op, high half of the element)` of
-/// `PMULUDQ`/`PMULDQ`'s operand predicates. DEVIATE VEC-PRED1 (owner
-/// llrm-target-x86-m64-b, exit 2026-11-20, PR-C): never true, so those patterns
+/// `PMULUDQ`/`PMULDQ`'s operand predicates. DEVIATE VEC-PRED1 (owner x86-m64,
+/// exit 2026-12-31 or when the port of the `pmuludq`/`pmuldq` predicate split
+/// (`MaskedValueIsZero` of the high half, `ComputeNumSignBits`) lands; measured
+/// 2026-12-01: no `<2 x i64>` or `<4 x i32>` multiply in the 31 native
+/// programs at O2/O3, 0 instructions): never true, so those patterns
 /// are not used and a vector multiply is expanded instead. Never selects
 /// a wrong instruction.
 pub fn upper_half_is_zero<D: Dag, H: Hooks<D>>(_: Args<D, H>) -> bool {

@@ -308,7 +308,8 @@ fn lower_function(
     id: llrm_mir::context::GlobalId,
     platform: Platform,
     lines: bool,
-) -> Result<(crate::emit::Function, crate::ipra::Written), String> {
+) -> Result<crate::lowered::Lowering, String> {
+    llrm_mir::counts::bump(llrm_mir::counts::Event::Selections);
     let module = &program.modules[0];
     let global = module.global(id);
     let function = global.function().ok_or("not a function")?;
@@ -493,7 +494,7 @@ fn lower_function(
     let mut blocks = crate::ldst_update::fold(blocks, &crate::mfunc::returned_registers(&machine), &tables);
     crate::branchrelax::run(&mut blocks).map_err(|why| format!("@{name}: {why}"))?;
     crate::jumptable::compress(&mut blocks, &mut tables).map_err(|why| format!("@{name}: {why}"))?;
-    crate::trial::add(&machine, &blocks, &likelihood);
+    let priced = crate::trial::add(&machine, &blocks, &likelihood);
     let written = crate::ipra::written(&machine);
     drop(after_allocation);
     Ok((
@@ -509,6 +510,7 @@ fn lower_function(
             block_symbols: machine.block_symbols.clone(),
         },
         written,
+        priced,
     ))
 }
 
@@ -523,17 +525,42 @@ pub fn functions_with(
     program: &Program,
     lines: bool,
 ) -> Result<Vec<crate::emit::Function>, String> {
+    lowered_with(program, lines, None)
+}
+
+/// [`functions_with`], each function taken from `memo` where a build of this
+/// compile lowered it from the same inputs (`crate::lowered`).
+fn lowered_with(
+    program: &Program,
+    lines: bool,
+    memo: Option<&crate::lowered::Memo>,
+) -> Result<Vec<crate::emit::Function>, String> {
     let module = &program.modules[0];
     let platform = platform_of_machine(program);
     crate::lir_view::set_darwin(platform == Platform::Darwin);
     crate::ipra::clear();
+    let (texts, surroundings): (llrm_support::hash::HashMap<String, String>, std::rc::Rc<str>) =
+        llrm_support::debug::timed("arm64 memo key", || match memo {
+            Some(_) => {
+                (llrm_mir::print::functions(module).into_iter().collect(), llrm_mir::print::surroundings(module).into())
+            }
+            None => Default::default(),
+        });
+    let lower = |id: llrm_mir::context::GlobalId| -> Result<(crate::emit::Function, crate::ipra::Written), String> {
+        let fresh = || lower_function(program, id, platform, lines);
+        let Some(memo) = memo else { return fresh().map(|(function, written, _)| (function, written)) };
+        let name = module.global(id).name.owned().ok_or("an unnamed function")?;
+        let text = llrm_support::debug::timed("arm64 memo key", || llrm_codegen::backend::reuse::text(&name, &texts))
+            .ok_or_else(|| format!("@{name}: not printed"))?;
+        crate::lowered::lowered(memo, &name, text, &surroundings, fresh)
+    };
     if !interprocedural_register_use(platform) {
         let mut out = Vec::new();
         for (id, _, function) in module.functions() {
             if function.is_declaration() {
                 continue;
             }
-            out.push(lower_function(program, id, platform, lines)?.0);
+            out.push(lower(id)?.0);
         }
         return Ok(out);
     }
@@ -551,7 +578,7 @@ pub fn functions_with(
             let name = global.name.owned().ok_or("an unnamed function")?;
             let optnone = flagged(function, &["optnone"]);
             let usable = !optnone && !global.linkage.is_interposable();
-            let (done, written) = lower_function(program, id, platform, lines)?;
+            let (done, written) = lower(id)?;
             if usable {
                 crate::ipra::record(&name, written);
             }
@@ -664,6 +691,8 @@ fn compiled(
     // The sites the compile in force inlines whatever the guard says.
     let forced: std::cell::RefCell<Vec<llrm_transforms::trial::Site>> = std::cell::RefCell::new(Vec::new());
     let dumping = std::cell::Cell::new(true);
+    // A compile that may build the module again keeps what it lowered.
+    let memo = (asked.is_some() || divide_trial || hint_trial || inline_trial).then(crate::lowered::Memo::default);
     let stages = stages::Stages::new(text, platform, level, debug, refuse_aliases);
     let once = |(unrotated, more, unmerged, divided, hinted): (bool, bool, bool, bool, u8)| -> Result<Built, String> {
         let settings = stages::MidEnd { unrotated, more_rotation: more, hinted, inlined: forced.borrow().clone() };
@@ -697,9 +726,9 @@ fn compiled(
             }
         }
         let lowered = if divided {
-            crate::trial::keeping_divides(|| functions_with(&program, debug))?
+            crate::trial::keeping_divides(|| lowered_with(&program, debug, memo.as_ref()))?
         } else {
-            functions_with(&program, debug)?
+            lowered_with(&program, debug, memo.as_ref())?
         };
         let cost = crate::trial::price(&lowered);
         Ok((program, lowered, cost, notes))
@@ -723,15 +752,11 @@ fn compiled(
     dumping.set(false);
     let mut best = once((false, false, false, false, 0))?;
     let notes = std::mem::take(&mut best.3);
-    // DEVIATE TRIAL-CAP (`Tuning::trial_insts_max`): a module with a function
-    // over the bound is built once; each trial below builds the whole module
-    // again.
-    let cap = crate::dag::function::tuning().trial_insts_max;
-    if cap.is_some_and(|most| {
-        best.1.iter().any(|function| function.blocks.iter().map(crate::emit::words).sum::<usize>() > most)
-    }) {
-        return Ok((best.0, best.1));
-    }
+    // TRIAL-CAP (`Tuning::trial_builds`): each trial below builds the whole
+    // module again; past the cap a module makes fewer, the first in the order
+    // the trials are tried.
+    let largest =
+        best.1.iter().map(|function| function.blocks.iter().map(crate::emit::words).sum::<usize>()).max().unwrap_or(0);
     // Each trial is built against the base alone; those that pay are then
     // added largest saving first, each kept only where it is chosen over the
     // code so far. A trial built on another's code can find nothing left to
@@ -827,6 +852,18 @@ fn compiled(
     if notes.divides {
         trials.push(Trial::Divides);
     }
+    // A trial's builds: the inline trial's two (every group, then the groups
+    // kept), the others' one; each trial is tried alone and with the others.
+    let builds = |trial: Trial| if trial == Trial::Inlined { 2 } else { 1 };
+    let full = 2 * trials.iter().map(|one| builds(*one)).sum::<usize>();
+    let budget = std::cell::Cell::new(crate::dag::function::tuning().trial_builds(true, largest, full));
+    if budget.get() == 0 {
+        return Ok((best.0, best.1));
+    }
+    let afford = |trial: Trial| {
+        let left = budget.get();
+        (left >= builds(trial)).then(|| budget.set(left - builds(trial))).is_some()
+    };
     let base = State::default();
     // The trials that pay alone: the trial, the sites it inlines, its price
     // and its build.
@@ -866,6 +903,9 @@ fn compiled(
     };
     let mut unpaid = Vec::new();
     for trial in trials {
+        if !afford(trial) {
+            continue;
+        }
         let (sites, built) = if trial == Trial::Inlined {
             match inlined_on(&base, &best)? {
                 Some(one) => one,
@@ -908,6 +948,9 @@ fn compiled(
         .chain(unpaid.into_iter().map(|trial| (trial, Vec::new())))
         .collect();
     for (trial, sites) in again {
+        if !afford(trial) {
+            continue;
+        }
         // The groups to inline are decided again on the code so far
         // (QB refs.c: four groups against the base, two on the others').
         let (next, built) = if trial == Trial::Inlined {

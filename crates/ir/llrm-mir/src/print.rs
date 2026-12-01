@@ -46,6 +46,20 @@ pub fn functions(module: &Module) -> Vec<(String, String)> {
 }
 
 pub fn module(module: &Module) -> String {
+    printed(module, true)
+}
+
+/// [`module`] without the functions it defines: what a function's code may
+/// read of its module beside its own text (types, variables, declarations,
+/// metadata).
+pub fn surroundings(module: &Module) -> String {
+    printed(module, false)
+}
+
+fn printed(
+    module: &Module,
+    defined: bool,
+) -> String {
     let mut out = String::new();
     let printer = Printer {
         context: &module.context,
@@ -97,7 +111,9 @@ pub fn module(module: &Module) -> String {
     );
     section(&mut out, module.aliases.iter().map(|one| printer.alias(one)));
     for (at, global) in module.globals.iter().enumerate() {
-        if let GlobalKind::Function(function) = &global.kind {
+        if let GlobalKind::Function(function) = &global.kind
+            && (defined || function.is_declaration())
+        {
             if !out.is_empty() {
                 out.push('\n');
             }

@@ -198,6 +198,10 @@ pub fn assembled(
     assembled_by(module, abi, code, cpu, segments, isel::m16(), Selector::Old, &llrm_x86_m16::M16, &[], false)
 }
 
+/// DEVIATE MEMO-MIGRATE arm64 2026-12-05 removed by PR 1b: a second memo of
+/// lowered functions beside `crate::backend::reuse`, which PR 1b replaces it
+/// with once the callee facts it reads are recorded there.
+///
 /// What an assembly made of each function, kept for the -Os combiner trial's
 /// second assembly (COMBINER-OS-TRIAL): the function, whether the combiner left
 /// a chain in it, and what its callers were told it writes; and the constants
