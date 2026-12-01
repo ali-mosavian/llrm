@@ -1,8 +1,9 @@
 //! The pin unrolls a loop under its threshold without analysing it; its
 //! analysis gives up at a call only for a larger one. With UP1-CALL dropped
 //! (#11144) the priced unroll analysed this 11-trip loop of three calls, gave
-//! up at the call and kept it rolled: 100 B where the pin's clang -O2 i486
-//! copies it, 451 B. Needs `LLRM_LLC`.
+//! up at the call and kept it rolled: 100 B where the pin copies it. The pin:
+//! `clang-d1106deb71cc --target=i386-linux-gnu -march=i486 -O2 -c
+//! tests/c/up1_call_table_loop.c`, .text 451 B (35 calls). Needs `LLRM_LLC`.
 
 #[path = "common/code_bytes.rs"]
 mod code_bytes;
