@@ -452,6 +452,11 @@ pub trait GreedyEnv: SpillWeightEnv {
     fn csr_cost_scale(&self) -> u32 {
         DEFAULT_CSR_COST_SCALE
     }
+    /// `TRI->getCSRCost()`: a callee-saved register's cost against an entry
+    /// frequency of 2^14 (AArch64: 5); nonzero, it is the one `CSRCost` reads.
+    fn csr_cost(&self) -> u32 {
+        0
+    }
     /// DEVIATE CSR3: whether a range that would take a callee-saved register
     /// for the first time is spilled instead when its spill costs less than
     /// that use, at any stage before `RS_Spill` (LLVM takes the register
@@ -499,10 +504,25 @@ pub(crate) fn is_unused_callee_saved_reg(
 /// The cost of using a callee-saved register for the first time: its push and
 /// pop (`first_use` entry executions) scaled by `CSR_COST_SCALE` percent.
 fn csr_cost_of(
+    raw: u32,
     first_use: u32,
     scale: u32,
     entry: u64,
 ) -> BlockFrequency {
+    if raw != 0 {
+        // Raw cost is relative to Entry == 2^14; scale it appropriately.
+        const FIXED_ENTRY: u64 = 1 << 14;
+        let cost = BlockFrequency(u64::from(raw));
+        return if entry == 0 {
+            BlockFrequency(0)
+        } else if entry < FIXED_ENTRY {
+            cost * BranchProbability::new(entry as u32, FIXED_ENTRY as u32)
+        } else if entry <= u64::from(u32::MAX) {
+            cost / BranchProbability::new(FIXED_ENTRY as u32, entry as u32)
+        } else {
+            BlockFrequency(u64::from(raw) * (entry / FIXED_ENTRY))
+        };
+    }
     let cost = BlockFrequency(u64::from(first_use) * entry);
     if scale < 100 { cost * BranchProbability::new(scale, 100) } else { cost / BranchProbability::new(100, scale) }
 }
@@ -1644,7 +1664,8 @@ impl<'a> RAGreedy<'a> {
         self.csr_cost = BlockFrequency(0);
         let Some(split) = &self.split else { return };
         let entry = split.mbfi.get_entry_freq().get_frequency();
-        self.csr_cost = csr_cost_of(self.env.csr_first_use_cost(), self.env.csr_cost_scale(), entry);
+        self.csr_cost =
+            csr_cost_of(self.env.csr_cost(), self.env.csr_first_use_cost(), self.env.csr_cost_scale(), entry);
     }
 
     /// `tryAssignCSRFirstTime` (RegAllocGreedy.cpp#L2384): a callee-saved
@@ -2095,7 +2116,7 @@ mod tests {
     fn test_a_first_use_of_a_callee_saved_register_costs_thirty_percent_of_two_entries() {
         // BranchProbability is 31-bit fixed point: 30/100 of 2000 rounds to
         // 599.
-        let cost = csr_cost_of(2, DEFAULT_CSR_COST_SCALE, 1000).get_frequency();
+        let cost = csr_cost_of(0, 2, DEFAULT_CSR_COST_SCALE, 1000).get_frequency();
         assert!(cost.abs_diff(600) <= 1, "{cost}");
     }
 
