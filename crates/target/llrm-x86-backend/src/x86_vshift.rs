@@ -54,8 +54,8 @@ fn byte(
     dag.get_constant_with(value, EVT::I8, true, false)
 }
 
-/// `getTargetVShiftByConstNode`: an amount a lane is shifted out by is zero (a
-/// logical shift) or the sign (an arithmetic one).
+/// `getTargetVShiftByConstNode`: a shift by 0 is the value; an amount a lane
+/// is shifted out by is zero (a logical shift) or the sign (an arithmetic one).
 fn shift_by_constant(
     dag: &mut SelectionDAG,
     opcode: ISD,
@@ -63,6 +63,9 @@ fn shift_by_constant(
     value: SDValue,
     amount: u128,
 ) -> SDValue {
+    if amount == 0 {
+        return value;
+    }
     let bits = lane_bits(vt);
     let amount = match amount < bits {
         true => amount,
