@@ -472,7 +472,10 @@ pub fn shared_licm(
             segments,
             size,
             constrain: Some(constrain),
-            // `from_ssa` takes back no block a stage adds.
+            // DEVIATE LICM-NO-SPLIT-M68K m68k 2027-01-31, or when `from_ssa`
+            // takes added blocks: the pin splits a critical edge to make a
+            // preheader; `from_ssa` takes back no block a stage adds, so a
+            // loop with no preheader is not hoisted.
             splits_edges: false,
         })
     })
