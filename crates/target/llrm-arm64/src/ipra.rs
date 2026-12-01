@@ -73,9 +73,12 @@ pub fn known(name: &str) -> Option<Written> {
     found
 }
 
-/// Whether every read in `reads` gives what it gave then.
-pub fn reads_again(reads: &[Read]) -> bool {
-    reads.iter().all(|(name, then)| lookup(name) == *then)
+/// Whether [`known`] of `name` still gives `then`.
+pub fn still(
+    name: &str,
+    then: &Option<Written>,
+) -> bool {
+    lookup(name) == *then
 }
 
 fn lookup(name: &str) -> Option<Written> {

@@ -28,7 +28,7 @@ fn directive(inst: &Inst) -> Option<llrm_object::assembler::Cfi> {
 }
 
 /// One lowered function.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Function {
     pub symbol: String,
     pub binding: Binding,

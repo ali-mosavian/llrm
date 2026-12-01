@@ -541,13 +541,14 @@ fn lowered_with(
     crate::ipra::clear();
     let mut texts: llrm_support::hash::HashMap<String, String> =
         memo.map(|_| llrm_mir::print::functions(module).into_iter().collect()).unwrap_or_default();
-    let surroundings: std::rc::Rc<str> = memo.map(|_| llrm_mir::print::surroundings(module)).unwrap_or_default().into();
+    let surroundings: std::rc::Rc<str> =
+        memo.map(|_| llrm_codegen::backend::reuse::surroundings(module, &texts)).unwrap_or_default();
     let mut lower = |id: llrm_mir::context::GlobalId| -> Result<(crate::emit::Function, crate::ipra::Written), String> {
         let fresh = || lower_function(program, id, platform, lines);
         let Some(memo) = memo else { return fresh().map(|(function, written, _)| (function, written)) };
         let name = module.global(id).name.owned().ok_or("an unnamed function")?;
         let text = texts.remove(&name).ok_or_else(|| format!("@{name}: not printed"))?;
-        memo.lowered(&name, text, &surroundings, fresh)
+        crate::lowered::lowered(memo, &name, text, &surroundings, fresh)
     };
     if !interprocedural_register_use(platform) {
         let mut out = Vec::new();
