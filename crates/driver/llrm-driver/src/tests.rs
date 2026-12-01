@@ -6730,8 +6730,11 @@ fn the_rotation_trial_assembles_the_module_twice_whatever_part_of_it_differs() {
     // latch module whole and the leaf-fold pair's. Both trials save 20 B
     // alone; the latch trial saves more work, so it is added first, priced
     // on the two functions it changes, and assembled whole once kept; the
-    // unrotated loops then save nothing more and are put back.
-    assert_eq!(selections, 15, "{selections} selections of three functions");
+    // unrotated loops then save nothing more and are put back. Each
+    // assembly selects its three functions (15 with `LLRM_NO_REUSE=1`); the
+    // memo takes the lowering of a function an earlier assembly made the same
+    // (4 of the 15), so 11 are selected.
+    assert_eq!(selections, 11, "{selections} selections of three functions: 15 without the memo");
 }
 
 /// x86-m32 `--no-midend`: the pin's `llc` takes its IR as given, so the
