@@ -30,3 +30,18 @@ fn a_switch_whose_compares_are_smaller_loses_its_lookup_table_whatever_the_clock
     let text = asm_at_os("os_switch_ranges.c");
     assert!(!text.contains("switch$table"), "the switch kept its larger lookup table:\n{text}");
 }
+
+/// x86-32 -Os: a jump table is built only where its slots and dispatch cost no
+/// more bytes than the compares it replaces. The pin's 40% density built one
+/// for four dense cases (33 B against 28 B of compares).
+#[test]
+fn a_jump_table_is_built_only_where_it_is_smaller_than_its_compares() {
+    let text = asm_at_os("m32_os_jump_table_bytes.c");
+    let in_function = |name: &str| {
+        let start = text.find(&format!("{name} proc near")).unwrap_or_else(|| panic!("no {name}:\n{text}"));
+        let rest = &text[start..];
+        rest[..rest.find("endp").unwrap_or(rest.len())].to_string()
+    };
+    assert!(!in_function("four").contains("jmp dword ptr $J"), "four dense cases kept a table:\n{text}");
+    assert!(in_function("twenty").contains("jmp dword ptr $J"), "twenty dense cases lost their table:\n{text}");
+}

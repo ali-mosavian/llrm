@@ -94,8 +94,8 @@ pub struct BuilderTarget {
     pub min_jump_table_entries: usize,
     /// `getMinimumJumpTableDensity`, where the target states one.
     pub min_jump_table_density: Option<u64>,
-    /// `SwitchTarget::size_growth_ratio`.
-    pub jump_table_size_growth_ratio: Option<u64>,
+    /// `SwitchTarget::by_bytes`.
+    pub jump_table_by_bytes: bool,
     /// Name prefix of the blocks the target added to the IR before selection
     /// (phi edges): the pin has none at this point, so a switch's layout
     /// successor is the next block without it.
@@ -475,12 +475,13 @@ impl BuilderTarget {
         self
     }
 
-    /// This target with GCC's size growth ratio for jump tables.
-    pub fn with_jump_table_size_growth_ratio(
+    /// This target with jump tables priced in bytes against the compares at
+    /// size.
+    pub fn with_jump_table_by_bytes(
         mut self,
-        percent: Option<u64>,
+        by_bytes: bool,
     ) -> BuilderTarget {
-        self.jump_table_size_growth_ratio = percent;
+        self.jump_table_by_bytes = by_bytes;
         self
     }
 
@@ -585,7 +586,7 @@ impl BuilderTarget {
             shift_amount_of: None,
             min_jump_table_entries: 4,
             min_jump_table_density: None,
-            jump_table_size_growth_ratio: None,
+            jump_table_by_bytes: false,
             preselection_blocks: None,
             variable_shift_legal: true,
             switch_optimize: true,

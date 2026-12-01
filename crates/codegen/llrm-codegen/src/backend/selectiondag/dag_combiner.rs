@@ -42,6 +42,7 @@ use super::actions::{Action, LoadExt, TargetLowering};
 use super::dag::{MemInfo, NodeData, Rauw, SDNodeFlags, SDValue, SelectionDAG};
 use super::isd::{CondCode, ISD};
 use super::mvt::{EVT, MVT};
+use super::poison;
 
 /// `CombineLevel`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -207,6 +208,13 @@ pub trait CombineHooks {
     /// the load when `c` keeps none of the bits above the memory type.
     /// DEVIATE: off by default, as above. Exit: x86 judged.
     fn fold_and_of_extload(&self) -> bool {
+        false
+    }
+
+    /// A load through a defined pointer is defined (`poison::Assume`). The
+    /// pin's table has no `LOAD`. DEVIATE SD213-OS: off by default; x86
+    /// turns it on at `-Os`. Exit: see `poison::Assume`.
+    fn loads_are_defined(&self) -> bool {
         false
     }
 
@@ -3967,7 +3975,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         node: SDValue,
     ) -> Option<SDValue> {
         let x = self.dag.operand(node, 0);
-        if !self.guaranteed_not_undef_or_poison(x, 0) {
+        if !poison::guaranteed_not_undef_or_poison(self.dag, self.assume_defined(), x, 0) {
             // "If we have frozen and unfrozen users of N0, update so everything
             // uses N."
             if !self.dag.is_undef(x) && !self.dag.has_one_use_of_value(x) {
@@ -4002,41 +4010,79 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         }
     }
 
+    /// What `visitFREEZE` takes as defined beyond the pin's table (the target's
+    /// `-Os` rule, `poison::Assume`).
+    fn assume_defined(&self) -> poison::Assume {
+        poison::Assume { loads: self.hooks.loads_are_defined() }
+    }
+
     /// `visitFREEZE`'s `freeze(op(x, ...))` to `op(freeze(x), ...)`: the
     /// operation cannot make undef or poison itself (flags ignored), has one
-    /// use, and has at most one operand that may be undef or poison (a `setcc`
-    /// may have two).
+    /// use, and has at most one operand that may be undef or poison (a node
+    /// of `allow_multiple_maybe_poison_operands` may have several).
     fn push_freeze_through(
         &mut self,
         op: SDValue,
     ) -> Option<SDValue> {
         let opcode = self.dag.opcode(op);
-        let is_setcc = opcode == ISD::SetCC;
-        if !self.hooks.push_freeze_through_operands()
-            || !self.cannot_create_undef_or_poison_without_flags(op)
+        // "We currently avoid folding freeze over SRL, due to the problems
+        // seen with (freeze (assert ext)) blocking simplifications of SRL."
+        if opcode == ISD::Srl
+            || !self.hooks.push_freeze_through_operands()
+            || poison::can_create_undef_or_poison(self.dag, op, false, 0)
             || self.dag.node(op).values.len() != 1
             || !self.dag.has_one_use(op.node)
         {
             return None;
         }
-        let mut maybe_poison: Vec<usize> = Vec::new();
-        // A `setcc`'s third operand is its condition code, not a value.
-        let values = if is_setcc { 2 } else { self.dag.node(op).ops.len() };
-        for at in 0..values {
-            let operand = self.dag.operand(op, at);
-            if self.guaranteed_not_undef_or_poison(operand, 0) {
-                continue;
+        let allow_multiple = matches!(
+            opcode,
+            ISD::SelectCC
+                | ISD::SetCC
+                | ISD::BuildVector
+                | ISD::BuildPair
+                | ISD::VectorShuffle
+                | ISD::ConcatVectors
+                | ISD::FMul
+        );
+        // A build vector of constants keeps them: an undef lane is zero.
+        if opcode == ISD::BuildVector {
+            let vt = self.dag.value_type(op);
+            let lanes: Vec<SDValue> = (0..self.dag.node(op).ops.len()).map(|at| self.dag.operand(op, at)).collect();
+            if vt.is_integer()
+                && lanes.iter().all(|&lane| {
+                    self.dag.constant(lane).is_some_and(|c| c == super::fold::mask(vt.element().size_in_bits()))
+                })
+            {
+                return Some(self.dag.get_all_ones_constant(vt));
             }
-            let seen = maybe_poison.iter().any(|&other| self.dag.operand(op, other) == operand);
-            if !maybe_poison.is_empty() && !seen && !is_setcc {
-                return None;
-            }
-            if !seen {
-                maybe_poison.push(at);
+            if lanes.iter().all(|&lane| self.dag.constant(lane).is_some() || self.dag.is_undef(lane)) {
+                let zeroed: Vec<SDValue> = lanes
+                    .iter()
+                    .map(|&lane| {
+                        if self.dag.is_undef(lane) { self.dag.get_constant(0, self.dag.value_type(lane)) } else { lane }
+                    })
+                    .collect();
+                return Some(self.dag.get_build_vector(vt, &zeroed));
             }
         }
-        let mut ops: Vec<SDValue> = (0..self.dag.node(op).ops.len()).map(|at| self.dag.operand(op, at)).collect();
+        let mut maybe_poison: Vec<usize> = Vec::new();
+        for at in 0..self.dag.node(op).ops.len() {
+            let operand = self.dag.operand(op, at);
+            if poison::guaranteed_not_undef_or_poison(self.dag, self.assume_defined(), operand, 0) {
+                continue;
+            }
+            let had_maybe_poison = !maybe_poison.is_empty();
+            let new_operand = !maybe_poison.iter().any(|&other| self.dag.operand(op, other) == operand);
+            if new_operand {
+                maybe_poison.push(at);
+            }
+            if had_maybe_poison && new_operand && !allow_multiple {
+                return None;
+            }
+        }
         for at in maybe_poison {
+            // The node can change under the loop: its operand is asked again.
             let unfrozen = self.dag.operand(op, at);
             if self.dag.is_undef(unfrozen) {
                 continue;
@@ -4045,112 +4091,30 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
             // "Then, change all other uses of unfrozen operand to use frozen
             // operand."
             self.replace_value_except(unfrozen, frozen, frozen.node);
-            for other in ops.iter_mut().filter(|o| **o == unfrozen) {
-                *other = frozen;
-            }
         }
+        let ops: Vec<SDValue> = (0..self.dag.node(op).ops.len())
+            .map(|at| {
+                let operand = self.dag.operand(op, at);
+                if self.dag.is_undef(operand) {
+                    self.dag.get_node(ISD::Freeze, self.dag.value_type(operand), &[operand])
+                } else {
+                    operand
+                }
+            })
+            .collect();
         let vt = self.dag.value_type(op);
-        // The node is rebuilt without its poison-generating flags.
-        Some(self.dag.get_node(opcode, vt, &ops))
-    }
-
-    /// `!canCreateUndefOrPoison(Op, UndefOrPoison, ConsiderFlags=false)`, for
-    /// the integer nodes `visitFREEZE` pushes a freeze through: the bitwise,
-    /// add, subtract and multiply nodes, the extensions, the truncation, an
-    /// integer `setcc`, and an arithmetic right shift by a constant below the
-    /// width. `srl` is left out as `visitFREEZE` does (an `assert ext` under
-    /// it blocks its folds).
-    ///
-    /// DEVIATE SD213: any node not listed is taken to create poison (the
-    /// pin lists more: the saturating adds, `abs`, `rotate`, `fshl`, the FP
-    /// sign ops, vector shuffles). Exit: those; owner translate, exit
-    /// 2026-12-31: translated or measured and dropped.
-    fn cannot_create_undef_or_poison_without_flags(
-        &self,
-        op: SDValue,
-    ) -> bool {
-        let vt = self.dag.value_type(op);
-        match self.dag.opcode(op) {
-            ISD::SetCC => self.dag.value_type(self.dag.operand(op, 0)).is_integer(),
-            ISD::And
-            | ISD::Or
-            | ISD::Xor
-            | ISD::Add
-            | ISD::Sub
-            | ISD::Mul
-            | ISD::ZeroExtend
-            | ISD::SignExtend
-            | ISD::Truncate
-            | ISD::SignExtendInReg => vt.is_integer() || (vt.is_vector() && vt.element().is_integer()),
-            // Lanes moved as they are make no poison of their own.
-            ISD::ConcatVectors => true,
-            ISD::Sra | ISD::Shl => {
-                vt.is_integer()
-                    && self
-                        .dag
-                        .constant(self.dag.operand(op, 1))
-                        .is_some_and(|amount| amount < u128::from(vt.size_in_bits()))
-            }
-            _ => false,
+        if opcode == ISD::VectorShuffle {
+            let shuffle = self.dag.shuffle_mask(op).to_vec();
+            return Some(self.dag.get_vector_shuffle(vt, ops[0], ops[1], &shuffle));
         }
-    }
-
-    /// `isGuaranteedNotToBeUndefOrPoison`, for the nodes the combiner builds:
-    /// constants, registers, frame indexes and `freeze`; a load through such a
-    /// pointer; and an integer operation (a `select`, a min or max, a byte or
-    /// bit count included) without a poison-generating flag whose operands are.
-    ///
-    /// DEVIATE SD213: no vector, `AssertSext`/`AssertZext`, overflow-flag or
-    /// shift-amount range reasoning beyond a constant amount below the width.
-    /// Exit: those. Owner sdag-b. Review 2026-12-10.
-    fn guaranteed_not_undef_or_poison(
-        &self,
-        value: SDValue,
-        depth: u32,
-    ) -> bool {
-        if self.dag.opcode(value) == ISD::Freeze {
-            return true;
-        }
-        if depth >= 6 {
-            return false;
-        }
-        if self.dag.constant(value).is_some() {
-            return true;
-        }
-        let poison_flags = SDNodeFlags::NO_UNSIGNED_WRAP.0 | SDNodeFlags::NO_SIGNED_WRAP.0 | SDNodeFlags::EXACT.0;
-        let flagged = self.dag.node(value).flags.0 & poison_flags != 0;
-        let all = |ops: &[usize]| {
-            ops.iter().all(|&i| self.guaranteed_not_undef_or_poison(self.dag.operand(value, i), depth + 1))
-        };
-        match self.dag.opcode(value) {
-            ISD::Register | ISD::FrameIndex | ISD::ValueType | ISD::CopyFromReg => true,
-            ISD::Load => all(&[1]),
-            ISD::SetCC => all(&[0, 1]),
-            // `case ISD::SELECT`: no poison of its own, so the three operands
-            // decide.
-            ISD::Select if !flagged => all(&[0, 1, 2]),
-            ISD::And
-            | ISD::Or
-            | ISD::Xor
-            | ISD::Add
-            | ISD::Sub
-            | ISD::Mul
-            | ISD::SMin
-            | ISD::SMax
-            | ISD::UMin
-            | ISD::UMax
-                if !flagged =>
-            {
-                all(&[0, 1])
-            }
-            ISD::BSwap | ISD::CtPop | ISD::BitReverse => all(&[0]),
-            ISD::ZeroExtend | ISD::SignExtend | ISD::AnyExtend | ISD::Truncate if !flagged => all(&[0]),
-            ISD::Shl | ISD::Srl | ISD::Sra if !flagged => {
-                let width = u128::from(self.dag.value_type(value).size_in_bits());
-                self.dag.constant(self.dag.operand(value, 1)).is_some_and(|by| by < width) && all(&[0])
-            }
-            _ => false,
-        }
+        // The node is rebuilt without its poison-generating flags and the
+        // fast-math flags that make poison (`nnan`, `ninf`, `nsz`); contract,
+        // reassoc and arcp stay (this DAG has no `afn`).
+        let kept = SDNodeFlags(
+            self.dag.node(op).flags.0
+                & (SDNodeFlags::ALLOW_CONTRACT.0 | SDNodeFlags::ALLOW_REASSOC.0 | SDNodeFlags::ALLOW_RECIPROCAL.0),
+        );
+        Some(self.dag.get_node_flags(opcode, vt, &ops, kept))
     }
 
     /// `PromoteIntBinOp`, `PromoteIntShiftOp` and `PromoteExtend`: an operation

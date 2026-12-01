@@ -282,7 +282,8 @@ fn a_wide_switch_is_a_tree_unless_minsize() {
 
 /// x_switch_ranges' `class_of`: seven runs of values spread over 114, 58% dense
 /// by value count. At -Os the pin's 40% density built a 114-slot jump table
-/// (+380 B over the compares); GCC's size ratio keeps the compares.
+/// (+380 B over the compares); by bytes the compares stay, and a dense table
+/// that is no larger than its compares is kept.
 #[test]
 fn at_size_a_table_may_not_outgrow_the_compares_it_replaces() {
     use super::switchcg::{SwitchTarget, plan};
@@ -292,11 +293,15 @@ fn at_size_a_table_may_not_outgrow_the_compares_it_replaces() {
     {
         cases.extend((low..=high).map(|value| (value, dest)));
     }
-    let tables = |size_growth_ratio, opt_size| {
-        let target = SwitchTarget { size_growth_ratio, opt_size, ..SwitchTarget::x86(32) };
-        plan(&cases, 0, &target).jump_tables.len()
+    let tables = |cases: &[(i128, u32)], by_bytes, opt_size| {
+        let target = SwitchTarget { by_bytes, opt_size, ..SwitchTarget::x86(32) };
+        plan(cases, 0, &target).jump_tables.len()
     };
-    assert_eq!(tables(None, true), 1, "premise: the pin's density builds the table");
-    assert_eq!(tables(Some(300), true), 0, "-Os: 114 slots against 12 compares");
-    assert_eq!(tables(Some(300), false), 1, "-O2 keeps the table");
+    assert_eq!(tables(&cases, false, true), 1, "premise: the pin's density builds the table");
+    assert_eq!(tables(&cases, true, true), 0, "-Os: 114 slots (473 B) against 7 clusters (64 B of compares)");
+    assert_eq!(tables(&cases, true, false), 1, "-O2 keeps the table");
+    // Twenty adjacent values, each its own destination (no bit tests): a 4 B
+    // slot costs less than the 7 B compare it replaces.
+    let dense: Vec<(i128, u32)> = (0..20).map(|value| (value, 1 + value as u32)).collect();
+    assert_eq!(tables(&dense, true, true), 1, "-Os: 20 slots (97 B) against 20 compares (140 B) keep the table");
 }

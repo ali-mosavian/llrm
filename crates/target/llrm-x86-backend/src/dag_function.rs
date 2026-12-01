@@ -1202,7 +1202,7 @@ fn selected_in(
                 }),
         )
         .with_min_jump_table_density(machine.tti().and_then(|tti| tti.min_jump_table_density()))
-        .with_jump_table_size_growth_ratio(machine.tti().and_then(|tti| tti.jump_table_size_growth_ratio()))
+        .with_jump_table_by_bytes(machine.tti().is_some_and(|tti| tti.jump_table_by_bytes()))
         .with_opt_size(cpu.size || cpu.min_size)
         .with_bytes_strict(cpu.bytes_strict())
         .with_min_size(cpu.min_size)
@@ -1597,6 +1597,7 @@ fn selected_in(
                         || bytes_beat_clocks
                         || (cpu.size && machine.tti().is_some_and(|tti| tti.imul_at_size())),
                     imul_if_smaller: cpu.size && !cpu.min_size && machine.tti().is_some_and(|tti| tti.imul_at_size()),
+                    for_size: cpu.size || cpu.min_size,
                     hot_chains: hot_mul
                         && frequencies
                             .as_ref()
