@@ -539,14 +539,19 @@ fn lowered_with(
     let platform = platform_of_machine(program);
     crate::lir_view::set_darwin(platform == Platform::Darwin);
     crate::ipra::clear();
-    let texts: llrm_support::hash::HashMap<String, String> =
-        memo.map(|_| llrm_mir::print::functions(module).into_iter().collect()).unwrap_or_default();
-    let surroundings: std::rc::Rc<str> = memo.map(|_| llrm_mir::print::surroundings(module)).unwrap_or_default().into();
+    let (texts, surroundings): (llrm_support::hash::HashMap<String, String>, std::rc::Rc<str>) =
+        llrm_support::debug::timed("arm64 memo key", || match memo {
+            Some(_) => {
+                (llrm_mir::print::functions(module).into_iter().collect(), llrm_mir::print::surroundings(module).into())
+            }
+            None => Default::default(),
+        });
     let lower = |id: llrm_mir::context::GlobalId| -> Result<(crate::emit::Function, crate::ipra::Written), String> {
         let fresh = || lower_function(program, id, platform, lines);
         let Some(memo) = memo else { return fresh().map(|(function, written, _)| (function, written)) };
         let name = module.global(id).name.owned().ok_or("an unnamed function")?;
-        let text = llrm_codegen::backend::reuse::text(&name, &texts).ok_or_else(|| format!("@{name}: not printed"))?;
+        let text = llrm_support::debug::timed("arm64 memo key", || llrm_codegen::backend::reuse::text(&name, &texts))
+            .ok_or_else(|| format!("@{name}: not printed"))?;
         crate::lowered::lowered(memo, &name, text, &surroundings, fresh)
     };
     if !interprocedural_register_use(platform) {
