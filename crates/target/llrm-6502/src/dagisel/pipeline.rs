@@ -158,9 +158,13 @@ pub fn select_block(
         .map_err(|why| Refusal::Legalize(format!("{why:?}")))?;
     DagCombiner::new(dag, &mut MosLateCombines, CombineLevel::AfterLegalizeTypes).with_tli(&tli).run();
     DagLegalizer::new(dag, &tli, &mut lowering).run().map_err(|why| Refusal::Legalize(format!("{why:?}")))?;
-    // DEVIATE 6502-ASSERT (owner wasm-3, exit 2026-11-24): the pin keeps an
+    // DEVIATE 6502-ASSERT (owner 6502, exit 2026-12-31): the pin keeps an
     // assertion to selection; one a truncation reads blocks the byte
-    // narrowing of a loaded boolean (`lda g`), leaving `lda (zp),y`.
+    // narrowing of a loaded boolean (`lda g`), leaving `lda (zp),y`. Measured
+    // 2026-12-01 (0d2de4a353, the pin's form vs this, tests/run/c, Os-O3):
+    // 1 of 1,220 cells moves, memory_expansion +9 B, +13 cy (6502) and +7 B,
+    // +11 cy (65c02); test bool_global_load.rs. Exit: re-measure at every pin
+    // move; the pin's form when no 6502 cell is larger.
     drop_assertions_read_as_bytes(dag);
     DagCombiner::new(dag, &mut MosLateCombines, CombineLevel::AfterLegalizeDag).with_tli(&tli).run();
     super::combine::reload_into_memory_operands(dag);

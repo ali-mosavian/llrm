@@ -3571,7 +3571,8 @@ pub trait Tti {
     /// Whether InstCombine leaves `icmp eq/ne (select c, a, b), (select c, b,
     /// a)` alone. The pin compares the arms, `icmp eq/ne a, b`
     /// (`matchSymmetricPair`), on every target. DEVIATE SYMPAIR-1 (owner
-    /// llrm-target-wasm, exit 2026-11-24): at m16 a 64-bit arm compare is a
+    /// llrm-target-wasm, exit 2026-11-30, not re-measured: renew or drop by
+    /// 2026-12-08, refused from then): at m16 a 64-bit arm compare is a
     /// longer sequence than the two selects it replaces (+4 B in 24 sfm16_float
     /// objects).
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp)
