@@ -142,7 +142,12 @@ fn copy_register(
     register: RegId,
     width: u32,
 ) -> String {
-    if LONG.with(std::cell::Cell::get) { named(register, width) } else { format!("{register:?}").to_lowercase() }
+    let whole = format!("{register:?}").to_lowercase();
+    // Before the stackifier the pin names the x87 stack `$fp0`..`$fp6`.
+    if let Some(slot) = whole.strip_prefix("st").filter(|n| n.len() == 1) {
+        return format!("fp{slot}");
+    }
+    if LONG.with(std::cell::Cell::get) { named(register, width) } else { whole }
 }
 
 /// The stack pointer, the register `rsp` or `esp` the frame instructions name.
@@ -265,6 +270,9 @@ fn symbolic(
     Ok(format!("@seg{} + {}", addr.index, addr.disp + imm.value))
 }
 
+/// What every x87 instruction of the pin writes and reads besides its operands.
+const X87_STATUS: &str = "implicit-def dead $fpsw, implicit $fpcw";
+
 fn condition(name: &str) -> Option<u8> {
     Some(match name {
         "jo" => 0,
@@ -277,6 +285,8 @@ fn condition(name: &str) -> Option<u8> {
         "ja" => 7,
         "js" => 8,
         "jns" => 9,
+        "jp" => 10,
+        "jnp" => 11,
         "jl" => 12,
         "jge" => 13,
         "jle" => 14,
@@ -598,6 +608,15 @@ fn instruction(
         ("stosb" | "stosd", Some(Loc::Mem(_)), _) => {
             let (op, value, count, destination) =
                 if name == "stosb" { ("STOSB", "al", "cx", "di") } else { ("STOSD", "eax", "ecx", "edi") };
+            // Before the constraints are placed the operands are the sources:
+            // the value, the count and the destination.
+            if one.requires.is_empty() {
+                for (loc, register) in what.sources.iter().zip([value, count, destination]) {
+                    if let Loc::Held(held) = loc {
+                        writeln!(out, "    ${} = COPY {}", if register == "al" { "eax" } else { register }, vreg(held)?).unwrap();
+                    }
+                }
+            }
             writeln!(
                 out,
                 "    REP_{op}_32 implicit-def $ecx, implicit-def $edi, implicit $ecx, implicit ${value}, implicit $edi"
@@ -655,6 +674,7 @@ fn instruction(
             writeln!(out, "    JMP32m $noreg, {}, {}, %jump-table.{table}, $noreg", m.scale, vreg(index)?).unwrap();
         }
         ("jmp", None, [Loc::Held(target)]) if target.width == 8 => writeln!(out, "    JMP64r {}", vreg(target)?).unwrap(),
+        ("jmp", None, [Loc::Held(target)]) if target.width == 4 => writeln!(out, "    JMP32r {}", vreg(target)?).unwrap(),
         // A jump out of the function (a sibling call: the epilogue is the frame
         // pass's): a terminator that reads its arguments. The callee is kept
         // beside the body, not in the instruction, and only its being a
@@ -683,6 +703,95 @@ fn instruction(
                 .ok_or("a branch without a successor")?;
             *jumps = 1;
             writeln!(out, "    JCC_1 %bb.{taken}, {}, implicit $eflags", condition(jump).unwrap()).unwrap();
+        }
+        // x87, in the pin's pre-stackifier forms: every value is an `rfp80`.
+        // The pop of a value nothing reads: the pin's stackifier makes it, its
+        // MIR has none.
+        ("", None, [Loc::Held(s)]) if s.width == 10 && what.dests.is_empty() => {}
+        (op @ ("fldz" | "fld1"), Some(Loc::Held(d)), []) => {
+            let form = if op == "fldz" { "LD_Fp080" } else { "LD_Fp180" };
+            writeln!(out, "    {} = {form} {X87_STATUS}", vreg(d)?).unwrap()
+        }
+        (op @ ("fld" | "fild"), Some(Loc::Held(d)), [Loc::Mem(m)]) => {
+            let form = match (op, m.width) {
+                ("fld", 4) => "LD_Fp32m80",
+                ("fld", 8) => "LD_Fp64m80",
+                ("fld", 10) => "LD_Fp80m",
+                ("fild", 2) => "ILD_Fp16m80",
+                ("fild", 4) => "ILD_Fp32m80",
+                ("fild", 8) => "ILD_Fp64m80",
+                _ => return Err(format!("{op} of {} bytes", m.width)),
+            };
+            writeln!(out, "    {} = {form} {}, {X87_STATUS}", vreg(d)?, cell(m, symbols)?).unwrap()
+        }
+        (op @ ("fadd" | "fsub" | "fsubr" | "fmul" | "fdiv" | "fdivr"), Some(Loc::Held(d)), [Loc::Held(a), Loc::Mem(m)]) => {
+            let base = match op {
+                "fadd" => "ADD",
+                "fsub" => "SUB",
+                "fsubr" => "SUBR",
+                "fmul" => "MUL",
+                "fdiv" => "DIV",
+                _ => "DIVR",
+            };
+            let form = match m.width {
+                4 => "Fp80m32",
+                8 => "Fp80m64",
+                other => return Err(format!("{op} of {other} bytes")),
+            };
+            writeln!(out, "    {} = {base}_{form} {}, {}, {X87_STATUS}", vreg(d)?, vreg(a)?, cell(m, symbols)?).unwrap()
+        }
+        (op @ ("fiadd" | "fisub" | "fisubr" | "fimul" | "fidiv" | "fidivr"), Some(Loc::Held(d)), [Loc::Held(a), Loc::Mem(m)]) => {
+            let base = match op {
+                "fiadd" => "ADD",
+                "fisub" => "SUB",
+                "fisubr" => "SUBR",
+                "fimul" => "MUL",
+                "fidiv" => "DIV",
+                _ => "DIVR",
+            };
+            let form = match m.width {
+                2 => "FpI16m80",
+                4 => "FpI32m80",
+                other => return Err(format!("{op} of {other} bytes")),
+            };
+            writeln!(out, "    {} = {base}_{form} {}, {}, {X87_STATUS}", vreg(d)?, vreg(a)?, cell(m, symbols)?).unwrap()
+        }
+        (op @ ("fadd" | "fsub" | "fsubr" | "fmul" | "fdiv" | "fdivr"), Some(Loc::Held(d)), [Loc::Held(a), Loc::Held(b)]) => {
+            let base = match op {
+                "fadd" => "ADD",
+                "fsub" => "SUB",
+                "fsubr" => "SUB",
+                "fmul" => "MUL",
+                _ => "DIV",
+            };
+            let (a, b) = if matches!(op, "fsubr" | "fdivr") { (b, a) } else { (a, b) };
+            writeln!(out, "    {} = {base}_Fp80 {}, {}, {X87_STATUS}", vreg(d)?, vreg(a)?, vreg(b)?).unwrap()
+        }
+        (op @ ("fabs" | "fchs" | "fsqrt"), Some(Loc::Held(d)), [Loc::Held(s)]) => {
+            let form = match op {
+                "fabs" => "ABS_Fp80",
+                "fchs" => "CHS_Fp80",
+                _ => "SQRT_Fp80",
+            };
+            writeln!(out, "    {} = {form} {}, {X87_STATUS}", vreg(d)?, vreg(s)?).unwrap()
+        }
+        // A compare leaves its result in the flags (`fnstsw` and `sahf` are
+        // inside it): the pin's `UCOM_FpIr80`.
+        ("fcom" | "fucom" | "fcomp" | "fucomp" | "fcompp" | "fucompp", None, [Loc::Held(a), Loc::Held(b)]) => {
+            writeln!(out, "    UCOM_FpIr80 {}, {}, implicit-def $eflags, implicit-def dead $fpsw, implicit $fpcw", vreg(a)?, vreg(b)?)
+                .unwrap()
+        }
+        (op @ ("fst" | "fstp" | "fistp"), Some(Loc::Mem(m)), [Loc::Held(s)]) => {
+            let form = match (op, m.width) {
+                ("fst" | "fstp", 4) => "ST_Fp80m32",
+                ("fst" | "fstp", 8) => "ST_Fp80m64",
+                ("fstp", 10) => "ST_FpP80m",
+                ("fistp", 2) => "IST_Fp16m80",
+                ("fistp", 4) => "IST_Fp32m80",
+                ("fistp", 8) => "IST_Fp64m80",
+                _ => return Err(format!("{op} of {} bytes", m.width)),
+            };
+            writeln!(out, "    {form} {}, {}, {X87_STATUS}", cell(m, symbols)?, vreg(s)?).unwrap()
         }
         ("mov", Some(Loc::Held(d)), [Loc::Held(s)]) => writeln!(out, "    {} = COPY {}", vreg(d)?, vreg(s)?).unwrap(),
         ("mov", Some(Loc::Held(d)), [Loc::Imm(i)]) if i.address.is_some() => {
@@ -1197,6 +1306,15 @@ pub fn mir(
                 .map(|(k, t)| format!("%bb.{t}(0x{:08x})", odds.get_edge_probability(n, k).get_numerator()))
                 .collect();
             writeln!(text, "    successors: {}", list.join(", ")).unwrap();
+        } else if block
+            .insns
+            .last()
+            .and_then(|one| one.what.as_ref())
+            .is_none_or(|w| w.op != llrm_lir::Operation::Return)
+        {
+            // A block that ends in a noreturn call: with no list the pin's
+            // parser guesses a fallthrough into the next block.
+            writeln!(text, "    successors:").unwrap();
         }
         // A branch, set or add-with-carry that reads the flags no instruction
         // of the block set reads those of a block it follows.
@@ -1211,6 +1329,12 @@ pub fn mir(
             matches!(
                 name,
                 "cmp"
+                    | "fcom"
+                    | "fucom"
+                    | "fcomp"
+                    | "fucomp"
+                    | "fcompp"
+                    | "fucompp"
                     | "test"
                     | "add"
                     | "sub"
@@ -1299,7 +1423,7 @@ pub fn mir(
             if one.what.as_ref().and_then(|w| w.name.as_deref()).is_some_and(reads_flags) {
                 flags_are_read(&mut text);
             }
-            instruction_in_quadwords(
+            if let Err(why) = instruction_in_quadwords(
                 one,
                 &at,
                 &targets,
@@ -1308,8 +1432,13 @@ pub fn mir(
                 &mut callees,
                 &register_only,
                 &mut text,
-            )
-            .map_err(|why| format!("block {n}: {why}"))?;
+            ) {
+                if llrm_support::env_flag!("LLRM_MIR_PRINT_ALL_REFUSALS") {
+                    eprintln!("REFUSAL {why}");
+                } else {
+                    return Err(format!("block {n}: {why}"));
+                }
+            }
             // A value pinned to a register is that register from its
             // definition on: the `$cl = COPY` an instruction's implicit use
             // reads.
@@ -1370,6 +1499,7 @@ pub fn mir(
         // the stand-ins made while printing are in it, not in `value_widths`
         let width = WIDEST.with(|w| w.borrow().get(v).copied());
         let class = match (width.as_ref(), indexed.contains(v), byte_read.contains(v)) {
+            (Some(10), ..) => "rfp80",
             (Some(1), ..) => "gr8",
             // Read as a byte, the class the pin's own selection gives it: the
             // one whose registers have a low byte.
@@ -1894,6 +2024,11 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("%3 = COPY $ecx\n    %4 = COPY $edi"), "{text}");
+        assert!(
+            text.contains("$eax = COPY %5\n    $ecx = COPY %6\n    $edi = COPY %7\n    REP_STOSD_32"),
+            "before the constraints are placed the operands are the sources; without the copies the pin's \
+             verifier refused exec_loop (\"Using an undefined physical register\"): {text}"
+        );
     }
 
     /// `rep movsd` (a struct copy) was refused ("`movsd` (Copy) with 4
@@ -2169,6 +2304,112 @@ mod tests {
             mir(&LirBody::new("none", 0, vec![], IndexMap::default(), IndexMap::default()), &IndexMap::default())
                 .is_ok()
         );
+    }
+
+    /// The successors the pin's MIR parser gives block `n` of `text`: the
+    /// listed ones, or where there is no list, the branch targets and the next
+    /// block unless the last instruction ends the block (`guessSuccessors`).
+    fn parsed_successors(
+        text: &str,
+        n: usize,
+    ) -> Vec<String> {
+        let start = text.find(&format!("  bb.{n}:\n")).expect("the block");
+        let rest = &text[start..];
+        let end = rest[3..].find("\n  bb.").map_or(rest.len(), |at| at + 3);
+        let lines: Vec<&str> =
+            rest[..end].lines().skip(1).map(str::trim).filter(|l| !l.is_empty() && *l != "...").collect();
+        if let Some(list) = lines.iter().find_map(|l| l.strip_prefix("successors:")) {
+            return list
+                .split(',')
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(|t| t[..t.find('(').unwrap_or(t.len())].to_owned())
+                .collect();
+        }
+        let mut edges: Vec<String> = lines
+            .iter()
+            .filter_map(|l| l.split_whitespace().find(|w| w.starts_with("%bb.")))
+            .map(|w| w.trim_end_matches(',').to_owned())
+            .collect();
+        let last = lines.last().copied().unwrap_or("");
+        if !["RET", "TCRETURN", "JMP_1", "JMP32r", "JMP32m", "TRAP"].iter().any(|end| last.starts_with(end)) {
+            edges.push(format!("%bb.{}", n + 1));
+        }
+        edges
+    }
+
+    /// A block that ends in a call to a noreturn function (QB's runtime
+    /// error) printed no successor list, so the pin's parser made it fall
+    /// through into the dispatch block. Every value of the dispatch loop was
+    /// then live along every error path: exec_loop's `0x7fffffff` was one
+    /// segment where ours had 69, and each pin-vs-ours register allocation
+    /// read on exec.c was wrong.
+    #[test]
+    fn test_a_block_ending_in_a_noreturn_call_has_no_successors_when_parsed() {
+        let call = insn("call", Operation::Call, vec![], vec![]);
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks =
+            vec![Block::from(LirBlock::new(0, vec![call])), Block::from(LirBlock::new(1, vec![Arc::clone(&ret)]))];
+        let body = LirBody::new("raise", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(parsed_successors(&text, 0).is_empty(), "{text}");
+        assert!(parsed_successors(&text, 1).is_empty(), "a return ends its block: {text}");
+        assert!(!text.contains("bb.1:\n    successors:"), "a returning block keeps no list: {text}");
+    }
+
+    /// An indirect jump through a register was refused ("`jmp` (Branch)"), so
+    /// no body with a computed goto reached the pin.
+    #[test]
+    fn test_an_indirect_jump_through_a_register_prints_as_jmp32r() {
+        let jump = insn("jmp", Operation::Branch, vec![], vec![held(1)]);
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks = vec![
+            Block::from(LirBlock { succ: vec![1].into(), ..LirBlock::new(0, vec![jump]) }),
+            Block::from(LirBlock::new(1, vec![ret])),
+        ];
+        let body = LirBody::new("goto", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("JMP32r %1\n"), "{text}");
+    }
+
+    /// x87 values were refused (`fldz` (FloatLoad)), so no body with a float
+    /// reached the pin; they print in the pin's pre-stackifier forms.
+    #[test]
+    fn test_x87_loads_stores_arithmetic_and_compares_print_as_the_pins_pseudos() {
+        use llrm_lir::Mem;
+        let float = |value| Loc::Held(Held { value, width: 10, offset: 0 });
+        let cell =
+            |width| Loc::Mem(Mem { base: Some(Held { value: 9, width: 4, offset: 0 }), ..Mem::new(None, width) });
+        let zero = insn("fldz", Operation::FloatLoad, vec![float(1)], vec![]);
+        let load = insn("fld", Operation::FloatLoad, vec![float(2)], vec![cell(8)]);
+        let int = insn("fild", Operation::FloatLoad, vec![float(3)], vec![cell(4)]);
+        let add = insn("fadd", Operation::FloatArith, vec![float(4)], vec![float(2), cell(4)]);
+        let times = insn("fimul", Operation::FloatArith, vec![float(5)], vec![float(4), cell(4)]);
+        let size = insn("fabs", Operation::FloatUnary, vec![float(6)], vec![float(5)]);
+        let compare = insn("fcom", Operation::Compare, vec![], vec![float(6), float(1)]);
+        let set = insn("seta", Operation::Unary, vec![held(7)], vec![]);
+        let store = insn("fstp", Operation::FloatStore, vec![cell(8)], vec![float(3)]);
+        let pop = insn("", Operation::FloatStore, vec![], vec![float(6)]);
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks =
+            vec![Block::from(LirBlock::new(0, vec![zero, load, int, add, times, size, compare, set, store, pop, ret]))];
+        let body = LirBody::new("x87", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        let status = "implicit-def dead $fpsw, implicit $fpcw";
+        for line in [
+            format!("%1 = LD_Fp080 {status}"),
+            format!("%2 = LD_Fp64m80 %9, 1, $noreg, 0, $noreg, {status}"),
+            format!("%3 = ILD_Fp32m80 %9, 1, $noreg, 0, $noreg, {status}"),
+            format!("%4 = ADD_Fp80m32 %2, %9, 1, $noreg, 0, $noreg, {status}"),
+            format!("%5 = MUL_FpI32m80 %4, %9, 1, $noreg, 0, $noreg, {status}"),
+            format!("%6 = ABS_Fp80 %5, {status}"),
+            "UCOM_FpIr80 %6, %1, implicit-def $eflags, implicit-def dead $fpsw, implicit $fpcw".to_owned(),
+            format!("ST_Fp80m64 %9, 1, $noreg, 0, $noreg, %3, {status}"),
+        ] {
+            assert!(text.contains(&line), "{line}: {text}");
+        }
+        assert!(text.contains("{ id: 1, class: rfp80 }"), "{text}");
+        assert!(!text.contains("dead $eflags, implicit-def dead $fpsw"), "the set reads the compare's flags: {text}");
     }
 
     /// A copy into a pinned value was printed with a virtual register between
