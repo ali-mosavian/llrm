@@ -72,7 +72,7 @@ fn shift_by_constant(
 }
 
 /// `getConstVector`: a lane no value is given is undefined.
-fn constant_vector(
+pub(super) fn constant_vector(
     dag: &mut SelectionDAG,
     vt: EVT,
     lanes: &[Option<u128>],
@@ -89,7 +89,7 @@ fn constant_vector(
 }
 
 /// `isBuildVectorOfConstantSDNodes`, undefined lanes `None`.
-fn constant_lanes(
+pub(super) fn constant_lanes(
     dag: &SelectionDAG,
     amount: SDValue,
 ) -> Option<Vec<Option<u128>>> {
