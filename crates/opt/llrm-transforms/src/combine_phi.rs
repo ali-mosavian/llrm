@@ -12,7 +12,7 @@
 //! the end of its block; the implied-condition constant of an `icmp` on a
 //! branch's edge.
 //!
-//! DEVIATE PHICONST (owner x87, exit 2026-11-14): a phi of constants that
+//! DEVIATE PHICONST (owner x86-m32, exit 2026-12-22): a phi of constants that
 //! has several different users is folded into all of them at once when every
 //! user is a binary operator or cast that simplifies to a constant on every
 //! incoming. The pin refuses (the one-user rule above), so each user

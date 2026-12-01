@@ -242,15 +242,18 @@ pub fn folded_with(
 /// that instruction's memory operand, the constant kept in the pool: `fld1;
 /// faddp` is `fadd dword [K]`.
 ///
-/// DEVIATE FF2 (owner x87, exit 2026-11-28): the pin keeps `fld1`/`fldz` for
-/// every use (LLVM's legal x87 immediates) and gcc folds them when the memory
-/// form is cheaper. The same rule as a load: the clocks the fold saves
-/// (`memory_form`, per CPU) and the bytes at the target's exchange rate; the
-/// memory form is the longer (6 bytes against 4 at m32) and the pool keeps the
-/// constant besides, so code whose bytes are strict (-O1, -Os, -Oz) keeps the
-/// constant: -O1 m16 x_ld_sum grew 9 B with the 486 rows, two new pool cells.
-/// x_ld_sum -O2 m32: `x[r] += 1` ran `fld1; faddp` (12 clocks) against `fadd
-/// dword [K]` (8); in the loops of x_ld_poly 129 of them.
+/// DEVIATE FF2 (owner x86-m32, exit 2026-12-22, measured 2026-12-01 by ablation
+/// (the pin's value for this id, stamp d41ccca1c3), the pin's minus ours:
+/// x_ld_sum m32 -O1/-O2/-O3 +0.3% clk (+32), the pin 4 B smaller, m16 -O1 and
+/// the corpus equal; goes when the pin's is no worse): the pin keeps
+/// `fld1`/`fldz` for every use (LLVM's legal x87 immediates) and gcc folds them
+/// when the memory form is cheaper. The same rule as a load: the clocks the
+/// fold saves (`memory_form`, per CPU) and the bytes at the target's exchange
+/// rate; the memory form is the longer (6 bytes against 4 at m32) and the pool
+/// keeps the constant besides, so code whose bytes are strict (-O1, -Os, -Oz)
+/// keeps the constant: -O1 m16 x_ld_sum grew 9 B with the 486 rows, two new
+/// pool cells. x_ld_sum -O2 m32: `x[r] += 1` ran `fld1; faddp` (12 clocks)
+/// against `fadd dword [K]` (8); in the loops of x_ld_poly 129 of them.
 fn fold_constants(
     body: &LirBody,
     uses: &HashMap<u32, usize>,

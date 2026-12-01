@@ -534,8 +534,8 @@ fn profitable_to_rotate_loop_exiting_latch(
         }
         return true;
     }
-    // DEVIATE RL-EXITING-LATCH (target opt-in, owner x87, exit 2026-11-24): a
-    // loop whose latch exits and whose header's copy folds away in the
+    // DEVIATE RL-EXITING-LATCH (target opt-in, owner x86-m32, exit 2026-12-22):
+    // a loop whose latch exits and whose header's copy folds away in the
     // preheader, guard and all, is rotated: the first iteration runs without
     // the header's work. gcc's `ch_base::copy_headers` copies the header of
     // any loop whose exit test is in it, whatever the latch does; the pin

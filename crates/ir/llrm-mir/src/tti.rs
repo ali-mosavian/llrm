@@ -1734,12 +1734,14 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE PHICONST-2 (owner x87, exit 2026-11-24): a phi of constants is
-    /// folded into the users that fold, in a loop, and through a phi of
-    /// constants behind a diamond. A move per edge the fold adds is paid by
-    /// the operation it removes, which pays only where a byte is cheap against
-    /// a clock: x86 m32 (x_cordic -O3 -800 clk); m16 grew 5 to 11 B (rate 2 B
-    /// a clock).
+    /// DEVIATE PHICONST-2 (owner x86-m32, exit 2026-12-22, measured 2026-12-01
+    /// by ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
+    /// minus ours: x_cordic m32 -O3 +3.0% clk (+800), equal bytes; goes when
+    /// the pin's is no worse): a phi of constants is folded into the users
+    /// that fold, in a loop, and through a phi of constants behind a
+    /// diamond. A move per edge the fold adds is paid by the operation it
+    /// removes, which pays only where a byte is cheap against a clock: x86
+    /// m32 (x_cordic -O3 -800 clk); m16 grew 5 to 11 B (rate 2 B a clock).
     fn folds_phi_constant_chains(&self) -> bool {
         false
     }
@@ -3891,12 +3893,13 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-PHI (owner x87, exit 2026-11-24): whether `IVUsers` makes a
-    /// use of each incoming value of a phi that is a user, where the pin's
-    /// `Processed` check (`IVUsers.cpp` `AddUsersImpl`, "do not recurse into a
-    /// phi twice") keeps the first and drops the rest, so `i*300+21472` and
-    /// `i*300-81472` merging in one phi leave one of the two a multiply chain.
-    /// x_cordic m32 -O3: 100 trips of a 5-instruction chain gcc does not pay.
+    /// DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22): whether `IVUsers`
+    /// makes a use of each incoming value of a phi that is a user, where
+    /// the pin's `Processed` check (`IVUsers.cpp` `AddUsersImpl`, "do not
+    /// recurse into a phi twice") keeps the first and drops the rest, so
+    /// `i*300+21472` and `i*300-81472` merging in one phi leave one of the
+    /// two a multiply chain. x_cordic m32 -O3: 100 trips of a 5-instruction
+    /// chain gcc does not pay.
     fn lsr_phi_operand_uses(&self) -> bool {
         false
     }

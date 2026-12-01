@@ -26,12 +26,14 @@
 //! `goto *` of an interpreter's dispatch into one block. DEVIATE TL4 (no target
 //! states it since m32 dropped it): a target may keep it factored at `-Os`.
 //!
-//! DEVIATE TL1 (owner greedy-subreg, exit 2026-11-27): a tail with a call, a
-//! call's record, a group, a symbol, bytes spread over others, an indirect jump
-//! that is no computed goto or a sibling call is not copied. The pin copies a
-//! call or a return after allocation; here a copy keeps no callee (the callee
-//! is named by the instruction's id) and claims no source bytes of its own
-//! (placement's `copied` refuses the same).
+//! DEVIATE TL1 (owner greedy-subreg, exit 2026-12-22, measured 2026-12-01 by
+//! ablation (the pin's value for this id, stamp d41ccca1c3), the pin's minus
+//! ours: structural, no ablation: a copy keeps no callee; goes when the pin's
+//! is no worse): a tail with a call, a call's record, a group, a symbol, bytes
+//! spread over others, an indirect jump that is no computed goto or a sibling
+//! call is not copied. The pin copies a call or a return after allocation; here
+//! a copy keeps no callee (the callee is named by the instruction's id) and
+//! claims no source bytes of its own (placement's `copied` refuses the same).
 //!
 //! DEVIATE TL3 (owner greedy-subreg, exit 2026-11-20): the pin's return block
 //! already holds the frame's teardown, so a framed function's is longer than

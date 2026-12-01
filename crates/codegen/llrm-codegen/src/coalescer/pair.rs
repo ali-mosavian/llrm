@@ -118,7 +118,7 @@ pub trait CoalescerEnv {
         false
     }
 
-    /// DEVIATE C13: whether a copy between widths (`CP.isPartial()`) is joined.
+    /// C13: whether a copy between widths (`CP.isPartial()`) is joined.
     /// The pin always joins it (`TRI->shouldCoalesce` is the only veto,
     /// RegisterCoalescer.cpp#L2080); a target whose profitability for these
     /// joins is not yet known says false. Exit: m68k profitability rule
