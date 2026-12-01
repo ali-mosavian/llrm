@@ -472,6 +472,8 @@ pub fn shared_licm(
             segments,
             size,
             constrain: Some(constrain),
+            // `from_ssa` takes back no block a stage adds.
+            splits_edges: false,
         })
     })
 }

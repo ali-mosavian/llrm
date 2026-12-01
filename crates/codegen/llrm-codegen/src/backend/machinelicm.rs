@@ -111,6 +111,11 @@ pub struct MachineLicm {
     /// `MRI->constrainRegAttrs` for `EliminateCSE`; `None` where one class
     /// serves every value.
     pub constrain: Option<crate::backend::precse::Constrain>,
+    /// Whether the caller takes a block the pass adds. Where it does not
+    /// (m68k's host maps blocks back one to one), `SplitCriticalEdge` has no
+    /// split to give and a loop with no preheader is not hoisted, as the pin
+    /// leaves one whose edge it cannot split.
+    pub splits_edges: bool,
 }
 
 impl LIRTransform for MachineLicm {
@@ -126,7 +131,14 @@ impl LIRTransform for MachineLicm {
         &mut self,
         body: LirBody,
     ) -> Result<LirBody, String> {
-        Ok(hoisted_constrained(&body, &self.classes, self.size, &self.segments, self.constrain.as_ref()))
+        Ok(hoisted_constrained(
+            &body,
+            &self.classes,
+            self.size,
+            &self.segments,
+            self.constrain.as_ref(),
+            self.splits_edges,
+        ))
     }
 }
 
@@ -1117,20 +1129,22 @@ pub fn hoisted_sized(
     size: bool,
     segments: &Segments,
 ) -> LirBody {
-    hoisted_constrained(body, classes, size, segments, None)
+    hoisted_constrained(body, classes, size, segments, None, true)
 }
 
 /// `hoisted_sized`, where a duplicate stands for the kept computation only if
-/// `constrain` allows it.
+/// `constrain` allows it; preheaders are made only where `splits_edges`
+/// ([`MachineLicm::splits_edges`]).
 pub fn hoisted_constrained(
     body: &LirBody,
     classes: &RegisterClasses,
     size: bool,
     segments: &Segments,
     constrain: Option<&crate::backend::precse::Constrain>,
+    splits_edges: bool,
 ) -> LirBody {
     let Some(regs) = body.registers else { return body.clone() };
-    let split = with_preheaders(body, size);
+    let split = if splits_edges { with_preheaders(body, size) } else { None };
     let body = split.as_ref().unwrap_or(body);
     let control_word_written = body
         .insns()
