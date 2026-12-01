@@ -424,3 +424,21 @@ def test_a_stripped_build_still_reads_as_on_both_clocks(tmp_path):
     subprocess.run(["strip", "both"], cwd=tmp_path, check=True)
     said = execcount.conditions(tmp_path / "both")
     assert "fixed clock (detclock)" in said and "QB simulated clock" in said, said
+
+
+def test_a_build_linked_with_the_first_shims_still_reads_as_on_both_clocks(tmp_path):
+    """The marker strings replaced #11152's marker symbols: builds linked under #11152 would read as on the real clock
+    and need a second relink."""
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import execcount
+
+    if not shutil.which("cc"):
+        pytest.skip("no cc")
+    (tmp_path / "old.c").write_text(
+        "const int llrm_detclock_step_ns = 1000000;\n"
+        "__attribute__((constructor, used)) static void simulated_clock(void) {}\n"
+        "int main(void) { return 0; }\n"
+    )
+    subprocess.run(["cc", "old.c", "-o", "old"], cwd=tmp_path, check=True)
+    said = execcount.conditions(tmp_path / "old")
+    assert "fixed clock (detclock)" in said and "QB simulated clock" in said, said

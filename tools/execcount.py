@@ -10,8 +10,9 @@ A program that polls the clock or ticks on SIGALRM (the QB runtime does both) st
 m68k QB binary spread 0.12%. Both sides then link `detclock.c` (`detclock_link_args`), a clock that advances a fixed
 step per read; `same_setup` refuses a pair where one side has it and the other does not.
 
-The shims are found by marker strings in the image (`carries`). A --detclock build linked before the markers
-reads as on the real clock: relink it, and a count taken before them names the harness sha.
+The shims are found by marker strings in the image (`carries`), or by the symbols #11152's builds carried. A
+--detclock build from before #11152 reads as on the real clock: relink it, and a count taken with it names the
+harness sha.
 """
 import os
 import shutil
@@ -150,10 +151,17 @@ def unwrapped_time_sources(objects) -> set[str]:
     return {line.split()[-1] for line in undefined.splitlines() if line.strip() and not line.endswith(":")} & TIME_SOURCES
 
 
+# The symbols the shims of #11152 (771e6ed4b4) carried before the marker strings: builds linked then still count.
+OLD_SHIM_SYMBOLS = {"detclock": "llrm_detclock_step_ns", "qbsimclock": "simulated_clock"}
+
+
 def carries(exe, shim: str) -> bool:
     """Whether `exe` links `shim` (detclock, qbsimclock): its marker string is in the image. Not a symbol name: strip
     and LTO drop or rename those, and the image would read as on the real clock."""
-    return f"llrm-clock-marker:{shim}".encode() in Path(exe).read_bytes()
+    if f"llrm-clock-marker:{shim}".encode() in Path(exe).read_bytes():
+        return True
+    symbols = subprocess.run(["nm", str(exe)], capture_output=True, text=True).stdout
+    return any(line.endswith(f" {OLD_SHIM_SYMBOLS[shim]}") for line in symbols.splitlines())
 
 
 def detclock_linked(exe) -> bool:
