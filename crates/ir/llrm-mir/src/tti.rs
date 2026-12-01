@@ -1446,14 +1446,6 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE SZ2-TRIPS: whether the priced SZ2 trial counts clocks at each
-    /// block's frequency over the entry's (a loop's trips), and lets the byte
-    /// rate alone decide a copy whose callee stays. False: each instruction
-    /// once, and the callee must go with the copy or the site be hot.
-    fn inline_trial_by_trips(&self) -> bool {
-        false
-    }
-
     /// The largest caller, in instructions, whose refused sites SZ2 tries
     /// inline: a trial runs the simplifier over the whole caller once per
     /// callee tried.
@@ -1527,11 +1519,14 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE OS-INLINE-TRIAL-CLOCKS (owner m68k, exit 2026-11-24): whether an
-    /// -Os call the target's size bound alone refused (the pin's cost
-    /// accepts it) is built inlined as well, the driver keeping the finished
-    /// code that prices better (fewer clocks within the target's bytes
-    /// ceiling). False: the bound's verdict stands.
+    /// DEVIATE OS-INLINE-TRIAL-CLOCKS (owner m68k, exit 2027-01-31, measured
+    /// 2026-12-01 by ablation, llc c3f83d32e0): whether an -Os call the
+    /// target's size bound alone refused (the pin's cost accepts it) is built
+    /// inlined as well, the driver keeping the finished code that prices
+    /// better (fewer clocks within the target's bytes ceiling). False: the
+    /// bound's verdict stands. m68k -Os: QB 126 modules unchanged; tests/run/c
+    /// 13 cells change, net -70 B (fix_unsigned64 -16 B, memmove_overlap +10).
+    /// Exit: the pin's is no larger on QB and tests/run/c.
     fn opt_size_inline_finished_trial(&self) -> bool {
         false
     }
@@ -2145,13 +2140,6 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE PEEL-OS-TRIAL: whether the -Os trial also peels the loops
-    /// `computePeelCount` would at the `unroll_trial_at_size` bar (the pin's
-    /// optsize threshold of 0 never does).
-    fn peels_on_trial_at_size(&self) -> bool {
-        false
-    }
-
     /// DEVIATE UNROLL-SPEED-TRIAL (owner z80, exit 2026-11-24): whether the
     /// driver compiles the module again under unroll variants at -O2 and
     /// -O3 (`llrm_transforms::trial::SpeedUnroll`), so the pass notes which of
@@ -2215,19 +2203,8 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE UNROLL-NEST-TRIAL: at -O2 and -O3 the loops with a subloop that
-    /// the target's own `unroll_threshold_overrides` refused but the pin's
-    /// threshold admits are noted, and the driver compiles the module again
-    /// with them unrolled and keeps that where the finished code prices
-    /// better at the CPU's byte rate. The pin never judges such a loop by its
-    /// savings (`analyzeLoopUnrollCost` skips a loop with a subloop), only
-    /// by size.
-    fn unroll_trial_nests_at_speed(&self) -> bool {
-        false
-    }
-
-    /// DEVIATE UNROLL-NEST-O1: the nest trial of `unroll_trial_nests_at_speed`
-    /// also at -O1, where clang marks each loop `unroll.disable` and the pin
+    /// DEVIATE UNROLL-NEST-O1: a trial at -O1, where clang marks each loop
+    /// `unroll.disable` and the pin
     /// never unrolls it: a loop with a subloop that the pin's threshold
     /// (150) admits is noted, and the driver keeps the unrolled module where
     /// the finished code prices better. -O1 is judged by clocks, so an outer

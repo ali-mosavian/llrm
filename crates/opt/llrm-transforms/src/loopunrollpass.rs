@@ -1167,12 +1167,8 @@ fn should_full_unroll(
     // DEVIATE UNROLL-TRIAL: while a trial runs, every loop under the trial
     // size is unrolled; the function is priced whole afterwards.
     if let Some(limit) = trial::active() {
-        // UNROLL-NEST-TRIAL takes the loops with a subloop by the pin's
-        // threshold; an innermost loop is held to the analyzed cost by the
-        // target's size bar (UNROLL-SPEED-TRIAL), where it states one
-        let bar = if speed_innermost(run, lp) { run.tti.unroll_trial_at_size() } else { Some(limit) };
         let held = trial_size(run, se, analyzed, lp, eph, full_unroll_trip_count, unrolled_size, up);
-        if bar.is_some_and(|bar| held < u64::from(bar)) {
+        if held < u64::from(limit) {
             why(run, lp, "trial unroll");
             return Some(full_unroll_trip_count);
         }
@@ -1240,11 +1236,6 @@ fn should_full_unroll(
     None
 }
 
-/// Whether this is a speed build of a target that runs UNROLL-NEST-TRIAL.
-fn nest_trial(run: &Run) -> bool {
-    run.options.opt_level >= 2 && !run.options.opt_size && run.tti.unroll_trial_nests_at_speed()
-}
-
 /// Whether `lp` is a loop with a subloop at -O1 of a target that runs
 /// UNROLL-NEST-O1.
 fn nest_at_o1(
@@ -1252,18 +1243,6 @@ fn nest_at_o1(
     lp: Loop,
 ) -> bool {
     run.options.opt_level == 1 && !run.options.opt_size && !lp.is_innermost() && run.tti.unroll_trial_nests_at_o1()
-}
-
-/// DEVIATE UNROLL-SPEED-TRIAL (owner x87-b, exit 2026-11-24): an innermost loop
-/// at -O2/-O3 of a target that runs the nest trial and prices a trial by the
-/// analyzed cost is also taken by it, the finished code priced at the CPU's
-/// byte rate (gcc's `try_unroll_loop_completely` weighs the size after the
-/// folding the same way; the pin's analysis gives up on a call).
-fn speed_innermost(
-    run: &Run,
-    lp: Loop,
-) -> bool {
-    nest_trial(run) && lp.is_innermost() && run.tti.unroll_trial_by_analyzed_cost()
 }
 
 /// DEVIATE UNROLL-OS-TRIAL-ANALYZED: the size the -Os and -O1 trials hold a
@@ -1285,8 +1264,7 @@ fn trial_size(
     if analyzed_at_speed(run, lp) {
         return analyzed_trial_size(run, se, analyzed, lp, eph, trips, unrolled_size, up);
     }
-    let speed = speed_innermost(run, lp);
-    if !(run.options.opt_size || run.options.opt_level == 1 || speed) || !run.tti.unroll_trial_by_analyzed_cost() {
+    if !(run.options.opt_size || run.options.opt_level == 1) || !run.tti.unroll_trial_by_analyzed_cost() {
         return unrolled_size;
     }
     let bar = if run.options.opt_level == 1 && !run.options.opt_size {
@@ -1294,7 +1272,7 @@ fn trial_size(
     } else {
         run.tti.unroll_trial_at_size()
     };
-    let Some(limit) = (if speed { bar } else { trial::active().or(bar) }) else { return unrolled_size };
+    let Some(limit) = trial::active().or(bar) else { return unrolled_size };
     if unrolled_size < u64::from(limit) {
         return unrolled_size;
     }
@@ -1366,15 +1344,8 @@ fn note_for_trial(
     unrolled_size: u64,
 ) {
     // At -Os the size trial's bar (UNROLL-OS-TRIAL) where the target states
-    // one, else the -O1 trial's; at -O2 and -O3 the pin's own threshold,
-    // for a loop with a subloop (UNROLL-NEST-TRIAL).
-    let threshold = if nest_trial(run) {
-        if lp.is_innermost() {
-            speed_innermost(run, lp).then(|| run.tti.unroll_trial_at_size()).flatten()
-        } else {
-            Some(pin_full_unroll_threshold(run.options.opt_level))
-        }
-    } else if nest_at_o1(run, lp) {
+    // one, else the -O1 trial's.
+    let threshold = if nest_at_o1(run, lp) {
         // DEVIATE UNROLL-NEST-O1: a loop with a subloop, the pin's threshold.
         Some(pin_full_unroll_threshold(run.options.opt_level))
     } else if run.options.opt_size {
@@ -1388,41 +1359,6 @@ fn note_for_trial(
         && let Some(name) = run.globals[this.0 as usize].name.as_deref()
     {
         trial::note(name, unrolled_size);
-    }
-}
-
-/// DEVIATE PEEL-OS-TRIAL (owner m68k, exit 2026-11-24): `computePeelCount`
-/// reads `UP.Threshold`, which is 0 at optsize, so the pin never peels at -Os.
-/// A target that states `Tti::peels_on_trial_at_size` has the peels the
-/// `unroll_trial_at_size` bar would admit noted at -Os, and taken in the trial
-/// compile; the driver keeps them where the finished functions are smaller
-/// (what a peel frees lands in later passes, so only the code decides).
-#[allow(clippy::too_many_arguments)]
-fn peel_on_trial(
-    run: &Run,
-    cx: &llrm_analysis::scev::Cx,
-    se: &mut ScalarEvolution,
-    lp: Loop,
-    loop_size: u32,
-    already: u32,
-    before: crate::looppeel::PeelingPreferences,
-    pp: &mut crate::looppeel::PeelingPreferences,
-) {
-    if !run.options.opt_size || pp.peel_count != 0 || !run.tti.peels_on_trial_at_size() {
-        return;
-    }
-    let Some(limit) = trial::active().or(run.tti.unroll_trial_at_size()) else { return };
-    let mut wide = before;
-    crate::looppeel::compute_peel_count(se, cx, run.callees, lp, loop_size, &mut wide, limit, already);
-    if wide.peel_count == 0 {
-        return;
-    }
-    if trial::active().is_some() {
-        *pp = wide;
-    } else if let Some(this) = run.this
-        && let Some(name) = run.globals[this.0 as usize].name.as_deref()
-    {
-        trial::note(name, u64::from(loop_size) * u64::from(wide.peel_count + 1));
     }
 }
 
@@ -1675,9 +1611,7 @@ pub(crate) fn compute_unroll_count(
             assumptions: &analyzed.assumptions,
         };
         let already = run.peeled.get(&lp.get_header()).copied().unwrap_or(0);
-        let before = *pp;
         crate::looppeel::compute_peel_count(se, &cx, run.callees, lp, loop_size, pp, up.threshold, already);
-        peel_on_trial(run, &cx, se, lp, loop_size, already, before, pp);
         // DEVIATE UNROLL-O1: a target that cannot pay for the copy does not
         // peel at -O1.
         if run.options.opt_level == 1 && !run.options.opt_size && !run.tti.peels_at_o1() {

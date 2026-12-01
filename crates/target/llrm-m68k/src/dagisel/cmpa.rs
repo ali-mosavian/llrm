@@ -8,8 +8,11 @@
 //! `CMPA32<form>` for the pin's `CMP32d<form>`. [`crate::addrcmp`] makes them
 //! after allocation.
 //!
-//! DEVIATE C-CMPA (owner m68k, exit 2026-11-28: the pin gains a `CMPA` def, or
-//! the rows go): the pin's M68k has no `CMPA`
+//! DEVIATE C-CMPA (owner m68k, exit 2027-01-31: the pin gains a `CMPA` def, or
+//! the rows go; measured 2026-12-01 at 522b912cf1, QB 126 modules,
+//! `LLRM_NO_CMPA=1` off minus on: 68020 -O1 +42 B, -Os +2 B; 68000 -O1 -8 B,
+//! -Os +2 B; -O2/-O3 0; 68020 -O1 modeled clocks off/on geomean 1.00003 over
+//! 84 programs, a tie): the pin's M68k has no `CMPA`
 //! (`M68kInstrArithmetic.td`, "CMPA [~]": no def), so a pointer compared where
 //! it lives in an address register is copied to a data register first. Reason:
 //! best of gcc and clang is the goal; both use `cmpa.l`.

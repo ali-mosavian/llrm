@@ -626,14 +626,6 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE INL-O1-TRIAL-M68K (owner m68k, exit 2026-11-24): at -O1 a callee
-    /// the growth bound refused is tried in the caller and kept where the
-    /// caller comes out smaller (uint64_to_float: `classify` x6 folds `main`
-    /// to constants, 368 B and 1514 B of routines against clang's 92 B).
-    fn inline_trials_at_o1(&self) -> bool {
-        true
-    }
-
     /// -O1 walks the call graph a second time once the dead globals are gone,
     /// as m32 does: `bar` stored a sum nothing reads, ends as a `ret`, and
     /// `foo` drops its call (byvalue_struct_address -O1, 24 B above clang).
@@ -653,14 +645,6 @@ impl Tti for M68k {
             return 0;
         }
         if table > 0 { 18 + 2 * table as i64 } else { 10 * clusters as i64 }
-    }
-
-    /// DEVIATE SZ2-TRIPS (owner m68k, exit 2026-11-24): the callee's loop runs
-    /// its trips in the clocks the priced trial weighs against the copy's
-    /// bytes (recsum -O2: the constant trip count makes the `%` unsigned,
-    /// 24,009 clk the once-through count never saw).
-    fn inline_trial_by_trips(&self) -> bool {
-        true
     }
 
     /// DEVIATE NRW-1 (`narrowrange`, owner m68k, exit 2026-12-31): where the
@@ -718,16 +702,6 @@ impl Tti for M68k {
         Some(100)
     }
 
-    /// DEVIATE UNROLL-NEST-TRIAL (owner m68k, exit 2026-11-27): the -O2 and -O3
-    /// trial that unrolls, by the pin's threshold, the loops with a subloop
-    /// the threshold override (32) refused: an outer loop over a
-    /// constant table folds its loads (shift_int64_variable -O2: 328 B and
-    /// 248818 clk to 56 B and 10016), a bigger one costs bytes the clocks
-    /// do not repay (fcmp_all +5.5 KB), so the finished code decides.
-    fn unroll_trial_nests_at_speed(&self) -> bool {
-        true
-    }
-
     /// DEVIATE COMMON-INSTS-O1 (owner wasm-3, exit 2026-12-12, row
     /// COMMON-INSTS-O1): the -O2 function pipeline's hoisting and sinking
     /// SimplifyCFG (L832) also runs at -O1, as before the pin's plain one
@@ -750,13 +724,8 @@ impl Tti for M68k {
 
     /// DEVIATE UNROLL-NEST-O1 (owner wasm-3, exit 2026-12-12; row
     /// M68K-ROTATE-O1): rotate_small -O1 276 B against gcc's complete unroll
-    /// and fold, ours 72 B at -O2 (`unroll_trial_nests_at_speed`).
+    /// and fold.
     fn unroll_trial_nests_at_o1(&self) -> bool {
-        true
-    }
-
-    /// DEVIATE PEEL-OS-TRIAL: the same trial peels (`loopunrollpass`).
-    fn peels_on_trial_at_size(&self) -> bool {
         true
     }
 
@@ -1075,8 +1044,8 @@ impl Tti for M68k {
             );
         }
         // A quotient by a constant is the magic multiply the DAG makes of it:
-        // its clocks, not one operation's (SZ2-TRIPS: the unsigned and the
-        // signed differ by the sign's three instructions a trip).
+        // its clocks, not one operation's (the unsigned and the signed differ
+        // by the sign's three instructions a trip).
         if kind == CostKind::Latency
             && let Some(clocks) = crate::sizes::constant_division_clocks(
                 self.cpu,
