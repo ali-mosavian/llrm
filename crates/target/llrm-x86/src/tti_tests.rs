@@ -614,6 +614,10 @@ fn a_vector_divide_by_a_splat_constant_is_priced_as_the_pins_rows() {
     assert_eq!(cost(SDiv, 32, 4, OperandInfo::ANY), None, "a variable divisor");
     assert_eq!(cost(SDiv, 32, 4, OperandInfo { non_uniform: true, ..ten }), None, "lanes that differ");
     assert_eq!(cost(UDiv, 64, 2, OperandInfo::constant(10, 64)), None, "64-bit lanes");
+    // `v16i8` and `v2i64` have no `LowerMULH` here: pricing them would
+    // vectorize a loop into `CannotSelect`.
+    assert_eq!(cost(UDiv, 8, 16, OperandInfo::constant(10, 8)), None, "8-bit lanes");
+    assert_eq!(cost(SDiv, 8, 16, OperandInfo::constant(8, 8)), None, "8-bit lanes by a power of two");
 }
 
 /// `getMemoryInstructionCost` at VF 1 adds `getAddressComputationCost` of the
