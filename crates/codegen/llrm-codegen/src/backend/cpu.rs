@@ -542,6 +542,25 @@ impl Profile {
         self.optimized && !(self.size || self.min_size)
     }
 
+    /// The profile one function is selected under: the pin's
+    /// `shouldOptForSize(MF)` and `hasMinSize()` read the function's own
+    /// `optsize` and `minsize` (clang sets them on a `cold` function), not the
+    /// build's level. With no profile there is no PSI term.
+    pub fn for_function(
+        &self,
+        function: &llrm_mir::module::Function,
+    ) -> std::borrow::Cow<'_, Profile> {
+        let size = !self.size && llrm_mir::memory::has(&function.attrs, "optsize");
+        let min_size = !self.min_size && llrm_mir::memory::has(&function.attrs, "minsize");
+        if !(size || min_size) {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let mut own = self.clone();
+        own.size |= size || min_size;
+        own.min_size |= min_size;
+        std::borrow::Cow::Owned(own)
+    }
+
     /// Optimized code whose bytes are not traded for clocks: -O1 and size (no
     /// speed rate), where a smaller routine of the same result wins.
     pub fn bytes_strict(&self) -> bool {
