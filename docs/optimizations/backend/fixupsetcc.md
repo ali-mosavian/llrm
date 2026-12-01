@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/fixupsetcc.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/fixupsetcc.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/fixupsetcc.rs sha256:f684c8d43134d72896ceba25073eee9e56c07246a15e2d94fd930b72449b726e -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/fixupsetcc.rs sha256:33c1b3bdd6197272a10b69eda55fd6b7a221612029ed8cf88c3cab676ff23108 -->
 
 # fixupsetcc
 
@@ -28,16 +28,19 @@ twice, as phi elimination leaves them), so the allocator gives both the
 same register. Only a byte read once by the `movzx` is rewritten. Exit:
 sub-register values in LIR.
 
-DEVIATE F2 (owner x87, exit 2026-11-29): at -O1, -Os and -Oz the pair after
-an x87 compare stays when its result is required in the register the status
-word takes (`fnstsw ax`: a return value at m32). `fnstsw ax` holds EAX, so
-the zero lands in another register and a copy follows: `xor ecx,ecx; fcomp;
-fnstsw ax; sahf; seta cl; mov eax,ecx` (7 B) for `seta al; movzx eax,al` (6
-B), and the register it took is clobbered for the callers of a
-private-convention function: tests/run/c/fcmp_all -Os m32 5436 -> 5564 B
-(+128) since the compare writes the flags (#8200); -O1 grew 5883 -> 6011 B
-alike. Any other result keeps the pin's form (`xor; seta`, 1 B less). -O2
-and -O3, which price bytes against clocks, keep the pin's form.
+DEVIATE F2 (owner x86-m32, exit 2026-12-22, measured 2026-12-01 by ablation
+(the pin's value for this id, stamp d41ccca1c3), the pin's minus ours:
+fcmp_all m32 -Os +144 B, 1 file of 542; m16 -Os +2; goes when the pin's is
+no worse): at -O1, -Os and -Oz the pair after an x87 compare stays when its
+result is required in the register the status word takes (`fnstsw ax`: a
+return value at m32). `fnstsw ax` holds EAX, so the zero lands in another
+register and a copy follows: `xor ecx,ecx; fcomp; fnstsw ax; sahf; seta cl;
+mov eax,ecx` (7 B) for `seta al; movzx eax,al` (6 B), and the register it
+took is clobbered for the callers of a private-convention function:
+tests/run/c/fcmp_all -Os m32 5436 -> 5564 B (+128) since the compare writes
+the flags (#8200); -O1 grew 5883 -> 6011 B alike. Any other result keeps the
+pin's form (`xor; seta`, 1 B less). -O2 and -O3, which price bytes against
+clocks, keep the pin's form.
 
 ## Example
 `int f(int a, int b) { return a < b; }` at `-m32`, `ISEL_DUMP=1`.

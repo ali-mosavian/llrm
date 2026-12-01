@@ -19,19 +19,22 @@
 //! loop from outside. A block whose predecessors all have several successors
 //! lowers identical phis through one register.
 //!
-//! DEVIATE PHI-SHARE (owner x87, exit 2026-11-29;
-//! `Profile::share_congruent_phis`, off: the pin's rule): the pin lowers
-//! identical phis through one register (`LoweredPHIs`), and only where every
-//! edge is critical. A loop's header phis and the zero-trip join after it
-//! differ in the preheader alone: the pin copies every carried value into two
-//! registers at the latch, and with an empty preheader kept (CodeGenPrepare
-//! protects it) that is 22 copies for ten live values. Here a phi in another
-//! block that reads the same value as an earlier one from each predecessor they
-//! share takes that phi's register; only its other predecessors get a copy.
-//! x87rotate m16 -Os 612 -> 568 B, m32 -Os 644 -> 612. Only x87 values share: a
-//! copy of one is a stack rotation or a spill round trip the coalescer cannot
-//! remove, while an integer copy is one clock and coalesces, so sharing there
-//! only lengthens the live range (m16 fib O2 +1.3% clocks, mergesort +15 B).
+//! DEVIATE PHI-SHARE (owner x86-m32, exit 2026-12-22, measured 2026-12-01 by
+//! ablation (the pin's value for this id, stamp d41ccca1c3), the pin's minus
+//! ours: x87rotate m32 -O1 +32 B, -O3 +30; m16 -Os +44, -O1..-O3 +42; goes when
+//! the pin's is no worse; `Profile::share_congruent_phis`, off: the pin's
+//! rule): the pin lowers identical phis through one register (`LoweredPHIs`),
+//! and only where every edge is critical. A loop's header phis and the
+//! zero-trip join after it differ in the preheader alone: the pin copies every
+//! carried value into two registers at the latch, and with an empty preheader
+//! kept (CodeGenPrepare protects it) that is 22 copies for ten live values.
+//! Here a phi in another block that reads the same value as an earlier one from
+//! each predecessor they share takes that phi's register; only its other
+//! predecessors get a copy. x87rotate m16 -Os 612 -> 568 B, m32 -Os 644 -> 612.
+//! Only x87 values share: a copy of one is a stack rotation or a spill round
+//! trip the coalescer cannot remove, while an integer copy is one clock and
+//! coalesces, so sharing there only lengthens the live range (m16 fib O2 +1.3%
+//! clocks, mergesort +15 B).
 //!
 //! No deviation for a phi that reads from a block outside the body: LLVM's phis
 //! list only predecessors in their function, so it is an error here too (the
