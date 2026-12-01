@@ -76,3 +76,15 @@ fn the_functions_taken_from_the_first_assembly_give_the_bytes_of_making_every_on
         }
     }
 }
+
+/// Each function a trial's assembly takes is the one lowering it again gives
+/// (`LLRM_MEMO_VERIFY`). The combiner's note that the module left a chain,
+/// still set from the assembly before, was taken for the first function made
+/// next: kept with the function, its lowering again differed, and QB's
+/// `codegen.c`, `fold.c` and `expr.c` and these three panicked at -Os x86-64.
+#[test]
+fn a_taken_function_is_the_one_its_lowering_again_gives() {
+    for program in ["call_area_below_saved", "call_area_shrink_wrapped", "tail_calls_edges"] {
+        object("x86_64-linux", program, &[("LLRM_MEMO_VERIFY", "1")]);
+    }
+}

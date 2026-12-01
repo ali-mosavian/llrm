@@ -271,7 +271,10 @@ fn made(
     keys: Option<&Keys>,
 ) -> Result<Made, String> {
     let make = || -> Result<(Made, Vec<reads::Read>), String> {
+        // The module's notes so far are not this function's: kept apart and
+        // put back after it.
         let prior = crate::backend::leaffold::take_folded();
+        let prior_left = combiner::left_at_size();
         let mark = pool.borrow().mark();
         let entry = pool.borrow().clone();
         let (machined, read) = reads::logged(&entry, || {
@@ -283,7 +286,11 @@ fn made(
             crate::backend::leaffold::note_folded();
         }
         let pooled = pool.borrow().since(mark);
-        Ok((Made { machined, chain: combiner::left_at_size(), folded, pooled }, read))
+        let chain = combiner::left_at_size();
+        if prior_left {
+            combiner::note_left();
+        }
+        Ok((Made { machined, chain, folded, pooled }, read))
     };
     let memo = MEMO.with(|memo| memo.borrow().clone());
     let (made, taken) = match (memo, keys.and_then(|keys| keys.key(name))) {
