@@ -23,7 +23,7 @@
 //! first operand, with references to an undef second operand) and a splat of
 //! a `SCALAR_TO_VECTOR` or of an `INSERT_VECTOR_ELT` into the lane is a
 //! `BUILD_VECTOR` of the scalar. DEVIATE VEC7-SHUFFLE arm64
-//! 2026-12-20 (closes when these combines are translated): the commuted undef first operand, `replaceShuffleOfInsert`,
+//! 2026-12-15 (closes when class row VLEG lands): the commuted undef first operand, `replaceShuffleOfInsert`,
 //! `combineShuffleOfSplatVal`, `formSplatFromShuffles`, the splat of a binary
 //! operation, of a bitcast, and the rest of the function are not translated.
 //!

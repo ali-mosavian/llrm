@@ -789,7 +789,7 @@ pub trait Tti {
     /// Whether the vectorizer widens the remainder of a vector loop too
     /// (`EpilogueVectorizerMainLoop`; `preferEpilogueVectorization`, which
     /// the pin answers by `getMaxInterleaveFactor > 1`). DEVIATE LV-E1 arm64
-    /// 2026-12-20 (closes when arm64's epilogue vectors select as the pin's): opt-in, so a target's vector backend is
+    /// 2026-12-15 (closes when class row VEC lands): opt-in, so a target's vector backend is
     /// shown to select the epilogue's vectors before the planner asks for them.
     fn vectorizes_epilogues(&self) -> bool {
         false

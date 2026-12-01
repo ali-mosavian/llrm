@@ -261,7 +261,7 @@ pub fn lower_build_vector(
 
 /// `LowerBUILD_VECTOR`'s `MaybeLowHalfZeroHigh` block.
 ///
-/// DEVIATE VEC8-HALF arm64 2026-12-20 (closes when a `v1f64` type exists here): a
+/// DEVIATE VEC8-HALF arm64 2026-12-15 (closes when class row VEC lands): a
 /// vector of two `f64` lanes is not made (the half is a `v1f64`, which is no type here); one of `i64` lanes
 /// is the `FMOVDXr` the pin's pattern selects.
 fn low_half_zero_high(
@@ -320,7 +320,7 @@ fn unroll_vector_op(
 /// goes through the wider float otherwise; to a wider float the operand is
 /// extended first; one of the same size is as it is.
 ///
-/// DEVIATE VEC7 arm64 2026-12-20 (closes when these forms are translated): the `f16` target of
+/// DEVIATE VEC7 arm64 2026-12-15 (closes when class row VEC lands): the `f16` target of
 /// a split conversion, a conversion of a one-lane vector and the SVE forms are
 /// not translated.
 pub fn lower_vector_int_to_fp(
@@ -872,7 +872,7 @@ fn reduction_node(
 /// the halves combined as one 64-bit value, whose own halves are then
 /// combined by shifts until one lane is left.
 ///
-/// DEVIATE VEC8-REDUCE arm64 2026-12-20 (closes when a 64-bit vector type exists here): the pin splits a
+/// DEVIATE VEC8-REDUCE arm64 2026-12-15 (closes when class row VEC lands): the pin splits a
 /// 128-bit vector into two 64-bit vectors (`and v0.8b`); there are none here,
 /// so the two `i64` lanes are taken and combined as scalars. The same
 /// instructions, in another order and register file.
