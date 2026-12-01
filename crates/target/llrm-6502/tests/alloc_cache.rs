@@ -32,5 +32,7 @@ fn a_function_emitted_again_is_allocated_again_only_when_it_changed() {
     // new ones, and by the third (`save_drop_trial`), whose carry saves are not
     // the same text: 12 more
     assert!(made < runs / 2, "{made} allocations for {runs} emissions: the cache is not reused");
+    // The exact count pins today's output (`bench_recmany` 14 of them); the
+    // property is the bound above.
     assert_eq!(made, 26, "allocations of them");
 }
