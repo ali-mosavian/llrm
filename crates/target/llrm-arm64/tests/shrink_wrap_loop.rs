@@ -18,3 +18,14 @@ fn the_frame_is_made_after_a_loop_that_needs_none() {
     let spin = body.find("msub").expect("the loop");
     assert!(spin < frame, "{body}");
 }
+
+/// switch_table_holes -Os: two loops over the table `buf`. With the arm64
+/// hoist gone the shared walk alone (at allocation, no `MachineCSE` after it)
+/// made the table's address in each loop's preheader: two `adrp`, the pin one
+/// (bench grep -Os: 13 against 7, pin 8). Row ARM64-PRIVATE-HOIST.
+#[test]
+fn two_loops_over_one_table_make_its_address_once() {
+    let asm =
+        driver::assembly(include_str!("data/two_loops_one_table.ll"), Platform::Linux, Level::Os).expect("lowers");
+    assert_eq!(asm.lines().filter(|line| line.trim_start().starts_with("adrp ")).count(), 1, "{asm}");
+}

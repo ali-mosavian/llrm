@@ -36,10 +36,11 @@
 //!   trip also needs the loop's peak of live registers below that,
 //!   `AvoidSpeculation`).
 //!
+//! A loop entered from one block that also leaves elsewhere gets a preheader
+//! on that edge first (`getOrCreatePreheader`, [`licm::preheaders_to_make`]).
+//!
 //! Not ported, priced at no yield (release/next 34d21c9f34, every C, nib and
 //! BASIC program at -Os and -O2, counters in a throwaway build):
-//! `getOrCreatePreheader` splitting an edge: the 6 to 32 loops per language
-//! and level without a preheader hold 0 hoistable instructions;
 //! `ExtractHoistableLoad`'s pricing held for the C, nib and BASIC corpus (no
 //! scalar SSE) and is wrong for SSE code: nbody_single -O3 m64 left
 //! `mulss xmm, [rip+K]` in a loop where the pin has the constant in a register
@@ -1065,6 +1066,27 @@ impl licm::Policy<Wrapped> for X86<'_> {
     }
 }
 
+/// `body` with a preheader made on the edge into each loop that
+/// [`licm::preheaders_to_make`] names; `None` when it names none or no split
+/// could be made.
+fn with_preheaders(
+    body: &LirBody,
+    size: bool,
+) -> Option<LirBody> {
+    let view: Vec<licm::Block<()>> = body
+        .blocks
+        .iter()
+        .map(|block| licm::Block { at: block.at, succ: block.succ.to_vec(), phis: Vec::new(), insns: Vec::new() })
+        .collect();
+    let mut out: Option<LirBody> = None;
+    for (from, to) in licm::preheaders_to_make(&view, body.entry, size) {
+        if let Some((split, _)) = crate::backend::edges::split(out.as_ref().unwrap_or(body), from, to) {
+            out = Some(split);
+        }
+    }
+    out
+}
+
 /// `body` with the loop-invariant computations in the preheaders.
 pub fn hoisted(
     body: &LirBody,
@@ -1104,6 +1126,8 @@ pub fn hoisted_constrained(
     constrain: Option<&crate::backend::precse::Constrain>,
 ) -> LirBody {
     let Some(regs) = body.registers else { return body.clone() };
+    let split = with_preheaders(body, size);
+    let body = split.as_ref().unwrap_or(body);
     let control_word_written = body
         .insns()
         .iter()
@@ -2067,6 +2091,73 @@ mod tests {
         assert_eq!(made, 1, "{done:?}");
         let sum = done.blocks[0].insns.iter().find(|one| one.defines == [11]).expect("the sum left the loop");
         assert_eq!(sum.uses, [20, 1], "the sum reads the preheader's address");
+    }
+
+    /// `getOrCreatePreheader`: the loop's one entering block also branches
+    /// to the exit, so the loop had no preheader and its address was made on
+    /// every trip. The edge gets a block of its own and the address goes
+    /// there, not into the entry, whose other path never needs it.
+    #[test]
+    fn test_a_loop_entered_on_a_critical_edge_hoists_into_a_preheader_on_it() {
+        let block =
+            |at: i64, succ: Vec<i64>, insns: Vec<Arc<Insn>>| LirBlock { succ: succ.into(), ..LirBlock::new(at, insns) };
+        let branch = |at: i64| insn(at, Operation::Branch, "jcxz", vec![], vec![], vec![], vec![]);
+        let wide = |value: u32| Loc::Held(Held { value, width: 8, offset: 0 });
+        let address = || {
+            Loc::Imm(llrm_lir::Imm {
+                value: 0,
+                width: 8,
+                address: Some(llrm_lir::Addr::new(llrm_lir::Space::Segment, 0)),
+            })
+        };
+        let make = |at: i64, value: u32| {
+            insn(at, Operation::Move, "mov", vec![wide(value)], vec![address()], vec![value], vec![])
+        };
+        let read = |at: i64, value: u32, result: u32| {
+            insn(
+                at,
+                Operation::Binary,
+                "add",
+                vec![wide(result)],
+                vec![wide(value), wide(1)],
+                vec![result],
+                vec![value, 1],
+            )
+        };
+        let mut body = LirBody::new(
+            "critical",
+            0,
+            vec![
+                block(0, vec![1, 2], vec![branch(0)]).into(),
+                block(1, vec![1, 2], vec![make(10, 10), read(11, 10, 11), branch(12)]).into(),
+                block(2, vec![], vec![insn(20, Operation::Return, "ret", vec![], vec![], vec![], vec![])]).into(),
+            ],
+            IndexMap::default(),
+            IndexMap::default(),
+        );
+        body.inputs = [1].into_iter().collect();
+        body.registers = Some(llrm_lir::registers::Regs(&llrm_x86_m64::REGISTER_INFO));
+        let done = hoisted(&body, &RegisterClasses::of(&llrm_x86_m64::M64));
+        let home = done
+            .blocks
+            .iter()
+            .find(|block| block.insns.iter().any(|one| one.defines == [10]))
+            .map(|block| block.at)
+            .expect("the address is made");
+        assert!(![0, 1, 2].contains(&home), "made in block {home}: {done:?}");
+        // DEVIATE EDGE-SPLIT-OS: under optsize the edge keeps no block of
+        // its own (x86_32 -Os jpeg_single grew 55 B from these splits).
+        let flat = Segments {
+            selectors: Vec::new(),
+            data: body.registers.expect("registers").data_segment,
+            through: None,
+            stack_shares_data: false,
+            huge_shift: None,
+            offset_bytes: 0,
+            registers: body.registers.expect("registers"),
+        };
+        let small = hoisted_sized(&body, &RegisterClasses::of(&llrm_x86_m64::M64), true, &flat);
+        assert_eq!(small.blocks.len(), 3, "no preheader at -Os: {small:?}");
     }
 
     /// `ExtractHoistableLoad`: a `mulss` that reads a constant-pool cell

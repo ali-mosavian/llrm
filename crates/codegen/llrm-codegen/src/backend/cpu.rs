@@ -124,6 +124,8 @@ pub struct Profile {
     /// The encoded sizes of a register copy and a constant load, where the
     /// target states them.
     pub move_bytes: Option<llrm_target::MoveBytes>,
+    /// What a block of its own on an edge costs, at the operand size.
+    pub split_bytes: crate::backend::edges::SplitBytes,
     /// `Target::bsf_rep_prefix`.
     pub bsf_rep_prefix: bool,
     /// `getPrefLoopAlignment` as a power of two; 0: loops are not aligned.
@@ -343,6 +345,15 @@ impl Profile {
         }
     }
 
+    /// `split_bytes`, with the copies a value costs where the target ties a
+    /// result to a source (`Machine::two_address`).
+    pub fn edge_split_bytes(&self) -> crate::backend::edges::SplitBytes {
+        crate::backend::edges::SplitBytes {
+            copies_per_value: 1 + i64::from(self.target().two_address()),
+            ..self.split_bytes
+        }
+    }
+
     /// The MIR target this profile prices: its target's cost model on its CPU.
     pub fn target(&self) -> std::rc::Rc<dyn llrm_mir::target::Machine> {
         llrm_mir::counts::bump(llrm_mir::counts::Event::MachineModels);
@@ -423,6 +434,7 @@ impl Profile {
             ports: arch.flat_ports(),
             operand_bytes: arch.operand_bytes(),
             move_bytes: arch.move_bytes(),
+            split_bytes: crate::backend::edges::SplitBytes::of(arch, arch.operand_bytes()),
             bsf_rep_prefix: arch.bsf_rep_prefix(),
             loop_alignment: arch.pref_loop_alignment(),
             loop_max_skip: arch.loop_alignment_max_skip(),
