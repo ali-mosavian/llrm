@@ -508,6 +508,16 @@ fn is_cell(register: RegId) -> bool {
 pub struct Mos<const STACK: bool>;
 
 impl<const STACK: bool> Target for Mos<STACK> {
+    /// DEVIATE 6502-COPY-ORDER (owner x87, exit 2026-12-31): the coalescer's
+    /// copy order treats a pinned end as a register since #11058; here the
+    /// pinned copies stay in the ordinary order (the loop index lived in `a`,
+    /// `clc; adc #1` for `inx`: tests/run/c 197 programs at -Os +5,030 B,
+    /// 40 grown). Exit: closes when the register order is at most the
+    /// ordinary one on that corpus at -Os and -O2.
+    fn pins_are_physical() -> bool {
+        false
+    }
+
     /// `inc`/`dec` keep carry in `x`, `y` and a cell; in `a` they are `clc;
     /// adc #1`.
     fn keeping_flags(class: &Class) -> Option<Class> {
