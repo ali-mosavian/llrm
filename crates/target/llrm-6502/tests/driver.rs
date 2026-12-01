@@ -2074,7 +2074,7 @@ fn a_zero_filled_variable_is_bss_not_image_bytes() {
 /// alone (the first form of this test asserted both calls in one function and
 /// saw no `__modhi3c`).
 #[test]
-fn a_signed_word_divide_calls_the_compact_routine_at_size_and_in_a_cold_module_at_speed() {
+fn a_signed_word_divide_calls_the_compact_routine_where_bytes_are_counted_and_the_speed_one_at_the_judge() {
     let ir = module(
         "@a = global i16 -1000\n@b = global i16 7\n\
          define i8 @g() {\n\
@@ -2087,12 +2087,15 @@ fn a_signed_word_divide_calls_the_compact_routine_at_size_and_in_a_cold_module_a
     let size = assembly(&ir, &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
     let compact_at = |text: &str, routine: &str| text.contains(&format!("jsr {routine}c"));
     assert!(compact_at(&size, "__divhi3") && compact_at(&size, "__modhi3"), "{size}");
+    let o1 = assembly(&ir, &Request::new(Level::O1)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(compact_at(&o1, "__divhi3") && compact_at(&o1, "__modhi3"), "{o1}");
+    // -O2 is judged at clocks + 3 B: the speed routine's clocks repay its 39 B
     let speed = assembly(&ir, &Request::new(Level::O2)).unwrap_or_else(|e| panic!("{e}"));
-    assert!(compact_at(&speed, "__divhi3") && compact_at(&speed, "__modhi3"), "{speed}");
+    assert!(!compact_at(&speed, "__divhi3") && !compact_at(&speed, "__modhi3"), "{speed}");
 }
 
 #[test]
-fn a_word_divide_calls_the_compact_routine_at_size_and_in_a_cold_module_at_speed() {
+fn a_word_divide_calls_the_compact_routine_where_bytes_are_counted_and_the_speed_one_at_the_judge() {
     // k_itoa at -Os linked the divide's short-divisor path too: 89 B against
     // sdcc's 64 for a bare divide
     let ir = module(
@@ -2104,8 +2107,11 @@ fn a_word_divide_calls_the_compact_routine_at_size_and_in_a_cold_module_at_speed
     );
     let size = assembly(&ir, &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
     assert!(size.contains("jsr __udivhi3c"), "{size}");
+    let o1 = assembly(&ir, &Request::new(Level::O1)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(o1.contains("jsr __udivhi3c"), "{o1}");
+    // -O2 is judged at clocks + 3 B: the speed routine's clocks repay its 39 B
     let speed = assembly(&ir, &Request::new(Level::O2)).unwrap_or_else(|e| panic!("{e}"));
-    assert!(speed.contains("jsr __udivhi3c"), "{speed}");
+    assert!(!speed.contains("jsr __udivhi3c"), "{speed}");
     // 50000 / 7 = 7142 r 6: 7148 = 0x1BEC, 0x1B ^ 0x1BEC low byte 0xEC ^ 0x1B =
     // 0xF7
     for text in [&size, &speed] {
