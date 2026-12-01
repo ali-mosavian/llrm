@@ -19,8 +19,9 @@
 //! kept or needed. A volatile access is not a candidate: `ldir` makes no
 //! promise of the loop's accesses, one each, in this order.
 //!
-//! DEVIATE Z80-LDIR-LOOP (owner z80, exit 2026-12-22: none, the target's own
-//! form of the idiom): no LLVM pass. The pin's `LoopIdiomRecognize` forms a
+//! DEVIATE Z80-LDIR-LOOP (owner z80, exit 2026-12-22: closes when the pin's
+//! `LoopIdiomRecognize` forms a forward-overlap copy and the z80 corpus is no
+//! larger without this pass): no LLVM pass. The pin's `LoopIdiomRecognize` forms a
 //! `memcpy` or `memmove` only where it proves no overlap or a direction, and
 //! the overlap of an LZ4 match copy is neither; `ldir` is the instruction whose
 //! semantics are this loop's (X86's `rep movsb` from a loop is the same wish).
@@ -54,8 +55,9 @@ pub fn copy_loops_to_ldir(function: &mut MFunction) -> bool {
 /// through the copy before it, in the block or as the one definition of the
 /// register copied.
 ///
-/// DEVIATE Z80-LDIR-KNOWN-COUNT (owner z80, exit 2026-12-22: none, the guard is
-/// this target's own): no LLVM pass; X86's `rep movs` has no guard to drop.
+/// DEVIATE Z80-LDIR-KNOWN-COUNT (owner z80, exit 2026-12-22: closes when the
+/// memcpy lowering picks the bare form at DAG time; today the pass is -476 B
+/// on memory_expansion and -4..-8 B on four more at O2): no LLVM pass; X86's `rep movs` has no guard to drop.
 /// `ldir` of zero copies 65536, and the combine that sees the constant runs
 /// before the count is a register.
 pub fn known_counts_to_bare_ldir(function: &mut MFunction) -> bool {
