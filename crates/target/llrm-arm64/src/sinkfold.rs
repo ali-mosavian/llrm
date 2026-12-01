@@ -85,8 +85,18 @@ fn operands(op: &Op) -> Option<Vec<Reg>> {
 /// most two register operands, and whether it is as cheap as a move.
 fn candidate(op: &Op) -> Option<(Reg, bool)> {
     // The pin takes no `COPY` and no reader of `sp` (a register other than a
-    // constant one), which `operands` would take for the zero register.
-    if matches!(op, Op::Copy { .. } | Op::I(Inst::AddSubImm { rn: Gpr::R31, .. })) {
+    // constant one), which `operands` would take for the zero register. A
+    // register form on the zero register is a move (the pin's `COPY`) or a
+    // negation (its `SUBS`, which sets flags).
+    if matches!(
+        op,
+        Op::Copy { .. }
+            | Op::I(
+                Inst::AddSubImm { rn: Gpr::R31, .. }
+                    | Inst::AddSubShifted { rn: Gpr::R31, .. }
+                    | Inst::LogicShifted { rn: Gpr::R31, .. }
+            )
+    ) {
         return None;
     }
     let cheap = crate::facts::of(op).cheap_as_move;
