@@ -3570,10 +3570,15 @@ pub trait Tti {
 
     /// Whether InstCombine leaves `icmp (udiv X, C), K` alone while the
     /// quotient has another use. The pin folds it into a range test of `X`
-    /// on every target (`foldICmpDivConstant`). DEVIATE ICMPDIV-1 (owner
-    /// llrm-target-6502, exit 2026-11-24): where a divide is a library call,
-    /// the fold keeps the dividend live across it beside the quotient the
-    /// loop carries (digits Os: two callee-saved cells, 12 B of push and pop).
+    /// on every target (`foldICmpDivConstant`). DEVIATE ICMPDIV-1 (owner 6502,
+    /// exit 2026-12-31): where a divide is a library call, the fold keeps the
+    /// dividend live across it beside the quotient the loop carries. Measured
+    /// 2026-12-01 against the pin's value by a switch (81 programs, 6502
+    /// product link, llc 0d2de4a353): only idioms differs; the pin is 7 B
+    /// smaller at -O1/-Os (bytes decide, so the pin wins there) and slower by
+    /// 24, 2,533 and 102,733 clk at -O1, -O2, -Os: at -O2 the deviation wins
+    /// on clocks + 3 B by about 2,500. Exit: the fold is level-gated to the
+    /// pin's at -O1/-Os, or the pin ties idioms at -O1.
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp#L2857)
     fn keeps_icmp_of_shared_division(&self) -> bool {
         false
@@ -3921,7 +3926,10 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE GEP-BYTE-INDEX (owner llrm-target-6502, exit 2026-11-24): the
+    /// DEVIATE GEP-BYTE-INDEX (owner 6502, exit 2026-12-31): no target sets
+    /// this since 2026-12-01: the 6502's `Some(255)` changed nothing on the 81
+    /// corpus programs at any level and no `llrm-6502` test (llc 0d2de4a353),
+    /// so it is dropped to the pin. Exit: the pass is deleted. The
     /// largest object offset a byte index reaches in one address instruction
     /// (the 6502's `abs,x`: 255). An `inbounds` GEP into a global no larger
     /// than this has a byte offset (`gepbyteindex`). None: the pass is off.
