@@ -66,8 +66,8 @@ pub fn select_fcmp<D: AddrDag>(
 /// `LLRM_FSTATUS lhs, rhs`: the compare's status word as an `i16` value
 /// (`fucom`, `fnstsw`); the users test it ([`select_status_test`]).
 ///
-/// DEVIATE X87-STATUS (owner x86): the pin moves the word to `AH` and `sahf`s
-/// it into the flags every condition reads. gcc keeps the word
+/// The X87-STATUS deviation (`x86_lowering.rs`): the pin moves the word to `AH`
+/// and `sahf`s it into the flags every condition reads. gcc keeps the word
 /// (`ix86_expand_fp_compare`, the `IX86_FPCMP_ARITH` strategy).
 pub fn select_fstatus<D: AddrDag>(
     dag: &mut D,
