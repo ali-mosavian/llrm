@@ -1791,19 +1791,17 @@ impl Tti for X86 {
 
     /// `X86TTIImpl::getMemoryOpCost` of a contiguous vector access of whole XMM
     /// registers (`movups`): one per register; a type under a register is one
-    /// `movq` or `movd` (widened). A lane that is not an integer of 8 to 64
-    /// bits, or a count with no `MVT`, is not priced (DEVIATE X86V1, owner
-    /// x86-m64, exit 2026-12-31). Measured 2026-12-01: 422 unpriced
-    /// queries over 3 levels, in 2 of 240 tests/run/c programs
-    /// (loop_epilogue_sum, rep_count; shapes <6/10/12/14 x i16>, <6 x i8>);
-    /// 0 in 265 QB files at -O2/-O3. The pin prices them (<6 x i16>: load 6,
-    /// store 4) by its non-power-of-two path; exit also when that is
-    /// translated.
+    /// `movq` or `movd` (widened). A count that is no power of two (an
+    /// interleave group's, an epilogue's) is walked by the pin in pieces of
+    /// 16, 8, 4, 2 and 1 bytes with the inserts and extracts between them, and
+    /// what it takes depends on the alignment: its rows are read off the pin
+    /// (`tti_vector_oracle.py`, up to 1024 bits). A lane that is not an integer
+    /// of 8 to 64 bits, or a type wider than that, is not priced.
     fn vector_memory_op_cost(
         &self,
         op: MemoryOp,
         ty: VectorTy,
-        _align: u64,
+        align: u64,
         kind: CostKind,
     ) -> Option<Cost> {
         if !self.vector_values() {
@@ -1813,14 +1811,18 @@ impl Tti for X86 {
         if self.tuning.vector_float_costs && matches!(ty.lane, Ty::Float | Ty::Double) {
             return crate::tti_vector::float_memory_op_cost(op, ty, kind);
         }
-        let pieces = xmm_pieces(ty)?;
+        let Ty::Int(8 | 16 | 32 | 64) = ty.lane else { return None };
+        let throughput = || match xmm_pieces(ty) {
+            Some(pieces) if ty.count.is_power_of_two() => Some(Cost::of(pieces)),
+            _ => crate::tti_vector::odd_count_memory_op_cost(op, ty, align),
+        };
         // Every other kind is `TCC_Basic` ("TODO: Handle other cost kinds"), a
         // load's latency the base's 4.
-        Some(match kind {
-            CostKind::RecipThroughput => Cost::of(pieces),
-            CostKind::Latency if op == MemoryOp::Load => Cost::of(4),
-            _ => Cost::BASIC,
-        })
+        match kind {
+            CostKind::RecipThroughput => throughput(),
+            CostKind::Latency if op == MemoryOp::Load => Some(Cost::of(4)),
+            _ => Some(Cost::BASIC),
+        }
     }
 
     /// `X86TTIImpl::getCmpSelInstrCost` of an integer vector, the SSE2 rows
@@ -1890,8 +1892,13 @@ impl Tti for X86 {
     /// model, one per register for the throughput and one for the other
     /// kinds (`TCK_RecipThroughput` only scales). Byte shifts, a variable
     /// shift count and the divisions are not priced, so a loop holding one
-    /// stays scalar (DEVIATE X86V2, owner x86, exit
-    /// 2026-11-24).
+    /// stays scalar (DEVIATE X86V2, owner x86-m64, exit 2026-12-31). Measured
+    /// 2026-12-01: only integer `sdiv`/`udiv`/`srem`/`urem` reach the unpriced
+    /// exit: 27 queries in 6 of 287 tests and bench programs, 74 in 7 QB files
+    /// (-O1..-O3). The pin prices a variable divisor at 44 (`sdiv <4 x i32>`)
+    /// to 2000 (`udiv <4 x i32>`), so such a loop is rejected there too; a
+    /// constant splat divisor it prices at 4-6, which this does not: closing
+    /// it is pricing and lowering division by constants.
     fn vector_arithmetic_cost(
         &self,
         op: ArithOp,
@@ -1971,7 +1978,7 @@ impl Tti for X86 {
     /// and constants that differ by lane dearer ones (`SSE2ConstCostTable`);
     /// the operand information has no uniform flag, so the first is priced as
     /// the dearer variable and the second as a uniform constant (DEVIATE
-    /// X86V5, owner x86, exit 2026-11-27).
+    /// X86V5, owner x86-m64, exit 2026-12-31).
     /// DEVIATE WIDEN-MULT (owner x86-m64, exit 2026-12-31): a
     /// multiply of two lanes that are signed extensions of 16 bits or fewer
     /// is lowered as `pmullw`, `pmulhw`, the two unpacks and a
