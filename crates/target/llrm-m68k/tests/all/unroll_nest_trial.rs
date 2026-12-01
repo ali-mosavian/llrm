@@ -1,15 +1,14 @@
-//! UNROLL-NEST-TRIAL. The target's full-unroll threshold (32) prices the
-//! control of the loop that does the work. It also refused the 4-trip OUTER
-//! loop of a nest over a constant table, which the pin's 150 unrolls and its
-//! cost analysis never judges (it skips a loop with a subloop): the table loads
-//! stayed loads and every shift stayed a variable one (shift_int64_variable -O2
-//! 68000: 248818 clk against clang's 162092, rotate_small +29% over gcc). A
-//! trial compile with the nest unrolled is kept where the code is no larger and
-//! no slower.
+//! The pin's -O2: a loop with a subloop is held to the target's full-unroll
+//! threshold (32) and its cost analysis never judges it. UNROLL-NEST-TRIAL
+//! compiled the module again with such a nest unrolled at -O2 and -O3 and kept
+//! it where the code priced better; it is dropped (2026-12-01): QB m68k 68020
+//! -O2/-O3 was 3,154 / 3,042 B larger with it and its clocks equal within
+//! noise (0.9993). The nest over a constant table below stays a loop at -O2,
+//! with one lowering.
 //!
-//! The inner loop has 100 trips: the 68000's bar of 400 (#10343) unrolls a
-//! 64-trip one in the default pipeline, the nest is gone without a trial and
-//! the test then counted one lowering, not two.
+//! The shift count is masked: a count of 32 or more is poison, and the
+//! function then folds to a bare `rts`. At the 68020: the 68000's bar of 400
+//! (#10343) unrolls the nest in its default pipeline.
 
 use llrm_m68k::compile::CodeModel;
 use llrm_m68k::driver::{Level, Policy, assembly, assembly_flagged, cpu_of};
@@ -28,7 +27,8 @@ outer:
 inner:
   %c = phi i32 [ 0, %outer ], [ %c1, %inner ]
   %a = phi i32 [ %acc, %outer ], [ %a1, %inner ]
-  %s = shl i32 %v, %c
+  %cm = and i32 %c, 31
+  %s = shl i32 %v, %cm
   %m = mul i32 %a, 31
   %a1 = add i32 %m, %s
   %c1 = add i32 %c, 1
@@ -44,29 +44,21 @@ done:
 }
 ";
 
+/// The trial unrolled this nest at -O2 (the table folded away): 3 KB of QB
+/// for no clocks.
 #[test]
-fn an_outer_loop_over_a_constant_table_is_unrolled_when_that_shrinks_the_code() {
-    for cpu in ["68000", "68020"] {
-        let out = assembly(NEST, cpu_of(cpu).unwrap(), Level::O2).expect("compiles");
-        assert!(!out.contains("tbl"), "{cpu}: the table is still read:\n{out}");
-    }
+fn an_outer_loop_over_a_constant_table_stays_a_loop_at_o2() {
+    let out = assembly(NEST, cpu_of("68020").unwrap(), Level::O2).expect("compiles");
+    assert!(out.contains("tbl"), "the nest was unrolled at -O2:\n{out}");
 }
 
-/// The nest's table is a global the unrolled side drops, so the trial's set of
-/// differing names holds a global as well as the function: lowering it as a
-/// function failed, the failure was swallowed and every trial put the unroll
-/// back. Such a failure is now the compile's error.
-///
-/// The trial lowers the nest's function once with the unroll and once without,
-/// to price them; the side it keeps was printed from those items. Lowering the
-/// winner again for the output cost 1.5x the compile (matmul -O2 68000: 4466 M
-/// instructions against 3334 M).
+/// No trial at -O2: the function is lowered once, not once with and once
+/// without the unroll.
 #[test]
-fn the_trials_kept_side_is_lowered_once() {
+fn a_nest_at_o2_is_lowered_once() {
     let before = llrm_m68k::driver::lowerings();
-    let out = assembly(NEST, cpu_of("68000").unwrap(), Level::O2).expect("compiles");
-    assert!(!out.contains("tbl"), "premise: the unrolled side is kept:\n{out}");
-    assert_eq!(llrm_m68k::driver::lowerings() - before, 2, "one function, lowered with and without the unroll");
+    assembly(NEST, cpu_of("68020").unwrap(), Level::O2).expect("compiles");
+    assert_eq!(llrm_m68k::driver::lowerings() - before, 1, "one function, one lowering");
 }
 
 /// UNROLL-NEST-O1. clang marks every loop `unroll.disable` at -O1 and the pin
