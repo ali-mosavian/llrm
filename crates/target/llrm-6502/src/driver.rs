@@ -511,6 +511,9 @@ fn trial_inlined(
     }
     let kept_unroll = trial::take();
     let debug = llrm_support::env_set("LLRM_DEBUG_TRIAL");
+    // DEVIATE MEMO-MIGRATE arm64 2026-12-05 removed by PR 1b: the cut is
+    // priced in a module whose other functions are declarations;
+    // `llrm_codegen::backend::reuse` replaces it.
     let chain = |program: &Program,
                  cut: &std::collections::BTreeSet<String>|
      -> Option<std::collections::BTreeMap<String, i64>> {

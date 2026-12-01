@@ -2472,9 +2472,14 @@ pub trait Tti {
         128
     }
 
-    /// `Tuning::trial_insts_max`.
-    fn trial_insts_max(&self) -> Option<usize> {
-        None
+    /// `Tuning::trial_builds`: every one where the target states no cap.
+    fn trial_builds(
+        &self,
+        _at_size: bool,
+        _largest: usize,
+        full: usize,
+    ) -> usize {
+        full
     }
 
     /// `Tuning::rep_stos_at_size`.
