@@ -3,6 +3,8 @@
 //! `forloop` cleared 104 bytes with two (73 and 23 bytes; gcc: one). Needs
 //! `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -11,9 +13,7 @@ use std::path::Path;
 #[test]
 fn a_zeroed_aggregate_set_field_by_field_is_cleared_once() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("memset-gap-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("memset-gap");
     let asm = dir.join("a.s");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

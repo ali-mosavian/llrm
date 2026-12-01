@@ -4,6 +4,8 @@
 //! the out-of-line switch (QuickrBasic `operands.c`: 8,428 B against clang's
 //! 7,227 B). Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -12,9 +14,7 @@ use std::path::Path;
 #[test]
 fn an_inline_callee_whose_switch_folds_is_inlined_at_os() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m32-os-inlinehint-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m32-os-inlinehint");
     let asm = dir.join("a.s");
     let run = tools::cc("x86_32-linux")
         .env("LLRM_LLC", llc)

@@ -6,6 +6,8 @@
 //! AArch64 binutils objcopy and `llrm-arm64-llc` built beside the driver: a
 //! missing tool fails the test.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -26,9 +28,7 @@ fn test_arm64_asm_blocks_compute_what_the_source_says_at_every_level() {
     assert!(tool_present("aarch64-linux-gnu-objcopy"), "this test needs aarch64-linux-gnu-objcopy");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/a64_inline_asm.c");
     for level in ["-O0", "-O1", "-O2", "-Os"] {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("a64asm-{level}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch::dir(&format!("a64asm-{level}"));
         let object = dir.join("a.o");
         let done = tools::cc("arm64-linux")
             .env("LLRM_A64_CLANG", &clang)
@@ -56,9 +56,7 @@ fn test_a_block_may_clobber_callee_saved_registers_and_the_frame_saves_them() {
     let clang = clang::clang().expect("this test needs the pin clang built with AArch64 and qemu-aarch64");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/a64_inline_asm_csr.c");
     for level in ["-O0", "-O1", "-O2", "-Os"] {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("a64asm-csr{level}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch::dir(&format!("a64asm-csr{level}"));
         let (object, program) = (dir.join("a.o"), dir.join("a.out"));
         let done = tools::cc("arm64-linux")
             .env("LLRM_A64_CLANG", &clang)
@@ -84,9 +82,7 @@ fn test_a_block_may_clobber_callee_saved_registers_and_the_frame_saves_them() {
 fn test_a_value_kept_across_an_asm_block_stays_in_its_register() {
     let clang = clang::clang().expect("this test needs the pin clang built with AArch64");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/a64_inline_asm.c");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("a64asm-keep-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("a64asm-keep");
     let listing = dir.join("a.s");
     let done = tools::cc("arm64-linux")
         .env("LLRM_A64_CLANG", &clang)
@@ -116,9 +112,7 @@ fn test_accesses_around_an_asm_block_are_not_paired_across_it() {
     let clang = clang::clang().expect("this test needs the pin clang built with AArch64 and qemu-aarch64");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/a64_inline_asm_pair.c");
     for level in ["-O0", "-O1", "-O2", "-Os"] {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("a64asm-pair{level}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch::dir(&format!("a64asm-pair{level}"));
         let (object, program) = (dir.join("a.o"), dir.join("a.out"));
         let done = tools::cc("arm64-linux")
             .env("LLRM_A64_CLANG", &clang)
@@ -143,9 +137,7 @@ fn test_accesses_around_an_asm_block_are_not_paired_across_it() {
 #[test]
 fn test_an_empty_template_needs_no_assembler() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/a64_empty_asm_barrier.c");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("a64asm-empty-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("a64asm-empty");
     let (object, program) = (dir.join("a.o"), dir.join("a.out"));
     let done = tools::cc("arm64-linux")
         .env("LLRM_A64_CLANG", dir.join("no-assembler"))

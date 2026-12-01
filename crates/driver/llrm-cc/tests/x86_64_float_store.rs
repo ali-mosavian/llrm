@@ -3,6 +3,8 @@
 //! scalar SSE does not), 5-6 B per conversion, int_compared_with_float.c
 //! +32 B against clang. Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -11,9 +13,7 @@ use std::path::Path;
 #[test]
 fn an_integer_converted_to_float_is_not_rounded_through_the_stack_on_sse() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("float-store-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("float-store");
     let asm = dir.join("a.s");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

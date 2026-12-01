@@ -3,6 +3,8 @@
 //! of float lanes had a cost: the init loops of object_extent_loop, +8.7%
 //! against clang's `cvtdq2pd`/`mulpd` at -O2. Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -12,9 +14,7 @@ use std::process::Command;
 #[test]
 fn a_loop_filling_doubles_from_an_int_counter_is_vector_code_at_x86_64() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("vector-float-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("vector-float");
     let asm = dir.join("a.s");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
@@ -37,9 +37,7 @@ fn a_loop_filling_doubles_from_an_int_counter_is_vector_code_at_x86_64() {
 #[test]
 fn a_vector_float_compare_makes_the_mask_gcc_makes() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("vector-compare-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("vector-compare");
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c");
     let object = dir.join("a.o");
     let run = tools::cc("x86_64-linux")
@@ -75,9 +73,7 @@ fn a_vector_float_compare_makes_the_mask_gcc_makes() {
 fn the_sfm16_float_cmp_kernel_is_cmpps_at_o2() {
     let llc = tools::llc();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("sfm16-cmp-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("sfm16-cmp");
     let asm = dir.join("a.s");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
@@ -107,9 +103,7 @@ fn the_sfm16_float_cmp_kernel_is_cmpps_at_o2() {
 #[test]
 fn a_float_init_loop_from_an_int_counter_is_cvtdq2ps_at_o2() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("vector-float-f32-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("vector-float-f32");
     let asm = dir.join("a.s");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
@@ -129,9 +123,7 @@ fn a_float_init_loop_from_an_int_counter_is_cvtdq2ps_at_o2() {
 #[test]
 fn an_unsigned_vector_convert_rounds_as_the_scalar_one_does() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("vector-uitofp-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("vector-uitofp");
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c");
     let object = dir.join("a.o");
     let run = tools::cc("x86_64-linux")

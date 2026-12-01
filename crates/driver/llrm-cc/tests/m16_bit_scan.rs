@@ -2,8 +2,8 @@
 //! (about 35 bytes each, `21845`, `13107`, `3855`) though the 386 has `bsf` and
 //! `bsr`, as m32 selects. stft_single -Os (m16) carried one for `N / m`.
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
 use std::process::Command;
@@ -16,17 +16,11 @@ define i16 @lz(i16 %x) {\n  %c = call i16 @llvm.ctlz.i16(i16 %x, i1 true)\n  ret
 
 #[test]
 fn a_bit_scan_is_bsf_and_bsr_at_m16() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let source = dir.join(format!("scan-{}.ll", std::process::id()));
-    let asm = dir.join(format!("scan-{}.s", std::process::id()));
+    let source = dir.join("scan.ll");
+    let asm = dir.join("scan.s");
     std::fs::write(&source, IR).unwrap();
-    let out = Command::new(target_dir::of(&root).join("release/llrm-llc"))
-        .args(["-march=i386", "-S", "-o"])
-        .arg(&asm)
-        .arg(&source)
-        .output()
-        .unwrap();
+    let out = Command::new(tools::llc()).args(["-march=i386", "-S", "-o"]).arg(&asm).arg(&source).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let text = std::fs::read_to_string(&asm).unwrap();
     assert!(text.contains("bsf") && text.contains("bsr"), "no bit scan:\n{text}");
@@ -38,17 +32,11 @@ fn a_bit_scan_is_bsf_and_bsr_at_m16() {
 /// stft_single -O2 loop (+166,586 clocks despite fewer instructions).
 #[test]
 fn an_i16_cttz_scans_at_16_bits_at_m16() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let source = dir.join(format!("tz16-{}.ll", std::process::id()));
-    let asm = dir.join(format!("tz16-{}.s", std::process::id()));
+    let source = dir.join("tz16.ll");
+    let asm = dir.join("tz16.s");
     std::fs::write(&source, IR).unwrap();
-    let out = Command::new(target_dir::of(&root).join("release/llrm-llc"))
-        .args(["-march=i386", "-S", "-o"])
-        .arg(&asm)
-        .arg(&source)
-        .output()
-        .unwrap();
+    let out = Command::new(tools::llc()).args(["-march=i386", "-S", "-o"]).arg(&asm).arg(&source).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let text = std::fs::read_to_string(&asm).unwrap();
     let tz = text.split("lz:").next().unwrap();

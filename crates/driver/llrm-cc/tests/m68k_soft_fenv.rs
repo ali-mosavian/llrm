@@ -5,6 +5,8 @@
 //! wrong. The modes stay unnamed without an FPU and named with one. Needs the
 //! patched clang (`LLRM_CLANG_M68K`) and the m68k glibc headers.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -32,8 +34,7 @@ fn compile(
     // the tests run at once: a directory per compile
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m68ksoftfenv-{}-{n}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("m68ksoftfenv-{n}"));
     std::fs::write(dir.join("f.c"), source).unwrap();
     let run = tools::cc(target)
         .env("LLRM_CLANG_M68K", clang)

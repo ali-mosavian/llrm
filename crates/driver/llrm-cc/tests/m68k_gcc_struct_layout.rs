@@ -6,10 +6,11 @@
 //! (Debian glibc). Needs the patched clang (`LLRM_CLANG_M68K`,
 //! toolchain/clangbuild.sh m68k) and the m68k glibc headers.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-use std::path::Path;
 use std::process::Command;
 
 const SOURCE: &str = "#include <stddef.h>
@@ -50,9 +51,7 @@ int x;
 #[test]
 fn glibc_structs_are_laid_out_as_m68k_gcc_lays_them() {
     let Some(m68k) = tools::require("LLRM_CLANG_M68K") else { return };
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m68kgcclayout-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m68kgcclayout");
     std::fs::write(dir.join("f.c"), SOURCE).unwrap();
     for cpu in ["68000", "68020"] {
         let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
@@ -72,8 +71,7 @@ fn glibc_structs_are_laid_out_as_m68k_gcc_lays_them() {
 /// glibc shares. It refuses, naming the variable and the build.
 #[test]
 fn without_the_patched_clang_m68k_refuses_naming_it() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m68knoclang-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m68knoclang");
     std::fs::write(dir.join("f.c"), "int x;\n").unwrap();
     let run = tools::cc("m68k-68020")
         .env_remove("LLRM_CLANG_M68K")

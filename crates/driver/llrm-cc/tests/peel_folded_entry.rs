@@ -3,10 +3,11 @@
 //! the Open Watcom tree (tools/ow-fetch.sh) and the m16 clang
 //! (`LLRM_CLANG_M16`).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-use std::path::Path;
 use std::process::Command;
 
 /// bench/mandel's kernel: three multiplies a trip.
@@ -21,9 +22,7 @@ fn asm_of(
         return None;
     }
     let m16 = tools::require("LLRM_CLANG_M16")?;
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("peelentry-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("peelentry-{tag}"));
     std::fs::write(dir.join("d.c"), source).unwrap();
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CLANG_M16", &m16)
@@ -51,14 +50,7 @@ fn peels_source(
         return None;
     }
     let m16 = tools::require("LLRM_CLANG_M16")?;
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "peelentry-log-{}-{}-{}",
-        level.trim_start_matches('-'),
-        source.len(),
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("peelentry-log-{}-{}", level.trim_start_matches('-'), source.len()));
     std::fs::write(dir.join("d.c"), source).unwrap();
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CLANG_M16", &m16)

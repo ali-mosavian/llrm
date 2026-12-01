@@ -9,6 +9,8 @@
 //! trials' own rounds, where a call is kept on purpose (`init`: cost 65,
 //! threshold 65), so a remark names no outcome.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -21,9 +23,7 @@ fn symbols(
     flags: &[&str],
 ) -> String {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86-os-two-site-{}-{source}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("x86-os-two-site-{source}"));
     let object = dir.join("a.o");
     let run = tools::cc("x86_32-linux")
         .env("LLRM_LLC", llc)

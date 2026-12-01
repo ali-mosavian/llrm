@@ -48,11 +48,23 @@ fn object(
 
 /// `llrm` objects (the `.ll` stems) and `gcc` sources linked and run: exit 0 is
 /// right. `libc` links glibc.
-fn run(
+pub(crate) fn run(
     llrm: &[&str],
     gcc: &[&str],
     cpu: &str,
     libc: bool,
+) {
+    run_with(llrm, gcc, cpu, libc, &[]);
+}
+
+/// [`run`] with the runtime assemblies `runtime` (file names in the
+/// `runtime` directory) linked in, and a CPU with the 68881 to run on.
+pub(crate) fn run_with(
+    llrm: &[&str],
+    gcc: &[&str],
+    cpu: &str,
+    libc: bool,
+    runtime: &[&str],
 ) {
     let Some(root) = support::oracle_root() else { return };
     let Some(qemu) = support::qemu() else { return };
@@ -73,10 +85,21 @@ fn run(
         command
     };
     let objects: Vec<_> = llrm.iter().map(|stem| object(&tool, stem, cpu)).collect();
+    let runtime: Vec<_> = runtime
+        .iter()
+        .map(|name| {
+            let object = support::unique_path("sret-rt");
+            let assembled = tool("as").args(["-m68040", "-o"]).arg(&object).arg(support::runtime(name)).status();
+            assert!(assembled.unwrap().success(), "{name}");
+            object
+        })
+        .collect();
     let exe = support::unique_path("sret-exe");
     let mut link = tool("gcc");
     link.args([&format!("-m{cpu}"), "-O1", "-static", "-w"]);
-    if cpu == "68000" {
+    // a runtime of soft-float helpers is the gcc side's too, where it links no
+    // C library (glibc's is the 68881's)
+    if cpu == "68000" || (!runtime.is_empty() && !libc) {
         link.arg("-msoft-float");
     }
     if !libc {
@@ -84,10 +107,15 @@ fn run(
     }
     link.args(gcc.iter().map(|stem| fixture(stem)))
         .args(objects.iter().map(|one| one.to_path_buf()))
+        .args(runtime.iter().map(|one| one.to_path_buf()))
         .arg("-o")
         .arg(&exe);
+    if libc {
+        link.arg("-lm");
+    }
     assert!(link.status().unwrap().success(), "{llrm:?} with {gcc:?} at {cpu}");
-    let code = support::run(&qemu, &[], &exe);
+    let cpu_flags: &[&str] = if runtime.is_empty() { &[] } else { &["-cpu", "m68040"] };
+    let code = support::run(&qemu, cpu_flags, &exe);
     assert_eq!(code, Some(0), "{llrm:?} with {gcc:?} at {cpu}: exit is the failing result's size");
 }
 

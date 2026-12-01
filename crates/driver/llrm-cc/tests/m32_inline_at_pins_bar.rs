@@ -2,20 +2,18 @@
 //! `strg_alloc` (cost 135) stayed a call under a bar of 125 and the speed byte
 //! rate, 1.03M calls in strings.bas (446.2M clk against clang's 436.4M).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
 
 use std::path::Path;
 
 fn listing(level: &str) -> String {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/strg_alloc.c");
-    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("pinbar-{level}-{}.s", std::process::id()));
+    let out = scratch::dir(&format!("pinbar-{level}")).join("out.s");
     let result = tools::cc("x86_32-linux")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args([level, "-w", "-S", "-march=i486", "-mabi=sysv", "-o"])
         .arg(&out)
         .arg(&source)

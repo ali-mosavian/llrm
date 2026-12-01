@@ -4,10 +4,11 @@
 //! `jump_to(1, 10)` at -O1 returned 0: tests/run computed_goto failed on
 //! x86-m16.
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
-use std::path::Path;
 use std::process::Command;
 
 const IR: &str = r#"target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
@@ -32,17 +33,12 @@ define i16 @jump_to(i16 %0, i16 %1) {
 
 #[test]
 fn a_label_address_through_an_address_space_bitcast_picks_its_label() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let source = dir.join(format!("bacast-{}.ll", std::process::id()));
-    let asm = dir.join(format!("bacast-{}.s", std::process::id()));
+    let dir = scratch::dir("bacast");
+    let source = dir.join("a.ll");
+    let asm = dir.join("a.s");
     std::fs::write(&source, IR).unwrap();
-    let out = Command::new(target_dir::of(&root).join("release/llrm-llc"))
-        .args(["-march=i386", "-O1", "-S", "-o"])
-        .arg(&asm)
-        .arg(&source)
-        .output()
-        .unwrap();
+    let out =
+        Command::new(tools::llc()).args(["-march=i386", "-O1", "-S", "-o"]).arg(&asm).arg(&source).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let text = std::fs::read_to_string(&asm).unwrap();
     assert!(text.contains("je ") || text.contains("jne "), "the condition picks no label:\n{text}");

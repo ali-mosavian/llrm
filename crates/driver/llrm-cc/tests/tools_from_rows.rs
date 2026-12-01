@@ -3,6 +3,8 @@
 //! `LLRM_CLANG_M16`: with the default clang found, they panicked on the
 //! refusal.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -51,8 +53,7 @@ fn python_dir() -> std::ffi::OsString {
     let dir = std::env::split_paths(&path).find(|dir| dir.join("python3").exists()).expect("python3 on PATH");
     static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let only = std::env::temp_dir().join(format!("python-only-{}-{call}", std::process::id()));
-    std::fs::create_dir_all(&only).unwrap();
+    let only = scratch::dir(&format!("python-only-{call}"));
     std::os::unix::fs::symlink(dir.join("python3"), only.join("python3")).unwrap();
     only.into_os_string()
 }

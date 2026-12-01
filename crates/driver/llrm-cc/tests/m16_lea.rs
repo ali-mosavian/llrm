@@ -2,13 +2,10 @@
 //! displacement. Needs the pinned clang (`LLRM_PIN_CLANG`) and the Open Watcom
 //! headers (`{ow}`, tools/ow-fetch.sh).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::Path;
 
 fn has(
     code: &[u8],
@@ -25,10 +22,7 @@ fn a_base_and_scaled_dword_index_takes_the_shortest_displacement() {
     if !tools::needs("x86_16-wat") {
         return;
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m16lea-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m16lea");
     std::fs::write(
         dir.join("d.c"),
         "long f(long x) { return x * 5; }\n\
@@ -37,7 +31,7 @@ fn a_base_and_scaled_dword_index_takes_the_shortest_displacement() {
     )
     .unwrap();
     let run = tools::cc("x86_16-wat")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args(["-O2", "-w", "-c", "-march=i486", "-o"])
         .arg(dir.join("d.o"))
         .arg(dir.join("d.c"))

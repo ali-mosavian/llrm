@@ -3,6 +3,8 @@
 //! the same select costs gcc `setne; lea`). The pair is done in i32 as one
 //! `lea`. Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -12,9 +14,7 @@ use std::process::Command;
 #[test]
 fn a_three_way_relation_compares_once_and_doubles_with_a_lea() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("i8-select-lea-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("i8-select-lea");
     let object = dir.join("a.o");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

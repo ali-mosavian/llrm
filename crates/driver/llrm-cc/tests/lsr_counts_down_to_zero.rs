@@ -4,10 +4,10 @@
 //! `n` held in a register around the inner copy loop cost it two copies there.
 //! LSR met the users of a value in program order, the pin in use-list order.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-use std::path::Path;
 
 const SOURCE: &str = "static int M[32][32], T[32][32];
 long f(int n)
@@ -25,9 +25,7 @@ fn a_loop_over_an_index_and_its_complement_counts_n_down() {
     if !tools::needs("x86_32-wat") {
         return;
     }
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("lsrdown-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("lsrdown");
     std::fs::write(dir.join("d.c"), SOURCE).unwrap();
     let run = tools::cc("x86_32-wat")
         .args(["-O1", "-w", "-S", "-march=i486", "-o"])

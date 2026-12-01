@@ -21,8 +21,9 @@ fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/softfloat_rt").join(name)
 }
 
-#[test]
-fn every_helper_returns_its_bits_in_d0_d1() {
+/// `source` (in `softfloat_rt`) built with gcc's soft float and linked with the
+/// runtime, run: exit 0.
+fn run_against_the_runtime(source: &str) {
     let (Some(mut assemble), Some(mut link)) = (binutils("as"), binutils("gcc")) else { return };
     let Some(qemu) = support::qemu() else { return };
     let rt = support::unique_path("helpers-rt");
@@ -30,7 +31,7 @@ fn every_helper_returns_its_bits_in_d0_d1() {
     assert!(assemble.args(["-m68040", "-o"]).arg(&rt).arg(support::runtime("softfloat.s")).status().unwrap().success());
     let linked = link
         .args(["-msoft-float", "-m68020", "-O1", "-nostdlib", "-static", "-ffreestanding", "-fno-builtin"])
-        .arg(fixture("helpers.c"))
+        .arg(fixture(source))
         .arg(&rt)
         .arg("-o")
         .arg(&exe)
@@ -39,4 +40,17 @@ fn every_helper_returns_its_bits_in_d0_d1() {
     assert!(linked.success(), "a helper the program calls is not in the runtime");
     let code = support::run(&qemu, &["-cpu", "m68040"], &exe);
     assert_eq!(code, Some(0), "a helper returned the wrong bits (run with -- --nocapture to see which)");
+}
+
+#[test]
+fn every_helper_returns_its_bits_in_d0_d1() {
+    run_against_the_runtime("helpers.c");
+}
+
+/// A long double crosses as the 12-byte image: the helpers of `__mulxf3`'s
+/// family read it from the stack and hand the result back through the buffer in
+/// `%a1`; the cross libgcc's own return it in `%fp0`.
+#[test]
+fn every_long_double_helper_reads_the_stack_image_and_writes_the_buffer() {
+    run_against_the_runtime("xf_helpers.c");
 }
