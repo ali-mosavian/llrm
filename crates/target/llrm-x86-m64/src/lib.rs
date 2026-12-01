@@ -461,13 +461,17 @@ impl llrm_target::Target for M64 {
                             memset_gap_merge_at_size: true,
                             // DEVIATE LFTR-SIZE (owner x86-m64): see Tuning.
                             lftr_size_budget: 1,
-                            // DEVIATE IPRA-OS-TRIAL (owner x87-cordic-2, exit
+                            // DEVIATE IPRA-OS-TRIAL (owner x87, exit
                             // 2026-12-05): see Tuning.
                             ipra_trial_at_size: true,
-                            // DEVIATE PHIOPT-ARM (owner x87-cordic-2, exit
-                            // 2026-11-28): see
+                            // DEVIATE PHIOPT-ARM (owner x87, exit
+                            // 2027-01-31, or when the pin's is within 0.2%
+                            // instructions on sfm16_dbg m64 -O2): see
                             // `Tuning::phiopt_one_feeding_statement`; gcc's
-                            // phiopt keeps a nested diamond.
+                            // phiopt keeps a nested diamond. Measured
+                            // 2026-12-01, pin's vs this: m64 sfm16_dbg
+                            // +1.9..+2.3% instructions, loop_epilogue_sum
+                            // +0.5..+0.9%, +16..+48 B; QB +16..+49 B.
                             phiopt_one_feeding_statement: true,
                             // DEVIATE SD443 (owner w9, exit 2026-11-24: a
                             // constant-argument pass after inlining, as gcc's
@@ -604,7 +608,7 @@ impl llrm_target::Target for M64 {
                             // 5116 at -O3). The x86-m32 target keeps its own
                             // rate.
                             unroll_milliclocks_per_byte: 0,
-                            // DEVIATE LASTCALL-COLD (owner x87-cordic-2, exit
+                            // DEVIATE LASTCALL-COLD (owner x87, exit
                             // 2026-12-05): see `Tuning`.
                             inline_last_call_in_cold_site: true,
                             unroll_prices_nest: true,
@@ -693,8 +697,8 @@ impl llrm_target::Target for M64 {
                             // DEVIATE DIVCONST-SIZE (owner x86-m64): see
                             // Tuning.
                             div_by_constant_size_cost: Some(4),
-                            // DEVIATE DIVVAR-SIZE (owner x87-cordic-2, exit
-                            // 2026-11-30): see Tuning.
+                            // DEVIATE DIVVAR-SIZE (owner x87, exit
+                            // 2027-01-31): see Tuning.
                             div_by_variable_size_cost: Some(4),
                             // DEVIATE SP-O3 (owner x86-m64): see Tuning.
                             split_paths_at_o3: true,

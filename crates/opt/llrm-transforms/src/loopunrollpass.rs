@@ -770,13 +770,10 @@ fn analyze_loop_unroll_cost(
                         }
                         _ => true,
                     };
-                    // DEVIATE UP1-CALL (owner x87, exit 2026-11-20: the pin's
-                    // `getInstructionCost` of a call or gcc's estimate prices
-                    // it): the pin gives up on a call, and the priced unroll
-                    // then takes the copies as the whole body (static_pointers:
-                    // 7 x `push imm; call` priced 305 B, was 6 B smaller). A
-                    // call here is one instruction the copies keep, with the
-                    // operands that feed it.
+                    // The pin gives up on a call. `through_calls` (DEVIATE
+                    // UNROLL-THROUGH-CALLS, UP1-CALL-O1) prices it as one
+                    // instruction the copies keep, with the operands that feed
+                    // it.
                     if lowered && !through_calls {
                         why(run, lp, "cannot analyze: a call");
                         return None;
@@ -1331,7 +1328,7 @@ fn trial_size(
         return unrolled_size;
     }
     let reach = run.tti.unroll_o1_analyzed_trips().unwrap_or(0).max(trips);
-    analyze_loop_unroll_cost(run, se, analyzed, lp, trips, eph, limit, reach, None, true)
+    analyze_loop_unroll_cost(run, se, analyzed, lp, trips, eph, limit, reach, None, false)
         .map_or(unrolled_size, |cost| unrolled_size.min(u64::from(cost.unrolled_cost)))
 }
 
