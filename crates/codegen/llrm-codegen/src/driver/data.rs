@@ -500,7 +500,14 @@ pub fn inline_procedure(
         reserve: 0,
         callees: crate::support::hash::IndexMap::from_iter([(
             1,
-            masm::Callee { name: format!("${name}"), far: false, pops: 0, code: Some(code), frame_free: false, tail: false },
+            masm::Callee {
+                name: format!("${name}"),
+                far: false,
+                pops: 0,
+                code: Some(code),
+                frame_free: false,
+                tail: false,
+            },
         )]),
         interrupt: None,
         size: false,

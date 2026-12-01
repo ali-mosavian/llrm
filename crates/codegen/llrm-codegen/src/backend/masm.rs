@@ -1646,7 +1646,8 @@ fn lowered(
     (enter, leave)
 }
 
-/// Whether `callee`'s inline code may address the frame (see `Callee::frame_free`).
+/// Whether `callee`'s inline code may address the frame (see
+/// `Callee::frame_free`).
 fn callee_may_address_frame(callee: &Callee) -> bool {
     !callee.frame_free && may_address_frame(callee.code.as_deref().unwrap_or_default())
 }
@@ -1708,12 +1709,7 @@ fn aligns_for_calls(procedure: &Procedure) -> bool {
         && !procedure.far
         && procedure.interrupt.is_none()
         && procedure.entry == 0
-        && procedure
-            .body
-            .blocks
-            .iter()
-            .flat_map(|block| block.insns.iter())
-            .any(|one| makes_a_call(procedure, one));
+        && procedure.body.blocks.iter().flat_map(|block| block.insns.iter()).any(|one| makes_a_call(procedure, one));
     calls || (align > slot && !procedure.body.vector_saves.is_empty())
 }
 
@@ -3292,16 +3288,12 @@ fn moved_return(
 /// or bytes that are only x87 register operations (`fsin`).
 fn inert(callee: &Callee) -> bool {
     callee.frame_free
-        || callee
-        .code
-        .iter()
-        .flatten()
-        .all(
-            |part| matches!(
+        || callee.code.iter().flatten().all(|part| {
+            matches!(
                 part,
                 InlinePart::Bytes(bytes) if crate::backend::framefree::register_operations_only(bytes)
-            ),
-        )
+            )
+        })
 }
 
 #[cfg(test)]
