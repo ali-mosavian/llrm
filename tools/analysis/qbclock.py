@@ -151,23 +151,58 @@ def count(exe, prog, cwd="."):
     return total
 
 
-def measure(exe, prog, cwd):
-    run = subprocess.run(
-        ["perf", "stat", "-x,", "-e", "instructions:u,cycles:u", "-r", "5", exe, prog],
-        capture_output=True,
-        text=True,
-        cwd=cwd,
-        timeout=300,
-    )
-    got = {}
-    for line in run.stderr.splitlines():
-        part = line.split(",")
-        if len(part) > 3 and part[2] in ("instructions:u", "cycles:u"):
-            try:
-                got[part[2]] = float(part[0])
-            except ValueError:
-                pass
-    return got.get("cycles:u"), got.get("instructions:u")
+MIN_RUNS = 20  # a per-program cycle cell needs this many runs: strings.bas at Os ran 86-92M cycles in one run layout and 121.5M in the other
+BIMODAL = 0.10  # a run range over this share of the median marks the cell bimodal
+
+
+def measure(exe, prog, cwd, runs=MIN_RUNS):
+    """([cycles per run], [instructions per run]): `runs` single runs, not perf's mean of five, so the layout modes show."""
+    cycles, instructions = [], []
+    for _ in range(runs):
+        run = subprocess.run(["perf", "stat", "-x,", "-e", "instructions:u,cycles:u", exe, prog], capture_output=True, text=True, cwd=cwd, timeout=300)
+        got = {}
+        for line in run.stderr.splitlines():
+            part = line.split(",")
+            if len(part) > 3 and part[2] in ("instructions:u", "cycles:u"):
+                try:
+                    got[part[2]] = float(part[0])
+                except ValueError:
+                    pass
+        if got.get("cycles:u") and got.get("instructions:u"):
+            cycles.append(got["cycles:u"])
+            instructions.append(got["instructions:u"])
+    return cycles, instructions
+
+
+def median(values):
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    return ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
+
+
+def cycle_cell(runs):
+    """{runs, median, range, bimodal} of one program's cycle counts; bimodal when the run range exceeds BIMODAL of the median."""
+    mid = median(runs)
+    spread = max(runs) - min(runs)
+    return {"runs": len(runs), "median": mid, "range": spread, "bimodal": spread > BIMODAL * mid}
+
+
+def cell_text(cell):
+    return f"median {cell['median']:.0f} over {cell['runs']} runs" + (f", bimodal (range {cell['range'] / cell['median'] * 100:.0f}% of the median)" if cell["bimodal"] else "")
+
+
+def ratio_text(name, ours, other):
+    """`name ours/other cycles RATIO (cells)` from the medians, or `no per-program ratio` when either side has fewer than MIN_RUNS runs."""
+    if min(len(ours), len(other)) < MIN_RUNS:
+        return f"{name}: no per-program ratio ({len(ours)} runs ours, {len(other)} runs other; {MIN_RUNS} needed)"
+    a, b = cycle_cell(ours), cycle_cell(other)
+    return f"{name}: cycles ours/other {a['median'] / b['median']:.3f} (ours {cell_text(a)}; other {cell_text(b)})"
+
+
+def geomean_of_medians(rows):
+    """(geomean of the cycle ratios of medians, programs used) over {name: (ours runs, other runs)}; a program with fewer than MIN_RUNS runs on a side is left out."""
+    ratios = [median(a) / median(b) for a, b in rows.values() if min(len(a), len(b)) >= MIN_RUNS]
+    return (math.exp(sum(math.log(r) for r in ratios) / len(ratios)) if ratios else None), len(ratios)
 
 
 def table_env(arch, src, prefix, environ=os.environ, level=""):
@@ -196,13 +231,14 @@ def bench(prefixes):
                 finally:
                     shutil.rmtree(scratch, ignore_errors=True)
             rows[os.path.basename(prog)] = row
-            print(prefix, os.path.basename(prog), row, flush=True)
+            for other in ("gcc", "clang"):
+                print(prefix, ratio_text(os.path.basename(prog), row["ours"][0], row[other][0]), flush=True)
         for other in ("gcc", "clang"):
-            pairs = [(r["ours"], r[other]) for r in rows.values() if r["ours"][0] and r[other][0]]
-            if pairs:
-                cycles = math.exp(sum(math.log(a[0] / b[0]) for a, b in pairs) / len(pairs))
-                insns = math.exp(sum(math.log(a[1] / b[1]) for a, b in pairs) / len(pairs))
-                print(prefix, f"GEOMEAN ours/{other}: cycles {cycles:.4f} instructions {insns:.4f} over {len(pairs)} programs")
+            cycles, used = geomean_of_medians({name: (r["ours"][0], r[other][0]) for name, r in rows.items()})
+            pairs = [(median(r["ours"][1]), median(r[other][1])) for r in rows.values() if r["ours"][1] and r[other][1]]
+            if pairs:  # instructions:u stays the headline: it does not move with the run layout
+                insns = math.exp(sum(math.log(a / b) for a, b in pairs) / len(pairs))
+                print(prefix, f"GEOMEAN ours/{other}: instructions {insns:.4f} over {len(pairs)} programs; cycles {'%.4f' % cycles if cycles else 'n/a'} (medians) over {used} programs with >= {MIN_RUNS} runs")
     return 0
 
 
