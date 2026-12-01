@@ -29,7 +29,7 @@
 //! (L1095), `LowerGlobalAddress` (L2727).
 
 use llrm_codegen::backend::selectiondag::isd::ISD;
-use llrm_codegen::backend::selectiondag::mvt::EVT;
+use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
 use llrm_codegen::backend::selectiondag::target_calling::{ByVal, LiveIn, Site, TargetCalling};
 pub use llrm_codegen::backend::selectiondag::target_calling::{Ext, FixedObject, In, Out};
 use llrm_codegen::backend::selectiondag::{MemBase, MemInfo, NodeData, SDValue, SelectionDAG};
@@ -60,6 +60,10 @@ pub struct M68kCalling {
     fp_results: bool,
 }
 
+/// The registers a `long double` result is in once [`super::fpret`] has moved
+/// it from `%fp0`: the words of its image, first at the lowest address.
+const F80_WORDS: [&str; 3] = ["d0", "d1", "a0"];
+
 impl Default for M68kCalling {
     fn default() -> Self {
         Self { convention: abi::c(), fp_results: false }
@@ -77,10 +81,19 @@ impl M68kCalling {
     fn fp_pseudo(
         &self,
         whole: EVT,
-        names: [&str; 2],
+        names: [&str; 3],
     ) -> Option<u32> {
         let width = super::fpret::width_of(whole).filter(|_| self.fp_results)?;
         super::fpret::code_of(names[width]).map(u32::from)
+    }
+
+    /// Whether a result of the value type `whole` is a `long double` that
+    /// leaves in `%fp0` and is moved to [`F80_WORDS`] ([`super::fpret`]).
+    fn is_fp0_image(
+        &self,
+        whole: EVT,
+    ) -> bool {
+        self.fp_results && whole == EVT::Simple(MVT::F80)
     }
 
     /// Where each argument is: its offset in the stack arguments, and the bytes
@@ -216,7 +229,6 @@ impl M68kCalling {
     /// panic on it.
     pub fn results_have_registers(
         &self,
-        dag: &SelectionDAG,
         parts: &[(EVT, bool)],
     ) -> bool {
         parts
@@ -224,7 +236,7 @@ impl M68kCalling {
             .enumerate()
             .all(
                 |(at, &(vt, pointer))| {
-                    let before = Self::results_before(dag, parts[..at].iter().copied(), vt, pointer);
+                    let before = Self::results_before(parts[..at].iter().copied(), vt, pointer);
                     let names = if pointer {
                         self.convention.results.get("address")
                     } else {
@@ -237,11 +249,13 @@ impl M68kCalling {
 
     pub fn returns_in_registers(
         &self,
-        dag: &SelectionDAG,
         ins: &[In],
     ) -> bool {
+        if ins.iter().any(|one| self.is_fp0_image(one.arg_vt)) {
+            return true;
+        }
         let parts: Vec<(EVT, bool)> = ins.iter().map(|one| (one.vt, one.pointer)).collect();
-        self.results_have_registers(dag, &parts)
+        self.results_have_registers(&parts)
     }
 
     /// The register `RetCC_M68k_C` puts a result of `vt` in.
@@ -265,13 +279,11 @@ impl M68kCalling {
     /// How many of `earlier` results are of the register class of a result of
     /// `vt`, `pointer`.
     fn results_before(
-        dag: &SelectionDAG,
         earlier: impl Iterator<Item = (EVT, bool)>,
         vt: EVT,
         pointer: bool,
     ) -> usize {
         let class = |vt: EVT, pointer: bool| if pointer { 0 } else { (vt.size_in_bits() / 8).max(1) };
-        let _ = dag;
         earlier.filter(|&(one, ptr)| class(one, ptr) == class(vt, pointer)).count()
     }
 
@@ -362,8 +374,12 @@ impl M68kCalling {
         let mut values = Vec::new();
         for (at, result) in ins.iter().enumerate() {
             let before =
-                Self::results_before(dag, ins[..at].iter().map(|one| (one.vt, one.pointer)), result.vt, result.pointer);
-            let register = self.result_register(result.vt, result.pointer, before);
+                Self::results_before(ins[..at].iter().map(|one| (one.vt, one.pointer)), result.vt, result.pointer);
+            let register = if self.is_fp0_image(result.arg_vt) {
+                abi::register(F80_WORDS[at])
+            } else {
+                self.result_register(result.vt, result.pointer, before)
+            };
             let copy = dag.get_copy_from_phys_reg(chain, register, result.vt, glue);
             chain = SDValue { node: copy.node, res: 1 };
             glue = SDValue { node: copy.node, res: 2 };
@@ -453,9 +469,13 @@ impl M68kCalling {
             let register = if out.sret {
                 self.result_pointer_returned()
             } else {
-                let before = Self::results_before(dag, sent.iter().copied(), vt, out.pointer);
+                let before = Self::results_before(sent.iter().copied(), vt, out.pointer);
                 sent.push((vt, out.pointer));
-                self.result_register(vt, out.pointer, before)
+                if self.is_fp0_image(out.arg_vt) {
+                    abi::register(F80_WORDS[before])
+                } else {
+                    self.result_register(vt, out.pointer, before)
+                }
             };
             let copy = dag.get_copy_to_phys_reg(chain, register, value, glue);
             chain = SDValue { node: copy.node, res: 0 };
@@ -487,6 +507,21 @@ impl TargetCalling for M68kCalling {
 
     fn byval_in_area(&self) -> bool {
         true
+    }
+
+    /// A result of more words than `RetCC_M68k_C` has registers for (a third
+    /// word: an `i96`, an `f80`'s image) is returned through a hidden pointer
+    /// (`CanLowerReturn`).
+    fn can_lower_return(
+        &self,
+        parts: &[EVT],
+    ) -> bool {
+        let parts: Vec<(EVT, bool)> = parts.iter().map(|&vt| (vt, false)).collect();
+        self.results_have_registers(&parts)
+    }
+
+    fn returns_f80_in_registers(&self) -> bool {
+        self.fp_results
     }
 
     /// The address is handed back in `aggregate_pointer_returned` (`%a0`,
@@ -550,12 +585,14 @@ impl TargetCalling for M68kCalling {
         ins: &[In],
     ) -> Result<(), &'static str> {
         let placed = match site {
+            Site::Return if outs.iter().any(|one| self.is_fp0_image(one.arg_vt)) => true,
+            Site::Call if ins.iter().any(|one| self.is_fp0_image(one.arg_vt)) => true,
             Site::Return => {
                 let parts: Vec<(EVT, bool)> =
                     outs.iter().filter(|one| !one.sret).map(|one| (dag.value_type(one.value), one.pointer)).collect();
-                self.results_have_registers(dag, &parts)
+                self.results_have_registers(&parts)
             }
-            Site::Call => self.returns_in_registers(dag, ins),
+            Site::Call => self.returns_in_registers(ins),
             Site::Arguments => true,
         };
         if placed { Ok(()) } else { Err("an m68k result no register of RetCC_M68k_C holds") }

@@ -83,6 +83,7 @@ pub struct TargetLoweringInfo {
     /// `f128` has a register class (AArch64 `FPR128`), no arithmetic: its
     /// operations are library calls on `q` registers.
     legal_f128: bool,
+    soft_f80: bool,
     /// `getPreferredVectorAction` is `TypeWidenVector` for every vector of two
     /// or more lanes that is not an `i1` vector (x86).
     widen_vectors: bool,
@@ -134,6 +135,7 @@ impl TargetLoweringInfo {
             narrow_library_shift: false,
             soft_compare_classes: false,
             legal_f128: false,
+            soft_f80: false,
             widen_vectors: false,
             vectors: legal.iter().copied().filter(|vt| vt.is_vector()).collect(),
         }
@@ -150,6 +152,13 @@ impl TargetLoweringInfo {
     /// &AArch64::FPR128RegClass)`).
     pub fn with_widen_vectors(mut self) -> TargetLoweringInfo {
         self.widen_vectors = true;
+        self
+    }
+
+    /// `x86_fp80` is softened to the `i80` of its bits: a target with no x87
+    /// (`TypeSoftenFloat`; the pin's M68k has no `f80` at all).
+    pub fn with_soft_f80(mut self) -> TargetLoweringInfo {
+        self.soft_f80 = true;
         self
     }
 
@@ -403,6 +412,7 @@ impl TargetLoweringInfo {
                     }
                     MVT::F32 if self.soft_float => (TypeAction::SoftenFloat, EVT::I32),
                     MVT::F64 if self.soft_float => (TypeAction::SoftenFloat, EVT::I64),
+                    MVT::F80 if self.soft_f80 => (TypeAction::SoftenFloat, EVT::integer(80)),
                     // `f128` is softened to the `i128` of its bits unless the
                     // target has a quad register
                     MVT::F128 if !self.legal_f128 => (TypeAction::SoftenFloat, EVT::I128),
