@@ -801,18 +801,6 @@ pub trait Tti {
         false
     }
 
-    /// A reduction wider than a vector register keeps one register of lanes
-    /// (see `Tuning::narrow_reduction_accumulators`).
-    fn narrows_reduction_accumulators(&self) -> bool {
-        false
-    }
-
-    /// A VF above the widest type's, taken for the bandwidth, needs a trip
-    /// count it divides (see `Tuning::bandwidth_vf_without_epilogue`).
-    fn bandwidth_vf_without_epilogue(&self) -> bool {
-        false
-    }
-
     /// `enableAggressiveInterleaving(HasReductions)`: interleave a loop that is
     /// not small.
     fn enable_aggressive_interleaving(&self) -> bool {
@@ -894,10 +882,12 @@ pub trait Tti {
         true
     }
 
-    /// DEVIATE LV-NARROW-IV (owner llrm-target-x86-m64-b, exit 2026-11-30): a
-    /// loop chosen for widening has its integer chains of the counter
-    /// narrowed first (`loopvectorizenarrow`), as gcc's over-widening pattern
-    /// does.
+    /// DEVIATE LV-NARROW-IV (owner x86-m64, exit 2026-12-31 or when the pin's
+    /// instructions:u on scroll are within 1%; measured 2026-12-01 at
+    /// 8839355d1e, native m64 bench, the pin's instructions:u over ours: O2
+    /// 1.209, O3 1.213 (scroll)): a loop chosen for widening has its integer
+    /// chains of the counter narrowed first (`loopvectorizenarrow`), as gcc's
+    /// over-widening pattern does.
     fn narrows_induction_chains(&self) -> bool {
         false
     }
