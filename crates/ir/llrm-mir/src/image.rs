@@ -48,6 +48,14 @@ impl Writer<'_> {
                 self.put(out, at, &value.to_le_bytes()[..bytes]);
                 Ok(())
             }
+            // The layout's image of the 80 bits ([`DataLayout::f80_bytes`]), already in
+            // memory order: not through `put`, which swaps a little-endian slice.
+            (kind, Type::Float(FloatKind::X86Fp80)) => {
+                let number = crate::fp80::value(kind).ok_or("an x86_fp80 global of a kind that is not a number")?;
+                let image = self.layout.f80_bytes(number.to_bits());
+                out[at..at + image.len()].copy_from_slice(&image);
+                Ok(())
+            }
             (ConstantKind::Float(bits), Type::Float(kind)) => {
                 let bytes = match kind {
                     FloatKind::Float => 4,
