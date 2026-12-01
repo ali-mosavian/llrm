@@ -3728,11 +3728,14 @@ fn truncate_vector(
 /// lanes. The SSE4.1 `pmulld` shortcut does not apply here: this target has
 /// none.
 ///
-/// DEVIATE WIDEN-MULT (owner x86, exit 2026-11-30): the same
+/// DEVIATE WIDEN-MULT (owner x86-m64, exit 2026-12-31): the same
 /// for an `<8 x i64>` multiply whose operands have 16 significant bits each
 /// (`(long)a[i] * b[i]`): the product fits 32 bits, so it is an `i32` multiply
 /// and a sign extension, as gcc's `vect_recog_widen_mult_pattern` does; the pin
-/// keeps the `i64` multiply (three `pmuludq` a pair of lanes).
+/// keeps the `i64` multiply (three `pmuludq` a pair of lanes). Measured
+/// 2026-12-01, off vs on (llc 27b74b8db4): bench scroll runs 9,253 fewer
+/// instructions at -O2 and -O3 (-135 B), dot 3,319 fewer at -O2 (+282 B),
+/// matmul 266 fewer (+736 B); QB m64 -O2/-O3: 0 B, instructions 1.0000.
 ///
 /// [pin]:
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L50582

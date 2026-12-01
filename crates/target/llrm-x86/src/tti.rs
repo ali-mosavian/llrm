@@ -928,10 +928,14 @@ impl Tti for X86 {
         self.tuning.unroll_never_grows_at_o1
     }
 
-    /// DEVIATE UNROLL-THROUGH-CALLS: x86-64 (switch_jump_table O2: gcc unrolls
-    /// the 10-trip `byte()` loop and folds its switch, 228 instructions).
-    /// owner: x86, exit: 2026-11-30, or when the pin's
-    /// analysis prices calls.
+    /// DEVIATE UNROLL-THROUGH-CALLS (owner x86-m64, exit 2026-12-31): x86-64
+    /// (switch_jump_table -O2: gcc unrolls the 10-trip `byte()` loop and folds
+    /// its switch). Measured 2026-12-01, off vs on (llc 27b74b8db4, tests/run/c
+    /// 240 programs): 5 differ at -O2/-O3; on runs 137 fewer instructions in
+    /// switch_jump_table, 107 in switch_table_in_code, 143 in
+    /// mul_words_to_long, 1,935 (1.5%) in over_aligned_local_after_even_pushes
+    /// -O3; code grows 867 B mul_words_to_long, 1,030 B over_aligned -O3. QB
+    /// m64 -O2/-O3: 0 B. Exit also when the pin's analysis prices calls.
     fn unroll_prices_calls(&self) -> bool {
         self.quad
     }
@@ -1325,11 +1329,16 @@ impl Tti for X86 {
         self.tuning.imul_at_size
     }
 
-    /// DEVIATE MERGEFUNC-LOCAL-X64 (owner x86, exit
-    /// 2026-11-30): x86-64 drops a local function that is the same code as
-    /// another at -O1 to -O3, as gcc's `-fipa-icf` does at -O2 (signbit_idioms:
-    /// 8 of 24 functions were copies; each function is an FDE the start-up
-    /// unwinder registration walks, 110 instructions a function).
+    /// DEVIATE MERGEFUNC-LOCAL-X64 (owner x86-m64, exit 2026-12-31): x86-64
+    /// drops a local function that is the same code as another at -O1 to -O3,
+    /// as gcc's `-fipa-icf` does at -O2 (signbit_idioms: 8 of 24 functions
+    /// were copies; each function is an FDE the start-up unwinder
+    /// registration walks, 110 instructions a function). Measured 2026-12-01,
+    /// off vs on (llc 27b74b8db4, tests/run/c, 240 programs, -O1..-O3): 4
+    /// differ; on is smaller by 96 B signbit_idioms, 128 B long_compare_chain,
+    /// 96-184 B shift_int32_variable, and runs 140 fewer instructions in
+    /// shift_int32_variable; worst cell long_compare_chain -O1 +29
+    /// instructions (+0.02%). QB m64 -O2/-O3: 0 B, instructions 1.0000.
     fn merge_local_functions_at_speed(&self) -> bool {
         self.quad
     }
@@ -1782,14 +1791,17 @@ impl Tti for X86 {
 
     /// `X86TTIImpl::getMemoryOpCost` of a contiguous vector access of whole XMM
     /// registers (`movups`): one per register; a type under a register is one
-    /// `movq` or `movd` (widened). A lane that is not an integer of 8 to 64
-    /// bits, or a count with no `MVT`, is not priced (DEVIATE X86V1, owner
-    /// x86, exit 2026-11-30).
+    /// `movq` or `movd` (widened). A count that is no power of two (an
+    /// interleave group's, an epilogue's) is walked by the pin in pieces of
+    /// 16, 8, 4, 2 and 1 bytes with the inserts and extracts between them, and
+    /// what it takes depends on the alignment: its rows are read off the pin
+    /// (`tti_vector_oracle.py`, up to 1024 bits). A lane that is not an integer
+    /// of 8 to 64 bits, or a type wider than that, is not priced.
     fn vector_memory_op_cost(
         &self,
         op: MemoryOp,
         ty: VectorTy,
-        _align: u64,
+        align: u64,
         kind: CostKind,
     ) -> Option<Cost> {
         if !self.vector_values() {
@@ -1799,14 +1811,18 @@ impl Tti for X86 {
         if self.tuning.vector_float_costs && matches!(ty.lane, Ty::Float | Ty::Double) {
             return crate::tti_vector::float_memory_op_cost(op, ty, kind);
         }
-        let pieces = xmm_pieces(ty)?;
+        let Ty::Int(8 | 16 | 32 | 64) = ty.lane else { return None };
+        let throughput = || match xmm_pieces(ty) {
+            Some(pieces) if ty.count.is_power_of_two() => Some(Cost::of(pieces)),
+            _ => crate::tti_vector::odd_count_memory_op_cost(op, ty, align),
+        };
         // Every other kind is `TCC_Basic` ("TODO: Handle other cost kinds"), a
         // load's latency the base's 4.
-        Some(match kind {
-            CostKind::RecipThroughput => Cost::of(pieces),
-            CostKind::Latency if op == MemoryOp::Load => Cost::of(4),
-            _ => Cost::BASIC,
-        })
+        match kind {
+            CostKind::RecipThroughput => throughput(),
+            CostKind::Latency if op == MemoryOp::Load => Some(Cost::of(4)),
+            _ => Some(Cost::BASIC),
+        }
     }
 
     /// `X86TTIImpl::getCmpSelInstrCost` of an integer vector, the SSE2 rows
@@ -1958,7 +1974,7 @@ impl Tti for X86 {
     /// the operand information has no uniform flag, so the first is priced as
     /// the dearer variable and the second as a uniform constant (DEVIATE
     /// X86V5, owner x86, exit 2026-11-27).
-    /// DEVIATE WIDEN-MULT (owner x86, exit 2026-11-30): a
+    /// DEVIATE WIDEN-MULT (owner x86-m64, exit 2026-12-31): a
     /// multiply of two lanes that are signed extensions of 16 bits or fewer
     /// is lowered as `pmullw`, `pmulhw`, the two unpacks and a
     /// sign extension of the 32-bit products (gcc's
@@ -2796,10 +2812,12 @@ impl Tti for X86 {
         self.real_mode.is_some()
     }
 
-    /// DEVIATE WIDEN-COLD-CHREC: x86-64 (sieve O2/O3: +595 instructions of the
-    /// 15223 for 2 phis the scan loop steps for 11 marking-loop entries).
-    /// owner: x86, exit: 2026-11-30, or when the pin
-    /// weighs the entry frequency.
+    /// DEVIATE WIDEN-COLD-CHREC (owner x86-m64, exit 2026-12-31): x86-64
+    /// (sieve -O2/-O3: 2 phis the scan loop steps for 11 marking-loop
+    /// entries). Measured 2026-12-01, off vs on (llc 27b74b8db4): bench/sieve
+    /// runs 585 fewer instructions (same 296 B) at -O2 and -O3, tests/run/c
+    /// split_loops -76 instructions, -14 B; QB m64 -O2/-O3: 0 B. Exit also
+    /// when the pin weighs the entry frequency.
     fn avoids_cold_outer_addrec_expansion(&self) -> bool {
         self.quad
     }
