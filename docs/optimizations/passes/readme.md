@@ -2,7 +2,7 @@
 
 # Passes
 
-From the `//!` headers of `crates/opt/llrm-transforms/src`: 328 documented, 0 undocumented.
+From the `//!` headers of `crates/opt/llrm-transforms/src`: 327 documented, 0 undocumented.
 
 The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipeline every driver runs: the order of the passes, the per-body fixed point, and which options switch them off.
 
@@ -335,4 +335,3 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | widen | A loop counter read through `sext` or `zext` becomes a counter of the wider type, and the extensions go. | [`crate::simplifyindvar`](simplifyindvar.md) (`simplifyAndExtend`), from [`crate::indvars`](indvars.md). | [widen](widen.md) |
 | widenreturns | Return-value widening: a function only its own module calls, whose every caller extends the result to one wider type, returns the wider value itself. | In the interprocedural step, after dead-argument elimination, on a target | [widenreturns](widenreturns.md) |
 | window | A counted loop's huge pointers are split into windows, inside each of which the loop runs on far pointers that never carry into the segment selector. | Once per function, after LSR chose the pointers (the windows are made over | [window](window.md) |
-| zeromerge | One zero fill for the zeroed locals that follow each other in the entry block. | Once per body, after `extload`, with `wanted("zeromerge")`: on where a | [zeromerge](zeromerge.md) |

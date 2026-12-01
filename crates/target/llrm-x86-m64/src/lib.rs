@@ -456,7 +456,7 @@ impl llrm_target::Target for M64 {
                             // M64-SINK-COMMON-SIZE).
                             sink_common_at_size: true,
                             sink_common_phi_cost: 1,
-                            // DEVIATE MEMSET-GAP (owner llrm-target-x86-m16-b,
+                            // DEVIATE MEMSET-GAP (owner llrm-target-x86-m64-b,
                             // exit 2026-11-27): see Tuning.
                             memset_gap_merge_at_size: true,
                             // DEVIATE LFTR-SIZE (owner llrm-target-x86-m64,

@@ -385,7 +385,7 @@ impl TargetInstrInfo for X86InstrInfo<'_> {
         entering || !address
     }
 
-    /// DEVIATE RA-CLK (owner x86-m16, exit 2026-11-29; the A/B is on
+    /// DEVIATE RA-CLK (owner x86-m16, exit 2026-12-31; the A/B is on
     /// `Tuning::address_reference_milliweight`): a value that is an address
     /// component (the base, index or selector of a memory operand) weighs that
     /// many thousandths of a reference in the spill weight. Spilled, it must be
