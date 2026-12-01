@@ -335,20 +335,17 @@ fn a_loop_exit_limit_that_needs_a_clamp_is_not_replaced_at_m64_os() {
 }
 
 /// A private callee called six times (`unpack`, three callers with two calls
-/// each) stayed out of line for the by-size guard, but the -Os trial of the
-/// first callers' sites measured -22 B a copy (the objects grew +5), accepted,
-/// and the guard of the last caller then saw two calls left and let its own
-/// through: all six inlined. gcc refuses at -Os where the growth over every
-/// call left is above zero (`estimate_growth`). m64 -Os sfm16_float_mul +39 B
-/// over the guard's verdict. DEVIATE OS-INLINE-GROWTH (gcc-bar only): the
-/// copies are 523 B against 553 B out of line here.
+/// each) stays out of line for the by-size guard, but the -Os trial of the
+/// first callers' sites accepts, and the guard of the last caller then sees
+/// two calls left and lets its own through: all six inlined. OS-INLINE-GROWTH
+/// held them out of line; it was dropped 2026-12-01 (QB m64 Os 69 B larger).
 #[test]
-fn a_callee_the_size_guard_keeps_out_of_line_is_not_inlined_by_the_trial_at_m64_os() {
+fn a_callee_the_size_guard_keeps_out_of_line_is_inlined_by_the_trial_at_m64_os() {
     let text = include_str!("testdata/shared_unpack.ll");
     let (built, _) = compiled(&flags(&["-m64", "-Os", "--isel=dag"]), text, "f1").unwrap();
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
     let calls = listing.lines().filter(|line| line.trim().starts_with("call unpack")).count();
-    assert_eq!(calls, 6, "{listing}");
+    assert_eq!(calls, 0, "{listing}");
 }
 
 /// Three prints of `(x op y) * K` with a call after each, K = 100.0 first and
@@ -6422,26 +6419,18 @@ fn a_hidden_or_internal_callee_at_pic_is_resolved_and_a_weak_one_never_is() {
     );
 }
 
-/// Two 64-bit arguments swapped for a call (`g(b, a)`, the caller keeps
-/// neither) were three moves through `rax` at m64 -Os, 9 B where gcc's `xchg
-/// rdi, rsi` is 3 B. The rewrite has a unit test on a hand-built body; this is
-/// the pipeline's, at 64 bits, where the `rax` the swap borrows is read nowhere
-/// after it.
+/// m64 follows the pin: a swap of two 64-bit arguments for a call (`g(b, a)`)
+/// stays three moves at -Os. The `xchg` rule (DEVIATE XCHG-SWAP-OS) is m16's
+/// alone; at m64 it made one `xchg` where the pin has none, 0 B on QB.
 #[test]
-fn a_swap_of_two_64_bit_arguments_for_a_call_is_one_xchg_at_m64_os() {
+fn a_swap_of_two_64_bit_arguments_for_a_call_stays_three_moves_at_m64_os() {
     let text = "target datalayout = \"@m64-datalayout@\"\n\
                 target triple = \"x86_64-unknown-linux-gnu\"\n\
                 declare i64 @g(i64, i64)\n\
                 define i64 @f(i64 %a, i64 %b) {\n  %r = call i64 @g(i64 %b, i64 %a)\n  %s = add i64 %r, 1\n  ret i64 %s\n}\n";
-    let xchgs = |level: &str| {
-        let (built, _) = compiled(&flags(&["-m64", level, "--isel=dag"]), text, "f").unwrap();
-        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
-        (listing.lines().filter(|line| line.trim_start().starts_with("xchg")).count(), listing)
-    };
-    let (size, listing) = xchgs("-Os");
-    assert_eq!(size, 1, "{listing}");
-    let (speed, listing) = xchgs("-O2");
-    assert_eq!(speed, 0, "{listing}");
+    let (built, _) = compiled(&flags(&["-m64", "-Os", "--isel=dag"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(!listing.lines().any(|line| line.trim_start().starts_with("xchg")), "{listing}");
 }
 
 /// A 16-trip loop of calls in an internal function that nothing will inline

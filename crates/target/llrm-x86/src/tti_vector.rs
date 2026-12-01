@@ -56,7 +56,7 @@ fn kind_name(kind: CostKind) -> &'static str {
 fn type_name(ty: VectorTy) -> Option<String> {
     let lane = match ty.lane {
         Ty::Int(bits @ (1 | 8 | 16 | 32 | 64)) => format!("i{bits}"),
-        // DEVIATE X86V4 (owner x86, exit 2026-12-05): a float vector
+        // DEVIATE X86V4-HALF (owner x86, exit 2026-12-05): a float vector
         // of half a register (`<2 x float>`) has no selection (its lane
         // extract, conversions and arithmetic widen to `v4f32` in the pin), so
         // it is not priced and no planner forms it.

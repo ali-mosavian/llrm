@@ -531,32 +531,18 @@ fn priced_verdict(
     let (mut promoted, mut promoted_runs, ints, floats, forwarded, tables) =
         promoted_accesses(run, se, analyzed, lp, &known, up, memory_aware, projection);
     let rmw = forwarded.len();
-    // DEVIATE UP1-REG (owner m64, exit 2026-11-20): the promoted elements are
-    // registers only while they fit: more than the file holds, and they are
-    // stack slots again (fpbench -O2 m64: four 6-element float arrays, 24
-    // values for 16 registers, were priced at 0 bytes and grew 815).
-    //
     // DEVIATE UP1-X87 (owner x87, exit 2026-11-20): on an x87 target the floats
     // fit the stack (`x87_stack_slots`), not the integer file. nbody -O2 m32:
     // four 4-element arrays are 16 values for 8 slots; the nest was unrolled,
     // its values kept across the inner loops with 20 `fxch` and 11 `fst`
     // (381,454 clk; rolled 362,987, gcc 363,879).
-    let fits_registers = run.tti.unroll_promotion_fits_registers();
     let x87_room = run.tti.x87_stack_slots().filter(|_| run.tti.unroll_promotion_fits_x87_stack()).map(i64::from);
     // The elements the copies hold past the stack's slots are stored and
     // loaded again every run of the loop (priced below).
     let spilled = x87_room.map_or(0, |room| x87_spilled(run, lp, &forwarded, trips, room));
-    if fits_registers || x87_room.is_some() {
-        let machine = run.outer.target();
-        let float_room = x87_room.unwrap_or_else(|| {
-            if machine.float_registers() > 0 { machine.float_registers() } else { machine.registers() }
-        });
-        let ints_over = fits_registers && ints as i64 * i64::from(trips) > machine.registers();
-        let floats_over = if x87_room.is_some() { spilled > 0 } else { floats as i64 * i64::from(trips) > float_room };
-        if ints_over || floats_over {
-            promoted = 0;
-            promoted_runs = 0;
-        }
+    if spilled > 0 {
+        promoted = 0;
+        promoted_runs = 0;
     }
     // The analysis has already folded the loads of a constant table out of the
     // bytes it counts: crediting them again took mul_words_to_long -O3's
@@ -1060,7 +1046,7 @@ fn promoted_accesses(
                         if loaded.contains(&root) && written.contains(&root) {
                             rmw.insert(root);
                         }
-                    } else if !immediate_store(run, se, analyzed, one, known) {
+                    } else {
                         ints.insert(root);
                     }
                 }
@@ -1068,47 +1054,6 @@ fn promoted_accesses(
         }
     }
     (found, runs, ints.len(), floats.len(), rmw, tables)
-}
-
-/// A store of an integer that is a constant in each copy (a constant, or a
-/// value of the counters alone) and fits the target's store immediate
-/// (`Tti::unroll_store_immediate_bits`; none: never): the reader takes it as an
-/// immediate, so the element holds no register. UP1-REG counts the elements
-/// that do: a float is loaded from the constant pool, an element the loop also
-/// loads is a live value, a constant outside the immediate's range
-/// is loaded into a register first.
-fn immediate_store(
-    run: &Run,
-    se: &mut ScalarEvolution,
-    analyzed: &Analyzed,
-    inst: &llrm_mir::module::Instruction,
-    known: &IdSet<ValueId>,
-) -> bool {
-    let bits = run.tti.unroll_store_immediate_bits();
-    let operand = inst.operands[0];
-    let constant = match operand {
-        Operand::Constant(_) => true,
-        Operand::Value(value) => known.contains(&value),
-        Operand::Block(_) => false,
-    };
-    if bits == 0 || !matches!(inst.opcode, Opcode::Store { .. }) || !constant {
-        return false;
-    }
-    let cx = llrm_analysis::scev::Cx {
-        context: &*run.context,
-        globals: run.globals,
-        metadata: run.metadata,
-        function: &*run.function,
-        layout: run.layout,
-        loops: &analyzed.loops,
-        tree: &analyzed.tree,
-        assumptions: &analyzed.assumptions,
-    };
-    if !se.is_value_scevable(&cx, operand) {
-        return false;
-    }
-    let scev = se.get_scev(&cx, operand);
-    se.get_signed_range(&cx, scev).get_min_signed_bits() <= bits
 }
 
 /// Whether a local array keeps its memory after the full unroll of `lp`: some

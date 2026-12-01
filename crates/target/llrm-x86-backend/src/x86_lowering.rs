@@ -759,6 +759,42 @@ impl CombineHooks for X86Lowering<'_> {
     ) -> Option<EVT> {
         is_desirable_to_promote_op(dag, tli, op)
     }
+
+    /// `X86TargetLowering::isTypeDesirableForOp`: no `vXi8` shift, no `i8`
+    /// multiply or shift left, and none of the `i16` operations it promotes.
+    fn is_type_desirable_for_op(
+        &self,
+        op: ISD,
+        vt: EVT,
+        legal: bool,
+    ) -> bool {
+        if !legal {
+            return false;
+        }
+        if op == ISD::Shl && vt.is_vector() && vt.element() == EVT::I8 {
+            return false;
+        }
+        if matches!(op, ISD::Mul | ISD::Shl) && vt == EVT::I8 {
+            return false;
+        }
+        vt != EVT::I16
+            || !matches!(
+                op,
+                ISD::Load
+                    | ISD::SignExtend
+                    | ISD::ZeroExtend
+                    | ISD::AnyExtend
+                    | ISD::Mul
+                    | ISD::And
+                    | ISD::Or
+                    | ISD::Xor
+                    | ISD::Shl
+                    | ISD::Sra
+                    | ISD::Srl
+                    | ISD::Sub
+                    | ISD::Add
+            )
+    }
 }
 
 /// `X86TargetLowering::targetShrinkDemandedConstant`, scalar part: an `and`

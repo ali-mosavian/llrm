@@ -2,7 +2,7 @@
 
 # Passes
 
-From the `//!` headers of `crates/opt/llrm-transforms/src`: 327 documented, 0 undocumented.
+From the `//!` headers of `crates/opt/llrm-transforms/src`: 326 documented, 0 undocumented.
 
 The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipeline every driver runs: the order of the passes, the per-body fixed point, and which options switch them off.
 
@@ -215,7 +215,6 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | loopunrollpass | `LoopFullUnrollPass`: a loop whose trip count is known and small enough, or whose unrolled form simplifies enough, is copied out completely. | Named by `arm64_unroll_rate`, `assume_declared_is_scanned_once_per_module`, `inlinecost`, `loopunrollandjam`, `loopunrollloadcse`, `pipeline`, `target`, `unroll_analysis_prices_once`, `x86_partial_unroll`. | [loopunrollpass](loopunrollpass.md) |
 | loopunrollruntime | The remainder of `UnrollRuntimeLoopRemainder` (`LoopUnrollRuntime.cpp` at `d1106deb71cc`): before a loop of a run-time trip count is unrolled by `count`, a copy of the loop runs the `trip count % count` iterations the unrolled loop leaves, after it (epilog) or before it (prolog). | Named by `loopunrollandjam`, `loopunrollpass`. | [loopunrollruntime](loopunrollruntime.md) |
 | loopvectorize | `LoopVectorizePass`: widens the loops the legality check accepts and the planner prices, by the factors it chooses. | At `loop-vectorize` (l.1354 of `PassBuilderPipelines.cpp`), only where the | [loopvectorize](loopvectorize.md) |
-| loopvectorizeaccumulator | A reduction wider than a vector register keeps one register of lanes: gcc's single accumulator, `vectorizable_reduction` and `vect_transform_reduction` of [`tree-vect-loop.cc`](https://gcc.gnu.org/git/?p=gcc.git;a=blob;f=gcc/tree-vect-loop.cc) (`single_defuse_cycle`: the copies of one scalar statement chain through one accumulator). | Inside `loopvectorize`, on a reduction whose vector is wider than a | [loopvectorizeaccumulator](loopvectorizeaccumulator.md) |
 | loopvectorizeearlyexit | Early-exit loops: the plan of several blocks and the control flow around it (`handleUncountableEarlyExits`, `createVectorLoopSkeleton`). | Inside `loopvectorize`, where the planner meets a loop with an uncountable | [loopvectorizeearlyexit](loopvectorizeearlyexit.md) |
 | loopvectorizeinterleave | Interleaving without vectorizing: `LoopVectorizePass` with VF 1 and IC > 1. | After the vector plan of [`crate::loopvectorize`](loopvectorize.md) did not widen the loop. | [loopvectorizeinterleave](loopvectorizeinterleave.md) |
 | loopvectorizelegality | `LoopVectorizationLegality`: whether an innermost loop may be vectorized. | Named by `loopvectorize`, `loopvectorizeearlyexit`, `loopvectorizeinterleave`. | [loopvectorizelegality](loopvectorizelegality.md) |

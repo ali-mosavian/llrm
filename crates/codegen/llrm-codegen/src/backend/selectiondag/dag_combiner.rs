@@ -764,6 +764,17 @@ pub trait CombineHooks {
         legal
     }
 
+    /// `isTypeDesirableForOp(op, vt)`; `legal` is `isTypeLegal(vt)`, the pin's
+    /// default.
+    fn is_type_desirable_for_op(
+        &self,
+        _op: ISD,
+        _vt: EVT,
+        legal: bool,
+    ) -> bool {
+        legal
+    }
+
     /// `SimplifySetCC`'s `(zext x) == C --> x == (trunc C)` and its masked
     /// forms without the pin's `N0->hasOneUse()`
     /// ([TargetLowering.cpp#L4948](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L4948)).
