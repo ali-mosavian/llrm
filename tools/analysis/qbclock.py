@@ -3,7 +3,8 @@
 
   qbclock.py build [--detclock] ARCH LEVEL VARIANT DIST SRC OUT
                                                       copy SRC to OUT and make build/hostperf/basic (VARIANT ours|gcc|clang; ARCH m32|m64|arm64);
-                                                      --detclock links the fixed clock (execcount): the execution-count build
+                                                      --detclock: the execution-count build. Links the fixed clock (execcount) and
+                                                      qbsimclock.c, which runs QB on its simulated clock: no tick thread
   qbclock.py bench OUT_PREFIX...                      perf stat each OUT_PREFIX-{ours,gcc,clang}/build/hostperf/basic over tools/bench/*.bas, then the module drivers (qbdrivers.py)
   qbclock.py bench --instructions OUT_PREFIX...       instructions:u only, ours against the per-program best column: no quiet core needed (x86 O1-O3 judge)
   qbclock.py count EXE PROG                           guest instructions of an arm64 EXE on PROG (qemu-aarch64, one instruction per block)
@@ -123,6 +124,7 @@ def make_writable(path):
 
 
 # The one compiler per arch that builds the fixed clock every column links: only the QB objects differ between columns.
+SIMCLOCK_SRC = Path(__file__).with_name("qbsimclock.c")
 DETCLOCK_CC = {"m32": [GCC, "-m32"], "m64": [GCC], "arm64": [ARM64_GCC]}
 
 
@@ -135,8 +137,10 @@ def build(arch, level, variant, dist, src, out, detclock=False):
     env = dict(os.environ, QBA=arch, QBV=variant, QBDIST=dist, QBL=level)
     link = []
     if detclock:
-        obj = execcount.detclock_object(DETCLOCK_CC[arch], Path(out).resolve().parent / f"detclock-{arch}.o")
-        link = [f"HOST_DL=-ldl {' '.join(execcount.detclock_link_args(obj))}"]
+        shared = Path(out).resolve().parent
+        obj = execcount.detclock_object(DETCLOCK_CC[arch], shared / f"detclock-{arch}.o")
+        simulated = execcount.object_once(DETCLOCK_CC[arch], SIMCLOCK_SRC, shared / f"qbsimclock-{arch}.o")
+        link = [f"HOST_DL=-ldl {simulated} {' '.join(execcount.detclock_link_args(obj))}"]
     made = subprocess.run(
         ["make", "-j6", "-k", BUILD_TARGET, f"HOST_CC={wrapper}", *link],
         cwd=out,
