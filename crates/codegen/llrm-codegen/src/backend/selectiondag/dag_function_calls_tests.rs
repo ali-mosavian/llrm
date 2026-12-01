@@ -1225,6 +1225,7 @@ entry:
         saved_first: false,
         wrap_split_size: false,
         object_aligned: false,
+        pad_above: false,
         red_zone: 0,
         slot_scratch: None,
         slot_dead_checked: false,

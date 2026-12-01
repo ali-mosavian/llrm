@@ -184,6 +184,8 @@ aggregate_pointer_popped_by = "callee"
 # A one-slot frame is `push eax` / `pop ecx` (X86FrameLowering emitSPUpdate); ecx carries no result.
 frame_slot_push = "eax"
 frame_slot_pop = "ecx"
+# DEVIATE M32-PAD-ABOVE: see masm.rs.
+frame_pad_above_locals = true
 
 [sysv32.symbol]
 omf = "_*"

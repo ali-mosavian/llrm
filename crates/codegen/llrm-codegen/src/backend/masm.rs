@@ -1402,11 +1402,15 @@ pub fn saved_first(procedure: Procedure) -> Procedure {
     // `[rsp+pad]`, a disp8 more than ours. Where the frame register is
     // omitted the pad goes above the locals instead, as the base layout had it,
     // unless that moves them off the widest object's alignment (below).
-    let pad = if procedure.registers.object_aligned && dropped && procedure.reserve != 0 && aligns_for_calls(&procedure)
-    {
+    // DEVIATE M32-PAD-ABOVE (owner x86-m32, exit 2026-12-21): the same pad
+    // above the locals on m32 at -Os, where a byte is what counts and `[esp]`
+    // is one shorter than `[esp+4]`. The pin pads below. QuickrBasic m32 Os,
+    // whole bytes, 126 modules: -512 B, none larger (measured 2026-12-01).
+    let pad_above = procedure.registers.object_aligned || (procedure.registers.pad_above && procedure.size);
+    let pad = if pad_above && dropped && procedure.reserve != 0 && aligns_for_calls(&procedure) {
         let call = procedure.registers.align;
         let rounded = (procedure.reserve + slot - 1) / slot * slot;
-        (call - (slot + pushed + gap + rounded) % call) % call
+        (procedure.body.call_phase - (slot + pushed + gap + rounded)).rem_euclid(call)
     } else {
         0
     };
@@ -5369,6 +5373,7 @@ mod tests {
             enter: false,
             wrap_split_size: false,
             object_aligned: false,
+            pad_above: false,
             red_zone: 0,
             slot_scratch: Some((RegId::EAX, RegId::ECX)),
             slot_dead_checked: false,
@@ -5426,6 +5431,7 @@ mod tests {
             enter: false,
             wrap_split_size: false,
             object_aligned: false,
+            pad_above: false,
             red_zone: 0,
             slot_scratch: None,
             slot_dead_checked: false,
@@ -5487,6 +5493,7 @@ mod tests {
                 enter,
                 wrap_split_size: false,
                 object_aligned: false,
+                pad_above: false,
                 red_zone: 0,
                 slot_scratch: None,
                 slot_dead_checked: false,
@@ -5567,6 +5574,7 @@ mod tests {
             enter: false,
             wrap_split_size: false,
             object_aligned: false,
+            pad_above: false,
             red_zone: 0,
             slot_scratch: None,
             slot_dead_checked: false,
@@ -5749,6 +5757,7 @@ mod tests {
             enter: false,
             wrap_split_size: false,
             object_aligned: false,
+            pad_above: false,
             red_zone: 0,
             slot_scratch: None,
             slot_dead_checked: false,
@@ -5945,6 +5954,7 @@ mod tests {
                 enter: false,
                 wrap_split_size: false,
                 object_aligned: false,
+                pad_above: false,
                 slot_scratch: None,
                 slot_dead_checked: false,
                 slot_add_with_saved: false,
