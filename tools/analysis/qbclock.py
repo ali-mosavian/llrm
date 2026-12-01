@@ -3,6 +3,7 @@
 
   qbclock.py build ARCH LEVEL VARIANT DIST SRC OUT   copy SRC to OUT and make build/hostperf/basic (VARIANT ours|gcc|clang; ARCH m32|m64|arm64)
   qbclock.py bench OUT_PREFIX...                      perf stat each OUT_PREFIX-{ours,gcc,clang}/build/hostperf/basic over tools/bench/*.bas, then the module drivers (qbdrivers.py)
+  qbclock.py bench --instructions OUT_PREFIX...       instructions:u only, ours against the per-program best column: no quiet core needed (x86 O1-O3 judge)
   qbclock.py count EXE PROG                           guest instructions of an arm64 EXE on PROG (qemu-aarch64, one instruction per block)
   qbclock.py table ARCH LEVEL DIST SRC OUT_PREFIX     the bytes table (qbbars.py) with the linked images of OUT_PREFIX-{ours,gcc,clang} and their link line's module set
   qbclock.py cc ARGS...                               the make's HOST_CC (env QBV, QBA, QBDIST, PIN_BIN)
@@ -300,7 +301,45 @@ def table(arch, level, dist, src, prefix):
     return subprocess.run([sys.executable, qbbars, arch, level, dist], env=table_env(arch, src, prefix, level=level)).returncode
 
 
+INSN_RUNS = 3  # instructions:u moves by a few hundred per run, not with the core's neighbours
+
+
+def instructions_once(exe, prog, cwd):
+    """instructions:u of one unpinned run of `exe prog`."""
+    run = subprocess.run(["perf", "stat", "-x,", "-e", "instructions:u", exe, prog], capture_output=True, text=True, cwd=cwd, timeout=300)
+    for line in run.stderr.splitlines():
+        part = line.split(",")
+        if len(part) > 3 and part[2] == "instructions:u":
+            try:
+                return float(part[0])
+            except ValueError:
+                break
+    raise SystemExit(f"qbclock: perf read no instructions from {exe} {prog}")
+
+
+def instructions_bench(prefixes):
+    """Per program ours/best instructions:u (best: the fewer of the other columns, median of INSN_RUNS runs each), then the geomean, worse count and worst program."""
+    for given in prefixes:
+        prefix = os.path.abspath(given)
+        variants = [v for v in ("ours", "gcc", "clang") if os.path.isdir(f"{prefix}-{v}")]
+        ratios = []
+        for prog in sorted(glob.glob(f"{prefix}-gcc/tools/bench/*.bas")):
+            with tempfile.TemporaryDirectory() as scratch:
+                got = {v: median([instructions_once(f"{prefix}-{v}/{BUILD_TARGET}", prog, scratch) for _ in range(INSN_RUNS)]) for v in variants}
+            best = min(variants[1:], key=got.get)
+            name = os.path.basename(prog)
+            ratios.append((got["ours"] / got[best], name))
+            print(given, f"{name}: instructions ours/best({best}) {ratios[-1][0]:.4f} (" + ", ".join(f"{v} {got[v] / 1e6:.2f}M" for v in variants) + ")", flush=True)
+        if ratios:
+            worst = max(ratios)
+            geomean = math.exp(sum(math.log(r) for r, _ in ratios) / len(ratios))
+            print(given, f"GEOMEAN ours/best instructions {geomean:.4f} over {len(ratios)} programs; worse {sum(r > 1 for r, _ in ratios)}; worst {worst[1]} {worst[0]:.3f} (instructions, cycles pending)", flush=True)
+    return 0
+
+
 def bench(prefixes):
+    if prefixes[:1] == ["--instructions"]:
+        return instructions_bench(prefixes[1:])
     for given in prefixes:
         prefix = os.path.abspath(given)  # the runs start in a scratch directory
         rows = {}
