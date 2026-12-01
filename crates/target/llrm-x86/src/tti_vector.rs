@@ -185,6 +185,23 @@ pub(crate) fn float_scalarization_overhead(
     Some(Cost::of(total))
 }
 
+/// `getMemoryOpCost` at throughput of a contiguous vector of 8- to 64-bit
+/// integer lanes whose count is no power of two: the pin walks it in
+/// pieces by the alignment (`align` bytes, taken as the largest power of two
+/// at or under 16 and at least the lane's), so the rows hold one per such
+/// alignment. A shape past 1024 bits has no row.
+pub(crate) fn odd_count_memory_op_cost(
+    op: MemoryOp,
+    ty: VectorTy,
+    align: u64,
+) -> Option<Cost> {
+    let Ty::Int(bits) = ty.lane else { return None };
+    let lane_bytes = u64::from(bits / 8);
+    let align = align.clamp(1, 16).checked_ilog2().map(|power| 1u64 << power)?.max(lane_bytes);
+    let op = if op == MemoryOp::Load { "load" } else { "store" };
+    lookup(format!("throughput {op} {}x{} align {align}", ty.count, format_args!("i{bits}")))
+}
+
 /// `getMemoryOpCost` of a contiguous vector of float lanes.
 pub(crate) fn float_memory_op_cost(
     op: MemoryOp,
