@@ -3375,3 +3375,23 @@ fn several_long_divisions_share_their_glue_at_o1_and_not_at_the_judge() {
         "the glued entries differ from the in-place ones"
     );
 }
+
+/// The module's choice between the in-place and the glued entries is priced as
+/// the product links it, the scratch cells in zero page: priced as BSS cells
+/// (3-byte operands) copy_runs -O1 took the in-place `__modsi3_fast` for a
+/// 10 B smaller image, and linked 10 B larger (1,322 B against 1,312).
+#[test]
+fn a_lone_remainder_at_o1_takes_the_entry_the_product_link_makes_smaller() {
+    let ir = module(
+        "@a = global i32 50000\n@b = global i32 7\n\
+         define i8 @g() {\n\
+         e:\n  br label %l\n\
+         l:\n  %i = phi i32 [ 0, %e ], [ %n, %l ]\n  %acc = phi i32 [ 0, %e ], [ %w, %l ]\n\
+         \x20 %a = load volatile i32, ptr @a\n  %b = load volatile i32, ptr @b\n\
+         \x20 %r = srem i32 %a, %b\n  %w = add i32 %acc, %r\n\
+         \x20 %n = add i32 %i, 1\n  %go = icmp ult i32 %n, 100\n  br i1 %go, label %l, label %x1\n\
+         x1:\n  %y = trunc i32 %w to i8\n  ret i8 %y\n}",
+    );
+    let text = assembly(&ir, &Request::new(Level::O1)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(text.contains("jsr __modsi3_fast_g\n"), "a lone remainder at -O1:\n{text}");
+}

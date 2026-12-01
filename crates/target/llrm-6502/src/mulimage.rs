@@ -357,6 +357,55 @@ pub fn image_of_texts(
     found
 }
 
+/// The runtime's scratch cells as the product link places them: in zero page
+/// (the platform rows with room, `mkrt.py --target`), where an operand is one
+/// byte shorter than in BSS. The estimator knows only `rcN` as zero page, so
+/// the cells are priced as registers.
+const SCRATCH_CELLS: [(&str, &str); 5] =
+    [("__sa", "rc90"), ("__sr", "rc94"), ("__ra", "rc98"), ("__st", "rc100"), ("__sg", "rc104")];
+
+fn label_bytes_product(routine: &str) -> u32 {
+    static PRICED: std::sync::Mutex<std::collections::BTreeMap<String, u32>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
+    if let Some(&bytes) = PRICED.lock().unwrap().get(routine) {
+        return bytes;
+    }
+    let mut text = routine_code(routine).to_owned();
+    for (cell, register) in SCRATCH_CELLS {
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(cell) {
+            let after = rest[at + cell.len()..].chars().next();
+            let named = after.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'));
+            out.push_str(&rest[..at]);
+            out.push_str(if named { register } else { cell });
+            rest = &rest[at + cell.len()..];
+        }
+        out.push_str(rest);
+        text = out;
+    }
+    let mut macros = String::new();
+    let mut inside = false;
+    for line in crate::RUNTIME.lines() {
+        let word = line.trim_start();
+        inside |= word.starts_with(".macro");
+        if inside {
+            macros.push_str(line);
+            macros.push('\n');
+        }
+        inside &= !word.starts_with(".endmacro");
+    }
+    let bytes = estimate(Cpu::Mos6502, &format!("{macros}{text}")).unwrap_or_else(|e| panic!("{e}")).bytes;
+    PRICED.lock().unwrap().insert(routine.to_owned(), bytes);
+    bytes
+}
+
+/// The bytes the routines add to an image linked with the scratch in zero page
+/// (the product's): what a choice between two runtime forms is priced by.
+pub fn image_bytes_product(routines: &std::collections::BTreeSet<String>) -> i64 {
+    routines.iter().map(|one| i64::from(label_bytes_product(one))).sum()
+}
+
 /// The bytes the routines add to an image.
 pub fn image_bytes(routines: &std::collections::BTreeSet<String>) -> i64 {
     routines.iter().map(|one| i64::from(label_bytes(one))).sum()
