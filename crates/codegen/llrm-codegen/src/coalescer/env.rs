@@ -47,6 +47,8 @@ pub struct TargetEnv {
     /// caller whose pins are values of their own, not constraints on an
     /// instruction.
     pub keep_pinned: bool,
+    /// A pin is a physical register in the copy order ([`CoalescerEnv::is_physical`]).
+    pub pins_are_physical: bool,
     /// `JoinGlobalCopies` (`CoalescerEnv::joins_global_copies`).
     pub joins_global_copies: bool,
     /// `CoalescerEnv::joins_pinned_copies`.
@@ -351,6 +353,13 @@ impl CoalescerEnv for TargetEnv {
         self.keep_pinned && self.pins.contains_key(&value)
     }
 
+    fn is_physical(
+        &self,
+        value: u32,
+    ) -> bool {
+        self.pins_are_physical && self.pins.contains_key(&value)
+    }
+
     fn aliases(
         &self,
         value: u32,
@@ -631,6 +640,7 @@ pub fn coalesce(
         pins,
         size,
         keep_pinned: true,
+        pins_are_physical: false,
         joins_global_copies,
         joins_pinned_copies,
         keeps_split_params: false,

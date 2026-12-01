@@ -222,6 +222,7 @@ impl Coalescer {
                 pins,
                 size: self.size,
                 keep_pinned: true,
+                pins_are_physical: true,
                 joins_global_copies: true,
                 joins_pinned_copies: false,
                 keeps_split_params: self.keeps_split_params,
