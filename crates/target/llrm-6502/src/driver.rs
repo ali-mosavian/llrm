@@ -1468,8 +1468,20 @@ impl Keys {
         alternatives: &Alternatives<'_>,
         request: &Request,
     ) -> Self {
+        // The printed text renumbers the blocks; the labels of the code keep
+        // their ids (`main_b42`), so the ids are part of the key.
         let printed = |one: &llrm_mir::module::Module| {
-            llrm_mir::print::functions(one).into_iter().collect::<llrm_support::hash::HashMap<_, _>>()
+            llrm_mir::print::functions(one)
+                .into_iter()
+                .map(|(name, text)| {
+                    let ids: Vec<u32> = one
+                        .named(&name)
+                        .and_then(|id| one.global(id).function())
+                        .map(|function| function.layout().iter().map(|block| block.0).collect())
+                        .unwrap_or_default();
+                    (name, format!("{text}\n; blocks {ids:?}"))
+                })
+                .collect::<llrm_support::hash::HashMap<_, _>>()
         };
         let names: Vec<&str> = module.globals.iter().map(|global| global.name.as_deref().unwrap_or_default()).collect();
         Self {
