@@ -399,11 +399,15 @@ fn assembly_trials(
 ) -> Result<Assembled, String> {
     let at_speed = matches!(request.level, Level::O2 | Level::O3)
         && built.target.tti().is_some_and(|tti| tti.speed_inline_finished_trial());
-    if at_speed {
-        return judged_inlines(built, text, request);
-    }
-    let (built, inlined, assembled, joint) = trial_inlined(built, text, request)?;
-    llrm_transforms::trial::with_inlined(&inlined, || trial_unrolled(built, assembled, joint, false, text, request))
+    // Each trial's `tail` takes the functions it did not change from the
+    // builds before it.
+    memoized(|| {
+        if at_speed {
+            return judged_inlines(built, text, request);
+        }
+        let (built, inlined, assembled, joint) = trial_inlined(built, text, request)?;
+        llrm_transforms::trial::with_inlined(&inlined, || trial_unrolled(built, assembled, joint, false, text, request))
+    })
 }
 
 /// DEVIATE UNROLL-SPEED-TRIAL (owner 6502, exit 2026-11-24; the z80's
@@ -511,15 +515,12 @@ fn trial_inlined(
     }
     let kept_unroll = trial::take();
     let debug = llrm_support::env_set("LLRM_DEBUG_TRIAL");
-    // DEVIATE MEMO-MIGRATE arm64 2026-12-05 removed by PR 1b: the cut is
-    // priced in a module whose other functions are declarations;
-    // `llrm_codegen::backend::reuse` replaces it.
+    // The chain's functions priced in the whole program: `tail` takes the
+    // others from the kept side's build.
     let chain = |program: &Program,
                  cut: &std::collections::BTreeSet<String>|
      -> Option<std::collections::BTreeMap<String, i64>> {
-        let mut only = program.clone();
-        only.modules[0] = trial::only(&program.modules[0], cut);
-        let rows = tail(only, request, false, true).ok()?.functions;
+        let rows = tail(program.clone(), request, false, true).ok()?.functions;
         Some(rows.into_iter().filter(|(name, _)| cut.contains(name)).collect())
     };
     let Ok(other) = trial::with_inlined(&sites, || program(text, request)) else {
@@ -871,7 +872,8 @@ fn tail(
     let choose = |name: &String| -> Result<Chosen, String> {
         SELECTED.with(|count| count.set(count.get() + 1));
         let (made, step_sites) = crate::dagisel::function::take_step_sites_into(|| -> Result<_, String> {
-            let mut selection = select_function_with(module, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
+            let mut selection =
+                select_function_with(module, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
             let mut as_called = true;
             let mut paged_chosen = false;
             let mut counted_chosen = false;
@@ -879,7 +881,8 @@ fn tail(
             selection.zero_page = request.platform.zero_page;
             selection.tuning = request.level.tuning();
             if let Some(looped) = looped.as_ref().filter(|_| copies.contains(name)) {
-                let mut other = select_function_with(looped, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
+                let mut other =
+                    select_function_with(looped, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
                 other.zero_page = request.platform.zero_page;
                 other.tuning = request.level.tuning();
                 if cheaper(module, name, &other, looped, &selection, request, false)? {
@@ -889,7 +892,8 @@ fn tail(
                 }
             }
             if let Some((_, paged)) = paged.as_ref().filter(|(names, _)| as_called && names.contains(name)) {
-                let mut other = select_function_with(paged, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
+                let mut other =
+                    select_function_with(paged, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
                 other.zero_page = request.platform.zero_page;
                 other.tuning = request.level.tuning();
                 if cheaper(module, name, &other, paged, &selection, request, true)? {
@@ -899,7 +903,8 @@ fn tail(
                 }
             }
             if let Some((_, counted)) = counted.as_ref().filter(|(names, _)| names.contains(name)) {
-                let mut other = select_function_with(counted, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
+                let mut other =
+                    select_function_with(counted, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
                 other.zero_page = request.platform.zero_page;
                 other.tuning = request.level.tuning();
                 let kept = source.of(&alternatives).unwrap_or(module);
@@ -1337,8 +1342,7 @@ fn cheaper(
             .iter()
             .filter(|routine| crate::RUNTIME.contains(&format!("\n{routine}:")))
             .map(|routine| {
-                u64::from(crate::mulimage::library_bytes(routine))
-                    / callers(original, routine).max(1) as u64
+                u64::from(crate::mulimage::library_bytes(routine)) / callers(original, routine).max(1) as u64
             })
             .sum();
         Some((priced.cycles, u64::from(priced.bytes) + library))
@@ -1464,8 +1468,9 @@ impl Keys {
         alternatives: &Alternatives<'_>,
         request: &Request,
     ) -> Self {
-        let printed =
-            |one: &llrm_mir::module::Module| llrm_mir::print::functions(one).into_iter().collect::<llrm_support::hash::HashMap<_, _>>();
+        let printed = |one: &llrm_mir::module::Module| {
+            llrm_mir::print::functions(one).into_iter().collect::<llrm_support::hash::HashMap<_, _>>()
+        };
         let names: Vec<&str> = module.globals.iter().map(|global| global.name.as_deref().unwrap_or_default()).collect();
         Self {
             texts: std::iter::once(Some(module)).chain(alternatives.each()).map(|one| one.map(printed)).collect(),
@@ -1488,7 +1493,9 @@ impl Keys {
     ) -> Option<llrm_codegen::backend::reuse::Key> {
         let mut text = String::new();
         for texts in &self.texts {
-            text.push_str(&texts.as_ref().and_then(|texts| llrm_codegen::backend::reuse::text(name, texts)).unwrap_or_default());
+            text.push_str(
+                &texts.as_ref().and_then(|texts| llrm_codegen::backend::reuse::text(name, texts)).unwrap_or_default(),
+            );
             text.push('\u{0}');
         }
         Some(llrm_codegen::backend::reuse::Key {

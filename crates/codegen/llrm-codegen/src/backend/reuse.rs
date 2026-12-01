@@ -10,8 +10,8 @@
 //!   callee's signature, attributes and linkage;
 //! - the module around it (`llrm_mir::print::surroundings`): the data layout,
 //!   types, variables, declarations, metadata;
-//! - the target's settings for the build (`Key::settings`): the level and
-//!   each trial switch the backend reads;
+//! - the target's settings for the build (`Key::settings`): the level and each
+//!   trial switch the backend reads;
 //! - each fact of another function its lowering read (a callee's written
 //!   registers, a constant pool's state), checked again at the take.
 //!
