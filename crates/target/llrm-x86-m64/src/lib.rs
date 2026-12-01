@@ -490,6 +490,11 @@ impl llrm_target::Target for M64 {
                             // DEVIATE REP-MOVS-SPEED (owner x86-m64): see
                             // Tuning.
                             rep_movs_at_speed_max: 8192,
+                            // LLVM's order: `IVUsers` walks use lists.
+                            lsr_users_in_use_list_order: true,
+                            // DEVIATE IU1-PHI (owner x86-m64): see
+                            // `Tti::lsr_phi_users_first`.
+                            lsr_phi_users_first: true,
                             lsr_size_order: true,
                             // DEVIATE X86V3 (owner x86-m64): see Tuning.
                             vector_float_costs: true,

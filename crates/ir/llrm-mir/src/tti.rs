@@ -3833,6 +3833,18 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE IU1-PHI (owner x86-m64, exit 2026-12-31 or when the pin's
+    /// instructions:u on shellsort O2 and O3 are within 1%; measured
+    /// 2026-12-01 at 8839355d1e, the pin's over ours: shellsort O2 1.0190, O3
+    /// 1.0193, +22 B; QB m64 Os 0 B): with use-list order, whether `IVUsers`
+    /// meets a phi before the other users of a value. The pin keeps the one
+    /// operand of a phi it meets first (`Processed`, "do not recurse into a
+    /// phi twice"); use-list order is edit history, so which operand that is
+    /// changes with edits. A phi first is the order program order gives.
+    fn lsr_phi_users_first(&self) -> bool {
+        false
+    }
+
     /// DEVIATE FMULADD-SPLIT (owner x87-c, exit 2026-11-24): whether LICM
     /// splits an `llvm.fmuladd` of a loop whose factors the loop does not
     /// write into `fmul` and `fadd`, the product then leaving the loop;

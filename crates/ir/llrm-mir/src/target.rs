@@ -791,7 +791,7 @@ pub struct Tuning {
     pub pie_scaled_symbol: bool,
     /// DEVIATE X64-TRUTH-XOR: see `Tti::xors_truth_value_compare`.
     pub truth_compare_xor: bool,
-    /// `Tti::lsr_users_in_use_list_order` (IU1-M32 at m32).
+    /// `Tti::lsr_users_in_use_list_order`: LLVM's order (IU1-M32 at m32).
     pub lsr_users_in_use_list_order: bool,
     /// DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22, measured 2026-12-01 by
     /// ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
@@ -811,6 +811,8 @@ pub struct Tuning {
     /// and a counter, 3 instructions, where the count to zero over the
     /// other order is 2).
     pub lsr_both_use_orders: bool,
+    /// DEVIATE IU1-PHI (owner x86-m64): see `Tti::lsr_phi_users_first`.
+    pub lsr_phi_users_first: bool,
     /// `Tti::splits_invariant_fmuladd`.
     pub splits_invariant_fmuladd: bool,
     /// UP1 for the floats of an x87 target: the register file a promoted
@@ -1108,6 +1110,7 @@ impl Tuning {
         lsr_users_in_use_list_order: false,
         lsr_phi_operand_uses: false,
         lsr_both_use_orders: false,
+        lsr_phi_users_first: false,
         splits_invariant_fmuladd: false,
         unroll_promotion_fits_x87_stack: false,
         rotation_guard_must_fold_at_size: false,
