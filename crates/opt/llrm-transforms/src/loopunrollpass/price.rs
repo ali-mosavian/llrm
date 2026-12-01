@@ -168,7 +168,7 @@ pub(super) fn full_unroll_pays(
         why(run, lp, "unpriced unroll: inner loops of few trips");
         return true;
     }
-    let analysis = analyze_loop_unroll_cost(run, se, analyzed, lp, trips, eph, u32::MAX, trips, None, true);
+    let analysis = analyze_loop_unroll_cost(run, se, analyzed, lp, trips, eph, u32::MAX, trips, None, false);
     priced_verdict(&*run, se, analyzed, lp, up, trips, uce, analysis, None, prices_nest, prices_nest, rate)
 }
 
@@ -531,11 +531,13 @@ fn priced_verdict(
     let (mut promoted, mut promoted_runs, ints, floats, forwarded, tables) =
         promoted_accesses(run, se, analyzed, lp, &known, up, memory_aware, projection);
     let rmw = forwarded.len();
-    // DEVIATE UP1-X87 (owner x87, exit 2026-11-20): on an x87 target the floats
+    // DEVIATE UP1-X87 (owner x87, exit 2027-01-31, or when the pin's rule is
+    // within 0.2% instructions on nbody m32 -O2): on an x87 target the floats
     // fit the stack (`x87_stack_slots`), not the integer file. nbody -O2 m32:
     // four 4-element arrays are 16 values for 8 slots; the nest was unrolled,
-    // its values kept across the inner loops with 20 `fxch` and 11 `fst`
-    // (381,454 clk; rolled 362,987, gcc 363,879).
+    // its values kept across the inner loops with 20 `fxch` and 11 `fst`.
+    // Measured 2026-12-01, pin's rule vs this: nbody m32 -O1..-O3 +1.2..+1.55%
+    // instructions and +176..+192 B; fpbench +0.0% and +350 B; QB unchanged.
     let x87_room = run.tti.x87_stack_slots().filter(|_| run.tti.unroll_promotion_fits_x87_stack()).map(i64::from);
     // The elements the copies hold past the stack's slots are stored and
     // loaded again every run of the loop (priced below).
