@@ -61,8 +61,30 @@ def retired(stderr: str) -> int | None:
     return None
 
 
+class Counter:
+    """Occurrences of `mark` in a stream read in chunks: a mark split across two chunks is counted once."""
+
+    def __init__(self, mark: bytes):
+        self.mark, self.total, self.tail = mark, 0, b""
+
+    def feed(self, chunk: bytes) -> None:
+        data = self.tail + chunk
+        self.total += data.count(self.mark)
+        self.tail = data[-(len(self.mark) - 1) :]
+
+
+def threaded_natively(run: Run, timeout: int) -> bool:
+    """Whether `run` starts a thread: a second run under strace, for its clone calls only."""
+    done = subprocess.run(
+        ["strace", "-f", "-qq", "-e", "trace=clone,clone3", "-o", "/dev/stderr", str(run.exe), *run.argv],
+        cwd=run.cwd, input=run.stdin, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=timeout, env=GUEST_ENV,
+    )
+    return b"CLONE_THREAD" in done.stderr
+
+
 def count(launcher: tuple[str, ...], run: Run, timeout: int = 3600) -> int | None:
-    """Instructions `run` retires: the guest's own under an emulator (`launcher`), `perf stat` natively."""
+    """Instructions `run` retires: the guest's own under an emulator (`launcher`), `perf stat` natively. A run that
+    starts a thread is refused: its count moves with the scheduler (QB's music tick thread spread song.bas 0.5%)."""
     if launcher:
         # GUEST_ENV's PATH may not hold the emulator: find it in the caller's.
         launcher = (shutil.which(launcher[0]) or launcher[0], *launcher[1:])
@@ -72,13 +94,17 @@ def count(launcher: tuple[str, ...], run: Run, timeout: int = 3600) -> int | Non
         )
         proc.stdin.write(run.stdin)
         proc.stdin.close()
-        mark, total, tail = b"Trace ", 0, b""
+        # qemu-user gives each guest thread its own CPU in the log; the main thread's is 0.
+        every, main = Counter(b"Trace "), Counter(b"Trace 0: ")
         while chunk := proc.stderr.read(1 << 22):
-            data = tail + chunk
-            total += data.count(mark)
-            tail = data[-(len(mark) - 1) :]
+            every.feed(chunk)
+            main.feed(chunk)
         proc.wait(timeout=timeout)
-        return total or None
+        if every.total != main.total:
+            raise Refused(f"threaded: not a judge ({run.exe} {' '.join(run.argv)} ran a second thread)")
+        return every.total or None
+    if threaded_natively(run, timeout):
+        raise Refused(f"threaded: not a judge ({run.exe} {' '.join(run.argv)} started a thread)")
     done = subprocess.run(
         [*NO_ASLR, "perf", "stat", "-x,", "-e", "instructions:u", "--", str(run.exe), *run.argv],
         cwd=run.cwd, input=run.stdin, capture_output=True, timeout=timeout, env=GUEST_ENV,
@@ -98,13 +124,17 @@ def same_setup(a: Run, b: Run) -> None:
         raise Refused(f"one side runs on the fixed clock and the other on the real one: {a.exe} and {b.exe}")
 
 
-def detclock_object(cc: list[str], out: Path) -> Path:
-    """`detclock.c` compiled once by `cc` into `out`; both sides of a pair link this one object."""
+def object_once(cc: list[str], src: Path, out: Path) -> Path:
+    """`src` compiled once by `cc` into `out`; both sides of a pair link this one object."""
     if not out.exists():
         tmp = out.with_suffix(f".{os.getpid()}.o")
-        subprocess.run([*cc, "-O2", "-c", str(DETCLOCK_SRC), "-o", str(tmp)], check=True)
+        subprocess.run([*cc, "-O2", "-c", str(src), "-o", str(tmp)], check=True)
         tmp.replace(out)
     return out
+
+
+def detclock_object(cc: list[str], out: Path) -> Path:
+    return object_once(cc, DETCLOCK_SRC, out)
 
 
 def detclock_link_args(obj: Path) -> list[str]:

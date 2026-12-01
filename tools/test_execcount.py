@@ -109,3 +109,28 @@ def test_a_time_source_the_fixed_clock_does_not_cover_is_named(tmp_path):
         subprocess.run(["cc", "-c", f"{name}.c"], cwd=tmp_path, check=True)
     assert execcount.unwrapped_time_sources([tmp_path / "a.o"]) == set()
     assert execcount.unwrapped_time_sources([tmp_path / "a.o", tmp_path / "b.o"]) == {"gettimeofday"}
+
+
+# The main thread does fixed work and exits; a second thread spins for as long as the scheduler lets it.
+BUSY_SECOND_THREAD = """
+#include <pthread.h>
+static volatile long sink;
+static void *spin(void *a) { for (;;) sink++; return a; }
+int main(void) { pthread_t t; pthread_create(&t, 0, spin, 0); for (long i = 0; i < 100000; i++) sink += i; return 0; }
+"""
+
+
+@pytest.mark.parametrize(
+    "launcher, cc",
+    [((), ["cc"]), (("qemu-aarch64",), ["aarch64-linux-gnu-gcc", "-static"])],
+    ids=["perf", "qemu"],
+)
+def test_a_run_that_starts_a_thread_is_refused(tmp_path, launcher, cc):
+    """QB's music tick thread races the main thread: song.bas spread 0.5% run to run, and one lucky pair read 0."""
+    tool = launcher[0] if launcher else "strace"
+    if not shutil.which(tool) or not shutil.which(cc[0]):
+        pytest.skip(f"no {tool} or {cc[0]}")
+    (tmp_path / "busy.c").write_text(BUSY_SECOND_THREAD)
+    subprocess.run([*cc, "-O1", "-pthread", "busy.c", "-o", "busy"], cwd=tmp_path, check=True)
+    with pytest.raises(Refused, match="threaded"):
+        execcount.count(launcher, Run(tmp_path / "busy", (), tmp_path))
