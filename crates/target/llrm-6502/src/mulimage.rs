@@ -402,6 +402,11 @@ fn label_bytes_product(routine: &str) -> u32 {
 
 /// The bytes the routines add to an image linked with the scratch in zero page
 /// (the product's): what a choice between two runtime forms is priced by.
+///
+/// DEVIATE 6502-SCRATCH-PRICE 6502 2026-12-08 the other users of `image_bytes`
+/// (save-drop, inline and multiply trials) still price the scratch as BSS, a
+/// byte a reference over the product link. Exit: `image_bytes` reads the
+/// placement from `routines.toml` and this function is deleted.
 pub fn image_bytes_product(routines: &std::collections::BTreeSet<String>) -> i64 {
     routines.iter().map(|one| i64::from(label_bytes_product(one))).sum()
 }
