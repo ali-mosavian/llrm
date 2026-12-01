@@ -705,7 +705,7 @@ pub struct Tuning {
     /// (QuickrBasic `pixmem.c` `blend` in `pm_box`'s pixel loop: `q45d25` +62%
     /// clocks). None: the bound holds there too.
     pub inline_size_hot_growth_percent: Option<i64>,
-    /// DEVIATE MEMSET-GAP (owner llrm-target-x86-m64-b, exit 2026-12-31): at
+    /// DEVIATE MEMSET-GAP (owner x86-m64, exit 2026-12-31): at
     /// size, `MemCpyOpt` joins two memsets of one byte whose gap later stores
     /// of another value overwrite whole, into one memset placed before the
     /// first of them. SROA splits a zeroed aggregate's memset where a field is
