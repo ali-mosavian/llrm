@@ -34,7 +34,7 @@ Three things happen first so the copy is less often needed.
 A source that is not a value (an immediate) is copied the same way. The
 inserted copies own no bytes of the input.
 
-DEVIATE TA-9 (owner x87, exit 2026-11-20): an x87 load that kills the source
+DEVIATE TA-9 (owner x87, exit 2026-11-30: expired, refused from 12-08 unless renewed): an x87 load that kills the source
 of a tied add goes above it before the `lea` is made
 (`rescheduleKillAboveMI` tried first for that kill only). The pin makes the
 `lea` and its pre-RA scheduler puts the load above it; the loads are in
