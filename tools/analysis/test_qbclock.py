@@ -167,7 +167,7 @@ def test_two_modes_of_one_program_print_bimodal_not_a_ratio_of_the_mean():
 
     modes = [86e6] * 10 + [122e6] * 10
     cell = qbclock.cycle_cell(modes)
-    assert cell["bimodal"] and cell["median"] == 104e6 and "bimodal" in qbclock.cell_text(cell)
+    assert cell["bimodal"] and cell["min"] == 86e6 and cell["median"] == 104e6 and "bimodal" in qbclock.cell_text(cell)
     assert not qbclock.cycle_cell([100e6 + n * 1e5 for n in range(20)])["bimodal"]
 
 
@@ -179,9 +179,88 @@ def test_a_program_with_fewer_than_twenty_runs_prints_no_per_program_ratio():
     assert "1.125" in qbclock.ratio_text("strings.bas", [90e6] * 20, [80e6] * 20)
 
 
-def test_the_geomean_uses_the_medians_and_skips_programs_with_too_few_runs():
+def test_the_geomean_uses_the_mins_and_skips_programs_with_too_few_runs():
     import qbclock
 
-    rows = {"a.bas": ([100.0] * 10 + [300.0] * 10, [100.0] * 20), "b.bas": ([400.0] * 3, [100.0] * 3), "c.bas": ([100.0] * 20, [100.0] * 20)}
-    value, used = qbclock.geomean_of_medians(rows)
-    assert used == 2 and abs(value - (2.0 * 1.0) ** 0.5) < 1e-9
+    rows = {"a.bas": ([100.0] * 10 + [300.0] * 10, [200.0] * 20), "b.bas": ([400.0] * 3, [100.0] * 3), "c.bas": ([100.0] * 20, [100.0] * 20)}
+    value, used = qbclock.geomean_of_mins(rows)
+    assert used == 2 and abs(value - 0.5**0.5) < 1e-9
+
+
+def test_two_modes_from_a_busy_smt_sibling_report_the_quiet_mode_for_both_sides():
+    """m64 O3 dbl_fn.bas ran 121M cycles with the sibling idle and 290M with a job on it, at the same 143M instructions: the median ratio of equal code read 2.4."""
+    import qbclock
+
+    ours, other = [121e6] * 8 + [290e6] * 12, [121e6] * 12 + [290e6] * 8
+    assert "cycles ours/other 1.000" in qbclock.ratio_text("dbl_fn.bas", ours, other)
+    assert "instructions 1.000" in qbclock.ratio_text("dbl_fn.bas", ours, other, ([143e6] * 20, [143e6] * 20))
+    assert qbclock.geomean_of_mins({"dbl_fn.bas": (ours, other)}) == (1.0, 1)
+
+
+def stat(busy, window=100):
+    """A /proc/stat whose cpus ran `busy[cpu]` of `window` jiffies (user); window 0 is the snapshot before."""
+    return "cpu  0 0 0 0 0 0 0 0\n" + "".join(f"cpu{cpu} {busy.get(cpu, 0)} 0 0 {window - busy.get(cpu, 0)} 0 0 0 0\n" for cpu in range(32))
+
+
+def test_a_core_whose_smt_sibling_is_busy_is_never_timed_on():
+    """m64 O3 dbl_fn.bas went from 121M to 383M on every run with a spin loop on the sibling: the sibling must be quiet before each round."""
+    import qbclock
+
+    siblings = {cpu: [cpu ^ 16] for cpu in range(32)}
+    snapshots = iter([stat({}, 0), stat({16: 100})])
+    assert qbclock.quiet_core([0, 1], siblings, lambda: next(snapshots), lambda _: None) == 1
+    snapshots = iter([stat({}, 0), stat({16: 100, 17: 100})])
+    assert qbclock.quiet_core([0, 1], siblings, lambda: next(snapshots), lambda _: None) is None
+
+
+def test_the_sides_alternate_on_one_quiet_core_and_no_quiet_core_refuses(tmp_path):
+    """A side timed in its own block of runs can own every noisy round; each round runs every side once on the core just checked."""
+    import pytest
+    import qbclock
+
+    topo = ([0, 1], {cpu: [cpu ^ 16] for cpu in range(32)})
+    calls = []
+    got = qbclock.measure({"ours": "a", "gcc": "b"}, "p.bas", tmp_path, runs=2, topo=topo, stat=iter([stat({}, 0), stat({16: 100})] + [stat({}, 0), stat({})] * 3).__next__, wait=lambda _: None, once=lambda exe, prog, cwd, cpu: calls.append((exe, cpu)) or (1.0, 2.0))
+    assert calls == [("a", 1), ("b", 1), ("a", 0), ("b", 0)] and got == {"ours": ([1.0, 1.0], [2.0, 2.0]), "gcc": ([1.0, 1.0], [2.0, 2.0])}
+    snapshots = iter([stat({}, 0), stat({16: 100, 17: 100})] * qbclock.PATIENCE)
+    with pytest.raises(SystemExit, match="quiet SMT sibling"):
+        qbclock.measure({"ours": "a"}, "p.bas", tmp_path, runs=1, topo=topo, stat=snapshots.__next__, wait=lambda _: None, once=lambda *_: calls.append("ran"))
+    assert "ran" not in calls
+
+
+def test_a_round_whose_sibling_turned_busy_while_it_ran_is_run_again(tmp_path):
+    """The check before a round cannot see a job that starts during it: a round whose sibling turned busy is dropped and run again."""
+    import qbclock
+
+    topo = ([0], {0: [16]})
+    windows = [stat({}, 0), stat({}), stat({}, 0), stat({16: 100}), stat({}, 0), stat({}), stat({}, 0), stat({})]
+    cycles = iter([116e6, 82e6])
+    got = qbclock.measure({"clang": "c"}, "strings.bas", tmp_path, runs=1, topo=topo, stat=iter(windows).__next__, wait=lambda _: None, once=lambda *_: (next(cycles), 284e6))
+    assert got == {"clang": ([82e6], [284e6])}
+
+
+def test_a_run_perf_read_nothing_from_refuses_instead_of_printing_zero_runs(tmp_path):
+    """A relative OUT_PREFIX ran every binary from the scratch directory: perf read nothing and each program printed `0 runs`."""
+    import pytest
+    import qbclock
+
+    topo = ([0], {0: [16]})
+    with pytest.raises(SystemExit, match="perf read no cycles from m64-Os-ours/basic"):
+        qbclock.measure({"ours": "m64-Os-ours/basic"}, "p.bas", tmp_path, runs=1, topo=topo, stat=iter([stat({}, 0), stat({})] * 2).__next__, wait=lambda _: None, once=lambda *_: None)
+
+
+def test_a_relative_prefix_is_timed_by_its_absolute_paths(tmp_path, monkeypatch):
+    import qbclock
+
+    bench = tmp_path / "m64-Os-gcc" / "tools" / "bench"
+    bench.mkdir(parents=True)
+    (bench / "a.bas").write_text("")
+    for variant in ("ours", "clang"):
+        (tmp_path / f"m64-Os-{variant}").mkdir()
+    seen = []
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(qbclock, "measure", lambda exes, prog, cwd: seen.append((exes, prog)) or {v: ([1.0] * 20, [1.0] * 20) for v in exes})
+    monkeypatch.setattr(qbclock.qbdrivers, "lines", lambda *a: [])
+    qbclock.bench(["m64-Os"])
+    exes, prog = seen[0]
+    assert all(os.path.isabs(one) for one in [*exes.values(), prog]) and prog == str(bench / "a.bas")

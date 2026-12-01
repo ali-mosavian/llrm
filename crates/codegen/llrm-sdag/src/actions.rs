@@ -191,7 +191,10 @@ pub struct TargetLowering {
     /// A float constant is canonically positive (gcc's `negate_expr_p`): only a
     /// negative one is cheap to negate.
     positive_fp_constants: bool,
-    /// DEVIATE SOFT-UITOFP-NONNEG (owner m68k, exit 2026-11-24): a soft-float
+    /// DEVIATE SOFT-UITOFP-NONNEG (owner m68k, exit 2027-01-31, measured
+    /// 2026-12-01 at 522b912cf1, QB 126 modules, off minus on: 68000 +42..+52
+    /// B, 68020 +22..+30 B at every level; 68020 -O1 modeled clocks off/on
+    /// geomean 0.99905 over 84 programs, inside the noise): a soft-float
     /// `uitofp` of a value known to be non-negative calls the signed
     /// routine (gcc's `floatunsisf` is a different, larger one), so a program
     /// that converts with both links one.
@@ -332,14 +335,13 @@ impl TargetLowering {
         }
         // `RTLIB::CTLZ_I32` and the rest (RuntimeLibcalls.td): the pin names
         // clz and popcount at i32, i64 and i128, no cttz and no i16.
-        // DEVIATE BC1 (owner softfloat, exit 2026-11-30): `__ctz*2` for a
+        // DEVIATE BC1 (owner m68k; see `legalize_types`): `__ctz*2` for a
         // zero-poison cttz, and libgcc's `__clzhi2`, `__ctzhi2`,
         // `__popcounthi2` for the 8-bit targets' i16. A name is
         // only called where the target's action for the op and type is
         // `LibCall`. Upstream check: at each pin bump, grep
         // RuntimeLibcalls.td for CTTZ and an i16 count; where the pin names
-        // one, take its name and drop the row. Exit: 2026-11-30 (decide: keep
-        // as a recorded deviation or drop).
+        // one, take its name and drop the row.
         let counts: [(MVT, [&'static str; 3]); 4] = [
             (MVT::I16, ["__clzhi2", "__popcounthi2", "__ctzhi2"]),
             (MVT::I32, ["__clzsi2", "__popcountsi2", "__ctzsi2"]),

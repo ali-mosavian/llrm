@@ -64,7 +64,7 @@ def test_a_checked_driver_prints_one_ratio_per_bar(monkeypatch):
     import qbclock
 
     runs = {"o": [110.0] * 20, "g": [100.0] * 20, "c": [100.0] * 20}
-    lines = qbdrivers.lines("/o/m64-O2", ["ours", "gcc", "clang"], lambda exe, arg, work: (runs[exe], runs[exe]), qbclock.ratio_text)
+    lines = qbdrivers.lines("/o/m64-O2", ["ours", "gcc", "clang"], lambda exes, arg, work: {v: (runs[exe], runs[exe]) for v, exe in exes.items()}, qbclock.ratio_text)
     assert len(lines) == 2 and "synth.c: cycles ours/gcc 1.100" in lines[0] and "ours/clang 1.100" in lines[1], lines
 
 

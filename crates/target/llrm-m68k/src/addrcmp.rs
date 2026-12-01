@@ -18,7 +18,7 @@
 //!
 //! DEVIATE C-CMPA: the pin's M68k has no `CMPA` row (see
 //! [`crate::dagisel::cmpa`]) and gives a compare's destination `DR32`. Owner
-//! m68k; exit 2026-11-28, with the rows.
+//! m68k; exit 2027-01-31, with the rows.
 
 use llrm_spike_mf::livephys::PhysLiveness;
 use llrm_spike_mf::{Kind, Operand, Reg};
