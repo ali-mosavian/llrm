@@ -191,7 +191,10 @@ pub struct TargetLowering {
     /// A float constant is canonically positive (gcc's `negate_expr_p`): only a
     /// negative one is cheap to negate.
     positive_fp_constants: bool,
-    /// DEVIATE SOFT-UITOFP-NONNEG (owner m68k, exit 2026-11-24): a soft-float
+    /// DEVIATE SOFT-UITOFP-NONNEG (owner m68k, exit 2027-01-31, measured
+    /// 2026-12-01 at 522b912cf1, QB 126 modules, off minus on: 68000 +42..+52 B,
+    /// 68020 +22..+30 B at every level; 68020 -O1 modeled clocks off/on geomean
+    /// 0.99905 over 84 programs, inside the noise): a soft-float
     /// `uitofp` of a value known to be non-negative calls the signed
     /// routine (gcc's `floatunsisf` is a different, larger one), so a program
     /// that converts with both links one.

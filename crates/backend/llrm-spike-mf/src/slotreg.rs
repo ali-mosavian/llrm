@@ -7,7 +7,10 @@
 //! writes it or clobbers it in a call, and none has it live. The stores become
 //! `COPY host <- value` and the reloads `COPY value <- host`.
 //!
-//! DEVIATE SLOT-REG (owner m68k, exit 2026-11-24): the pin's greedy has no
+//! DEVIATE SLOT-REG (owner m68k, exit 2027-01-31, measured 2026-12-01 at
+//! 522b912cf1, QB 126 modules, `LLRM_NO_SLOT_REG=1` off minus on: 68000 -O1
+//! +258 B, -Os +134 B; 68020 -O1 +204 B, -Os +164 B; -O2/-O3 0; 68020 -O1
+//! modeled clocks off/on geomean 0.99998 over 84 programs, a tie): the pin's greedy has no
 //! spill to a register of another class: `RAGreedy::tryInstructionSplit`
 //! ([RegAllocGreedy.cpp#L1560]) relaxes a split interval to the largest legal
 //! superclass of its uses (`getLargestLegalSuperClass`), and a byte value has
@@ -15,7 +18,7 @@
 //! memory against a register of any class (`ira-costs.cc` `memory_move_cost`)
 //! and parks it in `a0`/`a1`: known_loads_walks -Os, full `f`: 25 frame
 //! references to the pin's 92, 52 register moves to the pin's 0. Reason: best
-//! of gcc and clang is the goal. Exit: 2026-11-24, or the greedy's
+//! of gcc and clang is the goal. Exit: 2027-01-31, or the greedy's
 //! class-relaxing split covers it.
 //!
 //! The host is a register the function never touches over the slot's range, so
