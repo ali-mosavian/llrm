@@ -459,10 +459,7 @@ impl llrm_target::Target for M64 {
                             // DEVIATE MEMSET-GAP (owner x86-m64,
                             // exit 2026-12-31): see Tuning.
                             memset_gap_merge_at_size: true,
-                            // DEVIATE LFTR-SIZE (owner llrm-target-x86-m64,
-                            // exit 2026-11-24; gcc-bar only): see Tuning.
-                            // m64 -Os 22 files smaller (-189 B), sieve +1 cell,
-                            // spill_store_order +16 B.
+                            // DEVIATE LFTR-SIZE (owner x86-m64): see Tuning.
                             lftr_size_budget: 1,
                             // DEVIATE OS-INLINE-GROWTH (owner
                             // llrm-target-x86-m64, exit 2026-11-24; gcc-bar
@@ -499,20 +496,11 @@ impl llrm_target::Target for M64 {
                             // llrm-target-x86-m64-b, exit 2026-11-30): see
                             // Tuning.
                             rep_movs_at_speed_max: 8192,
-                            // DEVIATE IU1 (owner llrm-target-x86-m64, exit
-                            // 2026-11-24): see
-                            // `Tti::lsr_users_in_use_list_order`.
-                            lsr_users_in_use_list_order: true,
-                            // DEVIATE IU1 (owner llrm-target-x86-m64, exit
-                            // 2026-11-24): see
-                            // `Tti::lsr_phi_users_first`.
-                            lsr_phi_users_first: true,
                             lsr_size_order: true,
                             // DEVIATE X86V3 (owner llrm-target-x86-m64-b, exit
                             // 2026-11-30): see Tuning.
                             vector_float_costs: true,
-                            // DEVIATE LSR-DROP-AT-SIZE (owner
-                            // llrm-target-x86-m64-b, exit 2026-11-30): see
+                            // DEVIATE LSR-DROP-AT-SIZE (owner x86-m64): see
                             // Tuning.
                             lsr_drop_worse_at_size: true,
                             // Pin order: visitADD's or-disjoint, then
@@ -593,9 +581,6 @@ impl llrm_target::Target for M64 {
                             // DEVIATE CARRY-SI (owner x86-m64, exit
                             // 2026-11-21): see Tuning.
                             carry_slot_indexes: false,
-                            // DEVIATE LSR-CONST (owner llrm-target-x86-m64-b,
-                            // exit 2026-11-30): see Tuning.
-                            lsr_constant_setup_is_one: true,
                             // DEVIATE RU-REC (owner x86-m64, exit 2026-12-31):
                             // see Tuning.
                             unroll_recurrence_veto: true,

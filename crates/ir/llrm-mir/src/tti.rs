@@ -1940,13 +1940,6 @@ pub trait Tti {
         false
     }
 
-    /// `Tuning::lsr_constant_setup_is_one`: a constant in a formula's setup
-    /// costs one, whatever `int_imm_cost` says (LLVM 20.1.8's
-    /// `getSetupCost`; the pin's is free for a free constant).
-    fn lsr_constant_setup_is_one(&self) -> bool {
-        false
-    }
-
     /// Whether a constant operand of an arithmetic instruction may become a phi
     /// in `sinkLastInstruction`: false where the join then costs a `mov` and a
     /// taken jump per use (DEVIATE SINK-CONST-PHI). Never at size.
@@ -3650,9 +3643,12 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-DROP-AT-SIZE (owner llrm-target-x86-m64-b, exit 2026-11-30;
-    /// gcc's ivopts keeps the original candidates when its set costs more,
-    /// `find_optimal_iv_set` against `origset`, tree-ssa-loop-ivopts.cc): in a
+    /// DEVIATE LSR-DROP-AT-SIZE (owner x86-m64, exit 2026-12-31 or when the
+    /// pin's is no larger on QB m64 Os whole bytes; measured 2026-12-01 at
+    /// 8839355d1e, the pin's minus ours: QB m64 Os whole +259 B; native Os
+    /// queens instructions:u pin/ours 0.903, for the pin): as gcc's ivopts
+    /// keeps the original candidates when its set costs more
+    /// (`find_optimal_iv_set` against `origset`, tree-ssa-loop-ivopts.cc), in a
     /// function built for size, a solution that needs more registers or more
     /// instructions than the loop as written is dropped. queens -Os: three
     /// counters for 24 B more than the one the loop had.
@@ -3868,17 +3864,6 @@ pub trait Tti {
     /// two a multiply chain. x_cordic m32 -O3: 100 trips of a 5-instruction
     /// chain gcc does not pay.
     fn lsr_phi_operand_uses(&self) -> bool {
-        false
-    }
-
-    /// DEVIATE IU1 (owner llrm-target-x86-m64, exit 2026-11-24): with use-list
-    /// order, whether `IVUsers` meets a phi before the other users of a value.
-    /// The pin keeps the one operand of a phi it meets first (`Processed`, "do
-    /// not recurse into a phi twice"); use-list order is edit history, so
-    /// which operand that is changes with edits. A phi first is the order
-    /// program order gives. div_constants m64 -O1: 4334 B -> 4173 B and
-    /// 6960 B -> 6854 B, no cell larger by more than 3 B.
-    fn lsr_phi_users_first(&self) -> bool {
         false
     }
 

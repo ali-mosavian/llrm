@@ -729,12 +729,14 @@ pub struct Tuning {
     /// and then `bar` into that copy meet the constants together, as the
     /// pin's callee-first order gives. One round.
     pub inline_chain_trial: bool,
-    /// DEVIATE LFTR-SIZE (owner llrm-target-x86-m64, exit 2026-11-24; gcc-bar
-    /// only): the operations `IndVarSimplify`'s test replacement may spend
-    /// on a loop's exit limit in a function built for size
-    /// (`Tti::lftr_expansion_budget`; the pin's `SCEVCheapExpansionBudget` is
-    /// 4). gcc keeps `i < n` where the zero-test form needs `smax(n, 1)`
-    /// (fib `k`: cmp, mov, cmovl = 8 B before the loop).
+    /// DEVIATE LFTR-SIZE (owner x86-m64, exit 2026-12-31 or when the pin's is
+    /// no larger on QB m64 Os whole bytes; measured 2026-12-01 at 8839355d1e,
+    /// the pin's minus ours: QB m64 Os whole +142 B): the operations
+    /// `IndVarSimplify`'s test replacement may spend on a loop's exit limit
+    /// in a function built for size (`Tti::lftr_expansion_budget`; the
+    /// pin's `SCEVCheapExpansionBudget` is 4). gcc keeps `i < n` where the
+    /// zero-test form needs `smax(n, 1)` (fib `k`: cmp, mov, cmovl = 8 B
+    /// before the loop).
     pub lftr_size_budget: u32,
     /// DEVIATE OS-INLINE-GROWTH: an -Os caller's SZ2 trial does not re-decide a
     /// site the by-size guard refused where the callee stays and has two or
@@ -764,8 +766,8 @@ pub struct Tuning {
     /// integer lanes) with the pin's x86-64 rows (`tti_vector_oracle.txt`),
     /// so the loop vectorizer forms them. Off: such a loop stays scalar.
     pub vector_float_costs: bool,
-    /// DEVIATE LSR-DROP-AT-SIZE (owner llrm-target-x86-m64-b, exit 2026-11-30):
-    /// see `Tti::lsr_drops_worse_solution_at_size`.
+    /// DEVIATE LSR-DROP-AT-SIZE (owner x86-m64): see
+    /// `Tti::lsr_drops_worse_solution_at_size`.
     pub lsr_drop_worse_at_size: bool,
     /// `visitADD`'s `(add a, b)` -> `(or disjoint a, b)` for operands that
     /// share no bits, which runs before the target's `combineAdd` (so
@@ -811,8 +813,7 @@ pub struct Tuning {
     pub pie_scaled_symbol: bool,
     /// DEVIATE X64-TRUTH-XOR: see `Tti::xors_truth_value_compare`.
     pub truth_compare_xor: bool,
-    /// DEVIATE IU1 (owner llrm-target-x86-m64, exit 2026-11-24): see
-    /// `Tti::lsr_users_in_use_list_order`.
+    /// `Tti::lsr_users_in_use_list_order` (IU1-M32 at m32).
     pub lsr_users_in_use_list_order: bool,
     /// DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22, measured 2026-12-01 by
     /// ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
@@ -832,9 +833,6 @@ pub struct Tuning {
     /// and a counter, 3 instructions, where the count to zero over the
     /// other order is 2).
     pub lsr_both_use_orders: bool,
-    /// DEVIATE IU1 (owner llrm-target-x86-m64, exit 2026-11-24): see
-    /// `Tti::lsr_phi_users_first`.
-    pub lsr_phi_users_first: bool,
     /// `Tti::splits_invariant_fmuladd`.
     pub splits_invariant_fmuladd: bool,
     /// UP1 for the floats of an x87 target: the register file a promoted
@@ -873,14 +871,6 @@ pub struct Tuning {
     pub frame_slot_is_free_base: bool,
     /// DEVIATE LU31, see `Tti::lsr_address_fewest_registers`.
     pub lsr_address_fewest_registers: bool,
-    /// DEVIATE LSR-CONST (owner llrm-target-x86-m64-b, exit 2026-11-30): a
-    /// constant in a formula's setup costs one, as in LLVM 20.1.8
-    /// (`getSetupCost`); the pin charges it by `getIntImmCost` (a free 0 costs
-    /// nothing), which makes `{0,+,1}` beat `{-1,+,1}` where clang 20 keeps the
-    /// post-incremented index (strlen: `mov eax, -1; inc eax; cmp
-    /// [rdi+rax]` against `xor eax, eax; mov ecx, eax; inc eax; cmp
-    /// [rdi+rcx]`). false: the pin's.
-    pub lsr_constant_setup_is_one: bool,
     /// DEVIATE SINK-CONST-PHI: a constant operand of an arithmetic instruction
     /// is not made a phi by sinking (the pin: cheap), except at size.
     pub keep_constant_arith_operands: bool,
@@ -1146,7 +1136,6 @@ impl Tuning {
         lsr_users_in_use_list_order: false,
         lsr_phi_operand_uses: false,
         lsr_both_use_orders: false,
-        lsr_phi_users_first: false,
         splits_invariant_fmuladd: false,
         unroll_promotion_fits_x87_stack: false,
         rotation_guard_must_fold_at_size: false,
@@ -1158,7 +1147,6 @@ impl Tuning {
         keep_constant_displacements: false,
         frame_slot_is_free_base: false,
         lsr_address_fewest_registers: false,
-        lsr_constant_setup_is_one: false,
         keep_constant_arith_operands: false,
         recursive_inlining: None,
         recursive_edge_growth: None,

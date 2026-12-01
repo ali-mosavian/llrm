@@ -59,7 +59,6 @@ fn collected(
         native_widths: &[],
         use_list_order: false,
         phi_operand_uses: false,
-        phi_users_first: false,
     };
     let users = IvUsers::of(&mut se, &cx, header, &env);
     let latch_terminator = {
