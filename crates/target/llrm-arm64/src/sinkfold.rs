@@ -95,6 +95,9 @@ fn candidate(op: &Op) -> Option<(Reg, bool)> {
             Inst::MoveWide { op: Wide::Not | Wide::Zero, .. }
             | Inst::LogicImm { op: Logic::And | Logic::Orr | Logic::Eor, .. },
         ) => true,
+        // `ADDXrr`/`SUBXrr` (no shift) are `isAsCheapAsAMove`; a shifted one
+        // only with `ALULSLFast`, which the generic CPU lacks.
+        Op::I(Inst::AddSubShifted { op: AddSub { set_flags: false, .. }, amount: 0, .. }) => true,
         Op::I(
             Inst::AddSubShifted { op: AddSub { set_flags: false, .. }, .. }
             | Inst::AddSubExtended { op: AddSub { set_flags: false, .. }, .. }
