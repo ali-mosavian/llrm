@@ -2,7 +2,11 @@
 """The one reader of `DEVIATE` comments: a deviation from the pin is recorded in the comment, and the comment names who removes it and when.
 
     DEVIATE <id> <owner> <exit>                 e.g. `// DEVIATE DIV-HOT m68k 2026-12-15`
-    DEVIATE <id> (owner <name>, exit <date>)    the older spelling, read the same
+    DEVIATE <id> (owner <name>, exit <date>)    the older spelling, read the same (other fields may stand in the parenthesis, or `, owner ...` after the id)
+
+`DEVIATE <id>:` and `DEVIATE <id> (...)` without both fields are declarations the scan cannot read: --list prints them `unparsed` with their text. Any other
+`DEVIATE <id>` (followed by a word, `,`, `.` or `)`) only mentions a deviation declared elsewhere. An owner is one word; `owners the three x86 sessions` names none.
+A session name maps to its role through the `session = role` lines of tools/deviate_owners.txt.
 
 `exit` is a date, `YYYY-MM-DD`, optionally followed by the condition that ends it. A deviation that costs a judged cell also says `cost +12 B Os m32` (or `clk`,
 `Ir`); one with a cost and no row in docs/working/*rows*.md (first column) is a refusal. Neutral or structural deviations carry no cost and stay comments.
@@ -28,11 +32,15 @@ BASELINE = ROOT / "tools/deviate_baseline.txt"
 OWNERS = ROOT / "tools/deviate_owners.txt"  # targets and roles, not sessions
 SCAN = ("crates", "tools", "docs/working")
 SKIP_TEXT = ("_tests.rs", "/tests/", "/test_", "deviate.py", "deviate_baseline.txt", "-rows.md", "_rows.md", "rows.md")
-ID = r"(?=[A-Za-z0-9-]*[0-9-])[A-Z][A-Z0-9]*(?:-[A-Za-z0-9]+)*[a-z]?|[0-9]+"  # an id has a digit or a hyphen: `DEVIATE FROM` is prose
+ID = r"(?=[A-Za-z0-9-]*[0-9-])[A-Z][A-Z0-9]*(?:-[A-Za-z0-9]+)*[a-z]?|[0-9]+(?:-[A-Za-z0-9]+)*"  # an id has a digit or a hyphen: `DEVIATE FROM` is prose; `6502-COMMUTE` is one id
 HEAD = re.compile(rf"(?<!numbered )\bDEVIATE\s+(?P<id>{ID})\b")
-STRICT = re.compile(r"^\s+(?P<owner>[A-Za-z0-9][A-Za-z0-9_-]*)\s+(?P<exit>\d{4}-\d\d-\d\d)\b")
-OWNER = re.compile(r"\bowners?[ :=]+`?(?P<name>[A-Za-z0-9][A-Za-z0-9_@-]*)")
-EXIT = re.compile(r"\bexit\b[^0-9\n]{0,40}?(?P<date>\d{4}-\d\d-\d\d)")
+NAME = r"[A-Za-z0-9][A-Za-z0-9_-]*"
+DATE = r"\d{4}-\d\d-\d\d"
+STRICT = re.compile(rf"^\s+(?P<owner>{NAME})\s+(?P<exit>{DATE})\b")
+OPENER = re.compile(r"\s*(?:(?P<paren>\()|(?P<comma>[,;])(?=\s*(?:owner|exit)\b)|(?P<colon>:|,[^,.;:()]{1,60}:))")  # `DEVIATE 12, no `ptrtoaddr`:` titles its declaration
+MORE = re.compile(rf"\s*(?:,|/|\band\b)\s*(?P<id>{ID})\b(?!-)")  # `DEVIATE LG1, LG2:` and `DEVIATE A / B:` declare both
+OWNER = re.compile(rf"owners?[ :]+`?(?P<name>{NAME})`?")
+EXIT = re.compile(rf"exit[ :]+(?P<date>{DATE})\b")
 COST = re.compile(r"\bcost\s+(?P<cost>[+-]\d+(?:\.\d+)?\s*(?:B|clk|Ir)\b[^;.)]*)")
 COMMENT = re.compile(r"^\s*(?://[/!]?|#|\*|/\*+|--)\s?(?P<text>.*)$")
 
@@ -45,9 +53,12 @@ class Deviation:
     exit: str = ""
     cost: str = ""
     clash: str = ""  # where the same id is declared with another owner or exit: ids are unique across the tree
+    raw: str = ""  # the declaration's text when it names no owner or no exit
 
     def warning(self, today: datetime.date, owners: set[str], baselined: bool = False) -> str:
         """The notice for an exit that passed inside the grace; empty otherwise (or when the owner is wrong: that is a problem, not a notice). A baselined id is never refused, so it is told to convert."""
+        if self.owner and self.owner not in owners and baselined:
+            return f"{self.id} | {self.where} | owner {self.owner} is not a target or role in tools/deviate_owners.txt"
         if not self.exit or self.owner not in owners:
             return ""
         late = (today - datetime.date.fromisoformat(self.exit)).days
@@ -58,7 +69,7 @@ class Deviation:
         return f"{self.id} | {self.where} | owner {self.owner}: exit {self.exit} passed {late} days ago; {what}"
 
     def problems(self, today: datetime.date, owners: set[str], rows: set[str]) -> list[str]:
-        found = []
+        found = ["a numeric id is not unique across the tree: name it"] if self.id.isdigit() else []
         if not self.owner:
             found.append("no owner")
         elif self.owner not in owners:
@@ -88,6 +99,41 @@ def blocks(text: str):
         start, run = 0, []
 
 
+def fields(text: str, comma: bool) -> list[str]:
+    """The comma- or semicolon-separated fields of a marker's parenthesis (or, after `DEVIATE X,`, of its clause), nested parentheses kept whole."""
+    out, depth, start = [], 0, 0
+    for at, char in enumerate(text):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < 0:
+                break
+        elif depth == 0 and char in ",;":
+            out.append(text[start:at].strip())
+            start = at + 1
+        elif comma and depth == 0 and text.startswith(". ", at):
+            break
+    else:
+        at = len(text)
+    return [*out, text[start:at].strip()]
+
+
+def parse(body: str) -> tuple[bool, str, str]:
+    """(declares, owner, exit) of the text after `DEVIATE <id>`: the one reader of both marker grammars. Not a declaration: a mention."""
+    if strict := STRICT.match(body):
+        return True, strict["owner"], strict["exit"]
+    opener = OPENER.match(body)
+    if not opener:
+        return False, "", ""
+    if opener["colon"]:
+        return True, "", ""
+    parts = fields(body[opener.end() :], bool(opener["comma"]))
+    owner = next((found["name"] for part in parts if (found := OWNER.fullmatch(part))), "")
+    exit_ = next((found["date"] for part in parts if (found := EXIT.match(part))), "")
+    return True, owner, exit_
+
+
 def read(text: str, where: str) -> list[Deviation]:
     """The deviations declared in `text`. One block can declare several ids: each takes the owner, exit and cost that follow it up to the next id."""
     out = []
@@ -96,18 +142,17 @@ def read(text: str, where: str) -> list[Deviation]:
         for at, mark in enumerate(marks):
             end = marks[at + 1].start() if at + 1 < len(marks) else len(block)
             body = block[mark.end() : end]
-            strict = STRICT.match(body)
-            owner, date = OWNER.search(body), EXIT.search(body)
+            ids, rest = [mark["id"]], body
+            while more := MORE.match(rest):
+                ids.append(more["id"])
+                rest = rest[more.end() :]
+            declares, owner, exit_ = parse(rest)
+            declares = declares or (mark["id"].isdigit() and rest.lstrip().startswith(","))  # a module's numbered list: `DEVIATE 21, \`canBeFreed\` is ...`
+            if not declares:
+                continue
             cost = COST.search(body)
-            out.append(
-                Deviation(
-                    mark["id"],
-                    f"{where}:{number}",
-                    strict["owner"] if strict else owner["name"] if owner else "",
-                    strict["exit"] if strict else date["date"] if date else "",
-                    cost["cost"].strip() if cost else "",
-                )
-            )
+            raw = "" if owner and exit_ else (mark[0] + body)[:120].strip()
+            out += [Deviation(ident, f"{where}:{number}", owner, exit_, cost["cost"].strip() if cost else "", raw=raw) for ident in ids]
     return out
 
 
@@ -137,6 +182,12 @@ def declarations(paths: list[str] | None = None) -> dict[str, Deviation]:
                 best[one.id] = one
     for ident, text in cost.items():
         best[ident].cost = text
+    roles = aliases()
+    for one in best.values():
+        one.owner = roles.get(one.owner, one.owner)
+    for sites in declared.values():
+        for one in sites:
+            one.owner = roles.get(one.owner, one.owner)
     for ident, sites in declared.items():
         chosen = best[ident]
         for one in sites:  # a field one site lacks is read from another site of the same id
@@ -148,8 +199,17 @@ def declarations(paths: list[str] | None = None) -> dict[str, Deviation]:
     return best
 
 
+def registry() -> list[str]:
+    return [line.split("#")[0].strip() for line in OWNERS.read_text().splitlines() if line.split("#")[0].strip()]
+
+
 def owners() -> set[str]:
-    return {line.split("#")[0].strip() for line in OWNERS.read_text().splitlines() if line.split("#")[0].strip()}
+    return {line for line in registry() if "=" not in line}
+
+
+def aliases() -> dict[str, str]:
+    """session -> role, from the registry's `session = role` lines."""
+    return {name.strip(): role.strip() for name, role in (line.split("=", 1) for line in registry() if "=" in line)}
 
 
 def row_ids() -> set[str]:
@@ -200,12 +260,17 @@ def check(found: dict[str, Deviation], today: datetime.date, known: set[str], ro
     return bad, stale
 
 
+def list_line(one: Deviation, rows: set[str]) -> str:
+    owner = one.owner or (f"unparsed: {one.raw}" if one.raw else "-")
+    return f"{one.id}\t{one.where}\t{owner}\t{one.exit or '-'}\t{one.cost or '-'}\t{'row' if one.id in rows else 'no row'}"
+
+
 def main(argv: list[str]) -> int:
     today = datetime.date.fromisoformat(argv[argv.index("--today") + 1]) if "--today" in argv else datetime.date.today()
     found, known, rows, allowed = declarations(), owners(), row_ids(), baseline()
     if "--list" in argv:
-        for ident, one in sorted(found.items()):
-            print(f"{ident}\t{one.where}\t{one.owner or '-'}\t{one.exit or '-'}\t{one.cost or '-'}\t{'row' if ident in rows else 'no row'}")
+        for _, one in sorted(found.items()):
+            print(list_line(one, rows))
     for line in warnings(found, today, known, allowed):
         print("DEVIATE WARN:", line)
     bad, stale = check(found, today, known, rows, allowed, baseline_marks())
