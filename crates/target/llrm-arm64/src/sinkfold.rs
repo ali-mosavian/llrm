@@ -84,33 +84,24 @@ fn operands(op: &Op) -> Option<Vec<Reg>> {
 /// An instruction `PerformSinkAndFold` takes: one definition, no effect, at
 /// most two register operands, and whether it is as cheap as a move.
 fn candidate(op: &Op) -> Option<(Reg, bool)> {
-    let cheap = match op {
-        Op::Imm { .. } => true,
-        Op::I(Inst::AddSubImm { op: AddSub { set_flags: false, .. }, rd, rn, .. })
-            if rd.is_virtual() && rn.is_virtual() =>
-        {
-            true
-        }
-        Op::I(
-            Inst::MoveWide { op: Wide::Not | Wide::Zero, .. }
-            | Inst::LogicImm { op: Logic::And | Logic::Orr | Logic::Eor, .. },
-        ) => true,
-        // A register form with no shift is the pin's `rr` pseudo (`ADDXrr`,
-        // `EORXrr`, ...), `isAsCheapAsAMove`; a shifted one is cheap only with
-        // `ALULSLFast`, which the generic CPU lacks. A zero `rn` is a move or a
-        // negation, which the pin makes from a copy of the zero register.
-        Op::I(
-            Inst::AddSubShifted { op: AddSub { set_flags: false, .. }, rn, amount: 0, .. }
-            | Inst::LogicShifted { op: Logic::And | Logic::Orr | Logic::Eor, rn, amount: 0, .. },
-        ) if rn.is_virtual() => true,
+    // The pin takes no `COPY` and no reader of `sp` (a register other than a
+    // constant one), which `operands` would take for the zero register.
+    if matches!(op, Op::Copy { .. } | Op::I(Inst::AddSubImm { rn: Gpr::R31, .. })) {
+        return None;
+    }
+    let cheap = crate::facts::of(op).cheap_as_move;
+    let folds = matches!(
+        op,
         Op::I(
             Inst::AddSubShifted { op: AddSub { set_flags: false, .. }, .. }
-            | Inst::AddSubExtended { op: AddSub { set_flags: false, .. }, .. }
-            | Inst::BitfieldMove { op: Bitfield::Sbfm, .. }
-            | Inst::LogicShifted { op: Logic::Orr, invert: false, .. },
-        ) => false,
-        _ => return None,
-    };
+                | Inst::AddSubExtended { op: AddSub { set_flags: false, .. }, .. }
+                | Inst::BitfieldMove { op: Bitfield::Sbfm, .. }
+                | Inst::LogicShifted { op: Logic::Orr, invert: false, .. }
+        )
+    );
+    if !cheap && !folds {
+        return None;
+    }
     let (defs, uses) = op.defs_and_uses();
     let [def] = defs.as_slice() else { return None };
     (def.is_virtual() && !uses.contains(def)).then_some((*def, cheap))
