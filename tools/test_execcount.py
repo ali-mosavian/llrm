@@ -55,13 +55,36 @@ int main(void) {
 """
 
 
-def poller_pair(tmp_path, cc, detclock):
-    """An A/A of the clock poller, linked on the fixed clock or not."""
+# A clock that runs at a different rate on each run, as the real one does, but by a rate the test sets: each read
+# advances it by the nanoseconds in `clockstep` (in the run's directory). Its timer never fires.
+STEPPED_CLOCK = r"""
+#include <stdio.h>
+#include <sys/time.h>
+#include <time.h>
+static long long now, step;
+int __wrap_clock_gettime(clockid_t clock, struct timespec *ts) {
+    (void)clock;
+    if (!step) { FILE *f = fopen("clockstep", "r"); if (!f || fscanf(f, "%lld", &step) != 1) step = 1; if (f) fclose(f); }
+    now += step;
+    ts->tv_sec = now / 1000000000; ts->tv_nsec = now % 1000000000;
+    return 0;
+}
+int __wrap_setitimer(int which, const struct itimerval *set, struct itimerval *old) { (void)which; (void)set; (void)old; return 0; }
+"""
+
+
+def poller_pair(tmp_path, cc, clock):
+    """An A/A of the clock poller, linked on the "fixed" clock, the "stepped" one or the "real" one."""
     if not shutil.which(cc[0]):
         pytest.skip(f"no {cc[0]}")
     tmp_path.mkdir(exist_ok=True)
     (tmp_path / "poll.c").write_text(CLOCK_POLLER)
-    link = execcount.detclock_link_args(execcount.detclock_object(cc, tmp_path / "detclock.o")) if detclock else []
+    (tmp_path / "stepped.c").write_text(STEPPED_CLOCK)
+    link = {
+        "fixed": lambda: execcount.detclock_link_args(execcount.detclock_object(cc, tmp_path / "detclock.o")),
+        "stepped": lambda: ["stepped.c", "-Wl,--wrap=clock_gettime", "-Wl,--wrap=setitimer"],
+        "real": lambda: [],
+    }[clock]()
     subprocess.run([*cc, "-O1", "poll.c", *link, "-o", "poll"], cwd=tmp_path, check=True)
     a, b = execcount.staged([tmp_path / "poll", tmp_path / "poll"], tmp_path / "s")
     return Run(a, (), tmp_path), Run(b, (), tmp_path)
@@ -76,24 +99,42 @@ def poller_output(launcher, run):
     [((), ["cc"]), (("qemu-aarch64",), ["aarch64-linux-gnu-gcc", "-static"])],
     ids=["perf", "qemu"],
 )
+def counts_as_the_clock_changes(launcher, a, b):
+    """`a` with the clock at 1 ms a read, then `b` at 2 ms: two runs whose wall clocks moved differently."""
+    execcount.same_setup(a, b)
+    (a.cwd / "clockstep").write_text("1000000")
+    first = execcount.count(launcher, a)
+    (b.cwd / "clockstep").write_text("2000000")
+    return first, execcount.count(launcher, b)
+
+
+@pytest.mark.parametrize(
+    "launcher, cc",
+    [((), ["cc"]), (("qemu-aarch64",), ["aarch64-linux-gnu-gcc", "-static"])],
+    ids=["perf", "qemu"],
+)
 def test_a_clock_polling_a_a_pair_reads_equal_on_the_fixed_clock(tmp_path, launcher, cc):
     """QB's clock polls and SIGALRM tick spread an A/A of one m68k binary by 0.12%. On the fixed clock (1 ms a read)
-    the poller still polls 19 times and ticks 4 times a run, and both runs count the same; on the real one they differ."""
+    the poller polls 19 times and ticks 4 times a run, and both runs count the same however the clock outside moves.
+    On a clock that moves differently between runs (the stepped one: 19 polls, then 9) they differ. The real clock
+    made that half flaky: under load both runs could poll alike."""
     if not shutil.which(launcher[0] if launcher else "perf"):
         pytest.skip("no counter")
-    fixed = poller_pair(tmp_path / "fixed", cc, True)
+    fixed = poller_pair(tmp_path / "fixed", cc, "fixed")
     assert poller_output(launcher, fixed[0]) == "polls 19 ticks 4\n"
-    a, b = execcount.count_pair(launcher, *fixed)
+    a, b = counts_as_the_clock_changes(launcher, *fixed)
     assert a is not None and abs(a - b) <= 4  # glibc's malloc init reads getrandom, which no link can wrap
-    real = poller_pair(tmp_path / "real", cc, False)
-    a, b = execcount.count_pair(launcher, *real)
+    stepped = poller_pair(tmp_path / "stepped", cc, "stepped")
+    (stepped[0].cwd / "clockstep").write_text("2000000")
+    assert poller_output(launcher, stepped[0]) == "polls 9 ticks 0\n"
+    a, b = counts_as_the_clock_changes(launcher, *stepped)
     assert abs(a - b) > 100
 
 
 def test_a_pair_on_two_clocks_is_refused(tmp_path):
     if not shutil.which("cc"):
         pytest.skip("no cc")
-    fixed, real = poller_pair(tmp_path / "f", ["cc"], True)[0], poller_pair(tmp_path / "r", ["cc"], False)[0]
+    fixed, real = poller_pair(tmp_path / "f", ["cc"], "fixed")[0], poller_pair(tmp_path / "r", ["cc"], "real")[0]
     a, b = execcount.staged([fixed.exe, real.exe], tmp_path / "s")
     with pytest.raises(Refused):
         execcount.same_setup(Run(a, (), tmp_path), Run(b, (), tmp_path))
@@ -109,3 +150,28 @@ def test_a_time_source_the_fixed_clock_does_not_cover_is_named(tmp_path):
         subprocess.run(["cc", "-c", f"{name}.c"], cwd=tmp_path, check=True)
     assert execcount.unwrapped_time_sources([tmp_path / "a.o"]) == set()
     assert execcount.unwrapped_time_sources([tmp_path / "a.o", tmp_path / "b.o"]) == {"gettimeofday"}
+
+
+# The main thread does fixed work and exits; a second thread spins for as long as the scheduler lets it.
+BUSY_SECOND_THREAD = """
+#include <pthread.h>
+static volatile long sink;
+static void *spin(void *a) { for (;;) sink++; return a; }
+int main(void) { pthread_t t; pthread_create(&t, 0, spin, 0); for (long i = 0; i < 100000; i++) sink += i; return 0; }
+"""
+
+
+@pytest.mark.parametrize(
+    "launcher, cc",
+    [((), ["cc"]), (("qemu-aarch64",), ["aarch64-linux-gnu-gcc", "-static"])],
+    ids=["perf", "qemu"],
+)
+def test_a_run_that_starts_a_thread_is_refused(tmp_path, launcher, cc):
+    """QB's music tick thread races the main thread: song.bas spread 0.5% run to run, and one lucky pair read 0."""
+    tool = launcher[0] if launcher else "strace"
+    if not shutil.which(tool) or not shutil.which(cc[0]):
+        pytest.skip(f"no {tool} or {cc[0]}")
+    (tmp_path / "busy.c").write_text(BUSY_SECOND_THREAD)
+    subprocess.run([*cc, "-O1", "-pthread", "busy.c", "-o", "busy"], cwd=tmp_path, check=True)
+    with pytest.raises(Refused, match="threaded"):
+        execcount.count(launcher, Run(tmp_path / "busy", (), tmp_path))
