@@ -248,6 +248,24 @@ fn at_os_a_constant_stored_twice_is_loaded_once() {
     assert_eq!(moves(false), 2, "speed: both stores take the immediate");
     assert_eq!(moves(true), 3, "-Os: the constant is loaded once and both stores take the register");
 }
+
+/// `shouldOptForSize(MF)` is the function's `optsize`, not the build's level:
+/// at `-O2` a cold function (`optsize`, QB's `fault_error` in every module)
+/// kept `mov [m], imm32` per store where the pin loads the constant once,
+/// +16 B a copy.
+#[test]
+fn an_optsize_function_at_speed_loads_a_constant_stored_twice_once() {
+    let cpu = crate::backend::cpu::profile("486").expect("a cpu").clone();
+    assert!(!cpu.size, "a speed build");
+    let moves = |attrs: &str| {
+        let text = STORES_THE_SAME_CONSTANT.replace("define void @f() {", &format!("define void @f(){attrs} {{"));
+        let module = crate::testing::module(&text).expect("parses");
+        let done = selected(&module, "f", &llrm_x86_m32::M32, &cpu, &[]).unwrap_or_else(|e| panic!("{}", e.0));
+        done.body.insns().iter().filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some("mov"))).count()
+    };
+    assert_eq!(moves(""), 2, "a hot function: both stores take the immediate");
+    assert_eq!(moves(" optsize"), 3, "optsize: the constant is loaded once and both stores take the register");
+}
 /// `and`, `or`, `xor` and `add` of a large constant on two values that are
 /// also used elsewhere (so their loads do not fold), in one block at `-Os`: the
 /// pin's `Select` (`ISD::ADD`..`ISD::XOR`, "avoid folding immediates with
