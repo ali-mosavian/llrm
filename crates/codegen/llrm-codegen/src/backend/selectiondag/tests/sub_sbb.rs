@@ -43,6 +43,7 @@ fn a_negated_shifted_bit_is_a_bit_test_and_sbb() {
         multiply_early_out: None,
         locked_stack_op: Default::default(),
         imul_if_smaller: false,
+        for_size: false,
         hot_chains: false,
         share_products: false,
         cmov: false,

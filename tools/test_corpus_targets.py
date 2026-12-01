@@ -359,3 +359,14 @@ def test_a_nib_or_basic_targets_line_is_read_and_its_note_is_not_a_target():
         source = f"{comment} targets: x86-m16   (an interrupt16 handler)\nx = 1\n"
         assert ct.tags(source) == ["x86-m16"]
         assert ct.applies("x86_16-dos", source) and not ct.applies("x86_32-wat", source)
+
+
+def test_a_cell_reads_the_flags_variant_of_its_target():
+    """`flags: A | B -m32`: A is real mode (x86_16), B is x86_32; a variant naming no mode where none does is every target's."""
+    source = "// flags: -O2 -DREAL_MODE | -O2 -m32\n"
+    assert ct.configuration_for("x86_16-wat", source) == ["-O2", "-DREAL_MODE"]
+    assert ct.configuration_for("x86_32-dos", source) == ["-O2", "-m32"]
+    assert ct.configuration_for("m68k-68020", source) == ["-O2", "-DREAL_MODE"]
+    plain = "// flags: -O2 -fno-inline-functions | -Os\n"
+    assert ct.configuration_for("x86_32-wat", plain) == ["-O2", "-fno-inline-functions"]
+    assert ct.configuration_for("x86_32-wat", "int x;\n") == []

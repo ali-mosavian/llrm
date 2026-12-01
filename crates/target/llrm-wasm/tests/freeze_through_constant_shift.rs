@@ -3,7 +3,7 @@ use std::process::Command;
 
 /// The pin pushes a freeze through `shl` by a constant in range
 /// (`canCreateUndefOrPoison` of a shift), so `sra (freeze (shl x, 24)), 24` is
-/// still `sext_inreg`. Ours left `shl` out of the push (DEVIATE SD213): the
+/// still `sext_inreg`. Ours left `shl` out of the push: the
 /// freeze sat between the shifts and div8_os -O1 kept `i32.const 24; i32.shl;
 /// i32.const 24; i32.shr_s` for `i32.extend8_s` (+10 B).
 #[test]

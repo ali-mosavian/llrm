@@ -333,7 +333,17 @@ fn save_drop_trial(
     if llrm_support::env_set("LLRM_DEBUG_TRIAL") {
         eprintln!("trial save drop: {drops} drops; {other_bytes} B after allocation against {kept_bytes} B before");
     }
-    Ok(if other_bytes < kept_bytes { other } else { kept })
+    Ok(if save_drop_keeps_other(kept_bytes, other_bytes) { other } else { kept })
+}
+
+/// Whether the module written with the carry saves dropped after allocation
+/// (`other_bytes`) replaces the one with them dropped before (`kept_bytes`): it
+/// does only when it is smaller, a tie keeps the first.
+pub fn save_drop_keeps_other(
+    kept_bytes: i64,
+    other_bytes: i64,
+) -> bool {
+    other_bytes < kept_bytes
 }
 
 fn flow_once(
@@ -656,7 +666,7 @@ pub fn inline_pays(
     callers: usize,
 ) -> bool {
     added <= speed_growth_bound(callers)
-        && i128::from(saved) * 1000 >= i128::from(added) * i128::from(TRIAL_MILLICLOCKS_PER_BYTE)
+        && i128::from(saved) * 1000 >= i128::from(added) * i128::from(trial_milliclocks_per_byte())
 }
 
 /// The largest program, in instructions, whose refused copies are tried.
@@ -968,8 +978,7 @@ fn tail(
     // 46,669: `add4`'s `d * 4` was two calls of a 4-instruction shift in a
     // function a loop calls. The rate is the one every size-reducing choice of
     // the target is made at (`alloc::Tuning`).
-    let rate =
-        matches!(request.level, Level::O1 | Level::Os | Level::Oz).then(|| request.level.tuning().clocks_per_byte);
+    let rate = outline_rate(request.level);
     // at -O1 to -O3 a place is given up by the share of the module's clocks its
     // calls add against the share of its bytes they save (`[share.speed]
     // outline`)
@@ -1206,11 +1215,27 @@ fn instructions(program: &Program) -> usize {
 /// fitted.
 const TRIAL_GROWTH_LIMIT: i64 = 16 * 1024;
 
-/// Thousandths of a clock a byte at -O2 and -O3: the judge of those levels
-/// (clocks + 3 * bytes, user ruling 2026-11-25). DEVIATE 6502-UNROLL-RATE
-/// (owner x87, exit 2026-12-15): an infinite rate there refused every unroll
-/// that repays its bytes.
-const TRIAL_MILLICLOCKS_PER_BYTE: i64 = 3000;
+/// The rate at which the outliner gives up a place inside a loop: a byte it
+/// saves may cost this many clocks. -O1 and -Os price at the rate of every
+/// size-reducing choice of the target (`alloc::Tuning`); -O2 and -O3 at the
+/// judge's, as the unroll and inline trials do (DEVIATE 6502-OUTLINE-RATE,
+/// owner llrm-target-6502, exit 2026-12-22): at 12 a loop body of 97 trips kept
+/// two calls a trip for 105 bytes, 23 clocks a byte (copy_runs -O2).
+pub fn outline_rate(level: Level) -> Option<u32> {
+    match level {
+        Level::O1 | Level::Os | Level::Oz => Some(level.tuning().clocks_per_byte),
+        Level::O2 | Level::O3 => Some(crate::routines::judge_clocks_per_byte()),
+        _ => None,
+    }
+}
+
+/// Thousandths of a clock a byte at -O2 and -O3: the judge's rate
+/// (`routines.toml` `[judge]`). DEVIATE 6502-UNROLL-RATE (owner x87, exit
+/// 2026-12-15): an infinite rate there refused every unroll that repays its
+/// bytes.
+fn trial_milliclocks_per_byte() -> i64 {
+    1000 * i64::from(crate::routines::judge_clocks_per_byte())
+}
 
 /// The most a priced trial may add for each function it unrolls in: the pin's
 /// full-unroll threshold (`UnrollThreshold`, 300 instructions at -O3) at two
@@ -1245,7 +1270,7 @@ pub fn trial_pays(
         Level::O1 => llrm_transforms::loopunrollpass::trial::keeps_at_o1(saved, added, 0),
         Level::O2 | Level::O3 => {
             added <= speed_growth_bound(functions)
-                && llrm_transforms::loopunrollpass::trial::keeps_at_o1(saved, added, TRIAL_MILLICLOCKS_PER_BYTE)
+                && llrm_transforms::loopunrollpass::trial::keeps_at_o1(saved, added, trial_milliclocks_per_byte())
         }
         _ => llrm_transforms::trial::chooses_at_size(added, Some(saved as f64)),
     }

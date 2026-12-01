@@ -70,8 +70,32 @@ impl KnownBits {
     }
 
     /// `KnownBits::getMaxValue`.
-    fn max_value(&self) -> u128 {
+    pub fn max_value(&self) -> u128 {
         !self.zero & mask(self.width)
+    }
+
+    /// `KnownBits::isNonZero`: a bit is known one.
+    pub fn is_non_zero(&self) -> bool {
+        self.one != 0
+    }
+
+    /// `KnownBits::isNegative`.
+    pub fn is_negative(&self) -> bool {
+        self.one >> (self.width - 1) & 1 != 0
+    }
+
+    /// `KnownBits::isStrictlyPositive`: the sign bit is zero and a bit is one.
+    pub fn is_strictly_positive(&self) -> bool {
+        self.zero >> (self.width - 1) & 1 != 0 && self.is_non_zero()
+    }
+
+    /// `KnownBits::ne` when it is known true: a bit one has and the other
+    /// lacks.
+    pub fn differs_from(
+        self,
+        other: KnownBits,
+    ) -> bool {
+        self.zero & other.one != 0 || self.one & other.zero != 0
     }
 
     /// `KnownBits::makeGE`: the bits `self` has when it is known to be at least
@@ -640,7 +664,7 @@ pub fn max_significant_bits(
 }
 
 /// `getScalarSizeInBits`.
-fn scalar_bits(vt: super::mvt::EVT) -> u32 {
+pub(super) fn scalar_bits(vt: super::mvt::EVT) -> u32 {
     if vt.is_vector() { vt.element().size_in_bits() } else { vt.size_in_bits() }
 }
 

@@ -543,6 +543,10 @@ fn lowered_once(
     // `llvm.scmp` and `llvm.ucmp` have no m68k instruction: the generic
     // expansion
     program.modules.iter_mut().try_for_each(|module| llrm_codegen::backend::compares::expanded(module, |_| true))?;
+    // `llvm.floor` and its family have no m68k instruction: calls of the C
+    // library, as a source that called `floor` made (x86 does the same).
+    let rounding = llrm_codegen::backend::libmcalls::routines(0, str::to_owned);
+    program.modules.iter_mut().try_for_each(|module| llrm_codegen::backend::libmcalls::expanded(module, &rounding))?;
     // The mid-end is the module's, run once: `text_with` runs it over the whole
     // module for each function it is given.
     let module = crate::compile::mid_end_for_narrowing(

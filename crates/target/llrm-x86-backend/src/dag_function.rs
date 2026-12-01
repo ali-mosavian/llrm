@@ -1597,6 +1597,7 @@ fn selected_in(
                         || bytes_beat_clocks
                         || (cpu.size && machine.tti().is_some_and(|tti| tti.imul_at_size())),
                     imul_if_smaller: cpu.size && !cpu.min_size && machine.tti().is_some_and(|tti| tti.imul_at_size()),
+                    for_size: cpu.size || cpu.min_size,
                     hot_chains: hot_mul
                         && frequencies
                             .as_ref()

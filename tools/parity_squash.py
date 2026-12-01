@@ -1584,7 +1584,8 @@ def pre_merge_os_bytes(files: list[str], build=None, base=None, measure=None) ->
     tree = git("rev-parse", "HEAD^{tree}").strip()
     _OS_MEASURED[tree] = (targets, after)
     save_head_bytes(tree, after)
-    refusals, summary = tool.judge(before, after, tool.waived(git("diff", base_sha, "HEAD", "--", tool.ROWS_FILE)))
+    rows_diff = git("diff", base_sha, "HEAD", "--", tool.ROWS_FILE)
+    refusals, summary = tool.judge(before, after, tool.waived(rows_diff), tool.base_wrong(rows_diff))
     print(f"os bytes: {' '.join(targets)} vs base {base_sha[:10]}: {summary}, {time.time() - started:.0f}s")
     return refusals
 
