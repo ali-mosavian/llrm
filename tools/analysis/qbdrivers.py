@@ -89,6 +89,6 @@ def lines(prefix, variants, measure, ratio_text, run=subprocess.run):
             if why:
                 out.append(f"module drivers (not in the geomean): {name}: refused: {why}")
                 continue
-            runs = {v: measure(exe, row["args"][0], work)[0] for v, exe in exes.items()}
+            runs = {v: cycles for v, (cycles, _) in measure(exes, row["args"][0], work).items()}
             out += [f"module drivers (not in the geomean): {ratio_text(name, runs['ours'], runs[other]).replace('ours/other', f'ours/{other}')}" for other in variants if other != "ours"]
     return out
