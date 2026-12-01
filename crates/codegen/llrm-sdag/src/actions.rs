@@ -1061,7 +1061,9 @@ impl TargetLowering {
         // through the stack (`ExpandVectorBuildThroughStack`). DEVIATE X86V3
         // (owner x86-m64, exit 2026-12-31 or when the port of
         // `X86TargetLowering::LowerBUILD_VECTOR` lands; measured
-        // NUMBER-PENDING): the pin's
+        // 2026-12-01, the pin's llc on our IR over 31 native programs, whole
+        // backend, ours/pin instructions per run: matmul O2 1.330, tile
+        // 1.053, recchop 1.016-1.018, shellsort 0.997-1.000): the pin's
         // `LowerBUILD_VECTOR` makes a splat `movd` + `pshufd` and the
         // rest `punpck`/`pinsr`; the stack form is correct and slower.
         t.set_ops(&[ISD::BuildVector], &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Expand);
@@ -1163,8 +1165,9 @@ impl TargetLowering {
         // The product and the minima and maxima stay `expandVecReduce`: the
         // spilled lanes folded as scalars. DEVIATE X86V4 (owner x86-m64, exit
         // 2026-12-31 or when the port of `ExpandReductions`'s
-        // `getShuffleReduction` for them lands; measured NUMBER-PENDING): the
-        // pin shuffles those too (a vector multiply, `pcmpgt` and blend steps).
+        // `getShuffleReduction` for them lands; measured 2026-12-01: no
+        // kernel in the 31 native programs at O2/O3): the pin shuffles those
+        // too (a vector multiply, `pcmpgt` and blend steps).
         t.set_ops(
             &[ISD::VecReduceMul, ISD::VecReduceSMax, ISD::VecReduceSMin, ISD::VecReduceUMax, ISD::VecReduceUMin],
             &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64],
