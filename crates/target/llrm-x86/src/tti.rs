@@ -2021,6 +2021,12 @@ impl Tti for X86 {
         second: OperandInfo,
         kind: CostKind,
     ) -> Option<Cost> {
+        if self.vector_values() && matches!(
+            op,
+            ArithOp::SDiv | ArithOp::UDiv | ArithOp::SRem | ArithOp::URem
+        ) {
+            return crate::tti_vector::division_by_constant_cost(op, ty, second, kind);
+        }
         if !self.vector_values() || second.constant || !matches!(op, ArithOp::Shl | ArithOp::LShr | ArithOp::AShr) {
             return self.vector_arithmetic_cost(op, ty, kind);
         }
