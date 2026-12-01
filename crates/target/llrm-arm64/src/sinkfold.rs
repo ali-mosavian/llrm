@@ -95,9 +95,14 @@ fn candidate(op: &Op) -> Option<(Reg, bool)> {
             Inst::MoveWide { op: Wide::Not | Wide::Zero, .. }
             | Inst::LogicImm { op: Logic::And | Logic::Orr | Logic::Eor, .. },
         ) => true,
-        // `ADDXrr`/`SUBXrr` (no shift) are `isAsCheapAsAMove`; a shifted one
-        // only with `ALULSLFast`, which the generic CPU lacks.
-        Op::I(Inst::AddSubShifted { op: AddSub { set_flags: false, .. }, amount: 0, .. }) => true,
+        // A register form with no shift is the pin's `rr` pseudo (`ADDXrr`,
+        // `EORXrr`, ...), `isAsCheapAsAMove`; a shifted one is cheap only with
+        // `ALULSLFast`, which the generic CPU lacks. A zero `rn` is a move or a
+        // negation, which the pin makes from a copy of the zero register.
+        Op::I(
+            Inst::AddSubShifted { op: AddSub { set_flags: false, .. }, rn, amount: 0, .. }
+            | Inst::LogicShifted { op: Logic::And | Logic::Orr | Logic::Eor, rn, amount: 0, .. },
+        ) if rn.is_virtual() => true,
         Op::I(
             Inst::AddSubShifted { op: AddSub { set_flags: false, .. }, .. }
             | Inst::AddSubExtended { op: AddSub { set_flags: false, .. }, .. }

@@ -3,6 +3,7 @@ target triple = "aarch64-unknown-linux-gnu"
 
 declare i64 @exec_pop()
 declare i32 @strg_sub(ptr, i16)
+declare i32 @strg_mask(i64, i16)
 
 define i32 @func_right(ptr %vm) {
   %top = call i64 @exec_pop()
@@ -10,5 +11,14 @@ define i32 @func_right(ptr %vm) {
   %n = trunc i64 %top to i16
   %neg = sub i16 0, %n
   %r = call i32 @strg_sub(ptr %buf, i16 %neg)
+  ret i32 %r
+}
+
+define i32 @func_xor(i64 %a, i64 %b) {
+  %top = call i64 @exec_pop()
+  %m = xor i64 %a, %b
+  %n = trunc i64 %top to i16
+  %neg = sub i16 0, %n
+  %r = call i32 @strg_mask(i64 %m, i16 %neg)
   ret i32 %r
 }
