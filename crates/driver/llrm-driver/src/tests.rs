@@ -6419,6 +6419,20 @@ fn a_hidden_or_internal_callee_at_pic_is_resolved_and_a_weak_one_never_is() {
     );
 }
 
+/// m64 follows the pin: a swap of two 64-bit arguments for a call (`g(b, a)`)
+/// stays three moves at -Os. The `xchg` rule (DEVIATE XCHG-SWAP-OS) is m16's
+/// alone; at m64 it made one `xchg` where the pin has none, 0 B on QB.
+#[test]
+fn a_swap_of_two_64_bit_arguments_for_a_call_stays_three_moves_at_m64_os() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+                target triple = \"x86_64-unknown-linux-gnu\"\n\
+                declare i64 @g(i64, i64)\n\
+                define i64 @f(i64 %a, i64 %b) {\n  %r = call i64 @g(i64 %b, i64 %a)\n  %s = add i64 %r, 1\n  ret i64 %s\n}\n";
+    let (built, _) = compiled(&flags(&["-m64", "-Os", "--isel=dag"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(!listing.lines().any(|line| line.trim_start().starts_with("xchg")), "{listing}");
+}
+
 /// A 16-trip loop of calls in an internal function that nothing will inline
 /// (`-fno-inline-functions` with called-once off) is fully unrolled at m64 -O3,
 /// as the pin's `LoopFullUnroll` does (`opt
