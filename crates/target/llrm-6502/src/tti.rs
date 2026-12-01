@@ -244,9 +244,11 @@ impl Tti for Mos6502 {
         true
     }
 
-    /// Measured 2026-12-01, the pin's value by a switch, 81 programs, 6502
-    /// product link: -584 B at -O1 over 6 programs (local_initializers -271),
-    /// no program larger; -O2 to -Os unchanged. DEVIATE INL-O1-TRIAL-6502
+    /// Measured 2026-12-01 against the pin's value by a switch (81 programs,
+    /// 6502 product link, llc bdecfe9cc0): -584 B at -O1 over 6 programs
+    /// (local_initializers -271), no program larger; -O2 to -Os unchanged.
+    /// Exit: the pin's value is no larger on local_initializers, split_loops,
+    /// loop_fusion and memcpy_libcall at -O1. DEVIATE INL-O1-TRIAL-6502
     /// (owner 6502, exit 2026-12-31): at -O1 a callee the bound refused is
     /// tried in the caller and kept where the caller comes out smaller, and
     /// a shrink the -O1 rule refuses is priced as the finished chain
@@ -308,13 +310,15 @@ impl Tti for Mos6502 {
         Some(1100)
     }
 
-    /// Measured 2026-12-01, the pin's value by a switch, 81 programs, 6502
-    /// product link: bit_test -21 B, bit_setclear -10 B at -O1 to -O3 (-10, -5
-    /// at -Os). DEVIATE WIDEN-RETURNS (owner 6502, exit 2026-12-31): a
-    /// private function whose callers all extend its result returns the
-    /// long (`a`, `x`, `rc2`, `rc3`, where the call that takes it reads
-    /// them) extended once. The zero high word of `report(f(x))` was 6 B at
-    /// every call (bit_setclear O2: 151 B against a bar of 147).
+    /// Measured 2026-12-01 against the pin's value by a switch (81 programs,
+    /// 6502 product link, llc bdecfe9cc0): bit_test -21 B, bit_setclear -10 B
+    /// at -O1 to -O3 (-10, -5 at -Os); -O2 clocks +4, clocks + 3 B -89. Exit:
+    /// the pin's value is no larger on bit_test and bit_setclear at -Os.
+    /// DEVIATE WIDEN-RETURNS (owner 6502, exit 2026-12-31): a private function
+    /// whose callers all extend its result returns the long (`a`, `x`, `rc2`,
+    /// `rc3`, where the call that takes it reads them) extended once. The
+    /// zero high word of `report(f(x))` was 6 B at every call (bit_setclear
+    /// O2: 151 B against a bar of 147).
     fn widen_private_returns(&self) -> bool {
         // `LLRM_6502_WIDEN_RETURNS=0` is the kill switch, for an A/B of one
         // binary
