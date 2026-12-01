@@ -1514,6 +1514,7 @@ fn staged(
         saved: pushed,
         vector_saved,
         red_zone: entry.map_or(base.red_zone, |one| one.frame_red_zone),
+        pad_above: entry.map_or(base.pad_above, |one| one.frame_pad_above_locals),
         slot_scratch: entry
             .and_then(|one| target.arch.frame_slot_scratch_of(one))
             .or(base.slot_scratch)

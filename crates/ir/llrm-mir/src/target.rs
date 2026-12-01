@@ -523,10 +523,14 @@ pub struct Tuning {
     /// cells, clocks geomean 0.09% better; worst cell stft_fixed C -O2, +2.5%
     /// clk, +10 B.
     pub address_reference_milliweight: u32,
-    /// DEVIATE RU-REC (owner x86-m64, exit 2026-11-24): a loop whose
+    /// DEVIATE RU-REC (owner x86-m64, exit 2026-12-31): a loop whose
     /// loop-carried latency exceeds its issue-bound time is not unrolled at
     /// run time (`loopunrollpass::recurrence`); the pin's `UP.Runtime` asks
-    /// nothing of the loop. false: the pin's.
+    /// nothing of the loop. false: the pin's. Measured 2026-12-01, off vs on
+    /// (llc 86bf8f3dd6, x86-64): QB .text -624 B -O2, -704 B -O3 (0.14%),
+    /// instructions 1.0000; tests/run/c: 7 programs differ, cycles off/on
+    /// 0.995..1.011 (on never worse than 0.5%), loop_countdown_sum runs 3.8%
+    /// more instructions, not more cycles.
     pub unroll_recurrence_veto: bool,
     /// DEVIATE BACKTHREAD-REL (owner llrm-target-x86-m64-b, exit 2026-12-15):
     /// backward threading also reads the compares of one pair of values as

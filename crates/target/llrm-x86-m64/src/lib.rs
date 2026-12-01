@@ -603,7 +603,7 @@ impl llrm_target::Target for M64 {
                             // DEVIATE LSR-CONST (owner llrm-target-x86-m64-b,
                             // exit 2026-11-30): see Tuning.
                             lsr_constant_setup_is_one: true,
-                            // DEVIATE RU-REC (owner x86-m64, exit 2026-11-24):
+                            // DEVIATE RU-REC (owner x86-m64, exit 2026-12-31):
                             // see Tuning.
                             unroll_recurrence_veto: true,
                             // DEVIATE BACKTHREAD-REL (owner
@@ -660,15 +660,6 @@ impl llrm_target::Target for M64 {
                             // Tuning.
                             inline_trials_at_o1: true,
                             inline_chain_trial: true,
-                            // DEVIATE SD103-M64 (owner x86-m64, exit
-                            // 2026-11-24), as x86-m32's SD103-M32: the pin's
-                            // cost rule, with the price of a merged `a && b` it
-                            // omits taken from the table: two `setcc`, a logic
-                            // op and a `test`, less the branch saved. sieve `i
-                            // <= 31 && i*i < n` merged is `setb; setb; and; cmp
-                            // 1; jne`.
-                            merged_condition_clocks: 2 * prices.operations.set + 2 * prices.operations.add
-                                - prices.operations.branch,
                             // DEVIATE ROTATION-TRIAL at m64 (owner x86-m64,
                             // exit 2026-12-05, as m32's
                             // #9141): -Os rotates a counted loop whose copied
