@@ -57,7 +57,7 @@ impl Target for Arm64 {
         crate::expand_imm::cheap_move_immediate
     }
 
-    // DEVIATE LICM-SWITCH-OS (owner llrm-w5-arm64-sink-site-table, exit 2026-12-31): at -Os the
+    // DEVIATE LICM-SWITCH-OS (owner arm64, exit 2026-12-31): at -Os the
     // walk goes below a large switch. With the pin's stop QB arm64 -Os grew
     // +504 B (exec.o, the dispatch of exec_loop; 126/126 modules).
     fn licm_large_switch(&self) -> fn(bool) -> Option<usize> {
