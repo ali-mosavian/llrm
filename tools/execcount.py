@@ -5,6 +5,8 @@ reads its working directory, and ASLR moves the host stack. QB arm64 -O2 read +0
 ran in its own build directory (one binary alone moved 0.12% between two directories of equal length). Both sides of a
 pair therefore run from one directory, with exe paths of one length, the same argv and environment, and ASLR off:
 `count_pair` refuses a pair that differs, and `staged` copies binaries into one directory to make such a pair.
+
+Only the main thread is counted: the QB runtime's host tick thread spread an A/A of one m68k binary by up to 0.13%.
 """
 import shutil
 import subprocess
@@ -15,6 +17,10 @@ from pathlib import Path
 # instructions between two sides that differed only by a backend switch.
 GUEST_ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
 NO_ASLR = ("setarch", "-R")
+# Every A/B line states these: without them a line is no judge.
+CONDITIONS = "one cwd, equal-length exe paths, same env and argv, ASLR off, main thread only"
+# qemu-user names each guest thread's CPU in its exec log; the main thread's is 0. `Trace 1x:` never matches.
+MAIN_THREAD = b"Trace 0: "
 
 
 class Refused(Exception):
@@ -53,15 +59,16 @@ def count(launcher: tuple[str, ...], run: Run, timeout: int = 3600) -> int | Non
         )
         proc.stdin.write(run.stdin)
         proc.stdin.close()
-        mark, total, tail = b"Trace ", 0, b""
+        mark, total, tail = MAIN_THREAD, 0, b""
         while chunk := proc.stderr.read(1 << 22):
             data = tail + chunk
             total += data.count(mark)
             tail = data[-(len(mark) - 1) :]
         proc.wait(timeout=timeout)
         return total or None
+    # -i: threads the process starts are not counted.
     done = subprocess.run(
-        [*NO_ASLR, "perf", "stat", "-x,", "-e", "instructions:u", "--", str(run.exe), *run.argv],
+        [*NO_ASLR, "perf", "stat", "-i", "-x,", "-e", "instructions:u", "--", str(run.exe), *run.argv],
         cwd=run.cwd, input=run.stdin, capture_output=True, timeout=timeout, env=GUEST_ENV,
     )
     return retired(done.stderr.decode(errors="replace"))
@@ -80,6 +87,11 @@ def same_setup(a: Run, b: Run) -> None:
 def count_pair(launcher: tuple[str, ...], a: Run, b: Run, timeout: int = 3600) -> tuple[int | None, int | None]:
     same_setup(a, b)
     return count(launcher, a, timeout), count(launcher, b, timeout)
+
+
+def spread(a: int, b: int) -> float:
+    """An A/A pair's relative spread: a ratio inside its program's spread is a tie."""
+    return abs(a - b) / min(a, b)
 
 
 def staged(exes: list[Path], into: Path) -> list[Path]:

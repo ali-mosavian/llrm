@@ -147,11 +147,18 @@ def count(exe, prog, cwd="."):
 
 
 def count_ab(exe_a, exe_b, prog, cwd="."):
-    """`exe_a prog` and `exe_b prog`, both copied into one directory and run from `cwd`: the counts of an A/B."""
+    """(a, b, a again) for `exe_a prog` and `exe_b prog`, all copied into one directory and run from `cwd`: an A/B and
+    the A/A that is its noise."""
     with tempfile.TemporaryDirectory(prefix="qbclock-ab-") as tmp:
-        a, b = execcount.staged([Path(exe_a), Path(exe_b)], Path(tmp))
-        runs = [execcount.Run(one, (prog,), Path(cwd)) for one in (a, b)]
-        return execcount.count_pair(("qemu-aarch64",), *runs)
+        a, b, again = (execcount.Run(one, (prog,), Path(cwd)) for one in execcount.staged([Path(exe_a), Path(exe_b), Path(exe_a)], Path(tmp)))
+        first, second = execcount.count_pair(("qemu-aarch64",), a, b)
+        return first, second, execcount.count_pair(("qemu-aarch64",), a, again)[1]
+
+
+def ab_line(a, b, again):
+    """`a b b/a noise`, then its conditions: a ratio within the A/A noise reads as a tie."""
+    ratio, noise = b / a, execcount.spread(a, again)
+    return f"{a} {b} {ratio:.5f} noise {noise:.5f}{' tie' if abs(ratio - 1) <= noise else ''} ({execcount.CONDITIONS})"
 
 
 MIN_RUNS = 20  # a per-program cycle cell needs this many runs: strings.bas at Os ran 86-92M cycles in one run layout and 121.5M in the other
@@ -305,16 +312,11 @@ INSN_RUNS = 3  # instructions:u moves by a few hundred per run, not with the cor
 
 
 def instructions_once(exe, prog, cwd):
-    """instructions:u of one unpinned run of `exe prog`."""
-    run = subprocess.run([*execcount.NO_ASLR, "perf", "stat", "-x,", "-e", "instructions:u", exe, prog], capture_output=True, text=True, cwd=cwd, timeout=300)
-    for line in run.stderr.splitlines():
-        part = line.split(",")
-        if len(part) > 3 and part[2] == "instructions:u":
-            try:
-                return float(part[0])
-            except ValueError:
-                break
-    raise SystemExit(f"qbclock: perf read no instructions from {exe} {prog}")
+    """instructions:u of one unpinned run of `exe prog`, main thread only (`execcount.count`)."""
+    got = execcount.count((), execcount.Run(Path(exe), (prog,), Path(cwd)), timeout=300)
+    if got is None:
+        raise SystemExit(f"qbclock: perf read no instructions from {exe} {prog}")
+    return float(got)
 
 
 def staged_columns(prefix, variants, into):
@@ -331,14 +333,17 @@ def instructions_bench(prefixes):
         variants = [v for v in ("ours", "gcc", "clang") if os.path.isdir(f"{prefix}-{v}")]
         ratios = []
         bins = tempfile.mkdtemp(prefix="qbclock-bins-")
+        # `again` is ours under another name of the same length: the A/A whose spread is each program's noise.
         exes = staged_columns(prefix, variants, bins)
+        exes["again"] = str(shutil.copy2(exes["ours"], Path(bins) / f"x{len(variants)}"))
         for prog in sorted(glob.glob(f"{prefix}-gcc/tools/bench/*.bas")):
             with tempfile.TemporaryDirectory() as scratch:
-                got = {v: median([instructions_once(exes[v], prog, scratch) for _ in range(INSN_RUNS)]) for v in variants}
+                got = {v: median([instructions_once(exes[v], prog, scratch) for _ in range(INSN_RUNS)]) for v in [*variants, "again"]}
             best = min(variants[1:], key=got.get)
             name = os.path.basename(prog)
             ratios.append((got["ours"] / got[best], name))
-            print(given, f"{name}: instructions ours/best({best}) {ratios[-1][0]:.4f} (" + ", ".join(f"{v} {got[v] / 1e6:.2f}M" for v in variants) + ")", flush=True)
+            noise = execcount.spread(got["ours"], got["again"])
+            print(given, f"{name}: instructions ours/best({best}) {ratios[-1][0]:.4f} noise {noise:.5f} (" + ", ".join(f"{v} {got[v] / 1e6:.2f}M" for v in variants) + f"; {execcount.CONDITIONS})", flush=True)
         if ratios:
             worst = max(ratios)
             geomean = math.exp(sum(math.log(r) for r, _ in ratios) / len(ratios))
@@ -379,4 +384,4 @@ def bench(prefixes):
 
 if __name__ == "__main__":
     command, rest = sys.argv[1], sys.argv[2:]
-    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*rest), "bench": lambda: bench(rest), "count": lambda: print(count(*rest)) or 0, "count-ab": lambda: print(*count_ab(*rest)) or 0, "table": lambda: table(*rest)}[command]())
+    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*rest), "bench": lambda: bench(rest), "count": lambda: print(count(*rest)) or 0, "count-ab": lambda: print(ab_line(*count_ab(*rest))) or 0, "table": lambda: table(*rest)}[command]())

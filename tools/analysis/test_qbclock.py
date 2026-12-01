@@ -305,3 +305,11 @@ def test_the_instructions_bench_runs_every_column_from_one_directory_under_one_p
     monkeypatch.chdir(tmp_path)
     qbclock.bench(["--instructions", "m64-O2"])
     assert len({os.path.dirname(one) for one in seen}) == 1 and len({len(one) for one in seen}) == 1
+
+
+def test_an_ab_line_states_its_noise_and_conditions():
+    """A ratio inside the program's own A/A spread is a tie, and a line without its conditions is no judge."""
+    import qbclock
+
+    assert qbclock.ab_line(1000, 1001, 1002).startswith("1000 1001 1.00100 noise 0.00200 tie (one cwd,")
+    assert " tie" not in qbclock.ab_line(1000, 1010, 1002)

@@ -94,7 +94,7 @@ def count(launcher: tuple[str, ...], exe: Path, name: str, stdin: bytes) -> int 
 
 def setup() -> dict:
     """How the counts were taken: clockpair refuses two files that differ here."""
-    return {"count_dir": str(COUNT_DIR), "env": GUEST_ENV, "aslr": "off"}
+    return {"count_dir": str(COUNT_DIR), "env": GUEST_ENV, "aslr": "off", "threads": "main"}
 
 
 def classify(produced: bytes, expected: bytes) -> str:
