@@ -120,8 +120,8 @@ def same_setup(a: Run, b: Run) -> None:
         raise Refused(f"exe paths of different lengths: {a.exe} and {b.exe}")
     if a.argv != b.argv or a.stdin != b.stdin:
         raise Refused("the sides are given different arguments or input")
-    if detclock_linked(a.exe) != detclock_linked(b.exe):
-        raise Refused(f"one side runs on the fixed clock and the other on the real one: {a.exe} and {b.exe}")
+    if conditions(a.exe) != conditions(b.exe):
+        raise Refused(f"the sides run on different clocks: {conditions(a.exe)} and {conditions(b.exe)}")
 
 
 def object_once(cc: list[str], src: Path, out: Path) -> Path:
@@ -147,14 +147,21 @@ def unwrapped_time_sources(objects) -> set[str]:
     return {line.split()[-1] for line in undefined.splitlines() if line.strip() and not line.endswith(":")} & TIME_SOURCES
 
 
-def detclock_linked(exe) -> bool:
+def defines(exe, symbol: str) -> bool:
     symbols = subprocess.run(["nm", str(exe)], capture_output=True, text=True).stdout
-    return any(line.endswith(" __wrap_clock_gettime") for line in symbols.splitlines())
+    return any(line.endswith(f" {symbol}") for line in symbols.splitlines())
+
+
+def detclock_linked(exe) -> bool:
+    return defines(exe, "__wrap_clock_gettime")
 
 
 def conditions(exe) -> str:
-    """The setup an A/B line states: `CONDITIONS` and the clock the sides ran on."""
-    return f"{CONDITIONS}, {'fixed clock (detclock)' if detclock_linked(exe) else 'real clock'}"
+    """The setup an A/B line states: `CONDITIONS`, the clock the sides ran on, and whether QB ran on its simulated
+    clock (`qbsimclock.c`)."""
+    clock = "fixed clock (detclock)" if detclock_linked(exe) else "real clock"
+    simulated = ", QB simulated clock (qbsimclock)" if defines(exe, "simulated_clock") else ""
+    return f"{CONDITIONS}, {clock}{simulated}"
 
 
 def count_pair(launcher: tuple[str, ...], a: Run, b: Run, timeout: int = 3600) -> tuple[int | None, int | None]:

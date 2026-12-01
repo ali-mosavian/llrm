@@ -385,3 +385,24 @@ def test_a_music_program_counts_the_same_every_run_on_the_simulated_clock(tmp_pa
     assert first is not None and abs(first - second) <= 4  # glibc's malloc init reads getrandom
     with pytest.raises(execcount.Refused, match="threaded"):
         execcount.count(launcher, execcount.Run(tmp_path / "real", (), tmp_path))
+
+
+def test_a_count_on_the_simulated_clock_says_so(tmp_path):
+    """count-ab lines named the fixed clock only: a song.bas line on the simulated clock misstated its conditions,
+    and a pair with the shim on one side only was not refused."""
+    import qbclock
+
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import execcount
+
+    if not shutil.which("cc"):
+        pytest.skip("no cc")
+    (tmp_path / "p.c").write_text("#include <stdbool.h>\nvoid qbrt_realtime(bool yes) { (void)yes; }\nint main(void) { return 0; }\n")
+    simulated = execcount.object_once(["cc"], qbclock.SIMCLOCK_SRC, tmp_path / "qbsimclock.o")
+    subprocess.run(["cc", "p.c", str(simulated), "-o", "sim"], cwd=tmp_path, check=True)
+    subprocess.run(["cc", "p.c", "-o", "real"], cwd=tmp_path, check=True)
+    assert "QB simulated clock" in execcount.conditions(tmp_path / "sim")
+    assert "QB simulated clock" not in execcount.conditions(tmp_path / "real")
+    a, b = execcount.staged([tmp_path / "sim", tmp_path / "real"], tmp_path / "s")
+    with pytest.raises(execcount.Refused):
+        execcount.same_setup(execcount.Run(a, (), tmp_path), execcount.Run(b, (), tmp_path))
