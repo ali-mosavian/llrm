@@ -2,7 +2,7 @@
 """QuickrBasic host-build clock harness: every column (ours, gcc, clang) is compiled with `tools/external_flags.py`'s set.
 
   qbclock.py build ARCH LEVEL VARIANT DIST SRC OUT   copy SRC to OUT and make build/hostperf/basic (VARIANT ours|gcc|clang; ARCH m32|m64|arm64)
-  qbclock.py bench OUT_PREFIX...                      perf stat each OUT_PREFIX-{ours,gcc,clang}/build/hostperf/basic over tools/bench/*.bas
+  qbclock.py bench OUT_PREFIX...                      perf stat each OUT_PREFIX-{ours,gcc,clang}/build/hostperf/basic over tools/bench/*.bas, then the module drivers (qbdrivers.py)
   qbclock.py count EXE PROG                           guest instructions of an arm64 EXE on PROG (qemu-aarch64, one instruction per block)
   qbclock.py table ARCH LEVEL DIST SRC OUT_PREFIX     the bytes table (qbbars.py) with the linked images of OUT_PREFIX-{ours,gcc,clang} and their link line's module set
   qbclock.py cc ARGS...                               the make's HOST_CC (env QBV, QBA, QBDIST, PIN_BIN)
@@ -20,6 +20,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import qbdrivers  # noqa: E402
 import qbrow  # noqa: E402
 import stamp  # noqa: E402
 from external_flags import flags as external_flags  # noqa: E402
@@ -239,6 +240,8 @@ def bench(prefixes):
             if pairs:  # instructions:u stays the headline: it does not move with the run layout
                 insns = math.exp(sum(math.log(a / b) for a, b in pairs) / len(pairs))
                 print(prefix, f"GEOMEAN ours/{other}: instructions {insns:.4f} over {len(pairs)} programs; cycles {'%.4f' % cycles if cycles else 'n/a'} (medians) over {used} programs with >= {MIN_RUNS} runs")
+        for line in qbdrivers.lines(prefix, [v for v in ("ours", "gcc", "clang") if os.path.isdir(f"{prefix}-{v}")], measure, ratio_text):
+            print(prefix, line, flush=True)
     return 0
 
 
