@@ -86,10 +86,9 @@ pub fn of(op: &Op) -> Facts {
 fn cheap_as_move(op: &Op) -> bool {
     match op {
         Op::Copy { dst: Reg::Gpr(_), src: Reg::Gpr(Gpr(31)) } | Op::Imm { .. } => true,
-        Op::I(
-            Inst::AddSubImm { op, .. }
-            | Inst::AddSubShifted { op, shift: Shift::Lsl, amount: 0, .. },
-        ) => !op.set_flags,
+        Op::I(Inst::AddSubImm { op, .. } | Inst::AddSubShifted { op, shift: Shift::Lsl, amount: 0, .. }) => {
+            !op.set_flags
+        }
         Op::I(
             Inst::LogicImm { op: Logic::And | Logic::Orr | Logic::Eor, .. }
             | Inst::LogicShifted { op: Logic::And | Logic::Orr | Logic::Eor, shift: Shift::Lsl, amount: 0, .. }

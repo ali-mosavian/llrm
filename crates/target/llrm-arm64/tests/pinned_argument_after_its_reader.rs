@@ -1,7 +1,7 @@
 //! Sink-and-fold took a register `add` or `eor` (`ADDXrr`, `EORXrr`) as dearer
-//! than a move, so it did not make the argument in `x0` at its copy: `add x9, x19, x9;
-//! neg w1, w0; mov x0, x9` (QB funcs.o `func_right`, +4 B a call). The pin
-//! makes `add x0, x19, x8` after the `neg`.
+//! than a move, so it did not make the argument in `x0` at its copy: `add x9,
+//! x19, x9; neg w1, w0; mov x0, x9` (QB funcs.o `func_right`, +4 B a call). The
+//! pin makes `add x0, x19, x8` after the `neg`.
 
 use llrm_arm64::driver::{self, Level};
 use llrm_arm64::machine::Platform;
