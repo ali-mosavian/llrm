@@ -956,16 +956,6 @@ impl Tti for X86 {
         self.tuning.unroll_trial_at_size
     }
 
-    /// -O1 is strict on bytes where the -Os trial is
-    /// (`unroll_trial_bytes_strict`): a peel copies the loop body.
-    fn peels_at_o1(&self) -> bool {
-        !self.tuning.unroll_trial_bytes_strict
-    }
-
-    fn unroll_trial_bytes_strict(&self) -> bool {
-        self.tuning.unroll_trial_bytes_strict
-    }
-
     fn unroll_trial_nests_only(&self) -> bool {
         self.tuning.unroll_trial_nests_only
     }
@@ -1042,17 +1032,8 @@ impl Tti for X86 {
 
     /// DEVIATE INL-O1 SIZE: the inliner counts a callee in bytes of code.
     fn inline_size_view(&self) -> Option<std::rc::Rc<dyn Tti>> {
-        ((self.tuning.inline_size_bytes || self.tuning.inline_trials_at_o1) && !self.size_bytes)
+        (self.tuning.inline_size_bytes && !self.size_bytes)
             .then(|| std::rc::Rc::new(X86 { size_bytes: true, ..self.clone() }) as std::rc::Rc<dyn Tti>)
-    }
-
-    /// `Tuning::inline_trials_at_o1` alone gives the byte view to -O1 only: the
-    /// -O2 and -O3 callers keep the units their rate was fitted in.
-    fn inline_size_view_at(
-        &self,
-        speed: bool,
-    ) -> Option<std::rc::Rc<dyn Tti>> {
-        if speed && !self.tuning.inline_size_bytes { None } else { self.inline_size_view() }
     }
 
     fn access_address_cost(
@@ -1061,7 +1042,7 @@ impl Tti for X86 {
         kind: CostKind,
     ) -> Cost {
         if self.size_bytes && kind == CostKind::CodeSize {
-            return crate::sizes::address(form, self.quad);
+            return crate::sizes::address(form);
         }
         Cost::FREE
     }
@@ -1154,7 +1135,7 @@ impl Tti for X86 {
         kind: CostKind,
     ) -> Cost {
         if self.size_bytes && kind == CostKind::CodeSize {
-            return crate::sizes::call(arguments, self.quad);
+            return crate::sizes::call(arguments);
         }
         Cost::BASIC * (arguments + 1)
     }
@@ -1175,7 +1156,7 @@ impl Tti for X86 {
         }
         let arguments = shape.arguments.len() as i64;
         if self.size_bytes {
-            return Some(crate::sizes::call(arguments, self.quad));
+            return Some(crate::sizes::call(arguments));
         }
         Some(Cost::of((Cost::BASIC.value * (arguments + 1) * self.call_code_size_percent() + 50) / 100))
     }
@@ -1257,15 +1238,15 @@ impl Tti for X86 {
     }
 
     fn inline_trials_at_o1(&self) -> bool {
-        self.tuning.inline_size_bytes || self.tuning.inline_trials_at_o1
+        self.tuning.inline_size_bytes
     }
 
     fn inline_size_view_is_measured(&self) -> bool {
-        self.tuning.inline_size_bytes || self.tuning.inline_trials_at_o1
+        self.tuning.inline_size_bytes
     }
 
     fn inline_second_round_at_o1(&self) -> bool {
-        self.tuning.inline_size_bytes || self.tuning.inline_trials_at_o1
+        self.tuning.inline_size_bytes
     }
 
     fn memset_gap_merge_at_size(&self) -> bool {
@@ -1488,10 +1469,6 @@ impl Tti for X86 {
         self.tuning.unroll_partial_threshold
     }
 
-    fn unroll_jam_exact_count(&self) -> bool {
-        self.tuning.unroll_jam_exact_count
-    }
-
     fn constant_hoisting(&self) -> bool {
         self.tuning.constant_hoisting
     }
@@ -1651,10 +1628,6 @@ impl Tti for X86 {
 
     fn opt_size_inline_outline_skips_folded_copies(&self) -> bool {
         true
-    }
-
-    fn inline_trial_defers_to_shared_growth(&self) -> bool {
-        self.tuning.inline_trial_defers_to_shared_growth
     }
 
     fn add_to_or_disjoint(&self) -> bool {
@@ -2122,14 +2095,6 @@ impl Tti for X86 {
         self.tuning.inline_size_hot_growth_percent
     }
 
-    fn unroll_promotion_fits_registers(&self) -> bool {
-        self.tuning.unroll_promotion_fits_registers
-    }
-
-    fn unroll_store_immediate_bits(&self) -> u32 {
-        self.tuning.unroll_store_immediate_bits
-    }
-
     fn lsr_size_model(&self) -> Option<llrm_mir::tti::LsrSizeModel> {
         self.tuning
             .lsr_size_order
@@ -2468,7 +2433,7 @@ impl Tti for X86 {
         kind: CostKind,
     ) -> Cost {
         if self.size_bytes && kind == CostKind::CodeSize {
-            return crate::sizes::cmp_sel(op, ty, self.cmov, self.quad);
+            return crate::sizes::cmp_sel(op, ty, self.cmov);
         }
         let Some((count, _)) = legalized(ty, self.native()) else { return Cost::INVALID };
         if let Some(each) = sse_cmp_sel(self, op, ty).and_then(|row| row[kind.index()]) {
@@ -2493,7 +2458,7 @@ impl Tti for X86 {
         stored_constant: bool,
     ) -> Cost {
         if self.size_bytes && kind == CostKind::CodeSize {
-            return crate::sizes::memory(op, ty, stored_constant, self.quad);
+            return crate::sizes::memory(op, ty, stored_constant);
         }
         // Load latency is not modelled here: the base answers 4.
         if op == MemoryOp::Load && kind == CostKind::Latency {
@@ -2971,7 +2936,7 @@ impl Tti for X86 {
     ) -> Cost {
         use ArithOp::*;
         if self.size_bytes && kind == CostKind::CodeSize {
-            return crate::sizes::arithmetic(op, ty, second, self.quad);
+            return crate::sizes::arithmetic(op, ty, second);
         }
         let Some((count, legal)) = legalized(ty, self.native()) else { return Cost::INVALID };
         let none = OperandInfo::ANY;

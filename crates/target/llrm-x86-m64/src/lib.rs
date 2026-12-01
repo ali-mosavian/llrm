@@ -461,11 +461,6 @@ impl llrm_target::Target for M64 {
                             memset_gap_merge_at_size: true,
                             // DEVIATE LFTR-SIZE (owner x86-m64): see Tuning.
                             lftr_size_budget: 1,
-                            // DEVIATE OS-INLINE-GROWTH (owner
-                            // llrm-target-x86-m64, exit 2026-11-24; gcc-bar
-                            // only): see Tuning. m64 -Os sfm16_float_* -39 B
-                            // each, vla_callee_constant +8 B.
-                            inline_trial_defers_to_shared_growth: true,
                             // DEVIATE IPRA-OS-TRIAL (owner x87-cordic-2, exit
                             // 2026-12-05): see Tuning.
                             ipra_trial_at_size: true,
@@ -567,7 +562,6 @@ impl llrm_target::Target for M64 {
                             // completely peels a small loop at -Os when the
                             // code does not grow.
                             unroll_trial_at_size: Some(30),
-                            unroll_trial_bytes_strict: true,
                             // DEVIATE UNROLL-O1, UNROLL-O1-TRIAL (owner
                             // llrm-target-x86-m64, exit 2026-11-24): the m32
                             // entries,
@@ -597,11 +591,7 @@ impl llrm_target::Target for M64 {
                             // (QB operands.c `hot_operand` into `hot_int`:
                             // 16,542 -> 11,101 B).
                             inline_size_guard_yields_to_inlinehint: true,
-                            // DEVIATE UP1-REG at m64 (owner m64, exit
-                            // 2026-11-20): promoted arrays that exceed the
-                            // registers are not free (fpbench -O2
-                            // +815 B for -75 clocks). The byte rate follows the
-                            // clock pricing. UP1 is retired at m64: bytes are
+                            // UP1 is retired at m64: bytes are
                             // not counted at -O1..-O3 (ruling 2026-11-14), so a
                             // full unroll is the pin's threshold, not a price.
                             // At 312 milliclocks a byte `rotate_small` kept its
@@ -614,9 +604,6 @@ impl llrm_target::Target for M64 {
                             // 2026-12-05): see `Tuning`.
                             inline_last_call_in_cold_site: true,
                             unroll_prices_nest: true,
-                            unroll_promotion_fits_registers: true,
-                            // `mov m64, imm32`: sign-extended.
-                            unroll_store_immediate_bits: 32,
                             rotation_guard_must_fold_at_size: true,
                             // DEVIATE SELOPT-C (owner m64-b, exit 2026-11-24):
                             // see
@@ -631,10 +618,6 @@ impl llrm_target::Target for M64 {
                             // and -O3. -O1 and -Os unchanged.
                             speed_inline_milliclocks_per_byte: 0,
                             inline_trial_keeps_shrinking_copy: true,
-                            // DEVIATE INL-O1-TRIAL-M64 (owner
-                            // llrm-target-x86-m64, exit 2026-11-24): see
-                            // Tuning.
-                            inline_trials_at_o1: true,
                             inline_chain_trial: true,
                             // DEVIATE ROTATION-TRIAL at m64 (owner x86-m64,
                             // exit 2026-12-05, as m32's
@@ -682,18 +665,16 @@ impl llrm_target::Target for M64 {
                             // exit 2026-11-20), as m32.
                             ipsccp_widen_keeps_sign: true,
                             ipsccp_widen_keeps_sign_at_size: true,
-                            // DEVIATE UJ2 (owner m64, exit 2026-11-14):
+                            // DEVIATE UJ2 (owner x86-m64, exit 2026-12-31 or
+                            // when the pin's instructions:u on particle are
+                            // within 1%; measured 2026-12-01 at 8839355d1e,
+                            // native m64 bench, the pin's instructions:u over
+                            // ours: O3 1.802 (particle)):
                             // BasicTTIImpl's 28-micro-op loop buffer gave the
                             // jam of an outer loop of that size a count of 0
                             // (particle -O3: 15850 cycles, gcc's jam 10262);
                             // the full-unroll threshold instead.
                             unroll_jam_partial_threshold: Some(300),
-                            // DEVIATE UJ3 (owner m64, exit 2026-11-20): the pin
-                            // never jams on X86; ours takes an exact divisor of
-                            // a known outer trip count (particle -O3: count 3
-                            // of 100 left a nest copy,
-                            // +433 B, +8.6% clk).
-                            unroll_jam_exact_count: true,
                             // CH-STAGED (owner m64, exit 2026-11-20): the pin
                             // hoists constants after LSR on every target; m64
                             // first.
@@ -722,8 +703,7 @@ impl llrm_target::Target for M64 {
                             // DEVIATE DIVVAR-SIZE (owner x87-cordic-2, exit
                             // 2026-11-30): see Tuning.
                             div_by_variable_size_cost: Some(4),
-                            // DEVIATE SP-O3 (owner llrm-target-x86-m64-b, exit
-                            // 2026-11-30): see Tuning.
+                            // DEVIATE SP-O3 (owner x86-m64): see Tuning.
                             split_paths_at_o3: true,
                             ..llrm_mir::target::Tuning::PIN
                         })

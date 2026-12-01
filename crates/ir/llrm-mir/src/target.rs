@@ -181,11 +181,6 @@ pub struct Tuning {
     /// kept. QB core m64 Os -426 B, tests/c Os -190 B, none worse. false: the
     /// pin's.
     pub ipra_trial_at_size: bool,
-    /// DEVIATE UNROLL-OS-TRIAL-STRICT (owner llrm-target-x86-m64, exit
-    /// 2026-11-24): the unroll trials weigh the code alone: the constants a
-    /// loop's removal frees are data, which a code-size column does not count.
-    /// False: code and data.
-    pub unroll_trial_bytes_strict: bool,
     /// Whether the -Os inliner counts the saving of a callee that goes with its
     /// last call in instruction units, as the pin does. False (D13): the
     /// saving is not taken, because a copy carries more bytes than its
@@ -200,12 +195,6 @@ pub struct Tuning {
     pub frame_slot_add_with_saved: bool,
     /// `Tti::inline_trial_cold_margin`.
     pub inline_trial_cold_margin: i64,
-    /// DEVIATE INL-O1-TRIAL-M64 (owner llrm-target-x86-m64, exit 2026-11-24):
-    /// `inline_size_bytes` at -O1 alone (the byte-measured size view, the
-    /// second round, and the trial of a callee the bound refused, kept
-    /// where the caller comes out smaller); the -O2 and -O3 callers keep the
-    /// units. False: the bound's verdict stands.
-    pub inline_trials_at_o1: bool,
     /// DEVIATE RL-EXITING-LATCH (owner x86-m32, exit 2026-12-22, measured
     /// 2026-12-01 by ablation (the pin's value for this id, stamp d41ccca1c3),
     /// the pin's minus ours: mandel m32 -O1 +1.9% clk (+11,253), -O2/-O3 +1.8%,
@@ -446,8 +435,10 @@ pub struct Tuning {
     pub div_by_variable_size_cost: Option<u32>,
     /// gcc's `-fsplit-paths` (on at `-O3`): the join block of a loop's latch
     /// diamond is copied into its arm (`splitpaths.rs`). DEVIATE SP-O3
-    /// (owner llrm-target-x86-m64-b, exit 2026-11-30): a target takes it
-    /// once measured; false: the pin's, none.
+    /// (owner x86-m64, exit 2026-12-31 or when the pin's instructions:u on
+    /// bintree are within 1%; measured 2026-12-01 at 8839355d1e, native m64
+    /// bench, the pin's instructions:u over ours: O3 1.044 (bintree 1.133)): a
+    /// target takes it once measured; false: the pin's, none.
     pub split_paths_at_o3: bool,
     /// `UnrollingPreferences::PartialThreshold`: what a partly unrolled loop
     /// (the runtime unroll, the unroll-and-jam outer count) may total; none:
@@ -458,10 +449,6 @@ pub struct Tuning {
     /// inner one, which stays rolled, so a loop-buffer sized threshold
     /// refuses every nest.
     pub unroll_jam_partial_threshold: Option<u32>,
-    /// The unroll-and-jam (D1) takes, of a known outer trip count, the
-    /// largest count that divides it (2 or more) rather than one that leaves
-    /// a remainder: the remainder is a copy of the whole nest.
-    pub unroll_jam_exact_count: bool,
     /// `ConstantHoisting` runs after LSR, as the pin's `addIRPasses` does for
     /// every target (CH-STAGED: enabled target by target, each with its A/B).
     pub constant_hoisting: bool,
@@ -742,22 +729,6 @@ pub struct Tuning {
     /// zero-test form needs `smax(n, 1)` (fib `k`: cmp, mov, cmovl = 8 B
     /// before the loop).
     pub lftr_size_budget: u32,
-    /// DEVIATE OS-INLINE-GROWTH: an -Os caller's SZ2 trial does not re-decide a
-    /// site the by-size guard refused where the callee stays and has two or
-    /// more calls left: the guard's growth over all of them stands, as gcc's
-    /// `estimate_growth` at -Os. Its byte estimate was -22 B a copy where the
-    /// objects grew +5.
-    pub inline_trial_defers_to_shared_growth: bool,
-    /// A full unroll's discount for a local array it makes constant-indexed
-    /// (promoted to registers) holds only while the promoted elements fit the
-    /// register file (UP1). false: every such access is free.
-    pub unroll_promotion_fits_registers: bool,
-    /// The signed width of the immediate a store of an integer takes (x86-64:
-    /// 32, sign-extended to the store's width); 0: the target has no
-    /// store-immediate form. A full unroll's constants that fit it
-    /// are instruction bytes, not live values
-    /// (`Tti::unroll_store_immediate_bits`).
-    pub unroll_store_immediate_bits: u32,
     /// DEVIATE LSR-SIZE (owner x86-m32, exit 2026-12-21): see
     /// `Tti::lsr_size_model` (`LsrSizeModel::X86`).
     /// Measured 2026-12-01 by ablation (the pin's value for this id, stamp
@@ -841,8 +812,8 @@ pub struct Tuning {
     pub splits_invariant_fmuladd: bool,
     /// UP1 for the floats of an x87 target: the register file a promoted
     /// float array's elements must fit is the x87 stack (`x87_stack_slots`,
-    /// 8), which holds nothing across the nest's inner loops. Ints keep the
-    /// rule above. false: floats are free (DEVIATE UP1-X87, owner x87).
+    /// 8), which holds nothing across the nest's inner loops. false: floats
+    /// are free (DEVIATE UP1-X87, owner x87).
     pub unroll_promotion_fits_x87_stack: bool,
     /// A size build rotates a loop only when the header's exit test folds in
     /// the preheader (RS1): an unfolded copy is a compare and a branch, more
@@ -1028,12 +999,10 @@ impl Tuning {
         unroll_trial_at_size: None,
         ipra_binds_local: false,
         ipra_trial_at_size: false,
-        unroll_trial_bytes_strict: false,
         inline_dying_credit_at_os: true,
         inline_trial_keeps_shrinking_copy: false,
         frame_slot_add_with_saved: false,
         inline_trial_cold_margin: 0,
-        inline_trials_at_o1: false,
         rotate_exiting_latch_when_guard_folds: false,
         inline_never_grows_without_rate: false,
         jump_threading_latch_trial_at_size: false,
@@ -1077,7 +1046,6 @@ impl Tuning {
         split_paths_at_o3: false,
         unroll_partial_threshold: None,
         unroll_jam_partial_threshold: None,
-        unroll_jam_exact_count: false,
         constant_hoisting: false,
         zext_imm_is_basic: false,
         x87_stack_slots: None,
@@ -1122,9 +1090,6 @@ impl Tuning {
         memset_gap_merge_at_size: false,
         inline_chain_trial: false,
         lftr_size_budget: 4,
-        inline_trial_defers_to_shared_growth: false,
-        unroll_promotion_fits_registers: false,
-        unroll_store_immediate_bits: 0,
         lsr_size_order: false,
         vector_float_costs: false,
         lsr_drop_worse_at_size: false,

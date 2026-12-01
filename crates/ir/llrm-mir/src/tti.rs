@@ -1681,19 +1681,8 @@ pub trait Tti {
         None
     }
 
-    /// Whether a priced full unroll counts a promoted local array's accesses
-    /// as free only while its elements fit the registers (UP1).
-    fn unroll_promotion_fits_registers(&self) -> bool {
-        false
-    }
-
-    /// The signed bits of the immediate a store takes; 0: none (the stored
-    /// constant needs a register).
-    fn unroll_store_immediate_bits(&self) -> u32 {
-        0
-    }
-
-    /// The same for the floats of an x87 target, against the stack's slots.
+    /// Whether a priced full unroll counts a promoted local array's float
+    /// accesses as free only while its elements fit the x87 stack's slots.
     fn unroll_promotion_fits_x87_stack(&self) -> bool {
         false
     }
@@ -1803,19 +1792,6 @@ pub trait Tti {
     /// away in the preheader, the pin's no-copy limit notwithstanding.
     /// False: the pin.
     fn rotation_free_guard_at_minsize(&self) -> bool {
-        false
-    }
-
-    /// The fewest calls a callee has in the module for the bound above to hold
-    /// its sites (a callee called once is the pin's: the copy
-    /// meets constants the cost model follows, and folds with the sites around
-    /// it).
-    /// Whether an -Os caller's SZ2 trial also inlines the sites its splice
-    /// brings (`Tuning::inline_chain_trial`).
-    /// An -Os caller's SZ2 trial leaves a callee that stays, with two or more
-    /// calls left, to the by-size guard
-    /// (`Tuning::inline_trial_defers_to_shared_growth`).
-    fn inline_trial_defers_to_shared_growth(&self) -> bool {
         false
     }
 
@@ -2173,11 +2149,6 @@ pub trait Tti {
     /// counts what folds away; the pin's optsize threshold is 0 and never
     /// looks.
     fn unroll_trial_by_analyzed_cost(&self) -> bool {
-        false
-    }
-
-    /// `Tuning::unroll_trial_bytes_strict`.
-    fn unroll_trial_bytes_strict(&self) -> bool {
         false
     }
 
@@ -2792,11 +2763,6 @@ pub trait Tti {
     /// table); none: `unroll_partial_threshold_override`'s.
     fn unroll_jam_partial_threshold_override(&self) -> Option<u32> {
         None
-    }
-
-    /// Tuning `unroll_jam_exact_count`.
-    fn unroll_jam_exact_count(&self) -> bool {
-        false
     }
 
     /// Tuning `constant_hoisting`.
