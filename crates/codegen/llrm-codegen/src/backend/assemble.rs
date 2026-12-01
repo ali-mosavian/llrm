@@ -525,8 +525,19 @@ pub fn assembled_by(
             }
             GlobalKind::Function(function) if !function.is_declaration() => {
                 let unselected = |error: isel::Unselected| format!("@{name}: {}", error.0);
-                let Machined { body, reserve, calls, inline, inline_symbols, far, pops, popped, registers, .. } =
-                    done.swap_remove(&id).expect("every function with a body was machined");
+                let Machined {
+                    body,
+                    reserve,
+                    calls,
+                    inline,
+                    inline_places,
+                    inline_symbols,
+                    far,
+                    pops,
+                    popped,
+                    registers,
+                    ..
+                } = done.swap_remove(&id).expect("every function with a body was machined");
                 let body = timed("masm cleaned returns", || {
                     masm::cleaned_returns(
                         &addressvalues::converted(&body),
@@ -597,7 +608,18 @@ pub fn assembled_by(
                         }
                         callees.insert(
                             *at,
-                            masm::Callee { name: callee.clone(), far: false, pops: 0, code: Some(parts), tail: false },
+                            masm::Callee {
+                                name: callee.clone(),
+                                far: false,
+                                pops: 0,
+                                code: Some(parts),
+                                frame_free: crate::backend::framefree::inline_frame_free(
+                                    u32::from(body.bits),
+                                    target.basic,
+                                    inline_places.get(at),
+                                ),
+                                tail: false,
+                            },
                         );
                         continue;
                     }
@@ -1556,7 +1578,15 @@ fn staged(
             if target.cpu.size && !target.cpu.register_inline_frees_frame_at_size {
                 !inline.is_empty()
             } else {
-                inline.values().any(|bytes| !crate::backend::framefree::register_operations_only(bytes))
+                inline
+                    .iter()
+                    .any(
+                        |(at, bytes)| !crate::backend::framefree::inline_frame_free(
+                            u32::from(body.bits),
+                            target.basic,
+                            inline_places.get(at),
+                        ) && !crate::backend::framefree::register_operations_only(bytes),
+                    )
             },
             false,
             landing.is_some(),

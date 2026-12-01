@@ -712,6 +712,7 @@ pub fn finalized(
                     far: false,
                     pops: 0,
                     code: Some(vec![masm::InlinePart::Bytes(code)]),
+                    frame_free: false,
                     tail: false,
                 },
             );
@@ -1278,6 +1279,7 @@ fn procedure(
                     far: false,
                     pops: 0,
                     code: Some(vec![masm::InlinePart::Bytes(code.clone())]),
+                    frame_free: false,
                     tail: false,
                 },
             );
