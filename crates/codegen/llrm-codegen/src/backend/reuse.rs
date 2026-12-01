@@ -6,7 +6,7 @@
 //!
 //! - its printed IR, header and body (`llrm_mir::print::functions`): the
 //!   attributes, `optsize`/`minsize` and `target-features` among them;
-//! - the headers of the defined functions it names ([`text`]): a call reads its
+//! - the headers of the defined functions it names (`text`): a call reads its
 //!   callee's signature, attributes and linkage;
 //! - the module around it (`llrm_mir::print::surroundings`): the data layout,
 //!   types, variables, declarations, metadata;
@@ -17,6 +17,15 @@
 //!
 //! `LLRM_MEMO_VERIFY=1`: every function a build would take is lowered again
 //! and must come out equal; a difference panics.
+//!
+//! # Used by
+//! `llrm_arm64::lowered`, for every -Os trial build.
+//!
+//! # Example
+//! An -Os trial that unrolls one loop of `f` changes `f`'s text alone: its
+//! build lowers `f` again and takes every other function from the base
+//! build. Where the new `f` writes other registers, each caller of `f` is
+//! lowered again too: its read of them no longer stands.
 
 use std::cell::RefCell;
 use std::rc::Rc;
