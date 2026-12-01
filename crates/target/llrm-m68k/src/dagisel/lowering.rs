@@ -136,11 +136,13 @@ pub fn target_lowering_with(
     set(&[Mul, SDiv, UDiv], &[MVT::I32], wide);
     set(&[Mul], &[MVT::I64], Action::LibCall);
     set(&[SRem, URem], &[MVT::I8, MVT::I16], Action::Legal);
-    // DEVIATE M68K-REM32 (owner m68k, exit 2026-11-27): from the 68020 there
+    // DEVIATE M68K-REM32 (owner m68k, exit 2027-01-31, measured 2026-12-01 by
+    // ablation, QB qb-canonical 126 modules, llc c3f83d32e0): QB 68020 off is
+    // +18 to +204 B a level, clocks 68020 -O2 +0.14%. From the 68020 there
     // is a 32-bit divide, so `x % y` is `x - (x / y) * y` (the legalizer's own
     // `ExpandNode` for SREM/UREM) and links no `__modsi3`; gcc divides
     // inline. The pin keeps `LibCall` on every CPU (M68kISelLowering.cpp
-    // L100).
+    // L100). Exit: the pin's is no worse on QB m68k.
     set(&[SRem, URem], &[MVT::I32], if m68020 { Action::Expand } else { Action::LibCall });
     for op in [UDivRem, SDivRem, MulHS, MulHU, UMulLoHi, SMulLoHi] {
         set(&[op], &[MVT::I8], Action::Promote);
@@ -174,11 +176,14 @@ pub fn target_lowering_with(
     // table entry, then an indirect jump
     set(&[BrJT], &[MVT::Other], Action::Expand);
     set(&[Select, SetCC, SetCCCarry], &int, Action::Custom);
-    // DEVIATE M68K-ABS-SELECT (owner m68k, exit 2026-11-24): `abs` is a
+    // DEVIATE M68K-ABS-SELECT (owner m68k, exit 2027-01-31, measured 2026-12-01
+    // by ablation, QB qb-canonical 126 modules, llc c3f83d32e0): QB off is
+    // +32 to +118 B every cell, clocks 68020 -O2 equal (0.9997). `abs` is a
     // compare and a conditional negate (`tst`, `bpl`, `neg`), as gcc emits it.
     // The pin keeps `expandABS`, `(x ^ s) - s` for `s = x >>s 31`: a shift by
     // 31 is a register count on the 68000 (`asr.l` takes 1..8 as an
-    // immediate, 6 + 2n clocks) and ties up a second register.
+    // immediate, 6 + 2n clocks) and ties up a second register. Exit: the
+    // pin's is no larger on QB m68k.
     set(&[Abs], &int, Action::Custom);
     set(&[BSwap], &[MVT::I8, MVT::I16], Action::Expand);
     set(&[BSwap], &[MVT::I32], Action::Legal);
@@ -192,7 +197,7 @@ pub fn target_lowering_with(
     // count called against inline: u64 O2 -12 B and +1000 clk (+3% to +18% in
     // all six cells), u32 +24 B, so the 68020 and later stay inline at speed
     // levels; size-built functions choose per module (M68K-SIZE-LIBCALL, see
-    // `libcalls`). Owner m68k. Exit: 2026-11-30.
+    // `libcalls`). Owner m68k; see the marker in `legalize_types`.
     if !m68020 {
         set(&[CtLzZeroPoison, CtTzZeroPoison, CtPop], &[MVT::I32, MVT::I64], Action::LibCall);
     }
@@ -385,12 +390,14 @@ impl llrm_codegen::backend::selectiondag::dag_combiner::CombineHooks for M68kLow
         })
     }
 
-    /// DEVIATE M68K-HALF-MUL-CONST (owner m68k, exit 2026-11-24):
-    /// the pin has no half multiply, so `(short n) * 1000` is `ext.l` and
-    /// `muls.l` or `__mulsi3`; gcc has `muls.w #1000,%d1` (4 B). A multiply by
-    /// a constant that fits the half is `muls.w` / `mulu.w` with the
-    /// constant as the immediate unless the level's price takes a chain
-    /// under it.
+    /// DEVIATE M68K-HALF-MUL-CONST (owner m68k, exit 2027-01-31, measured
+    /// 2026-12-01 by ablation, llc c3f83d32e0): QB off is +22 to +884 B
+    /// every cell, clocks 68020 -O2 equal (0.9998). Exit: the pin's is no
+    /// larger on QB m68k. The pin has no half multiply, so `(short n) * 1000`
+    /// is `ext.l` and `muls.l` or `__mulsi3`; gcc has `muls.w #1000,%d1` (4
+    /// B). A multiply by a constant that fits the half is `muls.w` /
+    /// `mulu.w` with the constant as the immediate unless the level's price
+    /// takes a chain under it.
     fn half_multiply_by_constant(
         &self,
         vt: EVT,

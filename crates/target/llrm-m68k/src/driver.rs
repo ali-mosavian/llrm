@@ -453,12 +453,7 @@ fn lowered(
                 },
             )
     } else {
-        // DEVIATE UNROLL-NEST-TRIAL (-O2, -O3): the pin's threshold, for the
-        // loops with a subloop
-        M68kMachine { cpu }
-            .tti()
-            .filter(|tti| tti.unroll_trial_nests_at_speed())
-            .map(|_| llrm_transforms::loopunrollpass::pin_full_unroll_threshold(if level == Level::O3 { 3 } else { 2 }))
+        None
     };
     let plain = |module: Module, kept: Option<Kept>| Lowered { module, kept };
     let Some(limit) = limit.filter(|_| !noted.is_empty() && units <= TRIAL_MAX_UNITS) else {
