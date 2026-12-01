@@ -84,8 +84,8 @@ pub enum Op {
     },
     /// `dst = PHI [value, predecessor]..`, first in its block: the value it
     /// takes from each predecessor, named by that block's label. Selection
-    /// makes it (as the pin's ISel does) and [`lower_phis`] turns it into
-    /// copies (`PHIElimination`); no later phase sees one.
+    /// makes it (as the pin's ISel does) and the shared `PHIElimination`
+    /// turns it into copies; no later phase sees one.
     Phi {
         dst: Reg,
         incoming: Vec<(Reg, String)>,
@@ -442,8 +442,9 @@ pub struct MFunc {
     /// when the selector kept none.
     pub block_ids: HashMap<String, u32>,
     pub edge_probs: Vec<(u32, u32, u32)>,
-    /// The critical edges `lower_phis` split: `(from, to, the block made)`, by
-    /// label. The block odds of the edge it replaced are the new block's.
+    /// The critical edges split (`SplitCriticalEdge`): `(from, to, the block
+    /// made)`, by label. The block odds of the edge it replaced are the new
+    /// block's.
     pub split_edges: Vec<(String, String, String)>,
     /// The joins early if-conversion made, `(head, tail)` by label in the
     /// order made: the tail's operations and edges are the head's.
@@ -528,6 +529,48 @@ pub fn block_label(
 
 pub fn branch_to(label: &str) -> Op {
     Op::I(Inst::Branch { link: false, target: Target::Label(label.to_owned()) })
+}
+
+/// Splits the edge `from -> to` (`MachineBasicBlock::SplitCriticalEdge`): an
+/// empty block that jumps to `to` goes right after `from`, and `from`'s
+/// branches to `to` go to it. Recorded in `split_edges`, so the block odds
+/// follow. Returns the new block's index.
+pub fn split_edge(
+    function: &mut MFunc,
+    from: usize,
+    to: usize,
+) -> usize {
+    let label = function.blocks[to].label.clone();
+    let edge = (0..)
+        .map(|n| format!(".L{}.e{n}", function.name))
+        .find(|edge| function.blocks.iter().all(|block| block.label != *edge))
+        .expect("an unused label");
+    let next = function.blocks.get(from + 1).map(|block| block.label.clone());
+    let source = &mut function.blocks[from];
+    let ran_on = falls_through(source);
+    for op in &mut source.ops {
+        match op {
+            Op::I(
+                Inst::Branch { target, .. }
+                | Inst::BranchCond { target, .. }
+                | Inst::CompareBranch { target, .. }
+                | Inst::TestBranch { target, .. },
+            ) if *target == Target::Label(label.clone()) => *target = Target::Label(edge.clone()),
+            Op::JumpTable { targets, .. } => {
+                for entry in targets.iter_mut().filter(|entry| **entry == label) {
+                    *entry = edge.clone();
+                }
+            }
+            _ => {}
+        }
+    }
+    // The new block now follows `from`: what `from` ran into needs a jump.
+    if ran_on && let Some(next) = next.filter(|next| *next != label) {
+        source.ops.push(branch_to(&next));
+    }
+    function.split_edges.push((function.blocks[from].label.clone(), label.clone(), edge.clone()));
+    function.blocks.insert(from + 1, MBlock { label: edge, ops: vec![branch_to(&label)].into() });
+    from + 1
 }
 
 /// Whether control leaves `block` by running into the block after it: nothing
@@ -653,175 +696,6 @@ pub fn remove_unreachable_blocks(function: &mut MFunc) {
             }
         }
     }
-}
-
-/// Phi elimination (`PHIElimination::LowerPHINode`,
-/// llvm/lib/CodeGen/PHIElimination.cpp): each phi `d = phi [v, p]..` gets a
-/// register `i` of its own; `i = COPY v` goes at the end of each predecessor
-/// `p`, before its branches, and `d = COPY i` at the top of the phi's block. A
-/// predecessor with several successors gets a block on the edge for its copies
-/// (laid out right after its source, as `SplitCriticalEdge` does), so a copy
-/// never runs on a path that does not take the phi.
-///
-/// DEVIATE ARM64-PHI-SPLIT (owner arm64-phi, exit 2026-11-24, gap 3 of
-/// docs/architecture/arm64-spike.md): every such edge is split,
-/// where the pin splits by liveness (`SplitPHIEdges`). Selection used to split
-/// the same edges, so the code is the same. The registers of the phis' edges
-/// are numbered here, after selection, in the pin's order (`LowerPHINode`:
-/// [L372](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/PHIElimination.cpp#L372),
-/// [L415](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/PHIElimination.cpp#L415),
-/// [L620](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/PHIElimination.cpp#L620)),
-/// so an exact priority tie in the greedy allocator (lower vreg index first)
-/// can fall the other way than before: jpeg_single -O3 is +36 B and +0.054%
-/// executed for that reason (2026-11-09, closed as pin-faithful tie-order).
-pub fn lower_phis(function: &mut MFunc) -> Result<(), String> {
-    let count = function.blocks.len();
-    let labels: HashMap<&str, usize> =
-        function.blocks.iter().enumerate().map(|(at, block)| (block.label.as_str(), at)).collect();
-    // The edges' copies `(via, value)` by `(predecessor, block)`, in phi order.
-    let mut edge_copies: HashMap<(usize, usize), Vec<(Reg, Reg)>> = HashMap::default();
-    let mut heads: Vec<Vec<(Reg, Reg)>> = vec![Vec::new(); count];
-    let mut phis: Vec<Vec<(Reg, Vec<(Reg, String)>)>> = vec![Vec::new(); count];
-    for (at, block) in function.blocks.iter().enumerate() {
-        for op in block.ops.iter().take_while(|op| matches!(op, Op::Phi { .. })) {
-            let Op::Phi { dst, incoming } = op else { unreachable!("filtered to phis") };
-            phis[at].push((*dst, incoming.clone()));
-        }
-    }
-    let labels: HashMap<String, usize> = labels.into_iter().map(|(label, at)| (label.to_owned(), at)).collect();
-    for (at, block_phis) in phis.iter().enumerate() {
-        for (dst, incoming) in block_phis {
-            let via = match dst {
-                Reg::Gpr(_) => Reg::Gpr(function.gpr()),
-                Reg::Fpr(_) => Reg::Fpr(function.fpr()),
-            };
-            heads[at].push((*dst, via));
-            for (value, from) in incoming {
-                let from = *labels.get(from).ok_or_else(|| format!("a phi names the unknown block {from}"))?;
-                edge_copies.entry((from, at)).or_default().push((via, *value));
-            }
-        }
-    }
-    for (at, block) in function.blocks.iter_mut().enumerate() {
-        if phis[at].is_empty() {
-            continue;
-        }
-        let skip = phis[at].len();
-        let rest = std::mem::take(&mut block.ops).into_iter().skip(skip);
-        block.ops = heads[at].iter().map(|&(dst, via)| (Op::Copy { dst, src: via }, None)).chain(rest).collect();
-    }
-    if edge_copies.is_empty() {
-        return Ok(());
-    }
-    let by_label: HashMap<&str, usize> = labels.iter().map(|(label, &at)| (label.as_str(), at)).collect();
-    let successors: Vec<Vec<usize>> = function
-        .blocks
-        .iter()
-        .enumerate()
-        .map(|(at, block)| {
-            let mut out = successors_of(block, at, count, &by_label);
-            let mut seen = Vec::new();
-            out.retain(|to| {
-                let fresh = !seen.contains(to);
-                seen.push(*to);
-                fresh
-            });
-            out
-        })
-        .collect();
-    let is_branch = |op: &Op| {
-        matches!(
-            op,
-            Op::I(Inst::Branch { .. } | Inst::BranchCond { .. } | Inst::CompareBranch { .. } | Inst::TestBranch { .. })
-        )
-    };
-    let mut edges: Vec<(usize, MBlock)> = Vec::new();
-    for (from, targets) in successors.iter().enumerate() {
-        let carrying: Vec<usize> =
-            targets.iter().copied().filter(|to| edge_copies.contains_key(&(from, *to))).collect();
-        if carrying.is_empty() {
-            continue;
-        }
-        let copies = |to: usize| -> Vec<Op> {
-            edge_copies[&(from, to)].iter().map(|&(via, value)| Op::Copy { dst: via, src: value }).collect()
-        };
-        // An `indirectbr`'s edges are never split (`canSplitCriticalEdge`): the
-        // jump lands on the block's own address, past any block made on the
-        // edge. The copies go before the jump, each into the phi's own fresh
-        // register, so the edges that do not read it are not harmed.
-        if let Some(jump) = function.blocks[from].ops.iter().position(|op| matches!(op, Op::IndirectJump { .. })) {
-            let mut at = jump;
-            for to in carrying {
-                for copy in copies(to) {
-                    function.blocks[from].ops.insert(at, copy);
-                    at += 1;
-                }
-            }
-            continue;
-        }
-        if targets.len() == 1 {
-            let ops = &mut function.blocks[from].ops;
-            let first_branch = ops.iter().rposition(|op| !is_branch(op)).map_or(0, |last| last + 1);
-            for (offset, copy) in copies(carrying[0]).into_iter().enumerate() {
-                ops.insert(first_branch + offset, copy);
-            }
-            continue;
-        }
-        for to in carrying {
-            let label = function.blocks[to].label.clone();
-            let edge = format!(".L{}.e{}", function.name, edges.len());
-            let mut body = copies(to);
-            body.push(branch_to(&label));
-            edges.push((from, MBlock { label: edge.clone(), ops: body.into() }));
-            function.split_edges.push((function.blocks[from].label.clone(), label.clone(), edge.clone()));
-            // Retarget the branches to `to`; a fall-through becomes a branch.
-            let mut retargeted = false;
-            for op in &mut function.blocks[from].ops {
-                match op {
-                    Op::I(
-                        Inst::Branch { target, .. }
-                        | Inst::BranchCond { target, .. }
-                        | Inst::CompareBranch { target, .. }
-                        | Inst::TestBranch { target, .. },
-                    ) if *target == Target::Label(label.clone()) => {
-                        *target = Target::Label(edge.clone());
-                        retargeted = true;
-                    }
-                    Op::JumpTable { targets, .. } | Op::IndirectJump { targets, .. } => {
-                        for entry in targets.iter_mut().filter(|entry| **entry == label) {
-                            *entry = edge.clone();
-                            retargeted = true;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            if !retargeted {
-                function.blocks[from].ops.push(branch_to(&edge));
-            }
-        }
-    }
-    // Each block lies right after its source (`SplitCriticalEdge` inserts it
-    // at `std::next(this)`, MachineBasicBlock.cpp#L1217): the later split of a
-    // source is nearer to it.
-    let originals = std::mem::take(&mut function.blocks);
-    let mut placed = Vec::with_capacity(originals.len() + edges.len());
-    let next_labels: Vec<Option<String>> =
-        (0..originals.len()).map(|at| originals.get(at + 1).map(|next| next.label.clone())).collect();
-    for (at, mut block) in originals.into_iter().enumerate() {
-        // The blocks put after it come between it and the block it ran into.
-        if edges.iter().any(|(from, _)| *from == at) && falls_through(&block) {
-            if let Some(next) = &next_labels[at] {
-                block.ops.push(branch_to(next));
-            }
-        }
-        placed.push(block);
-        for (_, edge) in edges.iter().filter(|(from, _)| *from == at).rev() {
-            placed.push(edge.clone());
-        }
-    }
-    function.blocks = placed;
-    Ok(())
 }
 
 /// The virtual registers some path reads before writing: a phi copy that

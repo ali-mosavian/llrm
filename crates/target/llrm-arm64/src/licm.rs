@@ -335,6 +335,50 @@ fn live_out(blocks: &[Block<Wrapped>]) -> HashMap<i64, BTreeSet<u32>> {
     blocks.iter().zip(out).map(|(block, live)| (block.at, live)).collect()
 }
 
+/// A preheader on the edge into each loop that
+/// [`licm_core::preheaders_to_make`] names (`getOrCreatePreheader`), split by
+/// [`crate::mfunc::split_edge`]. An edge out of a jump table or an indirect
+/// jump stays: `analyzeBranch` fails there, so `canSplitCriticalEdge` does.
+pub fn make_preheaders(
+    function: &mut crate::mfunc::MFunc,
+    size: bool,
+) {
+    if function.blocks.is_empty() {
+        return;
+    }
+    let count = function.blocks.len();
+    let labels = function.blocks.iter().enumerate().map(|(at, block)| (block.label.as_str(), at)).collect();
+    let view: Vec<Block<()>> = function
+        .blocks
+        .iter()
+        .enumerate()
+        .map(|(at, block)| Block {
+            at: at as i64,
+            succ: crate::mfunc::successors_of(block, at, count, &labels).into_iter().map(|to| to as i64).collect(),
+            phis: Vec::new(),
+            insns: Vec::new(),
+        })
+        .collect();
+    let wanted: Vec<(String, String)> = licm_core::preheaders_to_make(&view, 0, size)
+        .into_iter()
+        .map(|(from, to)| (function.blocks[from as usize].label.clone(), function.blocks[to as usize].label.clone()))
+        .collect();
+    for (from, to) in wanted {
+        let at = |label: &str| function.blocks.iter().position(|block| block.label == label).expect("a block");
+        let (from, to) = (at(&from), at(&to));
+        let unsplittable = function.blocks[from]
+            .ops
+            .iter()
+            .any(|op| matches!(
+                op,
+                crate::mfunc::Op::JumpTable { .. } | crate::mfunc::Op::IndirectJump { .. }
+            ));
+        if !unsplittable {
+            crate::mfunc::split_edge(function, from, to);
+        }
+    }
+}
+
 /// Moves what the loops of `function` recompute to their preheaders; whether
 /// anything moved.
 pub fn hoist(function: &mut MFunction<Class>) -> bool {

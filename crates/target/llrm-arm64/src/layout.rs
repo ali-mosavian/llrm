@@ -182,7 +182,7 @@ pub fn edge_odds(
         odds.retain(|&(f, _), _| f != from);
         odds.insert((from, to), (BranchProbability::get_one(), 0));
     }
-    // The odds of an edge `lower_phis` split are the new block's: the
+    // The odds of a split edge are the new block's: the
     // source's edge to it has the probability of the edge it replaced, and its
     // own edge is certain (`ReplaceUsesOfBlockWith`,
     // MachineBasicBlock.cpp#L1263; `NMBB->addSuccessor`, #L1276).
@@ -206,8 +206,9 @@ pub(crate) fn label_number(label: &str) -> Option<u32> {
 
 /// [`edge_odds`] keyed as `fold` reads it, by label number: the table keyed
 /// by position goes wrong once a block is inserted before another, as
-/// `lower_phis` does beside each source. A block made on an edge has no number,
-/// so the edge it replaced is stated again between the blocks that have one.
+/// `SplitCriticalEdge` does beside each source. A block made on an edge has no
+/// number, so the edge it replaced is stated again between the blocks that have
+/// one.
 pub fn odds_by_label_number(
     odds: &Odds,
     machine: &crate::mfunc::MFunc,
