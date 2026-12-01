@@ -1,6 +1,6 @@
-//! DEVIATE ROTATION-TRIAL and ROTATION-HOT on arm64 (beyond the pin; owner w11,
-//! exit 2026-12-05): the x86 driver's trial (`llrm_codegen::driver::trial`) for
-//! the arm64 driver.
+//! DEVIATE ROTATION-TRIAL and ROTATION-HOT on arm64 (beyond the pin; owner
+//! anyisa, exit 2026-12-05): the x86 driver's trial
+//! (`llrm_codegen::driver::trial`) for the arm64 driver.
 //!
 //! # How it works
 //! At -Os the pass rotates a counted loop whose copied guard does not fold, and
@@ -460,7 +460,7 @@ struct Guard {
     latch: (String, String),
 }
 
-/// DEVIATE ROTATION-TRIAL (beyond the pin; owner w11, exit 2026-12-05): the
+/// DEVIATE ROTATION-TRIAL (beyond the pin; owner anyisa, exit 2026-12-05): the
 /// guard in front of a loop enters it as often as the loop continues. The
 /// pin's odds give a copied guard's test its zero heuristic (5 in 8) and the
 /// header test of an unrotated loop its loop-exit odds (31 in 32), so one loop
@@ -550,7 +550,7 @@ pub fn keeps_unrotated(
     chooses(kept, other, |price| price.laid_out)
 }
 
-/// DEVIATE INLINEHINT-GROWTH-TRIAL (owner m16-b, exit 2026-12-20): whether the
+/// DEVIATE INLINEHINT-GROWTH-TRIAL (owner arm64, exit 2026-12-20): whether the
 /// compile that keeps the calls of `inlinehint` callees the -Os size guard
 /// would refuse is kept over `kept`. gcc's `-Os` inlines a declared-`inline`
 /// callee only where the unit does not grow; the pin's hint threshold lets it

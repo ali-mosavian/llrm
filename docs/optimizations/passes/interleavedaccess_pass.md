@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/interleavedaccess_pass.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/interleavedaccess_pass.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/interleavedaccess_pass.rs sha256:f9bce5af60cec9f822012f006e05fa0c57f0154d4bb2c75be2b43b676ae9b135 -->
+<!-- src: crates/opt/llrm-transforms/src/interleavedaccess_pass.rs sha256:c0a41eb6a15d15bd4c8d2766d0ce94d4258615a43cd0090e2ab3d6d161ddaee4 -->
 
 # interleavedaccess_pass
 
@@ -21,7 +21,7 @@ After SelectOptimize, before CodeGenPrepare, where the target
 `selects_interleaved_accesses`.
 
 ## Limits
-DEVIATE IAP-1 (owner llrm-w11-coalescer-join, exit 2026-11-24): a load
+DEVIATE IAP-1 (owner anyisa, exit 2026-11-24): a load
 with extract or binary-operator users (`tryReplaceExtracts`,
 `replaceBinOpShuffles`); a sub-vector over 128 bits (several stores);
 pointer elements; every 64-bit factor-2 store (the pin keeps those with

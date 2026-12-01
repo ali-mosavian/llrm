@@ -12,9 +12,14 @@
 //! The target must be within reach with room to spare, as it runs on the
 //! relaxed text and a branch that missed would be long.
 //!
-//! DEVIATE 6502-TAIL-MERGE (owner 6502, exit 2026-11-24): LLVM keeps the
+//! DEVIATE 6502-TAIL-MERGE (owner 6502, exit 2026-12-31): LLVM keeps the
 //! unconditional branch and never reads the flags a fall-through leaves; on the
 //! 6502 `jmp` is three bytes against a branch's two and the flags are free.
+//! Measured 2026-12-01 against the pin's value by a switch (81 programs, 6502
+//! product link, llc 0d2de4a353, with `tail_merge`): -34 B at -O1, -35 B at
+//! -Os (bytes decide there; +27,300 clk), -25 B at -O2 where clocks + 3 B are
+//! judged: +5,073 clk, worse on the clock-heavy cells by 0.03% (a layout
+//! effect: div_constants_long 102,117,249 against 102,082,348 clk for 14 B).
 //! Exit: D-6502 of #6259 moves it to the shared post-allocation jump
 //! optimisation (`jumps/branchfold`), where the flag fact is a target hook.
 //!
