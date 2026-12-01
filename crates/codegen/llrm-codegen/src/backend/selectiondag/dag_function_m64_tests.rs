@@ -1893,3 +1893,63 @@ declare {ty} @llvm.rint.{kind}({ty})
     let wide = names("x86_fp80", "f80");
     assert!(wide.iter().any(|one| one == "frndint"), "{wide:?}");
 }
+
+/// `sdiv`/`udiv <4 x i32>` by a splat was refused ("CannotSelect(MulHS)": SSE2
+/// has no vector high multiply, and the divide-by-constant combine took the
+/// node as legal), so no loop dividing by a constant could be vectorized. The
+/// pin's `LowerMULH` is `pmuludq` of the even and of the odd lanes, the high
+/// halves shuffled back, and for a signed divide the SSE2 fixup `pcmpgtd`,
+/// `pand`, `psubd`. Counts are the pin's `llc -O2` for divides by 10.
+#[test]
+fn an_m64_v4i32_divide_by_a_constant_is_the_pins_pmuludq_ladder() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let counts = |op: &str| -> Vec<(&'static str, usize)> {
+        let text = format!(
+            "{layout}define void @f(ptr %p) {{\n  %a = load <4 x i32>, ptr %p, align 16\n  \
+             %r = {op} <4 x i32> %a, <i32 10, i32 10, i32 10, i32 10>\n  \
+             store <4 x i32> %r, ptr %p, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let insns = done.body.insns();
+        let named = |name: &str| {
+            insns.iter().filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name))).count()
+        };
+        ["pmuludq", "pshufd", "punpckldq", "pcmpgtd", "pand", "psubd", "psrld", "psrad", "paddd"]
+            .into_iter()
+            .map(|name| (name, named(name)))
+            .collect()
+    };
+    assert_eq!(
+        counts("sdiv"),
+        [
+            ("pmuludq", 2),
+            ("pshufd", 3),
+            ("punpckldq", 1),
+            ("pcmpgtd", 1),
+            ("pand", 1),
+            ("psubd", 1),
+            ("psrld", 1),
+            ("psrad", 1),
+            ("paddd", 1)
+        ],
+        "sdiv"
+    );
+    assert_eq!(
+        counts("udiv"),
+        [
+            ("pmuludq", 2),
+            ("pshufd", 3),
+            ("punpckldq", 1),
+            ("pcmpgtd", 0),
+            ("pand", 0),
+            ("psubd", 0),
+            ("psrld", 1),
+            ("psrad", 0),
+            ("paddd", 0)
+        ],
+        "udiv"
+    );
+}

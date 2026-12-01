@@ -502,7 +502,7 @@ mod emitted {
         ir += "  %v = extractvalue { i64, i1 } %acc, 0\n  %ok = extractvalue { i64, i1 } %acc, 1\n";
         ir += "  %next = call { i64, i1 } @step(i64 %v)\n  br i1 %ok, label %done, label %loop\ndone:\n  ret i64 %v\n}";
         let mut mf = machine(&ir);
-        llrm_arm64::mfunc::lower_phis(&mut mf).expect("lowers");
+        llrm_arm64::lir_body::stages::eliminate_phis(&mut mf, false).expect("lowers");
         assert_eq!(llrm_arm64::mfunc::undefined_reads(&mf), vec![]);
     }
 

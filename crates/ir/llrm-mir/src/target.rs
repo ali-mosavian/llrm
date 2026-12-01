@@ -206,7 +206,10 @@ pub struct Tuning {
     /// where the caller comes out smaller); the -O2 and -O3 callers keep the
     /// units. False: the bound's verdict stands.
     pub inline_trials_at_o1: bool,
-    /// DEVIATE RL-EXITING-LATCH (owner x87, exit 2026-11-24):
+    /// DEVIATE RL-EXITING-LATCH (owner x86-m32, exit 2026-12-22, measured
+    /// 2026-12-01 by ablation (the pin's value for this id, stamp d41ccca1c3),
+    /// the pin's minus ours: mandel m32 -O1 +1.9% clk (+11,253), -O2/-O3 +1.8%,
+    /// the pin 40 B smaller; goes when the pin's is no worse):
     /// `Tti::rotation_of_exiting_latch_when_guard_folds`.
     pub rotate_exiting_latch_when_guard_folds: bool,
     /// DEVIATE INL-O1 SIZE (owner m32-o1-small, exit 2026-11-14): the inliner
@@ -520,10 +523,14 @@ pub struct Tuning {
     /// cells, clocks geomean 0.09% better; worst cell stft_fixed C -O2, +2.5%
     /// clk, +10 B.
     pub address_reference_milliweight: u32,
-    /// DEVIATE RU-REC (owner x86-m64, exit 2026-11-24): a loop whose
+    /// DEVIATE RU-REC (owner x86-m64, exit 2026-12-31): a loop whose
     /// loop-carried latency exceeds its issue-bound time is not unrolled at
     /// run time (`loopunrollpass::recurrence`); the pin's `UP.Runtime` asks
-    /// nothing of the loop. false: the pin's.
+    /// nothing of the loop. false: the pin's. Measured 2026-12-01, off vs on
+    /// (llc 86bf8f3dd6, x86-64): QB .text -624 B -O2, -704 B -O3 (0.14%),
+    /// instructions 1.0000; tests/run/c: 7 programs differ, cycles off/on
+    /// 0.995..1.011 (on never worse than 0.5%), loop_countdown_sum runs 3.8%
+    /// more instructions, not more cycles.
     pub unroll_recurrence_veto: bool,
     /// DEVIATE BACKTHREAD-REL (owner llrm-target-x86-m64-b, exit 2026-12-15):
     /// backward threading also reads the compares of one pair of values as
@@ -632,17 +639,23 @@ pub struct Tuning {
     /// Two compares joined by `and`/`or` stay two branches at every level, as
     /// the pin does at optsize; false: the pin's cost rule decides.
     pub split_merged_conditions: bool,
-    /// DEVIATE SD103-M32 (owner x87, exit 2026-11-24): clocks a merged `a && b`
-    /// costs over two branches where the pin's latency rule does not see them:
-    /// a `setcc` per compare, the logic op and a `test`, less the branch
-    /// the merge saves. `getJumpConditionMergingParams`' base cost is
-    /// lowered by it, except where the DAG folds the pair into one compare
-    /// (`foldLogicOfSetCCs`). 0: the pin's budget.
+    /// DEVIATE SD103-M32 (owner x86-m32, exit 2026-12-22, measured 2026-12-01
+    /// by ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
+    /// minus ours: sieve m32 -O1/-O2/-O3 +20.7% clk (+5,095), +9 B; corpus m32
+    /// -O3 +172 B, m64 -O2 +294, -O3 +384; goes when the pin's is no worse):
+    /// clocks a merged `a && b` costs over two branches where the pin's
+    /// latency rule does not see them: a `setcc` per compare, the logic op
+    /// and a `test`, less the branch the merge saves.
+    /// `getJumpConditionMergingParams`' base cost is lowered by it, except
+    /// where the DAG folds the pair into one compare (`foldLogicOfSetCCs`).
+    /// 0: the pin's budget.
     pub merged_condition_clocks: i64,
-    /// DEVIATE LSR-OUTER (owner x87, exit 2026-11-27): clocks of a multiply
-    /// the CPU executes (`imul`); with `loop_carried_clocks` it prices reducing
-    /// an outer loop's multiply to a counter. 0: the pin (no outer-loop
-    /// reduction).
+    /// DEVIATE LSR-OUTER (owner x86-m32, exit 2026-12-22, measured 2026-12-01
+    /// by ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
+    /// minus ours: x_cordic m32 -O1/-O2 +1.2% clk (+600), +2 B; goes when the
+    /// pin's is no worse): clocks of a multiply the CPU executes (`imul`);
+    /// with `loop_carried_clocks` it prices reducing an outer loop's
+    /// multiply to a counter. 0: the pin (no outer-loop reduction).
     pub multiply_clocks: i64,
     /// Clocks a value held across an inner loop costs each outer trip: a store
     /// and a load.
@@ -701,7 +714,7 @@ pub struct Tuning {
     /// (QuickrBasic `pixmem.c` `blend` in `pm_box`'s pixel loop: `q45d25` +62%
     /// clocks). None: the bound holds there too.
     pub inline_size_hot_growth_percent: Option<i64>,
-    /// DEVIATE MEMSET-GAP (owner llrm-target-x86-m64-b, exit 2026-12-31): at
+    /// DEVIATE MEMSET-GAP (owner x86-m64, exit 2026-12-31): at
     /// size, `MemCpyOpt` joins two memsets of one byte whose gap later stores
     /// of another value overwrite whole, into one memset placed before the
     /// first of them. SROA splits a zeroed aggregate's memset where a field is
@@ -811,7 +824,10 @@ pub struct Tuning {
     /// DEVIATE IU1 (owner llrm-target-x86-m64, exit 2026-11-24): see
     /// `Tti::lsr_users_in_use_list_order`.
     pub lsr_users_in_use_list_order: bool,
-    /// DEVIATE LSR-PHI (owner x87, exit 2026-11-24): see
+    /// DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22, measured 2026-12-01 by
+    /// ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
+    /// minus ours: x_cordic m32 -O3 +1.9% clk (+500), +12 B; corpus m32 -O1 +38
+    /// B, -O2 +81, -Os -15; goes when the pin's is no worse): see
     /// `Tti::lsr_phi_operand_uses`.
     pub lsr_phi_operand_uses: bool,
     /// DEVIATE LU14 on a flat target (owner x86-m16, exit 2026-12-21; m32

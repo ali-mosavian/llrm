@@ -145,10 +145,10 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // not `test ah`, where bytes are held: x_ld_cmp3 O1 184 -> 180 B. m16
         // O1 keeps the test until its counted cells are judged.
         keeps_sahf_where_bytes_are_held: true,
-        // DEVIATE RL-EXITING-LATCH (owner x87, exit 2026-11-24): `LoopRotate`
-        // also rotates a loop whose latch exits when its header copy folds away
-        // in the preheader, as gcc's header copy does (mandel -O1: 2 `imul` a
-        // pixel).
+        // DEVIATE RL-EXITING-LATCH (owner x86-m32, exit
+        // 2026-12-22): `LoopRotate` also rotates a loop whose latch exits when
+        // its header copy folds away in the preheader, as gcc's header copy
+        // does (mandel -O1: 2 `imul` a pixel).
         rotate_exiting_latch_when_guard_folds: true,
         // DEVIATE SZ4 (owner x86-m32, exit 2026-12-21): -Os copies a loop
         // header of at most 4 instructions, not the pin's 16 (the copy is a
@@ -230,14 +230,14 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE LFTR1 (owner w12, review 2026-12-20):
         // see `Tuning::lftr_any_stride`.
         lftr_any_stride: true,
-        // DEVIATE SD103-M32 (owner x87, exit 2026-11-24): the pin's cost rule,
-        // with the price of a merged `a && b` it omits taken from the table:
-        // two `setcc`, a logic op and a
+        // DEVIATE SD103-M32 (owner x86-m32, exit 2026-12-22): the pin's cost
+        // rule, with the price of a merged `a && b` it omits taken from the
+        // table: two `setcc`, a logic op and a
         // `test`, less the branch saved. sieve -O1: `i <= 31 && i*i < n` merged
         // is `setb; setb; and; cmp 1; jne`, 20% more clocks; a pair the DAG
         // folds to one compare stays merged.
         merged_condition_clocks: 2 * costs.set + 2 * costs.add - costs.branch,
-        // DEVIATE LSR-OUTER (owner x87, exit 2026-11-27):
+        // DEVIATE LSR-OUTER (owner x86-m32, exit 2026-12-22):
         // see `Tuning::multiply_clocks`.
         multiply_clocks: costs.multiply,
         loop_carried_clocks: costs.store + costs.load,
@@ -265,7 +265,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // `Tti::lsr_users_in_use_list_order`. x_transpose -O1 139,335 ->
         // 122,886 clk, 237 -> 217 B.
         lsr_users_in_use_list_order: true,
-        // DEVIATE LSR-PHI (owner x87, exit 2026-11-24):
+        // DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22):
         // see `Tuning::lsr_phi_operand_uses`.
         lsr_phi_operand_uses: true,
         // DEVIATE FMULADD-SPLIT (owner x87-c, exit 2026-11-24): see
@@ -353,7 +353,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // CONST-PHI. Exit 2026-12-21: re-measured; it goes when the pin's is
         // no worse.
         keep_constant_arith_operands: true,
-        // DEVIATE PHICONST-2 (owner x87, exit 2026-11-24):
+        // DEVIATE PHICONST-2 (owner x86-m32, exit 2026-12-22):
         // see `Tti::folds_phi_constant_chains`.
         phi_constant_chains: true,
         size_fill: Some(llrm_mir::target::SizeFill {
@@ -382,7 +382,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         inline_size_guard_yields_to_inlinehint: true,
         // DEVIATE SZ1-HOT (owner x86-m32-b, exit 2026-12-05): see `Tuning`.
         inline_size_hot_growth_percent: Some(100),
-        // DEVIATE MEMSET-GAP (owner llrm-target-x86-m64-b, exit 2026-12-31):
+        // DEVIATE MEMSET-GAP (owner x86-m64, exit 2026-12-31):
         // see `Tuning`.
         memset_gap_merge_at_size: true,
         // DEVIATE SZ3 (owner x86-m32, exit 2026-11-20): an -Os SZ2 trial also

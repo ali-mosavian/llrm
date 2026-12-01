@@ -19,19 +19,22 @@
 //! loop from outside. A block whose predecessors all have several successors
 //! lowers identical phis through one register.
 //!
-//! DEVIATE PHI-SHARE (owner x87, exit 2026-11-29;
-//! `Profile::share_congruent_phis`, off: the pin's rule): the pin lowers
-//! identical phis through one register (`LoweredPHIs`), and only where every
-//! edge is critical. A loop's header phis and the zero-trip join after it
-//! differ in the preheader alone: the pin copies every carried value into two
-//! registers at the latch, and with an empty preheader kept (CodeGenPrepare
-//! protects it) that is 22 copies for ten live values. Here a phi in another
-//! block that reads the same value as an earlier one from each predecessor they
-//! share takes that phi's register; only its other predecessors get a copy.
-//! x87rotate m16 -Os 612 -> 568 B, m32 -Os 644 -> 612. Only x87 values share: a
-//! copy of one is a stack rotation or a spill round trip the coalescer cannot
-//! remove, while an integer copy is one clock and coalesces, so sharing there
-//! only lengthens the live range (m16 fib O2 +1.3% clocks, mergesort +15 B).
+//! DEVIATE PHI-SHARE (owner x86-m32, exit 2026-12-22, measured 2026-12-01 by
+//! ablation (the pin's value for this id, stamp d41ccca1c3), the pin's minus
+//! ours: x87rotate m32 -O1 +32 B, -O3 +30; m16 -Os +44, -O1..-O3 +42; goes when
+//! the pin's is no worse; `Profile::share_congruent_phis`, off: the pin's
+//! rule): the pin lowers identical phis through one register (`LoweredPHIs`),
+//! and only where every edge is critical. A loop's header phis and the
+//! zero-trip join after it differ in the preheader alone: the pin copies every
+//! carried value into two registers at the latch, and with an empty preheader
+//! kept (CodeGenPrepare protects it) that is 22 copies for ten live values.
+//! Here a phi in another block that reads the same value as an earlier one from
+//! each predecessor they share takes that phi's register; only its other
+//! predecessors get a copy. x87rotate m16 -Os 612 -> 568 B, m32 -Os 644 -> 612.
+//! Only x87 values share: a copy of one is a stack rotation or a spill round
+//! trip the coalescer cannot remove, while an integer copy is one clock and
+//! coalesces, so sharing there only lengthens the live range (m16 fib O2 +1.3%
+//! clocks, mergesort +15 B).
 //!
 //! No deviation for a phi that reads from a block outside the body: LLVM's phis
 //! list only predecessors in their function, so it is an error here too (the
@@ -94,6 +97,7 @@ thread_local! {
 fn edges_to_split(
     body: &LirBody,
     at_of: &IndexMap<i64, &Block>,
+    pays: &dyn Fn(i64) -> bool,
 ) -> Vec<(i64, i64)> {
     // Asked one value and block at a time: the rows answer it, without a set
     // for every block's entry and exit (`LiveIntervals::liveAt`). Solved when
@@ -120,6 +124,8 @@ fn edges_to_split(
         crate::backend::liverows::LiveAt::live_in(rows, at, value)
     };
     let mut split: Vec<(i64, i64)> = Vec::new();
+    // The phis that asked for each edge: the copies a block there spares.
+    let mut asking: IndexMap<(i64, i64), i64> = IndexMap::default();
     for block in &body.blocks {
         if block.phis.is_empty() {
             continue;
@@ -162,12 +168,16 @@ fn edges_to_split(
                         !cur_loop.is_some_and(|inner| forest.contains(outer, forest.loops[inner].header))
                     });
                 }
-                if should_split && !split.contains(&(pre, block.at)) {
-                    split.push((pre, block.at));
+                if should_split {
+                    *asking.entry((pre, block.at)).or_insert(0) += 1;
+                    if !split.contains(&(pre, block.at)) {
+                        split.push((pre, block.at));
+                    }
                 }
             }
         }
     }
+    split.retain(|edge| pays(asking[edge]));
     split
 }
 
@@ -189,6 +199,25 @@ pub fn lowered(body: &LirBody) -> Result<LirBody, String> {
 pub fn lowered_with(
     body: &LirBody,
     split_edges: bool,
+    share: bool,
+) -> Result<LirBody, String> {
+    lowered_split(body, if split_edges { EdgeSplits::Always } else { EdgeSplits::Off }, share)
+}
+
+/// Which edges `SplitPHIEdges` may split.
+#[derive(Clone, Copy)]
+pub enum EdgeSplits<'a> {
+    Off,
+    Always,
+    /// Those whose phis, counted, pass the test: the copies a block there
+    /// spares (DEVIATE EDGE-SPLIT-OS).
+    When(&'a dyn Fn(i64) -> bool),
+}
+
+/// [`lowered`] with `SplitPHIEdges` as `policy` says.
+pub fn lowered_split(
+    body: &LirBody,
+    policy: EdgeSplits,
     share: bool,
 ) -> Result<LirBody, String> {
     if body.blocks.iter().all(|block| block.phis.is_empty()) {
@@ -217,7 +246,11 @@ pub fn lowered_with(
     let kept_phis = |body: &LirBody| -> IndexMap<i64, Vec<Phi>> {
         body.blocks.iter().map(|block| (block.at, block.phis.to_vec())).collect()
     };
-    let split = if split_edges { edges_to_split(body, &at_of) } else { Vec::new() };
+    let split = match policy {
+        EdgeSplits::Off => Vec::new(),
+        EdgeSplits::Always => edges_to_split(body, &at_of, &|_| true),
+        EdgeSplits::When(pays) => edges_to_split(body, &at_of, pays),
+    };
     let split_body;
     let body = if split.is_empty() {
         body
@@ -718,6 +751,44 @@ mod tests {
         assert_eq!(made.succ.to_vec(), vec![2]);
         assert!(!now.blocks[0].succ.contains(&2), "the branch no longer goes to the phi's block");
         assert_eq!(copies(made).len(), 1, "the copy is in the edge block");
+    }
+
+    /// Under optsize an edge is split where the copies the block spares cost
+    /// more than its jump (DEVIATE EDGE-SPLIT-OS): the edge `0 -> 2` above
+    /// has one phi, so one copy against a jump. A transfer placed after
+    /// allocation on a critical edge always gets its block, since in block 0
+    /// it would also reach block 1.
+    #[test]
+    fn test_under_optsize_an_edge_is_split_where_its_copies_pay_for_the_jump() {
+        use crate::backend::edges::SplitBytes;
+        use crate::model::passes::LIRTransform;
+        let mut was = body(vec![
+            block(0, vec![def(1), branch(2)], &[2, 1], vec![]),
+            block(1, vec![read(1), jump(3)], &[3], vec![]),
+            block(2, vec![read(10)], &[], vec![Phi { result: 10, incoming: vec![(0, 1), (3, 2)] }]),
+            block(3, vec![def(2), jump(2)], &[2], vec![]),
+        ]);
+        was.blocks[2] = Block::from(block(2, vec![read(10)], &[], was.blocks[2].phis.to_vec()));
+        let blocks = |size: bool, jump: i64| {
+            let mut pass = crate::backend::phielim::PhiElimination {
+                size,
+                split_bytes: SplitBytes { jump, copy: 2, op: 2, copies_per_value: 1 },
+                ..Default::default()
+            };
+            pass.transform(was.clone()).expect("lowers").blocks.len()
+        };
+        assert_eq!(blocks(false, 5), 5, "the premise: a speed build splits it, whatever the jump");
+        assert_eq!(blocks(true, 2), 4, "a jump as dear as the copy it spares saves nothing: no block");
+        assert_eq!(blocks(true, 1), 5, "a jump the copy more than pays for: the block");
+        let plain = body(vec![
+            block(0, vec![def(1), branch(2)], &[2, 1], vec![]),
+            block(1, vec![read(1), jump(3)], &[3], vec![]),
+            block(2, vec![read(10)], &[], vec![]),
+            block(3, vec![def(2), jump(2)], &[2], vec![]),
+        ]);
+        let transfers: IndexMap<(i64, i64), Vec<Arc<Insn>>> = [((0, 2), vec![def(10)])].into_iter().collect();
+        let placed = crate::backend::phielim::placed_on_edges(&plain, &transfers);
+        assert_eq!(placed.blocks.len(), 5, "the transfer on the critical edge 0 -> 2 has a block of its own");
     }
 
     /// A loop with a kept preheader and a zero-trip join after it: the header

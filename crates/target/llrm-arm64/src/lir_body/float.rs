@@ -877,7 +877,7 @@ pub(super) fn back(what: &Semantics) -> Option<Inst> {
             });
         }
     }
-    for (op, lanes) in VECTOR_REDUCES.into_iter().flat_map(|op| ARRANGEMENTS.map(|lanes| (op, lanes))) {
+    for (op, lanes) in VECTOR_REDUCES.into_iter().flat_map(|op| OP_ARRANGEMENTS.map(|lanes| (op, lanes))) {
         if name == reduce_name(op, lanes) {
             return Some(Inst::VectorReduce { op, lanes, rd: vreg_of(dest?), rn: vreg_of(&s[0]) });
         }
@@ -916,6 +916,9 @@ pub(super) fn back(what: &Semantics) -> Option<Inst> {
                 index: value_of(&s[1]) as u8,
             });
         }
+    }
+    // Named by the whole arrangement, so the 64-bit forms are apart.
+    for lanes in OP_ARRANGEMENTS {
         if name == format!("DUPv{}lane", lane_name(lanes)) {
             return Some(Inst::VectorDupLane {
                 lanes,

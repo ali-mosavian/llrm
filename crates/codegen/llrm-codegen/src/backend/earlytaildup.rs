@@ -5,7 +5,9 @@
 //! with `PreRegAlloc` set and `LayoutMode` clear.
 //!
 //! # How it works
-//! A block is a candidate when it cannot fall through, is no single-block loop,
+//! A block is a candidate when it cannot fall through (a jump to the block
+//! laid out next is a fall-through: the pin's selection emits none), is no
+//! single-block loop,
 //! holds at most two instructions counting its jump (one at `-Os`; twenty if it
 //! ends in an indirect jump), and none of them is a call, a return or not
 //! duplicable. A block with more than 16 predecessors and more than 16
@@ -44,6 +46,13 @@
 //! `isNotDuplicable` and `isConvergent` have no counterpart. LIR has no
 //! `INLINEASM_BR`, EH pads or subregister phi operands, so those tests are not
 //! made.
+//!
+//! DEVIATE ET4 (owner arm64, exit 2026-12-14; row TAILDUP-INDIRECT-OS): under
+//! the function's optsize a block ending in an indirect jump keeps the size
+//! limit of one instruction. The pin raises it to `TailDupIndirectBranchSize`
+//! (20) before allocation whatever the size (TailDuplicator.cpp L582-L609), a
+//! speed rule for branch prediction; at -Os bytes decide (computed_goto -Os
+//! arm64: 296 B kept, 348 B copied).
 //!
 //! # Example
 //! The unit tests: a join of two arms with one `mov` is a candidate;
@@ -180,17 +189,40 @@ fn can_completely_duplicate_in(
 /// The cheap half of `shouldTailDuplicate`, which needs no predecessor: the
 /// block cannot fall through, is no loop of its own, holds few enough
 /// instructions and none that is not copied before allocation.
+/// `canFallThrough` with the layout: LIR ends every block in a jump (ET3),
+/// and a jump to the block laid out next is where the pin's selection put
+/// none (`visitBr`), so that block falls through.
+fn falls_through(
+    body: &LirBody,
+    tail: &Block,
+) -> bool {
+    if can_fall_through(tail) {
+        return true;
+    }
+    let next = body.blocks.iter().position(|block| block.at == tail.at).and_then(|at| body.blocks.get(at + 1));
+    real(tail)
+        .next_back()
+        .is_some_and(
+            |last| operation(last) == Some(Operation::Jump)
+                && last.what.as_ref().is_some_and(|what| {
+                    !what.indirect && what.target.is_some_and(|to| Some(to) == next.map(|block| block.at))
+                }),
+        )
+}
+
 fn candidate(
+    body: &LirBody,
     tail: &Block,
     size: bool,
 ) -> bool {
-    if can_fall_through(tail) || tail.succ.contains(&tail.at) {
+    if falls_through(body, tail) || tail.succ.contains(&tail.at) {
         return false;
     }
-    let most = if indirect_end(tail) {
-        INDIRECT_SIZE
-    } else if size {
+    // DEVIATE ET4: `size` wins over the indirect jump's limit.
+    let most = if size {
         1
+    } else if indirect_end(tail) {
+        INDIRECT_SIZE
     } else {
         SIZE
     };
@@ -230,7 +262,7 @@ fn should_tail_duplicate_in(
     simple: bool,
     size: bool,
 ) -> bool {
-    if !candidate(tail, size) {
+    if !candidate(body, tail, size) {
         return false;
     }
     let indirect_end = indirect_end(tail);
@@ -279,14 +311,11 @@ pub(super) fn duplicate_simple(
                 let mut phi = phi.clone();
                 let from_tail: Vec<u32> =
                     phi.incoming.iter().filter(|(pred, _)| *pred == tail.at).map(|(_, value)| *value).collect();
-                for &pred in &preds {
-                    for value in &from_tail {
-                        phi.incoming.push((body.blocks[pred].at, *value));
-                    }
-                }
-                if !remains {
-                    phi.incoming.retain(|(pred, _)| *pred != tail.at);
-                }
+                let entries = preds
+                    .iter()
+                    .flat_map(|&pred| from_tail.iter().map(move |value| (body.blocks[pred].at, *value)))
+                    .collect();
+                reroute(&mut phi, tail.at, entries, remains);
                 phi
             })
             .collect::<Vec<_>>()
@@ -384,7 +413,7 @@ fn tail_duplicate_in(
 ) -> Option<LirBody> {
     let at = body.blocks.iter().position(|block| block.at == tail)?;
     let block = &body.blocks[at];
-    if !candidate(block, size) {
+    if !candidate(body, block, size) {
         return None;
     }
     let simple = is_simple_in(graph, block);
@@ -425,6 +454,28 @@ fn tail_duplicate_in(
     }
     let remains = preds.iter().any(|pred| !chosen.contains(pred)) || tail == body.entry;
     Some(duplicate(body, at, &chosen, remains))
+}
+
+/// `updateSuccessorsPHIs` on one phi: the tail's operands become `entries`
+/// (each copy's value, by block). A tail that goes leaves its operand to the
+/// first entry, so the order of the others stays; the rest are added after.
+fn reroute(
+    phi: &mut crate::model::lir::Phi,
+    tail: i64,
+    entries: Vec<(i64, u32)>,
+    remains: bool,
+) {
+    let slot = (!remains).then(|| phi.incoming.iter().position(|(from, _)| *from == tail)).flatten();
+    let mut entries = entries.into_iter();
+    if let Some(slot) = slot
+        && let Some(first) = entries.next()
+    {
+        phi.incoming[slot] = first;
+    }
+    if !remains {
+        phi.incoming.retain(|(from, _)| *from != tail);
+    }
+    phi.incoming.extend(entries);
 }
 
 /// `tailDuplicate` and `tailDuplicateAndUpdate`: the tail's instructions into
@@ -555,17 +606,16 @@ fn duplicate(
                     let mut phi = phi.clone();
                     let from_tail: Vec<u32> =
                         phi.incoming.iter().filter(|(from, _)| *from == tail).map(|(_, value)| *value).collect();
+                    let mut entries = Vec::new();
                     for &pred in chosen {
                         let from = body.blocks[pred].at;
                         for value in &from_tail {
                             let there =
                                 avail.get(value).and_then(|places| places.get(&from)).copied().unwrap_or(*value);
-                            phi.incoming.push((from, there));
+                            entries.push((from, there));
                         }
                     }
-                    if !remains {
-                        phi.incoming.retain(|(from, _)| *from != tail);
-                    }
+                    reroute(&mut phi, tail, entries, remains);
                     phi
                 })
                 .collect::<Vec<_>>()
@@ -614,7 +664,7 @@ pub fn duplicated(
         while place < body.blocks.len() {
             let at = body.blocks[place].at;
             // Most blocks fail the cheap tests: no scan of the body for them.
-            if candidate(&body.blocks[place], size)
+            if candidate(&body, &body.blocks[place], size)
                 && let Some(made) = tail_duplicate_in(&graph, &body, at, size)
             {
                 body = made;
@@ -702,6 +752,10 @@ mod tests {
     }
 
     /// Two arms jump to a join of the given instructions, which jumps on to 9.
+    /// Block 9 is laid out before the join: a join that jumps to the block
+    /// after it falls through there in the pin, whose selection emits no such
+    /// jump (`SelectionDAGBuilder::visitBr`), and `shouldTailDuplicate` leaves
+    /// a block that `canFallThrough`.
     fn join(insns: Vec<Arc<Insn>>) -> LirBody {
         let mut tail = insns;
         tail.push(jump(9));
@@ -709,8 +763,8 @@ mod tests {
             block(0, vec![of("jne", Operation::Branch, Some(2), false), jump(1)], &[1, 2]),
             block(1, vec![work(1), jump(3)], &[3]),
             block(2, vec![work(2), jump(3)], &[3]),
-            block(3, tail, &[9]),
             block(9, vec![of("ret", Operation::Return, None, false)], &[]),
+            block(3, tail, &[9]),
         ])
     }
 
@@ -763,8 +817,8 @@ mod tests {
                 block(0, vec![of("jne", Operation::Branch, Some(2), false), jump(1)], &[1, 2]),
                 block(1, vec![work(1), jump(3)], pred_exits),
                 block(2, vec![work(2), jump(3)], &[3]),
-                block(3, vec![work(3), jump(9)], &[9]),
                 block(9, vec![of("ret", Operation::Return, None, false)], &[]),
+                block(3, vec![work(3), jump(9)], &[9]),
             ])
         };
         assert!(should(&shape(&[3]), 3, false));
@@ -772,8 +826,8 @@ mod tests {
         let simple = body(vec![
             block(0, vec![of("jne", Operation::Branch, Some(2), false), jump(3)], &[3, 2]),
             block(2, vec![work(2), jump(3)], &[3]),
-            block(3, vec![jump(9)], &[9]),
             block(9, vec![of("ret", Operation::Return, None, false)], &[]),
+            block(3, vec![jump(9)], &[9]),
         ]);
         assert!(should(&simple, 3, false), "a block of one jump goes into a predecessor that branches");
     }
@@ -789,6 +843,24 @@ mod tests {
         assert!(!should(&looped, 3, false));
         let falls = body(vec![block(0, vec![jump(3)], &[3]), block(3, vec![work(3)], &[9]), block(9, vec![], &[])]);
         assert!(!should(&falls, 3, false));
+    }
+
+    /// A loop header whose jump goes to the block laid out next falls through
+    /// there in the pin (its selection emits no such jump): arm64's rotating
+    /// argument loop had its header copied into the entry and the latch, a
+    /// copy per argument more each trip (recursive_stack_args O1 +8
+    /// instructions, arg_registers_abi +19).
+    #[test]
+    fn test_a_jump_to_the_next_block_is_a_fall_through() {
+        let falls = body(vec![
+            block(0, vec![of("jne", Operation::Branch, Some(2), false), jump(1)], &[1, 2]),
+            block(1, vec![work(1), jump(3)], &[3]),
+            block(2, vec![work(2), jump(3)], &[3]),
+            block(3, vec![work(3), jump(9)], &[9]),
+            block(9, vec![of("ret", Operation::Return, None, false)], &[]),
+        ]);
+        assert!(!should(&falls, 3, false));
+        assert!(should(&join(vec![work(3)]), 3, false), "the same join jumping elsewhere is copied");
     }
 
     /// An indirect jump is copied up to twenty instructions, which undoes the
@@ -807,6 +879,25 @@ mod tests {
         };
         assert!(should(&dispatch(19), 3, false));
         assert!(!should(&dispatch(21), 3, false));
+    }
+
+    /// DEVIATE ET4: at -Os the dispatch of a computed goto was copied into
+    /// every handler (computed_goto -Os arm64: 296 -> 348 B); it keeps the
+    /// size limit of one instruction.
+    #[test]
+    fn test_at_size_a_block_ending_in_an_indirect_jump_keeps_the_size_limit() {
+        let dispatch = |count: usize| {
+            let mut insns: Vec<Arc<Insn>> = (0..count as u32).map(work).collect();
+            insns.push(of("jmp", Operation::Jump, None, true));
+            body(vec![
+                block(0, vec![of("jne", Operation::Branch, Some(2), false), jump(1)], &[1, 2]),
+                block(1, vec![work(100), jump(3)], &[3]),
+                block(2, vec![work(101), jump(3)], &[3]),
+                block(3, insns, &[1, 2]),
+            ])
+        };
+        assert!(!should(&dispatch(2), 3, true));
+        assert!(should(&dispatch(2), 3, false));
     }
 
     fn insn_names(block: &Block) -> Vec<String> {
@@ -838,8 +929,8 @@ mod tests {
         let blocks = vec![
             block(0, vec![of("jne", Operation::Branch, Some(3), false), jump(2)], &[3, 2]),
             block(2, vec![work(2), jump(3)], &[3]),
-            block(3, vec![jump(9)], &[9]),
             block(9, vec![of("ret", Operation::Return, None, false)], &[]),
+            block(3, vec![jump(9)], &[9]),
         ];
         let mut shape = body(blocks);
         shape.odds.taken.insert((0, 3), 777);
@@ -899,8 +990,8 @@ mod tests {
             block(1, vec![work(1), of("jmp", Operation::Jump, None, true)], &[3, 9]),
             block(8, vec![work(8), jump(3)], &[3]),
             block(2, vec![work(2), jump(3)], &[3]),
-            block(3, vec![jump(9)], &[9]),
             block(9, vec![of("ret", Operation::Return, None, false)], &[]),
+            block(3, vec![jump(9)], &[9]),
         ];
         let mut before = body(blocks);
         before.frequencies = Some(crate::analysis::frequency::Frequency::over(&before, &before.blocks).table());
@@ -918,8 +1009,8 @@ mod tests {
             block(0, vec![of("jne", Operation::Branch, Some(2), false), jump(1)], &[1, 2]),
             block(1, vec![work(1), jump(3)], &[3]),
             block(2, vec![work(2), jump(3)], &[3]),
-            block(3, vec![work(3), jump(9)], &[9]),
             LirBlock { phis: vec![phi].into(), ..block(9, vec![of("ret", Operation::Return, None, false)], &[]) },
+            block(3, vec![work(3), jump(9)], &[9]),
         ];
         let done = tail_duplicate(&body(blocks), 3, false).expect("duplicated");
         let mut from: Vec<(i64, u32)> = at(&done, 9).phis[0].incoming.clone();
@@ -946,8 +1037,8 @@ mod tests {
             block(0, vec![of("jne", Operation::Branch, Some(2), false), jump(1)], &[1, 2]),
             block(1, vec![work(1), jump(3)], &[3]),
             block(2, vec![work(2), jump(3)], &[3]),
-            block(3, vec![work(3), jump(9)], &[9]),
             block(9, vec![reading(3), of("ret", Operation::Return, None, false)], &[]),
+            block(3, vec![work(3), jump(9)], &[9]),
         ];
         let done = tail_duplicate(&body(blocks), 3, false).expect("duplicated");
         let exit = at(&done, 9);
@@ -973,8 +1064,8 @@ mod tests {
             block(0, vec![of("jne", Operation::Branch, Some(2), false), jump(1)], &[1, 2]),
             block(1, vec![work(11), jump(3)], &[3]),
             block(2, vec![work(12), jump(3)], &[3]),
-            LirBlock { phis: vec![phi].into(), ..block(3, vec![reading(40), jump(9)], &[9]) },
             block(9, vec![reading(40), of("ret", Operation::Return, None, false)], &[]),
+            LirBlock { phis: vec![phi].into(), ..block(3, vec![reading(40), jump(9)], &[9]) },
         ];
         let done = tail_duplicate(&body(blocks), 3, false).expect("duplicated");
         for (arm, given) in [(1, 11), (2, 12)] {
@@ -989,6 +1080,27 @@ mod tests {
         let problems: Vec<String> =
             crate::backend::verify::verify(&done, true).into_iter().filter(|line| line.contains("alue")).collect();
         assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    /// A block of one jump that goes leaves its slot in the successor's phi to
+    /// its predecessor (`updateSuccessorsPHIs`: `setMBB` on the tail's
+    /// operand), so the phi's order, which the coalescer's order follows, is
+    /// kept. Appending it reordered memfuncs_runtime's phis at arm64 O2.
+    #[test]
+    fn test_a_simple_block_that_goes_leaves_its_phi_slot_to_its_predecessor() {
+        use crate::model::lir::Phi;
+        let phi = Phi { result: 40, incoming: vec![(1, 11), (2, 12)] };
+        let blocks = vec![
+            block(0, vec![work(11), of("jne", Operation::Branch, Some(2), false), jump(1)], &[2, 1]),
+            block(1, vec![jump(3)], &[3]),
+            block(2, vec![work(12), jump(3)], &[3]),
+            LirBlock {
+                phis: vec![phi].into(),
+                ..block(3, vec![reading(40), of("ret", Operation::Return, None, false)], &[])
+            },
+        ];
+        let done = tail_duplicate(&body(blocks), 1, false).expect("duplicated");
+        assert_eq!(at(&done, 3).phis[0].incoming, vec![(0, 11), (2, 12)]);
     }
 
     /// A tail that stays (a predecessor that cannot take a copy) keeps its own
@@ -1062,12 +1174,12 @@ mod tests {
             block(1, vec![work(1), jump(3)], &[3]),
             block(2, vec![work(2), jump(3)], &[3]),
             LirBlock {
-                phis: vec![Phi { result: 40, incoming: vec![(1, 1), (2, 2)] }].into(),
-                ..block(3, vec![jump(9)], &[9])
-            },
-            LirBlock {
                 phis: vec![Phi { result: 50, incoming: vec![(3, 40)] }].into(),
                 ..block(9, vec![of("ret", Operation::Return, None, false)], &[])
+            },
+            LirBlock {
+                phis: vec![Phi { result: 40, incoming: vec![(1, 1), (2, 2)] }].into(),
+                ..block(3, vec![jump(9)], &[9])
             },
         ];
         let shape = body(blocks);
@@ -1086,9 +1198,9 @@ mod tests {
         let blocks = vec![
             block(0, vec![of("jne", Operation::Branch, Some(2), false), jump(1)], &[1, 2]),
             block(1, vec![work(1), jump(3)], &[3]),
+            block(9, vec![of("ret", Operation::Return, None, false)], &[]),
             block(2, vec![work(2)], &[3]),
             block(3, vec![work(3), jump(9)], &[9]),
-            block(9, vec![of("ret", Operation::Return, None, false)], &[]),
         ];
         let done = tail_duplicate(&body(blocks), 3, false).expect("duplicated");
         assert!(done.blocks.iter().all(|block| block.at != 3), "the join is gone");
@@ -1109,10 +1221,10 @@ mod tests {
             block(0, vec![of("jne", Operation::Branch, Some(2), false), jump(1)], &[1, 2]),
             block(1, vec![work(1), jump(3)], &[3]),
             block(2, vec![work(2), jump(3)], &[3]),
-            block(3, vec![work(3), jump(4)], &[4]),
             block(4, vec![of("jne", Operation::Branch, Some(5), false), jump(6)], &[5, 6]),
             block(5, vec![reading(3), jump(4)], &[4]),
             block(6, vec![of("ret", Operation::Return, None, false)], &[]),
+            block(3, vec![work(3), jump(4)], &[4]),
         ];
         let done = tail_duplicate(&body(blocks), 3, false).expect("duplicated");
         let header = at(&done, 4);

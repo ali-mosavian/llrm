@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/machinelicm.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/machinelicm.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/machinelicm.rs sha256:1556dc8ee472668759f3be2cd6ea20fd33650d8ca8278d901f837ad48c5b30c8 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/machinelicm.rs sha256:ec9e853453829a751c5dcb9f933ae31434d0fe52fdfaba90dfcbc0ea3acd24f0 -->
 
 # machinelicm
 
@@ -41,10 +41,11 @@ moves to the end of the preheader, before its jump, when:
   trip also needs the loop's peak of live registers below that,
   `AvoidSpeculation`).
 
+A loop entered from one block that also leaves elsewhere gets a preheader
+on that edge first (`getOrCreatePreheader`, `licm::preheaders_to_make`).
+
 Not ported, priced at no yield (release/next 34d21c9f34, every C, nib and
 BASIC program at -Os and -O2, counters in a throwaway build):
-`getOrCreatePreheader` splitting an edge: the 6 to 32 loops per language
-and level without a preheader hold 0 hoistable instructions;
 `ExtractHoistableLoad`'s pricing held for the C, nib and BASIC corpus (no
 scalar SSE) and is wrong for SSE code: nbody_single -O3 m64 left
 `mulss xmm, [rip+K]` in a loop where the pin has the constant in a register
