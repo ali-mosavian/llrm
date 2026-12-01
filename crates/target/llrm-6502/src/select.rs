@@ -1407,9 +1407,11 @@ pub(crate) fn priced(
 /// Measured 2026-12-01 against the pin's value by a switch (81 programs, 6502
 /// product link, llc 0d2de4a353): -290 B at -O1 (compound_assignment_types
 /// -152, idioms -138), +4,813 clk. At -O2/-O3 the rate of 12 kept the compact
-/// routine where the judge prefers the pin's (idioms clocks + 3 B: 7,285,502
-/// against 7,284,142), so those levels price at the judge's rate. Exit: the
-/// pin's value is no larger on compound_assignment_types and idioms at -O1.
+/// routine where the judge prefers the pin's, so those levels price at the
+/// judge's rate: compound_assignment_types now takes the pin's routine, idioms
+/// keeps the compact one (the estimate undercounts its divisions; the pin is
+/// better there by 1,360 clocks + 3 B). Exit: the pin's value is no larger on
+/// compound_assignment_types and idioms at -O1, and ties idioms at -O2.
 fn speed_division16_pays(
     module: &Module,
     parts: &[(&str, &Selection)],
