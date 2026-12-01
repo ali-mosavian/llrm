@@ -125,3 +125,21 @@ impl TargetRegisterInfo for X86RegisterInfo {
         if any_saved { 2 } else { 0 }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The raw CSR cost is a target's statement (AArch64's 5): a target that
+    /// says nothing keeps the first-use cost and its scale, so the shared
+    /// allocator changes nothing for it.
+    #[test]
+    fn a_target_that_states_no_csr_cost_has_none() {
+        assert_eq!(X86RegisterInfo.csr_cost(), 0);
+        assert_eq!(
+            X86SizeRegisterInfo(SizeBytes { push: 1, pop: 1, load: 3, store: 3, constant: 5, extended_prefix: 1 })
+                .csr_cost(),
+            0
+        );
+    }
+}
