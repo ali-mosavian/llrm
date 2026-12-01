@@ -213,7 +213,7 @@ fn walk_vector(
     // is zero, an arithmetic one shifts by the lane width less one.
     if let Some([shl, srl, sra]) = dag.config().nodes.vector_shifts_by_immediate {
         let op = dag.opcode(value);
-        let amount = dag.constant(dag.operand(value, 1)).filter(|_| [shl, srl, sra].contains(&op));
+        let amount = [shl, srl, sra].contains(&op).then(|| dag.constant(dag.operand(value, 1))).flatten();
         if let Some(amount) = amount {
             if amount >= u128::from(width) && op != sra {
                 return KnownBits { zero: all, one: 0, width };
