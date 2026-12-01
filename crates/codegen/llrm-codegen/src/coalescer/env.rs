@@ -53,6 +53,8 @@ pub struct TargetEnv {
     pub joins_pinned_copies: bool,
     /// `CoalescerEnv::keeps_split_params`.
     pub keeps_split_params: bool,
+    /// `CoalescerEnv::joins_split_edges_first`.
+    pub joins_split_edges_first: bool,
     /// DEVIATE C13 (`CoalescerEnv::joins_sub_registers`).
     pub joins_sub_registers: bool,
     /// Whether a copy into or out of a lane above the low one is joined
@@ -307,6 +309,10 @@ impl CoalescerEnv for TargetEnv {
 
     fn keeps_split_params(&self) -> bool {
         self.keeps_split_params
+    }
+
+    fn joins_split_edges_first(&self) -> bool {
+        self.joins_split_edges_first
     }
 
     fn joins_sub_registers(&self) -> bool {
@@ -641,6 +647,7 @@ pub fn coalesce(
         joins_global_copies,
         joins_pinned_copies,
         keeps_split_params: false,
+        joins_split_edges_first: true,
         joins_sub_registers,
         joins_lanes,
         joins_loop_carried_first,

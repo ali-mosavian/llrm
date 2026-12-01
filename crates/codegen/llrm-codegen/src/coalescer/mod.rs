@@ -77,7 +77,9 @@
 //! a split edge (a block of copies and a jump between one predecessor and one
 //! successor) before the others only when `JoinSplitEdges` is set
 //! (`-join-splitedges`, off at the pin: RegisterCoalescer.cpp#L4273); here
-//! `driver::run` always does. Ties go by block index, the pin's by
+//! `driver::run` does unless `Target::joins_split_edges_first_at_size` says
+//! false at size (m16: -Os is 54 B smaller in the pin's order; m16 -O1..-O3
+//! stay on, -41 B, clocks unread). Ties go by block index, the pin's by
 //! `MBB->getNumber()` (creation order: a block split off an edge lies next to
 //! its predecessor and is numbered last). A value read at a width above its
 //! definition's names the pin's `COPY` into the wider class
