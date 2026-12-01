@@ -74,3 +74,21 @@ def test_the_fixed_compiler_is_found_for_a_host_object(tmp_path):
     (tmp_path / "m.c").write_text(NEVER)
     subprocess.run(["gcc-15", "-c", str(tmp_path / "m.c"), "-o", str(tmp_path / "m.o")], check=True)
     assert qbdrivers.machine(str(tmp_path / "m.o")) in qbdrivers.FIXED
+
+
+SMALL = """
+#include <stdio.h>
+__attribute__((noinline)) int tiny(int x) { return x + 1; }
+__attribute__((noinline)) long hot(long n) { long s = 0; for (long i = 0; i < n; i++) s += i * i % 7; return s; }
+int main(void) { printf("%ld %d\\n", hot(2000000), tiny(4)); return 0; }
+"""
+
+
+@needs_tools
+def test_an_entry_far_under_one_percent_of_the_run_reads_nonzero(tmp_path):
+    """callgrind_annotate lists by default only the functions making 99% of the run: an entry of a few instructions beside a hot loop read 0, as if never reached."""
+    (tmp_path / "d.c").write_text(SMALL)
+    subprocess.run(["gcc-15", "-O1", str(tmp_path / "d.c"), "-o", str(tmp_path / "x")], check=True)
+    counts = qbdrivers.reached(str(tmp_path / "x"), (), ("tiny", "hot"))
+    assert counts["hot"] > 1000 * max(counts["tiny"], 1), counts
+    assert counts["tiny"] > 0, counts
