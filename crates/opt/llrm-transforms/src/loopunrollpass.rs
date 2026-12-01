@@ -1129,23 +1129,7 @@ fn should_full_unroll(
         && run.tti.unroll_never_grows_at_o1()
         && trial::active().is_none()
     {
-        let rolled = u64::from(uce.rolled_loop_size());
-        let fits = unrolled_size <= rolled
-            || analyze_loop_unroll_cost(
-                run,
-                se,
-                analyzed,
-                lp,
-                full_unroll_trip_count,
-                eph,
-                rolled.min(u64::from(u32::MAX)) as u32,
-                run.tti
-                    .unroll_o1_analyzed_trips()
-                    .map_or(up.max_iterations_count_to_analyze, |trips| trips.max(up.max_iterations_count_to_analyze)),
-                None,
-                run.tti.unroll_o1_prices_calls(),
-            )
-            .is_some_and(|cost| u64::from(cost.unrolled_cost) <= rolled);
+        let fits = never_grows(run, se, analyzed, lp, eph, full_unroll_trip_count, uce, up, unrolled_size);
         let unroll = fits && price::full_unroll_pays(run, se, analyzed, lp, eph, full_unroll_trip_count, uce, up);
         // Only a step of a nest of known trips that the pin's threshold unrolls
         // whole is noted: a loop that goes with its parent takes the
@@ -1184,8 +1168,9 @@ fn should_full_unroll(
         up.threshold
     };
     if unrolled_size < u64::from(few) {
-        return price::full_unroll_pays(run, se, analyzed, lp, eph, full_unroll_trip_count, uce, up)
-            .then_some(full_unroll_trip_count);
+        let pays = price::full_unroll_pays(run, se, analyzed, lp, eph, full_unroll_trip_count, uce, up);
+        let held = pays && held_for_trial(run, se, analyzed, lp, eph, full_unroll_trip_count, uce, up, unrolled_size);
+        return (pays && !held).then_some(full_unroll_trip_count);
     }
 
     // The loop is not that small, but it can still be fully unrolled if that
@@ -1227,13 +1212,82 @@ fn should_full_unroll(
         let boost = full_unroll_boosting_factor(&cost, up.max_percent_threshold_boost);
         let boosted_threshold = (u64::from(up.threshold) * u64::from(boost) / 100) as u32;
         if cost.unrolled_cost < boosted_threshold {
-            return price::full_unroll_pays(run, se, analyzed, lp, eph, full_unroll_trip_count, uce, up)
-                .then_some(full_unroll_trip_count);
+            let pays = price::full_unroll_pays(run, se, analyzed, lp, eph, full_unroll_trip_count, uce, up);
+            let held =
+                pays && held_for_trial(run, se, analyzed, lp, eph, full_unroll_trip_count, uce, up, unrolled_size);
+            return (pays && !held).then_some(full_unroll_trip_count);
         }
     }
     let held = trial_size(run, se, analyzed, lp, eph, full_unroll_trip_count, unrolled_size, up);
     note_for_trial(run, lp, held);
     None
+}
+
+/// Whether the copies of `lp` cost no more than the rolled loop: by size, or
+/// by the cost the analysis finds once the trip's constants fold (gcc's
+/// size-neutral complete unroll, DEVIATE UNROLL-O1).
+#[allow(clippy::too_many_arguments)]
+fn never_grows(
+    run: &mut Run,
+    se: &mut ScalarEvolution,
+    analyzed: &Analyzed,
+    lp: Loop,
+    eph: &IdSet<InstId>,
+    trips: u32,
+    uce: &UnrollCostEstimator,
+    up: &UnrollingPreferences,
+    unrolled_size: u64,
+) -> bool {
+    let rolled = u64::from(uce.rolled_loop_size());
+    unrolled_size <= rolled
+        || analyze_loop_unroll_cost(
+            run,
+            se,
+            analyzed,
+            lp,
+            trips,
+            eph,
+            rolled.min(u64::from(u32::MAX)) as u32,
+            run.tti
+                .unroll_o1_analyzed_trips()
+                .map_or(up.max_iterations_count_to_analyze, |most| most.max(up.max_iterations_count_to_analyze)),
+            None,
+            run.tti.unroll_o1_prices_calls(),
+        )
+        .is_some_and(|cost| u64::from(cost.unrolled_cost) <= rolled)
+}
+
+/// DEVIATE UNROLL-O1-TRIAL: at -O1 where bytes are priced at speed, a full
+/// unroll the price takes that grows the loop waits for the trial, where the
+/// finished object (its data too: the jump tables a chain of compares becomes)
+/// is priced against the work it saves. The price sees neither (keymap's
+/// constant-string scans: "adds 0 B", +1336 B with their jump tables).
+#[allow(clippy::too_many_arguments)]
+fn held_for_trial(
+    run: &mut Run,
+    se: &mut ScalarEvolution,
+    analyzed: &Analyzed,
+    lp: Loop,
+    eph: &IdSet<InstId>,
+    trips: u32,
+    uce: &UnrollCostEstimator,
+    up: &UnrollingPreferences,
+    unrolled_size: u64,
+) -> bool {
+    if run.options.opt_level != 1 || run.options.opt_size || !run.options.speed_rate || trial::active().is_some() {
+        return false;
+    }
+    let Some(limit) = run.tti.unroll_trial_threshold() else { return false };
+    if never_grows(run, se, analyzed, lp, eph, trips, uce, up, unrolled_size) {
+        return false;
+    }
+    let held = trial_size(run, se, analyzed, lp, eph, trips, unrolled_size, up);
+    if held >= u64::from(limit) {
+        return false;
+    }
+    why(run, lp, "held for the trial: the unroll grows the loop");
+    note_for_trial(run, lp, held);
+    true
 }
 
 /// Whether `lp` is a loop with a subloop at -O1 of a target that runs
