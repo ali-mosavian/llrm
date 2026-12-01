@@ -3,13 +3,10 @@
 //! pinned clang (`LLRM_PIN_CLANG`) and the Open Watcom headers
 //! (tools/ow-fetch.sh).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::Path;
 
 fn has(
     code: &[u8],
@@ -26,10 +23,7 @@ fn a_function_with_an_alloca_and_no_frame_cell_restores_the_stack_pointer() {
     if !tools::needs("x86_16-wat") {
         return;
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m16alloca-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m16alloca");
     std::fs::write(
         dir.join("f.c"),
         "extern void use(int *);\nvoid f(int n) { int *p = __builtin_alloca(n * 4); use(p); }\n",
@@ -37,7 +31,7 @@ fn a_function_with_an_alloca_and_no_frame_cell_restores_the_stack_pointer() {
     .unwrap();
     for level in ["-O1", "-O2", "-Os"] {
         let run = tools::cc("x86_16-wat")
-            .env("LLRM_LLC", target_dir::llc(&root))
+            .env("LLRM_LLC", tools::llc())
             .args([level, "-w", "-c", "-march=i386", "-o"])
             .arg(dir.join("f.o"))
             .arg(dir.join("f.c"))

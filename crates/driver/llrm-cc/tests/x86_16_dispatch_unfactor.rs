@@ -3,6 +3,8 @@
 //! post-allocation tail duplication copies it into every handler. Needs
 //! `LLRM_LLC` and `LLRM_CLANG_M16` (the m16 fork clang).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -13,13 +15,7 @@ use std::path::Path;
 fn indirect_jumps(level: &str) -> Option<usize> {
     let llc = tools::llc();
     let m16 = tools::require("LLRM_CLANG_M16")?;
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "x86-16-dispatch-unfactor-{}-{}",
-        std::process::id(),
-        level
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("x86-16-dispatch-unfactor-{}", level));
     let listing = dir.join("a.s");
     let run = tools::cc("x86_16-wat")
         .env("LLRM_LLC", llc)
@@ -54,9 +50,7 @@ fn an_os_dispatch_stays_one_block() {
 fn an_os_return_block_with_a_frame_pop_is_not_copied() {
     let llc = tools::llc();
     let Some(m16) = tools::require("LLRM_CLANG_M16") else { return };
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86-16-frame-pop-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("x86-16-frame-pop");
     let listing = dir.join("a.s");
     let run = tools::cc("x86_16-wat")
         .env("LLRM_LLC", llc)

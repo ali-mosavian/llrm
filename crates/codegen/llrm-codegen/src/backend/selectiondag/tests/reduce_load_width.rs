@@ -34,6 +34,7 @@ fn combined_with(
         locked_stack_op: Default::default(),
         share_products: false,
         imul_if_smaller: false,
+        for_size: false,
         hot_chains: false,
         cmov: true,
         sse2: false,

@@ -6,6 +6,8 @@
 //! kept 161 table `lea`s once its dispatch was copied (16,549 B, 16,246 with
 //! `rbp` free). Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -13,9 +15,7 @@ use std::path::Path;
 
 fn assembly(level: &str) -> String {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ia-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("ia");
     let asm = dir.join("a.s");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

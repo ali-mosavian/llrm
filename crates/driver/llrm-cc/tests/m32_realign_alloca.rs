@@ -2,22 +2,20 @@
 //! (DEVIATE RA1). Until it lands the compile fails by name: it must never
 //! compile with the local off its alignment.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
 
 use std::path::Path;
 
 #[test]
 fn test_an_over_aligned_local_with_an_alloca_is_refused_by_name() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m32realign-{}", std::process::id()));
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = scratch::dir("m32realign");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let done = tools::cc("x86_32-linux")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args(["-O2", "-w", "-S", "-march=i486", "-mabi=sysv", "-o"])
         .arg(dir.join("d.s"))
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/m32_realign_alloca.c"))
@@ -33,13 +31,12 @@ fn test_an_over_aligned_local_with_an_alloca_is_refused_by_name() {
 /// before it could reach any realign decision.
 #[test]
 fn test_a_dynamic_alloca_passes_the_verifier_at_m32() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m32alloca-{}", std::process::id()));
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = scratch::dir("m32alloca");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let done = tools::cc("x86_32-linux")
         .env("LLRM_VERIFY", "1")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args(["-O2", "-w", "-S", "-march=i486", "-mabi=sysv", "-o"])
         .arg(dir.join("d.s"))
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/m32_alloca.c"))

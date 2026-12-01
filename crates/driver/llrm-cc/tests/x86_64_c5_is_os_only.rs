@@ -2,24 +2,18 @@
 //! at -O2 its m64 QB bytes were +422 B over the pin with no clock measured.
 //! `byte_multiply.c` at -O2 took `ebp` for a counter the pin gives `r9d`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
 
 use std::path::Path;
 
 fn listing(level: &str) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("c5-os-only-{level}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("c5-os-only-{level}"));
     let done = tools::cc("x86_64-linux")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+        .env("LLRM_LLC", tools::llc())
         .args([level, "-w", "-S", "-fno-pic", "-fno-pie", "-o"])
         .arg(dir.join("d.s"))
         .arg(root.join("tests/run/c/byte_multiply.c"))

@@ -4,8 +4,8 @@
 //! the rebuilt chains give 200 and 255. The module is assembled again with the
 //! rule lifted and the smaller kept (COMBINER-OS-TRIAL). Needs `LLRM_LLC`.
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
 use std::process::Command;
@@ -18,14 +18,13 @@ fn object(
     env: &[(&str, &str)],
 ) -> std::path::PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("os-combiner-trial-{target}-{program}-{}", std::process::id()));
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("os-combiner-trial-{target}-{program}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let object = dir.join("a.o");
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", target)
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .envs(env.iter().copied())
         .args(["-Os", "-w", "-c", "-o"])
         .arg(&object)

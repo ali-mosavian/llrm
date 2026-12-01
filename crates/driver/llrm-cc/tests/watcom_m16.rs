@@ -2,13 +2,10 @@
 //! clang (`LLRM_CLANG_M16`) and the Open Watcom headers (`{ow}`,
 //! tools/ow-fetch.sh).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::Path;
 
 fn compiles(
     name: &str,
@@ -17,13 +14,11 @@ fn compiles(
     if !tools::needs("x86_16-wat") {
         return Ok(());
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = std::env::temp_dir().join(format!("llrm-cc-wat16-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("llrm-cc-wat16-{name}"));
     let c = dir.join(format!("{name}.c"));
     std::fs::write(&c, source).unwrap();
     let run = tools::cc("x86_16-wat")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args(["-O2", "-w", "-c", "-o"])
         .arg(dir.join(format!("{name}.obj")))
         .arg(&c)
@@ -53,15 +48,13 @@ fn a_long_double_between_a_char_and_a_short_with_an_initializer() {
 #[test]
 fn a_huge_pointer_stepping_past_64k_draws_no_warning() {
     let source = "long __huge a[20000];\nlong take(void) { long __huge *p = a; p += 17000; return *p; }\n";
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     if !tools::needs("x86_16-wat") {
         return;
     }
-    let dir = std::env::temp_dir().join(format!("llrm-cc-wat16-huge-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("llrm-cc-wat16-huge");
     std::fs::write(dir.join("h.c"), source).unwrap();
     let run = tools::cc("x86_16-wat")
-        .env("LLRM_LLC", target_dir::llc(&root))
+        .env("LLRM_LLC", tools::llc())
         .args(["-O2", "-c", "-o"])
         .arg(dir.join("h.obj"))
         .arg(dir.join("h.c"))

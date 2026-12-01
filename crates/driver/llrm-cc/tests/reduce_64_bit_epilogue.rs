@@ -3,18 +3,16 @@
 //! lowering: `llrm-arm64-llc: @g: CannotSelect("Add")` and no object.
 //! The pin selects `addv h0, v0.4h`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-use std::path::Path;
 
 const SOURCE: &str = "unsigned short g(const unsigned short *p, int n)\n{\n    unsigned short count = 0;\n    for (int i = 0; i < n; i++)\n        if (p[i] > 3) count++;\n    return count;\n}\n";
 
 #[test]
 fn a_four_lane_epilogue_reduction_compiles() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("reduce64-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("reduce64");
     std::fs::write(dir.join("g.c"), SOURCE).unwrap();
     let run = tools::cc("arm64-linux")
         .args(["-O3", "-w", "-S", "-ffreestanding", "-o"])

@@ -1,9 +1,9 @@
 //! x86-64 ipa-cp on recursions.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-use std::path::Path;
 
 /// gcc runs `tailr1` before ipa-cp: `fib(n - 2)` is a loop, so `fib(n - 1)`
 /// passes a phi and nothing is cloned. Seven clones were made for 18, 17 and 16
@@ -11,9 +11,7 @@ use std::path::Path;
 #[test]
 fn a_tree_recursion_called_with_a_constant_is_not_cloned_on_m64() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ipacp-fib-m64-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("ipacp-fib-m64");
     std::fs::write(
         dir.join("f.c"),
         "extern void report(long v);\nstatic int fib(int n)\n{\n    if (n < 2) return n;\n    return fib(n - 1) + fib(n - 2);\n}\nlong bench_fib(int n)\n{\n    return fib(n);\n}\nint bench_main_(void)\n{\n    report(bench_fib(20));\n    return 0;\n}\n",

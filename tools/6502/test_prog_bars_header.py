@@ -13,3 +13,8 @@ def test_the_header_names_the_cc65_package_not_only_its_banner():
 def test_the_header_says_the_level_tables_are_per_compiler_not_external_flags():
     text = " ".join(prog_bars.CAVEATS)
     assert "per-compiler level tables" in text and "not tools/external_flags.py" in text, text
+
+
+def test_the_header_states_the_zero_page_footprint_of_both_sides():
+    text = " ".join(prog_bars.CAVEATS)
+    assert "zero page: ours 41 B (26 rc cells + 15 runtime scratch cells), llvm-mos rc0..rc31 32 B" in text, text

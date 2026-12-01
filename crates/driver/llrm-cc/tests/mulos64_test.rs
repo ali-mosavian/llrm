@@ -3,16 +3,14 @@
 //! `imul_at_size`, which m32 has; select_of_constants -Os was 14506 B against
 //! 12987.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-use std::path::Path;
-
 #[test]
 fn test_m64_dag_os_a_multiply_by_two_to_the_n_minus_one_is_one_imul() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("mul31-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("mul31");
     std::fs::write(dir.join("c.c"), "unsigned f(unsigned x) { return x * 31; }\n").unwrap();
     let run = tools::cc("x86_64-linux")
         .args(["-m64", "-Os", "--isel=dag", "-w", "-S", "-o"])

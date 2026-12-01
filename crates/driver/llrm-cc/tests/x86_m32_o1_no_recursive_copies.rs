@@ -3,18 +3,16 @@
 //! against the bar's 292 B, and fib -O1 six calls of itself where its
 //! tail-call elimination leaves one.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-use std::path::Path;
 
 const SOURCE: &str = "static int fib(int n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }\n\
                        int f(int n) { return fib(n); }\n";
 
 fn self_calls(level: &str) -> usize {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("o1-rec{level}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("o1-rec{level}"));
     std::fs::write(dir.join("c.c"), SOURCE).unwrap();
     let run = tools::cc("x86_32-linux")
         .args(["-m32", "-march=i486", level, "--isel=dag", "-w", "-S", "-o"])

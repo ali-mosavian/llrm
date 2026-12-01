@@ -3,6 +3,8 @@
 //! function that fills a local and returns a call ended `call; pop; ret`
 //! where the pin jumps. Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -12,9 +14,7 @@ use std::process::Command;
 #[test]
 fn a_call_after_a_local_is_filled_is_a_jump() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("tail-after-local-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("tail-after-local");
     let object = dir.join("a.o");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)

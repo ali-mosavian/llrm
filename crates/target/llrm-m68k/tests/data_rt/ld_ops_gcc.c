@@ -1,0 +1,32 @@
+/* gcc's own build of ld_ops.c, each function under a gcc_ prefix: the answers llrm's are compared with */
+#define ld_add gcc_add
+#define ld_sub gcc_sub
+#define ld_mul gcc_mul
+#define ld_div gcc_div
+#define ld_neg gcc_neg
+#define ld_abs gcc_abs
+#define ld_sel gcc_sel
+#define ld_lt gcc_lt
+#define ld_le gcc_le
+#define ld_gt gcc_gt
+#define ld_ge gcc_ge
+#define ld_eq gcc_eq
+#define ld_ne gcc_ne
+#define ld_uno gcc_uno
+#define ld_toi gcc_toi
+#define ld_tou gcc_tou
+#define ld_tol gcc_tol
+#define ld_toul gcc_toul
+#define ld_fromi gcc_fromi
+#define ld_fromu gcc_fromu
+#define ld_froml gcc_froml
+#define ld_fromul gcc_fromul
+#define ld_fromd gcc_fromd
+#define ld_fromf gcc_fromf
+#define ld_tod gcc_tod
+#define ld_tof gcc_tof
+#define ld_copy gcc_copy
+#define ld_sum gcc_sum
+#define ld_scaled gcc_scaled
+#define ld_via gcc_via
+#include "ld_ops.c"

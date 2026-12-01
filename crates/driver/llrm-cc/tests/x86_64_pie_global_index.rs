@@ -7,6 +7,8 @@
 //! fails on `-O0`, where the symbol is formed in the loop, but reverting the
 //! LSR refusal alone leaves it green. Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -15,9 +17,7 @@ use std::path::Path;
 #[test]
 fn no_symbol_address_is_made_inside_a_loop_at_x86_64_pie() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("pie64-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("pie64");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-fPIE", "-O2", "-w", "-S", "-o"])

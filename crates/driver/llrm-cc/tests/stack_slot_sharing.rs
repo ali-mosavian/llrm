@@ -5,6 +5,8 @@
 //! frame's own phase turned main's one-word calls into `push` + `add esp,4`
 //! (main 1,175 B against the pin's 1,146).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -14,9 +16,7 @@ use std::process::Command;
 #[test]
 fn m32_shares_a_word_slot_with_a_loop_held_wider_one_as_the_pin_does() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/run/c/overflow_builtins.c");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("slotshare-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("slotshare");
     let run = tools::cc("x86_32-linux")
         .args(["-Os", "-m32", "-w", "-c", "-o"])
         .arg(dir.join("o.o"))

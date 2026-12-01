@@ -5,6 +5,8 @@
 //! shl_long_by_one `four` -O1 +6 B, loop_fusion, sfm16_dbg, 8 sfm16_float
 //! programs).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -15,8 +17,7 @@ fn assembly(level: &str) -> String {
     let llc = tools::llc();
     static CALLS: AtomicUsize = AtomicUsize::new(0);
     let call = CALLS.fetch_add(1, Ordering::Relaxed);
-    let dir =
-        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("tail-exit-slot-{}-{call}{level}", std::process::id()));
+    let dir = scratch::dir(&format!("tail-exit-slot-{call}{level}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let asm = dir.join("a.s");

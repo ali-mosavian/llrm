@@ -103,6 +103,18 @@ fn a_computed_goto_round_trips_through_text() {
     assert_eq!(round(text), text);
 }
 
+/// Before: a `blockaddress` of the function's own block inside a constant
+/// cast (m16's clang writes `bitcast (ptr addrspace(1) blockaddress(..) to
+/// ptr)`) named the function's first block, not its label: `jump_to(1, 10)` at
+/// m16 -O1 returned 0 and `tests/run` computed_goto failed on x86-m16. The cast
+/// is the label's address in the type asked for.
+#[test]
+fn a_cast_block_address_is_its_label() {
+    let cast = "define i16 @f(i16 %0) {\n  %2 = icmp eq i16 %0, 0\n  %3 = select i1 %2, ptr bitcast (ptr addrspace(1) blockaddress(@f, %one) to ptr), ptr bitcast (ptr addrspace(1) blockaddress(@f, %two) to ptr)\n  indirectbr ptr %3, [label %one, label %two]\n\none:\n  ret i16 1\n\ntwo:\n  ret i16 2\n}\n";
+    let plain = cast.replace("bitcast (ptr addrspace(1) ", "").replace(" to ptr)", "");
+    assert_eq!(round(cast), plain);
+}
+
 /// Before: a `blockaddress` in a function read after the one it names printed
 /// as `inttoptr 1` (a gone block): the dump of a computed goto lost its
 /// targets.
@@ -209,6 +221,26 @@ fn an_x86_fp80_decimal_is_rounded_at_64_bits_not_through_a_double() {
             round(&format!("@a = global x86_fp80 f0x{hex}\n")),
             "{decimal}"
         );
+    }
+}
+
+/// An x86_fp80 held as the double it widens exactly was printed as that
+/// double's hex (`x86_fp80 0x41E0000000000000`), which the pin's reader
+/// refuses ("floating point constant does not have type 'x86_fp80'"): every
+/// pin-llc-on-our-IR run skipped pfpu. Its decimal form read back as a
+/// different value (0.1). The pin writes `%e` when it reads back as the same
+/// x86_fp80, else `0xK` and 20 digits (`combine_fp` expected `1.250000e-01`).
+#[test]
+fn an_x86_fp80_held_as_a_double_prints_as_the_pins_0xk_form() {
+    for (held, printed) in [
+        ("0x41E0000000000000", "0xK401E8000000000000000"),
+        ("0x3FB999999999999A", "0xK3FFBCCCCCCCCCCCCD000"),
+        ("1.0", "1.000000e+00"),
+        ("-2.0", "-2.000000e+00"),
+        ("0.125", "1.250000e-01"),
+    ] {
+        let text = round(&format!("@a = global x86_fp80 {held}\n"));
+        assert!(text.contains(&format!("x86_fp80 {printed}")), "{held} printed as {text}");
     }
 }
 

@@ -4,10 +4,11 @@
 //! 2026-11-26). Needs the Open Watcom tree (tools/ow-fetch.sh) and the m16
 //! clang (`LLRM_CLANG_M16`).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-use std::path::Path;
 use std::process::Command;
 
 /// bench/queens, its kernel called through a pointer as the vsgcc wrapper does.
@@ -53,14 +54,7 @@ fn listing_lines(
         return None;
     }
     let m16 = tools::require("LLRM_CLANG_M16")?;
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "selfloop-{}-{}-{}",
-        level.trim_start_matches('-'),
-        extra.len(),
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("selfloop-{}-{}", level.trim_start_matches('-'), extra.len()));
     std::fs::write(dir.join("q.c"), SOURCE).unwrap();
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CLANG_M16", &m16)

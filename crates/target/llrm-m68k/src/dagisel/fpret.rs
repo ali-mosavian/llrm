@@ -17,6 +17,11 @@
 //! move.l (%sp)+, %d1        fmove.d (%sp)+, %fp0
 //! ```
 //!
+//! A `long double` is the 12-byte image the 68881 writes (`fmove.x`), popped as
+//! the three words `%d0`, `%d1`, `%a0` (`FP0_TO_X96`, `X96_TO_FP0`); gcc's
+//! `-m68020` returns one in `%fp0`, so does the C library (`floorl`, `sinl`),
+//! and its arguments are on the stack as for a soft-float call.
+//!
 //! A single is one `fmove.s` between `%fp0` and `%d0`. A C library routine the
 //! legalizer calls (`rint`, `fmodf`) returns the same way; the soft-float
 //! runtime routines (`__adddf3`) keep `%d0`/`%d1`, libgcc's soft-float ABI.
@@ -44,12 +49,12 @@ pub(crate) const TABLE: super::local::Table =
 pub const FIRST: u16 = 0xFB00;
 
 /// `%fp0` to `%d0`/`%d1` after a call, by result width.
-pub const FROM_FP0: [&str; 2] = ["FP0_TO_D32", "FP0_TO_D64"];
+pub const FROM_FP0: [&str; 3] = ["FP0_TO_D32", "FP0_TO_D64", "FP0_TO_X96"];
 
 /// `%d0`/`%d1` to `%fp0` before a return, by result width.
-pub const TO_FP0: [&str; 2] = ["D_TO_FP0_32", "D_TO_FP0_64"];
+pub const TO_FP0: [&str; 3] = ["D_TO_FP0_32", "D_TO_FP0_64", "X96_TO_FP0"];
 
-const PSEUDOS: [&str; 4] = [FROM_FP0[0], FROM_FP0[1], TO_FP0[0], TO_FP0[1]];
+const PSEUDOS: [&str; 6] = [FROM_FP0[0], FROM_FP0[1], FROM_FP0[2], TO_FP0[0], TO_FP0[1], TO_FP0[2]];
 
 /// Whether `attrs` give the function an FPU: clang states `+isa-68881` or
 /// `+isa-68882` among its target features (`-msoft-float` removes them).
@@ -68,6 +73,7 @@ pub fn width_of(vt: EVT) -> Option<usize> {
     match vt {
         EVT::Simple(MVT::F32) => Some(0),
         EVT::Simple(MVT::F64) => Some(1),
+        EVT::Simple(MVT::F80) => Some(2),
         _ => None,
     }
 }
@@ -94,8 +100,10 @@ static DESCS: LazyLock<Vec<InstrDesc>> = LazyLock::new(|| {
     vec![
         pseudo(4, &[], &[pin::D0]),
         pseudo(8, &[], &[pin::D0, pin::D1]),
+        pseudo(10, &[], &[pin::D0, pin::D1, pin::A0]),
         pseudo(4, &[pin::D0], &[]),
         pseudo(8, &[pin::D0, pin::D1], &[]),
+        pseudo(10, &[pin::D0, pin::D1, pin::A0], &[]),
     ]
 });
 
@@ -110,6 +118,8 @@ pub fn expansion(name: &str) -> Option<&'static [&'static str]> {
         "FP0_TO_D64" => Some(&[FMOVE_FP0_PUSH, POP_D0, POP_D1]),
         "D_TO_FP0_32" => Some(&[FMOVE_D0_FP0]),
         "D_TO_FP0_64" => Some(&[PUSH_D1, PUSH_D0, FMOVE_POP_FP0]),
+        "FP0_TO_X96" => Some(&[FMOVE_FP0_PUSH_X, POP_D0, POP_D1, POP_A0]),
+        "X96_TO_FP0" => Some(&[PUSH_A0, PUSH_D1, PUSH_D0, FMOVE_POP_FP0_X]),
         _ => None,
     }
 }
@@ -146,6 +156,10 @@ const FMOVE_FP0_PUSH32: &str = "FMOVE32_fp0_push";
 const FMOVE_POP_FP0: &str = "FMOVE64_pop_fp0";
 const FMOVE_FP0_D0: &str = "FMOVE32_fp0_d0";
 const FMOVE_D0_FP0: &str = "FMOVE32_d0_fp0";
+const FMOVE_FP0_PUSH_X: &str = "FMOVE80_fp0_push";
+const FMOVE_POP_FP0_X: &str = "FMOVE80_pop_fp0";
+const PUSH_A0: &str = "MOVE32_a0_push";
+const POP_A0: &str = "MOVE32_pop_a0";
 const PUSH_D0: &str = "MOVE32_d0_push";
 const PUSH_D1: &str = "MOVE32_d1_push";
 const POP_D0: &str = "MOVE32_pop_d0";
@@ -154,12 +168,16 @@ const POP_D1: &str = "MOVE32_pop_d1";
 /// Each instruction: its text, its words as written (first word high), and its
 /// width (the 68881's general form: `F200` with the effective address, then
 /// the command word).
-static ROWS: [(&str, &str, u32, u16); 9] = [
+static ROWS: [(&str, &str, u32, u16); 13] = [
     (FMOVE_FP0_PUSH, "fmove.d\t%fp0, -(%sp)", 0xF227_7400, 32),
     (FMOVE_FP0_PUSH32, "fmove.s\t%fp0, -(%sp)", 0xF227_6400, 32),
     (FMOVE_POP_FP0, "fmove.d\t(%sp)+, %fp0", 0xF21F_5400, 32),
     (FMOVE_FP0_D0, "fmove.s\t%fp0, %d0", 0xF200_6400, 32),
     (FMOVE_D0_FP0, "fmove.s\t%d0, %fp0", 0xF200_4400, 32),
+    (FMOVE_FP0_PUSH_X, "fmove.x\t%fp0, -(%sp)", 0xF227_6800, 32),
+    (FMOVE_POP_FP0_X, "fmove.x\t(%sp)+, %fp0", 0xF21F_4800, 32),
+    (PUSH_A0, "move.l\t%a0, -(%sp)", 0x2F08, 16),
+    (POP_A0, "movea.l\t(%sp)+, %a0", 0x205F, 16),
     (PUSH_D0, "move.l\t%d0, -(%sp)", 0x2F00, 16),
     (PUSH_D1, "move.l\t%d1, -(%sp)", 0x2F01, 16),
     (POP_D0, "move.l\t(%sp)+, %d0", 0x201F, 16),

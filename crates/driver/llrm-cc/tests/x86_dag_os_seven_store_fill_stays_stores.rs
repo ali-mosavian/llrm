@@ -3,16 +3,14 @@
 //! `rep stosd` (DEVIATE REPFILL took it for the bytes): lru -Os 201 clk
 //! against clang's 143.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-use std::path::Path;
-
 #[test]
 fn test_m32_dag_os_a_fill_within_the_store_limit_is_stores_not_rep_stos() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("os-fill7-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("os-fill7");
     std::fs::write(
         dir.join("c.c"),
         "struct S { int a; int b[7]; } __attribute__((aligned(4)));\nstruct S s;\n\

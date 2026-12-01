@@ -5,17 +5,19 @@
 //! sfm16_float_add -O2 -m32 -march=i486: 3660 B of code, 3556 B with the
 //! teardown counted.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
+
+#[path = "common/code_bytes.rs"]
+mod code_bytes;
 
 #[test]
 fn test_m32_o2_a_return_with_a_frame_teardown_is_not_copied_by_placement() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("framed-ret-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("framed-ret");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let source = root.join("bench/sfm16_float_add/sfm16_float_add.c");
     let object = dir.join("c.o");
@@ -32,8 +34,6 @@ fn test_m32_o2_a_return_with_a_frame_teardown_is_not_copied_by_placement() {
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    let sizes = Command::new("size").arg(&object).output().unwrap();
-    let text = String::from_utf8_lossy(&sizes.stdout);
-    let code: u32 = text.lines().nth(1).and_then(|row| row.split_whitespace().next()).unwrap().parse().unwrap();
-    assert!(code <= 3600, "{code} B of code, 3556 expected, 3660 before the teardown was counted:\n{text}");
+    let code = code_bytes::code_bytes(&object);
+    assert!(code <= 3600, "{code} B of code, 3556 expected, 3660 before the teardown was counted");
 }

@@ -2,6 +2,8 @@
 //! and a `?:` on one branched: the pin sets the flags with `fucomi` and selects
 //! with `fcmov`. Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
@@ -10,9 +12,7 @@ use std::path::Path;
 #[test]
 fn a_long_double_compare_sets_the_flags_and_a_select_is_an_fcmov() {
     let llc = tools::llc();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("long-double-compare-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("long-double-compare");
     let asm = dir.join("a.s");
     let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
