@@ -5,19 +5,21 @@
 //! the freeze goes, the add loses its flag and its flags set the sign test.
 //! Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
 #[test]
 fn an_nsw_add_tested_for_sign_is_an_add_not_a_lea_at_os() {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x86-nsw-add-sign-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("x86-nsw-add-sign");
     let asm = dir.join("a.s");
     let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
         .env("LLRM_CC_TARGET", "x86_32-linux")
-        .env("LLRM_LLC", llc)
+        .env("LLRM_LLC", tools::llc())
         .args(["-march=i486", "-Os", "-fomit-frame-pointer", "-w", "-ffreestanding", "-S", "-o"])
         .arg(&asm)
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/m32_os_nsw_add_sign_test.c"))
