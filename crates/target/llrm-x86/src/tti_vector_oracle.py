@@ -44,6 +44,22 @@ for n in LANES:
         others.append((f"fneg {ty} %a{{i}}", ty, ("fneg", f"{n}x{tn}"), ty))
         others.append((f"load {ty}, ptr %p, align {tb // 8}", ty, ("load", f"{n}x{tn}"), ty))
         others.append((f"store {ty} %a{{i}}, ptr %p, align {tb // 8}", ty, ("store", f"{n}x{tn}"), ty))
+# A load or store of integer lanes whose count is no power of two (an interleave group's, or an epilogue's):
+# the pin walks it in pieces of 16, 8, 4, 2, 1 bytes and what it takes depends on the alignment, so each of the
+# alignments the planner forms (the lane's up to a register's) is a row. Throughput only: another kind is `TCC_Basic`.
+ODD_ALIGNS = [1, 2, 4, 8, 16]
+ODD = set()
+for tn, tb in INTS.items():
+    for n in range(3, MAX_BITS // tb + 1):
+        if n & (n - 1) == 0:
+            continue
+        ty = f"<{n} x {tn}>"
+        for al in ODD_ALIGNS:
+            if al < tb // 8:
+                continue
+            others.append((f"load {ty}, ptr %p, align {al}", ty, ("load", f"{n}x{tn} align {al}"), ty))
+            others.append((f"store {ty} %a{{i}}, ptr %p, align {al}", ty, ("store", f"{n}x{tn} align {al}"), ty))
+            ODD.update([("load", f"{n}x{tn} align {al}"), ("store", f"{n}x{tn} align {al}")])
 # A mask extended to integer lanes (`zext <4 x i1>` of a float compare).
 for n in LANES:
     for dn, db in INTS.items():
@@ -87,6 +103,8 @@ for kind in KINDS:
     for i, (o, n, dn, sn) in enumerate(casts):
         out.append(f"{kind} {o} {n}x{dn} {n}x{sn} {costs[i]}")
     for j, (_, _, (o, ty), _) in enumerate(others):
+        if (o, ty) in ODD and kind != "throughput":
+            continue
         out.append(f"{kind} {o} {ty} {costs[len(casts) + j]}")
 version = subprocess.run([OPT, "--version"], capture_output=True, text=True).stdout.splitlines()[1].strip()
 clang = subprocess.run([os.path.join(os.path.dirname(OPT), "clang"), "--version"], capture_output=True, text=True).stdout.split("\n")[0]

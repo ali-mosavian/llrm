@@ -1782,14 +1782,17 @@ impl Tti for X86 {
 
     /// `X86TTIImpl::getMemoryOpCost` of a contiguous vector access of whole XMM
     /// registers (`movups`): one per register; a type under a register is one
-    /// `movq` or `movd` (widened). A lane that is not an integer of 8 to 64
-    /// bits, or a count with no `MVT`, is not priced (DEVIATE X86V1, owner
-    /// x86, exit 2026-11-30).
+    /// `movq` or `movd` (widened). A count that is no power of two (an
+    /// interleave group's, an epilogue's) is walked by the pin in pieces of
+    /// 16, 8, 4, 2 and 1 bytes with the inserts and extracts between them, and
+    /// what it takes depends on the alignment: its rows are read off the pin
+    /// (`tti_vector_oracle.py`, up to 1024 bits). A lane that is not an integer
+    /// of 8 to 64 bits, or a type wider than that, is not priced.
     fn vector_memory_op_cost(
         &self,
         op: MemoryOp,
         ty: VectorTy,
-        _align: u64,
+        align: u64,
         kind: CostKind,
     ) -> Option<Cost> {
         if !self.vector_values() {
@@ -1799,14 +1802,18 @@ impl Tti for X86 {
         if self.tuning.vector_float_costs && matches!(ty.lane, Ty::Float | Ty::Double) {
             return crate::tti_vector::float_memory_op_cost(op, ty, kind);
         }
-        let pieces = xmm_pieces(ty)?;
+        let Ty::Int(8 | 16 | 32 | 64) = ty.lane else { return None };
+        let throughput = || match xmm_pieces(ty) {
+            Some(pieces) if ty.count.is_power_of_two() => Some(Cost::of(pieces)),
+            _ => crate::tti_vector::odd_count_memory_op_cost(op, ty, align),
+        };
         // Every other kind is `TCC_Basic` ("TODO: Handle other cost kinds"), a
         // load's latency the base's 4.
-        Some(match kind {
-            CostKind::RecipThroughput => Cost::of(pieces),
-            CostKind::Latency if op == MemoryOp::Load => Cost::of(4),
-            _ => Cost::BASIC,
-        })
+        match kind {
+            CostKind::RecipThroughput => throughput(),
+            CostKind::Latency if op == MemoryOp::Load => Some(Cost::of(4)),
+            _ => Some(Cost::BASIC),
+        }
     }
 
     /// `X86TTIImpl::getCmpSelInstrCost` of an integer vector, the SSE2 rows
