@@ -769,6 +769,14 @@ impl llrm_target::Target for M64 {
 
 #[cfg(test)]
 mod tests {
+    /// The pin's stop below a large switch at every level: at m64 -Os it cut
+    /// QB 284 B (exec.c).
+    #[test]
+    fn test_m64_licm_stops_below_a_large_switch_at_every_level() {
+        let stop = llrm_target::Target::licm_large_switch(&super::M64);
+        assert_eq!([stop(false), stop(true)], [Some(25), Some(25)]);
+    }
+
     /// A loop header's alignment pad had a 10 byte limit (gcc's `.p2align
     /// 4,,10`, DEVIATE SD545) where the pin's X86 sets none: it left the
     /// header misaligned and the layout off the pin's.

@@ -105,6 +105,8 @@ pub struct RegisterClasses {
     pub hoist_by_pressure: bool,
     /// `Target::hoists_register_free_ops`.
     pub hoists_register_free_ops: bool,
+    /// `Target::licm_large_switch`.
+    pub licm_large_switch: fn(bool) -> Option<usize>,
     /// `Target::rematerializable_opcode`.
     pub rematerializable_opcode: fn(&str) -> bool,
     /// `Target::def_register_class`.
@@ -212,6 +214,7 @@ impl RegisterClasses {
             uncheap_move_immediate_at_size: arch.uncheap_move_immediate_at_size(),
             hoist_by_pressure: arch.hoist_by_pressure(),
             hoists_register_free_ops: arch.hoists_register_free_ops(),
+            licm_large_switch: arch.licm_large_switch(),
             rematerializable_opcode: arch.rematerializable_opcode(),
             def_register_class: arch.def_register_class(),
         };
