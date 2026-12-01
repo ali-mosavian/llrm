@@ -552,12 +552,11 @@ impl llrm_target::Target for M64 {
                             // though the bytes reach the bar there.
                             inline_threshold_o1: Some(112),
                             inline_threshold_o2: Some(150),
-                            // DEVIATE TRIAL-CAP-M64 (owner x86-m64, exit
-                            // 2026-12-20), as TRIAL-CAP-M32: the pin builds
-                            // once. A module with a function of more
-                            // than `TRIAL_INSTS_MAX` IR instructions takes
-                            // no -Os trial, each of which re-runs the mid-end
-                            // over all of it.
+                            // TRIAL-CAP (`Tuning::trial_insts_max`), as
+                            // m32: the pin builds once. A module with a
+                            // function of more than `TRIAL_INSTS_MAX` IR
+                            // instructions takes no -Os trial, each of which
+                            // re-runs the mid-end over all of it.
                             trial_insts_max: Some(TRIAL_INSTS_MAX),
                             rep_stos_at_size: true,
                             rep_stos_at_size_max: u64::MAX,

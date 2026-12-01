@@ -29,6 +29,7 @@ pub mod licm;
 pub mod lir_body;
 pub mod lir_place;
 pub mod lir_view;
+pub mod lowered;
 pub mod machine;
 pub mod mc;
 pub mod memcluster;

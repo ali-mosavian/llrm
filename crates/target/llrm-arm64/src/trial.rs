@@ -173,6 +173,7 @@ pub fn keeps_unmerged(
 
 /// One finished function for [`weighted`]: its work per call, and the calls it
 /// makes with how often each runs per call of it.
+#[derive(Clone)]
 struct Shape {
     name: String,
     work: f64,
@@ -285,11 +286,10 @@ pub fn add(
     function: &MFunc,
     blocks: &[Lowered],
     likelihood: &Likelihood,
-) {
-    if WORK.with(|work| work.get()).is_none() {
-        return;
+) -> Option<Priced> {
+    if !pricing() {
+        return None;
     }
-    PRICED.with(|count| count.set(count.get() + 1));
     let work =
         |body: &LirBody| executed::executed(body).map(|one| one.instructions + one.memory + one.taken + one.jumps);
     let before = crate::lir_body::to_lir(function).ok().map(|lowered| lowered.body);
@@ -333,28 +333,47 @@ pub fn add(
             names.into_iter().zip(at).filter_map(|(name, (_, per_call))| name.map(|name| (name, per_call))).collect()
         })
     });
-    SHAPES.with(|shapes| {
-        shapes
-            .borrow_mut()
-            .push(
-                Shape {
-                    name: function.name.clone(),
-                    work: early.unwrap_or(f64::NAN),
-                    calls: calls.clone().unwrap_or_default(),
-                },
-            )
-    });
-    if calls.is_none() {
-        SHAPES.with(|shapes| shapes.borrow_mut().last_mut().expect("pushed").work = f64::NAN);
-    }
+    let priced = Priced {
+        shape: Shape {
+            name: function.name.clone(),
+            work: if calls.is_some() { early.unwrap_or(f64::NAN) } else { f64::NAN },
+            calls: calls.unwrap_or_default(),
+        },
+        early,
+        placed,
+        divides,
+    };
+    note(&priced);
+    Some(priced)
+}
+
+/// One function's share of the price [`add`] sums, kept so a function lowered
+/// again unchanged adds what it added the first time.
+#[derive(Clone)]
+pub struct Priced {
+    shape: Shape,
+    early: Option<f64>,
+    placed: Option<f64>,
+    divides: Option<f64>,
+}
+
+/// Whether [`start`] was called: the functions lowered now are priced.
+pub fn pricing() -> bool {
+    WORK.with(|work| work.get()).is_some()
+}
+
+/// Adds `priced` to the sums since [`start`].
+pub fn note(priced: &Priced) {
+    PRICED.with(|count| count.set(count.get() + 1));
+    SHAPES.with(|shapes| shapes.borrow_mut().push(priced.shape.clone()));
     WORK.with(|cell| {
         // A function with no finite estimate poisons the sum: no work saved is
         // claimed.
         cell.set(cell.get().map(|(one, two, three)| {
             (
-                early.map_or(f64::NAN, |now| one + now),
-                placed.map_or(f64::NAN, |now| two + now),
-                divides.map_or(f64::NAN, |now| three + now),
+                priced.early.map_or(f64::NAN, |now| one + now),
+                priced.placed.map_or(f64::NAN, |now| two + now),
+                priced.divides.map_or(f64::NAN, |now| three + now),
             )
         }));
     });

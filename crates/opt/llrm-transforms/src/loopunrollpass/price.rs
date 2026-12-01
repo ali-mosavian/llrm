@@ -169,6 +169,17 @@ pub(super) fn full_unroll_pays(
         return true;
     }
     let analysis = analyze_loop_unroll_cost(run, se, analyzed, lp, trips, eph, u32::MAX, trips, None, false);
+    // The pin unrolls a loop under its threshold unanalysed; its analysis gives
+    // up at a call only past it. Priced from a stopped analysis, the copies
+    // read as the whole body and were refused where the pin unrolls
+    // (dispatch_switch arm64 -O2 82 instructions for the pin's 141; fcmp_all
+    // m32 -O2 9,569 B for its 25,026).
+    if analysis.is_none()
+        && analyze_loop_unroll_cost(run, se, analyzed, lp, trips, eph, u32::MAX, trips, None, true).is_some()
+    {
+        why(run, lp, "unpriced unroll: the pin's analysis gives up at a call, its threshold decides");
+        return true;
+    }
     priced_verdict(&*run, se, analyzed, lp, up, trips, uce, analysis, None, prices_nest, prices_nest, rate)
 }
 

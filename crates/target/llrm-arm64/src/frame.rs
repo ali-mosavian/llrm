@@ -25,7 +25,7 @@ use crate::mfunc::{Callee, INCOMING_ARGUMENTS, MFunc, Op};
 use crate::regalloc::Allocation;
 
 /// A block of real instructions.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Lowered {
     pub label: String,
     pub insts: Vec<Inst>,

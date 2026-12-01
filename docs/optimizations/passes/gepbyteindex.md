@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/gepbyteindex.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/gepbyteindex.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/gepbyteindex.rs sha256:0a0a050191d1440c18ea49dfc6ac4b4fcf1425771a6234c633e5ff6f6ebfb259 -->
+<!-- src: crates/opt/llrm-transforms/src/gepbyteindex.rs sha256:e26217111b6e2214c8bddd1d81db4885c9855c17759faf9471fe7f125797daf0 -->
 
 # gepbyteindex
 
@@ -24,8 +24,8 @@ DEVIATE GEP-BYTE-INDEX (no pin pass narrows by object extent: InstCombine's
 (`visitShl`, InstCombineShifts.cpp#L1175), and the DAG's
 `SimplifyDemandedBits` cannot narrow an address index whose bits are all
 demanded; the extent is the one `getBaseObjectSize` reads for
-`llvm.objectsize`; owner llrm-target-6502, exit 2026-11-30: the 6502 backend
-narrows an address index from the object).
+`llvm.objectsize`; owner 6502, exit 2026-12-31: see
+`Tti::address_index_max` for the 2026-12-01 measurement).
 
 ## Example
 ```text

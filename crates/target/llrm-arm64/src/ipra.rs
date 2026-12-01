@@ -25,8 +25,21 @@ use crate::mfunc::{Callee, MFunc, Op};
 /// What a function writes of the registers its caller may not rely on.
 pub type Written = Arc<BTreeSet<RegId>>;
 
+/// One read of [`known`]: the name asked for and what it gave.
+pub type Read = (String, Option<Written>);
+
 thread_local! {
     static KNOWN: RefCell<HashMap<String, Written>> = RefCell::new(HashMap::default());
+    static READS: RefCell<Option<Vec<Read>>> = const { RefCell::new(None) };
+}
+
+/// `body`'s value and every [`known`] it read: what a function's lowering
+/// took from the functions it calls.
+pub fn reading<T>(body: impl FnOnce() -> T) -> (T, Vec<Read>) {
+    let outer = READS.with(|reads| reads.replace(Some(Vec::new())));
+    let value = body();
+    let reads = READS.with(|reads| reads.replace(outer)).unwrap_or_default();
+    (value, reads)
 }
 
 /// Forgets every function; a compile of a new module starts here.
@@ -51,6 +64,24 @@ pub fn forget(name: &str) {
 /// destroys what its name says (the pin's `INLINEASM` has its clobbers as
 /// implicit defs and no call mask); a function of the module what it wrote.
 pub fn known(name: &str) -> Option<Written> {
+    let found = lookup(name);
+    READS.with(|reads| {
+        if let Some(reads) = reads.borrow_mut().as_mut() {
+            reads.push((name.to_owned(), found.clone()));
+        }
+    });
+    found
+}
+
+/// Whether [`known`] of `name` still gives `then`.
+pub fn still(
+    name: &str,
+    then: &Option<Written>,
+) -> bool {
+    lookup(name) == *then
+}
+
+fn lookup(name: &str) -> Option<Written> {
     asm_clobbers(name).or_else(|| KNOWN.with(|known| known.borrow().get(name).cloned()))
 }
 
