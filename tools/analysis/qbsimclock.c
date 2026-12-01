@@ -5,6 +5,9 @@
 
 void qbrt_realtime(bool yes);
 
+/* The bytes `execcount` looks for in an image (see detclock.c). */
+__attribute__((used)) const char llrm_clock_marker_qbsimclock[] = "llrm-clock-marker:qbsimclock";
+
 __attribute__((constructor)) static void simulated_clock(void)
 {
     qbrt_realtime(false);

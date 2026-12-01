@@ -42,24 +42,6 @@
 //! `removePartialRedundancy`, as `reMaterializeDef` leaves it (C11). Exit:
 //! parallel copies sequenced before the coalescer (D-F).
 //!
-//! DEVIATE C13 (owner x87, exit 2026-12-22):
-//! `CoalescerEnv::joins_sub_registers`. The pin joins every copy between widths
-//! that `CoalescerPair` accepts, vetoed only by `TRI->shouldCoalesce`
-//! (RegisterCoalescer.cpp#L2080, which M68k does not override); a target may
-//! switch the joins off. m68k does: they raised `movem` 71 -> 89 in
-//! div_constants_short (68020 -O1) and cost 15 of 90 cell-CPU rows. Narrowed
-//! (owner x87, exit 2026-12-22): a copy whose narrow range lies inside the wide
-//! value's is joined anyway (it lengthens nothing). Worse row:
-//! div_constants_short 68020 -O2 4954 -> 4978 B (the sixth join lets a function
-//! at d0-d7 take d2: movem 96 -> 98), clocks unpriced. Exit: 2026-12-22,
-//! re-evaluated when the allocator-sensitivity work (pair roles) lands; no join
-//! rule explains the rows (the harmful joins leave palettes unchanged and shift
-//! one dequeue order).
-//!
-//! 2026-12-01 ablation (stamp d41ccca1c3), the pin's joins at m68k-68020 over
-//! tests/run/c: bytes -52 -Os, -80 -O1, -68 -O2, -48 -O3 (smaller); clocks not
-//! read, and O1-O3 are judged by them: m68k owns the cell list.
-//!
 //! DEVIATE C14: `TargetEnv::kinds`. The pin's `TRI->shouldCoalesce` reads
 //! register classes and at most a few uses. A target here prices the uses a
 //! join would leave a narrower class to serve (`extra_cost`); that walked
