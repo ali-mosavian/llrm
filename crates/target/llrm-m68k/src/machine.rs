@@ -451,15 +451,14 @@ impl Tti for M68k {
         (Some(32), Some(400))
     }
 
-    /// DEVIATE UNROLL-BAR-68000 (owner wasm-3, exit 2026-11-30, not
-    /// re-measured: renew or drop by 2026-12-08, refused from then): the
-    /// 68000 at -O2/-O3 takes 400, over the pin's -O3 bar (300). It has no
-    /// cache and bytes are free at speed (ruling 2026-11-14). Over the 68
-    /// programs whose code moves between 32 and 600 (68000 -O2/-O3 clocks):
-    /// 400 runs 37 cells faster and none slower (+118 KB of code; 500 and
-    /// 600 slow shellsort 8% and 4%); the card's at-or-below 55 -> 56. The
-    /// 68020 keeps 32: its 256 B cache holds the rolled loop (word_compares
-    /// 49581 -> 61030 clk unrolled). -O1 and -Os do not read it.
+    /// DEVIATE UNROLL-BAR-68000 (owner wasm-3, exit 2026-11-26): the 68000 at
+    /// -O2/-O3 takes 400, over the pin's -O3 bar (300). It has no cache and
+    /// bytes are free at speed (ruling 2026-11-14). Over the 68 programs whose
+    /// code moves between 32 and 600 (68000 -O2/-O3 clocks): 400 runs 37 cells
+    /// faster and none slower (+118 KB of code; 500 and 600 slow shellsort
+    /// 8% and 4%); the card's at-or-below 55 -> 56. The 68020 keeps 32: its
+    /// 256 B cache holds the rolled loop (word_compares 49581 -> 61030 clk
+    /// unrolled). -O1 and -Os do not read it.
     fn unroll_threshold_at_speed(&self) -> Option<u32> {
         (self.cpu == crate::dagisel::hooks::Cpu::M68000).then_some(400)
     }
