@@ -6,8 +6,11 @@ ran in its own build directory (one binary alone moved 0.12% between two directo
 pair therefore run from one directory, with exe paths of one length, the same argv and environment, and ASLR off:
 `count_pair` refuses a pair that differs, and `staged` copies binaries into one directory to make such a pair.
 
-Only the main thread is counted: the QB runtime's host tick thread spread an A/A of one m68k binary by up to 0.13%.
+A program that polls the clock or ticks on SIGALRM (the QB runtime does both) still moves run to run: an A/A of one
+m68k QB binary spread 0.12%. Both sides then link `detclock.c` (`detclock_link_args`), a clock that advances a fixed
+step per read; `same_setup` refuses a pair where one side has it and the other does not.
 """
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -18,9 +21,11 @@ from pathlib import Path
 GUEST_ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
 NO_ASLR = ("setarch", "-R")
 # Every A/B line states these: without them a line is no judge.
-CONDITIONS = "one cwd, equal-length exe paths, same env and argv, ASLR off, main thread only"
-# qemu-user names each guest thread's CPU in its exec log; the main thread's is 0. `Trace 1x:` never matches.
-MAIN_THREAD = b"Trace 0: "
+CONDITIONS = "one cwd, equal-length exe paths, same env and argv, ASLR off"
+DETCLOCK_SRC = Path(__file__).with_name("detclock.c")
+# Plain names on 64-bit glibc; 32-bit glibc built with _TIME_BITS=64 calls the time64 ones. Wrapping a name nothing
+# calls is a no-op, so every link takes all four.
+DETCLOCK_WRAPS = ("clock_gettime", "__clock_gettime64", "setitimer", "__setitimer64")
 
 
 class Refused(Exception):
@@ -59,16 +64,15 @@ def count(launcher: tuple[str, ...], run: Run, timeout: int = 3600) -> int | Non
         )
         proc.stdin.write(run.stdin)
         proc.stdin.close()
-        mark, total, tail = MAIN_THREAD, 0, b""
+        mark, total, tail = b"Trace ", 0, b""
         while chunk := proc.stderr.read(1 << 22):
             data = tail + chunk
             total += data.count(mark)
             tail = data[-(len(mark) - 1) :]
         proc.wait(timeout=timeout)
         return total or None
-    # -i: threads the process starts are not counted.
     done = subprocess.run(
-        [*NO_ASLR, "perf", "stat", "-i", "-x,", "-e", "instructions:u", "--", str(run.exe), *run.argv],
+        [*NO_ASLR, "perf", "stat", "-x,", "-e", "instructions:u", "--", str(run.exe), *run.argv],
         cwd=run.cwd, input=run.stdin, capture_output=True, timeout=timeout, env=GUEST_ENV,
     )
     return retired(done.stderr.decode(errors="replace"))
@@ -82,6 +86,31 @@ def same_setup(a: Run, b: Run) -> None:
         raise Refused(f"exe paths of different lengths: {a.exe} and {b.exe}")
     if a.argv != b.argv or a.stdin != b.stdin:
         raise Refused("the sides are given different arguments or input")
+    if detclock_linked(a.exe) != detclock_linked(b.exe):
+        raise Refused(f"one side runs on the fixed clock and the other on the real one: {a.exe} and {b.exe}")
+
+
+def detclock_object(cc: list[str], out: Path) -> Path:
+    """`detclock.c` compiled once by `cc` into `out`; both sides of a pair link this one object."""
+    if not out.exists():
+        tmp = out.with_suffix(f".{os.getpid()}.o")
+        subprocess.run([*cc, "-O2", "-c", str(DETCLOCK_SRC), "-o", str(tmp)], check=True)
+        tmp.replace(out)
+    return out
+
+
+def detclock_link_args(obj: Path) -> list[str]:
+    return [str(obj), *(f"-Wl,--wrap={name}" for name in DETCLOCK_WRAPS)]
+
+
+def detclock_linked(exe) -> bool:
+    symbols = subprocess.run(["nm", str(exe)], capture_output=True, text=True).stdout
+    return any(line.endswith(" __wrap_clock_gettime") for line in symbols.splitlines())
+
+
+def conditions(exe) -> str:
+    """The setup an A/B line states: `CONDITIONS` and the clock the sides ran on."""
+    return f"{CONDITIONS}, {'fixed clock (detclock)' if detclock_linked(exe) else 'real clock'}"
 
 
 def count_pair(launcher: tuple[str, ...], a: Run, b: Run, timeout: int = 3600) -> tuple[int | None, int | None]:

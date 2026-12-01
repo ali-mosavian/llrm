@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """QuickrBasic host-build clock harness: every column (ours, gcc, clang) is compiled with `tools/external_flags.py`'s set.
 
-  qbclock.py build ARCH LEVEL VARIANT DIST SRC OUT   copy SRC to OUT and make build/hostperf/basic (VARIANT ours|gcc|clang; ARCH m32|m64|arm64)
+  qbclock.py build [--detclock] ARCH LEVEL VARIANT DIST SRC OUT
+                                                      copy SRC to OUT and make build/hostperf/basic (VARIANT ours|gcc|clang; ARCH m32|m64|arm64);
+                                                      --detclock links the fixed clock (execcount): the execution-count build
   qbclock.py bench OUT_PREFIX...                      perf stat each OUT_PREFIX-{ours,gcc,clang}/build/hostperf/basic over tools/bench/*.bas, then the module drivers (qbdrivers.py)
   qbclock.py bench --instructions OUT_PREFIX...       instructions:u only, ours against the per-program best column: no quiet core needed (x86 O1-O3 judge)
   qbclock.py count EXE PROG                           guest instructions of an arm64 EXE on PROG (qemu-aarch64, one instruction per block)
@@ -120,15 +122,23 @@ def make_writable(path):
                 os.chmod(name, os.stat(name).st_mode | 0o200 | (0o100 if os.path.isdir(name) else 0))
 
 
-def build(arch, level, variant, dist, src, out):
+# The one compiler per arch that builds the fixed clock every column links: only the QB objects differ between columns.
+DETCLOCK_CC = {"m32": [GCC, "-m32"], "m64": [GCC], "arm64": [ARM64_GCC]}
+
+
+def build(arch, level, variant, dist, src, out, detclock=False):
     if variant == "ours":
         stamp.require_named(dist)  # the commit LLRM_EXPECT_SHA names, built clean
         qbrow.require_hosted(os.path.join(dist, "llrm-cc"), TARGETS[arch], {} if arch == "arm64" else {"LLRM_LLC": os.path.join(dist, "llrm-llc")})
     copy_tree(src, out)
     wrapper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "qbcc")
     env = dict(os.environ, QBA=arch, QBV=variant, QBDIST=dist, QBL=level)
+    link = []
+    if detclock:
+        obj = execcount.detclock_object(DETCLOCK_CC[arch], Path(out).resolve().parent / f"detclock-{arch}.o")
+        link = [f"HOST_DL=-ldl {' '.join(execcount.detclock_link_args(obj))}"]
     made = subprocess.run(
-        ["make", "-j6", "-k", BUILD_TARGET, f"HOST_CC={wrapper}"],
+        ["make", "-j6", "-k", BUILD_TARGET, f"HOST_CC={wrapper}", *link],
         cwd=out,
         env=env,
         capture_output=True,
@@ -155,10 +165,18 @@ def count_ab(exe_a, exe_b, prog, cwd="."):
         return first, second, execcount.count_pair(("qemu-aarch64",), a, again)[1]
 
 
-def ab_line(a, b, again):
+def ab_line(a, b, again, conditions=execcount.CONDITIONS):
     """`a b b/a noise`, then its conditions: a ratio within the A/A noise reads as a tie."""
     ratio, noise = b / a, execcount.spread(a, again)
-    return f"{a} {b} {ratio:.5f} noise {noise:.5f}{' tie' if abs(ratio - 1) <= noise else ''} ({execcount.CONDITIONS})"
+    return f"{a} {b} {ratio:.5f} noise {noise:.5f}{' tie' if abs(ratio - 1) <= noise else ''} ({conditions})"
+
+
+def column_conditions(exes):
+    """The conditions every column ran under; columns that differ in clock are refused, not compared."""
+    seen = {execcount.conditions(exe) for exe in exes.values()}
+    if len(seen) != 1:
+        raise SystemExit(f"qbclock: the columns were linked on different clocks: {sorted(seen)}")
+    return seen.pop()
 
 
 MIN_RUNS = 20  # a per-program cycle cell needs this many runs: strings.bas at Os ran 86-92M cycles in one run layout and 121.5M in the other
@@ -336,6 +354,8 @@ def instructions_bench(prefixes):
         # `again` is ours under another name of the same length: the A/A whose spread is each program's noise.
         exes = staged_columns(prefix, variants, bins)
         exes["again"] = str(shutil.copy2(exes["ours"], Path(bins) / f"x{len(variants)}"))
+        conditions = column_conditions(exes)
+        print(given, f"instructions:u; {conditions}", flush=True)
         for prog in sorted(glob.glob(f"{prefix}-gcc/tools/bench/*.bas")):
             with tempfile.TemporaryDirectory() as scratch:
                 got = {v: median([instructions_once(exes[v], prog, scratch) for _ in range(INSN_RUNS)]) for v in [*variants, "again"]}
@@ -343,7 +363,7 @@ def instructions_bench(prefixes):
             name = os.path.basename(prog)
             ratios.append((got["ours"] / got[best], name))
             noise = execcount.spread(got["ours"], got["again"])
-            print(given, f"{name}: instructions ours/best({best}) {ratios[-1][0]:.4f} noise {noise:.5f} (" + ", ".join(f"{v} {got[v] / 1e6:.2f}M" for v in variants) + f"; {execcount.CONDITIONS})", flush=True)
+            print(given, f"{name}: instructions ours/best({best}) {ratios[-1][0]:.4f} noise {noise:.5f} (" + ", ".join(f"{v} {got[v] / 1e6:.2f}M" for v in variants) + ")", flush=True)
         if ratios:
             worst = max(ratios)
             geomean = math.exp(sum(math.log(r) for r, _ in ratios) / len(ratios))
@@ -361,6 +381,7 @@ def bench(prefixes):
         variants = [v for v in ("ours", "gcc", "clang") if os.path.isdir(f"{prefix}-{v}")]
         bins = tempfile.mkdtemp(prefix="qbclock-bins-")
         exes = staged_columns(prefix, variants, bins)
+        print(given, f"cycles:u; {column_conditions(exes)}", flush=True)
         for prog in sorted(glob.glob(f"{prefix}-gcc/tools/bench/*.bas")):
             scratch = tempfile.mkdtemp()
             try:
@@ -384,4 +405,4 @@ def bench(prefixes):
 
 if __name__ == "__main__":
     command, rest = sys.argv[1], sys.argv[2:]
-    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*rest), "bench": lambda: bench(rest), "count": lambda: print(count(*rest)) or 0, "count-ab": lambda: print(ab_line(*count_ab(*rest))) or 0, "table": lambda: table(*rest)}[command]())
+    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*[a for a in rest if a != "--detclock"], detclock="--detclock" in rest), "bench": lambda: bench(rest), "count": lambda: print(count(*rest)) or 0, "count-ab": lambda: print(ab_line(*count_ab(*rest), execcount.conditions(rest[0]))) or 0, "table": lambda: table(*rest)}[command]())

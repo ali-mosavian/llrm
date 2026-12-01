@@ -33,35 +33,67 @@ def test_staged_copies_share_a_directory_and_a_path_length(tmp_path):
     assert a.read_bytes() == b"ours" and b.read_bytes() == b"clang"
 
 
-# The main thread does fixed work and exits; a second thread spins for as long as the scheduler lets it.
-BUSY_SECOND_THREAD = """
-#include <pthread.h>
-static volatile long sink;
-static void *spin(void *a) { for (;;) sink++; return a; }
-int main(void) { pthread_t t; pthread_create(&t, 0, spin, 0); for (long i = 0; i < 100000; i++) sink += i; return 0; }
+
+# Polls the clock for 20 ms with a 5 ms SIGALRM tick armed, as the QB runtime's evnt_poll and ptick do.
+CLOCK_POLLER = r"""
+#include <signal.h>
+#include <stdio.h>
+#include <sys/time.h>
+#include <time.h>
+static volatile int ticks;
+static void tick(int sig) { (void)sig; ticks++; }
+static long long ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000LL + t.tv_nsec / 1000000; }
+int main(void) {
+    signal(SIGALRM, tick);
+    struct itimerval every = {{0, 5000}, {0, 5000}};
+    setitimer(ITIMER_REAL, &every, 0);
+    long polls = 0;
+    for (long long end = ms() + 20; ms() < end;) polls++;
+    printf("polls %ld ticks %d\n", polls, ticks);
+    return 0;
+}
 """
 
 
-def busy_pair(tmp_path, compiler, *flags):
-    if not shutil.which(compiler):
-        pytest.skip(f"no {compiler}")
-    (tmp_path / "busy.c").write_text(BUSY_SECOND_THREAD)
-    subprocess.run([compiler, "-O1", "-pthread", *flags, "busy.c", "-o", "busy"], cwd=tmp_path, check=True)
-    a, b = execcount.staged([tmp_path / "busy", tmp_path / "busy"], tmp_path / "s")
+def poller_pair(tmp_path, cc, detclock):
+    """An A/A of the clock poller, linked on the fixed clock or not."""
+    if not shutil.which(cc[0]):
+        pytest.skip(f"no {cc[0]}")
+    tmp_path.mkdir(exist_ok=True)
+    (tmp_path / "poll.c").write_text(CLOCK_POLLER)
+    link = execcount.detclock_link_args(execcount.detclock_object(cc, tmp_path / "detclock.o")) if detclock else []
+    subprocess.run([*cc, "-O1", "poll.c", *link, "-o", "poll"], cwd=tmp_path, check=True)
+    a, b = execcount.staged([tmp_path / "poll", tmp_path / "poll"], tmp_path / "s")
     return Run(a, (), tmp_path), Run(b, (), tmp_path)
 
 
-def test_a_busy_second_thread_leaves_a_native_a_a_pair_equal(tmp_path):
-    """perf stat counts every thread by default: the QB tick thread's share moved each x86 --instructions cell."""
-    if not shutil.which("perf"):
-        pytest.skip("no perf")
-    a, b = execcount.count_pair((), *busy_pair(tmp_path, "cc"))
-    assert a is not None and a == pytest.approx(b, abs=8)
+def poller_output(launcher, run):
+    return subprocess.run([*launcher, str(run.exe)], cwd=run.cwd, capture_output=True, text=True).stdout
 
 
-def test_a_busy_second_thread_leaves_a_guest_a_a_pair_equal(tmp_path):
-    """qemu logs every guest thread's blocks: an A/A of one m68k QB binary spread by up to 0.13% with the tick thread."""
-    if not shutil.which("qemu-aarch64"):
-        pytest.skip("no qemu-aarch64")
-    a, b = execcount.count_pair(("qemu-aarch64",), *busy_pair(tmp_path, "aarch64-linux-gnu-gcc", "-static"))
-    assert a is not None and a == b
+@pytest.mark.parametrize(
+    "launcher, cc",
+    [((), ["cc"]), (("qemu-aarch64",), ["aarch64-linux-gnu-gcc", "-static"])],
+    ids=["perf", "qemu"],
+)
+def test_a_clock_polling_a_a_pair_reads_equal_on_the_fixed_clock(tmp_path, launcher, cc):
+    """QB's clock polls and SIGALRM tick spread an A/A of one m68k binary by 0.12%. On the fixed clock (1 ms a read)
+    the poller still polls 19 times and ticks 4 times a run, and both runs count the same; on the real one they differ."""
+    if not shutil.which(launcher[0] if launcher else "perf"):
+        pytest.skip("no counter")
+    fixed = poller_pair(tmp_path / "fixed", cc, True)
+    assert poller_output(launcher, fixed[0]) == "polls 19 ticks 4\n"
+    a, b = execcount.count_pair(launcher, *fixed)
+    assert a is not None and abs(a - b) <= 4  # glibc's malloc init reads getrandom, which no link can wrap
+    real = poller_pair(tmp_path / "real", cc, False)
+    a, b = execcount.count_pair(launcher, *real)
+    assert abs(a - b) > 100
+
+
+def test_a_pair_on_two_clocks_is_refused(tmp_path):
+    if not shutil.which("cc"):
+        pytest.skip("no cc")
+    fixed, real = poller_pair(tmp_path / "f", ["cc"], True)[0], poller_pair(tmp_path / "r", ["cc"], False)[0]
+    a, b = execcount.staged([fixed.exe, real.exe], tmp_path / "s")
+    with pytest.raises(Refused):
+        execcount.same_setup(Run(a, (), tmp_path), Run(b, (), tmp_path))
