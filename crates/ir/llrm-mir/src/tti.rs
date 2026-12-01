@@ -2841,9 +2841,9 @@ pub trait Tti {
         None
     }
 
-    /// `Tuning::jump_table_size_growth_ratio`.
-    fn jump_table_size_growth_ratio(&self) -> Option<u64> {
-        None
+    /// `Tuning::jump_table_by_bytes`.
+    fn jump_table_by_bytes(&self) -> bool {
+        false
     }
 
     /// The target's `-unswitch-threshold` (its tuning table); none: the pin's

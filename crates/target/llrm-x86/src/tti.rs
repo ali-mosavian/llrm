@@ -1507,8 +1507,8 @@ impl Tti for X86 {
         self.tuning.min_jump_table_density
     }
 
-    fn jump_table_size_growth_ratio(&self) -> Option<u64> {
-        self.tuning.jump_table_size_growth_ratio
+    fn jump_table_by_bytes(&self) -> bool {
+        self.tuning.jump_table_by_bytes
     }
 
     fn recursive_inlining(&self) -> Option<(u32, i64)> {
