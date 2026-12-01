@@ -99,11 +99,12 @@ pub struct Tuning {
     /// `speed_milliclocks_per_byte` (`hardware_divide_wins`); false: the
     /// clocks and margin alone.
     pub divide_by_bytes: bool,
-    /// DEVIATE DIV-LIVE (owner x86-m32, exit 2026-11-24): at -Os a divide by a
-    /// constant of a type narrower than a word keeps its `div` (DIV-OPTSIZE-1)
-    /// only while at most this many values are live across it; 0: always. The
-    /// `div` pins eax, edx and the divisor's register, the narrow multiply
-    /// sequence none.
+    /// A divide by a constant of a type narrower than a word keeps its `div`
+    /// (DIV-OPTSIZE-1) only while at most this many values are live across it;
+    /// 0: always. The `div` pins eax, edx and the divisor's register, the
+    /// narrow multiply sequence none. m16 sets it (DIV-LIVE-M16); m32's
+    /// DIV-LIVE is dropped 2026-12-01: ablated, 0 of 126 QB modules
+    /// at O1, O2, O3 and Os and 0 of 484 vsgcc cells change.
     pub narrow_divide_live_limit: u32,
     /// The widest divide (in bits) `narrow_divide_live_limit` governs: 31 is
     /// "narrower than a word" on a 32-bit target; a 16-bit target whose `div
@@ -111,16 +112,25 @@ pub struct Tuning {
     pub narrow_divide_live_max_bits: u32,
     /// Whether `narrow_divide_live_limit` also holds at -Os (false: -O1 only).
     pub narrow_divide_live_at_size: bool,
-    /// DEVIATE SINK-EXT (owner x86-m32, exit 2026-11-24): at size, MachineSink
+    /// DEVIATE SINK-EXT (owner x86-m32, exit 2026-12-21): at size, MachineSink
     /// leaves an instruction where it is when moving it would replace its one
     /// result by more operands that die at it, across a later instruction that
     /// clobbers registers (more values spilled). false: the pin's sink.
+    /// Measured 2026-12-01 by ablation (the pin's value for this id, stamp
+    /// 4d95b42c51), the pin's minus ours: QB m32 Os whole -3 B (link.c); vsgcc
+    /// Os x_idioms +6 B, clocks equal. Row M32-SINK-EXT. Exit 2026-12-21: re-
+    /// measured; it goes when the pin's is no worse.
     pub sink_spares_ranges: bool,
-    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-11-27): the target's
+    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-12-21): the target's
     /// `va_list` is one pointer, so `llvm.va_start` of it is a store of the
     /// first variadic argument's address (`llrm.vararg.address`) the mid-end
     /// can keep in a register. false: the pin's `va_start`, which leaves the
     /// list in memory.
+    /// Measured 2026-12-01 by ablation (the pin's value for this id, stamp
+    /// 4d95b42c51), the pin's minus ours: `os_va_list_promoted.c` (`sum`, a
+    /// `va_arg` loop) .text 36 B against 23 B; no QB or vsgcc program has one
+    /// (0 of 126 modules and 0 of 484 cells change). Exit 2026-12-21: re-
+    /// measured; it goes when the pin's is no worse.
     pub promote_va_list: bool,
     /// DEVIATE SETCC-TREE-BRANCH (owner x86-m32, exit 2026-12-21, measured
     /// 2026-11-30 QB m32 -Os: ours is -41 B vs the pin in 4 modules): at -Os a
@@ -145,11 +155,15 @@ pub struct Tuning {
     /// and m68k trials were fit on (float_in_place_update: 9441 B at -O1
     /// against 19 B).
     pub unroll_trial_nests_only: bool,
-    /// DEVIATE UNROLL-OS-TRIAL (owner x86-m32, exit 2026-11-24): the unrolled
+    /// DEVIATE UNROLL-OS-TRIAL (owner x86-m32, exit 2026-12-21): the unrolled
     /// size, in the unroll units, up to which a loop the -Os threshold
     /// refused is unrolled on trial; kept where the finished object is
     /// smaller, or grows by a few bytes a function and runs less
     /// (`Tti::unroll_trial_at_size`). `None`: no trial.
+    /// Measured 2026-12-01 by ablation (the pin's value for this id, stamp
+    /// 4d95b42c51), the pin's minus ours: QB m32 Os whole +12 B (2 modules);
+    /// vsgcc Os +27 B, clocks x1.56 (x_life x2.05). Exit 2026-12-21: re-
+    /// measured; it goes when the pin's is no worse.
     pub unroll_trial_at_size: Option<u32>,
     /// A function that binds locally (external linkage, hidden or protected,
     /// or default visibility in code that is not shared-library code) takes
@@ -388,12 +402,13 @@ pub struct Tuning {
     /// (`-fipa-icf`).
     pub merge_functions_at_size: bool,
     pub imul_at_size: bool,
-    /// DEVIATE MUL-HOT (owner x86-m32, exit 2026-11-24): at `-Os` a multiply by
-    /// a constant in a block that runs more than once per run of the
-    /// program (its frequency over its function's entry times how often the
-    /// function's direct callers run it) is decomposed as the pin does at `-Os`
-    /// (`Tti::mul_chains_hot_at_size`); the `imul` stays in the blocks that
-    /// run once.
+    /// At `-Os` a multiply by a constant in a block that runs more than once
+    /// per run of the program (its frequency over its function's entry times
+    /// how often the function's direct callers run it) is decomposed as the pin
+    /// does at `-Os` (`Tti::mul_chains_hot_at_size`); the `imul` stays in the
+    /// blocks that run once. No target sets it since 2026-12-01: m32's MUL-HOT
+    /// is dropped, ablated 0 of 126 QB modules at four levels and 0 of 484
+    /// vsgcc cells change (MUL-OS makes the chain everywhere).
     pub mul_chains_hot_at_size: bool,
     /// `UnrollingPreferences::Threshold` and `MaxPercentThresholdBoost` of the
     /// full-unroll pass; none: the pass's own, by optimization level.
@@ -713,8 +728,12 @@ pub struct Tuning {
     /// are instruction bytes, not live values
     /// (`Tti::unroll_store_immediate_bits`).
     pub unroll_store_immediate_bits: u32,
-    /// DEVIATE LSR-SIZE (owner x86-m32, exit 2026-11-24): see
+    /// DEVIATE LSR-SIZE (owner x86-m32, exit 2026-12-21): see
     /// `Tti::lsr_size_model` (`LsrSizeModel::X86`).
+    /// Measured 2026-12-01 by ablation (the pin's value for this id, stamp
+    /// 4d95b42c51), the pin's minus ours: QB m32 Os whole +107 B (39 modules:
+    /// 29 larger, 10 smaller); vsgcc Os +60 B in 21 cells, clocks +0.11%. Exit
+    /// 2026-12-21: re-measured; it goes when the pin's is no worse.
     pub lsr_size_order: bool,
     /// DEVIATE X86V3 (owner llrm-target-x86-m64-b, exit 2026-11-30): price
     /// vectors of float lanes (memory, `fadd`..`fneg`, the casts to and from

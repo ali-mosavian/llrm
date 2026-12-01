@@ -28,7 +28,7 @@ DEVIATE LEAF-FOLD-OS (owner m32, exit 2026-11-20). The pin keeps the leaf:
 case. `Target::leaf_fold_at_size` turns it on (m32); only at -Os, where the
 jump counts and the move on the path that does not branch does not.
 
-DEVIATE LEAF-FOLD-TRIAL (owner m32, exit 2026-11-24): the fold changes the
+DEVIATE LEAF-FOLD-TRIAL (owner m32, exit 2026-12-21): the fold changes the
 registers after it, so a module it folded is assembled again without it
 (`driver::trial`) and the smaller object is kept.
 
