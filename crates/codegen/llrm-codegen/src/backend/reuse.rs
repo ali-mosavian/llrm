@@ -6,11 +6,11 @@
 //!
 //! - its printed IR, header and body (`llrm_mir::print::functions`): the
 //!   attributes, `optsize`/`minsize` and `target-features` among them;
-//! - the headers of the defined functions it names ([`text`]): a call reads its
+//! - the headers of the defined functions it names (`text`): a call reads its
 //!   callee's signature, attributes and linkage;
 //! - the module around it (`llrm_mir::print::surroundings`): the data layout,
 //!   types, variables, declarations, metadata;
-//! - the target's settings for the build ([`Key::settings`]): the level and
+//! - the target's settings for the build (`Key::settings`): the level and
 //!   each trial switch the backend reads;
 //! - each fact of another function its lowering read (a callee's written
 //!   registers, a constant pool's state), checked again at the take.
@@ -19,6 +19,16 @@
 //! and must come out equal; a difference panics. `LLRM_NO_REUSE=1`: nothing
 //! is taken, what a build with reuse must give the same bytes as (a read
 //! missed in a function's replay shows only there).
+//!
+//! # Used by
+//! `llrm_arm64::lowered` and `assemble::memoized` (x86), for every -Os
+//! trial build; the 6502's `tail`.
+//!
+//! # Example
+//! An -Os trial that unrolls one loop of `f` changes `f`'s text alone: its
+//! build lowers `f` again and takes every other function from the base
+//! build. Where the new `f` writes other registers, each caller of `f` is
+//! lowered again too: its read of them no longer stands.
 
 use std::cell::RefCell;
 use std::rc::Rc;

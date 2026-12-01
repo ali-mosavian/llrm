@@ -2,7 +2,7 @@
 
 # Backend phases
 
-From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 166 documented, 0 undocumented.
+From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 167 documented, 0 undocumented.
 
 | Name | Summary | Runs | Page |
 |---|---|---|---|
@@ -142,6 +142,7 @@ From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 166 documen
 | relayout | Lays a function's frame out a second time, with a hole for the spill slots, by moving each frame cell of the first layout. | In `machined_once` (`assemble.rs`), after the first layout is chosen, unless | [relayout](relayout.md) |
 | repbsf | `bsf` gets the `rep` prefix (the TZCNT encoding, which processors without `tzcnt` run as the same `bsf`) unless the function is optimised for size or the instruction's flags are read. | Named by `peephole`. | [repbsf](repbsf.md) |
 | returnsplit | Gives a return that reloads a spilled constant its own block on the edges that stored the constant, where that lets the frame be set up later. | In `assemble`, ahead of `jumps::duplicated_returns`, at -O1 and above. | [returnsplit](returnsplit.md) |
+| reuse | The functions one compile has lowered, kept for the builds its trials make. | `llrm_arm64::lowered`, for every -Os trial build. | [reuse](reuse.md) |
 | rewriter | `VirtRegRewriter`: the allocation put into the function. | `allocate::RegAlloc`. | [rewriter](rewriter.md) |
 | rmw | Selects a private load, update and store of one cell as a single memory-destination instruction, before register allocation. | During instruction selection, in the combining step of `isel/combined.rs`, | [rmw](rmw.md) |
 | schedboundary | `SchedBoundary`: the clock, the ready queues and the resource counts of one side of a scheduling region (row 65, S2 of ARM64-SCHED-HOIST). | Named by `genericdriver`, `machinesched`, `schedmodel`. | [schedboundary](schedboundary.md) |
