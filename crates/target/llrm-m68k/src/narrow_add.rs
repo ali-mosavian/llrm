@@ -278,7 +278,9 @@ pub fn compare_sites(
 /// DEVIATE: the pin compares at the type's width and narrows only from an
 /// explicit extension (`SimplifySetCC`); gcc compares a masked byte with
 /// `cmpi.b` (hex `v & 15 < 10`: 4 B and 8 clk against 6 and 14 on the 68000).
-/// Reason: best of gcc and clang is the goal. Done after allocation.
+/// Reason: best of gcc and clang is the goal. Done after allocation because a
+/// byte view of a live register is a copy while the joins of sub-registers are
+/// off (DEVIATE C13). Exit: none.
 pub fn narrow_compares(
     function: &mut MFunction,
     assignment: &Assignment,

@@ -26,7 +26,7 @@
 //! `goto *` of an interpreter's dispatch into one block. DEVIATE TL4 (no target
 //! states it since m32 dropped it): a target may keep it factored at `-Os`.
 //!
-//! DEVIATE TL1 (owner greedy-subreg, exit 2026-12-22, measured 2026-12-01 by
+//! DEVIATE TL1 (owner x87, exit 2026-12-22, measured 2026-12-01 by
 //! ablation (the pin's value for this id, stamp d41ccca1c3), the pin's minus
 //! ours: structural, no ablation: a copy keeps no callee; goes when the pin's
 //! is no worse): a tail with a call, a call's record, a group, a symbol, bytes

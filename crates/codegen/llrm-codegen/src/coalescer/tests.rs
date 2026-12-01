@@ -1141,7 +1141,7 @@ fn add_at(
     Arc::new(Insn::new(0, None, Some(what), vec![value], vec![value]))
 }
 
-/// A target that switches the joins between widths off (C13).
+/// A target that switches the joins between widths off (DEVIATE C13).
 struct NoSubRegisterJoins;
 
 impl CoalescerEnv for NoSubRegisterJoins {
@@ -1906,17 +1906,17 @@ fn size_copy_of_def_is_remade_after(
 
 /// The target's encodings decide at size: a word zero (`xor` 2 B against a 66h
 /// copy, 3 B) is remade, a dword zero is a tie with the copy and stays one, and
-/// so does a constant dearer than the copy. A qword zero is remade too, as the
-/// pin's: C13 left it a copy for the 9 B `movq $0, slot` a spilled remade zero
-/// was, which the greedy no longer makes (the corpus and jpeg_fixed m64 -Os are
-/// equal with it dropped, 2026-12-01).
+/// so does a constant dearer than the copy. A qword zero is left a copy (C13):
+/// its `xor` beat the REX.W copy (m64 `recgcd`, +2 B) but a remade zero that
+/// spills is a 9 B `movq $0, slot` (jpeg_fixed m64 -Os +42 B,
+/// over_aligned_local_after_even_pushes +9).
 #[test]
 fn test_for_size_a_zero_that_stays_read_is_made_again_where_the_target_prices_it() {
     let price = || Some(super::pass::remat_priced(flat_bytes()));
     assert!(size_copy_of_constant_is_remade(0, 2, price()), "xor 2 B against a 3 B copy");
     assert!(!size_copy_of_constant_is_remade(0, 4, price()), "a tie keeps the copy");
     assert!(!size_copy_of_constant_is_remade(7, 2, price()), "5 B against a 3 B copy");
-    assert!(size_copy_of_constant_is_remade(0, 8, price()), "a qword zero is remade as the pin's is (C13 dropped)");
+    assert!(!size_copy_of_constant_is_remade(0, 8, price()), "a qword zero may spill (C13)");
 }
 
 /// A target that states no price keeps DEVIATE C10: at size no copy of a

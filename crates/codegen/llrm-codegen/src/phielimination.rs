@@ -19,7 +19,7 @@
 //! loop from outside. A block whose predecessors all have several successors
 //! lowers identical phis through one register.
 //!
-//! DEVIATE PHI-SHARE (owner x86, exit 2026-12-22, measured 2026-12-01 by
+//! DEVIATE PHI-SHARE (owner x86-m32, exit 2026-12-22, measured 2026-12-01 by
 //! ablation (the pin's value for this id, stamp d41ccca1c3), the pin's minus
 //! ours: x87rotate m32 -O1 +32 B, -O3 +30; m16 -Os +44, -O1..-O3 +42; goes when
 //! the pin's is no worse; `Profile::share_congruent_phis`, off: the pin's

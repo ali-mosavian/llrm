@@ -53,7 +53,7 @@ pub struct TargetEnv {
     pub joins_pinned_copies: bool,
     /// `CoalescerEnv::keeps_split_params`.
     pub keeps_split_params: bool,
-    /// C13 (`CoalescerEnv::joins_sub_registers`).
+    /// DEVIATE C13 (`CoalescerEnv::joins_sub_registers`).
     pub joins_sub_registers: bool,
     /// Whether a copy into or out of a lane above the low one is joined
     /// ([`CoalescerEnv::can_share_lane`]). Off: such a copy stays.

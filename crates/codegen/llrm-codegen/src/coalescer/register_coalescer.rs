@@ -154,7 +154,7 @@ impl State {
     }
 }
 
-/// C13, the part left on: a target that joins no copy between widths
+/// DEVIATE C13, the part left on: a target that joins no copy between widths
 /// still joins the low part of a value that lives on past the copy. The narrow
 /// range lies inside the wide one, so the join lengthens nothing and adds no
 /// interference; `v8 = COPY v32` before a byte store of `v8` while `v32` is
@@ -182,7 +182,7 @@ pub fn join_copy(
     let Some(mut cp) = CoalescerPair::set_registers(&copy_insn, env) else {
         return JoinResult::Rejected;
     };
-    // C13: with the joins between widths off, such a copy is as it
+    // DEVIATE C13: with the joins between widths off, such a copy is as it
     // was before they existed: no pair, nothing below touches it.
     if cp.is_partial() && !env.joins_sub_registers() && !joins_inside_wide_value(lis, &cp) {
         return JoinResult::Rejected;

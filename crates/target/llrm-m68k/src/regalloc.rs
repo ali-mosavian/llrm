@@ -123,6 +123,12 @@ impl<const ADDRESS_FIRST: bool, const ARGUMENT_REMAT: bool, const GLOBAL_COPIES:
         true
     }
 
+    /// DEVIATE C13 (coalescer/mod.rs): the joins raised `movem` 71 -> 89 in
+    /// div_constants_short and made 15 of 90 cell-CPU rows worse.
+    fn joins_sub_registers() -> bool {
+        false
+    }
+
     /// `JoinGlobalCopies`: true is what the allocator was tuned with; false is
     /// the pin's M68k. A function is built both ways and the cheaper kept
     /// (`compile::items_with`): false fixed `fib` -Os (the local copy joined
@@ -634,17 +640,5 @@ impl<const ADDRESS_FIRST: bool, const ARGUMENT_REMAT: bool, const GLOBAL_COPIES:
         inst.terminator = true;
         inst.barrier = true;
         inst
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// C13 switched the joins between widths off at m68k; the pin's joins
-    /// make the 68020 corpus smaller (-Os -52 B, -O1 -80, -O2 -68, -O3 -48).
-    #[test]
-    fn test_m68k_joins_copies_between_widths_as_the_pin_does() {
-        assert!(M68kRegisters::joins_sub_registers());
     }
 }

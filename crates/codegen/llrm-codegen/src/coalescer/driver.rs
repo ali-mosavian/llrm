@@ -67,7 +67,7 @@ pub fn compare_mbb_priority(
 }
 
 /// The copies the pass looks at: moves between any widths, or with the joins
-/// between widths off (C13) only the moves it saw before they
+/// between widths off (DEVIATE C13) only the moves it saw before they
 /// existed, so the work lists and the terminal rule are as they were.
 type Pick = fn(&crate::model::lir::Insn) -> Option<(crate::model::ir::Held, crate::model::ir::Held)>;
 
@@ -319,7 +319,7 @@ impl Coalescer<'_> {
     }
 
     /// A copy the work lists take: any move, or with the joins between widths
-    /// off (C13) only the copies the pass joined before they existed,
+    /// off (DEVIATE C13) only the copies the pass joined before they existed,
     /// so the lists, and the order the joins see, are unchanged.
     fn is_listed(
         &self,
