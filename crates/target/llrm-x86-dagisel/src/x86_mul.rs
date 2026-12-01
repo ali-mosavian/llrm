@@ -146,7 +146,7 @@ pub fn select_mul_lohi<D: AddrDag>(
         order_reg_for_mul(dag, &mut n0, &mut n1, lo);
     }
 
-    // DEVIATE SD444 (owner w2, exit 2026-11-17): where the multiply ends early
+    // DEVIATE SD444 (owner x86, exit 2026-11-17): where the multiply ends early
     // on the r/m operand (10 + the bits of that operand), a constant with more
     // significant bits than the other operand can have (a division's
     // full-width magic) goes to `EAX`, so the variable is the r/m operand whose

@@ -665,7 +665,7 @@ fn accessed_bits(
         )
 }
 
-/// DEVIATE M68K-ATOMIC-INLINE-FRONTEND (owner w9, review 2027-01-31): clang's
+/// DEVIATE M68K-ATOMIC-INLINE-FRONTEND (owner m68k, review 2027-01-31): clang's
 /// M68k target info sets no `MaxAtomicInlineWidth`, so an `_Atomic` access
 /// reaches the module as the generic `__atomic_load(size, src, dst, order)` /
 /// `__atomic_store(size, dst, src, order)` call; CGAtomic inlines it where the
