@@ -226,12 +226,11 @@ use std::sync::Arc;
 use llrm_lir::registers::RegId;
 
 use crate::analysis::intervals::{self as ranges, key};
-use crate::backend::allocresult::{Assignment, Error, Unplaced};
+use crate::backend::allocresult::{Assignment, Error};
 use crate::backend::classes::RegisterClasses;
 use crate::backend::cpu::{self as targets, Profile, ProfileOrName};
 use crate::backend::frame::{self as frames, Frame};
-use crate::backend::masks::_whole;
-use crate::backend::regclass::{classes, explicit_selectors_given};
+use crate::backend::regclass::classes;
 use crate::backend::target::{self, Segments};
 use crate::backend::{constrain, datagroup};
 use crate::model::ir::{Loc, Operation};
@@ -516,7 +515,6 @@ impl RegAlloc {
         body: LirBody,
     ) -> Result<LirBody, Error> {
         llrm_mir::counts::bump(llrm_mir::counts::Event::Allocations);
-        let regs = body.regs();
         let prepare = llrm_support::debug::span("regalloc prepare");
         if self.frame.is_none() {
             self.frame = Some(Rc::new(RefCell::new(frames::of(&body, None, "", None)?)));
@@ -540,63 +538,21 @@ impl RegAlloc {
                 found.len() - crowded
             );
         }
-        let floor = self.pinned.keys().copied().max().map_or(0, |one| one + 1);
-        // One scan of the body's classes serves the three steps when none of
-        // them changes it.
-        let (uses, mut confined) = crate::backend::regclass::confining(&body, &segments, &self.classes);
-        let mut body = match constrain::distinct_classes_given(&body, floor, &uses) {
-            Some(peeled) => {
-                confined = classes(&peeled, &BTreeSet::new(), &segments, &self.classes);
-                peeled
+        {
+            for (value, register) in &body.pins {
+                self.pinned.entry(*value).or_insert(*register);
             }
-            None => body,
-        };
-        if let Some(rewritten) = explicit_selectors_given(&body, Some(&self.pinned), &segments, &confined) {
-            confined = classes(&rewritten, &BTreeSet::new(), &segments, &self.classes);
-            body = rewritten;
         }
-        let incompatible: BTreeSet<u32> = self
-            .pinned
-            .iter()
-            .filter(|(value, register)| {
-                confined.get(*value).is_some_and(|choices| {
-                    !choices.iter().map(|choice| _whole(*choice)).any(|choice| choice == _whole(**register))
-                })
-            })
-            .map(|(value, _register)| *value)
-            .collect();
-        if !incompatible.is_empty() {
-            let delivered: BTreeSet<u32> = body
-                .blocks
-                .iter()
-                .flat_map(|block| &block.insns)
-                .flat_map(|one| one.delivers.iter().map(|(held, _register)| held.value))
-                .collect();
-            let missing: BTreeSet<u32> = incompatible.difference(&delivered).copied().collect();
-            if let Some(value) = missing.first() {
-                return Err(Unplaced(format!(
-                    "value#{value} is pinned outside its register class and has no defining occurrence to split"
-                ))
-                .into());
-            }
-            self.pinned.retain(|value, _register| !incompatible.contains(value));
-        }
-        let selectors: BTreeSet<RegId> = segments.selectors.iter().copied().collect();
-        self.pinned.retain(|value, register| !(regs.is_segment(*register) && confined.get(value) == Some(&selectors)));
-        let (constrained_body, fixed) = constrain::constrained(&body, Some(&self.pinned), &self.classes, self.size);
-        body = constrain::hoisted(&constrained_body, &fixed);
-        // A copy of an undefined value the constraints made is undefined too.
-        if body.insns().iter().any(|one| crate::processimpdefs::implicit_def_of(one).is_some()) {
-            body = crate::processimpdefs::processed_before_allocation(&body);
-        }
-        let clash: BTreeSet<u32> = fixed
-            .keys()
-            .copied()
-            .filter(|one| self.pinned.get(one).is_some_and(|register| *register != fixed[one]))
-            .collect();
-        if let Some(first) = clash.first() {
-            return Err(Unplaced(format!("value#{first} is pinned and required in different registers")).into());
-        }
+        // `FixedCopies` gave each class its own copy and each far operand its
+        // selector; one scan finds what every value may be.
+        let confined = classes(&body, &BTreeSet::new(), &segments, &self.classes);
+        let mut body = body;
+        // The rule `FixedCopies` applied to these pins before it split the
+        // deliveries; its error was raised there.
+        let (pinned, _undelivered) = constrain::admitted(&body, &self.pinned, &confined, &segments, &body.pins);
+        self.pinned = pinned;
+        // `FixedCopies` placed every fixed operand; its pins are the fixed set.
+        let fixed = body.pins.clone();
         let mut prefer = self.pinned.clone();
         prefer.extend(fixed.iter().map(|(value, register)| (*value, *register)));
         let reloads: BTreeSet<u32> = fixed.keys().copied().collect();
@@ -1047,7 +1003,8 @@ mod tests {
     /// RegAlloc scanned a body for its classes three times before it changed
     /// anything (`distinct_classes`, `explicit_selectors`, the classes it
     /// keeps): 5 scans of d_faces's functions' worth of reads a function, 7
-    /// M Ir. A body they leave alone is scanned once for the three.
+    /// M Ir. A body they leave alone is scanned once for the three, now in
+    /// `FixedCopies`; the allocator scans once for its pins, once to place.
     #[test]
     fn a_body_the_class_steps_leave_alone_is_scanned_once_for_them() {
         let mut insns = Vec::new();
@@ -1059,13 +1016,33 @@ mod tests {
             let what = semantics(Operation::Push, "push", vec![], vec![held(value, 2)]);
             insns.push(Insn::new(at, Some((at, at + 2)), Some(what), vec![], vec![value]));
         }
-        let before = crate::backend::regclass::SCANS.with(std::cell::Cell::get);
-        let _ = _through_regalloc(_one_block(insns), &[]);
-        let scans = crate::backend::regclass::SCANS.with(std::cell::Cell::get) - before;
-        assert!(scans <= 2, "{scans} scans of the classes in one allocation");
+        let scans = || crate::backend::regclass::SCANS.with(std::cell::Cell::get);
+        let before = scans();
+        let fixed = _fixed_copies(_one_block(insns), &pins(&[]));
+        let placing = scans() - before;
+        let before = scans();
+        let _ = _allocated_alone(fixed, &[]);
+        let allocating = scans() - before;
+        assert!(placing <= 1 && allocating <= 2, "{placing} scans placing fixed copies, {allocating} allocating");
     }
 
     fn _through_regalloc(
+        body: LirBody,
+        pinned: &[(u32, RegId)],
+    ) -> LirBody {
+        // The pipeline places fixed operands before the allocator sees them.
+        _allocated_alone(_fixed_copies(body, &pins(pinned)), pinned)
+    }
+
+    fn _fixed_copies(
+        body: LirBody,
+        pinned: &IndexMap<u32, RegId>,
+    ) -> LirBody {
+        let mut fixed = constrain::FixedCopies::m16(pinned);
+        crate::model::passes::LIRTransform::transform(&mut fixed, body).expect("fixed copies")
+    }
+
+    fn _allocated_alone(
         body: LirBody,
         pinned: &[(u32, RegId)],
     ) -> LirBody {

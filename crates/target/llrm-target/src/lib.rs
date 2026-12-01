@@ -556,6 +556,14 @@ pub fn x86_uncheap_move_immediate_at_size(
     matches!(bytes, 2 | 4) && matches!(value, 1 | -1)
 }
 
+/// Where `FixedCopies` runs (`Target::fixed_copies_at`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FixedCopiesAt {
+    BeforeTwoAddress,
+    AfterCoalescer,
+    AfterScheduler,
+}
+
 pub trait Target {
     /// The target's name, for messages.
     fn name(&self) -> &'static str;
@@ -686,6 +694,37 @@ pub trait Target {
     /// made where the calls begin, so a base case that returns first pays no
     /// frame (gcc's `split_live_ranges_for_shrink_wrap`).
     fn splits_params_for_shrink_wrap(&self) -> bool {
+        false
+    }
+
+    /// Where the copies that put each fixed-register operand in its register
+    /// (`FixedCopies`) are made: after the register coalescer, not before it.
+    /// DEVIATE FC-AFTER-COALESCE x87 2026-12-31: the pin selects them before
+    /// `RegisterCoalescer`, and a coalescer that sees them changed QuickrBasic
+    /// at -Os against the tip's order (qb-canonical, 126 objects: m32 +54 B,
+    /// m64 +84 B, m16 EXEs +16 B in 21 programs; after the coalescer m32
+    /// -48 B, m64 +39 B, m16 net -232 B). Exit: closes when the early order is
+    /// at most the late one on QB m32 and m64 Os and the m16 gate; re-measure
+    /// at every coalescer change.
+    ///
+    /// DEVIATE FC-AFTER-SCHEDULER x87 2026-12-31: x86-64 makes them right
+    /// before the allocator, as the tip did inside it. After the coalescer QB
+    /// m64 Os grew +29 B against the tip (B_GPUT +25 B: the allocator's ties
+    /// fall the other way); here, with the entry's last-parameter-first order,
+    /// it is the tip's bytes. Exit: closes when `AfterCoalescer` is at most the
+    /// tip on QB m64 Os.
+    fn fixed_copies_at(&self) -> FixedCopiesAt {
+        FixedCopiesAt::BeforeTwoAddress
+    }
+
+    /// The copies of the registers' values are made in the order selection
+    /// numbered the values, not in the ABI's register order. The pin's
+    /// selection copies a function's parameters that way (last parameter
+    /// first in 161 of 176 QB-runtime entries, from its MIR) and isel
+    /// numbers them alike; the tip's allocator-side copies took it. The
+    /// ABI's order is measured better on x86-16 and x86-32. Reversing the
+    /// ABI's order instead grew synth.c `voice` +178 B (QB m64 Os).
+    fn copies_in_selection_order(&self) -> bool {
         false
     }
 
