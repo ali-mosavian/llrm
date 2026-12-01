@@ -174,7 +174,7 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         config.int_div_cheap || vt.size_in_bits() <= config.int_div_cheap_narrow
     }
 
-    /// DEVIATE DIV-LIVE: the divide stays (`isIntDivCheap`) unless a narrow
+    /// DEVIATE DIV-LIVE-M16: the divide stays (`isIntDivCheap`) unless a narrow
     /// unsigned one has more values live across it than the registers it leaves
     /// and its reciprocal is the plain multiply and shift: the `div` pins eax,
     /// edx and a divisor register, the sequence none.

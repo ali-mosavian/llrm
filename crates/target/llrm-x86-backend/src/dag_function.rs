@@ -917,7 +917,7 @@ fn divide_live_limit(
     }
 }
 
-/// DEVIATE DIV-LIVE: for each block with a divide by a constant of a type
+/// DEVIATE DIV-LIVE-M16: for each block with a divide by a constant of a type
 /// narrower than a word, the most values live across one (a value of more
 /// than a word counts its words, the target's own). O(function) once, and only
 /// when the function has such a divide.
@@ -1494,7 +1494,7 @@ fn selected_in(
     // DEVIATE SELB: a select of two constants is a branch where the block runs
     // often enough to pay its bytes.
     let select_branch = if cpu.speed_rate && !cpu.size { cpu.branch_constant_selects } else { 0 };
-    // DEVIATE MUL-HOT: see `X86Lowering::hot_chains`.
+    // MUL-HOT (no target sets it): see `X86Lowering::hot_chains`.
     let hot_mul = cpu.size && !cpu.min_size && machine.tti().is_some_and(|tti| tti.mul_chains_hot_at_size());
     // How often the function runs per run of the program, from its direct
     // callers: a block of a function called from a loop runs more than once

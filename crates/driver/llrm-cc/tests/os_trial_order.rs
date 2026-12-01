@@ -5,13 +5,14 @@
 //! backward_move_after_far_access, x86-32: unrotated (-2 B) kept first left
 //! the copy loop's -29 B nothing to save: 182 B, not 155. Needs `LLRM_LLC`.
 
+#[path = "common/code_bytes.rs"]
+mod code_bytes;
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 /// The code bytes of `source` at -Os: `.text*` of the ELF, `*_TEXT` of the
 /// OMF.
@@ -40,12 +41,7 @@ fn code_bytes_at_os(
             .map(|(_, length)| length)
             .sum();
     }
-    let sizes = Command::new("size").arg("-A").arg(&object).output().unwrap();
-    String::from_utf8_lossy(&sizes.stdout)
-        .lines()
-        .filter(|line| line.starts_with(".text"))
-        .filter_map(|line| line.split_whitespace().nth(1)?.parse::<i64>().ok())
-        .sum()
+    i64::from(code_bytes::code_bytes(&object))
 }
 
 #[test]
