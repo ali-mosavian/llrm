@@ -506,7 +506,7 @@ pub fn pinned_by(
 
 #[cfg(test)]
 mod tests {
-    use super::{sse_registers_only, x87_registers_only, x87_through_registers_only};
+    use super::{inline_frame_free, sse_registers_only, x87_registers_only, x87_through_registers_only};
 
     /// QB's `fsin`, `fatan` and `fexp2` are bytes the assembler has no
     /// mnemonic for. Any inline code kept the frame register, and a function
