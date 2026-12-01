@@ -1,12 +1,13 @@
 //! m32 -Os (SETCC-TREE-BRANCH): `m + (r > 4 || (r == 4 && odd))` was two
 //! `setcc`, an `or`, a `movzx` and an `add` (sf32_pack: 258 B, gcc 233 B); it
-//! is two compares that jump over an `inc`. Needs `LLRM_OW` and the m16 clang
-//! (`LLRM_CLANG_M16`).
+//! is two compares that jump over an `inc`. `LLRM_OW` (the Open Watcom
+//! frontend, gone 2026-11-07) was asserted and never read.
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
-use std::path::Path;
 use std::process::Command;
 
 const SOURCE: &str = "typedef unsigned u32;
@@ -24,21 +25,14 @@ fn compile(
     source: &str,
     flag: &str,
 ) -> (String, u64) {
-    for var in ["LLRM_OW", "LLRM_CLANG_M16"] {
-        assert!(std::env::var_os(var).is_some(), "{var} is not set: this test needs it and does not skip");
-    }
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("setcctree-{name}-{}", std::process::id()));
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = scratch::dir(&format!("setcctree-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("d.c"), source).unwrap();
     let run = |mode: &str, out: &str| {
         let result = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
             .env("LLRM_CC_TARGET", "x86_32-linux")
-            .env(
-                "LLRM_LLC",
-                std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-            )
+            .env("LLRM_LLC", tools::llc())
             .args([flag, "-w", mode, "-march=i486", "-mabi=sysv", "-o"])
             .arg(dir.join(out))
             .arg(dir.join("d.c"))

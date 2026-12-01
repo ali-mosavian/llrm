@@ -2,18 +2,21 @@
 //! far (`proc near`/`retf`), and a data pointer is near (`[bx]`) or far
 //! (`es:[bx]`). Needs the i8086 clang (`LLRM_CLANG_M16`).
 
+#[path = "common/scratch.rs"]
+mod scratch;
 #[path = "common/target_dir.rs"]
 mod target_dir;
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
 use std::process::Command;
 
 fn listing(model: &str) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let out = std::env::temp_dir().join(format!("llrm-cc-model-{model}-{}.s", std::process::id()));
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_16-dos")
-        .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+    let out = scratch::dir(&format!("llrm-cc-model-{model}")).join("out.s");
+    let run = tools::cc("x86_16-dos")
+        .env("LLRM_LLC", tools::llc())
         .args(["-S", "-O1", &format!("-mcmodel={model}"), "-o"])
         .arg(&out)
         .arg(root.join("tests/cc/models/models.c"))
@@ -29,8 +32,7 @@ fn listing(model: &str) -> String {
 /// model compiled as medium.
 #[test]
 fn each_model_picks_the_distance_of_its_code_and_its_data() {
-    if std::env::var_os("LLRM_CLANG_M16").is_none() {
-        eprintln!("skipped: LLRM_CLANG_M16 names no i8086 clang");
+    if !tools::needs("x86_16-dos") {
         return;
     }
     for (model, far_code, far_data) in [
@@ -43,7 +45,8 @@ fn each_model_picks_the_distance_of_its_code_and_its_data() {
         let text = listing(model);
         assert_eq!(text.contains("proc far"), far_code, "{model} code:\n{text}");
         assert_eq!(text.contains("retf"), far_code, "{model} return:\n{text}");
-        assert_eq!(text.contains("es:[bx]"), far_data, "{model} data:\n{text}");
+        // `es:[bx]`, or `es:[bx+si]` where the loop index is strength-reduced.
+        assert_eq!(text.contains("es:[bx"), far_data, "{model} data:\n{text}");
     }
 }
 
@@ -53,16 +56,14 @@ fn each_model_picks_the_distance_of_its_code_and_its_data() {
 /// difference was refused.
 #[test]
 fn the_borland_probes_compile_in_every_model() {
-    if std::env::var_os("LLRM_CLANG_M16").is_none() {
-        eprintln!("skipped: LLRM_CLANG_M16 names no i8086 clang");
+    if !tools::needs("x86_16-dos") {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     for probe in ["conventions", "defaults", "lists", "pointers"] {
         for model in ["small", "medium", "compact", "large", "huge"] {
-            let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-                .env("LLRM_CC_TARGET", "x86_16-dos")
-                .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+            let run = tools::cc("x86_16-dos")
+                .env("LLRM_LLC", tools::llc())
                 .args(["-S", "-O1", &format!("-mcmodel={model}"), "-o", "/dev/null"])
                 .arg(root.join("tests/cc/models").join(format!("{probe}.c")))
                 .output()
@@ -77,15 +78,13 @@ fn the_borland_probes_compile_in_every_model() {
 /// went to the module's own segments.
 #[test]
 fn watcom_pragmas_name_symbols_and_segments() {
-    if std::env::var_os("LLRM_CLANG_M16").is_none() {
-        eprintln!("skipped: LLRM_CLANG_M16 names no i8086 clang");
+    if !tools::needs("x86_16-dos") {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let out = std::env::temp_dir().join(format!("llrm-cc-pragmas-{}.obj", std::process::id()));
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_16-dos")
-        .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+    let out = scratch::dir("llrm-cc-pragmas").join("out.obj");
+    let run = tools::cc("x86_16-dos")
+        .env("LLRM_LLC", tools::llc())
         .args(["-c", "-O1", "-o"])
         .arg(&out)
         .arg(root.join("tests/cc/pragmas/pragmas.c"))
@@ -107,15 +106,13 @@ fn watcom_pragmas_name_symbols_and_segments() {
 /// place.
 #[test]
 fn a_constant_huge_offset_carries_a_64k_step_into_the_selector() {
-    if std::env::var_os("LLRM_CLANG_M16").is_none() {
-        eprintln!("skipped: LLRM_CLANG_M16 names no i8086 clang");
+    if !tools::needs("x86_16-dos") {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let out = std::env::temp_dir().join(format!("llrm-cc-hugeconst-{}.s", std::process::id()));
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_16-dos")
-        .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+    let out = scratch::dir("llrm-cc-hugeconst").join("out.s");
+    let run = tools::cc("x86_16-dos")
+        .env("LLRM_LLC", tools::llc())
         .args(["-S", "-O2", "-o"])
         .arg(&out)
         .arg(root.join("tests/cc/models/hugeconst.c"))
@@ -132,16 +129,14 @@ fn a_constant_huge_offset_carries_a_64k_step_into_the_selector() {
 /// Each model's sieve prints 1028, the primes below 8192.
 #[test]
 fn a_program_runs_in_each_model() {
-    if std::env::var_os("LLRM_CLANG_M16").is_none() {
-        eprintln!("skipped: LLRM_CLANG_M16 names no i8086 clang");
+    if !tools::needs("x86_16-dos") {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     for model in ["small", "medium", "compact", "large", "huge"] {
-        let exe = std::env::temp_dir().join(format!("llrm-cc-run-{model}-{}.exe", std::process::id()));
-        let built = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", "x86_16-dos")
-            .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+        let exe = scratch::dir(&format!("llrm-cc-run-{model}")).join("out.exe");
+        let built = tools::cc("x86_16-dos")
+            .env("LLRM_LLC", tools::llc())
             .args(["-w", "-O2", &format!("-mcmodel={model}"), "-o"])
             .arg(&exe)
             .arg(root.join("tests/cc/dos/sieve.c"))
@@ -156,6 +151,12 @@ fn a_program_runs_in_each_model() {
             .output()
             .unwrap();
         let _ = std::fs::remove_file(&exe);
+        if String::from_utf8_lossy(&ran.stderr).contains("stale binaries") {
+            tools::fault(
+                "the release binaries tools/dosbatch/run_exe.py reads are older than their sources",
+                "cargo build --release --workspace --bins",
+            );
+        }
         assert_eq!(
             String::from_utf8_lossy(&ran.stdout).trim(),
             "1028",
@@ -171,15 +172,13 @@ fn a_program_runs_in_each_model() {
 /// edges and a second object).
 #[test]
 fn a_static_huge_object_past_a_segment_is_consecutive_segments() {
-    if std::env::var_os("LLRM_CLANG_M16").is_none() {
-        eprintln!("skipped: LLRM_CLANG_M16 names no i8086 clang");
+    if !tools::needs("x86_16-dos") {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let compile = |extra: &[&str], output: &Path| {
-        Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", "x86_16-dos")
-            .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+        tools::cc("x86_16-dos")
+            .env("LLRM_LLC", tools::llc())
             .args(["-w", "-O2"])
             .args(extra)
             .arg("-o")
@@ -188,7 +187,7 @@ fn a_static_huge_object_past_a_segment_is_consecutive_segments() {
             .output()
             .unwrap()
     };
-    let listing = std::env::temp_dir().join(format!("llrm-cc-big-{}.s", std::process::id()));
+    let listing = scratch::dir("llrm-cc-big").join("out.s");
     let built = compile(&["-S"], &listing);
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
     let text = std::fs::read_to_string(&listing).unwrap_or_default();
@@ -198,7 +197,7 @@ fn a_static_huge_object_past_a_segment_is_consecutive_segments() {
         segments.iter().any(|line| line.contains("big$0")) && segments.iter().any(|line| line.contains("big$1")),
         "{segments:?}"
     );
-    let exe = std::env::temp_dir().join(format!("llrm-cc-big-{}.exe", std::process::id()));
+    let exe = scratch::dir("llrm-cc-big").join("out.exe");
     let built = compile(&[], &exe);
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
     let ran = Command::new("python3")
@@ -219,17 +218,17 @@ fn a_static_huge_object_past_a_segment_is_consecutive_segments() {
 /// stopped at "expected ';' after top level declarator".
 #[test]
 fn the_flat_dos_row_reads_far_and_huge_and_names_the_text_screen() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("llrm-cc-flat-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    if !tools::needs("x86_32-dos") {
+        return;
+    }
+    let dir = scratch::dir("llrm-cc-flat");
     std::fs::write(
         dir.join("a.c"),
         "short __far a[4];\nlong __huge *p;\nint f(void) { volatile unsigned char *s = (unsigned char *)PHYSICAL_TEXT_SCREEN; return a[1] + (p != 0) + *s; }\n",
     )
     .unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-dos")
-        .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+    let run = tools::cc("x86_32-dos")
+        .env("LLRM_LLC", tools::llc())
         .args(["-O1", "-w", "-S", "-o"])
         .arg(dir.join("a.s"))
         .arg(dir.join("a.c"))
@@ -244,19 +243,15 @@ fn the_flat_dos_row_reads_far_and_huge_and_names_the_text_screen() {
 /// printed 1229 for 1485), and copy_runs.c wants the signed sum.
 #[test]
 fn plain_char_is_unsigned_only_under_the_watcom_abi() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("llrm-cc-char-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("llrm-cc-char");
     std::fs::write(dir.join("a.c"), "int f(char *p) { return *p; }\n").unwrap();
     for (row, plain) in [("x86_16-dos", "-mabi=cdecl"), ("x86_32-dos", "-mabi=sysv")] {
-        if row == "x86_16-dos" && std::env::var_os("LLRM_CLANG_M16").is_none() {
-            eprintln!("skipped {row}: LLRM_CLANG_M16 names no i8086 clang");
+        if !tools::needs(row) {
             continue;
         }
         for (abi, unsigned) in [(plain, false), ("-mabi=watcom", true)] {
-            let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-                .env("LLRM_CC_TARGET", row)
-                .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+            let run = tools::cc(row)
+                .env("LLRM_LLC", tools::llc())
                 .args(["-O1", "-w", abi, "-S", "-o"])
                 .arg(dir.join("a.s"))
                 .arg(dir.join("a.c"))

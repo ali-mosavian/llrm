@@ -5,20 +5,19 @@
 //! `-mregparm=3`) put them in registers. Executed against gcc's
 //! `-mregparm=3`: i64, regparm(2) and a variadic call agree.
 
-use std::path::Path;
-use std::process::Command;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 fn listing(
     name: &str,
     source: &str,
     flags: &[&str],
 ) -> String {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("regparm3-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("regparm3-{name}"));
     std::fs::write(dir.join("c.c"), source).unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
+    let run = tools::cc("x86_32-linux")
         .args(["-m32", "-mabi=sysv", "-march=i486", "-O2", "--isel=dag", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))

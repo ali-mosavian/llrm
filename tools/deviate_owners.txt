@@ -1,0 +1,62 @@
+# Who may own a DEVIATE: a target or a role, never a session (sessions come and go; a name here outlives them).
+# One name per line. A DEVIATE comment names one of these as its owner; tools/deviate.py checks it. Add a line when a new target or role exists.
+x86
+x86-m16
+x86-m32
+x86-m64
+m16
+m32
+m64
+m68k
+arm64
+z80
+6502
+wasm
+x87
+anyisa
+greedy-anyisa
+greedy-subreg
+softfloat
+object-refactor
+qb-metadata
+o0-pipeline
+arm64-lir
+midend
+translate
+# Sessions that markers name, mapped to their role: `session = role`. A session not listed here is an owner problem (a warning on a baselined id).
+arm64-phi = arm64
+arm64-vec = arm64
+llrm-arm64 = arm64
+llrm-arm64-lv = arm64
+llrm-arm64-vec = arm64
+qb-arm64-synth-gfx = arm64
+6502-c = 6502
+6502-selectjoin = 6502
+llrm-target-6502 = 6502
+llrm-target-m68k = m68k
+m68k-68020 = m68k
+m68k-b = m68k
+m68k-lsr-addressing = m68k
+llrm-target-wasm = wasm
+wasm-3 = wasm
+llrm-m16-c = x86-m16
+llrm-target-x86-m16 = x86-m16
+llrm-w12-m16-nib-twins = x86-m16
+llrm-target-x86-m32 = x86-m32
+llrm-target-x86-m32-b = x86-m32
+x86-m32-b = x86-m32
+x86-m32-bytes = x86-m32
+x86-m32-c = x86-m32
+llrm-target-x86-m64 = x86-m64
+llrm-target-x86-m64-b = x86-m64
+m64-b = x86-m64
+m64-clocks = x86-m64
+x87-b = x87
+x87-c = x87
+x87-cordic-2 = x87
+llrm-target-z80 = z80
+z80-argpush = z80
+z80-b = z80
+z80-c = z80
+z80-pf = z80
+w10-instcombine = midend

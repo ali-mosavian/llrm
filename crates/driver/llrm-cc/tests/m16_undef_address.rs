@@ -4,8 +4,8 @@
 //! read. queens (bq16) took the descriptor load of `!invariant.load` to `undef`
 //! and no longer compiled.
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
 use std::process::Command;
@@ -15,13 +15,12 @@ define cc 1000 void @f(i16 %v) addrspace(1) {\n  store i16 %v, ptr addrspace(1) 
 
 #[test]
 fn a_store_through_an_undef_far_pointer_compiles_at_m16() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let source = dir.join(format!("undef-{}.ll", std::process::id()));
+    let source = dir.join("undef.ll");
     std::fs::write(&source, IR).unwrap();
-    let out = Command::new(target_dir::of(&root).join("release/llrm-llc"))
+    let out = Command::new(tools::llc())
         .args(["-march=i386", "-o"])
-        .arg(dir.join(format!("undef-{}.obj", std::process::id())))
+        .arg(dir.join("undef.obj"))
         .arg(&source)
         .output()
         .unwrap();

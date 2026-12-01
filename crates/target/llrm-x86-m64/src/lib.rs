@@ -82,6 +82,14 @@ static ADDRESS_FORMS: LazyLock<Vec<AddressForm>> = LazyLock::new(|| {
 });
 
 impl llrm_target::Target for M64 {
+    fn fixed_copies_at(&self) -> llrm_target::FixedCopiesAt {
+        llrm_target::FixedCopiesAt::AfterScheduler
+    }
+
+    fn copies_in_selection_order(&self) -> bool {
+        true
+    }
+
     fn objects(&self) -> &'static dyn llrm_debug::DebugObjectTarget {
         &llrm_x86::mc::X86Objects
     }
@@ -448,26 +456,22 @@ impl llrm_target::Target for M64 {
                             // M64-SINK-COMMON-SIZE).
                             sink_common_at_size: true,
                             sink_common_phi_cost: 1,
-                            // DEVIATE MEMSET-GAP (owner llrm-target-x86-m16-b,
-                            // exit 2026-11-27): see Tuning.
+                            // DEVIATE MEMSET-GAP (owner x86-m64,
+                            // exit 2026-12-31): see Tuning.
                             memset_gap_merge_at_size: true,
-                            // DEVIATE LFTR-SIZE (owner llrm-target-x86-m64,
-                            // exit 2026-11-24; gcc-bar only): see Tuning.
-                            // m64 -Os 22 files smaller (-189 B), sieve +1 cell,
-                            // spill_store_order +16 B.
+                            // DEVIATE LFTR-SIZE (owner x86-m64): see Tuning.
                             lftr_size_budget: 1,
-                            // DEVIATE OS-INLINE-GROWTH (owner
-                            // llrm-target-x86-m64, exit 2026-11-24; gcc-bar
-                            // only): see Tuning. m64 -Os sfm16_float_* -39 B
-                            // each, vla_callee_constant +8 B.
-                            inline_trial_defers_to_shared_growth: true,
-                            // DEVIATE IPRA-OS-TRIAL (owner x87-cordic-2, exit
+                            // DEVIATE IPRA-OS-TRIAL (owner x87, exit
                             // 2026-12-05): see Tuning.
                             ipra_trial_at_size: true,
-                            // DEVIATE PHIOPT-ARM (owner x87-cordic-2, exit
-                            // 2026-11-28): see
+                            // DEVIATE PHIOPT-ARM (owner x87, exit
+                            // 2027-01-31, or when the pin's is within 0.2%
+                            // instructions on sfm16_dbg m64 -O2): see
                             // `Tuning::phiopt_one_feeding_statement`; gcc's
-                            // phiopt keeps a nested diamond.
+                            // phiopt keeps a nested diamond. Measured
+                            // 2026-12-01, pin's vs this: m64 sfm16_dbg
+                            // +1.9..+2.3% instructions, loop_epilogue_sum
+                            // +0.5..+0.9%, +16..+48 B; QB +16..+49 B.
                             phiopt_one_feeding_statement: true,
                             // DEVIATE SD443 (owner w9, exit 2026-11-24: a
                             // constant-argument pass after inlining, as gcc's
@@ -487,24 +491,18 @@ impl llrm_target::Target for M64 {
                             merge_functions_at_size: true,
                             rep_movs_at_size: true,
                             rep_movs_at_size_max: u64::MAX,
-                            // DEVIATE REP-MOVS-SPEED (owner
-                            // llrm-target-x86-m64-b, exit 2026-11-30): see
+                            // DEVIATE REP-MOVS-SPEED (owner x86-m64): see
                             // Tuning.
                             rep_movs_at_speed_max: 8192,
-                            // DEVIATE IU1 (owner llrm-target-x86-m64, exit
-                            // 2026-11-24): see
-                            // `Tti::lsr_users_in_use_list_order`.
+                            // LLVM's order: `IVUsers` walks use lists.
                             lsr_users_in_use_list_order: true,
-                            // DEVIATE IU1 (owner llrm-target-x86-m64, exit
-                            // 2026-11-24): see
+                            // DEVIATE IU1-PHI (owner x86-m64): see
                             // `Tti::lsr_phi_users_first`.
                             lsr_phi_users_first: true,
                             lsr_size_order: true,
-                            // DEVIATE X86V3 (owner llrm-target-x86-m64-b, exit
-                            // 2026-11-30): see Tuning.
+                            // DEVIATE X86V3 (owner x86-m64): see Tuning.
                             vector_float_costs: true,
-                            // DEVIATE LSR-DROP-AT-SIZE (owner
-                            // llrm-target-x86-m64-b, exit 2026-11-30): see
+                            // DEVIATE LSR-DROP-AT-SIZE (owner x86-m64): see
                             // Tuning.
                             lsr_drop_worse_at_size: true,
                             // Pin order: visitADD's or-disjoint, then
@@ -516,15 +514,8 @@ impl llrm_target::Target for M64 {
                             // The selector has `pcmp*`, `cmpps`, `cmppd` and
                             // the mask select.
                             vector_compares: true,
-                            // DEVIATE LV-BW (owner llrm-target-x86-m64-b, exit
-                            // 2026-11-24): see Tuning.
+                            // DEVIATE LV-BW (owner x86-m64): see Tuning.
                             maximize_vector_bandwidth: true,
-                            // DEVIATE LV-ACC (owner llrm-target-x86-m64-b, exit
-                            // 2026-11-30): see Tuning.
-                            narrow_reduction_accumulators: true,
-                            // DEVIATE LV-BW-DIV (owner llrm-target-x86-m64-b,
-                            // exit 2026-11-30): see Tuning.
-                            bandwidth_vf_without_epilogue: true,
                             // LI-18 (owner llrm-target-x86-m64-b): `bsr`/`bsf`
                             // are one instruction.
                             shift_loop_counts: true,
@@ -569,8 +560,7 @@ impl llrm_target::Target for M64 {
                             trial_insts_max: Some(TRIAL_INSTS_MAX),
                             rep_stos_at_size: true,
                             rep_stos_at_size_max: u64::MAX,
-                            // DEVIATE REP-STOS-UNIT (owner llrm-target-x86-m64,
-                            // exit 2026-11-30): see
+                            // DEVIATE REP-STOS-UNIT (owner x86-m64): see
                             // `Tuning::rep_stos_priced_unit`. gcc fills a frame
                             // object with `rep stosb`.
                             rep_stos_priced_unit: true,
@@ -580,7 +570,6 @@ impl llrm_target::Target for M64 {
                             // completely peels a small loop at -Os when the
                             // code does not grow.
                             unroll_trial_at_size: Some(30),
-                            unroll_trial_bytes_strict: true,
                             // DEVIATE UNROLL-O1, UNROLL-O1-TRIAL (owner
                             // llrm-target-x86-m64, exit 2026-11-24): the m32
                             // entries,
@@ -592,10 +581,7 @@ impl llrm_target::Target for M64 {
                             // DEVIATE CARRY-SI (owner x86-m64, exit
                             // 2026-11-21): see Tuning.
                             carry_slot_indexes: false,
-                            // DEVIATE LSR-CONST (owner llrm-target-x86-m64-b,
-                            // exit 2026-11-30): see Tuning.
-                            lsr_constant_setup_is_one: true,
-                            // DEVIATE RU-REC (owner x86-m64, exit 2026-11-24):
+                            // DEVIATE RU-REC (owner x86-m64, exit 2026-12-31):
                             // see Tuning.
                             unroll_recurrence_veto: true,
                             // DEVIATE BACKTHREAD-REL (owner
@@ -613,11 +599,7 @@ impl llrm_target::Target for M64 {
                             // (QB operands.c `hot_operand` into `hot_int`:
                             // 16,542 -> 11,101 B).
                             inline_size_guard_yields_to_inlinehint: true,
-                            // DEVIATE UP1-REG at m64 (owner m64, exit
-                            // 2026-11-20): promoted arrays that exceed the
-                            // registers are not free (fpbench -O2
-                            // +815 B for -75 clocks). The byte rate follows the
-                            // clock pricing. UP1 is retired at m64: bytes are
+                            // UP1 is retired at m64: bytes are
                             // not counted at -O1..-O3 (ruling 2026-11-14), so a
                             // full unroll is the pin's threshold, not a price.
                             // At 312 milliclocks a byte `rotate_small` kept its
@@ -626,16 +608,12 @@ impl llrm_target::Target for M64 {
                             // 5116 at -O3). The x86-m32 target keeps its own
                             // rate.
                             unroll_milliclocks_per_byte: 0,
-                            // DEVIATE LASTCALL-COLD (owner x87-cordic-2, exit
+                            // DEVIATE LASTCALL-COLD (owner x87, exit
                             // 2026-12-05): see `Tuning`.
                             inline_last_call_in_cold_site: true,
                             unroll_prices_nest: true,
-                            unroll_promotion_fits_registers: true,
-                            // `mov m64, imm32`: sign-extended.
-                            unroll_store_immediate_bits: 32,
                             rotation_guard_must_fold_at_size: true,
-                            // DEVIATE SELOPT-C (owner m64-b, exit 2026-11-24):
-                            // see
+                            // DEVIATE SELOPT-C (owner x86-m64): see
                             // `selectoptimize::SelectOptimizePass`.
                             branch_constant_arm_selects: true,
                             // INL-O2 RATE is retired at m64: bytes are not
@@ -647,20 +625,7 @@ impl llrm_target::Target for M64 {
                             // and -O3. -O1 and -Os unchanged.
                             speed_inline_milliclocks_per_byte: 0,
                             inline_trial_keeps_shrinking_copy: true,
-                            // DEVIATE INL-O1-TRIAL-M64 (owner
-                            // llrm-target-x86-m64, exit 2026-11-24): see
-                            // Tuning.
-                            inline_trials_at_o1: true,
                             inline_chain_trial: true,
-                            // DEVIATE SD103-M64 (owner x86-m64, exit
-                            // 2026-11-24), as x86-m32's SD103-M32: the pin's
-                            // cost rule, with the price of a merged `a && b` it
-                            // omits taken from the table: two `setcc`, a logic
-                            // op and a `test`, less the branch saved. sieve `i
-                            // <= 31 && i*i < n` merged is `setb; setb; and; cmp
-                            // 1; jne`.
-                            merged_condition_clocks: 2 * prices.operations.set + 2 * prices.operations.add
-                                - prices.operations.branch,
                             // DEVIATE ROTATION-TRIAL at m64 (owner x86-m64,
                             // exit 2026-12-05, as m32's
                             // #9141): -Os rotates a counted loop whose copied
@@ -694,31 +659,20 @@ impl llrm_target::Target for M64 {
                             // 2026-11-30), as m32: copies are 2 deep at -O2
                             // and -O3, not gcc's 8.
                             recursive_inlining_depth: Some((2, 2)),
-                            // DEVIATE REC-2-LOSERS (owner m64, exit
-                            // 2026-11-21): the copies cost net (clk + 0.312 B)
-                            // against none on recchop -O3 +1020 (2194 B),
-                            // bintree -O3 +134 (1160 B, 0 clk),
-                            // recpow -O2 +4002 (peeled). Their bodies are load
-                            // chains the call overhead hides under (call share
-                            // 52%, 45%); fib/frames/rectwo are 83-93% and win
-                            // 42k-250k. A call-share bar costs queens -O3 -2492
-                            // (share 24%); the fix is a trial copy priced by
-                            // the sheet's latencies. DEVIATE REC5-1 (owner w2,
+                            // DEVIATE REC5-1 (owner w2,
                             // exit 2026-11-20), as m32.
                             ipsccp_widen_keeps_sign: true,
                             ipsccp_widen_keeps_sign_at_size: true,
-                            // DEVIATE UJ2 (owner m64, exit 2026-11-14):
+                            // DEVIATE UJ2 (owner x86-m64, exit 2026-12-31 or
+                            // when the pin's instructions:u on particle are
+                            // within 1%; measured 2026-12-01 at 8839355d1e,
+                            // native m64 bench, the pin's instructions:u over
+                            // ours: O3 1.802 (particle)):
                             // BasicTTIImpl's 28-micro-op loop buffer gave the
                             // jam of an outer loop of that size a count of 0
                             // (particle -O3: 15850 cycles, gcc's jam 10262);
                             // the full-unroll threshold instead.
                             unroll_jam_partial_threshold: Some(300),
-                            // DEVIATE UJ3 (owner m64, exit 2026-11-20): the pin
-                            // never jams on X86; ours takes an exact divisor of
-                            // a known outer trip count (particle -O3: count 3
-                            // of 100 left a nest copy,
-                            // +433 B, +8.6% clk).
-                            unroll_jam_exact_count: true,
                             // CH-STAGED (owner m64, exit 2026-11-20): the pin
                             // hoists constants after LSR on every target; m64
                             // first.
@@ -740,15 +694,13 @@ impl llrm_target::Target for M64 {
                             // DEVIATE IMM-1 (owner greedy-os-causes, exit
                             // 2026-11-20): see Tuning.
                             immediate_forms_at_size: true,
-                            // DEVIATE DIVCONST-SIZE (owner
-                            // llrm-target-x86-m64-b, exit 2026-11-30): see
+                            // DEVIATE DIVCONST-SIZE (owner x86-m64): see
                             // Tuning.
                             div_by_constant_size_cost: Some(4),
-                            // DEVIATE DIVVAR-SIZE (owner x87-cordic-2, exit
-                            // 2026-11-30): see Tuning.
+                            // DEVIATE DIVVAR-SIZE (owner x87, exit
+                            // 2027-01-31): see Tuning.
                             div_by_variable_size_cost: Some(4),
-                            // DEVIATE SP-O3 (owner llrm-target-x86-m64-b, exit
-                            // 2026-11-30): see Tuning.
+                            // DEVIATE SP-O3 (owner x86-m64): see Tuning.
                             split_paths_at_o3: true,
                             ..llrm_mir::target::Tuning::PIN
                         })
@@ -770,6 +722,14 @@ impl llrm_target::Target for M64 {
 
 #[cfg(test)]
 mod tests {
+    /// The pin's stop below a large switch at every level: at m64 -Os it cut
+    /// QB 284 B (exec.c).
+    #[test]
+    fn test_m64_licm_stops_below_a_large_switch_at_every_level() {
+        let stop = llrm_target::Target::licm_large_switch(&super::M64);
+        assert_eq!([stop(false), stop(true)], [Some(25), Some(25)]);
+    }
+
     /// A loop header's alignment pad had a 10 byte limit (gcc's `.p2align
     /// 4,,10`, DEVIATE SD545) where the pin's X86 sets none: it left the
     /// header misaligned and the layout off the pin's.
@@ -801,6 +761,32 @@ mod tests {
         };
         let tti = (M64.cost_model())(&prices).tti().expect("m64 states its cost model");
         assert!(!tti.carries_slot_indexes());
+    }
+
+    /// Dropping IU1 at m64 (12-01) left `IVUsers` in descending program order,
+    /// which is not the pin's: the pin walks use lists. It also lost
+    /// phi-first, which costs shellsort O2/O3 1.9% more instructions:u.
+    #[test]
+    fn test_m64_walks_iv_users_in_use_list_order_phis_first() {
+        let layout = M64.layout();
+        let prices = llrm_target::CpuPrices {
+            costs: Vec::new(),
+            prefix: 1,
+            address_stall: 0,
+            registers: 6,
+            call_registers: 3,
+            float_registers: 0,
+            address_forms: Vec::new(),
+            operations: OperationCosts::default(),
+            spaces: layout.spaces.roles,
+            private: None,
+            calling: None,
+            foreign: llrm_target::Foreign::none(),
+            ports: M64.flat_ports(),
+        };
+        let tti = (M64.cost_model())(&prices).tti().expect("m64 states its cost model");
+        assert!(tti.lsr_users_in_use_list_order());
+        assert!(tti.lsr_phi_users_first());
     }
 
     /// spill_store_order -O3: a full-unroll threshold of 400 (the pin's is 300)

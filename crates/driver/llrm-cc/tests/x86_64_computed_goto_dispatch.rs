@@ -5,28 +5,27 @@
 //! `pc` and `sp` in front of every dispatch (QB `exec_loop`, dbl_fn +15% over
 //! gcc). Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
-use std::process::Command;
 
 /// One directory per call and thread: two tests of this file compile at the
 /// same level in parallel, and a shared `cg{level}-{pid}` let one delete the
 /// other's output (`read_to_string` unwrap, a gate failure of #10774).
 fn scratch_dir(level: &str) -> std::path::PathBuf {
-    Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "cg{level}-{}-{:?}",
-        std::process::id(),
-        std::thread::current().id()
-    ))
+    scratch::dir(&format!("cg{level}-{:?}", std::thread::current().id()))
 }
 
 fn assembly(level: &str) -> String {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
+    let llc = tools::llc();
     let dir = scratch_dir(level);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let asm = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args([level, "-w", "-S", "-o"])
         .arg(&asm)

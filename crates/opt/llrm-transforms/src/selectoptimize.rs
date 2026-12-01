@@ -1363,7 +1363,10 @@ fn min_max_to_selects(
 /// `SelectOptimize` as a pipeline pass, where the target asks for it
 /// (`Tti::branches_constant_arm_selects`).
 ///
-/// DEVIATE SELOPT-C (owner m64-b, exit 2026-11-24): the pin runs the pass in no
+/// DEVIATE SELOPT-C (owner x86-m64, exit 2026-12-31 or when the pin's
+/// instructions:u on bintree are within 1%; measured 2026-12-01 at 8839355d1e,
+/// native m64 bench, the pin's instructions:u over ours: O2 1.016, O3 1.152
+/// (bintree)): the pin runs the pass in no
 /// `llc` (`-disable-select-optimize` defaults to true) and its
 /// `shouldTreatInstructionLikeSelect` leaves a select of two constants alone.
 /// bintree -O3: `insert`'s `t[3*at + (key < k ? 1 : 2)]` walk is a loop-carried

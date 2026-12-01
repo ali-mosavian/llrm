@@ -154,22 +154,6 @@ impl State {
     }
 }
 
-/// DEVIATE C13, the part left on: a target that joins no copy between widths
-/// still joins the low part of a value that lives on past the copy. The narrow
-/// range lies inside the wide one, so the join lengthens nothing and adds no
-/// interference; `v8 = COPY v32` before a byte store of `v8` while `v32` is
-/// read later.
-fn joins_inside_wide_value(
-    lis: &mut LiveIntervals,
-    cp: &CoalescerPair,
-) -> bool {
-    if cp.lane_offset() != 0 || has_lane_defs(lis, cp.dst_reg()) || has_lane_defs(lis, cp.src_reg()) {
-        return false;
-    }
-    let narrow = lis.interval(cp.src_reg()).range.clone();
-    lis.interval(cp.dst_reg()).range.covers(&narrow)
-}
-
 /// `joinCopy`.
 pub fn join_copy(
     lis: &mut LiveIntervals,
@@ -182,20 +166,12 @@ pub fn join_copy(
     let Some(mut cp) = CoalescerPair::set_registers(&copy_insn, env) else {
         return JoinResult::Rejected;
     };
-    // DEVIATE C13: with the joins between widths off, such a copy is as it
-    // was before they existed: no pair, nothing below touches it.
-    if cp.is_partial() && !env.joins_sub_registers() && !joins_inside_wide_value(lis, &cp) {
-        return JoinResult::Rejected;
-    }
     if !env.should_coalesce(lis, copy, cp.src_reg(), cp.dst_reg()) {
         return JoinResult::Rejected;
     }
     let block = lis.indexes.get_mbb_from_index(&lis.indexes.get_instruction_index(copy));
     // DEVIATE SPLIT-PARAMS: see `CoalescerEnv::keeps_split_params`.
-    if env.keeps_split_params()
-        && block != lis.cfg.entry
-        && lis.blocks()[lis.cfg.entry].iter().any(|one| one.delivers.iter().any(|(held, _)| held.value == cp.src_reg()))
-    {
+    if env.keeps_split_params() && block != lis.cfg.entry && is_parameter(&lis.blocks()[lis.cfg.entry], cp.src_reg()) {
         return JoinResult::Rejected;
     }
     // Dead code elimination. This really should be handled by MachineDCE, but
@@ -1275,4 +1251,16 @@ mod tests {
         assert_eq!(order(9), [both.id()]);
         assert!(order(7).is_empty());
     }
+}
+
+/// Whether the entry block delivers `value`, or copies it out of a value it
+/// delivers: a fixed delivery is split as instruction selection's live-in
+/// `COPY` (`FixedCopies`), and the copy is the parameter the body reads.
+fn is_parameter(
+    entry: &[std::sync::Arc<crate::model::lir::Insn>],
+    value: u32,
+) -> bool {
+    let delivered = |value: u32| entry.iter().any(|one| one.delivers.iter().any(|(held, _)| held.value == value));
+    delivered(value)
+        || entry.iter().any(|one| one.copy_of().is_some_and(|(into, out_of)| into == value && delivered(out_of)))
 }

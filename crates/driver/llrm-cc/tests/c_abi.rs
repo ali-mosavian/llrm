@@ -4,6 +4,11 @@
 //! (`LLRM_PIN_CLANG`, `LLRM_CLANG_M16`) and the Open Watcom headers
 //! (`{ow}`, tools/ow-fetch.sh).
 
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::process::Command;
 
 const PROBE: &str = "typedef __SIZE_TYPE__ size_t; typedef __PTRDIFF_TYPE__ ptrdiff_t; typedef __WCHAR_TYPE__ wchar_t;
@@ -28,21 +33,20 @@ fn sizes(ir: &str) -> Vec<(String, u32)> {
 #[test]
 fn test_every_row_lays_types_out_as_its_description_says() {
     let table = llrm_cc::targets(include_str!("../targets.toml")).unwrap();
-    let dir = std::env::temp_dir().join(format!("llrm-cc-cabi-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("llrm-cc-cabi");
     std::fs::write(dir.join("p.c"), PROBE).unwrap();
     let mut checked = 0;
     for (name, row) in &table {
         let Some(want) = &row.c_abi else { continue };
         let variable = row.clang_env.as_deref().unwrap_or("LLRM_PIN_CLANG");
         let Some(clang) =
-            std::env::var_os(variable).filter(|one| !one.is_empty()).or_else(|| std::env::var_os("LLRM_PIN_CLANG"))
+            tools::tool(variable).filter(|one| !one.as_os_str().is_empty()).or_else(|| tools::tool("LLRM_PIN_CLANG"))
         else {
-            eprintln!("{name}: skipped, {variable} is not set");
+            tools::missing(&format!("{name}'s {variable}"), &format!("set {variable}"));
             continue;
         };
         if row.clang.iter().any(|word| word.contains("{env:")) && !llrm_cc::ow_present() {
-            eprintln!("{name}: skipped, the Open Watcom tree is missing (tools/ow-fetch.sh)");
+            tools::missing(&format!("{name}'s Open Watcom tree"), "run tools/ow-fetch.sh");
             continue;
         }
         if row.clang.iter().any(|word| word.contains("ARM64_SYSROOT")) {
@@ -55,7 +59,7 @@ fn test_every_row_lays_types_out_as_its_description_says() {
             .arg(&out)
             .arg(dir.join("p.c"))
             .output()
-            .unwrap_or_else(|error| panic!("{name}: {} {error}", clang.to_string_lossy()));
+            .unwrap_or_else(|error| panic!("{name}: {} {error}", clang.display()));
         assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
         let got = sizes(&std::fs::read_to_string(&out).unwrap());
         let expected = [

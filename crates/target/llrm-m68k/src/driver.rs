@@ -106,6 +106,9 @@ pub fn program_for(
     let expected = crate::kernels::DATALAYOUT;
     match module.datalayout.as_deref() {
         Some(stated) if stated == expected => {}
+        // the pin's string lays `x86_fp80` out in 16 bytes, not the 12 of
+        // gcc's `long double`
+        Some(stated) if stated == crate::kernels::PIN_DATALAYOUT && !text.contains("x86_fp80") => {}
         Some(stated) => return Err(format!("the module's datalayout `{stated}` is not m68k's `{expected}`")),
         None => return Err(format!("the module states no datalayout; m68k's is `{expected}`")),
     }
@@ -450,12 +453,7 @@ fn lowered(
                 },
             )
     } else {
-        // DEVIATE UNROLL-NEST-TRIAL (-O2, -O3): the pin's threshold, for the
-        // loops with a subloop
-        M68kMachine { cpu }
-            .tti()
-            .filter(|tti| tti.unroll_trial_nests_at_speed())
-            .map(|_| llrm_transforms::loopunrollpass::pin_full_unroll_threshold(if level == Level::O3 { 3 } else { 2 }))
+        None
     };
     let plain = |module: Module, kept: Option<Kept>| Lowered { module, kept };
     let Some(limit) = limit.filter(|_| !noted.is_empty() && units <= TRIAL_MAX_UNITS) else {
@@ -543,6 +541,10 @@ fn lowered_once(
     // `llvm.scmp` and `llvm.ucmp` have no m68k instruction: the generic
     // expansion
     program.modules.iter_mut().try_for_each(|module| llrm_codegen::backend::compares::expanded(module, |_| true))?;
+    // `llvm.floor` and its family have no m68k instruction: calls of the C
+    // library, as a source that called `floor` made (x86 does the same).
+    let rounding = llrm_codegen::backend::libmcalls::routines(0, str::to_owned);
+    program.modules.iter_mut().try_for_each(|module| llrm_codegen::backend::libmcalls::expanded(module, &rounding))?;
     // The mid-end is the module's, run once: `text_with` runs it over the whole
     // module for each function it is given.
     let module = crate::compile::mid_end_for_narrowing(

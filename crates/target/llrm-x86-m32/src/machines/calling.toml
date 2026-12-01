@@ -2,8 +2,12 @@
 default = "watcom"
 
 # The convention a function nothing outside the program reaches takes under every ABI: no one else sees it. gcc's local
-# `regparm` (DEVIATE CC-LOCAL, owner x86-m32, exit 2026-11-24; CC1 in calleepop.rs had the pin's `fastcc32`);
+# `regparm` (DEVIATE CC-LOCAL, owner x86-m32, exit 2026-12-21; CC1 in calleepop.rs had the pin's `fastcc32`);
 # `LLRM_PRIVATE_WATCALL=1` gives them `private_instrument` instead, to compare.
+# Measured 2026-12-01 by ablation (the pin's value for this id, stamp
+# 4d95b42c51), the pin's minus ours: QB m32 whole +2592 B O1, +83 B O2, +325 B
+# O3, +2226 B Os; vsgcc clocks +2.5% O1, +5.0% O2, +5.5% O3, +4.0% Os (fib -O3
+# +47%). Exit 2026-12-21: re-measured; it goes when the pin's is no worse.
 private = "localregparm32"
 private_instrument = "watcall32"
 
@@ -180,6 +184,8 @@ aggregate_pointer_popped_by = "callee"
 # A one-slot frame is `push eax` / `pop ecx` (X86FrameLowering emitSPUpdate); ecx carries no result.
 frame_slot_push = "eax"
 frame_slot_pop = "ecx"
+# DEVIATE M32-PAD-ABOVE: see masm.rs.
+frame_pad_above_locals = true
 
 [sysv32.symbol]
 omf = "_*"

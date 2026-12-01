@@ -94,8 +94,8 @@ pub struct BuilderTarget {
     pub min_jump_table_entries: usize,
     /// `getMinimumJumpTableDensity`, where the target states one.
     pub min_jump_table_density: Option<u64>,
-    /// `SwitchTarget::size_growth_ratio`.
-    pub jump_table_size_growth_ratio: Option<u64>,
+    /// `SwitchTarget::by_bytes`.
+    pub jump_table_by_bytes: bool,
     /// Name prefix of the blocks the target added to the IR before selection
     /// (phi edges): the pin has none at this point, so a switch's layout
     /// successor is the next block without it.
@@ -282,6 +282,9 @@ pub struct LoweringNodes {
     pub far_call: Option<ISD>,
     /// A boolean from a condition of the flags (`0` or `1`).
     pub flag_boolean: Option<ISD>,
+    /// The vector shifts by an immediate (`X86ISD::VSHLI`, `VSRLI`, `VSRAI`),
+    /// whose known bits are the shifted operand's.
+    pub vector_shifts_by_immediate: Option<[ISD; 3]>,
     /// An inline assembly block, and inline code naming frame places.
     pub asm: Option<ISD>,
     pub code: Option<ISD>,
@@ -436,7 +439,7 @@ impl BuilderTarget {
         self
     }
 
-    /// DEVIATE DIV-LIVE: see `Tuning::narrow_divide_live_limit`.
+    /// DEVIATE DIV-LIVE-M16: see `Tuning::narrow_divide_live_limit`.
     pub fn with_div_live_limit(
         mut self,
         limit: u32,
@@ -475,12 +478,13 @@ impl BuilderTarget {
         self
     }
 
-    /// This target with GCC's size growth ratio for jump tables.
-    pub fn with_jump_table_size_growth_ratio(
+    /// This target with jump tables priced in bytes against the compares at
+    /// size.
+    pub fn with_jump_table_by_bytes(
         mut self,
-        percent: Option<u64>,
+        by_bytes: bool,
     ) -> BuilderTarget {
-        self.jump_table_size_growth_ratio = percent;
+        self.jump_table_by_bytes = by_bytes;
         self
     }
 
@@ -585,7 +589,7 @@ impl BuilderTarget {
             shift_amount_of: None,
             min_jump_table_entries: 4,
             min_jump_table_density: None,
-            jump_table_size_growth_ratio: None,
+            jump_table_by_bytes: false,
             preselection_blocks: None,
             variable_shift_legal: true,
             switch_optimize: true,
@@ -1169,6 +1173,11 @@ impl Builder<'_> {
         if vt == MVT::Far.into() {
             return Ok((EVT::I16, 2));
         }
+        // the three words of its image, as a call passes it: an `i80` split
+        // as an integer of 128 bits was three registers and a zero
+        if self.is_f80_image(vt) {
+            return Ok((EVT::I32, 3));
+        }
         if let Some(int) = self.soft_float_integer(vt) {
             return self.parts(int);
         }
@@ -1570,6 +1579,9 @@ impl Builder<'_> {
             return Ok(false);
         }
         let vt = self.type_of(result)?;
+        if self.is_f80_image(vt) {
+            return Ok(!calling.returns_f80_in_registers() && !calling.can_lower_return(&self.calling_parts(vt)?));
+        }
         // Under soft float a float result is the integer of its width.
         let vt = self.soft_float_integer(vt).unwrap_or(vt);
         if vt.is_floating_point() || !vt.is_integer() {
@@ -2632,6 +2644,9 @@ impl Builder<'_> {
         &self,
         vt: EVT,
     ) -> Result<Vec<EVT>, Refused> {
+        if self.is_f80_image(vt) {
+            return Ok(vec![EVT::I32; 3]);
+        }
         // Without floating-point registers a float is the integer of its width.
         let vt = self.soft_float_integer(vt).unwrap_or(vt);
         // A float is one part, in a register of its own class: the target's
@@ -2662,6 +2677,11 @@ impl Builder<'_> {
     ) -> Result<Vec<SDValue>, Refused> {
         let mut value = value;
         let mut vt = self.dag.value_type(value);
+        if self.is_f80_image(vt) {
+            // the three words of its image, the first at the lowest address
+            let bits = self.dag.get_node(ISD::BitCast, super::f80::bits_type(), &[value]);
+            return Ok(super::f80::image_words(&mut self.dag, bits).to_vec());
+        }
         if let Some(int) = self.soft_float_integer(vt) {
             // `getCopyToParts` of a softened float: its bits as an integer.
             vt = int;
@@ -2689,6 +2709,10 @@ impl Builder<'_> {
         assert: Option<ISD>,
         pointer: bool,
     ) -> SDValue {
+        if let (true, [first, second, third]) = (self.is_f80_image(vt), parts) {
+            let bits = super::f80::from_image_words(&mut self.dag, [*first, *second, *third]);
+            return self.dag.get_node(ISD::BitCast, vt, &[bits]);
+        }
         if let Some(int) = self.soft_float_integer(vt) {
             // `getCopyFromParts` of a softened float: the integer, bitcast.
             let bits = self.join_from_calling(parts, int, None, false);
@@ -2715,6 +2739,15 @@ impl Builder<'_> {
         let (low, high) = if self.is_big_endian() { (second, first) } else { (first, second) };
         let pair = [self.join_from_calling(low, half, None, false), self.join_from_calling(high, half, None, false)];
         self.dag.get_node_flags(ISD::BuildPair, vt, &pair, pair_kind(vt, pointer))
+    }
+
+    /// An `f80` carried as the three words of the 68881's image: softened, on
+    /// a big-endian target (`F80Image::ExponentPadMantissa`).
+    fn is_f80_image(
+        &self,
+        vt: EVT,
+    ) -> bool {
+        vt == EVT::Simple(MVT::F80) && self.softens(vt) && self.is_big_endian()
     }
 
     fn is_big_endian(&self) -> bool {
@@ -3420,7 +3453,8 @@ impl Builder<'_> {
             }
         }
         if let Some(reg) = self.info.sret_reg {
-            // `LowerReturn`: the saved `sret` pointer is a result too
+            // `LowerReturn`: the saved `sret` pointer is a result too, marked
+            // so the hook can put it where its convention returns it
             let pointer = self.target.dag.pointer;
             let saved = self.dag.get_copy_from_reg(chain, reg, pointer);
             outs.push(Out {
@@ -3429,7 +3463,7 @@ impl Builder<'_> {
                 pointer: false,
                 arg_vt: pointer,
                 split: false,
-                sret: false,
+                sret: true,
                 variadic: false,
                 byval: None,
             });
@@ -3838,6 +3872,14 @@ impl Builder<'_> {
         vt: EVT,
         pointer: bool,
     ) -> Result<SDValue, Refused> {
+        if self.is_f80_image(vt) {
+            let mut pieces: Vec<SDValue> = Vec::new();
+            for reg in self.info.part_regs(reg, 3) {
+                let after = pieces.last().map_or(entry, |last| SDValue { node: last.node, res: 1 });
+                pieces.push(self.dag.get_copy_from_reg(after, reg, EVT::I32));
+            }
+            return Ok(self.join_from_calling(&pieces, vt, None, false));
+        }
         if let Some(int) = self.soft_float_integer(vt) {
             let bits = self.copy_from_reg_on(entry, reg, int, false)?;
             return Ok(self.dag.get_node(ISD::BitCast, vt, &[bits]));
@@ -3958,14 +4000,16 @@ impl Builder<'_> {
     ) -> Result<SDValue, Refused> {
         let mut vt = self.dag.value_type(value);
         let mut value = value;
-        if let Some(int) = self.soft_float_integer(vt) {
+        let image = self.is_f80_image(vt);
+        if !image && let Some(int) = self.soft_float_integer(vt) {
             value = self.dag.get_node(ISD::BitCast, int, &[value]);
             vt = int;
         }
         let (reg_vt, parts) = self.register_parts(vt)?;
         if parts > 1 {
             let regs = self.info.part_regs(reg, parts);
-            let halves = self.split_parts(value, reg_vt, parts);
+            let halves =
+                if image { self.split_for_calling(value, Ext::Any)? } else { self.split_parts(value, reg_vt, parts) };
             let copies: Vec<SDValue> =
                 halves.iter().zip(&regs).map(|(half, reg)| self.dag.get_copy_to_reg(chain, *reg, *half)).collect();
             return Ok(self.dag.get_token_factor(&copies));

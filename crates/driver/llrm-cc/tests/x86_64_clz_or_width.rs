@@ -3,18 +3,19 @@
 //! for the zero-poison call), so SimplifyCFG kept the branch and InstCombine's
 //! select-of-ctlz fold never ran (bitcount_u64 -O1, +6 B). Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn a_64_bit_clz_guarded_by_a_zero_test_has_no_branch_at_x86_64() {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("clz-or-width-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let llc = tools::llc();
+    let dir = scratch::dir("clz-or-width");
     let asm = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-O1", "-w", "-S", "-o"])
         .arg(&asm)

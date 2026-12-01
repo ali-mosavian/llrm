@@ -336,14 +336,14 @@ pub struct DagConfig {
     /// (the multiply by the odd part's inverse costs no more bytes than the
     /// divide's operand setup and clocks far fewer). Owner x86-m32.
     pub exact_div_inverse: bool,
-    /// DEVIATE DIV-LIVE: see `Tuning::narrow_divide_live_limit`; 0 is off.
+    /// DEVIATE DIV-LIVE-M16: see `Tuning::narrow_divide_live_limit`; 0 is off.
     pub div_live_limit: u32,
     /// The widest divide `div_live_limit` governs.
     pub div_live_max_bits: u32,
     /// The values live across the narrow divides of the block this DAG is of.
     pub div_live: u32,
     /// The block's frequency over the entry's (the IR `BlockFrequencies`); 0
-    /// where none was computed. DEVIATE DIV-HOT reads it.
+    /// where none was computed.
     pub block_frequency: f64,
     /// Prices that decide `isIntDivCheap` per divisor and width; see
     /// [`DivPrices`].
@@ -748,8 +748,8 @@ impl SelectionDAG {
         }
     }
 
-    /// DEVIATE DIV-LIVE: the most values live across a narrow divide of this
-    /// block.
+    /// DEVIATE DIV-LIVE-M16: the most values live across a narrow divide of
+    /// this block.
     pub fn set_divide_live(
         &mut self,
         live: u32,

@@ -505,6 +505,7 @@ CAVEATS = [
     "llvm-mos bar = -fno-lto as bars.rs; llvm-mos-lto (its default LTO link, prog_main inlined into the driver's main) is a fourth bar, `counted incl. LTO` below uses it too; ours gets -fwhole-program",
     "a cell whose reports differ from the .out is `wrong`, not a bar: cc65 miscompiles by-value structs and mixed-width compound assignment; sdcc has static (non-reentrant) parameters, so recursion is wrong (idiv_loop_os passes with __reentrant), other sdcc wrong cells not isolated",
     "n/a: the compiler cannot build the program (i64, float/double, builtins, bit-field and call-argument limits; sdcc's zero page overflows at 438 B > 256 on mul/div constants); cc65 and sdcc have no __attribute__ and none of clang's predefined macros (a prelude defines them); `-f` flags of the program reach llvm-mos only",
+    "zero page: ours 41 B (26 rc cells + 15 runtime scratch cells), llvm-mos rc0..rc31 32 B; both keep their runtime scratch in zero page, so the clocks compare like with like; the zero-page budget is not a judged cell",
     "programs whose best bar is under ~100 B were folded to constants by llvm-mos (int64_division 62 B): a real gap, not an instrument fault",
 ]
 

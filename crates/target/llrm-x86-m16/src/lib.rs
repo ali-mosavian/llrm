@@ -104,6 +104,10 @@ fn cost_model(prices: &llrm_target::CpuPrices) -> std::rc::Rc<dyn llrm_mir::targ
 }
 
 impl llrm_target::Target for M16 {
+    fn fixed_copies_at(&self) -> llrm_target::FixedCopiesAt {
+        llrm_target::FixedCopiesAt::AfterCoalescer
+    }
+
     fn objects(&self) -> &'static dyn llrm_debug::DebugObjectTarget {
         &llrm_x86::mc::X86Objects
     }
@@ -824,7 +828,16 @@ mod stack_natural_alignment_tests {
         let align = |name: &str| {
             let global = module.globals.iter().find(|one| one.name.as_deref() == Some(name)).unwrap();
             let llrm_mir::module::GlobalKind::Variable(variable) = &global.kind else { unreachable!("a variable") };
-            layout.global_align(&module.context.types, variable.ty, None, false, false, false, false, None)
+            layout.global_align(
+                &module.context.types,
+                variable.ty,
+                None,
+                false,
+                false,
+                false,
+                llrm_mir::datalayout::Placement::Stored,
+                None,
+            )
         };
         assert_eq!((align("d"), align("f")), (8, 4));
     }

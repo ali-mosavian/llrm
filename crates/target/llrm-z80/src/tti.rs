@@ -199,7 +199,7 @@ impl Tti for Z80Tti {
         true
     }
 
-    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-11-27; z80 joins it):
+    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-12-21; z80 joins it):
     /// `va_list` is `char *`, so `va_start` is a store of the first
     /// variadic argument's address and the list lives in a register, as SDCC
     /// has it.

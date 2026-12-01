@@ -3,11 +3,10 @@
 //! Needs the m16 clang (`LLRM_CLANG_M16`) and the Open Watcom headers
 //! (tools/ow-fetch.sh).
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
-
-use std::path::Path;
-use std::process::Command;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 const SIEVE: &str = "extern void report(long value);
 unsigned long bench_sieve(unsigned short limit)
@@ -30,21 +29,13 @@ unsigned long bench_sieve(unsigned short limit)
 
 #[test]
 fn a_zero_is_not_moved_into_a_register_that_already_holds_it() {
-    if std::env::var_os("LLRM_CLANG_M16").is_none() || !llrm_cc::ow_present() {
-        eprintln!("skipped: LLRM_CLANG_M16 is not set or the Open Watcom tree is missing (tools/ow-fetch.sh)");
+    if !tools::needs("x86_16-wat") {
         return;
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m16zero-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m16zero");
     std::fs::write(dir.join("sieve.c"), SIEVE).unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_16-wat")
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+    let run = tools::cc("x86_16-wat")
+        .env("LLRM_LLC", tools::llc())
         .args(["-Os", "-w", "-S", "-march=i386", "-o"])
         .arg(dir.join("sieve.s"))
         .arg(dir.join("sieve.c"))

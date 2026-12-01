@@ -37,6 +37,7 @@ fn magic_first(early_out: Option<bool>) -> Vec<bool> {
         multiply_early_out: early_out,
         locked_stack_op: Default::default(),
         imul_if_smaller: false,
+        for_size: false,
         hot_chains: false,
         share_products: false,
         cmov: true,

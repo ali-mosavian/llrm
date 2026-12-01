@@ -139,6 +139,8 @@ struct Arm64<'a> {
     peak: [usize; 2],
     /// The copies this loop has moved out, by class.
     hoisted: [usize; 2],
+    /// `Target::licm_large_switch` at the build's level.
+    large_switch: Option<usize>,
 }
 
 impl Arm64<'_> {
@@ -165,6 +167,10 @@ impl Arm64<'_> {
 }
 
 impl Policy<Wrapped> for Arm64<'_> {
+    fn large_switch(&self) -> Option<usize> {
+        self.large_switch
+    }
+
     fn begin(
         &mut self,
         facts: &Facts<'_, Wrapped>,
@@ -335,9 +341,56 @@ fn live_out(blocks: &[Block<Wrapped>]) -> HashMap<i64, BTreeSet<u32>> {
     blocks.iter().zip(out).map(|(block, live)| (block.at, live)).collect()
 }
 
+/// A preheader on the edge into each loop that
+/// [`licm_core::preheaders_to_make`] names (`getOrCreatePreheader`), split by
+/// [`crate::mfunc::split_edge`]. An edge out of a jump table or an indirect
+/// jump stays: `analyzeBranch` fails there, so `canSplitCriticalEdge` does.
+pub fn make_preheaders(
+    function: &mut crate::mfunc::MFunc,
+    size: bool,
+) {
+    if function.blocks.is_empty() {
+        return;
+    }
+    let count = function.blocks.len();
+    let labels = function.blocks.iter().enumerate().map(|(at, block)| (block.label.as_str(), at)).collect();
+    let view: Vec<Block<()>> = function
+        .blocks
+        .iter()
+        .enumerate()
+        .map(|(at, block)| Block {
+            at: at as i64,
+            succ: crate::mfunc::successors_of(block, at, count, &labels).into_iter().map(|to| to as i64).collect(),
+            phis: Vec::new(),
+            insns: Vec::new(),
+        })
+        .collect();
+    let wanted: Vec<(String, String)> = licm_core::preheaders_to_make(&view, 0, size)
+        .into_iter()
+        .map(|(from, to)| (function.blocks[from as usize].label.clone(), function.blocks[to as usize].label.clone()))
+        .collect();
+    for (from, to) in wanted {
+        let at = |label: &str| function.blocks.iter().position(|block| block.label == label).expect("a block");
+        let (from, to) = (at(&from), at(&to));
+        let unsplittable = function.blocks[from]
+            .ops
+            .iter()
+            .any(|op| matches!(
+                op,
+                crate::mfunc::Op::JumpTable { .. } | crate::mfunc::Op::IndirectJump { .. }
+            ));
+        if !unsplittable {
+            crate::mfunc::split_edge(function, from, to);
+        }
+    }
+}
+
 /// Moves what the loops of `function` recompute to their preheaders; whether
 /// anything moved.
-pub fn hoist(function: &mut MFunction<Class>) -> bool {
+pub fn hoist(
+    function: &mut MFunction<Class>,
+    size: bool,
+) -> bool {
     let Some(first) = function.blocks.first() else { return false };
     let blocks: Vec<Block<Wrapped>> = (0..function.blocks.len())
         .map(|at| Block {
@@ -357,6 +410,7 @@ pub fn hoist(function: &mut MFunction<Class>) -> bool {
             live: live_out(&blocks),
             peak: [0, 0],
             hoisted: [0, 0],
+            large_switch: llrm_target::Target::licm_large_switch(&crate::description::Arm64)(size),
         },
     ) else {
         return false;
@@ -420,7 +474,7 @@ mod tests {
             // exit
             block(5, vec![]),
         ];
-        assert!(hoist(&mut function));
+        assert!(hoist(&mut function, false));
         let pages = |at: usize| function.blocks[at].insts.iter().filter(|inst| inst.rematerializable).count();
         assert_eq!((pages(0), pages(2), pages(3)), (1, 0, 0), "{function:?}");
         let made = function.blocks[0].insts[0].operands[0].clone();
@@ -453,7 +507,7 @@ mod tests {
             block(1, vec![load(11, true), load(12, false), back]),
             block(2, vec![]),
         ];
-        assert!(hoist(&mut function));
+        assert!(hoist(&mut function, false));
         let loads = |at: usize| function.blocks[at].insts.iter().filter(|inst| inst.may_load).count();
         assert_eq!((loads(0), loads(1)), (1, 1), "{function:?}");
     }
@@ -485,7 +539,7 @@ mod tests {
         let mut function = MFunction::<Class>::new("f");
         function.classes = vec![Class::Gpr, Class::Fpr];
         function.blocks = vec![block(0, vec![]), block(1, vec![constant(0), copy(1, 0), user, back]), block(2, vec![])];
-        assert!(hoist(&mut function));
+        assert!(hoist(&mut function, false));
         let copies =
             |at: usize| function.blocks[at].insts.iter().filter(|inst| inst.kind == Kind::Op(FMOV_TO_FPR)).count();
         assert_eq!((copies(0), copies(1)), (1, 0), "{function:?}");
@@ -509,7 +563,7 @@ mod tests {
         }
         body.push(back);
         function.blocks = vec![block(0, vec![]), block(1, body), block(2, vec![])];
-        hoist(&mut function);
+        hoist(&mut function, false);
         let copies =
             |at: usize| function.blocks[at].insts.iter().filter(|inst| inst.kind == Kind::Op(FMOV_TO_FPR)).count();
         assert_eq!((copies(0), copies(1)), (0, 1), "{function:?}");
@@ -543,7 +597,7 @@ mod tests {
         let mut function = MFunction::<Class>::new("f");
         function.classes = vec![Class::Gpr, Class::Quad];
         function.blocks = vec![block(0, vec![]), block(1, vec![constant(0), dup(1, 0), user, back]), block(2, vec![])];
-        assert!(hoist(&mut function));
+        assert!(hoist(&mut function, false));
         assert_eq!((dups(&function, 0), dups(&function, 1)), (1, 0), "{function:?}");
     }
 
@@ -563,7 +617,7 @@ mod tests {
         }
         body.push(back);
         function.blocks = vec![block(0, vec![]), block(1, body), block(2, vec![])];
-        hoist(&mut function);
+        hoist(&mut function, false);
         assert_eq!((dups(&function, 0), dups(&function, 1)), (0, 1), "{function:?}");
     }
 
@@ -588,7 +642,7 @@ mod tests {
         }
         body.push(back);
         function.blocks = vec![block(0, vec![]), block(1, body), block(2, vec![])];
-        hoist(&mut function);
+        hoist(&mut function, false);
         assert_eq!((dups(&function, 0), dups(&function, 1)), (1, 0), "{function:?}");
     }
 
@@ -603,7 +657,7 @@ mod tests {
         let mut function = MFunction::<Class>::new("f");
         function.classes = vec![Class::Gpr, Class::Quad];
         function.blocks = vec![block(0, vec![]), block(1, vec![constant(0), cheap, user, back]), block(2, vec![])];
-        hoist(&mut function);
+        hoist(&mut function, false);
         assert_eq!((dups(&function, 0), dups(&function, 1)), (0, 1), "{function:?}");
     }
 
@@ -619,7 +673,7 @@ mod tests {
         let mut function = MFunction::<Class>::new("f");
         function.classes = vec![Class::Quad, Class::Quad];
         function.blocks = vec![block(0, vec![]), block(1, vec![copy_in, user, back]), block(2, vec![])];
-        hoist(&mut function);
+        hoist(&mut function, false);
         let copies = |at: usize| function.blocks[at].insts.iter().filter(|inst| inst.kind == Kind::Copy).count();
         assert_eq!((copies(0), copies(1)), (0, 1), "{function:?}");
     }

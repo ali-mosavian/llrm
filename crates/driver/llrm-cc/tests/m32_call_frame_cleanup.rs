@@ -4,18 +4,18 @@
 //! (4 B against `mov [esp], r` 3): overflow_builtins main 1,175 B against the
 //! pin's 1,146.
 
-use std::path::Path;
-use std::process::Command;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 fn listing(
     test: &str,
     source: &str,
 ) -> String {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("cfcleanup-{}-{test}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("cfcleanup-{test}"));
     std::fs::write(dir.join("a.c"), source).unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
+    let run = tools::cc("x86_32-linux")
         .args(["-Os", "-m32", "-w", "-S", "-o"])
         .arg(dir.join("a.s"))
         .arg(dir.join("a.c"))

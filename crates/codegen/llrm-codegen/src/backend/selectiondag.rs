@@ -150,6 +150,7 @@ pub mod expand_funnel;
 pub mod expand_is_fpclass;
 pub mod expand_overflow;
 pub mod expand_sat;
+pub mod f80;
 #[cfg(test)]
 #[path = "../../../../target/llrm-x86-backend/src/fastisel.rs"]
 pub mod fastisel;
@@ -170,6 +171,7 @@ pub mod logic_setcc;
 mod match_rotate;
 pub mod narrow_divrem;
 pub mod opcodes;
+pub mod poison;
 #[cfg(test)]
 #[path = "../../../../target/llrm-x86-backend/src/postprocess.rs"]
 pub mod postprocess;

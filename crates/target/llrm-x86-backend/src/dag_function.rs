@@ -917,7 +917,7 @@ fn divide_live_limit(
     }
 }
 
-/// DEVIATE DIV-LIVE: for each block with a divide by a constant of a type
+/// DEVIATE DIV-LIVE-M16: for each block with a divide by a constant of a type
 /// narrower than a word, the most values live across one (a value of more
 /// than a word counts its words, the target's own). O(function) once, and only
 /// when the function has such a divide.
@@ -1056,9 +1056,6 @@ fn selected_in(
     pool: &mut Pool,
 ) -> Result<Selected, Unselected> {
     let bitness = arch.object().bitness;
-    // One cost model for the function: `Profile::target` builds one (and clones
-    // the price tables) per call.
-    let machine = cpu.target();
     let m16 = match bitness {
         16 => true,
         32 | 64 => false,
@@ -1070,6 +1067,11 @@ fn selected_in(
     let Some(function) = module.global(id).function().filter(|one| !one.is_declaration()) else {
         return refuse(format!("@{name} has no body"));
     };
+    let profile = cpu.for_function(function);
+    let cpu = &*profile;
+    // One cost model for the function: `Profile::target` builds one (and clones
+    // the price tables) per call.
+    let machine = cpu.target();
     let Some(text) = module.datalayout.as_deref() else { return refuse("a module with no datalayout") };
     let layout = DataLayout::parse(text).map_err(Unselected)?;
     // The pin's combineMul declines only at `minsize`. Where a pointer is
@@ -1110,7 +1112,6 @@ fn selected_in(
     };
     tli.set_small_divide(cpu.bytes_strict() && (cpu.size || arch.small_divide_at_o1()));
     tli.set_size_only(cpu.size);
-    tli.set_fast_divide_in_loops(arch.fast_divide_in_loops_at_size());
     // The soft-float routines are spelled as the C compiler spelled their
     // definitions.
     for (name, number, symbol) in libcalls {
@@ -1203,7 +1204,7 @@ fn selected_in(
                 }),
         )
         .with_min_jump_table_density(machine.tti().and_then(|tti| tti.min_jump_table_density()))
-        .with_jump_table_size_growth_ratio(machine.tti().and_then(|tti| tti.jump_table_size_growth_ratio()))
+        .with_jump_table_by_bytes(machine.tti().is_some_and(|tti| tti.jump_table_by_bytes()))
         .with_opt_size(cpu.size || cpu.min_size)
         .with_bytes_strict(cpu.bytes_strict())
         .with_min_size(cpu.min_size)
@@ -1332,7 +1333,7 @@ fn selected_in(
         },
         opt_none: !cpu.optimized,
         opt_for_size: cpu.size,
-        min_size: llrm_mir::memory::has(&function.attrs, "minsize"),
+        min_size: cpu.min_size,
         has_frame_pointer: true,
         multiply_early_out,
         address_mode,
@@ -1426,23 +1427,6 @@ fn selected_in(
         .map(|r| regs.root(*r))
         .filter(|r| !kept.contains(r) && !frame_registers.contains(r))
         .collect();
-    let x87_prices = (!arch.scalar_sse())
-        .then(|| {
-            let cost = |name: &str| cpu.cost(name).ok();
-            Some(llrm_codegen::backend::selectiondag::emit_api::X87Prices {
-                load: cost("x87_load")?,
-                add: cost("x87_add")?,
-                add_m: cost("x87_add_m")?,
-                mul: cost("x87_mul")?,
-                mul_m: cost("x87_mul_m")?,
-                div: cost("x87_div")?,
-                div_m: cost("x87_div_m")?,
-                milliclocks_per_byte: cpu.speed_milliclocks_per_byte_on(&*machine),
-                memory_bytes: if matches!(address_mode, AddrMode::Real16) { 4 } else { 6 },
-                bytes_strict: cpu.bytes_strict(),
-            })
-        })
-        .flatten();
     let indirect: HashMap<i64, Vec<i64>> = info
         .indirect_targets
         .iter()
@@ -1450,7 +1434,6 @@ fn selected_in(
         .collect();
     let ctx = EmitContext {
         indirect: &indirect,
-        x87_prices,
         tables: &tables_of_function,
         caller_saved: &caller_saved,
         conventions: &CallConventions { module, arch, contracts, general: &cpu.general },
@@ -1513,8 +1496,7 @@ fn selected_in(
     // DEVIATE SELB: a select of two constants is a branch where the block runs
     // often enough to pay its bytes.
     let select_branch = if cpu.speed_rate && !cpu.size { cpu.branch_constant_selects } else { 0 };
-    let fast_divide = tli.small_divide() && tli.fast_divide_in_loops();
-    // DEVIATE MUL-HOT: see `X86Lowering::hot_chains`.
+    // MUL-HOT (no target sets it): see `X86Lowering::hot_chains`.
     let hot_mul = cpu.size && !cpu.min_size && machine.tti().is_some_and(|tti| tti.mul_chains_hot_at_size());
     // How often the function runs per run of the program, from its direct
     // callers: a block of a function called from a loop runs more than once
@@ -1524,11 +1506,7 @@ fn selected_in(
     } else {
         1.0
     };
-    let frequencies = (((mul_rate > 0 || price_pin) && !mul_by_clocks)
-        || divide_bytes
-        || select_branch > 0
-        || fast_divide
-        || hot_mul)
+    let frequencies = (((mul_rate > 0 || price_pin) && !mul_by_clocks) || divide_bytes || select_branch > 0 || hot_mul)
         .then(|| {
             let bpi = info
                 .bpi
@@ -1621,6 +1599,7 @@ fn selected_in(
                         || bytes_beat_clocks
                         || (cpu.size && machine.tti().is_some_and(|tti| tti.imul_at_size())),
                     imul_if_smaller: cpu.size && !cpu.min_size && machine.tti().is_some_and(|tti| tti.imul_at_size()),
+                    for_size: cpu.size || cpu.min_size,
                     hot_chains: hot_mul
                         && frequencies
                             .as_ref()

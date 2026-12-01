@@ -22,6 +22,17 @@ pub fn copy_prices() -> CopyPrices {
     CopyPrices { call_clocks: number("entry_clocks") + number("typical_bytes") * number("clocks_per_byte") }
 }
 
+/// Clocks a byte of code is worth at -O2 and -O3 (`[judge] clocks_per_byte`).
+pub fn judge_clocks_per_byte() -> u32 {
+    let doc: toml::Table = ROUTINES.parse().expect("routines.toml is well formed");
+    doc.get("judge")
+        .and_then(|t| t.as_table())
+        .and_then(|t| t.get("clocks_per_byte"))
+        .and_then(|v| v.as_integer())
+        .and_then(|v| u32::try_from(v).ok())
+        .expect("judge.clocks_per_byte is a count")
+}
+
 /// The compact variant of the runtime routine `name`, called at size, if it has
 /// one.
 pub fn compact_variant(name: &str) -> Option<&'static str> {
@@ -257,6 +268,9 @@ pub struct SizeVariant {
     pub calls: Vec<String>,
     pub set: Vec<String>,
     pub clear: Vec<String>,
+    /// Chosen at -O1 too, where bytes counted decide (`[[size_variant]]
+    /// at_o1`).
+    pub at_o1: bool,
 }
 
 /// The `[[size_variant]]` families, in the order they are chosen.
@@ -280,6 +294,7 @@ pub fn size_variants() -> &'static [SizeVariant] {
                     calls: words(family, "calls"),
                     set: words(family, "set"),
                     clear: words(family, "clear"),
+                    at_o1: family.get("at_o1").and_then(|v| v.as_bool()).unwrap_or(false),
                 }
             })
             .collect()

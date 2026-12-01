@@ -154,6 +154,7 @@ pub mod constrain;
 pub mod copysink;
 pub mod cpu;
 pub mod datagroup;
+pub mod dataorder;
 pub mod debuginfo;
 pub mod division;
 pub mod effects;

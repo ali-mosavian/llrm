@@ -1,5 +1,6 @@
 # 6502 narrow counters at speed + LU19/LU22, A/B, 2026-11-12
 
+> BSS link: `ours_cr.py` linked the runtime scratch cells (`__sa`, `__st`, `__sr`) in BSS until 2026-11-30; the product has them in zero page (row 6502-SCRATCH-ZP). Relative A/B, not re-run; absolute clocks and bytes here are not the product's.
 Base 0e1e83e22f (tip with #9280) vs this branch, `6502-sim65`, `ours_cr.py`, 81 programs PASS per side, mean of 4 code paddings (0, 64, 128, 192), executed sim65, whole-program off. Os: 0 cells change.
 Clock deltas under the pad spread are noise (div_constants_ulong, huffman_decode: instructions +46K of 22M, +6 of 35K).
 

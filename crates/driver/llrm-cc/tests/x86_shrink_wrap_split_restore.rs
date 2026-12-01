@@ -4,21 +4,20 @@
 //! was 105 B over clang, which has one. The pin's `tryToSplitRestore` makes
 //! one block they all go through. The fixture is the function reduced from it.
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
 use std::process::Command;
 
 #[test]
 fn test_late_exits_into_the_shared_return_share_one_restore() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("splitrestore-{}", std::process::id()));
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = scratch::dir("splitrestore");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let llc = std::env::var_os("LLRM_LLC")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc"));
+    let llc = tools::llc();
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ll/x86_shrink_wrap_split_restore.ll");
     let done = Command::new(llc)
         .args(["-Os", "-relocation-model=pic", "-S", "-o"])

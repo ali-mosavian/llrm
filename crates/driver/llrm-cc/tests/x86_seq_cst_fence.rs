@@ -2,27 +2,23 @@
 //! [sp + disp], 0`, `disp` -64 under x86-64's red zone, `[esp]` under `67h` at
 //! m16. It was refused on every x86 target.
 
-use std::path::Path;
-use std::process::Command;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 fn object(
     target: &str,
     level: &str,
 ) -> Vec<u8> {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("seq-cst-{target}{level}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("seq-cst-{target}{level}"));
     std::fs::write(
         dir.join("f.c"),
         "#include <stdatomic.h>\nvoid f(void) { atomic_thread_fence(memory_order_seq_cst); }\n",
     )
     .unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", target)
-        .args([level, "-w", "-c", "-o"])
-        .arg(dir.join("f.o"))
-        .arg(dir.join("f.c"))
-        .output()
-        .unwrap();
+    let run =
+        tools::cc(target).args([level, "-w", "-c", "-o"]).arg(dir.join("f.o")).arg(dir.join("f.c")).output().unwrap();
     assert!(run.status.success(), "{target} {level}: {}", String::from_utf8_lossy(&run.stderr));
     std::fs::read(dir.join("f.o")).unwrap()
 }
@@ -62,11 +58,9 @@ fn no_load_or_store_crosses_a_seq_cst_fence() {
     for (target, prefix, width) in
         [("x86_16-dos", "_", "word"), ("x86_32-linux", "", "dword"), ("x86_64-linux", "", "dword")]
     {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("seq-cst-order-{target}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = scratch::dir(&format!("seq-cst-order-{target}"));
         std::fs::write(dir.join("o.c"), source).unwrap();
-        let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", target)
+        let run = tools::cc(target)
             .args(["-O2", "-w", "-S", "-o"])
             .arg(dir.join("o.s"))
             .arg(dir.join("o.c"))

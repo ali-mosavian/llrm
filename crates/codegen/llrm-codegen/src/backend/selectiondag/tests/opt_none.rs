@@ -64,6 +64,7 @@ fn the_x86_pipeline_passes_o0_to_the_combiner() {
             multiply_early_out: None,
             locked_stack_op: Default::default(),
             imul_if_smaller: false,
+            for_size: false,
             hot_chains: false,
             share_products: false,
             cmov: false,

@@ -7,7 +7,7 @@ llvm_cpu = "M68000"
 # `gcc -dM -E`); without them `struct stat` is the 88-byte layout of the old calls.
 predefines = ["_TIME_BITS=64", "_FILE_OFFSET_BITS=64"]
 
-datalayout = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16"
+datalayout = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-f80:32-n8:16:32-a:0:16-S16"
 
 [spaces]
 near = 0

@@ -1084,12 +1084,16 @@ impl Builder<'_> {
         // value held in a register has no 16-byte form here.
         let widest = self.widest_mem_op_sse(size, self.dag.constant(value).is_none());
         let Some(ops) = Self::mem_ops(size, widest, limit, self.volatile_memory) else { return Ok(None) };
-        // DEVIATE X87-ZERO-FILL (owner x87, exit 2026-11-27): at `-Os` on a
-        // target whose floats are on the x87 stack, a zero fill of whole
-        // doubles is `fldz` and one `fst qword` per double (4 bytes at a short
-        // displacement), not two `mov dword` zero stores (8): nbody m32 -Os,
-        // 127 bytes of fills against gcc's 92. The pin's
-        // `getOptimalMemOpType` is `i32` without SSE (clang stores dwords;
+        // DEVIATE X87-ZERO-FILL (owner x86-m32, exit 2026-12-22, measured
+        // 2026-12-01 by ablation (the pin's value for this id, stamp
+        // d41ccca1c3), the pin's minus ours: nbody m32 -Os +33 B (400 against
+        // 367), corpus -Os +66 B in 3 files; m16 -Os +5; goes when the pin's is
+        // no worse): at `-Os` on a target whose floats are on the x87
+        // stack, a zero fill of whole doubles is `fldz` and one `fst
+        // qword` per double (4 bytes at a short displacement), not two
+        // `mov dword` zero stores (8): nbody m32 -Os, 127 bytes of
+        // fills against gcc's 92. The pin's `getOptimalMemOpType` is
+        // `i32` without SSE (clang stores dwords;
         // `X86TargetLowering::getOptimalMemOpType`, X86ISelLoweringCall.cpp at
         // d1106deb71cc, line not read here). `Tuning::x87_zero_fill_at_size`
         // gates it per target (and not with SSE2, in the Tti getter). Whole

@@ -124,6 +124,8 @@ pub struct Profile {
     /// The encoded sizes of a register copy and a constant load, where the
     /// target states them.
     pub move_bytes: Option<llrm_target::MoveBytes>,
+    /// What a block of its own on an edge costs, at the operand size.
+    pub split_bytes: crate::backend::edges::SplitBytes,
     /// `Target::bsf_rep_prefix`.
     pub bsf_rep_prefix: bool,
     /// `getPrefLoopAlignment` as a power of two; 0: loops are not aligned.
@@ -343,6 +345,15 @@ impl Profile {
         }
     }
 
+    /// `split_bytes`, with the copies a value costs where the target ties a
+    /// result to a source (`Machine::two_address`).
+    pub fn edge_split_bytes(&self) -> crate::backend::edges::SplitBytes {
+        crate::backend::edges::SplitBytes {
+            copies_per_value: 1 + i64::from(self.target().two_address()),
+            ..self.split_bytes
+        }
+    }
+
     /// The MIR target this profile prices: its target's cost model on its CPU.
     pub fn target(&self) -> std::rc::Rc<dyn llrm_mir::target::Machine> {
         llrm_mir::counts::bump(llrm_mir::counts::Event::MachineModels);
@@ -423,6 +434,7 @@ impl Profile {
             ports: arch.flat_ports(),
             operand_bytes: arch.operand_bytes(),
             move_bytes: arch.move_bytes(),
+            split_bytes: crate::backend::edges::SplitBytes::of(arch, arch.operand_bytes()),
             bsf_rep_prefix: arch.bsf_rep_prefix(),
             loop_alignment: arch.pref_loop_alignment(),
             loop_max_skip: arch.loop_alignment_max_skip(),
@@ -528,6 +540,25 @@ impl Profile {
     /// combine, so nothing there trades bytes for clocks) and not for size.
     pub fn has_speed_goal(&self) -> bool {
         self.optimized && !(self.size || self.min_size)
+    }
+
+    /// The profile one function is selected under: the pin's
+    /// `shouldOptForSize(MF)` and `hasMinSize()` read the function's own
+    /// `optsize` and `minsize` (clang sets them on a `cold` function), not the
+    /// build's level. With no profile there is no PSI term.
+    pub fn for_function(
+        &self,
+        function: &llrm_mir::module::Function,
+    ) -> std::borrow::Cow<'_, Profile> {
+        let size = !self.size && llrm_mir::memory::has(&function.attrs, "optsize");
+        let min_size = !self.min_size && llrm_mir::memory::has(&function.attrs, "minsize");
+        if !(size || min_size) {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let mut own = self.clone();
+        own.size |= size || min_size;
+        own.min_size |= min_size;
+        std::borrow::Cow::Owned(own)
     }
 
     /// Optimized code whose bytes are not traded for clocks: -O1 and size (no

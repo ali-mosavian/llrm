@@ -865,9 +865,48 @@ pub struct Commuter<'a> {
     /// registers of a form (`mul`'s AX and DX) are in the function when the
     /// pass runs; here they are made later, so the pins stand for them.
     classes: Option<&'a crate::backend::classes::RegisterClasses>,
+    /// The values pinned to a register before this pass (`FixedCopies`): the
+    /// pin's physical-register operands, which `rescheduleMIBelowKill` and
+    /// `rescheduleKillAboveMI` do not move an instruction across.
+    pins: Option<&'a crate::support::hash::IndexMap<u32, llrm_lir::registers::RegId>>,
 }
 
 impl<'a> Commuter<'a> {
+    /// The walk that treats the values `pins` names as the registers they are
+    /// in.
+    pub fn with_pins(
+        mut self,
+        pins: &'a crate::support::hash::IndexMap<u32, llrm_lir::registers::RegId>,
+    ) -> Self {
+        self.pins = Some(pins);
+        self
+    }
+
+    /// Whether `other` defines a register the moving instruction reads
+    /// (`held`) or writes (`written`), or reads one it writes.
+    fn crosses_pinned(
+        &self,
+        regs: llrm_lir::registers::Regs,
+        held: &[llrm_lir::registers::RegId],
+        written: &[llrm_lir::registers::RegId],
+        other: &Insn,
+    ) -> bool {
+        let overlaps = |ours: &[llrm_lir::registers::RegId], theirs: &[llrm_lir::registers::RegId]| {
+            ours.iter().any(|one| theirs.iter().any(|two| regs.overlaps(*one, *two)))
+        };
+        let defined = self.pinned_registers(&other.defines);
+        let read = self.pinned_registers(&other.uses);
+        overlaps(&defined, held) || overlaps(&defined, written) || overlaps(&read, written)
+    }
+
+    /// The registers `values` are pinned to.
+    fn pinned_registers(
+        &self,
+        values: &[u32],
+    ) -> Vec<llrm_lir::registers::RegId> {
+        self.pins.map(|pins| values.iter().filter_map(|value| pins.get(value).copied()).collect()).unwrap_or_default()
+    }
+
     /// The walk that reads the copies the register file's pins stand for.
     pub fn with_classes(
         mut self,
@@ -939,6 +978,7 @@ impl<'a> Commuter<'a> {
             loop_carried_flow: false,
             to_known_register: false,
             classes: None,
+            pins: None,
         }
     }
 
@@ -1454,11 +1494,15 @@ impl<'a> Commuter<'a> {
                 return false;
             }
         }
-        // DEVIATE TA-LC (owner anyisa, exit 2026-11-27): the pin's bail below
+        // DEVIATE TA-LC (owner wasm, exit 2026-12-31): the pin's bail below
         // is a profitability heuristic, not a correctness rule. Where the
         // result is copied back into C (the loop's back-edge copy), tying C
         // costs no copy, whatever read C had in between (`x &= x - 1`: the pin
-        // keeps `mov tmp, x` every iteration).
+        // keeps `mov tmp, x` every iteration). Measured 2026-12-01 (e61f10c315,
+        // off vs on, vsgcc kernels): `x_popcount` +16 B m32 and +19 B
+        // m64 at -O1 to -O3, `x_adler` +2 B m32; tests/run/c +6 B m32
+        // -O2, QB 0 B. Exit: re-measure at every pin move; off when the
+        // pin's order is not worse.
         if self.loop_carried
             && self.is_rev_copy_chain(c, a, MAX_DATA_FLOW_EDGE)
             && !self.is_rev_copy_chain(b, a, MAX_DATA_FLOW_EDGE)
@@ -1594,6 +1638,12 @@ impl<'a> Commuter<'a> {
         let mut defs: Vec<u32> = mi.defines.clone();
         let kills: Vec<u32> =
             mi.uses.iter().copied().filter(|&value| value != reg && self.killed_at(&mi, value)).collect();
+        // The registers it reads and writes as pinned values: the pin's
+        // `Uses` and `Defs` hold the physical registers too, and a def of one
+        // it reads, or a read or def of one it writes, is not crossed
+        // (rescheduleMIBelowKill, TwoAddressInstructionPass.cpp#L1066).
+        let held = self.pinned_registers(&uses);
+        let written = self.pinned_registers(&defs);
         // The copies connected to it move down as well.
         let mut end = at + 1;
         while end < work.len()
@@ -1638,6 +1688,9 @@ impl<'a> Commuter<'a> {
                 }
             }
             if other.defines.iter().any(|value| uses.contains(value) || defs.contains(value)) {
+                return false;
+            }
+            if self.crosses_pinned(regs, &held, &written, other) {
                 return false;
             }
             for &value in &other.uses {
@@ -1762,6 +1815,10 @@ impl<'a> Commuter<'a> {
                 kills.push(value);
             }
         }
+        // The kill moves above `at..last`: past a def of a register it reads
+        // or a read or def of one it writes (the pin's physical `Uses`/`Defs`).
+        let held = self.pinned_registers(&kill.uses);
+        let written = self.pinned_registers(&kill.defines);
         // An x87 load reads no integer flags, whatever the decoder knows of it.
         let touches_flags = !x87_load && flags_touched(&kill, regs, bits);
         // The kill is within the eleven instructions the walk below allows.
@@ -1799,6 +1856,9 @@ impl<'a> Commuter<'a> {
                 }
             }
             if other.defines.iter().any(|value| uses.contains(value)) {
+                return false;
+            }
+            if self.crosses_pinned(regs, &held, &written, other) {
                 return false;
             }
         }

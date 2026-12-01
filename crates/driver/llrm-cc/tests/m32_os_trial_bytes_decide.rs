@@ -3,17 +3,18 @@
 //! At -Os bytes decide and clocks only break a tie (ruling of 2026-11-28).
 //! Needs `LLRM_LLC`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
-use std::process::Command;
 
 fn asm_at_os(source: &str) -> String {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("os-clock-cap-{}-{source}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let llc = tools::llc();
+    let dir = scratch::dir(&format!("os-clock-cap-{source}"));
     let asm = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_32-linux")
+    let run = tools::cc("x86_32-linux")
         .env("LLRM_LLC", llc)
         .args(["-Os", "-w", "-S", "-o"])
         .arg(&asm)
@@ -28,4 +29,19 @@ fn asm_at_os(source: &str) -> String {
 fn a_switch_whose_compares_are_smaller_loses_its_lookup_table_whatever_the_clocks() {
     let text = asm_at_os("os_switch_ranges.c");
     assert!(!text.contains("switch$table"), "the switch kept its larger lookup table:\n{text}");
+}
+
+/// x86-32 -Os: a jump table is built only where its slots and dispatch cost no
+/// more bytes than the compares it replaces. The pin's 40% density built one
+/// for four dense cases (33 B against 28 B of compares).
+#[test]
+fn a_jump_table_is_built_only_where_it_is_smaller_than_its_compares() {
+    let text = asm_at_os("m32_os_jump_table_bytes.c");
+    let in_function = |name: &str| {
+        let start = text.find(&format!("{name} proc near")).unwrap_or_else(|| panic!("no {name}:\n{text}"));
+        let rest = &text[start..];
+        rest[..rest.find("endp").unwrap_or(rest.len())].to_string()
+    };
+    assert!(!in_function("four").contains("jmp dword ptr $J"), "four dense cases kept a table:\n{text}");
+    assert!(in_function("twenty").contains("jmp dword ptr $J"), "twenty dense cases lost their table:\n{text}");
 }

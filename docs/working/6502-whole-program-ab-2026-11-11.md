@@ -1,5 +1,6 @@
 # 6502 -fwhole-program A/B, 2026-11-11
 
+> BSS link: `ours_cr.py` linked the runtime scratch cells (`__sa`, `__st`, `__sr`) in BSS until 2026-11-30; the product has them in zero page (row 6502-SCRATCH-ZP). Relative A/B, not re-run; absolute clocks and bytes here are not the product's.
 Same llrm-cc (tip 8ce215fe37 + this PR), 6502-sim65, `tools/6502/ours_cr.py`, one layout (pad 0), 81 programs PASS per run, output checked.
 Only the sweep differs (`OURS_WHOLE_PROGRAM=0` vs default). Bytes = program object + linked runtime members; clocks = sim65 executed, single layout (differences of a few clocks are layout drift, not the pass).
 Worse cells: none at O2, none at Os. Cells not listed are identical.

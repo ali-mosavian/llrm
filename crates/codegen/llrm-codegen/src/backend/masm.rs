@@ -180,6 +180,12 @@ pub struct Callee {
     /// Inline assembly laid down in place of a call, possibly no bytes (an
     /// asm block that only places its operands); none for a call.
     pub code: Option<Vec<InlinePart>>,
+    /// The inline code names no frame cell and no frame register (an asm
+    /// block of 32- or 64-bit C, its operands in registers): the pin keeps no
+    /// frame for it unless it clobbers the stack pointer, which `moves_stack`
+    /// reads from the block's clobbers. Not so for code with frame places
+    /// patched in or for 16-bit code, whose bytes this printer cannot read.
+    pub frame_free: bool,
     /// A sibling call: a `jmp` after the epilogue, not a `call`.
     pub tail: bool,
 }
@@ -190,7 +196,7 @@ impl Callee {
         name: impl Into<String>,
         far: bool,
     ) -> Self {
-        Self { name: name.into(), far, pops: 0, code: None, tail: false }
+        Self { name: name.into(), far, pops: 0, code: None, frame_free: false, tail: false }
     }
 }
 
@@ -268,7 +274,7 @@ pub fn routine_of_parts(
         reserve: 0,
         callees: IndexMap::from_iter([(
             1,
-            Callee { name: name.into(), far: false, pops: 0, code: Some(code), tail: false },
+            Callee { name: name.into(), far: false, pops: 0, code: Some(code), frame_free: false, tail: false },
         )]),
         interrupt: None,
         size: false,
@@ -1198,7 +1204,7 @@ pub(crate) fn wrap_of(
     let movable = procedure.entry == 0
         && procedure.interrupt.is_none()
         && procedure.stack_check.is_none()
-        && procedure.callees.values().all(|one| !may_address_frame(one.code.as_deref().unwrap_or_default()));
+        && procedure.callees.values().all(|one| !callee_may_address_frame(one));
     let registers = &procedure.registers;
     crate::backend::shrinkwrap::wrapped(
         body,
@@ -1263,6 +1269,16 @@ pub fn realign_refusal(procedure: &Procedure) -> Option<String> {
     Some(format!("{}: an over-aligned local {why} is not realigned", procedure.name))
 }
 
+/// Whether `one` calls a routine: a `call` that is not inline code laid down in
+/// place (an asm block, `adjustsStack` false in the pin).
+fn makes_a_call(
+    procedure: &Procedure,
+    one: &lir::Insn,
+) -> bool {
+    one.what.as_ref().is_some_and(|what| what.op == Operation::Call)
+        && !procedure.callees.get(&one.at).is_some_and(|callee| callee.code.is_some())
+}
+
 /// `procedure` set up as a realigned frame where it has over-aligned locals,
 /// and as it is otherwise (unoptimized code keeps its registers after the
 /// locals' space), except where it calls: its outgoing arguments are stored at
@@ -1277,7 +1293,7 @@ pub fn realigned(procedure: Procedure) -> Procedure {
                 .blocks
                 .iter()
                 .flat_map(|block| block.insns.iter())
-                .any(|one| one.what.as_ref().is_some_and(|what| what.op == Operation::Call)));
+                .any(|one| makes_a_call(&procedure, one)));
     let leaf_cell = procedure.body.bits == 32 && procedure.registers.free && procedure.reserve != 0;
     if realign_of(&procedure.body) == 0 && !calls && !leaf_cell { procedure } else { saved_first(procedure) }
 }
@@ -1298,7 +1314,7 @@ pub fn saved_first(procedure: Procedure) -> Procedure {
             || !procedure.body.vector_saves.is_empty())
         // Inline code that cannot address the frame (a wide divide's register
         // bytes) moves nothing with it.
-        && procedure.callees.values().all(|one| !may_address_frame(one.code.as_deref().unwrap_or_default()))
+        && procedure.callees.values().all(|one| !callee_may_address_frame(one))
         && [false, true].iter().all(|omit| {
             // Nothing wrapped, or the frame and every register at the one Save
             // (the pin saves them together); a register saved later than the
@@ -1380,17 +1396,23 @@ pub fn saved_first(procedure: Procedure) -> Procedure {
     // registers had a `push rax` slot, and a caller with one had `sub rsp, 16`
     // (the call alignment is `frame`'s, below), where the pin has neither.
     let gap = if procedure.reserve == 0 { 0 } else { (align - (above + pushed) % align) % align };
-    // DEVIATE FR1 (owner m64, exit 2026-11-14): the pin pads the total to the
+    // DEVIATE FR1 (owner x86-m64, exit 2026-12-31 or when the pin's is no
+    // larger on QB m64 Os whole bytes; measured 2026-12-01 at 8839355d1e, the
+    // pin's minus ours: QB m64 Os whole +319 B): the pin pads the total to the
     // stack alignment below the locals (`calculateFrameObjectOffsets`, the
     // final `alignTo(Offset, StackAlign)`), so its lowest local sits at
     // `[rsp+pad]`, a disp8 more than ours. Where the frame register is
     // omitted the pad goes above the locals instead, as the base layout had it,
     // unless that moves them off the widest object's alignment (below).
-    let pad = if procedure.registers.object_aligned && dropped && procedure.reserve != 0 && aligns_for_calls(&procedure)
-    {
+    // DEVIATE M32-PAD-ABOVE (owner x86-m32, exit 2026-12-21): the same pad
+    // above the locals on m32 at -Os, where a byte is what counts and `[esp]`
+    // is one shorter than `[esp+4]`. The pin pads below. QuickrBasic m32 Os,
+    // whole bytes, 126 modules: -512 B, none larger (measured 2026-12-01).
+    let pad_above = procedure.registers.object_aligned || (procedure.registers.pad_above && procedure.size);
+    let pad = if pad_above && dropped && procedure.reserve != 0 && aligns_for_calls(&procedure) {
         let call = procedure.registers.align;
         let rounded = (procedure.reserve + slot - 1) / slot * slot;
-        (call - (slot + pushed + gap + rounded) % call) % call
+        (procedure.body.call_phase - (slot + pushed + gap + rounded)).rem_euclid(call)
     } else {
         0
     };
@@ -1630,6 +1652,12 @@ fn lowered(
     (enter, leave)
 }
 
+/// Whether `callee`'s inline code may address the frame (see
+/// `Callee::frame_free`).
+fn callee_may_address_frame(callee: &Callee) -> bool {
+    !callee.frame_free && may_address_frame(callee.code.as_deref().unwrap_or_default())
+}
+
 /// Whether inline code, bytes this printer cannot read, may address the frame.
 /// Not the string moves the selector writes itself (`push ds; pop es; std; rep
 /// movsd; cld`, `add si, 3; add di, 3; mov cx, dx; rep movsb`): of the few
@@ -1687,12 +1715,7 @@ fn aligns_for_calls(procedure: &Procedure) -> bool {
         && !procedure.far
         && procedure.interrupt.is_none()
         && procedure.entry == 0
-        && procedure
-            .body
-            .blocks
-            .iter()
-            .flat_map(|block| block.insns.iter())
-            .any(|one| one.what.as_ref().is_some_and(|what| what.op == Operation::Call));
+        && procedure.body.blocks.iter().flat_map(|block| block.insns.iter()).any(|one| makes_a_call(procedure, one));
     calls || (align > slot && !procedure.body.vector_saves.is_empty())
 }
 
@@ -1772,7 +1795,7 @@ fn split_parts(
                 || moves_stack(&procedure.body)
                 || procedure.registers.kept
                 || roots.contains(&procedure.body.regs().root(procedure.registers.pointer))
-                || procedure.callees.values().any(|one| may_address_frame(one.code.as_deref().unwrap_or_default())))
+                || procedure.callees.values().any(callee_may_address_frame))
     };
     let locals = reserve != 0;
     let held = |reserve: i64| if omit && locals && !procedure.body.slot_dropped { reserve + slot } else { reserve };
@@ -1923,8 +1946,12 @@ fn red_zone(
     {
         return 0;
     }
-    let in_zone = |what: &Semantics| matches!(what.op, Operation::Call | Operation::Push);
-    if procedure.body.insns().iter().any(|one| one.what.as_ref().is_some_and(in_zone)) {
+    // An asm block is no call (`adjustsStack` is false); one that moves the
+    // stack pointer was refused above (`moves_stack`).
+    let in_zone = |one: &lir::Insn| {
+        makes_a_call(procedure, one) || one.what.as_ref().is_some_and(|what| matches!(what.op, Operation::Push))
+    };
+    if procedure.body.insns().iter().any(|one| in_zone(one)) {
         return 0;
     }
     let total = if procedure.body.slot_dropped || !omit { rounded } else { rounded + slot };
@@ -3266,16 +3293,13 @@ fn moved_return(
 /// Whether a callee's inline code leaves the stack and the frame alone: none,
 /// or bytes that are only x87 register operations (`fsin`).
 fn inert(callee: &Callee) -> bool {
-    callee
-        .code
-        .iter()
-        .flatten()
-        .all(
-            |part| matches!(
+    callee.frame_free
+        || callee.code.iter().flatten().all(|part| {
+            matches!(
                 part,
                 InlinePart::Bytes(bytes) if crate::backend::framefree::register_operations_only(bytes)
-            ),
-        )
+            )
+        })
 }
 
 #[cfg(test)]
@@ -5351,6 +5375,7 @@ mod tests {
             enter: false,
             wrap_split_size: false,
             object_aligned: false,
+            pad_above: false,
             red_zone: 0,
             slot_scratch: Some((RegId::EAX, RegId::ECX)),
             slot_dead_checked: false,
@@ -5408,6 +5433,7 @@ mod tests {
             enter: false,
             wrap_split_size: false,
             object_aligned: false,
+            pad_above: false,
             red_zone: 0,
             slot_scratch: None,
             slot_dead_checked: false,
@@ -5469,6 +5495,7 @@ mod tests {
                 enter,
                 wrap_split_size: false,
                 object_aligned: false,
+                pad_above: false,
                 red_zone: 0,
                 slot_scratch: None,
                 slot_dead_checked: false,
@@ -5549,6 +5576,7 @@ mod tests {
             enter: false,
             wrap_split_size: false,
             object_aligned: false,
+            pad_above: false,
             red_zone: 0,
             slot_scratch: None,
             slot_dead_checked: false,
@@ -5731,6 +5759,7 @@ mod tests {
             enter: false,
             wrap_split_size: false,
             object_aligned: false,
+            pad_above: false,
             red_zone: 0,
             slot_scratch: None,
             slot_dead_checked: false,
@@ -5927,6 +5956,7 @@ mod tests {
                 enter: false,
                 wrap_split_size: false,
                 object_aligned: false,
+                pad_above: false,
                 slot_scratch: None,
                 slot_dead_checked: false,
                 slot_add_with_saved: false,

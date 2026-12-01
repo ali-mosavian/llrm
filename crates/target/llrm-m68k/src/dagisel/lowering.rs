@@ -21,6 +21,7 @@
 //! (L2103), `LowerSETCC` (L2126), `LowerSELECT` (L2244), `LowerBRCOND` (L2433).
 
 use llrm_codegen::backend::selectiondag::actions::SymbolOrigin;
+use llrm_codegen::backend::selectiondag::f80;
 use llrm_codegen::backend::selectiondag::isd::{CondCode, ISD};
 use llrm_codegen::backend::selectiondag::legalize_dag::Hooks;
 use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
@@ -96,11 +97,16 @@ pub fn target_lowering_with(
     let int = [MVT::I8, MVT::I16, MVT::I32];
     let m68020 = cpu.at_least(Cpu::M68020);
     let mut tl = TargetLowering::empty(
-        TargetLoweringInfo::new(&int, false).with_shift_by_value_type().with_soft_float().with_soft_compare_classes(),
+        TargetLoweringInfo::new(&int, false)
+            .with_shift_by_value_type()
+            .with_soft_float()
+            .with_soft_f80()
+            .with_soft_compare_classes(),
     );
     tl.init_actions();
     // no FPU at any CPU: every float operation is a compiler-rt call
     tl.set_soft_float_libcall_names();
+    tl.set_soft_f80_libcall_names();
     // RuntimeLibcalls.def: the C library's `rint`, `sqrt`, ... for every target
     tl.set_libm_libcall_names();
     tl.set_signed_conversion_of_nonneg();
@@ -130,11 +136,13 @@ pub fn target_lowering_with(
     set(&[Mul, SDiv, UDiv], &[MVT::I32], wide);
     set(&[Mul], &[MVT::I64], Action::LibCall);
     set(&[SRem, URem], &[MVT::I8, MVT::I16], Action::Legal);
-    // DEVIATE M68K-REM32 (owner m68k, exit 2026-11-27): from the 68020 there
+    // DEVIATE M68K-REM32 (owner m68k, exit 2027-01-31, measured 2026-12-01 by
+    // ablation, QB qb-canonical 126 modules, llc c3f83d32e0): QB 68020 off is
+    // +18 to +204 B a level, clocks 68020 -O2 +0.14%. From the 68020 there
     // is a 32-bit divide, so `x % y` is `x - (x / y) * y` (the legalizer's own
     // `ExpandNode` for SREM/UREM) and links no `__modsi3`; gcc divides
     // inline. The pin keeps `LibCall` on every CPU (M68kISelLowering.cpp
-    // L100).
+    // L100). Exit: the pin's is no worse on QB m68k.
     set(&[SRem, URem], &[MVT::I32], if m68020 { Action::Expand } else { Action::LibCall });
     for op in [UDivRem, SDivRem, MulHS, MulHU, UMulLoHi, SMulLoHi] {
         set(&[op], &[MVT::I8], Action::Promote);
@@ -168,11 +176,14 @@ pub fn target_lowering_with(
     // table entry, then an indirect jump
     set(&[BrJT], &[MVT::Other], Action::Expand);
     set(&[Select, SetCC, SetCCCarry], &int, Action::Custom);
-    // DEVIATE M68K-ABS-SELECT (owner m68k, exit 2026-11-24): `abs` is a
+    // DEVIATE M68K-ABS-SELECT (owner m68k, exit 2027-01-31, measured 2026-12-01
+    // by ablation, QB qb-canonical 126 modules, llc c3f83d32e0): QB off is
+    // +32 to +118 B every cell, clocks 68020 -O2 equal (0.9997). `abs` is a
     // compare and a conditional negate (`tst`, `bpl`, `neg`), as gcc emits it.
     // The pin keeps `expandABS`, `(x ^ s) - s` for `s = x >>s 31`: a shift by
     // 31 is a register count on the 68000 (`asr.l` takes 1..8 as an
-    // immediate, 6 + 2n clocks) and ties up a second register.
+    // immediate, 6 + 2n clocks) and ties up a second register. Exit: the
+    // pin's is no larger on QB m68k.
     set(&[Abs], &int, Action::Custom);
     set(&[BSwap], &[MVT::I8, MVT::I16], Action::Expand);
     set(&[BSwap], &[MVT::I32], Action::Legal);
@@ -186,7 +197,7 @@ pub fn target_lowering_with(
     // count called against inline: u64 O2 -12 B and +1000 clk (+3% to +18% in
     // all six cells), u32 +24 B, so the 68020 and later stay inline at speed
     // levels; size-built functions choose per module (M68K-SIZE-LIBCALL, see
-    // `libcalls`). Owner m68k. Exit: 2026-11-30.
+    // `libcalls`). Owner m68k; see the marker in `legalize_types`.
     if !m68020 {
         set(&[CtLzZeroPoison, CtTzZeroPoison, CtPop], &[MVT::I32, MVT::I64], Action::LibCall);
     }
@@ -379,12 +390,14 @@ impl llrm_codegen::backend::selectiondag::dag_combiner::CombineHooks for M68kLow
         })
     }
 
-    /// DEVIATE M68K-HALF-MUL-CONST (owner m68k, exit 2026-11-24):
-    /// the pin has no half multiply, so `(short n) * 1000` is `ext.l` and
-    /// `muls.l` or `__mulsi3`; gcc has `muls.w #1000,%d1` (4 B). A multiply by
-    /// a constant that fits the half is `muls.w` / `mulu.w` with the
-    /// constant as the immediate unless the level's price takes a chain
-    /// under it.
+    /// DEVIATE M68K-HALF-MUL-CONST (owner m68k, exit 2027-01-31, measured
+    /// 2026-12-01 by ablation, llc c3f83d32e0): QB off is +22 to +884 B
+    /// every cell, clocks 68020 -O2 equal (0.9998). Exit: the pin's is no
+    /// larger on QB m68k. The pin has no half multiply, so `(short n) * 1000`
+    /// is `ext.l` and `muls.l` or `__mulsi3`; gcc has `muls.w #1000,%d1` (4
+    /// B). A multiply by a constant that fits the half is `muls.w` /
+    /// `mulu.w` with the constant as the immediate unless the level's price
+    /// takes a chain under it.
     fn half_multiply_by_constant(
         &self,
         vt: EVT,
@@ -580,11 +593,25 @@ fn lib_call(
         // `getCopyToParts`: a 64-bit argument is two words, the high one first
         // on a big-endian target.
         let mut outs: Vec<Out> = Vec::new();
+        // an `f80` result comes back through a buffer whose address is in `%a1`
+        // (gcc's soft-float `long double`); an `f80` argument is the three
+        // words of its 12-byte image, the first at the lowest address
+        let wide = rets.contains(&f80::bits_type());
+        // a C library's `long double` result is in `%fp0`, as the 68881 returns
+        // it: three words, moved there by `fpret`'s pseudo (`call.rs`)
+        let in_fp0 = wide && libm;
+        let buffer = (wide && !in_fp0).then(|| dag.create_stack_temporary(12, 2));
+        if let Some(cell) = buffer {
+            let address = dag.get_frame_index(EVT::I32, cell);
+            outs.push(Out { pointer: true, sret: true, ..out(address, dag) });
+        }
         for &value in args {
             if dag.value_type(value) == EVT::I64 {
                 let [low, high] = split_words(dag, value);
                 outs.push(out(high, dag));
                 outs.push(out(low, dag));
+            } else if dag.value_type(value) == f80::bits_type() {
+                outs.extend(f80::image_words(dag, value).map(|word| out(word, dag)));
             } else {
                 outs.push(out(value, dag));
             }
@@ -600,6 +627,12 @@ fn lib_call(
         };
         let mut ins: Vec<In> = Vec::new();
         for &ret in rets {
+            if ret == f80::bits_type() {
+                if in_fp0 {
+                    ins.extend([In { arg_vt: EVT::Simple(MVT::F80), ..word }; 3]);
+                }
+                continue;
+            }
             if ret == EVT::I64 {
                 let arg_vt = if libm { EVT::Simple(MVT::F64) } else { EVT::I32 };
                 ins.extend([In { arg_vt, ..word }, In { arg_vt, ..word }]);
@@ -621,7 +654,7 @@ fn lib_call(
         let calling = super::call::M68kCalling::with_fp_results(fp_results.is_some());
         // an `f80` routine result has no register: the pin rejects it too ("do
         // not know how to soften")
-        if !calling.returns_in_registers(dag, &ins) {
+        if !calling.returns_in_registers(&ins) {
             return None;
         }
         let (chain, values) = calling.lower_call(dag, root, callee, &outs, &ins);
@@ -631,7 +664,31 @@ fn lib_call(
         // a 64-bit result: the high word in `d0`, the low in `d1`
         let mut joined = Vec::new();
         let mut next = values.into_iter();
+        let mut chain = chain;
         for &ret in rets {
+            if let (true, Some(cell)) = (ret == f80::bits_type(), buffer) {
+                // the buffer, read back after the call
+                let address = dag.get_frame_index(EVT::I32, cell);
+                let at = [address, dag.get_object_ptr_offset(address, 4), dag.get_object_ptr_offset(address, 8)];
+                let info = MemInfo {
+                    mem_vt: EVT::I32,
+                    align: 2,
+                    volatile: false,
+                    base: MemBase::Stack(cell),
+                    ext: None,
+                    space: 0,
+                    ordering: None,
+                };
+                let words = at.map(|place| dag.get_load(EVT::I32, chain, place, info));
+                chain = dag.get_token_factor(&words.map(|word| SDValue { node: word.node, res: 1 }));
+                joined.push(f80::from_image_words(dag, words));
+                continue;
+            }
+            if in_fp0 && ret == f80::bits_type() {
+                let words = [next.next()?, next.next()?, next.next()?];
+                joined.push(f80::from_image_words(dag, words));
+                continue;
+            }
             if ret == EVT::I64 {
                 let (high, low) = (next.next()?, next.next()?);
                 joined.push(dag.get_node(ISD::BuildPair, EVT::I64, &[low, high]));

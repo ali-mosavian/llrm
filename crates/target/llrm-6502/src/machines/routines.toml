@@ -19,6 +19,11 @@ __divhi3 = "__divhi3c"
 __modhi3 = "__modhi3c"
 __divmodhi4 = "__divmodhi4c"
 
+[judge]
+# What a byte of code is worth in clocks at -O2 and -O3: the judge of those levels is clocks + 3 * bytes (user
+# ruling 2026-11-25). The unroll and inline trials and the outliner's in-loop places price a byte at it.
+clocks_per_byte = 3
+
 [share]
 # Policy, for a speed routine linked at size (the speed multiply): the share of its estimated clocks a
 # module must save for each percent of its bytes the routine adds.
@@ -57,6 +62,19 @@ calls = [
   "__divmodsi4_fast_small", "__udivmodsi4_fast_small",
 ]
 set = ["wide_division"]
+
+[[size_variant]]
+# The speed long divisions that copy their operands to the cells the entries share (`_g`): 9 bytes an entry in place of
+# 16, the glue linked once, the clocks of two calls more. -O1 is judged on bytes counted, so it chooses them too
+# (`at_o1`), where the in-place entries grow a module that links several.
+name = "division32_glue"
+calls = [
+  "__udivsi3_fast", "__divsi3_fast", "__umodsi3_fast", "__modsi3_fast", "__divmodsi4_fast", "__udivmodsi4_fast",
+  "__udivsi3_fast_byte", "__divsi3_fast_byte", "__umodsi3_fast_byte", "__modsi3_fast_byte", "__divmodsi4_fast_byte",
+  "__udivmodsi4_fast_byte",
+]
+set = ["glued_division"]
+at_o1 = true
 
 [[size_variant]]
 # The 16-bit divisions: the compact bit loop, or the speed routine (a byte divisor takes a short path).

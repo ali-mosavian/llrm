@@ -53,8 +53,11 @@ fn functions() -> Vec<(String, MFunction)> {
     out
 }
 
-/// The body after each shared phase up to and including `last`, as
-/// `(phase name, body)`, starting from the converted SSA body.
+/// The body after each phase of m68k's `SHARED_PRELUDE` up to and including
+/// `last`, as `(phase name, body)`, after `("Converted", the SSA body)`.
+/// Only the phases m68k runs: with the full flow, the copies of the phases
+/// between (`FixedCopies`, #11058) counted as TwoAddress's (93 over the
+/// fixtures).
 fn through(
     function: &MFunction,
     last: &str,
@@ -82,8 +85,8 @@ fn through(
         llrm_spike_mf::tolir::to_ssa_lir::<M68kRegisters>(function, Regs(&llrm_m68k::REGISTER_INFO)).expect("converts");
     let _lanes = llrm_codegen::backend::lanes::enter(Regs(&llrm_m68k::REGISTER_INFO));
     let mut body = converted.body.clone();
-    let mut stages = Vec::new();
-    for phase in phases.iter_mut() {
+    let mut stages = vec![("Converted", body.clone())];
+    for phase in phases.iter_mut().filter(|phase| llrm_m68k::regalloc::SHARED_PRELUDE.contains(&phase.class_name())) {
         body = phase.transform(body).unwrap_or_else(|why| panic!("{} refuses: {why}", phase.class_name()));
         stages.push((phase.class_name(), body.clone()));
         if phase.class_name() == last {

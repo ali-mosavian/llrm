@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 import external_flags
+import tool_default
 
 TRIPLE = "aarch64-unknown-linux-gnu"
 RELOC = ("-fPIE",)  # what ours emits for arm64 Linux (GOT loads for extern data, like a distro PIE); asserted by the relocation probe below
@@ -22,7 +23,8 @@ DISTRO = ["-mbranch-protection=standard", "-fstack-protector-all"]
 
 def tool(name, env=None):
     path = (os.environ.get(env) if env else None) or shutil.which(name)
-    assert path, f"the arm64 probe needs {name}" + (f" (or ${env})" if env else "")
+    if not path:
+        raise SystemExit(f"{tool_default.FAULT} the arm64 probe needs {name}" + (f" (or ${env})" if env else ""))
     return path
 
 
@@ -31,7 +33,7 @@ def gcc():
 
 
 def pin():
-    return tool("clang", "LLRM_PIN_CLANG")
+    return tool_default.require("LLRM_ARM64_CLANG")
 
 
 def ours():
@@ -43,7 +45,7 @@ def compile_to(compiler, flags, tmp_path, name, kind):
     src.write_text(PROBE)
     out = tmp_path / f"{name}.{'s' if kind == '-S' else 'o'}"
     cmd = [compiler, *flags, "-Os", kind, "-o", str(out), str(src)]
-    done = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, "LLRM_ARM64_SYSROOT": "/usr/aarch64-linux-gnu"})
+    done = subprocess.run(cmd, capture_output=True, text=True, env={"LLRM_ARM64_SYSROOT": tool_default.require("LLRM_ARM64_SYSROOT"), **os.environ})
     assert done.returncode == 0, f"{cmd}\n{done.stderr}"
     return out
 
@@ -96,14 +98,15 @@ def test_ours_gcc_and_the_pin_have_the_same_relocation_kinds(tmp_path):
 
 
 def frame_record(asm):
-    """Whether the non-leaf probe function builds the x29/x30 frame record (stp x29, x30 / add x29, sp)."""
-    return bool(re.search(r"\bstp\s+x29,\s*x30\b", asm))
+    """Whether the non-leaf probe function sets up the x29 frame record (`mov x29, sp` / `add x29, sp, #n`). A bare `stp x29, x30` is no record: with the
+    frame pointer omitted the allocator saves x29 as any callee-saved register, beside x30."""
+    return bool(re.search(r"\b(mov|add)\s+x29,\s*sp\b", asm))
 
 
 def test_ours_and_the_bars_agree_on_the_frame_record(tmp_path):
-    """The shared list omits the frame pointer; gcc and the pin then build no x29 record in a non-leaf function. Ours keeps it (clang's AArch64 Linux
-    default, 'non-leaf'). A bar frameless against a framed candidate is a different machine contract: open decision, red until oversight rules."""
-    mine = frame_record(compile_to(ours(), ["-target", TRIPLE, "-ffreestanding"], tmp_path, "ours", "-S").read_text())
+    """Ours and the bars get the same shared flag list (`-fomit-frame-pointer` among them), and then build no x29 record in a non-leaf function. Ours
+    compiled without the list keeps it, as clang's AArch64 Linux default ('non-leaf') and gcc's default do: that is a different input, not a different machine."""
+    mine = frame_record(compile_to(ours(), ["-target", TRIPLE, "-ffreestanding", *shared("ours")], tmp_path, "ours", "-S").read_text())
     gcc_asm = compile_to(gcc(), shared("gcc"), tmp_path, "gcc", "-S").read_text()
     pin_asm = compile_to(pin(), ["-target", TRIPLE, *shared("pin")], tmp_path, "pin", "-S").read_text()
     assert (frame_record(gcc_asm), frame_record(pin_asm)) == (mine, mine), f"ours {mine}, gcc {frame_record(gcc_asm)}, pin {frame_record(pin_asm)}"

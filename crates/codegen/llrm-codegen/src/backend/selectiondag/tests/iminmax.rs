@@ -36,6 +36,7 @@ fn combined(build: impl FnOnce(&mut SelectionDAG, SDValue) -> SDValue) -> (Selec
         multiply_early_out: None,
         locked_stack_op: Default::default(),
         imul_if_smaller: false,
+        for_size: false,
         hot_chains: false,
         share_products: false,
         cmov: true,

@@ -522,11 +522,8 @@ pub fn compiled_dumping(
             .ok()
             .map(|object| object.len() as i64)
     };
-    // A bytes-strict target's trials compare the code the instructions fill
-    // (`Tti::unroll_trial_bytes_strict`).
-    let flat = options.cpu().ok().and_then(|cpu| cpu.target().tti()).is_some_and(|tti| tti.unroll_trial_bytes_strict());
     let unpadded = |built: &masm::Module| {
-        objbuild::unpadded_split(built, name, layout_of(flags, format), format, objects, flat)
+        objbuild::unpadded_split(built, name, layout_of(flags, format), format, objects)
             .ok()
             .map(|(code, data)| llrm_codegen::driver::trial::Sizes { code, data })
     };
@@ -542,14 +539,9 @@ fn libm_calls(
     format: &str,
 ) -> Vec<(String, u32, String)> {
     let number = llrm_target::calling::Calling::number_of(default.cc.as_deref()).unwrap_or(0);
-    ["floor", "ceil", "trunc", "round", "roundeven", "nearbyint"]
-        .iter()
-        .flat_map(|op| ["", "f", "l"].map(|suffix| format!("{op}{suffix}")))
-        .map(|name| {
-            let symbol = default.decorated(format, &name).unwrap_or_else(|| name.clone());
-            (name, number, symbol)
-        })
-        .collect()
+    llrm_codegen::backend::libmcalls::routines(number, |name| {
+        default.decorated(format, name).unwrap_or_else(|| name.to_owned())
+    })
 }
 
 /// The soft-float routines, spelled as the C compiler spells a definition of
@@ -702,9 +694,9 @@ fn options_for(
             _ if format == "elf" => Some(llrm_mir::libfunc::HOSTED_COMPARE.to_vec()),
             _ => None,
         };
-        // DEVIATE DIV64-LIBCALL (owner x86-m32, exit 2026-11-20): a hosted
-        // 32-bit object calls libgcc's i64 divide routines, as the pin does;
-        // the inline routine stays where the runtime lists none (DOS).
+        // A hosted 32-bit object calls libgcc's i64 divide routines, as the
+        // pin does; the inline routine stays where the runtime lists none
+        // (DOS).
         if format == "elf" && bound.target.layout().mode == 32 {
             options
                 .libcalls

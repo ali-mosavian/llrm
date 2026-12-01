@@ -122,7 +122,6 @@ fn through(text: &str) -> Result<Vec<Vec<String>>, String> {
     let frame = Frame(cells.collect());
     let ctx = EmitContext {
         indirect: &HashMap::default(),
-        x87_prices: None,
         tables: &[],
         caller_saved: &Default::default(),
         conventions: &super::emit_api::NoConventions,
@@ -155,6 +154,7 @@ fn through(text: &str) -> Result<Vec<Vec<String>>, String> {
                 multiply_early_out: None,
                 locked_stack_op: Default::default(),
                 imul_if_smaller: false,
+                for_size: false,
                 hot_chains: false,
                 share_products: false,
                 cmov: false,
@@ -252,6 +252,7 @@ fn the_combiner_runs_between_the_legalizers() {
             multiply_early_out: None,
             locked_stack_op: Default::default(),
             imul_if_smaller: false,
+            for_size: false,
             hot_chains: false,
             share_products: false,
             cmov: false,
@@ -383,6 +384,7 @@ fn a_dag_target_is_preprocessed_once_before_it_selects() {
                 multiply_early_out: None,
                 locked_stack_op: Default::default(),
                 imul_if_smaller: false,
+                for_size: false,
                 hot_chains: false,
                 share_products: false,
                 cmov: false,

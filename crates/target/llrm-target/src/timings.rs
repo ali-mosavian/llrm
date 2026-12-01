@@ -54,7 +54,7 @@ pub struct CpuTable {
     pub loop_top_prices_jumps: bool,
     /// Two-address commuting ties the operand the result goes back into (a
     /// loop's back-edge copy) even where the operand was read earlier in the
-    /// block (DEVIATE TA-LC, owner anyisa, exit 2026-11-27): the pin's
+    /// block (DEVIATE TA-LC, owner wasm, exit 2026-12-31): the pin's
     /// `isProfitableToCommute` bails on that read before its
     /// reversed-copy-chain test, and keeps a copy per iteration. Off: the
     /// pin's order.
@@ -76,7 +76,7 @@ pub struct CpuTable {
     pub three_address_to_known_register: bool,
     /// PHIElimination lowers phis of different blocks through one register
     /// where they read the same value from every predecessor they share
-    /// (DEVIATE PHI-SHARE, owner x87, exit 2026-11-29): the pin shares only
+    /// (DEVIATE PHI-SHARE, owner x86-m32, exit 2026-12-22): the pin shares only
     /// identical phis, so a loop's header and its zero-trip exit join, whose
     /// phis differ in the preheader alone, are carried twice through the
     /// loop. Off: the pin's rule.
@@ -84,10 +84,13 @@ pub struct CpuTable {
     /// The branch of a select made into a diamond (`EmitLoweredSelect`) is
     /// stated the odds its flags carry: an x86 `jp` after a float compare is
     /// the unordered case, 1 in 2^20 as `BranchProbabilityInfo` has it for the
-    /// branch (DEVIATE UNORDERED-ODDS, owner x87, exit 2026-11-24; not at -Os).
-    /// The pin states none, so `MachineSink` reads 1 in 2 and keeps the NaN
-    /// constant in the hot predecessor (`SplitEdgeProbabilityThreshold`).
-    /// Off: the pin's rule.
+    /// branch (DEVIATE UNORDERED-ODDS, owner x86-m32, exit 2026-12-22, measured
+    /// 2026-12-01 by ablation (the pin's value for this id, stamp d41ccca1c3),
+    /// the pin's minus ours: sfm16_float_add m32 -O1 +8.7% clk (+1,190), 10 B
+    /// larger; goes when the pin's is no worse; not at -Os). The pin states
+    /// none, so `MachineSink` reads 1 in 2 and keeps the NaN constant in
+    /// the hot predecessor (`SplitEdgeProbabilityThreshold`). Off: the pin'
+    /// s rule.
     pub unordered_branch_odds: bool,
     /// The pin's stand-alone `TailDuplicator` runs after allocation, once this
     /// target's A/B has been made (`TailDuplicate` slot). DEVIATE TD-M64 (owner
@@ -108,7 +111,7 @@ pub struct CpuTable {
     /// lifted). Off: the guards stand.
     pub tail_merge_pin_faithful: bool,
     /// Runs of equal literal stores outside loops share a register where bytes
-    /// are strict (DEVIATE ISS1, owner x86-m32, exit 2026-11-30); -Os
+    /// are strict (DEVIATE ISS1, owner x86-m32, exit 2026-12-21); -Os
     /// always. Off: the pin's `MOV32mi`s.
     pub share_literal_stores: bool,
     /// The same at -O1 to -O3, where the bytes outweigh the clock of loading

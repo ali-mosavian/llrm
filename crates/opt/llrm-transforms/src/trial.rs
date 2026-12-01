@@ -176,10 +176,12 @@ pub fn take_hot_yields() -> Vec<String> {
 /// DEVIATE INLINEHINT-GROWTH-TRIAL (beyond the pin; gcc's `-Os` inliner takes
 /// a callee only while the unit does not grow, `ipa-inline.cc`
 /// `want_inline_small_function_p` over `estimate_edge_growth`; owner x86-m32,
-/// exit 2026-11-30): whether the trial compile that keeps the call of an
-/// `inlinehint` callee the size guard would refuse is running. The pin's hint
-/// threshold (325) lets the callee in whatever it costs in bytes; the units
-/// cannot say what the copies fold to, so the finished object decides.
+/// exit 2026-12-21, measured 2026-11-30 QB m32 -Os: both hint trials: ours is
+/// -1492 B vs the pin of it the loop one +212 B): whether the trial compile
+/// that keeps the call of an `inlinehint` callee the size guard would refuse is
+/// running. The pin's hint threshold (325) lets the callee in whatever it costs
+/// in bytes; the units cannot say what the copies fold to, so the finished
+/// object decides.
 pub fn keeping_hinted_calls() -> bool {
     HINTED_CALLS_KEPT.with(Cell::get)
 }
@@ -209,11 +211,11 @@ pub fn with_kept_negative_calls<T>(body: impl FnOnce() -> T) -> T {
 }
 
 /// DEVIATE INLINEHINT-LOOP-TRIAL (beyond the pin, which has no loop exemption
-/// without a profile; owner x86-m32, exit 2026-12-01): whether the trial
-/// compile that keeps the calls the size guard's yields let through at a site
-/// in a loop is running. A loop site is its own bundle, so a bundle the clock
-/// cap refuses cannot put back the cold sites' bytes (see
-/// [`keeping_hinted_calls`]).
+/// without a profile; owner x86-m32, exit 2026-12-21, measured 2026-11-30 QB
+/// m32 -Os: ours is -212 B vs the pin in 3 modules): whether the trial compile
+/// that keeps the calls the size guard's yields let through at a site in a loop
+/// is running. A loop site is its own bundle, so a bundle the clock cap refuses
+/// cannot put back the cold sites' bytes (see [`keeping_hinted_calls`]).
 pub fn keeping_loop_calls() -> bool {
     LOOP_CALLS_KEPT.with(Cell::get)
 }
@@ -275,7 +277,7 @@ pub fn take_hint_yields() -> Vec<String> {
 }
 
 /// DEVIATE SWITCH-LOOKUP-TRIAL (beyond the pin; gcc's `-Os` keeps the compares
-/// of a sparse switch; owner x86-m32, exit 2026-11-30): whether the trial
+/// of a sparse switch; owner x86-m32, exit 2026-12-21): whether the trial
 /// compile that builds no lookup table is running. The table is data bytes
 /// against the compares' code bytes, which only the object prices.
 pub fn refusing_lookup_tables() -> bool {
@@ -300,7 +302,7 @@ pub fn take_lookup_tables() -> usize {
     LOOKUPS_BUILT.with(|count| count.replace(0))
 }
 
-/// DEVIATE LIR-COPY-TRIAL (beyond the pin; owner x86-m32, exit 2026-11-30):
+/// DEVIATE LIR-COPY-TRIAL (beyond the pin; owner x86-m32, exit 2026-12-21):
 /// whether the trial compile that keeps copy loops of an unknown count is
 /// running. The pin calls `memcpy` for them; whether the call is fewer bytes
 /// than the loop depends on the sequence around it, so the object decides.
@@ -333,7 +335,7 @@ pub fn take_copy_calls() -> Vec<String> {
 }
 
 /// DEVIATE JT-LATCH-TRIAL (beyond the pin; gcc's `-Os` backward threader
-/// refuses a path through a loop latch; owner x86-m32, exit 2026-11-30):
+/// refuses a path through a loop latch; owner x86-m32, exit 2026-12-21):
 /// whether the trial compile that does not copy a loop latch is running.
 pub fn keeping_latches() -> bool {
     LATCH_KEPT.with(Cell::get)
@@ -537,7 +539,7 @@ pub fn take_rotated() -> Vec<String> {
     ROTATED.with(|list| std::mem::take(&mut *list.borrow_mut()))
 }
 
-/// DEVIATE ROTATION-HOT (beyond the pin; owner x86-m32, exit 2026-11-24):
+/// DEVIATE ROTATION-HOT (beyond the pin; owner x86-m32, exit 2026-12-21):
 /// whether the trial compile that also rotates the loops of an unfolded guard
 /// and uncounted trips is running. The pin rotates them at -Os; RS1 leaves
 /// them, and the finished code decides which pays (hot loops: fewer executed

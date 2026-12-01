@@ -70,8 +70,32 @@ impl KnownBits {
     }
 
     /// `KnownBits::getMaxValue`.
-    fn max_value(&self) -> u128 {
+    pub fn max_value(&self) -> u128 {
         !self.zero & mask(self.width)
+    }
+
+    /// `KnownBits::isNonZero`: a bit is known one.
+    pub fn is_non_zero(&self) -> bool {
+        self.one != 0
+    }
+
+    /// `KnownBits::isNegative`.
+    pub fn is_negative(&self) -> bool {
+        self.one >> (self.width - 1) & 1 != 0
+    }
+
+    /// `KnownBits::isStrictlyPositive`: the sign bit is zero and a bit is one.
+    pub fn is_strictly_positive(&self) -> bool {
+        self.zero >> (self.width - 1) & 1 != 0 && self.is_non_zero()
+    }
+
+    /// `KnownBits::ne` when it is known true: a bit one has and the other
+    /// lacks.
+    pub fn differs_from(
+        self,
+        other: KnownBits,
+    ) -> bool {
+        self.zero & other.one != 0 || self.one & other.zero != 0
     }
 
     /// `KnownBits::makeGE`: the bits `self` has when it is known to be at least
@@ -184,6 +208,24 @@ fn walk_vector(
         return KnownBits::unknown(width);
     }
     let lane = |at: usize| walk(dag, dag.operand(value, at), depth + 1);
+    // `X86TargetLowering::computeKnownBitsForTargetNode` of `VSHLI`, `VSRLI`
+    // and `VSRAI`: the operand's bits shifted; a logical shift out of the lane
+    // is zero, an arithmetic one shifts by the lane width less one.
+    if let Some([shl, srl, sra]) = dag.config().nodes.vector_shifts_by_immediate {
+        let op = dag.opcode(value);
+        let amount = [shl, srl, sra].contains(&op).then(|| dag.constant(dag.operand(value, 1))).flatten();
+        if let Some(amount) = amount {
+            if amount >= u128::from(width) && op != sra {
+                return KnownBits { zero: all, one: 0, width };
+            }
+            let amount = KnownBits::constant(amount.min(u128::from(width) - 1), width);
+            return match op {
+                o if o == shl => binary(lane(0), amount, |a, b| Bits::shl(a, b, false, false, b.is_non_zero())),
+                o if o == srl => binary(lane(0), amount, |a, b| Bits::lshr(a, b, false, false)),
+                _ => binary(lane(0), amount, |a, b| Bits::ashr(a, b, false, false)),
+            };
+        }
+    }
     match dag.opcode(value) {
         ISD::BuildVector => {
             let mut known = KnownBits { zero: all, one: all, width };
@@ -640,7 +682,7 @@ pub fn max_significant_bits(
 }
 
 /// `getScalarSizeInBits`.
-fn scalar_bits(vt: super::mvt::EVT) -> u32 {
+pub(super) fn scalar_bits(vt: super::mvt::EVT) -> u32 {
     if vt.is_vector() { vt.element().size_in_bits() } else { vt.size_in_bits() }
 }
 

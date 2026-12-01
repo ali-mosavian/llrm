@@ -3,19 +3,22 @@
 //! public name at the aliasee's offset: both names are in the OMF object at
 //! m16 (the compiler-rt compare routines alias their entry points).
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn a_c_alias_is_a_public_name_in_the_m16_object() {
+    if !tools::needs("x86_16-dos") {
+        return;
+    }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let object = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("alias-{}.o", std::process::id()));
-    let out = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_16-dos")
-        .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+    let object = scratch::dir("alias").join("out.o");
+    let out = tools::cc("x86_16-dos")
+        .env("LLRM_LLC", tools::llc())
         .args(["-O2", "-w", "-c", "-march=i386", "-o"])
         .arg(&object)
         .arg(root.join("tests/cc/alias/alias.c"))
@@ -32,11 +35,13 @@ fn a_c_alias_is_a_public_name_in_the_m16_object() {
 /// `__ltsf2` failed E2028.
 #[test]
 fn a_watcom_alias_has_no_regcall_prefix_in_the_m16_object() {
+    if !tools::needs("x86_16-wat") {
+        return;
+    }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let object = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("alias-wat-{}.o", std::process::id()));
-    let out = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_16-wat")
-        .env("LLRM_LLC", target_dir::of(&root).join("release/llrm-llc"))
+    let object = scratch::dir("alias-wat").join("out.o");
+    let out = tools::cc("x86_16-wat")
+        .env("LLRM_LLC", tools::llc())
         .args(["-O2", "-w", "-c", "-march=i386", "-o"])
         .arg(&object)
         .arg(root.join("tests/cc/alias/alias_wat.c"))

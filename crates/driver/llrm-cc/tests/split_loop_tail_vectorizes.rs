@@ -5,8 +5,10 @@
 //! where the same loop split by hand is vectorized. gcc's `pass_split_loop`
 //! returns `TODO_cleanup_cfg`.
 
-use std::path::Path;
-use std::process::Command;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 /// bench/sieve: the guard `i <= 31` splits the loop at 32; the second loop
 /// counts what the first sieved.
@@ -14,12 +16,9 @@ const SOURCE: &str = "unsigned long f(unsigned short limit)\n{\n    unsigned cha
 
 #[test]
 fn the_tail_loop_of_a_split_is_vectorized() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("splittail-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("splittail");
     std::fs::write(dir.join("d.c"), SOURCE).unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "arm64-linux")
+    let run = tools::cc("arm64-linux")
         .env("LLRM_DEBUG", "loop-vectorize")
         .args(["-O3", "-w", "-S", "-ffreestanding", "-o"])
         .arg(dir.join("d.s"))

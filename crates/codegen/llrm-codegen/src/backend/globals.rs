@@ -259,14 +259,14 @@ pub fn far_pointer(
 /// 16 (`DataLayout::getPreferredAlign`, DataLayout.cpp#L1175): the object's
 /// segment would become paragraph aligned, up to 15 dead bytes of the scarce
 /// DGROUP per object (QB runtime `input.c`: +32 B, `dgroup_nearly_full`).
-/// `free_padding`: the variable sits in a segment the image stores no bytes of.
+/// `place`: where its bytes lie (`DataLayout::free_padding`).
 pub fn alignment(
     module: &Module,
     layout: Option<&llrm_mir::datalayout::DataLayout>,
     variable: &llrm_mir::module::GlobalVariable,
     in_section: bool,
     segmented: bool,
-    free_padding: bool,
+    place: llrm_mir::datalayout::Placement,
 ) -> Option<i64> {
     // A module with no data layout states its own alignments only.
     let Some(layout) = layout else { return variable.align.map(|to| to as i64) };
@@ -277,7 +277,7 @@ pub fn alignment(
         in_section,
         variable.initializer.is_some(),
         !segmented,
-        free_padding,
+        place,
         variable.align_if_free,
     );
     (to > 1).then_some(to as i64)
@@ -398,10 +398,12 @@ impl Initializer<'_> {
             ConstantKind::Int(bits) => self.bytes(&bits.to_le_bytes()[..size]),
             ConstantKind::Float(bits) => match types.get(constant.ty) {
                 Type::Float(FloatKind::Float) => self.bytes(&(*bits as u32).to_le_bytes()),
-                Type::Float(FloatKind::X86Fp80) => self.bytes(&llrm_mir::types::x87_extended(*bits)),
+                Type::Float(FloatKind::X86Fp80) => {
+                    self.bytes(&self.layout.f80_bytes(llrm_mir::types::x87_bits_of_double(*bits)))
+                }
                 _ => self.bytes(&bits.to_le_bytes()[..size]),
             },
-            ConstantKind::Float80(bits) => self.bytes(&llrm_mir::types::x87_image(*bits)),
+            ConstantKind::Float80(bits) => self.bytes(&self.layout.f80_bytes(*bits)),
             ConstantKind::Float128(bits) => self.bytes(&bits.to_le_bytes()),
             // An undef initializer is any bytes: zero. A poison one is a hole
             // of a switch lookup table (the pin's holes are `poison` too),

@@ -9,8 +9,10 @@
 //! register of the pool at the site; the rest are refused by name (stage 2,
 //! `ISD::INLINEASM`, takes those); none is miscompiled.
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -21,16 +23,11 @@ fn compile(
     level: &str,
     target: &str,
 ) -> (Output, String) {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("flatasm-{tag}-{level}-{}", std::process::id()));
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = scratch::dir(&format!("flatasm-{tag}-{level}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let done = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", target)
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+    let done = tools::cc(target)
+        .env("LLRM_LLC", tools::llc())
         .args([level, "-w", "-S"])
         .args(if target == "x86_32-linux" { vec!["-march=i486", "-mabi=sysv"] } else { vec![] })
         .arg("-o")
@@ -80,8 +77,7 @@ fn test_an_x87_asm_block_takes_st0_and_gives_st0_and_st1() {
 
 #[test]
 fn test_a_constraint_that_has_no_register_alternative_is_refused_by_name() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m32asm-refused-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m32asm-refused");
     let source = dir.join("r.c");
     std::fs::write(&source, "int f(int x) { int y; __asm__(\"mov %1, %0\" : \"=a\"(y) : \"K\"(x)); return y; }\n")
         .unwrap();
@@ -156,23 +152,15 @@ fn test_x86_blocks_of_each_shape_run_at_every_level_on_both_targets() {
         return;
     }
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/x86_inline_asm_shapes.c");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("flatasm-shapes-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = scratch::dir("flatasm-shapes");
     for (target, flags, link) in [
         ("x86_64-linux", vec![], vec!["-static", "-no-pie"]),
         ("x86_32-linux", vec!["-march=i486", "-mabi=sysv"], vec!["-m32", "-static", "-no-pie"]),
     ] {
         for level in ["-O0", "-O1", "-O2", "-Os"] {
             let object = dir.join(format!("{target}{level}.o"));
-            let built = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-                .env("LLRM_CC_TARGET", target)
-                .env(
-                    "LLRM_LLC",
-                    std::env::var_os("LLRM_LLC")
-                        .unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-                )
+            let built = tools::cc(target)
+                .env("LLRM_LLC", tools::llc())
                 .args([level, "-w", "-c"])
                 .args(&flags)
                 .arg("-o")
@@ -198,18 +186,11 @@ fn test_x86_64_register_class_blocks_run_with_their_values_live_across() {
         return;
     }
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/m64_inline_asm_run.c");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("flatasm-run-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = scratch::dir("flatasm-run");
     for level in ["-O0", "-O1", "-O2", "-Os"] {
         let object = dir.join(format!("run{level}.o"));
-        let built = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", "x86_64-linux")
-            .env(
-                "LLRM_LLC",
-                std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-            )
+        let built = tools::cc("x86_64-linux")
+            .env("LLRM_LLC", tools::llc())
             .args([level, "-w", "-c", "-o"])
             .arg(&object)
             .arg(&source)
@@ -229,8 +210,7 @@ fn test_a_register_or_memory_constraint_takes_the_register() {
     // `"rm"` was refused ("constraint rm is not carried"): every
     // multi-alternative constraint with a register alternative failed the
     // build (QB lib/div64.c).
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m32asm-rm-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m32asm-rm");
     let source = dir.join("rm.c");
     std::fs::write(
         &source,
@@ -253,8 +233,7 @@ fn test_two_blocks_alike_but_for_their_operand_types_are_two_functions() {
     // types: an `int` and a pointer in the same register made one name two
     // declarations, and llc stopped with "@llrm.ia32.asm.....: defined
     // twice".
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m32asm-types-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("m32asm-types");
     let source = dir.join("t.c");
     std::fs::write(
         &source,
@@ -278,18 +257,11 @@ fn test_a_block_with_an_immediate_constraint_runs() {
         return;
     }
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/x86_inline_asm_imm.c");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("flatasm-imm-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = scratch::dir("flatasm-imm");
     for level in ["-O0", "-O1", "-O2", "-Os"] {
         let object = dir.join(format!("imm{level}.o"));
-        let built = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-            .env("LLRM_CC_TARGET", "x86_64-linux")
-            .env(
-                "LLRM_LLC",
-                std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-            )
+        let built = tools::cc("x86_64-linux")
+            .env("LLRM_LLC", tools::llc())
             .args([level, "-w", "-c", "-o"])
             .arg(&object)
             .arg(&source)

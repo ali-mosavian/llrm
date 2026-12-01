@@ -147,9 +147,11 @@ const SLOTS: &[(&str, &str)] = &[
     ("FloatAssign", "floatassign@7"),
     ("FloatPrep", "floatassign@7"),
     ("FloatAlloc", "floatalloc@8"),
+    ("FixedCopies", "fixedcopies@9"),
     ("TwoAddress", "twoaddr@9"),
     ("Coalescer", "coalesce@10"),
     ("JoinStackPointer", "coalesce@10"),
+    ("ColdReadCopies", "coldreadcopies@11"),
     ("RegAlloc", "allocate@11"),
     ("ParallelCopy", "parcopy@12"),
     ("Prologue", "prologue@13"),
@@ -232,6 +234,7 @@ pub fn machine_with<'a>(
             segments: segments.clone(),
             size: target.size || target.min_size,
             constrain: None,
+            splits_edges: true,
         }),
         // After the loop-invariant values are in the preheader: streams that
         // share one index share one pointer (DEVIATE LSR2).
@@ -260,6 +263,7 @@ pub fn machine_with<'a>(
             limit: classes.available.len(),
             classes: Rc::clone(classes),
             spare_ranges: target.size && target.target().tti().is_some_and(|tti| tti.sink_spares_ranges()),
+            split_bytes: target.edge_split_bytes(),
         }),
         // On SSA, after sinking (the pin's PeepholeOptimizer): a subtract
         // nothing reads is a compare (optimizeCompareInstr).
@@ -294,6 +298,7 @@ pub fn machine_with<'a>(
             pushes_pad: target.pushes_pad(1),
             slot_scratch: registers.slot_scratch,
             in_bytes: target.call_frames_in_bytes(),
+            saved: registers.saved.len(),
         }),
         // On SSA, right after the pushes are made: a pushed value a load made,
         // read nowhere else, is pushed from the load's cell (the pin:
@@ -309,6 +314,8 @@ pub fn machine_with<'a>(
         Box::new(crate::backend::splitparams::SplitParamRanges),
         Box::new(phielim::PhiElimination {
             unoptimized: !target.optimized,
+            size: target.size,
+            split_bytes: target.edge_split_bytes(),
             share_congruent: target.share_congruent_phis,
         }),
         // After the shrinking of live ranges: a `setcc` zero-extended is a
@@ -337,6 +344,12 @@ pub fn machine_with<'a>(
             status_word: classes.status_word(),
         }),
         Box::new(floatalloc::FloatAlloc { frame: frame.clone(), classes: Rc::clone(classes), cpu: Some(target), pool }),
+        Box::new(crate::backend::constrain::FixedCopies {
+            classes: Rc::clone(classes),
+            size: target.size,
+            segments: segments.clone(),
+            pinned: pinned.clone(),
+        }),
         Box::new(twoaddr::TwoAddress {
             lea: target.three_address_for(target.size || target.min_size),
             loop_carried: target.commutes_loop_carried(),
@@ -354,12 +367,32 @@ pub fn machine_with<'a>(
             keeps_split_params: classes.splits_params_for_shrink_wrap,
             ..Coalescer::new(None, segments, classes)
         }),
+        // The same phase at each place `Target::fixed_copies_at` says
+        // (DEVIATE FC-AFTER-COALESCE, FC-AFTER-SCHEDULER): the two the target
+        // does not want are dropped below.
+        Box::new(crate::backend::constrain::FixedCopies {
+            classes: Rc::clone(classes),
+            size: target.size,
+            segments: segments.clone(),
+            pinned: pinned.clone(),
+        }),
         // After TwoAddress and the coalescer, before any value is placed: the
         // pin's pre-RA scheduler, bottom-up by pressure.
         Box::new(crate::backend::machinesched::MachineScheduler {
             classes: Rc::clone(classes),
             segments: segments.clone(),
             model: Rc::new(crate::backend::schedmodel::GenericModel),
+        }),
+        Box::new(crate::backend::constrain::ColdReadCopies {
+            classes: Rc::clone(classes),
+            segments: segments.clone(),
+            pinned: pinned.clone(),
+        }),
+        Box::new(crate::backend::constrain::FixedCopies {
+            classes: Rc::clone(classes),
+            size: target.size,
+            segments: segments.clone(),
+            pinned: pinned.clone(),
         }),
         Box::new(
             allocate::RegAlloc::new(Some(&pinned), frame.clone(), ProfileOrName::Profile(target), segments, classes)?
@@ -456,6 +489,21 @@ pub fn machine_with<'a>(
         // The pin's pre-emit pass: the distances are those of the final order.
         Box::new(crate::backend::breakfalsedeps::BreakFalseDeps),
     ];
+    let fixed: Vec<usize> =
+        phases.iter().enumerate().filter(|(_, phase)| phase.class_name() == "FixedCopies").map(|(at, _)| at).collect();
+    if let [early, middle, late] = fixed[..] {
+        use llrm_target::FixedCopiesAt::{AfterCoalescer, AfterScheduler, BeforeTwoAddress};
+        let kept = match classes.fixed_copies_at {
+            BeforeTwoAddress => early,
+            AfterCoalescer => middle,
+            AfterScheduler => late,
+        };
+        for at in [late, middle, early] {
+            if at != kept {
+                phases.remove(at);
+            }
+        }
+    }
     // A target's own phase list (the pin's TargetPassConfig): what it names is
     // left out, and a name that is no phase is an error, not a silent no-op.
     for name in omitted {
@@ -774,6 +822,24 @@ mod tests {
         for later in ["MachineLICM", "MachineCSE", "MachineSink", "PeepholeOptimizer"] {
             assert!(at("MachineCombiner") < at(later), "{later}: {names:?}");
         }
+    }
+
+    /// x86-16 makes the fixed-register copies after the coalescer and before
+    /// the scheduler (DEVIATE FC-AFTER-COALESCE): before it, `far_move`'s
+    /// frame was 4 B larger (m16 Os, +16 B in 21 BASIC EXEs). One box, not
+    /// two or three.
+    #[test]
+    fn test_x86_16_makes_its_fixed_copies_after_the_coalescer_once() {
+        let names: Vec<&'static str> =
+            machine(&IndexMap::default(), None, None, None, false, "486", &crate::backend::target::BUILT_IN)
+                .expect("phases")
+                .iter()
+                .map(|phase| phase.class_name())
+                .collect();
+        let fixed: Vec<usize> = (0..names.len()).filter(|&at| names[at] == "FixedCopies").collect();
+        let at = |one: &str| names.iter().position(|name| *name == one).expect(one);
+        assert_eq!(fixed.len(), 1, "{names:?}");
+        assert!(at("Coalescer") < fixed[0] && fixed[0] < at("MachineScheduler"), "{names:?}");
     }
 
     /// `llc -O2 -debug-pass` has X86FixupSetCC before the pre-RA scheduler;

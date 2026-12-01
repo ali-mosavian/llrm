@@ -171,6 +171,9 @@ pub struct Convention {
     /// alignment is met by a pad, as the pin's 64-bit `X86FrameLowering` lays
     /// a frame out (`calculateFrameObjectOffsets`).
     pub frame_object_aligned: bool,
+    /// The pad to the call alignment lies above the locals at -Os where the
+    /// frame register is omitted (`FrameRegisters::pad_above`).
+    pub frame_pad_above_locals: bool,
     /// Bytes below the stack pointer the ABI keeps safe from signal handlers
     /// (the System V red zone): a leaf function's locals live there, with
     /// no `sub`.
@@ -315,6 +318,7 @@ const KEYS: &[&str] = &[
     "frame_enter",
     "frame_wrap_split_size",
     "frame_object_aligned",
+    "frame_pad_above_locals",
     "frame_red_zone",
     "frame_slot_push",
     "frame_slot_pop",
@@ -580,6 +584,17 @@ impl Calling {
 }
 
 impl Convention {
+    /// The register a struct result's address arrives in, where the convention
+    /// holds it in one rather than on the stack.
+    pub fn result_pointer_register(&self) -> Option<&str> {
+        self.aggregate.as_ref().and_then(|one| one.pointer_register.as_deref())
+    }
+
+    /// The register a function hands its struct result's address back in.
+    pub fn result_pointer_returned(&self) -> Option<&str> {
+        self.aggregate.as_ref().map(|one| one.pointer_returned.as_str())
+    }
+
     /// What `argument` is to this convention's registers, with `slot` bytes in
     /// a stack slot: a word that fits a slot, an integer that fits a
     /// register wider than a slot (a long in a 32-bit register on a 16-bit
@@ -814,6 +829,7 @@ impl Convention {
             frame_enter: flag("frame_enter")?,
             frame_wrap_split_size: flag("frame_wrap_split_size")?,
             frame_object_aligned: flag("frame_object_aligned")?,
+            frame_pad_above_locals: flag("frame_pad_above_locals")?,
             frame_red_zone: table
                 .contains_key("frame_red_zone")
                 .then(|| integer("frame_red_zone"))

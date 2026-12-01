@@ -6,17 +6,16 @@
 //! `setge al; add al, 5`. Measured on select_of_constants m64 -Os: 14506 B
 //! against 12987.
 
-use std::path::Path;
-use std::process::Command;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 #[test]
 fn test_m64_dag_a_byte_select_of_two_constants_is_an_inverted_setcc_and_add() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("sel-byte-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("sel-byte");
     std::fs::write(dir.join("c.c"), "signed char f(int x, int y) { return x < y ? 5 : 6; }\n").unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .args(["-m64", "-Os", "--isel=dag", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))
@@ -35,12 +34,9 @@ fn test_m64_dag_a_byte_select_of_two_constants_is_an_inverted_setcc_and_add() {
 /// was not translated. It is `xor eax, eax; setl al; xor eax, 5`.
 #[test]
 fn test_m64_dag_a_sub_that_cannot_borrow_is_an_xor() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("sel-xor-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir("sel-xor");
     std::fs::write(dir.join("c.c"), "short f(int x, int y) { return x >= y ? 5 : 4; }\n").unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .args(["-m64", "-Os", "--isel=dag", "-w", "-S", "-o"])
         .arg(dir.join("c.s"))
         .arg(dir.join("c.c"))

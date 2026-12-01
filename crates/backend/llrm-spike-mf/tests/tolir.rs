@@ -2210,3 +2210,93 @@ fn test_a_flag_setter_nothing_reads_defines_nothing() {
     let converted = llrm_spike_mf::tolir::to_ssa_lir::<Flat>(&compare_then(false), regs()).expect("converts");
     assert!(converted.body.blocks[0].insns[1].defines.is_empty());
 }
+
+/// A word class of four roots whose low bytes all exist, and a byte class
+/// that allows only two of them (m68k: every register has a word; `Dr16`
+/// allows only the data registers'). The word class prefers the two the
+/// byte class lacks.
+struct LowBytes;
+
+impl Target for LowBytes {
+    /// Whether the class is the byte one.
+    type Class = bool;
+
+    fn meet(
+        a: bool,
+        b: bool,
+    ) -> Option<bool> {
+        Some(a || b)
+    }
+
+    fn any() -> bool {
+        false
+    }
+
+    fn candidates(byte: bool) -> Vec<RegId> {
+        if byte { vec![RegId::EAX, RegId::EBX] } else { vec![RegId::ECX, RegId::EDX, RegId::EAX, RegId::EBX] }
+    }
+
+    fn view(
+        root: RegId,
+        byte: bool,
+    ) -> RegId {
+        if byte { regs().lane_register(root, 0, 1).expect("a low byte") } else { root }
+    }
+
+    fn root(register: RegId) -> RegId {
+        regs().root(register)
+    }
+
+    fn reserved(_: RegId) -> bool {
+        false
+    }
+
+    fn caller_saved() -> Vec<RegId> {
+        vec![]
+    }
+}
+
+/// The joins put a byte value inside the word it was copied from; a split of
+/// the word around its byte reader took the word class's order, as the reader
+/// reads a lane, and the byte read came from `cl`, which its class does not
+/// allow (m68k `tst.w %a1`, refused by the encoder; QB suggest.c and gpaint.c
+/// with the pin's joins). `getMatchingSuperRegClass` keeps a register only if
+/// its lane is in the reader's class.
+#[test]
+fn test_a_split_read_through_a_lane_keeps_a_register_whose_lane_the_reader_allows() {
+    let mut f = MFunction::<bool>::new("lanes");
+    f.classes = vec![false, true];
+    let mut block = Block { id: 0, ..Block::default() };
+    block.insts.push(op("load", vec![Operand::Def(v(0))]));
+    block.insts.push(Inst::new(Kind::Copy, vec![Operand::Def(v(1)), Operand::Use(v(0))]));
+    block.insts.push(op("set", vec![Operand::Def(Reg::Phys(RegId::EAX)), Operand::Def(Reg::Phys(RegId::EBX))]));
+    block.insts.push(op("get", vec![Operand::Use(Reg::Phys(RegId::EAX)), Operand::Use(Reg::Phys(RegId::EBX))]));
+    block.insts.push(op("testb", vec![Operand::Use(v(1))]));
+    block.insts.push(op("push", vec![Operand::Use(v(0))]));
+    block.insts.push(ret());
+    f.blocks = vec![block];
+    let mut converted = to_lir::<LowBytes>(&f, regs()).expect("converts");
+    converted.coalesce(regs(), false);
+    let order = |value: u32| converted.order(value);
+    let inputs = converted.inputs(regs(), &order);
+    let mut frame = llrm_spike_mf::tolir::SpikeFrame::of(&f);
+    let decided = decide_with_split(&inputs, Mode::Inline { frame: &mut frame }, true).expect("allocates");
+    let back = from_lir::<LowBytes>(&f, &converted, &decided, regs()).expect("writes back");
+    let tested: Vec<RegId> = back.function.blocks[0]
+        .insts
+        .iter()
+        .filter(|inst| inst.kind == Kind::Op("testb"))
+        .filter_map(|inst| match inst.operands[0] {
+            Operand::Use(Reg::Phys(register)) => Some(register),
+            Operand::Use(Reg::Virt(value)) => back.assignment.0.get(value as usize).copied(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tested.len(), 1, "{:?}", back.function.blocks[0].insts);
+    assert!(
+        [RegId::EAX, RegId::EBX].contains(&regs().root(tested[0])),
+        "testb reads {:?}: {:?}",
+        tested[0],
+        back.function.blocks[0].insts
+    );
+}

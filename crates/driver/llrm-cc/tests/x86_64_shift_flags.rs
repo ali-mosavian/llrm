@@ -4,19 +4,21 @@
 //! QuickrBasic's `FOR i# = 1 TO 2` compiled as a single loop at -O2. Needs
 //! `LLRM_LLC` and a host `cc`.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
+
 use std::path::Path;
 use std::process::Command;
 
 #[test]
 fn a_shift_by_32_of_a_64_bit_value_leaves_the_flags_of_the_test_before_its_branch_alone() {
-    let llc = std::env::var_os("LLRM_LLC").expect("LLRM_LLC is not set: this test needs it and does not skip");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("shift-flags-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let llc = tools::llc();
+    let dir = scratch::dir("shift-flags");
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c");
     let ours = dir.join("f.o");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args(["-m64", "-fno-pic", "-O2", "-w", "-c", "-o"])
         .arg(&ours)

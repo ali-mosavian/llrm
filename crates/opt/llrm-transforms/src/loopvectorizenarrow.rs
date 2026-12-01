@@ -3,10 +3,10 @@
 //! Translation: GCC `vect_determine_precisions` and
 //! `vect_recog_over_widening_pattern` (`tree-vect-patterns.cc`): an operation
 //! whose result needs fewer bits than its type is done at that width.
-//! DEVIATE LV-NARROW-IV (owner llrm-target-x86-m64-b, exit 2026-11-30): the pin
-//! has no such step; its `computeMinimumValueSizes` stops at a phi and has no
-//! root here, so `(i & 15) + 1` of an `i64` counter is a `<8 x i64>` chain
-//! (`pand`, `paddq`, then shuffles to the `i16` multiply). gcc keeps the
+//! DEVIATE LV-NARROW-IV (owner x86-m64; see `Tti::narrows_induction_chains`):
+//! the pin has no such step; its `computeMinimumValueSizes` stops at a phi and
+//! has no root here, so `(i & 15) + 1` of an `i64` counter is a `<8 x i64>`
+//! chain (`pand`, `paddq`, then shuffles to the `i16` multiply). gcc keeps the
 //! counter in `<8 x i16>`.
 //!
 //! `and`, `or`, `xor`, `add` and `mul` of the counter and constants whose

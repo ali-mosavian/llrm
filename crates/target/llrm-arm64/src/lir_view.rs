@@ -449,13 +449,7 @@ fn view_with(
                 inst.memory =
                     Some(crate::lir_body::memref_of(mem, mmo, matches!(access, Inst::Store { .. }), &mut symbols));
             }
-            inst.cheap_as_move = zero
-                || cheap_alu(&op)
-                || matches!(
-                    op,
-                    Op::Imm { .. }
-                        | Op::I(Inst::MoveWide { .. } | Inst::VectorFill { fill: Fill::Zero | Fill::Mask(_), .. })
-                );
+            inst.cheap_as_move = facts.cheap_as_move;
             insts.push(inst);
         }
         lir.blocks.push(Block { id: at as u32, insts, phis: Vec::new() });
@@ -751,7 +745,7 @@ pub fn allocate(
 ) -> Result<Allocation, String> {
     let pairs = address_pairs(function);
     let mut lir = view_with(function, &pairs);
-    crate::licm::hoist(&mut lir);
+    crate::licm::hoist(&mut lir, size);
     let (assignment, slots) = allocate_greedy::<Arm64>(&mut lir, Regs(&crate::REGISTER_INFO), size)?;
     rebuild_with(function, &lir, &pairs, &assignment, &slots);
     Ok(written_callee_saved(function))

@@ -24,6 +24,26 @@ class DriversRefuseSwitches(unittest.TestCase):
             self.assertEqual(done.returncode, 2, (script, done.stderr))
             self.assertIn("LLRM_WASM_BACKEND_ONLY", done.stderr, script)
 
+    def test_a_tool_variable_of_the_runner_env_is_not_a_switch(self):
+        """runner.env carries LLRM_ARM64_CLANG (a tool location): ab_env.sh refused it as a pipeline change in every owner's shell that had it."""
+        for script in DRIVERS:
+            done = run(script, LLRM_ARM64_CLANG="/usr/bin/clang", LLRM_BORLAND_INC="/inc")
+            self.assertNotIn("changes the pipeline", done.stderr, script)
+
+    def test_the_tool_list_is_read_from_the_emitter_not_the_source_text(self):
+        """ab_env.sh cut TOOL_VARS out of tool_env.py with sed: a tuple written over two lines found none and every A/B refused."""
+        import shutil
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("ab_env.sh", "tool_env.py"):
+                shutil.copy(os.path.join(TOOLS, name), tmp)
+            text = open(os.path.join(tmp, "tool_env.py")).read().replace('TOOL_VARS = ("LLRM_PIN_CLANG", ', 'TOOL_VARS = (\n    "LLRM_PIN_CLANG",\n    ')
+            open(os.path.join(tmp, "tool_env.py"), "w").write(text)
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("LLRM_", "AB_ALLOW"))} | {"LLRM_ARM64_CLANG": "/usr/bin/clang"}
+            done = subprocess.run(["bash", "-c", f'. "{tmp}/ab_env.sh"; ab_env_check'], env=env, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_every_ab_driver_refuses_one_llc_for_both_sides(self):
         """llrm-cc runs LLRM_LLC instead of the llc beside it: exported over two dists it made both sides one backend, and a wrapper read
         240 of 240 objects SAME where 231 differ (2026-11-28). cells.sh checked only that the binaries differ, so it would have read

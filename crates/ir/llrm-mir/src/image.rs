@@ -48,6 +48,15 @@ impl Writer<'_> {
                 self.put(out, at, &value.to_le_bytes()[..bytes]);
                 Ok(())
             }
+            // The layout's image of the 80 bits ([`DataLayout::f80_bytes`]),
+            // already in memory order: not through `put`, which swaps a
+            // little-endian slice.
+            (kind, Type::Float(FloatKind::X86Fp80)) => {
+                let number = crate::fp80::value(kind).ok_or("an x86_fp80 global of a kind that is not a number")?;
+                let image = self.layout.f80_bytes(number.to_bits());
+                out[at..at + image.len()].copy_from_slice(&image);
+                Ok(())
+            }
             (ConstantKind::Float(bits), Type::Float(kind)) => {
                 let bytes = match kind {
                     FloatKind::Float => 4,
@@ -301,17 +310,10 @@ pub fn variables_with_blocks(
             &mut relocs,
         )?;
         let zero = relocs.is_empty() && bytes.iter().all(|byte| *byte == 0);
-        let free_padding = uninitialized(zero, variable.constant);
-        let align = layout.global_align(
-            types,
-            variable.ty,
-            variable.align,
-            false,
-            true,
-            true,
-            free_padding,
-            variable.align_if_free,
-        ) as usize;
+        let place = crate::datalayout::Placement::bss(uninitialized(zero, variable.constant));
+        let align =
+            layout.global_align(types, variable.ty, variable.align, false, true, true, place, variable.align_if_free)
+                as usize;
         out.push(Variable {
             name,
             linkage: global.linkage,
@@ -326,9 +328,35 @@ pub fn variables_with_blocks(
     Ok(out)
 }
 
+/// The order a section lays its items down in when size is preferred: by
+/// decreasing alignment, the module's order among equals, so no narrow item
+/// pads the wider one after it and the widest start the section.
+///
+/// DEVIATE DATA-ORDER-OS x86-m16 2026-12-31: the pin's AsmPrinter emits
+/// globals in the module's order (`emitGlobalVariable` over `M.globals()`),
+/// padding each to its alignment; at -Os the padding is bytes saved for
+/// nothing. Exit: the Os bytes stage over the m16 programs, with this order
+/// off, no longer exceeds it (net -56 B at 60c9c52c0b), or the pin orders
+/// globals by alignment.
+pub fn size_first<T>(
+    items: &mut [T],
+    align: impl Fn(&T) -> u64,
+) {
+    items.sort_by_key(|one| std::cmp::Reverse(align(one)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A word between two dwords padded 2 bytes before the second, and a
+    /// byte first padded 3: laid down widest first, neither pads.
+    #[test]
+    fn test_size_first_lays_the_widest_down_first_and_keeps_order_among_equals() {
+        let mut items = [("b", 1), ("w", 2), ("d1", 4), ("w2", 2), ("d2", 4)];
+        size_first(&mut items, |one| one.1);
+        assert_eq!(items.map(|one| one.0), ["d1", "d2", "w", "w2", "b"]);
+    }
 
     fn bytes_of(
         text: &str,

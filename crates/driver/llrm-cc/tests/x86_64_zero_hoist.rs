@@ -5,24 +5,23 @@
 //! exported to a phi (WSZ-CG) mem_length_boundaries_m32 spilled its loop
 //! accumulators (+86 B).
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 fn assembly(
     source: &Path,
     level: &str,
 ) -> String {
-    let llc = target_dir::llc(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."));
+    let llc = tools::llc();
     // Tests run in parallel: a directory of its own for each source.
     let stem = source.file_stem().and_then(|stem| stem.to_str()).unwrap_or("source");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("zero-hoist-{}-{stem}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch::dir(&format!("zero-hoist-{stem}"));
     let asm = dir.join("a.s");
-    let run = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", "x86_64-linux")
+    let run = tools::cc("x86_64-linux")
         .env("LLRM_LLC", llc)
         .args([level, "-w", "-S", "-o"])
         .arg(&asm)

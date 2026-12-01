@@ -37,6 +37,7 @@
 //! `ReplaceValueWith`
 //! ([L636](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/LegalizeTypes.cpp#L636)).
 
+use llrm_mir::datalayout::F80Image;
 use llrm_mir::hash::HashSet;
 use llrm_sdag::actions::Action;
 use llrm_sdag::lowering::ShiftAmount;
@@ -558,9 +559,13 @@ impl<'a> TypeLegalizer<'a> {
                 let NodeData::Mem(info) = self.dag.node(value).data else {
                     unreachable!("a load has a memory operand")
                 };
-                let load = self.dag.get_load(int, chain, ptr, super::dag::MemInfo { mem_vt: int, ..info });
-                self.replace_value_with(SDValue { node: value.node, res: 1 }, SDValue { node: load.node, res: 1 });
-                load
+                if vt == EVT::Simple(MVT::F80) && self.f80_image() == F80Image::ExponentPadMantissa {
+                    self.f80_load(value, chain, ptr, info)
+                } else {
+                    let load = self.dag.get_load(int, chain, ptr, super::dag::MemInfo { mem_vt: int, ..info });
+                    self.replace_value_with(SDValue { node: value.node, res: 1 }, SDValue { node: load.node, res: 1 });
+                    load
+                }
             }
             ISD::VAArg => {
                 // `SoftenFloatRes_VAARG`: the same read as an integer.
@@ -647,6 +652,56 @@ impl<'a> TypeLegalizer<'a> {
         Ok(())
     }
 
+    /// How an `x86_fp80` lies in memory on this target.
+    fn f80_image(&self) -> F80Image {
+        F80Image::of(self.dag.config().big_endian)
+    }
+
+    /// The three words of the 68881's 12-byte image, at `ptr`, `ptr + 4` and
+    /// `ptr + 8`: the big-endian sign and exponent with a zero pad, then the
+    /// 64-bit mantissa. A word is at most 4-aligned, 2 for gcc's `long double`.
+    fn f80_words(
+        &mut self,
+        ptr: SDValue,
+        info: super::dag::MemInfo,
+    ) -> ([SDValue; 3], super::dag::MemInfo) {
+        let word = super::dag::MemInfo { mem_vt: EVT::I32, align: info.align.clamp(1, 4), ext: None, ..info };
+        let at = [ptr, self.address_plus(ptr, 4), self.address_plus(ptr, 8)];
+        (at, word)
+    }
+
+    /// `SoftenFloatRes_LOAD` of an `f80` read in the 68881's image: the three
+    /// words loaded and joined into the `i80` of its bits.
+    fn f80_load(
+        &mut self,
+        value: SDValue,
+        chain: SDValue,
+        ptr: SDValue,
+        info: super::dag::MemInfo,
+    ) -> SDValue {
+        let (at, word) = self.f80_words(ptr, info);
+        let loads = at.map(|place| self.dag.get_load(EVT::I32, chain, place, word));
+        let chains = self.dag.get_token_factor(&loads.map(|load| SDValue { node: load.node, res: 1 }));
+        self.replace_value_with(SDValue { node: value.node, res: 1 }, chains);
+        super::f80::from_image_words(self.dag, loads)
+    }
+
+    /// `SoftenFloatOp_STORE` of an `f80` written in the 68881's image: the
+    /// words of its `i80` bits stored at `ptr`, `ptr + 4` and `ptr + 8`.
+    fn f80_store(
+        &mut self,
+        chain: SDValue,
+        bits: SDValue,
+        ptr: SDValue,
+        info: super::dag::MemInfo,
+    ) -> SDValue {
+        let (at, word) = self.f80_words(ptr, info);
+        let words = super::f80::image_words(self.dag, bits);
+        let stores: Vec<SDValue> =
+            words.iter().zip(at).map(|(&one, place)| self.dag.get_store(chain, one, place, word)).collect();
+        self.dag.get_token_factor(&stores)
+    }
+
     /// `SoftenFloatOperand`: a float operand read as the integer that
     /// stands for it. True if `n` is to be looked at again.
     fn soften_float_operand(
@@ -665,7 +720,13 @@ impl<'a> TypeLegalizer<'a> {
                 };
                 let bits = self.softened_float(value);
                 let int = self.dag.value_type(bits);
-                self.dag.get_store(chain, bits, ptr, super::dag::MemInfo { mem_vt: int, ..info })
+                if self.dag.value_type(value) == EVT::Simple(MVT::F80)
+                    && self.f80_image() == F80Image::ExponentPadMantissa
+                {
+                    self.f80_store(chain, bits, ptr, info)
+                } else {
+                    self.dag.get_store(chain, bits, ptr, super::dag::MemInfo { mem_vt: int, ..info })
+                }
             }
             ISD::BitCast => self.softened_float(self.dag.operand(node, 0)),
             op @ ISD::FpRound => {
@@ -1510,6 +1571,16 @@ impl<'a> TypeLegalizer<'a> {
                 let reversed = self.dag.get_node(op, to, &[promoted]);
                 let added = self.shift_const(u128::from(to.size_in_bits() - vt.size_in_bits()), to);
                 self.dag.get_node(ISD::Srl, to, &[reversed, added])
+            }
+            ISD::BitCast
+                if self.tli.types.type_action(self.dag.value_type(self.dag.operand(value, 0)))
+                    == TypeAction::SoftenFloat =>
+            {
+                // `PromoteIntRes_BITCAST`, `TypeSoftenFloat`: the integer that
+                // stands for the float, extended. Through a slot it was stored
+                // as the float's own 10 bytes: not the 12 of an `f80` image.
+                let softened = self.softened_float(self.dag.operand(value, 0));
+                self.dag.get_node(ISD::AnyExtend, to, &[softened])
             }
             ISD::BitCast => {
                 // `PromoteIntRes_BITCAST`: through a stack slot, the value
@@ -3357,11 +3428,15 @@ impl<'a> TypeLegalizer<'a> {
     /// `ExpandIntRes_CTPOP`'s `LibCall` arm for a count too wide for a
     /// register: the routine the target names for `op` of this type
     /// (`__popcountdi2`), called through `makeLibCall`, its `int` result
-    /// widened and split. DEVIATE BC1 (owner softfloat, exit 2026-11-30)
-    /// takes the same arm for the zero-poison clz and ctz (the pin splits those
-    /// into halves). `None` where the action is not `LibCall`, no routine is
-    /// named or the target makes no such call (the pin falls back to the
-    /// split too).
+    /// widened and split. DEVIATE BC1 (owner m68k, exit 2027-01-31, measured
+    /// 2026-12-01 by ablation, llc c3f83d32e0, m68k 68000 only) takes the same
+    /// arm for the zero-poison clz and ctz (the pin splits those into halves).
+    /// QB 68000 off is +626 to +800 B a level (68020 unchanged); 64 clz and 64
+    /// clzll at 68000 -O2 36,570 clk against 56,836 inline (libgcc2's table
+    /// routine built by gcc -m68000, qemu -cpu m68000). Exit: the pin's is no
+    /// larger and no slower at 68000. `None` where the action is not `LibCall`,
+    /// no routine is named or the target makes no such call (the pin falls
+    /// back to the split too).
     fn expand_count_by_libcall(
         &mut self,
         value: SDValue,
@@ -3476,10 +3551,9 @@ impl<'a> TypeLegalizer<'a> {
         let (lhs, rhs) = (self.dag.operand(value, 0), self.dag.operand(value, 1));
         let ((dividend_lo, dividend_hi), (divisor_lo, divisor_hi)) =
             (self.expanded_integer(lhs), self.expanded_integer(rhs));
-        // DEVIATE DIV64-LIBCALL (owner x86-m32, exit 2026-11-20): where the
-        // platform's runtime lists the routine (libgcc's `__divdi3` family:
-        // the driver names it for hosted objects), the pin's call, not the
-        // inline routine; its bytes are the library's.
+        // Where the platform's runtime lists the routine (libgcc's `__divdi3`
+        // family: the driver names it for hosted objects), the pin's call, not
+        // the inline routine; its bytes are the library's.
         if let Some(name) = self.tli.libcall_name(op, vt).filter(|name| self.tli.libcall_convention(name).is_some()) {
             let env = super::libcall::CallEnv {
                 arch,
@@ -3499,11 +3573,13 @@ impl<'a> TypeLegalizer<'a> {
             }
         }
         let wide = self.dag.constant(divisor_hi) != Some(0);
-        // DEVIATE DIVREM-HELPER (owner m32, exit 2026-11-27; the pin's
+        // DEVIATE DIVREM-HELPER (owner x86-m32, exit 2026-12-21; the pin's
         // `useDivRem` for a target whose routine makes both, e.g. ARM's
         // `__aeabi_uldivmod`; the pin's x86 has none for i64): the quotient and
         // the remainder of the same operands are one call of the routine, which
-        // returns both.
+        // returns both. Measured 2026-11-30 on m32 DOS, 5 programs, 18 cells:
+        // ours is -30..-137 B and -22..-50% clocks against two calls, no cell
+        // worse.
         let sibling = match op {
             ISD::UDiv => ISD::URem,
             ISD::URem => ISD::UDiv,
@@ -3518,11 +3594,7 @@ impl<'a> TypeLegalizer<'a> {
         };
         // A dword divisor's size form always does two `div`s: -Os only, -O1
         // keeps the clocks.
-        // DEVIATE DIV-HOT (owner x86-m32, exit 2026-11-24): in a block that
-        // runs more than once a call the speed routine, whose bytes the
-        // module pays once.
-        let hot = self.tli.fast_divide_in_loops() && self.dag.config().block_frequency > 1.0;
-        let small = (self.tli.small_divide() && (wide || self.tli.size_only()) && !hot)
+        let small = (self.tli.small_divide() && (wide || self.tli.size_only()))
             .then(|| arch.divide_routine_small(signed, wide, used).ok())
             .flatten();
         let Some(routine) = small.or_else(|| arch.divide_routine_used(signed, wide, used).ok()) else {
@@ -4098,11 +4170,12 @@ impl<'a> TypeLegalizer<'a> {
         // Lower with SETCCCARRY if the target supports it: the high halves
         // subtracted with the low halves' borrow; `>` and `<=` flip the
         // operands.
-        // DEVIATE SC1 (owner llrm-target-6502, exit 2026-12-05): a target that
-        // marks the node Custom on a half that is itself expanded gets the
-        // borrow chain across every piece (`ExpandIntOp_SETCCCARRY`
-        // below); the pin asks for a legal half, so a 64-bit compare on a
-        // byte machine was a select of two compares of 32-bit halves.
+        // DEVIATE 6502-SC1 (owner llrm-target-6502, exit 2026-12-05): a target
+        // that marks the node Custom on a half that is itself expanded
+        // gets the borrow chain across every piece
+        // (`ExpandIntOp_SETCCCARRY` below); the pin asks for a legal
+        // half, so a 64-bit compare on a byte machine was a select of
+        // two compares of 32-bit halves.
         let half_vt = self.dag.value_type(lh);
         let chain_by_expansion = !self.tli.types.is_type_legal(half_vt)
             && self.tli.operation_action(ISD::SetCCCarry, half_vt) == Action::Custom;
@@ -4115,8 +4188,11 @@ impl<'a> TypeLegalizer<'a> {
                 CondCode::SetULe => (CondCode::SetUGe, true),
                 other => (other, false),
             };
-            // DEVIATE CC1 (owner greedy-subreg, exit 2026-11-27): against a
-            // constant, `x > c` is `x >= c + 1` and `x <= c` is `x < c + 1`,
+            // DEVIATE CC1 (owner x86-m16, exit 2026-12-21; measured 2026-11-30:
+            // dropping it costs +22 B in 3 of 230 m16 -Os cells,
+            // jpeg_single +16, switch_i64 +4, wrapv_overflow_check
+            // +2, and wins none): against a constant, `x > c` is `x
+            // >= c + 1` and `x <= c` is `x < c + 1`,
             // so the operands stay in place and the constant an immediate
             // (`cmp lo, c.lo; sbb hi, c.hi`); the pin swaps them and
             // materializes the constant in registers. The pin's own form is the

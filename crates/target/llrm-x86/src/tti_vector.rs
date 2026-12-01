@@ -24,7 +24,7 @@
 
 use std::sync::OnceLock;
 
-use llrm_mir::tti::{ArithOp, CastKind, Cost, CostKind, LaneOp, MemoryOp, Ty, VectorTy};
+use llrm_mir::tti::{ArithOp, CastKind, Cost, CostKind, LaneOp, MemoryOp, OperandInfo, Ty, VectorTy};
 use llrm_support::hash::HashMap;
 
 const ORACLE: &str = include_str!("tti_vector_oracle.txt");
@@ -56,7 +56,7 @@ fn kind_name(kind: CostKind) -> &'static str {
 fn type_name(ty: VectorTy) -> Option<String> {
     let lane = match ty.lane {
         Ty::Int(bits @ (1 | 8 | 16 | 32 | 64)) => format!("i{bits}"),
-        // DEVIATE X86V4 (owner x87-cordic-2, exit 2026-12-05): a float vector
+        // DEVIATE X86V4-HALF (owner x86, exit 2026-12-05): a float vector
         // of half a register (`<2 x float>`) has no selection (its lane
         // extract, conversions and arithmetic widen to `v4f32` in the pin), so
         // it is not priced and no planner forms it.
@@ -109,6 +109,36 @@ pub(crate) fn cast_cost(
         _ => return None,
     };
     lookup(format!("{} {op} {} {}", kind_name(cost_kind), type_name(dst)?, type_name(src)?))
+}
+
+/// `getArithmeticInstrCost` of an integer divide or remainder of whole
+/// registers by a splat constant: the multiply-high sequence the backend makes
+/// (`LowerMULH`), a shift sequence for a power of two. The rows are the pin's
+/// (`sdiv-pow2`, `sdiv-neg` for the negation of one, `sdiv-const`; likewise
+/// `udiv`, `srem`, `urem`). A variable divisor, lanes that differ, and 64-bit
+/// lanes are not priced.
+pub(crate) fn division_by_constant_cost(
+    op: ArithOp,
+    ty: VectorTy,
+    second: OperandInfo,
+    cost_kind: CostKind,
+) -> Option<Cost> {
+    let op = match op {
+        ArithOp::SDiv => "sdiv",
+        ArithOp::UDiv => "udiv",
+        ArithOp::SRem => "srem",
+        ArithOp::URem => "urem",
+        _ => return None,
+    };
+    if !second.constant || second.non_uniform || !matches!(ty.lane, Ty::Int(16 | 32)) {
+        return None;
+    }
+    let class = match (second.power_of_two, second.negated_power_of_two) {
+        (true, _) => "pow2",
+        (_, true) => "neg",
+        _ => "const",
+    };
+    lookup(format!("{} {op}-{class} {}", kind_name(cost_kind), type_name(ty)?))
 }
 
 /// `getArithmeticInstrCost` of a float operation on vectors.
@@ -183,6 +213,23 @@ pub(crate) fn float_scalarization_overhead(
         }
     }
     Some(Cost::of(total))
+}
+
+/// `getMemoryOpCost` at throughput of a contiguous vector of 8- to 64-bit
+/// integer lanes whose count is no power of two: the pin walks it in
+/// pieces by the alignment (`align` bytes, taken as the largest power of two
+/// at or under 16 and at least the lane's), so the rows hold one per such
+/// alignment. A shape past 1024 bits has no row.
+pub(crate) fn odd_count_memory_op_cost(
+    op: MemoryOp,
+    ty: VectorTy,
+    align: u64,
+) -> Option<Cost> {
+    let Ty::Int(bits) = ty.lane else { return None };
+    let lane_bytes = u64::from(bits / 8);
+    let align = align.clamp(1, 16).checked_ilog2().map(|power| 1u64 << power)?.max(lane_bytes);
+    let op = if op == MemoryOp::Load { "load" } else { "store" };
+    lookup(format!("throughput {op} {}x{} align {align}", ty.count, format_args!("i{bits}")))
 }
 
 /// `getMemoryOpCost` of a contiguous vector of float lanes.

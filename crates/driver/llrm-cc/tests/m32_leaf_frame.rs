@@ -2,11 +2,12 @@
 //! cell. A 4-byte local cost `sub esp, 8`; the pin's `push eax` / `pop ecx` is
 //! 4 B shorter (float_return), 2026-11-08.
 
-#[path = "common/target_dir.rs"]
-mod target_dir;
+#[path = "common/scratch.rs"]
+mod scratch;
+#[path = "common/tools.rs"]
+mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 fn compiled(level: &str) -> String {
     compiled_for(level, "x86_32-linux", &["-mabi=sysv"])
@@ -20,16 +21,11 @@ fn compiled_for(
     // one directory per call: the tests run in parallel and shared `d.s` raced
     static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("m32frame-{level}-{}-{call}", std::process::id()));
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let dir = scratch::dir(&format!("m32frame-{level}-{call}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let done = Command::new(env!("CARGO_BIN_EXE_llrm-cc-bin"))
-        .env("LLRM_CC_TARGET", row)
-        .env(
-            "LLRM_LLC",
-            std::env::var_os("LLRM_LLC").unwrap_or_else(|| target_dir::of(&root).join("release/llrm-llc").into()),
-        )
+    let done = tools::cc(row)
+        .env("LLRM_LLC", tools::llc())
         .args([level, "-w", "-S", "-march=i486"])
         .args(abi)
         .arg("-o")
@@ -55,6 +51,9 @@ fn function<'a>(
 
 #[test]
 fn test_a_leaf_frame_has_no_cell_for_the_omitted_frame_register() {
+    if !tools::needs("x86_32-linux") {
+        return;
+    }
     for level in ["-O1", "-O2", "-Os"] {
         let asm = compiled(level);
         for (name, size) in [("two", 8)] {
@@ -73,6 +72,9 @@ fn test_a_leaf_frame_has_no_cell_for_the_omitted_frame_register() {
 /// tests/check/c/m32_one_slot_frame_by_price.c).
 #[test]
 fn test_a_one_slot_leaf_frame_is_push_and_pop_where_the_bytes_matter() {
+    if !tools::needs("x86_32-linux") {
+        return;
+    }
     for level in ["-O1", "-O2", "-Os"] {
         let asm = compiled(level);
         for (name, pops) in [("one", "pop ecx"), ("narrow", "pop eax"), ("none", "pop eax")] {
@@ -95,6 +97,9 @@ fn test_a_one_slot_leaf_frame_is_push_and_pop_where_the_bytes_matter() {
 /// there. A convention that preserves ecx gets `add esp, 4`.
 #[test]
 fn test_a_one_slot_frame_does_not_pop_into_a_register_the_convention_keeps() {
+    if !tools::needs("x86_32-wat") {
+        return;
+    }
     for level in ["-O1", "-O2", "-Os"] {
         let asm = compiled_for(level, "x86_32-wat", &[]);
         let body = function(&asm, "one");

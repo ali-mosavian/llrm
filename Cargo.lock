@@ -324,9 +324,11 @@ name = "llrm-cc"
 version = "0.1.0"
 dependencies = [
  "llrm-arm64",
+ "llrm-buildstamp",
  "llrm-driver",
  "llrm-mir",
  "llrm-omf",
+ "llrm-support",
  "llrm-target",
  "serde",
  "toml",

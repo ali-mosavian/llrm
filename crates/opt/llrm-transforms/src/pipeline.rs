@@ -146,7 +146,7 @@ use crate::{
     inferspace, inline, lcssa, loopdeletion, loopidioms, loopinterchange, looprotate, loopsimplify, loopunrollandjam,
     loopunrollpass, mem2reg, memcpyopt, mldstmotion, mosindexiv, partialinline, ports, promote, ree, sccp,
     simpleloopunswitch, simplifycfg, splitpaths, switchlower, tailcallelim, trivialunswitch, typepromotion_pass,
-    window, zeromerge,
+    window,
 };
 
 /// Which passes run, and the copy budgets: the old `Options`. The default
@@ -231,8 +231,8 @@ pub struct Options {
     pub sink: bool,
     /// `Spares`: a fixed-cell load rematerialized past the writes alias proves
     /// disjoint. llrm only (the pin rematerializes invariant loads alone); off
-    /// by default, `-fllrm-spares`. DEVIATE (no number; owner w2, exit
-    /// 2026-11-20: delete or justify with numbers), 8.0 M Ir at d_faces.
+    /// by default, `-fllrm-spares`. DEVIATE (no number; owner w2,
+    /// exit 2026-11-20: delete or justify with numbers), 8.0 M Ir at d_faces.
     pub spare_loads: bool,
     /// A CFG simplification ahead of loop strength reduction, to tidy the
     /// compare-and-branch that follows a `cmpxchg`: the pin's
@@ -261,10 +261,6 @@ pub struct Options {
     /// has it (`isLoadExtLegal`); off for a target that has not, where the
     /// wider compare costs more than the extension saved.
     pub extload: bool,
-    /// `zeromerge`: zeroed locals that follow each other in the entry block
-    /// share one fill. llrm only (DEVIATE D1 of `zeromerge.rs`, owner m16, exit
-    /// 2026-11-20); runs where a pointer is 16 bits. `-fllrm-zero-merge`.
-    pub zero_merge: bool,
     /// `TypePromotion`, which the pin runs before CodeGenPrepare where the
     /// target asks (`-fllrm-typepromotion`).
     pub typepromotion: bool,
@@ -301,7 +297,7 @@ pub struct Options {
     /// -O2 and up.
     pub vectorize: bool,
     /// gcc's `--param vect-cost-model=very-cheap`: `LoopVectorizePass` plans no
-    /// loop that would end in a scalar epilogue (DEVIATE VP9 of the planner).
+    /// loop that would end in a scalar epilogue (VP9 of the planner).
     pub vect_very_cheap: bool,
     /// LPM1's `loop-rotate` between the two LICM runs
     /// (PassBuilderPipelines.cpp L728), the first LICM not speculating; on, as
@@ -377,7 +373,6 @@ impl Default for Options {
             strength: true,
             cgpaddr: true,
             extload: true,
-            zero_merge: true,
             typepromotion: true,
             lsr: true,
             unroll: true,
@@ -454,7 +449,7 @@ impl Options {
     /// copy budget is LLVM's -O3 (`UnrollThresholdAggressive`, twice the
     /// target's), not gcc's. No ipa-cp clones by default: the pin makes
     /// none. A target that states `Tti::ipa_cp_clones_at_speed` takes gcc's
-    /// `-fipa-cp-clone` here (DEVIATE IPACP-O3, resolved in `recorded`).
+    /// `-fipa-cp-clone` here (IPACP-O3, resolved in `recorded`).
     pub fn speed() -> Self {
         Self {
             inline: inline::Threshold::new(250),
@@ -555,7 +550,6 @@ impl Options {
             "indvars" | "window" | "gepoffset" | "gepbyteindex" | "narrowrange" => self.strength,
             "cgpaddr" | "cgpselectarms" | "cgpcondsplit" => self.strength && self.cgpaddr,
             "extload" | "ree" => self.extload,
-            "zeromerge" => self.zero_merge,
             "typepromotion" => self.strength && self.typepromotion,
             "unroll" => self.unroll,
             "loopidiom" | "loopidioms" | "merge" | "memcpyopt" => self.loopidioms,
@@ -1047,7 +1041,7 @@ pub(crate) fn llvm_order(
     };
     let earlycse = |name, memory_ssa| slot(name, Box::new(crate::earlycse::EarlyCse { memory_ssa }));
     // `licm<allowspeculation>` or `licm<no-allowspeculation>`; under
-    // `LLRM_NO_LICM` the slot stays and holds nothing. DEVIATE FMULADD-SPLIT:
+    // `LLRM_NO_LICM` the slot stays and holds nothing. FMULADD-SPLIT:
     // each one splits the products it could hoist first, loops at -O1 having
     // no other slot where the factors stand outside.
     let licm = |name, speculate| -> Box<dyn FunctionPass> {
@@ -1083,7 +1077,7 @@ pub(crate) fn llvm_order(
                         },
                     }),
                 ),
-                // DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-11-27): a
+                // DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-12-21): a
                 // one-pointer `va_list` is a slot SROA can promote.
                 slot("vastart@1178", Box::new(crate::vastart::VaStart)),
                 sroa("sroa@1179"),
@@ -1104,7 +1098,7 @@ pub(crate) fn llvm_order(
             }),
             combine("combine@1242"),
             dead("dead@1242"),
-            // DEVIATE BACKTHREAD-REL: before `decide@1244` makes selects of the
+            // BACKTHREAD-REL: before `decide@1244` makes selects of the
             // branches.
             slot(
                 "backthread@1243",
@@ -1720,8 +1714,13 @@ pub fn constrain_allocas(program: &mut Program) -> Result<(), String> {
 /// A defined global stating less than its type's emitted alignment
 /// (`Machine::emitted_global_alignments`) states that alignment, as the pin's
 /// `getGVAlignment` emits it (max(stated, ABI) under its backend's datalayout,
-/// AsmPrinter.cpp#L382). A global in a section keeps its own.
-pub fn raise_globals_to_emitted_alignment(program: &mut Program) -> Result<(), String> {
+/// AsmPrinter.cpp#L382). A global in a section keeps its own. `if_free`
+/// (-Os): the raise is kept only where its padding is free
+/// (`GlobalVariable::align_if_free`).
+pub fn raise_globals_to_emitted_alignment(
+    program: &mut Program,
+    if_free: bool,
+) -> Result<(), String> {
     let Some(specs) = program.target.emitted_global_alignments() else { return Ok(()) };
     for module in &mut program.modules {
         let Some(own) = module.datalayout.as_deref() else { continue };
@@ -1733,7 +1732,8 @@ pub fn raise_globals_to_emitted_alignment(program: &mut Program) -> Result<(), S
             let (Some(stated), Some(_)) = (variable.align, variable.initializer) else { continue };
             let floor = emitted.align(&context.types, variable.ty);
             if !in_section && floor > stated {
-                variable.align = Some(floor);
+                let kept = if if_free { &mut variable.align_if_free } else { &mut variable.align };
+                *kept = Some(kept.map_or(floor, |raised| raised.max(floor)));
             }
         }
     }
@@ -1747,10 +1747,8 @@ pub fn recorded(
 ) -> Result<Vec<Stage>, String> {
     refuse_vectors(program)?;
     constrain_allocas(program)?;
-    // Above -Os only: at -Os bytes decide, and the ABI alignment packs tighter.
-    if !applied.options.prefers_size() {
-        raise_globals_to_emitted_alignment(program)?;
-    }
+    // At -Os bytes decide: the raise stays only where its padding is free.
+    raise_globals_to_emitted_alignment(program, applied.options.prefers_size())?;
     timed();
     let mut manager = PassManager::default();
     manager.verify_each = llrm_support::debug::verifying();
@@ -1992,7 +1990,7 @@ pub fn recorded(
     // not run through the simplification pipeline again.
     if let Some(stage) = late_stage {
         manager.add(stage);
-        // DEVIATE WRITEONLY-LATE (`Tti::write_only_after_late_unroll`).
+        // WRITEONLY-LATE (`Tti::write_only_after_late_unroll`).
         if program.target.tti().is_some_and(|tti| tti.write_only_after_late_unroll()) {
             manager.add_module(globalopt::WriteOnly);
             manager.add(dead::Dead);
@@ -2009,6 +2007,12 @@ pub fn recorded(
     // again after each edit, as gcc's passes after IPA read the modref
     // summaries it made there.
     manager.freeze::<Summaries>();
+    // The pin's `IndirectBrExpandPass`, first of the target's `addIRPasses`
+    // (WebAssemblyTargetMachine.cpp#L329): LSR and CodeGenPrepare see the
+    // switch, not the `indirectbr`.
+    if program.target.tti().is_some_and(|tti| tti.expands_indirect_br()) {
+        manager.add_module(crate::indirectbrexpand::IndirectBrExpand);
+    }
     // `AArch64PassConfig::addIRPasses`, after AtomicExpand and before LSR.
     if applied.options.atomic_cfg_tidy && applied.options.simplifycfg {
         manager.add(simplifycfg::SimplifyCfg { options: simplifycfg::Options::ATOMIC_TIDY });
@@ -2087,7 +2091,7 @@ pub fn recorded(
     // After gvn's last partial redundancy elimination, which makes the phis it
     // sinks.
     // The pin's `addIRPasses` slot for SelectOptimize, before CodeGenPrepare;
-    // DEVIATE SELOPT-C at the speed rate.
+    // SELOPT-C at the speed rate.
     if applied.options.prices_bytes() && applied.options.wanted("selectoptimize") {
         manager.add(crate::selectoptimize::SelectOptimizePass { late: false });
     }
@@ -2137,11 +2141,6 @@ pub fn recorded(
     if applied.options.wanted("extload") {
         manager.add(extload::ExtLoad);
     }
-    // DEVIATE D1 of `zeromerge` (owner m16, exit 2026-11-20): after SROA and
-    // loop idioms made the fills.
-    if applied.options.wanted("zeromerge") {
-        manager.add(zeromerge::ZeroMerge);
-    }
     // Last of the passes that reshape the body, as gcc's `pass_lower_switch`
     // follows its optimizations.
     if applied.options.switch_conversion && applied.options.wanted("switchconv") {
@@ -2161,7 +2160,7 @@ pub fn recorded(
     // The pin's last module pass (PassBuilderPipelines.cpp#L1714), after every
     // body is final.
     // `MergeFunctions`: off in the pin's pipeline; a target that wants it at
-    // -Os says so (DEVIATE MERGEFUNC-OS).
+    // -Os says so (MERGEFUNC-OS).
     if applied.options.optimize
         && applied.options.prefers_size()
         && program.target.tti().is_some_and(|tti| tti.merge_functions_at_size())
@@ -2186,10 +2185,6 @@ pub fn recorded(
     }
     if applied.options.stored_homes {
         manager.add_module(crate::homes::Homes);
-    }
-    // `addIRPasses`: the last IR pass, as the pin's `IndirectBrExpandPass`.
-    if program.target.tti().is_some_and(|tti| tti.expands_indirect_br()) {
-        manager.add_module(crate::indirectbrexpand::IndirectBrExpand);
     }
     let done = manager.run(program);
     if llrm_support::env_flag!("LLRM_CHECK_CAPTURES_MODULE") {
@@ -2257,7 +2252,7 @@ pub fn strength_slot(applied: &Applied) -> Vec<Box<dyn FunctionPass>> {
         // where the divide stays.
         passes.push(Box::new(crate::remidiom::RemainderIdiom { size: applied.options.prefers_size() }));
         // A divide whose operands ScalarEvolution proves narrow, in the narrow
-        // type, where the target has one (DEVIATE NRW-1); at speed
+        // type, where the target has one (NRW-1); at speed
         // only: the call it replaces is the smaller code.
         if applied.options.wanted("narrowrange") && !applied.options.prefers_size() && !applied.options.at_o1() {
             passes.push(Box::new(crate::narrowrange::NarrowByRange));

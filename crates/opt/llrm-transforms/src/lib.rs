@@ -110,6 +110,7 @@ pub mod cgpsplitgep;
 #[cfg(test)]
 mod cgpsplitgep_tests;
 pub mod cgpswitch;
+pub mod cgpunmerge;
 pub mod cmpopt;
 #[cfg(test)]
 mod codegen_slots_tests;
@@ -352,7 +353,6 @@ pub mod loopunrollloadcse;
 pub mod loopunrollpass;
 pub mod loopunrollruntime;
 pub mod loopvectorize;
-pub mod loopvectorizeaccumulator;
 pub mod loopvectorizeearlyexit;
 pub mod loopvectorizeinterleave;
 pub mod loopvectorizelegality;
@@ -507,7 +507,6 @@ pub mod widenreturns;
 #[cfg(test)]
 mod widenreturns_tests;
 pub mod window;
-pub mod zeromerge;
 // Not ported, meaning nothing where a value is whole: `wholephis` and
 // `wholestores` joined word halves of the old MIR's split values (called
 // from `algebraic`).

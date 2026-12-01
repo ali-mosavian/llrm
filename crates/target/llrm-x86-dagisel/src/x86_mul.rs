@@ -74,7 +74,7 @@ pub fn magic_is_wider(
     // SD444 widened to the unsigned case, flat targets only (m16 unmeasured).
     let sign = u32::from(zeros == 0 && (signed || flat));
     let longest = width - zeros.min(width);
-    // DEVIATE SD444-HALF (owner x86-m32, exit 2026-11-24), flat targets: a
+    // DEVIATE SD444-HALF (owner x86-m32, exit 2026-12-21), flat targets: a
     // variable whose length is not known is priced at half its width, the
     // mean of a log-uniform length, so a constant of that many bits goes to
     // EAX. One bit short of the full width left `x % 7`'s 30-bit magic the
@@ -82,6 +82,11 @@ pub fn magic_is_wider(
     // own bits: recmany -O2 187010 -> 156108 clk, recsum -32%, x_rle -21%,
     // x_loop_interchange -10%. A wrong guess costs at most the constant's
     // bits less the variable's.
+    // Measured 2026-12-01 by ablation (the pin's value for this id, stamp
+    // 4d95b42c51), the pin's minus ours: QB m32 whole +51 B O1, +95 B O2, +79
+    // B O3 (6 to 7 modules each); vsgcc clocks x1.21 O1, x1.26 O2 and O3
+    // (recsum x1.47). Exit 2026-12-21: re-measured; it goes when the pin's is
+    // no worse.
     if flat {
         return bits >= longest.div_ceil(2);
     }

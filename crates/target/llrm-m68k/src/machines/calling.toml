@@ -1,6 +1,9 @@
 # The m68k C ABI at the pin (M68kCallingConv.td, CC_M68k_C and RetCC_M68k_C): every argument is promoted to a
 # 4-byte stack slot, pushed in order and removed by the caller. A result is in d0, then d1 (a pointer in a0).
 # DEVIATE: the `inreg` (d0, d1), `nest` (a1) and byval arguments, and the Fast convention, are not described.
+# DEVIATE: struct results are gcc's m68k-linux ones, which glibc is built with: 1, 2, 4 or 8 bytes in d0 (d0:d1), a
+# larger one through a buffer whose address arrives in a1 and is returned in a0. The pin takes that address as the first
+# stack argument, popped by the callee, and returns it in d0 (M68kISelLowering.cpp L879, L1016, L1143 at d1106deb71cc).
 default = "c"
 private = "c"
 
@@ -28,8 +31,9 @@ preserved = [["d2", "d2"], ["d3", "d3"], ["d4", "d4"], ["d5", "d5"], ["d6", "d6"
 clobbered = ["d0", "d1", "a0", "a1", "ccr"]
 entry_state = []
 aggregate = "hidden-pointer"
-aggregate_in_register_bytes = []
-aggregate_pointer = "after-arguments"
+aggregate_in_register_bytes = [1, 2, 4, 8]
+aggregate_pointer = "register"
+aggregate_pointer_register = "a1"
 aggregate_pointer_returned = "a0"
 aggregate_pointer_popped_by = "caller"
 promotion = "slot"

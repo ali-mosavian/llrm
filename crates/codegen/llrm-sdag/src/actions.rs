@@ -191,7 +191,10 @@ pub struct TargetLowering {
     /// A float constant is canonically positive (gcc's `negate_expr_p`): only a
     /// negative one is cheap to negate.
     positive_fp_constants: bool,
-    /// DEVIATE SOFT-UITOFP-NONNEG (owner m68k, exit 2026-11-24): a soft-float
+    /// DEVIATE SOFT-UITOFP-NONNEG (owner m68k, exit 2027-01-31, measured
+    /// 2026-12-01 at 522b912cf1, QB 126 modules, off minus on: 68000 +42..+52
+    /// B, 68020 +22..+30 B at every level; 68020 -O1 modeled clocks off/on
+    /// geomean 0.99905 over 84 programs, inside the noise): a soft-float
     /// `uitofp` of a value known to be non-negative calls the signed
     /// routine (gcc's `floatunsisf` is a different, larger one), so a program
     /// that converts with both links one.
@@ -202,9 +205,6 @@ pub struct TargetLowering {
     /// The function is built for size: an `i64` divide calls the target's size
     /// routine.
     small_divide: bool,
-    /// DEVIATE DIV-HOT: an `i64` divide in a block that runs more than once a
-    /// call takes the speed routine even where `small_divide` is on.
-    fast_divide_in_loops: bool,
     /// The function is built for size alone (-Os), not -O1 where clocks are
     /// strict too: an `i64` divide by a dword takes the size form that
     /// always does two `div`s.
@@ -295,7 +295,6 @@ impl TargetLowering {
             signed_conversion_of_nonneg: false,
             inline_constant_mul: None,
             small_divide: false,
-            fast_divide_in_loops: false,
             size_only: false,
             libcall_symbols: HashMap::default(),
             c_symbol: None,
@@ -336,14 +335,13 @@ impl TargetLowering {
         }
         // `RTLIB::CTLZ_I32` and the rest (RuntimeLibcalls.td): the pin names
         // clz and popcount at i32, i64 and i128, no cttz and no i16.
-        // DEVIATE BC1 (owner softfloat, exit 2026-11-30): `__ctz*2` for a
+        // DEVIATE BC1 (owner m68k; see `legalize_types`): `__ctz*2` for a
         // zero-poison cttz, and libgcc's `__clzhi2`, `__ctzhi2`,
         // `__popcounthi2` for the 8-bit targets' i16. A name is
         // only called where the target's action for the op and type is
         // `LibCall`. Upstream check: at each pin bump, grep
         // RuntimeLibcalls.td for CTTZ and an i16 count; where the pin names
-        // one, take its name and drop the row. Exit: 2026-11-30 (decide: keep
-        // as a recorded deviation or drop).
+        // one, take its name and drop the row.
         let counts: [(MVT, [&'static str; 3]); 4] = [
             (MVT::I16, ["__clzhi2", "__popcounthi2", "__ctzhi2"]),
             (MVT::I32, ["__clzsi2", "__popcountsi2", "__ctzsi2"]),
@@ -371,6 +369,21 @@ impl TargetLowering {
                 let name = libcalls::name(call(vt)).expect("the pin names f32 and f64 arithmetic");
                 self.set_libcall_name(op, vt, name);
             }
+        }
+    }
+
+    /// `RTLIB::ADD_F80` and the rest: libgcc's names for the `f80` arithmetic a
+    /// target with no x87 calls (DEVIATE M68K-F80-SOFT-LIBCALLS, see
+    /// `libcalls`).
+    pub fn set_soft_f80_libcall_names(&mut self) {
+        for (op, call) in [
+            (ISD::FAdd, Libcall::Add(MVT::F80)),
+            (ISD::FSub, Libcall::Sub(MVT::F80)),
+            (ISD::FMul, Libcall::Mul(MVT::F80)),
+            (ISD::FDiv, Libcall::Div(MVT::F80)),
+        ] {
+            let name = libcalls::name(call).expect("the table names f80 arithmetic");
+            self.set_libcall_name(op, MVT::F80, name);
         }
     }
 
@@ -485,7 +498,10 @@ impl TargetLowering {
         self.libcall_for_small_variable_shift = true;
     }
 
-    /// DEVIATE FP3 (owner x87, exit 2026-11-28): gcc's `negate_expr_p` calls
+    /// DEVIATE FP3 (owner x86-m16, exit 2026-12-22, measured 2026-12-01 by
+    /// ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
+    /// minus ours: m16 +4 B in 2 files of 542 at every level, m32 equal; goes
+    /// when the pin's is no worse): gcc's `negate_expr_p` calls
     /// only a negative real constant cheap to negate, so `a + y * -K` is `a
     /// - y * K` and a pool keeps one cell for `K` and `-K`.
     pub fn set_positive_fp_constants(&mut self) {
@@ -723,17 +739,6 @@ impl TargetLowering {
 
     pub fn small_divide(&self) -> bool {
         self.small_divide
-    }
-
-    pub fn set_fast_divide_in_loops(
-        &mut self,
-        on: bool,
-    ) {
-        self.fast_divide_in_loops = on;
-    }
-
-    pub fn fast_divide_in_loops(&self) -> bool {
-        self.fast_divide_in_loops
     }
 
     pub fn set_size_only(
@@ -1054,9 +1059,15 @@ impl TargetLowering {
         // A `BUILD_VECTOR` is selected by no pattern: the legalizer expands a
         // constant one to a pool load (`ExpandBUILD_VECTOR`) and any other
         // through the stack (`ExpandVectorBuildThroughStack`). DEVIATE X86V3
-        // (owner llrm-target-x86-m64-b, exit 2026-11-20, the C2 PR): the pin's
-        // `LowerBUILD_VECTOR` makes a splat `movd` + `pshufd` and the
-        // rest `punpck`/`pinsr`; the stack form is correct and slower.
+        // (owner x86-m64, exit 2026-12-31 or when the ports of
+        // `X86TargetLowering::LowerBUILD_VECTOR` and `lowerVECTOR_SHUFFLE`
+        // land; measured 2026-12-01, the pin's llc on our IR, ours/pin
+        // instructions per run, attributed by opcode diff: matmul O2 1.111
+        // (shuffles: the pin's `movsd` blend, `pslldq`), tile O2/O3 1.053
+        // (a `v8i16` splat and its truncate: 7 ops, the pin's `movd` +
+        // `pshuflw` + `pshufd`), recchop O3 1.018 (7 shuffles through the
+        // stack), recchop O2 1.016 unattributed, shellsort 0.997-1.000): the
+        // stack form is correct and slower.
         t.set_ops(&[ISD::BuildVector], &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Expand);
         // `LowerBUILD_VECTOR`: a splat of a scalar is `movd` + `pshufd`; the
         // other builds (and the constant ones, a pool load) stay the
@@ -1097,8 +1108,8 @@ impl TargetLowering {
         );
         // `LowerINSERT_VECTOR_ELT`: lane 0 of an undefined or zero vector is a
         // `movd`; another position is `ExpandINSERT_VECTOR_ELT` (the stack).
-        // DEVIATE X86V3 (owner llrm-target-x86-m64-b, exit 2026-11-24):
-        // the pin shuffles (`movss`, `punpck`) or uses
+        // DEVIATE X86V3 (owner x86-m64): the pin shuffles (`movss`, `punpck`)
+        // or uses
         // `pinsrw`/`pinsrb`.
         t.set_ops(&[ISD::InsertVectorElt], &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Custom);
         // `LowerEXTRACT_VECTOR_ELT`: a constant lane is a shuffle and a `movd`;
@@ -1113,8 +1124,8 @@ impl TargetLowering {
         // The SSE2 float vectors (`v4f32`, `v2f64`): `addps`..`divpd` are
         // patterns; builds, shuffles, lane inserts and extracts take
         // the expansions (a constant is a pool load, the rest goes through the
-        // stack). DEVIATE X86V3 (owner llrm-target-x86-m64-b, exit
-        // 2026-11-24): the pin shuffles (`shufps`, `unpcklpd`, `movss`).
+        // stack). DEVIATE X86V3 (owner x86-m64): the pin shuffles (`shufps`,
+        // `unpcklpd`, `movss`).
         let float_vectors = [MVT::V4F32, MVT::V2F64];
         t.set_ops(
             &[ISD::BuildVector, ISD::VectorShuffle, ISD::InsertVectorElt, ISD::ScalarToVector],
@@ -1133,6 +1144,14 @@ impl TargetLowering {
         // `LowerMUL`: `v4i32` without `pmulld` is `pmuludq` on the even and the
         // odd lanes; `v2i64` without `pmullq` is three `pmuludq`.
         t.set_ops(&[ISD::Mul], &[MVT::V4I32, MVT::V16I8, MVT::V2I64], Action::Custom);
+        // The pin's default for every vector type, then `LowerMULH`'s: the
+        // high multiply is `pmulhw` for `v8i16` and a sequence for `v4i32`;
+        // the rest is expanded (no node, so no divide by a constant of
+        // `v2i64` is a multiply).
+        let mulh = [ISD::MulHU, ISD::MulHS, ISD::UMulLoHi, ISD::SMulLoHi];
+        t.set_ops(&mulh, &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Expand);
+        t.set_ops(&[ISD::MulHU, ISD::MulHS], &[MVT::V4I32], Action::Custom);
+        t.set_ops(&[ISD::MulHU, ISD::MulHS], &[MVT::V8I16], Action::Legal);
         // `LowerShift`: every 128-bit integer shift (`psllw`... by a constant
         // or a register, and the sequences for the rest; the 64-bit arithmetic
         // shift, `psraq` being AVX-512, is `srl`/`xor`/`sub`).
@@ -1146,9 +1165,11 @@ impl TargetLowering {
             Action::Custom,
         );
         // The product and the minima and maxima stay `expandVecReduce`: the
-        // spilled lanes folded as scalars. DEVIATE X86V4 (owner
-        // llrm-target-x86-m64-b, exit 2026-11-24): the pin shuffles those too
-        // (a vector multiply, `pcmpgt` and blend steps).
+        // spilled lanes folded as scalars. DEVIATE X86V4 (owner x86-m64, exit
+        // 2026-12-31 or when the port of `ExpandReductions`'s
+        // `getShuffleReduction` for them lands; measured 2026-12-01: no
+        // kernel in the 31 native programs at O2/O3): the pin shuffles those
+        // too (a vector multiply, `pcmpgt` and blend steps).
         t.set_ops(
             &[ISD::VecReduceMul, ISD::VecReduceSMax, ISD::VecReduceSMin, ISD::VecReduceUMax, ISD::VecReduceUMin],
             &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64],
@@ -1650,6 +1671,11 @@ impl TargetLowering {
                 t.set_ops(&[PseudoFMin, PseudoFMax], &[vt], Legal);
                 // (no FSINCOS node here: nothing builds one)
                 t.set_ops(&[FSin, FCos], &[vt], Expand);
+                // The x87 sequences (`LN_Fp80` and its kin) take an x87
+                // operand, not an XMM one: they run in `f80` and round back.
+                // DEVIATE FLOAT-FN-PROMOTE-1 x86 2026-12-15: the pin expands
+                // these to libcalls; x86 has no libm. Exit: a libm for x86-64.
+                t.set_ops(&[FLog, FLog2, FExp, FExp2, FAtan], &[vt], Promote);
                 // The pin's `rint` of an SSE value, strict or not, is the
                 // routine `rint`/`rintf` (`roundsd` needs SSE4.1); `frndint`
                 // is the x87's, and this type is not in an x87 register.

@@ -38,7 +38,7 @@ use llrm_transforms::trial::{self, differing, only};
 
 use super::{Options, assembled, assembled_module, compiled_module, optimized_program, stage_files};
 use crate::backend::cpu::Profile;
-use crate::backend::{executed, masm};
+use crate::backend::{assemble, combiner, executed, masm};
 
 /// The -O1 trial's loop-size limit, on a target that states one.
 fn o1_unroll_limit(options: &Options) -> Option<u32> {
@@ -59,7 +59,7 @@ enum Dimension {
     RotateMore,
     /// DEVIATE UNROLL-OS-TRIAL: unroll the loops under this size that the -Os
     /// threshold refused.
-    Unroll { limit: u32, bytes_strict: bool },
+    Unroll { limit: u32 },
     /// DEVIATE JT-LATCH-TRIAL: JumpThreading does not copy a loop latch.
     KeepLatch,
     /// DEVIATE SWITCH-LOOKUP-TRIAL: no switch becomes a lookup table.
@@ -162,7 +162,7 @@ impl Dimension {
             all.push(Dimension::KeepHotCalls);
         }
         if let Some(limit) = tti.unroll_trial_at_size().filter(|_| !NO_SIZE_UNROLL.with(|one| one.get())) {
-            all.push(Dimension::Unroll { limit, bytes_strict: tti.unroll_trial_bytes_strict() });
+            all.push(Dimension::Unroll { limit });
         }
         if tti.rotation_guard_must_fold_at_size() && tti.rotation_trial_at_size() && tti.rotation_hot_at_size() {
             all.push(Dimension::RotateMore);
@@ -181,7 +181,7 @@ impl Dimension {
         match self {
             Dimension::Unrotate { .. } => trial::with_unrotated(body),
             Dimension::RotateMore { .. } => trial::with_more_rotation(body),
-            Dimension::Unroll { limit, .. } => trial::with(limit, body),
+            Dimension::Unroll { limit } => trial::with(limit, body),
             Dimension::KeepLatch => trial::with_kept_latches(body),
             Dimension::KeepSwitch => trial::with_refused_lookup_tables(body),
             Dimension::KeepCopyLoop => trial::with_kept_copy_loops(body),
@@ -258,13 +258,7 @@ impl Dimension {
         (kept_sizes, kept_work): (Sizes, Option<f64>),
         (other_sizes, other_work): (Sizes, Option<f64>),
     ) -> (i64, Option<f64>) {
-        // A bytes-strict unroll trial compares the code alone: the constants a
-        // loop's removal frees are data, which a code-size column does
-        // not count.
-        let strict = matches!(self, Dimension::Unroll { bytes_strict: true, .. });
-        let (kept_bytes, other_bytes) =
-            if strict { (kept_sizes.code, other_sizes.code) } else { (kept_sizes.total(), other_sizes.total()) };
-        (other_bytes - kept_bytes, kept_work.zip(other_work).map(|(kept, other)| kept - other))
+        (other_sizes.total() - kept_sizes.total(), kept_work.zip(other_work).map(|(kept, other)| kept - other))
     }
 }
 
@@ -412,6 +406,11 @@ struct Variant {
     folded: bool,
     /// A function calls a locally binding callee the facts skip.
     ipra: bool,
+    /// The combiner left a chain alone for its -Os size rule.
+    chain: bool,
+    /// The functions as this variant's assembly made them, for the second
+    /// assembly of COMBINER-OS-TRIAL to take the unchanged ones from.
+    memo: Option<assemble::Memo>,
 }
 
 /// `program` assembled, noting whether the backend folded a leaf.
@@ -422,9 +421,12 @@ fn built(
 ) -> Result<Variant, String> {
     let _ = crate::backend::leaffold::take_folded();
     let _ = trial::take_ipra_matters();
-    let built = assembled(&program, name, options)?;
+    let _ = combiner::left_at_size();
+    let (built, memo) = assemble::recording(|| assembled(&program, name, options));
+    let built = built?;
     let ipra = trial::take_ipra_matters();
-    Ok(Variant { built, program, folded: crate::backend::leaffold::take_folded(), ipra })
+    let chain = combiner::left_at_size();
+    Ok(Variant { built, program, folded: crate::backend::leaffold::take_folded(), ipra, chain, memo })
 }
 
 /// DEVIATE LEAF-FOLD-TRIAL: where the backend folded a leaf's constant into the
@@ -444,32 +446,55 @@ fn with_leaf_trial(
             (Some(a), Some(b)) if b.total() < a.total()
         )
     };
+    // The module assembled again under each trial's setting; a trial kept stays
+    // on for the ones after it.
+    let (mut ipra_on, mut chain_on) = (false, false);
+    let remade = |ipra_on: bool, chain_on: bool| {
+        combiner::rebuilding(chain_on, || {
+            if ipra_on {
+                trial::with_ipra_binds_local(|| assembled(&variant.program, name, options))
+            } else {
+                assembled(&variant.program, name, options)
+            }
+        })
+    };
     // DEVIATE IPRA-OS-TRIAL: the module assembled with the locally binding
     // callees' register facts, kept where the object is smaller.
-    let mut ipra_on = false;
     if variant.ipra && ipra_trial(options) {
-        let second = trial::with_ipra_binds_local(|| assembled(&variant.program, name, options))?;
+        let (second, memo) = assemble::recording(|| remade(true, false));
+        let second = second?;
         ipra_on = smaller_than(&variant.built, &second);
         if llrm_support::debug::enabled("trial") {
             eprintln!("trial ipra-local: {}", if ipra_on { "kept" } else { "put back" });
         }
         if ipra_on {
             variant.built = second;
+            variant.memo = memo;
+        }
+    }
+    // COMBINER-OS-TRIAL: where the combiner left a chain
+    // for its size rule, the module is assembled with the rule lifted and kept
+    // where it is smaller (clocks break a tie).
+    if variant.chain && combiner_trial(options) {
+        let second = match &variant.memo {
+            Some(memo) => assemble::reusing(memo, || remade(ipra_on, true)),
+            None => remade(ipra_on, true),
+        }?;
+        chain_on = combiner_pays(&variant.built, &second, options, unpadded)?;
+        if llrm_support::debug::enabled("trial") {
+            eprintln!("trial combiner-os: {}", if chain_on { "kept" } else { "put back" });
+        }
+        if chain_on {
+            variant.built = second;
         }
     }
     if !variant.folded || !leaf_fold_trial(options) {
-        if ipra_on {
+        if ipra_on || chain_on {
             stage_files(options, "", &variant.built)?;
         }
         return Ok(variant.built);
     }
-    let second = crate::backend::leaffold::without(|| {
-        if ipra_on {
-            trial::with_ipra_binds_local(|| assembled(&variant.program, name, options))
-        } else {
-            assembled(&variant.program, name, options)
-        }
-    })?;
+    let second = crate::backend::leaffold::without(|| remade(ipra_on, chain_on))?;
     let smaller = smaller_than(&variant.built, &second);
     if llrm_support::debug::enabled("trial") {
         eprintln!("trial leaffold: {}", if smaller { "put back" } else { "kept" });
@@ -477,6 +502,28 @@ fn with_leaf_trial(
     let chosen = if smaller { second } else { variant.built };
     stage_files(options, "", &chosen)?;
     Ok(chosen)
+}
+
+/// Whether `second` replaces `first`: `trial::chooses_at_size_priced` on the
+/// unpadded bytes, the clocks priced only on a tie.
+fn combiner_pays(
+    first: &masm::Module,
+    second: &masm::Module,
+    options: &Options,
+    unpadded: &dyn Fn(&masm::Module) -> Option<Sizes>,
+) -> Result<bool, String> {
+    let (Some(kept), Some(other)) = (unpadded(first), unpadded(second)) else { return Ok(false) };
+    trial::chooses_at_size_priced(other.total() - kept.total(), || {
+        let priced = |built: &masm::Module| rotation_work(built, options, false, false);
+        priced(first).zip(priced(second)).map(|(was, is)| was - is).ok_or_else(|| String::from("unpriced"))
+    })
+    .or_else(|_| Ok(false))
+}
+
+/// Whether the module is assembled with and without COMBINER-OS-TRIAL: a size
+/// build.
+fn combiner_trial(options: &Options) -> bool {
+    options.cpu().is_ok_and(|cpu| cpu.size) && !combiner::trial_off()
 }
 
 /// Whether the module is assembled with and without IPRA-OS-TRIAL: a size
@@ -523,11 +570,11 @@ pub fn compiled_module_trying(
     unpadded: &dyn Fn(&masm::Module) -> Option<Sizes>,
 ) -> Result<masm::Module, String> {
     if let Some(limit) = o1_unroll_limit(options) {
-        return compiled_module_at_o1(module, name, options, limit, bytes, unpadded);
+        return compiled_module_at_o1(module, name, options, limit, bytes);
     }
     let dimensions = if over_trial_cap(&module, options) { Vec::new() } else { Dimension::of(options) };
     if dimensions.is_empty() {
-        if !leaf_fold_trial(options) && !ipra_trial(options) {
+        if !leaf_fold_trial(options) && !ipra_trial(options) && !combiner_trial(options) {
             return compiled_module(module, name, options);
         }
         let variant = built(optimized_program(module, options)?, name, options)?;
@@ -544,13 +591,7 @@ fn compiled_module_at_o1(
     options: &Options,
     limit: u32,
     bytes: &dyn Fn(&masm::Module) -> Option<i64>,
-    unpadded: &dyn Fn(&masm::Module) -> Option<Sizes>,
 ) -> Result<masm::Module, String> {
-    // A bytes-strict target (`unroll_trial_bytes_strict`) compares the code
-    // alone, as at -Os: the constants a loop's removal frees are data,
-    // which a code-size column does not count (call_cleanup_keeps_pair +13 B).
-    let strict =
-        options.cpu().ok().and_then(|cpu| cpu.target().tti()).is_some_and(|tti| tti.unroll_trial_bytes_strict());
     let _ = trial::take();
     let kept = optimized_program(module.clone(), options)?;
     if trial::take().0.is_empty() {
@@ -563,7 +604,7 @@ fn compiled_module_at_o1(
     let other = assembled(&other, name, &again)?;
     let price = |built: &masm::Module| -> Option<(i64, f64)> {
         let work = built.procedures.iter().map(|one| executed::work(&one.body)).sum::<Option<f64>>()?;
-        Some((if strict { unpadded(built)?.code } else { bytes(built)? }, work))
+        Some((bytes(built)?, work))
     };
     let (Some(kept_price), Some(other_price)) = (price(&kept), price(&other)) else { return Ok(kept) };
     let added = other_price.0 - kept_price.0;
@@ -770,11 +811,10 @@ pub fn without_size_unroll<T>(body: impl FnOnce() -> T) -> T {
 mod tests {
     use super::{Dimension, Sizes};
 
-    const ALL: [Dimension; 11] = [
+    const ALL: [Dimension; 10] = [
         Dimension::Unrotate,
         Dimension::RotateMore,
-        Dimension::Unroll { limit: 16, bytes_strict: false },
-        Dimension::Unroll { limit: 16, bytes_strict: true },
+        Dimension::Unroll { limit: 16 },
         Dimension::KeepLatch,
         Dimension::KeepSwitch,
         Dimension::KeepCopyLoop,

@@ -2,7 +2,7 @@
 //! what folds the rest: a fill-and-sum of five ints (64 B against 4: `moveq
 //! #35`) and a nest whose inner loop sets `b` to a constant (54 B against 40,
 //! the peel `computePeelCount` never takes at optsize). The -Os trial
-//! (UNROLL-OS-TRIAL, PEEL-OS-TRIAL) compiles them and keeps what is smaller.
+//! (UNROLL-OS-TRIAL) compiles them and keeps what is smaller.
 
 use llrm_m68k::driver::{Level, cpu_of, object};
 

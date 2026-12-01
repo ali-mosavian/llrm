@@ -18,6 +18,56 @@ pub struct PointerSpec {
     pub unstable: bool,
 }
 
+/// How an `x86_fp80` lies in memory: the one place that knows, so every site
+/// that writes or reads its bytes (a global's initializer, a load of constant
+/// memory) asks [`DataLayout::f80_image`] and [`DataLayout::f80_bytes`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum F80Image {
+    /// The 80 bits as one integer, low byte first: 10 bytes (x87).
+    Contiguous,
+    /// The 68881's: the sign and 15-bit exponent as a big-endian word, a zero
+    /// word, then the 64-bit mantissa, big-endian: 12 bytes. It is the layout
+    /// of every big-endian target with the type (m68k), as the `fmove.x` that
+    /// loads and stores it reads it.
+    ExponentPadMantissa,
+}
+
+impl F80Image {
+    /// The image of a target: every big-endian target with the type is the
+    /// 68881's.
+    pub const fn of(big_endian: bool) -> Self {
+        if big_endian { F80Image::ExponentPadMantissa } else { F80Image::Contiguous }
+    }
+
+    /// The bytes a value of this image occupies.
+    pub const fn bytes(self) -> usize {
+        match self {
+            F80Image::Contiguous => 10,
+            F80Image::ExponentPadMantissa => 12,
+        }
+    }
+}
+
+/// Where a global's bytes lie, which decides whether padding it is free
+/// (`DataLayout::free_padding`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    /// In a segment the image stores no bytes of (BSS).
+    Unstored,
+    /// In stored data, at an offset not known yet.
+    Stored,
+    /// In stored data at `offset` of a segment that starts `segment`-aligned.
+    At { offset: i64, segment: i64 },
+}
+
+impl Placement {
+    /// BSS where `uninitialized`, else stored data at an offset not known yet.
+    #[must_use]
+    pub fn bss(uninitialized: bool) -> Self {
+        if uninitialized { Self::Unstored } else { Self::Stored }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DataLayout {
     pub big_endian: bool,
@@ -411,6 +461,25 @@ impl DataLayout {
         }
     }
 
+    /// Whether aligning an item at `place` to `to` costs the image no byte:
+    /// the one predicate every raise kept only where free asks (DEVIATE
+    /// ZEROINIT-PREFERRED-ALIGN, `global_align`, and the -Os data of
+    /// DATA-ORDER-OS). Free in a segment the image stores no bytes of, or at
+    /// an offset already a multiple of `to` in a segment that starts at least
+    /// that aligned: stating it pads nothing and raises no segment the linker
+    /// would pad before.
+    #[must_use]
+    pub fn free_padding(
+        place: Placement,
+        to: i64,
+    ) -> bool {
+        match place {
+            Placement::Unstored => true,
+            Placement::Stored => false,
+            Placement::At { offset, segment } => offset % to == 0 && segment >= to,
+        }
+    }
+
     /// The alignment a global variable is emitted at:
     /// `DataLayout::getPreferredAlign(GV)`
     /// (<https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/IR/DataLayout.cpp#L1003-L1038>)
@@ -422,10 +491,10 @@ impl DataLayout {
     /// A stated alignment of a global in a section is kept exactly.
     ///
     /// DEVIATE ZEROINIT-PREFERRED-ALIGN: where the padding costs the image no
-    /// byte (`free_padding`: the emitter stores the global as uninitialized
-    /// data), a stated alignment below the preferred one is raised to it, not
-    /// only to the ABI's, and to `if_free`, the raise a pass left for here
-    /// where size is preferred: it trades nothing for aligned accesses.
+    /// byte (`free_padding` at `place`), a stated alignment below the
+    /// preferred one is raised to it, not only to the ABI's, and to `if_free`,
+    /// the raise a pass left for here where size is preferred: it trades
+    /// nothing for aligned accesses.
     pub fn global_align(
         &self,
         types: &Types,
@@ -434,19 +503,37 @@ impl DataLayout {
         in_section: bool,
         initialized: bool,
         large_to_16: bool,
-        free_padding: bool,
+        place: Placement,
+        if_free: Option<u64>,
+    ) -> u64 {
+        let align =
+            |free: bool| self.global_align_if(types, ty, stated, in_section, initialized, large_to_16, free, if_free);
+        let raised = align(true);
+        if Self::free_padding(place, raised as i64) { raised } else { align(false) }
+    }
+
+    /// `global_align` where its padding is free or not.
+    fn global_align_if(
+        &self,
+        types: &Types,
+        ty: TypeId,
+        stated: Option<u64>,
+        in_section: bool,
+        initialized: bool,
+        large_to_16: bool,
+        free: bool,
         if_free: Option<u64>,
     ) -> u64 {
         let mut align = self.pref_align(types, ty);
         match stated {
             Some(stated) if in_section => return stated,
             Some(stated) if stated >= align => align = stated,
-            Some(_) if free_padding => {}
+            Some(_) if free => {}
             Some(stated) => align = stated.max(self.align(types, ty)),
             None if large_to_16 && initialized && align < 16 && self.size_bits(types, ty) > 128 => align = 16,
             None => {}
         }
-        if free_padding {
+        if free {
             align = align.max(if_free.unwrap_or(1));
         }
         match stated {
@@ -556,6 +643,46 @@ impl DataLayout {
         }
     }
 
+    /// The image of an `x86_fp80` here: a big-endian layout has the 68881's.
+    pub fn f80_image(&self) -> F80Image {
+        F80Image::of(self.big_endian)
+    }
+
+    /// The memory image of the 80 bits `bits` (sign and exponent in 64..80).
+    pub fn f80_bytes(
+        &self,
+        bits: u128,
+    ) -> Vec<u8> {
+        match self.f80_image() {
+            F80Image::Contiguous => bits.to_le_bytes()[..10].to_vec(),
+            F80Image::ExponentPadMantissa => {
+                let mut bytes = Vec::with_capacity(12);
+                bytes.extend_from_slice(&((bits >> 64) as u16).to_be_bytes());
+                bytes.extend_from_slice(&[0, 0]);
+                bytes.extend_from_slice(&(bits as u64).to_be_bytes());
+                bytes
+            }
+        }
+    }
+
+    /// The 80 bits of a memory image ([`Self::f80_bytes`]'s inverse); `None`
+    /// for a slice of the wrong length.
+    pub fn f80_value(
+        &self,
+        image: &[u8],
+    ) -> Option<u128> {
+        if image.len() != self.f80_image().bytes() {
+            return None;
+        }
+        Some(match self.f80_image() {
+            F80Image::Contiguous => image.iter().rev().fold(0, |acc, byte| acc << 8 | u128::from(*byte)),
+            F80Image::ExponentPadMantissa => {
+                let exponent = u128::from(u16::from_be_bytes([image[0], image[1]]));
+                exponent << 64 | u128::from(u64::from_be_bytes(image[4..12].try_into().ok()?))
+            }
+        })
+    }
+
     /// The bytes a store of `ty` writes.
     pub fn store_size(
         &self,
@@ -563,6 +690,7 @@ impl DataLayout {
         ty: TypeId,
     ) -> u64 {
         match types.get(ty) {
+            Type::Float(FloatKind::X86Fp80) => self.f80_image().bytes() as u64,
             Type::Array { element, count } => self.alloc_size(types, *element) * count,
             Type::Struct { .. } | Type::Named(_) => self.shared_struct_layout(types, ty).0,
             _ => bytes(self.size_bits(types, ty)),
@@ -686,7 +814,19 @@ pub fn float_bits(kind: FloatKind) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::DataLayout;
+    use super::{DataLayout, Placement};
+
+    /// A raise is free in BSS, or at an offset already on the boundary of a
+    /// segment already that aligned; a word-aligned segment would have to be
+    /// raised, which the linker pays for before it.
+    #[test]
+    fn test_free_padding_is_bss_or_an_offset_on_the_boundary_of_a_segment_that_wide() {
+        assert!(DataLayout::free_padding(Placement::Unstored, 4));
+        assert!(!DataLayout::free_padding(Placement::Stored, 4));
+        assert!(DataLayout::free_padding(Placement::At { offset: 8, segment: 4 }, 4));
+        assert!(!DataLayout::free_padding(Placement::At { offset: 8, segment: 2 }, 4));
+        assert!(!DataLayout::free_padding(Placement::At { offset: 6, segment: 4 }, 4));
+    }
 
     /// `size_bits` and `store_size` called each other for a `metadata` type
     /// (the operand of a constrained FP intrinsic) until the stack ended:
@@ -802,7 +942,7 @@ mod tests {
         };
         let layout = DataLayout::parse("i32:32-i8:8").unwrap();
         let align = |name, stated, section, initialized| {
-            layout.global_align(types, of(name), stated, section, initialized, true, false, None)
+            layout.global_align(types, of(name), stated, section, initialized, true, Placement::Stored, None)
         };
         assert_eq!(align("w", None, false, true), 4);
         assert_eq!(align("b", None, false, true), 1);
@@ -812,7 +952,7 @@ mod tests {
         assert_eq!(align("w", Some(1), false, true), 4, "raised to the type's ABI alignment");
         assert_eq!(align("w", Some(1), true, true), 1, "kept exactly in a section");
         assert_eq!(
-            layout.global_align(types, of("big"), None, false, true, false, false, None),
+            layout.global_align(types, of("big"), None, false, true, false, Placement::Stored, None),
             1,
             "a target of 64K segments does not raise a large global"
         );
@@ -831,12 +971,17 @@ mod tests {
             _ => unreachable!("a variable"),
         };
         let layout = DataLayout::parse("f32:16:32-f64:16:64").unwrap();
-        let align = |free| layout.global_align(&module.context.types, ty, Some(2), false, true, true, free, None);
+        let align = |free| {
+            layout.global_align(&module.context.types, ty, Some(2), false, true, true, Placement::bss(free), None)
+        };
         assert_eq!(align(false), 2, "stored data: the ABI's alignment");
         assert_eq!(align(true), 4, "free padding: the preferred alignment");
-        let in_section = layout.global_align(&module.context.types, ty, Some(2), true, true, true, true, None);
+        let in_section =
+            layout.global_align(&module.context.types, ty, Some(2), true, true, true, Placement::Unstored, None);
         assert_eq!(in_section, 2, "a section keeps its stated alignment");
-        let left = |free| layout.global_align(&module.context.types, ty, Some(2), false, true, true, free, Some(8));
+        let left = |free| {
+            layout.global_align(&module.context.types, ty, Some(2), false, true, true, Placement::bss(free), Some(8))
+        };
         assert_eq!(left(false), 2, "a pass's raise left for free padding is not given to stored data");
         assert_eq!(left(true), 8, "free padding: the raise the pass left");
     }
@@ -896,5 +1041,36 @@ mod tests {
             assert_eq!(layout.align(types, outer), 4);
         }
         assert_eq!(super::struct_aligns_computed() - before, 2, "outer and inner, once each");
+    }
+
+    const M68K: &str = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-f80:32-n8:16:32-a:0:16-S16";
+    const X86_32: &str = "e-m:e-p:32:32-f64:32:64-f80:32-n8:16:32-S128";
+
+    /// A big-endian layout stored an `x86_fp80` as x87's 10 contiguous bytes
+    /// (`3.0L` as `40 00 C0 00 .. 00`, 2 bytes short of what `fmove.x` reads),
+    /// so a `long double` global read as garbage. gcc's `.long 0x40000000,
+    /// 0xC0000000, 0`: the exponent word, a zero word, the mantissa.
+    #[test]
+    fn an_x86_fp80_is_laid_out_as_the_layouts_target_has_it() {
+        let three = 0x4000_u128 << 64 | 0xC000_0000_0000_0000;
+        let m68k = DataLayout::parse(M68K).unwrap();
+        assert_eq!(m68k.f80_bytes(three), [0x40, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(m68k.f80_value(&m68k.f80_bytes(three)), Some(three));
+        let x86 = DataLayout::parse(X86_32).unwrap();
+        assert_eq!(x86.f80_bytes(three), [0, 0, 0, 0, 0, 0, 0, 0xC0, 0x00, 0x40]);
+        assert_eq!(x86.f80_value(&x86.f80_bytes(three)), Some(three));
+        assert_eq!(m68k.f80_value(&[0; 10]), None);
+    }
+
+    /// The store size of an `x86_fp80` is what its image is, so an array of
+    /// them is 12 apart at `f80:32` on both.
+    #[test]
+    fn an_x86_fp80_stores_the_bytes_of_its_image() {
+        let types = crate::types::Types::default();
+        let f80 = types.intern(crate::types::Type::Float(crate::types::FloatKind::X86Fp80));
+        for (text, stored) in [(M68K, 12), (X86_32, 10)] {
+            let layout = DataLayout::parse(text).unwrap();
+            assert_eq!((layout.store_size(&types, f80), layout.alloc_size(&types, f80)), (stored, 12), "{text}");
+        }
     }
 }
