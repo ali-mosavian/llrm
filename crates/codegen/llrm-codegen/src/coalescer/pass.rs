@@ -152,10 +152,11 @@ pub(super) fn remat_priced(bytes: llrm_target::MoveBytes) -> crate::coalescer::e
         let Some(Semantics { sources, dests, .. }) = def.what.as_ref() else { return false };
         let ([Loc::Imm(literal)], [Loc::Held(held)]) = (sources.as_slice(), dests.as_slice()) else { return false };
         let width = i64::from(held.width);
-        // DEVIATE WIDE-ZERO-REMAT (owner x87, exit 2026-12-22: the greedy rematerializes a
-        // spilled zero as the pin's does): a value wider than the operand size
-        // often spills, and its remade zero is a 9 B `movq $0, slot` for a 5 B
-        // store of the shared one (jpeg_fixed m64 -Os +42 B).
+        // DEVIATE WIDE-ZERO-REMAT (owner x87, exit 2026-12-22: the greedy
+        // rematerializes a spilled zero as the pin's does): a value
+        // wider than the operand size often spills, and its remade zero
+        // is a 9 B `movq $0, slot` for a 5 B store of the shared one
+        // (jpeg_fixed m64 -Os +42 B).
         if width > bytes.plain {
             return false;
         }
