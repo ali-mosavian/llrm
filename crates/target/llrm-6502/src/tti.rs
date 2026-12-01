@@ -197,14 +197,18 @@ impl Tti for Mos6502 {
         up.threshold = FULL_UNROLL_UNITS;
     }
 
-    /// DEVIATE 6502-UNROLL-O1 (owner llrm-target-6502, exit 2026-11-27, with
-    /// the rows' `unroll_at_o1` and x86-m32's UNROLL-O1): at -O1, which is
-    /// strict on bytes, a full unroll is made only where the copies cost no
-    /// more than the rolled loop, by size or by the cost the analysis finds
-    /// once the trip's constants fold. clang marks every loop
-    /// `unroll.disable` at -O1, so 6502 -O1 kept float_in_place_update's
-    /// two-trip loop (9441 B against 19 B at -Os); the bare
-    /// `-funroll-loops` grew byval_struct +178 B, frameless +27 B,
+    /// Measured 2026-12-01 against the pin's value by a switch (81 programs,
+    /// 6502 product link, llc 0d2de4a353): -778 B and +8,739 clk at -O1 over 5
+    /// programs (frameless -228, loop_fusion -215, idioms -155, memmove_overlap
+    /// -147 B), no program larger; other levels unchanged. Exit: the pin's -O1
+    /// no larger on those programs. DEVIATE 6502-UNROLL-O1 (owner 6502,
+    /// exit 2026-12-31, with the rows' `unroll_at_o1` and x86-m32's
+    /// UNROLL-O1): at -O1, which is strict on bytes, a full unroll is made
+    /// only where the copies cost no more than the rolled loop, by size or
+    /// by the cost the analysis finds once the trip's constants fold. clang
+    /// marks every loop `unroll.disable` at -O1, so 6502 -O1 kept
+    /// float_in_place_update's two-trip loop (9441 B against 19 B at -Os);
+    /// the bare `-funroll-loops` grew byval_struct +178 B, frameless +27 B,
     /// loop_fusion +10 B and shrank double_to_int64 -1466 B.
     fn unroll_never_grows_at_o1(&self) -> bool {
         true
@@ -244,12 +248,16 @@ impl Tti for Mos6502 {
         true
     }
 
-    /// DEVIATE INL-O1-TRIAL-6502 (owner 6502, exit 2026-11-24): at -O1 a
-    /// callee the bound refused is tried in the
-    /// caller and kept where the caller comes out smaller, and a shrink the
-    /// -O1 rule refuses is priced as the finished chain (`trial_inlined`). The
-    /// pin's -O1 inliner takes the copy at its threshold of 225
-    /// (local_initializers: `sum` inlined at cost 5).
+    /// Measured 2026-12-01 against the pin's value by a switch (81 programs,
+    /// 6502 product link, llc bdecfe9cc0): -584 B at -O1 over 6 programs
+    /// (local_initializers -271), no program larger; -O2 to -Os unchanged.
+    /// Exit: the pin's value is no larger on local_initializers, split_loops,
+    /// loop_fusion and memcpy_libcall at -O1. DEVIATE INL-O1-TRIAL-6502
+    /// (owner 6502, exit 2026-12-31): at -O1 a callee the bound refused is
+    /// tried in the caller and kept where the caller comes out smaller, and
+    /// a shrink the -O1 rule refuses is priced as the finished chain
+    /// (`trial_inlined`). The pin's -O1 inliner takes the copy at its
+    /// threshold of 225 (local_initializers: `sum` inlined at cost 5).
     fn inline_trials_at_o1(&self) -> bool {
         true
     }
@@ -306,7 +314,11 @@ impl Tti for Mos6502 {
         Some(1100)
     }
 
-    /// DEVIATE WIDEN-RETURNS (owner 6502, exit 2026-11-24): a private function
+    /// Measured 2026-12-01 against the pin's value by a switch (81 programs,
+    /// 6502 product link, llc bdecfe9cc0): bit_test -21 B, bit_setclear -10 B
+    /// at -O1 to -O3 (-10, -5 at -Os); -O2 clocks +4, clocks + 3 B -89. Exit:
+    /// the pin's value is no larger on bit_test and bit_setclear at -Os.
+    /// DEVIATE WIDEN-RETURNS (owner 6502, exit 2026-12-31): a private function
     /// whose callers all extend its result returns the long (`a`, `x`, `rc2`,
     /// `rc3`, where the call that takes it reads them) extended once. The
     /// zero high word of `report(f(x))` was 6 B at every call (bit_setclear
