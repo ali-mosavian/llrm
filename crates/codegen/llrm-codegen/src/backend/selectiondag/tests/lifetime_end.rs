@@ -34,6 +34,7 @@ fn after_store_and_end(
         multiply_early_out: None,
         locked_stack_op: Default::default(),
         imul_if_smaller: false,
+        for_size: false,
         hot_chains: false,
         share_products: false,
         cmov: true,
