@@ -344,8 +344,13 @@ def instructions_once(exe, prog, cwd):
 def staged_columns(prefix, variants, into):
     """{column: its build's binary copied into `into`}: every column starts from one directory under a name of one
     length (`execcount.staged`); `ours`, `gcc` and `clang` paths differ in length, which moves a count."""
-    copies = execcount.staged([Path(f"{prefix}-{v}/{BUILD_TARGET}") for v in variants], Path(into))
-    return {v: str(copy) for v, copy in zip(variants, copies)}
+    return staged_exes({v: f"{prefix}-{v}/{BUILD_TARGET}" for v in variants}, into)
+
+
+def staged_exes(exes, into):
+    """{column: copy}: `exes` copied into `into` under names of one length (`execcount.staged`)."""
+    copies = execcount.staged([Path(exe) for exe in exes.values()], Path(into))
+    return {v: str(copy) for v, copy in zip(exes, copies)}
 
 
 def instructions_bench(prefixes):
@@ -365,13 +370,14 @@ def instructions_bench(prefixes):
                 got = {v: median([instructions_once(exes[v], prog, scratch) for _ in range(INSN_RUNS)]) for v in [*variants, "again"]}
             best = min(variants[1:], key=got.get)
             name = os.path.basename(prog)
-            ratios.append((got["ours"] / got[best], name))
-            noise = execcount.spread(got["ours"], got["again"])
-            print(given, f"{name}: instructions ours/best({best}) {ratios[-1][0]:.4f} noise {noise:.5f} (" + ", ".join(f"{v} {got[v] / 1e6:.2f}M" for v in variants) + ")", flush=True)
+            ratio, noise = got["ours"] / got[best], execcount.spread(got["ours"], got["again"])
+            ratios.append((ratio, name, abs(ratio - 1) <= noise))
+            print(given, f"{name}: instructions ours/best({best}) {ratio:.4f} noise {noise:.5f}{' tie' if ratios[-1][2] else ''} (" + ", ".join(f"{v} {got[v] / 1e6:.2f}M" for v in variants) + ")", flush=True)
         if ratios:
             worst = max(ratios)
-            geomean = math.exp(sum(math.log(r) for r, _ in ratios) / len(ratios))
-            print(given, f"GEOMEAN ours/best instructions {geomean:.4f} over {len(ratios)} programs; worse {sum(r > 1 for r, _ in ratios)}; worst {worst[1]} {worst[0]:.3f} (instructions, cycles pending)", flush=True)
+            geomean = math.exp(sum(math.log(r) for r, *_ in ratios) / len(ratios))
+            worse = sum(r > 1 and not tie for r, _, tie in ratios)
+            print(given, f"GEOMEAN ours/best instructions {geomean:.4f} over {len(ratios)} programs; worse {worse} beyond the A/A noise, ties {sum(t for *_, t in ratios)}; worst {worst[1]} {worst[0]:.3f} (instructions, cycles pending)", flush=True)
         shutil.rmtree(bins, ignore_errors=True)
     return 0
 
@@ -402,7 +408,9 @@ def bench(prefixes):
             if pairs:
                 insns = math.exp(sum(math.log(a / b) for a, b in pairs) / len(pairs))
                 print(given, f"GEOMEAN ours/{other}: instructions {insns:.4f} over {len(pairs)} programs; cycles {'%.4f' % cycles if cycles else 'n/a'} (mins), {'%.4f' % medians if medians else 'n/a'} (medians) over {used} programs with >= {MIN_RUNS} runs")
-        for line in qbdrivers.lines(prefix, variants, measure, ratio_text):
+        # a driver is linked as WORK/ours, WORK/gcc, WORK/clang: staged like the columns
+        drivers = lambda exes, prog, cwd: measure(staged_exes(exes, Path(cwd) / "ab"), prog, cwd)
+        for line in qbdrivers.lines(prefix, variants, drivers, ratio_text):
             print(given, line, flush=True)
     return 0
 
