@@ -6863,16 +6863,17 @@ fn a_call_of_an_interrupt_function_pushes_the_flags_first() {
     assert!(text[..at].trim_end().ends_with("pushf"), "{text}");
 }
 
-/// x86-m64 sieve -O2: `i <= 31 && i*i < n` stayed one merged test, `setb; setb;
-/// and; cmp 1; jne` (262 B, 13734 instructions against gcc's 177 B, 13215). The
-/// pin's budget does not price the `setcc` pair and the logic op;
-/// SD103-M64 takes them off it, as m32's does, and the test is two branches.
+/// x86-m64 sieve -O2: `i <= 31 && i*i < n` is one merged test, `setb; setb;
+/// and; cmp 1; jne`, as the pin's clang writes it. The deviation SD103-M64
+/// priced the `setcc` pair and the logic op into the budget and split it into
+/// two branches: 16 B smaller there, +2,292 B over QB -O2 the other way, and no
+/// clock win (cycles within 1%): dropped to the pin.
 #[test]
-fn a_merged_pair_of_compares_is_two_branches_at_o2_on_m64() {
+fn a_merged_pair_of_compares_stays_one_test_at_o2_on_m64() {
     let text = include_str!("tests_data/sieve_merged.ll");
     let (built, _) = compiled(&flags(&["-m64", "-O2"]), text, "bench_sieve").unwrap();
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
-    assert!(!listing.contains("setb"), "the pair of compares was merged: {listing}");
+    assert!(listing.contains("setb"), "the pair of compares was split: {listing}");
 }
 
 /// x86-m64 recpow -Os: the square-and-multiply loop RS1 rotates for a guard
