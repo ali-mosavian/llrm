@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/inlinecost.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/inlinecost.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/inlinecost.rs sha256:8b4ea4bfdedf7d66f305938cf36379f3985c304c3198693e58dfd5db84d1b248 -->
+<!-- src: crates/opt/llrm-transforms/src/inlinecost.rs sha256:fff7893da779dc592681e7a5f4f2166a7c1467c333b55d2a92721d2bc3636f9f -->
 
 # inlinecost
 
