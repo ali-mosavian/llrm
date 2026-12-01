@@ -181,6 +181,15 @@ def count_pair(launcher: tuple[str, ...], a: Run, b: Run, timeout: int = 3600) -
     return count(launcher, a, timeout), count(launcher, b, timeout)
 
 
+def count_set(launcher: tuple[str, ...], runs: list[Run], timeout: int = 3600) -> list[int | None]:
+    """Each run counted once, after `same_setup` has held every one of them against the first: a set of sides that
+    start alike. A pair counts its A twice or more; a set stages A twice (at its own path and at a copy, the A/A that
+    is the noise) and every other side once."""
+    for other in runs[1:]:
+        same_setup(runs[0], other)
+    return [count(launcher, run, timeout) for run in runs]
+
+
 def spread(a: int, b: int) -> float:
     """An A/A pair's relative spread: a ratio inside its program's spread is a tie."""
     return abs(a - b) / min(a, b)

@@ -8,7 +8,8 @@
   qbclock.py bench OUT_PREFIX...                      perf stat each OUT_PREFIX-{ours,gcc,clang}/build/hostperf/basic over tools/bench/*.bas, then the module drivers (qbdrivers.py)
   qbclock.py bench --instructions OUT_PREFIX...       instructions:u only, ours against the per-program best column: no quiet core needed (x86 O1-O3 judge)
   qbclock.py count EXE PROG                           guest instructions of an arm64 EXE on PROG (qemu-aarch64, one instruction per block)
-  qbclock.py count-ab EXE_A EXE_B PROG                the same for two builds, copied into one directory and run from one cwd: an A/B
+  qbclock.py count-ab EXE_A EXE_B PROG                the same for two builds, copied into one directory and run from one cwd: an A/B (pair form: A counted three times)
+  qbclock.py count-ab --set EXE_A EXE_B [EXE_C...] PROG  set form: A at its own path and at a copy (the noise), every other build once; `set (A×2, B, C)`
   qbclock.py table ARCH LEVEL DIST SRC OUT_PREFIX     the bytes table (qbbars.py) with the linked images of OUT_PREFIX-{ours,gcc,clang} and their link line's module set
   qbclock.py cc ARGS...                               the make's HOST_CC (env QBV, QBA, QBDIST, PIN_BIN)
 
@@ -173,10 +174,37 @@ def count_ab(exe_a, exe_b, prog, cwd="."):
         return first, second, execcount.count_pair(("qemu-aarch64",), a, again)[1]
 
 
+def count_set(exe_a, others, prog, cwd="."):
+    """(a, [each other], a at a copy): A at its own path and at a copy, each other build once, all staged into one
+    directory and run from `cwd`; `execcount.count_set` refuses sides that start differently."""
+    with tempfile.TemporaryDirectory(prefix="qbclock-set-") as tmp:
+        runs = [execcount.Run(one, (prog,), Path(cwd)) for one in execcount.staged([Path(exe_a), *map(Path, others), Path(exe_a)], Path(tmp))]
+        counts = execcount.count_set(("qemu-aarch64",), runs)
+        return counts[0], counts[1:-1], counts[-1]
+
+
+def set_line(a, others, again, conditions=execcount.CONDITIONS):
+    """`a b c b/a c/a noise`, then its conditions and its form, `set (A×2, B, C)`: a ratio within the A/A noise reads as a tie."""
+    noise = execcount.spread(a, again)
+    ratios = " ".join(f"{o / a:.5f}{' tie' if abs(o / a - 1) <= noise else ''}" for o in others)
+    names = ", ".join(["A×2", *"BCDEFGH"[: len(others)]])
+    return f"{a} {' '.join(map(str, others))} {ratios} noise {noise:.5f} ({conditions}) set ({names})"
+
+
 def ab_line(a, b, again, conditions=execcount.CONDITIONS):
     """`a b b/a noise`, then its conditions: a ratio within the A/A noise reads as a tie."""
     ratio, noise = b / a, execcount.spread(a, again)
-    return f"{a} {b} {ratio:.5f} noise {noise:.5f}{' tie' if abs(ratio - 1) <= noise else ''} ({conditions})"
+    return f"{a} {b} {ratio:.5f} noise {noise:.5f}{' tie' if abs(ratio - 1) <= noise else ''} ({conditions}) pair"
+
+
+def count_ab_command(rest):
+    """`count-ab EXE_A EXE_B PROG` (pair) or `count-ab --set EXE_A EXE_B [EXE_C...] PROG` (set); prints the line."""
+    if rest[:1] == ["--set"]:
+        exes, prog = rest[1:-1], rest[-1]
+        print(set_line(*count_set(exes[0], exes[1:], prog), execcount.conditions(exes[0])))
+    else:
+        print(ab_line(*count_ab(*rest), execcount.conditions(rest[0])))
+    return 0
 
 
 def column_conditions(exes):
@@ -421,4 +449,4 @@ def bench(prefixes):
 
 if __name__ == "__main__":
     command, rest = sys.argv[1], sys.argv[2:]
-    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*[a for a in rest if a != "--detclock"], detclock="--detclock" in rest), "bench": lambda: bench(rest), "count": lambda: print(count(*rest)) or 0, "count-ab": lambda: print(ab_line(*count_ab(*rest), execcount.conditions(rest[0]))) or 0, "table": lambda: table(*rest)}[command]())
+    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*[a for a in rest if a != "--detclock"], detclock="--detclock" in rest), "bench": lambda: bench(rest), "count": lambda: print(count(*rest)) or 0, "count-ab": lambda: count_ab_command(rest), "table": lambda: table(*rest)}[command]())
