@@ -1890,8 +1890,13 @@ impl Tti for X86 {
     /// model, one per register for the throughput and one for the other
     /// kinds (`TCK_RecipThroughput` only scales). Byte shifts, a variable
     /// shift count and the divisions are not priced, so a loop holding one
-    /// stays scalar (DEVIATE X86V2, owner x86, exit
-    /// 2026-11-24).
+    /// stays scalar (DEVIATE X86V2, owner x86-m64, exit 2026-12-31). Measured
+    /// 2026-12-01: only integer `sdiv`/`udiv`/`srem`/`urem` reach the unpriced
+    /// exit: 27 queries in 6 of 287 tests and bench programs, 74 in 7 QB files
+    /// (-O1..-O3). The pin prices a variable divisor at 44 (`sdiv <4 x i32>`)
+    /// to 2000 (`udiv <4 x i32>`), so such a loop is rejected there too; a
+    /// constant splat divisor it prices at 4-6, which this does not: closing
+    /// it is pricing and lowering division by constants.
     fn vector_arithmetic_cost(
         &self,
         op: ArithOp,
@@ -1971,7 +1976,7 @@ impl Tti for X86 {
     /// and constants that differ by lane dearer ones (`SSE2ConstCostTable`);
     /// the operand information has no uniform flag, so the first is priced as
     /// the dearer variable and the second as a uniform constant (DEVIATE
-    /// X86V5, owner x86, exit 2026-11-27).
+    /// X86V5, owner x86-m64, exit 2026-12-31).
     /// DEVIATE WIDEN-MULT (owner x86-m64, exit 2026-12-31): a
     /// multiply of two lanes that are signed extensions of 16 bits or fewer
     /// is lowered as `pmullw`, `pmulhw`, the two unpacks and a
