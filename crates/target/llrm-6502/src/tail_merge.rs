@@ -14,12 +14,14 @@
 //! that replaces them.
 //!
 //! Translation: `BranchFolder::TailMergeBlocks` (`BranchFolding.cpp`).
-//! DEVIATE 6502-TAIL-MERGE (owner 6502, exit 2026-11-24): it runs on the
+//! DEVIATE 6502-TAIL-MERGE (owner 6502, exit 2026-12-31): it runs on the
 //! expanded instructions of one function, where LLVM merges machine blocks; the
 //! merged tail stays where the latch had it and the other block jumps into it.
 //! After the layout choice, so its bytes do not tip it (`alloc::emit_on`).
 //! Exit: D-6502 of #6259 puts the 6502 on the shared pipeline, whose
-//! `TailMergeBlocks` the loop tests then go through.
+//! `TailMergeBlocks` the loop tests then go through. Measured with
+//! [`crate::short_jump`] (see its DEVIATE 6502-TAIL-MERGE): -34 B at -O1,
+//! -35 B at -Os, -25 B at -O2.
 //!
 //! # Example
 //! ```text

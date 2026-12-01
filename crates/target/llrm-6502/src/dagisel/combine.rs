@@ -114,8 +114,13 @@ impl CombineHooks for MosLateCombines {
 /// `or` (`x << 1` of an argument: 22 B against 8), where the word shift is one
 /// chain of `asl; rol` through A.
 ///
-/// DEVIATE 6502-PAIR-SHIFT (owner llrm-target-6502, exit 2026-11-24): the pin
-/// legalizes the word into byte lanes before this fold sees it.
+/// DEVIATE 6502-PAIR-SHIFT (owner 6502, exit 2026-12-31): the pin
+/// legalizes the word into byte lanes before this fold sees it. Measured
+/// 2026-12-01 by pinning the fold (llc 0d2de4a353): no change on the 81
+/// corpus programs at any level; `word_shift.rs` goes from 8 B to 17 B for
+/// `x << 1` and 11 B to 21 B for `x << 2` at -O2 (judge clocks + 3 B, both
+/// worse). Exit: the pin's fold passes `word_shift.rs` and the `lz4`
+/// tests, or the corpus holds a program the two differ on.
 fn keeps_pair_shift_whole(
     dag: &SelectionDAG,
     shift: SDValue,
@@ -704,9 +709,13 @@ fn word_with_loaded_byte(
 /// outside lets `out + (0 - w)` be `out - w`, one borrow chain over the two
 /// loaded bytes, not a negation chain and an add chain (lz4 -O2 335 -> 320 B).
 ///
-/// DEVIATE 6502-NEG-SHIFT (owner llrm-target-6502, exit 2026-11-24): the
+/// DEVIATE 6502-NEG-SHIFT (owner 6502, exit 2026-12-31): the
 /// pin's legalizer splits the narrowed form into byte lanes and combines
-/// them; the word stays whole here (see [`word_with_loaded_byte`]).
+/// them; the word stays whole here (see [`word_with_loaded_byte`]). Measured
+/// 2026-12-01 by pinning the fold (llc 0d2de4a353): no change on the 81
+/// corpus programs at any level; the lz4 exit test goes from 312 B to 322 B
+/// and `back_offset.rs` from one subtract chain to 2 `adc` (38 B). Exit: the
+/// pin's fold passes both tests, or the corpus holds a program they differ on.
 fn negated_high_byte_minus(
     dag: &mut SelectionDAG,
     node: SDValue,
