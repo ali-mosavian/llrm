@@ -1486,7 +1486,7 @@ fn made_of(tree: &Tree) -> IdMap<InstId, usize> {
 /// subtree cost as much as its gather. The tree and its cost, the reduction's
 /// included.
 ///
-/// DEVIATE SLP-TRIM-PHI (owner w11, exit 2026-11-29): the pin trims every
+/// DEVIATE SLP-TRIM-PHI (owner anyisa, exit 2026-11-29): the pin trims every
 /// tree; phi trees are not trimmed here. Ours are 39 entries where the pin's
 /// nbody trees are ~90 (a deeper tree, DEVIATE SLP-RDX2 and the gathers it
 /// leaves), and trimming the smaller tree vectorizes a different first group:

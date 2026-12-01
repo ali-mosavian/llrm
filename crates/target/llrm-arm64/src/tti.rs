@@ -614,7 +614,7 @@ impl Tti for AArch64 {
         8
     }
 
-    /// DEVIATE LFTR1 (owner w12, review 2026-12-20): any constant
+    /// DEVIATE LFTR1 (owner anyisa, review 2026-12-20): any constant
     /// non-wrapping stride counts; the pin's step-one rule costs bytes here.
     fn lftr_any_stride(&self) -> bool {
         true
@@ -656,7 +656,7 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE INL-SPEED-OS (owner w11, exit 2026-12-05): see
+    /// DEVIATE INL-SPEED-OS (owner anyisa, exit 2026-12-05): see
     /// `Tti::inline_trial_speed_at_size`.
     fn inline_trial_speed_at_size(&self) -> Option<i64> {
         Some(16)
@@ -719,7 +719,7 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE LICM-FRAME (owner w15, exit 2026-11-30): rectwo -Os (+25%
+    /// DEVIATE LICM-FRAME (owner arm64, exit 2026-11-30): rectwo -Os (+25%
     /// instructions against clang): `n - 1`, hoisted into the unguarded entry
     /// because rotation was refused, lived in x19 across the recursive call and
     /// kept the frame ahead of the base case.
@@ -732,7 +732,7 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE LM2 (owner w11, exit 2026-11-24): nbody_fixed -O3 723,134
+    /// DEVIATE LM2 (owner arm64, exit 2026-11-24): nbody_fixed -O3 723,134
     /// instructions against 645,136; the pos[body] loads of the unrolled pair
     /// loop were redone in every copy.
     fn licm_range_deref(&self) -> bool {
@@ -746,7 +746,7 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE ROTATION-TRIAL and ROTATION-HOT (owner w11, exit 2026-12-05):
+    /// DEVIATE ROTATION-TRIAL and ROTATION-HOT (owner anyisa, exit 2026-12-05):
     /// see `crate::trial`.
     fn rotation_trial_at_size(&self) -> bool {
         true
@@ -773,18 +773,18 @@ impl Tti for AArch64 {
         0
     }
 
-    /// DEVIATE UP1-RUNS (owner w15, exit 2026-11-20): an unknown-count loop
+    /// DEVIATE UP1-RUNS (owner arm64, exit 2026-11-20): an unknown-count loop
     /// around an unroll counts once, not 32 times (jpeg_fixed -O2 unrolled a
     /// 16-trip loop for 49,152 assumed clocks; its instructions did not move).
     fn unroll_assumes_unknown_loops_run(&self) -> bool {
         false
     }
 
-    /// DEVIATE ARM64-IPRA (owner w15, exit 2026-11-30): the pin has
+    /// DEVIATE ARM64-IPRA (owner arm64, exit 2026-11-30): the pin has
     /// `-enable-ipra` off; GCC's `-fipa-ra` is on from -O1 and its recpow -Os
     /// is 32 B smaller for it.
     ///
-    /// DEVIATE ARM64-IPRA-OS (owner w15, exit 2026-11-15): jpeg_single -Os is
+    /// DEVIATE ARM64-IPRA-OS (owner arm64, exit 2026-11-15): jpeg_single -Os is
     /// 20 B larger (3,544 -> 3,564 kernel, +4 B object) with 2% fewer
     /// executed instructions: the greedy re-allocates the whole function and
     /// places 3 more moves and 2 more constant rematerializations. No single
@@ -809,7 +809,7 @@ impl Tti for AArch64 {
         250_000
     }
 
-    /// DEVIATE REC-1 (arm64, owner w15, exit 2026-11-30): gcc's recursive
+    /// DEVIATE REC-1 (arm64, owner arm64, exit 2026-11-30): gcc's recursive
     /// inlining as x86-m32 takes it, with the bars of m68k's REC-2: bodies of
     /// 450 `gcc_insns`, edge growth bar 22 at -O2 and 30 at -O3
     /// (`max-inline-insns-auto`), copies adding 450 and 150, depth 2. No bar
@@ -833,7 +833,7 @@ impl Tti for AArch64 {
         Some((2, 2))
     }
 
-    /// DEVIATE REC-9 (arm64, owner w15, exit 2026-11-30 with REC-1): a linear
+    /// DEVIATE REC-9 (arm64, owner arm64, exit 2026-11-30 with REC-1): a linear
     /// recursion called from another function is peeled into the caller to
     /// gcc's caps. recpow -O2: 67,475 instructions / 260 B to 42,666 / 920 B
     /// (gcc 44,084 / 1,244); the other 71 cells of the corpus are
@@ -860,17 +860,18 @@ impl Tti for AArch64 {
         if opt_level >= 3 { 0 } else { self.unroll_rate }
     }
 
-    /// DEVIATE IND-MASK (arm64, owner w15, exit 2026-11-30): see the trait.
+    /// DEVIATE IND-MASK (arm64, owner arm64, exit 2026-11-30): see the trait.
     fn indvars_widens_narrow_counter_through_masks(&self) -> bool {
         true
     }
 
-    /// DEVIATE ARM64-UNROLL-PRICE (owner w15, exit 2026-11-30): see the trait.
+    /// DEVIATE ARM64-UNROLL-PRICE (owner arm64, exit 2026-11-30): see the
+    /// trait.
     fn unroll_credits_immediate_operands(&self) -> bool {
         false
     }
 
-    /// DEVIATE ARM64-UNROLL-PRICE (owner w15, exit 2026-11-30): see the
+    /// DEVIATE ARM64-UNROLL-PRICE (owner arm64, exit 2026-11-30): see the
     /// trait. crc -O2: the bit loop of a byte loop, 152 B against 88 B rolled.
     fn unroll_prices_nest_loops_without_outer_counter(&self) -> bool {
         true
@@ -1582,7 +1583,7 @@ impl Tti for AArch64 {
         AArch64::is_legal_addressing_mode_for(ACCESS_BYTES, base_gv, base_offset, has_base_reg, scale)
     }
 
-    /// DEVIATE LSR-OUTER (hook of x87's #9182; owner m16-b): a multiply of an
+    /// DEVIATE LSR-OUTER (hook of x87's #9182; owner arm64): a multiply of an
     /// outer loop's counter that is two instructions (`lsl` + `sub` for `2^N -
     /// 1`) is a counter stepped by the multiplier, one `add` a trip. Gcc's
     /// ivopts does it on every loop; the pin's LSR skips a loop with a subloop.

@@ -26,9 +26,9 @@
 //! drops the per-trip `move.l %d1,%d0`. The pin's `SrcRegMap`/`DstRegMap` rule
 //! has only the physical form of this.
 //!
-//! DEVIATE M68K-ACC-COMMUTE (owner w8, exit 2026-11-24): that virtual-register
-//! form. Reason: gcc ties the accumulator (bench/dot -Os 116 -> 114 B, fib -Os
-//! 2,492,412 -> 2,229,708 clk).
+//! DEVIATE M68K-ACC-COMMUTE (owner m68k, exit 2026-11-24): that
+//! virtual-register form. Reason: gcc ties the accumulator (bench/dot -Os 116
+//! -> 114 B, fib -Os 2,492,412 -> 2,229,708 clk).
 //!
 //! DEVIATE: the pin marks `ADD32dd` commutative and not its `ADD32dr` twin.
 //! Reason: both are the same add, and the tie to the dying source saves the

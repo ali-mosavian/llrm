@@ -662,7 +662,7 @@ pub trait CombineHooks {
     /// `visitSUB`'s `sub C, X` is `xor X, C` where X cannot borrow from C's
     /// bits
     /// ([L4651](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L4651)).
-    /// DEVIATE SW2 (owner w9, 2026-11-08): on only where a target states it;
+    /// DEVIATE SW2 (owner x86, 2026-11-08): on only where a target states it;
     /// the x86 targets do (the Dag switch-over: `c ? 4 : 5` at i16 is `setl;
     /// xor 5`). Exit: every target on, after their integration sweeps.
     fn sub_without_borrow_is_xor(&self) -> bool {
@@ -726,7 +726,7 @@ pub trait CombineHooks {
     /// Whether `BuildUDIV`/`BuildSDIV` put the magic factor first in the
     /// multiply-high, so the dividend is the operand a target that reads one
     /// operand's length (the 486's `mul` early-out) reads. The pin's order is
-    /// (dividend, magic). DEVIATE SD444 (owner w2, exit 2026-12-20; upstream
+    /// (dividend, magic). DEVIATE SD444 (owner x86, exit 2026-12-20; upstream
     /// check: gcc `expand_mult_highpart` and i386 `mult_bit` at each pin bump):
     /// off by default. Asked here, not at selection, because only here the
     /// dividend is still a node whose known bits give its length (a `urem`
