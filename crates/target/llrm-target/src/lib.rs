@@ -782,6 +782,10 @@ pub trait Target {
     /// no further below a switch, by whether the build is for size; `None`
     /// walks every block. The pin stops at [`LICM_LARGE_SWITCH`] at every
     /// level ([MachineLICM.cpp#L860](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineLICM.cpp#L860)).
+    /// QB m64 -Os exec.c: -284 B with `-fPIE` (the product build), +850 B
+    /// without it, where the extern `mem_base` is reached through the GOT and
+    /// the stop leaves that GOT load in 113 handlers instead of hoisting it
+    /// once; under `-fPIE` the access is direct and there is no load to hoist.
     fn licm_large_switch(&self) -> fn(bool) -> Option<usize> {
         |_| Some(LICM_LARGE_SWITCH)
     }
