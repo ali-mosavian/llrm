@@ -286,7 +286,8 @@ fn condition(name: &str) -> Option<u8> {
 }
 
 /// The last `$eflags` definition of the block being printed is read by the
-/// branch about to follow: it is not `dead`, which the pin's verifier refuses.
+/// instruction about to follow (a branch, `set`, `cmov`, `adc` or `sbb`): it
+/// is not `dead`, which the pin's verifier refuses.
 fn flags_are_read(text: &mut String) {
     let mut end = text.len();
     while end > 0 {
@@ -454,6 +455,9 @@ fn instruction(
         .unwrap(),
         ("push", None, [Loc::Held(s)]) if matches!(s.width, 2 | 4 | 8) => {
             writeln!(out, "    PUSH{}r {}, implicit-def ${sp}, implicit ${sp}", bits(s.width)?, vreg(s)?).unwrap()
+        }
+        ("push", None, [Loc::Mem(m)]) if matches!(m.width, 2 | 4 | 8) => {
+            writeln!(out, "    PUSH{}rmm {}, implicit-def ${sp}, implicit ${sp}", bits(m.width)?, cell(m, symbols)?).unwrap()
         }
         ("push", None, [Loc::Imm(i)]) if i.address.is_none() => {
             let form = if sp == "rsp" { "PUSH64i32" } else { "PUSH32i" };
@@ -839,6 +843,15 @@ fn instruction(
             };
             writeln!(out, "    {} = {upper}{}{form} {}, {right}, {eflags}", vreg(d)?, bits(d.width)?, vreg(a)?).unwrap()
         }
+        (op @ ("bts" | "btr" | "btc"), Some(Loc::Held(d)), [Loc::Held(a), bit]) => {
+            let (form, right) = match bit {
+                Loc::Held(b) => ("rr", vreg(b)?),
+                Loc::Imm(i) => ("ri8", immediate(i, symbols)?),
+                _ => return Err(format!("{op} of that bit")),
+            };
+            writeln!(out, "    {} = {}{}{form} {}, {right}, {eflags}", vreg(d)?, op.to_uppercase(), bits(d.width)?, vreg(a)?)
+                .unwrap()
+        }
         (op @ ("sar" | "shl" | "shr" | "rol" | "ror"), Some(Loc::Held(d)), [Loc::Held(a), Loc::Imm(i)]) => writeln!(
             out,
             "    {} = {}{}ri {}, {}, {eflags}",
@@ -964,17 +977,33 @@ fn undef_first_partial_defs(text: &str) -> String {
         }
     }
     let only_in_part: BTreeSet<&str> = partial.difference(&whole).copied().collect();
-    let mut defined = BTreeSet::new();
-    let mut out = String::with_capacity(text.len());
-    for line in text.lines() {
+    // The written part of each register: one sub-register throughout, or
+    // `None` once it is written whole or through two. One written through a
+    // single sub-register never holds the rest, so no write keeps it.
+    let written = |line: &str| {
         let first = line.trim_start().split(" = ").next().unwrap_or("");
-        let token = first.split(':').next().unwrap_or("");
+        let token = first.split(':').next().unwrap_or("").to_owned();
         let marked = line.trim_start().contains(" = ")
             && token.starts_with('%')
             && token[1..].split('.').next().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()) && !n.is_empty());
-        if marked {
-            let value = token[1..].split('.').next().unwrap_or("").to_owned();
-            if token.contains(".sub_") && (!defined.contains(&value) || only_in_part.contains(value.as_str())) {
+        marked.then(|| {
+            let (value, part) = token[1..].split_once('.').unwrap_or((&token[1..], ""));
+            (value.to_owned(), part.to_owned())
+        })
+    };
+    let mut parts: std::collections::BTreeMap<String, Option<String>> = Default::default();
+    for (value, part) in text.lines().filter_map(written) {
+        let seen = parts.entry(value).or_insert_with(|| Some(part.clone()));
+        if part.is_empty() || seen.as_deref() != Some(part.as_str()) {
+            *seen = None;
+        }
+    }
+    let mut defined = BTreeSet::new();
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        if let Some((value, part)) = written(line) {
+            let one_part = parts.get(&value).is_some_and(Option::is_some);
+            if !part.is_empty() && (!defined.contains(&value) || only_in_part.contains(value.as_str()) || one_part) {
                 let indent = &line[..line.len() - line.trim_start().len()];
                 out.push_str(&format!("{indent}undef {}\n", line.trim_start()));
                 defined.insert(value);
@@ -1042,10 +1071,26 @@ fn implicit_defs_for_unset_reads(text: &str) -> String {
     out
 }
 
+/// `pins` and the registers the entry's arguments arrive in, which its first
+/// instruction delivers: before the coalescer no pins are handed over, and
+/// those arguments were an anchor of three values the printer refused.
+fn with_arrivals(
+    body: &LirBody,
+    pins: &IndexMap<u32, RegId>,
+) -> IndexMap<u32, RegId> {
+    let mut all = pins.clone();
+    let arrive = body.blocks.first().and_then(|block| block.insns.first());
+    for (held, register) in arrive.map(|one| one.delivers.as_slice()).unwrap_or_default() {
+        all.entry(held.value).or_insert(*register);
+    }
+    all
+}
+
 pub fn mir(
     body: &LirBody,
     pins: &IndexMap<u32, RegId>,
 ) -> Result<String, String> {
+    let pins = &with_arrivals(body, pins);
     let at: Vec<i64> = body.blocks.iter().map(|b| b.at).collect();
     let odds = llrm_codegen::liveness::blockfrequency::MachineBranchProbabilityInfo::of(body);
     let mut symbols = BTreeSet::new();
@@ -1181,6 +1226,9 @@ pub fn mir(
                     | "rol"
                     | "ror"
                     | "bt"
+                    | "bts"
+                    | "btr"
+                    | "btc"
                     | "adc"
                     | "sbb"
                     | "imul"
@@ -1248,11 +1296,7 @@ pub fn mir(
                 register_only.insert(dest.value);
                 continue;
             }
-            if one.what.as_ref().and_then(|w| w.name.as_deref()).is_some_and(|name| {
-                condition(name).is_some()
-                    || name.strip_prefix("set").is_some_and(|rest| condition(&format!("j{rest}")).is_some())
-                    || name.strip_prefix("cmov").is_some_and(|rest| condition(&format!("j{rest}")).is_some())
-            }) {
+            if one.what.as_ref().and_then(|w| w.name.as_deref()).is_some_and(reads_flags) {
                 flags_are_read(&mut text);
             }
             instruction_in_quadwords(
@@ -1305,6 +1349,15 @@ pub fn mir(
     writeln!(out, "--- |").unwrap();
     for s in &symbols {
         writeln!(out, "  @seg{s} = global [65536 x i8] zeroinitializer").unwrap();
+    }
+    // The pin's llc reads a global it was not told of as an error.
+    let externals: BTreeSet<&str> = text
+        .match_indices("@ext")
+        .map(|(at, _)| text[at + 4..].split(|c: char| !c.is_ascii_digit()).next().unwrap_or(""))
+        .filter(|digits| !digits.is_empty())
+        .collect();
+    for index in externals {
+        writeln!(out, "  @ext{index} = external global [65536 x i8]").unwrap();
     }
     for callee in &callees {
         writeln!(out, "  declare void @callee{callee}()").unwrap();
@@ -1545,6 +1598,46 @@ mod tests {
         assert!(text.contains("LEA32r %stack.0, 1, $noreg, 0, $noreg"), "{text}");
     }
 
+    /// A load of an external symbol named `@ext0` that the header never
+    /// declared was an error in the pin's llc: `check.py` on a function that
+    /// reads one (QuickrBasic `prog_fill`) stopped there.
+    #[test]
+    fn test_an_external_symbol_a_function_reads_is_declared_in_the_header() {
+        use llrm_lir::{Addr, Mem, Space};
+        let place = Addr::new(Space::External, 0);
+        let load = insn("mov", Operation::Move, vec![held(1)], vec![Loc::Mem(Mem::new(Some(place), 4))]);
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![load, ret]))];
+        let body = LirBody::new("reads", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("@ext0 = external global"), "{text}");
+    }
+
+    /// `bts` (a bit set in a register, QuickrBasic's `B_GPUT`) was refused, so
+    /// a function with one never reached the pin.
+    #[test]
+    fn test_a_bit_set_prints_as_bts32rr() {
+        let set = insn("bts", Operation::Binary, vec![held(1)], vec![held(1), held(2)]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![set]))];
+        let body = LirBody::new("bits", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("= BTS32rr %"), "{text}");
+    }
+
+    /// A call argument pushed from a cell (`push [esi+24]`) was refused, so
+    /// `args` and `link_resolve` of QuickrBasic never reached the pin.
+    #[test]
+    fn test_a_push_of_a_cell_prints_as_push32rmm() {
+        use llrm_lir::{Addr, Mem, Space};
+        let place = Addr::new(Space::Frame, -8).in_slot(-8);
+        let push = insn("push", Operation::Push, vec![], vec![Loc::Mem(Mem::new(Some(place), 4))]);
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![push, ret]))];
+        let body = LirBody::new("pushed", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("PUSH32rmm %stack.0, 1, $noreg, 0, $noreg"), "{text}");
+    }
+
     /// `setge` (a flags read into a byte) and `cmp` against a cell were
     /// refused, so a function with either never reached the pin.
     #[test]
@@ -1670,10 +1763,8 @@ mod tests {
     /// grep.c at m32.
     #[test]
     fn test_the_first_partial_write_of_a_register_is_undef() {
-        let text = super::undef_first_partial_defs(
-            "    %5.sub_8bit = MOV8ri 1\n    %5.sub_8bit = MOV8ri 2\n    %6 = COPY %5\n",
-        );
-        assert_eq!(text, "    undef %5.sub_8bit = MOV8ri 1\n    %5.sub_8bit = MOV8ri 2\n    %6 = COPY %5\n");
+        let text = super::undef_first_partial_defs("    %5.sub_8bit = MOV8ri 1\n    %5 = ADD32ri %5, 2\n");
+        assert_eq!(text, "    undef %5.sub_8bit = MOV8ri 1\n    %5 = ADD32ri %5, 2\n");
     }
 
     /// A byte written on three paths and read only as a byte (x_life's
@@ -2008,6 +2099,43 @@ mod tests {
         assert!(text.contains("%1 = BSR32rr %1, %2, implicit-def dead $eflags"), "{text}");
         assert!(text.contains("BT32ri8 %2, 3, implicit-def $eflags"), "{text}");
         assert!(text.contains("%2 = ADC32ri %2, 3, implicit-def dead $eflags, implicit $eflags"), "{text}");
+    }
+
+    /// The carry an `add` hands to the `adc` after it was printed `dead`, so
+    /// the pin's verifier refused synth.c's `voice` ("using an undefined
+    /// physical register") and its greedy never allocated our input.
+    #[test]
+    fn test_an_add_keeps_the_carry_the_adc_after_it_reads() {
+        let imm = |value| Loc::Imm(Imm { value, width: 4, address: None });
+        let low = insn("add", Operation::Binary, vec![held(1)], vec![held(1), held(2)]);
+        let high = insn("adc", Operation::Binary, vec![held(3)], vec![held(3), imm(0)]);
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![low, high, ret]))];
+        let body = LirBody::new("c", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("%1 = ADD32rr %1, %2, implicit-def $eflags\n"), "{text}");
+    }
+
+    /// A byte value never written whole but read whole (`%110 = COPY %104`
+    /// before `and 255`) had only its first write `undef`; a later write on
+    /// another path then read the never-defined rest, and the pin's verifier
+    /// refused synth.c's `voice` ("defs don't dominate all uses").
+    #[test]
+    fn test_every_byte_write_of_a_register_never_written_whole_is_undef() {
+        let text = super::undef_first_partial_defs(
+            "    %5.sub_8bit = MOV8ri 1\n    %5.sub_8bit = MOV8ri 2\n    %6 = COPY %5\n",
+        );
+        assert_eq!(text, "    undef %5.sub_8bit = MOV8ri 1\n    undef %5.sub_8bit = MOV8ri 2\n    %6 = COPY %5\n");
+    }
+
+    /// A low-byte write after a high-byte one keeps the high byte: only a
+    /// register written through one sub-register throughout drops the rest.
+    #[test]
+    fn test_a_byte_write_after_another_sub_register_write_keeps_it() {
+        let text = super::undef_first_partial_defs(
+            "    %5.sub_8bit_hi = MOV8ri 1\n    %5.sub_8bit = MOV8ri 2\n    %6 = COPY %5\n",
+        );
+        assert_eq!(text, "    undef %5.sub_8bit_hi = MOV8ri 1\n    %5.sub_8bit = MOV8ri 2\n    %6 = COPY %5\n");
     }
 
     #[test]

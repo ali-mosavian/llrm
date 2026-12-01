@@ -172,13 +172,18 @@ fn carried_copies(
         .count()
 }
 
-/// `isLocalCopy`: the copy defines or uses a value that lives in one block.
-fn is_local_copy(
+/// `isLocalCopy`: the copy defines or uses a value that lives in one block,
+/// and neither end is a physical register (a value the coalescer keeps
+/// pinned, [`CoalescerEnv::keeps`]).
+pub(super) fn is_local_copy(
     lis: &mut LiveIntervals,
+    env: &dyn CoalescerEnv,
     copy: InstrKey,
-    pick: Pick,
 ) -> bool {
-    let Some((dst, src)) = pick(lis.instr(copy)) else { return false };
+    let Some((dst, src)) = pick_of(env)(lis.instr(copy)) else { return false };
+    if env.keeps(dst.value) || env.keeps(src.value) {
+        return false;
+    }
     let (src, dst) = (lis.interval_rc(src.value), lis.interval_rc(dst.value));
     lis.interval_is_in_one_mbb(&src).is_some() || lis.interval_is_in_one_mbb(&dst).is_some()
 }
@@ -194,14 +199,16 @@ fn is_terminal_reg(
 }
 
 /// `applyTerminalRule`.
-fn apply_terminal_rule(
+pub(super) fn apply_terminal_rule(
     lis: &mut LiveIntervals,
+    env: &dyn CoalescerEnv,
     copy: InstrKey,
     block: usize,
-    pick: Pick,
 ) -> bool {
+    let pick = pick_of(env);
     let Some((dst, src)) = pick(lis.instr(copy)) else { return false };
-    if !is_terminal_reg(lis, dst.value, copy, pick) {
+    // A copy with a physical end is not coalesced by the rule's order.
+    if env.keeps(dst.value) || env.keeps(src.value) || !is_terminal_reg(lis, dst.value, copy, pick) {
         return false;
     }
     // DstReg is a terminal node: does it interfere with any other copy
@@ -219,7 +226,7 @@ fn apply_terminal_rule(
         }
         let other_reg = if other_dst.value == src.value { other_src.value } else { other_dst.value };
         // Check if OtherReg is a non-terminal.
-        if is_terminal_reg(lis, other_reg, other, pick) {
+        if env.keeps(other_reg) || is_terminal_reg(lis, other_reg, other, pick) {
             continue;
         }
         // Check that OtherReg interferes with DstReg.
@@ -335,8 +342,8 @@ impl Coalescer<'_> {
         if self.env.joins_global_copies() {
             let (mut local_terminals, mut global_terminals) = (Vec::new(), Vec::new());
             for copy in copies {
-                let terminal = apply_terminal_rule(self.lis, copy, block, pick_of(self.env));
-                match (is_local_copy(self.lis, copy, pick_of(self.env)), terminal) {
+                let terminal = apply_terminal_rule(self.lis, self.env, copy, block);
+                match (is_local_copy(self.lis, self.env, copy), terminal) {
                     (true, true) => local_terminals.push(Some(copy)),
                     (true, false) => self.local.push(Some(copy)),
                     (false, true) => global_terminals.push(Some(copy)),
@@ -350,7 +357,7 @@ impl Coalescer<'_> {
         } else {
             let mut terminals = Vec::new();
             for copy in copies {
-                if apply_terminal_rule(self.lis, copy, block, pick_of(self.env)) {
+                if apply_terminal_rule(self.lis, self.env, copy, block) {
                     terminals.push(Some(copy));
                 } else {
                     self.work.push(Some(copy));

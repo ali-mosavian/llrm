@@ -54,7 +54,7 @@ pub struct CpuTable {
     pub loop_top_prices_jumps: bool,
     /// Two-address commuting ties the operand the result goes back into (a
     /// loop's back-edge copy) even where the operand was read earlier in the
-    /// block (DEVIATE TA-LC, owner anyisa, exit 2026-11-27): the pin's
+    /// block (DEVIATE TA-LC, owner wasm, exit 2026-12-31): the pin's
     /// `isProfitableToCommute` bails on that read before its
     /// reversed-copy-chain test, and keeps a copy per iteration. Off: the
     /// pin's order.

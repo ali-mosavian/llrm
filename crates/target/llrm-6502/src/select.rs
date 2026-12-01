@@ -155,7 +155,7 @@ struct TextKey {
     zero_page: u8,
     tuning: (u32, bool),
     source: Option<(String, Option<u32>)>,
-    flags: (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool),
+    flags: (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool),
 }
 
 impl TextKey {
@@ -437,22 +437,7 @@ fn module_text_uncached(
     // choice in turn, on the texts the earlier ones left
     if size {
         for family in crate::routines::size_variants() {
-            let calls = |text: &str| family.calls.iter().any(|name| text.contains(&format!(" {name}\n")));
-            if !texts.iter().any(|text| calls(text)) {
-                continue;
-            }
-            let mut tried = texts.clone();
-            let mut chosen = variants.clone();
-            for at in 0..tried.len() {
-                if calls(&tried[at]) {
-                    chosen[at].choose(family)?;
-                    tried[at] = chosen[at].text(module, parts[at])?;
-                }
-            }
-            if variant_chosen_at_size(module, parts, &texts, &tried)? {
-                texts = tried;
-                variants = chosen;
-            }
+            variant_family(module, parts, &mut texts, &mut variants, family)?;
         }
         return Ok(texts);
     }
@@ -478,6 +463,13 @@ fn module_text_uncached(
             variants = chosen;
         }
     }
+    // -O1 is judged on bytes counted like the size levels: the families that
+    // say so (`at_o1`) are the module's choice there too, clocks breaking a tie
+    if parts.first().is_some_and(|(_, selection)| selection.tuning == alloc::Tuning::O1) {
+        for family in crate::routines::size_variants().iter().filter(|family| family.at_o1) {
+            variant_family(module, parts, &mut texts, &mut variants, family)?;
+        }
+    }
     // the speed multiply is 19 bytes linked once: a module whose multiplies
     // are cold keeps the compact routine
     let calls_multiply = |text: &str| text.contains(" __mulsi3\n") || text.contains(" __mulsi3_byte\n");
@@ -492,6 +484,35 @@ fn module_text_uncached(
     Ok(texts)
 }
 
+/// `family` (`routines.toml` `[[size_variant]]`) as the module's choice: the
+/// texts calling one of its entries written again with its choices made, kept
+/// when the module is smaller with them (`variant_chosen_at_size`).
+fn variant_family(
+    module: &Module,
+    parts: &[(&str, &Selection)],
+    texts: &mut Vec<String>,
+    variants: &mut Vec<Variants>,
+    family: &crate::routines::SizeVariant,
+) -> Result<(), String> {
+    let calls = |text: &str| family.calls.iter().any(|name| text.contains(&format!(" {name}\n")));
+    if !texts.iter().any(|text| calls(text)) {
+        return Ok(());
+    }
+    let mut tried = texts.clone();
+    let mut chosen = variants.clone();
+    for at in 0..tried.len() {
+        if calls(&tried[at]) {
+            chosen[at].choose(family)?;
+            tried[at] = chosen[at].text(module, parts[at])?;
+        }
+    }
+    if variant_chosen_at_size(module, parts, texts, &tried)? {
+        *texts = tried;
+        *variants = chosen;
+    }
+    Ok(())
+}
+
 /// The runtime routines a function's text calls that [`module_text`] chooses
 /// among by the module: each choice made for it.
 #[derive(Clone, Copy)]
@@ -500,6 +521,8 @@ struct Variants {
     wide_division: bool,
     /// The long divisions call the speed routines at size.
     size_fast_division: bool,
+    /// The speed long divisions call the entries that share their glue.
+    glued_division: bool,
     /// The 16-bit divisions call their compact routines at speed.
     compact_division16: bool,
     /// The 16-bit divisions call the speed routines at size.
@@ -515,6 +538,7 @@ impl Default for Variants {
         Variants {
             wide_division: true,
             size_fast_division: false,
+            glued_division: false,
             compact_division16: false,
             size_fast_division16: false,
             fast_multiply: false,
@@ -535,6 +559,7 @@ impl Variants {
             let field = match flag.as_str() {
                 "wide_division" => &mut self.wide_division,
                 "size_fast_division" => &mut self.size_fast_division,
+                "glued_division" => &mut self.glued_division,
                 "size_fast_division16" => &mut self.size_fast_division16,
                 "fast_multiply" => &mut self.fast_multiply,
                 other => return Err(format!("size_variant {}: no choice `{other}`", family.name)),
@@ -552,10 +577,12 @@ impl Variants {
     ) -> Result<String, String> {
         alloc::with_fast_division(self.wide_division, || {
             alloc::with_size_fast_division(self.size_fast_division, || {
-                alloc::with_compact_division16(self.compact_division16, || {
-                    alloc::with_size_fast_division16(self.size_fast_division16, || {
-                        alloc::with_fast_multiply(self.fast_multiply, || {
-                            alloc::with_byte_multiply(self.byte_multiply, || function_text(module, name, selection))
+                alloc::with_glued_division(self.glued_division, || {
+                    alloc::with_compact_division16(self.compact_division16, || {
+                        alloc::with_size_fast_division16(self.size_fast_division16, || {
+                            alloc::with_fast_multiply(self.fast_multiply, || {
+                                alloc::with_byte_multiply(self.byte_multiply, || function_text(module, name, selection))
+                            })
                         })
                     })
                 })
@@ -1337,7 +1364,7 @@ fn variant_chosen_at_size(
     let Some((_, first)) = parts.first() else { return Ok(false) };
     let names: Vec<String> = parts.iter().map(|(name, _)| (*name).to_owned()).collect();
     let bytes = |texts: &[String]| -> Result<i64, String> {
-        let mut bytes = crate::mulimage::image_bytes(&crate::mulimage::image_of_texts(&names, texts));
+        let mut bytes = crate::mulimage::image_bytes_product(&crate::mulimage::image_of_texts(&names, texts));
         for text in texts {
             bytes += i64::from(crate::timing::estimate(first.cpu, text)?.bytes);
         }

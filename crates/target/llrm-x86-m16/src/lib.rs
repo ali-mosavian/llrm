@@ -104,6 +104,10 @@ fn cost_model(prices: &llrm_target::CpuPrices) -> std::rc::Rc<dyn llrm_mir::targ
 }
 
 impl llrm_target::Target for M16 {
+    fn fixed_copies_at(&self) -> llrm_target::FixedCopiesAt {
+        llrm_target::FixedCopiesAt::AfterCoalescer
+    }
+
     fn objects(&self) -> &'static dyn llrm_debug::DebugObjectTarget {
         &llrm_x86::mc::X86Objects
     }

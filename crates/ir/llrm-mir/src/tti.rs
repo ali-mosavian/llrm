@@ -3605,12 +3605,17 @@ pub trait Tti {
 
     /// Whether InstCombine folds `icmp (phi C1, C2), C` into a phi of the
     /// folded compares (`foldICmpWithConstant`). The pin does so on every
-    /// target. DEVIATE ICMPPHI-1 (2026-11-12, owner wasm, exit 2026-11-24):
+    /// target. DEVIATE ICMPPHI-1 (2026-11-12, owner wasm, exit 2026-12-31):
     /// on for wasm only. Elsewhere the exit test of a counted loop becomes
-    /// a live i1 value the lowering handles badly (m68k, z80, 6502: 31
-    /// cells up +295 B; arm64, x86: 18 of 21 cells up +128 B). Flip when
-    /// their lowering does.
-    /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp#L1369)
+    /// a live i1 value the lowering handles badly. Measured 2026-12-01
+    /// (tests/run/c, pin default vs this, e61f10c315): -Os net +38 B 6502,
+    /// +37 z80, +21 x86_16, +13 x86_64, +12 arm64, +12 m68k, +2 x86_32; -O2
+    /// +49 z80, +36 x86_16, +8 arm64, 0 elsewhere. Worse on every target:
+    /// `long_shift_by_a_call_result`, `call_cleanup_keeps_pair`; also
+    /// `float_in_place_update` (z80 +105 B). Exit: re-measure at every pin
+    /// move; the flag is true everywhere when no target's -Os net is above
+    /// 0.
+    ///    [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp#L1369)
     fn folds_icmp_of_constant_phi(&self) -> bool {
         false
     }

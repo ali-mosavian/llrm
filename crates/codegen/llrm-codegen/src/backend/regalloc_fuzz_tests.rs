@@ -838,13 +838,16 @@ fn allocated(
     let (body, notes) = body(seed, shape);
     let generated = body.clone();
     let segments = &*target::BUILT_IN;
-    let mut phases: Vec<Box<dyn LIRTransform>> = vec![Box::new(RegAlloc::new(
-        None,
-        None,
-        ProfileOrName::Name(cpu),
-        segments,
-        &crate::backend::classes::RegisterClasses::m16(),
-    )?)];
+    let mut phases: Vec<Box<dyn LIRTransform>> = vec![
+        Box::new(crate::backend::constrain::FixedCopies::m16(&crate::support::hash::IndexMap::default())),
+        Box::new(RegAlloc::new(
+            None,
+            None,
+            ProfileOrName::Name(cpu),
+            segments,
+            &crate::backend::classes::RegisterClasses::m16(),
+        )?),
+    ];
     if std::env::var_os("FUZZ_NO_PARCOPY").is_none() {
         phases.push(Box::new(ParallelCopy::default()));
     }
@@ -886,6 +889,7 @@ fn spilled_and_allocated(
     let frame = std::rc::Rc::new(std::cell::RefCell::new(crate::backend::frame::Frame::new(0)));
     let mut phases: Vec<Box<dyn LIRTransform>> = vec![
         Box::new(PhiElimination::default()),
+        Box::new(crate::backend::constrain::FixedCopies::m16(&crate::support::hash::IndexMap::default())),
         Box::new(TwoAddress::default()),
         Box::new(Coalescer::new(None, segments, &crate::backend::classes::RegisterClasses::m16())),
         Box::new(RegAlloc::new(
@@ -1887,6 +1891,8 @@ pub(crate) fn allocate_generated_bodies(count: u64) {
             &crate::backend::classes::RegisterClasses::m16(),
         )
         .expect("a phase");
+        let mut fixed = crate::backend::constrain::FixedCopies::m16(&crate::support::hash::IndexMap::default());
+        let body = fixed.transform(body).expect("fixed copies");
         phase.transform(body).expect("allocated");
     }
 }

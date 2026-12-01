@@ -73,16 +73,22 @@ pub struct Tuning {
     /// trial keeps them where the clocks they save pay for it
     /// (`select::module_text`).
     pub fast_routines: bool,
+    /// Whether the level is judged on bytes counted, clocks second: the size
+    /// levels and -O1 (`[[size_variant]] at_o1`).
+    pub bytes_counted: bool,
 }
 
 impl Tuning {
     /// Speed: bytes first as at size (user ruling 2026-11-14); the speed
     /// routines' entries stay.
-    pub const SPEED: Tuning = Tuning { clocks_per_byte: 12, fast_routines: true };
+    pub const SPEED: Tuning = Tuning { clocks_per_byte: 12, fast_routines: true, bytes_counted: false };
+    /// -O1: the speed routines' entries, judged on bytes counted as the size
+    /// levels are (user ruling 2026-11-25).
+    pub const O1: Tuning = Tuning { clocks_per_byte: 12, fast_routines: true, bytes_counted: true };
     /// Size: a byte saved is worth up to twelve clocks (a shift loop of 3 bits
     /// is 3 bytes and 16 clocks; three shared callee-saved cells are 9
     /// bytes and 99 clocks).
-    pub const SIZE: Tuning = Tuning { clocks_per_byte: 12, fast_routines: false };
+    pub const SIZE: Tuning = Tuning { clocks_per_byte: 12, fast_routines: false, bytes_counted: true };
 }
 
 thread_local! {
@@ -110,6 +116,9 @@ thread_local! {
     /// Whether a long division calls the speed routine at size too (see
     /// [`with_size_fast_division`]).
     static SIZE_FAST_DIVISION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the speed long divisions call the entries that share their glue
+    /// (`_g`, see [`with_glued_division`]).
+    static GLUED_DIVISION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Whether a 16-bit division calls its compact routine at speed too (see
     /// [`with_compact_division16`]).
     static COMPACT_DIVISION16: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -231,7 +240,7 @@ pub fn forget_inline_saves() {
 /// Every choice outside a selection that the text of a function depends on
 /// (see [`with_shared_saves`], [`with_fast_division`] and the others): two
 /// compiles of one selection under equal flags write the same text.
-pub fn text_flags(name: &str) -> (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool) {
+pub fn text_flags(name: &str) -> (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool) {
     (
         BYTE_MULTIPLY.with(|a| a.get()),
         SPIKE.with(|a| a.get()),
@@ -239,6 +248,7 @@ pub fn text_flags(name: &str) -> (bool, bool, bool, bool, bool, bool, bool, bool
         FAST_DIVISION.with(|a| a.get()),
         FAST_MULTIPLY.with(|a| a.get()),
         SIZE_FAST_DIVISION.with(|a| a.get()),
+        GLUED_DIVISION.with(|a| a.get()),
         COMPACT_DIVISION16.with(|a| a.get()),
         SIZE_FAST_DIVISION16.with(|a| a.get()),
         WIDE_COMMUTE.with(|a| a.get()),
@@ -310,6 +320,19 @@ pub fn with_size_fast_division<R>(
     let before = SIZE_FAST_DIVISION.with(|a| a.replace(allowed));
     let result = f();
     SIZE_FAST_DIVISION.with(|a| a.set(before));
+    result
+}
+
+/// `f` with the speed long divisions calling their `_g` entries, which share
+/// the glue between them: a module that links several asks for them where
+/// bytes decide (`select::module_text`, `[[size_variant]] division32_glue`).
+pub fn with_glued_division<R>(
+    allowed: bool,
+    f: impl FnOnce() -> R,
+) -> R {
+    let before = GLUED_DIVISION.with(|a| a.replace(allowed));
+    let result = f();
+    GLUED_DIVISION.with(|a| a.set(before));
     result
 }
 
@@ -409,7 +432,7 @@ fn runtime_clobbers(callee: &str) -> Option<std::sync::Arc<std::collections::BTr
 /// after the allocation, and the registers the call reads are the same in each.
 fn entries_of(callee: &str) -> Vec<String> {
     let base = callee.strip_suffix("_byte").unwrap_or(callee);
-    ["_fast", "_fast_byte", "_fast_small", "_fast_lean", "_byte", ""]
+    ["_fast", "_fast_byte", "_fast_g", "_fast_byte_g", "_fast_small", "_fast_lean", "_byte", ""]
         .iter()
         .map(|entry| format!("{base}{entry}"))
         .collect()
@@ -5052,7 +5075,13 @@ fn emit_with<const STACK: bool>(
                     } else {
                         ""
                     };
-                    writeln!(out, "  {} {callee}{entry}", if jump { "jmp" } else { "jsr" }).unwrap()
+                    let glued =
+                        if division && matches!(entry, "_fast" | "_fast_byte") && GLUED_DIVISION.with(|f| f.get()) {
+                            "_g"
+                        } else {
+                            ""
+                        };
+                    writeln!(out, "  {} {callee}{entry}{glued}", if jump { "jmp" } else { "jsr" }).unwrap()
                 }
                 // return address, then target-1, then rts into the callee; its
                 // own rts lands on the label

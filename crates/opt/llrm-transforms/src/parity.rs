@@ -468,6 +468,18 @@ pub(crate) const REGISTRY: &[Entry] = &[
     ),
     entry("floatassign@7", Backend, "x87 stack slots (regalloc, target)", Old, "regalloc-core-poc"),
     entry("floatalloc@8", Backend, "x86-fp-stackifier (X86FloatingPoint.cpp)", Translated, ""),
+    partial(
+        "fixedcopies@9",
+        Backend,
+        "isel fixed-register copies (InstrEmitter.cpp, ScheduleDAGSDNodes)",
+        "criterion: every fixed register operand gets its copy here, the allocator makes none; exit: made at the end of ISel through one shared clobber query (2026-12-13)",
+    ),
+    partial(
+        "coldreadcopies@11",
+        Backend,
+        "isel MinRCSize copies (InstrEmitter.cpp AddRegisterOperand)",
+        "DEVIATE CR-1 greedy-anyisa 2026-12-14: made after the coalescer, whose joins make the cold narrow reads; criterion: the cold narrow-read counter on the 230-EXE Os gate; exit: closes when tryInstructionSplit is translated and the counter is unchanged",
+    ),
     entry("twoaddr@9", Backend, "two-address-instruction", Old, "lir-cleanup-poc"),
     partial(
         "coalesce@10",
