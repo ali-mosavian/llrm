@@ -288,7 +288,7 @@ def test_the_instructions_bench_reports_ours_against_the_best_column_without_a_q
     assert qbclock.bench(["--instructions", "m64-O2"]) == 0
     out = capsys.readouterr().out
     assert "a.bas: instructions ours/best(gcc) 0.9000" in out and "b.bas: instructions ours/best(clang) 1.1000" in out
-    assert f"GEOMEAN ours/best instructions {(0.9 * 1.1) ** 0.5:.4f} over 2 programs; worse 1; worst b.bas 1.100" in out
+    assert f"GEOMEAN ours/best instructions {(0.9 * 1.1) ** 0.5:.4f} over 2 programs; worse 1 beyond the A/A noise, ties 0; worst b.bas 1.100" in out
 
 
 def test_the_instructions_bench_runs_every_column_from_one_directory_under_one_path_length(tmp_path, monkeypatch):
@@ -314,6 +314,49 @@ def test_an_ab_line_states_its_noise_and_conditions():
 
     assert qbclock.ab_line(1000, 1001, 1002).startswith("1000 1001 1.00100 noise 0.00200 tie (one cwd,")
     assert " tie" not in qbclock.ab_line(1000, 1010, 1002)
+
+
+def test_a_ratio_inside_its_aa_noise_is_a_tie_not_worse(tmp_path, monkeypatch, capsys):
+    """The worse count took every ratio over 1: a program 1% over its best inside a 2% A/A spread counted as worse."""
+    import qbclock
+
+    bench = tmp_path / "m64-O2-gcc" / "tools" / "bench"
+    bench.mkdir(parents=True)
+    for name in ("a.bas", "b.bas"):
+        (bench / name).write_text("")
+    for variant in ("ours", "gcc"):
+        (tmp_path / f"m64-O2-{variant}/build/hostperf").mkdir(parents=True)
+        (tmp_path / f"m64-O2-{variant}/build/hostperf/basic").write_text(variant)
+    counts = {("ours", "a.bas"): 101.0, ("again", "a.bas"): 99.0, ("gcc", "a.bas"): 100.0, ("ours", "b.bas"): 110.0, ("again", "b.bas"): 110.0, ("gcc", "b.bas"): 100.0}
+    column = lambda exe: "again" if os.path.basename(exe) == "x2" else open(exe).read()
+    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd: counts[(column(exe), os.path.basename(prog))])
+    monkeypatch.chdir(tmp_path)
+    assert qbclock.bench(["--instructions", "m64-O2"]) == 0
+    out = capsys.readouterr().out
+    assert "a.bas: instructions ours/best(gcc) 1.0100 noise" in out and "a.bas" in out.split(" tie")[0]
+    assert "worse 1 beyond the A/A noise, ties 1; worst b.bas 1.100" in out
+
+
+def test_the_module_drivers_run_from_one_directory_under_one_path_length(tmp_path, monkeypatch):
+    """qbdrivers links each column's driver as WORK/ours, WORK/gcc, WORK/clang: three path lengths, which move a count."""
+    import qbclock
+
+    work = tmp_path / "work"
+    work.mkdir()
+    for v in ("ours", "gcc", "clang"):
+        (work / v).write_text(v)
+    seen = []
+    monkeypatch.setattr(qbclock, "measure", lambda exes, prog, cwd: seen.append(exes) or {v: ([1.0], [1.0]) for v in exes})
+    monkeypatch.setattr(qbclock.qbdrivers, "lines", lambda prefix, variants, measure, ratio_text: [measure({v: str(work / v) for v in variants}, "in", str(work))] and [])
+    monkeypatch.setattr(qbclock, "staged_columns", lambda prefix, variants, into: {v: str(work / v) for v in variants})
+    monkeypatch.setattr(qbclock, "column_conditions", lambda exes: "")
+    (tmp_path / "m-gcc/tools/bench").mkdir(parents=True)
+    for v in ("ours", "clang"):
+        (tmp_path / f"m-{v}").mkdir()
+    qbclock.bench([str(tmp_path / "m")])
+    paths = list(seen[-1].values())
+    assert len({len(p) for p in paths}) == 1 and len({os.path.dirname(p) for p in paths}) == 1, paths
+    assert [open(p).read() for p in paths] == ["ours", "gcc", "clang"]
 
 
 # QB's music in small: realtime, a tick thread plays it beside the program; on the simulated clock
