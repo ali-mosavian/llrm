@@ -237,3 +237,30 @@ def test_a_round_whose_sibling_turned_busy_while_it_ran_is_run_again(tmp_path):
     cycles = iter([116e6, 82e6])
     got = qbclock.measure({"clang": "c"}, "strings.bas", tmp_path, runs=1, topo=topo, stat=iter(windows).__next__, wait=lambda _: None, once=lambda *_: (next(cycles), 284e6))
     assert got == {"clang": ([82e6], [284e6])}
+
+
+def test_a_run_perf_read_nothing_from_refuses_instead_of_printing_zero_runs(tmp_path):
+    """A relative OUT_PREFIX ran every binary from the scratch directory: perf read nothing and each program printed `0 runs`."""
+    import pytest
+    import qbclock
+
+    topo = ([0], {0: [16]})
+    with pytest.raises(SystemExit, match="perf read no cycles from m64-Os-ours/basic"):
+        qbclock.measure({"ours": "m64-Os-ours/basic"}, "p.bas", tmp_path, runs=1, topo=topo, stat=iter([stat({}, 0), stat({})] * 2).__next__, wait=lambda _: None, once=lambda *_: None)
+
+
+def test_a_relative_prefix_is_timed_by_its_absolute_paths(tmp_path, monkeypatch):
+    import qbclock
+
+    bench = tmp_path / "m64-Os-gcc" / "tools" / "bench"
+    bench.mkdir(parents=True)
+    (bench / "a.bas").write_text("")
+    for variant in ("ours", "clang"):
+        (tmp_path / f"m64-Os-{variant}").mkdir()
+    seen = []
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(qbclock, "measure", lambda exes, prog, cwd: seen.append((exes, prog)) or {v: ([1.0] * 20, [1.0] * 20) for v in exes})
+    monkeypatch.setattr(qbclock.qbdrivers, "lines", lambda *a: [])
+    qbclock.bench(["m64-Os"])
+    exes, prog = seen[0]
+    assert all(os.path.isabs(one) for one in [*exes.values(), prog]) and prog == str(bench / "a.bas")

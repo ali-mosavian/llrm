@@ -246,9 +246,10 @@ def measure(exes, prog, cwd, runs=MIN_RUNS, topo=None, stat=read_stat, wait=time
         if any(share[one] >= QUIET for one in siblings[cpu]):
             continue
         for name, one in got.items():
-            if one:
-                out[name][0].append(one[0])
-                out[name][1].append(one[1])
+            if not one:
+                raise SystemExit(f"qbclock: perf read no cycles from {exes[name]} {prog}; refusing to print a program with no runs")
+            out[name][0].append(one[0])
+            out[name][1].append(one[1])
         done += 1
     return out
 
@@ -300,7 +301,8 @@ def table(arch, level, dist, src, prefix):
 
 
 def bench(prefixes):
-    for prefix in prefixes:
+    for given in prefixes:
+        prefix = os.path.abspath(given)  # the runs start in a scratch directory
         rows = {}
         variants = [v for v in ("ours", "gcc", "clang") if os.path.isdir(f"{prefix}-{v}")]
         for prog in sorted(glob.glob(f"{prefix}-gcc/tools/bench/*.bas")):
@@ -311,16 +313,16 @@ def bench(prefixes):
                 shutil.rmtree(scratch, ignore_errors=True)
             rows[os.path.basename(prog)] = row
             for other in variants[1:]:
-                print(prefix, ratio_text(os.path.basename(prog), row["ours"][0], row[other][0], (row["ours"][1], row[other][1])), flush=True)
+                print(given, ratio_text(os.path.basename(prog), row["ours"][0], row[other][0], (row["ours"][1], row[other][1])), flush=True)
         for other in variants[1:]:
             cycles, used = geomean_of_mins({name: (r["ours"][0], r[other][0]) for name, r in rows.items()})
             medians, _ = geomean_of_mins({name: (r["ours"][0], r[other][0]) for name, r in rows.items()}, median)
             pairs = [(median(r["ours"][1]), median(r[other][1])) for r in rows.values() if r["ours"][1] and r[other][1]]
             if pairs:
                 insns = math.exp(sum(math.log(a / b) for a, b in pairs) / len(pairs))
-                print(prefix, f"GEOMEAN ours/{other}: instructions {insns:.4f} over {len(pairs)} programs; cycles {'%.4f' % cycles if cycles else 'n/a'} (mins), {'%.4f' % medians if medians else 'n/a'} (medians) over {used} programs with >= {MIN_RUNS} runs")
+                print(given, f"GEOMEAN ours/{other}: instructions {insns:.4f} over {len(pairs)} programs; cycles {'%.4f' % cycles if cycles else 'n/a'} (mins), {'%.4f' % medians if medians else 'n/a'} (medians) over {used} programs with >= {MIN_RUNS} runs")
         for line in qbdrivers.lines(prefix, variants, measure, ratio_text):
-            print(prefix, line, flush=True)
+            print(given, line, flush=True)
     return 0
 
 
