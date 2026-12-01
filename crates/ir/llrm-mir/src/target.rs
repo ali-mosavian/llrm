@@ -1199,7 +1199,8 @@ pub struct GlobalMerge {
     /// anchors do: stft_fixed -Os 15 `adrp` against gcc's 5). False: the
     /// pin.
     pub optsize_counts: bool,
-    /// DEVIATE ARM64-GM-INDEXED (owner llrm-arm64-vec, exit 2026-11-30): a
+    /// DEVIATE ARM64-GM-INDEXED arm64 2026-12-20 (closes when the skip is weighed by loop frequency and
+    /// huffman_decode O3 is within the pin's instructions; cost +10 Ir O3 arm64): a
     /// global stays unmerged when a loop indexes it by a value that is neither
     /// invariant nor an affine recurrence: `base + offset + index` has no
     /// addressing mode, so each access pays an `add` that an unmerged global's

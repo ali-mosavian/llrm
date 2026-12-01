@@ -3309,7 +3309,7 @@ pub trait Tti {
         AddressingMode::None
     }
 
-    /// DEVIATE LSR-POSTINC-TRIPS (owner arm64, exit 2026-11-30; gcc's ivopts
+    /// DEVIATE LSR-POSTINC-TRIPS arm64 2026-12-20 (closes when LSR-POSTINC's 13 O1 cells hold without it; gcc's ivopts
     /// divides what an invariant costs by the loop's average trip count, no
     /// pin pass): a loop that makes few trips keeps no post-indexed
     /// preference, since each of its pointers is started again on every entry
@@ -3332,7 +3332,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE LSR-POSTINC-PAIR (target flag): the pair form of a load or
+    /// DEVIATE LSR-POSTINC-PAIR arm64 2026-12-20 (closes when the pin's per-access imm_cost ties on the 37 cells it changes; row LSR-POSTINC-PAIR): the pair form of a load or
     /// store (`ldp`/`stp`) folds a pointer's bump only into its first access,
     /// so a post-indexed walk rates the lower access of an adjacent pair
     /// before the pointer (a negative offset) as costlier. The pin's

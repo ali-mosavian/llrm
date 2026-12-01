@@ -117,8 +117,8 @@ pub(super) fn full_unroll_pays(
     // -O3 is speed: the pin's decision holds there. A byte rate priced at -O3
     // (250 down to 3 clocks a byte) trades matmul 672 -> 5,009 instructions (or
     // 857 at 6) for 700 -> 292 B, and no rate keeps shellsort and jpeg at the
-    // pin's bytes: DEVIATE ARM64-NEST-O3 (owner arm64, exit 2026-11-30) leaves
-    // the rows slower than gcc and clang at the pin's value.
+    // pin's bytes: the pin's value is kept at -O3, which leaves the rows
+    // slower than gcc and clang.
     // DEVIATE UP1-O3 (owner arm64, exit 2026-12-21): arm64 takes the pin's
     // threshold alone at -O3, the price off (`unroll_milliclocks_per_byte_at`):
     // modelled clocks on 12 cells, none worse than the best bar (matmul -6.1%,

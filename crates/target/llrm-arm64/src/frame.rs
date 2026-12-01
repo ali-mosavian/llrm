@@ -397,7 +397,7 @@ fn layout(
         llrm_codegen::backend::framefree::keeps_frame_pointer(function.frame_pointer.as_deref(), function.calls);
     // `hasFP` also holds for a call frame over `DefaultSafeSPDisplacement`
     // (255 bytes): the scavenger's emergency slot is reached from the frame
-    // pointer. DEVIATE FP-ALLOC-1 (owner arm64, exit 2026-11-16): x29 joins
+    // pointer. As the pin's `isFPReserved` (AArch64FrameLowering.cpp), x29 joins
     // the allocation pool when no record is kept. stft_fixed -O1/-O2
     // (bench), +1 executed insn in a 78M run, -4 B: the greedy gives x29 to
     // one global's base and rematerializes another global (`adrp`/`add`

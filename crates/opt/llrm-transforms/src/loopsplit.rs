@@ -464,7 +464,7 @@ fn plan_for(
                 IntPredicate::Sle | IntPredicate::Ule => (Code::Le, Some(gpred.is_signed())),
                 IntPredicate::Sgt | IntPredicate::Ugt => (Code::Gt, Some(gpred.is_signed())),
                 IntPredicate::Sge | IntPredicate::Uge => (Code::Ge, Some(gpred.is_signed())),
-                // DEVIATE LSPLIT-EQ (owner arm64, exit 2026-11-24): a test of
+                // Not split (the pin has no loop split; LSPLIT is the deviation): a test of
                 // the first iteration (`==`, `!=` against the counter's first
                 // value) peels one iteration; GCC's later complete unroll
                 // folds the copy, here nothing does (fpbench -O3 +612 B,
