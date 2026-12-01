@@ -142,6 +142,85 @@ pub fn run(body: LirBody) -> Result<(LirBody, Vec<Stage>), String> {
     Ok((body, stages))
 }
 
+/// The shared phases the pin runs first on the selected SSA body
+/// (`addMachineSSAOptimization` up to `addILPOpts`): early tail duplication,
+/// then the phi and dead-instruction clean-ups it leaves.
+const EARLY_SSA: [&str; 3] = ["EarlyTailDuplicate", "OptimizePHIs", "DeadMachineInstructionElim"];
+
+/// Run [`EARLY_SSA`] on `function`, phis and all, and put the result back in
+/// its place. `size` is `-Os`. A phase that refuses the body is skipped; one
+/// that breaks it is an error.
+pub fn run_early(
+    function: &mut crate::mfunc::MFunc,
+    size: bool,
+) -> Result<(), String> {
+    run_shared(function, size, &EARLY_SSA)
+}
+
+/// The shared `MachineSink` then `PhiElimination` on `function`, as the pin
+/// runs them. `LoweredPHIs` gives identical phis one register, so a dispatch
+/// copied into every handler's predecessors makes one copy per value. `size`
+/// is `-Os`.
+pub fn eliminate_phis(
+    function: &mut crate::mfunc::MFunc,
+    size: bool,
+) -> Result<(), String> {
+    run_shared(function, size, &["MachineSink", "PhiElimination"])
+}
+
+/// The shared phases named in `wanted`, in pipeline order, on `function`.
+fn run_shared(
+    function: &mut crate::mfunc::MFunc,
+    size: bool,
+    wanted: &[&str],
+) -> Result<(), String> {
+    let arch = Arm64;
+    let profile = tuned_for(&arch, "generic", size)?;
+    let regs = llrm_lir::registers::Regs(arch.registers());
+    let segments = Segments::of(&arch.machine(), regs, arch.operand_bytes());
+    let classes = Rc::new(RegisterClasses::of(&arch));
+    let omitted: Vec<&str> = arch.omitted_phases().iter().map(|(name, _)| *name).collect();
+    let phases = flow::machine_with(
+        &Default::default(),
+        None,
+        None,
+        None,
+        false,
+        profile,
+        &segments,
+        &classes,
+        &Rules::NONE,
+        &arch.frame_registers(),
+        Selector::Old,
+        &omitted,
+    )?;
+    let _file = enter(Regs(&crate::REGISTER_INFO));
+    let mut lowered = super::to_lir(function).map_err(|super::Unmapped(form)| format!("unmapped form {form}"))?;
+    let mut ran = 0;
+    // The body is SSA until `PhiElimination` has run: its output is checked as
+    // phi-free code, each value of a shared incoming register written in
+    // several blocks.
+    let mut in_ssa = true;
+    for mut phase in phases.into_iter() {
+        if ran == wanted.len() {
+            break;
+        }
+        if wanted[ran] != phase.class_name() {
+            continue;
+        }
+        ran += 1;
+        in_ssa &= phase.class_name() != "PhiElimination";
+        match flow::checked(lowered.body.clone(), phase.as_mut(), in_ssa, None, &classes, &segments, &arch) {
+            Ok(body) => lowered.body = body,
+            Err(Checked::Refused(_)) => {}
+            Err(Checked::Malformed(why)) => return Err(format!("{}: {}", wanted[ran - 1], why.0)),
+        }
+    }
+    *function = super::from_lir(&lowered, function)
+        .map_err(|super::Unmapped(form)| format!("@{}: no way back for {form}", function.name))?;
+    Ok(())
+}
+
 /// One tab-separated line per phase, for a corpus tally.
 pub fn report(
     function: &str,

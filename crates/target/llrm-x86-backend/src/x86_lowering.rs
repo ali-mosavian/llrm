@@ -44,6 +44,8 @@ use llrm_codegen::backend::selectiondag::known_bits::{known_bits, max_significan
 use llrm_codegen::backend::selectiondag::legalize_dag::Hooks;
 use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
 
+use super::x86_vshift::{constant_lanes, constant_vector};
+
 /// The pin's `X86ISD` numbers, as the matcher table (`llrm-dagisel`) names
 /// them.
 pub mod x86isd {
@@ -972,6 +974,9 @@ impl Hooks for X86Lowering<'_> {
             ISD::Mul if dag.value_type(node) == EVT::Simple(MVT::V4I32) => Some(lower_mul_v4i32(dag, node)),
             ISD::Mul if dag.value_type(node) == EVT::Simple(MVT::V16I8) => Some(lower_mul_v16i8(dag, node)),
             ISD::Mul if dag.value_type(node) == EVT::Simple(MVT::V2I64) => Some(lower_mul_v2i64(dag, node)),
+            ISD::MulHU | ISD::MulHS if dag.value_type(node) == EVT::Simple(MVT::V4I32) => {
+                Some(lower_mulh_v4i32(dag, node))
+            }
             ISD::VecReduceAdd | ISD::VecReduceAnd | ISD::VecReduceOr | ISD::VecReduceXor => {
                 lower_shuffle_reduction(dag, node)
             }
@@ -1182,9 +1187,17 @@ fn status_word_pays(
 
 /// The flags of `lhs` against `rhs` for the `sahf` condition `code` and the
 /// code that reads them: `FCMP` and `code`; with `status`, the compare's status
-/// word tested for that condition (DEVIATE X87-STATUS, owner x86, exit
-/// 2026-11-24, gated by `Profile::tests_status_word`: the pin keeps `sahf`;
-/// gcc's `ix86_expand_fp_compare`, the `IX86_FPCMP_ARITH` strategy). The word
+/// word tested for that condition (DEVIATE X87-STATUS, owner x86-m32, exit
+/// 2026-12-21, gated by `Profile::tests_status_word`: the pin keeps `sahf`;
+/// gcc's `ix86_expand_fp_compare`, the `IX86_FPCMP_ARITH` strategy). Measured
+/// 2026-12-01 by ablation (stamp 96da9de292 plus a switch that makes
+/// `tests_status_word` false): vsgcc m32, 13 of 121 programs differ at each of
+/// O1, O2 and O3, and without the deviation their clocks are +7.8% (geomean;
+/// sfm16_float_cmp +78%, the least x_jpeg_single +0.5%, every program slower)
+/// for 138 to 168 B less code. QuickrBasic m32 whole bytes without it: -248 B
+/// O1, -616 B O2, -632 B O3 (gfx.c -384 B at O2), Os none. O1-O3 are judged by
+/// clocks. Exit: at 2026-12-21, or when the pin's `sahf` path is no slower on
+/// those 13 programs. The word
 /// is one value for every reader of the pair; each reader tests it where it
 /// needs the flags, so no `setcc` byte is held across an instruction that kills
 /// them.
@@ -4722,6 +4735,66 @@ fn lower_mul_v4i32(
     // the odds' first two lanes interleaved.
     let (evens, odds) = (shuffle(dag, evens, 0xE8), shuffle(dag, odds, 0xE8));
     dag.get_node(x86isd::UNPCKL, four, &[evens, odds])
+}
+
+/// `LowerMULH` for `v4i32` ([L30668][pin]): `pmuludq` of the even lanes and of
+/// the odd ones moved down, the high half of each 64-bit product shuffled back
+/// into place. Without SSE4.1's `pmuldq` the signed high half is the unsigned
+/// one less `(0 > a ? b : 0) + (0 > b ? a : 0)`.
+///
+/// [pin]:
+/// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L30668
+fn lower_mulh_v4i32(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+) -> SDValue {
+    let (four, two) = (EVT::Simple(MVT::V4I32), EVT::Simple(MVT::V2I64));
+    let (a, b) = (dag.operand(node, 0), dag.operand(node, 1));
+    let shuffle = |dag: &mut SelectionDAG, value: SDValue, order: u128| {
+        let by = dag.get_constant_with(order, EVT::I8, true, false);
+        dag.get_node(x86isd::PSHUFD, four, &[value, by])
+    };
+    // `getVectorShuffle` of a splat build vector is the splat.
+    let moved = |dag: &mut SelectionDAG, value: SDValue| {
+        let splat = dag.opcode(value) == ISD::BuildVector
+            && dag.node(value).ops.iter().all(|lane| *lane == dag.operand(value, 0));
+        if splat { value } else { shuffle(dag, value, 0xF5) }
+    };
+    let (a_odd, b_odd) = (moved(dag, a), moved(dag, b));
+    let product = |dag: &mut SelectionDAG, x: SDValue, y: SDValue| {
+        let (x, y) = (dag.get_node(ISD::BitCast, two, &[x]), dag.get_node(ISD::BitCast, two, &[y]));
+        let wide = dag.get_node(x86isd::PMULUDQ, two, &[x, y]);
+        dag.get_node(ISD::BitCast, four, &[wide])
+    };
+    let (evens, odds) = (product(dag, a, b), product(dag, a_odd, b_odd));
+    // The shuffle {1, 5, 3, 7} of the two products: each one's lanes {1, 3}
+    // (the high halves), then interleaved.
+    let (evens, odds) = (shuffle(dag, evens, 0xED), shuffle(dag, odds, 0xED));
+    let high = dag.get_node(x86isd::UNPCKL, four, &[evens, odds]);
+    if dag.opcode(node) == ISD::MulHU {
+        return high;
+    }
+    // `getSetCC(0, x, SETGT)`: the lanes of a constant are folded here, as the
+    // legalizer has made a constant vector a pool load by the time the compare
+    // is lowered.
+    let negative = |dag: &mut SelectionDAG, value: SDValue| match constant_lanes(dag, value) {
+        Some(lanes) => {
+            let lanes: Vec<Option<u128>> = lanes
+                .iter()
+                .map(|lane| Some(u128::from(lane.is_some_and(|x| (x as u32 as i32) < 0)) * u128::from(u32::MAX)))
+                .collect();
+            constant_vector(dag, four, &lanes)
+        }
+        None => {
+            let zero = dag.get_constant(0, four);
+            dag.get_setcc(four, zero, value, CondCode::SetGt)
+        }
+    };
+    let (a_negative, b_negative) = (negative(dag, a), negative(dag, b));
+    let (from_b, from_a) =
+        (dag.get_node(ISD::And, four, &[a_negative, b]), dag.get_node(ISD::And, four, &[b_negative, a]));
+    let fixup = dag.get_node(ISD::Add, four, &[from_b, from_a]);
+    dag.get_node(ISD::Sub, four, &[high, fixup])
 }
 
 /// `LowerMUL` for `v2i64` without `pmullq` ([L30470][pin]): the 64-bit product

@@ -1136,6 +1136,14 @@ impl TargetLowering {
         // `LowerMUL`: `v4i32` without `pmulld` is `pmuludq` on the even and the
         // odd lanes; `v2i64` without `pmullq` is three `pmuludq`.
         t.set_ops(&[ISD::Mul], &[MVT::V4I32, MVT::V16I8, MVT::V2I64], Action::Custom);
+        // The pin's default for every vector type, then `LowerMULH`'s: the
+        // high multiply is `pmulhw` for `v8i16` and a sequence for `v4i32`;
+        // the rest is expanded (no node, so no divide by a constant of
+        // `v2i64` is a multiply).
+        let mulh = [ISD::MulHU, ISD::MulHS, ISD::UMulLoHi, ISD::SMulLoHi];
+        t.set_ops(&mulh, &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Expand);
+        t.set_ops(&[ISD::MulHU, ISD::MulHS], &[MVT::V4I32], Action::Custom);
+        t.set_ops(&[ISD::MulHU, ISD::MulHS], &[MVT::V8I16], Action::Legal);
         // `LowerShift`: every 128-bit integer shift (`psllw`... by a constant
         // or a register, and the sequences for the rest; the 64-bit arithmetic
         // shift, `psraq` being AVX-512, is `srl`/`xor`/`sub`).

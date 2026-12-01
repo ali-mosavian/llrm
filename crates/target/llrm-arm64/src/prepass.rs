@@ -27,6 +27,9 @@
 //! paths that skip it. The pin pays the same extra jump where that edge block
 //! does not fall through to its target.
 //!
+//! The preheaders are the shared rule's (`licm_core::preheaders_to_make`,
+//! made by `crate::licm::make_preheaders` before this pass).
+//!
 //! DEVIATE SD530: LLVM runs these on the shared machine IR; this is a small
 //! version over the arm64 selector's operations, standing in until the core
 //! machine passes run on arm64 (docs/architecture/arm64-spike.md).
@@ -291,7 +294,6 @@ pub fn run(
 ) {
     use llrm_support::debug::timed;
     timed("arm64 prepass dead code", || dead_code(function));
-    timed("arm64 prepass unsplit edges", || unsplit_edges(function));
     if function.blocks.len() < 2 && function.blocks.iter().all(|block| block.ops.len() < 3) {
         return;
     }
@@ -1284,7 +1286,13 @@ fn hoist(
     loops.sort_by_key(|(_, body)| body.len());
     for (header, body) in loops {
         let outside: Vec<usize> = cfg.predecessors[header].iter().copied().filter(|one| !body.contains(one)).collect();
+        // The preheader `crate::licm::make_preheaders` made, or none
+        // (`getLoopPreheader`: one entering block, leaving only for the
+        // header).
         let [preheader] = outside[..] else { continue };
+        if cfg.successors[preheader].len() != 1 {
+            continue;
+        }
         // What the loop defines.
         let mut inside_defs: HashSet<Reg> = HashSet::default();
         for &block in &body {
@@ -1380,80 +1388,6 @@ mod tests {
         function
     }
 
-    /// head -> head.e1 -> head | exit: the back edge's block holds one phi
-    /// copy.
-    fn split_back_edge() -> MFunc {
-        let mut function = MFunc::new("f");
-        let (a, b, c, d) = (64, 65, 66, 67);
-        function.next_register = 70;
-        let cbnz = |target: &str| {
-            Op::I(Inst::CompareBranch {
-                nonzero: true,
-                width: Width::X,
-                rt: Gpr(d),
-                target: Target::Label(target.into()),
-            })
-        };
-        function.blocks = vec![
-            MBlock { label: "entry".into(), ops: vec![movz(a, 1), movz(b, 2), branch_to("head")].into() },
-            MBlock { label: "head".into(), ops: vec![add(d, a, b), cbnz("head.e1"), branch_to("exit")].into() },
-            MBlock {
-                label: "head.e1".into(),
-                ops: vec![Op::Copy { dst: Reg::Gpr(Gpr(c)), src: Reg::Gpr(Gpr(a)) }, branch_to("head")].into(),
-            },
-            MBlock { label: "exit".into(), ops: vec![Op::Return { uses: vec![], tail: None }].into() },
-        ];
-        function
-    }
-
-    /// `unsplit_edges` computed liveness for every function at the top of each
-    /// round, 3 of queens' 9 liveness runs, although only an edge that passes
-    /// every other test asks what is live.
-    #[test]
-    fn a_function_with_no_edge_block_computes_no_liveness_to_unsplit_edges() {
-        let mut quiet = function();
-        let before = liveness_runs();
-        unsplit_edges(&mut quiet);
-        assert_eq!(liveness_runs(), before, "liveness computed for a function with no edge block");
-        let mut split = split_back_edge();
-        let before = liveness_runs();
-        unsplit_edges(&mut split);
-        assert_eq!(split.blocks.len(), 3, "the premise: the back edge's block is merged");
-        assert!(liveness_runs() > before, "the premise: a merge asks what is live");
-    }
-
-    /// Two loops, each with a back edge block holding one phi copy: both are
-    /// merged, and liveness is made once for the two (it was made again after
-    /// each merge: 56 of the 84 M instructions `unsplit_edges` spent on one
-    /// module's 23 functions).
-    #[test]
-    fn liveness_is_made_once_however_many_edges_are_merged() {
-        let mut function = MFunc::new("f");
-        let (a, b, d, e, c1, c2) = (64, 65, 67, 68, 70, 71);
-        function.next_register = 80;
-        let cbnz = |reg: u32, target: &str| {
-            Op::I(Inst::CompareBranch {
-                nonzero: true,
-                width: Width::X,
-                rt: Gpr(reg),
-                target: Target::Label(target.into()),
-            })
-        };
-        let copy = |dst: u32, src: u32| Op::Copy { dst: Reg::Gpr(Gpr(dst)), src: Reg::Gpr(Gpr(src)) };
-        function.blocks = vec![
-            MBlock { label: "entry".into(), ops: vec![movz(a, 1), movz(b, 2), branch_to("one")].into() },
-            MBlock { label: "one".into(), ops: vec![add(d, a, b), cbnz(d, "one.e1"), branch_to("two")].into() },
-            MBlock { label: "one.e1".into(), ops: vec![copy(c1, a), branch_to("one")].into() },
-            MBlock { label: "two".into(), ops: vec![add(e, a, b), cbnz(e, "two.e2"), branch_to("exit")].into() },
-            MBlock { label: "two.e2".into(), ops: vec![copy(c2, b), branch_to("two")].into() },
-            MBlock { label: "exit".into(), ops: vec![Op::Return { uses: vec![], tail: None }].into() },
-        ];
-        let before = liveness_runs();
-        unsplit_edges(&mut function);
-        assert_eq!(function.blocks.len(), 4, "the premise: both back edge blocks are merged");
-        assert_eq!(liveness_runs() - before, 1);
-    }
-
     /// Every stage of `run` built the block graph again (13 times in queens'
     /// one function, 0.3 M of its prepass) although none changes the edges.
     #[test]
@@ -1462,8 +1396,8 @@ mod tests {
         let before = cfgs_built();
         run(&mut function, false);
         let built = cfgs_built() - before;
-        // One for `unsplit_edges`' look at the edges, one for the stages.
-        assert!(built <= 2, "{built} block graphs for one function");
+        // One for the stages.
+        assert!(built <= 1, "{built} block graphs for one function");
     }
 
     /// A value made in the entry and read in the exit is live into the loop
@@ -2057,120 +1991,6 @@ pub fn order_copies(function: &mut MFunc) {
                     },
                 );
             at = end.max(at + 1);
-        }
-    }
-}
-
-/// A back edge's phi copies go to the end of the latch, not into a block of
-/// their own: `PHIElimination::SplitPHIEdges` never splits one
-/// ([PHIElimination.cpp#L827-L832](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/PHIElimination.cpp#L827-L832)).
-/// `recfloat`'s loop ran `fmov; b` in an edge block each trip, the pin one
-/// `fmov` before the branch.
-///
-/// DEVIATE PE1: the DAG path splits every critical edge as it emits, before
-/// any liveness exists, and the pin decides after it. This pass is that
-/// decision for back edges, with the check the pin's per-phi temporary gives
-/// it (the copy's destinations are dead on the other successor). Exit: phi
-/// elimination onto the shared machine function with liveness (dated 11-20),
-/// then this pass goes.
-pub fn unsplit_edges(function: &mut MFunc) {
-    let is_edge = |label: &str| {
-        label.rsplit_once(".e").is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-    };
-    let is_branch = |op: &Op| {
-        matches!(
-            op,
-            Op::I(Inst::Branch { .. } | Inst::BranchCond { .. } | Inst::CompareBranch { .. } | Inst::TestBranch { .. })
-        )
-    };
-    if !function.blocks.iter().any(|block| is_edge(&block.label)) {
-        return;
-    }
-    // What is live into each block, made when an edge first asks and kept: an
-    // unsplit moves copies the other successors do not read, to the end of a
-    // block that read what they read, so it changes no block's live-in
-    // registers that a later edge asks about. `numbered` maps each block now
-    // to its row when the liveness was made (a removed block shifts the rest).
-    let mut live: Option<Liveness> = None;
-    let mut numbered: Vec<usize> = Vec::new();
-    loop {
-        let graph = cfg(function);
-        let found = (0..function.blocks.len()).find_map(|edge| {
-            let block = &function.blocks[edge];
-            if !is_edge(&block.label) || graph.predecessors[edge].len() != 1 {
-                return None;
-            }
-            let from = graph.predecessors[edge][0];
-            let [Op::I(Inst::Branch { link: false, target: Target::Label(head) }), ..] =
-                &block.ops.iter().rev().take(1).cloned().collect::<Vec<_>>()[..]
-            else {
-                return None;
-            };
-            let copies = &block.ops[..block.ops.len() - 1];
-            if copies.is_empty() || !copies.iter().all(|op| matches!(op, Op::Copy { .. })) {
-                return None;
-            }
-            // The other successors must not need what the copies read or write,
-            // and the branches must not read what they write.
-            let others: Vec<usize> = graph.successors[from].iter().copied().filter(|&one| one != edge).collect();
-            if others.len() + 1 != graph.successors[from].len() || from == edge {
-                return None;
-            }
-            let defined: Vec<Reg> = copies.iter().flat_map(|op| op.defs_and_uses().0).collect();
-            // Only a back edge: `SplitPHIEdges` never splits one, and
-            // `MachineSink` never breaks it for a sink. Any other edge may
-            // still be one the sink lands a value on.
-            let back = function
-                .blocks
-                .iter()
-                .position(|one| one.label == *head)
-                .is_some_and(|header| dominates(&graph, header, from));
-            if !back {
-                return None;
-            }
-            let touched = defined.clone();
-            let live = live.get_or_insert_with(|| {
-                numbered = (0..function.blocks.len()).collect();
-                live_in(function, &graph)
-            });
-            if others.iter().any(|&one| touched.iter().any(|reg| live.contains(numbered[one], *reg))) {
-                return None;
-            }
-            let reads_defined = function.blocks[from]
-                .ops
-                .iter()
-                .filter(|op| is_branch(op))
-                .any(|op| op.defs_and_uses().1.iter().any(|reg| defined.contains(reg)));
-            if reads_defined {
-                return None;
-            }
-            Some((edge, from, head.clone()))
-        });
-        let Some((edge, from, head)) = found else { return };
-        let label = function.blocks[edge].label.clone();
-        let mut copies = std::mem::take(&mut function.blocks[edge].ops).into_iter().collect::<Vec<_>>();
-        copies.pop();
-        let ops = &mut function.blocks[from].ops;
-        for index in 0..ops.len() {
-            if let Op::I(
-                Inst::Branch { target, .. }
-                | Inst::BranchCond { target, .. }
-                | Inst::CompareBranch { target, .. }
-                | Inst::TestBranch { target, .. },
-            ) = ops.op_mut(index)
-            {
-                if *target == Target::Label(label.clone()) {
-                    *target = Target::Label(head.clone());
-                }
-            }
-        }
-        let at = ops.iter().rposition(|op| !is_branch(op)).map_or(0, |last| last + 1);
-        for (offset, copy) in copies.into_iter().enumerate() {
-            ops.insert(at + offset, copy.0);
-        }
-        function.blocks.remove(edge);
-        if !numbered.is_empty() {
-            numbered.remove(edge);
         }
     }
 }
