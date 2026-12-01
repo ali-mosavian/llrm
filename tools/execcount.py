@@ -26,6 +26,14 @@ DETCLOCK_SRC = Path(__file__).with_name("detclock.c")
 # Plain names on 64-bit glibc; 32-bit glibc built with _TIME_BITS=64 calls the time64 ones. Wrapping a name nothing
 # calls is a no-op, so every link takes all four.
 DETCLOCK_WRAPS = ("clock_gettime", "__clock_gettime64", "setitimer", "__setitimer64")
+# libc calls that read the time, arm a timer or draw entropy. A program on the fixed clock that calls one detclock
+# does not wrap would be silently noisy, so `unwrapped_time_sources` names it and the build refuses. glibc's own
+# getrandom in malloc's init is internal: no link reaches it, and it leaves +-2 instructions.
+TIME_SOURCES = frozenset({
+    "time", "__time64", "gettimeofday", "__gettimeofday64", "clock", "times", "ftime", "clock_getcpuclockid",
+    "alarm", "ualarm", "timer_create", "timer_settime", "__timer_settime64", "timerfd_settime", "__timerfd_settime64",
+    "getrandom", "getentropy", "arc4random", "arc4random_buf", "arc4random_uniform", "getitimer", "__getitimer64",
+})
 
 
 class Refused(Exception):
@@ -101,6 +109,12 @@ def detclock_object(cc: list[str], out: Path) -> Path:
 
 def detclock_link_args(obj: Path) -> list[str]:
     return [str(obj), *(f"-Wl,--wrap={name}" for name in DETCLOCK_WRAPS)]
+
+
+def unwrapped_time_sources(objects) -> set[str]:
+    """The time sources `objects` call that the fixed clock does not cover."""
+    undefined = subprocess.run(["nm", "-u", *map(str, objects)], capture_output=True, text=True).stdout
+    return {line.split()[-1] for line in undefined.splitlines() if line.strip() and not line.endswith(":")} & TIME_SOURCES
 
 
 def detclock_linked(exe) -> bool:

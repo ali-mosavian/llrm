@@ -97,3 +97,15 @@ def test_a_pair_on_two_clocks_is_refused(tmp_path):
     a, b = execcount.staged([fixed.exe, real.exe], tmp_path / "s")
     with pytest.raises(Refused):
         execcount.same_setup(Run(a, (), tmp_path), Run(b, (), tmp_path))
+
+
+def test_a_time_source_the_fixed_clock_does_not_cover_is_named(tmp_path):
+    """A program on the fixed clock that also called gettimeofday would count as fixed and still move run to run."""
+    if not shutil.which("cc"):
+        pytest.skip("no cc")
+    (tmp_path / "a.c").write_text("#include <sys/time.h>\n#include <time.h>\nlong f(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_nsec; }\n")
+    (tmp_path / "b.c").write_text("#include <sys/time.h>\nlong g(void) { struct timeval t; gettimeofday(&t, 0); return t.tv_usec; }\n")
+    for name in ("a", "b"):
+        subprocess.run(["cc", "-c", f"{name}.c"], cwd=tmp_path, check=True)
+    assert execcount.unwrapped_time_sources([tmp_path / "a.o"]) == set()
+    assert execcount.unwrapped_time_sources([tmp_path / "a.o", tmp_path / "b.o"]) == {"gettimeofday"}

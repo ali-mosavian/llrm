@@ -146,6 +146,10 @@ def build(arch, level, variant, dist, src, out, detclock=False):
     )
     open(os.path.join(out, "make.log"), "w").write(made.stdout + made.stderr)
     ok = os.path.exists(os.path.join(out, BUILD_TARGET)) and made.returncode == 0
+    if ok and detclock and (found := execcount.unwrapped_time_sources(glob.glob(os.path.join(out, "build/hostperf/obj/**/*.o"), recursive=True))):
+        os.remove(os.path.join(out, BUILD_TARGET))  # no image that would read as on the fixed clock
+        print(f"{arch}-{level}-{variant}: REFUSED: calls {sorted(found)}, which the fixed clock does not cover")
+        return 1
     print(f"{arch}-{level}-{variant}: {'built' if ok else 'FAILED (see make.log: a refused module fails the build)'}")
     return 0 if ok else 1
 
