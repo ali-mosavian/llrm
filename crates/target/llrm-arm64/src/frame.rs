@@ -403,7 +403,7 @@ fn layout(
     // one global's base and rematerializes another global (`adrp`/`add`
     // into x20) at the outer loop head, where the old code folded the
     // address into x9; read from both assemblies.
-    // DEVIATE FP-DARWIN (owner arm64, exit 2026-11-30): the pin's
+    // Not translated (FP-DARWIN): the pin's
     // `producePairRegisters` (Mach-O compact unwind) saves the frame
     // pointer beside the link register on Darwin whatever `hasFP` says,
     // without setting it up; here a Darwin call keeps the whole record.
