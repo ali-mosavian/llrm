@@ -417,14 +417,14 @@ fn layout(
     // register that would leave a half pair below takes the gap under it.
     let mut gap = area != 8 * registers;
     let mut top = area;
-    // DEVIATE FR-LOW arm64 2026-12-15 (closes when class row LOOP lands): on
-    // ELF a frame that has locals and saved registers and fits one `stp
-    // [sp, #-N]!` puts the saved registers lowest and the locals above
-    // them, as gcc does: the stack pointer moves in the first store and the
-    // last load, not in a separate `sub sp` and `add sp` (queens -Os:
-    // `bench_queens` 44 B, gcc 36). The pin's frame has the saved registers
-    // on top. Mach-O keeps it: its compact unwind names the saves below the
-    // frame record.
+    // DEVIATE FR-LOW arm64 2026-12-31 (closes when ours is at or under the pin
+    // at Os bytes and O3 instrs: class row CLASS-LOOP): on ELF a frame that
+    // has locals and saved registers and fits one `stp [sp, #-N]!` puts the
+    // saved registers lowest and the locals above them, as gcc does: the
+    // stack pointer moves in the first store and the last load, not in a
+    // separate `sub sp` and `add sp` (queens -Os: `bench_queens` 44 B, gcc
+    // 36). The pin's frame has the saved registers on top. Mach-O keeps it:
+    // its compact unwind names the saves below the frame record.
     let record_low = !darwin
         && !function.dynamic
         && function.outgoing == 0
