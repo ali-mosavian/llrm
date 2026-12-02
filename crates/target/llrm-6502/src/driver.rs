@@ -360,12 +360,8 @@ fn flow_once(
     text: &str,
     request: &Request,
 ) -> Result<Assembled, String> {
-    llrm_transforms::trial::take_speed_unrolls();
     let built = program(text, request)?;
-    let made = llrm_transforms::trial::take_speed_unrolls().made;
-    let size = instructions(&built);
-    let kept = assembly_trials(built, text, request)?;
-    speed_unroll_trial(kept, made, size, text, request)
+    assembly_trials(built, text, request)
 }
 
 /// DEVIATE 6502-LONG-STEP-TRIAL (owner llrm-target-6502, exit 2026-12-06): a
@@ -420,61 +416,6 @@ fn assembly_trials(
     })
 }
 
-/// DEVIATE UNROLL-SPEED-TRIAL (owner 6502, exit 2026-11-24; the z80's
-/// `compile::effective`): at -O2 and -O3 a module whose mid-end made a full
-/// unroll that `NoGrow` would not (`made`) is compiled again with only the
-/// unrolls that add no bytes, and that text is kept if it is fewer bytes. The
-/// pin's early unroll takes a loop of an inlinable callee unpriced, and the
-/// inliner then declines the body it made (memmove_overlap -O3: `fill`, 32
-/// trips, 14 B rolled, 161 B unrolled).
-///
-/// Compile time: only a module with such an unroll runs the second mid-end,
-/// and its backend runs only if that mid-end has fewer instructions than the
-/// kept one (`size`): a variant with as many or more cannot be fewer bytes
-/// (write_through_parameter's folded 43 B against 249 B).
-fn speed_unroll_trial(
-    kept: Assembled,
-    made: usize,
-    size: usize,
-    text: &str,
-    request: &Request,
-) -> Result<Assembled, String> {
-    use llrm_transforms::trial::{SpeedUnroll, with_speed_unroll};
-    let tried = matches!(request.level, Level::O2 | Level::O3)
-        && made > 0
-        && machine().tti().is_some_and(|tti| tti.unroll_speed_trial())
-        && !llrm_support::env_set("LLRM_6502_NO_SPEED_UNROLL_TRIAL");
-    if !tried {
-        return Ok(kept);
-    }
-    let debug = llrm_support::env_set("LLRM_DEBUG_TRIAL");
-    let variant = |text: &str| -> Result<Option<Assembled>, String> {
-        let built = program(text, request)?;
-        if debug {
-            eprintln!("trial speed unroll: {} instructions against {size}", instructions(&built));
-        }
-        if instructions(&built) >= size {
-            if debug {
-                eprintln!(
-                    "trial speed unroll: {made} unrolls; {} instructions against {size}: not tried",
-                    instructions(&built)
-                );
-            }
-            return Ok(None);
-        }
-        tail(built, request, false, false).map(Some)
-    };
-    let Ok(Some(other)) = with_speed_unroll(Some(SpeedUnroll::NoGrow), || variant(text)) else {
-        return Ok(kept);
-    };
-    let bytes = |assembly: &Assembled| -> Result<i64, String> { image_bytes_of(&assembly.text, request) };
-    let (kept_bytes, other_bytes) = (bytes(&kept)?, bytes(&other)?);
-    if debug {
-        eprintln!("trial speed unroll: {made} unrolls; {other_bytes} B no-growth against {kept_bytes} B kept");
-    }
-    Ok(if other_bytes < kept_bytes { other } else { kept })
-}
-
 /// The bytes of a program's assembly: its code and data, and the runtime
 /// routines it links.
 fn image_bytes_of(
@@ -491,8 +432,16 @@ fn image_bytes_of(
     Ok(code + data_bytes(assembly) + crate::mulimage::image_bytes(&routines))
 }
 
-/// DEVIATE OS-INLINE-TRIAL (owner 6502-c, exit 2026-12-05), at -O1 and -Os,
-/// strict on bytes (-O2 and -O3: `judged_inlines`): the copies the -Os
+/// DEVIATE OS-INLINE-TRIAL-6502 (owner 6502, exit 2026-12-31), at -O1 and -Os,
+/// Measured 2026-12-02 against the pin's value by a switch (81 programs, 6502
+/// product link, llc 026064804d): the pin is larger by 106 B at -O1
+/// (memcpy_libcall +80, loop_fusion +26) and 826 B at -Os (loop_fusion +718,
+/// memcpy_libcall +80, copy_runs +28), no cell smaller; clocks do not decide
+/// there. Exit: the pin's value is no larger on loop_fusion, memcpy_libcall
+/// and copy_runs at -Os, or the cost model reads the backend and the trial
+/// goes.
+///
+/// Strict on bytes (-O2 and -O3: `judged_inlines`): the copies the -Os
 /// byte model refused within its error, inlined in a second compile and kept
 /// per chain (caller and callees) if the backend writes those functions in
 /// fewer bytes. The model is within 25% of the written bytes for two functions
@@ -594,7 +543,7 @@ fn trial_inlined(
     }
 }
 
-/// DEVIATE OS-INLINE-TRIAL at speed (6502-INLINE-RATE; owner w11, exit
+/// DEVIATE INLINE-SPEED-TRIAL (6502-INLINE-RATE; owner 6502, exit
 /// 2026-12-20): at -O2 and -O3 the copies the byte rate refused are priced on
 /// finished programs (unrolled, outlined, runtime linked), clocks against
 /// bytes (`inline_pays`). Sites that share a function are one group, tried on
