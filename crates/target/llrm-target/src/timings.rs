@@ -42,7 +42,7 @@ pub struct CpuTable {
     /// `max-grow-copy-bb-insns` 8, takes any block it optimises for speed);
     /// `None`: the pin's bound alone.
     pub tail_dup_hot_threshold: Option<i64>,
-    /// DEVIATE LOOP-TOP-JMP (owner x87-b, exit 2026-11-24): placement's choice
+    /// DEVIATE LOOP-TOP-JMP (owner x86-m32, exit 2026-12-31): placement's choice
     /// of a loop's top weighs the fall-throughs it gains and loses in clocks:
     /// a taken conditional branch made one that falls through saves
     /// `jcc - jcc_not_taken`, and a fall-through lost costs a whole `jmp`.
