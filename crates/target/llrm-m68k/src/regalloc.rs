@@ -188,6 +188,10 @@ impl<const ADDRESS_FIRST: bool, const ARGUMENT_REMAT: bool, const GLOBAL_COPIES:
         root == reg::SP || root == reg::A6 && !A6_FREE.with(std::cell::Cell::get)
     }
 
+    fn is_indirect_jump(inst: &llrm_spike_mf::Inst) -> bool {
+        inst.kind == crate::mfunc::Kind::Op("JMP32j")
+    }
+
     fn flags_register() -> Option<RegId> {
         Some(reg::CCR)
     }
@@ -396,6 +400,16 @@ pub fn shared_stage(
     llrm_spike_mf::tolir::host_ssa::<M68kRegisters>(function, llrm_lir::registers::Regs(&REGISTER_INFO), |constrain| {
         stage(classes, constrain)
     })
+}
+
+/// The shared flow's `EarlyTailDuplicate` over the m68k function, in SSA form
+/// before `MachineLICM`: where the pin runs it, ahead of the other SSA
+/// optimizations (`addMachineSSAOptimization`).
+pub fn shared_early_tail_duplicate(
+    function: &MFunction,
+    size: bool,
+) -> Result<MFunction, String> {
+    shared_stage(function, |_, _| Box::new(llrm_codegen::backend::earlytaildup::EarlyTailDuplicate { size }))
 }
 
 /// The phases of `flow::machine_with` m68k runs before its allocator, by

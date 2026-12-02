@@ -1284,7 +1284,10 @@ impl<T: Target> Made<'_, T> {
         let tied = (!inst.ties.is_empty()).then(|| {
             inst.ties.iter().filter_map(|&(def, used)| Some((source_at[used]?, dest_at[def]?))).collect::<Vec<_>>()
         });
-        let what = Semantics { name: Some(name.into()), dests, sources, target, tied, ..Semantics::new(op) };
+        // an indirect jump names every block it may reach; none is its target
+        let indirect = self.ssa_pins && T::is_indirect_jump(inst);
+        let target = if indirect { None } else { target };
+        let what = Semantics { name: Some(name.into()), dests, sources, target, tied, indirect, ..Semantics::new(op) };
         let mut insn = Insn::new(at, Some((at, at + 1)), Some(what), defines, uses);
         insn.requires = requires;
         insn.delivers = delivers;
@@ -2526,9 +2529,10 @@ fn substitute<'a, T: Target>(
 
 /// A shared machine stage's result as a machine function again: the stage ran
 /// on [`to_ssa_lir`]'s body and may have removed instructions, moved them
-/// between blocks and renamed the values they read, which is all it is given
-/// back as. An instruction it made, a block it added and a value it created
-/// are refused: a stage hosted here must not make them (each later stage
+/// between blocks, renamed the values they read, removed blocks, copied an
+/// instruction into other blocks (the copy defines values of its own) and made
+/// phis and copies of a value. Any other instruction it made, a block it added
+/// and a block it reordered are refused: a stage hosted here must not make them (each later stage
 /// extends this when it needs to).
 pub fn from_ssa<T: Target>(
     original: &MFunction<T::Class>,
@@ -2536,11 +2540,22 @@ pub fn from_ssa<T: Target>(
     body: &LirBody,
 ) -> Result<MFunction<T::Class>, String> {
     let name = &original.name;
-    if body.blocks.len() != original.blocks.len() {
-        return Err(format!("{name}: a stage changed the number of blocks"));
+    // where each block the stage kept is now, by its place in the original
+    let mut kept: Vec<Option<usize>> = vec![None; original.blocks.len()];
+    let mut last = -1;
+    for (now, lir) in body.blocks.iter().enumerate() {
+        let at = usize::try_from(lir.at)
+            .ok()
+            .filter(|at| *at < original.blocks.len())
+            .ok_or_else(|| format!("{name}: a stage made a block"))?;
+        if lir.at <= last {
+            return Err(format!("{name}: a stage reordered the blocks"));
+        }
+        last = lir.at;
+        kept[at] = Some(now);
     }
     let known = original.classes.len() as u32;
-    // what each instruction read before the stage, by its place
+    // what each instruction read and wrote before the stage, by its place
     let before: llrm_support::hash::HashMap<i64, &Insn> = converted
         .body
         .blocks
@@ -2548,7 +2563,15 @@ pub fn from_ssa<T: Target>(
         .flat_map(|block| block.insns.iter())
         .map(|insn| (ordinal_of(insn) as i64, &**insn))
         .collect();
-    // a value another replaces, found from the readers the stage rewrote
+    // An instruction the stage copied keeps its place, so the copies share it.
+    let mut copies: llrm_support::hash::HashMap<i64, usize> = llrm_support::hash::HashMap::default();
+    for insn in body.blocks.iter().flat_map(|block| block.insns.iter()) {
+        *copies.entry(ordinal_of(insn) as i64).or_default() += 1;
+    }
+    let restructured = body.blocks.len() != original.blocks.len() || copies.values().any(|n| *n > 1);
+    // a value another replaces, found from the readers the stage rewrote; a
+    // stage that copies renames a value differently in each copy (and each
+    // block it is read in), so it is read per instruction instead
     let mut renamed: IndexMap<u32, u32> = IndexMap::default();
     let mut note = |from: u32, to: u32| -> Result<(), String> {
         match renamed.insert(from, to) {
@@ -2558,11 +2581,21 @@ pub fn from_ssa<T: Target>(
     };
     for block in body.blocks.iter() {
         for insn in block.insns.iter() {
+            // a copy of a value the stage made has no place before it
+            if insn.numbered.is_none() {
+                if !is_shared_copy(insn) {
+                    return Err(format!("{name}: a stage made an instruction"));
+                }
+                continue;
+            }
             let Some(old) = before.get(&(ordinal_of(insn) as i64)) else {
                 return Err(format!("{name}: a stage made an instruction"));
             };
             if old.uses.len() != insn.uses.len() {
-                return Err(format!("{name}: a stage changed what an instruction reads"));
+                return Err(format!("{name}: a stage changed what an instruction reads: {:?} {:?} -> {:?}", insn.what.as_ref().and_then(|w| w.name.clone()), old.uses, insn.uses));
+            }
+            if restructured {
+                continue;
             }
             for (a, b) in old.uses.iter().zip(&insn.uses) {
                 if a != b {
@@ -2573,20 +2606,73 @@ pub fn from_ssa<T: Target>(
     }
     let rename = |value: u32| *renamed.get(&value).unwrap_or(&value);
     // A value the stage defined (`MachineCSE`'s hoisted copy of a partially
-    // redundant expression) is a new virtual register of its model's class.
+    // redundant expression, the copy of a tail's instruction in a predecessor)
+    // is a new virtual register of its model's class, or a new value of the
+    // physical register its model is pinned to.
     let mut classes = original.classes.clone();
     let mut minted: IndexMap<u32, u32> = IndexMap::default();
-    for insn in body.blocks.iter().flat_map(|block| block.insns.iter()) {
-        for &value in &insn.defines {
-            if value <= known || converted.body.pins.contains_key(&value) || minted.contains_key(&value) {
+    let mut pins = converted.body.pins.clone();
+    for insn in body.blocks.iter().flat_map(|block| block.insns.iter()).filter(|insn| insn.numbered.is_some()) {
+        let old = before[&(ordinal_of(insn) as i64)];
+        for (&was, &value) in old.defines.iter().zip(insn.defines.iter()) {
+            if value == was || value <= known || pins.contains_key(&value) || minted.contains_key(&value) {
                 continue;
             }
-            let mut root = value;
-            while root > known {
+            let mut root = body.class_like.get(&value).copied().unwrap_or(was);
+            while root > known && !pins.contains_key(&root) {
                 root = *body.class_like.get(&root).ok_or_else(|| format!("{name}: a stage made value {value}"))?;
             }
-            minted.insert(value, classes.len() as u32);
-            classes.push(original.classes[root as usize - 1]);
+            match pins.get(&root) {
+                Some(register) => {
+                    let register = *register;
+                    pins.insert(value, register);
+                }
+                None => {
+                    minted.insert(value, classes.len() as u32);
+                    classes.push(original.classes[root as usize - 1]);
+                }
+            }
+        }
+    }
+    // A phi the stage made takes the class of what it joins, which a copy
+    // of the tail may define: found by rounds until none is left.
+    let mut waiting: Vec<(u32, u32)> = body
+        .blocks
+        .iter()
+        .flat_map(|block| block.phis.iter())
+        .filter(|phi| phi.result > known && !pins.contains_key(&phi.result) && !minted.contains_key(&phi.result))
+        .filter_map(|phi| phi.incoming.first().map(|(_, value)| (phi.result, *value)))
+        .chain(
+            body.blocks
+                .iter()
+                .flat_map(|block| block.insns.iter())
+                .filter(|insn| insn.numbered.is_none())
+                .filter_map(|insn| Some((*insn.defines.first()?, *insn.uses.first()?))),
+        )
+        .collect();
+    while !waiting.is_empty() {
+        let before_round = waiting.len();
+        waiting.retain(|&(result, from)| {
+            if let Some(register) = pins.get(&from).copied() {
+                pins.insert(result, register);
+                return false;
+            }
+            let class = if from >= 1 && from <= known {
+                Some(classes[from as usize - 1])
+            } else {
+                minted.get(&from).map(|made| classes[*made as usize])
+            };
+            match class {
+                Some(class) => {
+                    minted.insert(result, classes.len() as u32);
+                    classes.push(class);
+                    false
+                }
+                None => true,
+            }
+        });
+        if waiting.len() == before_round {
+            return Err(format!("{name}: a stage made value {}", waiting[0].0));
         }
     }
     let virtual_of = |value: u32| -> Result<u32, String> {
@@ -2597,22 +2683,50 @@ pub fn from_ssa<T: Target>(
         }
     };
     let register = |value: u32| -> Result<Reg, String> {
-        match converted.body.pins.get(&value) {
+        match pins.get(&value) {
             Some(register) => Ok(Reg::Phys(*register)),
             None => Ok(Reg::Virt(virtual_of(value)?)),
         }
     };
+    // a phi's predecessors are places in the blocks, which a removed block moved
+    let predecessor = |pred: i64| -> Result<usize, String> {
+        usize::try_from(pred)
+            .ok()
+            .and_then(|at| kept.get(at).copied().flatten())
+            .ok_or_else(|| format!("{name}: a phi reads from a block the stage removed"))
+    };
     let mut blocks = Vec::with_capacity(body.blocks.len());
-    for (at, lir) in body.blocks.iter().enumerate() {
-        if lir.at != at as i64 {
-            return Err(format!("{name}: a stage reordered the blocks"));
-        }
+    for lir in body.blocks.iter() {
+        let at = lir.at as usize;
         if !converted.reachable[at] {
-            blocks.push(original.blocks[at].clone());
+            let mut block = original.blocks[at].clone();
+            for phi in &mut block.phis {
+                phi.incoming = phi
+                    .incoming
+                    .iter()
+                    .filter_map(|(pred, value)| Some((kept.get(*pred).copied().flatten()?, value.clone())))
+                    .collect();
+            }
+            blocks.push(block);
             continue;
         }
         let mut insts = Vec::with_capacity(lir.insns.len());
         for insn in lir.insns.iter() {
+            if insn.numbered.is_none() {
+                let (Some(&to), Some(&from)) = (insn.defines.first(), insn.uses.first()) else {
+                    return Err(format!("{name}: a stage made a copy of nothing"));
+                };
+                insts.push(Inst::new(
+                    Kind::Copy,
+                    vec![Operand::Def(register(to)?), Operand::Use(register(from)?)],
+                ));
+                continue;
+            }
+            let old = before[&(ordinal_of(insn) as i64)];
+            let reads: Vec<(u32, u32)> =
+                old.uses.iter().zip(&insn.uses).filter(|(a, b)| a != b).map(|(a, b)| (*a, *b)).collect();
+            let writes: Vec<(u32, u32)> =
+                old.defines.iter().zip(&insn.defines).filter(|(a, b)| a != b).map(|(a, b)| (*a, *b)).collect();
             // a bundle is two instructions
             let places =
                 if insn.what.as_ref().is_some_and(|what| what.name.as_deref() == Some(BUNDLE)) { 2 } else { 1 };
@@ -2623,21 +2737,41 @@ pub fn from_ssa<T: Target>(
                     .ok_or_else(|| format!("{name}: an instruction with no origin"))?;
                 let mut inst = original.blocks[b].insts[i].clone();
                 for operand in &mut inst.operands {
-                    if let Operand::Use(Reg::Virt(v)) = operand {
-                        *v = virtual_of(rename(*v + 1))?;
-                    }
-                }
-                // the hoisted copy defines the new register in place of its
-                // model's
-                if let [made] = insn.defines[..] {
-                    if let (Some(&to), Some(&model)) = (minted.get(&made), body.class_like.get(&made)) {
-                        for operand in &mut inst.operands {
-                            if let Operand::Def(Reg::Virt(v)) = operand {
-                                if *v == model - 1 {
-                                    *v = to;
-                                }
+                    match operand {
+                        Operand::Use(Reg::Virt(v)) => {
+                            let from = *v + 1;
+                            let to = if restructured {
+                                reads.iter().find(|(was, _)| *was == from).map_or(from, |(_, now)| *now)
+                            } else {
+                                rename(from)
+                            };
+                            *v = virtual_of(to)?;
+                        }
+                        // the copy defines the new register in place of its
+                        // model's
+                        Operand::Def(Reg::Virt(v)) => {
+                            let from = *v + 1;
+                            if let Some((_, now)) = writes.iter().find(|(was, _)| *was == from)
+                                && let Some(&made) = minted.get(now)
+                            {
+                                *v = made;
                             }
                         }
+                        // a jump the stage pointed at another block
+                        Operand::Block(id) => {
+                            let target = |what: &Insn| what.what.as_ref().and_then(|what| what.target);
+                            if let (Some(was), Some(now)) = (target(old), target(insn))
+                                && was != now
+                                && original.blocks.get(was as usize).is_some_and(|block| block.id == *id)
+                            {
+                                *id = original
+                                    .blocks
+                                    .get(now as usize)
+                                    .ok_or_else(|| format!("{name}: a stage jumps to a block it made"))?
+                                    .id;
+                            }
+                        }
+                        _ => {}
                     }
                 }
                 insts.push(inst);
@@ -2645,12 +2779,19 @@ pub fn from_ssa<T: Target>(
         }
         let mut phis = Vec::with_capacity(lir.phis.len());
         for phi in lir.phis.iter() {
+            // a physical register has no phi: its operands name it
+            if pins.contains_key(&phi.result) {
+                continue;
+            }
             phis.push(crate::mfunc::Phi {
                 result: register(phi.result)?,
                 incoming: phi
                     .incoming
                     .iter()
-                    .map(|(pred, value)| Ok((*pred as usize, register(rename(*value))?)))
+                    .map(|(pred, value)| {
+                        let value = if restructured { *value } else { rename(*value) };
+                        Ok((predecessor(*pred)?, register(value)?))
+                    })
                     .collect::<Result<_, String>>()?,
             });
         }
