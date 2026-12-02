@@ -67,3 +67,33 @@ fn a_product_read_twice_stays_a_mul() {
     let text = asm("-O2", &function("i32", "  %m = mul i32 %a, %b\n  %s = add i32 %m, %c\n  %r = xor i32 %s, %m\n"));
     assert!(text.contains("wzr"), "{text}");
 }
+
+/// A64-MATMUL-O2-CLEARMASK: a widening multiply by a vector of 0 and 1 lanes
+/// became `and x, mask` (the pin's `visitMUL` clear mask), which left no
+/// `mul` of halves for `smlal`: matmul -O2 ran 839 instructions a run against
+/// 752, a mask load and `and` for each `smlal`.
+#[test]
+fn a_widening_multiply_by_zero_and_one_lanes_is_still_a_smlal() {
+    let body = |lanes: &str| {
+        format!(
+            "define void @f(ptr %acc, ptr %ap) {{\n\
+             \x20 %p1 = getelementptr i16, ptr %ap, i64 1\n\
+             \x20 %v0 = load i16, ptr %ap\n\
+             \x20 %v1 = load i16, ptr %p1\n\
+             \x20 %e0 = sext i16 %v0 to i64\n\
+             \x20 %e1 = sext i16 %v1 to i64\n\
+             \x20 %i = insertelement <2 x i64> poison, i64 %e0, i32 0\n\
+             \x20 %x = insertelement <2 x i64> %i, i64 %e1, i32 1\n\
+             \x20 %y = mul <2 x i64> %x, {lanes}\n\
+             \x20 %c = load <2 x i64>, ptr %acc\n\
+             \x20 %s = add <2 x i64> %c, %y\n\
+             \x20 store <2 x i64> %s, ptr %acc\n\
+             \x20 ret void\n}}\n"
+        )
+    };
+    let control = asm("-O2", &body("<i64 2, i64 1>"));
+    assert!(control.contains("smlal"), "{control}");
+    let text = asm("-O2", &body("<i64 1, i64 0>"));
+    assert!(text.contains("smlal"), "{text}");
+    assert!(!text.contains("and v"), "{text}");
+}
