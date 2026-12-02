@@ -1326,7 +1326,8 @@ fn items_once(
     if !wants_size {
         // The pin copies a computed jump's block here, up to
         // `POST_ALLOCATION_COMPUTED_JUMP_SIZE` (TailDuplicator.cpp#L617).
-        // DEVIATE DISPATCH-DUP-OS m68k 2026-12-31 (not at -Os: QB 68020
+        // DEVIATE DISPATCH-DUP-OS m68k 2026-12-31 or when `exec.c` Os with the
+        // copies on is no larger than off (not at -Os: QB 68020
         // `exec.c` +2,604 B, 68000 +2,880 B, nothing else moves; the
         // pin copies at any size, gcc's `duplicate_computed_gotos` is
         // off at -Os)
