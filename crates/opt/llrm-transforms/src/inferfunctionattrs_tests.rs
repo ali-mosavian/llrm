@@ -67,3 +67,13 @@ define double @f(double %x) {{\nb0:\n  %a = call cc 1005 double @\"_sin@3\"(doub
     let after = printed(&module);
     assert_eq!(after.matches("call cc 1005 double @\"_sin@3\"").count(), 1, "{after}");
 }
+
+/// `calloc` was given the bare words `allocsize allockind`: the arguments
+/// (`allocsize(0,1)`, `allockind("alloc,zeroed")`) were never recorded.
+#[test]
+fn test_calloc_states_what_it_allocates() {
+    let after = run("declare ptr @calloc(i16, i16)\n");
+    for want in ["allocsize(0,1)", "allockind(\"alloc,zeroed\")"] {
+        assert!(after.contains(want), "`{want}` missing:\n{after}");
+    }
+}
