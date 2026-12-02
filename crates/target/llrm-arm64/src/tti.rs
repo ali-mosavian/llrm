@@ -782,13 +782,15 @@ impl Tti for AArch64 {
         false
     }
 
-    /// DEVIATE ARM64-IPRA arm64 2026-12-15 (closes when class row LOOP lands):
-    /// the pin has `-enable-ipra` off; GCC's `-fipa-ra` is on from -O1 and
-    /// its recpow -Os is 32 B smaller for it.
+    /// DEVIATE ARM64-IPRA arm64 2026-12-31 (closes when ours is at or under the
+    /// pin at Os bytes and O3 instrs: class row CLASS-LOOP): the pin has
+    /// `-enable-ipra` off; GCC's `-fipa-ra` is on from -O1 and its recpow
+    /// -Os is 32 B smaller for it.
     ///
-    /// DEVIATE ARM64-IPRA-OS arm64 2026-12-15 (closes when class row LOOP
-    /// lands): jpeg_single -Os is 20 B larger (3,544 -> 3,564 kernel, +4 B
-    /// object) with 2% fewer executed instructions: the greedy re-allocates
+    /// DEVIATE ARM64-IPRA-OS arm64 2026-12-31 (closes when ours is at or under
+    /// the pin at Os bytes and O3 instrs: class row CLASS-LOOP): jpeg_single
+    /// -Os is 20 B larger (3,544 -> 3,564 kernel, +4 B object) with 2%
+    /// fewer executed instructions: the greedy re-allocates
     /// the whole function and places 3 more moves and 2 more constant
     /// rematerializations. No single cause; the Os corpus is 40 B smaller
     /// in all. Linked to the Os jpeg register-allocation card (anyisa);

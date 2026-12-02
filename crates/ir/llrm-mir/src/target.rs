@@ -1193,8 +1193,9 @@ pub struct GlobalMerge {
     pub max_offset: u64,
     /// `OnlyOptimizeForSize`: only uses in `minsize` functions count.
     pub size_only: bool,
-    /// DEVIATE ARM64-GM-OPTSIZE arm64 2026-12-15 (closes when class row LOOP
-    /// lands): with `size_only`, uses in `optsize` functions count too, not
+    /// DEVIATE ARM64-GM-OPTSIZE arm64 2026-12-31 (closes when ours is at or
+    /// under the pin at Os bytes and O3 instrs: class row CLASS-LOOP): with
+    /// `size_only`, uses in `optsize` functions count too, not
     /// only `minsize` ones (the pin's `-Os` merges nothing; gcc's section
     /// anchors do: stft_fixed -Os 15 `adrp` against gcc's 5). False: the
     /// pin.
