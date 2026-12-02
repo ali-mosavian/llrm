@@ -1,9 +1,9 @@
-//! DEVIATE UNROLL-SPEED-TRIAL: at -O3 the driver prices a non-trivial unswitch
-//! against the module without it. queens -O3 copied the loop of `place` for one
-//! invariant branch: 432 B / 4357696 T against -O2's 339 B / 4248951 T, 90 B
-//! over SDCC's 342 B. The variant is kept only where the module is smaller and
-//! no slower: loop_versioning -O3 is 308 B smaller without its unswitch and 69%
-//! slower, and keeps it.
+//! DEVIATE Z80-UNROLL-SPEED-TRIAL: at -O3 the driver prices a non-trivial
+//! unswitch against the module without it. queens -O3 copied the loop of
+//! `place` for one invariant branch: 432 B / 4357696 T against -O2's 339 B /
+//! 4248951 T, 90 B over SDCC's 342 B. The variant is kept only where the module
+//! is smaller and no slower: loop_versioning -O3 is 308 B smaller without its
+//! unswitch and 69% slower, and keeps it.
 
 use llrm_transforms::trial::SpeedUnroll;
 use llrm_z80::compile::{effective, module_priced};

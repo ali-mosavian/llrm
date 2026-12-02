@@ -312,19 +312,26 @@ impl Machine for Dos {
                 // `timings.times` row the judge reads too.
                 speed_milliclocks_per_byte: crate::timings::speed_milliclocks_per_byte(),
                 price_fills: true,
-                // DEVIATE LSR-SIZE-M16 (owner m16, exit 2026-11-24): at -Os LSR
+                // DEVIATE LSR-SIZE-M16 (owner m16, exit 2026-12-31): at -Os LSR
                 // orders formulae by x86 bytes, as m32 does
                 // (`Tuning::lsr_size_order`). A global's base with the field
                 // offset in the displacement (`[bx+4]`) over a biased base
                 // (`_V+4`) saved 3 to 6 B in 11 -Os objects, none larger.
+                // Measured 2026-12-02 against the pin's order: -Os +466 B over
+                // 31 of 230 programs (worst jpeg_fixed +48 B); bench -O1 +68
+                // B over 5 of 110 cells, -O2 and -O3 no cell.
                 lsr_size_order: true,
-                // DEVIATE SD446 (owner m16, exit 2026-12-01): a divide by a
+                // DEVIATE SD446 (owner m16, exit 2026-12-31): a divide by a
                 // constant weighs its bytes at the rate against the
                 // multiply-high sequence; the pin's
                 // `isIntDivCheap` is `minsize` alone
                 // (https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/CodeGen/TargetLowering.h#L593).
+                // Measured 2026-12-02 against the pin's rule: -Os and -O1 no
+                // cell moves (230 programs, 110 bench cells); -O2 and -O3 one
+                // cell of 110 (parity qlight, Nib): the pin's is 25 B larger
+                // and 2% faster.
                 divide_by_bytes: true,
-                // DEVIATE DIV-LIVE-M16 (owner m16, exit 2026-12-01; no pin
+                // DEVIATE DIV-LIVE-M16 (owner m16, exit 2026-12-31; no pin
                 // hook, as DIV-LIVE): at
                 // -O1 and -Os a divide by a constant keeps its `div` only while
                 // at most three 16-bit words are live across it (six registers
@@ -357,7 +364,7 @@ impl Machine for Dos {
                 // jpeg_single C -Os +1 B (-217 clk), jpeg_fixed and jpeg_single
                 // nib -O2 +1 B each (-1 clk).
                 slots_loop_width_rule: true,
-                // DEVIATE CARRY-SI-M16 (owner x86-m16, exit 2026-11-21): see
+                // DEVIATE CARRY-SI-M16 (owner x86-m16, exit 2026-12-31): see
                 // Tuning.
                 carry_slot_indexes: false,
                 // DEVIATE RA-CLK (owner x86-m16, exit 2026-12-31): see Tuning.

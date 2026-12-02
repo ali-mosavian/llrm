@@ -252,6 +252,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [z80-alloca](z80-alloca.md) | Z80-ALLOCA: DynamicStackAlloc at z80 |
 | [z80-carry-ops-ab-2026-11-10](z80-carry-ops-ab-2026-11-10.md) | z80 carry ops: sweep against the release/next tip (2026-11-10) |
 | [z80-commute-ab-2026-11-09](z80-commute-ab-2026-11-09.md) | z80 commute A/B, 2026-11-09 |
+| [z80-deviation-rows](z80-deviation-rows.md) | z80 deviations: bytes and T-states with each switched off, 2026-12-02 |
 | [z80-fshr1-ab-2026-11-11](z80-fshr1-ab-2026-11-11.md) | z80 FSHR1: a long shifted right by one, A/B (2026-11-11) |
 | [z80-long-order-ab-2026-11-10](z80-long-order-ab-2026-11-10.md) | z80 long argument/result order: A/B (2026-11-10) |
 | [z80-routine-pricing-card-2026-11-11](z80-routine-pricing-card-2026-11-11.md) | z80 module-level routine pricing: design card, 2026-11-11 |

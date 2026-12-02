@@ -305,14 +305,15 @@ b0:
     }
 }
 
-/// DEVIATE F1-WILLRETURN (owner midend): a loop whose trip count is proved
-/// returns, where LLVM's `willreturn` needs a body without back edges; the
-/// flags are stated in `deriveAttrsInPostOrder`'s order. Without F1 the counted
-/// loop came out as `norecurse nounwind` and every caller kept the loop.
+/// `willreturn` is `mustprogress` on a function that only reads memory
+/// (`opt -passes=function-attrs`, d1106deb71cc: `mustprogress` and
+/// `memory(none)` give `willreturn`, a counted loop alone does not, a loop's
+/// own `llvm.loop.mustprogress` alone does not). Before, a proved trip count
+/// and a loop-only promise each counted. The flags are stated in
+/// `deriveAttrsInPostOrder`'s order.
 #[test]
-fn post_order_states_willreturn_for_a_counted_loop_after_noreturn_and_before_nounwind() {
-    let mut module = parsed(
-        "define i32 @count() {
+fn post_order_states_willreturn_for_mustprogress_without_writes_and_in_order() {
+    let counted = "define i32 @count() {
 b0:
   br label %b1
 b1:
@@ -323,54 +324,32 @@ b1:
 b2:
   ret i32 %n
 }
-",
-    );
-    let id = module.named("count").unwrap();
-    assert_eq!(post_order(&mut module, &DataLayout::default(), Spaces::FLAT, &[id]), [id]);
-    let attrs = &module.global(id).function().unwrap().attrs;
-    let order: Vec<Fact> = attrs
-        .iter()
-        .filter_map(Fact::of_attribute)
-        .filter(|one| matches!(one, Fact::WillReturn | Fact::NoUnwind | Fact::NoRecurse))
-        .collect();
-    assert_eq!(order, [Fact::WillReturn, Fact::NoUnwind, Fact::NoRecurse]);
-}
-
-/// `will_return_by_loops` derived what is known of the whole body (0.94 M
-/// instructions a body at d_faces -O2, 11 M over the stamps) before it asked
-/// whether the calls state `willreturn`; with one that does not, the answer
-/// is no whatever the loops are.
-#[test]
-fn a_call_that_does_not_state_willreturn_costs_no_derivation_of_the_loops() {
-    let mut module = parsed(
-        "declare void @external(i32)
-
-define i32 @count() {
-b0:
-  br label %b1
-b1:
-  %i = phi i32 [ 0, %b0 ], [ %n, %b1 ]
-  call void @external(i32 %i)
-  %n = add i32 %i, 1
-  %more = icmp ult i32 %n, 10
-  br i1 %more, label %b1, label %b2
-b2:
-  ret i32 %n
-}
-",
-    );
-    let id = module.named("count").unwrap();
-    let before = crate::consts::scratch_derivations();
-    post_order(&mut module, &DataLayout::default(), Spaces::FLAT, &[id]);
+";
+    let stated = |text: &str| {
+        let mut module = parsed(text);
+        let id = module.named("count").unwrap();
+        post_order(&mut module, &DataLayout::default(), &[id]);
+        let attrs = module.global(id).function().unwrap().attrs.clone();
+        attrs
+            .iter()
+            .filter_map(Fact::of_attribute)
+            .filter(|one| matches!(one, Fact::WillReturn | Fact::NoUnwind | Fact::NoRecurse))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(stated(counted), [Fact::NoUnwind, Fact::NoRecurse], "a counted loop alone is not willreturn");
+    let promised = counted.replace("define i32 @count() {", "define i32 @count() mustprogress {");
+    assert_eq!(stated(&promised), [Fact::WillReturn, Fact::NoUnwind, Fact::NoRecurse]);
+    let loop_only = counted
+        .replace("br i1 %more, label %b1, label %b2", "br i1 %more, label %b1, label %b2, !llvm.loop !0")
+        + "!0 = distinct !{!0, !1}\n!1 = !{!\"llvm.loop.mustprogress\"}\n";
     assert_eq!(
-        crate::consts::scratch_derivations(),
-        before,
-        "the body's values were derived for a loop proof nothing reads"
+        stated(&loop_only),
+        [Fact::NoUnwind, Fact::NoRecurse],
+        "a loop's own mustprogress alone is not willreturn"
     );
-    assert!(!Facts::of(&module.global(id).function().unwrap().attrs).will_return());
 }
 
-/// What F1 may not do: a loop nothing proves finite is no `willreturn`
+/// A loop nothing proves finite (no function `mustprogress`) is no `willreturn`
 /// function (callers delete an unused call of one). An empty loop, a loop that
 /// ends on a loaded value and a `!=` loop stepping by two past its bound all
 /// can run for ever.
@@ -390,7 +369,7 @@ fn a_loop_that_may_not_end_is_not_willreturn() {
     for (name, text) in shapes {
         let mut module = parsed(text);
         let id = module.named("f").unwrap();
-        post_order(&mut module, &DataLayout::default(), Spaces::FLAT, &[id]);
+        post_order(&mut module, &DataLayout::default(), &[id]);
         let attrs = &module.global(id).function().unwrap().attrs;
         assert!(!Facts::of(attrs).will_return(), "{name}: {attrs:?}");
     }
@@ -444,4 +423,40 @@ b0:
     assert!(memory_of(text, &["set"]).is_empty(), "{:?}", memory_of(text, &["set"]));
     let [set] = inferred(text, &["set"])[..] else { panic!("one member") };
     assert!(!set.no_sync && !set.no_free, "{set:?}");
+}
+
+/// `opt -passes=function-attrs` (pin d1106deb71cc) stamps a caller of
+/// `llvm.abs` `norecurse` and leaves a caller of `llvm.trap` and
+/// `llvm.debugtrap` recursive: they lack `nocallback`. Of the 95 intrinsic
+/// names llrm models, `opt -S` on a declaration of each prints `nocallback` for
+/// 92; `trap`, `debugtrap` and `ubsantrap` do not. Before, every intrinsic
+/// but `Code` and `Asm` counted as `norecurse`, and the callers of the traps
+/// were stamped.
+#[test]
+fn test_a_caller_of_a_trap_intrinsic_is_not_norecurse_but_one_of_abs_is() {
+    let text = "declare void @llvm.trap()
+declare void @llvm.debugtrap()
+declare i32 @llvm.abs.i32(i32, i1)
+
+define void @traps() {
+b0:
+  call void @llvm.trap()
+  unreachable
+}
+
+define void @breaks() {
+b0:
+  call void @llvm.debugtrap()
+  ret void
+}
+
+define i32 @absolute(i32 %x) {
+b0:
+  %r = call i32 @llvm.abs.i32(i32 %x, i1 false)
+  ret i32 %r
+}
+";
+    let no_recurse = |name: &str| inferred(text, &[name])[0].no_recurse;
+    assert!(!no_recurse("traps") && !no_recurse("breaks"));
+    assert!(no_recurse("absolute"));
 }
