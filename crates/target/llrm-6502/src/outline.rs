@@ -147,7 +147,7 @@ pub fn run_counted(
             .sum();
         (percent, bytes_of(&lines) as u64, clocks)
     });
-    let chosen = select(&lines, &mapped, &weights, clocks_per_byte.map(u64::from), share);
+    let chosen = select(&lines, &mapped, &weights, clocks_per_byte.map(u64::from), share, !trips.0.is_empty());
     if chosen.is_empty() {
         return text.to_owned();
     }
@@ -532,6 +532,7 @@ fn select(
     weights: &[u64],
     clocks_per_byte: Option<u64>,
     share: Option<(u64, u64, u64)>,
+    net: bool,
 ) -> Vec<Chosen> {
     let tree = SuffixTree::new(&mapped.ids);
     // lines that end a body: an `rts`, and only when nothing follows it in the
@@ -603,10 +604,16 @@ fn select(
             }
         }
         // a place in a loop is given up where its bytes cost more clocks than
-        // the rate allows; outside a loop it stays
+        // the rate allows; outside a loop it stays. With the trips of counted
+        // loops (`net`) the bytes are the place's share of what the body saves
+        // in all (a body of 20 B in two places saves 11 B, not 17 each)
         if let Some(rate) = clocks_per_byte {
             let per_run = if candidate.tail { JUMP_CLOCKS } else { CALL_CLOCKS };
-            let saved = candidate.bytes.saturating_sub(CALL) as u64;
+            let saved = if net {
+                (benefit(candidate.bytes, places.len(), candidate.tail).max(0) as u64) / places.len().max(1) as u64
+            } else {
+                candidate.bytes.saturating_sub(CALL) as u64
+            };
             places.retain(|&place| weights[place] == 1 || weights[place] * per_run <= rate * saved);
         }
         // a place outside every loop is given up where the clocks its calls add

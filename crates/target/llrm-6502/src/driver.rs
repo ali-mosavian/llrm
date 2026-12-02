@@ -997,9 +997,14 @@ fn tail(
         }
         plain
     });
-    // counted trips price places at the judge's rate (-O2, -O3): -O1 and -Os keep bytes first
-    let counted = matches!(request.level, Level::O2 | Level::O3) && std::env::var_os("LLRM_TMP_NO_TRIPS").is_none(); // TMP-AB
-    let trips = if outlined && counted { counted_loop_trips(module, &names, &sources, &program.layout) } else { Default::default() };
+    // counted trips price places at the judge's rate (-O2, -O3): -O1 and -Os
+    // keep bytes first
+    let counted = matches!(request.level, Level::O2 | Level::O3);
+    let trips = if outlined && counted {
+        counted_loop_trips(module, &names, &sources, &program.layout)
+    } else {
+        Default::default()
+    };
     let after = |text: String| if request.level != Level::O0 { crate::peephole::after_outlining(&text) } else { text };
     let kept = after(if outlined { crate::outline::run_counted(&text, rate, share, &trips) } else { text });
     let text = match plain {

@@ -49,8 +49,8 @@ fn module(counted: bool) -> String {
     )
 }
 
-/// The calls of the shared body inside a loop: the lines between a label and the
-/// branch back to it.
+/// The calls of the shared body inside a loop: the lines between a label and
+/// the branch back to it.
 fn calls_in_loops(text: &str) -> usize {
     let lines: Vec<&str> = text.lines().collect();
     let mut found = 0;
@@ -58,7 +58,11 @@ fn calls_in_loops(text: &str) -> usize {
         let Some(label) = line.trim().strip_suffix(':').filter(|l| !l.starts_with('.')) else { continue };
         let Some(back) = lines[at..].iter().position(|l| {
             let mut words = l.split_whitespace();
-            matches!(words.next(), Some("jmp" | "bne" | "beq" | "bcc" | "bcs" | "bpl" | "bmi")) && words.next() == Some(label)
+            matches!(
+                words.next(),
+                Some("jmp" | "bne" | "beq" | "bcc" | "bcs" | "bpl" | "bmi")
+            )
+                && words.next() == Some(label)
         }) else {
             continue;
         };
@@ -96,4 +100,27 @@ fn trips_given_for_a_header_label_price_the_places_in_its_loop() {
     trips.insert("f_b1".to_owned(), 200);
     trips.insert("g_b1".to_owned(), 200);
     assert!(!run_counted(&text, Some(3), None, &trips).contains("__outl_"), "200 trips give them up");
+}
+
+/// sat_builtins -O2: loops of a few trips gave the pin's per-place saving
+/// (the whole body less a call, 17 B of a 20 B body) to every place, so two
+/// places of a body that saves 11 B in all were outlined for 12 clocks a run:
+/// -127 B and +661 clk, 280 over by the judge (3 clk a byte).
+#[test]
+fn a_counted_loop_place_is_priced_at_its_share_of_the_bodys_net_saving() {
+    let seq = "  lda rc16\n  sta rc17\n".repeat(5);
+    let text = format!(
+        ".export f\nf:\nf_b1:\n{seq}  dec rc30\n  bne f_b1\n  rts\n.export g\ng:\ng_b1:\n{seq}  dec rc31\n  bne g_b1\n  rts\n"
+    );
+    let mut trips = LoopTrips::default();
+    trips.insert("f_b1".to_owned(), 4);
+    trips.insert("g_b1".to_owned(), 4);
+    assert!(
+        !run_counted(&text, Some(3), None, &trips).contains("__outl_"),
+        "{}",
+        run_counted(&text, Some(3), None, &trips)
+    );
+    // outside a loop the same body outlines
+    let once = format!(".export f\nf:\n{seq}  rts\n.export g\ng:\n{seq}  rts\n");
+    assert!(run_counted(&once, Some(3), None, &trips).contains("__outl_"));
 }
