@@ -1118,6 +1118,21 @@ fn clangs_target_attributes_and_captures_are_read() {
     round(&format!("{DATALAYOUT}\ndeclare ptr @calloc(i16, i16) allocsize(0, 1) allockind(\"alloc,zeroed\")\n"));
 }
 
+/// The reader dropped the arguments of `allocsize(0, 1)` and
+/// `allockind("alloc,zeroed")` and the printer wrote the bare words `allocsize
+/// allockind`, which the pin's tools refuse and which no longer round-tripped a
+/// stage dump.
+#[test]
+fn the_arguments_of_allocsize_and_allockind_survive_print_and_parse() {
+    let once = round(&format!(
+        "{DATALAYOUT}\ndeclare ptr @calloc(i16, i16) allocsize(0, 1) allockind(\"alloc,zeroed\")\ndeclare ptr @malloc(i16) allocsize(0)\n"
+    ));
+    for want in ["allocsize(0,1)", "allockind(\"alloc,zeroed\")", "allocsize(0)"] {
+        assert!(once.contains(want), "`{want}` missing:\n{once}");
+    }
+    assert_eq!(round(&once), once);
+}
+
 /// QB's `pfpu.c` was refused at parse ("expected `}`, found `strictfp`"): clang
 /// states `strictfp` on a function and on its calls, and the reader knew only
 /// some of the valueless attributes LLVM has. Each now reads and prints back;
