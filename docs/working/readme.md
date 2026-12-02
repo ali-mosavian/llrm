@@ -35,6 +35,8 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [m68k-enabler-series](m68k-enabler-series.md) | The shared enablers the m68k backend needs, in landing order |
 | [m68k-block-placement-plan](m68k-block-placement-plan.md) | Block placement for m68k: the pin's `MachineBlockPlacement` over the spike's machine function |
 | [m68k parity](../../crates/target/llrm-m68k/PARITY.md) | m68k against the pin: numbered deviations, what the removed overlay bought per piece, open rows |
+| [m68k-ecb-after-lsr-grown](m68k-ecb-after-lsr-grown.md) | m68k -Os: every module the empty-block merge after LSR grows, as (module, B, cause) |
+| [m68k-os-optsize-fold](m68k-os-optsize-fold.md) | m68k -Os: the branch folder sees optsize; QB bytes and every grown module |
 | [m68k-isa](m68k-isa.md) | The 68k family opcode table: how it is checked against binutils and the manual, numbered limits, sources |
 | [m68k-timing](m68k-timing.md) | Clocks per CPU of the 68k family: tables used, how they were checked, numbered limits |
 | [m68k-timing-cycles](m68k-timing-cycles.md) | The kernels priced on each CPU of the 68k family |
@@ -257,6 +259,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [m68k-class-splitting-plan](m68k-class-splitting-plan.md) | m68k register class splitting: scoping plan (2026-11-24) |
 | [m68k-trial-clock-estimate-plan](m68k-trial-clock-estimate-plan.md) | m68k trial clock estimate with a layout-dependent weight: scoping (2026-11-24) |
 | [open-cells-os-x86](open-cells-os-x86.md) | x86 Os cells over the best bar, QB hostperf |
+| [m1-divide-probe-2026-12-02](m1-divide-probe-2026-12-02.md) | M1-MUL multiply chains on a divide-by-constant probe: instructions, clocks, bytes on and off |
 | [sd446-multiply-vsgcc-2026-12-02](sd446-multiply-vsgcc-2026-12-02.md) | SD446 multiply fallback off against on: vsgcc 486 clocks, instructions, bytes |
 | [x86-os-inline-finished-trial-plan](x86-os-inline-finished-trial-plan.md) | x86 Os inline trial: build the calls the size guard refused, keep what pays: scoping |
 | [z80-module-clock-estimate](z80-module-clock-estimate.md) | Z80 module price: the static clock estimate on smaller modules |

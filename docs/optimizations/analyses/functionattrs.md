@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-analysis/src/functionattrs.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-analysis/src/functionattrs.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-analysis/src/functionattrs.rs sha256:22f265921924edbd30de354f204b14cfc5bde93af9bacbec42cc5f980cee274a -->
+<!-- src: crates/opt/llrm-analysis/src/functionattrs.rs sha256:ba5fed388d422d6b67ae93c5fb1b2fbba0f02cb507b8154059219dda08661efe -->
 
 # functionattrs
 
@@ -57,9 +57,9 @@ From unit test `test_a_body_over_norecurse_callees_is_stamped_all_three` in
 ## Runs
 `interprocedural::stamped` calls `post_order` once per SCC, callees first:
 `memory(...)`, the pointer parameters' attributes, then the four flags.
-DEVIATE F1: `willreturn` also where a loop's trip count is proved or the
-language promises each loop ends, in a function that does nothing
-observable (`will_return_by_loops`).
+DEVIATE F1-WILLRETURN (owner midend): `willreturn` also where a loop's trip
+count is proved or the language promises each loop ends, in a function that
+does nothing observable (`will_return_by_loops`).
 Exit: once llrm-cc over clang is the only C frontend its IR carries
 `mustprogress`, and LLVM's rule gives the same answer; F1 goes then.
 
