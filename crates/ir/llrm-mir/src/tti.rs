@@ -2269,6 +2269,11 @@ pub trait Tti {
         false
     }
 
+    /// `Tuning::multiply_chains_at_speed`.
+    fn multiply_chains_at_speed(&self) -> bool {
+        false
+    }
+
     /// `Tuning::keeps_sahf_where_bytes_are_held`.
     fn keeps_sahf_where_bytes_are_held(&self) -> bool {
         false

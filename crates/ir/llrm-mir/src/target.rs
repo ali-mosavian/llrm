@@ -54,6 +54,10 @@ pub struct Tuning {
     /// clocks nor bytes may grow), by the rate where it is not. false: the
     /// pin's, which forms the memset whenever the stores allow.
     pub price_fills: bool,
+    /// DEVIATE SD446-MUL-M16: a multiply by a constant the pin leaves an `imul`
+    /// is the clock chain where `speed_milliclocks_per_byte` pays for its
+    /// bytes (m16 -O2); false: the pin's `imul`.
+    pub multiply_chains_at_speed: bool,
     /// DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2026-11-24): isel fills a
     /// word or dword pattern with `rep stosw`/`rep stosd`, so
     /// `LoopIdiomRecognize` forms the fill with no `memset_pattern16` and the
@@ -1018,6 +1022,7 @@ impl Tuning {
         size_milliclocks_per_byte: 0,
         speed_milliclocks_per_byte: 0,
         price_fills: false,
+        multiply_chains_at_speed: false,
         fills_pattern_at_speed: false,
         libc_memcpy: false,
         pops_arguments_at_size: true,

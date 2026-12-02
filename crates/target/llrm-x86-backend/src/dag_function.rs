@@ -1109,6 +1109,7 @@ fn selected_in(
     // before selection).
     let mul_rate =
         if cpu.size || cpu.min_size || bytes_beat_clocks { 0 } else { cpu.speed_milliclocks_per_byte_on(&*machine) };
+    let chain_rate = if machine.tti().is_some_and(|tti| tti.multiply_chains_at_speed()) { mul_rate } else { 0 };
     let convention = llrm_codegen::backend::isel::convention(module, &layout, id, arch)?;
     let mut info = FunctionLoweringInfo::new(function);
     info.module_tables = pool.symbols.clone();
@@ -1221,7 +1222,7 @@ fn selected_in(
             divide_live_limit(cpu, &*machine),
             machine.tti().map_or(31, |tti| tti.narrow_divide_live_max_bits()),
         )
-        .with_div_prices(div_prices(cpu, &*machine, bitness, mul_rate > 0))
+        .with_div_prices(div_prices(cpu, &*machine, bitness, chain_rate > 0))
         .with_sdiv_by_magnitude(
             cpu.speed_rate && !(cpu.size || cpu.min_size) && machine.tti().is_some_and(|tti| tti.sdiv_by_magnitude()),
         )
@@ -1529,7 +1530,7 @@ fn selected_in(
     } else {
         1.0
     };
-    let frequencies = (mul_rate > 0 || divide_bytes || select_branch > 0 || hot_mul).then(|| {
+    let frequencies = (chain_rate > 0 || divide_bytes || select_branch > 0 || hot_mul).then(|| {
         let bpi = info
             .bpi
             .get_or_insert_with(
@@ -1652,13 +1653,13 @@ fn selected_in(
                         }),
                     profile: frequencies
                         .as_ref()
-                        .filter(|_| mul_rate > 0)
+                        .filter(|_| chain_rate > 0)
                         .map(
                             |frequencies| super::x86_lowering::MulPricing {
                                 cpu,
                                 arch,
                                 freq: frequencies.relative_to_entry(parent),
-                                milliclocks_per_byte: mul_rate,
+                                milliclocks_per_byte: chain_rate,
                             },
                         ),
                 },

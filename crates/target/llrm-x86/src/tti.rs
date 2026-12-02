@@ -1006,6 +1006,10 @@ impl Tti for X86 {
         self.tuning.libc_memcpy
     }
 
+    fn multiply_chains_at_speed(&self) -> bool {
+        self.tuning.multiply_chains_at_speed
+    }
+
     /// DEVIATE SYMPAIR-1: real mode keeps the two selects (see
     /// `Tti::keeps_icmp_of_swapped_selects`).
     fn keeps_icmp_of_swapped_selects(&self) -> bool {
