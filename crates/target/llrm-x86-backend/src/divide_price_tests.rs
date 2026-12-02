@@ -5,6 +5,10 @@ use super::dag_function::{divide_product_clocks, MulClocks};
 /// (`x * 6` a `lea` and a shift, 3; `x * 7` a shift and a `sub`, 3; `x * 11` a
 /// `lea`, a shift and an add, 4). Where it emits an `imul` (1000 with no clock
 /// chain) the price is that `imul`'s.
+///
+/// Symptom before: a divide by a constant whose product is x*6 priced the chain
+/// at 2 clocks (the old search) while the node emits 3, so the magic multiply
+/// was chosen on a price the emitted code did not have.
 #[test]
 fn a_divides_product_is_priced_as_the_nodes_combine_mul_emits() {
     let cpu = llrm_codegen::backend::cpu::tuned_for(&llrm_x86_m32::M32, "486", false).expect("m32 states a 486").clone();
