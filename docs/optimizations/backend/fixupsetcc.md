@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/fixupsetcc.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/fixupsetcc.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/fixupsetcc.rs sha256:49f29a5c4962a515172997d66a991fd5c397d55b8c20dd38c7a96847b063cd8e -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/fixupsetcc.rs sha256:302443a5adc44df3ab255853fae800c5fecab8f9dfdf0c23bc6da8b38e66380b -->
 
 # fixupsetcc
 
@@ -20,13 +20,13 @@ would have to clobber them there, which the `xor` does).
 `xor eax,eax; cmp; setl al` is shorter than `cmp; setl al; movzx eax,al`
 and has no partial-register write to stall on.
 
-DEVIATE F1-SETCC (owner x86-m32, exit 2026-12-31): the pin keeps the `setcc` result and
-inserts it into the zeroed register as a sub-register (`INSERT_SUBREG`),
-which its coalescer then joins. LIR has no sub-register insert: the `setcc`
-here names the register's own value as written and read (one value defined
-twice, as phi elimination leaves them), so the allocator gives both the
-same register. Only a byte read once by the `movzx` is rewritten. Exit:
-sub-register values in LIR.
+DEVIATE F1-SETCC (owner x86-m32, exit 2026-12-31): the pin keeps the `setcc`
+result and inserts it into the zeroed register as a sub-register
+(`INSERT_SUBREG`), which its coalescer then joins. LIR has no sub-register
+insert: the `setcc` here names the register's own value as written and read
+(one value defined twice, as phi elimination leaves them), so the allocator
+gives both the same register. Only a byte read once by the `movzx` is
+rewritten. Exit: sub-register values in LIR.
 
 DEVIATE F2 (owner x86-m32, exit 2026-12-22, measured 2026-12-01 by ablation
 (the pin's value for this id, stamp d41ccca1c3), the pin's minus ours:
