@@ -971,6 +971,38 @@ fn narrow_divide_live(
     live
 }
 
+/// What `div_prices` takes a divide's `q * d` to cost.
+#[derive(Clone, Copy)]
+pub(crate) struct MulClocks {
+    pub(crate) multiply: i64,
+    pub(crate) shift: i64,
+    pub(crate) add: i64,
+}
+
+/// The clocks of `x * factor` as `combine_mul` emits it, by the machine's own
+/// shift and add clocks: the pin's decomposition where it has one, else
+/// (`priced_chains`, DEVIATE SD446-MUL) the cheaper clock chain, else the
+/// `imul` by its immediate. A `lea` is an add's clocks, in 16 bits a shift and
+/// an add (`mul_imm_node`).
+pub(crate) fn divide_product_clocks(
+    cpu: &llrm_codegen::backend::cpu::Profile,
+    clocks: MulClocks,
+    factor: i64,
+    bitness: u32,
+    priced_chains: bool,
+) -> i64 {
+    let MulClocks { multiply, shift, add } = clocks;
+    let lea = if bitness == 16 { shift + add } else { add };
+    if let Some(clocks) = super::x86_lowering::pin_multiply_clocks(factor, bitness, shift, lea, add) {
+        return clocks;
+    }
+    let imul = llrm_codegen::backend::arithmetic::immediate_multiply(cpu, factor).unwrap_or(multiply);
+    match llrm_codegen::backend::arithmetic::cheapest_chain(factor, cpu) {
+        Ok(Some((_, chain))) if priced_chains => chain.min(imul),
+        _ => imul,
+    }
+}
+
 /// The prices `isIntDivCheap` weighs per divisor (`DivPrices`): none for a
 /// target that does not price a divide above a multiply, which then keeps the
 /// pin's rule.
@@ -978,6 +1010,7 @@ fn div_prices(
     cpu: &llrm_codegen::backend::cpu::Profile,
     machine: &dyn llrm_mir::target::Machine,
     bitness: u32,
+    priced_chains: bool,
 ) -> Option<llrm_codegen::backend::selectiondag::dag::DivPrices> {
     let costs = machine.costs();
     if costs.divide <= costs.multiply {
@@ -985,15 +1018,8 @@ fn div_prices(
     }
     let owned = cpu.clone();
     let multiply = costs.multiply;
-    // What `combine_mul` emits for the constant: the `imul` by its immediate
-    // or a chain, whichever costs fewer clocks (`Machine::multiply_by`).
-    let product = move |factor: i64| {
-        let imul = llrm_codegen::backend::arithmetic::immediate_multiply(&owned, factor).unwrap_or(multiply);
-        match llrm_codegen::backend::arithmetic::cheapest_chain(factor, &owned) {
-            Ok(Some((_, clocks))) => clocks.min(imul),
-            _ => imul,
-        }
-    };
+    let machine_prices = MulClocks { multiply, shift: costs.shift, add: costs.add };
+    let product = move |factor: i64| divide_product_clocks(&owned, machine_prices, factor, bitness, priced_chains);
     Some(llrm_codegen::backend::selectiondag::dag::DivPrices {
         operand: i64::from(bitness.min(32) / 8),
         prefix: costs.prefix,
@@ -1078,6 +1104,14 @@ fn selected_in(
     // narrower than the widest native integer (m16), -Os keeps `imul` as well:
     // the chains grow its objects (27 of 175 by 3550 B, tests/run/c -Os).
     let bytes_beat_clocks = cpu.size && layout.pointer(0).bits < layout.largest_legal_integer();
+    // SD446: a target that trades bytes for clocks at speed prices a constant
+    // multiply by its block's frequency (the IR one: no machine block exists
+    // before selection).
+    let mul_rate =
+        if cpu.size || cpu.min_size || bytes_beat_clocks { 0 } else { cpu.speed_milliclocks_per_byte_on(&*machine) };
+    let speed_goal = cpu.has_speed_goal() && !bytes_beat_clocks;
+    let mul_by_clocks = speed_goal && machine.tti().is_some_and(|tti| tti.multiply_by_clocks());
+    let price_pin = speed_goal && machine.tti().is_some_and(|tti| tti.price_pin_multiplies());
     let convention = llrm_codegen::backend::isel::convention(module, &layout, id, arch)?;
     let mut info = FunctionLoweringInfo::new(function);
     info.module_tables = pool.symbols.clone();
@@ -1190,7 +1224,12 @@ fn selected_in(
             divide_live_limit(cpu, &*machine),
             machine.tti().map_or(31, |tti| tti.narrow_divide_live_max_bits()),
         )
-        .with_div_prices(div_prices(cpu, &*machine, bitness))
+        .with_div_prices(div_prices(
+            cpu,
+            &*machine,
+            bitness,
+            if mul_by_clocks { mul_rate > 0 } else { mul_rate > 0 || price_pin },
+        ))
         .with_sdiv_by_magnitude(
             cpu.speed_rate && !(cpu.size || cpu.min_size) && machine.tti().is_some_and(|tti| tti.sdiv_by_magnitude()),
         )
@@ -1479,14 +1518,6 @@ fn selected_in(
     let mut made: HashMap<u32, std::ops::Range<usize>> = HashMap::default();
     let mut exports: Vec<(BlockId, Vec<(ValueId, u32)>)> = Vec::new();
     let sse2 = arch.scalar_sse();
-    // SD446: a target that trades bytes for clocks at speed prices a constant
-    // multiply by its block's frequency (the IR one: no machine block exists
-    // before selection).
-    let mul_rate =
-        if cpu.size || cpu.min_size || bytes_beat_clocks { 0 } else { cpu.speed_milliclocks_per_byte_on(&*machine) };
-    let speed_goal = cpu.has_speed_goal() && !bytes_beat_clocks;
-    let mul_by_clocks = speed_goal && machine.tti().is_some_and(|tti| tti.multiply_by_clocks());
-    let price_pin = speed_goal && machine.tti().is_some_and(|tti| tti.price_pin_multiplies());
     // The function's one `BranchProbabilityInfo`: the builder's edge
     // probabilities read the same one (the pin has it as an analysis).
     // The divide weighs its bytes by the block's frequency too (SD446), whether

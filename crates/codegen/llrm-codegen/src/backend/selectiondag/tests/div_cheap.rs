@@ -186,7 +186,7 @@ fn the_rate_weighs_the_bytes_of_the_divide_against_the_sequence() {
 }
 
 /// The remainder's `q * d` was priced as a 2-shift 2-add chain the selector
-/// does not emit; it emits what `Machine::multiply_by` prices. A dear product
+/// does not emit; it emits what the product price says. A dear product
 /// makes the divide win where the cheap chain let the sequence.
 #[test]
 fn the_remainders_product_is_priced_as_what_the_selector_emits() {
