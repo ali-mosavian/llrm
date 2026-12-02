@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slpgather.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slpgather.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slpgather.rs sha256:9ecd468e18e757d63c9e7293f2256b5f76e0ce3e14c8a3780fbe9da521042028 -->
+<!-- src: crates/opt/llrm-transforms/src/slpgather.rs sha256:83e8e2797e29b91a6e29d955d3ab6ab391e684d9bece06492e480c68a32d4526 -->
 
 # slpgather
 
@@ -18,11 +18,11 @@ becomes lane 0 and a broadcast, `getBuildVectorCost` (l.14851) and
 `getGatherCost` (l.21526) price the inserts, `finalize` (l.15683) the
 shuffle of the reuse mask over the packed lanes.
 
-DEVIATE SLP5 (owner arm64, exit 2026-11-24): no undef lane, no
-`isGatherShuffledEntry` (a gather read from another entry's vector), no
-alternate-opcode bundles, loads that scatter or stride; a bundle the pin
-keeps unpacked with its repeats (`UseOriginal`) is a gather here; a count
-of distinct lanes that is not a power of two is not packed.
+DEVIATE SLP5 arm64 2026-12-15 (closes when class row SLP lands): no undef
+lane, no `isGatherShuffledEntry` (a gather read from another entry's
+vector), no alternate-opcode bundles, loads that scatter or stride; a bundle
+the pin keeps unpacked with its repeats (`UseOriginal`) is a gather here; a
+count of distinct lanes that is not a power of two is not packed.
 
 ## Runs
 Under `slptree`, for each bundle that repeats a lane and each gather.

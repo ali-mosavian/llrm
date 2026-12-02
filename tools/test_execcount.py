@@ -175,3 +175,35 @@ def test_a_run_that_starts_a_thread_is_refused(tmp_path, launcher, cc):
     subprocess.run([*cc, "-O1", "-pthread", "busy.c", "-o", "busy"], cwd=tmp_path, check=True)
     with pytest.raises(Refused, match="threaded"):
         execcount.count(launcher, Run(tmp_path / "busy", (), tmp_path))
+
+
+def test_a_set_with_an_exe_path_of_another_length_is_refused(tmp_path):
+    """The set form counts each side once, so its guard is the pair's, held against every side."""
+    for name in ("x0", "x1", "x22"):
+        (tmp_path / name).write_bytes(b"")
+    runs = [Run(tmp_path / "x0", (), tmp_path), Run(tmp_path / "x1", (), tmp_path), Run(tmp_path / "x22", (), tmp_path)]
+    with pytest.raises(Refused):
+        execcount.count_set((), runs)
+
+
+def test_a_set_run_from_two_directories_is_refused(tmp_path):
+    (tmp_path / "a").mkdir()
+    for name in ("x0", "x1", "x2"):
+        (tmp_path / name).write_bytes(b"")
+    runs = [Run(tmp_path / "x0", (), tmp_path), Run(tmp_path / "x1", (), tmp_path), Run(tmp_path / "x2", (), tmp_path / "a")]
+    with pytest.raises(Refused):
+        execcount.count_set((), runs)
+
+
+def test_the_set_and_pair_forms_count_a_b_and_the_spread_alike(tmp_path):
+    """A, B and the A/A of the pair form (A counted three times) and of the set form (once each) agree on the fixed clock."""
+    if not shutil.which("perf") or not shutil.which("cc"):
+        pytest.skip("no counter")
+    fixed = poller_pair(tmp_path / "fixed", ["cc"], "fixed")
+    other = poller_pair(tmp_path / "other", ["cc"], "fixed")
+    a, b, again = execcount.staged([fixed[0].exe, other[0].exe, fixed[0].exe], tmp_path / "s3")
+    runs = [Run(one, (), tmp_path) for one in (a, b, again)]
+    first, second = execcount.count_pair((), runs[0], runs[1])
+    spread = execcount.count_pair((), runs[0], runs[2])[1]
+    counted = execcount.count_set((), runs)
+    assert all(abs(x - y) <= 4 for x, y in zip(counted, (first, second, spread)))

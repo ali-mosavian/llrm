@@ -919,19 +919,28 @@ impl Parser {
                 }
                 Token::Word(word) if TARGET_FLAG_ATTRIBUTES.contains(&word.as_str()) => {
                     self.next();
-                    // An argument list (`allocsize(0, 1)`) is not read, but
-                    // `uwtable(sync)` is: the kind decides what unwind rows a
-                    // function gets. `uwtable(async)` is the bare `uwtable`.
+                    // The flag's name carries its arguments, as `uwtable(sync)`
+                    // does: `allocsize(0,1)`, `allockind("alloc,zeroed")`.
+                    // `uwtable(async)` is the bare `uwtable`.
                     let mut name = word.clone();
                     if self.eat_punct('(') {
+                        let mut arguments = Vec::new();
                         while !self.eat_punct(')') {
-                            if *self.peek() == Token::Eof {
-                                return self.fail(format!("`{word}(` is never closed"));
+                            match self.next() {
+                                Token::Eof => return self.fail(format!("`{word}(` is never closed")),
+                                Token::Punct(',') => {}
+                                Token::Int { magnitude, .. } => arguments.push(magnitude.to_string()),
+                                Token::Str(bytes) => arguments.push(format!("\"{}\"", String::from_utf8_lossy(&bytes))),
+                                Token::Word(argument) => arguments.push(argument),
+                                _ => {}
                             }
-                            if word == "uwtable" && self.is_word("sync") {
+                        }
+                        if word == "uwtable" {
+                            if arguments.iter().any(|argument| argument == "sync") {
                                 name = UWTABLE_SYNC.into();
                             }
-                            self.next();
+                        } else if !arguments.is_empty() {
+                            name = format!("{word}({})", arguments.join(","));
                         }
                     }
                     out.push(Attribute::Flag(name.into()));

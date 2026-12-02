@@ -10,16 +10,19 @@
 //!   callee's signature, attributes and linkage;
 //! - the module around it (`llrm_mir::print::surroundings`): the data layout,
 //!   types, variables, declarations, metadata;
-//! - the target's settings for the build ([`Key::settings`]): the level and
-//!   each trial switch the backend reads;
+//! - the target's settings for the build (`Key::settings`): the level and each
+//!   trial switch the backend reads;
 //! - each fact of another function its lowering read (a callee's written
 //!   registers, a constant pool's state), checked again at the take.
 //!
 //! `LLRM_MEMO_VERIFY=1`: every function a build would take is lowered again
-//! and must come out equal; a difference panics.
+//! and must come out equal; a difference panics. `LLRM_NO_REUSE=1`: nothing
+//! is taken, what a build with reuse must give the same bytes as (a read
+//! missed in a function's replay shows only there).
 //!
 //! # Used by
-//! `llrm_arm64::lowered`, for every -Os trial build.
+//! `llrm_arm64::lowered` and `assemble::memoized` (x86), for every -Os
+//! trial build; the 6502's `tail`.
 //!
 //! # Example
 //! An -Os trial that unrolls one loop of `f` changes `f`'s text alone: its
@@ -58,6 +61,23 @@ impl<T, R> Default for Memo<T, R> {
     }
 }
 
+thread_local! {
+    static OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether nothing is taken: `LLRM_NO_REUSE`, or inside `without`.
+fn off() -> bool {
+    llrm_support::env_flag!("LLRM_NO_REUSE") || OFF.with(std::cell::Cell::get)
+}
+
+/// `run` with nothing taken from an earlier build, on this thread.
+pub fn without<T>(run: impl FnOnce() -> T) -> T {
+    let was = OFF.with(|one| one.replace(true));
+    let made = run();
+    OFF.with(|one| one.set(was));
+    made
+}
+
 /// A lowering, and whether it was taken from an earlier build.
 pub struct Lowered<T> {
     pub made: T,
@@ -76,6 +96,9 @@ impl<T: Clone, R: Clone> Memo<T, R> {
         same: impl Fn(&T, &T) -> bool,
         make: impl FnOnce() -> Result<(T, Vec<R>), String>,
     ) -> Result<Lowered<T>, String> {
+        if off() {
+            return Ok(Lowered { made: make()?.0, taken: false });
+        }
         let found = self.entries.borrow().get(name).and_then(|all| {
             all.iter().find(|entry| entry.key == key && entry.reads.iter().all(&stands)).map(|entry| entry.made.clone())
         });

@@ -117,41 +117,13 @@ pub(super) fn full_unroll_pays(
     // -O3 is speed: the pin's decision holds there. A byte rate priced at -O3
     // (250 down to 3 clocks a byte) trades matmul 672 -> 5,009 instructions (or
     // 857 at 6) for 700 -> 292 B, and no rate keeps shellsort and jpeg at the
-    // pin's bytes: DEVIATE ARM64-NEST-O3 (owner arm64, exit 2026-11-30) leaves
-    // the rows slower than gcc and clang at the pin's value.
+    // pin's bytes: the pin's value is kept at -O3, which leaves the rows
+    // slower than gcc and clang.
     // DEVIATE UP1-O3 (owner arm64, exit 2026-12-21): arm64 takes the pin's
     // threshold alone at -O3, the price off (`unroll_milliclocks_per_byte_at`):
     // modelled clocks on 12 cells, none worse than the best bar (matmul -6.1%,
     // shellsort -17.3%, jpeg_single -1.8%, particle -2.9%).
     let prices_nest = prices_nest_here;
-    // DEVIATE ARM64-NEST-O3-INNER (owner arm64, exit 2026-11-24): at -O3 the
-    // pin decides a loop inside a loop of known trips by its size alone, as it
-    // decides the nest (below). Priced, the inner loop was vetoed while the
-    // loop around it was unrolled, and its copies were then unrolled unpriced
-    // ("a copy of this run"): fpbench -O3 grew 2,300 B (the pin's order leaves
-    // the outer loop rolled around inner loops it unrolled: 1,412 B).
-    if !lost
-        && run.tti.unroll_pin_decides_inner_of_known_trips()
-        && run.options.opt_level >= 3
-        && lp.is_innermost()
-        && lp.get_parent_loop().is_some_and(|parent| {
-            let cx = llrm_analysis::scev::Cx {
-                context: &*run.context,
-                globals: run.globals,
-                metadata: run.metadata,
-                function: &*run.function,
-                layout: run.layout,
-                loops: &analyzed.loops,
-                tree: &analyzed.tree,
-                assumptions: &analyzed.assumptions,
-            };
-            let trips = se.get_small_constant_trip_count(&cx, parent.get_header());
-            trips != 0 && trips <= up.full_unroll_max_count
-        })
-    {
-        why(run, lp, "unpriced unroll: inside a loop of known trips");
-        return true;
-    }
     if !lost
         && encloses_known_trips(run, se, analyzed, lp, up.full_unroll_max_count)
         && (!prices_nest || reads_outer_counter(run, se, analyzed, lp, up))
@@ -1558,10 +1530,11 @@ fn reads_outer_counter(
                     one.opcode,
                     Opcode::Binary(_) | Opcode::Cast(_) | Opcode::ICmp(_) | Opcode::Phi | Opcode::GetElementPtr { .. }
                 );
-                // DEVIATE ARM64-UNROLL-PRICE (owner arm64, exit 2026-11-30): a
-                // load reads its address, which is addressing,
-                // not data (tile -O2: `tile[(y + dy) & 63]
-                // [(x + dx) & 63]` bypassed the pricing for 364 B and 2,155
+                // DEVIATE ARM64-UNROLL-PRICE arm64 2026-12-15 (closes when
+                // class row LOOP lands): a load reads its
+                // address, which is addressing, not data (tile
+                // -O2: `tile[(y + dy) & 63] [(x + dx) & 63]`
+                // bypassed the pricing for 364 B and 2,155
                 // instructions where the rolled loop is 68 B
                 // and 4,181).
                 let mut sink = !passes && !matches!(one.opcode, Opcode::Br | Opcode::Load { .. });
@@ -1572,10 +1545,11 @@ fn reads_outer_counter(
                 // gcc's 212).
                 sink &=
                     !matches!(one.opcode, Opcode::Call(_) | Opcode::Invoke(_)) || call_may_fold_arguments(run, inst);
-                // DEVIATE ARM64-UNROLL-PRICE: nor a store into a local array
-                // that stays in memory, which the copies still
-                // run (matmul -O2: `a` and `b` filled by `(i +
-                // j) % 3`, read by the rolled `k` loop).
+                // DEVIATE ARM64-UNROLL-PRICE arm64 2026-12-15 (closes when
+                // class row LOOP lands): nor a store into a
+                // local array that stays in memory, which the copies still run
+                // (matmul -O2: `a` and `b` filled by `(i + j) %
+                // 3`, read by the rolled `k` loop).
                 if sink
                     && matches!(one.opcode, Opcode::Store { .. })
                     && let Some(Base::Local(root)) = local_array_at(run, one.operands[1], &known)

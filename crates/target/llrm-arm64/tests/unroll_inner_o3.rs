@@ -1,5 +1,5 @@
 //! At -O3 the pin decides an innermost loop inside a loop of known trips by
-//! its size alone (DEVIATE ARM64-NEST-O3-INNER). Priced, fpbench's 6-trip inner
+//! its size alone (the pin's rule, no hook). Priced, fpbench's 6-trip inner
 //! loop was vetoed (29 clocks for 217 B) while the 6-trip loop around it was
 //! unrolled, and the six copies of the inner loop were then unrolled unpriced:
 //! 575 instructions, 2,300 B. The pin unrolls the inner loops and leaves the

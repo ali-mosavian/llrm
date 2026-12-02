@@ -61,8 +61,9 @@ fn a_chain_the_size_rule_left_is_rebuilt_where_the_object_is_smaller_on_x86_64()
 }
 
 /// The second assembly takes the functions the lifted rule cannot change from
-/// the first (COMBINER-OS-TRIAL costs +0.5% of a QB build, not +4.3%): the
-/// object is the one made with every function made again, byte for byte.
+/// the first (`backend::reuse`; COMBINER-OS-TRIAL costs +0.5% of a QB build,
+/// not +4.3%): the object is the one made with every function made again,
+/// byte for byte.
 #[test]
 fn the_functions_taken_from_the_first_assembly_give_the_bytes_of_making_every_one_again() {
     for target in ["x86_32-linux", "x86_64-linux"] {
@@ -70,8 +71,20 @@ fn the_functions_taken_from_the_first_assembly_give_the_bytes_of_making_every_on
             ["wide_shift_by_one", "int64_division", "call_keeps", "div8_os", "known_loads_walks", "int64_divmod_edges"]
         {
             let reused = std::fs::read(object(target, program, &[])).unwrap();
-            let again = std::fs::read(object(target, program, &[("LLRM_NO_COMBINER_REUSE", "1")])).unwrap();
+            let again = std::fs::read(object(target, program, &[("LLRM_NO_REUSE", "1")])).unwrap();
             assert!(reused == again, "{program} {target}: {} B reused, {} B made again", reused.len(), again.len());
         }
+    }
+}
+
+/// Each function a trial's assembly takes is the one lowering it again gives
+/// (`LLRM_MEMO_VERIFY`). The combiner's note that the module left a chain,
+/// still set from the assembly before, was taken for the first function made
+/// next: kept with the function, its lowering again differed, and QB's
+/// `codegen.c`, `fold.c` and `expr.c` and these three panicked at -Os x86-64.
+#[test]
+fn a_taken_function_is_the_one_its_lowering_again_gives() {
+    for program in ["call_area_below_saved", "call_area_shrink_wrapped", "tail_calls_edges"] {
+        object("x86_64-linux", program, &[("LLRM_MEMO_VERIFY", "1")]);
     }
 }

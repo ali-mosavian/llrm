@@ -485,3 +485,13 @@ def test_a_build_linked_with_the_first_shims_still_reads_as_on_both_clocks(tmp_p
     subprocess.run(["cc", "old.c", "-o", "old"], cwd=tmp_path, check=True)
     said = execcount.conditions(tmp_path / "old")
     assert "fixed clock (detclock)" in said and "QB simulated clock" in said, said
+
+
+def test_a_set_line_names_its_form_and_old_lines_say_pair():
+    """The line of the set form: `set (A×2, B, C)`; the pair form's reads `pair`."""
+    import qbclock
+
+    line = qbclock.set_line(1000, [1001, 1100], 1002)
+    assert line.startswith("1000 1001 1100 1.00100 tie 1.10000 noise 0.00200 (one cwd,"), line
+    assert line.endswith("set (A×2, B, C)"), line
+    assert qbclock.ab_line(1000, 1001, 1002).endswith(") pair")
