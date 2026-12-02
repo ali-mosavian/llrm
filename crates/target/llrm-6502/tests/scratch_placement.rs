@@ -11,7 +11,9 @@ use llrm_6502::mulimage::{image_bytes, image_of_texts};
 /// `__csave` holds the return address in `__ra` and `__ra+1`: four references.
 /// Encoded: pla 1, sta zp 2, pla 1, sta zp 2, ldx # 2, lda zp,x 2, pha 1,
 /// inx 1, dey 1, bne 2, lda zp 2, pha 1, lda zp 2, pha 1, rts 1 = 22 B (26 B
-/// with the cells in BSS).
+/// with the cells in BSS). Checked against the assembler: `ca65 --cpu 6502` of
+/// `tools/6502/mkrt.split_rt(mos_rt.s, scratch_at=0x5A)["__csave"]`, then
+/// `od65 --dump-segsize`: CODE 22 (with `scratch_at=None`, BSS: 26).
 #[test]
 fn a_routine_holding_scratch_cells_is_priced_with_them_in_zero_page() {
     let image = image_of_texts(&["f".to_owned()], &["  jsr __csave\n".to_owned()]);
