@@ -445,3 +445,39 @@ b0:
     let [set] = inferred(text, &["set"])[..] else { panic!("one member") };
     assert!(!set.no_sync && !set.no_free, "{set:?}");
 }
+
+/// `opt -passes=function-attrs` (pin d1106deb71cc) stamps a caller of
+/// `llvm.abs` `norecurse` and leaves a caller of `llvm.trap` and
+/// `llvm.debugtrap` recursive: they lack `nocallback`. Of the 95 intrinsic
+/// names llrm models, `opt -S` on a declaration of each prints `nocallback` for
+/// 92; `trap`, `debugtrap` and `ubsantrap` do not. Before, every intrinsic
+/// but `Code` and `Asm` counted as `norecurse`, and the callers of the traps
+/// were stamped.
+#[test]
+fn test_a_caller_of_a_trap_intrinsic_is_not_norecurse_but_one_of_abs_is() {
+    let text = "declare void @llvm.trap()
+declare void @llvm.debugtrap()
+declare i32 @llvm.abs.i32(i32, i1)
+
+define void @traps() {
+b0:
+  call void @llvm.trap()
+  unreachable
+}
+
+define void @breaks() {
+b0:
+  call void @llvm.debugtrap()
+  ret void
+}
+
+define i32 @absolute(i32 %x) {
+b0:
+  %r = call i32 @llvm.abs.i32(i32 %x, i1 false)
+  ret i32 %r
+}
+";
+    let no_recurse = |name: &str| inferred(text, &[name])[0].no_recurse;
+    assert!(!no_recurse("traps") && !no_recurse("breaks"));
+    assert!(no_recurse("absolute"));
+}
