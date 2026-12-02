@@ -507,8 +507,8 @@ pub struct Tuning {
     /// +152 B over 18 of 230 programs (worst known_loads_walks +38 B); bench
     /// -O1 +38 B, -O2 +35 B, -O3 +78 B over 20 to 22 of 110 cells, clocks
     /// geomean 0.13% worse (worst grep C +10.6% clk, +4 B). m64, true minus
-    /// false, measured 2026-12-02 (QB 126 modules, 14 bench programs): O2 -934 B
-    /// (synth -944), O3 -767 B, O1 +25 B, Os +65 B; instructions:u +0.16%
+    /// false, measured 2026-12-02 (QB 126 modules, 14 bench programs): O2 -934
+    /// B (synth -944), O3 -767 B, O1 +25 B, Os +65 B; instructions:u +0.16%
     /// (worst strings +0.9%).
     pub carry_slot_indexes: bool,
     /// DEVIATE RA-CLK (x86 m16; owner x86-m16, exit 2026-12-31): the spill

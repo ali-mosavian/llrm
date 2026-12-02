@@ -588,10 +588,10 @@ impl llrm_target::Target for M64 {
                             // DEVIATE BACKTHREAD-REL (owner x86-m64, exit
                             // 2026-12-15): see Tuning.
                             threads_by_relation: true,
-                            // DEVIATE SZ2-M64 (owner x86-m64, exit 2026-12-31): the
-                            // bound holds a callee with one site too; the pin
-                            // copies it (crc, floats, tile -Os: gcc keeps the
-                            // call, +40 B each). QB m64 Os: the pin's form
+                            // DEVIATE SZ2-M64 (owner x86-m64, exit 2026-12-31):
+                            // the bound holds a callee with one site too; the
+                            // pin copies it (crc, floats, tile -Os: gcc keeps
+                            // the call, +40 B each). QB m64 Os: the pin's form
                             // is +1,265 B (33 files worse).
                             inline_size_guard_single_site: true,
                             // The SZ1 guard yields where the
