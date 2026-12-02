@@ -1756,7 +1756,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSPLIT (owner arm64, exit 2026-11-24): `loopsplit`, GCC's
+    /// DEVIATE LSPLIT (owner wasm-3, exit 2026-12-17): `loopsplit`, GCC's
     /// `-fsplit-loops` (`tree-ssa-loop-split.cc`), a pass the pin does not
     /// have. False: the loop is left whole.
     fn loop_split(&self) -> bool {
