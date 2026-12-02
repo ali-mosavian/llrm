@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/mergestores.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/mergestores.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/mergestores.rs sha256:c790e6e21e69bd906f745f1c07bc8ab57816145b763a87e80cdcf763420d036c -->
+<!-- src: crates/opt/llrm-transforms/src/mergestores.rs sha256:b3f75866a4f327c450606ff7ed6b025c8f6211d4c5dad733c466f320d25f1c08 -->
 
 # mergestores
 
@@ -38,12 +38,15 @@ written in it, so the wider load and store can stand anywhere among the
 narrow ones. The wider load goes before the load of the lowest address and
 the wider store before the last of the narrow stores.
 
-DEVIATE M1 (no number): the DAG finds candidates through a shared chain root
-and checks cycles through operands (`getStoreMergeCandidates`,
+DEVIATE M1-MERGESTORES (owner x86-m64, exit 2026-12-15): the pin widens
+stores in the DAG, not the mid-end, and finds candidates through a shared
+chain root and checks cycles through operands (`getStoreMergeCandidates`,
 `checkMergeStoreCandidatesForDependencies`); MIR has no chains, so a span of
 straight-line code with no other memory operation, in objects that are told
-apart (`MemRef::object`), is the same fact. Exit: none; MemorySSA could
-widen the span.
+apart (`MemRef::object`), is the same fact. A target whose backend merges
+(`Tti::stores_merge_in_backend`: x86 m64 and m32) leaves the stores narrow
+here, as the pin's IR is. The pass stays where the DAG's merge is worse
+(row M1-MERGESTORES: m16 Os +208 B without it).
 
 DEVIATE M3 (pinned by `constants_that_cannot_be_one_wider_store_are_kept`):
 a wider constant store starts at a multiple of its size, unless the target
