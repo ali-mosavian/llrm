@@ -2099,7 +2099,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE UNROLL-SPEED-TRIAL (owner z80, exit 2026-11-24): whether the
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2026-12-22): whether the
     /// driver compiles the module again under unroll variants at -O2 and
     /// -O3 (`llrm_transforms::trial::SpeedUnroll`), so the pass notes which of
     /// its decisions a variant would change.
@@ -3266,7 +3266,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LU13 (owner z80, exit 2026-11-24: a per-class register model in
+    /// DEVIATE LU13 (owner z80, exit 2026-12-22: a per-class register model in
     /// the LSR cost): a call clobbers every register, so each register the
     /// loop keeps across one is a frame slot, reloaded each trip and, for a
     /// recurrence, stored each trip. The pin has no call term in
@@ -3292,7 +3292,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-CALL-SCALE (owner z80, exit 2026-11-24; no pin pass: GCC's
+    /// DEVIATE LSR-CALL-SCALE (owner z80, exit 2026-12-22; no pin pass: GCC's
     /// ivopts expresses a use as `candidate * ratio`,
     /// `get_computation_cost`): in a loop with a call and
     /// `lsr_call_clobbers_registers`, the largest shift of an induction

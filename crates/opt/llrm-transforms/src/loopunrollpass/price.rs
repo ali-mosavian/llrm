@@ -52,8 +52,8 @@ pub(super) fn full_unroll_pays(
     uce: &UnrollCostEstimator,
     up: &UnrollingPreferences,
 ) -> bool {
-    // DEVIATE UNROLL-SPEED-TRIAL: the compile that unrolls only what adds no
-    // bytes prices every loop, an inlinable callee's too.
+    // DEVIATE Z80-UNROLL-SPEED-TRIAL: the compile that unrolls only what adds
+    // no bytes prices every loop, an inlinable callee's too.
     let no_grow = trial::speed_unroll().is_some_and(trial::SpeedUnroll::refuses_unroll_growth);
     let rate = if no_grow { NO_GROW_RATE } else { run.tti.unroll_milliclocks_per_byte_at(run.options.opt_level) };
     // The early LoopFullUnrollPass unrolls a callee before the inliner sees it
@@ -100,7 +100,7 @@ pub(super) fn full_unroll_pays(
     // alone and kept rolled, +38,016).
     // Only where nests are priced: at -O3 the pin prices these copies (matmul
     // -O3 700 B; unpriced 1,208 B).
-    // The no-growth variant of UNROLL-SPEED-TRIAL prices every nest, at any
+    // The no-growth variant of Z80-UNROLL-SPEED-TRIAL prices every nest, at any
     // level and on any target: it keeps no unroll that adds bytes, where
     // the pin's threshold decides a nest unpriced.
     let prices_nest_here =

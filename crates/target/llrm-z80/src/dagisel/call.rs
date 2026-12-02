@@ -17,7 +17,7 @@
 //! address and saved IX in front of the first argument
 //! (`first_argument_offset`) are the frame resolver's, added in one place.
 //!
-//! DEVIATE Z80-ARGPUSH (owner z80-argpush, exit 2026-11-14): the stores are not
+//! DEVIATE Z80-ARGPUSH (owner z80, exit 2026-12-22): the stores are not
 //! `PUSH`. Reason: the pin turns stores into pushes in a separate pass
 //! (`X86CallFrameOptimization`); `expand::push_arguments` is that pass, after
 //! allocation, and the stores are chained top word first (`LowerCall` joins
