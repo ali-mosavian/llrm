@@ -462,7 +462,7 @@ impl llrm_target::Target for M64 {
                             // DEVIATE LFTR-SIZE (owner x86-m64): see Tuning.
                             lftr_size_budget: 1,
                             // DEVIATE IPRA-OS-TRIAL (owner x87, exit
-                            // 2026-12-05): see Tuning.
+                            // 2026-12-31): see Tuning.
                             ipra_trial_at_size: true,
                             // DEVIATE PHIOPT-ARM (owner x87, exit
                             // 2027-01-31, or when the pin's is within 0.2%
@@ -609,7 +609,7 @@ impl llrm_target::Target for M64 {
                             // rate.
                             unroll_milliclocks_per_byte: 0,
                             // DEVIATE LASTCALL-COLD (owner x87, exit
-                            // 2026-12-05): see `Tuning`.
+                            // 2026-12-31): see `Tuning`.
                             inline_last_call_in_cold_site: true,
                             unroll_prices_nest: true,
                             rotation_guard_must_fold_at_size: true,
@@ -731,7 +731,7 @@ mod tests {
     }
 
     /// A loop header's alignment pad had a 10 byte limit (gcc's `.p2align
-    /// 4,,10`, DEVIATE SD545) where the pin's X86 sets none: it left the
+    /// 4,,10`, the retired SD545) where the pin's X86 sets none: it left the
     /// header misaligned and the layout off the pin's.
     #[test]
     fn test_a_loop_header_pad_has_no_byte_limit_as_the_pin() {

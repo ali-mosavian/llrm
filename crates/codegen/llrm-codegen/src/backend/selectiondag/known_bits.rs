@@ -574,6 +574,20 @@ fn num_sign_bits_at(
             }
             return least;
         }
+        // `INSERT_VECTOR_ELT`, with no lane demanded in particular: the least
+        // of the vector's sign bits and the inserted element's, cut to the
+        // lane; an undefined vector says nothing.
+        ISD::InsertVectorElt => {
+            let element = dag.operand(value, 1);
+            let source = scalar_bits(dag.value_type(element));
+            let mut bits = num_sign_bits_at(dag, element, depth + 1);
+            if source != width {
+                bits = if bits > source - width { bits - (source - width) } else { 1 };
+            }
+            let vector = dag.operand(value, 0);
+            let rest = if dag.is_undef(vector) { width } else { num_sign_bits_at(dag, vector, depth + 1) };
+            return bits.min(rest);
+        }
         ISD::Select => {
             let (left, right) = (signs(1), signs(2));
             return if left == 1 { 1 } else { left.min(right) };

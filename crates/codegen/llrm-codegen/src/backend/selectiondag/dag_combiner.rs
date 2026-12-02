@@ -102,6 +102,20 @@ pub trait CombineHooks {
         false
     }
 
+    /// Whether a vector multiply of a value that fits half the lane width (an
+    /// extended one) stays a multiply for the target's widening
+    /// multiply-accumulate (`smlal`). The pin's `visitMUL` clear-mask fold
+    /// turns a multiply by lanes of 0 and 1 into `and x, mask`, which the pin
+    /// then constant-folds to a lane-zeroing move; ours left the `and`.
+    /// DEVIATE A64-MATMUL-O2-CLEARMASK arm64 2026-12-31 (closes when ours
+    /// reaches the pin's lane-zeroing form): false by default, the pin's rule.
+    fn keeps_widening_multiply(
+        &self,
+        _vt: EVT,
+    ) -> bool {
+        false
+    }
+
     /// `(mul x, y)` of operands known to fit half the width is the target's
     /// half-by-half multiply. The pin has no such rule: its M68k multiplies
     /// two `i32` with `muls.l` (68020) or a libcall (68000), never `muls.w`.
@@ -5413,7 +5427,15 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         // Lanes of 0 (or undefined) and 1 are a clearing mask: `and x, mask`.
         let and_ok =
             !self.legal_operations() || self.tli.is_some_and(|tli| tli.is_operation_legal_or_custom(ISD::And, vt));
-        if vt.is_vector() && and_ok {
+        let half = width / 2;
+        let widening = self.hooks.keeps_widening_multiply(vt)
+            && (super::known_bits::num_sign_bits(self.dag, n0) > width - half
+                || super::known_bits::masked_value_is_zero(
+                    self.dag,
+                    n0,
+                    super::fold::mask(width) & !super::fold::mask(half),
+                ));
+        if vt.is_vector() && and_ok && !widening {
             if let Some(lanes) =
                 self.constant_lanes(n1, width).filter(|lanes| lanes.iter().all(|c| matches!(c, None | Some(0 | 1))))
             {
