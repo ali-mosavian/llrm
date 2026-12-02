@@ -309,9 +309,10 @@ pub enum Pinned {
 /// whether the function described by `body` (its calls' popped bytes in
 /// `pops`) keeps a dedicated frame register.
 ///
-/// DEVIATE F1-FRAMEFREE (owner x86-m32): the target allows freeing the register
-/// only in 32-bit code (`registers.optional`, `body.bits`): real mode has no
-/// stack-pointer addressing. DEVIATE F2: `returns_twice` keeps it, as `longjmp`
+/// The target allows freeing the register only in 32-bit code
+/// (`registers.optional`, `body.bits`): real mode has no stack-pointer
+/// addressing, so m16 always keeps it; at 32 and 64 bits this is the pin's
+/// `hasFPImpl`. DEVIATE F2: `returns_twice` keeps it, as `longjmp`
 /// restores the register as a value. DEVIATE F3: debug variables not located by
 /// the CFA keep it. `inline` code is `hasInlineAsm`'s opaque stack effect;
 /// `landing` is `callsUnwindInit`.
