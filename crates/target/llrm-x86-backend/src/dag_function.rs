@@ -1224,7 +1224,12 @@ fn selected_in(
             divide_live_limit(cpu, &*machine),
             machine.tti().map_or(31, |tti| tti.narrow_divide_live_max_bits()),
         )
-        .with_div_prices(div_prices(cpu, &*machine, bitness, if mul_by_clocks { mul_rate > 0 } else { mul_rate > 0 || price_pin }))
+        .with_div_prices(div_prices(
+            cpu,
+            &*machine,
+            bitness,
+            if mul_by_clocks { mul_rate > 0 } else { mul_rate > 0 || price_pin },
+        ))
         .with_sdiv_by_magnitude(
             cpu.speed_rate && !(cpu.size || cpu.min_size) && machine.tti().is_some_and(|tti| tti.sdiv_by_magnitude()),
         )
