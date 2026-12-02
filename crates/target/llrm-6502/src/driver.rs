@@ -305,13 +305,23 @@ fn backend_flow(
     save_drop_trial(done, crate::alloc::take_save_drops(), request)
 }
 
-/// DEVIATE 6502-SAVE-DROP-TRIAL (owner llrm-target-6502, exit 2026-12-06): a
+/// DEVIATE 6502-SAVE-DROP-TRIAL (owner 6502, exit 2026-12-31): a
 /// module whose carry saves were dropped before allocation (`drops`) has its
 /// kept program written again with them dropped after it, and the text with
 /// fewer bytes is kept (a tie keeps the first). The pin has one form. Reason:
 /// the free `a` helps some modules and defeats the outliner in others, whose
 /// sites of one chain allocate differently (wide_shift_by_one -O2 843 B after,
 /// 916 B before; call_keeps -O2 1,402 B before, 1,409 B after).
+/// Measured 2026-12-02 against the single form by `LLRM_6502_NO_SAVE_TRIAL`
+/// (81 programs, 6502 product link, llc ef490b8562): without the trial the
+/// image is +149 B at -O1 (recdeep and recmany_o1 +52 each, div_constants_long
+/// +26), +100 B at -Os (copy_runs +38, div_constants_long +26), and at -O2/-O3
+/// +145 B with clocks + 3 B worse by 20,350 (loop_interchange +21,516,
+/// overflow_builtins +842); mul_constants is the one cell the trial costs
+/// (+128 B, -2,401 clk: 2,017 worse by the judge). Exit: the single form is no
+/// larger at -O1/-Os and no worse in clocks + 3 B at -O2/-O3 on recdeep,
+/// div_constants_long, copy_runs and loop_interchange, or the outliner shares
+/// the sites the free `a` splits.
 ///
 /// Compile time: only a module with two such saves runs the backend twice; the
 /// mid-end and its trials run once (`backend_flow`).
