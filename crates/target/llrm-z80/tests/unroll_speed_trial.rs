@@ -1,4 +1,4 @@
-//! DEVIATE UNROLL-SPEED-TRIAL: at -O2 and -O3 the driver keeps the unroll
+//! DEVIATE Z80-UNROLL-SPEED-TRIAL: at -O2 and -O3 the driver keeps the unroll
 //! variant whose module is smaller in bytes. loop_fusion -O2 was 1623 B /
 //! 208734 T (the loops left rolled, SDCC 901 B) and memmove_overlap -O3 1329 B
 //! / 27277 T (`fill`, 32 trips, unrolled and inlined; 589 B rolled).
