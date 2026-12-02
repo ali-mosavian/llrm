@@ -66,7 +66,7 @@ pub struct Request {
     pub passes: Vec<String>,
     /// `-g`: SDCC's `C$file$line$..` labels ahead of the instructions.
     pub debug: bool,
-    /// DEVIATE Z80-SLOT-CONFLICT (owner z80, exit 2026-11-20): the spill slot
+    /// DEVIATE Z80-SLOT-CONFLICT (owner z80, exit 2026-12-22): the spill slot
     /// sent back to the frame, where the others cannot all be pushes and pops,
     /// is the one in the most load conflicts, not the one loaded. The pin has
     /// no such walk (StackSlotColoring.cpp only shares frame slots). On by
@@ -91,7 +91,7 @@ pub struct Request {
     /// real fix is the rotation/LSR interplay; the exit date is the
     /// revisit.
     pub oz_best_of: bool,
-    /// DEVIATE Z80-SP-FRAME (owner z80, exit 2026-11-24): a function whose
+    /// DEVIATE Z80-SP-FRAME (owner z80, exit 2026-12-22): a function whose
     /// frame is addressed from SP is no larger and no slower than with IX
     /// (`sp_frame.rs`). Off, every framed function keeps IX.
     pub sp_frame: bool,
@@ -107,8 +107,8 @@ pub struct Request {
     /// (`llrm_transforms::trial::with_refused_loop_copies`): the
     /// compile `compile::effective` weighs the default one against.
     pub refuse_loop_copies: bool,
-    /// DEVIATE UNROLL-SPEED-TRIAL (owner z80, exit 2026-11-24): the full unroll
-    /// the mid-end makes at -O2 and -O3 under this variant
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2026-12-22): the full
+    /// unroll the mid-end makes at -O2 and -O3 under this variant
     /// (`llrm_transforms::trial::SpeedUnroll`); `None`: the pin's decisions.
     /// `compile::effective` keeps the variant whose module is smaller in
     /// bytes, then in clocks.
@@ -256,9 +256,9 @@ pub const UNCHANGED: &str = "the unroll variant leaves the module as it is";
 pub const GROWN: &str = "the unroll variant makes a module of far more instructions";
 
 /// The instructions a variant's module may have beyond the base compile's and
-/// still be selected: a compile-time budget of UNROLL-SPEED-TRIAL. The variants
-/// that won on the corpus add at most 518 (byval_struct -O2, 76 B to 31 B);
-/// fcmp_all and div_constants_short -O2 add 2076 and 1549 and their wide
+/// still be selected: a compile-time budget of Z80-UNROLL-SPEED-TRIAL. The
+/// variants that won on the corpus add at most 518 (byval_struct -O2, 76 B to
+/// 31 B); fcmp_all and div_constants_short -O2 add 2076 and 1549 and their wide
 /// variants are 90% and 16% bigger in bytes.
 pub const UNROLL_TRIAL_GROWTH: usize = 1000;
 
@@ -357,7 +357,7 @@ fn program_of(
         // byte compare (`cp #255`), not a word compare of its extension.
         options.extload = false;
         // The DAG builder plans the switch (clusters, table header), as the pin
-        // does. DEVIATE Z80-SWITCH-ROWS (owner z80, exit 2026-11-15):
+        // does. DEVIATE Z80-SWITCH-ROWS (owner z80, exit 2026-12-22):
         // against the mid-end lowering, switch_jump_table Os +4 B,
         // switch_table_holes Os +2 B and Oz +82k T,
         // compound_assignment_types Os/Oz +2 B. Layout and allocation
@@ -439,7 +439,7 @@ pub fn take_selected_names() -> Vec<String> {
 pub type Digests = std::rc::Rc<llrm_support::hash::HashMap<String, u64>>;
 
 /// The selections of an earlier compile of the module. DEVIATE LSR-KEY-TRIAL
-/// (owner z80, exit 2026-12-01): the twin compile of a module differs from the
+/// (owner z80, exit 2026-12-15): the twin compile of a module differs from the
 /// base in the functions whose loops LSR rated by the other order; the
 /// others come out of the mid-end as they were, so what was selected for them
 /// is kept (the selection is the bulk of a compile).
@@ -504,7 +504,7 @@ pub fn selections_reusing(
     // to the generic expansion, kept on the
     // selection (`Selection::generic`): the allocated function is the cheaper
     // of the two (`compile::lines_of`). DEVIATE Z80-CARRY-PRICE (owner z80,
-    // exit 2026-11-24): the pin's `ExpandIntRes_ADDSUB` takes the carry ops
+    // exit 2026-12-22): the pin's `ExpandIntRes_ADDSUB` takes the carry ops
     // whenever `UADDO_CARRY` is legal and prices nothing; `adc hl, rr` ties
     // each sum to `hl`, which costs spills where several longs are live
     // (register_upper_half -Os +28 B; call_keeps -O1 all-calls form +65 B).
@@ -854,7 +854,7 @@ impl llrm_mir::target::Machine for Z80Machine {
 /// `MaxStoresPerMemcpy` (and `...OptSize`): the word copies a constant `memcpy`
 /// may be before it is an `ldir`.
 ///
-/// DEVIATE Z80-MEMCPY-LIMIT (owner z80-argpush, exit 2026-11-30): the pin's x86
+/// DEVIATE Z80-MEMCPY-LIMIT (owner z80, exit 2026-12-22): the pin's x86
 /// default is 8 at speed and 4 at size (`Tuning::PIN`, `TargetLoweringBase`),
 /// where a copied word is a load and a store with a displacement. Here a word
 /// is 8 B / 52 T through `hl` and `de` and 12 B / 76 T between frame slots,
@@ -875,7 +875,7 @@ const MEMCPY_STORES: usize = 1;
 /// does not pay for 213 B), and memory_expansion -4576 B, rep_count -409 B, +18
 /// k T in all.
 ///
-/// DEVIATE Z80-MEMSET-LIMIT (owner z80-pf, exit 2026-11-24), as
+/// DEVIATE Z80-MEMSET-LIMIT (owner z80, exit 2026-12-22), as
 /// Z80-MEMCPY-LIMIT.
 const MEMSET_STORES: usize = 1;
 

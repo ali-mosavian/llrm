@@ -1,8 +1,7 @@
-//! DEVIATE UNROLL-SPEED-TRIAL: the pin unrolls a constant-trip loop before it
-//! inlines; a callee unrolled that way and then not inlined is a body of
-//! stores called three times. It is compiled again with no unroll growth and
-//! the smaller image kept. memmove_overlap at -O3 was 681 B with `fill`
-//! unrolled to 32 stores, 534 B rolled.
+//! The pin unrolls a constant-trip loop before it inlines. A trial that kept
+//! the rolled text where it was fewer bytes (UNROLL-SPEED-TRIAL, dropped
+//! 2026-12-02) lost at -O2/-O3, where clocks + 3 B judge: idioms +10,029 clk
+//! for -146 B, memmove_overlap -O3 +1,015 clk for -147 B.
 
 mod common;
 
@@ -76,13 +75,17 @@ fn stores(text: &str) -> usize {
     text.lines().filter(|line| line.trim_start().starts_with("sta")).count()
 }
 
+/// -O2 and -O3 are judged in clocks + 3 B: a 32-trip fill called three times
+/// stays the pin's unrolled stores, not a rolled loop 147 B smaller and slower.
 #[test]
-fn a_32_trip_callee_called_three_times_stays_rolled_at_o3() {
-    let text = asm(FILL_X3, Level::O3);
-    assert!(stores(&text) < 16, "{} stores: fill was unrolled:\n{text}", stores(&text));
+fn a_32_trip_callee_called_three_times_is_unrolled_at_o2_and_o3() {
+    for level in [Level::O2, Level::O3] {
+        let text = asm(FILL_X3, level);
+        assert!(stores(&text) >= 32, "{level:?}: {} stores: fill was kept rolled:\n{text}", stores(&text));
+    }
 }
 
-/// The unrolled and folded image is the smaller one: the trial keeps it.
+/// The unrolled and folded image is the smaller one.
 #[test]
 fn a_fill_whose_unroll_folds_stays_unrolled() {
     let text = asm(THROUGH_PARAMETER, Level::O3);

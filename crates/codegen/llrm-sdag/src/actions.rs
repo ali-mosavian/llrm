@@ -221,7 +221,7 @@ pub struct TargetLowering {
     /// as `buildSDIVPow2WithCMov` (x86: `i16`, `i32`, and `i64` on 64 bits;
     /// AArch64: `i32`, `i64`).
     sdiv_pow2_cmov: Vec<MVT>,
-    /// DEVIATE WIDE-EQ-BYTES (owner z80, exit 2026-11-30): equality of a wide
+    /// DEVIATE WIDE-EQ-BYTES (owner z80, exit 2026-12-22): equality of a wide
     /// integer with a constant is the or of its bytes' xors, not of its
     /// halves' xors. The pin (`IntegerExpandSetCCOperands`) xors the halves;
     /// on an 8-bit machine that is a byte write-back per xor, and the bytes
@@ -230,7 +230,7 @@ pub struct TargetLowering {
     /// +155 B), so they keep the pin's form. Exit: when the allocator holds
     /// that pressure.
     byte_equality: bool,
-    /// DEVIATE ASSERT-SEXT-HI (owner z80, exit 2026-11-30): an `AssertSext`
+    /// DEVIATE ASSERT-SEXT-HI (owner z80, exit 2026-12-22): an `AssertSext`
     /// inside the low half keeps the operand's high half when it is a copy
     /// from a register, where the pin (`ExpandIntRes_AssertSext`) makes it
     /// `sra(lo, bits-1)`. The value is the same; the register already holds it

@@ -1756,7 +1756,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSPLIT (owner arm64, exit 2026-11-24): `loopsplit`, GCC's
+    /// DEVIATE LSPLIT (owner wasm-3, exit 2026-12-17): `loopsplit`, GCC's
     /// `-fsplit-loops` (`tree-ssa-loop-split.cc`), a pass the pin does not
     /// have. False: the loop is left whole.
     fn loop_split(&self) -> bool {
@@ -1832,7 +1832,8 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE OS-INLINE-TRIAL (speed): whether a copy the -O2/-O3 byte rate
+    /// DEVIATE INLINE-SPEED-TRIAL (owner 6502, exit 2026-12-20, row
+    /// 6502-INLINE-RATE): whether a copy the -O2/-O3 byte rate
     /// refused within the trial's band is built inlined as well, the driver
     /// keeping the finished code that is smaller. The rate prices the copy
     /// alone, not what it folds (a constant, a dead callee). Only with a
@@ -2089,8 +2090,8 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE OS-INLINE-TRIAL: the limits of the Os inline trial, which prices
-    /// a copy the byte model refuses by the finished code. `(band,
+    /// DEVIATE OS-INLINE-TRIAL-6502: the limits of the Os inline trial, which
+    /// prices a copy the byte model refuses by the finished code. `(band,
     /// instructions)`: a refusal is tried if it is within `band` percent of the
     /// caller's bytes, in a module of at most `instructions` instructions (it
     /// compiles the mid-end twice). None: no trial, as on every target but
@@ -2099,7 +2100,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE UNROLL-SPEED-TRIAL (owner z80, exit 2026-11-24): whether the
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2026-12-22): whether the
     /// driver compiles the module again under unroll variants at -O2 and
     /// -O3 (`llrm_transforms::trial::SpeedUnroll`), so the pass notes which of
     /// its decisions a variant would change.
@@ -3271,7 +3272,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LU13 (owner z80, exit 2026-11-24: a per-class register model in
+    /// DEVIATE LU13 (owner z80, exit 2026-12-22: a per-class register model in
     /// the LSR cost): a call clobbers every register, so each register the
     /// loop keeps across one is a frame slot, reloaded each trip and, for a
     /// recurrence, stored each trip. The pin has no call term in
@@ -3297,7 +3298,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-CALL-SCALE (owner z80, exit 2026-11-24; no pin pass: GCC's
+    /// DEVIATE LSR-CALL-SCALE (owner z80, exit 2026-12-22; no pin pass: GCC's
     /// ivopts expresses a use as `candidate * ratio`,
     /// `get_computation_cost`): in a loop with a call and
     /// `lsr_call_clobbers_registers`, the largest shift of an induction

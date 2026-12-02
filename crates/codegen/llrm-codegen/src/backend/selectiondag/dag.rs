@@ -234,7 +234,8 @@ pub struct DivPrices {
     /// stays.
     pub margin: i64,
     /// The clocks of the product `q * d` a remainder subtracts, by `d`: what
-    /// the selector emits for it (`Machine::multiply_by`).
+    /// the selector emits for it (`combineMul`'s nodes,
+    /// `divide_product_clocks`).
     pub product: Option<ProductPrice>,
     /// The same parts in code bytes, and what a byte is worth at speed (DEVIATE
     /// SD446): where the target trades bytes for clocks (`rate` > 0, -O2/-O3
