@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/machinesink.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/machinesink.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/machinesink.rs sha256:5be0ff77f7bbebe33d83c1adaa5ee11efb22f7d47a82639c1136bdf28d12d5cf -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/machinesink.rs sha256:c412f8594cf5af2305fe8dbb87854c4c6ad8d7bb6adbf3196b2f122db375000a -->
 
 # machinesink
 
@@ -87,10 +87,11 @@ Exit: honor a dead implicit def when LIR marks one.
 DEVIATE F1-SINK-FCMP (owner x86-m32, exit 2026-12-31): the x87 compare is
 one pseudo here and writes the flags itself (the pin has `FNSTSW16r` and
 `SAHF` apart, and `SAHF` defines the flags from `AH`), so a flags def above
-it sinks. tests/run/c fcmp_all -Os m32: ours 5,628 B against the pin's
-4,899 B (row F1-SINK-FCMP-1); the deviation's own share is not measured.
-Exit: the compare translated as `FNSTSW16r` + `SAHF` with a separate flags
-def, or the growth shown to be the pin's own.
+it sinks. tests/run/c fcmp_all -Os m32: ours 4,584 B against the pin's
+4,899 B (row F1-SINK-FCMP-1); holding the flags defs instead of sinking
+them leaves that object byte-identical at -Os and -O2, so the deviation's
+measured cost there is 0 B. Exit: the m32 corpus identity run shows no cell
+it changes (then it drops to the pin), or the cell it costs is found.
 
 DEVIATE M7 (no number): an instruction whose pinned operands are all
 sources (the count of `shld`/`shl r, cl`) stays, as the pin's `$cl = COPY`
