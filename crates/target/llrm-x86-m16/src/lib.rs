@@ -757,7 +757,6 @@ mod tuning_tests {
                 imul_at_size: false,
                 speed_milliclocks_per_byte: 0,
                 price_fills: false,
-                multiply_chains_at_speed: true,
                 unroll_threshold: None,
                 unroll_max_percent_threshold_boost: None,
                 unroll_partial_threshold: None,

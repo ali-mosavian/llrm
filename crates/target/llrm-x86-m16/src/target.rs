@@ -312,6 +312,7 @@ impl Machine for Dos {
                 // `timings.times` row the judge reads too.
                 speed_milliclocks_per_byte: crate::timings::speed_milliclocks_per_byte(),
                 price_fills: true,
+                multiply_chains_at_speed: true,
                 // DEVIATE LSR-SIZE-M16 (owner m16, exit 2026-12-31): at -Os LSR
                 // orders formulae by x86 bytes, as m32 does
                 // (`Tuning::lsr_size_order`). A global's base with the field
