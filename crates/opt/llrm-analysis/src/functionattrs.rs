@@ -52,9 +52,9 @@
 //! # Runs
 //! `interprocedural::stamped` calls `post_order` once per SCC, callees first:
 //! `memory(...)`, the pointer parameters' attributes, then the four flags.
-//! DEVIATE F1: `willreturn` also where a loop's trip count is proved or the
-//! language promises each loop ends, in a function that does nothing
-//! observable (`will_return_by_loops`).
+//! DEVIATE F1-WILLRETURN (owner midend): `willreturn` also where a loop's trip
+//! count is proved or the language promises each loop ends, in a function that
+//! does nothing observable (`will_return_by_loops`).
 //! Exit: once llrm-cc over clang is the only C frontend its IR carries
 //! `mustprogress`, and LLVM's rule gives the same answer; F1 goes then.
 //!
@@ -127,8 +127,9 @@ fn may_have_recursive_callee(
                         return true;
                     }
                     let named = module.global(callee).intrinsic();
-                    // DEVIATE F1: an intrinsic carries `norecurse` in LLVM's
-                    // attribute tables; llrm's carry none, so the name says it.
+                    // DEVIATE F1-NORECURSE (owner midend): an intrinsic carries
+                    // `norecurse` in LLVM's attribute tables; llrm's carry
+                    // none, so the name says it.
                     if named.is_some_and(|one| !matches!(one, Intrinsic::Code | Intrinsic::Asm)) {
                         return false;
                     }
@@ -558,11 +559,12 @@ pub fn stamp_memory(
     changed
 }
 
-/// DEVIATE F1: `willreturn` also where a loop's trip count induction proves,
-/// or the language promises each loop ends (`mustprogress` on the function,
-/// `llvm.loop.mustprogress` on each loop) of a function that does nothing
-/// observable; LLVM's rule is a body without back edges. The calls must state
-/// `willreturn` themselves. `norecurse` is as inferred or already stated.
+/// DEVIATE F1-WILLRETURN (owner midend): `willreturn` also where a loop's trip
+/// count induction proves, or the language promises each loop ends
+/// (`mustprogress` on the function, `llvm.loop.mustprogress` on each loop) of a
+/// function that does nothing observable; LLVM's rule is a body without back
+/// edges. The calls must state `willreturn` themselves. `norecurse` is as
+/// inferred or already stated.
 fn will_return_by_loops(
     module: &Module,
     layout: &DataLayout,
