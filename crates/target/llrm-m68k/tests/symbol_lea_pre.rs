@@ -1,10 +1,10 @@
 //! `stream_newline` of QB `console.c`: three paths each take the address of
-//! `@pending`, `@used` and `@column`. With a symbol's `lea` a `MachineCSE`
-//! candidate, the PRE step hoisted the three into the entry and the later
-//! stages lost the defs of `@pending`'s: `liverangecalc` panicked ("a unique
-//! value"), so `console.c` at 68000 -O2 and -O3 was refused. (The pin hoists
-//! and merges them to one `lea` each; ours keeps 3, 2 and 2: DEVIATE
-//! LEA-PRE-M68K.)
+//! `@pending`, `@used` and `@column`. `MachineCSE`'s PRE hoists the three leas
+//! into the entry. The first hoisted value took the number of a register the
+//! function owned but the body no longer read (`next_value` was one past the
+//! largest value named), so `from_ssa` kept the old def: the readers read a
+//! value nothing defined and `liverangecalc` panicked ("a unique value"),
+//! refusing `console.c` at 68000 -O2 and -O3.
 
 use llrm_m68k::driver::{Level, assembly, cpu_of};
 

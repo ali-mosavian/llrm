@@ -746,6 +746,7 @@ fn convert<T: Target>(
     }
     let entry = if function.blocks.is_empty() { 0 } else { 0 };
     let mut body = LirBody::new(function.name.clone(), entry, blocks, IndexMap::default(), made.pins.clone());
+    body.value_floor = function.classes.len() as u32;
     body.returns_twice = function.returns_twice;
     body.registers = Some(registers);
     match &function.odds {
