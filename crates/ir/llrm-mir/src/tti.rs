@@ -2090,8 +2090,8 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE OS-INLINE-TRIAL-6502: the limits of the Os inline trial, which prices
-    /// a copy the byte model refuses by the finished code. `(band,
+    /// DEVIATE OS-INLINE-TRIAL-6502: the limits of the Os inline trial, which
+    /// prices a copy the byte model refuses by the finished code. `(band,
     /// instructions)`: a refusal is tried if it is within `band` percent of the
     /// caller's bytes, in a module of at most `instructions` instructions (it
     /// compiles the mid-end twice). None: no trial, as on every target but

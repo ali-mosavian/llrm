@@ -1,6 +1,6 @@
-//! DEVIATE OS-INLINE-TRIAL-6502: a copy the -Os byte model refuses within its error
-//! is inlined in a second compile and kept where the backend writes the chain
-//! smaller.
+//! DEVIATE OS-INLINE-TRIAL-6502: a copy the -Os byte model refuses within its
+//! error is inlined in a second compile and kept where the backend writes the
+//! chain smaller.
 
 use llrm_6502::dagisel::hooks::Cpu;
 use llrm_6502::driver::{self, Level, Request};
