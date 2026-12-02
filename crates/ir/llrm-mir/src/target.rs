@@ -195,6 +195,15 @@ pub struct Tuning {
     pub frame_slot_add_with_saved: bool,
     /// `Tti::inline_trial_cold_margin`.
     pub inline_trial_cold_margin: i64,
+    /// DEVIATE INL-O1-TRIAL-M64 (owner x86-m64, exit 2026-12-31, measured
+    /// 2026-12-02 by ablation on QB m64 -O1: -36,337 B whole, synth.c -36,576 B
+    /// (101,188 -> 65,572; gcc-15 78,980, the pin's clang 105,306), 15 files
+    /// worse (max +240 B), 22 better; instructions:u of the 14 bench programs
+    /// +0.39% geomean, for_int +4.15%): `inline_size_bytes` at -O1 alone (the
+    /// byte-measured size view, the second round, and the trial of a callee the
+    /// bound refused, kept where the caller comes out smaller); the -O2 and
+    /// -O3 callers keep the units. False: the bound's verdict stands.
+    pub inline_trials_at_o1: bool,
     /// DEVIATE RL-EXITING-LATCH (owner x86-m32, exit 2026-12-22, measured
     /// 2026-12-01 by ablation (the pin's value for this id, stamp d41ccca1c3),
     /// the pin's minus ours: mandel m32 -O1 +1.9% clk (+11,253), -O2/-O3 +1.8%,
@@ -1050,6 +1059,7 @@ impl Tuning {
         inline_trial_keeps_shrinking_copy: false,
         frame_slot_add_with_saved: false,
         inline_trial_cold_margin: 0,
+        inline_trials_at_o1: false,
         rotate_exiting_latch_when_guard_folds: false,
         inline_never_grows_without_rate: false,
         jump_threading_latch_trial_at_size: false,
