@@ -1300,6 +1300,10 @@ impl Tti for X86 {
         self.tuning.price_pin_multiplies
     }
 
+    fn stores_merge_in_backend(&self) -> bool {
+        self.tuning.stores_merge_in_backend
+    }
+
     fn lftr_any_stride(&self) -> bool {
         self.tuning.lftr_any_stride
     }

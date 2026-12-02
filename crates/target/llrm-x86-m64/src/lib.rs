@@ -643,6 +643,7 @@ impl llrm_target::Target for M64 {
                             // only where the chain is no larger than
                             // the `imul`.
                             price_pin_multiplies: true,
+                            stores_merge_in_backend: true,
                             // DEVIATE LFTR1 (owner anyisa, review 2026-12-20):
                             // see `Tuning::lftr_any_stride`.
                             lftr_any_stride: true,
