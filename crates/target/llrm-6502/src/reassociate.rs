@@ -15,11 +15,17 @@
 //! ```
 //!
 //! Pass: LLVM's `DAGCombiner::visitADD` and `Reassociate` fold `(x + c1) + c2`
-//! of one value. DEVIATE REASSOC (owner 6502, exit 2026-11-24): here the two
+//! of one value. DEVIATE REASSOC (owner 6502, exit 2026-12-31): here the two
 //! sums are separate nodes (the range test's `x - 97` and the fold's `x - 32`),
-//! so the machine text is where one register holds both. Retired by:
-//! translating `DAGCombiner::visitADD` / `Reassociate` at the DAG level, which
-//! reuses the sibling `(add x, c1)` node.
+//! so the machine text is where one register holds both. Measured 2026-12-02
+//! against the pass off (81 programs, 6502 product link, llc 16ccfa2855): off
+//! is +65 B at -O1 and -Os and +43 B at -O2/-O3 (div_constants_long +25,
+//! div_constants_ulong +18, div_constants_short +22 at -O1/-Os); at -O2 with
+//! four pads (0, 37, 101, 200) off is also slower, +26,251 and +11,872 clk on
+//! div_constants_long and _ulong (one pad read -21,737 on the long one:
+//! layout). Retired by: translating `DAGCombiner::visitADD` / `Reassociate` at
+//! the DAG level, which reuses the sibling `(add x, c1)` node; the pass goes
+//! when the pass-off image is no larger on those three programs at every level.
 //!
 //! # Runs
 //! In [`crate::peephole`]'s suffix, after copy propagation.
