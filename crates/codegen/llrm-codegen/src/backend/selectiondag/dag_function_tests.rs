@@ -982,12 +982,12 @@ define i32 @f(i32 %a) {{
     assert_eq!(count(&seven, "imul"), 0, "m32 -Os x*7: {seven:?}");
 }
 
-/// m32 -O2 kept `x * 1664525` (the LCG step of x_iir, x_hash, x_histo2) an
-/// `imul`: 13-42 clocks by the multiplier on a 486 where gcc's `lea`/`shl`
-/// chain is a few; x_iir priced 130525 clk against gcc's 60034 (2.17x) with
-/// half its instructions.
+/// m32 -O2 chained `x * 1664525` (x_iir, x_hash, x_histo2) under DEVIATE
+/// SD446-MUL, 13-42 clocks of `imul` against a few for the chain on the model's
+/// 486 table; no gain beyond the model's own bias, none on hardware, so it was
+/// dropped 2026-12-02: the pin's `combineMul` has no case for it, an `imul`.
 #[test]
-fn at_m32_speed_a_multiply_by_a_wide_constant_is_a_chain_not_an_imul() {
+fn at_m32_speed_a_multiply_by_a_wide_constant_is_the_pins_imul() {
     let module = crate::testing::module(
         "target datalayout = \"e-p:32:32-i64:32-n8:16:32\"
 define i32 @f(i32 %a) {
@@ -1001,7 +1001,7 @@ define i32 @f(i32 %a) {
     let done = selected(&module, "f", &llrm_x86_m32::M32, &cpu, &[]).unwrap_or_else(|e| panic!("{}", e.0));
     let names: Vec<String> =
         done.body.insns().iter().filter_map(|i| i.what.as_ref()?.name.as_deref().map(str::to_owned)).collect();
-    assert_eq!(names.iter().filter(|n| *n == "imul").count(), 0, "{names:?}");
+    assert_eq!(names.iter().filter(|n| *n == "imul").count(), 1, "{names:?}");
 }
 
 /// -O1 turned `x * 1664525` into eight `lea`/`shl` steps (29 B against the

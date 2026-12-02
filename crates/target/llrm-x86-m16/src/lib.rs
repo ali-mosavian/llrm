@@ -757,6 +757,9 @@ mod tuning_tests {
                 imul_at_size: false,
                 speed_milliclocks_per_byte: 0,
                 price_fills: false,
+                // The pin's value: m16 chains a multiply at speed (DEVIATE
+                // SD446-MUL-M16, `target.rs`).
+                multiply_chains_at_speed: false,
                 unroll_threshold: None,
                 unroll_max_percent_threshold_boost: None,
                 unroll_partial_threshold: None,
