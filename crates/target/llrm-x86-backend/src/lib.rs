@@ -12,6 +12,8 @@ use llrm_codegen::support::hash::IndexMap;
 use llrm_lir::registers::RegId;
 
 pub mod dag_function;
+#[cfg(test)]
+mod divide_price_tests;
 pub mod emit;
 #[cfg(test)]
 mod emit_tests;
