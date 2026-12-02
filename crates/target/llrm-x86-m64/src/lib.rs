@@ -731,7 +731,7 @@ mod tests {
     }
 
     /// A loop header's alignment pad had a 10 byte limit (gcc's `.p2align
-    /// 4,,10`, DEVIATE SD545) where the pin's X86 sets none: it left the
+    /// 4,,10`, the retired SD545) where the pin's X86 sets none: it left the
     /// header misaligned and the layout off the pin's.
     #[test]
     fn test_a_loop_header_pad_has_no_byte_limit_as_the_pin() {
