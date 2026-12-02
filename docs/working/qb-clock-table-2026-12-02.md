@@ -77,7 +77,20 @@ d_timedate    2395673  1.1214  1.0000  1.0000  1.0003      1.258 1.207 | 0.9512 
 d_timer       1696633  1.1225  1.0654  1.0000  1.0004      1.240 1.245 | 0.8896 0.9098
 d_timeset     1385431  1.0642  1.0065  1.0000  1.0004      1.163 1.219 | 0.9691 0.9898
 ```
-Hardware cycles:u at load 36-43 (min of 7) are unusable: the same build twice ranges 0.57..1.49 per program. Quiet-machine runs are owed.
+## Hardware cycles:u (sanity bound)
+`perf stat -e cycles:u`, `setarch -R`, `taskset` core 3, min of 7, load1 14-17 (start 14.2, end 16.7). Runs at load 36-43 were unusable (same build twice: 0.57..1.49).
+
+| level | A/A geomean (min..max) | off/on geomean (min..max) | gcc/on | clang/on |
+|---|---|---|---|---|
+| O1 | 1.0015 (0.988..1.020) | 0.996 (0.982..1.007) | 1.303 | 1.034 |
+| O2 | 0.9996 (0.973..1.023) | 1.000 excl. localarr (0.978..1.014) | 1.269 | 1.015 |
+| O3 | 0.9967 (0.988..1.006) | 0.997 (0.983..1.009) | 1.194 | 1.016 |
+
+- A/A spread is up to 2-3% per program: the column bounds nothing finer; off and on are equal within it.
+- O2 `localarr` read off/on 1.39 once; a rerun (9 runs, on/off/aa twice) gave 1.00, so it was noise.
+- Rank order on hardware (gcc slowest, clang ~on) matches the model's order but not its size (model gcc/on 1.76 / 1.55 / 1.24, clang 1.25 / 1.14 / 1.12): the 486 table is not a Zen clock.
+- Divide-reaching probes, off/on: beep 0.950, console 0.988, print 0.998, timedate 0.975, timer 0.987, timeset 1.008; `pure` (divide fallback only) 0.948 / 1.000 / 1.006 / 0.990 / 0.990 / 1.007, aa 0.944 / 0.991 / 1.009 / 0.989 / 1.000 / 1.004. Off is not slower anywhere beyond the A/A spread; the model's 6-12% on the probes is not seen on hardware.
+- Verdict: no hardware gain from SD446-MUL or the divide fallback. Under the 12-31 rule the model's own-table gain (+0.19%) is not a clear gain: both drop unless a 486-accurate reader shows one.
 
 ## Instrument notes
 - The first replay priced every `imul` at the 13-clock minimum (its multiplier is unknown in a trace) and showed SD446-MUL off 0.02% faster, which favours `imul`. Now `imul r, r/m, imm` is priced by its immediate and the other `mul`/`imul` (82-157 executions per program) are bounded by the least and the most; both bounds agree.
