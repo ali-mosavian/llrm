@@ -260,7 +260,29 @@ pub fn select_function_in(
     // lowering makes (the case blocks of a split `br (or a, b)`) follow the
     // block that made them in the layout.
     let mut work = Vec::new();
+    let mut visited = llrm_support::hash::HashSet::default();
+    let optimize = !flagged(&["optnone"]);
     for &block in function.layout() {
+        if optimize {
+            // `SelectAllBasicBlocks`: a phi knows what its incoming values do
+            // once all its predecessors are selected.
+            let ready = function.predecessors(block).iter().all(|pred| visited.contains(pred));
+            let phis: Vec<_> = function
+                .iter_block(block)
+                .take_while(|&inst| function.instruction(inst).opcode == llrm_mir::opcode::Opcode::Phi)
+                .collect();
+            for phi in phis {
+                if ready {
+                    let bits = |bits: u32| (bits != 0 && bits <= 64).then(|| if bits <= 32 { 32 } else { 64 });
+                    llrm_codegen::backend::selectiondag::live_out::compute_phi_live_out_reg_info(
+                        module, function, phi, &bits, &mut info,
+                    );
+                } else if let Some(reg) = function.instruction(phi).result.and_then(|r| info.value_regs.get(&r)) {
+                    info.live_out.remove(reg);
+                }
+            }
+            visited.insert(block);
+        }
         let mut built = build_block(module, function, layout, &target, &Aarch64Arch, &convention, &mut info, block)
             .map_err(|why| why.0.to_owned())?;
         let extras = std::mem::take(&mut built.extra);

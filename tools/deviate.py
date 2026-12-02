@@ -24,7 +24,7 @@ import datetime
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,6 +54,7 @@ class Deviation:
     exit: str = ""
     cost: str = ""
     clash: str = ""  # where the same id is declared with another owner or exit: ids are unique across the tree
+    sites: list[str] = field(default_factory=list)  # every declaration of a clashing id, `file:line (owner O, exit E)`: the record names only one
     raw: str = ""  # the declaration's text when it names no owner or no exit
 
     def warning(self, today: datetime.date, owners: set[str], baselined: bool = False, until: str = "") -> str:
@@ -86,7 +87,7 @@ class Deviation:
         if self.cost and self.id not in rows:
             found.append("a measured cost with no row")
         if self.clash:
-            found.append(f"the id is also declared at {self.clash} with another owner or exit: rename one")
+            found.append(f"the id is also declared at {self.clash} with another owner or exit: rename one" + (f" ({'; '.join(self.sites)})" if self.sites else ""))
         return found
 
 
@@ -201,7 +202,13 @@ def declarations(paths: list[str] | None = None) -> dict[str, Deviation]:
         other = next((one for one in sites if (one.owner and chosen.owner and one.owner != chosen.owner) or (one.exit and chosen.exit and one.exit != chosen.exit)), None)
         if other:
             best[ident].clash = other.where
+            best[ident].sites = [f"{one.where} (owner {one.owner or '-'}, exit {one.exit or '-'})" for one in sites]
     return best
+
+
+def clashes(found: dict[str, Deviation], allowed: set[str]) -> list[str]:
+    """The baselined ids declared more than once with other owners or exits: the baseline line hides the clash from `check`, so it is told here, every site."""
+    return [f"{ident} | {len(one.sites)} declarations disagree: " + "; ".join(one.sites) for ident, one in sorted(found.items()) if one.sites and ident in allowed]
 
 
 def registry() -> list[str]:
@@ -299,6 +306,8 @@ def main(argv: list[str]) -> int:
     untils = baseline_untils()
     for line in warnings(found, today, known, allowed, untils):
         print("DEVIATE WARN:", line)
+    for line in clashes(found, allowed):
+        print("DEVIATE WARN: CLASH", line)
     bad, stale = check(found, today, known, rows, allowed, baseline_marks(), untils)
     stale += orphans(found, allowed)
     for line in bad:
