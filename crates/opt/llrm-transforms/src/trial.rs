@@ -509,7 +509,7 @@ mod tests {
 
 /// DEVIATE ROTATION-TRIAL (beyond the pin; gcc's `-Os` leaves a counted loop
 /// whose guard does not fold unrotated, `ch_base::copy_headers`; owner
-/// greedy-os-causes, exit 2026-12-05): whether the trial compile that leaves
+/// x86-m32, exit 2026-12-05): whether the trial compile that leaves
 /// such loops unrotated is running.
 pub fn unrotated() -> bool {
     UNROTATED.with(Cell::get)

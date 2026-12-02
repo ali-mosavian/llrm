@@ -312,7 +312,7 @@ impl Machine for Dos {
                 // `timings.times` row the judge reads too.
                 speed_milliclocks_per_byte: crate::timings::speed_milliclocks_per_byte(),
                 price_fills: true,
-                // DEVIATE LSR-SIZE (owner m16, exit 2026-11-24): at -Os LSR
+                // DEVIATE LSR-SIZE-M16 (owner m16, exit 2026-11-24): at -Os LSR
                 // orders formulae by x86 bytes, as m32 does
                 // (`Tuning::lsr_size_order`). A global's base with the field
                 // offset in the displacement (`[bx+4]`) over a biased base
@@ -357,7 +357,7 @@ impl Machine for Dos {
                 // jpeg_single C -Os +1 B (-217 clk), jpeg_fixed and jpeg_single
                 // nib -O2 +1 B each (-1 clk).
                 slots_loop_width_rule: true,
-                // DEVIATE CARRY-SI (owner x86-m16, exit 2026-11-21): see
+                // DEVIATE CARRY-SI-M16 (owner x86-m16, exit 2026-11-21): see
                 // Tuning.
                 carry_slot_indexes: false,
                 // DEVIATE RA-CLK (owner x86-m16, exit 2026-12-31): see Tuning.
