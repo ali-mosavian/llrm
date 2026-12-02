@@ -11,7 +11,7 @@
 //! vector replaces (`getEntryCost`, l.16556) and made as the vector shuffled
 //! into the chain's first operand (`vectorizeTree`, l.23698).
 //!
-//! DEVIATE SLP10-INSERT (owner arm64, exit 2026-12-01): the insert of a
+//! DEVIATE SLP10 (owner arm64, exit 2026-12-21): the insert of a
 //! subvector (`InsertSubvector`, a vector wider than a register with inserts in
 //! more than one register) is not priced, so such a chain stays; the pass that
 //! tries reductions rooted at an insert (`vectorizeHorReduction`) is not run
@@ -402,7 +402,7 @@ pub(crate) fn cost(
     }
     if !in_mask.iter().all(|one| *one) && info.indices.len() != elts && !shape.whole_subvector {
         if shape.insert_vec_sz != shape.vec_sz {
-            // DEVIATE SLP10-INSERT: `SK_InsertSubvector` is not priced.
+            // DEVIATE SLP10: `SK_InsertSubvector` is not priced.
             return None;
         }
         let mut mask = shape.mask.clone();

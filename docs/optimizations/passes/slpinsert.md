@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slpinsert.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slpinsert.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slpinsert.rs sha256:0f34b22d95221e2b5d6cbc5f5f2a65ca3b74aaf38f1b1efc9f921c8099026aa0 -->
+<!-- src: crates/opt/llrm-transforms/src/slpinsert.rs sha256:624a67ba46f5ea277cbc5ad6dfa7aa99b402d80a0f5db4e13cea544325703088 -->
 
 # slpinsert
 
@@ -16,7 +16,7 @@ collected since the last instruction with no user, last first. For each,
 vector replaces (`getEntryCost`, l.16556) and made as the vector shuffled
 into the chain's first operand (`vectorizeTree`, l.23698).
 
-DEVIATE SLP10-INSERT (owner arm64, exit 2026-12-01): the insert of a
+DEVIATE SLP10 (owner arm64, exit 2026-12-21): the insert of a
 subvector (`InsertSubvector`, a vector wider than a register with inserts in
 more than one register) is not priced, so such a chain stays; the pass that
 tries reductions rooted at an insert (`vectorizeHorReduction`) is not run
