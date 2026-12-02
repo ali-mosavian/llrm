@@ -50,3 +50,19 @@ fn the_dispatch_is_copied_into_every_handler_and_stays_copied() {
         assert_eq!(jumps, pin, "{handlers} handlers:\n{out}");
     }
 }
+
+/// Early tail duplication copied the dispatch's `lea` of the table into every
+/// handler and `MachineCSE` kept them (a symbol's `lea` counted as cheap, so it
+/// was shared only from an immediate predecessor): 4, 7 and 13 `lea`s at 3, 6
+/// and 12 handlers, +208 clk on `tests/run/c/computed_goto.c` at 68000. The pin
+/// merges them: 1 (`llc -O2 -mcpu=M68020` on this IR).
+#[test]
+fn the_tables_address_is_loaded_once_not_per_copy() {
+    for cpu in ["68000", "68020"] {
+        for handlers in [3, 6, 12] {
+            let out = assembly(&ir(handlers), cpu_of(cpu).unwrap(), Level::O2).expect("compiles");
+            let loads = out.lines().filter(|line| line.contains("lea") && line.contains("tbl")).count();
+            assert_eq!(loads, 1, "{handlers} handlers at {cpu}:\n{out}");
+        }
+    }
+}
