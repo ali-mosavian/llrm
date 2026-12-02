@@ -143,6 +143,7 @@ fn main() {
                     imul_if_smaller: false,
                     for_size: false,
                     hot_chains: false,
+                    three_address_adds: false,
                     i16_mul_chains: false,
                     sext_load: false,
                     zext_free: false,
