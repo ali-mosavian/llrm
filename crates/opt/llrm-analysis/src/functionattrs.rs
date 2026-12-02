@@ -52,11 +52,8 @@
 //! # Runs
 //! `interprocedural::stamped` calls `post_order` once per SCC, callees first:
 //! `memory(...)`, the pointer parameters' attributes, then the four flags.
-//! DEVIATE F1-WILLRETURN (owner midend): `willreturn` also where a loop's trip
-//! count is proved or the language promises each loop ends, in a function that
-//! does nothing observable (`will_return_by_loops`).
-//! Exit: once llrm-cc over clang is the only C frontend its IR carries
-//! `mustprogress`, and LLVM's rule gives the same answer; F1 goes then.
+//! `willreturn` is `mustprogress` on a function that only reads memory
+//! (`will_return_by_progress`).
 //!
 //! # See also
 //! LLVM `FunctionAttrs.cpp` (`addNoRecurseAttrs`, `addNoReturnAttrs`,
@@ -69,12 +66,10 @@ use llrm_mir::facts::{Fact, Facts};
 use llrm_mir::intrinsics::Intrinsic;
 use llrm_mir::module::{Function, InstId, Linkage, Module};
 use llrm_mir::opcode::{Attribute, Opcode};
-use llrm_mir::spaces::Spaces;
 use llrm_mir::{BlockId, Context, GlobalId, memory};
 
 use crate::aa::{AAQueryInfo, AAResults, IRMemLocation, MemoryEffects, MemoryLocation, ModRefInfo};
 use crate::basicaa::BasicAA;
-use crate::cfg::Shape;
 use crate::effects::{self, Declarations};
 use crate::memory::Unit;
 
@@ -127,10 +122,9 @@ fn may_have_recursive_callee(
                         return true;
                     }
                     let named = module.global(callee).intrinsic();
-                    // DEVIATE F1-NORECURSE (owner midend): an intrinsic carries
-                    // `norecurse` in LLVM's attribute tables; llrm's carry
-                    // none, so the name says it.
-                    if named.is_some_and(|one| !matches!(one, Intrinsic::Code | Intrinsic::Asm)) {
+                    // llrm's intrinsic declarations state no attributes; LLVM's
+                    // carry `nocallback`, which reads as `norecurse` below.
+                    if named.is_some_and(Intrinsic::no_callback) {
                         return false;
                     }
                     let Some(declared) = declarations.get(callee.0 as usize).and_then(|one| one.function()) else {
@@ -559,80 +553,15 @@ pub fn stamp_memory(
     changed
 }
 
-/// DEVIATE F1-WILLRETURN (owner midend): `willreturn` also where a loop's trip
-/// count induction proves, or the language promises each loop ends
-/// (`mustprogress` on the function, `llvm.loop.mustprogress` on each loop) of a
-/// function that does nothing observable; LLVM's rule is a body without back
-/// edges. The calls must state `willreturn` themselves. `norecurse` is as
-/// inferred or already stated.
-fn will_return_by_loops(
-    module: &Module,
-    layout: &DataLayout,
-    spaces: Spaces,
-    callees: &memory::Callees,
-    function: &Function,
-    norecurse: bool,
-) -> bool {
-    let context = &module.context;
-    let calls_state = || {
-        function
-            .walk()
-            .map(|(_, inst)| inst)
-            .all(
-                |inst| !matches!(
-                    function.instruction(inst).opcode,
-                    Opcode::Call(_) | Opcode::Invoke(_)
-                )
-                    || effects::states(context, &module.globals, function, inst, Fact::WillReturn),
-            )
-    };
-    let unit = || Unit::of(module, layout, function).with_spaces(spaces);
-    let counted = || {
-        let shape = Shape::of(function);
-        // Found once for the function, not for each loop: the proofs of every
-        // loop ask the same.
-        let registers = crate::consts::known(&unit());
-        shape
-            .loops
-            .iter()
-            .all(
-                |one| crate::induction::counted(
-                    &unit().with_registers(&registers).with_shape(&shape),
-                    one,
-                    Some(&registers),
-                    false,
-                )
-                .iter()
-                .any(|proof| {
-                    !proof.stops && (proof.count.is_some() || proof.step.magnitude() == crate::num::Num::from(1_u8))
-                }),
-            )
-    };
-    let calls_state = calls_state();
-    if calls_state && counted() {
-        return true;
-    }
-    if !norecurse || !calls_state {
-        return false;
-    }
-    let volatile = function
-        .walk()
-        .any(
-            |(_, inst)| matches!(
-                function.instruction(inst).opcode,
-                Opcode::Load { volatile: true, .. } | Opcode::Store { volatile: true, .. }
-            ),
-        );
-    let unobserved = !volatile
-        && function.walk().map(|(_, inst)| inst).all(|inst| {
-            !matches!(
-                function.instruction(inst).opcode,
-                Opcode::Call(_) | Opcode::Invoke(_)
-            )
-                || !memory::of(context, callees, function, inst).writes
-        });
-    unobserved
-        && llrm_mir::loopinfo::ends_by_promise(&module.metadata, function, Facts::of(&function.attrs).must_progress())
+/// `willreturn` from `mustprogress`, as `inferAttrsFromFunctionBodies` has it:
+/// a function the language says makes progress and that does nothing observable
+/// (`memory(none)` or `memory(read)`, stated before the flags) returns or
+/// unwinds, whatever its loops do. The pin leaves out a loop's own
+/// `llvm.loop.mustprogress` and a trip count proved by induction; both counted
+/// here before (`opt -passes=function-attrs`, d1106deb71cc: a counted loop
+/// without function `mustprogress` is not `willreturn`).
+fn will_return_by_progress(function: &Function) -> bool {
+    Facts::of(&function.attrs).must_progress() && MemoryEffects::of_attrs(&function.attrs).only_reads_memory()
 }
 
 /// `infer`'s flags stated on the members in `deriveAttrsInPostOrder`'s order
@@ -640,17 +569,13 @@ fn will_return_by_loops(
 /// it. The members whose attributes changed.
 fn stamp_flags(
     module: &mut Module,
-    layout: &DataLayout,
-    spaces: Spaces,
-    callees: &memory::Callees,
     members: &[GlobalId],
 ) -> Vec<GlobalId> {
     let mut found = infer(module, &module.globals, members);
     for (id, one) in &mut found {
         let Some(function) = module.global(*id).function().filter(|one| !one.is_declaration()) else { continue };
-        let norecurse = one.no_recurse || Facts::of(&function.attrs).no_recurse();
         if !one.will_return && !Facts::of(&function.attrs).will_return() {
-            one.will_return = will_return_by_loops(module, layout, spaces, callees, function, norecurse);
+            one.will_return = will_return_by_progress(function);
         }
     }
     let mut changed = Vec::new();
@@ -683,11 +608,10 @@ fn stamp_flags(
 pub fn infer_module(
     module: &mut Module,
     layout: &DataLayout,
-    spaces: Spaces,
 ) {
     let components = llrm_mir::callgraph::CallGraph::new(module).bottom_up_components();
     for (members, _) in components {
-        post_order(module, layout, spaces, &members);
+        post_order(module, layout, &members);
     }
 }
 
@@ -699,21 +623,6 @@ pub fn infer_module(
 pub fn post_order(
     module: &mut Module,
     layout: &DataLayout,
-    spaces: Spaces,
-    members: &[GlobalId],
-) -> Vec<GlobalId> {
-    let callees = memory::callees(module);
-    post_order_with(module, layout, spaces, &callees, members)
-}
-
-/// `post_order` with what each function does to memory (`memory::callees`) as
-/// the caller holds it, as it stands before `members`: made once for a walk
-/// over every component, not for each (a scan of every global per component).
-pub fn post_order_with(
-    module: &mut Module,
-    layout: &DataLayout,
-    spaces: Spaces,
-    callees: &memory::Callees,
     members: &[GlobalId],
 ) -> Vec<GlobalId> {
     // DEVIATE F3: a `noipa` body is not a member.
@@ -728,7 +637,7 @@ pub fn post_order_with(
     changed.extend(crate::argumentattrs::add_argument_attrs(module, &set));
     changed.extend(crate::initializes::add_initializes(module, layout, &set));
     changed.extend(crate::initializes::add_access_ranges(module, layout, &set));
-    changed.extend(stamp_flags(module, layout, spaces, callees, &list));
+    changed.extend(stamp_flags(module, &list));
     changed.into_iter().collect()
 }
 

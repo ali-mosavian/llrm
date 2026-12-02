@@ -981,12 +981,12 @@ mod moved_tests {
     }
 }
 
-/// DEVIATE UNROLL-SPEED-TRIAL (beyond the pin; owner z80, exit 2026-11-24): a
-/// decision of the full unroll at -O2 and -O3 that a driver compiles the module
-/// again without, or with, and keeps the smaller object. Neither the pin's
-/// threshold nor the price (bytes added, clocks saved) can see what an unroll
-/// frees after it: one loop's copies fold the loads of the next and a whole
-/// array is deleted (z80 loop_fusion -O2: priced "adds 108 B" a loop, the
+/// DEVIATE Z80-UNROLL-SPEED-TRIAL (beyond the pin; owner z80, exit 2026-12-22):
+/// a decision of the full unroll at -O2 and -O3 that a driver compiles the
+/// module again without, or with, and keeps the smaller object. Neither the
+/// pin's threshold nor the price (bytes added, clocks saved) can see what an
+/// unroll frees after it: one loop's copies fold the loads of the next and a
+/// whole array is deleted (z80 loop_fusion -O2: priced "adds 108 B" a loop, the
 /// object 831 B smaller), or its copies fold nothing and are copied again by
 /// the inliner (memmove_overlap -O3: `fill`, 32 trips, 589 B rolled, 1329 B
 /// unrolled).
@@ -1075,7 +1075,7 @@ pub struct UnrollDecisions {
 }
 
 thread_local! {
-    /// The variant of UNROLL-SPEED-TRIAL running, if any.
+    /// The variant of Z80-UNROLL-SPEED-TRIAL running, if any.
     static SPEED_UNROLL: Cell<Option<SpeedUnroll>> = const { Cell::new(None) };
     /// The decisions since [`take_speed_unrolls`].
     static SPEED_UNROLLS: Cell<UnrollDecisions> = const { Cell::new(UnrollDecisions { made: 0, refused: 0, inlined: 0, unswitched: 0, trial_inlined: 0, lsr_orders: 0 }) };
@@ -1114,7 +1114,7 @@ pub(crate) fn note_lsr_order() {
     });
 }
 
-/// The UNROLL-SPEED-TRIAL variant in force, if a trial compile is running.
+/// The Z80-UNROLL-SPEED-TRIAL variant in force, if a trial compile is running.
 pub fn speed_unroll() -> Option<SpeedUnroll> {
     SPEED_UNROLL.with(Cell::get)
 }
