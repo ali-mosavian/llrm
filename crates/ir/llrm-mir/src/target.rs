@@ -66,7 +66,7 @@ pub struct Tuning {
     /// (`Machine::fills_by_pattern` is the same at -Os for m16). false: the
     /// pin's loop.
     pub fills_pattern_at_speed: bool,
-    /// DEVIATE PO1 (owner x86-m32-b, exit 2026-11-24 for the targets that keep
+    /// DEVIATE PO1 (owner x86-m32, exit 2026-12-31 for the targets that keep
     /// it): at -Os the arguments of a call are popped into a dead register
     /// in place of `add sp,N` (one byte shorter, up to 7 clocks slower a
     /// call). false: the pin's, which pops only at `minsize`
@@ -402,7 +402,7 @@ pub struct Tuning {
     pub sdiv_pow2_stays_at_size: bool,
     /// Functions with the same body become one at `-Os` (`MergeFunctions`,
     /// `llrm_transforms::mergefunc`): a local copy is dropped, an exported
-    /// one is a `jmp` to the other. DEVIATE MERGEFUNC-OS (owner anyisa, exit
+    /// one is a `jmp` to the other. DEVIATE MERGEFUNC-OS (owner x86-m32, exit
     /// 2026-12-22): the pin's default pipeline does not run the pass
     /// (`-enable-merge-functions` is off), gcc folds them at `-Os`
     /// (`-fipa-icf`).
@@ -491,7 +491,7 @@ pub struct Tuning {
     /// wide (`slots::width_rule_allows`); false: the pin's `ColorSlot`,
     /// which shares any two slots whose ranges do not overlap.
     pub slots_loop_width_rule: bool,
-    /// DEVIATE CARRY-SI (x86 m16, m32, m64: owners the three x86 sessions, exit
+    /// Deviations CARRY-SI-M16 and CARRY-SI-M64 (x86 m16, m64, exit
     /// 2026-11-21): the coalescer's slot indexes reach the allocator through
     /// the pre-RA scheduler with the entries its erased and moved
     /// instructions left empty (the pin's one `SlotIndexes`), so range
@@ -745,7 +745,7 @@ pub struct Tuning {
     /// zero-test form needs `smax(n, 1)` (fib `k`: cmp, mov, cmovl = 8 B
     /// before the loop).
     pub lftr_size_budget: u32,
-    /// DEVIATE LSR-SIZE (owner x86-m32, exit 2026-12-21): see
+    /// DEVIATE LSR-SIZE-M32 (owner x86-m32, exit 2026-12-21): see
     /// `Tti::lsr_size_model` (`LsrSizeModel::X86`).
     /// Measured 2026-12-01 by ablation (the pin's value for this id, stamp
     /// 4d95b42c51), the pin's minus ours: QB m32 Os whole +107 B (39 modules:
