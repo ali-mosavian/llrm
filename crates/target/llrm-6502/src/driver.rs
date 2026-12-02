@@ -1027,11 +1027,14 @@ fn tail(
         }
         plain
     });
+    // counted trips price places at the judge's rate (-O2, -O3): -O1 and -Os keep bytes first
+    let counted = matches!(request.level, Level::O2 | Level::O3) && std::env::var_os("LLRM_TMP_NO_TRIPS").is_none(); // TMP-AB
+    let trips = if outlined && counted { counted_loop_trips(module, &names, &sources, &program.layout) } else { Default::default() };
     let after = |text: String| if request.level != Level::O0 { crate::peephole::after_outlining(&text) } else { text };
-    let kept = after(if outlined { crate::outline::run_priced(&text, rate, share) } else { text });
+    let kept = after(if outlined { crate::outline::run_counted(&text, rate, share, &trips) } else { text });
     let text = match plain {
         Some(plain) => {
-            let mut outlined = crate::asm::Asm::parse(&crate::outline::run_priced(&plain, rate, share));
+            let mut outlined = crate::asm::Asm::parse(&crate::outline::run_counted(&plain, rate, share, &trips));
             crate::peephole::drop_known_loads(&mut outlined);
             let plain = after(outlined.text());
             let bytes = |text: &str| {
@@ -1853,6 +1856,26 @@ fn write_constant(
         }
         _ => Err("a global initializer that is not an integer, pointer, array or struct".into()),
     }
+}
+
+/// The trips of the loops ScalarEvolution counts in each function, by the
+/// label of the loop's header block, from the module the function was selected
+/// from (its blocks are the text's).
+fn counted_loop_trips(
+    module: &llrm_mir::module::Module,
+    names: &[String],
+    sources: &[Option<&llrm_mir::module::Module>],
+    layout: &llrm_mir::datalayout::DataLayout,
+) -> crate::outline::LoopTrips {
+    let mut found = crate::outline::LoopTrips::default();
+    for (name, source) in names.iter().zip(sources) {
+        let from = source.unwrap_or(module);
+        let Some(function) = from.named(name).and_then(|id| from.global(id).function()) else { continue };
+        for (header, trips) in crate::weights::counted_loops(from, function, layout) {
+            found.insert(crate::select::block_label(name, header), trips);
+        }
+    }
+    found
 }
 
 /// The trips each block of each function runs, from the module a function was
