@@ -85,8 +85,9 @@
 //! it sinks. tests/run/c fcmp_all -Os m32: ours 4,584 B against the pin's
 //! 4,899 B (row F1-SINK-FCMP-1); holding the flags defs instead of sinking
 //! them leaves that object byte-identical at -Os and -O2, so the deviation's
-//! measured cost there is 0 B. Exit: the m32 corpus identity run shows no cell
-//! it changes (then it drops to the pin), or the cell it costs is found.
+//! measured cost there is 0 B; over QB m32 it saves 8-28 B (2-3 modules).
+//! Exit: the pin's rule shown no worse by bytes and instr:u on those modules
+//! (then it drops to the pin), else it stays with its numbers.
 //!
 //! DEVIATE M7 (no number): an instruction whose pinned operands are all
 //! sources (the count of `shld`/`shl r, cl`) stays, as the pin's `$cl = COPY`

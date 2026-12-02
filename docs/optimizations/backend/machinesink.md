@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/machinesink.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/machinesink.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/machinesink.rs sha256:c412f8594cf5af2305fe8dbb87854c4c6ad8d7bb6adbf3196b2f122db375000a -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/machinesink.rs sha256:2aebe6a238392e44588b9bc4db247d7b65ac7faaea595192556d3838ade53103 -->
 
 # machinesink
 
@@ -90,8 +90,9 @@ one pseudo here and writes the flags itself (the pin has `FNSTSW16r` and
 it sinks. tests/run/c fcmp_all -Os m32: ours 4,584 B against the pin's
 4,899 B (row F1-SINK-FCMP-1); holding the flags defs instead of sinking
 them leaves that object byte-identical at -Os and -O2, so the deviation's
-measured cost there is 0 B. Exit: the m32 corpus identity run shows no cell
-it changes (then it drops to the pin), or the cell it costs is found.
+measured cost there is 0 B; over QB m32 it saves 8-28 B (2-3 modules).
+Exit: the pin's rule shown no worse by bytes and instr:u on those modules
+(then it drops to the pin), else it stays with its numbers.
 
 DEVIATE M7 (no number): an instruction whose pinned operands are all
 sources (the count of `shld`/`shl r, cl`) stays, as the pin's `$cl = COPY`
