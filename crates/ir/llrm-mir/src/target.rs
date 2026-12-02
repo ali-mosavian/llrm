@@ -303,6 +303,11 @@ pub struct Tuning {
     /// pin's own decompositions included (a tie keeps the `imul`); false:
     /// the pin's `combineMul` decomposes unconditionally.
     pub price_pin_multiplies: bool,
+    /// The backend's `mergeConsecutiveStores` widens adjacent stores, as the
+    /// pin's does, so the mid-end leaves them narrow (the inliner and the
+    /// passes after it price the stores the pin's IR has). False: the
+    /// mid-end's `mergestores` does (DEVIATE M1-MERGESTORES).
+    pub stores_merge_in_backend: bool,
     /// DEVIATE LFTR1 (owner anyisa, review 2026-12-20): `FindLoopCounter` takes
     /// a counter with any constant step that cannot wrap, and a limit that
     /// costs one operation at most for it, not the pin's step of one
@@ -1067,6 +1072,7 @@ impl Tuning {
         unroll_o1_analyzed_trips: None,
         second_ipsccp: false,
         price_pin_multiplies: false,
+        stores_merge_in_backend: false,
         lftr_any_stride: false,
         imul_at_size: false,
         mul_chains_hot_at_size: false,
