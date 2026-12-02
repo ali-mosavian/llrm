@@ -98,11 +98,7 @@ b0:
 /// `Summaries` reads them.
 pub fn attributed(module: &mut Module) {
     let layout = llrm_analysis::testing::layout(module);
-    llrm_analysis::functionattrs::infer_module(
-        module,
-        &layout,
-        llrm_mir::target::Machine::spaces(&llrm_mir::target::Neutral),
-    );
+    llrm_analysis::functionattrs::infer_module(module, &layout);
 }
 
 /// `module` through `pass` under a pass manager that requires `Summaries`
