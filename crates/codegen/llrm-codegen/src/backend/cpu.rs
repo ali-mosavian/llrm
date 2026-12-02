@@ -713,7 +713,7 @@ impl Profile {
     /// off the stack in place of `add sp,2*words`: shorter for one or two
     /// words, and where size is not wanted, only if no slower.
     ///
-    /// DEVIATE PO1 (owner x86, 2026-10-30; x86-m32 off,
+    /// DEVIATE PO1 (owner x86-m32, exit 2026-12-31; x86-m32 off,
     /// `Tuning::pops_arguments_at_size`): the pin pops only at `minsize`
     /// (`X86FrameLowering::eliminateCallFramePseudoInstr`,
     /// X86FrameLowering.cpp:4116, `F.hasMinSize() && adjustStackWithPops`; pin

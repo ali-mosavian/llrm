@@ -1,4 +1,4 @@
-//! BACKTHREAD-REL on the m68k. `word_compare_branches` asks eight compares of
+//! BACKTHREAD-REL-M68K. `word_compare_branches` asks eight compares of
 //! one pair of words (`a < b`, `a <= b`, ... signed and unsigned) one `if`
 //! after the other. Each `if` joins a path that decides the next and one that
 //! does not, so no path knew the next compare and every path ran all eight:
