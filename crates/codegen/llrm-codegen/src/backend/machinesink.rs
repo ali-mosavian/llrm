@@ -2195,10 +2195,11 @@ mod tests {
     }
 
     /// A load in a loop, read only in the exit that the loop's two paths both
-    /// reach, was left in the loop whatever lay between (DEVIATE M1: no load
-    /// along a critical edge); the pin sinks it when `hasStoreBetween` finds
-    /// none. With a store on the way it stays, unless both say what they reach
-    /// and it is another object (`mayAlias`; every store counted before).
+    /// reach, was left in the loop whatever lay between (was DEVIATE M1,
+    /// retired: the pin sinks it when `hasStoreBetween` finds none,
+    /// MachineSink.cpp:1902). With a store on the way it stays, unless both say
+    /// what they reach and it is another object (`mayAlias`; every store
+    /// counted before).
     #[test]
     fn test_a_load_goes_along_a_critical_edge_past_no_store() {
         use crate::model::ir::Mem;
