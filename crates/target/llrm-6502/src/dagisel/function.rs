@@ -78,6 +78,7 @@ pub fn builder_target() -> BuilderTarget {
 }
 
 /// One block, selected and scheduled.
+#[derive(Clone)]
 pub struct Selected {
     pub block: BlockId,
     pub dag: SelectionDAG,
@@ -93,6 +94,7 @@ pub struct Selected {
 
 /// The phi copies on the edge to `to` (a parallel copy), or on every edge when
 /// `to` is `None`.
+#[derive(Clone)]
 pub struct Edge {
     pub to: Option<BlockId>,
     pub copies: Vec<(u32, u32)>,
@@ -107,6 +109,7 @@ pub struct Local {
 
 /// A selected function: its blocks and its local frame objects, by frame
 /// index.
+#[derive(Clone)]
 pub struct Selection {
     /// Which selection this is: unique to the thread, what a cached text of it
     /// is keyed by (a selection is moved, not copied).
@@ -133,6 +136,14 @@ pub struct Selection {
 }
 
 impl Selection {
+    /// This selection under a new id: a copy, which the text cache must not
+    /// take for the selection it was copied from.
+    #[must_use]
+    pub fn renewed(mut self) -> Self {
+        self.id = next_selection_id();
+        self
+    }
+
     /// The calls of `__mulsi3` it makes.
     pub fn mul_calls(&self) -> usize {
         use super::generated::ids::opcode as op;
@@ -211,6 +222,33 @@ pub(super) fn note_step_site() {
 /// The stepping nodes lowered since the last call.
 pub fn take_step_sites() -> usize {
     STEP_SITES.with(|count| count.replace(0))
+}
+
+/// `run`, and the stepping nodes it lowered: still counted for the next
+/// `take_step_sites`.
+pub fn take_step_sites_into<R>(run: impl FnOnce() -> R) -> (R, usize) {
+    let before = take_step_sites();
+    let made = run();
+    let own = take_step_sites();
+    add_step_sites(before + own);
+    (made, own)
+}
+
+/// Count `sites` stepping nodes lowered: those of a selection taken again.
+pub fn add_step_sites(sites: usize) {
+    STEP_SITES.with(|count| count.set(count.get() + sites));
+}
+
+/// The module-wide switches a selection reads, printed: part of what a
+/// reused selection is keyed by.
+pub fn switches() -> String {
+    format!(
+        "{:?} {} {} {:?}",
+        widen_products(),
+        long_steps(),
+        COLD_MULTIPLY_CALLS.with(std::cell::Cell::get),
+        LOOP_CALLED.with(|list| list.borrow().clone())
+    )
 }
 
 /// `run` with the multiplies by a constant of the blocks outside every loop,

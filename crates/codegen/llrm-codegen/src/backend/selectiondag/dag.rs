@@ -463,7 +463,7 @@ pub enum Rauw {
 
 /// `FoldingSet`: nodes by the hash of (opcode, types, operands, data), chained
 /// through `next`; a lookup compares in place, so no key is built or cloned.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Cse {
     head: HashMap<u64, u32>,
     next: Vec<u32>,
@@ -499,6 +499,7 @@ fn cse_key(data: &NodeData) -> NodeData {
 }
 
 /// `SelectionDAG`: nodes in an arena indexed by [`SDValue::node`].
+#[derive(Clone)]
 pub struct SelectionDAG {
     nodes: Vec<SDNode>,
     /// Per node, the nodes that have read one of its results (may hold

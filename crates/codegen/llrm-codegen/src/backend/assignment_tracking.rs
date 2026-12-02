@@ -815,7 +815,7 @@ fn escaping_call(
     {
         return;
     }
-    if !llrm_mir::memory::of(q.context, callees, function, inst).writes {
+    if !crate::backend::reads::effects(q.context, callees, function, inst).writes {
         return;
     }
     let callee = called_function(q, instruction);

@@ -3140,7 +3140,7 @@ impl Selector<'_, '_, '_> {
         function.comes_before(from, to)
             && std::iter::successors(function.next_in_block(from), |&one| function.next_in_block(one))
                 .take_while(|&one| one != to)
-                .all(|one| !llrm_mir::memory::of(&self.module.context, &self.callees, function, one).writes)
+                .all(|one| !crate::backend::reads::effects(&self.module.context, &self.callees, function, one).writes)
     }
 
     /// Whether `inst` is a call of `llvm.lifetime.start` or `.end`.
@@ -7319,7 +7319,7 @@ impl Selector<'_, '_, '_> {
             .filter(|(full, pushed)| full == pushed)
             .map(|(full, _)| self.regs().root(full))
             .collect();
-        let effects = llrm_mir::memory::of(&self.module.context, &self.callees, function, inst);
+        let effects = crate::backend::reads::effects(&self.module.context, &self.callees, function, inst);
         out.push(Arc::new(Insn {
             call: Some(self.listed(effects, disturbs)),
             clobbers: changed.clone().unwrap_or_else(|| call_clobbers(&contract, self.segments, &self.cpu.general)),

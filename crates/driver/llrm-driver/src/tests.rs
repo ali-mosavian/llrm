@@ -6721,17 +6721,25 @@ fn the_rotation_trial_assembles_the_module_twice_whatever_part_of_it_differs() {
         function.replace("@bench_prefix", "@bench_prefix2").replace("mul nsw i32 %11, 5", "mul nsw i32 %11, 7");
     let text =
         format!("{}\n{second}\ndefine dso_local i32 @leaf(i32 %x) {{\n  ret i32 %x\n}}\n{}", &one[..end], &one[end..]);
-    let before = llrm_mir::counts::get(llrm_mir::counts::Event::Selections);
-    compiled(&flags(&["-m32", "-Os", "-march=i486"]), &text, "bench_prefix").unwrap();
-    let selections = llrm_mir::counts::get(llrm_mir::counts::Event::Selections) - before;
+    let selected = || {
+        let before = llrm_mir::counts::get(llrm_mir::counts::Event::Selections);
+        compiled(&flags(&["-m32", "-Os", "-march=i486"]), &text, "bench_prefix").unwrap();
+        llrm_mir::counts::get(llrm_mir::counts::Event::Selections) - before
+    };
     // Five assemblies: the base, the rotation trial's (two is its floor,
     // whatever part of the module it changes), the latch trial's
     // (JT-LATCH-TRIAL, #10218: JumpThreading copied the latch), the kept
     // latch module whole and the leaf-fold pair's. Both trials save 20 B
     // alone; the latch trial saves more work, so it is added first, priced
     // on the two functions it changes, and assembled whole once kept; the
-    // unrotated loops then save nothing more and are put back.
-    assert_eq!(selections, 15, "{selections} selections of three functions");
+    // unrotated loops then save nothing more and are put back. Each selects
+    // its three functions.
+    let assembled = llrm_codegen::backend::reuse::without(selected);
+    assert_eq!(assembled, 15, "{assembled} selections of three functions in five assemblies, nothing taken");
+    // The memo takes the lowering of a function an earlier assembly made the
+    // same, so fewer are selected.
+    let reused = selected();
+    assert!(reused < assembled, "the memo took nothing: {reused} selections against {assembled}");
 }
 
 /// x86-m32 `--no-midend`: the pin's `llc` takes its IR as given, so the

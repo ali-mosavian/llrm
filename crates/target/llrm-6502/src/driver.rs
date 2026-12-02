@@ -399,11 +399,15 @@ fn assembly_trials(
 ) -> Result<Assembled, String> {
     let at_speed = matches!(request.level, Level::O2 | Level::O3)
         && built.target.tti().is_some_and(|tti| tti.speed_inline_finished_trial());
-    if at_speed {
-        return judged_inlines(built, text, request);
-    }
-    let (built, inlined, assembled, joint) = trial_inlined(built, text, request)?;
-    llrm_transforms::trial::with_inlined(&inlined, || trial_unrolled(built, assembled, joint, false, text, request))
+    // Each trial's `tail` takes the functions it did not change from the
+    // builds before it.
+    memoized(|| {
+        if at_speed {
+            return judged_inlines(built, text, request);
+        }
+        let (built, inlined, assembled, joint) = trial_inlined(built, text, request)?;
+        llrm_transforms::trial::with_inlined(&inlined, || trial_unrolled(built, assembled, joint, false, text, request))
+    })
 }
 
 /// DEVIATE UNROLL-SPEED-TRIAL (owner 6502, exit 2026-11-24; the z80's
@@ -511,15 +515,12 @@ fn trial_inlined(
     }
     let kept_unroll = trial::take();
     let debug = llrm_support::env_set("LLRM_DEBUG_TRIAL");
-    // DEVIATE MEMO-MIGRATE arm64 2026-12-05 removed by PR 1b: the cut is
-    // priced in a module whose other functions are declarations;
-    // `llrm_codegen::backend::reuse` replaces it.
+    // The chain's functions priced in the whole program: `tail` takes the
+    // others from the kept side's build.
     let chain = |program: &Program,
                  cut: &std::collections::BTreeSet<String>|
      -> Option<std::collections::BTreeMap<String, i64>> {
-        let mut only = program.clone();
-        only.modules[0] = trial::only(&program.modules[0], cut);
-        let rows = tail(only, request, false, true).ok()?.functions;
+        let rows = tail(program.clone(), request, false, true).ok()?.functions;
         Some(rows.into_iter().filter(|(name, _)| cut.contains(name)).collect())
     };
     let Ok(other) = trial::with_inlined(&sites, || program(text, request)) else {
@@ -858,73 +859,96 @@ fn tail(
     } else {
         crate::dagisel::function::Widen::Off
     });
+    let alternatives = Alternatives {
+        looped: looped.as_ref(),
+        paged: paged.as_ref().map(|(_, one)| one),
+        counted: counted.as_ref().map(|(_, one)| one),
+        ranged_base: ranged_base.as_ref().map(|(_, one)| one),
+        ranged_paged: ranged_paged.as_ref().map(|(_, one)| one),
+        ranged_counted: ranged_counted.as_ref().map(|(_, one)| one),
+    };
+    // Each function's selection and the alternative it took: the work a trial's
+    // build takes from an earlier one where the function is unchanged.
+    let choose = |name: &String| -> Result<Chosen, String> {
+        SELECTED.with(|count| count.set(count.get() + 1));
+        let (made, step_sites) = crate::dagisel::function::take_step_sites_into(|| -> Result<_, String> {
+            let mut selection =
+                select_function_with(module, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
+            let mut as_called = true;
+            let mut paged_chosen = false;
+            let mut counted_chosen = false;
+            let mut source = Source::Module;
+            selection.zero_page = request.platform.zero_page;
+            selection.tuning = request.level.tuning();
+            if let Some(looped) = looped.as_ref().filter(|_| copies.contains(name)) {
+                let mut other =
+                    select_function_with(looped, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
+                other.zero_page = request.platform.zero_page;
+                other.tuning = request.level.tuning();
+                if cheaper(module, name, &other, looped, &selection, request, false)? {
+                    selection = other;
+                    as_called = false;
+                    source = Source::Looped;
+                }
+            }
+            if let Some((_, paged)) = paged.as_ref().filter(|(names, _)| as_called && names.contains(name)) {
+                let mut other =
+                    select_function_with(paged, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
+                other.zero_page = request.platform.zero_page;
+                other.tuning = request.level.tuning();
+                if cheaper(module, name, &other, paged, &selection, request, true)? {
+                    selection = other;
+                    paged_chosen = true;
+                    source = Source::Paged;
+                }
+            }
+            if let Some((_, counted)) = counted.as_ref().filter(|(names, _)| names.contains(name)) {
+                let mut other =
+                    select_function_with(counted, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
+                other.zero_page = request.platform.zero_page;
+                other.tuning = request.level.tuning();
+                let kept = source.of(&alternatives).unwrap_or(module);
+                if cheaper(kept, name, &other, counted, &selection, request, true)? {
+                    selection = other;
+                    counted_chosen = true;
+                    source = Source::Counted;
+                }
+            }
+            let mut range_chosen = false;
+            if as_called || paged_chosen {
+                let (candidate, ranged_source) = match (paged_chosen, counted_chosen) {
+                    (true, true) => (ranged_counted.as_ref(), Source::RangedCounted),
+                    (true, false) => (ranged_paged.as_ref(), Source::RangedPaged),
+                    _ => (ranged_base.as_ref(), Source::RangedBase),
+                };
+                if let Some((_, split)) = candidate.filter(|(names, _)| names.contains(name)) {
+                    let mut other =
+                        select_function_with(split, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
+                    other.zero_page = request.platform.zero_page;
+                    other.tuning = request.level.tuning();
+                    let kept = source.of(&alternatives).unwrap_or(module);
+                    if cheaper(kept, name, &other, split, &selection, request, true)? {
+                        selection = other;
+                        range_chosen = true;
+                        source = ranged_source;
+                    }
+                }
+            }
+            Ok((selection, source, as_called && !paged_chosen && !range_chosen))
+        });
+        let (selection, source, from_module) = made?;
+        Ok(Chosen { selection, source, from_module, step_sites })
+    };
+    let keys = MEMO.with(|memo| memo.borrow().is_some()).then(|| Keys::of(module, &alternatives, request));
     let mut selections = Vec::new();
     let mut from_module = Vec::new();
     // The module each function was selected from: its blocks are the text's.
     let mut sources: Vec<Option<&llrm_mir::module::Module>> = Vec::new();
     for name in &names {
-        SELECTED.with(|count| count.set(count.get() + 1));
-        let mut selection = select_function_with(module, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
-        let mut as_called = true;
-        let mut paged_chosen = false;
-        let mut counted_chosen = false;
-        let mut source = None;
-        selection.zero_page = request.platform.zero_page;
-        selection.tuning = request.level.tuning();
-        if let Some(looped) = looped.as_ref().filter(|_| copies.contains(name)) {
-            let mut other = select_function_with(looped, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
-            other.zero_page = request.platform.zero_page;
-            other.tuning = request.level.tuning();
-            if cheaper(module, name, &other, looped, &selection, request, false)? {
-                selection = other;
-                as_called = false;
-                source = Some(looped);
-            }
-        }
-        if let Some((_, paged)) = paged.as_ref().filter(|(names, _)| as_called && names.contains(name)) {
-            let mut other = select_function_with(paged, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
-            other.zero_page = request.platform.zero_page;
-            other.tuning = request.level.tuning();
-            if cheaper(module, name, &other, paged, &selection, request, true)? {
-                selection = other;
-                paged_chosen = true;
-                source = Some(paged);
-            }
-        }
-        if let Some((_, counted)) = counted.as_ref().filter(|(names, _)| names.contains(name)) {
-            let mut other = select_function_with(counted, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
-            other.zero_page = request.platform.zero_page;
-            other.tuning = request.level.tuning();
-            let kept = source.unwrap_or(module);
-            if cheaper(kept, name, &other, counted, &selection, request, true)? {
-                selection = other;
-                counted_chosen = true;
-                source = Some(counted);
-            }
-        }
-        let mut range_chosen = false;
-        if as_called || paged_chosen {
-            let candidate = match (paged_chosen, counted_chosen) {
-                (true, true) => ranged_counted.as_ref(),
-                (true, false) => ranged_paged.as_ref(),
-                _ => ranged_base.as_ref(),
-            };
-            if let Some((_, split)) = candidate.filter(|(names, _)| names.contains(name)) {
-                let mut other =
-                    select_function_with(split, name, request.cpu, false, &request.platform.c_symbol_prefix)?;
-                other.zero_page = request.platform.zero_page;
-                other.tuning = request.level.tuning();
-                let kept = source.unwrap_or(module);
-                if cheaper(kept, name, &other, split, &selection, request, true)? {
-                    selection = other;
-                    range_chosen = true;
-                    source = Some(split);
-                }
-            }
-        }
-        selections.push(selection);
-        sources.push(source);
-        from_module.push(as_called && !paged_chosen && !range_chosen);
+        let chosen = chosen(name, module, &alternatives, keys.as_ref(), || choose(name))?;
+        sources.push(chosen.source.of(&alternatives));
+        selections.push(chosen.selection);
+        from_module.push(chosen.from_module);
     }
     crate::mulimage::widen_when_it_pays(module, &names, &mut selections, &from_module, request)?;
     crate::mulimage::expand_when_unshared(module, &names, &mut selections, &from_module, request)?;
@@ -1322,8 +1346,7 @@ fn cheaper(
             .iter()
             .filter(|routine| crate::RUNTIME.contains(&format!("\n{routine}:")))
             .map(|routine| {
-                u64::from(crate::mulimage::library_bytes(routine))
-                    / llrm_transforms::memloops::callers(original, routine).max(1) as u64
+                u64::from(crate::mulimage::library_bytes(routine)) / callers(original, routine).max(1) as u64
             })
             .sum();
         Some((priced.cycles, u64::from(priced.bytes) + library))
@@ -1342,6 +1365,195 @@ fn cheaper(
         (Some(alt), Some(kept)) => (alt.1, alt.0) < (kept.1, kept.0),
         _ => false,
     })
+}
+
+/// The modules `tail` selects a function from beside the program's own: each
+/// a rewrite of it a function may be cheaper in.
+struct Alternatives<'m> {
+    looped: Option<&'m llrm_mir::module::Module>,
+    paged: Option<&'m llrm_mir::module::Module>,
+    counted: Option<&'m llrm_mir::module::Module>,
+    ranged_base: Option<&'m llrm_mir::module::Module>,
+    ranged_paged: Option<&'m llrm_mir::module::Module>,
+    ranged_counted: Option<&'m llrm_mir::module::Module>,
+}
+
+impl<'m> Alternatives<'m> {
+    fn each(&self) -> [Option<&'m llrm_mir::module::Module>; 6] {
+        [self.looped, self.paged, self.counted, self.ranged_base, self.ranged_paged, self.ranged_counted]
+    }
+}
+
+/// Which module a function's selection was made from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Source {
+    Module,
+    Looped,
+    Paged,
+    Counted,
+    RangedBase,
+    RangedPaged,
+    RangedCounted,
+}
+
+impl Source {
+    /// The alternative module, `None` for the program's own.
+    fn of<'m>(
+        self,
+        alternatives: &Alternatives<'m>,
+    ) -> Option<&'m llrm_mir::module::Module> {
+        match self {
+            Self::Module => None,
+            Self::Looped => alternatives.looped,
+            Self::Paged => alternatives.paged,
+            Self::Counted => alternatives.counted,
+            Self::RangedBase => alternatives.ranged_base,
+            Self::RangedPaged => alternatives.ranged_paged,
+            Self::RangedCounted => alternatives.ranged_counted,
+        }
+    }
+}
+
+/// A function's selection as `tail` chose it, and what choosing it noted.
+#[derive(Clone)]
+struct Chosen {
+    selection: crate::dagisel::function::Selection,
+    source: Source,
+    from_module: bool,
+    step_sites: usize,
+}
+
+/// What choosing a function read of the rest of the module: how many of its
+/// functions call a library routine its text calls.
+#[derive(Clone, PartialEq, Eq)]
+struct Callers(String, usize);
+
+type Memo = llrm_codegen::backend::reuse::Memo<Chosen, Callers>;
+
+thread_local! {
+    static MEMO: std::cell::RefCell<Option<Rc<Memo>>> = const { std::cell::RefCell::new(None) };
+    static CALLERS: std::cell::RefCell<Option<Vec<Callers>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// `compile` with each function `tail` chooses kept for its later builds: a
+/// trial's build takes the functions it did not change.
+fn memoized<T>(compile: impl FnOnce() -> T) -> T {
+    let outer = MEMO.with(|memo| memo.replace(Some(Rc::new(Memo::default()))));
+    let made = compile();
+    MEMO.with(|memo| memo.replace(outer));
+    made
+}
+
+/// `llrm_transforms::memloops::callers`, logged while a function is chosen.
+fn callers(
+    module: &llrm_mir::module::Module,
+    routine: &str,
+) -> usize {
+    let found = llrm_transforms::memloops::callers(module, routine);
+    CALLERS.with(|log| {
+        if let Some(log) = log.borrow_mut().as_mut() {
+            log.push(Callers(routine.to_owned(), found));
+        }
+    });
+    found
+}
+
+/// What a module's functions are keyed by: their texts in the module and in
+/// each alternative, the module around them and the build's settings.
+struct Keys {
+    texts: Vec<Option<llrm_support::hash::HashMap<String, String>>>,
+    surroundings: Rc<str>,
+    settings: String,
+}
+
+impl Keys {
+    fn of(
+        module: &llrm_mir::module::Module,
+        alternatives: &Alternatives<'_>,
+        request: &Request,
+    ) -> Self {
+        // The printed text renumbers the blocks; the labels of the code keep
+        // their ids (`main_b42`), so the ids are part of the key.
+        let printed = |one: &llrm_mir::module::Module| {
+            llrm_mir::print::functions(one)
+                .into_iter()
+                .map(|(name, text)| {
+                    let ids: Vec<u32> = one
+                        .named(&name)
+                        .and_then(|id| one.global(id).function())
+                        .map(|function| function.layout().iter().map(|block| block.0).collect())
+                        .unwrap_or_default();
+                    (name, format!("{text}\n; blocks {ids:?}"))
+                })
+                .collect::<llrm_support::hash::HashMap<_, _>>()
+        };
+        let names: Vec<&str> = module.globals.iter().map(|global| global.name.as_deref().unwrap_or_default()).collect();
+        Self {
+            texts: std::iter::once(Some(module)).chain(alternatives.each()).map(|one| one.map(printed)).collect(),
+            surroundings: llrm_mir::print::surroundings(module).into(),
+            settings: format!(
+                "{:?} {:?} {} {} {}\n{}",
+                request.cpu,
+                request.level,
+                request.platform.zero_page,
+                request.platform.c_symbol_prefix,
+                crate::dagisel::function::switches(),
+                names.join(",")
+            ),
+        }
+    }
+
+    fn key(
+        &self,
+        name: &str,
+    ) -> Option<llrm_codegen::backend::reuse::Key> {
+        let mut text = String::new();
+        for texts in &self.texts {
+            text.push_str(
+                &texts.as_ref().and_then(|texts| llrm_codegen::backend::reuse::text(name, texts)).unwrap_or_default(),
+            );
+            text.push('\u{0}');
+        }
+        Some(llrm_codegen::backend::reuse::Key {
+            text,
+            surroundings: self.surroundings.clone(),
+            settings: self.settings.clone(),
+        })
+    }
+}
+
+/// `name` chosen by `choose`, or taken from the memo where its key and reads
+/// stand; what choosing it noted noted again either way.
+fn chosen(
+    name: &str,
+    module: &llrm_mir::module::Module,
+    alternatives: &Alternatives<'_>,
+    keys: Option<&Keys>,
+    choose: impl FnOnce() -> Result<Chosen, String>,
+) -> Result<Chosen, String> {
+    let memo = MEMO.with(|memo| memo.borrow().clone());
+    let (Some(memo), Some(key)) = (memo, keys.and_then(|keys| keys.key(name))) else { return choose() };
+    let text = |one: &Chosen| {
+        crate::select::function_text(one.source.of(alternatives).unwrap_or(module), name, &one.selection).ok()
+    };
+    let lowered = memo.lowered(
+        name,
+        key,
+        |Callers(routine, found)| llrm_transforms::memloops::callers(module, routine) == *found,
+        |a, b| a.source == b.source && a.from_module == b.from_module && text(a) == text(b),
+        || {
+            let outer = CALLERS.with(|log| log.replace(Some(Vec::new())));
+            let made = choose();
+            let read = CALLERS.with(|log| log.replace(outer)).unwrap_or_default();
+            made.map(|made| (made, read))
+        },
+    )?;
+    let mut made = lowered.made;
+    if lowered.taken {
+        made.selection = made.selection.renewed();
+        crate::dagisel::function::add_step_sites(made.step_sites);
+    }
+    Ok(made)
 }
 
 fn llrm_6502_prepare(program: &mut Program) {
