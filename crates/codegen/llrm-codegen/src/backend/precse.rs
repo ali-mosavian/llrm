@@ -748,7 +748,13 @@ fn pre_candidate(
     regs: llrm_lir::registers::Regs,
     bits: u32,
 ) -> bool {
+    // DEVIATE LEA-PRE-M68K m68k 2026-12-20: the pin hoists a symbol's `lea`
+    // here; ours lost the hoisted defs (`console.c` -O2: `liverangecalc` "a
+    // unique value"), so a target that follows the pin for the `lea` (CSE2,
+    // CSE7) keeps it out of PRE. Ends when the hoisted defs survive the
+    // later stages.
     candidate(one, classes)
+        && !(classes.symbol_lea_follows_pin && one.uses.is_empty())
         && !one.may_load()
         && !one.names_a_cell()
         && !cheap(one, classes)
