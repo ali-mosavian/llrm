@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/fixupsetcc.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/fixupsetcc.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/fixupsetcc.rs sha256:24650e1aa96aee86409d8b3a287279795b86f9596d5d1032d323c4385d1c1ff4 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/fixupsetcc.rs sha256:4c95a1a703bdf9acd7bdade19af4175872c9e508201c8eb44ef371671535f6ea -->
 
 # fixupsetcc
 
@@ -20,7 +20,7 @@ would have to clobber them there, which the `xor` does).
 `xor eax,eax; cmp; setl al` is shorter than `cmp; setl al; movzx eax,al`
 and has no partial-register write to stall on.
 
-DEVIATE F1-SETCC (no number yet): the pin keeps the `setcc` result and
+DEVIATE F1-SETCC (owner x86-m32): the pin keeps the `setcc` result and
 inserts it into the zeroed register as a sub-register (`INSERT_SUBREG`),
 which its coalescer then joins. LIR has no sub-register insert: the `setcc`
 here names the register's own value as written and read (one value defined
