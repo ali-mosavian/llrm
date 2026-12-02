@@ -174,7 +174,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // 84 -> 85 B (best 74), an unrotated inner loop changes the outer
         // loop's registers (cause card to the greedy owners).
         rotation_guard_must_fold_at_size: true,
-        // DEVIATE ROTATION-TRIAL (owner anyisa, exit 2026-12-05, with
+        // DEVIATE ROTATION-TRIAL (owner x86-m32, exit 2026-12-05, with
         // RS1): a counted loop RS1 rotates is also tried unrotated in a second
         // compile, kept only if the object is smaller. Os, 98 cells, unrotated
         // everywhere: 21 smaller (x_jpeg_fixed -213 B, x_radix -20,
@@ -253,7 +253,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // dialog.c `find`: 38 B against 7).
         max_stores_per_memcpy_opt_size: 2,
         sdiv_pow2_stays_at_size: false,
-        // DEVIATE MERGEFUNC-OS (owner anyisa, exit 2026-12-22):
+        // DEVIATE MERGEFUNC-OS (owner x86-m32, exit 2026-12-22):
         // see `Tuning::merge_functions_at_size`.
         merge_functions_at_size: true,
         x87_stack_slots: Some(8),
@@ -289,10 +289,10 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // queens -O3 87,134 -> 79,866 clk and 12,765 -> 9,059 B, x_matmul_f
         // -O3 -1.3% and -535 B, x_ld_dot/fma_chain/sum/max -O2 -91..-154 B.
         backward_threading: false,
-        // DEVIATE SINK-COMMON-SIZE (owner x86-m32-b, exit 2026-12-05): the pin
-        // sinks common code in the late `SimplifyCFG` only; gcc's crossjumping
-        // merges the tails of copies at size. QB synth.c m32 Os 35,527 ->
-        // 11,814 B, identical output (row M32-SINK-COMMON-SIZE).
+        // DEVIATE SINK-COMMON-SIZE-M32 (owner x86-m32, exit 2026-12-05): the
+        // pin sinks common code in the late `SimplifyCFG` only; gcc's
+        // crossjumping merges the tails of copies at size. QB synth.c m32 Os
+        // 35,527 -> 11,814 B, identical output (row M32-SINK-COMMON-SIZE).
         sink_common_at_size: true,
         // DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32-b, exit 2026-12-12): see
         // `Tuning::late_memcpyopt_at_size`. QB m32 Os dialog.c `bind` 391 ->
@@ -362,7 +362,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
             setup: [11, 12],
             fst: [4, 6],
         }),
-        // DEVIATE LASTCALL-COLD (owner x86-m32-b, exit 2026-12-05):
+        // DEVIATE LASTCALL-COLD (owner x87, exit 2026-12-31):
         // see `Tuning`.
         inline_last_call_in_cold_site: true,
         // DEVIATE SZ1 (owner x86-m32, exit 2026-11-20): D11 holds at -Os, so a

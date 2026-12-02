@@ -99,15 +99,16 @@ impl Cpu {
 /// (fpbench -O2 -33% instructions). It was 250, the median of the cells where
 /// gcc and clang differed, against a saving counted over assumed runs.
 ///
-/// DEVIATE UP1 (exit 2026-11-20), cells that grow bytes for little, against 1.0
-/// (2026-11-08): nbody_fixed -O2 +32 B for -37 instructions and -O3 +20 B for
-/// -45; shellsort -O3 +704 B for -139; jpeg_fixed -O3 +152 B and jpeg_single
-/// +148 B for -722 and -168 instructions. A wash at the floor, and they run few
-/// times. jpeg -O2: +28 and +8 B for -33 and -42 instructions of 11.65 M and
-/// 8.49 M (measured, not 0): the 3-trip component loops of the header parse
-/// (`id[c] == want`, 16 B for 11 clocks a run) run once a program, so the
-/// saving is real and one-off. The model prices them right at 1.2 instructions
-/// a byte, above the 0.8 break-even; it cannot know the code is cold.
+/// DEVIATE UP1-ARM64 (owner arm64, exit 2026-11-20), cells that grow bytes for
+/// little, against 1.0 (2026-11-08): nbody_fixed -O2 +32 B for -37 instructions
+/// and -O3 +20 B for -45; shellsort -O3 +704 B for -139; jpeg_fixed -O3 +152 B
+/// and jpeg_single +148 B for -722 and -168 instructions. A wash at the floor,
+/// and they run few times. jpeg -O2: +28 and +8 B for -33 and -42 instructions
+/// of 11.65 M and 8.49 M (measured, not 0): the 3-trip component loops of the
+/// header parse (`id[c] == want`, 16 B for 11 clocks a run) run once a program,
+/// so the saving is real and one-off. The model prices them right at 1.2
+/// instructions a byte, above the 0.8 break-even; it cannot know the code is
+/// cold.
 const UNROLL_MILLICLOCKS_PER_BYTE: i64 = 500;
 
 /// Bytes, in thousandths, one inliner cost unit (an instruction) stands for.
@@ -609,8 +610,8 @@ impl Tti for AArch64 {
         false
     }
 
-    /// DEVIATE IPACP-DEPTH (exit 2026-11-30): gcc's depth. queens -O3 at 4:
-    /// 106,088; 6: 82,148; 8: 59,543 (2 s to compile).
+    /// DEVIATE IPACP-DEPTH-ARM64 (owner arm64, exit 2026-11-30): gcc's depth.
+    /// queens -O3 at 4: 106,088; 6: 82,148; 8: 59,543 (2 s to compile).
     fn ipa_cp_max_clones(&self) -> usize {
         8
     }
@@ -657,7 +658,7 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE INL-SPEED-OS (owner anyisa, exit 2026-12-05): see
+    /// DEVIATE INL-SPEED-OS-ARM64 (owner arm64, exit 2026-12-05): see
     /// `Tti::inline_trial_speed_at_size`.
     fn inline_trial_speed_at_size(&self) -> Option<i64> {
         Some(16)
@@ -748,8 +749,8 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE ROTATION-TRIAL and ROTATION-HOT (owner anyisa, exit 2026-12-05):
-    /// see `crate::trial`.
+    /// DEVIATE ROTATION-TRIAL-ARM64 and ROTATION-HOT-ARM64 (owner arm64, exit
+    /// 2026-12-05): see `crate::trial`.
     fn rotation_trial_at_size(&self) -> bool {
         true
     }

@@ -444,7 +444,7 @@ impl llrm_target::Target for M64 {
                             // exit 2026-12-12): see Tuning. QB m64 Os -119 B
                             // (synth -63, dialog -56), no file worse.
                             late_memcpyopt_at_size: true,
-                            // DEVIATE SINK-COMMON-SIZE (owner anyisa, exit
+                            // DEVIATE SINK-COMMON-SIZE-M64 (owner x86-m64, exit
                             // 2026-12-05; pin SimplifyCFG.cpp
                             // sinkCommonCodeFromPredecessors in the late slot
                             // only, gcc cfgcleanup.c try_crossjump_bb): the m32
@@ -482,10 +482,11 @@ impl llrm_target::Target for M64 {
                             // the m32 entry at m64;
                             // see `Tuning::sdiv_by_magnitude`.
                             sdiv_by_magnitude: true,
-                            // DEVIATE GVN-PRE-OPTSIZE, MERGEFUNC-OS,
-                            // REP-MOVS-OS (owner x86, exit 2026-12-22):
-                            // m32's -Os entries, see their `Tuning` fields.
-                            // QB -Os 11-24: m64 -778 /
+                            // DEVIATE MERGEFUNC-OS-M64 (owner x86-m64, exit
+                            // 2026-12-22): see `Tuning`. DEVIATE
+                            // GVN-PRE-OPTSIZE, REP-MOVS-OS (owner x86, exit
+                            // 2026-12-22): m32's -Os entries, see
+                            // their `Tuning` fields. QB -Os 11-24: m64 -778 /
                             // -154 / -135 B, none crosses the best bar.
                             load_pre_off_at_size: true,
                             merge_functions_at_size: true,
@@ -578,7 +579,7 @@ impl llrm_target::Target for M64 {
                             // `unroll_trial_at_o1`.
                             unroll_never_grows_at_o1: true,
                             unroll_trial_at_o1: Some(150),
-                            // DEVIATE CARRY-SI (owner x86-m64, exit
+                            // DEVIATE CARRY-SI-M64 (owner x86-m64, exit
                             // 2026-11-21): see Tuning.
                             carry_slot_indexes: false,
                             // DEVIATE RU-REC (owner x86-m64, exit 2026-12-31):
