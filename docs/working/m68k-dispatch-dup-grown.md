@@ -11,6 +11,8 @@ QB, 126 objects (qb-canonical), -Os, whole bytes, clean dists, one cwd. Base `02
 This PR alone, over the stack without it: 68000 363,613 -> 363,619 (+6: `fuse.c` +18, `declare.c` +14, `play.c` +2; 6 shrink
 -28), 68020 358,131 -> 358,135 (+4: the same three; 7 shrink -30).
 
+With the symbol-`lea` fixes (`symbol_lea_follows_pin`, `from_ssa` value floor) over the stack without this PR (qbbars whole bytes, 125/126 modules): 68000 Os -188 B: `fuse.c` +24, `exec.c` +18, `declare.c` +14 (3 grow, +56), 24 shrink -244; 68020 Os -206 B: `exec.c` +22, `declare.c` +14 (2 grow, +36), 25 shrink -242. `exec.c` is the computed-goto interpreter: its early copies of the dispatch cost bytes at -Os (the pin copies at any size).
+
 Every grown module is `(module, B, cause)`: the measured shape of its changed functions (instructions added, stack operations
 added, `bcc.s` turned `bcc.w`, +2 B each). The mechanisms are the rows': `M68K-ECB-AFTER-LSR-OS`, `M68K-OS-OPTSIZE-FOLD`,
 `M68K-ETD-OS-GROWERS`.
