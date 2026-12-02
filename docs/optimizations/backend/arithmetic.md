@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/arithmetic.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/arithmetic.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/arithmetic.rs sha256:fd25cbfeaad0aa86b25d5b85a92b43b5c414070ebd0638b89abcb1834e8a627d -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/arithmetic.rs sha256:7c16bf9c0d3bd5bbb476022f1885d3cb022185c8b9bdb92fc19f28ce5e19a857 -->
 
 # arithmetic
 
