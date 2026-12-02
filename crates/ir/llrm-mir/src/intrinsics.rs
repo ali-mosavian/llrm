@@ -1433,6 +1433,18 @@ impl Intrinsic {
         }
     }
 
+    /// Whether `Intrinsics.td` gives the intrinsic `nocallback`, which
+    /// `addNoRecurseAttrs` reads as `norecurse` on a declaration: all llrm
+    /// models but the traps (`trap`, `debugtrap`, `ubsantrap`), which
+    /// `opt -passes=function-attrs` leaves recursive; `Code` and `Asm` are
+    /// not LLVM intrinsics.
+    pub fn no_callback(self) -> bool {
+        !matches!(
+            self,
+            Intrinsic::Code | Intrinsic::Asm | Intrinsic::Trap | Intrinsic::DebugTrap | Intrinsic::UbsanTrap
+        )
+    }
+
     /// The function's attributes and each parameter's, where MIR states them;
     /// none where `Intrinsics.td` does.
     pub fn attributes(self) -> Option<(Vec<Attribute>, Vec<Vec<Attribute>>)> {

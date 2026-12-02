@@ -454,12 +454,12 @@ fn lftr_counts_any_constant_stride() {
     assert!(AArch64::of_cpu("generic").unwrap().lftr_any_stride());
 }
 
-/// DEVIATE LSPLIT: `loopsplit` runs on arm64 only; the default is off.
+/// The pin's AArch64 pipeline has no loop split (see
+/// `tests/loop_split_off.rs`).
 #[test]
-fn arm64_splits_loops_and_the_default_does_not() {
+fn arm64_does_not_split_loops() {
     use llrm_mir::tti::Tti;
-    assert!(AArch64::of_cpu("generic").unwrap().loop_split());
-    assert!(!llrm_mir::tti::Basic.loop_split());
+    assert!(!AArch64::of_cpu("generic").unwrap().loop_split());
 }
 
 /// AArch64 has no `isSExtCheaperThanZExt` override at the pin (the base class

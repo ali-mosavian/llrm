@@ -496,14 +496,17 @@ pub struct Tuning {
     /// wide (`slots::width_rule_allows`); false: the pin's `ColorSlot`,
     /// which shares any two slots whose ranges do not overlap.
     pub slots_loop_width_rule: bool,
-    /// Deviations CARRY-SI-M16 and CARRY-SI-M64 (x86 m16, m64, exit
-    /// 2026-11-21): the coalescer's slot indexes reach the allocator through
-    /// the pre-RA scheduler with the entries its erased and moved
+    /// Deviations CARRY-SI-M16 (exit 2026-12-31) and CARRY-SI-M64 (its own
+    /// exit, at its site): the coalescer's slot indexes reach the allocator
+    /// through the pre-RA scheduler with the entries its erased and moved
     /// instructions left empty (the pin's one `SlotIndexes`), so range
     /// sizes, and the dequeue and spill weights that divide by them, are
     /// the pin's. false: the function is numbered afresh after the
     /// scheduler, as the x86 numbers were tuned (A/B 2026-11-07: x86_32 O1
-    /// 14 cells +704 B worse).
+    /// 14 cells +704 B worse). m16, measured 2026-12-02 against true: -Os
+    /// +152 B over 18 of 230 programs (worst known_loads_walks +38 B); bench
+    /// -O1 +38 B, -O2 +35 B, -O3 +78 B over 20 to 22 of 110 cells, clocks
+    /// geomean 0.13% worse (worst grep C +10.6% clk, +4 B).
     pub carry_slot_indexes: bool,
     /// DEVIATE RA-CLK (x86 m16; owner x86-m16, exit 2026-12-31): the spill
     /// weight of a value that is an address component (the base, index or
@@ -1480,15 +1483,6 @@ pub trait Machine {
         _arguments: &[Argument],
     ) -> Option<i64> {
         None
-    }
-
-    /// What multiplying by the constant `factor`, above one, costs: a
-    /// multiply, or the shifts and adds the target makes it of.
-    fn multiply_by(
-        &self,
-        _factor: i64,
-    ) -> i64 {
-        self.costs().multiply
     }
 
     /// The indexed addresses a memory access may use, native form first.
