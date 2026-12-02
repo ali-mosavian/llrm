@@ -875,12 +875,12 @@ define i8 @run() {{
 /// index stays in `a` as it does there (`clc; adc #1`, not `inx`): llvm-mos
 /// a40207a371b6, `clang -target mos-unknown-unknown -O2 -S -x ir` (`-Os` is
 /// the same) on this function, makes `lda #0` then `tay; sta buf,y; clc; adc
-/// #1; sta __rc2; cpx __rc2; bne`: seven instructions and 13 bytes a trip. Ours
-/// is `tax; sta buf,x; clc; adc #1; cmp rc2; bne`, six and 11. An earlier
-/// version of this test asked for `cpx` with the index in `x`, which the pin
-/// does not do either.
+/// #1; sta __rc2; cpx __rc2; bne`: six instructions before the branch, 13 bytes
+/// a trip. Ours is `tax; sta buf,x; clc; adc #1; cmp rc2; bne`: five and 11. An
+/// earlier version of this test asked for `cpx` with the index in `x`, which
+/// the pin does not do either.
 #[test]
-fn a_counted_loop_is_no_longer_than_llvm_mos_s() {
+fn a_counted_loop_is_no_longer_than_llvm_mos() {
     let ir = module(
         "@buf = global [16 x i8] zeroinitializer\n\
          define void @f(i8 %unused, i8 %n) {\n\
@@ -894,7 +894,11 @@ fn a_counted_loop_is_no_longer_than_llvm_mos_s() {
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
     let start = lines.iter().position(|line| line.starts_with("__r_f_b1:")).expect("the loop label") + 1;
     let end = lines[start..].iter().position(|line| line.starts_with("bne")).expect("the loop branch") + start;
-    assert!(end - start < 7, "the loop is {} instructions before its branch, llvm-mos's is 6:\n{text}", end - start);
+    assert!(
+        end - start <= 5,
+        "the loop is {} instructions before its branch, ours is 5 and llvm-mos's 6:\n{text}",
+        end - start
+    );
 }
 
 /// A function that returns what its last call returned was `jsr f; rts`: four
