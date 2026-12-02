@@ -2831,7 +2831,7 @@ impl<'a> Analyzer<'a> {
     fn grows_more_than_it_saves(&self) -> bool {
         let Some(tti) = self.site.tti else { return false };
         let rate = tti.inline_policy().by_rate;
-        // DEVIATE UNROLL-SPEED-TRIAL: the compile that takes no inline that
+        // DEVIATE Z80-UNROLL-SPEED-TRIAL: the compile that takes no inline that
         // adds bytes; a compile of the pin's decisions notes each
         // growing inline it takes, for a driver to try that variant.
         let rate = if rate > 0 && trial::speed_unroll().is_some_and(trial::SpeedUnroll::refuses_inline_growth) {

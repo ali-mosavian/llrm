@@ -33,10 +33,11 @@ BASELINE = ROOT / "tools/deviate_baseline.txt"
 OWNERS = ROOT / "tools/deviate_owners.txt"  # targets and roles, not sessions
 SCAN = ("crates", "tools", "docs/working")
 SKIP_TEXT = ("_tests.rs", "/tests/", "/test_", "deviate.py", "deviate_baseline.txt", "-rows.md", "_rows.md", "rows.md")
-ID = r"(?=[A-Za-z0-9-]*[0-9-])[A-Z][A-Z0-9]*(?:-[A-Za-z0-9]+)*[a-z]?|[0-9]+(?:-[A-Za-z0-9]+)*"  # an id has a digit or a hyphen: `DEVIATE FROM` is prose; `6502-COMMUTE` is one id
-HEAD = re.compile(rf"(?<!numbered )\bDEVIATE\s+(?P<id>{ID})\b")
 NAME = r"[A-Za-z0-9][A-Za-z0-9_-]*"
 DATE = r"\d{4}-\d\d-\d\d"
+ID = r"(?=[A-Za-z0-9-]*[0-9-])[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*"  # segments joined by hyphens, any case, a digit or a hyphen in it: `6502-COMMUTE`, `3b-1`, `z80-lsr-drop`; `DEVIATE FROM` is prose
+BARE = rf"[A-Z]{{2,}}(?=\s*[(,;]\s*(?:owner|exit)\b|\s+{NAME}\s+{DATE}\b)"  # `THROUGHPUT (owner m64, exit ...)`: a word alone is an id only where its own declaration names both
+HEAD = re.compile(rf"(?<!numbered )\bDEVIATE\s+(?P<id>{ID}|{BARE})\b")
 STRICT = re.compile(rf"^\s+(?P<owner>{NAME})\s+(?P<exit>{DATE})\b")
 OPENER = re.compile(r"\s*(?:(?P<paren>\()|(?P<comma>[,;])(?=\s*(?:owner|exit)\b)|(?P<colon>:|,[^,.;:()]{1,60}:))")  # `DEVIATE 12, no `ptrtoaddr`:` titles its declaration
 MORE = re.compile(rf"\s*(?:,|/|\band\b)\s*(?P<id>{ID})\b(?!-)")  # `DEVIATE LG1, LG2:` and `DEVIATE A / B:` declare both

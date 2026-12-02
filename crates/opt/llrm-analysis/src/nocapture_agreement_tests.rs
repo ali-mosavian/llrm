@@ -20,7 +20,7 @@ fn parameters(module: &mut Module) -> Vec<(String, bool, bool, bool)> {
         .map(|(_, _, function)| function.parameter_attrs.iter().map(|attrs| Facts::of(attrs).no_capture()).collect())
         .collect();
     let layout = layout(module);
-    crate::functionattrs::infer_module(module, &layout, llrm_mir::target::Machine::spaces(&llrm_mir::target::Neutral));
+    crate::functionattrs::infer_module(module, &layout);
     let verify = Verify::new(module, &layout, 8);
     let mut found = Vec::new();
     for ((id, global, function), stated) in module.functions().zip(stated) {
