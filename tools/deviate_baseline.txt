@@ -685,6 +685,3 @@ SD2xx until 2026-12-08
 SELB until 2026-12-08
 ZIMM until 2026-12-08
 z80-callinline-price until 2026-12-08
-F1-SETCC until 2026-12-04
-F1-SINK-FCMP until 2026-12-04
-F1-FASTISEL until 2026-12-04

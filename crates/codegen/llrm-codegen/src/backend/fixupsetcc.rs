@@ -15,7 +15,7 @@
 //! `xor eax,eax; cmp; setl al` is shorter than `cmp; setl al; movzx eax,al`
 //! and has no partial-register write to stall on.
 //!
-//! DEVIATE F1-SETCC (owner x86-m32): the pin keeps the `setcc` result and
+//! DEVIATE F1-SETCC (owner x86-m32, exit 2026-12-31): the pin keeps the `setcc` result and
 //! inserts it into the zeroed register as a sub-register (`INSERT_SUBREG`),
 //! which its coalescer then joins. LIR has no sub-register insert: the `setcc`
 //! here names the register's own value as written and read (one value defined

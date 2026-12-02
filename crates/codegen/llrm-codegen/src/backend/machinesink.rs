@@ -79,11 +79,13 @@
 //! reads them (`SinkInstruction`'s zombie check).
 //! Exit: honor a dead implicit def when LIR marks one.
 //!
-//! DEVIATE F1-SINK-FCMP (owner x86-m32, exit 2026-11-12): the x87 compare is
-//! one pseudo here and writes the flags itself (the pin's `SAHF` does), so
-//! flags defs above it sink. tests_run_c_fcmp_all -Os m32 grew 4600 -> 4728 B
-//! (pin llc 6296); the cause is not yet read. Exit: cause found and fixed, or
-//! the growth shown to be the pin's own.
+//! DEVIATE F1-SINK-FCMP (owner x86-m32, exit 2026-12-31): the x87 compare is
+//! one pseudo here and writes the flags itself (the pin has `FNSTSW16r` and
+//! `SAHF` apart, and `SAHF` defines the flags from `AH`), so a flags def above
+//! it sinks. tests/run/c fcmp_all -Os m32: ours 5,628 B against the pin's
+//! 4,899 B (row F1-SINK-FCMP-1); the deviation's own share is not measured.
+//! Exit: the compare translated as `FNSTSW16r` + `SAHF` with a separate flags
+//! def, or the growth shown to be the pin's own.
 //!
 //! DEVIATE M7 (no number): an instruction whose pinned operands are all
 //! sources (the count of `shld`/`shl r, cl`) stays, as the pin's `$cl = COPY`
