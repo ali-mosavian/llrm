@@ -1,4 +1,4 @@
-# M1-MUL: a divide-by-constant probe, 2026-12-02
+# the divide-by-constant price: a divide-by-constant probe, 2026-12-02
 
 > **Correction 2026-12-02.** m32: the old combined switch = M1-only (3-way probe: M1ALL = M1-only exactly); m16: confounded with SD446's `chain_at_speed`, not separated. The 3-way probe (switch at M1's consumers, SD446's fallback, both) is not additive: parts -45,977 ins / +57,339 clocks, both -35,982 / +31,987. Pin on this probe (clang d1106deb71cc, `-m32 -march=i486`): O1/O2/O3 16 `imul`, 0 `lea`, 0 `div`; Os 8 `imul`. Ours at the tip, O2: 12 `imul`, 26 `lea`, 0 `idiv`.
 
@@ -40,3 +40,11 @@ int main(void)
     return 0;
 }
 ```
+
+## Result after the drop
+`divide_product_clocks` prices a divide's product with `pin_multiply_clocks`,
+the clocks of the chain `combineMul` emits. Objects are byte-identical to the
+tip: QB m32 and m64, 126 modules at O1-O3 and Os, 0 differ (A/A 0); x86-m16
+`os_bytes`, 231 files, 1,005,647 B both; identity on tests/run/c at m16/m32/m64,
+no DIFF. The M1 effect at m32 was the SD446-emitted chain priced where it is
+emitted (DEVIATE SD446-MUL).

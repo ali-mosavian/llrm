@@ -705,19 +705,6 @@ impl llrm_mir::target::Machine for LoweredTarget {
         self.machine.huge_window()
     }
 
-    fn multiply_by(
-        &self,
-        factor: i64,
-    ) -> i64 {
-        use crate::backend::arithmetic;
-        let multiply =
-            arithmetic::immediate_multiply(self.cpu, factor).unwrap_or_else(|_| self.machine.costs().multiply);
-        match arithmetic::cheapest_chain(factor, self.cpu) {
-            Ok(Some((_, clocks))) => clocks.min(multiply),
-            _ => multiply,
-        }
-    }
-
     fn load_may_trap(
         &self,
         width: u64,
