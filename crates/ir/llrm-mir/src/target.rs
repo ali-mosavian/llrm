@@ -176,10 +176,10 @@ pub struct Tuning {
     /// environment variable `LLRM_IPRA_BINDS_LOCAL` turns it on for a run.
     pub ipra_binds_local: bool,
     /// DEVIATE IPRA-OS-TRIAL (beyond the pin; owner x87, exit
-    /// 2026-12-05): at -Os a module where a function calls a locally binding
+    /// 2026-12-31): at -Os a module where a function calls a locally binding
     /// one is assembled again with `ipra_binds_local` and the smaller object
-    /// kept. QB core m64 Os -426 B, tests/c Os -190 B, none worse. false: the
-    /// pin's.
+    /// kept. QB m64 Os -396 B over 126 objects (15 better, 0 worse;
+    /// 2026-12-02), tests/c Os -190 B, none worse. false: the pin's.
     pub ipra_trial_at_size: bool,
     /// Whether the -Os inliner counts the saving of a callee that goes with its
     /// last call in instruction units, as the pin does. False (D13): the

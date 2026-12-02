@@ -462,7 +462,7 @@ impl llrm_target::Target for M64 {
                             // DEVIATE LFTR-SIZE (owner x86-m64): see Tuning.
                             lftr_size_budget: 1,
                             // DEVIATE IPRA-OS-TRIAL (owner x87, exit
-                            // 2026-12-05): see Tuning.
+                            // 2026-12-31): see Tuning.
                             ipra_trial_at_size: true,
                             // DEVIATE PHIOPT-ARM (owner x87, exit
                             // 2027-01-31, or when the pin's is within 0.2%
