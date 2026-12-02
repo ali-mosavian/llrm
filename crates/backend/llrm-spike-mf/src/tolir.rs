@@ -418,6 +418,9 @@ impl<T: Target> Converted<T> {
                     .iter()
                     .map(|one| {
                         let Some(&(from, at)) = self.origin.get(ordinal_of(one)) else { return Arc::clone(one) };
+                        if at == MADE_JUMP {
+                            return Arc::clone(one);
+                        }
                         if is_shared_copy(one) {
                             return Arc::clone(one);
                         }
@@ -2527,6 +2530,47 @@ fn substitute<'a, T: Target>(
     Ok(made)
 }
 
+/// The synthesized jump of [`explicit_fall_throughs`] in `origin`.
+const MADE_JUMP: usize = usize::MAX;
+
+/// Every reachable block that falls into the next one ends in a jump to it
+/// (`jmp`, an instruction of no origin): the shared stages that copy or
+/// remove blocks read LIR whose blocks end in jumps (the pin's selection
+/// emits none to the block laid out next, and the stage knows that).
+/// [`from_ssa`] drops such a jump again when it still goes to the next block.
+fn explicit_fall_throughs<T: Target>(
+    function: &MFunction<T::Class>,
+    converted: &mut Converted<T>,
+) {
+    for at in 0..function.blocks.len().saturating_sub(1) {
+        let block = &function.blocks[at];
+        if !converted.reachable[at] || block.insts.last().is_some_and(|inst| inst.barrier) {
+            continue;
+        }
+        let ordinal = converted.origin.len() as i64;
+        converted.origin.push((at, MADE_JUMP));
+        let jump = numbered(
+            Insn::new(
+                2 * ordinal,
+                Some((2 * ordinal, 2 * ordinal + 1)),
+                Some(Semantics {
+                    name: Some("jmp".into()),
+                    target: Some(at as i64 + 1),
+                    ..Semantics::new(Operation::Jump)
+                }),
+                Vec::new(),
+                Vec::new(),
+            ),
+            ordinal,
+        );
+        let mut lir = LirBlock::clone(&converted.body.blocks[at]);
+        let mut insns: Vec<Arc<Insn>> = lir.insns.iter().cloned().collect();
+        insns.push(Arc::new(jump));
+        lir.insns = insns.into();
+        converted.body.blocks[at] = LirBlockRef::from(lir);
+    }
+}
+
 /// A shared machine stage's result as a machine function again: the stage ran
 /// on [`to_ssa_lir`]'s body and may have removed instructions, moved them
 /// between blocks, renamed the values they read, removed blocks, copied an
@@ -2696,7 +2740,7 @@ pub fn from_ssa<T: Target>(
             .ok_or_else(|| format!("{name}: a phi reads from a block the stage removed"))
     };
     let mut blocks = Vec::with_capacity(body.blocks.len());
-    for lir in body.blocks.iter() {
+    for (now, lir) in body.blocks.iter().enumerate() {
         let at = lir.at as usize;
         if !converted.reachable[at] {
             let mut block = original.blocks[at].clone();
@@ -2720,6 +2764,16 @@ pub fn from_ssa<T: Target>(
                     Kind::Copy,
                     vec![Operand::Def(register(to)?), Operand::Use(register(from)?)],
                 ));
+                continue;
+            }
+            // a jump to the next block that nothing needed stays implicit
+            if converted.origin.get(ordinal_of(insn)).is_some_and(|(_, at)| *at == MADE_JUMP) {
+                let to = insn.what.as_ref().and_then(|what| what.target).ok_or_else(|| format!("{name}: a jump to nowhere"))?;
+                let next = body.blocks.get(now + 1).map(|block| block.at);
+                if next != Some(to) {
+                    let id = original.blocks.get(to as usize).ok_or_else(|| format!("{name}: a jump to a block it made"))?.id;
+                    insts.push(T::branch_to(id).ok_or_else(|| format!("{name}: the target has no jump to put where a block fell through"))?);
+                }
                 continue;
             }
             let old = before[&(ordinal_of(insn) as i64)];
@@ -2817,7 +2871,25 @@ pub fn host_ssa<T: Target>(
 where
     T::Class: 'static,
 {
-    let converted = to_ssa_lir::<T>(function, registers)?;
+    host_ssa_with::<T>(function, registers, false, stage)
+}
+
+/// [`host_ssa`] for a stage that copies or removes blocks: `explicit`
+/// gives the blocks that fall through a jump to the next one
+/// ([`explicit_fall_throughs`]).
+pub fn host_ssa_with<T: Target>(
+    function: &MFunction<T::Class>,
+    registers: Regs,
+    explicit: bool,
+    stage: impl FnOnce(llrm_codegen::backend::precse::Constrain) -> Box<dyn llrm_codegen::model::passes::LIRTransform>,
+) -> Result<MFunction<T::Class>, String>
+where
+    T::Class: 'static,
+{
+    let mut converted = to_ssa_lir::<T>(function, registers)?;
+    if explicit {
+        explicit_fall_throughs::<T>(function, &mut converted);
+    }
     let known = function.classes.len() as u32;
     let classes = Rc::new(RefCell::new(function.classes.clone()));
     let oracle: llrm_codegen::backend::precse::Constrain = {

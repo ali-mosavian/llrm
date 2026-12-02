@@ -1192,11 +1192,13 @@ fn items_once(
             }
             function.odds = Some(edge_odds(module, name)?);
             expand_cmov(&mut function)?;
+            dumpfn(&function, "before");
             jc(&function, "before early td");
             if options.shared_early_tail_dup {
                 function = crate::regalloc::shared_early_tail_duplicate(&function, wants_size)?;
             }
             jc(&function, "after early td");
+            dumpfn(&function, "after");
             if licm_runs(options, wants_size) {
                 function = crate::regalloc::shared_licm(&function, wants_size)?;
             } else if licm_trial_wanted(options, wants_size) {
@@ -1858,6 +1860,18 @@ pub fn mid_end_narrowing(
         declared.place(&mut module)?;
     }
     Ok(module)
+}
+
+/// TEMPORARY: `LLRM_DUMPFN=name` prints the function's blocks.
+fn dumpfn(function: &crate::mfunc::MFunction, stage: &str) {
+    if std::env::var("LLRM_DUMPFN").is_ok_and(|v| v == function.name) {
+        eprintln!("=== {} {}", function.name, stage);
+        for (at, b) in function.blocks.iter().enumerate() {
+            eprintln!("bb{} id{}", at, b.id);
+            for p in &b.phis { eprintln!("   phi {:?} <- {:?}", p.result, p.incoming); }
+            for i in &b.insts { eprintln!("   {:?} {:?}", i.kind, i.operands); }
+        }
+    }
 }
 
 /// TEMPORARY (not committed): `LLRM_JMPCOUNT=1` prints the JMP32j count per stage.
