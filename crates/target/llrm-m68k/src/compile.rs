@@ -1323,9 +1323,11 @@ fn items_once(
     crate::ccrcopy::drop_redundant_restores(&mut function, &assignment);
     branch_fold(&mut function, &assignment, wants_size);
     if !wants_size {
-        // The pin duplicates a computed jump's block here at any size, up to
-        // `POST_ALLOCATION_COMPUTED_JUMP_SIZE` (TailDuplicator.cpp#L617);
-        // gcc's `duplicate_computed_gotos` is off when optimizing for size.
+        // The pin copies a computed jump's block here, up to
+        // `POST_ALLOCATION_COMPUTED_JUMP_SIZE` (TailDuplicator.cpp#L617).
+        // DEVIATE DISPATCH-DUP-OS m68k 2026-12-31 (not at -Os: QB 68020 `exec.c`
+        // +2,604 B, 68000 +2,880 B, nothing else moves; the pin copies at any
+        // size, gcc's `duplicate_computed_gotos` is off at -Os)
         llrm_spike_mf::taildup::tail_duplicate_computed_jumps(
             &mut function,
             llrm_spike_mf::taildup::POST_ALLOCATION_COMPUTED_JUMP_SIZE,
