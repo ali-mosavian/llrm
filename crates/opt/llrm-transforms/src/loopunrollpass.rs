@@ -1328,7 +1328,9 @@ fn trial_size(
         return unrolled_size;
     }
     let reach = run.tti.unroll_o1_analyzed_trips().unwrap_or(0).max(trips);
-    analyze_loop_unroll_cost(run, se, analyzed, lp, trips, eph, limit, reach, None, false)
+    // a call the copies keep is priced, as the doc above says (m68k only:
+    // #11144 dropped this)
+    analyze_loop_unroll_cost(run, se, analyzed, lp, trips, eph, limit, reach, None, true)
         .map_or(unrolled_size, |cost| unrolled_size.min(u64::from(cost.unrolled_cost)))
 }
 
