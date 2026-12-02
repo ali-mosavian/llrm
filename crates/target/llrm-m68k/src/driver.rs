@@ -514,7 +514,7 @@ fn lowered_once(
     // The pipeline sees an atomic access as a call it cannot move; then the
     // target's own form: the pin selects a plain `move` for an atomic load
     // or store of at most 32 bits (M68kInstrAtomics.td).
-    // DEVIATE M68K-ATOMIC-INLINE-FRONTEND (owner w9, review 2027-01-31): see
+    // DEVIATE M68K-ATOMIC-INLINE-FRONTEND (owner m68k, review 2027-01-31): see
     // `atomic::generic_accesses_inlined`.
     program.modules.iter_mut().try_for_each(|module| llrm_mir::atomic::generic_accesses_inlined(module, 32))?;
     program.modules.iter_mut().try_for_each(llrm_mir::atomic::hidden)?;

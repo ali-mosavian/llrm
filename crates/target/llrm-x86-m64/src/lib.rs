@@ -444,7 +444,7 @@ impl llrm_target::Target for M64 {
                             // exit 2026-12-12): see Tuning. QB m64 Os -119 B
                             // (synth -63, dialog -56), no file worse.
                             late_memcpyopt_at_size: true,
-                            // DEVIATE SINK-COMMON-SIZE (owner w12, exit
+                            // DEVIATE SINK-COMMON-SIZE (owner anyisa, exit
                             // 2026-12-05; pin SimplifyCFG.cpp
                             // sinkCommonCodeFromPredecessors in the late slot
                             // only, gcc cfgcleanup.c try_crossjump_bb): the m32
@@ -473,17 +473,17 @@ impl llrm_target::Target for M64 {
                             // +1.9..+2.3% instructions, loop_epilogue_sum
                             // +0.5..+0.9%, +16..+48 B; QB +16..+49 B.
                             phiopt_one_feeding_statement: true,
-                            // DEVIATE SD443 (owner w9, exit 2026-11-24: a
+                            // DEVIATE SD443 (owner x86, exit 2026-11-24: a
                             // constant-argument pass after inlining, as gcc's
                             // IPA-CP): see the m32 entry; m64 -O2
                             // memory_expansion.c text -3281 B.
                             second_ipsccp: true,
-                            // DEVIATE SD-DIVMAG (owner w12, exit 2026-12-22):
+                            // DEVIATE SD-DIVMAG (owner x86, exit 2026-12-22):
                             // the m32 entry at m64;
                             // see `Tuning::sdiv_by_magnitude`.
                             sdiv_by_magnitude: true,
                             // DEVIATE GVN-PRE-OPTSIZE, MERGEFUNC-OS,
-                            // REP-MOVS-OS (owner w12, exit 2026-12-22):
+                            // REP-MOVS-OS (owner x86, exit 2026-12-22):
                             // m32's -Os entries, see their `Tuning` fields.
                             // QB -Os 11-24: m64 -778 /
                             // -154 / -135 B, none crosses the best bar.
@@ -528,9 +528,10 @@ impl llrm_target::Target for M64 {
                             // llrm-target-x86-m64-b, exit 2026-12-12): see
                             // Tuning.
                             truth_compare_xor: true,
-                            // DEVIATE MUL-OS64 (owner w9, exit 2026-11-20): the
-                            // m32 MUL-OS entry at m64; gcc keeps the
-                            // 3-byte `imul` at -Os where the pin makes
+                            // DEVIATE MUL-OS64 (owner x86-m64, exit
+                            // 2026-11-20): the m32 MUL-OS entry at m64; gcc
+                            // keeps the 3-byte `imul` at -Os where the pin
+                            // makes
                             // `mov; shl; sub` (x * 31). select_of_constants -Os
                             // was +1519 B against the old selector.
                             imul_at_size: true,
@@ -551,12 +552,11 @@ impl llrm_target::Target for M64 {
                             // though the bytes reach the bar there.
                             inline_threshold_o1: Some(112),
                             inline_threshold_o2: Some(150),
-                            // DEVIATE TRIAL-CAP-M64 (owner x86-m64, exit
-                            // 2026-12-20), as TRIAL-CAP-M32: the pin builds
-                            // once. A module with a function of more
-                            // than `TRIAL_INSTS_MAX` IR instructions takes
-                            // no -Os trial, each of which re-runs the mid-end
-                            // over all of it.
+                            // TRIAL-CAP (`Tuning::trial_insts_max`), as
+                            // m32: the pin builds once. A module with a
+                            // function of more than `TRIAL_INSTS_MAX` IR
+                            // instructions takes no -Os trial, each of which
+                            // re-runs the mid-end over all of it.
                             trial_insts_max: Some(TRIAL_INSTS_MAX),
                             rep_stos_at_size: true,
                             rep_stos_at_size_max: u64::MAX,
@@ -643,7 +643,7 @@ impl llrm_target::Target for M64 {
                             // only where the chain is no larger than
                             // the `imul`.
                             price_pin_multiplies: true,
-                            // DEVIATE LFTR1 (owner w12, review 2026-12-20):
+                            // DEVIATE LFTR1 (owner anyisa, review 2026-12-20):
                             // see `Tuning::lftr_any_stride`.
                             lftr_any_stride: true,
                             // DEVIATE REC-2, as m32
@@ -659,7 +659,7 @@ impl llrm_target::Target for M64 {
                             // 2026-11-30), as m32: copies are 2 deep at -O2
                             // and -O3, not gcc's 8.
                             recursive_inlining_depth: Some((2, 2)),
-                            // DEVIATE REC5-1 (owner w2,
+                            // DEVIATE REC5-1 (owner x86,
                             // exit 2026-11-20), as m32.
                             ipsccp_widen_keeps_sign: true,
                             ipsccp_widen_keeps_sign_at_size: true,
@@ -691,7 +691,7 @@ impl llrm_target::Target for M64 {
                                 wide_piece: 8,
                                 narrow_piece: 6,
                             }),
-                            // DEVIATE IMM-1 (owner greedy-os-causes, exit
+                            // DEVIATE IMM-1 (owner x86, exit
                             // 2026-11-20): see Tuning.
                             immediate_forms_at_size: true,
                             // DEVIATE DIVCONST-SIZE (owner x86-m64): see

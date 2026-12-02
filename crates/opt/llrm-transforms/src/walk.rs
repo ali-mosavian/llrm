@@ -197,7 +197,7 @@ impl ProgramPass for ModuleIpo {
                 modules[at].changed(id);
             }
         }
-        // DEVIATE W1 (narrowed, owner w10, exit 2026-11-24): the pin's
+        // DEVIATE W1 (narrowed, owner anyisa, exit 2026-11-24): the pin's
         // `deadargelim` follows the CGSCC walk, so the inliner prices a call
         // with the arguments nothing reads (x_idioms -Os `sumlong`, cost -10).
         // With the copier on, or at -Os, a function that calls itself loses
@@ -264,13 +264,14 @@ pub struct Walk {
     pub rerun_unchanged: bool,
 }
 
-/// DEVIATE REC-1: the recursion a program is given. `-finline-recursive` asks
-/// for gcc's (copies of a function in itself to depth 3, any size); a target
-/// that states bounds (`Tti::recursive_inlining`) takes those by default when
-/// optimizing for speed (-O2 and -O3: gcc inlines no function at -O1) and
-/// inlining is on (`-fno-inline-functions` asks for no copies of a body, a
-/// recursive one included). `-fno-inline-recursive` or neither: the pin's
-/// inliner, which copies no recursive callee (`IsRecursiveCall`).
+/// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands): the
+/// recursion a program is given. `-finline-recursive` asks for gcc's (copies of
+/// a function in itself to depth 3, any size); a target that states
+/// bounds (`Tti::recursive_inlining`) takes those by default when optimizing
+/// for speed (-O2 and -O3: gcc inlines no function at -O1) and inlining is on
+/// (`-fno-inline-functions` asks for no copies of a body, a recursive one
+/// included). `-fno-inline-recursive` or neither: the pin's inliner, which
+/// copies no recursive callee (`IsRecursiveCall`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Recursion {
     pub depth: usize,

@@ -118,11 +118,13 @@ pub struct RealMode {
     /// (trips, bar): an `optsize` loop of at most that many trips is fully
     /// unrolled under that unrolled size (DEVIATE U1). (0, 0): the pin's.
     pub unroll_size_few_trips: (u32, u32),
-    /// DEVIATE REC-1: (depth, callee size) of the recursion taken at speed;
-    /// none: the pin's.
+    /// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands):
+    /// (depth, callee size) of the recursion taken at speed; none: the
+    /// pin's.
     pub recursive_inlining: Option<(u32, i64)>,
-    /// DEVIATE REC-1: the ceilings of the priced copies of a function in
-    /// itself (`Tti::priced_self_inlining`); none: `recursive_inlining`.
+    /// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands): the
+    /// ceilings of the priced copies of a function in itself
+    /// (`Tti::priced_self_inlining`); none: `recursive_inlining`.
     pub priced_self_inlining: Option<(u32, i64)>,
 }
 
@@ -1352,8 +1354,13 @@ impl Tti for X86 {
         self.tuning.rep_stos_at_size_max
     }
 
-    fn trial_insts_max(&self) -> Option<usize> {
-        self.tuning.trial_insts_max
+    fn trial_builds(
+        &self,
+        at_size: bool,
+        largest: usize,
+        full: usize,
+    ) -> usize {
+        self.tuning.trial_builds(at_size, largest, full)
     }
 
     fn rep_stos_priced_unit(&self) -> bool {

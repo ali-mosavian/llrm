@@ -225,7 +225,6 @@ impl Coalescer {
                 joins_global_copies: true,
                 joins_pinned_copies: false,
                 keeps_split_params: self.keeps_split_params,
-                joins_sub_registers: true,
                 joins_lanes: false,
                 joins_loop_carried_first: false,
                 aliases: Default::default(),

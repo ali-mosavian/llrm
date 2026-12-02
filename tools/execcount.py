@@ -9,6 +9,10 @@ pair therefore run from one directory, with exe paths of one length, the same ar
 A program that polls the clock or ticks on SIGALRM (the QB runtime does both) still moves run to run: an A/A of one
 m68k QB binary spread 0.12%. Both sides then link `detclock.c` (`detclock_link_args`), a clock that advances a fixed
 step per read; `same_setup` refuses a pair where one side has it and the other does not.
+
+The shims are found by marker strings in the image (`carries`), or by the symbols #11152's builds carried. A
+--detclock build from before #11152 reads as on the real clock: relink it, and a count taken with it names the
+harness sha.
 """
 import os
 import shutil
@@ -147,26 +151,43 @@ def unwrapped_time_sources(objects) -> set[str]:
     return {line.split()[-1] for line in undefined.splitlines() if line.strip() and not line.endswith(":")} & TIME_SOURCES
 
 
-def defines(exe, symbol: str) -> bool:
+# The symbols the shims of #11152 (771e6ed4b4) carried before the marker strings: builds linked then still count.
+OLD_SHIM_SYMBOLS = {"detclock": "llrm_detclock_step_ns", "qbsimclock": "simulated_clock"}
+
+
+def carries(exe, shim: str) -> bool:
+    """Whether `exe` links `shim` (detclock, qbsimclock): its marker string is in the image. Not a symbol name: strip
+    and LTO drop or rename those, and the image would read as on the real clock."""
+    if f"llrm-clock-marker:{shim}".encode() in Path(exe).read_bytes():
+        return True
     symbols = subprocess.run(["nm", str(exe)], capture_output=True, text=True).stdout
-    return any(line.endswith(f" {symbol}") for line in symbols.splitlines())
+    return any(line.endswith(f" {OLD_SHIM_SYMBOLS[shim]}") for line in symbols.splitlines())
 
 
 def detclock_linked(exe) -> bool:
-    return defines(exe, "llrm_detclock_step_ns")
+    return carries(exe, "detclock")
 
 
 def conditions(exe) -> str:
     """The setup an A/B line states: `CONDITIONS`, the clock the sides ran on, and whether QB ran on its simulated
     clock (`qbsimclock.c`)."""
     clock = "fixed clock (detclock)" if detclock_linked(exe) else "real clock"
-    simulated = ", QB simulated clock (qbsimclock)" if defines(exe, "simulated_clock") else ""
+    simulated = ", QB simulated clock (qbsimclock)" if carries(exe, "qbsimclock") else ""
     return f"{CONDITIONS}, {clock}{simulated}"
 
 
 def count_pair(launcher: tuple[str, ...], a: Run, b: Run, timeout: int = 3600) -> tuple[int | None, int | None]:
     same_setup(a, b)
     return count(launcher, a, timeout), count(launcher, b, timeout)
+
+
+def count_set(launcher: tuple[str, ...], runs: list[Run], timeout: int = 3600) -> list[int | None]:
+    """Each run counted once, after `same_setup` has held every one of them against the first: a set of sides that
+    start alike. A pair counts its A twice or more; a set stages A twice (at its own path and at a copy, the A/A that
+    is the noise) and every other side once."""
+    for other in runs[1:]:
+        same_setup(runs[0], other)
+    return [count(launcher, run, timeout) for run in runs]
 
 
 def spread(a: int, b: int) -> float:

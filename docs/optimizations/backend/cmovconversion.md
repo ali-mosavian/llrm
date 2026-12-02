@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/cmovconversion.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/cmovconversion.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/cmovconversion.rs sha256:4cba1dde7cb535d344cd0e8f3d27d335ae2af0be17740f383524b216fdfad179 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/cmovconversion.rs sha256:ca64f6c3292c8b573044b4b8597dc5f00c4f00b646d404bb1b8f946c508bf730 -->
 
 # cmovconversion
 
@@ -35,7 +35,7 @@ On SSA, after `combiner` and before `machinelicm` (the pin's `addILPOpts`),
 at every -O level but -O0.
 
 ## Limits
-DEVIATE CMC1 (owner w2, exit 2026-12-05: latencies from a per-target
+DEVIATE CMC1 (owner x86, exit 2026-12-05: latencies from a per-target
 scheduling model, else the row stays; audited 2026-11-08,
 [permalink](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86CmovConversion.cpp#L487)):
 the latency of an instruction is the target description's row for its
@@ -43,7 +43,7 @@ form (`form_of`), not the scheduling model's; a copy takes 0, a form with
 no row 1. The misprediction penalty is the target's `mispredict_penalty`;
 with none stated only the load groups convert.
 
-DEVIATE CMC2 (owner w2, exit 2026-12-05: the LIR carries `SUBREG_TO_REG`,
+DEVIATE CMC2 (owner x86, exit 2026-12-05: the LIR carries `SUBREG_TO_REG`,
 else the row stays; audited 2026-11-08,
 [permalink](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86CmovConversion.cpp#L342)):
 the `SUBREG_TO_REG` that relies on a 32-bit `cmov` zeroing the upper half

@@ -70,6 +70,7 @@ use llrm_mir::callgraph::{CallGraph, direct_only};
 use llrm_mir::context::GlobalId;
 use llrm_mir::module::Module;
 
+use crate::backend::reads;
 use crate::model::ir::{self, Loc};
 use crate::model::lir::LirBody;
 use crate::support::hash::IndexMap;
@@ -245,6 +246,15 @@ impl CalleeFacts {
         &self,
         name: &str,
     ) -> bool {
+        let found = self.uncalled_unlogged(name);
+        reads::note(|| reads::Read::Uncalled(name.to_owned(), found));
+        found
+    }
+
+    pub(crate) fn uncalled_unlogged(
+        &self,
+        name: &str,
+    ) -> bool {
         self.uncalled.contains(name)
     }
 
@@ -259,7 +269,32 @@ impl CalleeFacts {
         arch: &dyn llrm_target::Target,
         name: &str,
     ) -> i64 {
+        self.note_alignments(arch, name);
         self.forced_alignment.unwrap_or_else(|| self.convention_alignment(arch, name))
+    }
+
+    /// `stack_alignment` and `object_alignment`, not logged.
+    pub(crate) fn alignments_unlogged(
+        &self,
+        arch: &dyn llrm_target::Target,
+        name: &str,
+    ) -> (i64, i64) {
+        let convention = self.convention_alignment(arch, name);
+        (
+            self.forced_alignment.unwrap_or(convention),
+            convention.min(arch.stack_alignment().max(arch.stack_slot_bytes())),
+        )
+    }
+
+    fn note_alignments(
+        &self,
+        arch: &dyn llrm_target::Target,
+        name: &str,
+    ) {
+        reads::note(|| {
+            let (stack, object) = self.alignments_unlogged(arch, name);
+            reads::Read::Alignment(name.to_owned(), stack, object)
+        });
     }
 
     /// `stack_alignment` before `-mstack-alignment=` widens it.
@@ -287,7 +322,8 @@ impl CalleeFacts {
         arch: &dyn llrm_target::Target,
         name: &str,
     ) -> i64 {
-        self.convention_alignment(arch, name).min(arch.stack_alignment().max(arch.stack_slot_bytes()))
+        self.note_alignments(arch, name);
+        self.alignments_unlogged(arch, name).1
     }
 
     /// What each function of the module does to memory, where the facts were
@@ -302,12 +338,30 @@ impl CalleeFacts {
         &self,
         name: &str,
     ) -> bool {
+        let found = self.takes_part_unlogged(name);
+        reads::note(|| reads::Read::TakesPart(name.to_owned(), found));
+        found
+    }
+
+    pub(crate) fn takes_part_unlogged(
+        &self,
+        name: &str,
+    ) -> bool {
         self.eligible.contains(name)
     }
 
     /// What `name` was found to write, where it takes part and has been
     /// machined.
     pub fn written(
+        &self,
+        name: &str,
+    ) -> Option<Written> {
+        let found = self.written_unlogged(name);
+        reads::note(|| reads::Read::Written(name.to_owned(), found.clone()));
+        found
+    }
+
+    pub(crate) fn written_unlogged(
         &self,
         name: &str,
     ) -> Option<Written> {

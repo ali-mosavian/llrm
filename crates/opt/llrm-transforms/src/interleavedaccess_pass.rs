@@ -16,7 +16,7 @@
 //! `selects_interleaved_accesses`.
 //!
 //! # Limits
-//! DEVIATE IAP-1 (owner llrm-w11-coalescer-join, exit 2026-11-24): a load
+//! DEVIATE IAP-1 (owner anyisa, exit 2026-11-24): a load
 //! with extract or binary-operator users (`tryReplaceExtracts`,
 //! `replaceBinOpShuffles`); a sub-vector over 128 bits (several stores);
 //! pointer elements; every 64-bit factor-2 store (the pin keeps those with

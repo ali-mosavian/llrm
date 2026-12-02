@@ -66,6 +66,16 @@ pub fn take_folded() -> bool {
     FOLDED.with(|one| one.replace(false))
 }
 
+/// Note a fold made: a reused function's, taken again.
+pub fn note_folded() {
+    FOLDED.with(|one| one.set(true));
+}
+
+/// Whether the fold is left off, not logged.
+pub fn off() -> bool {
+    OFF.with(std::cell::Cell::get)
+}
+
 /// `body` run with the fold left off: the trial's second compile.
 pub fn without<T>(body: impl FnOnce() -> T) -> T {
     OFF.with(|one| one.set(true));
@@ -87,7 +97,12 @@ impl LIRTransform for LeafFold {
         &mut self,
         body: LirBody,
     ) -> Result<LirBody, String> {
-        if !self.size || OFF.with(|one| one.get()) {
+        if !self.size {
+            return Ok(body);
+        }
+        let off = off();
+        crate::backend::reads::note(|| crate::backend::reads::Read::LeafFoldOff(off));
+        if off {
             return Ok(body);
         }
         let made = folded(&body);

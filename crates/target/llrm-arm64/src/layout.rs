@@ -278,7 +278,7 @@ fn common_tail(
 /// length, and at optsize two instructions are enough where a block is all tail
 /// (`ProfitableToMerge`'s layout-successor and `OptForSize` rules).
 ///
-/// DEVIATE TM-PAIRS-OS (owner w11, review 2027-01-31): at optsize two
+/// DEVIATE TM-PAIRS-OS (owner arm64, review 2027-01-31): at optsize two
 /// instructions are enough for any pair, not only where a block is all tail, as
 /// gcc's cross-jumping (`-fcrossjumping`, `min-crossjump-insns` 2) does: arm64
 /// QB -Os, 156 modules, -1,624 B, 48 modules smaller, none larger, none
@@ -994,9 +994,15 @@ pub fn fold_with_odds(
     // The pin copies in layout order (`TailDuplicator`, then
     // `MachineCopyPropagation`): a jump to the block next to it stays a
     // fall-through.
+    // Each `indirectbr`'s targets, its copies' too: the copy jumps where the
+    // original did.
+    let mut gotos: HashMap<String, Vec<String>> = indirect.iter().cloned().collect();
     for (jumper, original) in
         crate::taildup::tail_duplicate(&mut ordered, optsize, &crate::taildup::computed_gotos(indirect, kept), indirect)
     {
+        if let Some(targets) = gotos.get(&original).cloned() {
+            gotos.entry(jumper.clone()).or_insert(targets);
+        }
         // The copy keeps the original's edge odds (`addSuccessor` with the
         // original's probabilities), which `optimizeBranches` reads below.
         let edges: Vec<(String, u32)> = likelihood
@@ -1009,7 +1015,7 @@ pub fn fold_with_odds(
         }
     }
     crate::taildup::drop_unreferenced(&mut ordered, tables, kept);
-    crate::copyprop::run_lowered(&mut ordered, exits);
+    crate::copyprop::run_lowered(&mut ordered, exits, &gotos);
     // A branch to the next block falls through; a conditional branch over an
     // unconditional one is the inverse conditional (`cbz`/`tbz` too).
     for at in 0..ordered.len() {

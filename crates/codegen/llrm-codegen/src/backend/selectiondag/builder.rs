@@ -165,7 +165,7 @@ pub struct BuilderTarget {
     /// The bits the middle end proves a divide's dividend needs, by divide:
     /// the divide libcall's target hook reads them
     /// (`SelectionDAG::libcall_dividend`). DEVIATE DIV-RANGE-NOTE (owner
-    /// w12, exit 2026-12-13): the pin's libcall has no operand facts but
+    /// z80, exit 2026-12-13): the pin's libcall has no operand facts but
     /// the DAG's known bits; a target opt-in (z80), none elsewhere. Exit:
     /// the ranges ride on the IR as metadata the builder reads and the DAG
     /// asserts.

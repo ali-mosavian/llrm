@@ -1,5 +1,7 @@
-//! DEVIATE FR-LOW: a real unwinder (libgcc's `_Unwind_Backtrace`, run under
-//! qemu) walks through frames whose record is lowest.
+//! DEVIATE FR-LOW arm64 2026-12-31 (closes when ours is at or under the pin at
+//! Os bytes and O3 instrs: class row CLASS-LOOP): a real unwinder (libgcc's
+//! `_Unwind_Backtrace`, run under qemu) walks through frames whose record is
+//! lowest.
 
 use std::path::PathBuf;
 use std::process::Command;

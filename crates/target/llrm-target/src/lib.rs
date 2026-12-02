@@ -665,7 +665,7 @@ pub trait Target {
     /// alignment to the stack alignment
     /// (`MachineFrameInfo::clampStackAlignment`, MachineFrameInfo.cpp#L40);
     /// here the cell keeps its alignment and the stack is left as the
-    /// caller made it (DEVIATE OA-2, owner w2, exit: m16 states its own
+    /// caller made it (DEVIATE OA-2, owner x86-m16, exit: m16 states its own
     /// stack alignment).
     fn can_realign_stack(&self) -> bool {
         true

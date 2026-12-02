@@ -2,7 +2,7 @@
 //! `_v_undef_` forms, and the part of `LowerVECTOR_SHUFFLE` that turns a mask
 //! they match into `ZIP1`/`ZIP2`, `UZP1`/`UZP2` or `TRN1`/`TRN2`.
 //!
-//! DEVIATE S3-1 (owner llrm-w11-coalescer-join, exit 2026-11-24): the pin
+//! DEVIATE S3-1 arm64 2026-12-15 (closes when class row VEC lands): the pin
 //! tries `EXT`, the 4-lane perfect-shuffle table, `INS`, `tryFormConcat`,
 //! `tryWidenMaskForShuffle`, `BSP` and `TBL` after these; here a mask no
 //! permute matches is declined.

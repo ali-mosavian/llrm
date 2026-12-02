@@ -1,5 +1,5 @@
 //! DEVIATE UNROLL-O1-TRIAL (beyond the pin; owner x86-m32-c, exit 2026-12-05)
-//! and DEVIATE ROTATION-TRIAL (beyond the pin; owner greedy-os-causes, exit
+//! and DEVIATE ROTATION-TRIAL (beyond the pin; owner anyisa, exit
 //! 2026-12-05): a module compiled again with one decision of a pass reversed,
 //! kept only if the finished object prices better.
 //!
@@ -32,13 +32,12 @@
 
 use std::collections::BTreeSet;
 
-use llrm_mir::module::Module;
 use llrm_mir::program::Program;
-use llrm_transforms::trial::{self, differing, only};
+use llrm_transforms::trial::{self, differing};
 
-use super::{Options, assembled, assembled_module, compiled_module, optimized_program, stage_files};
+use super::{Options, assembled, compiled_module, optimized_program, stage_files};
 use crate::backend::cpu::Profile;
-use crate::backend::{assemble, combiner, executed, masm};
+use crate::backend::{combiner, executed, masm};
 
 /// The -O1 trial's loop-size limit, on a target that states one.
 fn o1_unroll_limit(options: &Options) -> Option<u32> {
@@ -408,9 +407,6 @@ struct Variant {
     ipra: bool,
     /// The combiner left a chain alone for its -Os size rule.
     chain: bool,
-    /// The functions as this variant's assembly made them, for the second
-    /// assembly of COMBINER-OS-TRIAL to take the unchanged ones from.
-    memo: Option<assemble::Memo>,
 }
 
 /// `program` assembled, noting whether the backend folded a leaf.
@@ -422,11 +418,10 @@ fn built(
     let _ = crate::backend::leaffold::take_folded();
     let _ = trial::take_ipra_matters();
     let _ = combiner::left_at_size();
-    let (built, memo) = assemble::recording(|| assembled(&program, name, options));
-    let built = built?;
+    let built = assembled(&program, name, options)?;
     let ipra = trial::take_ipra_matters();
     let chain = combiner::left_at_size();
-    Ok(Variant { built, program, folded: crate::backend::leaffold::take_folded(), ipra, chain, memo })
+    Ok(Variant { built, program, folded: crate::backend::leaffold::take_folded(), ipra, chain })
 }
 
 /// DEVIATE LEAF-FOLD-TRIAL: where the backend folded a leaf's constant into the
@@ -461,25 +456,20 @@ fn with_leaf_trial(
     // DEVIATE IPRA-OS-TRIAL: the module assembled with the locally binding
     // callees' register facts, kept where the object is smaller.
     if variant.ipra && ipra_trial(options) {
-        let (second, memo) = assemble::recording(|| remade(true, false));
-        let second = second?;
+        let second = remade(true, false)?;
         ipra_on = smaller_than(&variant.built, &second);
         if llrm_support::debug::enabled("trial") {
             eprintln!("trial ipra-local: {}", if ipra_on { "kept" } else { "put back" });
         }
         if ipra_on {
             variant.built = second;
-            variant.memo = memo;
         }
     }
     // COMBINER-OS-TRIAL: where the combiner left a chain
     // for its size rule, the module is assembled with the rule lifted and kept
     // where it is smaller (clocks break a tie).
     if variant.chain && combiner_trial(options) {
-        let second = match &variant.memo {
-            Some(memo) => assemble::reusing(memo, || remade(ipra_on, true)),
-            None => remade(ipra_on, true),
-        }?;
+        let second = remade(ipra_on, true)?;
         chain_on = combiner_pays(&variant.built, &second, options, unpadded)?;
         if llrm_support::debug::enabled("trial") {
             eprintln!("trial combiner-os: {}", if chain_on { "kept" } else { "put back" });
@@ -539,20 +529,20 @@ fn leaf_fold_trial(options: &Options) -> bool {
     options.cpu().is_ok_and(|cpu| cpu.size) && options.arch.leaf_fold_at_size()
 }
 
-/// Whether a function of `module` is over `Tuning::trial_insts_max` (read
-/// through `Tti::trial_insts_max`, as the arm64 and m68k caps are). Those cap
-/// one function's own trial builds; an -Os dimension here re-runs the mid-end
-/// over the whole module, so the bound is module-wide: any function over it
-/// leaves the module no -Os dimension, and it is built once. Read on the
-/// module's own IR.
-fn over_trial_cap(
+/// How many of `full` -Os trial builds `module` makes (`Tti::trial_builds`):
+/// an -Os dimension re-runs the mid-end over the whole module, so the bound is
+/// read on its largest function, counted on its own IR.
+fn trial_builds(
     module: &llrm_mir::module::Module,
     options: &Options,
-) -> bool {
-    let Some(most) = options.cpu().ok().and_then(|cpu| cpu.target().tti()).and_then(|tti| tti.trial_insts_max()) else {
-        return false;
-    };
-    module.functions().any(|(_, _, function)| function.live_instructions() > most)
+    full: usize,
+) -> usize {
+    let largest = module.functions().map(|(_, _, function)| function.live_instructions()).max().unwrap_or(0);
+    options
+        .cpu()
+        .ok()
+        .and_then(|cpu| Some((cpu.size, cpu.target().tti()?)))
+        .map_or(full, |(size, tti)| tti.trial_builds(size, largest, full))
 }
 
 /// `module` compiled as `compiled_module` does and, where the target has
@@ -572,15 +562,20 @@ pub fn compiled_module_trying(
     if let Some(limit) = o1_unroll_limit(options) {
         return compiled_module_at_o1(module, name, options, limit, bytes);
     }
-    let dimensions = if over_trial_cap(&module, options) { Vec::new() } else { Dimension::of(options) };
+    let dimensions = Dimension::of(options);
+    // Each dimension is built alone and again with the others kept.
+    let budget = trial_builds(&module, options, 2 * dimensions.len());
+    let dimensions = if budget == 0 { Vec::new() } else { dimensions };
     if dimensions.is_empty() {
         if !leaf_fold_trial(options) && !ipra_trial(options) && !combiner_trial(options) {
             return compiled_module(module, name, options);
         }
-        let variant = built(optimized_program(module, options)?, name, options)?;
-        return with_leaf_trial(variant, name, options, unpadded);
+        return crate::backend::assemble::memoized(|| {
+            let variant = built(optimized_program(module, options)?, name, options)?;
+            with_leaf_trial(variant, name, options, unpadded)
+        });
     }
-    compiled_module_at_size(module, name, options, &dimensions, unpadded)
+    crate::backend::assemble::memoized(|| compiled_module_at_size(module, name, options, &dimensions, budget, unpadded))
 }
 
 /// UNROLL-O1-TRIAL: the loops under the trial size unrolled by the pin's
@@ -624,18 +619,22 @@ fn compiled_module_at_o1(
 
 /// The -Os trials. The base compile notes what each dimension could reverse.
 /// Each noted dimension is compiled against the base alone, priced on the
-/// functions that differ (the whole module where they are half of it) and
-/// kept or put back; the dimensions that stay are added one at a time and
-/// priced against the code so far. The mid-end runs `1 + k` times for `k` noted
-/// dimensions, plus one for each that stays after the first, where nesting them
-/// ran it `2^k` times.
+/// whole module (its unchanged functions taken from the base's build,
+/// `assemble::memoized`) and kept or put back; the dimensions that stay are
+/// added one at a time and priced against the code so far. The mid-end runs `1
+/// + k` times for `k` noted dimensions, plus one for each that stays after the
+/// first, where nesting them ran it `2^k` times.
 fn compiled_module_at_size(
     module: llrm_mir::module::Module,
     name: &str,
     options: &Options,
     dimensions: &[Dimension],
+    budget: usize,
     unpadded: &dyn Fn(&masm::Module) -> Option<Sizes>,
 ) -> Result<masm::Module, String> {
+    // The builds left: a dimension past them is not tried.
+    let budget = std::cell::Cell::new(budget);
+    let afford = || budget.get().checked_sub(1).map(|left| budget.set(left)).is_some();
     let _ = Noted::take();
     let base_program = optimized_program(module.clone(), options)?;
     let noted = Noted::take();
@@ -656,11 +655,13 @@ fn compiled_module_at_size(
     }
     let mut again = options.clone();
     again.dump = None;
-    // A dimension that stays, with its variant assembled whole or the program
-    // not yet assembled.
-    let mut kept: Vec<(Dimension, (i64, Option<f64>), Result<Variant, Program>)> = Vec::new();
+    // A dimension that stays, with its variant.
+    let mut kept: Vec<(Dimension, (i64, Option<f64>), Variant)> = Vec::new();
     let mut unpaid = Vec::new();
     for dimension in active {
+        if !afford() {
+            continue;
+        }
         let program = dimension.compile(|| optimized_program(module.clone(), &again))?;
         let _ = Noted::take();
         let cut = differing(&base.program.modules[0], &program.modules[0]);
@@ -670,43 +671,17 @@ fn compiled_module_at_size(
         if cut.is_empty() {
             continue;
         }
-        // Pricing the cut twice costs `2 * cut` instructions of backend work,
-        // the variant whole `all`: the cut is the cheaper only while it
-        // is under half.
-        let size = |module: &Module, only: Option<&BTreeSet<String>>| -> usize {
-            module
-                .globals
-                .iter()
-                .filter_map(|global| {
-                    Some((global.name.as_deref()?, global.function().filter(|f| !f.is_declaration())?))
-                })
-                .filter(|(name, _)| only.is_none_or(|cut| cut.contains(*name)))
-                .map(|(_, function)| function.instruction_count())
-                .sum()
-        };
         let price = |one: &masm::Module| {
             Some((
                 unpadded(one)?,
                 rotation_work(one, options, dimension.prices_proven_trips(), dimension.prices_called_work()),
             ))
         };
-        if 2 * size(&base.program.modules[0], Some(&cut)) >= size(&base.program.modules[0], None) {
-            let variant = built(program, name, &again)?;
-            if let (Some(a), Some(b)) = (price(&base.built), price(&variant.built))
-                && dimension.keeps(a, b)
-            {
-                kept.push((dimension, dimension.change(a, b), Ok(variant)));
-            } else {
-                unpaid.push(dimension);
-            }
-            continue;
-        }
-        let each = |program: &Program| assembled_module(&only(&program.modules[0], &cut), program, name, &again).ok();
-        let (Some(first), Some(second)) = (each(&base.program), each(&program)) else { continue };
-        if let (Some(a), Some(b)) = (price(&first), price(&second))
+        let variant = built(program, name, &again)?;
+        if let (Some(a), Some(b)) = (price(&base.built), price(&variant.built))
             && dimension.keeps(a, b)
         {
-            kept.push((dimension, dimension.change(a, b), Err(program)));
+            kept.push((dimension, dimension.change(a, b), variant));
         } else {
             unpaid.push(dimension);
         }
@@ -734,10 +709,7 @@ fn compiled_module_at_size(
     let mut kept = kept.into_iter();
     let Some((first, _, variant)) = kept.next() else { return with_leaf_trial(base, name, options, unpadded) };
     let mut accepted = vec![first];
-    let mut chosen = match variant {
-        Ok(variant) => variant,
-        Err(program) => built(program, name, &again)?,
-    };
+    let mut chosen = variant;
     // OS-OUTLINE-TRIAL is priced before the backend's own trials (IPRA,
     // leaf fold) run, which an outlined call changes (QB m64 scope.c: -12 B
     // priced, +39 B finished). The code without it is kept to decide on the
@@ -751,6 +723,9 @@ fn compiled_module_at_size(
     let (kept_outline, kept): (Vec<_>, Vec<_>) =
         kept.map(|(one, _, _)| one).partition(|one| *one == Dimension::OutlineCalls);
     for dimension in kept.into_iter().chain(unpaid).chain(kept_outline).chain(unpaid_outline) {
+        if !afford() {
+            continue;
+        }
         accepted.push(dimension);
         let program = compiled_with(&accepted, || optimized_program(module.clone(), &again))?;
         let _ = Noted::take();

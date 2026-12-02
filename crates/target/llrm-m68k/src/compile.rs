@@ -526,13 +526,10 @@ fn items_trials(
     let mut options = options;
     let (mut kept, touched) = items_once(module, name, cpu, options, prefixes)?;
     let saved = touched.global_copies;
-    let tuning = crate::dagisel::function::tuning();
-    let cap = if size_build(module, name, options) {
-        tuning.trial_insts_max_at_size.or(tuning.trial_insts_max)
-    } else {
-        tuning.trial_insts_max
-    };
-    if cap.is_some_and(|most| kept.iter().filter(|item| matches!(item, Item::Inst(_))).count() > most) {
+    // TRIAL-CAP (`Tuning::trial_builds`): the function's trials are made
+    // together or not at all.
+    let insts = kept.iter().filter(|item| matches!(item, Item::Inst(_))).count();
+    if crate::dagisel::function::tuning().trial_builds(size_build(module, name, options), insts, 1) == 0 {
         prefixes.capped.set(true);
         return Ok((kept, false, options, (false, false)));
     }
@@ -798,7 +795,7 @@ fn licm_trial_wanted(
 
 /// Whether the shared `MachineLICM` runs on a function.
 ///
-/// DEVIATE M68K-LICM-SPEED (owner w9-tests, exit 2026-11-26): the pin runs it
+/// DEVIATE M68K-LICM-SPEED (owner m68k, exit 2026-11-26): the pin runs it
 /// at every level but -O0. -O2/-O3 run it; -O1 and -Os run it in a trial build
 /// (`licm_trial`) kept only where it pays: a hoisted address holds a register
 /// for the loop and the private passes lose bytes to the spills (-Os +1.5 KB
