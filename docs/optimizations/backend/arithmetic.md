@@ -34,23 +34,11 @@ a dword.
 Results are kept in the profile, as a multiply is asked about again and
 again.
 
-DEVIATE M1-MUL (owner x86-m32, exit 2026-12-15, dropped unless a
-divide-by-constant clock gain is measured by then; row M1-MUL; AM-M1,
-priced): the pin's X86 does a scalar constant multiply by `combineMul`
-([X86ISelLowering.cpp#L51191](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L51191))
-and `decomposeMulByConstant` (#L3636): a `lea` for 3, 5 and 9 (times a power
-of two) and shifts and adds for 2^n +- 1, otherwise `imul`; ours searches
-the CPU profile's clocks (above), so a product like `x*7 + y` in an unrolled
-loop is `lea`s where the pin has `imul`. Price, 2026-10-23, one build with
-the chains switched off by a probe, 71 vsgcc programs at m32: clocks with
-the chains are -5.1% / -5.9% / -6.0% at -O1 / -O2 / -O3, code
-+3072 / +720 / +688 B (the chains cost bytes), -Os identical (no chain is
-chosen; the DAG path since 2026-10-27 takes them at m32 -Os as the pin does:
-+3037 B over 58 objects of tests/run/c, histo and x_dct clocks equal the
-pin's, and keeps `imul` at m16 -Os, where they grow 27 of 175 by 3550 B);
-QCport m16 -38 B at -O1..-O3, 0 at -Os. Instructions against the pin on the
-same IR: lea +471 at -O2 (`docs/working/instruction-gap-vs-pin.md`). Exit:
-none while the clocks decide; reviewed with the tuning phase.
+The divide-by-constant price (`product` in `div_prices`) is the one
+decomposition `combineMul` emits (`pin_mul_expr`), so a divide is priced as
+emitted; a multiply the pin leaves as `imul` is chained under DEVIATE SD446-MUL.
+The old-isel readers (`isel/matcher.rs`, `isel.rs`) are reached only by
+`--isel=old`.
 
 ## Example
 What the ranking answers on a 486 (`targets::tuned_for(M32, "486")`):

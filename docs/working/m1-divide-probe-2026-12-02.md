@@ -40,3 +40,11 @@ int main(void)
     return 0;
 }
 ```
+
+## Result after the drop
+`divide_product_clocks` prices a divide's product with `pin_multiply_clocks`,
+the clocks of the chain `combineMul` emits. Objects are byte-identical to the
+tip: QB m32 and m64, 126 modules at O1-O3 and Os, 0 differ (A/A 0); x86-m16
+`os_bytes`, 231 files, 1,005,647 B both; identity on tests/run/c at m16/m32/m64,
+no DIFF. The M1 effect at m32 was the SD446-emitted chain priced where it is
+emitted (DEVIATE SD446-MUL).
