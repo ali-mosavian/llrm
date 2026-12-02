@@ -20,11 +20,12 @@
 //! `SplitVecRes_ExtendOp`, all of
 //! [LegalizeVectorTypes.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/LegalizeVectorTypes.cpp).
 //!
-//! DEVIATE SV1 arm64 2026-12-15 (closes when class row VLEG lands): an
-//! `insertelement` or `extractelement` at a variable index, an extending load,
-//! a truncating store and the other nodes of `SplitVectorResult`'s switch are
-//! refused by name ([`LegalizeError::Unsupported`]); the pin spills the vector
-//! to the stack for the variable index.
+//! DEVIATE SV1 arm64 2026-12-31 (closes when ours is at or under the pin at Os
+//! bytes and O3 instrs: class row CLASS-VLEG): an `insertelement` or
+//! `extractelement` at a variable index, an extending load, a truncating store
+//! and the other nodes of `SplitVectorResult`'s switch are refused by name
+//! ([`LegalizeError::Unsupported`]); the pin spills the vector to the stack for
+//! the variable index.
 
 use llrm_sdag::lowering::TypeAction;
 
@@ -341,8 +342,8 @@ impl TypeLegalizer<'_> {
             // each result half is a shuffle of the (at most two) of them its
             // lanes read, or else a `BUILD_VECTOR` of extracted lanes.
             //
-            // DEVIATE VL2 arm64 2026-12-15 (closes when class row VLEG lands):
-            // the pin's
+            // DEVIATE VL2 arm64 2026-12-31 (closes when ours is at or under the
+            // pin at Os bytes and O3 instrs: class row CLASS-VLEG): the pin's
             // `ProcessShuffleMasks` and its peeking through input shuffles and
             // `CONCAT_VECTORS` are not translated; a half that reads three or
             // four of the inputs is built lane by lane.
