@@ -94,12 +94,25 @@ pub const POST_ALLOCATION_COMPUTED_JUMP_SIZE: usize = 10;
 /// Copies each block that ends in an indirect jump (`is_indirect`) of at most
 /// `max_size` instructions into every predecessor that goes only there, so
 /// each handler of a jump table ends in a jump of its own: the branch
-/// predictor sees one site per handler. One run over the blocks in order, as
-/// `TailDuplicator::tailDuplicateBlocks` (TailDuplicator.cpp#L274): a block
-/// that a copy made an indirect jump's tail is a candidate when the run
-/// reaches it, and one the run has passed is not looked at again. True when
+/// predictor sees one site per handler. In-order runs over the blocks until a
+/// run copies nothing, as the pin's pass does (`TailDuplicatePass`'s
+/// `while (Duplicator.tailDuplicateBlocks())`, TailDuplication.cpp#L98; one run
+/// is `tailDuplicateBlocks`, TailDuplicator.cpp#L274): a copy ends in the jump
+/// too, so it is copied into its own predecessors while it fits. True when
 /// anything was copied.
 pub fn tail_duplicate_computed_jumps<C>(
+    function: &mut MFunction<C>,
+    max_size: usize,
+    is_indirect: &dyn Fn(&Inst) -> bool,
+) -> bool {
+    let mut changed = false;
+    while tail_duplicate_computed_jumps_once(function, max_size, is_indirect) {
+        changed = true;
+    }
+    changed
+}
+
+fn tail_duplicate_computed_jumps_once<C>(
     function: &mut MFunction<C>,
     max_size: usize,
     is_indirect: &dyn Fn(&Inst) -> bool,
