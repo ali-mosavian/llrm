@@ -297,3 +297,16 @@ def test_a_baselined_clash_is_told_with_every_site_and_does_not_fail_the_scan(tm
     monkeypatch.setattr(deviate, "row_ids", lambda: set())
     assert deviate.main(["--today", "2026-11-30"]) == 0
     assert "DEVIATE WARN: CLASH SC4 | 2 declarations disagree: a.rs:1 (owner m68k, exit 2026-12-20); b.rs:1 (owner wasm, exit 2026-12-21)" in capsys.readouterr().out
+
+
+def test_a_retired_id_named_with_a_comma_is_not_a_site_of_the_live_one(tmp_path, monkeypatch):
+    """machinesink.rs reads `was DEVIATE M1, retired: ...`: the id followed by a comma and no owner or exit is no declaration, so it adds no site and no clash."""
+    (tmp_path / "a.rs").write_text("// DEVIATE SC5 m68k 2026-12-20 x\n")
+    (tmp_path / "b.rs").write_text("// DEVIATE SC5 wasm 2026-12-21 y\n")
+    (tmp_path / "c.rs").write_text("// was DEVIATE SC5, retired: the old chain\n")
+    (tmp_path / "d.rs").write_text("// DEVIATE SC6 m68k 2026-12-20 x\n")
+    (tmp_path / "e.rs").write_text("// was DEVIATE SC6, retired: the old chain\n")
+    monkeypatch.setattr(deviate, "ROOT", tmp_path)
+    found = deviate.declarations(["a.rs", "b.rs", "c.rs", "d.rs", "e.rs"])
+    assert found["SC5"].sites == ["a.rs:1 (owner m68k, exit 2026-12-20)", "b.rs:1 (owner wasm, exit 2026-12-21)"]
+    assert found["SC6"].sites == [] and found["SC6"].clash == ""
