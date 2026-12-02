@@ -2576,8 +2576,8 @@ fn explicit_fall_throughs<T: Target>(
 /// between blocks, renamed the values they read, removed blocks, copied an
 /// instruction into other blocks (the copy defines values of its own) and made
 /// phis and copies of a value. Any other instruction it made, a block it added
-/// and a block it reordered are refused: a stage hosted here must not make them (each later stage
-/// extends this when it needs to).
+/// and a block it reordered are refused: a stage hosted here must not make them
+/// (each later stage extends this when it needs to).
 pub fn from_ssa<T: Target>(
     original: &MFunction<T::Class>,
     converted: &Converted<T>,
@@ -2636,7 +2636,12 @@ pub fn from_ssa<T: Target>(
                 return Err(format!("{name}: a stage made an instruction"));
             };
             if old.uses.len() != insn.uses.len() {
-                return Err(format!("{name}: a stage changed what an instruction reads: {:?} {:?} -> {:?}", insn.what.as_ref().and_then(|w| w.name.clone()), old.uses, insn.uses));
+                return Err(format!(
+                    "{name}: a stage changed what an instruction reads: {:?} {:?} -> {:?}",
+                    insn.what.as_ref().and_then(|w| w.name.clone()),
+                    old.uses,
+                    insn.uses
+                ));
             }
             if restructured {
                 continue;
@@ -2732,7 +2737,8 @@ pub fn from_ssa<T: Target>(
             None => Ok(Reg::Virt(virtual_of(value)?)),
         }
     };
-    // a phi's predecessors are places in the blocks, which a removed block moved
+    // a phi's predecessors are places in the blocks, which a removed block
+    // moved
     let predecessor = |pred: i64| -> Result<usize, String> {
         usize::try_from(pred)
             .ok()
@@ -2760,19 +2766,28 @@ pub fn from_ssa<T: Target>(
                 let (Some(&to), Some(&from)) = (insn.defines.first(), insn.uses.first()) else {
                     return Err(format!("{name}: a stage made a copy of nothing"));
                 };
-                insts.push(Inst::new(
-                    Kind::Copy,
-                    vec![Operand::Def(register(to)?), Operand::Use(register(from)?)],
-                ));
+                insts.push(Inst::new(Kind::Copy, vec![Operand::Def(register(to)?), Operand::Use(register(from)?)]));
                 continue;
             }
             // a jump to the next block that nothing needed stays implicit
             if converted.origin.get(ordinal_of(insn)).is_some_and(|(_, at)| *at == MADE_JUMP) {
-                let to = insn.what.as_ref().and_then(|what| what.target).ok_or_else(|| format!("{name}: a jump to nowhere"))?;
+                let to = insn
+                    .what
+                    .as_ref()
+                    .and_then(|what| what.target)
+                    .ok_or_else(|| format!("{name}: a jump to nowhere"))?;
                 let next = body.blocks.get(now + 1).map(|block| block.at);
                 if next != Some(to) {
-                    let id = original.blocks.get(to as usize).ok_or_else(|| format!("{name}: a jump to a block it made"))?.id;
-                    insts.push(T::branch_to(id).ok_or_else(|| format!("{name}: the target has no jump to put where a block fell through"))?);
+                    let id = original
+                        .blocks
+                        .get(to as usize)
+                        .ok_or_else(|| format!("{name}: a jump to a block it made"))?
+                        .id;
+                    insts.push(
+                        T::branch_to(id).ok_or_else(|| {
+                            format!("{name}: the target has no jump to put where a block fell through")
+                        })?,
+                    );
                 }
                 continue;
             }

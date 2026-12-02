@@ -9,17 +9,28 @@ use llrm_m68k::driver::{Level, assembly, cpu_of};
 fn ir(handlers: usize) -> String {
     let ops = ["add", "xor", "sub", "or", "and", "add", "xor", "sub"];
     let labels: Vec<String> = (0..handlers).map(|i| format!("label %h{i}")).collect();
-    let mut out = String::from("target datalayout = \"E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-f80:32-n8:16:32-a:0:16-S16\"\n");
+    let mut out = String::from(
+        "target datalayout = \"E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-f80:32-n8:16:32-a:0:16-S16\"\n",
+    );
     out += &format!(
         "@tbl = internal constant [{} x ptr] [{}, ptr blockaddress(@run, %done)]\n",
         handlers + 1,
         (0..handlers).map(|i| format!("ptr blockaddress(@run, %h{i})")).collect::<Vec<_>>().join(", "),
     );
     out += "define i32 @run(ptr %code, i32 %n, ptr %p) {\nentry:\n  br label %dispatch\ndispatch:\n";
-    out += &format!("  %pc = phi ptr [ %code, %entry ]{}\n", (0..handlers).map(|i| format!(", [ %pc{i}, %h{i} ]")).collect::<String>());
-    out += &format!("  %acc = phi i32 [ 0, %entry ]{}\n", (0..handlers).map(|i| format!(", [ %a{i}, %h{i} ]")).collect::<String>());
+    out += &format!(
+        "  %pc = phi ptr [ %code, %entry ]{}\n",
+        (0..handlers).map(|i| format!(", [ %pc{i}, %h{i} ]")).collect::<String>()
+    );
+    out += &format!(
+        "  %acc = phi i32 [ 0, %entry ]{}\n",
+        (0..handlers).map(|i| format!(", [ %a{i}, %h{i} ]")).collect::<String>()
+    );
     out += "  %op = load i8, ptr %pc, align 1\n  %idx = zext i8 %op to i32\n";
-    out += &format!("  %slot = getelementptr [{} x ptr], ptr @tbl, i32 0, i32 %idx\n  %dst = load ptr, ptr %slot, align 2\n", handlers + 1);
+    out += &format!(
+        "  %slot = getelementptr [{} x ptr], ptr @tbl, i32 0, i32 %idx\n  %dst = load ptr, ptr %slot, align 2\n",
+        handlers + 1
+    );
     out += &format!("  indirectbr ptr %dst, [{}, label %done]\n", labels.join(", "));
     for i in 0..handlers {
         out += &format!(
