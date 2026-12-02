@@ -1328,8 +1328,9 @@ fn trial_size(
         return unrolled_size;
     }
     let reach = run.tti.unroll_o1_analyzed_trips().unwrap_or(0).max(trips);
-    // a call the copies keep is priced, as the doc above says (m68k only:
-    // #11144 dropped this)
+    // through_calls: the analysis goes on past a call, pricing it as one
+    // instruction the copies keep; stopping at it leaves the trial the copies'
+    // size and the folded switch's saving unseen.
     analyze_loop_unroll_cost(run, se, analyzed, lp, trips, eph, limit, reach, None, true)
         .map_or(unrolled_size, |cost| unrolled_size.min(u64::from(cost.unrolled_cost)))
 }
