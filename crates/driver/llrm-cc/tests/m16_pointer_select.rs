@@ -1,7 +1,8 @@
-//! A `select` of two near pointers was branched in MIR before selection while
-//! the same `select` of `i16` went to the DAG's `EmitLoweredSelect`: one
-//! pointer type, two layouts (`mov ax, cx; test; je` against `mov ax, dx; test;
-//! je; mov ax, cx`). A near pointer is the address-width integer to the DAG.
+//! A `select` of two pointers was branched in MIR before selection while the
+//! same `select` of the integer of its width (`i16` for a near pointer, `i32`
+//! for a far one, `ptr addrspace(1)`) went to the DAG's `EmitLoweredSelect`:
+//! one type, two layouts (`mov ax, cx; test; je` against `mov ax, dx; test; je;
+//! mov ax, cx`). A pointer is the integer of its width to the DAG.
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -46,5 +47,13 @@ fn a_near_pointer_select_lays_out_as_the_select_of_an_i16() {
     for level in ["-O1", "-O2", "-Os"] {
         let (pointer, integer) = (body("ptr", level), body("i16", level));
         assert_eq!(pointer, integer, "{level}: ptr and i16 select differently:\n{pointer}\n--\n{integer}");
+    }
+}
+
+#[test]
+fn a_far_pointer_select_lays_out_as_the_select_of_an_i32() {
+    for level in ["-O1", "-O2", "-Os"] {
+        let (pointer, integer) = (body("ptr addrspace(1)", level), body("i32", level));
+        assert_eq!(pointer, integer, "{level}: far ptr and i32 select differently:\n{pointer}\n--\n{integer}");
     }
 }
