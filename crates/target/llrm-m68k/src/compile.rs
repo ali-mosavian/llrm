@@ -1879,6 +1879,9 @@ fn jc(function: &crate::mfunc::MFunction, stage: &str) {
     if llrm_support::env_set("LLRM_JMPCOUNT") {
         let count = function.blocks.iter().flat_map(|b| b.insts.iter()).filter(|i| i.kind == crate::mfunc::Kind::Op("JMP32j")).count();
         eprintln!("[jmp] {} {}: {} blocks {}", function.name, stage, count, function.blocks.len());
+        if std::env::var("LLRM_JMPCOUNT").is_ok_and(|v| v == "4") {
+            eprintln!("[jmp]   layout {:?}", function.blocks.iter().map(|b| b.id).collect::<Vec<_>>());
+        }
         if std::env::var("LLRM_JMPCOUNT").is_ok_and(|v| v == "3") {
             let big = function.blocks.iter().map(|o| function.blocks.iter().filter(|b| b.insts.iter().any(|i| i.operands.iter().any(|op| matches!(op, crate::mfunc::Operand::Block(id) if *id == o.id)))).count()).enumerate().max_by_key(|(_, n)| *n);
             if let Some((at, n)) = big {
