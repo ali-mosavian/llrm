@@ -137,12 +137,6 @@ pub struct Options {
     /// do with the loop, which only the finished code shows (x_prefix -12
     /// B, x_transpose +34 B).
     pub rotation_trial: bool,
-    /// DEVIATE Z80-ROT (-Oz, target opt-in, owner z80, exit 2026-11-21): the
-    /// pin's minsize limit of no copied instruction is waived for a loop
-    /// whose copied header folds away in the preheader, guard and all: the
-    /// copy costs no byte and the loop-closing jump goes (gcc's
-    /// `ch_base::copy_headers` at -Os).
-    pub free_guard: bool,
     /// `RotationOnly`: no `simplifyLoopLatch`.
     pub rotation_only: bool,
     /// `IsUtilMode`: rotate even a loop whose latch already exits.
@@ -848,7 +842,7 @@ fn rotate_loop(
             return None;
         }
         too_big = metrics.num_insts.value > i64::from(run.options.max_header_size);
-        if too_big && !run.options.free_guard {
+        if too_big {
             return None;
         }
         if run.options.priced_at_size {
@@ -1288,11 +1282,6 @@ pub struct LoopRotate {
     pub size: bool,
     /// `CheckExitCount`.
     pub check_exit_count: bool,
-    /// The slot that follows the other loop passes (the unroll refuses a
-    /// rotated loop, LSR picks worse counters for one: switch_empty_cases
-    /// -Oz 45 B became 76 B rotated before it): at -Oz only, the loops
-    /// whose copied header folds away (`Options::free_guard`).
-    pub free_guard: bool,
 }
 
 impl FunctionPass for LoopRotate {
@@ -1321,7 +1310,6 @@ impl FunctionPass for LoopRotate {
             priced_at_size: self.size && tti.rotation_header_priced_at_size(),
             guard_must_fold: self.size && tti.rotation_guard_must_fold_at_size(),
             rotation_trial: self.size && tti.rotation_guard_must_fold_at_size() && tti.rotation_trial_at_size(),
-            free_guard: self.free_guard && self.size && !self.duplicate_headers && tti.rotation_free_guard_at_minsize(),
             rotation_only: false,
             is_util_mode: false,
             prepare_for_lto: false,

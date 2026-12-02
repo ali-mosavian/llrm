@@ -250,7 +250,6 @@ b3:
         duplicate_headers: true,
         size: false,
         check_exit_count: false,
-        free_guard: false,
     });
     passes.run_module(&mut module, std::rc::Rc::new(llrm_mir::target::Neutral)).expect("runs");
     let shown = printed(&module);

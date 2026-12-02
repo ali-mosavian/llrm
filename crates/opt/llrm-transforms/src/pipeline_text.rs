@@ -136,14 +136,12 @@ fn add(
             duplicate_headers: true,
             size: false,
             check_exit_count: false,
-            free_guard: false,
         }),
         ("loop-rotate", Some("header-duplication;no-prepare-for-lto;check-exit-count")) => {
             manager.add(crate::looprotate::LoopRotate {
                 duplicate_headers: true,
                 size: false,
                 check_exit_count: true,
-                free_guard: false,
             })
         }
         ("loop-deletion", None) => manager.add(crate::loopdeletion::LoopDeletion),
