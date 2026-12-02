@@ -46,6 +46,7 @@ fn lowered(
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
+            profile: None,
         },
     )
     .run()
@@ -176,6 +177,7 @@ fn x86_runs_the_pin_combines_the_corpus_judged_better() {
         zext_free: false,
         branch_constant_selects: false,
         status_word_tests: false,
+        profile: None,
     };
     assert!(hooks.fold_bin_op_into_select() && hooks.fold_xor_of_and_with_mask() && hooks.canonicalize_ge_le());
     assert!(hooks.rebuild_brcond_condition() && hooks.fold_mul_of_add_with_constant());
@@ -209,6 +211,7 @@ fn m16_distributes_a_multiply_of_a_sum_only_for_size() {
         zext_free: false,
         branch_constant_selects: false,
         status_word_tests: false,
+        profile: None,
     };
     let m16 = X86Lowering { share_products: false, i16_mul_chains: true, ..flat };
     let m16_size = X86Lowering { share_products: false, min_size: true, ..m16 };
@@ -252,6 +255,7 @@ fn x86_narrows_a_mask_over_a_frozen_extending_load() {
         zext_free: false,
         branch_constant_selects: false,
         status_word_tests: false,
+        profile: None,
     };
     DagCombiner::new(&mut dag, &mut x86, CombineLevel::BeforeLegalizeTypes).run();
     assert_eq!(dag.opcode(dag.get_root()), ISD::AssertZext);

@@ -76,6 +76,7 @@ fn the_x86_pipeline_passes_o0_to_the_combiner() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
+            profile: None,
         };
         legalized_with(&mut dag, &tli, &mut lowering, Some(&llrm_x86_m32::M32), opt_none).expect("legalizes");
         let root = dag.get_root();

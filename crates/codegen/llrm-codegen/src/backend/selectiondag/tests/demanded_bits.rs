@@ -228,6 +228,7 @@ fn a_narrowed_shift_takes_the_targets_amount_type() {
         zext_free: true,
         branch_constant_selects: false,
         status_word_tests: false,
+        profile: None,
     };
     let tli = TargetLowering::x86_64(Features::default(), MVT::I64);
     DagCombiner::new(&mut dag, &mut hooks, CombineLevel::AfterLegalizeDag).with_tli(&tli).run();
@@ -388,6 +389,7 @@ fn and_mask_under_a_shift(m16: bool) -> Option<u128> {
         zext_free: false,
         branch_constant_selects: false,
         status_word_tests: false,
+        profile: None,
     };
     DagCombiner::new(&mut dag, &mut hooks, CombineLevel::BeforeLegalizeTypes).run();
     fn mask_of(

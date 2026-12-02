@@ -49,6 +49,7 @@ fn legalized_add(tli: &TargetLowering) -> (SelectionDAG, SDValue) {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
+            profile: None,
         },
     )
     .run()
@@ -96,6 +97,7 @@ fn an_i64_select_is_a_cmov() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
+            profile: None,
         },
     )
     .run()
@@ -143,6 +145,7 @@ fn legalized_float_op(
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
+            profile: None,
         },
     )
     .run()
@@ -236,6 +239,7 @@ fn fcopysign_of_a_float_is_two_masks_and_an_or() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
+            profile: None,
         },
     )
     .run()
@@ -277,6 +281,7 @@ fn an_f32_to_f64_extend_survives_legalization() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
+            profile: None,
         },
     )
     .run()
@@ -322,6 +327,7 @@ fn int_to_float_at_sse2_is_a_register_convert() {
                 zext_free: false,
                 branch_constant_selects: false,
                 status_word_tests: false,
+                profile: None,
             },
         )
         .run()
@@ -368,6 +374,7 @@ fn float_to_int_at_sse2_is_a_register_convert() {
                 zext_free: false,
                 branch_constant_selects: false,
                 status_word_tests: false,
+                profile: None,
             },
         )
         .run()
@@ -409,6 +416,7 @@ fn a_float_compare_at_sse2_is_fcmp_and_setcc() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
+            profile: None,
         },
     )
     .run()
@@ -448,6 +456,7 @@ fn a_float_constant_at_sse2_is_a_pool_load() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
+            profile: None,
         },
     )
     .run()
@@ -490,6 +499,7 @@ fn a_dynamic_alloca_moves_the_stack_pointer() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
+            profile: None,
         },
     )
     .run()
@@ -535,6 +545,7 @@ fn stacksave_and_stackrestore_copy_the_stack_pointer() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
+            profile: None,
         },
     )
     .run()

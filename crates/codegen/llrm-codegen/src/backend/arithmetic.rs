@@ -147,6 +147,33 @@ pub fn chain_by_clocks<'a>(
     Ok((immediate_multiply(target, number)? + prefix - clocks > 0).then_some(chain))
 }
 
+/// The chain for a multiply by `number` of `width` bytes in a block `freq`
+/// times as hot as the entry, where the clocks it saves over `imul r,r,imm`
+/// pay for the bytes it adds at `milliclocks_per_byte` (the target's rate at
+/// speed): `saved * freq * 1000 >= extra_bytes * rate`. None where the rate
+/// is 0: the target does not trade bytes for clocks.
+pub fn chain_at_speed<'a>(
+    number: i64,
+    width: i64,
+    cpu: impl Into<ProfileOrName<'a>>,
+    arch: &dyn llrm_target::Target,
+    freq: f64,
+    milliclocks_per_byte: i64,
+) -> Result<Option<Vec<(&'static str, i64)>>, String> {
+    let target = targets::profile(cpu)?;
+    if milliclocks_per_byte <= 0 {
+        return Ok(None);
+    }
+    let found = if width == 4 { cheapest_chain(number, target)? } else { cheapest_narrow_chain(number, target)? };
+    let Some((chain, clocks)) = found else { return Ok(None) };
+    let prefix = if width == 4 { dword_prefix(target) } else { 0 };
+    let saved = immediate_multiply(target, number)? + prefix - clocks;
+    let extra = chain_bytes(&chain, width, arch) - arch.multiply_immediate_bytes(number, width);
+    let paid = saved as f64 * freq * 1000.0;
+    let price = (extra * milliclocks_per_byte) as f64;
+    Ok((saved > 0 && paid >= price).then_some(chain))
+}
+
 /// What a dword instruction costs beyond a word one where the target's own
 /// operand is a word (m16): the operand-size prefix (66h). Each step of a
 /// dword chain pays it, and so does the `imul` it is priced against.

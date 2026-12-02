@@ -45,6 +45,7 @@ fn combined_with(
         zext_free: false,
         branch_constant_selects: false,
         status_word_tests: false,
+        profile: None,
     };
     let tli = TargetLowering::x86_32(Features::default(), MVT::I32);
     DagCombiner::new(&mut dag, &mut hooks, CombineLevel::BeforeLegalizeTypes).with_tli(&tli).run();

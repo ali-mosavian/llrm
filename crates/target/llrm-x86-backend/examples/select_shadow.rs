@@ -149,6 +149,7 @@ fn main() {
                     zext_free: false,
                     branch_constant_selects: false,
                     status_word_tests: false,
+                    profile: None,
                 };
                 if let Err(why) = legalized(dag, &tli, &mut lowering, arch) {
                     println!("REFUSED {name}:{block_name} legalize: {why:?}");

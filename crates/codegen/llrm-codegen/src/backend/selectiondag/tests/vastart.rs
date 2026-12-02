@@ -23,6 +23,7 @@ fn legalize(dag: &mut SelectionDAG) {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
+            profile: None,
         },
     )
     .run()

@@ -31,6 +31,7 @@ fn combined(build: impl FnOnce(&mut SelectionDAG, SDValue, SDValue, SDValue) -> 
         status_word_tests: false,
         multiply_early_out: None,
         locked_stack_op: Default::default(),
+        profile: None,
     };
     let tli = TargetLowering::x86_32(Features::default(), MVT::I32);
     DagCombiner::new(&mut dag, &mut hooks, CombineLevel::BeforeLegalizeTypes).with_tli(&tli).run();

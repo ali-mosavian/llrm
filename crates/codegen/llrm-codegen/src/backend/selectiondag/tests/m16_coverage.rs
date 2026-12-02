@@ -75,6 +75,7 @@ fn selects(body: &str) -> Result<(), String> {
                 zext_free: false,
                 branch_constant_selects: false,
                 status_word_tests: false,
+                profile: None,
             },
             &machine,
         )

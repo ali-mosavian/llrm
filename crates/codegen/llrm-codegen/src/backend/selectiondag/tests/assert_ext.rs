@@ -49,6 +49,7 @@ fn a_mask_of_what_an_assert_zext_holds_is_dropped() {
         zext_free: false,
         branch_constant_selects: false,
         status_word_tests: false,
+        profile: None,
     };
     DagCombiner::new(&mut dag, &mut hooks, CombineLevel::BeforeLegalizeTypes).run();
     assert_eq!(

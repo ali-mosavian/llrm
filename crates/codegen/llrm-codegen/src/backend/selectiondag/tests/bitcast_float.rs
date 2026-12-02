@@ -90,6 +90,7 @@ fn a_float_read_as_an_i32_goes_through_a_stack_slot() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
+            profile: None,
         },
     )
     .run()

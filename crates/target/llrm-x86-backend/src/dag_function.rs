@@ -980,7 +980,8 @@ pub(crate) struct MulClocks {
 }
 
 /// The clocks of `x * factor` as `combine_mul` emits it, by the machine's own
-/// shift and add clocks: the pin's decomposition where it has one, else the
+/// shift and add clocks: the pin's decomposition where it has one, else
+/// (`priced_chains`, DEVIATE SD446-MUL-M16) the cheaper clock chain, else the
 /// `imul` by its immediate. A `lea` is an add's clocks, in 16 bits a shift and
 /// an add (`mul_imm_node`).
 pub(crate) fn divide_product_clocks(
@@ -988,13 +989,18 @@ pub(crate) fn divide_product_clocks(
     clocks: MulClocks,
     factor: i64,
     bitness: u32,
+    priced_chains: bool,
 ) -> i64 {
     let MulClocks { multiply, shift, add } = clocks;
     let lea = if bitness == 16 { shift + add } else { add };
     if let Some(clocks) = super::x86_lowering::pin_multiply_clocks(factor, bitness, shift, lea, add) {
         return clocks;
     }
-    llrm_codegen::backend::arithmetic::immediate_multiply(cpu, factor).unwrap_or(multiply)
+    let imul = llrm_codegen::backend::arithmetic::immediate_multiply(cpu, factor).unwrap_or(multiply);
+    match llrm_codegen::backend::arithmetic::cheapest_chain(factor, cpu) {
+        Ok(Some((_, chain))) if priced_chains => chain.min(imul),
+        _ => imul,
+    }
 }
 
 /// The prices `isIntDivCheap` weighs per divisor (`DivPrices`): none for a
@@ -1004,6 +1010,7 @@ fn div_prices(
     cpu: &llrm_codegen::backend::cpu::Profile,
     machine: &dyn llrm_mir::target::Machine,
     bitness: u32,
+    priced_chains: bool,
 ) -> Option<llrm_codegen::backend::selectiondag::dag::DivPrices> {
     let costs = machine.costs();
     if costs.divide <= costs.multiply {
@@ -1012,7 +1019,7 @@ fn div_prices(
     let owned = cpu.clone();
     let multiply = costs.multiply;
     let machine_prices = MulClocks { multiply, shift: costs.shift, add: costs.add };
-    let product = move |factor: i64| divide_product_clocks(&owned, machine_prices, factor, bitness);
+    let product = move |factor: i64| divide_product_clocks(&owned, machine_prices, factor, bitness, priced_chains);
     Some(llrm_codegen::backend::selectiondag::dag::DivPrices {
         operand: i64::from(bitness.min(32) / 8),
         prefix: costs.prefix,
@@ -1097,8 +1104,9 @@ fn selected_in(
     // narrower than the widest native integer (m16), -Os keeps `imul` as well:
     // the chains grow its objects (27 of 175 by 3550 B, tests/run/c -Os).
     let bytes_beat_clocks = cpu.size && layout.pointer(0).bits < layout.largest_legal_integer();
-    // A target that trades bytes for clocks at speed prices a divide by bytes
-    // (`divide_by_bytes`).
+    // SD446: a target that trades bytes for clocks at speed prices a constant
+    // multiply by its block's frequency (the IR one: no machine block exists
+    // before selection).
     let mul_rate =
         if cpu.size || cpu.min_size || bytes_beat_clocks { 0 } else { cpu.speed_milliclocks_per_byte_on(&*machine) };
     let convention = llrm_codegen::backend::isel::convention(module, &layout, id, arch)?;
@@ -1213,7 +1221,7 @@ fn selected_in(
             divide_live_limit(cpu, &*machine),
             machine.tti().map_or(31, |tti| tti.narrow_divide_live_max_bits()),
         )
-        .with_div_prices(div_prices(cpu, &*machine, bitness))
+        .with_div_prices(div_prices(cpu, &*machine, bitness, mul_rate > 0))
         .with_sdiv_by_magnitude(
             cpu.speed_rate && !(cpu.size || cpu.min_size) && machine.tti().is_some_and(|tti| tti.sdiv_by_magnitude()),
         )
@@ -1521,7 +1529,7 @@ fn selected_in(
     } else {
         1.0
     };
-    let frequencies = (divide_bytes || select_branch > 0 || hot_mul).then(|| {
+    let frequencies = (mul_rate > 0 || divide_bytes || select_branch > 0 || hot_mul).then(|| {
         let bpi = info
             .bpi
             .get_or_insert_with(
@@ -1642,6 +1650,17 @@ fn selected_in(
                         && frequencies.as_ref().is_some_and(|frequencies| {
                             frequencies.relative_to_entry(parent) >= f64::from(select_branch)
                         }),
+                    profile: frequencies
+                        .as_ref()
+                        .filter(|_| mul_rate > 0)
+                        .map(
+                            |frequencies| super::x86_lowering::MulPricing {
+                                cpu,
+                                arch,
+                                freq: frequencies.relative_to_entry(parent),
+                                milliclocks_per_byte: mul_rate,
+                            },
+                        ),
                 },
                 &selector,
                 &mut hooks,
