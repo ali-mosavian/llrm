@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/inlinecost.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/inlinecost.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/inlinecost.rs sha256:8b4ea4bfdedf7d66f305938cf36379f3985c304c3198693e58dfd5db84d1b248 -->
+<!-- src: crates/opt/llrm-transforms/src/inlinecost.rs sha256:fff7893da779dc592681e7a5f4f2166a7c1467c333b55d2a92721d2bc3636f9f -->
 
 # inlinecost
 
@@ -96,9 +96,6 @@ each site's cost and threshold beside the existing decision; with
   (`trial::with_kept_hinted_calls`, `driver/trial.rs`); the finished object
   decides, because the units cannot see what the copies fold to (QB
   `sfm16_dbg` -Os: `sf_clz32` inlined at six calls, +388 B).
-- SZ1-SITE (owner m68k-b, exit 2026-11-24): the size rule (D11) prices a
-  callee's instruction with the call site's constant arguments, not only a
-  GEP as `isGEPFree` does (z80 `rotate_small` -O1 922 -> 576 B).
 - D12 (SZ2): a call the -Os bound (D11) alone refuses, that passes the
   address of a stack slot or a global the caller stored a constant to and
   whose callee loads through that parameter, is inlined if the caller,
