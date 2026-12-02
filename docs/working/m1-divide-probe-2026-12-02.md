@@ -1,5 +1,7 @@
 # M1-MUL: a divide-by-constant probe, 2026-12-02
 
+> **Correction 2026-12-02.** The "off" switch below sat in `cheapest_chain`, which SD446-MUL's `chain_at_speed` also calls. The on -> off table is M1-MUL and SD446-MUL together, not M1-MUL alone. Pin on this probe (clang d1106deb71cc, `-m32 -march=i486`): O1/O2/O3 16 `imul`, 0 `lea`, 0 `div`; Os 8 `imul`. Ours at the tip, O2: 12 `imul`, 26 `lea`, 0 `idiv`. The M1-only run moves the switch to M1's consumers.
+
 Whether DEVIATE M1-MUL (`cheapest_chain` in `crates/codegen/llrm-codegen/src/backend/arithmetic.rs`, the clock-priced multiply chains) pays on code that divides by constants. The 81 vsgcc kernels do not exercise it (0 of 324 cells differ with it off), so this probe does: seven constant divisions per iteration, 2000 iterations. Harness `crates/target/llrm-x86-m32/vsgcc` (`build.sh`, `harness.py`), variants llrmO1, llrm (O2), llrmO3, llrmOs, 486 clock model (deterministic); the output of the run (1078038990) equals `python3` evaluating the same expression with 32-bit wraparound and C truncating division (`s=(s*1664525+1013904223)%2**32; t=signed(s)>>3; sum+=cdiv(t,1000)+cmod(t,86400)+cdiv(t,100)+cdiv(t,60)+cdiv(t,7)+cdiv(t,1000000)+s//10000`, 2000 iterations).
 
 Switch from the tip: in `cheapest_chain` return `Ok(None)` for a constant that `combineMul` (`X86ISelLowering.cpp#L51191`) does not decompose (not 3, 5, 9 or 2^n +- 1, times 2^k); rebuild `llrm-cc` and `llrm-llc`; run the harness with that dist and with the unmodified one.
