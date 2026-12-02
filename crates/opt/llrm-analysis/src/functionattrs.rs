@@ -122,10 +122,9 @@ fn may_have_recursive_callee(
                         return true;
                     }
                     let named = module.global(callee).intrinsic();
-                    // DEVIATE F1-NORECURSE (owner midend): an intrinsic carries
-                    // `norecurse` in LLVM's attribute tables; llrm's carry
-                    // none, so the name says it.
-                    if named.is_some_and(|one| !matches!(one, Intrinsic::Code | Intrinsic::Asm)) {
+                    // llrm's intrinsic declarations state no attributes; LLVM's
+                    // carry `nocallback`, which reads as `norecurse` below.
+                    if named.is_some_and(Intrinsic::no_callback) {
                         return false;
                     }
                     let Some(declared) = declarations.get(callee.0 as usize).and_then(|one| one.function()) else {
