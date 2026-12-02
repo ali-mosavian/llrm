@@ -389,7 +389,7 @@ impl CombineHooks for X86Lowering<'_> {
     /// `X86TargetLowering::decomposeMulByConstant` ([L3636][pin]), a vector: a
     /// multiply by `2^n + 1`, `2^n - 1`, `1 - 2^n` or `-(2^n + 1)` is a
     /// shift and an add or subtract unless the multiply is legal and fast
-    /// (`pmullw`). A scalar is `combineMul`'s (DEVIATE M1-MUL). DEVIATE X86V2:
+    /// (`pmullw`). A scalar is `combineMul`'s (DEVIATE SD446-MUL). DEVIATE X86V2:
     /// a byte lane has no shift here, so `v16i8` keeps `LowerMUL`.
     ///
     /// [pin]:
@@ -4153,8 +4153,8 @@ fn combine_mul(
 /// DEVIATE SD446-MUL (owner x86-m32, exit 2026-12-31; row SD446-MUL): the pin's
 /// `combineMul` leaves an `imul` for a constant none of its cases covers (75,
 /// 251, 10000); on the 486 that is 13-42 clocks (Intel 240440-002 Table 10.1)
-/// against 2-4 for a chain. The search is `arithmetic`'s, the same as DEVIATE
-/// M1-MUL in `arithmetic.rs`. At m32 through `Tti::multiply_by_clocks`, at m16
+/// against 2-4 for a chain. The search is `arithmetic`'s, the same as
+/// `arithmetic.rs`. At m32 through `Tti::multiply_by_clocks`, at m16
 /// where the target trades bytes for clocks at speed
 /// (`speed_milliclocks_per_byte`); never at -Os. The block's frequency is the
 /// IR `BlockFrequencies` (the machine one does not exist at DAG time). The
