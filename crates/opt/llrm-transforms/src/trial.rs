@@ -650,7 +650,8 @@ pub fn only(
     cut
 }
 
-/// DEVIATE OS-INLINE-TRIAL (beyond the pin; owner 6502-c, exit 2026-12-05): a
+/// The Os inline trial of the 6502 (DEVIATE OS-INLINE-TRIAL-6502) and of the
+/// arm64 (DEVIATE OS-INLINE-TRIAL, `llrm-arm64/src/trial.rs`): a
 /// call site the -Os byte model refused within its own error, to be inlined in
 /// a second compile and kept if the finished functions of its chain are
 /// smaller. The model is fit to the bytes the backend writes

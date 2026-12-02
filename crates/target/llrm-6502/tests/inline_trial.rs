@@ -1,4 +1,4 @@
-//! DEVIATE OS-INLINE-TRIAL: a copy the -Os byte model refuses within its error
+//! DEVIATE OS-INLINE-TRIAL-6502: a copy the -Os byte model refuses within its error
 //! is inlined in a second compile and kept where the backend writes the chain
 //! smaller.
 
