@@ -88,7 +88,7 @@ def test_an_id_declared_twice_with_other_owners_is_a_clash(tmp_path, monkeypatch
     monkeypatch.setattr(deviate, "ROOT", tmp_path)
     found = deviate.declarations(["a.rs", "b.rs", "c.rs", "d.rs"])
     assert found["SC1"].clash == "b.rs:1" and found["SC2"].clash == ""
-    assert problems(found["SC1"]) == ["the id is also declared at b.rs:1 with another owner or exit: rename one"] and problems(found["SC2"]) == []
+    assert problems(found["SC1"]) == ["the id is also declared at b.rs:1 with another owner or exit: rename one (a.rs:1 (owner m68k, exit 2026-12-20); b.rs:1 (owner wasm, exit 2026-12-21))"] and problems(found["SC2"]) == []
 
 
 def test_the_registry_names_targets_and_roles_never_sessions():
@@ -273,3 +273,27 @@ def test_a_list_of_ids_shares_its_declaration_and_a_leading_number_is_part_of_th
     """`DEVIATE 6502-COMMUTE:` was read as id 6502, and `DEVIATE LG1, LG2:` or `SD215; owner w12` as a bare mention."""
     text = "// DEVIATE 6502-COMMUTE: a\n// DEVIATE LG1, LG2 (owner wasm, exit 2026-12-04): b\n// x (DEVIATE SD215; owner w12, exit 2026-12-10): c\n"
     assert [(d.id, d.owner, d.exit) for d in deviate.read(text, "x.rs")] == [("6502-COMMUTE", "", ""), ("LG1", "wasm", "2026-12-04"), ("LG2", "wasm", "2026-12-04"), ("SD215", "w12", "2026-12-10")]
+
+
+def test_a_clash_names_every_declaration_site_not_only_the_first_other(tmp_path, monkeypatch):
+    """M1 was declared at four sites with three owners and exits; the record named one other site and the baseline line hid the rest."""
+    for name, owner, day in (("a.rs", "m68k", "20"), ("b.rs", "wasm", "21"), ("c.rs", "w12", "22")):
+        (tmp_path / name).write_text(f"// DEVIATE SC3 {owner} 2026-12-{day} x\n")
+    monkeypatch.setattr(deviate, "ROOT", tmp_path)
+    found = deviate.declarations(["a.rs", "b.rs", "c.rs"])
+    assert found["SC3"].sites == ["a.rs:1 (owner m68k, exit 2026-12-20)", "b.rs:1 (owner wasm, exit 2026-12-21)", "c.rs:1 (owner w12, exit 2026-12-22)"]
+
+
+def test_a_baselined_clash_is_told_with_every_site_and_does_not_fail_the_scan(tmp_path, monkeypatch, capsys):
+    """A baseline line covers the problem (`check` refuses only an unknown owner there), so the clash was never printed: told as a WARN, the scan still passes."""
+    (tmp_path / "a.rs").write_text("// DEVIATE SC4 m68k 2026-12-20 x\n")
+    (tmp_path / "b.rs").write_text("// DEVIATE SC4 wasm 2026-12-21 y\n")
+    (tmp_path / "baseline.txt").write_text("SC4\n")
+    (tmp_path / "owners.txt").write_text("m68k\nwasm\n")
+    monkeypatch.setattr(deviate, "ROOT", tmp_path)
+    monkeypatch.setattr(deviate, "BASELINE", tmp_path / "baseline.txt")
+    monkeypatch.setattr(deviate, "OWNERS", tmp_path / "owners.txt")
+    monkeypatch.setattr(deviate, "files", lambda: ["a.rs", "b.rs"])
+    monkeypatch.setattr(deviate, "row_ids", lambda: set())
+    assert deviate.main(["--today", "2026-11-30"]) == 0
+    assert "DEVIATE WARN: CLASH SC4 | 2 declarations disagree: a.rs:1 (owner m68k, exit 2026-12-20); b.rs:1 (owner wasm, exit 2026-12-21)" in capsys.readouterr().out
