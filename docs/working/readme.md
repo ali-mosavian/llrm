@@ -257,5 +257,6 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [m68k-class-splitting-plan](m68k-class-splitting-plan.md) | m68k register class splitting: scoping plan (2026-11-24) |
 | [m68k-trial-clock-estimate-plan](m68k-trial-clock-estimate-plan.md) | m68k trial clock estimate with a layout-dependent weight: scoping (2026-11-24) |
 | [open-cells-os-x86](open-cells-os-x86.md) | x86 Os cells over the best bar, QB hostperf |
+| [m1-divide-probe-2026-12-02](m1-divide-probe-2026-12-02.md) | M1-MUL multiply chains on a divide-by-constant probe: instructions, clocks, bytes on and off |
 | [x86-os-inline-finished-trial-plan](x86-os-inline-finished-trial-plan.md) | x86 Os inline trial: build the calls the size guard refused, keep what pays: scoping |
 | [z80-module-clock-estimate](z80-module-clock-estimate.md) | Z80 module price: the static clock estimate on smaller modules |

@@ -389,7 +389,7 @@ impl CombineHooks for X86Lowering<'_> {
     /// `X86TargetLowering::decomposeMulByConstant` ([L3636][pin]), a vector: a
     /// multiply by `2^n + 1`, `2^n - 1`, `1 - 2^n` or `-(2^n + 1)` is a
     /// shift and an add or subtract unless the multiply is legal and fast
-    /// (`pmullw`). A scalar is `combineMul`'s (DEVIATE M1). DEVIATE X86V2:
+    /// (`pmullw`). A scalar is `combineMul`'s (DEVIATE M1-MUL). DEVIATE X86V2:
     /// a byte lane has no shift here, so `v16i8` keeps `LowerMUL`.
     ///
     /// [pin]:
@@ -4065,10 +4065,11 @@ fn combine_mul(
 /// DEVIATE SD446: the pin's `combineMul` leaves an `imul` for a constant none
 /// of its cases covers (75, 251, 10000); on the 486 that is 13-42 clocks
 /// (Intel 240440-002 Table 10.1) against 2-4 for a chain. The search is
-/// `arithmetic`'s, the same as DEVIATE M1 in `arithmetic.rs`. Only where the
-/// target trades bytes for clocks at speed (m16: `speed_milliclocks_per_byte`);
-/// the block's frequency is the IR `BlockFrequencies` (the machine one does not
-/// exist at DAG time). Exit: none while the clocks decide. Owner sdag-d.
+/// `arithmetic`'s, the same as DEVIATE M1-MUL in `arithmetic.rs`. Only where
+/// the target trades bytes for clocks at speed (m16:
+/// `speed_milliclocks_per_byte`); the block's frequency is the IR
+/// `BlockFrequencies` (the machine one does not exist at DAG time). Exit: none
+/// while the clocks decide. Owner sdag-d.
 fn priced_chain(
     dag: &mut SelectionDAG,
     x: SDValue,
