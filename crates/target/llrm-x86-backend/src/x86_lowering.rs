@@ -3868,44 +3868,123 @@ fn combine_vector_mul_width(
     Some(dag.get_node(ISD::ConcatVectors, vt, &[lower, upper]))
 }
 
+/// The nodes `combineMul` builds for `x * c`: one decomposition, built into the
+/// DAG (`build`) and priced for the divide it competes with
+/// (`pin_multiply_clocks`).
+#[derive(Clone, Debug, PartialEq)]
+enum MulExpr {
+    X,
+    /// `value << n`.
+    Shl(Box<MulExpr>, u32),
+    /// `X86ISD::MUL_IMM` by 3, 5 or 9: `value + value * (by - 1)`, a `lea`.
+    Lea(Box<MulExpr>, u32),
+    Add(Box<MulExpr>, Box<MulExpr>),
+    Sub(Box<MulExpr>, Box<MulExpr>),
+    Neg(Box<MulExpr>),
+}
+
+impl MulExpr {
+    fn build(
+        &self,
+        dag: &mut SelectionDAG,
+        x: SDValue,
+        vt: EVT,
+    ) -> SDValue {
+        match self {
+            Self::X => x,
+            Self::Shl(value, by) => {
+                let value = value.build(dag, x, vt);
+                let by = dag.get_constant(u128::from(*by), EVT::I8);
+                dag.get_node(ISD::Shl, vt, &[value, by])
+            }
+            Self::Lea(value, by) => {
+                let value = value.build(dag, x, vt);
+                mul_imm_node(dag, value, u128::from(*by), vt)
+            }
+            Self::Add(left, right) => {
+                let (left, right) = (left.build(dag, x, vt), right.build(dag, x, vt));
+                dag.get_node(ISD::Add, vt, &[left, right])
+            }
+            Self::Sub(left, right) => {
+                let (left, right) = (left.build(dag, x, vt), right.build(dag, x, vt));
+                dag.get_node(ISD::Sub, vt, &[left, right])
+            }
+            Self::Neg(value) => {
+                let value = value.build(dag, x, vt);
+                dag.get_negative(value, vt)
+            }
+        }
+    }
+
+    /// Clocks of the operations, each node one operation of the machine.
+    fn clocks(
+        &self,
+        shift: i64,
+        lea: i64,
+        add: i64,
+    ) -> i64 {
+        match self {
+            Self::X => 0,
+            Self::Shl(value, _) => value.clocks(shift, lea, add) + shift,
+            Self::Lea(value, _) => value.clocks(shift, lea, add) + lea,
+            Self::Add(left, right) | Self::Sub(left, right) => {
+                left.clocks(shift, lea, add) + right.clocks(shift, lea, add) + add
+            }
+            Self::Neg(value) => value.clocks(shift, lea, add) + add,
+        }
+    }
+}
+
+fn expr_shl(
+    value: MulExpr,
+    by: u128,
+) -> MulExpr {
+    MulExpr::Shl(Box::new(value), by as u32)
+}
+
+fn expr_lea(
+    value: MulExpr,
+    by: u128,
+) -> MulExpr {
+    MulExpr::Lea(Box::new(value), by as u32)
+}
+
+fn expr_add(
+    left: MulExpr,
+    right: MulExpr,
+) -> MulExpr {
+    MulExpr::Add(Box::new(left), Box::new(right))
+}
+
+fn expr_sub(
+    left: MulExpr,
+    right: MulExpr,
+) -> MulExpr {
+    MulExpr::Sub(Box::new(left), Box::new(right))
+}
+
 /// `combineMulSpecial`: `x * c` for the constants that are a `lea` and a
 /// shift or an add.
-fn combine_mul_special(
-    dag: &mut SelectionDAG,
-    x: SDValue,
-    amount: u128,
-    vt: EVT,
-) -> Option<SDValue> {
-    let shl_add_or_sub = |dag: &mut SelectionDAG, mult: u128, shift: u128, add: bool| {
-        let product = mul_imm_node(dag, x, mult, vt);
-        let amount = dag.get_constant(shift, EVT::I8);
-        let shifted = dag.get_node(ISD::Shl, vt, &[product, amount]);
-        dag.get_node(if add { ISD::Add } else { ISD::Sub }, vt, &[shifted, x])
+fn mul_special_expr(amount: u128) -> Option<MulExpr> {
+    use MulExpr::X;
+    let shl_add_or_sub = |mult: u128, shift: u128, add: bool| {
+        let shifted = expr_shl(expr_lea(X, mult), shift);
+        if add { expr_add(shifted, X) } else { expr_sub(shifted, X) }
     };
-    let mul_mul_add = |dag: &mut SelectionDAG, first: u128, second: u128| {
-        let once = mul_imm_node(dag, x, first, vt);
-        let twice = mul_imm_node(dag, once, second, vt);
-        dag.get_node(ISD::Add, vt, &[twice, x])
-    };
+    let mul_mul_add = |first: u128, second: u128| expr_add(expr_lea(expr_lea(X, first), second), X);
     match amount {
-        11 => return Some(shl_add_or_sub(dag, 5, 1, true)),
-        21 => return Some(shl_add_or_sub(dag, 5, 2, true)),
-        41 => return Some(shl_add_or_sub(dag, 5, 3, true)),
-        22 => {
-            let inner = shl_add_or_sub(dag, 5, 2, true);
-            return Some(dag.get_node(ISD::Add, vt, &[x, inner]));
-        }
-        19 => return Some(shl_add_or_sub(dag, 9, 1, true)),
-        37 => return Some(shl_add_or_sub(dag, 9, 2, true)),
-        73 => return Some(shl_add_or_sub(dag, 9, 3, true)),
-        13 => return Some(shl_add_or_sub(dag, 3, 2, true)),
-        23 => return Some(shl_add_or_sub(dag, 3, 3, false)),
-        26 => return Some(mul_mul_add(dag, 5, 5)),
-        28 => return Some(mul_mul_add(dag, 9, 3)),
-        29 => {
-            let inner = mul_mul_add(dag, 9, 3);
-            return Some(dag.get_node(ISD::Add, vt, &[x, inner]));
-        }
+        11 => return Some(shl_add_or_sub(5, 1, true)),
+        21 => return Some(shl_add_or_sub(5, 2, true)),
+        41 => return Some(shl_add_or_sub(5, 3, true)),
+        22 => return Some(expr_add(X, shl_add_or_sub(5, 2, true))),
+        19 => return Some(shl_add_or_sub(9, 1, true)),
+        37 => return Some(shl_add_or_sub(9, 2, true)),
+        73 => return Some(shl_add_or_sub(9, 3, true)),
+        13 => return Some(shl_add_or_sub(3, 2, true)),
+        23 => return Some(shl_add_or_sub(3, 3, false)),
+        26 => return Some(mul_mul_add(5, 5)),
+        28 => return Some(mul_mul_add(9, 3)),
+        29 => return Some(expr_add(X, mul_mul_add(9, 3))),
         _ => {}
     }
     // Two shifts added: `x * (2^a + 2^b)` with the lower one a scale.
@@ -3913,12 +3992,85 @@ fn combine_mul_special(
         let scale_shift = u128::from(amount.trailing_zeros());
         if (1..4).contains(&scale_shift) {
             let high = log2(amount & (amount - 1));
-            let (ha, sa) = (dag.get_constant(high, EVT::I8), dag.get_constant(scale_shift, EVT::I8));
-            let (first, second) = (dag.get_node(ISD::Shl, vt, &[x, ha]), dag.get_node(ISD::Shl, vt, &[x, sa]));
-            return Some(dag.get_node(ISD::Add, vt, &[first, second]));
+            return Some(expr_add(expr_shl(X, high), expr_shl(X, scale_shift)));
         }
     }
     None
+}
+
+/// What `combineMul` makes of `x * c` once it is past its early outs (zero,
+/// all ones, a power of two, minimum size, before legalization): `abs` the
+/// magnitude of `c`, `amount` its bits at the type's width.
+fn pin_mul_expr(
+    abs: u128,
+    negative: bool,
+    amount: u128,
+    single_add_user: bool,
+) -> Option<MulExpr> {
+    use MulExpr::{Neg, X};
+    let negate = |value: MulExpr| if negative { Neg(Box::new(value)) } else { value };
+    if matches!(abs, 3 | 5 | 9) {
+        return Some(negate(expr_lea(X, abs)));
+    }
+    let (mut first, mut second) = (0u128, 0u128);
+    for divisor in [9u128, 5, 3] {
+        if abs % divisor == 0 {
+            first = divisor;
+            second = abs / divisor;
+            break;
+        }
+    }
+    let mut found;
+    if second != 0 && (is_pow2(second) || (!negative && matches!(second, 3 | 5 | 9))) {
+        if is_pow2(second) && !(!negative && single_add_user) {
+            std::mem::swap(&mut first, &mut second);
+        }
+        let mut value = if is_pow2(first) { expr_shl(X, log2(first)) } else { expr_lea(X, first) };
+        value = if is_pow2(second) { expr_shl(value, log2(second)) } else { expr_lea(value, second) };
+        found = Some(negate(value));
+    } else {
+        found = mul_special_expr(amount);
+    }
+    if found.is_none() {
+        found = if is_pow2(abs - 1) {
+            Some(negate(expr_add(X, expr_shl(X, log2(abs - 1)))))
+        } else if is_pow2(abs + 1) {
+            let shifted = expr_shl(X, log2(abs + 1));
+            Some(if negative { expr_sub(X, shifted) } else { expr_sub(shifted, X) })
+        } else if !negative && abs > 2 && is_pow2(abs - 2) {
+            Some(expr_add(expr_shl(X, log2(abs - 2)), expr_add(X, X)))
+        } else if !negative && is_pow2(abs + 2) {
+            Some(expr_sub(expr_shl(X, log2(abs + 2)), expr_add(X, X)))
+        } else {
+            None
+        };
+    }
+    found
+}
+
+/// The clocks of the nodes `combineMul` builds for a multiply of `width` bits
+/// by `factor` (a shift, a `lea`, an add each at the given clocks), `None`
+/// where it leaves the `imul`. What the divide's expansion pays for `q * d`
+/// (`DivPrices::product`): the price of what is emitted, not of another chain.
+pub fn pin_multiply_clocks(
+    factor: i64,
+    width: u32,
+    shift: i64,
+    lea: i64,
+    add: i64,
+) -> Option<i64> {
+    let mask = if width >= 128 { u128::MAX } else { (1u128 << width) - 1 };
+    let amount = (factor as u128) & mask;
+    if amount == 0 {
+        return Some(0);
+    }
+    if amount == mask {
+        return Some(add);
+    }
+    if is_pow2(amount) {
+        return Some(shift);
+    }
+    pin_mul_expr(u128::from(factor.unsigned_abs()), factor < 0, amount, false).map(|expr| expr.clocks(shift, lea, add))
 }
 
 /// `combineMul`, the scalar integer part: `x * c` as `lea`s, shifts, adds.
@@ -3980,61 +4132,12 @@ fn combine_mul(
         _ => i128::from(bits as u32 as i32),
     };
     let abs = signed.unsigned_abs();
-    let negate = |dag: &mut SelectionDAG, value: SDValue| if signed < 0 { dag.get_negative(value, vt) } else { value };
-    let shift = |dag: &mut SelectionDAG, value: SDValue, by: u128| {
-        let by = dag.get_constant(by, EVT::I8);
-        dag.get_node(ISD::Shl, vt, &[value, by])
-    };
-    let mul_imm = |dag: &mut SelectionDAG, value: SDValue, by: u128| mul_imm_node(dag, value, by, vt);
-    if matches!(abs, 3 | 5 | 9) {
-        let product = mul_imm(dag, x, abs);
-        return Some(negate(dag, product));
-    }
     // The priced chains are written for 16- and 32-bit products.
     let profile = profile.filter(|_| vt != EVT::I64);
-    let (mut first, mut second) = (0u128, 0u128);
-    for divisor in [9u128, 5, 3] {
-        if abs % divisor == 0 {
-            first = divisor;
-            second = abs / divisor;
-            break;
-        }
-    }
-    let mut new_mul;
-    if second != 0 && (is_pow2(second) || (signed >= 0 && matches!(second, 3 | 5 | 9))) {
-        let single_add_user = dag.users(node).count() == 1
-            && dag.users(node).next().map(|user| dag.opcode(SDValue { node: user, res: 0 })) == Some(ISD::Add);
-        if is_pow2(second) && !(signed >= 0 && single_add_user) {
-            std::mem::swap(&mut first, &mut second);
-        }
-        let mut value = if is_pow2(first) { shift(dag, x, log2(first)) } else { mul_imm(dag, x, first) };
-        value = if is_pow2(second) { shift(dag, value, log2(second)) } else { mul_imm(dag, value, second) };
-        new_mul = Some(negate(dag, value));
-    } else {
-        new_mul = combine_mul_special(dag, x, bits & llrm_codegen::backend::selectiondag::fold::mask(width), vt);
-    }
-    if new_mul.is_none() {
-        if is_pow2(abs - 1) {
-            let shifted = shift(dag, x, log2(abs - 1));
-            let sum = dag.get_node(ISD::Add, vt, &[x, shifted]);
-            new_mul = Some(negate(dag, sum));
-        } else if is_pow2(abs + 1) {
-            let shifted = shift(dag, x, log2(abs + 1));
-            new_mul = Some(if signed < 0 {
-                dag.get_node(ISD::Sub, vt, &[x, shifted])
-            } else {
-                dag.get_node(ISD::Sub, vt, &[shifted, x])
-            });
-        } else if signed >= 0 && abs > 2 && is_pow2(abs - 2) {
-            let shifted = shift(dag, x, log2(abs - 2));
-            let twice = dag.get_node(ISD::Add, vt, &[x, x]);
-            new_mul = Some(dag.get_node(ISD::Add, vt, &[shifted, twice]));
-        } else if signed >= 0 && is_pow2(abs + 2) {
-            let shifted = shift(dag, x, log2(abs + 2));
-            let twice = dag.get_node(ISD::Add, vt, &[x, x]);
-            new_mul = Some(dag.get_node(ISD::Sub, vt, &[shifted, twice]));
-        }
-    }
+    let single_add_user = dag.users(node).count() == 1
+        && dag.users(node).next().map(|user| dag.opcode(SDValue { node: user, res: 0 })) == Some(ISD::Add);
+    let amount = bits & llrm_codegen::backend::selectiondag::fold::mask(width);
+    let mut new_mul = pin_mul_expr(abs, signed < 0, amount, single_add_user).map(|expr| expr.build(dag, x, vt));
     // DEVIATE SD446-MUL: where the pin keeps `imul`, the sheet's cheaper chain.
     if new_mul.is_none() {
         new_mul = profile.and_then(|profile| priced_chain(dag, x, signed as i64, vt, profile));
