@@ -609,7 +609,7 @@ pub struct Tuning {
     /// so the deviation stays.
     /// false: the pin's.
     pub cold_site_ignores_sinks: bool,
-    /// DEVIATE LASTCALL-COLD (owner x87, exit 2026-12-05): a local
+    /// DEVIATE LASTCALL-COLD (owner x87, exit 2026-12-31): a local
     /// function with one call keeps the `LastCallToStatic` bonus where the
     /// call site is cold. GCC's `-finline-functions-called-once` inlines it
     /// whatever the site's frequency (inlining it removes the body and the

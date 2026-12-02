@@ -871,14 +871,16 @@ define i8 @run() {{
     assert_eq!(exit_code_of(&format!("{text}\n.export touch\ntouch:\n  rts\n"), "run"), 70, "{text}");
 }
 
-/// A counted loop compares its index, which lives in `x`. It went through the
-/// accumulator, `txa; cmp rc2` (two bytes and two clocks a trip over
-/// `cpx rc2`); 163 compares of the corpus' loops did. The bound is the second
-/// byte argument (`x`): as the first (`a`) the allocator carries the index in
-/// `a` (`tax; sta buf,x; clc; adc #1; cmp rc2`), as it does for a bound loaded
-/// from a global; it does not price `inx` against `clc; adc #1`.
+/// A counted loop whose bound arrives in `x` is no longer than llvm-mos's. The
+/// index stays in `a` as it does there (`clc; adc #1`, not `inx`): llvm-mos
+/// a40207a371b6, `clang -target mos-unknown-unknown -O2 -S -x ir` (`-Os` is
+/// the same) on this function, makes `lda #0` then `tay; sta buf,y; clc; adc
+/// #1; sta __rc2; cpx __rc2; bne`: six instructions before the branch, 13 bytes
+/// a trip. Ours is `tax; sta buf,x; clc; adc #1; cmp rc2; bne`: five and 11. An
+/// earlier version of this test asked for `cpx` with the index in `x`, which
+/// the pin does not do either.
 #[test]
-fn a_loop_bound_in_x_is_compared_with_cpx() {
+fn a_counted_loop_is_no_longer_than_llvm_mos() {
     let ir = module(
         "@buf = global [16 x i8] zeroinitializer\n\
          define void @f(i8 %unused, i8 %n) {\n\
@@ -889,8 +891,14 @@ fn a_loop_bound_in_x_is_compared_with_cpx() {
          exit:\n  ret void\n}",
     );
     let text = assembly(&ir, &Request::new(Level::O2)).unwrap();
-    assert!(text.contains("cpx") || text.contains("cpy"), "no cpx:\n{text}");
-    assert!(!text.contains("txa\n  cmp") && !text.contains("tya\n  cmp"), "compared through a:\n{text}");
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let start = lines.iter().position(|line| line.starts_with("__r_f_b1:")).expect("the loop label") + 1;
+    let end = lines[start..].iter().position(|line| line.starts_with("bne")).expect("the loop branch") + start;
+    assert!(
+        end - start <= 6,
+        "the loop is {} instructions before its branch, llvm-mos's is 6, ours 5:\n{text}",
+        end - start
+    );
 }
 
 /// A function that returns what its last call returned was `jsr f; rts`: four

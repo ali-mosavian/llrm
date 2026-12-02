@@ -609,7 +609,7 @@ impl llrm_target::Target for M64 {
                             // rate.
                             unroll_milliclocks_per_byte: 0,
                             // DEVIATE LASTCALL-COLD (owner x87, exit
-                            // 2026-12-05): see `Tuning`.
+                            // 2026-12-31): see `Tuning`.
                             inline_last_call_in_cold_site: true,
                             unroll_prices_nest: true,
                             rotation_guard_must_fold_at_size: true,

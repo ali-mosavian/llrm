@@ -303,12 +303,15 @@ impl llrm_codegen::backend::selectiondag::dag_combiner::CombineHooks for M68kLow
     }
 
     /// DEVIATE M68K-EXT-USES-TRUNC-FREE (owner llrm-target-m68k, exit
-    /// 2026-11-24): `ExtendUsesToFormExtLoad` asks `isTruncateFree`, which
+    /// 2026-12-31): `ExtendUsesToFormExtLoad` asks `isTruncateFree`, which
     /// the pin's m68k leaves false. A data register's low byte or word is
     /// the narrow value, so a load another reader takes narrow is still
     /// widened for a `zext`; with false `mul_words_to_long` is +4 B and
     /// `pattern_fill` -Os +2 B. `is_truncate_free` itself stays false:
-    /// answering it true changed `shift_until_idioms`.
+    /// answering it true changed `shift_until_idioms`. Measured 2026-12-01, the
+    /// pin against this: QB -Os +116 B (68000), +112 B (68020); -O1..-O3
+    /// +64..+230 B; corpus -Os +12/+10 B. Clocks: `mul_words_to_long` -O1
+    /// 68000 -60 and 68020 -O2 +40 for the pin; the rest equal.
     fn extend_uses_truncate_free(
         &self,
         from: EVT,
@@ -1135,13 +1138,16 @@ fn tst_beats_btst(cpu: Cpu) -> bool {
     })
 }
 
-/// DEVIATE M68K-BTST-SIGN (owner m68k-lsr-addressing, exit 2026-11-30): the
+/// DEVIATE M68K-BTST-SIGN (owner m68k, exit 2026-12-31): the
 /// pin has no counterpart (its `LowerAndToBTST` leaves a constant mask that
 /// fits a `TEST` alone). A mask that is the sign bit of the low byte or word,
 /// `(x & 0x80) != 0` or `(x & 0x8000) != 0` of an `i32`, is the sign of that
 /// part: `tst.b`/`tst.w Dn` (2 B, no copy) and a sign condition, where
 /// `btst #k,Dn` is 4 B and `and.l #imm` 6 B and a copy. Priced from the
-/// tables. Any other single bit stays [`lower_and_to_btst`]'s.
+/// tables. Any other single bit stays [`lower_and_to_btst`]'s. Measured
+/// 2026-12-01, the pin against this: QB +2 B (68000) and +4 B (68020) at every
+/// level, in one object; corpus +2 B and `shift_until_idioms` +150 clk (68000)
+/// and +50 clk (68020), -O1..-O3.
 fn lower_and_to_narrow_sign_test(
     dag: &mut SelectionDAG,
     and: SDValue,
@@ -1227,13 +1233,16 @@ fn lower_and_to_btst(
     if mask == 1 && dag.opcode(op0) == ISD::Srl {
         return Some(bit_test(dag, dag.operand(op0, 0), dag.operand(op0, 1), cc));
     }
-    // DEVIATE M68K-BTST (owner m68k-lsr-addressing, exit 2026-11-30): the pin
+    // DEVIATE M68K-BTST (owner m68k, exit 2026-12-31): the pin
     // takes a constant mask to BTST only when the immediate does not fit a
     // `TEST` (`!isUInt<32>`, M68kISelLowering.cpp#L1731), never at i32. A
     // single bit below the sign bit is `btst #k,Dn` (4 B, no copy, flags Z
     // only: this node's users are `EQ`/`NE`) where the pin's `and.l #imm`
     // takes 6 B and a copy of a live value. Priced per CPU from the tables;
-    // bit 31 stays the sign test (`tst.l`, 2 B).
+    // bit 31 stays the sign test (`tst.l`, 2 B). Measured 2026-12-01, the pin
+    // against this: QB -Os +22 B (68000, 68020), corpus -Os +16 B; corpus
+    // `bitcount_idioms`/`shift_until_idioms` clocks +322/+556 (68000 -O2) and
+    // +92/+227 (68020 -O2), -O1..-O3 alike; QB 68020 -O3 is -26 B for the pin.
     if mask.is_power_of_two() && mask < 1 << 31 && btst_beats_and_immediate(cpu) {
         let bit_no = dag.get_constant(u128::from(mask.trailing_zeros()), EVT::I32);
         return Some(bit_test(dag, op0, bit_no, cc));
