@@ -391,9 +391,9 @@ impl OpCost {
     }
 }
 
-/// DEVIATE LSR-SIZE (owner x86): the target's byte table for the code LSR's
-/// formulae leave behind, in the place of the numbers `lsr_use.rs` held.
-/// `None` from [`Tti::lsr_size_model`] is the pin's order.
+/// Deviations LSR-SIZE-M32 and LSR-SIZE-M16: the target's byte table for the
+/// code LSR's formulae leave behind, in the place of the numbers `lsr_use.rs`
+/// held. `None` from [`Tti::lsr_size_model`] is the pin's order.
 #[derive(Clone, Copy, Debug)]
 pub struct LsrSizeModel {
     /// A displacement from a global's address.
@@ -1619,13 +1619,13 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE INL-SPEED-OS (owner anyisa, exit 2026-12-05): at a size build an
-    /// SZ2 trial the byte count refuses is kept where its sites run at
-    /// least this many times per call of the caller and the copies save clocks,
-    /// for at most `INLINE_SPEED_BYTES_PER_SITE` bytes a site. The pin's
-    /// `OptSizeThreshold` and gcc's `-Os` inline a small callee in a hot
-    /// loop (jpeg_single -Os: `clamp`, 1.18 M calls, 7% of the instructions).
-    /// None: bytes alone.
+    /// Deviations INL-SPEED-OS-ARM64 and INL-SPEED-OS-Z80 (exit 2026-12-05): at
+    /// a size build an SZ2 trial the byte count refuses is kept where its
+    /// sites run at least this many times per call of the caller and the
+    /// copies save clocks, for at most `INLINE_SPEED_BYTES_PER_SITE` bytes
+    /// a site. The pin's `OptSizeThreshold` and gcc's `-Os` inline a small
+    /// callee in a hot loop (jpeg_single -Os: `clamp`, 1.18 M calls, 7% of
+    /// the instructions). None: bytes alone.
     fn inline_trial_speed_at_size(&self) -> Option<i64> {
         None
     }
@@ -1721,7 +1721,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE ROTATION-TRIAL (beyond the pin, owner anyisa, exit
+    /// Deviations ROTATION-TRIAL and ROTATION-TRIAL-ARM64 (beyond the pin, exit
     /// 2026-12-05): at a size build a counted loop RS1 still rotates is
     /// also tried unrotated in a second compile, and the smaller object is
     /// kept. Needs [`Self::rotation_guard_must_fold_at_size`]. False: no
@@ -2385,6 +2385,11 @@ pub trait Tti {
 
     /// `Tuning::price_pin_multiplies`.
     fn price_pin_multiplies(&self) -> bool {
+        false
+    }
+
+    /// `Tuning::stores_merge_in_backend`.
+    fn stores_merge_in_backend(&self) -> bool {
         false
     }
 
@@ -3242,7 +3247,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE LSR-SIZE (owner x86, exit 2026-11-24): LSR ranks formulae by
+    /// Deviations LSR-SIZE-M32 and LSR-SIZE-M16: LSR ranks formulae by
     /// the bytes of this table first when the function is built for size;
     /// none is the pin's order at every level.
     fn lsr_size_model(&self) -> Option<LsrSizeModel> {

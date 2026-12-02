@@ -66,7 +66,7 @@ pub struct Tuning {
     /// (`Machine::fills_by_pattern` is the same at -Os for m16). false: the
     /// pin's loop.
     pub fills_pattern_at_speed: bool,
-    /// DEVIATE PO1 (owner x86-m32-b, exit 2026-11-24 for the targets that keep
+    /// DEVIATE PO1 (owner x86-m32, exit 2026-12-31 for the targets that keep
     /// it): at -Os the arguments of a call are popped into a dead register
     /// in place of `add sp,N` (one byte shorter, up to 7 clocks slower a
     /// call). false: the pin's, which pops only at `minsize`
@@ -303,6 +303,11 @@ pub struct Tuning {
     /// pin's own decompositions included (a tie keeps the `imul`); false:
     /// the pin's `combineMul` decomposes unconditionally.
     pub price_pin_multiplies: bool,
+    /// The backend's `mergeConsecutiveStores` widens adjacent stores, as the
+    /// pin's does, so the mid-end leaves them narrow (the inliner and the
+    /// passes after it price the stores the pin's IR has). False: the
+    /// mid-end's `mergestores` does (DEVIATE M1-MERGESTORES).
+    pub stores_merge_in_backend: bool,
     /// DEVIATE LFTR1 (owner anyisa, review 2026-12-20): `FindLoopCounter` takes
     /// a counter with any constant step that cannot wrap, and a limit that
     /// costs one operation at most for it, not the pin's step of one
@@ -402,7 +407,7 @@ pub struct Tuning {
     pub sdiv_pow2_stays_at_size: bool,
     /// Functions with the same body become one at `-Os` (`MergeFunctions`,
     /// `llrm_transforms::mergefunc`): a local copy is dropped, an exported
-    /// one is a `jmp` to the other. DEVIATE MERGEFUNC-OS (owner anyisa, exit
+    /// one is a `jmp` to the other. DEVIATE MERGEFUNC-OS (owner x86-m32, exit
     /// 2026-12-22): the pin's default pipeline does not run the pass
     /// (`-enable-merge-functions` is off), gcc folds them at `-Os`
     /// (`-fipa-icf`).
@@ -491,7 +496,7 @@ pub struct Tuning {
     /// wide (`slots::width_rule_allows`); false: the pin's `ColorSlot`,
     /// which shares any two slots whose ranges do not overlap.
     pub slots_loop_width_rule: bool,
-    /// DEVIATE CARRY-SI (x86 m16, m32, m64: owners the three x86 sessions, exit
+    /// Deviations CARRY-SI-M16 and CARRY-SI-M64 (x86 m16, m64, exit
     /// 2026-11-21): the coalescer's slot indexes reach the allocator through
     /// the pre-RA scheduler with the entries its erased and moved
     /// instructions left empty (the pin's one `SlotIndexes`), so range
@@ -745,7 +750,7 @@ pub struct Tuning {
     /// zero-test form needs `smax(n, 1)` (fib `k`: cmp, mov, cmovl = 8 B
     /// before the loop).
     pub lftr_size_budget: u32,
-    /// DEVIATE LSR-SIZE (owner x86-m32, exit 2026-12-21): see
+    /// DEVIATE LSR-SIZE-M32 (owner x86-m32, exit 2026-12-21): see
     /// `Tti::lsr_size_model` (`LsrSizeModel::X86`).
     /// Measured 2026-12-01 by ablation (the pin's value for this id, stamp
     /// 4d95b42c51), the pin's minus ours: QB m32 Os whole +107 B (39 modules:
@@ -1067,6 +1072,7 @@ impl Tuning {
         unroll_o1_analyzed_trips: None,
         second_ipsccp: false,
         price_pin_multiplies: false,
+        stores_merge_in_backend: false,
         lftr_any_stride: false,
         imul_at_size: false,
         mul_chains_hot_at_size: false,
