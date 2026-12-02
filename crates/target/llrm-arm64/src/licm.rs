@@ -9,14 +9,16 @@
 //! classes (the `fmov s, w` of a float constant, the pin's cross-class `COPY`)
 //! moves with the constant it reads (`IsProfitableToHoist` L1273 reaching
 //! `CanCauseHighRegPressure` L1235), unless the values live at once in the loop
-//! and the copies already moved fill the class (DEVIATE ML3, exit 2026-11-20:
-//! the pressure at each block's entry, not the pin's running back trace; a loop
-//! with a call counts the values it names against `d8`-`d15`, the registers a
-//! call keeps; a block that does not run on every trip keeps its copies,
-//! `AvoidSpeculation` L1349 without the peak). Any other pure invariant op
+//! and the copies already moved fill the class. Any other pure invariant op
 //! (a `dup` of a hoisted constant) moves on the same peak test, unless it is
 //! cheap as a move. Nothing that reads memory or the flags, has an effect, or
 //! touches a physical register moves.
+//!
+//! DEVIATE ML3 (owner arm64, exit 2026-12-21): the pressure at each block's
+//! entry, not the pin's running back trace; a loop with a call counts the
+//! values it names against `d8`-`d15`, the registers a call keeps; a block that
+//! does not run on every trip keeps its copies, `AvoidSpeculation` L1349
+//! without the peak.
 //!
 //! # Example
 //! ```text
