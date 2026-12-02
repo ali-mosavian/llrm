@@ -335,7 +335,7 @@ impl Default for Options {
             slot_registers: !llrm_support::env_flag!("LLRM_NO_SLOT_REG"),
             spill_fold: !llrm_support::env_flag!("LLRM_NO_SPILL_FOLD"),
             shared_cse: true,
-            shared_early_tail_dup: std::env::var("LLRM_M68K_ETD").map_or(true, |v| v != "0"),
+            shared_early_tail_dup: true,
             direct_copies: false,
             shared_licm: true,
             licm_trial: false,
@@ -1192,13 +1192,9 @@ fn items_once(
             }
             function.odds = Some(edge_odds(module, name)?);
             expand_cmov(&mut function)?;
-            dumpfn(&function, "before");
-            jc(&function, "before early td");
             if options.shared_early_tail_dup {
                 function = crate::regalloc::shared_early_tail_duplicate(&function, wants_size)?;
             }
-            jc(&function, "after early td");
-            dumpfn(&function, "after");
             if licm_runs(options, wants_size) {
                 function = crate::regalloc::shared_licm(&function, wants_size)?;
             } else if licm_trial_wanted(options, wants_size) {
@@ -1325,21 +1321,16 @@ fn items_once(
     preserve_flags(&mut function, &assignment)?;
     restore_remade_flags(&mut function);
     crate::ccrcopy::drop_redundant_restores(&mut function, &assignment);
-    jc(&function, "before branch_fold");
     branch_fold(&mut function, &assignment, wants_size);
-    jc(&function, "after branch_fold");
     if !wants_size {
-        // gcc's `duplicate_computed_gotos` is off when optimizing for size
-        if std::env::var("LLRM_M68K_PIN").is_ok_and(|v| v == "0") {
-            llrm_spike_mf::taildup::duplicate_indirect_jumps_old(&mut function, 20, &|inst| {
-                inst.kind == crate::mfunc::Kind::Op("JMP32j")
-            });
-        } else {
-            llrm_spike_mf::taildup::duplicate_indirect_jumps(&mut function, llrm_spike_mf::taildup::POST_ALLOCATION_COMPUTED_JUMP_SIZE, &|inst| {
-                inst.kind == crate::mfunc::Kind::Op("JMP32j")
-            });
-        }
-        jc(&function, "after duplicate_indirect_jumps");
+        // The pin duplicates a computed jump's block here at any size, up to
+        // `POST_ALLOCATION_COMPUTED_JUMP_SIZE` (TailDuplicator.cpp#L617);
+        // gcc's `duplicate_computed_gotos` is off when optimizing for size.
+        llrm_spike_mf::taildup::tail_duplicate_computed_jumps(
+            &mut function,
+            llrm_spike_mf::taildup::POST_ALLOCATION_COMPUTED_JUMP_SIZE,
+            &|inst| inst.kind == crate::mfunc::Kind::Op("JMP32j"),
+        );
         if options.tail_duplicate {
             touched.tail_dup =
                 llrm_spike_mf::taildup::tail_duplicate::<_, crate::regalloc::M68kRegisters>(&mut function, 2);
@@ -1347,10 +1338,8 @@ fn items_once(
         if options.return_dup {
             touched.return_dup = llrm_spike_mf::taildup::duplicate_returns(&mut function, 2);
         }
-        jc(&function, "after tail_duplicate and return dup");
     }
     crate::regalloc::place_blocks(&mut function, &edge_odds(module, name)?, wants_size, options.loop_top_by_jumps);
-    jc(&function, "after place_blocks");
     if options.short {
         let returns_value = module
             .global(id)
@@ -1862,47 +1851,3 @@ pub fn mid_end_narrowing(
     Ok(module)
 }
 
-/// TEMPORARY: `LLRM_DUMPFN=name` prints the function's blocks.
-fn dumpfn(function: &crate::mfunc::MFunction, stage: &str) {
-    if std::env::var("LLRM_DUMPFN").is_ok_and(|v| v == function.name) {
-        eprintln!("=== {} {}", function.name, stage);
-        for (at, b) in function.blocks.iter().enumerate() {
-            eprintln!("bb{} id{}", at, b.id);
-            for p in &b.phis { eprintln!("   phi {:?} <- {:?}", p.result, p.incoming); }
-            for i in &b.insts { eprintln!("   {:?} {:?}", i.kind, i.operands); }
-        }
-    }
-}
-
-/// TEMPORARY (not committed): `LLRM_JMPCOUNT=1` prints the JMP32j count per stage.
-fn jc(function: &crate::mfunc::MFunction, stage: &str) {
-    if llrm_support::env_set("LLRM_JMPCOUNT") {
-        let count = function.blocks.iter().flat_map(|b| b.insts.iter()).filter(|i| i.kind == crate::mfunc::Kind::Op("JMP32j")).count();
-        eprintln!("[jmp] {} {}: {} blocks {}", function.name, stage, count, function.blocks.len());
-        if std::env::var("LLRM_JMPCOUNT").is_ok_and(|v| v == "4") {
-            eprintln!("[jmp]   layout {:?}", function.blocks.iter().map(|b| b.id).collect::<Vec<_>>());
-        }
-        if std::env::var("LLRM_JMPCOUNT").is_ok_and(|v| v == "3") {
-            let big = function.blocks.iter().map(|o| function.blocks.iter().filter(|b| b.insts.iter().any(|i| i.operands.iter().any(|op| matches!(op, crate::mfunc::Operand::Block(id) if *id == o.id)))).count()).enumerate().max_by_key(|(_, n)| *n);
-            if let Some((at, n)) = big {
-                let b = &function.blocks[at];
-                eprintln!("[jmp]   most-preds block at {} id {} preds {} insts {} phis {}", at, b.id, n, b.insts.len(), b.phis.len());
-                for i in &b.insts { eprintln!("[jmp]      {:?} {:?}", i.kind, i.operands.iter().take(4).collect::<Vec<_>>()); }
-            }
-            for (at, b) in function.blocks.iter().enumerate() {
-                if b.insts.last().is_some_and(|i| i.kind == crate::mfunc::Kind::Op("JMP32j")) { eprintln!("[jmp]   JMP32j block at {} id {}", at, b.id); }
-            }
-        }
-        for b in &function.blocks {
-            if b.insts.last().is_some_and(|i| i.kind == crate::mfunc::Kind::Op("JMP32j")) {
-                let preds = function.blocks.iter().filter(|o| o.insts.iter().any(|i| i.operands.iter().any(|op| matches!(op, crate::mfunc::Operand::Block(id) if *id == b.id)))).count();
-                eprintln!("[jmp]   dispatch block id {} insts {} phis {} preds {}", b.id, b.insts.len(), b.phis.len(), preds);
-                if std::env::var("LLRM_JMPCOUNT").is_ok_and(|v| v == "2") {
-                    for i in &b.insts {
-                        eprintln!("[jmp]      {:?} {:?}", i.kind, i.operands.iter().take(4).collect::<Vec<_>>());
-                    }
-                }
-            }
-        }
-    }
-}

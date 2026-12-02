@@ -99,7 +99,7 @@ pub const POST_ALLOCATION_COMPUTED_JUMP_SIZE: usize = 10;
 /// that a copy made an indirect jump's tail is a candidate when the run
 /// reaches it, and one the run has passed is not looked at again. True when
 /// anything was copied.
-pub fn duplicate_indirect_jumps<C>(
+pub fn tail_duplicate_computed_jumps<C>(
     function: &mut MFunction<C>,
     max_size: usize,
     is_indirect: &dyn Fn(&Inst) -> bool,
@@ -108,7 +108,7 @@ pub fn duplicate_indirect_jumps<C>(
     // the entry block is never the tail (`drop_begin(*MF)`)
     let mut tail = 1;
     while tail < function.blocks.len() {
-        if duplicate_indirect_jump::<C>(function, tail, max_size, is_indirect) {
+        if tail_duplicate_computed_jump::<C>(function, tail, max_size, is_indirect) {
             changed = true;
             if !reached(function, tail) {
                 function.blocks.remove(tail);
@@ -120,89 +120,7 @@ pub fn duplicate_indirect_jumps<C>(
     changed
 }
 
-fn duplicate_indirect_jump<C>(
-    function: &mut MFunction<C>,
-    tail: usize,
-    max_size: usize,
-    is_indirect: &dyn Fn(&Inst) -> bool,
-) -> bool {
-    let id = function.blocks[tail].id;
-    let body = &function.blocks[tail].insts;
-    if !body.last().is_some_and(|last| last.terminator && last.barrier && is_indirect(last))
-        || body.len() > max_size
-        || body.iter().any(|inst| inst.call || inst.side_effects)
-        || body.iter().any(|inst| inst.operands.iter().any(|op| matches!(op, Operand::Block(to) if *to == id)))
-    {
-        return false;
-    }
-    let copy: Vec<Inst> = body.clone();
-    let mut copied = false;
-    let (mut n_jumps, mut n_falls, mut n_cond, mut n_other, mut n_none) = (0, 0, 0, 0, 0);
-    for pred in 0..function.blocks.len() {
-        if pred == tail {
-            continue;
-        }
-        let Some(from) = analyze(function, pred) else { n_none += 1; continue };
-        if from.taken == Some(id) || from.other == Some(id) {
-            let ends = function.blocks[pred].insts.last().is_some_and(|inst| inst.terminator && inst.barrier);
-            if from.cond.is_none() && from.other.is_none() && ends { n_jumps += 1 } else if from.cond.is_some() { n_cond += 1 } else { n_other += 1 }
-        } else if pred + 1 == tail && from.cond.is_none() && from.taken.is_none() { n_falls += 1 }
-        let ends_in_jump = function.blocks[pred].insts.last().is_some_and(|inst| inst.terminator && inst.barrier);
-        // a predecessor goes only here: by a jump, or by falling into the block
-        let jumps = from.cond.is_none() && from.other.is_none() && from.taken == Some(id) && ends_in_jump;
-        let falls = pred + 1 == tail && from.cond.is_none() && from.taken.is_none() && !ends_in_jump;
-        if !jumps && !falls {
-            continue;
-        }
-        let block = &mut function.blocks[pred].insts;
-        if jumps {
-            block.pop();
-        }
-        block.extend(copy.iter().cloned());
-        copied = true;
-    }
-    if llrm_support::env_set("LLRM_JMPCOUNT") {
-        eprintln!("[jmp] dup pass: block {id} ({} insts) preds: jump-only {n_jumps}, falls {n_falls}, via cond branch {n_cond}, other {n_other}, unanalyzable {n_none}, copied {copied}", function.blocks[tail].insts.len());
-    }
-    copied
-}
-
-// TEMPORARY (measurement only, removed before the PR)
-/// Copies each block that ends in an indirect jump (`is_indirect`) of at most
-/// `max_size` instructions into every predecessor that goes only there, so
-/// each handler of a computed `goto` ends in a jump of its own: the branch
-/// predictor sees one site per handler (`TailDupIndirectBranchSize`, 20 in the
-/// pin, which does this before allocation for the same blocks). True when
-/// anything was copied.
-pub fn duplicate_indirect_jumps_old<C>(
-    function: &mut MFunction<C>,
-    max_size: usize,
-    is_indirect: &dyn Fn(&Inst) -> bool,
-) -> bool {
-    let mut changed = false;
-    // a copy ends in the jump too, so its own predecessors are copied into in
-    // turn, up to the size
-    loop {
-        let mut again = false;
-        let mut tail = 0;
-        while tail < function.blocks.len() {
-            if duplicate_indirect_jump_old::<C>(function, tail, max_size, is_indirect) {
-                again = true;
-                if !reached(function, tail) {
-                    function.blocks.remove(tail);
-                    continue;
-                }
-            }
-            tail += 1;
-        }
-        changed |= again;
-        if !again {
-            return changed;
-        }
-    }
-}
-
-fn duplicate_indirect_jump_old<C>(
+fn tail_duplicate_computed_jump<C>(
     function: &mut MFunction<C>,
     tail: usize,
     max_size: usize,
