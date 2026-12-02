@@ -29,12 +29,14 @@
 //! A source that is not a value (an immediate) is copied the same way. The
 //! inserted copies own no bytes of the input.
 //!
-//! DEVIATE TA-9 (owner x87, exit 2026-11-20): an x87 load that kills the source
+//! DEVIATE TA-9 (owner x87, exit 2026-12-31): an x87 load that kills the source
 //! of a tied add goes above it before the `lea` is made
 //! (`rescheduleKillAboveMI` tried first for that kill only). The pin makes the
 //! `lea` and its pre-RA scheduler puts the load above it; the loads are in
 //! stack form here, which the scheduler treats as a boundary. A horner loop's
 //! `p -= 12` was `lea; fld [p]; mov p, q` a trip, now `fld [p]; add p, -12`.
+//! Without it x_ld_horner and x_ldmath (m32, 12-02) take 0.5-2.7% more clocks
+//! and 60 B more code; no other kernel or program changes.
 //!
 //! # Example
 //! The body of a counted loop, before and after. Update in place made `v4 :=
