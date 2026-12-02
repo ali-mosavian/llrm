@@ -32,7 +32,9 @@ fn mixed(
     for f in 0..cold {
         ir += &format!("define void @c{f}() {{\n");
         for k in 0..3 {
-            ir += &format!("  %v{k} = load volatile i32, ptr @x\n  %n{k} = add i32 %v{k}, 1\n  store volatile i32 %n{k}, ptr @x\n");
+            ir += &format!(
+                "  %v{k} = load volatile i32, ptr @x\n  %n{k} = add i32 %v{k}, 1\n  store volatile i32 %n{k}, ptr @x\n"
+            );
         }
         ir += "  ret void\n}\n";
     }
