@@ -221,7 +221,7 @@ impl Tti for Z80Tti {
         true
     }
 
-    /// DEVIATE MERGEFUNC-OS-Z80 (owner z80, exit 2026-11-24; x86 joins it):
+    /// DEVIATE MERGEFUNC-OS-Z80 (owner z80, exit 2026-12-22; x86 joins it):
     /// `MergeFunctions` is off in the pin's pipeline; at -Os/-Oz two
     /// functions of one body are one (shl_long_by_one: `twice` and
     /// `twice_signed`).
@@ -229,7 +229,7 @@ impl Tti for Z80Tti {
         true
     }
 
-    /// DEVIATE Z80-MERGEFUNC-LOCAL (owner z80, exit 2026-11-24): a local
+    /// DEVIATE Z80-MERGEFUNC-LOCAL (owner z80, exit 2026-12-22): a local
     /// function that is the same code as another is dropped at -O1, -O2 and
     /// -O3 too: fewer bytes, the same clocks (shl_long_by_one `twice_signed`,
     /// signbit_idioms `bit_i16`).
@@ -549,7 +549,7 @@ impl Tti for Z80Tti {
         }
     }
 
-    /// DEVIATE UNROLL-SPEED-TRIAL (owner z80, exit 2026-11-24):
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2026-12-22):
     /// `compile::effective` compiles the module under the unroll
     /// variants at -O2 and -O3 and keeps the one smaller in bytes, then clocks.
     fn unroll_speed_trial(&self) -> bool {
@@ -588,7 +588,7 @@ impl Tti for Z80Tti {
         SPEED_MILLICLOCKS_PER_BYTE
     }
 
-    /// DEVIATE INL-SPEED-OS-Z80 (owner z80, exit 2026-12-05): see
+    /// DEVIATE INL-SPEED-OS-Z80 (owner z80, exit 2026-12-22): see
     /// `Tti::inline_trial_speed_at_size`. A call in a loop of 16 trips or
     /// more is tried inlined at -Os and -Oz and kept where the module shrinks
     /// or the copy saves clocks for a few bytes.
@@ -604,7 +604,7 @@ impl Tti for Z80Tti {
     /// A loop whose bound the call's constants fix unrolls and folds in the
     /// copy, which the call's latency does not show (loop_fusion -O3 39,020
     /// T became 299,430 T without it). DEVIATE Z80-RATE (owner z80, exit
-    /// 2026-11-21): the rate sees the call's latency and no other gain of a
+    /// 2026-12-22): the rate sees the call's latency and no other gain of a
     /// copy. Two cells stay net worse at 1 B = 3 T: loop_fusion -O2
     /// (`clear` kept as 11 calls, +40,010 T for -869 B; the copies would
     /// meet the overwriting loops) and memmove_overlap -O3 (`fill` kept, +718 T

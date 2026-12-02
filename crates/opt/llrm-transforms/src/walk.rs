@@ -1096,8 +1096,9 @@ impl ProgramPass for Walk {
                                 } else {
                                     0
                                 };
-                                // DEVIATE UNROLL-SPEED-TRIAL: the variant that
-                                // takes no growth
+                                // DEVIATE Z80-UNROLL-SPEED-TRIAL: the variant
+                                // that takes no
+                                // growth
                                 // refuses this trial's too, and a base compile
                                 // notes the growth
                                 // it takes, for the driver to try that variant.
