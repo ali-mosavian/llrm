@@ -526,7 +526,7 @@ pub(crate) fn gather_unrolling_preferences_of_target(
     if run.options.opt_level > 2 && raised_threshold {
         up.threshold = run.tti.unroll_threshold_at_o3().unwrap_or(up.threshold);
     }
-    // DEVIATE UNROLL-SPEED-TRIAL: the trial compile's own threshold.
+    // DEVIATE Z80-UNROLL-SPEED-TRIAL: the trial compile's own threshold.
     if let Some(trial::SpeedUnroll::Wide(wide)) = trial::speed_unroll() {
         up.threshold = wide;
     }
@@ -2047,7 +2047,7 @@ fn try_to_unroll_loop(
         && trial::speed_unroll().is_none()
         && (count > 0 || trip_count > 0)
     {
-        // DEVIATE UNROLL-SPEED-TRIAL: the same question asked under each
+        // DEVIATE Z80-UNROLL-SPEED-TRIAL: the same question asked under each
         // variant; a driver compiles a variant only where an answer
         // differs.
         let variant = if count > 0 {
