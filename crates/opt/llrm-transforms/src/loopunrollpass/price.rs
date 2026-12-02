@@ -560,9 +560,10 @@ fn priced_verdict(
     } else {
         if run.tti.unroll_assumes_unknown_loops_run() { ASSUMED_TRIPS.pow((lp.get_loop_depth() - 1).min(2)) } else { 1 }
     };
-    // DEVIATE UP2-X87 (owner x87, exit 2026-11-20): an element past the stack
+    // DEVIATE UP2-X87 (owner x87, exit 2026-12-31): an element past the stack
     // is stored and loaded again each run (nbody -O2 m32: the unroll priced
-    // to save 44 clocks a run ran 92 more: 14 more stores, 17 more exchanges).
+    // to save 44 clocks a run ran 92 more: 14 more stores, 17 more exchanges;
+    // 12-02, off: nbody +6.3% clocks, +189 B; fpbench +0.7% clocks, +371 B).
     let spill_clocks = spilled * (clocks.float_store + clocks.float_load)
         + reduced_multiply_clocks(run, analyzed, lp, trips, projection);
     // DEVIATE THROUGHPUT (owner x86-m64, exit 2026-12-20): see `throughput`. A
@@ -856,7 +857,7 @@ fn constant_operand_uses(
 }
 
 /// The stack slots a full unroll of `lp` costs beyond what the code already
-/// needs. DEVIATE UP2-X87 (owner x87, exit 2026-11-20): the arrays `lp` both
+/// needs. DEVIATE UP2-X87 (owner x87, exit 2026-12-31): the arrays `lp` both
 /// reads and writes (`forwarded`) leave one live value per trip from the loop
 /// to their next read, and those values share the stack with whatever else is
 /// live in the blocks between: the peak of the float values live there, plus
