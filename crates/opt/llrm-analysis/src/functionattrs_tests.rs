@@ -448,7 +448,9 @@ b0:
 
 /// `opt -passes=function-attrs` (pin d1106deb71cc) stamps a caller of
 /// `llvm.abs` `norecurse` and leaves a caller of `llvm.trap` and
-/// `llvm.debugtrap` recursive: they lack `nocallback`. Before, every intrinsic
+/// `llvm.debugtrap` recursive: they lack `nocallback`. Of the 95 intrinsic
+/// names llrm models, `opt -S` on a declaration of each prints `nocallback` for
+/// 92; `trap`, `debugtrap` and `ubsantrap` do not. Before, every intrinsic
 /// but `Code` and `Asm` counted as `norecurse`, and the callers of the traps
 /// were stamped.
 #[test]
