@@ -189,7 +189,9 @@ impl<const ADDRESS_FIRST: bool, const ARGUMENT_REMAT: bool, const GLOBAL_COPIES:
     }
 
     fn is_indirect_jump(inst: &llrm_spike_mf::Inst) -> bool {
-        inst.kind == crate::mfunc::Kind::Op("JMP32j")
+        // `JMP32kw` is the word-table form (`word_jump_tables`); like `JMP32j`
+        // it names every block of its table
+        matches!(inst.kind, crate::mfunc::Kind::Op("JMP32j" | "JMP32kw"))
     }
 
     fn flags_register() -> Option<RegId> {
