@@ -275,6 +275,23 @@ def test_a_list_of_ids_shares_its_declaration_and_a_leading_number_is_part_of_th
     assert [(d.id, d.owner, d.exit) for d in deviate.read(text, "x.rs")] == [("6502-COMMUTE", "", ""), ("LG1", "wasm", "2026-12-04"), ("LG2", "wasm", "2026-12-04"), ("SD215", "w12", "2026-12-10")]
 
 
+IDS = ("6502-FOO", "3b-1", "z80-lsr-drop", "THROUGHPUT")  # a digit first, a digit then a letter, lowercase, one bare word
+
+
+def test_every_id_shape_the_tree_declares_is_read_and_its_exit_enforced():
+    """6502-ASSERT and 6502-SAVE-DROP-TRIAL were read; 3b-1, z80-lsr-drop and THROUGHPUT (owner x86-m64, exit 2026-12-20) were not, so their exits were never enforced."""
+    text = "".join(f"// DEVIATE {ident} (owner m32, exit 2026-11-01): a\n" for ident in IDS)
+    found = deviate.read(text, "x.rs")
+    assert [(d.id, d.owner, d.exit) for d in found] == [(ident, "m32", "2026-11-01") for ident in IDS]
+    assert [problems(d) for d in found] == [["exit 2026-11-01 has passed"]] * len(IDS)
+
+
+def test_a_bare_word_is_an_id_only_where_the_declaration_names_owner_and_exit():
+    """`DEVIATE FROM the pin` and `DEVIATE with` are prose: a word with no digit and no hyphen needs its own owner and exit."""
+    text = "// DEVIATE FROM the pin: a\n// DEVIATE with a\n// DEVIATE THROUGHPUT m32 2026-12-01 x\n// DEVIATE LSPLIT, owner m32, exit 2026-12-02: y\n"
+    assert [(d.id, d.owner, d.exit) for d in deviate.read(text, "x.rs")] == [("THROUGHPUT", "m32", "2026-12-01"), ("LSPLIT", "m32", "2026-12-02")]
+
+
 def test_a_clash_names_every_declaration_site_not_only_the_first_other(tmp_path, monkeypatch):
     """M1 was declared at four sites with three owners and exits; the record named one other site and the baseline line hid the rest."""
     for name, owner, day in (("a.rs", "m68k", "20"), ("b.rs", "wasm", "21"), ("c.rs", "w12", "22")):

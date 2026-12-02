@@ -1600,12 +1600,29 @@ impl Printer<'_> {
         register: RegId,
         rest: &[Inst],
     ) -> bool {
+        self.byte_unused_after_taking(register, rest, 0)
+    }
+
+    /// [`Self::byte_unused_after`] past the `taken` instructions after this
+    /// one, which an expansion consumes with it; `rest` starts after them.
+    fn byte_unused_after_taking(
+        &self,
+        register: RegId,
+        rest: &[Inst],
+        taken: usize,
+    ) -> bool {
         if self.dead_after(register, rest) {
             return true;
         }
         let after = self
             .liveness
-            .live_before::<Z80Registers>(self.function, self.assignment, &REGISTER_INFO, self.at.0, self.at.1 + 1);
+            .live_before::<Z80Registers>(
+                self.function,
+                self.assignment,
+                &REGISTER_INFO,
+                self.at.0,
+                self.at.1 + 1 + taken,
+            );
         !after.is_live(&REGISTER_INFO, register)
     }
 
@@ -1835,9 +1852,10 @@ impl Printer<'_> {
     }
 
     /// A byte reloaded, optionally stepped by one, and spilled back to the same
-    /// cell, with nothing else reading it, is `inc d(ix)` / `dec d(ix)` or no
-    /// instruction at all (`foldMemoryOperand` of the frame cell). Prints it
-    /// and reports whether it did.
+    /// cell, with nothing else reading it (nor the register it went through),
+    /// is `inc d(ix)` / `dec d(ix)` or no instruction at all
+    /// (`foldMemoryOperand` of the frame cell). Prints it and reports whether
+    /// it did.
     fn updated_in_place(
         &mut self,
         reload: &Inst,
@@ -1894,6 +1912,10 @@ impl Printer<'_> {
                 .into_iter()
                 .any(|v| self.reads.get(v).copied().unwrap_or(0) != inside.get(v).copied().unwrap_or(0))
         {
+            return Ok(false);
+        }
+        // the register is left holding the stale byte: nothing may read it
+        if !self.byte_unused_after_taking(register, &rest[taken..], taken) {
             return Ok(false);
         }
         if let Some(step) = step {
@@ -3820,7 +3842,7 @@ fn flag_and_b_free(text: &str) -> bool {
 // call frame: the pin's `isProfitable` answers true (`CannotReserveFrame`)
 // and every legal frame converts.
 //
-// DEVIATE Z80-ARGPUSH (owner z80-argpush, exit 2026-11-14): the pin runs on
+// DEVIATE Z80-ARGPUSH (owner z80, exit 2026-12-22): the pin runs on
 // virtual registers and puts every push at the call, bailing when an
 // instruction defines a register an earlier store
 // read (`classifyInstruction`). This runs after allocation, where the
