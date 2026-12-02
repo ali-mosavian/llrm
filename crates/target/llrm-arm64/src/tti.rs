@@ -707,8 +707,9 @@ impl Tti for AArch64 {
         "AArch64"
     }
 
-    /// DEVIATE (M32-SINK-COMMON-SIZE, gcc `-fcrossjumping`): at -Os SimplifyCFG
-    /// sinks common code in every slot; the pin does so only in the late one.
+    /// DEVIATE (M32-SINK-COMMON-SIZE, gcc `-fcrossjumping`; arm64 row
+    /// A64-SINK-COMMON-SIZE): at -Os SimplifyCFG sinks common code in every
+    /// slot; the pin does so only in the late one.
     fn sink_common_at_size(&self) -> bool {
         true
     }
