@@ -294,6 +294,16 @@ pub struct MFunction<C> {
     pub address_symbols: Vec<(u32, String)>,
 }
 
+/// `hasOptSize`, which the pin's `shouldOptimizeForSize` reads: the build is
+/// for size (`-Os`, `-Oz`: `level`) or the function says so (`optsize`,
+/// `minsize`). A target sets [`MFunction::optimize_for_size`] from this.
+pub fn built_for_size(
+    level: bool,
+    function: &llrm_mir::module::Function,
+) -> bool {
+    level || function.optimizes_for_size()
+}
+
 impl<C> MFunction<C> {
     /// [`Block::place_unlocated`] for every block.
     pub fn place_unlocated(&mut self) {
