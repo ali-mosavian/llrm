@@ -9,15 +9,15 @@
 //! on by default).
 //!
 //! # How it works
-//! Machine form, virtual registers, before allocation, after the combiner and
-//! the compare passes (as the pin). A `cbz`, `cbnz`,
-//! `tbz` or `tbnz` (the last two only on the sign bit) that ends a block tests
-//! a register last defined earlier in the same block by an add, subtract,
-//! `and` or `bic` (or their flag-setting forms). Nothing between the two may
-//! read or write the flags. The maker becomes its flag-setting form (its
-//! result goes to the zero register when the branch was its only reader) and
-//! the branch becomes `b.eq`, `b.ne`, `b.pl` or `b.mi`. One branch per block
-//! changes, as the flags would clash.
+//! Machine form, virtual registers, before allocation. The pin runs it in SSA;
+//! this port runs after PhiElimination (stage CondBrTuning), see `driver.rs`. A
+//! `cbz`, `cbnz`, `tbz` or `tbnz` (the last two only on the sign bit) that ends
+//! a block tests a register last defined earlier in the same block by an add,
+//! subtract, `and` or `bic` (or their flag-setting forms). Nothing between the
+//! two may read or write the flags. The maker becomes its flag-setting form
+//! (its result goes to the zero register when the branch was its only reader)
+//! and the branch becomes `b.eq`, `b.ne`, `b.pl` or `b.mi`. One branch per
+//! block changes, as the flags would clash.
 //!
 //! Differences: the pin's pass is skipped at `-O0`, which this path does not
 //! tell apart; the pin's frame-index test has no counterpart, a frame address
