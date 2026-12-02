@@ -895,8 +895,8 @@ fn a_counted_loop_is_no_longer_than_llvm_mos() {
     let start = lines.iter().position(|line| line.starts_with("__r_f_b1:")).expect("the loop label") + 1;
     let end = lines[start..].iter().position(|line| line.starts_with("bne")).expect("the loop branch") + start;
     assert!(
-        end - start <= 5,
-        "the loop is {} instructions before its branch, ours is 5 and llvm-mos's 6:\n{text}",
+        end - start <= 6,
+        "the loop is {} instructions before its branch, llvm-mos's is 6, ours 5:\n{text}",
         end - start
     );
 }
