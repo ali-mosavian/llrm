@@ -1254,15 +1254,7 @@ impl ProgramPass for Walk {
                 // bodies are simplified.
                 if !members.is_empty() {
                     let mut stated = false;
-                    let callees = modules[at].get::<llrm_mir::passes::CalleeEffects>(module);
-                    let stated_now = llrm_analysis::functionattrs::post_order_with(
-                        module,
-                        &program.layout,
-                        program.target.spaces(),
-                        &callees,
-                        &members,
-                    );
-                    drop(callees);
+                    let stated_now = llrm_analysis::functionattrs::post_order(module, &program.layout, &members);
                     for id in stated_now {
                         modules[at].changed(id);
                         stated = true;
