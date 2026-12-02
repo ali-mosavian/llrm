@@ -1,8 +1,10 @@
 # M1-MUL: a divide-by-constant probe, 2026-12-02
 
-Whether DEVIATE M1-MUL (`cheapest_chain` in `crates/codegen/llrm-codegen/src/backend/arithmetic.rs`, the clock-priced multiply chains) pays on code that divides by constants. The 81 vsgcc kernels do not exercise it (0 of 324 cells differ with it off), so this probe does: seven constant divisions per iteration, 2000 iterations. Harness `crates/target/llrm-x86-m32/vsgcc` (`build.sh`, `harness.py`), variants llrmO1, llrm (O2), llrmO3, llrmOs, 486 clock model (deterministic); the result of the run (1078038990) equals a Python evaluation of the same expression.
+Whether DEVIATE M1-MUL (`cheapest_chain` in `crates/codegen/llrm-codegen/src/backend/arithmetic.rs`, the clock-priced multiply chains) pays on code that divides by constants. The 81 vsgcc kernels do not exercise it (0 of 324 cells differ with it off), so this probe does: seven constant divisions per iteration, 2000 iterations. Harness `crates/target/llrm-x86-m32/vsgcc` (`build.sh`, `harness.py`), variants llrmO1, llrm (O2), llrmO3, llrmOs, 486 clock model (deterministic); the output of the run (1078038990) equals `python3` evaluating the same expression with 32-bit wraparound and C truncating division (`s=(s*1664525+1013904223)%2**32; t=signed(s)>>3; sum+=cdiv(t,1000)+cmod(t,86400)+cdiv(t,100)+cdiv(t,60)+cdiv(t,7)+cdiv(t,1000000)+s//10000`, 2000 iterations).
 
 Switch from the tip: in `cheapest_chain` return `Ok(None)` for a constant that `combineMul` (`X86ISelLowering.cpp#L51191`) does not decompose (not 3, 5, 9 or 2^n +- 1, times 2^k); rebuild `llrm-cc` and `llrm-llc`; run the harness with that dist and with the unmodified one.
+
+Direction: on -> off, "on" is the tip, "off" has the switch.
 
 | variant | ins on -> off | clocks on -> off | bytes on -> off |
 |---|---|---|---|
@@ -11,7 +13,7 @@ Switch from the tip: in `cheapest_chain` return `Ok(None)` for a constant that `
 | llrmO3 | 151,945 -> 129,956 | 705,573 -> 691,584 | 301 -> 269 |
 | llrmOs | 94,017 -> 94,017 | 770,012 -> 770,012 | 192 -> 192 |
 
-At -O2 the object has 0 `idiv`, 12 `imul`, 26 `lea` with M1-MUL on and 2 `idiv`, 10 `imul`, 20 `lea` with it off. With it off the code is smaller, has fewer instructions and fewer clocks: the chain pricing does not buy clocks here by the harness's model.
+At -O2 the object has 0 `idiv`, 12 `imul`, 26 `lea` with M1-MUL on and 2 `idiv`, 10 `imul`, 20 `lea` with it off. With it off the code is smaller, has fewer instructions and fewer clocks: the chain pricing does not buy clocks here by the harness's model. The pricing function is the `product` closure in `div_prices` (`crates/target/llrm-x86-backend/src/dag_function.rs`), which prices the multiply a divide by a constant becomes as the cheaper of `immediate_multiply` and `cheapest_chain`; why the priced choice measures slower is unread.
 
 Probe source (`x_m1_probe.c`, not in the kernel set):
 
