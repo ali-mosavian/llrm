@@ -1030,7 +1030,7 @@ fn compare(
     }
     // A signed order of two words that are not constants: the subtract's sign
     // corrected for overflow (6 B) where biasing both operands costs 8.
-    // DEVIATE Z80-CMP16S-ROW (owner z80, exit 2026-11-15): compare_to_int64
+    // DEVIATE Z80-CMP16S-ROW (owner z80, exit 2026-12-22): compare_to_int64
     // +19 B / +416 T at -O1..-O3 (allocation after the one site; 917 B against
     // SDCC's 1589 B).
     if vt == EVT::I16 && dag.constant(op0).is_none() && dag.constant(op1).is_none() {

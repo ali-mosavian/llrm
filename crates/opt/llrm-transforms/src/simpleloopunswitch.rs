@@ -1079,7 +1079,7 @@ fn unswitch_loop(
             ),
         );
     let lp = analyzed.loops.get_loop_for(header).expect("a loop headed by this block");
-    // DEVIATE UNROLL-SPEED-TRIAL: the compile that copies no loop for a
+    // DEVIATE Z80-UNROLL-SPEED-TRIAL: the compile that copies no loop for a
     // condition (`SpeedUnroll::NoUnswitch`) is priced against the one that
     // does.
     let refused = crate::trial::speed_unroll().is_some_and(crate::trial::SpeedUnroll::refuses_unswitch);
