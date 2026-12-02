@@ -147,8 +147,6 @@ pub struct Tuned {
     pub far_access: i64,
     pub segments: i64,
     pub address_forms: Vec<llrm_mir::target::AddressForm>,
-    /// What a multiply by each constant costs, where not a multiply.
-    pub multiplies: std::collections::BTreeMap<i64, i64>,
     /// `Machine::huge_window`.
     pub window: Option<(u32, i64)>,
     /// The address spaces, where not real mode's.
@@ -581,13 +579,6 @@ impl llrm_mir::target::Machine for Tuned {
         } else {
             self.address_forms.clone()
         }
-    }
-
-    fn multiply_by(
-        &self,
-        factor: i64,
-    ) -> i64 {
-        self.multiplies.get(&factor).copied().unwrap_or(self.costs.multiply)
     }
 
     fn huge_window(&self) -> Option<(u32, i64)> {

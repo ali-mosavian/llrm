@@ -971,6 +971,38 @@ fn narrow_divide_live(
     live
 }
 
+/// What `div_prices` takes a divide's `q * d` to cost.
+#[derive(Clone, Copy)]
+pub(crate) struct MulClocks {
+    pub(crate) multiply: i64,
+    pub(crate) shift: i64,
+    pub(crate) add: i64,
+}
+
+/// The clocks of `x * factor` as `combine_mul` emits it, by the machine's own
+/// shift and add clocks: the pin's decomposition where it has one, else
+/// (`priced_chains`, DEVIATE SD446-MUL) the cheaper clock chain, else the
+/// `imul` by its immediate. A `lea` is an add's clocks, in 16 bits a shift and
+/// an add (`mul_imm_node`).
+pub(crate) fn divide_product_clocks(
+    cpu: &llrm_codegen::backend::cpu::Profile,
+    clocks: MulClocks,
+    factor: i64,
+    bitness: u32,
+    priced_chains: bool,
+) -> i64 {
+    let MulClocks { multiply, shift, add } = clocks;
+    let lea = if bitness == 16 { shift + add } else { add };
+    if let Some(clocks) = super::x86_lowering::pin_multiply_clocks(factor, bitness, shift, lea, add) {
+        return clocks;
+    }
+    let imul = llrm_codegen::backend::arithmetic::immediate_multiply(cpu, factor).unwrap_or(multiply);
+    match llrm_codegen::backend::arithmetic::cheapest_chain(factor, cpu) {
+        Ok(Some((_, chain))) if priced_chains => chain.min(imul),
+        _ => imul,
+    }
+}
+
 /// The prices `isIntDivCheap` weighs per divisor (`DivPrices`): none for a
 /// target that does not price a divide above a multiply, which then keeps the
 /// pin's rule.
@@ -986,23 +1018,8 @@ fn div_prices(
     }
     let owned = cpu.clone();
     let multiply = costs.multiply;
-    // What `combine_mul` emits for the constant, priced by the machine's own
-    // shift and add clocks: the pin's decomposition where it has one, else
-    // (`priced_chains`, DEVIATE SD446-MUL) the cheaper clock chain, else the
-    // `imul` by its immediate. A `lea` is an add's clocks, in 16 bits a shift
-    // and an add (`mul_imm_node`).
-    let (shift, add, width) = (costs.shift, costs.add, bitness);
-    let lea = if width == 16 { shift + add } else { add };
-    let product = move |factor: i64| {
-        let imul = llrm_codegen::backend::arithmetic::immediate_multiply(&owned, factor).unwrap_or(multiply);
-        if let Some(clocks) = super::x86_lowering::pin_multiply_clocks(factor, width, shift, lea, add) {
-            return clocks;
-        }
-        match llrm_codegen::backend::arithmetic::cheapest_chain(factor, &owned) {
-            Ok(Some((_, clocks))) if priced_chains => clocks.min(imul),
-            _ => imul,
-        }
-    };
+    let machine_prices = MulClocks { multiply, shift: costs.shift, add: costs.add };
+    let product = move |factor: i64| divide_product_clocks(&owned, machine_prices, factor, bitness, priced_chains);
     Some(llrm_codegen::backend::selectiondag::dag::DivPrices {
         operand: i64::from(bitness.min(32) / 8),
         prefix: costs.prefix,

@@ -15,6 +15,8 @@ pub mod dag_function;
 pub mod emit;
 #[cfg(test)]
 mod emit_tests;
+#[cfg(test)]
+mod divide_price_tests;
 pub mod fastisel;
 pub mod mirprint;
 pub mod nodes;

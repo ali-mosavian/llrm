@@ -1349,8 +1349,7 @@ l3:
 fn test_a_stride_counted_to_zero_takes_its_start_at_the_target_s_multiply() {
     let text = program(&[("a", "i16", 2)], "i16", STRIDE_SIX);
     let before = parsed(&format!("{DOS}{text}"));
-    let machine = Tuned { multiplies: std::collections::BTreeMap::from([(6, 3)]), ..target() };
-    let (_, printed) = reduced_for(&text, machine);
+    let (_, printed) = reduced_for(&text, target());
     let trips: &[&[i128]] = &[&[-3, 5], &[0, 5], &[1, 5], &[2, -9], &[7, 3], &[18, 11]];
     assert_eq!(results(&parsed(&printed), trips), results(&before, trips), "{printed}");
     assert_eq!(counters(&printed), 1, "{printed}");
