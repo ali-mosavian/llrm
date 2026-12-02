@@ -1062,8 +1062,8 @@ fn items_once(
     let id = module.named(name).ok_or_else(|| format!("no function @{name}"))?;
     let number =
         module.functions().filter(|(_, _, one)| !one.is_declaration()).position(|(one, _, _)| one == id).unwrap_or(0);
-    let wants_size = options.size
-        || module.global(id).function().is_some_and(|one| has(&one.attrs, "optsize") || has(&one.attrs, "minsize"));
+    let wants_size =
+        module.global(id).function().is_some_and(|one| llrm_spike_mf::mfunc::built_for_size(options.size, one));
     // DEVIATE M68K-SIZE-LIBCALL (`crate::libcalls`): the 68000 and 68010 always
     // call the counts; their variable shifts are chosen like the 68020's
     let libcalls = if wants_size {
@@ -1115,11 +1115,12 @@ fn items_once(
                     )?
                 };
                 let _span = llrm_support::debug::span("m68k emit");
-                let function = emit_with(
+                let mut function = emit_with(
                     name,
                     &blocks,
                     Shape { direct_copies: selection.direct_copies, copy_destinations: selection.copy_destinations },
                 )?;
+                function.optimize_for_size = selection.wants_size;
                 Ok((function, chain.used(), chain.synthesized()))
             },
         )?;

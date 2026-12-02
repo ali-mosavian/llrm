@@ -226,6 +226,7 @@ mod memcpy_constant_endian;
 mod memory_push;
 mod memset_stores_limit;
 mod mergefunc_os;
+mod optsize_tail_merge;
 mod mid_end_once;
 mod moveq_data_register;
 mod moveq_remat;
