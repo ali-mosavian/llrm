@@ -218,6 +218,29 @@ impl<'f> Declaration<'f> {
         self.function.attrs.iter().any(|one| matches!(one, Attribute::Flag(name) if name == flag))
     }
 
+    /// An attribute whose name carries its arguments (`allocsize(0,1)`) is
+    /// stated once whatever they are, as `setAllocSize` leaves a stated one.
+    fn add_with_arguments(
+        &mut self,
+        word: &str,
+        spelled: String,
+    ) {
+        let stated = self
+            .function
+            .attrs
+            .iter()
+            .any(
+                |one| matches!(
+                    one,
+                    Attribute::Flag(name) if name == word || name.strip_prefix(word).is_some_and(|rest| rest.starts_with('('))
+                ),
+            );
+        if !stated {
+            self.function.attrs.push(Attribute::Flag(spelled.into()));
+            self.changed = true;
+        }
+    }
+
     fn add(
         &mut self,
         flag: &str,
@@ -427,10 +450,14 @@ impl Setters for Declaration<'_> {
 
     fn alloc_size(
         &mut self,
-        _: usize,
-        _: Option<usize>,
+        element_size: usize,
+        count: Option<usize>,
     ) {
-        self.add("allocsize");
+        let spelled = match count {
+            Some(count) => format!("allocsize({element_size},{count})"),
+            None => format!("allocsize({element_size})"),
+        };
+        self.add_with_arguments("allocsize", spelled);
     }
 
     fn alloc_family(
@@ -449,7 +476,19 @@ impl Setters for Declaration<'_> {
         kind: u64,
     ) {
         self.alloc_kind |= kind;
-        self.add("allockind");
+        let words: Vec<&str> = [
+            (AllocKind::ALLOC, "alloc"),
+            (AllocKind::REALLOC, "realloc"),
+            (AllocKind::FREE, "free"),
+            (AllocKind::UNINITIALIZED, "uninitialized"),
+            (AllocKind::ZEROED, "zeroed"),
+            (AllocKind::ALIGNED, "aligned"),
+        ]
+        .into_iter()
+        .filter(|(bit, _)| kind & bit != 0)
+        .map(|(_, word)| word)
+        .collect();
+        self.add_with_arguments("allockind", format!("allockind(\"{}\")", words.join(",")));
     }
 }
 
