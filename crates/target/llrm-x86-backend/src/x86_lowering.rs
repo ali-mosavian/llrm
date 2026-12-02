@@ -249,7 +249,7 @@ pub struct X86Lowering<'a> {
     /// (`LLRM_FSTATUS`, `LLRM_STATUS_TEST`) where the pin `sahf`s it.
     pub status_word_tests: bool,
     /// What prices a constant multiply that `combineMul` leaves an `imul`
-    /// (DEVIATE SD446); none keeps the pin's `imul`.
+    /// (DEVIATE SD446-MUL); none keeps the pin's `imul`.
     pub profile: Option<MulPricing<'a>>,
     /// The target's `mul` reads the length of its r/m operand (the 486's
     /// early-out): `Some(flat)`, `flat` for the 32- and 64-bit address modes.
@@ -389,7 +389,7 @@ impl CombineHooks for X86Lowering<'_> {
     /// `X86TargetLowering::decomposeMulByConstant` ([L3636][pin]), a vector: a
     /// multiply by `2^n + 1`, `2^n - 1`, `1 - 2^n` or `-(2^n + 1)` is a
     /// shift and an add or subtract unless the multiply is legal and fast
-    /// (`pmullw`). A scalar is `combineMul`'s (DEVIATE M1). DEVIATE X86V2:
+    /// (`pmullw`). A scalar is `combineMul`'s (DEVIATE M1-MUL). DEVIATE X86V2:
     /// a byte lane has no shift here, so `v16i8` keeps `LowerMUL`.
     ///
     /// [pin]:
@@ -4035,7 +4035,7 @@ fn combine_mul(
             new_mul = Some(dag.get_node(ISD::Sub, vt, &[shifted, twice]));
         }
     }
-    // DEVIATE SD446: where the pin keeps `imul`, the sheet's cheaper chain.
+    // DEVIATE SD446-MUL: where the pin keeps `imul`, the sheet's cheaper chain.
     if new_mul.is_none() {
         new_mul = profile.and_then(|profile| priced_chain(dag, x, signed as i64, vt, profile));
     }
@@ -4047,13 +4047,18 @@ fn combine_mul(
 /// constant, O(1) here), built from shifts, adds, subtracts and
 /// the `lea` forms. An `i16` has no `lea`: the narrow chain.
 ///
-/// DEVIATE SD446: the pin's `combineMul` leaves an `imul` for a constant none
-/// of its cases covers (75, 251, 10000); on the 486 that is 13-42 clocks
-/// (Intel 240440-002 Table 10.1) against 2-4 for a chain. The search is
-/// `arithmetic`'s, the same as DEVIATE M1 in `arithmetic.rs`. Only where the
-/// target trades bytes for clocks at speed (m16: `speed_milliclocks_per_byte`);
-/// the block's frequency is the IR `BlockFrequencies` (the machine one does not
-/// exist at DAG time). Exit: none while the clocks decide. Owner sdag-d.
+/// DEVIATE SD446-MUL (owner x86-m32, exit 2026-12-31; row SD446-MUL): the pin's
+/// `combineMul` leaves an `imul` for a constant none of its cases covers (75,
+/// 251, 10000); on the 486 that is 13-42 clocks (Intel 240440-002 Table 10.1)
+/// against 2-4 for a chain. The search is `arithmetic`'s, the same as DEVIATE
+/// M1-MUL in `arithmetic.rs`. At m32 through `Tti::multiply_by_clocks`, at m16
+/// where the target trades bytes for clocks at speed
+/// (`speed_milliclocks_per_byte`); never at -Os. The block's frequency is the
+/// IR `BlockFrequencies` (the machine one does not exist at DAG time). The
+/// divide side is DEVIATE SD446 (`div_combine.rs`), its own marker. Exit:
+/// closes when the pin's `combineMul` with the 486 cost table gives the same
+/// clocks (the pin has no multiply-cost query, `X86ISelLowering.cpp#L51191`),
+/// or this is no longer ahead.
 fn priced_chain(
     dag: &mut SelectionDAG,
     x: SDValue,
