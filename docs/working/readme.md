@@ -247,6 +247,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [z80-alloca](z80-alloca.md) | Z80-ALLOCA: DynamicStackAlloc at z80 |
 | [z80-carry-ops-ab-2026-11-10](z80-carry-ops-ab-2026-11-10.md) | z80 carry ops: sweep against the release/next tip (2026-11-10) |
 | [z80-commute-ab-2026-11-09](z80-commute-ab-2026-11-09.md) | z80 commute A/B, 2026-11-09 |
+| [z80-deviation-rows](z80-deviation-rows.md) | z80 deviations: bytes and T-states with each switched off, 2026-12-02 |
 | [z80-fshr1-ab-2026-11-11](z80-fshr1-ab-2026-11-11.md) | z80 FSHR1: a long shifted right by one, A/B (2026-11-11) |
 | [z80-long-order-ab-2026-11-10](z80-long-order-ab-2026-11-10.md) | z80 long argument/result order: A/B (2026-11-10) |
 | [z80-routine-pricing-card-2026-11-11](z80-routine-pricing-card-2026-11-11.md) | z80 module-level routine pricing: design card, 2026-11-11 |
@@ -257,6 +258,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [m68k-class-splitting-plan](m68k-class-splitting-plan.md) | m68k register class splitting: scoping plan (2026-11-24) |
 | [m68k-trial-clock-estimate-plan](m68k-trial-clock-estimate-plan.md) | m68k trial clock estimate with a layout-dependent weight: scoping (2026-11-24) |
 | [open-cells-os-x86](open-cells-os-x86.md) | x86 Os cells over the best bar, QB hostperf |
+| [m1-divide-probe-2026-12-02](m1-divide-probe-2026-12-02.md) | M1-MUL multiply chains on a divide-by-constant probe: instructions, clocks, bytes on and off |
 | [sd446-multiply-vsgcc-2026-12-02](sd446-multiply-vsgcc-2026-12-02.md) | SD446 multiply fallback off against on: vsgcc 486 clocks, instructions, bytes |
 | [x86-os-inline-finished-trial-plan](x86-os-inline-finished-trial-plan.md) | x86 Os inline trial: build the calls the size guard refused, keep what pays: scoping |
 | [z80-module-clock-estimate](z80-module-clock-estimate.md) | Z80 module price: the static clock estimate on smaller modules |
