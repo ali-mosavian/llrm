@@ -92,7 +92,49 @@ impl Pool {
         &self,
         bytes: &[u8],
     ) -> bool {
-        self.entries.contains_key(bytes)
+        let id = self.id_of(bytes);
+        crate::backend::reads::note_pooled(bytes, id);
+        id.is_some()
+    }
+
+    /// The id of the cell holding `bytes`, not logged.
+    #[must_use]
+    pub fn id_of(
+        &self,
+        bytes: &[u8],
+    ) -> Option<i64> {
+        self.entries.get(bytes).copied()
+    }
+
+    /// The ids handed out so far.
+    #[must_use]
+    pub fn count(&self) -> i64 {
+        self.count
+    }
+
+    /// The id the next cell or table gets.
+    #[must_use]
+    pub fn next_id(&self) -> i64 {
+        self.first + self.count
+    }
+
+    /// The constants taken since `mark` and the ids handed out: what a
+    /// function took from the pool, for its reuse to take again.
+    #[must_use]
+    pub fn since(
+        &self,
+        mark: (usize, i64),
+    ) -> (Vec<(Vec<u8>, i64)>, i64) {
+        (self.entries.iter().skip(mark.0).map(|(bytes, id)| (bytes.clone(), *id)).collect(), self.count - mark.1)
+    }
+
+    /// `since`'s constants and ids taken again.
+    pub fn take(
+        &mut self,
+        taken: &(Vec<(Vec<u8>, i64)>, i64),
+    ) {
+        self.entries.extend(taken.0.iter().cloned());
+        self.count += taken.1;
     }
 
     /// The readonly cell holding `bytes`.
@@ -101,8 +143,10 @@ impl Pool {
         bytes: Vec<u8>,
     ) -> Mem {
         let width = bytes.len() as u32;
-        let id = match self.entries.get(&bytes) {
-            Some(&id) => id,
+        let found = self.entries.get(&bytes).copied();
+        crate::backend::reads::note_pooled(&bytes, found);
+        let id = match found {
+            Some(id) => id,
             None => {
                 let id = self.first + self.count;
                 self.count += 1;
@@ -119,7 +163,18 @@ impl Pool {
     /// by when its memory form cannot stay (`fpstack`).
     #[must_use]
     pub fn x87_cells(&self) -> crate::support::hash::HashMap<i64, &'static str> {
-        self.entries
+        crate::backend::reads::note_x87(self);
+        self.x87_sorted(i64::MAX).into_iter().collect()
+    }
+
+    /// The x87-loadable cells of ids below `below`, by id.
+    #[must_use]
+    pub fn x87_sorted(
+        &self,
+        below: i64,
+    ) -> Vec<(i64, &'static str)> {
+        let mut cells: Vec<(i64, &'static str)> = self
+            .entries
             .iter()
             .filter_map(|(bytes, &id)| {
                 let value = match bytes.len() {
@@ -129,7 +184,10 @@ impl Pool {
                 };
                 x87_constant(value).filter(|(_, negated)| !negated).map(|(name, _)| (id, name))
             })
-            .collect()
+            .filter(|(id, _)| *id < below)
+            .collect();
+        cells.sort_unstable();
+        cells
     }
 
     /// Where the pool is now, for [`Pool::rewind`]: what a selection that is
@@ -175,13 +233,16 @@ pub fn wide_first<'a>(entries: impl Iterator<Item = (&'a [u8], i64)>) -> Vec<(&'
 
 /// [`wide_first`] with the narrow entries that fit the gap before the first
 /// 8-byte one put in it, `at` being where the pool starts. DEVIATE KP1 (owner
-/// x87, exit 2026-11-20): the pin's `emitConstantPool` puts the pool in its own
-/// section (ELF: one mergeable `.rodata.cstN` a size), aligned once to its
-/// widest entry, so no writable object sits before the first constant and
-/// there is no gap to fill (entries keep pool-index order, padded to their own
-/// alignment: no sort either). Ours shares the data segment with the globals,
-/// so an 8-aligned double after a dword global padded 4 bytes (x_horner -Os
-/// m32: data 84 B against gcc's 80, code +2, 208 vs 202 B). The rest keep
+/// x87, exit 2027-01-31, or when the pool goes in a section of its own, as the
+/// pin's): the pin's `emitConstantPool` puts the pool in its own section (ELF:
+/// one mergeable `.rodata.cstN` a size), aligned once to its widest entry, so
+/// no writable object sits before the first constant and there is no gap to
+/// fill (entries keep pool-index order, padded to their own alignment: no sort
+/// either). Ours shares the data segment with the globals (DOS, at speed: -Os
+/// orders `.data` as a whole), so an 8-aligned double after a dword global
+/// padded 4 bytes. Measured 2026-12-01, pool-index order vs this, tests/run/c
+/// and bench at -O1..-O3: nbody +4 B on m16 and m32 DOS,
+/// x87_asm_value_live_across +2 B on m32 DOS, no cell smaller. The rest keep
 /// their order.
 pub fn gap_filled<'a>(
     entries: impl Iterator<Item = (&'a [u8], i64)>,

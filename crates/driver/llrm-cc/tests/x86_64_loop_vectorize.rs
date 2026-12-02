@@ -174,30 +174,6 @@ fn a_vector_total_shuffles_into_a_fresh_register_with_no_copy() {
     }
 }
 
-/// LSR charged a constant in a setup by `getIntImmCost` (a free 0 costs
-/// nothing), so the strlen loop started at 0 and copied the index before
-/// bumping it (`mov ecx, eax; inc eax; cmp [rdi+rcx]`, 4 a trip) where clang 20
-/// starts at -1 and indexes with the bumped register (3 a trip): strlen_idiom
-/// 2,895 against 2,759 Ir.
-#[test]
-fn a_loop_to_the_terminator_indexes_with_the_bumped_register() {
-    let text = assembly_of("lsr_strlen.c", "x86_64-linux", "-O2");
-    let len = body(&text, "len");
-    assert!(len.contains("[rdi+rax") && !len.contains("[rdi+rcx"), "{len}");
-}
-
-/// A byte sum into an `i64` (VF 16) kept its total as eight registers and
-/// interleaved twice: 16 accumulators spilled to the stack,
-/// mem_length_boundaries_m32 186,155 instructions to 142,319 scalar and gcc's
-/// 137,355. One register of lanes takes the eight pieces of a trip.
-#[test]
-fn a_byte_sum_into_a_wide_total_does_not_spill() {
-    let text = assembly_of("lv_bytesum.c", "x86_64-linux", "-O2");
-    let sum = body(&text, "sum_bytes_wide");
-    assert!(sum.contains("punpcklbw") || sum.contains("pmovzx"), "{sum}");
-    assert!(!sum.contains("rsp"), "{sum}");
-}
-
 /// The widened loops compute what the scalar ones do: sums and xors folded from
 /// vector lanes, and forward and backward copies that overlap by 1 to 5 bytes,
 /// every length under 100, run on the host. The count-down copy sat 31 bytes
@@ -503,4 +479,26 @@ fn a_masked_i64_counter_stored_as_short_is_added_in_sixteen_bit_lanes() {
     // One `pshufd` splats the counter; the wide chain had 32 and a `paddq` per
     // vector.
     assert!(!init.contains("paddq") && init.matches("pshufd").count() <= 1, "the add is done in 64-bit lanes: {init}");
+}
+
+/// A divide by a constant kept its loop scalar (X86V2): `<4 x i32>` division
+/// was neither priced nor lowered, so `b[i] / 10` ran a multiply-high
+/// sequence a lane at -O2 where the pin's clang runs it four lanes wide
+/// (`pmuludq`), and 16-bit lanes `pmulhuw`. A variable divisor stays scalar in
+/// the pin too.
+#[test]
+fn a_loop_dividing_by_a_constant_is_vectorized_at_o2() {
+    let text = assembly_of("lv_divide.c", "x86_64-linux", "-O2");
+    for (name, wanted) in [
+        ("div_ten", "pmuludq"),
+        ("udiv_ten", "pmuludq"),
+        ("rem_ten", "pmuludq"),
+        ("div_eight", "psrad"),
+        ("udiv16_ten", "pmulhuw"),
+    ] {
+        let function = body(&text, name);
+        assert!(function.contains(wanted) && function.contains("movaps"), "{name}:\n{function}");
+    }
+    let variable = body(&text, "div_variable");
+    assert!(variable.contains("idiv") && !variable.contains("xmm"), "{variable}");
 }

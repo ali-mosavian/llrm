@@ -589,6 +589,37 @@ fn a_variable_vector_shift_is_priced_as_the_pins_sse2_rows() {
     assert_eq!(cost(ArithOp::AShr, 8, 16, constant), Some(3));
 }
 
+/// A divide or remainder of a vector was not priced, so no loop holding one was
+/// widened (X86V2; 74 queries in 7 QuickrBasic modules). By a splat constant
+/// the pin's rows are the multiply-high sequence (5 to 8 for `<4 x i32>`), a
+/// shift sequence for a power of two (`sdiv` 4, `udiv` 1); a variable divisor,
+/// lanes that differ and 64-bit lanes stay unpriced. The numbers are `opt
+/// -passes='print<cost-model>'` of the pin.
+#[test]
+fn a_vector_divide_by_a_splat_constant_is_priced_as_the_pins_rows() {
+    let x86 = X86::of_cpu("x86-64").unwrap();
+    let cost = |op, lane, count, second: OperandInfo| {
+        x86.vector_arithmetic_cost_op2(op, VectorTy { lane: Ty::Int(lane), count }, second, CostKind::RecipThroughput)
+            .map(|cost| cost.value)
+    };
+    use ArithOp::*;
+    let (ten, eight) = (OperandInfo::constant(10, 32), OperandInfo::constant(8, 32));
+    for (op, by_ten, by_eight) in [(SDiv, 6, 4), (UDiv, 5, 1), (SRem, 8, 11), (URem, 7, 1)] {
+        assert_eq!(cost(op, 32, 4, ten), Some(by_ten), "{op:?} by 10");
+        assert_eq!(cost(op, 32, 4, eight), Some(by_eight), "{op:?} by 8");
+    }
+    assert_eq!(cost(UDiv, 16, 8, OperandInfo::constant(10, 16)), Some(6));
+    assert_eq!(cost(SDiv, 32, 8, ten), Some(12), "two registers");
+    assert_eq!(cost(SDiv, 32, 4, OperandInfo::constant(-8, 32)), Some(6), "the negation of a power of two");
+    assert_eq!(cost(SDiv, 32, 4, OperandInfo::ANY), None, "a variable divisor");
+    assert_eq!(cost(SDiv, 32, 4, OperandInfo { non_uniform: true, ..ten }), None, "lanes that differ");
+    assert_eq!(cost(UDiv, 64, 2, OperandInfo::constant(10, 64)), None, "64-bit lanes");
+    // `v16i8` and `v2i64` have no `LowerMULH` here: pricing them would
+    // vectorize a loop into `CannotSelect`.
+    assert_eq!(cost(UDiv, 8, 16, OperandInfo::constant(10, 8)), None, "8-bit lanes");
+    assert_eq!(cost(SDiv, 8, 16, OperandInfo::constant(8, 8)), None, "8-bit lanes by a power of two");
+}
+
 /// `getMemoryInstructionCost` at VF 1 adds `getAddressComputationCost` of the
 /// value type, which x86 leaves at the base model's 0. It was 1: dot's scalar
 /// loop cost 9 (the pin's 7), so a VF 8 loop at 60 was taken and ran twice
@@ -637,4 +668,30 @@ fn real_mode_keeps_the_pins_copy_tail_and_flat_code_overlaps_it() {
     };
     assert!(!X86::of_cpu("i486").unwrap().in_real_mode(real).overlapping_copy_tail());
     assert!(X86::of_cpu("i486").unwrap().overlapping_copy_tail());
+}
+
+/// A vector whose count is no power of two (an interleave group's, an
+/// epilogue's) was not priced (`<6 x i16>`, `<6 x i8>`: `None`, so the loop
+/// stayed scalar) or priced as the registers of its widening (`<3 x i32>`: 1
+/// where the pin says 6 and 4). The pin walks it in pieces of 16, 8, 4, 2 and
+/// 1 bytes; the numbers are `opt -passes='print<cost-model>' -mcpu=x86-64`.
+#[test]
+fn an_odd_count_integer_vector_access_costs_what_the_pin_walks() {
+    let x86 = X86::of_cpu("x86-64").unwrap();
+    let cost = |op, lane, count, align| {
+        x86.vector_memory_op_cost(op, VectorTy { lane: Ty::Int(lane), count }, align, CostKind::RecipThroughput)
+            .map(|cost| cost.value)
+    };
+    for (lane, count, align, load, store) in [
+        (16, 6, 2, 6, 4),
+        (16, 10, 2, 2, 2),
+        (16, 12, 2, 2, 2),
+        (16, 14, 2, 7, 5),
+        (8, 6, 1, 2, 4),
+        (32, 3, 4, 6, 4),
+        (16, 6, 16, 1, 4),
+    ] {
+        assert_eq!(cost(MemoryOp::Load, lane, count, align), Some(load), "load <{count} x i{lane}> align {align}");
+        assert_eq!(cost(MemoryOp::Store, lane, count, align), Some(store), "store <{count} x i{lane}> align {align}");
+    }
 }

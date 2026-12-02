@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/selects.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/selects.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/selects.rs sha256:3954c46caa43ae15306a9393ee02717133ce27271685e6644e0c973fc9fbf60c -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/selects.rs sha256:c26ae79f4fdfe7e3db153eece0940e3da47b2a1c2b42609c2584fc3aa62f0a85 -->
 
 # selects
 
@@ -76,15 +76,6 @@ bytes before -> after, release/next only):
   pass the pin uses to keep `mov -1` out of the first CMOV window). The
   scheduler is right (traced: `MOV32r0` goes first, held by the live
   EFLAGS). `f409` is its own row, I64SEL-6.
-- I64SEL-2, owner llrm-target-x86-m64 (SD447; oversight 2026-11-09: ties go
-  to the pin), exit 2026-11-12: m64 `word_compares` -O1/-O2/-O3 295 -> 309
-  B, `main` 167 -> 173 B (pin 175 B); native instructions 139969 -> 140364
-  (O1, +0.28%), 139968 -> 140365 (O2), 139969 -> 140364 (O3); cycles within
-  noise, output equal; m32 `word_compares` identical. Cause: SD447 keeps
-  `x*257` as `imul` on a tie, so the ADC takes `2*setbe` as an `add` before
-  it, the flags are clobbered, the `cmp` is repeated with its load unfolded
-  and one more value is live (R15D). Without the multiply the pin emits our
-  shape. Evidence: the m64-mul257-adc-flags handoff note (2026-11-09).
 - I64SEL-3, exit 2026-11-10 18:00Z: m64 `sfm16_float*` -O1 +8 B, -Os +10 B
   (only `__divsf3`: 493 -> 503 B, pin 560 B; register naming and one `mov`).
   Native instructions equal within 1 at O1 and Os (sfm16_float_add O1 128138

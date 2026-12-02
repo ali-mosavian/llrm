@@ -305,10 +305,10 @@ b0:
     }
 }
 
-/// DEVIATE F1: a loop whose trip count is proved returns, where LLVM's
-/// `willreturn` needs a body without back edges; the flags are stated in
-/// `deriveAttrsInPostOrder`'s order. Without F1 the counted loop came out as
-/// `norecurse nounwind` and every caller kept the loop.
+/// DEVIATE F1-WILLRETURN (owner midend): a loop whose trip count is proved
+/// returns, where LLVM's `willreturn` needs a body without back edges; the
+/// flags are stated in `deriveAttrsInPostOrder`'s order. Without F1 the counted
+/// loop came out as `norecurse nounwind` and every caller kept the loop.
 #[test]
 fn post_order_states_willreturn_for_a_counted_loop_after_noreturn_and_before_nounwind() {
     let mut module = parsed(

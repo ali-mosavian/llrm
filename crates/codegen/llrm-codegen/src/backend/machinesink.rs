@@ -79,11 +79,11 @@
 //! reads them (`SinkInstruction`'s zombie check).
 //! Exit: honor a dead implicit def when LIR marks one.
 //!
-//! DEVIATE F1 (owner w2, exit 2026-11-12): the x87 compare is one pseudo here
-//! and writes the flags itself (the pin's `SAHF` does), so flags defs above it
-//! sink. tests_run_c_fcmp_all -Os m32 grew 4600 -> 4728 B (pin llc 6296); the
-//! cause is not yet read. Exit: cause found and fixed, or the growth shown to
-//! be the pin's own.
+//! DEVIATE F1-SINK-FCMP (owner x86-m32, exit 2026-11-12): the x87 compare is
+//! one pseudo here and writes the flags itself (the pin's `SAHF` does), so
+//! flags defs above it sink. tests_run_c_fcmp_all -Os m32 grew 4600 -> 4728 B
+//! (pin llc 6296); the cause is not yet read. Exit: cause found and fixed, or
+//! the growth shown to be the pin's own.
 //!
 //! DEVIATE M7 (no number): an instruction whose pinned operands are all
 //! sources (the count of `shld`/`shl r, cl`) stays, as the pin's `$cl = COPY`
@@ -111,6 +111,7 @@ use std::sync::Arc;
 
 use llrm_mir::blockfrequency::BranchProbability;
 
+use crate::backend::edges::{SplitBytes, SplitGain, may_split_for_size};
 use crate::backend::liveness;
 use crate::liveness::blockfrequency::{Graph, MachineBlockFrequencyInfo, MachineBranchProbabilityInfo};
 use crate::liveness::cfg::{Cfg, DomTree};
@@ -144,6 +145,8 @@ pub struct MachineSink {
     pub limit: usize,
     /// DEVIATE SINK-EXT: see `Tuning::sink_spares_ranges`.
     pub spare_ranges: bool,
+    /// What a block of its own on an edge costs (DEVIATE EDGE-SPLIT-OS).
+    pub split_bytes: crate::backend::edges::SplitBytes,
 }
 
 impl LIRTransform for MachineSink {
@@ -159,7 +162,7 @@ impl LIRTransform for MachineSink {
         &mut self,
         body: LirBody,
     ) -> Result<LirBody, String> {
-        Ok(sunk_within_ranges(&body, self.size, self.limit, Some(&self.classes), self.spare_ranges))
+        Ok(sunk_within_ranges(&body, self.size, self.limit, Some(&self.classes), self.spare_ranges, self.split_bytes))
     }
 }
 
@@ -368,6 +371,8 @@ impl UseTable {
 /// One walk over the body: the blocks as lists of instructions, and what
 /// `MachineRegisterInfo`, the dominator trees and the cycle info answer.
 struct Sinker {
+    /// What a block of its own on an edge costs (DEVIATE EDGE-SPLIT-OS).
+    bytes: SplitBytes,
     size: bool,
     /// The values loads of an incoming stack argument define: the pin's
     /// immutable fixed objects, which `isDereferenceableInvariantLoad` takes
@@ -566,6 +571,7 @@ impl Sinker {
             flags_live_in: Vec::new(),
             limit: usize::MAX,
             spare_ranges: false,
+            bytes: SplitBytes::FREE,
             cheap_immediate: llrm_target::x86_cheap_move_immediate,
             cheap_row: |_| false,
             pinned: HashSet::default(),
@@ -1070,7 +1076,17 @@ impl Sinker {
         let other_ok = deferred.is_none_or(|other| {
             self.to_split.contains(&(other, to)) || self.legal_to_break_critical_edge(other, to, break_phi_edge)
         });
-        if other_ok && self.legal_to_break_critical_edge(from, to, break_phi_edge) {
+        // DEVIATE EDGE-SPLIT-OS: at size the block must pay for itself. An
+        // instruction only phis read becomes their copy on the edge; one a
+        // second edge also takes is made again there.
+        let gain = SplitGain {
+            copies: if break_phi_edge { one.defines.len() as i64 } else { 0 },
+            duplicated: i64::from(deferred.is_some()),
+        };
+        if other_ok
+            && may_split_for_size(self.size, Some(&self.bytes), gain)
+            && self.legal_to_break_critical_edge(from, to, break_phi_edge)
+        {
             self.to_split.push((from, to));
             if let Some(other) = deferred {
                 self.to_split.push((other, to));
@@ -1206,7 +1222,7 @@ impl Sinker {
         true
     }
 
-    /// DEVIATE SINK-EXT (owner x86-m32, exit 2026-11-24): moving the
+    /// DEVIATE SINK-EXT (owner x86-m32, exit 2026-12-21): moving the
     /// instruction at `index` out of `block` trades its result for the
     /// operands that die at it, and an instruction that clobbers registers
     /// follows it in `block`: the extra values would stay live across that
@@ -1260,6 +1276,15 @@ pub fn sunk(
     sunk_within(body, size, usize::MAX, None)
 }
 
+/// [`sunk`] with what a block on an edge costs, for a build for size.
+pub fn sunk_priced(
+    body: &LirBody,
+    size: bool,
+    bytes: SplitBytes,
+) -> LirBody {
+    sunk_within_ranges(body, size, usize::MAX, None, false, bytes)
+}
+
 /// `body` with what `MachineSinking::run` moves moved, no block to hold more
 /// than `limit` values.
 pub fn sunk_within(
@@ -1268,7 +1293,7 @@ pub fn sunk_within(
     limit: usize,
     classes: Option<&crate::backend::classes::RegisterClasses>,
 ) -> LirBody {
-    sunk_within_ranges(body, size, limit, classes, false)
+    sunk_within_ranges(body, size, limit, classes, false, SplitBytes::FREE)
 }
 
 /// [`sunk_within`], and with `spare_ranges` DEVIATE SINK-EXT.
@@ -1278,6 +1303,7 @@ pub fn sunk_within_ranges(
     limit: usize,
     classes: Option<&crate::backend::classes::RegisterClasses>,
     spare_ranges: bool,
+    split_bytes: SplitBytes,
 ) -> LirBody {
     // `ProcessBlock` (MachineSink.cpp#L959-L961) leaves a block with one
     // successor or fewer, or none of its own, at once: a body with no other
@@ -1294,6 +1320,7 @@ pub fn sunk_within_ranges(
         let mut sinker = Sinker::new(&body, size, before.take());
         sinker.limit = limit;
         sinker.spare_ranges = spare_ranges;
+        sinker.bytes = split_bytes;
         if let Some(classes) = classes {
             sinker.cheap_immediate = classes.cheap_move_immediate;
             sinker.cheap_row = classes.cheap_move_row;
@@ -1826,6 +1853,12 @@ mod tests {
             .collect();
         assert!(!above.iter().any(|name| &**name == "shl"), "the shl left the block of the test: {above:?}");
         assert_eq!(moved.blocks.len(), 5, "and went into a block of its own on the edge to the join");
+        // DEVIATE EDGE-SPLIT-OS: the block must pay for its jump in the copies
+        // it spares (one here); QB gline.c -Os +32 B with every split.
+        let priced =
+            |jump: i64| sunk_priced(&body, true, SplitBytes { jump, copy: 2, op: 2, copies_per_value: 1 }).blocks.len();
+        assert_eq!(priced(2), 4, "a jump as dear as the copy it spares saves nothing: no block");
+        assert_eq!(priced(1), 5, "a jump the copy more than pays for: the block");
     }
 
     /// `x > 65520 ? x - 65521 : x` in a build for size: the `add` was computed
@@ -1973,7 +2006,7 @@ mod tests {
         body.registers = Some(llrm_lir::registers::Regs(&llrm_x86_m16::REGISTER_INFO));
         let first = |body: &LirBody| body.blocks[0].insns.first().and_then(|one| one.what.as_ref()?.name.clone());
         assert_ne!(first(&sunk_within(&body, true, usize::MAX, None)).as_deref(), Some("fadd"), "the pin sinks it");
-        let spared = sunk_within_ranges(&body, true, usize::MAX, None, true);
+        let spared = sunk_within_ranges(&body, true, usize::MAX, None, true, SplitBytes::FREE);
         assert_eq!(first(&spared).as_deref(), Some("fadd"), "the size rule keeps it");
     }
 
@@ -2162,10 +2195,11 @@ mod tests {
     }
 
     /// A load in a loop, read only in the exit that the loop's two paths both
-    /// reach, was left in the loop whatever lay between (DEVIATE M1: no load
-    /// along a critical edge); the pin sinks it when `hasStoreBetween` finds
-    /// none. With a store on the way it stays, unless both say what they reach
-    /// and it is another object (`mayAlias`; every store counted before).
+    /// reach, was left in the loop whatever lay between (was DEVIATE M1,
+    /// retired: the pin sinks it when `hasStoreBetween` finds none,
+    /// MachineSink.cpp:1902). With a store on the way it stays, unless both say
+    /// what they reach and it is another object (`mayAlias`; every store
+    /// counted before).
     #[test]
     fn test_a_load_goes_along_a_critical_edge_past_no_store() {
         use crate::model::ir::Mem;

@@ -2402,10 +2402,11 @@ impl Selector<'_, '_, '_> {
             self.extents.push((disp, size));
             // The pin realigns where `MaxAlignment > StackAlignment`
             // (https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/CodeGen/MachineFrameInfo.h#L641),
-            // DEVIATE OA-1 (owner w2, exit: x86-m32's sysv32 stack_alignment
-            // = 16 lands, then the pin's threshold is this value): the
-            // threshold is the target's stack alignment, at least two slots.
-            // The m32 native alignment is 4, and the pin's rule would realign
+            // DEVIATE OA-1 (owner x86-m32, exit: x86-m32's sysv32
+            // stack_alignment = 16 lands, then the pin's threshold
+            // is this value): the threshold is the target's stack
+            // alignment, at least two slots. The m32 native
+            // alignment is 4, and the pin's rule would realign
             // every 8-aligned double or i64 local the frame lays on its own
             // alignment (the 486 clocks): +775 B in fcmp_all -O0.
             if self.arch.can_realign_stack()
@@ -3139,7 +3140,7 @@ impl Selector<'_, '_, '_> {
         function.comes_before(from, to)
             && std::iter::successors(function.next_in_block(from), |&one| function.next_in_block(one))
                 .take_while(|&one| one != to)
-                .all(|one| !llrm_mir::memory::of(&self.module.context, &self.callees, function, one).writes)
+                .all(|one| !crate::backend::reads::effects(&self.module.context, &self.callees, function, one).writes)
     }
 
     /// Whether `inst` is a call of `llvm.lifetime.start` or `.end`.
@@ -7318,7 +7319,7 @@ impl Selector<'_, '_, '_> {
             .filter(|(full, pushed)| full == pushed)
             .map(|(full, _)| self.regs().root(full))
             .collect();
-        let effects = llrm_mir::memory::of(&self.module.context, &self.callees, function, inst);
+        let effects = crate::backend::reads::effects(&self.module.context, &self.callees, function, inst);
         out.push(Arc::new(Insn {
             call: Some(self.listed(effects, disturbs)),
             clobbers: changed.clone().unwrap_or_else(|| call_clobbers(&contract, self.segments, &self.cpu.general)),

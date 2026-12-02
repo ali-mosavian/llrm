@@ -336,7 +336,7 @@ pub struct DagConfig {
     /// (the multiply by the odd part's inverse costs no more bytes than the
     /// divide's operand setup and clocks far fewer). Owner x86-m32.
     pub exact_div_inverse: bool,
-    /// DEVIATE DIV-LIVE: see `Tuning::narrow_divide_live_limit`; 0 is off.
+    /// DEVIATE DIV-LIVE-M16: see `Tuning::narrow_divide_live_limit`; 0 is off.
     pub div_live_limit: u32,
     /// The widest divide `div_live_limit` governs.
     pub div_live_max_bits: u32,
@@ -463,7 +463,7 @@ pub enum Rauw {
 
 /// `FoldingSet`: nodes by the hash of (opcode, types, operands, data), chained
 /// through `next`; a lookup compares in place, so no key is built or cloned.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Cse {
     head: HashMap<u64, u32>,
     next: Vec<u32>,
@@ -499,6 +499,7 @@ fn cse_key(data: &NodeData) -> NodeData {
 }
 
 /// `SelectionDAG`: nodes in an arena indexed by [`SDValue::node`].
+#[derive(Clone)]
 pub struct SelectionDAG {
     nodes: Vec<SDNode>,
     /// Per node, the nodes that have read one of its results (may hold
@@ -748,8 +749,8 @@ impl SelectionDAG {
         }
     }
 
-    /// DEVIATE DIV-LIVE: the most values live across a narrow divide of this
-    /// block.
+    /// DEVIATE DIV-LIVE-M16: the most values live across a narrow divide of
+    /// this block.
     pub fn set_divide_live(
         &mut self,
         live: u32,

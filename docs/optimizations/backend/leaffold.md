@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/leaffold.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/leaffold.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/leaffold.rs sha256:1f41eea6906687c6bc93eee3151607e62a7a1101f0760e76b621e69e25109dbd -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/leaffold.rs sha256:942485c1069b317bb7688f6101e7829d191e22b3c0639dc519bcce60f206a991 -->
 
 # leaffold
 
@@ -28,7 +28,7 @@ DEVIATE LEAF-FOLD-OS (owner m32, exit 2026-11-20). The pin keeps the leaf:
 case. `Target::leaf_fold_at_size` turns it on (m32); only at -Os, where the
 jump counts and the move on the path that does not branch does not.
 
-DEVIATE LEAF-FOLD-TRIAL (owner m32, exit 2026-11-24): the fold changes the
+DEVIATE LEAF-FOLD-TRIAL (owner m32, exit 2026-12-21): the fold changes the
 registers after it, so a module it folded is assembled again without it
 (`driver::trial`) and the smaller object is kept.
 
@@ -44,3 +44,7 @@ p:  cmp x, 7 ; je l    l: v := mov 3 ; jmp j   j: r = phi [l: v]
   becomes
 p:  v := mov 3 ; cmp x, 7 ; je j               j: r = phi [p: v]
 ```
+Measured 2026-12-01 by ablation (the pin's value for this id, stamp
+4d95b42c51), the pin's minus ours: QB m32 Os whole +97 B (12 modules, none
+smaller); vsgcc Os +12 B in 9 cells, clocks equal. Exit 2026-12-21: re-
+measured; it goes when the pin's is no worse.

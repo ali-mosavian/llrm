@@ -3820,7 +3820,7 @@ fn flag_and_b_free(text: &str) -> bool {
 // call frame: the pin's `isProfitable` answers true (`CannotReserveFrame`)
 // and every legal frame converts.
 //
-// DEVIATE Z80-ARGPUSH (owner z80-argpush, exit 2026-11-14): the pin runs on
+// DEVIATE Z80-ARGPUSH (owner z80, exit 2026-12-22): the pin runs on
 // virtual registers and puts every push at the call, bailing when an
 // instruction defines a register an earlier store
 // read (`classifyInstruction`). This runs after allocation, where the

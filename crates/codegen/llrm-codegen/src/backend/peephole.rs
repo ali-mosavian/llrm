@@ -749,12 +749,17 @@ pub fn pushed_constants(
 /// marker between two instructions never stops a rewrite. `rewrite` answers
 /// how many it consumed and what replaces them; markers inside a consumed
 /// run follow the replacement.
+///
+/// `elided` skips the anchor of a copy the allocator gave one register as
+/// well: LLVM erases that COPY, so the instructions around it are adjacent.
 fn _code_windows<E>(
     insns: &[Arc<Insn>],
     width: usize,
+    elided: bool,
     mut rewrite: impl FnMut(&[Arc<Insn>]) -> Result<Option<(usize, Vec<Arc<Insn>>)>, E>,
 ) -> Result<Vec<Arc<Insn>>, E> {
-    let code: Vec<usize> = (0..insns.len()).filter(|&at| !insns[at].is_meta()).collect();
+    let skipped = |one: &Insn| one.is_meta() || (elided && one.is_elided_copy());
+    let code: Vec<usize> = (0..insns.len()).filter(|&at| !skipped(&insns[at])).collect();
     let only: Vec<Arc<Insn>> = code.iter().map(|&at| Arc::clone(&insns[at])).collect();
     let mut out = Vec::with_capacity(insns.len());
     let (mut next, mut at) = (0, 0);
@@ -764,7 +769,7 @@ fn _code_windows<E>(
             Some((consumed, replacement)) => {
                 let last = code[at + consumed - 1];
                 out.extend(replacement);
-                out.extend(insns[code[at] + 1..last].iter().filter(|one| one.is_meta()).cloned());
+                out.extend(insns[code[at] + 1..last].iter().filter(|one| skipped(one)).cloned());
                 next = last + 1;
                 at += consumed;
             }
@@ -881,7 +886,7 @@ pub fn high_extracts<'a>(
                 .clone()
         };
         let sunk = _copies_sunk_to_high_shifts(regs, body.bits, &block.insns);
-        let insns = _code_windows(sunk.as_deref().unwrap_or(&block.insns), 3, |run| -> Result<_, String> {
+        let insns = _code_windows(sunk.as_deref().unwrap_or(&block.insns), 3, false, |run| -> Result<_, String> {
             if run.len() == 3 {
                 if let Some(changed) =
                     _register_high_extract(regs, body.bits, run, &dead_after, &virtual_uses, profile)?
@@ -2350,7 +2355,7 @@ pub fn addresses<'a>(
             target_cpu,
         )?;
         let dead = std::cell::OnceCell::new();
-        let insns = _code_windows(&block.insns, block.insns.len(), |rest| -> Result<_, String> {
+        let insns = _code_windows(&block.insns, block.insns.len(), true, |rest| -> Result<_, String> {
             let dead_after = |at: usize| {
                 dead.get_or_init(|| _flags_dead_after(regs, body.bits, &block, flags_dead_out())).contains(&at)
             };
@@ -3238,13 +3243,14 @@ pub fn zeroes(body: &LirBody) -> LirBody {
 
 /// `zeroes`, and with `ones`, `mov r,-1` as `or r,-1` on the same condition.
 ///
-/// DEVIATE MO1 (owner x87, 2026-11-03): at `minsize` the pin loads an imm8
+/// DEVIATE MO1 (owner x87, exit 2026-12-31): at `minsize` the pin loads an imm8
 /// with `push imm8; pop r` (`MOV32ImmSExti8`, [X86InstrCompiler.td:353],
 /// expanded by `ExpandMOVImmSExti8`, [X86InstrInfo.cpp:6236]; pin d1106deb71).
 /// Here -Os loads -1 with `or r,-1`: the same three bytes, one clock where push
-/// and pop take five, and no stack traffic. Exit 2026-11-20: -Os is at or below
-/// main without it, then `ones` is `LirBody::min_size` only and the pin's
-/// push/pop applies.
+/// and pop take five, and no stack traffic. 12-02, off: 111 m32 -Os programs
+/// +444 B in all (4 B each), x_jpeg_single +6.6% clocks, the rest within 1
+/// clock; O1-O3 identical. Exit: -Os is at or below main without it, then
+/// `ones` is `LirBody::min_size` only and the pin's push/pop applies.
 ///
 /// [X86InstrCompiler.td:353]:
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86InstrCompiler.td#L353

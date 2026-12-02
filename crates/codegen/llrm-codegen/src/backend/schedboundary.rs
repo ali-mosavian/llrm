@@ -25,7 +25,7 @@
 //! # Not translated
 //! `ScheduleHazardRecognizer` (the pre-RA AArch64 scheduler has none) and
 //! `ResourceSegments` (`enableIntervals`, off for A510 and Cyclone). DEVIATE
-//! SB1, owner arm64-phi, exit with the first model that turns them on.
+//! SB1 arm64 2026-12-20 (closes with the first model that turns them on).
 //!
 //! # Example
 //! On an unbuffered machine a node released with a ready cycle after the

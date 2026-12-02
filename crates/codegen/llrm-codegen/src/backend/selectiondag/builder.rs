@@ -165,7 +165,7 @@ pub struct BuilderTarget {
     /// The bits the middle end proves a divide's dividend needs, by divide:
     /// the divide libcall's target hook reads them
     /// (`SelectionDAG::libcall_dividend`). DEVIATE DIV-RANGE-NOTE (owner
-    /// w12, exit 2026-12-13): the pin's libcall has no operand facts but
+    /// z80, exit 2026-12-13): the pin's libcall has no operand facts but
     /// the DAG's known bits; a target opt-in (z80), none elsewhere. Exit:
     /// the ranges ride on the IR as metadata the builder reads and the DAG
     /// asserts.
@@ -282,6 +282,9 @@ pub struct LoweringNodes {
     pub far_call: Option<ISD>,
     /// A boolean from a condition of the flags (`0` or `1`).
     pub flag_boolean: Option<ISD>,
+    /// The vector shifts by an immediate (`X86ISD::VSHLI`, `VSRLI`, `VSRAI`),
+    /// whose known bits are the shifted operand's.
+    pub vector_shifts_by_immediate: Option<[ISD; 3]>,
     /// An inline assembly block, and inline code naming frame places.
     pub asm: Option<ISD>,
     pub code: Option<ISD>,
@@ -436,7 +439,7 @@ impl BuilderTarget {
         self
     }
 
-    /// DEVIATE DIV-LIVE: see `Tuning::narrow_divide_live_limit`.
+    /// DEVIATE DIV-LIVE-M16: see `Tuning::narrow_divide_live_limit`.
     pub fn with_div_live_limit(
         mut self,
         limit: u32,

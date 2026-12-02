@@ -319,8 +319,8 @@ fn plan_loop(
     // Skip nested loops until we can model them better with formulae: the
     // shadow variables and the exit tests above are made on every loop, as the
     // pin's constructor does before it looks at the nesting.
-    // DEVIATE LSR-OUTER (owner x87, exit 2026-11-27; the pin skips every loop
-    // that has a subloop): where the target prices it
+    // DEVIATE LSR-OUTER (owner x86-m32, exit 2026-12-22; the pin skips every
+    // loop that has a subloop): where the target prices it
     // (`Tti::reduces_outer_multiply`: the multiply's clocks against a
     // counter held across the inner loop) and not at -Os unless the target
     // says so (`reduces_outer_multiply_at_size`), an outer loop
@@ -460,7 +460,7 @@ fn plan_loop(
             && tti.lsr_size_model().is_some_and(|m| size || !m.size_only)
             && cost.size_bytes > pin_cost.size_bytes;
         let saves_nothing = !(cost.c.add_rec_cost < pin_cost.c.add_rec_cost || cost.c.num_regs < pin_cost.c.num_regs);
-        // DEVIATE LG4 (owner w8, exit 2026-11-26; no pin line: the pin has no
+        // DEVIATE LG4 (owner m68k, exit 2026-11-26; no pin line: the pin has no
         // end-biased formulae): where the target favors post-indexed
         // addressing, the pin's pointer walk is free (`RateRegister`, loop cost
         // 0), so, where the target says so and every address of the

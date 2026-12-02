@@ -52,8 +52,8 @@ pub(super) fn full_unroll_pays(
     uce: &UnrollCostEstimator,
     up: &UnrollingPreferences,
 ) -> bool {
-    // DEVIATE UNROLL-SPEED-TRIAL: the compile that unrolls only what adds no
-    // bytes prices every loop, an inlinable callee's too.
+    // DEVIATE Z80-UNROLL-SPEED-TRIAL: the compile that unrolls only what adds
+    // no bytes prices every loop, an inlinable callee's too.
     let no_grow = trial::speed_unroll().is_some_and(trial::SpeedUnroll::refuses_unroll_growth);
     let rate = if no_grow { NO_GROW_RATE } else { run.tti.unroll_milliclocks_per_byte_at(run.options.opt_level) };
     // The early LoopFullUnrollPass unrolls a callee before the inliner sees it
@@ -100,7 +100,7 @@ pub(super) fn full_unroll_pays(
     // alone and kept rolled, +38,016).
     // Only where nests are priced: at -O3 the pin prices these copies (matmul
     // -O3 700 B; unpriced 1,208 B).
-    // The no-growth variant of UNROLL-SPEED-TRIAL prices every nest, at any
+    // The no-growth variant of Z80-UNROLL-SPEED-TRIAL prices every nest, at any
     // level and on any target: it keeps no unroll that adds bytes, where
     // the pin's threshold decides a nest unpriced.
     let prices_nest_here =
@@ -117,41 +117,13 @@ pub(super) fn full_unroll_pays(
     // -O3 is speed: the pin's decision holds there. A byte rate priced at -O3
     // (250 down to 3 clocks a byte) trades matmul 672 -> 5,009 instructions (or
     // 857 at 6) for 700 -> 292 B, and no rate keeps shellsort and jpeg at the
-    // pin's bytes: DEVIATE ARM64-NEST-O3 (owner w15, exit 2026-11-30) leaves
-    // the rows slower than gcc and clang at the pin's value.
+    // pin's bytes: the pin's value is kept at -O3, which leaves the rows
+    // slower than gcc and clang.
     // DEVIATE UP1-O3 (owner arm64, exit 2026-12-21): arm64 takes the pin's
     // threshold alone at -O3, the price off (`unroll_milliclocks_per_byte_at`):
     // modelled clocks on 12 cells, none worse than the best bar (matmul -6.1%,
     // shellsort -17.3%, jpeg_single -1.8%, particle -2.9%).
     let prices_nest = prices_nest_here;
-    // DEVIATE ARM64-NEST-O3-INNER (owner arm64, exit 2026-11-24): at -O3 the
-    // pin decides a loop inside a loop of known trips by its size alone, as it
-    // decides the nest (below). Priced, the inner loop was vetoed while the
-    // loop around it was unrolled, and its copies were then unrolled unpriced
-    // ("a copy of this run"): fpbench -O3 grew 2,300 B (the pin's order leaves
-    // the outer loop rolled around inner loops it unrolled: 1,412 B).
-    if !lost
-        && run.tti.unroll_pin_decides_inner_of_known_trips()
-        && run.options.opt_level >= 3
-        && lp.is_innermost()
-        && lp.get_parent_loop().is_some_and(|parent| {
-            let cx = llrm_analysis::scev::Cx {
-                context: &*run.context,
-                globals: run.globals,
-                metadata: run.metadata,
-                function: &*run.function,
-                layout: run.layout,
-                loops: &analyzed.loops,
-                tree: &analyzed.tree,
-                assumptions: &analyzed.assumptions,
-            };
-            let trips = se.get_small_constant_trip_count(&cx, parent.get_header());
-            trips != 0 && trips <= up.full_unroll_max_count
-        })
-    {
-        why(run, lp, "unpriced unroll: inside a loop of known trips");
-        return true;
-    }
     if !lost
         && encloses_known_trips(run, se, analyzed, lp, up.full_unroll_max_count)
         && (!prices_nest || reads_outer_counter(run, se, analyzed, lp, up))
@@ -168,7 +140,18 @@ pub(super) fn full_unroll_pays(
         why(run, lp, "unpriced unroll: inner loops of few trips");
         return true;
     }
-    let analysis = analyze_loop_unroll_cost(run, se, analyzed, lp, trips, eph, u32::MAX, trips, None, true);
+    let analysis = analyze_loop_unroll_cost(run, se, analyzed, lp, trips, eph, u32::MAX, trips, None, false);
+    // The pin unrolls a loop under its threshold unanalysed; its analysis gives
+    // up at a call only past it. Priced from a stopped analysis, the copies
+    // read as the whole body and were refused where the pin unrolls
+    // (dispatch_switch arm64 -O2 82 instructions for the pin's 141; fcmp_all
+    // m32 -O2 9,569 B for its 25,026).
+    if analysis.is_none()
+        && analyze_loop_unroll_cost(run, se, analyzed, lp, trips, eph, u32::MAX, trips, None, true).is_some()
+    {
+        why(run, lp, "unpriced unroll: the pin's analysis gives up at a call, its threshold decides");
+        return true;
+    }
     priced_verdict(&*run, se, analyzed, lp, up, trips, uce, analysis, None, prices_nest, prices_nest, rate)
 }
 
@@ -531,39 +514,25 @@ fn priced_verdict(
     let (mut promoted, mut promoted_runs, ints, floats, forwarded, tables) =
         promoted_accesses(run, se, analyzed, lp, &known, up, memory_aware, projection);
     let rmw = forwarded.len();
-    // DEVIATE UP1-REG (owner m64, exit 2026-11-20): the promoted elements are
-    // registers only while they fit: more than the file holds, and they are
-    // stack slots again (fpbench -O2 m64: four 6-element float arrays, 24
-    // values for 16 registers, were priced at 0 bytes and grew 815).
-    //
-    // DEVIATE UP1-X87 (owner x87, exit 2026-11-20): on an x87 target the floats
+    // DEVIATE UP1-X87 (owner x87, exit 2027-01-31, or when the pin's rule is
+    // within 0.2% instructions on nbody m32 -O2): on an x87 target the floats
     // fit the stack (`x87_stack_slots`), not the integer file. nbody -O2 m32:
     // four 4-element arrays are 16 values for 8 slots; the nest was unrolled,
-    // its values kept across the inner loops with 20 `fxch` and 11 `fst`
-    // (381,454 clk; rolled 362,987, gcc 363,879).
-    let fits_registers = run.tti.unroll_promotion_fits_registers();
+    // its values kept across the inner loops with 20 `fxch` and 11 `fst`.
+    // Measured 2026-12-01, pin's rule vs this: nbody m32 -O1..-O3 +1.2..+1.55%
+    // instructions and +176..+192 B; fpbench +0.0% and +350 B; QB unchanged.
     let x87_room = run.tti.x87_stack_slots().filter(|_| run.tti.unroll_promotion_fits_x87_stack()).map(i64::from);
     // The elements the copies hold past the stack's slots are stored and
     // loaded again every run of the loop (priced below).
     let spilled = x87_room.map_or(0, |room| x87_spilled(run, lp, &forwarded, trips, room));
-    if fits_registers || x87_room.is_some() {
-        let machine = run.outer.target();
-        let float_room = x87_room.unwrap_or_else(|| {
-            if machine.float_registers() > 0 { machine.float_registers() } else { machine.registers() }
-        });
-        let ints_over = fits_registers && ints as i64 * i64::from(trips) > machine.registers();
-        let floats_over = if x87_room.is_some() { spilled > 0 } else { floats as i64 * i64::from(trips) > float_room };
-        if ints_over || floats_over {
-            promoted = 0;
-            promoted_runs = 0;
-        }
+    if spilled > 0 {
+        promoted = 0;
+        promoted_runs = 0;
     }
     // The analysis has already folded the loads of a constant table out of the
     // bytes it counts: crediting them again took mul_words_to_long -O3's
-    // +51 B to 0 B. Only in the no-growth variant, which a compile of the
-    // module must beat to be kept (the default rate keeps its credit, as the
-    // other targets' rows were tuned on it).
-    let credited = if analysis.is_some() && rate >= NO_GROW_RATE { promoted - tables } else { promoted };
+    // +51 B to 0 B, and QB keymap's 21-trip string scan from ~84 B to 3.
+    let credited = if analysis.is_some() { promoted - tables } else { promoted };
     let added = (added - i64::from(trips) * credited * bytes.load).max(0);
     let added = (added - merged_store_credit(run, se, analyzed, lp, trips)).max(0);
     let credited_operands =
@@ -591,9 +560,10 @@ fn priced_verdict(
     } else {
         if run.tti.unroll_assumes_unknown_loops_run() { ASSUMED_TRIPS.pow((lp.get_loop_depth() - 1).min(2)) } else { 1 }
     };
-    // DEVIATE UP2-X87 (owner x87, exit 2026-11-20): an element past the stack
+    // DEVIATE UP2-X87 (owner x87, exit 2026-12-31): an element past the stack
     // is stored and loaded again each run (nbody -O2 m32: the unroll priced
-    // to save 44 clocks a run ran 92 more: 14 more stores, 17 more exchanges).
+    // to save 44 clocks a run ran 92 more: 14 more stores, 17 more exchanges;
+    // 12-02, off: nbody +6.3% clocks, +189 B; fpbench +0.7% clocks, +371 B).
     let spill_clocks = spilled * (clocks.float_store + clocks.float_load)
         + reduced_multiply_clocks(run, analyzed, lp, trips, projection);
     // DEVIATE THROUGHPUT (owner x86-m64, exit 2026-12-20): see `throughput`. A
@@ -648,32 +618,30 @@ fn priced_verdict(
             (((milli + 500) / 1000 - spill_clocks) * runs, (throughput::resource_bound(tp, &trip.load), trip.chain))
         }
     };
-    why(
-        run,
-        lp,
-        &Priced {
-            trips,
-            saved,
-            added,
-            body_bytes,
-            units: unrolled_units,
-            rolled: unit,
-            promoted,
-            ints,
-            floats,
-            rmw,
-            spilled,
-            float_file: run.outer.target().float_registers(),
-            rate,
-            saved_units,
-            unit_clocks: body_clocks / unit,
-            constant_clocks,
-            runs,
-            resource: bound.0,
-            chain: bound.1,
-        }
-        .line(),
-    );
+    let priced = Priced {
+        trips,
+        saved,
+        added,
+        body_bytes,
+        units: unrolled_units,
+        rolled: unit,
+        promoted,
+        ints,
+        floats,
+        rmw,
+        spilled,
+        float_file: run.outer.target().float_registers(),
+        rate,
+        saved_units,
+        unit_clocks: body_clocks / unit,
+        constant_clocks,
+        runs,
+        resource: bound.0,
+        chain: bound.1,
+    };
+    #[cfg(test)]
+    PRICED.with(|seen| seen.borrow_mut().push((added, priced.line())));
+    why(run, lp, &priced.line());
     unroll_pays(saved, added, rate)
 }
 
@@ -713,6 +681,13 @@ fn enclosing_runs(
         around = parent.get_parent_loop();
     }
     runs
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The bytes each priced unroll on this thread was found to add, with its
+    /// line.
+    pub(crate) static PRICED: std::cell::RefCell<Vec<(i64, String)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// What a priced unroll weighed, the line of `LLRM_DEBUG=unroll`: `floats` and
@@ -882,7 +857,7 @@ fn constant_operand_uses(
 }
 
 /// The stack slots a full unroll of `lp` costs beyond what the code already
-/// needs. DEVIATE UP2-X87 (owner x87, exit 2026-11-20): the arrays `lp` both
+/// needs. DEVIATE UP2-X87 (owner x87, exit 2026-12-31): the arrays `lp` both
 /// reads and writes (`forwarded`) leave one live value per trip from the loop
 /// to their next read, and those values share the stack with whatever else is
 /// live in the blocks between: the peak of the float values live there, plus
@@ -1057,7 +1032,7 @@ fn promoted_accesses(
                         if loaded.contains(&root) && written.contains(&root) {
                             rmw.insert(root);
                         }
-                    } else if !immediate_store(run, se, analyzed, one, known) {
+                    } else {
                         ints.insert(root);
                     }
                 }
@@ -1065,47 +1040,6 @@ fn promoted_accesses(
         }
     }
     (found, runs, ints.len(), floats.len(), rmw, tables)
-}
-
-/// A store of an integer that is a constant in each copy (a constant, or a
-/// value of the counters alone) and fits the target's store immediate
-/// (`Tti::unroll_store_immediate_bits`; none: never): the reader takes it as an
-/// immediate, so the element holds no register. UP1-REG counts the elements
-/// that do: a float is loaded from the constant pool, an element the loop also
-/// loads is a live value, a constant outside the immediate's range
-/// is loaded into a register first.
-fn immediate_store(
-    run: &Run,
-    se: &mut ScalarEvolution,
-    analyzed: &Analyzed,
-    inst: &llrm_mir::module::Instruction,
-    known: &IdSet<ValueId>,
-) -> bool {
-    let bits = run.tti.unroll_store_immediate_bits();
-    let operand = inst.operands[0];
-    let constant = match operand {
-        Operand::Constant(_) => true,
-        Operand::Value(value) => known.contains(&value),
-        Operand::Block(_) => false,
-    };
-    if bits == 0 || !matches!(inst.opcode, Opcode::Store { .. }) || !constant {
-        return false;
-    }
-    let cx = llrm_analysis::scev::Cx {
-        context: &*run.context,
-        globals: run.globals,
-        metadata: run.metadata,
-        function: &*run.function,
-        layout: run.layout,
-        loops: &analyzed.loops,
-        tree: &analyzed.tree,
-        assumptions: &analyzed.assumptions,
-    };
-    if !se.is_value_scevable(&cx, operand) {
-        return false;
-    }
-    let scev = se.get_scev(&cx, operand);
-    se.get_signed_range(&cx, scev).get_min_signed_bits() <= bits
 }
 
 /// Whether a local array keeps its memory after the full unroll of `lp`: some
@@ -1597,10 +1531,11 @@ fn reads_outer_counter(
                     one.opcode,
                     Opcode::Binary(_) | Opcode::Cast(_) | Opcode::ICmp(_) | Opcode::Phi | Opcode::GetElementPtr { .. }
                 );
-                // DEVIATE ARM64-UNROLL-PRICE (owner w15, exit 2026-11-30): a
-                // load reads its address, which is addressing,
-                // not data (tile -O2: `tile[(y + dy) & 63]
-                // [(x + dx) & 63]` bypassed the pricing for 364 B and 2,155
+                // DEVIATE ARM64-UNROLL-PRICE arm64 2026-12-15 (closes when
+                // class row LOOP lands): a load reads its
+                // address, which is addressing, not data (tile
+                // -O2: `tile[(y + dy) & 63] [(x + dx) & 63]`
+                // bypassed the pricing for 364 B and 2,155
                 // instructions where the rolled loop is 68 B
                 // and 4,181).
                 let mut sink = !passes && !matches!(one.opcode, Opcode::Br | Opcode::Load { .. });
@@ -1611,10 +1546,11 @@ fn reads_outer_counter(
                 // gcc's 212).
                 sink &=
                     !matches!(one.opcode, Opcode::Call(_) | Opcode::Invoke(_)) || call_may_fold_arguments(run, inst);
-                // DEVIATE ARM64-UNROLL-PRICE: nor a store into a local array
-                // that stays in memory, which the copies still
-                // run (matmul -O2: `a` and `b` filled by `(i +
-                // j) % 3`, read by the rolled `k` loop).
+                // DEVIATE ARM64-UNROLL-PRICE arm64 2026-12-15 (closes when
+                // class row LOOP lands): nor a store into a
+                // local array that stays in memory, which the copies still run
+                // (matmul -O2: `a` and `b` filled by `(i + j) %
+                // 3`, read by the rolled `k` loop).
                 if sink
                     && matches!(one.opcode, Opcode::Store { .. })
                     && let Some(Base::Local(root)) = local_array_at(run, one.operands[1], &known)

@@ -1552,12 +1552,19 @@ def pre_merge_deviate(found=None, today=None) -> list[str]:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import deviate  # noqa: PLC0415
 
-    found = found if found is not None else deviate.declarations()
+    whole = found is None
+    found = deviate.declarations() if whole else found
     today = today or datetime.date.today()
-    for line in deviate.warnings(found, today, deviate.owners(), deviate.baseline()):
+    allowed, untils = deviate.baseline(), deviate.baseline_untils()
+    for line in deviate.warnings(found, today, deviate.owners(), allowed, untils):
         print(f"DEVIATE WARN: {line}")  # the owner reads it in the batch log; a refusal comes a week later
-    bad, stale = deviate.check(found, today, deviate.owners(), deviate.row_ids(), deviate.baseline(), deviate.baseline_marks())
-    return [*bad, *(f"{ident} | tools/deviate_baseline.txt | is clean: remove it from the baseline" for ident in stale)]
+    bad, stale = deviate.check(found, today, deviate.owners(), deviate.row_ids(), allowed, deviate.baseline_marks(), untils)
+    orphans = deviate.orphans(found, allowed) if whole else []
+    return [
+        *bad,
+        *(f"{ident} | tools/deviate_baseline.txt | is clean: remove it from the baseline" for ident in stale),
+        *(f"{ident} | tools/deviate_baseline.txt | no marker declares it: remove it from the baseline" for ident in orphans),
+    ]
 
 
 def pre_merge_os_bytes(files: list[str], build=None, base=None, measure=None) -> list[str]:

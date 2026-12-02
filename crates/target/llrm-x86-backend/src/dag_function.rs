@@ -917,7 +917,7 @@ fn divide_live_limit(
     }
 }
 
-/// DEVIATE DIV-LIVE: for each block with a divide by a constant of a type
+/// DEVIATE DIV-LIVE-M16: for each block with a divide by a constant of a type
 /// narrower than a word, the most values live across one (a value of more
 /// than a word counts its words, the target's own). O(function) once, and only
 /// when the function has such a divide.
@@ -1056,9 +1056,6 @@ fn selected_in(
     pool: &mut Pool,
 ) -> Result<Selected, Unselected> {
     let bitness = arch.object().bitness;
-    // One cost model for the function: `Profile::target` builds one (and clones
-    // the price tables) per call.
-    let machine = cpu.target();
     let m16 = match bitness {
         16 => true,
         32 | 64 => false,
@@ -1070,6 +1067,11 @@ fn selected_in(
     let Some(function) = module.global(id).function().filter(|one| !one.is_declaration()) else {
         return refuse(format!("@{name} has no body"));
     };
+    let profile = cpu.for_function(function);
+    let cpu = &*profile;
+    // One cost model for the function: `Profile::target` builds one (and clones
+    // the price tables) per call.
+    let machine = cpu.target();
     let Some(text) = module.datalayout.as_deref() else { return refuse("a module with no datalayout") };
     let layout = DataLayout::parse(text).map_err(Unselected)?;
     // The pin's combineMul declines only at `minsize`. Where a pointer is
@@ -1331,7 +1333,7 @@ fn selected_in(
         },
         opt_none: !cpu.optimized,
         opt_for_size: cpu.size,
-        min_size: llrm_mir::memory::has(&function.attrs, "minsize"),
+        min_size: cpu.min_size,
         has_frame_pointer: true,
         multiply_early_out,
         address_mode,
@@ -1494,7 +1496,7 @@ fn selected_in(
     // DEVIATE SELB: a select of two constants is a branch where the block runs
     // often enough to pay its bytes.
     let select_branch = if cpu.speed_rate && !cpu.size { cpu.branch_constant_selects } else { 0 };
-    // DEVIATE MUL-HOT: see `X86Lowering::hot_chains`.
+    // MUL-HOT (no target sets it): see `X86Lowering::hot_chains`.
     let hot_mul = cpu.size && !cpu.min_size && machine.tti().is_some_and(|tti| tti.mul_chains_hot_at_size());
     // How often the function runs per run of the program, from its direct
     // callers: a block of a function called from a loop runs more than once

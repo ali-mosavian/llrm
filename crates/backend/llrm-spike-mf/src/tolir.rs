@@ -157,7 +157,6 @@ impl<T: Target> Converted<T> {
             size,
             T::joins_global_copies(),
             joins_pinned,
-            T::joins_sub_registers(),
             T::joins_lanes(),
             T::joins_loop_carried_first(),
             T::joins_unnarrowed_for_free(),
@@ -801,6 +800,7 @@ fn convert<T: Target>(
             csr_first_use_cost: T::csr_first_use_cost(),
             size_bytes: T::size_bytes(),
             csr_cost_scale: T::csr_cost_scale(),
+            csr_cost: T::csr_cost(),
             csr_spill_first: T::csr_spill_first(),
             register_cost: T::register_cost,
         },
@@ -2282,6 +2282,7 @@ pub struct SpikeRegisterInfo {
     pub csr_first_use_cost: u32,
     pub size_bytes: Option<llrm_codegen::greedy::targetinfo::SizeBytes>,
     pub csr_cost_scale: u32,
+    pub csr_cost: u32,
     pub csr_spill_first: bool,
     pub register_cost: fn(RegId) -> u8,
 }
@@ -2300,6 +2301,10 @@ impl TargetRegisterInfo for SpikeRegisterInfo {
 
     fn csr_cost_scale(&self) -> u32 {
         self.csr_cost_scale
+    }
+
+    fn csr_cost(&self) -> u32 {
+        self.csr_cost
     }
 
     fn size_bytes(&self) -> Option<&llrm_codegen::greedy::targetinfo::SizeBytes> {

@@ -23,7 +23,7 @@
 //! case. `Target::leaf_fold_at_size` turns it on (m32); only at -Os, where the
 //! jump counts and the move on the path that does not branch does not.
 //!
-//! DEVIATE LEAF-FOLD-TRIAL (owner m32, exit 2026-11-24): the fold changes the
+//! DEVIATE LEAF-FOLD-TRIAL (owner m32, exit 2026-12-21): the fold changes the
 //! registers after it, so a module it folded is assembled again without it
 //! (`driver::trial`) and the smaller object is kept.
 //!
@@ -39,6 +39,10 @@
 //!   becomes
 //! p:  v := mov 3 ; cmp x, 7 ; je j               j: r = phi [p: v]
 //! ```
+//! Measured 2026-12-01 by ablation (the pin's value for this id, stamp
+//! 4d95b42c51), the pin's minus ours: QB m32 Os whole +97 B (12 modules, none
+//! smaller); vsgcc Os +12 B in 9 cells, clocks equal. Exit 2026-12-21: re-
+//! measured; it goes when the pin's is no worse.
 
 use std::sync::Arc;
 
@@ -62,6 +66,16 @@ pub fn take_folded() -> bool {
     FOLDED.with(|one| one.replace(false))
 }
 
+/// Note a fold made: a reused function's, taken again.
+pub fn note_folded() {
+    FOLDED.with(|one| one.set(true));
+}
+
+/// Whether the fold is left off, not logged.
+pub fn off() -> bool {
+    OFF.with(std::cell::Cell::get)
+}
+
 /// `body` run with the fold left off: the trial's second compile.
 pub fn without<T>(body: impl FnOnce() -> T) -> T {
     OFF.with(|one| one.set(true));
@@ -83,7 +97,12 @@ impl LIRTransform for LeafFold {
         &mut self,
         body: LirBody,
     ) -> Result<LirBody, String> {
-        if !self.size || OFF.with(|one| one.get()) {
+        if !self.size {
+            return Ok(body);
+        }
+        let off = off();
+        crate::backend::reads::note(|| crate::backend::reads::Read::LeafFoldOff(off));
+        if off {
             return Ok(body);
         }
         let made = folded(&body);

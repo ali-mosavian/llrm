@@ -118,11 +118,13 @@ pub struct RealMode {
     /// (trips, bar): an `optsize` loop of at most that many trips is fully
     /// unrolled under that unrolled size (DEVIATE U1). (0, 0): the pin's.
     pub unroll_size_few_trips: (u32, u32),
-    /// DEVIATE REC-1: (depth, callee size) of the recursion taken at speed;
-    /// none: the pin's.
+    /// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands):
+    /// (depth, callee size) of the recursion taken at speed; none: the
+    /// pin's.
     pub recursive_inlining: Option<(u32, i64)>,
-    /// DEVIATE REC-1: the ceilings of the priced copies of a function in
-    /// itself (`Tti::priced_self_inlining`); none: `recursive_inlining`.
+    /// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands): the
+    /// ceilings of the priced copies of a function in itself
+    /// (`Tti::priced_self_inlining`); none: `recursive_inlining`.
     pub priced_self_inlining: Option<(u32, i64)>,
 }
 
@@ -928,10 +930,14 @@ impl Tti for X86 {
         self.tuning.unroll_never_grows_at_o1
     }
 
-    /// DEVIATE UNROLL-THROUGH-CALLS: x86-64 (switch_jump_table O2: gcc unrolls
-    /// the 10-trip `byte()` loop and folds its switch, 228 instructions).
-    /// owner: x86, exit: 2026-11-30, or when the pin's
-    /// analysis prices calls.
+    /// DEVIATE UNROLL-THROUGH-CALLS (owner x86-m64, exit 2026-12-31): x86-64
+    /// (switch_jump_table -O2: gcc unrolls the 10-trip `byte()` loop and folds
+    /// its switch). Measured 2026-12-01, off vs on (llc 27b74b8db4, tests/run/c
+    /// 240 programs): 5 differ at -O2/-O3; on runs 137 fewer instructions in
+    /// switch_jump_table, 107 in switch_table_in_code, 143 in
+    /// mul_words_to_long, 1,935 (1.5%) in over_aligned_local_after_even_pushes
+    /// -O3; code grows 867 B mul_words_to_long, 1,030 B over_aligned -O3. QB
+    /// m64 -O2/-O3: 0 B. Exit also when the pin's analysis prices calls.
     fn unroll_prices_calls(&self) -> bool {
         self.quad
     }
@@ -950,16 +956,6 @@ impl Tti for X86 {
 
     fn unroll_trial_at_size(&self) -> Option<u32> {
         self.tuning.unroll_trial_at_size
-    }
-
-    /// -O1 is strict on bytes where the -Os trial is
-    /// (`unroll_trial_bytes_strict`): a peel copies the loop body.
-    fn peels_at_o1(&self) -> bool {
-        !self.tuning.unroll_trial_bytes_strict
-    }
-
-    fn unroll_trial_bytes_strict(&self) -> bool {
-        self.tuning.unroll_trial_bytes_strict
     }
 
     fn unroll_trial_nests_only(&self) -> bool {
@@ -1038,17 +1034,8 @@ impl Tti for X86 {
 
     /// DEVIATE INL-O1 SIZE: the inliner counts a callee in bytes of code.
     fn inline_size_view(&self) -> Option<std::rc::Rc<dyn Tti>> {
-        ((self.tuning.inline_size_bytes || self.tuning.inline_trials_at_o1) && !self.size_bytes)
+        (self.tuning.inline_size_bytes && !self.size_bytes)
             .then(|| std::rc::Rc::new(X86 { size_bytes: true, ..self.clone() }) as std::rc::Rc<dyn Tti>)
-    }
-
-    /// `Tuning::inline_trials_at_o1` alone gives the byte view to -O1 only: the
-    /// -O2 and -O3 callers keep the units their rate was fitted in.
-    fn inline_size_view_at(
-        &self,
-        speed: bool,
-    ) -> Option<std::rc::Rc<dyn Tti>> {
-        if speed && !self.tuning.inline_size_bytes { None } else { self.inline_size_view() }
     }
 
     fn access_address_cost(
@@ -1057,7 +1044,7 @@ impl Tti for X86 {
         kind: CostKind,
     ) -> Cost {
         if self.size_bytes && kind == CostKind::CodeSize {
-            return crate::sizes::address(form, self.quad);
+            return crate::sizes::address(form);
         }
         Cost::FREE
     }
@@ -1150,7 +1137,7 @@ impl Tti for X86 {
         kind: CostKind,
     ) -> Cost {
         if self.size_bytes && kind == CostKind::CodeSize {
-            return crate::sizes::call(arguments, self.quad);
+            return crate::sizes::call(arguments);
         }
         Cost::BASIC * (arguments + 1)
     }
@@ -1171,7 +1158,7 @@ impl Tti for X86 {
         }
         let arguments = shape.arguments.len() as i64;
         if self.size_bytes {
-            return Some(crate::sizes::call(arguments, self.quad));
+            return Some(crate::sizes::call(arguments));
         }
         Some(Cost::of((Cost::BASIC.value * (arguments + 1) * self.call_code_size_percent() + 50) / 100))
     }
@@ -1253,15 +1240,15 @@ impl Tti for X86 {
     }
 
     fn inline_trials_at_o1(&self) -> bool {
-        self.tuning.inline_size_bytes || self.tuning.inline_trials_at_o1
+        self.tuning.inline_size_bytes
     }
 
     fn inline_size_view_is_measured(&self) -> bool {
-        self.tuning.inline_size_bytes || self.tuning.inline_trials_at_o1
+        self.tuning.inline_size_bytes
     }
 
     fn inline_second_round_at_o1(&self) -> bool {
-        self.tuning.inline_size_bytes || self.tuning.inline_trials_at_o1
+        self.tuning.inline_size_bytes
     }
 
     fn memset_gap_merge_at_size(&self) -> bool {
@@ -1313,6 +1300,10 @@ impl Tti for X86 {
         self.tuning.price_pin_multiplies
     }
 
+    fn stores_merge_in_backend(&self) -> bool {
+        self.tuning.stores_merge_in_backend
+    }
+
     fn lftr_any_stride(&self) -> bool {
         self.tuning.lftr_any_stride
     }
@@ -1325,11 +1316,16 @@ impl Tti for X86 {
         self.tuning.imul_at_size
     }
 
-    /// DEVIATE MERGEFUNC-LOCAL-X64 (owner x86, exit
-    /// 2026-11-30): x86-64 drops a local function that is the same code as
-    /// another at -O1 to -O3, as gcc's `-fipa-icf` does at -O2 (signbit_idioms:
-    /// 8 of 24 functions were copies; each function is an FDE the start-up
-    /// unwinder registration walks, 110 instructions a function).
+    /// DEVIATE MERGEFUNC-LOCAL-X64 (owner x86-m64, exit 2026-12-31): x86-64
+    /// drops a local function that is the same code as another at -O1 to -O3,
+    /// as gcc's `-fipa-icf` does at -O2 (signbit_idioms: 8 of 24 functions
+    /// were copies; each function is an FDE the start-up unwinder
+    /// registration walks, 110 instructions a function). Measured 2026-12-01,
+    /// off vs on (llc 27b74b8db4, tests/run/c, 240 programs, -O1..-O3): 4
+    /// differ; on is smaller by 96 B signbit_idioms, 128 B long_compare_chain,
+    /// 96-184 B shift_int32_variable, and runs 140 fewer instructions in
+    /// shift_int32_variable; worst cell long_compare_chain -O1 +29
+    /// instructions (+0.02%). QB m64 -O2/-O3: 0 B, instructions 1.0000.
     fn merge_local_functions_at_speed(&self) -> bool {
         self.quad
     }
@@ -1362,8 +1358,13 @@ impl Tti for X86 {
         self.tuning.rep_stos_at_size_max
     }
 
-    fn trial_insts_max(&self) -> Option<usize> {
-        self.tuning.trial_insts_max
+    fn trial_builds(
+        &self,
+        at_size: bool,
+        largest: usize,
+        full: usize,
+    ) -> usize {
+        self.tuning.trial_builds(at_size, largest, full)
     }
 
     fn rep_stos_priced_unit(&self) -> bool {
@@ -1477,10 +1478,6 @@ impl Tti for X86 {
 
     fn unroll_partial_threshold_override(&self) -> Option<u32> {
         self.tuning.unroll_partial_threshold
-    }
-
-    fn unroll_jam_exact_count(&self) -> bool {
-        self.tuning.unroll_jam_exact_count
     }
 
     fn constant_hoisting(&self) -> bool {
@@ -1644,10 +1641,6 @@ impl Tti for X86 {
         true
     }
 
-    fn inline_trial_defers_to_shared_growth(&self) -> bool {
-        self.tuning.inline_trial_defers_to_shared_growth
-    }
-
     fn add_to_or_disjoint(&self) -> bool {
         self.tuning.add_to_or_disjoint
     }
@@ -1701,14 +1694,6 @@ impl Tti for X86 {
 
     fn should_maximize_vector_bandwidth(&self) -> bool {
         self.tuning.maximize_vector_bandwidth
-    }
-
-    fn narrows_reduction_accumulators(&self) -> bool {
-        self.tuning.narrow_reduction_accumulators
-    }
-
-    fn bandwidth_vf_without_epilogue(&self) -> bool {
-        self.tuning.bandwidth_vf_without_epilogue
     }
 
     /// `bsr` and `tzcnt`/`bsf` are one instruction at x86-64 (LI-18).
@@ -1782,14 +1767,17 @@ impl Tti for X86 {
 
     /// `X86TTIImpl::getMemoryOpCost` of a contiguous vector access of whole XMM
     /// registers (`movups`): one per register; a type under a register is one
-    /// `movq` or `movd` (widened). A lane that is not an integer of 8 to 64
-    /// bits, or a count with no `MVT`, is not priced (DEVIATE X86V1, owner
-    /// x86, exit 2026-11-30).
+    /// `movq` or `movd` (widened). A count that is no power of two (an
+    /// interleave group's, an epilogue's) is walked by the pin in pieces of
+    /// 16, 8, 4, 2 and 1 bytes with the inserts and extracts between them, and
+    /// what it takes depends on the alignment: its rows are read off the pin
+    /// (`tti_vector_oracle.py`, up to 1024 bits). A lane that is not an integer
+    /// of 8 to 64 bits, or a type wider than that, is not priced.
     fn vector_memory_op_cost(
         &self,
         op: MemoryOp,
         ty: VectorTy,
-        _align: u64,
+        align: u64,
         kind: CostKind,
     ) -> Option<Cost> {
         if !self.vector_values() {
@@ -1799,14 +1787,18 @@ impl Tti for X86 {
         if self.tuning.vector_float_costs && matches!(ty.lane, Ty::Float | Ty::Double) {
             return crate::tti_vector::float_memory_op_cost(op, ty, kind);
         }
-        let pieces = xmm_pieces(ty)?;
+        let Ty::Int(8 | 16 | 32 | 64) = ty.lane else { return None };
+        let throughput = || match xmm_pieces(ty) {
+            Some(pieces) if ty.count.is_power_of_two() => Some(Cost::of(pieces)),
+            _ => crate::tti_vector::odd_count_memory_op_cost(op, ty, align),
+        };
         // Every other kind is `TCC_Basic` ("TODO: Handle other cost kinds"), a
         // load's latency the base's 4.
-        Some(match kind {
-            CostKind::RecipThroughput => Cost::of(pieces),
-            CostKind::Latency if op == MemoryOp::Load => Cost::of(4),
-            _ => Cost::BASIC,
-        })
+        match kind {
+            CostKind::RecipThroughput => throughput(),
+            CostKind::Latency if op == MemoryOp::Load => Some(Cost::of(4)),
+            _ => Some(Cost::BASIC),
+        }
     }
 
     /// `X86TTIImpl::getCmpSelInstrCost` of an integer vector, the SSE2 rows
@@ -1814,7 +1806,7 @@ impl Tti for X86 {
     /// bit lanes cost one per register, the selects (`pand`, `pandn`, `por`)
     /// two; the predicates SSE2 has no compare for cost the instructions that
     /// make them (L3877), taking the second operand as no constant. A float
-    /// lane or a 64-bit compare is not priced (DEVIATE X86V3, owner
+    /// lane or a 64-bit compare is not priced (DEVIATE X86V3-CMP, owner
     /// x86, exit 2026-12-10).
     fn vector_cmp_sel_cost(
         &self,
@@ -1874,10 +1866,21 @@ impl Tti for X86 {
     /// of 8-bit lanes within 64 bits is multiplied as 16-bit lanes (extend,
     /// `pmullw`, truncate). Other adds and subtracts have no row: the base
     /// model, one per register for the throughput and one for the other
-    /// kinds (`TCK_RecipThroughput` only scales). Byte shifts, a variable
-    /// shift count and the divisions are not priced, so a loop holding one
-    /// stays scalar (DEVIATE X86V2, owner x86, exit
-    /// 2026-11-24).
+    /// kinds (`TCK_RecipThroughput` only scales). Byte shifts and a variable
+    /// shift count are not priced, so a loop holding one stays scalar.
+    ///
+    /// DEVIATE X86V2 (owner x86-m64, exit 2026-12-31): a divide or remainder
+    /// is priced by `vector_arithmetic_cost_op2` where the backend lowers it
+    /// (a splat constant, whole registers of 16- or 32-bit lanes). Not priced,
+    /// so its loop stays scalar: a variable divisor (the pin 44 to 2000), a
+    /// constant that differs by lane, 8- and 64-bit lanes, and a type under a
+    /// register (`<2 x i32>`: the pin widens it, then unrolls the divide).
+    /// Measured 2026-12-01 at -O2: 16 such queries in QB (10 `<2 x i{8,16,32}>`
+    /// by a splat, 3 by lane constants, 2 `<2 x i64>`, 1 variable), 12 in the
+    /// tests and bench (9 by lane constants). QB .text with the rows off
+    /// against on: -O2 and -O3 +496 B (`synth.c` `voices`), -O1 and -Os
+    /// identical; the pin also vectorizes `synth_init` and `render` there
+    /// (83,542 B against 81,923).
     fn vector_arithmetic_cost(
         &self,
         op: ArithOp,
@@ -1957,8 +1960,8 @@ impl Tti for X86 {
     /// and constants that differ by lane dearer ones (`SSE2ConstCostTable`);
     /// the operand information has no uniform flag, so the first is priced as
     /// the dearer variable and the second as a uniform constant (DEVIATE
-    /// X86V5, owner x86, exit 2026-11-27).
-    /// DEVIATE WIDEN-MULT (owner x86, exit 2026-11-30): a
+    /// X86V5, owner x86-m64, exit 2026-12-31).
+    /// DEVIATE WIDEN-MULT (owner x86-m64, exit 2026-12-31): a
     /// multiply of two lanes that are signed extensions of 16 bits or fewer
     /// is lowered as `pmullw`, `pmulhw`, the two unpacks and a
     /// sign extension of the 32-bit products (gcc's
@@ -2005,6 +2008,12 @@ impl Tti for X86 {
         second: OperandInfo,
         kind: CostKind,
     ) -> Option<Cost> {
+        if self.vector_values() && matches!(
+            op,
+            ArithOp::SDiv | ArithOp::UDiv | ArithOp::SRem | ArithOp::URem
+        ) {
+            return crate::tti_vector::division_by_constant_cost(op, ty, second, kind);
+        }
         if !self.vector_values() || second.constant || !matches!(op, ArithOp::Shl | ArithOp::LShr | ArithOp::AShr) {
             return self.vector_arithmetic_cost(op, ty, kind);
         }
@@ -2097,14 +2106,6 @@ impl Tti for X86 {
         self.tuning.inline_size_hot_growth_percent
     }
 
-    fn unroll_promotion_fits_registers(&self) -> bool {
-        self.tuning.unroll_promotion_fits_registers
-    }
-
-    fn unroll_store_immediate_bits(&self) -> u32 {
-        self.tuning.unroll_store_immediate_bits
-    }
-
     fn lsr_size_model(&self) -> Option<llrm_mir::tti::LsrSizeModel> {
         self.tuning
             .lsr_size_order
@@ -2176,10 +2177,6 @@ impl Tti for X86 {
         self.tuning.lsr_address_fewest_registers
     }
 
-    fn lsr_constant_setup_is_one(&self) -> bool {
-        self.tuning.lsr_constant_setup_is_one
-    }
-
     fn constant_arith_phi_is_cheap(
         &self,
         optsize: bool,
@@ -2202,9 +2199,10 @@ impl Tti for X86 {
 
     // X86TTIImpl::enableMemCmpExpansion
     // (https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L7513).
-    // DEVIATE X1 (exit 2026-11-30, same permalink): the 16-, 32- and 64-byte
-    // vector load sizes of an equality compare are left out (vectors are
-    // deferred); the pin takes them from `getPreferVectorWidth`.
+    // DEVIATE X1-MEMCMP (owner x86-m64, exit 2026-11-30, same permalink): the
+    // 16-, 32- and 64-byte vector load sizes of an equality compare are
+    // left out (vectors are deferred); the pin takes them from
+    // `getPreferVectorWidth`.
     fn enable_mem_cmp_expansion(
         &self,
         _opt_size: bool,
@@ -2451,7 +2449,7 @@ impl Tti for X86 {
         kind: CostKind,
     ) -> Cost {
         if self.size_bytes && kind == CostKind::CodeSize {
-            return crate::sizes::cmp_sel(op, ty, self.cmov, self.quad);
+            return crate::sizes::cmp_sel(op, ty, self.cmov);
         }
         let Some((count, _)) = legalized(ty, self.native()) else { return Cost::INVALID };
         if let Some(each) = sse_cmp_sel(self, op, ty).and_then(|row| row[kind.index()]) {
@@ -2476,7 +2474,7 @@ impl Tti for X86 {
         stored_constant: bool,
     ) -> Cost {
         if self.size_bytes && kind == CostKind::CodeSize {
-            return crate::sizes::memory(op, ty, stored_constant, self.quad);
+            return crate::sizes::memory(op, ty, stored_constant);
         }
         // Load latency is not modelled here: the base answers 4.
         if op == MemoryOp::Load && kind == CostKind::Latency {
@@ -2796,10 +2794,12 @@ impl Tti for X86 {
         self.real_mode.is_some()
     }
 
-    /// DEVIATE WIDEN-COLD-CHREC: x86-64 (sieve O2/O3: +595 instructions of the
-    /// 15223 for 2 phis the scan loop steps for 11 marking-loop entries).
-    /// owner: x86, exit: 2026-11-30, or when the pin
-    /// weighs the entry frequency.
+    /// DEVIATE WIDEN-COLD-CHREC (owner x86-m64, exit 2026-12-31): x86-64
+    /// (sieve -O2/-O3: 2 phis the scan loop steps for 11 marking-loop
+    /// entries). Measured 2026-12-01, off vs on (llc 27b74b8db4): bench/sieve
+    /// runs 585 fewer instructions (same 296 B) at -O2 and -O3, tests/run/c
+    /// split_loops -76 instructions, -14 B; QB m64 -O2/-O3: 0 B. Exit also
+    /// when the pin weighs the entry frequency.
     fn avoids_cold_outer_addrec_expansion(&self) -> bool {
         self.quad
     }
@@ -2952,7 +2952,7 @@ impl Tti for X86 {
     ) -> Cost {
         use ArithOp::*;
         if self.size_bytes && kind == CostKind::CodeSize {
-            return crate::sizes::arithmetic(op, ty, second, self.quad);
+            return crate::sizes::arithmetic(op, ty, second);
         }
         let Some((count, legal)) = legalized(ty, self.native()) else { return Cost::INVALID };
         let none = OperandInfo::ANY;

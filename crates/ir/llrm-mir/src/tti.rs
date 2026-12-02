@@ -391,9 +391,9 @@ impl OpCost {
     }
 }
 
-/// DEVIATE LSR-SIZE (owner w12): the target's byte table for the code LSR's
-/// formulae leave behind, in the place of the numbers `lsr_use.rs` held.
-/// `None` from [`Tti::lsr_size_model`] is the pin's order.
+/// Deviations LSR-SIZE-M32 and LSR-SIZE-M16: the target's byte table for the
+/// code LSR's formulae leave behind, in the place of the numbers `lsr_use.rs`
+/// held. `None` from [`Tti::lsr_size_model`] is the pin's order.
 #[derive(Clone, Copy, Debug)]
 pub struct LsrSizeModel {
     /// A displacement from a global's address.
@@ -788,9 +788,10 @@ pub trait Tti {
 
     /// Whether the vectorizer widens the remainder of a vector loop too
     /// (`EpilogueVectorizerMainLoop`; `preferEpilogueVectorization`, which
-    /// every target of the pin answers true to). DEVIATE LV-E1 (owner
-    /// llrm-arm64, exit 2026-11-27): opt-in, so a target's vector backend is
-    /// shown to select the epilogue's vectors before the planner asks for them.
+    /// the pin answers by `getMaxInterleaveFactor > 1`). DEVIATE LV-E1 arm64
+    /// 2026-12-15 (closes when class row VEC lands): opt-in, so a target's
+    /// vector backend is shown to select the epilogue's vectors before the
+    /// planner asks for them.
     fn vectorizes_epilogues(&self) -> bool {
         false
     }
@@ -798,18 +799,6 @@ pub trait Tti {
     /// `shouldMaximizeVectorBandwidth(RGK_FixedWidthVector)`: size the widest
     /// VF by the smallest type in the loop, not the widest.
     fn should_maximize_vector_bandwidth(&self) -> bool {
-        false
-    }
-
-    /// A reduction wider than a vector register keeps one register of lanes
-    /// (see `Tuning::narrow_reduction_accumulators`).
-    fn narrows_reduction_accumulators(&self) -> bool {
-        false
-    }
-
-    /// A VF above the widest type's, taken for the bandwidth, needs a trip
-    /// count it divides (see `Tuning::bandwidth_vf_without_epilogue`).
-    fn bandwidth_vf_without_epilogue(&self) -> bool {
         false
     }
 
@@ -822,8 +811,8 @@ pub trait Tti {
     /// Whether the backend selects the wide access and shuffles of an
     /// interleave group (`ld2`/`st2` and their zip/uzp fallbacks): the loop
     /// vectorizer widens a strided access only where it does. DEVIATE LV-I0
-    /// (owner llrm-arm64-vec, exit 2026-11-24): the pin's targets all do; here
-    /// each backend says when its selector has them.
+    /// arm64 2026-12-15 (closes when class row VEC lands): the pin's
+    /// targets all do; here each backend says when its selector has them.
     fn selects_interleaved_accesses(&self) -> bool {
         false
     }
@@ -894,10 +883,12 @@ pub trait Tti {
         true
     }
 
-    /// DEVIATE LV-NARROW-IV (owner llrm-target-x86-m64-b, exit 2026-11-30): a
-    /// loop chosen for widening has its integer chains of the counter
-    /// narrowed first (`loopvectorizenarrow`), as gcc's over-widening pattern
-    /// does.
+    /// DEVIATE LV-NARROW-IV (owner x86-m64, exit 2026-12-31 or when the pin's
+    /// instructions:u on scroll are within 1%; measured 2026-12-01 at
+    /// 8839355d1e, native m64 bench, the pin's instructions:u over ours: O2
+    /// 1.209, O3 1.213 (scroll)): a loop chosen for widening has its integer
+    /// chains of the counter narrowed first (`loopvectorizenarrow`), as gcc's
+    /// over-widening pattern does.
     fn narrows_induction_chains(&self) -> bool {
         false
     }
@@ -1032,9 +1023,9 @@ pub trait Tti {
 
     /// Whether the SLP vectorizer's tree and store chains run: only where the
     /// target's vector costs are priced against the pin (arm64, and x86-64
-    /// where it holds vector values). DEVIATE SLP2 (owner arm64, exit
-    /// 2026-11-24): a target with vector registers and no priced hooks keeps
-    /// its scalar code.
+    /// where it holds vector values). DEVIATE SLP2 arm64 2026-12-15 (closes
+    /// when class row SLP lands): a target with vector registers and no
+    /// priced hooks keeps its scalar code.
     fn slp_priced(&self) -> bool {
         false
     }
@@ -1418,16 +1409,18 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE SLOT-ADD (owner x86-m32, exit 2026-11-24, then every x86): a
-    /// one-slot frame is released by `add` when callee-saved registers are
+    /// A one-slot frame is released by `add` when callee-saved registers are
     /// restored, as the pin does: `emitEpilogue` stands at the first
     /// callee-saved `pop`, where `findDeadCallerSavedReg` answers 0. False:
     /// a `pop` of a dead register there (3 clocks on a 486, 2 bytes less).
+    /// No target sets it since 2026-12-01: m32's SLOT-ADD is dropped (ablated,
+    /// QB m32 Os whole -81 B in 26 modules, none larger; vsgcc Os -26 B in 11
+    /// cells, clocks +0.28%).
     fn frame_slot_add_with_saved(&self) -> bool {
         false
     }
 
-    /// DEVIATE SZ2-COLD (owner x86-m32, exit 2026-11-24): the instruction
+    /// DEVIATE SZ2-COLD (owner x86-m32, exit 2026-12-21): the instruction
     /// units an -Os trial must save, beyond a tie, for a copy that runs at most
     /// once per run of the program and whose callee stays. The units count a
     /// call as its arguments, not the argument and result moves it carries, so
@@ -1435,16 +1428,13 @@ pub trait Tti {
     /// out-parameter decode, 6 sites: +50 B on every soft-float cell once
     /// `x == 0 ? 1 : x` became `umax` and saved two units). A hot copy is kept
     /// by its clocks, so the margin is not taken there. 0: none.
+    /// Measured 2026-12-01 by ablation (the pin's value for this id, stamp
+    /// 4d95b42c51), the pin's minus ours: QB m32 Os whole -26 B (6 modules: 4
+    /// smaller, 2 larger, control.c +9); vsgcc Os +645 B in 13 cells, clocks
+    /// -0.4%. Row M32-SZ2-COLD-OS. Exit 2026-12-21: re-measured; it goes when
+    /// the pin's is no worse.
     fn inline_trial_cold_margin(&self) -> i64 {
         0
-    }
-
-    /// DEVIATE SZ2-TRIPS: whether the priced SZ2 trial counts clocks at each
-    /// block's frequency over the entry's (a loop's trips), and lets the byte
-    /// rate alone decide a copy whose callee stays. False: each instruction
-    /// once, and the callee must go with the copy or the site be hot.
-    fn inline_trial_by_trips(&self) -> bool {
-        false
     }
 
     /// The largest caller, in instructions, whose refused sites SZ2 tries
@@ -1520,11 +1510,14 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE OS-INLINE-TRIAL-CLOCKS (owner m68k, exit 2026-11-24): whether an
-    /// -Os call the target's size bound alone refused (the pin's cost
-    /// accepts it) is built inlined as well, the driver keeping the finished
-    /// code that prices better (fewer clocks within the target's bytes
-    /// ceiling). False: the bound's verdict stands.
+    /// DEVIATE OS-INLINE-TRIAL-CLOCKS (owner m68k, exit 2027-01-31, measured
+    /// 2026-12-01 by ablation, llc c3f83d32e0): whether an -Os call the
+    /// target's size bound alone refused (the pin's cost accepts it) is built
+    /// inlined as well, the driver keeping the finished code that prices
+    /// better (fewer clocks within the target's bytes ceiling). False: the
+    /// bound's verdict stands. m68k -Os: QB 126 modules unchanged; tests/run/c
+    /// 13 cells change, net -70 B (fix_unsigned64 -16 B, memmove_overlap +10).
+    /// Exit: the pin's is no larger on QB and tests/run/c.
     fn opt_size_inline_finished_trial(&self) -> bool {
         false
     }
@@ -1605,7 +1598,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE INL-O1-HOT (owner w10, exit 2026-11-24): where -O1 holds a
+    /// DEVIATE INL-O1-HOT (owner anyisa, exit 2026-11-24): where -O1 holds a
     /// growing inline (`by_size`), a site the pin calls locally hot
     /// (`HotCallSiteRelFreq`, 60 times the caller's entry) still inlines when
     /// its growth is at most this percent of the call sequence removed. None:
@@ -1626,13 +1619,13 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE INL-SPEED-OS (owner w11, exit 2026-12-05): at a size build an
-    /// SZ2 trial the byte count refuses is kept where its sites run at
-    /// least this many times per call of the caller and the copies save clocks,
-    /// for at most `INLINE_SPEED_BYTES_PER_SITE` bytes a site. The pin's
-    /// `OptSizeThreshold` and gcc's `-Os` inline a small callee in a hot
-    /// loop (jpeg_single -Os: `clamp`, 1.18 M calls, 7% of the instructions).
-    /// None: bytes alone.
+    /// Deviations INL-SPEED-OS-ARM64 and INL-SPEED-OS-Z80 (exit 2026-12-05): at
+    /// a size build an SZ2 trial the byte count refuses is kept where its
+    /// sites run at least this many times per call of the caller and the
+    /// copies save clocks, for at most `INLINE_SPEED_BYTES_PER_SITE` bytes
+    /// a site. The pin's `OptSizeThreshold` and gcc's `-Os` inline a small
+    /// callee in a hot loop (jpeg_single -Os: `clamp`, 1.18 M calls, 7% of
+    /// the instructions). None: bytes alone.
     fn inline_trial_speed_at_size(&self) -> Option<i64> {
         None
     }
@@ -1689,29 +1682,19 @@ pub trait Tti {
         None
     }
 
-    /// Whether a priced full unroll counts a promoted local array's accesses
-    /// as free only while its elements fit the registers (UP1).
-    fn unroll_promotion_fits_registers(&self) -> bool {
-        false
-    }
-
-    /// The signed bits of the immediate a store takes; 0: none (the stored
-    /// constant needs a register).
-    fn unroll_store_immediate_bits(&self) -> u32 {
-        0
-    }
-
-    /// The same for the floats of an x87 target, against the stack's slots.
+    /// Whether a priced full unroll counts a promoted local array's float
+    /// accesses as free only while its elements fit the x87 stack's slots.
     fn unroll_promotion_fits_x87_stack(&self) -> bool {
         false
     }
 
-    /// DEVIATE ARM64-UNROLL-PRICE: whether a loop of a nest of known trips
-    /// that reads no counter of the loops around it is priced like any other
-    /// full unroll instead of following the nest's decision (unrolling the
-    /// nest folds nothing there), and a priced unroll counts the constant trips
-    /// of the loops around it, not 32 each. False: the nest bypass holds for
-    /// every such loop, the pin's threshold alone, and 32 a loop. A load's
+    /// DEVIATE ARM64-UNROLL-PRICE arm64 2026-12-15 (closes when class row LOOP
+    /// lands): whether a loop of a nest of known trips that reads no
+    /// counter of the loops around it is priced like any other full unroll
+    /// instead of following the nest's decision (unrolling the nest folds
+    /// nothing there), and a priced unroll counts the constant trips of the
+    /// loops around it, not 32 each. False: the nest bypass holds for every
+    /// such loop, the pin's threshold alone, and 32 a loop. A load's
     /// address does not count as a counter read (2026-11-07, owner w15, exit
     /// 2026-11-30: tile -O2 364 B and 2,155 instructions, rolled 68 B and
     /// 4,181).
@@ -1719,20 +1702,14 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE ARM64-NEST-O3-INNER (owner arm64, exit 2026-11-24): at -O3 an
-    /// innermost loop directly inside a loop of known trips is unrolled by the
-    /// pin's threshold alone, unpriced (see `full_unroll_pays`). False: it is
-    /// priced like any other loop.
-    fn unroll_pin_decides_inner_of_known_trips(&self) -> bool {
-        false
-    }
-
-    /// DEVIATE PHICONST-2 (owner x87, exit 2026-11-24): a phi of constants is
-    /// folded into the users that fold, in a loop, and through a phi of
-    /// constants behind a diamond. A move per edge the fold adds is paid by
-    /// the operation it removes, which pays only where a byte is cheap against
-    /// a clock: x86 m32 (x_cordic -O3 -800 clk); m16 grew 5 to 11 B (rate 2 B
-    /// a clock).
+    /// DEVIATE PHICONST-2 (owner x86-m32, exit 2026-12-22, measured 2026-12-01
+    /// by ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
+    /// minus ours: x_cordic m32 -O3 +3.0% clk (+800), equal bytes; goes when
+    /// the pin's is no worse): a phi of constants is folded into the users
+    /// that fold, in a loop, and through a phi of constants behind a
+    /// diamond. A move per edge the fold adds is paid by the operation it
+    /// removes, which pays only where a byte is cheap against a clock: x86
+    /// m32 (x_cordic -O3 -800 clk); m16 grew 5 to 11 B (rate 2 B a clock).
     fn folds_phi_constant_chains(&self) -> bool {
         false
     }
@@ -1744,12 +1721,12 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE ROTATION-TRIAL (beyond the pin, owner greedy-os-causes, exit
+    /// Deviations ROTATION-TRIAL and ROTATION-TRIAL-ARM64 (beyond the pin, exit
     /// 2026-12-05): at a size build a counted loop RS1 still rotates is
     /// also tried unrotated in a second compile, and the smaller object is
     /// kept. Needs [`Self::rotation_guard_must_fold_at_size`]. False: no
     /// trial. DEVIATE ROTATION-HOT (beyond the pin, owner x86-m32, exit
-    /// 2026-11-24): at a size build with the rotation trial, a loop RS1
+    /// 2026-12-21): at a size build with the rotation trial, a loop RS1
     /// leaves (unfolded guard, trips not counted) is also tried rotated as the
     /// pin does, and kept where the finished code executes less for a few
     /// bytes a loop. False: RS1 alone.
@@ -1769,11 +1746,11 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LICM-FRAME (size builds, target opt-in, owner w15, exit
-    /// 2026-11-30): the speculative LICM does not hoist an instruction the loop
-    /// might never execute into the entry block of a function when the loop
-    /// calls: the value would live across the call in a callee-saved register
-    /// and the frame could no longer start after the guard (shrink wrapping).
+    /// DEVIATE LICM-FRAME arm64 2026-12-15 (closes when class row LOOP lands):
+    /// the speculative LICM does not hoist an instruction the loop might
+    /// never execute into the entry block of a function when the loop calls:
+    /// the value would live across the call in a callee-saved register and
+    /// the frame could no longer start after the guard (shrink wrapping).
     /// False: the pin's rule.
     fn licm_speculation_keeps_frame_late(&self) -> bool {
         false
@@ -1786,12 +1763,13 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LM2 (target opt-in, owner w11, exit 2026-11-24): LICM may hoist
-    /// a load behind a loop guard when SCEV bounds the offset of its pointer
-    /// inside the object it is based on (`licm::range_deref`), not only where
-    /// the pin's constant-offset rule proves it dereferenceable. Not at
-    /// `optsize` or `minsize`: the hoisted value costs a register for the
-    /// loop's length. False: the pin's rule.
+    /// DEVIATE LM2 arm64 2026-12-20 (closes when nbody_fixed -O3 stays at
+    /// 645,136 instrs under the pin's rule; cost +68 B O3 arm64; row LM2): LICM
+    /// may hoist a load behind a loop guard when SCEV bounds the offset of
+    /// its pointer inside the object it is based on (`licm::range_deref`),
+    /// not only where the pin's constant-offset rule proves it
+    /// dereferenceable. Not at `optsize` or `minsize`: the hoisted value
+    /// costs a register for the loop's length. False: the pin's rule.
     fn licm_range_deref(&self) -> bool {
         false
     }
@@ -1812,19 +1790,6 @@ pub trait Tti {
         false
     }
 
-    /// The fewest calls a callee has in the module for the bound above to hold
-    /// its sites (a callee called once is the pin's: the copy
-    /// meets constants the cost model follows, and folds with the sites around
-    /// it).
-    /// Whether an -Os caller's SZ2 trial also inlines the sites its splice
-    /// brings (`Tuning::inline_chain_trial`).
-    /// An -Os caller's SZ2 trial leaves a callee that stays, with two or more
-    /// calls left, to the by-size guard
-    /// (`Tuning::inline_trial_defers_to_shared_growth`).
-    fn inline_trial_defers_to_shared_growth(&self) -> bool {
-        false
-    }
-
     /// `visitADD`'s or-disjoint for adds of operands that share no bits
     /// (`Tuning::add_to_or_disjoint`).
     fn add_to_or_disjoint(&self) -> bool {
@@ -1836,11 +1801,12 @@ pub trait Tti {
         true
     }
 
-    /// DEVIATE LV-SIZE (owner arm64, exit 2026-11-30): at `optsize` a vector
-    /// loop is taken only where its body and the work outside it (the
-    /// accumulators' start, the reduction's horizontal step) cost less than the
-    /// scalar loop. The pin prices the loop region alone (`VPlan::cost`,
-    /// VPlan.cpp L1024) and, short of `minsize`, by throughput. false: the pin.
+    /// DEVIATE LV-SIZE arm64 2026-12-20 (as in loopvectorizeplan.rs): at
+    /// `optsize` a vector loop is taken only where its body and the work
+    /// outside it (the accumulators' start, the reduction's horizontal
+    /// step) cost less than the scalar loop. The pin prices the loop region
+    /// alone (`VPlan::cost`, VPlan.cpp L1024) and, short of `minsize`, by
+    /// throughput. false: the pin.
     fn vectorizes_size_priced(&self) -> bool {
         false
     }
@@ -1876,10 +1842,14 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE WRITEONLY-LATE (beyond the pin; owner 6502, exit 2026-11-24, row
-    /// 6502-INLINE-RATE): whether the stores of a global no body loads any more
-    /// are removed after the late unroll as well. The pin's GlobalOpt runs
-    /// before it, so an array the unrolled loops fold every read of keeps its
+    /// Measured 2026-12-01 against the pin's value by a switch (81 programs,
+    /// 6502 product link, llc bdecfe9cc0): loop_fusion -506 B and -1,548 clk at
+    /// -O2/-O3, -505 B at -Os, the only program it changes. Exit: the pin's
+    /// value is no larger on loop_fusion at -Os. DEVIATE WRITEONLY-LATE
+    /// (beyond the pin; owner 6502, exit 2026-12-31, row 6502-INLINE-RATE):
+    /// whether the stores of a global no body loads any more are removed
+    /// after the late unroll as well. The pin's GlobalOpt runs before it,
+    /// so an array the unrolled loops fold every read of keeps its
     /// stores (loop_fusion -O2 inlined and unrolled: 1,237 B against 133 B).
     fn write_only_after_late_unroll(&self) -> bool {
         false
@@ -1943,13 +1913,6 @@ pub trait Tti {
     /// it for post-indexed targets only): where registers are scarcer than
     /// the winner-register heuristic assumes (x86-m16: six).
     fn lsr_address_fewest_registers(&self) -> bool {
-        false
-    }
-
-    /// `Tuning::lsr_constant_setup_is_one`: a constant in a formula's setup
-    /// costs one, whatever `int_imm_cost` says (LLVM 20.1.8's
-    /// `getSetupCost`; the pin's is free for a free constant).
-    fn lsr_constant_setup_is_one(&self) -> bool {
         false
     }
 
@@ -2105,7 +2068,7 @@ pub trait Tti {
         self.unroll_milliclocks_per_byte()
     }
 
-    /// DEVIATE UNROLL-MUL-CALL (owner w12, exit 2026-12-20): the clocks of an
+    /// DEVIATE UNROLL-MUL-CALL (owner m68k, exit 2026-12-20): the clocks of an
     /// `i32` multiply by `factor` (`None`: not known) on a target that runs it
     /// as a call (the 68000 has no `muls.l`); 0 where it is an instruction or
     /// a short chain. A loop whose counter is multiplied by an invariant is
@@ -2136,14 +2099,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE PEEL-OS-TRIAL: whether the -Os trial also peels the loops
-    /// `computePeelCount` would at the `unroll_trial_at_size` bar (the pin's
-    /// optsize threshold of 0 never does).
-    fn peels_on_trial_at_size(&self) -> bool {
-        false
-    }
-
-    /// DEVIATE UNROLL-SPEED-TRIAL (owner z80, exit 2026-11-24): whether the
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2026-12-22): whether the
     /// driver compiles the module again under unroll variants at -O2 and
     /// -O3 (`llrm_transforms::trial::SpeedUnroll`), so the pass notes which of
     /// its decisions a variant would change.
@@ -2151,13 +2107,16 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE UNROLL-PRICED-OS (owner 6502, exit 2026-11-24): whether a full
-    /// unroll that `-Os` admits by the pin's size estimate (`LoopSize + 1`,
-    /// counted in IR instructions) is priced on the backend's bytes as at
-    /// -O2, so one that adds a byte stays a loop. The estimate counts the
-    /// loop's counter and exit test as code the copies lose; a target whose
-    /// loop control is cheaper than the copies it replaces writes the
-    /// unrolled code larger.
+    /// Measured 2026-12-01 against the pin's value by a switch (81 programs,
+    /// 6502 product link, llc bdecfe9cc0): huffman_decode -37 B at -Os, the
+    /// only program it changes. Exit: the pin's value is no larger on
+    /// huffman_decode at -Os. DEVIATE UNROLL-PRICED-OS (owner 6502, exit
+    /// 2026-12-31): whether a full unroll that `-Os` admits by the pin's
+    /// size estimate (`LoopSize + 1`, counted in IR instructions) is priced
+    /// on the backend's bytes as at -O2, so one that adds a byte stays a
+    /// loop. The estimate counts the loop's counter and exit test as code
+    /// the copies lose; a target whose loop control is cheaper than the
+    /// copies it replaces writes the unrolled code larger.
     fn unroll_priced_at_size(&self) -> bool {
         false
     }
@@ -2176,12 +2135,16 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE UNROLL-TRIAL-NEST-OS (owner 6502, exit 2026-11-24): the same
-    /// at -Os: an innermost loop the pin refuses by `LoopSize + 1` is tried
-    /// at the cost the analysis finds once the trips' constants fold, scaled by
-    /// the boost the pin gives at -O2 (its -Os boost is 100), and kept only if
-    /// the module is smaller (`trial_pays`). A nest the pin unrolls whole at
-    /// -O2 folds to 62 B (int64_division); at -Os it stayed 3,336 B.
+    /// Measured 2026-12-01 against the pin's value by a switch (81 programs,
+    /// 6502 product link, llc bdecfe9cc0): int64_division -3,099 B at -Os, the
+    /// only program it changes. Exit: the pin's value is no larger on
+    /// int64_division at -Os. DEVIATE UNROLL-TRIAL-NEST-OS (owner 6502,
+    /// exit 2026-12-31): the same at -Os: an innermost loop the pin refuses
+    /// by `LoopSize + 1` is tried at the cost the analysis finds once the
+    /// trips' constants fold, scaled by the boost the pin gives at -O2 (its
+    /// -Os boost is 100), and kept only if the module is smaller
+    /// (`trial_pays`). A nest the pin unrolls whole at -O2 folds to 62 B
+    /// (int64_division); at -Os it stayed 3,336 B.
     fn unroll_trial_analyzed_at_size(&self) -> bool {
         false
     }
@@ -2196,29 +2159,13 @@ pub trait Tti {
         false
     }
 
-    /// `Tuning::unroll_trial_bytes_strict`.
-    fn unroll_trial_bytes_strict(&self) -> bool {
-        false
-    }
-
     /// `Tuning::unroll_trial_nests_only`.
     fn unroll_trial_nests_only(&self) -> bool {
         false
     }
 
-    /// DEVIATE UNROLL-NEST-TRIAL: at -O2 and -O3 the loops with a subloop that
-    /// the target's own `unroll_threshold_overrides` refused but the pin's
-    /// threshold admits are noted, and the driver compiles the module again
-    /// with them unrolled and keeps that where the finished code prices
-    /// better at the CPU's byte rate. The pin never judges such a loop by its
-    /// savings (`analyzeLoopUnrollCost` skips a loop with a subloop), only
-    /// by size.
-    fn unroll_trial_nests_at_speed(&self) -> bool {
-        false
-    }
-
-    /// DEVIATE UNROLL-NEST-O1: the nest trial of `unroll_trial_nests_at_speed`
-    /// also at -O1, where clang marks each loop `unroll.disable` and the pin
+    /// DEVIATE UNROLL-NEST-O1: a trial at -O1, where clang marks each loop
+    /// `unroll.disable` and the pin
     /// never unrolls it: a loop with a subloop that the pin's threshold
     /// (150) admits is noted, and the driver keeps the unrolled module where
     /// the finished code prices better. -O1 is judged by clocks, so an outer
@@ -2283,7 +2230,8 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE UP1-CALL at -O1: the size-neutral rule above prices a call the
+    /// DEVIATE UP1-CALL-O1 (owner x87, exit 2026-12-15: measured on m68k -O1,
+    /// renewed or dropped): the size-neutral rule above prices a call the
     /// copies keep as one instruction with its operands, where the pin's
     /// analysis gives up on a call (gcc's `estimate_num_insns` prices it).
     fn unroll_o1_prices_calls(&self) -> bool {
@@ -2330,7 +2278,6 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE DIV-LIVE (owner x86-m32, exit 2026-11-24):
     /// `Tuning::narrow_divide_live_limit`.
     fn narrow_divide_live_limit(&self) -> u32 {
         0
@@ -2398,7 +2345,7 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-11-24; users: x86-m32,
+    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-12-21; users: x86-m32,
     /// m68k with `va_arg_slot` = 4): `Tuning::promote_va_list`.
     fn promote_va_list(&self) -> bool {
         false
@@ -2420,7 +2367,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE SINK-EXT (owner x86-m32, exit 2026-11-24):
+    /// DEVIATE SINK-EXT (owner x86-m32, exit 2026-12-21):
     /// `Tuning::sink_spares_ranges`.
     fn sink_spares_ranges(&self) -> bool {
         false
@@ -2438,6 +2385,11 @@ pub trait Tti {
 
     /// `Tuning::price_pin_multiplies`.
     fn price_pin_multiplies(&self) -> bool {
+        false
+    }
+
+    /// `Tuning::stores_merge_in_backend`.
+    fn stores_merge_in_backend(&self) -> bool {
         false
     }
 
@@ -2474,7 +2426,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE MUL-HOT: see `Tuning::mul_chains_hot_at_size`.
+    /// `Tuning::mul_chains_hot_at_size`.
     fn mul_chains_hot_at_size(&self) -> bool {
         false
     }
@@ -2521,9 +2473,14 @@ pub trait Tti {
         128
     }
 
-    /// `Tuning::trial_insts_max`.
-    fn trial_insts_max(&self) -> Option<usize> {
-        None
+    /// `Tuning::trial_builds`: every one where the target states no cap.
+    fn trial_builds(
+        &self,
+        _at_size: bool,
+        _largest: usize,
+        full: usize,
+    ) -> usize {
+        full
     }
 
     /// `Tuning::rep_stos_at_size`.
@@ -2594,10 +2551,10 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE LG1, LG2: `GenerateICmpZeroScales` scales a compare against zero
-    /// by a factor whose product may wrap, where it is still a zero test
-    /// (`lsr_generate`). False: `getExactSDiv`'s no-overflow check alone, as
-    /// the pin has it (wasm). owner: wasm, exit: 2026-12-04.
+    /// DEVIATE LG1, LG2 (owner wasm, exit 2026-12-04): `GenerateICmpZeroScales`
+    /// scales a compare against zero by a factor whose product may wrap, where
+    /// it is still a zero test (`lsr_generate`). False: `getExactSDiv`'s
+    /// no-overflow check alone, as the pin has it (wasm).
     fn lsr_scales_zero_compare_past_overflow(&self) -> bool {
         true
     }
@@ -2644,11 +2601,12 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE REC-1: the bounds of the recursion the target takes by default
-    /// when optimizing for speed: (depth of a function's copies of itself,
-    /// the largest recursive body in `gcc_insns` that is copied); none: the
-    /// pin's inliner, which copies no recursive callee (`-finline-recursive`
-    /// asks for gcc's).
+    /// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands): the
+    /// bounds of the recursion the target takes by default when optimizing
+    /// for speed: (depth of a function's copies of itself, the largest
+    /// recursive body in `gcc_insns` that is copied); none: the pin's
+    /// inliner, which copies no recursive callee (`-finline-recursive` asks
+    /// for gcc's).
     fn recursive_inlining(&self) -> Option<(u32, i64)> {
         None
     }
@@ -2707,11 +2665,12 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE REC-9: whether a linear recursion (one call of itself) called
-    /// from another function is copied into the caller and peeled there, as
-    /// gcc does, without the pin's `recursive` refusal or the
-    /// bytes-against-clocks rule (gcc prices no clocks; the peeling's
-    /// own caps bound it). false: REC-1's bounds and the price, as for a tree.
+    /// DEVIATE REC-9 arm64 2026-12-15 (closes when class row LOOP lands):
+    /// whether a linear recursion (one call of itself) called from another
+    /// function is copied into the caller and peeled there, as gcc does,
+    /// without the pin's `recursive` refusal or the bytes-against-clocks
+    /// rule (gcc prices no clocks; the peeling's own caps bound it). false:
+    /// REC-1's bounds and the price, as for a tree.
     fn peels_linear_recursion(&self) -> bool {
         false
     }
@@ -2728,9 +2687,10 @@ pub trait Tti {
         (false, false)
     }
 
-    /// DEVIATE REC-1: the ceilings (depth, callee size in `gcc_insns`) within
-    /// which a tree-recursive function's copies of itself are chosen by
-    /// price: each level of copies is made while the clocks it saves, at
+    /// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands): the
+    /// ceilings (depth, callee size in `gcc_insns`) within which a
+    /// tree-recursive function's copies of itself are chosen by price: each
+    /// level of copies is made while the clocks it saves, at
     /// `speed_milliclocks_per_byte`, are worth the bytes it adds. None: the
     /// bounds of `recursive_inlining` are the rule.
     fn priced_self_inlining(&self) -> Option<(u32, i64)> {
@@ -2824,11 +2784,6 @@ pub trait Tti {
     /// table); none: `unroll_partial_threshold_override`'s.
     fn unroll_jam_partial_threshold_override(&self) -> Option<u32> {
         None
-    }
-
-    /// Tuning `unroll_jam_exact_count`.
-    fn unroll_jam_exact_count(&self) -> bool {
-        false
     }
 
     /// Tuning `constant_hoisting`.
@@ -3249,7 +3204,7 @@ pub trait Tti {
         }
     }
 
-    /// DEVIATE LSR-PREFIX (owner w12, exit 2026-12-22): what stepping a
+    /// DEVIATE LSR-PREFIX (owner anyisa, exit 2026-12-22): what stepping a
     /// recurrence of type `ty` costs beyond one add. Real mode steps a 32-bit
     /// value with an operand-size prefix, a clock the pin's `LSRCost` does not
     /// see: a 16-bit counter built as a truncation of a wider recurrence
@@ -3275,7 +3230,7 @@ pub trait Tti {
         key(a) < key(b)
     }
 
-    /// DEVIATE LG4 (owner w8, exit 2026-11-26): where post-indexed addressing
+    /// DEVIATE LG4 (owner m68k, exit 2026-11-26): where post-indexed addressing
     /// is favored, a pointer walk the end-biased formula would replace
     /// stays unless that formula saves a recurrence or a register
     /// (m68k `(An)+`). `false`: the end-biased formula wins on its saved
@@ -3292,14 +3247,14 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE LSR-SIZE (owner w12, exit 2026-11-24): LSR ranks formulae by
+    /// Deviations LSR-SIZE-M32 and LSR-SIZE-M16: LSR ranks formulae by
     /// the bytes of this table first when the function is built for size;
     /// none is the pin's order at every level.
     fn lsr_size_model(&self) -> Option<LsrSizeModel> {
         None
     }
 
-    /// DEVIATE CIV1 (owner alloc-small, exit 2026-11-24): `replaceCongruentIVs`
+    /// DEVIATE CIV1 (owner x86, exit 2026-11-24): `replaceCongruentIVs`
     /// maps each wide counter's truncation to the type of the header's last
     /// phi (`Phis.back()`, ScalarEvolutionExpander.cpp#L1965), which is a
     /// pointer phi when the loop has one (pointers sort to the back), and
@@ -3316,7 +3271,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LU13 (owner z80, exit 2026-11-24: a per-class register model in
+    /// DEVIATE LU13 (owner z80, exit 2026-12-22: a per-class register model in
     /// the LSR cost): a call clobbers every register, so each register the
     /// loop keeps across one is a frame slot, reloaded each trip and, for a
     /// recurrence, stored each trip. The pin has no call term in
@@ -3342,7 +3297,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-CALL-SCALE (owner z80, exit 2026-11-24; no pin pass: GCC's
+    /// DEVIATE LSR-CALL-SCALE (owner z80, exit 2026-12-22; no pin pass: GCC's
     /// ivopts expresses a use as `candidate * ratio`,
     /// `get_computation_cost`): in a loop with a call and
     /// `lsr_call_clobbers_registers`, the largest shift of an induction
@@ -3358,14 +3313,14 @@ pub trait Tti {
         AddressingMode::None
     }
 
-    /// DEVIATE LSR-POSTINC-TRIPS (owner arm64, exit 2026-11-30; gcc's ivopts
-    /// divides what an invariant costs by the loop's average trip count, no
-    /// pin pass): a loop that makes few trips keeps no post-indexed
-    /// preference, since each of its pointers is started again on every entry
-    /// to it (a copy and an add) and the walk saves one add a trip; a size
-    /// build keeps none, as ARM's `getPreferredAddressingMode` (the walk's
-    /// setup is code). `false`: the preference holds in every loop, as the
-    /// pin's.
+    /// DEVIATE LSR-POSTINC-TRIPS arm64 2026-12-20 (closes when LSR-POSTINC's 13
+    /// O1 cells hold without it; gcc's ivopts divides what an invariant
+    /// costs by the loop's average trip count, no pin pass): a loop that
+    /// makes few trips keeps no post-indexed preference, since each of its
+    /// pointers is started again on every entry to it (a copy and an add)
+    /// and the walk saves one add a trip; a size build keeps none, as ARM's
+    /// `getPreferredAddressingMode` (the walk's setup is code). `false`:
+    /// the preference holds in every loop, as the pin's.
     fn lsr_post_indexed_amortized(&self) -> bool {
         false
     }
@@ -3381,12 +3336,14 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE LSR-POSTINC-PAIR (target flag): the pair form of a load or
-    /// store (`ldp`/`stp`) folds a pointer's bump only into its first access,
-    /// so a post-indexed walk rates the lower access of an adjacent pair
-    /// before the pointer (a negative offset) as costlier. The pin's
-    /// two's complement `ImmCost` rates `-4` below `4` and starts the walk at
-    /// the second access (gcc's ivopts starts it at the first). `false`: the
+    /// DEVIATE LSR-POSTINC-PAIR arm64 2026-12-20 (closes when the pin's
+    /// per-access imm_cost ties on the 37 cells it changes; row
+    /// LSR-POSTINC-PAIR): the pair form of a load or store (`ldp`/`stp`)
+    /// folds a pointer's bump only into its first access, so a post-indexed
+    /// walk rates the lower access of an adjacent pair before the pointer
+    /// (a negative offset) as costlier. The pin's two's complement
+    /// `ImmCost` rates `-4` below `4` and starts the walk at the second
+    /// access (gcc's ivopts starts it at the first). `false`: the
     /// pin's rating.
     fn lsr_pair_first_walk(&self) -> bool {
         false
@@ -3624,10 +3581,15 @@ pub trait Tti {
 
     /// Whether InstCombine leaves `icmp (udiv X, C), K` alone while the
     /// quotient has another use. The pin folds it into a range test of `X`
-    /// on every target (`foldICmpDivConstant`). DEVIATE ICMPDIV-1 (owner
-    /// llrm-target-6502, exit 2026-11-24): where a divide is a library call,
-    /// the fold keeps the dividend live across it beside the quotient the
-    /// loop carries (digits Os: two callee-saved cells, 12 B of push and pop).
+    /// on every target (`foldICmpDivConstant`). DEVIATE ICMPDIV-1 (owner 6502,
+    /// exit 2026-12-31): where a divide is a library call, the fold keeps the
+    /// dividend live across it beside the quotient the loop carries. Measured
+    /// 2026-12-01 against the pin's value by a switch (81 programs, 6502
+    /// product link, llc 0d2de4a353): only idioms differs; the pin is 7 B
+    /// smaller at -O1/-Os (bytes decide, so the pin wins there) and slower by
+    /// 24, 2,533 and 102,733 clk at -O1, -O2, -Os: at -O2 the deviation wins
+    /// on clocks + 3 B by about 2,500. Exit: the fold is level-gated to the
+    /// pin's at -O1/-Os, or the pin ties idioms at -O1.
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp#L2857)
     fn keeps_icmp_of_shared_division(&self) -> bool {
         false
@@ -3636,9 +3598,12 @@ pub trait Tti {
     /// Whether InstCombine leaves `icmp eq/ne (select c, a, b), (select c, b,
     /// a)` alone. The pin compares the arms, `icmp eq/ne a, b`
     /// (`matchSymmetricPair`), on every target. DEVIATE SYMPAIR-1 (owner
-    /// llrm-target-wasm, exit 2026-11-24): at m16 a 64-bit arm compare is a
-    /// longer sequence than the two selects it replaces (+4 B in 24 sfm16_float
-    /// objects).
+    /// llrm-target-wasm, exit 2026-12-31): at m16 a 64-bit arm compare is a
+    /// longer sequence than the two selects it replaces. Measured 2026-12-02
+    /// (the pin's form vs this, x86_16-dos, tests/run/c and bench, Os-O3): +4
+    /// B in each of the 7 `bench/sfm16_float_*` objects at Os and O2, 0 B in
+    /// 876 other cells; O2 clocks not measured. Exit: re-measure at every pin
+    /// move; the pin's form when no sfm16_float object is larger.
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp)
     fn keeps_icmp_of_swapped_selects(&self) -> bool {
         false
@@ -3675,9 +3640,12 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-DROP-AT-SIZE (owner llrm-target-x86-m64-b, exit 2026-11-30;
-    /// gcc's ivopts keeps the original candidates when its set costs more,
-    /// `find_optimal_iv_set` against `origset`, tree-ssa-loop-ivopts.cc): in a
+    /// DEVIATE LSR-DROP-AT-SIZE (owner x86-m64, exit 2026-12-31 or when the
+    /// pin's is no larger on QB m64 Os whole bytes; measured 2026-12-01 at
+    /// 8839355d1e, the pin's minus ours: QB m64 Os whole +259 B; native Os
+    /// queens instructions:u pin/ours 0.903, for the pin): as gcc's ivopts
+    /// keeps the original candidates when its set costs more
+    /// (`find_optimal_iv_set` against `origset`, tree-ssa-loop-ivopts.cc), in a
     /// function built for size, a solution that needs more registers or more
     /// instructions than the loop as written is dropped. queens -Os: three
     /// counters for 24 B more than the one the loop had.
@@ -3846,11 +3814,12 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE IND-MASK (beyond the pin; exit 2026-11-24): whether `indvars`
-    /// also widens a counter of an illegal narrow width whose chain is
-    /// masked by a constant and then extended (`(i*5+3)&1023` indexing a
-    /// table, `short i`). The pin sees only an extension of the counter's own
-    /// recurrence, so the chain stays narrow and `LSR` skips it.
+    /// DEVIATE IND-MASK arm64 2026-12-15 (closes when class row VEC lands):
+    /// whether `indvars` also widens a counter of an illegal narrow width
+    /// whose chain is masked by a constant and then extended
+    /// (`(i*5+3)&1023` indexing a table, `short i`). The pin sees only an
+    /// extension of the counter's own recurrence, so the chain stays narrow
+    /// and `LSR` skips it.
     fn indvars_widens_narrow_counter_through_masks(&self) -> bool {
         false
     }
@@ -3885,23 +3854,25 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-PHI (owner x87, exit 2026-11-24): whether `IVUsers` makes a
-    /// use of each incoming value of a phi that is a user, where the pin's
-    /// `Processed` check (`IVUsers.cpp` `AddUsersImpl`, "do not recurse into a
-    /// phi twice") keeps the first and drops the rest, so `i*300+21472` and
-    /// `i*300-81472` merging in one phi leave one of the two a multiply chain.
-    /// x_cordic m32 -O3: 100 trips of a 5-instruction chain gcc does not pay.
+    /// DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22): whether `IVUsers`
+    /// makes a use of each incoming value of a phi that is a user, where
+    /// the pin's `Processed` check (`IVUsers.cpp` `AddUsersImpl`, "do not
+    /// recurse into a phi twice") keeps the first and drops the rest, so
+    /// `i*300+21472` and `i*300-81472` merging in one phi leave one of the
+    /// two a multiply chain. x_cordic m32 -O3: 100 trips of a 5-instruction
+    /// chain gcc does not pay.
     fn lsr_phi_operand_uses(&self) -> bool {
         false
     }
 
-    /// DEVIATE IU1 (owner llrm-target-x86-m64, exit 2026-11-24): with use-list
-    /// order, whether `IVUsers` meets a phi before the other users of a value.
-    /// The pin keeps the one operand of a phi it meets first (`Processed`, "do
-    /// not recurse into a phi twice"); use-list order is edit history, so
-    /// which operand that is changes with edits. A phi first is the order
-    /// program order gives. div_constants m64 -O1: 4334 B -> 4173 B and
-    /// 6960 B -> 6854 B, no cell larger by more than 3 B.
+    /// DEVIATE IU1-PHI (owner x86-m64, exit 2026-12-31 or when the pin's
+    /// instructions:u on shellsort O2 and O3 are within 1%; measured
+    /// 2026-12-01 at 8839355d1e, the pin's over ours: shellsort O2 1.0190, O3
+    /// 1.0193, +22 B; QB m64 Os 0 B): with use-list order, whether `IVUsers`
+    /// meets a phi before the other users of a value. The pin keeps the one
+    /// operand of a phi it meets first (`Processed`, "do not recurse into a
+    /// phi twice"); use-list order is edit history, so which operand that is
+    /// changes with edits. A phi first is the order program order gives.
     fn lsr_phi_users_first(&self) -> bool {
         false
     }
@@ -3970,10 +3941,16 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE GEP-BYTE-INDEX (owner llrm-target-6502, exit 2026-11-24): the
-    /// largest object offset a byte index reaches in one address instruction
-    /// (the 6502's `abs,x`: 255). An `inbounds` GEP into a global no larger
-    /// than this has a byte offset (`gepbyteindex`). None: the pass is off.
+    /// DEVIATE GEP-BYTE-INDEX (owner 6502, exit 2026-12-31): measured
+    /// 2026-12-01 against the pin's value by a switch (81 programs, 6502
+    /// product link, llc 0d2de4a353): no change on the corpus at any level; the
+    /// test `gep_byte_index.rs` fails without it (the sat_builtins `la[i]`
+    /// stays a 16-bit shift and add in a pointer pair, no `g,x`). Exit: the
+    /// pin's value passes that test, or the corpus holds a program they
+    /// differ on. The largest object offset a byte index reaches in one
+    /// address instruction (the 6502's `abs,x`: 255). An `inbounds` GEP
+    /// into a global no larger than this has a byte offset
+    /// (`gepbyteindex`). None: the pass is off.
     fn address_index_max(&self) -> Option<u64> {
         None
     }

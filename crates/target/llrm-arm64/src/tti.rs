@@ -99,15 +99,16 @@ impl Cpu {
 /// (fpbench -O2 -33% instructions). It was 250, the median of the cells where
 /// gcc and clang differed, against a saving counted over assumed runs.
 ///
-/// DEVIATE UP1 (exit 2026-11-20), cells that grow bytes for little, against 1.0
-/// (2026-11-08): nbody_fixed -O2 +32 B for -37 instructions and -O3 +20 B for
-/// -45; shellsort -O3 +704 B for -139; jpeg_fixed -O3 +152 B and jpeg_single
-/// +148 B for -722 and -168 instructions. A wash at the floor, and they run few
-/// times. jpeg -O2: +28 and +8 B for -33 and -42 instructions of 11.65 M and
-/// 8.49 M (measured, not 0): the 3-trip component loops of the header parse
-/// (`id[c] == want`, 16 B for 11 clocks a run) run once a program, so the
-/// saving is real and one-off. The model prices them right at 1.2 instructions
-/// a byte, above the 0.8 break-even; it cannot know the code is cold.
+/// DEVIATE UP1-ARM64 (owner arm64, exit 2026-11-20), cells that grow bytes for
+/// little, against 1.0 (2026-11-08): nbody_fixed -O2 +32 B for -37 instructions
+/// and -O3 +20 B for -45; shellsort -O3 +704 B for -139; jpeg_fixed -O3 +152 B
+/// and jpeg_single +148 B for -722 and -168 instructions. A wash at the floor,
+/// and they run few times. jpeg -O2: +28 and +8 B for -33 and -42 instructions
+/// of 11.65 M and 8.49 M (measured, not 0): the 3-trip component loops of the
+/// header parse (`id[c] == want`, 16 B for 11 clocks a run) run once a program,
+/// so the saving is real and one-off. The model prices them right at 1.2
+/// instructions a byte, above the 0.8 break-even; it cannot know the code is
+/// cold.
 const UNROLL_MILLICLOCKS_PER_BYTE: i64 = 500;
 
 /// Bytes, in thousandths, one inliner cost unit (an instruction) stands for.
@@ -421,10 +422,10 @@ fn vector_memory_op_cost(
     kind: CostKind,
 ) -> Option<Cost> {
     let (first, lane) = vector_pieces(ty)?;
-    // DEVIATE VT3 (owner arm64, exit 2026-11-24): a memory access under 64
-    // bits (`<2 x i8>`, `<4 x i8>`, `<2 x i16>`) is not priced: the selector
-    // has no register class for it, and SLP's `store <2 x i8>` was refused by
-    // llc (jpeg -Os).
+    // DEVIATE VT3-MEM arm64 2026-12-15 (closes when class row VEC lands): a
+    // memory access under 64 bits (`<2 x i8>`, `<4 x i8>`, `<2 x i16>`) is
+    // not priced: the selector has no register class for it, and SLP's
+    // `store <2 x i8>` was refused by llc (jpeg -Os).
     if u64::from(lane) * u64::from(ty.count) < 64 {
         return None;
     }
@@ -471,10 +472,11 @@ fn vector_memory_op_cost(
 
 /// `AArch64TTIImpl::getArithmeticInstrCost` for a fixed vector, throughput:
 /// `add`/`sub`/`mul` and the bitwise and shift operations of a legal type are
-/// one instruction per register (L4985-4990, then `BaseT`). DEVIATE VT3: a
-/// `mul` of `<2 x i64>` (14 in the pin: no `mul.2d`) and the integer divisions
-/// are not priced, so a loop that has one is not vectorized; `frem` of a vector
-/// (24 to 52 in the pin: libcalls) is not priced either.
+/// one instruction per register (L4985-4990, then `BaseT`). DEVIATE VT3-ARITH
+/// arm64 2026-12-15 (closes when class row VEC lands): a `mul` of `<2 x i64>`
+/// (14 in the pin: no `mul.2d`) and the integer divisions are not priced, so a
+/// loop that has one is not vectorized; `frem` of a vector (24 to 52 in the
+/// pin: libcalls) is not priced either.
 pub(crate) fn vector_arithmetic_cost(
     op: ArithOp,
     ty: VectorTy,
@@ -608,13 +610,13 @@ impl Tti for AArch64 {
         false
     }
 
-    /// DEVIATE IPACP-DEPTH (exit 2026-11-30): gcc's depth. queens -O3 at 4:
-    /// 106,088; 6: 82,148; 8: 59,543 (2 s to compile).
+    /// DEVIATE IPACP-DEPTH-ARM64 (owner arm64, exit 2026-11-30): gcc's depth.
+    /// queens -O3 at 4: 106,088; 6: 82,148; 8: 59,543 (2 s to compile).
     fn ipa_cp_max_clones(&self) -> usize {
         8
     }
 
-    /// DEVIATE LFTR1 (owner w12, review 2026-12-20): any constant
+    /// DEVIATE LFTR1 (owner anyisa, review 2026-12-20): any constant
     /// non-wrapping stride counts; the pin's step-one rule costs bytes here.
     fn lftr_any_stride(&self) -> bool {
         true
@@ -656,7 +658,7 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE INL-SPEED-OS (owner w11, exit 2026-12-05): see
+    /// DEVIATE INL-SPEED-OS-ARM64 (owner arm64, exit 2026-12-05): see
     /// `Tti::inline_trial_speed_at_size`.
     fn inline_trial_speed_at_size(&self) -> Option<i64> {
         Some(16)
@@ -706,8 +708,9 @@ impl Tti for AArch64 {
         "AArch64"
     }
 
-    /// DEVIATE (M32-SINK-COMMON-SIZE, gcc `-fcrossjumping`): at -Os SimplifyCFG
-    /// sinks common code in every slot; the pin does so only in the late one.
+    /// DEVIATE (M32-SINK-COMMON-SIZE, gcc `-fcrossjumping`; arm64 row
+    /// A64-SINK-COMMON-SIZE): at -Os SimplifyCFG sinks common code in every
+    /// slot; the pin does so only in the late one.
     fn sink_common_at_size(&self) -> bool {
         true
     }
@@ -719,10 +722,10 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE LICM-FRAME (owner w15, exit 2026-11-30): rectwo -Os (+25%
-    /// instructions against clang): `n - 1`, hoisted into the unguarded entry
-    /// because rotation was refused, lived in x19 across the recursive call and
-    /// kept the frame ahead of the base case.
+    /// DEVIATE LICM-FRAME arm64 2026-12-15 (closes when class row LOOP lands):
+    /// rectwo -Os (+25% instructions against clang): `n - 1`, hoisted into
+    /// the unguarded entry because rotation was refused, lived in x19
+    /// across the recursive call and kept the frame ahead of the base case.
     fn licm_speculation_keeps_frame_late(&self) -> bool {
         true
     }
@@ -732,7 +735,7 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE LM2 (owner w11, exit 2026-11-24): nbody_fixed -O3 723,134
+    /// DEVIATE LM2 (as in mir tti.rs): nbody_fixed -O3 723,134
     /// instructions against 645,136; the pos[body] loads of the unrolled pair
     /// loop were redone in every copy.
     fn licm_range_deref(&self) -> bool {
@@ -746,8 +749,8 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE ROTATION-TRIAL and ROTATION-HOT (owner w11, exit 2026-12-05):
-    /// see `crate::trial`.
+    /// DEVIATE ROTATION-TRIAL-ARM64 and ROTATION-HOT-ARM64 (owner arm64, exit
+    /// 2026-12-05): see `crate::trial`.
     fn rotation_trial_at_size(&self) -> bool {
         true
     }
@@ -773,23 +776,27 @@ impl Tti for AArch64 {
         0
     }
 
-    /// DEVIATE UP1-RUNS (owner w15, exit 2026-11-20): an unknown-count loop
-    /// around an unroll counts once, not 32 times (jpeg_fixed -O2 unrolled a
-    /// 16-trip loop for 49,152 assumed clocks; its instructions did not move).
+    /// DEVIATE UP1-RUNS arm64 2026-12-15 (closes when class row LOOP lands): an
+    /// unknown-count loop around an unroll counts once, not 32 times
+    /// (jpeg_fixed -O2 unrolled a 16-trip loop for 49,152 assumed clocks;
+    /// its instructions did not move).
     fn unroll_assumes_unknown_loops_run(&self) -> bool {
         false
     }
 
-    /// DEVIATE ARM64-IPRA (owner w15, exit 2026-11-30): the pin has
-    /// `-enable-ipra` off; GCC's `-fipa-ra` is on from -O1 and its recpow -Os
-    /// is 32 B smaller for it.
+    /// DEVIATE ARM64-IPRA arm64 2026-12-31 (closes when ours is at or under the
+    /// pin at Os bytes and O3 instrs: class row CLASS-LOOP): the pin has
+    /// `-enable-ipra` off; GCC's `-fipa-ra` is on from -O1 and its recpow
+    /// -Os is 32 B smaller for it.
     ///
-    /// DEVIATE ARM64-IPRA-OS (owner w15, exit 2026-11-15): jpeg_single -Os is
-    /// 20 B larger (3,544 -> 3,564 kernel, +4 B object) with 2% fewer
-    /// executed instructions: the greedy re-allocates the whole function and
-    /// places 3 more moves and 2 more constant rematerializations. No single
-    /// cause; the Os corpus is 40 B smaller in all. Linked to the Os jpeg
-    /// register-allocation card (anyisa); re-measure when it lands.
+    /// DEVIATE ARM64-IPRA-OS arm64 2026-12-31 (closes when ours is at or under
+    /// the pin at Os bytes and O3 instrs: class row CLASS-LOOP): jpeg_single
+    /// -Os is 20 B larger (3,544 -> 3,564 kernel, +4 B object) with 2%
+    /// fewer executed instructions: the greedy re-allocates
+    /// the whole function and places 3 more moves and 2 more constant
+    /// rematerializations. No single cause; the Os corpus is 40 B smaller
+    /// in all. Linked to the Os jpeg register-allocation card (anyisa);
+    /// re-measure when it lands.
     fn interprocedural_register_use(&self) -> bool {
         true
     }
@@ -809,14 +816,14 @@ impl Tti for AArch64 {
         250_000
     }
 
-    /// DEVIATE REC-1 (arm64, owner w15, exit 2026-11-30): gcc's recursive
-    /// inlining as x86-m32 takes it, with the bars of m68k's REC-2: bodies of
-    /// 450 `gcc_insns`, edge growth bar 22 at -O2 and 30 at -O3
-    /// (`max-inline-insns-auto`), copies adding 450 and 150, depth 2. No bar
-    /// on the share of clocks spent in calls: recchop and quicksort have loop
-    /// bodies that the copies shorten too. recchop -21%, bintree -9%,
-    /// quicksort -17% (-O3); fib, hanoi, rectwo, recpow, frames and queens
-    /// are identical. Pin: none.
+    /// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands): gcc's
+    /// recursive inlining as x86-m32 takes it, with the bars of m68k's
+    /// REC-2: bodies of 450 `gcc_insns`, edge growth bar 22 at -O2 and 30
+    /// at -O3 (`max-inline-insns-auto`), copies adding 450 and 150, depth
+    /// 2. No bar on the share of clocks spent in calls: recchop and
+    /// quicksort have loop bodies that the copies shorten too. recchop
+    /// -21%, bintree -9%, quicksort -17% (-O3); fib, hanoi, rectwo, recpow,
+    /// frames and queens are identical. Pin: none.
     fn recursive_inlining(&self) -> Option<(u32, i64)> {
         Some((8, 450))
     }
@@ -833,11 +840,11 @@ impl Tti for AArch64 {
         Some((2, 2))
     }
 
-    /// DEVIATE REC-9 (arm64, owner w15, exit 2026-11-30 with REC-1): a linear
-    /// recursion called from another function is peeled into the caller to
-    /// gcc's caps. recpow -O2: 67,475 instructions / 260 B to 42,666 / 920 B
-    /// (gcc 44,084 / 1,244); the other 71 cells of the corpus are
-    /// identical. Pin: none.
+    /// DEVIATE REC-9 arm64 2026-12-15 (closes when class row LOOP lands): a
+    /// linear recursion called from another function is peeled into the
+    /// caller to gcc's caps. recpow -O2: 67,475 instructions / 260 B to
+    /// 42,666 / 920 B (gcc 44,084 / 1,244); the other 71 cells of the
+    /// corpus are identical. Pin: none.
     fn peels_linear_recursion(&self) -> bool {
         true
     }
@@ -860,26 +867,22 @@ impl Tti for AArch64 {
         if opt_level >= 3 { 0 } else { self.unroll_rate }
     }
 
-    /// DEVIATE IND-MASK (arm64, owner w15, exit 2026-11-30): see the trait.
+    /// DEVIATE IND-MASK arm64 2026-12-15 (closes when class row VEC lands): see
+    /// the trait.
     fn indvars_widens_narrow_counter_through_masks(&self) -> bool {
         true
     }
 
-    /// DEVIATE ARM64-UNROLL-PRICE (owner w15, exit 2026-11-30): see the trait.
+    /// DEVIATE ARM64-UNROLL-PRICE arm64 2026-12-15 (closes when class row LOOP
+    /// lands): see the trait.
     fn unroll_credits_immediate_operands(&self) -> bool {
         false
     }
 
-    /// DEVIATE ARM64-UNROLL-PRICE (owner w15, exit 2026-11-30): see the
-    /// trait. crc -O2: the bit loop of a byte loop, 152 B against 88 B rolled.
+    /// DEVIATE ARM64-UNROLL-PRICE arm64 2026-12-15 (closes when class row LOOP
+    /// lands): see the trait. crc -O2: the bit loop of a byte loop, 152 B
+    /// against 88 B rolled.
     fn unroll_prices_nest_loops_without_outer_counter(&self) -> bool {
-        true
-    }
-
-    /// DEVIATE ARM64-NEST-O3-INNER (owner arm64, exit 2026-11-24): see the
-    /// trait. fpbench -O3: 2,300 B, 1,412 B with the inner loops unrolled by
-    /// the pin's threshold.
-    fn unroll_pin_decides_inner_of_known_trips(&self) -> bool {
         true
     }
 
@@ -1083,9 +1086,10 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE LSR-POSTINC (owner arm64, exit 2026-11-30; the pin's AArch64
-    /// states no preference): post-indexed access is free on arm64 and gcc's
-    /// ivopts walks a pointer where the loop makes enough trips (tile -O1).
+    /// DEVIATE LSR-POSTINC arm64 2026-12-20 (closes when tile O1 stays at 4,181
+    /// without it; the pin's AArch64 states no preference): post-indexed
+    /// access is free on arm64 and gcc's ivopts walks a pointer where the
+    /// loop makes enough trips (tile -O1).
     fn preferred_addressing_mode(&self) -> AddressingMode {
         AddressingMode::PostIndexed
     }
@@ -1582,7 +1586,7 @@ impl Tti for AArch64 {
         AArch64::is_legal_addressing_mode_for(ACCESS_BYTES, base_gv, base_offset, has_base_reg, scale)
     }
 
-    /// DEVIATE LSR-OUTER (hook of x87's #9182; owner m16-b): a multiply of an
+    /// DEVIATE LSR-OUTER (hook of x87's #9182; owner arm64): a multiply of an
     /// outer loop's counter that is two instructions (`lsl` + `sub` for `2^N -
     /// 1`) is a counter stepped by the multiplier, one `add` a trip. Gcc's
     /// ivopts does it on every loop; the pin's LSR skips a loop with a subloop.

@@ -29,12 +29,14 @@
 //! A source that is not a value (an immediate) is copied the same way. The
 //! inserted copies own no bytes of the input.
 //!
-//! DEVIATE TA-9 (owner x87, exit 2026-11-20): an x87 load that kills the source
+//! DEVIATE TA-9 (owner x87, exit 2026-12-31): an x87 load that kills the source
 //! of a tied add goes above it before the `lea` is made
 //! (`rescheduleKillAboveMI` tried first for that kill only). The pin makes the
 //! `lea` and its pre-RA scheduler puts the load above it; the loads are in
 //! stack form here, which the scheduler treats as a boundary. A horner loop's
 //! `p -= 12` was `lea; fld [p]; mov p, q` a trip, now `fld [p]; add p, -12`.
+//! Without it x_ld_horner and x_ldmath (m32, 12-02) take 0.5-2.7% more clocks
+//! and 60 B more code; no other kernel or program changes.
 //!
 //! # Example
 //! The body of a counted loop, before and after. Update in place made `v4 :=
@@ -218,7 +220,8 @@ pub fn tied_with_classes(
             .with_loop_carried(loop_carried)
             .with_loop_carried_flow(loop_carried_flow)
             .with_to_known_register(to_known_register)
-            .with_classes(classes);
+            .with_classes(classes)
+            .with_pins(&body.pins);
         let mut insns: Vec<Arc<Insn>> = Vec::with_capacity(block.insns.len() + block.insns.len() / 4);
         let mut work: Vec<Arc<Insn>> = block.insns.to_vec();
         let mut place = 0;
@@ -247,7 +250,7 @@ pub fn tied_with_classes(
             {
                 continue;
             }
-            // DEVIATE TA-9 (exit 2026-11-20): an x87 load that kills the
+            // DEVIATE TA-9 (see the module doc): an x87 load that kills the
             // source goes above the tied instruction before the `lea` is made.
             // The pin makes the `lea` too, and its pre-RA scheduler then puts
             // the load above it (`LD_Fp80m` is a pseudo there); the x87 loads
@@ -1916,6 +1919,68 @@ mod tests {
         // `live_source_add` reads v7 and defines v8.
         let got = tied(&of(insns), Off);
         assert!(position(&got, "lea") < position(&got, "add"), "{:?}", names_of(&got));
+    }
+
+    /// `v8 := sub v7, v20` with `v20` pinned to ECX (a shift count's copy); a
+    /// `sub`, which does not commute.
+    fn add_with_pinned_count(at: i64) -> Arc<Insn> {
+        let what = Semantics {
+            name: Some("sub".into()),
+            dests: vec![held(8, 4)],
+            sources: vec![held(7, 4), held(20, 4)],
+            ..Semantics::new(Operation::Binary)
+        };
+        Arc::new(Insn::new(at, Some((at, at)), Some(what), vec![8], vec![7, 20]))
+    }
+
+    /// `rescheduleMIBelowKill` keeps the pin's physical `Uses`: the sub reads
+    /// ECX (`v20`), and a later copy writes ECX (`v21`) before the `lea` that
+    /// kills `v7`. Below the `lea` the sub read the second copy's count
+    /// (GORILLA's sun on m32: both shifts used one CL). The `lea` may go up.
+    #[test]
+    fn test_a_tied_sub_stays_above_a_def_of_the_register_it_reads() {
+        let insns = vec![
+            imm_def(0, 7),
+            imm_def(1, 20),
+            add_with_pinned_count(2),
+            imm_def(3, 21),
+            lea_of(4, 5, 7),
+            read(5, 8),
+            read(6, 5),
+            read(7, 21),
+        ];
+        let mut body = of(insns);
+        body.pins.insert(20, RegId::ECX);
+        body.pins.insert(21, RegId::ECX);
+        let got = tied(&body, Off);
+        let order: Vec<(Option<std::sync::Arc<str>>, Vec<u32>)> = got
+            .iter_insns()
+            .map(|one| (one.what.as_ref().and_then(|what| what.name.clone()), one.defines.to_vec()))
+            .collect();
+        let sub = order.iter().position(|(name, _)| name.as_deref() == Some("sub")).unwrap();
+        let count = order.iter().position(|(_, defines)| defines == &[21]).unwrap();
+        assert!(sub < count, "the sub reads ECX after the copy that rewrites it: {order:?}");
+    }
+
+    /// `rescheduleKillAboveMI` keeps the same register test the other way: the
+    /// `lea` kills `v7` and writes ECX (`v22`), and the add it would go above
+    /// reads ECX (`v20`).
+    #[test]
+    fn test_a_kill_stays_below_a_read_of_the_register_it_writes() {
+        use crate::model::ir::Mem;
+        let what = Semantics {
+            name: Some("add".into()),
+            dests: vec![held(8, 4)],
+            sources: vec![held(7, 4), Loc::Mem(Mem::new(None, 4))],
+            ..Semantics::new(Operation::Binary)
+        };
+        let add = Arc::new(Insn::new(2, Some((2, 2)), Some(what), vec![8], vec![7, 20]));
+        let insns = vec![imm_def(0, 7), imm_def(1, 20), add, lea_of(3, 22, 7), read(4, 8), read(5, 22)];
+        let mut body = of(insns);
+        body.pins.insert(20, RegId::ECX);
+        body.pins.insert(22, RegId::ECX);
+        let got = tied(&body, Off);
+        assert!(position(&got, "add") < position(&got, "lea"), "{:?}", names_of(&got));
     }
 
     /// `fld [v7]`: an x87 load whose pointer `v7` dies there.

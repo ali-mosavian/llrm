@@ -222,10 +222,10 @@ fn complaint(source: &str) -> Option<String> {
     (!said.status.success()).then(|| String::from_utf8_lossy(&said.stderr).trim().to_string())
 }
 
-/// DEVIATE VEC10 (owner llrm-arm64-vec, exit 2026-11-24): the operations the
-/// compiler refuses, as `(operation, the refusal's text)`: a row covers every
-/// vector type that fails that way. A refusal not listed fails the test, and so
-/// does a row nothing needs. A panic is never listed.
+/// DEVIATE VEC10 arm64 2026-12-15 (closes when class row VEC lands): the
+/// operations the compiler refuses, as `(operation, the refusal's text)`: a row
+/// covers every vector type that fails that way. A refusal not listed fails the
+/// test, and so does a row nothing needs. A panic is never listed.
 const REFUSED: &[(&str, &str)] = &[
     // The shifts by a vector of amounts (`USHL`/`SSHL` by a negated amount).
     ("shl", "custom lowering of Shl"),

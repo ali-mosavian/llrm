@@ -564,7 +564,7 @@ pub struct Cost {
     /// The registers rated so far as part of an address (DEVIATE LU8).
     pub(crate) addressed: Vec<Scev>,
     /// The base registers, offset and access size of each address rated so
-    /// far, for the pairs of DEVIATE LSR-POSTINC-PAIR.
+    /// far, for the pairs of LSR-POSTINC-PAIR.
     walked: Vec<(Vec<Scev>, i64, i64)>,
     /// Rated for size (set by `rate_formula`).
     pub(crate) size: bool,
@@ -831,7 +831,7 @@ impl Cost {
                 let bits = 65 - (offset.0 ^ (offset.0 >> 63)).leading_zeros();
                 self.c.imm_cost += bits;
             }
-            // DEVIATE LSR-POSTINC-PAIR (owner arm64, exit 2026-11-30): a
+            // DEVIATE LSR-POSTINC-PAIR arm64 2026-12-20 (as in tti.rs): a
             // walked pointer's writeback folds into the first access of an
             // adjacent pair (`ldp [p], #n`), so the walk starts there: a pair
             // that is all a pointer reaches, its lower access before the
@@ -1203,7 +1203,8 @@ pub fn may_use_post_inc_mode(
     let Some((start, step, _)) = se.match_affine_add_rec(s) else { return false };
     let Some(step_bytes) = se.as_constant(step).map(|c| c.sext_value() as i64) else { return false };
     let ty = crate::lsr_generate::tti_ty(se.type_of(s));
-    // DEVIATE LSR-POSTINC-COND (owner arm64, exit 2026-11-30; where
+    // DEVIATE LSR-POSTINC-COND arm64 2026-12-20 (closes when quicksort O2/O3
+    // hold 119,494 without it; cost +12,000 Ir O2 arm64; where
     // `lsr_post_indexed_amortized`): a use with a conditional fixup cannot
     // fold the step into an access on every trip (`RateRegister` prices it as
     // a step), so the pointer walk is no better than the index with a scaled
@@ -1366,7 +1367,7 @@ pub fn setup_cost(
         Type::Constant => {
             let value = se.as_constant(reg).expect("a constant");
             let bits = se.get_type_size_in_bits(cx, se.type_of(reg));
-            u32::from(tti.lsr_constant_setup_is_one() || tti.int_imm_cost(value.sext_value(), bits) != TtiCost::FREE)
+            u32::from(tti.int_imm_cost(value.sext_value(), bits) != TtiCost::FREE)
         }
         _ if depth == 0 => 0,
         Type::AddRec => setup_cost(se, cx, tti, se.operands(reg)[0].scev, depth - 1),

@@ -76,3 +76,35 @@ define x86_fp80 @f(x86_fp80 %a) \"target-features\"=\"+isa-68881\" {
         driver::assembly(&ir, driver::cpu_of("68020").expect("a cpu"), Level::O2).unwrap_or_else(|why| panic!("{why}"));
     assert!(out.contains("jsr\tfloorl") || out.contains("bra\tfloorl"), "{out}");
 }
+
+/// `llvm.rint.f80` softens to a call of `rintl` whose `%fp0` result the
+/// libcall hook refused; the fallback then panicked ("a target with a call
+/// node"): QB's pfpu.c did not compile at 68020.
+#[test]
+fn the_rint_intrinsic_of_a_long_double_is_a_call_of_rintl_at_68020() {
+    let ir = "declare x86_fp80 @llvm.rint.f80(x86_fp80)
+define x86_fp80 @f(x86_fp80 %a) \"target-features\"=\"+isa-68881\" {
+  %r = call x86_fp80 @llvm.rint.f80(x86_fp80 %a)
+  ret x86_fp80 %r
+}";
+    let ir = format!("target datalayout = \"{}\"\n{ir}", llrm_m68k::kernels::DATALAYOUT);
+    let out =
+        driver::assembly(&ir, driver::cpu_of("68020").expect("a cpu"), Level::O2).unwrap_or_else(|why| panic!("{why}"));
+    assert!(out.contains("jsr\trintl") || out.contains("bra\trintl"), "{out}");
+}
+
+/// A global holding a `long double` (`R a = {2.5L, 1}` as a static, a
+/// constant table) was refused: "a global of type X86Fp80". Its bytes are the
+/// 68881's image: the exponent word, a zero word, the mantissa.
+#[test]
+fn a_global_long_double_is_the_68881_image() {
+    let ir = "@g = global { x86_fp80, i8 } { x86_fp80 0xK40008000000000000000, i8 1 }, align 2
+define ptr @f() {
+  ret ptr @g
+}";
+    let ir = format!("target datalayout = \"{}\"\n{ir}", llrm_m68k::kernels::DATALAYOUT);
+    let out =
+        driver::assembly(&ir, driver::cpu_of("68020").expect("a cpu"), Level::O2).unwrap_or_else(|why| panic!("{why}"));
+    // exponent 0x4000, pad, mantissa 2^63; then the `i8` at offset 12
+    assert!(out.contains(".byte\t64, 0, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 1"), "{out}");
+}

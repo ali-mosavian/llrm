@@ -25,7 +25,7 @@ use crate::mfunc::{Callee, INCOMING_ARGUMENTS, MFunc, Op};
 use crate::regalloc::Allocation;
 
 /// A block of real instructions.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Lowered {
     pub label: String,
     pub insts: Vec<Inst>,
@@ -397,13 +397,13 @@ fn layout(
         llrm_codegen::backend::framefree::keeps_frame_pointer(function.frame_pointer.as_deref(), function.calls);
     // `hasFP` also holds for a call frame over `DefaultSafeSPDisplacement`
     // (255 bytes): the scavenger's emergency slot is reached from the frame
-    // pointer. DEVIATE FP-ALLOC-1 (owner w15, exit 2026-11-16): x29 joins
-    // the allocation pool when no record is kept. stft_fixed -O1/-O2
+    // pointer. As the pin's `isFPReserved` (AArch64FrameLowering.cpp), x29
+    // joins the allocation pool when no record is kept. stft_fixed -O1/-O2
     // (bench), +1 executed insn in a 78M run, -4 B: the greedy gives x29 to
     // one global's base and rematerializes another global (`adrp`/`add`
     // into x20) at the outer loop head, where the old code folded the
     // address into x9; read from both assemblies.
-    // DEVIATE FP-DARWIN (owner w15, exit 2026-11-30): the pin's
+    // Not translated (FP-DARWIN): the pin's
     // `producePairRegisters` (Mach-O compact unwind) saves the frame
     // pointer beside the link register on Darwin whatever `hasFP` says,
     // without setting it up; here a Darwin call keeps the whole record.
@@ -417,13 +417,14 @@ fn layout(
     // register that would leave a half pair below takes the gap under it.
     let mut gap = area != 8 * registers;
     let mut top = area;
-    // DEVIATE FR-LOW (beyond the pin; owner w15, exit 2026-11-30): on ELF a
-    // frame that has locals and saved registers and fits one `stp [sp, #-N]!`
-    // puts the saved registers lowest and the locals above them, as gcc does:
-    // the stack pointer moves in the first store and the last load, not in a
-    // separate `sub sp` and `add sp` (queens -Os: `bench_queens` 44 B, gcc 36).
-    // The pin's frame has the saved registers on top. Mach-O keeps it: its
-    // compact unwind names the saves below the frame record.
+    // DEVIATE FR-LOW arm64 2026-12-31 (closes when ours is at or under the pin
+    // at Os bytes and O3 instrs: class row CLASS-LOOP): on ELF a frame that
+    // has locals and saved registers and fits one `stp [sp, #-N]!` puts the
+    // saved registers lowest and the locals above them, as gcc does: the
+    // stack pointer moves in the first store and the last load, not in a
+    // separate `sub sp` and `add sp` (queens -Os: `bench_queens` 44 B, gcc
+    // 36). The pin's frame has the saved registers on top. Mach-O keeps it:
+    // its compact unwind names the saves below the frame record.
     let record_low = !darwin
         && !function.dynamic
         && function.outgoing == 0

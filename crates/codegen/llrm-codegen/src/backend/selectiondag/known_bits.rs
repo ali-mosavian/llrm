@@ -208,6 +208,24 @@ fn walk_vector(
         return KnownBits::unknown(width);
     }
     let lane = |at: usize| walk(dag, dag.operand(value, at), depth + 1);
+    // `X86TargetLowering::computeKnownBitsForTargetNode` of `VSHLI`, `VSRLI`
+    // and `VSRAI`: the operand's bits shifted; a logical shift out of the lane
+    // is zero, an arithmetic one shifts by the lane width less one.
+    if let Some([shl, srl, sra]) = dag.config().nodes.vector_shifts_by_immediate {
+        let op = dag.opcode(value);
+        let amount = [shl, srl, sra].contains(&op).then(|| dag.constant(dag.operand(value, 1))).flatten();
+        if let Some(amount) = amount {
+            if amount >= u128::from(width) && op != sra {
+                return KnownBits { zero: all, one: 0, width };
+            }
+            let amount = KnownBits::constant(amount.min(u128::from(width) - 1), width);
+            return match op {
+                o if o == shl => binary(lane(0), amount, |a, b| Bits::shl(a, b, false, false, b.is_non_zero())),
+                o if o == srl => binary(lane(0), amount, |a, b| Bits::lshr(a, b, false, false)),
+                _ => binary(lane(0), amount, |a, b| Bits::ashr(a, b, false, false)),
+            };
+        }
+    }
     match dag.opcode(value) {
         ISD::BuildVector => {
             let mut known = KnownBits { zero: all, one: all, width };
@@ -555,6 +573,20 @@ fn num_sign_bits_at(
                 }
             }
             return least;
+        }
+        // `INSERT_VECTOR_ELT`, with no lane demanded in particular: the least
+        // of the vector's sign bits and the inserted element's, cut to the
+        // lane; an undefined vector says nothing.
+        ISD::InsertVectorElt => {
+            let element = dag.operand(value, 1);
+            let source = scalar_bits(dag.value_type(element));
+            let mut bits = num_sign_bits_at(dag, element, depth + 1);
+            if source != width {
+                bits = if bits > source - width { bits - (source - width) } else { 1 };
+            }
+            let vector = dag.operand(value, 0);
+            let rest = if dag.is_undef(vector) { width } else { num_sign_bits_at(dag, vector, depth + 1) };
+            return bits.min(rest);
         }
         ISD::Select => {
             let (left, right) = (signs(1), signs(2));

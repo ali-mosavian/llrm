@@ -197,7 +197,7 @@ impl ProgramPass for ModuleIpo {
                 modules[at].changed(id);
             }
         }
-        // DEVIATE W1 (narrowed, owner w10, exit 2026-11-24): the pin's
+        // DEVIATE W1 (narrowed, owner anyisa, exit 2026-11-24): the pin's
         // `deadargelim` follows the CGSCC walk, so the inliner prices a call
         // with the arguments nothing reads (x_idioms -Os `sumlong`, cost -10).
         // With the copier on, or at -Os, a function that calls itself loses
@@ -264,13 +264,14 @@ pub struct Walk {
     pub rerun_unchanged: bool,
 }
 
-/// DEVIATE REC-1: the recursion a program is given. `-finline-recursive` asks
-/// for gcc's (copies of a function in itself to depth 3, any size); a target
-/// that states bounds (`Tti::recursive_inlining`) takes those by default when
-/// optimizing for speed (-O2 and -O3: gcc inlines no function at -O1) and
-/// inlining is on (`-fno-inline-functions` asks for no copies of a body, a
-/// recursive one included). `-fno-inline-recursive` or neither: the pin's
-/// inliner, which copies no recursive callee (`IsRecursiveCall`).
+/// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands): the
+/// recursion a program is given. `-finline-recursive` asks for gcc's (copies of
+/// a function in itself to depth 3, any size); a target that states
+/// bounds (`Tti::recursive_inlining`) takes those by default when optimizing
+/// for speed (-O2 and -O3: gcc inlines no function at -O1) and inlining is on
+/// (`-fno-inline-functions` asks for no copies of a body, a recursive one
+/// included). `-fno-inline-recursive` or neither: the pin's inliner, which
+/// copies no recursive callee (`IsRecursiveCall`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Recursion {
     pub depth: usize,
@@ -629,11 +630,10 @@ impl ProgramPass for Walk {
                             let globals = module.globals.len();
                             (self.simplify)(module, &mut modules[at], id, "walk.again.");
                             // The units count code, not the data a rerun makes:
-                            // a CRC table
-                            // (crc16 -O1, 64 -> 580 B) was "smaller". Where -O1
-                            // prices bytes
-                            // the old body stays; `globaldce` drops the table.
-                            let grew_data = tti.inline_trials_at_o1() && module.globals.len() > globals;
+                            // a CRC table (crc16 -O1, 64 -> 580 B) was
+                            // "smaller". A rerun that makes data keeps the old
+                            // body; `globaldce` drops the table.
+                            let grew_data = module.globals.len() > globals;
                             if grew_data || sized(module, &program.layout, tti, id, false, false) + GUARD >= before {
                                 *function_mut(module, id).1 = kept;
                                 modules[at].changed(id);
@@ -681,24 +681,6 @@ impl ProgramPass for Walk {
                                 let goes = crate::inlinecost::local_linkage(global.linkage)
                                     && !addressed.contains(&callee)
                                     && left == calls.len() as i64;
-                                // DEVIATE OS-INLINE-GROWTH: the by-size guard
-                                // has already priced the callee over every call
-                                // it
-                                // has left, the copies against the body that
-                                // goes with the last (gcc's `estimate_growth`);
-                                // a trial of one site measures one caller alone
-                                // and, accepting, lowers the count the next
-                                // caller's guard reads.
-                                let shared = crate::inlinecost::local_linkage(global.linkage)
-                                    && !addressed.contains(&callee)
-                                    && live.references().get(&callee).copied().unwrap_or(0) >= 2;
-                                if !goes
-                                    && shared
-                                    && size != crate::inlinecost::CallerSize::Speed
-                                    && tti.inline_trial_defers_to_shared_growth()
-                                {
-                                    continue;
-                                }
                                 if goes {
                                     units.push((
                                         calls,
@@ -743,8 +725,7 @@ impl ProgramPass for Walk {
                                     continue;
                                 }
                                 let kept = function_mut(module, id).1.clone();
-                                let by_trips = tti.inline_trial_by_trips();
-                                let kept_clocks = trial_clocks(by_trips, module, &program.layout, tti, &kept);
+                                let kept_clocks = function_clocks(module, &program.layout, tti, &kept);
                                 let mut chosen = accepted.clone();
                                 chosen.extend(calls.iter().copied());
                                 let available: llrm_support::hash::SparseIdMap<_, _> =
@@ -882,7 +863,7 @@ impl ProgramPass for Walk {
                                         .collect();
                                     let run: i64 = callees
                                         .iter()
-                                        .map(|body| trial_clocks(by_trips, module, &program.layout, tti, body))
+                                        .map(|body| function_clocks(module, &program.layout, tti, body))
                                         .sum();
                                     let gone: i64 = if credit > 0 {
                                         let sites: Vec<GlobalId> =
@@ -907,19 +888,9 @@ impl ProgramPass for Walk {
                                             tti.callee_saved_clocks(llrm_analysis::liveness::pressure(body, None, None))
                                         })
                                         .sum();
-                                    let now_clocks = trial_clocks(by_trips, module, &program.layout, tti, now);
-                                    // By trips the caller's loops weigh the
-                                    // copy among them: the callee's
-                                    // run and saves are what the site's
-                                    // frequency repeats.
-                                    let saved_over = |run: i64| {
-                                        if by_trips {
-                                            (kept_clocks as f64 + (run + saves) as f64 * trips - now_clocks as f64)
-                                                as i64
-                                        } else {
-                                            ((kept_clocks + run + saves - now_clocks) as f64 * trips) as i64
-                                        }
-                                    };
+                                    let now_clocks = function_clocks(module, &program.layout, tti, now);
+                                    let saved_over =
+                                        |run: i64| ((kept_clocks + run + saves - now_clocks) as f64 * trips) as i64;
                                     let growth = function_bytes(module, &program.layout, &costs, now)
                                         - function_bytes(module, &program.layout, &costs, &kept)
                                         - gone;
@@ -940,8 +911,7 @@ impl ProgramPass for Walk {
                                                 Some(&known) => known,
                                                 None => {
                                                     let body = self.cleaned(module, &mut modules[at], callee, stage);
-                                                    let clocks =
-                                                        trial_clocks(by_trips, module, &program.layout, tti, &body);
+                                                    let clocks = function_clocks(module, &program.layout, tti, &body);
                                                     settled.insert((callee, light), clocks);
                                                     clocks
                                                 }
@@ -1126,8 +1096,9 @@ impl ProgramPass for Walk {
                                 } else {
                                     0
                                 };
-                                // DEVIATE UNROLL-SPEED-TRIAL: the variant that
-                                // takes no growth
+                                // DEVIATE Z80-UNROLL-SPEED-TRIAL: the variant
+                                // that takes no
+                                // growth
                                 // refuses this trial's too, and a base compile
                                 // notes the growth
                                 // it takes, for the driver to try that variant.
@@ -1143,7 +1114,7 @@ impl ProgramPass for Walk {
                                             tti.opt_size_inline_trial_by_bytes(),
                                             tti.inline_trial_keeps_shrinking_copy(),
                                             priced,
-                                            hot || (priced && by_trips),
+                                            hot,
                                             tried + margin,
                                             best,
                                             credit,
@@ -2266,67 +2237,6 @@ fn function_clocks(
             .value
         })
         .sum()
-}
-
-/// Trips a loop is priced at where ScalarEvolution proves no fewer than
-/// this: the conventional ten.
-const TRIAL_TRIPS: f64 = 10.0;
-
-/// SZ2 with `Tti::inline_trial_by_trips`: the clocks of `function` per entry,
-/// each instruction repeated by the trips of the loops around it (ten, or the
-/// fewer ScalarEvolution proves). The same weight on both sides of a trial: a
-/// branch estimate weighs a loop of the callee and its copy differently (20
-/// and 32 for the one loop of `recsum`), more than the clocks a copy saves a
-/// trip. Else [`function_clocks`].
-fn trial_clocks(
-    by_trips: bool,
-    module: &Module,
-    layout: &llrm_mir::datalayout::DataLayout,
-    tti: &dyn llrm_mir::tti::Tti,
-    function: &llrm_mir::module::Function,
-) -> i64 {
-    if !by_trips {
-        return function_clocks(module, layout, tti, function);
-    }
-    let mut session = llrm_analysis::scev::analysis::ScevSession::within(
-        &module.context,
-        &module.globals,
-        &module.metadata,
-        function,
-    );
-    let weights: llrm_mir::dense::IdMap<llrm_mir::module::BlockId, f64> =
-        session.ask_within(&module.context, layout, &module.globals, &module.metadata, function, |scev, cx| {
-            function
-                .layout()
-                .iter()
-                .map(|&block| {
-                    let mut weight = 1.0;
-                    let mut around = cx.loops.get_loop_for(block);
-                    while let Some(found) = around {
-                        let proven = f64::from(scev.get_small_constant_max_trip_count(cx, found.get_header()));
-                        weight *= if proven > 0.0 { proven.min(TRIAL_TRIPS) } else { TRIAL_TRIPS };
-                        around = found.get_parent_loop();
-                    }
-                    (block, weight)
-                })
-                .collect()
-        });
-    function
-        .walk()
-        .map(|(_, inst)| {
-            let clocks = llrm_mir::instructioncost::instruction_cost(
-                tti,
-                &module.context,
-                layout,
-                &module.globals,
-                function,
-                inst,
-                llrm_mir::tti::CostKind::Latency,
-            )
-            .value;
-            clocks as f64 * function.parent(inst).and_then(|block| weights.get(&block).copied()).unwrap_or(1.0)
-        })
-        .sum::<f64>() as i64
 }
 
 /// Units a rerun of the Simplify list over a settled body must save to stay:

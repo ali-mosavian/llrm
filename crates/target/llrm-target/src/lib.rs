@@ -28,6 +28,11 @@ use llrm_lir::registers::RegId;
 use llrm_mir::target::{AddressForm, OperationCosts};
 use machine::Machine;
 
+/// `MachineLICM`'s large switch: "Don't hoist things out of a large switch
+/// statement"
+/// ([MachineLICM.cpp#L860](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineLICM.cpp#L860)).
+pub const LICM_LARGE_SWITCH: usize = 25;
+
 /// The encoded sizes a target states of a register copy and a constant load.
 #[derive(Clone, Copy, Debug)]
 pub struct MoveBytes {
@@ -556,6 +561,14 @@ pub fn x86_uncheap_move_immediate_at_size(
     matches!(bytes, 2 | 4) && matches!(value, 1 | -1)
 }
 
+/// Where `FixedCopies` runs (`Target::fixed_copies_at`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FixedCopiesAt {
+    BeforeTwoAddress,
+    AfterCoalescer,
+    AfterScheduler,
+}
+
 pub trait Target {
     /// The target's name, for messages.
     fn name(&self) -> &'static str;
@@ -652,7 +665,7 @@ pub trait Target {
     /// alignment to the stack alignment
     /// (`MachineFrameInfo::clampStackAlignment`, MachineFrameInfo.cpp#L40);
     /// here the cell keeps its alignment and the stack is left as the
-    /// caller made it (DEVIATE OA-2, owner w2, exit: m16 states its own
+    /// caller made it (DEVIATE OA-2, owner x86-m16, exit: m16 states its own
     /// stack alignment).
     fn can_realign_stack(&self) -> bool {
         true
@@ -686,6 +699,37 @@ pub trait Target {
     /// made where the calls begin, so a base case that returns first pays no
     /// frame (gcc's `split_live_ranges_for_shrink_wrap`).
     fn splits_params_for_shrink_wrap(&self) -> bool {
+        false
+    }
+
+    /// Where the copies that put each fixed-register operand in its register
+    /// (`FixedCopies`) are made: after the register coalescer, not before it.
+    /// DEVIATE FC-AFTER-COALESCE x87 2026-12-31: the pin selects them before
+    /// `RegisterCoalescer`, and a coalescer that sees them changed QuickrBasic
+    /// at -Os against the tip's order (qb-canonical, 126 objects: m32 +54 B,
+    /// m64 +84 B, m16 EXEs +16 B in 21 programs; after the coalescer m32
+    /// -48 B, m64 +39 B, m16 net -232 B). Exit: closes when the early order is
+    /// at most the late one on QB m32 and m64 Os and the m16 gate; re-measure
+    /// at every coalescer change.
+    ///
+    /// DEVIATE FC-AFTER-SCHEDULER x87 2026-12-31: x86-64 makes them right
+    /// before the allocator, as the tip did inside it. After the coalescer QB
+    /// m64 Os grew +29 B against the tip (B_GPUT +25 B: the allocator's ties
+    /// fall the other way); here, with the entry's last-parameter-first order,
+    /// it is the tip's bytes. Exit: closes when `AfterCoalescer` is at most the
+    /// tip on QB m64 Os.
+    fn fixed_copies_at(&self) -> FixedCopiesAt {
+        FixedCopiesAt::BeforeTwoAddress
+    }
+
+    /// The copies of the registers' values are made in the order selection
+    /// numbered the values, not in the ABI's register order. The pin's
+    /// selection copies a function's parameters that way (last parameter
+    /// first in 161 of 176 QB-runtime entries, from its MIR) and isel
+    /// numbers them alike; the tip's allocator-side copies took it. The
+    /// ABI's order is measured better on x86-16 and x86-32. Reversing the
+    /// ABI's order instead grew synth.c `voice` +178 B (QB m64 Os).
+    fn copies_in_selection_order(&self) -> bool {
         false
     }
 
@@ -733,6 +777,19 @@ pub trait Target {
     /// measured it; the allocator makes a constant again where it wants it.
     fn hoists_register_free_ops(&self) -> bool {
         false
+    }
+
+    /// The successor count from which `MachineLICM`'s `HoistOutOfLoop` walks
+    /// no further below a switch, by whether the build is for size; `None`
+    /// walks every block. The pin stops at [`LICM_LARGE_SWITCH`] at every
+    /// level
+    /// ([MachineLICM.cpp#L860](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineLICM.cpp#L860)).
+    /// QB m64 -Os exec.c: -284 B with `-fPIE` (the product build), +850 B
+    /// without it, where the extern `mem_base` is reached through the GOT and
+    /// the stop leaves that GOT load in 113 handlers instead of hoisting it
+    /// once; under `-fPIE` the access is direct and there is no load to hoist.
+    fn licm_large_switch(&self) -> fn(bool) -> Option<usize> {
+        |_| Some(LICM_LARGE_SWITCH)
     }
 
     /// Whether the opcode `name` is flagged `isReMaterializable` in the
@@ -940,6 +997,12 @@ pub trait Target {
         width: i64,
     ) -> i64;
 
+    /// Bytes of an unconditional jump (the block a split edge makes ends in
+    /// one). A target whose register operation is no guide states its own.
+    fn jump_bytes(&self) -> i64 {
+        self.register_op_bytes(self.operand_bytes())
+    }
+
     /// Bytes of a shift of a `width`-byte register by `count`.
     fn shift_op_bytes(
         &self,
@@ -1087,6 +1150,7 @@ pub trait Target {
             enter: self.frame_enter(),
             wrap_split_size: self.frame_wrap_split_size(),
             object_aligned: self.frame_object_aligned(),
+            pad_above: false,
             red_zone: self.frame_red_zone(),
             slot_scratch: self.frame_slot_scratch(),
             slot_dead_checked: false,
@@ -1198,6 +1262,11 @@ pub struct FrameRegisters {
     /// The locals' base takes the widest object's alignment
     /// (`frame_object_aligned`).
     pub object_aligned: bool,
+    /// Where the frame register is omitted and the size is what counts, the
+    /// pad to the call alignment lies above the locals, so the lowest one is
+    /// `[esp]`, a byte shorter than `[esp+4]` (`calling.toml`'s
+    /// `frame_pad_above_locals`).
+    pub pad_above: bool,
     /// The bytes below the stack pointer a leaf function's locals may use
     /// without a `sub`; 0 where the ABI has no red zone.
     pub red_zone: i64,

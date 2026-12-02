@@ -3,13 +3,14 @@
 //! trial (DEVIATE UNROLL-OS-TRIAL) is on at m64 and keeps the unroll where the
 //! object is smaller. Needs `LLRM_LLC`.
 
+#[path = "common/code_bytes.rs"]
+mod code_bytes;
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn a_two_trip_double_loop_that_folds_is_unrolled_at_x86_64_os() {
@@ -44,13 +45,6 @@ fn an_unroll_that_only_drops_constants_is_not_kept_at_x86_64_os() {
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    let sizes = Command::new("size").arg("-A").arg(&object).output().unwrap();
-    let sizes = String::from_utf8_lossy(&sizes.stdout).into_owned();
-    let text: u32 = sizes
-        .lines()
-        .find_map(|line| line.strip_prefix(".text"))
-        .and_then(|rest| rest.split_whitespace().next())
-        .and_then(|number| number.parse().ok())
-        .unwrap_or_else(|| panic!("no .text in:\n{sizes}"));
-    assert!(text <= 88, ".text is {text} B, the rolled code is 88:\n{sizes}");
+    let text = code_bytes::code_bytes(&object);
+    assert!(text <= 88, ".text is {text} B, the rolled code is 88");
 }

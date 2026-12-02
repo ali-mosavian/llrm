@@ -3,7 +3,7 @@
 //! join (`SSAIfConv` of the pin's `EarlyIfConversion.cpp`).
 //!
 //! # How it works
-//! Runs on the selected body while it is still SSA (before [`lower_phis`]).
+//! Runs on the selected body while it is still SSA (before phi elimination).
 //! A *head* ends in a conditional branch; its successors are a triangle
 //! (`head -> then -> tail`, `head -> tail`) or a diamond. When every
 //! operation of the arms can be speculated and the join's phis can be
@@ -30,9 +30,7 @@
 //!   body, so a candidate can look different.
 //!
 //! # Used by
-//! [`crate::driver`], before `lower_phis`.
-//!
-//! [`lower_phis`]: crate::mfunc::lower_phis
+//! [`crate::driver`], before phi elimination.
 
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 

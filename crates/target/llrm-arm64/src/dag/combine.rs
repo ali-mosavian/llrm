@@ -9,13 +9,15 @@
 //! `(shift - y) + z` to the outer add, so it becomes `(z - y) + shift` and the
 //! shift folds into the add's shifted-register form.
 //!
-//! DEVIATE MUL-MADD-OS (owner w11, exit 2026-11-30): at `optsize` a multiply
-//! by a constant whose only user is an add or subtract stays a multiply, so
-//! the selector forms `madd`/`msub` (one instruction and the constant's `mov`,
-//! hoisted out of a loop, for the pin's two: `sub` and `add .. lsl`). The pin
-//! decomposes unilaterally (`performMulCombine`, "this is true unilaterally")
-//! and keeps the multiply only for a constant with trailing zeros; gcc's `-Os`
-//! keeps `madd` (histo -Os: 4096 trips of one instruction fewer).
+//! DEVIATE MUL-MADD-OS arm64 2026-12-31 (closes when ours is at or under the
+//! pin at Os bytes and O3 instrs: class row CLASS-MISC): at `optsize` a
+//! multiply by a constant whose only user is an add or subtract
+//! stays a multiply, so the selector forms `madd`/`msub` (one instruction and
+//! the constant's `mov`, hoisted out of a loop, for the pin's two: `sub` and
+//! `add .. lsl`). The pin decomposes unilaterally (`performMulCombine`, "this
+//! is true unilaterally") and keeps the multiply only for a constant with
+//! trailing zeros; gcc's `-Os` keeps `madd` (histo -Os: 4096 trips of one
+//! instruction fewer).
 //!
 //! DEVIATE SD524: the `hasALULSLFast` decompositions are omitted (apple-m1 does
 //! not have the feature); the vector, SVE and `rdsvl` parts do not apply to the

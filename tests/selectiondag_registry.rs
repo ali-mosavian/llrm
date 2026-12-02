@@ -74,7 +74,7 @@ fn problems_with(
     docs: &[Source],
     unregistered: &[u32],
 ) -> Vec<String> {
-    let row = Regex::new(r"^\|\s*SD(\d+)\s*\|\s*([\w-]+)\s*\|").unwrap();
+    let row = Regex::new(r"^\|\s*SD(\d+)(?:-[A-Z][A-Z0-9-]*)?\s*\|\s*([\w-]+)\s*\|").unwrap();
     let bold = Regex::new(r"^\s*[-*]\s+\*\*SD(\d+)\*\*").unwrap();
     let deviate = Regex::new(r"^//!\s*(?:[-*]\s+\*\*SD(\d+)\*\*|DEVIATE\s+SD(\d+):)").unwrap();
     // A `///` or `//` comment that opens with `DEVIATE SDn` is a use of the
@@ -247,4 +247,19 @@ fn a_comment_naming_a_number_with_no_row_is_reported() {
     assert!(found.iter().any(|problem| problem.contains("SD3") && problem.contains("a.rs:1")), "{found:?}");
     assert!(found.iter().any(|problem| problem.contains("SD4") && problem.contains("a.rs:2")), "{found:?}");
     assert_eq!(found.len(), 2, "{found:?}");
+}
+
+/// A row named with a suffix (`SD3-MUL`) is the row of its number, as a
+/// marker `DEVIATE SD3-MUL` is a use of SD3. Found 2026-12-02: the plan row
+/// SD446 was renamed SD446-MUL, the row regex skipped it, and the divide marker
+/// `DEVIATE SD446` was left with no row.
+#[test]
+fn a_row_with_a_suffixed_id_is_the_row_of_its_number() {
+    let plan = source(
+        "plan.md",
+        "| SD3-MUL | sdag-a | x | y |\n\nNext free: SD44..SD99 closed; blocks: a SD100, b SD200, c SD300, d SD400.\n",
+    );
+    let code = [source("d.rs", "/// DEVIATE SD3: d\n"), source("m.rs", "/// DEVIATE SD3-MUL (owner x): m\n")];
+    let found = problems(&plan, &code, &[]);
+    assert!(found.is_empty(), "{found:?}");
 }

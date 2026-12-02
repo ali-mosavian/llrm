@@ -19,8 +19,8 @@
 //! (`visitShl`, InstCombineShifts.cpp#L1175), and the DAG's
 //! `SimplifyDemandedBits` cannot narrow an address index whose bits are all
 //! demanded; the extent is the one `getBaseObjectSize` reads for
-//! `llvm.objectsize`; owner llrm-target-6502, exit 2026-11-30: the 6502 backend
-//! narrows an address index from the object).
+//! `llvm.objectsize`; owner 6502, exit 2026-12-31: see
+//! `Tti::address_index_max` for the 2026-12-01 measurement).
 //!
 //! # Example
 //! ```text

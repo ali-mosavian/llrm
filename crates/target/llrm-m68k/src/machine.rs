@@ -311,7 +311,7 @@ impl Tti for M68k {
         bits == 64 && !self.cpu.has_wide_multiply()
     }
 
-    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-11-27; m68k joins it):
+    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-12-21; m68k joins it):
     /// `va_list` is `char *`, so `va_start` is a store of the first
     /// variadic argument's address and the list lives in a register, as gcc has
     /// it.
@@ -323,7 +323,7 @@ impl Tti for M68k {
         Some(crate::dagisel::lowering::VA_SLOT)
     }
 
-    /// DEVIATE LFTR1 (owner w12, review 2026-12-20): any constant
+    /// DEVIATE LFTR1 (owner anyisa, review 2026-12-20): any constant
     /// non-wrapping stride counts; the pin's step-one rule costs bytes here.
     fn lftr_any_stride(&self) -> bool {
         true
@@ -451,14 +451,16 @@ impl Tti for M68k {
         (Some(32), Some(400))
     }
 
-    /// DEVIATE UNROLL-BAR-68000 (owner wasm-3, exit 2026-11-26): the 68000 at
+    /// DEVIATE UNROLL-BAR-68000 (owner wasm-3, exit 2026-12-31): the 68000 at
     /// -O2/-O3 takes 400, over the pin's -O3 bar (300). It has no cache and
-    /// bytes are free at speed (ruling 2026-11-14). Over the 68 programs whose
-    /// code moves between 32 and 600 (68000 -O2/-O3 clocks): 400 runs 37 cells
-    /// faster and none slower (+118 KB of code; 500 and 600 slow shellsort
-    /// 8% and 4%); the card's at-or-below 55 -> 56. The 68020 keeps 32: its
-    /// 256 B cache holds the rolled loop (word_compares 49581 -> 61030 clk
-    /// unrolled). -O1 and -Os do not read it.
+    /// bytes are free at speed (ruling 2026-11-14). Measured 2026-12-02 (the
+    /// pin's bar vs 400, tests/run/c, qemu-traced modelled clocks, 68000
+    /// O2/O3): the pin's bar is slower in 72 of 78 measured cells (median
+    /// +3.3%; sum +5.7%, +5.6% without 10 cells over 3x) and ~48 KB smaller
+    /// over 358 cells. The 68020 keeps 32: its 256 B cache holds the rolled
+    /// loop (word_compares 49581 -> 61030 clk unrolled). -O1 and -Os do not
+    /// read it. Exit: re-measure at every pin move; the pin's bar when no
+    /// 68000 O2/O3 cell is slower by clocks.
     fn unroll_threshold_at_speed(&self) -> Option<u32> {
         (self.cpu == crate::dagisel::hooks::Cpu::M68000).then_some(400)
     }
@@ -489,7 +491,7 @@ impl Tti for M68k {
         "M68k"
     }
 
-    /// DEVIATE SINK-COMMON-SIZE (owner w12, exit 2026-12-05;
+    /// DEVIATE SINK-COMMON-SIZE-M68K (owner m68k, exit 2026-12-05;
     /// M32-SINK-COMMON-SIZE, gcc `-fcrossjumping`): at -Os SimplifyCFG
     /// sinks common code in every slot; the pin does so only in the late
     /// one. Priced by the phis it makes.
@@ -602,8 +604,8 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE MERGEFUNC-OS (owner m68k, exit 2026-11-24; z80 and x86 m32 have
-    /// it): `MergeFunctions` is off in the pin's pipeline; at -Os two
+    /// DEVIATE MERGEFUNC-OS-M68K (owner m68k, exit 2026-11-24; z80 and x86 m32
+    /// have it): `MergeFunctions` is off in the pin's pipeline; at -Os two
     /// functions of one body are one, the other a `bra` to it. gcc's
     /// `-fipa-icf` folds them (shift_int32_variable: `shl`/`shl2`,
     /// `shr`/`shr2`, `sar`/`sar2`).
@@ -626,14 +628,6 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE INL-O1-TRIAL-M68K (owner m68k, exit 2026-11-24): at -O1 a callee
-    /// the growth bound refused is tried in the caller and kept where the
-    /// caller comes out smaller (uint64_to_float: `classify` x6 folds `main`
-    /// to constants, 368 B and 1514 B of routines against clang's 92 B).
-    fn inline_trials_at_o1(&self) -> bool {
-        true
-    }
-
     /// -O1 walks the call graph a second time once the dead globals are gone,
     /// as m32 does: `bar` stored a sum nothing reads, ends as a `ret`, and
     /// `foo` drops its call (byvalue_struct_address -O1, 24 B above clang).
@@ -653,14 +647,6 @@ impl Tti for M68k {
             return 0;
         }
         if table > 0 { 18 + 2 * table as i64 } else { 10 * clusters as i64 }
-    }
-
-    /// DEVIATE SZ2-TRIPS (owner m68k, exit 2026-11-24): the callee's loop runs
-    /// its trips in the clocks the priced trial weighs against the copy's
-    /// bytes (recsum -O2: the constant trip count makes the `%` unsigned,
-    /// 24,009 clk the once-through count never saw).
-    fn inline_trial_by_trips(&self) -> bool {
-        true
     }
 
     /// DEVIATE NRW-1 (`narrowrange`, owner m68k, exit 2026-12-31): where the
@@ -718,16 +704,6 @@ impl Tti for M68k {
         Some(100)
     }
 
-    /// DEVIATE UNROLL-NEST-TRIAL (owner m68k, exit 2026-11-27): the -O2 and -O3
-    /// trial that unrolls, by the pin's threshold, the loops with a subloop
-    /// the threshold override (32) refused: an outer loop over a
-    /// constant table folds its loads (shift_int64_variable -O2: 328 B and
-    /// 248818 clk to 56 B and 10016), a bigger one costs bytes the clocks
-    /// do not repay (fcmp_all +5.5 KB), so the finished code decides.
-    fn unroll_trial_nests_at_speed(&self) -> bool {
-        true
-    }
-
     /// DEVIATE COMMON-INSTS-O1 (owner wasm-3, exit 2026-12-12, row
     /// COMMON-INSTS-O1): the -O2 function pipeline's hoisting and sinking
     /// SimplifyCFG (L832) also runs at -O1, as before the pin's plain one
@@ -737,7 +713,7 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE BACKTHREAD-REL (owner wasm-3, exit 2026-12-15; row
+    /// DEVIATE BACKTHREAD-REL-M68K (owner wasm-3, exit 2026-12-15; row
     /// M68K-WORDCMP-O3): the compares of one pair of values decide each other
     /// along a path, as gcc's `threadfull1` and `vrp1` do. Not on the 68000:
     /// the threaded `word_compare_branches` loop falls under its full-unroll
@@ -750,13 +726,8 @@ impl Tti for M68k {
 
     /// DEVIATE UNROLL-NEST-O1 (owner wasm-3, exit 2026-12-12; row
     /// M68K-ROTATE-O1): rotate_small -O1 276 B against gcc's complete unroll
-    /// and fold, ours 72 B at -O2 (`unroll_trial_nests_at_speed`).
+    /// and fold.
     fn unroll_trial_nests_at_o1(&self) -> bool {
-        true
-    }
-
-    /// DEVIATE PEEL-OS-TRIAL: the same trial peels (`loopunrollpass`).
-    fn peels_on_trial_at_size(&self) -> bool {
         true
     }
 
@@ -1075,8 +1046,8 @@ impl Tti for M68k {
             );
         }
         // A quotient by a constant is the magic multiply the DAG makes of it:
-        // its clocks, not one operation's (SZ2-TRIPS: the unsigned and the
-        // signed differ by the sign's three instructions a trip).
+        // its clocks, not one operation's (the unsigned and the signed differ
+        // by the sign's three instructions a trip).
         if kind == CostKind::Latency
             && let Some(clocks) = crate::sizes::constant_division_clocks(
                 self.cpu,

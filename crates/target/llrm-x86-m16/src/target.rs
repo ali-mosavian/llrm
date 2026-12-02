@@ -312,7 +312,7 @@ impl Machine for Dos {
                 // `timings.times` row the judge reads too.
                 speed_milliclocks_per_byte: crate::timings::speed_milliclocks_per_byte(),
                 price_fills: true,
-                // DEVIATE LSR-SIZE (owner m16, exit 2026-11-24): at -Os LSR
+                // DEVIATE LSR-SIZE-M16 (owner m16, exit 2026-11-24): at -Os LSR
                 // orders formulae by x86 bytes, as m32 does
                 // (`Tuning::lsr_size_order`). A global's base with the field
                 // offset in the displacement (`[bx+4]`) over a biased base
@@ -357,12 +357,12 @@ impl Machine for Dos {
                 // jpeg_single C -Os +1 B (-217 clk), jpeg_fixed and jpeg_single
                 // nib -O2 +1 B each (-1 clk).
                 slots_loop_width_rule: true,
-                // DEVIATE CARRY-SI (owner x86-m16, exit 2026-11-21): see
+                // DEVIATE CARRY-SI-M16 (owner x86-m16, exit 2026-11-21): see
                 // Tuning.
                 carry_slot_indexes: false,
-                // DEVIATE RA-CLK (owner x86-m16, exit 2026-11-29): see Tuning.
+                // DEVIATE RA-CLK (owner x86-m16, exit 2026-12-31): see Tuning.
                 address_reference_milliweight: 3000,
-                // DEVIATE SPILL-FOLD (owner x86-m16, exit 2026-11-29): see
+                // DEVIATE SPILL-FOLD (owner x86-m16, exit 2026-12-31): see
                 // Tuning.
                 spill_fold: Some(llrm_mir::target::SpillFoldClocks {
                     read: self.costs.load,
@@ -423,7 +423,7 @@ impl Machine for Dos {
                 // `setcc` pair and an `or` that took `bp` addressing out of the
                 // loop; split, sieve bq16 -O2 is 8780 -> 8436 memory operands.
                 split_merged_conditions: true,
-                // DEVIATE LFTR1 (owner w12, review 2026-12-20):
+                // DEVIATE LFTR1 (owner anyisa, review 2026-12-20):
                 // see `Tuning::lftr_any_stride`.
                 lftr_any_stride: true,
                 // D13: the units undercount a 16-bit copy (inlinecost.rs).

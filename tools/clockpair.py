@@ -17,8 +17,21 @@ def compare(base: dict[str, int], new: dict[str, int]) -> tuple[int, int, list[t
     return sum(base[key] for key in common), sum(new[key] for key in common), deltas
 
 
+def same_setup(base: dict, new: dict) -> str | None:
+    """Why two count files may not be compared, or None: both must state one setup (`runsweep.setup`)."""
+    if "setup" not in base or "setup" not in new:
+        return "a file states no setup (cwd, env, ASLR): its counts are no judge"
+    if base["setup"] != new["setup"]:
+        return f"the sides were counted differently: {base['setup']} against {new['setup']}"
+    return None
+
+
 def main(argv: list[str]) -> int:
-    base, new = (json.loads(Path(path).read_text())["n"] for path in argv[:2])
+    files = [json.loads(Path(path).read_text()) for path in argv[:2]]
+    if why := same_setup(*files):
+        print(f"clockpair: refused: {why}", file=sys.stderr)
+        return 2
+    base, new = (one["n"] for one in files)
     before, after, deltas = compare(base, new)
     share = (after - before) / before * 100 if before else 0.0
     print(f"{len(deltas)} cells: {before} -> {after} ({after - before:+d}, {share:+.4f}%)")

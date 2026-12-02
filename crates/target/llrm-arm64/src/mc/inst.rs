@@ -1766,8 +1766,9 @@ pub enum Inst {
         index: u8,
     },
     /// `mul v.4s, v.4s, v.s[index]` (`MULv4i32_indexed`): nothing of `rd` is
-    /// read. DEVIATE MUL5 (owner llrm-arm64-vec, exit 2026-11-27): the `.8h`
-    /// form takes `rm` from `v0`..`v15`, which the allocator does not keep to.
+    /// read. DEVIATE MUL5 arm64 2026-12-15 (closes when class row VEC lands):
+    /// the `.8h` form takes `rm` from `v0`..`v15`, which the allocator does
+    /// not keep to.
     VectorMulLane {
         rd: Vreg,
         rn: Vreg,

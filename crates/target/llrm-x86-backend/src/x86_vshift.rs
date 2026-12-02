@@ -3,14 +3,16 @@
 //! target has no instruction for is built from the ones it has, instead of one
 //! scalar shift a lane.
 //!
-//! DEVIATE X86V5 (owner x86, exit 2026-11-27): there is no
+//! DEVIATE X86V5 (owner x86-m64, exit 2026-12-31): there is no
 //! legal float vector, so a variable `v4i32`/`v8i16` left shift is not the
 //! `cvttps2dq` scale multiply (L31337) but the per-lane and the `pcmpgt`
 //! ladder; a lane shuffle is `punpck*`/`pshufd` (the vector shuffle is not
 //! selected), not `shufps`; the `v16i8` splat of a variable amount multiplies
 //! by `0x0101` where the pin shuffles; a signed byte shift by one is not
 //! `pavgb`; the SWAR widening of constant pairs and the `psraq` emulation by
-//! a constant take the generic paths.
+//! a constant take the generic paths. Measured 2026-12-01: no program of
+//! tests/run/c (240), bench (47) or the QB tree (-O1..-O3) takes the variable
+//! `v4i32` lane shift or the `v8i16` ladder.
 //!
 //! [pin]:
 //! https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L31392
@@ -52,8 +54,8 @@ fn byte(
     dag.get_constant_with(value, EVT::I8, true, false)
 }
 
-/// `getTargetVShiftByConstNode`: an amount a lane is shifted out by is zero (a
-/// logical shift) or the sign (an arithmetic one).
+/// `getTargetVShiftByConstNode`: a shift by 0 is the value; an amount a lane
+/// is shifted out by is zero (a logical shift) or the sign (an arithmetic one).
 fn shift_by_constant(
     dag: &mut SelectionDAG,
     opcode: ISD,
@@ -61,6 +63,9 @@ fn shift_by_constant(
     value: SDValue,
     amount: u128,
 ) -> SDValue {
+    if amount == 0 {
+        return value;
+    }
     let bits = lane_bits(vt);
     let amount = match amount < bits {
         true => amount,
@@ -72,7 +77,7 @@ fn shift_by_constant(
 }
 
 /// `getConstVector`: a lane no value is given is undefined.
-fn constant_vector(
+pub(super) fn constant_vector(
     dag: &mut SelectionDAG,
     vt: EVT,
     lanes: &[Option<u128>],
@@ -89,7 +94,7 @@ fn constant_vector(
 }
 
 /// `isBuildVectorOfConstantSDNodes`, undefined lanes `None`.
-fn constant_lanes(
+pub(super) fn constant_lanes(
     dag: &SelectionDAG,
     amount: SDValue,
 ) -> Option<Vec<Option<u128>>> {

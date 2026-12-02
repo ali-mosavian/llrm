@@ -449,13 +449,7 @@ fn view_with(
                 inst.memory =
                     Some(crate::lir_body::memref_of(mem, mmo, matches!(access, Inst::Store { .. }), &mut symbols));
             }
-            inst.cheap_as_move = zero
-                || cheap_alu(&op)
-                || matches!(
-                    op,
-                    Op::Imm { .. }
-                        | Op::I(Inst::MoveWide { .. } | Inst::VectorFill { fill: Fill::Zero | Fill::Mask(_), .. })
-                );
+            inst.cheap_as_move = facts.cheap_as_move;
             insts.push(inst);
         }
         lir.blocks.push(Block { id: at as u32, insts, phis: Vec::new() });
@@ -751,7 +745,7 @@ pub fn allocate(
 ) -> Result<Allocation, String> {
     let pairs = address_pairs(function);
     let mut lir = view_with(function, &pairs);
-    crate::licm::hoist(&mut lir);
+    crate::licm::hoist(&mut lir, size);
     let (assignment, slots) = allocate_greedy::<Arm64>(&mut lir, Regs(&crate::REGISTER_INFO), size)?;
     rebuild_with(function, &lir, &pairs, &assignment, &slots);
     Ok(written_callee_saved(function))
@@ -775,8 +769,9 @@ thread_local! {
 /// the frame saves, and no call is there to take the rest. The pin lets a
 /// value that crosses no call have them (`RegisterClassInfo` puts the
 /// callee-saved registers last; a call's mask does not preserve `Q8`).
-/// DEVIATE QUAD-CSR (owner arm64, exit 2026-11-30): a function with a call
-/// keeps them out for every value, as a call's mask is by root register here.
+/// DEVIATE QUAD-CSR arm64 2026-12-20 (closes when sfm16_float_cmp O2/O3 hold
+/// 3,161 without it): a function with a call keeps them out for every value, as
+/// a call's mask is by root register here.
 pub fn set_quad_callee_saved_free(free: bool) {
     QUAD_CSR_FREE.with(|flag| flag.set(free));
 }
@@ -993,6 +988,12 @@ impl AllocTarget for Arm64 {
 
     fn csr_first_use_cost() -> u32 {
         1
+    }
+
+    /// `AArch64RegisterInfo::getCSRCost`: 5 against an entry of 2^14, so only
+    /// a really cold path is split or spilled instead of taking one.
+    fn csr_cost() -> u32 {
+        5
     }
 
     /// `stp`/`ldp` save two registers in 4 bytes; a spill is one 4-byte

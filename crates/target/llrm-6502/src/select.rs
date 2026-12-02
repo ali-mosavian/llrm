@@ -1353,7 +1353,7 @@ fn old_stack_pointer(
 /// the tails they share with other routines (`__mulsi3` jumps to `out32_st`,
 /// `__mulsi3_fast` returns itself).
 ///
-/// DEVIATE 6502-RT-VARIANT-OS (owner x87-cordic-2, exit 2026-12-31): the
+/// DEVIATE 6502-RT-VARIANT-OS (owner x87, exit 2026-12-31): the
 /// pin's runtime has one entry a routine.
 fn variant_chosen_at_size(
     module: &Module,
@@ -1401,10 +1401,17 @@ pub(crate) fn priced(
 /// module's clocks they save is at least `[share.speed] division16` times the
 /// share of its bytes they add (the image they link).
 ///
-/// DEVIATE 6502-DIV-16 (owner llrm-target-6502, exit 2026-11-24): the pin's
-/// `__udivhi3` is one routine. Reason: bytes first on this target at every
-/// level (user ruling 2026-11-14); the compact routine is 39 bytes smaller and
-/// slower a call on average (`hotdivision::saved_at_speed_16`).
+/// DEVIATE 6502-DIV-16 (owner 6502, exit 2026-12-31): the pin's `__udivhi3`
+/// is one routine. Reason: -O1 counts bytes; the compact routine is 39 bytes
+/// smaller and slower a call on average (`hotdivision::saved_at_speed_16`).
+/// Measured 2026-12-01 against the pin's value by a switch (81 programs, 6502
+/// product link, llc 0d2de4a353): -290 B at -O1 (compound_assignment_types
+/// -152, idioms -138), +4,813 clk. At -O2/-O3 the rate of 12 kept the compact
+/// routine where the judge prefers the pin's, so those levels price at the
+/// judge's rate: compound_assignment_types now takes the pin's routine, idioms
+/// keeps the compact one (the estimate undercounts its divisions; the pin is
+/// better there by 1,360 clocks + 3 B). Exit: the pin's value is no larger on
+/// compound_assignment_types and idioms at -O1, and ties idioms at -O2.
 fn speed_division16_pays(
     module: &Module,
     parts: &[(&str, &Selection)],
@@ -1415,7 +1422,13 @@ fn speed_division16_pays(
     // a cold division repays nothing: the clocks saved over the run must reach
     // the rate every size-reducing choice of the target is made at, and
     // then the share rule holds the growth to the module
-    let repays = saved >= growth.max(0) as u64 * u64::from(crate::alloc::Tuning::SPEED.clocks_per_byte);
+    // -O1 counts bytes and prices them at the size rate; -O2 and -O3 are
+    // judged at the judge's rate (`routines.toml [judge]`)
+    let rate = match parts.first() {
+        Some((_, selection)) if !selection.tuning.bytes_counted => crate::routines::judge_clocks_per_byte(),
+        _ => crate::alloc::Tuning::SPEED.clocks_per_byte,
+    };
+    let repays = saved >= growth.max(0) as u64 * u64::from(rate);
     if llrm_support::env_set("LLRM_DEBUG_TRIAL") {
         eprintln!(
             "division16 at speed: saved {saved} clk, growth {growth} B, module {clocks} clk {bytes} B, repays {repays}, share {}",

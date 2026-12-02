@@ -144,6 +144,8 @@ fn test_a_translated_backend_slot_that_is_not_run_fails() {
             "cmovconversion@4",
             "liverangeshrink@4",
             "floatalloc@8",
+            "fixedcopies@9",
+            "coldreadcopies@11",
             "pushfold@6",
             "coalesce@10",
             "latecleanup@13",

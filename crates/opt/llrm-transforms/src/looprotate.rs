@@ -119,14 +119,17 @@ pub struct Options {
     /// `CodeSize` of the branches the rotation removes, the loop-closing jump
     /// and the header's exit test.
     pub priced_at_size: bool,
-    /// DEVIATE RS1 (size builds, target opt-in, owners m64 and arm64, exit
-    /// 2026-11-20): a loop is rotated only if the copied exit test folds in
-    /// the preheader. gcc's `ch_base::copy_headers` copies at `-Os` only
-    /// when the code does not grow; an unfolded guard is a compare and a
-    /// branch against the one jump the rotation removes.
+    /// DEVIATE RS1 (size builds, target opt-in, also at m32 and arm64; owner
+    /// x86-m64, exit 2026-12-31 or when the pin's is no larger on QB m64 Os
+    /// whole bytes; measured 2026-12-01 at 8839355d1e, the pin's minus ours:
+    /// QB m64 Os whole +3865 B, native m64 Os instructions:u pin/ours 0.937
+    /// over 15 programs, for the pin): a loop is rotated only if the copied
+    /// exit test folds in the preheader. gcc's `ch_base::copy_headers` copies
+    /// at `-Os` only when the code does not grow; an unfolded guard is a
+    /// compare and a branch against the one jump the rotation removes.
     pub guard_must_fold: bool,
     /// DEVIATE ROTATION-TRIAL (size builds, target opt-in, owner
-    /// greedy-os-causes, exit 2026-12-05): a counted loop whose copied
+    /// x86-m32, exit 2026-12-05): a counted loop whose copied
     /// guard does not fold, which RS1 still rotates, is left as it is in
     /// the driver's second compile and the smaller object
     /// is kept (`trial`). gcc's `ch_base::copy_headers` leaves such a loop
@@ -534,8 +537,8 @@ fn profitable_to_rotate_loop_exiting_latch(
         }
         return true;
     }
-    // DEVIATE RL-EXITING-LATCH (target opt-in, owner x87, exit 2026-11-24): a
-    // loop whose latch exits and whose header's copy folds away in the
+    // DEVIATE RL-EXITING-LATCH (target opt-in, owner x86-m32, exit 2026-12-22):
+    // a loop whose latch exits and whose header's copy folds away in the
     // preheader, guard and all, is rotated: the first iteration runs without
     // the header's work. gcc's `ch_base::copy_headers` copies the header of
     // any loop whose exit test is in it, whatever the latch does; the pin

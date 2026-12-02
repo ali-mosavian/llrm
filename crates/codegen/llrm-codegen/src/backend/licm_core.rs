@@ -8,7 +8,9 @@
 //!
 //! # How it works
 //! The caller states its function as [`Block`]s of its own instruction type.
-//! [`hoist`] takes the loops inner first. A loop with one block outside it
+//! [`preheaders_to_make`] names the edges the caller splits first, so a loop
+//! entered from one block has a preheader. [`hoist`] takes the loops inner
+//! first. A loop with one block outside it
 //! that enters the header, and that block leaving only for the header, has a
 //! preheader. Each such loop is walked in layout order until nothing moves; the
 //! [`Policy`] says for each instruction whether it moves, given [`Facts`] of
@@ -224,6 +226,45 @@ pub trait Policy<I: Inst> {
     ) -> bool {
         true
     }
+
+    /// The successor count from which the walk stops below a switch
+    /// (`Target::licm_large_switch` at the build's level); `None` walks every
+    /// block.
+    fn large_switch(&self) -> Option<usize> {
+        Some(llrm_target::LICM_LARGE_SWITCH)
+    }
+}
+
+/// `getOrCreatePreheader`
+/// ([MachineLICM.cpp#L1709](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineLICM.cpp#L1709)),
+/// which `HoistOutOfLoop` calls before it walks (L829): the edges
+/// `(from, header)` to split before [`hoist`], one for each loop whose one
+/// entering block (`getLoopPredecessor`) also leaves elsewhere. The caller
+/// splits them with its own `SplitCriticalEdge`, where it can. A loop entered
+/// from several blocks gets none, and is not hoisted.
+///
+/// Under the function's optsize (`size`) it names none
+/// ([`crate::backend::edges::may_split_for_size`], DEVIATE EDGE-SPLIT-OS).
+pub fn preheaders_to_make<I>(
+    blocks: &[Block<I>],
+    entry: i64,
+    size: bool,
+) -> Vec<(i64, i64)> {
+    if !crate::backend::edges::may_split_for_size(size, None, Default::default()) {
+        return Vec::new();
+    }
+    let found = loopy::loops(blocks, Some(entry));
+    let place: HashMap<i64, usize> = blocks.iter().enumerate().map(|(number, block)| (block.at, number)).collect();
+    let mut wanted = Vec::new();
+    for lp in &found {
+        let inside = lp.body.to_set();
+        let mut entering = blocks.iter().filter(|block| !inside.contains(&block.at) && block.succ.contains(&lp.header));
+        let (Some(pre), None) = (entering.next(), entering.next()) else { continue };
+        if blocks[place[&pre.at]].succ.len() != 1 && !wanted.contains(&(pre.at, lp.header)) {
+            wanted.push((pre.at, lp.header));
+        }
+    }
+    wanted
 }
 
 /// `blocks` with what `policy` moved placed at the end of each loop's
@@ -290,12 +331,28 @@ pub fn hoist<I: Inst, P: Policy<I>>(
             *nest.entry(*at).or_default() += 1;
         }
     }
+    // `HoistOutOfLoop` walks a top-level loop's dominator tree from its
+    // header and stops below a block of `large_switch` or more successors
+    // ("Don't hoist things out of a large switch statement"): the blocks such
+    // a switch strictly dominates are not walked, nor the loops among them.
+    let large = policy.large_switch();
+    let switches: Vec<i64> = blocks
+        .iter()
+        .filter(|block| large.is_some_and(|large| block.succ.iter().collect::<HashSet<_>>().len() >= large))
+        .map(|block| block.at)
+        .collect();
+    let tops: Vec<_> =
+        found.iter().filter(|one| nest.get(&one.header) == Some(&1)).map(|one| one.body.to_set()).collect();
+    let walked = |at: i64| {
+        let Some(top) = tops.iter().find(|top| top.contains(&at)) else { return true };
+        !switches.iter().any(|&switch| switch != at && top.contains(&switch) && dominance.dominates(switch, at))
+    };
     let mut order: Vec<&loopy::Loop> = found.iter().collect();
     order.sort_by_key(|one| one.body.to_set().len());
     let mut changed = false;
     for lp in order {
         let inside = lp.body.to_set();
-        let mut members: Vec<usize> = inside.iter().map(|at| place[at]).collect();
+        let mut members: Vec<usize> = inside.iter().filter(|&&at| walked(at)).map(|at| place[at]).collect();
         members.sort_unstable();
         let outside_entries: Vec<i64> =
             entries.get(&lp.header).into_iter().flatten().copied().filter(|at| !inside.contains(at)).collect();
@@ -498,4 +555,43 @@ fn phi_values<I: Inst>(
         .collect();
     while copies.iter().any(|(result, uses)| taken.contains(result) && uses.iter().any(|value| taken.insert(*value))) {}
     taken
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg(edges: &[(i64, &[i64])]) -> Vec<Block<()>> {
+        edges.iter().map(|&(at, succ)| Block { at, succ: succ.to_vec(), phis: Vec::new(), insns: Vec::new() }).collect()
+    }
+
+    /// recpow's `power`: `pre` branches to the loop or the call, so the loop
+    /// had no preheader and its constants were made before `pre`, in a
+    /// callee-saved register, which made the frame before the loop (the pin
+    /// splits `pre -> loop` and makes it after).
+    #[test]
+    fn a_loop_entered_from_a_block_that_also_leaves_elsewhere_gets_a_preheader() {
+        // entry -> pre | ret; pre -> loop | call; loop -> loop | call.
+        let blocks = cfg(&[(0, &[1, 4]), (1, &[2, 3]), (2, &[2, 3]), (3, &[4]), (4, &[])]);
+        assert_eq!(preheaders_to_make(&blocks, 0, false), vec![(1, 2)]);
+    }
+
+    /// DEVIATE EDGE-SPLIT-OS: at -Os the split's block and jump grew
+    /// x86_32 jpeg_single by 55 B; no preheader is made under optsize.
+    #[test]
+    fn under_optsize_no_edge_is_split_for_a_preheader() {
+        let blocks = cfg(&[(0, &[1, 4]), (1, &[2, 3]), (2, &[2, 3]), (3, &[4]), (4, &[])]);
+        assert_eq!(preheaders_to_make(&blocks, 0, true), vec![]);
+    }
+
+    /// No split where the pin makes none: a preheader that leaves only for the
+    /// header, and a loop entered from two blocks (`getLoopPredecessor` is
+    /// null).
+    #[test]
+    fn no_preheader_is_made_where_there_is_one_or_two_blocks_enter() {
+        let has_one = cfg(&[(0, &[1]), (1, &[1, 2]), (2, &[])]);
+        assert_eq!(preheaders_to_make(&has_one, 0, false), vec![]);
+        let two_enter = cfg(&[(0, &[1, 2]), (1, &[2]), (2, &[2, 3]), (3, &[])]);
+        assert_eq!(preheaders_to_make(&two_enter, 0, false), vec![]);
+    }
 }

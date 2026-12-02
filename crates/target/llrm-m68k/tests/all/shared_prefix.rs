@@ -80,7 +80,10 @@ fn only_the_phases_m68k_has_a_use_for_change_a_function() {
                     .expect("converts");
             let _lanes = llrm_codegen::backend::lanes::enter(Regs(&llrm_m68k::REGISTER_INFO));
             let mut body = converted.body.clone();
-            for phase in phases.iter_mut().take(until) {
+            // `FixedCopies` is the shared allocator's own copies, split out of
+            // `RegAlloc` (#11058): m68k's allocator makes its own, so it is
+            // not a prefix phase, as `RegAlloc` is not.
+            for phase in phases.iter_mut().take(until).filter(|phase| phase.class_name() != "FixedCopies") {
                 let before = shape(&body);
                 body = phase
                     .transform(body)
@@ -97,8 +100,10 @@ fn only_the_phases_m68k_has_a_use_for_change_a_function() {
     // 11-10: after merging release/next (new isel output) the three after
     // Coalescer also change code. Each is a pin phase m68k's private driver
     // lacks; step 3 prices them (MachineSink is the planned one).
+    // MachineLICM: m68k runs it (`regalloc::shared_licm`).
     let allowed = [
         "MachineCSE",
+        "MachineLICM",
         "PhiElimination",
         "TwoAddress",
         "Coalescer",

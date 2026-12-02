@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/machinesink.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/machinesink.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/machinesink.rs sha256:2ba2d93da51550b161425df0e5d8ae2a580aa67834b8295e519a4b759fdd4e7b -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/machinesink.rs sha256:289dde7cbbd698b7e898d5fc2d4d28a4caa5100f799ac51ec0eada4ca15f5af8 -->
 
 # machinesink
 
@@ -84,11 +84,11 @@ later instruction of its block and no successor), and not into a block that
 reads them (`SinkInstruction`'s zombie check).
 Exit: honor a dead implicit def when LIR marks one.
 
-DEVIATE F1 (owner w2, exit 2026-11-12): the x87 compare is one pseudo here
-and writes the flags itself (the pin's `SAHF` does), so flags defs above it
-sink. tests_run_c_fcmp_all -Os m32 grew 4600 -> 4728 B (pin llc 6296); the
-cause is not yet read. Exit: cause found and fixed, or the growth shown to
-be the pin's own.
+DEVIATE F1-SINK-FCMP (owner x86-m32, exit 2026-11-12): the x87 compare is
+one pseudo here and writes the flags itself (the pin's `SAHF` does), so
+flags defs above it sink. tests_run_c_fcmp_all -Os m32 grew 4600 -> 4728 B
+(pin llc 6296); the cause is not yet read. Exit: cause found and fixed, or
+the growth shown to be the pin's own.
 
 DEVIATE M7 (no number): an instruction whose pinned operands are all
 sources (the count of `shld`/`shl r, cl`) stays, as the pin's `$cl = COPY`

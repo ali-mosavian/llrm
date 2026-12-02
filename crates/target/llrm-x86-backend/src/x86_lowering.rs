@@ -44,6 +44,8 @@ use llrm_codegen::backend::selectiondag::known_bits::{known_bits, max_significan
 use llrm_codegen::backend::selectiondag::legalize_dag::Hooks;
 use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
 
+use super::x86_vshift::{constant_lanes, constant_vector};
+
 /// The pin's `X86ISD` numbers, as the matcher table (`llrm-dagisel`) names
 /// them.
 pub mod x86isd {
@@ -214,7 +216,7 @@ pub struct X86Lowering<'a> {
     /// The build is for size (`-Os`, `-Oz`): `hasOptSize`, whatever `min_size`
     /// says.
     pub for_size: bool,
-    /// DEVIATE MUL-HOT (owner x86-m32, exit 2026-11-24): the block runs more
+    /// MUL-HOT (no target sets it since 2026-12-01): the block runs more
     /// than once per run of the program (its frequency over the function's
     /// entry times how often its direct callers run it) at
     /// `-Os`, so `combineMul` decomposes as the pin does at `-Os` (`hasMinSize`
@@ -247,7 +249,7 @@ pub struct X86Lowering<'a> {
     /// (`LLRM_FSTATUS`, `LLRM_STATUS_TEST`) where the pin `sahf`s it.
     pub status_word_tests: bool,
     /// What prices a constant multiply that `combineMul` leaves an `imul`
-    /// (DEVIATE SD446); none keeps the pin's `imul`.
+    /// (DEVIATE SD446-MUL); none keeps the pin's `imul`.
     pub profile: Option<MulPricing<'a>>,
     /// The target's `mul` reads the length of its r/m operand (the 486's
     /// early-out): `Some(flat)`, `flat` for the 32- and 64-bit address modes.
@@ -292,6 +294,20 @@ impl X86Lowering<'_> {
 }
 
 impl CombineHooks for X86Lowering<'_> {
+    /// `X86TargetLowering::isVectorClearMaskLegal` is `isShuffleMaskLegal`, a
+    /// legal type that is not 64 bits wide. DEVIATE X86V3 (owner x86-m64,
+    /// exit 2026-12-31 or when the port of `lowerVECTOR_SHUFFLE` lands):
+    /// refused, so the `and` stays a `pand`; a shuffle here goes through the
+    /// stack (`VECTOR_SHUFFLE` is Expand).
+    fn is_vector_clear_mask_legal(
+        &self,
+        _mask: &[i32],
+        _vt: EVT,
+        _type_legal: bool,
+    ) -> bool {
+        false
+    }
+
     /// `X86TargetLowering::shouldNormalizeToSelectSequence` is true unless CCMP
     /// (APX) keeps the `and`/`or` tree.
     ///
@@ -373,7 +389,7 @@ impl CombineHooks for X86Lowering<'_> {
     /// `X86TargetLowering::decomposeMulByConstant` ([L3636][pin]), a vector: a
     /// multiply by `2^n + 1`, `2^n - 1`, `1 - 2^n` or `-(2^n + 1)` is a
     /// shift and an add or subtract unless the multiply is legal and fast
-    /// (`pmullw`). A scalar is `combineMul`'s (DEVIATE M1). DEVIATE X86V2:
+    /// (`pmullw`). A scalar is `combineMul`'s (DEVIATE M1-MUL). DEVIATE X86V2:
     /// a byte lane has no shift here, so `v16i8` keeps `LowerMUL`.
     ///
     /// [pin]:
@@ -743,6 +759,42 @@ impl CombineHooks for X86Lowering<'_> {
     ) -> Option<EVT> {
         is_desirable_to_promote_op(dag, tli, op)
     }
+
+    /// `X86TargetLowering::isTypeDesirableForOp`: no `vXi8` shift, no `i8`
+    /// multiply or shift left, and none of the `i16` operations it promotes.
+    fn is_type_desirable_for_op(
+        &self,
+        op: ISD,
+        vt: EVT,
+        legal: bool,
+    ) -> bool {
+        if !legal {
+            return false;
+        }
+        if op == ISD::Shl && vt.is_vector() && vt.element() == EVT::I8 {
+            return false;
+        }
+        if matches!(op, ISD::Mul | ISD::Shl) && vt == EVT::I8 {
+            return false;
+        }
+        vt != EVT::I16
+            || !matches!(
+                op,
+                ISD::Load
+                    | ISD::SignExtend
+                    | ISD::ZeroExtend
+                    | ISD::AnyExtend
+                    | ISD::Mul
+                    | ISD::And
+                    | ISD::Or
+                    | ISD::Xor
+                    | ISD::Shl
+                    | ISD::Sra
+                    | ISD::Srl
+                    | ISD::Sub
+                    | ISD::Add
+            )
+    }
 }
 
 /// `X86TargetLowering::targetShrinkDemandedConstant`, scalar part: an `and`
@@ -972,6 +1024,9 @@ impl Hooks for X86Lowering<'_> {
             ISD::Mul if dag.value_type(node) == EVT::Simple(MVT::V4I32) => Some(lower_mul_v4i32(dag, node)),
             ISD::Mul if dag.value_type(node) == EVT::Simple(MVT::V16I8) => Some(lower_mul_v16i8(dag, node)),
             ISD::Mul if dag.value_type(node) == EVT::Simple(MVT::V2I64) => Some(lower_mul_v2i64(dag, node)),
+            ISD::MulHU | ISD::MulHS if dag.value_type(node) == EVT::Simple(MVT::V4I32) => {
+                Some(lower_mulh_v4i32(dag, node))
+            }
             ISD::VecReduceAdd | ISD::VecReduceAnd | ISD::VecReduceOr | ISD::VecReduceXor => {
                 lower_shuffle_reduction(dag, node)
             }
@@ -1182,9 +1237,17 @@ fn status_word_pays(
 
 /// The flags of `lhs` against `rhs` for the `sahf` condition `code` and the
 /// code that reads them: `FCMP` and `code`; with `status`, the compare's status
-/// word tested for that condition (DEVIATE X87-STATUS, owner x86, exit
-/// 2026-11-24, gated by `Profile::tests_status_word`: the pin keeps `sahf`;
-/// gcc's `ix86_expand_fp_compare`, the `IX86_FPCMP_ARITH` strategy). The word
+/// word tested for that condition (DEVIATE X87-STATUS, owner x86-m32, exit
+/// 2026-12-21, gated by `Profile::tests_status_word`: the pin keeps `sahf`;
+/// gcc's `ix86_expand_fp_compare`, the `IX86_FPCMP_ARITH` strategy). Measured
+/// 2026-12-01 by ablation (stamp 96da9de292 plus a switch that makes
+/// `tests_status_word` false): vsgcc m32, 13 of 121 programs differ at each of
+/// O1, O2 and O3, and without the deviation their clocks are +7.8% (geomean;
+/// sfm16_float_cmp +78%, the least x_jpeg_single +0.5%, every program slower)
+/// for 138 to 168 B less code. QuickrBasic m32 whole bytes without it: -248 B
+/// O1, -616 B O2, -632 B O3 (gfx.c -384 B at O2), Os none. O1-O3 are judged by
+/// clocks. Exit: at 2026-12-21, or when the pin's `sahf` path is no slower on
+/// those 13 programs. The word
 /// is one value for every reader of the pair; each reader tests it where it
 /// needs the flags, so no `setcc` byte is held across an instruction that kills
 /// them.
@@ -2920,16 +2983,17 @@ fn combine_sub_xor_constant(
     Some(dag.get_node(ISD::Add, vt, &[new_xor, bumped]))
 }
 
-/// DEVIATE SD448 (owner x87; recheck 2026-11-20 and at every pin bump,
+/// DEVIATE SD448 (owner x87, exit 2026-12-31; recheck at every pin bump,
 /// dropped where the pin has the fold): `sub C, (xor X, M)` is `add X, C - M`
 /// when `M` is a low-bit mask and `X` has no bits above it, so the `xor` is
 /// `M - X`. `__floatsisf`'s shift amount `26 - (n ^ 31)` is `n - 5`: one
 /// `lea` where the `sub` took `mov cl, 26; sub cl, bl`. The pin has no such
 /// fold, and its `convertToThreeAddressWithLEA` takes no 8-bit add on 32-bit
-/// targets (TA-10). 0 larger cells over 18 row-levels; m32 -O2 2 smaller,
-/// -O3 9 smaller (to -32 B); m64 and arm64 identical. Where the target has
-/// no three-address add (m16) the `add` needs a copy and is a byte longer,
-/// so it is not made there.
+/// targets (TA-10). 12-02, off: QB m32 (126 objects) pterm.o -O1 +16 B,
+/// -Os, -O2 and -O3 identical; C corpus, bench and 81 kernels identical.
+/// `__floatsisf` no longer reaches it (its 8-bit `sub` stays). Where the
+/// target has no three-address add (m16) the `add` needs a copy and is a byte
+/// longer, so it is not made there.
 fn combine_masked_xor_difference(
     dag: &mut SelectionDAG,
     node: SDValue,
@@ -2957,7 +3021,7 @@ fn combine_masked_xor_difference(
 /// `(a >= b) + 1`: a `setge` and an `inc`, not a load of the constant and a
 /// `sub`).
 ///
-/// DEVIATE SW1 (owner w9, recheck 2026-11-20 against gcc and clang): at `i8`
+/// DEVIATE SW1 (owner x86, recheck 2026-11-20 against gcc and clang): at `i8`
 /// the setcc is the operand itself, with no `zext` for the pin's match to see
 /// (`c ? 5 : 6` is `setl cl; mov al, 6; sub al, cl`). The inverted form is
 /// `setge al; add al, 5`: m64 -Os select_of_constants 12987 B with the old
@@ -3728,11 +3792,17 @@ fn truncate_vector(
 /// lanes. The SSE4.1 `pmulld` shortcut does not apply here: this target has
 /// none.
 ///
-/// DEVIATE WIDEN-MULT (owner x86, exit 2026-11-30): the same
-/// for an `<8 x i64>` multiply whose operands have 16 significant bits each
-/// (`(long)a[i] * b[i]`): the product fits 32 bits, so it is an `i32` multiply
-/// and a sign extension, as gcc's `vect_recog_widen_mult_pattern` does; the pin
-/// keeps the `i64` multiply (three `pmuludq` a pair of lanes).
+/// DEVIATE WIDEN-MULT (owner x86-m64, exit 2026-12-31): the same
+/// for an `<8 x i64>` multiply of two non-constant operands with 16
+/// significant bits each (`(long)a[i] * b[i]`): the product fits 32 bits, so
+/// it is an `i32` multiply and a sign extension, as gcc's
+/// `vect_recog_widen_mult_pattern` does; the pin keeps the `i64` multiply
+/// (three `pmuludq` a pair of lanes). A constant multiplier is left to the
+/// pin's folds (`visitMUL`: shifts, a clearing mask), which beat it: matmul
+/// -O2 1,633 instructions a run against 1,955 narrowed. Measured 2026-12-01,
+/// ours on vs off and the pin's llc on the same IR, instructions a run: dot
+/// -O2 6,172 / 20,092 / 18,212; scroll -O2 29,873 / 42,746 / 48,556, -O3
+/// 29,323 / 42,196 / 48,006; QB m64 -O2/-O3: 0 B, instructions 1.0000.
 ///
 /// [pin]:
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L50582
@@ -3748,6 +3818,14 @@ fn combine_vector_mul_width(
     let (a, b) = (dag.operand(node, 0), dag.operand(node, 1));
     let bits = vt.element().size_in_bits();
     if bits == 64 {
+        let constant = |dag: &SelectionDAG, value: SDValue| {
+            dag.opcode(value) == ISD::BuildVector
+                && (0..8)
+                    .all(|at| dag.constant(dag.operand(value, at)).is_some() || dag.is_undef(dag.operand(value, at)))
+        };
+        if constant(dag, a) || constant(dag, b) {
+            return None;
+        }
         let significant = |dag: &SelectionDAG, value: SDValue| 65 - num_sign_bits(dag, value);
         if significant(dag, a) + significant(dag, b) > 32 {
             return None;
@@ -3912,23 +3990,8 @@ fn combine_mul(
         let product = mul_imm(dag, x, abs);
         return Some(negate(dag, product));
     }
-    // DEVIATE SD447: where the target prices the pin's decompositions, the
-    // sheet's chain decides alone: the pin's cases (`lea` pairs, `shl; sub`)
-    // cost an instruction and bytes the `imul` does not, and a tie keeps it.
-    // The pin:
-    // <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L51191>.
-    // A product `{3,5,9} << {1,2,3}` summed into an `add` keeps the pin's
-    // chain: its last step folds into the `add` as a scaled `lea`, which the
-    // sheet does not price. Exit 2026-11-20. Owner llrm-target-x86-m64.
-    let summed = signed > 0
-        && [3u128, 5, 9].iter().any(|base| abs % base == 0 && matches!(abs / base, 2 | 4 | 8))
-        && dag.has_one_use(node.node)
-        && dag.users(node).next().is_some_and(|user| dag.opcode(SDValue { node: user, res: 0 }) == ISD::Add);
     // The priced chains are written for 16- and 32-bit products.
     let profile = profile.filter(|_| vt != EVT::I64);
-    if let Some(pricing) = profile.filter(|pricing| pricing.price_pin && !summed) {
-        return priced_chain(dag, x, signed as i64, vt, pricing);
-    }
     let (mut first, mut second) = (0u128, 0u128);
     for divisor in [9u128, 5, 3] {
         if abs % divisor == 0 {
@@ -3972,7 +4035,7 @@ fn combine_mul(
             new_mul = Some(dag.get_node(ISD::Sub, vt, &[shifted, twice]));
         }
     }
-    // DEVIATE SD446: where the pin keeps `imul`, the sheet's cheaper chain.
+    // DEVIATE SD446-MUL: where the pin keeps `imul`, the sheet's cheaper chain.
     if new_mul.is_none() {
         new_mul = profile.and_then(|profile| priced_chain(dag, x, signed as i64, vt, profile));
     }
@@ -3984,13 +4047,18 @@ fn combine_mul(
 /// constant, O(1) here), built from shifts, adds, subtracts and
 /// the `lea` forms. An `i16` has no `lea`: the narrow chain.
 ///
-/// DEVIATE SD446: the pin's `combineMul` leaves an `imul` for a constant none
-/// of its cases covers (75, 251, 10000); on the 486 that is 13-42 clocks
-/// (Intel 240440-002 Table 10.1) against 2-4 for a chain. The search is
-/// `arithmetic`'s, the same as DEVIATE M1 in `arithmetic.rs`. Only where the
-/// target trades bytes for clocks at speed (m16: `speed_milliclocks_per_byte`);
-/// the block's frequency is the IR `BlockFrequencies` (the machine one does not
-/// exist at DAG time). Exit: none while the clocks decide. Owner sdag-d.
+/// DEVIATE SD446-MUL (owner x86-m32, exit 2026-12-31; row SD446-MUL): the pin's
+/// `combineMul` leaves an `imul` for a constant none of its cases covers (75,
+/// 251, 10000); on the 486 that is 13-42 clocks (Intel 240440-002 Table 10.1)
+/// against 2-4 for a chain. The search is `arithmetic`'s, the same as DEVIATE
+/// M1-MUL in `arithmetic.rs`. At m32 through `Tti::multiply_by_clocks`, at m16
+/// where the target trades bytes for clocks at speed
+/// (`speed_milliclocks_per_byte`); never at -Os. The block's frequency is the
+/// IR `BlockFrequencies` (the machine one does not exist at DAG time). The
+/// divide side is DEVIATE SD446 (`div_combine.rs`), its own marker. Exit:
+/// closes when the pin's `combineMul` with the 486 cost table gives the same
+/// clocks (the pin has no multiply-cost query, `X86ISelLowering.cpp#L51191`),
+/// or this is no longer ahead.
 fn priced_chain(
     dag: &mut SelectionDAG,
     x: SDValue,
@@ -4721,6 +4789,66 @@ fn lower_mul_v4i32(
     dag.get_node(x86isd::UNPCKL, four, &[evens, odds])
 }
 
+/// `LowerMULH` for `v4i32` ([L30668][pin]): `pmuludq` of the even lanes and of
+/// the odd ones moved down, the high half of each 64-bit product shuffled back
+/// into place. Without SSE4.1's `pmuldq` the signed high half is the unsigned
+/// one less `(0 > a ? b : 0) + (0 > b ? a : 0)`.
+///
+/// [pin]:
+/// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L30668
+fn lower_mulh_v4i32(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+) -> SDValue {
+    let (four, two) = (EVT::Simple(MVT::V4I32), EVT::Simple(MVT::V2I64));
+    let (a, b) = (dag.operand(node, 0), dag.operand(node, 1));
+    let shuffle = |dag: &mut SelectionDAG, value: SDValue, order: u128| {
+        let by = dag.get_constant_with(order, EVT::I8, true, false);
+        dag.get_node(x86isd::PSHUFD, four, &[value, by])
+    };
+    // `getVectorShuffle` of a splat build vector is the splat.
+    let moved = |dag: &mut SelectionDAG, value: SDValue| {
+        let splat = dag.opcode(value) == ISD::BuildVector
+            && dag.node(value).ops.iter().all(|lane| *lane == dag.operand(value, 0));
+        if splat { value } else { shuffle(dag, value, 0xF5) }
+    };
+    let (a_odd, b_odd) = (moved(dag, a), moved(dag, b));
+    let product = |dag: &mut SelectionDAG, x: SDValue, y: SDValue| {
+        let (x, y) = (dag.get_node(ISD::BitCast, two, &[x]), dag.get_node(ISD::BitCast, two, &[y]));
+        let wide = dag.get_node(x86isd::PMULUDQ, two, &[x, y]);
+        dag.get_node(ISD::BitCast, four, &[wide])
+    };
+    let (evens, odds) = (product(dag, a, b), product(dag, a_odd, b_odd));
+    // The shuffle {1, 5, 3, 7} of the two products: each one's lanes {1, 3}
+    // (the high halves), then interleaved.
+    let (evens, odds) = (shuffle(dag, evens, 0xED), shuffle(dag, odds, 0xED));
+    let high = dag.get_node(x86isd::UNPCKL, four, &[evens, odds]);
+    if dag.opcode(node) == ISD::MulHU {
+        return high;
+    }
+    // `getSetCC(0, x, SETGT)`: the lanes of a constant are folded here, as the
+    // legalizer has made a constant vector a pool load by the time the compare
+    // is lowered.
+    let negative = |dag: &mut SelectionDAG, value: SDValue| match constant_lanes(dag, value) {
+        Some(lanes) => {
+            let lanes: Vec<Option<u128>> = lanes
+                .iter()
+                .map(|lane| Some(u128::from(lane.is_some_and(|x| (x as u32 as i32) < 0)) * u128::from(u32::MAX)))
+                .collect();
+            constant_vector(dag, four, &lanes)
+        }
+        None => {
+            let zero = dag.get_constant(0, four);
+            dag.get_setcc(four, zero, value, CondCode::SetGt)
+        }
+    };
+    let (a_negative, b_negative) = (negative(dag, a), negative(dag, b));
+    let (from_b, from_a) =
+        (dag.get_node(ISD::And, four, &[a_negative, b]), dag.get_node(ISD::And, four, &[b_negative, a]));
+    let fixup = dag.get_node(ISD::Add, four, &[from_b, from_a]);
+    dag.get_node(ISD::Sub, four, &[high, fixup])
+}
+
 /// `LowerMUL` for `v2i64` without `pmullq` ([L30470][pin]): the 64-bit product
 /// is `AloBlo + ((AloBhi + AhiBlo) << 32)`, each partial a `pmuludq`; a half
 /// known to be zero drops its partial (a multiply by a constant that fits 32
@@ -5048,14 +5176,14 @@ fn lower_ctpop(
     None
 }
 
-/// DEVIATE X87-SHARE (owner x87, exit 2026-11-20; the pin canonicalizes
+/// DEVIATE X87-SHARE (owner x87, exit 2026-12-31; the pin canonicalizes
 /// `-X * C` to `X * -C`, [InstCombineMulDivRem.cpp#L1036][canon], and shares
 /// only equal products): `a + v*(-C)` is `a - v*C` and `a - v*(-C)` is `a +
 /// v*C`, exact in IEEE (`v*(-C)` is `-(v*C)`, the add of a negated value the
 /// subtract). Where the product with the positive constant is already in the
 /// DAG the negative one is not made, so `c*v` and `(-c)*v` are one multiply on
-/// the x87 stack, not two. x_jpeg_single -O3 -4.3% clk, -O2 -5.3%, other 43
-/// m32 float cells identical.
+/// the x87 stack, not two. x_jpeg_single -O3 -4.5% clk, -O1 -5.4% against
+/// off (12-02, vsgcc harness); no other m32 kernel or program changes.
 ///
 /// [canon]:
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstCombineMulDivRem.cpp#L1036

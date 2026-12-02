@@ -1016,6 +1016,18 @@ impl Insn {
         }
     }
 
+    /// What [`anchor`] leaves of an elided copy: no bytes, no register, only
+    /// the values it names.
+    #[must_use]
+    pub fn is_elided_copy(&self) -> bool {
+        !self.emits()
+            && self.clobbers.is_empty()
+            && self.clobbers_high.is_empty()
+            && self.requires.is_empty()
+            && self.delivers.is_empty()
+            && !self.defines.is_empty()
+    }
+
     /// LLVM's `isMetaInstruction`: emits nothing and names no value or
     /// register, so it only marks where source bytes land. Code must not
     /// depend on one: no heuristic counts it.

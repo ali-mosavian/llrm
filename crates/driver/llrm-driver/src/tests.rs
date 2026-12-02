@@ -335,20 +335,17 @@ fn a_loop_exit_limit_that_needs_a_clamp_is_not_replaced_at_m64_os() {
 }
 
 /// A private callee called six times (`unpack`, three callers with two calls
-/// each) stayed out of line for the by-size guard, but the -Os trial of the
-/// first callers' sites measured -22 B a copy (the objects grew +5), accepted,
-/// and the guard of the last caller then saw two calls left and let its own
-/// through: all six inlined. gcc refuses at -Os where the growth over every
-/// call left is above zero (`estimate_growth`). m64 -Os sfm16_float_mul +39 B
-/// over the guard's verdict. DEVIATE OS-INLINE-GROWTH (gcc-bar only): the
-/// copies are 523 B against 553 B out of line here.
+/// each) stays out of line for the by-size guard, but the -Os trial of the
+/// first callers' sites accepts, and the guard of the last caller then sees
+/// two calls left and lets its own through: all six inlined. OS-INLINE-GROWTH
+/// held them out of line; it was dropped 2026-12-01 (QB m64 Os 69 B larger).
 #[test]
-fn a_callee_the_size_guard_keeps_out_of_line_is_not_inlined_by_the_trial_at_m64_os() {
+fn a_callee_the_size_guard_keeps_out_of_line_is_inlined_by_the_trial_at_m64_os() {
     let text = include_str!("testdata/shared_unpack.ll");
     let (built, _) = compiled(&flags(&["-m64", "-Os", "--isel=dag"]), text, "f1").unwrap();
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
     let calls = listing.lines().filter(|line| line.trim().starts_with("call unpack")).count();
-    assert_eq!(calls, 6, "{listing}");
+    assert_eq!(calls, 0, "{listing}");
 }
 
 /// Three prints of `(x op y) * K` with a call after each, K = 100.0 first and
@@ -5483,12 +5480,13 @@ fn a_node_made_by_the_address_matcher_is_selected_after_its_user_at_m64() {
     assert!(listing.contains("*2]"), "{listing}");
 }
 
-/// The pin turns `x * 10` and `x * 7` into `lea; lea` and `lea; sub`: one more
-/// instruction and 3 B for 1 clock, a loss at one clock per two bytes
-/// (frames/histo -O2: +4.6 % / +5.7 % instructions, +3 B). The `imul` stays;
-/// `x * 5` is one `lea` and stays that.
+/// At m64 `x * 10`, `x * 7` and `x * 5` are the pin's `combineMul` forms, no
+/// `imul`: `add; lea`, `lea; sub` and one `lea`. The pin's `llc -O2` on
+/// `y - x * c` (x86_64-unknown-linux-gnu) gives `addl; leal (,,4)`, `leal
+/// (,8); subl` and `leal (,,4)`; SD447, dropped in the same change as this
+/// test, had kept the `imul` for 10 and 7.
 #[test]
-fn a_multiply_by_10_or_7_stays_an_imul_and_by_5_a_lea_at_m64() {
+fn a_multiply_by_10_7_or_5_is_the_pins_lea_form_at_m64() {
     let listing = |c: u32| {
         let text = format!(
             "target datalayout = \"@m64-datalayout@\"\n\
@@ -5498,12 +5496,10 @@ fn a_multiply_by_10_or_7_stays_an_imul_and_by_5_a_lea_at_m64() {
         let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), &text, "f").unwrap();
         llrm_codegen::backend::masm::text(&built).unwrap()
     };
-    for c in [10, 7] {
+    for c in [10, 7, 5] {
         let listing = listing(c);
-        assert!(listing.contains("imul") && !listing.contains("lea"), "{c}: {listing}");
+        assert!(listing.contains("lea") && !listing.contains("imul"), "{c}: {listing}");
     }
-    let five = listing(5);
-    assert!(five.contains("lea") && !five.contains("imul"), "{five}");
 }
 
 /// `x * 10 + y` is `lea; lea`: the chain's last step folds into the `add`.
@@ -6422,26 +6418,18 @@ fn a_hidden_or_internal_callee_at_pic_is_resolved_and_a_weak_one_never_is() {
     );
 }
 
-/// Two 64-bit arguments swapped for a call (`g(b, a)`, the caller keeps
-/// neither) were three moves through `rax` at m64 -Os, 9 B where gcc's `xchg
-/// rdi, rsi` is 3 B. The rewrite has a unit test on a hand-built body; this is
-/// the pipeline's, at 64 bits, where the `rax` the swap borrows is read nowhere
-/// after it.
+/// m64 follows the pin: a swap of two 64-bit arguments for a call (`g(b, a)`)
+/// stays three moves at -Os. The `xchg` rule (DEVIATE XCHG-SWAP-OS) is m16's
+/// alone; at m64 it made one `xchg` where the pin has none, 0 B on QB.
 #[test]
-fn a_swap_of_two_64_bit_arguments_for_a_call_is_one_xchg_at_m64_os() {
+fn a_swap_of_two_64_bit_arguments_for_a_call_stays_three_moves_at_m64_os() {
     let text = "target datalayout = \"@m64-datalayout@\"\n\
                 target triple = \"x86_64-unknown-linux-gnu\"\n\
                 declare i64 @g(i64, i64)\n\
                 define i64 @f(i64 %a, i64 %b) {\n  %r = call i64 @g(i64 %b, i64 %a)\n  %s = add i64 %r, 1\n  ret i64 %s\n}\n";
-    let xchgs = |level: &str| {
-        let (built, _) = compiled(&flags(&["-m64", level, "--isel=dag"]), text, "f").unwrap();
-        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
-        (listing.lines().filter(|line| line.trim_start().starts_with("xchg")).count(), listing)
-    };
-    let (size, listing) = xchgs("-Os");
-    assert_eq!(size, 1, "{listing}");
-    let (speed, listing) = xchgs("-O2");
-    assert_eq!(speed, 0, "{listing}");
+    let (built, _) = compiled(&flags(&["-m64", "-Os", "--isel=dag"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(!listing.lines().any(|line| line.trim_start().starts_with("xchg")), "{listing}");
 }
 
 /// A 16-trip loop of calls in an internal function that nothing will inline
@@ -6732,17 +6720,25 @@ fn the_rotation_trial_assembles_the_module_twice_whatever_part_of_it_differs() {
         function.replace("@bench_prefix", "@bench_prefix2").replace("mul nsw i32 %11, 5", "mul nsw i32 %11, 7");
     let text =
         format!("{}\n{second}\ndefine dso_local i32 @leaf(i32 %x) {{\n  ret i32 %x\n}}\n{}", &one[..end], &one[end..]);
-    let before = llrm_mir::counts::get(llrm_mir::counts::Event::Selections);
-    compiled(&flags(&["-m32", "-Os", "-march=i486"]), &text, "bench_prefix").unwrap();
-    let selections = llrm_mir::counts::get(llrm_mir::counts::Event::Selections) - before;
+    let selected = || {
+        let before = llrm_mir::counts::get(llrm_mir::counts::Event::Selections);
+        compiled(&flags(&["-m32", "-Os", "-march=i486"]), &text, "bench_prefix").unwrap();
+        llrm_mir::counts::get(llrm_mir::counts::Event::Selections) - before
+    };
     // Five assemblies: the base, the rotation trial's (two is its floor,
     // whatever part of the module it changes), the latch trial's
     // (JT-LATCH-TRIAL, #10218: JumpThreading copied the latch), the kept
     // latch module whole and the leaf-fold pair's. Both trials save 20 B
     // alone; the latch trial saves more work, so it is added first, priced
     // on the two functions it changes, and assembled whole once kept; the
-    // unrotated loops then save nothing more and are put back.
-    assert_eq!(selections, 15, "{selections} selections of three functions");
+    // unrotated loops then save nothing more and are put back. Each selects
+    // its three functions.
+    let assembled = llrm_codegen::backend::reuse::without(selected);
+    assert_eq!(assembled, 15, "{assembled} selections of three functions in five assemblies, nothing taken");
+    // The memo takes the lowering of a function an earlier assembly made the
+    // same, so fewer are selected.
+    let reused = selected();
+    assert!(reused < assembled, "the memo took nothing: {reused} selections against {assembled}");
 }
 
 /// x86-m32 `--no-midend`: the pin's `llc` takes its IR as given, so the
@@ -6863,16 +6859,17 @@ fn a_call_of_an_interrupt_function_pushes_the_flags_first() {
     assert!(text[..at].trim_end().ends_with("pushf"), "{text}");
 }
 
-/// x86-m64 sieve -O2: `i <= 31 && i*i < n` stayed one merged test, `setb; setb;
-/// and; cmp 1; jne` (262 B, 13734 instructions against gcc's 177 B, 13215). The
-/// pin's budget does not price the `setcc` pair and the logic op;
-/// SD103-M64 takes them off it, as m32's does, and the test is two branches.
+/// x86-m64 sieve -O2: `i <= 31 && i*i < n` is one merged test, `setb; setb;
+/// and; cmp 1; jne`, as the pin's clang writes it. The deviation SD103-M64
+/// priced the `setcc` pair and the logic op into the budget and split it into
+/// two branches: 16 B smaller there, +2,292 B over QB -O2 the other way, and no
+/// clock win (cycles within 1%): dropped to the pin.
 #[test]
-fn a_merged_pair_of_compares_is_two_branches_at_o2_on_m64() {
+fn a_merged_pair_of_compares_stays_one_test_at_o2_on_m64() {
     let text = include_str!("tests_data/sieve_merged.ll");
     let (built, _) = compiled(&flags(&["-m64", "-O2"]), text, "bench_sieve").unwrap();
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
-    assert!(!listing.contains("setb"), "the pair of compares was merged: {listing}");
+    assert!(listing.contains("setb"), "the pair of compares was split: {listing}");
 }
 
 /// x86-m64 recpow -Os: the square-and-multiply loop RS1 rotates for a guard
@@ -7336,4 +7333,98 @@ fn constrained_unsigned_i64_conversions_select_as_the_pin_does_at_m64() {
         let count = 1;
         assert_eq!(listing.matches(converts).count(), count, "{op} {arg}: {converts} count\n{listing}");
     }
+}
+
+/// The listing of `@f` in `text` (an m64 module) at `-O2`, backend only.
+fn m64_backend_listing(text: &str) -> String {
+    let module =
+        format!("target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n{text}");
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--no-midend"]), &module, "f").unwrap();
+    llrm_codegen::backend::masm::text(&built).unwrap()
+}
+
+fn mnemonics(
+    listing: &str,
+    name: &str,
+) -> usize {
+    listing.lines().filter(|line| line.split_whitespace().next() == Some(name)).count()
+}
+
+fn times_constant(constant: &str) -> String {
+    format!(
+        "define void @f(ptr %p) {{\n  %x = load <2 x i64>, ptr %p\n  %r = mul <2 x i64> %x, {constant}\n  store <2 x i64> %r, ptr %p\n  ret void\n}}\n"
+    )
+}
+
+/// `x * <2, 1>` was two `pmuludq`, two shifts and an add; the pin's
+/// `visitMUL` makes it `x << <1, 0>`, one shift and a blend.
+#[test]
+fn a_v2i64_multiply_by_powers_of_two_lane_by_lane_is_a_shift_at_m64() {
+    let listing = m64_backend_listing(&times_constant("<i64 2, i64 1>"));
+    assert_eq!(mnemonics(&listing, "pmuludq"), 0, "{listing}");
+    assert_eq!(mnemonics(&listing, "psllq"), 1, "a shift by 0 is the value: {listing}");
+}
+
+/// `x * <0, 1>` was two `pmuludq`, two shifts and an add; the pin's
+/// `visitMUL` makes it `x & <0, -1>`.
+#[test]
+fn a_v2i64_multiply_by_zeros_and_ones_is_a_mask_at_m64() {
+    let listing = m64_backend_listing(&times_constant("<i64 0, i64 1>"));
+    assert_eq!(mnemonics(&listing, "pmuludq"), 0, "{listing}");
+    assert_eq!(mnemonics(&listing, "pand"), 1, "{listing}");
+}
+
+/// `x * <2, 2>` stays one shift (the pin's `paddq` is its MI tuning pass).
+#[test]
+fn a_v2i64_multiply_by_a_splat_power_of_two_is_one_shift_at_m64() {
+    let listing = m64_backend_listing(&times_constant("<i64 2, i64 2>"));
+    assert_eq!(mnemonics(&listing, "pmuludq"), 0, "{listing}");
+    assert_eq!(mnemonics(&listing, "psllq"), 1, "{listing}");
+}
+
+/// matmul -O2: splats of a sign-extended `i16` times constant rows of 0, 1
+/// and 2. WIDEN-MULT narrowed them to `pmullw`/`pmulhw` and unpacked back,
+/// 1,955 instructions a run against the pin's 1,470; the pin's folds give
+/// shifts, masks and `pmuludq` only where a lane pair is neither, 1,633.
+#[test]
+fn a_constant_multiplier_of_a_wide_multiply_is_left_to_the_pins_folds_at_m64() {
+    let listing = m64_backend_listing(
+        "define void @f(ptr %p, ptr %q, ptr %o) {\n  %a = load i16, ptr %p\n  %b = load i16, ptr %q\n\
+         %ae = sext i16 %a to i64\n  %be = sext i16 %b to i64\n\
+         %s0 = insertelement <8 x i64> poison, i64 %ae, i64 0\n\
+         %sa = shufflevector <8 x i64> %s0, <8 x i64> poison, <8 x i32> zeroinitializer\n\
+         %s1 = insertelement <8 x i64> poison, i64 %be, i64 0\n\
+         %sb = shufflevector <8 x i64> %s1, <8 x i64> poison, <8 x i32> zeroinitializer\n\
+         %m0 = mul nsw <8 x i64> %sa, <i64 2, i64 1, i64 2, i64 0, i64 1, i64 2, i64 0, i64 1>\n\
+         %m1 = mul nsw <8 x i64> %sb, <i64 1, i64 2, i64 0, i64 1, i64 2, i64 0, i64 1, i64 2>\n\
+         %r = add nsw <8 x i64> %m0, %m1\n  store <8 x i64> %r, ptr %o\n  ret void\n}\n",
+    );
+    assert_eq!(mnemonics(&listing, "pmullw") + mnemonics(&listing, "pmulhw"), 0, "{listing}");
+    assert_eq!(mnemonics(&listing, "pmuludq"), 4, "the pin's count: {listing}");
+}
+
+/// dot and scroll: `(long)a[i] * b[i]` of two loaded `i16` lanes is still
+/// WIDEN-MULT's `pmullw` (dot -O2 6,172 instructions a run, the pin 18,212).
+#[test]
+fn a_wide_multiply_of_two_narrow_variables_stays_narrowed_at_m64() {
+    let listing = m64_backend_listing(
+        "define void @f(ptr %p, ptr %q, ptr %o) {\n  %a = load <8 x i16>, ptr %p\n  %b = load <8 x i16>, ptr %q\n\
+         %ae = sext <8 x i16> %a to <8 x i64>\n  %be = sext <8 x i16> %b to <8 x i64>\n\
+         %m = mul nsw <8 x i64> %ae, %be\n  store <8 x i64> %m, ptr %o\n  ret void\n}\n",
+    );
+    assert!(mnemonics(&listing, "pmullw") > 0, "{listing}");
+}
+
+/// Lane 0 of a `v2i64` known to fit 32 bits is read by `movd r32` (the pin's
+/// `X86upperzero` pattern), one byte under `movq r64`; the predicate
+/// was never true before.
+#[test]
+fn a_v2i64_lane_that_fits_32_bits_is_read_by_movd_at_m64() {
+    let module = "target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n\
+        define i64 @f(ptr %p, ptr %q) {\n  %x = load <2 x i64>, ptr %p\n  %y = load <2 x i64>, ptr %q\n\
+        %s = add <2 x i64> %x, %y\n  %m = lshr <2 x i64> %s, <i64 32, i64 32>\n  store <2 x i64> %m, ptr %q\n\
+        %e = extractelement <2 x i64> %m, i64 0\n  ret i64 %e\n}\n";
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--no-midend"]), module, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(listing.lines().any(|line| line.trim_start().starts_with("movd") && line.contains("eax")), "{listing}");
 }

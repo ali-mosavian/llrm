@@ -3428,11 +3428,15 @@ impl<'a> TypeLegalizer<'a> {
     /// `ExpandIntRes_CTPOP`'s `LibCall` arm for a count too wide for a
     /// register: the routine the target names for `op` of this type
     /// (`__popcountdi2`), called through `makeLibCall`, its `int` result
-    /// widened and split. DEVIATE BC1 (owner softfloat, exit 2026-11-30)
-    /// takes the same arm for the zero-poison clz and ctz (the pin splits those
-    /// into halves). `None` where the action is not `LibCall`, no routine is
-    /// named or the target makes no such call (the pin falls back to the
-    /// split too).
+    /// widened and split. DEVIATE BC1 (owner m68k, exit 2027-01-31, measured
+    /// 2026-12-01 by ablation, llc c3f83d32e0, m68k 68000 only) takes the same
+    /// arm for the zero-poison clz and ctz (the pin splits those into halves).
+    /// QB 68000 off is +626 to +800 B a level (68020 unchanged); 64 clz and 64
+    /// clzll at 68000 -O2 36,570 clk against 56,836 inline (libgcc2's table
+    /// routine built by gcc -m68000, qemu -cpu m68000). Exit: the pin's is no
+    /// larger and no slower at 68000. `None` where the action is not `LibCall`,
+    /// no routine is named or the target makes no such call (the pin falls
+    /// back to the split too).
     fn expand_count_by_libcall(
         &mut self,
         value: SDValue,

@@ -610,7 +610,7 @@ fn distinct_objects(
 /// stores cannot touch what the second load reads when the objects differ.
 /// Any other word store is left as it is, a word.
 ///
-/// DEVIATE 6502-COPY-PAIRS (owner w9, exit 2026-12-05): the pin legalizes
+/// DEVIATE 6502-COPY-PAIRS (owner 6502, exit 2026-12-05): the pin legalizes
 /// i16 to bytes, which gives this and costs the word forms the selector folds
 /// into an add or a compare. Exit: those folds match byte pairs.
 fn lower_word_copy(

@@ -66,15 +66,8 @@ pub fn compare_mbb_priority(
         .then_with(|| lhs.block.cmp(&rhs.block))
 }
 
-/// The copies the pass looks at: moves between any widths, or with the joins
-/// between widths off (DEVIATE C13) only the moves it saw before they
-/// existed, so the work lists and the terminal rule are as they were.
+/// What the pass takes for a copy: a move between any widths.
 type Pick = fn(&crate::model::lir::Insn) -> Option<(crate::model::ir::Held, crate::model::ir::Held)>;
-
-pub(super) fn pick_of(env: &dyn CoalescerEnv) -> Pick {
-    let _ = env;
-    move_copy
-}
 
 /// `isSplitEdge`: a block to vacate to eliminate branches: one predecessor, one
 /// successor, nothing but copies and an unconditional jump.
@@ -172,13 +165,18 @@ fn carried_copies(
         .count()
 }
 
-/// `isLocalCopy`: the copy defines or uses a value that lives in one block.
-fn is_local_copy(
+/// `isLocalCopy`: the copy defines or uses a value that lives in one block,
+/// and neither end is a physical register (a value the coalescer keeps
+/// pinned, [`CoalescerEnv::keeps`]).
+pub(super) fn is_local_copy(
     lis: &mut LiveIntervals,
+    env: &dyn CoalescerEnv,
     copy: InstrKey,
-    pick: Pick,
 ) -> bool {
-    let Some((dst, src)) = pick(lis.instr(copy)) else { return false };
+    let Some((dst, src)) = move_copy(lis.instr(copy)) else { return false };
+    if env.keeps(dst.value) || env.keeps(src.value) {
+        return false;
+    }
     let (src, dst) = (lis.interval_rc(src.value), lis.interval_rc(dst.value));
     lis.interval_is_in_one_mbb(&src).is_some() || lis.interval_is_in_one_mbb(&dst).is_some()
 }
@@ -194,14 +192,16 @@ fn is_terminal_reg(
 }
 
 /// `applyTerminalRule`.
-fn apply_terminal_rule(
+pub(super) fn apply_terminal_rule(
     lis: &mut LiveIntervals,
+    env: &dyn CoalescerEnv,
     copy: InstrKey,
     block: usize,
-    pick: Pick,
 ) -> bool {
+    let pick: Pick = move_copy;
     let Some((dst, src)) = pick(lis.instr(copy)) else { return false };
-    if !is_terminal_reg(lis, dst.value, copy, pick) {
+    // A copy with a physical end is not coalesced by the rule's order.
+    if env.keeps(dst.value) || env.keeps(src.value) || !is_terminal_reg(lis, dst.value, copy, pick) {
         return false;
     }
     // DstReg is a terminal node: does it interfere with any other copy
@@ -219,7 +219,7 @@ fn apply_terminal_rule(
         }
         let other_reg = if other_dst.value == src.value { other_src.value } else { other_dst.value };
         // Check if OtherReg is a non-terminal.
-        if is_terminal_reg(lis, other_reg, other, pick) {
+        if env.keeps(other_reg) || is_terminal_reg(lis, other_reg, other, pick) {
             continue;
         }
         // Check that OtherReg interferes with DstReg.
@@ -283,8 +283,7 @@ impl Coalescer<'_> {
                 self.list(which)[at] = None;
                 continue;
             }
-            let shown =
-                logging().then(|| pick_of(self.env)(self.lis.instr(copy)).map(|(dst, src)| (dst.value, src.value)));
+            let shown = logging().then(|| move_copy(self.lis.instr(copy)).map(|(dst, src)| (dst.value, src.value)));
             let result = join_copy(self.lis, self.env, &mut self.state, &mut current_erased, copy);
             if let Some(Some((dst, src))) = shown {
                 eprintln!(
@@ -311,14 +310,12 @@ impl Coalescer<'_> {
         progress
     }
 
-    /// A copy the work lists take: any move, or with the joins between widths
-    /// off (DEVIATE C13) only the copies the pass joined before they existed,
-    /// so the lists, and the order the joins see, are unchanged.
+    /// A copy the work lists take: any move.
     fn is_listed(
         &self,
         one: &crate::model::lir::Insn,
     ) -> bool {
-        pick_of(self.env)(one).is_some()
+        move_copy(one).is_some()
     }
 
     /// `copyCoalesceInMBB`.
@@ -335,8 +332,8 @@ impl Coalescer<'_> {
         if self.env.joins_global_copies() {
             let (mut local_terminals, mut global_terminals) = (Vec::new(), Vec::new());
             for copy in copies {
-                let terminal = apply_terminal_rule(self.lis, copy, block, pick_of(self.env));
-                match (is_local_copy(self.lis, copy, pick_of(self.env)), terminal) {
+                let terminal = apply_terminal_rule(self.lis, self.env, copy, block);
+                match (is_local_copy(self.lis, self.env, copy), terminal) {
                     (true, true) => local_terminals.push(Some(copy)),
                     (true, false) => self.local.push(Some(copy)),
                     (false, true) => global_terminals.push(Some(copy)),
@@ -350,7 +347,7 @@ impl Coalescer<'_> {
         } else {
             let mut terminals = Vec::new();
             for copy in copies {
-                if apply_terminal_rule(self.lis, copy, block, pick_of(self.env)) {
+                if apply_terminal_rule(self.lis, self.env, copy, block) {
                     terminals.push(Some(copy));
                 } else {
                     self.work.push(Some(copy));
@@ -408,14 +405,14 @@ pub fn run(
         .map(|block| MbbPriority {
             block,
             depth: depth[block],
-            is_split: is_split_edge(lis, block, pick_of(env)),
+            is_split: is_split_edge(lis, block, move_copy),
             connectivity: lis.cfg.preds[block].len() + lis.cfg.succs[block].len(),
             carried: 0,
         })
         .collect();
     if env.joins_loop_carried_first() {
         for info in &mut order {
-            info.carried = carried_copies(lis, depth, info.block, pick_of(env));
+            info.carried = carried_copies(lis, depth, info.block, move_copy);
         }
     }
     order.sort_by(compare_mbb_priority);

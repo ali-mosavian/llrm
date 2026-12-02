@@ -293,7 +293,7 @@ fn test_a_float_compared_with_itself_is_a_nan_test_and_an_int_conversion_is_neve
 #[test]
 fn an_fp128_constant_subtracted_is_added_negated() {
     let out = combined("fp128", "  %r = fsub fp128 %x, 0xL00000000000000004000000000000000\n");
-    assert!(out.contains("fadd fp128 %x, 0xL0000000000000000C000000000000000"), "{out}");
+    assert!(out.contains("fadd fp128 %x, -2.000000e+00"), "{out}");
 }
 
 #[test]

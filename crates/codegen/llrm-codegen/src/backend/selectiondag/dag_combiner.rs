@@ -82,6 +82,40 @@ pub struct HalfMul {
 
 /// `TLI.hasTargetDAGCombine` and `TLI.PerformDAGCombine`.
 pub trait CombineHooks {
+    /// Whether a vector shift by a vector of different amounts lowers. The pin
+    /// assumes every target does (`visitMUL` makes one of a multiply by
+    /// powers of two); one that refuses it keeps the multiply.
+    fn lowers_vector_shift_by_vector(&self) -> bool {
+        true
+    }
+
+    /// `isVectorClearMaskLegal`: whether `and x, mask` of all-zero and
+    /// all-ones lanes may become a shuffle of `x` with zero, of type `vt`
+    /// (`type_legal`: the target's `isTypeLegal(vt)`). The pin's default
+    /// refuses.
+    fn is_vector_clear_mask_legal(
+        &self,
+        _mask: &[i32],
+        _vt: EVT,
+        _type_legal: bool,
+    ) -> bool {
+        false
+    }
+
+    /// Whether a vector multiply of a value that fits half the lane width (an
+    /// extended one) stays a multiply for the target's widening
+    /// multiply-accumulate (`smlal`). The pin's `visitMUL` clear-mask fold
+    /// turns a multiply by lanes of 0 and 1 into `and x, mask`, which the pin
+    /// then constant-folds to a lane-zeroing move; ours left the `and`.
+    /// DEVIATE A64-MATMUL-O2-CLEARMASK arm64 2026-12-31 (closes when ours
+    /// reaches the pin's lane-zeroing form): false by default, the pin's rule.
+    fn keeps_widening_multiply(
+        &self,
+        _vt: EVT,
+    ) -> bool {
+        false
+    }
+
     /// `(mul x, y)` of operands known to fit half the width is the target's
     /// half-by-half multiply. The pin has no such rule: its M68k multiplies
     /// two `i32` with `muls.l` (68020) or a libcall (68000), never `muls.w`.
@@ -642,7 +676,7 @@ pub trait CombineHooks {
     /// `visitSUB`'s `sub C, X` is `xor X, C` where X cannot borrow from C's
     /// bits
     /// ([L4651](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L4651)).
-    /// DEVIATE SW2 (owner w9, 2026-11-08): on only where a target states it;
+    /// DEVIATE SW2 (owner x86, 2026-11-08): on only where a target states it;
     /// the x86 targets do (the Dag switch-over: `c ? 4 : 5` at i16 is `setl;
     /// xor 5`). Exit: every target on, after their integration sweeps.
     fn sub_without_borrow_is_xor(&self) -> bool {
@@ -706,11 +740,12 @@ pub trait CombineHooks {
     /// Whether `BuildUDIV`/`BuildSDIV` put the magic factor first in the
     /// multiply-high, so the dividend is the operand a target that reads one
     /// operand's length (the 486's `mul` early-out) reads. The pin's order is
-    /// (dividend, magic). DEVIATE SD444 (owner w2, exit 2026-12-20; upstream
-    /// check: gcc `expand_mult_highpart` and i386 `mult_bit` at each pin bump):
-    /// off by default. Asked here, not at selection, because only here the
-    /// dividend is still a node whose known bits give its length (a `urem`
-    /// result has its leading zeros; once expanded to `x - q*c` it has none).
+    /// (dividend, magic). DEVIATE SD444 (owner x86-m32, exit 2026-12-20;
+    /// upstream check: gcc `expand_mult_highpart` and i386 `mult_bit` at
+    /// each pin bump): off by default. Asked here, not at selection,
+    /// because only here the dividend is still a node whose known bits give
+    /// its length (a `urem` result has its leading zeros; once expanded to
+    /// `x - q*c` it has none).
     fn multiply_high_magic_first(
         &self,
         _dag: &SelectionDAG,
@@ -739,6 +774,17 @@ pub trait CombineHooks {
     fn is_setcc_type_desirable(
         &self,
         _narrow: EVT,
+        legal: bool,
+    ) -> bool {
+        legal
+    }
+
+    /// `isTypeDesirableForOp(op, vt)`; `legal` is `isTypeLegal(vt)`, the pin's
+    /// default.
+    fn is_type_desirable_for_op(
+        &self,
+        _op: ISD,
+        _vt: EVT,
         legal: bool,
     ) -> bool {
         legal
@@ -3182,6 +3228,74 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         is_not(self.dag, a, b) || is_not(self.dag, b, a)
     }
 
+    /// `XformToShuffleWithZero` ([pin][pin]): `and x, mask` whose mask lanes
+    /// are all ones or zero, at the lane width or any byte multiple below it,
+    /// is a shuffle of `x` with a zero vector, where the target takes that
+    /// clear mask. Not once operations are legal: the shuffles may have been
+    /// lowered.
+    ///
+    /// [pin]:
+    /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L30632
+    fn xform_to_shuffle_with_zero(
+        &mut self,
+        node: SDValue,
+    ) -> Option<SDValue> {
+        if self.legal_operations() {
+            return None;
+        }
+        let vt = self.dag.value_type(node);
+        let lhs = self.dag.operand(node, 0);
+        let mut rhs = self.dag.operand(node, 1);
+        while self.dag.opcode(rhs) == ISD::BitCast {
+            rhs = self.dag.operand(rhs, 0);
+        }
+        if self.dag.opcode(rhs) != ISD::BuildVector {
+            return None;
+        }
+        let rvt = self.dag.value_type(rhs);
+        let (lanes, lane_bits) = (rvt.lanes(), rvt.element().size_in_bits());
+        // Per lane: `None` for an undefined lane, the bits of a constant, or
+        // no mask at all.
+        let lane_values: Option<Vec<Option<u128>>> = (0..lanes as usize)
+            .map(|at| {
+                let lane = self.dag.operand(rhs, at);
+                if self.dag.is_undef(lane) {
+                    return Some(None);
+                }
+                self.dag.constant(lane).or_else(|| self.dag.fp_constant(lane)).map(Some)
+            })
+            .collect();
+        let lane_values = lane_values?;
+        let max_split = if lane_bits % 8 == 0 { lane_bits / 8 } else { 1 };
+        for split in (1..=max_split).filter(|split| lane_bits % split == 0) {
+            let (sub_lanes, sub_bits) = (lanes * split, lane_bits / split);
+            let sub_mask = super::fold::mask(sub_bits);
+            // Lane `i` keeps `x`'s lane `i`, or takes lane `i` of the zero
+            // vector (`i + sub_lanes`); an undefined lane is zero (`x & undef`
+            // is 0, not undef).
+            let indices: Option<Vec<i32>> = (0..sub_lanes)
+                .map(|i| {
+                    match lane_values[(i / split) as usize].map(|bits| bits >> ((i % split) * sub_bits) & sub_mask) {
+                        None | Some(0) => Some((i + sub_lanes) as i32),
+                        Some(sub) if sub == sub_mask => Some(i as i32),
+                        Some(_) => None,
+                    }
+                })
+                .collect();
+            let Some(indices) = indices else { continue };
+            let clear_vt = EVT::vector(MVT::integer(sub_bits)?, sub_lanes);
+            let type_legal = self.tli.is_some_and(|tli| tli.types.is_type_legal(clear_vt));
+            if !self.hooks.is_vector_clear_mask_legal(&indices, clear_vt, type_legal) {
+                continue;
+            }
+            let zero = self.dag.get_constant(0, clear_vt);
+            let x = self.dag.get_node(ISD::BitCast, clear_vt, &[lhs]);
+            let shuffle = self.dag.get_vector_shuffle(clear_vt, x, zero, &indices);
+            return Some(self.dag.get_node(ISD::BitCast, vt, &[shuffle]));
+        }
+        None
+    }
+
     /// `visitAND`, the part `SimplifyDemandedBits` does for it: `(and x, c)` is
     /// `x` when every bit is either set in `c` or known zero in `x`, so
     /// `and (setcc), 1` is the `setcc` (it is 0 or 1 already).
@@ -3229,6 +3343,11 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
                         return Some(n1);
                     }
                 }
+            }
+        }
+        if vt.is_vector() {
+            if let Some(shuffle) = self.xform_to_shuffle_with_zero(node) {
+                return Some(shuffle);
             }
         }
         let all = super::fold::mask(vt.size_in_bits());
@@ -5233,6 +5352,29 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
                 return Some(self.dag.get_node(ISD::Sub, vt, &[zero, shifted]));
             }
         }
+        // A vector of powers of two, one per lane, is a shift lane by lane
+        // (`BuildLogBase2` of a constant vector), until vector operations are
+        // legal.
+        if c1.is_none()
+            && vt.is_vector()
+            && self.level <= CombineLevel::AfterLegalizeVectorOps
+            && self.hooks.lowers_vector_shift_by_vector()
+        {
+            let logs = self
+                .constant_lanes(n1, width)
+                .and_then(
+                    |lanes| lanes
+                        .iter()
+                        .map(|lane| lane.filter(|c| c.is_power_of_two()).map(u128::trailing_zeros))
+                        .collect::<Option<Vec<_>>>(),
+                );
+            if let Some(logs) = logs {
+                let amounts: Vec<SDValue> =
+                    logs.iter().map(|log| self.dag.get_constant(u128::from(*log), vt.element())).collect();
+                let amount = self.dag.get_build_vector(vt, &amounts);
+                return Some(self.dag.get_node(ISD::Shl, vt, &[n0, amount]));
+            }
+        }
         // x * c with x and c in the half: the half multiply, before a chain or
         // the full multiply.
         if let (Some(c), false) = (c1, opaque) {
@@ -5283,7 +5425,52 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
                 return Some(product);
             }
         }
+        // Lanes of 0 (or undefined) and 1 are a clearing mask: `and x, mask`.
+        let and_ok =
+            !self.legal_operations() || self.tli.is_some_and(|tli| tli.is_operation_legal_or_custom(ISD::And, vt));
+        let half = width / 2;
+        let widening = self.hooks.keeps_widening_multiply(vt)
+            && (super::known_bits::num_sign_bits(self.dag, n0) > width - half
+                || super::known_bits::masked_value_is_zero(
+                    self.dag,
+                    n0,
+                    super::fold::mask(width) & !super::fold::mask(half),
+                ));
+        if vt.is_vector() && and_ok && !widening {
+            if let Some(lanes) =
+                self.constant_lanes(n1, width).filter(|lanes| lanes.iter().all(|c| matches!(c, None | Some(0 | 1))))
+            {
+                let scalar = self.dag.value_type(self.dag.operand(n1, 0));
+                let (zero, all) = (self.dag.get_constant(0, scalar), self.dag.get_all_ones_constant(scalar));
+                let mask: Vec<SDValue> = lanes.iter().map(|c| if *c == Some(1) { all } else { zero }).collect();
+                let mask = self.dag.get_build_vector(vt, &mask);
+                return Some(self.dag.get_node(ISD::And, vt, &[n0, mask]));
+            }
+        }
         self.reassociate_ops(ISD::Mul, n0, n1, self.dag.node(node).flags)
+    }
+
+    /// The lanes of a build vector of constants (`matchUnaryPredicate` with
+    /// truncation), each cut to `width`; `None` for an undefined lane. `None`
+    /// for anything else.
+    fn constant_lanes(
+        &self,
+        value: SDValue,
+        width: u32,
+    ) -> Option<Vec<Option<u128>>> {
+        if self.dag.opcode(value) != ISD::BuildVector || self.dag.is_opaque(value) {
+            return None;
+        }
+        let ones = super::fold::mask(width);
+        (0..self.dag.value_type(value).lanes() as usize)
+            .map(|at| {
+                let lane = self.dag.operand(value, at);
+                if self.dag.is_undef(lane) {
+                    return Some(None);
+                }
+                (!self.dag.is_opaque(lane)).then(|| self.dag.constant(lane)).flatten().map(|c| Some(c & ones))
+            })
+            .collect()
     }
 
     /// The nodes of a [`MulPlan`] over the multiplicand `x`.

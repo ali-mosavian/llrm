@@ -9,8 +9,9 @@ use std::fmt::Write;
 pub(crate) const SCOPE_DECL_KIND: &str = "noalias.scope.decl";
 pub(crate) const SCOPE_DECL_NAME: &str = "llvm.experimental.noalias.scope.decl";
 
-use crate::apfloat::ApFloat;
+use crate::apfloat::{ApFloat, IEEE_DOUBLE, IEEE_QUAD};
 use crate::context::{Constant, ConstantExpr, ConstantId, ConstantKind, Context, GlobalId, signed};
+use crate::fpclass::RoundingMode;
 use crate::hash::HashMap;
 use crate::lexer::is_name;
 use crate::module::{
@@ -45,6 +46,20 @@ pub fn functions(module: &Module) -> Vec<(String, String)> {
 }
 
 pub fn module(module: &Module) -> String {
+    printed(module, true)
+}
+
+/// [`module`] without the functions it defines: what a function's code may
+/// read of its module beside its own text (types, variables, declarations,
+/// metadata).
+pub fn surroundings(module: &Module) -> String {
+    printed(module, false)
+}
+
+fn printed(
+    module: &Module,
+    defined: bool,
+) -> String {
     let mut out = String::new();
     let printer = Printer {
         context: &module.context,
@@ -96,7 +111,9 @@ pub fn module(module: &Module) -> String {
     );
     section(&mut out, module.aliases.iter().map(|one| printer.alias(one)));
     for (at, global) in module.globals.iter().enumerate() {
-        if let GlobalKind::Function(function) = &global.kind {
+        if let GlobalKind::Function(function) = &global.kind
+            && (defined || function.is_declaration())
+        {
             if !out.is_empty() {
                 out.push('\n');
             }
@@ -405,40 +422,62 @@ fn float(
     format!("0x{:016X}", value.to_bits())
 }
 
-/// An x86_fp80 as the pin's `writeAPFloatInternal` (AsmWriter.cpp) spells it:
-/// `%e` with 6 digits when that text reads back as the same x86_fp80 (not as
-/// the same double: 0.1 is two values), else the 80 bits, here as `0xK` (the
-/// pin writes `f0x`; its reader takes both, not the double's hex). The text
-/// is read as `digits * 10^e` with both exact in 64 bits, one rounding, like
-/// `APFloat::convertFromString`; beyond 10^27 it is hex. The digits come from
-/// the nearest double: a miss only costs the decimal form, never a wrong
-/// value.
-fn x86_fp80(widened: &ApFloat) -> String {
-    let hex = || format!("0xK{:020X}", widened.to_bits());
-    let value = f64::from_bits(crate::fp80::to_double_bits(widened.to_bits()));
-    if !value.is_finite() {
-        return hex();
+/// A float wider than a double as the pin's `writeAPFloatInternal`
+/// (AsmWriter.cpp) spells it: `%e` with 6 digits when that text reads back as
+/// the same value (not as the same double: 0.1 is two values), else `hex`,
+/// the bits in the caller's `0xK` or `0xL` form (the pin writes `f0x`; its
+/// reader takes all three, not the double's hex). The text is read as `digits
+/// * 10^e` with both exact in the format and one rounding, like
+/// `APFloat::convertFromString`; `reach` is the largest exponent of ten the
+/// format holds exactly, past it the text is hex. The digits come from the
+/// nearest double: a miss only costs the decimal form, never a wrong value.
+fn wide_float(
+    value: &ApFloat,
+    hex: String,
+    reach: i32,
+) -> String {
+    let exact = |number: f64| {
+        let mut one = ApFloat::from_bits(IEEE_DOUBLE, u128::from(number.to_bits()));
+        one.convert(value.get_semantics(), RoundingMode::NearestTiesToEven);
+        one
+    };
+    let mut near = *value;
+    near.convert(IEEE_DOUBLE, RoundingMode::NearestTiesToEven);
+    let double = f64::from_bits(near.to_bits() as u64);
+    if !double.is_finite() {
+        return hex;
     }
-    let text = format!("{value:.6e}");
+    let text = format!("{double:.6e}");
     let (mantissa, exponent) = text.split_once('e').expect("exponent form");
     let negative = mantissa.starts_with('-');
-    let digits: u64 = mantissa.chars().filter(char::is_ascii_digit).collect::<String>().parse().expect("digits");
+    let digits: f64 = mantissa.chars().filter(char::is_ascii_digit).collect::<String>().parse().expect("digits");
     let power: i32 = exponent.parse::<i32>().expect("an exponent") - 6;
-    let ten = crate::fp80::from_integer(10, false);
-    let scale = (0..power.unsigned_abs()).fold(crate::fp80::from_integer(1, false), |one, _| one.times(&ten));
+    let ten = exact(10.0);
+    let scale = (0..power.unsigned_abs()).fold(exact(1.0), |one, _| one.times(&ten));
     let mut read = match power {
-        -27..=-1 => crate::fp80::from_integer(digits, negative).divided_by(&scale),
-        0..=27 => crate::fp80::from_integer(digits, negative).times(&scale),
-        _ => return hex(),
+        p if (-reach..0).contains(&p) => exact(digits).divided_by(&scale),
+        p if (0..=reach).contains(&p) => exact(digits).times(&scale),
+        _ => return hex,
     };
-    if negative && read.is_zero() {
+    if negative {
         read.change_sign();
     }
-    if read.bitwise_is_equal(widened) {
+    if read.bitwise_is_equal(value) {
         format!("{}e{}{:02}", mantissa, if power + 6 < 0 { '-' } else { '+' }, (power + 6).abs())
     } else {
-        hex()
+        hex
     }
+}
+
+/// The largest power of ten an `x86_fp80`'s 64-bit significand holds exactly
+/// (5^27 < 2^64).
+const FP80_TEN_REACH: i32 = 27;
+/// The same for an `fp128`'s 113 bits (5^48 < 2^113).
+const FP128_TEN_REACH: i32 = 48;
+
+/// An `x86_fp80` as `wide_float` spells it, `0xK` and 20 digits in hex.
+fn fp80(value: &ApFloat) -> String {
+    wide_float(value, format!("0xK{:020X}", value.to_bits()), FP80_TEN_REACH)
 }
 
 fn attributes(
@@ -1091,14 +1130,18 @@ impl Printer<'_> {
                 None => unreachable!("an integer constant has an integer type"),
             },
             ConstantKind::Float(_) if matches!(self.types().get(*ty), Type::Float(FloatKind::X86Fp80)) => {
-                x86_fp80(&crate::fp80::value(kind).expect("a double widens to x86_fp80"))
+                fp80(&crate::fp80::value(kind).expect("a double widens to x86_fp80"))
             }
             ConstantKind::Float(bits) => match self.types().get(*ty) {
                 Type::Float(kind) => float(*kind, *bits),
                 _ => unreachable!("a floating constant has a floating type"),
             },
-            ConstantKind::Float80(_) => x86_fp80(&crate::fp80::value(kind).expect("a Float80 is an x86_fp80")),
-            ConstantKind::Float128(bits) => format!("0xL{:016X}{:016X}", *bits as u64, (*bits >> 64) as u64),
+            ConstantKind::Float80(_) => fp80(&crate::fp80::value(kind).expect("a Float80 is an x86_fp80")),
+            ConstantKind::Float128(bits) => wide_float(
+                &ApFloat::from_bits(IEEE_QUAD, *bits),
+                format!("0xL{:016X}{:016X}", *bits as u64, (*bits >> 64) as u64),
+                FP128_TEN_REACH,
+            ),
             ConstantKind::Null => "null".to_owned(),
             ConstantKind::Poison => "poison".to_owned(),
             ConstantKind::Undef => "undef".to_owned(),

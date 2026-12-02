@@ -161,6 +161,8 @@ pub mod effects;
 pub mod ehprepare;
 pub mod exactaddress;
 pub mod executed;
+pub mod reads;
+pub mod reuse;
 pub use llrm_transforms::expansion;
 pub mod blockaddress;
 pub mod farcall;
@@ -278,6 +280,8 @@ pub mod regpressure;
 pub mod regthrash;
 pub mod relayout;
 pub mod returnsplit;
+#[cfg(test)]
+mod reuse_tests;
 pub mod rmw;
 pub mod statustest;
 pub mod vectorsaves;

@@ -118,15 +118,6 @@ pub trait CoalescerEnv {
         false
     }
 
-    /// DEVIATE C13: whether a copy between widths (`CP.isPartial()`) is joined.
-    /// The pin always joins it (`TRI->shouldCoalesce` is the only veto,
-    /// RegisterCoalescer.cpp#L2080); a target whose profitability for these
-    /// joins is not yet known says false. Exit: m68k profitability rule
-    /// (2026-11-15).
-    fn joins_sub_registers(&self) -> bool {
-        true
-    }
-
     /// `canJoinPhys` (RegisterCoalescer.cpp#L1993) joins a copy with a
     /// physical register only when it is reserved. A pinned value stands for a
     /// register that is not (an argument register): joined, a value takes the

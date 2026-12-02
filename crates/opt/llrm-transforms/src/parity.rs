@@ -333,7 +333,7 @@ pub(crate) const REGISTRY: &[Entry] = &[
         "slp@1455",
         Late,
         "slp-vectorizer",
-        "slpvectorize.rs makes vector stores of runs of constant stores (arm64 only: cost-priced, VF down from the register width, DEVIATE SLP1: constants only), slpcompares.rs makes the wide compare the pin's SLP, VectorCombine and InstCombine leave of an and-chain of equalities of adjacent bytes; no vectors; criterion: the chain of eight bytes is one ldr and one cmp as the pin's (tests/slp_compares.rs); exit: vector types in the backend",
+        "slpvectorize.rs makes vector stores of runs of constant stores (arm64 only: cost-priced, VF down from the register width, DEVIATE SLP1 arm64 2026-12-15 (closes when class row SLP lands): constants only), slpcompares.rs makes the wide compare the pin's SLP, VectorCombine and InstCombine leave of an and-chain of equalities of adjacent bytes; no vectors; criterion: the chain of eight bytes is one ldr and one cmp as the pin's (tests/slp_compares.rs); exit: vector types in the backend",
     ),
     // Before the vectorizer, after loop-invariant motion, as gcc's order.
     partial(
@@ -468,6 +468,18 @@ pub(crate) const REGISTRY: &[Entry] = &[
     ),
     entry("floatassign@7", Backend, "x87 stack slots (regalloc, target)", Old, "regalloc-core-poc"),
     entry("floatalloc@8", Backend, "x86-fp-stackifier (X86FloatingPoint.cpp)", Translated, ""),
+    partial(
+        "fixedcopies@9",
+        Backend,
+        "isel fixed-register copies (InstrEmitter.cpp, ScheduleDAGSDNodes)",
+        "criterion: every fixed register operand gets its copy here, the allocator makes none; exit: made at the end of ISel through one shared clobber query (2026-12-13)",
+    ),
+    partial(
+        "coldreadcopies@11",
+        Backend,
+        "isel MinRCSize copies (InstrEmitter.cpp AddRegisterOperand)",
+        "DEVIATE CR-1 greedy-anyisa 2026-12-14: made after the coalescer, whose joins make the cold narrow reads; criterion: the cold narrow-read counter on the 230-EXE Os gate; exit: closes when tryInstructionSplit is translated and the counter is unchanged",
+    ),
     entry("twoaddr@9", Backend, "two-address-instruction", Old, "lir-cleanup-poc"),
     partial(
         "coalesce@10",

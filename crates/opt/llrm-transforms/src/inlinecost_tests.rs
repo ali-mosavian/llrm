@@ -1650,13 +1650,13 @@ b0:
 }
 ";
 
-/// z80 `rotate_small` -O1 576 -> 922 B once `fshl` had a price: the size rule
-/// priced `rotl16(x, 5)` with the callee's variable amount (two library calls,
-/// 27 B against a 10 B call) and kept it out of line with `rotl16(x, n)`. The
-/// copy at a constant amount is three instructions; the rule counts it so
-/// (`isGEPFree` prices with the site's constants).
+/// The size rule priced `rotl16(x, 5)` with the 5 the site passes (three
+/// instructions) where the pin's `isGEPFree` prices only a GEP with the site's
+/// constants: QB `ui_indent.c` m68k -Os, 46 B (68000) and 58 B (68020) larger
+/// than the pin, which inlines the other helper. A callee is priced by its own
+/// operands, a constant argument or not.
 #[test]
-fn the_size_rule_prices_a_callee_with_the_constants_of_the_site() {
+fn the_size_rule_prices_a_callee_by_its_own_operands_not_the_constants_of_the_site() {
     use llrm_mir::tti::{InlinePolicy, SizeRule};
     let policy = InlinePolicy {
         by_size: Some(SizeRule { min_sites: 2, yields_to_negative_cost: false, yields_to_inlinehint: false }),
@@ -1668,7 +1668,7 @@ fn the_size_rule_prices_a_callee_with_the_constants_of_the_site() {
         let (cost, threshold) = priced_with(ROTATE, at, false, CallerSize::OptSize, Some(&tti));
         cost < threshold
     };
-    assert!(inlined(0), "a constant amount: three instructions against a call");
+    assert!(!inlined(0), "a constant amount is still the callee's variable one: two library calls against a call");
     assert!(!inlined(1), "a variable amount keeps the call");
 }
 

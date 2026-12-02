@@ -136,11 +136,13 @@ pub fn target_lowering_with(
     set(&[Mul, SDiv, UDiv], &[MVT::I32], wide);
     set(&[Mul], &[MVT::I64], Action::LibCall);
     set(&[SRem, URem], &[MVT::I8, MVT::I16], Action::Legal);
-    // DEVIATE M68K-REM32 (owner m68k, exit 2026-11-27): from the 68020 there
+    // DEVIATE M68K-REM32 (owner m68k, exit 2027-01-31, measured 2026-12-01 by
+    // ablation, QB qb-canonical 126 modules, llc c3f83d32e0): QB 68020 off is
+    // +18 to +204 B a level, clocks 68020 -O2 +0.14%. From the 68020 there
     // is a 32-bit divide, so `x % y` is `x - (x / y) * y` (the legalizer's own
     // `ExpandNode` for SREM/UREM) and links no `__modsi3`; gcc divides
     // inline. The pin keeps `LibCall` on every CPU (M68kISelLowering.cpp
-    // L100).
+    // L100). Exit: the pin's is no worse on QB m68k.
     set(&[SRem, URem], &[MVT::I32], if m68020 { Action::Expand } else { Action::LibCall });
     for op in [UDivRem, SDivRem, MulHS, MulHU, UMulLoHi, SMulLoHi] {
         set(&[op], &[MVT::I8], Action::Promote);
@@ -174,11 +176,14 @@ pub fn target_lowering_with(
     // table entry, then an indirect jump
     set(&[BrJT], &[MVT::Other], Action::Expand);
     set(&[Select, SetCC, SetCCCarry], &int, Action::Custom);
-    // DEVIATE M68K-ABS-SELECT (owner m68k, exit 2026-11-24): `abs` is a
+    // DEVIATE M68K-ABS-SELECT (owner m68k, exit 2027-01-31, measured 2026-12-01
+    // by ablation, QB qb-canonical 126 modules, llc c3f83d32e0): QB off is
+    // +32 to +118 B every cell, clocks 68020 -O2 equal (0.9997). `abs` is a
     // compare and a conditional negate (`tst`, `bpl`, `neg`), as gcc emits it.
     // The pin keeps `expandABS`, `(x ^ s) - s` for `s = x >>s 31`: a shift by
     // 31 is a register count on the 68000 (`asr.l` takes 1..8 as an
-    // immediate, 6 + 2n clocks) and ties up a second register.
+    // immediate, 6 + 2n clocks) and ties up a second register. Exit: the
+    // pin's is no larger on QB m68k.
     set(&[Abs], &int, Action::Custom);
     set(&[BSwap], &[MVT::I8, MVT::I16], Action::Expand);
     set(&[BSwap], &[MVT::I32], Action::Legal);
@@ -192,7 +197,7 @@ pub fn target_lowering_with(
     // count called against inline: u64 O2 -12 B and +1000 clk (+3% to +18% in
     // all six cells), u32 +24 B, so the 68020 and later stay inline at speed
     // levels; size-built functions choose per module (M68K-SIZE-LIBCALL, see
-    // `libcalls`). Owner m68k. Exit: 2026-11-30.
+    // `libcalls`). Owner m68k; see the marker in `legalize_types`.
     if !m68020 {
         set(&[CtLzZeroPoison, CtTzZeroPoison, CtPop], &[MVT::I32, MVT::I64], Action::LibCall);
     }
@@ -298,12 +303,15 @@ impl llrm_codegen::backend::selectiondag::dag_combiner::CombineHooks for M68kLow
     }
 
     /// DEVIATE M68K-EXT-USES-TRUNC-FREE (owner llrm-target-m68k, exit
-    /// 2026-11-24): `ExtendUsesToFormExtLoad` asks `isTruncateFree`, which
+    /// 2026-12-31): `ExtendUsesToFormExtLoad` asks `isTruncateFree`, which
     /// the pin's m68k leaves false. A data register's low byte or word is
     /// the narrow value, so a load another reader takes narrow is still
     /// widened for a `zext`; with false `mul_words_to_long` is +4 B and
     /// `pattern_fill` -Os +2 B. `is_truncate_free` itself stays false:
-    /// answering it true changed `shift_until_idioms`.
+    /// answering it true changed `shift_until_idioms`. Measured 2026-12-01, the
+    /// pin against this: QB -Os +116 B (68000), +112 B (68020); -O1..-O3
+    /// +64..+230 B; corpus -Os +12/+10 B. Clocks: `mul_words_to_long` -O1
+    /// 68000 -60 and 68020 -O2 +40 for the pin; the rest equal.
     fn extend_uses_truncate_free(
         &self,
         from: EVT,
@@ -385,12 +393,14 @@ impl llrm_codegen::backend::selectiondag::dag_combiner::CombineHooks for M68kLow
         })
     }
 
-    /// DEVIATE M68K-HALF-MUL-CONST (owner m68k, exit 2026-11-24):
-    /// the pin has no half multiply, so `(short n) * 1000` is `ext.l` and
-    /// `muls.l` or `__mulsi3`; gcc has `muls.w #1000,%d1` (4 B). A multiply by
-    /// a constant that fits the half is `muls.w` / `mulu.w` with the
-    /// constant as the immediate unless the level's price takes a chain
-    /// under it.
+    /// DEVIATE M68K-HALF-MUL-CONST (owner m68k, exit 2027-01-31, measured
+    /// 2026-12-01 by ablation, llc c3f83d32e0): QB off is +22 to +884 B
+    /// every cell, clocks 68020 -O2 equal (0.9998). Exit: the pin's is no
+    /// larger on QB m68k. The pin has no half multiply, so `(short n) * 1000`
+    /// is `ext.l` and `muls.l` or `__mulsi3`; gcc has `muls.w #1000,%d1` (4
+    /// B). A multiply by a constant that fits the half is `muls.w` /
+    /// `mulu.w` with the constant as the immediate unless the level's price
+    /// takes a chain under it.
     fn half_multiply_by_constant(
         &self,
         vt: EVT,
@@ -591,11 +601,9 @@ fn lib_call(
         // words of its 12-byte image, the first at the lowest address
         let wide = rets.contains(&f80::bits_type());
         // a C library's `long double` result is in `%fp0`, as the 68881 returns
-        // it: not lowered here, a call of the routine is (`call.rs`)
-        if wide && libm {
-            return None;
-        }
-        let buffer = wide.then(|| dag.create_stack_temporary(12, 2));
+        // it: three words, moved there by `fpret`'s pseudo (`call.rs`)
+        let in_fp0 = wide && libm;
+        let buffer = (wide && !in_fp0).then(|| dag.create_stack_temporary(12, 2));
         if let Some(cell) = buffer {
             let address = dag.get_frame_index(EVT::I32, cell);
             outs.push(Out { pointer: true, sret: true, ..out(address, dag) });
@@ -623,6 +631,9 @@ fn lib_call(
         let mut ins: Vec<In> = Vec::new();
         for &ret in rets {
             if ret == f80::bits_type() {
+                if in_fp0 {
+                    ins.extend([In { arg_vt: EVT::Simple(MVT::F80), ..word }; 3]);
+                }
                 continue;
             }
             if ret == EVT::I64 {
@@ -673,6 +684,11 @@ fn lib_call(
                 };
                 let words = at.map(|place| dag.get_load(EVT::I32, chain, place, info));
                 chain = dag.get_token_factor(&words.map(|word| SDValue { node: word.node, res: 1 }));
+                joined.push(f80::from_image_words(dag, words));
+                continue;
+            }
+            if in_fp0 && ret == f80::bits_type() {
+                let words = [next.next()?, next.next()?, next.next()?];
                 joined.push(f80::from_image_words(dag, words));
                 continue;
             }
@@ -1122,13 +1138,16 @@ fn tst_beats_btst(cpu: Cpu) -> bool {
     })
 }
 
-/// DEVIATE M68K-BTST-SIGN (owner m68k-lsr-addressing, exit 2026-11-30): the
+/// DEVIATE M68K-BTST-SIGN (owner m68k, exit 2026-12-31): the
 /// pin has no counterpart (its `LowerAndToBTST` leaves a constant mask that
 /// fits a `TEST` alone). A mask that is the sign bit of the low byte or word,
 /// `(x & 0x80) != 0` or `(x & 0x8000) != 0` of an `i32`, is the sign of that
 /// part: `tst.b`/`tst.w Dn` (2 B, no copy) and a sign condition, where
 /// `btst #k,Dn` is 4 B and `and.l #imm` 6 B and a copy. Priced from the
-/// tables. Any other single bit stays [`lower_and_to_btst`]'s.
+/// tables. Any other single bit stays [`lower_and_to_btst`]'s. Measured
+/// 2026-12-01, the pin against this: QB +2 B (68000) and +4 B (68020) at every
+/// level, in one object; corpus +2 B and `shift_until_idioms` +150 clk (68000)
+/// and +50 clk (68020), -O1..-O3.
 fn lower_and_to_narrow_sign_test(
     dag: &mut SelectionDAG,
     and: SDValue,
@@ -1153,7 +1172,7 @@ fn lower_and_to_narrow_sign_test(
     Some(dag.get_node(m68kisd::SETCC, EVT::I8, &[code, flags]))
 }
 
-/// DEVIATE M68K-BTST-MEM (owner w9, exit 2026-12-31): the pin's `MxBITPatM`
+/// DEVIATE M68K-BTST-MEM (owner m68k, exit 2026-12-31): the pin's `MxBITPatM`
 /// patterns select `btst` on a byte in memory, but `LowerAndToBTST` makes a
 /// `BTST` only of an `i32` and `getBitTestCondition` extends a byte first, so
 /// no pattern sees a loaded byte. `(load i8 p) & (1 << k)` against zero is
@@ -1214,13 +1233,16 @@ fn lower_and_to_btst(
     if mask == 1 && dag.opcode(op0) == ISD::Srl {
         return Some(bit_test(dag, dag.operand(op0, 0), dag.operand(op0, 1), cc));
     }
-    // DEVIATE M68K-BTST (owner m68k-lsr-addressing, exit 2026-11-30): the pin
+    // DEVIATE M68K-BTST (owner m68k, exit 2026-12-31): the pin
     // takes a constant mask to BTST only when the immediate does not fit a
     // `TEST` (`!isUInt<32>`, M68kISelLowering.cpp#L1731), never at i32. A
     // single bit below the sign bit is `btst #k,Dn` (4 B, no copy, flags Z
     // only: this node's users are `EQ`/`NE`) where the pin's `and.l #imm`
     // takes 6 B and a copy of a live value. Priced per CPU from the tables;
-    // bit 31 stays the sign test (`tst.l`, 2 B).
+    // bit 31 stays the sign test (`tst.l`, 2 B). Measured 2026-12-01, the pin
+    // against this: QB -Os +22 B (68000, 68020), corpus -Os +16 B; corpus
+    // `bitcount_idioms`/`shift_until_idioms` clocks +322/+556 (68000 -O2) and
+    // +92/+227 (68020 -O2), -O1..-O3 alike; QB 68020 -O3 is -26 B for the pin.
     if mask.is_power_of_two() && mask < 1 << 31 && btst_beats_and_immediate(cpu) {
         let bit_no = dag.get_constant(u128::from(mask.trailing_zeros()), EVT::I32);
         return Some(bit_test(dag, op0, bit_no, cc));

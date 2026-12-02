@@ -86,6 +86,7 @@ use crate::backend::codetables;
 use crate::backend::constpool::Pool;
 use crate::backend::cpu::{Profile, ProfileOrName};
 use crate::backend::isel::{self, Selected, Unselected};
+use crate::backend::reads;
 use crate::backend::shadow::{self, Selector};
 use crate::backend::target::Segments;
 use crate::backend::{addressvalues, combiner, constrain, executed, frame, globals, jumps, masm, returnsplit, select};
@@ -198,108 +199,124 @@ pub fn assembled(
     assembled_by(module, abi, code, cpu, segments, isel::m16(), Selector::Old, &llrm_x86_m16::M16, &[], false)
 }
 
-/// What an assembly made of each function, kept for the -Os combiner trial's
-/// second assembly (COMBINER-OS-TRIAL): the function, whether the combiner left
-/// a chain in it, and what its callers were told it writes; and the constants
-/// pool the assembly ended with.
-#[derive(Clone)]
-pub struct Memo {
-    functions: IndexMap<String, (Machined, bool, Option<calleefacts::Written>)>,
-    pool: Pool,
+/// A function as its build made it, and what it left behind: the chain the
+/// combiner left at -Os, the leaf fold made, the pool cells it took.
+#[derive(Clone, PartialEq)]
+pub struct Made {
+    machined: Machined,
+    chain: bool,
+    folded: bool,
+    pooled: (Vec<(Vec<u8>, i64)>, i64),
 }
 
-enum Phase {
-    Off,
-    Recording(Memo),
-    /// Reusing a memo: the functions whose facts differ from it.
-    Reusing(Memo, BTreeSet<String>),
-}
+type Memo = crate::backend::reuse::Memo<Made, reads::Read>;
 
 thread_local! {
-    static PHASE: RefCell<Phase> = const { RefCell::new(Phase::Off) };
+    /// The memo of the compile `memoized` runs, which every assembly in it
+    /// takes its unchanged functions from.
+    static MEMO: RefCell<Option<Rc<Memo>>> = const { RefCell::new(None) };
 }
 
-/// `assemble` with the functions it machines kept: None where it reached no
-/// `assembled_by`.
-pub fn recording<T>(assemble: impl FnOnce() -> T) -> (T, Option<Memo>) {
-    let empty = Memo { functions: IndexMap::default(), pool: Pool::default() };
-    PHASE.with(|phase| *phase.borrow_mut() = Phase::Recording(empty));
-    let made = assemble();
-    let kept = PHASE.with(|phase| match phase.replace(Phase::Off) {
-        Phase::Recording(memo) if !memo.functions.is_empty() => Some(memo),
-        _ => None,
-    });
-    (made, kept)
-}
-
-/// `assemble` with each function the memo holds taken from it, but those the
-/// combiner left a chain in and those that call one whose facts then differ.
-pub fn reusing<T>(
-    memo: &Memo,
-    assemble: impl FnOnce() -> T,
-) -> T {
-    PHASE.with(|phase| *phase.borrow_mut() = Phase::Reusing(memo.clone(), BTreeSet::new()));
-    let made = assemble();
-    PHASE.with(|phase| *phase.borrow_mut() = Phase::Off);
+/// `compile` with each function its assemblies lower kept for the next: a
+/// trial's build takes the functions it did not change.
+pub fn memoized<T>(compile: impl FnOnce() -> T) -> T {
+    let outer = MEMO.with(|memo| memo.replace(Some(Rc::new(Memo::default()))));
+    let made = compile();
+    MEMO.with(|memo| memo.replace(outer));
     made
 }
 
-/// The function `name` as the memo has it, where it stands: no chain was left
-/// in it and no callee's facts changed.
-fn remembered(name: &str) -> Option<Machined> {
-    // `LLRM_NO_COMBINER_REUSE=1`: every function made again, what the reuse
-    // must give the same bytes as.
-    if llrm_support::env_flag!("LLRM_NO_COMBINER_REUSE") {
-        return None;
+/// What a module's functions are keyed by: their texts, their surroundings
+/// and the build's settings. Global ids name data in the code, so their order
+/// is a setting.
+struct Keys {
+    texts: crate::support::hash::HashMap<String, String>,
+    surroundings: Rc<str>,
+    settings: String,
+}
+
+impl Keys {
+    fn of(
+        module: &Module,
+        settings: String,
+    ) -> Self {
+        let names: Vec<&str> = module.globals.iter().map(|global| global.name.as_deref().unwrap_or_default()).collect();
+        Self {
+            texts: llrm_mir::print::functions(module).into_iter().collect(),
+            surroundings: llrm_mir::print::surroundings(module).into(),
+            settings: format!("{settings}\n{}", names.join(",")),
+        }
     }
-    PHASE.with(|phase| match &*phase.borrow() {
-        Phase::Reusing(memo, changed) => {
-            let (made, chain, _) = memo.functions.get(name)?;
-            let stands = !chain && !made.calls.values().any(|callee| changed.contains(callee));
-            llrm_support::debug!("trial", "combiner-os: {name} {}", if stands { "taken" } else { "made again" });
-            stands.then(|| made.clone())
-        }
-        _ => None,
-    })
+
+    fn key(
+        &self,
+        name: &str,
+    ) -> Option<crate::backend::reuse::Key> {
+        Some(crate::backend::reuse::Key {
+            text: crate::backend::reuse::text(name, &self.texts)?,
+            surroundings: self.surroundings.clone(),
+            settings: self.settings.clone(),
+        })
+    }
 }
 
-/// What the assembly just made of `name`: kept when recording, and compared
-/// with the memo's when reusing.
-fn noted(
+/// `name` machined, or taken from the memo where its key and reads stand;
+/// what it left behind noted again either way.
+fn made(
+    module: &Module,
     name: &str,
-    made: &Machined,
-    chain: bool,
-    written: Option<calleefacts::Written>,
-) {
-    PHASE.with(|phase| match &mut *phase.borrow_mut() {
-        Phase::Recording(memo) => {
-            memo.functions.insert(name.to_owned(), (made.clone(), chain, written));
+    abi: &dyn Abi,
+    pool: &Rc<RefCell<Pool>>,
+    target: &Target<'_>,
+    keys: Option<&Keys>,
+) -> Result<Made, String> {
+    let make = || -> Result<(Made, Vec<reads::Read>), String> {
+        // The module's notes so far are not this function's: kept apart and
+        // put back after it.
+        let prior = crate::backend::leaffold::take_folded();
+        let prior_left = combiner::left_at_size();
+        let mark = pool.borrow().mark();
+        let entry = pool.borrow().clone();
+        let (machined, read) = reads::logged(&entry, || {
+            llrm_support::debug::in_function(name, || machined(module, name, abi, pool, target))
+        });
+        let machined = machined?;
+        let folded = crate::backend::leaffold::take_folded();
+        if prior {
+            crate::backend::leaffold::note_folded();
         }
-        Phase::Reusing(memo, changed) => {
-            if memo.functions.get(name).is_none_or(|(_, _, before)| *before != written) {
-                changed.insert(name.to_owned());
-            }
+        let pooled = pool.borrow().since(mark);
+        let chain = combiner::left_at_size();
+        if prior_left {
+            combiner::note_left();
         }
-        Phase::Off => {}
-    });
-}
-
-/// The constants pool to start from: the memo's, so a function taken from it
-/// finds its constants where it left them.
-fn pool_from_memo() -> Option<Pool> {
-    PHASE.with(|phase| match &*phase.borrow() {
-        Phase::Reusing(memo, _) => Some(memo.pool.clone()),
-        _ => None,
-    })
-}
-
-/// Keep the pool the functions were machined into.
-fn pool_kept(pool: &Pool) {
-    PHASE.with(|phase| {
-        if let Phase::Recording(memo) = &mut *phase.borrow_mut() {
-            memo.pool = pool.clone();
+        Ok((Made { machined, chain, folded, pooled }, read))
+    };
+    let memo = MEMO.with(|memo| memo.borrow().clone());
+    let (made, taken) = match (memo, keys.and_then(|keys| keys.key(name))) {
+        (Some(memo), Some(key)) => {
+            let lowered = memo.lowered(
+                name,
+                key,
+                |read| {
+                    let pool = pool.borrow();
+                    read.stands(&reads::Now { facts: target.facts, arch: target.arch, pool: &pool })
+                },
+                |a, b| a == b,
+                make,
+            )?;
+            (lowered.made, lowered.taken)
         }
-    });
+        _ => (make()?.0, false),
+    };
+    llrm_support::debug!("reuse", "{name} {}", if taken { "taken" } else { "made" });
+    if taken {
+        pool.borrow_mut().take(&made.pooled);
+    }
+    if made.folded {
+        crate::backend::leaffold::note_folded();
+    }
+    Ok(made)
 }
 
 /// `module` as masm, its code in the segment `code`, selected by `selection`.
@@ -358,7 +375,7 @@ pub fn assembled_by(
         )
     };
     let mut comdats: std::collections::BTreeMap<String, masm::Comdat> = Default::default();
-    let pool = Rc::new(RefCell::new(pool_from_memo().unwrap_or_else(|| Pool::new(module.globals.len() as i64))));
+    let pool = Rc::new(RefCell::new(Pool::new(module.globals.len() as i64)));
     let classes = Rc::new(RegisterClasses::of(arch));
     let tti = cpu.target().tti();
     let binds_local = tti.as_ref().is_some_and(|tti| tti.ipra_binds_local())
@@ -388,6 +405,14 @@ pub fn assembled_by(
         libcalls,
         reserves_call_frame: true,
     };
+    let keys = MEMO
+        .with(|memo| memo.borrow().is_some())
+        .then(
+            || Keys::of(
+                module,
+                format!("{code} {elf} {selector:?} {:p} {} {segments:?} {libcalls:?} {cpu:?}", selection, arch.name()),
+            ),
+        );
     // Callees first, so what a function that takes part writes is known when
     // its callers are selected.
     let mut done: IndexMap<GlobalId, Machined> = IndexMap::default();
@@ -398,22 +423,15 @@ pub fn assembled_by(
         let global = module.global(id);
         if global.function().is_some_and(|one| !one.is_declaration()) {
             let name = global.name.as_deref().unwrap_or_default();
-            let made = match remembered(name) {
-                Some(made) => made,
-                None => {
-                    let made = llrm_support::debug::in_function(name, || machined(module, name, abi, &pool, &target))?;
-                    if combiner::left_at_size() {
-                        chained.insert(name.to_owned());
-                    }
-                    made
-                }
-            };
+            let made = made(module, name, abi, &pool, &target, keys.as_ref())?;
+            if made.chain {
+                chained.insert(name.to_owned());
+            }
+            let made = made.machined;
             facts.record(name, &made.body, &made.registers, &made.calls);
-            noted(name, &made, chained.contains(name), facts.written(name));
             done.insert(id, made);
         }
     }
-    pool_kept(&pool.borrow());
     if !chained.is_empty() {
         combiner::note_left();
     }
@@ -525,8 +543,19 @@ pub fn assembled_by(
             }
             GlobalKind::Function(function) if !function.is_declaration() => {
                 let unselected = |error: isel::Unselected| format!("@{name}: {}", error.0);
-                let Machined { body, reserve, calls, inline, inline_symbols, far, pops, popped, registers, .. } =
-                    done.swap_remove(&id).expect("every function with a body was machined");
+                let Machined {
+                    body,
+                    reserve,
+                    calls,
+                    inline,
+                    inline_places,
+                    inline_symbols,
+                    far,
+                    pops,
+                    popped,
+                    registers,
+                    ..
+                } = done.swap_remove(&id).expect("every function with a body was machined");
                 let body = timed("masm cleaned returns", || {
                     masm::cleaned_returns(
                         &addressvalues::converted(&body),
@@ -597,7 +626,18 @@ pub fn assembled_by(
                         }
                         callees.insert(
                             *at,
-                            masm::Callee { name: callee.clone(), far: false, pops: 0, code: Some(parts), tail: false },
+                            masm::Callee {
+                                name: callee.clone(),
+                                far: false,
+                                pops: 0,
+                                code: Some(parts),
+                                frame_free: crate::backend::framefree::inline_frame_free(
+                                    u32::from(body.bits),
+                                    target.basic,
+                                    inline_places.get(at),
+                                ),
+                                tail: false,
+                            },
                         );
                         continue;
                     }
@@ -973,7 +1013,7 @@ pub struct Target<'t> {
 /// per-function pipeline: its LIR, returns not yet cleaned, the bytes its
 /// frame reserves below BP, each call's callee by the call's `at` and
 /// which are far, and the bytes it pops.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Machined {
     pub body: LirBody,
     pub reserve: i64,
@@ -1492,6 +1532,7 @@ fn staged(
         saved: pushed,
         vector_saved,
         red_zone: entry.map_or(base.red_zone, |one| one.frame_red_zone),
+        pad_above: entry.map_or(base.pad_above, |one| one.frame_pad_above_locals),
         slot_scratch: entry
             .and_then(|one| target.arch.frame_slot_scratch_of(one))
             .or(base.slot_scratch)
@@ -1556,7 +1597,15 @@ fn staged(
             if target.cpu.size && !target.cpu.register_inline_frees_frame_at_size {
                 !inline.is_empty()
             } else {
-                inline.values().any(|bytes| !crate::backend::framefree::register_operations_only(bytes))
+                inline
+                    .iter()
+                    .any(
+                        |(at, bytes)| !crate::backend::framefree::inline_frame_free(
+                            u32::from(body.bits),
+                            target.basic,
+                            inline_places.get(at),
+                        ) && !crate::backend::framefree::register_operations_only(bytes),
+                    )
             },
             false,
             landing.is_some(),

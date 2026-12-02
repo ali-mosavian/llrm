@@ -217,7 +217,8 @@ impl FunctionPass for Merge {
             crate::memcpyoptimizer::run_impl(unit.context, unit.layout, unit.function, analyses.outer(), unit.declared);
         let bytes = analyses.outer().target().size_costs();
         let runs = self.size || analyses.outer().target().tti().is_some_and(|tti| tti.string_runs_at_speed());
-        let copies = self.widen
+        let widen = self.widen && !analyses.outer().target().tti().is_some_and(|tti| tti.stores_merge_in_backend());
+        let copies = widen
             && !llrm_support::env_flag!("LLRM_NO_MERGE_COPIES")
             && crate::mergestores::merged_copies(
                 unit.context,
@@ -227,7 +228,7 @@ impl FunctionPass for Merge {
                 analyses.outer(),
                 runs.then(|| (&mut *unit.declared, &bytes)),
             );
-        let constants = self.widen
+        let constants = widen
             && crate::mergestores::merged_constants(
                 unit.context,
                 unit.layout,
@@ -1731,8 +1732,8 @@ fn _stored(
 
 /// `TLI->has(LibFunc_memset_pattern16)` of the unit's target: a target stating
 /// no library has the pin's defaults for an unknown OS, which lack it.
-/// DEVIATE MEMSET-PATTERN-ISEL (owner w10, exit 2026-11-24): or one whose isel
-/// lowers the pattern fill to `rep stosw`/`rep stosd` itself
+/// DEVIATE MEMSET-PATTERN-ISEL (owner x86-m16, exit 2026-11-24): or one whose
+/// isel lowers the pattern fill to `rep stosw`/`rep stosd` itself
 /// (`Machine::fills_by_pattern`, x86-m16) instead of the pre-ISel store loop.
 fn _has_memset_pattern(unit: &Unit) -> bool {
     use llrm_mir::libfunc::{Generic, LibFunc, TargetLibraryInfo};

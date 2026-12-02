@@ -697,7 +697,6 @@ fn test_a_constant_the_target_names_its_own_way_is_made_again() {
         joins_global_copies: false,
         joins_pinned_copies: true,
         keeps_split_params: false,
-        joins_sub_registers: true,
         joins_lanes: false,
         joins_loop_carried_first: false,
         regs: None,
@@ -740,7 +739,6 @@ fn test_a_constant_dearer_than_the_copy_it_replaces_is_not_made_again() {
         joins_global_copies: false,
         joins_pinned_copies: true,
         keeps_split_params: false,
-        joins_sub_registers: true,
         joins_lanes: false,
         joins_loop_carried_first: false,
         regs: None,
@@ -818,7 +816,6 @@ fn test_a_join_narrows_the_class_the_next_join_is_judged_against() {
         joins_global_copies: true,
         joins_pinned_copies: true,
         keeps_split_params: false,
-        joins_sub_registers: true,
         joins_lanes: false,
         joins_loop_carried_first: false,
         palettes: palettes.into(),
@@ -1141,57 +1138,6 @@ fn add_at(
     Arc::new(Insn::new(0, None, Some(what), vec![value], vec![value]))
 }
 
-/// A target that switches the joins between widths off (DEVIATE C13).
-struct NoSubRegisterJoins;
-
-impl CoalescerEnv for NoSubRegisterJoins {
-    fn can_share(
-        &self,
-        a: u32,
-        b: u32,
-    ) -> bool {
-        SubRegisters.can_share(a, b)
-    }
-
-    fn can_share_sub(
-        &self,
-        narrow: u32,
-        wide: u32,
-    ) -> bool {
-        SubRegisters.can_share_sub(narrow, wide)
-    }
-
-    fn joins_sub_registers(&self) -> bool {
-        false
-    }
-}
-
-/// m68k joined 16-bit copies of longs into the long (div_constants_short,
-/// 68020 -O1): `movem` 71 -> 89 and 15 of 90 cell-CPU rows worse. A target
-/// that says `joins_sub_registers() == false` keeps the copy, as before the
-/// join existed.
-#[test]
-fn test_a_target_can_leave_every_copy_between_widths_unjoined() {
-    let (wide, c, r) = (def_at(1, 4), copy_at((2, 2), (1, 4)), read_at(2, 2));
-    let was = body(&[(&[wide, Arc::clone(&c), r], &[])]);
-    let mut lis = LiveIntervals::new(&was);
-    lis.interval(1);
-    lis.interval(2);
-    let result = join_copy(&mut lis, &NoSubRegisterJoins, &mut State::new(), &mut Default::default(), c.id());
-    assert_eq!(result, JoinResult::Rejected);
-}
-
-/// The driver sees a copy between widths whatever the target says (#7968):
-/// `join_copy` decides, so a narrow copy that lies inside its wide value joins
-/// even with the joins between widths off.
-#[test]
-fn test_with_the_joins_between_widths_off_the_driver_still_sees_the_copy() {
-    let (narrow, same) = (copy_at((2, 2), (1, 4)), copy_at((3, 4), (1, 4)));
-    for pick in [super::driver::pick_of(&NoSubRegisterJoins), super::driver::pick_of(&SubRegisters)] {
-        assert!(pick(&narrow).is_some() && pick(&same).is_some());
-    }
-}
-
 /// `v1:4 := def; v2:2 := mov v1:4; read v2:2`, the truncating copy of a
 /// sub-register extract (s67 on m68k: 53 of the 89 copies the join left were
 /// "width differs"): the copy goes and the read names `v1` at two bytes.
@@ -1286,7 +1232,6 @@ fn env_with_palettes(palettes: &[(u32, &[RegId])]) -> TargetEnv {
         joins_global_copies: false,
         joins_pinned_copies: true,
         keeps_split_params: false,
-        joins_sub_registers: true,
         joins_lanes: true,
         joins_loop_carried_first: false,
         aliases: Default::default(),
@@ -1349,7 +1294,6 @@ fn test_a_copy_from_a_pinned_argument_is_left_to_the_allocator_when_the_target_s
             aliases: Default::default(),
             should_join: None,
             freq: Vec::new(),
-            joins_sub_registers: true,
             joins_lanes: false,
             joins_loop_carried_first: false,
             regs: None,
@@ -1748,7 +1692,6 @@ fn test_a_target_with_no_opinion_on_a_join_is_not_asked_to_build_one() {
             joins_global_copies: false,
             joins_pinned_copies: true,
             keeps_split_params: false,
-            joins_sub_registers: true,
             joins_lanes: false,
             joins_loop_carried_first: false,
             regs: None,
@@ -1890,7 +1833,6 @@ fn size_copy_of_def_is_remade_after(
         joins_global_copies: false,
         joins_pinned_copies: true,
         keeps_split_params: false,
-        joins_sub_registers: true,
         joins_lanes: false,
         joins_loop_carried_first: false,
         regs: None,
@@ -1906,9 +1848,9 @@ fn size_copy_of_def_is_remade_after(
 
 /// The target's encodings decide at size: a word zero (`xor` 2 B against a 66h
 /// copy, 3 B) is remade, a dword zero is a tie with the copy and stays one, and
-/// so does a constant dearer than the copy. A qword zero is left a copy (C13):
-/// its `xor` beat the REX.W copy (m64 `recgcd`, +2 B) but a remade zero that
-/// spills is a 9 B `movq $0, slot` (jpeg_fixed m64 -Os +42 B,
+/// so does a constant dearer than the copy. A qword zero is left a copy
+/// (WIDE-ZERO-REMAT): its `xor` beat the REX.W copy (m64 `recgcd`, +2 B) but a
+/// remade zero that spills is a 9 B `movq $0, slot` (jpeg_fixed m64 -Os +42 B,
 /// over_aligned_local_after_even_pushes +9).
 #[test]
 fn test_for_size_a_zero_that_stays_read_is_made_again_where_the_target_prices_it() {
@@ -1916,7 +1858,7 @@ fn test_for_size_a_zero_that_stays_read_is_made_again_where_the_target_prices_it
     assert!(size_copy_of_constant_is_remade(0, 2, price()), "xor 2 B against a 3 B copy");
     assert!(!size_copy_of_constant_is_remade(0, 4, price()), "a tie keeps the copy");
     assert!(!size_copy_of_constant_is_remade(7, 2, price()), "5 B against a 3 B copy");
-    assert!(!size_copy_of_constant_is_remade(0, 8, price()), "a qword zero may spill (C13)");
+    assert!(!size_copy_of_constant_is_remade(0, 8, price()), "a qword zero may spill (WIDE-ZERO-REMAT)");
 }
 
 /// A target that states no price keeps DEVIATE C10: at size no copy of a
@@ -1982,4 +1924,85 @@ fn test_a_value_with_many_copies_made_again_is_cut_back_once() {
     assert!(shrunk <= 2, "the source was cut back {shrunk} times for {copies} copies");
     let made_again = names(&lis).iter().filter(|(d, u)| d.len() == 1 && d[0] >= 10 && u.is_empty()).count();
     assert_eq!(made_again, copies as usize, "premise: every copy is made again as the immediate");
+}
+
+/// DEVIATE SPLIT-PARAMS keeps a parameter's copy outside the entry apart. With
+/// fixed copies made before the coalescer, the entry delivers a fresh value and
+/// copies it into the parameter (the live-in `COPY`); the rule looked only at
+/// the delivered value, joined the split, and msort's `lo` held a saved
+/// register from entry: its base-case test came after the pushes.
+#[test]
+fn test_a_parameter_the_entry_copies_out_of_its_delivery_keeps_its_split() {
+    use std::collections::BTreeSet;
+
+    let mut delivery = Insn::new(0, None, None, vec![58], vec![]);
+    delivery.delivers = vec![(Held { value: 58, width: 4, offset: 0 }, RegId::EAX)];
+    let split = copy(46, 1);
+    let was = body(&[(&[Arc::new(delivery), copy(1, 58), read(1)], &[1]), (&[Arc::clone(&split), read(46)], &[])]);
+    let palette: BTreeSet<RegId> = [RegId::EAX, RegId::EBX].into_iter().collect();
+    let env = TargetEnv {
+        palettes: IndexMap::from_iter([1, 46, 58].map(|value| (value, std::rc::Rc::new(palette.clone())))).into(),
+        pins: IndexMap::from_iter([(58, RegId::EAX)]),
+        size: false,
+        keep_pinned: true,
+        aliases: Default::default(),
+        should_join: None,
+        freq: Vec::new(),
+        remat: None,
+        remat_wins: None,
+        joins_global_copies: true,
+        joins_pinned_copies: false,
+        keeps_split_params: true,
+        joins_lanes: false,
+        joins_loop_carried_first: false,
+        regs: None,
+        kind_of: None,
+        kinds: Default::default(),
+        check_kinds: false,
+        free_when_unnarrowed: false,
+    };
+    let mut lis = LiveIntervals::new(&was);
+    let result = join_copy(&mut lis, &env, &mut State::new(), &mut Default::default(), split.id());
+    assert_eq!(result, JoinResult::Rejected, "the parameter's split was joined back into the entry's value");
+}
+
+/// `isLocalCopy` and `applyTerminalRule` pass over a copy with a physical end
+/// (RegisterCoalescer.cpp, `SrcReg.isPhysical() || DstReg.isPhysical()`): a
+/// value kept pinned (`FixedCopies`' register) is one. Ours listed the copy
+/// into a fixed register as local, ahead of the copies the pin tries first.
+#[test]
+fn test_a_copy_into_a_kept_pinned_value_is_neither_local_nor_terminal() {
+    use std::collections::BTreeSet;
+
+    let into = copy(2, 1);
+    let was = body(&[(&[constant_named(1, "CONST_I32"), Arc::clone(&into), read(2)], &[])]);
+    let palette: BTreeSet<RegId> = [RegId::EAX, RegId::EBX].into_iter().collect();
+    let env = |keep_pinned: bool| TargetEnv {
+        palettes: IndexMap::from_iter([1, 2].map(|value| (value, std::rc::Rc::new(palette.clone())))).into(),
+        pins: IndexMap::from_iter([(2, RegId::EAX)]),
+        size: false,
+        keep_pinned,
+        aliases: Default::default(),
+        should_join: None,
+        freq: Vec::new(),
+        remat: None,
+        remat_wins: None,
+        joins_global_copies: true,
+        joins_pinned_copies: false,
+        keeps_split_params: false,
+        joins_lanes: false,
+        joins_loop_carried_first: false,
+        regs: None,
+        kind_of: None,
+        kinds: Default::default(),
+        check_kinds: false,
+        free_when_unnarrowed: false,
+    };
+    let mut lis = LiveIntervals::new(&was);
+    assert!(
+        super::driver::is_local_copy(&mut lis, &env(false), into.id()),
+        "premise: a copy inside one block is local"
+    );
+    assert!(!super::driver::is_local_copy(&mut lis, &env(true), into.id()), "a copy into a fixed register was local");
+    assert!(!super::driver::apply_terminal_rule(&mut lis, &env(true), into.id(), 0));
 }

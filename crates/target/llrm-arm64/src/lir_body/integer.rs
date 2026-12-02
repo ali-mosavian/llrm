@@ -103,17 +103,32 @@ fn long_multiply(op: Mul3) -> bool {
     matches!(op, Mul3::Smaddl | Mul3::Smsubl | Mul3::Umaddl | Mul3::Umsubl)
 }
 
+/// `register` as an operand where register 31 is the stack pointer.
+fn stack_or_gpr(
+    register: Gpr,
+    width: Width,
+) -> Loc {
+    if register == Gpr::R31 {
+        Loc::Reg(LirRegLoc { register: super::viewed(crate::reg::SP, width.bits()), width: width.bits() / 8 })
+    } else {
+        gpr_loc(register, width)
+    }
+}
+
 pub(super) fn to(
     cx: &mut To,
     inst: &Inst,
 ) -> Result<Option<Semantics>, Unmapped> {
     let g = gpr_loc;
     Ok(Some(match inst {
+        // Register 31 of an immediate add is the stack pointer (the
+        // destination too, unless the add sets the flags), not the zero
+        // register: `add x, sp, #0` is a `stacksave`, a read no phase may move.
         Inst::AddSubImm { op, width, rd, rn, imm12, shift12 } => semantics(
             Operation::Binary,
             add_sub_name(*op, *width, "ri"),
-            vec![g(*rd, *width)],
-            vec![g(*rn, *width), imm(i64::from(*imm12)), imm(i64::from(*shift12))],
+            vec![if op.set_flags { g(*rd, *width) } else { stack_or_gpr(*rd, *width) }],
+            vec![stack_or_gpr(*rn, *width), imm(i64::from(*imm12)), imm(i64::from(*shift12))],
             None,
         ),
         Inst::AddSubShifted { op, width, rd, rn, rm, shift, amount } => semantics(
