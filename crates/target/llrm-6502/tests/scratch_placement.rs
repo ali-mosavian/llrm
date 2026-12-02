@@ -19,8 +19,9 @@ fn a_routine_holding_scratch_cells_is_priced_with_them_in_zero_page() {
 }
 
 /// The estimate a trial reads counts code, never the length of a symbol: the
-/// same function calling a callee with a longer name is the same bytes (`llrm-cc
-/// -c` file size counts the name, and read a 6502 growth that was not there).
+/// same function calling a callee with a longer name is the same bytes
+/// (`llrm-cc -c` file size counts the name, and read a 6502 growth that was not
+/// there).
 #[test]
 fn a_longer_callee_name_is_the_same_code_bytes() {
     use llrm_6502::driver::{Level, Request, assembly};
