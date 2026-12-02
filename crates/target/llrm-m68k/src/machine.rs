@@ -491,7 +491,7 @@ impl Tti for M68k {
         "M68k"
     }
 
-    /// DEVIATE SINK-COMMON-SIZE (owner anyisa, exit 2026-12-05;
+    /// DEVIATE SINK-COMMON-SIZE-M68K (owner m68k, exit 2026-12-05;
     /// M32-SINK-COMMON-SIZE, gcc `-fcrossjumping`): at -Os SimplifyCFG
     /// sinks common code in every slot; the pin does so only in the late
     /// one. Priced by the phis it makes.
@@ -604,8 +604,8 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE MERGEFUNC-OS (owner m68k, exit 2026-11-24; z80 and x86 m32 have
-    /// it): `MergeFunctions` is off in the pin's pipeline; at -Os two
+    /// DEVIATE MERGEFUNC-OS-M68K (owner m68k, exit 2026-11-24; z80 and x86 m32
+    /// have it): `MergeFunctions` is off in the pin's pipeline; at -Os two
     /// functions of one body are one, the other a `bra` to it. gcc's
     /// `-fipa-icf` folds them (shift_int32_variable: `shl`/`shl2`,
     /// `shr`/`shr2`, `sar`/`sar2`).

@@ -221,7 +221,7 @@ impl Tti for Z80Tti {
         true
     }
 
-    /// DEVIATE MERGEFUNC-OS (owner z80, exit 2026-11-24; x86 joins it):
+    /// DEVIATE MERGEFUNC-OS-Z80 (owner z80, exit 2026-11-24; x86 joins it):
     /// `MergeFunctions` is off in the pin's pipeline; at -Os/-Oz two
     /// functions of one body are one (shl_long_by_one: `twice` and
     /// `twice_signed`).
@@ -588,7 +588,7 @@ impl Tti for Z80Tti {
         SPEED_MILLICLOCKS_PER_BYTE
     }
 
-    /// DEVIATE INL-SPEED-OS (owner z80, exit 2026-12-05): see
+    /// DEVIATE INL-SPEED-OS-Z80 (owner z80, exit 2026-12-05): see
     /// `Tti::inline_trial_speed_at_size`. A call in a loop of 16 trips or
     /// more is tried inlined at -Os and -Oz and kept where the module shrinks
     /// or the copy saves clocks for a few bytes.
