@@ -2389,6 +2389,11 @@ pub trait Tti {
         false
     }
 
+    /// `Tuning::stores_merge_in_backend`.
+    fn stores_merge_in_backend(&self) -> bool {
+        false
+    }
+
     /// `Tuning::lftr_any_stride` (DEVIATE LFTR1).
     fn lftr_any_stride(&self) -> bool {
         false
