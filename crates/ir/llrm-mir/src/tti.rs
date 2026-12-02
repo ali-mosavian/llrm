@@ -1702,14 +1702,6 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE ARM64-NEST-O3-INNER (owner arm64, exit 2026-11-24): at -O3 an
-    /// innermost loop directly inside a loop of known trips is unrolled by the
-    /// pin's threshold alone, unpriced (see `full_unroll_pays`). False: it is
-    /// priced like any other loop.
-    fn unroll_pin_decides_inner_of_known_trips(&self) -> bool {
-        false
-    }
-
     /// DEVIATE PHICONST-2 (owner x86-m32, exit 2026-12-22, measured 2026-12-01
     /// by ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
     /// minus ours: x_cordic m32 -O3 +3.0% clk (+800), equal bytes; goes when

@@ -1083,7 +1083,8 @@ pub fn lower_vsetcc(
 /// `v2i16`) is one scalar load into a vector register, then widened by
 /// extensions in registers. DEVIATE VEC12 arm64 2026-12-15 (closes when class
 /// row VEC lands): `v2i8`, which the pin loads as an `f16`, has no type here
-/// and is declined, and so is a volatile access.
+/// and is declined. A volatile access is declined as the pin's
+/// `isEligibleForSmallVectorLoadOpt` does.
 pub fn lower_small_vector_ext_load(
     dag: &mut SelectionDAG,
     node: SDValue,
