@@ -713,7 +713,7 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE BACKTHREAD-REL (owner wasm-3, exit 2026-12-15; row
+    /// DEVIATE BACKTHREAD-REL-M68K (owner wasm-3, exit 2026-12-15; row
     /// M68K-WORDCMP-O3): the compares of one pair of values decide each other
     /// along a path, as gcc's `threadfull1` and `vrp1` do. Not on the 68000:
     /// the threaded `word_compare_branches` loop falls under its full-unroll
