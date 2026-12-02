@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/arithmetic.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/arithmetic.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/arithmetic.rs sha256:be88f3ad9dc12afeea132e1313ca6fa845cce06436e1bab64f692c9936ff820f -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/arithmetic.rs sha256:1b9546025200474040bb81e87835d0ac1ffbdc37637abecfe1ce0e76434afc82 -->
 
 # arithmetic
 
@@ -36,8 +36,10 @@ again.
 
 The divide-by-constant price (`product` in `div_prices`) is the one
 decomposition `combineMul` emits (`pin_mul_expr`), so a divide is priced as
-emitted; a multiply the pin leaves as `imul` stays one. The old-isel readers
-(`isel/matcher.rs`, `isel.rs`) are reached only by `--isel=old`.
+emitted; a multiply the pin leaves as `imul` stays one at m32 and m64
+(DEVIATE SD446-MUL dropped); m16 -O2 chains it in a hot block (DEVIATE
+SD446-MUL-M16). The old-isel readers (`isel/matcher.rs`, `isel.rs`) are
+reached only by `--isel=old`.
 
 ## Example
 What the ranking answers on a 486 (`targets::tuned_for(M32, "486")`):
