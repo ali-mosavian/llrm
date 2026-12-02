@@ -280,8 +280,18 @@ fn a_byte_divisor_call_stores_nothing_to_the_cells_it_ignores() {
     for level in [Level::O2, Level::O3] {
         let text = asm(ir, level);
         assert!(text.contains("_byte"), "{level:?}: no byte divisor call:\n{text}");
+        // A store to one of the cells is a zero kept for the ignored bytes only
+        // when `lda #0` is what it stores: the entry copy of `%p` may
+        // live in `rc6`/`rc7` (#11058's copy order puts it there).
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
         for cell in ["rc5", "rc6", "rc7"] {
-            assert!(!text.contains(&format!("sta {cell}\n")), "{level:?}: a store to {cell}:\n{text}");
+            let store = format!("sta {cell}");
+            for (at, line) in lines.iter().enumerate() {
+                assert!(
+                    *line != store || at == 0 || lines[at - 1] != "lda #0",
+                    "{level:?}: a zero stored to {cell}:\n{text}"
+                );
+            }
         }
     }
 }

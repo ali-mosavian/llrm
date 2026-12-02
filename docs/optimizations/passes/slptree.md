@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slptree.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slptree.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:ddd7f2970c322a0f2618421c8fe530623b91eb10a82d48fe8b7f241124340832 -->
+<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:c27e380742c1e3a374ddd31455c2f707fa236d505ab400be6c7d9c99f03fe5c4 -->
 
 # slptree
 
@@ -25,21 +25,21 @@ extract of its lane; the tree is taken below the `slp-threshold` of 0.
 `vectorizeTree` makes each bundle's vector after its last scalar, and the
 vector store at the last store.
 
-DEVIATE SLP1 arm64 2026-12-15 (closes when class row SLP lands): the tree has no reordered or
-reversed loads, no alternate-opcode or gather-of-loads entries and
-no operand look-ahead past the shallow score; the scale by the loop's trip
-count is left out (it multiplies every entry alike, so the sign of the
-total is the same). A scalar the tree uses
+DEVIATE SLP1 arm64 2026-12-15 (closes when class row SLP lands): the tree
+has no reordered or reversed loads, no alternate-opcode or gather-of-loads
+entries and no operand look-ahead past the shallow score; the scale by the
+loop's trip count is left out (it multiplies every entry alike, so the sign
+of the total is the same). A scalar the tree uses
 as a gather lane, or an external user placed before its bundle's last
 scalar, makes the tree not form (the pin's scheduler may order it).
 
-DEVIATE SLP3 arm64 2026-12-15 (closes when class row SLP lands): `BlockScheduling`'s dependency
-graph is not built: a load that stands after one of the window's stores must
-be one that `BasicAA`, scoped-noalias and TBAA say cannot read its bytes,
-and nothing else between the first load and the last store may write memory,
-nor read it after the first store. A load or store between the window's
-stores that `BasicAA`, scoped-noalias and TBAA say cannot touch their bytes
-may stay (`StoreSeparation`); a call may not.
+DEVIATE SLP3 arm64 2026-12-15 (closes when class row SLP lands):
+`BlockScheduling`'s dependency graph is not built: a load that stands after
+one of the window's stores must be one that `BasicAA`, scoped-noalias and
+TBAA say cannot read its bytes, and nothing else between the first load and
+the last store may write memory, nor read it after the first store. A load
+or store between the window's stores that `BasicAA`, scoped-noalias and TBAA
+say cannot touch their bytes may stay (`StoreSeparation`); a call may not.
 
 ## Runs
 Under `slpvectorize`, on a window of stores whose values are not all
