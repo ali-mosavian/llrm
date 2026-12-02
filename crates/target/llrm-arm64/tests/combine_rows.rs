@@ -69,9 +69,10 @@ fn a_product_read_twice_stays_a_mul() {
 }
 
 /// A64-MATMUL-O2-CLEARMASK: a widening multiply by a vector of 0 and 1 lanes
-/// became `and x, mask` (the pin's `visitMUL` clear mask), which left no
-/// `mul` of halves for `smlal`: matmul -O2 ran 934 instructions above an empty
-/// main against 875 with the fix, an `and` for each lost `smlal`.
+/// became `and x, mask` in our DAG (the clear mask of the pin's `visitMUL`),
+/// which left no `mul` of halves for `smlal`: matmul -O2 ran 934 instructions
+/// above an empty main against 875 with the fix, an `and` for each lost
+/// `smlal`.
 #[test]
 fn a_widening_multiply_by_zero_and_one_lanes_is_still_a_smlal() {
     let body = |lanes: &str| {

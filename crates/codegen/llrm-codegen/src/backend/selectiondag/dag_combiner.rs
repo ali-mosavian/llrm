@@ -104,11 +104,11 @@ pub trait CombineHooks {
 
     /// Whether a vector multiply of a value that fits half the lane width (an
     /// extended one) stays a multiply for the target's widening
-    /// multiply-accumulate (`smlal`), where the pin's
-    /// `visitMUL` makes `and x, mask` of a multiply by lanes of 0 and 1.
-    /// DEVIATE A64-MATMUL-O2-CLEARMASK arm64 2026-12-31 (closes when the pin's
-    /// own arm64 output is shown to keep the multiply, or the target's fusion
-    /// sees through the mask): false by default, the pin's rule.
+    /// multiply-accumulate (`smlal`). The pin's `visitMUL` clear-mask fold
+    /// turns a multiply by lanes of 0 and 1 into `and x, mask`, which the pin
+    /// then constant-folds to a lane-zeroing move; ours left the `and`.
+    /// DEVIATE A64-MATMUL-O2-CLEARMASK arm64 2026-12-31 (closes when ours
+    /// reaches the pin's lane-zeroing form): false by default, the pin's rule.
     fn keeps_widening_multiply(
         &self,
         _vt: EVT,
