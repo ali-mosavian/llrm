@@ -5483,7 +5483,8 @@ fn a_node_made_by_the_address_matcher_is_selected_after_its_user_at_m64() {
 /// At m64 `x * 10`, `x * 7` and `x * 5` are the pin's `combineMul` forms, no
 /// `imul`: `add; lea`, `lea; sub` and one `lea`. The pin's `llc -O2` on
 /// `y - x * c` (x86_64-unknown-linux-gnu) gives `addl; leal (,,4)`, `leal
-/// (,8); subl` and `leal (,,4)`; SD447 had kept the `imul` for 10 and 7.
+/// (,8); subl` and `leal (,,4)`; SD447, dropped in the same change as this
+/// test, had kept the `imul` for 10 and 7.
 #[test]
 fn a_multiply_by_10_7_or_5_is_the_pins_lea_form_at_m64() {
     let listing = |c: u32| {
