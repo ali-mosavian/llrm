@@ -138,7 +138,7 @@ fn wide_kind(
 /// FastISel's block for each block of `function` in layout order: a block it
 /// cannot take is none, and the DAG path builds it. A function it cannot take
 /// at all is an empty list.
-// DEVIATE F1: hand-written subset; exit 2026-11-27 (a generator over
+// DEVIATE F1-FASTISEL: hand-written subset; exit 2026-11-27 (a generator over
 // X86GenFastISel.inc). DEVIATE F2: fallback by block, not by instruction (the
 // pin sends the failing instruction and the ones before it); exit 2026-11-30 if
 // blocks that decline stay over 10% of the blocks. DEVIATE F3: no FP, vector,

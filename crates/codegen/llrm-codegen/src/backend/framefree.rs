@@ -309,8 +309,8 @@ pub enum Pinned {
 /// whether the function described by `body` (its calls' popped bytes in
 /// `pops`) keeps a dedicated frame register.
 ///
-/// DEVIATE F1: the target allows freeing the register only in 32-bit code
-/// (`registers.optional`, `body.bits`): real mode has no stack-pointer
+/// DEVIATE F1-FRAMEFREE: the target allows freeing the register only in 32-bit
+/// code (`registers.optional`, `body.bits`): real mode has no stack-pointer
 /// addressing. DEVIATE F2: `returns_twice` keeps it, as `longjmp` restores the
 /// register as a value. DEVIATE F3: debug variables not located by the CFA
 /// keep it. `inline` code is `hasInlineAsm`'s opaque stack effect; `landing`
