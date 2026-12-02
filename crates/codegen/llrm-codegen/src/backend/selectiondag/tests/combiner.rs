@@ -58,7 +58,6 @@ fn x86(
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
-            profile: None,
         },
         level,
     )
@@ -182,7 +181,6 @@ fn an_i16_multiply_is_a_chain_where_the_target_asks_and_an_imul_otherwise() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
-            profile: None,
         };
         DagCombiner::new(&mut dag, &mut lowering, CombineLevel::AfterLegalizeTypes).run();
         dag.opcode(dag.get_root())
@@ -211,7 +209,6 @@ fn an_i16_multiply_is_a_chain_where_the_target_asks_and_an_imul_otherwise() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
-            profile: None,
         };
         DagCombiner::new(&mut dag, &mut lowering, CombineLevel::AfterLegalizeTypes).run();
         let mut todo = vec![dag.get_root()];
@@ -235,55 +232,35 @@ fn an_i16_multiply_is_a_chain_where_the_target_asks_and_an_imul_otherwise() {
     assert_eq!(shape(7, true, false), ISD::Sub);
 }
 
-/// An `imul` by 43 is 26 clocks on a 486 at m16 where a chain is 16: the pin's
-/// `combineMul` has no case for 43. m16 trades 1 clock for 2 B at speed, so
-/// the chain is built in a loop (frequency 8) and not in straight-line code,
-/// never at `minsize`, and not where the target has no rate.
+/// A multiply by 43 is the pin's `imul`: `combineMul` has no case for it and
+/// the clock-priced chain that replaced it (DEVIATE SD446-MUL) is gone, at any
+/// hotness and rate.
 #[test]
-fn a_constant_the_pin_leaves_an_imul_is_the_chain_where_the_block_is_hot() {
-    use super::super::x86_lowering::MulPricing;
-    let m16 = crate::backend::cpu::tuned_for(&llrm_x86_m16::M16, "486", false).expect("a cpu");
-    let shape = |freq: f64, rate: i64, min_size: bool, priced: bool| {
-        let mut dag = dag();
-        let x = load(&mut dag, EVT::I32, 1);
-        let product = mul_by(&mut dag, x, 43);
-        dag.set_root(product);
-        let tli = TargetLowering::x86_32(Features::default(), MVT::I32);
-        let pricing = MulPricing {
-            cpu: m16,
-            arch: &llrm_x86_m16::M16,
-            freq,
-            milliclocks_per_byte: rate,
-            by_clocks: false,
-            price_pin: false,
-        };
-        let mut lowering = X86Lowering {
-            multiply_early_out: None,
-            locked_stack_op: Default::default(),
-            imul_if_smaller: false,
-            for_size: false,
-            hot_chains: false,
-            share_products: false,
-            cmov: false,
-            sse2: false,
-            min_size,
-            three_address_adds: false,
-            i16_mul_chains: false,
-            sext_load: false,
-            zext_free: false,
-            branch_constant_selects: false,
-            status_word_tests: false,
-            profile: priced.then_some(pricing),
-        };
-        DagCombiner::new(&mut dag, &mut lowering, CombineLevel::AfterLegalizeTypes).with_tli(&tli).run();
-        dag.opcode(dag.get_root())
+fn a_constant_the_pin_leaves_an_imul_stays_one() {
+    let mut dag = dag();
+    let x = load(&mut dag, EVT::I32, 1);
+    let product = mul_by(&mut dag, x, 43);
+    dag.set_root(product);
+    let tli = TargetLowering::x86_32(Features::default(), MVT::I32);
+    let mut lowering = X86Lowering {
+        multiply_early_out: None,
+        locked_stack_op: Default::default(),
+        imul_if_smaller: false,
+        for_size: false,
+        hot_chains: false,
+        share_products: false,
+        cmov: false,
+        sse2: false,
+        min_size: false,
+        three_address_adds: false,
+        i16_mul_chains: false,
+        sext_load: false,
+        zext_free: false,
+        branch_constant_selects: false,
+        status_word_tests: false,
     };
-    assert_ne!(shape(8.0, 500, false, true), x86isd::MUL_IMM, "hot: 43 kept the imul");
-    assert_ne!(shape(8.0, 500, false, true), ISD::Mul, "hot: 43 kept the multiply");
-    assert_eq!(shape(1.0, 500, false, true), ISD::Mul, "run once: the bytes are not worth it");
-    assert_eq!(shape(8.0, 0, false, true), ISD::Mul, "no rate: the pin's imul");
-    assert_eq!(shape(8.0, 500, false, false), ISD::Mul, "no pricing: the pin's imul");
-    assert_eq!(shape(8.0, 500, true, true), ISD::Mul, "minsize grew");
+    DagCombiner::new(&mut dag, &mut lowering, CombineLevel::AfterLegalizeTypes).with_tli(&tli).run();
+    assert_eq!(dag.opcode(dag.get_root()), ISD::Mul);
 }
 
 /// The `i16` multiply chain is built where `i16` is not promoted and nowhere
@@ -317,7 +294,6 @@ fn the_i16_chain_is_built_exactly_where_i16_is_not_promoted() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
-            profile: None,
         };
         assert_eq!(promotes_i16(&tli), promotes);
         assert_eq!(lowering.promote_type(&dag, &tli, sum).is_some(), promotes);
@@ -465,7 +441,6 @@ fn a_not_of_a_float_compare_does_not_make_a_code_the_target_expands() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
-            profile: None,
         },
         CombineLevel::AfterLegalizeDag,
     )

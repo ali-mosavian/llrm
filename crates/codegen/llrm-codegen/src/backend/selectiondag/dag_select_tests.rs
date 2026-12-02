@@ -166,7 +166,6 @@ fn through(text: &str) -> Result<Vec<Vec<String>>, String> {
                 zext_free: false,
                 branch_constant_selects: false,
                 status_word_tests: false,
-                profile: None,
             },
             &selector,
             &mut hooks(),
@@ -264,7 +263,6 @@ fn the_combiner_runs_between_the_legalizers() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
-            profile: None,
         },
         &machine,
     )
@@ -331,13 +329,13 @@ fn a_dag_target_is_preprocessed_once_before_it_selects() {
     use super::select::{X86Chooser, X86Target};
 
     struct Recording<'a> {
-        inner: X86Target<'a, 'a>,
+        inner: X86Target<'a>,
         log: Vec<&'static str>,
     }
     impl<'a> DagTarget for Recording<'a> {
-        type Lowering = X86Lowering<'a>;
+        type Lowering = X86Lowering;
 
-        fn phases(&mut self) -> Phases<'_, X86Lowering<'a>> {
+        fn phases(&mut self) -> Phases<'_, X86Lowering> {
             self.log.push("legalize");
             self.inner.phases()
         }
@@ -396,7 +394,6 @@ fn a_dag_target_is_preprocessed_once_before_it_selects() {
                 zext_free: false,
                 branch_constant_selects: false,
                 status_word_tests: false,
-                profile: None,
             },
             hooks(),
         );

@@ -36,7 +36,7 @@ again.
 
 The divide-by-constant price (`product` in `div_prices`) is the one
 decomposition `combineMul` emits (`pin_mul_expr`), so a divide is priced as
-emitted; a multiply the pin leaves as `imul` is chained under DEVIATE SD446-MUL.
+emitted; a multiply the pin leaves as `imul` stays one (DEVIATE SD446-MUL dropped).
 The old-isel readers (`isel/matcher.rs`, `isel.rs`) are reached only by
 `--isel=old`.
 

@@ -20,12 +20,12 @@ use llrm_x86_dagisel::x86_select::select_node;
 use super::x86_lowering::X86Lowering;
 
 /// x86 as a [`DagTarget`]: its lowering tables, hooks and selector tables.
-pub struct X86Target<'a, 'p> {
+pub struct X86Target<'a> {
     /// What the blocks selected before this one learned of the registers they
     /// copy (`FunctionLoweringInfo::LiveOutRegInfo`).
     pub live: &'a mut llrm_codegen::backend::selectiondag::function_lowering::FunctionLoweringInfo,
     pub tli: &'a TargetLowering,
-    pub lowering: &'a mut X86Lowering<'p>,
+    pub lowering: &'a mut X86Lowering,
     pub chooser: X86Chooser<'a>,
     pub arch: &'a dyn llrm_target::Target,
 }
@@ -46,10 +46,10 @@ impl Select for X86Chooser<'_> {
     }
 }
 
-impl<'p> DagTarget for X86Target<'_, 'p> {
-    type Lowering = X86Lowering<'p>;
+impl DagTarget for X86Target<'_> {
+    type Lowering = X86Lowering;
 
-    fn phases(&mut self) -> Phases<'_, X86Lowering<'p>> {
+    fn phases(&mut self) -> Phases<'_, X86Lowering> {
         Phases {
             tli: self.tli,
             lowering: &mut *self.lowering,
@@ -118,7 +118,7 @@ pub fn select_block(
     live: &mut llrm_codegen::backend::selectiondag::function_lowering::FunctionLoweringInfo,
     dag: &mut SelectionDAG,
     tli: &TargetLowering,
-    lowering: &mut X86Lowering<'_>,
+    lowering: &mut X86Lowering,
     selector: &Selector,
     hooks: &mut X86Hooks,
     info: &dyn SchedInfo,
@@ -155,7 +155,7 @@ pub fn do_instruction_selection(
 pub fn legalized(
     dag: &mut SelectionDAG,
     tli: &TargetLowering,
-    lowering: &mut X86Lowering<'_>,
+    lowering: &mut X86Lowering,
     arch: &dyn llrm_target::Target,
 ) -> Result<(), Refusal> {
     llrm_codegen::backend::selectiondag::dag_select::legalized_with(dag, tli, lowering, Some(arch), false)

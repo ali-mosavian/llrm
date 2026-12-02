@@ -54,11 +54,6 @@ pub struct Tuning {
     /// clocks nor bytes may grow), by the rate where it is not. false: the
     /// pin's, which forms the memset whenever the stores allow.
     pub price_fills: bool,
-    /// A multiply by a constant at speed is the chain of fewest clocks the
-    /// CPU's table gives, with no byte term (the search at
-    /// -O1..-O3); false: the chain where `speed_milliclocks_per_byte` pays
-    /// for its bytes.
-    pub multiply_by_clocks: bool,
     /// DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2026-11-24): isel fills a
     /// word or dword pattern with `rep stosw`/`rep stosd`, so
     /// `LoopIdiomRecognize` forms the fill with no `memset_pattern16` and the
@@ -298,11 +293,6 @@ pub struct Tuning {
     /// IPSCCP runs a second time after ArgumentPromotion changed a body (the
     /// pin runs it once; DEVIATE SD443, interprocedural.rs).
     pub second_ipsccp: bool,
-    /// A multiply by a constant is decomposed only where the chain's saved
-    /// clocks pay for its extra bytes at `speed_milliclocks_per_byte`, the
-    /// pin's own decompositions included (a tie keeps the `imul`); false:
-    /// the pin's `combineMul` decomposes unconditionally.
-    pub price_pin_multiplies: bool,
     /// The backend's `mergeConsecutiveStores` widens adjacent stores, as the
     /// pin's does, so the mid-end leaves them narrow (the inliner and the
     /// passes after it price the stores the pin's IR has). False: the
@@ -1028,7 +1018,6 @@ impl Tuning {
         size_milliclocks_per_byte: 0,
         speed_milliclocks_per_byte: 0,
         price_fills: false,
-        multiply_by_clocks: false,
         fills_pattern_at_speed: false,
         libc_memcpy: false,
         pops_arguments_at_size: true,
@@ -1074,7 +1063,6 @@ impl Tuning {
         inline_o1_weighs_entry: false,
         unroll_o1_analyzed_trips: None,
         second_ipsccp: false,
-        price_pin_multiplies: false,
         stores_merge_in_backend: false,
         lftr_any_stride: false,
         imul_at_size: false,

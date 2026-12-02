@@ -29,7 +29,6 @@ fn legalized(
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
-            profile: None,
         },
     )
     .run()
@@ -102,7 +101,6 @@ fn equal_constants_share_a_pool_entry() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
-            profile: None,
         },
     )
     .run()
@@ -140,7 +138,6 @@ fn a_target_that_takes_every_float_constant_keeps_it() {
                 zext_free: false,
                 branch_constant_selects: false,
                 status_word_tests: false,
-                profile: None,
             },
         )
         .run()

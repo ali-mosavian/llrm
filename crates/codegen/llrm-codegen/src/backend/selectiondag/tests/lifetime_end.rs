@@ -46,7 +46,6 @@ fn after_store_and_end(
         zext_free: false,
         branch_constant_selects: false,
         status_word_tests: false,
-        profile: None,
     };
     DagCombiner::new(&mut dag, &mut hooks, CombineLevel::BeforeLegalizeTypes).run();
     let root = dag.get_root();

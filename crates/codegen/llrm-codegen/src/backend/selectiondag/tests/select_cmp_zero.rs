@@ -70,7 +70,6 @@ fn lowered(build: impl FnOnce(&mut SelectionDAG, [SDValue; 3]) -> (SDValue, SDVa
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
-            profile: None,
         },
     )
     .run()
@@ -128,7 +127,6 @@ fn a_select_on_a_raw_low_bit_is_arithmetic_too() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
-            profile: None,
         },
     )
     .run()

@@ -30,7 +30,6 @@ fn converted(
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
-            profile: None,
         },
     )
     .run()
@@ -97,7 +96,6 @@ fn an_unsigned_i64_conversion_subtracts_two_to_the_63_and_flips_the_sign() {
         zext_free: false,
         branch_constant_selects: false,
         status_word_tests: false,
-        profile: None,
     }
     .lower_operation(&mut dag, converted)
     .expect("lowered");
@@ -139,7 +137,6 @@ fn an_i64_result_is_lowered_by_the_target_then_split() {
         zext_free: false,
         branch_constant_selects: false,
         status_word_tests: false,
-        profile: None,
     };
     let mut legalizer = TypeLegalizer::new(&mut dag, &tli).with_hooks(&mut hooks);
     legalizer.run().unwrap();
@@ -181,7 +178,6 @@ fn an_unsigned_conversion_from_sse_is_a_small_and_a_big_under_the_sign_mask() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
-            profile: None,
         }
         .lower_operation(&mut dag, converted)
         .expect("lowered");

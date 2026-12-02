@@ -2269,11 +2269,6 @@ pub trait Tti {
         false
     }
 
-    /// `Tuning::multiply_by_clocks`.
-    fn multiply_by_clocks(&self) -> bool {
-        false
-    }
-
     /// `Tuning::keeps_sahf_where_bytes_are_held`.
     fn keeps_sahf_where_bytes_are_held(&self) -> bool {
         false
@@ -2381,11 +2376,6 @@ pub trait Tti {
 
     /// `Tuning::immediate_forms_at_size`.
     fn immediate_forms_at_size(&self) -> bool {
-        false
-    }
-
-    /// `Tuning::price_pin_multiplies`.
-    fn price_pin_multiplies(&self) -> bool {
         false
     }
 

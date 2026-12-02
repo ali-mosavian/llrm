@@ -50,7 +50,6 @@ fn combined(build: impl FnOnce(&mut SelectionDAG, SDValue) -> SDValue) -> (Selec
         zext_free: false,
         branch_constant_selects: false,
         status_word_tests: false,
-        profile: None,
     };
     DagCombiner::new(&mut dag, &mut hooks, CombineLevel::BeforeLegalizeTypes).run();
     let root = dag.get_root();

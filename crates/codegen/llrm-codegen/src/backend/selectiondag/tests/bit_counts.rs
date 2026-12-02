@@ -60,7 +60,6 @@ fn legalized_by(
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
-            profile: None,
         },
     )
     .run()
@@ -161,7 +160,6 @@ fn abs_without_cmov_is_xor_with_the_sign_then_subtract_it() {
             zext_free: false,
             branch_constant_selects: false,
             status_word_tests: false,
-            profile: None,
         },
     )
     .run()
