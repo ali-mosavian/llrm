@@ -674,8 +674,8 @@ impl llrm_target::Target for M64 {
                             // hoists constants after LSR on every target; m64
                             // first.
                             constant_hoisting: true,
-                            // DEVIATE ZIMM (owner x86-m64, exit 2026-12-31): see
-                            // Tuning.
+                            // DEVIATE ZIMM (owner x86-m64, exit 2026-12-31):
+                            // see Tuning.
                             zext_imm_is_basic: true,
                             // DEVIATE MEM-OS (owner anyisa, exit 2026-11-14):
                             // see Tuning. A piece is a load and a store
