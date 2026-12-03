@@ -259,24 +259,6 @@ fn explicit_branches(
     }
 }
 
-/// A block that returns as a block that is only a return does goes there: one
-/// return block, as the pin's IR has before selection, so that blocks that
-/// lead to it end alike.
-fn one_return_block(blocks: &mut [Lowered]) {
-    let Some((label, ret)) = blocks.iter().find_map(|block| match block.insts.as_slice() {
-        [ret @ Inst::Ret { .. }] => Some((block.label.clone(), ret.clone())),
-        _ => None,
-    }) else {
-        return;
-    };
-    for block in blocks.iter_mut().filter(|block| block.insts.len() > 1) {
-        if block.insts.last() == Some(&ret) {
-            *block.insts.last_mut().expect("a return") =
-                Inst::Branch { link: false, target: Target::Label(label.clone()) };
-        }
-    }
-}
-
 /// `OptimizeBranches`, as far as a merge needs it: a block that became only a
 /// jump is passed over by those that branch to it, and goes.
 fn forward_jumps(
@@ -309,7 +291,6 @@ fn merge_before_placement(
     kept: &[String],
     indirect: &mut Vec<(String, Vec<String>)>,
 ) {
-    one_return_block(blocks);
     // DEVIATE TM-PAIRS-OS (owner arm64, review 2027-01-31): at optsize two
     // instructions are enough for any pair, not only where a block is all
     // tail, as gcc's cross-jumping does (`min-crossjump-insns` 2): arm64 QB
