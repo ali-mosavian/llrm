@@ -302,7 +302,7 @@ impl TailMergeFunction for Tails<'_> {
 
     /// DEVIATE ARM64-TAILMERGE-SURVIVOR (owner arm64, exit 2026-12-31): before
     /// placement at O1-O3 the block laid out last that is all tail keeps it;
-    /// the pin's rule ran QB arm64 -O1 +0.20% instructions (geomean, worst
+    /// the pin's rule ran QB arm64 -O1 +0.16% instructions (geomean, worst
     /// int_index +1.50%).
     fn common_tail_block(
         &self,
