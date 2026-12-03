@@ -82,6 +82,29 @@ pub fn run_at(
     run_priced(text, clocks_per_byte, None)
 }
 
+/// The trips of the loops the compiler counted, by the label of the loop's
+/// header block: a loop here weighs these where it has no entry, the pin's
+/// [`LOOP_TRIPS`] guess.
+///
+/// DEVIATE 6502-OUTLINE-COUNTED-TRIPS (owner 6502, exit 2026-12-31, row
+/// 6502-OUTLINE-COUNTED-TRIPS): the pin's `MachineOutliner` prices bytes alone
+/// and its block frequencies know no trip count, so a 200-trip loop weighed 32
+/// and kept 29 calls of 12 clocks a trip for 3,975 bytes, 23 clocks a byte, in
+/// `mul_constants` at -O2.
+#[derive(Default)]
+pub struct LoopTrips(HashMap<String, u64>);
+
+impl LoopTrips {
+    /// `trips` for the loop whose header block is labelled `label`.
+    pub fn insert(
+        &mut self,
+        label: String,
+        trips: u64,
+    ) {
+        self.0.insert(label, trips);
+    }
+}
+
 /// [`run_at`], and with a `share` (percent) a place is given
 /// up where the share of the module's clocks its calls add is more than
 /// `share` times the share of the module's bytes it saves (a call and its
@@ -91,16 +114,30 @@ pub fn run_priced(
     clocks_per_byte: Option<u32>,
     share: Option<u64>,
 ) -> String {
+    run_counted(text, clocks_per_byte, share, &LoopTrips::default())
+}
+
+/// [`run_priced`] with the trips of the loops the compiler counted.
+pub fn run_counted(
+    text: &str,
+    clocks_per_byte: Option<u32>,
+    share: Option<u64>,
+    trips: &LoopTrips,
+) -> String {
     let lines: Vec<Line> = text.lines().map(Line::parse).collect();
     if lines.iter().filter(|line| matches!(line, Line::Inst(_))).count() < 2 * (CALL + FRAME) {
         return text.to_owned();
     }
     let mapped = Mapper::new(&lines);
-    let weights = weights(&lines);
+    let weights = weights(&lines, trips);
+    // the module's clocks keep the pin's loop scale: a counted loop that
+    // dominated them would make the share of a loop it does not count look
+    // small, and give back the places that share rule gave up
+    let scale = (!trips.0.is_empty()).then(|| self::weights(&lines, &LoopTrips::default()));
     let share = share.map(|percent| {
         let clocks: u64 = lines
             .iter()
-            .zip(&weights)
+            .zip(scale.as_ref().unwrap_or(&weights))
             .filter_map(|(line, weight)| {
                 let inst = line.inst()?;
                 let cycles = crate::timing::of(crate::dagisel::hooks::Cpu::Mos6502, inst)
@@ -110,7 +147,7 @@ pub fn run_priced(
             .sum();
         (percent, bytes_of(&lines) as u64, clocks)
     });
-    let chosen = select(&lines, &mapped, &weights, clocks_per_byte.map(u64::from), share);
+    let chosen = select(&lines, &mapped, &weights, clocks_per_byte.map(u64::from), share, !trips.0.is_empty());
     if chosen.is_empty() {
         return text.to_owned();
     }
@@ -160,33 +197,49 @@ fn legal(
 
 /// How many times each line runs for one run of its function, by the loops
 /// around it: a backward branch makes a loop of the lines from its target to
-/// itself.
-fn weights(lines: &[Line]) -> Vec<u64> {
+/// itself. A loop runs its body [`LOOP_TRIPS`] times for each entry, or the
+/// trips `trips` has for its header (once for the first branch back to a
+/// header: a header another branch also returns to is one loop).
+fn weights(
+    lines: &[Line],
+    trips: &LoopTrips,
+) -> Vec<u64> {
     let mut labels: HashMap<&str, usize> = HashMap::default();
     for (at, line) in lines.iter().enumerate() {
         if let Line::Label(name) = line {
             labels.insert(name, at);
         }
     }
-    // a line's depth is the loops that begin at or before it, less those that
-    // ended before it
-    let mut change = vec![0i32; lines.len() + 1];
+    // the factor of each loop begins at its target and ends after its branch
+    let mut begin: HashMap<usize, Vec<u64>> = HashMap::default();
+    let mut end: HashMap<usize, Vec<u64>> = HashMap::default();
+    let mut counted: llrm_support::hash::HashSet<usize> = llrm_support::hash::HashSet::default();
     for (at, line) in lines.iter().enumerate() {
         let Line::Inst(Inst { op, operand, .. }) = line else { continue };
         if !(op.is_branch() || *op == Op::Jmp) {
             continue;
         }
-        if let Some(&target) = operand.name().and_then(|name| labels.get(name)).filter(|&&target| target < at) {
-            change[target] += 1;
-            change[at + 1] -= 1;
-        }
+        let Some(name) = operand.name() else { continue };
+        let Some(&target) = labels.get(name).filter(|&&target| target < at) else { continue };
+        let factor = match trips.0.get(name) {
+            Some(&counted_trips) if counted.insert(target) => counted_trips,
+            Some(_) => 1,
+            None => LOOP_TRIPS,
+        };
+        begin.entry(target).or_default().push(factor);
+        end.entry(at + 1).or_default().push(factor);
     }
-    let mut depth = 0i32;
-    let in_function: Vec<u64> = change[..lines.len()]
-        .iter()
-        .map(|delta| {
-            depth += delta;
-            LOOP_TRIPS.pow((depth as u32).min(MOST_LOOPS))
+    let most = LOOP_TRIPS.pow(MOST_LOOPS);
+    let mut active: Vec<u64> = Vec::new();
+    let in_function: Vec<u64> = (0..lines.len())
+        .map(|at| {
+            for factor in end.get(&at).into_iter().flatten() {
+                if let Some(index) = active.iter().position(|one| one == factor) {
+                    active.swap_remove(index);
+                }
+            }
+            active.extend(begin.get(&at).into_iter().flatten());
+            active.iter().fold(1u64, |weight, factor| (weight * factor).min(most))
         })
         .collect();
     scaled_by_callers(lines, in_function)
@@ -479,6 +532,7 @@ fn select(
     weights: &[u64],
     clocks_per_byte: Option<u64>,
     share: Option<(u64, u64, u64)>,
+    net: bool,
 ) -> Vec<Chosen> {
     let tree = SuffixTree::new(&mapped.ids);
     // lines that end a body: an `rts`, and only when nothing follows it in the
@@ -550,10 +604,16 @@ fn select(
             }
         }
         // a place in a loop is given up where its bytes cost more clocks than
-        // the rate allows; outside a loop it stays
+        // the rate allows; outside a loop it stays. With the trips of counted
+        // loops (`net`) the bytes are the place's share of what the body saves
+        // in all (a body of 20 B in two places saves 11 B, not 17 each)
         if let Some(rate) = clocks_per_byte {
             let per_run = if candidate.tail { JUMP_CLOCKS } else { CALL_CLOCKS };
-            let saved = candidate.bytes.saturating_sub(CALL) as u64;
+            let saved = if net {
+                (benefit(candidate.bytes, places.len(), candidate.tail).max(0) as u64) / places.len().max(1) as u64
+            } else {
+                candidate.bytes.saturating_sub(CALL) as u64
+            };
             places.retain(|&place| weights[place] == 1 || weights[place] * per_run <= rate * saved);
         }
         // a place outside every loop is given up where the clocks its calls add
