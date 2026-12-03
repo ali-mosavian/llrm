@@ -672,6 +672,11 @@ pub fn build_block(
         None,
     );
     if Some(block) == function.entry() {
+        if super::stack_address::apart(function, &arch.roles())
+            && let Some(why) = super::stack_address::refusal(module, function, layout)
+        {
+            return Err(Refused(why));
+        }
         builder.lower_arguments()?;
     } else if builder.target.dag.fixed_args_in_every_block
         && let Some((offsets, objects)) = builder.info.fixed_args.clone()
@@ -4401,15 +4406,10 @@ impl Builder<'_> {
         pointer: Operand,
     ) -> SDValue {
         let (base, _) = llrm_mir::valuetracking::underlying(&self.module.context, self.layout, self.function, pointer);
-        let framed = matches!(
-            base,
-            Operand::Value(value) if matches!(
-                self.function.value(value).def,
-                ValueDef::Instruction(def) if matches!(self.function.instruction(def).opcode, Opcode::Alloca { .. })
-            )
-        );
         match base {
-            _ if framed => self.stack_selector(),
+            _ if super::stack_address::in_stack(self.module, self.function, self.layout, pointer) => {
+                self.stack_selector()
+            }
             Operand::Constant(id) => match self.module.context.get(id).kind {
                 ConstantKind::Global(global) => self.segment_of(Some(global.0)),
                 _ => self.segment_of(None),
@@ -4845,6 +4845,14 @@ impl Builder<'_> {
                 Some(Type::Pointer(_)) if self.operand_type(pointer)? == MVT::Far.into() => 259,
                 Some(Type::Pointer(space)) if (256..259).contains(space) => *space,
                 Some(Type::Pointer(space)) if *space == roles.stack && roles.stack != roles.near => 258,
+                // A local's address where SS need not be DS.
+                Some(Type::Pointer(space))
+                    if *space == roles.near
+                        && super::stack_address::apart(self.function, &roles)
+                        && super::stack_address::in_stack(self.module, self.function, self.layout, pointer) =>
+                {
+                    258
+                }
                 _ => 0,
             };
         Ok(MemInfo { mem_vt, align, volatile, base, ext: None, space, ordering: None })

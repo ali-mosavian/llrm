@@ -1391,7 +1391,9 @@ fn selected_in(
     // after the block that made it and its LIR blocks belong to that block's
     // range, where the phis of its successors look for their edges.
     let mut work: Vec<(BlockId, BlockId, llrm_codegen::backend::selectiondag::builder::BlockDag)> = Vec::new();
-    let mut fast_blocks = (!cpu.optimized && super::fastisel::enabled())
+    // Fast selection reads every near pointer through DS.
+    let apart = llrm_codegen::backend::selectiondag::stack_address::apart(function, &arch.layout().spaces.roles);
+    let mut fast_blocks = (!cpu.optimized && !apart && super::fastisel::enabled())
         .then(|| {
             super::fastisel::build_all(
                 module,
