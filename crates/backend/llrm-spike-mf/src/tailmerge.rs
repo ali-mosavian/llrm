@@ -100,6 +100,25 @@ pub trait TailMergeFunction {
         &self,
         inst: &Self::Inst,
     ) -> u32;
+    /// `countsAsInstruction` (BranchFolding.cpp#L372): whether `inst` is one
+    /// of a common tail's instructions; a directive is passed over in each
+    /// block on its own and adds no length.
+    fn counts(
+        &self,
+        _inst: &Self::Inst,
+    ) -> bool {
+        true
+    }
+    /// `TryTailMergeBlocks` (BranchFolding.cpp#L1043-L1062): which of the
+    /// blocks with a common tail keeps it for the others, from each block and
+    /// whether it is all tail; `None` to split one.
+    fn common_tail_block(
+        &self,
+        tails: &[(Self::Block, bool)],
+        pred: Option<Self::Block>,
+    ) -> Option<usize> {
+        pin_common_tail_block(self, tails, pred)
+    }
     fn is_terminator(
         &self,
         inst: &Self::Inst,
@@ -216,6 +235,39 @@ pub trait TailMergeFunction {
     }
 }
 
+/// [`TailMergeFunction::common_tail_block`] as the pin chooses: of two, the
+/// one the other falls into; else `pred`, else the last that is all tail, the
+/// entry never.
+pub fn pin_common_tail_block<F: TailMergeFunction + ?Sized>(
+    function: &F,
+    tails: &[(F::Block, bool)],
+    pred: Option<F::Block>,
+) -> Option<usize> {
+    let follows = |a: F::Block, b: F::Block| function.layout_next(a) == Some(b);
+    if let [(one, one_whole), (other, other_whole)] = *tails {
+        if follows(one, other) && other_whole {
+            return Some(1);
+        }
+        if follows(other, one) && one_whole {
+            return Some(0);
+        }
+    }
+    let entry = function.entry();
+    let mut index = None;
+    for (i, &(block, whole)) in tails.iter().enumerate() {
+        if block == entry && whole {
+            continue;
+        }
+        if Some(block) == pred {
+            return Some(i);
+        }
+        if whole {
+            index = Some(i);
+        }
+    }
+    index
+}
+
 struct Potential<B> {
     hash: u32,
     block: B,
@@ -327,15 +379,17 @@ impl<F: TailMergeFunction> Merger<'_, F> {
         other: F::Block,
     ) -> (usize, usize, usize) {
         let (a, b) = (self.function.insts(one), self.function.insts(other));
-        let mut length = 0;
-        while length < a.len() && length < b.len() {
-            if !self.function.same_inst(&a[a.len() - 1 - length], &b[b.len() - 1 - length]) {
+        let before = |insts: &[F::Inst], end: usize| insts[..end].iter().rposition(|inst| self.function.counts(inst));
+        let (mut length, mut start1, mut start2) = (0, a.len(), b.len());
+        while let (Some(i), Some(j)) = (before(a, start1), before(b, start2)) {
+            if !self.function.same_inst(&a[i], &b[j]) {
                 break;
             }
-            length += 1;
+            (length, start1, start2) = (length + 1, i, j);
         }
-        length -= self.function.call_area_split(&a[a.len() - length..]);
-        (length, a.len() - length, b.len() - length)
+        // the instructions of the call area the tail did not open
+        let cut = self.function.call_area_split(&a[start1..]);
+        (length - cut, start1 + cut, start2 + cut)
     }
 
     /// `ProfitableToMerge`'s `BothFallThrough`.
@@ -534,27 +588,9 @@ impl<F: TailMergeFunction> Merger<'_, F> {
                 self.remove_blocks_with_hash(hash, succ, pred);
                 continue;
             }
-            let entry = self.function.entry();
             let tails = self.same_tails.clone();
-            let mut index = tails.len();
-            if tails.len() == 2 && self.follows(tails[0].block, tails[1].block) && tails[1].whole_block() {
-                index = 1;
-            } else if tails.len() == 2 && self.follows(tails[1].block, tails[0].block) && tails[0].whole_block() {
-                index = 0;
-            } else {
-                for (i, tail) in tails.iter().enumerate() {
-                    if tail.block == entry && tail.whole_block() {
-                        continue;
-                    }
-                    if Some(tail.block) == pred {
-                        index = i;
-                        break;
-                    }
-                    if tail.whole_block() {
-                        index = i;
-                    }
-                }
-            }
+            let choices: Vec<(F::Block, bool)> = tails.iter().map(|tail| (tail.block, tail.whole_block())).collect();
+            let mut index = self.function.common_tail_block(&choices, pred).unwrap_or(tails.len());
             if index == tails.len() || (Some(tails[index].block) == pred && !tails[index].whole_block()) {
                 match self.create_common_tail_only_block(&mut pred) {
                     Some(made) => index = made,
