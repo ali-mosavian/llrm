@@ -55,8 +55,8 @@ pub struct FixupLeas {
     pub slow_3ops: bool,
     pub slow_incdec: bool,
     pub size: bool,
-    /// DEVIATE M16-LEA-1: split an in-place `lea` where the encoder says the
-    /// split is shorter.
+    /// Split an in-place `lea` where the encoder says the split is shorter
+    /// (`shorter_in_place_split`).
     pub shrink_in_place: bool,
 }
 
@@ -244,12 +244,14 @@ pub fn opt_two_addr_lea(
     None
 }
 
-/// DEVIATE M16-LEA-1 (owner m16, exit 2026-11-12): `lea r,[r+x+k]` as the
-/// slow-3-ops split (`add r,x` then `add`/`inc`/`dec r`) where the encoder
-/// counts fewer bytes for the split than for the `lea`. The pin splits only
-/// for `slow-3ops-lea` CPUs ([L752][pin]); in real mode the `lea` carries
-/// `67 66` (`lea eax,[eax+edx+1]` is 6 B, `add eax,edx; inc eax` 5 B). In
-/// place only: with a live source the split needs a copy.
+/// DEVIATE M16-LEA-1 (owner llrm-target-x86-m16, exit 2026-12-31): `lea
+/// r,[r+x+k]` as the slow-3-ops split (`add r,x` then `add`/`inc`/`dec r`)
+/// where the encoder counts fewer bytes for the split than for the `lea`. The
+/// pin splits only for `slow-3ops-lea` CPUs ([L752][pin]); in real mode the
+/// `lea` carries `67 66` (`lea eax,[eax+edx+1]` is 6 B, `add eax,edx; inc eax`
+/// 5 B). In place only: with a live source the split needs a copy. Measured
+/// 2026-12-03 off against on, -Os: +5 B over 3 of 280 objects (`tests/run/c`,
+/// `bench`), none smaller.
 ///
 /// [pin]:
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86FixupLEAs.cpp#L752
