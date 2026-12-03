@@ -1382,6 +1382,26 @@ mod tests {
         assert!(one.insts.iter().all(|inst| !matches!(inst, Inst::BranchReg { .. })), "{out:?}");
     }
 
+    /// `countsAsInstruction`: a directive in one block's tail and not the
+    /// other's ends no common tail. Compared like an instruction, it left two
+    /// copies of the code before it.
+    #[test]
+    fn a_directive_in_one_tail_does_not_end_the_common_tail() {
+        let cfi = Inst::Cfi(llrm_object::assembler::Cfi::DefCfaOffset { offset: 32 });
+        let mut blocks = vec![
+            block(".Lf.0", vec![movz(1, 1), movz(9, 7), movz(10, 8), go(".Lf.9")]),
+            block(".Lf.1", vec![movz(2, 2), movz(9, 7), cfi, movz(10, 8), go(".Lf.9")]),
+            block(".Lf.2", vec![movz(3, 3), go(".Lf.9")]),
+            block(".Lf.9", vec![Inst::Ret { rn: Gpr(30) }]),
+        ];
+        let kept: Vec<String> = blocks.iter().map(|block| block.label.clone()).collect();
+        merge_before_placement(&mut blocks, &mut [], false, &mut Vec::new(), &kept, &mut Vec::new());
+        for part in [movz(9, 7), movz(10, 8)] {
+            let copies = blocks.iter().flat_map(|block| &block.insts).filter(|inst| **inst == part).count();
+            assert_eq!(copies, 1, "{blocks:?}");
+        }
+    }
+
     /// ARM64-TAILMERGE-SURVIVOR: at -O1 to -O3, of three identical blocks the
     /// last stays whole. The pin keeps the first, which cost QB `int_index`
     /// -O1 +1.50% instructions.
