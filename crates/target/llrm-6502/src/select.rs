@@ -1364,7 +1364,7 @@ fn variant_chosen_at_size(
     let Some((_, first)) = parts.first() else { return Ok(false) };
     let names: Vec<String> = parts.iter().map(|(name, _)| (*name).to_owned()).collect();
     let bytes = |texts: &[String]| -> Result<i64, String> {
-        let mut bytes = crate::mulimage::image_bytes_product(&crate::mulimage::image_of_texts(&names, texts));
+        let mut bytes = crate::mulimage::image_bytes(&crate::mulimage::image_of_texts(&names, texts));
         for text in texts {
             bytes += i64::from(crate::timing::estimate(first.cpu, text)?.bytes);
         }
