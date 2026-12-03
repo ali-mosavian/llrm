@@ -56,7 +56,6 @@ fn x86(
             i16_mul_chains: false,
             sext_load: false,
             zext_free: false,
-            branch_constant_selects: false,
             status_word_tests: false,
             profile: None,
         },
@@ -180,7 +179,6 @@ fn an_i16_multiply_is_a_chain_where_the_target_asks_and_an_imul_otherwise() {
             i16_mul_chains: chains,
             sext_load: false,
             zext_free: false,
-            branch_constant_selects: false,
             status_word_tests: false,
             profile: None,
         };
@@ -209,7 +207,6 @@ fn an_i16_multiply_is_a_chain_where_the_target_asks_and_an_imul_otherwise() {
             i16_mul_chains: true,
             sext_load: false,
             zext_free: false,
-            branch_constant_selects: false,
             status_word_tests: false,
             profile: None,
         };
@@ -249,14 +246,7 @@ fn a_constant_the_pin_leaves_an_imul_is_the_chain_where_the_block_is_hot() {
         let product = mul_by(&mut dag, x, 43);
         dag.set_root(product);
         let tli = TargetLowering::x86_32(Features::default(), MVT::I32);
-        let pricing = MulPricing {
-            cpu: m16,
-            arch: &llrm_x86_m16::M16,
-            freq,
-            milliclocks_per_byte: rate,
-            by_clocks: false,
-            price_pin: false,
-        };
+        let pricing = MulPricing { cpu: m16, arch: &llrm_x86_m16::M16, freq, milliclocks_per_byte: rate };
         let mut lowering = X86Lowering {
             multiply_early_out: None,
             locked_stack_op: Default::default(),
@@ -271,7 +261,6 @@ fn a_constant_the_pin_leaves_an_imul_is_the_chain_where_the_block_is_hot() {
             i16_mul_chains: false,
             sext_load: false,
             zext_free: false,
-            branch_constant_selects: false,
             status_word_tests: false,
             profile: priced.then_some(pricing),
         };
@@ -284,6 +273,37 @@ fn a_constant_the_pin_leaves_an_imul_is_the_chain_where_the_block_is_hot() {
     assert_eq!(shape(8.0, 0, false, true), ISD::Mul, "no rate: the pin's imul");
     assert_eq!(shape(8.0, 500, false, false), ISD::Mul, "no pricing: the pin's imul");
     assert_eq!(shape(8.0, 500, true, true), ISD::Mul, "minsize grew");
+}
+
+/// Without a pricing (m32, m64) a multiply by 43 is the pin's `imul`:
+/// `combineMul` has no case for it, and the clock-priced chain that replaced it
+/// at m32 (DEVIATE SD446-MUL) is dropped.
+#[test]
+fn a_constant_the_pin_leaves_an_imul_stays_one_without_a_pricing() {
+    let mut dag = dag();
+    let x = load(&mut dag, EVT::I32, 1);
+    let product = mul_by(&mut dag, x, 43);
+    dag.set_root(product);
+    let tli = TargetLowering::x86_32(Features::default(), MVT::I32);
+    let mut lowering = X86Lowering {
+        multiply_early_out: None,
+        locked_stack_op: Default::default(),
+        imul_if_smaller: false,
+        for_size: false,
+        hot_chains: false,
+        share_products: false,
+        cmov: false,
+        sse2: false,
+        min_size: false,
+        three_address_adds: false,
+        i16_mul_chains: false,
+        sext_load: false,
+        zext_free: false,
+        status_word_tests: false,
+        profile: None,
+    };
+    DagCombiner::new(&mut dag, &mut lowering, CombineLevel::AfterLegalizeTypes).with_tli(&tli).run();
+    assert_eq!(dag.opcode(dag.get_root()), ISD::Mul);
 }
 
 /// The `i16` multiply chain is built where `i16` is not promoted and nowhere
@@ -315,7 +335,6 @@ fn the_i16_chain_is_built_exactly_where_i16_is_not_promoted() {
             i16_mul_chains: !promotes_i16(&tli),
             sext_load: false,
             zext_free: false,
-            branch_constant_selects: false,
             status_word_tests: false,
             profile: None,
         };
@@ -463,7 +482,6 @@ fn a_not_of_a_float_compare_does_not_make_a_code_the_target_expands() {
             i16_mul_chains: false,
             sext_load: false,
             zext_free: false,
-            branch_constant_selects: false,
             status_word_tests: false,
             profile: None,
         },

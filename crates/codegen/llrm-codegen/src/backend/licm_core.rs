@@ -267,6 +267,58 @@ pub fn preheaders_to_make<I>(
     wanted
 }
 
+/// Where each value is defined: the block of its one instruction, or every
+/// block of a value that several define (a loop variable after phi
+/// elimination: one copy before the loop, one in it). Keeping only the last of
+/// them took a loop variable whose last copy lies outside the loop for a value
+/// the loop does not change, and moved what reads it.
+#[derive(Default)]
+struct Homes {
+    one: HashMap<u32, i64>,
+    several: HashMap<u32, Vec<i64>>,
+}
+
+impl Homes {
+    fn define(
+        &mut self,
+        value: u32,
+        at: i64,
+    ) {
+        if let Some(homes) = self.several.get_mut(&value) {
+            homes.push(at);
+        } else if let Some(first) = self.one.insert(value, at) {
+            self.one.remove(&value);
+            self.several.insert(value, vec![first, at]);
+        }
+    }
+
+    /// The instruction that defined `value` is now in the block `to`.
+    fn moved(
+        &mut self,
+        value: u32,
+        to: i64,
+    ) {
+        match self.several.get_mut(&value) {
+            Some(homes) => homes.push(to),
+            None => {
+                self.one.insert(value, to);
+            }
+        }
+    }
+
+    /// Whether no instruction in `inside` defines `value`.
+    fn outside(
+        &self,
+        value: u32,
+        inside: &BTreeSet<i64>,
+    ) -> bool {
+        match self.several.get(&value) {
+            Some(homes) => homes.iter().all(|home| !inside.contains(home)),
+            None => self.one.get(&value).is_none_or(|home| !inside.contains(home)),
+        }
+    }
+}
+
 /// `blocks` with what `policy` moved placed at the end of each loop's
 /// preheader; `None` when nothing moved. `entry` is the function's first
 /// block.
@@ -283,15 +335,15 @@ pub fn hoist<I: Inst, P: Policy<I>>(
     let mut blocks: Vec<Block<I>> = blocks.to_vec();
     let place: HashMap<i64, usize> = blocks.iter().enumerate().map(|(number, block)| (block.at, number)).collect();
     // Where each value is defined, and how many times.
-    let mut defined: HashMap<u32, i64> = HashMap::default();
+    let mut defined = Homes::default();
     let mut defs: HashMap<u32, usize> = HashMap::default();
     for block in &blocks {
         for phi in &block.phis {
-            defined.insert(phi.result, block.at);
+            defined.define(phi.result, block.at);
         }
         for one in &block.insns {
             for &value in one.defines() {
-                defined.insert(value, block.at);
+                defined.define(value, block.at);
                 *defs.entry(value).or_default() += 1;
             }
         }
@@ -389,9 +441,8 @@ pub fn hoist<I: Inst, P: Policy<I>>(
                 let insns = blocks[number].insns.clone();
                 let mut keep: Vec<I> = Vec::new();
                 for (index, one) in insns.iter().enumerate() {
-                    let invariant = one.uses().iter().all(|used| {
-                        hoisted_values.contains(used) || defined.get(used).is_none_or(|home| !inside.contains(home))
-                    });
+                    let invariant =
+                        one.uses().iter().all(|used| hoisted_values.contains(used) || defined.outside(*used, &inside));
                     let facts = Facts {
                         inside: &inside,
                         blocks: &blocks,
@@ -424,9 +475,8 @@ pub fn hoist<I: Inst, P: Policy<I>>(
                             None => moved.push(one.clone()),
                         }
                     } else if let Some((load, rest)) = policy.unfold(one).filter(|(load, _)| {
-                        load.uses().iter().all(|used| {
-                            hoisted_values.contains(used) || defined.get(used).is_none_or(|home| !inside.contains(home))
-                        }) && policy.movable(&facts, at, std::slice::from_ref(load), 0)
+                        load.uses().iter().all(|used| hoisted_values.contains(used) || defined.outside(*used, &inside))
+                            && policy.movable(&facts, at, std::slice::from_ref(load), 0)
                     }) {
                         hoisted_values.extend(load.defines().iter().copied());
                         any = true;
@@ -484,7 +534,7 @@ pub fn hoist<I: Inst, P: Policy<I>>(
         changed = true;
         for one in &moved {
             for &value in one.defines() {
-                defined.insert(value, pre);
+                defined.moved(value, pre);
             }
         }
         for one in &moved {
@@ -512,7 +562,7 @@ fn named_values<I: Inst>(
     blocks: &[Block<I>],
     place: &HashMap<i64, usize>,
     inside: &BTreeSet<i64>,
-    defined: &HashMap<u32, i64>,
+    defined: &Homes,
 ) -> HashSet<u32> {
     inside
         .iter()
@@ -522,7 +572,7 @@ fn named_values<I: Inst>(
                 .insns
                 .iter()
                 .flat_map(|one| one.uses().iter().copied())
-                .filter(|value| defined.get(value).is_none_or(|home| !inside.contains(home)))
+                .filter(|value| defined.outside(*value, inside))
                 .chain(block.phis.iter().map(|phi| phi.result))
                 .collect::<Vec<_>>()
         })
@@ -593,5 +643,86 @@ mod tests {
         assert_eq!(preheaders_to_make(&has_one, 0, false), vec![]);
         let two_enter = cfg(&[(0, &[1, 2]), (1, &[2]), (2, &[2, 3]), (3, &[])]);
         assert_eq!(preheaders_to_make(&two_enter, 0, false), vec![]);
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    struct Op {
+        name: &'static str,
+        defs: Vec<u32>,
+        uses: Vec<u32>,
+    }
+
+    impl Inst for Op {
+        fn defines(&self) -> &[u32] {
+            &self.defs
+        }
+
+        fn uses(&self) -> &[u32] {
+            &self.uses
+        }
+
+        fn is_copy(&self) -> bool {
+            false
+        }
+
+        fn is_move(&self) -> bool {
+            false
+        }
+
+        fn is_meta(&self) -> bool {
+            false
+        }
+
+        fn is_jump(&self) -> bool {
+            false
+        }
+    }
+
+    fn op(
+        name: &'static str,
+        defs: &[u32],
+        uses: &[u32],
+    ) -> Op {
+        Op { name, defs: defs.to_vec(), uses: uses.to_vec() }
+    }
+
+    /// Moves every `add`.
+    struct Adds;
+
+    impl Policy<Op> for Adds {
+        fn begin(
+            &mut self,
+            _facts: &Facts<'_, Op>,
+        ) {
+        }
+
+        fn movable(
+            &mut self,
+            _facts: &Facts<'_, Op>,
+            _at: i64,
+            insns: &[Op],
+            index: usize,
+        ) -> bool {
+            insns[index].name == "add"
+        }
+    }
+
+    /// After phi elimination a loop variable is defined twice: a copy before
+    /// the loop and one in it. With the copy before the loop in a block laid
+    /// out after the loop, only that last definition was kept, outside the
+    /// loop, so `add i, 1` looked invariant and was moved: a loop that counts
+    /// returned its first value (the program returned 0).
+    #[test]
+    fn a_loop_variable_copied_in_from_a_block_laid_out_after_the_loop_is_not_invariant() {
+        let block = |at, succ: &[i64], insns| Block { at, succ: succ.to_vec(), phis: Vec::new(), insns };
+        // 0 -> 2 (the copy in, laid out after the loop) -> 1 (the loop) -> 1 |
+        // 3.
+        let blocks = vec![
+            block(0, &[2], vec![]),
+            block(1, &[1, 3], vec![op("add", &[8], &[7]), op("copy", &[7], &[8])]),
+            block(2, &[1], vec![op("copy", &[7], &[])]),
+            block(3, &[], vec![]),
+        ];
+        assert!(hoist(&blocks, 0, &mut Adds).is_none(), "the add reads the loop variable and stays");
     }
 }

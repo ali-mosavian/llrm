@@ -226,7 +226,6 @@ fn a_narrowed_shift_takes_the_targets_amount_type() {
         i16_mul_chains: false,
         sext_load: true,
         zext_free: true,
-        branch_constant_selects: false,
         status_word_tests: false,
         profile: None,
     };
@@ -387,7 +386,6 @@ fn and_mask_under_a_shift(m16: bool) -> Option<u128> {
         i16_mul_chains: m16,
         sext_load: true,
         zext_free: false,
-        branch_constant_selects: false,
         status_word_tests: false,
         profile: None,
     };

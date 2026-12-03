@@ -1619,12 +1619,13 @@ pub trait Tti {
         0
     }
 
-    /// Deviations INL-SPEED-OS-ARM64 and INL-SPEED-OS-Z80 (exit 2026-12-05): at
-    /// a size build an SZ2 trial the byte count refuses is kept where its
-    /// sites run at least this many times per call of the caller and the
-    /// copies save clocks, for at most `INLINE_SPEED_BYTES_PER_SITE` bytes
-    /// a site. The pin's `OptSizeThreshold` and gcc's `-Os` inline a small
-    /// callee in a hot loop (jpeg_single -Os: `clamp`, 1.18 M calls, 7% of
+    /// Deviation INL-SPEED-OS-Z80 (arm64 dropped it for the pin's one -Os
+    /// threshold): at a size build an SZ2 trial the byte count refuses is
+    /// kept where its sites run at least this many times per call of the
+    /// caller and the copies save clocks, for at most
+    /// `INLINE_SPEED_BYTES_PER_SITE` bytes a site. The pin's
+    /// `OptSizeThreshold` and gcc's `-Os` inline a small callee in a hot
+    /// loop (jpeg_single -Os: `clamp`, 1.18 M calls, 7% of
     /// the instructions). None: bytes alone.
     fn inline_trial_speed_at_size(&self) -> Option<i64> {
         None
@@ -1756,7 +1757,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSPLIT (owner arm64, exit 2026-11-24): `loopsplit`, GCC's
+    /// DEVIATE LSPLIT (owner wasm-3, exit 2026-12-17): `loopsplit`, GCC's
     /// `-fsplit-loops` (`tree-ssa-loop-split.cc`), a pass the pin does not
     /// have. False: the loop is left whole.
     fn loop_split(&self) -> bool {
@@ -1832,7 +1833,8 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE OS-INLINE-TRIAL (speed): whether a copy the -O2/-O3 byte rate
+    /// DEVIATE INLINE-SPEED-TRIAL (owner 6502, exit 2026-12-20, row
+    /// 6502-INLINE-RATE): whether a copy the -O2/-O3 byte rate
     /// refused within the trial's band is built inlined as well, the driver
     /// keeping the finished code that is smaller. The rate prices the copy
     /// alone, not what it folds (a constant, a dead callee). Only with a
@@ -2089,8 +2091,8 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE OS-INLINE-TRIAL: the limits of the Os inline trial, which prices
-    /// a copy the byte model refuses by the finished code. `(band,
+    /// DEVIATE OS-INLINE-TRIAL-6502: the limits of the Os inline trial, which
+    /// prices a copy the byte model refuses by the finished code. `(band,
     /// instructions)`: a refusal is tried if it is within `band` percent of the
     /// caller's bytes, in a module of at most `instructions` instructions (it
     /// compiles the mid-end twice). None: no trial, as on every target but
@@ -2268,8 +2270,8 @@ pub trait Tti {
         false
     }
 
-    /// `Tuning::multiply_by_clocks`.
-    fn multiply_by_clocks(&self) -> bool {
+    /// `Tuning::multiply_chains_at_speed`.
+    fn multiply_chains_at_speed(&self) -> bool {
         false
     }
 
@@ -2380,11 +2382,6 @@ pub trait Tti {
 
     /// `Tuning::immediate_forms_at_size`.
     fn immediate_forms_at_size(&self) -> bool {
-        false
-    }
-
-    /// `Tuning::price_pin_multiplies`.
-    fn price_pin_multiplies(&self) -> bool {
         false
     }
 

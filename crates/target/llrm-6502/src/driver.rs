@@ -305,13 +305,23 @@ fn backend_flow(
     save_drop_trial(done, crate::alloc::take_save_drops(), request)
 }
 
-/// DEVIATE 6502-SAVE-DROP-TRIAL (owner llrm-target-6502, exit 2026-12-06): a
+/// DEVIATE 6502-SAVE-DROP-TRIAL (owner 6502, exit 2026-12-31): a
 /// module whose carry saves were dropped before allocation (`drops`) has its
 /// kept program written again with them dropped after it, and the text with
 /// fewer bytes is kept (a tie keeps the first). The pin has one form. Reason:
 /// the free `a` helps some modules and defeats the outliner in others, whose
 /// sites of one chain allocate differently (wide_shift_by_one -O2 843 B after,
 /// 916 B before; call_keeps -O2 1,402 B before, 1,409 B after).
+/// Measured 2026-12-02 against the single form by `LLRM_6502_NO_SAVE_TRIAL`
+/// (81 programs, 6502 product link, llc ef490b8562): without the trial the
+/// image is +149 B at -O1 (recdeep and recmany_o1 +52 each, div_constants_long
+/// +26), +100 B at -Os (copy_runs +38, div_constants_long +26), and at -O2/-O3
+/// +145 B with clocks + 3 B worse by 20,350 (loop_interchange +21,516,
+/// overflow_builtins +842); mul_constants is the one cell the trial costs
+/// (+128 B, -2,401 clk: 2,017 worse by the judge). Exit: the single form is no
+/// larger at -O1/-Os and no worse in clocks + 3 B at -O2/-O3 on recdeep,
+/// div_constants_long, copy_runs and loop_interchange, or the outliner shares
+/// the sites the free `a` splits.
 ///
 /// Compile time: only a module with two such saves runs the backend twice; the
 /// mid-end and its trials run once (`backend_flow`).
@@ -350,15 +360,12 @@ fn flow_once(
     text: &str,
     request: &Request,
 ) -> Result<Assembled, String> {
-    llrm_transforms::trial::take_speed_unrolls();
     let built = program(text, request)?;
-    let made = llrm_transforms::trial::take_speed_unrolls().made;
-    let size = instructions(&built);
-    let kept = assembly_trials(built, text, request)?;
-    speed_unroll_trial(kept, made, size, text, request)
+    assembly_trials(built, text, request)
 }
 
-/// DEVIATE 6502-LONG-STEP-TRIAL (owner llrm-target-6502, exit 2026-12-06): a
+/// DEVIATE 6502-LONG-STEP-TRIAL (owner 6502, exit 2026-12-31, row
+/// 6502-LONG-STEP-TRIAL), at -O1 and -Os: a
 /// module that has a long plus or minus one stepped with an early exit
 /// (`INC32`/`DEC32`, llvm-mos `G_INC`/`G_DEC`) or a long equality tested byte
 /// by byte (`CMPZ32`, llvm-mos `G_CMPZ`) has its kept program written again
@@ -370,6 +377,15 @@ fn flow_once(
 /// stepped, 15,431 with the byte compares), while one loop counter is 14 B
 /// stepped against 22 B as a chain (licm_graph_callee_footprint: 306 B, 284 B).
 ///
+/// -O2 and -O3 keep the stepped form (the pin's, `G_INC`): the carry chain is
+/// the form of the module's bytes, and a loop's counter paid for it on every
+/// trip. A module's cold sites made the chain smaller and the 1500-trip counter
+/// of another function took it with them (`long_step_judged.rs`;
+/// `div_constants_long` -O2 102.1M clocks against 101.5M, `div_constants_short`
+/// 45.4M against 44.6M); the clocks of a model that charges every instruction
+/// of an early-exit step cannot decide it (`div_constants_ulong` -O2, 22.7M
+/// stepped against 22.6M chain modelled, +529K measured).
+///
 /// Compile time: only a module with such a site runs the backend twice; the
 /// mid-end and its trials run once (`backend_flow`).
 fn long_step_trial(
@@ -377,7 +393,8 @@ fn long_step_trial(
     steps: usize,
     request: &Request,
 ) -> Result<Assembled, String> {
-    if steps == 0 || request.level == Level::O0 || llrm_support::env_set("LLRM_6502_NO_STEP_TRIAL") {
+    let bytes_level = matches!(request.level, Level::O1 | Level::Os | Level::Oz);
+    if steps == 0 || !bytes_level || llrm_support::env_set("LLRM_6502_NO_STEP_TRIAL") {
         return Ok(kept);
     }
     let debug = llrm_support::env_set("LLRM_DEBUG_TRIAL");
@@ -410,61 +427,6 @@ fn assembly_trials(
     })
 }
 
-/// DEVIATE UNROLL-SPEED-TRIAL (owner 6502, exit 2026-11-24; the z80's
-/// `compile::effective`): at -O2 and -O3 a module whose mid-end made a full
-/// unroll that `NoGrow` would not (`made`) is compiled again with only the
-/// unrolls that add no bytes, and that text is kept if it is fewer bytes. The
-/// pin's early unroll takes a loop of an inlinable callee unpriced, and the
-/// inliner then declines the body it made (memmove_overlap -O3: `fill`, 32
-/// trips, 14 B rolled, 161 B unrolled).
-///
-/// Compile time: only a module with such an unroll runs the second mid-end,
-/// and its backend runs only if that mid-end has fewer instructions than the
-/// kept one (`size`): a variant with as many or more cannot be fewer bytes
-/// (write_through_parameter's folded 43 B against 249 B).
-fn speed_unroll_trial(
-    kept: Assembled,
-    made: usize,
-    size: usize,
-    text: &str,
-    request: &Request,
-) -> Result<Assembled, String> {
-    use llrm_transforms::trial::{SpeedUnroll, with_speed_unroll};
-    let tried = matches!(request.level, Level::O2 | Level::O3)
-        && made > 0
-        && machine().tti().is_some_and(|tti| tti.unroll_speed_trial())
-        && !llrm_support::env_set("LLRM_6502_NO_SPEED_UNROLL_TRIAL");
-    if !tried {
-        return Ok(kept);
-    }
-    let debug = llrm_support::env_set("LLRM_DEBUG_TRIAL");
-    let variant = |text: &str| -> Result<Option<Assembled>, String> {
-        let built = program(text, request)?;
-        if debug {
-            eprintln!("trial speed unroll: {} instructions against {size}", instructions(&built));
-        }
-        if instructions(&built) >= size {
-            if debug {
-                eprintln!(
-                    "trial speed unroll: {made} unrolls; {} instructions against {size}: not tried",
-                    instructions(&built)
-                );
-            }
-            return Ok(None);
-        }
-        tail(built, request, false, false).map(Some)
-    };
-    let Ok(Some(other)) = with_speed_unroll(Some(SpeedUnroll::NoGrow), || variant(text)) else {
-        return Ok(kept);
-    };
-    let bytes = |assembly: &Assembled| -> Result<i64, String> { image_bytes_of(&assembly.text, request) };
-    let (kept_bytes, other_bytes) = (bytes(&kept)?, bytes(&other)?);
-    if debug {
-        eprintln!("trial speed unroll: {made} unrolls; {other_bytes} B no-growth against {kept_bytes} B kept");
-    }
-    Ok(if other_bytes < kept_bytes { other } else { kept })
-}
-
 /// The bytes of a program's assembly: its code and data, and the runtime
 /// routines it links.
 fn image_bytes_of(
@@ -481,8 +443,16 @@ fn image_bytes_of(
     Ok(code + data_bytes(assembly) + crate::mulimage::image_bytes(&routines))
 }
 
-/// DEVIATE OS-INLINE-TRIAL (owner 6502-c, exit 2026-12-05), at -O1 and -Os,
-/// strict on bytes (-O2 and -O3: `judged_inlines`): the copies the -Os
+/// DEVIATE OS-INLINE-TRIAL-6502 (owner 6502, exit 2026-12-31), at -O1 and -Os,
+/// Measured 2026-12-02 against the pin's value by a switch (81 programs, 6502
+/// product link, llc 026064804d): the pin is larger by 106 B at -O1
+/// (memcpy_libcall +80, loop_fusion +26) and 826 B at -Os (loop_fusion +718,
+/// memcpy_libcall +80, copy_runs +28), no cell smaller; clocks do not decide
+/// there. Exit: the pin's value is no larger on loop_fusion, memcpy_libcall
+/// and copy_runs at -Os, or the cost model reads the backend and the trial
+/// goes.
+///
+/// Strict on bytes (-O2 and -O3: `judged_inlines`): the copies the -Os
 /// byte model refused within its error, inlined in a second compile and kept
 /// per chain (caller and callees) if the backend writes those functions in
 /// fewer bytes. The model is within 25% of the written bytes for two functions
@@ -584,7 +554,7 @@ fn trial_inlined(
     }
 }
 
-/// DEVIATE OS-INLINE-TRIAL at speed (6502-INLINE-RATE; owner w11, exit
+/// DEVIATE INLINE-SPEED-TRIAL (6502-INLINE-RATE; owner 6502, exit
 /// 2026-12-20): at -O2 and -O3 the copies the byte rate refused are priced on
 /// finished programs (unrolled, outlined, runtime linked), clocks against
 /// bytes (`inline_pays`). Sites that share a function are one group, tried on
@@ -1027,11 +997,19 @@ fn tail(
         }
         plain
     });
+    // counted trips price places at the judge's rate (-O2, -O3): -O1 and -Os
+    // keep bytes first
+    let counted = matches!(request.level, Level::O2 | Level::O3);
+    let trips = if outlined && counted {
+        counted_loop_trips(module, &names, &sources, &program.layout)
+    } else {
+        Default::default()
+    };
     let after = |text: String| if request.level != Level::O0 { crate::peephole::after_outlining(&text) } else { text };
-    let kept = after(if outlined { crate::outline::run_priced(&text, rate, share) } else { text });
+    let kept = after(if outlined { crate::outline::run_counted(&text, rate, share, &trips) } else { text });
     let text = match plain {
         Some(plain) => {
-            let mut outlined = crate::asm::Asm::parse(&crate::outline::run_priced(&plain, rate, share));
+            let mut outlined = crate::asm::Asm::parse(&crate::outline::run_counted(&plain, rate, share, &trips));
             crate::peephole::drop_known_loads(&mut outlined);
             let plain = after(outlined.text());
             let bytes = |text: &str| {
@@ -1853,6 +1831,26 @@ fn write_constant(
         }
         _ => Err("a global initializer that is not an integer, pointer, array or struct".into()),
     }
+}
+
+/// The trips of the loops ScalarEvolution counts in each function, by the
+/// label of the loop's header block, from the module the function was selected
+/// from (its blocks are the text's).
+fn counted_loop_trips(
+    module: &llrm_mir::module::Module,
+    names: &[String],
+    sources: &[Option<&llrm_mir::module::Module>],
+    layout: &llrm_mir::datalayout::DataLayout,
+) -> crate::outline::LoopTrips {
+    let mut found = crate::outline::LoopTrips::default();
+    for (name, source) in names.iter().zip(sources) {
+        let from = source.unwrap_or(module);
+        let Some(function) = from.named(name).and_then(|id| from.global(id).function()) else { continue };
+        for (header, trips) in crate::weights::counted_loops(from, function, layout) {
+            found.insert(crate::select::block_label(name, header), trips);
+        }
+    }
+    found
 }
 
 /// The trips each block of each function runs, from the module a function was

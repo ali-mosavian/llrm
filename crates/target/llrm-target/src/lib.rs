@@ -757,6 +757,15 @@ pub trait Target {
         |_| false
     }
 
+    /// Whether `MachineCSE` treats a symbol's `lea` as the pin does: a
+    /// candidate at any width, not `isAsCheapAsAMove`, so shared at any
+    /// distance. The default keeps the x86 deviations (CSE2: only a qword
+    /// address is a candidate; CSE7: a `lea` is shared only from an immediate
+    /// predecessor, or ours spilled).
+    fn symbol_lea_follows_pin(&self) -> bool {
+        false
+    }
+
     /// A constant that, in a build for size, is not `isAsCheapAsAMove` though
     /// `cheap_move_immediate` says it is (see
     /// [`x86_uncheap_move_immediate_at_size`]). The default has none.
