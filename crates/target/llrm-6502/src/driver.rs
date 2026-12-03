@@ -364,7 +364,8 @@ fn flow_once(
     assembly_trials(built, text, request)
 }
 
-/// DEVIATE 6502-LONG-STEP-TRIAL (owner llrm-target-6502, exit 2026-12-06): a
+/// DEVIATE 6502-LONG-STEP-TRIAL (owner 6502, exit 2026-12-31, row
+/// 6502-LONG-STEP-TRIAL), at -O1 and -Os: a
 /// module that has a long plus or minus one stepped with an early exit
 /// (`INC32`/`DEC32`, llvm-mos `G_INC`/`G_DEC`) or a long equality tested byte
 /// by byte (`CMPZ32`, llvm-mos `G_CMPZ`) has its kept program written again
@@ -376,6 +377,15 @@ fn flow_once(
 /// stepped, 15,431 with the byte compares), while one loop counter is 14 B
 /// stepped against 22 B as a chain (licm_graph_callee_footprint: 306 B, 284 B).
 ///
+/// -O2 and -O3 keep the stepped form (the pin's, `G_INC`): the carry chain is
+/// the form of the module's bytes, and a loop's counter paid for it on every
+/// trip. A module's cold sites made the chain smaller and the 1500-trip counter
+/// of another function took it with them (`long_step_judged.rs`;
+/// `div_constants_long` -O2 102.1M clocks against 101.5M, `div_constants_short`
+/// 45.4M against 44.6M); the clocks of a model that charges every instruction
+/// of an early-exit step cannot decide it (`div_constants_ulong` -O2, 22.7M
+/// stepped against 22.6M chain modelled, +529K measured).
+///
 /// Compile time: only a module with such a site runs the backend twice; the
 /// mid-end and its trials run once (`backend_flow`).
 fn long_step_trial(
@@ -383,7 +393,8 @@ fn long_step_trial(
     steps: usize,
     request: &Request,
 ) -> Result<Assembled, String> {
-    if steps == 0 || request.level == Level::O0 || llrm_support::env_set("LLRM_6502_NO_STEP_TRIAL") {
+    let bytes_level = matches!(request.level, Level::O1 | Level::Os | Level::Oz);
+    if steps == 0 || !bytes_level || llrm_support::env_set("LLRM_6502_NO_STEP_TRIAL") {
         return Ok(kept);
     }
     let debug = llrm_support::env_set("LLRM_DEBUG_TRIAL");
