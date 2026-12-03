@@ -67,8 +67,11 @@ fn at_o1_a_word_mask_is_the_pins_movzx() {
         return;
     }
     let text = compile(MASKED, &[]);
-    assert!(text.contains("movzx"), "the mask is not the pin's `movzx`:
-{text}");
+    assert!(
+        text.contains("movzx"),
+        "the mask is not the pin's `movzx`:
+{text}"
+    );
 }
 
 /// x_fir -O1: the 16-trip tap loop stayed rolled (its copies were larger than
