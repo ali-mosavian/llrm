@@ -722,10 +722,11 @@ pub fn optimized(
     if layout.expands_some("select") {
         let tti = program.target.tti().unwrap_or_else(|| std::rc::Rc::new(llrm_mir::tti::Basic));
         let profile = options.cpu()?;
+        let data = llrm_mir::datalayout::DataLayout::parse(&layout.datalayout)?;
         timed("mir selects", || {
             program.modules.iter_mut().try_for_each(|module| {
                 let wanted = |ty: &str| {
-                    layout.expands_for("select", ty) && !crate::backend::selects::kept_for_isel(options.isel, ty)
+                    layout.expands_for("select", ty) && !crate::backend::selects::kept_for_isel(options.isel, &data, ty)
                 };
                 // DEVIATE SETCC-TREE-BRANCH: at -Os only, where the table is
                 // bytes.
