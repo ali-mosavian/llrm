@@ -330,7 +330,10 @@ impl Folder {
         self.frequency.get_or_insert_with(|| Frequency::of(source)).block(at)
     }
 
-    /// The distinct predecessors of each block, in layout order.
+    /// The distinct predecessors of each block, in layout order. DEVIATE T2
+    /// (owner x87, exit 2026-12-31; row M32-TM-IMOD-TAIL): the pin walks
+    /// `predecessors()` in edge-creation order, which picks the first
+    /// `THRESHOLD` of a block with more.
     fn predecessors(&self) -> IndexMap<i64, Vec<i64>> {
         #[cfg(test)]
         PREDECESSOR_MAPS.with(|one| one.set(one.get() + 1));
