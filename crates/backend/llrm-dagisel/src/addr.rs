@@ -605,6 +605,9 @@ impl<D: AddrDag> Matcher<'_, D> {
         }
         if am.base_type == BaseType::FrameIndex && am.index_reg.is_some() && !self.dag.frame_takes_index() {
             *am = before;
+            // The address goes through a register now, which defaults to DS;
+            // a frame cell is in SS, as the frame register implied.
+            am.segment = am.segment.or_else(|| Some(self.dag.register(x86::SS, mvt::i16)));
             return self.match_address_base(n, am);
         }
         // lea(,%reg,2) is lea(%reg,%reg): shorter, no scaled index. Not for a
