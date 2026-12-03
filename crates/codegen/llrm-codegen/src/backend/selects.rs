@@ -281,18 +281,30 @@ pub fn minmax_expanded(module: &mut Module) -> Result<(), String> {
 /// (S2's exit); `(c & 1) ? x ^ k : x` is then `x ^ (k & -(c & 1))`, where the
 /// branch it was made into computed both arms and jumped. A `float` or
 /// `double` select is kept too, for `combineSelectToPseudoMinMax` (`minss`,
-/// `maxss`) and `CMOV_FR*`. A pointer, near or far (`ptr addrspace(1)`), is an
-/// integer of its width to the DAG, so it is kept too; a wider integer and an
-/// x87 select are still branched here.
+/// `maxss`) and `CMOV_FR*`. A pointer is the integer of its width in its
+/// address space, as the target's `data` layout states it
+/// ([`getValueType`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/CodeGen/TargetLowering.h#L1835)),
+/// so it is kept where that integer is. A wider integer and an x87 select are
+/// still branched here.
 pub fn kept_for_isel(
     isel: crate::backend::shadow::Selector,
+    data: &llrm_mir::datalayout::DataLayout,
     ty: &str,
 ) -> bool {
+    let value = match pointer_space(ty) {
+        Some(space) => std::borrow::Cow::Owned(format!("i{}", data.pointer(space).bits)),
+        None => std::borrow::Cow::Borrowed(ty),
+    };
     isel == crate::backend::shadow::Selector::Dag
-        && matches!(
-            ty,
-            "i1" | "i8" | "i16" | "i32" | "i64" | "ptr" | "ptr addrspace(1)" | "float" | "double"
-        )
+        && matches!(value.as_ref(), "i1" | "i8" | "i16" | "i32" | "i64" | "float" | "double")
+}
+
+/// The address space of the pointer type `ty` prints as, if it is one.
+fn pointer_space(ty: &str) -> Option<u32> {
+    if ty == "ptr" {
+        return Some(0);
+    }
+    ty.strip_prefix("ptr addrspace(")?.strip_suffix(')')?.parse().ok()
 }
 
 /// Every select of `module`'s functions made a branch and a phi.
@@ -908,16 +920,21 @@ done:
     #[test]
     fn the_dag_run_keeps_an_integer_select_for_its_own_lowering() {
         use crate::backend::shadow::Selector;
+        // Space 1 is a 32-bit far pointer, space 5 a 48-bit one: no i48 select
+        // is the DAG's, so it is branched here.
+        let data = llrm_mir::datalayout::DataLayout::parse("e-p:16:16-p1:32:16-p5:48:16").unwrap();
+        let kept = |isel, ty| super::kept_for_isel(isel, &data, ty);
         for ty in ["i8", "i16", "i32", "i64", "ptr", "ptr addrspace(1)"] {
-            assert!(super::kept_for_isel(Selector::Dag, ty), "{ty}");
-            assert!(!super::kept_for_isel(Selector::Old, ty), "{ty}");
+            assert!(kept(Selector::Dag, ty), "{ty}");
+            assert!(!kept(Selector::Old, ty), "{ty}");
         }
+        assert!(!kept(Selector::Dag, "ptr addrspace(5)"), "a 48-bit pointer is no kept integer");
         for ty in ["float", "double"] {
-            assert!(super::kept_for_isel(Selector::Dag, ty), "{ty}: the DAG makes minss/maxss of it");
-            assert!(!super::kept_for_isel(Selector::Old, ty), "{ty}");
+            assert!(kept(Selector::Dag, ty), "{ty}: the DAG makes minss/maxss of it");
+            assert!(!kept(Selector::Old, ty), "{ty}");
         }
         for ty in ["i128", "x86_fp80"] {
-            assert!(!super::kept_for_isel(Selector::Dag, ty), "{ty}: the rest are still branched here");
+            assert!(!kept(Selector::Dag, ty), "{ty}: the rest are still branched here");
         }
     }
 }
