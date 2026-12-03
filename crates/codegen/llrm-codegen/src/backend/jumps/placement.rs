@@ -133,7 +133,8 @@ fn succ_seen(
     index.get(&to).is_some_and(|to| seen.contains(to))
 }
 
-/// DEVIATE TAILDUP-HOT (owner x86-m32, exit 2026-12-21, measured 2026-11-30 QB
+/// DEVIATE TAILDUP-HOT (owner x86-m32, exit: re-measured 2026-12-21, retired by
+/// profile-fed frequencies, program PGO; measured 2026-11-30 QB
 /// m32 -O2: ours is +1819 B (bytes are not judged at -O2) and -0.40% model clk
 /// (judged) vs the pin, 42 of 126 modules on 14 programs, worst int_index
 /// +3.1%): a block of up to `size` instructions above the pin's bound
