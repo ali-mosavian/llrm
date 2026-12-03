@@ -230,8 +230,6 @@ pub struct Profile {
     pub share_literal_stores: bool,
     /// `TimingTable::share_literal_stores_at_speed`.
     pub share_literal_stores_at_speed: bool,
-    /// `TimingTable::zero_extend_with_and`.
-    pub zero_extend_with_and: bool,
     /// Pool data bytes are strict (`TimingTable::pool_data_strict`).
     pub pool_data_strict: bool,
     /// At -Os a 1 is `xor r,r; inc r` (`TimingTable::size_one_is_xor_inc`).
@@ -474,7 +472,6 @@ impl Profile {
             tail_merge_pin_faithful: false,
             share_literal_stores: false,
             share_literal_stores_at_speed: false,
-            zero_extend_with_and: false,
             pool_data_strict: false,
             size_one_is_xor_inc: false,
             spills_extended: false,
@@ -881,7 +878,6 @@ fn _profile(
         tail_merge_pin_faithful: table.tail_merge_pin_faithful,
         share_literal_stores: table.share_literal_stores,
         share_literal_stores_at_speed: table.share_literal_stores_at_speed,
-        zero_extend_with_and: table.zero_extend_with_and,
         pool_data_strict: table.pool_data_strict,
         size_one_is_xor_inc: table.size_one_is_xor_inc,
         mispredict_penalty: table.mispredict_penalty,

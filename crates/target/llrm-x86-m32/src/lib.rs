@@ -510,7 +510,8 @@ impl llrm_target::Target for M32 {
     // DEVIATE SPLIT-PARAMS (owner x86-m32-b, exit 2026-11-24): the pin has no
     // such split; its entry copy of an argument into a kept register (RA
     // placement) blocks ShrinkWrap. gcc's IRA splits it
-    // (`split_live_ranges_for_shrink_wrap`).
+    // (`split_live_ranges_for_shrink_wrap`). Not at -Os (`flow.rs`), where it
+    // lost on bytes and instructions.
     fn splits_params_for_shrink_wrap(&self) -> bool {
         true
     }
