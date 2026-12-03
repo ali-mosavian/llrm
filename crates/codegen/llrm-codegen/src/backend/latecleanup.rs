@@ -540,4 +540,33 @@ mod tests {
         ]));
         assert!(!gone(&one_path, 30, 0), "ES is di on one path, si on the other");
     }
+
+    /// `rep movsd` as real mode has it after allocation: SI, DI and CX in and out, DS:SI to ES:DI.
+    fn rep_movsd(at: i64) -> Arc<Insn> {
+        let reg = |register| Loc::Reg(Reg { register, width: 2 });
+        let (cx, si, di) = (reg(RegId::CX), reg(RegId::SI), reg(RegId::DI));
+        Arc::new(Insn::new(
+            at,
+            Some((at, at + 3)),
+            Some(Semantics {
+                name: Some("movsd".into()),
+                dests: vec![Loc::Mem(crate::model::ir::Mem::new(None, 0)), si.clone(), di.clone(), cx.clone()],
+                sources: vec![cx, si, di, reg(RegId::DS), reg(RegId::ES)],
+                ..Semantics::new(Operation::Copy)
+            }),
+            vec![],
+            vec![],
+        ))
+    }
+
+    /// Two copies between the same numeric addresses lost the second copy's
+    /// `mov si` and `mov di`: SI and DI still counted as holding the constants
+    /// after `rep movsd` advanced them.
+    #[test]
+    fn a_pointer_a_string_move_advances_is_loaded_again() {
+        let load = |at| [mov(at, 100, RegId::SI), mov(at + 3, 200, RegId::DI)];
+        let insns = [load(0).to_vec(), vec![rep_movsd(6)], load(9).to_vec(), vec![rep_movsd(15)]].concat();
+        let result = cleaned(body(vec![block(0, insns, vec![])]));
+        assert!(!gone(&result, 0, 3) && !gone(&result, 0, 4));
+    }
 }
