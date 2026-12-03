@@ -965,27 +965,6 @@ fn test_a_copy_that_only_makes_a_loop_bound_known_waits_for_o3() {
     assert_eq!((cloned(false), cloned(true)), (false, true));
 }
 
-/// A known bound the unroller cannot take whole is no reason to copy: gcc's
-/// hint counts it, but m64 nbody -O2 went 655 -> 1189 B and recpow 1207 ->
-/// 3060 B for a loop of 400 trips, so a target's default counts the hint up to
-/// `max-completely-peel-times` (16) trips; a flag given, or -Omax, is gcc's own
-/// (m16 recchop -O3 clones `chop(0, 64)`).
-#[test]
-fn test_a_loop_bound_past_the_peel_limit_is_no_reason_to_clone() {
-    let cloned = |trips: &str| {
-        let text = TWO_CONTEXTS.replace("i16 4,", &format!("i16 {trips},")).replace("i16 5,", &format!("i16 {trips},"));
-        let mut module = parsed(&text);
-        stepped(
-            &mut module,
-            &["f", "g"],
-            20,
-            Threshold { cp_clone: Some(true), cp_peel_limited: true, ..Threshold::none() },
-        );
-        module.named("g.constprop.1").is_some()
-    };
-    assert_eq!((cloned("4"), cloned("400")), (true, false));
-}
-
 /// `fib(20)` credited clones for 19 and 18 but counted only the first's size:
 /// m64 fib -O2 grew 424 -> 595 B and 12.7 k -> 19.1 k clocks. A chain pays for
 /// every clone it credits (gcc's `prop_size_cost`).
@@ -1485,11 +1464,7 @@ fn test_a_call_is_not_sent_to_a_clone_the_walk_emptied() {
             &private,
             &costs,
             true,
-            crate::ipacp::Tuning {
-                hint_clones: true,
-                peel_limited: false,
-                max_clones: crate::ipacp::DEFAULT_MAX_CLONES,
-            },
+            crate::ipacp::Tuning { hint_clones: true, max_clones: crate::ipacp::DEFAULT_MAX_CLONES },
             &mut state,
         );
         assert_eq!(first.added.len(), 1, "the first round clones fill for row 2");
@@ -1514,11 +1489,7 @@ fn test_a_call_is_not_sent_to_a_clone_the_walk_emptied() {
             &private,
             &costs,
             true,
-            crate::ipacp::Tuning {
-                hint_clones: true,
-                peel_limited: false,
-                max_clones: crate::ipacp::DEFAULT_MAX_CLONES,
-            },
+            crate::ipacp::Tuning { hint_clones: true, max_clones: crate::ipacp::DEFAULT_MAX_CLONES },
             &mut state,
         );
         let module = &program.modules[0];
