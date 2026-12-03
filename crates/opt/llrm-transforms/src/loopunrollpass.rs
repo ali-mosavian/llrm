@@ -1115,7 +1115,7 @@ fn should_full_unroll(
     // DEVIATE UNROLL-O1: at -O1 on a target that says so, the copies must not
     // cost more than the rolled loop: by size, or by the cost the analysis
     // finds once the trip's constants fold (gcc's size-neutral complete
-    // unroll). A loop this refuses goes to the trial (DEVIATE
+    // unroll). A loop this refuses goes to the trial (
     // UNROLL-O1-TRIAL, `note_for_trial`): the driver compiles again with it
     // unrolled and keeps that only if bytes and work do not grow.
     // Where the byte price at speed counts (`speed_rate_at_o1`) the copies are
@@ -1252,7 +1252,7 @@ fn never_grows(
         .is_some_and(|cost| u64::from(cost.unrolled_cost) <= rolled)
 }
 
-/// DEVIATE UNROLL-O1-TRIAL: at -O1 where bytes are priced at speed, a full
+/// UNROLL-O1-TRIAL: at -O1 where bytes are priced at speed, a full
 /// unroll the price takes that grows the loop waits for the trial, where the
 /// finished object (its data too: the jump tables a chain of compares becomes)
 /// is priced against the work it saves. The price sees neither (keymap's

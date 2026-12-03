@@ -142,7 +142,7 @@ pub struct Tuning {
     /// the folding the analysis simulates does not exceed the rolled loop's
     /// size (gcc's size-neutral complete unroll); false: the pin's thresholds.
     pub unroll_never_grows_at_o1: bool,
-    /// DEVIATE UNROLL-O1-TRIAL (owner x86-m32-c, exit 2026-12-05): the unrolled
+    /// UNROLL-O1-TRIAL: the unrolled
     /// size, in the unroll units, up to which a loop the -O1 rule above
     /// refused is unrolled on trial; the driver compiles the module again
     /// and keeps the unroll only if neither its bytes nor its executed work

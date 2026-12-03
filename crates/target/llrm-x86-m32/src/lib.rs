@@ -147,7 +147,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // 84 -> 85 B (best 74), an unrotated inner loop changes the outer
         // loop's registers (cause card to the greedy owners).
         rotation_guard_must_fold_at_size: true,
-        // DEVIATE ROTATION-TRIAL (owner x86-m32, exit 2026-12-05, with
+        // DEVIATE ROTATION-TRIAL (owner x86-m32, exit 2026-12-31, with
         // RS1): a counted loop RS1 rotates is also tried unrotated in a second
         // compile, kept only if the object is smaller. Os, 98 cells, unrotated
         // everywhere: 21 smaller (x_jpeg_fixed -213 B, x_radix -20,
@@ -171,14 +171,8 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // simulated cost does not exceed the rolled loop's size; O1 is strict
         // (no cell larger), gcc's complete unroll is size-neutral.
         unroll_never_grows_at_o1: true,
-        // DEVIATE UNROLL-O1-TRIAL (owner x86-m32-c, exit 2026-12-05, with
-        // UNROLL-O1): a loop that rule refuses is unrolled by the pin's
-        // threshold (150 units,
-        // `UnrollThresholdDefault`) in a second compile, kept only if neither
-        // the bytes nor the executed work grow. x_life O1: the 3x3 nest
-        // unrolled is -15 B and -62% clk (the rolled nest spills); matmul O1
-        // is +1601 B and stays rolled.
-        unroll_trial_at_o1: Some(150),
+        // No -O1 unroll trial (UNROLL-O1-TRIAL, dropped at m32 2026-12-03):
+        // -O1 is judged by instructions, and it cost them.
         unroll_trial_nests_only: true,
         // DEVIATE UNROLL-OS-TRIAL (owner x86-m32, exit 2026-12-21):
         // see `Tuning::unroll_trial_at_size`. gcc completely peels a small loop
@@ -962,13 +956,12 @@ mod tests {
         assert_eq!(tuning.inline_chain_trial, pin.inline_chain_trial);
     }
 
-    /// #9101 narrowed every target's -O1 unroll trial to nests; only m32 was
-    /// fit on that (a lone loop paid in 1 of 46 programs), so m32 says so
-    /// itself.
+    /// -O1 is judged by instructions: the trial put back unrolls that saved up to 35% of them (`x_spill_store_order`
+    /// 47,087 against 30,770). #9101's nests-only fit stays.
     #[test]
-    fn test_the_o1_unroll_trial_takes_nests_only() {
+    fn test_m32_makes_no_o1_unroll_trial() {
         let tuning = super::tuning(&llrm_mir::target::OperationCosts::default());
-        assert!(tuning.unroll_trial_at_o1.is_some() && tuning.unroll_trial_nests_only);
+        assert!(tuning.unroll_trial_at_o1.is_none() && tuning.unroll_trial_nests_only);
     }
 
     /// QuickrBasic `repl.c` -O2: ipa-cp cloned `read_file` eight times (a

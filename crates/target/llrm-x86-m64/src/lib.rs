@@ -630,8 +630,8 @@ impl llrm_target::Target for M64 {
                             // Tuning.
                             inline_trials_at_o1: true,
                             inline_chain_trial: true,
-                            // DEVIATE ROTATION-TRIAL at m64 (owner x86-m64,
-                            // exit 2026-12-05, as m32's
+                            // DEVIATE ROTATION-TRIAL-M64 (owner x86-m64,
+                            // exit 2026-12-31, as m32's
                             // #9141): -Os rotates a counted loop whose copied
                             // guard does not fold, then compiles the module
                             // again with those loops unrotated (gcc's `-Os`
