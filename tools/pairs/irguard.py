@@ -38,6 +38,16 @@ def missing_dso_local(text: str) -> list[str]:
     return missing
 
 
+NUMERIC_CC = re.compile(r"^(?:define|declare)\b[^\n(]*?\bcc (\d+)\b[^\n(]*@([^\s(]+)", re.M)
+
+
+def numeric_cc(text: str) -> list[tuple[str, str]]:
+    """(function, cc) for every function on a numbered calling convention. Ours are numbers (`cc 1005` REGPARM3 on internal
+    functions); the pin's llc reads 1005 as the C convention and pushes the arguments, so its bytes are not a pin number for any
+    function with an internal call. Take pin figures from the pin's own clang, or neutralise the cc on both sides."""
+    return [(name.strip('"'), cc) for cc, name in NUMERIC_CC.findall(text)]
+
+
 def check_dso_local(text: str, name: str = "<ir>") -> None:
     missing = missing_dso_local(text)
     if missing:
