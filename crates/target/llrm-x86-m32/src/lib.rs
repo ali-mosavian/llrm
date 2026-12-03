@@ -185,12 +185,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // at -Os when the code does not grow (x_life: the 3x3 window, 360 ->
         // 347 B).
         unroll_trial_at_size: Some(30),
-        // DEVIATE UNROLL-O1A (owner x86-m32, exit 2026-11-27, with UNROLL-O1):
-        // the -O1 rule analyses the folds of up to 16 trips,
-        // gcc's `max-completely-peel-times`, not the pin's 10 (a 16-trip loop
-        // over a constant table folds to nothing and stayed rolled: 64 -> 158
-        // B).
-        unroll_o1_analyzed_trips: Some(16),
         // DEVIATE SD443 (owner x86, exit 2026-11-24: a constant-argument pass
         // after inlining, as gcc's IPA-CP): a function called directly only
         // after inlining keeps its address-taken parameters through the pin's
@@ -358,13 +352,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE MEMSET-GAP (owner x86-m64, exit 2026-12-31):
         // see `Tuning`.
         memset_gap_merge_at_size: true,
-        // DEVIATE SZ3 (owner x86-m32, exit 2026-11-20): an -Os SZ2 trial also
-        // inlines the sites its splice brings. The pin inlines callee-first
-        // (`bar` into `foo`, cost 15 < 75, then `foo` into
-        // `main`); the size guard prices each edge alone and keeps both calls.
-        // byvalue_struct_address
-        // -Os 147 -> 39 B (clang 23), 176 m32 programs, no other cell moves.
-        inline_chain_trial: true,
         // DEVIATE REC-2: gcc 15.2's `max-inline-recursive-depth` 8 and
         // `max-inline-insns-recursive` 450, at -O2/-O3 (never -Os). Owner w9,
         // exit 2026-11-24.
@@ -973,6 +960,9 @@ mod tests {
         assert_eq!(tuning.narrow_divide_live_limit, pin.narrow_divide_live_limit);
         assert_eq!(tuning.mul_chains_hot_at_size, pin.mul_chains_hot_at_size);
         assert_eq!(tuning.frame_slot_add_with_saved, pin.frame_slot_add_with_saved);
+        // SZ3, dropped 2026-12-03: without it QB m32 Os -25 B, the C corpus
+        // +10 B.
+        assert_eq!(tuning.inline_chain_trial, pin.inline_chain_trial);
     }
 
     /// #9101 narrowed every target's -O1 unroll trial to nests; only m32 was

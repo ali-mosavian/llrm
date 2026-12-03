@@ -300,9 +300,6 @@ pub struct Tuning {
     /// re-run against the best external (not yet measured); mul by the
     /// frequency of the call's own loop depth, or the row stays to the exit.
     pub inline_o1_weighs_entry: bool,
-    /// Trips the -O1 no-growth rule above analyses for folds: the pin's
-    /// `-unroll-max-iteration-count-to-analyze` (10) when `None`.
-    pub unroll_o1_analyzed_trips: Option<u32>,
     /// IPSCCP runs a second time after ArgumentPromotion changed a body (the
     /// pin runs it once; DEVIATE SD443, interprocedural.rs).
     pub second_ipsccp: bool,
@@ -1076,7 +1073,6 @@ impl Tuning {
         call_sequence_argument_clocks: 0,
         call_sequence_pop_clocks: 0,
         inline_o1_weighs_entry: false,
-        unroll_o1_analyzed_trips: None,
         second_ipsccp: false,
         stores_merge_in_backend: false,
         lftr_any_stride: false,
