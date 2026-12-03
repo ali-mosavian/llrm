@@ -1509,7 +1509,7 @@ impl<'a> Commuter<'a> {
         {
             return true;
         }
-        // DEVIATE TA-LC2 (owner x86-m32-bytes, exit 2026-11-27): TA-LC for a
+        // DEVIATE TA-LC2 (owner x86-m32, exit 2026-12-31): TA-LC for a
         // result that reaches C's source through copies in later blocks (the
         // back-edge copy behind a conditional subtract: x_adler's `a += k; if
         // (a >= 65521) a -= 65521`). The pin ties B and copies C every
