@@ -68,33 +68,6 @@ static ADDRESS_FORMS: LazyLock<Vec<AddressForm>> = LazyLock::new(|| {
     llrm_target::addressing::forms(include_str!("machines/datalayout.toml")).expect("datalayout.toml parses")
 });
 
-/// The target's tuning. DEVIATE: a multiply by a constant the pin leaves an
-/// `imul` (13-42 clocks on a 486, Intel 240440-002 Table 10.1) is, at -O1..-O3,
-/// the shift/`lea` chain of fewest clocks on the CPU's table with no byte term,
-/// as a shift-and-add search does (`arithmetic::chain_by_clocks`, SD446); -Os
-/// keeps bytes. x_iir was 2.17x gcc's clocks. Owner llrm-target-x86-m32.
-///
-/// DEVIATE M32-MUL-O1-CHAIN (owner llrm-target-x86-m32, exit 2026-11-24,
-/// re-dated 2026-11-11 from 2026-11-10; the O1 rule is strict per axis, so the
-/// exit is a priced choice that keeps the chain only where its clocks and bytes
-/// are both no worse; oversight 2026-11-08: a Pareto chain search, equal clocks
-/// and fewer bytes, replaces the fewest-clocks chain; per-site pricing stays
-/// unshipped, it moves no row). Open vs the byte bar: bintree +32, recpow +29,
-/// x_spill_store_order +54 B (also tail_calls_edges +32, stft_fixed +32,
-/// copy_runs +40 against the `imul` build). At -O1
-/// the chain is the trade against the pin's `imul` (`x * 1664525`: 29 B and ~9
-/// clocks against 6 B and 13-42), not a Pareto win. harness code bytes /
-/// simulated clocks at -O1, chain | `imul` | best gcc/clang (2026-11-08):
-/// x_iir 141/49.5k | 111/130.5k | 122/60.0k; mul_constants 2285/132.6k |
-/// 1782/287.0k | 1777/142.2k; urem_eq 467/792k | 340/1444k | 374/1468k;
-/// bintree 308/74.0k | 282/79.4k | 276/84.1k; recpow 267/442k | 220/532k |
-/// 238/575k; x_spill_store_order 687/82.2k | 611/99.5k | 633/103.3k;
-/// copy_runs 818/6.3k | 778/8.3k | 964/8.1k. The chain wins clocks 7-62% for
-/// 26-503 B; it is above the best byte bar on the first six rows, the `imul`
-/// above the clock bar on x_iir and mul_constants. Exit (if ever): a general
-/// mechanism with the chain's clocks and `imul`-like bytes (a shorter chain
-/// search, or the block's frequency pricing the choice).
-///
 /// A code byte costs the CPU's instruction-cache fill, once per run: a line's
 /// fill clocks over its bytes (`line_fill_clocks` / `cache_line` of the CPU's
 /// sheet; 486: 5 / 16 = 312 milliclocks), so `speed_milliclocks_per_byte` is
