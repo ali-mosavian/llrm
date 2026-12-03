@@ -62,7 +62,7 @@ pub struct CpuTable {
     pub commute_loop_carried: bool,
     /// A tied add or sub whose source dies is made a three-address `lea` when
     /// the sum ends in a known register and the source's own register is not
-    /// known (DEVIATE TA-11, owner x86-m32-b, exit 2026-11-24): the pin's
+    /// known (DEVIATE TA-11, owner x86-m32, exit 2026-12-31): the pin's
     /// `isProfitableToConv3Addr` needs both maps, and a source that is a
     /// loop phi has none in the exit block, so the sum is added in the
     /// source's register and copied (fib -Os: `add esi,edi; mov eax,esi`

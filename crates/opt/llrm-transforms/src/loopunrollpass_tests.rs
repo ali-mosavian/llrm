@@ -841,16 +841,6 @@ fn unrolled_o1(
     module: &mut Module,
     never_grows: bool,
 ) -> bool {
-    unrolled_o1_analysing(module, never_grows, None)
-}
-
-/// `unrolled_o1`, the target stating how many trips the no-growth rule
-/// analyses.
-fn unrolled_o1_analysing(
-    module: &mut Module,
-    never_grows: bool,
-    analyzed_trips: Option<u32>,
-) -> bool {
     let function = module.function_mut("f").expect("@f").1;
     crate::loopsimplify::simplified(function);
     crate::testing::closed(module).expect("closes");
@@ -859,7 +849,6 @@ fn unrolled_o1_analysing(
         .with_tuning(
             llrm_mir::target::Tuning {
                 unroll_never_grows_at_o1: never_grows,
-                unroll_o1_analyzed_trips: analyzed_trips,
                 ..llrm_mir::target::Tuning::PIN
             },
         );
@@ -908,14 +897,12 @@ fn test_at_o1_a_loop_whose_copies_cost_more_than_the_loop_stays_rolled() {
     assert!(!unrolled_o1(&mut parsed(&counted(8)), true), "eight copies of a multiply and an add grow");
 }
 
-/// float_in_memory_loop -O1 m32: sixteen trips of a load from a constant table
-/// and an add fold to nothing when copied (the analysis prices the copies at 0
-/// units against 4 rolled), but the -O1 guard analysed only the pin's first ten
-/// trips (`-unroll-max-iteration-count-to-analyze`), found nothing for sixteen
-/// and kept the loop: 64 -> 158 B. The pricing path analyses all the trips; so
-/// does the guard now.
+/// The -O1 guard analyses the pin's first ten trips
+/// (`-unroll-max-iteration-count-to-analyze`): sixteen that would fold away
+/// stay rolled. Analysing sixteen (the dropped UNROLL-O1A) moved no byte in QB,
+/// vsgcc or the C corpus.
 #[test]
-fn test_at_o1_a_loop_of_more_than_ten_trips_that_folds_away_is_unrolled() {
+fn test_at_o1_a_loop_of_more_than_ten_trips_stays_rolled_as_the_pin() {
     let table = (1..=16).map(|n| format!("i32 {n}")).collect::<Vec<_>>().join(", ");
     let text = format!(
         "@t = constant [16 x i32] [{table}]
@@ -940,8 +927,6 @@ b2:
 "
     );
     assert!(!unrolled_o1(&mut parsed(&text), true), "the pin's cap of ten analysed trips keeps it rolled");
-    let mut module = parsed(&text);
-    assert!(unrolled_o1_analysing(&mut module, true, Some(16)), "{}", printed(&module));
 }
 
 /// x_life O1 (gcc unrolls the dx loop and shrinks): three copies of a load

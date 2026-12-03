@@ -185,12 +185,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // at -Os when the code does not grow (x_life: the 3x3 window, 360 ->
         // 347 B).
         unroll_trial_at_size: Some(30),
-        // DEVIATE UNROLL-O1A (owner x86-m32, exit 2026-11-27, with UNROLL-O1):
-        // the -O1 rule analyses the folds of up to 16 trips,
-        // gcc's `max-completely-peel-times`, not the pin's 10 (a 16-trip loop
-        // over a constant table folds to nothing and stayed rolled: 64 -> 158
-        // B).
-        unroll_o1_analyzed_trips: Some(16),
         // DEVIATE SD443 (owner x86, exit 2026-11-24: a constant-argument pass
         // after inlining, as gcc's IPA-CP): a function called directly only
         // after inlining keeps its address-taken parameters through the pin's
@@ -270,7 +264,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // Not priced: cost 1 takes exec.o at Os 1.7-3.1% fewer instructions
         // for +614 B and two counted cells (row M32-SINK-COMMON-PHI).
         sink_common_phi_cost: 0,
-        // DEVIATE OB1 (owner x86-m32, exit 2026-11-27, `unrollbound.rs`; -O3
+        // DEVIATE OB1 (owner x86-m32, exit 2026-12-31, `unrollbound.rs`; -O3
         // only, as gcc grows code only there): gcc
         // completely peels a loop whose trips the object it indexes bounds
         // (max-completely-peel-times 16); the pin does not. x_matmul_f /
@@ -333,7 +327,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE LASTCALL-COLD (owner x87, exit 2026-12-31):
         // see `Tuning`.
         inline_last_call_in_cold_site: true,
-        // DEVIATE SZ1 (owner x86-m32, exit 2026-11-20): D11 holds at -Os, so a
+        // DEVIATE SZ1 (owner x86-m32, exit 2026-12-31): D11 holds at -Os, so a
         // callee whose copies grow the code stays a call (called_once_os:
         // gcc -Os does; the pin inlines it).
         inline_size_guard_at_size: true,
@@ -341,8 +335,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // see Tuning. The pin inlines these copies too.
         inline_outline_trial_at_size: true,
         inline_outline_trial_max_callees: Some(8),
-        // DEVIATE SZ2 (owner x86-m32, exit 2026-11-20): -Os keeps a once-called
-        // callee whose copy grows the code (gcc does; the pin copies it).
+        // DEVIATE SZ2-M32 (owner x86-m32, exit 2026-12-31; row SZ2-M32): -Os
+        // keeps a once-called callee whose copy grows the code (gcc does; the
+        // pin copies it).
         inline_size_guard_single_site: true,
         // The SZ1 guard yields where the pin's `updateThreshold` raises an
         // `inlinehint` callee to 325 at an `optsize` caller (QuickrBasic
@@ -353,13 +348,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE MEMSET-GAP (owner x86-m64, exit 2026-12-31):
         // see `Tuning`.
         memset_gap_merge_at_size: true,
-        // DEVIATE SZ3 (owner x86-m32, exit 2026-11-20): an -Os SZ2 trial also
-        // inlines the sites its splice brings. The pin inlines callee-first
-        // (`bar` into `foo`, cost 15 < 75, then `foo` into
-        // `main`); the size guard prices each edge alone and keeps both calls.
-        // byvalue_struct_address
-        // -Os 147 -> 39 B (clang 23), 176 m32 programs, no other cell moves.
-        inline_chain_trial: true,
         // DEVIATE REC-2: gcc 15.2's `max-inline-recursive-depth` 8 and
         // `max-inline-insns-recursive` 450, at -O2/-O3 (never -Os). Owner w9,
         // exit 2026-11-24.
@@ -504,7 +492,7 @@ impl llrm_target::Target for M32 {
         |size| (!size).then_some(llrm_target::LICM_LARGE_SWITCH)
     }
 
-    // DEVIATE SPLIT-PARAMS (owner x86-m32-b, exit 2026-11-24): the pin has no
+    // DEVIATE SPLIT-PARAMS (owner x86-m32, exit 2026-12-31): the pin has no
     // such split; its entry copy of an argument into a kept register (RA
     // placement) blocks ShrinkWrap. gcc's IRA splits it
     // (`split_live_ranges_for_shrink_wrap`).
@@ -970,6 +958,9 @@ mod tests {
         assert_eq!(tuning.narrow_divide_live_limit, pin.narrow_divide_live_limit);
         assert_eq!(tuning.mul_chains_hot_at_size, pin.mul_chains_hot_at_size);
         assert_eq!(tuning.frame_slot_add_with_saved, pin.frame_slot_add_with_saved);
+        // SZ3, dropped 2026-12-03: without it QB m32 Os -25 B, the C corpus
+        // +10 B.
+        assert_eq!(tuning.inline_chain_trial, pin.inline_chain_trial);
     }
 
     /// #9101 narrowed every target's -O1 unroll trial to nests; only m32 was
