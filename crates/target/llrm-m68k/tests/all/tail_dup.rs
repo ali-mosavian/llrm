@@ -12,7 +12,12 @@ fn compares(
     level: Level,
 ) -> (usize, String) {
     let out = assembly(BSEARCH, cpu_of(cpu).unwrap(), level).expect("compiles");
-    (out.matches("cmp.l\t%d1, %d2").count(), out)
+    // the latch compare is the one a `ble` follows; which registers it names
+    // is the allocator's
+    let lines: Vec<&str> = out.lines().collect();
+    let latches =
+        lines.windows(2).filter(|pair| pair[0].starts_with("\tcmp.l\t") && pair[1].starts_with("\tble\t")).count();
+    (latches, out)
 }
 
 #[test]

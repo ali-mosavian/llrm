@@ -556,6 +556,7 @@ fn lowered_once(
             matches!(level, Level::O2 | Level::O3 | Level::Omax),
         ),
         matches!(level, Level::O2 | Level::O3 | Level::Omax),
+        level != Level::O0,
     )?;
     // The target's LSR (with the m68k TTI), exit-test and multiply narrowing
     // edit the IR after the shared pipeline's last stage: the dump ends
