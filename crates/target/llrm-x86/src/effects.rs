@@ -13,7 +13,8 @@ use crate::select;
 pub struct Effects {
     pub reads: Vec<RegId>,
     pub writes: Vec<RegId>,
-    /// Written only where the operands say so: `bsf` of zero leaves its register.
+    /// Written only where the operands say so: `bsf` of zero leaves its
+    /// register.
     pub maybe_writes: Vec<RegId>,
     /// `RflagsBits`, the writes including those left undefined.
     pub flags_read: u32,

@@ -541,7 +541,8 @@ mod tests {
         assert!(!gone(&one_path, 30, 0), "ES is di on one path, si on the other");
     }
 
-    /// `rep movsd` as real mode has it after allocation: SI, DI and CX in and out, DS:SI to ES:DI.
+    /// `rep movsd` as real mode has it after allocation: SI, DI and CX in and
+    /// out, DS:SI to ES:DI.
     fn rep_movsd(at: i64) -> Arc<Insn> {
         let reg = |register| Loc::Reg(Reg { register, width: 2 });
         let (cx, si, di) = (reg(RegId::CX), reg(RegId::SI), reg(RegId::DI));

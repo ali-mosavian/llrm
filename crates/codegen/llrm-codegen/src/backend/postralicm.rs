@@ -323,8 +323,8 @@ mod tests {
         assert_eq!(sets(&out, 0), Vec::<RegId>::new());
     }
 
-
-    /// `rep movsd` as real mode has it after allocation: SI, DI and CX in and out, DS:SI to ES:DI.
+    /// `rep movsd` as real mode has it after allocation: SI, DI and CX in and
+    /// out, DS:SI to ES:DI.
     fn rep_movsd(at: i64) -> Arc<Insn> {
         let reg = |register| Loc::Reg(Reg { register, width: 2 });
         let (cx, si, di) = (reg(RegId::CX), reg(RegId::SI), reg(RegId::DI));
@@ -342,9 +342,10 @@ mod tests {
         ))
     }
 
-    /// `rep movsd` advances SI and DI, which the effect rows called written only
-    /// "maybe": their `mov si, offset b` left the loop, the second trip copied
-    /// from where the first stopped and es_across_copy crashed (m16, #10677).
+    /// `rep movsd` advances SI and DI, which the effect rows called written
+    /// only "maybe": their `mov si, offset b` left the loop, the second
+    /// trip copied from where the first stopped and es_across_copy crashed
+    /// (m16, #10677).
     #[test]
     fn test_a_pointer_a_string_move_advances_is_set_in_the_loop() {
         let out = run(&looping(vec![set(0x11, RegId::SI, 100), set(0x12, RegId::DI, 200), rep_movsd(0x13)]));
