@@ -34,7 +34,10 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [dagisel-seam-merge](dagisel-seam-merge.md) | Merge order and conflicts of the DAG seam with the shared legalizer stack |
 | [m68k-enabler-series](m68k-enabler-series.md) | The shared enablers the m68k backend needs, in landing order |
 | [m68k-block-placement-plan](m68k-block-placement-plan.md) | Block placement for m68k: the pin's `MachineBlockPlacement` over the spike's machine function |
+| [m68k-dispatch-dup](m68k-dispatch-dup.md) | Computed-jump copies in m68k (QB `exec_loop`): the pin's order, what m68k does, the open gap |
 | [m68k parity](../../crates/target/llrm-m68k/PARITY.md) | m68k against the pin: numbered deviations, what the removed overlay bought per piece, open rows |
+| [m68k-dispatch-dup-grown](m68k-dispatch-dup-grown.md) | m68k -Os: every module the stack with the early tail duplication grows, as (module, B, cause) |
+| [m68k-freestanding-clocks](m68k-freestanding-clocks.md) | m68k clocks of freestanding programs at 68000 and 68020: method, gates, `computed_goto` table |
 | [m68k-ecb-after-lsr-grown](m68k-ecb-after-lsr-grown.md) | m68k -Os: every module the empty-block merge after LSR grows, as (module, B, cause) |
 | [m68k-os-optsize-fold](m68k-os-optsize-fold.md) | m68k -Os: the branch folder sees optsize; QB bytes and every grown module |
 | [m68k-isa](m68k-isa.md) | The 68k family opcode table: how it is checked against binutils and the manual, numbered limits, sources |

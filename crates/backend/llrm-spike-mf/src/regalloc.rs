@@ -67,6 +67,12 @@ pub trait Target {
     fn root(register: RegId) -> RegId;
     /// A root no allocator hands out (the frame and stack pointers).
     fn reserved(root: RegId) -> bool;
+    /// `isIndirectBranch`: the instruction jumps through a register to one of
+    /// the blocks it names. The shared SSA stages see it as an indirect jump
+    /// (`tail-dup-indirect-size`).
+    fn is_indirect_jump(_inst: &crate::mfunc::Inst) -> bool {
+        false
+    }
     /// DEVIATE HC1: how many independent instructions `HoistCommonCodeInSuccs`
     /// may look past for an identical one in the other successor. The pin
     /// compares heads only, an intended rule
