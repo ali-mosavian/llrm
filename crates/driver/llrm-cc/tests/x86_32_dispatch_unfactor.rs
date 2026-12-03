@@ -2,9 +2,8 @@
 //! one block with an indirect jump (2 in the object); the pin's post-allocation
 //! tail duplication copies it into every handler (21). QuickrBasic's
 //! `exec_loop` ran 20-24% more instructions per op on float programs (sng_math:
-//! 282M against 222M) for the dispatch's copies. The same at -Os, where one
-//! shared dispatch kept the float and loop programs 19-30% over clang's
-//! instructions; its copies are +2.6 KB in `exec.c` (516 B under gcc16).
+//! 282M against 222M) for the dispatch's copies. At -Os bytes decide: the
+//! dispatch stays shared (DEVIATE TL4).
 //! Needs `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]
@@ -41,13 +40,10 @@ fn a_computed_goto_dispatch_is_copied_into_each_handler() {
     assert!(jumps >= 20, "{jumps} indirect jumps: the dispatch is still one shared block (the pin: 21)");
 }
 
-/// OPEN, row M32-OS-EXEC-LOOP-CLOCKS: at -Os the dispatch is copied only twice
-/// (the pin: 21). The tail duplicator is not the cause: our dispatch holds 11
-/// instructions at -Os (`pc` and the `count` address spilled to the stack), the
-/// pin's 5, past the bound of 10. Flip to `>= 20` when the allocation holds
-/// them in registers.
+/// The dispatch fell under the pin's bound of ten instructions and was copied
+/// 21 times at -Os, 458 -> 861 B (the pin: 861; shared, 416). Row M32-OS-DISPATCH-FACTORED.
 #[test]
-fn an_os_dispatch_is_still_shared_on_m32_while_it_holds_spills() {
+fn an_os_dispatch_stays_shared_on_m32() {
     let jumps = indirect_jumps("-Os");
-    assert_eq!(jumps, 2, "{jumps} indirect jumps at -Os: the dispatch holds 11 instructions, over the bound of 10");
+    assert_eq!(jumps, 1, "{jumps} indirect jumps at -Os");
 }
