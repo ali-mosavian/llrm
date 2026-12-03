@@ -406,13 +406,15 @@ impl Machine for Dos {
                 // it), and frame reloads in sum_three. Exit 2026-11-30: the
                 // bytes those rows hold above main recovered by the register
                 // allocator, then re-price the chain.
-                // DEVIATE M16-JT-DENSITY (owner llrm-m16-c, exit 2026-11-23): a
-                // jump table pays from 40% of its range filled at every level,
-                // as the pin asks only tuned for size (10% otherwise): an entry
-                // is 2 B and a compare-and-branch about as many, so a table 14%
-                // full is bytes lost for no clock won. jpeg_fixed and
-                // jpeg_single -O1: four cases over 28 values, a 56 B table,
-                // data +58 B and +60 B over bcc.
+                // DEVIATE M16-JT-DENSITY (owner llrm-target-x86-m16, exit
+                // 2026-12-31): a jump table pays from 40% of its range filled
+                // at every level, as the pin asks only tuned for size (10%
+                // otherwise): an entry is 2 B and a compare-and-branch about as
+                // many, so a table 14% full is bytes lost for no clock won.
+                // jpeg_fixed and jpeg_single -O1: four cases over 28 values, a
+                // 56 B table, data +58 B and +60 B over bcc.
+                // Measured 2026-12-03 against 10%: -O1 to -O3 +219 to +326 B
+                // of code in 8 bench cells, clocks unchanged; -Os unchanged.
                 min_jump_table_density: Some(40),
                 // M16-KEEPDISP-1 (closed: the blanket refusal is gone): a
                 // constant offset is a displacement of the access at m16;
@@ -425,7 +427,7 @@ impl Machine for Dos {
                 keep_constant_displacements: true,
                 frame_slot_is_free_base: true,
                 // DEVIATE EXT-LOAD-COST (owner llrm-target-x86-m16, exit
-                // 2026-11-27): see
+                // 2026-12-31): see
                 // `Tuning::ext_load_extra_clocks`.
                 ext_load_extra_clocks: (self.costs.extend - self.costs.load).max(0),
                 lsr_address_fewest_registers: true,
