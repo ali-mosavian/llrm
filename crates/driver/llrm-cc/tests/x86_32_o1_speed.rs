@@ -1,6 +1,5 @@
-//! x86-32 -O1: the target's byte price at speed counts, as at -O2. x_iir kept
-//! its constant multiplies as `imul` (24 clk each on the i486): 130,528 clk
-//! against gcc -O1's 60,034 on a 1,500-trip run. Needs the Open Watcom tree
+//! x86-32 -O1: the target's byte price at speed counts, as at -O2. Multiplies
+//! are the pin's `imul` (#11225). Needs the Open Watcom tree
 //! (tools/ow-fetch.sh) and `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]
@@ -33,15 +32,15 @@ fn compile(
     std::fs::read_to_string(dir.join("d.s")).unwrap()
 }
 
+/// A recurrence's two multiplies by constants stay `imul`, as `clang -m32
+/// -march=i486 -O1` leaves them. They were priced chains before #11225.
 #[test]
-fn at_o1_constant_multiplies_are_chains_not_imul() {
+fn at_o1_constant_multiplies_are_the_pins_imul() {
     if !tools::needs("x86_32-wat") {
         return;
     }
-    let pin = compile(SOURCE, &["-fno-llrm-speed-rate"]);
-    assert!(pin.contains("imul"), "premise: the pin's -O1 pricing keeps imul:\n{pin}");
     let text = compile(SOURCE, &[]);
-    assert!(!text.contains("imul"), "an imul of 24 clk a trip is left at -O1:\n{text}");
+    assert_eq!(text.matches("imul").count(), 2, "not the pin's two `imul`:\n{text}");
 }
 
 /// x_primes -O1: gcc peels the `d = 2` trip (`i % 2` is `test bl, 1`); ours ran
@@ -71,16 +70,19 @@ fn at_o1_a_word_mask_is_an_and_not_a_movzx() {
 }
 
 /// x_fir -O1: the 16-trip tap loop stayed rolled (its copies were larger than
-/// the loop), so each trip paid an `imul` of 24 clk by a coefficient read from
-/// memory: 220,085 clk against gcc's 212,662. Priced by its clocks, as at -O2,
-/// the copies fold the coefficients to constants.
+/// the loop), so each trip paid an `imul` by a coefficient read from memory:
+/// 220,085 clk against gcc -O1's 212,662. Priced by its clocks, as at -O2, the
+/// copies take the coefficients as constants.
 #[test]
 fn at_o1_a_loop_of_sixteen_trips_is_unrolled_when_the_clocks_pay() {
     if !tools::needs("x86_32-wat") {
         return;
     }
+    let folded = |text: &str| {
+        text.lines().filter(|line| line.trim().starts_with("imul") && line.trim().ends_with(", 700")).count()
+    };
     let pin = compile(FIR, &["-fno-llrm-speed-rate"]);
-    assert!(pin.contains("imul"), "premise: the loop stays rolled without the rate:\n{pin}");
+    assert_eq!(folded(&pin), 0, "premise: the loop stays rolled without the rate:\n{pin}");
     let text = compile(FIR, &[]);
-    assert!(!text.contains("imul"), "the rolled loop's imul is left at -O1:\n{text}");
+    assert!(folded(&text) > 0, "no `imul` by a constant coefficient:\n{text}");
 }
