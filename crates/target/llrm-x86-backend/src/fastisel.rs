@@ -247,6 +247,7 @@ pub fn build_all(
             function,
             info: &mut *info,
             names: &names,
+            abi: arch.calling(),
             eax,
             any_eax: view(low, 4),
             esp: arch.stack_pointer(),
@@ -564,6 +565,8 @@ struct Fast<'a> {
     function: &'a Function,
     info: &'a mut FunctionLoweringInfo,
     names: &'a Names,
+    /// The target's calling conventions.
+    abi: &'a llrm_target::calling::Calling,
     eax: Option<llrm_lir::registers::RegId>,
     any_eax: llrm_lir::registers::RegId,
     esp: llrm_lir::registers::RegId,
@@ -937,6 +940,21 @@ impl Fast<'_> {
     ) -> bool {
         use llrm_mir::opcode::SYSV;
         a == b || (self.narrow && matches!(a, 0 | SYSV) && matches!(b, 0 | SYSV))
+    }
+
+    /// Whether `convention` passes every argument on the stack and the caller
+    /// pops it, as the m32 and m16 calls here are written. A register
+    /// convention (`watcall`) is the DAG's: `callee` reads its arguments from
+    /// registers.
+    fn stack_only(
+        &self,
+        convention: u32,
+    ) -> bool {
+        self.abi
+            .by_number(convention)
+            .is_some_and(
+                |one| one.argument_registers.is_empty() && one.cleanup == llrm_target::calling::Cleanup::Caller,
+            )
     }
 
     /// A `memcpy` or `memset` intrinsic call as the library call FastISel makes
@@ -1609,7 +1627,9 @@ impl Fast<'_> {
                     self.chain = chain;
                 }
                 Opcode::Call(call)
-                    if self.narrow && self.alike(call.calling_convention, self.function.calling_convention) =>
+                    if self.narrow
+                        && self.alike(call.calling_convention, self.function.calling_convention)
+                        && self.stack_only(call.calling_convention) =>
                 {
                     let calls = self.names.calls.as_ref()?;
                     let (arguments, callee, returns, variadic) = self.callee(&instruction, call, usize::MAX)?;
