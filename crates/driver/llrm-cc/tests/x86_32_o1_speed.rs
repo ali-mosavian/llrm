@@ -58,15 +58,20 @@ fn at_o1_the_first_trip_of_a_loop_with_constant_entry_values_is_peeled() {
     );
 }
 
-/// x_funcptr -O1: `x & 0xFFFF` was `movzx eax, ax`, 3 clk on the i486, 1,500
-/// times: 34,525 clk against gcc's 31,529 (`X86_TUNE_ZERO_EXTEND_WITH_AND`).
+/// A word mask is the pin's `movzx` (`clang -m32 -march=i486 -O1`). Writing it
+/// `and r, mask` (gcc's tuning, the dropped ZEXT-AND) ran the same
+/// instructions and cost QB m32 +540 B.
 #[test]
-fn at_o1_a_word_mask_is_an_and_not_a_movzx() {
+fn at_o1_a_word_mask_is_the_pins_movzx() {
     if !tools::needs("x86_32-wat") {
         return;
     }
     let text = compile(MASKED, &[]);
-    assert!(!text.contains("movzx"), "a movzx of 3 clk is left where `and` takes 1:\n{text}");
+    assert!(
+        text.contains("movzx"),
+        "the mask is not the pin's `movzx`:
+{text}"
+    );
 }
 
 /// x_fir -O1: the 16-trip tap loop stayed rolled (its copies were larger than

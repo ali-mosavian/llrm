@@ -987,10 +987,6 @@ impl Tti for X86 {
         self.tuning.second_ipsccp
     }
 
-    fn unroll_o1_analyzed_trips(&self) -> Option<u32> {
-        self.tuning.unroll_o1_analyzed_trips
-    }
-
     fn pops_arguments_at_size(&self) -> bool {
         self.tuning.pops_arguments_at_size
     }
@@ -2112,10 +2108,6 @@ impl Tti for X86 {
         self.tuning.inline_size_guard_yields_to_inlinehint
     }
 
-    fn opt_size_inline_hot_growth_percent(&self) -> Option<i64> {
-        self.tuning.inline_size_hot_growth_percent
-    }
-
     fn lsr_size_model(&self) -> Option<llrm_mir::tti::LsrSizeModel> {
         self.tuning
             .lsr_size_order
@@ -2137,10 +2129,6 @@ impl Tti for X86 {
 
     fn lsr_phi_users_first(&self) -> bool {
         self.tuning.lsr_phi_users_first
-    }
-
-    fn splits_invariant_fmuladd(&self) -> bool {
-        self.tuning.splits_invariant_fmuladd
     }
 
     fn lsr_users_in_use_list_order(&self) -> bool {
@@ -2209,10 +2197,11 @@ impl Tti for X86 {
 
     // X86TTIImpl::enableMemCmpExpansion
     // (https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L7513).
-    // DEVIATE X1-MEMCMP (owner x86-m64, exit 2026-11-30, same permalink): the
+    // DEVIATE X1-MEMCMP (owner x86-m64, exit 2026-12-31, same permalink): the
     // 16-, 32- and 64-byte vector load sizes of an equality compare are
-    // left out (vectors are deferred); the pin takes them from
-    // `getPreferVectorWidth`.
+    // left out: the pin's `combineVectorSizedSetCCEquality` (i128 equality
+    // to `pcmpeqb` + `pmovmskb`) is not ported; the pin takes the sizes
+    // from `getPreferVectorWidth`. Row X1-MEMCMP.
     fn enable_mem_cmp_expansion(
         &self,
         _opt_size: bool,

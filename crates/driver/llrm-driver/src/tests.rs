@@ -3322,6 +3322,45 @@ fn m32_callee_saved_registers_are_pushed_in_the_pins_order() {
     assert_eq!(pushed, ["push ebp", "push edi", "push esi"], "{listing}");
 }
 
+/// The known bits of a `UMUL_LOHI`'s halves were not computed, so a product of
+/// a byte and a constant reached the next block with an unknown high half: a
+/// signed widening multiply by it took three multiplies in the loop (QB
+/// synth.c), the pin one `imul`.
+#[test]
+fn m32_a_widening_multiply_by_a_small_product_of_another_block_is_one_imul() {
+    let text = "\
+         target datalayout = \"@m32-datalayout@\"\n\
+         target triple = \"i386-unknown-linux-gnu\"\n\
+         define void @f(i8 %a, ptr %p, ptr %q, i32 %n) {\n\
+         entry:\n\
+           %w = zext i8 %a to i64\n\
+           %k = mul nuw nsw i64 %w, 174762\n\
+           br label %loop\n\
+         loop:\n\
+           %i = phi i32 [ 0, %entry ], [ %next, %loop ]\n\
+           %pi = getelementptr i32, ptr %p, i32 %i\n\
+           %b = load i32, ptr %pi, align 4\n\
+           %s = sext i32 %b to i64\n\
+           %m = mul nsw i64 %k, %s\n\
+           %h = lshr i64 %m, 15\n\
+           %t = trunc i64 %h to i32\n\
+           %qi = getelementptr i32, ptr %q, i32 %i\n\
+           store i32 %t, ptr %qi, align 4\n\
+           %next = add i32 %i, 1\n\
+           %c = icmp slt i32 %next, %n\n\
+           br i1 %c, label %loop, label %exit\n\
+         exit:\n\
+           ret void\n\
+         }\n\
+         ";
+    let (built, _) = compiled(&flags(&["-m32", "-O2"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    // The entry's `mul` makes %k; the loop has the one signed multiply.
+    let multiplies: Vec<&str> =
+        listing.lines().map(str::trim).filter(|line| line.starts_with("mul ") || line.starts_with("imul ")).collect();
+    assert_eq!(multiplies.len(), 2, "{listing}");
+}
+
 const ALIGNED_IR: &str = "declare i32 @use(ptr)\n\
     define i32 @aligned(i32 %n) {\n  %v = alloca [4 x i32], align 64\n  store i32 %n, ptr %v\n  \
     %r = call i32 @use(ptr %v)\n  ret i32 %r\n}\n";
