@@ -1426,4 +1426,34 @@ mod tests {
         assert_eq!(count, 1, "{out:?}");
         assert_eq!(out[0].insts[0], movz(9, 7), "{out:?}");
     }
+
+    /// DEVIATE ARM64-TD-GOTO-OS: under optsize a computed goto is not copied
+    /// into the handlers that share its tail (QB `exec.o` -Os: the pin copies,
+    /// 155 `br` and 16,364 B; not copying, 13,824 B).
+    #[test]
+    fn at_optsize_handlers_sharing_a_dispatch_tail_keep_their_jump() {
+        use crate::mc::inst::{Logic, Shift};
+        let jump = |to: &str| Inst::Branch { link: false, target: Target::Label(to.into()) };
+        let mov = |rd| Inst::LogicShifted {
+            op: Logic::Orr,
+            invert: false,
+            width: Width::X,
+            rd: Gpr(rd),
+            rn: Gpr(31),
+            rm: Gpr(31),
+            shift: Shift::Lsl,
+            amount: 0,
+        };
+        let blocks = vec![
+            block(".Lf.0", vec![jump(".Lf.9")]),
+            block(".Lf.9", vec![mov(10), Inst::BranchReg { link: false, rn: Gpr(10) }]),
+            block(".Lf.1", vec![mov(1), jump(".Lf.9")]),
+            block(".Lf.3", vec![mov(4), jump(".Lf.9")]),
+        ];
+        let handlers = vec![".Lf.1".to_owned(), ".Lf.3".to_owned()];
+        let indirect = vec![(".Lf.9".to_owned(), handlers.clone())];
+        let out = fold_with_odds(blocks, &mut [], &Odds::default(), true, &[], &[], &handlers, &indirect).0;
+        let one = out.iter().find(|block| block.label == ".Lf.1").expect("a handler");
+        assert!(one.insts.iter().all(|inst| !matches!(inst, Inst::BranchReg { .. })), "{out:?}");
+    }
 }
