@@ -3,6 +3,8 @@
 //! trial (DEVIATE UNROLL-OS-TRIAL) is on at m64 and keeps the unroll where the
 //! object is smaller. Needs `LLRM_LLC`.
 
+#[path = "common/code_bytes.rs"]
+mod code_bytes;
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/tools.rs"]
@@ -44,16 +46,6 @@ fn an_unroll_that_drops_more_constants_than_the_code_it_adds_is_kept_at_x86_64_o
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    let bytes = allocated_bytes(&object);
+    let bytes = code_bytes::allocated_bytes(&object);
     assert!(bytes <= 98, "code and constants are {bytes} B, unrolled they are 98");
-}
-
-/// `.text*`, `.rodata*` and `.data*` of an object.
-fn allocated_bytes(object: &Path) -> u32 {
-    let sizes = std::process::Command::new("size").arg("-A").arg(object).output().unwrap();
-    String::from_utf8_lossy(&sizes.stdout)
-        .lines()
-        .filter(|line| [".text", ".rodata", ".data"].iter().any(|name| line.starts_with(name)))
-        .filter_map(|line| line.split_whitespace().nth(1)?.parse::<u32>().ok())
-        .sum()
 }
