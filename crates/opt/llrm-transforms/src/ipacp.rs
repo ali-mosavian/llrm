@@ -127,7 +127,7 @@ use crate::profit::{self, OperationCosts};
 const EVAL_THRESHOLD: i64 = 500;
 /// `ipa-cp-max-recursive-depth` (params.opt:225), which
 /// `ipa-cp-value-list-size` (:253) also makes the clones one function gets.
-/// DEVIATE IPACP-DEPTH (owner x86-m32-b, exit 2026-11-24; gcc's is 8): a
+/// DEVIATE IPACP-DEPTH (owner x86-m32, exit 2026-12-31; gcc's is 8): a
 /// target's default is 4, as the clones' compile cost grows faster than their
 /// number (m32 -O3 instructions on queens against no clones: depth 2 x1.55,
 /// 4 x4.13, 8 x71). x86-m32 states 8 (`Tti::ipa_cp_max_clones`): queens -O3

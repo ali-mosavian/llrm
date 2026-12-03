@@ -233,11 +233,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         x87_share_negated_products: true,
         unroll_promotion_fits_x87_stack: true,
         lsr_size_order: true,
-        // DEVIATE IU1-M32 (owner x86-m32, exit 2026-11-24): the m64 entry at
-        // m32; see
-        // `Tti::lsr_users_in_use_list_order`. x_transpose -O1 139,335 ->
-        // 122,886 clk, 237 -> 217 B.
-        lsr_users_in_use_list_order: true,
         // DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22):
         // see `Tuning::lsr_phi_operand_uses`.
         lsr_phi_operand_uses: true,
@@ -247,7 +242,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         sink_spares_ranges: true,
         promote_va_list: true,
         branch_compare_trees_at_size: true,
-        inline_never_grows_without_rate: true,
         jump_threading_latch_trial_at_size: true,
         switch_lookup_trial_at_size: true,
         // DEVIATE JT-BYTES (owner x86-m32, exit 2026-12-21): see
@@ -285,7 +279,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // left None. The m64 x_matmul_f size gap (ours 1751 B, pin 2296 B, 50
         // packed ops) is vector-shaped: vector-deferred list.
         unroll_object_bound: Some(16),
-        inline_o1_milliclocks_per_byte: per_byte,
         // DEVIATE INL-O1 SIZE (owner m32-o1-small, exit 2026-11-14): the
         // inliner counts a callee in bytes of encoded code by instruction kind
         // (`sizes`), not one unit an instruction scaled by a fitted 3.5.
@@ -408,9 +401,11 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // No ipa-cp clones at -O3, as the pin: they cost +2.5% bytes and +1.6%
         // compile for 0.59% fewer instructions (IPACP-O3 ended 2026-11-26).
         // `-fipa-cp-clone` asks for them.
-        // DEVIATE IPACP-DEPTH (owner x86-m32-b, exit 2026-11-24): gcc's depth.
+        // DEVIATE IPACP-DEPTH (owner x86-m32, exit 2026-12-31, row
+        // IPACP-DEPTH): gcc's depth, only under `-fipa-cp-clone`.
         ipa_cp_max_clones: 8,
-        // DEVIATE LSR-SPILL-PRICE (owner x86-m32-b, exit 2026-11-24): two
+        // DEVIATE LSR-SPILL-PRICE (owner x86-m32, exit 2026-12-31, row
+        // LSR-SPILL-PRICE): two
         // registers past the file. x_sf_sub/add/mul/i2d hold 9 other values
         // (-6..-9%); sfm16_float_cmp holds 7 and its pointer step is not
         // spilled (22,268 clk, +3.6% without it).
@@ -490,7 +485,7 @@ impl llrm_target::Target for M32 {
         "x86-m32"
     }
 
-    // DEVIATE LEAF-FOLD-OS (owner m32, exit 2026-11-20): the pin keeps each
+    // DEVIATE LEAF-FOLD-OS (owner x86-m32, exit 2026-12-31): the pin keeps each
     // `mov imm; jmp` leaf of a sparse switch (PHIElimination.cpp L841, L858,
     // L879 split an edge only for a value live out past the phis, so the
     // leaf stays and costs a `jmp`); at -Os the constant is made in the

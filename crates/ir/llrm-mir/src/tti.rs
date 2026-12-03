@@ -2295,11 +2295,6 @@ pub trait Tti {
         true
     }
 
-    /// DEVIATE INL-O1: `Tuning::inline_never_grows_without_rate`.
-    fn inline_never_grows_without_rate(&self) -> bool {
-        false
-    }
-
     /// DEVIATE SWITCH-LOOKUP-TRIAL: `Tuning::switch_lookup_trial_at_size`.
     fn switch_lookup_trial_at_size(&self) -> bool {
         false
@@ -2340,11 +2335,6 @@ pub trait Tti {
     /// `Tuning::inline_o1_unit_bytes_milli`.
     fn inline_o1_unit_bytes_milli(&self) -> i64 {
         1000
-    }
-
-    /// DEVIATE INL-O1: `Tuning::inline_o1_milliclocks_per_byte`.
-    fn inline_o1_milliclocks_per_byte(&self) -> i64 {
-        0
     }
 
     /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-12-21; users: x86-m32,

@@ -202,7 +202,7 @@ const COLD_CC: u32 = 9;
 pub struct InlineParams {
     pub default_threshold: i64,
     /// -O1 (and -Og): the pass prices no byte in clocks (`Options::speed_rate`
-    /// off). The only level INL-O1's `inline_never_grows_without_rate` binds.
+    /// off).
     pub o1_bound: bool,
     pub hint_threshold: i64,
     pub opt_size_hint_threshold: i64,
@@ -2959,29 +2959,15 @@ impl<'a> Analyzer<'a> {
         // is also held to the callee's code size against the call's.
         let pin = self.threshold.max(1);
         let at_o1 = self.site.caller_size == CallerSize::Speed && self.params.o1_bound;
-        let unpriced = at_o1 && self.site.tti.is_some_and(|tti| tti.inline_never_grows_without_rate());
         // -O1 keeps the pin's threshold alone where the target's rate binds at
         // -O2 and -O3 only.
         let rate_off = at_o1 && self.site.tti.is_some_and(|tti| !tti.speed_inline_rate_at_o1());
         let mut outlined = false;
         let grows = if self.nested {
             false
-        } else if self.site.caller_size == CallerSize::Speed && !unpriced && !rate_off {
+        } else if self.site.caller_size == CallerSize::Speed && !rate_off {
             self.grows_more_than_it_saves()
                 && !(self.loop_bound_known && self.site.tti.is_some_and(|tti| tti.inline_hints_known_loop_bound()))
-        } else if unpriced {
-            // INL-O1: a growing inline stays only where the call's clocks, at
-            // the site's frequency, pay for the bytes at the target's -O1 rate
-            // (`inline_o1_milliclocks_per_byte`).
-            let rate = self.site.tti.map_or(0, |tti| tti.inline_o1_milliclocks_per_byte());
-            !self.site.sole_call_to_local
-                && self.grows_the_code()
-                && !(rate > 0
-                    && !self.grows_more_than_it_saves_at(
-                        rate,
-                        self.site.tti.map_or(1000, |tti| tti.inline_o1_unit_bytes_milli()),
-                        self.site.tti.is_some_and(|tti| tti.inline_o1_weighs_entry()),
-                    ))
         } else {
             // `yields`: whether the hint's yield stands at this site; the trial
             // compile that keeps the calls of a hinted callee does not take it.

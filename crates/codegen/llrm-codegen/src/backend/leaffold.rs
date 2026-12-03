@@ -17,7 +17,8 @@
 //! ```
 //!
 //! # Deviation
-//! DEVIATE LEAF-FOLD-OS (owner m32, exit 2026-11-20). The pin keeps the leaf:
+//! DEVIATE LEAF-FOLD-OS (owner x86-m32, exit 2026-12-31, measured
+//! 2026-12-03: without it m32 -Os is QB +87 B, vsgcc +20 B; row LEAF-FOLD-OS). The pin keeps the leaf:
 //! `PHIElimination.cpp` splits an edge only for a value live out past the phis
 //! (L841, L858, L879), and clang -Os emits `mov $c, %edi; jmp .LBB0_19` per
 //! case. `Target::leaf_fold_at_size` turns it on (m32); only at -Os, where the
