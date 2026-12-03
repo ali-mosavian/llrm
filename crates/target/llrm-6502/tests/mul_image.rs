@@ -39,7 +39,10 @@ fn a_constant_multiply_beside_a_variable_one_stays_a_call() {
 #[test]
 fn a_routine_is_priced_from_the_runtime() {
     let price = llrm_6502::mulimage::library_bytes;
-    assert!((100..=120).contains(&price("__mulsi3")), "{}", price("__mulsi3"));
+    // the member is 65 B (`od65 --dump-segsize` over
+    // `mkrt.split_rt(scratch_at=0x5A)`, the product's zero-page scratch; 83
+    // B with the cells in BSS), plus the routines it calls
+    assert_eq!(price("__mulsi3"), 78);
     assert!(price("__udivsi3") > price("__mulsi3"), "{} {}", price("__udivsi3"), price("__mulsi3"));
     assert!(price("__ashlsi3") > 0);
 }

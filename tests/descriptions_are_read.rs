@@ -47,6 +47,9 @@ const NAMED: &[(&str, &str)] = &[
     ("dialect.toml", "letters.*"),
     // An instruction-set catalog is a table keyed by feature name.
     ("features.toml", "*"),
+    // The runtime's scratch cells, each priced as the zero-page register named
+    // here: `routines::scratch_registers` maps over the table.
+    ("routines.toml", "scratch.*"),
 ];
 
 /// A tune file names its instruction forms: `Timings::parse_tuned` looks each
