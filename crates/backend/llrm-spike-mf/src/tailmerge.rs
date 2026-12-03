@@ -704,7 +704,20 @@ impl<C, J> Mf<'_, C, J> {
     ) {
         let blocks = &self.function.blocks;
         out.clear();
-        out.extend(blocks[at].insts.iter().filter(|inst| inst.terminator).filter_map(targets));
+        // A table jump has every block of its table as successors, as the pin's
+        // `indirectbr` does: such a block is not one with no successors, and
+        // `analyzeBranch` knows no jump of it (a copy of the dispatch of a
+        // computed-goto loop is never tail merged back).
+        for inst in blocks[at].insts.iter().filter(|inst| inst.terminator) {
+            if fold::names_many(inst) {
+                out.extend(inst.operands.iter().filter_map(|operand| match operand {
+                    Operand::Block(id) => Some(*id),
+                    _ => None,
+                }));
+            } else {
+                out.extend(targets(inst));
+            }
+        }
         if at + 1 < blocks.len() && !blocks[at].insts.last().is_some_and(|last| last.barrier) {
             out.push(blocks[at + 1].id);
         }

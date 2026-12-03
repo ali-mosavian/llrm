@@ -99,6 +99,8 @@ pub struct RegisterClasses {
     pub cheap_move_immediate: fn(u8, i64) -> bool,
     /// `Target::cheap_move_row`.
     pub cheap_move_row: fn(&str) -> bool,
+    /// `Target::symbol_lea_follows_pin`.
+    pub symbol_lea_follows_pin: bool,
     /// `Target::uncheap_move_immediate_at_size`.
     pub uncheap_move_immediate_at_size: fn(u8, i64) -> bool,
     /// `Target::hoist_by_pressure`.
@@ -211,6 +213,7 @@ impl RegisterClasses {
             cse_keeps_compare_with_live_minuend: arch.cse_keeps_compare_with_live_minuend(),
             cheap_move_immediate: arch.cheap_move_immediate(),
             cheap_move_row: arch.cheap_move_row(),
+            symbol_lea_follows_pin: arch.symbol_lea_follows_pin(),
             uncheap_move_immediate_at_size: arch.uncheap_move_immediate_at_size(),
             hoist_by_pressure: arch.hoist_by_pressure(),
             hoists_register_free_ops: arch.hoists_register_free_ops(),
