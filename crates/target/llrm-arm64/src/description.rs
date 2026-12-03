@@ -57,12 +57,12 @@ impl Target for Arm64 {
         crate::expand_imm::cheap_move_immediate
     }
 
-    // DEVIATE LICM-SWITCH-ARM64 (owner arm64, exit 2026-12-31, or 7 days
-    // after the #11018 pc-copy fix lands: re-measure Os/O1/O2/O3 on it and
-    // follow those numbers): the walk goes below a large switch at every
-    // level. With the pin's stop QB arm64 grew -Os +504 B (exec.o, 126/126
-    // modules) and O1 instructions +4.1% arrays.bas, +3.7% arrparam.bas,
-    // +3.3% calls.bas (qemu counts, the first 3 of 14 programs).
+    // DEVIATE LICM-SWITCH-ARM64 (owner arm64, exit 2026-12-31): the walk goes
+    // below a large switch at every level. Measured 2026-12-03 on tip
+    // 8a956e0b0f and head 84c2ba2b34, with the pin's stop QB arm64 grew +344 B
+    // to +400 B at O1-O3 and +504 B at -Os (exec.o), and O1 instructions
+    // +3.7% calls, +6.1% arrays, +5.3% int_index, +6.3% intloop, +8.3% single
+    // (qemu counts, the first 5 of 13 programs). Row LICM-SWITCH-ARM64.
     fn licm_large_switch(&self) -> fn(bool) -> Option<usize> {
         |_| None
     }
@@ -355,7 +355,7 @@ mod tests {
     use crate::reg;
 
     /// LICM-SWITCH-ARM64: the pin's stop below a large switch grew QB arm64
-    /// -Os +504 B and O1 instructions up to +4.1%; arm64 walks every block.
+    /// -Os +504 B and O1 instructions up to +8.3%; arm64 walks every block.
     #[test]
     fn test_arm64_licm_walks_below_a_large_switch_at_every_level() {
         let stop = Target::licm_large_switch(&Arm64);
