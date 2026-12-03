@@ -3131,7 +3131,7 @@ pub trait Tti {
         div_rem_by_constant
     }
 
-    /// DEVIATE ZIMM (M64-ZIMM-CRC): a zero-extended 32-bit constant that is
+    /// Part of ZIMM-M64: a zero-extended 32-bit constant that is
     /// one arm of a `select` beside zero. The target turns it into a mask
     /// `and` with the constant as an immediate, so hoisting it only holds a
     /// register. The pin's `preferToKeepConstantsAttached` has no such case.
