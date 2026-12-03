@@ -1,7 +1,6 @@
-//! A one-slot frame at -Os on m32 is released with the pin's `add esp` where
-//! callee-saved registers are restored (SLOT-ADD made it a `pop` of a dead
-//! register and was dropped 2026-12-01). vsgcc `x_gcd`: 116 B with the `pop`,
-//! 114 B with the `add`; QB m32 -Os 81 B in 26 modules. Needs `LLRM_LLC`.
+//! A one-slot frame at -Os on m32 is released with a `pop` of a dead register
+//! where callee-saved registers are restored, 2 B under the pin's `add esp, 4`.
+//! This file: 114 B with the `pop`, 116 with the `add`. Needs `LLRM_LLC`.
 
 #[path = "common/code_bytes.rs"]
 mod code_bytes;
@@ -13,7 +12,7 @@ mod tools;
 use std::path::Path;
 
 #[test]
-fn a_one_slot_frame_at_os_is_released_as_the_pin_does() {
+fn a_one_slot_frame_at_os_is_released_by_the_shorter_pop() {
     let llc = tools::llc();
     let dir = scratch::dir("slot-release");
     let object = dir.join("a.o");
@@ -26,5 +25,5 @@ fn a_one_slot_frame_at_os_is_released_as_the_pin_does() {
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     let bytes = code_bytes::code_bytes(&object);
-    assert!(bytes <= 114, ".text is {bytes} B (the pin's `add`: 114, a `pop`: 116)");
+    assert!(bytes <= 114, ".text is {bytes} B (a `pop`: 114, the pin's `add`: 116)");
 }

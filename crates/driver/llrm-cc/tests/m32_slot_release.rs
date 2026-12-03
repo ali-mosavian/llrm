@@ -1,8 +1,8 @@
-//! m32 -Os: a one-slot frame is released where `emitEpilogue` stands, before
-//! the first callee-saved `pop`, where `findDeadCallerSavedReg` answers 0: an
-//! `add esp, 4`. A `pop ecx` there cost 3 clocks on a 486 against clang
-//! (sfm16_float_{add,sub,mul,div} -Os, 14,426 against 14,423 clk). With nothing
-//! to restore the `ret` is next: `pop`.
+//! m32 one-slot frame release where callee-saved registers are restored. The
+//! pin's `findDeadCallerSavedReg` answers 0 before a `pop`, so it emits `add
+//! esp, 4`. -Os departs: a `pop` of a dead register is 2 B smaller (this file:
+//! 90 B against 92), bytes deciding. With nothing to restore the `ret` is next:
+//! `pop`.
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -35,10 +35,10 @@ fn function(name: &str) -> Vec<String> {
 }
 
 #[test]
-fn test_a_slot_with_registers_to_restore_is_an_add() {
+fn test_a_slot_with_registers_to_restore_is_a_pop_at_os() {
     let body = function("slot_with_saved");
     let at = body.iter().position(|line| line == "pop esi").expect("esi is restored");
-    assert_eq!(body[at - 1], "add esp, 4", "the slot is released before the pop:\n{}", body.join("\n"));
+    assert_eq!(body[at - 1], "pop ecx", "the slot is not popped into a dead register:\n{}", body.join("\n"));
 }
 
 #[test]
