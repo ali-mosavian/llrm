@@ -35,6 +35,7 @@ define void @f(i16 %p, i16 %q) {
 fn a_shift_through_hl_leaves_a_byte_of_it_that_is_still_read() {
     let asm = text(IR, "f", 0, &Request::new(Level::O1)).expect("compiles");
     let lines: Vec<&str> = asm.lines().map(str::trim).collect();
-    let Some(last) = lines.iter().rposition(|line| *line == "add hl, hl") else { return };
+    let last = lines.iter().rposition(|line| *line == "add hl, hl");
+    let last = last.unwrap_or_else(|| panic!("premise: no word is doubled through `hl`:\n{asm}"));
     assert!(!lines[last..].contains(&"ld a, l"), "`l` read after the doublings overwrote it:\n{asm}");
 }
