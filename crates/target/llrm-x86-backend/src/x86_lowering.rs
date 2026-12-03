@@ -242,9 +242,6 @@ pub struct X86Lowering<'a> {
     pub sext_load: bool,
     /// `X86TargetLowering::isZExtFree(i32, i64)`: `Subtarget.is64Bit()`.
     pub zext_free: bool,
-    /// DEVIATE SELB: a select of two constants without a `cmov` stays a select
-    /// (a branch), not `setcc` arithmetic.
-    pub branch_constant_selects: bool,
     /// DEVIATE X87-STATUS: an x87 compare's conditions test its status word
     /// (`LLRM_FSTATUS`, `LLRM_STATUS_TEST`) where the pin `sahf`s it.
     pub status_word_tests: bool,
@@ -281,13 +278,6 @@ pub struct MulPricing<'a> {
     pub milliclocks_per_byte: i64,
 }
 
-impl X86Lowering<'_> {
-    /// SELB applies: no `cmov` to select between the constants with.
-    fn branch_constants(&self) -> bool {
-        self.branch_constant_selects && !self.cmov
-    }
-}
-
 impl CombineHooks for X86Lowering<'_> {
     /// `X86TargetLowering::isVectorClearMaskLegal` is `isShuffleMaskLegal`, a
     /// legal type that is not 64 bits wide. DEVIATE X86V3 (owner x86-m64,
@@ -322,14 +312,6 @@ impl CombineHooks for X86Lowering<'_> {
     /// DEVIATE: off at m16 (`i16_mul_chains`), see the trait.
     fn select_cc_to_shift_and(&self) -> bool {
         !self.i16_mul_chains
-    }
-
-    /// `convertSelectOfConstantsToMath`: false where SELB keeps the select.
-    fn convert_select_of_constants_to_math(
-        &self,
-        _vt: EVT,
-    ) -> bool {
-        !self.branch_constants()
     }
 
     /// `tryStoreMergeOfLoads`' vector arm: the vector types the target holds
@@ -715,7 +697,7 @@ impl CombineHooks for X86Lowering<'_> {
                 combine_mul(dag, node, level, self.min_size && !self.hot_chains, self.i16_mul_chains, self.profile)
             }
             ISD::SetCC => combine_integer_setcc(dag, node, level),
-            ISD::Add => combine_add(dag, node, self.branch_constants()),
+            ISD::Add => combine_add(dag, node),
             ISD::Or => combine_compare_equal(dag, node, self.sse2, self.zext_free)
                 .or_else(|| combine_or_xor_with_setcc(dag, node))
                 .or_else(|| combine_or(dag, node)),
@@ -724,7 +706,6 @@ impl CombineHooks for X86Lowering<'_> {
             ISD::Sub => combine_sub(dag, node, self.three_address_adds),
             ISD::FAdd | ISD::FSub => combine_shared_product(dag, node),
             x86isd::ADD | x86isd::SUB => combine_x86_add_sub(dag, node),
-            ISD::Select | x86isd::CMOV if self.branch_constants() => None,
             ISD::Select => combine_select_of_two_constants(dag, node, self.zext_free),
             x86isd::CMOV => combine_cmov(dag, node),
             x86isd::SETCC => combine_setcc(dag, node),
@@ -2709,7 +2690,6 @@ fn combine_add_of_carry(
 fn push_add_into_cmov_of_consts(
     dag: &mut SelectionDAG,
     node: SDValue,
-    identity_only: bool,
 ) -> Option<SDValue> {
     let vt = dag.value_type(node);
     let bits = vt.size_in_bits();
@@ -2725,7 +2705,7 @@ fn push_add_into_cmov_of_consts(
             let signed = ((c << shift) as i128) >> shift;
             i32::try_from(signed).is_ok()
         };
-        a == 0 || b == 0 || (!identity_only && fits(a) && fits(b))
+        a == 0 || b == 0 || (fits(a) && fits(b))
     };
     let (mut cmov, mut other) = (dag.operand(node, 0), dag.operand(node, 1));
     if !suitable(dag, cmov) {
@@ -2773,7 +2753,6 @@ fn push_add_into_cmov_of_consts(
 fn combine_add(
     dag: &mut SelectionDAG,
     node: SDValue,
-    branch_constants: bool,
 ) -> Option<SDValue> {
     let vt = dag.value_type(node);
     if vt != EVT::I32 && vt != EVT::I64 {
@@ -2782,11 +2761,8 @@ fn combine_add(
     // The pin's `visitADD` has already made an or-disjoint of the adds that
     // share no bits: without that, the push is not the pin's and
     // word_compare_branches grows +14 B.
-    // Under SELB the select is a branch, and `x + (c ? K : 0)` is `c ? x + K :
-    // x`: the add runs only in the taken arm (gcc's `test ah, mask; je; add
-    // acc, K`).
-    if (dag.config().add_to_or_disjoint || branch_constants)
-        && let Some(pushed) = push_add_into_cmov_of_consts(dag, node, !dag.config().add_to_or_disjoint)
+    if dag.config().add_to_or_disjoint
+        && let Some(pushed) = push_add_into_cmov_of_consts(dag, node)
     {
         return Some(pushed);
     }

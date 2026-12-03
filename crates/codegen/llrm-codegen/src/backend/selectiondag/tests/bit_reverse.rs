@@ -91,7 +91,6 @@ fn the_expansion_reverses_the_bits() {
                 i16_mul_chains: false,
                 sext_load: false,
                 zext_free: false,
-                branch_constant_selects: false,
                 status_word_tests: false,
                 profile: None,
             },
