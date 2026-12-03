@@ -5,23 +5,14 @@
 //! loop waits for the trial, where the finished object decides. Needs
 //! `LLRM_LLC`.
 
+#[path = "common/code_bytes.rs"]
+mod code_bytes;
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
-
-/// `.text*` and `.data*`/`.rodata*` bytes of the object.
-fn object_bytes(object: &Path) -> u32 {
-    let sizes = Command::new("size").arg("-A").arg(object).output().unwrap();
-    String::from_utf8_lossy(&sizes.stdout)
-        .lines()
-        .filter(|line| [".text", ".data", ".rodata"].iter().any(|name| line.starts_with(name)))
-        .filter_map(|line| line.split_whitespace().nth(1)?.parse::<u32>().ok())
-        .sum()
-}
 
 #[test]
 fn a_constant_string_scan_is_not_unrolled_into_a_jump_table_at_m32_o1() {
@@ -35,6 +26,6 @@ fn a_constant_string_scan_is_not_unrolled_into_a_jump_table_at_m32_o1() {
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    let bytes = object_bytes(&object);
+    let bytes = code_bytes::allocated_bytes(&object);
     assert!(bytes <= 200, "code and data are {bytes} B; the rolled scans are about 150");
 }
