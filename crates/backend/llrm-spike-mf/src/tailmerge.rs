@@ -7,9 +7,8 @@
 //! runs it over an [`MFunction`].
 //!
 //! DEVIATE: no EH scopes, debug locations, memory operands, block frequencies,
-//! live-in lists or loop info (the spike has none), and only the pass before
-//! block placement (`AfterBlockPlacement` false). A function with phis is left
-//! alone: the pass runs after allocation, where there are none. Exit: the
+//! live-in lists or loop info (the spike has none). A function with phis is
+//! left alone: the pass runs after allocation, where there are none. Exit: the
 //! neutral machine function carries them (neutral-lir-need.md).
 //!
 //! DEVIATE: blocks of different loops are never merged ([`TailMergeFunction::
@@ -206,6 +205,11 @@ pub trait TailMergeFunction {
         _from: Self::Block,
     ) {
     }
+    /// `AfterBlockPlacement`: the layout is final. The pin is then stricter
+    /// about what pays and leaves loop headers and other loops' blocks alone.
+    fn after_placement(&self) -> bool {
+        false
+    }
     /// `getTailMergeSize`.
     fn tail_merge_size(&self) -> usize {
         3
@@ -215,6 +219,9 @@ pub trait TailMergeFunction {
 struct Potential<B> {
     hash: u32,
     block: B,
+    /// How many successors the block had before its jump to the join was taken
+    /// off: the pin's `succ_size`, which its edit does not change.
+    ways: usize,
 }
 
 /// A block of the set with the first instruction of its common tail.
@@ -331,10 +338,20 @@ impl<F: TailMergeFunction> Merger<'_, F> {
         (length, a.len() - length, b.len() - length)
     }
 
+    /// `ProfitableToMerge`'s `BothFallThrough`.
+    fn both_fall_through(
+        &self,
+        block: F::Block,
+    ) -> bool {
+        (self.function.successors(block).is_empty() || self.function.can_fall_through(block))
+            && block != self.function.entry()
+            && self.layout_prev(block).is_some_and(|prev| self.function.can_fall_through(prev))
+    }
+
     /// `ProfitableToMerge`: the common tail length and where it starts in each.
     fn profitable(
         &self,
-        one: F::Block,
+        (one, ways): (F::Block, usize),
         other: F::Block,
         min_tail: usize,
         succ: Option<F::Block>,
@@ -350,9 +367,10 @@ impl<F: TailMergeFunction> Merger<'_, F> {
         let (full1, full2) = (start1 == 0, start2 == 0);
         let found = Some((length, start1, start2));
 
+        let placed = self.function.after_placement();
         // the block that falls through into the common successor takes any
         // number of non-terminators
-        if pred == Some(one) || pred == Some(other) {
+        if (pred == Some(one) || pred == Some(other)) && (!placed || ways == 1) {
             let other_of_pred = if pred == Some(one) { other } else { one };
             if length > self.count_terminators(other_of_pred) {
                 return found;
@@ -366,9 +384,14 @@ impl<F: TailMergeFunction> Merger<'_, F> {
         if self.follows(one, other) && full2 || self.follows(other, one) && full1 {
             return found;
         }
+        // placed, identical blocks that do not both fall in and out
+        if placed && full1 && full2 && !(self.both_fall_through(one) && self.both_fall_through(other)) {
+            return found;
+        }
         // an unconditional branch taken out counts as one more in common
         let mut effective = length;
         if succ.is_some()
+            && (!placed || ways == 1)
             && pred != Some(one)
             && pred != Some(other)
             && !self.function.insts(one).last().is_some_and(|inst| self.function.is_barrier(inst))
@@ -400,7 +423,9 @@ impl<F: TailMergeFunction> Merger<'_, F> {
             let mut i = cur - 1;
             while self.potentials[i].hash == hash {
                 let (block_cur, block_i) = (self.potentials[cur].block, self.potentials[i].block);
-                if let Some((length, start_cur, start_i)) = self.profitable(block_cur, block_i, min_tail, succ, pred) {
+                if let Some((length, start_cur, start_i)) =
+                    self.profitable((block_cur, self.potentials[cur].ways), block_i, min_tail, succ, pred)
+                {
                     if length > longest {
                         self.same_tails.clear();
                         longest = length;
@@ -566,7 +591,7 @@ impl<F: TailMergeFunction> Merger<'_, F> {
             }
             if !self.tried.contains(&block) && self.function.successors(block).is_empty() {
                 let hash = self.hash_end(block);
-                self.potentials.push(Potential { hash, block });
+                self.potentials.push(Potential { hash, block, ways: 0 });
             }
         }
         if self.potentials.len() == TAIL_MERGE_THRESHOLD {
@@ -583,6 +608,11 @@ impl<F: TailMergeFunction> Merger<'_, F> {
             if self.function.predecessors(ibb).len() < 2 {
                 continue;
             }
+            let placed = self.function.after_placement();
+            let looped = if placed { self.function.loop_header(ibb) } else { None };
+            if looped == Some(ibb) {
+                continue;
+            }
             let pred_bb = self.layout_prev(ibb);
             self.potentials.clear();
             let mut unique = HashSet::default();
@@ -593,7 +623,11 @@ impl<F: TailMergeFunction> Merger<'_, F> {
                 if self.tried.contains(&pbb) || pbb == ibb || !unique.insert(pbb) {
                     continue;
                 }
+                if placed && self.function.loop_header(pbb) != looped {
+                    continue;
+                }
                 let Some(exits) = self.function.analyze_branch(pbb) else { continue };
+                let ways = self.function.successors(pbb).len();
                 let mut new_cond = exits.cond.clone();
                 let mut fbb = exits.other;
                 if let Some(cond) = &exits.cond
@@ -616,7 +650,7 @@ impl<F: TailMergeFunction> Merger<'_, F> {
                     }
                 }
                 let hash = self.hash_end(pbb);
-                self.potentials.push(Potential { hash, block: pbb });
+                self.potentials.push(Potential { hash, block: pbb, ways });
             }
             if self.potentials.len() == TAIL_MERGE_THRESHOLD {
                 self.tried.extend(self.potentials.iter().map(|one| one.block));
@@ -665,6 +699,8 @@ struct Mf<'a, C, J> {
     /// Whether a tail stops short of a call area it did not open
     /// ([`Jump::call_area`]).
     keep_areas: bool,
+    /// [`TailMergeFunction::after_placement`].
+    placed: bool,
     jump: std::marker::PhantomData<J>,
 }
 
@@ -955,6 +991,10 @@ impl<C, J: Jump> TailMergeFunction for Mf<'_, C, J> {
         at + 1 < self.function.blocks.len() && !self.function.blocks[at].insts.last().is_some_and(|last| last.barrier)
     }
 
+    fn after_placement(&self) -> bool {
+        self.placed
+    }
+
     fn optimize_for_size(
         &self,
         _block: u32,
@@ -1136,6 +1176,26 @@ pub fn merge_tails_crossing<J: Jump, C>(
     frequencies: Option<&mut HashMap<u32, f64>>,
     keep_areas: bool,
 ) -> bool {
+    merge::<J, C>(function, assignment, crossing, frequencies, keep_areas, false)
+}
+
+/// [`merge_tails`] on a function whose layout is final: the pin's
+/// `BranchFolder` after `MachineBlockPlacement`.
+pub fn merge_tails_placed<J: Jump, C>(
+    function: &mut MFunction<C>,
+    assignment: Option<&Assignment>,
+) -> bool {
+    merge::<J, C>(function, assignment, Crossing::Never, None, false, true)
+}
+
+fn merge<J: Jump, C>(
+    function: &mut MFunction<C>,
+    assignment: Option<&Assignment>,
+    crossing: Crossing<'_>,
+    frequencies: Option<&mut HashMap<u32, f64>>,
+    keep_areas: bool,
+    placed: bool,
+) -> bool {
     if function.blocks.iter().any(|block| !block.phis.is_empty()) {
         return false;
     }
@@ -1153,6 +1213,7 @@ pub fn merge_tails_crossing<J: Jump, C>(
         graph: std::cell::RefCell::new(None),
         positions: std::cell::RefCell::new(Layout::default()),
         keep_areas,
+        placed,
         jump: std::marker::PhantomData,
     };
     if !matches!(crossing, Crossing::Always) {
