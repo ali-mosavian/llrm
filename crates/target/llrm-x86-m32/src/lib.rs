@@ -197,11 +197,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // is `setb; setb; and; cmp 1; jne`, 20% more clocks; a pair the DAG
         // folds to one compare stays merged.
         merged_condition_clocks: 2 * costs.set + 2 * costs.add - costs.branch,
-        // DEVIATE LSR-OUTER (owner x86-m32, exit 2026-12-22):
-        // see `Tuning::multiply_clocks`.
-        multiply_clocks: costs.multiply,
-        loop_carried_clocks: costs.store + costs.load,
-        counter_exit_compare_clocks: costs.add,
         rep_stos_at_size: true,
         rep_movs_at_size: true,
         // DEVIATE MOVE-RATIO-OS (owner x86-m32, exit 2026-12-21, measured
