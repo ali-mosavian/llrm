@@ -122,6 +122,19 @@ def test_the_symbols_missing_dso_local_are_named():
     assert guard.missing_dso_local(LOCAL_MODULE) == []
 
 
+CC_MODULE = "define internal cc 1005 i32 @h(i32 %x) {\n  ret i32 %x\n}\ndefine dso_local i32 @f(i32 %x) {\n  %r = call cc 1005 i32 @h(i32 %x)\n  ret i32 %r\n}\n"
+
+
+def test_the_pins_llc_refuses_ir_with_a_numbered_cc_on_a_function(tmp_path):
+    """2026-12-03: the pin's llc reads our `cc 1005` as the C convention and pushes the arguments; 'pin llc on our IR' gap figures
+    were that, not the pin (m32 exec_loop, int_math), and went into rows before the pin's own clang showed it."""
+    pin = load()
+    fake(tmp_path, "llc")
+    with pytest.raises(pin.Refused, match=r"cc 1005.*@?h"):
+        pin.llc(["-O2"], CC_MODULE, pin.target("m32"), bin_dir=tmp_path)
+    pin.llc(["-O2"], CC_MODULE.replace("cc 1005", "fastcc"), pin.target("m32"), bin_dir=tmp_path)
+
+
 def test_a_dump_that_names_pentium4_reaches_the_pin_as_one_cpu():
     """A clang -m32 dump's own group says pentium4 and +sse2; the retarget added a second group, leaving two CPUs on every function and the pin's
     column riding on which one LLVM's merge kept. Now the dump's words are dropped: one `target-cpu`, the target's."""

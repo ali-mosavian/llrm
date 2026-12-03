@@ -17,6 +17,11 @@
 //! (`shouldTailDuplicate`, post-RA, not in layout mode); then
 //! [`crate::copyprop::run_lowered`] (`MachineCopyPropagation`).
 //!
+//! DEVIATE ARM64-TD-GOTO-OS (owner arm64, exit 2026-12-31): at optsize a
+//! computed goto keeps the one-instruction limit; the pin copies it up to ten
+//! (TailDuplicator.cpp:617) whatever the size. QB `exec.o` -Os: the pin 155
+//! `br` and 16,364 B, ours 13,824 B.
+//!
 //! DEVIATE: a block with a CFI directive or a jump-table label is not copied
 //! (the pin copies DWARF CFI). Owner w11, exit 2026-12-06.
 //!
@@ -42,13 +47,14 @@ fn copyable(
     own: &str,
     size: usize,
     computed: bool,
+    optsize: bool,
 ) -> bool {
     let ends = matches!(
         block.insts.last(),
         Some(Inst::Branch { link: false, .. } | Inst::Ret { .. })
     )
         || computed && matches!(block.insts.last(), Some(Inst::BranchReg { link: false, .. }));
-    let size = if computed { size.max(COMPUTED_GOTO_SIZE) } else { size };
+    let size = if computed && !optsize { size.max(COMPUTED_GOTO_SIZE) } else { size };
     ends && block.insts.len() <= size
         && !block.insts.iter().any(|inst| matches!(inst, Inst::Cfi(_) | Inst::Label(_)))
         && !block.insts.iter().filter_map(label_of).any(|label| label == own)
@@ -94,7 +100,7 @@ pub fn tail_duplicate(
                 // "Don't try to tail-duplicate single-block loops": a dispatch
                 // that can reach itself stays.
                 let loops = indirect.iter().any(|(label, targets)| *label == block.label && targets.contains(label));
-                copyable(block, &block.label, size, goto) && !loops
+                copyable(block, &block.label, size, goto, optsize) && !loops
             })
             .map(|(_, block)| (block.label.clone(), (block.insts.clone(), block.locs.clone())))
             .collect();
