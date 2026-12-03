@@ -1202,12 +1202,13 @@ pub fn _passage_late(block: &LirBlock) -> Option<i64> {
 /// `threaded` for a body about to be assembled: the edge blocks that only
 /// hold an identity copy's anchor are bypassed.
 ///
-/// DEVIATE LATE-1 (owner m32, exit 2026-11-21). The pin's `VirtRegRewriter`
-/// deletes an identity copy where allocation ends, so `OptimizeBranches` finds
-/// the edge block empty. Here the anchor keeps the virtual definition for
-/// `machinecp` and the passes before `ControlFlow`, so the bypass waits for
-/// the last reader of values. Exit: delete identity copies at the end of
-/// allocation and drop the anchors' value uses in `machinecp`.
+/// DEVIATE LATE-1 (owner x86-m32, exit 2026-12-31, measured 2026-12-03:
+/// without it m32 vsgcc -O2/-O3 runs +0.09/+0.19% instructions; row LATE-1).
+/// The pin's `VirtRegRewriter` deletes an identity copy where allocation ends,
+/// so `OptimizeBranches` finds the edge block empty. Here the anchor keeps the
+/// virtual definition for `machinecp` and the passes before `ControlFlow`, so
+/// the bypass waits for the last reader of values. Exit: delete identity copies
+/// at the end of allocation and drop the anchors' value uses in `machinecp`.
 pub fn threaded_late(body: &LirBody) -> LirBody {
     branchfold::folded_late(body, &_protected(body))
 }

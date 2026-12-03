@@ -62,19 +62,12 @@ pub fn is_trivially_re_materializable(
         // own .td, and arm64 names it `MOVImm`.
         (Operation::Move, _, [Loc::Imm(imm)]) => def.uses.is_empty() && into.width == imm.width,
         // `LEA32r` of a frame index or a global, no register in it.
-        // `LEA32r` of registers: the
-        // generic `isReallyTriviallyReMaterializable` takes a virtual-register
-        // use; `allUsesAvailableAt` asks at the use whether the registers still
-        // hold.
-        //
-        // DEVIATE RM16 (owner m16, exit 2026-11-12): the pin flags
-        // only `LEA32r` and `LEA64r`
-        // `isReMaterializable` (X86InstrArithmetic.td#L21, #L40); `LEA16r` is
-        // the real-mode form of the same instruction, and a 16-bit result of
-        // registers is made again at its late use like the 32-bit one
-        // (quicksort's `hi * 2` was spilled and reloaded on every swap).
+        // `LEA32r` of registers: the generic
+        // `isReallyTriviallyReMaterializable` takes a virtual-register use;
+        // `allUsesAvailableAt` asks at the use whether the registers still
+        // hold. The pin does not flag `LEA16r`.
         (Operation::Address, Some("lea"), [Loc::Mem(cell)]) if !def.uses.is_empty() => {
-            matches!((into.width, cell.width), (2, 2) | (4, 4)) && def.spread.is_empty() && !def.volatile
+            (into.width, cell.width) == (4, 4) && def.spread.is_empty() && !def.volatile
         }
         (Operation::Address, Some("lea"), [source]) => {
             let (addr, through, index) = match source {
@@ -449,11 +442,12 @@ mod tests {
         assert!(is_trivially_re_materializable(&lea, false));
     }
 
-    /// quicksort bq16 -O2: `lea si, [edi+edi]` (`hi * 2`) was spilled before
-    /// the partition loop and reloaded for every swap, memory operands
-    /// 51961 -> 67195; the pin's `LEA16r` is not `isReMaterializable`.
+    /// The pin flags `LEA32r` and `LEA64r` `isReMaterializable` and not
+    /// `LEA16r`
+    /// ([X86InstrArithmetic.td:18-40](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86InstrArithmetic.td#L18-L40)):
+    /// a 16-bit `lea` of registers is spilled, not made again.
     #[test]
-    fn test_a_16_bit_lea_of_registers_is_made_again() {
+    fn test_a_16_bit_lea_of_registers_is_not_made_again() {
         let cell = Mem { base: Some(Held { value: 2, width: 4, offset: 0 }), ..Mem::new(None, 2) };
         let what = Semantics {
             name: Some("lea".into()),
@@ -462,7 +456,7 @@ mod tests {
             ..Semantics::new(Operation::Address)
         };
         let lea = Insn::new(0, None, Some(what), vec![1], vec![2]);
-        assert!(is_trivially_re_materializable(&lea, false));
+        assert!(!is_trivially_re_materializable(&lea, false));
     }
 
     /// `values` leaves out a literal read wider than the move that makes it

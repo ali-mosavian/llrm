@@ -1,7 +1,7 @@
 //! x86-64 -Os: a two-trip loop of a double that folds when unrolled stayed a
 //! loop (138 B; gcc peels it to 19 B, float_in_place_update.c). The -Os unroll
-//! trial (DEVIATE UNROLL-OS-TRIAL) is on at m64 and keeps the unroll where the
-//! object is smaller. Needs `LLRM_LLC`.
+//! trial (DEVIATE UNROLL-OS-TRIAL-M64) is on at m64 and keeps the unroll where
+//! the object is smaller. Needs `LLRM_LLC`.
 
 #[path = "common/code_bytes.rs"]
 mod code_bytes;
