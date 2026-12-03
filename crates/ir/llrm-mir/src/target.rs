@@ -79,7 +79,7 @@ pub struct Tuning {
     /// call of the function. A pop is 4 clocks on the 486, the add 1: in a
     /// loop the pops cost more than the bytes they save.
     pub pops_arguments_cold_only_at_size: bool,
-    /// DEVIATE PAD1 (owner x86-m32-b, exit 2026-11-27): at -Os a `sub sp,4`
+    /// DEVIATE PAD1 (owner x86-m32, exit 2026-12-31): at -Os a `sub sp,4`
     /// that is not the frame's is a push of a dead register (gcc's `i386.md`
     /// peephole2: `sub esp,4` is 3 bytes, `push eax` 1; a clock each). false:
     /// the pin keeps the `sub` (clang -Oz too).

@@ -274,7 +274,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // Not priced: cost 1 takes exec.o at Os 1.7-3.1% fewer instructions
         // for +614 B and two counted cells (row M32-SINK-COMMON-PHI).
         sink_common_phi_cost: 0,
-        // DEVIATE OB1 (owner x86-m32, exit 2026-11-27, `unrollbound.rs`; -O3
+        // DEVIATE OB1 (owner x86-m32, exit 2026-12-31, `unrollbound.rs`; -O3
         // only, as gcc grows code only there): gcc
         // completely peels a loop whose trips the object it indexes bounds
         // (max-completely-peel-times 16); the pin does not. x_matmul_f /
@@ -338,7 +338,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE LASTCALL-COLD (owner x87, exit 2026-12-31):
         // see `Tuning`.
         inline_last_call_in_cold_site: true,
-        // DEVIATE SZ1 (owner x86-m32, exit 2026-11-20): D11 holds at -Os, so a
+        // DEVIATE SZ1 (owner x86-m32, exit 2026-12-31): D11 holds at -Os, so a
         // callee whose copies grow the code stays a call (called_once_os:
         // gcc -Os does; the pin inlines it).
         inline_size_guard_at_size: true,
@@ -346,8 +346,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // see Tuning. The pin inlines these copies too.
         inline_outline_trial_at_size: true,
         inline_outline_trial_max_callees: Some(8),
-        // DEVIATE SZ2 (owner x86-m32, exit 2026-11-20): -Os keeps a once-called
-        // callee whose copy grows the code (gcc does; the pin copies it).
+        // DEVIATE SZ2-M32 (owner x86-m32, exit 2026-12-31; row SZ2-M32): -Os
+        // keeps a once-called callee whose copy grows the code (gcc does; the
+        // pin copies it).
         inline_size_guard_single_site: true,
         // The SZ1 guard yields where the pin's `updateThreshold` raises an
         // `inlinehint` callee to 325 at an `optsize` caller (QuickrBasic
@@ -507,7 +508,7 @@ impl llrm_target::Target for M32 {
         |size| (!size).then_some(llrm_target::LICM_LARGE_SWITCH)
     }
 
-    // DEVIATE SPLIT-PARAMS (owner x86-m32-b, exit 2026-11-24): the pin has no
+    // DEVIATE SPLIT-PARAMS (owner x86-m32, exit 2026-12-31): the pin has no
     // such split; its entry copy of an argument into a kept register (RA
     // placement) blocks ShrinkWrap. gcc's IRA splits it
     // (`split_live_ranges_for_shrink_wrap`).
