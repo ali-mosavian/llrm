@@ -98,7 +98,7 @@ impl Cells<'_> {
     }
 }
 
-fn block_label(
+pub(crate) fn block_label(
     name: &str,
     block: u32,
 ) -> String {
