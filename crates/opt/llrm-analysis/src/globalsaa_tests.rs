@@ -81,7 +81,7 @@ b0:
 /// What the pipeline's `FunctionAttrs` has stated of `module`.
 fn attributed(module: &mut Module) {
     let layout = layout(module);
-    crate::functionattrs::infer_module(module, &layout, llrm_mir::target::Machine::spaces(&Neutral));
+    crate::functionattrs::infer_module(module, &layout);
 }
 
 fn seven() -> Option<Known> {

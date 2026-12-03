@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/cgpaddr.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/cgpaddr.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/cgpaddr.rs sha256:5d09df6c6b24a717f89f294d35213ce86abd00a68764666d492bc50c3fd703ad -->
+<!-- src: crates/opt/llrm-transforms/src/cgpaddr.rs sha256:df529eaf8d3cf0f1d38b0357bd0fa5ab9328174d3c8ac49cc7a4ea2a81304b15 -->
 
 # cgpaddr
 
@@ -44,17 +44,17 @@ A phi whose arms differ in kind stays.
 (C1 is not what left leas in m64 quicksort -O3: that was the missing
 base-as-register retry in `matched_over`.)
 
-DEVIATE C1 (m32): the rest of CodeGenPrepare's work is done by isel, which
-rebuilds an address expression in the block that uses it, and by the select
-lowering; the width of a switch condition is `cgpswitch`'s
-(`optimizeSwitchType`); this file is the compare and address-phi part.
-Evidence, 2026-10-23, per function on the same IR against the pin's `llc`
-with and without the pass (`docs/working/codegenprepare.md`): at m32 the
-pass changes 16-17 of about 160 functions in the pin and ours is at its
-level (at -Os 1287 instructions against 1271 with and 1343 without), and
-the `lea` count equals the pin's with the pass (2092 against 2139, 3983
-without, QCport -Os). Owner w-4, review 2026-12-01. At m16 (QCport -Os)
-ours has fewer `lea` than the pin with the pass (2118 against 2264) and
+DEVIATE C1 (owner x87, exit 2026-12-31; row TABLE-JUMP-EFFECTS-LAYOUT): m32,
+the rest of CodeGenPrepare's work is done by isel, which rebuilds an address
+expression in the block that uses it, and by the select lowering; the width
+of a switch condition is `cgpswitch`'s (`optimizeSwitchType`); this file is
+the compare and address-phi part. Evidence, 2026-10-23, per function on the
+same IR against the pin's `llc` with and without the pass
+(`docs/working/codegenprepare.md`): at m32 the pass changes 16-17 of about
+160 functions in the pin and ours is at its level (at -Os 1287 instructions
+against 1271 with and 1343 without), and the `lea` count equals the pin's
+with the pass (2092 against 2139, 3983 without, QCport -Os). At m16 (QCport
+-Os) ours has fewer `lea` than the pin with the pass (2118 against 2264) and
 holds 59% of its gain; the residual 1505 instructions are spills and
 reloads, not addresses: row AM-C2, resolved.
 

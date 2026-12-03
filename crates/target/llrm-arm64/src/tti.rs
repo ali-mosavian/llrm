@@ -658,12 +658,6 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE INL-SPEED-OS-ARM64 (owner arm64, exit 2026-12-05): see
-    /// `Tti::inline_trial_speed_at_size`.
-    fn inline_trial_speed_at_size(&self) -> Option<i64> {
-        Some(16)
-    }
-
     /// DEVIATE (owner greedy-anyisa, exit 2026-11-15): the pin has no byte
     /// trial. At -Os the trial that keeps `tmul`, `clamp`, `extend` inline
     /// (smaller in bytes, the unit model refuses them) is bounded by the
@@ -727,11 +721,6 @@ impl Tti for AArch64 {
     /// the unguarded entry because rotation was refused, lived in x19
     /// across the recursive call and kept the frame ahead of the base case.
     fn licm_speculation_keeps_frame_late(&self) -> bool {
-        true
-    }
-
-    /// DEVIATE LSPLIT (owner arm64, exit 2026-11-24): see `Tti::loop_split`.
-    fn loop_split(&self) -> bool {
         true
     }
 

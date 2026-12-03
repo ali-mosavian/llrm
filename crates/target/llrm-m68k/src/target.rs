@@ -136,6 +136,16 @@ impl Target for M68k {
         |row| row == "SWAP"
     }
 
+    /// The pin's `LEA32q` is a `MachineCSE` candidate that is not
+    /// `isAsCheapAsAMove`, so it merges the copies of a symbol's `lea` that
+    /// early tail duplication makes in each handler of a computed-goto loop
+    /// (`llc -O2 -stop-after=machine-cse` on `computed_goto.c`: 10 references
+    /// to the table before it, 3 after). Ours kept one per copy: +208 clk
+    /// at 68000.
+    fn symbol_lea_follows_pin(&self) -> bool {
+        true
+    }
+
     /// The pin hoists the `lea` of a symbol out of a loop: `word_array_abs_x`
     /// -O2 ran two a trip (+12% clocks at 68020 against gcc).
     fn hoists_register_free_ops(&self) -> bool {

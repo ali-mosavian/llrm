@@ -42,15 +42,16 @@ pub struct CpuTable {
     /// `max-grow-copy-bb-insns` 8, takes any block it optimises for speed);
     /// `None`: the pin's bound alone.
     pub tail_dup_hot_threshold: Option<i64>,
-    /// DEVIATE LOOP-TOP-JMP (owner x87-b, exit 2026-11-24): placement's choice
-    /// of a loop's top weighs the fall-throughs it gains and loses in clocks:
-    /// a taken conditional branch made one that falls through saves
-    /// `jcc - jcc_not_taken`, and a fall-through lost costs a whole `jmp`.
-    /// The pin counts each as one (`FallThroughGains`) and put the latch of
-    /// x_ld_dot above its header, so the inner loop's exit took a `jmp` every
-    /// outer trip. A loop's exit also falls into what follows it unless
-    /// another block's edge to it is hotter (`hasBetterLayoutPredecessor`'s
-    /// ratio gave the guard's edge block the latch). Off: the pin's count.
+    /// DEVIATE LOOP-TOP-JMP (owner x86-m32, exit 2026-12-31): placement's
+    /// choice of a loop's top weighs the fall-throughs it gains and loses
+    /// in clocks: a taken conditional branch made one that falls through
+    /// saves `jcc - jcc_not_taken`, and a fall-through lost costs a whole
+    /// `jmp`. The pin counts each as one (`FallThroughGains`) and put the
+    /// latch of x_ld_dot above its header, so the inner loop's exit took a
+    /// `jmp` every outer trip. A loop's exit also falls into what follows
+    /// it unless another block's edge to it is hotter
+    /// (`hasBetterLayoutPredecessor`'s ratio gave the guard's edge block
+    /// the latch). Off: the pin's count.
     pub loop_top_prices_jumps: bool,
     /// Two-address commuting ties the operand the result goes back into (a
     /// loop's back-edge copy) even where the operand was read earlier in the
@@ -133,14 +134,6 @@ pub struct CpuTable {
     /// [X86InstrCompiler.td#L335]:
     /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86InstrCompiler.td#L335
     pub size_one_is_xor_inc: bool,
-    /// A select of two constants on a CPU with no `cmov` is a branch, not
-    /// `setcc` and arithmetic on its flag (DEVIATE SELB, owner x86-m32,
-    /// exit 2026-11-30): `xor r,r; cmp; setcc; lea` is 7-9 clocks on the 486
-    /// where `mov; jcc; mov` is 3-5. The scalar is the least block
-    /// frequency over the entry's (0: off, the pin's
-    /// `foldSelectOfConstants`/`combineCMov`): the branch is bigger, so only
-    /// code run at least that often pays it.
-    pub branch_constant_selects: u32,
     /// Clocks a mispredicted branch costs (`MCSchedModel::MispredictPenalty`);
     /// `None`: the target states none.
     pub mispredict_penalty: Option<i64>,
@@ -314,7 +307,6 @@ impl Timings {
                     ("scalars", "zero_extend_with_and") => table.zero_extend_with_and = number()? != 0,
                     ("scalars", "pool_data_strict") => table.pool_data_strict = number()? != 0,
                     ("scalars", "size_one_is_xor_inc") => table.size_one_is_xor_inc = number()? != 0,
-                    ("scalars", "branch_constant_selects") => table.branch_constant_selects = number()? as u32,
                     ("scalars", other) => return Err(format!("{at}: no scalar `{other}`")),
                     ("clocks", form) => table.clocks.push((form.to_owned(), number()?)),
                     (_, form) => table.latency.push((form.to_owned(), number()?)),

@@ -642,11 +642,6 @@ impl llrm_target::Target for M64 {
                             // leaves is also tried rotated, as the pin rotates
                             // it, and kept by the -Os choice.
                             rotation_hot_at_size: true,
-                            // No byte/clock rate is stated for m64 (oversight
-                            // 2026-11-03): a constant multiply is decomposed
-                            // only where the chain is no larger than
-                            // the `imul`.
-                            price_pin_multiplies: true,
                             stores_merge_in_backend: true,
                             // DEVIATE LFTR1 (owner anyisa, review 2026-12-20):
                             // see `Tuning::lftr_any_stride`.

@@ -71,6 +71,7 @@ const SOURCE_ORDER: Options = Options {
     reuse_shift_out_flags: false,
     post_inc_across_blocks: false,
     shared_cse: false,
+    shared_early_tail_dup: false,
     direct_copies: false,
     shared_licm: false,
     licm_trial: false,

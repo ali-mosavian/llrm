@@ -984,7 +984,8 @@ impl ProgramPass for Walk {
                                     };
                                     (saved, growth)
                                 };
-                                // DEVIATE INL-SPEED-OS
+                                // DEVIATE INL-SPEED-OS-Z80 (owner z80, exit
+                                // 2026-12-22)
                                 // (`Tti::inline_trial_speed_at_size`): the
                                 // clocks the copies
                                 // save at a hot site, weighed by its frequency,
@@ -1255,15 +1256,7 @@ impl ProgramPass for Walk {
                 // bodies are simplified.
                 if !members.is_empty() {
                     let mut stated = false;
-                    let callees = modules[at].get::<llrm_mir::passes::CalleeEffects>(module);
-                    let stated_now = llrm_analysis::functionattrs::post_order_with(
-                        module,
-                        &program.layout,
-                        program.target.spaces(),
-                        &callees,
-                        &members,
-                    );
-                    drop(callees);
+                    let stated_now = llrm_analysis::functionattrs::post_order(module, &program.layout, &members);
                     for id in stated_now {
                         modules[at].changed(id);
                         stated = true;
@@ -2142,11 +2135,11 @@ const INLINE_SPEED_BYTES_PER_SITE: i64 = 4;
 /// callee's return.
 const INLINE_CALL_AND_RETURN: i64 = 2;
 
-/// DEVIATE INL-SPEED-OS: whether an -Os trial is kept for its clocks: its sites
-/// run at least `least` times per call of the caller, `once` is the clocks one
-/// run of the sites saves (the latency model prices a call as its
-/// callee's body, so a copy that merely replaces it reads 0: it also drops the
-/// call and the return), and the copy adds at most
+/// DEVIATE INL-SPEED-OS-Z80 (owner z80, exit 2026-12-22): whether an -Os trial
+/// is kept for its clocks: its sites run at least `least` times per call of the
+/// caller, `once` is the clocks one run of the sites saves (the latency model
+/// prices a call as its callee's body, so a copy that merely replaces it reads
+/// 0: it also drops the call and the return), and the copy adds at most
 /// `INLINE_SPEED_BYTES_PER_SITE` bytes a site.
 fn speed_keeps_at_size(
     least: i64,

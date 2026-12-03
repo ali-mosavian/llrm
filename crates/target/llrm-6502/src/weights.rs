@@ -23,12 +23,14 @@ const GUESSED_TRIPS: u64 = 10;
 /// The most a block weighs: three nested guesses.
 const MOST: u64 = 1000 * 100;
 
-/// The weight of each block of `function`, by block number.
-pub fn block_weights(
+/// Runs `use_loops` on the loops of `function` and the ScalarEvolution that
+/// counts them.
+fn with_loops<R>(
     module: &Module,
     function: &Function,
     layout: &DataLayout,
-) -> Vec<u64> {
+    use_loops: impl FnOnce(&LoopInfo, &mut ScalarEvolution, &Cx) -> R,
+) -> R {
     let tree = DomTree::of(function);
     let loops = LoopInfo::analyze(function, || &tree);
     let assumptions = AssumptionCache::new(module, function);
@@ -43,20 +45,59 @@ pub fn block_weights(
         assumptions: &assumptions,
     };
     let mut scev = ScalarEvolution::new();
-    let mut weights = vec![1u64; function.block_capacity()];
-    for one in loops.get_loops_in_preorder() {
-        let trips = match one.get_exiting_blocks(function)[..] {
-            [_] => u64::from(scev.get_small_constant_trip_count(&cx, one.get_header())),
-            _ => 0,
-        };
-        let trips = if trips == 0 { GUESSED_TRIPS } else { trips };
-        for block in one.get_blocks() {
-            let weight = &mut weights[block.0 as usize];
-            *weight = (*weight * trips).min(MOST);
-        }
+    use_loops(&loops, &mut scev, &cx)
+}
+
+/// The trips of a loop with one exit that ScalarEvolution counts, and `None`
+/// for any other.
+fn counted_trips_of(
+    function: &Function,
+    one: &llrm_mir::loopinfo::Loop<'_>,
+    scev: &mut ScalarEvolution,
+    cx: &Cx,
+) -> Option<u64> {
+    match one.get_exiting_blocks(function)[..] {
+        [_] => Some(u64::from(scev.get_small_constant_trip_count(cx, one.get_header()))).filter(|&trips| trips != 0),
+        _ => None,
     }
+}
+
+/// The weight of each block of `function`, by block number.
+pub fn block_weights(
+    module: &Module,
+    function: &Function,
+    layout: &DataLayout,
+) -> Vec<u64> {
+    let mut weights = with_loops(module, function, layout, |loops, scev, cx| {
+        let mut weights = vec![1u64; function.block_capacity()];
+        for one in loops.get_loops_in_preorder() {
+            let trips = counted_trips_of(function, &one, scev, cx).unwrap_or(GUESSED_TRIPS);
+            for block in one.get_blocks() {
+                let weight = &mut weights[block.0 as usize];
+                *weight = (*weight * trips).min(MOST);
+            }
+        }
+        weights
+    });
     by_branch_weights(module, function, &mut weights);
     weights
+}
+
+/// The header block and trips of each loop of `function` that ScalarEvolution
+/// counts (one exit, a constant trip count): what the outliner prices a place
+/// in the loop by, where it would otherwise weigh the pin's guess.
+pub fn counted_loops(
+    module: &Module,
+    function: &Function,
+    layout: &DataLayout,
+) -> Vec<(u32, u64)> {
+    with_loops(module, function, layout, |loops, scev, cx| {
+        loops
+            .get_loops_in_preorder()
+            .into_iter()
+            .filter_map(|one| Some((one.get_header().0, counted_trips_of(function, &one, scev, cx)?)))
+            .collect()
+    })
 }
 
 /// The integer constants each function's direct calls pass, one entry a call

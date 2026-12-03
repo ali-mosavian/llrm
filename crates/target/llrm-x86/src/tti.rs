@@ -1011,8 +1011,8 @@ impl Tti for X86 {
         self.tuning.libc_memcpy
     }
 
-    fn multiply_by_clocks(&self) -> bool {
-        self.tuning.multiply_by_clocks
+    fn multiply_chains_at_speed(&self) -> bool {
+        self.tuning.multiply_chains_at_speed
     }
 
     /// DEVIATE SYMPAIR-1: real mode keeps the two selects (see
@@ -1308,10 +1308,6 @@ impl Tti for X86 {
 
     fn immediate_forms_at_size(&self) -> bool {
         self.tuning.immediate_forms_at_size
-    }
-
-    fn price_pin_multiplies(&self) -> bool {
-        self.tuning.price_pin_multiplies
     }
 
     fn stores_merge_in_backend(&self) -> bool {
