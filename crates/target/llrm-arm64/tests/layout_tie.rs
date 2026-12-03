@@ -24,7 +24,13 @@ fn block(
 #[test]
 fn equal_jump_counts_keep_the_pins_order() {
     // Entry and body end alike nowhere, or the tail merge shares it.
-    let entry = block(".Lf.0", vec![Inst::MoveWide { op: Wide::Zero, width: Width::W, rd: Gpr(9), imm16: 1, lsl: 0 }, Inst::Branch { link: false, target: label(".Lf.1") }]);
+    let entry = block(
+        ".Lf.0",
+        vec![
+            Inst::MoveWide { op: Wide::Zero, width: Width::W, rd: Gpr(9), imm16: 1, lsl: 0 },
+            Inst::Branch { link: false, target: label(".Lf.1") },
+        ],
+    );
     let test = block(
         ".Lf.1",
         vec![

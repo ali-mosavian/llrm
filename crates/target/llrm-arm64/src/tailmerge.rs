@@ -63,12 +63,18 @@ fn is_branch(inst: &Inst) -> bool {
 }
 
 fn is_conditional(inst: &Inst) -> bool {
-    matches!(inst, Inst::BranchCond { .. } | Inst::CompareBranch { .. } | Inst::TestBranch { .. })
+    matches!(
+        inst,
+        Inst::BranchCond { .. } | Inst::CompareBranch { .. } | Inst::TestBranch { .. }
+    )
 }
 
 /// `isBarrier`.
 fn barrier(inst: &Inst) -> bool {
-    matches!(inst, Inst::Branch { link: false, .. } | Inst::BranchReg { link: false, .. } | Inst::Ret { .. })
+    matches!(
+        inst,
+        Inst::Branch { link: false, .. } | Inst::BranchReg { link: false, .. } | Inst::Ret { .. }
+    )
 }
 
 fn aimed(
@@ -307,9 +313,7 @@ impl TailMergeFunction for Tails<'_> {
             return llrm_spike_mf::tailmerge::pin_common_tail_block(self, tails, pred);
         }
         let entry = self.entry();
-        (0..tails.len())
-            .filter(|&i| tails[i].1 && tails[i].0 != entry)
-            .max_by_key(|&i| self.position[tails[i].0])
+        (0..tails.len()).filter(|&i| tails[i].1 && tails[i].0 != entry).max_by_key(|&i| self.position[tails[i].0])
     }
 
     fn is_terminator(
@@ -330,14 +334,20 @@ impl TailMergeFunction for Tails<'_> {
         &self,
         inst: &Inst,
     ) -> bool {
-        matches!(inst, Inst::Branch { link: true, .. } | Inst::BranchReg { link: true, .. })
+        matches!(
+            inst,
+            Inst::Branch { link: true, .. } | Inst::BranchReg { link: true, .. }
+        )
     }
 
     fn may_load_or_store(
         &self,
         inst: &Inst,
     ) -> bool {
-        matches!(inst, Inst::Load { .. } | Inst::Store { .. } | Inst::LoadPair { .. } | Inst::StorePair { .. })
+        matches!(
+            inst,
+            Inst::Load { .. } | Inst::Store { .. } | Inst::LoadPair { .. } | Inst::StorePair { .. }
+        )
     }
 
     fn is_return_or_indirect(

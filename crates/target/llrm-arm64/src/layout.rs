@@ -926,7 +926,7 @@ pub fn fold_with_odds(
     crate::copyprop::run_lowered(&mut ordered, exits, &gotos);
     // `MachineBlockPlacement`'s tail merging, over the placed blocks as they
     // fall through; it asks for more than three blocks.
-    // DEVIATE ARM64-TM-NO-REPLACE (owner arm64, review 2026-12-31): the pin
+    // DEVIATE ARM64-TM-NO-REPLACE (owner arm64, exit 2026-12-31): the pin
     // places the blocks again after a merge; here they keep their order.
     fall_through(&mut ordered);
     if ordered.len() > 3 {

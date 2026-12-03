@@ -60,7 +60,7 @@ impl Placed {
 /// `TailDupSize`: the instructions placement copies; its tail merge wants one
 /// more (`TailDupSize + 1`).
 ///
-/// DEVIATE ARM64-TAILDUP-SIZE-O3 (owner arm64, review 2026-12-31): the pin
+/// DEVIATE ARM64-TAILDUP-SIZE-O3 (owner arm64, exit 2026-12-31): the pin
 /// takes 6 at -O3 (`AArch64InstrInfo::getTailDuplicateSize`); here 2.
 pub(crate) fn tail_dup_size(size: bool) -> usize {
     if size { 1 } else { 2 }
