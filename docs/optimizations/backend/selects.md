@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/selects.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/selects.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/selects.rs sha256:92a13ca726b7aba2390bce48ec8b58774d4a4dbe188fdb0453876b4551aa9e52 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/selects.rs sha256:c26ae79f4fdfe7e3db153eece0940e3da47b2a1c2b42609c2584fc3aa62f0a85 -->
 
 # selects
 
@@ -46,7 +46,9 @@ CodeGenPrepare's `optimizeSelectInst` forms no branch where
 `isPredictableSelectExpensive` is false (in-order i486, `CodeGenPrepare.cpp`
 `isFormingBranchFromSelectProfitable`), and `X86TargetLowering::
 EmitLoweredSelect` then expands the select to a diamond on machine IR, with
-both operands computed before it. Ours expands in MIR. The operand sinking
+both operands computed before it. Ours expands in MIR what the DAG does not
+keep (i128, x87) and every select for `--isel=old` and
+`shadow`; the DAG run keeps the rest (`kept_for_isel`). The operand sinking
 of `sinkSelectOperand`, which the pin does not do here, is deleted: it
 moved nothing over 834 objects. Exit: the expansion at selection, the
 registry slot `emit-lowered-select` (lir-cleanup-port, PR by 2026-11-13;
