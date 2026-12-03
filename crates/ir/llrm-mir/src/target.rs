@@ -682,14 +682,16 @@ pub struct Tuning {
     /// takes over as the loop's exit test (`lftr`), saved each trip besides
     /// the scaled index. 0: the pin (no outer-loop reduction).
     pub counter_exit_compare_clocks: i64,
-    /// DEVIATE EXT-LOAD-COST (owner llrm-target-x86-m16, exit 2026-11-27):
+    /// DEVIATE EXT-LOAD-COST (owner llrm-target-x86-m16, exit 2026-12-31):
     /// the clocks a load that widens (`movzx`) costs over the plain load. CGP's
     /// `optimizeExt` moves an extension next to its load, as the pin does where
     /// the extending load is legal; above 0 an extension in another block
     /// stays there, the load narrow: the extension is made only where it is
     /// read, not on every path through the load's block (grep m16 -O2: the
     /// i486 `movzx` is 3 clocks against 1, and the hit test runs every
-    /// trip). 0: the pin.
+    /// trip). 0: the pin. Measured 2026-12-03, 0 against this, 608 m16 bench
+    /// cells: clocks geomean +0.17% to +0.19% (-O1 to -Os), 19 cells slower,
+    /// worst grep +12.8%.
     pub ext_load_extra_clocks: i64,
     /// DEVIATE IMM-1 (owner x86, exit 2026-11-20): at size an
     /// `add`/`sub`/`and`/`or`/`xor` whose immediate has several users keeps
