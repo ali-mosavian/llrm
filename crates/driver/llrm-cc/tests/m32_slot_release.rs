@@ -1,8 +1,8 @@
 //! m32 one-slot frame release where callee-saved registers are restored. The
 //! pin's `findDeadCallerSavedReg` answers 0 before a `pop`, so it emits `add
-//! esp, 4`. -Os departs: a `pop` of a dead register is 2 B smaller (this file:
-//! 90 B against 92), bytes deciding. With nothing to restore the `ret` is next:
-//! `pop`.
+//! esp, 4`. -Os departs (DEVIATE SLOT-POP-OS): a `pop` of a dead
+//! register is 2 B smaller (this file: 90 B, 92 with our `add`; the pin 88).
+//! With nothing to restore the `ret` is next: `pop`.
 
 #[path = "common/scratch.rs"]
 mod scratch;

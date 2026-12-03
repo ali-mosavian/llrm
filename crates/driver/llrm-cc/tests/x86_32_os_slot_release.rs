@@ -1,5 +1,6 @@
 //! A one-slot frame at -Os on m32 is released with a `pop` of a dead register
-//! where callee-saved registers are restored, 2 B under the pin's `add esp, 4`.
+//! where callee-saved registers are restored (DEVIATE SLOT-POP-OS), 2 B under
+//! the pin's `add esp, 4`.
 //! This file: 114 B with the `pop`, 116 with the `add`. Needs `LLRM_LLC`.
 
 #[path = "common/code_bytes.rs"]
@@ -25,5 +26,5 @@ fn a_one_slot_frame_at_os_is_released_by_the_shorter_pop() {
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     let bytes = code_bytes::code_bytes(&object);
-    assert!(bytes <= 114, ".text is {bytes} B (a `pop`: 114, the pin's `add`: 116)");
+    assert!(bytes <= 114, ".text is {bytes} B (a `pop`: 114, an `add`: 116)");
 }
