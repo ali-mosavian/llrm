@@ -1485,6 +1485,35 @@ mod tests {
         }
     }
 
+    /// One instruction's two results are the pin's two `COPY`s, the second
+    /// later: `imul` then `shrd lo, hi` ties `hi` (`shld hi, lo`). Counted as
+    /// defined together, `lo` stayed tied (QB synth.c's fixed-point
+    /// multiplies, the pin `shldl`).
+    #[test]
+    fn test_the_second_result_of_one_instruction_is_defined_later() {
+        let pair = Semantics {
+            name: Some("imul".into()),
+            dests: vec![held(1, 4), held(2, 4)],
+            sources: vec![held(8, 4), held(9, 4)],
+            ..Semantics::new(Operation::Multiply)
+        };
+        let funnel = Semantics {
+            name: Some("shrd".into()),
+            dests: vec![held(3, 4)],
+            sources: vec![held(1, 4), held(2, 4), Loc::Imm(Imm { value: 15, width: 1, address: None })],
+            ..Semantics::new(Operation::Funnel)
+        };
+        let insns = vec![
+            imm_def(0, 8),
+            imm_def(1, 9),
+            Arc::new(Insn::new(2, Some((2, 2)), Some(pair), vec![1, 2], vec![8, 9])),
+            Arc::new(Insn::new(3, Some((3, 3)), Some(funnel), vec![3], vec![1, 2])),
+            read(4, 3),
+        ];
+        let chosen = commuted(insns, 3).expect("swapped");
+        assert_eq!(chosen.what.as_ref().unwrap().name.as_deref(), Some("shld"));
+    }
+
     /// `adc` is commutable like `add` (X86 `ADC32rr`, `isCommutable`): a dying
     /// second source was left untied, costing a copy in front of every wide
     /// add.
