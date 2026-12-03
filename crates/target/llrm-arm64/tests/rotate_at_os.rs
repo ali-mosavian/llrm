@@ -27,10 +27,11 @@ fn sieve_instructions(trial: bool) -> usize {
 /// the latch (TailDupPlacement), the same instruction: 52. The -Os phi
 /// lowering that does not split an edge for one copy spares two more: 50
 /// (208 -> 200 B). The pin's tail merge gives the block falling into the
-/// return the `add sp` the early exit ran too, which then jumps there: 51.
+/// return the `add sp` the early exit ran too, which then jumps there. The block left holding that jump and an
+/// epilogue mark was kept, one `b` more (51); skipped: 50.
 #[test]
 fn a_loop_whose_copied_exit_test_does_not_fold_is_not_rotated_by_the_pass_at_os() {
-    assert_eq!(sieve_instructions(false), 51);
+    assert_eq!(sieve_instructions(false), 50);
 }
 
 /// The trial's unrotated compile is 20 B smaller (208 -> 188) for 3.9% more

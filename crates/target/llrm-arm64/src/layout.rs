@@ -43,14 +43,18 @@ fn retarget(
 }
 
 /// Where a block that holds one unconditional branch leads, following chains.
+/// A `Mark` is a place for debug info, not an instruction.
 fn forwards(blocks: &[Lowered]) -> HashMap<String, String> {
     let direct: HashMap<&str, &str> = blocks
         .iter()
-        .filter_map(|block| match block.insts.as_slice() {
-            [Inst::Branch { link: false, target: Target::Label(label) }] => {
-                Some((block.label.as_str(), label.as_str()))
+        .filter_map(|block| {
+            let mut insts = block.insts.iter().filter(|inst| !matches!(inst, Inst::Mark(_)));
+            match (insts.next(), insts.next()) {
+                (Some(Inst::Branch { link: false, target: Target::Label(label) }), None) => {
+                    Some((block.label.as_str(), label.as_str()))
+                }
+                _ => None,
             }
-            _ => None,
         })
         .collect();
     let mut out = HashMap::default();
