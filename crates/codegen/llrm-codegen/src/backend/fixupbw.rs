@@ -356,13 +356,7 @@ mod tests {
             IndexMap::default(),
         );
         body.bits = 32;
-        let done = FixupBw {
-            size: false,
-            widens_byte: true,
-            widens_word: true,
-            strict_bytes: false,
-        }
-        .fixed(&body);
+        let done = FixupBw { size: false, widens_byte: true, widens_word: true, strict_bytes: false }.fixed(&body);
         let one = &done.blocks[0].insns[0];
         let what = one.what.as_ref().expect("semantics");
         (what.name.as_deref().expect("a name").to_owned(), what.dests[0].clone())
@@ -400,13 +394,7 @@ mod tests {
             IndexMap::default(),
         );
         body.bits = 32;
-        let done = FixupBw {
-            size: false,
-            widens_byte: true,
-            widens_word: true,
-            strict_bytes: false,
-        }
-        .fixed(&body);
+        let done = FixupBw { size: false, widens_byte: true, widens_word: true, strict_bytes: false }.fixed(&body);
         done.blocks[0].insns[0].what.as_ref().expect("semantics").name.clone().expect("a name").to_string()
     }
 
@@ -455,13 +443,7 @@ mod tests {
             IndexMap::default(),
         );
         body.bits = 64;
-        let done = FixupBw {
-            size: false,
-            widens_byte: true,
-            widens_word: true,
-            strict_bytes: false,
-        }
-        .fixed(&body);
+        let done = FixupBw { size: false, widens_byte: true, widens_word: true, strict_bytes: false }.fixed(&body);
         let name = done.blocks[0].insns[0].what.as_ref().and_then(|what| what.name.clone()).expect("a name");
         assert_eq!(&*name, "movzx");
     }
@@ -487,13 +469,7 @@ mod tests {
             IndexMap::default(),
         );
         body.bits = 64;
-        let done = FixupBw {
-            size: false,
-            widens_byte: true,
-            widens_word: true,
-            strict_bytes: false,
-        }
-        .fixed(&body);
+        let done = FixupBw { size: false, widens_byte: true, widens_word: true, strict_bytes: false }.fixed(&body);
         let name = done.blocks[0].insns[0].what.as_ref().and_then(|what| what.name.clone()).expect("a name");
         assert_eq!(&*name, "movzx");
     }
@@ -517,13 +493,7 @@ mod tests {
             IndexMap::default(),
         );
         body.bits = 16;
-        let done = FixupBw {
-            size: false,
-            widens_byte: true,
-            widens_word: true,
-            strict_bytes: false,
-        }
-        .fixed(&body);
+        let done = FixupBw { size: false, widens_byte: true, widens_word: true, strict_bytes: false }.fixed(&body);
         let name = done.blocks[0].insns[0].what.as_ref().and_then(|what| what.name.clone()).expect("a name");
         assert_eq!(&*name, "mov");
     }
@@ -546,13 +516,7 @@ mod tests {
                 IndexMap::default(),
             );
             body.bits = 32;
-            let done = FixupBw {
-                size: false,
-                widens_byte: true,
-                widens_word: true,
-                strict_bytes,
-            }
-            .fixed(&body);
+            let done = FixupBw { size: false, widens_byte: true, widens_word: true, strict_bytes }.fixed(&body);
             done.blocks[0].insns[0].what.as_ref().and_then(|what| what.name.clone()).expect("a name").to_string()
         };
         assert_eq!(kept(true), "mov");

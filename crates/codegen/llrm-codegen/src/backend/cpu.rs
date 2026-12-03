@@ -1503,7 +1503,6 @@ mod bytes_strict_tests {
         assert!(!without_key.commutes_loop_carried_flow(), "no key: the pin's order");
     }
 
-
     /// fib -O2 with the `lea` of a sum ending in a known register ran 19993 ->
     /// 21815 clk: the conversion holds where bytes are strict (-O1, -Os).
     #[test]
