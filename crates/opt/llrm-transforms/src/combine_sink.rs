@@ -134,7 +134,7 @@ pub fn sink_block(
     user_parent
 }
 
-/// DEVIATE SINK-X87 (owner x87-b, exit 2026-11-24; Tti::x87_stack_slots): a
+/// DEVIATE SINK-X87 (owner x87, exit 2026-12-31; Tti::x87_stack_slots): a
 /// float computed in one block and read in a later one that only `sink_block`'s
 /// "ends the function" clause reaches (the pin: "the user runs at most once, so
 /// sinking is neutral") is left where it is. Neutral on a register file, not on

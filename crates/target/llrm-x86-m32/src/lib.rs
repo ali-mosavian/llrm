@@ -300,7 +300,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         inline_o1_weighs_entry: true,
         x87_zero_fill_at_size: true,
         speed_milliclocks_per_byte: per_byte,
-        // DEVIATE REPFILL (owner x86-m32, exit 2026-11-27): at -Os a constant
+        // DEVIATE REPFILL (owner x86-m32, exit 2026-12-31): at -Os a constant
         // fill is `rep stos` where its stores take more bytes and are more
         // than MaxStoresPerMemsetOptSize (the pin keeps up to that many
         // stores; lru -Os: 7 stores were `rep stosd`, 201 clk against
