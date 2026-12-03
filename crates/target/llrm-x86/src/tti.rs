@@ -138,6 +138,11 @@ impl RealMode {
 }
 
 impl X86 {
+    /// The inliner measures its trials in bytes.
+    fn runs_byte_trials(&self) -> bool {
+        self.tuning.inline_size_bytes || self.tuning.inline_trials_at_o1
+    }
+
     /// `getIntImmCost(const APInt &, Type *)`; `zext_basic` is ZIMM.
     fn imm_cost(
         &self,
@@ -1034,7 +1039,7 @@ impl Tti for X86 {
 
     /// DEVIATE INL-O1 SIZE: the inliner counts a callee in bytes of code.
     fn inline_size_view(&self) -> Option<std::rc::Rc<dyn Tti>> {
-        ((self.tuning.inline_size_bytes || self.tuning.inline_trials_at_o1) && !self.size_bytes)
+        (self.runs_byte_trials() && !self.size_bytes)
             .then(|| std::rc::Rc::new(X86 { size_bytes: true, ..self.clone() }) as std::rc::Rc<dyn Tti>)
     }
 
@@ -1249,15 +1254,15 @@ impl Tti for X86 {
     }
 
     fn inline_trials_at_o1(&self) -> bool {
-        self.tuning.inline_size_bytes || self.tuning.inline_trials_at_o1
+        self.runs_byte_trials()
     }
 
     fn inline_size_view_is_measured(&self) -> bool {
-        self.tuning.inline_size_bytes || self.tuning.inline_trials_at_o1
+        self.runs_byte_trials()
     }
 
     fn inline_second_round_at_o1(&self) -> bool {
-        self.tuning.inline_size_bytes || self.tuning.inline_trials_at_o1
+        self.runs_byte_trials()
     }
 
     fn memset_gap_merge_at_size(&self) -> bool {
