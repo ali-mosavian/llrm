@@ -321,6 +321,9 @@ pub fn select_function_with(
     let arch = Mos;
     let convention = isel::convention(module, &layout, id, &arch).map_err(|why| why.0)?;
     let target = builder_target();
+    // no `compute_phi_live_out_reg_info`: the pin's SelectionDAGISel runs it,
+    // llvm-mos does not (GlobalISel with abort,
+    // MOSTargetMachine.cpp:117-119)
     let mut info = FunctionLoweringInfo::new(function);
     let mut locals = alloca_sizes(module, function, &layout, &info)?;
     let mut selected = Vec::new();
