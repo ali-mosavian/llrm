@@ -7,7 +7,7 @@ mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-/// A static callee of `ops` operations called twice: between the bars at 40.
+/// A static callee of `ops` operations called twice: between the bars at 32.
 fn source(ops: usize) -> String {
     let body: String =
         (0..ops).map(|op| format!("  a {}= b + {};\n", ["+", "^", "-", "|"][op % 4], 3 + 2 * op)).collect();
@@ -21,7 +21,7 @@ fn calls_leaf(level: &str) -> bool {
     let dir = scratch::dir(&format!("inline-o1-bar{level}"));
     let input = dir.join("a.c");
     let output = dir.join("a.s");
-    std::fs::write(&input, source(40)).unwrap();
+    std::fs::write(&input, source(32)).unwrap();
     let run = tools::cc("x86_32-linux")
         .env("LLRM_LLC", tools::llc())
         .args([level, "-w", "-march=i486", "-S", "-o"])
