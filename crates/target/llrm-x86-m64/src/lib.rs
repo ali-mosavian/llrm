@@ -473,7 +473,7 @@ impl llrm_target::Target for M64 {
                             // +1.9..+2.3% instructions, loop_epilogue_sum
                             // +0.5..+0.9%, +16..+48 B; QB +16..+49 B.
                             phiopt_one_feeding_statement: true,
-                            // DEVIATE SD443 (owner x86, exit 2026-11-24: a
+                            // DEVIATE SD443 (owner x86, exit 2026-12-31: a
                             // constant-argument pass after inlining, as gcc's
                             // IPA-CP): see the m32 entry; m64 -O2
                             // memory_expansion.c text -3281 B.

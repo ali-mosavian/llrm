@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/machinelicm.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/machinelicm.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/machinelicm.rs sha256:ec9e853453829a751c5dcb9f933ae31434d0fe52fdfaba90dfcbc0ea3acd24f0 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/machinelicm.rs sha256:72bf891a9271419b785a5609df2390e3ccf0463cfb389a36e7c2926f558c097d -->
 
 # machinelicm
 
@@ -56,7 +56,7 @@ a constant-pool cell is split, and the load moves if it can.
 outside a block that runs every trip, where the `constant` path above
 already hoists what the allocator can make again.
 
-DEVIATE ML2 (owner x87, exit 2026-12-08), 11-08 re-check: the pin keeps
+DEVIATE ML2 (owner x87, exit 2026-12-31), 11-08 re-check: the pin keeps
 `fld1; fchs` inside the loops of x_ld_abs -O2 (`-march=i486`, the pinned
 clang's listing) and gcc carries the constant on the stack (`fsub st,
 st(1)`), so neither exit holds. The pin's `FLD1` and `FLDZ` read `$fpcw`,

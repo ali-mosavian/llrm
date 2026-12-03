@@ -1048,6 +1048,20 @@ def test_an_unformatted_pr_is_squashed_from_a_formatted_commit_pushed_to_its_bra
     assert subprocess.run(["git", "rev-parse", "refs/heads/pr"], cwd=origin, capture_output=True, text=True).stdout.strip() == sha
 
 
+def test_the_docs_generated_from_a_reformatted_header_are_in_the_format_commit(tmp_path):
+    """The format step re-wrapped leaffold.rs's `//!` header and left the page generated from it: release/next failed `build.py --check` after #11273, and every head merged with it did too."""
+    repo, origin, run = fmt_repo(tmp_path, STRIP)
+    build = repo / "tools" / "docs" / "docsbuild" / "build.py"
+    build.parent.mkdir(parents=True)
+    build.write_text("import pathlib\npathlib.Path('a.md').write_text(pathlib.Path('a.rs').read_text())\n")
+    (repo / "a.rs").write_text("//! head   \nfn a() {}\n")  # the blank is mid-file: `run` strips the ends of what it reads
+    (repo / "a.md").write_text("//! head   \nfn a() {}\n")
+    run("add", "-A")
+    run("commit", "-q", "-m", "pr")
+    sha, why = ps.format_head(run("rev-parse", "HEAD"), "pr", base="base", cwd=repo)
+    assert why == "" and run("show", f"{sha}:a.md") == run("show", f"{sha}:a.rs") == "//! head\nfn a() {}"
+
+
 def test_an_already_formatted_pr_keeps_its_head_and_pushes_nothing(tmp_path):
     repo, origin, run = fmt_repo(tmp_path, STRIP)
     (repo / "a.rs").write_text("fn a() {}\n")

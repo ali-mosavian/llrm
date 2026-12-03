@@ -214,10 +214,6 @@ pub struct Tuning {
     /// (`Tti::inline_size_view`), not in the pin's units of one per
     /// instruction. false: the pin's units.
     pub inline_size_bytes: bool,
-    /// DEVIATE INL-O1 (owner x86-m32, exit 2026-11-24): where no byte rate is
-    /// stated (-O1), an inline that stays is held to the -Os bound (the callee
-    /// copied only if it does not grow the code); false: the pin's threshold.
-    pub inline_never_grows_without_rate: bool,
     /// DEVIATE SWITCH-LOOKUP-TRIAL (owner x86-m32, exit 2026-12-21, measured
     /// 2026-11-30 QB m32 -Os: ours is -24 B vs the pin 2 of 126 modules): at
     /// -Os the module is compiled again with the switches
@@ -243,10 +239,6 @@ pub struct Tuning {
     pub jump_threading_latch_trial_at_size: bool,
     /// DEVIATE OB1: see `Tti::unroll_object_bound`.
     pub unroll_object_bound: Option<u32>,
-    /// With `inline_never_grows_without_rate`: what a byte of growth costs an
-    /// -O1 inline, in thousandths of a clock, against the call's latency at
-    /// the site's frequency. m32: half the -O2 rate (-O1 weighs code size).
-    pub inline_o1_milliclocks_per_byte: i64,
     /// Thousandths of a byte one unit of the inliner's code size is: the
     /// units count instructions (one each, a call 3 to 5), the bytes a callee
     /// takes are 3.5 to 5 times that on x86 (22 callees of the m32 O1 corpus:
@@ -258,7 +250,9 @@ pub struct Tuning {
     /// x_sf_mul 82587 -> 88263 (88107). Recovery: weigh callee size against
     /// the site's frequency and loop depth.
     pub inline_o1_unit_bytes_milli: i64,
-    /// DEVIATE INL-O2 (rate; owner x86-m32, exit 2026-11-22): what a byte of
+    /// DEVIATE INL-O2 (rate; owner x86-m32, exit 2026-12-31, measured
+    /// 2026-12-03 by ablation, m32 -O1: the pin's threshold is QB +14,213 B,
+    /// vsgcc +10,086 B and +0.11% instructions; row INL-O2): what a byte of
     /// growth is worth, in thousandths of a clock, to a speed caller's inline
     /// (`Tti::speed_inline_milliclocks_per_byte`; the pin has no such rule).
     /// m32 keeps it for trials only (`speed_inline_rate_cuts_under_bar`).
@@ -724,14 +718,6 @@ pub struct Tuning {
     /// `inlinehint` callee (C's `inline`) the pin's raised threshold (325)
     /// passes: its cost under that is the verdict.
     pub inline_size_guard_yields_to_inlinehint: bool,
-    /// DEVIATE SZ1-HOT (owner x86-m32-b, exit 2026-12-05): with
-    /// `inline_size_guard_at_size`, the bound stands down at a site the pin
-    /// calls locally hot (`HotCallSiteRelFreq`: 60 times the caller's entry,
-    /// where `updateThreshold` raises an `optsize` caller's threshold) when the
-    /// inline adds at most this percent of the call sequence it removes
-    /// (QuickrBasic `pixmem.c` `blend` in `pm_box`'s pixel loop: `q45d25` +62%
-    /// clocks). None: the bound holds there too.
-    pub inline_size_hot_growth_percent: Option<i64>,
     /// DEVIATE MEMSET-GAP (owner x86-m64, exit 2026-12-31): at
     /// size, `MemCpyOpt` joins two memsets of one byte whose gap later stores
     /// of another value overwrite whole, into one memset placed before the
@@ -816,7 +802,7 @@ pub struct Tuning {
     pub pie_scaled_symbol: bool,
     /// DEVIATE X64-TRUTH-XOR: see `Tti::xors_truth_value_compare`.
     pub truth_compare_xor: bool,
-    /// `Tti::lsr_users_in_use_list_order`: LLVM's order (IU1-M32 at m32).
+    /// `Tti::lsr_users_in_use_list_order`: LLVM's order.
     pub lsr_users_in_use_list_order: bool,
     /// DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22, measured 2026-12-01 by
     /// ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
@@ -838,8 +824,6 @@ pub struct Tuning {
     pub lsr_both_use_orders: bool,
     /// DEVIATE IU1-PHI (owner x86-m64): see `Tti::lsr_phi_users_first`.
     pub lsr_phi_users_first: bool,
-    /// `Tti::splits_invariant_fmuladd`.
-    pub splits_invariant_fmuladd: bool,
     /// UP1 for the floats of an x87 target: the register file a promoted
     /// float array's elements must fit is the x87 stack (`x87_stack_slots`,
     /// 8), which holds nothing across the nest's inner loops. Ints keep the
@@ -909,11 +893,13 @@ pub struct Tuning {
     pub ipa_cp_clones_at_speed: bool,
     /// DEVIATE IPACP-DEPTH: the most clones ipa-cp makes of one function.
     pub ipa_cp_max_clones: usize,
-    /// DEVIATE LSR-SPILL-PRICE (exit 2026-11-24): a loop whose other values
-    /// need this many registers more than the target has keeps its pressure in
-    /// the cost, so an induction variable held in memory is priced as the
-    /// spill it is. The pin's LSR searches again with the pressure cut (LU3b);
-    /// gcc's ivopts charges `estimate_reg_pressure_cost`. none: the pin's.
+    /// DEVIATE LSR-SPILL-PRICE (owner x86-m32, exit 2026-12-31, measured
+    /// 2026-12-03: without it QB m32 is +1,936, +288, +64 B at -O1..-O3): a
+    /// loop whose other values need this many registers more than the
+    /// target has keeps its pressure in the cost, so an induction variable
+    /// held in memory is priced as the spill it is. The pin's LSR searches
+    /// again with the pressure cut (LU3b); gcc's ivopts charges
+    /// `estimate_reg_pressure_cost`. none: the pin's.
     pub lsr_spill_pressure_margin: Option<u32>,
     /// DEVIATE PL6: the first iteration of an innermost loop is peeled where
     /// its entry constants fold enough of the body to pay the copy at the
@@ -1058,14 +1044,12 @@ impl Tuning {
         inline_trial_cold_margin: 0,
         inline_trials_at_o1: false,
         rotate_exiting_latch_when_guard_folds: false,
-        inline_never_grows_without_rate: false,
         jump_threading_latch_trial_at_size: false,
         switch_lookup_trial_at_size: false,
         inline_trial_credit_gate: false,
         loop_idiom_copy_trial_at_size: false,
         unroll_object_bound: None,
         inline_size_bytes: false,
-        inline_o1_milliclocks_per_byte: 0,
         inline_o1_unit_bytes_milli: 1000,
         speed_inline_milliclocks_per_byte: 0,
         sdiv_by_magnitude: false,
@@ -1140,7 +1124,6 @@ impl Tuning {
         inline_size_guard_at_o1: false,
         inline_size_guard_single_site: false,
         inline_size_guard_yields_to_inlinehint: false,
-        inline_size_hot_growth_percent: None,
         memset_gap_merge_at_size: false,
         inline_chain_trial: false,
         lftr_size_budget: 4,
@@ -1160,7 +1143,6 @@ impl Tuning {
         lsr_phi_operand_uses: false,
         lsr_both_use_orders: false,
         lsr_phi_users_first: false,
-        splits_invariant_fmuladd: false,
         unroll_promotion_fits_x87_stack: false,
         rotation_guard_must_fold_at_size: false,
         rotation_trial_at_size: false,
