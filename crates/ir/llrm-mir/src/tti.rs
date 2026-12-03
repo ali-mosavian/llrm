@@ -2240,11 +2240,6 @@ pub trait Tti {
         false
     }
 
-    /// `Tuning::unroll_o1_analyzed_trips`.
-    fn unroll_o1_analyzed_trips(&self) -> Option<u32> {
-        None
-    }
-
     /// `Tuning::pops_arguments_at_size`.
     fn pops_arguments_at_size(&self) -> bool {
         true
