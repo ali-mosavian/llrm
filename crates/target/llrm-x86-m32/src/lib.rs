@@ -233,6 +233,8 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         x87_share_negated_products: true,
         unroll_promotion_fits_x87_stack: true,
         lsr_size_order: true,
+        // LLVM's order: `IVUsers` walks use lists.
+        lsr_users_in_use_list_order: true,
         // DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22):
         // see `Tuning::lsr_phi_operand_uses`.
         lsr_phi_operand_uses: true,
