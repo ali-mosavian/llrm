@@ -849,11 +849,14 @@ impl SlotIndexes {
         self.pack(llrm_support::env_flag!("LLRM_PACK_DENSE"));
     }
 
-    /// `packIndexes`; `dense` leaves out the entries an erased instruction left
-    /// empty. The pin parses a MIR with no instruction removed, so a same-MIR
-    /// comparison with it needs them out: on queens `place_` the entries made
-    /// every interval 1.3x longer and its spill weights 3-50% lower than the
-    /// pin's for the same intervals.
+    /// `packIndexes`; `dense` takes no whole spacing for an entry an erased
+    /// instruction left empty, only `SLOT_COUNT`, so no two entries share a
+    /// number. Up to 3 in a row fit in one spacing; 4 or more push the later
+    /// numbers off the compact grid, which limits the same-MIR comparison. The
+    /// pin parses a MIR with no instruction removed, so a same-MIR
+    /// comparison with it needs them out: on queens `place_` the entries
+    /// made every interval 1.3x longer and its spill weights 3-50% lower
+    /// than the pin's for the same intervals.
     pub fn pack(
         &mut self,
         dense: bool,
@@ -867,11 +870,17 @@ impl SlotIndexes {
         ARENA.with(|arena| {
             let arena = arena.borrow_mut();
             let mut at = self.first;
-            let mut number = 0u32;
+            // The next instruction's number, and the least the next entry may
+            // take.
+            let (mut grid, mut least) = (0u32, 0u32);
             while at != NONE {
-                arena.index[at as usize].set(number * SlotIndex::INSTR_DIST);
-                if !(dense && arena.instr[at as usize].is_none() && !boundaries.contains(&at)) {
-                    number += 1;
+                let kept = !dense || arena.instr[at as usize].is_some() || boundaries.contains(&at);
+                let number = if kept { grid.max(least) } else { least };
+                arena.index[at as usize].set(number);
+                // Compares read the number: no two entries share one.
+                least = number + SLOT_COUNT;
+                if kept {
+                    grid = number + SlotIndex::INSTR_DIST;
                 }
                 at = arena.next[at as usize];
             }
@@ -1022,6 +1031,21 @@ mod tests {
         assert_eq!(indexes.get_instruction_index(last).get_index(), 48);
         indexes.pack(true);
         assert_eq!(indexes.get_instruction_index(last).get_index(), 32);
+    }
+
+    /// Compares read the number, so two entries must never share one. Dense
+    /// packing gave an erased instruction's entry its successor's number, and
+    /// a split under `LLRM_PACK_DENSE` panicked on an empty segment.
+    #[test]
+    fn test_dense_packing_numbers_every_entry_apart() {
+        let body = body(&[6]);
+        let mut indexes = SlotIndexes::new(&body);
+        for at in 1..5 {
+            indexes.remove_machine_instr_from_maps(body.blocks[0].insns[at].id());
+        }
+        indexes.pack(true);
+        let numbers: Vec<u32> = indexes.print().lines().map_while(|one| one.split(' ').next()?.parse().ok()).collect();
+        assert!(numbers.windows(2).all(|two| two[0] < two[1]), "{numbers:?}");
     }
 
     #[test]

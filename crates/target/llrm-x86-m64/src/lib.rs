@@ -445,7 +445,7 @@ impl llrm_target::Target for M64 {
                             // (synth -63, dialog -56), no file worse.
                             late_memcpyopt_at_size: true,
                             // DEVIATE SINK-COMMON-SIZE-M64 (owner x86-m64, exit
-                            // 2026-12-05; pin SimplifyCFG.cpp
+                            // 2026-12-31; pin SimplifyCFG.cpp
                             // sinkCommonCodeFromPredecessors in the late slot
                             // only, gcc cfgcleanup.c try_crossjump_bb): the m32
                             // entry; see `Tuning::sink_common_at_size`. QB
@@ -453,7 +453,7 @@ impl llrm_target::Target for M64 {
                             // -23,386 B (`voice` 31,808 -> 8,620; gcc 27,346).
                             // Phi cost 1: unpriced, 13 of 14 QB programs retire
                             // 1.4-8.9% more instructions (row
-                            // M64-SINK-COMMON-SIZE).
+                            // SINK-COMMON-SIZE-M64).
                             sink_common_at_size: true,
                             sink_common_phi_cost: 1,
                             // DEVIATE MEMSET-GAP (owner x86-m64,
@@ -571,28 +571,28 @@ impl llrm_target::Target for M64 {
                             // completely peels a small loop at -Os when the
                             // code does not grow.
                             unroll_trial_at_size: Some(30),
-                            // DEVIATE UNROLL-O1, UNROLL-O1-TRIAL (owner
-                            // llrm-target-x86-m64, exit 2026-11-24): the m32
-                            // entries,
-                            // see
-                            // `Tuning::unroll_never_grows_at_o1`,
-                            // `unroll_trial_at_o1`.
+                            // DEVIATE UNROLL-O1-M64 (owner x86-m64, exit
+                            // 2026-12-31): the m32 entry, see
+                            // `Tuning::unroll_never_grows_at_o1`.
                             unroll_never_grows_at_o1: true,
+                            // DEVIATE UNROLL-O1-TRIAL (owner
+                            // llrm-target-x86-m64, exit 2026-11-24): see
+                            // `Tuning::unroll_trial_at_o1`.
                             unroll_trial_at_o1: Some(150),
                             // DEVIATE CARRY-SI-M64 (owner x86-m64, exit
-                            // 2026-11-21): see Tuning.
+                            // 2026-12-31): see Tuning.
                             carry_slot_indexes: false,
                             // DEVIATE RU-REC (owner x86-m64, exit 2026-12-31):
                             // see Tuning.
                             unroll_recurrence_veto: true,
-                            // DEVIATE BACKTHREAD-REL (owner
-                            // llrm-target-x86-m64-b, exit 2026-12-15): see
-                            // Tuning.
+                            // DEVIATE BACKTHREAD-REL (owner x86-m64, exit
+                            // 2026-12-15): see Tuning.
                             threads_by_relation: true,
-                            // DEVIATE SZ2 (owner m64, exit 2026-11-19): the
-                            // bound holds a callee with one site too; the pin
-                            // copies it (crc, floats, tile -Os: gcc keeps the
-                            // call, +40 B each).
+                            // DEVIATE SZ2-M64 (owner x86-m64, exit 2026-12-31):
+                            // the bound holds a callee with one site too; the
+                            // pin copies it (crc, floats, tile -Os: gcc keeps
+                            // the call, +40 B each). QB m64 Os: the pin's form
+                            // is +1,265 B (33 files worse).
                             inline_size_guard_single_site: true,
                             // The SZ1 guard yields where the
                             // pin's `updateThreshold` raises an `inlinehint`
@@ -655,8 +655,8 @@ impl llrm_target::Target for M64 {
                             // 25941 -> 10793 clk, frames -20%, rectwo -12%; -O3
                             // stays at 150). Owner m64, exit 2026-11-20.
                             recursive_inlining_growth: Some((450, 150)),
-                            // DEVIATE REC-7 (owner m64-clocks, exit
-                            // 2026-11-30), as m32: copies are 2 deep at -O2
+                            // DEVIATE REC-7-M64 (owner x86-m64, exit
+                            // 2026-12-31), as m32: copies are 2 deep at -O2
                             // and -O3, not gcc's 8.
                             recursive_inlining_depth: Some((2, 2)),
                             // DEVIATE REC5-1 (owner x86,
