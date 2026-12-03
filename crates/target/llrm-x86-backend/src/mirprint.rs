@@ -196,6 +196,16 @@ fn widths_of(body: &LirBody) -> Result<std::collections::BTreeMap<u32, u32>, Str
 }
 
 /// The five address operands of an x86 memory reference.
+/// Whether a frame cell is this function's own rather than an incoming
+/// argument: those lie at or above BP, untagged or in slot home 0
+/// (`relayout`), while a local slot's cell may reach displacement 0.
+fn is_local(
+    disp: i64,
+    home: Option<i64>,
+) -> bool {
+    disp < 0 || home.is_some_and(|home| home != 0)
+}
+
 fn cell(
     mem: &Mem,
     symbols: &mut BTreeSet<i64>,
@@ -212,7 +222,7 @@ fn cell(
     match addr.map(|a| a.space) {
         Some(Space::Frame) if mem.base.is_none() => {
             let disp = addr.map_or(0, |a| a.disp) + mem.offset;
-            if disp < 0 || addr.and_then(|a| a.slot_home()).is_some() {
+            if is_local(disp, addr.and_then(|a| a.slot_home())) {
                 let home = addr.and_then(|a| a.slot_home()).unwrap_or(disp);
                 let found =
                     LOCALS.with(|l| l.borrow().iter().position(|(h, ..)| *h == home).map(|k| (k, l.borrow()[k].1)));
@@ -1267,7 +1277,7 @@ pub fn mir(
             continue;
         };
         let disp = a.disp + m.offset;
-        if disp >= 0 && a.slot_home().is_none() {
+        if !is_local(disp, a.slot_home()) {
             continue;
         }
         let home = a.slot_home().unwrap_or(disp);
@@ -1725,6 +1735,22 @@ mod tests {
         assert!(text.contains("MOV32rm %fixed-stack.0,"), "{text}");
         assert!(text.contains("MOV32rm %fixed-stack.1,"), "{text}");
         assert!(text.contains("id: 1, offset: 4"), "{text}");
+    }
+
+    /// An incoming argument's cell tagged with its slot printed as `%stack`:
+    /// the pin does not rematerialize a load from a plain slot, so its
+    /// spill weight was twice ours (synth.c `voice_run`, 0.00190 against
+    /// 0.00097).
+    #[test]
+    fn test_a_tagged_argument_cell_is_a_fixed_stack_object() {
+        use llrm_lir::{Addr, Mem, Space};
+        let tagged = Addr::new(Space::Frame, 8).in_slot(0);
+        let load = insn("mov", Operation::Move, vec![held(1)], vec![Loc::Mem(Mem::new(Some(tagged), 4))]);
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![load, ret]))];
+        let body = LirBody::new("arg", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("MOV32rm %fixed-stack.0,"), "{text}");
     }
 
     /// A local array's cells (`[bp-8]`, `[bp-4]`) were refused as "a local
