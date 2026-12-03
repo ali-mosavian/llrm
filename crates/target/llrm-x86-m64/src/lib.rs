@@ -473,7 +473,7 @@ impl llrm_target::Target for M64 {
                             // +1.9..+2.3% instructions, loop_epilogue_sum
                             // +0.5..+0.9%, +16..+48 B; QB +16..+49 B.
                             phiopt_one_feeding_statement: true,
-                            // DEVIATE SD443 (owner x86, exit 2026-11-24: a
+                            // DEVIATE SD443 (owner x86, exit 2026-12-31: a
                             // constant-argument pass after inlining, as gcc's
                             // IPA-CP): see the m32 entry; m64 -O2
                             // memory_expansion.c text -3281 B.
@@ -565,19 +565,18 @@ impl llrm_target::Target for M64 {
                             // `Tuning::rep_stos_priced_unit`. gcc fills a frame
                             // object with `rep stosb`.
                             rep_stos_priced_unit: true,
-                            // DEVIATE UNROLL-OS-TRIAL (owner
-                            // llrm-target-x86-m64, exit 2026-11-24): the m32
-                            // entry, see `Tuning::unroll_trial_at_size`. gcc
-                            // completely peels a small loop at -Os when the
-                            // code does not grow.
+                            // DEVIATE UNROLL-OS-TRIAL-M64 (owner x86-m64, exit
+                            // 2026-12-31): the m32 entry, see
+                            // `Tuning::unroll_trial_at_size`. gcc completely
+                            // peels a small loop at -Os when the code does not
+                            // grow.
                             unroll_trial_at_size: Some(30),
                             // DEVIATE UNROLL-O1-M64 (owner x86-m64, exit
                             // 2026-12-31): the m32 entry, see
                             // `Tuning::unroll_never_grows_at_o1`.
                             unroll_never_grows_at_o1: true,
-                            // DEVIATE UNROLL-O1-TRIAL (owner
-                            // llrm-target-x86-m64, exit 2026-11-24): see
-                            // `Tuning::unroll_trial_at_o1`.
+                            // DEVIATE UNROLL-O1-TRIAL-M64 (owner x86-m64, exit
+                            // 2026-12-31): see `Tuning::unroll_trial_at_o1`.
                             unroll_trial_at_o1: Some(150),
                             // DEVIATE CARRY-SI-M64 (owner x86-m64, exit
                             // 2026-12-31): see Tuning.
