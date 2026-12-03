@@ -249,7 +249,7 @@ pub struct X86Lowering<'a> {
     /// (`LLRM_FSTATUS`, `LLRM_STATUS_TEST`) where the pin `sahf`s it.
     pub status_word_tests: bool,
     /// What prices a constant multiply that `combineMul` leaves an `imul`
-    /// (DEVIATE SD446-MUL); none keeps the pin's `imul`.
+    /// (DEVIATE SD446-MUL-M16, m16 only); none keeps the pin's `imul`.
     pub profile: Option<MulPricing<'a>>,
     /// The target's `mul` reads the length of its r/m operand (the 486's
     /// early-out): `Some(flat)`, `flat` for the 32- and 64-bit address modes.
@@ -279,11 +279,6 @@ pub struct MulPricing<'a> {
     pub freq: f64,
     /// `Tti::speed_milliclocks_per_byte`.
     pub milliclocks_per_byte: i64,
-    /// `Tuning::multiply_by_clocks`: the fewest clocks, no byte term.
-    pub by_clocks: bool,
-    /// `Tuning::price_pin_multiplies`: the pin's decompositions are priced
-    /// too, and a tie keeps the `imul`.
-    pub price_pin: bool,
 }
 
 impl X86Lowering<'_> {
@@ -389,7 +384,7 @@ impl CombineHooks for X86Lowering<'_> {
     /// `X86TargetLowering::decomposeMulByConstant` ([L3636][pin]), a vector: a
     /// multiply by `2^n + 1`, `2^n - 1`, `1 - 2^n` or `-(2^n + 1)` is a
     /// shift and an add or subtract unless the multiply is legal and fast
-    /// (`pmullw`). A scalar is `combineMul`'s (DEVIATE SD446-MUL). DEVIATE
+    /// (`pmullw`). A scalar is `combineMul`'s (DEVIATE SD446-MUL-M16). DEVIATE
     /// X86V2: a byte lane has no shift here, so `v16i8` keeps `LowerMUL`.
     ///
     /// [pin]:
@@ -4138,7 +4133,8 @@ fn combine_mul(
         && dag.users(node).next().map(|user| dag.opcode(SDValue { node: user, res: 0 })) == Some(ISD::Add);
     let amount = bits & llrm_codegen::backend::selectiondag::fold::mask(width);
     let mut new_mul = pin_mul_expr(abs, signed < 0, amount, single_add_user).map(|expr| expr.build(dag, x, vt));
-    // DEVIATE SD446-MUL: where the pin keeps `imul`, the sheet's cheaper chain.
+    // DEVIATE SD446-MUL-M16: where the pin keeps `imul`, the sheet's cheaper
+    // chain.
     if new_mul.is_none() {
         new_mul = profile.and_then(|profile| priced_chain(dag, x, signed as i64, vt, profile));
     }
@@ -4150,18 +4146,17 @@ fn combine_mul(
 /// constant, O(1) here), built from shifts, adds, subtracts and
 /// the `lea` forms. An `i16` has no `lea`: the narrow chain.
 ///
-/// DEVIATE SD446-MUL (owner x86-m32, exit 2026-12-31; row SD446-MUL): the pin's
-/// `combineMul` leaves an `imul` for a constant none of its cases covers (75,
-/// 251, 10000); on the 486 that is 13-42 clocks (Intel 240440-002 Table 10.1)
-/// against 2-4 for a chain. The search is `arithmetic`'s, the same as
-/// `arithmetic.rs`. At m32 through `Tti::multiply_by_clocks`, at m16
-/// where the target trades bytes for clocks at speed
-/// (`speed_milliclocks_per_byte`); never at -Os. The block's frequency is the
+/// DEVIATE SD446-MUL-M16 (owner x86-m16, exit 2026-12-31; row SD446-MUL-M16):
+/// the pin's `combineMul` leaves an `imul` for a constant none of its cases
+/// covers (75, 251, 10000); on the 8086-486 that is 13-42 clocks against 2-4
+/// for a chain. At m16 where the target trades bytes for clocks at speed
+/// (`speed_milliclocks_per_byte`: one clock is two bytes); never at -Os, and
+/// not at m32 or m64 (the pin's `imul`: DEVIATE SD446-MUL, dropped 2026-12-02,
+/// no clock gain beyond the model's own bias). The block's frequency is the
 /// IR `BlockFrequencies` (the machine one does not exist at DAG time). The
 /// divide side is DEVIATE SD446 (`div_combine.rs`), its own marker. Exit:
-/// closes when the pin's `combineMul` with the 486 cost table gives the same
-/// clocks (the pin has no multiply-cost query, `X86ISelLowering.cpp#L51191`),
-/// or this is no longer ahead.
+/// closes when the pin's `combineMul` with the target's cost table gives the
+/// same clocks, or this is no longer ahead.
 fn priced_chain(
     dag: &mut SelectionDAG,
     x: SDValue,
@@ -4171,19 +4166,8 @@ fn priced_chain(
 ) -> Option<SDValue> {
     use llrm_codegen::backend::arithmetic;
     let width = if vt == EVT::I16 { 2 } else { 4 };
-    let MulPricing { cpu, arch, freq, milliclocks_per_byte, by_clocks, price_pin } = pricing;
-    // -O1 is strict in bytes and clocks: no rate trades one for the other, so
-    // the pin's `combineMul` (above) is all there is and an `imul` stays an
-    // `imul`.
-    if by_clocks && milliclocks_per_byte == 0 {
-        return None;
-    }
-    let chain = if by_clocks {
-        arithmetic::chain_by_clocks_then_bytes(c, width, cpu, arch)
-    } else {
-        arithmetic::priced_chain_at_speed(c, width, cpu, arch, freq, milliclocks_per_byte, price_pin)
-    }
-    .ok()??;
+    let MulPricing { cpu, arch, freq, milliclocks_per_byte } = pricing;
+    let chain = arithmetic::chain_at_speed(c, width, cpu, arch, freq, milliclocks_per_byte).ok()??;
     let shift = |dag: &mut SelectionDAG, value: SDValue, by: i64| {
         let by = dag.get_constant(by as u128, EVT::I8);
         dag.get_node(ISD::Shl, vt, &[value, by])
