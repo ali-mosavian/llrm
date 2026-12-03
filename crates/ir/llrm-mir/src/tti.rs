@@ -1409,13 +1409,13 @@ pub trait Tti {
         false
     }
 
-    /// A one-slot frame is released by `add` when callee-saved registers are
-    /// restored, as the pin does: `emitEpilogue` stands at the first
-    /// callee-saved `pop`, where `findDeadCallerSavedReg` answers 0. False:
-    /// a `pop` of a dead register there (3 clocks on a 486, 2 bytes less).
-    /// No target sets it since 2026-12-01: m32's SLOT-ADD is dropped (ablated,
-    /// QB m32 Os whole -81 B in 26 modules, none larger; vsgcc Os -26 B in 11
-    /// cells, clocks +0.28%).
+    /// Whether a one-slot frame is released by `add` where callee-saved
+    /// registers are restored, as the pin does: `emitEpilogue` stands at the
+    /// first callee-saved `pop`, where `findDeadCallerSavedReg` answers 0.
+    /// DEVIATE SLOT-POP-OS (owner x86, exit 2026-12-31): false, the default,
+    /// pops a dead register there instead, at -Os (speed levels never pop the
+    /// slot). 2 B (m32) or 3 B (m64) less a site, clocks more on a 486. Row
+    /// SLOT-POP-OS.
     fn frame_slot_add_with_saved(&self) -> bool {
         false
     }

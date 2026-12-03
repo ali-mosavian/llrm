@@ -78,7 +78,7 @@ def : Pat<(X86mul_imm GR32:$src1, imm:$src2), (IMUL32rri GR32:$src1, imm:$src2)>
 // An `i16` extension or mask is the 16-bit instruction. The pin does these in the 32-bit
 // register and takes its low half (a `66h` prefix in real mode, a 4-byte slot for the value),
 // which it prefers where a 16-bit write leaves the upper half stale; in real mode that is
-// the wrong direction (SD447). Tried before the pin's forms.
+// the wrong direction (the retired SD447). Tried before the pin's forms.
 let AddedComplexity = 10, Predicates = [In16BitMode] in {
 def : Pat<(extloadi16i8 addr:$src), (MOVZX16rm8 addr:$src)>;
 def : Pat<(zextloadi16i1 addr:$src), (MOVZX16rm8 addr:$src)>;
