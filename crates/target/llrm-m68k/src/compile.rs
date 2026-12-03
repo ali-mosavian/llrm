@@ -166,6 +166,9 @@ pub struct Options {
     /// ([`crate::trial`]): shared values live longer, and across calls they
     /// spill (11-12 corpus: 222 cells larger, 136 smaller, without the trial).
     pub shared_cse: bool,
+    /// The shared flow's `EarlyTailDuplicate` runs first among the SSA
+    /// optimizations ([`crate::regalloc::shared_early_tail_duplicate`]).
+    pub shared_early_tail_dup: bool,
     /// A value read in a block after an earlier one defines it is read from its
     /// register, as in the pin's MIR: what the hosted stages (MachineLICM) need
     /// to see it as loop-invariant ([`crate::mfunc::emit_with`]).
@@ -282,6 +285,7 @@ impl Options {
         slot_registers: false,
         spill_fold: false,
         shared_cse: false,
+        shared_early_tail_dup: false,
         direct_copies: false,
         shared_licm: false,
         licm_trial: false,
@@ -331,6 +335,7 @@ impl Default for Options {
             slot_registers: !llrm_support::env_flag!("LLRM_NO_SLOT_REG"),
             spill_fold: !llrm_support::env_flag!("LLRM_NO_SPILL_FOLD"),
             shared_cse: true,
+            shared_early_tail_dup: true,
             direct_copies: false,
             shared_licm: true,
             licm_trial: false,
@@ -1189,6 +1194,9 @@ fn items_once(
             }
             function.odds = Some(edge_odds(module, name)?);
             expand_cmov(&mut function)?;
+            if options.shared_early_tail_dup {
+                function = crate::regalloc::shared_early_tail_duplicate(&function, wants_size)?;
+            }
             if licm_runs(options, wants_size) {
                 function = crate::regalloc::shared_licm(&function, wants_size)?;
             } else if licm_trial_wanted(options, wants_size) {
@@ -1317,10 +1325,18 @@ fn items_once(
     crate::ccrcopy::drop_redundant_restores(&mut function, &assignment);
     branch_fold(&mut function, &assignment, wants_size);
     if !wants_size {
-        // gcc's `duplicate_computed_gotos` is off when optimizing for size
-        llrm_spike_mf::taildup::duplicate_indirect_jumps(&mut function, 20, &|inst| {
-            inst.kind == crate::mfunc::Kind::Op("JMP32j")
-        });
+        // The pin copies a computed jump's block here, up to
+        // `POST_ALLOCATION_COMPUTED_JUMP_SIZE` (TailDuplicator.cpp#L617).
+        // DEVIATE DISPATCH-DUP-OS m68k 2026-12-31 or when `exec.c` Os with the
+        // copies on is no larger than off (not at -Os: QB 68020
+        // `exec.c` +2,604 B, 68000 +2,880 B, nothing else moves; the
+        // pin copies at any size, gcc's `duplicate_computed_gotos` is
+        // off at -Os)
+        llrm_spike_mf::taildup::tail_duplicate_computed_jumps(
+            &mut function,
+            llrm_spike_mf::taildup::POST_ALLOCATION_COMPUTED_JUMP_SIZE,
+            &|inst| inst.kind == crate::mfunc::Kind::Op("JMP32j"),
+        );
         if options.tail_duplicate {
             touched.tail_dup =
                 llrm_spike_mf::taildup::tail_duplicate::<_, crate::regalloc::M68kRegisters>(&mut function, 2);

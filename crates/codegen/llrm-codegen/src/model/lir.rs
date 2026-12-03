@@ -283,10 +283,11 @@ impl<T> std::fmt::Debug for Derived<T> {
 }
 
 impl LirBody {
-    /// One more than the largest value the body names, or one
+    /// One more than the largest value the body names or its owner has
+    /// ([`LirBody::value_floor`]), or one
     /// (`MachineRegisterInfo::createVirtualRegister`'s next number).
     pub fn next_value(&self) -> u32 {
-        let mut largest = 0;
+        let mut largest = self.value_floor;
         for block in &self.blocks {
             largest = block.phis.iter().map(|phi| phi.result).fold(largest, u32::max);
             for one in &block.insns {
@@ -1521,6 +1522,10 @@ pub struct LirBody {
     /// PHIElimination.cpp#L414-L415). A value with no entry has the class
     /// its uses give it (`regclass::classes`).
     pub class_like: Arc<IndexMap<u32, u32>>,
+    /// Values up to this number belong to the body's owner, named here or not
+    /// (a machine function's registers, one of which the body may no longer
+    /// read): [`LirBody::next_value`] makes none of them.
+    pub value_floor: u32,
     pub inputs: BTreeSet<u32>,
     pub loop_trip_counts: Vec<(i64, i64)>,
     pub ordered: bool,
@@ -1809,6 +1814,7 @@ impl LirBody {
             origin,
             pins,
             class_like: Arc::default(),
+            value_floor: 0,
             inputs: BTreeSet::new(),
             loop_trip_counts: Vec::new(),
             ordered: false,
@@ -1889,6 +1895,7 @@ impl LirBody {
             origin: self.origin.clone(),
             pins: self.pins.clone(),
             class_like: Arc::clone(&self.class_like),
+            value_floor: self.value_floor,
             inputs: self.inputs.clone(),
             loop_trip_counts: self.loop_trip_counts.clone(),
             ordered: self.ordered,
