@@ -956,8 +956,9 @@ mod tests {
         assert_eq!(tuning.inline_chain_trial, pin.inline_chain_trial);
     }
 
-    /// -O1 is judged by instructions: the trial put back unrolls that saved up to 35% of them (`x_spill_store_order`
-    /// 47,087 against 30,770). #9101's nests-only fit stays.
+    /// -O1 is judged by instructions: the trial put back unrolls that saved up
+    /// to 35% of them (`x_spill_store_order` 47,087 against 30,770).
+    /// #9101's nests-only fit stays.
     #[test]
     fn test_m32_makes_no_o1_unroll_trial() {
         let tuning = super::tuning(&llrm_mir::target::OperationCosts::default());

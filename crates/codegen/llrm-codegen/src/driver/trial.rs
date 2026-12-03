@@ -1,6 +1,7 @@
 //! UNROLL-O1-TRIAL (the targets that state it carry the deviation) and
-//! DEVIATE ROTATION-TRIAL (beyond the pin; owner x86-m32, exit 2026-12-31): a module compiled again with one decision of a pass reversed,
-//! kept only if the finished object prices better.
+//! DEVIATE ROTATION-TRIAL (beyond the pin; owner x86-m32, exit 2026-12-31): a
+//! module compiled again with one decision of a pass reversed, kept only if the
+//! finished object prices better.
 //!
 //! # How it works
 //! At -O1 a target that states a trial size (`Tti::unroll_trial_threshold`)

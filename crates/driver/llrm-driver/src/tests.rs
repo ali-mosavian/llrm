@@ -6566,8 +6566,9 @@ fn a_nest_whose_unroll_is_no_larger_and_no_slower_is_unrolled_at_o1() {
     assert!(most >= 8, "the nest kept a loop: at most {most} neighbour loads in a block: {listing}");
 }
 
-/// `matmul` at -O1 with `-funroll-loops`: the pin's threshold unrolls it. m32 compiled it a second time and put the unroll
-/// back for its bytes (UNROLL-O1-TRIAL, dropped), at more executed instructions.
+/// `matmul` at -O1 with `-funroll-loops`: the pin's threshold unrolls it. m32
+/// compiled it a second time and put the unroll back for its bytes
+/// (UNROLL-O1-TRIAL, dropped), at more executed instructions.
 #[test]
 fn a_nest_the_pin_unrolls_at_o1_stays_unrolled_on_m32() {
     let text = include_str!("tests_data/matmul_int.ll");
