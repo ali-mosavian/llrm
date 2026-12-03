@@ -76,6 +76,8 @@ share_literal_stores_at_speed 0 1
 zero_extend_with_and    1    1
 # Pin: MOV32r1, `OptForSize, Not64BitMode` (m64 has `mov r,1`, m16 never reaches the DAG form).
 size_one_is_xor_inc     1    1
+# Tail-merge guards T14 and D1 lifted: see CpuTable::tail_merge_pin_faithful.
+tail_merge_pin_faithful 1    1
 
 [clocks]
 alu_rr       =   =
