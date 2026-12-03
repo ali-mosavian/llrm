@@ -626,6 +626,9 @@ impl llrm_target::Target for M64 {
                             // and -O3. -O1 and -Os unchanged.
                             speed_inline_milliclocks_per_byte: 0,
                             inline_trial_keeps_shrinking_copy: true,
+                            // DEVIATE INL-O1-TRIAL-M64 (owner x86-m64): see
+                            // Tuning.
+                            inline_trials_at_o1: true,
                             inline_chain_trial: true,
                             // DEVIATE ROTATION-TRIAL at m64 (owner x86-m64,
                             // exit 2026-12-05, as m32's
