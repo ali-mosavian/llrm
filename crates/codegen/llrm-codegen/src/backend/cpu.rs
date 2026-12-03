@@ -767,14 +767,16 @@ impl Profile {
     /// of `sub`/`add` on the stack pointer: shorter, and where size is not
     /// wanted, only if no slower.
     ///
-    /// DEVIATE FRAMESLOT-PRICE (owner llrm-target-x86-m32, exit 2026-11-30):
+    /// DEVIATE FRAMESLOT-PRICE (owner x86-m32, exit 2026-12-31, cost +730 B
+    /// QB m32 -O1 against the pin for 0.01-0.17% estimated vsgcc clocks,
+    /// measured 2026-12-03; row FRAMESLOT-PRICE):
     /// the pin takes `push`/`pop` at every level
     /// (`X86FrameLowering::emitSPUpdate`, `Offset == SlotSize`,
     /// X86FrameLowering.cpp of the pin d1106deb71cc). A 486 pops in 4
     /// clocks and adds in 1, so the pair costs +3 clocks for 4 bytes: more
     /// than the speed rate pays (0.3125 clk/B at -O2/-O3), and a loss at -O1,
     /// where neither axis may be worse (sfm16_dbg -O1 12,527 -> 12,530 clk).
-    /// Exit: re-measure 2026-11-30; none while a 486 pops in 4 clocks.
+    /// Exit: re-measure 2026-12-31; none while a 486 pops in 4 clocks.
     pub fn pops_frame_slot(&self) -> bool {
         const SLOT_BYTES: i64 = 4;
         self.size

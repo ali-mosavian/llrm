@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/pushfold.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/pushfold.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/pushfold.rs sha256:a5aae63bfdea84b29dcc0efe31e41b9ef287402356eab47de3182155e0631872 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/pushfold.rs sha256:c2478d7b985c9ece675c84af276d2dd13e3a93458e0b3353ede91f10987b1a6a -->
 
 # pushfold
 
@@ -38,7 +38,7 @@ order beats bytes.
 
 DEVIATE CF1 (owner x86-m32, exit 2026-12-31, measured 2026-12-03 by
 ablation, `-mstack-alignment=16` against the DOS default over vsgcc m32:
-the pin's alignment is +561 to +742 B and +0.3 to +1.2% instructions a
+the pin's alignment is +737 to +1038 B and +0.2 to +0.8% instructions a
 level; QB m32 is unchanged, its target states 16): the pin's i386 linux
 triple has a 16-byte stack alignment, so `isProfitable` keeps one 4-byte
 argument a store into the reserved frame (`movl %edi,(%esp)`). `x86_32-wat`

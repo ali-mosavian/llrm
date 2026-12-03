@@ -3229,7 +3229,8 @@ fn frame_omits(
 /// is a byte longer than `[ebp+d]`, and a displacement past 127 three more,
 /// which a large frame's cells can cost more than the entry and return save.
 ///
-/// DEVIATE FF1 (owner x86-m32, 2026-10-30): the pin's `hasFP` alone decides the
+/// DEVIATE FF1 (owner x86-m32, exit 2026-12-31, measured 2026-12-03: the
+/// pin's rule is QB m32 -Os +103 B in 4 modules, nothing else; row FF1): the pin's `hasFP` alone decides the
 /// frame register and its omission is free of any size comparison. Here a
 /// size-tuned (-Os) function whose framed body is shorter keeps the register,
 /// for two more instructions a call (fpbench bq32 -Os +3 in all). Forcing the

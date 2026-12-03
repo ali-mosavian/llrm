@@ -33,7 +33,7 @@
 //!
 //! DEVIATE CF1 (owner x86-m32, exit 2026-12-31, measured 2026-12-03 by
 //! ablation, `-mstack-alignment=16` against the DOS default over vsgcc m32:
-//! the pin's alignment is +561 to +742 B and +0.3 to +1.2% instructions a
+//! the pin's alignment is +737 to +1038 B and +0.2 to +0.8% instructions a
 //! level; QB m32 is unchanged, its target states 16): the pin's i386 linux
 //! triple has a 16-byte stack alignment, so `isProfitable` keeps one 4-byte
 //! argument a store into the reserved frame (`movl %edi,(%esp)`). `x86_32-wat`
