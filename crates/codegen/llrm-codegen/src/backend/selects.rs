@@ -296,7 +296,10 @@ pub fn kept_for_isel(
         None => std::borrow::Cow::Borrowed(ty),
     };
     isel == crate::backend::shadow::Selector::Dag
-        && matches!(value.as_ref(), "i1" | "i8" | "i16" | "i32" | "i64" | "float" | "double")
+        && matches!(
+            value.as_ref(),
+            "i1" | "i8" | "i16" | "i32" | "i64" | "float" | "double"
+        )
 }
 
 /// The address space of the pointer type `ty` prints as, if it is one.

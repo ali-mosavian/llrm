@@ -47,7 +47,7 @@ CodeGenPrepare's `optimizeSelectInst` forms no branch where
 `isFormingBranchFromSelectProfitable`), and `X86TargetLowering::
 EmitLoweredSelect` then expands the select to a diamond on machine IR, with
 both operands computed before it. Ours expands in MIR what the DAG does not
-keep (a far pointer, i128, x87) and every select for `--isel=old` and
+keep (i128, x87) and every select for `--isel=old` and
 `shadow`; the DAG run keeps the rest (`kept_for_isel`). The operand sinking
 of `sinkSelectOperand`, which the pin does not do here, is deleted: it
 moved nothing over 834 objects. Exit: the expansion at selection, the
