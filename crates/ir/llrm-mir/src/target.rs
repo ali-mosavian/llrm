@@ -473,7 +473,7 @@ pub struct Tuning {
     /// `ConstantHoisting` runs after LSR, as the pin's `addIRPasses` does for
     /// every target (CH-STAGED: enabled target by target, each with its A/B).
     pub constant_hoisting: bool,
-    /// DEVIATE ZIMM (owner m64, exit 2026-11-27): a 64-bit constant of 32
+    /// DEVIATE ZIMM (owner x86-m64, exit 2026-12-31): a 64-bit constant of 32
     /// leading zeros costs one instruction to materialize (`mov r32, imm32`
     /// zero-extends), not the pin's two (`getIntImmCost(int64_t)` takes
     /// `isInt<32>` only). false: the pin's.

@@ -345,7 +345,6 @@ MS4
 MS5
 MS6-ONE-MMO
 MS7
-MUL-OS64 until 2026-12-08
 MULO1
 N1
 NARROW-CYCLE until 2026-12-08
@@ -660,5 +659,4 @@ UP1-ARM64 until 2026-12-08
 3b-1 until 2026-12-08
 REPFILL until 2026-12-08
 SD2xx until 2026-12-08
-ZIMM until 2026-12-08
 z80-callinline-price until 2026-12-08
