@@ -79,11 +79,10 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
     let per_byte = llrm_target::timings::derived_byte_rate(costs.cache_line, costs.line_fill_clocks);
     llrm_mir::target::Tuning {
         stores_merge_in_backend: true,
-        // DEVIATE INLINE-BARS-M32 (owner llrm-target-x86-m32-b, exit
-        // 2026-12-20): see `Tuning::inline_threshold_o1`. gcc's -O1 inlines
-        // less than the pin's 225: QB m32 O1 text sat over the best of gcc and
-        // clang by 111028 B (82 of 126 modules); 125: -5512 B (80 cells),
-        // instructions 0.8192 of best (225: 0.8186). -O2 and -O3 keep the
+        // DEVIATE INLINE-BARS-M32 (owner x87, exit 2026-12-31): see
+        // `Tuning::inline_threshold_o1`. -O1 only, for QB's bytes: at the
+        // pin's bar its m32 -O1 text goes over the best of gcc and clang. The
+        // cost is instructions (row INLINE-BARS-M32). -O2 and -O3 keep the
         // pin's bars (225, 250): QB strings -O2 left `strg_alloc` (cost 135)
         // a call under 125.
         inline_threshold_o1: Some(125),
