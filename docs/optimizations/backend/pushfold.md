@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/pushfold.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/pushfold.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/pushfold.rs sha256:f4a6ae8d3bea65f817902bce865ab9455e4b83300b49f05f44614add008ecd94 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/pushfold.rs sha256:a5aae63bfdea84b29dcc0efe31e41b9ef287402356eab47de3182155e0631872 -->
 
 # pushfold
 
@@ -36,11 +36,14 @@ asks only `isLoadFoldBarrier`, so it pushes `loc[0]` before it loads
 (`os_locals_between_pushes`, +18 B on `probe` -Os). Exit: none, program
 order beats bytes.
 
-DEVIATE CF1 (owner x86-m32, exit 2026-11-20): the pin's i386 linux triple
-has a 16-byte stack alignment, so `isProfitable` keeps one 4-byte argument
-a store into the reserved frame (`movl %edi,(%esp)`). `x86_32-wat` keeps a
-slot's alignment (`CalleeFacts::stack_alignment`: the target's only where
-it needs aligned calls), so the same translated pass pushes it, as the
+DEVIATE CF1 (owner x86-m32, exit 2026-12-31, measured 2026-12-03 by
+ablation, `-mstack-alignment=16` against the DOS default over vsgcc m32:
+the pin's alignment is +561 to +742 B and +0.3 to +1.2% instructions a
+level; QB m32 is unchanged, its target states 16): the pin's i386 linux
+triple has a 16-byte stack alignment, so `isProfitable` keeps one 4-byte
+argument a store into the reserved frame (`movl %edi,(%esp)`). `x86_32-wat`
+keeps a slot's alignment (`CalleeFacts::stack_alignment`: the target's only
+where it needs aligned calls), so the same translated pass pushes it, as the
 pin's would at that alignment
 (`one_push_is_not_worth_the_adjustments_but_two_are`). The m32 frame facts
 (`stack_alignment`, `aligned_calls`) are the default convention's

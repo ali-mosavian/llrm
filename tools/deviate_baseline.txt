@@ -73,7 +73,6 @@ CB1 until 2026-12-08
 CC2
 CE1
 CF-4
-CF1 until 2026-12-04
 CF2
 CF3
 CF6
