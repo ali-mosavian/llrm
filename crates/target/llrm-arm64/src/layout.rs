@@ -262,6 +262,61 @@ fn common_tail(
     length
 }
 
+/// `ProfitableToMerge`: whether the blocks `one` and `other`, which both end in
+/// `tail`, are worth merging. Of `tail`: `TAIL_MERGE_SIZE` instructions; any,
+/// if both blocks are all of it (neither falls through); two, if the one laid
+/// out first falls into an all-tail other, or at optsize. Two blocks that are
+/// only a jump are `forwards`' work.
+fn profitable_to_merge(
+    blocks: &[Lowered],
+    one: usize,
+    other: usize,
+    tail: &[Inst],
+    optsize: bool,
+) -> bool {
+    let length = tail.len();
+    let real = tail.iter().filter(|i| counts(i)).count();
+    let (one_full, other_full) = (length == blocks[one].insts.len(), length == blocks[other].insts.len());
+    let only_jumps = length == 1 && blocks[one].insts.len() == 1 && blocks[other].insts.len() == 1;
+    let identical = one_full && other_full && real >= 1;
+    let falls_in = real >= 2 && ((other == one + 1 && other_full) || (one == other + 1 && one_full));
+    let small = optsize && real >= 2;
+    (real >= TAIL_MERGE_SIZE || identical || falls_in || small) && !only_jumps
+}
+
+/// `TryTailMergeBlocks` (BranchFolding.cpp L1043-L1062): the blocks that end in
+/// the same `length` instructions as `one` are one group, and the one block the
+/// others jump to is chosen once: of exactly two, the one the other falls into
+/// when it is all tail; otherwise the last whole block of the tails sorted by
+/// number, the lowest. Returns `(keep, branch)`: the survivor and one other
+/// member to merge into it; the loop merges the rest in later rounds. `None`
+/// where no block is all tail (the caller splits one) or the pair does not pay
+/// (`ProfitableToMerge`).
+fn group_survivor(
+    blocks: &[Lowered],
+    ending: &[(usize, Vec<Inst>)],
+    one: usize,
+    length: usize,
+) -> Option<(usize, usize)> {
+    let tail_of = |at: usize| ending.iter().find(|(block, _)| *block == at).map(|(_, insts)| insts);
+    let base = tail_of(one)?;
+    let group: Vec<usize> = ending
+        .iter()
+        .filter(|(block, insts)| *block == one || common_tail(base, insts) >= length)
+        .map(|(block, _)| *block)
+        .collect();
+    let whole = |at: usize| at != 0 && blocks[at].insts.len() == length;
+    let lowest = group.iter().copied().find(|&at| whole(at));
+    let keep = match group[..] {
+        [lo, hi] if hi == lo + 1 && whole(hi) => hi,
+        _ => lowest?,
+    };
+    let branch = *group.iter().find(|&&at| at != keep)?;
+    let (a, b) = (tail_of(keep)?, tail_of(branch)?);
+    let pays = common_tail(a, b) >= length && profitable_to_merge(blocks, keep, branch, &a[a.len() - length..], true);
+    pays.then_some((keep, branch))
+}
+
 /// Blocks that end alike share the end they have in common
 /// (`BranchFolder::TryTailMergeBlocks`,
 /// [`ProfitableToMerge`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/BranchFolding.cpp#L633)):
@@ -365,28 +420,9 @@ fn merge_return_tails(
                 for &y in &group[a + 1..] {
                     let ((one, one_insts), (other, other_insts)) = (&ending[x], &ending[y]);
                     let length = common_tail(one_insts, other_insts);
-                    let real = one_insts[one_insts.len() - length..].iter().filter(|i| counts(i)).count();
-                    // Two blocks that are only a jump: `forwards` merges those.
-                    let whole = length == 1 && blocks[*one].insts.len() == 1 && blocks[*other].insts.len() == 1;
                     let found = (*one.min(other), *one.max(other), length);
-                    // Two blocks that are the same from top to bottom and end
-                    // in a jump: `ProfitableToMerge`'s
-                    // `AfterPlacement` rule merges
-                    // them whatever their length, since neither falls through.
-                    let identical =
-                        length == blocks[*one].insts.len() && length == blocks[*other].insts.len() && real >= 1;
-                    // `ProfitableToMerge`: a block that is all tail, with the
-                    // other laid out before it, is merged
-                    // whatever the length (the other falls
-                    // into it); and at optsize two instructions
-                    // are enough where a block is all tail.
-                    let (one_full, other_full) =
-                        (length == blocks[*one].insts.len(), length == blocks[*other].insts.len());
-                    let falls_in =
-                        real >= 2 && ((*other == *one + 1 && other_full) || (*one == *other + 1 && one_full));
-                    let small = optsize && real >= 2;
-                    if (real >= TAIL_MERGE_SIZE || identical || falls_in || small)
-                        && !whole
+                    let tail = &one_insts[one_insts.len() - length..];
+                    if profitable_to_merge(blocks, *one, *other, tail, optsize)
                         && best.is_none_or(|(a, b, longest)| {
                             length > longest || (length == longest && (found.0, found.1) < (a, b))
                         })
@@ -402,9 +438,19 @@ fn merge_return_tails(
                 blocks[at].insts = insts;
             }
         }
+        // DEVIATE ARM64-TAILMERGE-SURVIVOR (owner arm64, exit 2026-12-31): at
+        // O1-O3 blocks merge a pair at a time and the later one stays whole;
+        // the pin picks one survivor for the whole group
+        // (`TryTailMergeBlocks`, BranchFolding.cpp:1043-1062), as -Os here
+        // does. QB arm64 -O1 with the pin's rule ran +0.20% instructions
+        // (geomean, worst int_index +1.50%).
+        let survivor = if optsize { group_survivor(blocks, &ending, one, length) } else { None };
+        let (one, other) = survivor.map_or((one, other), |(keep, branch)| (keep.min(branch), keep.max(branch)));
         // The tail is a block of its own, unless one of the two is only the
         // tail.
-        let (keep, branch) = if length == blocks[other].insts.len() {
+        let (keep, branch) = if let Some(forced) = survivor {
+            forced
+        } else if length == blocks[other].insts.len() {
             (other, one)
         } else if length == blocks[one].insts.len() {
             (one, other)
@@ -1425,5 +1471,67 @@ mod tests {
         let count = out.iter().flat_map(|block| &block.insts).filter(|inst| **inst == movz(9, 7)).count();
         assert_eq!(count, 1, "{out:?}");
         assert_eq!(out[0].insts[0], movz(9, 7), "{out:?}");
+    }
+
+    /// DEVIATE ARM64-TD-GOTO-OS: under optsize a computed goto is not copied
+    /// into the handlers that share its tail (QB `exec.o` -Os: the pin copies,
+    /// 155 `br` and 16,364 B; not copying, 13,824 B).
+    #[test]
+    fn at_optsize_handlers_sharing_a_dispatch_tail_keep_their_jump() {
+        use crate::mc::inst::{Logic, Shift};
+        let jump = |to: &str| Inst::Branch { link: false, target: Target::Label(to.into()) };
+        let mov = |rd| Inst::LogicShifted {
+            op: Logic::Orr,
+            invert: false,
+            width: Width::X,
+            rd: Gpr(rd),
+            rn: Gpr(31),
+            rm: Gpr(31),
+            shift: Shift::Lsl,
+            amount: 0,
+        };
+        let blocks = vec![
+            block(".Lf.0", vec![jump(".Lf.9")]),
+            block(".Lf.9", vec![mov(10), Inst::BranchReg { link: false, rn: Gpr(10) }]),
+            block(".Lf.1", vec![mov(1), jump(".Lf.9")]),
+            block(".Lf.3", vec![mov(4), jump(".Lf.9")]),
+        ];
+        let handlers = vec![".Lf.1".to_owned(), ".Lf.3".to_owned()];
+        let indirect = vec![(".Lf.9".to_owned(), handlers.clone())];
+        let out = fold_with_odds(blocks, &mut [], &Odds::default(), true, &[], &[], &handlers, &indirect).0;
+        let one = out.iter().find(|block| block.label == ".Lf.1").expect("a handler");
+        assert!(one.insts.iter().all(|inst| !matches!(inst, Inst::BranchReg { .. })), "{out:?}");
+    }
+
+    /// ARM64-TAILMERGE-SURVIVOR: at -O1 to -O3, of three identical blocks the
+    /// last stays whole. The pin keeps the first, which cost QB `int_index`
+    /// -O1 +1.50% instructions.
+    #[test]
+    fn of_identical_blocks_the_last_stays_whole() {
+        assert_eq!(whole_after_merging_three(false), [".Lf.5"]);
+    }
+
+    /// At -Os the first stays, as in the pin: `llc -O1 -run-pass=branch-folder
+    /// -enable-tail-merge` on a MIR function of three `MOVZ w9,7; MOVZ w10,8;
+    /// B bb.9` blocks between other blocks, `optsize` or not, leaves one, where
+    /// the first was. Keeping the last cost QB arm64 -Os 8 B.
+    #[test]
+    fn at_optsize_of_identical_blocks_the_first_stays_whole() {
+        assert_eq!(whole_after_merging_three(true), [".Lf.1"]);
+    }
+
+    fn whole_after_merging_three(optsize: bool) -> Vec<String> {
+        let cold = |label: &str| block(label, vec![movz(9, 7), movz(10, 8), go(".Lf.9")]);
+        let mut blocks = vec![
+            block(".Lf.0", vec![movz(1, 1), go(".Lf.9")]),
+            cold(".Lf.1"),
+            block(".Lf.2", vec![movz(2, 2), go(".Lf.9")]),
+            cold(".Lf.3"),
+            block(".Lf.4", vec![movz(3, 3), go(".Lf.9")]),
+            cold(".Lf.5"),
+            block(".Lf.9", vec![Inst::Ret { rn: Gpr(30) }]),
+        ];
+        merge_return_tails(&mut blocks, optsize, &mut Vec::new());
+        blocks.iter().filter(|block| block.insts.contains(&movz(10, 8))).map(|block| block.label.clone()).collect()
     }
 }

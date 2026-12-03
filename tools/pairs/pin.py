@@ -135,11 +135,18 @@ def backend_ir(dump: Path) -> Path | None:
     return found[-1] if found else None
 
 
+def refuse_numbered_cc(text: str) -> None:
+    """The one place a script that runs the pin's llc itself asks first."""
+    if bad := irguard.numeric_cc(text):
+        raise Refused(f"the pin's llc reads cc {bad[0][1]} as the C convention: {len(bad)} functions on a numbered cc (first: {bad[0][0]}); use the pin's own clang IR, or rewrite the cc on both sides")
+
+
 def llc(args: list[str], text: str, of: Target | None = None, bin_dir: Path | None = None) -> subprocess.CompletedProcess:
     """`llc` over `text` retargeted to `of`, told `-mtriple`, `-mcpu` and `-mattr` besides."""
     of = _need(of)
     if of.triple.startswith(("x86_64", "aarch64")) and (missing := irguard.missing_dso_local(text)):
         raise Refused(f"the pin's llc is PIC on this IR and ours is not: {len(missing)} symbols without dso_local (first: {missing[0]}); add dso_local before a same-IR compare")
+    refuse_numbered_cc(text)
     cmd = [_tool("llc", bin_dir), f"-mtriple={of.triple}", f"-mcpu={of.cpu}", f"-mattr={of.features}", *args, "-"]
     done = subprocess.run(cmd, input=retarget(text, of), capture_output=True, text=True)
     done.stdout = f"; {header(of)}\n" + done.stdout

@@ -355,6 +355,13 @@ pub(crate) fn expand_macros(text: &str) -> String {
     out
 }
 
+/// The label of a step ladder: `_pa<N>` or `_pa<N>_<k>` (`alloc.rs`).
+fn is_step_label(line: &str) -> bool {
+    line.trim_end().strip_suffix(':').and_then(|label| label.rsplit_once("_pa")).is_some_and(|(_, rest)| {
+        rest.starts_with(|c: char| c.is_ascii_digit()) && rest.chars().all(|c| c.is_ascii_digit() || c == '_')
+    })
+}
+
 /// [`Estimate`] of `text`, or the first line it cannot price.
 pub fn estimate(
     cpu: Cpu,
@@ -468,6 +475,18 @@ pub fn estimate_weighted(
             }
         }
     }
+    // a step ladder (`INC16`, `INC32`, `DEC16`, `DEC32`, a pair `PSUB`) steps
+    // the byte above only when the one below wrapped, one run in 256: a branch
+    // to its label (`_pa<N>`, `_pa<N>_<k>`) is taken, and the lines it skips
+    // do not run
+    let mut skipped = vec![false; lines.len()];
+    let mut leaves = vec![false; lines.len()];
+    for (at, &(runs_on, target)) in flow.iter().enumerate() {
+        if let Some(to) = target.filter(|&to| runs_on && to > at && is_step_label(lines[to])) {
+            leaves[at] = true;
+            skipped[at + 1..to].fill(true);
+        }
+    }
     let mut out = Estimate::default();
     let mut block = None;
     let mut in_data = false;
@@ -516,8 +535,11 @@ pub fn estimate_weighted(
         }
         let (mnemonic, operand) = trimmed.split_once(char::is_whitespace).unwrap_or((trimmed, ""));
         let cost = instruction(cpu, mnemonic, operand).ok_or_else(|| format!("cannot price `{trimmed}`"))?;
-        let taken = u32::from(backward[at] && mnemonic != "jmp" && mnemonic != "bra");
+        let taken = u32::from((backward[at] || leaves[at]) && mnemonic != "jmp" && mnemonic != "bra");
         out.bytes += cost.bytes;
+        if skipped[at] {
+            continue;
+        }
         let called = routines.iter().find(|(name, _)| mnemonic == "jsr" && operand.trim() == *name).map_or(0, |r| r.1);
         out.cycles += (u64::from(cost.cycles + taken) + called)
             * block.zip(weight_of).map_or_else(|| 10u64.pow(depth[at].min(3)), |(block, weight_of)| weight_of(block));

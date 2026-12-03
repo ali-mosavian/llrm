@@ -53,7 +53,6 @@ fn a_negated_shifted_bit_is_a_bit_test_and_sbb() {
         i16_mul_chains: false,
         sext_load: false,
         zext_free: false,
-        branch_constant_selects: false,
         status_word_tests: false,
         profile: None,
     };

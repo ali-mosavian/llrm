@@ -44,7 +44,6 @@ fn lowered(
             i16_mul_chains: false,
             sext_load: false,
             zext_free: false,
-            branch_constant_selects: false,
             status_word_tests: false,
             profile: None,
         },
@@ -175,7 +174,6 @@ fn x86_runs_the_pin_combines_the_corpus_judged_better() {
         i16_mul_chains: false,
         sext_load: false,
         zext_free: false,
-        branch_constant_selects: false,
         status_word_tests: false,
         profile: None,
     };
@@ -209,7 +207,6 @@ fn m16_distributes_a_multiply_of_a_sum_only_for_size() {
         i16_mul_chains: false,
         sext_load: false,
         zext_free: false,
-        branch_constant_selects: false,
         status_word_tests: false,
         profile: None,
     };
@@ -253,7 +250,6 @@ fn x86_narrows_a_mask_over_a_frozen_extending_load() {
         i16_mul_chains: false,
         sext_load: false,
         zext_free: false,
-        branch_constant_selects: false,
         status_word_tests: false,
         profile: None,
     };

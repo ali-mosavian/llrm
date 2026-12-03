@@ -81,41 +81,59 @@ pub fn duplicate_returns<C>(
     changed
 }
 
+/// The most instructions a block that ends in a computed jump with successors
+/// (a jump table) may have to be copied after allocation: `MaxDuplicateCount`
+/// is `tail-dup-size` (2), raised to 10 for such a block when `!PreRegAlloc`
+/// (`TailDuplicator::shouldTailDuplicate`, TailDuplicator.cpp#L617 at the pin).
+/// The 20 of `tail-dup-indirect-size` is the pre-allocation cap
+/// (`HasIndirectbr && PreRegAlloc`, #L608), and the pin leaves a switch's
+/// dispatch block alone there (many predecessors and successors with phis,
+/// #L626).
+pub const POST_ALLOCATION_COMPUTED_JUMP_SIZE: usize = 10;
+
 /// Copies each block that ends in an indirect jump (`is_indirect`) of at most
 /// `max_size` instructions into every predecessor that goes only there, so
-/// each handler of a computed `goto` ends in a jump of its own: the branch
-/// predictor sees one site per handler (`TailDupIndirectBranchSize`, 20 in the
-/// pin, which does this before allocation for the same blocks). True when
+/// each handler of a jump table ends in a jump of its own: the branch
+/// predictor sees one site per handler. In-order runs over the blocks until a
+/// run copies nothing, as the pin's pass does (`TailDuplicatePass`'s
+/// `while (Duplicator.tailDuplicateBlocks())`, TailDuplication.cpp#L98; one run
+/// is `tailDuplicateBlocks`, TailDuplicator.cpp#L274): a copy ends in the jump
+/// too, so it is copied into its own predecessors while it fits. True when
 /// anything was copied.
-pub fn duplicate_indirect_jumps<C>(
+pub fn tail_duplicate_computed_jumps<C>(
     function: &mut MFunction<C>,
     max_size: usize,
     is_indirect: &dyn Fn(&Inst) -> bool,
 ) -> bool {
     let mut changed = false;
-    // a copy ends in the jump too, so its own predecessors are copied into in
-    // turn, up to the size
-    loop {
-        let mut again = false;
-        let mut tail = 0;
-        while tail < function.blocks.len() {
-            if duplicate_indirect_jump::<C>(function, tail, max_size, is_indirect) {
-                again = true;
-                if !reached(function, tail) {
-                    function.blocks.remove(tail);
-                    continue;
-                }
-            }
-            tail += 1;
-        }
-        changed |= again;
-        if !again {
-            return changed;
-        }
+    while tail_duplicate_computed_jumps_once(function, max_size, is_indirect) {
+        changed = true;
     }
+    changed
 }
 
-fn duplicate_indirect_jump<C>(
+fn tail_duplicate_computed_jumps_once<C>(
+    function: &mut MFunction<C>,
+    max_size: usize,
+    is_indirect: &dyn Fn(&Inst) -> bool,
+) -> bool {
+    let mut changed = false;
+    // the entry block is never the tail (`drop_begin(*MF)`)
+    let mut tail = 1;
+    while tail < function.blocks.len() {
+        if tail_duplicate_computed_jump::<C>(function, tail, max_size, is_indirect) {
+            changed = true;
+            if !reached(function, tail) {
+                function.blocks.remove(tail);
+                continue;
+            }
+        }
+        tail += 1;
+    }
+    changed
+}
+
+fn tail_duplicate_computed_jump<C>(
     function: &mut MFunction<C>,
     tail: usize,
     max_size: usize,

@@ -1,6 +1,6 @@
-//! m32 (i486, no cmov): a select of two constants is a branch (SELB), and equal
-//! literal stores stay `mov dword [m],0` at -O1 to -O3 (ISS1 shares only at
-//! -Os).
+//! m32 (i486, no cmov): a select of two constants is the pin's `setcc` and
+//! arithmetic, and equal literal stores stay `mov dword [m],0` at -O1 to -O3
+//! (ISS1 shares only at -Os).
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -35,22 +35,16 @@ fn function<'a>(
     asm.lines().skip(start).take_while(|line| line.trim() != format!("{name} endp")).map(str::trim).collect()
 }
 
+/// A select of 1 and 2 in a loop was `mov; jcc; mov` (SELB), +198/+297/+263 B
+/// at -O1..-O3 over the pin's `setcc` and arithmetic with instr:u flat.
 #[test]
-fn test_a_select_of_two_constants_is_a_branch_without_cmov() {
-    for level in ["-O2", "-O3"] {
+fn test_a_select_of_two_constants_is_setcc_arithmetic_without_cmov() {
+    for level in ["-O1", "-O2", "-O3"] {
         let asm = compiled(level);
         let g = function(&asm, "g");
-        assert!(!g.iter().any(|line| line.starts_with("set")), "{level}: setcc arithmetic:\n{}", g.join("\n"));
-        assert!(g.iter().any(|line| line.starts_with('j')), "{level}: no branch:\n{}", g.join("\n"));
-    }
-}
-
-#[test]
-fn test_a_select_of_two_constants_run_once_keeps_setcc() {
-    for level in ["-O2", "-O3"] {
-        let asm = compiled(level);
+        assert!(g.iter().any(|line| line.starts_with("set")), "{level}: no setcc:\n{}", g.join("\n"));
         let h = function(&asm, "h");
-        assert!(h.iter().any(|line| line.starts_with("set")), "{level}: no setcc:\n{}", h.join("\n"));
+        assert!(h.iter().any(|line| line.starts_with("set")), "{level}: no setcc once:\n{}", h.join("\n"));
     }
 }
 
