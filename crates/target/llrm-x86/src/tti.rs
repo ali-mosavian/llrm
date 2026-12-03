@@ -935,6 +935,10 @@ impl Tti for X86 {
         self.tuning.unroll_never_grows_at_o1
     }
 
+    fn unroll_early_exits_never_grow_at_o1(&self) -> bool {
+        self.tuning.unroll_early_exits_never_grow_at_o1
+    }
+
     /// DEVIATE UNROLL-THROUGH-CALLS (owner x86-m64, exit 2026-12-31): x86-64
     /// (switch_jump_table -O2: gcc unrolls the 10-trip `byte()` loop and folds
     /// its switch). Measured 2026-12-01, off vs on (llc 27b74b8db4, tests/run/c

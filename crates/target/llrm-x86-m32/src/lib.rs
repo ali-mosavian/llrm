@@ -170,6 +170,8 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // simulated cost does not exceed the rolled loop's size; O1 is strict
         // (no cell larger), gcc's complete unroll is size-neutral.
         unroll_never_grows_at_o1: true,
+        // DEVIATE UNROLL-O1: see `Tuning::unroll_early_exits_never_grow_at_o1`.
+        unroll_early_exits_never_grow_at_o1: true,
         // No -O1 unroll trial (UNROLL-O1-TRIAL, dropped at m32 2026-12-03):
         // -O1 is judged by instructions, and it cost them.
         unroll_trial_nests_only: true,

@@ -2191,6 +2191,13 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE UNROLL-O1: whether at -O1 a loop with more than one exit is
+    /// fully unrolled only where that does not grow it, whatever the byte
+    /// price says.
+    fn unroll_early_exits_never_grow_at_o1(&self) -> bool {
+        false
+    }
+
     /// Whether the -O1 unroll walk may peel a loop (the pin does, under
     /// `-funroll-loops`). A peel copies the loop body, which -O1 on a
     /// bytes-strict target cannot pay for.
