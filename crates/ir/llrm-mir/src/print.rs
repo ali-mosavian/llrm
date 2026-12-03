@@ -764,7 +764,8 @@ impl Printer<'_> {
         out.push_str(&self.blocks(function, &slots));
         // `LLRM_USELISTS=1`: the use-list orders, as
         // `-preserve-ll-uselistorder`.
-        if std::env::var_os("LLRM_USELISTS").is_some() {
+        static USELISTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *USELISTS.get_or_init(|| llrm_env::set("LLRM_USELISTS")) {
             for (value, shuffle) in function.use_list_orders() {
                 let order: Vec<String> = shuffle.iter().map(u32::to_string).collect();
                 let _ = writeln!(
