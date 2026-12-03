@@ -718,14 +718,6 @@ pub struct Tuning {
     /// `inlinehint` callee (C's `inline`) the pin's raised threshold (325)
     /// passes: its cost under that is the verdict.
     pub inline_size_guard_yields_to_inlinehint: bool,
-    /// DEVIATE SZ1-HOT (owner x86-m32-b, exit 2026-12-05): with
-    /// `inline_size_guard_at_size`, the bound stands down at a site the pin
-    /// calls locally hot (`HotCallSiteRelFreq`: 60 times the caller's entry,
-    /// where `updateThreshold` raises an `optsize` caller's threshold) when the
-    /// inline adds at most this percent of the call sequence it removes
-    /// (QuickrBasic `pixmem.c` `blend` in `pm_box`'s pixel loop: `q45d25` +62%
-    /// clocks). None: the bound holds there too.
-    pub inline_size_hot_growth_percent: Option<i64>,
     /// DEVIATE MEMSET-GAP (owner x86-m64, exit 2026-12-31): at
     /// size, `MemCpyOpt` joins two memsets of one byte whose gap later stores
     /// of another value overwrite whole, into one memset placed before the
@@ -832,8 +824,6 @@ pub struct Tuning {
     pub lsr_both_use_orders: bool,
     /// DEVIATE IU1-PHI (owner x86-m64): see `Tti::lsr_phi_users_first`.
     pub lsr_phi_users_first: bool,
-    /// `Tti::splits_invariant_fmuladd`.
-    pub splits_invariant_fmuladd: bool,
     /// UP1 for the floats of an x87 target: the register file a promoted
     /// float array's elements must fit is the x87 stack (`x87_stack_slots`,
     /// 8), which holds nothing across the nest's inner loops. Ints keep the
@@ -1133,7 +1123,6 @@ impl Tuning {
         inline_size_guard_at_o1: false,
         inline_size_guard_single_site: false,
         inline_size_guard_yields_to_inlinehint: false,
-        inline_size_hot_growth_percent: None,
         memset_gap_merge_at_size: false,
         inline_chain_trial: false,
         lftr_size_budget: 4,
@@ -1153,7 +1142,6 @@ impl Tuning {
         lsr_phi_operand_uses: false,
         lsr_both_use_orders: false,
         lsr_phi_users_first: false,
-        splits_invariant_fmuladd: false,
         unroll_promotion_fits_x87_stack: false,
         rotation_guard_must_fold_at_size: false,
         rotation_trial_at_size: false,

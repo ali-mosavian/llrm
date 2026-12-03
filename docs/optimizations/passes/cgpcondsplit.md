@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/cgpcondsplit.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/cgpcondsplit.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/cgpcondsplit.rs sha256:13272813a5ce8a6c90d80d83cc785aa4cf4e9b7b061969fdbc455a5850f18dc9 -->
+<!-- src: crates/opt/llrm-transforms/src/cgpcondsplit.rs sha256:11518d9353111dc825426334cff96d7bb98951e54a9dc9687890698b052c7a26 -->
 
 # cgpcondsplit
 
@@ -20,7 +20,7 @@ Applied where the cone costs more than twice a branch in the target's
 prices: on x87 `fld`, `fadd` and `fstp` are 18 clocks against 3 for the
 branch, paid on every trip though `a` decides one in 25.
 
-DEVIATE CB1 (owner x87-b; exit 2026-11-24: the pin's DAG keeps the cone in
+DEVIATE CB1 (owner x87; exit 2026-12-31: the pin's DAG keeps the cone in
 the first block, and `splitBranchCondition` takes only an `or`/`and`
 instruction): `SimplifyCFG`'s `FoldBranchToCommonDest` made the select
 from two branches, and the cone, made before the first branch in the

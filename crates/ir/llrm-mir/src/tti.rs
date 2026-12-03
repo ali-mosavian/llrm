@@ -1887,14 +1887,6 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE SZ1-HOT (`Tuning::inline_size_hot_growth_percent`): at a
-    /// locally hot site (`HotCallSiteRelFreq`) the -Os bound lets through a
-    /// growth of at most this percent of the call sequence removed. None: the
-    /// bound holds there.
-    fn opt_size_inline_hot_growth_percent(&self) -> Option<i64> {
-        None
-    }
-
     /// Whether a constant address offset may become a phi: false where the
     /// access folds it as a displacement and the target says to keep it. A
     /// boolean as the pin's `replacingOperandWithVariableIsCheap` is: a
@@ -2151,7 +2143,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE UNROLL-OS-TRIAL-ANALYZED (owner x87-b, exit 2026-11-24): whether
+    /// DEVIATE UNROLL-OS-TRIAL-ANALYZED (owner x87, exit 2026-12-31): whether
     /// the -Os trial measures a loop by the cost `analyzeLoopUnrollCost`
     /// finds once the trips' constants fold (a switch on the counter keeps
     /// one arm a trip), not by the copies' size. gcc's `cunroll`
@@ -3856,16 +3848,6 @@ pub trait Tti {
     /// phi twice"); use-list order is edit history, so which operand that is
     /// changes with edits. A phi first is the order program order gives.
     fn lsr_phi_users_first(&self) -> bool {
-        false
-    }
-
-    /// DEVIATE FMULADD-SPLIT (owner x87-c, exit 2026-11-24): whether LICM
-    /// splits an `llvm.fmuladd` of a loop whose factors the loop does not
-    /// write into `fmul` and `fadd`, the product then leaving the loop;
-    /// true where the target has no fused multiply-add to make of it.
-    /// x_ld_to_ulong m32 -O1: `r * 67108864` made on every trip of the
-    /// inner loop, gcc holds it.
-    fn splits_invariant_fmuladd(&self) -> bool {
         false
     }
 

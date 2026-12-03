@@ -2100,10 +2100,6 @@ impl Tti for X86 {
         self.tuning.inline_size_guard_yields_to_inlinehint
     }
 
-    fn opt_size_inline_hot_growth_percent(&self) -> Option<i64> {
-        self.tuning.inline_size_hot_growth_percent
-    }
-
     fn lsr_size_model(&self) -> Option<llrm_mir::tti::LsrSizeModel> {
         self.tuning
             .lsr_size_order
@@ -2125,10 +2121,6 @@ impl Tti for X86 {
 
     fn lsr_phi_users_first(&self) -> bool {
         self.tuning.lsr_phi_users_first
-    }
-
-    fn splits_invariant_fmuladd(&self) -> bool {
-        self.tuning.splits_invariant_fmuladd
     }
 
     fn lsr_users_in_use_list_order(&self) -> bool {
