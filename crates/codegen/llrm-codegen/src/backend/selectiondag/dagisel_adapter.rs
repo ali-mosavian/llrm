@@ -1281,6 +1281,9 @@ impl Dag for DagisAdapter<'_> {
 }
 
 impl AddrDag for DagisAdapter<'_> {
+    fn frame_takes_index(&self) -> bool {
+        !self.dag.config().frame_index_alone
+    }
     fn live_in_physical(
         &self,
         node: u32,

@@ -224,6 +224,10 @@ impl Machine for Dos {
         crate::stack_keeps().1
     }
 
+    fn realigned_above(&self) -> Option<u64> {
+        crate::realigned_above()
+    }
+
     fn lowering(&self) -> Option<std::rc::Rc<dyn llrm_mir::lowering::Lowering>> {
         Some(std::rc::Rc::new(llrm_x86::lowering::X86 { is_64bit: false }))
     }

@@ -165,6 +165,12 @@ pub trait AddrDag: Dag {
     ) -> Option<u16> {
         None
     }
+    /// Whether a frame index may share an address with an index register:
+    /// not where the function's slots are reached by a base the index cannot
+    /// join (a realigned real-mode frame: `[esp+n]`, indices of 16 bits).
+    fn frame_takes_index(&self) -> bool {
+        true
+    }
     /// `FrameIndexSDNode::getIndex`.
     fn frame_index(
         &self,
@@ -593,8 +599,13 @@ impl<D: AddrDag> Matcher<'_, D> {
         n: SDValue,
         am: &mut AddressMode,
     ) -> bool {
+        let before = *am;
         if self.match_address_recursively(n, am, 0) {
             return true;
+        }
+        if am.base_type == BaseType::FrameIndex && am.index_reg.is_some() && !self.dag.frame_takes_index() {
+            *am = before;
+            return self.match_address_base(n, am);
         }
         // lea(,%reg,2) is lea(%reg,%reg): shorter, no scaled index. Not for a
         // negated index.

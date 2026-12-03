@@ -1349,6 +1349,12 @@ fn selected_in(
             over_aligned.push((frame.locals.borrow()[index].0, align));
         }
     }
+    // A realigned real-mode frame reaches its slots as `[esp+n]`, which no
+    // 16-bit index joins: a slot's address is made alone, by `lea`. FastISel
+    // forms `[bp+si]`, so such a function takes the DAG.
+    let slots_alone = m16 && !over_aligned.is_empty();
+    let mut builder_target = builder_target;
+    builder_target.dag.frame_index_alone = slots_alone;
     // `LowerFormalArguments`' register save area: 6 * 8 bytes of integer
     // registers and 8 * 16 of vector ones.
     if m64 && module.signature(function.ty).2 && positional.is_none() {
@@ -1391,7 +1397,7 @@ fn selected_in(
     // after the block that made it and its LIR blocks belong to that block's
     // range, where the phis of its successors look for their edges.
     let mut work: Vec<(BlockId, BlockId, llrm_codegen::backend::selectiondag::builder::BlockDag)> = Vec::new();
-    let mut fast_blocks = (!cpu.optimized && super::fastisel::enabled())
+    let mut fast_blocks = (!cpu.optimized && !slots_alone && super::fastisel::enabled())
         .then(|| {
             super::fastisel::build_all(
                 module,

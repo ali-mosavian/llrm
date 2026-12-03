@@ -1236,13 +1236,9 @@ pub fn realign_refusal(procedure: &Procedure) -> Option<String> {
         return None;
     }
     let body = &procedure.body;
-    // No pin alignment exists at 16 bits (real mode has no `and sp` frame the
-    // pin builds).
-    let why = if !matches!(body.bits, 32 | 64) {
-        "in 16-bit code"
-    } else if procedure.entry != 0
+    let why = if procedure.entry != 0
         || procedure.interrupt.is_some()
-        || procedure.far
+        || (procedure.far && matches!(body.bits, 32 | 64))
         || procedure.stack_check.is_some()
         || procedure.callees.values().any(|one| one.code.as_ref().is_some_and(|code| !code.is_empty()))
     {
@@ -1304,10 +1300,12 @@ pub fn realigned(procedure: Procedure) -> Procedure {
 /// of the frame is set up elsewhere: runtime-built, interrupt, stack-checked,
 /// far, inline-code, 16-bit and shrink-wrapped frames.
 pub fn saved_first(procedure: Procedure) -> Procedure {
+    // Real mode takes the pin's order only where it realigns.
+    let realigns = realign_of(&procedure.body) != 0;
     let eligible = procedure.entry == 0
         && procedure.interrupt.is_none()
-        && !procedure.far
-        && matches!(procedure.body.bits, 32 | 64)
+        && (!procedure.far || realigns)
+        && (matches!(procedure.body.bits, 32 | 64) || realigns)
         && (procedure.reserve != 0
             || moves_stack(&procedure.body)
             || procedure.registers.saved_first
@@ -1597,6 +1595,13 @@ fn lowered(
         Op::LeaSpFp(offset) => {
             let from = ir::Mem { through: FRAME, offset, disp_width: 2, ..ir::Mem::new(None, 2) };
             semantics(Operation::Address, "lea", vec![sp_reg()], vec![Loc::Mem(from)])
+        }
+        // Real mode ands ESP and clears its upper word with the low bits: the
+        // slots are reached as `[esp+n]`.
+        Op::AndSp(align) if procedure.body.bits == 16 => {
+            let esp = Loc::Reg(ir::Reg { register: RegId::ESP, width: 4 });
+            let mask = Loc::Imm(ir::Imm { value: 0x1_0000 - align as i64, width: 4, address: None });
+            semantics(Operation::Binary, "and", vec![esp.clone()], vec![esp, mask])
         }
         Op::AndSp(align) => semantics(
             Operation::Binary,
@@ -2952,8 +2957,15 @@ fn built(
                         .iter()
                         .chain(what.sources.iter())
                         .enumerate()
-                        .filter_map(|(index, place)| below_top(place, bytes + pushed).map(|placed| (index, placed)))
+                        .filter_map(|(index, place)| {
+                            below_top(place, bytes + pushed, procedure.body.bits).map(|placed| (index, placed))
+                        })
                         .collect();
+                    if procedure.body.bits == 16
+                        && shifted.iter().any(|(_, placed)| placed.address().is_some_and(|at| indexed(&at)))
+                    {
+                        return Err(kept(&format!("with an indexed slot at {what:?}")));
+                    }
                     if !shifted.is_empty() {
                         let owned = what.to_mut();
                         let split = owned.dests.len();
@@ -2971,9 +2983,10 @@ fn built(
                             (pushed, leaving) = (0, true);
                         }
                         // A push is a slot in 64-bit code, whatever width the
-                        // immediate is spelled with.
-                        Operation::Push if !leaving => pushed += procedure.registers.slot,
-                        Operation::Pop if !leaving => pushed -= procedure.registers.slot,
+                        // immediate is spelled with; real and 32-bit code push
+                        // the operand's width.
+                        Operation::Push if !leaving => pushed += pushed_bytes(&what.sources, procedure),
+                        Operation::Pop if !leaving => pushed -= pushed_bytes(&what.dests, procedure),
                         Operation::Call if what.indirect => pushed -= what.pops.unwrap_or(0),
                         _ if stack_adjustment(what).is_some() => pushed += stack_adjustment(what).unwrap_or(0),
                         Operation::Return | Operation::Jump | Operation::Branch if pushed != 0 => {
@@ -3197,7 +3210,10 @@ fn stack_adjustment(what: &Semantics) -> Option<i64> {
 fn below_top(
     place: &Loc,
     bytes: i64,
+    bits: u32,
 ) -> Option<Loc> {
+    // Real mode's stack pointer addresses nothing; its 32-bit form does.
+    let through = if bits == 16 { RegId::ESP } else { STACK };
     let at = place.address()?;
     // A cell in a slot (`slot_tag`) is below the top even at displacement 0:
     // a strength-reduced index runs from -N up to it (`[ebp + esi]`, esi from
@@ -3205,11 +3221,34 @@ fn below_top(
     let below = |addr: &Addr| addr.disp < 0 || (addr.index != 0 && addr.index % 2 != 0 && addr.disp == 0);
     let addr = at.addr.filter(|addr| addr.space == Space::Frame && below(addr))?;
     Some(place.map_address(|one| ir::AddressRef {
-        through: STACK,
+        through,
         addr: Some(Addr { disp: addr.disp + bytes, ..addr }),
         disp_width: 0,
         ..one
     }))
+}
+
+/// Whether a slot's address has a register beside the stack pointer.
+fn indexed(at: &ir::AddressRef) -> bool {
+    at.index_through != RegId::None
+}
+
+/// The bytes a push or pop of `places` moves the stack pointer by.
+fn pushed_bytes(
+    places: &[Loc],
+    procedure: &Procedure,
+) -> i64 {
+    let slot = procedure.registers.slot;
+    if procedure.body.bits == 64 {
+        return slot;
+    }
+    let wide = match places.first() {
+        Some(Loc::Imm(imm)) => i64::from(imm.width),
+        Some(Loc::Reg(one)) => i64::from(one.width),
+        Some(Loc::Mem(cell)) => i64::from(cell.width),
+        _ => slot,
+    };
+    wide.max(slot)
 }
 
 /// Whether [`frame_omitted`] has an answer, which asks nothing of the items
@@ -4755,6 +4794,35 @@ mod tests {
         assert_eq!(interrupt_parameters(&Interrupt::of(&llrm_x86_m16::M16, Addr::new(Space::Group, 0))), 2);
         assert_eq!(llrm_x86::calling::interrupt_slot(calling.interrupt().unwrap(), "ax"), Some(36));
         assert_eq!(llrm_x86::calling::interrupt_slot(calling.interrupt().unwrap(), "ds"), Some(6));
+    }
+
+    /// An interrupt's frame is built by its entry, which does not realign:
+    /// an over-aligned local there is refused by name. A far function with
+    /// one is not.
+    #[test]
+    fn an_over_aligned_local_in_an_interrupt_handler_is_refused() {
+        let leave = insn(0, semantics(Operation::Return, "retf", vec![], vec![]));
+        let blocks = vec![lir::LirBlock::new(1, vec![leave])];
+        let body =
+            lir::LirBody::new("h", 1, crate::model::lir::shared(blocks), IndexMap::default(), IndexMap::default());
+        let mut procedure = Procedure {
+            name: "_h".into(),
+            public: true,
+            far: true,
+            body: lir::LirBody { over_aligned: vec![(-16, 16)], ..body },
+            reserve: 16,
+            callees: IndexMap::default(),
+            interrupt: None,
+            size: false,
+            entry: 0,
+            stack_check: None,
+            probe_stack: None,
+            registers: llrm_target::Target::frame_registers(&llrm_x86_m16::M16),
+        };
+        assert_eq!(realign_refusal(&procedure), None);
+        procedure.interrupt = Some(Interrupt::of(&llrm_x86_m16::M16, Addr::new(Space::Group, 0)));
+        let why = realign_refusal(&procedure).expect("refused");
+        assert!(why.contains("is not realigned"), "{why}");
     }
 
     fn _printed(
