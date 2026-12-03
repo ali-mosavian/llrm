@@ -235,9 +235,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22):
         // see `Tuning::lsr_phi_operand_uses`.
         lsr_phi_operand_uses: true,
-        // DEVIATE FMULADD-SPLIT (owner x87-c, exit 2026-11-24): see
-        // `Tti::splits_invariant_fmuladd`.
-        splits_invariant_fmuladd: true,
         sink_spares_ranges: true,
         promote_va_list: true,
         branch_compare_trees_at_size: true,
@@ -348,8 +345,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // `inlinehint` callee to 325 at an `optsize` caller (QuickrBasic
         // operands.c: `hot_int` into its wrappers).
         inline_size_guard_yields_to_inlinehint: true,
-        // DEVIATE SZ1-HOT (owner x86-m32-b, exit 2026-12-05): see `Tuning`.
-        inline_size_hot_growth_percent: Some(100),
         // DEVIATE MEMSET-GAP (owner x86-m64, exit 2026-12-31):
         // see `Tuning`.
         memset_gap_merge_at_size: true,
