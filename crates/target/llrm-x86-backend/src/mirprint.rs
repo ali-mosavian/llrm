@@ -195,7 +195,6 @@ fn widths_of(body: &LirBody) -> Result<std::collections::BTreeMap<u32, u32>, Str
     Ok(out)
 }
 
-/// The five address operands of an x86 memory reference.
 /// Whether a frame cell is this function's own rather than an incoming
 /// argument: those lie at or above BP, untagged or in slot home 0
 /// (`relayout`), while a local slot's cell may reach displacement 0.
@@ -206,6 +205,7 @@ fn is_local(
     disp < 0 || home.is_some_and(|home| home != 0)
 }
 
+/// The five address operands of an x86 memory reference.
 fn cell(
     mem: &Mem,
     symbols: &mut BTreeSet<i64>,
