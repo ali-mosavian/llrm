@@ -402,6 +402,11 @@ fn merge_return_tails(
                 blocks[at].insts = insts;
             }
         }
+        // DEVIATE ARM64-TAILMERGE-SURVIVOR (owner arm64, exit 2026-12-31):
+        // blocks merge a pair at a time and the later one stays whole; the pin
+        // picks one survivor for the whole group (`TryTailMergeBlocks`,
+        // BranchFolding.cpp:1043-1062). QB arm64 -O1 with the pin's rule ran
+        // +0.20% instructions (geomean, worst int_index +1.50%).
         // The tail is a block of its own, unless one of the two is only the
         // tail.
         let (keep, branch) = if length == blocks[other].insts.len() {
@@ -1455,5 +1460,29 @@ mod tests {
         let out = fold_with_odds(blocks, &mut [], &Odds::default(), true, &[], &[], &handlers, &indirect).0;
         let one = out.iter().find(|block| block.label == ".Lf.1").expect("a handler");
         assert!(one.insts.iter().all(|inst| !matches!(inst, Inst::BranchReg { .. })), "{out:?}");
+    }
+
+    /// ARM64-TAILMERGE-SURVIVOR: of three identical blocks the last stays
+    /// whole; the pin keeps the first, which cost QB `int_index` -O1 +1.50%
+    /// instructions.
+    #[test]
+    fn of_identical_blocks_the_last_stays_whole() {
+        let cold = |label: &str| block(label, vec![movz(9, 7), movz(10, 8), go(".Lf.9")]);
+        let mut blocks = vec![
+            block(".Lf.0", vec![movz(1, 1), go(".Lf.9")]),
+            cold(".Lf.1"),
+            block(".Lf.2", vec![movz(2, 2), go(".Lf.9")]),
+            cold(".Lf.3"),
+            block(".Lf.4", vec![movz(3, 3), go(".Lf.9")]),
+            cold(".Lf.5"),
+            block(".Lf.9", vec![Inst::Ret { rn: Gpr(30) }]),
+        ];
+        merge_return_tails(&mut blocks, false, &mut Vec::new());
+        let whole: Vec<&str> = blocks
+            .iter()
+            .filter(|block| block.insts.contains(&movz(10, 8)))
+            .map(|block| block.label.as_str())
+            .collect();
+        assert_eq!(whole, [".Lf.5"], "{blocks:?}");
     }
 }
