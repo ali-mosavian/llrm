@@ -1245,9 +1245,7 @@ fn never_grows(
             trips,
             eph,
             rolled.min(u64::from(u32::MAX)) as u32,
-            run.tti
-                .unroll_o1_analyzed_trips()
-                .map_or(up.max_iterations_count_to_analyze, |most| most.max(up.max_iterations_count_to_analyze)),
+            up.max_iterations_count_to_analyze,
             None,
             run.tti.unroll_o1_prices_calls(),
         )
@@ -1327,11 +1325,10 @@ fn trial_size(
     if unrolled_size < u64::from(limit) {
         return unrolled_size;
     }
-    let reach = run.tti.unroll_o1_analyzed_trips().unwrap_or(0).max(trips);
     // through_calls: the analysis goes on past a call, pricing it as one
     // instruction the copies keep; stopping at it leaves the trial the copies'
     // size and the folded switch's saving unseen.
-    analyze_loop_unroll_cost(run, se, analyzed, lp, trips, eph, limit, reach, None, true)
+    analyze_loop_unroll_cost(run, se, analyzed, lp, trips, eph, limit, trips, None, true)
         .map_or(unrolled_size, |cost| unrolled_size.min(u64::from(cost.unrolled_cost)))
 }
 
