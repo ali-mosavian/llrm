@@ -713,7 +713,10 @@ fn _code_windows<E>(
     let (mut next, mut at) = (0, 0);
     while at < code.len() {
         out.extend(insns[next..code[at]].iter().cloned());
-        match rewrite(&only[at..(at + width).min(code.len())])? {
+        let found = rewrite(&only[at..(at + width).min(code.len())])?.filter(|(consumed, replacement)| {
+            !elided || !_orphans_a_skipped_copy(&insns[code[at] + 1..], &only[at..at + consumed], replacement)
+        });
+        match found {
             Some((consumed, replacement)) => {
                 let last = code[at + consumed - 1];
                 out.extend(replacement);
@@ -730,6 +733,35 @@ fn _code_windows<E>(
     }
     out.extend(insns[next..].iter().cloned());
     Ok(out)
+}
+
+/// Whether an elided copy after a window's first instruction reads a value
+/// only `consumed` defined and `replacement` does not: the window left the
+/// copy out, so neither the rewrite nor its liveness check saw the read.
+fn _orphans_a_skipped_copy(
+    after: &[Arc<Insn>],
+    consumed: &[Arc<Insn>],
+    replacement: &[Arc<Insn>],
+) -> bool {
+    let kept: HashSet<u32> = replacement.iter().flat_map(|one| one.defines.iter().copied()).collect();
+    let mut gone: HashSet<u32> =
+        consumed.iter().flat_map(|one| one.defines.iter().copied()).filter(|value| !kept.contains(value)).collect();
+    for one in after.iter().filter(|one| !consumed.iter().any(|taken| Arc::ptr_eq(taken, one))) {
+        if gone.is_empty() {
+            return false;
+        }
+        if one.is_elided_copy() && one.uses.iter().any(|value| gone.contains(value)) {
+            return true;
+        }
+        one.defines
+            .iter()
+            .for_each(
+                |value| {
+                    gone.remove(value);
+                },
+            );
+    }
+    false
 }
 
 /// Two adjacent immediate word pushes have one dword's stack layout
