@@ -2205,10 +2205,11 @@ impl Tti for X86 {
 
     // X86TTIImpl::enableMemCmpExpansion
     // (https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L7513).
-    // DEVIATE X1-MEMCMP (owner x86-m64, exit 2026-11-30, same permalink): the
+    // DEVIATE X1-MEMCMP (owner x86-m64, exit 2026-12-31, same permalink): the
     // 16-, 32- and 64-byte vector load sizes of an equality compare are
-    // left out (vectors are deferred); the pin takes them from
-    // `getPreferVectorWidth`.
+    // left out: the pin's `combineVectorSizedSetCCEquality` (i128 equality
+    // to `pcmpeqb` + `pmovmskb`) is not ported; the pin takes the sizes
+    // from `getPreferVectorWidth`. Row X1-MEMCMP.
     fn enable_mem_cmp_expansion(
         &self,
         _opt_size: bool,

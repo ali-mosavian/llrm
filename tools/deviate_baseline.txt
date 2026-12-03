@@ -146,7 +146,6 @@ E3
 E4
 EC-1
 ECB2
-ENTER16 until 2026-12-04
 ET2
 ET3
 EXACT-DIV-OS
@@ -282,7 +281,6 @@ M1 until 2026-12-08
 M16-EXT16 until 2026-12-04
 M16-JT-DENSITY until 2026-12-04
 M16-KEEPDISP-1
-M16-LEA-1 until 2026-12-04
 M16-NBODY-O2
 M2 until 2026-12-08
 M4
@@ -386,7 +384,6 @@ RA2
 RD1
 REASSOC-VEC
 REC-2
-REC-7
 REC5-1 until 2026-12-08
 REM1
 RM16 until 2026-12-04
@@ -662,12 +659,10 @@ SLP9 @2026-12-01
 6502-ZBYTE  # was read as part of another id before the reader fix
 REC-8  # was read as part of another id before the reader fix
 
-CARRY-SI-M64 until 2026-12-04
 MERGEFUNC-OS-M68K until 2026-12-08
 IPACP-DEPTH-ARM64 until 2026-12-08
 LSR-SIZE
 SINK-COMMON-SIZE
-X1-MEMCMP until 2026-12-08
 UP1-ARM64 until 2026-12-08
 2b until 2026-12-08
 3b-1 until 2026-12-08
