@@ -2270,8 +2270,8 @@ pub trait Tti {
         false
     }
 
-    /// `Tuning::multiply_by_clocks`.
-    fn multiply_by_clocks(&self) -> bool {
+    /// `Tuning::multiply_chains_at_speed`.
+    fn multiply_chains_at_speed(&self) -> bool {
         false
     }
 
@@ -2382,11 +2382,6 @@ pub trait Tti {
 
     /// `Tuning::immediate_forms_at_size`.
     fn immediate_forms_at_size(&self) -> bool {
-        false
-    }
-
-    /// `Tuning::price_pin_multiplies`.
-    fn price_pin_multiplies(&self) -> bool {
         false
     }
 

@@ -105,7 +105,6 @@ pub const TRIAL_INSTS_MAX: usize = 2000;
 fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning {
     let per_byte = llrm_target::timings::derived_byte_rate(costs.cache_line, costs.line_fill_clocks);
     llrm_mir::target::Tuning {
-        multiply_by_clocks: true,
         stores_merge_in_backend: true,
         // DEVIATE INLINE-BARS-M32 (owner llrm-target-x86-m32-b, exit
         // 2026-12-20): see `Tuning::inline_threshold_o1`. gcc's -O1 inlines
