@@ -69,7 +69,7 @@ pub struct CpuTable {
     pub widen_word_immediate: bool,
     /// A tied add or sub whose source dies is made a three-address `lea` when
     /// the sum ends in a known register and the source's own register is not
-    /// known (DEVIATE TA-11, owner x86-m32-b, exit 2026-11-24): the pin's
+    /// known (DEVIATE TA-11, owner x86-m32, exit 2026-12-31): the pin's
     /// `isProfitableToConv3Addr` needs both maps, and a source that is a
     /// loop phi has none in the exit block, so the sum is added in the
     /// source's register and copied (fib -Os: `add esi,edi; mov eax,esi`
@@ -98,9 +98,9 @@ pub struct CpuTable {
     /// greedy-subreg, exit 2026-11-12): on at m64 only; m32/m16 stay off until
     /// their sfm16 rows (+16/+4 B) are explained; the pin runs it everywhere.
     pub post_ra_tail_duplicate: bool,
-    /// DEVIATE TL4 (no target states it since m32 dropped it): the stand-alone
-    /// tail duplication leaves a computed goto's dispatch factored at `-Os`,
-    /// where the pin copies it (up to ten instructions).
+    /// DEVIATE TL4 (rows M16-OS-DISPATCH-COPIES, M32-OS-DISPATCH-FACTORED): the
+    /// stand-alone tail duplication leaves a computed goto's dispatch
+    /// factored at `-Os`, where the pin copies it (up to ten instructions).
     pub skip_computed_goto_copies_at_size: bool,
     /// DEVIATE INLINE-FRAME-SIZE (owner x86-m32-b, exit 2026-12-05): inline
     /// code that is only x87 register operations or x87 through a register
@@ -119,12 +119,6 @@ pub struct CpuTable {
     /// the register. Off where clocks decide the cell: the `xor` and the
     /// register stores cost more than the immediates.
     pub share_literal_stores_at_speed: bool,
-    /// A `movzx` of a register into itself is `and r, mask` where the flags are
-    /// dead and bytes are priced at speed: gcc's
-    /// `X86_TUNE_ZERO_EXTEND_WITH_AND`, set for the 486 and Pentium
-    /// (DEVIATE ZEXT-AND, owner x86-m32-b, exit 2026-11-24). Off: the pin's
-    /// `movzx`.
-    pub zero_extend_with_and: bool,
     /// Constant-pool bytes are a strict axis of the target's ranking: a fold
     /// that makes a new pool cell is off (DEVIATE FF2, `floatfold.rs`).
     pub pool_data_strict: bool,
@@ -304,7 +298,6 @@ impl Timings {
                     ("scalars", "share_literal_stores_at_speed") => {
                         table.share_literal_stores_at_speed = number()? != 0
                     }
-                    ("scalars", "zero_extend_with_and") => table.zero_extend_with_and = number()? != 0,
                     ("scalars", "pool_data_strict") => table.pool_data_strict = number()? != 0,
                     ("scalars", "size_one_is_xor_inc") => table.size_one_is_xor_inc = number()? != 0,
                     ("scalars", other) => return Err(format!("{at}: no scalar `{other}`")),

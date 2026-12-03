@@ -1189,6 +1189,9 @@ fn selected_in(
     builder_target.vector_registers = tli.types.vector_registers();
     builder_target.dag.vectors = !builder_target.legal_vectors.is_empty();
     builder_target.dag.add_to_or_disjoint = machine.tti().is_some_and(|tti| tti.add_to_or_disjoint());
+    // `computeKnownBits` of `BUILD_PAIR`, as the pin: a value read across
+    // blocks keeps its halves' bits.
+    builder_target.dag.known_bits_of_build_pair = true;
     let builder_target = builder_target
         .with_tuning(machine.tuning())
         .with_runtime_calls(libcalls)
