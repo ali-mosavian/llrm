@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/leaffold.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/leaffold.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/leaffold.rs sha256:791b17051fe516bc2e6ba47a1a11eaeb3b1c218e6d7289e0dbe92685d599393f -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/leaffold.rs sha256:d4bcb90cdb02e5125aa6c991d84a930a340a04c290c8c4691d05317a6837180f -->
 
 # leaffold
 
@@ -23,11 +23,12 @@ leaf per case; gcc loads the result ahead of its compare, as this does.
 
 ## Deviation
 DEVIATE LEAF-FOLD-OS (owner x86-m32, exit 2026-12-31, measured
-2026-12-03: without it m32 -Os is QB +87 B, vsgcc +20 B; row LEAF-FOLD-OS). The pin keeps the leaf:
-`PHIElimination.cpp` splits an edge only for a value live out past the phis
-(L841, L858, L879), and clang -Os emits `mov $c, %edi; jmp .LBB0_19` per
-case. `Target::leaf_fold_at_size` turns it on (m32); only at -Os, where the
-jump counts and the move on the path that does not branch does not.
+2026-12-03: without it m32 -Os is QB +87 B, vsgcc +20 B; row LEAF-FOLD-OS).
+The pin keeps the leaf: `PHIElimination.cpp` splits an edge only for a value
+live out past the phis (L841, L858, L879), and clang -Os emits `mov $c,
+%edi; jmp .LBB0_19` per case. `Target::leaf_fold_at_size` turns it on (m32);
+only at -Os, where the jump counts and the move on the path that does not
+branch does not.
 
 DEVIATE LEAF-FOLD-TRIAL (owner m32, exit 2026-12-21): the fold changes the
 registers after it, so a module it folded is assembled again without it
