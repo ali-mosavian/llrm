@@ -721,6 +721,9 @@ def merge_parity(head: str, branch: str, base: str = BASE, cwd: Path = ROOT) -> 
             subprocess.run(["git", "worktree", "remove", "--force", str(work)], cwd=cwd, capture_output=True)
 
 
+DOCS_BUILD = "tools/docs/docsbuild/build.py"
+
+
 def format_head(head: str, branch: str, base: str = BASE, cwd: Path = ROOT) -> tuple[str, str]:
     """(sha, ""): `head` with tools/fmt.sh applied to the .rs files its PR changes, the result committed on top and pushed to `branch` as a fast-forward; `head` itself when it is already
     formatted. (sha, why) with sha empty when fmt.sh fails with exit 2 or more (a missing toolchain, a crash: the landing is refused) or the push fails. Every landing is formatted."""
@@ -740,6 +743,10 @@ def format_head(head: str, branch: str, base: str = BASE, cwd: Path = ROOT) -> t
                     changed.append(path)
             if not changed:
                 return head, ""
+            if (work / DOCS_BUILD).is_file():  # pages generated from a `//!` header go stale when fmt re-wraps it
+                synced = subprocess.run([sys.executable, DOCS_BUILD, "--sync"], cwd=work, capture_output=True, text=True, errors="replace")
+                if synced.returncode:
+                    return "", f"{DOCS_BUILD} --sync failed (exit {synced.returncode}): {(synced.stderr or synced.stdout).strip()[-160:]}"
             identity = ["-c", "user.name=parity_squash", "-c", "user.email=parity_squash@localhost"]
             subprocess.run(["git", *identity, "commit", "-q", "-am", "style: tools/fmt.sh on the files the PR changes"], cwd=work, check=True, capture_output=True)
             sha = git("rev-parse", "HEAD", cwd=work).strip()
