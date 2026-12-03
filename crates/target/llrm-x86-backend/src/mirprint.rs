@@ -991,6 +991,13 @@ fn instruction(
             for (held, register) in &one.delivers {
                 writeln!(out, "    {} = COPY ${}", vreg(held)?, format!("{register:?}").to_lowercase()).unwrap();
             }
+            // A result no `delivers` names is still in its half of the pair.
+            for (dest, half) in what.dests.iter().zip([low, high]) {
+                let Loc::Held(dest) = dest else { continue };
+                if !one.delivers.iter().any(|(held, _)| held.value == dest.value) {
+                    writeln!(out, "    {} = COPY ${half}", vreg(dest)?).unwrap();
+                }
+            }
         }
         ("imul", Some(Loc::Held(d)), [Loc::Held(a), Loc::Imm(i)]) if what.dests.len() == 1 => {
             writeln!(out, "    {} = IMUL{}{} {}, {}, {eflags}", vreg(d)?, bits(d.width)?, imm("rri", d.width), vreg(a)?, immediate(i, symbols)?)
@@ -1597,6 +1604,31 @@ mod tests {
         let body = LirBody::new("count", 0, blocks, IndexMap::default(), IndexMap::default());
         let text = mir(&body, &IndexMap::default()).expect("prints");
         assert!(text.contains("DEC32r %1, implicit-def $eflags\n    JCC_1"), "{text}");
+    }
+
+    /// A widening multiply with no `delivers` (its results are placed by
+    /// their pins) was printed without defining them: the pin read 30 values
+    /// of synth.c's `voice_run` as undefined and its allocator's figures were
+    /// of a different function.
+    #[test]
+    fn test_a_widening_multiply_without_delivers_defines_its_results() {
+        let widening = Insn::new(
+            0,
+            None,
+            Some(Semantics {
+                name: Some("mul".into()),
+                dests: vec![held(8), held(9)],
+                sources: vec![held(6), held(7)],
+                ..Semantics::new(Operation::Multiply)
+            }),
+            vec![8, 9],
+            vec![6, 7],
+        );
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![Arc::new(widening), ret]))];
+        let body = LirBody::new("wide", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("%8 = COPY $eax\n    %9 = COPY $edx"), "{text}");
     }
 
     /// The widening `v8, v9 := imul v6, v7` has two destinations; the printer
