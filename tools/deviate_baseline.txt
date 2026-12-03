@@ -386,7 +386,6 @@ RA2
 RD1
 REASSOC-VEC
 REC-2
-REC-7
 REC5-1 until 2026-12-08
 REM1
 RM16 until 2026-12-04
@@ -664,12 +663,10 @@ SLP9 @2026-12-01
 6502-ZBYTE  # was read as part of another id before the reader fix
 REC-8  # was read as part of another id before the reader fix
 
-CARRY-SI-M64 until 2026-12-04
 MERGEFUNC-OS-M68K until 2026-12-08
 IPACP-DEPTH-ARM64 until 2026-12-08
 LSR-SIZE
 SINK-COMMON-SIZE
-X1-MEMCMP until 2026-12-08
 UP1-ARM64 until 2026-12-08
 2b until 2026-12-08
 3b-1 until 2026-12-08
