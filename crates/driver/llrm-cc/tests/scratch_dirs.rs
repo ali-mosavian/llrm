@@ -66,6 +66,6 @@ fn parallel_calls_with_one_tag_get_distinct_dirs() {
             .collect();
         threads.into_iter().map(|t| t.join().unwrap()).collect()
     });
-    let distinct: std::collections::HashSet<_> = dirs.iter().collect();
+    let distinct: llrm_support::hash::HashSet<_> = dirs.iter().collect();
     assert_eq!(distinct.len(), 8, "{dirs:?}");
 }
