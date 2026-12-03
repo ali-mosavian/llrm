@@ -1188,6 +1188,36 @@ fn test_affine_address_ignores_an_identity_read_only_before_it() {
 }
 
 #[test]
+fn test_affine_address_keeps_a_mov_a_hidden_copy_still_reads() {
+    // nib's `N$BRES` -O2: the window leaves an elided copy out, folded the
+    // `mov` and `add` around it into a LEA and put the copy back, reading the
+    // value of the deleted `mov` ("value#149 is read but never defined").
+    let (ax, cx, di) = (rl(RegId::AX, 2), rl(RegId::CX, 2), rl(RegId::DI, 2));
+    let at = |at: i64, what: Option<Semantics>, defines: Vec<u32>, uses: Vec<u32>| {
+        Arc::new(insn(at, what.is_some().then_some((at, at)), what, defines, uses))
+    };
+    let insns = vec![
+        at(0, Some(sem(Operation::Move, "mov", vec![cx.clone()], vec![im(1, 2)])), vec![123], vec![]),
+        at(1, Some(sem(Operation::Move, "mov", vec![di.clone()], vec![im(2, 2)])), vec![55], vec![]),
+        at(2, Some(sem(Operation::Move, "mov", vec![ax.clone()], vec![cx])), vec![149], vec![123]),
+        at(3, None, vec![57], vec![149]),
+        at(4, Some(sem(Operation::Binary, "add", vec![ax.clone()], vec![ax.clone(), di])), vec![57], vec![57, 55]),
+        at(5, Some(sem(Operation::Compare, "cmp", vec![], vec![ax, im(0, 2)])), vec![], vec![57]),
+    ];
+    assert!(insns[3].is_elided_copy(), "the shape needs a copy that emits nothing");
+    let input = body("hidden", 0, vec![block(0, insns, vec![]).into()]);
+
+    let result = addresses(&input, "486").unwrap();
+
+    let defined: BTreeSet<u32> = result.blocks[0].insns.iter().flat_map(|one| one.defines.clone()).collect();
+    for one in result.blocks[0].insns.iter() {
+        for value in &one.uses {
+            assert!(defined.contains(value), "value#{value} is read but never defined");
+        }
+    }
+}
+
+#[test]
 fn test_affine_address_sees_flags_dead_past_its_block() {
     // Flags were taken as live at every block end, so a chain ending a block
     // stayed `mov`+`shl` though its successor overwrote them.

@@ -1173,10 +1173,6 @@ impl Tti for X86 {
         Some(Cost::of((Cost::BASIC.value * (arguments + 1) * self.call_code_size_percent() + 50) / 100))
     }
 
-    fn inline_never_grows_without_rate(&self) -> bool {
-        self.tuning.inline_never_grows_without_rate
-    }
-
     fn switch_lookup_trial_at_size(&self) -> bool {
         self.tuning.switch_lookup_trial_at_size
     }
@@ -1280,10 +1276,6 @@ impl Tti for X86 {
 
     fn inline_o1_unit_bytes_milli(&self) -> i64 {
         self.tuning.inline_o1_unit_bytes_milli
-    }
-
-    fn inline_o1_milliclocks_per_byte(&self) -> i64 {
-        self.tuning.inline_o1_milliclocks_per_byte
     }
 
     fn promote_va_list(&self) -> bool {
