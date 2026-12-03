@@ -425,6 +425,18 @@ fn walk(
         }
         ISD::MulHU => binary(operand(1), operand(0), Bits::mulhu),
         ISD::MulHS => binary(operand(1), operand(0), Bits::mulhs),
+        // The low result is the product, the high one `mulhu`/`mulhs`.
+        ISD::UMulLoHi | ISD::SMulLoHi => {
+            let high = match (value.res, opcode) {
+                (0, _) => None,
+                (_, ISD::UMulLoHi) => Some(Bits::mulhu as fn(&_, &_) -> _),
+                _ => Some(Bits::mulhs as fn(&_, &_) -> _),
+            };
+            binary(operand(1), operand(0), |a, b| match high {
+                Some(high) => high(a, b),
+                None => Bits::mul(a, b, false),
+            })
+        }
         ISD::Sub => binary(operand(0), operand(1), |a, b| Bits::sub(a, b, false, false)),
         ISD::UDiv => binary(operand(0), operand(1), |a, b| Bits::udiv(a, b, false)),
         ISD::SDiv => binary(operand(0), operand(1), |a, b| Bits::sdiv(a, b, false)),
