@@ -849,11 +849,14 @@ impl SlotIndexes {
         self.pack(llrm_support::env_flag!("LLRM_PACK_DENSE"));
     }
 
-    /// `packIndexes`; `dense` takes no spacing for the entries an erased
-    /// instruction left empty. The pin parses a MIR with no instruction
-    /// removed, so a same-MIR comparison with it needs them out: on queens
-    /// `place_` the entries made every interval 1.3x longer and its spill
-    /// weights 3-50% lower than the pin's for the same intervals.
+    /// `packIndexes`; `dense` takes no whole spacing for an entry an erased
+    /// instruction left empty, only `SLOT_COUNT`, so no two entries share a
+    /// number. Up to 3 in a row fit in one spacing; 4 or more push the later
+    /// numbers off the compact grid, which limits the same-MIR comparison. The
+    /// pin parses a MIR with no instruction removed, so a same-MIR
+    /// comparison with it needs them out: on queens `place_` the entries
+    /// made every interval 1.3x longer and its spill weights 3-50% lower
+    /// than the pin's for the same intervals.
     pub fn pack(
         &mut self,
         dense: bool,
