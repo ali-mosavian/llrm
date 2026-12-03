@@ -37,7 +37,6 @@ fn legalized(
             i16_mul_chains: false,
             sext_load: false,
             zext_free: false,
-            branch_constant_selects: false,
             status_word_tests: false,
             profile: None,
         },
@@ -115,7 +114,6 @@ fn an_unsigned_i64_adds_the_fudge_when_the_sign_was_set() {
         i16_mul_chains: false,
         sext_load: false,
         zext_free: false,
-        branch_constant_selects: false,
         status_word_tests: false,
         profile: None,
     };

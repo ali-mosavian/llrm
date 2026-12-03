@@ -138,6 +138,11 @@ impl RealMode {
 }
 
 impl X86 {
+    /// The inliner measures its trials in bytes.
+    fn runs_byte_trials(&self) -> bool {
+        self.tuning.inline_size_bytes || self.tuning.inline_trials_at_o1
+    }
+
     /// `getIntImmCost(const APInt &, Type *)`; `zext_basic` is ZIMM.
     fn imm_cost(
         &self,
@@ -1006,8 +1011,8 @@ impl Tti for X86 {
         self.tuning.libc_memcpy
     }
 
-    fn multiply_by_clocks(&self) -> bool {
-        self.tuning.multiply_by_clocks
+    fn multiply_chains_at_speed(&self) -> bool {
+        self.tuning.multiply_chains_at_speed
     }
 
     /// DEVIATE SYMPAIR-1: real mode keeps the two selects (see
@@ -1034,8 +1039,17 @@ impl Tti for X86 {
 
     /// DEVIATE INL-O1 SIZE: the inliner counts a callee in bytes of code.
     fn inline_size_view(&self) -> Option<std::rc::Rc<dyn Tti>> {
-        (self.tuning.inline_size_bytes && !self.size_bytes)
+        (self.runs_byte_trials() && !self.size_bytes)
             .then(|| std::rc::Rc::new(X86 { size_bytes: true, ..self.clone() }) as std::rc::Rc<dyn Tti>)
+    }
+
+    /// `Tuning::inline_trials_at_o1` alone gives the byte view to -O1 only: the
+    /// -O2 and -O3 callers keep the units their rate was fitted in.
+    fn inline_size_view_at(
+        &self,
+        speed: bool,
+    ) -> Option<std::rc::Rc<dyn Tti>> {
+        if speed && !self.tuning.inline_size_bytes { None } else { self.inline_size_view() }
     }
 
     fn access_address_cost(
@@ -1240,15 +1254,15 @@ impl Tti for X86 {
     }
 
     fn inline_trials_at_o1(&self) -> bool {
-        self.tuning.inline_size_bytes
+        self.runs_byte_trials()
     }
 
     fn inline_size_view_is_measured(&self) -> bool {
-        self.tuning.inline_size_bytes
+        self.runs_byte_trials()
     }
 
     fn inline_second_round_at_o1(&self) -> bool {
-        self.tuning.inline_size_bytes
+        self.runs_byte_trials()
     }
 
     fn memset_gap_merge_at_size(&self) -> bool {
@@ -1294,10 +1308,6 @@ impl Tti for X86 {
 
     fn immediate_forms_at_size(&self) -> bool {
         self.tuning.immediate_forms_at_size
-    }
-
-    fn price_pin_multiplies(&self) -> bool {
-        self.tuning.price_pin_multiplies
     }
 
     fn stores_merge_in_backend(&self) -> bool {

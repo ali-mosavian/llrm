@@ -13,7 +13,7 @@ their cells are written as NO_BAR and counted, never as OK.
 matrix has no cc65 65C02 column): they are written as UNGRADED and counted.
 Coverage: the corpus programs (`NAME.out` beside `NAME.c`) against the programs
 the matrix has `ours` for, printed as in / missing / the missing names.
-Os is strict bytes; O2 is clocks + 3 * bytes.
+O1: bytes; O2/O3: clk + 3 x B; Os: bytes (6502 is bytes-first at O1 and Os, user 2026-11-14).
 """
 import collections
 import os
@@ -53,7 +53,7 @@ def grade(cells, programs, programs_no_bar, ungraded_cpus=()):
             continue
         ext = [d[c] for c in REQUIRED]
         bb, bc = min(v[0] for v in ext), min(v[1] for v in ext)
-        ok = ob <= bb if lv == "Os" else oc + 3 * ob <= min(v[1] + 3 * v[0] for v in ext)
+        ok = ob <= bb if lv in ("O1", "Os") else oc + 3 * ob <= min(v[1] + 3 * v[0] for v in ext)
         rows.append((prog, lv, cpu, ob, oc, bb, bc, "OK" if ok else "WORSE"))
     return rows, refused
 

@@ -1162,6 +1162,32 @@ def test_a_pr_added_to_waits_during_the_batch_is_not_pushed_and_is_held(tmp_path
     assert ps.waiting("4057") and not ps.waiting("405") and not ps.waiting("2698")
 
 
+def test_a_red_root_scan_of_tiers_toml_refuses_the_batch():
+    """tests/seeded_maps.rs was red on the tip (scratch_dirs.rs named a std HashSet) and the runner never ran it: it listed its scanners by hand, apart from tools/gate/tiers.toml `[[scan]]`, which prepush reads."""
+    red = "integration seeded_maps::test_no_source_names_a_randomly_seeded_std_map"
+    asked = []
+
+    def on_merged(targets):
+        asked.append(list(targets))
+        return {red} if "seeded_maps" in targets else set()
+
+    assert ps.landing_scanner_failures(["crates/driver/llrm-cc/tests/scratch_dirs.rs"], False, on_merged=on_merged, on_head=lambda t: set()) == {red}
+    assert "seeded_maps" in asked[0]
+
+
+def test_every_root_scan_of_tiers_toml_is_in_the_default_landing_scan(tmp_path):
+    """One table: a `[[scan]]` with `step = "integration"` and a file under tests/ is a landing scan, and a fixture table shows the rule, not today's list."""
+    (tmp_path / "tools/gate").mkdir(parents=True)
+    (tmp_path / "tools/gate/tiers.toml").write_text(
+        '[[scan]]\nfile = "tests/zz_new_scan.rs"\nstep = "integration"\n\n'
+        '[[scan]]\nfile = "crates/x/tests/own.rs"\npackage = "x"\ntest = "own"\n\n'
+        '[[scan]]\nfile = "tests/other.rs"\nstep = "unit"\n'
+    )
+    assert ps.root_scans(tmp_path) == ("zz_new_scan",)
+    assert "zz_new_scan" in ps.scanners_for([], tmp_path) and set(ps.ALWAYS_SCANNERS) <= set(ps.scanners_for([], tmp_path))
+    assert set(ps.root_scans()) <= set(ps.scanners_for([])) and "seeded_maps" in ps.root_scans()
+
+
 def test_the_docs_scanner_runs_at_landing_without_the_lib_tests_switch():
     """#4039 landed an unlinked docs page red (tests/docs_links): the scanner layer ran only with LAND_FAST_TESTS=1, which the runner does not set."""
     asked = []
@@ -1171,7 +1197,7 @@ def test_the_docs_scanner_runs_at_landing_without_the_lib_tests_switch():
         return {"integration docs_links::test_every_doc_is_reachable_from_the_root_readme"}
 
     assert ps.landing_scanner_failures(["docs/working/x.md"], False, on_merged=on_merged, on_head=lambda t: set()) == {"integration docs_links::test_every_doc_is_reachable_from_the_root_readme"}
-    assert asked == [sorted(ps.ALWAYS_SCANNERS)] and {"docs_in_sync", "docs_links", "no_local_paths"} <= set(asked[0])
+    assert asked == [sorted(ps.scanners_for(["docs/working/x.md"]))] and {"docs_in_sync", "docs_links", "no_local_paths"} <= set(asked[0])
     asked.clear()
     ps.landing_scanner_failures(["docs/working/x.md"], True, on_merged=lambda t: asked.append(list(t)) or set(), on_head=lambda t: set())
     assert "docs_links" in asked[0] and len(asked[0]) > 1

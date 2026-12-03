@@ -55,11 +55,12 @@ fn many_steps(level: Level) -> String {
 
 /// div_constants_long -O1 grew from 13,520 B to 14,464 B when each of its
 /// hundreds of `x + 1` became a stepping chain: the outliner shares the carry
-/// chain (a `jsr` a site) and cannot share a chain with branches. A module
-/// where the stepping form is more bytes keeps the carry chain.
+/// chain (a `jsr` a site) and cannot share a chain with branches. At -O1 and
+/// -Os a module where the stepping form is more bytes keeps the carry chain;
+/// -O2 and -O3 keep the steps (`long_step_judged.rs`).
 #[test]
 fn many_long_steps_stay_a_shared_carry_chain() {
-    let text = many_steps(Level::O2);
+    let text = many_steps(Level::O1);
     // the stepping chain's branch labels (`_pa`) are the mark of the stepped
     // form
     assert!(!text.contains("_pa"), "{text}");

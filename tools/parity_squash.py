@@ -31,6 +31,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -1275,12 +1276,20 @@ ALWAYS_SCANNERS = (
 BUILD_SCRIPT_INPUTS = ("crates/target/", "crates/backend/llrm-iselgen/", "crates/codegen/llrm-codegen/src/backend/peep/")
 
 
-def scanners_for(files: list[str]) -> tuple[str, ...]:
-    """The default scan, plus build_script_reruns (three `cargo build --release --bins`, ~67 s) when the diff touches a build.rs, a Cargo.toml/Cargo.lock or a file the selector generator reads;
-    the full scan (LAND_FAST_TESTS=1, nightly) runs it always."""
+def root_scans(root: Path = ROOT) -> tuple[str, ...]:
+    """The root-crate scan tests of tools/gate/tiers.toml `[[scan]]` (`file = "tests/X.rs"`, `step = "integration"`): the one table prepush reads too, so a scan added there is a landing scan with no
+    second edit. tests/seeded_maps.rs was red on the tip and passed every landing because ALWAYS_SCANNERS was another list."""
+    table = tomllib.loads((root / "tools/gate/tiers.toml").read_text())
+    return tuple(sorted({Path(scan["file"]).stem for scan in table.get("scan", []) if scan.get("step") == "integration" and Path(scan["file"]).parent == Path("tests")}))
+
+
+def scanners_for(files: list[str], root: Path = ROOT) -> tuple[str, ...]:
+    """The default scan (ALWAYS_SCANNERS and the root scans of tiers.toml), plus build_script_reruns (three `cargo build --release --bins`, ~67 s) when the diff touches a build.rs, a Cargo.toml/Cargo.lock
+    or a file the selector generator reads; the full scan (LAND_FAST_TESTS=1, nightly) runs it always."""
+    default = tuple(dict.fromkeys((*ALWAYS_SCANNERS, *root_scans(root))))
     if any(f.endswith(("build.rs", "Cargo.toml", "Cargo.lock")) or f.startswith(BUILD_SCRIPT_INPUTS) for f in files):
-        return (*ALWAYS_SCANNERS, "build_script_reruns")
-    return ALWAYS_SCANNERS
+        return (*default, "build_script_reruns")
+    return default
 
 
 # Tests that launch DOSBox bench programs for minutes each (29 min for one pytest id): the CI gate runs them, a landing batch does not (its cap is TOOLTEST_CAP, 1800 s).

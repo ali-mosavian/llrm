@@ -142,6 +142,7 @@ fn succ_seen(
 /// counts, are worth more than the copies' bytes at the speed rate. A loop
 /// latch is priced like any block, less the taken branch back its copy ends in
 /// (x_cordic -O2, x_collatz -O2).
+/// Re-measured at the exit; profile-fed frequencies (program PGO) retire it.
 #[derive(Clone, Copy, Debug)]
 pub struct HotTailDup {
     pub size: usize,

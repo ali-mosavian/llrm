@@ -33,6 +33,21 @@ pub fn judge_clocks_per_byte() -> u32 {
         .expect("judge.clocks_per_byte is a count")
 }
 
+/// The zero-page register each runtime scratch cell is priced as
+/// (`[scratch]`): the product link's placement.
+pub fn scratch_registers() -> &'static [(String, String)] {
+    static TABLE: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let doc: toml::Table = ROUTINES.parse().expect("routines.toml is well formed");
+        doc.get("scratch")
+            .and_then(|t| t.as_table())
+            .expect("a [scratch] table")
+            .iter()
+            .map(|(cell, register)| (cell.clone(), register.as_str().expect("a register name").to_owned()))
+            .collect()
+    })
+}
+
 /// The compact variant of the runtime routine `name`, called at size, if it has
 /// one.
 pub fn compact_variant(name: &str) -> Option<&'static str> {

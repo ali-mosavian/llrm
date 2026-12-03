@@ -54,11 +54,10 @@ pub struct Tuning {
     /// clocks nor bytes may grow), by the rate where it is not. false: the
     /// pin's, which forms the memset whenever the stores allow.
     pub price_fills: bool,
-    /// A multiply by a constant at speed is the chain of fewest clocks the
-    /// CPU's table gives, with no byte term (the search at
-    /// -O1..-O3); false: the chain where `speed_milliclocks_per_byte` pays
-    /// for its bytes.
-    pub multiply_by_clocks: bool,
+    /// DEVIATE SD446-MUL-M16: a multiply by a constant the pin leaves an `imul`
+    /// is the clock chain where `speed_milliclocks_per_byte` pays for its
+    /// bytes (m16 -O2); false: the pin's `imul`.
+    pub multiply_chains_at_speed: bool,
     /// DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2026-11-24): isel fills a
     /// word or dword pattern with `rep stosw`/`rep stosd`, so
     /// `LoopIdiomRecognize` forms the fill with no `memset_pattern16` and the
@@ -195,6 +194,15 @@ pub struct Tuning {
     pub frame_slot_add_with_saved: bool,
     /// `Tti::inline_trial_cold_margin`.
     pub inline_trial_cold_margin: i64,
+    /// DEVIATE INL-O1-TRIAL-M64 (owner x86-m64, exit 2026-12-31, measured
+    /// 2026-12-02 by ablation on QB m64 -O1: -36,337 B whole, synth.c -36,576 B
+    /// (101,188 -> 65,572; gcc-15 78,980, the pin's clang 105,306), 15 files
+    /// worse (max +240 B), 22 better; instructions:u of the 14 bench programs
+    /// +0.39% geomean, for_int +4.15%): `inline_size_bytes` at -O1 alone (the
+    /// byte-measured size view, the second round, and the trial of a callee the
+    /// bound refused, kept where the caller comes out smaller); the -O2 and
+    /// -O3 callers keep the units. False: the bound's verdict stands.
+    pub inline_trials_at_o1: bool,
     /// DEVIATE RL-EXITING-LATCH (owner x86-m32, exit 2026-12-22, measured
     /// 2026-12-01 by ablation (the pin's value for this id, stamp d41ccca1c3),
     /// the pin's minus ours: mandel m32 -O1 +1.9% clk (+11,253), -O2/-O3 +1.8%,
@@ -298,11 +306,6 @@ pub struct Tuning {
     /// IPSCCP runs a second time after ArgumentPromotion changed a body (the
     /// pin runs it once; DEVIATE SD443, interprocedural.rs).
     pub second_ipsccp: bool,
-    /// A multiply by a constant is decomposed only where the chain's saved
-    /// clocks pay for its extra bytes at `speed_milliclocks_per_byte`, the
-    /// pin's own decompositions included (a tie keeps the `imul`); false:
-    /// the pin's `combineMul` decomposes unconditionally.
-    pub price_pin_multiplies: bool,
     /// The backend's `mergeConsecutiveStores` widens adjacent stores, as the
     /// pin's does, so the mid-end leaves them narrow (the inliner and the
     /// passes after it price the stores the pin's IR has). False: the
@@ -1031,7 +1034,7 @@ impl Tuning {
         size_milliclocks_per_byte: 0,
         speed_milliclocks_per_byte: 0,
         price_fills: false,
-        multiply_by_clocks: false,
+        multiply_chains_at_speed: false,
         fills_pattern_at_speed: false,
         libc_memcpy: false,
         pops_arguments_at_size: true,
@@ -1056,6 +1059,7 @@ impl Tuning {
         inline_trial_keeps_shrinking_copy: false,
         frame_slot_add_with_saved: false,
         inline_trial_cold_margin: 0,
+        inline_trials_at_o1: false,
         rotate_exiting_latch_when_guard_folds: false,
         inline_never_grows_without_rate: false,
         jump_threading_latch_trial_at_size: false,
@@ -1077,7 +1081,6 @@ impl Tuning {
         inline_o1_weighs_entry: false,
         unroll_o1_analyzed_trips: None,
         second_ipsccp: false,
-        price_pin_multiplies: false,
         stores_merge_in_backend: false,
         lftr_any_stride: false,
         imul_at_size: false,
@@ -1486,15 +1489,6 @@ pub trait Machine {
         _arguments: &[Argument],
     ) -> Option<i64> {
         None
-    }
-
-    /// What multiplying by the constant `factor`, above one, costs: a
-    /// multiply, or the shifts and adds the target makes it of.
-    fn multiply_by(
-        &self,
-        _factor: i64,
-    ) -> i64 {
-        self.costs().multiply
     }
 
     /// The indexed addresses a memory access may use, native form first.

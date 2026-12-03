@@ -816,32 +816,31 @@ b2:
     )
 }
 
-/// A loop no counter bounds ended only where the language says it must, of
-/// every loop (`mustprogress` on the function) or of the loop (C11 6.8.5p6:
-/// clang marks each loop whose controlling expression is not constant). An
-/// observable loop (a volatile load) may legally run forever, and so may a loop
-/// no language marks.
+/// `willreturn` is the function's `mustprogress` on a body that does nothing
+/// observable (`opt -passes=function-attrs`, d1106deb71cc). A loop's own
+/// `llvm.loop.mustprogress` alone is not enough, which clang's C output has
+/// (it marks the loops, not the function). An observable loop (a volatile
+/// load) may legally run forever.
 #[test]
 fn the_stamp_takes_the_languages_word_that_a_loop_ends() {
     let marked = "!0 = distinct !{!0, !1}\n!1 = !{!\"llvm.loop.mustprogress\"}\n";
     let unmarked = "!0 = distinct !{!0}\n";
     let ends = |text: String| stamped_with(&text, "willreturn") == ["spin"];
     assert!(ends(spin("mustprogress", "load", unmarked)), "the language says so of every loop");
-    assert!(ends(spin("", "load", marked)), "the loop says so");
+    assert!(!ends(spin("", "load", marked)), "the loop's own word is not the pin's rule");
     assert!(!ends(spin("", "load", unmarked)), "no promise: an uncounted loop may not end");
     assert!(!ends(spin("mustprogress", "load volatile", unmarked)), "an observable loop may run forever");
     assert!(!ends(spin("", "load volatile", marked)));
 }
 
-/// `for (;;)` hangs: only a loop whose controlling expression is not constant
-/// may be assumed to end, so a function with one is never `willreturn`,
-/// whatever else is marked, and a loop with no edge out never ends however it
-/// is marked.
+/// With the function's `mustprogress` the pin states `willreturn` even for a
+/// loop with no edge out (an effect-free endless loop is undefined); with only
+/// loop marks it never does.
 #[test]
-fn a_loop_with_no_exit_is_never_taken_to_end() {
-    let function = |second: &str| {
+fn a_loop_with_no_exit_follows_the_functions_mustprogress() {
+    let function = |attrs: &str, second: &str| {
         format!(
-            "define void @f(ptr %p) {{
+            "define void @f(ptr %p) {attrs} {{
 b0:
   br label %first
 
@@ -867,11 +866,11 @@ done:
     };
     let conditional = "  %w = load i16, ptr %p\n  %again = icmp ne i16 %w, 0\n  br i1 %again, label %second, label %done, !llvm.loop !2\n";
     let forever = "  %w = load i16, ptr %p\n  br label %second, !llvm.loop !2\n";
-    assert_eq!(stamped_with(&function(conditional), "willreturn"), ["f"], "both loops marked, both leave");
-    assert!(
-        stamped_with(&function(forever), "willreturn").is_empty(),
-        "an unconditional loop, even one something marked"
-    );
+    let ends = |attrs: &str, second: &str| stamped_with(&function(attrs, second), "willreturn") == ["f"];
+    assert!(!ends("", conditional), "loop marks alone are not the pin's rule");
+    assert!(ends("mustprogress", conditional));
+    assert!(ends("mustprogress", forever), "an endless effect-free loop, as the pin has it");
+    assert!(!ends("", forever));
 }
 
 /// A pass that rewrites the calls of the function it changes (dead arguments,

@@ -626,6 +626,9 @@ impl llrm_target::Target for M64 {
                             // and -O3. -O1 and -Os unchanged.
                             speed_inline_milliclocks_per_byte: 0,
                             inline_trial_keeps_shrinking_copy: true,
+                            // DEVIATE INL-O1-TRIAL-M64 (owner x86-m64): see
+                            // Tuning.
+                            inline_trials_at_o1: true,
                             inline_chain_trial: true,
                             // DEVIATE ROTATION-TRIAL at m64 (owner x86-m64,
                             // exit 2026-12-05, as m32's
@@ -639,11 +642,6 @@ impl llrm_target::Target for M64 {
                             // leaves is also tried rotated, as the pin rotates
                             // it, and kept by the -Os choice.
                             rotation_hot_at_size: true,
-                            // No byte/clock rate is stated for m64 (oversight
-                            // 2026-11-03): a constant multiply is decomposed
-                            // only where the chain is no larger than
-                            // the `imul`.
-                            price_pin_multiplies: true,
                             stores_merge_in_backend: true,
                             // DEVIATE LFTR1 (owner anyisa, review 2026-12-20):
                             // see `Tuning::lftr_any_stride`.
