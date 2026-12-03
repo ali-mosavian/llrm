@@ -34,13 +34,13 @@ pub struct CpuTable {
     /// tail duplication (`TailDupPlacementThreshold`), where the target states
     /// a smaller bound than the pin's (2, 4 at -O3); `None`: the pin's.
     pub tail_dup_placement_threshold: Option<i64>,
-    /// DEVIATE TAILDUP-HOT (owner x86-m32, exit: profile-fed frequencies;
-    /// stated cost x_jpeg_fixed/x_jpeg_single -O2 +32 B at 0 clk): the most
-    /// instructions a block may hold above the pin's bound and still be copied
-    /// when the clocks of the jump the copy saves, over the block's executions,
-    /// outweigh the bytes of the copy at the speed rate (gcc's `copy_bb_p`,
-    /// `max-grow-copy-bb-insns` 8, takes any block it optimises for speed);
-    /// `None`: the pin's bound alone.
+    /// DEVIATE TAILDUP-HOT (owner x86-m32, exit: see llrm-codegen
+    /// `HotTailDup`; stated cost x_jpeg_fixed/x_jpeg_single -O2 +32 B at 0
+    /// clk): the most instructions a block may hold above the pin's bound
+    /// and still be copied when the clocks of the jump the copy saves, over
+    /// the block's executions, outweigh the bytes of the copy at the speed
+    /// rate (gcc's `copy_bb_p`, `max-grow-copy-bb-insns` 8, takes any block
+    /// it optimises for speed); `None`: the pin's bound alone.
     pub tail_dup_hot_threshold: Option<i64>,
     /// DEVIATE LOOP-TOP-JMP (owner x86-m32, exit 2026-12-31): placement's
     /// choice of a loop's top weighs the fall-throughs it gains and loses
@@ -98,9 +98,9 @@ pub struct CpuTable {
     /// greedy-subreg, exit 2026-11-12): on at m64 only; m32/m16 stay off until
     /// their sfm16 rows (+16/+4 B) are explained; the pin runs it everywhere.
     pub post_ra_tail_duplicate: bool,
-    /// DEVIATE TL4 (no target states it since m32 dropped it): the stand-alone
-    /// tail duplication leaves a computed goto's dispatch factored at `-Os`,
-    /// where the pin copies it (up to ten instructions).
+    /// DEVIATE TL4 (rows M16-OS-DISPATCH-COPIES, M32-OS-DISPATCH-FACTORED): the
+    /// stand-alone tail duplication leaves a computed goto's dispatch
+    /// factored at `-Os`, where the pin copies it (up to ten instructions).
     pub skip_computed_goto_copies_at_size: bool,
     /// DEVIATE INLINE-FRAME-SIZE (owner x86-m32-b, exit 2026-12-05): inline
     /// code that is only x87 register operations or x87 through a register
