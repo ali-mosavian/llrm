@@ -1619,12 +1619,13 @@ pub trait Tti {
         0
     }
 
-    /// Deviations INL-SPEED-OS-ARM64 and INL-SPEED-OS-Z80 (exit 2026-12-05): at
-    /// a size build an SZ2 trial the byte count refuses is kept where its
-    /// sites run at least this many times per call of the caller and the
-    /// copies save clocks, for at most `INLINE_SPEED_BYTES_PER_SITE` bytes
-    /// a site. The pin's `OptSizeThreshold` and gcc's `-Os` inline a small
-    /// callee in a hot loop (jpeg_single -Os: `clamp`, 1.18 M calls, 7% of
+    /// Deviation INL-SPEED-OS-Z80 (arm64 dropped it for the pin's one -Os
+    /// threshold): at a size build an SZ2 trial the byte count refuses is
+    /// kept where its sites run at least this many times per call of the
+    /// caller and the copies save clocks, for at most
+    /// `INLINE_SPEED_BYTES_PER_SITE` bytes a site. The pin's
+    /// `OptSizeThreshold` and gcc's `-Os` inline a small callee in a hot
+    /// loop (jpeg_single -Os: `clamp`, 1.18 M calls, 7% of
     /// the instructions). None: bytes alone.
     fn inline_trial_speed_at_size(&self) -> Option<i64> {
         None
