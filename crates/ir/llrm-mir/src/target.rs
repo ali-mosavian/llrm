@@ -79,7 +79,7 @@ pub struct Tuning {
     /// call of the function. A pop is 4 clocks on the 486, the add 1: in a
     /// loop the pops cost more than the bytes they save.
     pub pops_arguments_cold_only_at_size: bool,
-    /// DEVIATE PAD1 (owner x86-m32-b, exit 2026-11-27): at -Os a `sub sp,4`
+    /// DEVIATE PAD1 (owner x86-m32, exit 2026-12-31): at -Os a `sub sp,4`
     /// that is not the frame's is a push of a dead register (gcc's `i386.md`
     /// peephole2: `sub esp,4` is 3 bytes, `push eax` 1; a clock each). false:
     /// the pin keeps the `sub` (clang -Oz too).
@@ -300,9 +300,6 @@ pub struct Tuning {
     /// re-run against the best external (not yet measured); mul by the
     /// frequency of the call's own loop depth, or the row stays to the exit.
     pub inline_o1_weighs_entry: bool,
-    /// Trips the -O1 no-growth rule above analyses for folds: the pin's
-    /// `-unroll-max-iteration-count-to-analyze` (10) when `None`.
-    pub unroll_o1_analyzed_trips: Option<u32>,
     /// IPSCCP runs a second time after ArgumentPromotion changed a body (the
     /// pin runs it once; DEVIATE SD443, interprocedural.rs).
     pub second_ipsccp: bool,
@@ -509,7 +506,10 @@ pub struct Tuning {
     /// 14 cells +704 B worse). m16, measured 2026-12-02 against true: -Os
     /// +152 B over 18 of 230 programs (worst known_loads_walks +38 B); bench
     /// -O1 +38 B, -O2 +35 B, -O3 +78 B over 20 to 22 of 110 cells, clocks
-    /// geomean 0.13% worse (worst grep C +10.6% clk, +4 B).
+    /// geomean 0.13% worse (worst grep C +10.6% clk, +4 B). m64, true minus
+    /// false, measured 2026-12-03 (QB 126 modules, 14 bench programs): O1 -23
+    /// B, O2 -998 B (synth -944), O3 -863 B, Os +15 B; instructions:u +0.17%
+    /// to +0.19% at O1-O3 (worst strings +0.9%).
     pub carry_slot_indexes: bool,
     /// DEVIATE RA-CLK (x86 m16; owner x86-m16, exit 2026-12-31): the spill
     /// weight of a value that is an address component (the base, index or
@@ -550,7 +550,7 @@ pub struct Tuning {
     /// 0.995..1.011 (on never worse than 0.5%), loop_countdown_sum runs 3.8%
     /// more instructions, not more cycles.
     pub unroll_recurrence_veto: bool,
-    /// DEVIATE BACKTHREAD-REL (owner llrm-target-x86-m64-b, exit 2026-12-15):
+    /// DEVIATE BACKTHREAD-REL (owner x86-m64, exit 2026-12-15):
     /// backward threading also reads the compares of one pair of values as
     /// relations (`a < b` taken: `a <= b` taken), and runs before the first
     /// SimplifyCFG that makes selects of the branches
@@ -1076,7 +1076,6 @@ impl Tuning {
         call_sequence_argument_clocks: 0,
         call_sequence_pop_clocks: 0,
         inline_o1_weighs_entry: false,
-        unroll_o1_analyzed_trips: None,
         second_ipsccp: false,
         stores_merge_in_backend: false,
         lftr_any_stride: false,
