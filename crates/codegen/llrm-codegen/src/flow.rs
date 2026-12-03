@@ -195,6 +195,8 @@ pub fn machine_with<'a>(
         }
     }
     let or_empty = || frame.clone().unwrap_or_else(|| Rc::new(RefCell::new(Frame::new(0))));
+    // DEVIATE SPLIT-PARAMS: speed levels only.
+    let splits_params = classes.splits_params_for_shrink_wrap && !target.size;
     let mut phases: Vec<Box<dyn LIRTransform + 'a>> = vec![
         // Directly after selection, as the pin has it: a small join copied into
         // the blocks that jump to it (EarlyTailDuplicate).
@@ -364,7 +366,7 @@ pub fn machine_with<'a>(
         Box::new(Coalescer {
             size: target.size,
             moves: target.move_bytes,
-            keeps_split_params: classes.splits_params_for_shrink_wrap,
+            keeps_split_params: splits_params,
             ..Coalescer::new(None, segments, classes)
         }),
         // The same phase at each place `Target::fixed_copies_at` says
@@ -511,7 +513,7 @@ pub fn machine_with<'a>(
         }
         phases.retain(|phase| phase.class_name() != *name);
     }
-    if !classes.splits_params_for_shrink_wrap {
+    if !splits_params {
         phases.retain(|phase| phase.class_name() != "SplitParamRanges");
     }
     if !target.post_ra_tail_duplicate {
