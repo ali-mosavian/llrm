@@ -262,6 +262,28 @@ fn common_tail(
     length
 }
 
+/// `ProfitableToMerge`: whether the blocks `one` and `other`, which both end in
+/// `tail`, are worth merging. Of `tail`: `TAIL_MERGE_SIZE` instructions; any,
+/// if both blocks are all of it (neither falls through); two, if the one laid
+/// out first falls into an all-tail other, or at optsize. Two blocks that are
+/// only a jump are `forwards`' work.
+fn profitable_to_merge(
+    blocks: &[Lowered],
+    one: usize,
+    other: usize,
+    tail: &[Inst],
+    optsize: bool,
+) -> bool {
+    let length = tail.len();
+    let real = tail.iter().filter(|i| counts(i)).count();
+    let (one_full, other_full) = (length == blocks[one].insts.len(), length == blocks[other].insts.len());
+    let only_jumps = length == 1 && blocks[one].insts.len() == 1 && blocks[other].insts.len() == 1;
+    let identical = one_full && other_full && real >= 1;
+    let falls_in = real >= 2 && ((other == one + 1 && other_full) || (one == other + 1 && one_full));
+    let small = optsize && real >= 2;
+    (real >= TAIL_MERGE_SIZE || identical || falls_in || small) && !only_jumps
+}
+
 /// `TryTailMergeBlocks` (BranchFolding.cpp L1043-L1062): the blocks that end in
 /// the same `length` instructions as `one` are one group, and the one block the
 /// others jump to is chosen once: of exactly two, the one the other falls into
@@ -275,7 +297,6 @@ fn group_survivor(
     ending: &[(usize, Vec<Inst>)],
     one: usize,
     length: usize,
-    optsize: bool,
 ) -> Option<(usize, usize)> {
     let tail_of = |at: usize| ending.iter().find(|(block, _)| *block == at).map(|(_, insts)| insts);
     let base = tail_of(one)?;
@@ -292,11 +313,8 @@ fn group_survivor(
     };
     let branch = *group.iter().find(|&&at| at != keep)?;
     let (a, b) = (tail_of(keep)?, tail_of(branch)?);
-    let real = a[a.len() - length..].iter().filter(|i| counts(i)).count();
-    let adjacent = branch + 1 == keep || keep + 1 == branch;
-    let pays =
-        real >= TAIL_MERGE_SIZE || (real >= 1 && whole(branch)) || (real >= 2 && adjacent) || (optsize && real >= 2);
-    (pays && common_tail(a, b) >= length).then_some((keep, branch))
+    let pays = common_tail(a, b) >= length && profitable_to_merge(blocks, keep, branch, &a[a.len() - length..], true);
+    pays.then_some((keep, branch))
 }
 
 /// Blocks that end alike share the end they have in common
@@ -402,28 +420,9 @@ fn merge_return_tails(
                 for &y in &group[a + 1..] {
                     let ((one, one_insts), (other, other_insts)) = (&ending[x], &ending[y]);
                     let length = common_tail(one_insts, other_insts);
-                    let real = one_insts[one_insts.len() - length..].iter().filter(|i| counts(i)).count();
-                    // Two blocks that are only a jump: `forwards` merges those.
-                    let whole = length == 1 && blocks[*one].insts.len() == 1 && blocks[*other].insts.len() == 1;
                     let found = (*one.min(other), *one.max(other), length);
-                    // Two blocks that are the same from top to bottom and end
-                    // in a jump: `ProfitableToMerge`'s
-                    // `AfterPlacement` rule merges
-                    // them whatever their length, since neither falls through.
-                    let identical =
-                        length == blocks[*one].insts.len() && length == blocks[*other].insts.len() && real >= 1;
-                    // `ProfitableToMerge`: a block that is all tail, with the
-                    // other laid out before it, is merged
-                    // whatever the length (the other falls
-                    // into it); and at optsize two instructions
-                    // are enough where a block is all tail.
-                    let (one_full, other_full) =
-                        (length == blocks[*one].insts.len(), length == blocks[*other].insts.len());
-                    let falls_in =
-                        real >= 2 && ((*other == *one + 1 && other_full) || (*one == *other + 1 && one_full));
-                    let small = optsize && real >= 2;
-                    if (real >= TAIL_MERGE_SIZE || identical || falls_in || small)
-                        && !whole
+                    let tail = &one_insts[one_insts.len() - length..];
+                    if profitable_to_merge(blocks, *one, *other, tail, optsize)
                         && best.is_none_or(|(a, b, longest)| {
                             length > longest || (length == longest && (found.0, found.1) < (a, b))
                         })
@@ -445,7 +444,7 @@ fn merge_return_tails(
         // (`TryTailMergeBlocks`, BranchFolding.cpp:1043-1062), as -Os here
         // does. QB arm64 -O1 with the pin's rule ran +0.20% instructions
         // (geomean, worst int_index +1.50%).
-        let survivor = if optsize { group_survivor(blocks, &ending, one, length, optsize) } else { None };
+        let survivor = if optsize { group_survivor(blocks, &ending, one, length) } else { None };
         let (one, other) = survivor.map_or((one, other), |(keep, branch)| (keep.min(branch), keep.max(branch)));
         // The tail is a block of its own, unless one of the two is only the
         // tail.
