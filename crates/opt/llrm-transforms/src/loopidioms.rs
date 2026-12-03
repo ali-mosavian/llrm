@@ -1732,9 +1732,12 @@ fn _stored(
 
 /// `TLI->has(LibFunc_memset_pattern16)` of the unit's target: a target stating
 /// no library has the pin's defaults for an unknown OS, which lack it.
-/// DEVIATE MEMSET-PATTERN-ISEL (owner x86-m16, exit 2026-11-24): or one whose
-/// isel lowers the pattern fill to `rep stosw`/`rep stosd` itself
+/// DEVIATE MEMSET-PATTERN-ISEL (owner llrm-target-x86-m16, exit 2026-12-31):
+/// or one whose isel lowers the pattern fill to `rep stosw`/`rep stosd` itself
 /// (`Machine::fills_by_pattern`, x86-m16) instead of the pre-ISel store loop.
+/// Measured 2026-12-03, off against on: bench scroll.c +3.8% clocks and +16 B
+/// (-O1 to -Os); `tests/run/c` and `bench` objects -14 B at -O1 to -O3
+/// (fill_nest -42 B), +21 B at -Os.
 fn _has_memset_pattern(unit: &Unit) -> bool {
     use llrm_mir::libfunc::{Generic, LibFunc, TargetLibraryInfo};
     let Some(outer) = unit.outer else { return false };
