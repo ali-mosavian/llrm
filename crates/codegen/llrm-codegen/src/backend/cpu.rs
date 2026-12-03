@@ -749,7 +749,7 @@ impl Profile {
     /// two pushes, a clock more than the `sub`: QB m32 Os -710 B but +0.14%
     /// executed instructions (`29_craps` +5.1%), so not taken.
     ///
-    /// DEVIATE PAD1 (owner x86-m32-b, exit 2026-11-27,
+    /// DEVIATE PAD1 (owner x86-m32, exit 2026-12-31,
     /// `Tuning::pushes_pad_at_size`): gcc's `i386.md` peephole2 at -Os; the
     /// pin keeps the `sub` (clang -Oz pads a call's three words with `subl
     /// $4,%esp`).
