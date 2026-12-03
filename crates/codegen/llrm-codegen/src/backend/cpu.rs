@@ -230,8 +230,6 @@ pub struct Profile {
     pub share_literal_stores: bool,
     /// `TimingTable::share_literal_stores_at_speed`.
     pub share_literal_stores_at_speed: bool,
-    /// `TimingTable::zero_extend_with_and`.
-    pub zero_extend_with_and: bool,
     /// Pool data bytes are strict (`TimingTable::pool_data_strict`).
     pub pool_data_strict: bool,
     /// At -Os a 1 is `xor r,r; inc r` (`TimingTable::size_one_is_xor_inc`).
@@ -474,7 +472,6 @@ impl Profile {
             tail_merge_pin_faithful: false,
             share_literal_stores: false,
             share_literal_stores_at_speed: false,
-            zero_extend_with_and: false,
             pool_data_strict: false,
             size_one_is_xor_inc: false,
             spills_extended: false,
@@ -752,7 +749,7 @@ impl Profile {
     /// two pushes, a clock more than the `sub`: QB m32 Os -710 B but +0.14%
     /// executed instructions (`29_craps` +5.1%), so not taken.
     ///
-    /// DEVIATE PAD1 (owner x86-m32-b, exit 2026-11-27,
+    /// DEVIATE PAD1 (owner x86-m32, exit 2026-12-31,
     /// `Tuning::pushes_pad_at_size`): gcc's `i386.md` peephole2 at -Os; the
     /// pin keeps the `sub` (clang -Oz pads a call's three words with `subl
     /// $4,%esp`).
@@ -881,7 +878,6 @@ fn _profile(
         tail_merge_pin_faithful: table.tail_merge_pin_faithful,
         share_literal_stores: table.share_literal_stores,
         share_literal_stores_at_speed: table.share_literal_stores_at_speed,
-        zero_extend_with_and: table.zero_extend_with_and,
         pool_data_strict: table.pool_data_strict,
         size_one_is_xor_inc: table.size_one_is_xor_inc,
         mispredict_penalty: table.mispredict_penalty,

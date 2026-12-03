@@ -1393,24 +1393,33 @@ impl<'a> Commuter<'a> {
 
     /// `noUseAfterLastDef`: whether no instruction passed in this block uses
     /// `reg` between its last definition and `dist`; and where that
-    /// definition is (0 where there is none).
+    /// definition is ((0, 0) where there is none): the instruction's distance,
+    /// and which of its results, each a `COPY` of its own in the pin.
     pub fn no_use_after_last_def(
         &self,
         reg: u32,
         dist: u32,
-    ) -> (bool, u32) {
-        let mut last_def = 0;
+    ) -> (bool, (u32, usize)) {
+        let mut last_def = (0, 0);
         let mut last_use = dist;
         for (instr, is_def) in self.facts.refs(reg) {
             let Some(&at) = self.distance.get(&instr) else { continue };
             if !is_def && at < last_use {
                 last_use = at;
             }
-            if is_def && at > last_def {
-                last_def = at;
+            if is_def && at > last_def.0 {
+                let result = self
+                    .facts
+                    .insn(instr)
+                    .what
+                    .as_ref()
+                    .and_then(
+                        |what| what.dests.iter().position(|dest| matches!(dest, Loc::Held(held) if held.value == reg)),
+                    );
+                last_def = (at, result.unwrap_or(0));
             }
         }
-        (!(last_use > last_def && last_use < dist), last_def)
+        (!(last_use > last_def.0 && last_use < dist), last_def)
     }
 
     /// `isPlainlyKilled`: `reg`'s interval ends at the instruction.
@@ -1509,7 +1518,7 @@ impl<'a> Commuter<'a> {
         {
             return true;
         }
-        // DEVIATE TA-LC2 (owner x86-m32-bytes, exit 2026-11-27): TA-LC for a
+        // DEVIATE TA-LC2 (owner x86-m32, exit 2026-12-31): TA-LC for a
         // result that reaches C's source through copies in later blocks (the
         // back-edge copy behind a conditional subtract: x_adler's `a += k; if
         // (a >= 65521) a -= 65521`). The pin ties B and copies C every
@@ -1549,7 +1558,7 @@ impl<'a> Commuter<'a> {
         }
         // Neither is used in between: the one defined later has the shorter
         // interval.
-        last_def_b != 0 && last_def_c != 0 && last_def_c > last_def_b
+        last_def_b.0 != 0 && last_def_c.0 != 0 && last_def_c > last_def_b
     }
 
     /// `a := lea [x + y]` was made in this block.
