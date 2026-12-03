@@ -1,4 +1,4 @@
-/* `run`: three handlers end in one range check and store, on the loop's cycle; the pin shares them (exec_loop m32 -O2: 18,984 B unshared, 17,960 shared, pin 18,384). */
+/* `run`: three handlers end in one range check and store, on the loop's cycle; the pin shares them. */
 extern void fault(int);
 int run(const unsigned char *ip, int *sp)
 {
