@@ -41,7 +41,8 @@ fn a_computed_goto_dispatch_is_copied_into_each_handler() {
 }
 
 /// The dispatch fell under the pin's bound of ten instructions and was copied
-/// 21 times at -Os, 458 -> 861 B (the pin: 861; shared, 416). Row M32-OS-DISPATCH-FACTORED.
+/// 21 times at -Os, 458 -> 861 B (the pin: 861; shared, 416). Row
+/// M32-OS-DISPATCH-FACTORED.
 #[test]
 fn an_os_dispatch_stays_shared_on_m32() {
     let jumps = indirect_jumps("-Os");
