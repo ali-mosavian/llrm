@@ -1517,9 +1517,6 @@ fn selected_in(
     // or not the multiplies are priced by clocks alone (m16): without it
     // every divide was priced as run once.
     let divide_bytes = mul_rate > 0 && machine.tti().is_some_and(|tti| tti.divide_by_bytes());
-    // DEVIATE SELB: a select of two constants is a branch where the block runs
-    // often enough to pay its bytes.
-    let select_branch = if cpu.speed_rate && !cpu.size { cpu.branch_constant_selects } else { 0 };
     // MUL-HOT (no target sets it): see `X86Lowering::hot_chains`.
     let hot_mul = cpu.size && !cpu.min_size && machine.tti().is_some_and(|tti| tti.mul_chains_hot_at_size());
     // How often the function runs per run of the program, from its direct
@@ -1530,7 +1527,7 @@ fn selected_in(
     } else {
         1.0
     };
-    let frequencies = (chain_rate > 0 || divide_bytes || select_branch > 0 || hot_mul).then(|| {
+    let frequencies = (chain_rate > 0 || divide_bytes || hot_mul).then(|| {
         let bpi = info
             .bpi
             .get_or_insert_with(
@@ -1647,10 +1644,6 @@ fn selected_in(
                         red_zone: arch.frame_red_zone() >= 128,
                     },
                     status_word_tests,
-                    branch_constant_selects: select_branch > 0
-                        && frequencies.as_ref().is_some_and(|frequencies| {
-                            frequencies.relative_to_entry(parent) >= f64::from(select_branch)
-                        }),
                     profile: frequencies
                         .as_ref()
                         .filter(|_| chain_rate > 0)

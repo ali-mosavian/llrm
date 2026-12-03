@@ -236,10 +236,6 @@ pub struct Profile {
     pub pool_data_strict: bool,
     /// At -Os a 1 is `xor r,r; inc r` (`TimingTable::size_one_is_xor_inc`).
     pub size_one_is_xor_inc: bool,
-    /// A select of two constants in a block at least this often run is a branch
-    /// on a CPU with no `cmov`; 0 is off
-    /// (`TimingTable::branch_constant_selects`).
-    pub branch_constant_selects: u32,
     /// A spill of an x87 value keeps the register's 80 bits (`fstp tbyte`),
     /// as real BC keeps a temporary (BASIC). DEVIATE D-RFP5, exit: none, the
     /// pin rounds; QB follows real BC text.
@@ -481,7 +477,6 @@ impl Profile {
             zero_extend_with_and: false,
             pool_data_strict: false,
             size_one_is_xor_inc: false,
-            branch_constant_selects: 0,
             spills_extended: false,
             exhaustive: false,
             model: arch.cost_model(),
@@ -889,7 +884,6 @@ fn _profile(
         zero_extend_with_and: table.zero_extend_with_and,
         pool_data_strict: table.pool_data_strict,
         size_one_is_xor_inc: table.size_one_is_xor_inc,
-        branch_constant_selects: table.branch_constant_selects,
         mispredict_penalty: table.mispredict_penalty,
         mispredict_penalty_size: table.mispredict_penalty_size,
         instr_sched_model: table.instr_sched_model,
