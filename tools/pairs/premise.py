@@ -24,6 +24,7 @@ LLC = pin.PINNED_BIN / "llc"
 def pin_asm(ir, extra, obj=False):
     cmd = [str(LLC), f"-mtriple={of.triple}", f"-mcpu={of.cpu}", f"-mattr={of.features}", "-O2", *extra,
            "-filetype=obj" if obj else "-filetype=asm", "-o", "-", "-"]
+    pin.refuse_numbered_cc(ir)
     d = subprocess.run(cmd, input=pin.retarget(ir, of).encode(), capture_output=True)
     return d.stdout if d.returncode == 0 else None
 

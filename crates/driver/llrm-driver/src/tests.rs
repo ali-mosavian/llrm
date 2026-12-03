@@ -5502,6 +5502,30 @@ fn a_multiply_by_10_7_or_5_is_the_pins_lea_form_at_m64() {
     }
 }
 
+/// `x * 75` and `x * 10000` are an `imul` at m32 -O1..-O3: the
+/// pin's `combineMul` has no case for them. DEVIATE SD446-MUL replaced them by
+/// a clock-priced shift/add chain (no `imul` in the listing, +0.2%
+/// instructions, +3,023..+4,756 B at QB m32); no gain in clocks beyond the
+/// model's own bias or on hardware, so it was dropped.
+#[test]
+fn a_multiply_the_pin_leaves_an_imul_is_an_imul_at_m32() {
+    let listing = |level: &str, c: u32| {
+        let text = format!(
+            "target datalayout = \"@m32-datalayout@\"\n\
+             target triple = \"i486-unknown-linux-gnu\"\n\
+             define i32 @f(i32 %x, i32 %y) {{\n  %m = mul i32 %x, {c}\n  %s = sub i32 %y, %m\n  ret i32 %s\n}}\n"
+        );
+        let (built, _) = compiled(&flags(&["-m32", level, "--isel=dag"]), &text, "f").unwrap();
+        llrm_codegen::backend::masm::text(&built).unwrap()
+    };
+    for level in ["-O1", "-O2", "-O3"] {
+        for c in [75, 10000] {
+            let listing = listing(level, c);
+            assert!(listing.contains("imul"), "m32 {level} x*{c}: {listing}");
+        }
+    }
+}
+
 /// `x * 10 + y` is `lea; lea`: the chain's last step folds into the `add`.
 /// The priced `imul` left an `add` behind (struct_odd_sizes -O2: 157 B against
 /// 154 B before the pricing and 152 B for the pin).

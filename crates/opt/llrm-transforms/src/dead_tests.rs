@@ -202,7 +202,7 @@ fn an_unused_call_to_a_counted_body_goes_and_one_to_what_may_not_return_stays() 
     let mut module = parsed(
         "declare void @fail()
 
-define internal i16 @quiet(i16 %n) {
+define internal i16 @quiet(i16 %n) mustprogress {
 b1:
   %0 = alloca i16
   br label %b2
@@ -238,7 +238,7 @@ b1:
     );
     crate::testing::stamped(&mut module).unwrap();
     let before = printed(&module);
-    assert!(before.contains("define internal i16 @quiet(i16 %n) memory(none) willreturn"), "{before}");
+    assert!(before.contains("define internal i16 @quiet(i16 %n) mustprogress memory(none) willreturn"), "{before}");
     assert!(deadened(&mut module));
     let out = printed(&module);
     assert!(!out.contains("call i16 @quiet"), "{out}");

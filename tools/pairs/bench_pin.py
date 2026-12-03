@@ -45,6 +45,7 @@ def build(prog):
         if r.returncode or not st:
             return False
         ir = re.sub(r" tre-deferred| threeway", "", open(st[0]).read())
+        pin.refuse_numbered_cc(ir)
         text = pin.retarget(ir, of)
         rt = subprocess.run(["gcc", "-m32", "-print-libgcc-file-name"], capture_output=True, text=True).stdout.strip()
         for name, extra in (("pinwith", []), ("pinwithout", [SWITCH])):
