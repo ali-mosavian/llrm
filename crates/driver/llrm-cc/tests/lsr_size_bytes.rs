@@ -1,7 +1,10 @@
-//! m32 -Os: LSR ranks formulae by bytes. Four fill/copy loops over globals were
-//! 383 B with the pin's order (a pointer IV per loop) and 373 B ranked by
-//! bytes. Needs the Open Watcom tree (tools/ow-fetch.sh) and the m16 clang
-//! (`LLRM_CLANG_M16`).
+//! m32 -Os: LSR ranks formulae by bytes. Four fill/copy loops over globals.
+//! Judged on allocated bytes, code and initialised data: the `-Os` trial calls
+//! `memcpy` where that is a byte less code, and the object file then grows by
+//! the extern's records (371 -> 391 B for 138 -> 137 B of code). The pin's
+//! clang takes 164 B, calling `memcpy` too (`clang -m32 -march=i486 -Os
+//! -fno-pic -w -c f.c; size -A f.o`, d1106deb71cc, f.c = `SOURCE`). Needs the
+//! Open Watcom tree (tools/ow-fetch.sh) and the m16 clang (`LLRM_CLANG_M16`).
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -38,6 +41,12 @@ fn test_m32_os_lsr_picks_the_smaller_loop_formulae() {
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    let size = std::fs::metadata(dir.join("f.o")).unwrap().len();
-    assert!(size <= 377, "object is {size} B; the pin's order gave 383, bytes-ranked 373");
+    let records = llrm_omf::omf::read(dir.join("f.o")).expect("an OMF object");
+    let size: i64 = llrm_omf::omf::segments(&records)
+        .into_iter()
+        .flatten()
+        .filter(|(name, _)| name != "_BSS")
+        .map(|(_, length)| length)
+        .sum();
+    assert!(size <= 137, "code and data are {size} B, 137 at best");
 }

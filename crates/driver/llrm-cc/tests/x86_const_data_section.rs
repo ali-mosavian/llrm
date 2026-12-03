@@ -3,11 +3,12 @@
 //! `.data.rel.ro` when position independent), so a read-only table was writable
 //! and the object's `.data` column read 6,680 B against 0.
 
+#[path = "common/code_bytes.rs"]
+mod code_bytes;
 #[path = "common/tools.rs"]
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
 
 const SOURCE: &str = "int g0(int); int g1(int); int g2(int); int g3(int);\n\
     static const int t[] = {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16};\n\
@@ -18,7 +19,7 @@ const SOURCE: &str = "int g0(int); int g1(int); int g2(int); int g3(int);\n\
 fn sections(
     target: &str,
     flags: &[&str],
-) -> Vec<(String, u64)> {
+) -> Vec<(String, u32)> {
     let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let stem = format!("constdata-{target}-{}", flags.join(""));
     let (source, object) = (tmp.join(format!("{stem}.c")), tmp.join(format!("{stem}.o")));
@@ -33,20 +34,13 @@ fn sections(
         .output()
         .unwrap();
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
-    let listed = Command::new("size").arg("-A").arg(&object).output().unwrap();
-    String::from_utf8_lossy(&listed.stdout)
-        .lines()
-        .filter_map(|line| {
-            let mut words = line.split_whitespace();
-            Some((words.next()?.to_owned(), words.next()?.parse().ok()?))
-        })
-        .collect()
+    code_bytes::sections(&object)
 }
 
 fn bytes(
-    found: &[(String, u64)],
+    found: &[(String, u32)],
     name: &str,
-) -> u64 {
+) -> u32 {
     found.iter().filter(|(one, _)| one == name).map(|(_, size)| size).sum()
 }
 
