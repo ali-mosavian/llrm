@@ -672,11 +672,6 @@ pub fn build_block(
         None,
     );
     if Some(block) == function.entry() {
-        if super::stack_address::apart(function, &arch.roles())
-            && let Some(why) = super::stack_address::refusal(module, function, layout)
-        {
-            return Err(Refused(why));
-        }
         builder.lower_arguments()?;
     } else if builder.target.dag.fixed_args_in_every_block
         && let Some((offsets, objects)) = builder.info.fixed_args.clone()

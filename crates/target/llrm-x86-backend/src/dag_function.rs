@@ -1393,6 +1393,9 @@ fn selected_in(
     let mut work: Vec<(BlockId, BlockId, llrm_codegen::backend::selectiondag::builder::BlockDag)> = Vec::new();
     // Fast selection reads every near pointer through DS.
     let apart = llrm_codegen::backend::selectiondag::stack_address::apart(function, &arch.layout().spaces.roles);
+    if apart && let Some(why) = llrm_codegen::backend::selectiondag::stack_address::refusal(module, function, &layout) {
+        return refuse(why);
+    }
     let mut fast_blocks = (!cpu.optimized && !apart && super::fastisel::enabled())
         .then(|| {
             super::fastisel::build_all(
