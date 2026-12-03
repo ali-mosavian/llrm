@@ -201,7 +201,9 @@ pub struct Tuning {
     /// +0.39% geomean, for_int +4.15%): `inline_size_bytes` at -O1 alone (the
     /// byte-measured size view, the second round, and the trial of a callee the
     /// bound refused, kept where the caller comes out smaller); the -O2 and
-    /// -O3 callers keep the units. False: the bound's verdict stands.
+    /// -O3 callers keep the units. False: the bound's verdict stands. arm64
+    /// (DEVIATE INL-O1-TRIAL-ARM64) has no byte view: the second round and the
+    /// trial run in units.
     pub inline_trials_at_o1: bool,
     /// DEVIATE RL-EXITING-LATCH (owner x86-m32, exit 2026-12-22, measured
     /// 2026-12-01 by ablation (the pin's value for this id, stamp d41ccca1c3),
