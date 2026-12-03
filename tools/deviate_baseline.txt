@@ -669,7 +669,6 @@ REC-8  # was read as part of another id before the reader fix
 CARRY-SI-M64 until 2026-12-04
 MERGEFUNC-OS-M68K until 2026-12-08
 IPACP-DEPTH-ARM64 until 2026-12-08
-INL-SPEED-OS
 LSR-SIZE
 SINK-COMMON-SIZE
 X1-MEMCMP until 2026-12-08
