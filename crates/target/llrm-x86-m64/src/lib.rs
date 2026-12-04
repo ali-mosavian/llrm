@@ -688,9 +688,6 @@ impl llrm_target::Target for M64 {
                                 wide_piece: 8,
                                 narrow_piece: 6,
                             }),
-                            // DEVIATE IMM-1 (owner x86, exit
-                            // 2026-11-20): see Tuning.
-                            immediate_forms_at_size: true,
                             // DEVIATE DIVCONST-SIZE (owner x86-m64): see
                             // Tuning.
                             div_by_constant_size_cost: Some(4),

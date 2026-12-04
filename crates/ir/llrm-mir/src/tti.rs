@@ -2348,11 +2348,6 @@ pub trait Tti {
         false
     }
 
-    /// `Tuning::immediate_forms_at_size`.
-    fn immediate_forms_at_size(&self) -> bool {
-        false
-    }
-
     /// `Tuning::stores_merge_in_backend`.
     fn stores_merge_in_backend(&self) -> bool {
         false
