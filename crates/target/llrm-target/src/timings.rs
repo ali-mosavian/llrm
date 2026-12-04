@@ -88,8 +88,8 @@ pub struct CpuTable {
     pub unordered_branch_odds: bool,
     /// The pin's stand-alone `TailDuplicator` runs after allocation, once this
     /// target's A/B has been made (`TailDuplicate` slot). DEVIATE TD-M64 (owner
-    /// greedy-subreg, exit 2026-11-12): on at m64 only; m32/m16 stay off until
-    /// their sfm16 rows (+16/+4 B) are explained; the pin runs it everywhere.
+    /// greedy-subreg, exit 2026-12-31): on in every x86 table (m16, m32, m64,
+    /// as the pin); the other targets keep it off, no A/B made there.
     pub post_ra_tail_duplicate: bool,
     /// DEVIATE TL4 (rows M16-OS-DISPATCH-COPIES, M32-OS-DISPATCH-FACTORED): the
     /// stand-alone tail duplication leaves a computed goto's dispatch
