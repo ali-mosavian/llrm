@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/narrowcycle.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/narrowcycle.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/narrowcycle.rs sha256:ad90f1ccc3ff1687ca5fb25e7303948a9b5530625fcbfc3078a9befaafa710f0 -->
+<!-- src: crates/opt/llrm-transforms/src/narrowcycle.rs sha256:cd991c10ad871203aee26147f59853abc66cd7ae1bbb9a269242509a1abf1d7b -->
 
 # narrowcycle
 
@@ -26,7 +26,9 @@ demanded width of `computeRecurrenceType` (`demanded_width`, over
 `DemandedBits`, which is the fixpoint around the cycle), or a value known
 zero above `w` bits, which a wide reader sees zero-extended.
 
-A connected piece of `S` with a phi is made again at `w` bits when
+A connected piece of `S` that is a data cycle (a member reaches itself
+through members, and it is more than a counter's `add`/`sub` of a constant:
+a merge phi and a bare counter are the pin's) is made again at `w` bits when
 `Tti::narrowing_gain` finds none of its operations dearer and the whole
 cheaper on an axis and dearer on none, a doubling whose old top bit the
 piece tests counting `shift_out_test_gain`, the `zext` at each outside use

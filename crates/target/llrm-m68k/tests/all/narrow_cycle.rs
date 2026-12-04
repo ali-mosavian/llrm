@@ -68,6 +68,16 @@ fn results(
         .collect()
 }
 
+fn pipeline(
+    module: &mut Module,
+    cpu: Cpu,
+) -> String {
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(IndVars { lftr: true, size: false });
+    manager.run_module(module, std::rc::Rc::new(M68kMachine { cpu })).unwrap();
+    printed(module)
+}
+
 fn run(
     text: &str,
     cpu: Cpu,
@@ -75,10 +85,7 @@ fn run(
     let mut module = parsed(text);
     let inputs: &[&[i128]] = &[&[0], &[1], &[0x8000], &[0x1234_8765], &[0xFFFF_FFFF]];
     let before = results(&module, inputs);
-    let mut manager = llrm_mir::passes::PassManager::default();
-    manager.add(IndVars { lftr: true, size: false });
-    manager.run_module(&mut module, std::rc::Rc::new(M68kMachine { cpu })).unwrap();
-    let after = printed(&module);
+    let after = pipeline(&mut module, cpu);
     assert_eq!(results(&module, inputs), before, "{after}");
     after
 }
@@ -196,4 +203,71 @@ fn a_cycle_read_through_a_shift_and_a_byte_mask_is_a_word() {
     let after =
         run(&crc_loop("%h = lshr i32 %out, 8\n  %v = and i32 %h, 255\n  ret i32 %v", "xor i32 %s, 4129"), Cpu::M68000);
     assert!(after.contains("phi i16"), "{after}");
+}
+
+/// Symptom: div_constants_short 68020 -O2 was 4668 B against 4474 B without the
+/// pass: the tail loop's `x` is a merge phi of the counter's affine forms read
+/// through a `trunc`, no cycle, and carrying it as `phi i16` cost an `extl` at
+/// each wide use and a spilled counter. A merge stays a long.
+#[test]
+fn a_merge_of_counter_forms_read_as_a_short_stays_a_long() {
+    let text = format!(
+        "{LAYOUT}@g = global i16 0
+define void @f(i32 %n) {{
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %next, %join ]
+  %c = icmp ult i32 %i, 2
+  br i1 %c, label %a, label %b
+a:
+  %va = sub i32 16385, %i
+  br label %join
+b:
+  %vb = add i32 %i, -2
+  br label %join
+join:
+  %x = phi i32 [ %va, %a ], [ %vb, %b ]
+  %t = trunc i32 %x to i16
+  store i16 %t, ptr @g
+  %next = add i32 %i, 1
+  %go = icmp ult i32 %next, 12
+  br i1 %go, label %loop, label %exit
+exit:
+  ret void
+}}
+"
+    );
+    for cpu in [Cpu::M68000, Cpu::M68020] {
+        let after = pipeline(&mut parsed(&text), cpu);
+        assert!(!after.contains("phi i16"), "{cpu:?}\n{after}");
+    }
+}
+
+/// Symptom: QB stmts.c 68000 -O1 grew 6 B: a down counter read only as a byte
+/// was carried as `phi i8`, and its entry became a copy and an `and.b`. A
+/// counter is narrowiv's, not a data cycle.
+#[test]
+fn a_counter_read_as_a_byte_stays_a_long() {
+    let text = format!(
+        "{LAYOUT}@g = global i8 0
+define void @f(i32 %n) {{
+entry:
+  br label %loop
+loop:
+  %c = phi i32 [ %n, %entry ], [ %d, %loop ]
+  %d = add i32 %c, -1
+  %t = trunc i32 %d to i8
+  store i8 %t, ptr @g
+  %go = icmp ne i8 %t, 0
+  br i1 %go, label %loop, label %exit
+exit:
+  ret void
+}}
+"
+    );
+    for cpu in [Cpu::M68000, Cpu::M68020] {
+        let after = pipeline(&mut parsed(&text), cpu);
+        assert!(!after.contains("phi i8"), "{cpu:?}\n{after}");
+    }
 }
