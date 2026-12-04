@@ -2340,7 +2340,7 @@ impl Builder<'_> {
                 variadic,
                 direct,
                 first,
-                arguments,
+                &arguments.iter().copied().map(Some).collect::<Vec<_>>(),
                 &as_caller,
                 unused_x87_result,
             )
