@@ -61,7 +61,6 @@ pub fn is_trivially_re_materializable(
         // pin flags each target's literal move `isReMaterializable` in its
         // own .td, and arm64 names it `MOVImm`.
         (Operation::Move, _, [Loc::Imm(imm)]) => def.uses.is_empty() && into.width == imm.width,
-        // `LEA32r` of a frame index or a global, no register in it.
         // `LEA32r` of registers: the generic
         // `isReallyTriviallyReMaterializable` takes a virtual-register use;
         // `allUsesAvailableAt` asks at the use whether the registers still
@@ -69,6 +68,10 @@ pub fn is_trivially_re_materializable(
         (Operation::Address, Some("lea"), [Loc::Mem(cell)]) if !def.uses.is_empty() => {
             (into.width, cell.width) == (4, 4) && def.spread.is_empty() && !def.volatile
         }
+        // `LEA32r` of a frame index or a global, no register in it.
+        // DEVIATE RM16-FRAME-LEA (owner x86-m16, exit 2026-12-31): the 16-bit
+        // one too, which the pin does not flag (`LEA16r`); real mode spills the
+        // address otherwise.
         (Operation::Address, Some("lea"), [source]) => {
             let (addr, through, index) = match source {
                 Loc::Address(a) => (a.addr, a.through, a.index_through),

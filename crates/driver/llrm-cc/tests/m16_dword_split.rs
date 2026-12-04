@@ -1,6 +1,7 @@
-//! A dword read only as its two words is two word loads (DEVIATE LS1), where
-//! the pin keeps one dword load and `shld`. Needs the pinned clang
-//! (`LLRM_CLANG_M16`) and the Open Watcom headers (`{ow}`, tools/ow-fetch.sh).
+//! A dword read only as its two words is two word loads (DEVIATE
+//! LS1-SPLIT-DWORD), where the pin keeps one dword load and `shld`. Needs the
+//! pinned clang (`LLRM_CLANG_M16`) and the Open Watcom headers (`{ow}`,
+//! tools/ow-fetch.sh).
 
 #[path = "common/scratch.rs"]
 mod scratch;

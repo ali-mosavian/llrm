@@ -3673,7 +3673,7 @@ pub trait Tti {
 
     /// Whether a one-register formula of the first use makes its register a
     /// loser for the later uses (`VisitedRegs`, `SolveRecurse` L5600): the
-    /// pin's rule. DEVIATE LS1 turns it off where the target has too few
+    /// pin's rule. DEVIATE LS1-LSR turns it off where the target has too few
     /// registers for the narrower search to hide a counter that serves two
     /// uses.
     fn lsr_visited_registers_lose(&self) -> bool {
