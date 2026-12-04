@@ -822,6 +822,8 @@ pub fn clang_flags(
 ) -> Vec<String> {
     let mut flags: Vec<String> =
         build.clang.iter().filter(|flag| !(target.llc_mcmodel && flag.starts_with("-mcmodel="))).cloned().collect();
+    // The backend's refusals name locals.
+    flags.push("-fno-discard-value-names".into());
     if unrolls_at_o1(target, build) {
         flags.push("-funroll-loops".into());
     }
