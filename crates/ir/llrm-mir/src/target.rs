@@ -201,7 +201,9 @@ pub struct Tuning {
     /// +0.39% geomean, for_int +4.15%): `inline_size_bytes` at -O1 alone (the
     /// byte-measured size view, the second round, and the trial of a callee the
     /// bound refused, kept where the caller comes out smaller); the -O2 and
-    /// -O3 callers keep the units. False: the bound's verdict stands.
+    /// -O3 callers keep the units. False: the bound's verdict stands. arm64
+    /// (DEVIATE INL-O1-TRIAL-ARM64) has no byte view: the second round and the
+    /// trial run in units.
     pub inline_trials_at_o1: bool,
     /// DEVIATE RL-EXITING-LATCH (owner x86-m32, exit 2026-12-22, measured
     /// 2026-12-01 by ablation (the pin's value for this id, stamp d41ccca1c3),
@@ -467,10 +469,10 @@ pub struct Tuning {
     /// `ConstantHoisting` runs after LSR, as the pin's `addIRPasses` does for
     /// every target (CH-STAGED: enabled target by target, each with its A/B).
     pub constant_hoisting: bool,
-    /// DEVIATE ZIMM (owner m64, exit 2026-11-27): a 64-bit constant of 32
-    /// leading zeros costs one instruction to materialize (`mov r32, imm32`
-    /// zero-extends), not the pin's two (`getIntImmCost(int64_t)` takes
-    /// `isInt<32>` only). false: the pin's.
+    /// DEVIATE ZIMM-M64 (owner x86-m64, exit 2026-12-31): a 64-bit constant of
+    /// 32 leading zeros costs one instruction to materialize (`mov r32,
+    /// imm32` zero-extends), not the pin's two (`getIntImmCost(int64_t)`
+    /// takes `isInt<32>` only). false: the pin's.
     /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L6882>
     pub zext_imm_is_basic: bool,
     /// How many values the x87 register stack holds (8) where floats live
@@ -673,14 +675,16 @@ pub struct Tuning {
     /// takes over as the loop's exit test (`lftr`), saved each trip besides
     /// the scaled index. 0: the pin (no outer-loop reduction).
     pub counter_exit_compare_clocks: i64,
-    /// DEVIATE EXT-LOAD-COST (owner llrm-target-x86-m16, exit 2026-11-27):
+    /// DEVIATE EXT-LOAD-COST (owner llrm-target-x86-m16, exit 2026-12-31):
     /// the clocks a load that widens (`movzx`) costs over the plain load. CGP's
     /// `optimizeExt` moves an extension next to its load, as the pin does where
     /// the extending load is legal; above 0 an extension in another block
     /// stays there, the load narrow: the extension is made only where it is
     /// read, not on every path through the load's block (grep m16 -O2: the
     /// i486 `movzx` is 3 clocks against 1, and the hit test runs every
-    /// trip). 0: the pin.
+    /// trip). 0: the pin. Measured 2026-12-03, 0 against this, 608 m16 bench
+    /// cells: clocks geomean +0.17% to +0.19% (-O1 to -Os), 19 cells slower,
+    /// worst grep +12.8%.
     pub ext_load_extra_clocks: i64,
     /// DEVIATE IMM-1 (owner x86, exit 2026-11-20): at size an
     /// `add`/`sub`/`and`/`or`/`xor` whose immediate has several users keeps

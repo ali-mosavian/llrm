@@ -538,9 +538,8 @@ impl Hoister<'_> {
             || self.select_mask_kept(function, inst)
     }
 
-    /// DEVIATE ZIMM (M64-ZIMM-CRC, owner m64, exit 2026-11-20): `select c, 0,
-    /// K` or `select c, K, 0` with `K` an immediate the target's mask `and`
-    /// takes.
+    /// Part of ZIMM-M64: `select c, 0, K` or `select c, K, 0` with `K` an
+    /// immediate the target's mask `and` takes.
     fn select_mask_kept(
         &self,
         function: &Function,
@@ -641,10 +640,9 @@ impl Hoister<'_> {
         if uses <= 1 {
             return;
         }
-        // DEVIATE ZIMM (M64-ZIMM-DCL, owner m64, exit 2026-11-20): a lone
-        // constant the target materializes in one instruction stays where it
-        // is; beside a neighbour it is hoisted as the pin does, a base
-        // and an offset.
+        // Part of ZIMM-M64: a lone constant the target materializes in one
+        // instruction stays where it is; beside a neighbour it is hoisted as
+        // the pin does, a base and an offset.
         if range.len() == 1 && self.candidates[range.start].cheap_for_target {
             return;
         }
