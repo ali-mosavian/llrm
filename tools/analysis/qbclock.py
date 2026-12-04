@@ -365,9 +365,14 @@ def table(arch, level, dist, src, prefix):
 INSN_RUNS = 3  # instructions:u moves by a few hundred per run, not with the core's neighbours
 
 
-def instructions_once(exe, prog, cwd):
-    """instructions:u of one unpinned run of `exe prog`, main thread only (`execcount.count`)."""
-    got = execcount.count((), execcount.Run(Path(exe), (prog,), Path(cwd)), timeout=300)
+def launcher_of(prefix):
+    """The guest launcher for the build at `prefix` (its basename starts with the arch, as `ARCH-LEVEL`): arm64 runs under qemu-user, one instruction per block; x86 runs natively under perf."""
+    return ("qemu-aarch64",) if os.path.basename(prefix).startswith("arm64") else ()
+
+
+def instructions_once(exe, prog, cwd, launcher=()):
+    """instructions:u of one unpinned run of `exe prog`, main thread only (`execcount.count`); under `launcher` the guest instructions."""
+    got = execcount.count(launcher, execcount.Run(Path(exe), (prog,), Path(cwd)), timeout=300)
     if got is None:
         raise SystemExit(f"qbclock: perf read no instructions from {exe} {prog}")
     return float(got)
@@ -399,7 +404,7 @@ def instructions_bench(prefixes):
         print(given, f"instructions:u; {conditions}", flush=True)
         for prog in sorted(glob.glob(f"{prefix}-gcc/tools/bench/*.bas")):
             with tempfile.TemporaryDirectory() as scratch:
-                got = {v: median([instructions_once(exes[v], prog, scratch) for _ in range(INSN_RUNS)]) for v in [*variants, "again"]}
+                got = {v: median([instructions_once(exes[v], prog, scratch, launcher_of(prefix)) for _ in range(INSN_RUNS)]) for v in [*variants, "again"]}
             best = min(variants[1:], key=got.get)
             name = os.path.basename(prog)
             ratio, noise = got["ours"] / got[best], execcount.spread(got["ours"], got["again"])

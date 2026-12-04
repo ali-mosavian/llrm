@@ -282,7 +282,7 @@ def test_the_instructions_bench_reports_ours_against_the_best_column_without_a_q
         (tmp_path / f"m64-O2-{variant}/build/hostperf").mkdir(parents=True)
         (tmp_path / f"m64-O2-{variant}/build/hostperf/basic").write_text(variant)
     counts = {("ours", "a.bas"): 90.0, ("gcc", "a.bas"): 100.0, ("clang", "a.bas"): 120.0, ("ours", "b.bas"): 110.0, ("gcc", "b.bas"): 200.0, ("clang", "b.bas"): 100.0}
-    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd: counts[(open(exe).read(), os.path.basename(prog))], raising=False)
+    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd, launcher=(): counts[(open(exe).read(), os.path.basename(prog))], raising=False)
     monkeypatch.setattr(qbclock, "quiet_core", lambda *a, **k: pytest.fail("the instructions bench asked for a quiet core"))
     monkeypatch.chdir(tmp_path)
     assert qbclock.bench(["--instructions", "m64-O2"]) == 0
@@ -302,7 +302,7 @@ def test_the_instructions_bench_runs_every_column_from_one_directory_under_one_p
         (tmp_path / f"m64-O2-{variant}/build/hostperf").mkdir(parents=True)
         (tmp_path / f"m64-O2-{variant}/build/hostperf/basic").write_text(variant)
     seen = []
-    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd: seen.append(exe) or 1.0)
+    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd, launcher=(): seen.append(exe) or 1.0)
     monkeypatch.chdir(tmp_path)
     qbclock.bench(["--instructions", "m64-O2"])
     assert len({os.path.dirname(one) for one in seen}) == 1 and len({len(one) for one in seen}) == 1
@@ -329,7 +329,7 @@ def test_a_ratio_inside_its_aa_noise_is_a_tie_not_worse(tmp_path, monkeypatch, c
         (tmp_path / f"m64-O2-{variant}/build/hostperf/basic").write_text(variant)
     counts = {("ours", "a.bas"): 101.0, ("again", "a.bas"): 99.0, ("gcc", "a.bas"): 100.0, ("ours", "b.bas"): 110.0, ("again", "b.bas"): 110.0, ("gcc", "b.bas"): 100.0}
     column = lambda exe: "again" if os.path.basename(exe) == "x2" else open(exe).read()
-    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd: counts[(column(exe), os.path.basename(prog))])
+    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd, launcher=(): counts[(column(exe), os.path.basename(prog))])
     monkeypatch.chdir(tmp_path)
     assert qbclock.bench(["--instructions", "m64-O2"]) == 0
     out = capsys.readouterr().out
@@ -495,3 +495,16 @@ def test_a_set_line_names_its_form_and_old_lines_say_pair():
     assert line.startswith("1000 1001 1100 1.00100 tie 1.10000 noise 0.00200 (one cwd,"), line
     assert line.endswith("set (A×2, B, C)"), line
     assert qbclock.ab_line(1000, 1001, 1002).endswith(") pair")
+
+
+def test_an_arm64_instruction_count_runs_the_guest_under_qemu_and_x86_natively(monkeypatch):
+    """`bench --instructions` counted only x86 (native perf): an arm64 build ran natively and failed, so arm64 had no instruction bar."""
+    sys.path.insert(0, HERE)
+    import qbclock
+
+    assert qbclock.launcher_of("/t/arm64-O2") == ("qemu-aarch64",)
+    assert qbclock.launcher_of("/t/m64-O2") == () and qbclock.launcher_of("/t/m32-O3") == ()
+    seen = []
+    monkeypatch.setattr(qbclock.execcount, "count", lambda launcher, run, timeout=0: seen.append(launcher) or 1)
+    qbclock.instructions_once("/x", "p.bas", "/tmp", qbclock.launcher_of("/t/arm64-O2"))
+    assert seen == [("qemu-aarch64",)]
