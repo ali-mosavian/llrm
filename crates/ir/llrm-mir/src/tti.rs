@@ -1500,16 +1500,6 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LOOP-COPY-TRIAL (`trial::note_loop_copy`): whether the driver
-    /// may compile the module again with the copies of a loop-holding
-    /// callee at several sites of a loop refused, and keep the form it prices
-    /// cheaper after allocation. The pin's InlineCost has no price for the
-    /// registers the merged loops lose (its `LoopPenalty` is added at
-    /// minsize callers alone). False: the cost decides.
-    fn inline_loop_copy_trial(&self) -> bool {
-        false
-    }
-
     /// DEVIATE OS-INLINE-TRIAL-CLOCKS (owner m68k, exit 2027-01-31, measured
     /// 2026-12-01 by ablation, llc c3f83d32e0): whether an -Os call the
     /// target's size bound alone refused (the pin's cost accepts it) is built
