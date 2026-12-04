@@ -188,6 +188,7 @@ pub mod select;
 pub mod select_api;
 pub mod setcc_extreme;
 pub mod setcc_shift;
+pub mod stack_address;
 pub mod switchcg;
 pub mod target_calling;
 #[cfg(test)]

@@ -95,7 +95,7 @@ pub struct CpuTable {
     /// stand-alone tail duplication leaves a computed goto's dispatch
     /// factored at `-Os`, where the pin copies it (up to ten instructions).
     pub skip_computed_goto_copies_at_size: bool,
-    /// DEVIATE INLINE-FRAME-SIZE (owner x86-m32-b, exit 2026-12-05): inline
+    /// DEVIATE INLINE-FRAME-SIZE (owner x86-m16, exit 2026-12-31): inline
     /// code that is only x87 register operations or x87 through a register
     /// leaves the frame register free at `-Os` too, as at speed. Off: any
     /// inline code keeps it until `masm` has compared the two forms (m16).
