@@ -69,3 +69,13 @@ fn the_module_without_the_copies_is_kept_where_it_is_smaller_and_not_slower() {
     assert!(!refuses_loop_copies(Level::O2, (244, 4981), (329, 9148)));
     assert!(!refuses_loop_copies(Level::O2, with, with), "a tie keeps the copies");
 }
+
+/// A callee that holds a loop is inlined at each site of a loop of its caller,
+/// as the pin's InlineCost has it: a second compile that kept the calls where
+/// the module came out smaller (this IR, -O2: 419 B / 48,452 T against 483 B /
+/// 47,125 T) moved one cell of the 148 `tests/run/c` programs (idioms -O3, 80 B
+/// for 4,369 T) and was dropped.
+#[test]
+fn a_callee_with_a_loop_is_inlined_at_every_site_of_a_loop_as_the_pin_does() {
+    assert_eq!(calls_of_sum(&Request::new(Level::O2)), 0, "the copies are made");
+}
