@@ -916,14 +916,8 @@ mod moved_tests {
 /// unrolled).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpeedUnroll {
-    /// A full unroll is made only where it adds no bytes, and the
-    /// inlinable-callee bypass of the price is off.
-    NoGrow,
     /// An inline the speed caller's byte rate would take is made only where it
-    /// adds no bytes: the rate is [`NO_GROW_RATE`]. Independent of
-    /// `NoGrow`: the two answer different decisions, and a module can be
-    /// smaller with one and not the other (idioms -O3: 1856 B with the
-    /// unrolls refused, 3229 B with the inlines refused too).
+    /// adds no bytes: the rate is [`NO_GROW_RATE`].
     NoInlineGrowth,
     /// [`Self::NoInlineGrowth`], and the SZ2 trial (`walk.rs`) refuses a copy
     /// that adds bytes too, which it otherwise takes by the byte rate: the
@@ -932,9 +926,6 @@ pub enum SpeedUnroll {
     /// +81 B and +20% T; shrink_wrapped_frame -O3 is 374 B only through that
     /// inline, which `NoInlineGrowth` keeps).
     NoInlineGrowthAll,
-    /// Both of the above: switch_table_in_code -O2 is 138 B smaller with both,
-    /// 78 B with the inline alone.
-    NoGrowBoth,
     /// The full unroll's threshold is this one, where the pin's -O2 is 150 and
     /// its -O3 300.
     Wide(u32),
@@ -950,17 +941,9 @@ impl SpeedUnroll {
         matches!(self, Self::NoUnswitch)
     }
 
-    /// Whether the variant makes only the full unrolls that add no bytes.
-    pub fn refuses_unroll_growth(self) -> bool {
-        matches!(self, Self::NoGrow | Self::NoGrowBoth)
-    }
-
     /// Whether the variant makes only the inlines that add no bytes.
     pub fn refuses_inline_growth(self) -> bool {
-        matches!(
-            self,
-            Self::NoInlineGrowth | Self::NoInlineGrowthAll | Self::NoGrowBoth
-        )
+        matches!(self, Self::NoInlineGrowth | Self::NoInlineGrowthAll)
     }
 
     /// Whether the SZ2 inline trial also refuses a copy that adds bytes.
@@ -977,13 +960,12 @@ pub(crate) const NO_GROW_RATE: i64 = 1 << 40;
 pub const WIDE_THRESHOLD: u32 = 300;
 
 /// The loops and call sites of a compile at -O2 and up whose decision a variant
-/// changes, asked of each as it is decided: those unrolled that `NoGrow` would
-/// not unroll (`made`), those refused that `Wide` would unroll (`refused`), the
-/// inlines that `NoInlineGrowth` would not make (`inlined`). A driver
+/// changes, asked of each as it is decided: those refused that `Wide` would
+/// unroll (`refused`), the inlines that `NoInlineGrowth` would not make
+/// (`inlined`). A driver
 /// compiles a variant only where its count is not 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UnrollDecisions {
-    pub made: usize,
     pub refused: usize,
     pub inlined: usize,
     /// The non-trivial unswitches that `NoUnswitch` would not make.
@@ -1002,7 +984,7 @@ thread_local! {
     /// The variant of Z80-UNROLL-SPEED-TRIAL running, if any.
     static SPEED_UNROLL: Cell<Option<SpeedUnroll>> = const { Cell::new(None) };
     /// The decisions since [`take_speed_unrolls`].
-    static SPEED_UNROLLS: Cell<UnrollDecisions> = const { Cell::new(UnrollDecisions { made: 0, refused: 0, inlined: 0, unswitched: 0, trial_inlined: 0, lsr_orders: 0 }) };
+    static SPEED_UNROLLS: Cell<UnrollDecisions> = const { Cell::new(UnrollDecisions { refused: 0, inlined: 0, unswitched: 0, trial_inlined: 0, lsr_orders: 0 }) };
 }
 
 thread_local! {
@@ -1081,15 +1063,11 @@ pub(crate) fn note_speed_unswitch() {
     });
 }
 
-/// Notes a loop unrolled (`made`) or, with known trips, refused.
-pub(crate) fn note_speed_unroll(made: bool) {
+/// Notes a loop of known trips refused that `Wide` would unroll.
+pub(crate) fn note_speed_unroll() {
     SPEED_UNROLLS.with(|cell| {
         let mut seen = cell.get();
-        if made {
-            seen.made += 1;
-        } else {
-            seen.refused += 1;
-        }
+        seen.refused += 1;
         cell.set(seen);
     });
 }
