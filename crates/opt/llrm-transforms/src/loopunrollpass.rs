@@ -2059,13 +2059,8 @@ fn try_to_unroll_loop(
         // DEVIATE Z80-UNROLL-SPEED-TRIAL: the same question asked under each
         // variant; a driver compiles a variant only where an answer
         // differs.
-        let variant = if count > 0 {
-            Some(trial::SpeedUnroll::NoGrow)
-        } else if run.options.opt_level == 2 && up.threshold < trial::WIDE_THRESHOLD {
-            Some(trial::SpeedUnroll::Wide(trial::WIDE_THRESHOLD))
-        } else {
-            None
-        };
+        let variant = (count == 0 && run.options.opt_level == 2 && up.threshold < trial::WIDE_THRESHOLD)
+            .then_some(trial::SpeedUnroll::Wide(trial::WIDE_THRESHOLD));
         if let Some(variant) = variant {
             let mut asked = up.clone();
             if let trial::SpeedUnroll::Wide(wide) = variant {
@@ -2090,7 +2085,7 @@ fn try_to_unroll_loop(
                 )
             });
             if again != count {
-                trial::note_speed_unroll(count > 0);
+                trial::note_speed_unroll();
             }
         }
     }

@@ -36,8 +36,6 @@ pub(crate) fn unroll_pays(
     saved * 1000 >= added * rate
 }
 
-use trial::NO_GROW_RATE;
-
 /// Whether the full unroll of `lp` by `trips` stays, at the target's rate
 /// (`Tti::unroll_milliclocks_per_byte`). At -O2/-O3, and -O1 where bytes are
 /// priced at speed: -Os and -Oz hold to the pin's bytes, -Os too priced where
@@ -52,10 +50,7 @@ pub(super) fn full_unroll_pays(
     uce: &UnrollCostEstimator,
     up: &UnrollingPreferences,
 ) -> bool {
-    // DEVIATE Z80-UNROLL-SPEED-TRIAL: the compile that unrolls only what adds
-    // no bytes prices every loop, an inlinable callee's too.
-    let no_grow = trial::speed_unroll().is_some_and(trial::SpeedUnroll::refuses_unroll_growth);
-    let rate = if no_grow { NO_GROW_RATE } else { run.tti.unroll_milliclocks_per_byte_at(run.options.opt_level) };
+    let rate = run.tti.unroll_milliclocks_per_byte_at(run.options.opt_level);
     // The early LoopFullUnrollPass unrolls a callee before the inliner sees it
     // (the pin's order): a veto in a function the inliner can take leaves a
     // small rolled helper that is then inlined, and unrolled, at every site
@@ -69,8 +64,7 @@ pub(super) fn full_unroll_pays(
     // rate and past the bypasses below.
     let lost = reduced_multiply_clocks(run, analyzed, lp, trips, None) > 0;
     let rate = if lost { rate.max(1) } else { rate };
-    let inlinable = !no_grow
-        && !run.options.target_unrolling
+    let inlinable = !run.options.target_unrolling
         && run.options.inliner_follows
         && llrm_mir::facts::Facts::of(&run.function.attrs).inline() != Some(llrm_mir::facts::Inlining::Never)
         && run
@@ -100,11 +94,7 @@ pub(super) fn full_unroll_pays(
     // alone and kept rolled, +38,016).
     // Only where nests are priced: at -O3 the pin prices these copies (matmul
     // -O3 700 B; unpriced 1,208 B).
-    // The no-growth variant of Z80-UNROLL-SPEED-TRIAL prices every nest, at any
-    // level and on any target: it keeps no unroll that adds bytes, where
-    // the pin's threshold decides a nest unpriced.
-    let prices_nest_here =
-        no_grow || (run.tti.unroll_prices_nest_loops_without_outer_counter() && run.options.opt_level < 3);
+    let prices_nest_here = run.tti.unroll_prices_nest_loops_without_outer_counter() && run.options.opt_level < 3;
     let carried = run.decided.contains(&lp.get_header()) && prices_nest_here;
     if (!run.first.contains(&lp.get_header()) || carried) && !lost {
         why(run, lp, "unpriced unroll: a copy of this run");
@@ -500,11 +490,9 @@ fn priced_verdict(
         .as_ref()
         .map_or(rolled_units, |cost| (i64::from(cost.rolled_dynamic_cost) / i64::from(trips.max(1))).max(1));
     let added = match analysis.as_ref() {
-        // The no-growth variant counts the bytes the copies emit, not the
-        // latency units of the analysis: a loop of calls folds to few units and
-        // 10 copies of `push imm; call` (mul_words_to_long -O3 +70 B, priced 0
-        // B).
-        Some(cost) if cost.through_call || rate >= NO_GROW_RATE => (cost.unrolled_bytes - body_bytes).max(0),
+        // A loop of calls folds to few latency units, and 10 copies of `push
+        // imm; call` add bytes the analysis does not count.
+        Some(cost) if cost.through_call => (cost.unrolled_bytes - body_bytes).max(0),
         _ => ((unrolled_units - unit).max(0) * body_bytes) / unit,
     };
     let (nested_uses, known) = constant_operand_uses(run, analyzed, lp);

@@ -257,7 +257,7 @@ pub fn effective(
     }
     let (_, _, (decisions, fingerprint)) = cached_with_decisions(ir, &base)?;
     let chosen = base;
-    let chosen = if (decisions.made > 0 || decisions.refused > 0 || decisions.inlined > 0 || decisions.unswitched > 0)
+    let chosen = if (decisions.refused > 0 || decisions.inlined > 0 || decisions.unswitched > 0)
         && matches!(chosen.level, Level::O2 | Level::O3)
     {
         unroll_choice(ir, chosen, decisions, fingerprint)?
@@ -308,12 +308,11 @@ fn lsr_choice(
 /// (`Request::unroll_variant`; owner z80, exit 2026-12-22): neither the pin's
 /// threshold nor the unroll's price sees what a full unroll frees or copies on:
 /// loop_fusion -O2 (831 B smaller with the loops unrolled), memmove_overlap -O3
-/// (`fill` unrolled and then inlined, 740 B larger). Variants: no unroll that
-/// adds bytes, at -O2 the -O3 threshold, no inline that adds bytes, and both
-/// (switch_table_in_code -O2: `step` inlined into a loop of 9 trips, 138 B
-/// larger), and no non-trivial unswitch, taken only where the module is smaller
-/// and no slower (queens -O3: `place` copied for one branch a trip, 93 B and
-/// 108745 T over -O2). A tie keeps the request.
+/// (`fill` unrolled and then inlined, 740 B larger). Variants: at -O2 the
+/// -O3 threshold, no inline that adds bytes, and no non-trivial unswitch,
+/// taken only where the module is smaller and no slower (queens -O3: `place`
+/// copied for one branch a trip, 93 B and 108745 T over -O2). A tie keeps the
+/// request.
 fn unroll_choice(
     ir: &str,
     request: Request,
@@ -322,17 +321,11 @@ fn unroll_choice(
 ) -> Result<Request, String> {
     use llrm_transforms::trial::SpeedUnroll;
     let mut variants: Vec<SpeedUnroll> = Vec::new();
-    if decisions.made > 0 {
-        variants.push(SpeedUnroll::NoGrow);
-    }
     if decisions.refused > 0 && request.level == Level::O2 {
         variants.push(SpeedUnroll::Wide(llrm_transforms::trial::WIDE_THRESHOLD));
     }
     if decisions.inlined > 0 {
         variants.push(SpeedUnroll::NoInlineGrowth);
-    }
-    if decisions.inlined > 0 {
-        variants.push(SpeedUnroll::NoGrowBoth);
     }
     if decisions.unswitched > 0 {
         variants.push(SpeedUnroll::NoUnswitch);
@@ -341,13 +334,6 @@ fn unroll_choice(
     let mut next = 0;
     while let Some(&variant) = variants.get(next) {
         next += 1;
-        // the two refusals together are tried only where one of them made the
-        // module smaller: a compile of its own that, in the corpus, no
-        // module wanted without one of the two (switch_table_in_code -O2 is the
-        // one that does)
-        if variant == SpeedUnroll::NoGrowBoth && best.1.unroll_variant.is_none() {
-            continue;
-        }
         let other = Request { unroll_variant: Some(variant), ..best.1.clone() };
         // a variant whose mid-end leaves the module as it is gives the same
         // object: not selected again
