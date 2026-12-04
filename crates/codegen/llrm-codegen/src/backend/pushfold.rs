@@ -31,11 +31,14 @@
 //! (`os_locals_between_pushes`, +18 B on `probe` -Os). Exit: none, program
 //! order beats bytes.
 //!
-//! DEVIATE CF1 (owner x86-m32, exit 2026-11-20): the pin's i386 linux triple
-//! has a 16-byte stack alignment, so `isProfitable` keeps one 4-byte argument
-//! a store into the reserved frame (`movl %edi,(%esp)`). `x86_32-wat` keeps a
-//! slot's alignment (`CalleeFacts::stack_alignment`: the target's only where
-//! it needs aligned calls), so the same translated pass pushes it, as the
+//! DEVIATE CF1 (owner x86-m32, exit 2026-12-31, measured 2026-12-03 by
+//! ablation, `-mstack-alignment=16` against the DOS default over vsgcc m32:
+//! the pin's alignment is +737 to +1038 B and +0.2 to +0.8% instructions a
+//! level; QB m32 is unchanged, its target states 16): the pin's i386 linux
+//! triple has a 16-byte stack alignment, so `isProfitable` keeps one 4-byte
+//! argument a store into the reserved frame (`movl %edi,(%esp)`). `x86_32-wat`
+//! keeps a slot's alignment (`CalleeFacts::stack_alignment`: the target's only
+//! where it needs aligned calls), so the same translated pass pushes it, as the
 //! pin's would at that alignment
 //! (`one_push_is_not_worth_the_adjustments_but_two_are`). The m32 frame facts
 //! (`stack_alignment`, `aligned_calls`) are the default convention's

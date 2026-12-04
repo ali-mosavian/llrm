@@ -13,8 +13,8 @@ use crate::select;
 pub struct Effects {
     pub reads: Vec<RegId>,
     pub writes: Vec<RegId>,
-    /// Written only if the instruction runs: a repeated string operation's, but
-    /// its count's.
+    /// Written only where the operands say so: `bsf` of zero leaves its
+    /// register.
     pub maybe_writes: Vec<RegId>,
     /// `RflagsBits`, the writes including those left undefined.
     pub flags_read: u32,
@@ -400,7 +400,7 @@ pub fn effects(
     found.writes = writes;
     for (list, into) in [(row.reads, &mut found.reads), (row.writes, &mut found.writes)] {
         for entry in list {
-            if ["rep", "idiom", "count", "self", "narrow", "same", "cond"].contains(entry) {
+            if ["idiom", "count", "self", "narrow", "same", "cond"].contains(entry) {
                 continue;
             }
             let (dropped, entry) = entry.strip_prefix('-').map_or((false, *entry), |rest| (true, rest));
@@ -419,10 +419,6 @@ pub fn effects(
                 into.push(register);
             }
         }
-    }
-    if row.writes.contains(&"rep") {
-        let (count, rest) = found.writes.iter().partition(|one| one.full_register() == root("cx", 32).full_register());
-        (found.writes, found.maybe_writes) = (count, rest);
     }
     // `bsf ax, bx` leaves AX as it was when BX is zero: nothing is written for
     // certain.

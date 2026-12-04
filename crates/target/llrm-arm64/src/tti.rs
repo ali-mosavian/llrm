@@ -120,16 +120,28 @@ pub struct AArch64 {
     pub cpu: Cpu,
     /// `unroll_milliclocks_per_byte`; the tests' knob.
     pub unroll_rate: i64,
+    /// `Tuning::inline_threshold_o1`.
+    pub inline_threshold_o1: Option<i64>,
+    /// `Tuning::inline_trials_at_o1`.
+    pub inline_trials_at_o1: bool,
 }
 
 impl AArch64 {
     /// The profile of a `-mcpu` llrm supports.
+    /// The tuning table's -O1 inline entries were measured on `generic`
+    /// alone: `apple-m1` keeps the pin's.
     pub fn of_cpu(cpu: &str) -> Option<AArch64> {
-        match cpu {
-            "generic" => Some(AArch64 { cpu: Cpu::Generic, unroll_rate: UNROLL_MILLICLOCKS_PER_BYTE }),
-            "apple-m1" => Some(AArch64 { cpu: Cpu::AppleM1, unroll_rate: UNROLL_MILLICLOCKS_PER_BYTE }),
-            _ => None,
-        }
+        let (cpu, tuning) = match cpu {
+            "generic" => (Cpu::Generic, crate::dag::function::tuning()),
+            "apple-m1" => (Cpu::AppleM1, llrm_mir::target::Tuning::PIN),
+            _ => return None,
+        };
+        Some(AArch64 {
+            cpu,
+            unroll_rate: UNROLL_MILLICLOCKS_PER_BYTE,
+            inline_threshold_o1: tuning.inline_threshold_o1,
+            inline_trials_at_o1: tuning.inline_trials_at_o1,
+        })
     }
 
     /// `AArch64TargetLowering::isLegalAddressingMode` for an access of
@@ -575,6 +587,14 @@ pub(crate) fn vector_divide_by_constant_cost(
 }
 
 impl Tti for AArch64 {
+    fn inline_trials_at_o1(&self) -> bool {
+        self.inline_trials_at_o1
+    }
+
+    fn inline_second_round_at_o1(&self) -> bool {
+        self.inline_trials_at_o1
+    }
+
     /// DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32-b, exit 2026-12-12): see
     /// `Tuning::late_memcpyopt_at_size`. QB arm64 Os -116 B (dialog -92), no
     /// file worse.
@@ -796,6 +816,7 @@ impl Tti for AArch64 {
         level: u8,
     ) -> Option<i64> {
         match level {
+            1 => self.inline_threshold_o1,
             2 => self.cpu.inline_threshold_o2(),
             _ => None,
         }

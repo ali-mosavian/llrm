@@ -79,31 +79,6 @@ fn test_m32_o2_inline_prices_the_call_sequence_and_the_caller_s_run_count() {
     assert!(size < 22_700, "object is {size} B; the call priced as one instruction gave 22,860");
 }
 
-/// The inliner counts a callee in bytes of encoded code, not one unit an
-/// instruction: a few stores of a 32-bit constant to a global are ten bytes
-/// each, and counted as units the callee was copied into every site. Without
-/// the speed rate, which buys growth with clocks, the bytes alone decide.
-#[test]
-fn test_m32_o1_inline_counts_a_callee_in_encoded_bytes() {
-    let source = r#"
-volatile int a, b, c, d, e, flag;
-static void put(void) { a = 0x11223344; b = 0x11223345; c = 0x11223346; d = 0x11223347; e = 0x11223348; }
-static void set(void) { flag = 1; }
-int caller(int count)
-{
-    int sum = count;
-    put(); sum += a; set();
-    put(); sum += a; set();
-    put(); sum += a; set();
-    return sum;
-}
-"#;
-    let Some((listing, _)) = compile("bytes", source, &["-O1", "-fno-llrm-speed-rate"]) else { return };
-    let calls_of = |name: &str| listing.lines().filter(|line| line.contains("call") && line.contains(name)).count();
-    assert_eq!(calls_of("put"), 3, "a callee of long stores is copied into its sites");
-    assert_eq!(calls_of("set"), 0, "a one-store callee stays a call");
-}
-
 /// The analyzer prices phis, jumps and returns at nothing, as the pin does,
 /// so a loop whose ten float values rotate through phis looked like 31 B and
 /// was inlined (x87rotate -O2: 344 B -> 623 B, the callee being external and

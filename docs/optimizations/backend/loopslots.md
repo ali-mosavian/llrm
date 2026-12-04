@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/loopslots.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/loopslots.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/loopslots.rs sha256:ae088e9234f37b2a1e47ca4ce3342b1e23066a991a081017f65c096d9ec72b88 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/loopslots.rs sha256:d02da466b6ff8587af81a182773af46e477151cf7397b21ebff82c9749a7a8a1 -->
 
 # loopslots
 
@@ -18,7 +18,8 @@ MachineLICM does not hoist, and the pin has no 16-bit target to say).
 Loops are taken innermost first; a loop that overlaps one already taken is
 skipped.
 
-DEVIATE LS1 (2026-10-25): the pass used to run a second step, `promoted`,
+DEVIATE LS1-HOIST (owner x86-m16, exit 2026-12-31): the pin has no such
+pass. It used to run a second step, `promoted`,
 which gave a loop's word-wide spill slots registers the loop left free (a
 push and pop around the loop for a register that is live through). Retired:
 measured with it off against the same parent (own dists), m16 executed
