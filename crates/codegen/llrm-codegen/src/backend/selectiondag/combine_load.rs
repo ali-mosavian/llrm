@@ -8,9 +8,9 @@
 //! combiner holds no vectors or float memory types of another size). Exit:
 //! those ports. Owner w10. Review 2026-11-13.
 //!
-//! DEVIATE LS1 (owner m16, exit 2026-11-17): [`DagCombiner::split_dword_load`]
-//! splits a plain `i32` load read only as its two words. The pin's
-//! `ReduceLoadWidth`
+//! DEVIATE LS1-SPLIT-DWORD (owner x86-m16, exit 2026-12-31):
+//! [`DagCombiner::split_dword_load`] splits a plain `i32` load read only as its
+//! two words. The pin's `ReduceLoadWidth`
 //! ([pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L17095))
 //! narrows a load only when nothing else reads it; m16 only
 //! (`split_dword_loads`).
@@ -61,7 +61,7 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         Some(SDValue { node: node.node, res: 0 })
     }
 
-    /// DEVIATE LS1 (`split_dword_loads`): `trunc i16 L` and `trunc i16 (srl L,
+    /// DEVIATE LS1-SPLIT-DWORD. `trunc i16 L` and `trunc i16 (srl L,
     /// 16)` of a plain `i32` load `L` are loads of its two words. A use that is
     /// not a half keeps the one load.
     fn split_dword_load(
