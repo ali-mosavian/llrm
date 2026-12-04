@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -540,3 +541,34 @@ def test_a_guest_count_is_taken_once_per_column_and_a_native_one_three_times(tmp
             (base / qbclock.BUILD_TARGET).write_text("x")
         qbclock.instructions_bench([str(tmp_path / f"{arch}-O2")])
         assert len(calls) == 3 * expected, (arch, len(calls))
+
+
+def test_guest_columns_are_counted_at_once_and_host_columns_in_turn(tmp_path, monkeypatch):
+    """arm64 counted its columns one after another: 33 min a program, 6 h a level. Guests overlap; host timing runs must not."""
+    import threading
+
+    sys.path.insert(0, HERE)
+    import qbclock
+
+    live, peak, lock = [0], [0], threading.Lock()
+
+    def once(exe, prog, cwd, launcher=()):
+        with lock:
+            live[0] += 1
+            peak[0] = max(peak[0], live[0])
+        time.sleep(0.05)
+        with lock:
+            live[0] -= 1
+        return 1.0
+
+    monkeypatch.setattr(qbclock, "instructions_once", once)
+    for arch, expected in (("arm64", 3), ("m64", 1)):
+        peak[0] = 0
+        for column in ("ours", "gcc"):
+            base = tmp_path / f"{arch}-O2-{column}"
+            (base / "tools/bench").mkdir(parents=True)
+            (base / "tools/bench/p.bas").write_text("")
+            (base / qbclock.BUILD_TARGET).parent.mkdir(parents=True, exist_ok=True)
+            (base / qbclock.BUILD_TARGET).write_text("x")
+        qbclock.instructions_bench([str(tmp_path / f"{arch}-O2")])
+        assert peak[0] == expected, (arch, peak[0])

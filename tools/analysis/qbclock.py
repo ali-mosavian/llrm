@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -412,8 +413,13 @@ def instructions_bench(prefixes):
         print(given, f"instructions:u; {conditions}", flush=True)
         for prog in sorted(glob.glob(f"{prefix}-gcc/tools/bench/*.bas")):
             with tempfile.TemporaryDirectory() as scratch:
-                runs = 1 if launcher_of(prefix) else INSN_RUNS  # a guest count on the fixed clock does not move: A/A is the `again` column
-                got = {v: median([instructions_once(exes[v], prog, scratch, launcher_of(prefix)) for _ in range(runs)]) for v in [*variants, "again"]}
+                launcher = launcher_of(prefix)
+                runs = 1 if launcher else INSN_RUNS  # a guest count on the fixed clock does not move: A/A is the `again` column
+                names = [*variants, "again"]
+                # Guest traces are one text line per instruction (about 30 min a column): count the columns at once. Host runs stay serial, they are timing-sensitive.
+                with ThreadPoolExecutor(len(names) if launcher else 1) as pool:
+                    counts = list(pool.map(lambda v: median([instructions_once(exes[v], prog, scratch, launcher) for _ in range(runs)]), names))
+                got = dict(zip(names, counts))
             best = min(variants[1:], key=got.get)
             name = os.path.basename(prog)
             ratio, noise = got["ours"] / got[best], execcount.spread(got["ours"], got["again"])
