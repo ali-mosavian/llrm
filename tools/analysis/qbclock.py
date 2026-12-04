@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -365,9 +366,14 @@ def table(arch, level, dist, src, prefix):
 INSN_RUNS = 3  # instructions:u moves by a few hundred per run, not with the core's neighbours
 
 
-def instructions_once(exe, prog, cwd):
-    """instructions:u of one unpinned run of `exe prog`, main thread only (`execcount.count`)."""
-    got = execcount.count((), execcount.Run(Path(exe), (prog,), Path(cwd)), timeout=300)
+def launcher_of(prefix):
+    """The guest launcher for the build at `prefix` (its basename starts with the arch, as `ARCH-LEVEL`): arm64 runs under qemu-user, one instruction per block; x86 runs natively under perf."""
+    return ("qemu-aarch64",) if os.path.basename(prefix).startswith("arm64") else ()
+
+
+def instructions_once(exe, prog, cwd, launcher=()):
+    """instructions:u of one unpinned run of `exe prog`, main thread only (`execcount.count`); under `launcher` the guest instructions."""
+    got = execcount.count(launcher, execcount.Run(Path(exe), (prog,), Path(cwd)), timeout=300)
     if got is None:
         raise SystemExit(f"qbclock: perf read no instructions from {exe} {prog}")
     return float(got)
@@ -385,12 +391,20 @@ def staged_exes(exes, into):
     return {v: str(copy) for v, copy in zip(exes, copies)}
 
 
+def present_columns(prefix):
+    """(the columns whose build left an image, the columns whose build did not): a failed build leaves its directory behind and must not read as a column."""
+    found = [(v, os.path.exists(f"{prefix}-{v}/{BUILD_TARGET}")) for v in ("ours", "gcc", "clang") if os.path.isdir(f"{prefix}-{v}")]
+    return [v for v, ok in found if ok], [v for v, ok in found if not ok]
+
+
 def instructions_bench(prefixes):
     """Per program ours/best instructions:u (best: the fewer of the other columns, median of INSN_RUNS runs each), then the geomean, worse count and worst program."""
     for given in prefixes:
         prefix = os.path.abspath(given)
-        variants = [v for v in ("ours", "gcc", "clang") if os.path.isdir(f"{prefix}-{v}")]
+        variants, missing = present_columns(prefix)
         ratios = []
+        if missing:
+            print(given, f"COLUMN MISSING {missing}: its build left no image; the best column is over the others", flush=True)
         bins = tempfile.mkdtemp(prefix="qbclock-bins-")
         # `again` is ours under another name of the same length: the A/A whose spread is each program's noise.
         exes = staged_columns(prefix, variants, bins)
@@ -399,7 +413,13 @@ def instructions_bench(prefixes):
         print(given, f"instructions:u; {conditions}", flush=True)
         for prog in sorted(glob.glob(f"{prefix}-gcc/tools/bench/*.bas")):
             with tempfile.TemporaryDirectory() as scratch:
-                got = {v: median([instructions_once(exes[v], prog, scratch) for _ in range(INSN_RUNS)]) for v in [*variants, "again"]}
+                launcher = launcher_of(prefix)
+                runs = 1 if launcher else INSN_RUNS  # a guest count on the fixed clock does not move: A/A is the `again` column
+                names = [*variants, "again"]
+                # Guest traces are one text line per instruction (about 30 min a column): count the columns at once. Host runs stay serial, they are timing-sensitive.
+                with ThreadPoolExecutor(len(names) if launcher else 1) as pool:
+                    counts = list(pool.map(lambda v: median([instructions_once(exes[v], prog, scratch, launcher) for _ in range(runs)]), names))
+                got = dict(zip(names, counts))
             best = min(variants[1:], key=got.get)
             name = os.path.basename(prog)
             ratio, noise = got["ours"] / got[best], execcount.spread(got["ours"], got["again"])
