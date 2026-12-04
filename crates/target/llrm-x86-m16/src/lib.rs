@@ -44,6 +44,16 @@ pub fn realigned_above() -> Option<u64> {
     table.get("realigned_above").and_then(|one| one.as_integer()).and_then(|one| u64::try_from(one).ok())
 }
 
+/// `realigned_pointer` of `DATALAYOUT_TOML`: the register's name, its bytes and
+/// the span.
+pub fn realigned_pointer() -> Option<(String, u32, i64)> {
+    let table: toml::Table = DATALAYOUT_TOML.parse().expect("real mode's datalayout.toml parses");
+    let one = table.get("realigned_pointer")?;
+    let number = |key: &str| one.get(key).and_then(|found| found.as_integer()).expect("a number");
+    let register = one.get("register").and_then(|found| found.as_str()).expect("a register");
+    Some((register.to_owned(), u32::try_from(number("bytes")).expect("a width"), number("span")))
+}
+
 /// `emitted_global_alignments` of `DATALAYOUT_TOML`.
 pub fn emitted_global_alignments() -> Option<&'static str> {
     static SPECS: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| {
@@ -110,6 +120,11 @@ fn cost_model(prices: &llrm_target::CpuPrices) -> std::rc::Rc<dyn llrm_mir::targ
 }
 
 impl llrm_target::Target for M16 {
+    fn realigned_pointer(&self) -> Option<llrm_target::RealignedPointer> {
+        let (register, bytes, span) = realigned_pointer()?;
+        Some(llrm_target::RealignedPointer { register: self.register_named(&register), bytes, span })
+    }
+
     fn fixed_copies_at(&self) -> llrm_target::FixedCopiesAt {
         llrm_target::FixedCopiesAt::AfterCoalescer
     }

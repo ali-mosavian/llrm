@@ -29,6 +29,9 @@ emitted_global_alignments = "i32:32-i64:32-f32:32-f64:32-f80:32-p1:32:32:32:16-p
 # Machine::realigned_above, Machine::max_alloca_align.
 kept_stack_align = 2
 realigned_above = 4
+# SP addresses nothing in real mode, so a realigned frame is reached through ESP, which the entry ands with
+# `span - align`: its upper word is cleared with the low bits. A 16-bit index cannot join it.
+realigned_pointer = { register = "esp", bytes = 4, span = 0x10000 }
 max_alloca_align = 32
 
 # The operations this machine has no instruction for, which the compiler expands before selection: fptoui to a 64-bit integer

@@ -1238,7 +1238,7 @@ pub fn realign_refusal(procedure: &Procedure) -> Option<String> {
     let body = &procedure.body;
     let why = if procedure.entry != 0
         || procedure.interrupt.is_some()
-        || (procedure.far && matches!(body.bits, 32 | 64))
+        || (procedure.far && procedure.registers.realigned.is_none())
         || procedure.stack_check.is_some()
         || procedure.callees.values().any(|one| one.code.as_ref().is_some_and(|code| !code.is_empty()))
     {
@@ -1596,19 +1596,16 @@ fn lowered(
             let from = ir::Mem { through: FRAME, offset, disp_width: 2, ..ir::Mem::new(None, 2) };
             semantics(Operation::Address, "lea", vec![sp_reg()], vec![Loc::Mem(from)])
         }
-        // Real mode ands ESP and clears its upper word with the low bits: the
-        // slots are reached as `[esp+n]`.
-        Op::AndSp(align) if procedure.body.bits == 16 => {
-            let esp = Loc::Reg(ir::Reg { register: RegId::ESP, width: 4 });
-            let mask = Loc::Imm(ir::Imm { value: 0x1_0000 - align as i64, width: 4, address: None });
-            semantics(Operation::Binary, "and", vec![esp.clone()], vec![esp, mask])
+        Op::AndSp(align) => {
+            let (anded, mask) = match procedure.registers.realigned {
+                Some(through) => (
+                    Loc::Reg(ir::Reg { register: through.register, width: through.bytes }),
+                    ir::Imm { value: through.span - align as i64, width: through.bytes, address: None },
+                ),
+                None => (sp_reg(), ir::Imm { value: -(align as i64), width: 2, address: None }),
+            };
+            semantics(Operation::Binary, "and", vec![anded.clone()], vec![anded, Loc::Imm(mask)])
         }
-        Op::AndSp(align) => semantics(
-            Operation::Binary,
-            "and",
-            vec![sp_reg()],
-            vec![sp_reg(), Loc::Imm(ir::Imm { value: -(align as i64), width: 2, address: None })],
-        ),
         Op::SubSp(bytes) => adjust("sub", bytes),
         Op::AddSp(bytes) => adjust("add", bytes),
     };
@@ -2958,10 +2955,11 @@ fn built(
                         .chain(what.sources.iter())
                         .enumerate()
                         .filter_map(|(index, place)| {
-                            below_top(place, bytes + pushed, procedure.body.bits).map(|placed| (index, placed))
+                            below_top(place, bytes + pushed, procedure.registers.realigned)
+                                .map(|placed| (index, placed))
                         })
                         .collect();
-                    if procedure.body.bits == 16
+                    if procedure.registers.realigned.is_some()
                         && shifted.iter().any(|(_, placed)| placed.address().is_some_and(|at| indexed(&at)))
                     {
                         return Err(kept(&format!("with an indexed slot at {what:?}")));
@@ -3210,10 +3208,9 @@ fn stack_adjustment(what: &Semantics) -> Option<i64> {
 fn below_top(
     place: &Loc,
     bytes: i64,
-    bits: u32,
+    realigned: Option<llrm_target::RealignedPointer>,
 ) -> Option<Loc> {
-    // Real mode's stack pointer addresses nothing; its 32-bit form does.
-    let through = if bits == 16 { RegId::ESP } else { STACK };
+    let through = realigned.map_or(STACK, |one| one.register);
     let at = place.address()?;
     // A cell in a slot (`slot_tag`) is below the top even at displacement 0:
     // a strength-reduced index runs from -N up to it (`[ebp + esi]`, esi from
@@ -3239,9 +3236,6 @@ fn pushed_bytes(
     procedure: &Procedure,
 ) -> i64 {
     let slot = procedure.registers.slot;
-    if procedure.body.bits == 64 {
-        return slot;
-    }
     let wide = match places.first() {
         Some(Loc::Imm(imm)) => i64::from(imm.width),
         Some(Loc::Reg(one)) => i64::from(one.width),
@@ -5452,6 +5446,7 @@ mod tests {
             free: false,
             kept: false,
             exit_cfi: true,
+            realigned: None,
             saved_first: false,
         };
         let procedure = Procedure {
@@ -5510,6 +5505,7 @@ mod tests {
             free: false,
             kept: false,
             exit_cfi: true,
+            realigned: None,
             saved_first: false,
         };
         let procedure = Procedure {
@@ -5572,6 +5568,7 @@ mod tests {
                 free: false,
                 kept: false,
                 exit_cfi: true,
+                realigned: None,
                 saved_first: false,
             };
             let procedure = Procedure {
@@ -5653,6 +5650,7 @@ mod tests {
             free: false,
             kept: false,
             exit_cfi: true,
+            realigned: None,
             saved_first: false,
         };
         let procedure = Procedure {
@@ -5836,6 +5834,7 @@ mod tests {
             free: false,
             kept: false,
             exit_cfi: true,
+            realigned: None,
             saved_first: false,
         };
         let procedure = Procedure {
@@ -6032,6 +6031,7 @@ mod tests {
                 free: false,
                 kept: false,
                 exit_cfi: true,
+                realigned: None,
                 red_zone: 0,
                 saved_first: false,
             };
