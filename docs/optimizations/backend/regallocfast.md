@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/regallocfast.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/regallocfast.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/regallocfast.rs sha256:f193f5ef1ac6c8d4b6baab3e9b253a126d8bb3d5589874537904b6d8238afc52 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/regallocfast.rs sha256:cd22e88b90807c571501885dccc6269243b2d085618dcc41b80aa5db8ec17ad3 -->
 
 # regallocfast
 
@@ -21,16 +21,17 @@ with a pin stand for physical registers: the use of one is `usePhysReg`, its
 def `definePhysReg`/`freePhysReg`. An instruction's `clobbers` are its
 register mask.
 
-DEVIATE R1 (owner anyisa, exit 2026-12-31): the static copy hints are one level
-deep (an argument's arrival, a copy out of a pinned value); `traceCopies`
-follows no chain of copies (the pin follows three). A use copied into a
-value already placed takes that value's register, so a chain ending in an
-argument register is followed to its end.
+DEVIATE R1 (owner anyisa, exit 2026-12-31): the static copy hints are one
+level deep (an argument's arrival, a copy out of a pinned value);
+`traceCopies` follows no chain of copies (the pin follows three). A use
+copied into a value already placed takes that value's register, so a chain
+ending in an argument register is followed to its end.
 
-DEVIATE R2 (owner anyisa, exit 2026-12-31): a body this does not cover is left
-to the greedy allocator (`Fallback`): x87 or SSE values, segment registers,
-a def narrower than its value, a pinned value that crosses blocks, a copy
-group that reads what an earlier member wrote, or no register to take.
+DEVIATE R2 (owner anyisa, exit 2026-12-31): a body this does not cover is
+left to the greedy allocator (`Fallback`): x87 or SSE values, segment
+registers, a def narrower than its value, a pinned value that crosses
+blocks, a copy group that reads what an earlier member wrote, or no register
+to take.
 
 DEVIATE R3 (owner anyisa, exit 2026-12-31): no `DBG_VALUE` to move onto a
 spill slot: LIR keeps `-g` as tags on instructions, which stay on the

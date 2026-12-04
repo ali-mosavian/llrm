@@ -1516,12 +1516,8 @@ fn the_size_rule_leaves_a_speed_caller_at_o1_to_the_pin_by_default() {
         by_rate: 0,
         rate_cuts_under_bar: true,
     };
-    let tti = PolicyOnly(
-        policy,
-        Some(false),
-        false,
-        llrm_mir::tti::Tti::opt_size_inline_rule_at_o1(&llrm_mir::tti::Basic),
-    );
+    let tti =
+        PolicyOnly(policy, Some(false), false, llrm_mir::tti::Tti::opt_size_inline_rule_at_o1(&llrm_mir::tti::Basic));
     let params = InlineParams { compute_full_inline_cost: true, o1_bound: true, ..InlineParams::from_level(2) };
     let (cost, threshold) = priced_params(COMPARE_LOOP, 0, false, CallerSize::Speed, Some(&tti), params, (2, false));
     assert!(cost < threshold, "-O1 held a growing inline the pin takes");
@@ -1569,8 +1565,7 @@ b0:
 fn a_constant_loop_bound_exempts_a_copy_from_the_rate_where_the_target_hints_it() {
     use llrm_mir::tti::InlinePolicy;
     let policy = InlinePolicy { by_rate: 250_000, ..InlinePolicy::PIN };
-    let (hints, silent) =
-        (PolicyOnly(policy, Some(true), true, false), PolicyOnly(policy, Some(true), false, false));
+    let (hints, silent) = (PolicyOnly(policy, Some(true), true, false), PolicyOnly(policy, Some(true), false, false));
     let inlined = |tti: &dyn llrm_mir::tti::Tti, at| {
         let (cost, threshold) = priced_with(BOUNDED_LOOP, at, false, CallerSize::Speed, Some(tti));
         cost < threshold

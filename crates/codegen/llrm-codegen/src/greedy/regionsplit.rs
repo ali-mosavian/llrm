@@ -1041,12 +1041,13 @@ impl Splitter<'_, '_> {
         virt: &Rc<LiveInterval>,
         remat_defs_free: bool,
     ) -> BlockFrequency {
-        // DEVIATE CSR4 (owner greedy-subreg, exit 2026-12-31; with CSR3 `csr_spill_first`, ours not
-        // the pin's; the pin's caller is `tryAssignCSRFirstTime`): a
-        // rematerializable range is not stored, and its definition goes
-        // when every use recomputes the value, so the writes cost
-        // nothing. Only for `csr_spill_first` targets; LLVM
-        // charges them (its callee-saved cost is too small to matter).
+        // DEVIATE CSR4 (owner greedy-subreg, exit 2026-12-31; with CSR3
+        // `csr_spill_first`, ours not the pin's; the pin's caller is
+        // `tryAssignCSRFirstTime`): a rematerializable range is not
+        // stored, and its definition goes when every use recomputes the
+        // value, so the writes cost nothing. Only for `csr_spill_first`
+        // targets; LLVM charges them (its callee-saved cost is too
+        // small to matter).
         let writes_free = remat_defs_free && self.ss.env.is_rematerializable(virt.reg());
         let mut cost = 0u64;
         let mut seen: Vec<(InstrKey, bool, bool)> = Vec::new();

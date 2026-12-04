@@ -141,14 +141,20 @@ fn code_that_declares_no_frame_has_no_unwind_data() {
 }
 
 /// A frame over the first `length` bytes of section 0 with these directives.
-fn declared(length: usize, seh: Vec<(usize, Seh)>) -> llrm_object::Frame {
+fn declared(
+    length: usize,
+    seh: Vec<(usize, Seh)>,
+) -> llrm_object::Frame {
     llrm_object::Frame { section: 0, offset: 0, length, rows: Vec::new(), cfi: Vec::new(), seh }
 }
 
 #[test]
 fn a_prologue_the_codes_cannot_say_is_refused() {
     // sub rsp,12
-    let error = from_prologue("f", &[0x48, 0x83, 0xEC, 0x0C, 0xC3]).and_then(|info| info.bytes().map_err(Unsupported)).err().expect("refused");
+    let error = from_prologue("f", &[0x48, 0x83, 0xEC, 0x0C, 0xC3])
+        .and_then(|info| info.bytes().map_err(Unsupported))
+        .err()
+        .expect("refused");
     assert!(error.0.contains("multiple of 8"), "{error}");
 }
 

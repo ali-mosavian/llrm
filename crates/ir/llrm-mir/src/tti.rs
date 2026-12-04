@@ -3802,11 +3802,11 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-N (owner 6502, exit 2026-12-31): integer widths LSR takes as native induction variables
-    /// besides the datalayout's `n`. The pin's `IVUsers` skips every type
-    /// `isLegalInteger` refuses, so on a datalayout of `n8` no 16- or 32-bit
-    /// counter, product or pointer is reduced. None: the datalayout's.
-    /// Held at `-Os` too.
+    /// DEVIATE LSR-N (owner 6502, exit 2026-12-31): integer widths LSR takes as
+    /// native induction variables besides the datalayout's `n`. The pin's
+    /// `IVUsers` skips every type `isLegalInteger` refuses, so on a
+    /// datalayout of `n8` no 16- or 32-bit counter, product or pointer is
+    /// reduced. None: the datalayout's. Held at `-Os` too.
     fn lsr_native_integer_widths(&self) -> &'static [u32] {
         &[]
     }

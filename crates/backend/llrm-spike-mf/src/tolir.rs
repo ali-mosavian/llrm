@@ -655,8 +655,9 @@ fn convert<T: Target>(
                 }
             }
         }
-        // DEVIATE 2b (owner greedy-subreg, exit 2026-12-31): greedy is not given a block no path reaches (LLVM
-        // removes them first); `from_lir` returns it as it was.
+        // DEVIATE 2b (owner greedy-subreg, exit 2026-12-31): greedy is not
+        // given a block no path reaches (LLVM removes them first);
+        // `from_lir` returns it as it was.
         let mut position = 0;
         while reachable[at] && position < block.insts.len() {
             let inst = &block.insts[position];
