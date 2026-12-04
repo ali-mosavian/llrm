@@ -939,7 +939,7 @@ pub struct Tuning {
     /// counts pieces (`MaxStoresPerMemcpyOptSize`). gcc -Os calls from 32 B
     /// (mv64 10 B against the pin's 31). None: the pin's pieces.
     pub size_copy_price: Option<CopyPrice>,
-    /// DEVIATE REC5-1 (owner x86, exit 2026-11-20): IPSCCP widens a range that
+    /// DEVIATE REC5-1 (owner x86, exit 2026-12-31): IPSCCP widens a range that
     /// keeps growing to its half-line, keeping the sign, not to overdefined
     /// (the pin). recpow -O2: `i % 97` of a loop counter was a signed divide
     /// all the way into the callee.

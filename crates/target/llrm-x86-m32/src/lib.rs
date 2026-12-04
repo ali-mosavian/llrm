@@ -409,7 +409,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // -1 (ring) and +1 (tile). `modelclk.py` does not price the prefix
         // (ring 60354 clk either way), so there is no clock re-measure yet.
         prefixed_16_bit_counters: true,
-        // DEVIATE REC5-1 (owner x86, exit 2026-11-20), not at -Os:
+        // DEVIATE REC5-1 (owner x86, exit 2026-12-31), not at -Os:
         // see `Tuning::ipsccp_widen_keeps_sign`.
         ipsccp_widen_keeps_sign: true,
         ..llrm_mir::target::Tuning::PIN

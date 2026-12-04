@@ -657,7 +657,7 @@ impl llrm_target::Target for M64 {
                             // and -O3, not gcc's 8.
                             recursive_inlining_depth: Some((2, 2)),
                             // DEVIATE REC5-1 (owner x86,
-                            // exit 2026-11-20), as m32.
+                            // exit 2026-12-31), as m32.
                             ipsccp_widen_keeps_sign: true,
                             ipsccp_widen_keeps_sign_at_size: true,
                             // DEVIATE UJ2 (owner x86-m64, exit 2026-12-31 or
