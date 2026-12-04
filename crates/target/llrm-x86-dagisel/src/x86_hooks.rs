@@ -596,7 +596,7 @@ impl<D: AddrDag> X86Predicates<D> for X86Hooks {
             if constant.is_some_and(|c| i8::try_from(c).is_ok()) {
                 continue;
             }
-            // DEVIATE SD610 (owner x86, exit 2026-11-20): the
+            // DEVIATE SD610 (owner x86, exit 2026-12-31): the
             // pin skips a sign-extended 8-bit immediate because the ALU
             // opcode has a short encoding; `and r32, 0xffff` has one too,
             // `movzx r32, r16` (3 bytes, every register has a word part),

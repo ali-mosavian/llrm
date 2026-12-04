@@ -94,7 +94,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // change, +0.087% bytes in all; caps of 5000 and 10000 change
         // nothing.
         trial_insts_max: Some(TRIAL_INSTS_MAX),
-        // DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2026-11-24): fill_nest
+        // DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2026-12-31): fill_nest
         // -O2 filled 4096 words by a loop, 5 clk a word, where `rep stosw`
         // is 4.
         fills_pattern_at_speed: true,

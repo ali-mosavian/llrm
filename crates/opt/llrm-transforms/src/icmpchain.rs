@@ -269,7 +269,7 @@ pub fn folded(
     if !chain_root {
         return false;
     }
-    // DEVIATE SD547 (owner anyisa, exit 2026-11-20): a size build keeps a
+    // DEVIATE SD547 (owner anyisa, exit 2026-12-31): a size build keeps a
     // branch on a chain whose value has other users. The value is computed
     // anyway; the switch tests `x` again at each branch (pack_ref -Os: a
     // reload and two compares per iteration; m32 -31 B, m64 -20 B). gcc's

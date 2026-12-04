@@ -677,7 +677,7 @@ impl llrm_target::Target for M64 {
                             // DEVIATE ZIMM-M64 (owner x86-m64, exit
                             // 2026-12-31): see Tuning.
                             zext_imm_is_basic: true,
-                            // DEVIATE MEM-OS (owner anyisa, exit 2026-11-14):
+                            // DEVIATE MEM-OS (owner anyisa, exit 2026-12-31):
                             // see Tuning. A piece is a load and a store
                             // at `[reg+disp8]` (`movups` and a qword 4 + 4, a
                             // dword and a byte 3 + 3, a word 4 + 4); the call

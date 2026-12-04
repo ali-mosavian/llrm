@@ -58,7 +58,7 @@ pub struct Tuning {
     /// is the clock chain where `speed_milliclocks_per_byte` pays for its
     /// bytes (m16 -O2); false: the pin's `imul`.
     pub multiply_chains_at_speed: bool,
-    /// DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2026-11-24): isel fills a
+    /// DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2026-12-31): isel fills a
     /// word or dword pattern with `rep stosw`/`rep stosd`, so
     /// `LoopIdiomRecognize` forms the fill with no `memset_pattern16` and the
     /// pre-ISel store loop is not made, at the speeds the fill's price pays
@@ -927,7 +927,7 @@ pub struct Tuning {
     /// DEVIATE IND-PREFIX (`Tti::narrow_counter_is_taxed`): 16-bit counters
     /// are widened like illegal ones, for the operand-size prefix.
     pub prefixed_16_bit_counters: bool,
-    /// DEVIATE MEM-OS (owner anyisa, exit 2026-11-14), the neighbour of SD541:
+    /// DEVIATE MEM-OS (owner anyisa, exit 2026-12-31), the neighbour of SD541:
     /// tuned for size, a constant `memcpy`/`memmove` whose load and store
     /// pieces take more bytes than the call of the library routine (`mov
     /// edx, n` and the call) is the call, at the target's `CopyPrice`. The pin
