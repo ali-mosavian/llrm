@@ -29,7 +29,7 @@ Where the QB product stands against the best of gcc-15 and the pin's clang, per 
 | m68k-68020 | O3 | 125/126 | 507789 | 637446 | 0.8200 | 24 | nheap.c +426 |
 | m68k-68020 | Os | 125/126 | 347765 | 389967 | 0.9608 | 40 | link.c +496 |
 
-The m68k rows read 125 of 126: `pfpu.c` is refused on both sides. The m68k gcc bar is mixed: `pfpu.c` goes through llrm-cc and `align8.h` is shared. The m68k libc floor is the 68020, and both columns link the same compiler-rt archive (llrm's), so neither column carries a libgcc. A 68000 build counted on a 68020 CPU is a known limit of the m68k instruction column (none exists yet); no 68000 clocks are claimed.
+The m68k rows read 125 of 126: `pfpu.c` needs `FE_DOWNWARD` and the other fenv modes, which the m68k `fenv.h` declares only with an FPU. gcc (soft-float) fails it on both CPUs; ours fails it at 68000 and compiles it at 68020, where there is no gcc cell to compare. The m68k gcc bar is mixed: `pfpu.c` goes through llrm-cc and `align8.h` is shared. The m68k libc floor is the 68020, and both columns link the same compiler-rt archive (llrm's), so neither column carries a libgcc. A 68000 build counted on a 68020 CPU is a known limit of the m68k instruction column (none exists yet); no 68000 clocks are claimed.
 
 ## Instructions
 
@@ -46,7 +46,7 @@ The m68k rows read 125 of 126: `pfpu.c` is refused on both sides. The m68k gcc b
 | arm64 | O1 | pending | | | | running |
 | arm64 | O2 | pending | | | | running |
 | arm64 | O3 | pending | | | | running |
-| m68k | all | not measured | | | | no m68k hosted QB build yet (the musl sysroot script and runner.env `M68K_MUSL` land with it) |
+| m68k | all | not measured | | | | not measured: `pfpu.c` (long double + fenv, FE_* needs an FPU) fails gcc soft-float, and ours at 68000 |
 
 Os is not measured for instructions (it is judged by bytes).
 
