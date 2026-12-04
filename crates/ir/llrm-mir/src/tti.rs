@@ -1722,8 +1722,8 @@ pub trait Tti {
         false
     }
 
-    /// Deviations ROTATION-TRIAL and ROTATION-TRIAL-ARM64 (beyond the pin, exit
-    /// 2026-12-05): at a size build a counted loop RS1 still rotates is
+    /// Deviations ROTATION-TRIAL (exit 2026-12-31) and ROTATION-TRIAL-ARM64
+    /// (beyond the pin): at a size build a counted loop RS1 still rotates is
     /// also tried unrotated in a second compile, and the smaller object is
     /// kept. Needs [`Self::rotation_guard_must_fold_at_size`]. False: no
     /// trial. DEVIATE ROTATION-HOT (beyond the pin, owner x86-m32, exit
@@ -3113,7 +3113,7 @@ pub trait Tti {
         div_rem_by_constant
     }
 
-    /// DEVIATE ZIMM (M64-ZIMM-CRC): a zero-extended 32-bit constant that is
+    /// Part of ZIMM-M64: a zero-extended 32-bit constant that is
     /// one arm of a `select` beside zero. The target turns it into a mask
     /// `and` with the constant as an immediate, so hoisting it only holds a
     /// register. The pin's `preferToKeepConstantsAttached` has no such case.
@@ -3666,7 +3666,7 @@ pub trait Tti {
 
     /// Whether a one-register formula of the first use makes its register a
     /// loser for the later uses (`VisitedRegs`, `SolveRecurse` L5600): the
-    /// pin's rule. DEVIATE LS1 turns it off where the target has too few
+    /// pin's rule. DEVIATE LS1-LSR turns it off where the target has too few
     /// registers for the narrower search to hide a counter that serves two
     /// uses.
     fn lsr_visited_registers_lose(&self) -> bool {

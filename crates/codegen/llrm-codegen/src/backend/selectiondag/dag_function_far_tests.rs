@@ -1354,3 +1354,35 @@ fn a_module_with_an_interrupt_handler_keeps_ss_on_its_stack_pointers() {
     let segments = stack_pointer_segments_of(&text, &crate::backend::target::SHARED_STACK);
     assert!(segments.contains(&RegId::SS), "{segments:?}");
 }
+
+const HUGE_AT_64K: &str = "target datalayout = \"@m16-datalayout@-ni:2:3\"
+define i16 @f(ptr %q) {
+entry:
+  %p = load ptr addrspace(3), ptr %q
+  %g = getelementptr i8, ptr addrspace(3) %p, i32 65536
+  %v = load i16, ptr addrspace(3) %g
+  ret i16 %v
+}
+";
+
+/// A step of 65536 moves a huge pointer's selector and not its offset. The
+/// emitter gave the cell the selector loaded with that offset, so
+/// `items(5,161)` of a huge array read 0 for 457 (hugelp, hugerg).
+#[test]
+fn a_huge_step_of_a_whole_segment_reads_through_the_stepped_selector() {
+    let module = llrm_mir::parse::module(m16_ir(HUGE_AT_64K)).expect("parses");
+    let done = selected(&module, "f", &llrm_x86_m16::M16, crate::backend::cpu::profile("486").expect("a cpu"), &[])
+        .unwrap_or_else(|e| panic!("{}", e.0));
+    let insns: Vec<_> = done.body.blocks.iter().flat_map(|block| block.insns.iter()).collect();
+    let through = insns
+        .iter()
+        .filter_map(|one| one.what.as_ref())
+        .flat_map(|what| what.sources.iter())
+        .find_map(|place| match place {
+            crate::model::ir::Loc::Mem(cell) => cell.selector,
+            _ => None,
+        })
+        .expect("a far read");
+    let made = insns.iter().find(|one| one.defines.contains(&through.value)).expect("the selector's definition");
+    assert_eq!(made.what.as_ref().and_then(|what| what.name.as_deref()), Some("add"), "{insns:#?}");
+}
