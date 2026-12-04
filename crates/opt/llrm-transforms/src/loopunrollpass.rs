@@ -1112,6 +1112,18 @@ fn should_full_unroll(
     // When computing the unrolled size, note that BEInsns are not replicated
     // like the rest of the loop body.
     let unrolled_size = uce.unrolled_loop_size(up, full_unroll_trip_count);
+    // DEVIATE UNROLL-O1: a loop with early exits is not grown at -O1
+    // (`unroll_early_exits_never_grow_at_o1`), whatever prices it below.
+    if run.options.opt_level == 1
+        && !run.options.opt_size
+        && run.tti.unroll_early_exits_never_grow_at_o1()
+        && trial::active().is_none()
+        && lp.get_exiting_blocks(run.function).len() > 1
+        && !never_grows(run, se, analyzed, lp, eph, full_unroll_trip_count, uce, up, unrolled_size)
+    {
+        why(run, lp, "kept: unrolling a loop with early exits grows it");
+        return None;
+    }
     // DEVIATE UNROLL-O1: at -O1 on a target that says so, the copies must not
     // cost more than the rolled loop: by size, or by the cost the analysis
     // finds once the trip's constants fold (gcc's size-neutral complete
