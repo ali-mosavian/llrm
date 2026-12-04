@@ -965,6 +965,21 @@ fn test_a_copy_that_only_makes_a_loop_bound_known_waits_for_o3() {
     assert_eq!((cloned(false), cloned(true)), (false, true));
 }
 
+/// A known loop bound the unroller cannot take whole (400 trips) is a reason to
+/// copy as much as one it can (4): gcc's hint counts any known bound. The
+/// limit this once had (IPACP-LOOPS) held nbody -O2 and recpow back only at
+/// -O2, where `cp_hint_clones` already waits for -O3.
+#[test]
+fn test_a_loop_bound_past_the_peel_limit_clones_as_a_short_one_does() {
+    let cloned = |trips: &str| {
+        let text = TWO_CONTEXTS.replace("i16 4,", &format!("i16 {trips},")).replace("i16 5,", &format!("i16 {trips},"));
+        let mut module = parsed(&text);
+        stepped(&mut module, &["f", "g"], 20, Threshold { cp_clone: Some(true), ..Threshold::none() });
+        module.named("g.constprop.1").is_some()
+    };
+    assert_eq!((cloned("4"), cloned("400")), (true, true));
+}
+
 /// `fib(20)` credited clones for 19 and 18 but counted only the first's size:
 /// m64 fib -O2 grew 424 -> 595 B and 12.7 k -> 19.1 k clocks. A chain pays for
 /// every clone it credits (gcc's `prop_size_cost`).
