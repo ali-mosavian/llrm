@@ -1034,6 +1034,24 @@ fn cond_code(predicate: IntPredicate) -> CondCode {
 }
 
 impl Builder<'_> {
+    /// `EVT::getVectorVT` of a whole-byte lane: the type legalizer widens a
+    /// lane count no `MVT` has to the next power of two, and splits a power of
+    /// two (`<64 x i32>`) to the vectors a register class holds.
+    fn vector_type(
+        lane: MVT,
+        count: u32,
+    ) -> Option<EVT> {
+        if let Some(vector) = MVT::vector(lane, count) {
+            return Some(EVT::Simple(vector));
+        }
+        let held = if count.is_power_of_two() {
+            count > 1 && MVT::vectors().any(|vector| vector.element() == Some(lane))
+        } else {
+            MVT::vector(lane, count.next_power_of_two()).is_some()
+        };
+        (EVT::Simple(lane).size_in_bits() % 8 == 0 && held).then(|| EVT::vector(lane, count))
+    }
+
     fn type_of(
         &self,
         ty: TypeId,
@@ -1060,21 +1078,12 @@ impl Builder<'_> {
                     // A lane count no `MVT` has (`<3 x i8>`) is an extended
                     // vector type: the type legalizer widens it.
                     Type::Int(bits) => MVT::integer(*bits)
-                        .and_then(|lane| {
-                            MVT::vector(lane, *count)
-                                .map(EVT::Simple)
-                                .or_else(
-                                    || (EVT::Simple(lane).size_in_bits() % 8 == 0
-                                        && !count.is_power_of_two()
-                                        && MVT::vector(lane, count.next_power_of_two()).is_some())
-                                    .then(|| EVT::vector(lane, *count)),
-                                )
-                        })
+                        .and_then(|lane| Self::vector_type(lane, *count))
                         .ok_or(Refused("vector with no register class")),
                     // `v4f32`, `v2f64`
                     Type::Float(kind @ (llrm_mir::types::FloatKind::Float | llrm_mir::types::FloatKind::Double)) => {
                         let lane = if matches!(kind, llrm_mir::types::FloatKind::Float) { MVT::F32 } else { MVT::F64 };
-                        MVT::vector(lane, *count).map(EVT::Simple).ok_or(Refused("vector with no register class"))
+                        Self::vector_type(lane, *count).ok_or(Refused("vector with no register class"))
                     }
                     _ => Err(Refused("vector with no register class")),
                 }
@@ -1112,14 +1121,18 @@ impl Builder<'_> {
         &self,
         vt: EVT,
     ) -> Result<(EVT, usize), Refused> {
-        let (EVT::Simple(mvt), true) = (vt, vt.is_vector()) else {
-            return Err(Refused("vector with no register class"));
+        let refused = Refused("vector with no register class");
+        let (element, mut lanes) = match vt {
+            EVT::Simple(mvt) if vt.is_vector() => {
+                if let Some(&(_, register)) = self.target.vector_registers.iter().find(|&&(from, _)| from == mvt) {
+                    return Ok((EVT::Simple(register), 1));
+                }
+                (mvt.element().ok_or(refused)?, mvt.lanes().ok_or(refused)?)
+            }
+            EVT::Vector(element, lanes) if lanes.is_power_of_two() => (element, lanes),
+            _ => return Err(refused),
         };
-        if let Some(&(_, register)) = self.target.vector_registers.iter().find(|&&(from, _)| from == mvt) {
-            return Ok((EVT::Simple(register), 1));
-        }
-        let element = mvt.element().ok_or(Refused("vector with no register class"))?;
-        let (mut lanes, mut count) = (mvt.lanes().ok_or(Refused("vector with no register class"))?, 1usize);
+        let mut count = 1usize;
         loop {
             match MVT::vector(element, lanes) {
                 Some(half) if self.target.legal_vectors.contains(&half) => return Ok((EVT::Simple(half), count)),
@@ -2340,7 +2353,7 @@ impl Builder<'_> {
                 variadic,
                 direct,
                 first,
-                arguments,
+                &arguments.iter().copied().map(Some).collect::<Vec<_>>(),
                 &as_caller,
                 unused_x87_result,
             )
