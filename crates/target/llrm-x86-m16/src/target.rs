@@ -357,14 +357,13 @@ impl Machine for Dos {
                 x87_share_negated_products: true,
                 unroll_promotion_fits_x87_stack: true,
                 x87_zero_fill_at_size: true,
-                // DEVIATE SLOTS-LOOPWIDTH (owner greedy-subreg, exit
-                // 2026-12-31): the pin's ColorSlot shares any two slots whose
-                // ranges do not overlap. Here a word shares no slot a double
-                // word holds through a loop: stft_fixed -O2 -523266 clk and -3
-                // B, jpeg_fixed -Os -2 B; open rows (oversight rules):
-                // jpeg_single C -Os +1 B (-217 clk), jpeg_fixed and jpeg_single
-                // nib -O2 +1 B each (-1 clk).
-                slots_loop_width_rule: true,
+                // The pin's ColorSlot: any two slots whose ranges do not
+                // overlap share. The width rule (a word keeps out of a slot a
+                // double word holds through a loop) moved no byte or clock of
+                // stft_fixed, jpeg_fixed or jpeg_single at -O2/-Os and raised
+                // the misaligned accesses (jpeg_single -O2 10 -> 663,787), so
+                // it is off (SLOTS-LOOPWIDTH dropped 2026-12-04).
+                slots_loop_width_rule: false,
                 // DEVIATE CARRY-SI-M16 (owner x86-m16, exit 2026-12-31): see
                 // Tuning.
                 carry_slot_indexes: false,
