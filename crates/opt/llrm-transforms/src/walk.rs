@@ -165,7 +165,6 @@ impl ProgramPass for ModuleIpo {
                         self.inline.cp_clone.unwrap_or(false),
                         crate::ipacp::Tuning {
                             hint_clones: self.inline.cp_hint_clones,
-                            peel_limited: self.inline.cp_peel_limited,
                             max_clones: self.inline.cp_max_clones,
                         },
                         &mut cloning,
