@@ -310,10 +310,13 @@ def failing_names(line: str) -> list[str]:
 
 
 def failed_tests(output: str) -> list[str]:
-    """The tests a `cargo test` output lists in its last `failures:` block (the indented names after the stdout of each), once each; the earlier blocks hold the
-    tests' own prints, whose indented words are not tests."""
-    block = output.split("\nfailures:\n")[-1].split("\ntest result")[0] if "\nfailures:\n" in output else ""
-    return list(dict.fromkeys(line.strip() for line in block.splitlines() if re.fullmatch(r"    [\w:]+", line)))
+    """The tests a `cargo test` output lists in the `failures:` block of each test binary (the indented names after the stdout of each), once each; the earlier blocks of a
+    binary hold the tests' own prints, whose indented words are not tests. Every binary counts: a crate's lib and its tests/ targets print one block each."""
+    names: list[str] = []
+    for part in output.split("\ntest result"):
+        block = part.split("\nfailures:\n")[-1] if "\nfailures:\n" in part else ""
+        names += [line.strip() for line in block.splitlines() if re.fullmatch(r"    [\w:]+", line)]
+    return list(dict.fromkeys(names))
 
 
 # `unit X::did-not-run` / `integration-did-not-run` -> why: the first error lines of the cargo output, else the exit status and its last 20 lines. A refusal that named only the
@@ -623,10 +626,11 @@ def lib_features(package: str, declared: dict[str, set[str]] | None = None) -> t
     return tuple(feature for feature in LIB_FEATURES.get(package, ()) if feature in have)
 
 
-def lib_command(package: str, *extra: str) -> list[str]:
-    """`cargo test --no-fail-fast -p PACKAGE --lib [--features ...]`: the one command the lib layers and the baseline run."""
+def lib_command(package: str, *extra: str, integration: bool = False) -> list[str]:
+    """`cargo test --no-fail-fast -p PACKAGE --lib [--features ...]`: the one command the lib layers and the baseline run. `integration`: `--tests`, the lib and the crate's own
+    tests/ targets (a crate the batch changes; its dependants run the lib only)."""
     features = lib_features(package) if LIB_FEATURES.get(package) else ()
-    return ["cargo", "test", "--no-fail-fast", "-p", package, "--lib", *(["--features", ",".join(features)] if features else []), *extra]
+    return ["cargo", "test", "--no-fail-fast", "-p", package, "--tests" if integration else "--lib", *(["--features", ",".join(features)] if features else []), *extra]
 
 
 # The last `dependants_lib_failures` run: crates, tests passed, a hash of the test names, seconds.
@@ -653,11 +657,18 @@ def dependants_lib_failures(
     packages: set[str],
     root: Path = ROOT,
     run=subprocess.run,
+    integration: set[str] = frozenset(),
 ) -> set[str]:
-    """The failing `unit <package>::<test>` of every lib test of `packages`, run one package at a time and not stopped at the first red, less the tests tools/xfail.toml lists."""
+    """The failing `unit <package>::<test>` of every lib test of `packages`, run one package at a time and not stopped at the first red, less the tests tools/xfail.toml lists.
+    The packages in `integration` run their tests/ targets too."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import tool_env  # noqa: PLC0415
     import xfail  # noqa: PLC0415
 
+    env = tool_env.oracles(os.environ)
+    if integration:
+        # a crate's tests/ targets run against the batch's own release bins (llrm-cc's name `<target>/release/llrm-llc`)
+        run(slotted(["cargo", "build", "--release", "--workspace", "--bins"]), cwd=root, capture_output=True, text=True, env=env)
     failed = set()
     # A listed test that passed: its fix removes its entry, and the list says otherwise (17 entries of llrm-nib, qb and transforms stood after their tests passed or went).
     stale = set()
@@ -665,7 +676,14 @@ def dependants_lib_failures(
     started = time.monotonic()
     passed, names = 0, []
     for package in sorted(packages):
-        done = run(slotted(lib_command(package)), cwd=root, capture_output=True, text=True)
+        lacking = tool_env.missing_oracles(env, package) if package in integration else []
+        if lacking:
+            # a changed crate whose tests need an oracle the machine lacks is the gate's fault (RETRY, no blame), never a pass
+            found = {f"unit {package}::oracle-missing"}
+            CAUSES[f"unit {package}::oracle-missing"] = env_fault_prefix() + f" {', '.join(lacking)} is not set: name it in runner.env"
+            failed |= found
+            continue
+        done = run(slotted(lib_command(package, integration=package in integration)), cwd=root, capture_output=True, text=True, env=env)
         output = done.stdout + done.stderr
         found = {f"unit {package}::{test}" for test in failed_tests(output)} | skipped_tests(output)
         if done.returncode and not found and "no library targets" not in output and "error: " in output:

@@ -10,7 +10,7 @@ import os
 import re
 from pathlib import Path
 
-TOOL_VARS = ("LLRM_PIN_CLANG", "LLRM_CLANG_M16", "LLRM_CLANG_M68K", "LLRM_CLANG_WASM", "LLRM_ARM64_SYSROOT", "LLRM_ARM64_CLANG", "GCC_M68K", "LLRM_BORLAND_INC")
+TOOL_VARS = ("LLRM_PIN_CLANG", "LLRM_CLANG_M16", "LLRM_CLANG_M68K", "LLRM_CLANG_WASM", "LLRM_ARM64_SYSROOT", "LLRM_ARM64_CLANG", "GCC_M68K", "LLRM_BORLAND_INC", "LLVM_SRC", "LLVM_BUILD")
 
 
 def runner_env_file(environ=os.environ) -> Path:
@@ -28,6 +28,23 @@ def from_runner_env(environ, path: Path | None = None) -> dict[str, str]:
         if match and match[1] in TOOL_VARS and not found.get(match[1]):
             found[match[1]] = match[2].strip().strip("'\"")
     return found
+
+
+# The oracle trees a crate's tests/ targets read: variables the machine states in runner.env. An absent one is the gate's environment fault, never a skip.
+ORACLE_VARS = {
+    "llrm-m68k": ("GCC_M68K",),
+    "llrm-dagisel-gen": ("LLVM_SRC", "LLVM_BUILD"),
+}
+
+
+def oracles(environ) -> dict[str, str]:
+    """`environ` with the oracle trees the crates' tests read, from runner.env (`from_runner_env`): the machine's layout is stated there and nowhere in the repo."""
+    return from_runner_env(environ)
+
+
+def missing_oracles(environ, package: str) -> list[str]:
+    """The oracle variables `package`'s tests/ targets need that `environ` lacks."""
+    return [name for name in ORACLE_VARS.get(package, ()) if not environ.get(name)]
 
 
 def presence(environ) -> str:
