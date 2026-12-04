@@ -3876,6 +3876,71 @@ fn test_arm64_makes_no_ipa_cp_clones_unless_asked() {
     assert_ne!(run(Some(true)), asked_not, "the premise: the clones change this module");
 }
 
+/// arm64's default -O3 refused the loop-hint copy for a bound past 16 trips
+/// (an x86-m64 size fix), so the default and `-fipa-cp-clone`
+/// differed; no arm64 module or bench program is smaller or faster for it.
+#[test]
+fn test_arm64_default_clones_a_loop_bound_past_16_trips_as_the_flag_does() {
+    // Too big to inline at two calls, small enough once copied for one.
+    let body: String = (1..=120)
+        .map(|n| {
+            format!(
+                "  %m{n} = {} i32 %m{}, {}\n",
+                if n % 2 == 1 { "mul" } else { "xor" },
+                n - 1,
+                if n % 2 == 1 { "%x" } else { "%i" }
+            )
+        })
+        .collect();
+    let text = "define internal i32 @g(i32 %n, i32 %x) {
+b0:
+  br label %head
+
+head:
+  %i = phi i32 [ 0, %b0 ], [ %next, %body ]
+  %acc = phi i32 [ %x, %b0 ], [ %mixed, %body ]
+  %more = icmp slt i32 %i, %n
+  br i1 %more, label %body, label %done
+
+body:
+  %m0 = add i32 %acc, %i
+BODY  %mixed = add i32 %m120, %i
+  %next = add i32 %i, 1
+  br label %head
+
+done:
+  ret i32 %acc
+}
+
+define i32 @f(i32 %x) {
+b0:
+  %a = call i32 @g(i32 400, i32 %x)
+  %b = call i32 @g(i32 500, i32 %x)
+  %s = add i32 %a, %b
+  ret i32 %s
+}
+"
+    .replace("BODY", &body);
+    let run = |cp_clone: Option<bool>| {
+        let mut module = parsed(&text);
+        let mut options = crate::pipeline::Options::standard();
+        options.limits.target_percent = 200;
+        options.inline.cp_clone = cp_clone;
+        let applied = crate::pipeline::Applied { options, ..Default::default() };
+        llrm_mir::program::Program::lend(
+            &mut module,
+            std::rc::Rc::new(llrm_arm64::machine::Arm64Machine { platform: llrm_arm64::machine::Platform::Linux }),
+            |program: &mut llrm_mir::program::Program| crate::pipeline::applied(program, &applied),
+        )
+        .and_then(|done| done)
+        .expect("the pipeline runs");
+        llrm_mir::print::module(&module)
+    };
+    let asked = run(Some(true));
+    assert_ne!(run(Some(false)), asked, "the premise: the clones change this module");
+    assert_eq!(run(None), asked);
+}
+
 /// A pass translated from gcc names its gcc source by a link to gcc's git tree,
 /// and its file carries the licence gcc's source has. #10096 merged `ree.rs`
 /// with the link and no header.
