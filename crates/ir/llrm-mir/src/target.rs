@@ -142,7 +142,7 @@ pub struct Tuning {
     /// the folding the analysis simulates does not exceed the rolled loop's
     /// size (gcc's size-neutral complete unroll); false: the pin's thresholds.
     pub unroll_never_grows_at_o1: bool,
-    /// DEVIATE UNROLL-O1-TRIAL (owner x86-m32-c, exit 2026-12-05): the unrolled
+    /// UNROLL-O1-TRIAL: the unrolled
     /// size, in the unroll units, up to which a loop the -O1 rule above
     /// refused is unrolled on trial; the driver compiles the module again
     /// and keeps the unroll only if neither its bytes nor its executed work
@@ -664,17 +664,14 @@ pub struct Tuning {
     /// where the DAG folds the pair into one compare (`foldLogicOfSetCCs`).
     /// 0: the pin's budget.
     pub merged_condition_clocks: i64,
-    /// DEVIATE LSR-OUTER (owner x86-m32, exit 2026-12-22, measured 2026-12-01
-    /// by ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
-    /// minus ours: x_cordic m32 -O1/-O2 +1.2% clk (+600), +2 B; goes when the
-    /// pin's is no worse): clocks of a multiply the CPU executes (`imul`);
-    /// with `loop_carried_clocks` it prices reducing an outer loop's
-    /// multiply to a counter. 0: the pin (no outer-loop reduction).
+    /// Clocks of a multiply the CPU executes (`imul`); with
+    /// `loop_carried_clocks` it prices reducing an outer loop's multiply to a
+    /// counter (LSR-OUTER). 0 on every target that has this table: the pin.
     pub multiply_clocks: i64,
     /// Clocks a value held across an inner loop costs each outer trip: a store
     /// and a load.
     pub loop_carried_clocks: i64,
-    /// DEVIATE LSR-OUTER: the compare a counter stepped by an element size
+    /// LSR-OUTER: the compare a counter stepped by an element size
     /// takes over as the loop's exit test (`lftr`), saved each trip besides
     /// the scaled index. 0: the pin (no outer-loop reduction).
     pub counter_exit_compare_clocks: i64,
