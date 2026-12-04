@@ -3,11 +3,12 @@
 //!
 //! # How it works
 //! The compiler declares the prologue with `.seh_*` directives (`from_seh`).
-//! DEVIATE COFF-SEH-1 (owner object-refactor, exit 2026-11-30): code that
+//! DEVIATE COFF-SEH-1 (owner object-refactor, exit 2026-12-31): code that
 //! declares nothing, an assembled object, has its prologue read back from the
 //! function's final bytes where LLVM would need the directives
 //! (`X86WinCOFFStreamer`). In the Win64 corpus (170 objects, 824 functions,
-//! 2026-11-07) every function is declared, none is read back. The read-back is
+//! 2026-11-07; again 2026-12-04: 200 objects of tests/run/c through the pin clang
+//! and `opt -O2`, none read back) every function is declared, none is read back. The read-back is
 //! kept for assembled input, and is deleted if the assembler declares
 //! `.seh_*`.
 //!
