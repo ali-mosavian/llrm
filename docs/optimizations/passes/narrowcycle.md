@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/narrowcycle.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/narrowcycle.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/narrowcycle.rs sha256:a2a9deaadf144f2157c42fe3616da42e41dc856ee948d33849ff3513bd7d1b1e -->
+<!-- src: crates/opt/llrm-transforms/src/narrowcycle.rs sha256:ad90f1ccc3ff1687ca5fb25e7303948a9b5530625fcbfc3078a9befaafa710f0 -->
 
 # narrowcycle
 
@@ -10,7 +10,7 @@ unused outside it, and instcombine demotes a `trunc` of one operation; a
 phi cycle read by `and` masks and compares of masked bits has no `trunc`
 and has users outside any graph.
 
-DEVIATE NARROW-CYCLE (owner m68k, exit 2026-11-20): the gap is named by
+DEVIATE NARROW-CYCLE (owner m68k, exit 2026-12-31): the gap is named by
 `TruncInstCombine.cpp`'s header (graphs "post-dominated by TruncInst" whose
 instructions "must not have users outside the graph") and by
 [`crate::narrowiv`](narrowiv.md), which narrows a counter and not a data cycle. Reason:
