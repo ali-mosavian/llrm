@@ -530,11 +530,9 @@ impl llrm_target::Target for M64 {
                             // Tuning.
                             truth_compare_xor: true,
                             // DEVIATE MUL-OS64 (owner x86-m64, exit
-                            // 2026-11-20): the m32 MUL-OS entry at m64; gcc
+                            // 2026-12-31): the m32 MUL-OS entry at m64; gcc
                             // keeps the 3-byte `imul` at -Os where the pin
-                            // makes
-                            // `mov; shl; sub` (x * 31). select_of_constants -Os
-                            // was +1519 B against the old selector.
+                            // makes `mov; shl; sub` (x * 31). Row MUL-OS64.
                             imul_at_size: true,
                             // DEVIATE INLINE-BARS-M64 (owner
                             // llrm-target-x86-m64-b, exit 2026-12-20): see
@@ -676,8 +674,8 @@ impl llrm_target::Target for M64 {
                             // hoists constants after LSR on every target; m64
                             // first.
                             constant_hoisting: true,
-                            // DEVIATE ZIMM (owner m64, exit 2026-11-27): see
-                            // Tuning.
+                            // DEVIATE ZIMM-M64 (owner x86-m64, exit
+                            // 2026-12-31): see Tuning.
                             zext_imm_is_basic: true,
                             // DEVIATE MEM-OS (owner anyisa, exit 2026-11-14):
                             // see Tuning. A piece is a load and a store
