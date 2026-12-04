@@ -324,7 +324,7 @@ fn test_a_shifted_index_stays_where_a_scaled_index_costs_instructions() {
 
 /// `optimizeExtUses` rewrites every reader of the source outside the
 /// extension's block, as the pin does. It once skipped a reader the extension's
-/// block did not dominate (DEVIATE CGP2); the pin's `llc` deletes such a block
+/// block did not dominate; the pin's `llc` deletes such a block
 /// before this pass (an unreachable one is the only block the extension cannot
 /// reach), so the guard was a difference on no pin input. Here the dead block's
 /// reader is rewritten like any other.
@@ -401,11 +401,12 @@ b4:
     assert!(b2.contains("%i"), "the store's block makes its address from the index: {after}");
 }
 
-/// The same shape in real mode (four registers): the address stays as it was.
-/// With the base and the index both live to the store, m16 bintree -Os grew
-/// 5 bytes and phi_slot_unknown_arm -O1 9 (DEVIATE CGP2).
+/// The same shape in real mode (four registers): the pin's retry is taken, as
+/// everywhere. A price that kept the address in the header (DEVIATE CGP2, now
+/// dropped) left tests/run/c phi_slot_unknown_arm 3 B larger at every level, and
+/// bench -Os (37 programs) and bintree unchanged.
 #[test]
-fn test_an_address_over_a_base_with_an_index_of_its_own_stays_in_real_mode() {
+fn test_an_address_over_a_base_with_an_index_of_its_own_is_made_where_it_is_used_in_real_mode() {
     let after = sunk(
         "define void @f(ptr %base, i16 %n, i16 %cv) {
 b0:
@@ -437,13 +438,14 @@ b4:
     );
     let (_, rest) = after.split_once("b2:").expect("a block b2");
     let b2 = rest.split_once("b3:").expect("a block b3").0;
-    assert!(b2.contains("%p"), "the store reads the address made in the header: {after}");
+    assert!(!b2.contains("%p"), "the store reads the address made in the header: {after}");
+    assert!(b2.contains("%i"), "the store's block makes its address from the index: {after}");
 }
 
 /// Real mode, a far address kept live across a call: made again in the
 /// store's block from the base and the offset, which the loop keeps live
-/// anyway, it holds two words fewer through the call. The price (DEVIATE
-/// CGP2) takes the retry; QCport game/ent.c -O2 `_ent_place_models` -11 bytes.
+/// anyway, it holds two words fewer through the call. The retry
+/// takes it, as the pin does; QCport game/ent.c -O2 `_ent_place_models` -11 bytes.
 #[test]
 fn test_an_address_over_a_base_with_an_index_of_its_own_is_made_again_in_real_mode_where_it_would_cross_a_call() {
     let after = sunk(
