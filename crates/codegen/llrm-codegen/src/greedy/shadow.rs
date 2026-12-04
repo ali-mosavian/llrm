@@ -481,7 +481,9 @@ fn reclass_orders(
 /// the value allows. A copy, or an instruction the target does not describe (a
 /// spill the allocator wrote), asks nothing; a value only such instructions
 /// name takes the larger class its parent's has, or keeps the parent's; so
-/// does one no register would satisfy.
+/// does one no register would satisfy. A value read through a lane keeps only
+/// the registers whose lane the reader allows: the pin's
+/// `getMatchingSuperRegClass` in `recomputeRegClass`, not a deviation.
 fn reclass_by_operands(
     tables: &Tables,
     pinned: &crate::support::hash::HashSet<u32>,
