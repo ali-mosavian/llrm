@@ -263,7 +263,11 @@ fn plan(
         }
         seen.extend(piece.iter());
         let has_phi = piece.iter().any(|inst| function.instruction(inst).opcode == Opcode::Phi);
-        if has_phi && is_cycle(function, &piece) && !is_counter(context, function, &piece) && pays(context, function, tti, &piece, bits) {
+        if has_phi
+            && is_cycle(function, &piece)
+            && !is_counter(context, function, &piece)
+            && pays(context, function, tti, &piece, bits)
+        {
             return Some(Plan { members: ordered(function, &piece), bits });
         }
     }
@@ -576,22 +580,26 @@ fn is_cycle(
     function: &Function,
     piece: &IdSet<InstId>,
 ) -> bool {
-    piece.iter().any(|start| {
-        let mut seen: IdSet<InstId> = IdSet::new();
-        let mut work = vec![start];
-        while let Some(inst) = work.pop() {
-            let Some(result) = function.instruction(inst).result else { continue };
-            for used in function.users(result) {
-                if used.user == start {
-                    return true;
+    piece
+        .iter()
+        .any(
+            |start| {
+                let mut seen: IdSet<InstId> = IdSet::new();
+                let mut work = vec![start];
+                while let Some(inst) = work.pop() {
+                    let Some(result) = function.instruction(inst).result else { continue };
+                    for used in function.users(result) {
+                        if used.user == start {
+                            return true;
+                        }
+                        if piece.contains(&used.user) && seen.insert(used.user) {
+                            work.push(used.user);
+                        }
+                    }
                 }
-                if piece.contains(&used.user) && seen.insert(used.user) {
-                    work.push(used.user);
-                }
-            }
-        }
-        false
-    })
+                false
+            },
+        )
 }
 
 /// Whether the piece only steps a counter: its phis and `add`/`sub` of a
