@@ -237,9 +237,9 @@ pub struct DivPrices {
     /// the selector emits for it (`combineMul`'s nodes,
     /// `divide_product_clocks`).
     pub product: Option<ProductPrice>,
-    /// The same parts in code bytes, and what a byte is worth at speed (DEVIATE
-    /// SD446): where the target trades bytes for clocks (`rate` > 0, -O2/-O3
-    /// on m16) the divide is chosen by clocks plus bytes at that rate.
+    /// The same parts in code bytes, and what a byte is worth in size-optimized
+    /// code (DEVIATE SD446, `-Os` on m16): the divide is chosen by clocks plus
+    /// bytes at that rate; at speed the clocks decide, as the pin's.
     pub bytes: Option<DivBytes>,
 }
 

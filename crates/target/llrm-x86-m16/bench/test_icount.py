@@ -345,6 +345,8 @@ class MisalignedTests(unittest.TestCase):
             subprocess.run([str(BIN / "jwlink"), "option", "quiet", "format", "dos", "name", str(directory / "M.EXE"), "file", str(directory / "M.OBJ")], check=True)
             result = icount.run(directory / "M.EXE", None, directory, whole=True)
         self.assertEqual((result.error, result.region.memory_operands, result.region.misaligned), ("", 7, 3))
+        # Three operands, 3 clocks each: the priced total, which a count alone left out of every comparison.
+        self.assertEqual((result.region.misaligned_clocks, result.region.priced_clocks - result.region.clocks), (9, 9))
 
 
 ACROSS_EIGHT = """\

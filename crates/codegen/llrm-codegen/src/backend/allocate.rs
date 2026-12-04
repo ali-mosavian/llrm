@@ -614,7 +614,7 @@ impl RegAlloc {
             crate::backend::slots::slots_colored(
                 &out,
                 &mut frame.borrow_mut(),
-                cpu.target().tuning().slots_loop_width_rule,
+                cpu.slots_loop_width_rule(),
             )
         });
         let _apply = llrm_support::debug::span("regalloc apply");

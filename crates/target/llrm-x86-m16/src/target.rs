@@ -326,15 +326,13 @@ impl Machine for Dos {
                 // 31 of 230 programs (worst jpeg_fixed +48 B); bench -O1 +68
                 // B over 5 of 110 cells, -O2 and -O3 no cell.
                 lsr_size_order: true,
-                // DEVIATE SD446 (owner m16, exit 2026-12-31): a divide by a
-                // constant weighs its bytes at the rate against the
-                // multiply-high sequence; the pin's
+                // DEVIATE SD446 (owner m16, exit 2026-12-31): in size-optimized
+                // code a divide by a constant weighs its bytes at the size rate
+                // against the multiply-high sequence; the pin's
                 // `isIntDivCheap` is `minsize` alone
                 // (https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/CodeGen/TargetLowering.h#L593).
-                // Measured 2026-12-02 against the pin's rule: -Os and -O1 no
-                // cell moves (230 programs, 110 bench cells); -O2 and -O3 one
-                // cell of 110 (parity qlight, Nib): the pin's is 25 B larger
-                // and 2% faster.
+                // At speed it cost parity qlight (Nib) -O2/-O3 2% clocks for
+                // 25 B, and applies there no longer (12-04).
                 divide_by_bytes: true,
                 // DEVIATE DIV-LIVE-M16 (owner m16, exit 2026-12-31; no pin
                 // hook, as DIV-LIVE): at

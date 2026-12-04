@@ -1034,7 +1034,8 @@ fn div_prices(
         margin: costs.divide_margin,
         product: Some(llrm_codegen::backend::selectiondag::dag::ProductPrice(std::rc::Rc::new(product))),
         bytes: {
-            let rate = cpu.speed_milliclocks_per_byte_on(machine);
+            // Size-optimized code only (`optsize`, the function's own): at speed the pin's clocks decide.
+            let rate = cpu.size_milliclocks_per_byte();
             let size = machine.size_costs();
             (rate > 0 && machine.tti().is_some_and(|tti| tti.divide_by_bytes())).then(|| {
                 llrm_codegen::backend::selectiondag::dag::DivBytes {
@@ -1526,10 +1527,6 @@ fn selected_in(
     let sse2 = arch.scalar_sse();
     // The function's one `BranchProbabilityInfo`: the builder's edge
     // probabilities read the same one (the pin has it as an analysis).
-    // The divide weighs its bytes by the block's frequency too (SD446), whether
-    // or not the multiplies are priced by clocks alone (m16): without it
-    // every divide was priced as run once.
-    let divide_bytes = mul_rate > 0 && machine.tti().is_some_and(|tti| tti.divide_by_bytes());
     // MUL-HOT (no target sets it): see `X86Lowering::hot_chains`.
     let hot_mul = cpu.size && !cpu.min_size && machine.tti().is_some_and(|tti| tti.mul_chains_hot_at_size());
     // How often the function runs per run of the program, from its direct
@@ -1540,7 +1537,7 @@ fn selected_in(
     } else {
         1.0
     };
-    let frequencies = (chain_rate > 0 || divide_bytes || hot_mul).then(|| {
+    let frequencies = (chain_rate > 0 || hot_mul).then(|| {
         let bpi = info
             .bpi
             .get_or_insert_with(

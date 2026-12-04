@@ -94,9 +94,9 @@ pub struct Tuning {
     /// where the inline `rep movs` that replaces it is more bytes.
     pub libc_memcpy: bool,
     /// DEVIATE SD446: a divide by a constant is chosen against the
-    /// multiply-high sequence by clocks plus bytes at
-    /// `speed_milliclocks_per_byte` (`hardware_divide_wins`); false: the
-    /// clocks and margin alone.
+    /// multiply-high sequence, in size-optimized code, by clocks plus bytes at
+    /// `size_milliclocks_per_byte` (`hardware_divide_wins`); false, and at
+    /// speed: the clocks and margin alone.
     pub divide_by_bytes: bool,
     /// A divide by a constant of a type narrower than a word keeps its `div`
     /// (DIV-OPTSIZE-1) only while at most this many values are live across it;
