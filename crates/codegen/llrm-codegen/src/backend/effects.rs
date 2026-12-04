@@ -24,8 +24,9 @@
 //!
 //! *What a served Semantics row says*
 //!
-//! `maybe_writes` holds what is written only if the instruction runs, such
-//! as a repeated string operation's pointers. The table itself lives in
+//! `maybe_writes` holds what the instruction may leave as it was (`bsf` of
+//! zero). A repeated string operation's registers are plain writes, as the
+//! pin's `Defs` are: it reads each of them too. The table itself lives in
 //! `llrm_x86::effects`; this module picks the rows of the register file
 //! asked, since two targets compiled in one process have different rows
 //! (real mode has `les`, a flat target has none).
