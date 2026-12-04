@@ -142,6 +142,11 @@ pub struct Tuning {
     /// the folding the analysis simulates does not exceed the rolled loop's
     /// size (gcc's size-neutral complete unroll); false: the pin's thresholds.
     pub unroll_never_grows_at_o1: bool,
+    /// DEVIATE UNROLL-O1: a loop that can leave early (a search) keeps a
+    /// compare and an exit in every copy, so unrolling it grows the code and
+    /// saves little; under the byte price at speed it was taken anyway (QB m32
+    /// -O1: 6,287 B). false: the byte price alone.
+    pub unroll_early_exits_never_grow_at_o1: bool,
     /// UNROLL-O1-TRIAL: the unrolled
     /// size, in the unroll units, up to which a loop the -O1 rule above
     /// refused is unrolled on trial; the driver compiles the module again
@@ -1034,6 +1039,7 @@ impl Tuning {
         promote_va_list: false,
         branch_compare_trees_at_size: false,
         unroll_never_grows_at_o1: false,
+        unroll_early_exits_never_grow_at_o1: false,
         unroll_trial_at_o1: None,
         unroll_trial_nests_only: false,
         unroll_trial_at_size: None,
