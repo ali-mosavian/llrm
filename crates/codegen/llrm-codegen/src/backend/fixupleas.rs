@@ -89,12 +89,11 @@ impl LIRTransform for FixupLeas {
             while at < current.insns.len() {
                 if is_lea(&current.insns[at]) {
                     let opt_inc_dec = !self.slow_incdec || self.size;
-                    let rewritten = opt_two_addr_lea(regs, &current, at, &dead, opt_inc_dec)
-                        .or_else(|| {
-                            self.slow_3ops
-                                .then(|| process_instr_for_slow_3op_lea(regs, &current, at, &dead, opt_inc_dec))
-                                .flatten()
-                        });
+                    let rewritten = opt_two_addr_lea(regs, &current, at, &dead, opt_inc_dec).or_else(|| {
+                        self.slow_3ops
+                            .then(|| process_instr_for_slow_3op_lea(regs, &current, at, &dead, opt_inc_dec))
+                            .flatten()
+                    });
                     if let Some(rewritten) = rewritten {
                         current = current.with_insns(rewritten);
                     }
