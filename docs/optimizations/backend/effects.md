@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/effects.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/effects.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/effects.rs sha256:46d12e4d3d1ccb2fc6574f0a6b96fb1df2a80ce88a0c5b99d4edd259d57cecde -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/effects.rs sha256:884a2d78436d3872feddd0646bc4888ba2517cfaa49059a41b9cf90796569200 -->
 
 # effects
 
@@ -29,8 +29,9 @@ flowchart LR
 
 *What a served Semantics row says*
 
-`maybe_writes` holds what is written only if the instruction runs, such
-as a repeated string operation's pointers. The table itself lives in
+`maybe_writes` holds what the instruction may leave as it was (`bsf` of
+zero). A repeated string operation's registers are plain writes, as the
+pin's `Defs` are: it reads each of them too. The table itself lives in
 `llrm_x86::effects`; this module picks the rows of the register file
 asked, since two targets compiled in one process have different rows
 (real mode has `les`, a flat target has none).

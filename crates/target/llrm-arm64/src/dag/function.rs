@@ -48,6 +48,16 @@ pub fn tuning() -> llrm_mir::target::Tuning {
         // suggest.c's `sugg_find` at 2,029 words lost every trial at the
         // cliff, -628 B.
         trial_decay_milli: Some(170),
+        // DEVIATE INLINE-BAR-O1-ARM64 (owner arm64, exit 2026-12-31): the
+        // inliner's `DefaultThreshold` at -O1; the pin's is 225. QB O1 whole
+        // -20,532 B alone. 160 is -O2's bar here and the lowest counted at
+        // which `strings` is not worse (150: +5.4% instructions).
+        inline_threshold_o1: Some(160),
+        // DEVIATE INL-O1-TRIAL-ARM64 (owner arm64, exit 2026-12-31): the
+        // second inline walk at -O1 (`Tuning::inline_trials_at_o1`), which the
+        // pin does not run. No byte view here, and no site is refused for the
+        // trial to retry.
+        inline_trials_at_o1: true,
         ..llrm_mir::target::Tuning::PIN
     }
 }

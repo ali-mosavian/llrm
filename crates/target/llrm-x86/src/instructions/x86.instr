@@ -17,9 +17,7 @@
 #   writes     likewise, written.
 #              Entries: ROOT, `-ROOT` (an operand register the machine leaves
 #              alone), `@8` (only where the narrowest source is a byte),
-#              `ax*` (ax at the row's width); and the words `rep` (a repeated
-#              string operation: only its count is written for certain),
-#              `count` (a constant count of none changes no flag), `cond` (what it
+#              `ax*` (ax at the row's width); and the words `count` (a constant count of none changes no flag), `cond` (what it
 #              writes it may leave as it was: `bsf` of zero), `idiom` (no
 #              read when both operands are one register), `self` (no
 #              instruction when they are), `same` (the registers must be one

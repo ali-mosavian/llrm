@@ -7491,3 +7491,26 @@ fn a_v2i64_lane_that_fits_32_bits_is_read_by_movd_at_m64() {
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
     assert!(listing.lines().any(|line| line.trim_start().starts_with("movd") && line.contains("eax")), "{listing}");
 }
+
+/// -O0 for DOS m32: FastISel stored every argument of a call on the stack,
+/// whatever the convention, while the callee read `watcall`'s registers; 11
+/// `tests/run/c` programs printed other values (`write_through_parameter`: 0
+/// for 7).
+#[test]
+fn a_register_convention_call_passes_its_arguments_in_registers_at_o0() {
+    let text = "target datalayout = \"e-p:32:32-i8:8-i16:16-i32:32-i64:32-f32:32-f64:32-f80:32-n8:16:32-S32\"
+define watcallcc void @f(ptr %p) {
+  call watcallcc void @g(ptr %p, i32 7)
+  ret void
+}
+define watcallcc void @g(ptr %p, i32 %v) {
+  store i32 %v, ptr %p
+  ret void
+}
+";
+    let (built, _) = compiled(&flags(&["-m32", "-O0", "-march=i486", "-mabi=watcom"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    let caller = listing.split_once("f_ proc").and_then(|(_, rest)| rest.split_once("f_ endp")).expect("f").0;
+    assert!(caller.contains("mov edx, 7"), "the second argument is not in edx: {listing}");
+    assert!(!caller.contains("[esp"), "an argument is on the stack: {listing}");
+}
