@@ -89,7 +89,7 @@ pub struct FixupBw {
     pub widens_word: bool,
     /// Bytes are strict (-O1, -Os, -Oz): a form longer than the one it
     /// replaces is not made (the pin widens a byte load at -O1, `8A /r` to
-    /// `0F B6 /r`, a byte more). DEVIATE FB2, exit 2026-11-12 (M64-FBW-O1).
+    /// `0F B6 /r`, a byte more). DEVIATE FB2 (owner x86-m64, exit 2026-12-31; M64-FBW-O1).
     pub strict_bytes: bool,
 }
 

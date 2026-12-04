@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slpreduction.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slpreduction.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slpreduction.rs sha256:18bccfdef74d92a62c6431ebc3c199259f54ef503d74e4ccd299b4755478f8c5 -->
+<!-- src: crates/opt/llrm-transforms/src/slpreduction.rs sha256:181eaf5451f558da4fab0a3f01bb4dfa608f174d0934b7c2a151d60982afd89c -->
 
 # slpreduction
 
@@ -27,7 +27,7 @@ the narrower part is added to the low lanes of the wider, and
 `llvm.vector.reduce.*` of the result is combined with the values left over
 as `op.rdx` (flags other than wrap are what `createOp` keeps).
 
-DEVIATE SLP-RDX1 (owner anyisa, exit 2026-11-24): the old load-slice path
+DEVIATE SLP-RDX1 (owner anyisa, exit 2026-12-31): the old load-slice path
 runs first and the tree path only when it finds nothing; the tree's total
 on jpeg_fixed is -6 where the pin's is -4 (no per-entry oracle yet); the
 windows of loads that are already in ascending order and whose scalars

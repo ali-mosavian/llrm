@@ -197,7 +197,7 @@ impl ProgramPass for ModuleIpo {
                 modules[at].changed(id);
             }
         }
-        // DEVIATE W1 (narrowed, owner anyisa, exit 2026-11-24): the pin's
+        // DEVIATE W1 (narrowed, owner anyisa, exit 2026-12-31): the pin's
         // `deadargelim` follows the CGSCC walk, so the inliner prices a call
         // with the arguments nothing reads (x_idioms -Os `sumlong`, cost -10).
         // With the copier on, or at -Os, a function that calls itself loses

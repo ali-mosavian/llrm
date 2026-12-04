@@ -2,11 +2,10 @@
 //! by shifts and ors becomes one load, with a `bswap` where the bytes are in
 //! the opposite order.
 //!
-//! DEVIATE SD2xx: only before legalization, and `allowsMemoryAccess` is true
+//! DEVIATE SD2xx (owner anyisa, exit 2026-12-31): only before legalization, and `allowsMemoryAccess` is true
 //! and fast for every width taken (x86: up to 8 bytes), as `mergeTruncStores`
 //! has it. The vector loads and `extract_vector_elt` providers are not
-//! translated. Owner: w2. Exit: a target answer and vector DAG nodes,
-//! 2026-11-28.
+//! translated. Closed by a target answer and vector DAG nodes.
 //!
 //! # See also
 //! LLVM's `DAGCombiner::MatchLoadCombine`

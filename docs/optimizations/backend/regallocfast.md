@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/regallocfast.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/regallocfast.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/regallocfast.rs sha256:6dd1ef9eacf1b65b2d69334ac3d2f4e4bcca5b45f62c222e3a5f688ae6328266 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/regallocfast.rs sha256:f193f5ef1ac6c8d4b6baab3e9b253a126d8bb3d5589874537904b6d8238afc52 -->
 
 # regallocfast
 
@@ -21,7 +21,7 @@ with a pin stand for physical registers: the use of one is `usePhysReg`, its
 def `definePhysReg`/`freePhysReg`. An instruction's `clobbers` are its
 register mask.
 
-DEVIATE R1 (no number, exit 2026-11-13): the static copy hints are one level
+DEVIATE R1 (owner anyisa, exit 2026-12-31): the static copy hints are one level
 deep (an argument's arrival, a copy out of a pinned value); `traceCopies`
 follows no chain of copies (the pin follows three). A use copied into a
 value already placed takes that value's register, so a chain ending in an

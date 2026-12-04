@@ -48,7 +48,7 @@
 //!   load and store of a cell the others touch; gcc folds them. The pin never
 //!   forms the shape (`-O3` leaves the jam off), so no pin output shows it.
 //!   Exit: none.
-//! - D9 (UJ-EARLY, owner arm64-vec, exit 2026-12-01): a second run, before the
+//! - D9 (UJ-EARLY, owner arm64, exit 2026-12-31): a second run, before the
 //!   vectorizer, on a target with vector registers. GCC's `pass_unroll_jam`
 //!   runs before its vectorizer; after the pin's (l.1474) a nest's inner loop
 //!   is a vector loop and its remainder, two loops, and the jam refuses it.

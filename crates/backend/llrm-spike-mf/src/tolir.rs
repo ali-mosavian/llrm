@@ -655,7 +655,7 @@ fn convert<T: Target>(
                 }
             }
         }
-        // DEVIATE 2b: greedy is not given a block no path reaches (LLVM
+        // DEVIATE 2b (owner greedy-subreg, exit 2026-12-31): greedy is not given a block no path reaches (LLVM
         // removes them first); `from_lir` returns it as it was.
         let mut position = 0;
         while reachable[at] && position < block.insts.len() {
@@ -1896,7 +1896,7 @@ fn buffer_loads<T: Target>(
         .collect()
 }
 
-/// DEVIATE R-BUF1 (owner greedy-subreg, exit 2026-11-20): the frame objects a
+/// DEVIATE R-BUF1 (owner greedy-subreg, exit 2026-12-31): the frame objects a
 /// call fills and only loads read, each load straight after that call. The
 /// pin remakes a load only from an immutable object. Here the address of the
 /// object is stored once into the arguments of one call (copies aside) and

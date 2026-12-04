@@ -16,7 +16,7 @@
 //! def `definePhysReg`/`freePhysReg`. An instruction's `clobbers` are its
 //! register mask.
 //!
-//! DEVIATE R1 (no number, exit 2026-11-13): the static copy hints are one level
+//! DEVIATE R1 (owner anyisa, exit 2026-12-31): the static copy hints are one level
 //! deep (an argument's arrival, a copy out of a pinned value); `traceCopies`
 //! follows no chain of copies (the pin follows three). A use copied into a
 //! value already placed takes that value's register, so a chain ending in an

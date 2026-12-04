@@ -358,7 +358,7 @@ impl Machine for Dos {
                 unroll_promotion_fits_x87_stack: true,
                 x87_zero_fill_at_size: true,
                 // DEVIATE SLOTS-LOOPWIDTH (owner greedy-subreg, exit
-                // 2026-11-20): the pin's ColorSlot shares any two slots whose
+                // 2026-12-31): the pin's ColorSlot shares any two slots whose
                 // ranges do not overlap. Here a word shares no slot a double
                 // word holds through a loop: stft_fixed -O2 -523266 clk and -3
                 // B, jpeg_fixed -Os -2 B; open rows (oversight rules):

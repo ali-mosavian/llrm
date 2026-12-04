@@ -1041,7 +1041,7 @@ impl Splitter<'_, '_> {
         virt: &Rc<LiveInterval>,
         remat_defs_free: bool,
     ) -> BlockFrequency {
-        // DEVIATE CSR4 (exit 2026-11-20, with CSR3 `csr_spill_first`, ours not
+        // DEVIATE CSR4 (owner greedy-subreg, exit 2026-12-31; with CSR3 `csr_spill_first`, ours not
         // the pin's; the pin's caller is `tryAssignCSRFirstTime`): a
         // rematerializable range is not stored, and its definition goes
         // when every use recomputes the value, so the writes cost

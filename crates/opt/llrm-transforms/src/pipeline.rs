@@ -1145,7 +1145,7 @@ pub(crate) fn llvm_order(
             // `-fsplit-loops` runs after loop-invariant motion and before the
             // vectorizer; the pin has no such pass.
             slot("loop-split@gcc", Box::new(crate::loopsplit::LoopSplit { cleanup: true })),
-            // DEVIATE UJ-EARLY (owner arm64-vec, exit 2026-12-01): GCC's
+            // DEVIATE UJ-EARLY (owner arm64, exit 2026-12-31): GCC's
             // `pass_unroll_jam` runs before its vectorizer, where a nest is
             // one inner loop; after the vectorizer (l.1474) the inner loop is
             // a vector loop and its remainder, and the jam refuses it.
