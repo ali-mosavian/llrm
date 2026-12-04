@@ -67,11 +67,11 @@ fn test_a_leaf_frame_has_no_cell_for_the_omitted_frame_register() {
     }
 }
 
-/// A 486 pops in 4 clocks: `push eax` / `pop ecx` only where the 4 B matter
-/// (-Os); `sub esp, 4` / `add esp, 4` elsewhere (FRAMESLOT-PRICE,
-/// tests/check/c/m32_one_slot_frame_by_price.c).
+/// A one-slot frame is `push` / `pop` at every level, as the pin d1106deb71cc
+/// (`clang -target i486-unknown-linux-gnu -fomit-frame-pointer -O1 -S`):
+/// dearer sub/add outside -Os cost +730 B on QB for no instruction.
 #[test]
-fn test_a_one_slot_leaf_frame_is_push_and_pop_where_the_bytes_matter() {
+fn test_a_one_slot_leaf_frame_is_push_and_pop_at_every_level() {
     if !tools::needs("x86_32-linux") {
         return;
     }
@@ -81,7 +81,7 @@ fn test_a_one_slot_leaf_frame_is_push_and_pop_where_the_bytes_matter() {
             let body = function(&asm, name);
             // the pop is the pin's first dead caller-saved register
             // (findDeadCallerSavedReg)
-            let (open, close) = if level == "-Os" { ("push eax", pops) } else { ("sub esp, 4", "add esp, 4") };
+            let (open, close) = ("push eax", pops);
             assert!(
                 body.contains(&open) && body.contains(&close),
                 "{level} {name}: expected {open} / {close}:\n{}",
