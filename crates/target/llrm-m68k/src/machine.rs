@@ -786,7 +786,7 @@ impl Tti for M68k {
         }
     }
 
-    /// DEVIATE LSR-LIVE-IV (owner llrm-w12-m16-nib-twins, exit 2026-11-24).
+    /// DEVIATE LSR-LIVE-IV (owner m68k, exit 2026-12-31).
     fn lsr_unmanaged_iv_reads_stay_live(&self) -> bool {
         true
     }
