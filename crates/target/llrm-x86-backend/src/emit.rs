@@ -120,6 +120,8 @@ struct Emitter<'a, 'd> {
     /// The value the last `CopyToReg ES` put there: the selector of the next
     /// cell through ES that is not based on a loaded far pointer.
     es: Option<Held>,
+    /// The selector the machine node being emitted put in ES itself.
+    own_es: Option<Held>,
     /// Whether that selector is SS: the cells through ES are then the frame's.
     es_is_ss: bool,
     /// The `CopyToReg ES` nodes that copy SS.
@@ -192,6 +194,7 @@ pub fn emit_in(
         flags_now: None,
         origins: HashMap::default(),
         es: None,
+        own_es: None,
         es_is_ss: false,
         ss_copies: llrm_support::hash::HashSet::default(),
         selectors: HashMap::default(),
@@ -1220,9 +1223,9 @@ impl Emitter<'_, '_> {
         // The scheduler may put two `CopyToReg ES` ahead of the cells that read
         // them: each cell reads its own.
         let node = self.dag.node(SDValue { node: n, res: 0 });
-        if let Some((copy, selector)) =
-            node.ops.iter().find_map(|op| self.es_copies.get(&op.node).map(|s| (op.node, *s)))
-        {
+        let own = node.ops.iter().find_map(|op| self.es_copies.get(&op.node).map(|s| (op.node, *s)));
+        self.own_es = own.map(|(_, selector)| selector);
+        if let Some((copy, selector)) = own {
             self.es = Some(selector);
             self.es_is_ss = self.ss_copies.contains(&copy);
         }
@@ -4131,12 +4134,15 @@ impl Emitter<'_, '_> {
             }
             addr
         };
-        // A cell through ES is a far cell: the selector is the one loaded with
-        // the offset it is based on.
+        // A cell through ES is a far cell: the selector is the one the access
+        // put in ES. With none of its own it is the one a split `les` loaded
+        // with the offset: the offset alone does not name the selector (a huge
+        // step of 65536 keeps the offset).
         if self.is_es(group[4]) {
-            let selector = [group[0], group[2]]
-                .into_iter()
-                .find_map(|part| self.selectors.get(&part.node).copied())
+            let loaded = || [group[0], group[2]].into_iter().find_map(|part| self.selectors.get(&part.node).copied());
+            let selector = self
+                .own_es
+                .or_else(loaded)
                 .or(self.es)
                 .ok_or_else(|| EmitError::Unsupported("a cell through ES that nothing loaded".to_owned()))?;
             // The displacement is a number, or a far global's symbol and
