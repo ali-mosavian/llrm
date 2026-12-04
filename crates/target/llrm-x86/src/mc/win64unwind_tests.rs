@@ -33,9 +33,7 @@ fn with(code: &[u8]) -> Object {
 
 /// The `.xdata` bytes of a function of `code`.
 fn xdata(code: &[u8]) -> Vec<u8> {
-    let object = expanded(&with(code)).unwrap();
-    let section = object.sections.iter().find(|one| one.name == ".xdata").expect("an .xdata");
-    section.image.clone()
+    from_prologue("f", code).unwrap().bytes().unwrap()
 }
 
 /// Function bodies and the `.xdata` that the pin's clang
@@ -124,22 +122,33 @@ fn a_list_of_codes_is_encoded_last_first_with_operand_slots_after_theirs() {
     );
 }
 
+/// An assembled object declares no frame: its code is not read back for
+/// unwind data (the pin writes only what `.seh_*` says). It was, and a
+/// `push rbp` there got an `.xdata` and a `.pdata` of its own making.
 #[test]
-fn a_function_without_a_prologue_has_no_unwind_data() {
-    let object = expanded(&with(&[0xC3])).unwrap();
-    assert!(object.sections.iter().all(|one| one.name != ".xdata" && one.name != ".pdata"));
-    // control: with a prologue it has both
-    let framed = expanded(&with(&[0x55, 0xC3])).unwrap();
+fn code_that_declares_no_frame_has_no_unwind_data() {
+    let none = |object: &Object| object.sections.iter().all(|one| one.name != ".xdata" && one.name != ".pdata");
+    assert!(none(&expanded(&with(&[0xC3])).unwrap()));
+    assert!(none(&expanded(&with(&[0x55, 0xC3])).unwrap()), "a prologue in undeclared code is not read");
+    // control: a declared prologue has both
+    let mut framed = with(&[0x55, 0xC3]);
+    framed.frames.push(declared(2, vec![(1, Seh::PushReg(5))]));
+    let framed = expanded(&framed).unwrap();
     assert!(
         framed.sections.iter().any(|one| one.name == ".xdata")
             && framed.sections.iter().any(|one| one.name == ".pdata")
     );
 }
 
+/// A frame over the first `length` bytes of section 0 with these directives.
+fn declared(length: usize, seh: Vec<(usize, Seh)>) -> llrm_object::Frame {
+    llrm_object::Frame { section: 0, offset: 0, length, rows: Vec::new(), cfi: Vec::new(), seh }
+}
+
 #[test]
 fn a_prologue_the_codes_cannot_say_is_refused() {
     // sub rsp,12
-    let error = expanded(&with(&[0x48, 0x83, 0xEC, 0x0C, 0xC3])).err().expect("refused");
+    let error = from_prologue("f", &[0x48, 0x83, 0xEC, 0x0C, 0xC3]).and_then(|info| info.bytes().map_err(Unsupported)).err().expect("refused");
     assert!(error.0.contains("multiple of 8"), "{error}");
 }
 
@@ -147,7 +156,9 @@ fn a_prologue_the_codes_cannot_say_is_refused() {
 /// unwind info as image-relative fields.
 #[test]
 fn pdata_names_the_function_and_its_unwind_info_by_image_relative_fields() {
-    let object = expanded(&with(&[0x55, 0x48, 0x83, 0xEC, 0x20, 0xC3])).unwrap();
+    let mut declared_object = with(&[0x55, 0x48, 0x83, 0xEC, 0x20, 0xC3]);
+    declared_object.frames.push(declared(6, vec![(1, Seh::PushReg(5)), (5, Seh::StackAlloc(32))]));
+    let object = expanded(&declared_object).unwrap();
     let pdata = object.sections.iter().find(|one| one.name == ".pdata").expect("a .pdata");
     assert_eq!(pdata.image.len(), 12);
     let fields: Vec<_> = pdata.relocs.iter().map(|one| (one.at, one.spec, one.addend)).collect();
@@ -161,7 +172,9 @@ fn pdata_names_the_function_and_its_unwind_info_by_image_relative_fields() {
 /// addresses.
 #[test]
 fn the_object_file_carries_pdata_and_xdata_with_addr32nb_relocations() {
-    let bytes = crate::mc::X86Objects.write_object("coff", &with(&[0x55, 0x48, 0x83, 0xEC, 0x20, 0xC3])).unwrap();
+    let mut object = with(&[0x55, 0x48, 0x83, 0xEC, 0x20, 0xC3]);
+    object.frames.push(declared(6, vec![(1, Seh::PushReg(5)), (5, Seh::StackAlloc(32))]));
+    let bytes = crate::mc::X86Objects.write_object("coff", &object).unwrap();
     let has = |name: &[u8]| bytes.windows(name.len()).any(|window| window == name);
     assert!(has(b".pdata") && has(b".xdata") && !has(b".rdata$"));
     let sections = u16::from_le_bytes([bytes[2], bytes[3]]) as usize;
@@ -257,8 +270,8 @@ fn a_declared_frame_with_no_directive_over_code_with_a_prologue_is_refused() {
     let mut leaf = with(&[0xC3]);
     leaf.frames.push(frame(1));
     assert!(expanded(&leaf).is_ok());
-    // Code that declared no frame at all (an assembled object) is still read.
-    assert!(expanded(&with(&pushing)).is_ok());
+    // Code that declared no frame at all (an assembled object) is not read.
+    assert!(expanded(&with(&pushing)).unwrap().sections.iter().all(|one| one.name != ".xdata"));
 }
 
 #[test]

@@ -3,16 +3,12 @@
 //!
 //! # How it works
 //! The compiler declares the prologue with `.seh_*` directives (`from_seh`).
-//! DEVIATE COFF-SEH-1 (owner object-refactor, exit 2026-12-31): code that
-//! declares nothing, an assembled object, has its prologue read back from the
-//! function's final bytes where LLVM would need the directives
-//! (`X86WinCOFFStreamer`). In the Win64 corpus (170 objects, 824 functions,
-//! 2026-11-07; again 2026-12-04: 200 objects of tests/run/c through the pin clang
-//! and `opt -O2`, none read back) every function is declared, none is read back. The read-back is
-//! kept for assembled input, and is deleted if the assembler declares
-//! `.seh_*`.
+//! Code that declares no frame at all (an assembled object) has no unwind
+//! data, as in LLVM (`X86WinCOFFStreamer` writes what `.seh_*` directives
+//! say). The bytes are read only to check a declared frame that has no
+//! directive: a prologue there is a path that forgot to declare.
 //!
-//! The read-back takes a straight-line run of `push` of a
+//! The check takes a straight-line run of `push` of a
 //! register, `sub rsp, imm`, `lea`/`mov` of the frame register from `rsp`, and
 //! `mov`/`movaps` of a non-volatile register to `[rsp+d]`. The run ends at the
 //! first other instruction; a prologue that does not fit what the unwind codes
@@ -314,7 +310,7 @@ fn is_frame_set(instruction: &Instruction) -> bool {
 }
 
 /// The name and `UNWIND_INFO` bytes of the function at (section, offset,
-/// size, symbol index): the compiler's declared prologue, else the code's.
+/// size, symbol index): the compiler's declared prologue.
 /// None for a frameless leaf: the pin writes neither `.xdata` nor `.pdata`
 /// for a function with no `.seh_*` directive (DEVIATE COFF-UNWIND-LEAF-1
 /// closed here).
@@ -328,8 +324,8 @@ fn unwind_of(
     // A producer that declared the prologue is believed. A function it
     // declared a frame for but no directive is believed to have no
     // prologue: bytes that say otherwise are a path that forgot to
-    // declare, not something to describe from the bytes. Only code that
-    // declared nothing at all (an assembled object) is read.
+    // declare, not something to describe from the bytes. Code that
+    // declared nothing at all (an assembled object) gets no unwind data.
     let declared = frames.iter().find(|frame| (frame.section, frame.offset) == (section, offset));
     let body = code.get(offset..offset + size).ok_or_else(|| refused(&name, "a body past its section"))?;
     let info = match declared {
@@ -341,7 +337,7 @@ fn unwind_of(
             }
             read
         }
-        None => from_prologue(&name, body)?,
+        None => return Ok(None),
     };
     if info.codes.is_empty() && info.frame.is_none() {
         return Ok(None);
