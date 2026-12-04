@@ -64,7 +64,7 @@
 //! two calls arrive in order (still O(n)). A value made outside the block has
 //! depth 0 and the latency of its definition. Exit: a trace analysis on LIR.
 //!
-//! DEVIATE MC3 (owner anyisa, exit 2026-11-13): reads of a value are
+//! DEVIATE MC3 (owner anyisa, exit 2026-12-31): reads of a value are
 //! counted from the operands and phis of the body (`hasOneNonDBGUse`), and a
 //! value's one definition is found in a table made once, not
 //! `MachineRegisterInfo`'s use-def chains. No kill flags exist in LIR, so none
