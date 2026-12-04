@@ -276,7 +276,7 @@ fn an_optsize_function_at_speed_loads_a_constant_stored_twice_once() {
 #[test]
 fn at_os_a_large_immediate_used_twice_by_arithmetic_is_loaded_once() {
     // (op, (immediate ops, immediate movs)) at speed and at -Os, for every op
-    // at once, on m32 and on m64 (`immediate_forms_at_size`).
+    // at once, on m32 and on m64.
     let mut got = Vec::new();
     for op in ["and", "or", "xor", "add"] {
         let text = format!(
