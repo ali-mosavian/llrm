@@ -412,7 +412,8 @@ def instructions_bench(prefixes):
         print(given, f"instructions:u; {conditions}", flush=True)
         for prog in sorted(glob.glob(f"{prefix}-gcc/tools/bench/*.bas")):
             with tempfile.TemporaryDirectory() as scratch:
-                got = {v: median([instructions_once(exes[v], prog, scratch, launcher_of(prefix)) for _ in range(INSN_RUNS)]) for v in [*variants, "again"]}
+                runs = 1 if launcher_of(prefix) else INSN_RUNS  # a guest count on the fixed clock does not move: A/A is the `again` column
+                got = {v: median([instructions_once(exes[v], prog, scratch, launcher_of(prefix)) for _ in range(runs)]) for v in [*variants, "again"]}
             best = min(variants[1:], key=got.get)
             name = os.path.basename(prog)
             ratio, noise = got["ours"] / got[best], execcount.spread(got["ours"], got["again"])

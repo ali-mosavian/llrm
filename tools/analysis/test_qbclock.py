@@ -521,3 +521,22 @@ def test_a_column_whose_build_failed_is_reported_missing_not_run(tmp_path):
         if image:
             (base / qbclock.BUILD_TARGET).write_text("x")
     assert qbclock.present_columns(str(tmp_path / "arm64-O2")) == (["ours", "gcc"], ["clang"])
+
+
+def test_a_guest_count_is_taken_once_per_column_and_a_native_one_three_times(tmp_path, monkeypatch, capsys):
+    """arm64 under qemu took 3 runs of a count that does not move on the fixed clock: 8 hours for the bench instead of 3."""
+    sys.path.insert(0, HERE)
+    import qbclock
+
+    calls = []
+    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd, launcher=(): calls.append(launcher) or 1.0)
+    for arch, expected in (("arm64", 1), ("m64", qbclock.INSN_RUNS)):
+        calls.clear()
+        for column in ("ours", "gcc"):
+            base = tmp_path / f"{arch}-O2-{column}"
+            (base / "tools/bench").mkdir(parents=True)
+            (base / "tools/bench/p.bas").write_text("")
+            (base / qbclock.BUILD_TARGET).parent.mkdir(parents=True, exist_ok=True)
+            (base / qbclock.BUILD_TARGET).write_text("x")
+        qbclock.instructions_bench([str(tmp_path / f"{arch}-O2")])
+        assert len(calls) == 3 * expected, (arch, len(calls))
