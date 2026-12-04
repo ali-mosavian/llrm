@@ -59,7 +59,7 @@ impl Builder<'_> {
         variadic: bool,
         callee: Option<llrm_mir::GlobalId>,
         plan_first: i64,
-        arguments: &[Operand],
+        arguments: &[Option<Operand>],
         as_caller: &Convention,
         unused_x87_result: bool,
     ) -> bool {
@@ -141,8 +141,8 @@ impl Builder<'_> {
             }
         }
         // the incoming parameter an argument is, if it is one
-        let incoming = |operand: &Operand| match operand {
-            Operand::Value(value) => match self.function.value(*value).def {
+        let incoming = |operand: &Option<Operand>| match operand {
+            Some(Operand::Value(value)) => match self.function.value(*value).def {
                 ValueDef::Argument(at) => caller.parameters.get(at as usize),
                 ValueDef::Instruction(_) => None,
             },

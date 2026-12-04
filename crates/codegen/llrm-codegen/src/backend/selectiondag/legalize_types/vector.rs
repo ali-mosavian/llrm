@@ -36,9 +36,13 @@ use crate::backend::selectiondag::mvt::{EVT, MVT};
 
 /// `GetSplitDestVTs`: the two halves of a vector type.
 fn split_dest(vt: EVT) -> Option<(EVT, EVT)> {
-    let EVT::Simple(mvt) = vt else { return None };
-    let half = MVT::vector(mvt.element()?, mvt.lanes()? / 2)?;
-    Some((EVT::Simple(half), EVT::Simple(half)))
+    let half = match vt {
+        EVT::Simple(mvt) => EVT::Simple(MVT::vector(mvt.element()?, mvt.lanes()? / 2)?),
+        // A vector with no `MVT` (`<64 x i32>`) halves into one that may have.
+        EVT::Vector(element, lanes) if lanes > 1 && lanes % 2 == 0 => EVT::vector(element, lanes / 2),
+        EVT::Vector(..) | EVT::Int(_) => return None,
+    };
+    Some((half, half))
 }
 
 /// The nodes of one result type and operands of that type: `SplitVecRes_BinOp`
