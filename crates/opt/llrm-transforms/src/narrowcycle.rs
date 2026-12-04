@@ -261,7 +261,7 @@ fn plan(
         }
         seen.extend(piece.iter());
         let has_phi = piece.iter().any(|inst| function.instruction(inst).opcode == Opcode::Phi);
-        if has_phi && is_cycle(function, &piece) && pays(context, function, tti, &piece, bits) {
+        if has_phi && is_cycle(function, &piece) && !is_counter(context, function, &piece) && pays(context, function, tti, &piece, bits) {
             return Some(Plan { members: ordered(function, &piece), bits });
         }
     }
@@ -589,5 +589,24 @@ fn is_cycle(
             }
         }
         false
+    })
+}
+
+/// Whether the piece only steps a counter: its phis and `add`/`sub` of a
+/// constant, no other operation. That is [`crate::narrowiv`]'s, and narrowed
+/// here the entry value is copied and masked (QB stmts.c 68000 -O1: a byte
+/// counter, +6 B).
+fn is_counter(
+    context: &Context,
+    function: &Function,
+    piece: &IdSet<InstId>,
+) -> bool {
+    piece.iter().all(|inst| {
+        let instruction = function.instruction(inst);
+        match instruction.opcode {
+            Opcode::Phi => true,
+            Opcode::Binary(BinaryOp::Add | BinaryOp::Sub) => constant_of(context, instruction.operands[1]).is_some(),
+            _ => false,
+        }
     })
 }

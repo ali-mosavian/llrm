@@ -243,3 +243,31 @@ exit:
         assert!(!after.contains("phi i16"), "{cpu:?}\n{after}");
     }
 }
+
+/// Symptom: QB stmts.c 68000 -O1 grew 6 B: a down counter read only as a byte
+/// was carried as `phi i8`, and its entry became a copy and an `and.b`. A
+/// counter is narrowiv's, not a data cycle.
+#[test]
+fn a_counter_read_as_a_byte_stays_a_long() {
+    let text = format!(
+        "{LAYOUT}@g = global i8 0
+define void @f(i32 %n) {{
+entry:
+  br label %loop
+loop:
+  %c = phi i32 [ %n, %entry ], [ %d, %loop ]
+  %d = add i32 %c, -1
+  %t = trunc i32 %d to i8
+  store i8 %t, ptr @g
+  %go = icmp ne i8 %t, 0
+  br i1 %go, label %loop, label %exit
+exit:
+  ret void
+}}
+"
+    );
+    for cpu in [Cpu::M68000, Cpu::M68020] {
+        let after = pipeline(&mut parsed(&text), cpu);
+        assert!(!after.contains("phi i8"), "{cpu:?}\n{after}");
+    }
+}
