@@ -301,10 +301,10 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
             (bits, d, signed, rem, zeros),
         );
         let Some(b) = &p.bytes else { return clocks.0 + clocks.0 * p.margin / 100 < clocks.1 };
-        // DEVIATE SD446: at speed on a target that trades bytes for clocks the
-        // choice is clocks plus bytes at the rate, the margin on the clocks
-        // alone (their spread; bytes are exact). The pin's `isIntDivCheap` is
-        // `minsize` alone.
+        // DEVIATE SD446: in size-optimized code on a target that trades bytes
+        // for clocks the choice is clocks plus bytes at the size rate, the
+        // margin on the clocks alone (their spread; bytes are exact). The pin's
+        // `isIntDivCheap` is `minsize` alone.
         let bytes = Self::sequence_price(
             &DivSet {
                 prefix: b.prefix,
