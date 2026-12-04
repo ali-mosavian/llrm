@@ -508,3 +508,16 @@ def test_an_arm64_instruction_count_runs_the_guest_under_qemu_and_x86_natively(m
     monkeypatch.setattr(qbclock.execcount, "count", lambda launcher, run, timeout=0: seen.append(launcher) or 1)
     qbclock.instructions_once("/x", "p.bas", "/tmp", qbclock.launcher_of("/t/arm64-O2"))
     assert seen == [("qemu-aarch64",)]
+
+
+def test_a_column_whose_build_failed_is_reported_missing_not_run(tmp_path):
+    """arm64 clang failed to build (a clang without the AArch64 target) and left its directory: `bench --instructions` then crashed on the missing image."""
+    sys.path.insert(0, HERE)
+    import qbclock
+
+    for column, image in (("ours", True), ("gcc", True), ("clang", False)):
+        base = tmp_path / f"arm64-O2-{column}"
+        (base / "build/hostperf").mkdir(parents=True)
+        if image:
+            (base / qbclock.BUILD_TARGET).write_text("x")
+    assert qbclock.present_columns(str(tmp_path / "arm64-O2")) == (["ours", "gcc"], ["clang"])

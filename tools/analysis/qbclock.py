@@ -390,12 +390,20 @@ def staged_exes(exes, into):
     return {v: str(copy) for v, copy in zip(exes, copies)}
 
 
+def present_columns(prefix):
+    """(the columns whose build left an image, the columns whose build did not): a failed build leaves its directory behind and must not read as a column."""
+    found = [(v, os.path.exists(f"{prefix}-{v}/{BUILD_TARGET}")) for v in ("ours", "gcc", "clang") if os.path.isdir(f"{prefix}-{v}")]
+    return [v for v, ok in found if ok], [v for v, ok in found if not ok]
+
+
 def instructions_bench(prefixes):
     """Per program ours/best instructions:u (best: the fewer of the other columns, median of INSN_RUNS runs each), then the geomean, worse count and worst program."""
     for given in prefixes:
         prefix = os.path.abspath(given)
-        variants = [v for v in ("ours", "gcc", "clang") if os.path.isdir(f"{prefix}-{v}")]
+        variants, missing = present_columns(prefix)
         ratios = []
+        if missing:
+            print(given, f"COLUMN MISSING {missing}: its build left no image; the best column is over the others", flush=True)
         bins = tempfile.mkdtemp(prefix="qbclock-bins-")
         # `again` is ours under another name of the same length: the A/A whose spread is each program's noise.
         exes = staged_columns(prefix, variants, bins)
