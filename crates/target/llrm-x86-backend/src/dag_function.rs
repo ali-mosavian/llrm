@@ -1034,7 +1034,8 @@ fn div_prices(
         margin: costs.divide_margin,
         product: Some(llrm_codegen::backend::selectiondag::dag::ProductPrice(std::rc::Rc::new(product))),
         bytes: {
-            // Size-optimized code only (`optsize`, the function's own): at speed the pin's clocks decide.
+            // Size-optimized code only (`optsize`, the function's own): at
+            // speed the pin's clocks decide.
             let rate = cpu.size_milliclocks_per_byte();
             let size = machine.size_costs();
             (rate > 0 && machine.tti().is_some_and(|tti| tti.divide_by_bytes())).then(|| {
