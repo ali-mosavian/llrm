@@ -700,7 +700,7 @@ mod tuning_tests {
         assert_eq!((table.unroll_threshold, table.unroll_max_percent_threshold_boost), (Some(0), Some(100)));
         assert_eq!(table.unroll_partial_threshold, Some(0));
         assert_eq!(table.x87_stack_slots, Some(8));
-        assert!(!table.slots_loop_width_rule, "m16 shares stack slots as the pin's ColorSlot: the width rule moved no cell and raised misaligned accesses");
+        assert!(table.slots_loop_width_rule, "m16 keeps a word out of a loop-held wider stack slot (SLOTS-LOOPWIDTH)");
         assert!(
             !table.carry_slot_indexes,
             "DEVIATE CARRY-SI: x86 numbers the function afresh after the scheduler until priced"
