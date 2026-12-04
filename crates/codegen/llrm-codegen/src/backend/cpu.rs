@@ -525,12 +525,12 @@ impl Profile {
         if self.size || self.min_size { self.target().size_milliclocks_per_byte() } else { 0 }
     }
 
-    /// DEVIATE SLOTS-LOOPWIDTH (owner greedy-subreg, exit 2026-12-31): whether a
-    /// stack slot a loop holds in a register is shared only by what is as wide:
-    /// the target's rule, in size-optimized code only. Priced with the
-    /// misaligned operands the 486 charges 3 clocks for, the rule lost clocks
-    /// in 10 of 12 m16 bench cells (jpeg_fixed~bounds -Os -4.7%, stft_fixed
-    /// -O2 -7.4%); at -Os it keeps 20 B over 234 programs.
+    /// DEVIATE SLOTS-LOOPWIDTH (owner greedy-subreg, exit 2026-12-31): whether
+    /// a stack slot a loop holds in a register is shared only by what is as
+    /// wide: the target's rule, in size-optimized code only. Priced with
+    /// the misaligned operands the 486 charges 3 clocks for, the rule lost
+    /// clocks in 10 of 12 m16 bench cells (jpeg_fixed~bounds -Os -4.7%,
+    /// stft_fixed -O2 -7.4%); at -Os it keeps 20 B over 234 programs.
     pub fn slots_loop_width_rule(&self) -> bool {
         (self.size || self.min_size) && self.target().tuning().slots_loop_width_rule
     }
@@ -1152,9 +1152,10 @@ mod tests {
         assert!(!target.pentium_pairing);
     }
 
-    /// jpeg_single -O2 misaligned 663,787 accesses under the width rule against 10
-    /// without it, each 3 clocks on the 486 (the bench's `priced_clocks`): at
-    /// speed the pin's `ColorSlot`; the rule is size-optimized code's.
+    /// jpeg_single -O2 misaligned 663,787 accesses under the width rule against
+    /// 10 without it, each 3 clocks on the 486 (the bench's
+    /// `priced_clocks`): at speed the pin's `ColorSlot`; the rule is
+    /// size-optimized code's.
     #[test]
     fn test_the_slot_width_rule_applies_to_size_optimized_code_only() {
         let at = |size: bool, min_size: bool| Profile { size, min_size, ..profile("486").unwrap().clone() };
