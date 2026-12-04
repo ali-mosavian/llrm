@@ -856,3 +856,25 @@ def test_a_cut_unit_step_with_a_failure_before_the_cut_fails(monkeypatch):
     monkeypatch.setattr(ps, "run_cut", lambda *a, **k: (None, "\nrunning 40 tests\n....F.\n"))
     monkeypatch.setattr(ps, "unit_tests", lambda *a: ["a::b"])
     assert ps.unit_step("llrm-m68k", 3.0)(Path("."), 3_000_000_000)[0] == "fail"
+
+
+def _crate_with_failing_integration_test(root: Path) -> None:
+    (root / "src").mkdir(parents=True)
+    (root / "tests").mkdir()
+    (root / "Cargo.toml").write_text('[package]\nname = "zz-red"\nversion = "0.0.0"\nedition = "2021"\n[workspace]\n')
+    (root / "src/lib.rs").write_text("#[test]\nfn lib_red() { assert_eq!(1, 2); }\n")
+    (root / "tests/red.rs").write_text("#[test]\nfn integration_red() { assert_eq!(1, 2); }\n")
+
+
+def test_a_changed_crates_failing_integration_test_is_a_failure_and_a_dependants_is_not(tmp_path):
+    """The landing runner ran `--lib` only: a red `crates/PKG/tests/*.rs` of a changed crate landed (the three unroll_speed_trial tests sat red from #11161 on).
+    A changed crate now runs its tests/ targets too, and the failures of every binary count, not the last binary's alone (`lib_red` was lost behind `integration_red`)."""
+    _crate_with_failing_integration_test(tmp_path)
+    changed = ps.dependants_lib_failures({"zz-red"}, root=tmp_path, integration={"zz-red"})
+    assert changed == {"unit zz-red::lib_red", "unit zz-red::integration_red"}
+    assert ps.dependants_lib_failures({"zz-red"}, root=tmp_path) == {"unit zz-red::lib_red"}
+
+
+def test_the_failures_of_every_test_binary_are_named():
+    out = "\nfailures:\n    a\n\ntest result: FAILED. 0 passed; 1 failed\n\nfailures:\n    b\n\ntest result: FAILED. 0 passed; 1 failed\n"
+    assert ps.failed_tests(out) == ["a", "b"]

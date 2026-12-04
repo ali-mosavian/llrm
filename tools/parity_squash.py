@@ -1240,7 +1240,7 @@ def new_lib_failures(
     if touched and any(f.startswith("crates/") and f.endswith(".rs") for f in files):
         touched = touched | {SCAN_CRATE}
     smoke.LAST_LIB.clear()
-    failed = (on_merged or smoke.dependants_lib_failures)(touched) if touched else set()
+    failed = (on_merged or (lambda packages: smoke.dependants_lib_failures(packages, integration=changed)))(touched) if touched else set()
     print(lib_tests_line(touched, smoke.LAST_LIB, changed))
     # `xpass unit ...`: a listed test that passes: a warning and a report line
     xpass = {name for name in failed if name.startswith("xpass ")}
@@ -3036,7 +3036,7 @@ def failing_on_checkout(crate: str, tests: set[str], cwd: Path = ROOT, env: dict
     import parity_smoke
     from buildslot import slotted  # noqa: PLC0415
 
-    command = parity_smoke.lib_command(crate)
+    command = parity_smoke.lib_command(crate, integration=True)
     done = subprocess.run(slotted([*command, "--", "--exact", *sorted(tests)]), cwd=cwd, capture_output=True, text=True, errors="replace", env=env)
     LAST_PANICS.update(parity_smoke.panic_reasons(done.stdout + done.stderr))
     return {name for name in tests if name in set(parity_smoke.failed_tests(done.stdout + done.stderr))}
