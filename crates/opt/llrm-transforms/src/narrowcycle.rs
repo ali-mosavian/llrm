@@ -21,7 +21,9 @@
 //! `DemandedBits`, which is the fixpoint around the cycle), or a value known
 //! zero above `w` bits, which a wide reader sees zero-extended.
 //!
-//! A connected piece of `S` with a phi is made again at `w` bits when
+//! A connected piece of `S` that is a data cycle (a member reaches itself
+//! through members, and it is more than a counter's `add`/`sub` of a constant:
+//! a merge phi and a bare counter are the pin's) is made again at `w` bits when
 //! `Tti::narrowing_gain` finds none of its operations dearer and the whole
 //! cheaper on an axis and dearer on none, a doubling whose old top bit the
 //! piece tests counting `shift_out_test_gain`, the `zext` at each outside use
