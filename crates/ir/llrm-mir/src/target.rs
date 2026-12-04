@@ -934,11 +934,6 @@ pub struct Tuning {
     /// DEVIATE IND-PREFIX (`Tti::narrow_counter_is_taxed`): 16-bit counters
     /// are widened like illegal ones, for the operand-size prefix.
     pub prefixed_16_bit_counters: bool,
-    /// DEVIATE PIL-OS (owner x86, exit 2026-11-27): PartiallyInlineLibCalls
-    /// leaves a call in a function tuned for size (`optsize`, `minsize`)
-    /// alone. false: the pin's, which splits it there too and grows the code
-    /// by a compare, a branch and a copy of the call.
-    pub partial_libcalls_skip_at_size: bool,
     /// DEVIATE MEM-OS (owner anyisa, exit 2026-11-14), the neighbour of SD541:
     /// tuned for size, a constant `memcpy`/`memmove` whose load and store
     /// pieces take more bytes than the call of the library routine (`mov
@@ -1171,7 +1166,6 @@ impl Tuning {
         branch_constant_arm_selects: false,
         select_optimize_penalty: None,
         prefixed_16_bit_counters: false,
-        partial_libcalls_skip_at_size: false,
         size_copy_price: None,
         ipsccp_widen_keeps_sign: false,
         ipsccp_widen_keeps_sign_at_size: false,
