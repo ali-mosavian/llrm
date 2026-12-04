@@ -1222,6 +1222,7 @@ entry:
         free: false,
         kept: false,
         exit_cfi: true,
+        realigned: None,
         saved_first: false,
         wrap_split_size: false,
         object_aligned: false,

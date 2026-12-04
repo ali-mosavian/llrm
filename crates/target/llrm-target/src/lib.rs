@@ -1144,6 +1144,12 @@ pub trait Target {
     /// The object file and listing this target writes.
     fn object(&self) -> object::ObjectFormat;
 
+    /// Where a realigned frame is not reached through the stack pointer, what
+    /// it is reached through.
+    fn realigned_pointer(&self) -> Option<RealignedPointer> {
+        None
+    }
+
     /// What a frame is built of.
     fn frame_registers(&self) -> FrameRegisters {
         FrameRegisters {
@@ -1167,6 +1173,7 @@ pub trait Target {
             free: false,
             kept: false,
             exit_cfi: true,
+            realigned: self.realigned_pointer(),
         }
     }
 
@@ -1301,6 +1308,18 @@ pub struct FrameRegisters {
     /// (`X86FrameLowering::emitEpilogue`'s `NeedsDwarfCFI`); an object
     /// format whose unwinder does not read them (Mach-O, COFF) turns it off.
     pub exit_cfi: bool,
+    /// `Target::realigned_pointer`.
+    pub realigned: Option<RealignedPointer>,
+}
+
+/// The register a realigned frame's locals are reached through where the stack
+/// pointer addresses nothing (real mode's `sp`).
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct RealignedPointer {
+    pub register: RegId,
+    pub bytes: u32,
+    /// The entry ands the register with `span - align`.
+    pub span: i64,
 }
 
 impl FrameRegisters {

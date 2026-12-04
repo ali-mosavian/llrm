@@ -315,6 +315,9 @@ pub struct DagConfig {
     /// definitions, not declarations) although `dso_local_symbols` is off.
     /// Set for the 64-bit PIE only.
     pub defined_dso_local: bool,
+    /// This function's frame slots are addressed alone, never with an index
+    /// register (`AddrDag::frame_takes_index`).
+    pub frame_index_alone: bool,
     /// The 128-bit integer vector types have a register class (m64 with SSE2):
     /// the builder lowers a vector IR type only then; elsewhere it is
     /// refused as before.
@@ -424,6 +427,7 @@ impl Default for DagConfig {
             global_addresses_constant: false,
             dso_local_symbols: false,
             defined_dso_local: false,
+            frame_index_alone: false,
             vectors: false,
             absolute_symbols: false,
             pointer: EVT::I32,

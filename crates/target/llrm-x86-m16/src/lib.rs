@@ -38,6 +38,22 @@ pub fn stack_keeps() -> (Option<u64>, Option<u64>) {
     (read("kept_stack_align"), read("max_alloca_align"))
 }
 
+/// `realigned_above` of `DATALAYOUT_TOML`, in bytes.
+pub fn realigned_above() -> Option<u64> {
+    let table: toml::Table = DATALAYOUT_TOML.parse().expect("real mode's datalayout.toml parses");
+    table.get("realigned_above").and_then(|one| one.as_integer()).and_then(|one| u64::try_from(one).ok())
+}
+
+/// `realigned_pointer` of `DATALAYOUT_TOML`: the register's name, its bytes and
+/// the span.
+pub fn realigned_pointer() -> Option<(String, u32, i64)> {
+    let table: toml::Table = DATALAYOUT_TOML.parse().expect("real mode's datalayout.toml parses");
+    let one = table.get("realigned_pointer")?;
+    let number = |key: &str| one.get(key).and_then(|found| found.as_integer()).expect("a number");
+    let register = one.get("register").and_then(|found| found.as_str()).expect("a register");
+    Some((register.to_owned(), u32::try_from(number("bytes")).expect("a width"), number("span")))
+}
+
 /// `emitted_global_alignments` of `DATALAYOUT_TOML`.
 pub fn emitted_global_alignments() -> Option<&'static str> {
     static SPECS: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| {
@@ -104,6 +120,11 @@ fn cost_model(prices: &llrm_target::CpuPrices) -> std::rc::Rc<dyn llrm_mir::targ
 }
 
 impl llrm_target::Target for M16 {
+    fn realigned_pointer(&self) -> Option<llrm_target::RealignedPointer> {
+        let (register, bytes, span) = realigned_pointer()?;
+        Some(llrm_target::RealignedPointer { register: self.register_named(&register), bytes, span })
+    }
+
     fn fixed_copies_at(&self) -> llrm_target::FixedCopiesAt {
         llrm_target::FixedCopiesAt::AfterCoalescer
     }
@@ -373,9 +394,10 @@ impl llrm_target::Target for M16 {
         CALLING.native().slot_bytes
     }
 
-    /// Real mode has no `and sp` frame the pin builds.
+    /// The pin's `and esp, -align` frame
+    /// ([L1677](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86FrameLowering.cpp#L1677)).
     fn can_realign_stack(&self) -> bool {
-        false
+        true
     }
 
     fn frame_register(&self) -> RegId {
