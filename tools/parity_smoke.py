@@ -662,8 +662,15 @@ def dependants_lib_failures(
     """The failing `unit <package>::<test>` of every lib test of `packages`, run one package at a time and not stopped at the first red, less the tests tools/xfail.toml lists.
     The packages in `integration` run their tests/ targets too."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import tool_env  # noqa: PLC0415
     import xfail  # noqa: PLC0415
 
+    env, notes = tool_env.oracles(os.environ)
+    for note in notes:
+        print(f"lib tests: {note}")
+    if integration:
+        # a crate's tests/ targets run against the batch's own release bins (llrm-cc's name `<target>/release/llrm-llc`)
+        run(slotted(["cargo", "build", "--release", "--workspace", "--bins"]), cwd=root, capture_output=True, text=True, env=env)
     failed = set()
     # A listed test that passed: its fix removes its entry, and the list says otherwise (17 entries of llrm-nib, qb and transforms stood after their tests passed or went).
     stale = set()
@@ -671,7 +678,7 @@ def dependants_lib_failures(
     started = time.monotonic()
     passed, names = 0, []
     for package in sorted(packages):
-        done = run(slotted(lib_command(package, integration=package in integration)), cwd=root, capture_output=True, text=True)
+        done = run(slotted(lib_command(package, integration=package in integration)), cwd=root, capture_output=True, text=True, env=env)
         output = done.stdout + done.stderr
         found = {f"unit {package}::{test}" for test in failed_tests(output)} | skipped_tests(output)
         if done.returncode and not found and "no library targets" not in output and "error: " in output:

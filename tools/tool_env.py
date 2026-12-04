@@ -10,7 +10,7 @@ import os
 import re
 from pathlib import Path
 
-TOOL_VARS = ("LLRM_PIN_CLANG", "LLRM_CLANG_M16", "LLRM_CLANG_M68K", "LLRM_CLANG_WASM", "LLRM_ARM64_SYSROOT", "LLRM_ARM64_CLANG", "GCC_M68K", "LLRM_BORLAND_INC")
+TOOL_VARS = ("LLRM_PIN_CLANG", "LLRM_CLANG_M16", "LLRM_CLANG_M68K", "LLRM_CLANG_WASM", "LLRM_ARM64_SYSROOT", "LLRM_ARM64_CLANG", "GCC_M68K", "LLRM_BORLAND_INC", "LLVM_SRC", "LLVM_BUILD")
 
 
 def runner_env_file(environ=os.environ) -> Path:
@@ -28,6 +28,25 @@ def from_runner_env(environ, path: Path | None = None) -> dict[str, str]:
         if match and match[1] in TOOL_VARS and not found.get(match[1]):
             found[match[1]] = match[2].strip().strip("'\"")
     return found
+
+
+def oracles(environ, home: Path | None = None) -> tuple[dict[str, str], list[str]]:
+    """(`environ` with the oracle trees the crates' tests read, the visible notices of what is absent): the runner.env value, else the default tree of the scripts when it is on the
+    machine, else the tests' own skip switch (`M68K_ISA_SKIP_ORACLE`, `DAGISEL_SKIP_PIN`) with a notice, never a silent pass. A test that needs an absent oracle prints its own
+    `ORACLE SKIPPED` line."""
+    home = home or Path.home()
+    found, notes = from_runner_env(environ), []
+    if not found.get("GCC_M68K"):
+        root = home / "scratch/gcc-m68k/root"
+        if (root / "usr/bin/m68k-linux-gnu-as").exists():
+            found["GCC_M68K"] = str(root)
+        else:
+            found["M68K_ISA_SKIP_ORACLE"] = "1"
+            notes.append("GCC_M68K absent: the m68k oracle tests skip (M68K_ISA_SKIP_ORACLE=1)")
+    if not (found.get("LLVM_SRC") and found.get("LLVM_BUILD")) and "DAGISEL_SKIP_PIN" not in found:
+        found["DAGISEL_SKIP_PIN"] = "1"
+        notes.append("LLVM_SRC/LLVM_BUILD absent: the dagisel-gen pin-tree tests skip (DAGISEL_SKIP_PIN=1)")
+    return found, notes
 
 
 def presence(environ) -> str:

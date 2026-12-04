@@ -878,3 +878,34 @@ def test_a_changed_crates_failing_integration_test_is_a_failure_and_a_dependants
 def test_the_failures_of_every_test_binary_are_named():
     out = "\nfailures:\n    a\n\ntest result: FAILED. 0 passed; 1 failed\n\nfailures:\n    b\n\ntest result: FAILED. 0 passed; 1 failed\n"
     assert ps.failed_tests(out) == ["a", "b"]
+
+
+def test_a_missing_oracle_tree_is_a_named_skip_and_a_present_one_is_provided(tmp_path):
+    """70 m68k tests and 5 dagisel-gen tests were red on the lib stage because GCC_M68K and the pin tree were not in its environment: a harness fault read as a code failure.
+    The oracle the machine has is set, the one it lacks is the test's own visible skip switch and a notice."""
+    import tool_env
+
+    env, notes = tool_env.oracles({"LAND_TMP": str(tmp_path)}, home=tmp_path)
+    assert env["M68K_ISA_SKIP_ORACLE"] == "1" and env["DAGISEL_SKIP_PIN"] == "1" and "GCC_M68K" not in env
+    assert len(notes) == 2 and all("skip" in note for note in notes)
+    tree = tmp_path / "scratch/gcc-m68k/root/usr/bin"
+    tree.mkdir(parents=True)
+    (tree / "m68k-linux-gnu-as").write_text("")
+    env, notes = tool_env.oracles({"LAND_TMP": str(tmp_path)}, home=tmp_path)
+    assert env["GCC_M68K"].endswith("gcc-m68k/root") and "M68K_ISA_SKIP_ORACLE" not in env
+    (tmp_path / "runner.env").write_text("LLVM_SRC=/pin/src\nLLVM_BUILD=/pin/build\n")
+    env, notes = tool_env.oracles({"LAND_TMP": str(tmp_path)}, home=tmp_path)
+    assert env["LLVM_SRC"] == "/pin/src" and "DAGISEL_SKIP_PIN" not in env and notes == []
+
+
+def test_the_lib_stage_runs_the_crates_tests_with_the_oracle_environment_and_the_release_bins(tmp_path):
+    seen = []
+
+    def run(command, **kwargs):
+        seen.append((command, kwargs.get("env")))
+        return subprocess.CompletedProcess(command, 0, stdout="test result: ok. 1 passed;", stderr="")
+
+    ps.dependants_lib_failures({"llrm-x"}, root=tmp_path, run=run, integration={"llrm-x"})
+    assert any("--release" in command and "--bins" in command for command, _ in seen), seen
+    tests = [(command, env) for command, env in seen if "--tests" in command]
+    assert tests and all(env and (env.get("GCC_M68K") or env.get("M68K_ISA_SKIP_ORACLE")) for _, env in tests)

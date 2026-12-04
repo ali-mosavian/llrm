@@ -3036,7 +3036,10 @@ def failing_on_checkout(crate: str, tests: set[str], cwd: Path = ROOT, env: dict
     import parity_smoke
     from buildslot import slotted  # noqa: PLC0415
 
+    import tool_env  # noqa: PLC0415
+
     command = parity_smoke.lib_command(crate, integration=True)
+    env = env or tool_env.oracles(os.environ)[0]
     done = subprocess.run(slotted([*command, "--", "--exact", *sorted(tests)]), cwd=cwd, capture_output=True, text=True, errors="replace", env=env)
     LAST_PANICS.update(parity_smoke.panic_reasons(done.stdout + done.stderr))
     return {name for name in tests if name in set(parity_smoke.failed_tests(done.stdout + done.stderr))}
