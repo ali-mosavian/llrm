@@ -58,6 +58,18 @@ fn working_kernels_return_what_c_returns() {
     } else {
         z80c
     };
+    if !std::path::Path::new(&z80c).exists() {
+        // `cargo test --tests` builds no example: the test builds its own
+        // prerequisite, in the profile it runs in.
+        let release = z80c.contains("/release/");
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let built = Command::new(cargo)
+            .args(["build", "-p", "llrm-z80", "--example", "z80c"])
+            .args(release.then_some("--release"))
+            .status()
+            .expect("cargo runs");
+        assert!(built.success(), "cargo build -p llrm-z80 --example z80c failed");
+    }
     assert!(std::path::Path::new(&z80c).exists(), "{z80c} is not built: cargo build -p llrm-z80 --example z80c");
     let done = Command::new("python3")
         .args(["-I", &format!("{dir}/tests/kernels/measure.py"), "--z80c", &z80c])

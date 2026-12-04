@@ -856,3 +856,71 @@ def test_a_cut_unit_step_with_a_failure_before_the_cut_fails(monkeypatch):
     monkeypatch.setattr(ps, "run_cut", lambda *a, **k: (None, "\nrunning 40 tests\n....F.\n"))
     monkeypatch.setattr(ps, "unit_tests", lambda *a: ["a::b"])
     assert ps.unit_step("llrm-m68k", 3.0)(Path("."), 3_000_000_000)[0] == "fail"
+
+
+def _crate_with_failing_integration_test(root: Path) -> None:
+    (root / "src").mkdir(parents=True)
+    (root / "tests").mkdir()
+    (root / "Cargo.toml").write_text('[package]\nname = "zz-red"\nversion = "0.0.0"\nedition = "2021"\n[workspace]\n')
+    (root / "src/lib.rs").write_text("#[test]\nfn lib_red() { assert_eq!(1, 2); }\n")
+    (root / "tests/red.rs").write_text("#[test]\nfn integration_red() { assert_eq!(1, 2); }\n")
+
+
+def test_a_changed_crates_failing_integration_test_is_a_failure_and_a_dependants_is_not(tmp_path):
+    """The landing runner ran `--lib` only: a red `crates/PKG/tests/*.rs` of a changed crate landed (the three unroll_speed_trial tests sat red from #11161 on).
+    A changed crate now runs its tests/ targets too, and the failures of every binary count, not the last binary's alone (`lib_red` was lost behind `integration_red`)."""
+    _crate_with_failing_integration_test(tmp_path)
+    changed = ps.dependants_lib_failures({"zz-red"}, root=tmp_path, integration={"zz-red"})
+    assert changed == {"unit zz-red::lib_red", "unit zz-red::integration_red"}
+    assert ps.dependants_lib_failures({"zz-red"}, root=tmp_path) == {"unit zz-red::lib_red"}
+
+
+def test_the_failures_of_every_test_binary_are_named():
+    out = "\nfailures:\n    a\n\ntest result: FAILED. 0 passed; 1 failed\n\nfailures:\n    b\n\ntest result: FAILED. 0 passed; 1 failed\n"
+    assert ps.failed_tests(out) == ["a", "b"]
+
+
+def _lib_stage(tmp_path, monkeypatch, runner_env: str, package: str):
+    for name in ("GCC_M68K", "LLVM_SRC", "LLVM_BUILD"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("LAND_TMP", str(tmp_path))
+    (tmp_path / "runner.env").write_text(runner_env)
+    seen = []
+
+    def run(command, **kwargs):
+        seen.append((command, kwargs.get("env")))
+        return subprocess.CompletedProcess(command, 0, stdout="test result: ok. 1 passed;", stderr="")
+
+    failed = ps.dependants_lib_failures({package}, root=tmp_path, run=run, integration={package})
+    return failed, seen
+
+
+def test_a_changed_crate_whose_tests_need_an_oracle_the_machine_lacks_is_an_environment_fault(tmp_path, monkeypatch):
+    """70 m68k tests were read as code failures (no GCC_M68K), then a baked default tree and a skip switch made them pass unrun. No runner.env value: the head is held as the
+    gate's environment fault, naming the variable, and the crate's tests do not run."""
+    failed, seen = _lib_stage(tmp_path, monkeypatch, "", "llrm-m68k")
+    assert failed == {"unit llrm-m68k::oracle-missing"}
+    assert ps.CAUSES["unit llrm-m68k::oracle-missing"].startswith(ps.env_fault_prefix())
+    assert "GCC_M68K" in ps.CAUSES["unit llrm-m68k::oracle-missing"]
+    assert not any("--tests" in command for command, _ in seen)
+
+
+def test_a_changed_crate_with_its_oracle_in_runner_env_runs_its_tests(tmp_path, monkeypatch):
+    failed, seen = _lib_stage(tmp_path, monkeypatch, "GCC_M68K=/trees/gcc-m68k\n", "llrm-m68k")
+    assert failed == set()
+    tests = [env for command, env in seen if "--tests" in command]
+    assert tests and all(env["GCC_M68K"] == "/trees/gcc-m68k" for env in tests)
+    assert all("M68K_ISA_SKIP_ORACLE" not in env for env in tests)
+
+
+def test_the_lib_stage_runs_the_crates_tests_with_the_oracle_environment_and_the_release_bins(tmp_path):
+    seen = []
+
+    def run(command, **kwargs):
+        seen.append((command, kwargs.get("env")))
+        return subprocess.CompletedProcess(command, 0, stdout="test result: ok. 1 passed;", stderr="")
+
+    ps.dependants_lib_failures({"llrm-x"}, root=tmp_path, run=run, integration={"llrm-x"})
+    assert any("--release" in command and "--bins" in command for command, _ in seen), seen
+    tests = [(command, env) for command, env in seen if "--tests" in command]
+    assert tests

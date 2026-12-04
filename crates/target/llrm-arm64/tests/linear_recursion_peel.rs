@@ -1,5 +1,6 @@
-//! A linear recursion called from another function is peeled into the caller
-//! (REC-9), as gcc does.
+//! A linear recursion called from another function is not peeled into it
+//! (REC-9 retired): the pin refuses a recursive callee, and REC-1's copies are
+//! all arm64 makes.
 
 use llrm_arm64::driver::{self, Level};
 use llrm_arm64::machine::Platform;
@@ -15,24 +16,14 @@ fn body(
     std::iter::once(first).chain(rest).collect::<Vec<_>>().join("\n")
 }
 
-fn calls(text: &str) -> usize {
-    text.lines().filter(|line| line.trim_start().starts_with("bl ")).count()
-}
-
-/// recpow -O2 called `power` once per trip with no copy of it: 67,475
-/// instructions against gcc's 44,084 (gcc peels the recursion into the caller).
-/// The copies leave the caller with one call per peeled level of the
-/// recursion's remaining chain.
+/// `reach` calls itself from one place and `unreached` calls it. With REC-9
+/// (gcc's peel of a linear recursion, arm64 only) `unreached` kept its one call
+/// and no copy; without it REC-1's copy of `reach` is made, as at m32 and m64
+/// (QB module.c -O2: `modu_unreached` 308 B with REC-9, 356 B without; the
+/// row's recpow 67,475 -> 42,666 instructions did not reproduce).
 #[test]
-fn a_linear_recursion_is_peeled_into_its_caller_at_o2() {
-    let text = body(Level::O2, "bench_recpow");
-    let moduli = text.lines().filter(|line| line.contains("msub")).count();
-    assert!(moduli >= 6, "peeled copies each carry the modulus: {text}");
-}
-
-/// At -Os the pin's inliner and gcc both leave the call: nothing is peeled.
-#[test]
-fn nothing_is_peeled_at_os() {
-    let text = body(Level::Os, "bench_recpow");
-    assert!(calls(&text) >= 1 && text.lines().count() < 60, "{text}");
+fn a_linear_recursion_gets_rec_1_copies_not_a_peel_at_o2() {
+    let text = body(Level::O2, "unreached");
+    let lines = text.lines().count();
+    assert!(lines > 60, "{lines} lines, no copy of reach in its caller: {text}");
 }

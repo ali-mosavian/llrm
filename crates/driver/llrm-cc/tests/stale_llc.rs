@@ -4,6 +4,8 @@
 //! `target/debug/llrm-llc` that `cargo test -p llrm-cc` does not rebuild. They
 //! now stop with an environment fault naming both commits.
 
+#[path = "common/env_fault.rs"]
+mod env_fault;
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/stamp.rs"]
@@ -60,7 +62,7 @@ fn an_llc_built_from_another_commit_is_an_environment_fault_naming_both() {
     let Some(own) = own() else { return };
     let dir = backends("old", OLD, &["llrm-llc"]);
     let report = stamp::require_beside(&dir.join("llrm-llc"), own).unwrap_err();
-    assert!(report.starts_with("environment fault:"), "{report}");
+    assert!(report.starts_with(env_fault::PREFIX), "{report}");
     assert!(report.contains(OLD) && report.contains(own), "{report}");
     fs::remove_dir_all(dir).ok();
 }
@@ -99,7 +101,7 @@ fn a_stale_backend_beside_the_driver_is_a_fault_with_a_fresh_llrm_llc() {
     let driver = driver_dir.join("llrm-cc-bin");
     assert_eq!(stamp::require_beside(&fresh.join("llrm-llc"), own), Ok(()), "premise: LLRM_LLC is fresh");
     let report = stamp::require_driver_backends(&driver, own).unwrap_err();
-    assert!(report.starts_with("environment fault:"), "{report}");
+    assert!(report.starts_with(env_fault::PREFIX), "{report}");
     assert!(report.contains("llrm-m68k-llc") && report.contains(OLD), "{report}");
     fs::remove_dir_all(fresh).ok();
     fs::remove_dir_all(driver_dir).ok();
@@ -165,6 +167,6 @@ fn a_stale_llrm_llc_stops_the_test_that_resolves_it() {
         .unwrap();
     let said = String::from_utf8_lossy(&ran.stderr);
     assert!(!ran.status.success(), "a stale llc passed: {said}");
-    assert!(said.contains("environment fault:") && said.contains(OLD), "{said}");
+    assert!(said.contains(env_fault::PREFIX) && said.contains(OLD), "{said}");
     fs::remove_dir_all(dir).ok();
 }
