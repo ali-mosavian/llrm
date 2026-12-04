@@ -275,7 +275,7 @@ whole_program = true
 # Needs the patched clang for gcc's layout (every type at most 2-byte aligned): toolchain/clangbuild.sh m68k, then
 # LLRM_CLANG_M68K=<its path> (the runner and tools/llrmbin.py find the tree). Without it llrm-cc refuses these rows: the pin's
 # clang lays long long and double members out at 8.
-# The pin's clang gives the target a 64-bit long double (`[c]` of the description).
+# The patched clang gives the target gcc's 12-byte long double (`[c]` of the description).
 [m68k-68000]
 description = "m68k"
 triple = "m68k-unknown-linux-gnu"
