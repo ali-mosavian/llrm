@@ -30,23 +30,21 @@ def from_runner_env(environ, path: Path | None = None) -> dict[str, str]:
     return found
 
 
-def oracles(environ, home: Path | None = None) -> tuple[dict[str, str], list[str]]:
-    """(`environ` with the oracle trees the crates' tests read, the visible notices of what is absent): the runner.env value, else the default tree of the scripts when it is on the
-    machine, else the tests' own skip switch (`M68K_ISA_SKIP_ORACLE`, `DAGISEL_SKIP_PIN`) with a notice, never a silent pass. A test that needs an absent oracle prints its own
-    `ORACLE SKIPPED` line."""
-    home = home or Path.home()
-    found, notes = from_runner_env(environ), []
-    if not found.get("GCC_M68K"):
-        root = home / "scratch/gcc-m68k/root"
-        if (root / "usr/bin/m68k-linux-gnu-as").exists():
-            found["GCC_M68K"] = str(root)
-        else:
-            found["M68K_ISA_SKIP_ORACLE"] = "1"
-            notes.append("GCC_M68K absent: the m68k oracle tests skip (M68K_ISA_SKIP_ORACLE=1)")
-    if not (found.get("LLVM_SRC") and found.get("LLVM_BUILD")) and "DAGISEL_SKIP_PIN" not in found:
-        found["DAGISEL_SKIP_PIN"] = "1"
-        notes.append("LLVM_SRC/LLVM_BUILD absent: the dagisel-gen pin-tree tests skip (DAGISEL_SKIP_PIN=1)")
-    return found, notes
+# The oracle trees a crate's tests/ targets read: variables the machine states in runner.env. An absent one is the gate's environment fault, never a skip.
+ORACLE_VARS = {
+    "llrm-m68k": ("GCC_M68K",),
+    "llrm-dagisel-gen": ("LLVM_SRC", "LLVM_BUILD"),
+}
+
+
+def oracles(environ) -> dict[str, str]:
+    """`environ` with the oracle trees the crates' tests read, from runner.env (`from_runner_env`): the machine's layout is stated there and nowhere in the repo."""
+    return from_runner_env(environ)
+
+
+def missing_oracles(environ, package: str) -> list[str]:
+    """The oracle variables `package`'s tests/ targets need that `environ` lacks."""
+    return [name for name in ORACLE_VARS.get(package, ()) if not environ.get(name)]
 
 
 def presence(environ) -> str:

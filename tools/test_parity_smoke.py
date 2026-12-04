@@ -880,22 +880,37 @@ def test_the_failures_of_every_test_binary_are_named():
     assert ps.failed_tests(out) == ["a", "b"]
 
 
-def test_a_missing_oracle_tree_is_a_named_skip_and_a_present_one_is_provided(tmp_path):
-    """70 m68k tests and 5 dagisel-gen tests were red on the lib stage because GCC_M68K and the pin tree were not in its environment: a harness fault read as a code failure.
-    The oracle the machine has is set, the one it lacks is the test's own visible skip switch and a notice."""
-    import tool_env
+def _lib_stage(tmp_path, monkeypatch, runner_env: str, package: str):
+    for name in ("GCC_M68K", "LLVM_SRC", "LLVM_BUILD"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("LAND_TMP", str(tmp_path))
+    (tmp_path / "runner.env").write_text(runner_env)
+    seen = []
 
-    env, notes = tool_env.oracles({"LAND_TMP": str(tmp_path)}, home=tmp_path)
-    assert env["M68K_ISA_SKIP_ORACLE"] == "1" and env["DAGISEL_SKIP_PIN"] == "1" and "GCC_M68K" not in env
-    assert len(notes) == 2 and all("skip" in note for note in notes)
-    tree = tmp_path / "scratch/gcc-m68k/root/usr/bin"
-    tree.mkdir(parents=True)
-    (tree / "m68k-linux-gnu-as").write_text("")
-    env, notes = tool_env.oracles({"LAND_TMP": str(tmp_path)}, home=tmp_path)
-    assert env["GCC_M68K"].endswith("gcc-m68k/root") and "M68K_ISA_SKIP_ORACLE" not in env
-    (tmp_path / "runner.env").write_text("LLVM_SRC=/pin/src\nLLVM_BUILD=/pin/build\n")
-    env, notes = tool_env.oracles({"LAND_TMP": str(tmp_path)}, home=tmp_path)
-    assert env["LLVM_SRC"] == "/pin/src" and "DAGISEL_SKIP_PIN" not in env and notes == []
+    def run(command, **kwargs):
+        seen.append((command, kwargs.get("env")))
+        return subprocess.CompletedProcess(command, 0, stdout="test result: ok. 1 passed;", stderr="")
+
+    failed = ps.dependants_lib_failures({package}, root=tmp_path, run=run, integration={package})
+    return failed, seen
+
+
+def test_a_changed_crate_whose_tests_need_an_oracle_the_machine_lacks_is_an_environment_fault(tmp_path, monkeypatch):
+    """70 m68k tests were read as code failures (no GCC_M68K), then a baked default tree and a skip switch made them pass unrun. No runner.env value: the head is held as the
+    gate's environment fault, naming the variable, and the crate's tests do not run."""
+    failed, seen = _lib_stage(tmp_path, monkeypatch, "", "llrm-m68k")
+    assert failed == {"unit llrm-m68k::oracle-missing"}
+    assert ps.CAUSES["unit llrm-m68k::oracle-missing"].startswith(ps.env_fault_prefix())
+    assert "GCC_M68K" in ps.CAUSES["unit llrm-m68k::oracle-missing"]
+    assert not any("--tests" in command for command, _ in seen)
+
+
+def test_a_changed_crate_with_its_oracle_in_runner_env_runs_its_tests(tmp_path, monkeypatch):
+    failed, seen = _lib_stage(tmp_path, monkeypatch, "GCC_M68K=/trees/gcc-m68k\n", "llrm-m68k")
+    assert failed == set()
+    tests = [env for command, env in seen if "--tests" in command]
+    assert tests and all(env["GCC_M68K"] == "/trees/gcc-m68k" for env in tests)
+    assert all("M68K_ISA_SKIP_ORACLE" not in env for env in tests)
 
 
 def test_the_lib_stage_runs_the_crates_tests_with_the_oracle_environment_and_the_release_bins(tmp_path):
@@ -908,4 +923,4 @@ def test_the_lib_stage_runs_the_crates_tests_with_the_oracle_environment_and_the
     ps.dependants_lib_failures({"llrm-x"}, root=tmp_path, run=run, integration={"llrm-x"})
     assert any("--release" in command and "--bins" in command for command, _ in seen), seen
     tests = [(command, env) for command, env in seen if "--tests" in command]
-    assert tests and all(env and (env.get("GCC_M68K") or env.get("M68K_ISA_SKIP_ORACLE")) for _, env in tests)
+    assert tests

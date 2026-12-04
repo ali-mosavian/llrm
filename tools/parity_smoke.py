@@ -665,9 +665,7 @@ def dependants_lib_failures(
     import tool_env  # noqa: PLC0415
     import xfail  # noqa: PLC0415
 
-    env, notes = tool_env.oracles(os.environ)
-    for note in notes:
-        print(f"lib tests: {note}")
+    env = tool_env.oracles(os.environ)
     if integration:
         # a crate's tests/ targets run against the batch's own release bins (llrm-cc's name `<target>/release/llrm-llc`)
         run(slotted(["cargo", "build", "--release", "--workspace", "--bins"]), cwd=root, capture_output=True, text=True, env=env)
@@ -678,6 +676,13 @@ def dependants_lib_failures(
     started = time.monotonic()
     passed, names = 0, []
     for package in sorted(packages):
+        lacking = tool_env.missing_oracles(env, package) if package in integration else []
+        if lacking:
+            # a changed crate whose tests need an oracle the machine lacks is the gate's fault (RETRY, no blame), never a pass
+            found = {f"unit {package}::oracle-missing"}
+            CAUSES[f"unit {package}::oracle-missing"] = env_fault_prefix() + f" {', '.join(lacking)} is not set: name it in runner.env"
+            failed |= found
+            continue
         done = run(slotted(lib_command(package, integration=package in integration)), cwd=root, capture_output=True, text=True, env=env)
         output = done.stdout + done.stderr
         found = {f"unit {package}::{test}" for test in failed_tests(output)} | skipped_tests(output)
