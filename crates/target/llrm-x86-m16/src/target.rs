@@ -364,10 +364,9 @@ impl Machine for Dos {
                 // DEVIATE SLOTS-LOOPWIDTH (owner greedy-subreg, exit
                 // 2026-12-31): the pin's ColorSlot shares any two slots whose
                 // ranges do not overlap. Here a word shares no slot a double
-                // word holds through a loop: stft_fixed -O2 -523266 clk and -3
-                // B, jpeg_fixed -Os -2 B; open rows (oversight rules):
-                // jpeg_single C -Os +1 B (-217 clk), jpeg_fixed and jpeg_single
-                // nib -O2 +1 B each (-1 clk).
+                // word holds through a loop: -Os os_bytes +20 B without it over
+                // 234 programs (matmul.bas +16), -3 B and -166 clk in two jpeg
+                // `~bounds` bench cells (12-04).
                 slots_loop_width_rule: true,
                 // DEVIATE CARRY-SI-M16 (owner x86-m16, exit 2026-12-31): see
                 // Tuning.
