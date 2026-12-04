@@ -2792,15 +2792,6 @@ impl<'a> Analyzer<'a> {
         Some(bytes)
     }
 
-    /// `Tti::inline_o1_hot_growth_percent`: a locally hot site (the pin's
-    /// `HotCallSiteRelFreq`, the test of its `LocallyHotCallSiteThreshold`)
-    /// whose growth is within that share of the call sequence it removes.
-    fn hot_site_within_growth_budget(&self) -> bool {
-        let Some(percent) = self.site.tti.and_then(|tti| tti.inline_o1_hot_growth_percent()) else { return false };
-        self.site.relative_frequency.is_some_and(|ratio| ratio >= HOT_CALLSITE_REL_FREQ)
-            && self.growth_per_site() * 100 <= self.call_size() * percent
-    }
-
     /// Bytes one inlined site adds to the module: the callee's unfolded size
     /// less the call, spread over the sites when the callee dies with them.
     fn growth_per_site(&self) -> i64 {
@@ -2982,7 +2973,7 @@ impl<'a> Analyzer<'a> {
                 (!crate::trial::keeping_hinted_calls(), !crate::trial::keeping_negative_calls())
             };
             let bound = bound_with(hint_yields, negative_yields);
-            let grows = bound && self.grows_the_code() && !(at_o1 && self.hot_site_within_growth_budget());
+            let grows = bound && self.grows_the_code();
             // INLINEHINT-GROWTH-TRIAL: noted where only the yield let a growing
             // call through at -Os, outside a loop.
             if !bound && !at_o1 && self.grows_the_code() {
