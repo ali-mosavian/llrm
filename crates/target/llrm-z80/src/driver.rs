@@ -101,12 +101,6 @@ pub struct Request {
     /// compile of a module clang built at -Oz was not -Os, and the best of
     /// the two never saw what -Os makes.
     pub optsize_only: bool,
-    /// DEVIATE LOOP-COPY-TRIAL (owner z80, exit 2026-12-31): the mid-end
-    /// refuses the copies of a callee that holds a loop at several sites of
-    /// a loop of its caller
-    /// (`llrm_transforms::trial::with_refused_loop_copies`): the
-    /// compile `compile::effective` weighs the default one against.
-    pub refuse_loop_copies: bool,
     /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2026-12-22): the full
     /// unroll the mid-end makes at -O2 and -O3 under this variant
     /// (`llrm_transforms::trial::SpeedUnroll`); `None`: the pin's decisions.
@@ -131,7 +125,6 @@ impl Request {
             oz_best_of: true,
             sp_frame: true,
             optsize_only: false,
-            refuse_loop_copies: false,
             unroll_variant: None,
             lsr_alternate: false,
         }
@@ -158,12 +151,7 @@ pub fn program(
         let made = || llrm_transforms::trial::with_speed_unroll(request.unroll_variant, || program_of(text, request));
         if request.lsr_alternate { llrm_transforms::trial::with_lsr_alternate_order(made) } else { made() }
     };
-    let made = if request.refuse_loop_copies {
-        llrm_transforms::trial::with_refused_loop_copies(unrolled)
-    } else {
-        unrolled()
-    };
-    LOOP_COPIES.with(|count| count.set(llrm_transforms::trial::take_loop_copies()));
+    let made = unrolled();
     let decisions = llrm_transforms::trial::take_speed_unrolls();
     SPEED_UNROLLS.with(|count| count.set(decisions));
     // The mid-end's module as printed, hashed: kept for a compile that made
@@ -298,7 +286,6 @@ thread_local! {
     static MID_END_RUNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static FINGERPRINT: std::cell::Cell<Option<Fingerprint>> = const { std::cell::Cell::new(None) };
     static UNROLL_BASE: std::cell::Cell<Option<Fingerprint>> = const { std::cell::Cell::new(None) };
-    static LOOP_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static SPEED_UNROLLS: std::cell::Cell<llrm_transforms::trial::UnrollDecisions> =
         const { std::cell::Cell::new(llrm_transforms::trial::UnrollDecisions { made: 0, refused: 0, inlined: 0, unswitched: 0, trial_inlined: 0, lsr_orders: 0 }) };
 }
@@ -307,13 +294,6 @@ thread_local! {
 /// `unroll_variant` could change.
 pub fn speed_unrolls_made() -> llrm_transforms::trial::UnrollDecisions {
     SPEED_UNROLLS.with(std::cell::Cell::get)
-}
-
-/// The inlines of a loop-holding callee at several sites of a loop that the
-/// last [`program`] made (they are what a compile with `refuse_loop_copies`
-/// would not).
-pub fn loop_copies_made() -> usize {
-    LOOP_COPIES.with(std::cell::Cell::get)
 }
 
 fn program_of(
