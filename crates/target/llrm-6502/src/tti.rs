@@ -354,7 +354,7 @@ impl Tti for Mos6502 {
     /// made LSR leave all of them (shrink_wrapped_frame: `n * i` a 32-bit
     /// multiply per trip, 56k of its 64k clocks). Not 16: with it the
     /// switch_* and byval_inline cells grew on both axes (DEVIATE LSR-N,
-    /// exit 2026-11-20).
+    /// owner 6502, exit 2026-12-31).
     ///
     /// 16 since 2026-11-10: `n8` made LSR leave every `p16` pointer and index,
     /// so `g[i]` over 54-byte rows called `__mulhi3` each trip (rep_count at

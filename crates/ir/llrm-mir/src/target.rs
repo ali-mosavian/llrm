@@ -58,7 +58,7 @@ pub struct Tuning {
     /// is the clock chain where `speed_milliclocks_per_byte` pays for its
     /// bytes (m16 -O2); false: the pin's `imul`.
     pub multiply_chains_at_speed: bool,
-    /// DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2026-11-24): isel fills a
+    /// DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2026-12-31): isel fills a
     /// word or dword pattern with `rep stosw`/`rep stosd`, so
     /// `LoopIdiomRecognize` forms the fill with no `memset_pattern16` and the
     /// pre-ISel store loop is not made, at the speeds the fill's price pays
@@ -691,13 +691,6 @@ pub struct Tuning {
     /// cells: clocks geomean +0.17% to +0.19% (-O1 to -Os), 19 cells slower,
     /// worst grep +12.8%.
     pub ext_load_extra_clocks: i64,
-    /// DEVIATE IMM-1 (owner x86, exit 2026-11-20): at size an
-    /// `add`/`sub`/`and`/`or`/`xor` whose immediate has several users keeps
-    /// the table's immediate form, where the pin's `X86DAGToDAGISel::Select`
-    /// loads the constant once and takes the register form. The pin's form is
-    /// larger where the immediate encodes short (m64 `-Os`: `and r64, imm`
-    /// of a 32-bit mask, `movzx` masks). false: the pin's.
-    pub immediate_forms_at_size: bool,
     /// The inliner's D11 bound holds a caller optimized for size on this target
     /// (the real-mode description's `inline_size_guard` is the same bound
     /// at m16): a callee that stays is copied only if it does not grow the
@@ -939,19 +932,14 @@ pub struct Tuning {
     /// DEVIATE IND-PREFIX (`Tti::narrow_counter_is_taxed`): 16-bit counters
     /// are widened like illegal ones, for the operand-size prefix.
     pub prefixed_16_bit_counters: bool,
-    /// DEVIATE PIL-OS (owner x86, exit 2026-11-27): PartiallyInlineLibCalls
-    /// leaves a call in a function tuned for size (`optsize`, `minsize`)
-    /// alone. false: the pin's, which splits it there too and grows the code
-    /// by a compare, a branch and a copy of the call.
-    pub partial_libcalls_skip_at_size: bool,
-    /// DEVIATE MEM-OS (owner anyisa, exit 2026-11-14), the neighbour of SD541:
+    /// DEVIATE MEM-OS (owner anyisa, exit 2026-12-31), the neighbour of SD541:
     /// tuned for size, a constant `memcpy`/`memmove` whose load and store
     /// pieces take more bytes than the call of the library routine (`mov
     /// edx, n` and the call) is the call, at the target's `CopyPrice`. The pin
     /// counts pieces (`MaxStoresPerMemcpyOptSize`). gcc -Os calls from 32 B
     /// (mv64 10 B against the pin's 31). None: the pin's pieces.
     pub size_copy_price: Option<CopyPrice>,
-    /// DEVIATE REC5-1 (owner x86, exit 2026-11-20): IPSCCP widens a range that
+    /// DEVIATE REC5-1 (owner x86, exit 2026-12-31): IPSCCP widens a range that
     /// keeps growing to its half-line, keeping the sign, not to overdefined
     /// (the pin). recpow -O2: `i % 97` of a loop counter was a signed divide
     /// all the way into the callee.
@@ -1124,7 +1112,6 @@ impl Tuning {
         loop_carried_clocks: 0,
         counter_exit_compare_clocks: 0,
         ext_load_extra_clocks: 0,
-        immediate_forms_at_size: false,
         inline_size_guard_at_size: false,
         inline_outline_trial_at_size: false,
         inline_outline_trial_max_callees: None,
@@ -1177,7 +1164,6 @@ impl Tuning {
         branch_constant_arm_selects: false,
         select_optimize_penalty: None,
         prefixed_16_bit_counters: false,
-        partial_libcalls_skip_at_size: false,
         size_copy_price: None,
         ipsccp_widen_keeps_sign: false,
         ipsccp_widen_keeps_sign_at_size: false,

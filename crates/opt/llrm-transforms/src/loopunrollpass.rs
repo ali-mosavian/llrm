@@ -1187,12 +1187,12 @@ fn should_full_unroll(
     // additional analysis on the loop.
     let max_unrolled_loop_size =
         (u64::from(up.threshold) * u64::from(up.max_percent_threshold_boost) / 100).min(u64::from(u32::MAX)) as u32;
-    // DEVIATE UNROLL-ANALYZE (owner m68k float_in_memory_loop, exit
-    // 2026-11-20): the pin unrolls a loop under its own bar without analysis,
-    // so its 10-trip cap never meets a loop that bar admits. Under a lower
-    // target bar the same loop reaches the analysis, which now covers every
-    // trip count the pin's bar would have unrolled. The same as the pin where
-    // the target keeps the bar.
+    // DEVIATE UNROLL-ANALYZE (owner m68k, exit
+    // 2026-12-31; float_in_memory_loop): the pin unrolls a loop under its own
+    // bar without analysis, so its 10-trip cap never meets a loop that bar
+    // admits. Under a lower target bar the same loop reaches the analysis,
+    // which now covers every trip count the pin's bar would have unrolled.
+    // The same as the pin where the target keeps the bar.
     let pin_threshold = if run.options.opt_size {
         0
     } else if run.options.opt_level > 2 {

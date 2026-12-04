@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/combiner.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/combiner.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:719409b14650dd2ba8ca0ead57b6b9a731f7bb509ca505c315be3ec33ea1ec0b -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:fe42f829249078c1123e8bc2bbe8218874f5b19d8cc8569fb655c17080e681b2 -->
 
 # combiner
 
@@ -69,7 +69,7 @@ pointer around calls does, as a chain of `CALL_FRAME_LATENCY` per call, so
 two calls arrive in order (still O(n)). A value made outside the block has
 depth 0 and the latency of its definition. Exit: a trace analysis on LIR.
 
-DEVIATE MC3 (owner anyisa, exit 2026-11-13): reads of a value are
+DEVIATE MC3 (owner anyisa, exit 2026-12-31): reads of a value are
 counted from the operands and phis of the body (`hasOneNonDBGUse`), and a
 value's one definition is found in a table made once, not
 `MachineRegisterInfo`'s use-def chains. No kill flags exist in LIR, so none

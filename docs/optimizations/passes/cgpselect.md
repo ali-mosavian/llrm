@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/cgpselect.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/cgpselect.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/cgpselect.rs sha256:5a9fc6df365d534aefabe163f361742ba7e85ca8883a3b700171521d844d60a9 -->
+<!-- src: crates/opt/llrm-transforms/src/cgpselect.rs sha256:cfd08f7223b6ee3635a46445813f994de650a56cc5ff1e8dc46b5054dc9dbde6 -->
 
 # cgpselect
 
@@ -31,7 +31,7 @@ a branch.
 A clamp is a select of a select; the diamond made for the outer one holds
 `fptosi (select ..)` again and is taken in the next round.
 
-DEVIATE CS1 (exit 2026-11-20: the pin's
+DEVIATE CS1 (owner anyisa, exit 2026-12-31: the pin's
 `SelectOptimize`/`optimizeSelectInst` priced by `getCastInstrCost`): the pin
 keeps one conversion after the select (`FoldOpIntoSelect` is skipped when
 the compare has the select's type) and its x86 has no price that makes a

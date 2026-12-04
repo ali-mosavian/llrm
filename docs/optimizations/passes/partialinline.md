@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/partialinline.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/partialinline.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/partialinline.rs sha256:90e886ffd59d0efc11a9e60e0141f18e9c491d55ab730458b080ee112ec06e4c -->
+<!-- src: crates/opt/llrm-transforms/src/partialinline.rs sha256:bf0e7eaac0430b19570b77accf07c143b54e62eef95bec22ec9c052a00f36904 -->
 
 # partialinline
 
@@ -29,12 +29,6 @@ per block: the rest of the block is the next block, visited next.
 
 Why it matters here: a `sqrt` that sets `errno` is a call; with this it is
 an instruction on the path that has no error.
-
-DEVIATE PIL-OS: where the target's `Tuning::partial_libcalls_skip_at_size`
-is on (x86, arm64, wasm), a function with `optsize` or `minsize` is
-skipped. The pin splits there too, which grows -Os code by a compare, a
-branch and a copy of the call, and -Os is strict bytes. Owner: alim; exit
-2026-11-27, revisit when the -Os rows allow.
 
 DEVIATE PI1: the likely-branch weight the pin adds when the function has an
 entry count is not added: MIR has no profile counts.

@@ -458,7 +458,7 @@ fn plan_loop(
             && tti.lsr_size_model().is_some_and(|m| size || !m.size_only)
             && cost.size_bytes > pin_cost.size_bytes;
         let saves_nothing = !(cost.c.add_rec_cost < pin_cost.c.add_rec_cost || cost.c.num_regs < pin_cost.c.num_regs);
-        // DEVIATE LG4 (owner m68k, exit 2026-11-26; no pin line: the pin has no
+        // DEVIATE LG4 (owner m68k, exit 2026-12-31; no pin line: the pin has no
         // end-biased formulae): where the target favors post-indexed
         // addressing, the pin's pointer walk is free (`RateRegister`, loop cost
         // 0), so, where the target says so and every address of the

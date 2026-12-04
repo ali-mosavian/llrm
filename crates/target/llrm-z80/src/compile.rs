@@ -242,7 +242,7 @@ fn effective_level(
 /// The request `ir` is compiled with: [`effective_level`]'s, or its twin that
 /// refuses the copies of a loop-holding callee at several sites of a loop where
 /// the module comes out cheaper after allocation. DEVIATE LOOP-COPY-TRIAL
-/// (`Tti::inline_loop_copy_trial`; owner z80, exit 2026-11-24): the pin's
+/// (`Tti::inline_loop_copy_trial`; owner z80, exit 2026-12-31): the pin's
 /// InlineCost prices the call away and the callee's body, not the registers the
 /// merged loop needs; idioms -O2 inlined `sum` at 13 sites and `init` at 10:
 /// 4555 B / 25.58M T against 1993 B / 24.49M T with the calls. The second

@@ -599,7 +599,7 @@ pub fn visit(
     {
         return Visit::None;
     }
-    // DEVIATE COMBINE-VEC (owner anyisa, exit 2026-11-24): the arithmetic
+    // DEVIATE COMBINE-VEC (owner anyisa, exit 2026-12-31): the arithmetic
     // visitors read integer widths, so an operation on vectors, which the
     // loop vectorizer makes, only simplifies (`add zeroinitializer, x` is
     // `x`); the visitors are enabled by operation, each with its own

@@ -980,7 +980,7 @@ thread_local! {
     static RETRY_REACHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// DEVIATE CGP2 (owner anyisa, exit 2026-11-20): in real mode the retry (the
+/// DEVIATE CGP2 (owner anyisa, exit 2026-12-31): in real mode the retry (the
 /// base matched as a register beside an index of its own) keeps the base and
 /// the index live to the access, and with four registers that can cost more
 /// in spills than the instructions it saves. The function made with the retry

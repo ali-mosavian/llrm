@@ -334,7 +334,7 @@ thread_local! {
     static LOOP_COPIES: Cell<usize> = const { Cell::new(0) };
 }
 
-/// DEVIATE LOOP-COPY-TRIAL (beyond the pin; owner z80, exit 2026-11-24):
+/// DEVIATE LOOP-COPY-TRIAL (beyond the pin; owner z80, exit 2026-12-31):
 /// whether the trial compile that refuses the copies of a loop-holding callee
 /// at several sites inside a loop is running. The pin's InlineCost prices the
 /// call away and the callee's body, never the registers the merged loop needs

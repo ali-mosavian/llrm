@@ -26,7 +26,7 @@
 //! A clamp is a select of a select; the diamond made for the outer one holds
 //! `fptosi (select ..)` again and is taken in the next round.
 //!
-//! DEVIATE CS1 (exit 2026-11-20: the pin's
+//! DEVIATE CS1 (owner anyisa, exit 2026-12-31: the pin's
 //! `SelectOptimize`/`optimizeSelectInst` priced by `getCastInstrCost`): the pin
 //! keeps one conversion after the select (`FoldOpIntoSelect` is skipped when
 //! the compare has the select's type) and its x86 has no price that makes a

@@ -276,7 +276,7 @@ fn an_optsize_function_at_speed_loads_a_constant_stored_twice_once() {
 #[test]
 fn at_os_a_large_immediate_used_twice_by_arithmetic_is_loaded_once() {
     // (op, (immediate ops, immediate movs)) at speed and at -Os, for every op
-    // at once, on m32 and on m64 (`immediate_forms_at_size`).
+    // at once, on m32 and on m64.
     let mut got = Vec::new();
     for op in ["and", "or", "xor", "add"] {
         let text = format!(
@@ -320,9 +320,10 @@ define i32 @f(i32 %a, i32 %b) {{
         };
         got.push((op, immediates(false, false), immediates(false, true), immediates(true, true)));
     }
-    // Speed: both take the immediate. m32 -Os: the constant is loaded once,
-    // both take the register. m64 -Os: the immediate forms stay (IMM-1).
-    let want: Vec<_> = ["and", "or", "xor", "add"].into_iter().map(|op| (op, (2, 0), (0, 1), (2, 0))).collect();
+    // Speed: both take the immediate. -Os, m32 and m64: the constant is loaded
+    // once, both take the register, as the pin's `Select`. m64 kept the
+    // immediate forms (IMM-1) and was 54 B larger over QB at -Os.
+    let want: Vec<_> = ["and", "or", "xor", "add"].into_iter().map(|op| (op, (2, 0), (0, 1), (0, 1))).collect();
     assert_eq!(got, want);
 }
 

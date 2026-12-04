@@ -101,7 +101,7 @@ pub struct Request {
     /// compile of a module clang built at -Oz was not -Os, and the best of
     /// the two never saw what -Os makes.
     pub optsize_only: bool,
-    /// DEVIATE LOOP-COPY-TRIAL (owner z80, exit 2026-11-24): the mid-end
+    /// DEVIATE LOOP-COPY-TRIAL (owner z80, exit 2026-12-31): the mid-end
     /// refuses the copies of a callee that holds a loop at several sites of
     /// a loop of its caller
     /// (`llrm_transforms::trial::with_refused_loop_copies`): the

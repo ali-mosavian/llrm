@@ -1598,15 +1598,6 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE INL-O1-HOT (owner anyisa, exit 2026-11-24): where -O1 holds a
-    /// growing inline (`by_size`), a site the pin calls locally hot
-    /// (`HotCallSiteRelFreq`, 60 times the caller's entry) still inlines when
-    /// its growth is at most this percent of the call sequence removed. None:
-    /// the guard holds every growing inline.
-    fn inline_o1_hot_growth_percent(&self) -> Option<i64> {
-        None
-    }
-
     /// What a call to a callee whose peak register pressure is `peak` values
     /// costs in clocks to save and restore the registers it must preserve (a
     /// register the callee takes beyond the scratch ones is pushed and popped
@@ -2361,11 +2352,6 @@ pub trait Tti {
 
     /// `Tuning::divide_by_bytes`.
     fn divide_by_bytes(&self) -> bool {
-        false
-    }
-
-    /// `Tuning::immediate_forms_at_size`.
-    fn immediate_forms_at_size(&self) -> bool {
         false
     }
 
@@ -3211,7 +3197,7 @@ pub trait Tti {
         key(a) < key(b)
     }
 
-    /// DEVIATE LG4 (owner m68k, exit 2026-11-26): where post-indexed addressing
+    /// DEVIATE LG4 (owner m68k, exit 2026-12-31): where post-indexed addressing
     /// is favored, a pointer walk the end-biased formula would replace
     /// stays unless that formula saves a recurrence or a register
     /// (m68k `(An)+`). `false`: the end-biased formula wins on its saved
@@ -3235,7 +3221,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE CIV1 (owner x86, exit 2026-11-24): `replaceCongruentIVs`
+    /// DEVIATE CIV1 (owner x86, exit 2026-12-31): `replaceCongruentIVs`
     /// maps each wide counter's truncation to the type of the header's last
     /// phi (`Phis.back()`, ScalarEvolutionExpander.cpp#L1965), which is a
     /// pointer phi when the loop has one (pointers sort to the back), and
@@ -3470,7 +3456,7 @@ pub trait Tti {
     /// `TruncInstCombine` starts from a `trunc` and wants every value of its
     /// graph unused outside it; a phi cycle read by a mask and a compare of
     /// masked bits has neither. Off by default.
-    /// DEVIATE NARROW-CYCLE (owner m68k, exit 2026-11-20).
+    /// DEVIATE NARROW-CYCLE (owner m68k, exit 2026-12-31).
     fn narrows_demanded_cycles(&self) -> bool {
         false
     }
@@ -3496,7 +3482,7 @@ pub trait Tti {
     /// (narrow_bits - 1)`): the shift leaves the bit in the carry at that
     /// width only, so the target reads it there and drops the copy and the
     /// test (m68k `cmpcarry`). Zero where the target has no such flag.
-    /// DEVIATE NARROW-CYCLE (owner m68k, exit 2026-11-20).
+    /// DEVIATE NARROW-CYCLE (owner m68k, exit 2026-12-31).
     fn shift_out_test_gain(
         &self,
         _narrow_bits: u32,
@@ -3816,12 +3802,11 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-N: integer widths LSR takes as native induction variables
-    /// besides the datalayout's `n`. The pin's `IVUsers` skips every type
-    /// `isLegalInteger` refuses, so on a datalayout of `n8` no 16- or 32-bit
-    /// counter, product or pointer is reduced. None: the datalayout's.
-    /// Held at `-Os` too. Owner llrm-target-6502; exit: a byte-aware LSR cost
-    /// (`lsr_size_model`) for the 6502, 2026-11-24.
+    /// DEVIATE LSR-N (owner 6502, exit 2026-12-31): integer widths LSR takes as
+    /// native induction variables besides the datalayout's `n`. The pin's
+    /// `IVUsers` skips every type `isLegalInteger` refuses, so on a
+    /// datalayout of `n8` no 16- or 32-bit counter, product or pointer is
+    /// reduced. None: the datalayout's. Held at `-Os` too.
     fn lsr_native_integer_widths(&self) -> &'static [u32] {
         &[]
     }
@@ -4165,11 +4150,6 @@ pub trait Tti {
         _ty: Ty,
     ) -> bool {
         true
-    }
-
-    /// `Tuning::partial_libcalls_skip_at_size`.
-    fn partial_libcalls_skip_at_size(&self) -> bool {
-        false
     }
 
     /// `shouldBuildLookupTables`: whether the target jumps through a table

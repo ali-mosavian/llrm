@@ -99,7 +99,7 @@ impl Cpu {
 /// (fpbench -O2 -33% instructions). It was 250, the median of the cells where
 /// gcc and clang differed, against a saving counted over assumed runs.
 ///
-/// DEVIATE UP1-ARM64 (owner arm64, exit 2026-11-20), cells that grow bytes for
+/// DEVIATE UP1-ARM64 (owner arm64, exit 2026-12-31), cells that grow bytes for
 /// little, against 1.0 (2026-11-08): nbody_fixed -O2 +32 B for -37 instructions
 /// and -O3 +20 B for -45; shellsort -O3 +704 B for -139; jpeg_fixed -O3 +152 B
 /// and jpeg_single +148 B for -722 and -168 instructions. A wash at the floor,
@@ -630,7 +630,7 @@ impl Tti for AArch64 {
         false
     }
 
-    /// DEVIATE IPACP-DEPTH-ARM64 (owner arm64, exit 2026-11-30): gcc's depth.
+    /// DEVIATE IPACP-DEPTH-ARM64 (owner arm64, exit 2026-12-31): gcc's depth.
     /// queens -O3 at 4: 106,088; 6: 82,148; 8: 59,543 (2 s to compile).
     fn ipa_cp_max_clones(&self) -> usize {
         8
