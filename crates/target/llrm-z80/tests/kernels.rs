@@ -59,7 +59,8 @@ fn working_kernels_return_what_c_returns() {
         z80c
     };
     if !std::path::Path::new(&z80c).exists() {
-        // `cargo test --tests` builds no example: the test builds its own prerequisite, in the profile it runs in.
+        // `cargo test --tests` builds no example: the test builds its own
+        // prerequisite, in the profile it runs in.
         let release = z80c.contains("/release/");
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
         let built = Command::new(cargo)
