@@ -44,7 +44,7 @@ The m68k rows read 125 of 126 at both CPUs, from different columns: `pfpu.c` nee
 | m64 | O2 | 14 | 0.9443 | 0 | 0.00022 | subcalls.bas 0.973 |
 | m64 | O3 | 14 | 0.9720 | 2 | 0.00003 | dbl_fn.bas 1.180 |
 | arm64 | O1 | pending | | | | running |
-| arm64 | O2 | pending | | | | running |
+| arm64 | O2 | 14 | 0.9573 | 1 | 0.00000 | strings.bas 1.013 |
 | arm64 | O3 | pending | | | | running |
 | m68k | all | not measured | | | | not measured: `pfpu.c` (long double + fenv, FE_* needs an FPU) is not buildable at 68000 by gcc soft-float, the pin's clang or ours, and at 68020 not by gcc soft-float (FE_* needs an FPU) |
 
