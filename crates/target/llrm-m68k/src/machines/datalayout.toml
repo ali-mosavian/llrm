@@ -30,5 +30,5 @@ size_t = 4
 ptrdiff_t = 4
 wchar_t = 4
 double = 8
-long_double = 8
+long_double = 12
 enum = 4

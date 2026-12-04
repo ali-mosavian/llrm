@@ -1815,17 +1815,15 @@ fn a_jump_outside_every_loop_is_jr_even_when_speed_comes_first() {
     assert!(!out.lines().any(|line| line.trim_start().starts_with("jp ")), "{out}");
 }
 
-/// Bytes come first on the z80 (ruling 11-14): a loop is copied out only where
-/// that is no larger. sum4's four-trip `djnz` loop is 6 B, four copies 8 B (104
-/// T against 160 T): it stays a loop at -O2, as at -Oz. The test took the
-/// speed-first unroll for the rule and failed once the trial kept the smaller
-/// module.
+/// -O2 is judged on clocks: sum4's four-trip `djnz` loop (6 B, 160 T) is copied
+/// out as the pin's threshold takes it (8 B, 104 T); -Oz keeps the loop. A
+/// trial that kept the smaller module held it a loop at -O2 too.
 #[test]
-fn a_four_trip_loop_stays_a_loop_where_copying_it_out_is_larger() {
+fn a_four_trip_loop_is_copied_out_at_o2_and_stays_a_loop_at_oz() {
     let ir = include_str!("kernels/ir/sum4.ll");
     let fast = text(ir, "sum4", 0, &Request::new(Level::O2)).expect("compiles");
     let small = text(ir, "sum4", 0, &Request::new(Level::Oz)).expect("compiles");
-    assert!(fast.contains("djnz") && small.contains("djnz"), "{fast}\n{small}");
+    assert!(!fast.contains("djnz") && small.contains("djnz"), "{fast}\n{small}");
 }
 
 /// lz4's match copy kept the source as `dst + offset` (a base add, `pop bc;
@@ -1849,14 +1847,14 @@ fn reverse_at_oz_does_not_live_in_the_frame() {
 }
 
 /// crc16's inner loop of eight trips costs 7135 T for 12 bytes against gcc's
-/// 5134; copying it out is +67 B, -2490 T (past 1 B = 3 T). Bytes come first on
-/// the z80 (ruling 11-14), so it stays a loop at -O2 and -Oz alike.
+/// 5134; copying it out is +67 B, -2490 T. -O2 is judged on clocks, so it is
+/// copied out as the pin's threshold takes it; -Oz keeps the loop.
 #[test]
-fn an_eight_trip_loop_stays_a_loop_where_copying_it_out_is_larger() {
+fn an_eight_trip_loop_is_copied_out_at_o2_and_stays_a_loop_at_oz() {
     let ir = include_str!("kernels/ir/crc16.ll");
     let fast = text(ir, "crc16", 0, &Request::new(Level::O2)).expect("compiles");
     let small = text(ir, "crc16", 0, &Request::new(Level::Oz)).expect("compiles");
-    assert!(fast.contains("dec h") && small.contains("dec h"), "{fast}\n{small}");
+    assert!(!fast.contains("dec h") && small.contains("dec h"), "{fast}\n{small}");
 }
 
 const MEMCPY: &str = "declare void @llvm.memcpy.p0.p0.i16(ptr, ptr, i16, i1)\n\
