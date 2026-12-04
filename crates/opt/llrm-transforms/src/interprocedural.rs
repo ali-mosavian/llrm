@@ -805,11 +805,7 @@ pub fn optimized_with<E: From<String>>(
                     &private[at],
                     costs,
                     threshold.cp_clone.unwrap_or(false),
-                    crate::ipacp::Tuning {
-                        hint_clones: threshold.cp_hint_clones,
-                        peel_limited: threshold.cp_peel_limited,
-                        max_clones: threshold.cp_max_clones,
-                    },
+                    crate::ipacp::Tuning { hint_clones: threshold.cp_hint_clones, max_clones: threshold.cp_max_clones },
                     cloning,
                 )
             });
