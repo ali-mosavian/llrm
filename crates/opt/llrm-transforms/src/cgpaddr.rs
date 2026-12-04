@@ -326,7 +326,8 @@ impl CgpAddr {
         let cold = cold_calls(unit.context, &analyses.outer().globals, unit.function);
         let cold = &cold;
         let addresses = match analyses.outer().target().tti() {
-            Some(tti) => sunk(unit, cold, &*tti),
+            Some(tti) if tti.scaled_index_insns() == 0 => sunk(unit, cold, &*tti, true),
+            Some(tti) => sunk_priced(unit, cold, analyses, &*tti),
             None => false,
         };
         // An address sunk into a loop reads the cast from where it was; made
@@ -789,6 +790,7 @@ fn through_cast(
     unit: &passes::Unit,
     cold: &Cold,
     tti: &dyn Tti,
+    retry: bool,
     space: u32,
     block: BlockId,
     bytes: u64,
@@ -803,7 +805,7 @@ fn through_cast(
     if unit.function.users(result).iter().count() != 1 && !folds_in_every_use(unit.function, cold, result, DEPTH) {
         return None;
     }
-    let mut inner = matched(unit, cold, tti, space, block, bytes, instruction.operands[0], depth);
+    let mut inner = matched(unit, cold, tti, retry, space, block, bytes, instruction.operands[0], depth);
     inner.insts.push(cast);
     Some(inner)
 }
@@ -813,13 +815,14 @@ fn matched(
     unit: &passes::Unit,
     cold: &Cold,
     tti: &dyn Tti,
+    retry: bool,
     space: u32,
     block: BlockId,
     bytes: u64,
     address: Operand,
     depth: u32,
 ) -> Mode {
-    matched_over(unit, cold, tti, space, block, bytes, address, depth, false)
+    matched_over(unit, cold, tti, retry, space, block, bytes, address, depth, false)
 }
 
 /// [`matched`]; `opaque` reads the base operand of the `gep` as a register
@@ -830,6 +833,7 @@ fn matched_over(
     unit: &passes::Unit,
     cold: &Cold,
     tti: &dyn Tti,
+    retry: bool,
     space: u32,
     block: BlockId,
     bytes: u64,
@@ -846,7 +850,7 @@ fn matched_over(
     // a cast between spaces that share their representation is the address
     // of its operand, at the same depth.
     if instruction.opcode == Opcode::Cast(CastOp::AddrSpaceCast) {
-        return through_cast(unit, cold, tti, space, block, bytes, gep, depth).unwrap_or_else(plain);
+        return through_cast(unit, cold, tti, retry, space, block, bytes, gep, depth).unwrap_or_else(plain);
     }
     let Opcode::GetElementPtr { source } = instruction.opcode else { return plain() };
     if depth == 0 {
@@ -872,7 +876,7 @@ fn matched_over(
     let inner = if opaque {
         Mode { base: instruction.operands[0], reg: None, offset: 0, index: None, insts: Vec::new(), in_bounds: true }
     } else {
-        matched(unit, cold, tti, space, block, bytes, instruction.operands[0], depth - 1)
+        matched(unit, cold, tti, retry, space, block, bytes, instruction.operands[0], depth - 1)
     };
     let mut insts = inner.insts;
     let mut in_bounds = inner.in_bounds && instruction.flags.contains(Flags::INBOUNDS);
@@ -893,10 +897,15 @@ fn matched_over(
         }
         // The base matched an index of its own: match this one against the
         // base as a register; a second conflict is a failure.
-        (Some(_), Some(_)) if !opaque => {
-            return matched_over(unit, cold, tti, space, block, bytes, address, depth, true);
+        // DEVIATE CGP2: in real mode the retry is a candidate
+        // that `sunk_priced` weighs against register pressure, not a rule.
+        (Some(_), Some(_)) if !opaque && (retry || tti.scaled_index_insns() == 0) => {
+            return matched_over(unit, cold, tti, retry, space, block, bytes, address, depth, true);
         }
-        (Some(_), Some(_)) => return plain(),
+        (Some(_), Some(_)) => {
+            RETRY_REACHED.set(true);
+            return plain();
+        }
         // `matchScaledValue` of scale 1 is `matchAddr(ScaleReg)`
         // ([CodeGenPrepare.cpp
         // L4604](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/CodeGen/CodeGenPrepare.cpp#L4604)):
@@ -966,10 +975,75 @@ fn matched_over(
 
 // Each load and store whose address is made in another block, with the address
 // made where it is used; whether any was.
+thread_local! {
+    /// Whether a match reached the retry's conflict without being allowed it.
+    static RETRY_REACHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// DEVIATE CGP2 (owner anyisa, exit 2026-12-31): in real mode the retry (the
+/// base matched as a register beside an index of its own) keeps the base and
+/// the index live to the access, and with four registers that can cost more
+/// in spills than the instructions it saves. The function made with the retry
+/// replaces the one made without it only when `profit::motion_price` (work and
+/// forecast spill traffic under the target's registers) is lower. The pin has
+/// no such price: its code16 build has 32-bit registers, so it is no oracle.
+fn sunk_priced(
+    unit: &mut passes::Unit,
+    cold: &Cold,
+    analyses: &Analyses,
+    tti: &dyn Tti,
+) -> bool {
+    // Most functions never reach the retry: match without making anything,
+    // and clone only for one that does.
+    RETRY_REACHED.set(false);
+    for (block, inst, at) in accesses(unit, cold) {
+        let address = unit.function.instruction(inst).operands[at];
+        if let Some(Type::Pointer(space)) =
+            unit.function.operand_type(unit.context, address).map(|ty| unit.context.types.get(ty).clone())
+        {
+            matched(unit, cold, tti, false, space, block, access_bytes(unit, inst, at), address, DEPTH);
+        }
+    }
+    if !RETRY_REACHED.get() {
+        return sunk(unit, cold, tti, false);
+    }
+    let mut trial = unit.function.clone();
+    let plain = sunk(unit, cold, tti, false);
+    let retried = {
+        let mut other = passes::Unit {
+            context: &mut *unit.context,
+            layout: unit.layout,
+            function: &mut trial,
+            id: unit.id,
+            metadata: unit.metadata,
+            declared: &mut *unit.declared,
+        };
+        sunk(&mut other, cold, tti, true)
+    };
+    if !retried || trial == *unit.function {
+        return plain;
+    }
+    let outer = analyses.outer();
+    let (costs, room) = (crate::profit::costs(outer), crate::profit::registers(outer));
+    let price = |function: &Function| {
+        let frequency = crate::profit::_frequencies(unit.context, unit.metadata, &outer.globals, function, None)?;
+        crate::profit::motion_price(unit.context, unit.layout, outer, function, &costs, room, &frequency)
+    };
+    let priced = (price(&trial), price(unit.function));
+    if let (Some(with), Some(without)) = priced
+        && with < without
+    {
+        *unit.function = trial;
+        return true;
+    }
+    plain
+}
+
 fn sunk(
     unit: &mut passes::Unit,
     cold: &Cold,
     tti: &dyn Tti,
+    retry: bool,
 ) -> bool {
     let mut made: BTreeMap<(BlockId, Operand), Operand> = BTreeMap::new();
     let mut touched: Vec<InstId> = Vec::new();
@@ -983,13 +1057,13 @@ fn sunk(
         };
         let bytes = access_bytes(unit, access, at);
         if let Some(ready) =
-            select_combined(unit, cold, tti, space, block, bytes, access, address, &mut made, &mut touched)
+            select_combined(unit, cold, tti, retry, space, block, bytes, access, address, &mut made, &mut touched)
         {
             unit.function.set_operand(access, at, ready);
             changed = true;
             continue;
         }
-        let mode = matched(unit, cold, tti, space, block, bytes, address, DEPTH);
+        let mode = matched(unit, cold, tti, retry, space, block, bytes, address, DEPTH);
         let local = |inst: &InstId| unit.function.parent(*inst) == Some(block);
         if mode.insts.is_empty() || mode.insts.iter().all(local) {
             continue;
@@ -1031,6 +1105,7 @@ fn select_combined(
     unit: &mut passes::Unit,
     cold: &Cold,
     tti: &dyn Tti,
+    retry: bool,
     space: u32,
     block: BlockId,
     bytes: u64,
@@ -1050,8 +1125,8 @@ fn select_combined(
     }
     let (condition, first, second) = (chosen.operands[0], chosen.operands[1], chosen.operands[2]);
     let (one, other) = (
-        matched(unit, cold, tti, space, block, bytes, first, DEPTH),
-        matched(unit, cold, tti, space, block, bytes, second, DEPTH),
+        matched(unit, cold, tti, retry, space, block, bytes, first, DEPTH),
+        matched(unit, cold, tti, retry, space, block, bytes, second, DEPTH),
     );
     if one.base != other.base
         || one.reg.is_some()
