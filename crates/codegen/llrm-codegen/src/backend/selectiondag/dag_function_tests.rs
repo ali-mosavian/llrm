@@ -941,6 +941,8 @@ define i32 @f(i32 %a) {{
         .expect("parses");
         let mut cpu = crate::backend::cpu::profile("486").expect("a cpu").clone();
         cpu.size = true;
+        // The profile is m16's: the machine it prices under is the arch's own.
+        cpu.model = arch.cost_model();
         let done = selected(&module, "f", arch, &cpu, &[]).unwrap_or_else(|e| panic!("{}", e.0));
         done.body.insns().iter().filter_map(|i| i.what.as_ref()?.name.as_deref().map(str::to_owned)).collect::<Vec<_>>()
     };
