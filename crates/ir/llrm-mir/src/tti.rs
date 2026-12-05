@@ -2230,6 +2230,11 @@ pub trait Tti {
         false
     }
 
+    /// `Tuning::extension_by_count`.
+    fn extension_by_count(&self) -> bool {
+        false
+    }
+
     /// `Tuning::pops_arguments_cold_only_at_size`.
     fn pops_arguments_cold_only_at_size(&self) -> bool {
         false
