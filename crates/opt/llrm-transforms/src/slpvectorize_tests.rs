@@ -199,6 +199,28 @@ fn nbody_phis_padded(pad: usize) -> String {
     lines.join("\n")
 }
 
+/// `NBODY_PHIS` with the loop's lanes in a second block: the phis stay in the
+/// header, which jumps to `%body`, and the back edge comes from `%body`.
+fn nbody_phis_two_blocks() -> String {
+    let mut lines: Vec<String> = NBODY_PHIS.lines().map(str::to_owned).collect();
+    let at = lines.iter().rposition(|line| line.contains("= phi i16")).expect("the loop's last phi") + 1;
+    for line in lines.iter_mut().filter(|line| line.contains("= phi")) {
+        *line = line.replace("%._crit_edge.3 ]", "%body ]");
+    }
+    lines.splice(at..at, ["  br label %body".to_owned(), "body:".to_owned()]);
+    lines.join("\n")
+}
+
+/// A loop whose phis' trees stand in the block after the header kept its
+/// sixteen scalar phis: the
+/// trees were declined for a bundle outside the phis' block, where
+/// `BlockScheduling` schedules the region of each bundle's own block.
+#[test]
+fn loop_carried_doubles_become_vector_phis_when_the_loop_is_two_blocks() {
+    let text = run(&nbody_phis_two_blocks());
+    assert_eq!(text.matches("phi <2 x double>").count(), 4, "{text}");
+}
+
 /// fcmp_all -O2 (x86_64): every phi tree was checked for a cycle of bundles
 /// over the whole block, 84 checks of a 1,032-instruction block for the 12
 /// grids, 5,691 M instructions of `slp` for the 48 (clang's whole compile 1,540

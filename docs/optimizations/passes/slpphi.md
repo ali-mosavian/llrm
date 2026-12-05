@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slpphi.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slpphi.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slpphi.rs sha256:6e68f8c62018d4eccb546696f36e1af705c2a5d4ff7bea3bea2a3f64b02b6924 -->
+<!-- src: crates/opt/llrm-transforms/src/slpphi.rs sha256:cad55f79ac15f9c49b599cc1a57788f6621e83756d60eaa14c9f628515f15d26 -->
 
 # slpphi
 
@@ -19,7 +19,7 @@ down to the narrowest, a window whose tree costs less than the
 `slp-threshold` of 0 being made. nbody's sixteen loop-carried doubles
 become four `<2 x double>` phis.
 
-DEVIATE SLP6 (owner midend, exit 2026-12-01): `slptree` states the trees of
+DEVIATE SLP6 (owner midend, exit 2026-12-31): `slptree` states the trees of
 phis it takes; the phis' windows are not reordered (`reorderTopToBottom`).
 
 ## Runs
