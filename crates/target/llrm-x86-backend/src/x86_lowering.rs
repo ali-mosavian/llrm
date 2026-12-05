@@ -4304,19 +4304,21 @@ fn min_leading_zeros(known: &llrm_codegen::backend::selectiondag::known_bits::Kn
     (!known.zero & llrm_codegen::backend::selectiondag::fold::mask(known.width)).leading_zeros() - (128 - known.width)
 }
 
-/// `LowerFABSorFNEG` for a scalar: no scalar bitwise SSE instruction exists, so
-/// the sign bit is cleared (`FAND`), flipped (`FXOR`) or set (`FOR`, for
-/// `fneg (fabs x)`) by a 16-byte pool mask, the sign mask in every lane.
+/// `LowerFABSorFNEG` for a scalar or a register of floats: no scalar bitwise
+/// SSE instruction exists, so the sign bit is cleared (`FAND`), flipped
+/// (`FXOR`) or set (`FOR`, for `fneg (fabs x)`) by a 16-byte pool mask, the
+/// sign mask in every lane.
 fn lower_fabs_or_fneg(
     dag: &mut SelectionDAG,
     node: SDValue,
 ) -> Option<SDValue> {
     let vt = dag.value_type(node);
-    let sign = match vt {
-        EVT::Simple(MVT::F32) => 1u128 << 31,
-        EVT::Simple(MVT::F64) => 1u128 << 63,
+    let lane_bits = match vt {
+        EVT::Simple(MVT::F32 | MVT::V4F32) => 32,
+        EVT::Simple(MVT::F64 | MVT::V2F64) => 64,
         _ => return None,
     };
+    let sign = 1u128 << (lane_bits - 1);
     let is_fabs = dag.opcode(node) == ISD::FAbs;
     // `fabs` under an `fneg` is left to the `fneg`, which sets the sign.
     if is_fabs && dag.users(node).any(|user| dag.opcode(SDValue { node: user, res: 0 }) == ISD::FNeg) {
@@ -4332,19 +4334,18 @@ fn lower_fabs_or_fneg(
         (false, true) => (x86isd::FOR, sign),
         (false, false) => (x86isd::FXOR, sign),
     };
-    let address = mask_address(dag, mask, vt);
+    let address = mask_address(dag, mask, lane_bits);
     Some(dag.get_node(op, vt, &[x, address]))
 }
 
-/// The address of the 16-byte constant `mask` of a scalar `vt` repeated in each
+/// The address of the 16-byte constant `mask` of `lane` bits repeated in each
 /// lane: the pin's `getConstantFP` of a `v4f32` or `v2f64` splat, a pool entry
 /// the bitwise instruction reads whole.
 fn mask_address(
     dag: &mut SelectionDAG,
     mask: u128,
-    vt: EVT,
+    lane: u32,
 ) -> SDValue {
-    let lane = vt.size_in_bits();
     let splat = (0..128 / lane).fold(0u128, |all, at| all | mask << (at * lane));
     let pointer = dag.config().pointer;
     let pool = dag.get_constant_pool(pointer, splat, EVT::Simple(MVT::I128), true);
@@ -4374,7 +4375,7 @@ fn lower_fcopysign(
         };
     }
     let masked = |dag: &mut SelectionDAG, op, value, mask| {
-        let address = mask_address(dag, mask, vt);
+        let address = mask_address(dag, mask, vt.size_in_bits());
         dag.get_node(op, vt, &[value, address])
     };
     let magnitude = masked(dag, x86isd::FAND, mag, sign - 1);

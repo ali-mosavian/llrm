@@ -1,5 +1,6 @@
-//! `X86ISD::FAND`, `FOR` and `FXOR` of a scalar float against a pool mask: the
-//! bitwise SSE instruction with the mask as its memory operand.
+//! `X86ISD::FAND`, `FOR` and `FXOR` of a scalar float or a register of floats
+//! against a pool mask: the bitwise SSE instruction with the mask as its
+//! memory operand.
 //!
 //! # How it works
 //! `LowerFABSorFNEG` and `LowerFCOPYSIGN` make these nodes for a `float` or
@@ -8,7 +9,8 @@
 //! patterns select `ANDPSrm`/`ORPSrm`/`XORPSrm` with the 16-byte constant
 //! folded. This is that selection with no vector node in between: the second
 //! operand is the pool address, and the machine node reads it as a memory
-//! reference.
+//! reference. A `v4f32` or `v2f64` operand is the register the instruction
+//! reads whole.
 //!
 //! Numbered deviation: **SD108** `double` takes the `ps` form, as the only
 //! bitwise rows `x86.instr` has are the `ps` ones (the pin selects `ANDPD`,
@@ -32,7 +34,7 @@ pub fn select_fp_logic<D: AddrDag>(
     node: u32,
 ) -> bool {
     let vt = dag.value_type(SDValue::new(node, 0));
-    if vt != mvt::f32 && vt != mvt::f64 {
+    if ![mvt::f32, mvt::f64, mvt::v4f32, mvt::v2f64].contains(&vt) {
         return false;
     }
     let opcode = match dag.opcode(node) {
