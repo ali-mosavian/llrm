@@ -111,6 +111,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // phase is chosen for its calls, and push or reserve is decided in
         // encoded bytes (rows M32-CFO-BYTES-OS/-O2).
         call_frames_in_bytes: true,
+        // x86-m32 -O1..-O3 are judged by executed instructions: `movzx` is one
+        // (QB m32 instructions:u -5.9%, x_strlen +348 k clk on the 486 is its cost).
+        extension_by_count: true,
         pops_arguments_cold_only_at_size: true,
         pushes_pad_at_size: true,
         // DEVIATE X87-FCMP-AH at -O1 (owner x87-c, exit 2026-11-24): `sahf`,

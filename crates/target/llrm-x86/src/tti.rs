@@ -999,6 +999,10 @@ impl Tti for X86 {
         self.tuning.call_frames_in_bytes
     }
 
+    fn extension_by_count(&self) -> bool {
+        self.tuning.extension_by_count
+    }
+
     fn pops_arguments_cold_only_at_size(&self) -> bool {
         self.tuning.pops_arguments_cold_only_at_size
     }
