@@ -42,8 +42,21 @@ exactly its loop's remark.
 | A | x86-64 `fptosi/fptoui <4 x float>` selected (`cvttps2dq`), test: C `__builtin_convertvector` | no cell alone (143 would CannotSelect) | w11/fptosi-v4 (b5fd9cc725) |
 | B | shared LV-D2: if-convert speculable triangles/diamonds in place (restore on failure, reusing the `narrowing` clone), the predicated scalar price is not halved (LV-D2b), one gate hook | 143: -967 K at O2 (11,387,474 to 10,420,179), 0 at O3; of 290 cells x 6 configs only this object changed (rest identical, or failing before and after) | w11/lv-d2 |
 | C | generic `trunc (extract_vector_elt)` fold and `reduceBuildVecToShuffle`; x86 `lowerVECTOR_SHUFFLE` for the compaction masks (`packuswb`, `packssdw`) | 143: -350,206 at O2 (10,420,178 to 10,069,972; pin 7,274,828); the rest of the loop is `minps` and the zero select (row VEC-BV) | w11/trunc-v4i8 |
-| D | 163: factor-3 interleave store, `uitofp i8`, price parity | 163: up to -1.1 M | after C |
+| D | 163: factor-3 interleave store, `uitofp i8`, price parity | 163: up to -1.1 M | not started; the backend comes first (findings after C) |
 A before B (B alone crashes the backend on 143). The sibling's `<2 x float>` and shuffle-cost work is not needed by 143.
+
+## Findings after C (what D needs)
+- Probe: the pin's VF 16 `convert` loop (its `opt -O2` output) through `llrm-llc --no-midend` stops at "vector with no register
+  class"; piece by piece, `<16 x float>` arithmetic, `uitofp <16 x i8>`, `fptosi` + `trunc <16 x i32> to <16 x i8>` and a
+  `<16 x i1>` select all select. The factor-3 byte interleave does not: `Legalize(Unsupported { op: Store, ty: <48 x i8>,
+  "widen store" })`, and its shuffles (`<32 x i8>` to `<48 x i8>`) are not a compaction mask, so they would be `Expand`
+  (the stack). The pin's vector body is 460 instructions for 16 pixels (SSE2, no `pshufb`).
+- LV refuses `convert` at the recipes: the chroma index `zext (lshr (trunc iv), s)` feeding a GEP is "a cast result used
+  other than by a store or an operation" (a loop that reads the luma plane and writes two unit-stride byte arrays widens at VF 16).
+  The pin replicates the chain and prices each scalarized load 207 (VF 16); the factor-3 group is 204, `uitofp` 16, `trunc`
+  7, a blend 2: the plan is 939 against 16 x 59.5 = 952, a margin of 13.
+- Order: (1) backend: `<48 x i8>` store legalization and `lowerV16I8Shuffle` for the interleave on SSE2 (X86V3 whole);
+  (2) LV: replicate recipes for the address chain; (3) the prices recipe by recipe against `-debug-only=loop-vectorize`.
 
 ## Findings after B
 - O3 (ours 11,109,343 before and after B; pin 7,487,852): the pin still widens 163, 142 and 135 there
