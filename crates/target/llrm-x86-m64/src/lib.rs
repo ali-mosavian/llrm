@@ -392,10 +392,13 @@ impl llrm_target::Target for M64 {
         4
     }
 
-    /// Every x86-64 has `nopl` (`FeatureNOPL`): X86AsmBackend uses up to ten
-    /// bytes.
+    /// The pin's x86-64 tuning has `TuningFast15ByteNOP`: X86AsmBackend's
+    /// `getMaximumNopSize` is 15, one instruction for a pad of up to 15 bytes
+    /// (the 10-byte form behind `0x66` prefixes). Ten made two instructions of
+    /// a 14-byte pad, executed twice a call where the pad falls into the loop
+    /// (rectwo -O1: +48k of 1.78M).
     fn max_nop_bytes(&self) -> u8 {
-        10
+        15
     }
 
     fn cpu_table(
