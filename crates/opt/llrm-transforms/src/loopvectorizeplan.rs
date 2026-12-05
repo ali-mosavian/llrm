@@ -364,8 +364,9 @@ fn iteration_cost(
     // register (the D registers) and of four registers are taken too: those
     // MVTs exist; eight registers (a `<16 x i64>` sum of bytes) split to them
     // (`SplitVectorResult`). Owner llrm-arm64-vec, exit LV-X4. A target whose
-    // backend widens them (`Tti::selects_sub_register_vectors`) has no such
-    // limit.
+    // backend widens them (`Tti::selects_sub_register_vectors`) takes a vector
+    // of a dword up to two registers (the pin has no floor; a vector under a
+    // dword has no lane type the backend packs).
     let register_bits = u64::from(tti.vector_register_bits());
     let taken = |lane: Ty| {
         // A mask: `<VF x i1>` is held as the lanes of the compare that made it.

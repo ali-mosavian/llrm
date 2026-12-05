@@ -5,9 +5,9 @@
 //! `createEdgeMask` L121, `createBlockInMask` L163, `convertPhisToBlends`
 //! L354) and the legality that admits it (`canVectorizeWithIfConvert`
 //! L1449, `blockCanBePredicated` L1398 of `LoopVectorizationLegality.cpp`).
-//! DEVIATE LV-D2 (owner x86-m64, exit: the VPlan CFG, VP1): the pin keeps the
-//! blocks in its VPlan and masks them; here the loop is made one block in the
-//! IR first (the planner takes only a single block), and put back where the
+//! DEVIATE LV-D2 x86-m64 2026-12-31 (exit: the VPlan CFG, VP1): the pin keeps
+//! the blocks in its VPlan and masks them; here the loop is made one block in
+//! the IR first (the planner takes only a single block), and put back where the
 //! plan comes to nothing.
 //!
 //! A block that does not dominate the latch runs on some trips only. It may be
@@ -15,13 +15,13 @@
 //! ([`is_safe_to_speculate`]: no memory, no trap). Each block runs before the
 //! blocks it reaches; a phi outside the header becomes a `select` by the mask
 //! of the edge its second value comes in on (`VPBlendRecipe`: the first value
-//! is the default). DEVIATE LV-D2a (exit: masked loads and stores): a block
-//! with a load, a store or a call is not flattened. DEVIATE LV-D2b (exit: block
-//! frequencies in the plan): the scalar loop's price of a flattened block is
-//! not divided by its frequency ratio (`getPredBlockCostDivisor`, 2 for a
-//! branch nothing predicts), so the scalar loop is priced higher than the
-//! pin's (jpeg_single's clamp: 54 against 49.5) and a borderline loop may be
-//! widened that the pin leaves.
+//! is the default). DEVIATE LV-D2a x86-m64 2026-12-31 (exit: masked loads and
+//! stores): a block with a load, a store or a call is not flattened. DEVIATE
+//! LV-D2b x86-m64 2026-12-31 (exit: block frequencies in the plan): the scalar
+//! loop's price of a flattened block is not divided by its frequency ratio
+//! (`getPredBlockCostDivisor`, 2 for a branch nothing predicts), so the scalar
+//! loop is priced higher than the pin's (jpeg_single's clamp: 54 against 49.5)
+//! and a borderline loop may be widened that the pin leaves.
 //!
 //! # Runs
 //! Inside `loopvectorize`, before legality, on a loop that has such a block.
@@ -402,14 +402,13 @@ pub(crate) fn convert(
             masks.function.replace_all_uses_with(result, blended);
             masks.function.erase(phi).expect("a replaced phi");
         }
+        // The block's code goes to the header's end with its debug records
+        // (`move_run`); the anchor, which the masks of the blocks after it
+        // are made before, goes to the end again.
         let term = masks.function.terminator(block).expect("a terminated block");
-        let run: Vec<InstId> = masks.function.iter_block(block).collect();
-        for inst in run {
-            if inst == term && block != latch {
-                continue;
-            }
-            masks.function.move_to(inst, Position::Before(anchor)).expect("the header");
-        }
+        let run: Vec<InstId> = masks.function.iter_block(block).filter(|&inst| inst != term).collect();
+        masks.function.move_run(&run, header).expect("the header");
+        masks.function.move_to(anchor, Position::End(header)).expect("the header");
     }
     // Masks no blend came to read go (`made` in reverse: users first).
     for inst in masks.made.clone().into_iter().rev() {
@@ -423,11 +422,11 @@ pub(crate) fn convert(
     // The header's own jump, and the jumps of the blocks between, name the
     // blocks that go; the latch's branch (moved) ends the header.
     function.erase(anchor).expect("the header's old terminator");
+    let latch_branch = function.terminator(latch).expect("a terminated latch");
+    function.move_to(latch_branch, Position::End(header)).expect("the header");
     let gone: Vec<BlockId> = order.iter().copied().filter(|&block| block != header).collect();
     for &block in &gone {
-        if block != latch
-            && let Some(term) = function.terminator(block)
-        {
+        if let Some(term) = function.terminator(block) {
             function.erase(term).expect("a jump");
         }
     }
