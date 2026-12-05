@@ -1116,8 +1116,11 @@ impl TargetLowering {
         // a variable one is the stack.
         t.set_ops(&[ISD::ExtractElement], &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Custom);
         // No shuffle is selected by pattern: `LegalizeDAG` builds the vector of
-        // the lanes the mask picks.
-        t.set_ops(&[ISD::VectorShuffle], &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Expand);
+        // the lanes the mask picks. `lowerVECTOR_SHUFFLE` is ported for the
+        // compaction masks of bytes and words (`x86_shuffle`); the others
+        // return nothing from it and take the same expansion. DEVIATE X86V3.
+        t.set_ops(&[ISD::VectorShuffle], &[MVT::V16I8, MVT::V8I16], Action::Custom);
+        t.set_ops(&[ISD::VectorShuffle], &[MVT::V4I32, MVT::V2I64], Action::Expand);
         // `LowerEXTRACT_VECTOR_ELT` of the float lanes (a lane other than 0 is
         // a `pshufd` first).
         t.set_ops(&[ISD::ExtractElement], &[MVT::V4F32, MVT::V2F64], Action::Custom);
