@@ -69,6 +69,12 @@ fn type_name(ty: VectorTy) -> Option<String> {
     Some(format!("{}x{lane}", ty.count))
 }
 
+/// Whether the vector costs price `ty` at all (`X86V4-HALF` leaves a
+/// half-register float vector out).
+pub(crate) fn is_priced(ty: VectorTy) -> bool {
+    type_name(ty).is_some()
+}
+
 fn lookup(key: String) -> Option<Cost> {
     rows().get(&key).copied().flatten().map(Cost::of)
 }

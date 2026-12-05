@@ -1,0 +1,112 @@
+//! The shuffle costs against the pinned `opt -passes='print<cost-model>'`:
+//! every mask of every type of `tti_shuffle_oracle.txt`
+//! (`tti_shuffle_oracle.py`).
+
+use llrm_mir::tti::*;
+
+use crate::tti::X86;
+use crate::tti_shuffle::{identity, is_reverse, is_zero_splat, shuffle_cost, single_source};
+
+const ORACLE: &str = include_str!("tti_shuffle_oracle.txt");
+
+/// The m64 target's model: the float vector rows are on.
+fn x86_64() -> X86 {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    X86::of_cpu("x86-64").unwrap().with_tuning(tuning)
+}
+
+fn vector(
+    count: u32,
+    lane: &str,
+) -> VectorTy {
+    let lane = match lane {
+        "float" => Ty::Float,
+        "double" => Ty::Double,
+        int => Ty::Int(int[1..].parse().unwrap()),
+    };
+    VectorTy { lane, count }
+}
+
+/// The oracle's masks of a type, each with the pin's cost: the mask of index
+/// `i` has lane `k` at digit `k` of `i` in base `2 * count + 1`, less one.
+fn masks(shape: &str) -> (VectorTy, Vec<(Vec<i32>, i64)>) {
+    let line = ORACLE.lines().find(|line| line.starts_with(shape)).unwrap();
+    let (name, digits) = line.split_once(' ').unwrap();
+    let (count, lane) = name.split_once('x').unwrap();
+    let ty = vector(count.parse().unwrap(), lane);
+    let base = 2 * ty.count as usize + 1;
+    let masks = digits
+        .bytes()
+        .enumerate()
+        .map(|(index, digit)| {
+            let mask =
+                (0..ty.count as usize).rev().map(|lane| (index / base.pow(lane as u32) % base) as i32 - 1).collect();
+            (mask, i64::from(digit - b'0'))
+        })
+        .collect();
+    (ty, masks)
+}
+
+/// What the cost model asks of the target for a `shufflevector`'s mask
+/// (`TargetTransformInfoImpl::getInstructionCost`): the kind the model
+/// then finds in the mask itself.
+fn asked(
+    mask: &[i32],
+    n: i32,
+) -> ShuffleKind {
+    if is_reverse(mask, n) || is_zero_splat(mask, n) || single_source(mask, n) {
+        ShuffleKind::PermuteSingleSrc
+    } else {
+        ShuffleKind::PermuteTwoSrc
+    }
+}
+
+/// Every mask the pin's cost model prices of a vector of one register:
+/// the port took a pair of lanes of `shufps` for a broadcast, an in-place
+/// insert for a blend, the wrong table row. The all-poison and identity masks
+/// are free in the model and the callers (`slpgather::shuffle_cost`), so the
+/// target is not asked. `<2 x float>`'s rows are the pin's though `X86V4-HALF`
+/// keeps the target from pricing it; a two-lane insert is a kind the
+/// model alone names (`isInsertSubvectorMask` has no minimum length there).
+#[test]
+fn a_shuffle_of_one_register_costs_what_the_pinned_cost_model_says() {
+    let mut compared = 0;
+    for shape in ["2xfloat", "4xfloat", "2xdouble", "2xi32", "4xi32", "2xi64"] {
+        let (ty, rows) = masks(shape);
+        let n = ty.count as i32;
+        for (mask, want) in rows {
+            if mask.iter().all(|&m| m < 0) || (identity(&mask, n) && single_source(&mask, n)) {
+                assert_eq!(want, 0, "{shape} {mask:?}");
+                continue;
+            }
+            if n == 2 && !single_source(&mask, n) && crate::tti_shuffle::insert_subvector(&mask, n).is_some() {
+                continue;
+            }
+            let got = shuffle_cost(asked(&mask, n), ty, &mask, CostKind::RecipThroughput);
+            assert_eq!(got.map(|cost| cost.value), Some(want), "{shape} by {mask:?}");
+            compared += 1;
+        }
+    }
+    assert!(compared > 13_000, "{compared} masks");
+}
+
+/// The SLP vectorizer's gather of four floats asked the target for a broadcast
+/// and got `None` (the trait default), so `Gather x4: not priced` dropped the
+/// tree. Through the target: the pin's costs, and `None` where the vector costs
+/// do not price the type, are off, or the vector spans registers.
+#[test]
+fn the_target_prices_a_broadcast_and_a_blend_of_four_floats() {
+    let tti = x86_64();
+    let cost = |kind, count, lane, mask: &[i32]| {
+        tti.shuffle_cost(kind, vector(count, lane), mask, CostKind::RecipThroughput).map(|cost| cost.value)
+    };
+    assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 4, "float", &[0, 0, 0, 0]), Some(1));
+    assert_eq!(cost(ShuffleKind::PermuteTwoSrc, 4, "float", &[0, 4, 1, 5]), Some(2));
+    assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 2, "float", &[0, 0]), None, "X86V4-HALF");
+    assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 8, "float", &[0; 8]), None, "two registers");
+    let off = X86::of_cpu("x86-64").unwrap();
+    assert_eq!(
+        off.shuffle_cost(ShuffleKind::PermuteSingleSrc, vector(4, "float"), &[0; 4], CostKind::RecipThroughput),
+        None
+    );
+}
