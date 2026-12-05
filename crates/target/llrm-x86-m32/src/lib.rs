@@ -366,6 +366,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // +2434 B and x2.25 (fib x12.4). Exit 2026-12-21: re-measured; it goes
         // when the pin's is no worse.
         recursive_inlining_depth: Some((2, 2)),
+        // DEVIATE REC-11 (owner x86-m32, exit 2026-12-31): the byte rate
+        // prices the copies of a recursion that exposes only its calls.
+        recursion_milliclocks_per_byte: Some(per_byte),
         // A callee that keeps more than eax/ecx/edx live pushes and pops ebx,
         // esi, edi, ebp once per call: the trial's clocks saved count it.
         callee_saved: Some((3, 4, costs.argument + costs.pop)),

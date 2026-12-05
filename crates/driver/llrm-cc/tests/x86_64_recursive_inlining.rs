@@ -33,6 +33,22 @@ fn body<'a>(
     text.split(start.as_str()).nth(1).and_then(|rest| rest.split(end.as_str()).next()).expect("a body")
 }
 
+/// QB rtinit.c at -O2 and -O3 was 766 B against clang's 238: `run_down`, a walk
+/// down a list that calls itself first, was copied into itself and into
+/// `qb_dispatch` (nine bodies in a chain of `test; mov [rsp+x]`) for a call
+/// that runs once per component at start-up. One indirect call per copy: nine
+/// then, five at m64's byte price (the sheet's 156).
+#[test]
+fn a_list_walk_called_from_a_branch_is_not_copied_into_its_caller_on_m64() {
+    let source = "typedef unsigned char byte;\ntypedef struct Comp { struct Comp *next; void (*v[8])(void); } Comp;\nComp *comps;\nstatic void run_down(Comp *c, byte slot)\n{\n    if (c) {\n        run_down(c->next, slot);\n        if (c->v[slot])\n            c->v[slot]();\n    }\n}\nvoid qb_dispatch(byte slot)\n{\n    Comp *c;\n    if (slot >= 4)\n        run_down(comps, slot);\n    else\n        for (c = comps; c; c = c->next)\n            if (c->v[slot])\n                c->v[slot]();\n}\n";
+    for level in ["-O2", "-O3"] {
+        let text = assembly("listwalk", source, level);
+        let indirect =
+            text.matches("call rax").count() + text.matches("call rcx").count() + text.matches("call rdx").count();
+        assert!(indirect <= 5, "{level}: {indirect} indirect calls, so copies of run_down:\n{text}");
+    }
+}
+
 /// A recursion that makes one call of itself and keeps a frame (`volatile` pad)
 /// that no tail-call elimination can remove: gcc copies it into itself. It was
 /// copied nowhere: the pass assumed the pin's bar on frames in a recursive
