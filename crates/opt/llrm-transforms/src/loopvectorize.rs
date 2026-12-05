@@ -1981,7 +1981,7 @@ fn execute(
     let mut wide: Vec<(InstId, Vec<ValueId>)> = Vec::new();
     let mut erased: Vec<InstId> = Vec::new();
     let mut splats: Vec<(Operand, Operand)> = Vec::new();
-    let mut made_before: std::collections::HashMap<(Opcode, TypeId, Vec<Operand>), InstId> = Default::default();
+    let mut made_before: llrm_support::hash::HashMap<(Opcode, TypeId, Vec<Operand>), InstId> = Default::default();
     let mut reduction_phis: Vec<Vec<InstId>> = Vec::new();
     // A loop of reductions has no store to take the type from.
     let void_ty = widening
