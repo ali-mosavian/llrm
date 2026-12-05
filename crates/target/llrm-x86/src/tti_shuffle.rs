@@ -36,6 +36,7 @@ pub(crate) fn single_source(
 }
 
 /// `isIdentityMaskImpl`.
+#[cfg(test)]
 pub(crate) fn identity(
     mask: &[i32],
     n: i32,
