@@ -348,6 +348,19 @@ impl TypeLegalizer<'_> {
                 let element = self.dag.operand(value, 0);
                 self.dag.get_node(ISD::ScalarToVector, widen_vt, &[element])
             }
+            // `WidenVecRes_VECTOR_SHUFFLE`: both inputs widened, the mask over
+            // the wide lanes (the second input's start moved to the wide
+            // count), undefined past the original lanes.
+            ISD::VectorShuffle => {
+                let (lanes, wide_lanes) = (vt.lanes() as i32, widen_vt.lanes() as i32);
+                let mut mask = vec![-1; wide_lanes as usize];
+                for (at, &lane) in self.dag.shuffle_mask(value).iter().enumerate() {
+                    mask[at] = if lane < lanes { lane } else { lane - lanes + wide_lanes };
+                }
+                let (first, second) =
+                    (self.widened_vector(self.dag.operand(value, 0)), self.widened_vector(self.dag.operand(value, 1)));
+                self.dag.get_vector_shuffle(widen_vt, first, second, &mask)
+            }
             // `WidenVecRes_INSERT_VECTOR_ELT`.
             ISD::InsertVectorElt => {
                 let (vector, element, index) =
@@ -608,6 +621,39 @@ impl TypeLegalizer<'_> {
                             let at = self.dag.get_constant(lane, EVT::I64);
                             lanes.push(self.dag.get_node(ISD::ExtractElement, lane_vt, &[wide, at]));
                         }
+                    }
+                    self.dag.get_build_vector(result_vt, &lanes)
+                }
+            }
+            // `WidenVecOp_Convert`: the conversion at the wide input's lane
+            // count where that vector type is legal, its low lanes kept; else
+            // each lane converted as a scalar ("nasty scalar code") and built.
+            op if at == 0 && super::vector::is_conversion(op) => {
+                let (result_vt, flags) = (self.dag.value_type(node), self.dag.node(node).flags);
+                let rest: Vec<SDValue> = self.dag.node(node).ops[1..].to_vec();
+                let wide = self.widened_vector(operand);
+                let wide_vt = self.dag.value_type(wide);
+                let convert = |dag: &mut SelectionDAG, ty: EVT, from: SDValue| {
+                    let mut operands = vec![from];
+                    operands.extend_from_slice(&rest);
+                    dag.get_node_flags(op, ty, &operands, flags)
+                };
+                let wide_result = match result_vt.element() {
+                    EVT::Simple(lane) => MVT::vector(lane, wide_vt.lanes()).map(EVT::Simple),
+                    _ => None,
+                }
+                .filter(|&ty| self.tli.types.is_type_legal(ty));
+                if let Some(wide_result) = wide_result {
+                    let converted = convert(self.dag, wide_result, wide);
+                    let zero = self.dag.get_constant(0, EVT::I64);
+                    self.dag.get_node(ISD::ExtractSubvector, result_vt, &[converted, zero])
+                } else {
+                    let (from_lane, lane_vt) = (wide_vt.element(), result_vt.element());
+                    let mut lanes = Vec::with_capacity(result_vt.lanes() as usize);
+                    for at in 0..u128::from(result_vt.lanes()) {
+                        let index = self.dag.get_constant(at, EVT::I64);
+                        let element = self.dag.get_node(ISD::ExtractElement, from_lane, &[wide, index]);
+                        lanes.push(convert(self.dag, lane_vt, element));
                     }
                     self.dag.get_build_vector(result_vt, &lanes)
                 }
