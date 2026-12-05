@@ -1050,21 +1050,4 @@ mod tests {
         assert_eq!(platform_or_default("arm64-apple-macos"), Some(Platform::Darwin));
         assert_eq!(platform_or_default("x86_64-unknown-linux-gnu"), None);
     }
-
-    /// A function greedy refused went to the linear scan with a line on stderr:
-    /// `llrm-cc` exited 0 and wrote an object (idioms.c `-O3
-    /// -fllrm-vect-very-cheap`). It is an error naming the function.
-    #[test]
-    fn a_function_greedy_refuses_fails_the_compile() {
-        let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"\ntarget triple = \"aarch64-unknown-linux-gnu\"\ndefine i64 @f(i64 %a) {\n  %r = add i64 %a, 1\n  ret i64 %r\n}\n";
-        assembly(text, Platform::Linux, Level::O2).expect("premise: the function lowers");
-        crate::lir_view::REFUSING.with(|refusing| refusing.set(true));
-        let said = assembly(text, Platform::Linux, Level::O2);
-        let object = object_file_with(text, Platform::Linux, "f", Level::O2, false);
-        crate::lir_view::REFUSING.with(|refusing| refusing.set(false));
-        for answer in [said.map(drop), object.map(drop)] {
-            let why = answer.expect_err("a refusal is an error, not a fallback to the linear scan");
-            assert!(why.contains("@f") && why.contains("greedy refused"), "{why}");
-        }
-    }
 }

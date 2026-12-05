@@ -738,21 +738,15 @@ pub fn written_callee_saved(function: &MFunc) -> Allocation {
     allocation
 }
 
-#[cfg(test)]
-thread_local! {
-    /// Greedy refuses every function on this thread: no input that it refuses
-    /// is left to test the compile's answer to a refusal with.
-    pub static REFUSING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
 /// `function` with every register physical, by the shared greedy allocator.
 pub fn allocate(
     function: &mut MFunc,
     size: bool,
 ) -> Result<Allocation, String> {
-    #[cfg(test)]
-    if REFUSING.with(std::cell::Cell::get) {
-        return Err("refused by the test".into());
+    // Fault injection: no input greedy refuses is left to test the compile's
+    // answer to a refusal with.
+    if llrm_support::env_flag!("LLRM_ARM64_REFUSE_GREEDY") {
+        return Err("refused by LLRM_ARM64_REFUSE_GREEDY".into());
     }
     let pairs = address_pairs(function);
     let mut lir = view_with(function, &pairs);
