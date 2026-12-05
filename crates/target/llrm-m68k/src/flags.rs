@@ -50,7 +50,7 @@ fn uses<'a>(
 /// A `moveq` [`crate::moveqremat`] marked: the coalescer and the spiller put it
 /// where a copy or a use was, so the codes it sets are never the ones a branch
 /// meant.
-fn is_remade_moveq(inst: &Inst) -> bool {
+pub(crate) fn is_remade_moveq(inst: &Inst) -> bool {
     inst.kind == Kind::Op("MOVI32ri") && inst.rematerializable
 }
 
