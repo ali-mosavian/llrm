@@ -1628,11 +1628,13 @@ fn trim_non_profitable(
     Some((tree, total))
 }
 
-/// DEVIATE SLP6 (owner midend, exit 2026-12-01): the scalars of a tree of phis
+/// DEVIATE SLP6 (owner midend, exit 2026-12-31, cost +46006 Ir nbody_single m64 O3): the scalars of a tree of phis
 /// stand as vectors where the last of each bundle is (`BlockScheduling` would
 /// move them, and any scalar between): the block is one, no bundle stores or
 /// calls, a bundle of loads has no write among them (no alias analysis), and no
-/// lane depends on another of its bundle.
+/// lane depends on another of its bundle. Exit: `BlockScheduling` across the
+/// blocks of the region lifts the one-block rule (a loop of several blocks, a
+/// bundle outside the loop's block).
 fn schedulable_phis(
     function: &Function,
     tree: &Tree,
