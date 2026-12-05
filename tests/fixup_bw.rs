@@ -16,10 +16,10 @@ fn asm(
 }
 
 const M32: [&str; 4] = ["-m32", "-mabi=sysv", "-march=i486", "-O2"];
-/// `char g(char *p) { return *p; }` is the pin's `movzbl (%eax), %eax` at -O1..-O3
-/// m32, on the 486 too: `Tuning::extension_by_count` (x86-m32 is judged by
-/// executed instructions). It was `mov al, [eax]` where the 486's three clocks
-/// for the extension were priced (`widens_load`).
+/// `char g(char *p) { return *p; }` is the pin's `movzbl (%eax), %eax` at
+/// -O1..-O3 m32, on the 486 too: `Tuning::extension_by_count` (x86-m32 is
+/// judged by executed instructions). It was `mov al, [eax]` where the 486's
+/// three clocks for the extension were priced (`widens_load`).
 #[test]
 fn test_a_byte_load_into_a_dead_register_is_the_zero_extending_load() {
     let text = asm("char g8(char *p) { return *p; }\nshort g16(short *p) { return *p; }\n", &M32);
@@ -59,8 +59,8 @@ fn test_a_byte_load_is_the_zero_extending_load_on_the_486_and_the_pentium() {
 }
 
 /// A switch on a byte read from the stack is `movzx eax, [esp+n]; cmp eax, 2`,
-/// the pin's, not `xor eax, eax; mov al, [esp+n]; cmp eax, 2`: the clear before a
-/// byte load was chosen for the 486's clocks and cost a second instruction at
+/// the pin's, not `xor eax, eax; mov al, [esp+n]; cmp eax, 2`: the clear before
+/// a byte load was chosen for the 486's clocks and cost a second instruction at
 /// every byte load of QB's interpreter (instructions:u +5.9% at m32 -O2).
 #[test]
 fn test_a_switch_on_a_stack_byte_loads_it_with_one_instruction() {
@@ -71,7 +71,8 @@ fn test_a_switch_on_a_stack_byte_loads_it_with_one_instruction() {
     assert!(text.iter().any(|one| one.starts_with("movzx e") && one.contains("byte ptr [esp")), "{text:?}");
     let at = |needle: &str| text.iter().position(|one| one.starts_with(needle));
     assert!(
-        text.windows(2).all(|pair| !(pair[0].starts_with("xor e") && pair[1].starts_with("mov ") && pair[1].contains("byte ptr"))),
+        text.windows(2)
+            .all(|pair| !(pair[0].starts_with("xor e") && pair[1].starts_with("mov ") && pair[1].contains("byte ptr"))),
         "a clear before a byte load: {text:?} {:?}",
         at("xor")
     );

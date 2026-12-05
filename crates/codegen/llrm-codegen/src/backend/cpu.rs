@@ -669,7 +669,8 @@ impl Profile {
     /// register, or that extends in one clock, does not. Never where
     /// `Tuning::extension_by_count`: the pair is two instructions.
     pub fn clears_before_byte_load(&self) -> Result<bool, String> {
-        // The price is read first: a CPU that states no clocks still names its absence.
+        // The price is read first: a CPU that states no clocks still names its
+        // absence.
         let faster = self.cost("alu_rr")? + self.cost("mov_rm")? + self.partial_register_stall < self.cost("movzx")?;
         Ok(!self.size && faster && !self.extension_by_count())
     }
