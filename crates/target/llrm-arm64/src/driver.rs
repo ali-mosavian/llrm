@@ -419,8 +419,6 @@ fn lower_function(
     }
     drop(before_allocation);
     let allocating = llrm_support::debug::span("arm64 register allocation");
-    // The shared greedy allocator, unless `LLRM_ARM64_LINEAR` asks for the
-    // linear scan; a function greedy refuses goes to the scan, reported.
     // `x16`/`x17` are the lowerer's scratch pair where an offset does not
     // encode; they are the allocator's while the frame stays small. A
     // spill slot is at most 16 B, a register mostly 8: between the two
@@ -441,29 +439,22 @@ fn lower_function(
     machine.alloc_odds = llrm_support::debug::timed("arm64 edge odds", || {
         Some(crate::layout::edge_odds(module, function, &program.layout, &machine))
     });
-    let allocate = |machine: &mut crate::mfunc::MFunc, scratch: bool| {
+    // The shared greedy allocator, unless `LLRM_ARM64_LINEAR` asks for the
+    // linear scan. A function greedy refuses is an error of the compile, as
+    // on every other target, not one for the scan.
+    let allocate = |machine: &mut crate::mfunc::MFunc, scratch: bool| -> Result<_, String> {
         crate::lir_view::set_scratch_free(scratch);
-        // The shared greedy allocator, unless `LLRM_ARM64_LINEAR` asks for
-        // the linear scan; a function greedy refuses goes to the scan,
-        // reported.
-        let greedy =
-            (!llrm_support::env_flag!("LLRM_ARM64_LINEAR")).then(|| crate::lir_view::allocate(machine, optsize));
-        match greedy {
-            Some(Ok(allocation)) => allocation,
-            Some(Err(why)) => {
-                eprintln!("greedy: @{name}: {why}");
-                GREEDY_FALLBACKS.with(|count| count.set(count.get() + 1));
-                crate::regalloc::allocate(machine)
-            }
-            None => crate::regalloc::allocate(machine),
+        if llrm_support::env_flag!("LLRM_ARM64_LINEAR") {
+            return Ok(crate::regalloc::allocate(machine));
         }
+        crate::lir_view::allocate(machine, optsize).map_err(|why| format!("@{name}: greedy refused: {why}"))
     };
-    let mut allocation = allocate(&mut machine, tight);
+    let mut allocation = allocate(&mut machine, tight)?;
     if let Some(before) = snapshot
         && crate::frame::frame_bound(&machine, 0) >= crate::frame::SCRATCH_FREE_BELOW
     {
         machine = before;
-        allocation = allocate(&mut machine, false);
+        allocation = allocate(&mut machine, false)?;
     }
     drop(allocating);
     dump("RegAlloc", &machine);
@@ -972,15 +963,6 @@ fn compiled(
 }
 
 // The assembly of the lowered functions, one instruction a line.
-thread_local! {
-    static GREEDY_FALLBACKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// How many functions this thread has sent from greedy to the linear scan.
-pub fn greedy_fallbacks() -> usize {
-    GREEDY_FALLBACKS.with(std::cell::Cell::get)
-}
-
 pub fn assembly(
     text: &str,
     platform: Platform,
@@ -1067,5 +1049,22 @@ mod tests {
         assert_eq!(platform_or_default("aarch64--"), Some(Platform::Linux));
         assert_eq!(platform_or_default("arm64-apple-macos"), Some(Platform::Darwin));
         assert_eq!(platform_or_default("x86_64-unknown-linux-gnu"), None);
+    }
+
+    /// A function greedy refused went to the linear scan with a line on stderr:
+    /// `llrm-cc` exited 0 and wrote an object (idioms.c `-O3
+    /// -fllrm-vect-very-cheap`). It is an error naming the function.
+    #[test]
+    fn a_function_greedy_refuses_fails_the_compile() {
+        let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"\ntarget triple = \"aarch64-unknown-linux-gnu\"\ndefine i64 @f(i64 %a) {\n  %r = add i64 %a, 1\n  ret i64 %r\n}\n";
+        assembly(text, Platform::Linux, Level::O2).expect("premise: the function lowers");
+        crate::lir_view::REFUSING.with(|refusing| refusing.set(true));
+        let said = assembly(text, Platform::Linux, Level::O2);
+        let object = object_file_with(text, Platform::Linux, "f", Level::O2, false);
+        crate::lir_view::REFUSING.with(|refusing| refusing.set(false));
+        for answer in [said.map(drop), object.map(drop)] {
+            let why = answer.expect_err("a refusal is an error, not a fallback to the linear scan");
+            assert!(why.contains("@f") && why.contains("greedy refused"), "{why}");
+        }
     }
 }
