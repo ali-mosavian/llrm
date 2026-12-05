@@ -94,8 +94,9 @@
 //! DEVIATE 1: LLVM's `postShrinkWrapping` splits the restore block so that the
 //! paths that need nothing skip it; masm makes no new block. The epilogue goes
 //! at the end of each block that was to get the split block: before its jump to
-//! the restore, or where it falls into it. A block that reaches the restore any
-//! other way refuses the placement (`saverestore`'s DEVIATE 2).
+//! the restore, or where it falls into it (after a branch to another block
+//! too: `jcc other; jmp restore`). A block that reaches the restore any other
+//! way refuses the placement (`saverestore`'s DEVIATE 2).
 //!
 //! DEVIATE 2: under `size` (the m16 `-Os` targets) a restore is wrapped only
 //! where it adds no byte: one epilogue, on the late path's fall-through or
@@ -587,8 +588,9 @@ fn epilogue_outgrows_a_jump(
 }
 
 /// Whether the end of `from` is on its one edge into `to` and no other: it
-/// jumps to `to` (the epilogue goes before the jump), or falls into `to`, the
-/// block laid out after it, with no jump.
+/// jumps to `to` (the epilogue goes before the jump, so a branch ahead of the
+/// jump to the block's other successor leaves before it), or falls into `to`,
+/// the block laid out after it, with no jump.
 fn ends_on_edge_into(
     body: &LirBody,
     from: BlockId,
@@ -605,7 +607,7 @@ fn ends_on_edge_into(
         return next && only;
     };
     match what.op {
-        ir::Operation::Jump => only && what.target == Some(restore.at),
+        ir::Operation::Jump => what.target == Some(restore.at),
         // The edge not taken falls through.
         ir::Operation::Branch => next && block.succ.contains(&restore.at) && what.target != Some(restore.at),
         ir::Operation::Return => false,
