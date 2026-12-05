@@ -460,6 +460,20 @@ impl ProgramPass for Walk {
                                 .then_some(&mut trials),
                             )
                         };
+                        let mut constant = constant;
+                        if let (Some(tti), Some(recursion)) = (tti.as_deref(), recursion) {
+                            for sites in [&mut constant, &mut trials] {
+                                price_recursive_callees(
+                                    module,
+                                    &program.layout,
+                                    &*program.target,
+                                    tti,
+                                    recursion,
+                                    id,
+                                    sites,
+                                );
+                            }
+                        }
                         let mut declared = declared(&mut modules[at], module);
                         let (context, function, metadata) =
                             crate::interprocedural::function_and_metadata_mut(module, id);
@@ -1407,18 +1421,186 @@ pub(crate) fn priced_copy_depth(
     frequencies: &llrm_support::hash::SparseIdMap<llrm_mir::module::InstId, f64>,
     ceilings: (u32, i64),
 ) -> usize {
-    let rate = tti.speed_milliclocks_per_byte();
     let Some(body) = module.global(id).function() else { return 0 };
+    let calls: f64 = self_sites(module, body, id).iter().map(|one| frequencies.get(one).copied().unwrap_or(0.0)).sum();
+    priced_levels(module, layout, program_target, body, id, calls, 1.0, tti.speed_milliclocks_per_byte(), ceilings)
+}
+
+/// The calls `body` of `id` makes of `id`.
+fn self_sites(
+    module: &Module,
+    body: &llrm_mir::module::Function,
+    id: GlobalId,
+) -> Vec<llrm_mir::module::InstId> {
+    body.walk()
+        .filter_map(|(_, inst)| (llrm_mir::memory::callee(&module.context, body, inst) == Some(id)).then_some(inst))
+        .collect()
+}
+
+/// Whether the copies of the recursion `id` (body `body`, `calls` calls of
+/// itself per call) expose nothing but the removal of those calls. They
+/// expose more where the calls share work (two or more places and a call or
+/// more per call: fib's `fib(n - 2)` appears in both arms), and where a call
+/// passes arithmetic of the parameters (`n - 1`, `e >> 1`): the copy's guard
+/// then folds against the outer one into a chain of compares or a table
+/// (hanoi, recpow). A call that passes what it loaded (`c->next`) or the
+/// parameter as it came exposes no arithmetic. The price sees none of that.
+pub(crate) fn exposes_only_calls(
+    module: &Module,
+    body: &llrm_mir::module::Function,
+    id: GlobalId,
+    calls: f64,
+) -> bool {
+    let sites = self_sites(module, body, id);
+    let no_shared_work = calls < 1.0 - 1e-9 || (sites.len() < 2 && calls <= 1.0 + 1e-9);
+    no_shared_work
+        && sites.iter().all(|&site| {
+            let operands = &body.instruction(site).operands;
+            operands[..operands.len().saturating_sub(1)]
+                .iter()
+                .all(|&operand| !is_arithmetic_of_parameters(body, operand, 0))
+        })
+}
+
+/// Whether `operand` is computed from the parameters and constants alone, by
+/// at least one operation that is not a load, a call or a phi.
+fn is_arithmetic_of_parameters(
+    body: &llrm_mir::module::Function,
+    operand: llrm_mir::module::Operand,
+    depth: usize,
+) -> bool {
+    use llrm_mir::module::{Operand, ValueDef};
+    use llrm_mir::opcode::Opcode;
+    // `Some(true)`: pure and made by an operation; `Some(false)`: pure, no
+    // operation (a parameter, a constant); none: reads memory or a phi.
+    fn pure(
+        body: &llrm_mir::module::Function,
+        operand: Operand,
+        depth: usize,
+    ) -> Option<bool> {
+        match operand {
+            Operand::Value(value) => match body.value(value).def {
+                ValueDef::Argument(_) => Some(false),
+                ValueDef::Instruction(inst) => {
+                    let instruction = body.instruction(inst);
+                    // A phi is a parameter that tail-call elimination made a
+                    // loop's: recpow's `e - 1`.
+                    if instruction.opcode == Opcode::Phi {
+                        return Some(false);
+                    }
+                    if depth >= 6
+                        || !matches!(
+                            instruction.opcode,
+                            Opcode::Binary(_) | Opcode::Cast(_) | Opcode::GetElementPtr { .. } | Opcode::Select
+                        )
+                    {
+                        return None;
+                    }
+                    let mut made = false;
+                    for &one in &instruction.operands {
+                        pure(body, one, depth + 1)?;
+                        made = true;
+                    }
+                    Some(made)
+                }
+            },
+            _ => Some(false),
+        }
+    }
+    pure(body, operand, depth).unwrap_or(false)
+}
+
+/// DEVIATE REC-11: the depth of copies of the recursion `id` (body `body`,
+/// `calls` calls of itself per call) up to `gcc_depth` that the target's
+/// bounds allow. Where the copies expose only the removal of calls
+/// ([`exposes_only_calls`]) and the target prices a byte of them
+/// (`Tti::recursion_milliclocks_per_byte`), they are made while
+/// the calls they remove pay for the bytes they add ([`priced_levels`]), none
+/// where they do not; any other recursion, or a target that prices no byte,
+/// takes `gcc_depth` as it was. One rule for the copies in the function itself
+/// (`SelfInline`) and for the copies of it in a caller (peeling).
+pub(crate) fn recursion_copy_depth(
+    module: &Module,
+    layout: &llrm_mir::datalayout::DataLayout,
+    program_target: &dyn llrm_mir::target::Machine,
+    tti: &dyn llrm_mir::tti::Tti,
+    body: &llrm_mir::module::Function,
+    id: GlobalId,
+    calls: f64,
+    weight: f64,
+    gcc_depth: usize,
+    callee_cap: i64,
+) -> usize {
+    let rate = tti.recursion_milliclocks_per_byte();
+    if rate <= 0 || !exposes_only_calls(module, body, id, calls) {
+        return gcc_depth;
+    }
+    priced_levels(module, layout, program_target, body, id, calls, weight, rate, (gcc_depth as u32, callee_cap))
+}
+
+/// DEVIATE REC-11: the sites of recursive callees (`sites`, by call, in the
+/// caller `caller`) that the walk copies into it, as the price of the copies
+/// allows: a callee whose [`recursion_copy_depth`] at the site is none is left
+/// alone, as the pin leaves any recursive callee, and the others carry the
+/// depth peeling stops at. The calls a copy removes run as often as the site
+/// does (a call in a loop saves its price every trip, one in a rarely taken
+/// branch does not). A callee copied once is the same body, so a later round
+/// prices what it has become.
+fn price_recursive_callees(
+    module: &Module,
+    layout: &llrm_mir::datalayout::DataLayout,
+    program_target: &dyn llrm_mir::target::Machine,
+    tti: &dyn llrm_mir::tti::Tti,
+    recursion: Recursion,
+    caller: GlobalId,
+    sites: &mut llrm_support::hash::SparseIdMap<llrm_mir::module::InstId, crate::inline::Candidate>,
+) {
+    if !sites.values().any(|candidate| candidate.self_calls.is_some()) {
+        return;
+    }
+    let frequencies = module
+        .global(caller)
+        .function()
+        .map(|body| crate::inlinecost::call_frequencies(module, layout, body))
+        .unwrap_or_default();
+    sites.retain(|site, candidate| {
+        let (Some(callee), Some(calls)) = (candidate.callee, candidate.self_calls) else { return true };
+        let depth = recursion_copy_depth(
+            module,
+            layout,
+            program_target,
+            tti,
+            &candidate.body,
+            callee,
+            calls,
+            frequencies.get(site).copied().unwrap_or(1.0),
+            crate::inline::MAX_INLINE_RECURSIVE_DEPTH_GCC,
+            recursion.callee,
+        );
+        candidate.priced_depth = Some(depth);
+        depth > 0
+    });
+}
+
+/// [`priced_copy_depth`] at a byte rate of its own, for a body that need not
+/// be the module's.
+fn priced_levels(
+    module: &Module,
+    layout: &llrm_mir::datalayout::DataLayout,
+    program_target: &dyn llrm_mir::target::Machine,
+    body: &llrm_mir::module::Function,
+    id: GlobalId,
+    calls: f64,
+    weight: f64,
+    rate: i64,
+    ceilings: (u32, i64),
+) -> usize {
     if rate <= 0 || crate::inline::gcc_work(body) > ceilings.1 {
         return 0;
     }
-    let sites: Vec<llrm_mir::module::InstId> = body
-        .walk()
-        .filter_map(|(_, inst)| (llrm_mir::memory::callee(&module.context, body, inst) == Some(id)).then_some(inst))
-        .collect();
+    let sites = self_sites(module, body, id);
     let Some(&first) = sites.first() else { return 0 };
     let arguments = body.instruction(first).operands.len().saturating_sub(1);
-    let calls: f64 = sites.iter().map(|one| frequencies.get(one).copied().unwrap_or(0.0)).sum();
     let bytes = program_target.byte_costs();
     let price = llrm_mir::callprice::CallPrice::new(&program_target.costs(), &bytes, arguments, rate);
     let overhead = price.clocks as f64;
@@ -1427,10 +1609,15 @@ pub(crate) fn priced_copy_depth(
     let (mut seen, mut saved_before, mut grown_before) = (1.0f64, 0.0f64, 0.0f64);
     for level in 1..=ceilings.0 as usize {
         seen += calls.powi(level as i32);
-        let saved = crate::inline::LOOP_TRIPS as f64 * overhead * (1.0 - 1.0 / seen);
+        let saved = weight * crate::inline::LOOP_TRIPS as f64 * overhead * (1.0 - 1.0 / seen);
         let grown = (1..=level).map(|one| k.powi(one as i32)).sum::<f64>() * net;
         let (gain, growth) = (saved - saved_before, grown - grown_before);
         let margin = if level == 1 { COPY_MARGIN } else { 1.0 };
+        if llrm_support::debug::enabled("recursion") {
+            eprintln!(
+                "recursion: level {level} rate {rate} saves {gain:.1} clocks, adds {growth:.1} bytes (net {net})"
+            );
+        }
         if !price.pays(gain, growth, margin) {
             return level - 1;
         }
@@ -1602,6 +1789,28 @@ impl SelfInline {
                             ),
                             ceilings.1,
                         ),
+                        (None, Some(tti)) => {
+                            let body = module.global(id).function().expect("a marked function");
+                            let calls: f64 = self_sites(module, body, id)
+                                .iter()
+                                .map(|one| frequencies.get(one).copied().unwrap_or(0.0))
+                                .sum();
+                            (
+                                recursion_copy_depth(
+                                    module,
+                                    &program.layout,
+                                    &*program.target,
+                                    tti,
+                                    body,
+                                    id,
+                                    calls,
+                                    1.0,
+                                    recursion.depth,
+                                    recursion.callee,
+                                ),
+                                recursion.callee,
+                            )
+                        }
                         _ => (recursion.depth, recursion.callee),
                     };
                     let mut declared = declared(&mut modules[at], module);
@@ -1614,6 +1823,7 @@ impl SelfInline {
                         callee: None,
                         self_calls: None,
                         self_sites: 0,
+                        priced_depth: None,
                         hot: false,
                     };
                     let available = [(id, itself)].into_iter().collect();

@@ -3823,6 +3823,7 @@ pub fn sites_with_trials(
                 && counts.get(&decision.callee) == Some(&1),
             callee: Some(decision.callee),
             self_sites: own.len(),
+            priced_depth: None,
             hot,
             self_calls: (!own.is_empty()).then(|| {
                 let frequencies = call_frequencies(module, layout, callee);

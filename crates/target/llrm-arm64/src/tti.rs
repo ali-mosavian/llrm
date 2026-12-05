@@ -850,6 +850,14 @@ impl Tti for AArch64 {
         Some((2, 2))
     }
 
+    /// DEVIATE REC-11-ARM64 (owner arm64, exit 2026-12-31): the price of a byte
+    /// of the copies of a recursion that exposes only its calls, a 64 B
+    /// line filled from L2 in 16 clocks. (`speed_milliclocks_per_byte` is
+    /// no price: it keeps the inliner's bytes ahead of clocks.)
+    fn recursion_milliclocks_per_byte(&self) -> i64 {
+        250
+    }
+
     /// DEVIATE UP1 (arm64): a full unroll at -O2/-O3 must save
     /// [`UNROLL_MILLICLOCKS_PER_BYTE`] for each byte it adds. Exit: the
     /// per-target clock model (2026-11-20).

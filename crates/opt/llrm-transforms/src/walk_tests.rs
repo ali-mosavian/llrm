@@ -4284,3 +4284,81 @@ out:
     let top = text.split("define").find(|one| one.contains("@top(")).expect("@top");
     assert!(top.contains("call void @work"), "work was copied for clocks it does not save:\n{top}");
 }
+
+/// A walk down a list that calls itself first and works after (QB rtinit.c's
+/// `run_down`), and a dispatcher that calls it from a branch.
+const LIST_WALK: &str = "%Comp = type { ptr, [8 x ptr] }
+@comps = global ptr null
+
+define internal void @down(ptr %c, i32 %slot) {
+b0:
+  %live = icmp ne ptr %c, null
+  br i1 %live, label %body, label %out
+
+body:
+  %nextp = getelementptr inbounds %Comp, ptr %c, i32 0, i32 0
+  %next = load ptr, ptr %nextp
+  call void @down(ptr %next, i32 %slot)
+  %fp = getelementptr inbounds %Comp, ptr %c, i32 0, i32 1, i32 %slot
+  %f = load ptr, ptr %fp
+  %has = icmp ne ptr %f, null
+  br i1 %has, label %run, label %out
+
+run:
+  call void %f()
+  br label %out
+
+out:
+  ret void
+}
+
+define void @dispatch(i32 %slot) {
+b0:
+  %late = icmp uge i32 %slot, 4
+  br i1 %late, label %rec, label %out
+
+rec:
+  %c = load ptr, ptr @comps
+  call void @down(ptr %c, i32 %slot)
+  br label %out
+
+out:
+  ret void
+}
+";
+
+/// QB rtinit.c at -O2 was 523 B at m32 against clang's 221 (766 against 238 at
+/// m64): `run_down` was copied into itself two deep and into its caller
+/// `qb_dispatch` nine deep (a chain of `test; mov [esp+x]`) for a call that
+/// runs once per component at start-up. A linear recursion's copies remove its
+/// calls and nothing else, so their depth is what the calls they remove pay
+/// for at the target's byte price (`Tti::recursion_milliclocks_per_byte`): the
+/// site's frequency is below one and no level pays. One indirect call of the
+/// walk's body per copy.
+#[test]
+fn test_a_list_walk_called_from_a_branch_is_not_copied_into_itself_or_its_caller_at_m32() {
+    let mut module = parsed(LIST_WALK);
+    llrm_mir::program::Program::lend(
+        &mut module,
+        // A 486: a 16-byte line filled in 5 clocks, a call 3 and a return 5.
+        m32_priced(llrm_mir::target::OperationCosts {
+            cache_line: 16,
+            line_fill_clocks: 5,
+            call: 3,
+            return_: 5,
+            argument: 2,
+            ..Default::default()
+        }),
+        |program: &mut llrm_mir::program::Program| {
+            crate::pipeline::applied(
+                program,
+                &crate::pipeline::Applied { options: crate::pipeline::Options::default(), ..Default::default() },
+            )
+        },
+    )
+    .and_then(|done| done)
+    .expect("the pipeline runs");
+    let text = llrm_mir::print::module(&module);
+    let indirect = text.matches("call void %").count();
+    assert!(indirect <= 2, "{indirect} copies of the body run `f`:\n{text}");
+}
