@@ -1008,6 +1008,8 @@ impl TargetLowering {
             // shifts and an or.
             self.set_ops(&[BuildPair], &[vt], Action::Expand);
         }
+        // "These operations default to expand for vector types".
+        self.set_ops(&[SignExtendInReg], &MVT::vectors().collect::<Vec<_>>(), Action::Expand);
         self.set_operation_action(Trap, MVT::Other, Action::Expand);
         self.set_operation_action(DebugTrap, MVT::Other, Action::Expand);
         self.set_ops(&[ConstantFP], &FLOATS, Action::Expand);
@@ -1381,9 +1383,6 @@ impl TargetLowering {
         // `LowerMinMax`.
         t.set_ops(&[SMax, SMin, UMax, UMin], &[MVT::V2I64], Custom);
         t.set_ops(&[Select, SelectCC, VSelect], &neon, Expand);
-        // `initActions`: "These operations default to expand for vector
-        // types".
-        t.set_ops(&[SignExtendInReg], &MVT::vectors().collect::<Vec<_>>(), Expand);
         for vt in neon.into_iter().filter(|vt| vt.element().is_some_and(|lane| !matches!(lane, MVT::F32 | MVT::F64))) {
             for cc in [CondCode::SetNe, CondCode::SetLe, CondCode::SetLt, CondCode::SetULe, CondCode::SetULt] {
                 t.set_cond_code_action(cc, vt, Expand);
@@ -1752,6 +1751,20 @@ mod tests {
         }
         for vt in [MVT::F32, MVT::F64] {
             assert_eq!(t.operation_action(ISD::StrictFpRound, EVT::Simple(vt)), Action::Custom, "{vt:?}");
+        }
+    }
+
+    /// `initActions` expands the in-register sign extension of every vector type.
+    /// x86 set none, so a `<16 x i1>` phi (a mask live across blocks, promoted
+    /// to `v16i8`) stopped the compile with `CannotSelect("SignExtendInReg")`,
+    /// as an unrolled early-exit byte compare did.
+    #[test]
+    fn a_vector_sign_extend_in_reg_is_expanded_on_every_target() {
+        let x86 = TargetLowering::x86_64_vectors(Features::default(), MVT::I64);
+        for t in [&x86, &a64()] {
+            for vt in [MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64] {
+                assert_eq!(t.operation_action(ISD::SignExtendInReg, EVT::Simple(vt)), Action::Expand, "{vt:?}");
+            }
         }
     }
 

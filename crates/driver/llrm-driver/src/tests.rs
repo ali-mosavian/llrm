@@ -3996,6 +3996,16 @@ fn a_loop_carried_value_the_entry_path_never_set_is_allocated() {
     compiled(&flags(&["-O2"]), text, "f").expect("compiles");
 }
 
+/// A `<16 x i1>` phi (a mask live across blocks, promoted to `v16i8`) stopped
+/// x86-64 with `CannotSelect("SignExtendInReg")`: only arm64 expanded the
+/// vector in-register sign extension. An unrolled early-exit byte compare
+/// builds one.
+#[test]
+fn a_mask_live_across_blocks_is_selected_at_m64() {
+    let text = include_str!("../tests/data/mask_phi_m64.ll");
+    compiled(&flags(&["-O0"]), text, "f").expect("compiles");
+}
+
 /// An instruction with no place at the top of a block is line 0 in the pin,
 /// and not a statement; ours left the place of the block before it on every
 /// instruction, so a loop's `-O2` table had no line-0 row at all.
