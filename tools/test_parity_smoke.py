@@ -950,3 +950,29 @@ def test_a_failed_bins_build_is_an_environment_fault_not_a_red(tmp_path, monkeyp
     assert ps.CAUSES["unit zz::bins-build-failed"].startswith(ps.env_fault_prefix())
     assert "linking" in ps.CAUSES["unit zz::bins-build-failed"]
     assert len(ran) == 1
+
+
+def test_the_debug_bins_are_built_before_the_tests_that_read_them(tmp_path, monkeypatch):
+    """#11308 was refused for `llrm-m68k-llc` left in the debug directory by an earlier batch: the lib stage built the release bins and ran the tests in debug, where llrm-cc reads
+    every backend but the default one beside its debug driver. Both profiles are built first; a debug build that fails is an environment fault, no stale binary reaches a test."""
+    monkeypatch.setenv("LAND_TMP", str(tmp_path))
+    (tmp_path / "runner.env").write_text("")
+    ps.CAUSES.clear()
+    ran = []
+
+    def run(command, **kwargs):
+        ran.append([part for part in command if part not in ("taskset", "nice")])
+        debug_build = "build" in command and "--release" not in command
+        return subprocess.CompletedProcess(command, 101 if debug_build else 0, stdout="test result: ok. 1 passed;", stderr="error: debug link failed\n" if debug_build else "")
+
+    assert ps.dependants_lib_failures({"zz"}, root=tmp_path, run=run, integration={"zz"}) == {"unit zz::bins-build-failed"}
+    assert "debug bins build exited 101" in ps.CAUSES["unit zz::bins-build-failed"]
+    assert not any("test" in command for command in ran), "no test ran on a stale debug bin"
+
+    ran.clear()
+    ok = lambda command, **kwargs: (ran.append(list(command)), subprocess.CompletedProcess(command, 0, stdout="test result: ok. 1 passed;", stderr=""))[1]
+    ps.dependants_lib_failures({"zz"}, root=tmp_path, run=ok, integration={"zz"})
+    builds = [command for command in ran if "build" in command]
+    assert any("--release" in command for command in builds) and any("--release" not in command and "--workspace" in command for command in builds)
+    first_test = next(at for at, command in enumerate(ran) if "test" in command)
+    assert all(ran.index(command) < first_test for command in builds)
