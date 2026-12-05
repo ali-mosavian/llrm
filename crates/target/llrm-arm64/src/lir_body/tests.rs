@@ -303,6 +303,7 @@ pub(super) fn instructions() -> Vec<Inst> {
         out.push(Inst::VectorFmaLane { op, lanes, rd: v(0), rn: v(1), rm: v(2), index: 1 });
         out.push(Inst::ScalarFmaLane { op, lanes, rd: v(0), rn: v(1), rm: v(2), index: 1 });
     }
+    out.push(Inst::ScalarFmulLane { lanes: Arrangement::D2, rd: v(0), rn: v(1), rm: v(2), index: 1 });
     out.push(Inst::VectorFmulLane { lanes: Arrangement::S4, rd: v(0), rn: v(1), rm: v(2), index: 1 });
     out.push(Inst::VectorMulLane { rd: v(0), rn: v(1), rm: v(2), index: 1 });
     out.push(Inst::VectorDupScalar { lanes: Arrangement::D2, rd: v(0), rn: v(1), index: 1 });
@@ -460,6 +461,7 @@ fn variant(inst: &Inst) -> &'static str {
         Inst::VectorFmaLane { .. } => "VectorFmaLane",
         Inst::ScalarFmaLane { .. } => "ScalarFmaLane",
         Inst::VectorFmulLane { .. } => "VectorFmulLane",
+        Inst::ScalarFmulLane { .. } => "ScalarFmulLane",
         Inst::VectorMulLane { .. } => "VectorMulLane",
         Inst::VectorNarrow { .. } => "VectorNarrow",
         Inst::VectorPermute { .. } => "VectorPermute",
@@ -481,7 +483,7 @@ fn variant(inst: &Inst) -> &'static str {
 /// The variants after frame lowering, which the body is never made from.
 const AFTER_FRAME: [&str; 3] = ["Mark", "Label", "Cfi"];
 
-const ALL: [&str; 82] = [
+const ALL: [&str; 83] = [
     "Mark",
     "Label",
     "Cfi",
@@ -549,6 +551,7 @@ const ALL: [&str; 82] = [
     "VectorFmaLane",
     "ScalarFmaLane",
     "VectorFmulLane",
+    "ScalarFmulLane",
     "VectorMulLane",
     "VectorNarrow",
     "VectorPermute",
