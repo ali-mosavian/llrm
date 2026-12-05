@@ -90,6 +90,9 @@ pub mod x86isd {
     /// `X86ISD::CVTSI2P`: the low lanes of a `v4i32` as floating point
     /// (`cvtdq2pd`).
     pub const CVTSI2P: ISD = ISD::Target(537);
+    /// `X86ISD::CVTTP2SI`: a vector of floats as signed words, truncated
+    /// (`cvttps2dq`).
+    pub const CVTTP2SI: ISD = ISD::Target(542);
     /// `X86ISD::VZEXT_MOVL`: lane 0 kept, the other lanes zeroed (`movd`/`movq`
     /// from a register).
     pub const VZEXT_MOVL: ISD = ISD::Target(951);
@@ -3409,6 +3412,10 @@ fn lower_fp_to_int(
     let result_vt = dag.value_type(node);
     let mut value = dag.operand(node, 0);
     let value_vt = dag.value_type(value);
+    // `isLegalConversion` (L20604): `cvttps2dq`, signed `v4i32` on SSE2.
+    if signed && sse2 && value_vt == EVT::Simple(MVT::V4F32) && result_vt == EVT::Simple(MVT::V4I32) {
+        return Some(node);
+    }
     let EVT::Simple(float @ (MVT::F32 | MVT::F64 | MVT::F80)) = value_vt else { return None };
     if sse2 && matches!(float, MVT::F32 | MVT::F64) {
         // `cvttss2si`/`cvttsd2si` truncate to i32 (and i64 at m64); the other

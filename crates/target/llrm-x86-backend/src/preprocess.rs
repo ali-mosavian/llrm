@@ -11,7 +11,8 @@
 //! "value is unchanged" flag set stay: the register holds either exactly.
 //! With SSE2 `f32` and `f64` are in xmm registers, and a conversion between
 //! one and an x87 type (`fpext float to x86_fp80`) goes through the slot
-//! too: the store in the narrower type, then an extending load.
+//! too: the store in the narrower type, then an extending load. A vector
+//! `fp_to_sint` becomes `X86ISD::CVTTP2SI` (`cvttps2dq`).
 //!
 //! # Runs
 //! Before selection, from the `--isel=dag` driver, which owns the frame
@@ -26,6 +27,8 @@ use llrm_codegen::backend::selectiondag::dag::{MemBase, MemInfo, NodeData, SDVal
 use llrm_codegen::backend::selectiondag::dag_target::FrameObjects;
 use llrm_codegen::backend::selectiondag::isd::ISD;
 use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
+
+use super::x86_lowering::x86isd;
 
 fn is_x87(vt: EVT) -> bool {
     matches!(vt, EVT::Simple(MVT::F32 | MVT::F64 | MVT::F80))
@@ -94,6 +97,16 @@ pub fn preprocess(
     for node in dag.node_ids().rev() {
         let value = SDValue { node, res: 0 };
         if folded.contains(&node) {
+            continue;
+        }
+        // L1224: a vector `fp_to_sint` is its X86 node, so one set of
+        // patterns serves both. (The unsigned and constrained forms are not
+        // legal vectors on SSE2.)
+        if dag.opcode(value) == ISD::FpToSInt && dag.value_type(value).is_vector() {
+            let source = dag.operand(value, 0);
+            let converted = dag.get_node(x86isd::CVTTP2SI, dag.value_type(value), &[source]);
+            dag.replace_all_uses_with(value, converted);
+            rewritten += 1;
             continue;
         }
         // The constrained forms carry their chain first, which the store
