@@ -30,11 +30,13 @@ use crate::{REGISTER_INFO, mc, reg};
 
 /// Whether `inst` reads or sets the codes, first: `Some(true)` reads,
 /// `Some(false)` sets without reading, `None` neither. A call sets them (it
-/// leaves them undefined).
+/// leaves them undefined). A remade `moveq` touches neither: `preserve_flags`
+/// never takes its codes for a reader's, so treating it as a setter here
+/// would let a spill become a `move` that the reader then sees.
 pub(crate) fn touches(inst: &Inst) -> Option<bool> {
     if inst.reads_flags() && !inst.call {
         Some(true)
-    } else if inst.sets_flags() || inst.call {
+    } else if (inst.sets_flags() && !crate::flags::is_remade_moveq(inst)) || inst.call {
         Some(false)
     } else {
         None
