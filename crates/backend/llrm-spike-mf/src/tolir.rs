@@ -3210,8 +3210,18 @@ pub fn from_lir<T: Target>(
             // a literal made again stands beside any instruction: its position
             // says nothing about which literal it is
             if (insn.rematerialized || !agrees) && name != Some(COPY) {
+                // A definition that reads a value is made again from the
+                // instruction now at the original's place, reading what a
+                // split renamed since: its operands match no definition of
+                // the function, its number does.
+                let renamed = insn
+                    .numbered
+                    .and(converted.origin.get(ordinal_of(insn)))
+                    .filter(|_| agrees && !insn.uses.is_empty())
+                    .filter(|&&(block, at)| original.blocks[block].insts[at].rematerializable);
                 (from, inst) = *definitions
                     .get(&format!("{:?}{:?}", what.name, what.sources))
+                    .or(renamed)
                     .ok_or_else(|| format!("an instruction that is no definition of the function: {what:?}"))?;
             }
             let source = &original.blocks[from].insts[inst];

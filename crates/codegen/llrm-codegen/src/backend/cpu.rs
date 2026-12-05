@@ -666,10 +666,13 @@ impl Profile {
     /// Whether clearing a register and loading its low byte (`xor r,r; mov
     /// rl,m`) is faster than `movzx r,m8`: the 486 takes three clocks for
     /// the extension and two for the pair; a CPU that stalls on the partial
-    /// register, or that extends in one clock, does not.
+    /// register, or that extends in one clock, does not. Never where
+    /// `Tuning::extension_by_count`: the pair is two instructions.
     pub fn clears_before_byte_load(&self) -> Result<bool, String> {
-        Ok(!self.size
-            && self.cost("alu_rr")? + self.cost("mov_rm")? + self.partial_register_stall < self.cost("movzx")?)
+        // The price is read first: a CPU that states no clocks still names its
+        // absence.
+        let faster = self.cost("alu_rr")? + self.cost("mov_rm")? + self.partial_register_stall < self.cost("movzx")?;
+        Ok(!self.size && faster && !self.extension_by_count())
     }
 
     /// Whether X86FixupBWInsts' `movzx r32,m` is no slower than the partial
@@ -679,7 +682,10 @@ impl Profile {
     /// the byte load.
     ///
     /// DEVIATE FB1 (owner x86-m16, 2026-11-02; permanent per-CPU price from
-    /// the timing table): the pin widens on every x86, with no feature gate
+    /// the timing table; off where `Tuning::extension_by_count`: x86-m32 is
+    /// judged by executed instructions, QB m32 instructions:u -5.9%, so it
+    /// widens as the pin does and x_strlen's +348 k clk on the 486 is the
+    /// cost): the pin widens on every x86, with no feature gate
     /// ([`runOnMachineFunction`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86FixupBWInsts.cpp#L165)).
     /// gcc keeps `mov dl,[buf+eax]` in x_strlen's copy loop; the pin's
     /// `movzx edx,[buf+eax]` costs 2 extra clocks per byte copied, +348 k clk
@@ -689,7 +695,7 @@ impl Profile {
         width: u8,
     ) -> Result<bool, String> {
         let narrow = self.cost("mov_rm")? + if width == 2 { self.prefix_cost } else { 0 };
-        Ok(self.cost("movzx")? <= narrow + self.partial_register_stall)
+        Ok(self.cost("movzx")? <= narrow + self.partial_register_stall || self.extension_by_count())
     }
 
     /// Whether `and r,255` and `and r,65535` are better as the `movzx` of the
@@ -721,6 +727,12 @@ impl Profile {
             && ((self.size && self.target().tti().is_none_or(|tti| tti.pops_arguments_at_size()))
                 || self.min_size
                 || words * self.cost("pop_r")? <= self.cost("alu_rr")?))
+    }
+
+    /// Whether the extension of a byte or word load is one instruction, as
+    /// the pin's (`Tuning::extension_by_count`).
+    fn extension_by_count(&self) -> bool {
+        self.target().tti().is_some_and(|tti| tti.extension_by_count())
     }
 
     /// Whether call frames are phased and priced in encoded bytes
