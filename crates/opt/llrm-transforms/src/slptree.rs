@@ -1628,18 +1628,17 @@ fn trim_non_profitable(
     Some((tree, total))
 }
 
-/// DEVIATE SLP6 (owner midend, exit 2026-12-31, cost +46006 Ir nbody_single m64 O3): the scalars of a tree of phis
+/// DEVIATE SLP6 (owner midend, exit 2026-12-31): the scalars of a tree of phis
 /// stand as vectors where the last of each bundle is (`BlockScheduling` would
-/// move them, and any scalar between): the block is one, no bundle stores or
-/// calls, a bundle of loads has no write among them (no alias analysis), and no
-/// lane depends on another of its bundle. Exit: `BlockScheduling` across the
-/// blocks of the region lifts the one-block rule (a loop of several blocks, a
-/// bundle outside the loop's block).
+/// move them, and any scalar between): no bundle stores or calls, a bundle of
+/// loads has no write among them (no alias analysis), and no lane depends on
+/// another of its bundle. The bundles of each block are scheduled in that
+/// block, as `BlocksSchedules` keeps one region per block. Exit: the
+/// alias-analysis edges of `calculateDependencies` (`slpschedule`).
 fn schedulable_phis(
     function: &Function,
     tree: &Tree,
 ) -> bool {
-    let home = tree.block;
     for entry in &tree.entries {
         if matches!(entry.kind, Kind::Gather) {
             continue;
@@ -1662,21 +1661,9 @@ fn schedulable_phis(
             llrm_support::debug!("slp", "phi tree: a {:?} bundle", entry.kind);
             return false;
         }
-        if entry.insts.iter().any(|inst| function.parent(*inst) != Some(home)) {
-            llrm_support::debug!("slp", "phi tree: a bundle outside the loop's block");
-            return false;
-        }
-        if entry.kind == Kind::Phi {
-            // The loop is one block: its edges are its own and one other.
-            if !entry.blocks.contains(&home) || entry.blocks.len() != 2 {
-                llrm_support::debug!("slp", "phi tree: the loop is not one block");
-                return false;
-            }
-            continue;
-        }
     }
     // The bundles are one instruction each: they must not wait on each other.
-    let mut bundles: Vec<(Vec<InstId>, Vec<InstId>)> = Vec::new();
+    let mut bundles: Vec<(BlockId, Vec<InstId>, Vec<InstId>)> = Vec::new();
     for entry in &tree.entries {
         if matches!(
             entry.kind,
@@ -1697,11 +1684,26 @@ fn schedulable_phis(
                 _ => None,
             })
             .collect();
-        bundles.push((entry.insts.clone(), gathered));
+        let Some(block) = function.parent(entry.insts[0]) else { return false };
+        if entry.insts.iter().any(|inst| function.parent(*inst) != Some(block)) {
+            llrm_support::debug!("slp", "phi tree: a bundle in two blocks");
+            return false;
+        }
+        bundles.push((block, entry.insts.clone(), gathered));
     }
-    if !crate::slpschedule::acyclic(function, home, &bundles, &tree.pure_calls) {
-        llrm_support::debug!("slp", "phi tree: the bundles wait on each other");
-        return false;
+    let mut blocks: Vec<BlockId> = bundles.iter().map(|(block, ..)| *block).collect();
+    blocks.sort_by_key(|one| one.0);
+    blocks.dedup();
+    for block in blocks {
+        let here: Vec<(Vec<InstId>, Vec<InstId>)> = bundles
+            .iter()
+            .filter(|(one, ..)| *one == block)
+            .map(|(_, lanes, gathered)| (lanes.clone(), gathered.clone()))
+            .collect();
+        if !crate::slpschedule::acyclic(function, block, &here, &tree.pure_calls) {
+            llrm_support::debug!("slp", "phi tree: the bundles wait on each other");
+            return false;
+        }
     }
     true
 }
