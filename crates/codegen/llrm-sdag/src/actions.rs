@@ -1757,10 +1757,11 @@ mod tests {
         }
     }
 
-    /// `initActions` expands the in-register sign extension of every vector type.
-    /// x86 set none, so a `<16 x i1>` phi (a mask live across blocks, promoted
-    /// to `v16i8`) stopped the compile with `CannotSelect("SignExtendInReg")`,
-    /// as an unrolled early-exit byte compare did.
+    /// `initActions` expands the in-register sign extension of every vector
+    /// type. x86 set none, so a `<16 x i1>` phi (a mask live across blocks,
+    /// promoted to `v16i8`) stopped the compile with
+    /// `CannotSelect("SignExtendInReg")`, as an unrolled early-exit byte
+    /// compare did.
     #[test]
     fn a_vector_sign_extend_in_reg_is_expanded_on_every_target() {
         let x86 = TargetLowering::x86_64_vectors(Features::default(), MVT::I64);
