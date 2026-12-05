@@ -668,7 +668,13 @@ def dependants_lib_failures(
     env = tool_env.oracles(os.environ)
     if integration:
         # a crate's tests/ targets run against the batch's own release bins (llrm-cc's name `<target>/release/llrm-llc`)
-        run(slotted(["cargo", "build", "--release", "--workspace", "--bins"]), cwd=root, capture_output=True, text=True, env=env)
+        built = run(slotted(["cargo", "build", "--release", "--workspace", "--bins"]), cwd=root, capture_output=True, text=True, env=env)
+        if built.returncode:
+            # old bins would fail the new tests as reds of the batch: a build that failed is the gate's fault (RETRY, no blame)
+            unit = f"unit {sorted(integration)[0]}::bins-build-failed"
+            tail = "\n".join((built.stdout + built.stderr).strip().splitlines()[-6:])
+            CAUSES[unit] = env_fault_prefix() + f" the release bins build exited {built.returncode}: {tail[-400:]}"
+            return {unit}
     failed = set()
     # A listed test that passed: its fix removes its entry, and the list says otherwise (17 entries of llrm-nib, qb and transforms stood after their tests passed or went).
     stale = set()
@@ -686,6 +692,10 @@ def dependants_lib_failures(
         done = run(slotted(lib_command(package, integration=package in integration)), cwd=root, capture_output=True, text=True, env=env)
         output = done.stdout + done.stderr
         found = {f"unit {package}::{test}" for test in failed_tests(output)} | skipped_tests(output)
+        reasons = panic_reasons(output)
+        for test in failed_tests(output):  # the refusal names why, not only which: #11308's said nothing
+            if reason := reasons.get(test) or reasons.get(test.rsplit("::", 1)[-1]):
+                CAUSES[f"unit {package}::{test}"] = reason[:400]
         if done.returncode and not found and "no library targets" not in output and "error: " in output:
             found = {f"unit {package}::did-not-run"}
             CAUSES[f"unit {package}::did-not-run"] = did_not_run_cause(output, done.returncode)

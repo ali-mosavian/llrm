@@ -924,3 +924,29 @@ def test_the_lib_stage_runs_the_crates_tests_with_the_oracle_environment_and_the
     assert any("--release" in command and "--bins" in command for command, _ in seen), seen
     tests = [(command, env) for command, env in seen if "--tests" in command]
     assert tests
+
+
+def test_a_red_lib_test_keeps_its_panic_line_for_the_refusal():
+    """#11308 was refused twice as `the batch fails unit llrm-cc::a_list_walk...` with no reason: the stage kept a cause only for did-not-run."""
+    out = "\nfailures:\n    walk::red\n\ntest result: FAILED. 0 passed; 1 failed\nthread 'walk::red' panicked at src/lib.rs:3:5:\n-O3: 9 indirect calls, so copies of run_down\n"
+    ps.CAUSES.clear()
+    done = subprocess.CompletedProcess([], 101, stdout=out, stderr="")
+    assert ps.dependants_lib_failures({"zz"}, run=lambda command, **kwargs: done) == {"unit zz::walk::red"}
+    assert "9 indirect calls" in ps.causes_of({"unit zz::walk::red"})
+
+
+def test_a_failed_bins_build_is_an_environment_fault_not_a_red(tmp_path, monkeypatch):
+    """The release bins build's result was dropped: old bins then failed a new test as the batch's red. Now the build's exit and last lines are an environment fault (RETRY)."""
+    monkeypatch.setenv("LAND_TMP", str(tmp_path))
+    (tmp_path / "runner.env").write_text("")
+    ps.CAUSES.clear()
+    ran = []
+
+    def run(command, **kwargs):
+        ran.append(command)
+        return subprocess.CompletedProcess(command, 101, stdout="", stderr="error: linking with `cc` failed\\n")
+
+    assert ps.dependants_lib_failures({"zz"}, root=tmp_path, run=run, integration={"zz"}) == {"unit zz::bins-build-failed"}
+    assert ps.CAUSES["unit zz::bins-build-failed"].startswith(ps.env_fault_prefix())
+    assert "linking" in ps.CAUSES["unit zz::bins-build-failed"]
+    assert len(ran) == 1
