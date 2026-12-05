@@ -175,8 +175,6 @@ pub(crate) const REGISTRY: &[Entry] = &[
     entry("loop-instsimplify@715", Simplify, "loop-instsimplify", Translated, ""),
     entry("loop-simplifycfg@716", Simplify, "loop-simplifycfg", Translated, ""),
     entry("floatloop@724", Simplify, "licm", Old, "licm-port"),
-    // DEVIATE FMULADD-SPLIT: no pass of LLVM's; it runs inside every LICM slot.
-    entry("fmuladdsplit", Simplify, "fmuladd-split (no pass of LLVM)", Old, "fmuladd-split"),
     entry("licm@724", Simplify, "licm<no-allowspeculation>", Translated, ""),
     entry("licm@730", Simplify, "licm<allowspeculation>", Translated, ""),
     entry("trivialunswitch@732", Simplify, "simple-loop-unswitch<trivial> (-O3: nontrivial;trivial)", Translated, ""),
@@ -340,7 +338,7 @@ pub(crate) const REGISTRY: &[Entry] = &[
         "loop-split@gcc",
         Late,
         "none (DEVIATE LSPLIT, no pin pass)",
-        "translation of gcc tree-ssa-loop-split `split_loop` (loopsplit.rs; -O3 and -Omax, `Tti::loop_split`, arm64 only); untranslated: split_loop_on_cond, guards that are not a header phi, equality against a range bound, bounds computed in the loop, <= and >= exits, strides but one on a != exit; criterion: the sieve loop splits in two and the interpreter agrees on every input (loopsplit_tests.rs); exit: arm64 sieve -O3 clocks drop or the pass is deleted (2026-11-24)",
+        "translation of gcc tree-ssa-loop-split `split_loop` (loopsplit.rs; -O3 and -Omax, `Tti::loop_split`, m68k only); untranslated: split_loop_on_cond, guards that are not a header phi, equality against a range bound, bounds computed in the loop, <= and >= exits, strides but one on a != exit; criterion: the sieve loop splits in two and the interpreter agrees on every input (loopsplit_tests.rs); exit: m68k split_loops clocks reach gcc's or the pass is deleted (2026-12-17)",
     ),
     entry(
         "loop-unroll-and-jam@early",

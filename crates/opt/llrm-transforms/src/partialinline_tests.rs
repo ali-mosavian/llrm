@@ -111,25 +111,12 @@ b0:
     assert_eq!(text.matches("phi double").count(), 2, "{text}");
 }
 
-/// DEVIATE PIL-OS: the pin splits at -Os too, which grows the code. Where the
-/// target's `Tuning` says so, a function with `optsize` (or `minsize`) keeps
-/// its call; elsewhere it is the pin's, split.
+/// A function tuned for size is split as the pin does: no target skips it.
 #[test]
-fn an_optsize_function_keeps_its_sqrt_call_where_the_tuning_says_so() {
+fn an_optsize_function_has_its_sqrt_call_split_as_the_pin_does() {
     for attr in ["optsize", "minsize"] {
         let text = SQRT.replace("double %x) {", &format!("double %x) {attr} {{"));
-        let kept = run(&text, Tuned { skip_partial_at_size: true, ..fast() });
-        assert!(!kept.contains("call.sqrt"), "{attr}\n{kept}");
-        assert_eq!(kept.matches("call double @sqrt").count(), 1, "{attr}\n{kept}");
-        let pins = run(&text, fast());
-        assert!(pins.contains("call.sqrt:"), "the pin's default splits at size\n{attr}\n{pins}");
+        let split = run(&text, fast());
+        assert!(split.contains("call.sqrt:"), "{attr}\n{split}");
     }
-}
-
-/// The tuning is for functions tuned for size alone: a plain function is still
-/// split.
-#[test]
-fn the_size_tuning_leaves_a_speed_function_split() {
-    let text = run(SQRT, Tuned { skip_partial_at_size: true, ..fast() });
-    assert!(text.contains("call.sqrt:"), "{text}");
 }

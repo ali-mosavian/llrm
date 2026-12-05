@@ -1533,7 +1533,7 @@ impl Builder<'_> {
                     }
                     _ => self.mem_libcall(
                         info,
-                        operands[0],
+                        operands,
                         if matches!(which, Intrinsic::MemCpy) { "memcpy" } else { "memmove" },
                         root,
                         &[dst, other],
@@ -1626,7 +1626,7 @@ impl Builder<'_> {
                         self.rep_stos(root, dst, other, bytes, self.pointer_bytes())?
                     }
                     _ if strings_exist && !self.runtime_has("memset") => self.rep_stosb(root, dst, other, size),
-                    _ => self.mem_libcall(info, operands[0], "memset", root, &[dst, other], size)?,
+                    _ => self.mem_libcall(info, operands, "memset", root, &[dst, other], size)?,
                 }
             }
         };
@@ -2144,7 +2144,7 @@ impl Builder<'_> {
     fn mem_libcall(
         &mut self,
         info: &CallInfo,
-        destination: Operand,
+        operands: &[Operand],
         name: &str,
         chain_in: SDValue,
         first_two: &[SDValue],
@@ -2157,6 +2157,7 @@ impl Builder<'_> {
         else {
             return Err(Refused("library call whose symbol and convention are the target fact's"));
         };
+        let destination = operands[0];
         let types = &self.module.context.types;
         let pointer_type = types.ptr(0);
         let word = types.int(self.target.dag.pointer.size_in_bits());
@@ -2197,15 +2198,27 @@ impl Builder<'_> {
         // `memset`'s second argument is the fill byte
         self.call_pointers = arg_types.iter().map(|ty| self.is_pointer_type(*ty)).collect();
         // `isTailCall`: the intrinsic is marked `tail` and ends the function,
-        // and the target takes the sibling call.
-        let tail = match self.tail_candidate.take() {
-            Some(tail)
-                if self.eligible_for_sibling_call(info, &tail_plan, false, None, first, &[], &tail_plan, false) =>
-            {
-                Some(tail)
-            }
-            _ => None,
-        };
+        // and the target takes the sibling call. A target with a calling hook
+        // decides in its `lower_tail_call`: the candidate stays.
+        let hooked = self.calling().is_some();
+        // The arguments the sibling call may find in place: an operand the
+        // libcall takes as it is can be the caller's own incoming parameter;
+        // one it extends or truncates (`memset`'s byte, a wider count) is
+        // computed, and `MatchingStackOffset` wants the load.
+        let arguments: Vec<Option<Operand>> = operands
+            .iter()
+            .zip(&arg_types)
+            .enumerate()
+            .map(|(at, (operand, wanted))| {
+                let unchanged = (name != "memset" || at != 1)
+                    && self.function.operand_type(&self.module.context, *operand) == Some(*wanted);
+                unchanged.then_some(*operand)
+            })
+            .collect();
+        let candidate = if hooked { None } else { self.tail_candidate.take() };
+        let tail = candidate.filter(|_| {
+            self.eligible_for_sibling_call(info, &tail_plan, false, None, first, &arguments, &tail_plan, false)
+        });
         if let Some(tail) = tail {
             self.tail_calls.push(tail);
             self.sibcall = self.target.tail_calls;

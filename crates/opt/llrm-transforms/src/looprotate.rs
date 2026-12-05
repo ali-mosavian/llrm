@@ -129,7 +129,7 @@ pub struct Options {
     /// compare and a branch against the one jump the rotation removes.
     pub guard_must_fold: bool,
     /// DEVIATE ROTATION-TRIAL (size builds, target opt-in, owner
-    /// x86-m32, exit 2026-12-05): a counted loop whose copied
+    /// x86-m32, exit 2026-12-31): a counted loop whose copied
     /// guard does not fold, which RS1 still rotates, is left as it is in
     /// the driver's second compile and the smaller object
     /// is kept (`trial`). gcc's `ch_base::copy_headers` leaves such a loop

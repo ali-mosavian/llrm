@@ -1,7 +1,7 @@
 //! x86-64 -Os: a two-trip loop of a double that folds when unrolled stayed a
 //! loop (138 B; gcc peels it to 19 B, float_in_place_update.c). The -Os unroll
-//! trial (DEVIATE UNROLL-OS-TRIAL) is on at m64 and keeps the unroll where the
-//! object is smaller. Needs `LLRM_LLC`.
+//! trial (DEVIATE UNROLL-OS-TRIAL-M64) is on at m64 and keeps the unroll where
+//! the object is smaller. Needs `LLRM_LLC`.
 
 #[path = "common/code_bytes.rs"]
 mod code_bytes;
@@ -29,11 +29,12 @@ fn a_two_trip_double_loop_that_folds_is_unrolled_at_x86_64_os() {
     assert!(!text.contains("divsd"), "the loop stayed rolled:\n{text}");
 }
 
-/// An unroll that only removes a 16 B constant table grew the code 88 -> 98 B:
-/// the trial counted data as code (`call_cleanup_keeps_pair.c`). The strict
-/// trial compares code alone.
+/// The unroll drops a 16 B constant table for 10 B more code: 98 B allocated
+/// against 104 rolled, so it is kept. The pin is 129 (113 `.text` + 16
+/// `.rodata.cst16`, `clang --target=x86_64-linux-gnu -Os -c` on this file).
+/// A trial that weighs code alone put it back.
 #[test]
-fn an_unroll_that_only_drops_constants_is_not_kept_at_x86_64_os() {
+fn an_unroll_that_drops_more_constants_than_the_code_it_adds_is_kept_at_x86_64_os() {
     let llc = tools::llc();
     let dir = scratch::dir("unroll-trial-code");
     let object = dir.join("u.o");
@@ -45,6 +46,6 @@ fn an_unroll_that_only_drops_constants_is_not_kept_at_x86_64_os() {
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    let text = code_bytes::code_bytes(&object);
-    assert!(text <= 88, ".text is {text} B, the rolled code is 88");
+    let bytes = code_bytes::allocated_bytes(&object);
+    assert!(bytes <= 98, "code and constants are {bytes} B, unrolled they are 98");
 }

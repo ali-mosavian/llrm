@@ -98,7 +98,7 @@ impl Cells<'_> {
     }
 }
 
-fn block_label(
+pub(crate) fn block_label(
     name: &str,
     block: u32,
 ) -> String {
@@ -284,10 +284,10 @@ fn function_text_once(
     let (items, _, places) = function_items_with_places(module, name, selection)?;
     let (mut function, labels) =
         alloc::build_with_places(name, &items, places).map_err(|why| format!("{name}: {}", why.0))?;
-    function.returns_twice = module
-        .named(name)
-        .and_then(|id| module.global(id).function())
-        .is_some_and(|one| llrm_mir::memory::calls_returns_twice(module, one));
+    let defined = module.named(name).and_then(|id| module.global(id).function());
+    function.returns_twice = defined.is_some_and(|one| llrm_mir::memory::calls_returns_twice(module, one));
+    function.optimize_for_size =
+        defined.is_some_and(|one| llrm_spike_mf::mfunc::built_for_size(selection.tuning == alloc::Tuning::SIZE, one));
     let (code, slots) = alloc::emit(
         function,
         &labels,
@@ -1364,7 +1364,7 @@ fn variant_chosen_at_size(
     let Some((_, first)) = parts.first() else { return Ok(false) };
     let names: Vec<String> = parts.iter().map(|(name, _)| (*name).to_owned()).collect();
     let bytes = |texts: &[String]| -> Result<i64, String> {
-        let mut bytes = crate::mulimage::image_bytes_product(&crate::mulimage::image_of_texts(&names, texts));
+        let mut bytes = crate::mulimage::image_bytes(&crate::mulimage::image_of_texts(&names, texts));
         for text in texts {
             bytes += i64::from(crate::timing::estimate(first.cpu, text)?.bytes);
         }

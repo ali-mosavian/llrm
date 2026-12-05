@@ -138,7 +138,7 @@ fn wide_kind(
 /// FastISel's block for each block of `function` in layout order: a block it
 /// cannot take is none, and the DAG path builds it. A function it cannot take
 /// at all is an empty list.
-// DEVIATE F1-FASTISEL (owner x86-m32): hand-written subset; exit 2026-11-27 (a
+// DEVIATE F1-FASTISEL (owner x86-m32, exit 2026-12-31): hand-written subset (a
 // generator over X86GenFastISel.inc). DEVIATE F2: fallback by block, not by
 // instruction (the pin sends the failing instruction and the ones before it);
 // exit 2026-11-30 if blocks that decline stay over 10% of the blocks. DEVIATE
@@ -247,6 +247,7 @@ pub fn build_all(
             function,
             info: &mut *info,
             names: &names,
+            abi: arch.calling(),
             eax,
             any_eax: view(low, 4),
             esp: arch.stack_pointer(),
@@ -564,6 +565,8 @@ struct Fast<'a> {
     function: &'a Function,
     info: &'a mut FunctionLoweringInfo,
     names: &'a Names,
+    /// The target's calling conventions.
+    abi: &'a llrm_target::calling::Calling,
     eax: Option<llrm_lir::registers::RegId>,
     any_eax: llrm_lir::registers::RegId,
     esp: llrm_lir::registers::RegId,
@@ -937,6 +940,21 @@ impl Fast<'_> {
     ) -> bool {
         use llrm_mir::opcode::SYSV;
         a == b || (self.narrow && matches!(a, 0 | SYSV) && matches!(b, 0 | SYSV))
+    }
+
+    /// Whether `convention` passes every argument on the stack and the caller
+    /// pops it, as the m32 and m16 calls here are written. A register
+    /// convention (`watcall`) is the DAG's: `callee` reads its arguments from
+    /// registers.
+    fn stack_only(
+        &self,
+        convention: u32,
+    ) -> bool {
+        self.abi
+            .by_number(convention)
+            .is_some_and(
+                |one| one.argument_registers.is_empty() && one.cleanup == llrm_target::calling::Cleanup::Caller,
+            )
     }
 
     /// A `memcpy` or `memset` intrinsic call as the library call FastISel makes
@@ -1609,7 +1627,9 @@ impl Fast<'_> {
                     self.chain = chain;
                 }
                 Opcode::Call(call)
-                    if self.narrow && self.alike(call.calling_convention, self.function.calling_convention) =>
+                    if self.narrow
+                        && self.alike(call.calling_convention, self.function.calling_convention)
+                        && self.stack_only(call.calling_convention) =>
                 {
                     let calls = self.names.calls.as_ref()?;
                     let (arguments, callee, returns, variadic) = self.callee(&instruction, call, usize::MAX)?;

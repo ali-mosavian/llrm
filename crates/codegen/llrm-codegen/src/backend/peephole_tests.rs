@@ -1188,6 +1188,36 @@ fn test_affine_address_ignores_an_identity_read_only_before_it() {
 }
 
 #[test]
+fn test_affine_address_keeps_a_mov_a_hidden_copy_still_reads() {
+    // nib's `N$BRES` -O2: the window leaves an elided copy out, folded the
+    // `mov` and `add` around it into a LEA and put the copy back, reading the
+    // value of the deleted `mov` ("value#149 is read but never defined").
+    let (ax, cx, di) = (rl(RegId::AX, 2), rl(RegId::CX, 2), rl(RegId::DI, 2));
+    let at = |at: i64, what: Option<Semantics>, defines: Vec<u32>, uses: Vec<u32>| {
+        Arc::new(insn(at, what.is_some().then_some((at, at)), what, defines, uses))
+    };
+    let insns = vec![
+        at(0, Some(sem(Operation::Move, "mov", vec![cx.clone()], vec![im(1, 2)])), vec![123], vec![]),
+        at(1, Some(sem(Operation::Move, "mov", vec![di.clone()], vec![im(2, 2)])), vec![55], vec![]),
+        at(2, Some(sem(Operation::Move, "mov", vec![ax.clone()], vec![cx])), vec![149], vec![123]),
+        at(3, None, vec![57], vec![149]),
+        at(4, Some(sem(Operation::Binary, "add", vec![ax.clone()], vec![ax.clone(), di])), vec![57], vec![57, 55]),
+        at(5, Some(sem(Operation::Compare, "cmp", vec![], vec![ax, im(0, 2)])), vec![], vec![57]),
+    ];
+    assert!(insns[3].is_elided_copy(), "the shape needs a copy that emits nothing");
+    let input = body("hidden", 0, vec![block(0, insns, vec![]).into()]);
+
+    let result = addresses(&input, "486").unwrap();
+
+    let defined: BTreeSet<u32> = result.blocks[0].insns.iter().flat_map(|one| one.defines.clone()).collect();
+    for one in result.blocks[0].insns.iter() {
+        for value in &one.uses {
+            assert!(defined.contains(value), "value#{value} is read but never defined");
+        }
+    }
+}
+
+#[test]
 fn test_affine_address_sees_flags_dead_past_its_block() {
     // Flags were taken as live at every block end, so a chain ending a block
     // stayed `mov`+`shl` though its successor overwrote them.
@@ -6821,42 +6851,6 @@ fn test_a_price_is_asked_only_for_a_rule_the_target_has() {
     assert!(zeroed_loads(none, &body, &cpu).is_ok());
     assert!(doubled(rules(), &body, &cpu).is_err(), "a rule that needs the clock still names its absence");
     assert!(zeroed_loads(rules(), &body, &cpu).is_err(), "a rule that needs the clock still names its absence");
-}
-
-/// x_funcptr -O1: `movzx eax, ax` (3 clk on the i486) is `and eax, 0xffff`
-/// (1 clk) where no later instruction reads a flag it would clobber, as
-/// gcc's `X86_TUNE_ZERO_EXTEND_WITH_AND` has it; a branch that reads the
-/// flags keeps the `movzx`.
-#[test]
-fn test_a_register_zero_extended_into_itself_is_an_and_where_its_flags_are_dead() {
-    for (reads_flags, name) in [(false, "and"), (true, "movzx")] {
-        let first = Arc::new(insn(
-            0,
-            Some((0, 3)),
-            Some(sem(Operation::Extend, "movzx", vec![rl(RegId::EAX, 4)], vec![rl(RegId::AX, 2)])),
-            vec![],
-            vec![],
-        ));
-        let last = if reads_flags {
-            Arc::new(insn(3, Some((3, 5)), Some(sem(Operation::Branch, "jne", vec![], vec![])), vec![], vec![]))
-        } else {
-            Arc::new(insn(
-                3,
-                Some((3, 5)),
-                Some(sem(Operation::Compare, "cmp", vec![], vec![rl(RegId::EAX, 4), im(1, 4)])),
-                vec![],
-                vec![],
-            ))
-        };
-        let result = zero_extended_with_and(&body(
-            "zext",
-            0,
-            crate::model::lir::shared(vec![block(0, vec![first, last], vec![])]),
-        ))
-        .insns()[0]
-            .clone();
-        assert_eq!(result.what.as_ref().unwrap().name.as_deref(), Some(name), "reads_flags {reads_flags}");
-    }
 }
 
 /// A call clobbers the flags and reads none (the pin's `CALLpcrel32`: EFLAGS is

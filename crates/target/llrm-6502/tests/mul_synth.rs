@@ -31,13 +31,20 @@ fn by(
 
 const VARIABLE: &str = "define i32 @by_argument(i32 %x, i32 %y) nounwind {\n  %r = mul i32 %x, %y\n  ret i32 %r\n}\n";
 
-/// `x * 11` is `8 + 2 + 1`: shifts and adds at -O1, -O2 and, the module being
-/// smaller, -Os.
+/// `x * 11` is `8 + 2 + 1`: shifts and adds where clocks count (-O2, -O3).
+/// Where bytes decide (-O1, -Os) the routine is the smaller image once the
+/// scratch cells are priced in zero page, as the product links them: a loop of
+/// `x * 11` linked 180 B with the call and 193 B expanded (llc 8b3b21aecc,
+/// ours_cr).
 #[test]
-fn a_three_digit_constant_alone_is_shifts_and_adds() {
-    for level in [Level::O1, Level::O2, Level::O3, Level::Os] {
+fn a_three_digit_constant_alone_is_shifts_and_adds_where_clocks_count() {
+    for level in [Level::O2, Level::O3] {
         let text = asm(&by("by_k", 32, 11, ""), level);
         assert!(!text.contains("__mulsi3"), "{level:?}:\n{text}");
+    }
+    for level in [Level::O1, Level::Os] {
+        let text = asm(&by("by_k", 32, 11, ""), level);
+        assert!(text.contains("__mulsi3"), "{level:?}:\n{text}");
     }
 }
 

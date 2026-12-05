@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -282,7 +283,7 @@ def test_the_instructions_bench_reports_ours_against_the_best_column_without_a_q
         (tmp_path / f"m64-O2-{variant}/build/hostperf").mkdir(parents=True)
         (tmp_path / f"m64-O2-{variant}/build/hostperf/basic").write_text(variant)
     counts = {("ours", "a.bas"): 90.0, ("gcc", "a.bas"): 100.0, ("clang", "a.bas"): 120.0, ("ours", "b.bas"): 110.0, ("gcc", "b.bas"): 200.0, ("clang", "b.bas"): 100.0}
-    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd: counts[(open(exe).read(), os.path.basename(prog))], raising=False)
+    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd, launcher=(): counts[(open(exe).read(), os.path.basename(prog))], raising=False)
     monkeypatch.setattr(qbclock, "quiet_core", lambda *a, **k: pytest.fail("the instructions bench asked for a quiet core"))
     monkeypatch.chdir(tmp_path)
     assert qbclock.bench(["--instructions", "m64-O2"]) == 0
@@ -302,7 +303,7 @@ def test_the_instructions_bench_runs_every_column_from_one_directory_under_one_p
         (tmp_path / f"m64-O2-{variant}/build/hostperf").mkdir(parents=True)
         (tmp_path / f"m64-O2-{variant}/build/hostperf/basic").write_text(variant)
     seen = []
-    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd: seen.append(exe) or 1.0)
+    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd, launcher=(): seen.append(exe) or 1.0)
     monkeypatch.chdir(tmp_path)
     qbclock.bench(["--instructions", "m64-O2"])
     assert len({os.path.dirname(one) for one in seen}) == 1 and len({len(one) for one in seen}) == 1
@@ -329,7 +330,7 @@ def test_a_ratio_inside_its_aa_noise_is_a_tie_not_worse(tmp_path, monkeypatch, c
         (tmp_path / f"m64-O2-{variant}/build/hostperf/basic").write_text(variant)
     counts = {("ours", "a.bas"): 101.0, ("again", "a.bas"): 99.0, ("gcc", "a.bas"): 100.0, ("ours", "b.bas"): 110.0, ("again", "b.bas"): 110.0, ("gcc", "b.bas"): 100.0}
     column = lambda exe: "again" if os.path.basename(exe) == "x2" else open(exe).read()
-    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd: counts[(column(exe), os.path.basename(prog))])
+    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd, launcher=(): counts[(column(exe), os.path.basename(prog))])
     monkeypatch.chdir(tmp_path)
     assert qbclock.bench(["--instructions", "m64-O2"]) == 0
     out = capsys.readouterr().out
@@ -495,3 +496,79 @@ def test_a_set_line_names_its_form_and_old_lines_say_pair():
     assert line.startswith("1000 1001 1100 1.00100 tie 1.10000 noise 0.00200 (one cwd,"), line
     assert line.endswith("set (A×2, B, C)"), line
     assert qbclock.ab_line(1000, 1001, 1002).endswith(") pair")
+
+
+def test_an_arm64_instruction_count_runs_the_guest_under_qemu_and_x86_natively(monkeypatch):
+    """`bench --instructions` counted only x86 (native perf): an arm64 build ran natively and failed, so arm64 had no instruction bar."""
+    sys.path.insert(0, HERE)
+    import qbclock
+
+    assert qbclock.launcher_of("/t/arm64-O2") == ("qemu-aarch64",)
+    assert qbclock.launcher_of("/t/m64-O2") == () and qbclock.launcher_of("/t/m32-O3") == ()
+    seen = []
+    monkeypatch.setattr(qbclock.execcount, "count", lambda launcher, run, timeout=0: seen.append(launcher) or 1)
+    qbclock.instructions_once("/x", "p.bas", "/tmp", qbclock.launcher_of("/t/arm64-O2"))
+    assert seen == [("qemu-aarch64",)]
+
+
+def test_a_column_whose_build_failed_is_reported_missing_not_run(tmp_path):
+    """arm64 clang failed to build (a clang without the AArch64 target) and left its directory: `bench --instructions` then crashed on the missing image."""
+    sys.path.insert(0, HERE)
+    import qbclock
+
+    for column, image in (("ours", True), ("gcc", True), ("clang", False)):
+        base = tmp_path / f"arm64-O2-{column}"
+        (base / "build/hostperf").mkdir(parents=True)
+        if image:
+            (base / qbclock.BUILD_TARGET).write_text("x")
+    assert qbclock.present_columns(str(tmp_path / "arm64-O2")) == (["ours", "gcc"], ["clang"])
+
+
+def test_a_guest_count_is_taken_once_per_column_and_a_native_one_three_times(tmp_path, monkeypatch, capsys):
+    """arm64 under qemu took 3 runs of a count that does not move on the fixed clock: 8 hours for the bench instead of 3."""
+    sys.path.insert(0, HERE)
+    import qbclock
+
+    calls = []
+    monkeypatch.setattr(qbclock, "instructions_once", lambda exe, prog, cwd, launcher=(): calls.append(launcher) or 1.0)
+    for arch, expected in (("arm64", 1), ("m64", qbclock.INSN_RUNS)):
+        calls.clear()
+        for column in ("ours", "gcc"):
+            base = tmp_path / f"{arch}-O2-{column}"
+            (base / "tools/bench").mkdir(parents=True)
+            (base / "tools/bench/p.bas").write_text("")
+            (base / qbclock.BUILD_TARGET).parent.mkdir(parents=True, exist_ok=True)
+            (base / qbclock.BUILD_TARGET).write_text("x")
+        qbclock.instructions_bench([str(tmp_path / f"{arch}-O2")])
+        assert len(calls) == 3 * expected, (arch, len(calls))
+
+
+def test_guest_columns_are_counted_at_once_and_host_columns_in_turn(tmp_path, monkeypatch):
+    """arm64 counted its columns one after another: 33 min a program, 6 h a level. Guests overlap; host timing runs must not."""
+    import threading
+
+    sys.path.insert(0, HERE)
+    import qbclock
+
+    live, peak, lock = [0], [0], threading.Lock()
+
+    def once(exe, prog, cwd, launcher=()):
+        with lock:
+            live[0] += 1
+            peak[0] = max(peak[0], live[0])
+        time.sleep(0.05)
+        with lock:
+            live[0] -= 1
+        return 1.0
+
+    monkeypatch.setattr(qbclock, "instructions_once", once)
+    for arch, expected in (("arm64", 3), ("m64", 1)):
+        peak[0] = 0
+        for column in ("ours", "gcc"):
+            base = tmp_path / f"{arch}-O2-{column}"
+            (base / "tools/bench").mkdir(parents=True)
+            (base / "tools/bench/p.bas").write_text("")
+            (base / qbclock.BUILD_TARGET).parent.mkdir(parents=True, exist_ok=True)
+            (base / qbclock.BUILD_TARGET).write_text("x")
+        qbclock.instructions_bench([str(tmp_path / f"{arch}-O2")])
+        assert peak[0] == expected, (arch, peak[0])

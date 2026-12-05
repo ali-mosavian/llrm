@@ -195,6 +195,16 @@ fn widths_of(body: &LirBody) -> Result<std::collections::BTreeMap<u32, u32>, Str
     Ok(out)
 }
 
+/// Whether a frame cell is this function's own rather than an incoming
+/// argument: those lie at or above BP, untagged or in slot home 0
+/// (`relayout`), while a local slot's cell may reach displacement 0.
+fn is_local(
+    disp: i64,
+    home: Option<i64>,
+) -> bool {
+    disp < 0 || home.is_some_and(|home| home != 0)
+}
+
 /// The five address operands of an x86 memory reference.
 fn cell(
     mem: &Mem,
@@ -212,7 +222,7 @@ fn cell(
     match addr.map(|a| a.space) {
         Some(Space::Frame) if mem.base.is_none() => {
             let disp = addr.map_or(0, |a| a.disp) + mem.offset;
-            if disp < 0 || addr.and_then(|a| a.slot_home()).is_some() {
+            if is_local(disp, addr.and_then(|a| a.slot_home())) {
                 let home = addr.and_then(|a| a.slot_home()).unwrap_or(disp);
                 let found =
                     LOCALS.with(|l| l.borrow().iter().position(|(h, ..)| *h == home).map(|k| (k, l.borrow()[k].1)));
@@ -991,6 +1001,13 @@ fn instruction(
             for (held, register) in &one.delivers {
                 writeln!(out, "    {} = COPY ${}", vreg(held)?, format!("{register:?}").to_lowercase()).unwrap();
             }
+            // A result no `delivers` names is still in its half of the pair.
+            for (dest, half) in what.dests.iter().zip([low, high]) {
+                let Loc::Held(dest) = dest else { continue };
+                if !one.delivers.iter().any(|(held, _)| held.value == dest.value) {
+                    writeln!(out, "    {} = COPY ${half}", vreg(dest)?).unwrap();
+                }
+            }
         }
         ("imul", Some(Loc::Held(d)), [Loc::Held(a), Loc::Imm(i)]) if what.dests.len() == 1 => {
             writeln!(out, "    {} = IMUL{}{} {}, {}, {eflags}", vreg(d)?, bits(d.width)?, imm("rri", d.width), vreg(a)?, immediate(i, symbols)?)
@@ -1260,7 +1277,7 @@ pub fn mir(
             continue;
         };
         let disp = a.disp + m.offset;
-        if disp >= 0 && a.slot_home().is_none() {
+        if !is_local(disp, a.slot_home()) {
             continue;
         }
         let home = a.slot_home().unwrap_or(disp);
@@ -1599,6 +1616,31 @@ mod tests {
         assert!(text.contains("DEC32r %1, implicit-def $eflags\n    JCC_1"), "{text}");
     }
 
+    /// A widening multiply with no `delivers` (its results are placed by
+    /// their pins) was printed without defining them: the pin read 30 values
+    /// of synth.c's `voice_run` as undefined and its allocator's figures were
+    /// of a different function.
+    #[test]
+    fn test_a_widening_multiply_without_delivers_defines_its_results() {
+        let widening = Insn::new(
+            0,
+            None,
+            Some(Semantics {
+                name: Some("mul".into()),
+                dests: vec![held(8), held(9)],
+                sources: vec![held(6), held(7)],
+                ..Semantics::new(Operation::Multiply)
+            }),
+            vec![8, 9],
+            vec![6, 7],
+        );
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![Arc::new(widening), ret]))];
+        let body = LirBody::new("wide", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("%8 = COPY $eax\n    %9 = COPY $edx"), "{text}");
+    }
+
     /// The widening `v8, v9 := imul v6, v7` has two destinations; the printer
     /// took the first and wrote `IMUL32rr` with two undefined registers, which
     /// the pin refused as a register of no class. It is the one-operand
@@ -1693,6 +1735,22 @@ mod tests {
         assert!(text.contains("MOV32rm %fixed-stack.0,"), "{text}");
         assert!(text.contains("MOV32rm %fixed-stack.1,"), "{text}");
         assert!(text.contains("id: 1, offset: 4"), "{text}");
+    }
+
+    /// An incoming argument's cell tagged with its slot printed as `%stack`:
+    /// the pin does not rematerialize a load from a plain slot, so its
+    /// spill weight was twice ours (synth.c `voice_run`, 0.00190 against
+    /// 0.00097).
+    #[test]
+    fn test_a_tagged_argument_cell_is_a_fixed_stack_object() {
+        use llrm_lir::{Addr, Mem, Space};
+        let tagged = Addr::new(Space::Frame, 8).in_slot(0);
+        let load = insn("mov", Operation::Move, vec![held(1)], vec![Loc::Mem(Mem::new(Some(tagged), 4))]);
+        let ret = insn("", Operation::Return, vec![], vec![]);
+        let blocks = vec![Block::from(LirBlock::new(0, vec![load, ret]))];
+        let body = LirBody::new("arg", 0, blocks, IndexMap::default(), IndexMap::default());
+        let text = mir(&body, &IndexMap::default()).expect("prints");
+        assert!(text.contains("MOV32rm %fixed-stack.0,"), "{text}");
     }
 
     /// A local array's cells (`[bp-8]`, `[bp-4]`) were refused as "a local

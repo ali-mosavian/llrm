@@ -13,7 +13,8 @@
 //! Loops are taken innermost first; a loop that overlaps one already taken is
 //! skipped.
 //!
-//! DEVIATE LS1 (2026-10-25): the pass used to run a second step, `promoted`,
+//! DEVIATE LS1-HOIST (owner x86-m16, exit 2026-12-31): the pin has no such
+//! pass. It used to run a second step, `promoted`,
 //! which gave a loop's word-wide spill slots registers the loop left free (a
 //! push and pop around the loop for a register that is live through). Retired:
 //! measured with it off against the same parent (own dists), m16 executed
@@ -651,7 +652,7 @@ mod tests {
     /// as a memory operand, had the slot parked in the frame register
     /// between a `push` and a `pop` by the second step (`promoted`),
     /// retired as neutral at m16 executed instructions and 0.01% smaller on
-    /// QCport (header, DEVIATE LS1). What is left only hoists a loaded
+    /// QCport (header, DEVIATE LS1-HOIST). What is left only hoists a loaded
     /// invariant, and a memory operand is no load.
     #[test]
     fn test_a_slot_read_as_a_memory_operand_in_a_loop_stays_in_memory() {

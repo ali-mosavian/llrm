@@ -98,11 +98,7 @@ b0:
 /// `Summaries` reads them.
 pub fn attributed(module: &mut Module) {
     let layout = llrm_analysis::testing::layout(module);
-    llrm_analysis::functionattrs::infer_module(
-        module,
-        &layout,
-        llrm_mir::target::Machine::spaces(&llrm_mir::target::Neutral),
-    );
+    llrm_analysis::functionattrs::infer_module(module, &layout);
 }
 
 /// `module` through `pass` under a pass manager that requires `Summaries`
@@ -147,8 +143,6 @@ pub struct Tuned {
     pub far_access: i64,
     pub segments: i64,
     pub address_forms: Vec<llrm_mir::target::AddressForm>,
-    /// What a multiply by each constant costs, where not a multiply.
-    pub multiplies: std::collections::BTreeMap<i64, i64>,
     /// `Machine::huge_window`.
     pub window: Option<(u32, i64)>,
     /// The address spaces, where not real mode's.
@@ -189,8 +183,6 @@ pub struct Tuned {
     pub fast_sqrt: bool,
     /// `Tti::is_fcmp_ord_cheaper_than_fcmp_zero` is false, as X86's.
     pub ord_dear: bool,
-    /// `Tuning::partial_libcalls_skip_at_size`.
-    pub skip_partial_at_size: bool,
     /// `Tuning::price_fills`.
     pub price_fills: bool,
     /// No constant memset is stored inline: every fill is a `rep stos`.
@@ -224,7 +216,6 @@ pub struct Flagged {
     pub cheap_ctlz: bool,
     pub fast_sqrt: bool,
     pub ord_dear: bool,
-    pub skip_partial_at_size: bool,
     pub no_cmov: bool,
     pub no_global_base: bool,
     pub fills_pattern_at_speed: bool,
@@ -279,10 +270,6 @@ impl llrm_mir::tti::Tti for Flagged {
         ty: tti::Ty,
     ) -> bool {
         self.fast_sqrt && matches!(ty, tti::Ty::Double | tti::Ty::Float)
-    }
-
-    fn partial_libcalls_skip_at_size(&self) -> bool {
-        self.skip_partial_at_size
     }
 
     fn is_fcmp_ord_cheaper_than_fcmp_zero(
@@ -497,8 +484,7 @@ impl llrm_mir::target::Machine for Tuned {
             || self.unswitch_threshold.is_some()
             || self.ext_loads_free
             || self.split_paths
-            || self.cold_outer_chrec
-            || self.skip_partial_at_size)
+            || self.cold_outer_chrec)
             .then(|| {
                 std::rc::Rc::new(Flagged {
                     exit_ne: self.exit_ne,
@@ -517,7 +503,6 @@ impl llrm_mir::target::Machine for Tuned {
                     fast_sqrt: self.fast_sqrt,
                     second_ipsccp: self.second_ipsccp,
                     ord_dear: self.ord_dear,
-                    skip_partial_at_size: self.skip_partial_at_size,
                     soft_float: false,
                     ext_loads_free: self.ext_loads_free,
                     split_paths: self.split_paths,
@@ -581,13 +566,6 @@ impl llrm_mir::target::Machine for Tuned {
         } else {
             self.address_forms.clone()
         }
-    }
-
-    fn multiply_by(
-        &self,
-        factor: i64,
-    ) -> i64 {
-        self.multiplies.get(&factor).copied().unwrap_or(self.costs.multiply)
     }
 
     fn huge_window(&self) -> Option<(u32, i64)> {

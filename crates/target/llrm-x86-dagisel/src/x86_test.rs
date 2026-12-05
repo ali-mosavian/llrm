@@ -125,7 +125,7 @@ fn is_shifted_mask_64(mask: u64) -> bool {
 /// The `CmpVT == MVT::i64` block of the pin's `X86ISD::CMP` case: `and` is
 /// `(and x, mask)` with `mask` a shifted mask that is not an `imm8`.
 ///
-/// DEVIATE TS1 (owner greedy-subreg, exit 2026-11-14): the same two arms for an
+/// DEVIATE TS1 (owner greedy-subreg, exit 2026-12-31): the same two arms for an
 /// `i32` compare. The pin stops at `i64` because only there does the mask need
 /// a `movabs`; at `i32` a `test r32, imm32` is 6 bytes where the `shl`/`shr`/
 /// `add` is 2 or 3, and the pin's own `SavesBytes` rule (one use of `x`) is the

@@ -483,6 +483,10 @@ impl fmt::Display for Inst {
                 let (suffix, lane) = (lanes.suffix(), lane_letter(*lanes));
                 write!(out, "fmul v{}.{suffix}, v{}.{suffix}, v{}.{lane}[{index}]", rd.0, rn.0, rm.0)
             }
+            Inst::ScalarFmulLane { lanes, rd, rn, rm, index } => {
+                let (scalar, lane) = if *lanes == Arrangement::D2 { ('d', 'd') } else { ('s', 's') };
+                write!(out, "fmul {scalar}{}, {scalar}{}, v{}.{lane}[{index}]", rd.0, rn.0, rm.0)
+            }
             Inst::VectorMulLane { rd, rn, rm, index } => {
                 write!(out, "mul v{}.4s, v{}.4s, v{}.s[{index}]", rd.0, rn.0, rm.0)
             }

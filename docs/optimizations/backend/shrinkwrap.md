@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/shrinkwrap.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/shrinkwrap.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/shrinkwrap.rs sha256:dbd96f7fd3464bd1ea38f7ea53fff0346f8617031f2127711eeb2b129989cc92 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/shrinkwrap.rs sha256:920bb975732055e063e6956d5ea682460bbc55119241742df01196335a20c557 -->
 
 # shrinkwrap
 
@@ -99,8 +99,9 @@ There is no level switch beyond that.
 DEVIATE 1: LLVM's `postShrinkWrapping` splits the restore block so that the
 paths that need nothing skip it; masm makes no new block. The epilogue goes
 at the end of each block that was to get the split block: before its jump to
-the restore, or where it falls into it. A block that reaches the restore any
-other way refuses the placement (`saverestore`'s DEVIATE 2).
+the restore, or where it falls into it (after a branch to another block
+too: `jcc other; jmp restore`). A block that reaches the restore any other
+way refuses the placement (`saverestore`'s DEVIATE 2).
 
 DEVIATE 2: under `size` (the m16 `-Os` targets) a restore is wrapped only
 where it adds no byte: one epilogue, on the late path's fall-through or

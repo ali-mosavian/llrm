@@ -1409,13 +1409,13 @@ pub trait Tti {
         false
     }
 
-    /// A one-slot frame is released by `add` when callee-saved registers are
-    /// restored, as the pin does: `emitEpilogue` stands at the first
-    /// callee-saved `pop`, where `findDeadCallerSavedReg` answers 0. False:
-    /// a `pop` of a dead register there (3 clocks on a 486, 2 bytes less).
-    /// No target sets it since 2026-12-01: m32's SLOT-ADD is dropped (ablated,
-    /// QB m32 Os whole -81 B in 26 modules, none larger; vsgcc Os -26 B in 11
-    /// cells, clocks +0.28%).
+    /// Whether a one-slot frame is released by `add` where callee-saved
+    /// registers are restored, as the pin does: `emitEpilogue` stands at the
+    /// first callee-saved `pop`, where `findDeadCallerSavedReg` answers 0.
+    /// DEVIATE SLOT-POP-OS (owner x86, exit 2026-12-31): false, the default,
+    /// pops a dead register there instead, at -Os (speed levels never pop the
+    /// slot). 2 B (m32) or 3 B (m64) less a site, clocks more on a 486. Row
+    /// SLOT-POP-OS.
     fn frame_slot_add_with_saved(&self) -> bool {
         false
     }
@@ -1497,16 +1497,6 @@ pub trait Tti {
     /// dead globals and loops are gone, repricing a callee the folds emptied
     /// (`Options::second_inline`, which a driver may turn on at every level).
     fn inline_second_round_at_o1(&self) -> bool {
-        false
-    }
-
-    /// DEVIATE LOOP-COPY-TRIAL (`trial::note_loop_copy`): whether the driver
-    /// may compile the module again with the copies of a loop-holding
-    /// callee at several sites of a loop refused, and keep the form it prices
-    /// cheaper after allocation. The pin's InlineCost has no price for the
-    /// registers the merged loops lose (its `LoopPenalty` is added at
-    /// minsize callers alone). False: the cost decides.
-    fn inline_loop_copy_trial(&self) -> bool {
         false
     }
 
@@ -1598,15 +1588,6 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE INL-O1-HOT (owner anyisa, exit 2026-11-24): where -O1 holds a
-    /// growing inline (`by_size`), a site the pin calls locally hot
-    /// (`HotCallSiteRelFreq`, 60 times the caller's entry) still inlines when
-    /// its growth is at most this percent of the call sequence removed. None:
-    /// the guard holds every growing inline.
-    fn inline_o1_hot_growth_percent(&self) -> Option<i64> {
-        None
-    }
-
     /// What a call to a callee whose peak register pressure is `peak` values
     /// costs in clocks to save and restore the registers it must preserve (a
     /// register the callee takes beyond the scratch ones is pushed and popped
@@ -1619,12 +1600,13 @@ pub trait Tti {
         0
     }
 
-    /// Deviations INL-SPEED-OS-ARM64 and INL-SPEED-OS-Z80 (exit 2026-12-05): at
-    /// a size build an SZ2 trial the byte count refuses is kept where its
-    /// sites run at least this many times per call of the caller and the
-    /// copies save clocks, for at most `INLINE_SPEED_BYTES_PER_SITE` bytes
-    /// a site. The pin's `OptSizeThreshold` and gcc's `-Os` inline a small
-    /// callee in a hot loop (jpeg_single -Os: `clamp`, 1.18 M calls, 7% of
+    /// Deviation INL-SPEED-OS-Z80 (arm64 dropped it for the pin's one -Os
+    /// threshold): at a size build an SZ2 trial the byte count refuses is
+    /// kept where its sites run at least this many times per call of the
+    /// caller and the copies save clocks, for at most
+    /// `INLINE_SPEED_BYTES_PER_SITE` bytes a site. The pin's
+    /// `OptSizeThreshold` and gcc's `-Os` inline a small callee in a hot
+    /// loop (jpeg_single -Os: `clamp`, 1.18 M calls, 7% of
     /// the instructions). None: bytes alone.
     fn inline_trial_speed_at_size(&self) -> Option<i64> {
         None
@@ -1721,8 +1703,8 @@ pub trait Tti {
         false
     }
 
-    /// Deviations ROTATION-TRIAL and ROTATION-TRIAL-ARM64 (beyond the pin, exit
-    /// 2026-12-05): at a size build a counted loop RS1 still rotates is
+    /// Deviations ROTATION-TRIAL (exit 2026-12-31) and ROTATION-TRIAL-ARM64
+    /// (beyond the pin): at a size build a counted loop RS1 still rotates is
     /// also tried unrotated in a second compile, and the smaller object is
     /// kept. Needs [`Self::rotation_guard_must_fold_at_size`]. False: no
     /// trial. DEVIATE ROTATION-HOT (beyond the pin, owner x86-m32, exit
@@ -1756,7 +1738,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSPLIT (owner arm64, exit 2026-11-24): `loopsplit`, GCC's
+    /// DEVIATE LSPLIT (owner wasm-3, exit 2026-12-17): `loopsplit`, GCC's
     /// `-fsplit-loops` (`tree-ssa-loop-split.cc`), a pass the pin does not
     /// have. False: the loop is left whole.
     fn loop_split(&self) -> bool {
@@ -1825,7 +1807,8 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE OS-INLINE-TRIAL (speed): whether a copy the -O2/-O3 byte rate
+    /// DEVIATE INLINE-SPEED-TRIAL (owner 6502, exit 2026-12-20, row
+    /// 6502-INLINE-RATE): whether a copy the -O2/-O3 byte rate
     /// refused within the trial's band is built inlined as well, the driver
     /// keeping the finished code that is smaller. The rate prices the copy
     /// alone, not what it folds (a constant, a dead callee). Only with a
@@ -1876,14 +1859,6 @@ pub trait Tti {
     /// `hot_int`: 15,344 B against the pin's 9,464 B). False: the bound holds.
     fn opt_size_inline_guard_yields_to_inlinehint(&self) -> bool {
         false
-    }
-
-    /// DEVIATE SZ1-HOT (`Tuning::inline_size_hot_growth_percent`): at a
-    /// locally hot site (`HotCallSiteRelFreq`) the -Os bound lets through a
-    /// growth of at most this percent of the call sequence removed. None: the
-    /// bound holds there.
-    fn opt_size_inline_hot_growth_percent(&self) -> Option<i64> {
-        None
     }
 
     /// Whether a constant address offset may become a phi: false where the
@@ -2082,8 +2057,8 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE OS-INLINE-TRIAL: the limits of the Os inline trial, which prices
-    /// a copy the byte model refuses by the finished code. `(band,
+    /// DEVIATE OS-INLINE-TRIAL-6502: the limits of the Os inline trial, which
+    /// prices a copy the byte model refuses by the finished code. `(band,
     /// instructions)`: a refusal is tried if it is within `band` percent of the
     /// caller's bytes, in a module of at most `instructions` instructions (it
     /// compiles the mid-end twice). None: no trial, as on every target but
@@ -2142,7 +2117,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE UNROLL-OS-TRIAL-ANALYZED (owner x87-b, exit 2026-11-24): whether
+    /// DEVIATE UNROLL-OS-TRIAL-ANALYZED (owner x87, exit 2026-12-31): whether
     /// the -Os trial measures a loop by the cost `analyzeLoopUnrollCost`
     /// finds once the trips' constants fold (a switch on the counter keeps
     /// one arm a trip), not by the copies' size. gcc's `cunroll`
@@ -2190,6 +2165,13 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE UNROLL-O1: whether at -O1 a loop with more than one exit is
+    /// fully unrolled only where that does not grow it, whatever the byte
+    /// price says.
+    fn unroll_early_exits_never_grow_at_o1(&self) -> bool {
+        false
+    }
+
     /// Whether the -O1 unroll walk may peel a loop (the pin does, under
     /// `-funroll-loops`). A peel copies the loop body, which -O1 on a
     /// bytes-strict target cannot pay for.
@@ -2231,11 +2213,6 @@ pub trait Tti {
         false
     }
 
-    /// `Tuning::unroll_o1_analyzed_trips`.
-    fn unroll_o1_analyzed_trips(&self) -> Option<u32> {
-        None
-    }
-
     /// `Tuning::pops_arguments_at_size`.
     fn pops_arguments_at_size(&self) -> bool {
         true
@@ -2243,6 +2220,11 @@ pub trait Tti {
 
     /// `Tuning::call_frames_in_bytes`.
     fn call_frames_in_bytes(&self) -> bool {
+        false
+    }
+
+    /// `Tuning::extension_by_count`.
+    fn extension_by_count(&self) -> bool {
         false
     }
 
@@ -2261,8 +2243,8 @@ pub trait Tti {
         false
     }
 
-    /// `Tuning::multiply_by_clocks`.
-    fn multiply_by_clocks(&self) -> bool {
+    /// `Tuning::multiply_chains_at_speed`.
+    fn multiply_chains_at_speed(&self) -> bool {
         false
     }
 
@@ -2284,11 +2266,6 @@ pub trait Tti {
     /// `Tuning::narrow_divide_live_at_size`.
     fn narrow_divide_live_at_size(&self) -> bool {
         true
-    }
-
-    /// DEVIATE INL-O1: `Tuning::inline_never_grows_without_rate`.
-    fn inline_never_grows_without_rate(&self) -> bool {
-        false
     }
 
     /// DEVIATE SWITCH-LOOKUP-TRIAL: `Tuning::switch_lookup_trial_at_size`.
@@ -2333,11 +2310,6 @@ pub trait Tti {
         1000
     }
 
-    /// DEVIATE INL-O1: `Tuning::inline_o1_milliclocks_per_byte`.
-    fn inline_o1_milliclocks_per_byte(&self) -> i64 {
-        0
-    }
-
     /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-12-21; users: x86-m32,
     /// m68k with `va_arg_slot` = 4): `Tuning::promote_va_list`.
     fn promote_va_list(&self) -> bool {
@@ -2368,16 +2340,6 @@ pub trait Tti {
 
     /// `Tuning::divide_by_bytes`.
     fn divide_by_bytes(&self) -> bool {
-        false
-    }
-
-    /// `Tuning::immediate_forms_at_size`.
-    fn immediate_forms_at_size(&self) -> bool {
-        false
-    }
-
-    /// `Tuning::price_pin_multiplies`.
-    fn price_pin_multiplies(&self) -> bool {
         false
     }
 
@@ -2658,20 +2620,18 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE REC-9 arm64 2026-12-15 (closes when class row LOOP lands):
-    /// whether a linear recursion (one call of itself) called from another
-    /// function is copied into the caller and peeled there, as gcc does,
-    /// without the pin's `recursive` refusal or the bytes-against-clocks
-    /// rule (gcc prices no clocks; the peeling's own caps bound it). false:
-    /// REC-1's bounds and the price, as for a tree.
-    fn peels_linear_recursion(&self) -> bool {
-        false
-    }
-
     /// DEVIATE REC-7: the depth of the copies at (-O2, -O3); none: the depth
     /// of `recursive_inlining`.
     fn recursive_inlining_depth(&self) -> Option<(u32, u32)> {
         None
+    }
+
+    /// DEVIATE REC-11: what a byte of a recursion's copies is worth in
+    /// thousandths of a clock. A recursion whose copies expose only the
+    /// removal of its calls (`walk::exposes_only_calls`) is copied to the depth
+    /// this price pays for; 0: gcc's depth is the rule.
+    fn recursion_milliclocks_per_byte(&self) -> i64 {
+        0
     }
 
     /// DEVIATE REC-2: whether, at (-O2, -O3), a tree recursion's tail calls are
@@ -3132,7 +3092,7 @@ pub trait Tti {
         div_rem_by_constant
     }
 
-    /// DEVIATE ZIMM (M64-ZIMM-CRC): a zero-extended 32-bit constant that is
+    /// Part of ZIMM-M64: a zero-extended 32-bit constant that is
     /// one arm of a `select` beside zero. The target turns it into a mask
     /// `and` with the constant as an immediate, so hoisting it only holds a
     /// register. The pin's `preferToKeepConstantsAttached` has no such case.
@@ -3223,7 +3183,7 @@ pub trait Tti {
         key(a) < key(b)
     }
 
-    /// DEVIATE LG4 (owner m68k, exit 2026-11-26): where post-indexed addressing
+    /// DEVIATE LG4 (owner m68k, exit 2026-12-31): where post-indexed addressing
     /// is favored, a pointer walk the end-biased formula would replace
     /// stays unless that formula saves a recurrence or a register
     /// (m68k `(An)+`). `false`: the end-biased formula wins on its saved
@@ -3247,7 +3207,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE CIV1 (owner x86, exit 2026-11-24): `replaceCongruentIVs`
+    /// DEVIATE CIV1 (owner x86, exit 2026-12-31): `replaceCongruentIVs`
     /// maps each wide counter's truncation to the type of the header's last
     /// phi (`Phis.back()`, ScalarEvolutionExpander.cpp#L1965), which is a
     /// pointer phi when the loop has one (pointers sort to the back), and
@@ -3482,7 +3442,7 @@ pub trait Tti {
     /// `TruncInstCombine` starts from a `trunc` and wants every value of its
     /// graph unused outside it; a phi cycle read by a mask and a compare of
     /// masked bits has neither. Off by default.
-    /// DEVIATE NARROW-CYCLE (owner m68k, exit 2026-11-20).
+    /// DEVIATE NARROW-CYCLE (owner m68k, exit 2026-12-31).
     fn narrows_demanded_cycles(&self) -> bool {
         false
     }
@@ -3508,7 +3468,7 @@ pub trait Tti {
     /// (narrow_bits - 1)`): the shift leaves the bit in the carry at that
     /// width only, so the target reads it there and drops the copy and the
     /// test (m68k `cmpcarry`). Zero where the target has no such flag.
-    /// DEVIATE NARROW-CYCLE (owner m68k, exit 2026-11-20).
+    /// DEVIATE NARROW-CYCLE (owner m68k, exit 2026-12-31).
     fn shift_out_test_gain(
         &self,
         _narrow_bits: u32,
@@ -3685,7 +3645,7 @@ pub trait Tti {
 
     /// Whether a one-register formula of the first use makes its register a
     /// loser for the later uses (`VisitedRegs`, `SolveRecurse` L5600): the
-    /// pin's rule. DEVIATE LS1 turns it off where the target has too few
+    /// pin's rule. DEVIATE LS1-LSR turns it off where the target has too few
     /// registers for the narrower search to hide a counter that serves two
     /// uses.
     fn lsr_visited_registers_lose(&self) -> bool {
@@ -3828,12 +3788,11 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-N: integer widths LSR takes as native induction variables
-    /// besides the datalayout's `n`. The pin's `IVUsers` skips every type
-    /// `isLegalInteger` refuses, so on a datalayout of `n8` no 16- or 32-bit
-    /// counter, product or pointer is reduced. None: the datalayout's.
-    /// Held at `-Os` too. Owner llrm-target-6502; exit: a byte-aware LSR cost
-    /// (`lsr_size_model`) for the 6502, 2026-11-24.
+    /// DEVIATE LSR-N (owner 6502, exit 2026-12-31): integer widths LSR takes as
+    /// native induction variables besides the datalayout's `n`. The pin's
+    /// `IVUsers` skips every type `isLegalInteger` refuses, so on a
+    /// datalayout of `n8` no 16- or 32-bit counter, product or pointer is
+    /// reduced. None: the datalayout's. Held at `-Os` too.
     fn lsr_native_integer_widths(&self) -> &'static [u32] {
         &[]
     }
@@ -3867,16 +3826,6 @@ pub trait Tti {
     /// phi twice"); use-list order is edit history, so which operand that is
     /// changes with edits. A phi first is the order program order gives.
     fn lsr_phi_users_first(&self) -> bool {
-        false
-    }
-
-    /// DEVIATE FMULADD-SPLIT (owner x87-c, exit 2026-11-24): whether LICM
-    /// splits an `llvm.fmuladd` of a loop whose factors the loop does not
-    /// write into `fmul` and `fadd`, the product then leaving the loop;
-    /// true where the target has no fused multiply-add to make of it.
-    /// x_ld_to_ulong m32 -O1: `r * 67108864` made on every trip of the
-    /// inner loop, gcc holds it.
-    fn splits_invariant_fmuladd(&self) -> bool {
         false
     }
 
@@ -4187,11 +4136,6 @@ pub trait Tti {
         _ty: Ty,
     ) -> bool {
         true
-    }
-
-    /// `Tuning::partial_libcalls_skip_at_size`.
-    fn partial_libcalls_skip_at_size(&self) -> bool {
-        false
     }
 
     /// `shouldBuildLookupTables`: whether the target jumps through a table

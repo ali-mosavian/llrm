@@ -34,23 +34,24 @@ pub struct CpuTable {
     /// tail duplication (`TailDupPlacementThreshold`), where the target states
     /// a smaller bound than the pin's (2, 4 at -O3); `None`: the pin's.
     pub tail_dup_placement_threshold: Option<i64>,
-    /// DEVIATE TAILDUP-HOT (owner x86-m32, exit: profile-fed frequencies;
-    /// stated cost x_jpeg_fixed/x_jpeg_single -O2 +32 B at 0 clk): the most
-    /// instructions a block may hold above the pin's bound and still be copied
-    /// when the clocks of the jump the copy saves, over the block's executions,
-    /// outweigh the bytes of the copy at the speed rate (gcc's `copy_bb_p`,
-    /// `max-grow-copy-bb-insns` 8, takes any block it optimises for speed);
-    /// `None`: the pin's bound alone.
+    /// DEVIATE TAILDUP-HOT (owner x86-m32, exit: see llrm-codegen
+    /// `HotTailDup`; stated cost x_jpeg_fixed/x_jpeg_single -O2 +32 B at 0
+    /// clk): the most instructions a block may hold above the pin's bound
+    /// and still be copied when the clocks of the jump the copy saves, over
+    /// the block's executions, outweigh the bytes of the copy at the speed
+    /// rate (gcc's `copy_bb_p`, `max-grow-copy-bb-insns` 8, takes any block
+    /// it optimises for speed); `None`: the pin's bound alone.
     pub tail_dup_hot_threshold: Option<i64>,
-    /// DEVIATE LOOP-TOP-JMP (owner x87-b, exit 2026-11-24): placement's choice
-    /// of a loop's top weighs the fall-throughs it gains and loses in clocks:
-    /// a taken conditional branch made one that falls through saves
-    /// `jcc - jcc_not_taken`, and a fall-through lost costs a whole `jmp`.
-    /// The pin counts each as one (`FallThroughGains`) and put the latch of
-    /// x_ld_dot above its header, so the inner loop's exit took a `jmp` every
-    /// outer trip. A loop's exit also falls into what follows it unless
-    /// another block's edge to it is hotter (`hasBetterLayoutPredecessor`'s
-    /// ratio gave the guard's edge block the latch). Off: the pin's count.
+    /// DEVIATE LOOP-TOP-JMP (owner x86-m32, exit 2026-12-31): placement's
+    /// choice of a loop's top weighs the fall-throughs it gains and loses
+    /// in clocks: a taken conditional branch made one that falls through
+    /// saves `jcc - jcc_not_taken`, and a fall-through lost costs a whole
+    /// `jmp`. The pin counts each as one (`FallThroughGains`) and put the
+    /// latch of x_ld_dot above its header, so the inner loop's exit took a
+    /// `jmp` every outer trip. A loop's exit also falls into what follows
+    /// it unless another block's edge to it is hotter
+    /// (`hasBetterLayoutPredecessor`'s ratio gave the guard's edge block
+    /// the latch). Off: the pin's count.
     pub loop_top_prices_jumps: bool,
     /// Two-address commuting ties the operand the result goes back into (a
     /// loop's back-edge copy) even where the operand was read earlier in the
@@ -59,16 +60,9 @@ pub struct CpuTable {
     /// reversed-copy-chain test, and keeps a copy per iteration. Off: the
     /// pin's order.
     pub commute_loop_carried: bool,
-    /// A `mov r16, imm` whose register's upper half is dead is the dword form
-    /// (DEVIATE FB3, owner x86-m32-b, exit 2026-11-24): the pin's
-    /// X86FixupBWInsts widens loads, copies and extensions, not the immediate
-    /// move, so `mov dx,8` pays the operand-size prefix a clock where gcc
-    /// writes `movl $8,%ecx` (crc -Os: 9 clk over the bar). +1 B a site, also
-    /// where bytes are strict. Off: the pin's form.
-    pub widen_word_immediate: bool,
     /// A tied add or sub whose source dies is made a three-address `lea` when
     /// the sum ends in a known register and the source's own register is not
-    /// known (DEVIATE TA-11, owner x86-m32-b, exit 2026-11-24): the pin's
+    /// known (DEVIATE TA-11, owner x86-m32, exit 2026-12-31): the pin's
     /// `isProfitableToConv3Addr` needs both maps, and a source that is a
     /// loop phi has none in the exit block, so the sum is added in the
     /// source's register and copied (fib -Os: `add esi,edi; mov eax,esi`
@@ -94,14 +88,14 @@ pub struct CpuTable {
     pub unordered_branch_odds: bool,
     /// The pin's stand-alone `TailDuplicator` runs after allocation, once this
     /// target's A/B has been made (`TailDuplicate` slot). DEVIATE TD-M64 (owner
-    /// greedy-subreg, exit 2026-11-12): on at m64 only; m32/m16 stay off until
-    /// their sfm16 rows (+16/+4 B) are explained; the pin runs it everywhere.
+    /// greedy-subreg, exit 2026-12-31): on in every x86 table (m16, m32, m64,
+    /// as the pin); the other targets keep it off, no A/B made there.
     pub post_ra_tail_duplicate: bool,
-    /// DEVIATE TL4 (no target states it since m32 dropped it): the stand-alone
-    /// tail duplication leaves a computed goto's dispatch factored at `-Os`,
-    /// where the pin copies it (up to ten instructions).
+    /// DEVIATE TL4 (rows M16-OS-DISPATCH-COPIES, M32-OS-DISPATCH-FACTORED): the
+    /// stand-alone tail duplication leaves a computed goto's dispatch
+    /// factored at `-Os`, where the pin copies it (up to ten instructions).
     pub skip_computed_goto_copies_at_size: bool,
-    /// DEVIATE INLINE-FRAME-SIZE (owner x86-m32-b, exit 2026-12-05): inline
+    /// DEVIATE INLINE-FRAME-SIZE (owner x86-m16, exit 2026-12-31): inline
     /// code that is only x87 register operations or x87 through a register
     /// leaves the frame register free at `-Os` too, as at speed. Off: any
     /// inline code keeps it until `masm` has compared the two forms (m16).
@@ -118,12 +112,6 @@ pub struct CpuTable {
     /// the register. Off where clocks decide the cell: the `xor` and the
     /// register stores cost more than the immediates.
     pub share_literal_stores_at_speed: bool,
-    /// A `movzx` of a register into itself is `and r, mask` where the flags are
-    /// dead and bytes are priced at speed: gcc's
-    /// `X86_TUNE_ZERO_EXTEND_WITH_AND`, set for the 486 and Pentium
-    /// (DEVIATE ZEXT-AND, owner x86-m32-b, exit 2026-11-24). Off: the pin's
-    /// `movzx`.
-    pub zero_extend_with_and: bool,
     /// Constant-pool bytes are a strict axis of the target's ranking: a fold
     /// that makes a new pool cell is off (DEVIATE FF2, `floatfold.rs`).
     pub pool_data_strict: bool,
@@ -133,14 +121,6 @@ pub struct CpuTable {
     /// [X86InstrCompiler.td#L335]:
     /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86InstrCompiler.td#L335
     pub size_one_is_xor_inc: bool,
-    /// A select of two constants on a CPU with no `cmov` is a branch, not
-    /// `setcc` and arithmetic on its flag (DEVIATE SELB, owner x86-m32,
-    /// exit 2026-11-30): `xor r,r; cmp; setcc; lea` is 7-9 clocks on the 486
-    /// where `mov; jcc; mov` is 3-5. The scalar is the least block
-    /// frequency over the entry's (0: off, the pin's
-    /// `foldSelectOfConstants`/`combineCMov`): the branch is bigger, so only
-    /// code run at least that often pays it.
-    pub branch_constant_selects: u32,
     /// Clocks a mispredicted branch costs (`MCSchedModel::MispredictPenalty`);
     /// `None`: the target states none.
     pub mispredict_penalty: Option<i64>,
@@ -293,7 +273,6 @@ impl Timings {
                     ("scalars", "mispredict_penalty_size") => table.mispredict_penalty_size = Some(number()?),
                     ("scalars", "instr_sched_model") => table.instr_sched_model = number()? != 0,
                     ("scalars", "commute_loop_carried") => table.commute_loop_carried = number()? != 0,
-                    ("scalars", "widen_word_immediate") => table.widen_word_immediate = number()? != 0,
                     ("scalars", "three_address_to_known_register") => {
                         table.three_address_to_known_register = number()? != 0
                     }
@@ -311,10 +290,8 @@ impl Timings {
                     ("scalars", "share_literal_stores_at_speed") => {
                         table.share_literal_stores_at_speed = number()? != 0
                     }
-                    ("scalars", "zero_extend_with_and") => table.zero_extend_with_and = number()? != 0,
                     ("scalars", "pool_data_strict") => table.pool_data_strict = number()? != 0,
                     ("scalars", "size_one_is_xor_inc") => table.size_one_is_xor_inc = number()? != 0,
-                    ("scalars", "branch_constant_selects") => table.branch_constant_selects = number()? as u32,
                     ("scalars", other) => return Err(format!("{at}: no scalar `{other}`")),
                     ("clocks", form) => table.clocks.push((form.to_owned(), number()?)),
                     (_, form) => table.latency.push((form.to_owned(), number()?)),

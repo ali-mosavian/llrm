@@ -99,7 +99,7 @@ impl Cpu {
 /// (fpbench -O2 -33% instructions). It was 250, the median of the cells where
 /// gcc and clang differed, against a saving counted over assumed runs.
 ///
-/// DEVIATE UP1-ARM64 (owner arm64, exit 2026-11-20), cells that grow bytes for
+/// DEVIATE UP1-ARM64 (owner arm64, exit 2026-12-31), cells that grow bytes for
 /// little, against 1.0 (2026-11-08): nbody_fixed -O2 +32 B for -37 instructions
 /// and -O3 +20 B for -45; shellsort -O3 +704 B for -139; jpeg_fixed -O3 +152 B
 /// and jpeg_single +148 B for -722 and -168 instructions. A wash at the floor,
@@ -120,16 +120,28 @@ pub struct AArch64 {
     pub cpu: Cpu,
     /// `unroll_milliclocks_per_byte`; the tests' knob.
     pub unroll_rate: i64,
+    /// `Tuning::inline_threshold_o1`.
+    pub inline_threshold_o1: Option<i64>,
+    /// `Tuning::inline_trials_at_o1`.
+    pub inline_trials_at_o1: bool,
 }
 
 impl AArch64 {
     /// The profile of a `-mcpu` llrm supports.
+    /// The tuning table's -O1 inline entries were measured on `generic`
+    /// alone: `apple-m1` keeps the pin's.
     pub fn of_cpu(cpu: &str) -> Option<AArch64> {
-        match cpu {
-            "generic" => Some(AArch64 { cpu: Cpu::Generic, unroll_rate: UNROLL_MILLICLOCKS_PER_BYTE }),
-            "apple-m1" => Some(AArch64 { cpu: Cpu::AppleM1, unroll_rate: UNROLL_MILLICLOCKS_PER_BYTE }),
-            _ => None,
-        }
+        let (cpu, tuning) = match cpu {
+            "generic" => (Cpu::Generic, crate::dag::function::tuning()),
+            "apple-m1" => (Cpu::AppleM1, llrm_mir::target::Tuning::PIN),
+            _ => return None,
+        };
+        Some(AArch64 {
+            cpu,
+            unroll_rate: UNROLL_MILLICLOCKS_PER_BYTE,
+            inline_threshold_o1: tuning.inline_threshold_o1,
+            inline_trials_at_o1: tuning.inline_trials_at_o1,
+        })
     }
 
     /// `AArch64TargetLowering::isLegalAddressingMode` for an access of
@@ -575,6 +587,14 @@ pub(crate) fn vector_divide_by_constant_cost(
 }
 
 impl Tti for AArch64 {
+    fn inline_trials_at_o1(&self) -> bool {
+        self.inline_trials_at_o1
+    }
+
+    fn inline_second_round_at_o1(&self) -> bool {
+        self.inline_trials_at_o1
+    }
+
     /// DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32-b, exit 2026-12-12): see
     /// `Tuning::late_memcpyopt_at_size`. QB arm64 Os -116 B (dialog -92), no
     /// file worse.
@@ -610,7 +630,7 @@ impl Tti for AArch64 {
         false
     }
 
-    /// DEVIATE IPACP-DEPTH-ARM64 (owner arm64, exit 2026-11-30): gcc's depth.
+    /// DEVIATE IPACP-DEPTH-ARM64 (owner arm64, exit 2026-12-31): gcc's depth.
     /// queens -O3 at 4: 106,088; 6: 82,148; 8: 59,543 (2 s to compile).
     fn ipa_cp_max_clones(&self) -> usize {
         8
@@ -656,12 +676,6 @@ impl Tti for AArch64 {
     /// and `message` into nine: +176 B against gcc.
     fn opt_size_inline_by_code_size(&self) -> bool {
         true
-    }
-
-    /// DEVIATE INL-SPEED-OS-ARM64 (owner arm64, exit 2026-12-05): see
-    /// `Tti::inline_trial_speed_at_size`.
-    fn inline_trial_speed_at_size(&self) -> Option<i64> {
-        Some(16)
     }
 
     /// DEVIATE (owner greedy-anyisa, exit 2026-11-15): the pin has no byte
@@ -727,11 +741,6 @@ impl Tti for AArch64 {
     /// the unguarded entry because rotation was refused, lived in x19
     /// across the recursive call and kept the frame ahead of the base case.
     fn licm_speculation_keeps_frame_late(&self) -> bool {
-        true
-    }
-
-    /// DEVIATE LSPLIT (owner arm64, exit 2026-11-24): see `Tti::loop_split`.
-    fn loop_split(&self) -> bool {
         true
     }
 
@@ -807,6 +816,7 @@ impl Tti for AArch64 {
         level: u8,
     ) -> Option<i64> {
         match level {
+            1 => self.inline_threshold_o1,
             2 => self.cpu.inline_threshold_o2(),
             _ => None,
         }
@@ -840,13 +850,12 @@ impl Tti for AArch64 {
         Some((2, 2))
     }
 
-    /// DEVIATE REC-9 arm64 2026-12-15 (closes when class row LOOP lands): a
-    /// linear recursion called from another function is peeled into the
-    /// caller to gcc's caps. recpow -O2: 67,475 instructions / 260 B to
-    /// 42,666 / 920 B (gcc 44,084 / 1,244); the other 71 cells of the
-    /// corpus are identical. Pin: none.
-    fn peels_linear_recursion(&self) -> bool {
-        true
+    /// DEVIATE REC-11-ARM64 (owner arm64, exit 2026-12-31): the price of a byte
+    /// of the copies of a recursion that exposes only its calls, a 64 B
+    /// line filled from L2 in 16 clocks. (`speed_milliclocks_per_byte` is
+    /// no price: it keeps the inliner's bytes ahead of clocks.)
+    fn recursion_milliclocks_per_byte(&self) -> i64 {
+        250
     }
 
     /// DEVIATE UP1 (arm64): a full unroll at -O2/-O3 must save

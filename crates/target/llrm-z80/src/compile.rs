@@ -101,10 +101,9 @@ type Selections = std::rc::Rc<
 
 thread_local! {
     /// The six modules most recently run through the mid-end and selection (-Oz
-    /// compiles a module three ways, as
-    /// -Oz and as -Os twice, and each may be compiled again with its loop
-    /// copies refused), most recent first, with what each was run for.
-    static SELECTED: std::cell::RefCell<Vec<(String, SelectionKey, Selections, Selections, (usize, UnrollDecisions, Option<crate::driver::Fingerprint>), crate::driver::Digests)>> =
+    /// compiles a module three ways, as -Oz and as -Os twice), most recent
+    /// first, with what each was run for.
+    static SELECTED: std::cell::RefCell<Vec<(String, SelectionKey, Selections, Selections, (UnrollDecisions, Option<crate::driver::Fingerprint>), crate::driver::Digests)>> =
         const { std::cell::RefCell::new(Vec::new()) };
     /// The lines `module_bytes` allocated, kept for the module it chose:
     /// (selection, function, number) -> lines. The choice allocates every
@@ -114,8 +113,8 @@ thread_local! {
         std::cell::RefCell::new(llrm_support::hash::HashMap::default());
     /// The request `effective` chose for the module most recently asked about.
     static CHOSEN: std::cell::RefCell<Option<(String, SelectionKey, Request)>> = const { std::cell::RefCell::new(None) };
-    /// The request `effective` chose between the module's compile and its
-    /// loop-copies-refused twin.
+    /// The request `effective` chose for the module most recently asked about,
+    /// after its variants.
     static COPY_CHOICE: std::cell::RefCell<Option<(String, SelectionKey, Request)>> =
         const { std::cell::RefCell::new(None) };
 }
@@ -180,7 +179,6 @@ fn selection_key(request: &Request) -> SelectionKey {
                 request.flat_loop_trips,
                 request.oz_best_of,
                 request.optsize_only,
-                request.refuse_loop_copies,
                 request.unroll_variant,
                 request.lsr_alternate
             )
@@ -239,20 +237,15 @@ fn effective_level(
     Ok(chosen)
 }
 
-/// The request `ir` is compiled with: [`effective_level`]'s, or its twin that
-/// refuses the copies of a loop-holding callee at several sites of a loop where
-/// the module comes out cheaper after allocation. DEVIATE LOOP-COPY-TRIAL
-/// (`Tti::inline_loop_copy_trial`; owner z80, exit 2026-11-24): the pin's
-/// InlineCost prices the call away and the callee's body, not the registers the
-/// merged loop needs; idioms -O2 inlined `sum` at 13 sites and `init` at 10:
-/// 4555 B / 25.58M T against 1993 B / 24.49M T with the calls. The second
-/// compile is made only where the first made such an inline.
+/// The request `ir` is compiled with: [`effective_level`]'s, then the variants
+/// of the full unroll (`unroll_choice`) and of LSR's order (`lsr_choice`) that
+/// come out cheaper after allocation.
 pub fn effective(
     ir: &str,
     request: &Request,
 ) -> Result<Request, String> {
     let base = effective_level(ir, request)?;
-    if base.level == Level::O0 || base.refuse_loop_copies {
+    if base.level == Level::O0 {
         return Ok(base);
     }
     let key = selection_key(&base);
@@ -262,25 +255,9 @@ pub fn effective(
     if let Some(chosen) = held {
         return Ok(chosen);
     }
-    let (_, _, (copies, decisions, fingerprint)) = cached_with_copies(ir, &base)?;
-    let chosen = if copies == 0 {
-        base
-    } else {
-        let other = Request { refuse_loop_copies: true, ..base.clone() };
-        let sizes = (module_priced(ir, &base), module_priced(ir, &other));
-        if llrm_support::env_set("LLRM_DEBUG_LOOP_COPIES") {
-            eprintln!("loop copies {copies}: with {:?}, refused {:?}", sizes.0, sizes.1);
-        }
-        let chosen = match sizes {
-            (Ok(with), Ok(without)) if refuses_loop_copies(base.level, with, without) => other,
-            _ => base,
-        };
-        // keep only the lines of the module that stays
-        let kept = cached_both(ir, &chosen).map(|(selected, _)| std::rc::Rc::as_ptr(&selected) as usize);
-        KEPT_LINES.with(|lines| lines.borrow_mut().retain(|(at, ..), _| kept.as_ref().is_ok_and(|kept| kept == at)));
-        chosen
-    };
-    let chosen = if (decisions.made > 0 || decisions.refused > 0 || decisions.inlined > 0 || decisions.unswitched > 0)
+    let (_, _, (decisions, fingerprint)) = cached_with_decisions(ir, &base)?;
+    let chosen = base;
+    let chosen = if (decisions.refused > 0 || decisions.inlined > 0 || decisions.unswitched > 0)
         && matches!(chosen.level, Level::O2 | Level::O3)
     {
         unroll_choice(ir, chosen, decisions, fingerprint)?
@@ -307,7 +284,7 @@ fn lsr_choice(
     if request.lsr_alternate {
         return Ok(request);
     }
-    let (_, _, (_, decisions, _)) = cached_with_copies(ir, &request)?;
+    let (_, _, (decisions, _)) = cached_with_decisions(ir, &request)?;
     if decisions.lsr_orders == 0 {
         return Ok(request);
     }
@@ -331,12 +308,11 @@ fn lsr_choice(
 /// (`Request::unroll_variant`; owner z80, exit 2026-12-22): neither the pin's
 /// threshold nor the unroll's price sees what a full unroll frees or copies on:
 /// loop_fusion -O2 (831 B smaller with the loops unrolled), memmove_overlap -O3
-/// (`fill` unrolled and then inlined, 740 B larger). Variants: no unroll that
-/// adds bytes, at -O2 the -O3 threshold, no inline that adds bytes, and both
-/// (switch_table_in_code -O2: `step` inlined into a loop of 9 trips, 138 B
-/// larger), and no non-trivial unswitch, taken only where the module is smaller
-/// and no slower (queens -O3: `place` copied for one branch a trip, 93 B and
-/// 108745 T over -O2). A tie keeps the request.
+/// (`fill` unrolled and then inlined, 740 B larger). Variants: at -O2 the
+/// -O3 threshold, no inline that adds bytes, and no non-trivial unswitch,
+/// taken only where the module is smaller and no slower (queens -O3: `place`
+/// copied for one branch a trip, 93 B and 108745 T over -O2). A tie keeps the
+/// request.
 fn unroll_choice(
     ir: &str,
     request: Request,
@@ -345,17 +321,11 @@ fn unroll_choice(
 ) -> Result<Request, String> {
     use llrm_transforms::trial::SpeedUnroll;
     let mut variants: Vec<SpeedUnroll> = Vec::new();
-    if decisions.made > 0 {
-        variants.push(SpeedUnroll::NoGrow);
-    }
     if decisions.refused > 0 && request.level == Level::O2 {
         variants.push(SpeedUnroll::Wide(llrm_transforms::trial::WIDE_THRESHOLD));
     }
     if decisions.inlined > 0 {
         variants.push(SpeedUnroll::NoInlineGrowth);
-    }
-    if decisions.inlined > 0 {
-        variants.push(SpeedUnroll::NoGrowBoth);
     }
     if decisions.unswitched > 0 {
         variants.push(SpeedUnroll::NoUnswitch);
@@ -364,13 +334,6 @@ fn unroll_choice(
     let mut next = 0;
     while let Some(&variant) = variants.get(next) {
         next += 1;
-        // the two refusals together are tried only where one of them made the
-        // module smaller: a compile of its own that, in the corpus, no
-        // module wanted without one of the two (switch_table_in_code -O2 is the
-        // one that does)
-        if variant == SpeedUnroll::NoGrowBoth && best.1.unroll_variant.is_none() {
-            continue;
-        }
         let other = Request { unroll_variant: Some(variant), ..best.1.clone() };
         // a variant whose mid-end leaves the module as it is gives the same
         // object: not selected again
@@ -402,18 +365,6 @@ fn unroll_choice(
     let kept = cached_both(ir, &chosen).map(|(selected, _)| std::rc::Rc::as_ptr(&selected) as usize);
     KEPT_LINES.with(|lines| lines.borrow_mut().retain(|(at, ..), _| kept.as_ref().is_ok_and(|kept| kept == at)));
     Ok(chosen)
-}
-
-/// Whether the module made without the loop copies (`without`: bytes, clocks)
-/// is kept over the one with them, by the rule that picks the other variants
-/// (`prefers`): idioms -O2 4555 B / 25.58M T with, 1993 B / 24.49M T without; a
-/// tie keeps the copies.
-pub fn refuses_loop_copies(
-    level: Level,
-    with: (u32, u64),
-    without: (u32, u64),
-) -> bool {
-    prefers(level, without, with)
 }
 
 /// The module's bytes and clocks at `request.level`: its functions as emitted,
@@ -628,15 +579,15 @@ fn cached_both(
     ir: &str,
     request: &Request,
 ) -> Result<(Selections, Selections), String> {
-    cached_with_copies(ir, request).map(|(one, other, _)| (one, other))
+    cached_with_decisions(ir, request).map(|(one, other, _)| (one, other))
 }
 
-/// [`cached_both`] and the inlines of a loop-holding callee at several sites of
-/// a loop its mid-end made (`driver::loop_copies_made`).
-fn cached_with_copies(
+/// [`cached_both`] and the full-unroll decisions and fingerprint its mid-end
+/// made.
+fn cached_with_decisions(
     ir: &str,
     request: &Request,
-) -> Result<(Selections, Selections, (usize, UnrollDecisions, Option<crate::driver::Fingerprint>)), String> {
+) -> Result<(Selections, Selections, (UnrollDecisions, Option<crate::driver::Fingerprint>)), String> {
     // everything the result reads: the text, the request, and the LLRM_ and
     // Z80_ switches of the environment. Compared whole: hashing the text of a
     // large module for each of its functions was a tenth of the compile.
@@ -646,11 +597,11 @@ fn cached_with_copies(
         held.borrow()
             .iter()
             .find(|(text, was, ..)| text == ir && *was == key)
-            .map(|(_, _, one, other, copies, _)| (one.clone(), other.clone(), *copies))
+            .map(|(_, _, one, other, made, _)| (one.clone(), other.clone(), *made))
     });
-    if let Some((one, other, copies)) = held {
+    if let Some((one, other, made)) = held {
         let (one, other) = settled(one, other, request);
-        return Ok((one, other, copies));
+        return Ok((one, other, made));
     }
     SELECTION_RUNS.with(|runs| runs.set(runs.get() + 1));
     // the twin of a compile held (`Request::lsr_alternate`) keeps what that
@@ -685,16 +636,15 @@ fn cached_with_copies(
     if let Some(data) = crate::driver::data_of_last_selection() {
         keep_data_text(ir, request, data);
     }
-    let copies =
-        (crate::driver::loop_copies_made(), crate::driver::speed_unrolls_made(), crate::driver::mid_end_fingerprint());
+    let made = (crate::driver::speed_unrolls_made(), crate::driver::mid_end_fingerprint());
     let (one, other) = (Selections::new(main), Selections::new(alternatives));
     SELECTED.with(|held| {
         let mut held = held.borrow_mut();
-        held.insert(0, (ir.to_owned(), key, one.clone(), other.clone(), copies, digests));
+        held.insert(0, (ir.to_owned(), key, one.clone(), other.clone(), made, digests));
         held.truncate(6);
     });
     let (one, other) = settled(one, other, request);
-    Ok((one, other, copies))
+    Ok((one, other, made))
 }
 
 /// [`machine_function`], with or without the return blocks copied into their

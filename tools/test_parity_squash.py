@@ -1048,6 +1048,20 @@ def test_an_unformatted_pr_is_squashed_from_a_formatted_commit_pushed_to_its_bra
     assert subprocess.run(["git", "rev-parse", "refs/heads/pr"], cwd=origin, capture_output=True, text=True).stdout.strip() == sha
 
 
+def test_the_docs_generated_from_a_reformatted_header_are_in_the_format_commit(tmp_path):
+    """The format step re-wrapped leaffold.rs's `//!` header and left the page generated from it: release/next failed `build.py --check` after #11273, and every head merged with it did too."""
+    repo, origin, run = fmt_repo(tmp_path, STRIP)
+    build = repo / "tools" / "docs" / "docsbuild" / "build.py"
+    build.parent.mkdir(parents=True)
+    build.write_text("import pathlib\npathlib.Path('a.md').write_text(pathlib.Path('a.rs').read_text())\n")
+    (repo / "a.rs").write_text("//! head   \nfn a() {}\n")  # the blank is mid-file: `run` strips the ends of what it reads
+    (repo / "a.md").write_text("//! head   \nfn a() {}\n")
+    run("add", "-A")
+    run("commit", "-q", "-m", "pr")
+    sha, why = ps.format_head(run("rev-parse", "HEAD"), "pr", base="base", cwd=repo)
+    assert why == "" and run("show", f"{sha}:a.md") == run("show", f"{sha}:a.rs") == "//! head\nfn a() {}"
+
+
 def test_an_already_formatted_pr_keeps_its_head_and_pushes_nothing(tmp_path):
     repo, origin, run = fmt_repo(tmp_path, STRIP)
     (repo / "a.rs").write_text("fn a() {}\n")
@@ -1162,6 +1176,32 @@ def test_a_pr_added_to_waits_during_the_batch_is_not_pushed_and_is_held(tmp_path
     assert ps.waiting("4057") and not ps.waiting("405") and not ps.waiting("2698")
 
 
+def test_a_red_root_scan_of_tiers_toml_refuses_the_batch():
+    """tests/seeded_maps.rs was red on the tip (scratch_dirs.rs named a std HashSet) and the runner never ran it: it listed its scanners by hand, apart from tools/gate/tiers.toml `[[scan]]`, which prepush reads."""
+    red = "integration seeded_maps::test_no_source_names_a_randomly_seeded_std_map"
+    asked = []
+
+    def on_merged(targets):
+        asked.append(list(targets))
+        return {red} if "seeded_maps" in targets else set()
+
+    assert ps.landing_scanner_failures(["crates/driver/llrm-cc/tests/scratch_dirs.rs"], False, on_merged=on_merged, on_head=lambda t: set()) == {red}
+    assert "seeded_maps" in asked[0]
+
+
+def test_every_root_scan_of_tiers_toml_is_in_the_default_landing_scan(tmp_path):
+    """One table: a `[[scan]]` with `step = "integration"` and a file under tests/ is a landing scan, and a fixture table shows the rule, not today's list."""
+    (tmp_path / "tools/gate").mkdir(parents=True)
+    (tmp_path / "tools/gate/tiers.toml").write_text(
+        '[[scan]]\nfile = "tests/zz_new_scan.rs"\nstep = "integration"\n\n'
+        '[[scan]]\nfile = "crates/x/tests/own.rs"\npackage = "x"\ntest = "own"\n\n'
+        '[[scan]]\nfile = "tests/other.rs"\nstep = "unit"\n'
+    )
+    assert ps.root_scans(tmp_path) == ("zz_new_scan",)
+    assert "zz_new_scan" in ps.scanners_for([], tmp_path) and set(ps.ALWAYS_SCANNERS) <= set(ps.scanners_for([], tmp_path))
+    assert set(ps.root_scans()) <= set(ps.scanners_for([])) and "seeded_maps" in ps.root_scans()
+
+
 def test_the_docs_scanner_runs_at_landing_without_the_lib_tests_switch():
     """#4039 landed an unlinked docs page red (tests/docs_links): the scanner layer ran only with LAND_FAST_TESTS=1, which the runner does not set."""
     asked = []
@@ -1171,7 +1211,7 @@ def test_the_docs_scanner_runs_at_landing_without_the_lib_tests_switch():
         return {"integration docs_links::test_every_doc_is_reachable_from_the_root_readme"}
 
     assert ps.landing_scanner_failures(["docs/working/x.md"], False, on_merged=on_merged, on_head=lambda t: set()) == {"integration docs_links::test_every_doc_is_reachable_from_the_root_readme"}
-    assert asked == [sorted(ps.ALWAYS_SCANNERS)] and {"docs_in_sync", "docs_links", "no_local_paths"} <= set(asked[0])
+    assert asked == [sorted(ps.scanners_for(["docs/working/x.md"]))] and {"docs_in_sync", "docs_links", "no_local_paths"} <= set(asked[0])
     asked.clear()
     ps.landing_scanner_failures(["docs/working/x.md"], True, on_merged=lambda t: asked.append(list(t)) or set(), on_head=lambda t: set())
     assert "docs_links" in asked[0] and len(asked[0]) > 1
@@ -2532,3 +2572,11 @@ def test_a_stage_after_an_excused_scanner_red_reads_the_batchs_files(tmp_path, m
     new = ps.new_scanner_failures([], on_merged=lambda targets: red, only=("docs_links",), seen=tmp_path / "seen.json", root=repo)
     assert new == set(), "the head has the red: excused"
     assert (repo / "marker").read_text() == "batch\n", "the next stage reads the batch's tree"
+
+
+def test_a_red_test_the_batch_adds_is_not_said_to_pass_on_the_base(monkeypatch):
+    """#11308: `--exact` of a test the base lacks runs none, and the line said "which the base passes" for a test that exists only in the batch."""
+    monkeypatch.setattr(ps, "NEW_ON_BASE", {"unit llrm-cc::added"})
+    line = ps.refused_tests_line(["unit llrm-cc::added", "unit llrm-mir::old"], {}, base="8dd4c016282f")
+    assert "unit llrm-cc::added, a test the batch adds" in line
+    assert "unit llrm-mir::old, which the base 8dd4c0162 passes" in line

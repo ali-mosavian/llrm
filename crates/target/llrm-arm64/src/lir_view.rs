@@ -743,6 +743,11 @@ pub fn allocate(
     function: &mut MFunc,
     size: bool,
 ) -> Result<Allocation, String> {
+    // Fault injection: no input greedy refuses is left to test the compile's
+    // answer to a refusal with.
+    if llrm_support::env_flag!("LLRM_ARM64_REFUSE_GREEDY") {
+        return Err("refused by LLRM_ARM64_REFUSE_GREEDY".into());
+    }
     let pairs = address_pairs(function);
     let mut lir = view_with(function, &pairs);
     crate::licm::hoist(&mut lir, size);

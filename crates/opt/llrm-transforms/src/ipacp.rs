@@ -127,7 +127,7 @@ use crate::profit::{self, OperationCosts};
 const EVAL_THRESHOLD: i64 = 500;
 /// `ipa-cp-max-recursive-depth` (params.opt:225), which
 /// `ipa-cp-value-list-size` (:253) also makes the clones one function gets.
-/// DEVIATE IPACP-DEPTH (owner x86-m32-b, exit 2026-11-24; gcc's is 8): a
+/// DEVIATE IPACP-DEPTH (owner x86-m32, exit 2026-12-31; gcc's is 8): a
 /// target's default is 4, as the clones' compile cost grows faster than their
 /// number (m32 -O3 instructions on queens against no clones: depth 2 x1.55,
 /// 4 x4.13, 8 x71). x86-m32 states 8 (`Tti::ipa_cp_max_clones`): queens -O3
@@ -142,20 +142,15 @@ const TIME_SCALE: i64 = 5;
 /// stop at.
 const MAX_FREQUENCY: i64 = 10;
 /// What a target's default for `-fipa-cp-clone` tunes beyond gcc (DEVIATE
-/// IPACP-O2, IPACP-LOOPS); a flag given, or -Omax, is gcc's own.
+/// IPACP-O2); a flag given, or -Omax, is gcc's own.
 #[derive(Clone, Copy, Debug)]
 pub struct Tuning {
     /// A copy whose only gain is a known loop bound is made.
     pub hint_clones: bool,
-    /// The loop hint counts only bounds the unroller takes whole.
-    pub peel_limited: bool,
     /// The most clones one function gets (`ipa-cp-max-recursive-depth`).
     pub max_clones: usize,
 }
 
-/// `max-completely-peel-times` (params.opt): the most trips the unroller takes
-/// whole.
-const MAX_PEEL_TIMES: i128 = 16;
 /// `ipa-cp-loop-hint-bonus` (params.opt:221): time units added where the known
 /// actuals make a loop's bound known.
 const LOOP_HINT_BONUS: i64 = 64;
@@ -344,7 +339,7 @@ pub fn cloned(
         let (mut saved, mut loops, mut benefit) = (0, false, 0);
         for context in &contexts {
             let (context_saved, context_loops, _) =
-                time_saved(module, layout, name, body, context, &callees, costs, tuning.peel_limited, &eliminated);
+                time_saved(module, layout, name, body, context, &callees, costs, &eliminated);
             let level = state.made.get(&origin).copied().unwrap_or(0);
             let (chain, chain_size) = chain_benefit(
                 module,
@@ -354,7 +349,6 @@ pub fn cloned(
                 context,
                 &callees,
                 costs,
-                tuning.peel_limited,
                 &eliminated,
                 tuning.max_clones,
                 level,
@@ -366,7 +360,7 @@ pub fn cloned(
             if recursive.contains(&name) && !own {
                 context_benefit = context_benefit * (100 - RECURSION_PENALTY) / 100;
             }
-            // DEVIATE IPACP-SHARED (owner x86-m64, exit 2026-11-24): gcc
+            // DEVIATE IPACP-SHARED (owner arm64, exit 2026-12-31): gcc
             // credits a value every call site that passes it. A
             // recursion's context two sites pass (`fib(n - 1)`
             // here, `fib(n - 2)` there) is one the copies share: it
@@ -374,6 +368,8 @@ pub fn cloned(
             // calls to one pure callee in different functions are merged by
             // nothing (m64 -O2 fib(20) runs fib(16) three times, +50% clk;
             // frames +2%). A copy with one caller is inlined into it.
+            // arm64 -O3, rule on/off: frames 1,288,542/1,373,067
+            // instructions, 476/728 B; QB 544,803/546,599 B (pin shares).
             let shared = own && sites.len() > 1 && !replaces;
             let pays = !shared
                 && (context_saved > 0 || (context_loops && tuning.hint_clones))
@@ -505,7 +501,6 @@ fn chain_benefit(
     known: &[Option<ConstantId>],
     callees: &Callees,
     costs: &OperationCosts,
-    peel_limited: bool,
     eliminated: &IdSet<InstId>,
     max_clones: usize,
     level: usize,
@@ -519,7 +514,7 @@ fn chain_benefit(
     memo.insert(known.to_vec(), (0, 0));
     let size_of = inline::operations(body);
     let mut chain_size = size_of;
-    let (saved, loops, next) = time_saved(module, layout, name, body, known, callees, costs, peel_limited, eliminated);
+    let (saved, loops, next) = time_saved(module, layout, name, body, known, callees, costs, eliminated);
     let mut benefit = saved / TIME_SCALE + if loops { LOOP_HINT_BONUS } else { 0 };
     if level + 1 < max_clones {
         for (context, frequency) in next {
@@ -534,7 +529,6 @@ fn chain_benefit(
                 &context,
                 callees,
                 costs,
-                peel_limited,
                 eliminated,
                 max_clones,
                 level + 1,
@@ -642,7 +636,6 @@ fn time_saved(
     known: &[Option<ConstantId>],
     callees: &Callees,
     costs: &OperationCosts,
-    peel_limited: bool,
     eliminated: &IdSet<InstId>,
 ) -> (i64, bool, Vec<(Vec<Option<ConstantId>>, i64)>) {
     let unit = Unit::of(module, layout, body);
@@ -836,16 +829,7 @@ fn time_saved(
                     let moving = |operand: &Operand| {
                         matches!(operand, Operand::Value(v) if varying.contains(v)).then(|| starts_known(operand)).flatten()
                     };
-                    // DEVIATE IPACP-LOOPS (owner x86-m64, exit 2026-11-24):
-                    // gcc's hint counts any known trip count; here a loop the
-                    // unroller cannot take whole (`MAX_PEEL_TIMES`, gcc's
-                    // `max-completely-peel-times`) is grown by the clone's
-                    // inlining instead: m64 nbody -O2 655 -> 1189 B for 3
-                    // instructions, recpow 1207 -> 3060 B.
-                    let reach = |bound: &Operand, counter: &Operand| {
-                        let (Some(start), Some(end)) = (moving(counter), number(bound)) else { return false };
-                        !peel_limited || (end - start).abs() <= MAX_PEEL_TIMES
-                    };
+                    let reach = |bound: &Operand, counter: &Operand| moving(counter).is_some() && number(bound).is_some();
                     compared.operands.len() == 2
                         && ((constant(&compared.operands[0]) && reach(&compared.operands[0], &compared.operands[1]))
                             || (constant(&compared.operands[1]) && reach(&compared.operands[1], &compared.operands[0])))

@@ -2,7 +2,7 @@
 
 # Passes
 
-From the `//!` headers of `crates/opt/llrm-transforms/src`: 326 documented, 0 undocumented.
+From the `//!` headers of `crates/opt/llrm-transforms/src`: 325 documented, 0 undocumented.
 
 The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipeline every driver runs: the order of the passes, the per-body fixed point, and which options switch them off.
 
@@ -156,7 +156,6 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | floatfold | Replaces floating values [`llrm_analysis::floatfacts`] proves exact by their constants, and applies the algebraic freedoms an operation's fast-math flags give. | Inside [`crate::fold`](fold.md), every time fold runs, which is the pass list's | [floatfold](floatfold.md) |
 | floativ | A counter that steps a `float` or `double` by a constant becomes an `i32` counter, so ScalarEvolution can count the loop. | [`crate::indvars`](indvars.md), first, as the pin runs it. | [floativ](floativ.md) |
 | floatloop | Runs a counted loop of exact float work in memory as its last trip alone, from the memory the earlier trips leave, which [`llrm_analysis::floatfacts`] proves. | Per-body pipeline, after `lcssa` and before `hoist`: LICM may move an | [floatloop](floatloop.md) |
-| fmuladdsplit | Splits an `llvm.fmuladd` whose product a loop does not change, so that LICM hoists the multiply. | Named by `pipeline`. | [fmuladdsplit](fmuladdsplit.md) |
 | fold | Replaces every integer value [`llrm_analysis::consts`] knows by its constant, folds a pure operation on each edge of a join, and puts compares and identities in canonical form. | Second in the per-body pipeline, after `sroa`, and again after the header | [fold](fold.md) |
 | gepbyteindex | The index of an `inbounds` `gep` into a small global is a byte. | In the strength slot after `gepoffset`; option `gepbyteindex`; only for a | [gepbyteindex](gepbyteindex.md) |
 | gepoffset | Moves the constant an index adds into a `gep` of its own, where address modes take it as a displacement: `a[i + 8]` then needs no add, and no register for the sum, to reach its element. | Once, after the body fixed point and after `hoist`: a hoisted constant `gep` | [gepoffset](gepoffset.md) |
@@ -317,7 +316,7 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | tailcallelim | Tail calls are marked, and a function's calls to itself in tail position become a loop, as LLVM's `TailCallElim`. | As `tailrec`, the name its option (`sibcalls`) and slot (`tailrec@688`) | [tailcallelim](tailcallelim.md) |
 | tailmerge | The blocks that end the function with the same terminator become one block each: SimplifyCFG's `tailMergeBlocksWithSimilarFunctionTerminators`. | Named by `fold`, `jumps`, `simplifycfg`. | [tailmerge](tailmerge.md) |
 | transform | The helpers [`crate::gvn`], [`crate::dead`], [`crate::decide`], share: equal calls, liveness of values, and cleanup of phis after an edge goes. | [`crate::gvn`](gvn.md) calls `equal_calls` on each function it numbers; | [transform](transform.md) |
-| trial | The state a target's driver and a pass share for a trial compile: the module is compiled again with one decision of the pass reversed, and the driver keeps whichever result it prices smaller or cheaper. | Named by `assemble`, `inlinecost`, `jumpthreading`, `llc`, `looprotate`, `loopunrollpass`, `lsr_pass`, `price`, `process`, `simpleloopunswitch`, `switchlookup`, `tti`, `walk`. | [trial](trial.md) |
+| trial | The state a target's driver and a pass share for a trial compile: the module is compiled again with one decision of the pass reversed, and the driver keeps whichever result it prices smaller or cheaper. | Named by `assemble`, `inlinecost`, `jumpthreading`, `llc`, `looprotate`, `loopunrollpass`, `lsr_pass`, `process`, `simpleloopunswitch`, `switchlookup`, `tti`, `walk`. | [trial](trial.md) |
 | trivialunswitch | A branch in a loop's header on a loop-invariant condition, one side of which leaves the loop, is decided in the preheader instead of on every trip. | In the function pipeline's fixed point, after `loopmotion` and before | [trivialunswitch](trivialunswitch.md) |
 | trunc_inst_combine | An expression graph that ends in a `trunc` is evaluated at the narrow width, as LLVM's `TruncInstCombine` (a part of `AggressiveInstCombine`). | As `aggressive-instcombine@678`, after `instcombine` and before `tailrec` | [trunc_inst_combine](trunc_inst_combine.md) |
 | twoentryphi | A two-entry phi that a branch chooses between becomes a `select`, the arms' cheap code hoisted into the branch's block: the `foldTwoEntryPHINode` step of SimplifyCFG. | Named by `alwaysundef`, `branchtocommon`, `condstores`, `condtocond`, `constanthoisting`, `hoistcommon`, `icmpchain`, `knownpred`, `loopdeletion`, `loopsplit`, `simplifycfg`, `sinkcommon`, `speculate`, `switcharms`, `switchdead`, `switchlookup`, `switchopt`, `switchphi`, `switchpow2`, `switchrange`, `switchreduce`, `switchselect`, `switchvalue`, `undefpred`. | [twoentryphi](twoentryphi.md) |

@@ -68,33 +68,6 @@ static ADDRESS_FORMS: LazyLock<Vec<AddressForm>> = LazyLock::new(|| {
     llrm_target::addressing::forms(include_str!("machines/datalayout.toml")).expect("datalayout.toml parses")
 });
 
-/// The target's tuning. DEVIATE: a multiply by a constant the pin leaves an
-/// `imul` (13-42 clocks on a 486, Intel 240440-002 Table 10.1) is, at -O1..-O3,
-/// the shift/`lea` chain of fewest clocks on the CPU's table with no byte term,
-/// as a shift-and-add search does (`arithmetic::chain_by_clocks`, SD446); -Os
-/// keeps bytes. x_iir was 2.17x gcc's clocks. Owner llrm-target-x86-m32.
-///
-/// DEVIATE M32-MUL-O1-CHAIN (owner llrm-target-x86-m32, exit 2026-11-24,
-/// re-dated 2026-11-11 from 2026-11-10; the O1 rule is strict per axis, so the
-/// exit is a priced choice that keeps the chain only where its clocks and bytes
-/// are both no worse; oversight 2026-11-08: a Pareto chain search, equal clocks
-/// and fewer bytes, replaces the fewest-clocks chain; per-site pricing stays
-/// unshipped, it moves no row). Open vs the byte bar: bintree +32, recpow +29,
-/// x_spill_store_order +54 B (also tail_calls_edges +32, stft_fixed +32,
-/// copy_runs +40 against the `imul` build). At -O1
-/// the chain is the trade against the pin's `imul` (`x * 1664525`: 29 B and ~9
-/// clocks against 6 B and 13-42), not a Pareto win. harness code bytes /
-/// simulated clocks at -O1, chain | `imul` | best gcc/clang (2026-11-08):
-/// x_iir 141/49.5k | 111/130.5k | 122/60.0k; mul_constants 2285/132.6k |
-/// 1782/287.0k | 1777/142.2k; urem_eq 467/792k | 340/1444k | 374/1468k;
-/// bintree 308/74.0k | 282/79.4k | 276/84.1k; recpow 267/442k | 220/532k |
-/// 238/575k; x_spill_store_order 687/82.2k | 611/99.5k | 633/103.3k;
-/// copy_runs 818/6.3k | 778/8.3k | 964/8.1k. The chain wins clocks 7-62% for
-/// 26-503 B; it is above the best byte bar on the first six rows, the `imul`
-/// above the clock bar on x_iir and mul_constants. Exit (if ever): a general
-/// mechanism with the chain's clocks and `imul`-like bytes (a shorter chain
-/// search, or the block's frequency pricing the choice).
-///
 /// A code byte costs the CPU's instruction-cache fill, once per run: a line's
 /// fill clocks over its bytes (`line_fill_clocks` / `cache_line` of the CPU's
 /// sheet; 486: 5 / 16 = 312 milliclocks), so `speed_milliclocks_per_byte` is
@@ -105,16 +78,14 @@ pub const TRIAL_INSTS_MAX: usize = 2000;
 fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning {
     let per_byte = llrm_target::timings::derived_byte_rate(costs.cache_line, costs.line_fill_clocks);
     llrm_mir::target::Tuning {
-        multiply_by_clocks: true,
         stores_merge_in_backend: true,
-        // DEVIATE INLINE-BARS-M32 (owner llrm-target-x86-m32-b, exit
-        // 2026-12-20): see `Tuning::inline_threshold_o1`. gcc's -O1 inlines
-        // less than the pin's 225: QB m32 O1 text sat over the best of gcc and
-        // clang by 111028 B (82 of 126 modules); 125: -5512 B (80 cells),
-        // instructions 0.8192 of best (225: 0.8186). -O2 and -O3 keep the
-        // pin's bars (225, 250): QB strings -O2 left `strg_alloc` (cost 135)
-        // a call under 125.
-        inline_threshold_o1: Some(125),
+        // DEVIATE INLINE-BARS-M32 (owner x87, exit 2026-12-31): the number is
+        // the pin's 225; stating a level entry at all clears `pins_bar`, so
+        // -O1 also refuses an inline whose bytes cost more than it saves
+        // (`grows_more_than_it_saves`). That cut is the deviation: without it
+        // QB's m32 -O1 text goes over the best of gcc and clang (row
+        // INLINE-BARS-M32).
+        inline_threshold_o1: Some(225),
         // TRIAL-CAP (`Tuning::trial_insts_max`): the pin builds once. A module
         // with a function of more than
         // `TRIAL_INSTS_MAX` IR instructions takes no -Os trial: each re-runs
@@ -123,7 +94,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // change, +0.087% bytes in all; caps of 5000 and 10000 change
         // nothing.
         trial_insts_max: Some(TRIAL_INSTS_MAX),
-        // DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2026-11-24): fill_nest
+        // DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2026-12-31): fill_nest
         // -O2 filled 4096 words by a loop, 5 clk a word, where `rep stosw`
         // is 4.
         fills_pattern_at_speed: true,
@@ -140,6 +111,10 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // phase is chosen for its calls, and push or reserve is decided in
         // encoded bytes (rows M32-CFO-BYTES-OS/-O2).
         call_frames_in_bytes: true,
+        // x86-m32 -O1..-O3 are judged by executed instructions: `movzx` is one
+        // (QB m32 instructions:u -5.9%, x_strlen +348 k clk on the 486 is its
+        // cost).
+        extension_by_count: true,
         pops_arguments_cold_only_at_size: true,
         pushes_pad_at_size: true,
         // DEVIATE X87-FCMP-AH at -O1 (owner x87-c, exit 2026-11-24): `sahf`,
@@ -175,7 +150,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // 84 -> 85 B (best 74), an unrotated inner loop changes the outer
         // loop's registers (cause card to the greedy owners).
         rotation_guard_must_fold_at_size: true,
-        // DEVIATE ROTATION-TRIAL (owner x86-m32, exit 2026-12-05, with
+        // DEVIATE ROTATION-TRIAL (owner x86-m32, exit 2026-12-31, with
         // RS1): a counted loop RS1 rotates is also tried unrotated in a second
         // compile, kept only if the object is smaller. Os, 98 cells, unrotated
         // everywhere: 21 smaller (x_jpeg_fixed -213 B, x_radix -20,
@@ -194,32 +169,22 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // +212 B); no grown cell crosses the best bar.
         // see `Tti::load_pre_off_at_size`.
         load_pre_off_at_size: true,
-        // DEVIATE UNROLL-O1 (owner x86-m32, exit 2026-11-27,
+        // DEVIATE UNROLL-O1 (owner x86-m32, exit 2026-12-21,
         // with `unroll_at_o1`): at -O1 a full unroll is made only where its
         // simulated cost does not exceed the rolled loop's size; O1 is strict
         // (no cell larger), gcc's complete unroll is size-neutral.
         unroll_never_grows_at_o1: true,
-        // DEVIATE UNROLL-O1-TRIAL (owner x86-m32-c, exit 2026-12-05, with
-        // UNROLL-O1): a loop that rule refuses is unrolled by the pin's
-        // threshold (150 units,
-        // `UnrollThresholdDefault`) in a second compile, kept only if neither
-        // the bytes nor the executed work grow. x_life O1: the 3x3 nest
-        // unrolled is -15 B and -62% clk (the rolled nest spills); matmul O1
-        // is +1601 B and stays rolled.
-        unroll_trial_at_o1: Some(150),
+        // DEVIATE UNROLL-O1: see `Tuning::unroll_early_exits_never_grow_at_o1`.
+        unroll_early_exits_never_grow_at_o1: true,
+        // No -O1 unroll trial (UNROLL-O1-TRIAL, dropped at m32 2026-12-03):
+        // -O1 is judged by instructions, and it cost them.
         unroll_trial_nests_only: true,
         // DEVIATE UNROLL-OS-TRIAL (owner x86-m32, exit 2026-12-21):
         // see `Tuning::unroll_trial_at_size`. gcc completely peels a small loop
         // at -Os when the code does not grow (x_life: the 3x3 window, 360 ->
         // 347 B).
         unroll_trial_at_size: Some(30),
-        // DEVIATE UNROLL-O1A (owner x86-m32, exit 2026-11-27, with UNROLL-O1):
-        // the -O1 rule analyses the folds of up to 16 trips,
-        // gcc's `max-completely-peel-times`, not the pin's 10 (a 16-trip loop
-        // over a constant table folds to nothing and stayed rolled: 64 -> 158
-        // B).
-        unroll_o1_analyzed_trips: Some(16),
-        // DEVIATE SD443 (owner x86, exit 2026-11-24: a constant-argument pass
+        // DEVIATE SD443 (owner x86, exit 2026-12-31: a constant-argument pass
         // after inlining, as gcc's IPA-CP): a function called directly only
         // after inlining keeps its address-taken parameters through the pin's
         // one IPSCCP; a second one after promotion folds them. m32
@@ -238,11 +203,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // is `setb; setb; and; cmp 1; jne`, 20% more clocks; a pair the DAG
         // folds to one compare stays merged.
         merged_condition_clocks: 2 * costs.set + 2 * costs.add - costs.branch,
-        // DEVIATE LSR-OUTER (owner x86-m32, exit 2026-12-22):
-        // see `Tuning::multiply_clocks`.
-        multiply_clocks: costs.multiply,
-        loop_carried_clocks: costs.store + costs.load,
-        counter_exit_compare_clocks: costs.add,
         rep_stos_at_size: true,
         rep_movs_at_size: true,
         // DEVIATE MOVE-RATIO-OS (owner x86-m32, exit 2026-12-21, measured
@@ -261,21 +221,14 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         x87_share_negated_products: true,
         unroll_promotion_fits_x87_stack: true,
         lsr_size_order: true,
-        // DEVIATE IU1-M32 (owner x86-m32, exit 2026-11-24): the m64 entry at
-        // m32; see
-        // `Tti::lsr_users_in_use_list_order`. x_transpose -O1 139,335 ->
-        // 122,886 clk, 237 -> 217 B.
+        // LLVM's order: `IVUsers` walks use lists.
         lsr_users_in_use_list_order: true,
         // DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22):
         // see `Tuning::lsr_phi_operand_uses`.
         lsr_phi_operand_uses: true,
-        // DEVIATE FMULADD-SPLIT (owner x87-c, exit 2026-11-24): see
-        // `Tti::splits_invariant_fmuladd`.
-        splits_invariant_fmuladd: true,
         sink_spares_ranges: true,
         promote_va_list: true,
         branch_compare_trees_at_size: true,
-        inline_never_grows_without_rate: true,
         jump_threading_latch_trial_at_size: true,
         switch_lookup_trial_at_size: true,
         // DEVIATE JT-BYTES (owner x86-m32, exit 2026-12-21): see
@@ -290,7 +243,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // queens -O3 87,134 -> 79,866 clk and 12,765 -> 9,059 B, x_matmul_f
         // -O3 -1.3% and -535 B, x_ld_dot/fma_chain/sum/max -O2 -91..-154 B.
         backward_threading: false,
-        // DEVIATE SINK-COMMON-SIZE-M32 (owner x86-m32, exit 2026-12-05): the
+        // DEVIATE SINK-COMMON-SIZE-M32 (owner x86-m32, exit 2026-12-31): the
         // pin sinks common code in the late `SimplifyCFG` only; gcc's
         // crossjumping merges the tails of copies at size. QB synth.c m32 Os
         // 35,527 -> 11,814 B, identical output (row M32-SINK-COMMON-SIZE).
@@ -302,7 +255,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // Not priced: cost 1 takes exec.o at Os 1.7-3.1% fewer instructions
         // for +614 B and two counted cells (row M32-SINK-COMMON-PHI).
         sink_common_phi_cost: 0,
-        // DEVIATE OB1 (owner x86-m32, exit 2026-11-27, `unrollbound.rs`; -O3
+        // DEVIATE OB1 (owner x86-m32, exit 2026-12-31, `unrollbound.rs`; -O3
         // only, as gcc grows code only there): gcc
         // completely peels a loop whose trips the object it indexes bounds
         // (max-completely-peel-times 16); the pin does not. x_matmul_f /
@@ -313,7 +266,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // left None. The m64 x_matmul_f size gap (ours 1751 B, pin 2296 B, 50
         // packed ops) is vector-shaped: vector-deferred list.
         unroll_object_bound: Some(16),
-        inline_o1_milliclocks_per_byte: per_byte,
         // DEVIATE INL-O1 SIZE (owner m32-o1-small, exit 2026-11-14): the
         // inliner counts a callee in bytes of encoded code by instruction kind
         // (`sizes`), not one unit an instruction scaled by a fitted 3.5.
@@ -334,7 +286,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         inline_o1_weighs_entry: true,
         x87_zero_fill_at_size: true,
         speed_milliclocks_per_byte: per_byte,
-        // DEVIATE REPFILL (owner x86-m32, exit 2026-11-27): at -Os a constant
+        // DEVIATE REPFILL (owner x86-m32, exit 2026-12-31): at -Os a constant
         // fill is `rep stos` where its stores take more bytes and are more
         // than MaxStoresPerMemsetOptSize (the pin keeps up to that many
         // stores; lru -Os: 7 stores were `rep stosd`, 201 clk against
@@ -366,7 +318,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE LASTCALL-COLD (owner x87, exit 2026-12-31):
         // see `Tuning`.
         inline_last_call_in_cold_site: true,
-        // DEVIATE SZ1 (owner x86-m32, exit 2026-11-20): D11 holds at -Os, so a
+        // DEVIATE SZ1 (owner x86-m32, exit 2026-12-31): D11 holds at -Os, so a
         // callee whose copies grow the code stays a call (called_once_os:
         // gcc -Os does; the pin inlines it).
         inline_size_guard_at_size: true,
@@ -374,25 +326,17 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // see Tuning. The pin inlines these copies too.
         inline_outline_trial_at_size: true,
         inline_outline_trial_max_callees: Some(8),
-        // DEVIATE SZ2 (owner x86-m32, exit 2026-11-20): -Os keeps a once-called
-        // callee whose copy grows the code (gcc does; the pin copies it).
+        // DEVIATE SZ2-M32 (owner x86-m32, exit 2026-12-31; row SZ2-M32): -Os
+        // keeps a once-called callee whose copy grows the code (gcc does; the
+        // pin copies it).
         inline_size_guard_single_site: true,
         // The SZ1 guard yields where the pin's `updateThreshold` raises an
         // `inlinehint` callee to 325 at an `optsize` caller (QuickrBasic
         // operands.c: `hot_int` into its wrappers).
         inline_size_guard_yields_to_inlinehint: true,
-        // DEVIATE SZ1-HOT (owner x86-m32-b, exit 2026-12-05): see `Tuning`.
-        inline_size_hot_growth_percent: Some(100),
         // DEVIATE MEMSET-GAP (owner x86-m64, exit 2026-12-31):
         // see `Tuning`.
         memset_gap_merge_at_size: true,
-        // DEVIATE SZ3 (owner x86-m32, exit 2026-11-20): an -Os SZ2 trial also
-        // inlines the sites its splice brings. The pin inlines callee-first
-        // (`bar` into `foo`, cost 15 < 75, then `foo` into
-        // `main`); the size guard prices each edge alone and keeps both calls.
-        // byvalue_struct_address
-        // -Os 147 -> 39 B (clang 23), 176 m32 programs, no other cell moves.
-        inline_chain_trial: true,
         // DEVIATE REC-2: gcc 15.2's `max-inline-recursive-depth` 8 and
         // `max-inline-insns-recursive` 450, at -O2/-O3 (never -Os). Owner w9,
         // exit 2026-11-24.
@@ -422,6 +366,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // +2434 B and x2.25 (fib x12.4). Exit 2026-12-21: re-measured; it goes
         // when the pin's is no worse.
         recursive_inlining_depth: Some((2, 2)),
+        // DEVIATE REC-11 (owner x86-m32, exit 2026-12-31): the byte rate
+        // prices the copies of a recursion that exposes only its calls.
+        recursion_milliclocks_per_byte: Some(per_byte),
         // A callee that keeps more than eax/ecx/edx live pushes and pops ebx,
         // esi, edi, ebp once per call: the trial's clocks saved count it.
         callee_saved: Some((3, 4, costs.argument + costs.pop)),
@@ -436,9 +383,11 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // No ipa-cp clones at -O3, as the pin: they cost +2.5% bytes and +1.6%
         // compile for 0.59% fewer instructions (IPACP-O3 ended 2026-11-26).
         // `-fipa-cp-clone` asks for them.
-        // DEVIATE IPACP-DEPTH (owner x86-m32-b, exit 2026-11-24): gcc's depth.
+        // DEVIATE IPACP-DEPTH (owner x86-m32, exit 2026-12-31, row
+        // IPACP-DEPTH): gcc's depth, only under `-fipa-cp-clone`.
         ipa_cp_max_clones: 8,
-        // DEVIATE LSR-SPILL-PRICE (owner x86-m32-b, exit 2026-11-24): two
+        // DEVIATE LSR-SPILL-PRICE (owner x86-m32, exit 2026-12-31, row
+        // LSR-SPILL-PRICE): two
         // registers past the file. x_sf_sub/add/mul/i2d hold 9 other values
         // (-6..-9%); sfm16_float_cmp holds 7 and its pointer step is not
         // spilled (22,268 clk, +3.6% without it).
@@ -467,7 +416,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // -1 (ring) and +1 (tile). `modelclk.py` does not price the prefix
         // (ring 60354 clk either way), so there is no clock re-measure yet.
         prefixed_16_bit_counters: true,
-        // DEVIATE REC5-1 (owner x86, exit 2026-11-20), not at -Os:
+        // DEVIATE REC5-1 (owner x86, exit 2026-12-31), not at -Os:
         // see `Tuning::ipsccp_widen_keeps_sign`.
         ipsccp_widen_keeps_sign: true,
         ..llrm_mir::target::Tuning::PIN
@@ -518,7 +467,7 @@ impl llrm_target::Target for M32 {
         "x86-m32"
     }
 
-    // DEVIATE LEAF-FOLD-OS (owner m32, exit 2026-11-20): the pin keeps each
+    // DEVIATE LEAF-FOLD-OS (owner x86-m32, exit 2026-12-31): the pin keeps each
     // `mov imm; jmp` leaf of a sparse switch (PHIElimination.cpp L841, L858,
     // L879 split an edge only for a value live out past the phis, so the
     // leaf stays and costs a `jmp`); at -Os the constant is made in the
@@ -535,10 +484,11 @@ impl llrm_target::Target for M32 {
         |size| (!size).then_some(llrm_target::LICM_LARGE_SWITCH)
     }
 
-    // DEVIATE SPLIT-PARAMS (owner x86-m32-b, exit 2026-11-24): the pin has no
+    // DEVIATE SPLIT-PARAMS (owner x86-m32, exit 2026-12-31): the pin has no
     // such split; its entry copy of an argument into a kept register (RA
     // placement) blocks ShrinkWrap. gcc's IRA splits it
-    // (`split_live_ranges_for_shrink_wrap`).
+    // (`split_live_ranges_for_shrink_wrap`). Not at -Os (`flow.rs`), where it
+    // lost on bytes and instructions.
     fn splits_params_for_shrink_wrap(&self) -> bool {
         true
     }
@@ -966,17 +916,6 @@ mod tests {
         assert_eq!([stop(false), stop(true)], [Some(25), None]);
     }
 
-    /// m32's inline bar is 125 at -O1 and the pin's at -O2 and -O3: gcc's -O1
-    /// inlines less than the pin's 225 (QB m32 text +111028 B over the best
-    /// bar).
-    #[test]
-    fn test_m32_inlines_below_the_pins_bar_at_o1_only() {
-        use llrm_mir::tti::Tti;
-        let tuning = super::tuning(&llrm_mir::target::OperationCosts::default());
-        let tti = llrm_x86::tti::X86::of_cpu("i486").unwrap().with_tuning(tuning);
-        assert_eq!([1, 2, 3].map(|level| tti.inline_threshold_at_level(level)), [Some(125), None, None]);
-    }
-
     /// A loop header's alignment pad had a 10 byte limit (gcc's `.p2align
     /// 4,,10`, the retired SD545) where the pin's X86 sets none: it left the
     /// header misaligned and the layout off the pin's.
@@ -1001,15 +940,18 @@ mod tests {
         assert_eq!(tuning.narrow_divide_live_limit, pin.narrow_divide_live_limit);
         assert_eq!(tuning.mul_chains_hot_at_size, pin.mul_chains_hot_at_size);
         assert_eq!(tuning.frame_slot_add_with_saved, pin.frame_slot_add_with_saved);
+        // SZ3, dropped 2026-12-03: without it QB m32 Os -25 B, the C corpus
+        // +10 B.
+        assert_eq!(tuning.inline_chain_trial, pin.inline_chain_trial);
     }
 
-    /// #9101 narrowed every target's -O1 unroll trial to nests; only m32 was
-    /// fit on that (a lone loop paid in 1 of 46 programs), so m32 says so
-    /// itself.
+    /// -O1 is judged by instructions: the trial put back unrolls that saved up
+    /// to 35% of them (`x_spill_store_order` 47,087 against 30,770).
+    /// #9101's nests-only fit stays.
     #[test]
-    fn test_the_o1_unroll_trial_takes_nests_only() {
+    fn test_m32_makes_no_o1_unroll_trial() {
         let tuning = super::tuning(&llrm_mir::target::OperationCosts::default());
-        assert!(tuning.unroll_trial_at_o1.is_some() && tuning.unroll_trial_nests_only);
+        assert!(tuning.unroll_trial_at_o1.is_none() && tuning.unroll_trial_nests_only);
     }
 
     /// QuickrBasic `repl.c` -O2: ipa-cp cloned `read_file` eight times (a

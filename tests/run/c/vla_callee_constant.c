@@ -3,10 +3,11 @@
 /* Static functions with a variable-length array, called with constants and from a loop: inlined, the arrays are frame slots or bracketed by stacksave/stackrestore and no call is left (#8939 left the calls). */
 extern void report(long value);
 
-static int vla(int n)
+static long vla(int n)
 {
     int a[n];
-    int i, s = 0;
+    int i;
+    long s = 0;
 
     for (i = 0; i < n; i++)
         a[i] = i * i;

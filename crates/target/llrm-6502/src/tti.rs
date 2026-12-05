@@ -240,10 +240,12 @@ impl Tti for Mos6502 {
         true
     }
 
-    /// DEVIATE OS-INLINE-TRIAL (speed; owner 6502, exit 2026-12-20, row
+    /// DEVIATE INLINE-SPEED-TRIAL (owner 6502, exit 2026-12-20, row
     /// 6502-INLINE-RATE): a copy the rate refused is built inlined as well
     /// and kept where the finished program wins in clocks at 3 a byte
-    /// (`driver::inline_pays`).
+    /// (`driver::inline_pays`). Exit: the inliner's own price sees what a copy
+    /// folds and what the outliner shares, and copy_runs and split_loops are
+    /// no larger in clocks + 3 B at -O2 and -O3 without the trial.
     fn speed_inline_finished_trial(&self) -> bool {
         true
     }
@@ -329,17 +331,6 @@ impl Tti for Mos6502 {
         std::env::var_os("LLRM_6502_WIDEN_RETURNS").is_none_or(|value| value != "0")
     }
 
-    /// DEVIATE UNROLL-SPEED-TRIAL (owner 6502, exit 2026-11-24, the z80's
-    /// translated: `driver::speed_unroll_trial`): the module compiled again at
-    /// -O2 and -O3 with only the unrolls that add no bytes, and kept if it is
-    /// fewer bytes. The pin's early unroll takes a loop of an inlinable callee
-    /// unpriced and the inliner then declines the unrolled body
-    /// (memmove_overlap -O3: `fill`, 32 trips, 14 B rolled, 161 B unrolled,
-    /// inline cost 130 against a threshold of 130).
-    fn unroll_speed_trial(&self) -> bool {
-        true
-    }
-
     /// DEVIATE UNROLL-TRIAL-NEST: see `Tti::unroll_trial_analyzed_at_speed`.
     fn unroll_trial_analyzed_at_speed(&self) -> bool {
         true
@@ -350,7 +341,8 @@ impl Tti for Mos6502 {
         true
     }
 
-    /// DEVIATE OS-INLINE-TRIAL (owner 6502-c, exit 2026-12-05): the byte model
+    /// DEVIATE OS-INLINE-TRIAL-6502 (owner 6502, exit 2026-12-31; measured at
+    /// `driver::trial_inlined`): the byte model
     /// is within 25% of the written bytes for two functions in three; a
     /// module over 512 instructions takes seconds to compile once
     /// (div_constants_long -Os: 3.0 s, 13.0 s with the trial).
@@ -362,7 +354,7 @@ impl Tti for Mos6502 {
     /// made LSR leave all of them (shrink_wrapped_frame: `n * i` a 32-bit
     /// multiply per trip, 56k of its 64k clocks). Not 16: with it the
     /// switch_* and byval_inline cells grew on both axes (DEVIATE LSR-N,
-    /// exit 2026-11-20).
+    /// owner 6502, exit 2026-12-31).
     ///
     /// 16 since 2026-11-10: `n8` made LSR leave every `p16` pointer and index,
     /// so `g[i]` over 54-byte rows called `__mulhi3` each trip (rep_count at

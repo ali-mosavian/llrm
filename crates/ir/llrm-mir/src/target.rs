@@ -54,12 +54,11 @@ pub struct Tuning {
     /// clocks nor bytes may grow), by the rate where it is not. false: the
     /// pin's, which forms the memset whenever the stores allow.
     pub price_fills: bool,
-    /// A multiply by a constant at speed is the chain of fewest clocks the
-    /// CPU's table gives, with no byte term (the search at
-    /// -O1..-O3); false: the chain where `speed_milliclocks_per_byte` pays
-    /// for its bytes.
-    pub multiply_by_clocks: bool,
-    /// DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2026-11-24): isel fills a
+    /// DEVIATE SD446-MUL-M16: a multiply by a constant the pin leaves an `imul`
+    /// is the clock chain where `speed_milliclocks_per_byte` pays for its
+    /// bytes (m16 -O2); false: the pin's `imul`.
+    pub multiply_chains_at_speed: bool,
+    /// DEVIATE MEMSET-PATTERN-SPEED (owner x86, exit 2026-12-31): isel fills a
     /// word or dword pattern with `rep stosw`/`rep stosd`, so
     /// `LoopIdiomRecognize` forms the fill with no `memset_pattern16` and the
     /// pre-ISel store loop is not made, at the speeds the fill's price pays
@@ -76,11 +75,16 @@ pub struct Tuning {
     /// push-or-reserve verdict priced in encoded bytes (`callframe.rs`).
     /// false: the pin's, phase 0 and ~3-byte estimates.
     pub call_frames_in_bytes: bool,
+    /// Whether a zero-extending byte or word load is priced as one instruction
+    /// (the pin's: `movzx` always, never `xor r,r; mov rl,m`), not by the
+    /// 486's clocks. The x86 `-O1`..`-O3` judge counts executed instructions.
+    /// false: priced by the timing table (`Profile::widens_load`).
+    pub extension_by_count: bool,
     /// With `pops_arguments_at_size`: only in a block that runs at most once a
     /// call of the function. A pop is 4 clocks on the 486, the add 1: in a
     /// loop the pops cost more than the bytes they save.
     pub pops_arguments_cold_only_at_size: bool,
-    /// DEVIATE PAD1 (owner x86-m32-b, exit 2026-11-27): at -Os a `sub sp,4`
+    /// DEVIATE PAD1 (owner x86-m32, exit 2026-12-31): at -Os a `sub sp,4`
     /// that is not the frame's is a push of a dead register (gcc's `i386.md`
     /// peephole2: `sub esp,4` is 3 bytes, `push eax` 1; a clock each). false:
     /// the pin keeps the `sub` (clang -Oz too).
@@ -95,9 +99,9 @@ pub struct Tuning {
     /// where the inline `rep movs` that replaces it is more bytes.
     pub libc_memcpy: bool,
     /// DEVIATE SD446: a divide by a constant is chosen against the
-    /// multiply-high sequence by clocks plus bytes at
-    /// `speed_milliclocks_per_byte` (`hardware_divide_wins`); false: the
-    /// clocks and margin alone.
+    /// multiply-high sequence, in size-optimized code, by clocks plus bytes at
+    /// `size_milliclocks_per_byte` (`hardware_divide_wins`); false, and at
+    /// speed: the clocks and margin alone.
     pub divide_by_bytes: bool,
     /// A divide by a constant of a type narrower than a word keeps its `div`
     /// (DIV-OPTSIZE-1) only while at most this many values are live across it;
@@ -143,7 +147,12 @@ pub struct Tuning {
     /// the folding the analysis simulates does not exceed the rolled loop's
     /// size (gcc's size-neutral complete unroll); false: the pin's thresholds.
     pub unroll_never_grows_at_o1: bool,
-    /// DEVIATE UNROLL-O1-TRIAL (owner x86-m32-c, exit 2026-12-05): the unrolled
+    /// DEVIATE UNROLL-O1: a loop that can leave early (a search) keeps a
+    /// compare and an exit in every copy, so unrolling it grows the code and
+    /// saves little; under the byte price at speed it was taken anyway (QB m32
+    /// -O1: 6,287 B). false: the byte price alone.
+    pub unroll_early_exits_never_grow_at_o1: bool,
+    /// UNROLL-O1-TRIAL: the unrolled
     /// size, in the unroll units, up to which a loop the -O1 rule above
     /// refused is unrolled on trial; the driver compiles the module again
     /// and keeps the unroll only if neither its bytes nor its executed work
@@ -195,6 +204,17 @@ pub struct Tuning {
     pub frame_slot_add_with_saved: bool,
     /// `Tti::inline_trial_cold_margin`.
     pub inline_trial_cold_margin: i64,
+    /// DEVIATE INL-O1-TRIAL-M64 (owner x86-m64, exit 2026-12-31, measured
+    /// 2026-12-02 by ablation on QB m64 -O1: -36,337 B whole, synth.c -36,576 B
+    /// (101,188 -> 65,572; gcc-15 78,980, the pin's clang 105,306), 15 files
+    /// worse (max +240 B), 22 better; instructions:u of the 14 bench programs
+    /// +0.39% geomean, for_int +4.15%): `inline_size_bytes` at -O1 alone (the
+    /// byte-measured size view, the second round, and the trial of a callee the
+    /// bound refused, kept where the caller comes out smaller); the -O2 and
+    /// -O3 callers keep the units. False: the bound's verdict stands. arm64
+    /// (DEVIATE INL-O1-TRIAL-ARM64) has no byte view: the second round and the
+    /// trial run in units.
+    pub inline_trials_at_o1: bool,
     /// DEVIATE RL-EXITING-LATCH (owner x86-m32, exit 2026-12-22, measured
     /// 2026-12-01 by ablation (the pin's value for this id, stamp d41ccca1c3),
     /// the pin's minus ours: mandel m32 -O1 +1.9% clk (+11,253), -O2/-O3 +1.8%,
@@ -206,10 +226,6 @@ pub struct Tuning {
     /// (`Tti::inline_size_view`), not in the pin's units of one per
     /// instruction. false: the pin's units.
     pub inline_size_bytes: bool,
-    /// DEVIATE INL-O1 (owner x86-m32, exit 2026-11-24): where no byte rate is
-    /// stated (-O1), an inline that stays is held to the -Os bound (the callee
-    /// copied only if it does not grow the code); false: the pin's threshold.
-    pub inline_never_grows_without_rate: bool,
     /// DEVIATE SWITCH-LOOKUP-TRIAL (owner x86-m32, exit 2026-12-21, measured
     /// 2026-11-30 QB m32 -Os: ours is -24 B vs the pin 2 of 126 modules): at
     /// -Os the module is compiled again with the switches
@@ -235,10 +251,6 @@ pub struct Tuning {
     pub jump_threading_latch_trial_at_size: bool,
     /// DEVIATE OB1: see `Tti::unroll_object_bound`.
     pub unroll_object_bound: Option<u32>,
-    /// With `inline_never_grows_without_rate`: what a byte of growth costs an
-    /// -O1 inline, in thousandths of a clock, against the call's latency at
-    /// the site's frequency. m32: half the -O2 rate (-O1 weighs code size).
-    pub inline_o1_milliclocks_per_byte: i64,
     /// Thousandths of a byte one unit of the inliner's code size is: the
     /// units count instructions (one each, a call 3 to 5), the bytes a callee
     /// takes are 3.5 to 5 times that on x86 (22 callees of the m32 O1 corpus:
@@ -250,7 +262,9 @@ pub struct Tuning {
     /// x_sf_mul 82587 -> 88263 (88107). Recovery: weigh callee size against
     /// the site's frequency and loop depth.
     pub inline_o1_unit_bytes_milli: i64,
-    /// DEVIATE INL-O2 (rate; owner x86-m32, exit 2026-11-22): what a byte of
+    /// DEVIATE INL-O2 (rate; owner x86-m32, exit 2026-12-31, measured
+    /// 2026-12-03 by ablation, m32 -O1: the pin's threshold is QB +14,213 B,
+    /// vsgcc +10,086 B and +0.11% instructions; row INL-O2): what a byte of
     /// growth is worth, in thousandths of a clock, to a speed caller's inline
     /// (`Tti::speed_inline_milliclocks_per_byte`; the pin has no such rule).
     /// m32 keeps it for trials only (`speed_inline_rate_cuts_under_bar`).
@@ -292,17 +306,9 @@ pub struct Tuning {
     /// re-run against the best external (not yet measured); mul by the
     /// frequency of the call's own loop depth, or the row stays to the exit.
     pub inline_o1_weighs_entry: bool,
-    /// Trips the -O1 no-growth rule above analyses for folds: the pin's
-    /// `-unroll-max-iteration-count-to-analyze` (10) when `None`.
-    pub unroll_o1_analyzed_trips: Option<u32>,
     /// IPSCCP runs a second time after ArgumentPromotion changed a body (the
     /// pin runs it once; DEVIATE SD443, interprocedural.rs).
     pub second_ipsccp: bool,
-    /// A multiply by a constant is decomposed only where the chain's saved
-    /// clocks pay for its extra bytes at `speed_milliclocks_per_byte`, the
-    /// pin's own decompositions included (a tie keeps the `imul`); false:
-    /// the pin's `combineMul` decomposes unconditionally.
-    pub price_pin_multiplies: bool,
     /// The backend's `mergeConsecutiveStores` widens adjacent stores, as the
     /// pin's does, so the mid-end leaves them narrow (the inliner and the
     /// passes after it price the stores the pin's IR has). False: the
@@ -473,10 +479,10 @@ pub struct Tuning {
     /// `ConstantHoisting` runs after LSR, as the pin's `addIRPasses` does for
     /// every target (CH-STAGED: enabled target by target, each with its A/B).
     pub constant_hoisting: bool,
-    /// DEVIATE ZIMM (owner m64, exit 2026-11-27): a 64-bit constant of 32
-    /// leading zeros costs one instruction to materialize (`mov r32, imm32`
-    /// zero-extends), not the pin's two (`getIntImmCost(int64_t)` takes
-    /// `isInt<32>` only). false: the pin's.
+    /// DEVIATE ZIMM-M64 (owner x86-m64, exit 2026-12-31): a 64-bit constant of
+    /// 32 leading zeros costs one instruction to materialize (`mov r32,
+    /// imm32` zero-extends), not the pin's two (`getIntImmCost(int64_t)`
+    /// takes `isInt<32>` only). false: the pin's.
     /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L6882>
     pub zext_imm_is_basic: bool,
     /// How many values the x87 register stack holds (8) where floats live
@@ -506,7 +512,10 @@ pub struct Tuning {
     /// 14 cells +704 B worse). m16, measured 2026-12-02 against true: -Os
     /// +152 B over 18 of 230 programs (worst known_loads_walks +38 B); bench
     /// -O1 +38 B, -O2 +35 B, -O3 +78 B over 20 to 22 of 110 cells, clocks
-    /// geomean 0.13% worse (worst grep C +10.6% clk, +4 B).
+    /// geomean 0.13% worse (worst grep C +10.6% clk, +4 B). m64, true minus
+    /// false, measured 2026-12-03 (QB 126 modules, 14 bench programs): O1 -23
+    /// B, O2 -998 B (synth -944), O3 -863 B, Os +15 B; instructions:u +0.17%
+    /// to +0.19% at O1-O3 (worst strings +0.9%).
     pub carry_slot_indexes: bool,
     /// DEVIATE RA-CLK (x86 m16; owner x86-m16, exit 2026-12-31): the spill
     /// weight of a value that is an address component (the base, index or
@@ -547,7 +556,7 @@ pub struct Tuning {
     /// 0.995..1.011 (on never worse than 0.5%), loop_countdown_sum runs 3.8%
     /// more instructions, not more cycles.
     pub unroll_recurrence_veto: bool,
-    /// DEVIATE BACKTHREAD-REL (owner llrm-target-x86-m64-b, exit 2026-12-15):
+    /// DEVIATE BACKTHREAD-REL (owner x86-m64, exit 2026-12-15):
     /// backward threading also reads the compares of one pair of values as
     /// relations (`a < b` taken: `a <= b` taken), and runs before the first
     /// SimplifyCFG that makes selects of the branches
@@ -665,36 +674,28 @@ pub struct Tuning {
     /// where the DAG folds the pair into one compare (`foldLogicOfSetCCs`).
     /// 0: the pin's budget.
     pub merged_condition_clocks: i64,
-    /// DEVIATE LSR-OUTER (owner x86-m32, exit 2026-12-22, measured 2026-12-01
-    /// by ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
-    /// minus ours: x_cordic m32 -O1/-O2 +1.2% clk (+600), +2 B; goes when the
-    /// pin's is no worse): clocks of a multiply the CPU executes (`imul`);
-    /// with `loop_carried_clocks` it prices reducing an outer loop's
-    /// multiply to a counter. 0: the pin (no outer-loop reduction).
+    /// Clocks of a multiply the CPU executes (`imul`); with
+    /// `loop_carried_clocks` it prices reducing an outer loop's multiply to a
+    /// counter (LSR-OUTER). 0 on every target that has this table: the pin.
     pub multiply_clocks: i64,
     /// Clocks a value held across an inner loop costs each outer trip: a store
     /// and a load.
     pub loop_carried_clocks: i64,
-    /// DEVIATE LSR-OUTER: the compare a counter stepped by an element size
+    /// LSR-OUTER: the compare a counter stepped by an element size
     /// takes over as the loop's exit test (`lftr`), saved each trip besides
     /// the scaled index. 0: the pin (no outer-loop reduction).
     pub counter_exit_compare_clocks: i64,
-    /// DEVIATE EXT-LOAD-COST (owner llrm-target-x86-m16, exit 2026-11-27):
+    /// DEVIATE EXT-LOAD-COST (owner llrm-target-x86-m16, exit 2026-12-31):
     /// the clocks a load that widens (`movzx`) costs over the plain load. CGP's
     /// `optimizeExt` moves an extension next to its load, as the pin does where
     /// the extending load is legal; above 0 an extension in another block
     /// stays there, the load narrow: the extension is made only where it is
     /// read, not on every path through the load's block (grep m16 -O2: the
     /// i486 `movzx` is 3 clocks against 1, and the hit test runs every
-    /// trip). 0: the pin.
+    /// trip). 0: the pin. Measured 2026-12-03, 0 against this, 608 m16 bench
+    /// cells: clocks geomean +0.17% to +0.19% (-O1 to -Os), 19 cells slower,
+    /// worst grep +12.8%.
     pub ext_load_extra_clocks: i64,
-    /// DEVIATE IMM-1 (owner x86, exit 2026-11-20): at size an
-    /// `add`/`sub`/`and`/`or`/`xor` whose immediate has several users keeps
-    /// the table's immediate form, where the pin's `X86DAGToDAGISel::Select`
-    /// loads the constant once and takes the register form. The pin's form is
-    /// larger where the immediate encodes short (m64 `-Os`: `and r64, imm`
-    /// of a 32-bit mask, `movzx` masks). false: the pin's.
-    pub immediate_forms_at_size: bool,
     /// The inliner's D11 bound holds a caller optimized for size on this target
     /// (the real-mode description's `inline_size_guard` is the same bound
     /// at m16): a callee that stays is copied only if it does not grow the
@@ -721,14 +722,6 @@ pub struct Tuning {
     /// `inlinehint` callee (C's `inline`) the pin's raised threshold (325)
     /// passes: its cost under that is the verdict.
     pub inline_size_guard_yields_to_inlinehint: bool,
-    /// DEVIATE SZ1-HOT (owner x86-m32-b, exit 2026-12-05): with
-    /// `inline_size_guard_at_size`, the bound stands down at a site the pin
-    /// calls locally hot (`HotCallSiteRelFreq`: 60 times the caller's entry,
-    /// where `updateThreshold` raises an `optsize` caller's threshold) when the
-    /// inline adds at most this percent of the call sequence it removes
-    /// (QuickrBasic `pixmem.c` `blend` in `pm_box`'s pixel loop: `q45d25` +62%
-    /// clocks). None: the bound holds there too.
-    pub inline_size_hot_growth_percent: Option<i64>,
     /// DEVIATE MEMSET-GAP (owner x86-m64, exit 2026-12-31): at
     /// size, `MemCpyOpt` joins two memsets of one byte whose gap later stores
     /// of another value overwrite whole, into one memset placed before the
@@ -813,7 +806,7 @@ pub struct Tuning {
     pub pie_scaled_symbol: bool,
     /// DEVIATE X64-TRUTH-XOR: see `Tti::xors_truth_value_compare`.
     pub truth_compare_xor: bool,
-    /// `Tti::lsr_users_in_use_list_order`: LLVM's order (IU1-M32 at m32).
+    /// `Tti::lsr_users_in_use_list_order`: LLVM's order.
     pub lsr_users_in_use_list_order: bool,
     /// DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22, measured 2026-12-01 by
     /// ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
@@ -835,8 +828,6 @@ pub struct Tuning {
     pub lsr_both_use_orders: bool,
     /// DEVIATE IU1-PHI (owner x86-m64): see `Tti::lsr_phi_users_first`.
     pub lsr_phi_users_first: bool,
-    /// `Tti::splits_invariant_fmuladd`.
-    pub splits_invariant_fmuladd: bool,
     /// UP1 for the floats of an x87 target: the register file a promoted
     /// float array's elements must fit is the x87 stack (`x87_stack_slots`,
     /// 8), which holds nothing across the nest's inner loops. Ints keep the
@@ -894,6 +885,9 @@ pub struct Tuning {
     /// DEVIATE REC-7: the copies' depth at (-O2, -O3), where the target wants
     /// a depth apart from `recursive_inlining`'s; none: that one's.
     pub recursive_inlining_depth: Option<(u32, u32)>,
+    /// What a byte of a recursion's copies is worth in thousandths of a clock
+    /// (`Tti::recursion_milliclocks_per_byte`); none: 0, gcc's depth.
+    pub recursion_milliclocks_per_byte: Option<i64>,
     /// DEVIATE REC-2: at (-O2, -O3) a tree recursion's tail calls are
     /// eliminated before it is copied into itself (gcc:
     /// `pass_tail_recursion` runs early, `passes.def` before
@@ -906,11 +900,13 @@ pub struct Tuning {
     pub ipa_cp_clones_at_speed: bool,
     /// DEVIATE IPACP-DEPTH: the most clones ipa-cp makes of one function.
     pub ipa_cp_max_clones: usize,
-    /// DEVIATE LSR-SPILL-PRICE (exit 2026-11-24): a loop whose other values
-    /// need this many registers more than the target has keeps its pressure in
-    /// the cost, so an induction variable held in memory is priced as the
-    /// spill it is. The pin's LSR searches again with the pressure cut (LU3b);
-    /// gcc's ivopts charges `estimate_reg_pressure_cost`. none: the pin's.
+    /// DEVIATE LSR-SPILL-PRICE (owner x86-m32, exit 2026-12-31, measured
+    /// 2026-12-03: without it QB m32 is +1,936, +288, +64 B at -O1..-O3): a
+    /// loop whose other values need this many registers more than the
+    /// target has keeps its pressure in the cost, so an induction variable
+    /// held in memory is priced as the spill it is. The pin's LSR searches
+    /// again with the pressure cut (LU3b); gcc's ivopts charges
+    /// `estimate_reg_pressure_cost`. none: the pin's.
     pub lsr_spill_pressure_margin: Option<u32>,
     /// DEVIATE PL6: the first iteration of an innermost loop is peeled where
     /// its entry constants fold enough of the body to pay the copy at the
@@ -944,19 +940,14 @@ pub struct Tuning {
     /// DEVIATE IND-PREFIX (`Tti::narrow_counter_is_taxed`): 16-bit counters
     /// are widened like illegal ones, for the operand-size prefix.
     pub prefixed_16_bit_counters: bool,
-    /// DEVIATE PIL-OS (owner x86, exit 2026-11-27): PartiallyInlineLibCalls
-    /// leaves a call in a function tuned for size (`optsize`, `minsize`)
-    /// alone. false: the pin's, which splits it there too and grows the code
-    /// by a compare, a branch and a copy of the call.
-    pub partial_libcalls_skip_at_size: bool,
-    /// DEVIATE MEM-OS (owner anyisa, exit 2026-11-14), the neighbour of SD541:
+    /// DEVIATE MEM-OS (owner anyisa, exit 2026-12-31), the neighbour of SD541:
     /// tuned for size, a constant `memcpy`/`memmove` whose load and store
     /// pieces take more bytes than the call of the library routine (`mov
     /// edx, n` and the call) is the call, at the target's `CopyPrice`. The pin
     /// counts pieces (`MaxStoresPerMemcpyOptSize`). gcc -Os calls from 32 B
     /// (mv64 10 B against the pin's 31). None: the pin's pieces.
     pub size_copy_price: Option<CopyPrice>,
-    /// DEVIATE REC5-1 (owner x86, exit 2026-11-20): IPSCCP widens a range that
+    /// DEVIATE REC5-1 (owner x86, exit 2026-12-31): IPSCCP widens a range that
     /// keeps growing to its half-line, keeping the sign, not to overdefined
     /// (the pin). recpow -O2: `i % 97` of a loop counter was a signed divide
     /// all the way into the callee.
@@ -1028,11 +1019,12 @@ impl Tuning {
         size_milliclocks_per_byte: 0,
         speed_milliclocks_per_byte: 0,
         price_fills: false,
-        multiply_by_clocks: false,
+        multiply_chains_at_speed: false,
         fills_pattern_at_speed: false,
         libc_memcpy: false,
         pops_arguments_at_size: true,
         call_frames_in_bytes: false,
+        extension_by_count: false,
         pops_arguments_cold_only_at_size: false,
         pushes_pad_at_size: false,
         keeps_sahf_where_bytes_are_held: false,
@@ -1044,6 +1036,7 @@ impl Tuning {
         promote_va_list: false,
         branch_compare_trees_at_size: false,
         unroll_never_grows_at_o1: false,
+        unroll_early_exits_never_grow_at_o1: false,
         unroll_trial_at_o1: None,
         unroll_trial_nests_only: false,
         unroll_trial_at_size: None,
@@ -1053,15 +1046,14 @@ impl Tuning {
         inline_trial_keeps_shrinking_copy: false,
         frame_slot_add_with_saved: false,
         inline_trial_cold_margin: 0,
+        inline_trials_at_o1: false,
         rotate_exiting_latch_when_guard_folds: false,
-        inline_never_grows_without_rate: false,
         jump_threading_latch_trial_at_size: false,
         switch_lookup_trial_at_size: false,
         inline_trial_credit_gate: false,
         loop_idiom_copy_trial_at_size: false,
         unroll_object_bound: None,
         inline_size_bytes: false,
-        inline_o1_milliclocks_per_byte: 0,
         inline_o1_unit_bytes_milli: 1000,
         speed_inline_milliclocks_per_byte: 0,
         sdiv_by_magnitude: false,
@@ -1072,9 +1064,7 @@ impl Tuning {
         call_sequence_argument_clocks: 0,
         call_sequence_pop_clocks: 0,
         inline_o1_weighs_entry: false,
-        unroll_o1_analyzed_trips: None,
         second_ipsccp: false,
-        price_pin_multiplies: false,
         stores_merge_in_backend: false,
         lftr_any_stride: false,
         imul_at_size: false,
@@ -1131,14 +1121,12 @@ impl Tuning {
         loop_carried_clocks: 0,
         counter_exit_compare_clocks: 0,
         ext_load_extra_clocks: 0,
-        immediate_forms_at_size: false,
         inline_size_guard_at_size: false,
         inline_outline_trial_at_size: false,
         inline_outline_trial_max_callees: None,
         inline_size_guard_at_o1: false,
         inline_size_guard_single_site: false,
         inline_size_guard_yields_to_inlinehint: false,
-        inline_size_hot_growth_percent: None,
         memset_gap_merge_at_size: false,
         inline_chain_trial: false,
         lftr_size_budget: 4,
@@ -1158,7 +1146,6 @@ impl Tuning {
         lsr_phi_operand_uses: false,
         lsr_both_use_orders: false,
         lsr_phi_users_first: false,
-        splits_invariant_fmuladd: false,
         unroll_promotion_fits_x87_stack: false,
         rotation_guard_must_fold_at_size: false,
         rotation_trial_at_size: false,
@@ -1174,6 +1161,7 @@ impl Tuning {
         recursive_edge_growth: None,
         recursive_inlining_growth: None,
         recursive_inlining_depth: None,
+        recursion_milliclocks_per_byte: None,
         recursive_tre_first: (false, false),
         ipa_cp_clones_at_speed: false,
         ipa_cp_max_clones: 4,
@@ -1186,7 +1174,6 @@ impl Tuning {
         branch_constant_arm_selects: false,
         select_optimize_penalty: None,
         prefixed_16_bit_counters: false,
-        partial_libcalls_skip_at_size: false,
         size_copy_price: None,
         ipsccp_widen_keeps_sign: false,
         ipsccp_widen_keeps_sign_at_size: false,
@@ -1483,15 +1470,6 @@ pub trait Machine {
         _arguments: &[Argument],
     ) -> Option<i64> {
         None
-    }
-
-    /// What multiplying by the constant `factor`, above one, costs: a
-    /// multiply, or the shifts and adds the target makes it of.
-    fn multiply_by(
-        &self,
-        _factor: i64,
-    ) -> i64 {
-        self.costs().multiply
     }
 
     /// The indexed addresses a memory access may use, native form first.

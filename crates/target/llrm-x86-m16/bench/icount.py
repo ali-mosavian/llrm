@@ -33,6 +33,9 @@ LOAD = PSP + 0x10  # the image's first paragraph
 MEMORY_KINDS = {OpKind.MEMORY, OpKind.MEMORY_SEG_SI, OpKind.MEMORY_SEG_ESI, OpKind.MEMORY_SEG_RSI, OpKind.MEMORY_ESDI, OpKind.MEMORY_ESEDI, OpKind.MEMORY_ESRDI}
 RETURNS = {Mnemonic.RET, Mnemonic.RETF}
 
+# The 486's extra clocks for an operand across a dword boundary (i486 data sheet 240440-002, 10.1, assumption 2).
+MISALIGNED_CLOCKS = 3
+
 
 @dataclass
 class Counts:
@@ -47,7 +50,7 @@ class Counts:
     pad_nops: int = 0
     pad_clocks: int = 0
     # Executed operands that cross a dword boundary: the 486 adds 3 clocks to each (i486 data sheet 240440-002, 10.1, assumption 2).
-    # Not in `clocks`, which assumes every access aligned as vsgcc's table does.
+    # Not in `clocks`, which assumes every access aligned as vsgcc's table does: `priced_clocks` adds them.
     misaligned: int = 0
     # The same on the P5's 64-bit bus, 3 clocks each too (Pentium Developer's Manual Vol. 3, 24.2.2): a 2- or 4-byte operand across
     # a 4-byte boundary, an 8-byte one across an 8-byte boundary (p. 3-6); a 10-byte one as its 8 and 2 bytes.
@@ -58,6 +61,16 @@ class Counts:
     @property
     def layout_clocks(self) -> int:
         return self.clocks - self.pad_clocks
+
+    @property
+    def misaligned_clocks(self) -> int:
+        return MISALIGNED_CLOCKS * self.misaligned
+
+    @property
+    def priced_clocks(self) -> int:
+        """`clocks` with each misaligned operand's extra 3: an alignment-blind total ranked a rule that misaligned 663,787
+        accesses (jpeg_single -O2) equal to one that misaligned 10 (SLOTS-LOOPWIDTH)."""
+        return self.clocks + self.misaligned_clocks
 
 
 def _prices():

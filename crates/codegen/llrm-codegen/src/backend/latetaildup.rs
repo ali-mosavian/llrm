@@ -35,7 +35,7 @@
 //! a copy keeps no callee (the callee is named by the instruction's id) and
 //! claims no source bytes of its own (placement's `copied` refuses the same).
 //!
-//! DEVIATE TL3 (owner greedy-subreg, exit 2026-11-20): the pin's return block
+//! DEVIATE TL3 (owner greedy-subreg, exit 2026-12-31): the pin's return block
 //! already holds the frame's teardown, so a framed function's is longer than
 //! the bound and is never copied; here the teardown is emitted after this pass,
 //! so a tail that returns counts the callee-saved registers the body writes,
@@ -148,10 +148,10 @@ fn tail_duplicate(
     // fall through; it takes the copy only when it is the last one left.
     let falls = |pred: usize| {
         pred + 1 == at
-            && real(&body.blocks[pred]).next_back().is_none_or(|last| {
+            && (real(&body.blocks[pred]).next_back().is_none_or(|last| {
                 operation(last) == Some(Operation::Jump)
                     && last.what.as_ref().is_some_and(|what| what.target == Some(tail.at))
-            })
+            }) || super::masm::_falls_to(&body.blocks[pred], &body.name).ok().flatten() == Some(tail.at))
     };
     let mut chosen: Vec<usize> = preds
         .iter()
@@ -566,6 +566,30 @@ mod tests {
             body.address_symbols = Arc::new(ids.iter().map(|id| (*id, format!("$BA{id}"))).collect());
         }
         body
+    }
+
+    /// QB `exec_loop` m32 -O2: the block before the dispatch ran into it with
+    /// no jump at all. `falls` read only a jump to the tail, or no
+    /// instruction, as falling, so that block took a copy of the dispatch
+    /// too: the dispatch no longer dominated its handlers and `alignBlocks`
+    /// found no loop (119 loops, none over 20 blocks; the pin keeps one of
+    /// 469). The pin skips a predecessor that is the layout successor and
+    /// `canFallThrough`.
+    #[test]
+    fn test_a_predecessor_that_runs_into_the_dispatch_keeps_falling() {
+        let mut source = dispatch(4, 1, true);
+        let at_end = source.blocks.len() - 1;
+        let mut blocks: Vec<Block> = source.blocks.clone();
+        blocks.insert(at_end, block(50, vec![work(50)], &[99]).into());
+        // A predecessor that ends in a condition keeps the dispatch from being
+        // merged into the last one.
+        blocks.insert(1, block(60, vec![of("jne", Operation::Branch, Some(99)), jump(1)], &[99, 1]).into());
+        source = source.with_blocks(blocks);
+        let done = dup(source, false);
+        assert_eq!(names(at(&done, 50)), ["mov"], "the layout predecessor falls into the dispatch");
+        assert!(done.blocks.iter().any(|block| block.at == 99), "the dispatch stays for it");
+        assert_eq!(names(at(&done, 1)).last().map(String::as_str), Some("jmp"), "a handler takes the copy");
+        assert!(at(&done, 1).succ.len() > 1, "...and leaves by the table");
     }
 
     /// dbl_fn m64 -O2 (+15% over gcc, 182M against 158M instructions): the

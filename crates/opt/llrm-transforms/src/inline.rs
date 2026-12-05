@@ -197,9 +197,6 @@ pub struct Threshold {
     /// `-fipa-cp-clone` (-O3, gcc/opts.cc `default_options_table`); a target
     /// that clones at -O2 too (DEVIATE IPACP-O2) keeps to copies that fold.
     pub cp_hint_clones: bool,
-    /// The loop hint counts only bounds the unroller takes whole (IPACP-LOOPS):
-    /// the target's default for `cp_clone`; a flag given is gcc's own.
-    pub cp_peel_limited: bool,
     /// The most clones ipa-cp makes of one function (`Tti::ipa_cp_max_clones`).
     pub cp_max_clones: usize,
     /// `-f[no-]inline-recursive`: gcc's recursive inlining and peeling (a
@@ -225,7 +222,6 @@ impl Threshold {
             last: true,
             cp_clone: None,
             cp_hint_clones: true,
-            cp_peel_limited: false,
             cp_max_clones: crate::ipacp::DEFAULT_MAX_CLONES,
             recursive: None,
             at_o1: false,
@@ -312,6 +308,9 @@ pub struct Candidate {
     pub self_calls: Option<f64>,
     /// How many calls of itself the body has.
     pub self_sites: usize,
+    /// The depth of its own calls that peeling copies in, where the target
+    /// prices the copies (`walk::recursion_copy_depth`); none: gcc's.
+    pub priced_depth: Option<usize>,
     /// Tried because a size build's threshold alone refused a hot site
     /// (INL-SPEED-OS).
     pub hot: bool,
@@ -353,7 +352,7 @@ pub struct Caller<'a> {
 pub const MAX_INLINE_RECURSIVE_DEPTH: usize = 3;
 
 /// gcc 13.3's depth (params.opt:573), which peeling keeps.
-const MAX_INLINE_RECURSIVE_DEPTH_GCC: usize = 8;
+pub(crate) const MAX_INLINE_RECURSIVE_DEPTH_GCC: usize = 8;
 
 /// gcc 13.3's `max-inline-insns-recursive-auto` (params.opt:553), which caps
 /// what the copies of one peeled call add.
@@ -624,24 +623,6 @@ pub fn recursive(module: &Module) -> BTreeSet<GlobalId> {
     module.functions().map(|(id, _, _)| id).filter(|&id| graph.recursive(id)).collect()
 }
 
-/// Those of `recursive` that call themselves from exactly one place (a linear
-/// recursion), found in one walk of their bodies: the question REC-9 asks at
-/// every call site is a set lookup.
-pub fn linear_recursive(
-    module: &Module,
-    recursive: &BTreeSet<GlobalId>,
-) -> BTreeSet<GlobalId> {
-    recursive
-        .iter()
-        .copied()
-        .filter(|&id| {
-            body(module, id).is_some_and(|function| {
-                function.walk().filter(|&(_, one)| callee(&module.context, function, one) == Some(id)).count() == 1
-            })
-        })
-        .collect()
-}
-
 /// Whether `body` may be copied as a function of its own (a recursive one
 /// included): `splice` carries it, and it is not to be inlined or
 /// `setjmp`-like. A body that never returns is copied too, as `InlineFunction`
@@ -888,7 +869,7 @@ impl<'a> Plan<'a, '_> {
             // most what gcc lets a function grow by recursive inlining, 450
             // (recpow -O1: uncapped 32 copies and 8203 bytes; 150 left it at
             // 486966 clocks against 475701 before; 450 is 454246 / 5547).
-            if level > MAX_INLINE_RECURSIVE_DEPTH_GCC
+            if level > candidate.priced_depth.unwrap_or(MAX_INLINE_RECURSIVE_DEPTH_GCC)
                 || reached >= limit
                 || grown > MAX_INLINE_INSNS_AUTO
                 || self.peeled + grown > MAX_INLINE_INSNS_RECURSIVE_GCC

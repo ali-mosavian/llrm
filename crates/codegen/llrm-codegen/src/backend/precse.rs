@@ -165,8 +165,8 @@ fn candidate(
         return false;
     }
     // A qword symbol address is a candidate: the pin shares `lea sym(%rip)`
-    // (CSE2 keeps the narrower ones out).
-    let remade = matches!(&what.dests[..], [Loc::Held(into)] if into.width == 8)
+    // (CSE2 keeps the narrower ones out, unless the target follows the pin).
+    let remade = (classes.symbol_lea_follows_pin || matches!(&what.dests[..], [Loc::Held(into)] if into.width == 8))
         && (what.op == Operation::Address || matches!(&what.sources[..], [Loc::Imm(imm)] if imm.address.is_some()));
     let loads =
         matches!(what.op, Operation::Move | Operation::FloatLoad) && matches!(what.sources.as_slice(), [Loc::Mem(_)]);
@@ -276,6 +276,8 @@ struct Walk<'a> {
     cheap_immediate: fn(u8, i64) -> bool,
     /// `Target::cheap_move_row`.
     cheap_row: fn(&str) -> bool,
+    /// `Target::symbol_lea_follows_pin`.
+    lea_follows_pin: bool,
 }
 
 impl Walk<'_> {
@@ -462,13 +464,13 @@ impl Walk<'_> {
         }
         // Heuristic 1: a cheap computation is shared only when the definition
         // is local or in an immediate predecessor (`CSBB->isSuccessor(BB)`).
-        // DEVIATE CSE7 (owner anyisa, exit 2026-11-20): a `lea` counts as cheap
+        // DEVIATE CSE7 (owner anyisa, exit 2026-12-31): a `lea` counts as cheap
         // here. The pin's `LEA32r` is not `isAsCheapAsAMove`, so it shares one
         // at any distance and its allocator splits the long range; ours spilled
         // (x_life -O3 +2.6% clk: `lea eax, _g[ecx]` shared across a loop held a
         // register and reloaded the bound each trip; x_transpose +14 B).
         if (crate::backend::machinesink::as_cheap_as_a_move_named(one, self.cheap_immediate, self.cheap_row)
-            || one.what.as_ref().is_some_and(|what| what.op == Operation::Address))
+            || !self.lea_follows_pin && one.what.as_ref().is_some_and(|what| what.op == Operation::Address))
             && shared_block != block
             && !self.body.blocks[shared_block].succ.contains(&self.body.blocks[block].at)
         {
@@ -988,6 +990,7 @@ pub fn shared_constrained(
         constrain,
         cheap_immediate: classes.cheap_move_immediate,
         cheap_row: classes.cheap_move_row,
+        lea_follows_pin: classes.symbol_lea_follows_pin,
     };
     // Depth first over the dominator tree; an entry is `(block, keys to drop)`
     // once its subtree is done.
@@ -1021,7 +1024,7 @@ pub fn shared_constrained(
             let mut key = keyed(&walk);
             let mut found = walk.table.get(&key).copied();
             // Copy propagation finds more of them (`ProcessBlockCSE`).
-            // DEVIATE CSE6 (owner anyisa, exit 2026-11-20): not into a `lea`.
+            // DEVIATE CSE6 (owner anyisa, exit 2026-12-31): not into a `lea`.
             // Its base and index then read the copy's source while the copy
             // lives on for its other readers, two values where there was one
             // (m32 quicksort -O3: 201611 -> 221218 clk, 1261 -> 1359 B, 45

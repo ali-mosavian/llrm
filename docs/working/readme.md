@@ -34,10 +34,16 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [dagisel-seam-merge](dagisel-seam-merge.md) | Merge order and conflicts of the DAG seam with the shared legalizer stack |
 | [m68k-enabler-series](m68k-enabler-series.md) | The shared enablers the m68k backend needs, in landing order |
 | [m68k-block-placement-plan](m68k-block-placement-plan.md) | Block placement for m68k: the pin's `MachineBlockPlacement` over the spike's machine function |
+| [m68k-dispatch-dup](m68k-dispatch-dup.md) | Computed-jump copies in m68k (QB `exec_loop`): the pin's order, what m68k does, the open gap |
 | [m68k parity](../../crates/target/llrm-m68k/PARITY.md) | m68k against the pin: numbered deviations, what the removed overlay bought per piece, open rows |
+| [m68k-dispatch-dup-grown](m68k-dispatch-dup-grown.md) | m68k -Os: every module the stack with the early tail duplication grows, as (module, B, cause) |
+| [m68k-freestanding-clocks](m68k-freestanding-clocks.md) | m68k clocks of freestanding programs at 68000 and 68020: method, gates, `computed_goto` table |
+| [m68k-ecb-after-lsr-grown](m68k-ecb-after-lsr-grown.md) | m68k -Os: every module the empty-block merge after LSR grows, as (module, B, cause) |
+| [m68k-os-optsize-fold](m68k-os-optsize-fold.md) | m68k -Os: the branch folder sees optsize; QB bytes and every grown module |
 | [m68k-isa](m68k-isa.md) | The 68k family opcode table: how it is checked against binutils and the manual, numbered limits, sources |
 | [m68k-timing](m68k-timing.md) | Clocks per CPU of the 68k family: tables used, how they were checked, numbered limits |
 | [m68k-timing-cycles](m68k-timing-cycles.md) | The kernels priced on each CPU of the 68k family |
+| [narrowcycle-m68k](narrowcycle-m68k.md) | NARROW-CYCLE on m68k: the 11 cells it moved before its scope fix, its bench and QB cells after |
 | [wasm-eh](wasm-eh.md) | Wasm exception handling for ON ERROR landing: the stages, the oracle, which touch shared crates |
 | [testing](testing.md) | Running the tests |
 | [pr-rules](pr-rules.md) | The goal, what a PR carries, how it lands, how to measure, safety |
@@ -61,6 +67,8 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [icmp-canonical-cells](icmp-canonical-cells.md) | `canonicalizeICmpPredicate`: the cells that grew when compares took the pin's canonical form, with causes |
 | [layout-fidelity](layout-fidelity.md) | Where the pin lays out the blocks its helpers create, and which of ours match; the cells that grew when ours moved |
 | [qb-float-rows](qb-float-rows.md) | The 41 QB float rows above main after BC's per-assignment rounding (#3352): the numbers, owner and exit |
+| [qb-bars](qb-bars.md) | QB against gcc and clang per target and level: bytes and executed instructions, geomean and worst module (2026-12-04) |
+| [slp-multiblock-plan](slp-multiblock-plan.md) | SLP schedules each bundle in its own block in the pin, ours one block per tree: the one-block lift is flat on every cell; the tree builder is the gap; three stages (2026-12-05) |
 | [qb-lalr-handoff](qb-lalr-handoff.md) | The QB front takeover: what landed and what is left |
 | [qb-unsupported-lowering](qb-unsupported-lowering.md) | BC output for the lowerings the QB front refused: PALETTE USING, ON ERROR RESUME NEXT, REDIM PRESERVE |
 | [qb-currency](qb-currency.md) | The CURRENCY type: what PDS BC calls, the design, three phases |
@@ -259,6 +267,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [m68k-trial-clock-estimate-plan](m68k-trial-clock-estimate-plan.md) | m68k trial clock estimate with a layout-dependent weight: scoping (2026-11-24) |
 | [open-cells-os-x86](open-cells-os-x86.md) | x86 Os cells over the best bar, QB hostperf |
 | [m1-divide-probe-2026-12-02](m1-divide-probe-2026-12-02.md) | M1-MUL multiply chains on a divide-by-constant probe: instructions, clocks, bytes on and off |
+| [qb-clock-table-2026-12-02](qb-clock-table-2026-12-02.md) | QB m32 486-model clocks, SD446-MUL on/off and ours against gcc/clang, O1-O3, 14 programs and divide-path probes |
 | [sd446-multiply-vsgcc-2026-12-02](sd446-multiply-vsgcc-2026-12-02.md) | SD446 multiply fallback off against on: vsgcc 486 clocks, instructions, bytes |
 | [x86-os-inline-finished-trial-plan](x86-os-inline-finished-trial-plan.md) | x86 Os inline trial: build the calls the size guard refused, keep what pays: scoping |
 | [z80-module-clock-estimate](z80-module-clock-estimate.md) | Z80 module price: the static clock estimate on smaller modules |

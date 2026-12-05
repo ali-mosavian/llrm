@@ -18,6 +18,15 @@ class OwnerTable(unittest.TestCase):
         self.assertEqual(refused, [])
         self.assertEqual(rows[0][-1], "WORSE")  # 10 B against SDCC's 9 B at Os
 
+    def test_o1_is_graded_on_bytes_like_os_not_on_clocks_plus_bytes(self):
+        """loop_interchange O1 (1,073 B, 3.41M clk against llvm-mos 2,038 B, 3.28M clk) was WORSE by 132,286: 6502 is bytes-first at O1 (user 2026-11-14), only O2 and O3 are judged at clk + 3 x B."""
+        def cell(level, ours_clk):
+            return [row("k", level, "ours", 10, ours_clk), row("k", level, "llvm-mos", 20, 100), row("k", level, "cc65", 30, 500), row("k", level, "sdcc", 40, 600)]
+        o1, _ = t.grade(t.cells_of(cell("O1", 9000)), set(), False)
+        o2, _ = t.grade(t.cells_of(cell("O2", 9000)), set(), False)
+        self.assertEqual(o1[0][-1], "OK")  # fewer bytes than every reference
+        self.assertEqual(o2[0][-1], "WORSE")  # 9,030 against 160
+
     def test_a_cell_missing_a_reference_is_refused_not_graded_on_the_rest(self):
         """z80's table took the next-best column and understated gaps by up to 1.7 kB."""
         short = [r for r in FULL if r[3] != "sdcc"]

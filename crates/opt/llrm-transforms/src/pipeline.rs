@@ -1041,16 +1041,14 @@ pub(crate) fn llvm_order(
     };
     let earlycse = |name, memory_ssa| slot(name, Box::new(crate::earlycse::EarlyCse { memory_ssa }));
     // `licm<allowspeculation>` or `licm<no-allowspeculation>`; under
-    // `LLRM_NO_LICM` the slot stays and holds nothing. FMULADD-SPLIT:
-    // each one splits the products it could hoist first, loops at -O1 having
-    // no other slot where the factors stand outside.
+    // `LLRM_NO_LICM` the slot stays and holds nothing.
     let licm = |name, speculate| -> Box<dyn FunctionPass> {
-        if applied.options.licm {
-            let split = Box::new(crate::fmuladdsplit::FmuladdSplit { size: applied.options.prefers_size() });
-            Box::new(Together { name, parts: vec![split, Box::new(crate::licm::Licm { apply: true, speculate })] })
+        let parts: Vec<Box<dyn FunctionPass>> = if applied.options.licm {
+            vec![Box::new(crate::licm::Licm { apply: true, speculate })]
         } else {
-            Box::new(Together { name, parts: Vec::new() })
-        }
+            Vec::new()
+        };
+        Box::new(Together { name, parts })
     };
     let canonical = |a: &'static str, b: &'static str| {
         [slot(a, Box::new(loopsimplify::LoopSimplify)), slot(b, Box::new(lcssa::LoopClosedSSA))]
@@ -1142,11 +1140,11 @@ pub(crate) fn llvm_order(
             // LoopInterchangePass (l.1631), in the loop pass manager after
             // LoopRotate (l.1621) and LoopDeletion (l.1628).
             slot("loop-interchange@1631", Box::new(loopinterchange::Interchange::default())),
-            // DEVIATE LSPLIT (owner arm64, exit 2026-11-24): GCC's
+            // DEVIATE LSPLIT (owner wasm-3, exit 2026-12-17): GCC's
             // `-fsplit-loops` runs after loop-invariant motion and before the
             // vectorizer; the pin has no such pass.
             slot("loop-split@gcc", Box::new(crate::loopsplit::LoopSplit { cleanup: true })),
-            // DEVIATE UJ-EARLY (owner arm64-vec, exit 2026-12-01): GCC's
+            // DEVIATE UJ-EARLY (owner arm64, exit 2026-12-31): GCC's
             // `pass_unroll_jam` runs before its vectorizer, where a nest is
             // one inner loop; after the vectorizer (l.1474) the inner loop is
             // a vector loop and its remainder, and the jam refuses it.
@@ -1774,7 +1772,6 @@ pub fn recorded(
                     )
                 })),
                 cp_hint_clones: applied.options.inline.cp_clone.is_some() || unroll_level(&applied.options) >= 3,
-                cp_peel_limited: applied.options.inline.cp_clone.is_none(),
                 cp_max_clones: program
                     .target
                     .tti()
@@ -2095,7 +2092,7 @@ pub fn recorded(
     if applied.options.wanted("cgpaddr") {
         manager.add(cgpaddr::CgpAddr);
     }
-    // DEVIATE CB1 (owner x87-b, exit 2026-11-24): clock-priced, so not -Os.
+    // DEVIATE CB1 (owner x87, exit 2026-12-31): clock-priced, so not -Os.
     if !applied.options.prefers_size() && applied.options.wanted("cgpcondsplit") {
         manager.add(crate::cgpcondsplit::CondSplit);
     }

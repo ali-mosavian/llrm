@@ -224,6 +224,10 @@ impl Machine for Dos {
         crate::stack_keeps().1
     }
 
+    fn realigned_above(&self) -> Option<u64> {
+        crate::realigned_above()
+    }
+
     fn lowering(&self) -> Option<std::rc::Rc<dyn llrm_mir::lowering::Lowering>> {
         Some(std::rc::Rc::new(llrm_x86::lowering::X86 { is_64bit: false }))
     }
@@ -312,6 +316,7 @@ impl Machine for Dos {
                 // `timings.times` row the judge reads too.
                 speed_milliclocks_per_byte: crate::timings::speed_milliclocks_per_byte(),
                 price_fills: true,
+                multiply_chains_at_speed: true,
                 // DEVIATE LSR-SIZE-M16 (owner m16, exit 2026-12-31): at -Os LSR
                 // orders formulae by x86 bytes, as m32 does
                 // (`Tuning::lsr_size_order`). A global's base with the field
@@ -321,15 +326,13 @@ impl Machine for Dos {
                 // 31 of 230 programs (worst jpeg_fixed +48 B); bench -O1 +68
                 // B over 5 of 110 cells, -O2 and -O3 no cell.
                 lsr_size_order: true,
-                // DEVIATE SD446 (owner m16, exit 2026-12-31): a divide by a
-                // constant weighs its bytes at the rate against the
-                // multiply-high sequence; the pin's
+                // DEVIATE SD446 (owner m16, exit 2026-12-31): in size-optimized
+                // code a divide by a constant weighs its bytes at the size rate
+                // against the multiply-high sequence; the pin's
                 // `isIntDivCheap` is `minsize` alone
                 // (https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/CodeGen/TargetLowering.h#L593).
-                // Measured 2026-12-02 against the pin's rule: -Os and -O1 no
-                // cell moves (230 programs, 110 bench cells); -O2 and -O3 one
-                // cell of 110 (parity qlight, Nib): the pin's is 25 B larger
-                // and 2% faster.
+                // At speed it cost parity qlight (Nib) -O2/-O3 2% clocks for
+                // 25 B, and applies there no longer (12-04).
                 divide_by_bytes: true,
                 // DEVIATE DIV-LIVE-M16 (owner m16, exit 2026-12-31; no pin
                 // hook, as DIV-LIVE): at
@@ -357,12 +360,14 @@ impl Machine for Dos {
                 unroll_promotion_fits_x87_stack: true,
                 x87_zero_fill_at_size: true,
                 // DEVIATE SLOTS-LOOPWIDTH (owner greedy-subreg, exit
-                // 2026-11-20): the pin's ColorSlot shares any two slots whose
+                // 2026-12-31): the pin's ColorSlot shares any two slots whose
                 // ranges do not overlap. Here a word shares no slot a double
-                // word holds through a loop: stft_fixed -O2 -523266 clk and -3
-                // B, jpeg_fixed -Os -2 B; open rows (oversight rules):
-                // jpeg_single C -Os +1 B (-217 clk), jpeg_fixed and jpeg_single
-                // nib -O2 +1 B each (-1 clk).
+                // word holds through a loop, in size-optimized code only
+                // (`Profile::slots_loop_width_rule`): -Os os_bytes +20 B
+                // without it over 234 programs (matmul.bas +16); at speed it
+                // cost priced clocks (misaligned operands, 3 clk each) in 4 of
+                // 6
+                // -O2 bench cells (12-04).
                 slots_loop_width_rule: true,
                 // DEVIATE CARRY-SI-M16 (owner x86-m16, exit 2026-12-31): see
                 // Tuning.
@@ -401,13 +406,15 @@ impl Machine for Dos {
                 // it), and frame reloads in sum_three. Exit 2026-11-30: the
                 // bytes those rows hold above main recovered by the register
                 // allocator, then re-price the chain.
-                // DEVIATE M16-JT-DENSITY (owner llrm-m16-c, exit 2026-11-23): a
-                // jump table pays from 40% of its range filled at every level,
-                // as the pin asks only tuned for size (10% otherwise): an entry
-                // is 2 B and a compare-and-branch about as many, so a table 14%
-                // full is bytes lost for no clock won. jpeg_fixed and
-                // jpeg_single -O1: four cases over 28 values, a 56 B table,
-                // data +58 B and +60 B over bcc.
+                // DEVIATE M16-JT-DENSITY (owner llrm-target-x86-m16, exit
+                // 2026-12-31): a jump table pays from 40% of its range filled
+                // at every level, as the pin asks only tuned for size (10%
+                // otherwise): an entry is 2 B and a compare-and-branch about as
+                // many, so a table 14% full is bytes lost for no clock won.
+                // jpeg_fixed and jpeg_single -O1: four cases over 28 values, a
+                // 56 B table, data +58 B and +60 B over bcc.
+                // Measured 2026-12-03 against 10%: -O1 to -O3 +219 to +326 B
+                // of code in 8 bench cells, clocks unchanged; -Os unchanged.
                 min_jump_table_density: Some(40),
                 // M16-KEEPDISP-1 (closed: the blanket refusal is gone): a
                 // constant offset is a displacement of the access at m16;
@@ -420,7 +427,7 @@ impl Machine for Dos {
                 keep_constant_displacements: true,
                 frame_slot_is_free_base: true,
                 // DEVIATE EXT-LOAD-COST (owner llrm-target-x86-m16, exit
-                // 2026-11-27): see
+                // 2026-12-31): see
                 // `Tuning::ext_load_extra_clocks`.
                 ext_load_extra_clocks: (self.costs.extend - self.costs.load).max(0),
                 lsr_address_fewest_registers: true,

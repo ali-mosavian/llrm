@@ -138,6 +138,11 @@ impl RealMode {
 }
 
 impl X86 {
+    /// The inliner measures its trials in bytes.
+    fn runs_byte_trials(&self) -> bool {
+        self.tuning.inline_size_bytes || self.tuning.inline_trials_at_o1
+    }
+
     /// `getIntImmCost(const APInt &, Type *)`; `zext_basic` is ZIMM.
     fn imm_cost(
         &self,
@@ -930,6 +935,10 @@ impl Tti for X86 {
         self.tuning.unroll_never_grows_at_o1
     }
 
+    fn unroll_early_exits_never_grow_at_o1(&self) -> bool {
+        self.tuning.unroll_early_exits_never_grow_at_o1
+    }
+
     /// DEVIATE UNROLL-THROUGH-CALLS (owner x86-m64, exit 2026-12-31): x86-64
     /// (switch_jump_table -O2: gcc unrolls the 10-trip `byte()` loop and folds
     /// its switch). Measured 2026-12-01, off vs on (llc 27b74b8db4, tests/run/c
@@ -982,16 +991,16 @@ impl Tti for X86 {
         self.tuning.second_ipsccp
     }
 
-    fn unroll_o1_analyzed_trips(&self) -> Option<u32> {
-        self.tuning.unroll_o1_analyzed_trips
-    }
-
     fn pops_arguments_at_size(&self) -> bool {
         self.tuning.pops_arguments_at_size
     }
 
     fn call_frames_in_bytes(&self) -> bool {
         self.tuning.call_frames_in_bytes
+    }
+
+    fn extension_by_count(&self) -> bool {
+        self.tuning.extension_by_count
     }
 
     fn pops_arguments_cold_only_at_size(&self) -> bool {
@@ -1006,8 +1015,8 @@ impl Tti for X86 {
         self.tuning.libc_memcpy
     }
 
-    fn multiply_by_clocks(&self) -> bool {
-        self.tuning.multiply_by_clocks
+    fn multiply_chains_at_speed(&self) -> bool {
+        self.tuning.multiply_chains_at_speed
     }
 
     /// DEVIATE SYMPAIR-1: real mode keeps the two selects (see
@@ -1034,8 +1043,17 @@ impl Tti for X86 {
 
     /// DEVIATE INL-O1 SIZE: the inliner counts a callee in bytes of code.
     fn inline_size_view(&self) -> Option<std::rc::Rc<dyn Tti>> {
-        (self.tuning.inline_size_bytes && !self.size_bytes)
+        (self.runs_byte_trials() && !self.size_bytes)
             .then(|| std::rc::Rc::new(X86 { size_bytes: true, ..self.clone() }) as std::rc::Rc<dyn Tti>)
+    }
+
+    /// `Tuning::inline_trials_at_o1` alone gives the byte view to -O1 only: the
+    /// -O2 and -O3 callers keep the units their rate was fitted in.
+    fn inline_size_view_at(
+        &self,
+        speed: bool,
+    ) -> Option<std::rc::Rc<dyn Tti>> {
+        if speed && !self.tuning.inline_size_bytes { None } else { self.inline_size_view() }
     }
 
     fn access_address_cost(
@@ -1163,10 +1181,6 @@ impl Tti for X86 {
         Some(Cost::of((Cost::BASIC.value * (arguments + 1) * self.call_code_size_percent() + 50) / 100))
     }
 
-    fn inline_never_grows_without_rate(&self) -> bool {
-        self.tuning.inline_never_grows_without_rate
-    }
-
     fn switch_lookup_trial_at_size(&self) -> bool {
         self.tuning.switch_lookup_trial_at_size
     }
@@ -1240,15 +1254,15 @@ impl Tti for X86 {
     }
 
     fn inline_trials_at_o1(&self) -> bool {
-        self.tuning.inline_size_bytes
+        self.runs_byte_trials()
     }
 
     fn inline_size_view_is_measured(&self) -> bool {
-        self.tuning.inline_size_bytes
+        self.runs_byte_trials()
     }
 
     fn inline_second_round_at_o1(&self) -> bool {
-        self.tuning.inline_size_bytes
+        self.runs_byte_trials()
     }
 
     fn memset_gap_merge_at_size(&self) -> bool {
@@ -1272,10 +1286,6 @@ impl Tti for X86 {
         self.tuning.inline_o1_unit_bytes_milli
     }
 
-    fn inline_o1_milliclocks_per_byte(&self) -> i64 {
-        self.tuning.inline_o1_milliclocks_per_byte
-    }
-
     fn promote_va_list(&self) -> bool {
         self.tuning.promote_va_list
     }
@@ -1290,14 +1300,6 @@ impl Tti for X86 {
 
     fn divide_by_bytes(&self) -> bool {
         self.tuning.divide_by_bytes
-    }
-
-    fn immediate_forms_at_size(&self) -> bool {
-        self.tuning.immediate_forms_at_size
-    }
-
-    fn price_pin_multiplies(&self) -> bool {
-        self.tuning.price_pin_multiplies
     }
 
     fn stores_merge_in_backend(&self) -> bool {
@@ -1521,6 +1523,10 @@ impl Tti for X86 {
 
     fn recursive_inlining_growth(&self) -> Option<(i64, i64)> {
         self.tuning.recursive_inlining_growth
+    }
+
+    fn recursion_milliclocks_per_byte(&self) -> i64 {
+        self.tuning.recursion_milliclocks_per_byte.unwrap_or(0)
     }
 
     fn recursive_inlining_depth(&self) -> Option<(u32, u32)> {
@@ -2102,10 +2108,6 @@ impl Tti for X86 {
         self.tuning.inline_size_guard_yields_to_inlinehint
     }
 
-    fn opt_size_inline_hot_growth_percent(&self) -> Option<i64> {
-        self.tuning.inline_size_hot_growth_percent
-    }
-
     fn lsr_size_model(&self) -> Option<llrm_mir::tti::LsrSizeModel> {
         self.tuning
             .lsr_size_order
@@ -2127,10 +2129,6 @@ impl Tti for X86 {
 
     fn lsr_phi_users_first(&self) -> bool {
         self.tuning.lsr_phi_users_first
-    }
-
-    fn splits_invariant_fmuladd(&self) -> bool {
-        self.tuning.splits_invariant_fmuladd
     }
 
     fn lsr_users_in_use_list_order(&self) -> bool {
@@ -2199,10 +2197,11 @@ impl Tti for X86 {
 
     // X86TTIImpl::enableMemCmpExpansion
     // (https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L7513).
-    // DEVIATE X1-MEMCMP (owner x86-m64, exit 2026-11-30, same permalink): the
+    // DEVIATE X1-MEMCMP (owner x86-m64, exit 2026-12-31, same permalink): the
     // 16-, 32- and 64-byte vector load sizes of an equality compare are
-    // left out (vectors are deferred); the pin takes them from
-    // `getPreferVectorWidth`.
+    // left out: the pin's `combineVectorSizedSetCCEquality` (i128 equality
+    // to `pcmpeqb` + `pmovmskb`) is not ported; the pin takes the sizes
+    // from `getPreferVectorWidth`. Row X1-MEMCMP.
     fn enable_mem_cmp_expansion(
         &self,
         _opt_size: bool,
@@ -2244,10 +2243,10 @@ impl Tti for X86 {
     // divides to `Expand` (L340) and leaves the two-result ones at the base
     // class's `Legal`, so every register type has one.
     //
-    // DEVIATE DR1 (exit 2026-11-20): the 32-bit mode's inline `i64` divide
-    // routine returns both, so `i64` has one too (the pin's x86 has none and
-    // `DivRemPairs` writes `x % y` as `x - x / y * y`: a 64-bit multiply and
-    // a subtract per remainder, x_ll_div).
+    // DEVIATE DR1 (owner x86-m32, exit 2026-12-31): the 32-bit mode's inline
+    // `i64` divide routine returns both, so `i64` has one too (the pin's
+    // x86 has none and `DivRemPairs` writes `x % y` as `x - x / y * y`: a
+    // 64-bit multiply and a subtract per remainder, x_ll_div).
     fn has_div_rem_op(
         &self,
         bits: u32,
@@ -2262,10 +2261,6 @@ impl Tti for X86 {
         ty: Ty,
     ) -> bool {
         matches!(ty, Ty::Float | Ty::Double | Ty::X87)
-    }
-
-    fn partial_libcalls_skip_at_size(&self) -> bool {
-        self.tuning.partial_libcalls_skip_at_size
     }
 
     /// `X86TTIImpl::isFCmpOrdCheaperThanFCmpZero`
@@ -2828,10 +2823,8 @@ impl Tti for X86 {
         self.real_mode.is_some()
     }
 
-    /// DEVIATE LS1: real mode keeps every formula of the first use in play
-    /// (A/B 2026-11-07: the pin's rule is +1..+8 B in 41 of 192 m16 cells, in
-    /// none better; m32 -37 B net, m64 0). owner: w12, exit: 2026-11-30, when
-    /// the m16 cause cards close.
+    /// DEVIATE LS1-LSR (owner x86-m16, exit 2026-12-31): real mode keeps every
+    /// formula of the first use in play. The pin's rule costs -Os bytes there.
     fn lsr_visited_registers_lose(&self) -> bool {
         self.real_mode.is_none()
     }
@@ -2928,10 +2921,10 @@ impl Tti for X86 {
         self.real_mode.is_none()
     }
 
-    /// DEVIATE FOLD-HOIST (x87, exit 2026-11-20): the pin's X86 keeps the base
-    /// answer. A load that the arm's own user would take as a memory operand
-    /// stays in its arm: hoisted, it has two users and neither folds it, and
-    /// the register it holds across the branch is what spills
+    /// DEVIATE FOLD-HOIST (owner x86, exit 2026-12-31): the pin's X86 keeps the
+    /// base answer. A load that the arm's own user would take as a memory
+    /// operand stays in its arm: hoisted, it has two users and neither
+    /// folds it, and the register it holds across the branch is what spills
     /// (x_cordic -O1: 2 spills a pass of the outer loop, +397 clk, +8 B).
     fn is_profitable_to_hoist(
         &self,

@@ -1,7 +1,7 @@
-//! DEVIATE UNROLL-O1-TRIAL (beyond the pin; owner x86-m32-c, exit 2026-12-05)
-//! and DEVIATE ROTATION-TRIAL (beyond the pin; owner x86-m32, exit
-//! 2026-12-05): a module compiled again with one decision of a pass reversed,
-//! kept only if the finished object prices better.
+//! UNROLL-O1-TRIAL (the targets that state it carry the deviation) and
+//! DEVIATE ROTATION-TRIAL (beyond the pin; owner x86-m32, exit 2026-12-31): a
+//! module compiled again with one decision of a pass reversed, kept only if the
+//! finished object prices better.
 //!
 //! # How it works
 //! At -O1 a target that states a trial size (`Tti::unroll_trial_threshold`)
@@ -71,9 +71,6 @@ enum Dimension {
     /// DEVIATE INLINEHINT-LOOP-TRIAL: the same at a site in a loop, its own
     /// bundle under the same cap.
     KeepLoopCalls,
-    /// DEVIATE HOT-INLINE-TRIAL: the -Os size bound holds at a locally hot
-    /// site too.
-    KeepHotCalls,
     /// DEVIATE OS-OUTLINE-TRIAL: a callee the size bound let inline, that goes
     /// with its calls, stays a call.
     OutlineCalls,
@@ -89,7 +86,6 @@ struct Noted {
     copied: Vec<String>,
     hinted: Vec<String>,
     looped: Vec<String>,
-    hot: Vec<String>,
     /// The distinct callees of the cold sites the size bound accepted, which
     /// the trial could keep as calls.
     accepted: usize,
@@ -107,7 +103,6 @@ impl Noted {
             copied: trial::take_copy_calls(),
             hinted: trial::take_hint_yields(),
             looped: trial::take_loop_yields(),
-            hot: trial::take_hot_yields(),
             accepted: trial::take_accepted().iter().flat_map(|site| site.callees.iter()).collect::<BTreeSet<_>>().len(),
         }
     }
@@ -125,7 +120,6 @@ impl Noted {
             Dimension::KeepCopyLoop => !self.copied.is_empty(),
             Dimension::KeepHintedCalls => !self.hinted.is_empty(),
             Dimension::KeepLoopCalls => !self.looped.is_empty(),
-            Dimension::KeepHotCalls => !self.hot.is_empty(),
             Dimension::OutlineCalls => self.accepted > 0,
         }
     }
@@ -157,9 +151,6 @@ impl Dimension {
                 all.push(Dimension::KeepLoopCalls);
             }
         }
-        if tti.opt_size_inline_hot_growth_percent().is_some() && !llrm_support::env_flag!("LLRM_NO_HOT_INLINE_TRIAL") {
-            all.push(Dimension::KeepHotCalls);
-        }
         if let Some(limit) = tti.unroll_trial_at_size().filter(|_| !NO_SIZE_UNROLL.with(|one| one.get())) {
             all.push(Dimension::Unroll { limit });
         }
@@ -186,7 +177,6 @@ impl Dimension {
             Dimension::KeepCopyLoop => trial::with_kept_copy_loops(body),
             Dimension::KeepHintedCalls => trial::with_kept_hinted_calls(body),
             Dimension::KeepLoopCalls => trial::with_kept_loop_calls(body),
-            Dimension::KeepHotCalls => trial::with_kept_hot_calls(body),
             Dimension::OutlineCalls => trial::with_outlined_all(body),
         }
     }
@@ -211,7 +201,6 @@ impl Dimension {
                 | Dimension::KeepSwitch
                 | Dimension::KeepHintedCalls
                 | Dimension::KeepLoopCalls
-                | Dimension::KeepHotCalls
                 | Dimension::OutlineCalls
         )
     }
@@ -227,7 +216,6 @@ impl Dimension {
             Dimension::KeepCopyLoop => "keep-copy-loop",
             Dimension::KeepHintedCalls => "keep-hinted-calls",
             Dimension::KeepLoopCalls => "keep-loop-calls",
-            Dimension::KeepHotCalls => "keep-hot-calls",
             Dimension::OutlineCalls => "outline-calls",
         }
     }
@@ -786,7 +774,7 @@ pub fn without_size_unroll<T>(body: impl FnOnce() -> T) -> T {
 mod tests {
     use super::{Dimension, Sizes};
 
-    const ALL: [Dimension; 10] = [
+    const ALL: [Dimension; 9] = [
         Dimension::Unrotate,
         Dimension::RotateMore,
         Dimension::Unroll { limit: 16 },
@@ -795,7 +783,6 @@ mod tests {
         Dimension::KeepCopyLoop,
         Dimension::KeepHintedCalls,
         Dimension::KeepLoopCalls,
-        Dimension::KeepHotCalls,
         Dimension::OutlineCalls,
     ];
 

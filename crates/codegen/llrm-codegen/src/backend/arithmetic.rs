@@ -29,23 +29,12 @@
 //! Results are kept in the profile, as a multiply is asked about again and
 //! again.
 //!
-//! DEVIATE M1-MUL (owner x86-m32, exit 2026-12-15, dropped unless a
-//! divide-by-constant clock gain is measured by then; row M1-MUL; AM-M1,
-//! priced): the pin's X86 does a scalar constant multiply by `combineMul`
-//! ([X86ISelLowering.cpp#L51191](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L51191))
-//! and `decomposeMulByConstant` (#L3636): a `lea` for 3, 5 and 9 (times a power
-//! of two) and shifts and adds for 2^n +- 1, otherwise `imul`; ours searches
-//! the CPU profile's clocks (above), so a product like `x*7 + y` in an unrolled
-//! loop is `lea`s where the pin has `imul`. Price, 2026-10-23, one build with
-//! the chains switched off by a probe, 71 vsgcc programs at m32: clocks with
-//! the chains are -5.1% / -5.9% / -6.0% at -O1 / -O2 / -O3, code
-//! +3072 / +720 / +688 B (the chains cost bytes), -Os identical (no chain is
-//! chosen; the DAG path since 2026-10-27 takes them at m32 -Os as the pin does:
-//! +3037 B over 58 objects of tests/run/c, histo and x_dct clocks equal the
-//! pin's, and keeps `imul` at m16 -Os, where they grow 27 of 175 by 3550 B);
-//! QCport m16 -38 B at -O1..-O3, 0 at -Os. Instructions against the pin on the
-//! same IR: lea +471 at -O2 (`docs/working/instruction-gap-vs-pin.md`). Exit:
-//! none while the clocks decide; reviewed with the tuning phase.
+//! The divide-by-constant price (`product` in `div_prices`) is the one
+//! decomposition `combineMul` emits (`pin_mul_expr`), so a divide is priced as
+//! emitted; a multiply the pin leaves as `imul` stays one at m32 and m64
+//! (DEVIATE SD446-MUL dropped); m16 -O2 chains it in a hot block (DEVIATE
+//! SD446-MUL-M16). The old-isel readers (`isel/matcher.rs`, `isel.rs`) are
+//! reached only by `--isel=old`.
 //!
 //! # Example
 //! What the ranking answers on a 486 (`targets::tuned_for(M32, "486")`):
@@ -145,55 +134,6 @@ pub fn chain_bytes(
         .sum()
 }
 
-/// The chain for a multiply by `number` where it takes fewer clocks than
-/// `imul r,r,imm` on the CPU's table, whatever its bytes (the search
-/// at speed).
-pub fn chain_by_clocks<'a>(
-    number: i64,
-    width: i64,
-    cpu: impl Into<ProfileOrName<'a>>,
-) -> Result<Option<Vec<(&'static str, i64)>>, String> {
-    let target = targets::profile(cpu)?;
-    let found = if width == 4 { cheapest_chain(number, target)? } else { cheapest_narrow_chain(number, target)? };
-    let Some((chain, clocks)) = found else { return Ok(None) };
-    let prefix = if width == 4 { dword_prefix(target) } else { 0 };
-    Ok((immediate_multiply(target, number)? + prefix - clocks > 0).then_some(chain))
-}
-
-/// The encoded size of a chain's operations, to break a tie between chains of
-/// equal clocks: `arch` and the width of the value.
-#[derive(Clone, Copy)]
-struct Bytes<'a> {
-    arch: &'a dyn llrm_target::Target,
-    width: i64,
-}
-
-/// Clocks weigh more than any chain's bytes in a `Bytes` ranking.
-const CLOCK_WEIGHT: i64 = 4096;
-
-/// [`chain_by_clocks`] with ties in clocks broken by encoded bytes: among the
-/// chains of the fewest clocks, the one of fewest bytes (a Pareto choice,
-/// equal clocks and fewer bytes; DEVIATE M32-MUL-O1-CHAIN in
-/// `llrm-x86-m32`). The search ranks `clocks * CLOCK_WEIGHT + bytes`, so a
-/// chain with more clocks never wins on bytes.
-pub fn chain_by_clocks_then_bytes<'a>(
-    number: i64,
-    width: i64,
-    cpu: impl Into<ProfileOrName<'a>>,
-    arch: &dyn llrm_target::Target,
-) -> Result<Option<Vec<(&'static str, i64)>>, String> {
-    let target = targets::profile(cpu)?;
-    let bytes = Bytes { arch, width };
-    let found = if width == 4 {
-        unremembered_chains(number, target, true, Some(bytes))?
-    } else {
-        unremembered_chains(number, target, false, Some(bytes))?
-    };
-    let Some((chain, clocks)) = found else { return Ok(None) };
-    let prefix = if width == 4 { dword_prefix(target) } else { 0 };
-    Ok((immediate_multiply(target, number)? + prefix - clocks > 0).then_some(chain))
-}
-
 /// The chain for a multiply by `number` of `width` bytes in a block `freq`
 /// times as hot as the entry, where the clocks it saves over `imul r,r,imm`
 /// pay for the bytes it adds at `milliclocks_per_byte` (the target's rate at
@@ -207,20 +147,6 @@ pub fn chain_at_speed<'a>(
     freq: f64,
     milliclocks_per_byte: i64,
 ) -> Result<Option<Vec<(&'static str, i64)>>, String> {
-    priced_chain_at_speed(number, width, cpu, arch, freq, milliclocks_per_byte, false)
-}
-
-/// `chain_at_speed`; with `ties_keep_imul` the chain must pay strictly
-/// (`price_pin_multiplies`: the `imul` is one instruction, so a tie is its).
-pub fn priced_chain_at_speed<'a>(
-    number: i64,
-    width: i64,
-    cpu: impl Into<ProfileOrName<'a>>,
-    arch: &dyn llrm_target::Target,
-    freq: f64,
-    milliclocks_per_byte: i64,
-    ties_keep_imul: bool,
-) -> Result<Option<Vec<(&'static str, i64)>>, String> {
     let target = targets::profile(cpu)?;
     if milliclocks_per_byte <= 0 {
         return Ok(None);
@@ -232,7 +158,7 @@ pub fn priced_chain_at_speed<'a>(
     let extra = chain_bytes(&chain, width, arch) - arch.multiply_immediate_bytes(number, width);
     let paid = saved as f64 * freq * 1000.0;
     let price = (extra * milliclocks_per_byte) as f64;
-    Ok((saved > 0 && if ties_keep_imul { paid > price } else { paid >= price }).then_some(chain))
+    Ok((saved > 0 && paid >= price).then_some(chain))
 }
 
 /// What a dword instruction costs beyond a word one where the target's own
@@ -275,7 +201,7 @@ fn chains<'a>(
     if let Some(known) = target.multiplies.get(number, with_lea) {
         return Ok(known);
     }
-    let found = unremembered_chains(number, target, with_lea, None)?;
+    let found = unremembered_chains(number, target, with_lea)?;
     target.multiplies.put(number, with_lea, found.clone());
     Ok(found)
 }
@@ -284,23 +210,18 @@ fn unremembered_chains(
     number: i64,
     target: &targets::Profile,
     with_lea: bool,
-    bytes: Option<Bytes>,
 ) -> Result<Option<(Chain, i64)>, String> {
     if number >= -1 || number == i64::MIN {
-        return positive_chains_ranked(number, target, with_lea, bytes);
+        return positive_chains_ranked(number, target, with_lea);
     }
-    let rank = |parts: &Chain, price: i64| match bytes {
-        Some(Bytes { arch, width }) => price * CLOCK_WEIGHT + chain_bytes(parts, width, arch),
-        None => price,
-    };
     let alu = cost(target, "alu_rr")?;
     let mut best: Option<(Chain, i64)> = None;
     let mut consider = |parts: Chain, price: i64| {
-        if best.as_ref().is_none_or(|(kept_parts, kept)| rank(&parts, price) < rank(kept_parts, *kept)) {
+        if best.as_ref().is_none_or(|(_, kept)| price < *kept) {
             best = Some((parts, price));
         }
     };
-    if let Some((mut parts, price)) = positive_chains_ranked(-number, target, with_lea, bytes)? {
+    if let Some((mut parts, price)) = positive_chains_ranked(-number, target, with_lea)? {
         parts.push(("neg", 0));
         consider(parts, price + alu);
     }
@@ -308,11 +229,8 @@ fn unremembered_chains(
     let up = 1 - number;
     let m = i64::from(up.trailing_zeros());
     let q = up >> m;
-    let shifted = if q == 1 {
-        Some((Vec::new(), cost(target, "mov_rr")?))
-    } else {
-        positive_chains_ranked(q, target, with_lea, bytes)?
-    };
+    let shifted =
+        if q == 1 { Some((Vec::new(), cost(target, "mov_rr")?)) } else { positive_chains_ranked(q, target, with_lea)? };
     if let Some((mut parts, price)) = shifted {
         parts.extend([("shl", m), ("rsub", 0)]);
         consider(parts, price + shift(target, m)? + alu);
@@ -324,7 +242,6 @@ fn positive_chains_ranked<'a>(
     number: i64,
     cpu: impl Into<ProfileOrName<'a>>,
     with_lea: bool,
-    bytes: Option<Bytes>,
 ) -> Result<Option<(Chain, i64)>, String> {
     let target = targets::profile(cpu)?;
     if number <= 1 {
@@ -432,47 +349,25 @@ fn positive_chains_ranked<'a>(
         Ok(total)
     };
 
-    // `min(..., key=clocks)`: the first of equal keys wins; with `bytes`, key
-    // (clocks, bytes).
-    let weigh = |parts: &Chain, price: i64| match bytes {
-        Some(Bytes { arch, width }) => price * CLOCK_WEIGHT + chain_bytes(parts, width, arch),
-        None => price,
-    };
+    // `min(..., key=clocks)`: the first of equal keys wins.
     let mut best: Option<(Vec<(&'static str, i64)>, i64)> = None;
     // Horner's chains first: what they cost bounds the search.
     for parts in [chain(false), chain(true)].into_iter().flat_map(|parts| [parts.clone(), fused(parts)]) {
         let price = clocks(&parts)?;
-        if best.as_ref().is_none_or(|(kept_parts, kept)| weigh(&parts, price) < weigh(kept_parts, *kept)) {
+        if best.as_ref().is_none_or(|(_, kept)| price < *kept) {
             best = Some((parts, price));
         }
     }
-    // The search ranks what `weigh` ranks: each operation's clocks, scaled,
-    // and its bytes.
-    let scaled = |clocks: i64, op_bytes: i64| match bytes {
-        Some(_) => clocks * CLOCK_WEIGHT + op_bytes,
-        None => clocks,
-    };
-    let (register, immediate_lea) = bytes.map_or((0, 0), |Bytes { arch, width }| {
-        (arch.register_op_bytes(width), 3 + i64::from(width != arch.operand_bytes()))
-    });
-    let shifts = |count: i64| {
-        let clocks = shift(target, count).unwrap_or(i64::MAX / 4 / CLOCK_WEIGHT);
-        scaled(clocks, bytes.map_or(0, |Bytes { arch, width }| arch.shift_op_bytes(count, width)))
-    };
-    let leas = |scale: i64| lea(scale).filter(|_| scale <= 8).map(|clocks| scaled(clocks, immediate_lea));
-    let ops = Ops {
-        shift: &shifts,
-        alu: scaled(cost(target, "alu_rr")?, register),
-        mov: scaled(cost(target, "mov_rr")?, register),
-        lea: &leas,
-        seeded: bytes.is_some(),
-    };
-    let limit = best.as_ref().map_or(i64::MAX / 4, |(parts, price)| weigh(parts, *price));
+    let shifts = |count: i64| shift(target, count).unwrap_or(i64::MAX / 4 / 4096);
+    let leas = |scale: i64| lea(scale).filter(|_| scale <= 8);
+    let ops =
+        Ops { shift: &shifts, alu: cost(target, "alu_rr")?, mov: cost(target, "mov_rr")?, lea: &leas, seeded: false };
+    let limit = best.as_ref().map_or(i64::MAX / 4, |(_, price)| *price);
     let synthesized =
         chain_search::synth(number, limit, &mut chain_search::Memo::default(), &ops).map(|(parts, _)| parts);
     if let Some(parts) = synthesized {
         let price = clocks(&parts)?;
-        if best.as_ref().is_none_or(|(kept_parts, kept)| weigh(&parts, price) < weigh(kept_parts, *kept)) {
+        if best.as_ref().is_none_or(|(_, kept)| price < *kept) {
             best = Some((parts, price));
         }
     }
@@ -515,10 +410,7 @@ struct Ops<'a> {
     /// A `lea` of `base + index*scale`, where the target has the scale.
     lea: &'a dyn Fn(i64) -> Option<i64>,
     /// Whether the copy that seeds a chain not starting with a `lea` is
-    /// counted, as `chains` counts it in a chain's clocks. A clocks-only
-    /// ranking leaves it out; a ranking by (clocks, bytes) must count it,
-    /// or a chain with a seed looks as cheap as one without and the search
-    /// keeps the shorter, slower one.
+    /// counted, as `chains` counts it in a chain's clocks.
     seeded: bool,
 }
 
@@ -566,36 +458,6 @@ mod tests {
         );
     }
 
-    /// -O1 chose the first chain of the fewest clocks, whatever its bytes:
-    /// `x * 1664525` was 29 B where another chain of the same clocks is
-    /// shorter (mul_constants -O1: +547 B over the pin). Among the chains of
-    /// the fewest clocks the one of fewest bytes is chosen, never more clocks.
-    #[test]
-    fn test_a_chain_of_equal_clocks_is_the_shorter_one() {
-        let arch = &llrm_x86_m32::M32;
-        let m32 = targets::tuned_for(arch, "486", false).unwrap();
-        let profile = targets::profile(m32).unwrap();
-        let (mut shorter, mut longer) = (0, 0);
-        for number in (2..5000).chain((2..400).map(|n| -n)) {
-            let Some((old, old_clocks)) = unremembered_chains(number, profile, true, None).unwrap() else { continue };
-            let bytes = Some(Bytes { arch, width: 4 });
-            let (new, new_clocks) = unremembered_chains(number, profile, true, bytes).unwrap().expect("one was found");
-            assert!(
-                new_clocks <= old_clocks,
-                "x{number}: {new:?} ({new_clocks}) is slower than {old:?} ({old_clocks})"
-            );
-            let (old_bytes, new_bytes) = (chain_bytes(&old, 4, arch), chain_bytes(&new, 4, arch));
-            if new_bytes < old_bytes {
-                shorter += 1;
-            }
-            if new_clocks == old_clocks && new_bytes > old_bytes {
-                longer += 1;
-            }
-        }
-        assert_eq!(longer, 0, "at equal clocks a Pareto choice is never longer");
-        assert!(shorter > 0, "no constant had a shorter chain of equal clocks");
-    }
-
     /// An `imul` by a 31-bit constant took 41 clocks on a 486 (Table 10.1 note
     /// 3: 10 + log2 of the multiplier) and was priced as the flat 26, so
     /// the 29-clock chain lost to it: x_switch's `r * 1103515245` cost 20
@@ -622,25 +484,6 @@ mod tests {
         assert_eq!(immediate_multiply(m16, 30011).unwrap(), 25, "premise: the sheet's imul");
         assert!(scale(30011, m16).unwrap().is_none(), "the chain's steps cost a prefix each");
         assert!(scale(30011, m32).unwrap().is_some(), "no prefix at m32");
-    }
-
-    /// The chain is taken where the clocks it saves, times the block's
-    /// frequency, pay for the bytes it adds at the target's rate (m16: one
-    /// clock is two bytes): x*43 run once is not worth its bytes, in a loop
-    /// (8 trips) it is, and with no rate (m32, m64) never.
-    #[test]
-    fn test_a_chain_is_taken_where_saved_clocks_times_frequency_pay_the_bytes() {
-        let m16 = targets::tuned_for(&llrm_x86_m16::M16, "486", false).unwrap();
-        let at = |width, freq, rate| chain_at_speed(43, width, m16, &llrm_x86_m16::M16, freq, rate).unwrap();
-        assert!(at(4, 1.0, 500).is_none(), "once: 43 clocks' worth of bytes is not saved");
-        assert!(at(4, 8.0, 500).is_some(), "in a loop");
-        assert!(at(4, 1000.0, 0).is_none(), "no rate: bytes and clocks are not traded");
-        assert!(at(2, 1.0, 500).is_none() || at(2, 8.0, 500).is_some(), "hotter never loses a chain");
-        let (chain, clocks) = cheapest_chain(43, m16).unwrap().unwrap();
-        let extra = chain_bytes(&chain, 4, &llrm_x86_m16::M16)
-            - llrm_target::Target::multiply_immediate_bytes(&llrm_x86_m16::M16, 43, 4);
-        let saved = immediate_multiply(m16, 43).unwrap() + dword_prefix(m16) - clocks;
-        assert!(saved > 0 && extra > 2 * saved && extra <= 2 * saved * 8, "premise: saved {saved}, extra {extra}");
     }
 
     /// The search factors `q * (2^m +- 1)` and tries `t - 1` and `t +

@@ -620,6 +620,7 @@ mod tests {
             free: false,
             kept: false,
             exit_cfi: true,
+            realigned: None,
             saved_first: false,
         };
         let facts = CalleeFacts::of(&parsed(LEAF)).0;
@@ -680,6 +681,7 @@ mod tests {
             free: false,
             kept: false,
             exit_cfi: true,
+            realigned: None,
             saved_first: false,
         };
         let facts = CalleeFacts::of(&parsed(LEAF)).0;
@@ -723,6 +725,7 @@ mod tests {
             free: false,
             kept: false,
             exit_cfi: true,
+            realigned: None,
             saved_first: false,
         };
         let facts = CalleeFacts::of(&parsed(LEAF)).0;
@@ -783,6 +786,7 @@ mod tests {
             free: false,
             kept: false,
             exit_cfi: true,
+            realigned: None,
             saved_first: false,
         };
         let calls = IndexMap::from_iter([(7, "release".to_owned())]);

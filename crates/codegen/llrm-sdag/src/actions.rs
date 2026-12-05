@@ -1127,6 +1127,8 @@ impl TargetLowering {
         // stack). DEVIATE X86V3 (owner x86-m64): the pin shuffles (`shufps`,
         // `unpcklpd`, `movss`).
         let float_vectors = [MVT::V4F32, MVT::V2F64];
+        // L1058, L1120: `andps`/`xorps` with a sign mask (`LowerFABSorFNEG`).
+        t.set_ops(&[ISD::FAbs, ISD::FNeg], &float_vectors, Action::Custom);
         t.set_ops(
             &[ISD::BuildVector, ISD::VectorShuffle, ISD::InsertVectorElt, ISD::ScalarToVector],
             &float_vectors,
@@ -1135,6 +1137,9 @@ impl TargetLowering {
         // `LowerSINT_TO_FP`: `v2i32` to `v2f64`; `v4i32` to `v4f32` is a
         // pattern.
         t.set_ops(&[ISD::SIntToFp], &[MVT::V2I32], Action::Custom);
+        // L1236: `v4f32` to `v4i32` is `LowerFP_TO_INT`, which keeps it for
+        // `cvttps2dq`.
+        t.set_ops(&[ISD::FpToSInt], &[MVT::V4I32], Action::Custom);
         // `LowerUINT_TO_FP`: `v4i32` to `v4f32` is `cvtdq2ps` when the sign bit
         // is clear, else the mantissa-halves sequence.
         t.set_ops(&[ISD::UIntToFp], &[MVT::V4I32], Action::Custom);

@@ -422,6 +422,10 @@ impl TargetLoweringInfo {
             // `getTypeConversion`, `TypeWidenVector` of a lane count that is no
             // power of two (`v3i8`): the next power of two lanes (`v4i8`),
             // which is a vector the pass looks at again.
+            // A power of two lanes is split like any wider vector.
+            EVT::Vector(element, lanes) if lanes > 1 && lanes.is_power_of_two() && !self.vectors.is_empty() => {
+                (TypeAction::SplitVector, EVT::vector(element, lanes / 2))
+            }
             EVT::Vector(element, lanes) => (TypeAction::WidenVector, EVT::vector(element, lanes.next_power_of_two())),
             EVT::Int(bits) => {
                 if bits < 8 || !bits.is_power_of_two() {
@@ -509,6 +513,21 @@ mod tests {
         assert_eq!(TargetLoweringInfo::x86_32().type_action(EVT::Simple(MVT::V2I64)), TypeAction::ScalarizeVector);
         assert_eq!(TargetLoweringInfo::aarch64().type_action(EVT::Simple(MVT::V4I32)), TypeAction::Legal);
         assert_eq!(TargetLoweringInfo::aarch64().type_action(EVT::Simple(MVT::V16I8)), TypeAction::Legal);
+    }
+
+    /// `<64 x i32>` has no `MVT`: it was `WidenVector` to itself, so the
+    /// builder refused it ("vector with no register class"). A power of two
+    /// lanes splits in halves down to a type a register holds.
+    #[test]
+    fn a_power_of_two_vector_with_no_mvt_is_split() {
+        let aarch64 = TargetLoweringInfo::aarch64();
+        let v64i32 = EVT::Vector(MVT::I32, 64);
+        assert_eq!(aarch64.type_conversion(v64i32), (TypeAction::SplitVector, MVT::V32I32.into()));
+        assert_eq!(
+            aarch64.type_conversion(EVT::Vector(MVT::I64, 128)),
+            (TypeAction::SplitVector, EVT::Vector(MVT::I64, 64))
+        );
+        assert_eq!(aarch64.type_conversion(EVT::Vector(MVT::I8, 3)).0, TypeAction::WidenVector);
     }
 
     /// A vector under a D register has no register class: its lanes are

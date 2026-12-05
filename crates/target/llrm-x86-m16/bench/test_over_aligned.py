@@ -1,10 +1,9 @@
 """`uv run --project tools python -m unittest discover -s crates/target/llrm-x86-m16/bench -p "test_over_aligned.py"`
 
 An explicit `aligned(N)` local on the m16 target, observed in the emulator: its address `& (N-1)` read across a call (in one function the
-optimizer folds it to 0 from the attribute). Real mode keeps the stack two-byte aligned and the frame does not realign, so the address
-is off its alignment at every level (56, 54, 50 at -O0; 60 at -O2/-Os, frame depth moving it). Known wrong, debt KNOWN-WRONG-ALIGN-M16
-(docs/working/ci.md): each case asserts the address IS misaligned and fails the day it is aligned, so the debt row and these cases go
-together. A build or run error is an error, never a pass. The control (aligned(2)) proves the harness reads the residue.
+optimizer folds it to 0 from the attribute). Real mode keeps the stack two-byte aligned; the frame realigns for the local. It did not,
+and the address was off its alignment at every level (56, 54, 50 at -O0; 60 at -O2/-Os). A build or run error is an error, never a
+pass. The control (aligned(2)) proves the harness reads the residue.
 """
 
 import sys
@@ -42,8 +41,7 @@ class OverAligned(unittest.TestCase):
 
 def case(align, pad, level):
     def run(self):
-        if residue(align, pad, level) == 0:
-            self.fail(f"aligned({align}) is now honoured at {level}: remove debt KNOWN-WRONG-ALIGN-M16 and this case")
+        self.assertEqual(residue(align, pad, level), 0, f"aligned({align}) at {level}")
 
     return run
 
@@ -51,7 +49,7 @@ def case(align, pad, level):
 for wanted in (16, 32):
     for padding in (1, 5):
         for opt in ("-O0", "-O2", "-Os"):
-            setattr(OverAligned, f"test_known_wrong_aligned_{wanted}_pad_{padding}_{opt.strip('-')}", case(wanted, padding, opt))
+            setattr(OverAligned, f"test_aligned_{wanted}_pad_{padding}_{opt.strip('-')}", case(wanted, padding, opt))
 
 if __name__ == "__main__":
     unittest.main()

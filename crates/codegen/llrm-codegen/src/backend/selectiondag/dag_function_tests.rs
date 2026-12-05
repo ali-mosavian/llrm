@@ -276,7 +276,7 @@ fn an_optsize_function_at_speed_loads_a_constant_stored_twice_once() {
 #[test]
 fn at_os_a_large_immediate_used_twice_by_arithmetic_is_loaded_once() {
     // (op, (immediate ops, immediate movs)) at speed and at -Os, for every op
-    // at once, on m32 and on m64 (`immediate_forms_at_size`).
+    // at once, on m32 and on m64.
     let mut got = Vec::new();
     for op in ["and", "or", "xor", "add"] {
         let text = format!(
@@ -320,9 +320,10 @@ define i32 @f(i32 %a, i32 %b) {{
         };
         got.push((op, immediates(false, false), immediates(false, true), immediates(true, true)));
     }
-    // Speed: both take the immediate. m32 -Os: the constant is loaded once,
-    // both take the register. m64 -Os: the immediate forms stay (IMM-1).
-    let want: Vec<_> = ["and", "or", "xor", "add"].into_iter().map(|op| (op, (2, 0), (0, 1), (2, 0))).collect();
+    // Speed: both take the immediate. -Os, m32 and m64: the constant is loaded
+    // once, both take the register, as the pin's `Select`. m64 kept the
+    // immediate forms (IMM-1) and was 54 B larger over QB at -Os.
+    let want: Vec<_> = ["and", "or", "xor", "add"].into_iter().map(|op| (op, (2, 0), (0, 1), (0, 1))).collect();
     assert_eq!(got, want);
 }
 
@@ -940,6 +941,8 @@ define i32 @f(i32 %a) {{
         .expect("parses");
         let mut cpu = crate::backend::cpu::profile("486").expect("a cpu").clone();
         cpu.size = true;
+        // The profile is m16's: the machine it prices under is the arch's own.
+        cpu.model = arch.cost_model();
         let done = selected(&module, "f", arch, &cpu, &[]).unwrap_or_else(|e| panic!("{}", e.0));
         done.body.insns().iter().filter_map(|i| i.what.as_ref()?.name.as_deref().map(str::to_owned)).collect::<Vec<_>>()
     };
@@ -982,12 +985,12 @@ define i32 @f(i32 %a) {{
     assert_eq!(count(&seven, "imul"), 0, "m32 -Os x*7: {seven:?}");
 }
 
-/// m32 -O2 kept `x * 1664525` (the LCG step of x_iir, x_hash, x_histo2) an
-/// `imul`: 13-42 clocks by the multiplier on a 486 where gcc's `lea`/`shl`
-/// chain is a few; x_iir priced 130525 clk against gcc's 60034 (2.17x) with
-/// half its instructions.
+/// m32 -O2 chained `x * 1664525` (x_iir, x_hash, x_histo2) under DEVIATE
+/// SD446-MUL, 13-42 clocks of `imul` against a few for the chain on the model's
+/// 486 table; no gain beyond the model's own bias, none on hardware, so it was
+/// dropped 2026-12-02: the pin's `combineMul` has no case for it, an `imul`.
 #[test]
-fn at_m32_speed_a_multiply_by_a_wide_constant_is_a_chain_not_an_imul() {
+fn at_m32_speed_a_multiply_by_a_wide_constant_is_the_pins_imul() {
     let module = crate::testing::module(
         "target datalayout = \"e-p:32:32-i64:32-n8:16:32\"
 define i32 @f(i32 %a) {
@@ -1001,7 +1004,7 @@ define i32 @f(i32 %a) {
     let done = selected(&module, "f", &llrm_x86_m32::M32, &cpu, &[]).unwrap_or_else(|e| panic!("{}", e.0));
     let names: Vec<String> =
         done.body.insns().iter().filter_map(|i| i.what.as_ref()?.name.as_deref().map(str::to_owned)).collect();
-    assert_eq!(names.iter().filter(|n| *n == "imul").count(), 0, "{names:?}");
+    assert_eq!(names.iter().filter(|n| *n == "imul").count(), 1, "{names:?}");
 }
 
 /// -O1 turned `x * 1664525` into eight `lea`/`shl` steps (29 B against the

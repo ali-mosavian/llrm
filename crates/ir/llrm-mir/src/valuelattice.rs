@@ -127,7 +127,7 @@ pub struct MergeOptions {
     pub may_include_undef: bool,
     pub check_widen: bool,
     pub max_widen_steps: u32,
-    /// DEVIATE REC5-1 (exit 2026-11-20): a range extended too often goes to
+    /// DEVIATE REC5-1 (exit 2026-12-31): a range extended too often goes to
     /// the half of the line its sign puts it in, not to overdefined (the pin's
     /// `mergeIn`), so a counter that only grows stays non-negative.
     pub widen_keeps_sign: bool,

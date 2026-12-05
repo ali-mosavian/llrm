@@ -1,7 +1,7 @@
 //! Register allocation, the fallback: linear scan over one live interval per
 //! register. The default is the shared greedy (`lir_view::allocate`); this runs
-//! under `LLRM_ARM64_LINEAR` or for a function greedy refuses. It is not LLVM's
-//! greedy (`RAGreedy`): an interval
+//! under `LLRM_ARM64_LINEAR` only: a function greedy refuses is an error. It is
+//! not LLVM's greedy (`RAGreedy`): an interval
 //! has no holes, a spilled one lives in its frame object, and every use of it
 //! is reloaded into a reserved scratch register. An interval that crosses a
 //! call takes a callee-saved register or is spilled. A value that is one
@@ -362,7 +362,7 @@ pub(crate) fn wide_registers(function: &MFunc) -> HashSet<Reg> {
             }
             // The multiplier is a vector; the accumulator and the other
             // factor are scalars.
-            Op::I(Inst::ScalarFmaLane { rm, .. }) => {
+            Op::I(Inst::ScalarFmaLane { rm, .. }) | Op::I(Inst::ScalarFmulLane { rm, .. }) => {
                 wide.insert(Reg::Fpr(*rm));
             }
             Op::I(Inst::VectorNarrow { high, rd, rn, .. }) => {

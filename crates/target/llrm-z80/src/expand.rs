@@ -14,7 +14,7 @@
 use llrm_codegen::backend::frameobjects::{Sorting, order_frame_objects};
 use llrm_lir::registers::RegId;
 use llrm_spike_mf::livephys::PhysLiveness;
-use llrm_spike_mf::regalloc::Assignment;
+use llrm_spike_mf::regalloc::{Assignment, Target};
 
 use crate::mfunc::{Inst, Kind, MFunction, Operand, Reg};
 use crate::regalloc::Z80Registers;
@@ -1497,8 +1497,7 @@ impl Printer<'_> {
                 let r = self.physical(*r);
                 r == pair || r == lo || r == hi
             };
-            let reads = inst.operands.iter().any(|o| matches!(o, Operand::Use(r) if named(r)));
-            if reads {
+            if self.reads_any_of(inst, pair) {
                 return false;
             }
             // a def of the whole pair ends it; one lane alone does not
@@ -1600,17 +1599,50 @@ impl Printer<'_> {
         register: RegId,
         rest: &[Inst],
     ) -> bool {
+        self.byte_unused_after_taking(register, rest, 0)
+    }
+
+    /// [`Self::byte_unused_after`] past the `taken` instructions after this
+    /// one, which an expansion consumes with it; `rest` starts after them.
+    fn byte_unused_after_taking(
+        &self,
+        register: RegId,
+        rest: &[Inst],
+        taken: usize,
+    ) -> bool {
         if self.dead_after(register, rest) {
             return true;
         }
         let after = self
             .liveness
-            .live_before::<Z80Registers>(self.function, self.assignment, &REGISTER_INFO, self.at.0, self.at.1 + 1);
+            .live_before::<Z80Registers>(
+                self.function,
+                self.assignment,
+                &REGISTER_INFO,
+                self.at.0,
+                self.at.1 + 1 + taken,
+            );
         !after.is_live(&REGISTER_INFO, register)
     }
 
-    /// Whether the byte register `register` holds nothing a later instruction
-    /// of the block reads: the first mention after this point defines it
+    /// Whether `inst` reads `register`, a byte of it or a pair holding it.
+    fn reads_any_of(
+        &self,
+        inst: &Inst,
+        register: RegId,
+    ) -> bool {
+        inst.operands
+            .iter()
+            .any(
+                |o| matches!(
+                    o,
+                    Operand::Use(r) if Z80Registers::overlaps(self.physical(*r), register)
+                ),
+            )
+    }
+
+    /// Whether `register` holds nothing a later instruction of the block
+    /// reads, whole or in part: the first mention after this point defines it
     /// without reading it. A block that ends with `ret` before any mention
     /// is dead too (what the function returns is a `ret` operand); any
     /// other end is not known.
@@ -1620,21 +1652,10 @@ impl Printer<'_> {
         rest: &[Inst],
     ) -> bool {
         for inst in rest {
-            let mentions = |want_def: bool| {
-                inst.operands
-                    .iter()
-                    .any(
-                        |operand| match operand {
-                            Operand::Def(r) if want_def => self.physical(*r) == register,
-                            Operand::Use(r) if !want_def => self.physical(*r) == register,
-                            _ => false,
-                        },
-                    )
-            };
-            if mentions(false) {
+            if self.reads_any_of(inst, register) {
                 return false;
             }
-            if mentions(true) {
+            if inst.operands.iter().any(|o| matches!(o, Operand::Def(r) if self.physical(*r) == register)) {
                 return true;
             }
         }
@@ -1835,9 +1856,10 @@ impl Printer<'_> {
     }
 
     /// A byte reloaded, optionally stepped by one, and spilled back to the same
-    /// cell, with nothing else reading it, is `inc d(ix)` / `dec d(ix)` or no
-    /// instruction at all (`foldMemoryOperand` of the frame cell). Prints it
-    /// and reports whether it did.
+    /// cell, with nothing else reading it (nor the register it went through),
+    /// is `inc d(ix)` / `dec d(ix)` or no instruction at all
+    /// (`foldMemoryOperand` of the frame cell). Prints it and reports whether
+    /// it did.
     fn updated_in_place(
         &mut self,
         reload: &Inst,
@@ -1894,6 +1916,10 @@ impl Printer<'_> {
                 .into_iter()
                 .any(|v| self.reads.get(v).copied().unwrap_or(0) != inside.get(v).copied().unwrap_or(0))
         {
+            return Ok(false);
+        }
+        // the register is left holding the stale byte: nothing may read it
+        if !self.byte_unused_after_taking(register, &rest[taken..], taken) {
             return Ok(false);
         }
         if let Some(step) = step {

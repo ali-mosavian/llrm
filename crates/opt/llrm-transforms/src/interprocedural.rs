@@ -805,11 +805,7 @@ pub fn optimized_with<E: From<String>>(
                     &private[at],
                     costs,
                     threshold.cp_clone.unwrap_or(false),
-                    crate::ipacp::Tuning {
-                        hint_clones: threshold.cp_hint_clones,
-                        peel_limited: threshold.cp_peel_limited,
-                        max_clones: threshold.cp_max_clones,
-                    },
+                    crate::ipacp::Tuning { hint_clones: threshold.cp_hint_clones, max_clones: threshold.cp_max_clones },
                     cloning,
                 )
             });
@@ -974,22 +970,13 @@ pub fn stamped(
 ) -> Result<Vec<GlobalId>, String> {
     let program = std::rc::Rc::clone(analyses.program());
     let layout = &program.layout;
-    let spaces = program.target.spaces();
     let known = analyses.get::<Summaries>(module);
     let known = Result::as_ref(&*known).map_err(String::clone)?;
     let graph = analyses.get::<CallGraphAnalysis>(module);
     let mut changed: Vec<GlobalId> = Vec::new();
     let mut seen: BTreeSet<GlobalId> = BTreeSet::new();
-    // What each function does to memory, kept as the components state it.
-    let mut callees = llrm_mir::memory::callees(module);
     for (members, _) in graph.bottom_up_components() {
-        let stated = functionattrs::post_order_with(module, layout, spaces, &callees, &members);
-        for &id in &stated {
-            let global = module.global(id);
-            if let Some(function) = global.function() {
-                callees.insert(id, llrm_mir::memory::global_summary(global.name.as_deref(), function));
-            }
-        }
+        let stated = functionattrs::post_order(module, layout, &members);
         for id in stated {
             if seen.insert(id) {
                 changed.push(id);

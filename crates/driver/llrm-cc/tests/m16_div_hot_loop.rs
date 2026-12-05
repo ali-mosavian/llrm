@@ -40,3 +40,26 @@ fn a_remainder_by_a_constant_in_a_loop_is_not_an_idiv_at_m16_o2() {
     let idiv = (0xf8..=0xff).any(|modrm| has(&code, &[0x66, 0xf7, modrm]));
     assert!(!idiv, "the loop divides by idiv");
 }
+
+/// A remainder by 7 outside any loop at m16 -O2 was an `idiv` (SD446 weighed
+/// the divide's bytes at speed): parity qlight ran 2.0% more clocks for 25 B
+/// fewer. At speed the pin's clocks decide: the multiply-high sequence.
+#[test]
+fn a_remainder_by_a_constant_is_not_an_idiv_at_m16_o2() {
+    if !tools::needs("x86_16-wat") {
+        return;
+    }
+    let dir = scratch::dir("m16divo2");
+    std::fs::write(dir.join("d.c"), "long f(long a) { return a % 7; }\n").unwrap();
+    let run = tools::cc("x86_16-wat")
+        .env("LLRM_LLC", tools::llc())
+        .args(["-O2", "-w", "-c", "-o"])
+        .arg(dir.join("d.o"))
+        .arg(dir.join("d.c"))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let code = std::fs::read(dir.join("d.o")).unwrap();
+    let idiv = (0xf8..=0xff).any(|modrm| has(&code, &[0x66, 0xf7, modrm]));
+    assert!(!idiv, "the remainder is an idiv");
+}

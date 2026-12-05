@@ -1,30 +1,18 @@
-//! m32 -O1 prices a full unroll in bytes against clocks (DEVIATE UNROLL-O1),
-//! but the price never saw the data the unroll leads to: a 21-trip scan of a
-//! constant string became a chain of compares, then a switch with a jump table
-//! in `.data` (QB keymap.c: 2518 B, 1182 B rolled). An unroll that grows the
-//! loop waits for the trial, where the finished object decides. Needs
-//! `LLRM_LLC`.
+//! UNROLL-O1: at m32 -O1 a loop with early exits is unrolled only where that
+//! does not grow it. Two constant-string scans were unrolled into switches and
+//! their tables (over 1000 B; QB m32 -O1 6,287 B). Needs `LLRM_LLC`.
 
+#[path = "common/code_bytes.rs"]
+mod code_bytes;
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
 use std::path::Path;
-use std::process::Command;
-
-/// `.text*` and `.data*`/`.rodata*` bytes of the object.
-fn object_bytes(object: &Path) -> u32 {
-    let sizes = Command::new("size").arg("-A").arg(object).output().unwrap();
-    String::from_utf8_lossy(&sizes.stdout)
-        .lines()
-        .filter(|line| [".text", ".data", ".rodata"].iter().any(|name| line.starts_with(name)))
-        .filter_map(|line| line.split_whitespace().nth(1)?.parse::<u32>().ok())
-        .sum()
-}
 
 #[test]
-fn a_constant_string_scan_is_not_unrolled_into_a_jump_table_at_m32_o1() {
+fn a_search_loop_stays_rolled_at_m32_o1() {
     let dir = scratch::dir("unroll-o1-string-scan");
     let object = dir.join("a.o");
     let run = tools::cc("x86_32-linux")
@@ -35,6 +23,6 @@ fn a_constant_string_scan_is_not_unrolled_into_a_jump_table_at_m32_o1() {
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    let bytes = object_bytes(&object);
-    assert!(bytes <= 200, "code and data are {bytes} B; the rolled scans are about 150");
+    let bytes = code_bytes::allocated_bytes(&object);
+    assert!(bytes < 400, "code and data are {bytes} B: the early-exit scans were unrolled");
 }

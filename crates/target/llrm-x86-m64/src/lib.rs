@@ -392,10 +392,13 @@ impl llrm_target::Target for M64 {
         4
     }
 
-    /// Every x86-64 has `nopl` (`FeatureNOPL`): X86AsmBackend uses up to ten
-    /// bytes.
+    /// The pin's x86-64 tuning has `TuningFast15ByteNOP`: X86AsmBackend's
+    /// `getMaximumNopSize` is 15, one instruction for a pad of up to 15 bytes
+    /// (the 10-byte form behind `0x66` prefixes). Ten made two instructions of
+    /// a 14-byte pad, executed twice a call where the pad falls into the loop
+    /// (rectwo -O1: +48k of 1.78M).
     fn max_nop_bytes(&self) -> u8 {
-        10
+        15
     }
 
     fn cpu_table(
@@ -445,7 +448,7 @@ impl llrm_target::Target for M64 {
                             // (synth -63, dialog -56), no file worse.
                             late_memcpyopt_at_size: true,
                             // DEVIATE SINK-COMMON-SIZE-M64 (owner x86-m64, exit
-                            // 2026-12-05; pin SimplifyCFG.cpp
+                            // 2026-12-31; pin SimplifyCFG.cpp
                             // sinkCommonCodeFromPredecessors in the late slot
                             // only, gcc cfgcleanup.c try_crossjump_bb): the m32
                             // entry; see `Tuning::sink_common_at_size`. QB
@@ -453,7 +456,7 @@ impl llrm_target::Target for M64 {
                             // -23,386 B (`voice` 31,808 -> 8,620; gcc 27,346).
                             // Phi cost 1: unpriced, 13 of 14 QB programs retire
                             // 1.4-8.9% more instructions (row
-                            // M64-SINK-COMMON-SIZE).
+                            // SINK-COMMON-SIZE-M64).
                             sink_common_at_size: true,
                             sink_common_phi_cost: 1,
                             // DEVIATE MEMSET-GAP (owner x86-m64,
@@ -473,7 +476,7 @@ impl llrm_target::Target for M64 {
                             // +1.9..+2.3% instructions, loop_epilogue_sum
                             // +0.5..+0.9%, +16..+48 B; QB +16..+49 B.
                             phiopt_one_feeding_statement: true,
-                            // DEVIATE SD443 (owner x86, exit 2026-11-24: a
+                            // DEVIATE SD443 (owner x86, exit 2026-12-31: a
                             // constant-argument pass after inlining, as gcc's
                             // IPA-CP): see the m32 entry; m64 -O2
                             // memory_expansion.c text -3281 B.
@@ -530,11 +533,9 @@ impl llrm_target::Target for M64 {
                             // Tuning.
                             truth_compare_xor: true,
                             // DEVIATE MUL-OS64 (owner x86-m64, exit
-                            // 2026-11-20): the m32 MUL-OS entry at m64; gcc
+                            // 2026-12-31): the m32 MUL-OS entry at m64; gcc
                             // keeps the 3-byte `imul` at -Os where the pin
-                            // makes
-                            // `mov; shl; sub` (x * 31). select_of_constants -Os
-                            // was +1519 B against the old selector.
+                            // makes `mov; shl; sub` (x * 31). Row MUL-OS64.
                             imul_at_size: true,
                             // DEVIATE INLINE-BARS-M64 (owner
                             // llrm-target-x86-m64-b, exit 2026-12-20): see
@@ -565,34 +566,33 @@ impl llrm_target::Target for M64 {
                             // `Tuning::rep_stos_priced_unit`. gcc fills a frame
                             // object with `rep stosb`.
                             rep_stos_priced_unit: true,
-                            // DEVIATE UNROLL-OS-TRIAL (owner
-                            // llrm-target-x86-m64, exit 2026-11-24): the m32
-                            // entry, see `Tuning::unroll_trial_at_size`. gcc
-                            // completely peels a small loop at -Os when the
-                            // code does not grow.
+                            // DEVIATE UNROLL-OS-TRIAL-M64 (owner x86-m64, exit
+                            // 2026-12-31): the m32 entry, see
+                            // `Tuning::unroll_trial_at_size`. gcc completely
+                            // peels a small loop at -Os when the code does not
+                            // grow.
                             unroll_trial_at_size: Some(30),
-                            // DEVIATE UNROLL-O1, UNROLL-O1-TRIAL (owner
-                            // llrm-target-x86-m64, exit 2026-11-24): the m32
-                            // entries,
-                            // see
-                            // `Tuning::unroll_never_grows_at_o1`,
-                            // `unroll_trial_at_o1`.
+                            // DEVIATE UNROLL-O1-M64 (owner x86-m64, exit
+                            // 2026-12-31): the m32 entry, see
+                            // `Tuning::unroll_never_grows_at_o1`.
                             unroll_never_grows_at_o1: true,
+                            // DEVIATE UNROLL-O1-TRIAL-M64 (owner x86-m64, exit
+                            // 2026-12-31): see `Tuning::unroll_trial_at_o1`.
                             unroll_trial_at_o1: Some(150),
                             // DEVIATE CARRY-SI-M64 (owner x86-m64, exit
-                            // 2026-11-21): see Tuning.
+                            // 2026-12-31): see Tuning.
                             carry_slot_indexes: false,
                             // DEVIATE RU-REC (owner x86-m64, exit 2026-12-31):
                             // see Tuning.
                             unroll_recurrence_veto: true,
-                            // DEVIATE BACKTHREAD-REL (owner
-                            // llrm-target-x86-m64-b, exit 2026-12-15): see
-                            // Tuning.
+                            // DEVIATE BACKTHREAD-REL (owner x86-m64, exit
+                            // 2026-12-15): see Tuning.
                             threads_by_relation: true,
-                            // DEVIATE SZ2 (owner m64, exit 2026-11-19): the
-                            // bound holds a callee with one site too; the pin
-                            // copies it (crc, floats, tile -Os: gcc keeps the
-                            // call, +40 B each).
+                            // DEVIATE SZ2-M64 (owner x86-m64, exit 2026-12-31):
+                            // the bound holds a callee with one site too; the
+                            // pin copies it (crc, floats, tile -Os: gcc keeps
+                            // the call, +40 B each). QB m64 Os: the pin's form
+                            // is +1,265 B (33 files worse).
                             inline_size_guard_single_site: true,
                             // The SZ1 guard yields where the
                             // pin's `updateThreshold` raises an `inlinehint`
@@ -626,9 +626,12 @@ impl llrm_target::Target for M64 {
                             // and -O3. -O1 and -Os unchanged.
                             speed_inline_milliclocks_per_byte: 0,
                             inline_trial_keeps_shrinking_copy: true,
+                            // DEVIATE INL-O1-TRIAL-M64 (owner x86-m64): see
+                            // Tuning.
+                            inline_trials_at_o1: true,
                             inline_chain_trial: true,
-                            // DEVIATE ROTATION-TRIAL at m64 (owner x86-m64,
-                            // exit 2026-12-05, as m32's
+                            // DEVIATE ROTATION-TRIAL-M64 (owner x86-m64,
+                            // exit 2026-12-31, as m32's
                             // #9141): -Os rotates a counted loop whose copied
                             // guard does not fold, then compiles the module
                             // again with those loops unrotated (gcc's `-Os`
@@ -639,11 +642,6 @@ impl llrm_target::Target for M64 {
                             // leaves is also tried rotated, as the pin rotates
                             // it, and kept by the -Os choice.
                             rotation_hot_at_size: true,
-                            // No byte/clock rate is stated for m64 (oversight
-                            // 2026-11-03): a constant multiply is decomposed
-                            // only where the chain is no larger than
-                            // the `imul`.
-                            price_pin_multiplies: true,
                             stores_merge_in_backend: true,
                             // DEVIATE LFTR1 (owner anyisa, review 2026-12-20):
                             // see `Tuning::lftr_any_stride`.
@@ -657,12 +655,17 @@ impl llrm_target::Target for M64 {
                             // 25941 -> 10793 clk, frames -20%, rectwo -12%; -O3
                             // stays at 150). Owner m64, exit 2026-11-20.
                             recursive_inlining_growth: Some((450, 150)),
-                            // DEVIATE REC-7 (owner m64-clocks, exit
-                            // 2026-11-30), as m32: copies are 2 deep at -O2
+                            // DEVIATE REC-7-M64 (owner x86-m64, exit
+                            // 2026-12-31), as m32: copies are 2 deep at -O2
                             // and -O3, not gcc's 8.
                             recursive_inlining_depth: Some((2, 2)),
+                            // DEVIATE REC-11-M64 (owner x86-m64, exit
+                            // 2026-12-31): the sheet's byte rate (a 64 B line
+                            // filled in 10 clocks) prices the copies of a
+                            // recursion that exposes only its calls.
+                            recursion_milliclocks_per_byte: TIMINGS.cpu("x86-64").and_then(|cpu| cpu.byte_rate()),
                             // DEVIATE REC5-1 (owner x86,
-                            // exit 2026-11-20), as m32.
+                            // exit 2026-12-31), as m32.
                             ipsccp_widen_keeps_sign: true,
                             ipsccp_widen_keeps_sign_at_size: true,
                             // DEVIATE UJ2 (owner x86-m64, exit 2026-12-31 or
@@ -679,10 +682,10 @@ impl llrm_target::Target for M64 {
                             // hoists constants after LSR on every target; m64
                             // first.
                             constant_hoisting: true,
-                            // DEVIATE ZIMM (owner m64, exit 2026-11-27): see
-                            // Tuning.
+                            // DEVIATE ZIMM-M64 (owner x86-m64, exit
+                            // 2026-12-31): see Tuning.
                             zext_imm_is_basic: true,
-                            // DEVIATE MEM-OS (owner anyisa, exit 2026-11-14):
+                            // DEVIATE MEM-OS (owner anyisa, exit 2026-12-31):
                             // see Tuning. A piece is a load and a store
                             // at `[reg+disp8]` (`movups` and a qword 4 + 4, a
                             // dword and a byte 3 + 3, a word 4 + 4); the call
@@ -693,9 +696,6 @@ impl llrm_target::Target for M64 {
                                 wide_piece: 8,
                                 narrow_piece: 6,
                             }),
-                            // DEVIATE IMM-1 (owner x86, exit
-                            // 2026-11-20): see Tuning.
-                            immediate_forms_at_size: true,
                             // DEVIATE DIVCONST-SIZE (owner x86-m64): see
                             // Tuning.
                             div_by_constant_size_cost: Some(4),

@@ -3322,6 +3322,45 @@ fn m32_callee_saved_registers_are_pushed_in_the_pins_order() {
     assert_eq!(pushed, ["push ebp", "push edi", "push esi"], "{listing}");
 }
 
+/// The known bits of a `UMUL_LOHI`'s halves were not computed, so a product of
+/// a byte and a constant reached the next block with an unknown high half: a
+/// signed widening multiply by it took three multiplies in the loop (QB
+/// synth.c), the pin one `imul`.
+#[test]
+fn m32_a_widening_multiply_by_a_small_product_of_another_block_is_one_imul() {
+    let text = "\
+         target datalayout = \"@m32-datalayout@\"\n\
+         target triple = \"i386-unknown-linux-gnu\"\n\
+         define void @f(i8 %a, ptr %p, ptr %q, i32 %n) {\n\
+         entry:\n\
+           %w = zext i8 %a to i64\n\
+           %k = mul nuw nsw i64 %w, 174762\n\
+           br label %loop\n\
+         loop:\n\
+           %i = phi i32 [ 0, %entry ], [ %next, %loop ]\n\
+           %pi = getelementptr i32, ptr %p, i32 %i\n\
+           %b = load i32, ptr %pi, align 4\n\
+           %s = sext i32 %b to i64\n\
+           %m = mul nsw i64 %k, %s\n\
+           %h = lshr i64 %m, 15\n\
+           %t = trunc i64 %h to i32\n\
+           %qi = getelementptr i32, ptr %q, i32 %i\n\
+           store i32 %t, ptr %qi, align 4\n\
+           %next = add i32 %i, 1\n\
+           %c = icmp slt i32 %next, %n\n\
+           br i1 %c, label %loop, label %exit\n\
+         exit:\n\
+           ret void\n\
+         }\n\
+         ";
+    let (built, _) = compiled(&flags(&["-m32", "-O2"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    // The entry's `mul` makes %k; the loop has the one signed multiply.
+    let multiplies: Vec<&str> =
+        listing.lines().map(str::trim).filter(|line| line.starts_with("mul ") || line.starts_with("imul ")).collect();
+    assert_eq!(multiplies.len(), 2, "{listing}");
+}
+
 const ALIGNED_IR: &str = "declare i32 @use(ptr)\n\
     define i32 @aligned(i32 %n) {\n  %v = alloca [4 x i32], align 64\n  store i32 %n, ptr %v\n  \
     %r = call i32 @use(ptr %v)\n  ret i32 %r\n}\n";
@@ -5502,6 +5541,30 @@ fn a_multiply_by_10_7_or_5_is_the_pins_lea_form_at_m64() {
     }
 }
 
+/// `x * 75` and `x * 10000` are an `imul` at m32 -O1..-O3: the
+/// pin's `combineMul` has no case for them. DEVIATE SD446-MUL replaced them by
+/// a clock-priced shift/add chain (no `imul` in the listing, +0.2%
+/// instructions, +3,023..+4,756 B at QB m32); no gain in clocks beyond the
+/// model's own bias or on hardware, so it was dropped.
+#[test]
+fn a_multiply_the_pin_leaves_an_imul_is_an_imul_at_m32() {
+    let listing = |level: &str, c: u32| {
+        let text = format!(
+            "target datalayout = \"@m32-datalayout@\"\n\
+             target triple = \"i486-unknown-linux-gnu\"\n\
+             define i32 @f(i32 %x, i32 %y) {{\n  %m = mul i32 %x, {c}\n  %s = sub i32 %y, %m\n  ret i32 %s\n}}\n"
+        );
+        let (built, _) = compiled(&flags(&["-m32", level, "--isel=dag"]), &text, "f").unwrap();
+        llrm_codegen::backend::masm::text(&built).unwrap()
+    };
+    for level in ["-O1", "-O2", "-O3"] {
+        for c in [75, 10000] {
+            let listing = listing(level, c);
+            assert!(listing.contains("imul"), "m32 {level} x*{c}: {listing}");
+        }
+    }
+}
+
 /// `x * 10 + y` is `lea; lea`: the chain's last step folds into the `add`.
 /// The priced `imul` left an `add` behind (struct_odd_sizes -O2: 157 B against
 /// 154 B before the pricing and 152 B for the pin).
@@ -6477,46 +6540,6 @@ fn a_float_clamp_is_minss_at_m64() {
     assert!(listing.contains("minss") && !listing.contains("ucomiss"), "{listing}");
 }
 
-/// `x_life`'s 3x3 neighbour nest (the m32 vsgcc kernel behind a volatile
-/// pointer, clang IR before the passes) at -O1 with `-funroll-loops`: the -O1
-/// unroll rule counts the 3-trip inner loop one instruction too large and kept
-/// both loops, which spill their counters to the stack (416 B, 564,234 clk, gcc
-/// 368,623). The pin's threshold unrolls the nest to nine straight loads, and
-/// unrolled it is smaller (401 B, 214,872 clk), which only a second compile can
-/// see (DEVIATE UNROLL-O1-TRIAL): the nest is kept unrolled.
-#[test]
-fn a_nest_whose_unroll_is_no_larger_and_no_slower_is_unrolled_at_o1() {
-    let text = include_str!("tests_data/life_nest.ll");
-    let (built, _) = compiled(&flags(&["-m32", "-O1", "-funroll-loops", "-march=i486"]), text, "bench_x_life").unwrap();
-    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
-    // The eight neighbours of the centre are loaded in one straight run: no
-    // loop is left around them.
-    let mut loads = 0;
-    let mut most = 0;
-    for line in listing.lines().map(str::trim) {
-        if line.ends_with(':') {
-            loads = 0;
-        } else if line.contains(", byte ptr [") && !line.starts_with("cmp") {
-            loads += 1;
-            most = most.max(loads);
-        }
-    }
-    assert!(most >= 8, "the nest kept a loop: at most {most} neighbour loads in a block: {listing}");
-}
-
-/// `matmul` at -O1 with `-funroll-loops`: the pin's threshold unrolls it (303
-/// -> 1904 B), which the trial prices and puts back: the code stays well under
-/// the unrolled size (about 100 instructions rolled, 600 unrolled).
-#[test]
-fn a_nest_whose_unroll_grows_the_code_stays_rolled_at_o1() {
-    let text = include_str!("tests_data/matmul_int.ll");
-    let (built, _) = compiled(&flags(&["-m32", "-O1", "-funroll-loops", "-march=i486"]), text, "bench_matmul").unwrap();
-    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
-    let instructions =
-        listing.lines().filter(|line| line.starts_with("    ") && !line.trim_end().ends_with(':')).count();
-    assert!(instructions < 250, "matmul unrolled to {instructions} instructions: {listing}");
-}
-
 /// x_adler -O2: `movzx esi, bl` of a counter that stays live ran 3 clocks on
 /// the i486 where gcc's `mov; and` runs 2 (47,972 clk with the mask, 50,972
 /// without; gcc 49,551). MaskByAnd (DEVIATE MA1) skipped every source with
@@ -7427,4 +7450,27 @@ fn a_v2i64_lane_that_fits_32_bits_is_read_by_movd_at_m64() {
     let (built, _) = compiled(&flags(&["-m64", "-O2", "--no-midend"]), module, "f").unwrap();
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
     assert!(listing.lines().any(|line| line.trim_start().starts_with("movd") && line.contains("eax")), "{listing}");
+}
+
+/// -O0 for DOS m32: FastISel stored every argument of a call on the stack,
+/// whatever the convention, while the callee read `watcall`'s registers; 11
+/// `tests/run/c` programs printed other values (`write_through_parameter`: 0
+/// for 7).
+#[test]
+fn a_register_convention_call_passes_its_arguments_in_registers_at_o0() {
+    let text = "target datalayout = \"e-p:32:32-i8:8-i16:16-i32:32-i64:32-f32:32-f64:32-f80:32-n8:16:32-S32\"
+define watcallcc void @f(ptr %p) {
+  call watcallcc void @g(ptr %p, i32 7)
+  ret void
+}
+define watcallcc void @g(ptr %p, i32 %v) {
+  store i32 %v, ptr %p
+  ret void
+}
+";
+    let (built, _) = compiled(&flags(&["-m32", "-O0", "-march=i486", "-mabi=watcom"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    let caller = listing.split_once("f_ proc").and_then(|(_, rest)| rest.split_once("f_ endp")).expect("f").0;
+    assert!(caller.contains("mov edx, 7"), "the second argument is not in edx: {listing}");
+    assert!(!caller.contains("[esp"), "an argument is on the stack: {listing}");
 }

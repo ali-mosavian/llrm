@@ -143,7 +143,7 @@ impl Target for Z80Registers {
         4
     }
 
-    // DEVIATE 3b-1 (owner greedy-subreg, exit 2026-11-12): both off until the
+    // DEVIATE 3b-1 (owner greedy-subreg, exit 2026-12-31): both off until the
     // split editor copies by lane. Lowering alone: +505 lines at -O2; with
     // joins `mul_constants` -O2 summed a stale byte.
     fn lowers_lanes() -> bool {

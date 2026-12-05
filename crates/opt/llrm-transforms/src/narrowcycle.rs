@@ -5,7 +5,7 @@
 //! phi cycle read by `and` masks and compares of masked bits has no `trunc`
 //! and has users outside any graph.
 //!
-//! DEVIATE NARROW-CYCLE (owner m68k, exit 2026-11-20): the gap is named by
+//! DEVIATE NARROW-CYCLE (owner m68k, exit 2026-12-31): the gap is named by
 //! `TruncInstCombine.cpp`'s header (graphs "post-dominated by TruncInst" whose
 //! instructions "must not have users outside the graph") and by
 //! [`crate::narrowiv`], which narrows a counter and not a data cycle. Reason:
@@ -21,7 +21,9 @@
 //! `DemandedBits`, which is the fixpoint around the cycle), or a value known
 //! zero above `w` bits, which a wide reader sees zero-extended.
 //!
-//! A connected piece of `S` with a phi is made again at `w` bits when
+//! A connected piece of `S` that is a data cycle (a member reaches itself
+//! through members, and it is more than a counter's `add`/`sub` of a constant:
+//! a merge phi and a bare counter are the pin's) is made again at `w` bits when
 //! `Tti::narrowing_gain` finds none of its operations dearer and the whole
 //! cheaper on an axis and dearer on none, a doubling whose old top bit the
 //! piece tests counting `shift_out_test_gain`, the `zext` at each outside use
@@ -261,7 +263,11 @@ fn plan(
         }
         seen.extend(piece.iter());
         let has_phi = piece.iter().any(|inst| function.instruction(inst).opcode == Opcode::Phi);
-        if has_phi && pays(context, function, tti, &piece, bits) {
+        if has_phi
+            && is_cycle(function, &piece)
+            && !is_counter(context, function, &piece)
+            && pays(context, function, tti, &piece, bits)
+        {
             return Some(Plan { members: ordered(function, &piece), bits });
         }
     }
@@ -564,4 +570,53 @@ fn apply(
         build.function.replace_all_uses_with(result, poison);
         build.function.erase(inst).expect("its uses were replaced");
     }
+}
+
+/// Whether some member of `piece` reaches itself through members: a value
+/// carried round a loop. A merge of values (the phi of a ladder of selects)
+/// is no cycle and is left to the pin: narrowed, div_constants_short 68020
+/// -O2 grew 194 B (`extl` at the wide uses, a counter spilled).
+fn is_cycle(
+    function: &Function,
+    piece: &IdSet<InstId>,
+) -> bool {
+    piece
+        .iter()
+        .any(
+            |start| {
+                let mut seen: IdSet<InstId> = IdSet::new();
+                let mut work = vec![start];
+                while let Some(inst) = work.pop() {
+                    let Some(result) = function.instruction(inst).result else { continue };
+                    for used in function.users(result) {
+                        if used.user == start {
+                            return true;
+                        }
+                        if piece.contains(&used.user) && seen.insert(used.user) {
+                            work.push(used.user);
+                        }
+                    }
+                }
+                false
+            },
+        )
+}
+
+/// Whether the piece only steps a counter: its phis and `add`/`sub` of a
+/// constant, no other operation. That is [`crate::narrowiv`]'s, and narrowed
+/// here the entry value is copied and masked (QB stmts.c 68000 -O1: a byte
+/// counter, +6 B).
+fn is_counter(
+    context: &Context,
+    function: &Function,
+    piece: &IdSet<InstId>,
+) -> bool {
+    piece.iter().all(|inst| {
+        let instruction = function.instruction(inst);
+        match instruction.opcode {
+            Opcode::Phi => true,
+            Opcode::Binary(BinaryOp::Add | BinaryOp::Sub) => constant_of(context, instruction.operands[1]).is_some(),
+            _ => false,
+        }
+    })
 }

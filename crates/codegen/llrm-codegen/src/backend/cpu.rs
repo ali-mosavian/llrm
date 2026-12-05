@@ -179,8 +179,6 @@ pub struct Profile {
     /// Commuting prefers the operand the result is copied back into
     /// (DEVIATE TA-LC, from the target's table; off: the pin's order).
     pub commute_loop_carried: bool,
-    /// DEVIATE FB3 on (`CpuTable::widen_word_immediate`).
-    pub widen_word_immediate: bool,
     /// DEVIATE TA-11 on (`CpuTable::three_address_to_known_register`).
     pub three_address_to_known_register: bool,
     /// DEVIATE PHI-SHARE on (`CpuTable::share_congruent_phis`).
@@ -230,16 +228,10 @@ pub struct Profile {
     pub share_literal_stores: bool,
     /// `TimingTable::share_literal_stores_at_speed`.
     pub share_literal_stores_at_speed: bool,
-    /// `TimingTable::zero_extend_with_and`.
-    pub zero_extend_with_and: bool,
     /// Pool data bytes are strict (`TimingTable::pool_data_strict`).
     pub pool_data_strict: bool,
     /// At -Os a 1 is `xor r,r; inc r` (`TimingTable::size_one_is_xor_inc`).
     pub size_one_is_xor_inc: bool,
-    /// A select of two constants in a block at least this often run is a branch
-    /// on a CPU with no `cmov`; 0 is off
-    /// (`TimingTable::branch_constant_selects`).
-    pub branch_constant_selects: u32,
     /// A spill of an x87 value keeps the register's 80 bits (`fstp tbyte`),
     /// as real BC keeps a temporary (BASIC). DEVIATE D-RFP5, exit: none, the
     /// pin rounds; QB follows real BC text.
@@ -458,7 +450,6 @@ impl Profile {
             tail_dup_hot_size: None,
             loop_top_prices_jumps: false,
             commute_loop_carried: false,
-            widen_word_immediate: false,
             three_address_to_known_register: false,
             share_congruent_phis: false,
             unordered_branch_odds: false,
@@ -478,10 +469,8 @@ impl Profile {
             tail_merge_pin_faithful: false,
             share_literal_stores: false,
             share_literal_stores_at_speed: false,
-            zero_extend_with_and: false,
             pool_data_strict: false,
             size_one_is_xor_inc: false,
-            branch_constant_selects: 0,
             spills_extended: false,
             exhaustive: false,
             model: arch.cost_model(),
@@ -534,6 +523,16 @@ impl Profile {
     /// for size (the target's, none elsewhere).
     pub fn size_milliclocks_per_byte(&self) -> i64 {
         if self.size || self.min_size { self.target().size_milliclocks_per_byte() } else { 0 }
+    }
+
+    /// DEVIATE SLOTS-LOOPWIDTH (owner greedy-subreg, exit 2026-12-31): whether
+    /// a stack slot a loop holds in a register is shared only by what is as
+    /// wide: the target's rule, in size-optimized code only. Priced with
+    /// the misaligned operands the 486 charges 3 clocks for, the rule lost
+    /// clocks in 10 of 12 m16 bench cells (jpeg_fixed~bounds -Os -4.7%,
+    /// stft_fixed -O2 -7.4%); at -Os it keeps 20 B over 234 programs.
+    pub fn slots_loop_width_rule(&self) -> bool {
+        (self.size || self.min_size) && self.target().tuning().slots_loop_width_rule
     }
 
     /// Code is tuned for clocks: not -O0 (the pin's -O0 is FastISel and no DAG
@@ -644,14 +643,6 @@ impl Profile {
         self.commutes_loop_carried() && !self.bytes_strict()
     }
 
-    /// DEVIATE FB3 applies here: the table's key, where the operand-size
-    /// prefix costs a clock (the 486), at -Os and at speed (-O2, -O3). Not at
-    /// -O1: its bytes are strict and the clock buys no counted cell there
-    /// (x_idioms +20 B for -120 clk).
-    pub fn widens_word_immediate(&self) -> bool {
-        self.widen_word_immediate && self.prefix_cost > 0 && (self.size || self.min_size || self.speed_rate)
-    }
-
     /// DEVIATE TA-11 applies here: the table's key, where bytes are strict
     /// (-O1, -Os). At -O2 and -O3 the `lea` costs clocks (fib 19993 -> 21815).
     pub fn converts_three_address_to_known_register(&self) -> bool {
@@ -675,10 +666,13 @@ impl Profile {
     /// Whether clearing a register and loading its low byte (`xor r,r; mov
     /// rl,m`) is faster than `movzx r,m8`: the 486 takes three clocks for
     /// the extension and two for the pair; a CPU that stalls on the partial
-    /// register, or that extends in one clock, does not.
+    /// register, or that extends in one clock, does not. Never where
+    /// `Tuning::extension_by_count`: the pair is two instructions.
     pub fn clears_before_byte_load(&self) -> Result<bool, String> {
-        Ok(!self.size
-            && self.cost("alu_rr")? + self.cost("mov_rm")? + self.partial_register_stall < self.cost("movzx")?)
+        // The price is read first: a CPU that states no clocks still names its
+        // absence.
+        let faster = self.cost("alu_rr")? + self.cost("mov_rm")? + self.partial_register_stall < self.cost("movzx")?;
+        Ok(!self.size && faster && !self.extension_by_count())
     }
 
     /// Whether X86FixupBWInsts' `movzx r32,m` is no slower than the partial
@@ -688,7 +682,10 @@ impl Profile {
     /// the byte load.
     ///
     /// DEVIATE FB1 (owner x86-m16, 2026-11-02; permanent per-CPU price from
-    /// the timing table): the pin widens on every x86, with no feature gate
+    /// the timing table; off where `Tuning::extension_by_count`: x86-m32 is
+    /// judged by executed instructions, QB m32 instructions:u -5.9%, so it
+    /// widens as the pin does and x_strlen's +348 k clk on the 486 is the
+    /// cost): the pin widens on every x86, with no feature gate
     /// ([`runOnMachineFunction`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86FixupBWInsts.cpp#L165)).
     /// gcc keeps `mov dl,[buf+eax]` in x_strlen's copy loop; the pin's
     /// `movzx edx,[buf+eax]` costs 2 extra clocks per byte copied, +348 k clk
@@ -698,7 +695,7 @@ impl Profile {
         width: u8,
     ) -> Result<bool, String> {
         let narrow = self.cost("mov_rm")? + if width == 2 { self.prefix_cost } else { 0 };
-        Ok(self.cost("movzx")? <= narrow + self.partial_register_stall)
+        Ok(self.cost("movzx")? <= narrow + self.partial_register_stall || self.extension_by_count())
     }
 
     /// Whether `and r,255` and `and r,65535` are better as the `movzx` of the
@@ -732,6 +729,12 @@ impl Profile {
                 || words * self.cost("pop_r")? <= self.cost("alu_rr")?))
     }
 
+    /// Whether the extension of a byte or word load is one instruction, as
+    /// the pin's (`Tuning::extension_by_count`).
+    fn extension_by_count(&self) -> bool {
+        self.target().tti().is_some_and(|tti| tti.extension_by_count())
+    }
+
     /// Whether call frames are phased and priced in encoded bytes
     /// (`Tuning::call_frames_in_bytes`).
     pub fn call_frames_in_bytes(&self) -> bool {
@@ -757,7 +760,7 @@ impl Profile {
     /// two pushes, a clock more than the `sub`: QB m32 Os -710 B but +0.14%
     /// executed instructions (`29_craps` +5.1%), so not taken.
     ///
-    /// DEVIATE PAD1 (owner x86-m32-b, exit 2026-11-27,
+    /// DEVIATE PAD1 (owner x86-m32, exit 2026-12-31,
     /// `Tuning::pushes_pad_at_size`): gcc's `i386.md` peephole2 at -Os; the
     /// pin keeps the `sub` (clang -Oz pads a call's three words with `subl
     /// $4,%esp`).
@@ -766,28 +769,6 @@ impl Profile {
         words: i64,
     ) -> bool {
         self.size && words == 1 && self.target().tti().is_some_and(|tti| tti.pushes_pad_at_size())
-    }
-
-    /// Whether a one-slot frame is `push`/`pop` of a scratch register in place
-    /// of `sub`/`add` on the stack pointer: shorter, and where size is not
-    /// wanted, only if no slower.
-    ///
-    /// DEVIATE FRAMESLOT-PRICE (owner llrm-target-x86-m32, exit 2026-11-30):
-    /// the pin takes `push`/`pop` at every level
-    /// (`X86FrameLowering::emitSPUpdate`, `Offset == SlotSize`,
-    /// X86FrameLowering.cpp of the pin d1106deb71cc). A 486 pops in 4
-    /// clocks and adds in 1, so the pair costs +3 clocks for 4 bytes: more
-    /// than the speed rate pays (0.3125 clk/B at -O2/-O3), and a loss at -O1,
-    /// where neither axis may be worse (sfm16_dbg -O1 12,527 -> 12,530 clk).
-    /// Exit: re-measure 2026-11-30; none while a 486 pops in 4 clocks.
-    pub fn pops_frame_slot(&self) -> bool {
-        const SLOT_BYTES: i64 = 4;
-        self.size
-            || self
-                .cost("push_r")
-                .and_then(|push| Ok(push + self.cost("pop_r")? - 2 * self.cost("alu_rr")?))
-                .map(|extra| 1000 * extra <= SLOT_BYTES * self.speed_milliclocks_per_byte())
-                .unwrap_or(true)
     }
 
     /// Whether this profile has an explicit ranking for a form.
@@ -876,7 +857,6 @@ fn _profile(
         tail_dup_hot_size: table.tail_dup_hot_threshold.map(|n| n.max(0) as usize),
         loop_top_prices_jumps: table.loop_top_prices_jumps,
         commute_loop_carried: table.commute_loop_carried,
-        widen_word_immediate: table.widen_word_immediate,
         three_address_to_known_register: table.three_address_to_known_register,
         share_congruent_phis: table.share_congruent_phis,
         unordered_branch_odds: table.unordered_branch_odds,
@@ -886,10 +866,8 @@ fn _profile(
         tail_merge_pin_faithful: table.tail_merge_pin_faithful,
         share_literal_stores: table.share_literal_stores,
         share_literal_stores_at_speed: table.share_literal_stores_at_speed,
-        zero_extend_with_and: table.zero_extend_with_and,
         pool_data_strict: table.pool_data_strict,
         size_one_is_xor_inc: table.size_one_is_xor_inc,
-        branch_constant_selects: table.branch_constant_selects,
         mispredict_penalty: table.mispredict_penalty,
         mispredict_penalty_size: table.mispredict_penalty_size,
         instr_sched_model: table.instr_sched_model,
@@ -1184,6 +1162,18 @@ mod tests {
         assert_eq!(target.address_scales, BTreeSet::from([1]));
         assert_eq!(target.operations, OperationCosts::default());
         assert!(!target.pentium_pairing);
+    }
+
+    /// jpeg_single -O2 misaligned 663,787 accesses under the width rule against
+    /// 10 without it, each 3 clocks on the 486 (the bench's
+    /// `priced_clocks`): at speed the pin's `ColorSlot`; the rule is
+    /// size-optimized code's.
+    #[test]
+    fn test_the_slot_width_rule_applies_to_size_optimized_code_only() {
+        let at = |size: bool, min_size: bool| Profile { size, min_size, ..profile("486").unwrap().clone() };
+        assert!(!at(false, false).slots_loop_width_rule(), "at speed");
+        assert!(at(true, false).slots_loop_width_rule(), "-Os");
+        assert!(at(false, true).slots_loop_width_rule() || at(true, true).slots_loop_width_rule(), "minsize");
     }
 
     #[test]
@@ -1521,23 +1511,6 @@ mod bytes_strict_tests {
         assert!(!at(true, true, true).commutes_loop_carried_flow(), "-Os");
         let without_key = Profile { commute_loop_carried: false, ..at(true, false, true) };
         assert!(!without_key.commutes_loop_carried_flow(), "no key: the pin's order");
-    }
-
-    /// FB3 holds at -Os and at speed, not at -O1 (strict bytes, no speed rate):
-    /// x_idioms -O1 +20 B for -120 clk, no counted cell.
-    #[test]
-    fn the_word_immediate_widening_is_not_made_at_o1() {
-        let base = tuned("486", false).expect("a profile").clone();
-        let at = |size, speed_rate| Profile {
-            optimized: true,
-            size,
-            speed_rate,
-            widen_word_immediate: true,
-            ..base.clone()
-        };
-        assert!(at(true, true).widens_word_immediate(), "-Os");
-        assert!(at(false, true).widens_word_immediate(), "-O2 and -O3");
-        assert!(!at(false, false).widens_word_immediate(), "-O1");
     }
 
     /// fib -O2 with the `lea` of a sum ending in a known register ran 19993 ->
