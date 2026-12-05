@@ -30,6 +30,10 @@ SOURCES = {name: path for name, path in ALL_SOURCES.items() if not name.startswi
 # test so the entry goes.
 KNOWN: dict[tuple[str, str], str] = {
     ("scores", qbbuild.FLAT): "#1542: a library for BASIC is not supported at a flat target (llrm-nib refuses it by saying so)",
+    ("color_masks", qbbuild.REAL): "oracle: BC's PAINT with an out-of-range border (254) corrupts the program's own variables (DATA 1 prints `mode 50` or `mode 16385`, the loop ends after one block); without the PAINT line the oracle equals ours on both targets",
+    ("color_masks", qbbuild.FLAT): "oracle: BC's PAINT with an out-of-range border (254) corrupts the program's own variables (DATA 1 prints `mode 50` or `mode 16385`, the loop ends after one block); without the PAINT line the oracle equals ours on both targets",
+    ("color_ranges", qbbuild.REAL): "oracle: BC's PAINT with an out-of-range border (255) corrupts the program's own variables (DATA 1 prints `mode 0`, one block); without the PAINT line the oracle equals ours (7 blocks) on both targets",
+    ("color_ranges", qbbuild.FLAT): "oracle: BC's PAINT with an out-of-range border (255) corrupts the program's own variables (DATA 1 prints `mode 0`, one block); without the PAINT line the oracle equals ours (7 blocks) on both targets",
     ("byref_far_copyout", qbbuild.FLAT): "a flat target passes an element's own address (no copy-in slot), so a write through the array during the call survives; BC's copy-out undoes it",
 }
 
