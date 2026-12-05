@@ -362,7 +362,7 @@ pub(crate) fn wide_registers(function: &MFunc) -> HashSet<Reg> {
             }
             // The multiplier is a vector; the accumulator and the other
             // factor are scalars.
-            Op::I(Inst::ScalarFmaLane { rm, .. }) => {
+            Op::I(Inst::ScalarFmaLane { rm, .. }) | Op::I(Inst::ScalarFmulLane { rm, .. }) => {
                 wide.insert(Reg::Fpr(*rm));
             }
             Op::I(Inst::VectorNarrow { high, rd, rn, .. }) => {

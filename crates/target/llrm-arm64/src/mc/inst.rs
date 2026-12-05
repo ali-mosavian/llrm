@@ -1765,6 +1765,16 @@ pub enum Inst {
         rm: Vreg,
         index: u8,
     },
+    /// `fmul d0, d1, v2.d[index]` (`FMULv1i64_indexed`; `s` for `S4`,
+    /// `FMULv1i32_indexed`): the scalar product of `rn` and a lane of `rm`
+    /// (`lanes` is the arrangement of `rm`); nothing of `rd` is read.
+    ScalarFmulLane {
+        lanes: Arrangement,
+        rd: Vreg,
+        rn: Vreg,
+        rm: Vreg,
+        index: u8,
+    },
     /// `mul v.4s, v.4s, v.s[index]` (`MULv4i32_indexed`): nothing of `rd` is
     /// read. DEVIATE MUL5 arm64 2026-12-15 (closes when class row VEC lands):
     /// the `.8h` form takes `rm` from `v0`..`v15`, which the allocator does
