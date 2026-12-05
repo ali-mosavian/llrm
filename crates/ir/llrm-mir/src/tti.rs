@@ -2628,6 +2628,14 @@ pub trait Tti {
         None
     }
 
+    /// DEVIATE REC-11: what a byte of a recursion's copies is worth in
+    /// thousandths of a clock. A recursion whose copies expose only the
+    /// removal of its calls (`walk::exposes_only_calls`) is copied to the depth
+    /// this price pays for; 0: gcc's depth is the rule.
+    fn recursion_milliclocks_per_byte(&self) -> i64 {
+        0
+    }
+
     /// DEVIATE REC-2: whether, at (-O2, -O3), a tree recursion's tail calls are
     /// eliminated before its copies of itself are made.
     fn recursive_tre_first(&self) -> (bool, bool) {

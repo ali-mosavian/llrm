@@ -880,6 +880,9 @@ pub struct Tuning {
     /// DEVIATE REC-7: the copies' depth at (-O2, -O3), where the target wants
     /// a depth apart from `recursive_inlining`'s; none: that one's.
     pub recursive_inlining_depth: Option<(u32, u32)>,
+    /// What a byte of a recursion's copies is worth in thousandths of a clock
+    /// (`Tti::recursion_milliclocks_per_byte`); none: 0, gcc's depth.
+    pub recursion_milliclocks_per_byte: Option<i64>,
     /// DEVIATE REC-2: at (-O2, -O3) a tree recursion's tail calls are
     /// eliminated before it is copied into itself (gcc:
     /// `pass_tail_recursion` runs early, `passes.def` before
@@ -1152,6 +1155,7 @@ impl Tuning {
         recursive_edge_growth: None,
         recursive_inlining_growth: None,
         recursive_inlining_depth: None,
+        recursion_milliclocks_per_byte: None,
         recursive_tre_first: (false, false),
         ipa_cp_clones_at_speed: false,
         ipa_cp_max_clones: 4,
