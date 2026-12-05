@@ -1507,3 +1507,14 @@ fn an_early_exit_loop_whose_step_comes_through_a_one_incoming_phi_is_widened() {
     let inputs: Vec<&[i128]> = inputs.iter().map(|one| &one[..]).collect();
     assert_eq!(crate::testing::results(&module, &inputs), crate::testing::results(&scalar, &inputs), "{text}");
 }
+
+/// Two scalar adds of the same operands were widened to two vector adds per
+/// part (particle: two `trunc` of one value, which kept `add <8 x i64>` and
+/// +400 instructions): the pin's `VPlanTransforms::cse` makes one, with the
+/// flags both had.
+#[test]
+fn two_adds_of_the_same_operands_are_widened_once_with_the_common_flags() {
+    let text = run(include_str!("../tests/lv/binop_twice.ll"));
+    assert_eq!(count(&text, "add <8 x i16>"), 2, "{text}");
+    assert_eq!(count(&text, "add nsw <8 x i16>"), 0, "{text}");
+}
