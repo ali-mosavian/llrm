@@ -190,6 +190,7 @@ mod jump_table_run;
 mod jump_thread_o1;
 mod kernels;
 mod lane_class;
+mod lane_read_reload;
 mod lanes;
 mod large_frame_reach;
 mod last_call_cold;

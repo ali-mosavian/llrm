@@ -603,6 +603,17 @@ pub fn share_slots<C: Copy + PartialEq>(
     function: &mut MFunction<C>,
     slots: &mut Vec<(i32, C)>,
 ) {
+    share_slots_counting(function, slots, &Default::default());
+}
+
+/// [`share_slots`], where `by_lane` counts the mentions of a virtual register
+/// that name a lane of its register instead (a byte read of a reloaded
+/// dword): they read it, and the operands of `function` do not say so.
+pub fn share_slots_counting<C: Copy + PartialEq>(
+    function: &mut MFunction<C>,
+    slots: &mut Vec<(i32, C)>,
+    by_lane: &llrm_support::hash::HashMap<Reg, usize>,
+) {
     let n = slots.len();
     if n < 2 {
         return;
@@ -719,7 +730,7 @@ pub fn share_slots<C: Copy + PartialEq>(
         }
     }
     slots.retain(|(s, _)| renumber(*s) == *s);
-    let kept = drop_self_copies(function, slots);
+    let kept = drop_self_copies(function, slots, by_lane);
     if let Some((before, slots_before)) = verify
         && let Err(why) = verify_sharing(&before, &slots_before, function, slots, &kept)
     {
@@ -751,6 +762,7 @@ fn is_reload(inst: &Inst) -> bool {
 fn drop_self_copies<C>(
     function: &mut MFunction<C>,
     slots: &[(i32, C)],
+    by_lane: &llrm_support::hash::HashMap<Reg, usize>,
 ) -> Vec<Vec<usize>> {
     let mut mentions = llrm_support::hash::HashMap::<Reg, usize>::default();
     for inst in function.blocks.iter().flat_map(|b| &b.insts) {
@@ -775,7 +787,7 @@ fn drop_self_copies<C>(
                 && let (Some(Operand::Def(d)), Some(r)) = (load.operands.first(), stored(&inst))
                 && *d == r
             {
-                if mentions[&r] == 2 {
+                if mentions[&r] + by_lane.get(&r).copied().unwrap_or(0) == 2 {
                     out.pop();
                     origin.pop();
                 }
