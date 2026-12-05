@@ -263,6 +263,148 @@ define void @f(ptr %d, ptr %a, double %k) {\n\
     assert!(!text.contains("fmul double"), "{text}");
 }
 
+/// Four loop-carried floats, each stepped by the next one's difference with a
+/// loaded constant, stayed four scalar phis: the operand of the `fsub`s is the
+/// phis themselves in another order, which the tree took for a scalar the
+/// tree makes as a vector, read as a gather lane (nbody_single m64 -O3: 18 phi
+/// trees dropped). The pin reads them as a shuffle of the vector phi
+/// (`isGatherShuffledEntry`).
+#[test]
+fn a_phi_tree_reads_its_own_phis_in_another_order_through_a_shuffle() {
+    let text = run(
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"\n\
+define float @f(ptr %k, i32 %n) {\n\
+entry:\n\
+  br label %loop\n\
+loop:\n\
+  %p0 = phi float [ 0.0, %entry ], [ %n0, %loop ]\n\
+  %p1 = phi float [ 1.0, %entry ], [ %n1, %loop ]\n\
+  %p2 = phi float [ 2.0, %entry ], [ %n2, %loop ]\n\
+  %p3 = phi float [ 3.0, %entry ], [ %n3, %loop ]\n\
+  %i = phi i32 [ 0, %entry ], [ %i1, %loop ]\n\
+  %k1 = getelementptr float, ptr %k, i64 1\n\
+  %k2 = getelementptr float, ptr %k, i64 2\n\
+  %k3 = getelementptr float, ptr %k, i64 3\n\
+  %c0 = load float, ptr %k, align 4\n\
+  %c1 = load float, ptr %k1, align 4\n\
+  %c2 = load float, ptr %k2, align 4\n\
+  %c3 = load float, ptr %k3, align 4\n\
+  %d0 = fsub float %p1, %c0\n\
+  %d1 = fsub float %p0, %c1\n\
+  %d2 = fsub float %p3, %c2\n\
+  %d3 = fsub float %p2, %c3\n\
+  %n0 = fadd float %p0, %d0\n\
+  %n1 = fadd float %p1, %d1\n\
+  %n2 = fadd float %p2, %d2\n\
+  %n3 = fadd float %p3, %d3\n\
+  %i1 = add i32 %i, 1\n\
+  %done = icmp eq i32 %i1, %n\n\
+  br i1 %done, label %exit, label %loop\n\
+exit:\n\
+  %s0 = fadd float %n0, %n1\n\
+  %s1 = fadd float %n2, %n3\n\
+  %s = fadd float %s0, %s1\n\
+  ret float %s\n\
+}\n",
+    );
+    assert!(text.contains("phi <4 x float>"), "{text}");
+    assert!(text.contains("shufflevector"), "{text}");
+}
+
+/// As above, with two of the lanes other scalars: a gather of two of the
+/// tree's own phis and two arguments stayed scalar (nbody_single m64 -O3: 8
+/// phi trees dropped on one). The pin extracts the phis' lanes and inserts
+/// them with the rest.
+#[test]
+fn a_phi_tree_reads_some_of_its_own_phis_among_other_scalars() {
+    let text = run(
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"\n\
+define float @f(ptr %k, i32 %n, float %a, float %b) {\n\
+entry:\n\
+  br label %loop\n\
+loop:\n\
+  %p0 = phi float [ 0.0, %entry ], [ %n0, %loop ]\n\
+  %p1 = phi float [ 1.0, %entry ], [ %n1, %loop ]\n\
+  %p2 = phi float [ 2.0, %entry ], [ %n2, %loop ]\n\
+  %p3 = phi float [ 3.0, %entry ], [ %n3, %loop ]\n\
+  %i = phi i32 [ 0, %entry ], [ %i1, %loop ]\n\
+  %k1 = getelementptr float, ptr %k, i64 1\n\
+  %k2 = getelementptr float, ptr %k, i64 2\n\
+  %k3 = getelementptr float, ptr %k, i64 3\n\
+  %c0 = load float, ptr %k, align 4\n\
+  %c1 = load float, ptr %k1, align 4\n\
+  %c2 = load float, ptr %k2, align 4\n\
+  %c3 = load float, ptr %k3, align 4\n\
+  %d0 = fsub float %p1, %c0\n\
+  %d1 = fsub float %a, %c1\n\
+  %d2 = fsub float %p3, %c2\n\
+  %d3 = fsub float %b, %c3\n\
+  %e0 = fmul float %d0, %d0\n\
+  %g0 = fmul float %e0, %e0\n\
+  %n0 = fadd float %p0, %g0\n\
+  %e1 = fmul float %d1, %d1\n\
+  %g1 = fmul float %e1, %e1\n\
+  %n1 = fadd float %p1, %g1\n\
+  %e2 = fmul float %d2, %d2\n\
+  %g2 = fmul float %e2, %e2\n\
+  %n2 = fadd float %p2, %g2\n\
+  %e3 = fmul float %d3, %d3\n\
+  %g3 = fmul float %e3, %e3\n\
+  %n3 = fadd float %p3, %g3\n\
+  %i1 = add i32 %i, 1\n\
+  %done = icmp eq i32 %i1, %n\n\
+  br i1 %done, label %exit, label %loop\n\
+exit:\n\
+  %s0 = fadd float %n0, %n1\n\
+  %s1 = fadd float %n2, %n3\n\
+  %s = fadd float %s0, %s1\n\
+  ret float %s\n\
+}\n",
+    );
+    assert!(text.contains("phi <4 x float>"), "{text}");
+    assert!(text.contains("extractelement <4 x float> %0"), "{text}");
+}
+
+/// `fadd (fdiv a), (fsub b)` in one lane and `fadd (fsub c), (fdiv d)` in the
+/// next kept the swapped lane as written (two gathers per operand column): the
+/// look-ahead score called any two binary operators the same opcode
+/// (`discriminant` of `Opcode::Binary(_)`), so the `fsub` matched the `fdiv`
+/// before it as well as the `fdiv` did (nbody_single m64 -O3: every lane pair
+/// of the phi trees gathered, +46,006 instructions on clang).
+/// `getSameOpcode` compares the operator: the `fdiv`s share a column.
+#[test]
+fn commutative_lanes_of_two_operators_put_each_operator_in_one_column() {
+    let text = run(
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"\n\
+define void @f(ptr %d, ptr %p, ptr %q, ptr %r, ptr %s) {\n\
+  %p1 = getelementptr float, ptr %p, i64 1\n\
+  %q1 = getelementptr float, ptr %q, i64 1\n\
+  %r1 = getelementptr float, ptr %r, i64 1\n\
+  %s1 = getelementptr float, ptr %s, i64 1\n\
+  %d1 = getelementptr float, ptr %d, i64 1\n\
+  %p0v = load float, ptr %p, align 4\n\
+  %p1v = load float, ptr %p1, align 4\n\
+  %q0v = load float, ptr %q, align 4\n\
+  %q1v = load float, ptr %q1, align 4\n\
+  %r0v = load float, ptr %r, align 4\n\
+  %r1v = load float, ptr %r1, align 4\n\
+  %s0v = load float, ptr %s, align 4\n\
+  %s1v = load float, ptr %s1, align 4\n\
+  %x0 = fdiv float %p0v, %q0v\n\
+  %y0 = fsub float %r0v, %s0v\n\
+  %x1 = fdiv float %p1v, %q1v\n\
+  %y1 = fsub float %r1v, %s1v\n\
+  %m0 = fadd float %x0, %y0\n\
+  %m1 = fadd float %y1, %x1\n\
+  store float %m0, ptr %d, align 4\n\
+  store float %m1, ptr %d1, align 4\n\
+  ret void\n\
+}\n",
+    );
+    assert!(text.contains("fadd <2 x float>") && text.contains("store <2 x float>"), "{text}");
+    assert!(!text.contains("extractelement"), "{text}");
+}
+
 /// A `<2 x double>` built by two `insertelement`s of `fdiv`s of loads stayed
 /// two scalar loads, two `fdiv`s and two inserts: the buildvector is seeded
 /// (`vectorizeInsertElementInst`) and becomes one vector `fdiv` of a vector
@@ -394,4 +536,93 @@ fn a_store_tree_with_an_unprofitable_subtree_is_trimmed_not_dropped() {
     let text = run(TRIM_STORE_TREE);
     assert!(text.contains("fmul <2 x double>"), "{text}");
     assert!(text.contains("store <2 x double>"), "{text}");
+}
+
+/// A phi tree whose loop is laid out with its latch before the block that
+/// computes the lanes the latch reads: with the one-block lift it panicked
+/// (`a tree scalar: instruction 14's result still has 1 users`), the scalars
+/// were erased in layout order, a def before its user.
+#[test]
+fn a_phi_tree_over_blocks_laid_out_against_the_flow_is_erased_users_first() {
+    let text = run(
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"\n\
+define double @f(ptr %k, i32 %n) {\n\
+entry:\n\
+  br label %head\n\
+head:\n\
+  %p0 = phi double [ 0.0, %entry ], [ %n0, %latch ]\n\
+  %p1 = phi double [ 1.0, %entry ], [ %n1, %latch ]\n\
+  %i = phi i32 [ 0, %entry ], [ %i1, %latch ]\n\
+  br label %body\n\
+latch:\n\
+  %n0 = fadd double %p0, %g0\n\
+  %n1 = fadd double %p1, %g1\n\
+  %i1 = add i32 %i, 1\n\
+  %done = icmp eq i32 %i1, %n\n\
+  br i1 %done, label %exit, label %head\n\
+body:\n\
+  %k1 = getelementptr double, ptr %k, i64 1\n\
+  %c0 = load double, ptr %k, align 8\n\
+  %c1 = load double, ptr %k1, align 8\n\
+  %g0 = fmul double %c0, %c0\n\
+  %g1 = fmul double %c1, %c1\n\
+  br label %latch\n\
+exit:\n\
+  %s = fadd double %n0, %n1\n\
+  ret double %s\n\
+}\n",
+    );
+    assert!(text.contains("phi <2 x double>"), "{text}");
+}
+
+/// A phi tree whose lanes are in the block after the phis' block, with a store
+/// of each lane's result between the lanes: only the phis' block was put in
+/// order afterwards, so the stores stayed before the vector's extracts
+/// (nbody_single -O3: "store ... uses a value whose definition does not
+/// dominate"). `BlockScheduling` orders the block of each bundle.
+#[test]
+fn a_phi_tree_whose_lanes_stand_in_the_next_block_leaves_valid_ir() {
+    let mut module = llrm_mir::parse::module(
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"
+@a = global float 0.0
+@b = global float 0.0
+@u = global [2 x float] zeroinitializer
+define void @f(i32 %n) {
+entry:
+  br label %head
+head:
+  %p0 = phi float [ 0.0, %entry ], [ %n0, %body ]
+  %p1 = phi float [ 1.0, %entry ], [ %n1, %body ]
+  %i = phi i32 [ 0, %entry ], [ %i1, %body ]
+  br label %body
+body:
+  %uy = getelementptr float, ptr @u, i64 1
+  %x = load float, ptr @u
+  %y = load float, ptr %uy
+  %x2 = fmul float %x, %x
+  %y2 = fmul float %y, %y
+  %n0 = fadd float %p0, %x2
+  store float %n0, ptr @a
+  %n1 = fadd float %p1, %y2
+  store float %n1, ptr @b
+  %i1 = add i32 %i, 1
+  %done = icmp eq i32 %i1, %n
+  br i1 %done, label %exit, label %head
+exit:
+  ret void
+}
+",
+    )
+    .expect("parses");
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager
+        .run_module(
+            &mut module,
+            std::rc::Rc::new(llrm_arm64::machine::Arm64Machine { platform: llrm_arm64::machine::Platform::Linux }),
+        )
+        .unwrap();
+    let text = llrm_mir::print::module(&module);
+    assert!(text.contains("phi <2 x float>"), "premise: the tree is vectorized\n{text}");
+    assert_eq!(llrm_mir::verify::verify(&module), Vec::<String>::new(), "{text}");
 }

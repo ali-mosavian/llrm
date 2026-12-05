@@ -1534,3 +1534,14 @@ fn a_loop_with_a_conditional_load_is_left_as_it_was() {
     let text = run_compares(IF_TRIANGLE_LOAD);
     assert_eq!(text, crate::testing::printed(&parsed(IF_TRIANGLE_LOAD)), "{text}");
 }
+
+/// Two scalar adds of the same operands were widened to two vector adds per
+/// part (particle: two `trunc` of one value, which kept `add <8 x i64>` and
+/// +400 instructions): the pin's `VPlanTransforms::cse` makes one, with the
+/// flags both had.
+#[test]
+fn two_adds_of_the_same_operands_are_widened_once_with_the_common_flags() {
+    let text = run(include_str!("../tests/lv/binop_twice.ll"));
+    assert_eq!(count(&text, "add <8 x i16>"), 2, "{text}");
+    assert_eq!(count(&text, "add nsw <8 x i16>"), 0, "{text}");
+}
