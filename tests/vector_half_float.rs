@@ -48,3 +48,29 @@ int main(void) {
         assert_eq!(printed, "2 1.5 | 3 3 | 1.5 4 | 3 2\n");
     }
 }
+
+/// `fneg` of a `<2 x float>`, a `<4 x float>` and a `<2 x double>` stopped at
+/// `CannotSelect("FNeg")`: only the scalar was lowered (`LowerFABSorFNEG`).
+#[test]
+fn a_negated_vector_of_floats_runs_as_the_pin_does() {
+    let source = r#"#include <stdio.h>
+typedef float f2 __attribute__((vector_size(8)));
+typedef float f4 __attribute__((vector_size(16)));
+typedef double d2 __attribute__((vector_size(16)));
+__attribute__((noinline)) void neg2(f2 *p) { *p = -*p; }
+__attribute__((noinline)) void neg4(f4 *p) { *p = -*p; }
+__attribute__((noinline)) void negd(d2 *p) { *p = -*p; }
+__attribute__((noinline)) void abs4(f4 *p) { *p = __builtin_elementwise_abs(*p); }
+int main(void) {
+    f2 a = {1.5f, -2.0f};
+    f4 b = {1, -2, 0, 4}, e = {-1, 2, -3, 4};
+    d2 c = {-7.5, 8};
+    neg2(&a); neg4(&b); negd(&c); abs4(&e);
+    printf("%g %g | %g %g %g %g | %g %g | %g %g %g %g\n", a[0], a[1], b[0], b[1], b[2], b[3], c[0], c[1], e[0], e[1], e[2], e[3]);
+    return 0;
+}
+"#;
+    if let Some(printed) = run(source) {
+        assert_eq!(printed, "-1.5 2 | -1 2 -0 -4 | 7.5 -8 | 1 2 3 4\n");
+    }
+}
