@@ -5,10 +5,10 @@ mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-/// The pin's x86-64 pads of up to 15 bytes are one nop (`TuningFast15ByteNOP`: up
-/// to five `0x66` prefixes on the 10-byte form); ours stopped at 10 bytes, so a
-/// 14-byte pad before the loop of `rectwo` -O1 was two nops, both executed on
-/// every call: 1,826,340 instructions against the pin's 1,777,720.
+/// The pin's x86-64 pads of up to 15 bytes are one nop (`TuningFast15ByteNOP`:
+/// up to five `0x66` prefixes on the 10-byte form); ours stopped at 10 bytes,
+/// so a 14-byte pad before the loop of `rectwo` -O1 was two nops, both executed
+/// on every call: 1,826,340 instructions against the pin's 1,777,720.
 #[test]
 fn a_loop_pad_over_ten_bytes_is_one_nop_on_m64() {
     let dir = scratch::dir("nop-padding");
@@ -28,7 +28,8 @@ fn a_loop_pad_over_ten_bytes_is_one_nop_on_m64() {
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     let bytes = std::fs::read(&object).unwrap();
-    // The 10-byte nop with its prefixes: at least three of them, 13 bytes or more.
+    // The 10-byte nop with its prefixes: at least three of them, 13 bytes or
+    // more.
     let long_nop = [0x66, 0x66, 0x66, 0x2e, 0x0f, 0x1f, 0x84];
     assert!(
         bytes.windows(long_nop.len()).any(|window| window == long_nop),
