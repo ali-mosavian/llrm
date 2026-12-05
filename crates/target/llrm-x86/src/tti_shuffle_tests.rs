@@ -104,6 +104,7 @@ fn the_target_prices_a_broadcast_and_a_blend_of_four_floats() {
     assert_eq!(cost(ShuffleKind::PermuteTwoSrc, 4, "float", &[0, 4, 1, 5]), Some(2));
     assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 2, "float", &[0, 0]), None, "X86V4-HALF");
     assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 8, "float", &[0; 8]), None, "two registers");
+    assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 2, "double", &[1, 0]), None, "MOVLPDmr has no form");
     let off = X86::of_cpu("x86-64").unwrap();
     assert_eq!(
         off.shuffle_cost(ShuffleKind::PermuteSingleSrc, vector(4, "float"), &[0; 4], CostKind::RecipThroughput),

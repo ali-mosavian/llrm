@@ -5,7 +5,8 @@
 //!
 //! DEVIATE X86SHUF-SPLIT (owner x86, exit 2026-12-31): a vector of several
 //! registers, a shuffle of another length and a lane of 8 or 16 bits are not
-//! priced; the pin splits them by register (`processShuffleMasks`).
+//! priced (the pin splits them by register, `processShuffleMasks`), nor is a
+//! `<2 x double>` (the target's wiring: its shuffle's store is refused).
 //!
 //! # How it works
 //! The pin's order: the kind the mask is (`improveShuffleKindFromMask`), the
