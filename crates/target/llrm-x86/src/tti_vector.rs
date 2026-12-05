@@ -81,17 +81,23 @@ pub(crate) fn cast_cost(
     src: VectorTy,
     cost_kind: CostKind,
 ) -> Option<Cost> {
-    // Only the conversions the selector has (`cvtdq2ps`, `cvtdq2pd`,
-    // `cvtpd2ps`, `uitofp` of `v4i32`): a loop the planner widens must
-    // compile, so a cast it cannot select is not priced.
+    // Only the conversions the selector has (`cvtdq2ps`, `cvttps2dq`,
+    // `cvtdq2pd`, `cvtpd2ps`, `uitofp` of `v4i32`): a loop the planner
+    // widens must compile, so a cast it cannot select is not priced.
     let selected = match (kind, dst.lane, src.lane) {
         (CastKind::SIToFP, Ty::Float, Ty::Int(32)) => dst.count == 4,
+        // `cvttps2dq`.
+        (CastKind::FPToSI, Ty::Int(32), Ty::Float) => dst.count == 4,
         (CastKind::SIToFP, Ty::Double, Ty::Int(32)) => matches!(dst.count, 2 | 4),
         // `LowerUINT_TO_FP`: `cvtdq2ps` for a clear sign bit, the
         // mantissa-halves sequence otherwise.
         (CastKind::UIToFP, Ty::Float, Ty::Int(32)) => dst.count == 4,
         (CastKind::FPTrunc, Ty::Float, Ty::Double) => dst.count == 4,
         (CastKind::Trunc | CastKind::ZExt | CastKind::SExt, _, _) => true,
+        // Between an integer and a float lane of one size (the pin's row:
+        // free).
+        (CastKind::BitCast, Ty::Float, Ty::Int(32)) | (CastKind::BitCast, Ty::Int(32), Ty::Float) => true,
+        (CastKind::BitCast, Ty::Double, Ty::Int(64)) | (CastKind::BitCast, Ty::Int(64), Ty::Double) => true,
         _ => false,
     };
     if !selected {
@@ -107,6 +113,7 @@ pub(crate) fn cast_cost(
         CastKind::FPToSI => "fptosi",
         CastKind::UIToFP => "uitofp",
         CastKind::SIToFP => "sitofp",
+        CastKind::BitCast => "bitcast",
         _ => return None,
     };
     lookup(format!("{} {op} {} {}", kind_name(cost_kind), type_name(dst)?, type_name(src)?))
@@ -205,8 +212,12 @@ pub(crate) fn float_scalarization_overhead(
     cost_kind: CostKind,
 ) -> Option<Cost> {
     let mut total = 0;
+    let built_whole = poison_insert_overhead(ty);
+    if insert {
+        total += built_whole.unwrap_or(0);
+    }
     for index in 0..ty.count {
-        if insert {
+        if insert && built_whole.is_none() {
             total += float_lane_cost(LaneOp::Insert, ty, index, true, cost_kind)?.value;
         }
         if extract {
@@ -214,6 +225,32 @@ pub(crate) fn float_scalarization_overhead(
         }
     }
     Some(Cost::of(total))
+}
+
+/// `X86TTIImpl::getScalarizationOverhead` of the inserts into a poison vector
+/// where SSE2 has no `pinsr` for the lane (L5558-5640): a `movd` per integer
+/// lane, and the unpacks that build each register, one fewer than a register's
+/// lanes, or than the vector's where it is smaller (`<4 x i32>`: 4 + 3 = 7,
+/// where the lane rows sum to 10: they price each insert alone). The rows of
+/// `tti_lv_oracle.txt` (a scalarized load, the lanes' loads and these inserts)
+/// are the check.
+fn poison_insert_overhead(ty: VectorTy) -> Option<i64> {
+    // `i8` included: the pin's replicated `i8` load is 5, 11, 23 and 47 at 2,
+    // 4, 8 and 16 lanes (`tti_lv_oracle.txt`). Not `i16` (`pinsrw`: the pin
+    // sums the lane rows), which stays unpriced.
+    let bits = match ty.lane {
+        Ty::Int(8) => 8,
+        Ty::Float | Ty::Int(32) => 32,
+        Ty::Double | Ty::Int(64) => 64,
+        _ => return None,
+    };
+    if !ty.count.is_power_of_two() || ty.count < 2 {
+        return None;
+    }
+    let per_register = 128 / bits;
+    let registers = ty.count.div_ceil(per_register);
+    let moves = if matches!(ty.lane, Ty::Int(_)) { i64::from(ty.count) } else { 0 };
+    Some(moves + i64::from(per_register.min(ty.count) - 1) * i64::from(registers))
 }
 
 /// `getMemoryOpCost` at throughput of a contiguous vector of 8- to 64-bit

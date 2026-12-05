@@ -31,6 +31,7 @@ for n in LANES:
             if di and si and db > sb: ops = ["zext", "sext"]
             if not si and di: ops = ["fptosi", "fptoui"]
             if si and not di: ops = ["sitofp", "uitofp"]
+            if di != si and db == sb: ops = ops + ["bitcast"]
             for o in ops:
                 casts.append((o, n, dn, sn))
 others = []  # (text, (opname, type)) for each fp arithmetic and memory row
@@ -81,14 +82,16 @@ for n in LANES:
         for o in ("zext", "sext"):
             casts.append((o, n, dn, "i1"))
 # The lanes: an `insertelement` into a vector or into poison, an `extractelement`, at each constant index.
+# `<4 x i32>` too: the gather of an integer counter that feeds a convert.
 for n in LANES:
-    for tn, tb in FLTS.items():
-        if tb * n > MAX_BITS:
+    for tn, tb in {**FLTS, "i32": 32}.items():
+        if tb * n > MAX_BITS or (tn == "i32" and n != 4):
             continue
         ty = f"<{n} x {tn}>"
+        one = "1.0" if tn in FLTS else "%s"  # an integer lane from a register: a constant costs more
         for idx in range(n):
-            others.append((f"insertelement {ty} %a{{i}}, {tn} 1.0, i64 {idx}", ty, ("insert", f"{n}x{tn} {idx} vector"), ty))
-            others.append((f"insertelement {ty} poison, {tn} 1.0, i64 {idx}", ty, ("insert", f"{n}x{tn} {idx} poison"), ty))
+            others.append((f"insertelement {ty} %a{{i}}, {tn} {one}, i64 {idx}", ty, ("insert", f"{n}x{tn} {idx} vector"), ty))
+            others.append((f"insertelement {ty} poison, {tn} {one}, i64 {idx}", ty, ("insert", f"{n}x{tn} {idx} poison"), ty))
             others.append((f"extractelement {ty} %a{{i}}, i64 {idx}", ty, ("extract", f"{n}x{tn} {idx}"), ty))
 # A vector of pointers taken apart (the addresses of a scalarized access).
 for n in LANES:
@@ -100,7 +103,7 @@ for n in LANES:
 lines, names = [], []
 for i, (o, n, dn, sn) in enumerate(casts):
     lines.append(f"  %c{i} = {o} <{n} x {sn}> %a{i} to <{n} x {dn}>")
-args = ", ".join([f"<{n} x {sn}> %a{i}" for i, (o, n, dn, sn) in enumerate(casts)] + [f"{t} %a{len(casts) + j}" for j, (_, t, _, _) in enumerate(others)] + ["ptr %p"])
+args = ", ".join([f"<{n} x {sn}> %a{i}" for i, (o, n, dn, sn) in enumerate(casts)] + [f"{t} %a{len(casts) + j}" for j, (_, t, _, _) in enumerate(others)] + ["ptr %p", "i32 %s"])
 for j, (text, t, key, _) in enumerate(others):
     k = len(casts) + j
     body = text.format(i=k)
