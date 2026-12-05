@@ -563,12 +563,10 @@ SLP9 @2026-12-01
 6502-9  # was read as part of another id before the reader fix
 6502-CGP  # was read as part of another id before the reader fix
 6502-COMMUTE  # was read as part of another id before the reader fix
-6502-DEAD-WRITE until 2026-12-08  # was read as part of another id before the reader fix
 6502-KNOWN-CELLS  # was read as part of another id before the reader fix
 6502-MUL-FACTOR  # was read as part of another id before the reader fix
 6502-MUL-SYNTH  # was read as part of another id before the reader fix
 6502-OUTLINE-OS-RATE  # was read as part of another id before the reader fix
-6502-RET-TAIL until 2026-12-08  # was read as part of another id before the reader fix
 6502-SELECT-1  # was read as part of another id before the reader fix
 6502-SELECT-2  # was read as part of another id before the reader fix
 6502-SELECT-3  # was read as part of another id before the reader fix
@@ -577,7 +575,6 @@ SLP9 @2026-12-01
 6502-SHL-COMMUTE  # was read as part of another id before the reader fix
 6502-SRL1C  # was read as part of another id before the reader fix
 6502-STATIC-ZP  # was read as part of another id before the reader fix
-6502-SZ1 until 2026-12-08  # was read as part of another id before the reader fix
 6502-ZBYTE  # was read as part of another id before the reader fix
 REC-8  # was read as part of another id before the reader fix
 

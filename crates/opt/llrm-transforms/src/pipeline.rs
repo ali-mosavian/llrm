@@ -271,7 +271,12 @@ pub struct Options {
     /// A second CGSCC walk after the dead globals and loops are gone: the first
     /// walk prices a callee before the folds that empty it (a static callee
     /// whose last caller folds away). llrm only; off by default, the 6502 turns
-    /// it on. DEVIATE 6502-SZ1, owner 6502, exit 2026-11-20.
+    /// it on. DEVIATE 6502-SZ1, owner 6502, exit 2026-12-31; measured 2026-12-06, the
+    /// walk off (`LLRM_6502_NO_ROUND2`), 81 programs at pad 0: +838 B at -Os,
+    /// +322 B at -O1, +5,316 B at -O2/-O3 (uint64_to_float +4,695, loop_fusion
+    /// +639), 7 programs move at most; exit: the pin's CGSCC walk reprices a
+    /// callee after the folds that empty it, so this closes when the walk is
+    /// that fixpoint.
     pub second_inline: bool,
     /// clang's `PTO.LoopUnrolling` (`UnrollLoops`, on above -O1,
     /// [CompilerInvocation.cpp#L1936](https://github.com/llvm/llvm-project/blob/d1106deb71cc/clang/lib/Frontend/CompilerInvocation.cpp#L1936)):
