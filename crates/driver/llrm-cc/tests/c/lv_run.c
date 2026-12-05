@@ -25,6 +25,7 @@ void fill_value(int *a, int v, int n);
 void fill_long_value(long *a, long v, int n);
 void multiply_bytes(void);
 void multiply_byte_arrays(unsigned char *x, const unsigned char *y, const unsigned char *z);
+void bytes_times_seven(void);
 extern unsigned char pa[4096], pb[4096];
 void multiply_arrays(void);
 extern int a[1024], b[1024];
@@ -120,6 +121,8 @@ int main(void) {
         static unsigned char x[4096], y[4096], z[4096];
         multiply_bytes();
         for (int i = 0; i < 4096; i++) if (pa[i] != (unsigned char)(i * 13 + 5) || pb[i] != pa[i]) bad++;
+        bytes_times_seven();
+        for (int i = 0; i < 4096; i++) if (pa[i] != (unsigned char)(i * 7 + 3)) bad++;
         for (int i = 0; i < 4096; i++) y[i] = (unsigned char)(i * 7 + 3), z[i] = (unsigned char)(i * 31 + 11);
         multiply_byte_arrays(x, y, z);
         for (int i = 0; i < 4096; i++) if (x[i] != (unsigned char)(y[i] * z[i])) bad++;

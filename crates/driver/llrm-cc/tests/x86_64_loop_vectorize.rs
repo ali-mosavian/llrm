@@ -281,6 +281,18 @@ fn an_early_exit_loop_with_its_counter_declared_in_the_for_is_a_vector_loop() {
     }
 }
 
+/// A `<16 x i8>` multiply by `2^n - 1` is `psllw`, `pand` and `psubb` as for the
+/// other lane widths (`decomposeMulByConstant`): it stayed two `pmullw` with
+/// `punpck` and `packuswb` (memcpy_runtime -O3 +4.1% instructions against
+/// clang, memory_expansion +6.6%).
+#[test]
+fn a_byte_multiply_by_seven_is_a_shift_and_a_subtract() {
+    let text = assembly("x86_64-linux", "-O2");
+    let times = body(&text, "bytes_times_seven");
+    assert!(times.contains("psllw") && times.contains("psubb"), "{times}");
+    assert!(!times.contains("pmullw") && !times.contains("packuswb"), "{times}");
+}
+
 /// A byte multiplied by a byte in memory (`mul byte ptr [..]`) stopped the
 /// compile to an object with `Semantics(op=MULTIPLY ... width=1)`: the
 /// one-operand `mul` took no memory byte.
