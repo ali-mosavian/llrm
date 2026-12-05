@@ -403,7 +403,8 @@ impl Builder<'_, '_, '_> {
             let same_object = x.root.is_some() && x.root == y.root && x.base == y.base && x.scale == y.scale;
             return if same_object && y.disp == x.disp + bytes { SCORE_CONSECUTIVE_LOADS } else { 0 };
         }
-        if std::mem::discriminant(&one.opcode) == std::mem::discriminant(&two.opcode) && one.ty == two.ty {
+        // `getSameOpcode`: the operator, not the kind of instruction.
+        if one.opcode == two.opcode && one.ty == two.ty {
             return SCORE_SAME_OPCODE;
         }
         0

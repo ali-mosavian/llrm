@@ -263,6 +263,46 @@ define void @f(ptr %d, ptr %a, double %k) {\n\
     assert!(!text.contains("fmul double"), "{text}");
 }
 
+/// `fadd (fdiv a), (fsub b)` in one lane and `fadd (fsub c), (fdiv d)` in the
+/// next kept the swapped lane as written (two gathers per operand column): the
+/// look-ahead score called any two binary operators the same opcode
+/// (`discriminant` of `Opcode::Binary(_)`), so the `fsub` matched the `fdiv`
+/// before it as well as the `fdiv` did (nbody_single m64 -O3: every lane pair
+/// of the phi trees gathered, +46,006 instructions on clang).
+/// `getSameOpcode` compares the operator: the `fdiv`s share a column.
+#[test]
+fn commutative_lanes_of_two_operators_put_each_operator_in_one_column() {
+    let text = run(
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"\n\
+define void @f(ptr %d, ptr %p, ptr %q, ptr %r, ptr %s) {\n\
+  %p1 = getelementptr float, ptr %p, i64 1\n\
+  %q1 = getelementptr float, ptr %q, i64 1\n\
+  %r1 = getelementptr float, ptr %r, i64 1\n\
+  %s1 = getelementptr float, ptr %s, i64 1\n\
+  %d1 = getelementptr float, ptr %d, i64 1\n\
+  %p0v = load float, ptr %p, align 4\n\
+  %p1v = load float, ptr %p1, align 4\n\
+  %q0v = load float, ptr %q, align 4\n\
+  %q1v = load float, ptr %q1, align 4\n\
+  %r0v = load float, ptr %r, align 4\n\
+  %r1v = load float, ptr %r1, align 4\n\
+  %s0v = load float, ptr %s, align 4\n\
+  %s1v = load float, ptr %s1, align 4\n\
+  %x0 = fdiv float %p0v, %q0v\n\
+  %y0 = fsub float %r0v, %s0v\n\
+  %x1 = fdiv float %p1v, %q1v\n\
+  %y1 = fsub float %r1v, %s1v\n\
+  %m0 = fadd float %x0, %y0\n\
+  %m1 = fadd float %y1, %x1\n\
+  store float %m0, ptr %d, align 4\n\
+  store float %m1, ptr %d1, align 4\n\
+  ret void\n\
+}\n",
+    );
+    assert!(text.contains("fadd <2 x float>") && text.contains("store <2 x float>"), "{text}");
+    assert!(!text.contains("extractelement"), "{text}");
+}
+
 /// A `<2 x double>` built by two `insertelement`s of `fdiv`s of loads stayed
 /// two scalar loads, two `fdiv`s and two inserts: the buildvector is seeded
 /// (`vectorizeInsertElementInst`) and becomes one vector `fdiv` of a vector
