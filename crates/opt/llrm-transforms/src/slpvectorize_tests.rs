@@ -430,7 +430,5 @@ exit:\n\
   ret double %s\n\
 }\n",
     );
-    // The tree is vectorized once a phi tree may span blocks; before, the loop
-    // stays as it was.
-    assert!(text.contains("phi <2 x double>") || text.contains("phi double"), "{text}");
+    assert!(text.contains("phi <2 x double>"), "{text}");
 }
