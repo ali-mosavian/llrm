@@ -269,6 +269,33 @@ fn a_dword_add_that_keeps_its_source_is_a_lea_at_m64() {
     assert!(listing.lines().any(|line| line.trim().starts_with("lea e") && line.contains("+5]")), "{listing}");
 }
 
+/// `llvm.vector.reduce.umin` of `<16 x i8>` (the first set lane of an
+/// early-exit loop) was the vector spilled and 16 byte loads folded with
+/// `cmp`/`cmov` (about 50 instructions) where the pin's `ExpandReductions`
+/// shuffles the upper half down and takes `pminub`, four steps; the same for
+/// `umax` and the signed `v8i16` pair (`pminsw`, `pmaxsw`).
+#[test]
+fn a_min_or_max_reduction_of_a_register_is_a_shuffle_ladder_at_m64() {
+    for (intrinsic, lane, lanes, size, instruction) in [
+        ("umin", "i8", 16, 16, "pminub"),
+        ("umax", "i8", 16, 16, "pmaxub"),
+        ("smin", "i16", 8, 16, "pminsw"),
+        ("smax", "i16", 8, 16, "pmaxsw"),
+    ] {
+        let _ = size;
+        let text = format!(
+            "target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n\
+             @a = global [16 x i8] zeroinitializer, align 16\n\
+             declare {lane} @llvm.vector.reduce.{intrinsic}.v{lanes}{lane}(<{lanes} x {lane}>)\n\
+             define {lane} @f() {{\n  %x = load <{lanes} x {lane}>, ptr @a, align 16\n  \
+             %r = call {lane} @llvm.vector.reduce.{intrinsic}.v{lanes}{lane}(<{lanes} x {lane}> %x)\n  ret {lane} %r\n}}\n"
+        );
+        let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), &text, "f").unwrap();
+        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+        assert!(listing.contains(instruction) && !listing.contains("cmov"), "{intrinsic}: {listing}");
+    }
+}
+
 /// `sadd.sat(load a, load b)`: the flag add was cloned for the shift that reads
 /// the sum, and the load of `b` stayed folded in one of them (`add rcx, [rsi]`)
 /// so the cell was read twice and the copy of the sum took a `mov`
