@@ -132,6 +132,9 @@ struct Entry {
     blocks: Vec<BlockId>,
     /// An insert root: where each scalar goes.
     insert: Option<crate::slpinsert::Inserts>,
+    /// A gather whose lanes are all lanes of one entry's bundle: that entry,
+    /// and the vector is a shuffle of its vector (`isGatherShuffledEntry`).
+    source: Option<usize>,
 }
 
 impl Entry {
@@ -175,6 +178,9 @@ struct Builder<'a, 'u, 's> {
     /// Where each instruction of the block stands.
     position: std::borrow::Cow<'a, IdMap<InstId, usize>>,
     failed: bool,
+    /// The tree's check of the order reads what a gather reads, so a gather
+    /// of lanes the tree makes is a shuffle of their entry, not a failure.
+    shuffles: bool,
 }
 
 pub(crate) fn lane_ty(
@@ -259,11 +265,47 @@ impl Builder<'_, '_, '_> {
         self.unit.globals.get(callee.0 as usize)?.intrinsic()
     }
 
+    /// The entry whose bundle holds every lane, as wide as the gather.
+    fn source_of(
+        &self,
+        lanes: &[Operand],
+    ) -> Option<usize> {
+        let entry = *self.made.get(&self.inst_of(*lanes.first()?)?)?;
+        let source = &self.entries[entry];
+        let vector = !matches!(
+            source.kind,
+            Kind::Gather | Kind::Store | Kind::Insert | Kind::Reduction
+        );
+        (vector
+            && source.reuse.is_empty()
+            && source.insts.len() == lanes.len()
+            && lanes.iter().all(|lane| self.inst_of(*lane).is_some_and(|inst| self.made.get(&inst) == Some(&entry))))
+        .then_some(entry)
+    }
+
     fn gather(
         &mut self,
         lanes: Vec<Operand>,
         lane_ty: TypeId,
     ) -> usize {
+        // `isGatherShuffledEntry`: lanes that are all lanes of one entry's
+        // bundle are a shuffle of its vector.
+        if self.shuffles
+            && let Some(source) = self.source_of(&lanes)
+        {
+            self.entries.push(Entry {
+                kind: Kind::Gather,
+                lanes,
+                insts: Vec::new(),
+                operands: Vec::new(),
+                lane_ty,
+                reuse: Vec::new(),
+                blocks: Vec::new(),
+                insert: None,
+                source: Some(source),
+            });
+            return self.entries.len() - 1;
+        }
         // A scalar the tree makes as a vector, taken again as a gather lane,
         // would wait on its own bundle (DEVIATE SLP1).
         if lanes.iter().any(|lane| self.inst_of(*lane).is_some_and(|inst| self.made.contains_key(&inst))) {
@@ -285,6 +327,7 @@ impl Builder<'_, '_, '_> {
             reuse,
             blocks: Vec::new(),
             insert: None,
+            source: None,
         });
         self.entries.len() - 1
     }
@@ -864,6 +907,7 @@ impl Builder<'_, '_, '_> {
             reuse,
             blocks: Vec::new(),
             insert: None,
+            source: None,
         });
         for inst in &insts {
             self.made.insert(*inst, entry);
@@ -1019,6 +1063,7 @@ pub(crate) fn try_window(
         made: IdMap::new(),
         position: std::borrow::Cow::Borrowed(position),
         failed: false,
+        shuffles: false,
     };
     // The root: the stores.
     builder
@@ -1033,6 +1078,7 @@ pub(crate) fn try_window(
                 reuse: Vec::new(),
                 blocks: Vec::new(),
                 insert: None,
+                source: None,
             },
         );
     for store in stores {
@@ -1087,6 +1133,7 @@ pub(crate) fn try_phis(
         made: IdMap::new(),
         position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
+        shuffles: true,
     };
     let root = builder.build(values, 0);
     if builder.failed || root != 0 || builder.entries[0].kind != Kind::Phi {
@@ -1173,6 +1220,7 @@ pub(crate) fn try_seeds(
         made: IdMap::new(),
         position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
+        shuffles: false,
     };
     let root = builder.build(values, 0);
     if builder.failed || root != 0 || builder.entries[0].kind == Kind::Gather {
@@ -1232,6 +1280,7 @@ pub(crate) fn try_inserts(
         made: IdMap::new(),
         position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
+        shuffles: false,
     };
     builder
         .entries
@@ -1245,6 +1294,7 @@ pub(crate) fn try_inserts(
                 reuse: Vec::new(),
                 blocks: Vec::new(),
                 insert: Some(info),
+                source: None,
             },
         );
     for insert in inserts {
@@ -1408,6 +1458,7 @@ pub(crate) fn try_reduction(
         made: IdMap::new(),
         position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
+        shuffles: false,
     };
     // The root: the chain, whose uses of the values are not external ones.
     builder
@@ -1422,6 +1473,7 @@ pub(crate) fn try_reduction(
                 reuse: Vec::new(),
                 blocks: Vec::new(),
                 insert: None,
+                source: None,
             },
         );
     for link in &info.links {
@@ -2056,6 +2108,27 @@ fn entry_costs(
     Some(costs)
 }
 
+/// The lane of its source entry's bundle that each lane of a shuffled gather
+/// reads.
+fn source_mask(
+    function: &Function,
+    tree: &Tree,
+    entry: &Entry,
+) -> Vec<i32> {
+    let source = &tree.entries[entry.source.expect("a shuffled gather")];
+    entry
+        .lanes
+        .iter()
+        .map(|lane| {
+            source
+                .insts
+                .iter()
+                .position(|inst| function.instruction(*inst).result.map(Operand::Value) == Some(*lane))
+                .expect("a lane of the source bundle") as i32
+        })
+        .collect()
+}
+
 /// `getEntryCost`: the vector of `entry` less its scalars.
 fn entry_cost(
     unit: &MemUnit,
@@ -2170,6 +2243,10 @@ fn entry_cost(
                     )?)?;
                 }
                 -extracts
+            }
+            Kind::Gather if entry.source.is_some() => {
+                let mask = source_mask(function, tree, entry);
+                slpgather::shuffle_cost(tti, kind, vector, &mask)?
             }
             Kind::Gather => slpgather::gather_cost(tti, kind, lane, &entry.lanes, &entry.reuse)?,
             // `getEntryCost`, `Instruction::PHI`: the vector phi costs what the
@@ -2345,6 +2422,12 @@ pub(crate) fn emit(
             }
             order.push(at);
         }
+        // A shuffled gather reads the vector of its source.
+        if let Some(source) = tree.entries[at].source
+            && !order.contains(&source)
+        {
+            visit(tree, source, order);
+        }
         for child in &tree.entries[at].operands {
             if !order.contains(child) {
                 visit(tree, *child, order);
@@ -2355,6 +2438,12 @@ pub(crate) fn emit(
         }
     }
     visit(tree, 0, &mut order);
+    // Read before any scalar is replaced.
+    let masks: Vec<Vec<i32>> = tree
+        .entries
+        .iter()
+        .map(|entry| if entry.source.is_some() { source_mask(function, tree, entry) } else { Vec::new() })
+        .collect();
     for at in order {
         let entry = &tree.entries[at];
         let count = entry.lanes.len();
@@ -2369,6 +2458,7 @@ pub(crate) fn emit(
             Kind::Extract(source) => Some(reused(context, function, &mut placer, last_of(entry), entry, *source)),
             Kind::Gather => {
                 // Built right before the bundle that reads it.
+                let source = entry.source.map(|source| vectors[source].expect("a source made first"));
                 let user = tree.entries.iter().position(|one| one.operands.contains(&at)).expect("a user");
                 let place = if tree.entries[user].kind == Kind::Phi {
                     // A phi's operand is made at the end of its edge's block.
@@ -2381,7 +2471,10 @@ pub(crate) fn emit(
                     // reads.
                     Where::After(last_of(&tree.entries[user]))
                 };
-                Some(build_vector(context, function, &mut placer, place, entry))
+                match source {
+                    Some(source) => Some(shuffled(context, function, &mut placer, place, entry, source, &masks[at])),
+                    None => Some(build_vector(context, function, &mut placer, place, entry)),
+                }
             }
             Kind::Phi => {
                 let home = function.parent(entry.insts[0]).expect("a placed phi");
@@ -2692,6 +2785,29 @@ fn reused(
         None,
     );
     placer.after(function, anchor, made);
+    result_of(function, made)
+}
+
+/// A gather that is a shuffle of one entry's vector.
+fn shuffled(
+    context: &mut Context,
+    function: &mut Function,
+    placer: &mut Placer,
+    place: Where,
+    entry: &Entry,
+    source: Operand,
+    mask: &[i32],
+) -> Operand {
+    let ty = vector_of(context, entry.lane_ty, mask.len());
+    let poison = Operand::Constant(context.constant(Constant { ty, kind: ConstantKind::Poison }));
+    let made = function.create_instruction(
+        Opcode::ShuffleVector(mask.to_vec()),
+        ty,
+        vec![source, poison],
+        Flags::default(),
+        None,
+    );
+    placer.put(function, place, made);
     result_of(function, made)
 }
 

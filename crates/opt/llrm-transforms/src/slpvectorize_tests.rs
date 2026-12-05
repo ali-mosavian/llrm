@@ -263,6 +263,54 @@ define void @f(ptr %d, ptr %a, double %k) {\n\
     assert!(!text.contains("fmul double"), "{text}");
 }
 
+/// Four loop-carried floats, each stepped by the next one's difference with a
+/// loaded constant, stayed four scalar phis: the operand of the `fsub`s is the
+/// phis themselves in another order, which the tree took for a scalar the
+/// tree makes as a vector, read as a gather lane (nbody_single m64 -O3: 18 phi
+/// trees dropped). The pin reads them as a shuffle of the vector phi
+/// (`isGatherShuffledEntry`).
+#[test]
+fn a_phi_tree_reads_its_own_phis_in_another_order_through_a_shuffle() {
+    let text = run(
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"\n\
+define float @f(ptr %k, i32 %n) {\n\
+entry:\n\
+  br label %loop\n\
+loop:\n\
+  %p0 = phi float [ 0.0, %entry ], [ %n0, %loop ]\n\
+  %p1 = phi float [ 1.0, %entry ], [ %n1, %loop ]\n\
+  %p2 = phi float [ 2.0, %entry ], [ %n2, %loop ]\n\
+  %p3 = phi float [ 3.0, %entry ], [ %n3, %loop ]\n\
+  %i = phi i32 [ 0, %entry ], [ %i1, %loop ]\n\
+  %k1 = getelementptr float, ptr %k, i64 1\n\
+  %k2 = getelementptr float, ptr %k, i64 2\n\
+  %k3 = getelementptr float, ptr %k, i64 3\n\
+  %c0 = load float, ptr %k, align 4\n\
+  %c1 = load float, ptr %k1, align 4\n\
+  %c2 = load float, ptr %k2, align 4\n\
+  %c3 = load float, ptr %k3, align 4\n\
+  %d0 = fsub float %p1, %c0\n\
+  %d1 = fsub float %p0, %c1\n\
+  %d2 = fsub float %p3, %c2\n\
+  %d3 = fsub float %p2, %c3\n\
+  %n0 = fadd float %p0, %d0\n\
+  %n1 = fadd float %p1, %d1\n\
+  %n2 = fadd float %p2, %d2\n\
+  %n3 = fadd float %p3, %d3\n\
+  %i1 = add i32 %i, 1\n\
+  %done = icmp eq i32 %i1, %n\n\
+  br i1 %done, label %exit, label %loop\n\
+exit:\n\
+  %s0 = fadd float %n0, %n1\n\
+  %s1 = fadd float %n2, %n3\n\
+  %s = fadd float %s0, %s1\n\
+  ret float %s\n\
+}\n",
+    );
+    assert!(text.contains("phi <4 x float>"), "{text}");
+    assert!(text.contains("shufflevector"), "{text}");
+}
+
 /// `fadd (fdiv a), (fsub b)` in one lane and `fadd (fsub c), (fdiv d)` in the
 /// next kept the swapped lane as written (two gathers per operand column): the
 /// look-ahead score called any two binary operators the same opcode
