@@ -311,6 +311,60 @@ exit:\n\
     assert!(text.contains("shufflevector"), "{text}");
 }
 
+/// As above, with two of the lanes other scalars: a gather of two of the
+/// tree's own phis and two arguments stayed scalar (nbody_single m64 -O3: 8
+/// phi trees dropped on one). The pin extracts the phis' lanes and inserts
+/// them with the rest.
+#[test]
+fn a_phi_tree_reads_some_of_its_own_phis_among_other_scalars() {
+    let text = run(
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"\n\
+define float @f(ptr %k, i32 %n, float %a, float %b) {\n\
+entry:\n\
+  br label %loop\n\
+loop:\n\
+  %p0 = phi float [ 0.0, %entry ], [ %n0, %loop ]\n\
+  %p1 = phi float [ 1.0, %entry ], [ %n1, %loop ]\n\
+  %p2 = phi float [ 2.0, %entry ], [ %n2, %loop ]\n\
+  %p3 = phi float [ 3.0, %entry ], [ %n3, %loop ]\n\
+  %i = phi i32 [ 0, %entry ], [ %i1, %loop ]\n\
+  %k1 = getelementptr float, ptr %k, i64 1\n\
+  %k2 = getelementptr float, ptr %k, i64 2\n\
+  %k3 = getelementptr float, ptr %k, i64 3\n\
+  %c0 = load float, ptr %k, align 4\n\
+  %c1 = load float, ptr %k1, align 4\n\
+  %c2 = load float, ptr %k2, align 4\n\
+  %c3 = load float, ptr %k3, align 4\n\
+  %d0 = fsub float %p1, %c0\n\
+  %d1 = fsub float %a, %c1\n\
+  %d2 = fsub float %p3, %c2\n\
+  %d3 = fsub float %b, %c3\n\
+  %e0 = fmul float %d0, %d0\n\
+  %g0 = fmul float %e0, %e0\n\
+  %n0 = fadd float %p0, %g0\n\
+  %e1 = fmul float %d1, %d1\n\
+  %g1 = fmul float %e1, %e1\n\
+  %n1 = fadd float %p1, %g1\n\
+  %e2 = fmul float %d2, %d2\n\
+  %g2 = fmul float %e2, %e2\n\
+  %n2 = fadd float %p2, %g2\n\
+  %e3 = fmul float %d3, %d3\n\
+  %g3 = fmul float %e3, %e3\n\
+  %n3 = fadd float %p3, %g3\n\
+  %i1 = add i32 %i, 1\n\
+  %done = icmp eq i32 %i1, %n\n\
+  br i1 %done, label %exit, label %loop\n\
+exit:\n\
+  %s0 = fadd float %n0, %n1\n\
+  %s1 = fadd float %n2, %n3\n\
+  %s = fadd float %s0, %s1\n\
+  ret float %s\n\
+}\n",
+    );
+    assert!(text.contains("phi <4 x float>"), "{text}");
+    assert!(text.contains("extractelement <4 x float> %0"), "{text}");
+}
+
 /// `fadd (fdiv a), (fsub b)` in one lane and `fadd (fsub c), (fdiv d)` in the
 /// next kept the swapped lane as written (two gathers per operand column): the
 /// look-ahead score called any two binary operators the same opcode

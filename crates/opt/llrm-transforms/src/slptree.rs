@@ -26,7 +26,9 @@
 //! loop's trip count is left out (it multiplies every entry alike, so the sign
 //! of the total is the same). A scalar the tree uses
 //! as a gather lane, or an external user placed before its bundle's last
-//! scalar, makes the tree not form (the pin's scheduler may order it).
+//! scalar, makes the tree not form (the pin's scheduler may order it), except
+//! in a tree of phis, where the lanes of one bundle are a shuffle of its
+//! vector and a vector phi's lane in any gather is an extract.
 //!
 //! DEVIATE SLP3 arm64 2026-12-15 (closes when class row SLP lands):
 //! `BlockScheduling`'s dependency graph is not built: a load that stands after
@@ -308,7 +310,12 @@ impl Builder<'_, '_, '_> {
         }
         // A scalar the tree makes as a vector, taken again as a gather lane,
         // would wait on its own bundle (DEVIATE SLP1).
-        if lanes.iter().any(|lane| self.inst_of(*lane).is_some_and(|inst| self.made.contains_key(&inst))) {
+        // (A vector phi stands before everything: its lanes are extracted.)
+        if lanes.iter().any(|lane| {
+            self.inst_of(*lane)
+                .and_then(|inst| self.made.get(&inst))
+                .is_some_and(|entry| !(self.shuffles && self.entries[*entry].kind == Kind::Phi))
+        }) {
             self.failed = true;
         }
         // `tryToFindDuplicates` for a gather: the distinct lanes and a shuffle
@@ -2080,7 +2087,16 @@ fn entry_costs(
                 let Some(result) = function.instruction(*inst).result else { continue };
                 // The first user outside fixes the scale
                 // (`ExtractCostCalculated`).
-                if let Some(used) = function.users(result).iter().find(|used| !made.contains_key(&used.user)) {
+                // A gather reads the scalar of a vector phi through an extract.
+                let gathered = tree.entries.iter().any(|one| {
+                    one.kind == Kind::Gather && one.source.is_none() && one.lanes.contains(&Operand::Value(result))
+                });
+                let outside = function.users(result).iter().find(|used| !made.contains_key(&used.user));
+                let place = match outside {
+                    Some(used) => Some(function.parent(used.user)?),
+                    None => gathered.then_some(tree.block),
+                };
+                if let Some(block) = place {
                     // DEVIATE SLP5 arm64 2026-12-15 (closes when class row SLP
                     // lands): the extract of an extract (the
                     // pin keeps the scalar when it costs less) is not made.
@@ -2097,7 +2113,6 @@ fn entry_costs(
                         VectorInstrContext::None,
                         kind,
                     )?;
-                    let block = function.parent(used.user)?;
                     let scale = scaler.scale_at(function, block, &[Operand::Value(result)]);
                     here.1 += extract.valid.then_some(extract.value)? * scale as i64;
                 }
