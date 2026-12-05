@@ -52,6 +52,7 @@ mod btst_single_bit;
 mod build_counts;
 mod byte_spill_reload;
 mod byval;
+mod lane_read_reload;
 mod call_argument_push_order;
 mod call_flags;
 mod call_zero_arg;
