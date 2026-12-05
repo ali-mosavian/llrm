@@ -348,6 +348,19 @@ impl TypeLegalizer<'_> {
                 let element = self.dag.operand(value, 0);
                 self.dag.get_node(ISD::ScalarToVector, widen_vt, &[element])
             }
+            // `WidenVecRes_VECTOR_SHUFFLE`: both inputs widened, the mask over
+            // the wide lanes (the second input's start moved to the wide
+            // count), undefined past the original lanes.
+            ISD::VectorShuffle => {
+                let (lanes, wide_lanes) = (vt.lanes() as i32, widen_vt.lanes() as i32);
+                let mut mask = vec![-1; wide_lanes as usize];
+                for (at, &lane) in self.dag.shuffle_mask(value).iter().enumerate() {
+                    mask[at] = if lane < lanes { lane } else { lane - lanes + wide_lanes };
+                }
+                let (first, second) =
+                    (self.widened_vector(self.dag.operand(value, 0)), self.widened_vector(self.dag.operand(value, 1)));
+                self.dag.get_vector_shuffle(widen_vt, first, second, &mask)
+            }
             // `WidenVecRes_INSERT_VECTOR_ELT`.
             ISD::InsertVectorElt => {
                 let (vector, element, index) =
