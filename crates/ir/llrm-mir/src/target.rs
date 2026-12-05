@@ -75,6 +75,11 @@ pub struct Tuning {
     /// push-or-reserve verdict priced in encoded bytes (`callframe.rs`).
     /// false: the pin's, phase 0 and ~3-byte estimates.
     pub call_frames_in_bytes: bool,
+    /// Whether a zero-extending byte or word load is priced as one instruction
+    /// (the pin's: `movzx` always, never `xor r,r; mov rl,m`), not by the
+    /// 486's clocks. The x86 `-O1`..`-O3` judge counts executed instructions.
+    /// false: priced by the timing table (`Profile::widens_load`).
+    pub extension_by_count: bool,
     /// With `pops_arguments_at_size`: only in a block that runs at most once a
     /// call of the function. A pop is 4 clocks on the 486, the add 1: in a
     /// loop the pops cost more than the bytes they save.
@@ -1016,6 +1021,7 @@ impl Tuning {
         libc_memcpy: false,
         pops_arguments_at_size: true,
         call_frames_in_bytes: false,
+        extension_by_count: false,
         pops_arguments_cold_only_at_size: false,
         pushes_pad_at_size: false,
         keeps_sahf_where_bytes_are_held: false,
