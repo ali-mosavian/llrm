@@ -2640,6 +2640,18 @@ pub(crate) fn emit(
     }
     // The lanes some user outside the tree reads.
     let tree_insts: Vec<InstId> = tree.entries.iter().flat_map(|entry| entry.insts.iter().copied()).collect();
+    // The blocks to put in order afterwards: the home block and each one a
+    // bundle stands in (a phi tree's bundles may stand in any block).
+    let mut blocks = vec![tree.block];
+    for entry in tree.entries.iter().filter(|entry| entry.kind != Kind::Gather) {
+        for inst in &entry.insts {
+            if let Some(block) = function.parent(*inst) {
+                if !blocks.contains(&block) {
+                    blocks.push(block);
+                }
+            }
+        }
+    }
     let i32_ty = context.types.int(64);
     for (at, entry) in tree.entries.iter().enumerate() {
         if matches!(
@@ -2706,7 +2718,7 @@ pub(crate) fn emit(
             function.set_operands(*inst, arms);
         }
         erase_unread(function, scalars);
-        reschedule(function, tree, &position);
+        reschedule(function, tree, &blocks, &position);
         return;
     }
     // The scalars: each goes where nothing reads it; a user may stand in a
@@ -2714,7 +2726,7 @@ pub(crate) fn emit(
     erase_unread(function, tree_insts);
     // The vectors stand where the block's order and what they read allow.
     if tree.entries[0].kind == Kind::Insert || tree.reschedule {
-        reschedule(function, tree, &position);
+        reschedule(function, tree, &blocks, &position);
     }
     let _ = ValueId(0);
 }
@@ -2746,35 +2758,33 @@ fn erase_unread(
 fn reschedule(
     function: &mut Function,
     tree: &Tree,
+    blocks: &[BlockId],
     position: &IdMap<InstId, usize>,
 ) {
-    let mut pure_calls = tree.pure_calls.clone();
-    let home = tree.block;
-    pure_calls.extend(
-        function
-            .iter_block(home)
-            .filter(
-                |inst| matches!(function.instruction(*inst).opcode, Opcode::Call(_)) && !position.contains_key(inst),
-            ),
-    );
-    // A vector division is made only of scalar ones `pure_calls` has: it
-    // cannot trap either, so it is not a write.
-    pure_calls.extend(function.iter_block(home).filter(|inst| {
-        !position.contains_key(inst)
-            && matches!(
-                function.instruction(*inst).opcode,
-                Opcode::Binary(
-                    llrm_mir::opcode::BinaryOp::UDiv
-                        | llrm_mir::opcode::BinaryOp::SDiv
-                        | llrm_mir::opcode::BinaryOp::URem
-                        | llrm_mir::opcode::BinaryOp::SRem
+    for &home in blocks {
+        let mut pure_calls = tree.pure_calls.clone();
+        pure_calls.extend(function.iter_block(home).filter(|inst| {
+            matches!(function.instruction(*inst).opcode, Opcode::Call(_)) && !position.contains_key(inst)
+        }));
+        // A vector division is made only of scalar ones `pure_calls` has: it
+        // cannot trap either, so it is not a write.
+        pure_calls.extend(function.iter_block(home).filter(|inst| {
+            !position.contains_key(inst)
+                && matches!(
+                    function.instruction(*inst).opcode,
+                    Opcode::Binary(
+                        llrm_mir::opcode::BinaryOp::UDiv
+                            | llrm_mir::opcode::BinaryOp::SDiv
+                            | llrm_mir::opcode::BinaryOp::URem
+                            | llrm_mir::opcode::BinaryOp::SRem
+                    )
                 )
-            )
-    }));
-    let original: IdMap<InstId, usize> =
-        function.iter_block(home).filter_map(|inst| position.get(&inst).map(|at| (inst, *at))).collect();
-    let scheduled = crate::slpschedule::schedule(function, home, &pure_calls, &original);
-    debug_assert!(scheduled, "a checked tree is schedulable");
+        }));
+        let original: IdMap<InstId, usize> =
+            function.iter_block(home).filter_map(|inst| position.get(&inst).map(|at| (inst, *at))).collect();
+        let scheduled = crate::slpschedule::schedule(function, home, &pure_calls, &original);
+        debug_assert!(scheduled, "a checked tree is schedulable");
+    }
 }
 
 /// The entry's vector read through its reuse mask (`FinalShuffle`).

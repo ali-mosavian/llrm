@@ -574,3 +574,55 @@ exit:\n\
     );
     assert!(text.contains("phi <2 x double>"), "{text}");
 }
+
+/// A phi tree whose lanes are in the block after the phis' block, with a store
+/// of each lane's result between the lanes: only the phis' block was put in
+/// order afterwards, so the stores stayed before the vector's extracts
+/// (nbody_single -O3: "store ... uses a value whose definition does not
+/// dominate"). `BlockScheduling` orders the block of each bundle.
+#[test]
+fn a_phi_tree_whose_lanes_stand_in_the_next_block_leaves_valid_ir() {
+    let mut module = llrm_mir::parse::module(
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"
+@a = global float 0.0
+@b = global float 0.0
+@u = global [2 x float] zeroinitializer
+define void @f(i32 %n) {
+entry:
+  br label %head
+head:
+  %p0 = phi float [ 0.0, %entry ], [ %n0, %body ]
+  %p1 = phi float [ 1.0, %entry ], [ %n1, %body ]
+  %i = phi i32 [ 0, %entry ], [ %i1, %body ]
+  br label %body
+body:
+  %uy = getelementptr float, ptr @u, i64 1
+  %x = load float, ptr @u
+  %y = load float, ptr %uy
+  %x2 = fmul float %x, %x
+  %y2 = fmul float %y, %y
+  %n0 = fadd float %p0, %x2
+  store float %n0, ptr @a
+  %n1 = fadd float %p1, %y2
+  store float %n1, ptr @b
+  %i1 = add i32 %i, 1
+  %done = icmp eq i32 %i1, %n
+  br i1 %done, label %exit, label %head
+exit:
+  ret void
+}
+",
+    )
+    .expect("parses");
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager
+        .run_module(
+            &mut module,
+            std::rc::Rc::new(llrm_arm64::machine::Arm64Machine { platform: llrm_arm64::machine::Platform::Linux }),
+        )
+        .unwrap();
+    let text = llrm_mir::print::module(&module);
+    assert!(text.contains("phi <2 x float>"), "premise: the tree is vectorized\n{text}");
+    assert_eq!(llrm_mir::verify::verify(&module), Vec::<String>::new(), "{text}");
+}
