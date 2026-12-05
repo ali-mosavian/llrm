@@ -2596,17 +2596,26 @@ pub(crate) fn emit(
                 .collect();
             function.set_operands(*inst, arms);
         }
-        let (phis, others): (Vec<InstId>, Vec<InstId>) =
-            scalars.into_iter().partition(|inst| function.instruction(*inst).opcode == Opcode::Phi);
-        for inst in others.into_iter().chain(phis) {
-            function.erase(inst).expect("a tree scalar");
-        }
+        erase_unread(function, scalars);
         reschedule(function, tree, &position);
         return;
     }
     // The scalars: each goes where nothing reads it; a user may stand in a
     // block after its operand's, so the rest are taken again.
-    let mut doomed: Vec<InstId> = tree_insts;
+    erase_unread(function, tree_insts);
+    // The vectors stand where the block's order and what they read allow.
+    if tree.entries[0].kind == Kind::Insert || tree.reschedule {
+        reschedule(function, tree, &position);
+    }
+    let _ = ValueId(0);
+}
+
+/// Erases the scalars nothing reads, again and again: a user may stand in a
+/// block laid out before its operand's, so no one order of the list is safe.
+fn erase_unread(
+    function: &mut Function,
+    mut doomed: Vec<InstId>,
+) {
     loop {
         let before = doomed.len();
         doomed.retain(|inst| {
@@ -2621,11 +2630,6 @@ pub(crate) fn emit(
             break;
         }
     }
-    // The vectors stand where the block's order and what they read allow.
-    if tree.entries[0].kind == Kind::Insert || tree.reschedule {
-        reschedule(function, tree, &position);
-    }
-    let _ = ValueId(0);
 }
 
 /// The block's instructions in the order its bundles' vectors need

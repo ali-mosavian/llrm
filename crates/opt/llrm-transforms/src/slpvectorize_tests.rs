@@ -395,3 +395,42 @@ fn a_store_tree_with_an_unprofitable_subtree_is_trimmed_not_dropped() {
     assert!(text.contains("fmul <2 x double>"), "{text}");
     assert!(text.contains("store <2 x double>"), "{text}");
 }
+
+/// A phi tree whose loop is laid out with its latch before the block that
+/// computes the lanes the latch reads: with the one-block lift it panicked
+/// (`a tree scalar: instruction 14's result still has 1 users`), the scalars
+/// were erased in layout order, a def before its user.
+#[test]
+fn a_phi_tree_over_blocks_laid_out_against_the_flow_is_erased_users_first() {
+    let text = run(
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"\n\
+define double @f(ptr %k, i32 %n) {\n\
+entry:\n\
+  br label %head\n\
+head:\n\
+  %p0 = phi double [ 0.0, %entry ], [ %n0, %latch ]\n\
+  %p1 = phi double [ 1.0, %entry ], [ %n1, %latch ]\n\
+  %i = phi i32 [ 0, %entry ], [ %i1, %latch ]\n\
+  br label %body\n\
+latch:\n\
+  %n0 = fadd double %p0, %g0\n\
+  %n1 = fadd double %p1, %g1\n\
+  %i1 = add i32 %i, 1\n\
+  %done = icmp eq i32 %i1, %n\n\
+  br i1 %done, label %exit, label %head\n\
+body:\n\
+  %k1 = getelementptr double, ptr %k, i64 1\n\
+  %c0 = load double, ptr %k, align 8\n\
+  %c1 = load double, ptr %k1, align 8\n\
+  %g0 = fmul double %c0, %c0\n\
+  %g1 = fmul double %c1, %c1\n\
+  br label %latch\n\
+exit:\n\
+  %s = fadd double %n0, %n1\n\
+  ret double %s\n\
+}\n",
+    );
+    // The tree is vectorized once a phi tree may span blocks; before, the loop
+    // stays as it was.
+    assert!(text.contains("phi <2 x double>") || text.contains("phi double"), "{text}");
+}
