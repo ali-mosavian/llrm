@@ -39,8 +39,8 @@ exactly its loop's remark.
 ## PRs, in order
 | # | PR | moves | status |
 |---|---|---|---|
-| A | x86-64 `fptosi/fptoui <4 x float>` selected (`cvttps2dq`), test: C `__builtin_convertvector` | no cell alone (143 would CannotSelect) | done (ebf8575454) |
-| B | shared LV-D2: if-convert speculable triangles/diamonds in place (restore on failure, reusing the `narrowing` clone), predicated scalar prices halved, one gate hook | 143: -967 K at O2 (11,387,474 to 10,420,179), 0 at O3; of 290 cells x 6 configs only this object changed (rest identical, or failing before and after) | done |
+| A | x86-64 `fptosi/fptoui <4 x float>` selected (`cvttps2dq`), test: C `__builtin_convertvector` | no cell alone (143 would CannotSelect) | w11/fptosi-v4 (b5fd9cc725) |
+| B | shared LV-D2: if-convert speculable triangles/diamonds in place (restore on failure, reusing the `narrowing` clone), the predicated scalar price is not halved (LV-D2b), one gate hook | 143: -967 K at O2 (11,387,474 to 10,420,179), 0 at O3; of 290 cells x 6 configs only this object changed (rest identical, or failing before and after) | w11/lv-d2 |
 | C | x86 `trunc <4 x i32> to <4 x i8>` as pack (sibling w10 lowering) | 143: part of the 13-inst store path | after B, measure first |
 | D | 163: factor-3 interleave store, `uitofp i8`, price parity | 163: up to -1.1 M | after C |
 A before B (B alone crashes the backend on 143). The sibling's `<2 x float>` and shuffle-cost work is not needed by 143.
