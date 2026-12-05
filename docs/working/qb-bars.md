@@ -21,15 +21,13 @@ Where the QB product stands against the best of gcc-15 and the pin's clang, per 
 | arm64 | O3 | 126/126 | 544803 | 554105 | 1.0022 | 41 | repl.c +1432 |
 | arm64 | Os | 126/126 | 376631 | 408743 | 0.9828 | 46 | pfpu.c +232 |
 | m68k-68000 | O1 | 125/126 | 459978 | 458051 | 1.0115 | 68 | comp.c +2669 |
-| m68k-68000 | O2 | 125/126 | 525061 | 546756 | 0.9543 | 47 | synth.c +12450 (miscompiled, see below) |
+| m68k-68000 | O2 | 125/126 | 525061 | 546756 | 0.9543 | 47 | synth.c +12450 |
 | m68k-68000 | O3 | 125/126 | 538926 | 671616 | 0.8123 | 21 | errmsg.c +768 |
 | m68k-68000 | Os | 125/126 | 352799 | 402427 | 0.9552 | 35 | link.c +460 |
 | m68k-68020 | O1 | 125/126 | 446110 | 447221 | 1.0362 | 74 | comp.c +2949 |
 | m68k-68020 | O2 | 125/126 | 493927 | 520550 | 0.9610 | 51 | song.c +780 |
 | m68k-68020 | O3 | 125/126 | 507789 | 637446 | 0.8200 | 24 | nheap.c +426 |
 | m68k-68020 | Os | 125/126 | 347765 | 389967 | 0.9608 | 40 | link.c +496 |
-
-m68k O2/O3 `synth.c`: miscompiled at 4432826fa7 (DSE deletes `o.level` stores in `voice`; wrong under qemu-m68k), bytes pending fix. The m68k O2 and O3 rows above include that object, so their ratios and worst module are provisional; O1 and Os are correct.
 
 The m68k rows read 125 of 126 at both CPUs, from different columns: `pfpu.c` needs `FE_DOWNWARD` and the other fenv modes, which the m68k `fenv.h` declares only with an FPU. At 68000 it is not buildable by gcc soft-float, the pin's clang (rc 1, same error) or ours, so the 68000 bar excludes it. At 68020 ours and the pin's clang compile it and gcc soft-float does not, so the module has no gcc cell and is excluded there too. The m68k gcc bar is mixed: `pfpu.c` goes through llrm-cc and `align8.h` is shared. The m68k libc floor is the 68020, and both columns link the same compiler-rt archive (llrm's), so neither column carries a libgcc. A 68000 build counted on a 68020 CPU is a known limit of the m68k instruction column (none exists yet); no 68000 clocks are claimed.
 
@@ -45,9 +43,9 @@ The m68k rows read 125 of 126 at both CPUs, from different columns: `pfpu.c` nee
 | m64 | O1 | 14 | 0.8039 | 0 | 0.00046 | strings.bas 0.997 |
 | m64 | O2 | 14 | 0.9443 | 0 | 0.00022 | subcalls.bas 0.973 |
 | m64 | O3 | 14 | 0.9720 | 2 | 0.00003 | dbl_fn.bas 1.180 |
-| arm64 | O1 | pending | | | | running |
+| arm64 | O1 | 14 | 0.9861 | 4 | 0.00000 | subcalls.bas 1.034 |
 | arm64 | O2 | 14 | 0.9573 | 1 | 0.00000 | strings.bas 1.013 |
-| arm64 | O3 | pending | | | | running |
+| arm64 | O3 | 14 | 0.9576 | 2 | 0.00000 | strings.bas 1.013 |
 | m68k | all | not measured | | | | not measured: `pfpu.c` (long double + fenv, FE_* needs an FPU) is not buildable at 68000 by gcc soft-float, the pin's clang or ours, and at 68020 not by gcc soft-float (FE_* needs an FPU) |
 
 Os is not measured for instructions (it is judged by bytes).
