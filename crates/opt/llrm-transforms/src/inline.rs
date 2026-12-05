@@ -308,6 +308,9 @@ pub struct Candidate {
     pub self_calls: Option<f64>,
     /// How many calls of itself the body has.
     pub self_sites: usize,
+    /// The depth of its own calls that peeling copies in, where the target
+    /// prices the copies (`walk::recursion_copy_depth`); none: gcc's.
+    pub priced_depth: Option<usize>,
     /// Tried because a size build's threshold alone refused a hot site
     /// (INL-SPEED-OS).
     pub hot: bool,
@@ -349,7 +352,7 @@ pub struct Caller<'a> {
 pub const MAX_INLINE_RECURSIVE_DEPTH: usize = 3;
 
 /// gcc 13.3's depth (params.opt:573), which peeling keeps.
-const MAX_INLINE_RECURSIVE_DEPTH_GCC: usize = 8;
+pub(crate) const MAX_INLINE_RECURSIVE_DEPTH_GCC: usize = 8;
 
 /// gcc 13.3's `max-inline-insns-recursive-auto` (params.opt:553), which caps
 /// what the copies of one peeled call add.
@@ -866,7 +869,7 @@ impl<'a> Plan<'a, '_> {
             // most what gcc lets a function grow by recursive inlining, 450
             // (recpow -O1: uncapped 32 copies and 8203 bytes; 150 left it at
             // 486966 clocks against 475701 before; 450 is 454246 / 5547).
-            if level > MAX_INLINE_RECURSIVE_DEPTH_GCC
+            if level > candidate.priced_depth.unwrap_or(MAX_INLINE_RECURSIVE_DEPTH_GCC)
                 || reached >= limit
                 || grown > MAX_INLINE_INSNS_AUTO
                 || self.peeled + grown > MAX_INLINE_INSNS_RECURSIVE_GCC

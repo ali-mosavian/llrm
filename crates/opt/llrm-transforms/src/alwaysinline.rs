@@ -80,6 +80,7 @@ fn sites(
                 callee: Some(callee_id),
                 self_calls: None,
                 self_sites: 0,
+                priced_depth: None,
                 hot: false,
             },
         );

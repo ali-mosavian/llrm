@@ -1525,6 +1525,10 @@ impl Tti for X86 {
         self.tuning.recursive_inlining_growth
     }
 
+    fn recursion_milliclocks_per_byte(&self) -> i64 {
+        self.tuning.recursion_milliclocks_per_byte.unwrap_or(0)
+    }
+
     fn recursive_inlining_depth(&self) -> Option<(u32, u32)> {
         self.tuning.recursive_inlining_depth
     }
