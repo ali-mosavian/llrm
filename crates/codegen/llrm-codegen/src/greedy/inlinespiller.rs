@@ -527,6 +527,10 @@ impl<'a> InlineSpiller<'a> {
                         });
                         folded.uses = def.uses.clone();
                         folded.symbol = def.symbol;
+                        // It is the definition made again now: the converter
+                        // finds the function's instruction it stands for by
+                        // this number, its operands name what splits renamed.
+                        folded.numbered = def.numbered;
                         Arc::new(folded)
                     })
                 })
