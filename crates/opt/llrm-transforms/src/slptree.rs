@@ -28,7 +28,7 @@
 //! as a gather lane, or an external user placed before its bundle's last
 //! scalar, makes the tree not form (the pin's scheduler may order it), except
 //! in a tree of phis, where the lanes of one bundle are a shuffle of its
-//! vector and a vector phi's lane in any gather is an extract.
+//! vector.
 //!
 //! DEVIATE SLP3 arm64 2026-12-15 (closes when class row SLP lands):
 //! `BlockScheduling`'s dependency graph is not built: a load that stands after
