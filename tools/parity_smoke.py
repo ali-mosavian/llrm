@@ -667,14 +667,16 @@ def dependants_lib_failures(
 
     env = tool_env.oracles(os.environ)
     if integration:
-        # a crate's tests/ targets run against the batch's own release bins (llrm-cc's name `<target>/release/llrm-llc`)
-        built = run(slotted(["cargo", "build", "--release", "--workspace", "--bins"]), cwd=root, capture_output=True, text=True, env=env)
-        if built.returncode:
-            # old bins would fail the new tests as reds of the batch: a build that failed is the gate's fault (RETRY, no blame)
-            unit = f"unit {sorted(integration)[0]}::bins-build-failed"
-            tail = "\n".join((built.stdout + built.stderr).strip().splitlines()[-6:])
-            CAUSES[unit] = env_fault_prefix() + f" the release bins build exited {built.returncode}: {tail[-400:]}"
-            return {unit}
+        # a crate's tests/ targets run against the batch's own bins: llrm-cc's `<target>/release/llrm-llc` for the default backend, and the debug `llrm-*-llc` beside the debug driver
+        # for every other target (a debug llc left by an earlier batch failed #11308 as its red)
+        for profile, flags in (("release", ["--release"]), ("debug", [])):
+            built = run(slotted(["cargo", "build", *flags, "--workspace", "--bins"]), cwd=root, capture_output=True, text=True, env=env)
+            if built.returncode:
+                # old bins would fail the new tests as reds of the batch: a build that failed is the gate's fault (RETRY, no blame)
+                unit = f"unit {sorted(integration)[0]}::bins-build-failed"
+                tail = "\n".join((built.stdout + built.stderr).strip().splitlines()[-6:])
+                CAUSES[unit] = env_fault_prefix() + f" the {profile} bins build exited {built.returncode}: {tail[-400:]}"
+                return {unit}
     failed = set()
     # A listed test that passed: its fix removes its entry, and the list says otherwise (17 entries of llrm-nib, qb and transforms stood after their tests passed or went).
     stale = set()
