@@ -1953,3 +1953,28 @@ fn an_m64_v4i32_divide_by_a_constant_is_the_pins_pmuludq_ladder() {
         "udiv"
     );
 }
+
+/// `x = load p; ...; store x, p` with only a store to another array between
+/// kept a `movzwl`/`mov` pair at m64 (particle -O2, +2 instructions a tail
+/// element): `visitSTORE` drops a store of a load of the same address.
+#[test]
+fn an_m64_store_of_the_value_just_loaded_from_the_same_address_is_dropped() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"
+@p = global i16 0
+@q = global i16 0
+define void @f() {
+  %x = load i16, ptr @p
+  %y = load i16, ptr @q
+  %z = add i16 %y, 1
+  store i16 %z, ptr @q
+  store i16 %x, ptr @p
+  ret void
+}
+";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let names: Vec<String> =
+        done.body.insns().iter().filter_map(|i| i.what.as_ref()?.name.as_deref().map(str::to_owned)).collect();
+    assert!(!names.iter().any(|n| n.starts_with("mov")), "a load and store of @p are left: {names:?}");
+}

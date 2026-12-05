@@ -1127,6 +1127,8 @@ impl TargetLowering {
         // stack). DEVIATE X86V3 (owner x86-m64): the pin shuffles (`shufps`,
         // `unpcklpd`, `movss`).
         let float_vectors = [MVT::V4F32, MVT::V2F64];
+        // L1058, L1120: `andps`/`xorps` with a sign mask (`LowerFABSorFNEG`).
+        t.set_ops(&[ISD::FAbs, ISD::FNeg], &float_vectors, Action::Custom);
         t.set_ops(
             &[ISD::BuildVector, ISD::VectorShuffle, ISD::InsertVectorElt, ISD::ScalarToVector],
             &float_vectors,
