@@ -515,6 +515,24 @@ fn is_cell(register: RegId) -> bool {
 pub struct Mos<const STACK: bool>;
 
 impl<const STACK: bool> Target for Mos<STACK> {
+    /// DEVIATE 6502-COPY-ORDER (owner 6502, exit 2026-12-31): the coalescer's
+    /// copy order treats a pinned end as a register since #11058; here the
+    /// pinned copies stay in the ordinary order. The loop index then lives in
+    /// x (`inx; cpx`), not in `a` (`clc; adc #1`): tests/run/c, 197 programs,
+    /// -Os +5,030 B and 40 grown with the register order. The pin's llvm-mos
+    /// (a40207a371b6, `clang --target=mos -O2`) keeps that index in `a` as
+    /// the register order does, so this is measured against our own parent
+    /// and not mirrored. The register order still wins 39 programs
+    /// (bitcount_u64 -660 B, fcmp_all -658 B) while losing net, so the real
+    /// fix is a cost choice (the index in x where the compare can use `cpx`
+    /// or `abs,x`), not a per-target switch. Exit: closes when a register
+    /// order is no larger than both the parent and the tip on every corpus
+    /// program at -Os (linked image), at -O1 (bytes) and at -O2/-O3 (clocks
+    /// + 3 B), and `a_loop_bound_in_x_is_compared_with_cpx` passes.
+    fn pins_are_physical() -> bool {
+        false
+    }
+
     /// `inc`/`dec` keep carry in `x`, `y` and a cell; in `a` they are `clc;
     /// adc #1`.
     fn keeping_flags(class: &Class) -> Option<Class> {
