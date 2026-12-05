@@ -267,6 +267,20 @@ fn a_byte_multiply_by_a_constant_is_pmullw_and_packuswb() {
     assert!(!pattern.contains("imul"), "{pattern}");
 }
 
+/// An early-exit compare loop whose counter is declared in the `for` is a vector
+/// loop, as the pin makes it: JumpThreading took `select %c, i64 1, i64 0` for a
+/// logical or and left the exit value a select, SimplifyCFG then folded the two
+/// exits into one and LoopVectorize refused it ("Cannot vectorize uncountable
+/// loop"; no `pcmpeqb`).
+#[test]
+fn an_early_exit_loop_with_its_counter_declared_in_the_for_is_a_vector_loop() {
+    for level in ["-O2", "-O3"] {
+        let text = assembly("x86_64-linux", level);
+        let compare = body(&text, "all_equal_scoped");
+        assert!(compare.contains("pcmpeqb") && compare.contains("pmovmskb"), "{level}: {compare}");
+    }
+}
+
 /// A byte multiplied by a byte in memory (`mul byte ptr [..]`) stopped the
 /// compile to an object with `Semantics(op=MULTIPLY ... width=1)`: the
 /// one-operand `mul` took no memory byte.

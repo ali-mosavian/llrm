@@ -52,6 +52,14 @@ void multiply_byte_arrays(unsigned char *x, const unsigned char *y, const unsign
   for (int i = 0; i < 4096; ++i) x[i] = y[i] * z[i];
 }
 
+unsigned char ea[4100], eb[4100];
+/* The counter is declared in the `for`: its scope exit made the exit value a switch on a cleanup slot. */
+long all_equal_scoped(void) {
+  for (unsigned long i = 0; i < sizeof ea; i++)
+    if (ea[i] != eb[i]) return 0;
+  return 1;
+}
+
 void add_five(void) { for (int i = 0; i < 1024; ++i) a[i] += 5; }
 
 /* A byte accumulator seeded from an argument and folded with a loop-invariant byte: the seed is lane 0 of a zero

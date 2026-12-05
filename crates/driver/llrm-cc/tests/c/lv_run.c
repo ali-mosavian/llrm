@@ -43,6 +43,8 @@ void add_u8x8(void *, const void *, const void *), sub_u16x4(void *, const void 
 void xor_u32x2(void *, const void *, const void *), set_u8x8(void *);
 void fill_ramp(void);
 unsigned char ramp_at(int);
+extern unsigned char ea[4100], eb[4100];
+long all_equal_scoped(void);
 int main(void) {
     int bad = 0;
     for (int dir = 0; dir < 2; dir++)
@@ -121,6 +123,16 @@ int main(void) {
         for (int i = 0; i < 4096; i++) y[i] = (unsigned char)(i * 7 + 3), z[i] = (unsigned char)(i * 31 + 11);
         multiply_byte_arrays(x, y, z);
         for (int i = 0; i < 4096; i++) if (x[i] != (unsigned char)(y[i] * z[i])) bad++;
+    }
+    {
+        /* Every position of a differing byte, in the vector trips and in the scalar tail. */
+        for (int i = 0; i < 4100; i++) ea[i] = eb[i] = (unsigned char)(i * 5 + 1);
+        if (all_equal_scoped() != 1) bad++;
+        for (int at = 0; at < 4100; at++) {
+            eb[at] ^= 0x40;
+            if (all_equal_scoped() != 0) bad++;
+            eb[at] ^= 0x40;
+        }
     }
     for (int n = 0; n < 256; n++) if (xor_toggle_count((unsigned char)n) != (unsigned char)(n ^ (n & 1))) bad++;
     {
