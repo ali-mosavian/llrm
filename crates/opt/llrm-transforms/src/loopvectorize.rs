@@ -1981,6 +1981,7 @@ fn execute(
     let mut wide: Vec<(InstId, Vec<ValueId>)> = Vec::new();
     let mut erased: Vec<InstId> = Vec::new();
     let mut splats: Vec<(Operand, Operand)> = Vec::new();
+    let mut made_before: Vec<(Opcode, TypeId, Vec<Operand>, InstId)> = Vec::new();
     let mut reduction_phis: Vec<Vec<InstId>> = Vec::new();
     // A loop of reductions has no store to take the type from.
     let void_ty = widening
@@ -2134,8 +2135,23 @@ fn execute(
                             }))
                         }
                     };
-                    let made = function.create_instruction(opcode, vector_ty, operands, operation.flags, None);
+                    // `VPlanTransforms::cse`: two widened operations of one
+                    // opcode, type and operands (the scalar
+                    // loop's `trunc` twice) are one, keeping the flags both
+                    // have.
+                    if let Some(&(_, _, _, earlier)) = made_before
+                        .iter()
+                        .find(|(one, ty, ops, _)| *one == opcode && *ty == vector_ty && *ops == operands)
+                    {
+                        let flags = function.instruction(earlier).flags.intersect(operation.flags);
+                        function.set_flags(earlier, flags);
+                        parts.push(function.instruction(earlier).result.expect("a binary operation"));
+                        continue;
+                    }
+                    let made =
+                        function.create_instruction(opcode.clone(), vector_ty, operands.clone(), operation.flags, None);
                     function.insert(made, before).expect("the operation's block");
+                    made_before.push((opcode, vector_ty, operands, made));
                     parts.push(function.instruction(made).result.expect("a binary operation"));
                 }
                 wide.push((operation.inst, parts));
