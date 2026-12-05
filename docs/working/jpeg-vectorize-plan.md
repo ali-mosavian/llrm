@@ -40,18 +40,19 @@ exactly its loop's remark.
 | # | PR | moves | status |
 |---|---|---|---|
 | A | x86-64 `fptosi/fptoui <4 x float>` selected (`cvttps2dq`), test: C `__builtin_convertvector` | no cell alone (143 would CannotSelect) | done (ebf8575454) |
-| B | shared LV-D2: if-convert speculable triangles/diamonds in place (restore on failure, reusing the `narrowing` clone), predicated scalar prices halved, one gate hook | 143: -967 K at O2 (11,387,474 to 10,420,179), 0 at O3; the other 5 cells of 290 x 6 unchanged | done |
+| B | shared LV-D2: if-convert speculable triangles/diamonds in place (restore on failure, reusing the `narrowing` clone), predicated scalar prices halved, one gate hook | 143: -967 K at O2 (11,387,474 to 10,420,179), 0 at O3; of 290 cells x 6 configs only this object changed (rest identical, or failing before and after) | done |
 | C | x86 `trunc <4 x i32> to <4 x i8>` as pack (sibling w10 lowering) | 143: part of the 13-inst store path | after B, measure first |
 | D | 163: factor-3 interleave store, `uitofp i8`, price parity | 163: up to -1.1 M | after C |
-Order A before B (B alone crashes the backend on 143). The sibling's `<2 x float>` widening and one-register shuffle cost
-are not needed by 143 (`<4 x float>`); D likely needs its shuffle cost.
+A before B (B alone crashes the backend on 143). The sibling's `<2 x float>` and shuffle-cost work is not needed by 143.
 
 ## Findings after B
-- O3 is not LoopVectorize: the pin fully unrolls both nests (`-Rpass=loop-unroll`) and SLP packs them (812 packed
-  instructions against ours 124); the O3 PR is SLP after unroll, not here.
+- O3 (ours 11,109,343 before and after B; pin 7,487,852): the pin still widens 163, 142 and 135 there
+  (`-fno-slp-vectorize` 7,526,443, `-fno-vectorize` 9,868,261): it is LoopVectorize, not SLP. Ours unrolls x 8 inside the
+  y loop; the planner rejects it ("a recipe has no vector price") at a scalarized `i8` store of stride 256 and 15
+  scalarized loads. O3 PR: price those scalarizations (`scalarization_overhead`), then re-measure.
 - What B leaves on 143 (about 0.84 M): `trunc <4 x i32> to <4 x i8>` and the `<4 x i8>` select go through the stack (22
   instructions where the pin packs in about 6): PR C.
-- LV-D2b: the scalar price of a flattened block is not halved (54 against the pin's 49.5): no cell moved by it.
+- LV-D2b: the scalar price of a flattened block is not halved (54 against the pin's 49.5): no other loop was newly widened in the A/B.
 
 ## Method notes
 - Doubt each cause until a switch moves the count: stage 1 reports before/after for A+B and for B with the gate
