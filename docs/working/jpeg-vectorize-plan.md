@@ -1,0 +1,52 @@
+# jpeg_single m64: what the pin's LoopVectorize buys, and the PRs to get it
+
+Measured 2026-12-05, `instructions:u` of one run (the 2nd call in a process fails "not a JPEG", so one call per run),
+O2, `setarch -R`, one dir, equal-length exe names, A/A (ours twice) = 2 instructions. Ours `target/fast` of
+f0cc4622a2: 11,387,474. Pin (d1106deb71cc, `-fPIE -fcf-protection=none`): 7,274,827 (+56.5%).
+
+## Ablation: where the pin's win sits
+`#pragma clang loop vectorize(disable)` on one loop of the pin's build; `-Rpass=loop-vectorize` confirms each pragma removed
+exactly its loop's remark.
+
+| loop (jpeg_single.c) | pin plan | pin without it | worth |
+|---|---|---|---|
+| 135 first IDCT nest (VF 2) | cost 361 vs 271 scalar | 7,215,635 | -59 K (nothing; do not chase) |
+| 143 second IDCT nest (VF 4) | 60 vs 49.5 scalar | 9,082,769 | 1,808 K |
+| 163 `convert` (VF 16) | 939/16 = 58.7 vs 59.5 | 8,359,817 | 1,085 K |
+| all three off | | 10,162,529 | 2,888 K |
+
+- The brief's "two IDCT nests" is half wrong: the second mover is `convert` (163), not nest 135.
+- With LV off the pin is still 1.22 M (12%) under ours: scalar codegen, no LV PR closes it (not planned here).
+
+## Blockers, in the order a loop meets them (ours: `LLRM_DEBUG=loop-vectorize,loop-vectorize-recipes`)
+1. **LV-D2** (143, 163, 9 more loops: "Control flow cannot be substituted for a select").
+   Pin: `canVectorizeWithIfConvert` (LoopVectorizationLegality.cpp L1449) + `blockCanBePredicated` (L1398) admit a block
+   that does not dominate the latch; `VPPredicator::createEdgeMask` (VPlanPredicator.cpp L121) / `convertPhisToBlends`
+   (L354) turn the join phi into a BLEND (select by edge mask). The scalar loop is priced with the predicated block
+   halved (`getPredBlockCostDivisor`, LoopVectorize.cpp L2494).
+   Ours: legality admits only blocks that dominate the latch (`can_vectorize_with_if_convert`); `run` then refuses any
+   multi-block loop (`loopvectorize.rs`, "needs the VPlan CFG (VP1)"). Not a VPlan: flatten in place (below).
+2. **Planner gate** (143: "VF 4 not taken"): ours' LV-SPLIT `taken` (`loopvectorizeplan.rs iteration_cost`) refuses a
+   `<4 x i8>` store (32 bits). The pin has no such gate (`TypeWidenVector`). `selects_sub_register_vectors()` already
+   exists, true on x86-64, and only the later `fills_registers` gate reads it: make both read it.
+3. **Backend**: probe (IR to `llrm-llc --no-midend`): `fptosi <4 x float>` is `CannotSelect("FpToSInt")`
+   (`lower_fp_to_int` returns None for a vector; the pin's `LowerFP_TO_INT` L22157 returns `Op` via `isLegalConversion`
+   L20604). `trunc <4 x i32> to <4 x i8>` selects but via the stack (13 insts; the pin packs): follow-up.
+4. **163 only**: factor-3 i8 interleaved store group at VF 16, `uitofp i8`, three clamp triangles; the margin is 0.8
+   cost units, so every price must match (`-debug-only=loop-vectorize` of the pin's assertions-on `opt`).
+5. **135**: VF 2 is `<2 x float>` (sibling w10/legalize-v2f32) and a scalarized `i64` load (unpriced). Worth nothing: skip.
+
+## PRs, in order
+| # | PR | moves | status |
+|---|---|---|---|
+| A | x86-64 `fptosi/fptoui <4 x float>` selected (`cvttps2dq`), test: C `__builtin_convertvector` | no cell alone (143 would CannotSelect) | stage 1 |
+| B | shared LV-D2: if-convert speculable triangles/diamonds in place (restore on failure, reusing the `narrowing` clone), predicated scalar prices halved, one gate hook | 143: up to -1.8 M | stage 1 |
+| C | x86 `trunc <4 x i32> to <4 x i8>` as pack (sibling w10 lowering) | 143: part of the 13-inst store path | after B, measure first |
+| D | 163: factor-3 interleave store, `uitofp i8`, price parity | 163: up to -1.1 M | after C |
+Order A before B (B alone crashes the backend on 143). The sibling's `<2 x float>` widening and one-register shuffle cost
+are not needed by 143 (`<4 x float>`); D likely needs its shuffle cost.
+
+## Method notes
+- Doubt each cause until a switch moves the count: stage 1 reports before/after for A+B and for B with the gate
+  forced off.
+- Pin O3 flags: add the bench's `external_flags` (no unwind tables, no stack clash) to the pin column.
