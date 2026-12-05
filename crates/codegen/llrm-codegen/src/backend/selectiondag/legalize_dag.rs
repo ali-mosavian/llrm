@@ -1511,10 +1511,35 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         let spill = self.dag.get_store(entry, vector, slot, whole);
         let value =
             if self.dag.value_type(element) == lane { element } else { self.dag.get_sext_or_trunc(element, lane) };
-        let at = u32::try_from(self.dag.constant(index)?).ok()? % count;
-        let to = self.dag.get_object_ptr_offset(slot, i64::from(at * lane_bytes));
+        let to = match self.dag.constant(index) {
+            Some(at) => {
+                let at = u32::try_from(at).ok()? % count;
+                self.dag.get_object_ptr_offset(slot, i64::from(at * lane_bytes))
+            }
+            None => self.vector_element_pointer(slot, index, count, lane_bytes),
+        };
         let put = self.dag.get_store(spill, value, to, MemInfo { mem_vt: lane, align: lane_bytes.min(16), ..whole });
         Some(self.dag.get_load(vt, put, slot, whole))
+    }
+
+    /// `TargetLowering::getVectorElementPointer` of a variable index: the index
+    /// clamped into the vector (`clampDynamicVectorIndex`, an `and` for a
+    /// power-of-two lane count), scaled by the lane size and added to the
+    /// vector's address.
+    fn vector_element_pointer(
+        &mut self,
+        vector: SDValue,
+        index: SDValue,
+        lanes: u32,
+        lane_bytes: u32,
+    ) -> SDValue {
+        let index_vt = self.dag.value_type(index);
+        debug_assert!(lanes.is_power_of_two());
+        let mask = self.dag.get_constant(u128::from(lanes - 1), index_vt);
+        let clamped = self.dag.get_node(ISD::And, index_vt, &[index, mask]);
+        let size = self.dag.get_constant(u128::from(lane_bytes), index_vt);
+        let scaled = self.dag.get_node(ISD::Mul, index_vt, &[clamped, size]);
+        self.dag.get_mem_base_plus_offset(vector, scaled, SDNodeFlags::default())
     }
 
     /// `TargetLowering::expandVecReduce`: the vector is spilled and its lanes
