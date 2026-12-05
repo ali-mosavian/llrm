@@ -363,7 +363,9 @@ fn iteration_cost(
     // (`SplitVectorResult` of a 256-bit type). Integer vectors of half a
     // register (the D registers) and of four registers are taken too: those
     // MVTs exist; eight registers (a `<16 x i64>` sum of bytes) split to them
-    // (`SplitVectorResult`). Owner llrm-arm64-vec, exit LV-X4.
+    // (`SplitVectorResult`). Owner llrm-arm64-vec, exit LV-X4. A target whose
+    // backend widens them (`Tti::selects_sub_register_vectors`) has no such
+    // limit.
     let register_bits = u64::from(tti.vector_register_bits());
     let taken = |lane: Ty| {
         // A mask: `<VF x i1>` is held as the lanes of the compare that made it.
@@ -371,6 +373,11 @@ fn iteration_cost(
             return true;
         }
         let bits = u64::from(lane_bits(lane)) * u64::from(vf);
+        // A backend that widens a vector under a register (the pin's
+        // `TypeWidenVector`) takes one of a dword up to two registers.
+        if tti.selects_sub_register_vectors() && (32..=2 * register_bits).contains(&bits) {
+            return true;
+        }
         [register_bits, 2 * register_bits].contains(&bits)
             || (matches!(lane, Ty::Int(_)) && [register_bits / 2, 4 * register_bits, 8 * register_bits].contains(&bits))
     };
@@ -413,12 +420,22 @@ fn iteration_cost(
                     unknown(tti.vector_min_max_cost(signed, max, vector(lane), kind))?
                 }
             }
+            // One `fmul` where the target fuses (`isFMAFasterThanFMulAndFAdd`),
+            // else a multiply and an add
+            // (`BasicTTIImpl::getIntrinsicInstrCost`).
             Recipe::FMulAdd { lane } => {
-                if vf == 1 {
-                    tti.arithmetic_cost(ArithOp::FMul, lane, kind, Default::default(), Default::default())
-                } else {
-                    unknown(tti.vector_arithmetic_cost(ArithOp::FMul, vector(lane), kind))?
+                let ops: &[ArithOp] =
+                    if tti.fmuladd_is_fused() { &[ArithOp::FMul] } else { &[ArithOp::FMul, ArithOp::FAdd] };
+                let mut total = Cost::FREE;
+                for &op in ops {
+                    total = total
+                        + if vf == 1 {
+                            tti.arithmetic_cost(op, lane, kind, Default::default(), Default::default())
+                        } else {
+                            unknown(tti.vector_arithmetic_cost(op, vector(lane), kind))?
+                        };
                 }
+                total
             }
             Recipe::Binary { op, lane, ext, second } => {
                 if vf == 1 {

@@ -78,6 +78,7 @@ use llrm_mir::types::{FloatKind, Type, TypeId};
 
 use crate::lcssa::from_arms;
 use crate::loopvectorizeearlyexit as early_exit;
+use crate::loopvectorizeifconvert as if_convert;
 use crate::loopvectorizeinterleave::{self as interleave, Extracted};
 use crate::loopvectorizelegality::{Legality, can_vectorize, const_int_step, widened_intrinsic};
 use crate::loopvectorizenarrow as narrow;
@@ -2257,11 +2258,17 @@ impl FunctionPass for LoopVectorize {
         // Loops whose chains were narrowed: the function before, and the price
         // of the plan before; `None` once settled.
         let mut narrowing: IdMap<BlockId, Option<(Function, Option<(i64, u32)>)>> = IdMap::new();
+        // Loops flattened by if-conversion (LV-D2): the function before, kept
+        // until the loop is widened and put back where it is not.
+        let mut converting: IdMap<BlockId, Function> = IdMap::new();
         'worklist: while let Some(&(header, forced)) = worklist.get(next) {
             next += 1;
-            if restore_unplanned(&mut narrowing, Some(header), unit.function) {
+            let mut restored = restore_unplanned(&mut narrowing, Some(header), unit.function);
+            restored |= restore_unconverted(&mut converting, Some(header), unit.function);
+            if restored {
                 session = ScevSession::of(unit.context, unit.function, &outer);
             }
+            let mut convert_here = false;
             let mut price: Option<(i64, u32)> = None;
             let planned = 'plan: {
                 let (se, env) = session.split(unit.layout, &outer.globals, &outer.metadata);
@@ -2276,6 +2283,16 @@ impl FunctionPass for LoopVectorize {
                 {
                     why(unit, &outer, header, "already vectorized");
                     continue 'worklist;
+                }
+                // LV-D2: a loop with a block that runs on some trips only is
+                // made one block first (below), and planned again.
+                if found.get_num_blocks() != 1
+                    && forced.is_none()
+                    && !converting.contains_key(&header)
+                    && if_convert::is_convertible(&cx, found)
+                {
+                    convert_here = true;
+                    break 'plan None;
                 }
                 let memory_unit = memory::Unit::within(&*unit.context, unit.layout, &*unit.function, &outer);
                 let mut aa = AggregateAA::default_pipeline(&memory_unit);
@@ -2503,6 +2520,23 @@ impl FunctionPass for LoopVectorize {
                 });
                 planned.map(|planned| (planned, memory_checks))
             };
+            if convert_here {
+                let backup = unit.function.clone();
+                let converted = {
+                    let (_, env) = session.split(unit.layout, &outer.globals, &outer.metadata);
+                    let the_loop = env.loops.get_loop_for(header).expect("the loop just checked");
+                    if_convert::convert(unit.context, unit.function, the_loop)
+                };
+                if converted {
+                    why(unit, &outer, header, "if-converted to one block");
+                    converting.insert(header, backup);
+                    session = ScevSession::of(unit.context, unit.function, &outer);
+                    worklist.insert(next, (header, None));
+                } else {
+                    *unit.function = backup;
+                }
+                continue;
+            }
             let Some((planned, memory_checks)) = planned else { continue };
             let planned = match planned {
                 Planned::EarlyExit(early_plan, chosen) => {
@@ -2665,10 +2699,12 @@ impl FunctionPass for LoopVectorize {
                 }
             }
             changed = true;
+            converting.remove(&header);
             // The loop's body is new: the expressions are stale.
             session = ScevSession::of(unit.context, unit.function, &outer);
         }
         restore_unplanned(&mut narrowing, None, unit.function);
+        restore_unconverted(&mut converting, None, unit.function);
         if changed && llrm_support::debug::enabled("loop-vectorize-ir-after") {
             eprintln!("{}", llrm_mir::print::body(unit.context, unit.function));
         }
@@ -2691,6 +2727,25 @@ fn restore_unplanned(
     let mut restored = false;
     for header in stale {
         if let Some(Some((backup, _))) = narrowing.insert(header, None) {
+            *function = backup;
+            restored = true;
+        }
+    }
+    restored
+}
+
+/// A flattened loop whose plan came to nothing (the next loop is being
+/// planned, or the pass ends) goes back to its blocks; whether any did.
+fn restore_unconverted(
+    converting: &mut IdMap<BlockId, Function>,
+    planning: Option<BlockId>,
+    function: &mut Function,
+) -> bool {
+    let stale: Vec<BlockId> =
+        converting.iter().map(|(header, _)| header).filter(|&header| Some(header) != planning).collect();
+    let mut restored = false;
+    for header in stale {
+        if let Some(backup) = converting.remove(&header) {
             *function = backup;
             restored = true;
         }
