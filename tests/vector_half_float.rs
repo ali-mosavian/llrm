@@ -49,6 +49,27 @@ int main(void) {
     }
 }
 
+/// `fpext <2 x float> to <2 x double>` stopped at `FpExtend` "widen operand".
+/// Converted as the pin does, a float at a time, the program runs the same.
+#[test]
+fn a_two_float_vector_extends_to_two_doubles_as_the_pin_does() {
+    let source = r#"#include <stdio.h>
+typedef float f2 __attribute__((vector_size(8)));
+typedef double d2 __attribute__((vector_size(16)));
+__attribute__((noinline)) void ext(f2 *p, d2 *q) { *q = __builtin_convertvector(*p, d2); }
+int main(void) {
+    f2 a = {1.5f, -2.25f};
+    d2 c = {0, 0};
+    ext(&a, &c);
+    printf("%g %g\n", c[0], c[1]);
+    return 0;
+}
+"#;
+    if let Some(printed) = run(source) {
+        assert_eq!(printed, "1.5 -2.25\n");
+    }
+}
+
 /// `fneg` of a `<2 x float>`, a `<4 x float>` and a `<2 x double>` stopped at
 /// `CannotSelect("FNeg")`: only the scalar was lowered (`LowerFABSorFNEG`).
 #[test]
