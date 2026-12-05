@@ -1,4 +1,4 @@
-/* A vector built by a loop of lane writes: `insertelement` at a variable index. Expected: the lines in the .out file. */
+/* A vector built by a loop of lane writes (`insertelement` at a variable index) and read back by lane (`extractelement`). Expected: the lines in the .out file. */
 #include <stdio.h>
 #include <string.h>
 typedef unsigned char v16b __attribute__((vector_size(16)));
@@ -36,6 +36,36 @@ __attribute__((noinline)) void floats(void *out, const float *s, int n)
     v4f v = {0};
     for (int i = 0; i < n; i++) v[i] = s[i];
     memcpy(out, &v, 16);
+}
+__attribute__((noinline)) int get_byte(const void *p, int i)
+{
+    v16b v;
+    memcpy(&v, p, 16);
+    return v[i];
+}
+__attribute__((noinline)) int get_half(const void *p, int i)
+{
+    v8h v;
+    memcpy(&v, p, 16);
+    return v[i];
+}
+__attribute__((noinline)) int get_int(const void *p, int i)
+{
+    v4i v;
+    memcpy(&v, p, 16);
+    return v[i];
+}
+__attribute__((noinline)) long long get_long(const void *p, int i)
+{
+    v2l v;
+    memcpy(&v, p, 16);
+    return v[i];
+}
+__attribute__((noinline)) float get_float(const void *p, int i)
+{
+    v4f v;
+    memcpy(&v, p, 16);
+    return v[i];
 }
 /* One lane at a runtime position over a vector that is not zero. */
 __attribute__((noinline)) void one_lane(void *out, const int *in, int at, int x)
@@ -84,5 +114,13 @@ int main(void)
         one_lane(ow, base, at, 90 + at);
         printf("%d %d %d %d\n", ow[0], ow[1], ow[2], ow[3]);
     }
+    for (int i = 0; i < 16; i++) printf("%d ", get_byte(b, i));
+    printf("\n");
+    for (int i = 0; i < 8; i++) printf("%d ", get_half(h, i));
+    printf("\n");
+    for (int i = 0; i < 4; i++) printf("%d %g ", get_int(w, i), get_float(f, i));
+    printf("\n");
+    for (int i = 0; i < 2; i++) printf("%lld ", get_long(l, i));
+    printf("\n");
     return 0;
 }

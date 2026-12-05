@@ -1832,6 +1832,26 @@ fn an_m64_insertelement_at_a_variable_index_goes_through_the_stack() {
     assert!(named("and") >= 1, "the index is clamped into the vector");
 }
 
+/// `extractelement` at a variable index was refused too. The pin spills the
+/// vector and loads the lane at the clamped, scaled index
+/// (`ExpandExtractFromVectorThroughStack`).
+#[test]
+fn an_m64_extractelement_at_a_variable_index_goes_through_the_stack() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let text = format!(
+        "{layout}define i32 @f(ptr %q, i64 %i) {{\n  %v = load <4 x i32>, ptr %q, align 16\n  \
+         %r = extractelement <4 x i32> %v, i64 %i\n  ret i32 %r\n}}\n"
+    );
+    let module = llrm_mir::parse::module(&text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("a variable index is selected");
+    let named = |name: &str| {
+        done.body.insns().iter().filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name))).count()
+    };
+    assert!(named("and") >= 1, "the index is clamped into the vector");
+}
+
 /// A constant 4000-byte `memcpy` at -O2 was a call (gcc's table: 257..8192
 /// bytes is `rep movsq`, and `perf` counts it as one instruction against the
 /// library's 190: scroll O2 +163 instructions a round).
