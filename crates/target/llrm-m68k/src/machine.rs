@@ -491,7 +491,7 @@ impl Tti for M68k {
         "M68k"
     }
 
-    /// DEVIATE SINK-COMMON-SIZE-M68K (owner m68k, exit 2026-12-05;
+    /// DEVIATE SINK-COMMON-SIZE-M68K (owner m68k, exit 2026-12-31;
     /// M32-SINK-COMMON-SIZE, gcc `-fcrossjumping`): at -Os SimplifyCFG
     /// sinks common code in every slot; the pin does so only in the late
     /// one. Priced by the phis it makes.
