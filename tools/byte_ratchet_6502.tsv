@@ -29,7 +29,7 @@ float_in_place_update	17	17	17	17
 frame_address_stack_args	30	30	30	30
 frameless	1643	2142	2142	1502
 function_table	28	28	28	28
-huffman_decode	1168	1201	1201	1119
+huffman_decode	1168	1164	1164	1082
 idioms	2290	2557	2557	2267
 idiv_loop_os	519	537	537	403
 inlined_tail_call_keeps_frame_stores	55	55	55	55
