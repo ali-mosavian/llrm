@@ -1017,8 +1017,10 @@ impl TargetLowering {
         self.set_ops(&[IsFpClass], &FLOATS, Action::Expand);
         // TargetLoweringBase.cpp#L864: a target without minss/maxss has no
         // pseudo min/max node, so `combineSelectToPseudoMinMax`
-        // (legal-or-custom only) leaves the select alone.
+        // (legal-or-custom only) leaves the select alone. Every value type
+        // defaults to Expand there, the vectors too.
         self.set_ops(&[PseudoFMin, PseudoFMax], &FLOATS, Action::Expand);
+        self.set_ops(&[PseudoFMin, PseudoFMax], &MVT::vectors().collect::<Vec<_>>(), Action::Expand);
         // TargetLoweringBase.cpp#L842: the C library's functions without an
         // instruction are expanded (a call of the routine, [`LIBM`]); the
         // nodes the table had before keep the targets' own actions.
@@ -1189,6 +1191,8 @@ impl TargetLowering {
         let float_vectors = [MVT::V4F32, MVT::V2F64];
         // L1058, L1120: `andps`/`xorps` with a sign mask (`LowerFABSorFNEG`).
         t.set_ops(&[ISD::FAbs, ISD::FNeg], &float_vectors, Action::Custom);
+        // L1038: `SetFPMinMaxAction` of `v4f32` and `v2f64`.
+        t.set_ops(&[ISD::PseudoFMin, ISD::PseudoFMax], &float_vectors, Action::Legal);
         t.set_ops(
             &[ISD::BuildVector, ISD::VectorShuffle, ISD::InsertVectorElt, ISD::ScalarToVector],
             &float_vectors,
@@ -2001,10 +2005,13 @@ mod tests {
             ("aarch64", a64(), Action::Expand),
             ("x86_32 x87", TargetLowering::x86_32(Features::default(), MVT::I32), Action::Expand),
             ("x86_64 sse2", TargetLowering::x86_64(sse, MVT::I64), Action::Legal),
+            ("x86_64 vectors", TargetLowering::x86_64_vectors(sse, MVT::I64), Action::Legal),
         ];
         for (name, t, want) in tables {
             for op in [ISD::PseudoFMin, ISD::PseudoFMax] {
-                for vt in [MVT::F32, MVT::F64] {
+                // `x86_64` has no vector registers, so only the scalars read.
+                let vectors: &[MVT] = if name == "x86_64 sse2" { &[] } else { &[MVT::V4F32, MVT::V2F64] };
+                for &vt in [MVT::F32, MVT::F64].iter().chain(vectors) {
                     assert_eq!(t.operation_action(op, EVT::from(vt)), want, "{name} {op:?} {vt:?}");
                 }
             }
