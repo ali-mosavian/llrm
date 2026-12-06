@@ -186,8 +186,10 @@ impl FunctionPass for CgpAddr {
 /// The address sinking of `CgpAddr` again, after the branches `cgpselectarms`
 /// and the late `selectoptimize` make: the pin's `CodeGenPrepare` runs before
 /// isel makes them, so an address read on both sides of one is sunk there.
-/// Where the target prices a scaled index (`sunk_priced`) the first run's
-/// choice stands.
+/// Only a target without a conditional move makes those branches late
+/// (`cgpselectarms`, the late `selectoptimize`): x86-64 with `cmov` measured
+/// +0.6% instr:u from a second run. Where the target prices a scaled index
+/// (`sunk_priced`) the first run's choice stands.
 pub struct CgpAddrAfterBranches;
 
 impl FunctionPass for CgpAddrAfterBranches {
@@ -206,7 +208,7 @@ impl FunctionPass for CgpAddrAfterBranches {
     ) -> PreservedAnalyses {
         let cold = cold_calls(unit.context, &analyses.outer().globals, unit.function);
         let sunk = match analyses.outer().target().tti() {
-            Some(tti) if tti.scaled_index_insns() == 0 => sunk(unit, &cold, &*tti, true),
+            Some(tti) if tti.scaled_index_insns() == 0 && !tti.has_cmov() => sunk(unit, &cold, &*tti, true),
             _ => false,
         };
         if sunk {
