@@ -1270,7 +1270,12 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         let sign_clear = |dag: &SelectionDAG, v: SDValue| {
             super::known_bits::known_bits(dag, v).zero >> (vt.size_in_bits() - 1) & 1 == 1
         };
-        if self.tli.is_operation_legal(alternative, vt) && sign_clear(self.dag, x) && sign_clear(self.dag, y) {
+        // The sign bit is a scalar's top bit: a vector's is a lane's.
+        if !vt.is_vector()
+            && self.tli.is_operation_legal(alternative, vt)
+            && sign_clear(self.dag, x)
+            && sign_clear(self.dag, y)
+        {
             return self.dag.get_node(alternative, vt, &[x, y]);
         }
         let bool_vt = self.tli.types.set_cc_result_type(vt);
@@ -1760,6 +1765,19 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             | ISD::UDiv
             | ISD::SRem
             | ISD::URem
+            // The counts, the byte swap, the bit reversal and the absolute
+            // value of a vector are `VectorLegalizer::Expand`'s: the scalar
+            // expansions here read the whole vector as one integer, so each
+            // lane is done alone.
+            | ISD::CtPop
+            | ISD::CtLz
+            | ISD::CtLzZeroPoison
+            | ISD::CtTz
+            | ISD::CtTzZeroPoison
+            | ISD::BSwap
+            | ISD::BitReverse
+            | ISD::Abs
+            | ISD::AbsMinPoison
                 if vt.is_vector() =>
             {
                 Some(vec![self.unroll_vector_op(node)])

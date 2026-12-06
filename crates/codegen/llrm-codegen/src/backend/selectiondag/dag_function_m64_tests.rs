@@ -2021,6 +2021,156 @@ define void @f() {
     assert!(!names.iter().any(|n| n.starts_with("mov")), "a load and store of @p are left: {names:?}");
 }
 
+/// The divide and remainder of a vector are done a lane at a time: of a
+/// register-wide vector the action expands, of a narrower one the widening
+/// divides only its own lanes (an undefined lane would trap). They were
+/// `CannotSelect("SDiv")` and `Unsupported("widen integer division")`.
+#[test]
+fn an_m64_vector_divide_or_remainder_is_done_lane_by_lane() {
+    for ty in ["<4 x i32>", "<8 x i16>", "<16 x i8>", "<2 x i64>", "<2 x i16>", "<4 x i8>", "<2 x i32>"] {
+        for op in ["sdiv", "udiv", "srem", "urem"] {
+            let text = format!(
+                "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"
+define void @f(ptr %p, ptr %q) {{
+  %a = load {ty}, ptr %p, align 16
+  %b = load {ty}, ptr %q, align 16
+  %c = {op} {ty} %a, %b
+  store {ty} %c, ptr %p, align 16
+  ret void
+}}
+"
+            );
+            let module = llrm_mir::parse::module(&text).expect("parses");
+            let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+            selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).unwrap_or_else(|why| panic!("{op} {ty}: {why:?}"));
+        }
+    }
+}
+
+/// The counts, the byte swap, the bit reversal and the absolute value of a
+/// vector have no SSE2 form: each lane is done as a scalar, at a register's
+/// width, narrower (widened) and wider (split). They were
+/// `CannotSelect("CtPop")` and the like, `Unsupported("widen result")` and
+/// `Unsupported("split result")`.
+#[test]
+fn an_m64_vector_count_swap_reversal_or_abs_is_done_lane_by_lane() {
+    for (ty, short) in [
+        ("<4 x i32>", "v4i32"),
+        ("<8 x i16>", "v8i16"),
+        ("<16 x i8>", "v16i8"),
+        ("<2 x i64>", "v2i64"),
+        ("<2 x i16>", "v2i16"),
+        ("<4 x i8>", "v4i8"),
+        ("<2 x i32>", "v2i32"),
+        ("<8 x i32>", "v8i32"),
+    ] {
+        for (op, extra) in [
+            ("ctpop", ""),
+            ("bswap", ""),
+            ("bitreverse", ""),
+            ("ctlz", ", i1 false"),
+            ("ctlz", ", i1 true"),
+            ("cttz", ", i1 false"),
+            ("cttz", ", i1 true"),
+            ("abs", ", i1 false"),
+            ("abs", ", i1 true"),
+        ] {
+            if op == "bswap" && ty.ends_with("i8>") {
+                continue;
+            }
+            let declare = if extra.is_empty() { format!("{ty})") } else { format!("{ty}, i1)") };
+            let text = format!(
+                "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"
+declare {ty} @llvm.{op}.{short}({declare}
+define void @f(ptr %p, ptr %q) {{
+  %a = load {ty}, ptr %p, align 16
+  %c = call {ty} @llvm.{op}.{short}({ty} %a{extra})
+  store {ty} %c, ptr %q, align 16
+  ret void
+}}
+"
+            );
+            let module = llrm_mir::parse::module(&text).expect("parses");
+            let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+            selected(&module, "f", &llrm_x86_m64::M64, cpu, &[])
+                .unwrap_or_else(|why| panic!("{op}{extra} {ty}: {why:?}"));
+        }
+    }
+}
+
+/// SSE2 has the byte minimum and maximum unsigned and the word ones signed;
+/// the other types are a compare and a select, and a vector narrower or wider
+/// than a register is widened or split first. They were `CannotSelect("SMin")`
+/// and the like.
+#[test]
+fn an_m64_vector_minimum_or_maximum_is_selected_at_every_type() {
+    for (ty, short) in [
+        ("<16 x i8>", "v16i8"),
+        ("<8 x i16>", "v8i16"),
+        ("<4 x i32>", "v4i32"),
+        ("<2 x i16>", "v2i16"),
+        ("<4 x i8>", "v4i8"),
+        ("<2 x i32>", "v2i32"),
+        ("<8 x i32>", "v8i32"),
+        ("<16 x i16>", "v16i16"),
+    ] {
+        for op in ["smin", "smax", "umin", "umax"] {
+            let text = format!(
+                "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"
+declare {ty} @llvm.{op}.{short}({ty}, {ty})
+define void @f(ptr %p, ptr %q) {{
+  %a = load {ty}, ptr %p, align 16
+  %b = load {ty}, ptr %q, align 16
+  %c = call {ty} @llvm.{op}.{short}({ty} %a, {ty} %b)
+  store {ty} %c, ptr %q, align 16
+  ret void
+}}
+"
+            );
+            let module = llrm_mir::parse::module(&text).expect("parses");
+            let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+            selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).unwrap_or_else(|why| panic!("{op} {ty}: {why:?}"));
+        }
+    }
+}
+
+/// SSE2 has the saturating byte and word arithmetic (`paddusb`, `psubsw`...),
+/// and its load-folded forms; every other type is `expandAddSubSat`, after a
+/// narrower or wider vector is widened or split. They were
+/// `Emit(Unmapped("PADDUSWrm"))`, `CannotSelect("UAddSat")` and
+/// `Unsupported("widen result")`.
+#[test]
+fn an_m64_vector_saturating_arithmetic_is_selected_at_every_type() {
+    for (ty, short) in [
+        ("<16 x i8>", "v16i8"),
+        ("<8 x i16>", "v8i16"),
+        ("<4 x i32>", "v4i32"),
+        ("<2 x i16>", "v2i16"),
+        ("<4 x i8>", "v4i8"),
+        ("<2 x i32>", "v2i32"),
+        ("<8 x i32>", "v8i32"),
+        ("<16 x i16>", "v16i16"),
+    ] {
+        for op in ["uadd.sat", "sadd.sat", "usub.sat", "ssub.sat"] {
+            let text = format!(
+                "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"
+declare {ty} @llvm.{op}.{short}({ty}, {ty})
+define void @f(ptr %p, ptr %q) {{
+  %a = load {ty}, ptr %p, align 16
+  %b = load {ty}, ptr %q, align 16
+  %c = call {ty} @llvm.{op}.{short}({ty} %a, {ty} %b)
+  store {ty} %c, ptr %q, align 16
+  ret void
+}}
+"
+            );
+            let module = llrm_mir::parse::module(&text).expect("parses");
+            let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+            selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).unwrap_or_else(|why| panic!("{op} {ty}: {why:?}"));
+        }
+    }
+}
+
 /// A `<4 x i16>` carried across blocks sits in an xmm register of eight lanes.
 /// The copy to it was an any-extend and the copy back a truncate between
 /// vectors of different lane counts: `zext (trunc x)` folded to an any-extend

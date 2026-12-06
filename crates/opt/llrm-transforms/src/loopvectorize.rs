@@ -2864,4 +2864,4 @@ fn has_opt_size(function: &Function) -> bool {
 
 #[cfg(test)]
 #[path = "loopvectorize_tests.rs"]
-mod tests;
+pub(crate) mod tests;

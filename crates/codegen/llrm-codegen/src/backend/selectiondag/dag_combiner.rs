@@ -102,6 +102,20 @@ pub trait CombineHooks {
         false
     }
 
+    /// Whether a shuffle of `vt` by `mask` lowers to register instructions.
+    /// The pin's `reduceBuildVecToShuffle` forms any shuffle, as every mask of
+    /// a legal type lowers there (`isShuffleMaskLegal`); a target whose
+    /// lowering is partial keeps the `BUILD_VECTOR` of the lanes for a mask it
+    /// would send through memory (DEVIATE X86V3, narrowed). True by default,
+    /// the pin's rule; x86 names the masks it lowers.
+    fn lowers_shuffle_in_registers(
+        &self,
+        _mask: &[i32],
+        _vt: EVT,
+    ) -> bool {
+        true
+    }
+
     /// Whether a vector multiply of a value that fits half the lane width (an
     /// extended one) stays a multiply for the target's widening
     /// multiply-accumulate (`smlal`). The pin's `visitMUL` clear-mask fold
@@ -1372,7 +1386,11 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
                 .or_else(|| self.sext_of_non_negative(node))
                 .or_else(|| self.zext_nneg_of_existing_sext(node)),
             ISD::BitCast => self.visit_bitcast(node),
-            ISD::Truncate => self.visit_truncate(node).or_else(|| self.simplify_demanded(node)),
+            ISD::Truncate => self
+                .visit_truncate(node)
+                .or_else(|| self.fold_trunc_of_extract(node))
+                .or_else(|| self.simplify_demanded(node)),
+            ISD::BuildVector => self.visit_build_vector(node),
             ISD::SignExtendInReg => self.visit_sext_in_reg(node),
             _ => None,
         }
