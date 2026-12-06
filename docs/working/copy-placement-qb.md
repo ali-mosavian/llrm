@@ -1,6 +1,6 @@
 # Backend copy placement on QB code (2026-12-06)
 
-TL;DR: on the same IR the QB backend is not behind the pin at the coalescer: m64 O2 over 147 modules ours is 1.1% under the pin, and the +634 "Coalescer" gap of the pass trace does not reproduce. What is left is `voice` (m64 +439 instr, +2.8%; m32 +70, +0.4%). One real cause found and fixed: tail merge never merged indirect calls.
+TL;DR: on the same IR the QB backend is not behind the pin at the coalescer: m64 O2 over the 126 hostperf modules ours is 0.03% under the pin (m32 2.0% under), and the +634 "Coalescer" gap of the pass trace does not reproduce. What is left is `voice` (m64 +439 instr, +2.8%; m32 +70, +0.4%). One real cause found and fixed: tail merge never merged indirect calls.
 
 ## Instrument (verified)
 
@@ -9,6 +9,8 @@ The pass trace (`pass-trace-qb.md`) compares ours' LIR with the pin's MIR from d
 - ours: `llrm-cc --dump D` writes the IR the backend takes (`D/NN-constmerge.ll`, the last stage).
 - pin: the same file through `llc -O2` (m64: `-relocation-model=pic`; m32: `-mcpu=i486`), after dropping what the pin does not parse (`cc 100N`, `llrm-*` and `"llrm.*"` attributes, `nearcode`).
 - ours on that file: `llrm-llc -m64 --no-midend`. At m64 its object equals the product's byte for byte (voice 16088, module 18050 instructions), so the `--no-midend` void warning does not apply. At m32 it needs `-mabi=sysv` (without it the register convention is Watcom's) and then differs from the product by 26 instructions at `voice` (the stripped callee-pop conventions).
+- The pin side at m64 needs `dso_local` on every non-internal definition and declaration (what `-fPIE` gives clang): the dumped IR has none, so `llc -relocation-model=pic` reaches globals through the GOT. Without it the pin was +1.2% (5700 against 3759 GOT/PLT relocations).
+- Module set: the 126 units of `make -n -B build/hostperf/basic` in `QB_TREE=qb-canonical`, each with its own flags (31 `qbrt` units use `-std=gnu11 -w` and the `qbrt` include dirs). Instructions: every executable section, `objdump -d`, nop/pad/`int3` left out, all functions (pin and ours define the same function set).
 - The pin runs LSR again on our IR (`-disable-lsr` takes 140 instructions off its `voice`); not removed here.
 
 ## Results (same IR, instructions of the object, padding left out)
@@ -19,12 +21,16 @@ The pass trace (`pass-trace-qb.md`) compares ours' LIR with the pin's MIR from d
 | m64 O2 synth.c `render` | 271 | 260 |
 | m32 O2 synth.c `voice` | 17374 | 17444 |
 | m32 O2 synth.c `render` | 439 | 448 |
-| m64 O2, 147 QB modules | 125171 | 123777 |
-| m32 O2, 146 QB modules (sysv, stripped IR) | 142937 | 140381 |
+| m64 O2, 126 QB modules, pin with `dso_local` | 111151 | 111122 |
+| m32 O2, 126 QB modules (sysv, stripped IR) | 129568 | 126991 |
 
 - Per-stage LIR/MIR counts after PhiElimination put ours under the pin through the coalescer (14802 vs 15196 instructions, 1350 vs 1689 copies at m64 `voice`) and at the rewriter (18541 vs 18935). The object is still +439: the stage counts do not count the same things (the pin's include `KILL`/`IMPLICIT_DEF` and fall-through jumps), so no first-diverging stage is claimed.
 - Object opcodes at m64 `voice`: reg-to-reg `mov` +84, loads +187, stores +164, `rep` +24 against `call` -24 (memcpy sites). The pin's tail merge saves 976 instructions there (`-enable-tail-merge=false`: 16625); ours saves less. Cause of the rest: unverified (spill/reload count and tail merge are the candidates; `allocate@11` and `jumps@17` are Partial).
 - FixedCopies placement is not it: m64 `voice` with the pin's order (`BeforeTwoAddress`) is 16078 against 16088.
+
+## Correction (same day)
+
+The first totals (125171 vs 123777 at m64, 142937 vs 140381 at m32) were wrong twice. The set was 161 sources of the whole tree with one flag set and a directory per basename: 68 were not in the product build (`ui/*`, `lib/*`, `ide32`), 33 of the 126 were missing, and the `string.c`/`window.c`/`pXXX.c` pairs overwrote each other. And the m64 pin side lacked `dso_local` (above). On the 126 with their own flags: m64 pin 112464 without and 111151 with `dso_local`, ours 111122; m32 pin 129568, ours 126991. Another worker's totals (m64 pin 108830, ours 109749; m32 -0.13%) differ from both in the absolute counts, so their basis is not mine: not reconciled. Worst modules m64: `synth` +435, `refs` +94, `suggest` +65; m32: `gfxstmt` +213, `synth` +85. The `voice` numbers are unchanged by `dso_local` (`voice` is internal to its module).
 
 ## Fixed: indirect calls never tail-merged
 
@@ -32,10 +38,10 @@ The pass trace (`pass-trace-qb.md`) compares ours' LIR with the pin's MIR from d
 
 ## Small cases that remain (not fixed)
 
-- m64 `string.c` `strcpy`: the pin tail-calls `memcpy` (`returned` argument), ours calls and moves the result (5 vs 11 instructions).
+- m64 `string.c` `strcpy` (in `lib/`, not in the hostperf product): the pin tail-calls `memcpy` (`returned` argument), ours called and moved the result (5 vs 11 instructions). Fixed in `acb95212d9`: no change over the 126 at m32 and m64 .text, `arena_grow` +1 instruction at m64 (the pin's 49), objects of the other targets identical.
 - m64 `refs.c` `path` (+47) has 33 more `lea`: isel makes `mul 24` as two leas at each use where the pin keeps one pointer.
 - m32 `oper_f_cmp_*` (+10, +27%): the pin's CodeGenPrepare sinks a `gep` into its use block (`sunkaddr`), ours holds it in a register (`cgpaddr` DEVIATE C1).
 
 ## Not run
 
-O1 and O3 QB bytes, instr:u, m68k and wasm object A/B, the other implementer libs.
+O1 and O3 QB bytes, instr:u, m68k object A/B (clang pin mismatch). Run: workspace `--lib` in release, wasm/z80/6502/arm64/m16/x86 object A/B for `acb95212d9`.
