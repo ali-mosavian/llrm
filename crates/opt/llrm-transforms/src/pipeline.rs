@@ -1558,6 +1558,7 @@ pub fn timed() {
     if !debug::enabled("time") && !debug::enabled("runs") {
         return;
     }
+    llrm_mir::passes::observe_stages(|file| debug!("runs", "stage {file}"));
     llrm_mir::passes::observe(llrm_mir::passes::Observer {
         span: |kind, name, run| {
             let timed = |run: &mut dyn FnMut()| {
@@ -2153,6 +2154,12 @@ pub fn recorded(
     // arms are sunk, for a target without a conditional move.
     if applied.options.prices_bytes() && applied.options.wanted("selectoptimize") {
         manager.add(crate::selectoptimize::SelectOptimizePass { late: true });
+    }
+    // The branches `cgpselectarms` and the late `selectoptimize` made do not
+    // exist when the pin's `CodeGenPrepare` runs (isel makes them), so an
+    // address read on both sides of one is sunk again.
+    if (applied.options.prices_bytes() || applied.options.for_size) && applied.options.wanted("cgpaddr") {
+        manager.add(cgpaddr::CgpAddrAfterBranches);
     }
     // After cgpaddr, with the other passes that make the forms isel sees:
     // the pin's DAGCombiner makes one extending load for a load and its

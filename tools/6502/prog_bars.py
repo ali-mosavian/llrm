@@ -41,14 +41,20 @@ MOS = Path(os.environ.get("LLVM_MOS", os.path.expanduser("~/scratch/fetch-llvm-m
 INSNS = os.environ.get("SIM65_INSNS", os.path.expanduser("~/scratch/cc65-v2.19-src/sim65-insns"))
 
 
-# what clang predefines and the programs read (cc65 and sdcc predefine none of it); a prelude line, not -D: cc65 takes no function-like -D
+# what clang predefines and the programs read (cc65 and sdcc predefine none of it); a prelude line, not -D: cc65 takes no function-like -D.
+# `inline` is no keyword of cc65 or sdcc (static_inline: both refused the program); neither inlines, so dropping it keeps the call.
+# `__builtin_expect` is its value, `__builtin_memcpy` is the library's `memcpy` (builtin_expect, memcpy_libcall).
 PRELUDE = "".join(f"#define {k} {v}\n" for k, v in [
     ("__INT8_TYPE__", "signed char"), ("__UINT8_TYPE__", "unsigned char"), ("__INT16_TYPE__", "short"), ("__UINT16_TYPE__", "unsigned short"),
     ("__INT32_TYPE__", "long"), ("__UINT32_TYPE__", "unsigned long"), ("__INT64_TYPE__", "long long"), ("__UINT64_TYPE__", "unsigned long long"),
     ("__SIZE_TYPE__", "unsigned"), ("__BYTE_ORDER__", "1234"), ("__ORDER_LITTLE_ENDIAN__", "1234"), ("__ORDER_BIG_ENDIAN__", "4321"),
     ("__SIZEOF_SHORT__", "2"), ("__SIZEOF_INT__", "2"), ("__SIZEOF_LONG__", "4"), ("__SIZEOF_LONG_LONG__", "8"), ("__SIZEOF_POINTER__", "2"),
     ("__SIZEOF_DOUBLE__", "4"), ("__CHAR_BIT__", "8"), ("__SCHAR_MAX__", "127"), ("__INT_MAX__", "32767"), ("__LONG_MAX__", "2147483647L")]
-) + "#define __attribute__(x)\n"  # (no __attribute__ either: noinline only keeps ours' helpers apart; neither compiler inlines functions)
+) + (
+    "#define __attribute__(x)\n#define inline\n#define __inline\n"
+    "#define __builtin_expect(x, y) (x)\n#define __builtin_memcpy(d, s, n) memcpy(d, s, n)\n"
+    "extern void *memcpy(void *, const void *, unsigned);\n"
+)  # (no __attribute__ either: noinline only keeps ours' helpers apart; neither compiler inlines functions)
 
 
 def flags(compiler, level):

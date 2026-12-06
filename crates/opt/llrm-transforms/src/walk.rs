@@ -15,6 +15,9 @@
 //! Simplify list over it, as LLVM's CGSCC walk does: a loop around a call is
 //! unrolled after the call is inlined (keybind `_action_for`, 8 inlined copies
 //! of `_text_eq`, 325 instructions against 55).
+//! The members of a recursive component take their calls first, the calls a
+//! splice brought after them (rounds), and are simplified once all are done, as
+//! `InlinerPass::run` and the function passes after it do.
 //!
 //! # Deviations
 //! - W1: `deadargelim` runs after the walk (`ipa-deadargs.`), as LLVM's
@@ -406,755 +409,858 @@ impl ProgramPass for Walk {
             // SZ2 at speed: each callee's clocks after the list its copy gets.
             let mut settled: BTreeMap<(GlobalId, bool), i64> = BTreeMap::new();
             for members in components {
-                for &id in &members {
-                    // `DevirtSCCRepeatedPass<4>`: a call the simplification
-                    // made direct is inlined by another run
-                    // of the inliner over the body.
-                    let mut repeats = 0;
-                    // SZ2: the callees a trial rejected in this caller, with
-                    // the credit that trial had; a later
-                    // trial of the callee is skipped unless it
-                    // has more (the group of all a callee's sites, which takes
-                    // the callee with them, is not another
-                    // try of one site).
-                    let mut rejected: BTreeMap<GlobalId, i64> = BTreeMap::new();
-                    loop {
-                        let mut decided = remarks.then(Vec::new);
-                        // `sites` prices every block's frequency before it
-                        // looks at a call.
-                        let calls_a_body = module
-                            .global(id)
-                            .function()
-                            .is_some_and(
-                                |caller| caller.walk().any(|(_, inst)| {
-                                    llrm_mir::memory::callee(&module.context, caller, inst).is_some_and(|callee| {
-                                        module.global(callee).function().is_some_and(|one| !one.layout().is_empty())
-                                    })
-                                }),
-                            );
-                        // SZ2: the sites the -Os bound alone refused, to try.
-                        let mut trials = llrm_support::hash::SparseIdMap::default();
-                        let tti = program.target.tti();
-                        let constant = if !calls_a_body {
-                            Default::default()
-                        } else {
-                            crate::inlinecost::sites_with_trials(
-                                module,
-                                &program.layout,
-                                id,
-                                live.references(),
-                                &addressed,
-                                &recursive,
-                                params,
-                                size,
-                                self.inline.limit == 0,
-                                tti.as_deref(),
-                                decided.as_mut(),
-                                (tti.as_deref().is_some_and(|tti| {
-                                    size != crate::inlinecost::CallerSize::Speed
-                                        || (tti.inline_policy().by_rate > 0
-                                            && (self.speed_rate || tti.speed_inline_rate_at_o1()))
-                                        || (params.cut_from.is_some() && self.speed_rate)
-                                        || (!self.speed_rate && tti.inline_trials_at_o1())
-                                }))
-                                .then_some(&mut trials),
-                            )
-                        };
-                        let mut constant = constant;
-                        if let (Some(tti), Some(recursion)) = (tti.as_deref(), recursion) {
-                            for sites in [&mut constant, &mut trials] {
-                                price_recursive_callees(
-                                    module,
-                                    &program.layout,
-                                    &*program.target,
-                                    tti,
-                                    recursion,
-                                    id,
-                                    sites,
-                                );
-                            }
-                        }
-                        let mut declared = declared(&mut modules[at], module);
-                        let (context, function, metadata) =
-                            crate::interprocedural::function_and_metadata_mut(module, id);
-                        let was = calls_of(context, function);
-                        // DEVIATE (recursion): a recursive callee inlined here
-                        // has its own calls peeled in
-                        // the copy (gcc's peeling, not
-                        // at -Os).
-                        let peeled: llrm_support::hash::IndexMap<GlobalId, crate::inline::Candidate> = constant
-                            .values()
-                            .filter(|one| one.self_calls.is_some() && !self.inline.single && recursion.is_some())
-                            .filter_map(|one| Some((one.callee?, one.clone())))
-                            .collect();
-                        let known = modules[at].cached::<llrm_analysis::manager::GlobalsModRefAnalysis>();
-                        let by = crate::inline::Caller {
-                            layout: &program.layout,
-                            effects: known.as_deref(),
-                            recursive: recursive.contains(&id)
-                                && !tti.as_deref().is_some_and(|tti| tti.inline_frames_into_recursive_callers()),
-                            self_inlining: None,
-                            peeling: !self.inline.single && recursion.is_some(),
-                            depth: recursion.map_or(0, |one| one.depth),
-                            callee: recursion.map_or(i64::MAX, |one| one.callee),
-                            growth: crate::inline::MAX_INLINE_INSNS_RECURSIVE,
-                        };
-                        let spliced = crate::inline::expanded_all(
-                            context,
-                            function,
-                            &by,
-                            &peeled,
-                            Some(&constant),
-                            &mut declared,
-                            metadata,
-                        )? > 0;
-                        // A recursive callee's peeled copies spliced here make
-                        // this body one with self-copies too (`SELF_COPIED`).
-                        if spliced && !peeled.is_empty() {
-                            function_mut(module, id)
-                                .1
-                                .attrs
-                                .push(llrm_mir::opcode::Attribute::Flag(SELF_COPIED.into()));
-                        }
-                        // DEVIATE (recursion): a tree-recursive function waits
-                        // for its tail-call elimination
-                        // until its copies are made
-                        // (`SelfInline`, after ipa-cp has seen it whole). Only
-                        // a body within the callee cap
-                        // waits: one above it gets no
-                        // copies, so its elimination stays at the pin's slot.
-                        let tree = self_calls(module, &program.layout, id, self.inline.single);
-                        if llrm_support::debug::enabled("recursion")
-                            && let (Some(tti), true) = (tti.as_deref(), tree.is_some())
-                        {
-                            eprintln!(
-                                "recursion: @{} gcc_insns {} call/total clocks {:?}",
-                                module.global(id).name.owned().unwrap_or_default(),
-                                crate::inline::gcc_work(module.global(id).function().expect("a function")),
-                                self_call_share(module, &*program.target, tti, &program.layout, id)
-                            );
-                        }
-                        let priced = tti.as_deref().and_then(|tti| tti.priced_self_inlining());
-                        let fits = match (&tree, priced, tti.as_deref()) {
-                            (Some(frequencies), Some(ceilings), Some(tti)) => {
-                                priced_copy_depth(
-                                    module,
-                                    &program.layout,
-                                    &*program.target,
-                                    tti,
-                                    id,
-                                    frequencies,
-                                    ceilings,
-                                ) > 0
-                            }
-                            _ => recursion.is_some_and(|one| {
-                                let share = tti.as_deref().and_then(|tti| tti.recursive_inlining_call_share());
-                                let calls_dominate = share.is_none_or(|(num, den)| {
-                                    tti.as_deref()
-                                        .and_then(|tti| {
-                                            self_call_share(module, &*program.target, tti, &program.layout, id)
+                // The members of a component spliced and not yet simplified,
+                // with the calls each holds.
+                let mut simplified_after: Vec<(GlobalId, Vec<(GlobalId, i64)>)> = Vec::new();
+                // `InlinerPass::run` takes the calls of every member first and
+                // the calls a splice brought after them, in rounds, so that a
+                // brought call meets its callee as that member's own calls
+                // left it (`expr_args` into `var_leaf` after `elem_node`).
+                let mut round: Vec<GlobalId> = members.clone();
+                let mut carried: BTreeMap<GlobalId, (usize, BTreeMap<GlobalId, i64>, bool)> = BTreeMap::new();
+                while !round.is_empty() {
+                    let mut next: Vec<GlobalId> = Vec::new();
+                    for &id in &round {
+                        // `DevirtSCCRepeatedPass<4>`: a call the simplification
+                        // made direct is inlined by another run
+                        // of the inliner over the body.
+                        // SZ2: the callees a trial rejected in this caller,
+                        // with the credit that trial
+                        // had; a later trial of the
+                        // callee is skipped unless it
+                        // has more (the group of all a callee's sites, which
+                        // takes the callee with them,
+                        // is not another try of one
+                        // site).
+                        let (mut repeats, mut rejected, earlier) = carried.remove(&id).unwrap_or_default();
+                        loop {
+                            let mut decided = remarks.then(Vec::new);
+                            // `sites` prices every block's frequency before it
+                            // looks at a call.
+                            let calls_a_body = module
+                                .global(id)
+                                .function()
+                                .is_some_and(
+                                    |caller| caller.walk().any(|(_, inst)| {
+                                        llrm_mir::memory::callee(&module.context, caller, inst).is_some_and(|callee| {
+                                            module.global(callee).function().is_some_and(|one| !one.layout().is_empty())
                                         })
-                                        .is_some_and(|(calls, total)| calls * den >= total * num)
-                                });
-                                calls_dominate
-                                    && module.global(id).function().is_some_and(|body| {
-                                        crate::inline::gcc_work(body) <= one.callee
-                                            && crate::inline::recursive_edge_growth(body)
-                                                <= edge_growth_bar(tti.as_deref(), self.inline.limit >= 250)
-                                    })
-                            }),
-                        };
-                        if fits && recursion.is_some() && tree.is_some() {
-                            function_mut(module, id)
-                                .1
-                                .attrs
-                                .push(llrm_mir::opcode::Attribute::Flag(crate::tailcallelim::DEFERRED.into()));
-                            // The flag is part of its declaration: the analyses
-                            // that list declarations patch only what is told
-                            // changed.
-                            modules[at].changed(id);
-                        }
-                        for (call, callee, cost) in decided.iter().flatten() {
-                            let name = |id: GlobalId| module.global(id).name.as_deref().unwrap_or("?");
-                            let gone = module.global(id).function().is_some_and(|one| one.parent(*call).is_none());
-                            eprintln!("{}", crate::inlinecost::remark(name(id), name(*callee), cost, gone));
-                        }
-                        if declared.place(module)? > 0 {
-                            modules[at].invalidate(&PreservedAnalyses::none().preserve_module::<GlobalsAA>());
-                        }
-                        if spliced {
-                            modules[at].changed(id);
-                            modules[at].invalidate_bodies(&PreservedAnalyses::none().preserve_module::<GlobalsAA>());
-                        }
-                        // SZ2: a trial costs the Simplify list over the caller
-                        // once more, so it is made for
-                        // a caller of
-                        // at most `TRIAL_CALLER` instructions.
-                        let spliced_body = (!trials.is_empty()
-                            && function_mut(module, id).1.walk().count()
-                                <= tti.as_deref().map_or(TRIAL_CALLER, |tti| tti.inline_trial_caller_limit()))
-                        .then(|| function_mut(module, id).1.clone());
-                        let mid = calls_of(&module.context, module.global(id).function().expect("a procedure"));
-                        // The calls the splice brought go to the inliner's
-                        // worklist, priced and spliced before the function
-                        // passes run once (`InlinerPass::run`'s `Calls`).
-                        // DEVIATE: bounded by `DEVIRT_REPEATS` rounds; the
-                        // pin's worklist has no cap. Owner w2, exit 2026-11-12.
-                        // The pin pushes every site the splice brings
-                        // (`InlinedCallSites`, Inliner.cpp#L422-L444); a count
-                        // against `was` misses one when this round's splices
-                        // also took away calls to the same callee (`g` brings
-                        // `f` as the earlier `f` sites go). So the calls of
-                        // each callee spliced here are the brought ones.
-                        let brought: Vec<GlobalId> = constant
-                            .iter()
-                            .filter(|(call, _)| {
-                                module.global(id).function().is_some_and(|one| one.parent(**call).is_none())
-                            })
-                            .filter_map(|(_, one)| module.global(one.callee?).function())
-                            .flat_map(|body| calls_of(&module.context, body))
-                            .map(|(callee, _)| callee)
-                            .collect();
-                        let worklisted = spliced
-                            && trials.is_empty()
-                            && repeats + 1 < DEVIRT_REPEATS
-                            && mid.iter().any(|(callee, count)| {
-                                let before = was.iter().find(|(seen, _)| seen == callee).map_or(0, |&(_, count)| count);
-                                (before == 0
-                                    || ((*count > before || brought.contains(callee)) && !recursive.contains(callee)))
-                                    && module.global(*callee).function().is_some_and(|one| !one.layout().is_empty())
-                            });
-                        if worklisted {
-                            live.spliced(module, &mut modules[at], was, mid);
-                            if recursive.contains(&id) {
-                                recursive = crate::inline::recursive(module);
-                            }
-                            repeats += 1;
-                            continue;
-                        }
-                        if spliced || self.rerun_unchanged {
-                            (self.simplify)(module, &mut modules[at], id, "walk.");
-                        } else if let Some(tti) = tti.as_deref() {
-                            let kept = function_mut(module, id).1.clone();
-                            let before = sized(module, &program.layout, tti, id, false, false);
-                            let globals = module.globals.len();
-                            (self.simplify)(module, &mut modules[at], id, "walk.again.");
-                            // The units count code, not the data a rerun makes:
-                            // a CRC table (crc16 -O1, 64 -> 580 B) was
-                            // "smaller". A rerun that makes data keeps the old
-                            // body; `globaldce` drops the table.
-                            let grew_data = module.globals.len() > globals;
-                            if grew_data || sized(module, &program.layout, tti, id, false, false) + GUARD >= before {
-                                *function_mut(module, id).1 = kept;
-                                modules[at].changed(id);
-                                modules[at]
-                                    .invalidate_bodies(&PreservedAnalyses::none().preserve_module::<GlobalsAA>());
-                            }
-                        }
-                        if let (Some(before), Some(tti)) = (spliced_body, tti.as_deref()) {
-                            // SZ2: each refused site is inlined into the body
-                            // as it stood before
-                            // the Simplify list, which runs again;
-                            // it stays if the body is smaller. The callee stays
-                            // either way.
-                            let mut best = body_size(
-                                module,
-                                &program.layout,
-                                tti,
-                                id,
-                                size == crate::inlinecost::CallerSize::Speed,
-                            );
-                            let site_frequencies =
-                                crate::inlinecost::call_frequencies(module, &program.layout, &before);
-                            // The sites of a private callee that goes with its
-                            // last call are tried
-                            // together, for its body is saved too;
-                            // any other site alone.
-                            let mut by_callee: std::collections::BTreeMap<GlobalId, Vec<llrm_mir::module::InstId>> =
-                                std::collections::BTreeMap::new();
-                            for (call, candidate) in trials.iter() {
-                                by_callee.entry(candidate.callee.expect("a callee")).or_default().push(*call);
-                            }
-                            let mut units: Vec<(Vec<llrm_mir::module::InstId>, i64)> = Vec::new();
-                            for (callee, mut calls) in by_callee {
-                                calls.sort();
-                                let global = module.global(callee);
-                                // The references left once this step's splice
-                                // is counted: a
-                                // site inlined beside the refused ones
-                                // no longer keeps the callee alive.
-                                let count = |calls: &[(GlobalId, i64)]| {
-                                    calls.iter().filter(|(one, _)| *one == callee).map(|(_, n)| *n).sum::<i64>()
-                                };
-                                let left =
-                                    live.references().get(&callee).copied().unwrap_or(0) - count(&was) + count(&mid);
-                                let goes = crate::inlinecost::local_linkage(global.linkage)
-                                    && !addressed.contains(&callee)
-                                    && left == calls.len() as i64;
-                                if goes {
-                                    units.push((
-                                        calls,
-                                        body_size(
-                                            module,
-                                            &program.layout,
-                                            tti,
-                                            callee,
-                                            size == crate::inlinecost::CallerSize::Speed,
-                                        ),
-                                    ));
-                                } else if tti.inline_trial_groups_sites() && calls.len() > 1 {
-                                    units.push((calls, 0));
-                                } else {
-                                    units.extend(calls.into_iter().map(|one| (vec![one], 0)));
-                                }
-                            }
-                            let mut accepted: Vec<llrm_mir::module::InstId> = Vec::new();
-                            let mut accepted_light = false;
-                            let mut hot_tried = 0;
-                            for (calls, credit) in units {
-                                // A unit of hot sites a size build's threshold
-                                // alone refused (INL-SPEED-OS); a trial costs
-                                // the Simplify list over the caller, so a
-                                // caller tries at most HOT_TRIALS of them.
-                                let hot = calls.iter().all(|one| trials[one].hot);
-                                if hot {
-                                    if hot_tried >= HOT_TRIALS {
-                                        continue;
-                                    }
-                                    hot_tried += 1;
-                                }
-                                if tti.inline_trial_skips_rejected()
-                                    && calls.iter().any(|one| {
-                                        trials[one]
-                                            .callee
-                                            .is_some_and(
-                                                |callee| rejected.get(&callee).is_some_and(|&tried| tried >= credit),
-                                            )
-                                    })
-                                {
-                                    continue;
-                                }
-                                let kept = function_mut(module, id).1.clone();
-                                let kept_clocks = function_clocks(module, &program.layout, tti, &kept);
-                                let mut chosen = accepted.clone();
-                                chosen.extend(calls.iter().copied());
-                                let available: llrm_support::hash::SparseIdMap<_, _> =
-                                    chosen.iter().map(|one| (*one, trials[one].clone())).collect();
-                                *function_mut(module, id).1 = before.clone();
-                                let mut declared = crate::interprocedural::declared(&mut modules[at], module);
-                                let (context, function, metadata) =
-                                    crate::interprocedural::function_and_metadata_mut(module, id);
-                                crate::inline::expanded_all(
-                                    context,
-                                    function,
-                                    &by,
-                                    &peeled,
-                                    Some(&available),
-                                    &mut declared,
-                                    metadata,
-                                )?;
-                                if declared.place(module)? > 0 {
-                                    modules[at].invalidate(&PreservedAnalyses::none().preserve_module::<GlobalsAA>());
-                                }
-                                modules[at].changed(id);
-                                modules[at]
-                                    .invalidate_bodies(&PreservedAnalyses::none().preserve_module::<GlobalsAA>());
-                                // POC chain: the sites the trial's splice
-                                // brought, priced by the
-                                // ordinary rules, are inlined into the trial
-                                // too (the pin inlines
-                                // callee-first, so `foo` into `main` and `bar`
-                                // into that copy meet
-                                // the constants together); one round, so O(n).
-                                if (size != crate::inlinecost::CallerSize::Speed
-                                    || (!self.speed_rate && tti.inline_trials_at_o1()))
-                                    && tti.opt_size_inline_chain_trial()
-                                {
-                                    let mut seen = Vec::new();
-                                    let second = crate::inlinecost::sites_with_trials(
+                                    }),
+                                );
+                            // SZ2: the sites the -Os bound alone refused, to
+                            // try.
+                            let mut trials = llrm_support::hash::SparseIdMap::default();
+                            let tti = program.target.tti();
+                            let constant = if !calls_a_body {
+                                Default::default()
+                            } else {
+                                crate::inlinecost::sites_with_trials(
+                                    module,
+                                    &program.layout,
+                                    id,
+                                    live.references(),
+                                    &addressed,
+                                    &recursive,
+                                    params,
+                                    size,
+                                    self.inline.limit == 0,
+                                    tti.as_deref(),
+                                    decided.as_mut(),
+                                    (tti.as_deref().is_some_and(|tti| {
+                                        size != crate::inlinecost::CallerSize::Speed
+                                            || (tti.inline_policy().by_rate > 0
+                                                && (self.speed_rate || tti.speed_inline_rate_at_o1()))
+                                            || (params.cut_from.is_some() && self.speed_rate)
+                                            || (!self.speed_rate && tti.inline_trials_at_o1())
+                                    }))
+                                    .then_some(&mut trials),
+                                )
+                            };
+                            let mut constant = constant;
+                            if let (Some(tti), Some(recursion)) = (tti.as_deref(), recursion) {
+                                for sites in [&mut constant, &mut trials] {
+                                    price_recursive_callees(
                                         module,
                                         &program.layout,
+                                        &*program.target,
+                                        tti,
+                                        recursion,
                                         id,
-                                        live.references(),
-                                        &addressed,
-                                        &recursive,
-                                        params,
-                                        size,
-                                        self.inline.limit == 0,
-                                        Some(tti),
-                                        Some(&mut seen),
-                                        None,
+                                        sites,
                                     );
-                                    if remarks {
-                                        for (call, callee, cost) in &seen {
-                                            let name = |g: GlobalId| module.global(g).name.as_deref().unwrap_or("?");
-                                            eprintln!(
-                                                "chain: {}",
-                                                crate::inlinecost::remark(name(id), name(*callee), cost, false)
-                                            );
-                                            let _ = call;
-                                        }
-                                    }
-                                    if !second.is_empty() {
-                                        let mut declared = crate::interprocedural::declared(&mut modules[at], module);
-                                        let (context, function, metadata) =
-                                            crate::interprocedural::function_and_metadata_mut(module, id);
-                                        crate::inline::expanded_all(
-                                            context,
-                                            function,
-                                            &by,
-                                            &peeled,
-                                            Some(&second),
-                                            &mut declared,
-                                            metadata,
-                                        )?;
-                                        if declared.place(module)? > 0 {
-                                            modules[at]
-                                                .invalidate(&PreservedAnalyses::none().preserve_module::<GlobalsAA>());
-                                        }
-                                        modules[at].changed(id);
-                                        modules[at].invalidate_bodies(
-                                            &PreservedAnalyses::none().preserve_module::<GlobalsAA>(),
-                                        );
-                                    }
                                 }
-                                // The cleanup list has no loop passes: at speed
-                                // a copy of a callee
-                                // with a loop meets constants that unroll and
-                                // forward away, which
-                                // only the whole list prices (vla -O2: 8 sites,
-                                // 644 B against -40).
-                                // At size the unroll keeps only what shrinks
-                                // the code: jpeg -Os
-                                // measured +32 B with the whole list.
-                                let light = tti.inline_trial_light_simplify()
-                                    && !(size == crate::inlinecost::CallerSize::Speed
-                                        && calls.iter().filter_map(|one| trials[one].callee).any(|callee| {
-                                            module
-                                                .global(callee)
-                                                .function()
-                                                .is_some_and(|body| !crate::inlinecost::loop_headers(body).is_empty())
-                                        }));
-                                (self.simplify)(
-                                    module,
-                                    &mut modules[at],
-                                    id,
-                                    if light { TRIAL_LIGHT } else { "walk.trial." },
+                            }
+                            let mut declared = declared(&mut modules[at], module);
+                            let (context, function, metadata) =
+                                crate::interprocedural::function_and_metadata_mut(module, id);
+                            let was = calls_of(context, function);
+                            // DEVIATE (recursion): a recursive callee inlined
+                            // here has its own
+                            // calls peeled in
+                            // the copy (gcc's peeling, not
+                            // at -Os).
+                            let peeled: llrm_support::hash::IndexMap<GlobalId, crate::inline::Candidate> = constant
+                                .values()
+                                .filter(|one| one.self_calls.is_some() && !self.inline.single && recursion.is_some())
+                                .filter_map(|one| Some((one.callee?, one.clone())))
+                                .collect();
+                            let known = modules[at].cached::<llrm_analysis::manager::GlobalsModRefAnalysis>();
+                            let by = crate::inline::Caller {
+                                layout: &program.layout,
+                                effects: known.as_deref(),
+                                recursive: recursive.contains(&id)
+                                    && !tti.as_deref().is_some_and(|tti| tti.inline_frames_into_recursive_callers()),
+                                self_inlining: None,
+                                peeling: !self.inline.single && recursion.is_some(),
+                                depth: recursion.map_or(0, |one| one.depth),
+                                callee: recursion.map_or(i64::MAX, |one| one.callee),
+                                growth: crate::inline::MAX_INLINE_INSNS_RECURSIVE,
+                            };
+                            let spliced = crate::inline::expanded_all(
+                                context,
+                                function,
+                                &by,
+                                &peeled,
+                                Some(&constant),
+                                &mut declared,
+                                metadata,
+                            )? > 0;
+                            // A recursive callee's peeled copies spliced here
+                            // make this body one
+                            // with self-copies too (`SELF_COPIED`).
+                            if spliced && !peeled.is_empty() {
+                                function_mut(module, id)
+                                    .1
+                                    .attrs
+                                    .push(llrm_mir::opcode::Attribute::Flag(SELF_COPIED.into()));
+                            }
+                            // DEVIATE (recursion): a tree-recursive function
+                            // waits
+                            // for its tail-call elimination
+                            // until its copies are made
+                            // (`SelfInline`, after ipa-cp has seen it whole).
+                            // Only a body within
+                            // the callee cap waits:
+                            // one above it gets no
+                            // copies, so its elimination stays at the pin's
+                            // slot.
+                            let tree = self_calls(module, &program.layout, id, self.inline.single);
+                            if llrm_support::debug::enabled("recursion")
+                                && let (Some(tti), true) = (tti.as_deref(), tree.is_some())
+                            {
+                                eprintln!(
+                                    "recursion: @{} gcc_insns {} call/total clocks {:?}",
+                                    module.global(id).name.owned().unwrap_or_default(),
+                                    crate::inline::gcc_work(module.global(id).function().expect("a function")),
+                                    self_call_share(module, &*program.target, tti, &program.layout, id)
                                 );
-                                let tried = body_size(
+                            }
+                            let priced = tti.as_deref().and_then(|tti| tti.priced_self_inlining());
+                            let fits = match (&tree, priced, tti.as_deref()) {
+                                (Some(frequencies), Some(ceilings), Some(tti)) => {
+                                    priced_copy_depth(
+                                        module,
+                                        &program.layout,
+                                        &*program.target,
+                                        tti,
+                                        id,
+                                        frequencies,
+                                        ceilings,
+                                    ) > 0
+                                }
+                                _ => recursion.is_some_and(|one| {
+                                    let share = tti.as_deref().and_then(|tti| tti.recursive_inlining_call_share());
+                                    let calls_dominate = share.is_none_or(|(num, den)| {
+                                        tti.as_deref()
+                                            .and_then(|tti| {
+                                                self_call_share(module, &*program.target, tti, &program.layout, id)
+                                            })
+                                            .is_some_and(|(calls, total)| calls * den >= total * num)
+                                    });
+                                    calls_dominate
+                                        && module.global(id).function().is_some_and(|body| {
+                                            crate::inline::gcc_work(body) <= one.callee
+                                                && crate::inline::recursive_edge_growth(body)
+                                                    <= edge_growth_bar(tti.as_deref(), self.inline.limit >= 250)
+                                        })
+                                }),
+                            };
+                            if fits && recursion.is_some() && tree.is_some() {
+                                function_mut(module, id)
+                                    .1
+                                    .attrs
+                                    .push(llrm_mir::opcode::Attribute::Flag(crate::tailcallelim::DEFERRED.into()));
+                                // The flag is part of its declaration: the
+                                // analyses that
+                                // list declarations patch only what is told
+                                // changed.
+                                modules[at].changed(id);
+                            }
+                            for (call, callee, cost) in decided.iter().flatten() {
+                                let name = |id: GlobalId| module.global(id).name.as_deref().unwrap_or("?");
+                                let gone = module.global(id).function().is_some_and(|one| one.parent(*call).is_none());
+                                eprintln!("{}", crate::inlinecost::remark(name(id), name(*callee), cost, gone));
+                            }
+                            if declared.place(module)? > 0 {
+                                modules[at].invalidate(&PreservedAnalyses::none().preserve_module::<GlobalsAA>());
+                            }
+                            if spliced {
+                                modules[at].changed(id);
+                                modules[at]
+                                    .invalidate_bodies(&PreservedAnalyses::none().preserve_module::<GlobalsAA>());
+                            }
+                            // SZ2: a trial costs the Simplify list over the
+                            // caller once more, so
+                            // it is made for
+                            // a caller of
+                            // at most `TRIAL_CALLER` instructions.
+                            let spliced_body = (!trials.is_empty()
+                                && function_mut(module, id).1.walk().count()
+                                    <= tti.as_deref().map_or(TRIAL_CALLER, |tti| tti.inline_trial_caller_limit()))
+                            .then(|| function_mut(module, id).1.clone());
+                            let mid = calls_of(&module.context, module.global(id).function().expect("a procedure"));
+                            // The calls the splice brought go to the inliner's
+                            // worklist, priced and spliced before the function
+                            // passes run once (`InlinerPass::run`'s `Calls`).
+                            // DEVIATE: bounded by `DEVIRT_REPEATS` rounds; the
+                            // pin's worklist has no cap. Owner w2, exit
+                            // 2026-11-12.
+                            // The pin pushes every site the splice brings
+                            // (`InlinedCallSites`, Inliner.cpp#L422-L444); a
+                            // count against `was`
+                            // misses one when this round's splices
+                            // also took away calls to the same callee (`g`
+                            // brings `f` as the
+                            // earlier `f` sites go). So the calls of
+                            // each callee spliced here are the brought ones.
+                            let brought: Vec<GlobalId> = constant
+                                .iter()
+                                .filter(|(call, _)| {
+                                    module.global(id).function().is_some_and(|one| one.parent(**call).is_none())
+                                })
+                                .filter_map(|(_, one)| module.global(one.callee?).function())
+                                .flat_map(|body| calls_of(&module.context, body))
+                                .map(|(callee, _)| callee)
+                                .collect();
+                            let worklisted = spliced
+                                && trials.is_empty()
+                                && repeats + 1 < DEVIRT_REPEATS
+                                && mid.iter().any(|(callee, count)| {
+                                    let before =
+                                        was.iter().find(|(seen, _)| seen == callee).map_or(0, |&(_, count)| count);
+                                    (before == 0
+                                        || ((*count > before || brought.contains(callee))
+                                            && !recursive.contains(callee)))
+                                        && module.global(*callee).function().is_some_and(|one| !one.layout().is_empty())
+                                });
+                            if worklisted {
+                                live.spliced(module, &mut modules[at], was, mid);
+                                if recursive.contains(&id) {
+                                    recursive = crate::inline::recursive(module);
+                                }
+                                repeats += 1;
+                                if members.len() > 1 {
+                                    carried.insert(id, (repeats, std::mem::take(&mut rejected), earlier || spliced));
+                                    next.push(id);
+                                    break;
+                                }
+                                continue;
+                            }
+                            // `InlinerPass::run` decides the calls of every
+                            // function of a component before the function
+                            // passes run on any of
+                            // them: a member called by another is
+                            // priced and copied as the splices left it, not
+                            // simplified (`expr_args` into `var_leaf`, QB m32
+                            // -O2: the pin's cost
+                            // 260 on the body with its own calls,
+                            // ours 205 on the cleaned one).
+                            if (spliced || earlier || self.rerun_unchanged) && members.len() > 1 && trials.is_empty() {
+                                let now = calls_of(&module.context, module.global(id).function().expect("a procedure"));
+                                live.spliced(module, &mut modules[at], was, now.clone());
+                                if recursive.contains(&id) {
+                                    recursive = crate::inline::recursive(module);
+                                }
+                                simplified_after.push((id, now));
+                                break;
+                            }
+                            if spliced || self.rerun_unchanged {
+                                (self.simplify)(module, &mut modules[at], id, "walk.");
+                            } else if let Some(tti) = tti.as_deref() {
+                                let kept = function_mut(module, id).1.clone();
+                                let before = sized(module, &program.layout, tti, id, false, false);
+                                let globals = module.globals.len();
+                                (self.simplify)(module, &mut modules[at], id, "walk.again.");
+                                // The units count code, not the data a rerun
+                                // makes:
+                                // a CRC table (crc16 -O1, 64 -> 580 B) was
+                                // "smaller". A rerun that makes data keeps the
+                                // old
+                                // body; `globaldce` drops the table.
+                                let grew_data = module.globals.len() > globals;
+                                if grew_data || sized(module, &program.layout, tti, id, false, false) + GUARD >= before
+                                {
+                                    *function_mut(module, id).1 = kept;
+                                    modules[at].changed(id);
+                                    modules[at]
+                                        .invalidate_bodies(&PreservedAnalyses::none().preserve_module::<GlobalsAA>());
+                                }
+                            }
+                            if let (Some(before), Some(tti)) = (spliced_body, tti.as_deref()) {
+                                // SZ2: each refused site is inlined into the
+                                // body
+                                // as it stood before
+                                // the Simplify list, which runs again;
+                                // it stays if the body is smaller. The callee
+                                // stays
+                                // either way.
+                                let mut best = body_size(
                                     module,
                                     &program.layout,
                                     tti,
                                     id,
                                     size == crate::inlinecost::CallerSize::Speed,
                                 );
-                                // At speed a target that prices bytes in clocks
-                                // takes a trial that grows the code where the
-                                // clocks it saves are worth the growth.
-                                let rate = if self.speed_rate {
-                                    tti.speed_milliclocks_per_byte().max(tti.inline_policy().by_rate)
-                                } else {
-                                    0
-                                };
-                                // A cut bar's trial (`InlineParams::cut_from`)
-                                // is priced
-                                // though the target states no rate: the copy
-                                // stays where the
-                                // module is no larger and the clocks fewer.
-                                let at_price = rate > 0 || (params.cut_from.is_some() && self.speed_rate);
-                                let (saved, growth) = if size == crate::inlinecost::CallerSize::Speed && at_price {
-                                    let costs = program.target.speed_trial_costs();
-                                    let now = module.global(id).function().expect("a body");
-                                    let callees: Vec<&llrm_mir::module::Function> = calls
-                                        .iter()
-                                        .filter_map(|one| trials[one].callee)
-                                        .filter_map(|callee| module.global(callee).function())
-                                        .collect();
-                                    let run: i64 = callees
-                                        .iter()
-                                        .map(|body| function_clocks(module, &program.layout, tti, body))
-                                        .sum();
-                                    let gone: i64 = if credit > 0 {
-                                        let sites: Vec<GlobalId> =
-                                            calls.iter().filter_map(|one| trials[one].callee).collect();
-                                        dying_callees_bytes(module, &sites, |body| {
-                                            function_bytes(module, &program.layout, &costs, body)
-                                        })
-                                    } else {
-                                        0
+                                let site_frequencies =
+                                    crate::inlinecost::call_frequencies(module, &program.layout, &before);
+                                // The sites of a private callee that goes with
+                                // its last call
+                                // are tried
+                                // together, for its body is saved too;
+                                // any other site alone.
+                                let mut by_callee: std::collections::BTreeMap<GlobalId, Vec<llrm_mir::module::InstId>> =
+                                    std::collections::BTreeMap::new();
+                                for (call, candidate) in trials.iter() {
+                                    by_callee.entry(candidate.callee.expect("a callee")).or_default().push(*call);
+                                }
+                                let mut units: Vec<(Vec<llrm_mir::module::InstId>, i64)> = Vec::new();
+                                for (callee, mut calls) in by_callee {
+                                    calls.sort();
+                                    let global = module.global(callee);
+                                    // The references left once this step's
+                                    // splice
+                                    // is counted: a
+                                    // site inlined beside the refused ones
+                                    // no longer keeps the callee alive.
+                                    let count = |calls: &[(GlobalId, i64)]| {
+                                        calls.iter().filter(|(one, _)| *one == callee).map(|(_, n)| *n).sum::<i64>()
                                     };
-                                    // A site run per trip of a loop saves its
-                                    // clocks that often; a cold one saves them
-                                    // once.
-                                    let trips = calls
-                                        .iter()
-                                        .map(|one| site_frequencies.get(one).copied().unwrap_or(1.0).max(1.0))
-                                        .sum::<f64>()
-                                        / calls.len() as f64;
-                                    let saves: i64 = callees
-                                        .iter()
-                                        .map(|body| {
-                                            tti.callee_saved_clocks(llrm_analysis::liveness::pressure(body, None, None))
-                                        })
-                                        .sum();
-                                    let now_clocks = function_clocks(module, &program.layout, tti, now);
-                                    let saved_over =
-                                        |run: i64| ((kept_clocks + run + saves - now_clocks) as f64 * trips) as i64;
-                                    let growth = function_bytes(module, &program.layout, &costs, now)
-                                        - function_bytes(module, &program.layout, &costs, &kept)
-                                        - gone;
-                                    let mut saved = saved_over(run);
-                                    // The copy met the cleanup list a second
-                                    // time. Where its clocks would buy growth,
-                                    // the callee they are compared with meets
-                                    // it too, or what a second run finds in
-                                    // any body reads as saved by inlining.
-                                    if growth > 0 && growth * rate <= saved * 1000 {
-                                        let stage = if light { TRIAL_LIGHT } else { "walk.trial." };
-                                        let mut run = 0;
-                                        for callee in calls.iter().filter_map(|one| trials[one].callee) {
-                                            if module.global(callee).function().is_none() {
-                                                continue;
-                                            }
-                                            run += match settled.get(&(callee, light)) {
-                                                Some(&known) => known,
-                                                None => {
-                                                    let body = self.cleaned(module, &mut modules[at], callee, stage);
-                                                    let clocks = function_clocks(module, &program.layout, tti, &body);
-                                                    settled.insert((callee, light), clocks);
-                                                    clocks
-                                                }
-                                            };
+                                    let left = live.references().get(&callee).copied().unwrap_or(0) - count(&was)
+                                        + count(&mid);
+                                    let goes = crate::inlinecost::local_linkage(global.linkage)
+                                        && !addressed.contains(&callee)
+                                        && left == calls.len() as i64;
+                                    if goes {
+                                        units.push((
+                                            calls,
+                                            body_size(
+                                                module,
+                                                &program.layout,
+                                                tti,
+                                                callee,
+                                                size == crate::inlinecost::CallerSize::Speed,
+                                            ),
+                                        ));
+                                    } else if tti.inline_trial_groups_sites() && calls.len() > 1 {
+                                        units.push((calls, 0));
+                                    } else {
+                                        units.extend(calls.into_iter().map(|one| (vec![one], 0)));
+                                    }
+                                }
+                                let mut accepted: Vec<llrm_mir::module::InstId> = Vec::new();
+                                let mut accepted_light = false;
+                                let mut hot_tried = 0;
+                                for (calls, credit) in units {
+                                    // A unit of hot sites a size build's
+                                    // threshold
+                                    // alone refused (INL-SPEED-OS); a trial
+                                    // costs
+                                    // the Simplify list over the caller, so a
+                                    // caller tries at most HOT_TRIALS of them.
+                                    let hot = calls.iter().all(|one| trials[one].hot);
+                                    if hot {
+                                        if hot_tried >= HOT_TRIALS {
+                                            continue;
                                         }
-                                        saved = saved_over(run);
+                                        hot_tried += 1;
                                     }
-                                    (saved, growth)
-                                } else {
-                                    // At size the units count a call by its
-                                    // parameters, not the words and address
-                                    // forms it
-                                    // pushes: the target's byte prices decide
-                                    // too, for a
-                                    // callee that stays (the byte model
-                                    // misprices a
-                                    // body that goes with its last calls), by
-                                    // an eighth of
-                                    // the caller: the model priced a float
-                                    // kernel's copy
-                                    // 19 B under its 180 (+5 B built; qmove
-                                    // -Os).
-                                    let mut costs = program.target.trial_costs();
-                                    if size != crate::inlinecost::CallerSize::Speed {
-                                        costs.function += costs.size_caller_function;
-                                        costs.function_scale = costs.function_scale * costs.size_caller_scale / 100;
-                                    }
-                                    let now = module.global(id).function().expect("a body");
-                                    // DEVIATE (owner softfloat, exit
-                                    // 2026-11-20): the callee's bytes are
-                                    // summed per
-                                    // site off the byte gate's targets, as the
-                                    // x86 model was fit with. The credit gate
-                                    // (x86-m32) credits a dying callee once.
-                                    let gone: i64 = if credit > 0
-                                        && (tti.opt_size_inline_byte_gate()
-                                            || tti.opt_size_inline_trial_by_bytes()
-                                            || tti.opt_size_inline_credit_gate())
-                                    {
-                                        let sites: Vec<GlobalId> =
-                                            calls.iter().filter_map(|one| trials[one].callee).collect();
-                                        dying_callees_bytes(module, &sites, |body| {
-                                            function_bytes(module, &program.layout, &costs, body)
+                                    if tti.inline_trial_skips_rejected()
+                                        && calls.iter().any(|one| {
+                                            trials[one].callee.is_some_and(|callee| {
+                                                rejected.get(&callee).is_some_and(|&tried| tried >= credit)
+                                            })
                                         })
-                                    } else if credit > 0 {
-                                        calls
-                                            .iter()
-                                            .filter_map(|one| trials[one].callee)
-                                            .filter_map(|callee| module.global(callee).function())
-                                            .map(|body| function_bytes(module, &program.layout, &costs, body))
-                                            .sum()
+                                    {
+                                        continue;
+                                    }
+                                    let kept = function_mut(module, id).1.clone();
+                                    let kept_clocks = function_clocks(module, &program.layout, tti, &kept);
+                                    let mut chosen = accepted.clone();
+                                    chosen.extend(calls.iter().copied());
+                                    let available: llrm_support::hash::SparseIdMap<_, _> =
+                                        chosen.iter().map(|one| (*one, trials[one].clone())).collect();
+                                    *function_mut(module, id).1 = before.clone();
+                                    let mut declared = crate::interprocedural::declared(&mut modules[at], module);
+                                    let (context, function, metadata) =
+                                        crate::interprocedural::function_and_metadata_mut(module, id);
+                                    crate::inline::expanded_all(
+                                        context,
+                                        function,
+                                        &by,
+                                        &peeled,
+                                        Some(&available),
+                                        &mut declared,
+                                        metadata,
+                                    )?;
+                                    if declared.place(module)? > 0 {
+                                        modules[at]
+                                            .invalidate(&PreservedAnalyses::none().preserve_module::<GlobalsAA>());
+                                    }
+                                    modules[at].changed(id);
+                                    modules[at]
+                                        .invalidate_bodies(&PreservedAnalyses::none().preserve_module::<GlobalsAA>());
+                                    // POC chain: the sites the trial's splice
+                                    // brought, priced by the
+                                    // ordinary rules, are inlined into the
+                                    // trial
+                                    // too (the pin inlines
+                                    // callee-first, so `foo` into `main` and
+                                    // `bar`
+                                    // into that copy meet
+                                    // the constants together); one round, so
+                                    // O(n).
+                                    if (size != crate::inlinecost::CallerSize::Speed
+                                        || (!self.speed_rate && tti.inline_trials_at_o1()))
+                                        && tti.opt_size_inline_chain_trial()
+                                    {
+                                        let mut seen = Vec::new();
+                                        let second = crate::inlinecost::sites_with_trials(
+                                            module,
+                                            &program.layout,
+                                            id,
+                                            live.references(),
+                                            &addressed,
+                                            &recursive,
+                                            params,
+                                            size,
+                                            self.inline.limit == 0,
+                                            Some(tti),
+                                            Some(&mut seen),
+                                            None,
+                                        );
+                                        if remarks {
+                                            for (call, callee, cost) in &seen {
+                                                let name =
+                                                    |g: GlobalId| module.global(g).name.as_deref().unwrap_or("?");
+                                                eprintln!(
+                                                    "chain: {}",
+                                                    crate::inlinecost::remark(name(id), name(*callee), cost, false)
+                                                );
+                                                let _ = call;
+                                            }
+                                        }
+                                        if !second.is_empty() {
+                                            let mut declared =
+                                                crate::interprocedural::declared(&mut modules[at], module);
+                                            let (context, function, metadata) =
+                                                crate::interprocedural::function_and_metadata_mut(module, id);
+                                            crate::inline::expanded_all(
+                                                context,
+                                                function,
+                                                &by,
+                                                &peeled,
+                                                Some(&second),
+                                                &mut declared,
+                                                metadata,
+                                            )?;
+                                            if declared.place(module)? > 0 {
+                                                modules[at].invalidate(
+                                                    &PreservedAnalyses::none().preserve_module::<GlobalsAA>(),
+                                                );
+                                            }
+                                            modules[at].changed(id);
+                                            modules[at].invalidate_bodies(
+                                                &PreservedAnalyses::none().preserve_module::<GlobalsAA>(),
+                                            );
+                                        }
+                                    }
+                                    // The cleanup list has no loop passes: at
+                                    // speed
+                                    // a copy of a callee
+                                    // with a loop meets constants that unroll
+                                    // and
+                                    // forward away, which
+                                    // only the whole list prices (vla -O2: 8
+                                    // sites,
+                                    // 644 B against -40).
+                                    // At size the unroll keeps only what
+                                    // shrinks
+                                    // the code: jpeg -Os
+                                    // measured +32 B with the whole list.
+                                    let light = tti.inline_trial_light_simplify()
+                                        && !(size == crate::inlinecost::CallerSize::Speed
+                                            && calls.iter().filter_map(|one| trials[one].callee).any(|callee| {
+                                                module
+                                                    .global(callee)
+                                                    .function()
+                                                    .is_some_and(
+                                                        |body| !crate::inlinecost::loop_headers(body).is_empty(),
+                                                    )
+                                            }));
+                                    (self.simplify)(
+                                        module,
+                                        &mut modules[at],
+                                        id,
+                                        if light { TRIAL_LIGHT } else { "walk.trial." },
+                                    );
+                                    let tried = body_size(
+                                        module,
+                                        &program.layout,
+                                        tti,
+                                        id,
+                                        size == crate::inlinecost::CallerSize::Speed,
+                                    );
+                                    // At speed a target that prices bytes in
+                                    // clocks
+                                    // takes a trial that grows the code where
+                                    // the
+                                    // clocks it saves are worth the growth.
+                                    let rate = if self.speed_rate {
+                                        tti.speed_milliclocks_per_byte().max(tti.inline_policy().by_rate)
                                     } else {
                                         0
                                     };
-                                    let growth = function_bytes(module, &program.layout, &costs, now)
-                                        - function_bytes(module, &program.layout, &costs, &kept)
-                                        - gone;
-                                    // Bytes that tie to the byte are decided by
-                                    // the clocks the copies save.
-                                    let saved = if growth == 0 && tti.opt_size_inline_trial_by_bytes() {
-                                        let run: i64 = calls
+                                    // A cut bar's trial
+                                    // (`InlineParams::cut_from`)
+                                    // is priced
+                                    // though the target states no rate: the
+                                    // copy
+                                    // stays where the
+                                    // module is no larger and the clocks fewer.
+                                    let at_price = rate > 0 || (params.cut_from.is_some() && self.speed_rate);
+                                    let (saved, growth) = if size == crate::inlinecost::CallerSize::Speed && at_price {
+                                        let costs = program.target.speed_trial_costs();
+                                        let now = module.global(id).function().expect("a body");
+                                        let callees: Vec<&llrm_mir::module::Function> = calls
                                             .iter()
                                             .filter_map(|one| trials[one].callee)
                                             .filter_map(|callee| module.global(callee).function())
+                                            .collect();
+                                        let run: i64 = callees
+                                            .iter()
                                             .map(|body| function_clocks(module, &program.layout, tti, body))
                                             .sum();
-                                        kept_clocks + run - function_clocks(module, &program.layout, tti, now)
-                                    } else {
-                                        0
-                                    };
-                                    (saved, growth)
-                                };
-                                // DEVIATE INL-SPEED-OS-Z80 (owner z80, exit
-                                // 2026-12-22)
-                                // (`Tti::inline_trial_speed_at_size`): the
-                                // clocks the copies
-                                // save at a hot site, weighed by its frequency,
-                                // against a few bytes a site.
-                                let speed_at_size = match tti.inline_trial_speed_at_size() {
-                                    Some(least) if size != crate::inlinecost::CallerSize::Speed => {
+                                        let gone: i64 = if credit > 0 {
+                                            let sites: Vec<GlobalId> =
+                                                calls.iter().filter_map(|one| trials[one].callee).collect();
+                                            dying_callees_bytes(module, &sites, |body| {
+                                                function_bytes(module, &program.layout, &costs, body)
+                                            })
+                                        } else {
+                                            0
+                                        };
+                                        // A site run per trip of a loop saves
+                                        // its
+                                        // clocks that often; a cold one saves
+                                        // them
+                                        // once.
                                         let trips = calls
                                             .iter()
                                             .map(|one| site_frequencies.get(one).copied().unwrap_or(1.0).max(1.0))
                                             .sum::<f64>()
                                             / calls.len() as f64;
-                                        let now = module.global(id).function().expect("a body");
-                                        let run: i64 = calls
+                                        let saves: i64 = callees
                                             .iter()
-                                            .filter_map(|one| trials[one].callee)
-                                            .filter_map(|callee| module.global(callee).function())
-                                            .map(|body| function_clocks(module, &program.layout, tti, body))
+                                            .map(|body| {
+                                                tti.callee_saved_clocks(llrm_analysis::liveness::pressure(
+                                                    body, None, None,
+                                                ))
+                                            })
                                             .sum();
-                                        let once =
-                                            kept_clocks + run - function_clocks(module, &program.layout, tti, now);
-                                        speed_keeps_at_size(least, trips, once, calls.len(), growth)
-                                    }
-                                    _ => false,
-                                };
-                                if remarks {
-                                    eprintln!(
-                                        "{} ({} instructions) SZ2 trial of {} call(s) to '{}': {} against {} (+{} for the callee, {} clocks saved, {} bytes{})",
-                                        module.global(id).name.as_deref().unwrap_or("?"),
-                                        module.global(id).function().map_or(0, |one| one.walk().count()),
-                                        calls.len(),
-                                        trials[&calls[0]].callee.map_or("?", |callee| module
-                                            .global(callee)
-                                            .name
-                                            .as_deref()
-                                            .unwrap_or("?")),
-                                        tried,
-                                        best,
-                                        credit,
-                                        saved,
-                                        growth,
-                                        if light { ", cleanup list" } else { "" }
-                                    );
-                                }
-                                // At speed with a byte price only the sites of
-                                // a callee that
-                                // goes with them are tried, and the price
-                                // decides: the
-                                // module loses the callee, and the copies meet
-                                // the constants
-                                // (a stack bracket, a trip count) the cost
-                                // model does not follow. One site of a callee
-                                // that stays
-                                // widens the caller's registers for its whole
-                                // body (jpeg
-                                // `decode` with `getbit` inlined: five more
-                                // register
-                                // pairs saved on every call, +441k
-                                // instructions).
-                                let priced = at_price && size == crate::inlinecost::CallerSize::Speed;
-                                let kept_bytes =
-                                    function_bytes(module, &program.layout, &program.target.trial_costs(), &kept);
-                                // DEVIATE OS-INLINE-TRIAL (`trial::Site`): a
-                                // copy the byte model refuses within its
-                                // error is the backend's to decide; the second
-                                // compile inlines it.
-                                let by_bytes = tti.opt_size_inline_trial_by_bytes()
-                                    && (!priced || tti.speed_inline_finished_trial());
-                                // DEVIATE OS-INLINE-TRIAL-CLOCKS: every site
-                                // the size bound alone refused is the
-                                // backend's to price, whatever the model says
-                                // of its bytes, unless the target asks only
-                                // where the bytes are within a band
-                                // (`..._finished_trial_band`).
-                                let finished = tti.opt_size_inline_finished_trial()
-                                    && !priced
-                                    && size != crate::inlinecost::CallerSize::Speed
-                                    && tti
-                                        .opt_size_inline_finished_trial_band()
-                                        .is_none_or(|band| growth * 100 <= kept_bytes * band);
-                                let site = (by_bytes || finished).then(|| crate::trial::Site {
-                                    caller: module.global(id).name.as_deref().unwrap_or_default().to_owned(),
-                                    callees: calls
-                                        .iter()
-                                        .filter_map(|one| trials[one].callee)
-                                        .filter_map(|callee| module.global(callee).name.as_deref().map(str::to_owned))
-                                        .collect(),
-                                });
-                                // DEVIATE SZ2-COLD
-                                // (`Tti::inline_trial_cold_margin`): a copy
-                                // that runs once per run of
-                                // the program and leaves its callee in place
-                                // must beat the units by the margin.
-                                let cold_margin = tti.inline_trial_cold_margin();
-                                let margin = if cold_margin > 0
-                                    && credit == 0
-                                    && size != crate::inlinecost::CallerSize::Speed
-                                    && {
-                                        let entry = llrm_analysis::entryweight::entry_weight(
-                                            module,
-                                            &program.layout,
-                                            id,
-                                            &addressed,
-                                        );
-                                        calls
-                                            .iter()
-                                            .all(|one| site_frequencies.get(one).copied().unwrap_or(1.0) * entry <= 1.0)
-                                    } {
-                                    cold_margin
-                                } else {
-                                    0
-                                };
-                                // DEVIATE Z80-UNROLL-SPEED-TRIAL: the variant
-                                // that takes no
-                                // growth
-                                // refuses this trial's too, and a base compile
-                                // notes the growth
-                                // it takes, for the driver to try that variant.
-                                let refuses_growth = priced
-                                    && growth > 0
-                                    && crate::trial::speed_unroll()
-                                        .is_some_and(crate::trial::SpeedUnroll::refuses_trial_growth);
-                                let ruled = !refuses_growth
-                                    && (speed_at_size
-                                        || trial_accepted(
-                                            tti.opt_size_inline_byte_gate(),
-                                            tti.opt_size_inline_credit_gate(),
-                                            tti.opt_size_inline_trial_by_bytes(),
-                                            tti.inline_trial_keeps_shrinking_copy(),
-                                            priced,
-                                            hot,
-                                            tried + margin,
+                                        let now_clocks = function_clocks(module, &program.layout, tti, now);
+                                        let saved_over =
+                                            |run: i64| ((kept_clocks + run + saves - now_clocks) as f64 * trips) as i64;
+                                        let growth = function_bytes(module, &program.layout, &costs, now)
+                                            - function_bytes(module, &program.layout, &costs, &kept)
+                                            - gone;
+                                        let mut saved = saved_over(run);
+                                        // The copy met the cleanup list a
+                                        // second
+                                        // time. Where its clocks would buy
+                                        // growth,
+                                        // the callee they are compared with
+                                        // meets
+                                        // it too, or what a second run finds in
+                                        // any body reads as saved by inlining.
+                                        if growth > 0 && growth * rate <= saved * 1000 {
+                                            let stage = if light { TRIAL_LIGHT } else { "walk.trial." };
+                                            let mut run = 0;
+                                            for callee in calls.iter().filter_map(|one| trials[one].callee) {
+                                                if module.global(callee).function().is_none() {
+                                                    continue;
+                                                }
+                                                run += match settled.get(&(callee, light)) {
+                                                    Some(&known) => known,
+                                                    None => {
+                                                        let body =
+                                                            self.cleaned(module, &mut modules[at], callee, stage);
+                                                        let clocks =
+                                                            function_clocks(module, &program.layout, tti, &body);
+                                                        settled.insert((callee, light), clocks);
+                                                        clocks
+                                                    }
+                                                };
+                                            }
+                                            saved = saved_over(run);
+                                        }
+                                        (saved, growth)
+                                    } else {
+                                        // At size the units count a call by its
+                                        // parameters, not the words and address
+                                        // forms it
+                                        // pushes: the target's byte prices
+                                        // decide
+                                        // too, for a
+                                        // callee that stays (the byte model
+                                        // misprices a
+                                        // body that goes with its last calls),
+                                        // by
+                                        // an eighth of
+                                        // the caller: the model priced a float
+                                        // kernel's copy
+                                        // 19 B under its 180 (+5 B built; qmove
+                                        // -Os).
+                                        let mut costs = program.target.trial_costs();
+                                        if size != crate::inlinecost::CallerSize::Speed {
+                                            costs.function += costs.size_caller_function;
+                                            costs.function_scale = costs.function_scale * costs.size_caller_scale / 100;
+                                        }
+                                        let now = module.global(id).function().expect("a body");
+                                        // DEVIATE (owner softfloat, exit
+                                        // 2026-11-20): the callee's bytes are
+                                        // summed per
+                                        // site off the byte gate's targets, as
+                                        // the
+                                        // x86 model was fit with. The credit
+                                        // gate
+                                        // (x86-m32) credits a dying callee
+                                        // once.
+                                        let gone: i64 = if credit > 0
+                                            && (tti.opt_size_inline_byte_gate()
+                                                || tti.opt_size_inline_trial_by_bytes()
+                                                || tti.opt_size_inline_credit_gate())
+                                        {
+                                            let sites: Vec<GlobalId> =
+                                                calls.iter().filter_map(|one| trials[one].callee).collect();
+                                            dying_callees_bytes(module, &sites, |body| {
+                                                function_bytes(module, &program.layout, &costs, body)
+                                            })
+                                        } else if credit > 0 {
+                                            calls
+                                                .iter()
+                                                .filter_map(|one| trials[one].callee)
+                                                .filter_map(|callee| module.global(callee).function())
+                                                .map(|body| function_bytes(module, &program.layout, &costs, body))
+                                                .sum()
+                                        } else {
+                                            0
+                                        };
+                                        let growth = function_bytes(module, &program.layout, &costs, now)
+                                            - function_bytes(module, &program.layout, &costs, &kept)
+                                            - gone;
+                                        // Bytes that tie to the byte are
+                                        // decided by
+                                        // the clocks the copies save.
+                                        let saved = if growth == 0 && tti.opt_size_inline_trial_by_bytes() {
+                                            let run: i64 = calls
+                                                .iter()
+                                                .filter_map(|one| trials[one].callee)
+                                                .filter_map(|callee| module.global(callee).function())
+                                                .map(|body| function_clocks(module, &program.layout, tti, body))
+                                                .sum();
+                                            kept_clocks + run - function_clocks(module, &program.layout, tti, now)
+                                        } else {
+                                            0
+                                        };
+                                        (saved, growth)
+                                    };
+                                    // DEVIATE INL-SPEED-OS-Z80 (owner z80, exit
+                                    // 2026-12-22)
+                                    // (`Tti::inline_trial_speed_at_size`): the
+                                    // clocks the copies
+                                    // save at a hot site, weighed by its
+                                    // frequency,
+                                    // against a few bytes a site.
+                                    let speed_at_size = match tti.inline_trial_speed_at_size() {
+                                        Some(least) if size != crate::inlinecost::CallerSize::Speed => {
+                                            let trips = calls
+                                                .iter()
+                                                .map(|one| site_frequencies.get(one).copied().unwrap_or(1.0).max(1.0))
+                                                .sum::<f64>()
+                                                / calls.len() as f64;
+                                            let now = module.global(id).function().expect("a body");
+                                            let run: i64 = calls
+                                                .iter()
+                                                .filter_map(|one| trials[one].callee)
+                                                .filter_map(|callee| module.global(callee).function())
+                                                .map(|body| function_clocks(module, &program.layout, tti, body))
+                                                .sum();
+                                            let once =
+                                                kept_clocks + run - function_clocks(module, &program.layout, tti, now);
+                                            speed_keeps_at_size(least, trips, once, calls.len(), growth)
+                                        }
+                                        _ => false,
+                                    };
+                                    if remarks {
+                                        eprintln!(
+                                            "{} ({} instructions) SZ2 trial of {} call(s) to '{}': {} against {} (+{} for the callee, {} clocks saved, {} bytes{})",
+                                            module.global(id).name.as_deref().unwrap_or("?"),
+                                            module.global(id).function().map_or(0, |one| one.walk().count()),
+                                            calls.len(),
+                                            trials[&calls[0]].callee.map_or("?", |callee| module
+                                                .global(callee)
+                                                .name
+                                                .as_deref()
+                                                .unwrap_or("?")),
+                                            tried,
                                             best,
                                             credit,
                                             saved,
                                             growth,
-                                            rate,
-                                            kept_bytes,
-                                            size == crate::inlinecost::CallerSize::Speed,
-                                        ));
-                                if ruled
-                                    && priced
-                                    && growth > 0
-                                    && matches!(
-                                        crate::trial::speed_unroll(),
-                                        None | Some(crate::trial::SpeedUnroll::NoInlineGrowth)
-                                    )
-                                    && tti.unroll_speed_trial()
-                                {
-                                    crate::trial::note_speed_trial_inline();
-                                }
-                                let forced = !ruled
-                                    && site
-                                        .as_ref()
-                                        .is_some_and(|site| crate::trial::inlines(&site.caller, &site.callees));
-                                if ruled || forced {
-                                    best = tried;
-                                    accepted_light = light;
-                                    accepted.extend(calls);
-                                } else {
-                                    if let Some(site) = site.filter(|_| {
+                                            if light { ", cleanup list" } else { "" }
+                                        );
+                                    }
+                                    // At speed with a byte price only the sites
+                                    // of
+                                    // a callee that
+                                    // goes with them are tried, and the price
+                                    // decides: the
+                                    // module loses the callee, and the copies
+                                    // meet
+                                    // the constants
+                                    // (a stack bracket, a trip count) the cost
+                                    // model does not follow. One site of a
+                                    // callee
+                                    // that stays
+                                    // widens the caller's registers for its
+                                    // whole
+                                    // body (jpeg
+                                    // `decode` with `getbit` inlined: five more
+                                    // register
+                                    // pairs saved on every call, +441k
+                                    // instructions).
+                                    let priced = at_price && size == crate::inlinecost::CallerSize::Speed;
+                                    let kept_bytes =
+                                        function_bytes(module, &program.layout, &program.target.trial_costs(), &kept);
+                                    // DEVIATE OS-INLINE-TRIAL (`trial::Site`):
+                                    // a
+                                    // copy the byte model refuses within its
+                                    // error is the backend's to decide; the
+                                    // second
+                                    // compile inlines it.
+                                    let by_bytes = tti.opt_size_inline_trial_by_bytes()
+                                        && (!priced || tti.speed_inline_finished_trial());
+                                    // DEVIATE OS-INLINE-TRIAL-CLOCKS: every
+                                    // site
+                                    // the size bound alone refused is the
+                                    // backend's to price, whatever the model
+                                    // says
+                                    // of its bytes, unless the target asks only
+                                    // where the bytes are within a band
+                                    // (`..._finished_trial_band`).
+                                    let finished = tti.opt_size_inline_finished_trial()
+                                        && !priced
+                                        && size != crate::inlinecost::CallerSize::Speed
+                                        && tti
+                                            .opt_size_inline_finished_trial_band()
+                                            .is_none_or(|band| growth * 100 <= kept_bytes * band);
+                                    let site = (by_bytes || finished).then(|| crate::trial::Site {
+                                        caller: module.global(id).name.as_deref().unwrap_or_default().to_owned(),
+                                        callees: calls
+                                            .iter()
+                                            .filter_map(|one| trials[one].callee)
+                                            .filter_map(|callee| {
+                                                module.global(callee).name.as_deref().map(str::to_owned)
+                                            })
+                                            .collect(),
+                                    });
+                                    // DEVIATE SZ2-COLD
+                                    // (`Tti::inline_trial_cold_margin`): a copy
+                                    // that runs once per run of
+                                    // the program and leaves its callee in
+                                    // place
+                                    // must beat the units by the margin.
+                                    let cold_margin = tti.inline_trial_cold_margin();
+                                    let margin = if cold_margin > 0
+                                        && credit == 0
+                                        && size != crate::inlinecost::CallerSize::Speed
+                                        && {
+                                            let entry = llrm_analysis::entryweight::entry_weight(
+                                                module,
+                                                &program.layout,
+                                                id,
+                                                &addressed,
+                                            );
+                                            calls.iter().all(|one| {
+                                                site_frequencies.get(one).copied().unwrap_or(1.0) * entry <= 1.0
+                                            })
+                                        } {
+                                        cold_margin
+                                    } else {
+                                        0
+                                    };
+                                    // DEVIATE Z80-UNROLL-SPEED-TRIAL: the
+                                    // variant
+                                    // that takes no
+                                    // growth
+                                    // refuses this trial's too, and a base
+                                    // compile
+                                    // notes the growth
+                                    // it takes, for the driver to try that
+                                    // variant.
+                                    let refuses_growth = priced
+                                        && growth > 0
+                                        && crate::trial::speed_unroll()
+                                            .is_some_and(crate::trial::SpeedUnroll::refuses_trial_growth);
+                                    let ruled = !refuses_growth
+                                        && (speed_at_size
+                                            || trial_accepted(
+                                                tti.opt_size_inline_byte_gate(),
+                                                tti.opt_size_inline_credit_gate(),
+                                                tti.opt_size_inline_trial_by_bytes(),
+                                                tti.inline_trial_keeps_shrinking_copy(),
+                                                priced,
+                                                hot,
+                                                tried + margin,
+                                                best,
+                                                credit,
+                                                saved,
+                                                growth,
+                                                rate,
+                                                kept_bytes,
+                                                size == crate::inlinecost::CallerSize::Speed,
+                                            ));
+                                    if ruled
+                                        && priced
+                                        && growth > 0
+                                        && matches!(
+                                            crate::trial::speed_unroll(),
+                                            None | Some(crate::trial::SpeedUnroll::NoInlineGrowth)
+                                        )
+                                        && tti.unroll_speed_trial()
+                                    {
+                                        crate::trial::note_speed_trial_inline();
+                                    }
+                                    let forced = !ruled
+                                        && site
+                                            .as_ref()
+                                            .is_some_and(|site| crate::trial::inlines(&site.caller, &site.callees));
+                                    if ruled || forced {
+                                        best = tried;
+                                        accepted_light = light;
+                                        accepted.extend(calls);
+                                    } else {
+                                        if let Some(site) = site.filter(|_| {
                                         !crate::trial::inlining()
                                             && (finished
                                                 // -O1 refuses a modeled shrink
@@ -1168,67 +1274,81 @@ impl ProgramPass for Walk {
                                     }) {
                                         crate::trial::note_refused(site);
                                     }
-                                    for callee in calls.iter().filter_map(|one| trials[one].callee) {
-                                        let tried = rejected.entry(callee).or_insert(credit);
-                                        *tried = (*tried).max(credit);
-                                    }
-                                    if remarks {
-                                        eprintln!(
-                                            "{} SZ2 trial rejected '{}'",
-                                            module.global(id).name.as_deref().unwrap_or("?"),
-                                            module
-                                                .global(trials[&calls[0]].callee.expect("a callee"))
-                                                .name
-                                                .as_deref()
-                                                .unwrap_or("?"),
+                                        for callee in calls.iter().filter_map(|one| trials[one].callee) {
+                                            let tried = rejected.entry(callee).or_insert(credit);
+                                            *tried = (*tried).max(credit);
+                                        }
+                                        if remarks {
+                                            eprintln!(
+                                                "{} SZ2 trial rejected '{}'",
+                                                module.global(id).name.as_deref().unwrap_or("?"),
+                                                module
+                                                    .global(trials[&calls[0]].callee.expect("a callee"))
+                                                    .name
+                                                    .as_deref()
+                                                    .unwrap_or("?"),
+                                            );
+                                        }
+                                        *function_mut(module, id).1 = kept;
+                                        modules[at].changed(id);
+                                        modules[at].invalidate_bodies(
+                                            &PreservedAnalyses::none().preserve_module::<GlobalsAA>(),
                                         );
                                     }
-                                    *function_mut(module, id).1 = kept;
+                                }
+                                // The pin simplifies a body once inlined with
+                                // its whole
+                                // function pipeline: the accepted copy only met
+                                // the
+                                // cleanup list, which
+                                // has no DSE or GVN.
+                                if accepted_light {
                                     modules[at].changed(id);
                                     modules[at]
                                         .invalidate_bodies(&PreservedAnalyses::none().preserve_module::<GlobalsAA>());
+                                    (self.simplify)(module, &mut modules[at], id, "walk.trial.final.");
                                 }
                             }
-                            // The pin simplifies a body once inlined with its
-                            // whole
-                            // function pipeline: the accepted copy only met the
-                            // cleanup list, which
-                            // has no DSE or GVN.
-                            if accepted_light {
-                                modules[at].changed(id);
-                                modules[at]
-                                    .invalidate_bodies(&PreservedAnalyses::none().preserve_module::<GlobalsAA>());
-                                (self.simplify)(module, &mut modules[at], id, "walk.trial.final.");
+                            // The calls left after the splices and the
+                            // simplification (tail-call
+                            // elimination makes a recursive body a loop), as
+                            // CGSCC updates its call graph.
+                            let now = calls_of(&module.context, module.global(id).function().expect("a procedure"));
+                            // A callee the splices or the simplification added,
+                            // with a body: a parameter that
+                            // was a function became the copy's callee, or the
+                            // call
+                            // was devirtualized (a table of
+                            // functions made a switch of calls by
+                            // `jumptableswitch`).
+                            // Or more calls of a callee with a body than before
+                            // the splices: the
+                            // copies brought call
+                            // sites that `InlineFunction` hands to the
+                            // inliner's worklist.
+                            let exposed = now.iter().any(|(callee, count)| {
+                                let before = was.iter().find(|(seen, _)| seen == callee).map_or(0, |&(_, count)| count);
+                                (before == 0 || (spliced && *count > before && !recursive.contains(callee)))
+                                    && module.global(*callee).function().is_some_and(|one| !one.layout().is_empty())
+                            });
+                            live.spliced(module, &mut modules[at], was, now.clone());
+                            if recursive.contains(&id) {
+                                recursive = crate::inline::recursive(module);
+                            }
+                            repeats += 1;
+                            if repeats >= DEVIRT_REPEATS || !exposed {
+                                break;
                             }
                         }
-                        // The calls left after the splices and the
-                        // simplification (tail-call
-                        // elimination makes a recursive body a loop), as
-                        // CGSCC updates its call graph.
-                        let now = calls_of(&module.context, module.global(id).function().expect("a procedure"));
-                        // A callee the splices or the simplification added,
-                        // with a body: a parameter that
-                        // was a function became the copy's callee, or the call
-                        // was devirtualized (a table of
-                        // functions made a switch of calls by
-                        // `jumptableswitch`).
-                        // Or more calls of a callee with a body than before the
-                        // splices: the copies
-                        // brought call sites that `InlineFunction` hands to the
-                        // inliner's worklist.
-                        let exposed = now.iter().any(|(callee, count)| {
-                            let before = was.iter().find(|(seen, _)| seen == callee).map_or(0, |&(_, count)| count);
-                            (before == 0 || (spliced && *count > before && !recursive.contains(callee)))
-                                && module.global(*callee).function().is_some_and(|one| !one.layout().is_empty())
-                        });
-                        live.spliced(module, &mut modules[at], was, now.clone());
-                        if recursive.contains(&id) {
-                            recursive = crate::inline::recursive(module);
-                        }
-                        repeats += 1;
-                        if repeats >= DEVIRT_REPEATS || !exposed {
-                            break;
-                        }
+                    }
+                    round = next;
+                }
+                for (id, spliced_calls) in simplified_after {
+                    (self.simplify)(module, &mut modules[at], id, "walk.");
+                    let now = calls_of(&module.context, module.global(id).function().expect("a procedure"));
+                    live.spliced(module, &mut modules[at], spliced_calls, now);
+                    if recursive.contains(&id) {
+                        recursive = crate::inline::recursive(module);
                     }
                 }
                 // `ArgumentPromotionPass` follows the inliner in the CGSCC

@@ -4,7 +4,7 @@
     tools/pairs/pincount.py LLRM_C [--src DIR] [--level O2] [--jobs N] [--env K=V ...] [--json OUT]
 
 For each `DIR/*.c` (default `ROWS_WORK/base/b`): llrm-cc compiles it for m32 (`-march=i486 -mabi=sysv --isel=dag`) with `--dump`,
-the pin's `llc` (pin.py, explicit m32 target) compiles the dump's last IR (the `switchconv` stage, the one handed to the backend), and
+the pin's `llc` (pin.py, explicit m32 target) compiles the dump's `switchconv` stage (the backend reads the later `constmerge`; same counts), and
 both outputs are counted: the pin's lines that start with a tab and a lowercase letter, ours the indented lines that are not
 directives (`align`, `db`, `dd`, `dw`, `dq`, `org`) or comments. llc runs with `-disable-lsr` (`--pin-args`). Prints the totals, then the programs furthest above the pin.
 `--env` sets variables for llrm-cc only (`LLRM_SRC_ORDER=1`). The IR is ours, so a gap is the backend's, not the optimizer's.

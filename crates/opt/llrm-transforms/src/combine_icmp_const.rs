@@ -59,8 +59,7 @@ pub(crate) fn new_icmp(
     a: Operand,
     b: Operand,
 ) -> Visit {
-    let i1 = c.context.types.int(1);
-    c.replace_with_new(inst, Opcode::ICmp(pred), i1, vec![a, b], Flags::default())
+    c.replace_with_icmp(inst, pred, [a, b], Flags::default())
 }
 
 /// `new TruncInst(x, i1)`.
@@ -69,8 +68,8 @@ fn new_trunc_to_bool(
     inst: InstId,
     x: Operand,
 ) -> Visit {
-    let i1 = c.context.types.int(1);
-    c.replace_with_new(inst, Opcode::Cast(CastOp::Trunc), i1, vec![x], Flags::default())
+    let bool_ty = c.context.types.cmp_result(c.type_of(x));
+    c.replace_with_new(inst, Opcode::Cast(CastOp::Trunc), bool_ty, vec![x], Flags::default())
 }
 
 /// `APInt::isNegatedPowerOf2`.
@@ -410,14 +409,13 @@ fn fold_icmp_div_constant(
         pred = pred.swapped();
     }
 
-    let i1 = c.context.types.int(1);
     let (lo_c, hi_c) = (c.int(ty, lo_bound), c.int(ty, hi_bound));
     let (ge, lt) =
         if div_is_signed { (IntPredicate::Sge, IntPredicate::Slt) } else { (IntPredicate::Uge, IntPredicate::Ult) };
     match pred {
         IntPredicate::Eq => {
             if lo_ov != 0 && hi_ov != 0 {
-                return Some(Visit::Replace(c.int(i1, 0)));
+                return Some(Visit::Replace(c.bool_like(inst, 0)));
             }
             if hi_ov != 0 {
                 return Some(new_icmp(c, inst, ge, x, lo_c));
@@ -429,7 +427,7 @@ fn fold_icmp_div_constant(
         }
         IntPredicate::Ne => {
             if lo_ov != 0 && hi_ov != 0 {
-                return Some(Visit::Replace(c.int(i1, 1)));
+                return Some(Visit::Replace(c.bool_like(inst, 1)));
             }
             if hi_ov != 0 {
                 return Some(new_icmp(c, inst, lt, x, lo_c));
@@ -442,20 +440,20 @@ fn fold_icmp_div_constant(
         IntPredicate::Ult | IntPredicate::Slt => {
             // Low bound is greater than (+1) or less than (-1) the input range.
             if lo_ov == 1 {
-                return Some(Visit::Replace(c.int(i1, 1)));
+                return Some(Visit::Replace(c.bool_like(inst, 1)));
             }
             if lo_ov == -1 {
-                return Some(Visit::Replace(c.int(i1, 0)));
+                return Some(Visit::Replace(c.bool_like(inst, 0)));
             }
             Some(new_icmp(c, inst, pred, x, lo_c))
         }
         IntPredicate::Ugt | IntPredicate::Sgt => {
             // High bound greater than (+1) or less than (-1) the input range.
             if hi_ov == 1 {
-                return Some(Visit::Replace(c.int(i1, 0)));
+                return Some(Visit::Replace(c.bool_like(inst, 0)));
             }
             if hi_ov == -1 {
-                return Some(Visit::Replace(c.int(i1, 1)));
+                return Some(Visit::Replace(c.bool_like(inst, 1)));
             }
             let pred = if pred == IntPredicate::Ugt { IntPredicate::Uge } else { IntPredicate::Sge };
             Some(new_icmp(c, inst, pred, x, hi_c))
@@ -795,8 +793,7 @@ fn fold_icmp_shr_const_const(
         }
     }
     // Shifting const2 will never be equal to const1.
-    let i1 = c.context.types.int(1);
-    Some(Visit::Replace(c.int(i1, u128::from(ne))))
+    Some(Visit::Replace(c.bool_like(inst, u128::from(ne))))
 }
 
 // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp#L2408
@@ -989,8 +986,7 @@ fn fold_icmp_shl_const_const(
         return Some(get_icmp(c, IntPredicate::Eq, shift as u128));
     }
     // Shifting const2 will never be equal to const1.
-    let i1 = c.context.types.int(1);
-    Some(Visit::Replace(c.int(i1, u128::from(ne))))
+    Some(Visit::Replace(c.bool_like(inst, u128::from(ne))))
 }
 
 // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp#L2358
@@ -1227,8 +1223,7 @@ fn fold_icmp_mul_constant(
         let is_square = value == root * root;
         if is_equality(pred) && (nuw || (nsw && value == 0)) {
             if !is_square {
-                let bool_ty = c.context.types.int(1);
-                let constant = c.int(bool_ty, u128::from(pred == IntPredicate::Ne));
+                let constant = c.bool_like(inst, u128::from(pred == IntPredicate::Ne));
                 return Some(Visit::Replace(constant));
             }
             let bound = c.int(ty, root);
@@ -1611,8 +1606,8 @@ fn fold_icmp_and_constant(
             }
             // The original `and` must become dead.
             if one_use_and {
-                let i1 = c.context.types.int(1);
-                let trunc = c.create_cast(inst, CastOp::Trunc, m, i1, Flags::default());
+                let bool_ty = c.context.types.cmp_result(c.type_of(m));
+                let trunc = c.create_cast(inst, CastOp::Trunc, m, bool_ty, Flags::default());
                 return Some(Visit::Replace(c.create_not(inst, trunc)));
             }
         }
@@ -1641,8 +1636,8 @@ fn fold_icmp_and_constant(
                 },
             );
         if let Some((bit, other)) = found {
-            let i1 = c.context.types.int(1);
-            let trunc_y = c.create_cast(inst, CastOp::Trunc, other, i1, Flags::default());
+            let bool_ty = c.context.types.cmp_result(c.type_of(other));
+            let trunc_y = c.create_cast(inst, CastOp::Trunc, other, bool_ty, Flags::default());
             if (value == 0) ^ (pred == IntPredicate::Ne) {
                 let both = c.create_binop(inst, BinaryOp::And, trunc_y, bit, Flags::default());
                 return Some(Visit::Replace(c.create_not(inst, both)));
@@ -1868,12 +1863,11 @@ fn fold_icmp_and_shift(
         }
         if shifted_out {
             // As a special case, the result is always true or false now.
-            let i1 = c.context.types.int(1);
             if pred == IntPredicate::Eq {
-                return Some(Visit::Replace(c.int(i1, 0)));
+                return Some(Visit::Replace(c.bool_like(inst, 0)));
             }
             if pred == IntPredicate::Ne {
-                return Some(Visit::Replace(c.int(i1, 1)));
+                return Some(Visit::Replace(c.bool_like(inst, 1)));
             }
         } else {
             let ty = c.type_of(and);

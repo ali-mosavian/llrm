@@ -1705,6 +1705,27 @@ impl Tti for X86 {
         crate::tti_vector::float_scalarization_overhead(ty, insert, extract, cost_kind)
     }
 
+    /// `X86TTIImpl::getAddressComputationCost` of the pointers of a scalarized
+    /// access: a constant step is hidden by the addressing modes (0, whatever
+    /// the step); another is `address_computation_cost`.
+    fn scalarized_address_cost(
+        &self,
+        stride_bytes: Option<i64>,
+        kind: CostKind,
+    ) -> Cost {
+        match stride_bytes {
+            Some(_) if !(self.size_bytes && kind == CostKind::CodeSize) => Cost::FREE,
+            _ => self.address_computation_cost(kind),
+        }
+    }
+
+    /// `X86TTIImpl::prefersVectorizedAddressing` is `supportsGather()`:
+    /// AVX-512, or AVX2 with fast gathers. The baseline x86-64 has neither,
+    /// so a scalarized load pays no extract of its pointers.
+    fn prefers_vectorized_addressing(&self) -> bool {
+        false
+    }
+
     /// The vectors of a compare are selected where the target has vector values
     /// and says so (`Tuning::vector_compares`).
     fn selects_vector_compares(&self) -> bool {
@@ -1830,6 +1851,36 @@ impl Tti for X86 {
             CostKind::Latency if op == MemoryOp::Load => Some(Cost::of(4)),
             _ => Some(Cost::BASIC),
         }
+    }
+
+    /// `X86TTIImpl::getMemoryOpCost`'s "constant load to vector"
+    /// ([L5845](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L5845)):
+    /// a store of a constant vector also pays the load of that constant, at the
+    /// throughput kind only.
+    fn constant_store_extra_cost(
+        &self,
+        ty: VectorTy,
+        uniform: bool,
+        kind: CostKind,
+    ) -> Cost {
+        if kind != CostKind::RecipThroughput {
+            return Cost::of(0);
+        }
+        if ty.count == 1 {
+            return Cost::of(0);
+        }
+        let lane_bytes = match ty.lane {
+            Ty::Int(bits) => u64::from(bits).div_ceil(8),
+            Ty::Float => 4,
+            _ => 8,
+        };
+        // A uniform constant is loaded once, the widest piece reused by the
+        // rest (`if (IsLoad && OpInfo.isUniform()) return Cost` after the
+        // first).
+        let count = if uniform { ty.count.min((16 / lane_bytes) as u32) } else { ty.count };
+        let bytes = u64::from(count) * lane_bytes;
+        self.vector_memory_op_cost(MemoryOp::Load, VectorTy { count, ..ty }, bytes.next_power_of_two(), kind)
+            .unwrap_or(Cost::of(0))
     }
 
     /// `X86TTIImpl::getCmpSelInstrCost` of an integer vector, the SSE2 rows
@@ -2798,12 +2849,15 @@ impl Tti for X86 {
     }
 
     /// `lea` forms `base + index + displacement` in one instruction, from 16
-    /// bits up: there is no 8-bit `lea`.
+    /// bits up: there is no 8-bit `lea`. Not in long mode, which keeps the
+    /// pin's add: QB m64 was +208, +77, +38, +37 B at O1/O2/O3/Os and no fewer
+    /// instructions with it (2026-12-06; m32 -204 B over the four levels, m16
+    /// -2 B at -Os, kept).
     fn address_form_adds_offsets(
         &self,
         bits: u32,
     ) -> bool {
-        bits >= 16
+        bits >= 16 && !self.quad
     }
 
     /// DEVIATE LU4: real mode keeps the loop as written where LSR's own model

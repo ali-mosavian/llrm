@@ -76,7 +76,7 @@ pub(crate) fn select_min_max_cast(
     let cmp = match get_min_max_pred(found.flavor, found.ordered) {
         Predicate::Int(pred) => c.create_icmp(inst, pred, lhs, rhs),
         Predicate::Float(pred) => {
-            let ty = c.context.types.int(1);
+            let ty = c.context.types.cmp_result(c.type_of(lhs));
             let fmf = c.function.instruction(cond_inst).flags.intersect(Flags::FAST);
             let new = c.insert_before(inst, Opcode::FCmp(pred), ty, vec![lhs, rhs], fmf);
             c.value_of(new)

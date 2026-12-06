@@ -575,3 +575,20 @@ b1:
     assert_eq!(super::SCANS.with(|count| count.get()) - before, 1);
     assert_eq!((to_a.len(), to_b.len()), (3, 1));
 }
+
+/// The return range of a vector `ctlz` was a `range` of the vector type, which
+/// the printer refused ("a range is of an integer type"); the pin states the
+/// lane's: `range(i32 0, 32) <4 x i32>`.
+#[test]
+fn test_a_vector_return_range_is_stated_over_its_lane_type() {
+    let text = ipsccp(
+        "declare <4 x i32> @llvm.ctlz.v4i32(<4 x i32>, i1)
+define <4 x i32> @f(<4 x i32> %x) {
+b0:
+  %r = call <4 x i32> @llvm.ctlz.v4i32(<4 x i32> %x, i1 true)
+  ret <4 x i32> %r
+}
+",
+    );
+    assert!(header(&text, "f").contains("range(i32 0, 32) <4 x i32> @f"), "{text}");
+}

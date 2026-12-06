@@ -142,3 +142,43 @@ fn an_unsigned_vector_convert_rounds_as_the_scalar_one_does() {
     let expected = std::fs::read_to_string(tests.join("vector_uint_to_float.out")).unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
 }
+
+/// sfm16_float's loop (`V[i][0]`, `V[i][1]` at a 44-byte stride, NaN
+/// canonicalization, `(int)a`, `(float)(int)b`) stayed scalar at -O2: 137,291
+/// instructions against 156,876, clang's 136,165. A scalarized load priced 26
+/// where the pin prices 11, and `fptosi <4 x float>` and a float/int bitcast
+/// had no price or selection. It now runs as `cvttps2dq` and `divps` and prints
+/// what gcc -O0 prints. Needs `LLRM_LLC` and a host `cc`.
+#[test]
+fn a_strided_float_fold_with_a_convert_is_vector_code_at_o2() {
+    let llc = tools::llc();
+    let dir = scratch::dir("vector-float-gather");
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c");
+    let asm = dir.join("a.s");
+    let run = tools::cc("x86_64-linux")
+        .env("LLRM_LLC", &llc)
+        .args(["-O2", "-w", "-S", "-o"])
+        .arg(&asm)
+        .arg(tests.join("vector_float_gather_convert.c"))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(&asm).unwrap();
+    assert!(text.contains("cvttps2dq"), "the fold stayed scalar:\n{text}");
+    let object = dir.join("a.o");
+    let run = tools::cc("x86_64-linux")
+        .env("LLRM_LLC", llc)
+        .args(["-m64", "-fno-pic", "-O2", "-w", "-c", "-o"])
+        .arg(&object)
+        .arg(tests.join("vector_float_gather_convert.c"))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let exe = dir.join("a.out");
+    let link =
+        Command::new("cc").args(["-static", "-no-pie", "-o"]).arg(&exe).arg(&object).arg("-lm").output().unwrap();
+    assert!(link.status.success(), "{}", String::from_utf8_lossy(&link.stderr));
+    let out = Command::new(&exe).output().unwrap();
+    let expected = std::fs::read_to_string(tests.join("vector_float_gather_convert.out")).unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
+}
