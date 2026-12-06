@@ -1561,3 +1561,19 @@ fn an_operation_written_in_both_arms_is_widened_once_in_the_flattened_block() {
     assert_eq!(count(&text, "trunc <8 x i32>"), 1, "{text}");
     assert_eq!(count(&text, "select <8 x i1> %0,"), 2, "{text}");
 }
+
+const SHIFTED_ADDRESS: &str = include_str!("../tests/lv/shifted_address.ll");
+
+/// The twiddle load of the butterfly at `j >> shift` (the chroma planes of a
+/// subsampled convert are read the same way): the address's `lshr` and `zext`
+/// were no address arithmetic, so the load was "an access that is not
+/// consecutive". The pin scalarizes the load and replicates the address of each
+/// lane (`VPReplicateRecipe`), shift and extension included.
+#[test]
+fn a_load_at_a_shifted_index_is_scalarized_with_its_address_replicated() {
+    let text = run(SHIFTED_ADDRESS);
+    // Two twiddle loads a lane, replicated address and all.
+    assert_eq!(count(&text, "insertelement <4 x float>"), 8, "{text}");
+    assert_eq!(count(&text, " = lshr i32 %lane.address"), 6, "{text}");
+    assert_eq!(count(&text, "store <4 x float>"), 4, "{text}");
+}

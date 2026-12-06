@@ -890,6 +890,11 @@ fn extract(
             // exit LV-W3b): `fpext`, `fptrunc` and the pointer casts are not
             // widened.
             Opcode::Cast(op) => {
+                // A cast of an address's index (`zext` of `x >> s`) is
+                // replicated with the address, as the binary operations are.
+                if data.result.is_some_and(|result| address_arithmetic(function, header, result)) {
+                    continue;
+                }
                 let kind = interleave::cast_kind(op).ok_or(Skipped("A cast the cost model does not know"))?;
                 let integer_cast = matches!(op, CastOp::SExt | CastOp::ZExt | CastOp::Trunc);
                 if !integer_cast
@@ -1205,9 +1210,10 @@ fn extract(
 /// and `add` that make `&a[i * 8 + 3]` are not widened; each lane of a
 /// scalarized access has its own.
 /// The in-loop instructions `ptr` is computed by, operands first, when they
-/// are address arithmetic (`gep`, integer `add`/`sub`/`mul`/`shl`/`or`,
-/// `sext`/`zext`/`trunc`) of loop-invariant values and the primary induction
-/// `primary_phi` alone: what a replicated address is made of.
+/// are address arithmetic (`gep`, integer
+/// `add`/`sub`/`mul`/`shl`/`lshr`/`ashr`/`or`, `sext`/`zext`/`trunc`) of
+/// loop-invariant values and the primary induction `primary_phi` alone: what a
+/// replicated address is made of.
 fn address_slice(
     function: &Function,
     header: BlockId,
@@ -1234,7 +1240,15 @@ fn address_slice(
         let arithmetic = matches!(
             inst.opcode,
             Opcode::GetElementPtr { .. }
-                | Opcode::Binary(BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Shl | BinaryOp::Or)
+                | Opcode::Binary(
+                    BinaryOp::Add
+                        | BinaryOp::Sub
+                        | BinaryOp::Mul
+                        | BinaryOp::Shl
+                        | BinaryOp::LShr
+                        | BinaryOp::AShr
+                        | BinaryOp::Or,
+                )
                 | Opcode::Cast(CastOp::SExt | CastOp::ZExt | CastOp::Trunc)
         );
         if !arithmetic || depth > 8 {
@@ -1319,7 +1333,15 @@ fn address_arithmetic(
                 function.parent(one.user) == Some(header)
                     && match user.opcode {
                         Opcode::GetElementPtr { .. } => one.index > 0,
-                        Opcode::Binary(BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Shl | BinaryOp::Or)
+                        Opcode::Binary(
+                            BinaryOp::Add
+                            | BinaryOp::Sub
+                            | BinaryOp::Mul
+                            | BinaryOp::Shl
+                            | BinaryOp::LShr
+                            | BinaryOp::AShr
+                            | BinaryOp::Or,
+                        )
                         | Opcode::Cast(CastOp::SExt | CastOp::ZExt | CastOp::Trunc) => {
                             user.result.is_some_and(|result| address_arithmetic(function, header, result))
                         }
