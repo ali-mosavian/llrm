@@ -811,6 +811,42 @@ impl<'a> Solver<'a> {
         self.enter(back);
     }
 
+    /// `isBlockExecutable` of a block of the function `id`, without making it
+    /// the active one.
+    pub fn is_block_executable_ro(
+        &self,
+        id: GlobalId,
+        block: BlockId,
+    ) -> bool {
+        let slot = self.slot(id);
+        if slot == self.active { self.bb_executable.contains(&block) } else { self.parked[slot].bb_executable.contains(&block) }
+    }
+
+    /// `getLatticeValueFor` of a value of the function `id`, without making
+    /// it the active one.
+    pub fn lattice_value_ro(
+        &self,
+        id: GlobalId,
+        value: ValueId,
+    ) -> Lattice {
+        let slot = self.slot(id);
+        let states = if slot == self.active { &self.value_state } else { &self.parked[slot].value_state };
+        states.get(&value).cloned().unwrap_or_default()
+    }
+
+    /// Whether any field of the struct value is overdefined
+    /// (`any_of(getStructLatticeValueFor(A), isOverdefined)`).
+    pub fn struct_lattice_overdefined_in(
+        &self,
+        id: GlobalId,
+        value: ValueId,
+    ) -> bool {
+        let slot = self.slot(id);
+        let states = if slot == self.active { &self.struct_state } else { &self.parked[slot].struct_state };
+        let fields = self.context.types.fields(self.tracked[slot].function.value(value).ty).map_or(0, <[TypeId]>::len);
+        (0..fields as u32).any(|field| states.get(&(value, field)).is_some_and(is_overdefined))
+    }
+
     /// `getConstantOrNull(V)` of a value of the function `id`.
     pub fn get_constant_or_null_in(
         &mut self,
@@ -822,6 +858,11 @@ impl<'a> Solver<'a> {
         let constant = self.get_constant_or_null(value);
         self.enter(back);
         constant
+    }
+
+    /// The module's metadata, as the solve reads it.
+    pub fn metadata(&self) -> &'a [MetadataNode] {
+        self.metadata
     }
 
     /// The module's globals, as the solve reads them.

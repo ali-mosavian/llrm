@@ -80,6 +80,18 @@ use llrm_mir::opcode::{Attribute, Opcode};
 use llrm_mir::context::GlobalId;
 use llrm_support::hash::{HashMap, HashSet};
 
+use std::cell::OnceCell;
+
+use llrm_analysis::blockfreq::BlockFrequencies as Bfi;
+use llrm_mir::codemetrics::{self, CodeMetrics, Query as MetricsQuery};
+use llrm_mir::datalayout::DataLayout;
+use llrm_mir::memory::Callees;
+use llrm_mir::module::{BlockId, ValueId};
+use llrm_mir::tti::{Cost, Tti};
+use llrm_mir::valuelattice::ValueLatticeElement;
+use llrm_mir::valuetracking::AssumptionCache;
+
+use crate::instcostvisitor::{BlockFrequencies, InstCostVisitor, SolverView, VisitorEnv, VisitorLimits};
 use crate::sccpsolver::Solver;
 
 /// `ArgInfo`: a formal argument (its index) and the constant it is given.
@@ -166,6 +178,10 @@ impl Users {
         }
         users
     }
+}
+
+fn has_only_reads_memory(attrs: &[Attribute]) -> bool {
+    has_flag(attrs, "readonly") || has_flag(attrs, "readnone")
 }
 
 fn has_flag(
@@ -293,6 +309,298 @@ fn underlying_global(
             ConstantKind::Expr(ConstantExpr::Cast { value, .. }) => id = *value,
             _ => return None,
         }
+    }
+}
+
+
+/// What the analysis reads besides the solver.
+pub struct Analysis<'e> {
+    pub tti: &'e dyn Tti,
+    pub layout: &'e DataLayout,
+    pub callees: &'e Callees,
+}
+
+/// `Solver` as the visitor reads it, for one function.
+struct View<'s, 'a> {
+    solver: &'s Solver<'a>,
+    id: GlobalId,
+}
+
+impl SolverView for View<'_, '_> {
+    fn is_block_executable(
+        &self,
+        block: BlockId,
+    ) -> bool {
+        self.solver.is_block_executable_ro(self.id, block)
+    }
+
+    fn lattice_value(
+        &self,
+        value: ValueId,
+    ) -> ValueLatticeElement {
+        self.solver.lattice_value_ro(self.id, value)
+    }
+}
+
+/// `BlockFrequencyInfo` of a function, computed when first asked
+/// (`getLatencySavingsForKnownConstants` is reached late).
+struct LazyBfi<'a> {
+    context: &'a llrm_mir::context::Context,
+    globals: &'a [GlobalValue],
+    metadata: &'a [llrm_mir::module::MetadataNode],
+    layout: &'a DataLayout,
+    function: &'a llrm_mir::module::Function,
+    cell: OnceCell<Bfi>,
+}
+
+impl LazyBfi<'_> {
+    fn get(&self) -> &Bfi {
+        self.cell.get_or_init(|| {
+            let bpi = llrm_analysis::bpi::BranchProbabilityInfo::of(
+                llrm_analysis::bpi::Module {
+                    context: self.context,
+                    declarations: self.globals,
+                    metadata: self.metadata,
+                    layout: self.layout,
+                },
+                self.function,
+            );
+            Bfi::of_bpi(self.function, &bpi)
+        })
+    }
+}
+
+impl BlockFrequencies for LazyBfi<'_> {
+    fn block_freq(
+        &self,
+        block: BlockId,
+    ) -> u64 {
+        self.get().get_block_freq(block).get_frequency()
+    }
+
+    fn entry_freq(&self) -> u64 {
+        self.get().get_entry_freq().get_frequency()
+    }
+}
+
+/// The pass's per-function memo and the analysis state that outlives one run.
+#[derive(Default)]
+pub struct Memo {
+    /// `FunctionMetrics`.
+    pub metrics: HashMap<GlobalId, CodeMetrics>,
+}
+
+impl FunctionSpecializer {
+    /// `CodeMetrics` of `id`, analysed once.
+    fn metrics_of(
+        &self,
+        memo: &mut Memo,
+        solver: &Solver,
+        users: &Users,
+        analysis: &Analysis,
+        id: GlobalId,
+    ) -> (bool, CodeMetrics) {
+        if let Some(found) = memo.metrics.get(&id) {
+            return (false, found.clone());
+        }
+        let (context, globals, metadata) = (solver.context(), solver.globals(), solver.metadata());
+        let function = globals[id.0 as usize].function().expect("a body");
+        let assumes = AssumptionCache::of(context, globals, metadata, function).assumes;
+        let effects_free = |inst: InstId| llrm_mir::memory::only_value(context, analysis.callees, function, inst);
+        let eph = codemetrics::collect_ephemeral_values(function, &effects_free, &assumes, &|_| true);
+        let live_uses = |callee: GlobalId| {
+            users.calls.get(&callee).map_or(0, Vec::len) + usize::from(users.address_taken.contains(&callee))
+        };
+        let has_one_live_use = |callee: GlobalId| live_uses(callee) == 1;
+        let query = MetricsQuery {
+            tti: analysis.tti,
+            context,
+            layout: analysis.layout,
+            globals,
+            this: Some(id),
+            has_one_live_use: &has_one_live_use,
+        };
+        let mut metrics = CodeMetrics::default();
+        for &block in function.layout() {
+            metrics.analyze_basic_block(&query, function, block, &eph, false);
+        }
+        memo.metrics.insert(id, metrics.clone());
+        (true, metrics)
+    }
+
+        /// `getInliningBonus`: only a constant that is a function can make an
+    /// indirect call direct.
+    // TODO(funcspec): the pin prices each such call with `getInlineCost`;
+    // until it is ported the bonus of a function constant is 0.
+    fn get_inlining_bonus(
+        &self,
+        _actual: ConstantId,
+    ) -> u32 {
+        0
+    }
+
+    /// `isArgumentInteresting`.
+    fn is_argument_interesting(
+        &self,
+        solver: &mut Solver,
+        id: GlobalId,
+        index: u32,
+    ) -> bool {
+        let function = solver.globals()[id.0 as usize].function().expect("a body");
+        let argument = function.parameters()[index as usize];
+        // No point in specialisation if the argument is unused.
+        if function.users(argument).is_empty() {
+            return false;
+        }
+        let context = solver.context();
+        let ty = function.value(argument).ty;
+        let is_pointer = matches!(context.types.get(ty), llrm_mir::types::Type::Pointer(_));
+        let is_struct = context.types.fields(ty).is_some();
+        let is_scalar = context.types.int_bits(ty).is_some()
+            || matches!(context.types.get(ty), llrm_mir::types::Type::Float(_));
+        if !is_pointer && (!self.options.literal_constant || (!is_scalar && !is_struct)) {
+            return false;
+        }
+        // The solver does not record an argument constructed on the stack.
+        let param_attrs = function.parameter_attrs.get(index as usize).map_or(&[][..], Vec::as_slice);
+        if has_flag(param_attrs, "byval") && !has_only_reads_memory(&function.attrs) {
+            return false;
+        }
+        // For non-argument-tracked functions every argument is overdefined.
+        if !solver.is_argument_tracked_function(id) {
+            return true;
+        }
+        if is_struct {
+            return solver.struct_lattice_overdefined_in(id, argument);
+        }
+        crate::sccpsolver::is_overdefined(&solver.lattice_value_in(id, argument))
+    }
+
+    /// `findSpecializations`: the candidates of `id` into `all`; whether
+    /// there are any.
+    #[allow(clippy::too_many_arguments)]
+    fn find_specializations(
+        &mut self,
+        solver: &mut Solver,
+        users: &Users,
+        analysis: &Analysis,
+        id: GlobalId,
+        func_size: u32,
+        all: &mut Vec<Spec>,
+        spec_map: &mut HashMap<GlobalId, (usize, usize)>,
+    ) -> bool {
+        let mut unique: HashMap<SpecSig, usize> = HashMap::default();
+        let count = solver.globals()[id.0 as usize].function().expect("a body").parameters().len() as u32;
+        let interesting: Vec<u32> = (0..count).filter(|&index| self.is_argument_interesting(solver, id, index)).collect();
+        if interesting.is_empty() {
+            return false;
+        }
+        // `F->users()` runs newest use first.
+        let calls: Vec<(GlobalId, InstId)> = users.calls.get(&id).map_or_else(Vec::new, |one| one.iter().rev().copied().collect());
+        for (caller, call) in calls {
+            let all_globals = solver.globals();
+            let body = all_globals[caller.0 as usize].function().expect("a body");
+            let instruction = body.instruction(call);
+            let (Opcode::Call(info) | Opcode::Invoke(info)) = &instruction.opcode else { continue };
+            // A call site with `minsize` is not specialised.
+            if has_flag(&info.attrs, "minsize") {
+                continue;
+            }
+            // A call that never runs passes nothing worth specialising on.
+            let block = body.parent(call).expect("a call is in a block");
+            if !solver.is_block_executable_in(caller, block) {
+                continue;
+            }
+            let mut sig = SpecSig::default();
+            for &index in &interesting {
+                let operand = llrm_mir::valuetracking::pattern::call_arguments(instruction)[index as usize];
+                let Some(constant) = self.get_candidate_constant(solver, caller, operand) else { continue };
+                sig.args.push(ArgInfo { formal: index, actual: constant });
+            }
+            if sig.args.is_empty() {
+                continue;
+            }
+            if let Some(&at) = unique.get(&sig) {
+                // A recursive call is matched with the best specialisation
+                // once all are known.
+                if caller != id {
+                    all[at].call_sites.push((caller, call));
+                }
+                continue;
+            }
+            let globals = solver.globals();
+            let function = globals[id.0 as usize].function().expect("a body");
+            let growth = self.function_growth.get(&id).copied().unwrap_or(0);
+            let view = View { solver: &*solver, id };
+            let bfi = LazyBfi {
+                context: solver.context(),
+                globals,
+                metadata: solver.metadata(),
+                layout: analysis.layout,
+                function,
+                cell: OnceCell::new(),
+            };
+            let env = VisitorEnv {
+                context: solver.context(),
+                layout: analysis.layout,
+                globals,
+                tti: analysis.tti,
+                function,
+                limits: VisitorLimits {
+                    max_block_predecessors: self.options.max_block_predecessors,
+                    max_incoming_phi_values: self.options.max_incoming_phi_values,
+                    max_discovery_iterations: self.options.max_discovery_iterations,
+                },
+            };
+            let mut visitor = InstCostVisitor::new(env, &view, &bfi);
+            let mut code_size = 0i64;
+            let mut score = 0u32;
+            for arg in &sig.args {
+                let formal = function.parameters()[arg.formal as usize];
+                code_size += visitor.get_code_size_savings_for_arg(formal, arg.actual).value;
+                score += self.get_inlining_bonus(arg.actual);
+            }
+            code_size += visitor.get_code_size_savings_from_pending_phis().value;
+            let code_size_savings = u32::try_from(code_size).expect("savings are not negative");
+            let spec_size = func_size - code_size_savings;
+            let profitable = if self.options.force {
+                true
+            } else if score > self.options.min_inlining_bonus * func_size / 100 {
+                true
+            } else if code_size_savings < self.options.min_code_size_savings * func_size / 100 {
+                false
+            } else {
+                let latency =
+                    u32::try_from(visitor.get_latency_savings_for_known_constants().value).expect("savings are not negative");
+                if latency < self.options.min_latency_savings * func_size / 100
+                    || (growth + spec_size) / func_size > self.options.max_code_size_growth
+                {
+                    false
+                } else {
+                    score += code_size_savings.max(latency);
+                    true
+                }
+            };
+            if !profitable {
+                continue;
+            }
+            let mut spec = Spec {
+                function: id,
+                sig: sig.clone(),
+                call_sites: Vec::new(),
+                clone: None,
+                score,
+                code_size: spec_size,
+            };
+            if caller != id {
+                spec.call_sites.push((caller, call));
+            }
+            all.push(spec);
+            let at = all.len() - 1;
+            unique.insert(sig, at);
+            spec_map.entry(id).and_modify(|one| one.1 = at + 1).or_insert((at, at + 1));
+        }
+        !unique.is_empty()
     }
 }
 
