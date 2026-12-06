@@ -4,8 +4,9 @@
     tools/byte_ratchet.py TARGET [--update] [--jobs N]
 
 A target is a table of tools/byte_ratchet.toml: its corpus, its levels, the commands that build one program and where
-the bytes are read. Ceilings are in tools/byte_ratchet_TARGET.tsv: a number of bytes, or `no:STEP` for a cell that
-does not build. Exit 1 on a cell over its ceiling, a ceiling cell that does not build, an unbuilt cell that does, or a
+the bytes are read; or a `batch` command, run once a level, that writes a `program<TAB>bytes` (or `program<TAB>no:STEP:why`)
+row for every program of the target. Ceilings are in tools/byte_ratchet_TARGET.tsv: a number of bytes, or `no:STEP` for a
+cell that does not build. Exit 1 on a cell over its ceiling, a ceiling cell that does not build, an unbuilt cell that does, or a
 program and a row without each other. A smaller cell passes; --update writes what was measured.
 """
 import argparse
@@ -37,7 +38,7 @@ class Unbuilt:
     why: str
 
 
-def judge(target, levels, ceilings, measured):
+def judge(target, levels, ceilings, measured, unit="B"):
     """(failure lines, cells below their ceiling). `ceilings` and `measured` are {program: [cell per level]}."""
     failures, below = [], 0
     for program in sorted(ceilings.keys() | measured.keys()):
@@ -51,11 +52,11 @@ def judge(target, levels, ceilings, measured):
             cell = f"{target} {program} -{level}:"
             if isinstance(ceiling, str):
                 if not isinstance(got, Unbuilt):
-                    failures.append(f"{cell} builds now ({got} B) but is listed {ceiling}")
+                    failures.append(f"{cell} builds now ({got} {unit}) but is listed {ceiling}")
             elif isinstance(got, Unbuilt):
-                failures.append(f"{cell} did not build ({got.step}: {got.why}), ceiling {ceiling} B")
+                failures.append(f"{cell} did not build ({got.step}: {got.why}), ceiling {ceiling} {unit}")
             elif got > ceiling:
-                failures.append(f"{cell} {got} B, ceiling {ceiling} B (+{got - ceiling})")
+                failures.append(f"{cell} {got} {unit}, ceiling {ceiling} {unit} (+{got - ceiling})")
             elif got < ceiling:
                 below += 1
     return failures, below
@@ -68,8 +69,8 @@ def read(path, levels):
     return {row[0]: [one if one.startswith("no:") else int(one) for one in row[1:]] for row in lines[1:]}
 
 
-def write(path, levels, rows):
-    out = ["# code bytes ceilings; written by tools/byte_ratchet.py --update", "\t".join(["program", *levels])]
+def write(path, levels, rows, what="code bytes"):
+    out = [f"# {what} ceilings; written by tools/byte_ratchet.py --update", "\t".join(["program", *levels])]
     out += ["\t".join([program, *(f"no:{one.step}" if isinstance(one, Unbuilt) else str(one) for one in rows[program])]) for program in sorted(rows)]
     Path(path).write_text("\n".join(out) + "\n")
 
@@ -114,7 +115,48 @@ def cell(config, names, program, level, work):
     return total or Unbuilt("size", "0 bytes")
 
 
+def batch_cells(text):
+    """{program: bytes or Unbuilt} from the rows a batch command wrote: `program<TAB>bytes`, `program<TAB>no:STEP:why`."""
+    out = {}
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        program, value = line.split("\t")[:2]
+        if value.startswith("no:"):
+            step, _, why = value[3:].partition(":")
+            out[program] = Unbuilt(step, why)
+        else:
+            out[program] = int(value)
+    return out
+
+
+def measure_batch(config, names, levels):
+    """One run of the batch command a level, for the whole corpus: {program: [cell per level]}.
+
+    The rows of every level name the same programs; a command that lists different ones at two levels stops the run."""
+    per_level = {}
+    with tempfile.TemporaryDirectory(prefix="byte-ratchet-") as scratch:
+        for level in levels:
+            work = Path(scratch) / level
+            work.mkdir()
+            fill = {**names, "level": config["levels"][level], "work": str(work), "out": str(work / "cells.tsv")}
+            command = [one.format(**fill) for one in config["batch"]["command"]]
+            done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, errors="replace")
+            if done.returncode or not (work / "cells.tsv").exists():
+                sys.exit(f"byte_ratchet: the batch command failed at -{level} (exit {done.returncode}): {(done.stderr + done.stdout)[-600:]}")
+            per_level[level] = batch_cells((work / "cells.tsv").read_text())
+    first = per_level[levels[0]]
+    if not first:
+        sys.exit("byte_ratchet: the corpus is empty")
+    for level in levels:
+        if per_level[level].keys() != first.keys():
+            sys.exit(f"byte_ratchet: the programs of -{level} differ from those of -{levels[0]}")
+    return {program: [per_level[level][program] for level in levels] for program in first}
+
+
 def measure(config, names, jobs):
+    if "batch" in config:
+        return measure_batch(config, names, list(config["levels"]))
     corpus = programs(config)
     if not corpus:
         sys.exit("byte_ratchet: the corpus is empty")
@@ -142,10 +184,10 @@ def main():
         print(f"unbuilt {program} -{level}: {one.step}: {one.why}")
     print(f"{args.target}: {len(measured)} programs, {len(levels) * len(measured)} cells, {len(unbuilt)} unbuilt, {time.time() - start:.0f}s")
     if args.update:
-        write(ceilings_file, levels, measured)
+        write(ceilings_file, levels, measured, config.get("what", "code bytes"))
         print(f"wrote {ceilings_file}")
         return 0
-    failures, below = judge(args.target, levels, read(ceilings_file, levels), measured)
+    failures, below = judge(args.target, levels, read(ceilings_file, levels), measured, config.get("unit", "B"))
     if below:
         print(f"{below} cells are below their ceiling: --update locks them in")
     if failures:
