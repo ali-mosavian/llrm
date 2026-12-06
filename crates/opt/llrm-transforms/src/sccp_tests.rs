@@ -977,3 +977,167 @@ b0:
     let range = b.get_constant_range(false);
     assert_eq!((range.lower, range.upper), (10, 21), "the other copies the original's: {b:?}");
 }
+
+/// A solver over `text` with `tracked` returns and `argument_tracked`
+/// arguments followed, `entry` run, and the solve done; `body` reads or drives
+/// it by name.
+fn with_solved<R>(
+    text: &str,
+    tracked: &[&str],
+    argument_tracked: &[&str],
+    entry: &str,
+    body: impl FnOnce(&mut Solver, &dyn Fn(&str) -> GlobalId, &dyn Fn(&str, &str) -> llrm_mir::module::ValueId) -> R,
+) -> R {
+    let (mut module, predicates) = module_with_predicates(text);
+    let layout = llrm_analysis::testing::layout(&module);
+    let names: Vec<(String, GlobalId)> = module
+        .globals
+        .iter()
+        .enumerate()
+        .filter_map(|(at, global)| global.name.as_deref().map(|name| (name.to_string(), GlobalId(at as u32))))
+        .collect();
+    let id = |name: &str| names.iter().find(|(one, _)| one == name).expect("a global").1;
+    let value_ids: Vec<(String, String, llrm_mir::module::ValueId)> = module
+        .globals
+        .iter()
+        .filter_map(|global| global.function().map(|function| (global.name.as_deref().unwrap().to_string(), function)))
+        .flat_map(|(name, function)| {
+            let results = function.walk().filter_map(|(_, inst)| function.instruction(inst).result);
+            function
+                .parameters()
+                .iter()
+                .copied()
+                .chain(results)
+                .filter_map(|one| function.value(one).name.clone().map(|value| (name.clone(), value, one)))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let value =
+        |function: &str, name: &str| value_ids.iter().find(|(f, v, _)| f == function && v == name).expect("a value").2;
+    let functions = predicates
+        .iter()
+        .map(|(at, info)| (*at, module.globals[at.0 as usize].function().expect("a function"), info))
+        .collect();
+    let env = ModuleEnv {
+        context: &mut module.context,
+        layout: &layout,
+        globals: &module.globals,
+        metadata: &module.metadata,
+    };
+    let mut solver = Solver::module(env, functions).expect("a defined function");
+    for name in tracked {
+        solver.add_tracked_function(id(name));
+    }
+    for name in argument_tracked {
+        solver.add_argument_tracked_function(id(name));
+    }
+    let entry_id = id(entry);
+    let first = module.globals[entry_id.0 as usize].function().unwrap().entry().unwrap();
+    solver.mark_block_executable_in(entry_id, first);
+    solver.solve_while_resolved_undefs_in();
+    body(&mut solver, &id, &value)
+}
+
+const H_CALLED_WITH_2: &str = "define internal i32 @h(i32 %a) {
+b0:
+  %m = mul i32 %a, 5
+  ret i32 %m
+}
+
+define internal i32 @k(i32 %a) {
+b0:
+  %m = mul i32 %a, 5
+  ret i32 %m
+}
+
+define i32 @f() {
+b0:
+  %x = call i32 @h(i32 2)
+  %w = call i32 @k(i32 2)
+  %v = call i32 @k(i32 3)
+  %s = add i32 %x, %w
+  ret i32 %s
+}
+";
+
+/// `getConstantOrNull` of a call the solve proved constant is that constant
+/// whether the solver is asked in place (`get_constant_or_null_in`) or without
+/// switching functions (`constant_or_null_ro`); of one it proved only a range,
+/// neither.
+#[test]
+fn a_call_proved_constant_has_a_constant_and_one_proved_a_range_has_none() {
+    let (ro_x, in_x, ro_w, in_w) = with_solved(H_CALLED_WITH_2, &["h", "k"], &["h", "k"], "f", |solver, id, value| {
+        let (f, x, w) = (id("f"), value("f", "x"), value("f", "w"));
+        (
+            solver.constant_or_null_ro(f, x),
+            solver.get_constant_or_null_in(f, x),
+            solver.constant_or_null_ro(f, w),
+            solver.get_constant_or_null_in(f, w),
+        )
+    });
+    assert!(ro_x.is_some() && ro_x == in_x, "{ro_x:?} {in_x:?}");
+    assert_eq!((ro_w, in_w), (None, None));
+}
+
+const STRUCT_RETURNS: &str = "define internal { i32, i32 } @c() {
+b0:
+  %a = insertvalue { i32, i32 } undef, i32 1, 0
+  %b = insertvalue { i32, i32 } %a, i32 2, 1
+  ret { i32, i32 } %b
+}
+
+define internal { i32, i32 } @n(i32 %x) {
+b0:
+  %a = insertvalue { i32, i32 } undef, i32 %x, 0
+  %b = insertvalue { i32, i32 } %a, i32 2, 1
+  ret { i32, i32 } %b
+}
+
+define i32 @f(i32 %p) {
+b0:
+  %r = call { i32, i32 } @c()
+  %s = call { i32, i32 } @n(i32 %p)
+  ret i32 0
+}
+";
+
+/// A tracked function returning a struct is a constant when every field it
+/// returns is (`isStructLatticeConstant`), and a call's struct value has an
+/// overdefined field when one of the callee's is.
+#[test]
+fn a_struct_return_is_constant_only_when_every_field_is() {
+    let (c, n, over_r, over_s) = with_solved(STRUCT_RETURNS, &["c", "n"], &["c", "n"], "f", |solver, id, value| {
+        // `@f`'s parameter is whatever its caller passes.
+        solver.mark_overdefined_in(id("f"), value("f", "p"));
+        solver.solve_while_resolved_undefs_in();
+        (
+            solver.is_struct_lattice_constant(id("c")),
+            solver.is_struct_lattice_constant(id("n")),
+            solver.struct_lattice_overdefined_in(id("f"), value("f", "r")),
+            solver.struct_lattice_overdefined_in(id("f"), value("f", "s")),
+        )
+    });
+    assert_eq!((c, n), (true, false), "isStructLatticeConstant of @c, @n");
+    assert_eq!((over_r, over_s), (false, true), "an overdefined field of %r, %s");
+}
+
+/// `resetLatticeValueFor`: a call the solver had to give up on (overdefined)
+/// is what its callee returns again, 10, once reset; the lattice only moves
+/// up, so a merge alone would leave it overdefined.
+#[test]
+fn a_reset_call_is_what_its_callee_returns_again() {
+    let (before, after) = with_solved(H_CALLED_WITH_2, &["h"], &["h"], "f", |solver, id, value| {
+        let (f, x) = (id("f"), value("f", "x"));
+        solver.mark_overdefined_in(f, x);
+        let before = solver.constant_or_null_ro(f, x);
+        let call = {
+            let function = solver.globals()[f.0 as usize].function().unwrap();
+            function.walk().find(|&(_, inst)| function.instruction(inst).result == Some(x)).unwrap().1
+        };
+        solver.reset_lattice_value_for(f, call);
+        solver.solve_while_resolved_undefs_in();
+        (before, solver.constant_or_null_ro(f, x))
+    });
+    assert_eq!(before, None, "overdefined has no constant");
+    assert!(after.is_some(), "reset: the call is 10 again");
+}
