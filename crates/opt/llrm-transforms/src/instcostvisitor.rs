@@ -17,6 +17,11 @@
 //! The owner of the cost model of one candidate function; the specializer
 //! (`FunctionSpecializer::findSpecializations`) creates one per specialisation.
 //!
+//! # Example
+//! `%n = fneg float %x` then `%r = fadd float %n, 1.0` with `%x` = 3.0 save 2
+//! of code size and 6 of latency: unit test `an_fneg_of_a_known_float_folds` in
+//! `crates/opt/llrm-transforms/src/instcostvisitor_tests.rs`.
+//!
 //! # See also
 //! - Uses: [`llrm_mir::instructioncost`], [`llrm_mir::constantfolding`],
 //!   [`llrm_mir::simplify`], [`llrm_mir::valuelattice`]
