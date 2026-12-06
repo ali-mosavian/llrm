@@ -611,6 +611,10 @@ pub fn commutative(what: &Semantics) -> bool {
                     | "pmullw"
                     | "pmulhw"
                     | "pmulhuw"
+                    | "pminub"
+                    | "pmaxub"
+                    | "pminsw"
+                    | "pmaxsw"
                     | "pmuludq"
             )
         ))
