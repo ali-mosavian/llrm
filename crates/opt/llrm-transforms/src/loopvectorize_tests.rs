@@ -1545,3 +1545,19 @@ fn two_adds_of_the_same_operands_are_widened_once_with_the_common_flags() {
     assert_eq!(count(&text, "add <8 x i16>"), 2, "{text}");
     assert_eq!(count(&text, "add nsw <8 x i16>"), 0, "{text}");
 }
+
+/// The widened-operation cse (`made_before`) takes the earlier operation to
+/// dominate the later one. It holds because the arms of an if are flattened
+/// into the loop's one block first (LV-D2), in source order: the product and
+/// the truncate written in both arms are one each, the product keeps only the
+/// flags both had, and the two phis stay selects by the compare's mask (the
+/// select's operands include it, so the key tells them apart).
+#[test]
+fn an_operation_written_in_both_arms_is_widened_once_in_the_flattened_block() {
+    let text = run_compares(include_str!("../tests/lv/cse_arms.ll"));
+    assert!(!text.contains("label %up") && !text.contains("label %down"), "{text}");
+    assert_eq!(count(&text, "mul <8 x i32>"), 1, "{text}");
+    assert_eq!(count(&text, "mul nsw <8 x i32>"), 0, "{text}");
+    assert_eq!(count(&text, "trunc <8 x i32>"), 1, "{text}");
+    assert_eq!(count(&text, "select <8 x i1> %0,"), 2, "{text}");
+}

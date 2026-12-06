@@ -781,7 +781,11 @@ pub struct Tuning {
     /// sizes the widest VF by the smallest type of the loop. false: the pin's
     /// x86 (the widest type, so a byte sum into an `i64` stays at VF 2).
     /// DEVIATE LV-BW (owner x86-m64, exit 2026-12-31 or when the pin's
-    /// instructions:u on dot and scroll are within 1%; measured 2026-12-01 at
+    /// instructions:u on dot and scroll are within 1%; A/B 2026-12-06 at
+    /// 6fd4ef2936, one binary, off vs on over 669 cells: on wins 14 of the 21
+    /// moved cells, early_exit_widths +27.5%, dot +5.7%, scroll +4.1%,
+    /// loop_epilogue_sum +3.6% if off; QB m64 bytes off +928 B O2, +1040 B O3
+    /// (video.c +880 B); measured 2026-12-01 at
     /// 8839355d1e, native m64 bench, the pin's instructions:u over ours: O2
     /// 1.165 (dot 1.538), O3 1.110 (scroll 1.238)): the pin's own
     /// `-vectorizer-maximize-bandwidth`, a tuning limit, not a new rule.
@@ -2070,6 +2074,8 @@ pub struct Argument {
     pub integer: bool,
     pub pointer: bool,
     pub floating: bool,
+    /// A 128-bit vector: a vector register's width.
+    pub vector: bool,
     /// The front end passes it in memory whatever it is (a struct by value).
     pub memory: bool,
 }
