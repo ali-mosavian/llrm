@@ -130,7 +130,7 @@ def opt(passes: str, text: str, of: Target | None = None, extra: list[str] | Non
 
 
 def backend_ir(dump: Path) -> Path | None:
-    """The IR a `--dump` hands to the backend: the `switchconv` stage, whatever number the pipeline gives it."""
+    """The `switchconv` stage of a `--dump`, whatever number the pipeline gives it. Not the last stage: `globaldce` and `constmerge` follow, and the backend reads `constmerge`. Same pin counts on both (QB m32/m64 O2, 126 modules, 2026-12-06)."""
     found = sorted(dump.glob("*-switchconv.ll"))
     return found[-1] if found else None
 
