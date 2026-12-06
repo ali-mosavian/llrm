@@ -66,10 +66,12 @@
 //!    [L256](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L256)).
 //! 7. `getMRVFunctionsTracked` is visited in module order (a `SmallPtrSet` in
 //!    the pin); which returns are zapped does not depend on it.
-//! 9. A function the specializer found dead is not erased (erasing renumbers
-//!    the module's globals under the program pass's analyses): its entry never
-//!    runs, so the rewrite empties it to `unreachable`, the calls left to it
-//!    are poison, and GlobalDCE deletes it. Exit: a module global erase.
+//! 9. DEVIATE IPSCCP-DEAD-FN midend 2026-12-31 (row IPSCCP-DEAD-FN): a function
+//!    the specializer found dead is not erased (erasing renumbers the module's
+//!    globals under the program pass's analyses and the ids this pass
+//!    returns): its entry never runs, so the rewrite empties it to
+//!    `unreachable`, the calls left to it are poison, and GlobalDCE deletes
+//!    it. Exit: a module global erase.
 //! 8. What [`run_ipsccp`] returns is every body it edited; the pin's
 //!    `MadeChanges` leaves out a non-pointer argument replaced
 //!    ([L199](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L199)).
