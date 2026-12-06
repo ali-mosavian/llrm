@@ -296,6 +296,15 @@ impl CombineHooks for X86Lowering<'_> {
         false
     }
 
+    /// The masks `x86_shuffle` lowers (DEVIATE X86V3, narrowed).
+    fn lowers_shuffle_in_registers(
+        &self,
+        mask: &[i32],
+        vt: EVT,
+    ) -> bool {
+        super::x86_shuffle::lowers_in_registers(vt, mask)
+    }
+
     /// `X86TargetLowering::shouldNormalizeToSelectSequence` is true unless CCMP
     /// (APX) keeps the `and`/`or` tree.
     ///
@@ -1003,6 +1012,7 @@ impl Hooks for X86Lowering<'_> {
                 super::x86_vshift::lower_vector_shift(dag, node)
             }
             ISD::BuildVector => lower_build_vector_splat(dag, node),
+            ISD::VectorShuffle => super::x86_shuffle::lower_vector_shuffle(dag, node),
             ISD::Mul if dag.value_type(node) == EVT::Simple(MVT::V4I32) => Some(lower_mul_v4i32(dag, node)),
             ISD::Mul if dag.value_type(node) == EVT::Simple(MVT::V16I8) => Some(lower_mul_v16i8(dag, node)),
             ISD::Mul if dag.value_type(node) == EVT::Simple(MVT::V2I64) => Some(lower_mul_v2i64(dag, node)),

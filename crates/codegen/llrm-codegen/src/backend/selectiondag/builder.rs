@@ -4632,7 +4632,8 @@ impl Builder<'_> {
     }
 
     /// `visitInsertElement`: `INSERT_VECTOR_ELT` of the vector, the element and
-    /// the index, which is a constant here (a variable index is refused).
+    /// the index (`getZExtOrTrunc` to `getVectorIdxTy`, the pointer-sized
+    /// integer).
     fn visit_insert_element(
         &mut self,
         instruction: &llrm_mir::module::Instruction,
@@ -4640,25 +4641,29 @@ impl Builder<'_> {
         let vector = self.get_value(instruction.operands[0])?;
         let element = self.get_value(instruction.operands[1])?;
         let index = self.get_value(instruction.operands[2])?;
-        let Some(at) = self.dag.constant(index) else { return Err(Refused("an insertelement at a variable index")) };
         // `getVectorIdxTy`: the pointer-sized integer.
-        let index = self.dag.get_constant(at, self.target.dag.pointer);
+        let index = match self.dag.constant(index) {
+            Some(at) => self.dag.get_constant(at, self.target.dag.pointer),
+            None => self.dag.get_zext_or_trunc(index, self.target.dag.pointer),
+        };
         let vt = self.dag.value_type(vector);
         let node = self.dag.get_node(ISD::InsertVectorElt, vt, &[vector, element, index]);
         self.set_value(instruction.result.expect("an insertelement has a result"), node);
         Ok(())
     }
 
-    /// `visitExtractElement`: `EXTRACT_VECTOR_ELT` of the vector and the index,
-    /// which is a constant here (a variable index is refused).
+    /// `visitExtractElement`: `EXTRACT_VECTOR_ELT` of the vector and the index
+    /// (`getZExtOrTrunc` to `getVectorIdxTy`).
     fn visit_extract_element(
         &mut self,
         instruction: &llrm_mir::module::Instruction,
     ) -> Result<(), Refused> {
         let vector = self.get_value(instruction.operands[0])?;
         let index = self.get_value(instruction.operands[1])?;
-        let Some(at) = self.dag.constant(index) else { return Err(Refused("an extractelement at a variable index")) };
-        let index = self.dag.get_constant(at, self.target.dag.pointer);
+        let index = match self.dag.constant(index) {
+            Some(at) => self.dag.get_constant(at, self.target.dag.pointer),
+            None => self.dag.get_zext_or_trunc(index, self.target.dag.pointer),
+        };
         let element = self.dag.value_type(vector).element();
         let node = self.dag.get_node(ISD::ExtractElement, element, &[vector, index]);
         self.set_value(instruction.result.expect("an extractelement has a result"), node);

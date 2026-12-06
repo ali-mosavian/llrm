@@ -37,7 +37,8 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         flags: SDNodeFlags,
     ) -> Option<(ISD, SDValue, SDValue)> {
         let vt = self.dag.value_type(lhs);
-        if !vt.is_floating_point() {
+        // `VT.isFloatingPoint()`: a float vector counts.
+        if !(if vt.is_vector() { vt.element() } else { vt }).is_floating_point() {
             return None;
         }
         // Check for x CC y ? x : y.
