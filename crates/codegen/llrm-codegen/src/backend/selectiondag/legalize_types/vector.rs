@@ -85,6 +85,11 @@ pub(super) fn is_elementwise(op: ISD) -> bool {
             | ISD::BitReverse
             | ISD::Abs
             | ISD::AbsMinPoison
+            // `WidenVecRes_Binary`'s saturating arithmetic.
+            | ISD::SAddSat
+            | ISD::UAddSat
+            | ISD::SSubSat
+            | ISD::USubSat
     )
 }
 

@@ -129,6 +129,14 @@ pminub	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pminub_xmm_xmmm128
 pmaxub	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pmaxub_xmm_xmmm128
 pminsw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pminsw_xmm_xmmm128
 pmaxsw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pmaxsw_xmm_xmmm128
+paddusb	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Paddusb_xmm_xmmm128
+paddusw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Paddusw_xmm_xmmm128
+paddsb	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Paddsb_xmm_xmmm128
+paddsw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Paddsw_xmm_xmmm128
+psubusb	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Psubusb_xmm_xmmm128
+psubusw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Psubusw_xmm_xmmm128
+psubsb	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Psubsb_xmm_xmmm128
+psubsw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Psubsw_xmm_xmmm128
 psllw	binary	x/^0,i	128	sse_arith	-	-	-	-/-	Psllw_xmm_imm8
 pslld	binary	x/^0,i	128	sse_arith	-	-	-	-/-	Pslld_xmm_imm8
 psllq	binary	x/^0,i	128	sse_arith	-	-	-	-/-	Psllq_xmm_imm8

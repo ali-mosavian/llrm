@@ -1094,6 +1094,28 @@ impl TargetLowering {
         t.set_ops(&[ISD::SMin, ISD::SMax, ISD::UMin, ISD::UMax], &vectors, Action::Expand);
         t.set_ops(&[ISD::SMin, ISD::SMax], &[MVT::V8I16], Action::Legal);
         t.set_ops(&[ISD::UMin, ISD::UMax], &[MVT::V16I8], Action::Legal);
+        // `paddusb`, `paddsb`, `psubusb`, `psubsb` and the word forms are the
+        // only vector saturating arithmetic; the rest is `LowerADDSAT`'s
+        // `expandAddSubSat`.
+        let saturating = [ISD::SAddSat, ISD::UAddSat, ISD::SSubSat, ISD::USubSat];
+        t.set_ops(&saturating, &vectors, Action::Expand);
+        t.set_ops(&saturating, &[MVT::V16I8, MVT::V8I16], Action::Legal);
+        // `initActions`: the add and subtract with overflow default to expand
+        // for every type, vectors too (the expansion above makes them).
+        t.set_ops(
+            &[
+                ISD::SAddO,
+                ISD::SSubO,
+                ISD::UAddO,
+                ISD::USubO,
+                ISD::UAddOCarry,
+                ISD::USubOCarry,
+                ISD::SAddOCarry,
+                ISD::SSubOCarry,
+            ],
+            &vectors,
+            Action::Expand,
+        );
         // A `BUILD_VECTOR` is selected by no pattern: the legalizer expands a
         // constant one to a pool load (`ExpandBUILD_VECTOR`) and any other
         // through the stack (`ExpandVectorBuildThroughStack`). DEVIATE X86V3
@@ -1833,6 +1855,22 @@ mod tests {
         let x86 = TargetLowering::x86_64_vectors(Features::default(), MVT::I64);
         for vt in [MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64, MVT::V4I16, MVT::V8I32] {
             for op in [ISD::CtPop, ISD::CtLz, ISD::CtTz, ISD::BSwap, ISD::BitReverse, ISD::Abs] {
+                assert_eq!(x86.operation_action(op, EVT::Simple(vt)), Action::Expand, "{op:?} {vt:?}");
+            }
+        }
+    }
+
+    /// SSE2 has the saturating byte and word arithmetic; the rest of the
+    /// vector types are expanded. They were `Emit(Unmapped("PADDUSWrm"))`,
+    /// `CannotSelect("UAddSat")` and the like.
+    #[test]
+    fn x86_expands_the_vector_saturating_arithmetic_it_has_no_instruction_for() {
+        let x86 = TargetLowering::x86_64_vectors(Features::default(), MVT::I64);
+        for op in [ISD::SAddSat, ISD::UAddSat, ISD::SSubSat, ISD::USubSat] {
+            for vt in [MVT::V16I8, MVT::V8I16] {
+                assert_eq!(x86.operation_action(op, EVT::Simple(vt)), Action::Legal, "{op:?} {vt:?}");
+            }
+            for vt in [MVT::V4I32, MVT::V2I64, MVT::V4I16, MVT::V8I8, MVT::V8I32] {
                 assert_eq!(x86.operation_action(op, EVT::Simple(vt)), Action::Expand, "{op:?} {vt:?}");
             }
         }
