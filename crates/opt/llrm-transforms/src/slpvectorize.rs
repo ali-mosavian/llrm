@@ -153,7 +153,12 @@ fn worthwhile(
                 Operand::Constant(id) if is_scalar_constant(context, id)
             ),
         );
-    constants && vector.value - scalar.value * i64::from(vf) < -COST_THRESHOLD
+    // The vector store of a constant also pays the load of it where the
+    // target says (x86's `getMemoryOpCost` with a constant `OperandValueInfo`);
+    // the scalar one already does (`memory_op_cost`'s `stored_constant`).
+    let vector_extra =
+        if constants { tti.constant_store_extra_cost(VectorTy { lane, count: vf }, kind).value } else { 0 };
+    constants && vector.value + vector_extra - scalar.value * i64::from(vf) < -COST_THRESHOLD
 }
 
 fn is_scalar_constant(

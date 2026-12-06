@@ -626,3 +626,93 @@ exit:
     assert!(text.contains("phi <2 x float>"), "premise: the tree is vectorized\n{text}");
     assert_eq!(llrm_mir::verify::verify(&module), Vec::<String>::new(), "{text}");
 }
+
+/// Functions of consecutive constant stores (`const_store_shapes.ll`: i8 to
+/// i64, float and double, 2, 3, 4 and 8 of them) and the vector stores the
+/// pin's `opt -passes=slp-vectorizer` makes of them at x86-64 (shape only).
+/// The pin keeps two constant stores of an integer scalar: the vector store
+/// pays the load of its constant (`getMemoryOpCost` with a constant operand:
+/// 2 against 2 scalar stores, not below the threshold). Left out: `<2 x float>`
+/// (DEVIATE X86V4-HALF, no selection) and `<4 x i64>`, two registers wide
+/// (the pin's store-chain driver probes past the register width).
+const PIN_CONST_STORE_SHAPES: &[(&str, &[&str])] = &[
+    ("f_i8_2_same_nat", &[]),
+    ("f_i8_2_diff_nat", &[]),
+    ("f_i8_3_same_nat", &[]),
+    ("f_i8_3_diff_nat", &[]),
+    ("f_i8_4_same_nat", &["4 x i8"]),
+    ("f_i8_4_diff_nat", &["4 x i8"]),
+    ("f_i8_8_same_nat", &["8 x i8"]),
+    ("f_i8_8_diff_nat", &["8 x i8"]),
+    ("f_i16_2_same_nat", &[]),
+    ("f_i16_2_diff_nat", &[]),
+    ("f_i16_3_same_nat", &[]),
+    ("f_i16_3_diff_nat", &[]),
+    ("f_i16_4_same_nat", &["4 x i16"]),
+    ("f_i16_4_diff_nat", &["4 x i16"]),
+    ("f_i16_8_same_nat", &["8 x i16"]),
+    ("f_i16_8_diff_nat", &["8 x i16"]),
+    ("f_i32_2_same_nat", &[]),
+    ("f_i32_2_diff_nat", &[]),
+    ("f_i32_3_same_nat", &[]),
+    ("f_i32_3_diff_nat", &[]),
+    ("f_i32_4_same_nat", &["4 x i32"]),
+    ("f_i32_4_diff_nat", &["4 x i32"]),
+    ("f_i32_8_same_nat", &["4 x i32", "4 x i32"]),
+    ("f_i32_8_diff_nat", &["4 x i32", "4 x i32"]),
+    ("f_i64_2_same_nat", &[]),
+    ("f_i64_2_diff_nat", &[]),
+    ("f_i64_3_same_nat", &[]),
+    ("f_i64_3_diff_nat", &[]),
+    ("f_i64_4_diff_nat", &[]),
+    ("f_i64_8_diff_nat", &[]),
+    ("f_float_4_same_nat", &["4 x float"]),
+    ("f_float_4_diff_nat", &["4 x float"]),
+    ("f_float_8_same_nat", &["4 x float", "4 x float"]),
+    ("f_float_8_diff_nat", &["4 x float", "4 x float"]),
+    ("f_double_2_same_nat", &["2 x double"]),
+    ("f_double_2_diff_nat", &["2 x double"]),
+    ("f_double_3_same_nat", &["2 x double"]),
+    ("f_double_3_diff_nat", &["2 x double"]),
+    ("f_double_4_same_nat", &["2 x double", "2 x double"]),
+    ("f_double_4_diff_nat", &["2 x double", "2 x double"]),
+    ("f_double_8_same_nat", &["2 x double", "2 x double", "2 x double", "2 x double"]),
+    ("f_double_8_diff_nat", &["2 x double", "2 x double", "2 x double", "2 x double"]),
+];
+
+/// Two constant `i32` stores became `store <2 x i32>`, 2 `movq` of a loaded
+/// constant where the pin keeps the 2 scalar stores: every VF2 integer
+/// constant window and the other shapes of `PIN_CONST_STORE_SHAPES`.
+#[test]
+fn constant_stores_are_vectorized_where_the_pin_does_at_x86_64() {
+    use llrm_mir::tti::Tti as _;
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64")
+        .unwrap()
+        .with_tuning(llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN });
+    assert!(tti.vector_values(), "x86-64 holds SSE2 vectors");
+    let mut module = parsed(include_str!("../tests/slp/const_store_shapes.ll"));
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    let mut shapes: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+    let mut current = String::new();
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("define void @") {
+            current = rest.split('(').next().unwrap().to_owned();
+            shapes.entry(current.clone()).or_default();
+        } else if let Some(rest) = line.trim().strip_prefix("store <") {
+            let shape = rest.split('>').next().unwrap().to_owned();
+            shapes.get_mut(&current).unwrap().push(shape);
+        }
+    }
+    let wrong: Vec<String> = PIN_CONST_STORE_SHAPES
+        .iter()
+        .filter_map(|(name, want)| {
+            let mut got = shapes[*name].clone();
+            got.sort();
+            (got != *want).then(|| format!("{name}: pin {want:?}, here {got:?}"))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
