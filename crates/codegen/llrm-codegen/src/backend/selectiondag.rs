@@ -204,11 +204,11 @@ pub mod x86_lowering;
 #[path = "../../../../target/llrm-x86-backend/src/nodes.rs"]
 pub mod x86_nodes;
 #[cfg(test)]
-#[path = "../../../../target/llrm-x86-backend/src/x86_vsetcc.rs"]
-pub mod x86_vsetcc;
-#[cfg(test)]
 #[path = "../../../../target/llrm-x86-backend/src/x86_shuffle.rs"]
 pub mod x86_shuffle;
+#[cfg(test)]
+#[path = "../../../../target/llrm-x86-backend/src/x86_vsetcc.rs"]
+pub mod x86_vsetcc;
 #[cfg(test)]
 #[path = "../../../../target/llrm-x86-backend/src/x86_vshift.rs"]
 pub mod x86_vshift;
