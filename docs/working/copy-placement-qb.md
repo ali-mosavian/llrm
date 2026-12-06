@@ -1,6 +1,6 @@
 # Backend copy placement on QB code (2026-12-06)
 
-TL;DR: on the same IR the QB backend is not behind the pin at the coalescer: m64 O2 over the 126 hostperf modules ours is 0.03% under the pin (m32 2.0% under), and the +634 "Coalescer" gap of the pass trace does not reproduce. What is left is `voice` (m64 +439 instr, +2.8%; m32 +70, +0.4%). One real cause found and fixed: tail merge never merged indirect calls.
+TL;DR: on the same IR the QB backend is not behind the pin at the coalescer: m64 O2 over the 126 hostperf modules ours is 0.03% under the pin (m32 1.3% under), and the +634 "Coalescer" gap of the pass trace does not reproduce. What is left is `voice` (m64 +439 instr, +2.8%; m32 +70, +0.4%). One real cause found and fixed: tail merge never merged indirect calls.
 
 ## Instrument (verified)
 
@@ -22,7 +22,7 @@ The pass trace (`pass-trace-qb.md`) compares ours' LIR with the pin's MIR from d
 | m32 O2 synth.c `voice` | 17374 | 17444 |
 | m32 O2 synth.c `render` | 439 | 448 |
 | m64 O2, 126 QB modules, pin with `dso_local` | 111151 | 111122 |
-| m32 O2, 126 QB modules (sysv, stripped IR) | 129568 | 126991 |
+| m32 O2, 126 QB modules, ours = the product object | 129568 | 127870 |
 
 - Per-stage LIR/MIR counts after PhiElimination put ours under the pin through the coalescer (14802 vs 15196 instructions, 1350 vs 1689 copies at m64 `voice`) and at the rewriter (18541 vs 18935). The object is still +439: the stage counts do not count the same things (the pin's include `KILL`/`IMPLICIT_DEF` and fall-through jumps), so no first-diverging stage is claimed.
 - Object opcodes at m64 `voice`: reg-to-reg `mov` +84, loads +187, stores +164, `rep` +24 against `call` -24 (memcpy sites). The pin's tail merge saves 976 instructions there (`-enable-tail-merge=false`: 16625); ours saves less. Cause of the rest: unverified (spill/reload count and tail merge are the candidates; `allocate@11` and `jumps@17` are Partial).
@@ -30,7 +30,7 @@ The pass trace (`pass-trace-qb.md`) compares ours' LIR with the pin's MIR from d
 
 ## Correction (same day)
 
-The first totals (125171 vs 123777 at m64, 142937 vs 140381 at m32) were wrong twice. The set was 161 sources of the whole tree with one flag set and a directory per basename: 68 were not in the product build (`ui/*`, `lib/*`, `ide32`), 33 of the 126 were missing, and the `string.c`/`window.c`/`pXXX.c` pairs overwrote each other. And the m64 pin side lacked `dso_local` (above). On the 126 with their own flags: m64 pin 112464 without and 111151 with `dso_local`, ours 111122; m32 pin 129568, ours 126991. Another worker's totals (m64 pin 108830, ours 109749; m32 -0.13%) differ from both in the absolute counts, so their basis is not mine: not reconciled. Worst modules m64: `synth` +435, `refs` +94, `suggest` +65; m32: `gfxstmt` +213, `synth` +85. The `voice` numbers are unchanged by `dso_local` (`voice` is internal to its module).
+The first totals (125171 vs 123777 at m64, 142937 vs 140381 at m32) were wrong twice. The set was 161 sources of the whole tree with one flag set and a directory per basename: 68 were not in the product build (`ui/*`, `lib/*`, `ide32`), 33 of the 126 were missing, and the `string.c`/`window.c`/`pXXX.c` pairs overwrote each other. And the m64 pin side lacked `dso_local` (above). On the 126 with their own flags: m64 pin 112464 without and 111151 with `dso_local`, ours 111122; m32 pin 129568, ours 127870 (the product object; `llrm-llc --no-midend` needs `-mstack-alignment=16`, which the driver passes, and the IR with ` cc 100N` kept: without both it read 126991, a fake -2.0%). Another worker's totals (m64 pin 108830, ours 109749; m32 -0.13%) differ from both in the absolute counts, so their basis is not mine: not reconciled. Worst modules m64: `synth` +435, `refs` +94, `suggest` +65; the m32 per-module list was read off the wrong object and is not redone. The `voice` numbers are unchanged by `dso_local` (`voice` is internal to its module).
 
 ## Fixed: indirect calls never tail-merged
 
@@ -44,11 +44,22 @@ Instructions saved by tail merge (off/on; pin `-enable-tail-merge=false`, ours w
 - The pin's `HoistCommonCode` saves 161 (m64) and 102 (m32) over the 126, block reordering 60 and 56; ours has the hoist for inserted moves only (D20 and `row82-plan.md` item 8). Not translated.
 `voice` remains +439 at m64 (+152 with tail merge off on both sides, +287 from the merge). Its cause is not found.
 
+## Fixed: addresses sunk again after the late branches
+
+m32 `oper_f_cmp` (+2 instructions a function over the pin, the `sunkaddr` case): `cgpaddr` ran with each `abs` still a `select`, then `cgpselectarms` (CS2) and the late `selectoptimize` made them branches. The `s + 8` of the entry was now read by a store three blocks later and held in a register (`lea`, one more callee-saved register). The pin's `CodeGenPrepare` never sees those branches (isel makes them). Fix: `CgpAddrAfterBranches` runs `cgpaddr` again after them, on targets without a priced scaled index (m16's `sunk_priced` grew `sum_three` 399 to 413 B with it, so it keeps one run). QB 126 units, product objects, instructions (.text bytes), before to after:
+
+| | m32 | m64 |
+|---|--:|--:|
+| O1 | 113641 to 113463 (-368 B) | 98601 (0) |
+| O2 | 127870 to 127647 (-1162 B) | 111123 to 111043 (-145 B) |
+| O3 | 132180 to 132016 (-736 B) | 120808 to 120718 (-200 B) |
+
+m64 `voice` 16088 to 16013 (pin 15649). Modules that grew (`path` +14 at m32, `declare` +14, `exec_loop` +16 at m64) moved toward the pin's counts. Executed instructions (instr:u) not measured. Object A/B over the sweep corpus (O2): x86-64, arm64, m16, z80, 6502, wasm identical; x86-32 one object (`fselect`, -8 B). Test: `x86_m32_address_across_late_branch.rs` fails with the second run removed (`lea esi, [ecx+8]`). The deviation C1 itself (isel rebuilding the address) is not what is left here: the pass already sinks, it ran too early.
+
 ## Small cases that remain (not fixed)
 
 - m64 `string.c` `strcpy` (in `lib/`, not in the hostperf product): the pin tail-calls `memcpy` (`returned` argument), ours called and moved the result (5 vs 11 instructions). Fixed in `acb95212d9`: no change over the 126 at m32 and m64 .text, `arena_grow` +1 instruction at m64 (the pin's 49), objects of the other targets identical.
 - m64 `refs.c` `path` (+47) has 33 more `lea`: isel makes `mul 24` as two leas at each use where the pin keeps one pointer.
-- m32 `oper_f_cmp_*` (+10, +27%): the pin's CodeGenPrepare sinks a `gep` into its use block (`sunkaddr`), ours holds it in a register (`cgpaddr` DEVIATE C1).
 
 ## Not run
 
