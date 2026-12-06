@@ -130,11 +130,14 @@ pub fn run_with(
     asm: &mut Asm,
     known_loads: bool,
 ) {
-    // DEVIATE 6502-RET-TAIL (owner 6502-selectjoin, exit 2026-11-20: the shared
+    // DEVIATE 6502-RET-TAIL (owner 6502, exit 2026-12-31: the shared
     // post-allocation `latetaildup` on the 6502 flow, step 5): the pin's late
     // TailDuplicate copies a return block into the block that falls into it;
     // that block's code is only known here, so the copy is kept when the whole
-    // pass list leaves fewer bytes.
+    // pass list leaves fewer bytes. Measured 2026-12-06, off (an env switch on
+    // one binary), 81 programs at pad 0: 0 B and 0 clk at every level;
+    // `tests/return_tail_of_a_select.rs` is the pattern it serves (-1 B,
+    // -6 clk a returned bool select), which no corpus program holds now.
     let mut copied = asm.clone();
     if duplicate_return_tail_into_fall_through(&mut copied) {
         run_passes(&mut copied, known_loads);
@@ -788,10 +791,12 @@ fn pure_writes(inst: &Inst) -> Option<Writes> {
 /// runs `MachineLateInstrsCleanup`, `BranchFolder`, `TailDuplicate` and
 /// `MachineCopyPropagation` only.
 ///
-/// DEVIATE 6502-DEAD-WRITE (owner llrm-target-6502, exit 2026-11-20; 6502 only,
+/// DEVIATE 6502-DEAD-WRITE (owner llrm-target-6502, exit 2026-12-31; 6502 only,
 /// no other target runs this pass): the same rule over the registers and flags
 /// the instruction writes, in the asm; exit: a post-allocation dead-def
-/// elimination on machine IR.
+/// elimination on machine IR. Measured 2026-12-06, the pass off (an env switch
+/// on one binary), 81 programs at pad 0: +1,103 B at -Os (61 programs move),
+/// +1,458 B at -O1, +1,557 B at -O2/-O3 (div_constants_long +264..+328).
 pub fn drop_dead_writes(asm: &mut Asm) {
     let mut at = asm.lines.len();
     while at > 0 {
