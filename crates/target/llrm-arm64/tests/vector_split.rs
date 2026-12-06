@@ -468,3 +468,20 @@ fn a_sixteen_lane_splat_made_in_another_block_multiplies_by_element() {
     let by_element = text.lines().filter(|l| l.trim_start().starts_with("mul v") && l.contains(".s[0]")).count();
     assert_eq!(by_element, 4, "{text}");
 }
+
+/// `select (fcmp oge x, 255), 255, x` of `<4 x float>`: the select became a
+/// `pseudo_fmin` node, which AArch64 cannot select
+/// (`CannotSelect("PseudoFMin")`, jpeg_single at -O2). It is a compare and a
+/// bit select.
+#[test]
+fn a_float_vector_clamp_is_a_compare_and_a_bit_select() {
+    let text = assembly(
+        "define void @f(ptr %p, ptr %q) {\n\
+         \x20 %x = load <4 x float>, ptr %p, align 16\n\
+         \x20 %c = fcmp oge <4 x float> %x, <float 255.0, float 255.0, float 255.0, float 255.0>\n\
+         \x20 %s = select <4 x i1> %c, <4 x float> <float 255.0, float 255.0, float 255.0, float 255.0>, <4 x float> %x\n\
+         \x20 store <4 x float> %s, ptr %q, align 16\n\
+         \x20 ret void\n}\n",
+    );
+    assert!(text.contains("fcmge") && !text.contains("fmin"), "{text}");
+}

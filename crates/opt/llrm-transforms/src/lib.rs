@@ -271,6 +271,7 @@ pub mod floatfold;
 pub mod floativ;
 pub mod floatloop;
 pub mod fold;
+pub mod functionspecialization;
 pub mod gepbyteindex;
 pub mod gepoffset;
 pub mod globalbool;
@@ -306,6 +307,9 @@ pub mod inlinecost;
 mod inlinecost_tests;
 mod inlinemetadata;
 mod inlineprune;
+pub mod instcostvisitor;
+#[cfg(test)]
+mod instcostvisitor_tests;
 pub mod instsimplify;
 pub mod instworklist;
 #[cfg(test)]
