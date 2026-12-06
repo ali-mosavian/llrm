@@ -1060,10 +1060,14 @@ fn tail(
 /// a program with a loop the threshold refused is compiled twice, and each
 /// build is written out once: the winner's text is the one priced.
 ///
-/// DEVIATE UNROLL-TRIAL-TIME (owner llrm-target-6502, exit 2026-12-31): the
-/// second compile costs a program with a candidate loop about 2.5x (the 43 of
-/// 176 corpus programs that have one); the corpus total is +16.9% at -O2 and
-/// +27.7% at -Os in user-mode instructions, the median program unchanged.
+/// DEVIATE UNROLL-TRIAL-TIME (owner llrm-target-6502, exit 2026-12-31): a
+/// program with a candidate loop is compiled twice. Measured 2026-12-06, the
+/// trial off (an env switch on one binary), user-mode instructions of `llrm-cc
+/// -S` over the 81 programs: -Os 8,855.56 G with, 8,855.57 G without; -O2
+/// 2,657.12 G both: no measurable cost, as the candidate loops left in a whole
+/// program are few. The trial's cost is in the runtime library's own build,
+/// which has them (its size effect, +9,113 to +19,146 B without, is under
+/// UNROLL-TRIAL).
 fn trial_unrolled(
     built: Program,
     assembled: Option<Assembled>,
