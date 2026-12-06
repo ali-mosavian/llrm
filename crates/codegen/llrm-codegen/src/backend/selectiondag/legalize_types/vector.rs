@@ -75,6 +75,21 @@ pub(super) fn is_elementwise(op: ISD) -> bool {
             | ISD::FNeg
             | ISD::Freeze
             | ISD::FAbs
+            // `SplitVecRes_UnaryOp` and `WidenVecRes_Unary`'s integer nodes.
+            | ISD::CtPop
+            | ISD::CtLz
+            | ISD::CtLzZeroPoison
+            | ISD::CtTz
+            | ISD::CtTzZeroPoison
+            | ISD::BSwap
+            | ISD::BitReverse
+            | ISD::Abs
+            | ISD::AbsMinPoison
+            // `WidenVecRes_Binary`'s saturating arithmetic.
+            | ISD::SAddSat
+            | ISD::UAddSat
+            | ISD::SSubSat
+            | ISD::USubSat
     )
 }
 

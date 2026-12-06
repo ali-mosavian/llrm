@@ -1060,6 +1060,64 @@ impl TargetLowering {
         ptr: MVT,
     ) -> TargetLowering {
         let mut t = Self::x86(TargetLoweringInfo::x86_64_sse2(), features, ptr, true);
+        // "First set operation action for all vector types to either promote
+        // (for widening) or expand (for scalarization). Then we will
+        // selectively turn on ones that can be effectively codegen'd": SSE2
+        // has no vector divide or remainder, so each is done a lane at a time
+        // (`UnrollVectorOp`).
+        let vectors: Vec<MVT> = MVT::vectors().collect();
+        t.set_ops(&[ISD::SDiv, ISD::UDiv, ISD::SRem, ISD::URem, ISD::SDivRem, ISD::UDivRem], &vectors, Action::Expand);
+        // The same default block expands the counts, the byte swap and the
+        // rotates of every vector type, and SSE2 has no vector `ABS` and
+        // `BITREVERSE` (the pin's `LowerABS`, `LowerBITREVERSE` and
+        // `LowerVectorCTPOP` are not translated, so the legalizer does each
+        // lane as a scalar: correct, longer than the pin's `psadbw`/`pshufb`
+        // sequences).
+        t.set_ops(
+            &[
+                ISD::CtPop,
+                ISD::CtLz,
+                ISD::CtLzZeroPoison,
+                ISD::CtTz,
+                ISD::CtTzZeroPoison,
+                ISD::BSwap,
+                ISD::BitReverse,
+                ISD::Abs,
+                ISD::AbsMinPoison,
+                ISD::Rotl,
+                ISD::Rotr,
+            ],
+            &vectors,
+            Action::Expand,
+        );
+        // SSE2's `pminub`/`pmaxub` (bytes) and `pminsw`/`pmaxsw` (words) are
+        // the only vector minima and maxima; the rest are `LowerMINMAX`, which
+        // is `expandIntMINMAX`: a compare and a select.
+        t.set_ops(&[ISD::SMin, ISD::SMax, ISD::UMin, ISD::UMax], &vectors, Action::Expand);
+        t.set_ops(&[ISD::SMin, ISD::SMax], &[MVT::V8I16], Action::Legal);
+        t.set_ops(&[ISD::UMin, ISD::UMax], &[MVT::V16I8], Action::Legal);
+        // `paddusb`, `paddsb`, `psubusb`, `psubsb` and the word forms are the
+        // only vector saturating arithmetic; the rest is `LowerADDSAT`'s
+        // `expandAddSubSat`.
+        let saturating = [ISD::SAddSat, ISD::UAddSat, ISD::SSubSat, ISD::USubSat];
+        t.set_ops(&saturating, &vectors, Action::Expand);
+        t.set_ops(&saturating, &[MVT::V16I8, MVT::V8I16], Action::Legal);
+        // `initActions`: the add and subtract with overflow default to expand
+        // for every type, vectors too (the expansion above makes them).
+        t.set_ops(
+            &[
+                ISD::SAddO,
+                ISD::SSubO,
+                ISD::UAddO,
+                ISD::USubO,
+                ISD::UAddOCarry,
+                ISD::USubOCarry,
+                ISD::SAddOCarry,
+                ISD::SSubOCarry,
+            ],
+            &vectors,
+            Action::Expand,
+        );
         // A `BUILD_VECTOR` is selected by no pattern: the legalizer expands a
         // constant one to a pool load (`ExpandBUILD_VECTOR`) and any other
         // through the stack (`ExpandVectorBuildThroughStack`). DEVIATE X86V3
@@ -1776,6 +1834,69 @@ mod tests {
         for t in [&x86, &a64()] {
             for vt in [MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64] {
                 assert_eq!(t.operation_action(ISD::SignExtendInReg, EVT::Simple(vt)), Action::Expand, "{vt:?}");
+            }
+        }
+    }
+
+    /// x86 expands the divide and remainder of every vector type (SSE2 has
+    /// none). It set no action, so `a / b` of a `<4 x i32>` stopped the compile
+    /// with `CannotSelect("SDiv")`.
+    #[test]
+    fn x86_expands_the_division_of_every_vector() {
+        let x86 = TargetLowering::x86_64_vectors(Features::default(), MVT::I64);
+        for vt in [MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64, MVT::V4I16, MVT::V2I32, MVT::V8I32] {
+            for op in [ISD::SDiv, ISD::UDiv, ISD::SRem, ISD::URem] {
+                assert_eq!(x86.operation_action(op, EVT::Simple(vt)), Action::Expand, "{op:?} {vt:?}");
+            }
+        }
+    }
+
+    /// x86 expands the counts, the byte swap, the bit reversal and the
+    /// absolute value of every vector type (no SSE2 form is translated); they
+    /// were `CannotSelect("CtPop")` and the like.
+    #[test]
+    fn x86_expands_the_counts_swap_reversal_and_abs_of_every_vector() {
+        let x86 = TargetLowering::x86_64_vectors(Features::default(), MVT::I64);
+        for vt in [MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64, MVT::V4I16, MVT::V8I32] {
+            for op in [ISD::CtPop, ISD::CtLz, ISD::CtTz, ISD::BSwap, ISD::BitReverse, ISD::Abs] {
+                assert_eq!(x86.operation_action(op, EVT::Simple(vt)), Action::Expand, "{op:?} {vt:?}");
+            }
+        }
+    }
+
+    /// SSE2 has the saturating byte and word arithmetic; the rest of the
+    /// vector types are expanded. They were `Emit(Unmapped("PADDUSWrm"))`,
+    /// `CannotSelect("UAddSat")` and the like.
+    #[test]
+    fn x86_expands_the_vector_saturating_arithmetic_it_has_no_instruction_for() {
+        let x86 = TargetLowering::x86_64_vectors(Features::default(), MVT::I64);
+        for op in [ISD::SAddSat, ISD::UAddSat, ISD::SSubSat, ISD::USubSat] {
+            for vt in [MVT::V16I8, MVT::V8I16] {
+                assert_eq!(x86.operation_action(op, EVT::Simple(vt)), Action::Legal, "{op:?} {vt:?}");
+            }
+            for vt in [MVT::V4I32, MVT::V2I64, MVT::V4I16, MVT::V8I8, MVT::V8I32] {
+                assert_eq!(x86.operation_action(op, EVT::Simple(vt)), Action::Expand, "{op:?} {vt:?}");
+            }
+        }
+    }
+
+    /// SSE2 has the byte minimum and maximum unsigned and the word ones
+    /// signed; every other vector one is a compare and a select. They were
+    /// `CannotSelect("SMin")` and the like.
+    #[test]
+    fn x86_expands_the_vector_minima_and_maxima_it_has_no_instruction_for() {
+        let x86 = TargetLowering::x86_64_vectors(Features::default(), MVT::I64);
+        let action = |op, vt| x86.operation_action(op, EVT::Simple(vt));
+        for op in [ISD::SMin, ISD::SMax] {
+            assert_eq!(action(op, MVT::V8I16), Action::Legal);
+            for vt in [MVT::V16I8, MVT::V4I32, MVT::V2I64, MVT::V4I16, MVT::V8I32] {
+                assert_eq!(action(op, vt), Action::Expand, "{op:?} {vt:?}");
+            }
+        }
+        for op in [ISD::UMin, ISD::UMax] {
+            assert_eq!(action(op, MVT::V16I8), Action::Legal);
+            for vt in [MVT::V8I16, MVT::V4I32, MVT::V2I64, MVT::V8I8, MVT::V16I16] {
+                assert_eq!(action(op, vt), Action::Expand, "{op:?} {vt:?}");
             }
         }
     }
