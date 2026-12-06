@@ -905,10 +905,9 @@ fn fold_srem_against_divisor(
         (d, pred)
     };
     let ty = c.type_of(divisor);
-    let i1 = c.context.types.int(1);
     match pred {
-        IntPredicate::Eq => Some(Visit::Replace(c.int(i1, 0))),
-        IntPredicate::Ne => Some(Visit::Replace(c.int(i1, 1))),
+        IntPredicate::Eq => Some(Visit::Replace(c.bool_like(inst, 0))),
+        IntPredicate::Ne => Some(Visit::Replace(c.bool_like(inst, 1))),
         IntPredicate::Sgt | IntPredicate::Sge => {
             let ones = c.all_ones(ty);
             Some(new_icmp(c, inst, IntPredicate::Sgt, divisor, ones))
@@ -1181,8 +1180,7 @@ fn new_icmp(
     a: Operand,
     b: Operand,
 ) -> Visit {
-    let i1 = c.context.types.int(1);
-    c.replace_with_new(inst, Opcode::ICmp(pred), i1, vec![a, b], Flags::default())
+    c.replace_with_icmp(inst, pred, [a, b], Flags::default())
 }
 
 /// `isa<Constant>`: an integer constant here.
