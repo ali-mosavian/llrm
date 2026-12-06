@@ -1064,10 +1064,8 @@ fn tail(
 /// program with a candidate loop is compiled twice. Measured 2026-12-06, the
 /// trial off (an env switch on one binary), user-mode instructions of `llrm-cc
 /// -S` over the 81 programs: -Os 8,855.56 G with, 8,855.57 G without; -O2
-/// 2,657.12 G both: no measurable cost, as the candidate loops left in a whole
-/// program are few. The trial's cost is in the runtime library's own build,
-/// which has them (its size effect, +9,113 to +19,146 B without, is under
-/// UNROLL-TRIAL).
+/// 2,657.12 G both: no measurable cost on the programs themselves. The trial's
+/// size effect (+9,113 to +19,146 B without it) is under UNROLL-TRIAL.
 fn trial_unrolled(
     built: Program,
     assembled: Option<Assembled>,
