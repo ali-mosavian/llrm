@@ -208,6 +208,19 @@ impl Types {
         self.intern(Type::Int(bits))
     }
 
+    /// `CmpInst::makeCmpResultType`: `i1`, or the vector of `i1` as long as
+    /// the operand's.
+    pub fn cmp_result(
+        &self,
+        operand: TypeId,
+    ) -> TypeId {
+        let bit = self.int(1);
+        match self.get(operand).clone() {
+            Type::Vector { count, .. } => self.intern(Type::Vector { element: bit, count }),
+            _ => bit,
+        }
+    }
+
     pub fn ptr(
         &self,
         space: u32,
@@ -224,20 +237,6 @@ impl Types {
         match self.get(id) {
             Type::Vector { element, .. } => self.int_bits(*element),
             _ => self.int_bits(id),
-        }
-    }
-
-    #[inline]
-    /// `CmpInst::makeCmpResultType`: `i1`, or a vector of it with `operand`'s
-    /// lanes.
-    pub fn cmp_result_type(
-        &self,
-        operand: TypeId,
-    ) -> TypeId {
-        let bit = self.int(1);
-        match self.get(operand).clone() {
-            Type::Vector { count, .. } => self.intern(Type::Vector { element: bit, count }),
-            _ => bit,
         }
     }
 

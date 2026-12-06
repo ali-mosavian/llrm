@@ -227,6 +227,16 @@ fn compare_of_implied_bools() {
     check(&format!("{b}  %r = icmp uge i1 %a, %b\n"), "r", None);
 }
 
+/// `icmp eq <4 x i32> %v, %v` answered `i1 true`, a scalar for a vector
+/// compare: the select it was folded into was ill-typed and selection stopped
+/// on it. The answer is a `<4 x i1>` splat, `getTrue(RetTy)`.
+#[test]
+fn a_compare_of_vectors_is_answered_with_a_vector_of_bools() {
+    let text = "define <4 x i1> @f(<4 x i32> %v) {\nb0:\n  %r = icmp eq <4 x i32> %v, %v\n  ret <4 x i1> %r\n}\n";
+    let answer = simplified(text, "r").expect("a compare of a value with itself folds");
+    assert!(answer.starts_with("Aggregate"), "{answer}");
+}
+
 /// What the known bits of the other operand of an `or` with a shifted value
 /// prove: the shift-out of `((X << A) | Y) >> A` and the mask of `((X << A) |
 /// Y) & M`.

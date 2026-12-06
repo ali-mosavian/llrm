@@ -343,7 +343,7 @@ impl ValueTable {
     ) -> Expression {
         let mut e = Expression::new(opcode);
         let operand_ty = env.function.operand_type(env.context, lhs).expect("a value");
-        e.ty = Some(env.context.types.cmp_result_type(operand_ty));
+        e.ty = Some(env.context.types.cmp_result(operand_ty));
         e.var_args.push(self.lookup_or_add(env, lhs));
         e.var_args.push(self.lookup_or_add(env, rhs));
         // Sort the operand value numbers so x<y and y>x get the same number.
