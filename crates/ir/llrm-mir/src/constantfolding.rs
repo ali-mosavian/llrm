@@ -41,9 +41,9 @@
 //!    as does the `(sub 0, V)` arm (L1658). Exit: add the variants (#2262).
 //! 6. `HasExternalState` pointers: the `pe` flag of a `p` datalayout spec is
 //!    not parsed. Exit: parse it into `PointerSpec` (#2263).
-//! 7. Floating point: `fneg` and the FP binary operations (L1138-L1159, L1574),
-//!    `fcmp`, FP intrinsics and libcalls (#2246); an `x86_fp80` load, held as a
-//!    double (#2251).
+//! 7. Floating point: the FP binary operations (L1138-L1159, L1574), `fcmp`, FP
+//!    intrinsics and libcalls (#2246); an `x86_fp80` load, held as a double
+//!    (#2251).
 //!
 //! `tools/llvmport/cfcompare.py` lists them against LLVM's answers.
 //!
