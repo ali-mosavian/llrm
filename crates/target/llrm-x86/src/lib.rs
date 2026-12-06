@@ -18,6 +18,9 @@ pub use llrm_target::instr as parse;
 pub mod select;
 pub mod sizes;
 pub mod tti;
+mod tti_shuffle;
+#[cfg(test)]
+mod tti_shuffle_tests;
 #[cfg(test)]
 mod tti_tests;
 mod tti_vector;

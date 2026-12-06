@@ -99,7 +99,8 @@ def users_of(directory: Path, root: Path = ROOT) -> dict[str, list[str]]:
     imported = re.compile(r"\buse (\w+)\b")
     found: dict[str, set[str]] = {stem: set() for stem in stems}
     for p in sorted((root / "crates").rglob("*.rs")) if (root / "crates").is_dir() else []:
-        if p.stem.endswith("_tests") or p.stem in ("lib", "mod", "tests", "testing") or "/target/" in p.as_posix():
+        # The path under `root`: an absolute path of a worktree that sits in a `target/` directory is not a build directory.
+        if p.stem.endswith("_tests") or p.stem in ("lib", "mod", "tests", "testing") or "/target/" in p.relative_to(root).as_posix():
             continue
         text = p.read_text(encoding="utf-8", errors="replace")
         for stem in (set(named.findall(text)) | set(imported.findall(text))) & stems:

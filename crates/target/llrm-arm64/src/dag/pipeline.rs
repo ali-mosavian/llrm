@@ -600,12 +600,13 @@ impl LegalizeHooks for Aarch64Lowering {
             },
             ISD::VAArg => super::lowering::lower_vaarg(dag, node),
             // `LowerINSERT_VECTOR_ELT`: a constant lane in range is as it is
-            // (`INS`); any other index is declined.
+            // (`INS`); any other index is declined (`SDValue()`), and the
+            // legalizer expands it through the stack.
             ISD::InsertVectorElt => {
                 let lanes = u128::from(dag.value_type(node).lanes());
-                dag.constant(dag.operand(node, 2)).filter(|&lane| lane < lanes).map(|_| node)
+                return dag.constant(dag.operand(node, 2)).filter(|&lane| lane < lanes).map(|_| node);
             }
-            ISD::ExtractElement => super::vector::lower_extract_vector_elt(dag, node),
+            ISD::ExtractElement => return super::vector::lower_extract_vector_elt(dag, node),
             ISD::BuildVector => match super::vector::lower_build_vector(dag, node) {
                 Some(done) => Some(done),
                 // The pin's `SDValue()` for a constant that is no splat: the

@@ -16,6 +16,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [f2-plan](f2-plan.md) | F2 `emit_module`: profile, pin counterpart, four rows |
 | [alias-stack-plan](alias-stack-plan.md) | Alias stack: module-by-module route to the pin's BasicAA/TBAA/CaptureTracking structure, Ir budget per stage |
 | [jpeg-vectorize-plan](jpeg-vectorize-plan.md) | jpeg_single m64: what the pin's LoopVectorize buys per loop, the blockers and the PR order (2026-12-05) |
+| [qb-o3-cause-cards-2026-12-06](qb-o3-cause-cards-2026-12-06.md) | QB m64 -O3 against gcc: single.bas (gcc ifcvt budget) and dbl_fn (pin 20% savings bar, variants rejected), closed as cards |
 | [count-to-zero-plan](count-to-zero-plan.md) | Count-to-zero cost term in LSR, read from the target cost table: findings and rows AM-CZ-1 (x_bubble m32), AM-CZ-2 (PLASMA m16) |
 | [wasm-libc-plan](wasm-libc-plan.md) | wasm: libc per platform and the shared .td generator; owner llrm-target-wasm, due 2026-11-08 |
 | [module-ipo-plan](module-ipo-plan.md) | Module walk and IPO against the pin: what `_sift` lacks in `-print-after-all`, rows by 2026-11-09 |
@@ -274,3 +275,4 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [x86-os-inline-finished-trial-plan](x86-os-inline-finished-trial-plan.md) | x86 Os inline trial: build the calls the size guard refused, keep what pays: scoping |
 | [z80-module-clock-estimate](z80-module-clock-estimate.md) | Z80 module price: the static clock estimate on smaller modules |
 | [copy-placement-qb](copy-placement-qb.md) | QB backend against the pin on the same IR: instrument, totals per level, tail merge and late address sinking (2026-12-06) |
+| [pass-trace-qb](pass-trace-qb.md) | First diverging pass or backend stage per QB function against the pin: `tools/pass_trace_diff.py`, same-input rules, findings (2026-12-06) |
