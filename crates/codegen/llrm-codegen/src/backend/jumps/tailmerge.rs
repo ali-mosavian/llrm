@@ -93,6 +93,9 @@ fn identical(
     if a.what.as_ref().is_some_and(|what| what.op == Operation::Call || what.is_sibling_call()) {
         match (calls.get(&a.at), calls.get(&b.at)) {
             (Some(x), Some(y)) if x == y => {}
+            // An indirect call names no routine: its target operand is
+            // what `machine_eq` compares.
+            (None, None) if a.what.as_ref().zip(b.what.as_ref()).is_some_and(|(x, y)| x.indirect && y.indirect) => {}
             _ => return false,
         }
     }

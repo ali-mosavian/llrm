@@ -1198,6 +1198,63 @@ fn test_blocks_ending_in_calls_to_different_routines_are_not_merged() {
     assert!(tailmerge::merged(&source, false, None).unwrap().is_none(), "no names: nothing is known to match");
 }
 
+/// Two arms that end in the same indirect call, `call [bx]`.
+fn failing_blocks_through(
+    first: Loc,
+    second: Loc,
+) -> LirBody {
+    let fails = |at: i64, target: Loc| {
+        let call = Semantics {
+            name: Some("call".into()),
+            sources: vec![target],
+            indirect: true,
+            ..Semantics::new(Operation::Call)
+        };
+        block(
+            at,
+            vec![
+                _inserted(_move(at, imm(11))),
+                _inserted(Arc::new(Insn::new(at + 1, Some((at + 1, 1)), Some(call), Vec::new(), Vec::new()))),
+            ],
+            vec![],
+        )
+        .into()
+    };
+    body(
+        "f",
+        1,
+        vec![
+            block(1, vec![_compare(1), _branch(2, "je", 20), _jump(3, 10)], vec![20, 10]).into(),
+            fails(10, first),
+            fails(20, second),
+            block(30, vec![_inserted(_return(30))], vec![]).into(),
+        ],
+    )
+}
+
+/// QB `runs_name` m64 -O2 ended three arms in `mov rdi, [rbx]; mov esi, r14d;
+/// call [rbx+0x2028]` and kept all three (93 instructions, the pin's 64): an
+/// indirect call has no callee in the table of names, and the table's miss
+/// read as "different routine".
+#[test]
+fn test_blocks_ending_in_the_same_indirect_call_share_it() {
+    let source = failing_blocks_through(bx(), bx());
+    assert_eq!(count(&source, Operation::Call), 2);
+
+    let result = tailmerge::merged(&source, false, None).unwrap().expect("nothing was merged");
+
+    assert_eq!(count(&result, Operation::Call), 1);
+}
+
+/// The merge above compares the call's target operand: `call bx` and `call cx`
+/// are two routines.
+#[test]
+fn test_blocks_ending_in_indirect_calls_through_different_registers_are_not_merged() {
+    let source = failing_blocks_through(bx(), cx());
+
+    assert!(tailmerge::merged(&source, false, None).unwrap().is_none());
+}
+
 /// Decoded tails cannot share one copy without reconciling source maps.
 #[test]
 fn test_identical_source_owned_tails_keep_their_distinct_anchors() {

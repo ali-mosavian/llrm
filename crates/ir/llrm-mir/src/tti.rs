@@ -1784,13 +1784,6 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE Z80-ROT: whether -Oz rotates a loop whose copied header folds
-    /// away in the preheader, the pin's no-copy limit notwithstanding.
-    /// False: the pin.
-    fn rotation_free_guard_at_minsize(&self) -> bool {
-        false
-    }
-
     /// `visitADD`'s or-disjoint for adds of operands that share no bits
     /// (`Tuning::add_to_or_disjoint`).
     fn add_to_or_disjoint(&self) -> bool {

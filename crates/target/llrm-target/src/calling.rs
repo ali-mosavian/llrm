@@ -612,6 +612,9 @@ impl Convention {
             _ if argument.floating && !argument.memory && !self.float_argument_registers.is_empty() => {
                 Kind::Float(argument.bytes)
             }
+            _ if argument.vector && !argument.memory && !self.float_argument_registers.is_empty() => {
+                Kind::Vector(argument.bytes)
+            }
             _ if argument.memory || argument.floating => Kind::Memory(argument.bytes),
             _ if argument.bytes <= slot => Kind::Word,
             _ if argument.bytes <= register && argument.integer => Kind::Sized(argument.bytes),
@@ -639,6 +642,9 @@ pub enum Kind {
     /// A `float` or `double`: the next vector register, else the stack in a
     /// slot of its own.
     Float(i64),
+    /// A 128-bit vector: the next vector register (the floats' too), else the
+    /// stack in 16 bytes aligned to 16 (`CCAssignToStack<16, 16>`).
+    Vector(i64),
 }
 
 /// Where one argument goes.
@@ -982,10 +988,10 @@ impl Convention {
                         both.iter().all(|&index| free[index]).then_some(both)
                     }),
                     Kind::Memory(_) => None,
-                    Kind::Float(_) => None,
+                    Kind::Float(_) | Kind::Vector(_) => None,
                 }
             };
-            if let (Kind::Float(_), Some(register), true) =
+            if let (Kind::Float(_) | Kind::Vector(_), Some(register), true) =
                 (kind, self.float_argument_registers.get(float_free), index < fixed)
             {
                 float_free += 1;
@@ -1012,12 +1018,15 @@ impl Convention {
                     if let (Kind::Wide | Kind::Pointer, Some(align)) = (kind, self.wide_stack_align) {
                         stack = (stack + align - 1) / align * align;
                     }
+                    if let Kind::Vector(bytes) = kind {
+                        stack = (stack + bytes - 1) / bytes * bytes;
+                    }
                     places.push(Place::Stack(stack));
                     let bytes = match kind {
                         Kind::Word => self.slot_bytes,
                         Kind::Sized(bytes) => bytes.max(self.slot_bytes),
                         Kind::Wide | Kind::Pointer => self.slot_bytes * self.wide_slots,
-                        Kind::Memory(bytes) | Kind::Float(bytes) => bytes.max(self.slot_bytes),
+                        Kind::Memory(bytes) | Kind::Float(bytes) | Kind::Vector(bytes) => bytes.max(self.slot_bytes),
                     };
                     stack += (bytes + self.slot_bytes - 1) / self.slot_bytes * self.slot_bytes;
                 }
@@ -1048,6 +1057,7 @@ impl Convention {
             let register = match kind {
                 Kind::Word | Kind::Sized(_) => self.argument_registers.get(position).map(|name| vec![name.clone()]),
                 Kind::Float(_) => self.float_argument_registers.get(position).map(|name| vec![name.clone()]),
+                Kind::Vector(_) => None,
                 Kind::Wide | Kind::Pointer => (position + 1 < self.argument_registers.len())
                     .then(|| self.argument_registers[position..position + 2].to_vec()),
                 Kind::Memory(_) => None,
