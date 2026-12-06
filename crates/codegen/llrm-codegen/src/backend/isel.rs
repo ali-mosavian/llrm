@@ -291,8 +291,8 @@ pub struct Convention {
     pub parameters: Vec<Parameter>,
     /// The registers a result leaves in, low part first.
     pub returns: Vec<RegId>,
-    /// The vector register a `float` or `double` result leaves in, where the
-    /// convention has one (SysV: `xmm0`); else it is st(0).
+    /// The vector register a `float`, `double` or 128-bit vector result leaves
+    /// in, where the convention has one (SysV: `xmm0`); else a float is st(0).
     pub float_result: Option<RegId>,
     /// The bytes the function pops as it returns.
     pub popped: i64,
@@ -601,12 +601,19 @@ pub fn convention_for_abi(
     let interrupt = calling_convention == llrm_mir::opcode::X86_INTR;
     let Passing { in_order, pops, registers, inreg } = passing(arch, calling_convention, variadic)?;
     let types = &module.context.types;
+    // A 128-bit vector is a vector register's value where the convention has
+    // vector argument registers (SysV x86-64); anywhere else it is refused.
+    let vector_registers =
+        registers.is_some_and(|entry| !entry.positional && !entry.float_argument_registers.is_empty());
+    let size_in_registers = |ty: TypeId| {
+        if vector_registers && is_register_vector(module, layout, ty) { Ok(16) } else { size_of(module, layout, ty) }
+    };
     let sizes = param_types
         .iter()
         .enumerate()
         .map(|(index, &ty)| match byval_type(parameter_attrs.get(index).map_or(&[], Vec::as_slice)) {
             Some(ty) => byval_bytes(module, layout, arch, ty),
-            None => size_of(module, layout, ty),
+            None => size_in_registers(ty),
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut widths = sizes.iter().map(|&width| slot(arch, width)).collect::<Vec<_>>();
@@ -794,13 +801,15 @@ pub fn convention_for_abi(
         .filter(|_| matches!(types.get(answer), Type::Pointer(_)))
         .and_then(|one| one.results.get("address"))
         .map(|names| names.iter().map(|name| arch.register_named(name)).collect::<Vec<_>>());
-    let returns = if types.is_void(result) || (!soft_float && matches!(types.get(answer), Type::Float(_))) {
-        Vec::new()
-    } else if let Some(registers) = pointer_result {
-        registers
-    } else {
-        results(arch, described, size_of(module, layout, result)?)
-    };
+    let vector_result = vector_registers && is_register_vector(module, layout, result);
+    let returns =
+        if types.is_void(result) || vector_result || (!soft_float && matches!(types.get(answer), Type::Float(_))) {
+            Vec::new()
+        } else if let Some(registers) = pointer_result {
+            registers
+        } else {
+            results(arch, described, size_of(module, layout, result)?)
+        };
     // A struct result's address, a stack argument the callee pops though the
     // caller removes the rest.
     let result_slot = described.is_some_and(|one| {
@@ -821,10 +830,11 @@ pub fn convention_for_abi(
     let float_result = described
         .and_then(|one| one.float_result_register())
         .filter(|_| {
-            matches!(
-                types.get(answer),
-                Type::Float(llrm_mir::types::FloatKind::Float | llrm_mir::types::FloatKind::Double)
-            )
+            vector_result
+                || matches!(
+                    types.get(answer),
+                    Type::Float(llrm_mir::types::FloatKind::Float | llrm_mir::types::FloatKind::Double)
+                )
         })
         .map(|name| arch.register_named(name))
         .filter(|register| {
@@ -870,6 +880,24 @@ fn results(
     entry.map_or_else(|| arch.results(width), |one| arch.convention_results(one, width))
 }
 
+/// Whether `ty` is a vector that fills a vector register: 16 bytes of integer,
+/// `float` or `double` lanes (`v16i8`, `v8i16`, `v4i32`, `v2i64`, `v4f32`,
+/// `v2f64`).
+fn is_register_vector(
+    module: &Module,
+    layout: &DataLayout,
+    ty: TypeId,
+) -> bool {
+    let types = &module.context.types;
+    let Type::Vector { element, .. } = types.get(ty) else { return false };
+    let lane = matches!(types.get(*element), Type::Int(8 | 16 | 32 | 64))
+        || matches!(
+            types.get(*element),
+            Type::Float(FloatKind::Float | FloatKind::Double)
+        );
+    lane && layout.store_size(types, ty) == 16
+}
+
 /// What `ty`, `size` bytes, is to a convention's registers (`class` its
 /// `llrm-argument` attribute).
 fn argument_of(
@@ -895,6 +923,7 @@ fn argument_of(
                 types.get(ty),
                 Type::Float(kind) if !matches!(kind, llrm_mir::types::FloatKind::X86Fp80)
             ),
+        vector: matches!(types.get(ty), Type::Vector { .. }),
         memory: class == Some(llrm_mir::opcode::MEMORY),
     }
 }
