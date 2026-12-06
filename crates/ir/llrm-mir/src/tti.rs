@@ -1771,13 +1771,6 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE Z80-ROT: whether -Oz rotates a loop whose copied header folds
-    /// away in the preheader, the pin's no-copy limit notwithstanding.
-    /// False: the pin.
-    fn rotation_free_guard_at_minsize(&self) -> bool {
-        false
-    }
-
     /// `visitADD`'s or-disjoint for adds of operands that share no bits
     /// (`Tuning::add_to_or_disjoint`).
     fn add_to_or_disjoint(&self) -> bool {
@@ -2519,10 +2512,15 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE LG1, LG2 (owner wasm, exit 2026-12-04): `GenerateICmpZeroScales`
-    /// scales a compare against zero by a factor whose product may wrap, where
-    /// it is still a zero test (`lsr_generate`). False: `getExactSDiv`'s
-    /// no-overflow check alone, as the pin has it (wasm).
+    /// DEVIATE LG1, LG2 (owner anyisa, exit 2026-12-31):
+    /// `GenerateICmpZeroScales` scales a compare against zero by a factor
+    /// whose product may wrap, where it is still a zero test
+    /// (`lsr_generate`). False: `getExactSDiv`'s no-overflow check alone,
+    /// as the pin has it. Shared, decided by oversight: arm64, 6502, z80
+    /// and the x86 family (pending w9's A/B: its override to the pin hangs
+    /// on it) inherit true; wasm and m68k (odd half only) opt out. Exit:
+    /// this default flips to the pin's (false) unless an inheriting target
+    /// carries its own row.
     fn lsr_scales_zero_compare_past_overflow(&self) -> bool {
         true
     }
