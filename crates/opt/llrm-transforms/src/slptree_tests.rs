@@ -105,3 +105,48 @@ fn extracts_of_each_lane_of_one_vector_use_the_vector() {
     assert_eq!(text.matches("extractelement").count(), 0, "{text}");
     assert_eq!(text.matches("insertelement").count(), 0, "{text}");
 }
+
+/// The scalar `sext` of a tree's lane is priced with its instruction: the pin
+/// (`getCastInstrCost(.., I)`, `BasicTTIImpl.h` L1298) returns 0 for one whose
+/// operand is a load the target extends as it loads. We priced it 1 with no
+/// instruction, so qlight's `<4 x i32>` tree (four `sext` of volatile `i16`
+/// loads) came out at -1 where the pin has 0 and keeps it scalar.
+#[test]
+fn a_scalar_sext_of_a_load_is_free_where_the_target_extends_loads() {
+    let module = parsed(
+        "@g = internal global i16 1, align 2
+define i32 @f(i16 %arg) {
+  %l = load volatile i16, ptr @g, align 2
+  %fromload = sext i16 %l to i32
+  %fromarg = sext i16 %arg to i32
+  %s = add i32 %fromload, %fromarg
+  ret i32 %s
+}
+",
+    );
+    let function = module.functions().find(|(_, _, f)| !f.is_declaration()).map(|(_, _, f)| f).unwrap();
+    let sexts: Vec<_> = function
+        .walk()
+        .map(|(_, inst)| inst)
+        .filter(|&inst| {
+            matches!(
+                function.instruction(inst).opcode,
+                llrm_mir::opcode::Opcode::Cast(llrm_mir::opcode::CastOp::SExt)
+            )
+        })
+        .collect();
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap();
+    let cost = |inst| {
+        super::scalar_cast_cost(
+            &tti,
+            function,
+            inst,
+            llrm_mir::tti::CastKind::SExt,
+            llrm_mir::tti::Ty::Int(32),
+            llrm_mir::tti::Ty::Int(16),
+            llrm_mir::tti::CostKind::RecipThroughput,
+        )
+    };
+    assert_eq!(cost(sexts[0]), Some(0), "a sext of a load");
+    assert!(cost(sexts[1]).is_some_and(|one| one > 0), "a sext of an argument is a movsx: {:?}", cost(sexts[1]));
+}
