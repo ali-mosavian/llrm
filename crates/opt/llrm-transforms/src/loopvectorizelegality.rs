@@ -23,7 +23,10 @@
 //! - LV-D2 if-conversion (`canVectorizeWithIfConvert`,
 //!   `blockNeedsPredication`): a loop of more than one block is legal only
 //!   where every block runs on every trip (it dominates the latch), so no block
-//!   is predicated. Exit: predicated blocks (`blockCanBePredicated`).
+//!   is predicated here. A loop with such a block is made one block first, in
+//!   `loopvectorizeifconvert`, where each block's instructions are speculated
+//!   (no loads, stores or calls: the pin masks them). Exit: predicated blocks
+//!   (`blockCanBePredicated`) in a VPlan CFG (VP1).
 //! - LV-D3 early-exit loops (`isVectorizableEarlyExitLoop`): read-only loops
 //!   whose loads are dereferenceable in the loop only; no stores (the pin's
 //!   `-enable-early-exit-vectorization-with-side-effects` is off), no
@@ -247,7 +250,7 @@ fn is_vectorizable_early_exit_loop(
 /// hold: arithmetic that cannot trap, casts, compares, selects and address
 /// computations. DEVIATE LV-D3a (exit: none): a division is safe only by a
 /// constant that is not zero (or -1 for a signed one); any call is not.
-fn is_safe_to_speculate(
+pub(crate) fn is_safe_to_speculate(
     cx: &Cx,
     inst: InstId,
 ) -> bool {

@@ -353,6 +353,7 @@ pub mod loopunrollpass;
 pub mod loopunrollruntime;
 pub mod loopvectorize;
 pub mod loopvectorizeearlyexit;
+pub mod loopvectorizeifconvert;
 pub mod loopvectorizeinterleave;
 pub mod loopvectorizelegality;
 pub mod loopvectorizenarrow;

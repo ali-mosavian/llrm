@@ -1723,6 +1723,11 @@ impl Tti for X86 {
         self.tuning.maximize_vector_bandwidth
     }
 
+    /// The baseline x86-64 has no FMA: `fmuladd` is `mulps` and `addps`.
+    fn fmuladd_is_fused(&self) -> bool {
+        false
+    }
+
     /// `bsr` and `tzcnt`/`bsf` are one instruction at x86-64 (LI-18).
     fn shift_loop_counts(&self) -> bool {
         self.tuning.shift_loop_counts
