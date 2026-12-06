@@ -442,6 +442,13 @@ impl CombineHooks for X86Lowering<'_> {
         pointer != EVT::I16
     }
 
+    /// The pin's `SimplifySetCC` zext narrowing (no x86 hook gates it): `cmp
+    /// dl, 40`, not `and esi, 255; cmp esi, 40`, for a switch on a loop-carried
+    /// byte (`x86_narrow_zext_compare` test).
+    fn narrow_zext_setcc(&self) -> bool {
+        true
+    }
+
     /// `BuildSDIV`/`BuildUDIV` widen to a legal `i64` multiply for an `i32`
     /// divisor too (`imul rax, rcx, 0xCCCCCCCD; shr rax, 35`), where ours kept
     /// the `div` (an `i32` has no `MULHS` here). Where `i64` is not legal
