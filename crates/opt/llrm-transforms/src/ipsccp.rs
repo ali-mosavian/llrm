@@ -113,9 +113,6 @@ use crate::predicateinfo::PredicateInfo;
 use crate::sccp::{Rewrite, can_track_returns, has_exact_definition, infer_attribute, remove_ssa_copies};
 use crate::sccpsolver::{ModuleEnv, Results, Solver, is_replaceable_constant};
 
-/// `funcspec-max-iters`.
-const FUNC_SPEC_MAX_ITERS: u32 = 10;
-
 /// `runIPSCCP` over each module of `program`; the bodies it changed.
 pub fn run_ipsccp(program: &mut Program) -> BTreeSet<Defined> {
     run_ipsccp_options(program, Options::default())
@@ -339,7 +336,7 @@ fn run_on_module(
             let mut memo = Memo::default();
             // `while (Iters++ < FuncSpecMaxIters && Specializer.run())`.
             let mut iterations = 0;
-            while iterations < FUNC_SPEC_MAX_ITERS {
+            while iterations < options.max_iters {
                 iterations += 1;
                 if !specializer.run(&mut run, &mut memo) {
                     break;

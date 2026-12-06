@@ -38,6 +38,8 @@
 pub struct Options {
     /// `force-specialization`.
     pub force: bool,
+    /// `funcspec-max-iters` (`SCCP.cpp`): how often the specializer runs.
+    pub max_iters: u32,
     /// `funcspec-max-clones`.
     pub max_clones: u32,
     /// `funcspec-max-discovery-iterations`.
@@ -66,6 +68,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             force: false,
+            max_iters: 10,
             max_clones: 3,
             max_discovery_iterations: 100,
             max_incoming_phi_values: 8,
@@ -226,15 +229,31 @@ fn calls_through(
         .collect()
 }
 
+/// `F.onlyReadsMemory()`: `readonly`, `readnone`, or `memory(...)` that only
+/// reads.
 fn has_only_reads_memory(attrs: &[Attribute]) -> bool {
-    has_flag(attrs, "readonly") || has_flag(attrs, "readnone")
+    has_flag(attrs, "readonly")
+        || has_flag(attrs, "readnone")
+        || attrs.iter().any(|one| {
+            matches!(
+                one,
+                Attribute::Memory(rows) if rows.iter().all(|(_, access)| matches!(access.as_str(), "read" | "none"))
+            )
+        })
 }
 
 fn has_flag(
     attrs: &[Attribute],
     name: &str,
 ) -> bool {
-    attrs.iter().any(|one| matches!(one, Attribute::Flag(flag) if flag == name))
+    attrs
+        .iter()
+        .any(
+            |one| matches!(
+                one,
+                Attribute::Flag(flag) | Attribute::Int(flag, _) | Attribute::Type(flag, _) if flag == name
+            ),
+        )
 }
 
 /// `FunctionSpecializer`.
@@ -470,6 +489,12 @@ impl BlockFrequencies for LazyBfi<'_> {
 pub struct Memo {
     /// `FunctionMetrics`.
     pub metrics: HashMap<GlobalId, CodeMetrics>,
+    /// The functions analysed for the first time in the current `run`: a plan
+    /// made again within one run still sees them as new (`Inserted`).
+    fresh: HashSet<GlobalId>,
+    /// The recursive functions whose stack constants this run already
+    /// promoted.
+    promoted: HashSet<GlobalId>,
 }
 
 impl FunctionSpecializer {
@@ -483,8 +508,9 @@ impl FunctionSpecializer {
         id: GlobalId,
     ) -> (bool, CodeMetrics) {
         if let Some(found) = memo.metrics.get(&id) {
-            return (false, found.clone());
+            return (memo.fresh.contains(&id), found.clone());
         }
+        memo.fresh.insert(id);
         let (context, globals, metadata) = (solver.context(), solver.globals(), solver.metadata());
         let function = globals[id.0 as usize].function().expect("a body");
         let assumes = AssumptionCache::of(context, globals, metadata, function).assumes;
@@ -530,9 +556,14 @@ impl FunctionSpecializer {
         }
         let function = solver.globals()[id.0 as usize].function().expect("a body");
         let argument = function.parameters()[formal as usize];
-        if calls_through(function, argument, solver.globals()[called.0 as usize].function().expect("a body").ty)
-            .is_empty()
-        {
+        let called_ty = solver.globals()[called.0 as usize].function().expect("a body").ty;
+        let users: Vec<_> = function.users(argument).iter().map(|one| (one.user, one.index)).collect();
+        llrm_support::debug!(
+            "function-specialization",
+            "bonus: called type {called_ty:?}, users of the formal {users:?}, calls {:?}",
+            calls_through(function, argument, called_ty)
+        );
+        if calls_through(function, argument, called_ty).is_empty() {
             return 0;
         }
         let key = (id, formal, called);
@@ -678,6 +709,11 @@ impl FunctionSpecializer {
         let interesting: Vec<u32> =
             (0..count).filter(|&index| self.is_argument_interesting(solver, id, index)).collect();
         if interesting.is_empty() {
+            llrm_support::debug!(
+                "function-specialization",
+                "no interesting arguments in {}",
+                solver.globals()[id.0 as usize].name.as_deref().unwrap_or("?")
+            );
             return false;
         }
         // `F->users()` runs newest use first.
@@ -748,6 +784,12 @@ impl FunctionSpecializer {
             code_size += visitor.get_code_size_savings_from_pending_phis().value;
             let code_size_savings = u32::try_from(code_size).expect("savings are not negative");
             let spec_size = func_size - code_size_savings;
+            llrm_support::debug!(
+                "function-specialization",
+                "spec of {} on {:?}: inlining {score}, size savings {code_size_savings} of {func_size}",
+                solver.globals()[id.0 as usize].name.as_deref().unwrap_or("?"),
+                sig.args
+            );
             let profitable = if self.options.force {
                 true
             } else if score > self.options.min_inlining_bonus * func_size / 100 {
@@ -972,7 +1014,11 @@ impl FunctionSpecializer {
             // When specialising literal constants is on, always require
             // functions to be larger than the minimum, to prevent excessive
             // specialisation.
-            let require_min_size = !self.options.force;
+            let noinline = {
+                let function = solver.globals()[id.0 as usize].function().expect("a body");
+                has_flag(&function.attrs, "noinline")
+            };
+            let require_min_size = !self.options.force && (self.options.literal_constant || !noinline);
             if metrics.not_duplicatable
                 || !metrics.num_insts.valid
                 || (require_min_size && metrics.num_insts.value < i64::from(self.options.min_function_size))
@@ -984,7 +1030,12 @@ impl FunctionSpecializer {
             }
             let size = u32::try_from(metrics.num_insts.value).expect("a positive size");
             assert!(size > 0, "CodeSize should be positive");
-            if inserted && metrics.is_recursive {
+            llrm_support::debug!(
+                "function-specialization",
+                "Specialization cost for {} is {size}",
+                solver.globals()[id.0 as usize].name.as_deref().unwrap_or("?")
+            );
+            if inserted && metrics.is_recursive && memo.promoted.insert(id) {
                 self.pending_promotions.push(id);
             }
             if self.find_specializations(solver, users, analysis, id, size, &mut all, &mut spec_map) {
@@ -1110,6 +1161,8 @@ impl FunctionSpecializer {
         memo: &mut Memo,
     ) -> bool {
         let analysis = Analysis { tti: run.tti, layout: run.layout, callees: run.callees };
+        memo.fresh.clear();
+        memo.promoted.clear();
         let ids = run.ids.clone();
         // A plan that wanted a bonus not yet priced is made again with it.
         let plan = loop {
