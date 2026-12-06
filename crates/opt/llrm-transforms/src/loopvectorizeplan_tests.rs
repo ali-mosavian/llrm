@@ -303,6 +303,13 @@ fn a_scalarized_load_on_x86_costs_what_the_pins_loop_vectorizer_costs() {
         let vf: u32 = vf.parse().unwrap();
         // The second load alone: the loop control is the same for both.
         let price = |loads: &[Recipe]| iteration_cost(&tti, loads, vf, false, false);
+        // Unwired: 8 and 16 byte lanes made QB `indent.c` +1,245 B at -O2 for
+        // no instruction (SLP's `indt_enter` tree grows a punpck
+        // ladder).
+        if lane == Ty::Int(8) && vf >= 8 {
+            assert!(price(std::slice::from_ref(&load)).is_err(), "{row} is priced");
+            continue;
+        }
         let Ok(one) = price(std::slice::from_ref(&load)) else { continue };
         let two = price(&[load.clone(), load.clone()]).unwrap();
         priced += 1;
@@ -313,6 +320,6 @@ fn a_scalarized_load_on_x86_costs_what_the_pins_loop_vectorizer_costs() {
     // The `i16` rows (`pinsrw`) stay unpriced: pricing them let SLP form `<4 x
     // i16>` trees (QB synth.c `voices`) that fail `CannotSelect("AnyExtend"
     // )`.
-    assert!(priced >= 60, "{priced} rows priced");
+    assert!(priced >= 54, "{priced} rows priced");
     assert!(wrong.is_empty(), "{} differ:\n{}", wrong.len(), wrong.join("\n"));
 }

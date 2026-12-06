@@ -235,11 +235,15 @@ pub(crate) fn float_scalarization_overhead(
 /// `tti_lv_oracle.txt` (a scalarized load, the lanes' loads and these inserts)
 /// are the check.
 fn poison_insert_overhead(ty: VectorTy) -> Option<i64> {
-    // `i8` included: the pin's replicated `i8` load is 5, 11, 23 and 47 at 2,
-    // 4, 8 and 16 lanes (`tti_lv_oracle.txt`). Not `i16` (`pinsrw`: the pin
-    // sums the lane rows), which stays unpriced.
+    // `i8` at 2 and 4 lanes only: the pin's replicated `i8` load is 5, 11, 23
+    // and 47 at 2, 4, 8 and 16 lanes (`tti_lv_oracle.txt`), but pricing 8 and
+    // 16 made QB's `indent.c` +885/+1245 B with no instruction gained (the
+    // `indt_enter` SLP tree widens through a punpck ladder: 155 xmm
+    // instructions against the pin's 33). Not `i16` (`pinsrw`: the pin sums
+    // the lane rows; `<4 x i16>` trees fail `CannotSelect("AnyExtend")`). The
+    // oracle keeps every width: unwired, not wrong.
     let bits = match ty.lane {
-        Ty::Int(8) => 8,
+        Ty::Int(8) if ty.count <= 4 => 8,
         Ty::Float | Ty::Int(32) => 32,
         Ty::Double | Ty::Int(64) => 64,
         _ => return None,
