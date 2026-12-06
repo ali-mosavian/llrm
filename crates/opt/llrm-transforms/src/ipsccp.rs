@@ -1,7 +1,7 @@
 //! Interprocedural sparse conditional constant propagation. A translation of
 //! LLVM's
 //! [`runIPSCCP`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L108)
-//! (d1106deb71cc) without function specialisation: one solve over every body
+//! (d1106deb71cc) with function specialisation: one solve over every body
 //! of a module, then the rewrites. What a body's callers pass becomes its
 //! arguments' constants and `range` attributes, what it returns reaches each
 //! call, and a global only ever stored one value is read as that value.
@@ -34,11 +34,9 @@
 //! ```
 //!
 //! # DEVIATEs
-//! 1. No `FunctionSpecializer`
-//!    ([L161](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L161),
-//!    on wherever ipsccp runs in the pin bar LTO pre-link):
-//!    [`crate::sccpsolver`] DEVIATE 2. Exit: none while it specialises nothing
-//!    on the corpus (pin, 202 files, O2 and O3, 2026-11-07).
+//! 1. [`crate::functionspecialization`] is the pin's `FunctionSpecializer`,
+//!    run after the solve as `runIPSCCP` does (`funcspec-max-iters` 10); its
+//!    own DEVIATEs are listed there.
 //! 2. The solve is per module of a program, and
 //!    `canTrackArgumentsInterprocedurally`
 //!    ([L133](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L133))
@@ -68,6 +66,10 @@
 //!    [L256](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L256)).
 //! 7. `getMRVFunctionsTracked` is visited in module order (a `SmallPtrSet` in
 //!    the pin); which returns are zapped does not depend on it.
+//! 9. A function the specializer found dead is not erased (erasing renumbers
+//!    the module's globals under the program pass's analyses): its entry never
+//!    runs, so the rewrite empties it to `unreachable`, the calls left to it
+//!    are poison, and GlobalDCE deletes it. Exit: a module global erase.
 //! 8. What [`run_ipsccp`] returns is every body it edited; the pin's
 //!    `MadeChanges` leaves out a non-pointer argument replaced
 //!    ([L199](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L199)).
@@ -347,14 +349,6 @@ fn run_on_module(
         debug_assert_eq!(solved_id, Some(id));
         let Module { context, globals, metadata, .. } = &mut *module;
         let GlobalKind::Function(function) = &mut globals[id.0 as usize].kind else { unreachable!("a function") };
-        // Skip the dead functions the specializer marked, so no blocks are
-        // removed from them; they have no live caller.
-        if specializer.is_dead_function(id) {
-            remove_ssa_copies(function, info);
-            results.push(solved);
-            changed.insert(id);
-            continue;
-        }
         let mut rewrite = Rewrite::new(context, layout, outer, metadata, solved);
         let mut made = false;
         let entry = function.entry().expect("a body");
@@ -422,6 +416,26 @@ fn run_on_module(
         results.push(rewrite.results);
         if made {
             changed.insert(id);
+        }
+    }
+    // `removeDeadFunctions`: the calls that were proven unreachable once and
+    // are left name a dead function; they are poison. The function itself is
+    // empty (its entry never runs) and stays for GlobalDCE (DEVIATE 9).
+    for &dead in &specializer.dead_functions {
+        let mut calls = Calls::default();
+        for (at, call) in calls.to(module, dead) {
+            let (_, function) = body_mut(module, at);
+            let Some(result) = function.instruction(call).result else {
+                function.erase(call).expect("a call without uses");
+                changed.insert(at);
+                continue;
+            };
+            let ty = function.instruction(call).ty;
+            let poison = module.context.constant(Constant { ty, kind: ConstantKind::Poison });
+            let (_, function) = body_mut(module, at);
+            function.replace_all_uses_with(result, Operand::Constant(poison));
+            function.erase(call).expect("its uses were replaced");
+            changed.insert(at);
         }
     }
     let mut calls = Calls::default();

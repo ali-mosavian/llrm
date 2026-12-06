@@ -1,5 +1,5 @@
 //! Sparse conditional constant propagation: the solver. A translation of
-//! LLVM's `SCCPSolver.cpp` (d1106deb71cc) without function specialisation:
+//! LLVM's `SCCPSolver.cpp` (d1106deb71cc):
 //! an optimistic data flow over executable blocks and feasible edges, a
 //! [`ValueLatticeElement`] per value, and the rewrites the result allows. It
 //! solves one function ([`Solver::new`], for `runSCCP`) or a module
@@ -51,10 +51,13 @@
 //!    [`handleCallResult`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/SCCPSolver.cpp#L2152)
 //!    and
 //!    [`resolvedUndef`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/SCCPSolver.cpp#L2286).
-//!    Not translated: the specialisation entry points (`invalidate`,
-//!    `resetLatticeValueFor`, `setLatticeValueForSpecializationArguments`,
-//!    `solveWhileResolvedUndefs`, `Invalidated`), which only
-//!    `FunctionSpecializer` calls. Exit: its translation.
+//!    The specialisation entry points are
+//!    [`Solver::suspend`]/[`Solver::resume`] (the pin's solver outlives the
+//!    module edits through pointers; a borrow does not),
+//!    `setLatticeValueForSpecializationArguments`, `resetLatticeValueFor` with
+//!    `invalidate`, `solveWhileResolvedUndefs` with `Invalidated`, and
+//!    `solveWhileResolvedUndefsIn(WorkList)`, for
+//!    [`crate::functionspecialization`].
 //! 3. No vectors and no scalable vectors: the `vscale` and
 //!    `experimental.get.vector.length` arms of `handleCallResult` are absent.
 //! 4. A floating-point compare is not folded: `ConstantFoldCompareInstOperands`

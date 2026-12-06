@@ -185,6 +185,25 @@ impl Users {
     }
 }
 
+/// The calls in `function` whose called operand is `argument` and whose
+/// function type is `ty`.
+fn calls_through(
+    function: &llrm_mir::module::Function,
+    argument: ValueId,
+    ty: llrm_mir::types::TypeId,
+) -> Vec<InstId> {
+    function
+        .users(argument)
+        .iter()
+        .filter_map(|one| {
+            let instruction = function.instruction(one.user);
+            let (Opcode::Call(info) | Opcode::Invoke(info)) = &instruction.opcode else { return None };
+            let last = instruction.operands.len() - 1;
+            (one.index as usize == last && info.function_type == ty).then_some(one.user)
+        })
+        .collect()
+}
+
 fn has_only_reads_memory(attrs: &[Attribute]) -> bool {
     has_flag(attrs, "readonly") || has_flag(attrs, "readnone")
 }
@@ -207,6 +226,13 @@ pub struct FunctionSpecializer {
     pub function_growth: HashMap<GlobalId, u32>,
     /// `NGlobals`: the `specialized.arg.N` globals made.
     pub globals_made: u32,
+    /// The inlining bonus of (function, formal, called function), priced
+    /// with the whole module in hand (the solver holds it mutably while it
+    /// plans).
+    bonus: HashMap<(GlobalId, u32, GlobalId), u32>,
+    /// Bonuses a plan asked for and did not have: the plan is made again
+    /// once they are priced.
+    bonus_missing: Vec<(GlobalId, u32, GlobalId)>,
 }
 
 impl FunctionSpecializer {
@@ -217,6 +243,8 @@ impl FunctionSpecializer {
             dead_functions: Vec::new(),
             function_growth: HashMap::default(),
             globals_made: 0,
+            bonus: HashMap::default(),
+            bonus_missing: Vec::new(),
         }
     }
 
@@ -434,14 +462,38 @@ impl FunctionSpecializer {
     }
 
         /// `getInliningBonus`: only a constant that is a function can make an
-    /// indirect call direct.
-    // TODO(funcspec): the pin prices each such call with `getInlineCost`;
-    // until it is ported the bonus of a function constant is 0.
+    /// indirect call direct. Priced by [`Run::price_bonuses`] when missing.
     fn get_inlining_bonus(
-        &self,
-        _actual: ConstantId,
+        &mut self,
+        solver: &Solver,
+        id: GlobalId,
+        formal: u32,
+        actual: ConstantId,
     ) -> u32 {
-        0
+        let context = solver.context();
+        let mut constant = actual;
+        while let ConstantKind::Expr(ConstantExpr::Cast { value, .. }) = &context.get(constant).kind {
+            constant = *value;
+        }
+        let ConstantKind::Global(called) = context.get(constant).kind else { return 0 };
+        if solver.globals()[called.0 as usize].function().is_none() {
+            return 0;
+        }
+        let function = solver.globals()[id.0 as usize].function().expect("a body");
+        let argument = function.parameters()[formal as usize];
+        if calls_through(function, argument, solver.globals()[called.0 as usize].function().expect("a body").ty).is_empty() {
+            return 0;
+        }
+        let key = (id, formal, called);
+        match self.bonus.get(&key) {
+            Some(&bonus) => bonus,
+            None => {
+                if !self.bonus_missing.contains(&key) {
+                    self.bonus_missing.push(key);
+                }
+                0
+            }
+        }
     }
 
     /// `isArgumentInteresting`.
@@ -563,7 +615,7 @@ impl FunctionSpecializer {
             for arg in &sig.args {
                 let formal = function.parameters()[arg.formal as usize];
                 code_size += visitor.get_code_size_savings_for_arg(formal, arg.actual).value;
-                score += self.get_inlining_bonus(arg.actual);
+                score += self.get_inlining_bonus(solver, id, arg.formal, arg.actual);
             }
             code_size += visitor.get_code_size_savings_from_pending_phis().value;
             let code_size_savings = u32::try_from(code_size).expect("savings are not negative");
@@ -631,10 +683,67 @@ pub struct Run<'m> {
     pub suspended: Option<Suspended>,
 }
 
+/// `InlineConstants::IndirectCallThreshold`.
+const INDIRECT_CALL_THRESHOLD: i64 = 100;
+
 /// WIP: the pass is off until `InstCostVisitor` is translated.
 pub const ENABLED: bool = false;
 
 impl Run<'_> {
+    /// Prices the bonuses `plan` asked for: each indirect call of the formal
+    /// is priced as a call of the constant function, with the default
+    /// threshold raised by the indirect call threshold.
+    fn price_bonuses(
+        &self,
+        specializer: &mut FunctionSpecializer,
+    ) {
+        let module: &Module = self.module;
+        let users = Users::of(&module.context, &module.globals);
+        for (id, formal, called) in std::mem::take(&mut specializer.bonus_missing) {
+            let caller = module.global(id);
+            let body = caller.function().expect("a body");
+            let argument = body.parameters()[formal as usize];
+            let callee_global = module.global(called);
+            let callee = callee_global.function().expect("a body");
+            let recursive = users.calls.get(&id).is_some_and(|calls| calls.iter().any(|&(from, _)| from == id));
+            let mut params = crate::inlinecost::InlineParams::from_level(2);
+            params.default_threshold += INDIRECT_CALL_THRESHOLD;
+            let mut bonus = 0i64;
+            for call in calls_through(body, argument, callee.ty) {
+                let site = crate::inlinecost::Site {
+                    module,
+                    layout: self.layout,
+                    caller: body,
+                    caller_id: id,
+                    call,
+                    callee,
+                    callee_id: called,
+                    sole_call_to_local: false,
+                    callee_calls: users.calls.get(&called).map_or(0, Vec::len) as i64,
+                    callee_dies: crate::inlinecost::local_linkage(callee_global.linkage)
+                        && !users.address_taken.contains(&called),
+                    caller_recursive: recursive,
+                    caller_size: crate::inlinecost::CallerSize::Speed,
+                    relative_frequency: None,
+                    cold_frequency: None,
+                    entry_weight: None,
+                    planned: None,
+                    tti: Some(self.tti),
+                };
+                // We clamp the bonus for this call to be between zero and the
+                // default threshold.
+                match crate::inlinecost::inline_cost(&site, params) {
+                    crate::inlinecost::InlineCost::Always(_) => bonus += params.default_threshold,
+                    crate::inlinecost::InlineCost::Cost { cost, threshold, .. } if threshold - cost > 0 => {
+                        bonus += threshold - cost;
+                    }
+                    _ => {}
+                }
+            }
+            specializer.bonus.insert((id, formal, called), u32::try_from(bonus.max(0)).unwrap_or(u32::MAX));
+        }
+    }
+
     /// Resumes the solve one last time for its results.
     pub fn finish(&mut self) -> crate::sccpsolver::ModuleResults {
         self.with_solver_into(|solver| solver.into_module_results())
@@ -829,12 +938,18 @@ impl FunctionSpecializer {
     ) -> bool {
         let analysis = Analysis { tti: run.tti, layout: run.layout, callees: run.callees };
         let ids = run.ids.clone();
-        let Some(plan) = run.with_solver(|solver| {
-            let users = Users::of(solver.context(), solver.globals());
-            self.plan(solver, &users, &analysis, memo, &ids)
-        }) else {
-            return false;
+        // A plan that wanted a bonus not yet priced is made again with it.
+        let plan = loop {
+            let plan = run.with_solver(|solver| {
+                let users = Users::of(solver.context(), solver.globals());
+                self.plan(solver, &users, &analysis, memo, &ids)
+            });
+            if self.bonus_missing.is_empty() {
+                break plan;
+            }
+            run.price_bonuses(self);
         };
+        let Some(plan) = plan else { return false };
         // Create the chosen specialisations and update the known call sites.
         let mut plan = plan;
         let mut originals: Vec<GlobalId> = Vec::new();
