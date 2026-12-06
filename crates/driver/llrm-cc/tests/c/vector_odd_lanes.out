@@ -1,0 +1,46 @@
+add_v3i: 06 10 1a 24 2e 38 42 4c 56 60 6a 74
+  after: aa aa aa aa aa aa aa aa
+add_v5i: 06 10 1a 24 2e 38 42 4c 56 60 6a 74 7e 88 92 9c a6 b0 ba c4
+  after: aa aa aa aa aa aa aa aa
+add_v6i: 06 10 1a 24 2e 38 42 4c 56 60 6a 74 7e 88 92 9c a6 b0 ba c4 ce d8 e2 ec
+  after: aa aa aa aa aa aa aa aa
+add_v7i: 06 10 1a 24 2e 38 42 4c 56 60 6a 74 7e 88 92 9c a6 b0 ba c4 ce d8 e2 ec f6 00 0b 15
+  after: aa aa aa aa aa aa aa aa
+add_v10i: 06 10 1a 24 2e 38 42 4c 56 60 6a 74 7e 88 92 9c a6 b0 ba c4 ce d8 e2 ec f6 00 0b 15 1e 29 33 3d 46 51 5b 65 6e 79 82 8c
+  after:
+add_v3l: 06 10 1a 24 2e 38 42 4c 56 60 6a 74 7e 88 92 9c a6 b0 ba c4 ce d8 e2 ec
+  after: aa aa aa aa aa aa aa aa
+add_v5l: 06 10 1a 24 2e 38 42 4c 56 60 6a 74 7e 88 92 9c a6 b0 ba c4 ce d8 e2 ec f6 00 0b 15 1f 29 33 3d 46 51 5b 65 6f 79 82 8c
+  after:
+add_v6l: 06 10 1a 24 2e 38 42 4c 56 60 6a 74 7e 88 92 9c a6 b0 ba c4 ce d8 e2 ec f6 00 0b 15 1f 29 33 3d 46 51 5b 65 6f 79 82 8c 96 a0 aa b4 be c8 d2 dc
+  after:
+add_v5h: 06 10 1a 24 2e 38 42 4c 56 60
+  after: aa aa aa aa aa aa aa aa
+add_v6h: 06 10 1a 24 2e 38 42 4c 56 60 6a 74
+  after: aa aa aa aa aa aa aa aa
+add_v10h: 06 10 1a 24 2e 38 42 4c 56 60 6a 74 7e 88 92 9c a6 b0 ba c4
+  after: aa aa aa aa aa aa aa aa
+add_v12h: 06 10 1a 24 2e 38 42 4c 56 60 6a 74 7e 88 92 9c a6 b0 ba c4 ce d8 e2 ec
+  after: aa aa aa aa aa aa aa aa
+add_v6b: 06 10 1a 24 2e 38
+  after: aa aa aa aa aa aa aa aa
+add_v10b: 06 10 1a 24 2e 38 42 4c 56 60
+  after: aa aa aa aa aa aa aa aa
+add_v5f: 00 00 10 40 00 00 80 40 00 00 b8 40 00 00 f0 40 00 00 14 41
+  after: 00 00 80 bf 00 00 80 bf
+add_v7f: 00 00 10 40 00 00 80 40 00 00 b8 40 00 00 f0 40 00 00 14 41 00 00 30 41 00 00 4c 41
+  after: 00 00 80 bf 00 00 80 bf
+add_v3d: 00 00 00 00 00 00 02 40 00 00 00 00 00 00 10 40 00 00 00 00 00 00 17 40
+  after: 00 00 00 00 00 00 f0 bf
+add_v5d: 00 00 00 00 00 00 02 40 00 00 00 00 00 00 10 40 00 00 00 00 00 00 17 40 00 00 00 00 00 00 1e 40 00 00 00 00 00 80 22 40
+  after: 00 00 00 00 00 00 f0 bf
+addu_v5i: aa 10 1a 24 2e 38 42 4c 56 60 6a 74 7e 88 92 9c a6 b0 ba c4 ce
+  after: aa aa aa aa aa aa aa aa
+addu_v6i: aa 10 1a 24 2e 38 42 4c 56 60 6a 74 7e 88 92 9c a6 b0 ba c4 ce d8 e2 ec f6
+  after: aa aa aa aa aa aa aa aa
+addu_v3l: aa 10 1a 24 2e 38 42 4c 56 60 6a 74 7e 88 92 9c a6 b0 ba c4 ce d8 e2 ec f6
+  after: aa aa aa aa aa aa aa aa
+addu_v6h: aa 10 1a 24 2e 38 42 4c 56 60 6a 74 7e
+  after: aa aa aa aa aa aa aa aa
+addu_v6b: aa 10 1a 24 2e 38 42
+  after: aa aa aa aa aa aa aa aa

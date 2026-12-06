@@ -178,6 +178,7 @@ movq	extend	r/x	64	sse_move	-	-	-	-/-	Movq_rm64_xmm
 movq_x	extend	x/r	64	sse_move	-	-	-	-/-	Movq_xmm_rm64
 movq_x	extend	x/m	64	sse_move	-	-	-	-/-	Movq_xmm_xmmm64
 movq_x	extend	m/x	64	sse_move	-	-	-	-/-	Movq_xmmm64_xmm
+movlpd	move	m/x	64	sse_move	-	-	-	-/-	Movlpd_m64_xmm
 movd	extend	r/x	32	sse_move	-	-	-	-/-	Movd_rm32_xmm
 movd_x	extend	x/r	32	sse_move	-	-	-	-/-	Movd_xmm_rm32
 movd_x	extend	x/m	32	sse_move	-	-	-	-/-	Movd_xmm_rm32

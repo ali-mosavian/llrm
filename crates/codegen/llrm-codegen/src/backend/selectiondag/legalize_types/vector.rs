@@ -401,6 +401,12 @@ impl TypeLegalizer<'_> {
                 }
                 (halves[0], halves[1])
             }
+            // `SplitVecRes_BITCAST`, an input that splits as well: the halves
+            // are cast.
+            ISD::BitCast if self.action(self.dag.value_type(self.dag.operand(value, 0))) == TypeAction::SplitVector => {
+                let (lo, hi) = self.split_vector(self.dag.operand(value, 0));
+                (self.dag.get_node(ISD::BitCast, lo_vt, &[lo]), self.dag.get_node(ISD::BitCast, hi_vt, &[hi]))
+            }
             _ => return Err(unsupported("split result")),
         };
         self.set_split_vector(value, lo, hi);

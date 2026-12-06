@@ -24,13 +24,13 @@
 //! [LegalizeVectorTypes.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/LegalizeVectorTypes.cpp).
 //!
 //! DEVIATE WV1 (owner x86-m64, exit 2026-12-31 or when the port of
-//! `DAGTypeLegalizer::WidenVecRes_BinaryCanTrap`, `GenWidenVectorExtLoads` and
-//! the vector pieces of `GenWidenVectorLoads` and `GenWidenVectorStores` lands;
+//! `DAGTypeLegalizer::WidenVecRes_BinaryCanTrap` and `GenWidenVectorExtLoads`
+//! lands;
 //! measured 2026-12-01: no compile refused on 31 native programs O2/O3 or QB's
 //! 126 modules O1-O3): every other
 //! node of `WidenVectorResult`'s and `WidenVectorOperand`'s switch, an
-//! integer division (`WidenVecRes_BinaryCanTrap`), an extending load and a
-//! load or store in vector pieces are refused by name
+//! integer division (`WidenVecRes_BinaryCanTrap`) and an extending load are
+//! refused by name
 //! ([`LegalizeError::Unsupported`]).
 
 use llrm_sdag::lowering::TypeAction;
@@ -176,7 +176,7 @@ impl TypeLegalizer<'_> {
     }
 
     /// `GenWidenVectorLoads`: the loads that read exactly the vector's bytes,
-    /// built into the widened value; `None` for a load in vector pieces.
+    /// built into the widened value.
     /// Pushes the chain of each load on `chains`.
     fn gen_widen_vector_loads(
         &mut self,
@@ -219,15 +219,16 @@ impl TypeLegalizer<'_> {
                 return Some(first);
             }
             let EVT::Simple(lane) = first_vt else { return None };
+            // One piece as wide as the vector (`v6i8` read as an `i64`): the
+            // pin's `v1i64` has no type here, and a bitcast widens the same.
+            if first_width == widen_vt.size_in_bits() {
+                return Some(self.dag.get_node(ISD::BitCast, widen_vt, &[first]));
+            }
             let vec = MVT::vector(lane, widen_vt.size_in_bits() / first_width)?;
             let vec = self.dag.get_node(ISD::ScalarToVector, EVT::Simple(vec), &[first]);
             return Some(self.dag.get_node(ISD::BitCast, widen_vt, &[vec]));
         }
-        if first_vt.is_vector() || mem_vts.iter().any(|vt| vt.is_vector()) {
-            return None;
-        }
-
-        let mut scalars = vec![first];
+        let mut ops = vec![first];
         let mut offset = u128::from(first_width / 8);
         let mut ptr = self.address_plus(ptr, offset);
         for mem_vt in mem_vts {
@@ -235,16 +236,64 @@ impl TypeLegalizer<'_> {
                 .dag
                 .get_load(mem_vt, chain, ptr, MemInfo { mem_vt, align: common_alignment(info.align, offset), ..info });
             chains.push(SDValue { node: piece.node, res: 1 });
-            scalars.push(piece);
+            ops.push(piece);
             let step = u128::from(mem_vt.size_in_bits() / 8);
             offset += step;
             ptr = self.address_plus(ptr, step);
         }
-        self.build_vector_from_scalars(widen_vt, &scalars)
+        if !first_vt.is_vector() {
+            return self.build_vector_from_scalars(widen_vt, &ops);
+        }
+        self.concat_loaded_pieces(widen_vt, &ops)
+    }
+
+    /// The tail of `GenWidenVectorLoads`: the loads, widest first, built into
+    /// `widen_vt`. The scalar loads at the end become one vector, each
+    /// smaller vector is padded with undef to the next one's type, and the
+    /// whole is concatenated.
+    fn concat_loaded_pieces(
+        &mut self,
+        widen_vt: EVT,
+        ops: &[SDValue],
+    ) -> Option<SDValue> {
+        let end = ops.len();
+        let mut concat: Vec<Option<SDValue>> = vec![None; end];
+        let (mut i, mut idx) = (end - 1, end);
+        let mut ld_ty = self.dag.value_type(ops[i]);
+        if !ld_ty.is_vector() {
+            while !self.dag.value_type(ops[i]).is_vector() {
+                i -= 1;
+            }
+            ld_ty = self.dag.value_type(ops[i]);
+            idx -= 1;
+            concat[idx] = Some(self.build_vector_from_scalars(ld_ty, &ops[i + 1..])?);
+        }
+        idx -= 1;
+        concat[idx] = Some(ops[i]);
+        while i > 0 {
+            i -= 1;
+            let new_ty = self.dag.value_type(ops[i]);
+            if new_ty != ld_ty {
+                let count = (new_ty.size_in_bits() / ld_ty.size_in_bits()) as usize;
+                let undef = self.dag.get_undef(ld_ty);
+                let mut parts: Vec<SDValue> = concat[idx..].iter().flatten().copied().collect();
+                parts.resize(count, undef);
+                concat[end - 1] = Some(self.dag.get_node(ISD::ConcatVectors, new_ty, &parts));
+                idx = end - 1;
+                ld_ty = new_ty;
+            }
+            idx -= 1;
+            concat[idx] = Some(ops[i]);
+        }
+        let mut parts: Vec<SDValue> = concat[idx..].iter().flatten().copied().collect();
+        let count = (widen_vt.size_in_bits() / ld_ty.size_in_bits()) as usize;
+        let undef = self.dag.get_undef(ld_ty);
+        parts.resize(count, undef);
+        Some(self.dag.get_node(ISD::ConcatVectors, widen_vt, &parts))
     }
 
     /// `GenWidenVectorStores`: the stores that write exactly the vector's
-    /// bytes from the widened value; `None` for a store in vector pieces.
+    /// bytes from the widened value.
     fn gen_widen_vector_stores(
         &mut self,
         store: SDValue,
@@ -261,9 +310,6 @@ impl TypeLegalizer<'_> {
         let mut pieces: Vec<(EVT, u32)> = Vec::new();
         while remaining != 0 {
             let new_vt = self.find_mem_type(remaining, val_vt, 0, 0)?;
-            if new_vt.is_vector() {
-                return None;
-            }
             let new_width = new_vt.size_in_bits();
             let mut count = 0;
             loop {
@@ -281,6 +327,27 @@ impl TypeLegalizer<'_> {
         let mut at = 0_u32;
         for (new_vt, count) in pieces {
             let new_width = new_vt.size_in_bits();
+            if new_vt.is_vector() {
+                // Stored as subvectors; the index counts lanes of the value.
+                for _ in 0..count {
+                    let index = self.dag.get_constant(u128::from(at), EVT::I64);
+                    let part = self.dag.get_node(ISD::ExtractSubvector, new_vt, &[val_op, index]);
+                    let piece = self
+                        .dag
+                        .get_store(
+                            chain,
+                            part,
+                            ptr,
+                            MemInfo { mem_vt: new_vt, align: common_alignment(info.align, offset), ..info },
+                        );
+                    chains.push(piece);
+                    let step = u128::from(new_width / 8);
+                    offset += step;
+                    ptr = self.address_plus(ptr, step);
+                    at += new_vt.lanes();
+                }
+                continue;
+            }
             let EVT::Simple(lane) = new_vt else { return None };
             // Cast the vector to the scalar type that is stored.
             let vec_vt = EVT::Simple(MVT::vector(lane, val_width / new_width)?);

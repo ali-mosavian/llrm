@@ -2655,6 +2655,11 @@ fn scalar_sse(
             let (built, relocated) = operand_of(cell, at.bits)?;
             _assemble(&raised(create_mem_reg(Code::Movd_rm32_xmm, built, outof.register)), at, relocated)
         }
+        // `movlpd m64, xmm`: the encoding names the destination `M64`.
+        (Loc::Mem(cell), Loc::Reg(outof)) if xmm(second) && name == "movlpd" => {
+            let (built, relocated) = operand_of(cell, at.bits)?;
+            _assemble(&raised(create_mem_reg(Code::Movlpd_m64_xmm, built, outof.register)), at, relocated)
+        }
         (Loc::Mem(cell), Loc::Reg(outof)) if xmm(second) => {
             let code = code_of!(upper, "_XMMM", bits(first), "_XMM")?;
             let (built, relocated) = operand_of(cell, at.bits)?;
