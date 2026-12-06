@@ -399,7 +399,7 @@ fn an_optsize_reduction_stays_scalar_where_its_vector_loop_is_not_smaller() {
 }
 
 /// x86 prices vectors too; its tuning says whether an optsize loop is widened.
-struct X86At(std::rc::Rc<llrm_x86::tti::X86>);
+pub(crate) struct X86At(pub(crate) std::rc::Rc<llrm_x86::tti::X86>);
 
 impl llrm_mir::target::Machine for X86At {
     fn has_vector_mir(&self) -> bool {
