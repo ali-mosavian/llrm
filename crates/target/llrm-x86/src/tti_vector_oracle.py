@@ -125,5 +125,7 @@ for kind in KINDS:
 version = subprocess.run([OPT, "--version"], capture_output=True, text=True).stdout.splitlines()[1].strip()
 clang = subprocess.run([os.path.join(os.path.dirname(OPT), "clang"), "--version"], capture_output=True, text=True).stdout.split("\n")[0]
 version += " " + (clang.split("llvm-project.git ")[1].rstrip(")")[:12] if "llvm-project.git " in clang else "")
+# Sorted, so a regeneration diffs only the rows that changed.
+out.sort()
 open(os.path.join(HERE, "tti_vector_oracle.txt"), "w").write(f"# {version}; python3 tti_vector_oracle.py\n" + "\n".join(out) + "\n")
 print(len(out), "rows", version)

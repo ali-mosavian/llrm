@@ -27,7 +27,7 @@ use std::sync::OnceLock;
 use llrm_mir::tti::{ArithOp, CastKind, Cost, CostKind, LaneOp, MemoryOp, OperandInfo, Ty, VectorTy};
 use llrm_support::hash::HashMap;
 
-const ORACLE: &str = include_str!("tti_vector_oracle.txt");
+pub(crate) const ORACLE: &str = include_str!("tti_vector_oracle.txt");
 
 /// `kind op type[ type] -> cost` of the pin, `None` for `Invalid`.
 fn rows() -> &'static HashMap<String, Option<i64>> {
