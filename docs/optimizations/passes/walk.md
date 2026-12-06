@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/walk.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/walk.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/walk.rs sha256:867345c8f16704b99b5f5b7cda10935dec4f56c41ee749045a5623765ed2a598 -->
+<!-- src: crates/opt/llrm-transforms/src/walk.rs sha256:782eae5075602173813ba6c41cd2080745ed13a6a5ffc2321dde94af27e1119c -->
 
 # walk
 
@@ -20,6 +20,9 @@ calls `inlinecost::sites` accepts into each function, then runs the
 Simplify list over it, as LLVM's CGSCC walk does: a loop around a call is
 unrolled after the call is inlined (keybind `_action_for`, 8 inlined copies
 of `_text_eq`, 325 instructions against 55).
+The members of a recursive component take their calls first, the calls a
+splice brought after them (rounds), and are simplified once all are done, as
+`InlinerPass::run` and the function passes after it do.
 
 ## Deviations
 - W1: `deadargelim` runs after the walk (`ipa-deadargs.`), as LLVM's
