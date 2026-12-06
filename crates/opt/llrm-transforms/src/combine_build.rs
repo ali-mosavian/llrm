@@ -282,7 +282,7 @@ impl Combiner<'_> {
         if let Some(found) = simplify_icmp_operands(self.context, self.env.layout, self.function, pred, a, b) {
             return found;
         }
-        let ty = self.context.types.int(1);
+        let ty = self.context.types.cmp_result(self.type_of(a));
         let new = self.insert_before(at, Opcode::ICmp(pred), ty, vec![a, b], Flags::default());
         self.value_of(new)
     }

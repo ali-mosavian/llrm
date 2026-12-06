@@ -2020,3 +2020,33 @@ define void @f() {
         done.body.insns().iter().filter_map(|i| i.what.as_ref()?.name.as_deref().map(str::to_owned)).collect();
     assert!(!names.iter().any(|n| n.starts_with("mov")), "a load and store of @p are left: {names:?}");
 }
+
+/// A `<4 x i16>` carried across blocks sits in an xmm register of eight lanes.
+/// The copy to it was an any-extend and the copy back a truncate between
+/// vectors of different lane counts: `zext (trunc x)` folded to an any-extend
+/// of the wide register and the function was `CannotSelect("AnyExtend")`.
+#[test]
+fn an_m64_widened_vector_carried_across_blocks_can_be_extended() {
+    for extend in ["zext", "sext"] {
+        let text = format!(
+            "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"
+define void @f(ptr %p, ptr %q, i1 %n) {{
+entry:
+  %a = load <4 x i16>, ptr %p, align 2
+  br i1 %n, label %b, label %m
+b:
+  %c = load <4 x i16>, ptr %q, align 2
+  br label %m
+m:
+  %v = phi <4 x i16> [ %a, %entry ], [ %c, %b ]
+  %z = {extend} <4 x i16> %v to <4 x i32>
+  store <4 x i32> %z, ptr %q, align 16
+  ret void
+}}
+"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).unwrap_or_else(|why| panic!("{extend}: {why:?}"));
+    }
+}

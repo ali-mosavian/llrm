@@ -983,4 +983,28 @@ mod tests {
         assert_eq!(convention.float_result_register(), Some("xmm0"));
         assert!(convention.clobbered.iter().any(|one| one == "xmm15"));
     }
+
+    /// A 128-bit vector took no place at all (refused as "a <4 x i32> value"):
+    /// it takes the next of XMM0-7, the floats' too; one with none left is 16
+    /// bytes of the stack (`CCAssignToStack<16, 16>`), and a float after it the
+    /// next slot.
+    #[test]
+    fn sysv_places_vectors_in_the_xmm_registers_and_then_in_sixteen_aligned_stack_bytes() {
+        use llrm_mir::target::Argument;
+        use llrm_target::calling::{Kind, Place};
+        let convention = M64.calling().named("sysv64").unwrap();
+        let vector =
+            Argument { bytes: 16, integer: false, pointer: false, floating: false, vector: true, memory: false };
+        assert_eq!(convention.kind(vector, 8), Kind::Vector(16));
+        let mut arguments = vec![Kind::Float(8)];
+        arguments.extend([Kind::Vector(16); 8]);
+        arguments.push(Kind::Float(8));
+        let placement = convention.place(&arguments);
+        let register = |name: &str| Place::Registers(vec![name.to_owned()]);
+        assert_eq!(placement.places[..3], [register("xmm0"), register("xmm1"), register("xmm2")]);
+        assert_eq!(placement.places[7], register("xmm7"));
+        assert_eq!(placement.places[8], Place::Stack(0));
+        assert_eq!(placement.places[9], Place::Stack(16));
+        assert_eq!(placement.stack_bytes, 24);
+    }
 }
