@@ -472,6 +472,43 @@ class Run:
     pin_llc_log: Path = None  # the pin's llc -print-changed dump, which holds its machine code
     pin_insts: dict = field(default_factory=dict)  # function -> instructions of each object
     ours_insts: dict = field(default_factory=dict)
+    backend_input: Path = None  # the one IR file both llcs read, with --backend
+    backend_sha: str = ""
+    pin_own_insts: dict = field(default_factory=dict)  # objects of the pin's own pipeline (llc on its opt output), and of the product
+    product_insts: dict = field(default_factory=dict)
+
+
+# Attribute words only ours knows (`FLAG_ATTRIBUTES` in llrm-mir opcode.rs); the pin's parser rejects them.
+_OWN_ATTRIBUTE = re.compile(r"(?<= )(?:llrm-[a-z0-9-]+|nearcode|flagsresult|frame_bound|releases|threeway|tre-deferred)(?=[ ,)#{]|$)")
+
+
+def post_midend_ir(dump, recorded_ll):
+    """The module as ours' backend takes it: the last stage file of the dump, which has a datalayout but no triple (taken from
+    clang's output), and none of ours' own bare attribute words (`llrm-end-biased`, `nearcode`: the pin's parser rejects them, and both sides read the file without them)."""
+    last = sorted(dump.glob("[0-9]*-*.ll"))[-1]
+    triple = next((line for line in recorded_ll.read_text().splitlines() if line.startswith("target triple")), None) or sys.exit("pass_trace_diff: clang's output has no target triple")
+    body = [_OWN_ATTRIBUTE.sub("", line) for line in last.read_text().splitlines() if not line.startswith("target triple")]
+    return last.name, triple + "\n" + "\n".join(body) + "\n"
+
+
+def own_conventions(text):
+    """Functions of the IR that carry one of ours' own calling-convention numbers (`cc1003`), which the pin's llc cannot know: the two
+    sides then agree on the input but not on that function's ABI."""
+    return len(re.findall(r"^define [^@]*\bcc\d+\b", text, re.M))
+
+
+def backend_flags(cc_flags):
+    """The compile flags llrm-llc reads (the level, the mode and cpu, the relocation model, ELF objects like the pin's); the pin's llc reads the cpu from the IR's attributes."""
+    keep = [flag for flag in cc_flags if flag in ("-m16", "-m32", "-m64") or flag.startswith(("-march=", "-mtune="))]
+    return [f"-{level_of(cc_flags)}", *keep, "-fobject-format=elf", *relocation(cc_flags)]  # llrm-llc writes OMF below 64 bits unless told
+
+
+def same_input(ours_read, pin_read):
+    """sha256 of the file both llcs read; the two sides of a backend comparison must start from the same bytes."""
+    ours, pin = sha256(ours_read), sha256(pin_read)
+    if ours != pin:
+        sys.exit(f"pass_trace_diff: the backend comparison does not start from one input: ours reads {ours[:16]}, the pin {pin[:16]} ({ours_read} / {pin_read})")
+    return ours
 
 
 def collect(args, cc_flags, work):
@@ -488,11 +525,7 @@ def collect(args, cc_flags, work):
         env["LLRM_CC_TARGET"] = args.cc_target
     ours_obj, log = work / "ours.o", work / "ours.runs"
     command = [Path(args.dist) / "llrm-cc", *cc_flags, "-c", args.source, "-o", ours_obj, "--dump", dump]
-    lir = {}
-    if args.backend:  # ISEL_DUMP prints every machine stage of every function: only the stage and count lines are kept
-        lir = lir_runs(run_filtered(command, dict(env, ISEL_DUMP="1"), log, re.compile(r"^(=== |  \S+: \d+ instructions$)")))
-    else:
-        run(command, env=env, stderr_to=log, stdout=subprocess.DEVNULL)
+    run(command, env=env, stderr_to=log, stdout=subprocess.DEVNULL)
     ll = next(record.glob("*.ll"), None) or sys.exit("pass_trace_diff: llrm-cc never ran the pin's clang on a source (no .ll recorded)")
     input_ir = snapshots(ll.read_text())
     opt_out = work / "pin.opt.ll"
@@ -517,12 +550,29 @@ def collect(args, cc_flags, work):
     pin_obj = work / "pin.o"
     run([pin_bin / "clang", *args.pin_cc, *cc_flags, "-c", args.source, "-o", pin_obj], stderr=subprocess.DEVNULL)
     version = subprocess.run([pin_bin / "clang", "--version"], capture_output=True, text=True).stdout.splitlines()[0]
-    llc_log = work / "pin.llc.log" if args.backend and not args.no_backend_ir else None
+    lir, llc_log, backend_input, backend_sha = {}, None, None, ""
+    backend_pin, backend_ours = {}, {}
+    if args.backend:  # both llcs read one file: ours' post-midend IR; ISEL_DUMP prints every machine stage of every function, only the stage and count lines are kept
+        name, text = post_midend_ir(dump, ll)
+        backend_input = work / "post-midend.ll"
+        backend_input.write_text(text)
+        checks["backend: functions with ours' own calling convention, which the pin's llc reads as another"] += own_conventions(text)
+        ours_nm, pin_nm = work / "ours.no-midend.o", work / "pin.backend.o"
+        ours_llc = [Path(args.dist) / "llrm-llc", *backend_flags(cc_flags), "--no-midend", backend_input, "-o", ours_nm]
+        lir = lir_runs(run_filtered(ours_llc, dict(os.environ, ISEL_DUMP="1"), work / "ours.no-midend.log", re.compile(r"^(=== |  \S+: \d+ instructions$)")))
+        llc_log = work / "pin.backend.log"
+        run([pin_bin / "llc", f"-{'O2' if level in ('Os', 'Oz') else level}", "-print-after-all", "-print-loop-func-scope", *relocation(cc_flags), "-filetype=obj", backend_input, "-o", pin_nm], stderr_to=llc_log, stdout=subprocess.DEVNULL)
+        backend_sha = same_input(backend_input, backend_input)  # after both runs: neither changed the file
+        backend_pin, backend_ours = object_counts(pin_nm), object_counts(ours_nm)
+        product = object_counts(ours_obj)
+        differing_nm = [abs(product[f] - backend_ours[f]) for f in product if f in backend_ours and product[f] != backend_ours[f]]
+        checks["backend: functions whose llrm-llc --no-midend object differs in instructions from the product's"] += len(differing_nm)
+        checks["backend: instructions those differ by (of %d)" % sum(product.values())] += sum(differing_nm)
     clang_counts, pin_counts = object_counts(pin_obj), object_counts(llc_obj) if llc_obj.exists() else {}
     differing = [abs(clang_counts[f] - pin_counts[f]) for f in clang_counts if f in pin_counts and clang_counts[f] != pin_counts[f]]
     checks["pin: functions whose llc object differs in instructions from clang's"] += len(differing)
     checks["pin: instructions those differ by (of %d)" % sum(clang_counts.values())] += sum(differing)
-    return Run(ll, pin, ours, checks, symbol_sizes(pin_obj), symbol_sizes(ours_obj), version, left_out, lir, llc_log, pin_counts or clang_counts, object_counts(ours_obj))
+    return Run(ll, pin, ours, checks, symbol_sizes(pin_obj), symbol_sizes(ours_obj), version, left_out, lir, llc_log, backend_pin or pin_counts or clang_counts, backend_ours or object_counts(ours_obj), backend_input, backend_sha, pin_counts or clang_counts, object_counts(ours_obj))
 
 
 # Our machine stages and the pin's machine passes, spelled as `normalize` leaves them, to one name. A machine pass of ours is
@@ -555,12 +605,13 @@ def backend_name(name):
 
 
 def mir_count(body):
-    """Instructions in one `# Machine code for function` dump: the indented lines that are not block headers, edge lists or
+    """Instructions in one `# Machine code for function` dump: the indented lines of its blocks that are not edge lists or
     bundle brackets, and not a pseudo that emits nothing."""
-    count = 0
+    count, in_block = 0, False
     for raw in body:
         raw = _SLOT_INDEX.sub("", raw)
-        if not raw.startswith("  ") or raw.startswith("  ;"):
+        in_block = in_block or raw.startswith("bb.")  # before the first block: `Frame Objects:` (`  fi#3: size=...`), `Constant Pool:`, `Jump Tables:`
+        if not in_block or not raw.startswith("  ") or raw.startswith("  ;"):
             continue
         line = raw.strip()
         if line.startswith(("successors:", "liveins:", "BUNDLE", "}", "Predecessors")) or not line:
@@ -734,9 +785,19 @@ def render_function(run_, function, args, kind="IR"):
     return "\n".join(out)
 
 
+def object_split(function, run_):
+    """Where a function's object gap comes from, in object instructions: `mid-end` is the pin's llc on ours' IR against on its own
+    (the IR's effect), `backend` is ours against the pin on the one input; `other` is what the product's own run adds to ours'
+    --no-midend object."""
+    own, pin, ours, product = (d.get(function) for d in (run_.pin_own_insts, run_.pin_insts, run_.ours_insts, run_.product_insts))
+    if None in (own, pin, ours, product):
+        return None
+    return {"pin": own, "mid-end": pin - own, "backend": ours - pin, "other": product - ours, "ours": product}
+
+
 def backend_view(run_):
-    """`run_` with the machine-code traces in place of the mid-end's: the pin's from its llc dump, ours from `ISEL_DUMP`, and
-    the object's own instruction count as the last row of both."""
+    """`run_` with the machine-code traces in place of the mid-end's: the pin's from its llc dump, ours from `ISEL_DUMP`, both
+    llcs reading `run_.backend_input`, and the object's own instruction count as the last row of both."""
     pin = with_object_row(pin_backend_trace(lines(run_.pin_llc_log)), run_.pin_insts)
     ours = with_object_row(ours_backend_trace(run_.lir, run_.ours_insts), run_.ours_insts)
     return replace(run_, pin=pin, ours=ours, pin_bytes={}, ours_bytes={})
@@ -747,6 +808,9 @@ def render(run_, args):
     common = common_functions(run_)
     out = [f"instrument: {run_.version}",
            f"input: {run_.ll.name} sha256 {sha256(run_.ll)[:16]} ({len(run_.pin.start)} functions): clang's raw output, which the pin reads as is; ours reads it after llrm-cc's own rewrite of the datalayout line and upgrade of lifetime intrinsics (instruction counts are checked equal at ours's first dump, nothing else is)"]
+    if args.backend:
+        out.append(f"same input: the [machine] tables and the backend line start from {run_.backend_input.name} sha256 {run_.backend_sha[:16]} (ours' post-midend IR, read by llrm-llc --no-midend and by the pin's llc). "
+                   "Not same input: the [IR] tables and the bytes in their headers (each side's own mid-end, and clang's and llrm-cc's own objects).")
     audit = [f"{k}: {v}" for k, v in sorted(run_.checks.items()) if v]
     out.append(f"ours: {run_.left_out} log lines of trial recompiles left out" if run_.left_out else "ours: one compile in the log")
     out.append("audit: " + ("; ".join(audit) if audit else "ok (log counts, dump counts and first-dump sizes agree)"))
@@ -766,9 +830,12 @@ def render(run_, args):
         out.append(render_function(run_, function, args) if function in common else f"--- {function}: not in both outputs")
     if args.backend:
         machine = backend_view(run_)
-        out.append(f"backend: pin {sum(machine.pin.final[f].insts for f in common_functions(machine))} / ours {sum(machine.ours.final[f].insts for f in common_functions(machine))} object instructions over {len(common_functions(machine))} functions")
+        out.append(f"backend (same input): pin {sum(machine.pin.final[f].insts for f in common_functions(machine))} / ours {sum(machine.ours.final[f].insts for f in common_functions(machine))} object instructions over {len(common_functions(machine))} functions")
         for function in chosen:
             out.append(render_function(machine, function, args, "machine") if function in common_functions(machine) else f"--- {function}: not in both backend traces")
+            split = object_split(function, run_)
+            if split:
+                out.append(f"OBJECT {function}: pin {split['pin']} -> ours {split['ours']} ({split['ours'] - split['pin']:+d}) = mid-end {split['mid-end']:+d} (the pin's llc on ours' IR against its own) + backend {split['backend']:+d} (same input) + other {split['other']:+d} (the product against llrm-llc --no-midend)")
     return "\n".join(out)
 
 
@@ -785,7 +852,7 @@ def parse(argv):
     parser.add_argument("--percent", type=int, default=THRESHOLD_PERCENT)
     parser.add_argument("--insns", type=int, default=THRESHOLD_INSNS)
     parser.add_argument("--all-rows", action="store_true")
-    parser.add_argument("--backend", action="store_true", help="also trace the machine code: the pin's llc dumps against our ISEL_DUMP stages")
+    parser.add_argument("--backend", action="store_true", help="also trace the machine code of one input: ours' post-midend IR through llrm-llc --no-midend (ISEL_DUMP stages) and through the pin's llc (-print-after-all)")
     parser.add_argument("--no-backend-ir", action="store_true", help="the pin's trace stops at opt: no llc IR passes (lsr, codegenprepare)")
     parser.add_argument("--work", default=os.environ.get("PASS_TRACE_WORK", Path.home() / ".cache/llrm/pass-trace"), help="scratch directory (not tmpfs: a dump is refused there)")
     parser.add_argument("--keep", action="store_true", help="keep the dumps")

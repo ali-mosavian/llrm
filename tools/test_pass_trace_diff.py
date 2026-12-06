@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -210,6 +211,7 @@ def test_both_sides_run_on_one_module_from_one_front_end_output(tmp_path):
     assert done.returncode == 0, done.stderr
     shutil.rmtree(work, ignore_errors=True)
     assert "audit: ok" in done.stdout and "VERDICT g [IR]:" in done.stdout and "VERDICT g [machine]:" in done.stdout and "sha256" in done.stdout
+    assert "same input: the [machine] tables" in done.stdout and "backend (same input):" in done.stdout
 
 
 MIR = """# Machine code for function f: IsSSA, TracksLiveness
@@ -337,3 +339,54 @@ def test_a_dump_after_slot_numbering_counts_like_one_before_it():
     pass and `slotindexes` led the deficit list."""
     numbered = "# Machine code for function f: IsSSA\n0B\tbb.0 (%ir-block.2):\n\t  successors: %bb.1\n16B\t  %1:gr32 = COPY $edi\n32B\t  RET64\n"
     assert ptd.mir_count(numbered.splitlines()) == 2
+
+
+def test_a_backend_comparison_refuses_two_sides_that_start_from_different_ir(tmp_path):
+    """Before: the pin's llc read the pin's own opt output and ours read its own, so a +634 'Coalescer gap' on synth voice was the
+    mid-end's difference; on one input it does not reproduce."""
+    ours, pin = tmp_path / "ours.ll", tmp_path / "pin.ll"
+    ours.write_text("define i32 @f() {\n  ret i32 0\n}\n")
+    pin.write_text("define i32 @f() {\n  ret i32 1\n}\n")
+    with pytest.raises(SystemExit, match="does not start from one input"):
+        ptd.same_input(ours, pin)
+    pin.write_text(ours.read_text())
+    assert ptd.same_input(ours, pin) == ptd.sha256(ours)
+
+
+def test_ours_post_midend_ir_is_what_the_pins_llc_can_read(tmp_path):
+    """The dump has a datalayout but no triple, and `llrm-end-biased` as a bare attribute word the pin's parser rejects."""
+    dump = tmp_path / "dump"
+    dump.mkdir()
+    (dump / "01-first.ll").write_text("define void @a() {\n  ret void\n}\n")
+    (dump / "02-last.ll").write_text('target datalayout = "e-m:e"\n\ndefine i32 @g(i32 %n) nounwind "target-cpu"="x86-64" nearcode llrm-end-biased {\n  ret i32 %n\n}\n')
+    recorded = tmp_path / "m.ll"
+    recorded.write_text('target datalayout = "e"\ntarget triple = "x86_64-unknown-linux-gnu"\n')
+    name, text = ptd.post_midend_ir(dump, recorded)
+    assert name == "02-last.ll"
+    assert text.splitlines()[0] == 'target triple = "x86_64-unknown-linux-gnu"'
+    assert "llrm-end-biased" not in text and "nearcode" not in text and '"target-cpu"="x86-64"' in text and "@a" not in text
+
+
+def test_the_flags_llrm_llc_reads_come_from_the_compile_line():
+    assert ptd.backend_flags(["-m32", "-march=i486", "-O2", "-std=c23", "-fPIE", "-w"]) == ["-O2", "-m32", "-march=i486", "-fobject-format=elf", "-relocation-model=pic"]
+
+
+def test_functions_with_our_own_calling_convention_are_counted():
+    assert ptd.own_conventions("define cc1003 i32 @g(i32 %n) {\n}\ndefine i32 @h() {\n}\ndefine internal cc1001 void @k() {\n}\n") == 2
+
+
+def test_frame_objects_and_pools_before_the_first_block_are_not_instructions():
+    """A dump that lists `Frame Objects:` heads each stack slot with an indented `fi#N:` line: 1140 of them read as instructions in
+    the pin's m64 synth.c voice (16840 against the object's 15720), and made ours look 2500 'selected fewer' at ISel."""
+    dump = ("# Machine code for function f: NoPHIs\nFrame Objects:\n  fi#0: size=4, align=4, at location [SP-4]\n"
+            "  fi#1: size=8, align=8, at location [SP-12]\nConstant Pool:\n  cp#0: float 1.0, align=4\n"
+            "bb.0:\n  $eax = MOV32ri 1\n  RET64 $eax\n# End machine code for function f.\n")
+    assert ptd.mir_count(dump.splitlines()) == 2
+
+
+def test_the_object_gap_splits_into_midend_backend_and_other():
+    """Before: the whole gap was read as the backend's. The pin's llc on ours' IR and on its own tells the IR's share."""
+    run_ = ptd.Run(Path("x.ll"), ptd.Trace(), ptd.Trace(), Counter(), {}, {}, "", 0,
+                   pin_insts={"f": 15649}, ours_insts={"f": 16088}, pin_own_insts={"f": 15147}, product_insts={"f": 16088})
+    assert ptd.object_split("f", run_) == {"pin": 15147, "mid-end": 502, "backend": 439, "other": 0, "ours": 16088}
+    assert ptd.object_split("g", run_) is None

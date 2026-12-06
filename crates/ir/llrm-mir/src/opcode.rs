@@ -726,7 +726,7 @@ impl Attribute {
     }
 }
 
-pub const FLAG_ATTRIBUTES: [&str; 59] = [
+pub const FLAG_ATTRIBUTES: [&str; 60] = [
     "alwaysinline",
     "builtin",
     "cold",
@@ -745,6 +745,7 @@ pub const FLAG_ATTRIBUTES: [&str; 59] = [
     "llrm-mulsi3",
     "llrm-no-end-biased",
     "llrm-promoted-in-walk",
+    "llrm-returns-first-argument",
     "llrm-self-copied",
     "llrm-wdiv",
     "llrm-word-product",

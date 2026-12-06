@@ -1,6 +1,6 @@
 # Pass trace of the QB over-best modules (2026-12-06)
 
-TL;DR: `tools/pass_trace_diff.py` finds the first pass after which ours stays over the pin. The listed worst cells are gcc cells: ours is already under the pin's clang on all of them but m32 synth.c and arm64 table.c, so against clang they have no pass to find. Where clang does beat ours, the gap is the inliner (module.c), loop unroll (array.c), or the backend (gdraw.c, pscr.c, most of synth.c). On synth.c voice the machine curve has ours at or under the pin through PhiElimination (m64 -70, m32 -1294) and over from the coalescer and copy stages on, so the object gap (m64 +941 instructions, m32 +564) opens in the backend (`--backend`), though the IR is already over at m64 (+5.1%). Over all modules the porting list is the inliner, instcombine, the instsimplify pair, indvarsimplify and LSR (deficit table).
+TL;DR: `tools/pass_trace_diff.py` finds the first pass after which ours stays over the pin. The listed worst cells are gcc cells: ours is already under the pin's clang on all of them but m32 synth.c and arm64 table.c, so against clang they have no pass to find. Where clang does beat ours, the gap is the inliner (module.c), loop unroll (array.c), or, not tested on one input, the backend (gdraw.c, pscr.c). On synth.c voice the object gap (m64 +941 instructions, m32 +564) is part mid-end and part backend: on one input the backend is +439 (m64, +2.8%) and +188 (m32), the rest is the IR (`--backend`, same-input tables). Over all modules the porting list is the inliner, instcombine, the instsimplify pair, indvarsimplify and LSR (deficit table).
 
 ## Tool
 
@@ -13,7 +13,7 @@ Flags are the QB build's own (`make -n -B build/hostperf/basic`, plus the `qbbar
 Instrument checks, per run:
 - The input is clang's raw output; ours reads it after llrm-cc rewrites the datalayout line and upgrades lifetimes. Sizes agree at ours's first dump for every function.
 - Each run prints an `audit:` line: log against dump counts (m32/m64 -O1 comp.c and pscr.c: 4, 10 and 1 functions have a `walk.again.` run the dump does not keep), pin dumps without a function body, and the pin llc object against clang's own object in instructions (padding left out).
-- Found while building it, each with a test: `uselistorder` lines counted as instructions; a trial recompile read as history; the walk's `trial` runs read as history; inlining named `unseen`; a bump the next pass undoes named the divergence (dimsubs, +17, then +2); and, found by review of the first version, the pin's loop-pass dumps carry no `define` so their deltas were lost (every LSR, indvars and loop-instsimplify change read as zero: the old "LSR adds where the pin's changes none" and "render first sustained at lsr" lines were that bug), the pin object was built with a different relocation model than clang's, `slotindexes` MIR lines were not counted, nop padding was counted, and alwaysinline/ipsccp were split from the inliner.
+- Found while building it, each with a test: `uselistorder` lines counted as instructions; a trial recompile read as history; the walk's `trial` runs read as history; inlining named `unseen`; a bump the next pass undoes named the divergence (dimsubs, +17, then +2); and, found by review of the first version, the pin's loop-pass dumps carry no `define` so their deltas were lost (every LSR, indvars and loop-instsimplify change read as zero: the old "LSR adds where the pin's changes none" and "render first sustained at lsr" lines were that bug), the pin object was built with a different relocation model than clang's, `--backend` compared each side's own IR (now one file, both llcs), the pin's MIR dumps counted every `Frame Objects:` line (`  fi#3: ...`, 1140 in m64 voice) as an instruction, `slotindexes` MIR lines were not counted, nop padding was counted, and alwaysinline/ipsccp were split from the inliner.
 - Needs `LLRM_DEBUG=runs` stage lines (`observe_stages`, llrm-mir): added here, no codegen change.
 - gcc has no such trace: `gcc: manual`.
 
@@ -38,10 +38,10 @@ Instrument checks, per run:
 | m64 O2 synth.c | voice +1723, voices +303, sound 0 | voices: after the pin's SLP (-42, ours 0); voice: none at 10% (IR +5.1%); at 2%, SimplifyCFG after the walk, `decide@832` (+463, 3%) | voices: no vectors on x86, SLP is arm64-only per parity.rs: verified. voice: instcombine -1250 against -2292: unverified |
 | m64 O1 comp.c | dimsubs +31, comp_flush +21, comp_expected +16 | none (dimsubs lcssa@764 +17, undone next pass) | ours is 2028 B under the pin on the module; the 4742 B over gcc is shared with clang |
 | m64 O2 table.c | none over the pin (-4, -9, -26 B) | none | shared with clang; gcc manual below |
-| m32 O1 comp.c | comp_hidden +84, comp_proc +15, comp_param +11 | comp_proc: simplifycfg@1438 (+7, +20%); the rest none | comp_hidden: IR -2, bytes +84: backend. comp_proc: pin's SimplifyCFG -4, ours 0: unverified |
+| m32 O1 comp.c | comp_hidden +84, comp_proc +15, comp_param +11 | comp_proc: simplifycfg@1438 (+7, +20%); the rest none | comp_hidden: IR -2, bytes +84: backend (not tested on one input). comp_proc: pin's SimplifyCFG -4, ours 0: unverified |
 | m32 O2 module.c | reach +165, after +156, modu_order +122 | 12-interprocedural / 11-walk: +60, +76, +118 against 0, 0, +39 | ours inlines where the pin does not (reach and after call themselves); thresholds: unverified |
 | m32 O2 array.c | arry_keep +108, arry_redim +94, arry_ref +46 | arry_keep: unroll@1476 (+56 against +4); arry_redim: cgpaddr (+39, after an unroll transient) | ours unrolls 438 insts against 90 over the module: unverified |
-| m32 O1 gdraw.c / pscr.c | number +112, move_by +88, execute +71 / pscr_text +50 | none (pscr_text IR -71) | backend: `tools/llc_backend_diff.sh` |
+| m32 O1 gdraw.c / pscr.c | number +112, move_by +88, execute +71 / pscr_text +50 | none (pscr_text IR -71) | backend, not tested on one input: `--backend` or `tools/llc_backend_diff.sh` |
 
 One effect recurs: ours' `loop-strength-reduce` adds more than the pin's (m64 synth.c +655 against +414, m32 +24 against +11 in voices), and ours' `loopinstsimplify` adds instructions where the pin's removes them (see the deficit table: read it with `instsimplify`); both are IR counts, not bytes.
 
@@ -50,20 +50,28 @@ One effect recurs: ours' `loop-strength-reduce` adds more than the pin's (m64 sy
 `gcc-15 -std=c2x -O2 -m64 ... -fdump-tree-all -fdump-rtl-all`: 366 B against 787 (ours) and 813 (pin). Gimple statements (counted by regex, approximate) fall most at ccp1 (-33), modref1 (-44), uncprop1 (-65), slsr to fre5 (-25), fre1 (-11) and cddce1 (-10), to 150 at `optimized`; the LLVM IR is about 260 instructions on both sides. Cause: unverified.
 
 
-## Backend: the first stage where ours is over the pin (`--backend`)
+## Backend on one input (`--backend`)
 
-`ISEL_DUMP=1` (ours, every machine stage) against the pin's `llc -print-after-all` MIR dumps, instructions per function, the object's own count (padding left out, pin and clang objects built with the same relocation model) as the last row; stages align by name (ours are named for the pin's classes). `--percent 2`; the IR gap is the mid-end table above.
+Both llcs read one file: ours' post-midend IR (the last stage file of `--dump`, a triple line from clang's output, ours' own attribute words removed), the pin's `llc -print-after-all` and `llrm-llc --no-midend` with `ISEL_DUMP=1`. The tool prints the file's sha256 and stops if the two reads differ. Same input: every `[machine]` table, the `backend` line and the `OBJECT` line. Not same input: the `[IR]` tables and the bytes in their headers (each side's own mid-end; clang's and llrm-cc's own objects). `--percent 2`.
 
-| function | IR gap | ours over the pin first at | then | object instructions, pin / ours |
-|---|---|---|---|---|
-| m64 O2 synth.c voice | +788 (+5.1%) | Coalescer (+634; TwoAddress +40) | FixedCopies +1450 (ours-only stage), RegAlloc -75, then +517 to +665 from the pin's rewriter on; sustained at ReserveCallFrame (+617) | 15147 / 16088 (+941, +6.2%) |
-| m32 O2 synth.c voice | +303 (+1.9%) | FixedCopies (+716; Coalescer was -687) | RegAlloc -615, then +464 after the pin's rewriter; sustained at machine-cp (+371) | 17055 / 17619 (+564, +3.3%) |
-| m32 O2 synth.c render | +47 (+14%) | PhiElimination (+23; ISel -18) | +14 to +58 through Coalescer, RegAlloc, BranchFolder | 390 / 468 (+78, +20%) |
+Object instructions (padding left out), m64 and m32 O2 synth.c; the gap splits into the mid-end (the pin's llc on ours' IR against on its own IR) and the backend (ours against the pin, same IR):
 
-- IR and machine counts are different units and are not subtracted. On the machine curve ours is at or under the pin up to PhiElimination (-70 at m64, -1294 at m32) and over after it, so the object gap opens in the backend for both voice cells. The IR is equal only at m32 (+1.9%); at m64 it is already +5.1% over, and ISel absorbs it (ISel is -1664 under the pin there, so the counts are not comparable before PhiElimination).
-- Ours' extra instructions are short: +1723 B for +941 instructions (m64 voice), 1.8 B each, the size of a register move.
-- The backend adds its own gap in the coalescer and register allocator: coalescing removes 9448 (ours) against 10042 (pin) at m64 voice, FixedCopies and PhiElimination add 816 and 1762 more copies than the pin's (m32: 1403 and 1751), and the pin's rewriter and machine-cp then take out 590 (m64) that our RegAlloc leaves. Registry: `coalesce@10`, `fixedcopies@9` and `allocate@11` are Partial. The cause is unverified (copy placement).
-- The ISel rows (ours 1664 under the pin at m64, 2791 at m32) are not a finding: the two stages count different things (unverified: the pin's ISel output holds COPYs that ours materializes in PhiElimination and FixedCopies); the curves are comparable from PhiElimination on, where the gap is -70 (m64).
+| function | pin, own IR | gap | mid-end | backend (same input) | other |
+|---|---|--:|--:|--:|--:|
+| m64 voice | 15147 | +941 | +502 | +439 (+2.8%) | 0 |
+| m64 voices, sound | 587, 538 | +38, +10 | +40, +16 | -2, -6 | 0 |
+| m32 voice | 17055 | +564 | +319 | +188 (+1.1%) | +57 |
+| m32 render | 390 | +78 | +49 | +21 (+4.8%) | +8 |
+| m32 voices | 507 | +56 | -2 | +45 (+8.9%) | +13 |
+
+`other` is the product's object against `llrm-llc --no-midend` on the same file: 0 at m64, 4 functions and 80 of 19844 instructions at m32. Over all of synth.c on one input: m64 pin 17615 / ours 18050 (+2.5%, all of it voice).
+
+- The first backend stage where ours is over the pin, on one input: m64 voice, `FixedCopies` (+494, an ours-only stage; the pin makes those copies elsewhere), then `RegAlloc` (+121) and from the pin's rewriter on (+782; sustained at `ReserveCallFrame`, +847). m32 voice: `FixedCopies` (+321), `RegAlloc` (+95). Before that ours is under the pin: PhiElimination -861 and Coalescer -322 (m64), -1351 and -1154 (m32).
+- The rows after the allocator overstate ours: its LIR count falls 684 (m64) and 1171 (m32) between the last stage and the object, where the pin's MIR count equals its object (-51). Only the `(objdump)` row is exact there: +439 and +188.
+- The copy counts are still ours' to look at: PhiElimination adds 6605 against 4768 (m64 voice), coalescing removes 9448 against 10316, FixedCopies adds 816 (m32: 7213 against 5228, 9102 against 9440, 1475). Registry: `fixedcopies@9`, `coalesce@10`, `allocate@11` are Partial. Cause unverified.
+- ISel is 2525 (m64) and 3270 (m32) under the pin: the two stages count different things (unverified), so the curves are comparable from PhiElimination on, where ours is under the pin.
+- Oversight's measure of the same thing over 147 QB modules (the pin's llc on ours' IR against `--no-midend`): ours -1.1% at m64 O2, voice the exception. This tool reproduces voice (+439), not the module sum.
+- Retracted: the earlier "+634 at Coalescer" and "2,578 more copies" (m64 voice) compared each side's own IR, so the mid-end's +502 sat in them, and the pin's counts included `fi#` frame-object lines (see Instrument checks).
 
 ## Deficit by pass over all 126 QB modules (`pass_trace_total.py`, pin's clang side)
 
@@ -105,7 +113,7 @@ Reading it:
 
 Instrument limits, per cell: 2 of the 126 pin dumps hold no function body; the llc object differs from clang's own in instructions by 1213 (460 functions) at m64 O2, 43 at m32 O2, but by 9318 (569 functions) at m64 O1 and 3982 at m32 O1, since clang's -O1 object is not `opt default<O1>` plus `llc` (low confidence in the O1 sums); the walk's log and dump counts disagree for 193 (m64) and 173 (m32) functions at O1.
 
-Porting priority from this: inliner decisions (m32 +9764), instcombine's remaining visitors (`combine@*`), the instsimplify pair (find what it is first), indvarsimplify (`indvars@738/753`), then the backend's coalescer and copy placement (`coalesce@10`, `fixedcopies@9`, `allocate@11`: +941 instructions on m64 voice), loopunroll (m32), sccp (m32), LSR parity, then SLP.
+Porting priority from this: inliner decisions (m32 +9764), instcombine's remaining visitors (`combine@*`), the instsimplify pair (find what it is first), indvarsimplify (`indvars@738/753`), loopunroll (m32), sccp (m32), LSR parity, then SLP.
 
 ## gcc: manual recipe (m64 O2 synth.c, voice)
 
