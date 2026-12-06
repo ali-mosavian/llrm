@@ -2444,7 +2444,7 @@ impl<'a> Solver<'a> {
                 if state.is_unknown_or_undef() {
                     return;
                 }
-                let width = self.context.types.int_bits(self.type_of(operand)).unwrap_or(1);
+                let width = self.context.types.scalar_int_bits(self.type_of(operand)).unwrap_or(1);
                 ranges.push(state.as_constant_range(width, false));
             }
             let range = ConstantRange::intrinsic(intrinsic, &ranges);
