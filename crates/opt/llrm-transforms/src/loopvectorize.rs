@@ -660,7 +660,7 @@ fn extract(
                         widened.push(inst);
                     }
                     let op = if is_load { MemoryOp::Load } else { MemoryOp::Store };
-                    recipes.push(Recipe::Interleave { op, lane, factor: group.factor() });
+                    recipes.push(Recipe::Interleave { op, lane, factor: group.factor(), align: group.align() });
                     steps.push(Step::Interleave(Interleaved {
                         members,
                         insert: inst,

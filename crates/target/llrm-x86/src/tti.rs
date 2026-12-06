@@ -1861,6 +1861,57 @@ impl Tti for X86 {
         }
     }
 
+    /// The groups of strided accesses are widened where the selector has the
+    /// shuffles that make and split them (`lowerVECTOR_SHUFFLE`).
+    fn selects_interleaved_accesses(&self) -> bool {
+        self.vector_values() && self.tuning.interleave_groups
+    }
+
+    /// `X86TTIImpl::getInterleavedMemoryOpCost` of a full group at SSE2: the
+    /// factor-2 rows of its tables, else `BaseT`'s: the wide access, and the
+    /// lanes taken apart and put together one at a time (a store extracts each
+    /// member's lanes and inserts all of the wide vector's; a load the
+    /// opposite). DEVIATE X86V3-ILV (owner x86, exit 2026-12-31): a float
+    /// group whose wide vector has no memory row is not priced.
+    fn interleaved_memory_op_cost(
+        &self,
+        op: MemoryOp,
+        ty: VectorTy,
+        factor: u32,
+        align: u64,
+        kind: CostKind,
+    ) -> Option<Cost> {
+        if !self.vector_values() {
+            return None;
+        }
+        let wide = VectorTy { lane: ty.lane, count: ty.count * factor };
+        let memory = self.vector_memory_op_cost(op, wide, align, kind)?.value;
+        if let (2, Ty::Int(bits)) = (factor, ty.lane) {
+            // `SSE2InterleavedLoadTbl` and `SSE2InterleavedStoreTbl`, which
+            // add one row of the shuffles to the wide access.
+            let table = match (op, ty.count, bits) {
+                (MemoryOp::Load, 2, 16) => Some(2),
+                (MemoryOp::Load, 4, 16) => Some(7),
+                (MemoryOp::Load, 2 | 4, 32) => Some(2),
+                (MemoryOp::Load, 2, 64) => Some(2),
+                (MemoryOp::Store, 2 | 4 | 8, 8) => Some(1),
+                (MemoryOp::Store, 2 | 4, 16) => Some(1),
+                (MemoryOp::Store, 2, 32) => Some(1),
+                _ => None,
+            };
+            if let Some(shuffles) = table {
+                return Some(Cost::of(memory + shuffles));
+            }
+        }
+        let members = |insert| crate::tti_vector::lanes_overhead(ty.lane, ty.count, insert, kind);
+        let whole = |insert| crate::tti_vector::lanes_overhead(ty.lane, wide.count, insert, kind);
+        let (per_member, all) = match op {
+            MemoryOp::Load => (members(true)?.value, whole(false)?.value),
+            MemoryOp::Store => (members(false)?.value, whole(true)?.value),
+        };
+        Some(Cost::of(memory + i64::from(factor) * per_member + all))
+    }
+
     /// `X86TTIImpl::getMemoryOpCost`'s "constant load to vector"
     /// ([L5845](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L5845)):
     /// a store of a constant vector also pays the load of that constant, at the

@@ -834,13 +834,15 @@ pub trait Tti {
     }
 
     /// `getInterleavedMemoryOpCost` of a full group of `factor` members, each
-    /// a `ty` vector (the wide access is `factor * ty.count` lanes). `None`:
-    /// not priced (the BasicTTI fallback is not translated, LV-I1).
+    /// a `ty` vector (the wide access is `factor * ty.count` lanes, `align`
+    /// bytes aligned). `None`: not priced (the BasicTTI fallback is not
+    /// translated, LV-I1).
     fn interleaved_memory_op_cost(
         &self,
         _op: MemoryOp,
         _ty: VectorTy,
         _factor: u32,
+        _align: u64,
         _kind: CostKind,
     ) -> Option<Cost> {
         None

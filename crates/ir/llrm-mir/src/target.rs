@@ -772,6 +772,16 @@ pub struct Tuning {
     /// (`tti_vector_oracle.txt`), so the loop vectorizer forms them. Off:
     /// such a loop stays scalar.
     pub vector_float_costs: bool,
+    /// DEVIATE X86V3-ILV (owner x86-m64, exit 2026-12-31 or when the loops
+    /// below run in no more instructions than the scalar ones): the loop
+    /// vectorizer widens the groups of strided accesses, priced by
+    /// `getInterleavedMemoryOpCost`. Off: the backend's shuffles of a group are
+    /// dearer than the pin's. Measured 2026-12-06 at -O2 (n = 1000, 2000 calls,
+    /// instructions:u scalar / widened / pin): `b[i] = a[2i] + a[2i+1]` of
+    /// `i16` 9.19 M / 5.71 M / 5.94 M, of `i32` 9.19 M / 10.45 M / 4.44 M;
+    /// `b[2i] = a[i]; b[2i+1] = a[i] + 1` of `u8` 11.19 M / 13.95 M / 1.85 M,
+    /// of `i16` 11.19 M / 13.71 M / 3.94 M.
+    pub interleave_groups: bool,
     /// DEVIATE LSR-DROP-AT-SIZE (owner x86-m64): see
     /// `Tti::lsr_drops_worse_solution_at_size`.
     pub lsr_drop_worse_at_size: bool,
@@ -1151,6 +1161,7 @@ impl Tuning {
         lftr_size_budget: 4,
         lsr_size_order: false,
         vector_float_costs: false,
+        interleave_groups: false,
         lsr_drop_worse_at_size: false,
         add_to_or_disjoint: false,
         vectorize_at_size: true,

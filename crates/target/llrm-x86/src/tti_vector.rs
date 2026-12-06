@@ -262,6 +262,47 @@ fn poison_insert_overhead(ty: VectorTy) -> Option<i64> {
     Some(moves + i64::from(per_register.min(ty.count) - 1) * i64::from(registers))
 }
 
+/// `getVectorInstrCost` of an `insertelement` into a zero vector (`BaseT`'s
+/// scalarization passes the null constant) or an `extractelement` at a constant
+/// `index` of an integer or float vector: SSE2 legalizes any such vector to
+/// registers of 128 bits, so the row is the one register's, at the index in it.
+fn register_lane_cost(
+    op: LaneOp,
+    lane: Ty,
+    index: u32,
+    cost_kind: CostKind,
+) -> Option<Cost> {
+    let (bits, name, source) = match lane {
+        Ty::Int(bits @ (8 | 16 | 32 | 64)) => (bits, format!("i{bits}"), "null"),
+        Ty::Float => (32, "float".to_owned(), "vector"),
+        Ty::Double => (64, "double".to_owned(), "vector"),
+        _ => return None,
+    };
+    let count = 128 / bits;
+    let (kind, index) = (kind_name(cost_kind), index % count);
+    match op {
+        LaneOp::Insert => lookup(format!("{kind} insert {count}x{name} {index} {source}")),
+        LaneOp::Extract => lookup(format!("{kind} extract {count}x{name} {index}")),
+    }
+}
+
+/// `getScalarizationOverhead` of every lane of a `count`-lane vector of `lane`s
+/// that is not poison to start with (`BaseT::getInterleavedMemoryOpCost`'s):
+/// each lane's insert or extract.
+pub(crate) fn lanes_overhead(
+    lane: Ty,
+    count: u32,
+    insert: bool,
+    cost_kind: CostKind,
+) -> Option<Cost> {
+    let op = if insert { LaneOp::Insert } else { LaneOp::Extract };
+    let mut total = 0;
+    for index in 0..count {
+        total += register_lane_cost(op, lane, index, cost_kind)?.value;
+    }
+    Some(Cost::of(total))
+}
+
 /// `getMemoryOpCost` at throughput of a contiguous vector of 8- to 64-bit
 /// integer lanes whose count is no power of two: the pin walks it in
 /// pieces by the alignment (`align` bytes, taken as the largest power of two

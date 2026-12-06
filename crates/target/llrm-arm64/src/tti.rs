@@ -1037,6 +1037,7 @@ impl Tti for AArch64 {
         _op: MemoryOp,
         ty: VectorTy,
         factor: u32,
+        _align: u64,
         _kind: CostKind,
     ) -> Option<Cost> {
         interleaved_memory_op_cost(ty, factor)

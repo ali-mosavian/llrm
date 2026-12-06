@@ -93,6 +93,15 @@ for n in LANES:
             others.append((f"insertelement {ty} %a{{i}}, {tn} {one}, i64 {idx}", ty, ("insert", f"{n}x{tn} {idx} vector"), ty))
             others.append((f"insertelement {ty} poison, {tn} {one}, i64 {idx}", ty, ("insert", f"{n}x{tn} {idx} poison"), ty))
             others.append((f"extractelement {ty} %a{{i}}, i64 {idx}", ty, ("extract", f"{n}x{tn} {idx}"), ty))
+# The lanes of the integer vectors one register holds (what the 128-bit legalization of any wider or narrower one is
+# priced by): an `insertelement` into a zero vector (`getScalarizationOverhead` of `BaseT` passes the null constant, not
+# poison) and an `extractelement`, at each constant index.
+for tn, tb in INTS.items():
+    n = 128 // tb
+    ty = f"<{n} x {tn}>"
+    for idx in range(n):
+        others.append((f"insertelement {ty} zeroinitializer, {tn} 1, i64 {idx}", ty, ("insert", f"{n}x{tn} {idx} null"), ty))
+        others.append((f"extractelement {ty} %a{{i}}, i64 {idx}", ty, ("extract", f"{n}x{tn} {idx}"), ty))
 # A vector of pointers taken apart (the addresses of a scalarized access).
 for n in LANES:
     if 64 * n > MAX_BITS:
