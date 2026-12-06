@@ -2778,12 +2778,15 @@ impl Tti for X86 {
     }
 
     /// `lea` forms `base + index + displacement` in one instruction, from 16
-    /// bits up: there is no 8-bit `lea`.
+    /// bits up: there is no 8-bit `lea`. Not in long mode, which keeps the
+    /// pin's add: QB m64 was +208, +77, +38, +37 B at O1/O2/O3/Os and no fewer
+    /// instructions with it (2026-12-06; m32 -204 B over the four levels, m16
+    /// -2 B at -Os, kept).
     fn address_form_adds_offsets(
         &self,
         bits: u32,
     ) -> bool {
-        bits >= 16
+        bits >= 16 && !self.quad
     }
 
     /// DEVIATE LU4: real mode keeps the loop as written where LSR's own model
