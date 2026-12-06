@@ -388,8 +388,26 @@ impl TypeLegalizer<'_> {
             }
             ISD::Load => self.widen_load(value).ok_or_else(|| unsupported("widen load"))?,
             // `WidenVecRes_BinaryCanTrap`: the undefined lanes of a division
-            // would trap.
-            ISD::UDiv | ISD::SDiv | ISD::URem | ISD::SRem => return Err(unsupported("widen integer division")),
+            // would trap, so only the original lanes are divided: each as a
+            // scalar (no target has a vector divide for the pin's chunks to
+            // use), the rest undefined.
+            ISD::UDiv | ISD::SDiv | ISD::URem | ISD::SRem => {
+                let ops = self.dag.node(value).ops.clone();
+                let (lane_vt, undef) = (vt.element(), self.dag.get_undef(vt.element()));
+                let mut lanes = vec![undef; widen_vt.lanes() as usize];
+                for (at, lane) in lanes.iter_mut().enumerate().take(vt.lanes() as usize) {
+                    let index = self.dag.get_constant(at as u128, EVT::I64);
+                    let scalars: Vec<SDValue> = ops
+                        .iter()
+                        .map(|operand| {
+                            let wide = self.widened_vector(*operand);
+                            self.dag.get_node(ISD::ExtractElement, lane_vt, &[wide, index])
+                        })
+                        .collect();
+                    *lane = self.dag.get_node_flags(op, lane_vt, &scalars, flags);
+                }
+                self.dag.get_build_vector(widen_vt, &lanes)
+            }
             // `WidenVecRes_Binary`, `WidenVecRes_Ternary`: each operand
             // widened.
             op if super::vector::is_elementwise(op) => {

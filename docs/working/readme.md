@@ -214,6 +214,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | Doc | Holds |
 |---|---|
 | [6502-alloca](6502-alloca.md) | 6502-ALLOCA: DynamicStackAlloc at 6502 |
+| [6502-callkeeps-vehicle](6502-callkeeps-vehicle.md) | 6502-CALLKEEPS-SIZE: which pass closes the last cell over best |
 | [6502-byte-multiplier-ab-2026-11-12](6502-byte-multiplier-ab-2026-11-12.md) | 6502: a product by a byte stops at its last set bit (-O2, 2026-11-12) |
 | [6502-flag-motion-audit-2026-11-13](6502-flag-motion-audit-2026-11-13.md) | 6502 flag motion audit, 2026-11-13 |
 | [6502-float-compare-ab-2026-11-12](6502-float-compare-ab-2026-11-12.md) | 6502 hand-written float compares, A/B (2026-11-12) |
