@@ -273,3 +273,4 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [sd446-multiply-vsgcc-2026-12-02](sd446-multiply-vsgcc-2026-12-02.md) | SD446 multiply fallback off against on: vsgcc 486 clocks, instructions, bytes |
 | [x86-os-inline-finished-trial-plan](x86-os-inline-finished-trial-plan.md) | x86 Os inline trial: build the calls the size guard refused, keep what pays: scoping |
 | [z80-module-clock-estimate](z80-module-clock-estimate.md) | Z80 module price: the static clock estimate on smaller modules |
+| [copy-placement-qb](copy-placement-qb.md) | QB backend against the pin on the same IR: instrument, totals per level, tail merge and late address sinking (2026-12-06) |
