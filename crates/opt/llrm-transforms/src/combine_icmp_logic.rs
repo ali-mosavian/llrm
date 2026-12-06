@@ -591,8 +591,8 @@ pub(crate) fn new_icmp_value(
     let pick = |signed: IntPredicate, unsigned: IntPredicate| if sign { signed } else { unsigned };
     let pred = match code {
         0 | 7 => {
-            let i1 = c.context.types.int(1);
-            return c.int(i1, u128::from(code == 7));
+            let bool_ty = c.context.types.cmp_result(c.type_of(lhs));
+            return c.int(bool_ty, u128::from(code == 7));
         }
         1 => pick(IntPredicate::Sgt, IntPredicate::Ugt),
         2 => IntPredicate::Eq,
