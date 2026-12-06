@@ -2145,6 +2145,31 @@ fn source_mask(
 }
 
 /// `getEntryCost`: the vector of `entry` less its scalars.
+/// The scalar cast of one lane, priced with its instruction as the pin does
+/// (`getCastInstrCost(.., VL0)`).
+fn scalar_cast_cost(
+    tti: &dyn Tti,
+    function: &Function,
+    inst: InstId,
+    cast: llrm_mir::tti::CastKind,
+    lane: Ty,
+    from: Ty,
+    kind: CostKind,
+) -> Option<i64> {
+    // A `sext` or `zext` of a load is the extending load, free where the
+    // target has it (`BasicTTIImplBase::getCastInstrCost`, L1298).
+    let instruction = function.instruction(inst);
+    if let Some(&Operand::Value(source)) = instruction.operands.first()
+        && let llrm_mir::module::ValueDef::Instruction(def) = function.value(source).def
+        && matches!(function.instruction(def).opcode, Opcode::Load { .. })
+        && tti.ext_load_free(cast, lane, from)
+    {
+        return Some(0);
+    }
+    let cost = tti.cast_cost(cast, lane, from, kind);
+    cost.valid.then_some(cost.value)
+}
+
 fn entry_cost(
     unit: &MemUnit,
     function: &Function,
@@ -2213,7 +2238,11 @@ fn entry_cost(
                 let cast = cast_kind_of(*op)?;
                 let from = lane_ty_of(context, *source)?;
                 let wide = valid(tti.vector_cast_cost(cast, vector, VectorTy { lane: from, count }, kind)?)?;
-                wide - n * valid(tti.cast_cost(cast, lane, from, kind))?
+                let mut scalars = 0;
+                for &inst in &entry.insts {
+                    scalars += scalar_cast_cost(tti, function, inst, cast, lane, from, kind)?;
+                }
+                wide - scalars
             }
             Kind::ICmp(_) | Kind::FCmp(_) => {
                 let (op, predicate) = match entry.kind {

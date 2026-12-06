@@ -18,7 +18,6 @@ fn rotated(module: &mut Module) -> bool {
         max_header_size: 16,
         priced_at_size: false,
         guard_must_fold: false,
-        free_guard: false,
         rotation_trial: false,
         rotation_only: false,
         is_util_mode: false,
@@ -249,7 +248,6 @@ declare i16 @late(i16)
         max_header_size: 16,
         priced_at_size: false,
         guard_must_fold: false,
-        free_guard: false,
         rotation_trial: false,
         rotation_only: false,
         is_util_mode: false,
@@ -420,7 +418,6 @@ fn rotated_priced(module: &mut Module) -> bool {
         max_header_size: 16,
         priced_at_size: true,
         guard_must_fold: false,
-        free_guard: false,
         rotation_trial: false,
         rotation_only: false,
         is_util_mode: false,
@@ -478,7 +475,6 @@ fn rotated_checking(check_exit_count: bool) -> bool {
         max_header_size: 16,
         priced_at_size: false,
         guard_must_fold: false,
-        free_guard: false,
         rotation_trial: false,
         rotation_only: false,
         is_util_mode: false,
@@ -520,7 +516,6 @@ fn test_check_exit_count_asks_with_one_session_for_all_the_loops_it_leaves() {
         max_header_size: 16,
         priced_at_size: false,
         guard_must_fold: false,
-        free_guard: false,
         rotation_trial: false,
         rotation_only: false,
         is_util_mode: false,
@@ -627,7 +622,6 @@ fn rotated_guard_must_fold_trying(
         max_header_size: 16,
         priced_at_size: false,
         guard_must_fold: true,
-        free_guard: false,
         rotation_trial,
         rotation_only: false,
         is_util_mode: false,
@@ -706,7 +700,6 @@ fn rotated_as_m32_at_size(text: &str) -> bool {
         max_header_size: super::header_limit(true, true, &*m32, &*tti),
         priced_at_size: tti.rotation_header_priced_at_size(),
         guard_must_fold: tti.rotation_guard_must_fold_at_size(),
-        free_guard: false,
         rotation_trial: false,
         rotation_only: false,
         is_util_mode: false,
@@ -728,12 +721,8 @@ fn test_m32_size_builds_leave_a_loop_whose_guard_does_not_fold() {
     assert!(m32.tti().unwrap().rotation_guard_must_fold_at_size());
 }
 
-/// `rotated` as -Oz: the pin copies no header instruction; `free_guard` waives
-/// that for a header that folds away.
-fn rotated_at_minsize(
-    text: &str,
-    free_guard: bool,
-) -> bool {
+/// `rotated` as -Oz: the pin copies no header instruction.
+fn rotated_at_minsize(text: &str) -> bool {
     let mut module = parsed(text);
     let function = module.function_mut("f").expect("@f").1;
     crate::loopsimplify::simplified(function);
@@ -743,7 +732,6 @@ fn rotated_at_minsize(
         max_header_size: 0,
         priced_at_size: false,
         guard_must_fold: false,
-        free_guard,
         rotation_trial: false,
         rotation_only: false,
         is_util_mode: false,
@@ -753,18 +741,14 @@ fn rotated_at_minsize(
     rotate_function(&mut module, "f", &tti, options).expect("rotates")
 }
 
-/// z80 sum4 -Oz lost its `djnz` when the gcc tail rotate went (#8017): a
-/// four-trip loop stayed top-tested, 27 -Oz cells grew. A loop whose copied
-/// header folds away in the preheader is rotated at -Oz where the target says
-/// so; a header that leaves code (an unfolded guard) is not.
+/// z80 sum4 -Oz had a `djnz` only while a target rotated a loop whose copied
+/// header folds away (the dropped Z80-ROT; -87 B at -Oz without it). The pin
+/// copies no header instruction at -Oz, folded guard or not.
 #[test]
-fn test_minsize_rotates_a_loop_whose_copied_header_folds_away_only() {
+fn test_minsize_copies_no_header_even_where_it_folds_away() {
     let folded = COUNTED.replace("%n)", "%y)").replace("i16 %i, %n", "i16 %i, 4");
-    assert!(!rotated_at_minsize(&folded, false), "the pin copies nothing at -Oz");
-    assert!(rotated_at_minsize(&folded, true), "the guard `0 < 4` folds");
-    assert!(!rotated_at_minsize(COUNTED, true), "`0 < n` stays a compare and a branch");
-    let wide = folded.replace("i16", "i64");
-    assert!(!rotated_at_minsize(&wide, true), "a counter wider than a register keeps its test above the body");
+    assert!(!rotated_at_minsize(&folded), "the guard `0 < 4` folds, and the pin still copies nothing");
+    assert!(!rotated_at_minsize(COUNTED));
 }
 
 /// ROTATION-TRIAL: the counted loop RS1 rotates is noted for the driver's
@@ -900,7 +884,6 @@ fn rotated_exiting_latch(tti: &dyn llrm_mir::tti::Tti) -> (bool, String) {
         max_header_size: 16,
         priced_at_size: false,
         guard_must_fold: false,
-        free_guard: false,
         rotation_trial: false,
         rotation_only: false,
         is_util_mode: false,
@@ -945,7 +928,6 @@ fn test_a_loop_whose_latch_exits_is_left_when_its_header_does_not_fold() {
         max_header_size: 16,
         priced_at_size: false,
         guard_must_fold: false,
-        free_guard: false,
         rotation_trial: false,
         rotation_only: false,
         is_util_mode: false,
@@ -1030,7 +1012,7 @@ exit:
     );
     let out = crate::testing::managed(
         &mut module,
-        super::LoopRotate { duplicate_headers: true, size: false, check_exit_count: true, free_guard: false },
+        super::LoopRotate { duplicate_headers: true, size: false, check_exit_count: true },
     );
     for line in out.lines() {
         let Some((result, rest)) = line.trim().split_once(" = ") else { continue };
