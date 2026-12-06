@@ -1414,7 +1414,8 @@ pub(crate) fn llvm_order(
                 Box::new(indvars::IndVarsOnCreated { created: std::rc::Rc::clone(&created) })
             };
             let tails: Vec<Box<dyn FunctionPass>> =
-                [("loopdeletion@749", deletion()), ("unroll@753", unroll()), ("indvars@753", on_created())]
+                // The loops the unroll made are `PerLoop`'s worklist, not a step of this one.
+                [("loopdeletion@749", deletion()), ("unroll@753", unroll())]
                     .into_iter()
                     .filter(|(name, _)| applied.options.wanted(name))
                     .map(|(_, pass)| pass)
