@@ -1270,7 +1270,12 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         let sign_clear = |dag: &SelectionDAG, v: SDValue| {
             super::known_bits::known_bits(dag, v).zero >> (vt.size_in_bits() - 1) & 1 == 1
         };
-        if self.tli.is_operation_legal(alternative, vt) && sign_clear(self.dag, x) && sign_clear(self.dag, y) {
+        // The sign bit is a scalar's top bit: a vector's is a lane's.
+        if !vt.is_vector()
+            && self.tli.is_operation_legal(alternative, vt)
+            && sign_clear(self.dag, x)
+            && sign_clear(self.dag, y)
+        {
             return self.dag.get_node(alternative, vt, &[x, y]);
         }
         let bool_vt = self.tli.types.set_cc_result_type(vt);

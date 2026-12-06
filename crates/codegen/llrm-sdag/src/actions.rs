@@ -1088,6 +1088,12 @@ impl TargetLowering {
             &vectors,
             Action::Expand,
         );
+        // SSE2's `pminub`/`pmaxub` (bytes) and `pminsw`/`pmaxsw` (words) are
+        // the only vector minima and maxima; the rest are `LowerMINMAX`, which
+        // is `expandIntMINMAX`: a compare and a select.
+        t.set_ops(&[ISD::SMin, ISD::SMax, ISD::UMin, ISD::UMax], &vectors, Action::Expand);
+        t.set_ops(&[ISD::SMin, ISD::SMax], &[MVT::V8I16], Action::Legal);
+        t.set_ops(&[ISD::UMin, ISD::UMax], &[MVT::V16I8], Action::Legal);
         // A `BUILD_VECTOR` is selected by no pattern: the legalizer expands a
         // constant one to a pool load (`ExpandBUILD_VECTOR`) and any other
         // through the stack (`ExpandVectorBuildThroughStack`). DEVIATE X86V3
@@ -1828,6 +1834,27 @@ mod tests {
         for vt in [MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64, MVT::V4I16, MVT::V8I32] {
             for op in [ISD::CtPop, ISD::CtLz, ISD::CtTz, ISD::BSwap, ISD::BitReverse, ISD::Abs] {
                 assert_eq!(x86.operation_action(op, EVT::Simple(vt)), Action::Expand, "{op:?} {vt:?}");
+            }
+        }
+    }
+
+    /// SSE2 has the byte minimum and maximum unsigned and the word ones
+    /// signed; every other vector one is a compare and a select. They were
+    /// `CannotSelect("SMin")` and the like.
+    #[test]
+    fn x86_expands_the_vector_minima_and_maxima_it_has_no_instruction_for() {
+        let x86 = TargetLowering::x86_64_vectors(Features::default(), MVT::I64);
+        let action = |op, vt| x86.operation_action(op, EVT::Simple(vt));
+        for op in [ISD::SMin, ISD::SMax] {
+            assert_eq!(action(op, MVT::V8I16), Action::Legal);
+            for vt in [MVT::V16I8, MVT::V4I32, MVT::V2I64, MVT::V4I16, MVT::V8I32] {
+                assert_eq!(action(op, vt), Action::Expand, "{op:?} {vt:?}");
+            }
+        }
+        for op in [ISD::UMin, ISD::UMax] {
+            assert_eq!(action(op, MVT::V16I8), Action::Legal);
+            for vt in [MVT::V8I16, MVT::V4I32, MVT::V2I64, MVT::V8I8, MVT::V16I16] {
+                assert_eq!(action(op, vt), Action::Expand, "{op:?} {vt:?}");
             }
         }
     }

@@ -2055,3 +2055,39 @@ define void @f(ptr %p, ptr %q) {{
         }
     }
 }
+
+/// SSE2 has the byte minimum and maximum unsigned and the word ones signed;
+/// the other types are a compare and a select, and a vector narrower or wider
+/// than a register is widened or split first. They were `CannotSelect("SMin")`
+/// and the like.
+#[test]
+fn an_m64_vector_minimum_or_maximum_is_selected_at_every_type() {
+    for (ty, short) in [
+        ("<16 x i8>", "v16i8"),
+        ("<8 x i16>", "v8i16"),
+        ("<4 x i32>", "v4i32"),
+        ("<2 x i16>", "v2i16"),
+        ("<4 x i8>", "v4i8"),
+        ("<2 x i32>", "v2i32"),
+        ("<8 x i32>", "v8i32"),
+        ("<16 x i16>", "v16i16"),
+    ] {
+        for op in ["smin", "smax", "umin", "umax"] {
+            let text = format!(
+                "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"
+declare {ty} @llvm.{op}.{short}({ty}, {ty})
+define void @f(ptr %p, ptr %q) {{
+  %a = load {ty}, ptr %p, align 16
+  %b = load {ty}, ptr %q, align 16
+  %c = call {ty} @llvm.{op}.{short}({ty} %a, {ty} %b)
+  store {ty} %c, ptr %q, align 16
+  ret void
+}}
+"
+            );
+            let module = llrm_mir::parse::module(&text).expect("parses");
+            let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+            selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).unwrap_or_else(|why| panic!("{op} {ty}: {why:?}"));
+        }
+    }
+}
