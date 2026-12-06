@@ -296,6 +296,15 @@ impl CombineHooks for X86Lowering<'_> {
         false
     }
 
+    /// The masks `x86_shuffle` lowers (DEVIATE X86V3, narrowed).
+    fn lowers_shuffle_in_registers(
+        &self,
+        mask: &[i32],
+        vt: EVT,
+    ) -> bool {
+        super::x86_shuffle::lowers_in_registers(vt, mask)
+    }
+
     /// `X86TargetLowering::shouldNormalizeToSelectSequence` is true unless CCMP
     /// (APX) keeps the `and`/`or` tree.
     ///
@@ -369,8 +378,7 @@ impl CombineHooks for X86Lowering<'_> {
     /// `X86TargetLowering::decomposeMulByConstant` ([L3636][pin]), a vector: a
     /// multiply by `2^n + 1`, `2^n - 1`, `1 - 2^n` or `-(2^n + 1)` is a
     /// shift and an add or subtract unless the multiply is legal and fast
-    /// (`pmullw`). A scalar is `combineMul`'s (DEVIATE SD446-MUL-M16). DEVIATE
-    /// X86V2: a byte lane has no shift here, so `v16i8` keeps `LowerMUL`.
+    /// (`pmullw`). A scalar is `combineMul`'s (DEVIATE SD446-MUL-M16).
     ///
     /// [pin]:
     /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L3636
@@ -383,9 +391,6 @@ impl CombineHooks for X86Lowering<'_> {
             return false;
         }
         let bits = vt.element().size_in_bits();
-        if bits == 8 {
-            return false;
-        }
         let mask = if bits >= 128 { u128::MAX } else { (1u128 << bits) - 1 };
         let power_of_two = |value: u128| (value & mask).is_power_of_two();
         let product = c & mask;
@@ -444,6 +449,13 @@ impl CombineHooks for X86Lowering<'_> {
         pointer: EVT,
     ) -> bool {
         pointer != EVT::I16
+    }
+
+    /// The pin's `SimplifySetCC` zext narrowing (no x86 hook gates it): `cmp
+    /// dl, 40`, not `and esi, 255; cmp esi, 40`, for a switch on a loop-carried
+    /// byte (`x86_narrow_zext_compare` test).
+    fn narrow_zext_setcc(&self) -> bool {
+        true
     }
 
     /// `BuildSDIV`/`BuildUDIV` widen to a legal `i64` multiply for an `i32`
@@ -1000,6 +1012,7 @@ impl Hooks for X86Lowering<'_> {
                 super::x86_vshift::lower_vector_shift(dag, node)
             }
             ISD::BuildVector => lower_build_vector_splat(dag, node),
+            ISD::VectorShuffle => super::x86_shuffle::lower_vector_shuffle(dag, node),
             ISD::Mul if dag.value_type(node) == EVT::Simple(MVT::V4I32) => Some(lower_mul_v4i32(dag, node)),
             ISD::Mul if dag.value_type(node) == EVT::Simple(MVT::V16I8) => Some(lower_mul_v16i8(dag, node)),
             ISD::Mul if dag.value_type(node) == EVT::Simple(MVT::V2I64) => Some(lower_mul_v2i64(dag, node)),

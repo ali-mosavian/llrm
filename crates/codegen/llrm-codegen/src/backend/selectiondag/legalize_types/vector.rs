@@ -27,6 +27,7 @@
 //! ([`LegalizeError::Unsupported`]); the pin spills the vector to the stack for
 //! the variable index.
 
+use llrm_analysis::vectorutils::{ShuffleStep, process_shuffle_masks};
 use llrm_sdag::lowering::TypeAction;
 
 use super::{LegalizeError, SDValue, TypeLegalizer};
@@ -75,6 +76,21 @@ pub(super) fn is_elementwise(op: ISD) -> bool {
             | ISD::FNeg
             | ISD::Freeze
             | ISD::FAbs
+            // `SplitVecRes_UnaryOp` and `WidenVecRes_Unary`'s integer nodes.
+            | ISD::CtPop
+            | ISD::CtLz
+            | ISD::CtLzZeroPoison
+            | ISD::CtTz
+            | ISD::CtTzZeroPoison
+            | ISD::BSwap
+            | ISD::BitReverse
+            | ISD::Abs
+            | ISD::AbsMinPoison
+            // `WidenVecRes_Binary`'s saturating arithmetic.
+            | ISD::SAddSat
+            | ISD::UAddSat
+            | ISD::SSubSat
+            | ISD::USubSat
     )
 }
 
@@ -342,65 +358,15 @@ impl TypeLegalizer<'_> {
             op if is_extend(op) => {
                 self.split_extend(value, lo_vt, hi_vt).ok_or_else(|| unsupported("split extension"))?
             }
-            // `SplitVecRes_VECTOR_SHUFFLE`: the four halves of the two inputs;
-            // each result half is a shuffle of the (at most two) of them its
-            // lanes read, or else a `BUILD_VECTOR` of extracted lanes.
+            // `SplitVecRes_VECTOR_SHUFFLE`: each result half is shuffles of two
+            // of the four halves of the inputs, as many as its lanes need
+            // (`processShuffleMasks`).
             //
             // DEVIATE VL2 arm64 2026-12-31 (closes when ours is at or under the
             // pin at Os bytes and O3 instrs: class row CLASS-VLEG): the pin's
-            // `ProcessShuffleMasks` and its peeking through input shuffles and
-            // `CONCAT_VECTORS` are not translated; a half that reads three or
-            // four of the inputs is built lane by lane.
-            ISD::VectorShuffle => {
-                let (n0, n1) = (self.dag.operand(value, 0), self.dag.operand(value, 1));
-                let (a_lo, a_hi) = self.split_vector(n0);
-                let (b_lo, b_hi) = self.split_vector(n1);
-                let inputs = [a_lo, a_hi, b_lo, b_hi];
-                let mask = self.dag.shuffle_mask(value).to_vec();
-                let new_elts = lo_vt.lanes() as i32;
-                let mut halves = Vec::new();
-                for (half, vt) in [(0usize, lo_vt), (1, hi_vt)] {
-                    let part = &mask[half * new_elts as usize..(half + 1) * new_elts as usize];
-                    let mut used: Vec<i32> = Vec::new();
-                    for &lane in part.iter().filter(|&&lane| lane >= 0) {
-                        if !used.contains(&(lane / new_elts)) {
-                            used.push(lane / new_elts);
-                        }
-                    }
-                    let node = if used.len() <= 2 {
-                        let slot =
-                            |source: i32| used.iter().position(|&seen| seen == source).expect("a used source") as i32;
-                        let local: Vec<i32> = part
-                            .iter()
-                            .map(|&lane| if lane < 0 { -1 } else { slot(lane / new_elts) * new_elts + lane % new_elts })
-                            .collect();
-                        let first =
-                            used.first().map_or_else(|| self.dag.get_undef(vt), |&source| inputs[source as usize]);
-                        let second =
-                            used.get(1).map_or_else(|| self.dag.get_undef(vt), |&source| inputs[source as usize]);
-                        self.dag.get_vector_shuffle(vt, first, second, &local)
-                    } else {
-                        let element = vt.element();
-                        let lanes: Vec<SDValue> = part
-                            .iter()
-                            .map(|&lane| {
-                                if lane < 0 {
-                                    return self.dag.get_undef(element);
-                                }
-                                let index = self.dag.get_constant((lane % new_elts) as u128, EVT::I64);
-                                self.dag.get_node(
-                                    ISD::ExtractElement,
-                                    element,
-                                    &[inputs[(lane / new_elts) as usize], index],
-                                )
-                            })
-                            .collect();
-                        self.dag.get_build_vector(vt, &lanes)
-                    };
-                    halves.push(node);
-                }
-                (halves[0], halves[1])
-            }
+            // `TryPeekThroughShufflesInputs`, the use of an input shuffle's or
+            // `CONCAT_VECTORS`'s own operands, is not translated.
+            ISD::VectorShuffle => self.split_shuffle(value, lo_vt),
             // `SplitVecRes_BITCAST`, an input that splits as well: the halves
             // are cast.
             ISD::BitCast if self.action(self.dag.value_type(self.dag.operand(value, 0))) == TypeAction::SplitVector => {
@@ -411,6 +377,147 @@ impl TypeLegalizer<'_> {
         };
         self.set_split_vector(value, lo, hi);
         Ok(())
+    }
+
+    /// `SplitVecRes_VECTOR_SHUFFLE` less `TryPeekThroughShufflesInputs`.
+    fn split_shuffle(
+        &mut self,
+        value: SDValue,
+        half_vt: EVT,
+    ) -> (SDValue, SDValue) {
+        let (n0, n1) = (self.dag.operand(value, 0), self.dag.operand(value, 1));
+        let (a_lo, a_hi) = self.split_vector(n0);
+        let (b_lo, b_hi) = self.split_vector(n1);
+        let mut inputs = [a_lo, a_hi, b_lo, b_hi];
+        let new_elts = half_vt.lanes() as usize;
+        let mut orig_mask = self.dag.shuffle_mask(value).to_vec();
+        self.make_unique_inputs(&mut inputs, &mut orig_mask, new_elts);
+        let orig_inputs = inputs;
+        let mut halves = Vec::new();
+        for half in 0..2 {
+            // The output's lanes are read from up to four inputs.
+            let mut mask = vec![-1; new_elts * inputs.len()];
+            mask[..new_elts].copy_from_slice(&orig_mask[half * new_elts..(half + 1) * new_elts]);
+            self.make_unique_inputs(&mut inputs, &mut mask, new_elts);
+            let from_start = inputs;
+            // The shuffle that first reads a register starts from the inputs
+            // as they were; the one that reads its result again, from it.
+            let (mut used, mut second_iteration) = (None, false);
+            let mut output = None;
+            for (_, step) in process_shuffle_masks(&mask, inputs.len(), inputs.len(), 1) {
+                let node = match step {
+                    ShuffleStep::NoInput => self.dag.get_poison(half_vt),
+                    ShuffleStep::Single { mask, src } => {
+                        let node = self.shuffle_or_build(half_vt, inputs[src], inputs[src], &mask);
+                        inputs[src] = node;
+                        node
+                    }
+                    ShuffleStep::Many { mask, first, second, .. } => {
+                        if used.is_none() {
+                            used = Some(first);
+                        } else if used == Some(first) {
+                            second_iteration = true;
+                        }
+                        let read = if second_iteration { inputs } else { from_start };
+                        let node = self.shuffle_or_build(half_vt, read[first], read[second], &mask);
+                        inputs[first] = node;
+                        node
+                    }
+                };
+                output = Some(node);
+            }
+            halves.push(output.expect("a destination register has a step"));
+            inputs = orig_inputs;
+        }
+        (halves[0], halves[1])
+    }
+
+    /// The `BuildVector` lambda or `getVectorShuffle` of
+    /// `SplitVecRes_VECTOR_SHUFFLE`: of two `BUILD_VECTOR`s, a `BUILD_VECTOR`
+    /// of their lanes; else a shuffle (of one input, with `first == second`).
+    fn shuffle_or_build(
+        &mut self,
+        vt: EVT,
+        first: SDValue,
+        second: SDValue,
+        mask: &[i32],
+    ) -> SDValue {
+        let is_build = |this: &Self, node| this.dag.opcode(node) == ISD::BuildVector;
+        if !(is_build(self, first) && is_build(self, second)) {
+            let other = if first == second { self.dag.get_poison(vt) } else { second };
+            return self.dag.get_vector_shuffle(vt, first, other, mask);
+        }
+        let (element, lanes) = (vt.element(), vt.lanes() as i32);
+        let ops: Vec<SDValue> = mask
+            .iter()
+            .map(|&lane| {
+                if lane < 0 {
+                    return self.dag.get_poison(element);
+                }
+                let op = if lane >= lanes {
+                    self.dag.operand(second, (lane - lanes) as usize)
+                } else {
+                    self.dag.operand(first, lane as usize)
+                };
+                if self.dag.value_type(op).size_in_bits() > element.size_in_bits() {
+                    self.dag.get_node(ISD::Truncate, element, &[op])
+                } else {
+                    op
+                }
+            })
+            .collect();
+        self.dag.get_build_vector(vt, &ops)
+    }
+
+    /// `MakeUniqueInputs` of `SplitVecRes_VECTOR_SHUFFLE`: equal inputs are
+    /// one (the constant ones first), an undefined one is none, and the mask
+    /// follows.
+    fn make_unique_inputs(
+        &self,
+        inputs: &mut [SDValue; 4],
+        mask: &mut [i32],
+        new_elts: usize,
+    ) {
+        let is_constant = |node: SDValue| {
+            self.dag.opcode(node) == ISD::BuildVector
+                && (0..self.dag.node(node).ops.len()).all(|at| {
+                    matches!(
+                        self.dag.opcode(self.dag.operand(node, at)),
+                        ISD::Constant | ISD::Undef | ISD::Poison
+                    )
+                })
+        };
+        let (mut constants, mut others): (Vec<SDValue>, Vec<SDValue>) = (Vec::new(), Vec::new());
+        for &input in inputs.iter() {
+            let list = if is_constant(input) {
+                &mut constants
+            } else if !self.dag.is_undef(input) {
+                &mut others
+            } else {
+                continue;
+            };
+            if !list.contains(&input) {
+                list.push(input);
+            }
+        }
+        if others.len() == inputs.len() {
+            return;
+        }
+        for lane in mask.iter_mut().filter(|lane| **lane >= 0) {
+            let source = inputs[*lane as usize / new_elts];
+            let place = if self.dag.is_undef(source) {
+                *lane = -1;
+                continue;
+            } else if let Some(at) = constants.iter().position(|&seen| seen == source) {
+                at
+            } else {
+                constants.len() + others.iter().position(|&seen| seen == source).expect("a non-constant input")
+            };
+            *lane = (*lane as usize % new_elts + new_elts * place) as i32;
+        }
+        for (slot, &input) in constants.iter().chain(&others).enumerate() {
+            inputs[slot] = input;
+        }
     }
 
     /// `SplitVecRes_LOAD`: the first half at the address, the second one half

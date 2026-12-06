@@ -227,6 +227,16 @@ fn compare_of_implied_bools() {
     check(&format!("{b}  %r = icmp uge i1 %a, %b\n"), "r", None);
 }
 
+/// `icmp eq <4 x i32> %v, %v` answered `i1 true`, a scalar for a vector
+/// compare: the select it was folded into was ill-typed and selection stopped
+/// on it. The answer is a `<4 x i1>` splat, `getTrue(RetTy)`.
+#[test]
+fn a_compare_of_vectors_is_answered_with_a_vector_of_bools() {
+    let text = "define <4 x i1> @f(<4 x i32> %v) {\nb0:\n  %r = icmp eq <4 x i32> %v, %v\n  ret <4 x i1> %r\n}\n";
+    let answer = simplified(text, "r").expect("a compare of a value with itself folds");
+    assert!(answer.starts_with("Aggregate"), "{answer}");
+}
+
 /// What the known bits of the other operand of an `or` with a shifted value
 /// prove: the shift-out of `((X << A) | Y) >> A` and the mask of `((X << A) |
 /// Y) & M`.
@@ -1367,4 +1377,29 @@ fn test_a_bitcast_between_an_integer_and_its_lanes_folds_both_ways() {
     assert_eq!(simplified(text, "i").as_deref(), Some("16909060"));
     let lanes = simplified(text, "v").expect("a constant");
     assert!(lanes.starts_with("Aggregate"), "{lanes}");
+}
+
+/// `icmp slt (sext <4 x i1> %c), 0` is `%c`: the vector spelling of clang's
+/// vector ternary. Only the scalar form folded (the extension fold read a
+/// scalar width), so `x >= c ? c : x` of a float vector stayed a `sext`, a
+/// sign compare and a select, and compiled to a compare and four bitwise ops
+/// where the pin has one `select <4 x i1>`.
+#[test]
+fn test_a_sign_test_of_a_sign_extended_vector_of_bools_is_the_vector() {
+    for (lanes, source) in [(4, "<4 x i1>"), (2, "<2 x i1>")] {
+        let wide = format!("<{lanes} x i32>");
+        let text = format!(
+            "define void @f({source} %c) {{\nb0:\n  %s = sext {source} %c to {wide}\n  %r = icmp slt {wide} %s, zeroinitializer\n  ret void\n}}\n"
+        );
+        assert_eq!(simplified(&text, "r").as_deref(), Some("%c"), "{text}");
+    }
+}
+
+/// A vector compare that is always true is a vector of true, not the scalar
+/// `i1` the fold named for every operand type.
+#[test]
+fn test_a_vector_compare_of_a_value_with_itself_is_a_vector_of_bools() {
+    let text = "define void @f(<4 x i32> %x) {\nb0:\n  %r = icmp eq <4 x i32> %x, %x\n  ret void\n}\n";
+    let found = simplified(text, "r").expect("a constant");
+    assert!(found.starts_with("Aggregate"), "{found}");
 }

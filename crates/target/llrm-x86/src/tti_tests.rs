@@ -715,3 +715,12 @@ fn a_vector_fptosi_of_four_floats_is_priced_as_the_pin() {
 fn fmuladd_is_not_fused_on_baseline_x86_64() {
     assert!(!X86::of_cpu("x86-64").unwrap().fmuladd_is_fused());
 }
+
+/// A regeneration of the oracle came out in the script's batch order, not the
+/// committed one, and the diff against the tip was 4,596 lines for 72 new
+/// rows. The rows are sorted so a regeneration diffs only what changed.
+#[test]
+fn the_vector_oracle_rows_are_sorted_and_unique() {
+    let rows: Vec<&str> = crate::tti_vector::ORACLE.lines().filter(|line| !line.starts_with('#')).collect();
+    assert!(rows.windows(2).all(|pair| pair[0] < pair[1]), "rows are not in strictly ascending order");
+}
