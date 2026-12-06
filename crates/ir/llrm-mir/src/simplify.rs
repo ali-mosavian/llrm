@@ -3155,14 +3155,14 @@ fn simplify_icmp(
         std::mem::swap(&mut lhs, &mut rhs);
         pred = swapped(pred);
     }
-    let i1 = q.context.types.int(1);
+    let result_ty = q.context.types.cmp_result(q.ty(lhs));
     // icmp X, poison -> poison
     if q.is_poison(rhs) {
-        return Some(q.poison(i1));
+        return Some(q.poison(result_ty));
     }
     // icmp eq/ne X, undef -> undef: the undef can be chosen to pass or fail.
     if q.is_undef(rhs) && is_equality(pred) {
-        return Some(q.undef(i1));
+        return Some(q.undef(result_ty));
     }
     // icmp X, X -> isTrueWhenEqual(Pred); icmp X, undef likewise, undef could
     // be X.
@@ -3171,7 +3171,7 @@ fn simplify_icmp(
             pred,
             IntPredicate::Eq | IntPredicate::Uge | IntPredicate::Ule | IntPredicate::Sge | IntPredicate::Sle
         );
-        return Some(q.int(i1, u128::from(holds)));
+        return Some(q.int(result_ty, u128::from(holds)));
     }
     if let Some(v) = simplify_icmp_of_bools(q, pred, lhs, rhs) {
         return Some(v);
@@ -3190,7 +3190,7 @@ fn simplify_icmp(
         && !q.is_zero(rhs)
         && nonzero::is_known_non_equal(&q.tracking(), lhs, rhs, 0)
     {
-        return Some(q.int(i1, u128::from(pred == IntPredicate::Ne)));
+        return Some(q.int(result_ty, u128::from(pred == IntPredicate::Ne)));
     }
     if let Some(v) = simplify_icmp_with_bin_op(q, pred, lhs, rhs, max_recurse) {
         return Some(v);
@@ -3216,7 +3216,7 @@ fn simplify_icmp(
     if let Some(cxt) = q.cxt
         && let Some(implied) = conditions::is_implied_by_dom_condition(&q.tracking(), pred, lhs, rhs, cxt)
     {
-        return Some(q.int(i1, u128::from(implied)));
+        return Some(q.int(result_ty, u128::from(implied)));
     }
     // If the comparison is with the result of a select or a phi instruction,
     // check whether comparing with either branch always yields the same value.
@@ -3266,8 +3266,8 @@ fn simplify_icmp_with_dominating_assume(
                     },
                 ),
         )?;
-    let i1 = q.context.types.int(1);
-    Some(q.int(i1, u128::from(found)))
+    let result_ty = q.context.types.cmp_result(q.ty(lhs));
+    Some(q.int(result_ty, u128::from(found)))
 }
 
 /// `simplifyICmpWithIntrinsicOnLHS`
@@ -3282,16 +3282,16 @@ fn simplify_icmp_with_intrinsic_on_lhs(
     let (inst, _) = tracking.instruction_of(lhs)?;
     let id = pattern::call_intrinsic(&tracking, inst)?;
     let [x, y, _] = q.function.instruction(inst).operands[..] else { return None };
-    let i1 = q.context.types.int(1);
+    let result_ty = q.context.types.cmp_result(q.ty(lhs));
     match id {
         // uadd.sat(X, Y) uge X + Y
         pattern::IntrinsicId::UaddSat => {
             let sum = q.binary_of(rhs, BinaryOp::Add).is_some_and(|(a, b, _)| (a == x && b == y) || (a == y && b == x));
             if sum && pred == IntPredicate::Uge {
-                return Some(q.int(i1, 1));
+                return Some(q.int(result_ty, 1));
             }
             if sum && pred == IntPredicate::Ult {
-                return Some(q.int(i1, 0));
+                return Some(q.int(result_ty, 0));
             }
             None
         }
@@ -3299,10 +3299,10 @@ fn simplify_icmp_with_intrinsic_on_lhs(
         pattern::IntrinsicId::UsubSat => {
             let difference = q.binary_of(rhs, BinaryOp::Sub).is_some_and(|(a, b, _)| a == x && b == y);
             if difference && pred == IntPredicate::Ule {
-                return Some(q.int(i1, 1));
+                return Some(q.int(result_ty, 1));
             }
             if difference && pred == IntPredicate::Ugt {
-                return Some(q.int(i1, 0));
+                return Some(q.int(result_ty, 0));
             }
             None
         }
@@ -3402,7 +3402,7 @@ fn simplify_icmp_with_min_max(
     if !is_call(lhs) && !is_call(rhs) {
         return None;
     }
-    let i1 = q.context.types.int(1);
+    let result_ty = q.context.types.cmp_result(q.ty(lhs));
     for signed_kind in [true, false] {
         // "A == max/min(A,B)" iff "A eq_p B"; `max_pred` is the predicate of
         // "max(A, B) p A" read as "A pred max/min".
@@ -3477,9 +3477,9 @@ fn simplify_icmp_with_min_max(
                     return Some(v);
                 }
             } else if p == ge {
-                return Some(q.int(i1, 1));
+                return Some(q.int(result_ty, 1));
             } else if p == lt {
-                return Some(q.null(i1));
+                return Some(q.null(result_ty));
             }
         }
     }
@@ -3495,19 +3495,19 @@ fn simplify_icmp_with_min_max(
     {
         // smax(A, B) >=s smin(A, D) --> true; <s --> false
         if pred == IntPredicate::Sge {
-            return Some(q.int(i1, 1));
+            return Some(q.int(result_ty, 1));
         }
         if pred == IntPredicate::Slt {
-            return Some(q.null(i1));
+            return Some(q.null(result_ty));
         }
     } else if let (Some((a, b)), Some((c, d))) = (min_max_call(q, lhs, false, true), min_max_call(q, rhs, false, false))
         && shares(a, b, c, d)
     {
         if pred == IntPredicate::Uge {
-            return Some(q.int(i1, 1));
+            return Some(q.int(result_ty, 1));
         }
         if pred == IntPredicate::Ult {
-            return Some(q.null(i1));
+            return Some(q.null(result_ty));
         }
     }
     None
@@ -3545,7 +3545,7 @@ fn simplify_icmp_with_bin_op_on_lhs(
     lbo: Operand,
     rhs: Operand,
 ) -> Option<Operand> {
-    let i1 = q.context.types.int(1);
+    let result_ty = q.context.types.cmp_result(q.ty(rhs));
     let (op, l0, l1, _) = q.binary(lbo)?;
     // icmp pred (or X, Y), X
     if op == BinaryOp::Or
@@ -3555,23 +3555,23 @@ fn simplify_icmp_with_bin_op_on_lhs(
         let rhs_known = q.known(rhs);
         let y_known = q.known(y);
         if rhs_known.is_non_negative() && y_known.is_negative() {
-            return Some(q.int(i1, u128::from(pred == IntPredicate::Slt)));
+            return Some(q.int(result_ty, u128::from(pred == IntPredicate::Slt)));
         }
         if rhs_known.is_negative() || y_known.is_non_negative() {
-            return Some(q.int(i1, u128::from(pred != IntPredicate::Slt)));
+            return Some(q.int(result_ty, u128::from(pred != IntPredicate::Slt)));
         }
     }
     // icmp pred (urem X, Y), Y
     if op == BinaryOp::URem && l1 == rhs {
         match pred {
             IntPredicate::Sgt | IntPredicate::Sge if q.known(rhs).is_non_negative() => {
-                return Some(q.null(i1));
+                return Some(q.null(result_ty));
             }
-            IntPredicate::Eq | IntPredicate::Ugt | IntPredicate::Uge => return Some(q.null(i1)),
+            IntPredicate::Eq | IntPredicate::Ugt | IntPredicate::Uge => return Some(q.null(result_ty)),
             IntPredicate::Slt | IntPredicate::Sle if q.known(rhs).is_non_negative() => {
-                return Some(q.int(i1, 1));
+                return Some(q.int(result_ty, 1));
             }
-            IntPredicate::Ne | IntPredicate::Ult | IntPredicate::Ule => return Some(q.int(i1, 1)),
+            IntPredicate::Ne | IntPredicate::Ult | IntPredicate::Ule => return Some(q.int(result_ty, 1)),
             _ => {}
         }
     }
@@ -3583,8 +3583,8 @@ fn simplify_icmp_with_bin_op_on_lhs(
         && q.is_known_non_zero(rhs)
     {
         match pred {
-            IntPredicate::Eq | IntPredicate::Uge | IntPredicate::Ugt => return Some(q.null(i1)),
-            IntPredicate::Ne | IntPredicate::Ult | IntPredicate::Ule => return Some(q.int(i1, 1)),
+            IntPredicate::Eq | IntPredicate::Uge | IntPredicate::Ugt => return Some(q.null(result_ty)),
+            IntPredicate::Ne | IntPredicate::Ult | IntPredicate::Ule => return Some(q.int(result_ty, 1)),
             _ => {}
         }
     }
@@ -3602,15 +3602,15 @@ fn simplify_icmp_with_bin_op_on_lhs(
         }
     {
         if pred == IntPredicate::Ugt {
-            return Some(q.null(i1));
+            return Some(q.null(result_ty));
         }
         if pred == IntPredicate::Ule {
-            return Some(q.int(i1, 1));
+            return Some(q.int(result_ty, 1));
         }
     }
     // (sub C, X) == X, C is odd  --> false
     if op == BinaryOp::Sub && l1 == rhs && q.number(l0).is_some_and(|(c, _)| c & 1 == 1) && is_equality(pred) {
-        return Some(q.int(i1, u128::from(pred != IntPredicate::Eq)));
+        return Some(q.int(result_ty, u128::from(pred != IntPredicate::Eq)));
     }
     None
 }
@@ -3654,7 +3654,7 @@ fn simplify_icmp_with_bin_op(
     rhs: Operand,
     max_recurse: u32,
 ) -> Option<Operand> {
-    let i1 = q.context.types.int(1);
+    let result_ty = q.context.types.cmp_result(q.ty(lhs));
     let lbo = q.binary(lhs);
     let rbo = q.binary(rhs);
     if max_recurse > 0 && (lbo.is_some() || rbo.is_some()) {
@@ -3731,18 +3731,18 @@ fn simplify_icmp_with_bin_op(
         let c = signed(c, width);
         if c > 0 {
             if matches!(pred, IntPredicate::Slt | IntPredicate::Ne) {
-                return Some(q.int(i1, 1));
+                return Some(q.int(result_ty, 1));
             }
             if matches!(pred, IntPredicate::Sge | IntPredicate::Eq) {
-                return Some(q.null(i1));
+                return Some(q.null(result_ty));
             }
         }
         if c >= 0 {
             if pred == IntPredicate::Sle {
-                return Some(q.int(i1, 1));
+                return Some(q.int(result_ty, 1));
             }
             if pred == IntPredicate::Sgt {
-                return Some(q.null(i1));
+                return Some(q.null(result_ty));
             }
         }
     }
@@ -3758,19 +3758,19 @@ fn simplify_icmp_with_bin_op(
             && (flags.contains(Flags::NSW) || flags.contains(Flags::NUW) || q.is_one(c2) || c != 0)
         {
             if pred == IntPredicate::Eq {
-                return Some(q.null(i1));
+                return Some(q.null(result_ty));
             }
             if pred == IntPredicate::Ne {
-                return Some(q.int(i1, 1));
+                return Some(q.int(result_ty, 1));
             }
         }
         // If C is a power-of-2: (C << X) >u 0x8000 --> false, <=u --> true.
         if q.is_sign_mask(rhs) {
             if pred == IntPredicate::Ugt {
-                return Some(q.null(i1));
+                return Some(q.null(result_ty));
             }
             if pred == IntPredicate::Ule {
-                return Some(q.int(i1, 1));
+                return Some(q.int(result_ty, 1));
             }
         }
     }
@@ -3803,18 +3803,18 @@ fn simplify_icmp_with_bin_op(
                     }
                     if c1 & !c2 == 0 {
                         if pred == IntPredicate::Ule {
-                            return Some(q.int(i1, 1));
+                            return Some(q.int(result_ty, 1));
                         }
                         if pred == IntPredicate::Ugt {
-                            return Some(q.null(i1));
+                            return Some(q.null(result_ty));
                         }
                         let non_negative = |c: u128| c >> (width - 1) & 1 == 0;
                         if non_negative(c1) == non_negative(c2) {
                             if pred == IntPredicate::Sle {
-                                return Some(q.int(i1, 1));
+                                return Some(q.int(result_ty, 1));
                             }
                             if pred == IntPredicate::Sgt {
-                                return Some(q.null(i1));
+                                return Some(q.null(result_ty));
                             }
                         }
                     }
@@ -3851,7 +3851,7 @@ fn simplify_icmp_of_extensions(
     rhs: Operand,
     max_recurse: u32,
 ) -> Option<Operand> {
-    let i1 = q.context.types.int(1);
+    let result_ty = q.context.types.cmp_result(q.ty(lhs));
     let Some((first, src_op, _)) = q.cast(lhs).filter(|&(op, ..)| matches!(op, CastOp::ZExt | CastOp::SExt)) else {
         return None;
     };
@@ -3873,10 +3873,10 @@ fn simplify_icmp_of_extensions(
                 ([IntPredicate::Uge, IntPredicate::Sle], [IntPredicate::Ult, IntPredicate::Sgt])
             };
             if always.contains(&pred) {
-                return Some(q.int(i1, 1));
+                return Some(q.int(result_ty, 1));
             }
             if never.contains(&pred) {
-                return Some(q.null(i1));
+                return Some(q.null(result_ty));
             }
         }
         return None;
@@ -3897,7 +3897,7 @@ fn simplify_icmp_of_extensions(
         return None;
     }
     let negative = signed(c, dst_width) < 0;
-    let answer = |q: &mut Query, value: bool| Some(q.int(i1, u128::from(value)));
+    let answer = |q: &mut Query, value: bool| Some(q.int(result_ty, u128::from(value)));
     if zero_extended {
         match pred {
             IntPredicate::Eq | IntPredicate::Ugt | IntPredicate::Uge => answer(q, false),
@@ -4007,8 +4007,8 @@ fn simplify_icmp_using_monotonic_values(
     unsigned_monotonic_values(q, &mut greater, lhs, true, 0);
     unsigned_monotonic_values(q, &mut lower, rhs, false, 0);
     if greater.iter().any(|value| lower.contains(value)) {
-        let i1 = q.context.types.int(1);
-        return Some(q.int(i1, u128::from(pred == IntPredicate::Uge)));
+        let result_ty = q.context.types.cmp_result(q.ty(lhs));
+        return Some(q.int(result_ty, u128::from(pred == IntPredicate::Uge)));
     }
     None
 }
@@ -4058,21 +4058,21 @@ fn simplify_icmp_with_constant(
     rhs: Operand,
 ) -> Option<Operand> {
     let (c, width) = q.number(rhs)?;
-    let i1 = q.context.types.int(1);
+    let result_ty = q.context.types.cmp_result(q.ty(lhs));
     let rhs_range = ConstantRange::make_exact_icmp_region(pred, width, c);
     if rhs_range.is_empty_set() {
-        return Some(q.null(i1));
+        return Some(q.null(result_ty));
     }
     if rhs_range.is_full_set() {
-        return Some(q.int(i1, 1));
+        return Some(q.int(result_ty, 1));
     }
     let lhs_range = q.range(lhs, is_signed(pred));
     if !lhs_range.is_full_set() {
         if rhs_range.contains_range(&lhs_range) {
-            return Some(q.int(i1, 1));
+            return Some(q.int(result_ty, 1));
         }
         if rhs_range.inverse().contains_range(&lhs_range) {
-            return Some(q.null(i1));
+            return Some(q.null(result_ty));
         }
     }
     // icmp eq/ne (mul nuw X, M), C where M does not divide C.
@@ -4084,10 +4084,10 @@ fn simplify_icmp_with_constant(
             || (flags.contains(Flags::NSW)
                 && signed(c, width).checked_rem(signed(m, width)).is_some_and(|rest| rest != 0)))
     {
-        return Some(q.int(i1, u128::from(pred == IntPredicate::Ne)));
+        return Some(q.int(result_ty, u128::from(pred == IntPredicate::Ne)));
     }
     if pred == IntPredicate::Uge && c == 1 && q.is_known_non_zero(lhs) {
-        return Some(q.int(i1, 1));
+        return Some(q.int(result_ty, 1));
     }
     None
 }
@@ -4103,7 +4103,7 @@ fn simplify_icmp_of_bools(
     if q.width(lhs) != Some(1) {
         return None;
     }
-    let i1 = q.context.types.int(1);
+    let result_ty = q.context.types.cmp_result(q.ty(lhs));
     if q.is_zero(rhs) {
         match pred {
             // X != 0 -> X; X >u 0 -> X; X <s 0 -> X
@@ -4115,9 +4115,9 @@ fn simplify_icmp_of_bools(
                 }
             }
             // X <u 0 -> false; X >s 0 -> false
-            IntPredicate::Ult | IntPredicate::Sgt => return Some(q.null(i1)),
+            IntPredicate::Ult | IntPredicate::Sgt => return Some(q.null(result_ty)),
             // X >=u 0 -> true; X <=s 0 -> true
-            IntPredicate::Uge | IntPredicate::Sle => return Some(q.int(i1, 1)),
+            IntPredicate::Uge | IntPredicate::Sle => return Some(q.int(result_ty, 1)),
         }
     } else if q.is_one(rhs) {
         match pred {
@@ -4130,9 +4130,9 @@ fn simplify_icmp_of_bools(
                 }
             }
             // X >u 1 -> false; X <s -1 -> false
-            IntPredicate::Ugt | IntPredicate::Slt => return Some(q.null(i1)),
+            IntPredicate::Ugt | IntPredicate::Slt => return Some(q.null(result_ty)),
             // X <=u 1 -> true; X >=s -1 -> true
-            IntPredicate::Ule | IntPredicate::Sge => return Some(q.int(i1, 1)),
+            IntPredicate::Ule | IntPredicate::Sge => return Some(q.int(result_ty, 1)),
         }
     }
     // For a signed comparison the i1 values are 0 and -1, so SGE is "RHS
@@ -4143,7 +4143,7 @@ fn simplify_icmp_of_bools(
         _ => return None,
     };
     if q.is_implied(from, to) {
-        return Some(q.int(i1, 1));
+        return Some(q.int(result_ty, 1));
     }
     None
 }
@@ -4186,9 +4186,9 @@ fn simplify_icmp_with_zero(
     rhs: Operand,
 ) -> Option<Operand> {
     let pred = match_equivalent_zero_rhs(q, pred, rhs)?;
-    let i1 = q.context.types.int(1);
+    let result_ty = q.context.types.cmp_result(q.ty(lhs));
     let (yes, no) = (true, false);
-    let answer = |q: &mut Query, value: bool| Some(q.int(i1, u128::from(value)));
+    let answer = |q: &mut Query, value: bool| Some(q.int(result_ty, u128::from(value)));
     match pred {
         IntPredicate::Ult => answer(q, no),
         IntPredicate::Uge => answer(q, yes),
