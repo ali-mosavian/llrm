@@ -3301,7 +3301,7 @@ impl Builder<'_> {
         }
         // No FPU: a float comes back as the integer of its width.
         let soft = self.softens(vt);
-        if vt.is_floating_point() && !soft {
+        if (vt.is_floating_point() && !soft) || (vt.is_vector() && plan.float_result.is_some()) {
             return Ok(Some(self.float_call_result(vt, plan.float_result, chain, glue)));
         }
         let float_vt = vt;
@@ -3569,7 +3569,7 @@ impl Builder<'_> {
             } else {
                 (value, vt)
             };
-            if let (true, Some(xmm)) = (vt.is_floating_point(), self.convention.float_result) {
+            if let (true, Some(xmm)) = (vt.is_floating_point() || vt.is_vector(), self.convention.float_result) {
                 // `LowerReturn` with SSE: copied to the vector register
                 let copy = self.dag.get_copy_to_phys_reg(chain, xmm, value, glue);
                 chain = SDValue { node: copy.node, res: 0 };
