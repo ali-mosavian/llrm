@@ -316,6 +316,7 @@ mod internalize_tests;
 pub mod interprocedural;
 pub mod invariantsink;
 pub mod ipacp;
+pub mod functionspecialization;
 pub mod ipsccp;
 pub mod ivusers;
 #[cfg(test)]
