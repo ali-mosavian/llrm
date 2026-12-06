@@ -2056,7 +2056,7 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE UNROLL-TRIAL (beyond the pin; owner 6502, exit 2026-12-05): the
+    /// DEVIATE UNROLL-TRIAL (beyond the pin; owner 6502, exit 2026-12-31): the
     /// unrolled size, in the unroll units, up to which a loop the threshold
     /// refused is unrolled on trial: the function is simplified and priced
     /// whole, and the unroll stays only if it pays. `None`: no trial.

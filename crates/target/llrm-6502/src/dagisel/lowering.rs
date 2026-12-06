@@ -610,9 +610,11 @@ fn distinct_objects(
 /// stores cannot touch what the second load reads when the objects differ.
 /// Any other word store is left as it is, a word.
 ///
-/// DEVIATE 6502-COPY-PAIRS (owner 6502, exit 2026-12-05): the pin legalizes
+/// DEVIATE 6502-COPY-PAIRS (owner 6502, exit 2026-12-31): the pin legalizes
 /// i16 to bytes, which gives this and costs the word forms the selector folds
-/// into an add or a compare. Exit: those folds match byte pairs.
+/// into an add or a compare. Exit: those folds match byte pairs. Measured
+/// 2026-12-06, off (an env switch on one binary), `select_copy_compare_range`
+/// at pad 0: +1 B and +128 clk at every level; the other 81 programs do not move.
 fn lower_word_copy(
     dag: &mut SelectionDAG,
     store: SDValue,
