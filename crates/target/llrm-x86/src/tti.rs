@@ -1669,6 +1669,26 @@ impl Tti for X86 {
         crate::tti_vector::float_lane_cost(op, ty, index?, into_poison, cost_kind)
     }
 
+    /// `getShuffleCost` of a vector of one register (`tti_shuffle`), where
+    /// the other vector costs price its type.
+    fn shuffle_cost(
+        &self,
+        kind: ShuffleKind,
+        ty: VectorTy,
+        mask: &[i32],
+        cost_kind: CostKind,
+    ) -> Option<Cost> {
+        if !self.vector_values() || !self.tuning.vector_float_costs || !crate::tti_vector::is_priced(ty) {
+            return None;
+        }
+        // X86SHUF-SPLIT: the store of a `<2 x double>` shuffle is refused
+        // (`MOVLPDmr` has no form).
+        if ty.lane == Ty::Double {
+            return None;
+        }
+        crate::tti_shuffle::shuffle_cost(kind, ty, mask, cost_kind)
+    }
+
     /// `getScalarizationOverhead` of float lanes: the pin's lane rows summed. A
     /// gather of a strided load is priced by it; other lanes are not
     /// priced.
