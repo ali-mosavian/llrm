@@ -858,6 +858,19 @@ pub trait Tti {
         None
     }
 
+    /// What `getMemoryOpCost(Store, <count x lane>, ..., OpInfo)` adds when the
+    /// stored vector is a constant: BasicTTIImpl nothing, x86 the load of the
+    /// constant (a scalar's is `memory_op_cost`'s `stored_constant`), once for
+    /// all its pieces when every lane is the same (`OpInfo.isUniform()`).
+    fn constant_store_extra_cost(
+        &self,
+        _ty: VectorTy,
+        _uniform: bool,
+        _kind: CostKind,
+    ) -> Cost {
+        Cost::of(0)
+    }
+
     /// `getArithmeticInstrCost` of a vector operation. `None`: not priced.
     fn vector_arithmetic_cost(
         &self,

@@ -1853,6 +1853,36 @@ impl Tti for X86 {
         }
     }
 
+    /// `X86TTIImpl::getMemoryOpCost`'s "constant load to vector"
+    /// ([L5845](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L5845)):
+    /// a store of a constant vector also pays the load of that constant, at the
+    /// throughput kind only.
+    fn constant_store_extra_cost(
+        &self,
+        ty: VectorTy,
+        uniform: bool,
+        kind: CostKind,
+    ) -> Cost {
+        if kind != CostKind::RecipThroughput {
+            return Cost::of(0);
+        }
+        if ty.count == 1 {
+            return Cost::of(0);
+        }
+        let lane_bytes = match ty.lane {
+            Ty::Int(bits) => u64::from(bits).div_ceil(8),
+            Ty::Float => 4,
+            _ => 8,
+        };
+        // A uniform constant is loaded once, the widest piece reused by the
+        // rest (`if (IsLoad && OpInfo.isUniform()) return Cost` after the
+        // first).
+        let count = if uniform { ty.count.min((16 / lane_bytes) as u32) } else { ty.count };
+        let bytes = u64::from(count) * lane_bytes;
+        self.vector_memory_op_cost(MemoryOp::Load, VectorTy { count, ..ty }, bytes.next_power_of_two(), kind)
+            .unwrap_or(Cost::of(0))
+    }
+
     /// `X86TTIImpl::getCmpSelInstrCost` of an integer vector, the SSE2 rows
     /// (L4062 and L4069): the compares `pcmpeqX` and `pcmpgtX` of 8, 16 and 32
     /// bit lanes cost one per register, the selects (`pand`, `pandn`, `por`)
