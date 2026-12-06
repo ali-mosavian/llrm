@@ -1163,6 +1163,24 @@ impl Function {
             .collect()
     }
 
+    /// LLVM's `successors(block)`: the blocks `block`'s terminator names, once
+    /// per edge, in operand order (a `switch` with two cases to one block
+    /// lists it twice).
+    pub fn successor_edges(
+        &self,
+        block: BlockId,
+    ) -> Vec<BlockId> {
+        let Some(last) = self.terminator(block) else { return Vec::new() };
+        self.instruction(last)
+            .operands
+            .iter()
+            .filter_map(|operand| match operand {
+                Operand::Block(target) => Some(*target),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// LLVM's `predecessors(block)`: the blocks whose terminators name
     /// `block`, once per edge (a `switch` with two cases to it is two), by
     /// block id. A phi of `block` has one input for each.
