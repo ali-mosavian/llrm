@@ -17,18 +17,6 @@
 //! The owner of the cost model of one candidate function; the specializer
 //! (`FunctionSpecializer::findSpecializations`) creates one per specialisation.
 //!
-//! # DEVIATEs
-//! - ICV-1 (no number): `constant_fold_unary_op_operand` does not negate a
-//!   float, where the pin's `ConstantFoldUnaryOpOperand` does, so `fneg` of a
-//!   known float folds in the pin and not here. Lost: the `fneg`, and what only
-//!   it feeds, in the savings (`fneg float 3.0` then `fadd` with 1.0: 2 of the
-//!   code size and 6 of the latency, in the `fneg` test). Exit:
-//!   `constant_fold_unary_op_operand` folds `fneg`.
-//! - ICV-2 (no number): an `invoke` never folds, as
-//!   `constant_fold_inst_operands_at` folds only a `call`; the pin folds an
-//!   `invoke` of a foldable callee. Lost: that invoke's savings, for a callee
-//!   that cannot throw. Exit: that function folds an `invoke`.
-//!
 //! # See also
 //! - Uses: [`llrm_mir::instructioncost`], [`llrm_mir::constantfolding`],
 //!   [`llrm_mir::simplify`], [`llrm_mir::valuelattice`]
@@ -591,7 +579,11 @@ impl<'a> InstCostVisitor<'a> {
         inst: InstId,
     ) -> Option<ConstantId> {
         let function = self.env.function;
-        let (callee, arguments) = function.instruction(inst).operands.split_last()?;
+        // An `invoke`'s destination blocks are among the arguments: no
+        // constant, so it never folds, as in the pin.
+        let instruction = function.instruction(inst);
+        let (Opcode::Call(info) | Opcode::Invoke(info)) = &instruction.opcode else { return None };
+        let (callee, arguments) = instruction.operands.split_last()?;
         let Operand::Constant(callee) = *callee else { return None };
         let context = self.env.context;
         // `isa<MetadataAsValue>(V)`: a constrained intrinsic's rounding mode or
@@ -605,9 +597,8 @@ impl<'a> InstCostVisitor<'a> {
         if arguments.iter().any(is_metadata) {
             return None;
         }
-        let mut constants = arguments.iter().map(|&one| self.find_constant_for(one)).collect::<Option<Vec<_>>>()?;
-        constants.push(callee);
-        constantfolding::constant_fold_inst_operands_at(self.env.context, self.fold_env(), function, inst, &constants)
+        let constants = arguments.iter().map(|&one| self.find_constant_for(one)).collect::<Option<Vec<_>>>()?;
+        constantfolding::constant_fold_call_operands(context, self.fold_env(), function, info, callee, &constants)
     }
 
     /// `visitLoadInst(I)`.

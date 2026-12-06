@@ -1005,7 +1005,33 @@ b0:
 }
 ";
 
-/// `visitUnaryOperator`: ICV-1.
+/// `visitCallBase` on an `invoke` of a callee the folder knows.
+const INVOKE: &str = "declare i32 @unknown()
+declare i32 @llvm.smax.i32(i32, i32)
+declare i32 @__gxx_personality_v0(...)
+
+define i32 @main() personality ptr @__gxx_personality_v0 {
+b0:
+  %u = call i32 @unknown()
+  %a = call i32 @f(i32 3)
+  %b = call i32 @f(i32 %u)
+  %s = add i32 %a, %b
+  ret i32 %s
+}
+
+define i32 @f(i32 %x) personality ptr @__gxx_personality_v0 {
+b0:
+  %r = invoke i32 @llvm.smax.i32(i32 %x, i32 5) to label %ok unwind label %lp
+ok:
+  %s = add i32 %r, 1
+  ret i32 %s
+lp:
+  %l = landingpad { ptr, i32 } cleanup
+  resume { ptr, i32 } %l
+}
+";
+
+/// `visitUnaryOperator`.
 const FNEG: &str = "declare float @unknown()
 
 define float @main() {
@@ -1173,17 +1199,24 @@ fn a_call_with_a_metadata_argument_does_not_fold() {
     assert_thresholds(&got, Pin { size: 33, latency: 33, function_size: 3 });
 }
 
-/// ICV-1: the pin folds `fneg float 3.0` and the `fadd` after it, 2 of code
-/// size and 6 of latency (`-funcspec-min-codesize-savings=99`,
-/// `-funcspec-min-latency-savings=233`, size 3);
-/// `constant_fold_unary_op_operand` does not, so nothing here folds. This
-/// changes when the exit of ICV-1 lands.
+/// `fneg float 3.0` and the `fadd` after it fold: 2 of code size and 6 of
+/// latency (the pin: `-funcspec-min-codesize-savings=99`,
+/// `-funcspec-min-latency-savings=233`, size 3).
+/// `constant_fold_unary_op_operand` returned nothing, so both stayed priced and
+/// the savings were 0.
 #[test]
-fn fneg_does_not_fold_yet() {
-    let got = savings(FNEG, &[("x", Actual::Float(3.0))]);
+fn an_fneg_of_a_known_float_folds() {
+    check(FNEG, &[("x", Actual::Float(3.0))], (2, 6), Pin { size: 99, latency: 233, function_size: 3 });
+}
+
+/// An `invoke` has its destination blocks among the arguments, which are no
+/// constants: the pin's `visitCallBase` gives up at the first, so it never
+/// folds. The verifier refuses invoking an intrinsic, the parser does not;
+/// only that makes the callee foldable here.
+#[test]
+fn an_invoke_does_not_fold() {
+    let got = savings(INVOKE, X3);
     assert_eq!(got, Savings { code_size: 0, latency: 0 });
-    let pin = Savings { code_size: 2, latency: 6 };
-    assert_agrees_with_pin(FNEG, &pin, Pin { size: 99, latency: 233, function_size: 3 });
 }
 
 /// The switch on `%x == 3` kills the blocks of the other two cases (2 + 3
