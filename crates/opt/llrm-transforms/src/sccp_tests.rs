@@ -829,3 +829,151 @@ b0:
     assert!(!sccped(&mut module));
     assert_eq!(printed(&module), text);
 }
+
+/// A module and the predicate info of each of its bodies, as `runIPSCCP`
+/// makes them.
+fn module_with_predicates(text: &str) -> (Module, Vec<(GlobalId, PredicateInfo)>) {
+    let mut module = parsed(text);
+    let declared = module.declarations();
+    let mut predicates = Vec::new();
+    for (at, global) in module.globals.iter_mut().enumerate() {
+        let GlobalKind::Function(function) = &mut global.kind else { continue };
+        if function.is_declaration() {
+            continue;
+        }
+        let dt = llrm_mir::domtree::DomTree::of(function);
+        let ac = AssumptionCache::of(&module.context, &declared, &module.metadata, function);
+        let info = PredicateInfo::new(&module.context, &declared, &module.metadata, function, &dt, &ac);
+        predicates.push((GlobalId(at as u32), info));
+    }
+    (module, predicates)
+}
+
+const CALLED_WITH_1_AND_3: &str = "define internal i32 @g(i32 %a) {
+b0:
+  %m = mul i32 %a, 5
+  ret i32 %m
+}
+
+define i32 @f() {
+b0:
+  %x = call i32 @g(i32 1)
+  %y = call i32 @g(i32 3)
+  %s = add i32 %x, %y
+  ret i32 %s
+}
+";
+
+/// A solve put aside and picked up again finds what an unbroken solve does:
+/// the range [1, 4) of `@g`'s argument. The specializer edits the module
+/// between the two halves, which a solver holding the module cannot allow.
+#[test]
+fn a_suspended_solve_resumes_where_it_stopped() {
+    let (mut module, predicates) = module_with_predicates(CALLED_WITH_1_AND_3);
+    let layout = llrm_analysis::testing::layout(&module);
+    let g = module.named("g").expect("@g");
+    let f = module.named("f").expect("@f");
+    let suspended = {
+        let env = ModuleEnv {
+            context: &mut module.context,
+            layout: &layout,
+            globals: &module.globals,
+            metadata: &module.metadata,
+        };
+        let mut solver = Solver::module(
+            env,
+            predicates
+                .iter()
+                .map(|(id, info)| (*id, module.globals[id.0 as usize].function().expect("a function"), info))
+                .collect(),
+        )
+        .expect("a defined function");
+        solver.add_tracked_function(g);
+        solver.add_argument_tracked_function(g);
+        solver.mark_block_executable_in(f, module.globals[f.0 as usize].function().unwrap().entry().unwrap());
+        solver.solve_while_resolved_undefs_in();
+        solver.suspend()
+    };
+    let results = {
+        let env = ModuleEnv {
+            context: &mut module.context,
+            layout: &layout,
+            globals: &module.globals,
+            metadata: &module.metadata,
+        };
+        // No solve here: what the first half found has to be all there is.
+        let solver = Solver::resume(
+            env,
+            predicates
+                .iter()
+                .map(|(id, info)| (*id, module.globals[id.0 as usize].function().expect("a function"), info))
+                .collect(),
+            suspended,
+        );
+        solver.into_module_results()
+    };
+    let argument = lattice_of(&module, &results, "g", "a");
+    let range = argument.get_constant_range(false);
+    assert_eq!((range.lower, range.upper), (1, 4), "{argument:?}");
+}
+
+/// `setLatticeValueForSpecializationArguments`: the formal the specialisation
+/// names is the constant it was given, and the others start as the original's.
+#[test]
+fn a_specialisation_argument_is_the_constant_and_the_rest_copy_the_original() {
+    let (mut module, predicates) = module_with_predicates(
+        "define internal i32 @orig(i32 %a, i32 %b) {
+b0:
+  %s = add i32 %a, %b
+  ret i32 %s
+}
+
+define internal i32 @clone(i32 %a, i32 %b) {
+b0:
+  %s = add i32 %a, %b
+  ret i32 %s
+}
+
+define i32 @f() {
+b0:
+  %x = call i32 @orig(i32 1, i32 10)
+  %y = call i32 @orig(i32 3, i32 20)
+  %s = add i32 %x, %y
+  ret i32 %s
+}
+",
+    );
+    let layout = llrm_analysis::testing::layout(&module);
+    let (orig, clone, f) = (module.named("orig").unwrap(), module.named("clone").unwrap(), module.named("f").unwrap());
+    let seven = module.context.constant(llrm_mir::context::Constant {
+        ty: module.global(orig).function().unwrap().value(module.global(orig).function().unwrap().parameters()[0]).ty,
+        kind: llrm_mir::context::ConstantKind::Int(7),
+    });
+    let results = {
+        let functions = predicates
+            .iter()
+            .map(|(id, info)| (*id, module.globals[id.0 as usize].function().expect("a function"), info))
+            .collect();
+        let env = ModuleEnv {
+            context: &mut module.context,
+            layout: &layout,
+            globals: &module.globals,
+            metadata: &module.metadata,
+        };
+        let mut solver = Solver::module(env, functions).expect("a defined function");
+        solver.add_argument_tracked_function(orig);
+        solver.add_argument_tracked_function(clone);
+        let entry = |id: GlobalId| module.globals[id.0 as usize].function().unwrap().entry().unwrap();
+        solver.mark_block_executable_in(f, entry(f));
+        solver.solve_while_resolved_undefs_in();
+        solver.set_lattice_value_for_specialization_arguments(clone, orig, &[(0, seven)]);
+        solver.mark_block_executable_in(clone, entry(clone));
+        solver.solve_while_resolved_undefs_in_list(&[clone]);
+        solver.into_module_results()
+    };
+    let a = lattice_of(&module, &results, "clone", "a");
+    assert!(is_constant(&a), "the formal named is the constant: {a:?}");
+    let b = lattice_of(&module, &results, "clone", "b");
+    let range = b.get_constant_range(false);
+    assert_eq!((range.lower, range.upper), (10, 21), "the other copies the original's: {b:?}");
+}

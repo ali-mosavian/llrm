@@ -81,27 +81,25 @@ impl Default for Options {
     }
 }
 
-use llrm_mir::context::{ConstantExpr, ConstantId, ConstantKind, Context};
-use llrm_mir::module::{GlobalKind, GlobalValue, InstId, Linkage, Operand};
-use llrm_mir::opcode::{Attribute, Opcode};
-use llrm_mir::context::GlobalId;
-use llrm_support::hash::{HashMap, HashSet};
-
 use std::cell::OnceCell;
 
 use llrm_analysis::blockfreq::BlockFrequencies as Bfi;
 use llrm_mir::codemetrics::{self, CodeMetrics, Query as MetricsQuery};
+use llrm_mir::context::Constant;
+use llrm_mir::context::GlobalId;
+use llrm_mir::context::{ConstantExpr, ConstantId, ConstantKind, Context};
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::memory::Callees;
+use llrm_mir::module::Module;
 use llrm_mir::module::{BlockId, ValueId};
+use llrm_mir::module::{GlobalKind, GlobalValue, InstId, Linkage, Operand};
+use llrm_mir::opcode::{Attribute, Opcode};
 use llrm_mir::tti::Tti;
 use llrm_mir::valuelattice::ValueLatticeElement;
 use llrm_mir::valuetracking::AssumptionCache;
+use llrm_support::hash::{HashMap, HashSet};
 
 use crate::instcostvisitor::{BlockFrequencies, InstCostVisitor, SolverView, VisitorEnv, VisitorLimits};
-use llrm_mir::context::Constant;
-use llrm_mir::module::Module;
-
 use crate::predicateinfo::PredicateInfo;
 use crate::sccp::remove_ssa_copies;
 use crate::sccpsolver::{ModuleEnv, Solver, Suspended, is_overdefined};
@@ -309,7 +307,8 @@ impl FunctionSpecializer {
         if matches!(
             global.linkage,
             Linkage::Weak | Linkage::LinkOnce | Linkage::ExternWeak | Linkage::Common
-        ) || has_flag(&function.attrs, "noipa")
+        )
+            || has_flag(&function.attrs, "noipa")
         {
             return false;
         }
@@ -355,9 +354,15 @@ impl FunctionSpecializer {
         }
         // Don't specialise on (anything derived from) the address of a
         // non-constant global variable, unless explicitly enabled.
-        let is_pointer = matches!(context.types.get(context.get(constant).ty), llrm_mir::types::Type::Pointer(_));
+        let is_pointer = matches!(
+            context.types.get(context.get(constant).ty),
+            llrm_mir::types::Type::Pointer(_)
+        );
         if is_pointer
-            && !matches!(context.get(constant).kind, ConstantKind::Null | ConstantKind::Zero)
+            && !matches!(
+                context.get(constant).kind,
+                ConstantKind::Null | ConstantKind::Zero
+            )
             && let Some(global) = underlying_global(context, constant)
             && let GlobalKind::Variable(variable) = &solver.globals()[global.0 as usize].kind
             && !(variable.constant || self.options.on_address)
@@ -382,7 +387,6 @@ fn underlying_global(
         }
     }
 }
-
 
 /// What the analysis reads besides the solver.
 pub struct Analysis<'e> {
@@ -506,7 +510,7 @@ impl FunctionSpecializer {
         (true, metrics)
     }
 
-        /// `getInliningBonus`: only a constant that is a function can make an
+    /// `getInliningBonus`: only a constant that is a function can make an
     /// indirect call direct. Priced by [`Run::price_bonuses`] when missing.
     fn get_inlining_bonus(
         &mut self,
@@ -526,7 +530,9 @@ impl FunctionSpecializer {
         }
         let function = solver.globals()[id.0 as usize].function().expect("a body");
         let argument = function.parameters()[formal as usize];
-        if calls_through(function, argument, solver.globals()[called.0 as usize].function().expect("a body").ty).is_empty() {
+        if calls_through(function, argument, solver.globals()[called.0 as usize].function().expect("a body").ty)
+            .is_empty()
+        {
             return 0;
         }
         let key = (id, formal, called);
@@ -598,10 +604,12 @@ impl FunctionSpecializer {
                 let read_only = info.argument_attrs.get(index).is_some_and(|one| reads_only(one))
                     || callee.parameter_attrs.get(index).is_some_and(|one| reads_only(one));
                 let is_pointer = match argument {
-                    Operand::Value(value) => matches!(
-                        solver.context().types.get(body.value(value).ty),
-                        llrm_mir::types::Type::Pointer(_)
-                    ),
+                    Operand::Value(value) => {
+                        matches!(
+                            solver.context().types.get(body.value(value).ty),
+                            llrm_mir::types::Type::Pointer(_)
+                        )
+                    }
                     _ => false,
                 };
                 if !read_only || !is_pointer {
@@ -632,8 +640,8 @@ impl FunctionSpecializer {
         let ty = function.value(argument).ty;
         let is_pointer = matches!(context.types.get(ty), llrm_mir::types::Type::Pointer(_));
         let is_struct = context.types.fields(ty).is_some();
-        let is_scalar = context.types.int_bits(ty).is_some()
-            || matches!(context.types.get(ty), llrm_mir::types::Type::Float(_));
+        let is_scalar =
+            context.types.int_bits(ty).is_some() || matches!(context.types.get(ty), llrm_mir::types::Type::Float(_));
         if !is_pointer && (!self.options.literal_constant || (!is_scalar && !is_struct)) {
             return false;
         }
@@ -667,7 +675,8 @@ impl FunctionSpecializer {
     ) -> bool {
         let mut unique: HashMap<SpecSig, usize> = HashMap::default();
         let count = solver.globals()[id.0 as usize].function().expect("a body").parameters().len() as u32;
-        let interesting: Vec<u32> = (0..count).filter(|&index| self.is_argument_interesting(solver, id, index)).collect();
+        let interesting: Vec<u32> =
+            (0..count).filter(|&index| self.is_argument_interesting(solver, id, index)).collect();
         if interesting.is_empty() {
             return false;
         }
@@ -746,8 +755,8 @@ impl FunctionSpecializer {
             } else if code_size_savings < self.options.min_code_size_savings * func_size / 100 {
                 false
             } else {
-                let latency =
-                    u32::try_from(visitor.get_latency_savings_for_known_constants().value).expect("savings are not negative");
+                let latency = u32::try_from(visitor.get_latency_savings_for_known_constants().value)
+                    .expect("savings are not negative");
                 if latency < self.options.min_latency_savings * func_size / 100
                     || (growth + spec_size) / func_size > self.options.max_code_size_growth
                 {
@@ -779,7 +788,6 @@ impl FunctionSpecializer {
         !unique.is_empty()
     }
 }
-
 
 /// What `run` decided: every candidate, the chosen ones in creation order, and
 /// each function's range of candidates.
@@ -818,24 +826,30 @@ impl Run<'_> {
             let ty = self.module.context.get(promotion.constant).ty;
             let global = GlobalId(self.module.globals.len() as u32);
             let space = self.module.global(promotion.caller).address_space;
-            self.module.globals.push(GlobalValue {
-                name: format!("specialized.arg.{}", specializer.globals_made).into(),
-                linkage: Linkage::Internal,
-                visibility: llrm_mir::Visibility::Default,
-                unnamed_addr: Default::default(),
-                address_space: space,
-                kind: GlobalKind::Variable(llrm_mir::module::GlobalVariable {
-                    ty,
-                    constant: true,
-                    externally_initialized: false,
-                    initializer: Some(promotion.constant),
-                    align: None,
-                    align_if_free: None,
-                }),
-            });
+            self.module
+                .globals
+                .push(
+                    GlobalValue {
+                        name: format!("specialized.arg.{}", specializer.globals_made).into(),
+                        linkage: Linkage::Internal,
+                        visibility: llrm_mir::Visibility::Default,
+                        unnamed_addr: Default::default(),
+                        address_space: space,
+                        kind: GlobalKind::Variable(llrm_mir::module::GlobalVariable {
+                            ty,
+                            constant: true,
+                            externally_initialized: false,
+                            initializer: Some(promotion.constant),
+                            align: None,
+                            align_if_free: None,
+                        }),
+                    },
+                );
             let pointer = self.module.context.types.ptr(space);
             let address = self.module.context.constant(Constant { ty: pointer, kind: ConstantKind::Global(global) });
-            let GlobalKind::Function(body) = &mut self.module.globals[promotion.caller.0 as usize].kind else { continue };
+            let GlobalKind::Function(body) = &mut self.module.globals[promotion.caller.0 as usize].kind else {
+                continue;
+            };
             body.set_operand(promotion.call, promotion.argument, Operand::Constant(address));
         }
     }
@@ -905,8 +919,12 @@ impl Run<'_> {
     ) -> R {
         let suspended = self.suspended.take().expect("a solve to resume");
         let Module { context, globals, metadata, .. } = &mut *self.module;
-        let functions =
-            self.ids.iter().zip(self.predicates.iter()).map(|(&id, info)| (id, globals[id.0 as usize].function().expect("a body"), info)).collect();
+        let functions = self
+            .ids
+            .iter()
+            .zip(self.predicates.iter())
+            .map(|(&id, info)| (id, globals[id.0 as usize].function().expect("a body"), info))
+            .collect();
         let env = ModuleEnv { context, layout: self.layout, globals, metadata };
         f(Solver::resume(env, functions, suspended))
     }
@@ -919,8 +937,12 @@ impl Run<'_> {
     ) -> R {
         let suspended = self.suspended.take().expect("a solve to resume");
         let Module { context, globals, metadata, .. } = &mut *self.module;
-        let functions =
-            self.ids.iter().zip(self.predicates.iter()).map(|(&id, info)| (id, globals[id.0 as usize].function().expect("a body"), info)).collect();
+        let functions = self
+            .ids
+            .iter()
+            .zip(self.predicates.iter())
+            .map(|(&id, info)| (id, globals[id.0 as usize].function().expect("a body"), info))
+            .collect();
         let env = ModuleEnv { context, layout: self.layout, globals, metadata };
         let mut solver = Solver::resume(env, functions, suspended);
         let result = f(&mut solver);
@@ -990,21 +1012,22 @@ impl FunctionSpecializer {
         let mut body = run.module.global(id).function().expect("a body").clone();
         remove_ssa_copies(&mut body, &run.predicates[at]);
         let original = run.module.global(id);
-        let name = format!(
-            "{}.specialized.{}",
-            original.name.as_deref().unwrap_or("f"),
-            self.specializations.len() + 1
-        );
+        let name =
+            format!("{}.specialized.{}", original.name.as_deref().unwrap_or("f"), self.specializations.len() + 1);
         let (space, unnamed) = (original.address_space, original.unnamed_addr);
         let clone = GlobalId(run.module.globals.len() as u32);
-        run.module.globals.push(GlobalValue {
-            name: name.into(),
-            linkage: Linkage::Internal,
-            visibility: llrm_mir::Visibility::Default,
-            unnamed_addr: unnamed,
-            address_space: space,
-            kind: GlobalKind::Function(Box::new(body)),
-        });
+        run.module
+            .globals
+            .push(
+                GlobalValue {
+                    name: name.into(),
+                    linkage: Linkage::Internal,
+                    visibility: llrm_mir::Visibility::Default,
+                    unnamed_addr: unnamed,
+                    address_space: space,
+                    kind: GlobalKind::Function(Box::new(body)),
+                },
+            );
         run.ids.push(clone);
         run.predicates.push(PredicateInfo::default());
         self.specializations.insert(clone);
@@ -1056,11 +1079,9 @@ impl FunctionSpecializer {
                 }
                 let body = solver.globals()[caller.0 as usize].function().expect("a body");
                 let operands = llrm_mir::valuetracking::pattern::call_arguments(body.instruction(call)).to_vec();
-                let all_match = spec
-                    .sig
-                    .args
-                    .iter()
-                    .all(|arg| self.get_candidate_constant(solver, caller, operands[arg.formal as usize]) == Some(arg.actual));
+                let all_match = spec.sig.args.iter().all(|arg| {
+                    self.get_candidate_constant(solver, caller, operands[arg.formal as usize]) == Some(arg.actual)
+                });
                 if all_match {
                     best = Some(spec);
                 }
@@ -1135,7 +1156,8 @@ impl FunctionSpecializer {
                 let spec = &plan.all[at];
                 let args: Vec<(u32, ConstantId)> = spec.sig.args.iter().map(|one| (one.formal, one.actual)).collect();
                 solver.set_lattice_value_for_specialization_arguments(clone, spec.function, &args);
-                let entry = solver.globals().get(clone.0 as usize).and_then(|one| one.function()).and_then(|one| one.entry());
+                let entry =
+                    solver.globals().get(clone.0 as usize).and_then(|one| one.function()).and_then(|one| one.entry());
                 solver.mark_block_executable_in(clone, entry.expect("a body"));
                 solver.add_argument_tracked_function(clone);
                 solver.add_tracked_function(clone);
@@ -1162,7 +1184,10 @@ impl FunctionSpecializer {
                     solver.context().types.get(function.ty).clone()
                 };
                 let llrm_mir::types::Type::Function { returns, .. } = returns else { continue };
-                if matches!(solver.context().types.get(returns), llrm_mir::types::Type::Void) {
+                if matches!(
+                    solver.context().types.get(returns),
+                    llrm_mir::types::Type::Void
+                ) {
                     continue;
                 }
                 if solver.context().types.fields(returns).is_some() {
@@ -1181,11 +1206,8 @@ impl FunctionSpecializer {
             // Rerun the solver to notify the users of the modified call sites.
             solver.solve_while_resolved_undefs();
         });
-        let recursive: Vec<GlobalId> = originals
-            .iter()
-            .copied()
-            .filter(|id| memo.metrics.get(id).is_some_and(|one| one.is_recursive))
-            .collect();
+        let recursive: Vec<GlobalId> =
+            originals.iter().copied().filter(|id| memo.metrics.get(id).is_some_and(|one| one.is_recursive)).collect();
         let promotions = run.with_solver(|solver| {
             let users = Users::of(solver.context(), solver.globals());
             recursive.iter().flat_map(|&id| self.find_promotions(solver, &users, id)).collect::<Vec<_>>()

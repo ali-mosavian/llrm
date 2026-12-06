@@ -822,7 +822,11 @@ impl<'a> Solver<'a> {
         block: BlockId,
     ) -> bool {
         let slot = self.slot(id);
-        if slot == self.active { self.bb_executable.contains(&block) } else { self.parked[slot].bb_executable.contains(&block) }
+        if slot == self.active {
+            self.bb_executable.contains(&block)
+        } else {
+            self.parked[slot].bb_executable.contains(&block)
+        }
     }
 
     /// `getLatticeValueFor` of a value of the function `id`, without making
@@ -852,8 +856,9 @@ impl<'a> Solver<'a> {
             (&self.parked[slot].value_state, &self.parked[slot].struct_state)
         };
         if let Some(fields) = self.struct_fields(ty) {
-            let lattices: Vec<Lattice> =
-                (0..fields.len() as u32).map(|index| structs.get(&(value, index)).cloned().unwrap_or_default()).collect();
+            let lattices: Vec<Lattice> = (0..fields.len() as u32)
+                .map(|index| structs.get(&(value, index)).cloned().unwrap_or_default())
+                .collect();
             if lattices.iter().any(is_overdefined) {
                 return None;
             }

@@ -34,9 +34,9 @@
 //! ```
 //!
 //! # DEVIATEs
-//! 1. [`crate::functionspecialization`] is the pin's `FunctionSpecializer`,
-//!    run after the solve as `runIPSCCP` does (`funcspec-max-iters` 10); its
-//!    own DEVIATEs are listed there.
+//! 1. [`crate::functionspecialization`] is the pin's `FunctionSpecializer`, run
+//!    after the solve as `runIPSCCP` does (`funcspec-max-iters` 10); its own
+//!    DEVIATEs are listed there.
 //! 2. The solve is per module of a program, and
 //!    `canTrackArgumentsInterprocedurally`
 //!    ([L133](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L133))
