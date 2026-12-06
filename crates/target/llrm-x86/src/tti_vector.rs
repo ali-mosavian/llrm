@@ -93,8 +93,6 @@ pub(crate) fn cast_cost(
     let selected = match (kind, dst.lane, src.lane) {
         (CastKind::FPToSI, Ty::Int(32), Ty::Float) => dst.count == 4,
         (CastKind::SIToFP, Ty::Float, Ty::Int(32)) => dst.count == 4,
-        // `cvttps2dq`.
-        (CastKind::FPToSI, Ty::Int(32), Ty::Float) => dst.count == 4,
         (CastKind::SIToFP, Ty::Double, Ty::Int(32)) => matches!(dst.count, 2 | 4),
         // `LowerUINT_TO_FP`: `cvtdq2ps` for a clear sign bit, the
         // mantissa-halves sequence otherwise.
