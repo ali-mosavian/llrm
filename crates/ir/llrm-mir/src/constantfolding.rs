@@ -41,9 +41,9 @@
 //!    as does the `(sub 0, V)` arm (L1658). Exit: add the variants (#2262).
 //! 6. `HasExternalState` pointers: the `pe` flag of a `p` datalayout spec is
 //!    not parsed. Exit: parse it into `PointerSpec` (#2263).
-//! 7. Floating point: `fneg` and the FP binary operations (L1138-L1159, L1574),
-//!    `fcmp`, FP intrinsics and libcalls (#2246); an `x86_fp80` load, held as a
-//!    double (#2251).
+//! 7. Floating point: the FP binary operations (L1138-L1159, L1574), `fcmp`, FP
+//!    intrinsics and libcalls (#2246); an `x86_fp80` load, held as a double
+//!    (#2251).
 //!
 //! `tools/llvmport/cfcompare.py` lists them against LLVM's answers.
 //!
@@ -1668,16 +1668,8 @@ fn constant_fold_inst_operands_impl(
             guaranteed.then_some(ops[0])
         }
         Opcode::Call(info) => {
-            let function = site?;
-            let callee = *ops.last()?;
-            let ConstantKind::Global(id) = context.get(callee).kind else { return None };
-            let global = env.globals.get(id.0 as usize)?;
-            let GlobalKind::Function(callee_function) = &global.kind else { return None };
-            let name = global.name.as_deref()?;
-            if can_constant_fold_call_to(info, callee_function, name) {
-                return constant_fold_call(context, Some(function), info, callee_function, name, &ops[..ops.len() - 1]);
-            }
-            None
+            let (callee, arguments) = ops.split_last()?;
+            constant_fold_call_operands(context, env, site?, info, *callee, arguments)
         }
         Opcode::Select => constfold::select(context, ops[0], ops[1], ops[2]),
         Opcode::ExtractValue(indices) => constant_fold_extract_value_instruction(context, ops[0], indices),
@@ -1690,6 +1682,25 @@ fn constant_fold_inst_operands_impl(
         }
         _ => None,
     }
+}
+
+/// `canConstantFoldCallTo(Call, F)` then `ConstantFoldCall(Call, F, Ops)`, for
+/// a call or an invoke whose callee is the constant `callee`.
+pub fn constant_fold_call_operands(
+    context: &Context,
+    env: Env,
+    caller: &Function,
+    info: &crate::opcode::CallInfo,
+    callee: ConstantId,
+    arguments: &[ConstantId],
+) -> Option<ConstantId> {
+    let ConstantKind::Global(id) = context.get(callee).kind else { return None };
+    let global = env.globals.get(id.0 as usize)?;
+    let GlobalKind::Function(callee_function) = &global.kind else { return None };
+    let name = global.name.as_deref()?;
+    can_constant_fold_call_to(info, callee_function, name)
+        .then(|| constant_fold_call(context, Some(caller), info, callee_function, name, arguments))
+        .flatten()
 }
 
 /// DEVIATE: a constant GEP is made only of integer indices, the only ones
@@ -1963,12 +1974,12 @@ pub fn constant_fold_compare_inst_operands(
 
 /// `ConstantFoldUnaryOpOperand`
 /// ([L1448](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Analysis/ConstantFolding.cpp#L1448)):
-/// the only unary operation is `fneg`, which this crate does not fold.
+/// the only unary operation is `fneg`.
 pub fn constant_fold_unary_op_operand(
-    _context: &Context,
-    _op: ConstantId,
+    context: &Context,
+    op: ConstantId,
 ) -> Option<ConstantId> {
-    None
+    constfold::fneg(context, op)
 }
 
 /// `ConstantFoldBinaryOpOperands`
