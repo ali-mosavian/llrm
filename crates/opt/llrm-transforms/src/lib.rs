@@ -305,6 +305,7 @@ pub mod inlinecost;
 #[cfg(test)]
 mod inlinecost_tests;
 mod inlinemetadata;
+mod inlineprune;
 pub mod instsimplify;
 pub mod instworklist;
 #[cfg(test)]

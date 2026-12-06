@@ -955,6 +955,9 @@ struct Placed {
     lifetimes: Vec<Lifetimes>,
     /// The call's block and the copy's entry of each site, in the order made.
     entries: Vec<(BlockId, BlockId)>,
+    /// Every instruction the copies were made of: the blocks they stand in
+    /// are what `inlineprune` prunes.
+    made: Vec<InstId>,
 }
 
 /// The static allocas of a copy no marker bounds, and where the copy begins
@@ -1071,9 +1074,8 @@ fn outlives_the_copy(
 /// and an alloca of the entry whose count was the argument's (`int a[n]`) has a
 /// constant one and is static: it goes to the caller's entry (the copy is still
 /// bracketed: the body had a dynamic alloca, `ContainsDynamicAllocas`).
-/// DEVIATE: the pin also prunes the blocks a folded branch condition leaves
-/// dead and folds phis while it clones; here the Simplify list that follows
-/// does.
+/// The blocks a folded branch condition leaves dead go after the last copy
+/// is made (`inlineprune`, INLINE-PRUNE-LATE).
 fn fold_entry_allocas(
     context: &Context,
     function: &mut Function,
@@ -1269,6 +1271,7 @@ fn executed(
     let scopes = crate::inlinemetadata::DeepClone::of(&planned.candidate.body, metadata, declared);
     let noalias = crate::inlinealias::declare_scopes(context, function, call, &planned.candidate.body, declared);
     let made = spliced(context, function, call, &planned.candidate.body, anchor);
+    placed.made.extend(made.copies.iter().copied());
     if let Some(scopes) = &scopes {
         scopes.remap(function, &made.copies);
     }
@@ -1414,6 +1417,7 @@ pub fn expanded_all(
     for &(block, entry) in placed.entries.iter().rev() {
         merge_entry(function, block, entry);
     }
+    crate::inlineprune::pruned(context, caller.layout, function, &placed.made);
     Ok(sites.len())
 }
 

@@ -2,7 +2,7 @@
 
 # Passes
 
-From the `//!` headers of `crates/opt/llrm-transforms/src`: 326 documented, 0 undocumented.
+From the `//!` headers of `crates/opt/llrm-transforms/src`: 327 documented, 0 undocumented.
 
 The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipeline every driver runs: the order of the passes, the per-body fixed point, and which options switch them off.
 
@@ -179,6 +179,7 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | inlineattrs | What `InlineFunction` carries from the call site onto the copy of the body: `AddParamAndFnBasicAttributes` ([L1473](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/InlineFunction.cpp#L1473)) and `AddReturnAttributes` ([L1652](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/InlineFunction.cpp#L1652)). | Named by `inline`. | [inlineattrs](inlineattrs.md) |
 | inlinecost | LLVM's inline cost: what inlining one call site costs, and the threshold it is held to, translated from `InlineCost.cpp` and `InlineAdvisor.cpp`. | Off by default. With `LLRM_EXP_INLINECOST` the interprocedural stage prints | [inlinecost](inlinecost.md) |
 | inlinemetadata | `PropagateCallSiteMetadata` ([L998](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/InlineFunction.cpp#L998)): a call site's `!llvm.mem.parallel_loop_access`, `!llvm.access.group`, `!alias.scope` and `!noalias` go to every memory-accessing instruction of the inlined copy, joined with what the instruction has. | Named by `inline`, `inlinealias`, `local`, `noaliasscopes`, `twoentryphi`. | [inlinemetadata](inlinemetadata.md) |
+| inlineprune | The tail of `CloneAndPruneIntoFromInst` ([CloneFunction.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/CloneFunction.cpp#L708)): the copy of a callee that the call's constants leave dead is not handed to the Simplify list whole. | `pruned`. | [inlineprune](inlineprune.md) |
 | instsimplify | InstSimplify as a pass: every instruction that equals one of its operands, or a constant, is replaced by it, and what that leaves dead goes. | Named by `assume_declared_is_scanned_once_per_module`, `dropunnecessaryassumes`, `pipeline`. | [instsimplify](instsimplify.md) |
 | instworklist | The instruction worklist of InstCombine and the passes that drive a simplifier to a fixed point. | Not a pass: a data structure. Nothing uses it yet; `instsimplify`'s driver | [instworklist](instworklist.md) |
 | interleavedaccess_pass | LLVM's `InterleavedAccessPass` (InterleavedAccessPass.cpp at `d1106deb71cc`), store half, with AArch64's `lowerInterleavedStore`: a store of a one-use `shufflevector` that re-interleaves two vectors becomes `llvm.aarch64.neon.stN` of the `N` sub-vectors and the address; a load whose users are all de-interleaving shuffles becomes `llvm.aarch64.neon.ldN` and one `extractvalue` per shuffle. | After SelectOptimize, before CodeGenPrepare, where the target | [interleavedaccess_pass](interleavedaccess_pass.md) |
