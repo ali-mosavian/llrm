@@ -1521,6 +1521,7 @@ pub fn timed() {
     if !debug::enabled("time") && !debug::enabled("runs") {
         return;
     }
+    llrm_mir::passes::observe_stages(|file| debug!("runs", "stage {file}"));
     llrm_mir::passes::observe(llrm_mir::passes::Observer {
         span: |kind, name, run| {
             let timed = |run: &mut dyn FnMut()| {
