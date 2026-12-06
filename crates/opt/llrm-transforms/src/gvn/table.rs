@@ -343,7 +343,7 @@ impl ValueTable {
     ) -> Expression {
         let mut e = Expression::new(opcode);
         let operand_ty = env.function.operand_type(env.context, lhs).expect("a value");
-        e.ty = Some(cmp_result_type(env.context, operand_ty));
+        e.ty = Some(env.context.types.cmp_result_type(operand_ty));
         e.var_args.push(self.lookup_or_add(env, lhs));
         e.var_args.push(self.lookup_or_add(env, rhs));
         // Sort the operand value numbers so x<y and y>x get the same number.
@@ -764,18 +764,6 @@ impl ValueTable {
         for pred in function.predecessors(block) {
             self.phi_translate_table.remove(&(number, pred));
         }
-    }
-}
-
-/// `CmpInst::makeCmpResultType`: `i1`.
-fn cmp_result_type(
-    context: &Context,
-    operand: TypeId,
-) -> TypeId {
-    let bit = context.types.int(1);
-    match context.types.get(operand).clone() {
-        Type::Vector { count, .. } => context.types.intern(Type::Vector { element: bit, count }),
-        _ => bit,
     }
 }
 

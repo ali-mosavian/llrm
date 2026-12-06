@@ -228,6 +228,20 @@ impl Types {
     }
 
     #[inline]
+    /// `CmpInst::makeCmpResultType`: `i1`, or a vector of it with `operand`'s
+    /// lanes.
+    pub fn cmp_result_type(
+        &self,
+        operand: TypeId,
+    ) -> TypeId {
+        let bit = self.int(1);
+        match self.get(operand).clone() {
+            Type::Vector { count, .. } => self.intern(Type::Vector { element: bit, count }),
+            _ => bit,
+        }
+    }
+
+    #[inline]
     pub fn int_bits(
         &self,
         id: TypeId,

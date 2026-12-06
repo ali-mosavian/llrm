@@ -105,6 +105,23 @@ impl Query<'_> {
         self.function.operand_type(self.context, operand).expect("a value or a constant")
     }
 
+    /// `getScalarSizeInBits` of an integer or integer-vector operand of at most
+    /// 128 bits.
+    fn lane_width(
+        &self,
+        operand: Operand,
+    ) -> Option<u32> {
+        self.context.types.scalar_int_bits(self.ty(operand)).filter(|&width| width <= 128)
+    }
+
+    /// `getCompareTy`: the type of `icmp operand, ...`, `i1` or a vector of it.
+    fn compare_ty(
+        &self,
+        operand: Operand,
+    ) -> TypeId {
+        self.context.types.cmp_result_type(self.ty(operand))
+    }
+
     /// The width of an integer operand of at most 128 bits.
     fn width(
         &self,
@@ -3155,7 +3172,7 @@ fn simplify_icmp(
         std::mem::swap(&mut lhs, &mut rhs);
         pred = swapped(pred);
     }
-    let i1 = q.context.types.int(1);
+    let i1 = q.compare_ty(lhs);
     // icmp X, poison -> poison
     if q.is_poison(rhs) {
         return Some(q.poison(i1));
@@ -3266,7 +3283,7 @@ fn simplify_icmp_with_dominating_assume(
                     },
                 ),
         )?;
-    let i1 = q.context.types.int(1);
+    let i1 = q.compare_ty(lhs);
     Some(q.int(i1, u128::from(found)))
 }
 
@@ -3282,7 +3299,7 @@ fn simplify_icmp_with_intrinsic_on_lhs(
     let (inst, _) = tracking.instruction_of(lhs)?;
     let id = pattern::call_intrinsic(&tracking, inst)?;
     let [x, y, _] = q.function.instruction(inst).operands[..] else { return None };
-    let i1 = q.context.types.int(1);
+    let i1 = q.compare_ty(lhs);
     match id {
         // uadd.sat(X, Y) uge X + Y
         pattern::IntrinsicId::UaddSat => {
@@ -3402,7 +3419,7 @@ fn simplify_icmp_with_min_max(
     if !is_call(lhs) && !is_call(rhs) {
         return None;
     }
-    let i1 = q.context.types.int(1);
+    let i1 = q.compare_ty(lhs);
     for signed_kind in [true, false] {
         // "A == max/min(A,B)" iff "A eq_p B"; `max_pred` is the predicate of
         // "max(A, B) p A" read as "A pred max/min".
@@ -3545,7 +3562,7 @@ fn simplify_icmp_with_bin_op_on_lhs(
     lbo: Operand,
     rhs: Operand,
 ) -> Option<Operand> {
-    let i1 = q.context.types.int(1);
+    let i1 = q.compare_ty(lbo);
     let (op, l0, l1, _) = q.binary(lbo)?;
     // icmp pred (or X, Y), X
     if op == BinaryOp::Or
@@ -3654,7 +3671,7 @@ fn simplify_icmp_with_bin_op(
     rhs: Operand,
     max_recurse: u32,
 ) -> Option<Operand> {
-    let i1 = q.context.types.int(1);
+    let i1 = q.compare_ty(lhs);
     let lbo = q.binary(lhs);
     let rbo = q.binary(rhs);
     if max_recurse > 0 && (lbo.is_some() || rbo.is_some()) {
@@ -3851,7 +3868,7 @@ fn simplify_icmp_of_extensions(
     rhs: Operand,
     max_recurse: u32,
 ) -> Option<Operand> {
-    let i1 = q.context.types.int(1);
+    let i1 = q.compare_ty(lhs);
     let Some((first, src_op, _)) = q.cast(lhs).filter(|&(op, ..)| matches!(op, CastOp::ZExt | CastOp::SExt)) else {
         return None;
     };
@@ -3884,7 +3901,7 @@ fn simplify_icmp_of_extensions(
     // An extension against a constant: the constant truncated and extended
     // again.
     let (c, dst_width) = q.number(rhs)?;
-    let src_width = q.width(src_op)?;
+    let src_width = q.lane_width(src_op)?;
     let truncated = c & mask(src_width);
     let extended = if zero_extended { truncated } else { (signed(truncated, src_width) as u128) & mask(dst_width) };
     let any_eq = extended == c;
@@ -4007,7 +4024,7 @@ fn simplify_icmp_using_monotonic_values(
     unsigned_monotonic_values(q, &mut greater, lhs, true, 0);
     unsigned_monotonic_values(q, &mut lower, rhs, false, 0);
     if greater.iter().any(|value| lower.contains(value)) {
-        let i1 = q.context.types.int(1);
+        let i1 = q.compare_ty(lhs);
         return Some(q.int(i1, u128::from(pred == IntPredicate::Uge)));
     }
     None
@@ -4058,7 +4075,7 @@ fn simplify_icmp_with_constant(
     rhs: Operand,
 ) -> Option<Operand> {
     let (c, width) = q.number(rhs)?;
-    let i1 = q.context.types.int(1);
+    let i1 = q.compare_ty(lhs);
     let rhs_range = ConstantRange::make_exact_icmp_region(pred, width, c);
     if rhs_range.is_empty_set() {
         return Some(q.null(i1));
@@ -4100,10 +4117,10 @@ fn simplify_icmp_of_bools(
     lhs: Operand,
     rhs: Operand,
 ) -> Option<Operand> {
-    if q.width(lhs) != Some(1) {
+    if q.lane_width(lhs) != Some(1) {
         return None;
     }
-    let i1 = q.context.types.int(1);
+    let i1 = q.compare_ty(lhs);
     if q.is_zero(rhs) {
         match pred {
             // X != 0 -> X; X >u 0 -> X; X <s 0 -> X
@@ -4186,7 +4203,7 @@ fn simplify_icmp_with_zero(
     rhs: Operand,
 ) -> Option<Operand> {
     let pred = match_equivalent_zero_rhs(q, pred, rhs)?;
-    let i1 = q.context.types.int(1);
+    let i1 = q.compare_ty(lhs);
     let (yes, no) = (true, false);
     let answer = |q: &mut Query, value: bool| Some(q.int(i1, u128::from(value)));
     match pred {
