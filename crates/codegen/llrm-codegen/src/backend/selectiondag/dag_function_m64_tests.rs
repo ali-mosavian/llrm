@@ -1810,6 +1810,48 @@ fn an_m64_v8i16_splat_is_pshuflw_and_pshufd() {
     assert!(named("mov") <= 1, "word stores of the splat: {}", named("mov"));
 }
 
+/// `insertelement` at a variable index was refused ("an insertelement at a
+/// variable index"), so a vector filled lane by lane in a loop did not compile.
+/// The pin spills the vector, stores the lane at the clamped, scaled index and
+/// reloads (`ExpandInsertToVectorThroughStack`): an `and` of the index and a
+/// store of the lane, between a store and a load of the vector.
+#[test]
+fn an_m64_insertelement_at_a_variable_index_goes_through_the_stack() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let text = format!(
+        "{layout}define void @f(ptr %p, ptr %q, i32 %x, i64 %i) {{\n  \
+         %v = load <4 x i32>, ptr %q, align 16\n  %r = insertelement <4 x i32> %v, i32 %x, i64 %i\n  store <4 x i32> %r, ptr %p, align 16\n  ret void\n}}\n"
+    );
+    let module = llrm_mir::parse::module(&text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("a variable index is selected");
+    let named = |name: &str| {
+        done.body.insns().iter().filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name))).count()
+    };
+    assert!(named("and") >= 1, "the index is clamped into the vector");
+}
+
+/// `extractelement` at a variable index was refused too. The pin spills the
+/// vector and loads the lane at the clamped, scaled index
+/// (`ExpandExtractFromVectorThroughStack`).
+#[test]
+fn an_m64_extractelement_at_a_variable_index_goes_through_the_stack() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let text = format!(
+        "{layout}define i32 @f(ptr %q, i64 %i) {{\n  %v = load <4 x i32>, ptr %q, align 16\n  \
+         %r = extractelement <4 x i32> %v, i64 %i\n  ret i32 %r\n}}\n"
+    );
+    let module = llrm_mir::parse::module(&text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("a variable index is selected");
+    let named = |name: &str| {
+        done.body.insns().iter().filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name))).count()
+    };
+    assert!(named("and") >= 1, "the index is clamped into the vector");
+}
+
 /// A constant 4000-byte `memcpy` at -O2 was a call (gcc's table: 257..8192
 /// bytes is `rep movsq`, and `perf` counts it as one instruction against the
 /// library's 190: scroll O2 +163 instructions a round).
@@ -2126,5 +2168,35 @@ define void @f(ptr %p, ptr %q) {{
             let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
             selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).unwrap_or_else(|why| panic!("{op} {ty}: {why:?}"));
         }
+    }
+}
+
+/// A `<4 x i16>` carried across blocks sits in an xmm register of eight lanes.
+/// The copy to it was an any-extend and the copy back a truncate between
+/// vectors of different lane counts: `zext (trunc x)` folded to an any-extend
+/// of the wide register and the function was `CannotSelect("AnyExtend")`.
+#[test]
+fn an_m64_widened_vector_carried_across_blocks_can_be_extended() {
+    for extend in ["zext", "sext"] {
+        let text = format!(
+            "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"
+define void @f(ptr %p, ptr %q, i1 %n) {{
+entry:
+  %a = load <4 x i16>, ptr %p, align 2
+  br i1 %n, label %b, label %m
+b:
+  %c = load <4 x i16>, ptr %q, align 2
+  br label %m
+m:
+  %v = phi <4 x i16> [ %a, %entry ], [ %c, %b ]
+  %z = {extend} <4 x i16> %v to <4 x i32>
+  store <4 x i32> %z, ptr %q, align 16
+  ret void
+}}
+"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).unwrap_or_else(|why| panic!("{extend}: {why:?}"));
     }
 }

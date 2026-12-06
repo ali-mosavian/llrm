@@ -1516,10 +1516,81 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         let spill = self.dag.get_store(entry, vector, slot, whole);
         let value =
             if self.dag.value_type(element) == lane { element } else { self.dag.get_sext_or_trunc(element, lane) };
-        let at = u32::try_from(self.dag.constant(index)?).ok()? % count;
-        let to = self.dag.get_object_ptr_offset(slot, i64::from(at * lane_bytes));
+        let to = match self.dag.constant(index) {
+            Some(at) => {
+                let at = u32::try_from(at).ok()? % count;
+                self.dag.get_object_ptr_offset(slot, i64::from(at * lane_bytes))
+            }
+            None => self.vector_element_pointer(slot, index, count, lane_bytes),
+        };
         let put = self.dag.get_store(spill, value, to, MemInfo { mem_vt: lane, align: lane_bytes.min(16), ..whole });
         Some(self.dag.get_load(vt, put, slot, whole))
+    }
+
+    /// `ExpandExtractFromVectorThroughStack`: the vector is spilled and the
+    /// lane is loaded from the stack slot, at the clamped, scaled index
+    /// (`getVectorElementPointer`), any-extended where the result is wider than
+    /// a lane (a promoted `i8`).
+    fn expand_extract_vector_elt(
+        &mut self,
+        node: SDValue,
+    ) -> Option<SDValue> {
+        let (vector, index) = (self.dag.operand(node, 0), self.dag.operand(node, 1));
+        let vt = self.dag.value_type(vector);
+        let lane = vt.element();
+        let lane_bytes = lane.size_in_bits() / 8;
+        let count = vt.lanes();
+        if lane_bytes == 0 || !count.is_power_of_two() || self.dag.config().big_endian {
+            return None;
+        }
+        let result = self.dag.value_type(node);
+        let cell = self.dag.create_stack_temporary(vt.size_in_bits() / 8, 16);
+        let pointer = self.dag.config().pointer;
+        let slot = self.dag.get_frame_index(pointer, cell);
+        let whole = MemInfo {
+            mem_vt: vt,
+            align: 16,
+            volatile: false,
+            base: MemBase::Stack(cell),
+            ext: None,
+            space: 0,
+            ordering: None,
+        };
+        let entry = self.dag.entry_node();
+        let spill = self.dag.get_store(entry, vector, slot, whole);
+        let from = match self.dag.constant(index) {
+            Some(at) => {
+                let at = u32::try_from(at).ok()? % count;
+                self.dag.get_object_ptr_offset(slot, i64::from(at * lane_bytes))
+            }
+            None => self.vector_element_pointer(slot, index, count, lane_bytes),
+        };
+        let part = MemInfo { mem_vt: lane, align: lane_bytes.min(16), ..whole };
+        Some(if result == lane {
+            self.dag.get_load(lane, spill, from, part)
+        } else {
+            self.dag.get_ext_load(super::actions::LoadExt::ExtLoad, result, spill, from, part)
+        })
+    }
+
+    /// `TargetLowering::getVectorElementPointer` of a variable index: the index
+    /// clamped into the vector (`clampDynamicVectorIndex`, an `and` for a
+    /// power-of-two lane count), scaled by the lane size and added to the
+    /// vector's address.
+    fn vector_element_pointer(
+        &mut self,
+        vector: SDValue,
+        index: SDValue,
+        lanes: u32,
+        lane_bytes: u32,
+    ) -> SDValue {
+        let index_vt = self.dag.value_type(index);
+        debug_assert!(lanes.is_power_of_two());
+        let mask = self.dag.get_constant(u128::from(lanes - 1), index_vt);
+        let clamped = self.dag.get_node(ISD::And, index_vt, &[index, mask]);
+        let size = self.dag.get_constant(u128::from(lane_bytes), index_vt);
+        let scaled = self.dag.get_node(ISD::Mul, index_vt, &[clamped, size]);
+        self.dag.get_mem_base_plus_offset(vector, scaled, SDNodeFlags::default())
     }
 
     /// `TargetLowering::expandVecReduce`: the vector is spilled and its lanes
@@ -1850,6 +1921,9 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
                     op,
                     llrm_mir::fpclass::FpClassTest(test as u32),
                 )])
+            }
+            ISD::ExtractElement if self.dag.value_type(self.dag.operand(node, 0)).is_vector() => {
+                self.expand_extract_vector_elt(node).map(|lane| vec![lane])
             }
             ISD::ExtractElement => {
                 // 0 is the low half, 1 the high: a truncate, of a shift for the
