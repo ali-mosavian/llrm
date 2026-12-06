@@ -1066,6 +1066,7 @@ impl FunctionSpecializer {
         let name =
             format!("{}.specialized.{}", original.name.as_deref().unwrap_or("f"), self.specializations.len() + 1);
         let (space, unnamed) = (original.address_space, original.unnamed_addr);
+        llrm_support::debug!("function-specialization", "FnSpecialization: Redirecting to {name}");
         let clone = GlobalId(run.module.globals.len() as u32);
         run.module
             .globals
