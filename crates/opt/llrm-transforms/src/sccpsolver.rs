@@ -811,6 +811,24 @@ impl<'a> Solver<'a> {
         self.enter(back);
     }
 
+    /// `getConstantOrNull(V)` of a value of the function `id`.
+    pub fn get_constant_or_null_in(
+        &mut self,
+        id: GlobalId,
+        value: ValueId,
+    ) -> Option<ConstantId> {
+        let back = self.active;
+        self.enter(self.slot(id));
+        let constant = self.get_constant_or_null(value);
+        self.enter(back);
+        constant
+    }
+
+    /// The module's globals, as the solve reads them.
+    pub fn globals(&self) -> &'a [GlobalValue] {
+        self.globals
+    }
+
     /// `isStructLatticeConstant(F, STy)`.
     pub fn is_struct_lattice_constant(
         &self,

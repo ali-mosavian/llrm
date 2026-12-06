@@ -74,6 +74,228 @@ impl Default for Options {
     }
 }
 
+use llrm_mir::context::{ConstantExpr, ConstantId, ConstantKind, Context};
+use llrm_mir::module::{GlobalKind, GlobalValue, InstId, Linkage, Operand};
+use llrm_mir::opcode::{Attribute, Opcode};
+use llrm_mir::context::GlobalId;
+use llrm_support::hash::{HashMap, HashSet};
+
+use crate::sccpsolver::Solver;
+
+/// `ArgInfo`: a formal argument (its index) and the constant it is given.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct ArgInfo {
+    pub formal: u32,
+    pub actual: ConstantId,
+}
+
+/// `SpecSig`: the arguments of one specialisation, in formal order.
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
+pub struct SpecSig {
+    pub args: Vec<ArgInfo>,
+}
+
+/// `Spec`: a candidate specialisation of `function`.
+#[derive(Clone, Debug)]
+pub struct Spec {
+    pub function: GlobalId,
+    pub sig: SpecSig,
+    /// The direct calls that pass exactly `sig`, as (caller, call).
+    pub call_sites: Vec<(GlobalId, InstId)>,
+    pub clone: Option<GlobalId>,
+    pub score: u32,
+    /// `CodeSize`: the size of the specialised function.
+    pub code_size: u32,
+}
+
+/// The direct calls of each function and the functions whose address is
+/// taken: what `F->users()` is in the pin, which MIR constants have no list of.
+#[derive(Default)]
+pub struct Users {
+    pub calls: HashMap<GlobalId, Vec<(GlobalId, InstId)>>,
+    pub address_taken: HashSet<GlobalId>,
+}
+
+impl Users {
+    /// One scan of every body (and every initializer).
+    pub fn of(
+        context: &Context,
+        globals: &[GlobalValue],
+    ) -> Self {
+        let mut users = Users::default();
+        let named = |id: ConstantId| match context.get(id).kind {
+            ConstantKind::Global(global) => Some(global),
+            _ => None,
+        };
+        let mut nested: Vec<ConstantId> = Vec::new();
+        for (at, global) in globals.iter().enumerate() {
+            match &global.kind {
+                GlobalKind::Variable(variable) => nested.extend(variable.initializer),
+                GlobalKind::Function(function) => {
+                    let caller = GlobalId(at as u32);
+                    for (_, inst) in function.walk() {
+                        let instruction = function.instruction(inst);
+                        let call = matches!(instruction.opcode, Opcode::Call(_) | Opcode::Invoke(_));
+                        let last = instruction.operands.len().wrapping_sub(1);
+                        for (index, &operand) in instruction.operands.iter().enumerate() {
+                            let Operand::Constant(id) = operand else { continue };
+                            match named(id) {
+                                Some(callee) if call && index == last => {
+                                    users.calls.entry(callee).or_default().push((caller, inst));
+                                }
+                                Some(global) => {
+                                    users.address_taken.insert(global);
+                                }
+                                None => nested.push(id),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        while let Some(id) = nested.pop() {
+            match &context.get(id).kind {
+                ConstantKind::Global(global) => {
+                    users.address_taken.insert(*global);
+                }
+                ConstantKind::Aggregate(members) => nested.extend(members),
+                ConstantKind::Expr(ConstantExpr::GetElementPtr { operands, .. }) => nested.extend(operands),
+                ConstantKind::Expr(ConstantExpr::Cast { value, .. }) => nested.push(*value),
+                _ => {}
+            }
+        }
+        users
+    }
+}
+
+fn has_flag(
+    attrs: &[Attribute],
+    name: &str,
+) -> bool {
+    attrs.iter().any(|one| matches!(one, Attribute::Flag(flag) if flag == name))
+}
+
+/// `FunctionSpecializer`.
+pub struct FunctionSpecializer {
+    pub options: Options,
+    /// `Specializations`: the clones made; they are not specialised again.
+    pub specializations: HashSet<GlobalId>,
+    /// `DeadFunctions`, in the order they were found.
+    pub dead_functions: Vec<GlobalId>,
+    /// `FunctionGrowth`.
+    pub function_growth: HashMap<GlobalId, u32>,
+    /// `NGlobals`: the `specialized.arg.N` globals made.
+    pub globals_made: u32,
+}
+
+impl FunctionSpecializer {
+    pub fn new(options: Options) -> Self {
+        Self {
+            options,
+            specializations: HashSet::default(),
+            dead_functions: Vec::new(),
+            function_growth: HashMap::default(),
+            globals_made: 0,
+        }
+    }
+
+    /// `isDeadFunction`.
+    pub fn is_dead_function(
+        &self,
+        id: GlobalId,
+    ) -> bool {
+        self.dead_functions.contains(&id)
+    }
+
+    /// `isCandidateFunction`.
+    pub fn is_candidate_function(
+        &self,
+        solver: &mut Solver,
+        id: GlobalId,
+    ) -> bool {
+        let global = &solver.globals()[id.0 as usize];
+        let Some(function) = global.function() else { return false };
+        if function.is_declaration() || function.parameters().is_empty() {
+            return false;
+        }
+        // `isInterposable`: not what the definition is when it is linked.
+        if matches!(
+            global.linkage,
+            Linkage::Weak | Linkage::LinkOnce | Linkage::ExternWeak | Linkage::Common
+        ) || has_flag(&function.attrs, "noipa")
+        {
+            return false;
+        }
+        // `hasOptSize` (no profile, so `shouldOptimizeForSize` adds nothing).
+        if has_flag(&function.attrs, "noduplicate")
+            || has_flag(&function.attrs, "optsize")
+            || has_flag(&function.attrs, "minsize")
+            || self.specializations.contains(&id)
+        {
+            return false;
+        }
+        let entry = function.entry().expect("a body");
+        // A function that is not executable is not worth specialising.
+        if !solver.is_block_executable_in(id, entry) {
+            return false;
+        }
+        // It wastes time to specialise a function which would get inlined
+        // finally.
+        !has_flag(&solver.globals()[id.0 as usize].function().expect("a body").attrs, "alwaysinline")
+    }
+
+    /// `getCandidateConstant`: the constant `operand` of a call in `caller`
+    /// is, or the solver found it to be.
+    pub fn get_candidate_constant(
+        &self,
+        solver: &mut Solver,
+        caller: GlobalId,
+        operand: Operand,
+    ) -> Option<ConstantId> {
+        let constant = match operand {
+            Operand::Constant(id) => {
+                if matches!(solver.context().get(id).kind, ConstantKind::Poison) {
+                    return None;
+                }
+                id
+            }
+            Operand::Value(value) => solver.get_constant_or_null_in(caller, value)?,
+            Operand::Block(_) => return None,
+        };
+        let context = solver.context();
+        if matches!(context.get(constant).kind, ConstantKind::Poison) {
+            return None;
+        }
+        // Don't specialise on (anything derived from) the address of a
+        // non-constant global variable, unless explicitly enabled.
+        let is_pointer = matches!(context.types.get(context.get(constant).ty), llrm_mir::types::Type::Pointer(_));
+        if is_pointer
+            && !matches!(context.get(constant).kind, ConstantKind::Null | ConstantKind::Zero)
+            && let Some(global) = underlying_global(context, constant)
+            && let GlobalKind::Variable(variable) = &solver.globals()[global.0 as usize].kind
+            && !(variable.constant || self.options.on_address)
+        {
+            return None;
+        }
+        Some(constant)
+    }
+}
+
+/// `getUnderlyingObject` of a constant, when it is a global.
+fn underlying_global(
+    context: &Context,
+    mut id: ConstantId,
+) -> Option<GlobalId> {
+    loop {
+        match &context.get(id).kind {
+            ConstantKind::Global(global) => return Some(*global),
+            ConstantKind::Expr(ConstantExpr::GetElementPtr { operands, .. }) => id = *operands.first()?,
+            ConstantKind::Expr(ConstantExpr::Cast { value, .. }) => id = *value,
+            _ => return None,
+        }
+    }
+}
+
 /// The indexes of the `count` best specialisations of `scores`, in the order
 /// the pin creates them: libstdc++'s heap of the best `count`, each later
 /// candidate pushed and the worst popped (`FunctionSpecializer::run`). The
