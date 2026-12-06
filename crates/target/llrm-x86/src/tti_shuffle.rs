@@ -1,24 +1,30 @@
 //! `X86TTIImpl::getShuffleCost` at `-mcpu=x86-64` (SSE2: no SSSE3, SSE4.1 or
-//! AVX) of a vector one register holds: 2 or 4 lanes of 32 or 64 bits
-//! (`<2 x float>` and `<2 x i32>` are widened to the register, as the pin's
-//! `getTypeLegalizationCost` does).
+//! AVX) of a vector of lanes of 8 to 64 bits, or of `i1` up to 16 lanes, of
+//! one register or more (a vector under a register widens to it, a longer one
+//! splits into registers, as the pin's `getTypeLegalizationCost` does).
 //!
-//! DEVIATE X86SHUF-SPLIT (owner x86, exit 2026-12-31): a vector of several
-//! registers, a shuffle of another length and a lane of 8 or 16 bits are not
-//! priced (the pin splits them by register, `processShuffleMasks`), nor is a
-//! `<2 x double>` (the target's wiring: its shuffle's store is refused).
+//! DEVIATE X86SHUF-SPLIT (owner x86, exit 2026-12-31): a shuffle whose mask
+//! is not the vector's length (an extract or a concatenation) and a mask of
+//! more than 16 `i1` lanes are not priced, nor is a `<2 x double>` (the
+//! target's wiring: its shuffle's store is refused).
 //!
 //! # How it works
 //! The pin's order: the kind the mask is (`improveShuffleKindFromMask`), the
-//! `SK_InsertSubvector` rules (an aligned subvector, `movss`), a single defined
-//! lane in a register (`TCC_Basic`), `SSE2ShuffleTbl`, then SSE1: a four-lane
-//! float mask whose pairs each read one source is `shufps`, else
-//! `SSE1ShuffleTbl`. `tti_shuffle_oracle.txt` (`tti_shuffle_oracle.py`) is the
-//! pin's cost of every mask of every type priced here; a test compares them.
+//! `SK_InsertSubvector` rules (an aligned subvector, `movss`), the sub-register
+//! tables of 8 and 16-bit lanes, the split by register (`processShuffleMasks`:
+//! each destination register is one source's permute, or the merge of two), a
+//! single defined lane in a register (`TCC_Basic`), `SSE2ShuffleTbl`, then
+//! SSE1: a four-lane float mask whose pairs each read one source is `shufps`,
+//! else `SSE1ShuffleTbl`. `tti_shuffle_oracle.txt` (every mask of the one-
+//! register types) and `tti_shuffle_wide_oracle.txt` (shaped and sampled masks
+//! of the rest) are the pin's cost of each, in every cost kind; tests compare
+//! them.
 //!
 //! # Example
 //! `<4 x float>` by `<0, 0, 0, 0>` is a broadcast, 1; by `<0, 4, 1, 5>` two
-//! sources, 2 (the pairs `0, 4` read different ones, so not `shufps`).
+//! sources, 2 (the pairs `0, 4` read different ones, so not `shufps`). A
+//! broadcast of `<8 x float>` is 1 too (every destination register is the
+//! same one); its reverse is 2 (one permute for each register).
 
 use llrm_mir::tti::{Cost, CostKind, ShuffleKind, Ty, VectorTy};
 
@@ -35,8 +41,7 @@ pub(crate) fn single_source(
     lower != upper
 }
 
-/// `isIdentityMaskImpl`.
-#[cfg(test)]
+/// `isIdentityMask`.
 pub(crate) fn identity(
     mask: &[i32],
     n: i32,
@@ -186,20 +191,207 @@ fn improved(
     }
 }
 
-/// `SSE2ShuffleTbl` and `SSE1ShuffleTbl` of a register of `lanes` 32 or 64-bit
-/// lanes: one instruction where a lane is moved (`shufpd`, `pshufd`,
-/// `shufps`), two where the lanes of two registers are blended or spliced.
+/// What `getTypeLegalizationCost` makes of a vector: `registers` registers
+/// (`LT.first`) of `lanes` lanes of `bits` bits (`LT.second`).
+#[derive(Clone, Copy)]
+struct Legal {
+    registers: u32,
+    lanes: u32,
+    bits: u32,
+}
+
+/// The width of a lane the tables have rows for.
+fn lane_bits(lane: Ty) -> Option<u32> {
+    match lane {
+        Ty::Int(8) => Some(8),
+        Ty::Int(16) => Some(16),
+        Ty::Float | Ty::Int(32) => Some(32),
+        Ty::Double | Ty::Int(64) => Some(64),
+        _ => None,
+    }
+}
+
+/// The legal form of a vector of `count` lanes: an odd length widens to the
+/// next power of two, one within a register widens to it, and one past a
+/// register splits into whole registers. A mask (`i1` lanes up to 16) is
+/// promoted to lanes that fill the register; a wider one is not priced.
+fn legalize(
+    lane: Ty,
+    count: u32,
+) -> Option<Legal> {
+    if count < 2 {
+        return None;
+    }
+    if lane == Ty::Int(1) {
+        let width = count.next_power_of_two();
+        return (width <= 16).then(|| Legal { registers: 1, lanes: width, bits: 128 / width });
+    }
+    let bits = lane_bits(lane)?;
+    let total = count.next_power_of_two() * bits;
+    Some(Legal { registers: total.div_ceil(128).max(1), lanes: 128 / bits, bits })
+}
+
+/// The column of a cost row the cost kind reads.
+fn column(kind: CostKind) -> usize {
+    match kind {
+        CostKind::RecipThroughput => 0,
+        CostKind::Latency => 1,
+        CostKind::CodeSize => 2,
+        CostKind::SizeAndLatency => 3,
+    }
+}
+
+/// `SSE2ShuffleTbl` and `SSE1ShuffleTbl`: the row of a register of 8 to 64-bit
+/// lanes. One instruction moves a lane of 32 or 64 bits (`shufpd`, `pshufd`,
+/// `shufps`) and two blend or splice two registers; the narrower lanes go by
+/// `pshuflw`, `pshufhw`, `pshufd` and unpacks.
 fn table(
     kind: ShuffleKind,
-    lanes: u32,
-) -> Option<i64> {
+    bits: u32,
+) -> Option<[i64; 4]> {
     use ShuffleKind as K;
-    Some(match (kind, lanes) {
-        (K::Broadcast | K::Reverse | K::PermuteSingleSrc, _) => 1,
-        (K::Select | K::Splice | K::PermuteTwoSrc, 2) => 1,
-        (K::Select | K::Splice | K::PermuteTwoSrc, 4) => 2,
+    Some(match (bits, kind) {
+        (64, K::Broadcast | K::Reverse | K::Select | K::Splice | K::PermuteSingleSrc | K::PermuteTwoSrc) => [1; 4],
+        (32, K::Broadcast | K::Reverse | K::PermuteSingleSrc) => [1; 4],
+        (32, K::Select | K::Splice | K::PermuteTwoSrc) => [2; 4],
+        (16, K::Broadcast) => [1, 2, 2, 2],
+        (16, K::Reverse) => [2, 3, 3, 3],
+        (16, K::Select) => [2, 2, 3, 3],
+        (16, K::Splice) => [3; 4],
+        (16, K::PermuteSingleSrc) => [3, 5, 5, 5],
+        (16, K::PermuteTwoSrc) => [6, 8, 8, 8],
+        (8, K::Broadcast) => [2, 3, 3, 4],
+        (8, K::Reverse) => [5, 6, 11, 11],
+        (8, K::Select) => [2, 2, 3, 3],
+        (8, K::Splice) => [3; 4],
+        (8, K::PermuteSingleSrc) => [8, 10, 10, 10],
+        (8, K::PermuteTwoSrc) => [11, 13, 13, 13],
         _ => return None,
     })
+}
+
+/// `SSE2SubVectorShuffleTbl`: the vectors of 8 and 16-bit lanes under a
+/// register, which are cheap to shuffle where there is no `pshufb`.
+fn sub_vector_table(
+    kind: ShuffleKind,
+    bits: u32,
+    count: u32,
+) -> Option<i64> {
+    use ShuffleKind as K;
+    Some(match (kind, bits, count) {
+        (K::Broadcast, 16, 4 | 2) | (K::Broadcast, 8, 2) => 1,
+        (K::Broadcast, 8, 8 | 4) => 2,
+        (K::Reverse, 16, 4 | 2) | (K::Reverse, 8, 2) => 1,
+        (K::Reverse, 8, 4) => 3,
+        (K::Splice, 16, 4 | 2) | (K::Splice, 8, 4 | 2) => 2,
+        (K::PermuteTwoSrc, 16, 4 | 2) | (K::PermuteTwoSrc, 8, 2) => 2,
+        (K::PermuteTwoSrc, 8, 8) => 7,
+        (K::PermuteTwoSrc, 8, 4) => 4,
+        (K::PermuteSingleSrc, 16, 4 | 2) | (K::PermuteSingleSrc, 8, 2) => 1,
+        (K::PermuteSingleSrc, 8, 8) => 5,
+        (K::PermuteSingleSrc, 8, 4) => 3,
+        _ => return None,
+    })
+}
+
+/// What `processShuffleMasks` hands its callbacks for a mask split by register.
+enum Piece {
+    /// One source register builds the destination: its mask and source
+    /// register.
+    Single(Vec<i32>, usize),
+    /// Two registers are merged: the mask over both.
+    Two(Vec<i32>),
+}
+
+/// `llvm::processShuffleMasks` (`VectorUtils.cpp`): the mask of `regs`
+/// registers split by destination register, the pieces in the order the pin's
+/// callbacks see them.
+fn split_by_register(
+    mask: &[i32],
+    regs: usize,
+) -> Vec<Piece> {
+    let size = mask.len();
+    let reg_size = size / regs;
+    let mut per_dest: Vec<Vec<Vec<i32>>> = vec![vec![Vec::new(); 2 * regs]; regs];
+    for (d, from) in per_dest.iter_mut().enumerate() {
+        for k in 0..reg_size {
+            let at = d * reg_size + k;
+            if at == size {
+                break;
+            }
+            let m = mask[at];
+            if m >= 2 * size as i32 || m == POISON {
+                continue;
+            }
+            let lane = m as usize % size;
+            let src = lane / reg_size + if m as usize >= size { regs } else { 0 };
+            if from[src].is_empty() {
+                from[src] = vec![POISON; reg_size];
+            }
+            from[src][k] = (lane % reg_size) as i32;
+        }
+    }
+    let mut pieces = Vec::new();
+    for from in &mut per_dest {
+        let used: Vec<usize> = (0..from.len()).filter(|&i| !from[i].is_empty()).collect();
+        match used.len() {
+            0 => {}
+            1 => pieces.push(Piece::Single(from[used[0]].clone(), used[0])),
+            _ => merge_registers(from, &mut pieces),
+        }
+    }
+    pieces
+}
+
+/// The `default` arm of `processShuffleMasks`: registers merged two at a time,
+/// the merged one taking part in the next pass.
+fn merge_registers(
+    from: &mut [Vec<i32>],
+    pieces: &mut Vec<Piece>,
+) {
+    let combine = |first: &mut Vec<i32>, second: &[i32]| {
+        let width = first.len() as i32;
+        for (lane, &m) in second.iter().enumerate() {
+            if m != POISON {
+                first[lane] = m + width;
+            }
+        }
+    };
+    let normalize = |mask: &mut Vec<i32>| {
+        for (lane, m) in mask.iter_mut().enumerate() {
+            if *m != POISON {
+                *m = lane as i32;
+            }
+        }
+    };
+    loop {
+        let (mut first, mut second): (i32, i32) = (-1, -1);
+        for i in 0..from.len() {
+            if from[i].is_empty() {
+                continue;
+            }
+            if first == second {
+                first = i as i32;
+                continue;
+            }
+            let other = from[i].clone();
+            combine(&mut from[first as usize], &other);
+            pieces.push(Piece::Two(from[first as usize].clone()));
+            normalize(&mut from[first as usize]);
+            from[i].clear();
+            second = first;
+        }
+        if first != second && second >= 0 {
+            let other = from[first as usize].clone();
+            combine(&mut from[second as usize], &other);
+            pieces.push(Piece::Two(from[second as usize].clone()));
+            from[first as usize].clear();
+            normalize(&mut from[second as usize]);
+        }
+        if second < 0 {
+            break;
+        }
+    }
 }
 
 /// `X86TTIImpl::getShuffleCost` of a `kind` shuffle of `ty` by `mask` (empty:
@@ -208,23 +400,24 @@ pub(crate) fn shuffle_cost(
     kind: ShuffleKind,
     ty: VectorTy,
     mask: &[i32],
-    _cost_kind: CostKind,
+    cost_kind: CostKind,
 ) -> Option<Cost> {
+    cost(kind, ty, mask, cost_kind).map(Cost::of)
+}
+
+fn cost(
+    kind: ShuffleKind,
+    ty: VectorTy,
+    mask: &[i32],
+    cost_kind: CostKind,
+) -> Option<i64> {
     use ShuffleKind as K;
-    let bits = match ty.lane {
-        Ty::Float | Ty::Int(32) => 32,
-        Ty::Double | Ty::Int(64) => 64,
-        _ => return None,
-    };
+    let lt = legalize(ty.lane, ty.count)?;
     let n = ty.count as i32;
-    if !matches!(ty.count, 2 | 4) || ty.count * bits > 128 {
-        return None;
-    }
     if (!mask.is_empty() && mask.len() != ty.count as usize) || mask.iter().any(|&m| m < POISON || m >= 2 * n) {
         return None;
     }
-    // The register: 128 bits of lanes (a `<2 x float>` is widened to it).
-    let lanes = 128 / bits;
+    let src_bits = if ty.lane == Ty::Int(1) { 1 } else { lt.bits };
     let float = ty.lane == Ty::Float;
     let (mut kind, subvector) = if mask.is_empty() { (kind, None) } else { improved(kind, mask, n) };
     if matches!(kind, K::ExtractSubvector | K::InsertSubvector) && subvector.is_none() {
@@ -233,30 +426,105 @@ pub(crate) fn shuffle_cost(
     if kind == K::Transpose {
         kind = K::PermuteTwoSrc;
     }
+    // A broadcast reads the first lane of the first register: every
+    // destination register is the same one.
+    let registers = if kind == K::Broadcast { 1 } else { lt.registers };
+    // A single defined lane of whole registers, each lane in its register.
+    let single_lane = (ty.count * src_bits) % 128 == 0 && src_bits == lt.bits && mask.len() == ty.count as usize && {
+        let lanes = ty.count * src_bits / 128;
+        let per_lane = mask.len() / lanes as usize;
+        mask.len() % lanes as usize == 0
+            && mask
+                .iter()
+                .enumerate()
+                .all(|(i, &m)| m == POISON || (m as usize % mask.len()) / per_lane == i / per_lane)
+            && mask.iter().filter(|&&m| m == POISON).count() == mask.len() - 1
+    };
     if let (K::InsertSubvector, Some((len, at))) = (kind, subvector) {
-        // The subvector widens to a register unless it is one lane.
-        if len > 1 && at % lanes as i32 == 0 {
-            return Some(Cost::of(1));
+        // An aligned subvector of whole registers is free, or one register's
+        // move.
+        if len > 1 {
+            let sub = legalize(ty.lane, len as u32)?;
+            let (reg_lanes, sub_lanes) = (lt.lanes as i32, sub.lanes as i32);
+            if at % sub_lanes == 0 && reg_lanes % sub_lanes == 0 {
+                return Some(if reg_lanes == sub_lanes && len % sub_lanes == 0 { 0 } else { i64::from(sub.registers) });
+            }
         }
         // `movss`, or `insertps` with SSE4.1.
-        if float && len == 1 && at == 0 && ty.count == 4 {
-            return Some(Cost::of(1));
+        if lt.registers == 1 && float && lt.lanes == 4 && len == 1 && at == 0 {
+            return Some(1);
         }
-        kind = if at == 0 { K::Select } else { K::PermuteTwoSrc };
+        kind = if at == 0 && registers == 1 { K::Select } else { K::PermuteTwoSrc };
     }
-    // A single lane of a register moved around.
-    if ty.count * bits == 128
-        && mask.len() == ty.count as usize
-        && mask.iter().filter(|&&m| m == POISON).count() == mask.len() - 1
+    // `SSE2SubVectorShuffleTbl`: a vector of 8 or 16-bit lanes under a
+    // register.
+    if matches!(ty.lane, Ty::Int(8 | 16))
+        && ty.count * src_bits < 128
+        && let Some(each) = sub_vector_table(kind, src_bits, ty.count)
     {
-        return Some(Cost::of(1));
+        return Some(i64::from(registers) * each);
+    }
+    if registers != 1 {
+        return split_cost(ty, mask, cost_kind, lt, src_bits);
+    }
+    if single_lane {
+        return Some(1);
     }
     // `shufps`: both pairs of lanes come from one source each.
-    if float && mask.len() == 4 {
+    if float && lt.lanes == 4 && mask.len() == 4 {
         let pair = |x: i32, y: i32| x < 0 || y < 0 || (x & 4) == (y & 4);
         if pair(mask[0], mask[1]) && pair(mask[2], mask[3]) {
-            return Some(Cost::of(1));
+            return Some(1);
         }
     }
-    table(kind, lanes).map(Cost::of)
+    table(kind, lt.bits).map(|row| i64::from(registers) * row[column(cost_kind)])
+}
+
+/// The cost of a shuffle of more than one register, register by register: the
+/// lanes keep their size, and each destination register is built from the
+/// source registers its lanes read.
+fn split_cost(
+    ty: VectorTy,
+    mask: &[i32],
+    cost_kind: CostKind,
+    lt: Legal,
+    src_bits: u32,
+) -> Option<i64> {
+    use ShuffleKind as K;
+    if lt.bits != src_bits || lt.lanes >= ty.count {
+        return None;
+    }
+    let register = VectorTy { lane: ty.lane, count: lt.lanes };
+    let sources = (ty.count * src_bits / 8).div_ceil(16);
+    if mask.is_empty() {
+        return Some(
+            i64::from(sources - 1) * i64::from(lt.registers) * cost(K::PermuteTwoSrc, register, &[], cost_kind)?,
+        );
+    }
+    let dests = legalize(ty.lane, mask.len() as u32)?.registers;
+    let regs = sources.max(dests) as usize;
+    let mut normalized = mask.to_vec();
+    normalized.resize(lt.lanes as usize * regs, POISON);
+    let mut total = 0;
+    let mut previous: Option<(usize, Vec<i32>)> = None;
+    for piece in split_by_register(&normalized, regs) {
+        match piece {
+            Piece::Two(reg_mask) => total += cost(K::PermuteTwoSrc, register, &reg_mask, cost_kind)?,
+            Piece::Single(reg_mask, src) => {
+                let lanes = reg_mask.len() as i32;
+                if !identity(&reg_mask, lanes) {
+                    // The permute of the previous register is a copy of this
+                    // one's when it is the same.
+                    total += if previous.as_ref().is_none_or(|(s, m)| *s != src || *m != reg_mask) {
+                        cost(K::PermuteSingleSrc, register, &reg_mask, cost_kind)?
+                    } else {
+                        1
+                    };
+                    continue;
+                }
+                previous = Some((src, reg_mask));
+            }
+        }
+    }
+    Some(total)
 }
