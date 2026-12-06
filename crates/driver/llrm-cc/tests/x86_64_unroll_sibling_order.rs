@@ -1,7 +1,7 @@
 //! A loop the unroll made goes through indvars before its parent's unroll
 //! estimate (`LPMUpdater::addSiblingLoops`): the second copy of the six-trip
 //! `shift` loop measures 49, not 52, and is unrolled as the pin does (.text
-//! 4,147 B; 1,878 B with the copy left rolled). Needs `LLRM_LLC`.
+//! 4,147 B; 1.6-1.9 KB with the copy left rolled). Needs `LLRM_LLC`.
 
 #[path = "common/code_bytes.rs"]
 mod code_bytes;
@@ -25,5 +25,5 @@ fn a_sibling_loop_is_simplified_before_its_parents_estimate_at_x86_64_o3() {
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     let bytes = code_bytes::code_bytes(&object);
-    assert!(bytes > 3500, ".text is {bytes} B: the second copy of the loop stayed rolled (1,878 B)");
+    assert!(bytes > 3500, ".text is {bytes} B: the second copy of the loop stayed rolled (1.6-1.9 KB)");
 }
