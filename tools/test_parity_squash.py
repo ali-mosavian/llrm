@@ -2572,3 +2572,11 @@ def test_a_stage_after_an_excused_scanner_red_reads_the_batchs_files(tmp_path, m
     new = ps.new_scanner_failures([], on_merged=lambda targets: red, only=("docs_links",), seen=tmp_path / "seen.json", root=repo)
     assert new == set(), "the head has the red: excused"
     assert (repo / "marker").read_text() == "batch\n", "the next stage reads the batch's tree"
+
+
+def test_a_red_test_the_batch_adds_is_not_said_to_pass_on_the_base(monkeypatch):
+    """#11308: `--exact` of a test the base lacks runs none, and the line said "which the base passes" for a test that exists only in the batch."""
+    monkeypatch.setattr(ps, "NEW_ON_BASE", {"unit llrm-cc::added"})
+    line = ps.refused_tests_line(["unit llrm-cc::added", "unit llrm-mir::old"], {}, base="8dd4c016282f")
+    assert "unit llrm-cc::added, a test the batch adds" in line
+    assert "unit llrm-mir::old, which the base 8dd4c0162 passes" in line

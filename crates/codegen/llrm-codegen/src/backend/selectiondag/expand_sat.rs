@@ -4,7 +4,8 @@
 //! overflow. Shared by the operation legalizer (a legal width) and the type
 //! legalizer (a width it has expanded or promoted).
 //!
-//! The vector forms are not translated; this target has no vector types.
+//! A vector is done as its lanes are: the lane's width, no known-bits shortcut
+//! (the known bits are a scalar's), a splat for each constant and shift amount.
 
 use super::actions::TargetLowering;
 use super::dag::{SDValue, SelectionDAG};
@@ -20,7 +21,8 @@ pub fn expand_add_sub_sat(
     let op = dag.opcode(node);
     let (lhs, rhs) = (dag.operand(node, 0), dag.operand(node, 1));
     let vt = dag.value_type(node);
-    let bits = vt.size_in_bits();
+    let vector = vt.is_vector();
+    let bits = if vector { vt.element().size_in_bits() } else { vt.size_in_bits() };
     let bool_vt = tli.types.set_cc_result_type(vt);
 
     // usub.sat(a, b) -> umax(a, b) - b
@@ -74,10 +76,14 @@ pub fn expand_add_sub_sat(
     let max = min - 1;
     // A known operand sign fixes the direction of any overflow; for a
     // subtract the subtrahend's sign is flipped.
-    let (known_lhs, known_rhs) = (known_bits(dag, lhs), known_bits(dag, rhs));
-    let sign =
-        |known: &super::known_bits::KnownBits| (known.zero >> (bits - 1) & 1 == 1, known.one >> (bits - 1) & 1 == 1);
-    let ((lhs_non_negative, lhs_negative), (rhs_non_negative, rhs_negative)) = (sign(&known_lhs), sign(&known_rhs));
+    let sign = |value: SDValue| {
+        if vector {
+            return (false, false);
+        }
+        let known = known_bits(dag, value);
+        (known.zero >> (bits - 1) & 1 == 1, known.one >> (bits - 1) & 1 == 1)
+    };
+    let ((lhs_non_negative, lhs_negative), (rhs_non_negative, rhs_negative)) = (sign(lhs), sign(rhs));
     let (rhs_up, rhs_down) =
         if op == ISD::SAddSat { (rhs_non_negative, rhs_negative) } else { (rhs_negative, rhs_non_negative) };
     if lhs_non_negative || rhs_up {
@@ -90,7 +96,8 @@ pub fn expand_add_sub_sat(
     }
     // Overflow ? (SumDiff >> BW) ^ MinVal : SumDiff
     let sat_min = dag.get_constant(min, vt);
-    let amount = dag.get_constant(u128::from(bits - 1), EVT::I8);
+    // A vector shifts by a vector of the amount.
+    let amount = dag.get_constant(u128::from(bits - 1), if vector { vt } else { EVT::I8 });
     let shifted = dag.get_node(ISD::Sra, vt, &[sum_diff, amount]);
     let saturated = dag.get_node(ISD::Xor, vt, &[shifted, sat_min]);
     dag.get_select(vt, overflow, saturated, sum_diff)

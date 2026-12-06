@@ -15,6 +15,8 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [presize-plan](presize-plan.md) | Vectors that grow by doubling to a size known up front: sites, growth Ir, capacities (2026-10-24) |
 | [f2-plan](f2-plan.md) | F2 `emit_module`: profile, pin counterpart, four rows |
 | [alias-stack-plan](alias-stack-plan.md) | Alias stack: module-by-module route to the pin's BasicAA/TBAA/CaptureTracking structure, Ir budget per stage |
+| [jpeg-vectorize-plan](jpeg-vectorize-plan.md) | jpeg_single m64: what the pin's LoopVectorize buys per loop, the blockers and the PR order (2026-12-05) |
+| [qb-o3-cause-cards-2026-12-06](qb-o3-cause-cards-2026-12-06.md) | QB m64 -O3 against gcc: single.bas (gcc ifcvt budget) and dbl_fn (pin 20% savings bar, variants rejected), closed as cards |
 | [count-to-zero-plan](count-to-zero-plan.md) | Count-to-zero cost term in LSR, read from the target cost table: findings and rows AM-CZ-1 (x_bubble m32), AM-CZ-2 (PLASMA m16) |
 | [wasm-libc-plan](wasm-libc-plan.md) | wasm: libc per platform and the shared .td generator; owner llrm-target-wasm, due 2026-11-08 |
 | [module-ipo-plan](module-ipo-plan.md) | Module walk and IPO against the pin: what `_sift` lacks in `-print-after-all`, rows by 2026-11-09 |
@@ -43,6 +45,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [m68k-isa](m68k-isa.md) | The 68k family opcode table: how it is checked against binutils and the manual, numbered limits, sources |
 | [m68k-timing](m68k-timing.md) | Clocks per CPU of the 68k family: tables used, how they were checked, numbered limits |
 | [m68k-timing-cycles](m68k-timing-cycles.md) | The kernels priced on each CPU of the 68k family |
+| [narrowcycle-m68k](narrowcycle-m68k.md) | NARROW-CYCLE on m68k: the 11 cells it moved before its scope fix, its bench and QB cells after |
 | [wasm-eh](wasm-eh.md) | Wasm exception handling for ON ERROR landing: the stages, the oracle, which touch shared crates |
 | [testing](testing.md) | Running the tests |
 | [pr-rules](pr-rules.md) | The goal, what a PR carries, how it lands, how to measure, safety |
@@ -66,6 +69,8 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [icmp-canonical-cells](icmp-canonical-cells.md) | `canonicalizeICmpPredicate`: the cells that grew when compares took the pin's canonical form, with causes |
 | [layout-fidelity](layout-fidelity.md) | Where the pin lays out the blocks its helpers create, and which of ours match; the cells that grew when ours moved |
 | [qb-float-rows](qb-float-rows.md) | The 41 QB float rows above main after BC's per-assignment rounding (#3352): the numbers, owner and exit |
+| [qb-bars](qb-bars.md) | QB against gcc and clang per target and level: bytes and executed instructions, geomean and worst module (2026-12-04) |
+| [slp-multiblock-plan](slp-multiblock-plan.md) | SLP schedules each bundle in its own block in the pin, ours one block per tree: the one-block lift is flat on every cell; the tree builder is the gap; three stages (2026-12-05) |
 | [qb-lalr-handoff](qb-lalr-handoff.md) | The QB front takeover: what landed and what is left |
 | [qb-unsupported-lowering](qb-unsupported-lowering.md) | BC output for the lowerings the QB front refused: PALETTE USING, ON ERROR RESUME NEXT, REDIM PRESERVE |
 | [qb-currency](qb-currency.md) | The CURRENCY type: what PDS BC calls, the design, three phases |
@@ -210,6 +215,8 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | Doc | Holds |
 |---|---|
 | [6502-alloca](6502-alloca.md) | 6502-ALLOCA: DynamicStackAlloc at 6502 |
+| [6502-frame-operand-lowering](6502-frame-operand-lowering.md) | 6502 frame-operand long ops (call_keeps at -Os): tried, no gain |
+| [6502-callkeeps-vehicle](6502-callkeeps-vehicle.md) | 6502-CALLKEEPS-SIZE: which pass closes the last cell over best |
 | [6502-byte-multiplier-ab-2026-11-12](6502-byte-multiplier-ab-2026-11-12.md) | 6502: a product by a byte stops at its last set bit (-O2, 2026-11-12) |
 | [6502-flag-motion-audit-2026-11-13](6502-flag-motion-audit-2026-11-13.md) | 6502 flag motion audit, 2026-11-13 |
 | [6502-float-compare-ab-2026-11-12](6502-float-compare-ab-2026-11-12.md) | 6502 hand-written float compares, A/B (2026-11-12) |
@@ -268,3 +275,6 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [sd446-multiply-vsgcc-2026-12-02](sd446-multiply-vsgcc-2026-12-02.md) | SD446 multiply fallback off against on: vsgcc 486 clocks, instructions, bytes |
 | [x86-os-inline-finished-trial-plan](x86-os-inline-finished-trial-plan.md) | x86 Os inline trial: build the calls the size guard refused, keep what pays: scoping |
 | [z80-module-clock-estimate](z80-module-clock-estimate.md) | Z80 module price: the static clock estimate on smaller modules |
+| [inliner-cleanup-qb](inliner-cleanup-qb.md) | What the inliner leaves against the pin on QB: stage and final-IR gaps per function, the prune and worklist fixes, what is left (2026-12-06) |
+| [copy-placement-qb](copy-placement-qb.md) | QB backend against the pin on the same IR: instrument, totals per level, tail merge and late address sinking (2026-12-06) |
+| [pass-trace-qb](pass-trace-qb.md) | First diverging pass or backend stage per QB function against the pin: `tools/pass_trace_diff.py`, same-input rules, findings (2026-12-06) |

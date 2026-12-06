@@ -935,6 +935,10 @@ impl Tti for X86 {
         self.tuning.unroll_never_grows_at_o1
     }
 
+    fn unroll_early_exits_never_grow_at_o1(&self) -> bool {
+        self.tuning.unroll_early_exits_never_grow_at_o1
+    }
+
     /// DEVIATE UNROLL-THROUGH-CALLS (owner x86-m64, exit 2026-12-31): x86-64
     /// (switch_jump_table -O2: gcc unrolls the 10-trip `byte()` loop and folds
     /// its switch). Measured 2026-12-01, off vs on (llc 27b74b8db4, tests/run/c
@@ -993,6 +997,10 @@ impl Tti for X86 {
 
     fn call_frames_in_bytes(&self) -> bool {
         self.tuning.call_frames_in_bytes
+    }
+
+    fn extension_by_count(&self) -> bool {
+        self.tuning.extension_by_count
     }
 
     fn pops_arguments_cold_only_at_size(&self) -> bool {
@@ -1294,10 +1302,6 @@ impl Tti for X86 {
         self.tuning.divide_by_bytes
     }
 
-    fn immediate_forms_at_size(&self) -> bool {
-        self.tuning.immediate_forms_at_size
-    }
-
     fn stores_merge_in_backend(&self) -> bool {
         self.tuning.stores_merge_in_backend
     }
@@ -1521,6 +1525,10 @@ impl Tti for X86 {
         self.tuning.recursive_inlining_growth
     }
 
+    fn recursion_milliclocks_per_byte(&self) -> i64 {
+        self.tuning.recursion_milliclocks_per_byte.unwrap_or(0)
+    }
+
     fn recursive_inlining_depth(&self) -> Option<(u32, u32)> {
         self.tuning.recursive_inlining_depth
     }
@@ -1661,6 +1669,26 @@ impl Tti for X86 {
         crate::tti_vector::float_lane_cost(op, ty, index?, into_poison, cost_kind)
     }
 
+    /// `getShuffleCost` of a vector of one register (`tti_shuffle`), where
+    /// the other vector costs price its type.
+    fn shuffle_cost(
+        &self,
+        kind: ShuffleKind,
+        ty: VectorTy,
+        mask: &[i32],
+        cost_kind: CostKind,
+    ) -> Option<Cost> {
+        if !self.vector_values() || !self.tuning.vector_float_costs || !crate::tti_vector::is_priced(ty) {
+            return None;
+        }
+        // X86SHUF-SPLIT: the store of a `<2 x double>` shuffle is refused
+        // (`MOVLPDmr` has no form).
+        if ty.lane == Ty::Double {
+            return None;
+        }
+        crate::tti_shuffle::shuffle_cost(kind, ty, mask, cost_kind)
+    }
+
     /// `getScalarizationOverhead` of float lanes: the pin's lane rows summed. A
     /// gather of a strided load is priced by it; other lanes are not
     /// priced.
@@ -1675,6 +1703,27 @@ impl Tti for X86 {
             return None;
         }
         crate::tti_vector::float_scalarization_overhead(ty, insert, extract, cost_kind)
+    }
+
+    /// `X86TTIImpl::getAddressComputationCost` of the pointers of a scalarized
+    /// access: a constant step is hidden by the addressing modes (0, whatever
+    /// the step); another is `address_computation_cost`.
+    fn scalarized_address_cost(
+        &self,
+        stride_bytes: Option<i64>,
+        kind: CostKind,
+    ) -> Cost {
+        match stride_bytes {
+            Some(_) if !(self.size_bytes && kind == CostKind::CodeSize) => Cost::FREE,
+            _ => self.address_computation_cost(kind),
+        }
+    }
+
+    /// `X86TTIImpl::prefersVectorizedAddressing` is `supportsGather()`:
+    /// AVX-512, or AVX2 with fast gathers. The baseline x86-64 has neither,
+    /// so a scalarized load pays no extract of its pointers.
+    fn prefers_vectorized_addressing(&self) -> bool {
+        false
     }
 
     /// The vectors of a compare are selected where the target has vector values
@@ -1692,6 +1741,11 @@ impl Tti for X86 {
 
     fn should_maximize_vector_bandwidth(&self) -> bool {
         self.tuning.maximize_vector_bandwidth
+    }
+
+    /// The baseline x86-64 has no FMA: `fmuladd` is `mulps` and `addps`.
+    fn fmuladd_is_fused(&self) -> bool {
+        false
     }
 
     /// `bsr` and `tzcnt`/`bsf` are one instruction at x86-64 (LI-18).
@@ -1797,6 +1851,36 @@ impl Tti for X86 {
             CostKind::Latency if op == MemoryOp::Load => Some(Cost::of(4)),
             _ => Some(Cost::BASIC),
         }
+    }
+
+    /// `X86TTIImpl::getMemoryOpCost`'s "constant load to vector"
+    /// ([L5845](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L5845)):
+    /// a store of a constant vector also pays the load of that constant, at the
+    /// throughput kind only.
+    fn constant_store_extra_cost(
+        &self,
+        ty: VectorTy,
+        uniform: bool,
+        kind: CostKind,
+    ) -> Cost {
+        if kind != CostKind::RecipThroughput {
+            return Cost::of(0);
+        }
+        if ty.count == 1 {
+            return Cost::of(0);
+        }
+        let lane_bytes = match ty.lane {
+            Ty::Int(bits) => u64::from(bits).div_ceil(8),
+            Ty::Float => 4,
+            _ => 8,
+        };
+        // A uniform constant is loaded once, the widest piece reused by the
+        // rest (`if (IsLoad && OpInfo.isUniform()) return Cost` after the
+        // first).
+        let count = if uniform { ty.count.min((16 / lane_bytes) as u32) } else { ty.count };
+        let bytes = u64::from(count) * lane_bytes;
+        self.vector_memory_op_cost(MemoryOp::Load, VectorTy { count, ..ty }, bytes.next_power_of_two(), kind)
+            .unwrap_or(Cost::of(0))
     }
 
     /// `X86TTIImpl::getCmpSelInstrCost` of an integer vector, the SSE2 rows
@@ -2235,10 +2319,10 @@ impl Tti for X86 {
     // divides to `Expand` (L340) and leaves the two-result ones at the base
     // class's `Legal`, so every register type has one.
     //
-    // DEVIATE DR1 (exit 2026-11-20): the 32-bit mode's inline `i64` divide
-    // routine returns both, so `i64` has one too (the pin's x86 has none and
-    // `DivRemPairs` writes `x % y` as `x - x / y * y`: a 64-bit multiply and
-    // a subtract per remainder, x_ll_div).
+    // DEVIATE DR1 (owner x86-m32, exit 2026-12-31): the 32-bit mode's inline
+    // `i64` divide routine returns both, so `i64` has one too (the pin's
+    // x86 has none and `DivRemPairs` writes `x % y` as `x - x / y * y`: a
+    // 64-bit multiply and a subtract per remainder, x_ll_div).
     fn has_div_rem_op(
         &self,
         bits: u32,
@@ -2253,10 +2337,6 @@ impl Tti for X86 {
         ty: Ty,
     ) -> bool {
         matches!(ty, Ty::Float | Ty::Double | Ty::X87)
-    }
-
-    fn partial_libcalls_skip_at_size(&self) -> bool {
-        self.tuning.partial_libcalls_skip_at_size
     }
 
     /// `X86TTIImpl::isFCmpOrdCheaperThanFCmpZero`
@@ -2769,12 +2849,15 @@ impl Tti for X86 {
     }
 
     /// `lea` forms `base + index + displacement` in one instruction, from 16
-    /// bits up: there is no 8-bit `lea`.
+    /// bits up: there is no 8-bit `lea`. Not in long mode, which keeps the
+    /// pin's add: QB m64 was +208, +77, +38, +37 B at O1/O2/O3/Os and no fewer
+    /// instructions with it (2026-12-06; m32 -204 B over the four levels, m16
+    /// -2 B at -Os, kept).
     fn address_form_adds_offsets(
         &self,
         bits: u32,
     ) -> bool {
-        bits >= 16
+        bits >= 16 && !self.quad
     }
 
     /// DEVIATE LU4: real mode keeps the loop as written where LSR's own model
@@ -2819,10 +2902,8 @@ impl Tti for X86 {
         self.real_mode.is_some()
     }
 
-    /// DEVIATE LS1: real mode keeps every formula of the first use in play
-    /// (A/B 2026-11-07: the pin's rule is +1..+8 B in 41 of 192 m16 cells, in
-    /// none better; m32 -37 B net, m64 0). owner: w12, exit: 2026-11-30, when
-    /// the m16 cause cards close.
+    /// DEVIATE LS1-LSR (owner x86-m16, exit 2026-12-31): real mode keeps every
+    /// formula of the first use in play. The pin's rule costs -Os bytes there.
     fn lsr_visited_registers_lose(&self) -> bool {
         self.real_mode.is_none()
     }
@@ -2919,10 +3000,10 @@ impl Tti for X86 {
         self.real_mode.is_none()
     }
 
-    /// DEVIATE FOLD-HOIST (x87, exit 2026-11-20): the pin's X86 keeps the base
-    /// answer. A load that the arm's own user would take as a memory operand
-    /// stays in its arm: hoisted, it has two users and neither folds it, and
-    /// the register it holds across the branch is what spills
+    /// DEVIATE FOLD-HOIST (owner x86, exit 2026-12-31): the pin's X86 keeps the
+    /// base answer. A load that the arm's own user would take as a memory
+    /// operand stays in its arm: hoisted, it has two users and neither
+    /// folds it, and the register it holds across the branch is what spills
     /// (x_cordic -O1: 2 spills a pass of the outer loop, +397 clk, +8 B).
     fn is_profitable_to_hoist(
         &self,

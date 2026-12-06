@@ -796,6 +796,12 @@ pub trait Tti {
         false
     }
 
+    /// `isFMAFasterThanFMulAndFAdd`: `llvm.fmuladd` is one fused multiply-add
+    /// (priced as the multiply). Else it is a multiply and an add.
+    fn fmuladd_is_fused(&self) -> bool {
+        true
+    }
+
     /// `shouldMaximizeVectorBandwidth(RGK_FixedWidthVector)`: size the widest
     /// VF by the smallest type in the loop, not the widest.
     fn should_maximize_vector_bandwidth(&self) -> bool {
@@ -850,6 +856,19 @@ pub trait Tti {
         _kind: CostKind,
     ) -> Option<Cost> {
         None
+    }
+
+    /// What `getMemoryOpCost(Store, <count x lane>, ..., OpInfo)` adds when the
+    /// stored vector is a constant: BasicTTIImpl nothing, x86 the load of the
+    /// constant (a scalar's is `memory_op_cost`'s `stored_constant`), once for
+    /// all its pieces when every lane is the same (`OpInfo.isUniform()`).
+    fn constant_store_extra_cost(
+        &self,
+        _ty: VectorTy,
+        _uniform: bool,
+        _kind: CostKind,
+    ) -> Cost {
+        Cost::of(0)
     }
 
     /// `getArithmeticInstrCost` of a vector operation. `None`: not priced.
@@ -1500,16 +1519,6 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LOOP-COPY-TRIAL (`trial::note_loop_copy`): whether the driver
-    /// may compile the module again with the copies of a loop-holding
-    /// callee at several sites of a loop refused, and keep the form it prices
-    /// cheaper after allocation. The pin's InlineCost has no price for the
-    /// registers the merged loops lose (its `LoopPenalty` is added at
-    /// minsize callers alone). False: the cost decides.
-    fn inline_loop_copy_trial(&self) -> bool {
-        false
-    }
-
     /// DEVIATE OS-INLINE-TRIAL-CLOCKS (owner m68k, exit 2027-01-31, measured
     /// 2026-12-01 by ablation, llc c3f83d32e0): whether an -Os call the
     /// target's size bound alone refused (the pin's cost accepts it) is built
@@ -1596,15 +1605,6 @@ pub trait Tti {
 
     fn speed_inline_rate_at_o1(&self) -> bool {
         false
-    }
-
-    /// DEVIATE INL-O1-HOT (owner anyisa, exit 2026-11-24): where -O1 holds a
-    /// growing inline (`by_size`), a site the pin calls locally hot
-    /// (`HotCallSiteRelFreq`, 60 times the caller's entry) still inlines when
-    /// its growth is at most this percent of the call sequence removed. None:
-    /// the guard holds every growing inline.
-    fn inline_o1_hot_growth_percent(&self) -> Option<i64> {
-        None
     }
 
     /// What a call to a callee whose peak register pressure is `peak` values
@@ -1722,8 +1722,8 @@ pub trait Tti {
         false
     }
 
-    /// Deviations ROTATION-TRIAL and ROTATION-TRIAL-ARM64 (beyond the pin, exit
-    /// 2026-12-05): at a size build a counted loop RS1 still rotates is
+    /// Deviations ROTATION-TRIAL (exit 2026-12-31) and ROTATION-TRIAL-ARM64
+    /// (beyond the pin): at a size build a counted loop RS1 still rotates is
     /// also tried unrotated in a second compile, and the smaller object is
     /// kept. Needs [`Self::rotation_guard_must_fold_at_size`]. False: no
     /// trial. DEVIATE ROTATION-HOT (beyond the pin, owner x86-m32, exit
@@ -1781,13 +1781,6 @@ pub trait Tti {
     /// count becomes computable). gcc's header copy does it. False: the
     /// pin's.
     fn rotation_of_exiting_latch_when_guard_folds(&self) -> bool {
-        false
-    }
-
-    /// DEVIATE Z80-ROT: whether -Oz rotates a loop whose copied header folds
-    /// away in the preheader, the pin's no-copy limit notwithstanding.
-    /// False: the pin.
-    fn rotation_free_guard_at_minsize(&self) -> bool {
         false
     }
 
@@ -2075,7 +2068,7 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE UNROLL-TRIAL (beyond the pin; owner 6502, exit 2026-12-05): the
+    /// DEVIATE UNROLL-TRIAL (beyond the pin; owner 6502, exit 2026-12-31): the
     /// unrolled size, in the unroll units, up to which a loop the threshold
     /// refused is unrolled on trial: the function is simplified and priced
     /// whole, and the unroll stays only if it pays. `None`: no trial.
@@ -2191,6 +2184,13 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE UNROLL-O1: whether at -O1 a loop with more than one exit is
+    /// fully unrolled only where that does not grow it, whatever the byte
+    /// price says.
+    fn unroll_early_exits_never_grow_at_o1(&self) -> bool {
+        false
+    }
+
     /// Whether the -O1 unroll walk may peel a loop (the pin does, under
     /// `-funroll-loops`). A peel copies the loop body, which -O1 on a
     /// bytes-strict target cannot pay for.
@@ -2239,6 +2239,11 @@ pub trait Tti {
 
     /// `Tuning::call_frames_in_bytes`.
     fn call_frames_in_bytes(&self) -> bool {
+        false
+    }
+
+    /// `Tuning::extension_by_count`.
+    fn extension_by_count(&self) -> bool {
         false
     }
 
@@ -2354,11 +2359,6 @@ pub trait Tti {
 
     /// `Tuning::divide_by_bytes`.
     fn divide_by_bytes(&self) -> bool {
-        false
-    }
-
-    /// `Tuning::immediate_forms_at_size`.
-    fn immediate_forms_at_size(&self) -> bool {
         false
     }
 
@@ -2525,10 +2525,15 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE LG1, LG2 (owner wasm, exit 2026-12-04): `GenerateICmpZeroScales`
-    /// scales a compare against zero by a factor whose product may wrap, where
-    /// it is still a zero test (`lsr_generate`). False: `getExactSDiv`'s
-    /// no-overflow check alone, as the pin has it (wasm).
+    /// DEVIATE LG1, LG2 (owner anyisa, exit 2026-12-31):
+    /// `GenerateICmpZeroScales` scales a compare against zero by a factor
+    /// whose product may wrap, where it is still a zero test
+    /// (`lsr_generate`). False: `getExactSDiv`'s no-overflow check alone,
+    /// as the pin has it. Shared, decided by oversight: arm64, 6502, z80
+    /// and the x86 family (pending w9's A/B: its override to the pin hangs
+    /// on it) inherit true; wasm and m68k (odd half only) opt out. Exit:
+    /// this default flips to the pin's (false) unless an inheriting target
+    /// carries its own row.
     fn lsr_scales_zero_compare_past_overflow(&self) -> bool {
         true
     }
@@ -2639,20 +2644,18 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE REC-9 arm64 2026-12-15 (closes when class row LOOP lands):
-    /// whether a linear recursion (one call of itself) called from another
-    /// function is copied into the caller and peeled there, as gcc does,
-    /// without the pin's `recursive` refusal or the bytes-against-clocks
-    /// rule (gcc prices no clocks; the peeling's own caps bound it). false:
-    /// REC-1's bounds and the price, as for a tree.
-    fn peels_linear_recursion(&self) -> bool {
-        false
-    }
-
     /// DEVIATE REC-7: the depth of the copies at (-O2, -O3); none: the depth
     /// of `recursive_inlining`.
     fn recursive_inlining_depth(&self) -> Option<(u32, u32)> {
         None
+    }
+
+    /// DEVIATE REC-11: what a byte of a recursion's copies is worth in
+    /// thousandths of a clock. A recursion whose copies expose only the
+    /// removal of its calls (`walk::exposes_only_calls`) is copied to the depth
+    /// this price pays for; 0: gcc's depth is the rule.
+    fn recursion_milliclocks_per_byte(&self) -> i64 {
+        0
     }
 
     /// DEVIATE REC-2: whether, at (-O2, -O3), a tree recursion's tail calls are
@@ -3113,7 +3116,7 @@ pub trait Tti {
         div_rem_by_constant
     }
 
-    /// DEVIATE ZIMM (M64-ZIMM-CRC): a zero-extended 32-bit constant that is
+    /// Part of ZIMM-M64: a zero-extended 32-bit constant that is
     /// one arm of a `select` beside zero. The target turns it into a mask
     /// `and` with the constant as an immediate, so hoisting it only holds a
     /// register. The pin's `preferToKeepConstantsAttached` has no such case.
@@ -3204,7 +3207,7 @@ pub trait Tti {
         key(a) < key(b)
     }
 
-    /// DEVIATE LG4 (owner m68k, exit 2026-11-26): where post-indexed addressing
+    /// DEVIATE LG4 (owner m68k, exit 2026-12-31): where post-indexed addressing
     /// is favored, a pointer walk the end-biased formula would replace
     /// stays unless that formula saves a recurrence or a register
     /// (m68k `(An)+`). `false`: the end-biased formula wins on its saved
@@ -3228,7 +3231,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE CIV1 (owner x86, exit 2026-11-24): `replaceCongruentIVs`
+    /// DEVIATE CIV1 (owner x86, exit 2026-12-31): `replaceCongruentIVs`
     /// maps each wide counter's truncation to the type of the header's last
     /// phi (`Phis.back()`, ScalarEvolutionExpander.cpp#L1965), which is a
     /// pointer phi when the loop has one (pointers sort to the back), and
@@ -3463,7 +3466,7 @@ pub trait Tti {
     /// `TruncInstCombine` starts from a `trunc` and wants every value of its
     /// graph unused outside it; a phi cycle read by a mask and a compare of
     /// masked bits has neither. Off by default.
-    /// DEVIATE NARROW-CYCLE (owner m68k, exit 2026-11-20).
+    /// DEVIATE NARROW-CYCLE (owner m68k, exit 2026-12-31).
     fn narrows_demanded_cycles(&self) -> bool {
         false
     }
@@ -3489,7 +3492,7 @@ pub trait Tti {
     /// (narrow_bits - 1)`): the shift leaves the bit in the carry at that
     /// width only, so the target reads it there and drops the copy and the
     /// test (m68k `cmpcarry`). Zero where the target has no such flag.
-    /// DEVIATE NARROW-CYCLE (owner m68k, exit 2026-11-20).
+    /// DEVIATE NARROW-CYCLE (owner m68k, exit 2026-12-31).
     fn shift_out_test_gain(
         &self,
         _narrow_bits: u32,
@@ -3666,7 +3669,7 @@ pub trait Tti {
 
     /// Whether a one-register formula of the first use makes its register a
     /// loser for the later uses (`VisitedRegs`, `SolveRecurse` L5600): the
-    /// pin's rule. DEVIATE LS1 turns it off where the target has too few
+    /// pin's rule. DEVIATE LS1-LSR turns it off where the target has too few
     /// registers for the narrower search to hide a counter that serves two
     /// uses.
     fn lsr_visited_registers_lose(&self) -> bool {
@@ -3809,12 +3812,11 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-N: integer widths LSR takes as native induction variables
-    /// besides the datalayout's `n`. The pin's `IVUsers` skips every type
-    /// `isLegalInteger` refuses, so on a datalayout of `n8` no 16- or 32-bit
-    /// counter, product or pointer is reduced. None: the datalayout's.
-    /// Held at `-Os` too. Owner llrm-target-6502; exit: a byte-aware LSR cost
-    /// (`lsr_size_model`) for the 6502, 2026-11-24.
+    /// DEVIATE LSR-N (owner 6502, exit 2026-12-31): integer widths LSR takes as
+    /// native induction variables besides the datalayout's `n`. The pin's
+    /// `IVUsers` skips every type `isLegalInteger` refuses, so on a
+    /// datalayout of `n8` no 16- or 32-bit counter, product or pointer is
+    /// reduced. None: the datalayout's. Held at `-Os` too.
     fn lsr_native_integer_widths(&self) -> &'static [u32] {
         &[]
     }
@@ -4158,11 +4160,6 @@ pub trait Tti {
         _ty: Ty,
     ) -> bool {
         true
-    }
-
-    /// `Tuning::partial_libcalls_skip_at_size`.
-    fn partial_libcalls_skip_at_size(&self) -> bool {
-        false
     }
 
     /// `shouldBuildLookupTables`: whether the target jumps through a table

@@ -208,11 +208,35 @@ impl Types {
         self.intern(Type::Int(bits))
     }
 
+    /// `CmpInst::makeCmpResultType`: `i1`, or the vector of `i1` as long as
+    /// the operand's.
+    pub fn cmp_result(
+        &self,
+        operand: TypeId,
+    ) -> TypeId {
+        let bit = self.int(1);
+        match self.get(operand).clone() {
+            Type::Vector { count, .. } => self.intern(Type::Vector { element: bit, count }),
+            _ => bit,
+        }
+    }
+
     pub fn ptr(
         &self,
         space: u32,
     ) -> TypeId {
         self.intern(Type::Pointer(space))
+    }
+
+    /// A vector's lane type, else the type itself (`getScalarType`).
+    pub fn scalar_type(
+        &self,
+        id: TypeId,
+    ) -> TypeId {
+        match self.get(id) {
+            Type::Vector { element, .. } => *element,
+            _ => id,
+        }
     }
 
     /// The width of an integer or of an integer vector's lane
@@ -221,10 +245,7 @@ impl Types {
         &self,
         id: TypeId,
     ) -> Option<u32> {
-        match self.get(id) {
-            Type::Vector { element, .. } => self.int_bits(*element),
-            _ => self.int_bits(id),
-        }
+        self.int_bits(self.scalar_type(id))
     }
 
     #[inline]

@@ -276,8 +276,9 @@ def one(job):
     nb = bytes_of(w / "x.map", objs)
     zero = zero_clocks(bss_bytes(w / "x.map"), WORK)
     cycles = [c - zero for c in cycles]
-    ins = sh([INSNS, "-c", "-x", "4000000000", "x.bin"], w, timeout=300, text=False)
-    m = re.search(rb"(\d+) instructions", ins.stdout + ins.stderr)
+    # the instruction count needs cc65's instrumented sim65; a tree without it measures bytes and clocks
+    ins = sh([INSNS, "-c", "-x", "4000000000", "x.bin"], w, timeout=300, text=False) if os.path.exists(INSNS) else None
+    m = re.search(rb"(\d+) instructions", ins.stdout + ins.stderr) if ins else None
     shutil.rmtree(w, True)
     return name, "PASS", {"bytes": nb, "clks": round(sum(cycles) / len(cycles)), "insns": int(m.group(1)) if m else None, "layouts": cycles}
 if __name__ == "__main__":

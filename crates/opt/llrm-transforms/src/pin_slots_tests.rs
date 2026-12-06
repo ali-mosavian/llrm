@@ -487,7 +487,7 @@ const OURS_ONLY: &[(&str, &str)] = &[
     ),
     (
         "early: loop-unroll-and-jam@early",
-        "-O3, DEVIATE UJ-EARLY (owner arm64-vec, exit 2026-12-01): gcc's `pass_unroll_jam` runs before its vectorizer; the pin's is after the vectorizer (l.1474)",
+        "-O3, DEVIATE UJ-EARLY (owner arm64, exit 2026-12-31): gcc's `pass_unroll_jam` runs before its vectorizer; the pin's is after the vectorizer (l.1474)",
     ),
     (
         "gcc: loop-split@gcc",

@@ -63,6 +63,16 @@ impl Combiner<'_> {
         Operand::Constant(self.context.int(ty, bits as i128))
     }
 
+    /// `ConstantInt::get(I.getType(), value)` for a compare `inst`: the
+    /// result's type is `<N x i1>` for vectors, so the constant is a splat.
+    pub fn bool_like(
+        &self,
+        inst: InstId,
+        value: u128,
+    ) -> Operand {
+        self.int(self.function.instruction(inst).ty, value)
+    }
+
     /// `Constant::getAllOnesValue`.
     pub fn all_ones(
         &self,
@@ -282,7 +292,7 @@ impl Combiner<'_> {
         if let Some(found) = simplify_icmp_operands(self.context, self.env.layout, self.function, pred, a, b) {
             return found;
         }
-        let ty = self.context.types.int(1);
+        let ty = self.context.types.cmp_result(self.type_of(a));
         let new = self.insert_before(at, Opcode::ICmp(pred), ty, vec![a, b], Flags::default());
         self.value_of(new)
     }
@@ -350,6 +360,19 @@ impl Combiner<'_> {
     ) -> Visit {
         let new = self.insert_before(at, opcode, ty, operands, flags);
         Visit::Replace(self.value_of(new))
+    }
+
+    /// What a `visit*` returns for `new ICmpInst(pred, a, b)`: its type is
+    /// `CmpInst::makeCmpResultType` of the operands, `<N x i1>` for vectors.
+    pub fn replace_with_icmp(
+        &mut self,
+        at: InstId,
+        pred: IntPredicate,
+        operands: [Operand; 2],
+        flags: Flags,
+    ) -> Visit {
+        let ty = self.context.types.cmp_result(self.type_of(operands[0]));
+        self.replace_with_new(at, Opcode::ICmp(pred), ty, operands.to_vec(), flags)
     }
 
     /// `replace_with_new` of a binary operator.

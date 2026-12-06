@@ -59,7 +59,7 @@ impl Builder<'_> {
         variadic: bool,
         callee: Option<llrm_mir::GlobalId>,
         plan_first: i64,
-        arguments: &[Operand],
+        arguments: &[Option<Operand>],
         as_caller: &Convention,
         unused_x87_result: bool,
     ) -> bool {
@@ -141,8 +141,8 @@ impl Builder<'_> {
             }
         }
         // the incoming parameter an argument is, if it is one
-        let incoming = |operand: &Operand| match operand {
-            Operand::Value(value) => match self.function.value(*value).def {
+        let incoming = |operand: &Option<Operand>| match operand {
+            Some(Operand::Value(value)) => match self.function.value(*value).def {
                 ValueDef::Argument(at) => caller.parameters.get(at as usize),
                 ValueDef::Instruction(_) => None,
             },
@@ -261,6 +261,13 @@ fn tail_position_with(
     if !matches!(info.tail, Tail::Tail | Tail::MustTail) {
         return false;
     }
+    let first_argument_returned = first_argument_returned
+        || info.attrs.iter().any(|one| {
+            matches!(
+                one,
+                Attribute::Flag(name) if name == crate::backend::memcpycall::RETURNS_FIRST_ARGUMENT
+            )
+        });
     // `canTailCall`: the caller may opt out
     if info.tail != Tail::MustTail
         && function.attrs.iter().any(|one| {
@@ -325,7 +332,10 @@ mod tests {
 
     /// How many calls of `f` in `text` are in tail position.
     fn count(text: &str) -> usize {
-        let module = llrm_mir::parse::module(text).unwrap_or_else(|error| panic!("{error}"));
+        count_in(llrm_mir::parse::module(text).unwrap_or_else(|error| panic!("{error}")))
+    }
+
+    fn count_in(module: llrm_mir::module::Module) -> usize {
         let layout = DataLayout::parse(module.datalayout.as_deref().unwrap()).unwrap();
         let (id, _, function) =
             module.functions().find(|(_, g, f)| !f.is_declaration() && g.name.as_deref() == Some("f")).unwrap();
@@ -348,6 +358,22 @@ mod tests {
     }
 
     const HEAD: &str = "target datalayout = \"e-p:32:32-n8:16:32\"\ndeclare i32 @g(i32)\n";
+
+    /// QB `strcpy`: `memcpy` of the length just found, then `ret` of the
+    /// destination. The copy became a call of `memcpy` that returns nothing
+    /// and the `ret` of the destination ended no tail call: `call memcpy; mov;
+    /// ret` where the pin jumps (string.c, 11 instructions against 5).
+    #[test]
+    fn a_copy_returning_its_destination_is_a_tail_call() {
+        let text = "target datalayout = \"e-p:32:32-n8:16:32\"\n\
+            declare void @llvm.memcpy.p0.p0.i32(ptr, ptr, i32, i1)\n\
+            define ptr @f(ptr %d, ptr %s, i32 %n) {\n\
+            tail call void @llvm.memcpy.p0.p0.i32(ptr %d, ptr %s, i32 %n, i1 false)\n\
+            ret ptr %d\n}\n";
+        let mut module = llrm_mir::parse::module(text).unwrap_or_else(|error| panic!("{error}"));
+        crate::backend::memcpycall::expanded(&mut module, 0, "memcpy", false, 0).expect("expands");
+        assert_eq!(count_in(module), 1);
+    }
 
     /// `tail call` then `ret` of its value is in tail position; the pin's tail
     /// calls at -O2 (fib, hanoi, recchop) start here.

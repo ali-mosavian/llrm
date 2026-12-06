@@ -299,6 +299,16 @@ pub(super) fn to(inst: &Inst) -> Option<Semantics> {
             vec![vreg_loc(*rn, 128), vreg_loc(*rm, 128), imm(i64::from(*index))],
             None,
         ),
+        Inst::ScalarFmulLane { lanes, rd, rn, rm, index } => {
+            let bits = lanes.lane_bits();
+            semantics(
+                Operation::Binary,
+                format!("FMULv1{}_indexed", if *lanes == Arrangement::D2 { "i64" } else { "i32" }),
+                vec![vreg_loc(*rd, bits)],
+                vec![vreg_loc(*rn, bits), vreg_loc(*rm, 128), imm(i64::from(*index))],
+                None,
+            )
+        }
         Inst::VectorMulLane { rd, rn, rm, index } => semantics(
             Operation::Binary,
             "MULv4i32_indexed".to_string(),
@@ -869,6 +879,18 @@ pub(super) fn back(what: &Semantics) -> Option<Inst> {
         let lane = if lanes == Arrangement::D2 { "2i64" } else { "4i32" };
         if name == format!("FMULv{lane}_indexed") {
             return Some(Inst::VectorFmulLane {
+                lanes,
+                rd: vreg_of(dest?),
+                rn: vreg_of(&s[0]),
+                rm: vreg_of(&s[1]),
+                index: value_of(&s[2]) as u8,
+            });
+        }
+    }
+    for lanes in [Arrangement::S4, Arrangement::D2] {
+        let lane = if lanes == Arrangement::D2 { "i64" } else { "i32" };
+        if name == format!("FMULv1{lane}_indexed") {
+            return Some(Inst::ScalarFmulLane {
                 lanes,
                 rd: vreg_of(dest?),
                 rn: vreg_of(&s[0]),

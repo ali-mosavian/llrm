@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/narrowcycle.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/narrowcycle.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/narrowcycle.rs sha256:a2a9deaadf144f2157c42fe3616da42e41dc856ee948d33849ff3513bd7d1b1e -->
+<!-- src: crates/opt/llrm-transforms/src/narrowcycle.rs sha256:cd991c10ad871203aee26147f59853abc66cd7ae1bbb9a269242509a1abf1d7b -->
 
 # narrowcycle
 
@@ -10,7 +10,7 @@ unused outside it, and instcombine demotes a `trunc` of one operation; a
 phi cycle read by `and` masks and compares of masked bits has no `trunc`
 and has users outside any graph.
 
-DEVIATE NARROW-CYCLE (owner m68k, exit 2026-11-20): the gap is named by
+DEVIATE NARROW-CYCLE (owner m68k, exit 2026-12-31): the gap is named by
 `TruncInstCombine.cpp`'s header (graphs "post-dominated by TruncInst" whose
 instructions "must not have users outside the graph") and by
 [`crate::narrowiv`](narrowiv.md), which narrows a counter and not a data cycle. Reason:
@@ -26,7 +26,9 @@ demanded width of `computeRecurrenceType` (`demanded_width`, over
 `DemandedBits`, which is the fixpoint around the cycle), or a value known
 zero above `w` bits, which a wide reader sees zero-extended.
 
-A connected piece of `S` with a phi is made again at `w` bits when
+A connected piece of `S` that is a data cycle (a member reaches itself
+through members, and it is more than a counter's `add`/`sub` of a constant:
+a merge phi and a bare counter are the pin's) is made again at `w` bits when
 `Tti::narrowing_gain` finds none of its operations dearer and the whole
 cheaper on an axis and dearer on none, a doubling whose old top bit the
 piece tests counting `shift_out_test_gain`, the `zext` at each outside use

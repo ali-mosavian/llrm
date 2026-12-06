@@ -525,6 +525,16 @@ impl Profile {
         if self.size || self.min_size { self.target().size_milliclocks_per_byte() } else { 0 }
     }
 
+    /// DEVIATE SLOTS-LOOPWIDTH (owner greedy-subreg, exit 2026-12-31): whether
+    /// a stack slot a loop holds in a register is shared only by what is as
+    /// wide: the target's rule, in size-optimized code only. Priced with
+    /// the misaligned operands the 486 charges 3 clocks for, the rule lost
+    /// clocks in 10 of 12 m16 bench cells (jpeg_fixed~bounds -Os -4.7%,
+    /// stft_fixed -O2 -7.4%); at -Os it keeps 20 B over 234 programs.
+    pub fn slots_loop_width_rule(&self) -> bool {
+        (self.size || self.min_size) && self.target().tuning().slots_loop_width_rule
+    }
+
     /// Code is tuned for clocks: not -O0 (the pin's -O0 is FastISel and no DAG
     /// combine, so nothing there trades bytes for clocks) and not for size.
     pub fn has_speed_goal(&self) -> bool {
@@ -656,10 +666,13 @@ impl Profile {
     /// Whether clearing a register and loading its low byte (`xor r,r; mov
     /// rl,m`) is faster than `movzx r,m8`: the 486 takes three clocks for
     /// the extension and two for the pair; a CPU that stalls on the partial
-    /// register, or that extends in one clock, does not.
+    /// register, or that extends in one clock, does not. Never where
+    /// `Tuning::extension_by_count`: the pair is two instructions.
     pub fn clears_before_byte_load(&self) -> Result<bool, String> {
-        Ok(!self.size
-            && self.cost("alu_rr")? + self.cost("mov_rm")? + self.partial_register_stall < self.cost("movzx")?)
+        // The price is read first: a CPU that states no clocks still names its
+        // absence.
+        let faster = self.cost("alu_rr")? + self.cost("mov_rm")? + self.partial_register_stall < self.cost("movzx")?;
+        Ok(!self.size && faster && !self.extension_by_count())
     }
 
     /// Whether X86FixupBWInsts' `movzx r32,m` is no slower than the partial
@@ -669,7 +682,10 @@ impl Profile {
     /// the byte load.
     ///
     /// DEVIATE FB1 (owner x86-m16, 2026-11-02; permanent per-CPU price from
-    /// the timing table): the pin widens on every x86, with no feature gate
+    /// the timing table; off where `Tuning::extension_by_count`: x86-m32 is
+    /// judged by executed instructions, QB m32 instructions:u -5.9%, so it
+    /// widens as the pin does and x_strlen's +348 k clk on the 486 is the
+    /// cost): the pin widens on every x86, with no feature gate
     /// ([`runOnMachineFunction`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86FixupBWInsts.cpp#L165)).
     /// gcc keeps `mov dl,[buf+eax]` in x_strlen's copy loop; the pin's
     /// `movzx edx,[buf+eax]` costs 2 extra clocks per byte copied, +348 k clk
@@ -679,7 +695,7 @@ impl Profile {
         width: u8,
     ) -> Result<bool, String> {
         let narrow = self.cost("mov_rm")? + if width == 2 { self.prefix_cost } else { 0 };
-        Ok(self.cost("movzx")? <= narrow + self.partial_register_stall)
+        Ok(self.cost("movzx")? <= narrow + self.partial_register_stall || self.extension_by_count())
     }
 
     /// Whether `and r,255` and `and r,65535` are better as the `movzx` of the
@@ -711,6 +727,12 @@ impl Profile {
             && ((self.size && self.target().tti().is_none_or(|tti| tti.pops_arguments_at_size()))
                 || self.min_size
                 || words * self.cost("pop_r")? <= self.cost("alu_rr")?))
+    }
+
+    /// Whether the extension of a byte or word load is one instruction, as
+    /// the pin's (`Tuning::extension_by_count`).
+    fn extension_by_count(&self) -> bool {
+        self.target().tti().is_some_and(|tti| tti.extension_by_count())
     }
 
     /// Whether call frames are phased and priced in encoded bytes
@@ -747,30 +769,6 @@ impl Profile {
         words: i64,
     ) -> bool {
         self.size && words == 1 && self.target().tti().is_some_and(|tti| tti.pushes_pad_at_size())
-    }
-
-    /// Whether a one-slot frame is `push`/`pop` of a scratch register in place
-    /// of `sub`/`add` on the stack pointer: shorter, and where size is not
-    /// wanted, only if no slower.
-    ///
-    /// DEVIATE FRAMESLOT-PRICE (owner x86-m32, exit 2026-12-31, cost +730 B
-    /// QB m32 -O1 against the pin for 0.01-0.17% estimated vsgcc clocks,
-    /// measured 2026-12-03; row FRAMESLOT-PRICE):
-    /// the pin takes `push`/`pop` at every level
-    /// (`X86FrameLowering::emitSPUpdate`, `Offset == SlotSize`,
-    /// X86FrameLowering.cpp of the pin d1106deb71cc). A 486 pops in 4
-    /// clocks and adds in 1, so the pair costs +3 clocks for 4 bytes: more
-    /// than the speed rate pays (0.3125 clk/B at -O2/-O3), and a loss at -O1,
-    /// where neither axis may be worse (sfm16_dbg -O1 12,527 -> 12,530 clk).
-    /// Exit: re-measure 2026-12-31; none while a 486 pops in 4 clocks.
-    pub fn pops_frame_slot(&self) -> bool {
-        const SLOT_BYTES: i64 = 4;
-        self.size
-            || self
-                .cost("push_r")
-                .and_then(|push| Ok(push + self.cost("pop_r")? - 2 * self.cost("alu_rr")?))
-                .map(|extra| 1000 * extra <= SLOT_BYTES * self.speed_milliclocks_per_byte())
-                .unwrap_or(true)
     }
 
     /// Whether this profile has an explicit ranking for a form.
@@ -1164,6 +1162,18 @@ mod tests {
         assert_eq!(target.address_scales, BTreeSet::from([1]));
         assert_eq!(target.operations, OperationCosts::default());
         assert!(!target.pentium_pairing);
+    }
+
+    /// jpeg_single -O2 misaligned 663,787 accesses under the width rule against
+    /// 10 without it, each 3 clocks on the 486 (the bench's
+    /// `priced_clocks`): at speed the pin's `ColorSlot`; the rule is
+    /// size-optimized code's.
+    #[test]
+    fn test_the_slot_width_rule_applies_to_size_optimized_code_only() {
+        let at = |size: bool, min_size: bool| Profile { size, min_size, ..profile("486").unwrap().clone() };
+        assert!(!at(false, false).slots_loop_width_rule(), "at speed");
+        assert!(at(true, false).slots_loop_width_rule(), "-Os");
+        assert!(at(false, true).slots_loop_width_rule() || at(true, true).slots_loop_width_rule(), "minsize");
     }
 
     #[test]

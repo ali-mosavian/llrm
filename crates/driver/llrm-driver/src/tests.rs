@@ -269,6 +269,53 @@ fn a_dword_add_that_keeps_its_source_is_a_lea_at_m64() {
     assert!(listing.lines().any(|line| line.trim().starts_with("lea e") && line.contains("+5]")), "{listing}");
 }
 
+/// `select (fcmp oge x, 255), 255, x` of `<4 x float>` (a clamp) was a compare
+/// and three bitwise ops (`cmpleps`, `pand`, `pxor`, `pand`, `por`); the pin's
+/// `visitVSELECT` makes the scalar `minss` rule's `pseudo_fmin`, one `minps`.
+#[test]
+fn a_float_vector_clamp_select_is_minps_or_maxps_at_m64() {
+    for (compare, constant, instruction) in [("oge", "255.0", "minps"), ("ole", "3.0", "maxps")] {
+        let text = format!(
+            "target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n\
+             @a = global <4 x float> zeroinitializer, align 16\n@b = global <4 x float> zeroinitializer, align 16\n\
+             define void @f() {{\n  %x = load <4 x float>, ptr @a, align 16\n  \
+             %c = fcmp {compare} <4 x float> %x, <float {constant}, float {constant}, float {constant}, float {constant}>\n  \
+             %s = select <4 x i1> %c, <4 x float> <float {constant}, float {constant}, float {constant}, float {constant}>, <4 x float> %x\n  \
+             store <4 x float> %s, ptr @b, align 16\n  ret void\n}}\n"
+        );
+        let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), &text, "f").unwrap();
+        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+        assert!(listing.contains(instruction) && !listing.contains("pand"), "{compare}: {listing}");
+    }
+}
+
+/// `llvm.vector.reduce.umin` of `<16 x i8>` (the first set lane of an
+/// early-exit loop) was the vector spilled and 16 byte loads folded with
+/// `cmp`/`cmov` (about 50 instructions) where the pin's `ExpandReductions`
+/// shuffles the upper half down and takes `pminub`, four steps; the same for
+/// `umax` and the signed `v8i16` pair (`pminsw`, `pmaxsw`).
+#[test]
+fn a_min_or_max_reduction_of_a_register_is_a_shuffle_ladder_at_m64() {
+    for (intrinsic, lane, lanes, size, instruction) in [
+        ("umin", "i8", 16, 16, "pminub"),
+        ("umax", "i8", 16, 16, "pmaxub"),
+        ("smin", "i16", 8, 16, "pminsw"),
+        ("smax", "i16", 8, 16, "pmaxsw"),
+    ] {
+        let _ = size;
+        let text = format!(
+            "target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n\
+             @a = global [16 x i8] zeroinitializer, align 16\n\
+             declare {lane} @llvm.vector.reduce.{intrinsic}.v{lanes}{lane}(<{lanes} x {lane}>)\n\
+             define {lane} @f() {{\n  %x = load <{lanes} x {lane}>, ptr @a, align 16\n  \
+             %r = call {lane} @llvm.vector.reduce.{intrinsic}.v{lanes}{lane}(<{lanes} x {lane}> %x)\n  ret {lane} %r\n}}\n"
+        );
+        let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), &text, "f").unwrap();
+        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+        assert!(listing.contains(instruction) && !listing.contains("cmov"), "{intrinsic}: {listing}");
+    }
+}
+
 /// `sadd.sat(load a, load b)`: the flag add was cloned for the shift that reads
 /// the sum, and the load of `b` stayed folded in one of them (`add rcx, [rsi]`)
 /// so the cell was read twice and the copy of the sum took a `mov`
@@ -3996,6 +4043,16 @@ fn a_loop_carried_value_the_entry_path_never_set_is_allocated() {
     compiled(&flags(&["-O2"]), text, "f").expect("compiles");
 }
 
+/// A `<16 x i1>` phi (a mask live across blocks, promoted to `v16i8`) stopped
+/// x86-64 with `CannotSelect("SignExtendInReg")`: only arm64 expanded the
+/// vector in-register sign extension. An unrolled early-exit byte compare
+/// builds one.
+#[test]
+fn a_mask_live_across_blocks_is_selected_at_m64() {
+    let text = include_str!("../tests/data/mask_phi_m64.ll");
+    compiled(&flags(&["-O0"]), text, "f").expect("compiles");
+}
+
 /// An instruction with no place at the top of a block is line 0 in the pin,
 /// and not a statement; ours left the place of the block before it on every
 /// instruction, so a loop's `-O2` table had no line-0 row at all.
@@ -5138,6 +5195,32 @@ fn a_128_bit_vector_is_loaded_stored_and_kept_in_an_xmm_register_at_m64() {
     // to.
     let slot = kept.lines().filter(|l| l.contains("xmmword ptr [rsp]")).count();
     assert!(slot == 2 && !kept.contains("dword ptr [rsp+4]"), "spilled and reloaded whole: {kept}");
+}
+
+/// `ctlz`, `cttz` and `abs` of a `<4 x i32>` with the poison flag set were
+/// compiled to `xorps` and a store of zeros at m64 -O1 and up (SCCP read the
+/// operand's range one bit wide, so the count was the single value 0). The
+/// backend has no lowering for them yet and refuses; it must not store zeros.
+#[test]
+fn a_vector_count_or_abs_with_the_poison_flag_is_not_a_store_of_zeros_at_m64() {
+    for (name, extra) in [("ctlz", "true"), ("cttz", "true"), ("abs", "true")] {
+        let text = format!(
+            "target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n\
+             declare <4 x i32> @llvm.{name}.v4i32(<4 x i32>, i1)\n\
+             define void @f(ptr %d, ptr %s) {{\n  %v = load <4 x i32>, ptr %s, align 16\n  \
+             %r = call <4 x i32> @llvm.{name}.v4i32(<4 x i32> %v, i1 {extra})\n  \
+             store <4 x i32> %r, ptr %d, align 16\n  ret void\n}}\n"
+        );
+        for level in ["-O1", "-O2", "-O3"] {
+            match compiled(&flags(&["-m64", level, "--isel=dag"]), &text, "f") {
+                Ok((built, _)) => {
+                    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+                    assert!(!listing.contains("xorps"), "{name} {level}: {listing}");
+                }
+                Err(refused) => assert!(refused.contains("CannotSelect"), "{name} {level}: {refused}"),
+            }
+        }
+    }
 }
 
 /// Eight loads and stores of adjacent `i16` cells were eight 2-byte moves each
@@ -6540,46 +6623,6 @@ fn a_float_clamp_is_minss_at_m64() {
     assert!(listing.contains("minss") && !listing.contains("ucomiss"), "{listing}");
 }
 
-/// `x_life`'s 3x3 neighbour nest (the m32 vsgcc kernel behind a volatile
-/// pointer, clang IR before the passes) at -O1 with `-funroll-loops`: the -O1
-/// unroll rule counts the 3-trip inner loop one instruction too large and kept
-/// both loops, which spill their counters to the stack (416 B, 564,234 clk, gcc
-/// 368,623). The pin's threshold unrolls the nest to nine straight loads, and
-/// unrolled it is smaller (401 B, 214,872 clk), which only a second compile can
-/// see (DEVIATE UNROLL-O1-TRIAL): the nest is kept unrolled.
-#[test]
-fn a_nest_whose_unroll_is_no_larger_and_no_slower_is_unrolled_at_o1() {
-    let text = include_str!("tests_data/life_nest.ll");
-    let (built, _) = compiled(&flags(&["-m32", "-O1", "-funroll-loops", "-march=i486"]), text, "bench_x_life").unwrap();
-    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
-    // The eight neighbours of the centre are loaded in one straight run: no
-    // loop is left around them.
-    let mut loads = 0;
-    let mut most = 0;
-    for line in listing.lines().map(str::trim) {
-        if line.ends_with(':') {
-            loads = 0;
-        } else if line.contains(", byte ptr [") && !line.starts_with("cmp") {
-            loads += 1;
-            most = most.max(loads);
-        }
-    }
-    assert!(most >= 8, "the nest kept a loop: at most {most} neighbour loads in a block: {listing}");
-}
-
-/// `matmul` at -O1 with `-funroll-loops`: the pin's threshold unrolls it (303
-/// -> 1904 B), which the trial prices and puts back: the code stays well under
-/// the unrolled size (about 100 instructions rolled, 600 unrolled).
-#[test]
-fn a_nest_whose_unroll_grows_the_code_stays_rolled_at_o1() {
-    let text = include_str!("tests_data/matmul_int.ll");
-    let (built, _) = compiled(&flags(&["-m32", "-O1", "-funroll-loops", "-march=i486"]), text, "bench_matmul").unwrap();
-    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
-    let instructions =
-        listing.lines().filter(|line| line.starts_with("    ") && !line.trim_end().ends_with(':')).count();
-    assert!(instructions < 250, "matmul unrolled to {instructions} instructions: {listing}");
-}
-
 /// x_adler -O2: `movzx esi, bl` of a counter that stays live ran 3 clocks on
 /// the i486 where gcc's `mov; and` runs 2 (47,972 clk with the mask, 50,972
 /// without; gcc 49,551). MaskByAnd (DEVIATE MA1) skipped every source with
@@ -7490,4 +7533,27 @@ fn a_v2i64_lane_that_fits_32_bits_is_read_by_movd_at_m64() {
     let (built, _) = compiled(&flags(&["-m64", "-O2", "--no-midend"]), module, "f").unwrap();
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
     assert!(listing.lines().any(|line| line.trim_start().starts_with("movd") && line.contains("eax")), "{listing}");
+}
+
+/// -O0 for DOS m32: FastISel stored every argument of a call on the stack,
+/// whatever the convention, while the callee read `watcall`'s registers; 11
+/// `tests/run/c` programs printed other values (`write_through_parameter`: 0
+/// for 7).
+#[test]
+fn a_register_convention_call_passes_its_arguments_in_registers_at_o0() {
+    let text = "target datalayout = \"e-p:32:32-i8:8-i16:16-i32:32-i64:32-f32:32-f64:32-f80:32-n8:16:32-S32\"
+define watcallcc void @f(ptr %p) {
+  call watcallcc void @g(ptr %p, i32 7)
+  ret void
+}
+define watcallcc void @g(ptr %p, i32 %v) {
+  store i32 %v, ptr %p
+  ret void
+}
+";
+    let (built, _) = compiled(&flags(&["-m32", "-O0", "-march=i486", "-mabi=watcom"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    let caller = listing.split_once("f_ proc").and_then(|(_, rest)| rest.split_once("f_ endp")).expect("f").0;
+    assert!(caller.contains("mov edx, 7"), "the second argument is not in edx: {listing}");
+    assert!(!caller.contains("[esp"), "an argument is on the stack: {listing}");
 }

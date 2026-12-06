@@ -71,3 +71,70 @@ fn a_function_with_move_spills_still_adds_up() {
     std::fs::remove_file(&path).ok();
     assert_eq!(code, Some(16));
 }
+
+mod flags_between_compare_and_branch {
+    use llrm_m68k::dagisel::hooks::Cpu;
+    use llrm_m68k::mfunc::{Block, Class, MFunction};
+    use llrm_m68k::reg;
+    use llrm_m68k::regalloc::Assignment;
+    use llrm_m68k::spillmove::spills_as_moves;
+    use llrm_m68k::timing::Price;
+    use llrm_spike_mf::{Inst, Kind, Operand, Reg};
+
+    fn op(
+        name: &'static str,
+        operands: Vec<Operand>,
+    ) -> Inst {
+        Inst::new(Kind::Op(name), operands)
+    }
+
+    fn test_slot() -> Inst {
+        let mut inst = op("TST32p", vec![Operand::Imm(0), Operand::Frame(1)]);
+        inst.sets_flags = true;
+        inst
+    }
+
+    fn reload() -> Inst {
+        op("MOVM32mp_P", vec![Operand::Def(Reg::Phys(reg::D0)), Operand::Imm(0), Operand::Frame(2)])
+    }
+
+    /// A constant `moveq` the allocator may place anywhere: `preserve_flags`
+    /// never takes its codes as a branch's.
+    fn moveq() -> Inst {
+        let mut inst = op("MOVI32ri", vec![Operand::Def(Reg::Phys(reg::D7)), Operand::Imm(15)]);
+        inst.sets_flags = true;
+        inst.rematerializable = true;
+        inst
+    }
+
+    fn branch() -> Inst {
+        let mut inst = op("Bne8", vec![Operand::Block(1)]);
+        inst.reads_flags = true;
+        inst.terminator = true;
+        inst
+    }
+
+    fn kinds_after(insts: Vec<Inst>) -> Vec<String> {
+        let mut function = MFunction::new("f");
+        function.classes = vec![Class::Dr32; 1];
+        function.blocks.push(Block { id: 0, insts, phis: vec![] });
+        spills_as_moves(&mut function, &Assignment(vec![reg::D0]), Cpu::M68000, Price::Size);
+        function.blocks[0].insts.iter().map(|inst| format!("{:?}", inst.kind)).collect()
+    }
+
+    /// QuickrBasic synth.c at -O2 on a 68000 gave the wrong checksum: the
+    /// reload became `move.l` (sets the codes) between a `tst.l` and its
+    /// `bne`, because this pass took the `moveq` after it for the codes'
+    /// setter. The branch then read the reload's codes, not the `tst`'s.
+    #[test]
+    fn a_reload_between_a_test_and_its_branch_stays_a_movem_past_a_moveq() {
+        let order = kinds_after(vec![test_slot(), reload(), moveq(), branch()]);
+        assert_eq!(order, ["Op(\"TST32p\")", "Op(\"MOVM32mp_P\")", "Op(\"MOVI32ri\")", "Op(\"Bne8\")"]);
+    }
+
+    #[test]
+    fn a_reload_before_the_test_is_a_move() {
+        let order = kinds_after(vec![reload(), test_slot(), moveq(), branch()]);
+        assert_eq!(order[0], "Op(\"MOV32rp\")");
+    }
+}

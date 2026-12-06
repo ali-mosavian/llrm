@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slptree.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slptree.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:c27e380742c1e3a374ddd31455c2f707fa236d505ab400be6c7d9c99f03fe5c4 -->
+<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:b3e930c321003e925ba17ca7ad3d5eee1d233181f5212572a4f5d51a1e2fa5e1 -->
 
 # slptree
 
@@ -31,7 +31,9 @@ entries and no operand look-ahead past the shallow score; the scale by the
 loop's trip count is left out (it multiplies every entry alike, so the sign
 of the total is the same). A scalar the tree uses
 as a gather lane, or an external user placed before its bundle's last
-scalar, makes the tree not form (the pin's scheduler may order it).
+scalar, makes the tree not form (the pin's scheduler may order it), except
+in a tree of phis, where the lanes of one bundle are a shuffle of its
+vector.
 
 DEVIATE SLP3 arm64 2026-12-15 (closes when class row SLP lands):
 `BlockScheduling`'s dependency graph is not built: a load that stands after

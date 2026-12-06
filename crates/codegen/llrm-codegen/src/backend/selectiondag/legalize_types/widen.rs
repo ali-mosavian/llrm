@@ -24,13 +24,13 @@
 //! [LegalizeVectorTypes.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/LegalizeVectorTypes.cpp).
 //!
 //! DEVIATE WV1 (owner x86-m64, exit 2026-12-31 or when the port of
-//! `DAGTypeLegalizer::WidenVecRes_BinaryCanTrap`, `GenWidenVectorExtLoads` and
-//! the vector pieces of `GenWidenVectorLoads` and `GenWidenVectorStores` lands;
+//! `DAGTypeLegalizer::WidenVecRes_BinaryCanTrap` and `GenWidenVectorExtLoads`
+//! lands;
 //! measured 2026-12-01: no compile refused on 31 native programs O2/O3 or QB's
 //! 126 modules O1-O3): every other
 //! node of `WidenVectorResult`'s and `WidenVectorOperand`'s switch, an
-//! integer division (`WidenVecRes_BinaryCanTrap`), an extending load and a
-//! load or store in vector pieces are refused by name
+//! integer division (`WidenVecRes_BinaryCanTrap`) and an extending load are
+//! refused by name
 //! ([`LegalizeError::Unsupported`]).
 
 use llrm_sdag::lowering::TypeAction;
@@ -176,7 +176,7 @@ impl TypeLegalizer<'_> {
     }
 
     /// `GenWidenVectorLoads`: the loads that read exactly the vector's bytes,
-    /// built into the widened value; `None` for a load in vector pieces.
+    /// built into the widened value.
     /// Pushes the chain of each load on `chains`.
     fn gen_widen_vector_loads(
         &mut self,
@@ -219,15 +219,16 @@ impl TypeLegalizer<'_> {
                 return Some(first);
             }
             let EVT::Simple(lane) = first_vt else { return None };
+            // One piece as wide as the vector (`v6i8` read as an `i64`): the
+            // pin's `v1i64` has no type here, and a bitcast widens the same.
+            if first_width == widen_vt.size_in_bits() {
+                return Some(self.dag.get_node(ISD::BitCast, widen_vt, &[first]));
+            }
             let vec = MVT::vector(lane, widen_vt.size_in_bits() / first_width)?;
             let vec = self.dag.get_node(ISD::ScalarToVector, EVT::Simple(vec), &[first]);
             return Some(self.dag.get_node(ISD::BitCast, widen_vt, &[vec]));
         }
-        if first_vt.is_vector() || mem_vts.iter().any(|vt| vt.is_vector()) {
-            return None;
-        }
-
-        let mut scalars = vec![first];
+        let mut ops = vec![first];
         let mut offset = u128::from(first_width / 8);
         let mut ptr = self.address_plus(ptr, offset);
         for mem_vt in mem_vts {
@@ -235,16 +236,64 @@ impl TypeLegalizer<'_> {
                 .dag
                 .get_load(mem_vt, chain, ptr, MemInfo { mem_vt, align: common_alignment(info.align, offset), ..info });
             chains.push(SDValue { node: piece.node, res: 1 });
-            scalars.push(piece);
+            ops.push(piece);
             let step = u128::from(mem_vt.size_in_bits() / 8);
             offset += step;
             ptr = self.address_plus(ptr, step);
         }
-        self.build_vector_from_scalars(widen_vt, &scalars)
+        if !first_vt.is_vector() {
+            return self.build_vector_from_scalars(widen_vt, &ops);
+        }
+        self.concat_loaded_pieces(widen_vt, &ops)
+    }
+
+    /// The tail of `GenWidenVectorLoads`: the loads, widest first, built into
+    /// `widen_vt`. The scalar loads at the end become one vector, each
+    /// smaller vector is padded with undef to the next one's type, and the
+    /// whole is concatenated.
+    fn concat_loaded_pieces(
+        &mut self,
+        widen_vt: EVT,
+        ops: &[SDValue],
+    ) -> Option<SDValue> {
+        let end = ops.len();
+        let mut concat: Vec<Option<SDValue>> = vec![None; end];
+        let (mut i, mut idx) = (end - 1, end);
+        let mut ld_ty = self.dag.value_type(ops[i]);
+        if !ld_ty.is_vector() {
+            while !self.dag.value_type(ops[i]).is_vector() {
+                i -= 1;
+            }
+            ld_ty = self.dag.value_type(ops[i]);
+            idx -= 1;
+            concat[idx] = Some(self.build_vector_from_scalars(ld_ty, &ops[i + 1..])?);
+        }
+        idx -= 1;
+        concat[idx] = Some(ops[i]);
+        while i > 0 {
+            i -= 1;
+            let new_ty = self.dag.value_type(ops[i]);
+            if new_ty != ld_ty {
+                let count = (new_ty.size_in_bits() / ld_ty.size_in_bits()) as usize;
+                let undef = self.dag.get_undef(ld_ty);
+                let mut parts: Vec<SDValue> = concat[idx..].iter().flatten().copied().collect();
+                parts.resize(count, undef);
+                concat[end - 1] = Some(self.dag.get_node(ISD::ConcatVectors, new_ty, &parts));
+                idx = end - 1;
+                ld_ty = new_ty;
+            }
+            idx -= 1;
+            concat[idx] = Some(ops[i]);
+        }
+        let mut parts: Vec<SDValue> = concat[idx..].iter().flatten().copied().collect();
+        let count = (widen_vt.size_in_bits() / ld_ty.size_in_bits()) as usize;
+        let undef = self.dag.get_undef(ld_ty);
+        parts.resize(count, undef);
+        Some(self.dag.get_node(ISD::ConcatVectors, widen_vt, &parts))
     }
 
     /// `GenWidenVectorStores`: the stores that write exactly the vector's
-    /// bytes from the widened value; `None` for a store in vector pieces.
+    /// bytes from the widened value; `None` when no piece type is found.
     fn gen_widen_vector_stores(
         &mut self,
         store: SDValue,
@@ -261,9 +310,6 @@ impl TypeLegalizer<'_> {
         let mut pieces: Vec<(EVT, u32)> = Vec::new();
         while remaining != 0 {
             let new_vt = self.find_mem_type(remaining, val_vt, 0, 0)?;
-            if new_vt.is_vector() {
-                return None;
-            }
             let new_width = new_vt.size_in_bits();
             let mut count = 0;
             loop {
@@ -281,6 +327,27 @@ impl TypeLegalizer<'_> {
         let mut at = 0_u32;
         for (new_vt, count) in pieces {
             let new_width = new_vt.size_in_bits();
+            if new_vt.is_vector() {
+                // The largest vector stores: a sub-vector each.
+                for _ in 0..count {
+                    let index = self.dag.get_constant(u128::from(at), EVT::I64);
+                    at += new_vt.lanes();
+                    let part = self.dag.get_node(ISD::ExtractSubvector, new_vt, &[val_op, index]);
+                    let piece = self
+                        .dag
+                        .get_store(
+                            chain,
+                            part,
+                            ptr,
+                            MemInfo { mem_vt: new_vt, align: common_alignment(info.align, offset), ..info },
+                        );
+                    chains.push(piece);
+                    let step = u128::from(new_width / 8);
+                    offset += step;
+                    ptr = self.address_plus(ptr, step);
+                }
+                continue;
+            }
             let EVT::Simple(lane) = new_vt else { return None };
             // Cast the vector to the scalar type that is stored.
             let vec_vt = EVT::Simple(MVT::vector(lane, val_width / new_width)?);
@@ -348,6 +415,19 @@ impl TypeLegalizer<'_> {
                 let element = self.dag.operand(value, 0);
                 self.dag.get_node(ISD::ScalarToVector, widen_vt, &[element])
             }
+            // `WidenVecRes_VECTOR_SHUFFLE`: both inputs widened, the mask over
+            // the wide lanes (the second input's start moved to the wide
+            // count), undefined past the original lanes.
+            ISD::VectorShuffle => {
+                let (lanes, wide_lanes) = (vt.lanes() as i32, widen_vt.lanes() as i32);
+                let mut mask = vec![-1; wide_lanes as usize];
+                for (at, &lane) in self.dag.shuffle_mask(value).iter().enumerate() {
+                    mask[at] = if lane < lanes { lane } else { lane - lanes + wide_lanes };
+                }
+                let (first, second) =
+                    (self.widened_vector(self.dag.operand(value, 0)), self.widened_vector(self.dag.operand(value, 1)));
+                self.dag.get_vector_shuffle(widen_vt, first, second, &mask)
+            }
             // `WidenVecRes_INSERT_VECTOR_ELT`.
             ISD::InsertVectorElt => {
                 let (vector, element, index) =
@@ -357,8 +437,26 @@ impl TypeLegalizer<'_> {
             }
             ISD::Load => self.widen_load(value).ok_or_else(|| unsupported("widen load"))?,
             // `WidenVecRes_BinaryCanTrap`: the undefined lanes of a division
-            // would trap.
-            ISD::UDiv | ISD::SDiv | ISD::URem | ISD::SRem => return Err(unsupported("widen integer division")),
+            // would trap, so only the original lanes are divided: each as a
+            // scalar (no target has a vector divide for the pin's chunks to
+            // use), the rest undefined.
+            ISD::UDiv | ISD::SDiv | ISD::URem | ISD::SRem => {
+                let ops = self.dag.node(value).ops.clone();
+                let (lane_vt, undef) = (vt.element(), self.dag.get_undef(vt.element()));
+                let mut lanes = vec![undef; widen_vt.lanes() as usize];
+                for (at, lane) in lanes.iter_mut().enumerate().take(vt.lanes() as usize) {
+                    let index = self.dag.get_constant(at as u128, EVT::I64);
+                    let scalars: Vec<SDValue> = ops
+                        .iter()
+                        .map(|operand| {
+                            let wide = self.widened_vector(*operand);
+                            self.dag.get_node(ISD::ExtractElement, lane_vt, &[wide, index])
+                        })
+                        .collect();
+                    *lane = self.dag.get_node_flags(op, lane_vt, &scalars, flags);
+                }
+                self.dag.get_build_vector(widen_vt, &lanes)
+            }
             // `WidenVecRes_Binary`, `WidenVecRes_Ternary`: each operand
             // widened.
             op if super::vector::is_elementwise(op) => {
@@ -608,6 +706,39 @@ impl TypeLegalizer<'_> {
                             let at = self.dag.get_constant(lane, EVT::I64);
                             lanes.push(self.dag.get_node(ISD::ExtractElement, lane_vt, &[wide, at]));
                         }
+                    }
+                    self.dag.get_build_vector(result_vt, &lanes)
+                }
+            }
+            // `WidenVecOp_Convert`: the conversion at the wide input's lane
+            // count where that vector type is legal, its low lanes kept; else
+            // each lane converted as a scalar ("nasty scalar code") and built.
+            op if at == 0 && super::vector::is_conversion(op) => {
+                let (result_vt, flags) = (self.dag.value_type(node), self.dag.node(node).flags);
+                let rest: Vec<SDValue> = self.dag.node(node).ops[1..].to_vec();
+                let wide = self.widened_vector(operand);
+                let wide_vt = self.dag.value_type(wide);
+                let convert = |dag: &mut SelectionDAG, ty: EVT, from: SDValue| {
+                    let mut operands = vec![from];
+                    operands.extend_from_slice(&rest);
+                    dag.get_node_flags(op, ty, &operands, flags)
+                };
+                let wide_result = match result_vt.element() {
+                    EVT::Simple(lane) => MVT::vector(lane, wide_vt.lanes()).map(EVT::Simple),
+                    _ => None,
+                }
+                .filter(|&ty| self.tli.types.is_type_legal(ty));
+                if let Some(wide_result) = wide_result {
+                    let converted = convert(self.dag, wide_result, wide);
+                    let zero = self.dag.get_constant(0, EVT::I64);
+                    self.dag.get_node(ISD::ExtractSubvector, result_vt, &[converted, zero])
+                } else {
+                    let (from_lane, lane_vt) = (wide_vt.element(), result_vt.element());
+                    let mut lanes = Vec::with_capacity(result_vt.lanes() as usize);
+                    for at in 0..u128::from(result_vt.lanes()) {
+                        let index = self.dag.get_constant(at, EVT::I64);
+                        let element = self.dag.get_node(ISD::ExtractElement, from_lane, &[wide, index]);
+                        lanes.push(convert(self.dag, lane_vt, element));
                     }
                     self.dag.get_build_vector(result_vt, &lanes)
                 }

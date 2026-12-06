@@ -265,7 +265,6 @@ pub fn fold_cmp_load_from_indexed_global(
     // Emit the new comparison(s), the state machines in the order of the
     // complexity of the code they generate.
     let ty = c.type_of(idx);
-    let i1 = c.context.types.int(1);
     // If inbounds is not present, Idx * Stride can overflow: erase the
     // highest countTrailingZeros(Stride) bits of Idx.
     let mask_idx = |c: &mut Combiner, idx: Operand| -> Operand {
@@ -288,7 +287,7 @@ pub fn fold_cmp_load_from_indexed_global(
         let idx = mask_idx(c, idx);
         // None true -> false.
         if first_true == UNDEFINED {
-            return Some(Visit::Replace(c.int(i1, 0)));
+            return Some(Visit::Replace(c.bool_like(inst, 0)));
         }
         let first = c.int(ty, first_true as u128);
         // True for one element -> 'i == 47'.
@@ -306,7 +305,7 @@ pub fn fold_cmp_load_from_indexed_global(
         let idx = mask_idx(c, idx);
         // None false -> true.
         if first_false == UNDEFINED {
-            return Some(Visit::Replace(c.int(i1, 1)));
+            return Some(Visit::Replace(c.bool_like(inst, 1)));
         }
         let first = c.int(ty, first_false as u128);
         // False for one element -> 'i != 47'.
@@ -392,8 +391,7 @@ fn new_icmp(
     a: Operand,
     b: Operand,
 ) -> Visit {
-    let i1 = c.context.types.int(1);
-    c.replace_with_new(inst, Opcode::ICmp(pred), i1, vec![a, b], Flags::default())
+    c.replace_with_icmp(inst, pred, [a, b], Flags::default())
 }
 
 /// The load a compare's left operand is, when the right one is a constant:

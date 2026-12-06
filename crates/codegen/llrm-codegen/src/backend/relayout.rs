@@ -942,6 +942,7 @@ mod tests {
                 free: false,
                 kept: false,
                 exit_cfi: true,
+                realigned: None,
                 saved_first: false,
             },
             landing: None,

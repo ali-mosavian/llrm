@@ -399,7 +399,7 @@ fn an_optsize_reduction_stays_scalar_where_its_vector_loop_is_not_smaller() {
 }
 
 /// x86 prices vectors too; its tuning says whether an optsize loop is widened.
-struct X86At(std::rc::Rc<llrm_x86::tti::X86>);
+pub(crate) struct X86At(pub(crate) std::rc::Rc<llrm_x86::tti::X86>);
 
 impl llrm_mir::target::Machine for X86At {
     fn has_vector_mir(&self) -> bool {
@@ -1506,4 +1506,58 @@ fn an_early_exit_loop_whose_step_comes_through_a_one_incoming_phi_is_widened() {
     let inputs: Vec<[i128; 1]> = [0, 7, 15, 16, 17, 1183, 1184, 1199, 1200].iter().map(|&k| [k]).collect();
     let inputs: Vec<&[i128]> = inputs.iter().map(|one| &one[..]).collect();
     assert_eq!(crate::testing::results(&module, &inputs), crate::testing::results(&scalar, &inputs), "{text}");
+}
+
+const IF_DIAMOND: &str = include_str!("../tests/lv/if_diamond.ll");
+const IF_TRIANGLE_LOAD: &str = include_str!("../tests/lv/if_triangle_load.ll");
+
+/// `b[i] = a[i] > 0 ? a[i] * 2 : -a[i]` (a diamond) stayed scalar: "Control
+/// flow cannot be substituted for a select". The pin (`opt
+/// -passes=loop-vectorize` on x86-64, VF 4 IC 2) runs both arms on every lane
+/// and blends: `select <4 x i1> %pos, <4 x float> %twice, <4 x float> %neg`,
+/// the compare's own mask.
+#[test]
+fn a_diamond_loop_runs_both_arms_and_blends_them() {
+    let text = run_compares(IF_DIAMOND);
+    assert_eq!(count(&text, "fmul <4 x float>"), 2, "{text}");
+    assert_eq!(count(&text, "fneg <4 x float>"), 2, "{text}");
+    assert_eq!(count(&text, "select <4 x i1> %"), 2, "{text}");
+    assert!(!text.contains("label %up"), "{text}");
+    // The blend reads the compare, not its negation.
+    assert!(!text.contains("xor <4 x i1>") && !text.contains("xor i1"), "{text}");
+}
+
+/// A load on some trips only is masked in the pin and not flattened here
+/// (LV-D2a): the loop is as it was, and no flattened block is left behind.
+#[test]
+fn a_loop_with_a_conditional_load_is_left_as_it_was() {
+    let text = run_compares(IF_TRIANGLE_LOAD);
+    assert_eq!(text, crate::testing::printed(&parsed(IF_TRIANGLE_LOAD)), "{text}");
+}
+
+/// Two scalar adds of the same operands were widened to two vector adds per
+/// part (particle: two `trunc` of one value, which kept `add <8 x i64>` and
+/// +400 instructions): the pin's `VPlanTransforms::cse` makes one, with the
+/// flags both had.
+#[test]
+fn two_adds_of_the_same_operands_are_widened_once_with_the_common_flags() {
+    let text = run(include_str!("../tests/lv/binop_twice.ll"));
+    assert_eq!(count(&text, "add <8 x i16>"), 2, "{text}");
+    assert_eq!(count(&text, "add nsw <8 x i16>"), 0, "{text}");
+}
+
+/// The widened-operation cse (`made_before`) takes the earlier operation to
+/// dominate the later one. It holds because the arms of an if are flattened
+/// into the loop's one block first (LV-D2), in source order: the product and
+/// the truncate written in both arms are one each, the product keeps only the
+/// flags both had, and the two phis stay selects by the compare's mask (the
+/// select's operands include it, so the key tells them apart).
+#[test]
+fn an_operation_written_in_both_arms_is_widened_once_in_the_flattened_block() {
+    let text = run_compares(include_str!("../tests/lv/cse_arms.ll"));
+    assert!(!text.contains("label %up") && !text.contains("label %down"), "{text}");
+    assert_eq!(count(&text, "mul <8 x i32>"), 1, "{text}");
+    assert_eq!(count(&text, "mul nsw <8 x i32>"), 0, "{text}");
+    assert_eq!(count(&text, "trunc <8 x i32>"), 1, "{text}");
+    assert_eq!(count(&text, "select <8 x i1> %0,"), 2, "{text}");
 }

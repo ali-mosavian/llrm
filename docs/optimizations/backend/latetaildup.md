@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/latetaildup.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/latetaildup.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/latetaildup.rs sha256:5f40498be0487fe4180f11ae03bc8b5014d54c361247dd45ea778c07fe31a20a -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/latetaildup.rs sha256:0a4ed2ba3f76e8358f2535c282e09e32fb30564388347da575791592aa217209 -->
 
 # latetaildup
 
@@ -40,7 +40,7 @@ call is not copied. The pin copies a call or a return after allocation; here
 a copy keeps no callee (the callee is named by the instruction's id) and
 claims no source bytes of its own (placement's `copied` refuses the same).
 
-DEVIATE TL3 (owner greedy-subreg, exit 2026-11-20): the pin's return block
+DEVIATE TL3 (owner greedy-subreg, exit 2026-12-31): the pin's return block
 already holds the frame's teardown, so a framed function's is longer than
 the bound and is never copied; here the teardown is emitted after this pass,
 so a tail that returns counts the callee-saved registers the body writes,

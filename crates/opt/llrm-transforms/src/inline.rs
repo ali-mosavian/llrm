@@ -7,9 +7,10 @@
 //! Inlining is a CFG operation: the caller's block is split at the call, the
 //! callee's blocks are cloned in (`llrm_mir::splice`), formals become the
 //! actual operands, and each `ret` joins the continuation. The body pipeline
-//! then simplifies the result. A clone keeps its original's metadata and its
-//! memory operations; a body that reads or writes through its arguments or its
-//! own frame inlines like any other.
+//! then simplifies the result; a callee the call's constants prune is
+//! copied as `CloneAndPruneFunctionInto` would leave it. A clone keeps its
+//! original's metadata and its memory operations; a body that reads or writes
+//! through its arguments or its own frame inlines like any other.
 //!
 //! ```mermaid
 //! %%{init: {'theme':'base','themeVariables':{'fontFamily':'Segoe UI, Helvetica Neue, Arial, DejaVu Sans, sans-serif','fontSize':'15px','primaryColor':'#475569','primaryTextColor':'#ffffff','primaryBorderColor':'#334155','lineColor':'#64748b','secondaryColor':'#475569','tertiaryColor':'transparent','clusterBkg':'transparent','clusterBorder':'#64748b','edgeLabelBackground':'#334155','textColor':'#64748b','titleColor':'#64748b'},'flowchart':{'curve':'basis','nodeSpacing':38,'rankSpacing':52,'padding':16,'wrappingWidth':360,'htmlLabels':true,'useMaxWidth':true}}}%%
@@ -197,9 +198,6 @@ pub struct Threshold {
     /// `-fipa-cp-clone` (-O3, gcc/opts.cc `default_options_table`); a target
     /// that clones at -O2 too (DEVIATE IPACP-O2) keeps to copies that fold.
     pub cp_hint_clones: bool,
-    /// The loop hint counts only bounds the unroller takes whole (IPACP-LOOPS):
-    /// the target's default for `cp_clone`; a flag given is gcc's own.
-    pub cp_peel_limited: bool,
     /// The most clones ipa-cp makes of one function (`Tti::ipa_cp_max_clones`).
     pub cp_max_clones: usize,
     /// `-f[no-]inline-recursive`: gcc's recursive inlining and peeling (a
@@ -225,7 +223,6 @@ impl Threshold {
             last: true,
             cp_clone: None,
             cp_hint_clones: true,
-            cp_peel_limited: false,
             cp_max_clones: crate::ipacp::DEFAULT_MAX_CLONES,
             recursive: None,
             at_o1: false,
@@ -312,6 +309,9 @@ pub struct Candidate {
     pub self_calls: Option<f64>,
     /// How many calls of itself the body has.
     pub self_sites: usize,
+    /// The depth of its own calls that peeling copies in, where the target
+    /// prices the copies (`walk::recursion_copy_depth`); none: gcc's.
+    pub priced_depth: Option<usize>,
     /// Tried because a size build's threshold alone refused a hot site
     /// (INL-SPEED-OS).
     pub hot: bool,
@@ -353,7 +353,7 @@ pub struct Caller<'a> {
 pub const MAX_INLINE_RECURSIVE_DEPTH: usize = 3;
 
 /// gcc 13.3's depth (params.opt:573), which peeling keeps.
-const MAX_INLINE_RECURSIVE_DEPTH_GCC: usize = 8;
+pub(crate) const MAX_INLINE_RECURSIVE_DEPTH_GCC: usize = 8;
 
 /// gcc 13.3's `max-inline-insns-recursive-auto` (params.opt:553), which caps
 /// what the copies of one peeled call add.
@@ -624,24 +624,6 @@ pub fn recursive(module: &Module) -> BTreeSet<GlobalId> {
     module.functions().map(|(id, _, _)| id).filter(|&id| graph.recursive(id)).collect()
 }
 
-/// Those of `recursive` that call themselves from exactly one place (a linear
-/// recursion), found in one walk of their bodies: the question REC-9 asks at
-/// every call site is a set lookup.
-pub fn linear_recursive(
-    module: &Module,
-    recursive: &BTreeSet<GlobalId>,
-) -> BTreeSet<GlobalId> {
-    recursive
-        .iter()
-        .copied()
-        .filter(|&id| {
-            body(module, id).is_some_and(|function| {
-                function.walk().filter(|&(_, one)| callee(&module.context, function, one) == Some(id)).count() == 1
-            })
-        })
-        .collect()
-}
-
 /// Whether `body` may be copied as a function of its own (a recursive one
 /// included): `splice` carries it, and it is not to be inlined or
 /// `setjmp`-like. A body that never returns is copied too, as `InlineFunction`
@@ -794,12 +776,15 @@ impl Scope<'_> {
 
 /// The calls that are inlined into a copy, by their place among the copy's
 /// instructions, each with what is inlined into it.
-struct Planned<'a> {
+struct Planned {
     /// Where it comes among the decisions, which are taken in the order
     /// `expanded` would splice.
     seq: usize,
-    candidate: &'a Candidate,
-    nested: Vec<(usize, Planned<'a>)>,
+    /// The callee as the call's constants leave it
+    /// (`inlineprune::specialized`), or the candidate's own body: what is
+    /// copied, and the calls in it the plan names by place.
+    body: std::rc::Rc<Function>,
+    nested: Vec<(usize, Planned)>,
 }
 
 /// The decisions of `expanded` called until it says no, taken ahead of the
@@ -836,12 +821,13 @@ impl<'a> Plan<'a, '_> {
     fn inline(
         &mut self,
         function_type: llrm_mir::types::TypeId,
+        operands: &[Operand],
         actuals: &[Actual],
         candidate: &'a Candidate,
         site: InstId,
         depth: usize,
         parent: Option<&'a Candidate>,
-    ) -> Option<(Planned<'a>, Actual)> {
+    ) -> Option<(Planned, Actual)> {
         if !fits_with(self.context, self.caller, function_type, |at| actuals[at].owned, candidate) {
             return None;
         }
@@ -888,7 +874,7 @@ impl<'a> Plan<'a, '_> {
             // most what gcc lets a function grow by recursive inlining, 450
             // (recpow -O1: uncapped 32 copies and 8203 bytes; 150 left it at
             // 486966 clocks against 475701 before; 450 is 454246 / 5547).
-            if level > MAX_INLINE_RECURSIVE_DEPTH_GCC
+            if level > candidate.priced_depth.unwrap_or(MAX_INLINE_RECURSIVE_DEPTH_GCC)
                 || reached >= limit
                 || grown > MAX_INLINE_INSNS_AUTO
                 || self.peeled + grown > MAX_INLINE_INSNS_RECURSIVE_GCC
@@ -899,13 +885,25 @@ impl<'a> Plan<'a, '_> {
         }
         self.seq += 1;
         let seq = self.seq;
+        // `CloneAndPruneFunctionInto`: what the call's constants kill is not
+        // copied, so it is neither priced nor planned. A copy of the callee in
+        // itself keeps the body the recursion bounds were taken on.
+        let body = (self.caller.self_inlining.is_none() && candidate.self_calls.is_none())
+            .then(|| crate::inlineprune::specialized(self.context, self.caller.layout, callee, operands))
+            .flatten()
+            .map_or_else(|| std::rc::Rc::clone(&candidate.body), std::rc::Rc::new);
+        let callee = &*body;
         let mut actuals = actuals.to_vec();
         let copied = copied_byval(callee);
         for &(at, _) in &copied {
             actuals[at] = Actual { callee: None, owned: true };
         }
         self.own += copied.len() as i64 * 2 + semantic_count(callee) - 1;
-        self.frame += candidate.frame;
+        self.frame += if std::rc::Rc::ptr_eq(&body, &candidate.body) {
+            candidate.frame
+        } else {
+            grown(self.context, self.caller.layout, callee)
+        };
         let mut results = SparseIdMap::default();
         let mut nested = Vec::new();
         let mut place = 0;
@@ -930,7 +928,7 @@ impl<'a> Plan<'a, '_> {
                 if let Some(target) = target
                     && self.descends(target, candidate)
                     && let Some((planned, result)) =
-                        self.inline(info.function_type, &seen, target, inst, depth + 1, Some(candidate))
+                        self.inline(info.function_type, operands, &seen, target, inst, depth + 1, Some(candidate))
                 {
                     if instruction.result.is_some() {
                         results.insert(inst, result);
@@ -947,7 +945,7 @@ impl<'a> Plan<'a, '_> {
                 .actual(self.context, one.operands[0], 0),
             _ => Actual::default(),
         };
-        Some((Planned { seq, candidate, nested }, result))
+        Some((Planned { seq, body, nested }, result))
     }
 }
 
@@ -1090,9 +1088,10 @@ fn outlives_the_copy(
 /// and an alloca of the entry whose count was the argument's (`int a[n]`) has a
 /// constant one and is static: it goes to the caller's entry (the copy is still
 /// bracketed: the body had a dynamic alloca, `ContainsDynamicAllocas`).
-/// DEVIATE: the pin also prunes the blocks a folded branch condition leaves
-/// dead and folds phis while it clones; here the Simplify list that follows
-/// does.
+/// What the call's constants decide is pruned from the callee before it is
+/// planned and copied (`inlineprune::specialized`); a condition only the
+/// caller's own instructions decide is folded by the Simplify list that
+/// follows.
 fn fold_entry_allocas(
     context: &Context,
     function: &mut Function,
@@ -1274,8 +1273,7 @@ fn executed(
     let seq = planned.seq;
     let located = dbg_of(function, call);
     let after = placed.copies.range(seq + 1..).next().map(|(_, &one)| one);
-    if let Some(copy) = copy_byval_arguments(context, function, layout, call, &planned.candidate.body, declared, after)?
-    {
+    if let Some(copy) = copy_byval_arguments(context, function, layout, call, &planned.body, declared, after)? {
         placed.copies.insert(seq, copy);
     }
     let anchor = placed.stack.range(..seq).next_back().map(|(_, &one)| one).or(placed.base);
@@ -1285,9 +1283,9 @@ fn executed(
     };
     let stated = crate::inlineattrs::SiteAttrs::of(function, call);
     let marked = crate::inlinemetadata::SiteMetadata::of(function, call);
-    let scopes = crate::inlinemetadata::DeepClone::of(&planned.candidate.body, metadata, declared);
-    let noalias = crate::inlinealias::declare_scopes(context, function, call, &planned.candidate.body, declared);
-    let made = spliced(context, function, call, &planned.candidate.body, anchor);
+    let scopes = crate::inlinemetadata::DeepClone::of(&planned.body, metadata, declared);
+    let noalias = crate::inlinealias::declare_scopes(context, function, call, &planned.body, declared);
+    let made = spliced(context, function, call, &planned.body, anchor);
     if let Some(scopes) = &scopes {
         scopes.remap(function, &made.copies);
     }
@@ -1296,7 +1294,7 @@ fn executed(
             function,
             context,
             layout,
-            &planned.candidate.body,
+            &planned.body,
             &made.copies,
             noalias,
             metadata.nodes,
@@ -1305,17 +1303,17 @@ fn executed(
         );
     }
     if let Some(site) = located {
-        inlined_at(function, &planned.candidate.body, &made.copies, site, metadata, declared);
+        inlined_at(function, &planned.body, &made.copies, site, metadata, declared);
     }
-    fold_entry_allocas(context, function, layout, &planned.candidate.body, &made, anchor);
+    fold_entry_allocas(context, function, layout, &planned.body, &made, anchor);
     narrow_tail_calls(function, &made.copies, site);
     if let Some(stated) = &stated {
-        crate::inlineattrs::propagated(function, stated, &planned.candidate.body, &made.copies);
+        crate::inlineattrs::propagated(function, stated, &planned.body, &made.copies);
     }
     if let Some(marked) = &marked {
         crate::inlinemetadata::propagated(function, marked, &made.copies, metadata, declared);
     }
-    placed.lifetimes.push(unmarked_allocas(context, function, layout, &planned.candidate.body, &made, declared));
+    placed.lifetimes.push(unmarked_allocas(context, function, layout, &planned.body, &made, declared));
     placed.entries.push((made.block, made.entry));
     let copies = made.copies;
     // The call was the entry's first instruction and is gone: the copies that
@@ -1323,7 +1321,7 @@ fn executed(
     if placed.base == Some(call) {
         placed.base = function.entry().and_then(|entry| function.block(entry).first());
     }
-    let body = &*planned.candidate.body;
+    let body = &*planned.body;
     let entry = body.entry();
     let first = body.walk().filter(|&(_, inst)| body.instruction(inst).opcode != Opcode::Ret).zip(&copies).find(
         |&((block, inst), _)| Some(block) == entry && matches!(body.instruction(inst).opcode, Opcode::Alloca { .. }),
@@ -1410,7 +1408,9 @@ pub fn expanded_all(
         };
         let Some(target) = target else { continue };
         plan.peeled = 0;
-        if let Some((planned, result)) = plan.inline(info.function_type, &seen, target, call, 1, None) {
+        if let Some((planned, result)) =
+            plan.inline(info.function_type, &instruction.operands, &seen, target, call, 1, None)
+        {
             if instruction.result.is_some() {
                 results.insert(call, result);
             }

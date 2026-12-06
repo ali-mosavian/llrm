@@ -369,7 +369,7 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE NARROW-CYCLE (owner m68k, exit 2026-11-20): crc16's `crc` lives
+    /// DEVIATE NARROW-CYCLE (owner m68k, exit 2026-12-31): crc16's `crc` lives
     /// in a word and is carried in a long; a word `add` or `eor` is 4 clk
     /// against 8 on the 68000.
     fn narrows_demanded_cycles(&self) -> bool {
@@ -491,7 +491,7 @@ impl Tti for M68k {
         "M68k"
     }
 
-    /// DEVIATE SINK-COMMON-SIZE-M68K (owner m68k, exit 2026-12-05;
+    /// DEVIATE SINK-COMMON-SIZE-M68K (owner m68k, exit 2026-12-31;
     /// M32-SINK-COMMON-SIZE, gcc `-fcrossjumping`): at -Os SimplifyCFG
     /// sinks common code in every slot; the pin does so only in the late
     /// one. Priced by the phis it makes.
@@ -786,7 +786,7 @@ impl Tti for M68k {
         }
     }
 
-    /// DEVIATE LSR-LIVE-IV (owner llrm-w12-m16-nib-twins, exit 2026-11-24).
+    /// DEVIATE LSR-LIVE-IV (owner m68k, exit 2026-12-31).
     fn lsr_unmanaged_iv_reads_stay_live(&self) -> bool {
         true
     }

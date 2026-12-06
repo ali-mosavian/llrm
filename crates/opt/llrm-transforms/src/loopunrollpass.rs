@@ -1112,10 +1112,22 @@ fn should_full_unroll(
     // When computing the unrolled size, note that BEInsns are not replicated
     // like the rest of the loop body.
     let unrolled_size = uce.unrolled_loop_size(up, full_unroll_trip_count);
+    // DEVIATE UNROLL-O1: a loop with early exits is not grown at -O1
+    // (`unroll_early_exits_never_grow_at_o1`), whatever prices it below.
+    if run.options.opt_level == 1
+        && !run.options.opt_size
+        && run.tti.unroll_early_exits_never_grow_at_o1()
+        && trial::active().is_none()
+        && lp.get_exiting_blocks(run.function).len() > 1
+        && !never_grows(run, se, analyzed, lp, eph, full_unroll_trip_count, uce, up, unrolled_size)
+    {
+        why(run, lp, "kept: unrolling a loop with early exits grows it");
+        return None;
+    }
     // DEVIATE UNROLL-O1: at -O1 on a target that says so, the copies must not
     // cost more than the rolled loop: by size, or by the cost the analysis
     // finds once the trip's constants fold (gcc's size-neutral complete
-    // unroll). A loop this refuses goes to the trial (DEVIATE
+    // unroll). A loop this refuses goes to the trial (
     // UNROLL-O1-TRIAL, `note_for_trial`): the driver compiles again with it
     // unrolled and keeps that only if bytes and work do not grow.
     // Where the byte price at speed counts (`speed_rate_at_o1`) the copies are
@@ -1175,12 +1187,12 @@ fn should_full_unroll(
     // additional analysis on the loop.
     let max_unrolled_loop_size =
         (u64::from(up.threshold) * u64::from(up.max_percent_threshold_boost) / 100).min(u64::from(u32::MAX)) as u32;
-    // DEVIATE UNROLL-ANALYZE (owner m68k float_in_memory_loop, exit
-    // 2026-11-20): the pin unrolls a loop under its own bar without analysis,
-    // so its 10-trip cap never meets a loop that bar admits. Under a lower
-    // target bar the same loop reaches the analysis, which now covers every
-    // trip count the pin's bar would have unrolled. The same as the pin where
-    // the target keeps the bar.
+    // DEVIATE UNROLL-ANALYZE (owner m68k, exit
+    // 2026-12-31; float_in_memory_loop): the pin unrolls a loop under its own
+    // bar without analysis, so its 10-trip cap never meets a loop that bar
+    // admits. Under a lower target bar the same loop reaches the analysis,
+    // which now covers every trip count the pin's bar would have unrolled.
+    // The same as the pin where the target keeps the bar.
     let pin_threshold = if run.options.opt_size {
         0
     } else if run.options.opt_level > 2 {
@@ -1252,7 +1264,7 @@ fn never_grows(
         .is_some_and(|cost| u64::from(cost.unrolled_cost) <= rolled)
 }
 
-/// DEVIATE UNROLL-O1-TRIAL: at -O1 where bytes are priced at speed, a full
+/// UNROLL-O1-TRIAL: at -O1 where bytes are priced at speed, a full
 /// unroll the price takes that grows the loop waits for the trial, where the
 /// finished object (its data too: the jump tables a chain of compares becomes)
 /// is priced against the work it saves. The price sees neither (keymap's
@@ -2047,13 +2059,8 @@ fn try_to_unroll_loop(
         // DEVIATE Z80-UNROLL-SPEED-TRIAL: the same question asked under each
         // variant; a driver compiles a variant only where an answer
         // differs.
-        let variant = if count > 0 {
-            Some(trial::SpeedUnroll::NoGrow)
-        } else if run.options.opt_level == 2 && up.threshold < trial::WIDE_THRESHOLD {
-            Some(trial::SpeedUnroll::Wide(trial::WIDE_THRESHOLD))
-        } else {
-            None
-        };
+        let variant = (count == 0 && run.options.opt_level == 2 && up.threshold < trial::WIDE_THRESHOLD)
+            .then_some(trial::SpeedUnroll::Wide(trial::WIDE_THRESHOLD));
         if let Some(variant) = variant {
             let mut asked = up.clone();
             if let trial::SpeedUnroll::Wide(wide) = variant {
@@ -2078,7 +2085,7 @@ fn try_to_unroll_loop(
                 )
             });
             if again != count {
-                trial::note_speed_unroll(count > 0);
+                trial::note_speed_unroll();
             }
         }
     }

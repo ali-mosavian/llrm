@@ -102,6 +102,20 @@ pub trait CombineHooks {
         false
     }
 
+    /// Whether a shuffle of `vt` by `mask` lowers to register instructions.
+    /// The pin's `reduceBuildVecToShuffle` forms any shuffle, as every mask of
+    /// a legal type lowers there (`isShuffleMaskLegal`); a target whose
+    /// lowering is partial keeps the `BUILD_VECTOR` of the lanes for a mask it
+    /// would send through memory (DEVIATE X86V3, narrowed). True by default,
+    /// the pin's rule; x86 names the masks it lowers.
+    fn lowers_shuffle_in_registers(
+        &self,
+        _mask: &[i32],
+        _vt: EVT,
+    ) -> bool {
+        true
+    }
+
     /// Whether a vector multiply of a value that fits half the lane width (an
     /// extended one) stays a multiply for the target's widening
     /// multiply-accumulate (`smlal`). The pin's `visitMUL` clear-mask fold
@@ -557,9 +571,9 @@ pub trait CombineHooks {
         None
     }
 
-    /// DEVIATE LS1 (owner m16, exit 2026-11-17): a plain `i32` load every use
-    /// of which is a word half (`trunc i16`, or `trunc i16 (srl 16)`) is
-    /// two `i16` loads. The pin's `ReduceLoadWidth`
+    /// DEVIATE LS1-SPLIT-DWORD (owner x86-m16, exit 2026-12-31): a plain `i32`
+    /// load every use of which is a word half (`trunc i16`, or `trunc i16
+    /// (srl 16)`) is two `i16` loads. The pin's `ReduceLoadWidth`
     /// ([pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L17095))
     /// narrows a load only when nothing else reads it, so the pin keeps
     /// one `mov eax,[m]` and a `shld`. m16 only: its halves are the registers
@@ -619,7 +633,9 @@ pub trait CombineHooks {
         false
     }
 
-    /// DEVIATE SD257 (owner llrm-target-6502, exit 2026-12-05):
+    /// DEVIATE SD257 (owner llrm-target-6502, exit 2026-12-31; measured
+    /// 2026-12-06, off on the 6502: word_compares +35 B and +7,894 clk at
+    /// every level, the only program that moves in 81):
     /// `ShrinkDemandedOp` sizes the narrow type by the bits that are
     /// demanded and not known zero, not by the demanded bits alone (the
     /// pin). Off elsewhere: x86-64 `div_constants_short` +80 B (the
@@ -1370,7 +1386,11 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
                 .or_else(|| self.sext_of_non_negative(node))
                 .or_else(|| self.zext_nneg_of_existing_sext(node)),
             ISD::BitCast => self.visit_bitcast(node),
-            ISD::Truncate => self.visit_truncate(node).or_else(|| self.simplify_demanded(node)),
+            ISD::Truncate => self
+                .visit_truncate(node)
+                .or_else(|| self.fold_trunc_of_extract(node))
+                .or_else(|| self.simplify_demanded(node)),
+            ISD::BuildVector => self.visit_build_vector(node),
             ISD::SignExtendInReg => self.visit_sext_in_reg(node),
             _ => None,
         }
@@ -5001,6 +5021,57 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         }
     }
 
+    /// `SDValue::reachesChainWithoutSideEffects`: `chain` is `dest`, or only
+    /// simple loads and token factors (two levels deep) lie between them.
+    fn reaches_chain_without_side_effects(
+        &self,
+        chain: SDValue,
+        dest: SDValue,
+        depth: u32,
+    ) -> bool {
+        if chain == dest {
+            return true;
+        }
+        if depth == 0 {
+            return false;
+        }
+        match self.dag.opcode(chain) {
+            ISD::Load if chain.res == 1 => match self.dag.node(chain).data {
+                NodeData::Mem(load) if load.is_simple() => {
+                    self.reaches_chain_without_side_effects(self.dag.operand(chain, 0), dest, depth - 1)
+                }
+                _ => false,
+            },
+            ISD::TokenFactor => (0..self.dag.node(chain).ops.len())
+                .any(|at| self.reaches_chain_without_side_effects(self.dag.operand(chain, at), dest, depth - 1)),
+            _ => false,
+        }
+    }
+
+    /// `visitSTORE`: "If this is a load followed by a store to the same
+    /// location, then the store is dead/noop" (looking through truncates),
+    /// when no store or call lies between the two.
+    fn store_of_its_own_load(
+        &self,
+        chain: SDValue,
+        value: SDValue,
+        ptr: SDValue,
+        info: MemInfo,
+    ) -> bool {
+        let mut loaded = value;
+        while self.dag.opcode(loaded) == ISD::Truncate {
+            loaded = self.dag.operand(loaded, 0);
+        }
+        if self.dag.opcode(loaded) != ISD::Load || loaded.res != 0 || !info.is_simple() {
+            return false;
+        }
+        let NodeData::Mem(load) = self.dag.node(loaded).data else { return false };
+        self.dag.operand(loaded, 1) == ptr
+            && load.mem_vt == info.mem_vt
+            && load.space == info.space
+            && self.reaches_chain_without_side_effects(chain, SDValue { node: loaded.node, res: 1 }, 2)
+    }
+
     /// `visitSTORE`'s two checks of the store the chain ends in
     /// ([L24849](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L24849)):
     /// the same value to the same place again is the chain itself, and a store
@@ -5147,6 +5218,9 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         }
         if let Some(done) = self.truncating_store_demanded_bits(node, chain, value, ptr, info) {
             return Some(done);
+        }
+        if self.store_of_its_own_load(chain, value, ptr, info) {
+            return Some(chain);
         }
         if let Some(done) = self.dead_preceding_store(node, chain, value, ptr, info) {
             return Some(done);

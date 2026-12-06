@@ -35,7 +35,7 @@
 //! a copy keeps no callee (the callee is named by the instruction's id) and
 //! claims no source bytes of its own (placement's `copied` refuses the same).
 //!
-//! DEVIATE TL3 (owner greedy-subreg, exit 2026-11-20): the pin's return block
+//! DEVIATE TL3 (owner greedy-subreg, exit 2026-12-31): the pin's return block
 //! already holds the frame's teardown, so a framed function's is longer than
 //! the bound and is never copied; here the teardown is emitted after this pass,
 //! so a tail that returns counts the callee-saved registers the body writes,

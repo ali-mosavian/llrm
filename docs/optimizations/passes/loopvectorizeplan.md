@@ -59,6 +59,14 @@ trip count allows 120 trips of 16).
   pin's -O2 leaves one. A known trip count keeps the pin's plan: gcc
   vectorizes those (particle -O2: 9,311 clocks vectorized, 73,733 with the
   101 trips left scalar).
+  Not an arm64 default (one binary, 4c69dd88bd, switch on against off): QB
+  -O2/-O3 bytes -2.0%/-1.9% (12 of 126 modules, none grows; `table.c` 2,104 to
+  644 B) and the 14 QB programs' instructions flat (-0.04%, A/A 0), but `bench/` kernels run +233% (sfm16_float), +80% (recsum), +46%
+  (stft_single), +20% (sieve) instructions and tests/run/c +97%
+  (vla_stack_restored). The losers' counts are large at run time (`V[400]`,
+  `composite[1024]`), the winners' small. A bound from the indexed array's
+  extent would separate `table.c` (6 entries), not `array.c` (255 dimensions);
+  the pin has no such bound (OB1).
 - VP8 closed: the loop-control prices are the pin's. The scalar loop pays
   its `add` and exit `icmp` (the phis, the branch and the address
   computations are free at throughput), the vector loop its

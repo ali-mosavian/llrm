@@ -237,9 +237,9 @@ pub struct DivPrices {
     /// the selector emits for it (`combineMul`'s nodes,
     /// `divide_product_clocks`).
     pub product: Option<ProductPrice>,
-    /// The same parts in code bytes, and what a byte is worth at speed (DEVIATE
-    /// SD446): where the target trades bytes for clocks (`rate` > 0, -O2/-O3
-    /// on m16) the divide is chosen by clocks plus bytes at that rate.
+    /// The same parts in code bytes, and what a byte is worth in size-optimized
+    /// code (DEVIATE SD446, `-Os` on m16): the divide is chosen by clocks plus
+    /// bytes at that rate; at speed the clocks decide, as the pin's.
     pub bytes: Option<DivBytes>,
 }
 
@@ -315,6 +315,9 @@ pub struct DagConfig {
     /// definitions, not declarations) although `dso_local_symbols` is off.
     /// Set for the 64-bit PIE only.
     pub defined_dso_local: bool,
+    /// This function's frame slots are addressed alone, never with an index
+    /// register (`AddrDag::frame_takes_index`).
+    pub frame_index_alone: bool,
     /// The 128-bit integer vector types have a register class (m64 with SSE2):
     /// the builder lowers a vector IR type only then; elsewhere it is
     /// refused as before.
@@ -424,6 +427,7 @@ impl Default for DagConfig {
             global_addresses_constant: false,
             dso_local_symbols: false,
             defined_dso_local: false,
+            frame_index_alone: false,
             vectors: false,
             absolute_symbols: false,
             pointer: EVT::I32,
@@ -2443,6 +2447,7 @@ impl SelectionDAG {
         self.cse_find(ISD::SetCC, &[vt], &[lhs, rhs, code], &NodeData::None).is_some()
     }
 
+    /// `SelectionDAG::getSelect`: a vector condition makes a `VSELECT`.
     pub fn get_select(
         &mut self,
         vt: EVT,
@@ -2450,7 +2455,8 @@ impl SelectionDAG {
         then: SDValue,
         other: SDValue,
     ) -> SDValue {
-        self.get_node(ISD::Select, vt, &[cond, then, other])
+        let op = if self.value_type(cond).is_vector() { ISD::VSelect } else { ISD::Select };
+        self.get_node(op, vt, &[cond, then, other])
     }
 
     /// `SDNode::dropFlags`: the flags in `drop` are cleared on the node, in

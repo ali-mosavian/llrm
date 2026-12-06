@@ -304,7 +304,11 @@ impl Tti for Mos6502 {
         true
     }
 
-    /// DEVIATE UNROLL-TRIAL (owner llrm-target-6502, exit 2026-12-05): the
+    /// DEVIATE UNROLL-TRIAL (owner llrm-target-6502, exit 2026-12-31; measured
+    /// 2026-12-06, the trial off (an env switch on one binary), 81 programs at
+    /// pad 0: +19,146 B at -Os (19 programs move), +16,020 B at -O1, +12,760 B
+    /// at -O2, +9,113 B at -O3; float_in_place_update +6,518 B,
+    /// int64_division +3,198 B at -Os): the
     /// pin's threshold of 300 counts IR instructions, about 4 a trip of a
     /// small loop; this target counts 15 units a trip (`LLRM_DEBUG=unroll`:
     /// `trips 64, size 15`), so the pin's reach is 300 * 15 / 4 = about 1100
@@ -354,7 +358,7 @@ impl Tti for Mos6502 {
     /// made LSR leave all of them (shrink_wrapped_frame: `n * i` a 32-bit
     /// multiply per trip, 56k of its 64k clocks). Not 16: with it the
     /// switch_* and byval_inline cells grew on both axes (DEVIATE LSR-N,
-    /// exit 2026-11-20).
+    /// owner 6502, exit 2026-12-31).
     ///
     /// 16 since 2026-11-10: `n8` made LSR leave every `p16` pointer and index,
     /// so `g[i]` over 54-byte rows called `__mulhi3` each trip (rep_count at

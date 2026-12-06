@@ -11,18 +11,18 @@ stosb     fill       m,r/r,r            8          rep_stos     s0=ax,s1=di,d1=d
 stosw     fill       m,r/r,r            16         rep_stos     s0=ax,s1=di,d1=di       es,-ax,ax*  -       DF/-            Stosw_m16_AX
 stosd     fill       m,r/r,r            32         rep_stos     s0=ax,s1=di,d1=di       es,-ax,ax*  -       DF/-            Stosd_m32_EAX
 stosq     fill       m,r/r,r            64         rep_stos     s0=ax,s1=di,d1=di       es,-ax,ax*  -       DF/-            Stosq_m64_RAX
-stosb     fill       m,r,r/r,r,r        8          rep_stos     s0=ax,s1=cx,s2=di,d1=di,d2=cx  es,-ax,ax*  rep     DF/-            Stosb_m8_AL
-stosw     fill       m,r,r/r,r,r        16         rep_stos     s0=ax,s1=cx,s2=di,d1=di,d2=cx  es,-ax,ax*  rep     DF/-            Stosw_m16_AX
-stosd     fill       m,r,r/r,r,r        32         rep_stos     s0=ax,s1=cx,s2=di,d1=di,d2=cx  es,-ax,ax*  rep     DF/-            Stosd_m32_EAX
-stosq     fill       m,r,r/r,r,r        64         rep_stos     s0=ax,s1=cx,s2=di,d1=di,d2=cx  es,-ax,ax*  rep     DF/-            Stosq_m64_RAX
+stosb     fill       m,r,r/r,r,r        8          rep_stos     s0=ax,s1=cx,s2=di,d1=di,d2=cx  es,-ax,ax*  -       DF/-            Stosb_m8_AL
+stosw     fill       m,r,r/r,r,r        16         rep_stos     s0=ax,s1=cx,s2=di,d1=di,d2=cx  es,-ax,ax*  -       DF/-            Stosw_m16_AX
+stosd     fill       m,r,r/r,r,r        32         rep_stos     s0=ax,s1=cx,s2=di,d1=di,d2=cx  es,-ax,ax*  -       DF/-            Stosd_m32_EAX
+stosq     fill       m,r,r/r,r,r        64         rep_stos     s0=ax,s1=cx,s2=di,d1=di,d2=cx  es,-ax,ax*  -       DF/-            Stosq_m64_RAX
 movsb     copy       m,r,r/r,r          8          rep_movs     s0=si,s1=di,d1=si,d2=di  ds,es   -       DF/-            Movsb_m8_m8
 movsw     copy       m,r,r/r,r          16         rep_movs     s0=si,s1=di,d1=si,d2=di  ds,es   -       DF/-            Movsw_m16_m16
 movsd     copy       m,r,r/r,r          32         rep_movs     s0=si,s1=di,d1=si,d2=di  ds,es   -       DF/-            Movsd_m32_m32
 movsq     copy       m,r,r/r,r          64         rep_movs     s0=si,s1=di,d1=si,d2=di  ds,es   -       DF/-            Movsq_m64_m64
-movsb     copy       m,r,r,r/r,r,r      8          rep_movs     s0=cx,s1=si,s2=di,d1=si,d2=di,d3=cx  ds,es   rep     DF/-            Movsb_m8_m8
-movsw     copy       m,r,r,r/r,r,r      16         rep_movs     s0=cx,s1=si,s2=di,d1=si,d2=di,d3=cx  ds,es   rep     DF/-            Movsw_m16_m16
-movsd     copy       m,r,r,r/r,r,r      32         rep_movs     s0=cx,s1=si,s2=di,d1=si,d2=di,d3=cx  ds,es   rep     DF/-            Movsd_m32_m32
-movsq     copy       m,r,r,r/r,r,r      64         rep_movs     s0=cx,s1=si,s2=di,d1=si,d2=di,d3=cx  ds,es   rep     DF/-            Movsq_m64_m64
+movsb     copy       m,r,r,r/r,r,r      8          rep_movs     s0=cx,s1=si,s2=di,d1=si,d2=di,d3=cx  ds,es   -       DF/-            Movsb_m8_m8
+movsw     copy       m,r,r,r/r,r,r      16         rep_movs     s0=cx,s1=si,s2=di,d1=si,d2=di,d3=cx  ds,es   -       DF/-            Movsw_m16_m16
+movsd     copy       m,r,r,r/r,r,r      32         rep_movs     s0=cx,s1=si,s2=di,d1=si,d2=di,d3=cx  ds,es   -       DF/-            Movsd_m32_m32
+movsq     copy       m,r,r,r/r,r,r      64         rep_movs     s0=cx,s1=si,s2=di,d1=si,d2=di,d3=cx  ds,es   -       DF/-            Movsq_m64_m64
 
 # The sign extension of rax into rdx before a quadword divide.
 cqo       extend     r/r                64         cdq          s0=ax,d0=dx             -       -       -/-             Cqo
@@ -60,6 +60,8 @@ not    unary    rm/^0    64    alu_rr    -    -    -    -/-    Not_rm{w}
 # bsf, bsr: as x86-m32's (flat alu_rr, `cond`: the destination is untouched for a zero source), at 64 bits.
 bsf    binary    r/^0,rm    64    alu_rr    -    -    cond    -/OF,SF,ZF,AF,CF,PF    Bsf_r{w}_rm{w}
 bsr    binary    r/^0,rm    64    alu_rr    -    -    cond    -/OF,SF,ZF,AF,CF,PF    Bsr_r{w}_rm{w}
+# bswap: x86-m32's 32-bit form, at 64 bits (`BSWAP64r`; there was no form, and `__builtin_bswap64` stopped the compile).
+bswap    unary    r/^0    64    alu_rr    -    -    -    -/-    Bswap_r64
 inc    unary    rm/^0    64    alu_rr    -    -    -    -/OF,SF,ZF,AF,PF    Inc_rm{w}
 dec    unary    rm/^0    64    alu_rr    -    -    -    -/OF,SF,ZF,AF,PF    Dec_rm{w}
 imul    mul    r/^0,rmi    64    imul_r32    -    -    -    -/OF,SF,ZF,AF,CF,PF    Imul_r{w}_rm{w}
@@ -123,6 +125,18 @@ psubq	binary	x/^0,xm	128	sse_logic	-	idiom,same	-	-/-	Psubq_xmm_xmmm128
 pmullw	binary	x/^0,xm	128	sse_arith	-	same	-	-/-	Pmullw_xmm_xmmm128
 pmulhw	binary	x/^0,xm	128	sse_arith	-	same	-	-/-	Pmulhw_xmm_xmmm128
 pmulhuw	binary	x/^0,xm	128	sse_arith	-	same	-	-/-	Pmulhuw_xmm_xmmm128
+pminub	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pminub_xmm_xmmm128
+pmaxub	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pmaxub_xmm_xmmm128
+pminsw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pminsw_xmm_xmmm128
+pmaxsw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pmaxsw_xmm_xmmm128
+paddusb	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Paddusb_xmm_xmmm128
+paddusw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Paddusw_xmm_xmmm128
+paddsb	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Paddsb_xmm_xmmm128
+paddsw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Paddsw_xmm_xmmm128
+psubusb	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Psubusb_xmm_xmmm128
+psubusw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Psubusw_xmm_xmmm128
+psubsb	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Psubsb_xmm_xmmm128
+psubsw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Psubsw_xmm_xmmm128
 psllw	binary	x/^0,i	128	sse_arith	-	-	-	-/-	Psllw_xmm_imm8
 pslld	binary	x/^0,i	128	sse_arith	-	-	-	-/-	Pslld_xmm_imm8
 psllq	binary	x/^0,i	128	sse_arith	-	-	-	-/-	Psllq_xmm_imm8
@@ -174,6 +188,7 @@ movq	extend	r/x	64	sse_move	-	-	-	-/-	Movq_rm64_xmm
 movq_x	extend	x/r	64	sse_move	-	-	-	-/-	Movq_xmm_rm64
 movq_x	extend	x/m	64	sse_move	-	-	-	-/-	Movq_xmm_xmmm64
 movq_x	extend	m/x	64	sse_move	-	-	-	-/-	Movq_xmmm64_xmm
+movlpd	move	m/x	64	sse_move	-	-	-	-/-	Movlpd_m64_xmm
 movd	extend	r/x	32	sse_move	-	-	-	-/-	Movd_rm32_xmm
 movd_x	extend	x/r	32	sse_move	-	-	-	-/-	Movd_xmm_rm32
 movd_x	extend	x/m	32	sse_move	-	-	-	-/-	Movd_xmm_rm32

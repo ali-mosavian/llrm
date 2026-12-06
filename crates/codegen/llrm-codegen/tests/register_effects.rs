@@ -84,10 +84,12 @@ fn by_decoding(
                 writes.extend(_lanes(regs, *register));
             }
         }
-        // `rep` counts its register down to where it stops, which iced calls a
-        // conditional write.
+        // iced calls what `rep` counts and advances (ECX, ESI, EDI) a
+        // conditional write; the pin's `Defs` are plain ([ECX,EDI,ESI],
+        // X86InstrCompiler.td:388 `REP_MOVSB_32`).
         if insn.has_rep_prefix() || insn.has_repe_prefix() || insn.has_repne_prefix() {
-            for (register, _) in used.iter().filter(|(register, _)| register.full_register32() == RegId::ECX) {
+            let conditional = [OpAccess::CondWrite, OpAccess::ReadCondWrite];
+            for (register, _) in used.iter().filter(|(_, access)| conditional.contains(access)) {
                 writes.extend(_lanes(regs, *register));
             }
         }

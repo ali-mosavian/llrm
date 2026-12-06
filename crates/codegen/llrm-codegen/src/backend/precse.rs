@@ -464,7 +464,7 @@ impl Walk<'_> {
         }
         // Heuristic 1: a cheap computation is shared only when the definition
         // is local or in an immediate predecessor (`CSBB->isSuccessor(BB)`).
-        // DEVIATE CSE7 (owner anyisa, exit 2026-11-20): a `lea` counts as cheap
+        // DEVIATE CSE7 (owner anyisa, exit 2026-12-31): a `lea` counts as cheap
         // here. The pin's `LEA32r` is not `isAsCheapAsAMove`, so it shares one
         // at any distance and its allocator splits the long range; ours spilled
         // (x_life -O3 +2.6% clk: `lea eax, _g[ecx]` shared across a loop held a
@@ -1024,7 +1024,7 @@ pub fn shared_constrained(
             let mut key = keyed(&walk);
             let mut found = walk.table.get(&key).copied();
             // Copy propagation finds more of them (`ProcessBlockCSE`).
-            // DEVIATE CSE6 (owner anyisa, exit 2026-11-20): not into a `lea`.
+            // DEVIATE CSE6 (owner anyisa, exit 2026-12-31): not into a `lea`.
             // Its base and index then read the copy's source while the copy
             // lives on for its other readers, two values where there was one
             // (m32 quicksort -O3: 201611 -> 221218 clk, 1261 -> 1359 B, 45

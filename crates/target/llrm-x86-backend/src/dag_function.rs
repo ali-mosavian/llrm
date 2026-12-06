@@ -1034,7 +1034,9 @@ fn div_prices(
         margin: costs.divide_margin,
         product: Some(llrm_codegen::backend::selectiondag::dag::ProductPrice(std::rc::Rc::new(product))),
         bytes: {
-            let rate = cpu.speed_milliclocks_per_byte_on(machine);
+            // Size-optimized code only (`optsize`, the function's own): at
+            // speed the pin's clocks decide.
+            let rate = cpu.size_milliclocks_per_byte();
             let size = machine.size_costs();
             (rate > 0 && machine.tti().is_some_and(|tti| tti.divide_by_bytes())).then(|| {
                 llrm_codegen::backend::selectiondag::dag::DivBytes {
@@ -1349,6 +1351,12 @@ fn selected_in(
             over_aligned.push((frame.locals.borrow()[index].0, align));
         }
     }
+    // A realigned real-mode frame reaches its slots as `[esp+n]`, which no
+    // 16-bit index joins: a slot's address is made alone, by `lea`. FastISel
+    // forms `[bp+si]`, so such a function takes the DAG.
+    let slots_alone = m16 && !over_aligned.is_empty();
+    let mut builder_target = builder_target;
+    builder_target.dag.frame_index_alone = slots_alone;
     // `LowerFormalArguments`' register save area: 6 * 8 bytes of integer
     // registers and 8 * 16 of vector ones.
     if m64 && module.signature(function.ty).2 && positional.is_none() {
@@ -1372,8 +1380,7 @@ fn selected_in(
         has_frame_pointer: true,
         multiply_early_out,
         address_mode,
-    })
-    .with_shared_immediates_in_registers(!machine.tti().is_some_and(|tti| tti.immediate_forms_at_size()));
+    });
     let selector = Selector::new(if m16 {
         x86_m16::TABLE
     } else if m64 {
@@ -1391,7 +1398,12 @@ fn selected_in(
     // after the block that made it and its LIR blocks belong to that block's
     // range, where the phis of its successors look for their edges.
     let mut work: Vec<(BlockId, BlockId, llrm_codegen::backend::selectiondag::builder::BlockDag)> = Vec::new();
-    let mut fast_blocks = (!cpu.optimized && super::fastisel::enabled())
+    // Fast selection reads every near pointer through DS.
+    let apart = llrm_codegen::backend::selectiondag::stack_address::apart(function, &arch.layout().spaces.roles);
+    if apart && let Some(why) = llrm_codegen::backend::selectiondag::stack_address::refusal(module, function, &layout) {
+        return refuse(why);
+    }
+    let mut fast_blocks = (!cpu.optimized && !slots_alone && !apart && super::fastisel::enabled())
         .then(|| {
             super::fastisel::build_all(
                 module,
@@ -1516,10 +1528,6 @@ fn selected_in(
     let sse2 = arch.scalar_sse();
     // The function's one `BranchProbabilityInfo`: the builder's edge
     // probabilities read the same one (the pin has it as an analysis).
-    // The divide weighs its bytes by the block's frequency too (SD446), whether
-    // or not the multiplies are priced by clocks alone (m16): without it
-    // every divide was priced as run once.
-    let divide_bytes = mul_rate > 0 && machine.tti().is_some_and(|tti| tti.divide_by_bytes());
     // MUL-HOT (no target sets it): see `X86Lowering::hot_chains`.
     let hot_mul = cpu.size && !cpu.min_size && machine.tti().is_some_and(|tti| tti.mul_chains_hot_at_size());
     // How often the function runs per run of the program, from its direct
@@ -1530,7 +1538,7 @@ fn selected_in(
     } else {
         1.0
     };
-    let frequencies = (chain_rate > 0 || divide_bytes || hot_mul).then(|| {
+    let frequencies = (chain_rate > 0 || hot_mul).then(|| {
         let bpi = info
             .bpi
             .get_or_insert_with(

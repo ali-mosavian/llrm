@@ -1227,6 +1227,96 @@ b0:
     assert_eq!(copies, 1, "{copies} copies of down in top:\n{top}");
 }
 
+/// The calls of every member of a component are decided before any member is
+/// simplified (`InlinerPass::run` takes the whole SCC's calls, the function
+/// passes follow): `expr_args` was copied into `var_leaf` (QB m32 -O2) at cost
+/// 205 on a body whose own calls had been simplified into 25 instructions,
+/// where the pin met it with its calls still to take (260, over the bar of 225)
+/// and kept the call. Here two members call `h`; when the first body is
+/// simplified, the second must not still hold its call.
+#[test]
+fn test_no_member_of_a_component_is_simplified_before_every_member_took_its_calls() {
+    use llrm_mir::program::ProgramPass;
+    let mut module = parsed(
+        "define internal i32 @h(i32 %x) {
+b0:
+  %y = add i32 %x, 1
+  ret i32 %y
+}
+
+define i32 @a(i32 %n) {
+b0:
+  %p = call i32 @h(i32 %n)
+  %pos = icmp sgt i32 %n, 0
+  br i1 %pos, label %down, label %out
+
+down:
+  %r = call i32 @b(i32 %p)
+  ret i32 %r
+
+out:
+  ret i32 %p
+}
+
+define i32 @b(i32 %n) {
+b0:
+  %q = call i32 @h(i32 %n)
+  %pos = icmp sgt i32 %n, 0
+  br i1 %pos, label %down, label %out
+
+down:
+  %r = call i32 @a(i32 %q)
+  ret i32 %r
+
+out:
+  ret i32 %q
+}
+
+define i32 @top(i32 %n) {
+b0:
+  %r = call i32 @a(i32 %n)
+  ret i32 %r
+}
+",
+    );
+    let held = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = std::rc::Rc::clone(&held);
+    llrm_mir::program::Program::lend(
+        &mut module,
+        std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()),
+        |program: &mut llrm_mir::program::Program| {
+            let mut walk = crate::walk::Walk {
+                promote_rate: None,
+                rerun_unchanged: true,
+                speed_rate: true,
+                inline: crate::inline::Threshold::default(),
+                simplify: Box::new(move |module, _, id, _| {
+                    if !matches!(module.global(id).name.as_deref(), Some("a" | "b")) {
+                        return;
+                    }
+                    let calls = module
+                        .functions()
+                        .flat_map(|(_, _, function)| {
+                            function
+                                .walk()
+                                .filter_map(|(_, inst)| llrm_mir::memory::callee(&module.context, function, inst))
+                                .collect::<Vec<_>>()
+                        })
+                        .filter(|&callee| module.global(callee).name.as_deref() == Some("h"))
+                        .count();
+                    seen.borrow_mut().push((module.global(id).name.as_deref().unwrap_or("?").to_owned(), calls));
+                }),
+            };
+            walk.run(program, &mut Default::default())
+        },
+    )
+    .and_then(|done| done)
+    .expect("the walk runs");
+    let held = held.borrow();
+    assert!(!held.is_empty(), "nothing was simplified");
+    assert_eq!(held[0].1, 0, "a member was simplified while another still held its call of h: {held:?}");
+}
+
 /// What the copies a call peels add is capped at gcc's recursive growth
 /// limit: two calls in exclusive branches (recpow's shape) double the copies
 /// at each level, 32 copies and 8203 bytes at -O1 before the cap, 20 after.
@@ -3876,6 +3966,71 @@ fn test_arm64_makes_no_ipa_cp_clones_unless_asked() {
     assert_ne!(run(Some(true)), asked_not, "the premise: the clones change this module");
 }
 
+/// arm64's default -O3 refused the loop-hint copy for a bound past 16 trips
+/// (an x86-m64 size fix), so the default and `-fipa-cp-clone`
+/// differed; no arm64 module or bench program is smaller or faster for it.
+#[test]
+fn test_arm64_default_clones_a_loop_bound_past_16_trips_as_the_flag_does() {
+    // Too big to inline at two calls, small enough once copied for one.
+    let body: String = (1..=120)
+        .map(|n| {
+            format!(
+                "  %m{n} = {} i32 %m{}, {}\n",
+                if n % 2 == 1 { "mul" } else { "xor" },
+                n - 1,
+                if n % 2 == 1 { "%x" } else { "%i" }
+            )
+        })
+        .collect();
+    let text = "define internal i32 @g(i32 %n, i32 %x) {
+b0:
+  br label %head
+
+head:
+  %i = phi i32 [ 0, %b0 ], [ %next, %body ]
+  %acc = phi i32 [ %x, %b0 ], [ %mixed, %body ]
+  %more = icmp slt i32 %i, %n
+  br i1 %more, label %body, label %done
+
+body:
+  %m0 = add i32 %acc, %i
+BODY  %mixed = add i32 %m120, %i
+  %next = add i32 %i, 1
+  br label %head
+
+done:
+  ret i32 %acc
+}
+
+define i32 @f(i32 %x) {
+b0:
+  %a = call i32 @g(i32 400, i32 %x)
+  %b = call i32 @g(i32 500, i32 %x)
+  %s = add i32 %a, %b
+  ret i32 %s
+}
+"
+    .replace("BODY", &body);
+    let run = |cp_clone: Option<bool>| {
+        let mut module = parsed(&text);
+        let mut options = crate::pipeline::Options::standard();
+        options.limits.target_percent = 200;
+        options.inline.cp_clone = cp_clone;
+        let applied = crate::pipeline::Applied { options, ..Default::default() };
+        llrm_mir::program::Program::lend(
+            &mut module,
+            std::rc::Rc::new(llrm_arm64::machine::Arm64Machine { platform: llrm_arm64::machine::Platform::Linux }),
+            |program: &mut llrm_mir::program::Program| crate::pipeline::applied(program, &applied),
+        )
+        .and_then(|done| done)
+        .expect("the pipeline runs");
+        llrm_mir::print::module(&module)
+    };
+    let asked = run(Some(true));
+    assert_ne!(run(Some(false)), asked, "the premise: the clones change this module");
+    assert_eq!(run(None), asked);
+}
+
 /// A pass translated from gcc names its gcc source by a link to gcc's git tree,
 /// and its file carries the licence gcc's source has. #10096 merged `ree.rs`
 /// with the link and no header.
@@ -4218,4 +4373,82 @@ out:
     let text = llrm_mir::print::module(&module);
     let top = text.split("define").find(|one| one.contains("@top(")).expect("@top");
     assert!(top.contains("call void @work"), "work was copied for clocks it does not save:\n{top}");
+}
+
+/// A walk down a list that calls itself first and works after (QB rtinit.c's
+/// `run_down`), and a dispatcher that calls it from a branch.
+const LIST_WALK: &str = "%Comp = type { ptr, [8 x ptr] }
+@comps = global ptr null
+
+define internal void @down(ptr %c, i32 %slot) {
+b0:
+  %live = icmp ne ptr %c, null
+  br i1 %live, label %body, label %out
+
+body:
+  %nextp = getelementptr inbounds %Comp, ptr %c, i32 0, i32 0
+  %next = load ptr, ptr %nextp
+  call void @down(ptr %next, i32 %slot)
+  %fp = getelementptr inbounds %Comp, ptr %c, i32 0, i32 1, i32 %slot
+  %f = load ptr, ptr %fp
+  %has = icmp ne ptr %f, null
+  br i1 %has, label %run, label %out
+
+run:
+  call void %f()
+  br label %out
+
+out:
+  ret void
+}
+
+define void @dispatch(i32 %slot) {
+b0:
+  %late = icmp uge i32 %slot, 4
+  br i1 %late, label %rec, label %out
+
+rec:
+  %c = load ptr, ptr @comps
+  call void @down(ptr %c, i32 %slot)
+  br label %out
+
+out:
+  ret void
+}
+";
+
+/// QB rtinit.c at -O2 was 523 B at m32 against clang's 221 (766 against 238 at
+/// m64): `run_down` was copied into itself two deep and into its caller
+/// `qb_dispatch` nine deep (a chain of `test; mov [esp+x]`) for a call that
+/// runs once per component at start-up. A linear recursion's copies remove its
+/// calls and nothing else, so their depth is what the calls they remove pay
+/// for at the target's byte price (`Tti::recursion_milliclocks_per_byte`): the
+/// site's frequency is below one and no level pays. One indirect call of the
+/// walk's body per copy.
+#[test]
+fn test_a_list_walk_called_from_a_branch_is_not_copied_into_itself_or_its_caller_at_m32() {
+    let mut module = parsed(LIST_WALK);
+    llrm_mir::program::Program::lend(
+        &mut module,
+        // A 486: a 16-byte line filled in 5 clocks, a call 3 and a return 5.
+        m32_priced(llrm_mir::target::OperationCosts {
+            cache_line: 16,
+            line_fill_clocks: 5,
+            call: 3,
+            return_: 5,
+            argument: 2,
+            ..Default::default()
+        }),
+        |program: &mut llrm_mir::program::Program| {
+            crate::pipeline::applied(
+                program,
+                &crate::pipeline::Applied { options: crate::pipeline::Options::default(), ..Default::default() },
+            )
+        },
+    )
+    .and_then(|done| done)
+    .expect("the pipeline runs");
+    let text = llrm_mir::print::module(&module);
+    let indirect = text.matches("call void %").count();
+    assert!(indirect <= 2, "{indirect} copies of the body run `f`:\n{text}");
 }

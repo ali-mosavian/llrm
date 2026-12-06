@@ -183,8 +183,6 @@ pub struct Tuned {
     pub fast_sqrt: bool,
     /// `Tti::is_fcmp_ord_cheaper_than_fcmp_zero` is false, as X86's.
     pub ord_dear: bool,
-    /// `Tuning::partial_libcalls_skip_at_size`.
-    pub skip_partial_at_size: bool,
     /// `Tuning::price_fills`.
     pub price_fills: bool,
     /// No constant memset is stored inline: every fill is a `rep stos`.
@@ -218,7 +216,6 @@ pub struct Flagged {
     pub cheap_ctlz: bool,
     pub fast_sqrt: bool,
     pub ord_dear: bool,
-    pub skip_partial_at_size: bool,
     pub no_cmov: bool,
     pub no_global_base: bool,
     pub fills_pattern_at_speed: bool,
@@ -273,10 +270,6 @@ impl llrm_mir::tti::Tti for Flagged {
         ty: tti::Ty,
     ) -> bool {
         self.fast_sqrt && matches!(ty, tti::Ty::Double | tti::Ty::Float)
-    }
-
-    fn partial_libcalls_skip_at_size(&self) -> bool {
-        self.skip_partial_at_size
     }
 
     fn is_fcmp_ord_cheaper_than_fcmp_zero(
@@ -491,8 +484,7 @@ impl llrm_mir::target::Machine for Tuned {
             || self.unswitch_threshold.is_some()
             || self.ext_loads_free
             || self.split_paths
-            || self.cold_outer_chrec
-            || self.skip_partial_at_size)
+            || self.cold_outer_chrec)
             .then(|| {
                 std::rc::Rc::new(Flagged {
                     exit_ne: self.exit_ne,
@@ -511,7 +503,6 @@ impl llrm_mir::target::Machine for Tuned {
                     fast_sqrt: self.fast_sqrt,
                     second_ipsccp: self.second_ipsccp,
                     ord_dear: self.ord_dear,
-                    skip_partial_at_size: self.skip_partial_at_size,
                     soft_float: false,
                     ext_loads_free: self.ext_loads_free,
                     split_paths: self.split_paths,
@@ -691,5 +682,123 @@ impl llrm_mir::target::Machine for FloatFile {
 
     fn address_forms(&self) -> Vec<llrm_mir::target::AddressForm> {
         self.inner.address_forms()
+    }
+}
+
+/// `TargetTransformInfoImplBase`'s prices, which the pin's `opt` has with no
+/// target: `Basic`'s, but an identity bitcast (the predicate info's copy) is
+/// free, a division or remainder is expensive, a float operation takes 3 to
+/// finish, and an intrinsic that is not free is one unit.
+pub struct NoTarget;
+
+impl tti::Tti for NoTarget {
+    fn cmp_sel_cost(
+        &self,
+        op: tti::CmpSel,
+        ty: tti::Ty,
+        kind: tti::CostKind,
+    ) -> tti::Cost {
+        tti::Basic.cmp_sel_cost(op, ty, kind)
+    }
+
+    fn memory_op_cost(
+        &self,
+        op: tti::MemoryOp,
+        ty: tti::Ty,
+        kind: tti::CostKind,
+        stored_constant: bool,
+    ) -> tti::Cost {
+        tti::Basic.memory_op_cost(op, ty, kind, stored_constant)
+    }
+
+    fn cf_instr_cost(
+        &self,
+        phi: bool,
+        kind: tti::CostKind,
+    ) -> tti::Cost {
+        tti::Basic.cf_instr_cost(phi, kind)
+    }
+
+    fn int_imm_cost(
+        &self,
+        imm: i128,
+        bits: u32,
+    ) -> tti::Cost {
+        tti::Basic.int_imm_cost(imm, bits)
+    }
+
+    fn int_imm_cost_inst(
+        &self,
+        op: tti::ImmUser,
+        index: u32,
+        imm: i128,
+        bits: u32,
+    ) -> tti::Cost {
+        tti::Basic.int_imm_cost_inst(op, index, imm, bits)
+    }
+
+    fn is_truncate_free(
+        &self,
+        from: tti::Ty,
+        to: tti::Ty,
+    ) -> bool {
+        tti::Basic.is_truncate_free(from, to)
+    }
+
+    fn is_legal_addressing_mode(
+        &self,
+        gv: bool,
+        offset: i64,
+        base: bool,
+        scale: i64,
+    ) -> bool {
+        tti::Basic.is_legal_addressing_mode(gv, offset, base, scale)
+    }
+
+    fn cast_cost(
+        &self,
+        op: tti::CastKind,
+        dst: tti::Ty,
+        src: tti::Ty,
+        kind: tti::CostKind,
+    ) -> tti::Cost {
+        if op == tti::CastKind::BitCast && dst == src {
+            tti::Cost::FREE
+        } else {
+            tti::Basic.cast_cost(op, dst, src, kind)
+        }
+    }
+
+    fn arithmetic_cost(
+        &self,
+        op: tti::ArithOp,
+        ty: tti::Ty,
+        kind: tti::CostKind,
+        first: tti::OperandInfo,
+        second: tti::OperandInfo,
+    ) -> tti::Cost {
+        match (op, ty) {
+            (
+                tti::ArithOp::SDiv
+                | tti::ArithOp::UDiv
+                | tti::ArithOp::SRem
+                | tti::ArithOp::URem
+                | tti::ArithOp::FDiv
+                | tti::ArithOp::FRem,
+                _,
+            ) => tti::Cost::EXPENSIVE,
+            (_, tti::Ty::Float | tti::Ty::Double | tti::Ty::X87) if kind == tti::CostKind::Latency => tti::Cost::of(3),
+            _ => tti::Basic.arithmetic_cost(op, ty, kind, first, second),
+        }
+    }
+
+    fn intrinsic_cost(
+        &self,
+        name: &str,
+        _: Option<tti::Ty>,
+        _: &[tti::Ty],
+        _: tti::CostKind,
+    ) -> tti::Cost {
+        if tti::is_free_intrinsic(name) { tti::Cost::FREE } else { tti::Cost::BASIC }
     }
 }

@@ -128,11 +128,6 @@ pub struct BuilderTarget {
     /// convention and the symbol a call of it uses (`options.libcalls`); none
     /// given, the names its `c.toml` states.
     pub libcalls: Option<Vec<(String, u32, String)>>,
-    /// The runtime's `memcpy`, `memmove` and `memset` return their
-    /// destination (as the C library's do), so a later use of the
-    /// intrinsic's destination reads the call's result, not a copy kept
-    /// across the call (the pin drops the result, MEMLIB-RETURNED).
-    pub mem_libcalls_return_dest: bool,
     /// The stack alignment `alloca` rounds to, when not the target's own: the
     /// pin's i486-linux goldens say 16.
     pub stack_align: Option<u64>,
@@ -602,7 +597,6 @@ impl BuilderTarget {
             min_argument_bits: 32,
             soft_float: false,
             libcalls: None,
-            mem_libcalls_return_dest: false,
             stack_align: None,
             max_alloca_align: None,
             va_arg_align_cap: None,
@@ -1034,6 +1028,24 @@ fn cond_code(predicate: IntPredicate) -> CondCode {
 }
 
 impl Builder<'_> {
+    /// `EVT::getVectorVT` of a whole-byte lane: the type legalizer widens a
+    /// lane count no `MVT` has to the next power of two, and splits a power of
+    /// two (`<64 x i32>`) to the vectors a register class holds.
+    fn vector_type(
+        lane: MVT,
+        count: u32,
+    ) -> Option<EVT> {
+        if let Some(vector) = MVT::vector(lane, count) {
+            return Some(EVT::Simple(vector));
+        }
+        let held = if count.is_power_of_two() {
+            count > 1 && MVT::vectors().any(|vector| vector.element() == Some(lane))
+        } else {
+            MVT::vector(lane, count.next_power_of_two()).is_some()
+        };
+        (EVT::Simple(lane).size_in_bits() % 8 == 0 && held).then(|| EVT::vector(lane, count))
+    }
+
     fn type_of(
         &self,
         ty: TypeId,
@@ -1060,21 +1072,12 @@ impl Builder<'_> {
                     // A lane count no `MVT` has (`<3 x i8>`) is an extended
                     // vector type: the type legalizer widens it.
                     Type::Int(bits) => MVT::integer(*bits)
-                        .and_then(|lane| {
-                            MVT::vector(lane, *count)
-                                .map(EVT::Simple)
-                                .or_else(
-                                    || (EVT::Simple(lane).size_in_bits() % 8 == 0
-                                        && !count.is_power_of_two()
-                                        && MVT::vector(lane, count.next_power_of_two()).is_some())
-                                    .then(|| EVT::vector(lane, *count)),
-                                )
-                        })
+                        .and_then(|lane| Self::vector_type(lane, *count))
                         .ok_or(Refused("vector with no register class")),
                     // `v4f32`, `v2f64`
                     Type::Float(kind @ (llrm_mir::types::FloatKind::Float | llrm_mir::types::FloatKind::Double)) => {
                         let lane = if matches!(kind, llrm_mir::types::FloatKind::Float) { MVT::F32 } else { MVT::F64 };
-                        MVT::vector(lane, *count).map(EVT::Simple).ok_or(Refused("vector with no register class"))
+                        Self::vector_type(lane, *count).ok_or(Refused("vector with no register class"))
                     }
                     _ => Err(Refused("vector with no register class")),
                 }
@@ -1112,14 +1115,18 @@ impl Builder<'_> {
         &self,
         vt: EVT,
     ) -> Result<(EVT, usize), Refused> {
-        let (EVT::Simple(mvt), true) = (vt, vt.is_vector()) else {
-            return Err(Refused("vector with no register class"));
+        let refused = Refused("vector with no register class");
+        let (element, mut lanes) = match vt {
+            EVT::Simple(mvt) if vt.is_vector() => {
+                if let Some(&(_, register)) = self.target.vector_registers.iter().find(|&&(from, _)| from == mvt) {
+                    return Ok((EVT::Simple(register), 1));
+                }
+                (mvt.element().ok_or(refused)?, mvt.lanes().ok_or(refused)?)
+            }
+            EVT::Vector(element, lanes) if lanes.is_power_of_two() => (element, lanes),
+            _ => return Err(refused),
         };
-        if let Some(&(_, register)) = self.target.vector_registers.iter().find(|&&(from, _)| from == mvt) {
-            return Ok((EVT::Simple(register), 1));
-        }
-        let element = mvt.element().ok_or(Refused("vector with no register class"))?;
-        let (mut lanes, mut count) = (mvt.lanes().ok_or(Refused("vector with no register class"))?, 1usize);
+        let mut count = 1usize;
         loop {
             match MVT::vector(element, lanes) {
                 Some(half) if self.target.legal_vectors.contains(&half) => return Ok((EVT::Simple(half), count)),
@@ -2340,7 +2347,7 @@ impl Builder<'_> {
                 variadic,
                 direct,
                 first,
-                arguments,
+                &arguments.iter().copied().map(Some).collect::<Vec<_>>(),
                 &as_caller,
                 unused_x87_result,
             )
@@ -3288,7 +3295,7 @@ impl Builder<'_> {
         }
         // No FPU: a float comes back as the integer of its width.
         let soft = self.softens(vt);
-        if vt.is_floating_point() && !soft {
+        if (vt.is_floating_point() && !soft) || (vt.is_vector() && plan.float_result.is_some()) {
             return Ok(Some(self.float_call_result(vt, plan.float_result, chain, glue)));
         }
         let float_vt = vt;
@@ -3556,7 +3563,7 @@ impl Builder<'_> {
             } else {
                 (value, vt)
             };
-            if let (true, Some(xmm)) = (vt.is_floating_point(), self.convention.float_result) {
+            if let (true, Some(xmm)) = (vt.is_floating_point() || vt.is_vector(), self.convention.float_result) {
                 // `LowerReturn` with SSE: copied to the vector register
                 let copy = self.dag.get_copy_to_phys_reg(chain, xmm, value, glue);
                 chain = SDValue { node: copy.node, res: 0 };
@@ -3896,7 +3903,15 @@ impl Builder<'_> {
             return Ok(self.join_parts(vt, &pieces, pointer));
         }
         let copy = self.dag.get_copy_from_reg(entry, reg, reg_vt);
-        Ok(if reg_vt == vt { copy } else { self.dag.get_node(ISD::Truncate, vt, &[copy]) })
+        Ok(if reg_vt == vt {
+            copy
+        } else if vt.is_vector() && vt.lanes() != reg_vt.lanes() {
+            // `getCopyFromParts`: a widened vector's low lanes.
+            let zero = self.dag.get_constant(0, EVT::I64);
+            self.dag.get_node(ISD::ExtractSubvector, vt, &[copy, zero])
+        } else {
+            self.dag.get_node(ISD::Truncate, vt, &[copy])
+        })
     }
 
     /// `LowerArguments`: an argument that is a `CopyFromReg` of a virtual
@@ -4025,7 +4040,20 @@ impl Builder<'_> {
         } else {
             extend
         };
-        let value = if reg_vt == vt { value } else { self.dag.get_node(extend, reg_vt, &[value]) };
+        let value = if reg_vt == vt {
+            value
+        } else if vt.is_vector() && vt.lanes() != reg_vt.lanes() {
+            // `getCopyToPartsVector`: a vector the register holds more lanes
+            // of is the low lanes of an undefined one.
+            if reg_vt.lanes() % vt.lanes() != 0 {
+                return Err(Refused("a vector the register holds a fraction of more lanes of"));
+            }
+            let rest = vec![self.dag.get_undef(vt); (reg_vt.lanes() / vt.lanes() - 1) as usize];
+            let pieces: Vec<SDValue> = std::iter::once(value).chain(rest).collect();
+            self.dag.get_node(ISD::ConcatVectors, reg_vt, &pieces)
+        } else {
+            self.dag.get_node(extend, reg_vt, &[value])
+        };
         Ok(self.dag.get_copy_to_reg(chain, reg, value))
     }
 
@@ -4401,15 +4429,10 @@ impl Builder<'_> {
         pointer: Operand,
     ) -> SDValue {
         let (base, _) = llrm_mir::valuetracking::underlying(&self.module.context, self.layout, self.function, pointer);
-        let framed = matches!(
-            base,
-            Operand::Value(value) if matches!(
-                self.function.value(value).def,
-                ValueDef::Instruction(def) if matches!(self.function.instruction(def).opcode, Opcode::Alloca { .. })
-            )
-        );
         match base {
-            _ if framed => self.stack_selector(),
+            _ if super::stack_address::in_stack(self.module, self.function, self.layout, pointer) => {
+                self.stack_selector()
+            }
             Operand::Constant(id) => match self.module.context.get(id).kind {
                 ConstantKind::Global(global) => self.segment_of(Some(global.0)),
                 _ => self.segment_of(None),
@@ -4603,7 +4626,8 @@ impl Builder<'_> {
     }
 
     /// `visitInsertElement`: `INSERT_VECTOR_ELT` of the vector, the element and
-    /// the index, which is a constant here (a variable index is refused).
+    /// the index (`getZExtOrTrunc` to `getVectorIdxTy`, the pointer-sized
+    /// integer).
     fn visit_insert_element(
         &mut self,
         instruction: &llrm_mir::module::Instruction,
@@ -4611,25 +4635,29 @@ impl Builder<'_> {
         let vector = self.get_value(instruction.operands[0])?;
         let element = self.get_value(instruction.operands[1])?;
         let index = self.get_value(instruction.operands[2])?;
-        let Some(at) = self.dag.constant(index) else { return Err(Refused("an insertelement at a variable index")) };
         // `getVectorIdxTy`: the pointer-sized integer.
-        let index = self.dag.get_constant(at, self.target.dag.pointer);
+        let index = match self.dag.constant(index) {
+            Some(at) => self.dag.get_constant(at, self.target.dag.pointer),
+            None => self.dag.get_zext_or_trunc(index, self.target.dag.pointer),
+        };
         let vt = self.dag.value_type(vector);
         let node = self.dag.get_node(ISD::InsertVectorElt, vt, &[vector, element, index]);
         self.set_value(instruction.result.expect("an insertelement has a result"), node);
         Ok(())
     }
 
-    /// `visitExtractElement`: `EXTRACT_VECTOR_ELT` of the vector and the index,
-    /// which is a constant here (a variable index is refused).
+    /// `visitExtractElement`: `EXTRACT_VECTOR_ELT` of the vector and the index
+    /// (`getZExtOrTrunc` to `getVectorIdxTy`).
     fn visit_extract_element(
         &mut self,
         instruction: &llrm_mir::module::Instruction,
     ) -> Result<(), Refused> {
         let vector = self.get_value(instruction.operands[0])?;
         let index = self.get_value(instruction.operands[1])?;
-        let Some(at) = self.dag.constant(index) else { return Err(Refused("an extractelement at a variable index")) };
-        let index = self.dag.get_constant(at, self.target.dag.pointer);
+        let index = match self.dag.constant(index) {
+            Some(at) => self.dag.get_constant(at, self.target.dag.pointer),
+            None => self.dag.get_zext_or_trunc(index, self.target.dag.pointer),
+        };
         let element = self.dag.value_type(vector).element();
         let node = self.dag.get_node(ISD::ExtractElement, element, &[vector, index]);
         self.set_value(instruction.result.expect("an extractelement has a result"), node);
@@ -4845,6 +4873,14 @@ impl Builder<'_> {
                 Some(Type::Pointer(_)) if self.operand_type(pointer)? == MVT::Far.into() => 259,
                 Some(Type::Pointer(space)) if (256..259).contains(space) => *space,
                 Some(Type::Pointer(space)) if *space == roles.stack && roles.stack != roles.near => 258,
+                // A local's address where SS need not be DS.
+                Some(Type::Pointer(space))
+                    if *space == roles.near
+                        && super::stack_address::apart(self.function, &roles)
+                        && super::stack_address::in_stack(self.module, self.function, self.layout, pointer) =>
+                {
+                    258
+                }
                 _ => 0,
             };
         Ok(MemInfo { mem_vt, align, volatile, base, ext: None, space, ordering: None })

@@ -39,7 +39,6 @@
 7
 8
 9
-A-X-ARGS until 2026-12-08
 A1
 A2
 A3
@@ -81,19 +80,12 @@ CFP2
 CFP3
 CG7
 CGP1
-CGP2 until 2026-12-08
 CGP3
-CIV1 until 2026-12-08
 CMP1
 COLD-CHREC
-COMBINE-VEC until 2026-12-08
-CS1 until 2026-12-08
 CS2
-CSE6 until 2026-12-08
-CSE7 until 2026-12-08
 CSR2
 CSR3
-CSR4 until 2026-12-08
 CSR5
 CV1
 D-B2
@@ -135,7 +127,6 @@ D14
 D5
 DIRECT-EXTERN-PIE
 DIV-OPTSIZE-1
-DR1 until 2026-12-08
 DV1
 E1
 E2
@@ -153,7 +144,6 @@ F3
 F4
 F6
 FB1
-FB2 until 2026-12-08
 FD-1
 FL-1
 FL-2
@@ -162,7 +152,6 @@ FL2
 FNEG-ALIGN
 FO-1
 FO-2
-FOLD-HOIST until 2026-12-08
 FP1
 FP2
 FPTOINT-CHECKED
@@ -177,15 +166,9 @@ GM-TRIAL
 GSRA-1
 I1
 I2
-I3 until 2026-12-08
 I8-LEA
-IAP-1 until 2026-12-08
-IMM-1 until 2026-12-08
-INL-O1-HOT until 2026-12-08
 INLINEHINT-GROWTH-TRIAL
-IPACP-LOOPS until 2026-12-08
 IPACP-O2
-IPACP-SHARED until 2026-12-08
 IPRA-DSO-LOCAL
 IU1
 IU7
@@ -201,12 +184,10 @@ LD1
 LE1
 LFTR1
 LG3
-LG4 until 2026-12-08
 LM1
 LO-1
 LO-2
 LO-3
-LOOP-COPY-TRIAL until 2026-12-08
 LP-1
 LP-2
 LP-3
@@ -217,12 +198,9 @@ LP-7
 LRS1
 LRS2
 LS-SH
-LS1 until 2026-12-04
 LSR-CMP-IMM
 LSR-COND-STEP
 LSR-DERIVED
-LSR-LIVE-IV until 2026-12-04
-LSR-N until 2026-12-08
 LSR-OUTER
 LSR-OUTER-SIZE
 LSR3
@@ -232,7 +210,6 @@ LU12
 LU16
 LU17
 LU19
-LU2
 LU20
 LU22
 LU23
@@ -263,11 +240,8 @@ LV4
 LVP6
 LX1
 LX2
-M1 until 2026-12-08
-M16-EXT16 until 2026-12-04
 M16-KEEPDISP-1
 M16-NBODY-O2
-M2 until 2026-12-08
 M4
 M5
 M6
@@ -319,20 +293,14 @@ MC-P
 MC-R
 MC-S
 MC-T1
-MC3 until 2026-12-08
-MEM-OS until 2026-12-08
-MEMSET-PATTERN-SPEED until 2026-12-08
 MERGEFUNC-ROUNDS
-ML1 until 2026-12-08
 MS3
 MS4
 MS5
 MS6-ONE-MMO
 MS7
-MUL-OS64 until 2026-12-08
 MULO1
 N1
-NARROW-CYCLE until 2026-12-08
 NNEG-1
 O1
 OA-1
@@ -351,22 +319,16 @@ PI-1
 PI-3
 PI-4
 PI1
-PIL-OS until 2026-12-08
 PJ1
 PS1
 Q1
 QB-PORT-GMR-1
-R-BUF1 until 2026-12-08
-R1 until 2026-12-08
-R2 until 2026-12-08
-R3 until 2026-12-08
 R7
 RA1
 RA2
 RD1
 REASSOC-VEC
 REC-2
-REC5-1 until 2026-12-08
 REM1
 RP1
 RP2
@@ -489,32 +451,25 @@ SD541
 SD542
 SD543
 SD544
-SD547 until 2026-12-08
 SD548
 SD549
 SD600
 SD601
 SD602
-SD610 until 2026-12-08
 SF1
 SF2
 SHL2
 SINK-NONSSA-1
 SINK-SSA-1
-SLOTS-LOOPWIDTH until 2026-12-08
-SLP-RDX1 until 2026-12-08
 SLP-RDX2
-SLP-TRIM-PHI until 2026-12-08
 SO1
 SO2
 SOFT-CMP-CSE
 SP1
-SPILL-COPY-FOLD until 2026-12-08
 SPILL-FOLD-M68K
 SPILL-ZEXT
 SPLIT1
 SPLIT2
-SQ1 until 2026-12-08
 SR-G1
 SU12
 SUBC1
@@ -528,21 +483,17 @@ TA-3
 TA-7
 TA-8
 TB1
-TD-M64 until 2026-12-08
 TL2
-TL3 until 2026-12-08
 TL4
 TM-PAIRS-OS
 TP1
 TP2
 TP3
-TS1 until 2026-12-08
 U1
 U3
 UADDO1
 UITOFP-F64
 UNROLL-ANALYSIS-BUDGET
-UNROLL-ANALYZE until 2026-12-08
 UNROLL-MUL-LIBCALL
 UNROLL-O1
 UNROLL-O1-TRIAL
@@ -561,7 +512,6 @@ VEC5
 VT1
 VT2
 VT4
-W1 until 2026-12-08
 W10
 W11
 W12
@@ -581,6 +531,8 @@ W6
 W7
 W8
 W9
+X86V4 @2026-12-31
+X86V4-HALF @2026-12-31
 X86V6
 X87-DS
 X87ROT-GPR-COPY
@@ -590,7 +542,6 @@ Z80-BLOCK-WEIGHT
 Z80-COLD-LIBCALL
 Z80-COMMUTE
 Z80-COMMUTE-MADE
-Z80-ROT until 2026-12-08
 Z80-SEXT-BOOL
 Z80-SHL-COMMUTE
 Z80-UPDATE-1
@@ -601,22 +552,18 @@ Z80S1
 Z80T1
 ZEROINIT-PREFERRED-ALIGN
 ZL1
-COFF-SEH-1 @2026-11-30 until 2026-12-08
-LG1 @2026-12-04
 R-SSC1 @2026-12-05
-SLP6 @2026-12-01
+SLP6 @2026-12-31
 SLP8 @2026-12-01
 SLP9 @2026-12-01
 5  # was read as part of another id before the reader fix
 6502-9  # was read as part of another id before the reader fix
 6502-CGP  # was read as part of another id before the reader fix
 6502-COMMUTE  # was read as part of another id before the reader fix
-6502-DEAD-WRITE until 2026-12-08  # was read as part of another id before the reader fix
 6502-KNOWN-CELLS  # was read as part of another id before the reader fix
 6502-MUL-FACTOR  # was read as part of another id before the reader fix
 6502-MUL-SYNTH  # was read as part of another id before the reader fix
 6502-OUTLINE-OS-RATE  # was read as part of another id before the reader fix
-6502-RET-TAIL until 2026-12-08  # was read as part of another id before the reader fix
 6502-SELECT-1  # was read as part of another id before the reader fix
 6502-SELECT-2  # was read as part of another id before the reader fix
 6502-SELECT-3  # was read as part of another id before the reader fix
@@ -625,17 +572,9 @@ SLP9 @2026-12-01
 6502-SHL-COMMUTE  # was read as part of another id before the reader fix
 6502-SRL1C  # was read as part of another id before the reader fix
 6502-STATIC-ZP  # was read as part of another id before the reader fix
-6502-SZ1 until 2026-12-08  # was read as part of another id before the reader fix
 6502-ZBYTE  # was read as part of another id before the reader fix
 REC-8  # was read as part of another id before the reader fix
 
 MERGEFUNC-OS-M68K until 2026-12-08
-IPACP-DEPTH-ARM64 until 2026-12-08
 LSR-SIZE
 SINK-COMMON-SIZE
-UP1-ARM64 until 2026-12-08
-2b until 2026-12-08
-3b-1 until 2026-12-08
-SD2xx until 2026-12-08
-ZIMM until 2026-12-08
-z80-callinline-price until 2026-12-08

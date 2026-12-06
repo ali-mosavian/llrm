@@ -319,16 +319,14 @@ fn plan_loop(
     // Skip nested loops until we can model them better with formulae: the
     // shadow variables and the exit tests above are made on every loop, as the
     // pin's constructor does before it looks at the nesting.
-    // DEVIATE LSR-OUTER (owner x86-m32, exit 2026-12-22; the pin skips every
-    // loop that has a subloop): where the target prices it
-    // (`Tti::reduces_outer_multiply`: the multiply's clocks against a
-    // counter held across the inner loop) and not at -Os unless the target
-    // says so (`reduces_outer_multiply_at_size`), an outer loop
-    // that computes an affine value with a multiply is reduced as
-    // an inner loop is, so `i * 300` feeding the inner loop becomes a counter
-    // stepped by 300. gcc's ivopts does this on every loop (named behaviour
-    // only, its code is not translated). x_cordic -O1: 200 `imul` x 19
-    // clocks.
+    // DEVIATE LSR-OUTER (owner arm64; the pin skips every loop that has a
+    // subloop): where the target prices it (`Tti::reduces_outer_multiply`)
+    // and not at -Os unless the target says so
+    // (`reduces_outer_multiply_at_size`), an outer loop that computes an
+    // affine value with a multiply is reduced as an inner loop is, so
+    // `i * 300` feeding the inner loop becomes a counter stepped by 300. gcc's
+    // ivopts does this on every loop (named behaviour only, its code is not
+    // translated). The x86 targets keep the pin (row LSR-OUTER-M32).
     if !lp.is_innermost()
         && !((!size || tti.reduces_outer_multiply_at_size())
             && users.uses.iter().any(|one| computed_by_priced_multiply(tti, context, layout, function, one.operand, 3)))
@@ -460,7 +458,7 @@ fn plan_loop(
             && tti.lsr_size_model().is_some_and(|m| size || !m.size_only)
             && cost.size_bytes > pin_cost.size_bytes;
         let saves_nothing = !(cost.c.add_rec_cost < pin_cost.c.add_rec_cost || cost.c.num_regs < pin_cost.c.num_regs);
-        // DEVIATE LG4 (owner m68k, exit 2026-11-26; no pin line: the pin has no
+        // DEVIATE LG4 (owner m68k, exit 2026-12-31; no pin line: the pin has no
         // end-biased formulae): where the target favors post-indexed
         // addressing, the pin's pointer walk is free (`RateRegister`, loop cost
         // 0), so, where the target says so and every address of the

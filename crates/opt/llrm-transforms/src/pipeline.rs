@@ -271,7 +271,12 @@ pub struct Options {
     /// A second CGSCC walk after the dead globals and loops are gone: the first
     /// walk prices a callee before the folds that empty it (a static callee
     /// whose last caller folds away). llrm only; off by default, the 6502 turns
-    /// it on. DEVIATE 6502-SZ1, owner 6502, exit 2026-11-20.
+    /// it on. DEVIATE 6502-SZ1, owner 6502, exit 2026-12-31; measured
+    /// 2026-12-06, the walk off (`LLRM_6502_NO_ROUND2`), 81 programs at pad
+    /// 0: +838 B at -Os, +322 B at -O1, +5,316 B at -O2/-O3
+    /// (uint64_to_float +4,695, loop_fusion +639), 7 programs move at most;
+    /// exit: the pin's CGSCC walk reprices a callee after the folds that
+    /// empty it, so this closes when the walk is that fixpoint.
     pub second_inline: bool,
     /// clang's `PTO.LoopUnrolling` (`UnrollLoops`, on above -O1,
     /// [CompilerInvocation.cpp#L1936](https://github.com/llvm/llvm-project/blob/d1106deb71cc/clang/lib/Frontend/CompilerInvocation.cpp#L1936)):
@@ -1135,7 +1140,6 @@ pub(crate) fn llvm_order(
                     duplicate_headers: applied.options.copy_headers && !applied.options.has_min_size,
                     size: applied.options.prefers_size(),
                     check_exit_count: true,
-                    free_guard: false,
                 }),
             ),
             // LoopInterchangePass (l.1631), in the loop pass manager after
@@ -1145,7 +1149,7 @@ pub(crate) fn llvm_order(
             // `-fsplit-loops` runs after loop-invariant motion and before the
             // vectorizer; the pin has no such pass.
             slot("loop-split@gcc", Box::new(crate::loopsplit::LoopSplit { cleanup: true })),
-            // DEVIATE UJ-EARLY (owner arm64-vec, exit 2026-12-01): GCC's
+            // DEVIATE UJ-EARLY (owner arm64, exit 2026-12-31): GCC's
             // `pass_unroll_jam` runs before its vectorizer, where a nest is
             // one inner loop; after the vectorizer (l.1474) the inner loop is
             // a vector loop and its remainder, and the jam refuses it.
@@ -1318,7 +1322,6 @@ pub(crate) fn llvm_order(
                             duplicate_headers: applied.options.copy_headers && !applied.options.has_min_size,
                             size: applied.options.prefers_size(),
                             check_exit_count: false,
-                            free_guard: false,
                         }),
                     ));
                 }
@@ -1516,6 +1519,7 @@ pub fn timed() {
     if !debug::enabled("time") && !debug::enabled("runs") {
         return;
     }
+    llrm_mir::passes::observe_stages(|file| debug!("runs", "stage {file}"));
     llrm_mir::passes::observe(llrm_mir::passes::Observer {
         span: |kind, name, run| {
             let timed = |run: &mut dyn FnMut()| {
@@ -1774,7 +1778,6 @@ pub fn recorded(
                     )
                 })),
                 cp_hint_clones: applied.options.inline.cp_clone.is_some() || unroll_level(&applied.options) >= 3,
-                cp_peel_limited: applied.options.inline.cp_clone.is_none(),
                 cp_max_clones: program
                     .target
                     .tti()
@@ -2061,17 +2064,6 @@ pub fn recorded(
     if applied.options.wanted("window") {
         manager.add(window::Window { size: applied.options.prefers_size() });
     }
-    // DEVIATE Z80-ROT: after every loop pass, as the gcc tail rotate was, a
-    // counted loop proven to run is entered at its body at -Oz (target
-    // opt-in). Owner z80, exit 2026-11-30.
-    if applied.options.has_min_size {
-        manager.add(looprotate::LoopRotate {
-            duplicate_headers: false,
-            size: true,
-            check_exit_count: false,
-            free_guard: true,
-        });
-    }
     // A loop entered at its body runs it at least once: what it loads
     // unchanged may now leave it, as MachineLICM follows LLVM's LSR.
     if applied.options.wanted("hoist") && !llvm_motion(applied) {
@@ -2123,6 +2115,12 @@ pub fn recorded(
     // arms are sunk, for a target without a conditional move.
     if applied.options.prices_bytes() && applied.options.wanted("selectoptimize") {
         manager.add(crate::selectoptimize::SelectOptimizePass { late: true });
+    }
+    // The branches `cgpselectarms` and the late `selectoptimize` made do not
+    // exist when the pin's `CodeGenPrepare` runs (isel makes them), so an
+    // address read on both sides of one is sunk again.
+    if (applied.options.prices_bytes() || applied.options.for_size) && applied.options.wanted("cgpaddr") {
+        manager.add(cgpaddr::CgpAddrAfterBranches);
     }
     // After cgpaddr, with the other passes that make the forms isel sees:
     // the pin's DAGCombiner makes one extending load for a load and its

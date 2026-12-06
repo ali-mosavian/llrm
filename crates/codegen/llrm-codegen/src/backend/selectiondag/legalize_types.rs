@@ -4170,7 +4170,9 @@ impl<'a> TypeLegalizer<'a> {
         // Lower with SETCCCARRY if the target supports it: the high halves
         // subtracted with the low halves' borrow; `>` and `<=` flip the
         // operands.
-        // DEVIATE 6502-SC1 (owner llrm-target-6502, exit 2026-12-05): a target
+        // DEVIATE 6502-SC1 (owner llrm-target-6502, exit 2026-12-31; measured
+        // 2026-12-06, off: `select_copy_compare_range` +66 B and +5,843 clk at
+        // every level, the 81 programs do not move): a target
         // that marks the node Custom on a half that is itself expanded
         // gets the borrow chain across every piece
         // (`ExpandIntOp_SETCCCARRY` below); the pin asks for a legal

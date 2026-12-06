@@ -695,3 +695,32 @@ fn an_odd_count_integer_vector_access_costs_what_the_pin_walks() {
         assert_eq!(cost(MemoryOp::Store, lane, count, align), Some(store), "store <{count} x i{lane}> align {align}");
     }
 }
+
+/// `fptosi <4 x float> to <4 x i32>` was not priced (the selector had no
+/// `cvttps2dq`), so a loop that clamps a float to a byte stayed scalar:
+/// jpeg_single at m64 -O2 ran 11.4 M instructions against the pin's 7.3 M. The
+/// pin's `SSE2ConversionTbl` row is 4.
+#[test]
+fn a_vector_fptosi_of_four_floats_is_priced_as_the_pin() {
+    let ty = |lane| VectorTy { lane, count: 4 };
+    let cost =
+        crate::tti_vector::cast_cost(CastKind::FPToSI, ty(Ty::Int(32)), ty(Ty::Float), CostKind::RecipThroughput);
+    assert_eq!(cost, Some(Cost::of(4)));
+}
+
+/// Without FMA `llvm.fmuladd` is a multiply and an add, which the pin prices
+/// as 4 for a `<4 x float>` (jpeg_single's clamp loop: 8 of them, 60 for VF 4,
+/// where one `fmul` each made it 44).
+#[test]
+fn fmuladd_is_not_fused_on_baseline_x86_64() {
+    assert!(!X86::of_cpu("x86-64").unwrap().fmuladd_is_fused());
+}
+
+/// A regeneration of the oracle came out in the script's batch order, not the
+/// committed one, and the diff against the tip was 4,596 lines for 72 new
+/// rows. The rows are sorted so a regeneration diffs only what changed.
+#[test]
+fn the_vector_oracle_rows_are_sorted_and_unique() {
+    let rows: Vec<&str> = crate::tti_vector::ORACLE.lines().filter(|line| !line.starts_with('#')).collect();
+    assert!(rows.windows(2).all(|pair| pair[0] < pair[1]), "rows are not in strictly ascending order");
+}

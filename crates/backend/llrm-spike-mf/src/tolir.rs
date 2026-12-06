@@ -655,8 +655,9 @@ fn convert<T: Target>(
                 }
             }
         }
-        // DEVIATE 2b: greedy is not given a block no path reaches (LLVM
-        // removes them first); `from_lir` returns it as it was.
+        // DEVIATE 2b (owner greedy-subreg, exit 2026-12-31): greedy is not
+        // given a block no path reaches (LLVM removes them first);
+        // `from_lir` returns it as it was.
         let mut position = 0;
         while reachable[at] && position < block.insts.len() {
             let inst = &block.insts[position];
@@ -1896,7 +1897,7 @@ fn buffer_loads<T: Target>(
         .collect()
 }
 
-/// DEVIATE R-BUF1 (owner greedy-subreg, exit 2026-11-20): the frame objects a
+/// DEVIATE R-BUF1 (owner greedy-subreg, exit 2026-12-31): the frame objects a
 /// call fills and only loads read, each load straight after that call. The
 /// pin remakes a load only from an immutable object. Here the address of the
 /// object is stored once into the arguments of one call (copies aside) and
@@ -2955,6 +2956,9 @@ fn is_shared_copy(insn: &Insn) -> bool {
 /// What greedy's edited function is as a machine function again.
 pub struct Rewritten<C> {
     pub function: MFunction<C>,
+    /// Per virtual register, the mentions that name a lane of its register
+    /// (a byte of a reloaded dword) and so show no operand of it.
+    pub by_lane: llrm_support::hash::HashMap<Reg, usize>,
     /// The register of each virtual register of `function`.
     pub assignment: Assignment,
     /// The frame slots the spills use, each with the class of what it holds.
@@ -3012,6 +3016,7 @@ pub fn from_lir<T: Target>(
         .collect();
     let placed_at: IndexMap<u32, RegId> = decided.placed.iter().copied().collect();
     let lane_failed: std::cell::RefCell<Option<String>> = Default::default();
+    let lane_named: std::cell::RefCell<IndexMap<u32, usize>> = Default::default();
     let lane_or_number = |held: &Held,
                           classes: &mut Vec<T::Class>,
                           number: &mut dyn FnMut(u32, &mut Vec<T::Class>) -> Reg|
@@ -3025,7 +3030,10 @@ pub fn from_lir<T: Target>(
             let found =
                 placed_at.get(&held.value).and_then(|wide| lane_register(&registers, *wide, held.offset, held.width));
             match found {
-                Some(register) => return Reg::Phys(register),
+                Some(register) => {
+                    *lane_named.borrow_mut().entry(held.value).or_default() += 1;
+                    return Reg::Phys(register);
+                }
                 None => {
                     lane_failed.borrow_mut().get_or_insert(format!("no register for a lane of value {}", held.value));
                 }
@@ -3099,8 +3107,8 @@ pub fn from_lir<T: Target>(
                     continue;
                 };
                 // named as every other instruction names the value (by lane
-                // for a byte of a wider register): `drop_self_copies` counts
-                // the readers of a register by name
+                // for a byte of a wider register); `drop_self_copies` counts
+                // the lane mentions it cannot see (`Rewritten::by_lane`)
                 let named = what
                     .dests
                     .iter()
@@ -3202,8 +3210,18 @@ pub fn from_lir<T: Target>(
             // a literal made again stands beside any instruction: its position
             // says nothing about which literal it is
             if (insn.rematerialized || !agrees) && name != Some(COPY) {
+                // A definition that reads a value is made again from the
+                // instruction now at the original's place, reading what a
+                // split renamed since: its operands match no definition of
+                // the function, its number does.
+                let renamed = insn
+                    .numbered
+                    .and(converted.origin.get(ordinal_of(insn)))
+                    .filter(|_| agrees && !insn.uses.is_empty())
+                    .filter(|&&(block, at)| original.blocks[block].insts[at].rematerializable);
                 (from, inst) = *definitions
                     .get(&format!("{:?}{:?}", what.name, what.sources))
+                    .or(renamed)
                     .ok_or_else(|| format!("an instruction that is no definition of the function: {what:?}"))?;
             }
             let source = &original.blocks[from].insts[inst];
@@ -3307,7 +3325,15 @@ pub fn from_lir<T: Target>(
             function.split_odds(ids[&from.at], to, ids[&edge.at]);
         }
     }
-    Ok(Rewritten { function, assignment: Assignment(assignment), slots })
+    let by_lane = lane_named
+        .take()
+        .into_iter()
+        .filter_map(|(value, count)| {
+            let at = if value <= known { Some(value - 1) } else { numbers.get(&value).copied() }?;
+            Some((Reg::Virt(at), count))
+        })
+        .collect();
+    Ok(Rewritten { function, by_lane, assignment: Assignment(assignment), slots })
 }
 
 /// The pressure sets of a function: each distinct register list a class of
@@ -3450,7 +3476,7 @@ fn allocate_greedy_pinned<T: Target>(
     }
     let mut back = from_lir::<T>(function, &converted, &decided, registers)?;
     // `StackSlotColoring`: greedy gave each spilled value a slot of its own
-    crate::spill::share_slots(&mut back.function, &mut back.slots);
+    crate::spill::share_slots_counting(&mut back.function, &mut back.slots, &back.by_lane);
     *function = back.function;
     Ok((back.assignment, back.slots))
 }

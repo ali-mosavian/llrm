@@ -1222,6 +1222,13 @@ def warn_xpass(names, report: Path | None = None) -> None:
         out.writelines(f"{name}\n" for name in names if name not in seen)
 
 
+NEW_ON_BASE: set[str] = set()  # failing units whose test the base does not have: `--exact` of an absent test runs none and "passes"
+
+
+def _on_base(test: str) -> bool:
+    return subprocess.run(["git", "grep", "-q", "-E", f"fn {test}\\b", BASE, "--", "crates"], cwd=ROOT).returncode == 0
+
+
 def new_lib_failures(
     files: list[str],
     on_merged=None,
@@ -1240,7 +1247,7 @@ def new_lib_failures(
     if touched and any(f.startswith("crates/") and f.endswith(".rs") for f in files):
         touched = touched | {SCAN_CRATE}
     smoke.LAST_LIB.clear()
-    failed = (on_merged or smoke.dependants_lib_failures)(touched) if touched else set()
+    failed = (on_merged or (lambda packages: smoke.dependants_lib_failures(packages, integration=changed)))(touched) if touched else set()
     print(lib_tests_line(touched, smoke.LAST_LIB, changed))
     # `xpass unit ...`: a listed test that passes: a warning and a report line
     xpass = {name for name in failed if name.startswith("xpass ")}
@@ -1255,6 +1262,8 @@ def new_lib_failures(
         package, test = name[len("unit "):].split("::", 1)
         by_package.setdefault(package, set()).add(test)
     also = (on_head or _failing_on_head)(by_package)
+    NEW_ON_BASE.clear()
+    NEW_ON_BASE.update(name for name in failed - also if not _on_base(name[len("unit "):].split("::")[-1]))
     return (failed - also) | skipped
 
 
@@ -1909,6 +1918,11 @@ def refused_tests_line(
     for name in broken:
         what = f"the lib-test stage could not run {name[len('unit '):].split('::', 1)[0]}" if name.startswith("unit ") else "the integration stage could not run its targets"
         parts.append(f"{what}: {smoke.CAUSES.get(name, 'no cause recorded')} (instrument failure, not the batch's)")
+    if real:
+        fresh = [name for name in real if name in NEW_ON_BASE]
+        real = [name for name in real if name not in NEW_ON_BASE]
+        if fresh:
+            parts.append(f"the batch fails {', '.join(fresh)}, a test the batch adds ({base_named(base)} has none){smoke.causes_of(fresh)}")
     if real:
         parts.append(f"the batch fails {', '.join(real)}, which {base_named(base)} passes{smoke.causes_of(real)}{docs_detail(real, members=members_files)}{offender_detail(real, members_files)}")
     return "REFUSED: " + "; ".join(parts)
@@ -3036,7 +3050,10 @@ def failing_on_checkout(crate: str, tests: set[str], cwd: Path = ROOT, env: dict
     import parity_smoke
     from buildslot import slotted  # noqa: PLC0415
 
-    command = parity_smoke.lib_command(crate)
+    import tool_env  # noqa: PLC0415
+
+    command = parity_smoke.lib_command(crate, integration=True)
+    env = env or tool_env.oracles(os.environ)
     done = subprocess.run(slotted([*command, "--", "--exact", *sorted(tests)]), cwd=cwd, capture_output=True, text=True, errors="replace", env=env)
     LAST_PANICS.update(parity_smoke.panic_reasons(done.stdout + done.stderr))
     return {name for name in tests if name in set(parity_smoke.failed_tests(done.stdout + done.stderr))}

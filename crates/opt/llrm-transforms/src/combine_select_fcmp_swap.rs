@@ -43,7 +43,7 @@ pub(crate) fn select_fcmp_unordered_swap(
         return None;
     }
     let fmf = cond.flags.intersect(Flags::FAST);
-    let ty = c.context.types.int(1);
+    let ty = c.context.types.cmp_result(c.type_of(lhs));
     let new = c.insert_before(inst, Opcode::FCmp(pred.inverse()), ty, vec![lhs, rhs], fmf);
     let new_cond = c.value_of(new);
     // Propagate ninf/nnan from fcmp to select.

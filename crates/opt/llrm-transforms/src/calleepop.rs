@@ -247,6 +247,7 @@ fn argument_of(
         integer: types.int_bits(ty).is_some(),
         pointer: matches!(types.get(ty), Type::Pointer(_)),
         floating: matches!(types.get(ty), Type::Float(_)),
+        vector: matches!(types.get(ty), Type::Vector { .. }),
         memory: false,
     }
 }

@@ -392,10 +392,13 @@ impl llrm_target::Target for M64 {
         4
     }
 
-    /// Every x86-64 has `nopl` (`FeatureNOPL`): X86AsmBackend uses up to ten
-    /// bytes.
+    /// The pin's x86-64 tuning has `TuningFast15ByteNOP`: X86AsmBackend's
+    /// `getMaximumNopSize` is 15, one instruction for a pad of up to 15 bytes
+    /// (the 10-byte form behind `0x66` prefixes). Ten made two instructions of
+    /// a 14-byte pad, executed twice a call where the pad falls into the loop
+    /// (rectwo -O1: +48k of 1.78M).
     fn max_nop_bytes(&self) -> u8 {
-        10
+        15
     }
 
     fn cpu_table(
@@ -530,11 +533,9 @@ impl llrm_target::Target for M64 {
                             // Tuning.
                             truth_compare_xor: true,
                             // DEVIATE MUL-OS64 (owner x86-m64, exit
-                            // 2026-11-20): the m32 MUL-OS entry at m64; gcc
+                            // 2026-12-31): the m32 MUL-OS entry at m64; gcc
                             // keeps the 3-byte `imul` at -Os where the pin
-                            // makes
-                            // `mov; shl; sub` (x * 31). select_of_constants -Os
-                            // was +1519 B against the old selector.
+                            // makes `mov; shl; sub` (x * 31). Row MUL-OS64.
                             imul_at_size: true,
                             // DEVIATE INLINE-BARS-M64 (owner
                             // llrm-target-x86-m64-b, exit 2026-12-20): see
@@ -629,8 +630,8 @@ impl llrm_target::Target for M64 {
                             // Tuning.
                             inline_trials_at_o1: true,
                             inline_chain_trial: true,
-                            // DEVIATE ROTATION-TRIAL at m64 (owner x86-m64,
-                            // exit 2026-12-05, as m32's
+                            // DEVIATE ROTATION-TRIAL-M64 (owner x86-m64,
+                            // exit 2026-12-31, as m32's
                             // #9141): -Os rotates a counted loop whose copied
                             // guard does not fold, then compiles the module
                             // again with those loops unrotated (gcc's `-Os`
@@ -658,8 +659,13 @@ impl llrm_target::Target for M64 {
                             // 2026-12-31), as m32: copies are 2 deep at -O2
                             // and -O3, not gcc's 8.
                             recursive_inlining_depth: Some((2, 2)),
+                            // DEVIATE REC-11-M64 (owner x86-m64, exit
+                            // 2026-12-31): the sheet's byte rate (a 64 B line
+                            // filled in 10 clocks) prices the copies of a
+                            // recursion that exposes only its calls.
+                            recursion_milliclocks_per_byte: TIMINGS.cpu("x86-64").and_then(|cpu| cpu.byte_rate()),
                             // DEVIATE REC5-1 (owner x86,
-                            // exit 2026-11-20), as m32.
+                            // exit 2026-12-31), as m32.
                             ipsccp_widen_keeps_sign: true,
                             ipsccp_widen_keeps_sign_at_size: true,
                             // DEVIATE UJ2 (owner x86-m64, exit 2026-12-31 or
@@ -676,10 +682,10 @@ impl llrm_target::Target for M64 {
                             // hoists constants after LSR on every target; m64
                             // first.
                             constant_hoisting: true,
-                            // DEVIATE ZIMM (owner m64, exit 2026-11-27): see
-                            // Tuning.
+                            // DEVIATE ZIMM-M64 (owner x86-m64, exit
+                            // 2026-12-31): see Tuning.
                             zext_imm_is_basic: true,
-                            // DEVIATE MEM-OS (owner anyisa, exit 2026-11-14):
+                            // DEVIATE MEM-OS (owner anyisa, exit 2026-12-31):
                             // see Tuning. A piece is a load and a store
                             // at `[reg+disp8]` (`movups` and a qword 4 + 4, a
                             // dword and a byte 3 + 3, a word 4 + 4); the call
@@ -690,9 +696,6 @@ impl llrm_target::Target for M64 {
                                 wide_piece: 8,
                                 narrow_piece: 6,
                             }),
-                            // DEVIATE IMM-1 (owner x86, exit
-                            // 2026-11-20): see Tuning.
-                            immediate_forms_at_size: true,
                             // DEVIATE DIVCONST-SIZE (owner x86-m64): see
                             // Tuning.
                             div_by_constant_size_cost: Some(4),
@@ -979,5 +982,29 @@ mod tests {
         assert_eq!(placement.places[10], Place::Stack(0));
         assert_eq!(convention.float_result_register(), Some("xmm0"));
         assert!(convention.clobbered.iter().any(|one| one == "xmm15"));
+    }
+
+    /// A 128-bit vector took no place at all (refused as "a <4 x i32> value"):
+    /// it takes the next of XMM0-7, the floats' too; one with none left is 16
+    /// bytes of the stack (`CCAssignToStack<16, 16>`), and a float after it the
+    /// next slot.
+    #[test]
+    fn sysv_places_vectors_in_the_xmm_registers_and_then_in_sixteen_aligned_stack_bytes() {
+        use llrm_mir::target::Argument;
+        use llrm_target::calling::{Kind, Place};
+        let convention = M64.calling().named("sysv64").unwrap();
+        let vector =
+            Argument { bytes: 16, integer: false, pointer: false, floating: false, vector: true, memory: false };
+        assert_eq!(convention.kind(vector, 8), Kind::Vector(16));
+        let mut arguments = vec![Kind::Float(8)];
+        arguments.extend([Kind::Vector(16); 8]);
+        arguments.push(Kind::Float(8));
+        let placement = convention.place(&arguments);
+        let register = |name: &str| Place::Registers(vec![name.to_owned()]);
+        assert_eq!(placement.places[..3], [register("xmm0"), register("xmm1"), register("xmm2")]);
+        assert_eq!(placement.places[7], register("xmm7"));
+        assert_eq!(placement.places[8], Place::Stack(0));
+        assert_eq!(placement.places[9], Place::Stack(16));
+        assert_eq!(placement.stack_bytes, 24);
     }
 }

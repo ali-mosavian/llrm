@@ -29,7 +29,7 @@
 
 use llrm_mir::context::mask;
 use llrm_mir::module::{InstId, Operand};
-use llrm_mir::opcode::{BinaryOp, CastOp, Flags, IntPredicate, Opcode};
+use llrm_mir::opcode::{BinaryOp, CastOp, Flags, IntPredicate};
 use llrm_mir::valuetracking::pattern;
 
 use crate::combine::{Combiner, Visit};
@@ -43,8 +43,7 @@ fn new_icmp(
     a: Operand,
     b: Operand,
 ) -> Option<Visit> {
-    let i1 = c.context.types.int(1);
-    Some(c.replace_with_new(inst, Opcode::ICmp(pred), i1, vec![a, b], Flags::default()))
+    Some(c.replace_with_icmp(inst, pred, [a, b], Flags::default()))
 }
 
 /// `m_APInt`: the constant and its width.
