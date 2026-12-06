@@ -633,8 +633,10 @@ exit:
 /// The pin keeps two constant stores of an integer scalar: the vector store
 /// pays the load of its constant (`getMemoryOpCost` with a constant operand:
 /// 2 against 2 scalar stores, not below the threshold). Left out: `<2 x float>`
-/// (DEVIATE X86V4-HALF, no selection) and `<4 x i64>`, two registers wide
-/// (the pin's store-chain driver probes past the register width).
+/// (DEVIATE X86V4-HALF, no selection). `<4 x i64>`, two registers wide, is the
+/// pin's wide slice of two failed `<2 x i64>` windows, and a uniform constant
+/// pays one load for all its pieces: eight `store i64 7` made no vector store
+/// (4 against 4 for the two windows) where the pin makes two `<4 x i64>`.
 const PIN_CONST_STORE_SHAPES: &[(&str, &[&str])] = &[
     ("f_i8_2_same_nat", &[]),
     ("f_i8_2_diff_nat", &[]),
@@ -664,6 +666,12 @@ const PIN_CONST_STORE_SHAPES: &[(&str, &[&str])] = &[
     ("f_i64_2_diff_nat", &[]),
     ("f_i64_3_same_nat", &[]),
     ("f_i64_3_diff_nat", &[]),
+    ("f_i64_4_same_nat", &["4 x i64"]),
+    ("f_i64_4_zero_nat", &["4 x i64"]),
+    ("f_i64_8_same_nat", &["4 x i64", "4 x i64"]),
+    ("f_i64_8_zero_nat", &["4 x i64", "4 x i64"]),
+    ("f_i64_16_same_nat", &["4 x i64", "4 x i64", "4 x i64", "4 x i64"]),
+    ("f_i64_16_zero_nat", &["4 x i64", "4 x i64", "4 x i64", "4 x i64"]),
     ("f_i64_4_diff_nat", &[]),
     ("f_i64_8_diff_nat", &[]),
     ("f_float_4_same_nat", &["4 x float"]),

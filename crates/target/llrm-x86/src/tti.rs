@@ -1819,6 +1819,7 @@ impl Tti for X86 {
     fn constant_store_extra_cost(
         &self,
         ty: VectorTy,
+        uniform: bool,
         kind: CostKind,
     ) -> Cost {
         if kind != CostKind::RecipThroughput {
@@ -1832,8 +1833,13 @@ impl Tti for X86 {
             Ty::Float => 4,
             _ => 8,
         };
-        let bytes = u64::from(ty.count) * lane_bytes;
-        self.vector_memory_op_cost(MemoryOp::Load, ty, bytes.next_power_of_two(), kind).unwrap_or(Cost::of(0))
+        // A uniform constant is loaded once, the widest piece reused by the
+        // rest (`if (IsLoad && OpInfo.isUniform()) return Cost` after the
+        // first).
+        let count = if uniform { ty.count.min((16 / lane_bytes) as u32) } else { ty.count };
+        let bytes = u64::from(count) * lane_bytes;
+        self.vector_memory_op_cost(MemoryOp::Load, VectorTy { count, ..ty }, bytes.next_power_of_two(), kind)
+            .unwrap_or(Cost::of(0))
     }
 
     /// `X86TTIImpl::getCmpSelInstrCost` of an integer vector, the SSE2 rows

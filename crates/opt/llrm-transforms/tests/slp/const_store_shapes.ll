@@ -531,3 +531,139 @@ define void @f_double_8_diff_nat(ptr %p) {
   store double 7.5, ptr %g7, align 8
   ret void
 }
+
+define void @f_i64_4_same_nat(ptr %p) {
+  %g0 = getelementptr inbounds i64, ptr %p, i64 0
+  store i64 7, ptr %g0, align 8
+  %g1 = getelementptr inbounds i64, ptr %p, i64 1
+  store i64 7, ptr %g1, align 8
+  %g2 = getelementptr inbounds i64, ptr %p, i64 2
+  store i64 7, ptr %g2, align 8
+  %g3 = getelementptr inbounds i64, ptr %p, i64 3
+  store i64 7, ptr %g3, align 8
+  ret void
+}
+
+define void @f_i64_4_zero_nat(ptr %p) {
+  %g0 = getelementptr inbounds i64, ptr %p, i64 0
+  store i64 0, ptr %g0, align 8
+  %g1 = getelementptr inbounds i64, ptr %p, i64 1
+  store i64 0, ptr %g1, align 8
+  %g2 = getelementptr inbounds i64, ptr %p, i64 2
+  store i64 0, ptr %g2, align 8
+  %g3 = getelementptr inbounds i64, ptr %p, i64 3
+  store i64 0, ptr %g3, align 8
+  ret void
+}
+
+define void @f_i64_8_same_nat(ptr %p) {
+  %g0 = getelementptr inbounds i64, ptr %p, i64 0
+  store i64 7, ptr %g0, align 8
+  %g1 = getelementptr inbounds i64, ptr %p, i64 1
+  store i64 7, ptr %g1, align 8
+  %g2 = getelementptr inbounds i64, ptr %p, i64 2
+  store i64 7, ptr %g2, align 8
+  %g3 = getelementptr inbounds i64, ptr %p, i64 3
+  store i64 7, ptr %g3, align 8
+  %g4 = getelementptr inbounds i64, ptr %p, i64 4
+  store i64 7, ptr %g4, align 8
+  %g5 = getelementptr inbounds i64, ptr %p, i64 5
+  store i64 7, ptr %g5, align 8
+  %g6 = getelementptr inbounds i64, ptr %p, i64 6
+  store i64 7, ptr %g6, align 8
+  %g7 = getelementptr inbounds i64, ptr %p, i64 7
+  store i64 7, ptr %g7, align 8
+  ret void
+}
+
+define void @f_i64_8_zero_nat(ptr %p) {
+  %g0 = getelementptr inbounds i64, ptr %p, i64 0
+  store i64 0, ptr %g0, align 8
+  %g1 = getelementptr inbounds i64, ptr %p, i64 1
+  store i64 0, ptr %g1, align 8
+  %g2 = getelementptr inbounds i64, ptr %p, i64 2
+  store i64 0, ptr %g2, align 8
+  %g3 = getelementptr inbounds i64, ptr %p, i64 3
+  store i64 0, ptr %g3, align 8
+  %g4 = getelementptr inbounds i64, ptr %p, i64 4
+  store i64 0, ptr %g4, align 8
+  %g5 = getelementptr inbounds i64, ptr %p, i64 5
+  store i64 0, ptr %g5, align 8
+  %g6 = getelementptr inbounds i64, ptr %p, i64 6
+  store i64 0, ptr %g6, align 8
+  %g7 = getelementptr inbounds i64, ptr %p, i64 7
+  store i64 0, ptr %g7, align 8
+  ret void
+}
+
+define void @f_i64_16_same_nat(ptr %p) {
+  %g0 = getelementptr inbounds i64, ptr %p, i64 0
+  store i64 7, ptr %g0, align 8
+  %g1 = getelementptr inbounds i64, ptr %p, i64 1
+  store i64 7, ptr %g1, align 8
+  %g2 = getelementptr inbounds i64, ptr %p, i64 2
+  store i64 7, ptr %g2, align 8
+  %g3 = getelementptr inbounds i64, ptr %p, i64 3
+  store i64 7, ptr %g3, align 8
+  %g4 = getelementptr inbounds i64, ptr %p, i64 4
+  store i64 7, ptr %g4, align 8
+  %g5 = getelementptr inbounds i64, ptr %p, i64 5
+  store i64 7, ptr %g5, align 8
+  %g6 = getelementptr inbounds i64, ptr %p, i64 6
+  store i64 7, ptr %g6, align 8
+  %g7 = getelementptr inbounds i64, ptr %p, i64 7
+  store i64 7, ptr %g7, align 8
+  %g8 = getelementptr inbounds i64, ptr %p, i64 8
+  store i64 7, ptr %g8, align 8
+  %g9 = getelementptr inbounds i64, ptr %p, i64 9
+  store i64 7, ptr %g9, align 8
+  %g10 = getelementptr inbounds i64, ptr %p, i64 10
+  store i64 7, ptr %g10, align 8
+  %g11 = getelementptr inbounds i64, ptr %p, i64 11
+  store i64 7, ptr %g11, align 8
+  %g12 = getelementptr inbounds i64, ptr %p, i64 12
+  store i64 7, ptr %g12, align 8
+  %g13 = getelementptr inbounds i64, ptr %p, i64 13
+  store i64 7, ptr %g13, align 8
+  %g14 = getelementptr inbounds i64, ptr %p, i64 14
+  store i64 7, ptr %g14, align 8
+  %g15 = getelementptr inbounds i64, ptr %p, i64 15
+  store i64 7, ptr %g15, align 8
+  ret void
+}
+
+define void @f_i64_16_zero_nat(ptr %p) {
+  %g0 = getelementptr inbounds i64, ptr %p, i64 0
+  store i64 0, ptr %g0, align 8
+  %g1 = getelementptr inbounds i64, ptr %p, i64 1
+  store i64 0, ptr %g1, align 8
+  %g2 = getelementptr inbounds i64, ptr %p, i64 2
+  store i64 0, ptr %g2, align 8
+  %g3 = getelementptr inbounds i64, ptr %p, i64 3
+  store i64 0, ptr %g3, align 8
+  %g4 = getelementptr inbounds i64, ptr %p, i64 4
+  store i64 0, ptr %g4, align 8
+  %g5 = getelementptr inbounds i64, ptr %p, i64 5
+  store i64 0, ptr %g5, align 8
+  %g6 = getelementptr inbounds i64, ptr %p, i64 6
+  store i64 0, ptr %g6, align 8
+  %g7 = getelementptr inbounds i64, ptr %p, i64 7
+  store i64 0, ptr %g7, align 8
+  %g8 = getelementptr inbounds i64, ptr %p, i64 8
+  store i64 0, ptr %g8, align 8
+  %g9 = getelementptr inbounds i64, ptr %p, i64 9
+  store i64 0, ptr %g9, align 8
+  %g10 = getelementptr inbounds i64, ptr %p, i64 10
+  store i64 0, ptr %g10, align 8
+  %g11 = getelementptr inbounds i64, ptr %p, i64 11
+  store i64 0, ptr %g11, align 8
+  %g12 = getelementptr inbounds i64, ptr %p, i64 12
+  store i64 0, ptr %g12, align 8
+  %g13 = getelementptr inbounds i64, ptr %p, i64 13
+  store i64 0, ptr %g13, align 8
+  %g14 = getelementptr inbounds i64, ptr %p, i64 14
+  store i64 0, ptr %g14, align 8
+  %g15 = getelementptr inbounds i64, ptr %p, i64 15
+  store i64 0, ptr %g15, align 8
+  ret void
+}

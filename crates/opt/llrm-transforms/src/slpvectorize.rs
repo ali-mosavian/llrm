@@ -156,8 +156,9 @@ fn worthwhile(
     // The vector store of a constant also pays the load of it where the
     // target says (x86's `getMemoryOpCost` with a constant `OperandValueInfo`);
     // the scalar one already does (`memory_op_cost`'s `stored_constant`).
+    let uniform = window.iter().all(|seed| seed.value == window[0].value);
     let vector_extra =
-        if constants { tti.constant_store_extra_cost(VectorTy { lane, count: vf }, kind).value } else { 0 };
+        if constants { tti.constant_store_extra_cost(VectorTy { lane, count: vf }, uniform, kind).value } else { 0 };
     constants && vector.value + vector_extra - scalar.value * i64::from(vf) < -COST_THRESHOLD
 }
 
@@ -279,19 +280,42 @@ fn run_function(
                 }
                 let floor = tti.store_minimum_vf(2, lane, lane).max(2);
                 let mut taken = vec![false; run.len()];
+                // `StoreChainContext::vectorizeOneVF`'s `TryWideSlice`: where a
+                // register holds two lanes, a window of two that does not pay
+                // is tried again as a window of four, and once a wide window
+                // paid the next ones are tried wide first.
+                let wide_slices = widest == 2;
                 while vf >= u64::from(floor).max(2) {
                     let mut at = 0;
-                    while at + vf as usize <= run.len() {
-                        let window = &run[at..at + vf as usize];
-                        let free = !taken[at..at + vf as usize].iter().any(|&one| one);
+                    let mut prefer_wide = false;
+                    let take = |at: usize, len: usize, taken: &mut Vec<bool>, plan: &mut Vec<(TypeId, Vec<Seed>)>| {
+                        let window = &run[at..at + len];
                         let align = window[0].align.unwrap_or(bytes);
-                        if free
-                            && worthwhile(unit.function, tti, lane, align, window, unit.context)
-                            && movable(&unit, function, block, window)
+                        if taken[at..at + len].iter().any(|&one| one)
+                            || !worthwhile(unit.function, tti, lane, align, window, unit.context)
+                            || !movable(&unit, function, block, window)
                         {
-                            taken[at..at + vf as usize].fill(true);
-                            plan.push((ty, window.to_vec()));
+                            return false;
+                        }
+                        taken[at..at + len].fill(true);
+                        plan.push((ty, window.to_vec()));
+                        true
+                    };
+                    while at + vf as usize <= run.len() {
+                        let wide = wide_slices && vf == 2 && at + 4 <= run.len();
+                        if prefer_wide && wide && take(at, 4, &mut taken, &mut plan) {
+                            at += 4;
+                            continue;
+                        }
+                        prefer_wide = false;
+                        if take(at, vf as usize, &mut taken, &mut plan) {
                             at += vf as usize;
+                        } else if wide
+                            && at == taken.iter().position(|&one| !one).unwrap_or(run.len())
+                            && take(at, 4, &mut taken, &mut plan)
+                        {
+                            prefer_wide = true;
+                            at += 4;
                         } else {
                             at += 1;
                         }
