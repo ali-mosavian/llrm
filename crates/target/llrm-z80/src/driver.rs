@@ -161,7 +161,7 @@ pub fn program(
     let wanted = base.is_some()
         || (request.unroll_variant.is_none()
             && matches!(request.level, Level::O2 | Level::O3)
-            && decisions.refused + decisions.inlined > 0);
+            && decisions.made + decisions.refused + decisions.inlined > 0);
     let printed = made
         .as_ref()
         .ok()
@@ -287,7 +287,7 @@ thread_local! {
     static FINGERPRINT: std::cell::Cell<Option<Fingerprint>> = const { std::cell::Cell::new(None) };
     static UNROLL_BASE: std::cell::Cell<Option<Fingerprint>> = const { std::cell::Cell::new(None) };
     static SPEED_UNROLLS: std::cell::Cell<llrm_transforms::trial::UnrollDecisions> =
-        const { std::cell::Cell::new(llrm_transforms::trial::UnrollDecisions { refused: 0, inlined: 0, unswitched: 0, trial_inlined: 0, lsr_orders: 0 }) };
+        const { std::cell::Cell::new(llrm_transforms::trial::UnrollDecisions { made: 0, refused: 0, inlined: 0, unswitched: 0, trial_inlined: 0, lsr_orders: 0 }) };
 }
 
 /// The full-unroll decisions the last [`program`] made at -O2 and up: what an
