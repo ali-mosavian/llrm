@@ -42,6 +42,15 @@ pub fn observe(observer: Observer) {
     let _ = OBSERVER.set(observer);
 }
 
+static STAGE_OBSERVER: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+
+/// Installs `note`, which is told the file name of each stage dump (`--dump`)
+/// as it is written; the first install stands. `LLRM_DEBUG=runs` uses it to
+/// mark the stages in its log, between the lines of the bodies each stage ran.
+pub fn observe_stages(note: fn(&str)) {
+    let _ = STAGE_OBSERVER.set(note);
+}
+
 /// `run` as the MIR step `name`, timed if an observer is installed.
 pub fn spanned<T>(
     name: &'static str,
@@ -4079,10 +4088,13 @@ fn after_pass(
     module: &Module,
 ) -> Result<(), String> {
     if let Some(directory) = dump {
-        let file = directory.join(format!("{:02}-{name}.ll", number + 1));
+        let name = format!("{:02}-{name}.ll", number + 1);
         std::fs::create_dir_all(directory)
-            .and_then(|()| std::fs::write(file, crate::print::module(module)))
+            .and_then(|()| std::fs::write(directory.join(&name), crate::print::module(module)))
             .map_err(|error| error.to_string())?;
+        if let Some(note) = STAGE_OBSERVER.get() {
+            note(&name);
+        }
     }
     if verify_each {
         let problems = crate::verify::verify(module);

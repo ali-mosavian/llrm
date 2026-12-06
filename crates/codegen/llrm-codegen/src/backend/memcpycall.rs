@@ -36,6 +36,11 @@ use super::expansion;
 /// many bytes is a call.
 pub const INLINE_LIMIT: u128 = 128;
 
+/// The call attribute of a libcall that returns its first argument, which the
+/// call's own type (`void`, as `getMemcpy`'s `RetTy`) does not say: a `ret` of
+/// that argument ends a tail call (`funcReturnsFirstArgOfCall`).
+pub const RETURNS_FIRST_ARGUMENT: &str = "llrm-returns-first-argument";
+
 /// The bytes of a constant memset's `rep stosb` through es:di, as
 /// `memset` makes it tuned for size: `lea di`, ES saved and set, the byte,
 /// the count, the fill, and DI's save in the frame.
@@ -172,7 +177,7 @@ pub fn expanded(
             calling_convention: convention,
             return_attrs: Vec::new(),
             argument_attrs: vec![Vec::new(); 3],
-            attrs: Vec::new(),
+            attrs: vec![Attribute::Flag(RETURNS_FIRST_ARGUMENT.into())],
             tail,
         };
         let made = function.create_instruction(

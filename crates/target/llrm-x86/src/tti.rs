@@ -1669,6 +1669,26 @@ impl Tti for X86 {
         crate::tti_vector::float_lane_cost(op, ty, index?, into_poison, cost_kind)
     }
 
+    /// `getShuffleCost` of a vector of one register (`tti_shuffle`), where
+    /// the other vector costs price its type.
+    fn shuffle_cost(
+        &self,
+        kind: ShuffleKind,
+        ty: VectorTy,
+        mask: &[i32],
+        cost_kind: CostKind,
+    ) -> Option<Cost> {
+        if !self.vector_values() || !self.tuning.vector_float_costs || !crate::tti_vector::is_priced(ty) {
+            return None;
+        }
+        // X86SHUF-SPLIT: the store of a `<2 x double>` shuffle is refused
+        // (`MOVLPDmr` has no form).
+        if ty.lane == Ty::Double {
+            return None;
+        }
+        crate::tti_shuffle::shuffle_cost(kind, ty, mask, cost_kind)
+    }
+
     /// `getScalarizationOverhead` of float lanes: the pin's lane rows summed. A
     /// gather of a strided load is priced by it; other lanes are not
     /// priced.
@@ -1683,6 +1703,27 @@ impl Tti for X86 {
             return None;
         }
         crate::tti_vector::float_scalarization_overhead(ty, insert, extract, cost_kind)
+    }
+
+    /// `X86TTIImpl::getAddressComputationCost` of the pointers of a scalarized
+    /// access: a constant step is hidden by the addressing modes (0, whatever
+    /// the step); another is `address_computation_cost`.
+    fn scalarized_address_cost(
+        &self,
+        stride_bytes: Option<i64>,
+        kind: CostKind,
+    ) -> Cost {
+        match stride_bytes {
+            Some(_) if !(self.size_bytes && kind == CostKind::CodeSize) => Cost::FREE,
+            _ => self.address_computation_cost(kind),
+        }
+    }
+
+    /// `X86TTIImpl::prefersVectorizedAddressing` is `supportsGather()`:
+    /// AVX-512, or AVX2 with fast gathers. The baseline x86-64 has neither,
+    /// so a scalarized load pays no extract of its pointers.
+    fn prefers_vectorized_addressing(&self) -> bool {
+        false
     }
 
     /// The vectors of a compare are selected where the target has vector values
