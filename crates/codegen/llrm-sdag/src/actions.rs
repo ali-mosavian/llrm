@@ -1065,6 +1065,29 @@ impl TargetLowering {
         // (`UnrollVectorOp`).
         let vectors: Vec<MVT> = MVT::vectors().collect();
         t.set_ops(&[ISD::SDiv, ISD::UDiv, ISD::SRem, ISD::URem, ISD::SDivRem, ISD::UDivRem], &vectors, Action::Expand);
+        // The same default block expands the counts, the byte swap and the
+        // rotates of every vector type, and SSE2 has no vector `ABS` and
+        // `BITREVERSE` (the pin's `LowerABS`, `LowerBITREVERSE` and
+        // `LowerVectorCTPOP` are not translated, so the legalizer does each
+        // lane as a scalar: correct, longer than the pin's `psadbw`/`pshufb`
+        // sequences).
+        t.set_ops(
+            &[
+                ISD::CtPop,
+                ISD::CtLz,
+                ISD::CtLzZeroPoison,
+                ISD::CtTz,
+                ISD::CtTzZeroPoison,
+                ISD::BSwap,
+                ISD::BitReverse,
+                ISD::Abs,
+                ISD::AbsMinPoison,
+                ISD::Rotl,
+                ISD::Rotr,
+            ],
+            &vectors,
+            Action::Expand,
+        );
         // A `BUILD_VECTOR` is selected by no pattern: the legalizer expands a
         // constant one to a pool load (`ExpandBUILD_VECTOR`) and any other
         // through the stack (`ExpandVectorBuildThroughStack`). DEVIATE X86V3
@@ -1791,6 +1814,19 @@ mod tests {
         let x86 = TargetLowering::x86_64_vectors(Features::default(), MVT::I64);
         for vt in [MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64, MVT::V4I16, MVT::V2I32, MVT::V8I32] {
             for op in [ISD::SDiv, ISD::UDiv, ISD::SRem, ISD::URem] {
+                assert_eq!(x86.operation_action(op, EVT::Simple(vt)), Action::Expand, "{op:?} {vt:?}");
+            }
+        }
+    }
+
+    /// x86 expands the counts, the byte swap, the bit reversal and the
+    /// absolute value of every vector type (no SSE2 form is translated); they
+    /// were `CannotSelect("CtPop")` and the like.
+    #[test]
+    fn x86_expands_the_counts_swap_reversal_and_abs_of_every_vector() {
+        let x86 = TargetLowering::x86_64_vectors(Features::default(), MVT::I64);
+        for vt in [MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64, MVT::V4I16, MVT::V8I32] {
+            for op in [ISD::CtPop, ISD::CtLz, ISD::CtTz, ISD::BSwap, ISD::BitReverse, ISD::Abs] {
                 assert_eq!(x86.operation_action(op, EVT::Simple(vt)), Action::Expand, "{op:?} {vt:?}");
             }
         }

@@ -1689,6 +1689,19 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             | ISD::UDiv
             | ISD::SRem
             | ISD::URem
+            // The counts, the byte swap, the bit reversal and the absolute
+            // value of a vector are `VectorLegalizer::Expand`'s: the scalar
+            // expansions here read the whole vector as one integer, so each
+            // lane is done alone.
+            | ISD::CtPop
+            | ISD::CtLz
+            | ISD::CtLzZeroPoison
+            | ISD::CtTz
+            | ISD::CtTzZeroPoison
+            | ISD::BSwap
+            | ISD::BitReverse
+            | ISD::Abs
+            | ISD::AbsMinPoison
                 if vt.is_vector() =>
             {
                 Some(vec![self.unroll_vector_op(node)])

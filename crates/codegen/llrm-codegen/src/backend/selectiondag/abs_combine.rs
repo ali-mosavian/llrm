@@ -30,6 +30,10 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         {
             return Some(n0);
         }
+        // The sign bit below is the value's top bit: a vector's is a lane's.
+        if self.dag.value_type(n0).is_vector() {
+            return None;
+        }
         let bits = self.dag.value_type(n0).size_in_bits();
         (known_bits(self.dag, n0).zero >> (bits - 1) & 1 == 1).then_some(n0)
     }
