@@ -1299,6 +1299,21 @@ fn two_stores_per_iteration_are_one_interleaved_store() {
     assert!(text.contains("add nuw nsw i64 %i, 32"), "{text}");
 }
 
+const INTERLEAVE_THREE: &str = include_str!("../tests/lv/interleave_three.ll");
+
+/// `p[3i] = x; p[3i+1] = y; p[3i+2] = z` over bytes: a group of three was left
+/// scalar ("An access that is not consecutive"). The pin concatenates the three
+/// splats by pairs, the odd one padded with poison to the length of the pair it
+/// joins (`concatenateVectors`), and stores one `<48 x i8>` of the interleave.
+#[test]
+fn three_stores_per_iteration_are_one_interleaved_store() {
+    let text = run_interleaved(INTERLEAVE_THREE);
+    assert_eq!(count(&text, "store <48 x i8>"), 2, "{text}");
+    assert!(text.contains("<64 x i8>"), "{text}");
+    assert!(text.contains("<i32 0, i32 16, i32 32, i32 1, i32 17, i32 33"), "{text}");
+    assert!(text.contains("add nuw nsw i64 %i, 32"), "{text}");
+}
+
 const INTERLEAVE_STEP2: &str = include_str!("../tests/lv/interleave_step2.ll");
 
 /// `for (o = 0; o < 4000; o += 2) { s[o] = 65 + (o & 14); s[o + 1] = 31; }`
