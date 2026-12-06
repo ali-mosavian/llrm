@@ -36,6 +36,14 @@ The first totals (125171 vs 123777 at m64, 142937 vs 140381 at m32) were wrong t
 
 `tailmerge::identical` read a call's callee from the table of names, and an indirect call has none, so two arms ending in the same `call [rbx+0x2028]` were different routines. The pin compares the operands. QB `repl.c` m64 O2 `runs_name`: 93 to 65 instructions (pin 64). QB O2 .text -128 B at m64 and at m32 (`repl` -128/-112, `using` -16 at m32). Tests: `test_blocks_ending_in_the_same_indirect_call_share_it` fails with the fix reverted.
 
+## Tail merge against the pin (same IR, 126 modules, O2)
+
+Instructions saved by tail merge (off/on; pin `-enable-tail-merge=false`, ours with the pass skipped): m64 pin 4324, ours 4101; m32 pin 5329, ours 5274. The gap is two functions: `voice` (pin 976, ours 689) and `exec_loop` (965 against 918); of 1984 functions ours saves more in 102 and less in 71. Measured, no difference found that applies to all targets:
+- T1 (a last instruction that names a symbol is no candidate) lifted: 0 instructions at m64 and m32.
+- `-tail-merge-threshold` 20..100000: `voice` unchanged, so T2 (the 150-predecessor order) is not it; `exec_loop` moves 50 on the pin only.
+- The pin's `HoistCommonCode` saves 161 (m64) and 102 (m32) over the 126, block reordering 60 and 56; ours has the hoist for inserted moves only (D20 and `row82-plan.md` item 8). Not translated.
+`voice` remains +439 at m64 (+152 with tail merge off on both sides, +287 from the merge). Its cause is not found.
+
 ## Small cases that remain (not fixed)
 
 - m64 `string.c` `strcpy` (in `lib/`, not in the hostperf product): the pin tail-calls `memcpy` (`returned` argument), ours called and moved the result (5 vs 11 instructions). Fixed in `acb95212d9`: no change over the 126 at m32 and m64 .text, `arena_grow` +1 instruction at m64 (the pin's 49), objects of the other targets identical.
