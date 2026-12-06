@@ -2138,9 +2138,10 @@ fn execute(
                     };
                     // `VPlanTransforms::cse`: two widened operations of one
                     // opcode, type and operands (the scalar loop's `trunc`
-                    // twice) are one, keeping the flags both have. The loop
-                    // is one block and the steps run in its order, so the
-                    // earlier operation dominates the later one.
+                    // twice) are one, keeping the flags both have. The steps
+                    // run in the order of one block: a loop with an if is
+                    // flattened into one first (LV-D2), so the earlier
+                    // operation dominates the later one.
                     if let Some(&earlier) = made_before.get(&(opcode.clone(), vector_ty, operands.clone())) {
                         let flags = function.instruction(earlier).flags.intersect(operation.flags);
                         function.set_flags(earlier, flags);
