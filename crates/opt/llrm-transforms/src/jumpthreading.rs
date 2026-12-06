@@ -1289,6 +1289,9 @@ impl State<'_, '_> {
         &self,
         inst: InstId,
     ) -> Option<(bool, Operand, Operand)> {
+        if self.function().instruction(inst).ty != self.unit.context.types.int(1) {
+            return None;
+        }
         let is_bool = |value: Operand, want: bool| {
             matches!(
                 value,
