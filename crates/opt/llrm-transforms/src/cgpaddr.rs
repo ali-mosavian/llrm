@@ -183,6 +183,31 @@ impl FunctionPass for CgpAddr {
     }
 }
 
+/// `CgpAddr` again, after the branches `cgpselectarms` and the late
+/// `selectoptimize` make: the pin's `CodeGenPrepare` runs before isel makes
+/// them, so an address read on both sides of one is sunk there. Where the
+/// target prices a scaled index (`sunk_priced`) the first run's choice stands.
+pub struct CgpAddrAfterBranches;
+
+impl FunctionPass for CgpAddrAfterBranches {
+    fn name(&self) -> &'static str {
+        "cgpaddr"
+    }
+
+    fn adds_memory_operations(&self) -> bool {
+        false
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut passes::Unit,
+        analyses: &mut Analyses,
+    ) -> PreservedAnalyses {
+        let flat = analyses.outer().target().tti().is_some_and(|tti| tti.scaled_index_insns() == 0);
+        if flat { CgpAddr::run_at(unit, analyses) } else { PreservedAnalyses::all() }
+    }
+}
+
 impl CgpAddr {
     fn run_at(
         unit: &mut passes::Unit,

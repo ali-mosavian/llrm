@@ -2116,6 +2116,12 @@ pub fn recorded(
     if applied.options.prices_bytes() && applied.options.wanted("selectoptimize") {
         manager.add(crate::selectoptimize::SelectOptimizePass { late: true });
     }
+    // The branches `cgpselectarms` and the late `selectoptimize` made do not
+    // exist when the pin's `CodeGenPrepare` runs (isel makes them), so an
+    // address read on both sides of one is sunk again.
+    if (applied.options.prices_bytes() || applied.options.for_size) && applied.options.wanted("cgpaddr") {
+        manager.add(cgpaddr::CgpAddrAfterBranches);
+    }
     // After cgpaddr, with the other passes that make the forms isel sees:
     // the pin's DAGCombiner makes one extending load for a load and its
     // extension (`ExtendUsesToFormExtLoad`), which isel cannot.
