@@ -267,11 +267,11 @@ fn a_byte_multiply_by_a_constant_is_pmullw_and_packuswb() {
     assert!(!pattern.contains("imul"), "{pattern}");
 }
 
-/// An early-exit compare loop whose counter is declared in the `for` is a vector
-/// loop, as the pin makes it: JumpThreading took `select %c, i64 1, i64 0` for a
-/// logical or and left the exit value a select, SimplifyCFG then folded the two
-/// exits into one and LoopVectorize refused it ("Cannot vectorize uncountable
-/// loop"; no `pcmpeqb`).
+/// An early-exit compare loop whose counter is declared in the `for` is a
+/// vector loop, as the pin makes it: JumpThreading took `select %c, i64 1, i64
+/// 0` for a logical or and left the exit value a select, SimplifyCFG then
+/// folded the two exits into one and LoopVectorize refused it ("Cannot
+/// vectorize uncountable loop"; no `pcmpeqb`).
 #[test]
 fn an_early_exit_loop_with_its_counter_declared_in_the_for_is_a_vector_loop() {
     for level in ["-O2", "-O3"] {
@@ -281,9 +281,9 @@ fn an_early_exit_loop_with_its_counter_declared_in_the_for_is_a_vector_loop() {
     }
 }
 
-/// A `<16 x i8>` multiply by `2^n - 1` is `psllw`, `pand` and `psubb` as for the
-/// other lane widths (`decomposeMulByConstant`): it stayed two `pmullw` with
-/// `punpck` and `packuswb` (memcpy_runtime -O3 +4.1% instructions against
+/// A `<16 x i8>` multiply by `2^n - 1` is `psllw`, `pand` and `psubb` as for
+/// the other lane widths (`decomposeMulByConstant`): it stayed two `pmullw`
+/// with `punpck` and `packuswb` (memcpy_runtime -O3 +4.1% instructions against
 /// clang, memory_expansion +6.6%).
 #[test]
 fn a_byte_multiply_by_seven_is_a_shift_and_a_subtract() {
