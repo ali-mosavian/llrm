@@ -1273,18 +1273,27 @@ impl Builder<'_> {
             ConstantKind::Zero | ConstantKind::Undef | ConstantKind::Poison => {}
             ConstantKind::Bytes(data) => bytes.get_mut(at..at + data.len())?.copy_from_slice(data),
             ConstantKind::Aggregate(members) => match types.get(constant.ty) {
-                Type::Array { element, .. } => {
+                Type::Array { element, .. } | Type::Vector { element, .. } => {
+                    // `ConstantDataSequential`: the lanes of a vector are laid
+                    // like the elements of an array. A lane that is no whole
+                    // number of bytes packs by bits: no bytes (loads).
+                    if matches!(types.get(constant.ty), Type::Vector { .. })
+                        && types.int_bits(*element).is_some_and(|bits| !bits.is_power_of_two() || bits < 8)
+                    {
+                        return None;
+                    }
                     let stride = self.layout.alloc_size(types, *element) as usize;
                     for (index, member) in members.iter().enumerate() {
                         self.flatten(*member, bytes, at + index * stride)?;
                     }
                 }
-                _ => {
+                Type::Struct { .. } | Type::Named(_) => {
                     let (_, offsets) = self.layout.struct_layout(types, constant.ty);
                     for (member, offset) in members.iter().zip(offsets) {
                         self.flatten(*member, bytes, at + offset as usize)?;
                     }
                 }
+                _ => return None,
             },
             _ => return None,
         }

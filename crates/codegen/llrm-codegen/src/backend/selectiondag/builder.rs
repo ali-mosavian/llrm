@@ -3295,7 +3295,7 @@ impl Builder<'_> {
         }
         // No FPU: a float comes back as the integer of its width.
         let soft = self.softens(vt);
-        if vt.is_floating_point() && !soft {
+        if (vt.is_floating_point() && !soft) || (vt.is_vector() && plan.float_result.is_some()) {
             return Ok(Some(self.float_call_result(vt, plan.float_result, chain, glue)));
         }
         let float_vt = vt;
@@ -3563,7 +3563,7 @@ impl Builder<'_> {
             } else {
                 (value, vt)
             };
-            if let (true, Some(xmm)) = (vt.is_floating_point(), self.convention.float_result) {
+            if let (true, Some(xmm)) = (vt.is_floating_point() || vt.is_vector(), self.convention.float_result) {
                 // `LowerReturn` with SSE: copied to the vector register
                 let copy = self.dag.get_copy_to_phys_reg(chain, xmm, value, glue);
                 chain = SDValue { node: copy.node, res: 0 };
@@ -3903,7 +3903,15 @@ impl Builder<'_> {
             return Ok(self.join_parts(vt, &pieces, pointer));
         }
         let copy = self.dag.get_copy_from_reg(entry, reg, reg_vt);
-        Ok(if reg_vt == vt { copy } else { self.dag.get_node(ISD::Truncate, vt, &[copy]) })
+        Ok(if reg_vt == vt {
+            copy
+        } else if vt.is_vector() && vt.lanes() != reg_vt.lanes() {
+            // `getCopyFromParts`: a widened vector's low lanes.
+            let zero = self.dag.get_constant(0, EVT::I64);
+            self.dag.get_node(ISD::ExtractSubvector, vt, &[copy, zero])
+        } else {
+            self.dag.get_node(ISD::Truncate, vt, &[copy])
+        })
     }
 
     /// `LowerArguments`: an argument that is a `CopyFromReg` of a virtual
@@ -4032,7 +4040,20 @@ impl Builder<'_> {
         } else {
             extend
         };
-        let value = if reg_vt == vt { value } else { self.dag.get_node(extend, reg_vt, &[value]) };
+        let value = if reg_vt == vt {
+            value
+        } else if vt.is_vector() && vt.lanes() != reg_vt.lanes() {
+            // `getCopyToPartsVector`: a vector the register holds more lanes
+            // of is the low lanes of an undefined one.
+            if reg_vt.lanes() % vt.lanes() != 0 {
+                return Err(Refused("a vector the register holds a fraction of more lanes of"));
+            }
+            let rest = vec![self.dag.get_undef(vt); (reg_vt.lanes() / vt.lanes() - 1) as usize];
+            let pieces: Vec<SDValue> = std::iter::once(value).chain(rest).collect();
+            self.dag.get_node(ISD::ConcatVectors, reg_vt, &pieces)
+        } else {
+            self.dag.get_node(extend, reg_vt, &[value])
+        };
         Ok(self.dag.get_copy_to_reg(chain, reg, value))
     }
 
@@ -4605,7 +4626,8 @@ impl Builder<'_> {
     }
 
     /// `visitInsertElement`: `INSERT_VECTOR_ELT` of the vector, the element and
-    /// the index, which is a constant here (a variable index is refused).
+    /// the index (`getZExtOrTrunc` to `getVectorIdxTy`, the pointer-sized
+    /// integer).
     fn visit_insert_element(
         &mut self,
         instruction: &llrm_mir::module::Instruction,
@@ -4613,25 +4635,29 @@ impl Builder<'_> {
         let vector = self.get_value(instruction.operands[0])?;
         let element = self.get_value(instruction.operands[1])?;
         let index = self.get_value(instruction.operands[2])?;
-        let Some(at) = self.dag.constant(index) else { return Err(Refused("an insertelement at a variable index")) };
         // `getVectorIdxTy`: the pointer-sized integer.
-        let index = self.dag.get_constant(at, self.target.dag.pointer);
+        let index = match self.dag.constant(index) {
+            Some(at) => self.dag.get_constant(at, self.target.dag.pointer),
+            None => self.dag.get_zext_or_trunc(index, self.target.dag.pointer),
+        };
         let vt = self.dag.value_type(vector);
         let node = self.dag.get_node(ISD::InsertVectorElt, vt, &[vector, element, index]);
         self.set_value(instruction.result.expect("an insertelement has a result"), node);
         Ok(())
     }
 
-    /// `visitExtractElement`: `EXTRACT_VECTOR_ELT` of the vector and the index,
-    /// which is a constant here (a variable index is refused).
+    /// `visitExtractElement`: `EXTRACT_VECTOR_ELT` of the vector and the index
+    /// (`getZExtOrTrunc` to `getVectorIdxTy`).
     fn visit_extract_element(
         &mut self,
         instruction: &llrm_mir::module::Instruction,
     ) -> Result<(), Refused> {
         let vector = self.get_value(instruction.operands[0])?;
         let index = self.get_value(instruction.operands[1])?;
-        let Some(at) = self.dag.constant(index) else { return Err(Refused("an extractelement at a variable index")) };
-        let index = self.dag.get_constant(at, self.target.dag.pointer);
+        let index = match self.dag.constant(index) {
+            Some(at) => self.dag.get_constant(at, self.target.dag.pointer),
+            None => self.dag.get_zext_or_trunc(index, self.target.dag.pointer),
+        };
         let element = self.dag.value_type(vector).element();
         let node = self.dag.get_node(ISD::ExtractElement, element, &[vector, index]);
         self.set_value(instruction.result.expect("an extractelement has a result"), node);

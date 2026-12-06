@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/trial.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/trial.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/trial.rs sha256:51b2d9948b167c3228da1f6004ad11ad66cf62c515c4f35e0da5ab6291c1bda5 -->
+<!-- src: crates/opt/llrm-transforms/src/trial.rs sha256:b0131432f5a8ffb37deb47d18661630664b4846c55e97185ac49869c1d7ca19d -->
 
 # trial
 
@@ -31,4 +31,4 @@ driver: compile 1 (loop kept) vs compile 2 (loop unrolled)
 ```
 
 ## Used by
-Named by `assemble`, `inlinecost`, `jumpthreading`, `llc`, `looprotate`, `loopunrollpass`, `lsr_pass`, `process`, `simpleloopunswitch`, `switchlookup`, `tti`, `walk`.
+Named by `assemble`, `inlinecost`, `jumpthreading`, `llc`, `looprotate`, `loopunrollpass`, `lsr_pass`, `price`, `process`, `simpleloopunswitch`, `switchlookup`, `tti`, `walk`.
