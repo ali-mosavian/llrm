@@ -233,6 +233,19 @@ pub struct FunctionSpecializer {
     /// Bonuses a plan asked for and did not have: the plan is made again
     /// once they are priced.
     bonus_missing: Vec<(GlobalId, u32, GlobalId)>,
+    /// Recursive functions whose callers' stack constants a plan found
+    /// promotable before it chose; promoted, the plan is made again.
+    pending_promotions: Vec<GlobalId>,
+}
+
+/// An argument of a call that is a stack slot holding one constant: the
+/// constant is to be passed as a global.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Promotion {
+    pub caller: GlobalId,
+    pub call: InstId,
+    pub argument: usize,
+    pub constant: ConstantId,
 }
 
 impl FunctionSpecializer {
@@ -245,6 +258,7 @@ impl FunctionSpecializer {
             globals_made: 0,
             bonus: HashMap::default(),
             bonus_missing: Vec::new(),
+            pending_promotions: Vec::new(),
         }
     }
 
@@ -496,6 +510,80 @@ impl FunctionSpecializer {
         }
     }
 
+    /// `getPromotableAlloca` and `getConstantStackValue`: the integer constant
+    /// stored once to the stack slot `pointer` that `call` reads.
+    fn get_constant_stack_value(
+        &self,
+        solver: &mut Solver,
+        caller: GlobalId,
+        call: InstId,
+        pointer: Operand,
+    ) -> Option<ConstantId> {
+        let Operand::Value(slot) = pointer else { return None };
+        let body = solver.globals()[caller.0 as usize].function().expect("a body");
+        let llrm_mir::module::ValueDef::Instruction(def) = body.value(slot).def else { return None };
+        if !matches!(body.instruction(def).opcode, Opcode::Alloca { .. }) {
+            return None;
+        }
+        let mut stored = None;
+        for user in body.users(slot) {
+            // The use in the call is what this checks.
+            if user.user == call {
+                continue;
+            }
+            let instruction = body.instruction(user.user);
+            let Opcode::Store { volatile, .. } = instruction.opcode else { return None };
+            // A duplicate store or the slot's address stored.
+            if stored.is_some() || volatile || user.index != 1 {
+                return None;
+            }
+            stored = Some(instruction.operands[0]);
+        }
+        let constant = self.get_candidate_constant(solver, caller, stored?)?;
+        solver.context().types.int_bits(solver.context().get(constant).ty).is_some().then_some(constant)
+    }
+
+    /// `promoteConstantStackValues`: the calls of `id` that pass a read-only
+    /// stack slot holding one constant.
+    fn find_promotions(
+        &self,
+        solver: &mut Solver,
+        users: &Users,
+        id: GlobalId,
+    ) -> Vec<Promotion> {
+        let mut found = Vec::new();
+        for &(caller, call) in users.calls.get(&id).map_or(&[][..], Vec::as_slice).iter().rev() {
+            let body = solver.globals()[caller.0 as usize].function().expect("a body");
+            let block = body.parent(call).expect("a call");
+            if !solver.is_block_executable_in(caller, block) {
+                continue;
+            }
+            let instruction = body.instruction(call);
+            let (Opcode::Call(info) | Opcode::Invoke(info)) = &instruction.opcode else { continue };
+            let callee = solver.globals()[id.0 as usize].function().expect("a body");
+            let arguments = llrm_mir::valuetracking::pattern::call_arguments(instruction).to_vec();
+            for (index, &argument) in arguments.iter().enumerate() {
+                let reads_only = |attrs: &[Attribute]| has_flag(attrs, "readonly") || has_flag(attrs, "readnone");
+                let read_only = info.argument_attrs.get(index).is_some_and(|one| reads_only(one))
+                    || callee.parameter_attrs.get(index).is_some_and(|one| reads_only(one));
+                let is_pointer = match argument {
+                    Operand::Value(value) => matches!(
+                        solver.context().types.get(body.value(value).ty),
+                        llrm_mir::types::Type::Pointer(_)
+                    ),
+                    _ => false,
+                };
+                if !read_only || !is_pointer {
+                    continue;
+                }
+                if let Some(constant) = self.get_constant_stack_value(solver, caller, call, argument) {
+                    found.push(Promotion { caller, call, argument: index, constant });
+                }
+            }
+        }
+        found
+    }
+
     /// `isArgumentInteresting`.
     fn is_argument_interesting(
         &self,
@@ -690,6 +778,40 @@ const INDIRECT_CALL_THRESHOLD: i64 = 100;
 pub const ENABLED: bool = false;
 
 impl Run<'_> {
+    /// Makes each promoted constant an internal constant global
+    /// (`specialized.arg.N`) and passes it in the slot's place.
+    fn apply_promotions(
+        &mut self,
+        specializer: &mut FunctionSpecializer,
+        promotions: &[Promotion],
+    ) {
+        for promotion in promotions {
+            specializer.globals_made += 1;
+            let ty = self.module.context.get(promotion.constant).ty;
+            let global = GlobalId(self.module.globals.len() as u32);
+            let space = self.module.global(promotion.caller).address_space;
+            self.module.globals.push(GlobalValue {
+                name: format!("specialized.arg.{}", specializer.globals_made).into(),
+                linkage: Linkage::Internal,
+                visibility: llrm_mir::Visibility::Default,
+                unnamed_addr: Default::default(),
+                address_space: space,
+                kind: GlobalKind::Variable(llrm_mir::module::GlobalVariable {
+                    ty,
+                    constant: true,
+                    externally_initialized: false,
+                    initializer: Some(promotion.constant),
+                    align: None,
+                    align_if_free: None,
+                }),
+            });
+            let pointer = self.module.context.types.ptr(space);
+            let address = self.module.context.constant(Constant { ty: pointer, kind: ConstantKind::Global(global) });
+            let GlobalKind::Function(body) = &mut self.module.globals[promotion.caller.0 as usize].kind else { continue };
+            body.set_operand(promotion.call, promotion.argument, Operand::Constant(address));
+        }
+    }
+
     /// Prices the bonuses `plan` asked for: each indirect call of the formal
     /// is priced as a call of the constant function, with the default
     /// threshold raised by the indirect call threshold.
@@ -812,7 +934,9 @@ impl FunctionSpecializer {
             }
             let size = u32::try_from(metrics.num_insts.value).expect("a positive size");
             assert!(size > 0, "CodeSize should be positive");
-            // TODO(funcspec): `promoteConstantStackValues` for a recursive function.
+            if inserted && metrics.is_recursive {
+                self.pending_promotions.push(id);
+            }
             if self.find_specializations(solver, users, analysis, id, size, &mut all, &mut spec_map) {
                 candidates += 1;
             }
@@ -944,10 +1068,18 @@ impl FunctionSpecializer {
                 let users = Users::of(solver.context(), solver.globals());
                 self.plan(solver, &users, &analysis, memo, &ids)
             });
-            if self.bonus_missing.is_empty() {
+            if self.bonus_missing.is_empty() && self.pending_promotions.is_empty() {
                 break plan;
             }
             run.price_bonuses(self);
+            let pending = std::mem::take(&mut self.pending_promotions);
+            if !pending.is_empty() {
+                let promotions = run.with_solver(|solver| {
+                    let users = Users::of(solver.context(), solver.globals());
+                    pending.iter().flat_map(|&id| self.find_promotions(solver, &users, id)).collect::<Vec<_>>()
+                });
+                run.apply_promotions(self, &promotions);
+            }
         };
         let Some(plan) = plan else { return false };
         // Create the chosen specialisations and update the known call sites.
@@ -1021,6 +1153,16 @@ impl FunctionSpecializer {
             // Rerun the solver to notify the users of the modified call sites.
             solver.solve_while_resolved_undefs();
         });
+        let recursive: Vec<GlobalId> = originals
+            .iter()
+            .copied()
+            .filter(|id| memo.metrics.get(id).is_some_and(|one| one.is_recursive))
+            .collect();
+        let promotions = run.with_solver(|solver| {
+            let users = Users::of(solver.context(), solver.globals());
+            recursive.iter().flat_map(|&id| self.find_promotions(solver, &users, id)).collect::<Vec<_>>()
+        });
+        run.apply_promotions(self, &promotions);
         true
     }
 }
