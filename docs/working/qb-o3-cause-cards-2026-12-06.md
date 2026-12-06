@@ -19,3 +19,7 @@ Instructions:u, one cwd, `setarch -R`, A/A 0. No hook was built for either.
   - Bar 20% -> 0: dbl_fn -12.0% (124.39M), but QB host bytes +7.1% (`.text+.rodata+.data`, 126 objects, 580,923 -> 621,980), 32 of 287 C cells change at O3 (+12.4% bytes, 6 cells worse: bintree +0.70%, vla_callee_constant +0.63%, loop_fusion +0.55%). Rejected.
   - Bar relaxed only when the original ends dead (local, not address-taken, every call redirected, clones no bigger than the original): refuses `by_function` (two clones of 31 against an original of 37); C cells byte-identical, QB 3 of 150 modules differ by -48 B in total. Does nothing for dbl_fn.
 - Cause: the pin's 20% bar, plus two clones costing more than the one original. Only inlining removes it.
+
+## SLP min-bitwidth (`computeMinimumValueSizes`): no cell owned
+
+- The pin's extra byte/word SIMD in `memfuncs_runtime`, `memory_expansion`, `early_exit_index` and `stft_fixed` was in its IR before SLP ran (82, 4,588, 13 and 26 integer vector ops, SLP-new 0): LoopVectorize, not SLP.
