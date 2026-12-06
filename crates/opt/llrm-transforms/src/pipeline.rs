@@ -784,6 +784,10 @@ struct PerLoop {
     /// (`LPMUpdater::addSiblingLoops`): each goes through the whole chain
     /// before the loops that were already waiting.
     created: std::rc::Rc<std::cell::RefCell<Vec<llrm_mir::module::BlockId>>>,
+    /// DEVIATE UNROLL-TRIAL (owner 6502, exit as the trial's): a trial compile
+    /// keeps the order it was tuned on: the unroll revisits the loops it made
+    /// itself and `indvars` follows on them after the chain, no worklist.
+    trial_follow: Box<dyn FunctionPass>,
 }
 
 impl FunctionPass for PerLoop {
@@ -824,7 +828,11 @@ impl FunctionPass for PerLoop {
             }
             let _scope = crate::loopfilter::only(&[header]);
             self.created.borrow_mut().clear();
-            for part in std::iter::once(&mut self.head).chain(self.parts.iter_mut()) {
+            let trial = crate::trial::active().is_some();
+            for part in std::iter::once(&mut self.head)
+                .chain(self.parts.iter_mut())
+                .chain(trial.then_some(&mut self.trial_follow))
+            {
                 // Each part is its own step: charged to the head's slot, the
                 // unroll's cost read as the indvars' (`LLRM_DEBUG=time`).
                 let name = part.name();
@@ -838,7 +846,7 @@ impl FunctionPass for PerLoop {
             // The loops the unroll made are next, innermost first, in program
             // order, before the loops still waiting.
             let made = std::mem::take(&mut *self.created.borrow_mut());
-            if !made.is_empty() {
+            if !trial && !made.is_empty() {
                 let loops = analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function);
                 let next: Vec<llrm_mir::module::BlockId> = loops
                     .get_loops_in_reverse_sibling_preorder()
@@ -1438,6 +1446,7 @@ pub(crate) fn llvm_order(
                         parts: tails,
                         fused: std::rc::Rc::clone(&fused),
                         created: std::rc::Rc::clone(&created),
+                        trial_follow: on_created(),
                     }),
                 ),
                 slot("loopdeletion@749", Box::new(AfterGroup { inner: deletion(), fused: std::rc::Rc::clone(&fused) })),

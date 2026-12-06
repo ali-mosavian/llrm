@@ -3474,6 +3474,23 @@ b4:
 /// order.
 #[test]
 fn test_the_loops_a_pass_hands_on_are_visited_before_the_loops_waiting() {
+    let (seen, [a, b, c]) = visits_when_loop_c_is_handed_on_by_a(false);
+    assert_eq!(seen, vec![a, c, b], "loop c was handed on by a: it comes before b");
+}
+
+/// DEVIATE UNROLL-TRIAL: a trial compile keeps the order it was tuned on, the
+/// unroll revisiting the loops it made itself; handed on to the worklist, 6502
+/// rotate_small -O2 went from 80 B / 693 clocks to 766 B / 74,626 (the nest
+/// no longer unrolled whole in the trial).
+#[test]
+fn test_a_trial_does_not_move_the_loops_a_pass_hands_on_to_the_front() {
+    let (seen, [a, b, c]) = visits_when_loop_c_is_handed_on_by_a(true);
+    assert_eq!(seen, vec![a, b, c], "the trial's order is the loops' own");
+}
+
+fn visits_when_loop_c_is_handed_on_by_a(
+    trial: bool
+) -> (Vec<llrm_mir::module::BlockId>, [llrm_mir::module::BlockId; 3]) {
     use llrm_mir::module::{BlockId, GlobalKind, Module};
     use llrm_mir::passes::{Analyses, Declared, FunctionPass, Outer, PreservedAnalyses, Unit};
     type Seen = std::rc::Rc<std::cell::RefCell<Vec<BlockId>>>;
@@ -3553,8 +3570,14 @@ x:
         parts: Vec::new(),
         fused: Default::default(),
         created,
+        trial_follow: Box::new(Idle),
     };
     let mut unit = Unit { context, layout: &layout, function, id: None, metadata, declared: &mut declared };
-    pass.run(&mut unit, &mut analyses);
-    assert_eq!(*seen.borrow(), vec![a, c, b], "loop c was handed on by a: it comes before b");
+    if trial {
+        crate::trial::with(100, || pass.run(&mut unit, &mut analyses));
+    } else {
+        pass.run(&mut unit, &mut analyses);
+    }
+    let seen = seen.borrow().clone();
+    (seen, [a, b, c])
 }

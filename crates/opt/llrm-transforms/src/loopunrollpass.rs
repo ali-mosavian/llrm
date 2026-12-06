@@ -3057,7 +3057,8 @@ impl FunctionPass for LoopFullUnroll {
             peeled: Default::default(),
             finished: IdSet::new(),
             created: Vec::new(),
-            revisit: self.revisit,
+            // DEVIATE UNROLL-TRIAL: a trial unrolls a whole nest in one run.
+            revisit: self.revisit || crate::trial::active().is_some(),
             decided: self.decided.borrow().iter().copied().collect(),
             first: Default::default(),
             scev: held.take(),
