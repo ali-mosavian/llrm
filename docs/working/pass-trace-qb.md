@@ -49,6 +49,56 @@ Two ours-only effects recur: `loop-strength-reduce` adds instructions where the 
 
 `gcc-15 -std=c2x -O2 -m64 ... -fdump-tree-all -fdump-rtl-all`: 366 B against 787 (ours) and 813 (pin). Gimple statements (counted by regex, approximate) fall most at ccp1 (-33), modref1 (-44), uncprop1 (-65), slsr to fre5 (-25), fre1 (-11) and cddce1 (-10), to 150 at `optimized`; the LLVM IR is about 260 instructions on both sides. Cause: unverified.
 
+
+## Backend: the first stage where ours is over the pin (`--backend`)
+
+`ISEL_DUMP=1` (ours, every machine stage) against the pin's `llc -print-changed` MIR dumps, instructions per function, the object's own count (padding left out) as the last row; stages align by name (ours are named for the pin's classes). `--percent 2` here; the IR gap is the mid-end table above.
+
+| function | IR gap | ours over the pin first at | then | object instructions, pin / ours |
+|---|---|---|---|---|
+| m64 O2 synth.c voice | +788 (+5.1%) | TwoAddress (+44), Coalescer (+637) | FixedCopies +1453 (ours-only: the pin's isel emits those copies), RegAlloc -72, then +470 to +670 from the pin's rewriter on; sustained at ReserveCallFrame | 15263 / 16088 (+5.4%) |
+| m32 O2 synth.c voice | +303 (+1.9%) | FixedCopies (+716; Coalescer was -687) | RegAlloc -615, then +464 after the pin's rewriter and machine-cp, +370 to +560 to the end | 17055 / 17619 (+3.3%) |
+| m32 O2 synth.c render | -362 up to SplitParamRanges | PhiElimination (+23): ours inserts 147 copies, the pin 98 | +30 to +58 through TwoAddress, RegAlloc, BranchFolder | 390 / 468 (+20%) |
+
+Ours selects 10 to 17% fewer instructions in `voice` (ISel -1661 m64, -2791 m32); phi elimination then inserts 6605 against 4843 (m64) and 7213 against 5462 (m32), and the pin's register rewriter and copy propagation take out 600 (m64) to 1100 (m32) that our RegAlloc leaves (unverified: the copy placement of phielim and RegAlloc). The m32 voice bytes follow the instructions: 73702 against 70759 B by objdump mnemonic with the pin's 451 nops removed, +3.3% instructions for +4.2% bytes.
+
+## Deficit by pass over all 126 QB modules (`pass_trace_total.py`, pin's clang side)
+
+Instructions each pass adds (+) or removes (-) in its own pipeline position, over the functions both outputs hold; deficit = ours minus pin; `registry` is what `parity.rs` says of the slots for that pass. `inliner` is always-inline, the walk, ipsccp and the interprocedural stage together.
+
+| pass | registry | m64 O2 pin / ours / deficit | m32 O2 pin / ours / deficit |
+|---|---|---|---|
+| inliner | none | +89922 / +92358 / +2436 | +86955 / +96719 / +9764 |
+| loopstrengthreduce | Translated | 0 / +3714 / +3714 | 0 / +2899 / +2899 |
+| instcombine | Old, Partial | -13302 / -11349 / +1953 | -12073 / -10584 / +1489 |
+| indvarsimplify | Partial | 0 / +1842 / +1842 | 0 / +1674 / +1674 |
+| instsimplify | Translated | -1363 / -66 / +1297 | -1190 / -54 / +1136 |
+| loopinstsimplify | Translated | 0 / +1172 / +1172 | 0 / +1141 / +1141 |
+| loopunroll | Partial | | +3197 / +3975 / +778 |
+| sccp | Translated | -6731 / -6597 / +134 | -6577 / -5895 / +682 |
+| memcpyopt | Partial, Translated | -279 / -131 / +148 | -293 / -172 / +121 |
+| slpvectorizer | Partial | -476 / -338 / +138 | |
+| dse | Partial | | -358 / -253 / +105 |
+
+Net over all passes: m64 O2 -10889 (ours is smaller), m32 O2 +2375. Ours is ahead in jumpthreading (-5367, -5758), simplifycfg (-3772, -4798), earlycse (-2249, -2124).
+
+Reading it: the Partial slots carry 4141 of 14055 positive deficit at m64 O2 (29%) and 4319 of 20609 at m32 (21%); instcombine and indvarsimplify are most of it. The Translated passes carry more, but two of them are IR-count effects, not necessarily bytes: LSR and loop-instsimplify add instructions the pin's do not, and instsimplify removes 1.1k to 1.3k in the pin where ours is idle (a Translated slot that does not fire: check first). At -O1 the same sums are dominated by canonicalization that later passes undo (lcssa +5839, loopsimplify +3153, looprotate +2970 at m64, net -33354), so they are not a priority; the pin-only shrinkers there are instsimplify (+1801), memcpyopt (+141), reassociate (+99). The sums are in pipeline order, so a pass that works on what an earlier one left carries that one's gap (instsimplify after the pin's vectorizer, which ours lacks).
+
+Porting priority from this: inliner decisions (m32 +9764), instcombine's remaining visitors, indvarsimplify, why the translated instsimplify slot is idle, loopunroll and sccp at m32, then SLP.
+
+## gcc: manual recipe (m64 O2 synth.c, voice)
+
+```
+cd $QB_TREE; gcc-15 -std=c2x -D__cdecl= -D_DEFAULT_SOURCE -DARENA_AT_ZERO=0 -DPFIL_PATH=4096 -Isrc/plat/host/include -Isrc -Isrc/core \
+  -O2 -m64 -fno-unwind-tables -w -fPIE -fcf-protection=none -fomit-frame-pointer -fno-stack-protector -fno-stack-clash-protection \
+  -U_FORTIFY_SOURCE -fno-asynchronous-unwind-tables -fzero-init-padding-bits=standard \
+  -fdump-tree-all -fdump-rtl-all -c src/plat/synth/synth.c -o $OUT/synth.o      # the dumps land beside -o: 215 files, 665 MB, 9 s
+nm -S $OUT/synth.o | sort -k2 -r | head                                          # voice.part.0 (ipa-split), 70280 B
+```
+Then, per dump in pass order, count the function's instructions: `^(insn`, `^(jump_insn`, `^(call_insn` lines of RTL (gimple: the indented statements), inside its `;; Function voice.part.0` section, and read the passes where the count falls.
+
+Result: 70280 B (pin 72964, ours 74687); 14568 RTL insns at `dfinish` against 15263 (pin) and 16088 (ours) object instructions, so gcc is 4.6% under the pin and 9.4% under ours. Gimple: ccp1 25861 to 14457, fre1 -436, dse1 -302, cddce1 -796, then at `optimized` about 16000. RTL: combine -324, postreload -667 and late_combine2 -340, ree to cmpelim -1561, pro_and_epilogue to dse2 -1798, jump2 -488. The counter is a regex; some dumps list a function twice and read doubled, so only the large single steps are quoted. Cause (unverified): gcc's late RTL cleanup (ree, post-reload dse, combine) removes what the pin's rewriter, machine-cp and peephole leave, and ours more; m64 table.c (above) is the same shape at 2.2x.
+
 ## Not run
 
-arm64 (needs `llrm-arm64-llc` and the aarch64 pin), m68k, -O3 (dbl_fn), and every module outside the list above.
+arm64 (needs `llrm-arm64-llc` and the aarch64 pin), m68k, -O3, the backend trace on modules outside synth.c, and the deficit sums for the gcc side.

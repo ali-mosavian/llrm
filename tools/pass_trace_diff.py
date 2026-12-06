@@ -14,6 +14,10 @@ parity.rs, then `SYNONYMS`; the names that still do not align are listed), the c
 caught up, and the first such row where ours is over the pin by more than the threshold (default 10% and 3 instructions) and stays
 over it is the first sustained divergence. `*` marks a row where one side is ahead in time. gcc has no such trace: for a cell gcc wins,
 read `gcc -O2 -fdump-tree-all -fdump-rtl-all` by hand ("gcc: manual").
+
+`--backend` adds the machine code: ours from `ISEL_DUMP=1` (every machine stage), the pin's from the same llc dump, in
+machine instructions per function with the object's own count (padding left out) as the last row. `pass_trace_total.py`
+sums the passes' deltas over every module of a make run.
 """
 
 import argparse
@@ -26,7 +30,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 LEVELS = ("O1", "O2", "O3", "Os", "Oz")
@@ -46,7 +50,9 @@ SYNONYMS = {
     "rotate": "looprotate",
     "interprocedural": "inliner",
     "walk": "inliner",
-    "alwaysinline": "alwaysinliner",
+    "alwaysinline": "inliner",
+    "alwaysinliner": "inliner",
+    "ipsccp": "inliner",
     "inline": "inliner",
     "loopfullunroll": "loopunroll",
     "looploadelim": "looploadelimination",
@@ -67,12 +73,26 @@ def normalize(name):
     return SYNONYMS.get(name, name)
 
 
+def registry_entries(path=REGISTRY_FILE):
+    """[(slot, LLVM pass, kind)] of every slot in the parity registry: `kind` is Translated, Old, Partial or Missing.
+    A slot's LLVM pass is the first of a list (`a, b, c`) with its `<options>` dropped; a slot with no pin pass is left out."""
+    text = Path(path).read_text() if Path(path).exists() else ""
+    found = re.findall(r'(entry|partial)\(\s*"([^"]+)",\s*\w+,\s*"((?:[^"\\]|\\.)*)"(?:,\s*(\w+))?', text)
+    first = lambda llvm: re.split(r"[,\s(;]", re.sub(r"<[^>]*>", "", llvm).strip())[0]
+    return [(slot, first(llvm), "Partial" if how == "partial" else kind) for how, slot, llvm, kind in found if not llvm.startswith("none")]
+
+
 def slot_registry(path=REGISTRY_FILE):
     """{our slot (`combine@1242`): the LLVM pass it stands in for}, from the parity registry that names them."""
-    text = Path(path).read_text() if Path(path).exists() else ""
-    found = re.findall(r'(?:entry|partial)\(\s*"([^"]+@\d+)",\s*\w+,\s*"([^"]+)"', text)
-    first = lambda llvm: re.split(r"[,\s(;]", re.sub(r"<[^>]*>", "", llvm).strip())[0]  # `a, b, c`: the slot's first pass
-    return {slot: first(llvm) for slot, llvm in found if not llvm.startswith("none")}
+    return {slot: llvm for slot, llvm, _ in registry_entries(path) if "@" in slot}
+
+
+def kinds_by_pass(path=REGISTRY_FILE):
+    """{canonical pass: the set of kinds of the slots that stand in for it}: what the registry says of ours, pass by pass."""
+    out = {}
+    for _, llvm, kind in registry_entries(path):
+        out.setdefault(normalize(llvm), set()).add(kind)
+    return out
 
 
 def ours_name(step, registry):
@@ -391,6 +411,16 @@ def run(command, stderr_to=None, **kwargs):
     return done
 
 
+def run_filtered(command, env, stderr_to, keep):
+    """Runs `command` and returns the stdout lines `keep` matches, read as they are written (a full LIR dump is gigabytes)."""
+    with open(stderr_to, "w") as err:
+        child = subprocess.Popen(command, env=env, text=True, stdout=subprocess.PIPE, stderr=err, errors="replace")
+        kept = [line.rstrip("\n") for line in child.stdout if keep.match(line)]
+        if child.wait():
+            sys.exit(f"pass_trace_diff: {' '.join(map(str, command[:3]))} ... exited {child.returncode}")
+    return kept
+
+
 def stream(command, path):
     run(command, stderr_to=path, stdout=subprocess.DEVNULL)
     return path
@@ -427,6 +457,10 @@ class Run:
     ours_bytes: dict
     version: str
     left_out: int  # log lines of trial recompiles, not the compile the object comes from
+    lir: dict = field(default_factory=dict)  # `ISEL_DUMP` stages of ours, with --backend
+    pin_llc_log: Path = None  # the pin's llc -print-changed dump, which holds its machine code
+    pin_insts: dict = field(default_factory=dict)  # function -> instructions of each object
+    ours_insts: dict = field(default_factory=dict)
 
 
 def collect(args, cc_flags, work):
@@ -442,7 +476,12 @@ def collect(args, cc_flags, work):
     if args.cc_target:
         env["LLRM_CC_TARGET"] = args.cc_target
     ours_obj, log = work / "ours.o", work / "ours.runs"
-    run([Path(args.dist) / "llrm-cc", *cc_flags, "-c", args.source, "-o", ours_obj, "--dump", dump], env=env, stderr_to=log)
+    command = [Path(args.dist) / "llrm-cc", *cc_flags, "-c", args.source, "-o", ours_obj, "--dump", dump]
+    lir = {}
+    if args.backend:  # ISEL_DUMP prints every machine stage of every function: only the stage and count lines are kept
+        lir = lir_runs(run_filtered(command, dict(env, ISEL_DUMP="1"), log, re.compile(r"^(=== |  \S+: \d+ instructions$)")))
+    else:
+        run(command, env=env, stderr_to=log, stdout=subprocess.DEVNULL)
     ll = next(record.glob("*.ll"), None) or sys.exit("pass_trace_diff: llrm-cc never ran the pin's clang on a source (no .ll recorded)")
     input_ir = snapshots(ll.read_text())
     opt_out = work / "pin.opt.ll"
@@ -464,7 +503,135 @@ def collect(args, cc_flags, work):
     pin_obj = work / "pin.o"
     run([pin_bin / "clang", *args.pin_cc, *cc_flags, "-c", args.source, "-o", pin_obj], stderr=subprocess.DEVNULL)
     version = subprocess.run([pin_bin / "clang", "--version"], capture_output=True, text=True).stdout.splitlines()[0]
-    return Run(ll, pin, ours, checks, symbol_sizes(pin_obj), symbol_sizes(ours_obj), version, left_out)
+    llc_log = work / "pin.llc.log" if args.backend and not args.no_backend_ir else None
+    return Run(ll, pin, ours, checks, symbol_sizes(pin_obj), symbol_sizes(ours_obj), version, left_out, lir, llc_log, object_counts(pin_obj), object_counts(ours_obj))
+
+
+# Our machine stages and the pin's machine passes, spelled as `normalize` leaves them, to one name. A machine pass of ours is
+# named for the class of the pin's (PhiElimination, TwoAddress, Coalescer), so the table is short.
+BACKEND_SYNONYMS = {
+    "iseldag": "isel",
+    "x86isel": "isel",
+    "aarch64isel": "isel",
+    "phinodeelimination": "phielimination",
+    "twoaddressinstruction": "twoaddress",
+    "registercoalescer": "coalescer",
+    "peepholeopt": "peepholeoptimizer",
+    "tailduplication": "tailduplicate",
+    "processimpdefs": "processimplicitdefs",
+    "deadmi": "deadmachineinstructionelim",
+    "greedy": "regalloc",
+    "virtregrewriter": "regalloc",
+    "x86optimizeleas": "x86optimizeleas",
+    "blockplacement": "controlflow",
+    "branchfolder": "branchfolder",
+}
+PSEUDO = ("KILL", "IMPLICIT_DEF", "CFI_INSTRUCTION", "ANNOTATION_LABEL", "LIFETIME_START", "LIFETIME_END", "EH_LABEL", "GC_LABEL", "PSEUDO_PROBE")
+_DEF = re.compile(r"^[%$][^=]*? = (\S+)")
+
+
+def backend_name(name):
+    name = normalize(name)
+    return BACKEND_SYNONYMS.get(name, name)
+
+
+def mir_count(body):
+    """Instructions in one `# Machine code for function` dump: the indented lines that are not block headers, edge lists or
+    bundle brackets, and not a pseudo that emits nothing."""
+    count = 0
+    for raw in body:
+        if not raw.startswith("  ") or raw.startswith("  ;"):
+            continue
+        line = raw.strip()
+        if line.startswith(("successors:", "liveins:", "BUNDLE", "}", "Predecessors")) or not line:
+            continue
+        found = _DEF.match(line)
+        word = found.group(1) if found else line.split()[0]
+        count += not (word.startswith("DBG_") or word in PSEUDO)
+    return count
+
+
+def pin_backend_trace(stream):
+    """Trace of machine-instruction counts per function from `llc -print-changed=quiet` (the pin's MIR dumps), starting at 0
+    so that instruction selection is the first event."""
+    trace = Trace()
+    functions = {}
+    for shown, unit, body in dump_chunks(stream):
+        text = [line for line in body]
+        if not any(line.startswith("# Machine code for function") for line in text):
+            continue
+        arg = _ARG.search(shown)
+        function = re.search(r"# Machine code for function (\S+?):", "\n".join(text)).group(1)
+        functions[function] = 0
+        trace.start.setdefault(function, 0)
+        trace.now.setdefault(function, 0)
+        count = mir_count(text)
+        trace.final[function] = Snap(count)
+        trace.record(function, backend_name(arg.group(1) if arg else shown), shown, count)
+    return trace
+
+
+_LIR_STAGE = re.compile(r"^=== (.+)$")
+_LIR_BODY = re.compile(r"^  (\S+): (\d+) instructions$")
+
+
+def lir_runs(lines):
+    """{function: [[(stage, instructions)] per compile route]} from `ISEL_DUMP=1` text: a route starts at the `ISel` stage."""
+    out, stage = {}, None
+    for line in lines:
+        found = _LIR_STAGE.match(line)
+        if found:
+            stage = found.group(1)
+            continue
+        found = _LIR_BODY.match(line)
+        if found and stage:
+            routes = out.setdefault(found.group(1), [])
+            if stage.startswith("ISel") or not routes:
+                routes.append([])
+            routes[-1].append((stage, int(found.group(2))))
+    return out
+
+
+def ours_backend_trace(runs, object_counts):
+    """Trace of our LIR counts from `lir_runs`: of a function's routes, the one whose last count is nearest the instructions of
+    the object it was assembled into (the allocator route and the spiller route are both printed, one is kept)."""
+    trace = Trace()
+    for function, routes in runs.items():
+        aim = object_counts.get(function)
+        route = min(reversed(routes), key=lambda r: abs(r[-1][1] - aim) if aim is not None else 0)
+        trace.start[function] = trace.now[function] = 0
+        trace.final[function] = Snap(route[-1][1])
+        for stage, count in route:
+            trace.record(function, backend_name(stage), stage, count)
+    return trace
+
+
+_PAD = re.compile(r"^(?:nop|data16|cs nop|xchg\s+%ax,%ax|int3)")
+
+
+def object_counts(path):
+    """{function: instructions} of an object, from `objdump -d`, alignment padding left out: the pin pads loops and entries
+    with `nop`s that ours does not, and counted as instructions they hid +596 real ones in m32 synth.c's voice."""
+    out = subprocess.run(["objdump", "-d", "--no-show-raw-insn", str(path)], capture_output=True, text=True).stdout
+    counts, current = {}, None
+    for line in out.splitlines():
+        header = re.match(r"^[0-9a-f]+ <(.+)>:$", line)
+        if header:
+            current = header.group(1)
+            counts[current] = 0
+        elif current:
+            text = re.match(r"^\s+[0-9a-f]+:\s*(.*)$", line)
+            counts[current] += bool(text) and not _PAD.match(text.group(1))
+    return counts
+
+
+def with_object_row(trace, counts):
+    """The object's own instruction count as the last event, on a copy of the trace: LIR counts what masm still rewrites."""
+    for function, count in counts.items():
+        if function in trace.final:
+            trace.record(function, "object", "(objdump)", count)
+            trace.final[function] = Snap(count)
+    return trace
 
 
 def common_functions(run_):
@@ -496,12 +663,13 @@ def window(rows, first, keep=24):
     return sorted({*range(2), *around, *range(len(rows) - 3, len(rows))})
 
 
-def render_function(run_, function, args):
+def render_function(run_, function, args, kind="IR"):
+    """One function's table and verdict; `kind` says what the counts are (`IR` instructions, or `machine` instructions)."""
     pin, ours = run_.pin.events.get(function, []), run_.ours.events.get(function, [])
     start = run_.pin.start[function]
     rows = align(pin, ours, start)
     first = first_divergence(rows, args.percent, args.insns)
-    out = [f"--- {function}: input {start} insts, final pin {run_.pin.final[function].insts} / ours {run_.ours.final[function].insts}"
+    out = [f"--- {function} [{kind}]: input {start} insts, final pin {run_.pin.final[function].insts} / ours {run_.ours.final[function].insts}"
            + (f", bytes pin {run_.pin_bytes[function]} / ours {run_.ours_bytes[function]}" if function in run_.pin_bytes and function in run_.ours_bytes else "")]
     out.append(f"{'pin pass':30}{'pin':>6} | {'ours step':30}{'ours':>6} | gap")
     shown = range(len(rows)) if args.all_rows else window(rows, first)
@@ -518,10 +686,10 @@ def render_function(run_, function, args):
     final_gap = run_.ours.final[function].insts - run_.pin.final[function].insts
     crossing = first_crossing(rows, args.percent, args.insns)
     if first is None:
-        verdict = f"no sustained divergence beyond {args.percent}% and {args.insns} insts (final IR gap {final_gap:+d})"
+        verdict = f"no sustained divergence beyond {args.percent}% and {args.insns} insts (final {kind} gap {final_gap:+d})"
         if crossing is not None:
             verdict += f"; transient crossing at {rows[crossing].ours or rows[crossing].pin}, undone later"
-        if function in run_.pin_bytes and function in run_.ours_bytes and (
+        if kind == "IR" and function in run_.pin_bytes and function in run_.ours_bytes and (
             run_.ours_bytes[function] - run_.pin_bytes[function] >= args.insns * 4
             and (run_.ours_bytes[function] - run_.pin_bytes[function]) * 100 > args.percent * run_.pin_bytes[function]
         ):
@@ -541,8 +709,17 @@ def render_function(run_, function, args):
             verdict += f"; biggest ours step in it: {biggest[1]} ({biggest[0]:+d})"
         if crossing is not None and crossing < first:
             verdict += f"; earlier transient at {rows[crossing].ours or rows[crossing].pin}"
-    out.append(f"VERDICT {function}: {verdict}; pin does more in: {pass_more}; final opcodes ours vs pin: {opcode_gap(run_.ours.final[function], run_.pin.final[function])}")
+    opcodes = f"; final opcodes ours vs pin: {opcode_gap(run_.ours.final[function], run_.pin.final[function])}" if kind == "IR" else ""
+    out.append(f"VERDICT {function} [{kind}]: {verdict}; pin does more in: {pass_more}{opcodes}")
     return "\n".join(out)
+
+
+def backend_view(run_):
+    """`run_` with the machine-code traces in place of the mid-end's: the pin's from its llc dump, ours from `ISEL_DUMP`, and
+    the object's own instruction count as the last row of both."""
+    pin = with_object_row(pin_backend_trace(lines(run_.pin_llc_log)), run_.pin_insts)
+    ours = with_object_row(ours_backend_trace(run_.lir, run_.ours_insts), run_.ours_insts)
+    return replace(run_, pin=pin, ours=ours, pin_bytes={}, ours_bytes={})
 
 
 def render(run_, args):
@@ -567,6 +744,11 @@ def render(run_, args):
     chosen = args.function or ranked(run_)[: args.top]
     for function in chosen:
         out.append(render_function(run_, function, args) if function in common else f"--- {function}: not in both outputs")
+    if args.backend:
+        machine = backend_view(run_)
+        out.append(f"backend: pin {sum(machine.pin.final[f].insts for f in common_functions(machine))} / ours {sum(machine.ours.final[f].insts for f in common_functions(machine))} object instructions over {len(common_functions(machine))} functions")
+        for function in chosen:
+            out.append(render_function(machine, function, args, "machine") if function in common_functions(machine) else f"--- {function}: not in both backend traces")
     return "\n".join(out)
 
 
@@ -583,6 +765,7 @@ def parse(argv):
     parser.add_argument("--percent", type=int, default=THRESHOLD_PERCENT)
     parser.add_argument("--insns", type=int, default=THRESHOLD_INSNS)
     parser.add_argument("--all-rows", action="store_true")
+    parser.add_argument("--backend", action="store_true", help="also trace the machine code: the pin's llc dumps against our ISEL_DUMP stages")
     parser.add_argument("--no-backend-ir", action="store_true", help="the pin's trace stops at opt: no llc IR passes (lsr, codegenprepare)")
     parser.add_argument("--work", default=os.environ.get("PASS_TRACE_WORK", Path.home() / ".cache/llrm/pass-trace"), help="scratch directory (not tmpfs: a dump is refused there)")
     parser.add_argument("--keep", action="store_true", help="keep the dumps")

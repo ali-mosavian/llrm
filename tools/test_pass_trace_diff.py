@@ -204,9 +204,76 @@ def test_both_sides_run_on_one_module_from_one_front_end_output(tmp_path):
     source = tmp_path / "m.c"
     source.write_text("int g(int *a, int n) { int s = 0; for (int i = 0; i < n; i++) s += a[i] * 3; return s; }\n")
     done = subprocess.run(
-        [sys.executable, ptd.__file__, source, "--cc-target", "x86_32-linux", "--dist", DIST, "--pin-bin", PIN_BIN, "--work", work, "--", "-m32", "-march=i486", "-O2", "-std=c23"],
+        [sys.executable, ptd.__file__, source, "--cc-target", "x86_32-linux", "--dist", DIST, "--pin-bin", PIN_BIN, "--work", work, "--backend", "--", "-m32", "-march=i486", "-O2", "-std=c23"],
         capture_output=True, text=True,
     )
     assert done.returncode == 0, done.stderr
     shutil.rmtree(work, ignore_errors=True)
-    assert "audit: ok" in done.stdout and "VERDICT g:" in done.stdout and "sha256" in done.stdout
+    assert "audit: ok" in done.stdout and "VERDICT g [IR]:" in done.stdout and "VERDICT g [machine]:" in done.stdout and "sha256" in done.stdout
+
+
+MIR = """# Machine code for function f: IsSSA, TracksLiveness
+Function Live Ins: $rdi
+
+bb.0 (%ir-block.2):
+  successors: %bb.1(0x80000000); %bb.1(100.00%)
+  liveins: $rdi
+  %1:gr32 = COPY $edi
+  %2:gr32 = KILL %1:gr32
+  DBG_VALUE $edi, $noreg
+  $eax, $edx = MOV32rr %1:gr32
+  CFI_INSTRUCTION def_cfa_offset 16
+  TEST32rr %1:gr32, %1:gr32, implicit-def $eflags
+  JCC_1 %bb.1, 4, implicit $eflags
+
+bb.1:
+; predecessors: %bb.0
+  RET64 $eax
+# End machine code for function f.
+"""
+
+
+def test_mir_count_is_the_instructions_that_emit_code():
+    """`successors:`/`liveins:` lines and KILL, DBG_VALUE and CFI pseudos are not instructions: counted, the pin's isel row
+    read 1.2x its code and every backend gap was hiding behind it."""
+    assert ptd.mir_count(MIR.splitlines()) == 5
+
+
+def test_a_pins_machine_dump_makes_events_by_the_pass_argument():
+    stream = ["*** IR Dump After X86 DAG->DAG Instruction Selection (x86-isel) on f ***", *MIR.splitlines(),
+              "*** IR Dump After Two-Address instruction pass (twoaddressinstruction) on f ***", *MIR.replace("  RET64 $eax\n", "").splitlines()]
+    trace = ptd.pin_backend_trace(stream)
+    assert [(e.name, e.insts) for e in trace.events["f"]] == [("isel", 5), ("twoaddress", 4)]
+
+
+LIR = """=== ISel dag
+  f: 9 instructions
+=== PhiElimination
+  f: 12 instructions
+=== RegAlloc
+  f: 10 instructions
+=== ISel dag
+  f: 9 instructions
+=== PhiElimination
+  f: 12 instructions
+=== RegAlloc
+  f: 7 instructions
+"""
+
+
+def test_the_route_of_our_machine_stages_is_the_one_nearest_the_object():
+    """The allocator route and the spiller route both print their stages; reading the first (or both in a row) charged the
+    other route's copies to the stage that follows it."""
+    runs = ptd.lir_runs(LIR.splitlines())
+    assert [len(routes) for routes in runs.values()] == [2]
+    trace = ptd.ours_backend_trace(runs, {"f": 7})
+    assert [(e.name, e.insts) for e in trace.events["f"]] == [("isel", 9), ("phielimination", 12), ("regalloc", 7)]
+    assert [e.insts for e in ptd.ours_backend_trace(runs, {"f": 10}).events["f"]] == [9, 12, 10]
+
+
+def test_padding_is_not_an_instruction_of_the_object(tmp_path, monkeypatch):
+    """The pin's entries and loops are padded with `nop`s that ours has none of: 451 in m32 synth.c's voice, which hid 596
+    real instructions under an object count that read ours 113 over."""
+    listing = "0000000000000000 <f>:\n   0:\tmov    %eax,%ebx\n   2:\tnopw   0x0(%rax,%rax,1)\n   8:\tcs nopw 0x0(%rax,%rax,1)\n   f:\txchg   %ax,%ax\n  11:\tret\n"
+    monkeypatch.setattr(ptd.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": listing})())
+    assert ptd.object_counts(tmp_path / "x.o") == {"f": 2}
