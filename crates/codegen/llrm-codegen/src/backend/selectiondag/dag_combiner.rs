@@ -633,7 +633,9 @@ pub trait CombineHooks {
         false
     }
 
-    /// DEVIATE SD257 (owner llrm-target-6502, exit 2026-12-05):
+    /// DEVIATE SD257 (owner llrm-target-6502, exit 2026-12-31; measured
+    /// 2026-12-06, off on the 6502: word_compares +35 B and +7,894 clk at
+    /// every level, the only program that moves in 81):
     /// `ShrinkDemandedOp` sizes the narrow type by the bits that are
     /// demanded and not known zero, not by the demanded bits alone (the
     /// pin). Off elsewhere: x86-64 `div_constants_short` +80 B (the
