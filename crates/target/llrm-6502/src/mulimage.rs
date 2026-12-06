@@ -277,9 +277,11 @@ fn links_callees(found: &mut std::collections::BTreeSet<String>) {
 /// each grew with a per-product rule: +93 B and +49 B for a routine four sites
 /// do not pay).
 ///
-/// DEVIATE 6502-WIDEN-IMAGE (owner llrm-target-6502, exit 2026-12-05): the pin
+/// DEVIATE 6502-WIDEN-IMAGE (owner llrm-target-6502, exit 2026-12-31): the pin
 /// decides each product alone and links no routine by count. Exit: with the
-/// shared inline-or-call cost model.
+/// shared inline-or-call cost model. Measured 2026-12-06, the pass off (an env
+/// switch on one binary), 81 programs at pad 0: overflow_builtins +149 B and
+/// +21,056 clk at -Os, the only program that moves.
 ///
 /// `from_module[i]` is whether `selections[i]` was selected from `module`
 /// itself.

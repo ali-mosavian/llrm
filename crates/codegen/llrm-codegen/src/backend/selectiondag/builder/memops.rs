@@ -2147,9 +2147,7 @@ impl Builder<'_> {
     }
 
     /// `getMemcpy`'s libcall: `name(dst, src, size)` for a copy, `name(dst,
-    /// value, size)` for a set; the result is read, and dropped unless the
-    /// target's routines return the destination (`mem_libcalls_return_dest`),
-    /// where later uses of `destination` read it.
+    /// value, size)` for a set; the result is dropped, as the pin drops it.
     fn mem_libcall(
         &mut self,
         info: &CallInfo,
@@ -2166,7 +2164,6 @@ impl Builder<'_> {
         else {
             return Err(Refused("library call whose symbol and convention are the target fact's"));
         };
-        let destination = operands[0];
         let types = &self.module.context.types;
         let pointer_type = types.ptr(0);
         let word = types.int(self.target.dag.pointer.size_in_bits());
@@ -2234,14 +2231,7 @@ impl Builder<'_> {
             let _ = self.lower_call(target_symbol, values, &extends, &[], &tail_plan, first, void, false)?;
         } else {
             let plan = plan_of(self, pointer_type)?;
-            let result = self.lower_call(target_symbol, values, &extends, &[], &plan, first, pointer_type, false)?;
-            // DEVIATE MEMLIB-RETURNED (owner llrm-target-6502, exit
-            // 2026-12-05): the pin keeps `dst` across the call.
-            if let (true, Some(result), Operand::Value(destination)) =
-                (self.target.mem_libcalls_return_dest, result, destination)
-            {
-                self.node_map.insert(destination, result);
-            }
+            let _ = self.lower_call(target_symbol, values, &extends, &[], &plan, first, pointer_type, false)?;
         }
         Ok(self.dag.get_root())
     }

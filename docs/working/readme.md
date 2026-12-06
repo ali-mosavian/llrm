@@ -215,6 +215,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | Doc | Holds |
 |---|---|
 | [6502-alloca](6502-alloca.md) | 6502-ALLOCA: DynamicStackAlloc at 6502 |
+| [6502-frame-operand-lowering](6502-frame-operand-lowering.md) | 6502 frame-operand long ops (call_keeps at -Os): tried, no gain |
 | [6502-callkeeps-vehicle](6502-callkeeps-vehicle.md) | 6502-CALLKEEPS-SIZE: which pass closes the last cell over best |
 | [6502-byte-multiplier-ab-2026-11-12](6502-byte-multiplier-ab-2026-11-12.md) | 6502: a product by a byte stops at its last set bit (-O2, 2026-11-12) |
 | [6502-flag-motion-audit-2026-11-13](6502-flag-motion-audit-2026-11-13.md) | 6502 flag motion audit, 2026-11-13 |
@@ -274,5 +275,6 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [sd446-multiply-vsgcc-2026-12-02](sd446-multiply-vsgcc-2026-12-02.md) | SD446 multiply fallback off against on: vsgcc 486 clocks, instructions, bytes |
 | [x86-os-inline-finished-trial-plan](x86-os-inline-finished-trial-plan.md) | x86 Os inline trial: build the calls the size guard refused, keep what pays: scoping |
 | [z80-module-clock-estimate](z80-module-clock-estimate.md) | Z80 module price: the static clock estimate on smaller modules |
+| [inliner-cleanup-qb](inliner-cleanup-qb.md) | What the inliner leaves against the pin on QB: stage and final-IR gaps per function, the prune and worklist fixes, what is left (2026-12-06) |
 | [copy-placement-qb](copy-placement-qb.md) | QB backend against the pin on the same IR: instrument, totals per level, tail merge and late address sinking (2026-12-06) |
 | [pass-trace-qb](pass-trace-qb.md) | First diverging pass or backend stage per QB function against the pin: `tools/pass_trace_diff.py`, same-input rules, findings (2026-12-06) |
