@@ -94,8 +94,7 @@ fn new_icmp(
     a: Operand,
     b: Operand,
 ) -> Visit {
-    let i1 = c.context.types.int(1);
-    c.replace_with_new(inst, Opcode::ICmp(pred), i1, vec![a, b], Flags::default())
+    c.replace_with_icmp(inst, pred, [a, b], Flags::default())
 }
 
 #[cfg(test)]

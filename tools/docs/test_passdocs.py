@@ -76,3 +76,17 @@ def test_a_file_named_by_others_has_a_generated_used_by_and_a_prose_paragraph_ex
     assert passdocs.with_users(lines, []) == lines
     bare = passdocs.header_of("//! A pass.\n//!\n//! # Example\n//! x\n")
     assert "# How it works" in passdocs.missing(bare, "Runs", ["driver"])
+
+
+def test_users_are_found_in_a_worktree_that_sits_under_a_target_directory(tmp_path):
+    """A worktree at `.../target/wt` lost every `# Used by`: the filter read the absolute path, so build.py --check showed 111 stale pages."""
+    root = tmp_path / "target/wt"
+    src = root / "crates/x/src"
+    src.mkdir(parents=True)
+    (src / "pass.rs").write_text("//! A pass.\npub fn run() {}\n")
+    (src / "path.rs").write_text("fn f() { pass::run() }\n")
+    (src / "import.rs").write_text("use pass;\n")
+    build = root / "crates/x/target/debug"
+    build.mkdir(parents=True)
+    (build / "gen.rs").write_text("fn f() { pass::run() }\n")
+    assert passdocs.users_of(src, root)["pass"] == ["import", "path"]

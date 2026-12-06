@@ -269,6 +269,26 @@ fn a_dword_add_that_keeps_its_source_is_a_lea_at_m64() {
     assert!(listing.lines().any(|line| line.trim().starts_with("lea e") && line.contains("+5]")), "{listing}");
 }
 
+/// `select (fcmp oge x, 255), 255, x` of `<4 x float>` (a clamp) was a compare
+/// and three bitwise ops (`cmpleps`, `pand`, `pxor`, `pand`, `por`); the pin's
+/// `visitVSELECT` makes the scalar `minss` rule's `pseudo_fmin`, one `minps`.
+#[test]
+fn a_float_vector_clamp_select_is_minps_or_maxps_at_m64() {
+    for (compare, constant, instruction) in [("oge", "255.0", "minps"), ("ole", "3.0", "maxps")] {
+        let text = format!(
+            "target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n\
+             @a = global <4 x float> zeroinitializer, align 16\n@b = global <4 x float> zeroinitializer, align 16\n\
+             define void @f() {{\n  %x = load <4 x float>, ptr @a, align 16\n  \
+             %c = fcmp {compare} <4 x float> %x, <float {constant}, float {constant}, float {constant}, float {constant}>\n  \
+             %s = select <4 x i1> %c, <4 x float> <float {constant}, float {constant}, float {constant}, float {constant}>, <4 x float> %x\n  \
+             store <4 x float> %s, ptr @b, align 16\n  ret void\n}}\n"
+        );
+        let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), &text, "f").unwrap();
+        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+        assert!(listing.contains(instruction) && !listing.contains("pand"), "{compare}: {listing}");
+    }
+}
+
 /// `llvm.vector.reduce.umin` of `<16 x i8>` (the first set lane of an
 /// early-exit loop) was the vector spilled and 16 byte loads folded with
 /// `cmp`/`cmov` (about 50 instructions) where the pin's `ExpandReductions`
@@ -5175,6 +5195,32 @@ fn a_128_bit_vector_is_loaded_stored_and_kept_in_an_xmm_register_at_m64() {
     // to.
     let slot = kept.lines().filter(|l| l.contains("xmmword ptr [rsp]")).count();
     assert!(slot == 2 && !kept.contains("dword ptr [rsp+4]"), "spilled and reloaded whole: {kept}");
+}
+
+/// `ctlz`, `cttz` and `abs` of a `<4 x i32>` with the poison flag set were
+/// compiled to `xorps` and a store of zeros at m64 -O1 and up (SCCP read the
+/// operand's range one bit wide, so the count was the single value 0). The
+/// backend has no lowering for them yet and refuses; it must not store zeros.
+#[test]
+fn a_vector_count_or_abs_with_the_poison_flag_is_not_a_store_of_zeros_at_m64() {
+    for (name, extra) in [("ctlz", "true"), ("cttz", "true"), ("abs", "true")] {
+        let text = format!(
+            "target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n\
+             declare <4 x i32> @llvm.{name}.v4i32(<4 x i32>, i1)\n\
+             define void @f(ptr %d, ptr %s) {{\n  %v = load <4 x i32>, ptr %s, align 16\n  \
+             %r = call <4 x i32> @llvm.{name}.v4i32(<4 x i32> %v, i1 {extra})\n  \
+             store <4 x i32> %r, ptr %d, align 16\n  ret void\n}}\n"
+        );
+        for level in ["-O1", "-O2", "-O3"] {
+            match compiled(&flags(&["-m64", level, "--isel=dag"]), &text, "f") {
+                Ok((built, _)) => {
+                    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+                    assert!(!listing.contains("xorps"), "{name} {level}: {listing}");
+                }
+                Err(refused) => assert!(refused.contains("CannotSelect"), "{name} {level}: {refused}"),
+            }
+        }
+    }
 }
 
 /// Eight loads and stores of adjacent `i16` cells were eight 2-byte moves each

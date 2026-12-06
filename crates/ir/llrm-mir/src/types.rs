@@ -228,16 +228,24 @@ impl Types {
         self.intern(Type::Pointer(space))
     }
 
+    /// A vector's lane type, else the type itself (`getScalarType`).
+    pub fn scalar_type(
+        &self,
+        id: TypeId,
+    ) -> TypeId {
+        match self.get(id) {
+            Type::Vector { element, .. } => *element,
+            _ => id,
+        }
+    }
+
     /// The width of an integer or of an integer vector's lane
     /// (`getScalarSizeInBits`).
     pub fn scalar_int_bits(
         &self,
         id: TypeId,
     ) -> Option<u32> {
-        match self.get(id) {
-            Type::Vector { element, .. } => self.int_bits(*element),
-            _ => self.int_bits(id),
-        }
+        self.int_bits(self.scalar_type(id))
     }
 
     #[inline]
