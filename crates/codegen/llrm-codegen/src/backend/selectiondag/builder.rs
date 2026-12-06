@@ -3909,7 +3909,15 @@ impl Builder<'_> {
             return Ok(self.join_parts(vt, &pieces, pointer));
         }
         let copy = self.dag.get_copy_from_reg(entry, reg, reg_vt);
-        Ok(if reg_vt == vt { copy } else { self.dag.get_node(ISD::Truncate, vt, &[copy]) })
+        Ok(if reg_vt == vt {
+            copy
+        } else if vt.is_vector() && vt.lanes() != reg_vt.lanes() {
+            // `getCopyFromParts`: a widened vector's low lanes.
+            let zero = self.dag.get_constant(0, EVT::I64);
+            self.dag.get_node(ISD::ExtractSubvector, vt, &[copy, zero])
+        } else {
+            self.dag.get_node(ISD::Truncate, vt, &[copy])
+        })
     }
 
     /// `LowerArguments`: an argument that is a `CopyFromReg` of a virtual
@@ -4038,7 +4046,20 @@ impl Builder<'_> {
         } else {
             extend
         };
-        let value = if reg_vt == vt { value } else { self.dag.get_node(extend, reg_vt, &[value]) };
+        let value = if reg_vt == vt {
+            value
+        } else if vt.is_vector() && vt.lanes() != reg_vt.lanes() {
+            // `getCopyToPartsVector`: a vector the register holds more lanes
+            // of is the low lanes of an undefined one.
+            if reg_vt.lanes() % vt.lanes() != 0 {
+                return Err(Refused("a vector the register holds a fraction of more lanes of"));
+            }
+            let rest = vec![self.dag.get_undef(vt); (reg_vt.lanes() / vt.lanes() - 1) as usize];
+            let pieces: Vec<SDValue> = std::iter::once(value).chain(rest).collect();
+            self.dag.get_node(ISD::ConcatVectors, reg_vt, &pieces)
+        } else {
+            self.dag.get_node(extend, reg_vt, &[value])
+        };
         Ok(self.dag.get_copy_to_reg(chain, reg, value))
     }
 
