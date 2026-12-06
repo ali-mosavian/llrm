@@ -137,11 +137,17 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         }
     }
 
-    /// `isKnownNeverLogicalZero`, as far as a constant shows it.
+    /// `isKnownNeverLogicalZero`, as far as a constant shows it: a constant,
+    /// or a `BUILD_VECTOR` of them (`computeKnownFPClass` takes the lanes'
+    /// intersection).
     pub(super) fn fp_known_never_zero(
         &self,
         value: SDValue,
     ) -> bool {
+        if self.dag.opcode(value) == ISD::BuildVector {
+            return (0..self.dag.node(value).ops.len())
+                .all(|lane| self.fp_known_never_zero(self.dag.operand(value, lane)));
+        }
         self.fp_const(value).is_some_and(|c| !c.zero && !c.nan)
     }
 

@@ -6,6 +6,7 @@
 use llrm_arm64::tti::AArch64;
 use llrm_mir::opcode::FloatPredicate;
 use llrm_mir::tti::{ArithOp, CastKind, CmpSel, MemoryOp, Predicate, Ty};
+use llrm_x86::tti::X86;
 
 use super::{LoopFacts, Plan, Recipe, choose, epilogue_vf, iteration_cost, pin_may_vectorize, plan};
 
@@ -270,4 +271,55 @@ fn a_bandwidth_vf_past_the_register_file_pays_its_spills() {
     let tti = AArch64::of_cpu("generic").unwrap();
     assert_eq!(choose(&tti, &widening_loop(6)), Ok(Plan { vf: 8, ic: 1 }));
     assert_eq!(choose(&tti, &widening_loop(3)), Ok(Plan { vf: 16, ic: 1 }));
+}
+
+/// The rows of `tti_lv_oracle.txt` (the pin's `REPLICATE load` costs, read off
+/// `opt -debug-only=loop-vectorize`; `python3 tti_lv_oracle.py`): a scalarized
+/// load of a float or integer lane, 44 bytes apart (`sfm16_float`'s
+/// `V[i][0]`), is 11 at VF 4 (4 loads, 7 for the inserts) whatever the stride.
+/// Ours was 26: the extracts of the pointers (`prefersVectorizedAddressing` is
+/// `supportsGather()`, false for the baseline x86-64), 1 a lane for the address
+/// (a constant step is hidden by the addressing modes), and 10 for the inserts
+/// (the lane rows summed, where SSE2 pays a `movd` a lane and one unpack fewer
+/// than the lanes). VF 4 priced 178 against the pin's 151 and the loop stayed
+/// scalar (sfm16_float -O2 +20.7K instructions over clang).
+#[test]
+fn a_scalarized_load_on_x86_costs_what_the_pins_loop_vectorizer_costs() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let rows = include_str!("../../../target/llrm-x86/src/tti_lv_oracle.txt");
+    let (mut priced, mut wrong) = (0, Vec::new());
+    for row in rows.lines().filter(|line| !line.starts_with('#')) {
+        let [_, lane, _, stride, _, vf, cost] = row.split(' ').collect::<Vec<_>>()[..] else { panic!("{row}") };
+        let lane = match lane {
+            "i8" => Ty::Int(8),
+            "i16" => Ty::Int(16),
+            "i32" => Ty::Int(32),
+            "i64" => Ty::Int(64),
+            "float" => Ty::Float,
+            _ => Ty::Double,
+        };
+        let load = Recipe::Scalarized { op: MemoryOp::Load, lane, stride_bytes: Some(stride.parse().unwrap()) };
+        let vf: u32 = vf.parse().unwrap();
+        // The second load alone: the loop control is the same for both.
+        let price = |loads: &[Recipe]| iteration_cost(&tti, loads, vf, false, false);
+        // Unwired: 8 and 16 byte lanes made QB `indent.c` +1,245 B at -O2 for
+        // no instruction (SLP's `indt_enter` tree grows a punpck
+        // ladder).
+        if lane == Ty::Int(8) && vf >= 8 {
+            assert!(price(std::slice::from_ref(&load)).is_err(), "{row} is priced");
+            continue;
+        }
+        let Ok(one) = price(std::slice::from_ref(&load)) else { continue };
+        let two = price(&[load.clone(), load.clone()]).unwrap();
+        priced += 1;
+        if two - one != cost.parse::<i64>().unwrap() {
+            wrong.push(format!("{row}: ours {}", two - one));
+        }
+    }
+    // The `i16` rows (`pinsrw`) stay unpriced: pricing them let SLP form `<4 x
+    // i16>` trees (QB synth.c `voices`) that fail `CannotSelect("AnyExtend"
+    // )`.
+    assert!(priced >= 54, "{priced} rows priced");
+    assert!(wrong.is_empty(), "{} differ:\n{}", wrong.len(), wrong.join("\n"));
 }

@@ -22,6 +22,10 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         node: SDValue,
     ) -> Option<SDValue> {
         let vt = self.dag.value_type(node);
+        // The folds below read the value as one integer of its width.
+        if vt.is_vector() {
+            return None;
+        }
         let width = vt.size_in_bits();
         let src = self.dag.operand(node, 0);
         // bswap (srl x, c) --> shl (bswap x), c (and the other way), c a byte

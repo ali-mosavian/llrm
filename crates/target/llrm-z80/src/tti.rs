@@ -250,6 +250,14 @@ impl Tti for Z80Tti {
         true
     }
 
+    /// The pin's `GenerateICmpZeroScales` (`getExactSDiv`'s no-overflow check
+    /// alone, both halves of LG1/LG2). The scaled compares cost idioms -O2 123
+    /// B and 35,544 T (-O1 107 B, -O3 98 B); the other 147 cells and Os and Oz
+    /// do not change.
+    fn lsr_scales_zero_compare_past_overflow(&self) -> bool {
+        false
+    }
+
     fn lsr_alternate_order(&self) -> bool {
         true
     }
@@ -614,14 +622,6 @@ impl Tti for Z80Tti {
     }
 
     fn inline_trial_keeps_shrinking_copy(&self) -> bool {
-        true
-    }
-
-    /// DEVIATE Z80-ROT (owner z80, exit 2026-11-21): -Oz keeps a counted loop
-    /// proven to run bottom-tested (`djnz`, no test above the body), as the
-    /// gcc tail rotate did until its deletion (#8017): 27 -Oz cells grew, sum4
-    /// +4 B.
-    fn rotation_free_guard_at_minsize(&self) -> bool {
         true
     }
 

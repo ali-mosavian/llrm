@@ -2447,6 +2447,7 @@ impl SelectionDAG {
         self.cse_find(ISD::SetCC, &[vt], &[lhs, rhs, code], &NodeData::None).is_some()
     }
 
+    /// `SelectionDAG::getSelect`: a vector condition makes a `VSELECT`.
     pub fn get_select(
         &mut self,
         vt: EVT,
@@ -2454,7 +2455,8 @@ impl SelectionDAG {
         then: SDValue,
         other: SDValue,
     ) -> SDValue {
-        self.get_node(ISD::Select, vt, &[cond, then, other])
+        let op = if self.value_type(cond).is_vector() { ISD::VSelect } else { ISD::Select };
+        self.get_node(op, vt, &[cond, then, other])
     }
 
     /// `SDNode::dropFlags`: the flags in `drop` are cleared on the node, in

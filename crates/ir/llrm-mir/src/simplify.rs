@@ -105,6 +105,15 @@ impl Query<'_> {
         self.function.operand_type(self.context, operand).expect("a value or a constant")
     }
 
+    /// `getScalarSizeInBits` of an integer or integer-vector operand of at most
+    /// 128 bits.
+    fn lane_width(
+        &self,
+        operand: Operand,
+    ) -> Option<u32> {
+        self.context.types.scalar_int_bits(self.ty(operand)).filter(|&width| width <= 128)
+    }
+
     /// The width of an integer operand of at most 128 bits.
     fn width(
         &self,
@@ -3884,7 +3893,7 @@ fn simplify_icmp_of_extensions(
     // An extension against a constant: the constant truncated and extended
     // again.
     let (c, dst_width) = q.number(rhs)?;
-    let src_width = q.width(src_op)?;
+    let src_width = q.lane_width(src_op)?;
     let truncated = c & mask(src_width);
     let extended = if zero_extended { truncated } else { (signed(truncated, src_width) as u128) & mask(dst_width) };
     let any_eq = extended == c;
@@ -4100,7 +4109,7 @@ fn simplify_icmp_of_bools(
     lhs: Operand,
     rhs: Operand,
 ) -> Option<Operand> {
-    if q.width(lhs) != Some(1) {
+    if q.lane_width(lhs) != Some(1) {
         return None;
     }
     let result_ty = q.context.types.cmp_result(q.ty(lhs));
