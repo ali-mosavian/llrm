@@ -873,7 +873,8 @@ pub(crate) fn infer_attribute(
             range = range.intersect_with(&old, PreferredRangeType::Smallest);
         }
         attrs.retain(|one| !matches!(one, Attribute::Range { .. }));
-        attrs.push(Attribute::Range { ty, lower: range.lower, upper: range.upper });
+        // The range of a vector is its lanes' (`ty->getScalarType()`).
+        attrs.push(Attribute::Range { ty: context.types.scalar_type(ty), lower: range.lower, upper: range.upper });
         return true;
     }
     // Infer nonnull attribute.
