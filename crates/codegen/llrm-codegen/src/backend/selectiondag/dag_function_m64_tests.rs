@@ -2200,3 +2200,64 @@ m:
         selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).unwrap_or_else(|why| panic!("{extend}: {why:?}"));
     }
 }
+
+/// A vector of 3, 5, 6, 7 or 10 lanes widens to a power of two: `<6 x i8>`
+/// stopped at `Unsupported { op: Load, "widen load" }` and so did every vector
+/// that widens past a register (`<5 x i32>`, `<3 x double>`), in the load or
+/// the store. The stores write exactly the vector's bytes.
+#[test]
+fn an_m64_vector_of_odd_lanes_is_loaded_and_stored_in_its_own_bytes() {
+    use crate::model::ir::Loc;
+    let cases = [
+        ("i8", 6, 8),
+        ("i8", 10, 1),
+        ("i16", 5, 16),
+        ("i16", 10, 4),
+        ("i16", 12, 1),
+        ("i32", 3, 16),
+        ("i32", 5, 4),
+        ("i32", 6, 16),
+        ("i32", 7, 1),
+        ("i32", 10, 4),
+        ("i64", 3, 8),
+        ("i64", 5, 1),
+        ("float", 5, 4),
+        ("float", 7, 16),
+        ("double", 3, 8),
+        ("double", 5, 16),
+    ];
+    for (ty, lanes, align) in cases {
+        let bytes = lanes
+            * match ty {
+                "i8" => 1,
+                "i16" => 2,
+                "i32" | "float" => 4,
+                _ => 8,
+            };
+        let text = format!(
+            "target datalayout = \"e-p:64:64-i64:64-n8:16:32:64\"
+define void @f(ptr %p, ptr %q) {{
+entry:
+  %v = load <{lanes} x {ty}>, ptr %p, align {align}
+  store <{lanes} x {ty}> %v, ptr %q, align {align}
+  ret void
+}}
+"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[])
+            .unwrap_or_else(|e| panic!("<{lanes} x {ty}> align {align}: {e:?}"));
+        let stored: u32 = done
+            .body
+            .insns()
+            .iter()
+            .filter_map(|i| i.what.as_ref())
+            .filter_map(|w| match w.dests.first() {
+                Some(Loc::Mem(cell)) if cell.base.is_some() => Some(u32::from(cell.width)),
+                _ => None,
+            })
+            .sum();
+        assert_eq!(stored, bytes, "<{lanes} x {ty}> align {align}");
+    }
+}

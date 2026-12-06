@@ -254,6 +254,8 @@ fn gpr_xmm_move(name: &str) -> Option<&'static str> {
         // `movq xmm, m64` (the upper lane zeroed) and `movq m64, xmm`.
         "MOVQI2PQIrm" => "Movq_xmm_xmmm64",
         "MOVPQI2QImr" => "Movq_xmmm64_xmm",
+        // `movlpd m64, xmm`: the low double stored.
+        "MOVLPDmr" => "Movlpd_m64_xmm",
         "MOVPDI2DIrr" | "MOVPDI2DImr" => "Movd_rm32_xmm",
         _ => return None,
     })

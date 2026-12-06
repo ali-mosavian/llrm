@@ -1785,6 +1785,15 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             ISD::VSelect => self.expand_vselect(node).map(|selected| vec![selected]),
             ISD::Select if vt.is_vector() => self.expand_vector_select(node).map(|selected| vec![selected]),
             ISD::BuildVector => self.expand_build_vector(node).map(|loaded| vec![loaded]),
+            // `ExpandSCALAR_TO_VECTOR`: the scalar stored to lane 0 of a stack
+            // slot, the slot loaded as the vector.
+            ISD::ScalarToVector if vt.is_vector() => {
+                let undef = self.dag.get_undef(vt.element());
+                let mut lanes = vec![undef; vt.lanes() as usize];
+                lanes[0] = self.dag.operand(node, 0);
+                let build = self.dag.get_build_vector(vt, &lanes);
+                self.expand_build_vector_through_stack(build).map(|loaded| vec![loaded])
+            }
             ISD::VectorShuffle => Some(vec![self.expand_vector_shuffle(node)]),
             ISD::InsertVectorElt => self.expand_insert_vector_elt(node).map(|loaded| vec![loaded]),
             reduction if reduction.vec_reduce_base_opcode().is_some() => {
