@@ -341,7 +341,8 @@ fn fold_select_icmp(
 ) -> Option<Visit> {
     let select = c.definition_of(select_operand).filter(|&def| c.function.instruction(def).opcode == Opcode::Select)?;
     let [condition, on_true, on_false] = c.function.instruction(select).operands[..] else { return None };
-    let i1 = c.context.types.int(1);
+    // The compare's type: `i1`, or the vector of `i1` for a vector compare.
+    let result_ty = c.function.instruction(inst).ty;
     // Try to fold the comparison into the select arms, which will cause the
     // select to be converted into a logical and/or.
     let simplify_op = |c: &Combiner, op: Operand, select_cond_is_true: bool| -> Option<Operand> {
@@ -358,7 +359,7 @@ fn fold_select_icmp(
             select_cond_is_true,
             0,
         )?;
-        Some(c.int(i1, u128::from(implied)))
+        Some(c.int(result_ty, u128::from(implied)))
     };
     let on_true_cmp = simplify_op(c, on_true, true);
     let on_false_cmp = simplify_op(c, on_false, false);
@@ -372,7 +373,13 @@ fn fold_select_icmp(
     }
     let on_true_cmp = on_true_cmp.unwrap_or_else(|| c.create_icmp(inst, pred, on_true, rhs));
     let on_false_cmp = on_false_cmp.unwrap_or_else(|| c.create_icmp(inst, pred, on_false, rhs));
-    Some(c.replace_with_new(inst, Opcode::Select, i1, vec![condition, on_true_cmp, on_false_cmp], Flags::default()))
+    Some(c.replace_with_new(
+        inst,
+        Opcode::Select,
+        result_ty,
+        vec![condition, on_true_cmp, on_false_cmp],
+        Flags::default(),
+    ))
 }
 
 /// `foldGEPICmp`

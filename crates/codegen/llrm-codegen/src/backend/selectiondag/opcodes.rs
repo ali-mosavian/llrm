@@ -265,7 +265,7 @@ fn gpr_xmm_move(name: &str) -> Option<&'static str> {
 /// is `movsd_x`. `SQRTSDr` names its tied source too. A pin name that is none
 /// of these is `None`.
 fn sse(name: &str) -> Option<(String, Option<u32>, Option<u32>, Vec<char>)> {
-    const ARITHMETIC: [&str; 96] = [
+    const ARITHMETIC: [&str; 100] = [
         "ADDSS",
         "ADDSD",
         "SUBSS",
@@ -318,6 +318,10 @@ fn sse(name: &str) -> Option<(String, Option<u32>, Option<u32>, Vec<char>)> {
         "PSHUFLW",
         "PMULHW",
         "PMULHUW",
+        "PMINUB",
+        "PMAXUB",
+        "PMINSW",
+        "PMAXSW",
         "PUNPCKLBW",
         "PUNPCKHBW",
         "PACKUSWB",

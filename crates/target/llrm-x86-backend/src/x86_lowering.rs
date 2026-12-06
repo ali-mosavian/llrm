@@ -378,8 +378,7 @@ impl CombineHooks for X86Lowering<'_> {
     /// `X86TargetLowering::decomposeMulByConstant` ([L3636][pin]), a vector: a
     /// multiply by `2^n + 1`, `2^n - 1`, `1 - 2^n` or `-(2^n + 1)` is a
     /// shift and an add or subtract unless the multiply is legal and fast
-    /// (`pmullw`). A scalar is `combineMul`'s (DEVIATE SD446-MUL-M16). DEVIATE
-    /// X86V2: a byte lane has no shift here, so `v16i8` keeps `LowerMUL`.
+    /// (`pmullw`). A scalar is `combineMul`'s (DEVIATE SD446-MUL-M16).
     ///
     /// [pin]:
     /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L3636
@@ -392,9 +391,6 @@ impl CombineHooks for X86Lowering<'_> {
             return false;
         }
         let bits = vt.element().size_in_bits();
-        if bits == 8 {
-            return false;
-        }
         let mask = if bits >= 128 { u128::MAX } else { (1u128 << bits) - 1 };
         let power_of_two = |value: u128| (value & mask).is_power_of_two();
         let product = c & mask;
@@ -1016,9 +1012,14 @@ impl Hooks for X86Lowering<'_> {
             ISD::MulHU | ISD::MulHS if dag.value_type(node) == EVT::Simple(MVT::V4I32) => {
                 Some(lower_mulh_v4i32(dag, node))
             }
-            ISD::VecReduceAdd | ISD::VecReduceAnd | ISD::VecReduceOr | ISD::VecReduceXor => {
-                lower_shuffle_reduction(dag, node)
-            }
+            ISD::VecReduceAdd
+            | ISD::VecReduceAnd
+            | ISD::VecReduceOr
+            | ISD::VecReduceXor
+            | ISD::VecReduceUMax
+            | ISD::VecReduceUMin
+            | ISD::VecReduceSMax
+            | ISD::VecReduceSMin => lower_shuffle_reduction(dag, node),
             ISD::AtomicLoadAdd | ISD::AtomicLoadSub | ISD::AtomicLoadAnd | ISD::AtomicLoadOr | ISD::AtomicLoadXor => {
                 lower_atomic_arith(dag, node)
             }
@@ -4492,7 +4493,8 @@ fn lower_build_vector_splat(
 }
 
 /// `ExpandReductions` (`getShuffleReduction`) then `LowerVECTOR_SHUFFLE`: a
-/// sum, `and`, `or` or `xor` of a 128-bit vector folds the upper half onto the
+/// sum, `and`, `or`, `xor` or (where an instruction has it) min or max of a
+/// 128-bit vector folds the upper half onto the
 /// lower with one shuffle and one vector operation a step, then lane 0 is read
 /// (`movd`/`movq`). The half moves down by `pshufd` (64 or 32 bits), `psrld`
 /// (16) or `psrlw` (8); lanes above the result are never read.
