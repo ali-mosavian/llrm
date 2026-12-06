@@ -1047,6 +1047,20 @@ fn a_switch_with_two_cases_to_a_block_is_two_edge_predecessors() {
     assert_eq!(f.edge_predecessors(t), [entry, entry]);
 }
 
+/// `successors(BB)` of that `switch` lists the block once per case, in operand
+/// order: the default first. A walk that took one `successors` per block
+/// popped them in another order.
+#[test]
+fn a_switch_with_two_cases_to_a_block_is_two_edge_successors() {
+    let text = "define i16 @f(i16 %x) {\nentry:\n  switch i16 %x, label %d [\n    i16 1, label %t\n    i16 2, label %t\n  ]\n\nt:\n  ret i16 1\n\nd:\n  ret i16 2\n}\n";
+    let mut module = module(text);
+    let f = function(&mut module);
+    let entry = f.entry().unwrap();
+    let (d, t) = (f.successors(entry)[0], f.successors(entry)[1]);
+    assert_eq!(f.successor_edges(entry), [d, t, t]);
+    assert_eq!(f.successor_edges(t), []);
+}
+
 /// `hir to mir` grew a function's instruction arena by doubling (98 growths,
 /// 1.09 M Ir on d_faces) though the builder knew the count: after
 /// `reserve_instructions(n)`, `n` instructions move nothing.

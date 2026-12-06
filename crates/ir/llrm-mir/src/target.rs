@@ -2074,6 +2074,8 @@ pub struct Argument {
     pub integer: bool,
     pub pointer: bool,
     pub floating: bool,
+    /// A 128-bit vector: a vector register's width.
+    pub vector: bool,
     /// The front end passes it in memory whatever it is (a struct by value).
     pub memory: bool,
 }
