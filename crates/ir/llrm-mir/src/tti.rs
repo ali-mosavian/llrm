@@ -796,6 +796,12 @@ pub trait Tti {
         false
     }
 
+    /// `isFMAFasterThanFMulAndFAdd`: `llvm.fmuladd` is one fused multiply-add
+    /// (priced as the multiply). Else it is a multiply and an add.
+    fn fmuladd_is_fused(&self) -> bool {
+        true
+    }
+
     /// `shouldMaximizeVectorBandwidth(RGK_FixedWidthVector)`: size the widest
     /// VF by the smallest type in the loop, not the widest.
     fn should_maximize_vector_bandwidth(&self) -> bool {
