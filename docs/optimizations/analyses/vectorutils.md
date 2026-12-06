@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-analysis/src/vectorutils.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-analysis/src/vectorutils.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-analysis/src/vectorutils.rs sha256:bb269fd6cdc4bfa254179f633a289faed89a7a987740768a962fcfa455bc0f61 -->
+<!-- src: crates/opt/llrm-analysis/src/vectorutils.rs sha256:b396bbac57da3af38b0d891480e4d5e39fee50436e0286338e9e3b31a74b7aa1 -->
 
 # vectorutils
 
@@ -9,7 +9,9 @@ A translation of LLVM `d1106deb71cc` `VectorUtils.cpp`:
 `getVectorIntrinsicIDForCall`
 ([L234](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Analysis/VectorUtils.cpp#L234)),
 `isTriviallyVectorizable` (L46) and `isVectorIntrinsicWithScalarOpAtArg`
-(L142). Users: `LoopAccessInfo` (a widenable call reads no memory the
+(L142), and `processShuffleMasks`
+([L708](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Analysis/VectorUtils.cpp#L708)).
+Users: `LoopAccessInfo` (a widenable call reads no memory the
 analysis must order) and `LoopVectorizationLegality` (the call arm of
 `canVectorizeInstrs`).
 
@@ -25,4 +27,4 @@ analysis must order) and `LoopVectorizationLegality` (the call arm of
   vector function mappings exist.
 
 ## Used by
-Named by `loopaccessinfo`, `loopvectorizelegality`, `slptree`.
+Named by `loopaccessinfo`, `loopvectorizelegality`, `slptree`, `vector`.
