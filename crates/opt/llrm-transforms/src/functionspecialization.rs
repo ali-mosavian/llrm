@@ -87,12 +87,17 @@ use llrm_mir::codemetrics::{self, CodeMetrics, Query as MetricsQuery};
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::memory::Callees;
 use llrm_mir::module::{BlockId, ValueId};
-use llrm_mir::tti::{Cost, Tti};
+use llrm_mir::tti::Tti;
 use llrm_mir::valuelattice::ValueLatticeElement;
 use llrm_mir::valuetracking::AssumptionCache;
 
 use crate::instcostvisitor::{BlockFrequencies, InstCostVisitor, SolverView, VisitorEnv, VisitorLimits};
-use crate::sccpsolver::Solver;
+use llrm_mir::context::Constant;
+use llrm_mir::module::Module;
+
+use crate::predicateinfo::PredicateInfo;
+use crate::sccp::remove_ssa_copies;
+use crate::sccpsolver::{ModuleEnv, Solver, Suspended, is_overdefined};
 
 /// `ArgInfo`: a formal argument (its index) and the constant it is given.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -601,6 +606,307 @@ impl FunctionSpecializer {
             spec_map.entry(id).and_modify(|one| one.1 = at + 1).or_insert((at, at + 1));
         }
         !unique.is_empty()
+    }
+}
+
+
+/// What `run` decided: every candidate, the chosen ones in creation order, and
+/// each function's range of candidates.
+struct Plan {
+    all: Vec<Spec>,
+    best: Vec<usize>,
+    spec_map: HashMap<GlobalId, (usize, usize)>,
+}
+
+/// The module and the solve a specialisation run edits and resumes.
+pub struct Run<'m> {
+    pub module: &'m mut Module,
+    pub layout: &'m DataLayout,
+    pub tti: &'m dyn Tti,
+    pub callees: &'m Callees,
+    /// The defined functions the solver has, in its slot order; clones are
+    /// added at the end.
+    pub ids: &'m mut Vec<GlobalId>,
+    pub predicates: &'m mut Vec<PredicateInfo>,
+    pub suspended: Option<Suspended>,
+}
+
+/// WIP: the pass is off until `InstCostVisitor` is translated.
+pub const ENABLED: bool = false;
+
+impl Run<'_> {
+    /// Resumes the solve one last time for its results.
+    pub fn finish(&mut self) -> crate::sccpsolver::ModuleResults {
+        self.with_solver_into(|solver| solver.into_module_results())
+    }
+
+    fn with_solver_into<R>(
+        &mut self,
+        f: impl FnOnce(Solver) -> R,
+    ) -> R {
+        let suspended = self.suspended.take().expect("a solve to resume");
+        let Module { context, globals, metadata, .. } = &mut *self.module;
+        let functions =
+            self.ids.iter().zip(self.predicates.iter()).map(|(&id, info)| (id, globals[id.0 as usize].function().expect("a body"), info)).collect();
+        let env = ModuleEnv { context, layout: self.layout, globals, metadata };
+        f(Solver::resume(env, functions, suspended))
+    }
+
+    /// The solver over the module as it is now, for `f`; the solve is put
+    /// aside again after.
+    fn with_solver<R>(
+        &mut self,
+        f: impl FnOnce(&mut Solver) -> R,
+    ) -> R {
+        let suspended = self.suspended.take().expect("a solve to resume");
+        let Module { context, globals, metadata, .. } = &mut *self.module;
+        let functions =
+            self.ids.iter().zip(self.predicates.iter()).map(|(&id, info)| (id, globals[id.0 as usize].function().expect("a body"), info)).collect();
+        let env = ModuleEnv { context, layout: self.layout, globals, metadata };
+        let mut solver = Solver::resume(env, functions, suspended);
+        let result = f(&mut solver);
+        self.suspended = Some(solver.suspend());
+        result
+    }
+}
+
+impl FunctionSpecializer {
+    /// `FunctionSpecializer::run` up to the choice: the best specialisations.
+    fn plan(
+        &mut self,
+        solver: &mut Solver,
+        users: &Users,
+        analysis: &Analysis,
+        memo: &mut Memo,
+        ids: &[GlobalId],
+    ) -> Option<Plan> {
+        let mut all: Vec<Spec> = Vec::new();
+        let mut spec_map = HashMap::default();
+        let mut candidates = 0usize;
+        for &id in ids {
+            if !self.is_candidate_function(solver, id) {
+                continue;
+            }
+            let (inserted, metrics) = self.metrics_of(memo, solver, users, analysis, id);
+            // When specialising literal constants is on, always require
+            // functions to be larger than the minimum, to prevent excessive
+            // specialisation.
+            let require_min_size = !self.options.force;
+            if metrics.not_duplicatable
+                || !metrics.num_insts.valid
+                || (require_min_size && metrics.num_insts.value < i64::from(self.options.min_function_size))
+            {
+                continue;
+            }
+            if !self.options.literal_constant && !inserted && !metrics.is_recursive {
+                continue;
+            }
+            let size = u32::try_from(metrics.num_insts.value).expect("a positive size");
+            assert!(size > 0, "CodeSize should be positive");
+            // TODO(funcspec): `promoteConstantStackValues` for a recursive function.
+            if self.find_specializations(solver, users, analysis, id, size, &mut all, &mut spec_map) {
+                candidates += 1;
+            }
+        }
+        if candidates == 0 {
+            return None;
+        }
+        let scores: Vec<u32> = all.iter().map(|one| one.score).collect();
+        let count = (candidates * self.options.max_clones as usize).min(all.len());
+        let best = best_specs(&scores, count);
+        Some(Plan { all, best, spec_map })
+    }
+
+    /// `createSpecialization`'s clone: the body of `id` without the copies
+    /// `PredicateInfo` made, a new internal function. Not yet seen by the
+    /// solver.
+    fn clone_function(
+        &mut self,
+        run: &mut Run,
+        id: GlobalId,
+    ) -> GlobalId {
+        let at = run.ids.iter().position(|&one| one == id).expect("a solved function");
+        let mut body = run.module.global(id).function().expect("a body").clone();
+        remove_ssa_copies(&mut body, &run.predicates[at]);
+        let original = run.module.global(id);
+        let name = format!(
+            "{}.specialized.{}",
+            original.name.as_deref().unwrap_or("f"),
+            self.specializations.len() + 1
+        );
+        let (space, unnamed) = (original.address_space, original.unnamed_addr);
+        let clone = GlobalId(run.module.globals.len() as u32);
+        run.module.globals.push(GlobalValue {
+            name: name.into(),
+            linkage: Linkage::Internal,
+            visibility: llrm_mir::Visibility::Default,
+            unnamed_addr: unnamed,
+            address_space: space,
+            kind: GlobalKind::Function(Box::new(body)),
+        });
+        run.ids.push(clone);
+        run.predicates.push(PredicateInfo::default());
+        self.specializations.insert(clone);
+        clone
+    }
+
+    /// `Call->setCalledFunction(Clone)`.
+    fn redirect(
+        module: &mut Module,
+        caller: GlobalId,
+        call: InstId,
+        clone: GlobalId,
+    ) {
+        let GlobalKind::Function(body) = &module.globals[caller.0 as usize].kind else { return };
+        let Some(&Operand::Constant(old)) = body.instruction(call).operands.last() else { return };
+        let ty = module.context.get(old).ty;
+        let target = Operand::Constant(module.context.constant(Constant { ty, kind: ConstantKind::Global(clone) }));
+        let GlobalKind::Function(body) = &mut module.globals[caller.0 as usize].kind else { return };
+        let last = body.instruction(call).operands.len() - 1;
+        body.set_operand(call, last, target);
+    }
+
+    /// `updateCallSites`: the calls of `id` left after the chosen clones took
+    /// theirs, each to the best clone that matches it; the function is dead
+    /// when none is left. The redirects are returned.
+    fn update_call_sites(
+        &mut self,
+        solver: &mut Solver,
+        users: &Users,
+        plan: &Plan,
+        id: GlobalId,
+    ) -> Vec<(GlobalId, InstId, GlobalId)> {
+        let (begin, end) = plan.spec_map[&id];
+        let mut to_update = Vec::new();
+        for &(caller, call) in users.calls.get(&id).map_or(&[][..], Vec::as_slice).iter().rev() {
+            let block = solver.globals()[caller.0 as usize].function().expect("a body").parent(call).expect("a call");
+            if solver.is_block_executable_in(caller, block) {
+                to_update.push((caller, call));
+            }
+        }
+        let mut calls_left = to_update.len();
+        let mut redirects = Vec::new();
+        for (caller, call) in to_update {
+            let mut should_decrement = caller == id;
+            let mut best: Option<&Spec> = None;
+            for spec in &plan.all[begin..end] {
+                if spec.clone.is_none() || best.is_some_and(|one| spec.score <= one.score) {
+                    continue;
+                }
+                let body = solver.globals()[caller.0 as usize].function().expect("a body");
+                let operands = llrm_mir::valuetracking::pattern::call_arguments(body.instruction(call)).to_vec();
+                let all_match = spec
+                    .sig
+                    .args
+                    .iter()
+                    .all(|arg| self.get_candidate_constant(solver, caller, operands[arg.formal as usize]) == Some(arg.actual));
+                if all_match {
+                    best = Some(spec);
+                }
+            }
+            if let Some(best) = best {
+                redirects.push((caller, call, best.clone.expect("a clone")));
+                should_decrement = true;
+            }
+            if should_decrement {
+                calls_left -= 1;
+            }
+        }
+        // If the function has been completely specialised, the original is no
+        // longer needed. A function whose address is taken is not dead.
+        if calls_left == 0 && solver.is_argument_tracked_function(id) && !users.address_taken.contains(&id) {
+            solver.mark_function_unreachable(id);
+            self.dead_functions.push(id);
+        }
+        redirects
+    }
+
+    /// `FunctionSpecializer::run`: whether a function was specialised.
+    pub fn run(
+        &mut self,
+        run: &mut Run,
+        memo: &mut Memo,
+    ) -> bool {
+        let analysis = Analysis { tti: run.tti, layout: run.layout, callees: run.callees };
+        let ids = run.ids.clone();
+        let Some(plan) = run.with_solver(|solver| {
+            let users = Users::of(solver.context(), solver.globals());
+            self.plan(solver, &users, &analysis, memo, &ids)
+        }) else {
+            return false;
+        };
+        // Create the chosen specialisations and update the known call sites.
+        let mut plan = plan;
+        let mut originals: Vec<GlobalId> = Vec::new();
+        let mut clones: Vec<GlobalId> = Vec::new();
+        for &at in &plan.best.clone() {
+            let (function, code_size) = (plan.all[at].function, plan.all[at].code_size);
+            // The code size growth of the function, now the specialisation is
+            // created.
+            *self.function_growth.entry(function).or_default() += code_size;
+            let clone = self.clone_function(run, function);
+            plan.all[at].clone = Some(clone);
+            for &(caller, call) in &plan.all[at].call_sites {
+                Self::redirect(run.module, caller, call, clone);
+            }
+            clones.push(clone);
+            if !originals.contains(&function) {
+                originals.push(function);
+            }
+        }
+        let redirects = run.with_solver(|solver| {
+            for &clone in &clones {
+                let at = plan.all.iter().position(|one| one.clone == Some(clone)).expect("a spec");
+                let spec = &plan.all[at];
+                let args: Vec<(u32, ConstantId)> = spec.sig.args.iter().map(|one| (one.formal, one.actual)).collect();
+                solver.set_lattice_value_for_specialization_arguments(clone, spec.function, &args);
+                let entry = solver.globals().get(clone.0 as usize).and_then(|one| one.function()).and_then(|one| one.entry());
+                solver.mark_block_executable_in(clone, entry.expect("a body"));
+                solver.add_argument_tracked_function(clone);
+                solver.add_tracked_function(clone);
+            }
+            solver.solve_while_resolved_undefs_in_list(&clones);
+            // Update the rest of the call sites: the recursive calls, calls to
+            // discarded specialisations and calls that may match one after
+            // the solver ran.
+            let users = Users::of(solver.context(), solver.globals());
+            let mut redirects = Vec::new();
+            for &function in &originals {
+                redirects.extend(self.update_call_sites(solver, &users, &plan, function));
+            }
+            redirects
+        });
+        for (caller, call, clone) in redirects {
+            Self::redirect(run.module, caller, call, clone);
+        }
+        run.with_solver(|solver| {
+            let users = Users::of(solver.context(), solver.globals());
+            for &clone in &clones {
+                let returns = {
+                    let function = solver.globals()[clone.0 as usize].function().expect("a body");
+                    solver.context().types.get(function.ty).clone()
+                };
+                let llrm_mir::types::Type::Function { returns, .. } = returns else { continue };
+                if matches!(solver.context().types.get(returns), llrm_mir::types::Type::Void) {
+                    continue;
+                }
+                if solver.context().types.fields(returns).is_some() {
+                    if !solver.is_struct_lattice_constant(clone) {
+                        continue;
+                    }
+                } else if let Some((_, lv)) = solver.tracked_ret_vals().find(|(one, _)| *one == clone) {
+                    if is_overdefined(lv) {
+                        continue;
+                    }
+                }
+                for &(caller, call) in users.calls.get(&clone).map_or(&[][..], Vec::as_slice) {
+                    solver.reset_lattice_value_for(caller, call);
+                }
+            }
+            // Rerun the solver to notify the users of the modified call sites.
+            solver.solve_while_resolved_undefs();
+        });
+        true
     }
 }
 
