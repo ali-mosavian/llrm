@@ -184,6 +184,17 @@ fn a_select_on_a_phi_with_constant_inputs_is_unfolded_in_its_block() {
     assert!(after.contains("phi i32"), "{after}");
 }
 
+/// `select %c, i64 1, i64 0` is no logical or: `m_LogicalOr` wants an `i1`. It
+/// was taken for one, so it was not unfolded, and a `for (unsigned long i =
+/// ...)` early-exit compare loop kept `phi i1 [%c, %c]`, which SimplifyCFG then
+/// folded into one exit: the loop was not vectorized (the pin's is).
+#[test]
+fn a_select_of_integers_on_a_phi_compare_is_unfolded_like_any_other() {
+    let after = run(&fixture("select_in_curr_bb_integer"));
+    assert!(!after.contains("select"), "{after}");
+    assert!(after.contains("phi i64"), "{after}");
+}
+
 /// The xor of a phi that is `true` from `%p1` is copied into `%p1` with the
 /// phi's value in place.
 #[test]

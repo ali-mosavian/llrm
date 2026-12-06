@@ -503,11 +503,11 @@ fn priced_verdict(
         .as_ref()
         .map_or(rolled_units, |cost| (i64::from(cost.rolled_dynamic_cost) / i64::from(trips.max(1))).max(1));
     let added = match analysis.as_ref() {
-        // The no-growth variant counts the bytes the copies emit, not the
-        // latency units of the analysis: a loop of calls folds to few units and
-        // 10 copies of `push imm; call` (mul_words_to_long -O3 +70 B, priced 0
-        // B).
-        Some(cost) if cost.through_call || rate >= NO_GROW_RATE => (cost.unrolled_bytes - body_bytes).max(0),
+        // A loop of calls folds to few latency units, and 10 copies of `push
+        // imm; call` add bytes the analysis does not count. A target that
+        // prices bytes alone (`NO_GROW_RATE`, the 6502's) counts the bytes the
+        // copies emit, not the latency units either.
+        Some(cost) if cost.through_call || rate >= trial::NO_GROW_RATE => (cost.unrolled_bytes - body_bytes).max(0),
         _ => ((unrolled_units - unit).max(0) * body_bytes) / unit,
     };
     let (nested_uses, known) = constant_operand_uses(run, analyzed, lp);

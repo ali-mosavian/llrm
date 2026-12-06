@@ -2,7 +2,7 @@
 
 # Passes
 
-From the `//!` headers of `crates/opt/llrm-transforms/src`: 325 documented, 0 undocumented.
+From the `//!` headers of `crates/opt/llrm-transforms/src`: 326 documented, 0 undocumented.
 
 The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipeline every driver runs: the order of the passes, the per-body fixed point, and which options switch them off.
 
@@ -215,8 +215,9 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | loopunrollruntime | The remainder of `UnrollRuntimeLoopRemainder` (`LoopUnrollRuntime.cpp` at `d1106deb71cc`): before a loop of a run-time trip count is unrolled by `count`, a copy of the loop runs the `trip count % count` iterations the unrolled loop leaves, after it (epilog) or before it (prolog). | Named by `loopunrollandjam`, `loopunrollpass`. | [loopunrollruntime](loopunrollruntime.md) |
 | loopvectorize | `LoopVectorizePass`: widens the loops the legality check accepts and the planner prices, by the factors it chooses. | At `loop-vectorize` (l.1354 of `PassBuilderPipelines.cpp`), only where the | [loopvectorize](loopvectorize.md) |
 | loopvectorizeearlyexit | Early-exit loops: the plan of several blocks and the control flow around it (`handleUncountableEarlyExits`, `createVectorLoopSkeleton`). | Inside `loopvectorize`, where the planner meets a loop with an uncountable | [loopvectorizeearlyexit](loopvectorizeearlyexit.md) |
+| loopvectorizeifconvert | If-conversion of an innermost loop of several blocks into one block. | Inside `loopvectorize`, before legality, on a loop that has such a block. | [loopvectorizeifconvert](loopvectorizeifconvert.md) |
 | loopvectorizeinterleave | Interleaving without vectorizing: `LoopVectorizePass` with VF 1 and IC > 1. | After the vector plan of [`crate::loopvectorize`](loopvectorize.md) did not widen the loop. | [loopvectorizeinterleave](loopvectorizeinterleave.md) |
-| loopvectorizelegality | `LoopVectorizationLegality`: whether an innermost loop may be vectorized. | Named by `loopvectorize`, `loopvectorizeearlyexit`, `loopvectorizeinterleave`. | [loopvectorizelegality](loopvectorizelegality.md) |
+| loopvectorizelegality | `LoopVectorizationLegality`: whether an innermost loop may be vectorized. | Named by `loopvectorize`, `loopvectorizeearlyexit`, `loopvectorizeifconvert`, `loopvectorizeinterleave`. | [loopvectorizelegality](loopvectorizelegality.md) |
 | loopvectorizenarrow | Narrow the integer chains a loop computes from its induction. | Inside `loopvectorize`, on the integer chains of a loop's induction before | [loopvectorizenarrow](loopvectorizenarrow.md) |
 | loopvectorizeplan | The loop vectorizer's planner: which vectorization factor (VF) and interleave count (IC) a legal loop gets, and the plan the transform runs. | Named by `loopvectorize`, `loopvectorizeearlyexit`, `loopvectorizeinterleave`. | [loopvectorizeplan](loopvectorizeplan.md) |
 | loopvectorizeskeleton | The control flow around a widened loop: the scalar remainder (`InnerLoopVectorizer::createVectorLoopSkeleton`). | Named by `loopunrollpass`, `loopvectorize`, `loopvectorizeearlyexit`, `loopvectorizeinterleave`. | [loopvectorizeskeleton](loopvectorizeskeleton.md) |

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/loopvectorizelegality.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/loopvectorizelegality.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/loopvectorizelegality.rs sha256:86a6c386b0769f4fcc09d6af759ffce7d8dcd543542847d1c3d7f8d4d22ee2f7 -->
+<!-- src: crates/opt/llrm-transforms/src/loopvectorizelegality.rs sha256:879ad15987665cec8ab9997918dc8f325952274e37a774fd77fd6a161a8fcba4 -->
 
 # loopvectorizelegality
 
@@ -28,7 +28,10 @@ legal with primary induction `%i`; the same loop with a `call` in it is not.
 - LV-D2 if-conversion (`canVectorizeWithIfConvert`,
   `blockNeedsPredication`): a loop of more than one block is legal only
   where every block runs on every trip (it dominates the latch), so no block
-  is predicated. Exit: predicated blocks (`blockCanBePredicated`).
+  is predicated here. A loop with such a block is made one block first, in
+  `loopvectorizeifconvert`, where each block's instructions are speculated
+  (no loads, stores or calls: the pin masks them). Exit: predicated blocks
+  (`blockCanBePredicated`) in a VPlan CFG (VP1).
 - LV-D3 early-exit loops (`isVectorizableEarlyExitLoop`): read-only loops
   whose loads are dereferenceable in the loop only; no stores (the pin's
   `-enable-early-exit-vectorization-with-side-effects` is off), no
@@ -46,4 +49,4 @@ legal with primary induction `%i`; the same loop with a `call` in it is not.
   allows vectorization and reordering.
 
 ## Used by
-Named by `loopvectorize`, `loopvectorizeearlyexit`, `loopvectorizeinterleave`.
+Named by `loopvectorize`, `loopvectorizeearlyexit`, `loopvectorizeifconvert`, `loopvectorizeinterleave`.
