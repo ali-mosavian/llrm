@@ -277,3 +277,63 @@ def test_padding_is_not_an_instruction_of_the_object(tmp_path, monkeypatch):
     listing = "0000000000000000 <f>:\n   0:\tmov    %eax,%ebx\n   2:\tnopw   0x0(%rax,%rax,1)\n   8:\tcs nopw 0x0(%rax,%rax,1)\n   f:\txchg   %ax,%ax\n  11:\tret\n"
     monkeypatch.setattr(ptd.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": listing})())
     assert ptd.object_counts(tmp_path / "x.o") == {"f": 2}
+
+
+LOOP_ONLY = """*** IR Dump After LoopRotatePass on loop %5 in function g ***
+
+; Preheader:
+.lr.ph:
+  br label %5
+
+; Loop:
+5:
+  %a = add i32 1, 2
+*** IR Dump After InstCombinePass on g ***
+define void @g() {
+entry:
+  ret void
+}
+"""
+
+
+def test_a_loop_pass_dump_without_a_function_is_counted_not_lost():
+    """`-print-changed` prints a loop pass's loop alone (no `define`) unless `-print-loop-func-scope`: every pin LoopRotate,
+    IndVars and LSR change was then charged to the next pass that printed the function, and the aggregate read the pin's loop
+    passes as +0 in all four cells (ours +3714 at LSR against a pin that does roughly half of it)."""
+    trace = ptd.pin_trace([LOOP_ONLY.splitlines()], {"g": ptd.Snap(5)})
+    assert trace.notes["pin dumps that hold no function body"] == 1
+
+
+PRINT_AFTER_ALL = """*** IR Dump After Loop Strength Reduction (loop-reduce) *** (loop: %.lr.ph)
+define void @g() {
+entry:
+  %a = add i32 1, 2
+  ret void
+}
+# *** IR Dump After Greedy Register Allocator (greedy) ***:
+# Machine code for function g: NoPHIs
+bb.0:
+  RET64
+# End machine code for function g.
+"""
+
+
+def test_print_after_all_headers_of_loop_and_machine_passes_are_read():
+    trace = ptd.pin_trace([PRINT_AFTER_ALL.splitlines()], {"g": ptd.Snap(5)})
+    assert [(e.name, e.insts) for e in trace.events["g"]] == [("loopstrengthreduce", 2)] and not trace.notes
+    machine = ptd.pin_backend_trace(PRINT_AFTER_ALL.splitlines())
+    assert [(e.name, e.insts) for e in machine.events["g"]] == [("regalloc", 1)]
+
+
+def test_the_relocation_model_follows_the_compile_flags_last_pic_word():
+    """llc does not read clang's -fPIE: the pin's llc object for m64 was static code against a PIE clang object."""
+    assert ptd.relocation(["-O2", "-fPIE"]) == ["-relocation-model=pic"]
+    assert ptd.relocation(["-fPIC", "-fno-pic"]) == ["-relocation-model=static"]
+    assert ptd.relocation(["-O2"]) == []
+
+
+def test_a_dump_after_slot_numbering_counts_like_one_before_it():
+    """After `slotindexes` every instruction line starts `16B<tab>`: unread, the pin's count fell from 40155 to 48 at that
+    pass and `slotindexes` led the deficit list."""
+    numbered = "# Machine code for function f: IsSSA\n0B\tbb.0 (%ir-block.2):\n\t  successors: %bb.1\n16B\t  %1:gr32 = COPY $edi\n32B\t  RET64\n"
+    assert ptd.mir_count(numbered.splitlines()) == 2

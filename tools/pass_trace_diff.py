@@ -128,6 +128,7 @@ class Trace:
     events: dict = field(default_factory=dict)  # function -> [Event] in pass order
     final: dict = field(default_factory=dict)  # function -> Snap after the last dump seen
     now: dict = field(default_factory=dict)  # function -> instructions as of the last event
+    notes: Counter = field(default_factory=Counter)  # what the reader could not use: the instrument's own audit
 
     def begin(self, snaps):
         self.start = {name: snap.insts for name, snap in snaps.items()}
@@ -196,17 +197,18 @@ def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-_HEADER = re.compile(r"^\*\*\* IR Dump After (.+?) on (.+?) \*\*\*$")
+_HEADER = re.compile(r"^(?:# )?\*\*\* IR Dump After (.+?)(?: on (.+?))? \*\*\*:?(?: \(loop: .*\))?$")
 _ARG = re.compile(r"\(([\w.-]+)\)\s*$")
 
 
 def dump_chunks(lines):
-    """(pass, unit, body lines) of each `*** IR Dump After PASS on UNIT ***` in a `-print-changed` stream. The legacy
-    codegen passes print `Name (arg)`; the arg is the name."""
+    """(pass, unit, body lines) of each `*** IR Dump After PASS on UNIT ***` of a `-print-changed` or `-print-after-all` stream
+    (a machine pass's header has a `# ` before it, a legacy pass's no unit). The legacy codegen passes print `Name (arg)`; the
+    arg is the name."""
     header, body = None, []
     for line in lines:
         line = line.rstrip("\n")
-        if line.startswith("*** "):
+        if line.startswith(("*** ", "# *** ")):
             if header:
                 yield (*header, body)
             found = _HEADER.match(line)
@@ -226,6 +228,9 @@ def pin_trace(streams, start):
             arg = _ARG.search(shown)
             name = normalize(arg.group(1) if arg else shown)
             snaps = dict(scan(body))
+            if not snaps and any(line.strip() for line in body) and not any(line.startswith("# Machine code") for line in body):
+                # a loop pass prints its loop alone unless -print-loop-func-scope: its change would land on the next dump
+                trace.notes["pin dumps that hold no function body"] += 1
             if unit == "[module]":  # the whole module: what it no longer holds is gone
                 trace.final = {f: s for f, s in trace.final.items() if f in snaps}
             for function, snap in snaps.items():
@@ -392,6 +397,12 @@ done
 """
 
 
+def relocation(flags):
+    """llc's `-relocation-model` for the compile flags' last `-fpic`-family word (clang passes it to its backend; llc does not read it)."""
+    words = [flag for flag in flags if flag.lower() in ("-fpic", "-fpie", "-fno-pic", "-fno-pie")]
+    return [] if not words else ["-relocation-model=" + ("static" if "no" in words[-1] else "pic")]
+
+
 def level_of(flags):
     """The optimization level of a compile line (the last `-O<level>`), as the pin's pipeline names it."""
     levels = [flag[1:] for flag in flags if flag[1:] in LEVELS]
@@ -485,18 +496,21 @@ def collect(args, cc_flags, work):
     ll = next(record.glob("*.ll"), None) or sys.exit("pass_trace_diff: llrm-cc never ran the pin's clang on a source (no .ll recorded)")
     input_ir = snapshots(ll.read_text())
     opt_out = work / "pin.opt.ll"
-    opt = [pin_bin / "opt", f"-passes=default<{level}>", "-print-changed=quiet", "-S", ll, "-o", opt_out]
+    opt = [pin_bin / "opt", f"-passes=default<{level}>", "-print-changed=quiet", "-print-loop-func-scope", "-S", ll, "-o", opt_out]
     streams = [lines(stream(opt, work / "pin.opt.log"))]
+    llc_obj = work / "pin.llc.o"
     if not args.no_backend_ir:
-        codegen = [pin_bin / "llc", f"-{'O2' if level in ('Os', 'Oz') else level}", "-print-changed=quiet", opt_out, "-o", os.devnull]
+        codegen = [pin_bin / "llc", f"-{'O2' if level in ('Os', 'Oz') else level}", "-print-after-all", "-print-loop-func-scope", *relocation(cc_flags), "-filetype=obj", opt_out, "-o", llc_obj]
         streams.append(lines(stream(codegen, work / "pin.llc.log")))
     pin = pin_trace(streams, input_ir)
+    checks = Counter(pin.notes)
     registry = slot_registry(args.registry)
     first = sorted(dump.glob("[0-9]*-*.ll"))[0]
     log_lines, left_out = last_compile(lines(log))
     if not any(_STAGE.match(line) for line in log_lines):
         sys.exit("pass_trace_diff: the log has no `[runs] stage` lines: this llrm-cc predates the stage marker (llrm-mir `observe_stages`), so module-pass changes cannot be placed")
-    ours, checks = ours_trace(log_lines, dump, input_ir, registry)
+    ours, ours_checks = ours_trace(log_lines, dump, input_ir, registry)
+    checks.update(ours_checks)
     changed, gone = input_check(input_ir, dict(scan(first.read_text().splitlines())))
     checks["input: functions whose size differs at ours's first dump"] += len(changed)
     checks["input: functions the front end wrote that ours's first dump lacks"] += len(gone)
@@ -504,7 +518,11 @@ def collect(args, cc_flags, work):
     run([pin_bin / "clang", *args.pin_cc, *cc_flags, "-c", args.source, "-o", pin_obj], stderr=subprocess.DEVNULL)
     version = subprocess.run([pin_bin / "clang", "--version"], capture_output=True, text=True).stdout.splitlines()[0]
     llc_log = work / "pin.llc.log" if args.backend and not args.no_backend_ir else None
-    return Run(ll, pin, ours, checks, symbol_sizes(pin_obj), symbol_sizes(ours_obj), version, left_out, lir, llc_log, object_counts(pin_obj), object_counts(ours_obj))
+    clang_counts, pin_counts = object_counts(pin_obj), object_counts(llc_obj) if llc_obj.exists() else {}
+    differing = [abs(clang_counts[f] - pin_counts[f]) for f in clang_counts if f in pin_counts and clang_counts[f] != pin_counts[f]]
+    checks["pin: functions whose llc object differs in instructions from clang's"] += len(differing)
+    checks["pin: instructions those differ by (of %d)" % sum(clang_counts.values())] += sum(differing)
+    return Run(ll, pin, ours, checks, symbol_sizes(pin_obj), symbol_sizes(ours_obj), version, left_out, lir, llc_log, pin_counts or clang_counts, object_counts(ours_obj))
 
 
 # Our machine stages and the pin's machine passes, spelled as `normalize` leaves them, to one name. A machine pass of ours is
@@ -528,6 +546,7 @@ BACKEND_SYNONYMS = {
 }
 PSEUDO = ("KILL", "IMPLICIT_DEF", "CFI_INSTRUCTION", "ANNOTATION_LABEL", "LIFETIME_START", "LIFETIME_END", "EH_LABEL", "GC_LABEL", "PSEUDO_PROBE")
 _DEF = re.compile(r"^[%$][^=]*? = (\S+)")
+_SLOT_INDEX = re.compile(r"^\d+[A-Za-z]\t")  # `16B<tab>`: the numbering the register allocator's dumps prefix to a line
 
 
 def backend_name(name):
@@ -540,6 +559,7 @@ def mir_count(body):
     bundle brackets, and not a pseudo that emits nothing."""
     count = 0
     for raw in body:
+        raw = _SLOT_INDEX.sub("", raw)
         if not raw.startswith("  ") or raw.startswith("  ;"):
             continue
         line = raw.strip()

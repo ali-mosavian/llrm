@@ -127,9 +127,13 @@ def main(argv=None):
         results = list(pool.map(lambda m: one_module(args, m[0], m[1], cc_flags), modules))
     done = [deltas for deltas, _ in results if deltas is not None]
     failed = [(m[0], note) for m, (deltas, note) in zip(modules, results) if deltas is None]
-    disagreements = sum(sum(c.values()) for deltas, c in results if deltas is not None and isinstance(c, Counter))
+    audit = Counter()
+    for deltas, checks in results:
+        if deltas is not None and isinstance(checks, Counter):
+            audit.update({re.sub(r" \(of \d+\)", "", key): value for key, value in checks.items()})
     rows = ranked(merge(done), ptd.kinds_by_pass(args.registry))
-    print(f"{len(done)} of {len(modules)} modules; instruction audit disagreements: {disagreements}; failed: {[name for name, _ in failed]}")
+    print(f"{len(done)} of {len(modules)} modules; failed: {[name for name, _ in failed]}")
+    print("audit: " + ("; ".join(f"{key}: {value}" for key, value in sorted(audit.items()) if value) or "ok"))
     print(f"{'pass':30}{'pin':>9}{'ours':>9}{'deficit':>9}{'funcs':>7}  registry")
     for deficit, name, pin, ours, worse, kind in rows[: args.top]:
         print(f"{name:30}{pin:>+9}{ours:>+9}{deficit:>+9}{worse:>7}  {kind}")
