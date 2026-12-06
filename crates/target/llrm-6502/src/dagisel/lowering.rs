@@ -614,7 +614,8 @@ fn distinct_objects(
 /// i16 to bytes, which gives this and costs the word forms the selector folds
 /// into an add or a compare. Exit: those folds match byte pairs. Measured
 /// 2026-12-06, off (an env switch on one binary), `select_copy_compare_range`
-/// at pad 0: +1 B and +128 clk at every level; the other 81 programs do not move.
+/// at pad 0: +1 B and +128 clk at every level; the other 81 programs do not
+/// move.
 fn lower_word_copy(
     dag: &mut SelectionDAG,
     store: SDValue,
