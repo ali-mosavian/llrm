@@ -892,6 +892,26 @@ b0:
     assert!(after.contains("select i1 %c, i1 true, i1 %") && after.contains("icmp ult i64 %y, 5"), "{after}");
 }
 
+/// `icmp eq (select c, %a, %b), %b` on vectors made `select i1 %c, i1 %m, i1
+/// true` over a `<16 x i1>`: ill-typed IR, which reached selection as
+/// `CannotSelect("AnyExtend")` and `("Truncate")` at -O1 and up. The compare's
+/// own type, a vector of `i1`, is the select's, and the constant a splat.
+#[test]
+fn test_a_vector_compare_of_a_select_is_a_select_of_vector_compares() {
+    let after = combined(
+        "define <16 x i1> @f(i1 %c, <16 x i8> %a, <16 x i8> %b) {
+b0:
+  %s = select i1 %c, <16 x i8> %a, <16 x i8> %b
+  %r = icmp eq <16 x i8> %s, %b
+  ret <16 x i1> %r
+}
+",
+    );
+    assert!(after.contains("= icmp eq <16 x i8> %a, %b"), "{after}");
+    assert!(after.contains("select i1 %c, <16 x i1> %"), "{after}");
+    assert!(!after.contains("i1 %c, i1"), "{after}");
+}
+
 /// An unsigned compare of two operands with a known-clear sign bit stayed
 /// plain `ult`, so ConstraintElimination could not use it and quicksort's
 /// `a[j]` bounds check stayed in the loop (+13% clocks at -Os).
