@@ -269,6 +269,26 @@ fn a_dword_add_that_keeps_its_source_is_a_lea_at_m64() {
     assert!(listing.lines().any(|line| line.trim().starts_with("lea e") && line.contains("+5]")), "{listing}");
 }
 
+/// `select (fcmp oge x, 255), 255, x` of `<4 x float>` (a clamp) was a compare
+/// and three bitwise ops (`cmpleps`, `pand`, `pxor`, `pand`, `por`); the pin's
+/// `visitVSELECT` makes the scalar `minss` rule's `pseudo_fmin`, one `minps`.
+#[test]
+fn a_float_vector_clamp_select_is_minps_or_maxps_at_m64() {
+    for (compare, constant, instruction) in [("oge", "255.0", "minps"), ("ole", "3.0", "maxps")] {
+        let text = format!(
+            "target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n\
+             @a = global <4 x float> zeroinitializer, align 16\n@b = global <4 x float> zeroinitializer, align 16\n\
+             define void @f() {{\n  %x = load <4 x float>, ptr @a, align 16\n  \
+             %c = fcmp {compare} <4 x float> %x, <float {constant}, float {constant}, float {constant}, float {constant}>\n  \
+             %s = select <4 x i1> %c, <4 x float> <float {constant}, float {constant}, float {constant}, float {constant}>, <4 x float> %x\n  \
+             store <4 x float> %s, ptr @b, align 16\n  ret void\n}}\n"
+        );
+        let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), &text, "f").unwrap();
+        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+        assert!(listing.contains(instruction) && !listing.contains("pand"), "{compare}: {listing}");
+    }
+}
+
 /// `llvm.vector.reduce.umin` of `<16 x i8>` (the first set lane of an
 /// early-exit loop) was the vector spilled and 16 byte loads folded with
 /// `cmp`/`cmov` (about 50 instructions) where the pin's `ExpandReductions`

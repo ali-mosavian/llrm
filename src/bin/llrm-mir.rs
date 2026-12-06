@@ -271,7 +271,6 @@ fn main() -> ExitCode {
                     prepare_for_lto: false,
                     check_exit_count: false,
                     guard_must_fold: false,
-                    free_guard: false,
                     rotation_trial: false,
                 };
                 // Every function with a body.

@@ -47,10 +47,10 @@ bitfield_long_long	sdcc	O1	-	n/a	n/a	-	n/a: i64: sdcc: prog.c:30: error 31: bit-
 bitfield_long_long	sdcc	O2	-	n/a	n/a	-	n/a: i64: sdcc: prog.c:30: error 31: bit-field size too wide for type (max 16 bits)
 bitfield_long_long	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: i64: sdcc: prog.c:30: error 31: bit-field size too wide for type (max 16 bits)
 bitfield_long_long	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: i64: sdcc: prog.c:30: error 31: bit-field size too wide for type (max 16 bits)
-builtin_expect	cc65	O1	-	n/a	n/a	-	n/a: builtin: cc65: prog.c(31): Error: Call to undefined function '__builtin_expect'
-builtin_expect	cc65	O2	-O	n/a	n/a	-	n/a: builtin: cc65: prog.c(31): Error: Call to undefined function '__builtin_expect'
-builtin_expect	cc65	O3	-Oirs	n/a	n/a	-	n/a: builtin: cc65: prog.c(31): Error: Call to undefined function '__builtin_expect'
-builtin_expect	cc65	Os	-O	n/a	n/a	-	n/a: builtin: cc65: prog.c(31): Error: Call to undefined function '__builtin_expect'
+builtin_expect	cc65	O1	-	113	502	142	
+builtin_expect	cc65	O2	-O	100	468	136	
+builtin_expect	cc65	O3	-Oirs	100	468	136	
+builtin_expect	cc65	Os	-O	100	468	136	
 builtin_expect	llvm-mos	O1	-O1	50	261	-	
 builtin_expect	llvm-mos	O2	-O2	50	261	-	
 builtin_expect	llvm-mos	O3	-O3	50	261	-	
@@ -59,10 +59,10 @@ builtin_expect	llvm-mos-lto	O1	-O1 -flto	54	273	-
 builtin_expect	llvm-mos-lto	O2	-O2 -flto	47	257	-	
 builtin_expect	llvm-mos-lto	O3	-O3 -flto	47	257	-	
 builtin_expect	llvm-mos-lto	Os	-Os -flto	47	257	-	
-builtin_expect	sdcc	O1	-	n/a	n/a	-	n/a: builtin: sdcc: prog.c:31: error 101: too many parameters
-builtin_expect	sdcc	O2	-	n/a	n/a	-	n/a: builtin: sdcc: prog.c:31: error 101: too many parameters
-builtin_expect	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: builtin: sdcc: prog.c:31: error 101: too many parameters
-builtin_expect	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: builtin: sdcc: prog.c:31: error 101: too many parameters
+builtin_expect	sdcc	O1	-	98	327	98	
+builtin_expect	sdcc	O2	-	98	327	98	
+builtin_expect	sdcc	O3	--opt-code-speed	98	327	98	
+builtin_expect	sdcc	Os	--opt-code-size	98	327	98	
 builtins_table	cc65	O1	-	n/a	n/a	-	n/a: builtin: cc65: prog.c(42): Error: Call to undefined function '__builtin_unreachable'
 builtins_table	cc65	O2	-O	n/a	n/a	-	n/a: builtin: cc65: prog.c(42): Error: Call to undefined function '__builtin_unreachable'
 builtins_table	cc65	O3	-Oirs	n/a	n/a	-	n/a: builtin: cc65: prog.c(42): Error: Call to undefined function '__builtin_unreachable'
@@ -655,10 +655,10 @@ loop_versioning	sdcc	O1	-	814	1500569	411565
 loop_versioning	sdcc	O2	-	814	1500569	411565	
 loop_versioning	sdcc	O3	--opt-code-speed	814	1500569	411565	
 loop_versioning	sdcc	Os	--opt-code-size	814	1500569	411565	
-memcpy_libcall	cc65	O1	-	n/a	n/a	-	n/a: builtin: cc65: prog.c(61): Error: Call to undefined function '__builtin_memcpy'
-memcpy_libcall	cc65	O2	-O	n/a	n/a	-	n/a: builtin: cc65: prog.c(61): Error: Call to undefined function '__builtin_memcpy'
-memcpy_libcall	cc65	O3	-Oirs	n/a	n/a	-	n/a: builtin: cc65: prog.c(61): Error: Call to undefined function '__builtin_memcpy'
-memcpy_libcall	cc65	Os	-O	n/a	n/a	-	n/a: builtin: cc65: prog.c(61): Error: Call to undefined function '__builtin_memcpy'
+memcpy_libcall	cc65	O1	-	1307	590130	165180	
+memcpy_libcall	cc65	O2	-O	982	312715	88499	
+memcpy_libcall	cc65	O3	-Oirs	1039	275226	81857	
+memcpy_libcall	cc65	Os	-O	982	312715	88499	
 memcpy_libcall	llvm-mos	O1	-O1	498	50347	-	
 memcpy_libcall	llvm-mos	O2	-O2	498	50347	-	
 memcpy_libcall	llvm-mos	O3	-O3	498	50347	-	
@@ -667,10 +667,10 @@ memcpy_libcall	llvm-mos-lto	O1	-O1 -flto	502	50359	-
 memcpy_libcall	llvm-mos-lto	O2	-O2 -flto	495	50677	-	
 memcpy_libcall	llvm-mos-lto	O3	-O3 -flto	495	50677	-	
 memcpy_libcall	llvm-mos-lto	Os	-Os -flto	484	50789	-	
-memcpy_libcall	sdcc	O1	-	n/a	n/a	-	n/a: builtin: sdcc: prog.c:61: error 101: too many parameters
-memcpy_libcall	sdcc	O2	-	n/a	n/a	-	n/a: builtin: sdcc: prog.c:61: error 101: too many parameters
-memcpy_libcall	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: builtin: sdcc: prog.c:61: error 101: too many parameters
-memcpy_libcall	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: builtin: sdcc: prog.c:61: error 101: too many parameters
+memcpy_libcall	sdcc	O1	-	870	248949	76264	
+memcpy_libcall	sdcc	O2	-	870	248949	76264	
+memcpy_libcall	sdcc	O3	--opt-code-speed	870	248949	76264	
+memcpy_libcall	sdcc	Os	--opt-code-size	870	248949	76264	
 memmove_overlap	cc65	O1	-	1058	163248	44312	
 memmove_overlap	cc65	O2	-O	807	136050	36591	
 memmove_overlap	cc65	O3	-Oirs	825	131472	35683	
@@ -991,10 +991,10 @@ stack_arrays_copy	sdcc	O1	-	230	13419	4609
 stack_arrays_copy	sdcc	O2	-	230	13419	4609	
 stack_arrays_copy	sdcc	O3	--opt-code-speed	230	13419	4609	
 stack_arrays_copy	sdcc	Os	--opt-code-size	230	13419	4609	
-static_inline	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(30): Error: Identifier expected
-static_inline	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(30): Error: Identifier expected
-static_inline	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(30): Error: Identifier expected
-static_inline	cc65	Os	-O	n/a	n/a	-	n/a: other: cc65: prog.c(30): Error: Identifier expected
+static_inline	cc65	O1	-	608	17371	4570	
+static_inline	cc65	O2	-O	527	16411	4314	
+static_inline	cc65	O3	-Oirs	529	16002	4226	
+static_inline	cc65	Os	-O	527	16411	4314	
 static_inline	llvm-mos	O1	-O1	54	265	-	
 static_inline	llvm-mos	O2	-O2	54	265	-	
 static_inline	llvm-mos	O3	-O3	54	265	-	
@@ -1003,10 +1003,10 @@ static_inline	llvm-mos-lto	O1	-O1 -flto	58	277	-
 static_inline	llvm-mos-lto	O2	-O2 -flto	51	261	-	
 static_inline	llvm-mos-lto	O3	-O3 -flto	51	261	-	
 static_inline	llvm-mos-lto	Os	-Os -flto	51	261	-	
-static_inline	sdcc	O1	-	n/a	n/a	-	n/a: other: sdcc: prog.c:31: error 1: Syntax error, declaration ignored at '__inline'
-static_inline	sdcc	O2	-	n/a	n/a	-	n/a: other: sdcc: prog.c:31: error 1: Syntax error, declaration ignored at '__inline'
-static_inline	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: other: sdcc: prog.c:31: error 1: Syntax error, declaration ignored at '__inline'
-static_inline	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: other: sdcc: prog.c:31: error 1: Syntax error, declaration ignored at '__inline'
+static_inline	sdcc	O1	-	415	12224	3208	
+static_inline	sdcc	O2	-	415	12224	3208	
+static_inline	sdcc	O3	--opt-code-speed	415	12224	3208	
+static_inline	sdcc	Os	--opt-code-size	415	12224	3208	
 static_pointers	cc65	O1	-	1152	8926	2551	
 static_pointers	cc65	O2	-O	1014	7801	2263	
 static_pointers	cc65	O3	-Oirs	1056	7261	2182	
