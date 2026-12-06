@@ -250,6 +250,14 @@ impl Tti for Z80Tti {
         true
     }
 
+    /// The pin's `GenerateICmpZeroScales` (`getExactSDiv`'s no-overflow check
+    /// alone, both halves of LG1/LG2). The scaled compares cost idioms -O2 123
+    /// B and 35,544 T (-O1 107 B, -O3 98 B); the other 147 cells and Os and Oz
+    /// do not change.
+    fn lsr_scales_zero_compare_past_overflow(&self) -> bool {
+        false
+    }
+
     fn lsr_alternate_order(&self) -> bool {
         true
     }
