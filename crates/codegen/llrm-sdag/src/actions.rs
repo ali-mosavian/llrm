@@ -1058,6 +1058,13 @@ impl TargetLowering {
         ptr: MVT,
     ) -> TargetLowering {
         let mut t = Self::x86(TargetLoweringInfo::x86_64_sse2(), features, ptr, true);
+        // "First set operation action for all vector types to either promote
+        // (for widening) or expand (for scalarization). Then we will
+        // selectively turn on ones that can be effectively codegen'd": SSE2
+        // has no vector divide or remainder, so each is done a lane at a time
+        // (`UnrollVectorOp`).
+        let vectors: Vec<MVT> = MVT::vectors().collect();
+        t.set_ops(&[ISD::SDiv, ISD::UDiv, ISD::SRem, ISD::URem, ISD::SDivRem, ISD::UDivRem], &vectors, Action::Expand);
         // A `BUILD_VECTOR` is selected by no pattern: the legalizer expands a
         // constant one to a pool load (`ExpandBUILD_VECTOR`) and any other
         // through the stack (`ExpandVectorBuildThroughStack`). DEVIATE X86V3
@@ -1772,6 +1779,19 @@ mod tests {
         for t in [&x86, &a64()] {
             for vt in [MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64] {
                 assert_eq!(t.operation_action(ISD::SignExtendInReg, EVT::Simple(vt)), Action::Expand, "{vt:?}");
+            }
+        }
+    }
+
+    /// x86 expands the divide and remainder of every vector type (SSE2 has
+    /// none). It set no action, so `a / b` of a `<4 x i32>` stopped the compile
+    /// with `CannotSelect("SDiv")`.
+    #[test]
+    fn x86_expands_the_division_of_every_vector() {
+        let x86 = TargetLowering::x86_64_vectors(Features::default(), MVT::I64);
+        for vt in [MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64, MVT::V4I16, MVT::V2I32, MVT::V8I32] {
+            for op in [ISD::SDiv, ISD::UDiv, ISD::SRem, ISD::URem] {
+                assert_eq!(x86.operation_action(op, EVT::Simple(vt)), Action::Expand, "{op:?} {vt:?}");
             }
         }
     }

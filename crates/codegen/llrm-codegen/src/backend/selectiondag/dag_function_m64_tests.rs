@@ -1978,3 +1978,29 @@ define void @f() {
         done.body.insns().iter().filter_map(|i| i.what.as_ref()?.name.as_deref().map(str::to_owned)).collect();
     assert!(!names.iter().any(|n| n.starts_with("mov")), "a load and store of @p are left: {names:?}");
 }
+
+/// The divide and remainder of a vector are done a lane at a time: of a
+/// register-wide vector the action expands, of a narrower one the widening
+/// divides only its own lanes (an undefined lane would trap). They were
+/// `CannotSelect("SDiv")` and `Unsupported("widen integer division")`.
+#[test]
+fn an_m64_vector_divide_or_remainder_is_done_lane_by_lane() {
+    for ty in ["<4 x i32>", "<8 x i16>", "<16 x i8>", "<2 x i64>", "<2 x i16>", "<4 x i8>", "<2 x i32>"] {
+        for op in ["sdiv", "udiv", "srem", "urem"] {
+            let text = format!(
+                "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"
+define void @f(ptr %p, ptr %q) {{
+  %a = load {ty}, ptr %p, align 16
+  %b = load {ty}, ptr %q, align 16
+  %c = {op} {ty} %a, %b
+  store {ty} %c, ptr %p, align 16
+  ret void
+}}
+"
+            );
+            let module = llrm_mir::parse::module(&text).expect("parses");
+            let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+            selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).unwrap_or_else(|why| panic!("{op} {ty}: {why:?}"));
+        }
+    }
+}
