@@ -1871,8 +1871,8 @@ impl Tti for X86 {
     /// factor-2 rows of its tables, else `BaseT`'s: the wide access, and the
     /// lanes taken apart and put together one at a time (a store extracts each
     /// member's lanes and inserts all of the wide vector's; a load the
-    /// opposite). DEVIATE X86V3-ILV (owner x86, exit 2026-12-31): a float
-    /// group whose wide vector has no memory row is not priced.
+    /// opposite). A float group whose wide vector has no memory row is not
+    /// priced (DEVIATE X86V3-ILV, declared on `Tuning.interleave_groups`).
     fn interleaved_memory_op_cost(
         &self,
         op: MemoryOp,
