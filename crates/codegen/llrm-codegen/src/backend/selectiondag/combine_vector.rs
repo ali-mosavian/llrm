@@ -28,12 +28,29 @@
 //! `combineShuffleOfSplatVal`, `formSplatFromShuffles`, the splat of a binary
 //! operation, of a bitcast, and the rest of the function are not translated.
 //!
+//! `visitTRUNCATE`'s extract fold and `visitBUILD_VECTOR`'s
+//! `reduceBuildVecToShuffle`
+//! ([DAGCombiner.cpp#L24928](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L24928)):
+//! after type legalization a vector the legalizer built lane by lane
+//! (`trunc (extract x, i)`) is one narrow extract of a bitcast of `x`, and a
+//! `BUILD_VECTOR` of constant-index extracts is a shuffle of the vectors they
+//! read. The shuffle then lowers as a whole (x86: `packuswb`) where the lanes
+//! alone went through the stack.
+//!
+//! DEVIATE VEC-BV (owner x86-m64, exit 2026-12-31): of `visitBUILD_VECTOR`
+//! only the shuffle is made (not the splat-to-concat, extract-subvector,
+//! extend and truncate-to-bitcast forms), and of `reduceBuildVecToShuffle`
+//! neither `reduceBuildVecToShuffleWithZero` nor the inputs of a type other
+//! than the result's (`createBuildVecShuffle`'s concat, extract and insert
+//! subvector forms): such a `BUILD_VECTOR` stays one.
+//!
 //! # Used by
 //! `DagCombiner::visit`.
 
 use super::dag::SDValue;
-use super::dag_combiner::{CombineHooks, DagCombiner};
+use super::dag_combiner::{CombineHooks, CombineLevel, DagCombiner};
 use super::isd::ISD;
+use super::mvt::EVT;
 
 impl<H: CombineHooks> DagCombiner<'_, H> {
     pub(super) fn visit_insert_vector_elt(
@@ -165,5 +182,272 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
             }
         }
         None
+    }
+}
+
+impl<H: CombineHooks> DagCombiner<'_, H> {
+    /// `visitTRUNCATE`'s "Fold extract-and-trunc into a narrow extract":
+    /// `trunc (extract_vector_elt v, c)`, or the same after a right shift by a
+    /// multiple of the result's width, is `extract_vector_elt (bitcast v), c'`
+    /// of the narrow lanes. Only after type legalization and before operation
+    /// legalization, which is where it is made.
+    pub(super) fn fold_trunc_of_extract(
+        &mut self,
+        node: SDValue,
+    ) -> Option<SDValue> {
+        let (vt, n0) = (self.dag.value_type(node), self.dag.operand(node, 0));
+        if self.level < CombineLevel::AfterLegalizeTypes
+            || self.legal_operations()
+            || vt.is_vector()
+            || !vt.is_integer()
+            || vt == EVT::I1
+            || !self.dag.has_one_use(n0.node)
+        {
+            return None;
+        }
+        // "If this is anyext(trunc), don't fold it, allow ourselves to be
+        // folded."
+        if self.dag.has_one_use(node.node)
+            && self
+                .dag
+                .users(node)
+                .next()
+                .is_some_and(|user| self.dag.node(SDValue { node: user, res: 0 }).opcode == ISD::AnyExtend)
+        {
+            return None;
+        }
+        let mut src = n0;
+        let mut elt_offset = 0;
+        // "Check for cases where we shift down an upper element before
+        // truncation."
+        if self.dag.opcode(src) == ISD::Srl && self.dag.has_one_use(self.dag.operand(src, 0).node) {
+            if let Some(amount) = self.dag.constant(self.dag.operand(src, 1)) {
+                if amount % u128::from(vt.size_in_bits()) == 0 {
+                    elt_offset = (amount / u128::from(vt.size_in_bits())) as u32;
+                    src = self.dag.operand(src, 0);
+                }
+            }
+        }
+        if self.dag.opcode(src) != ISD::ExtractElement {
+            return None;
+        }
+        let vec = self.dag.operand(src, 0);
+        let (vec_vt, extracted) = (self.dag.value_type(vec), self.dag.value_type(src));
+        // An extract wider than its lane (an implicit any-extend) has no
+        // narrow vector of the same size.
+        if vec_vt.element() != extracted || extracted.size_in_bits() % vt.size_in_bits() != 0 {
+            return None;
+        }
+        let EVT::Simple(narrow) = vt else { return None };
+        let index_operand = self.dag.operand(src, 1);
+        let index = self.dag.constant(index_operand)?;
+        let ratio = extracted.size_in_bits() / vt.size_in_bits();
+        let narrow_vt = EVT::vector(narrow, vec_vt.lanes() * ratio);
+        if !self.tli.is_some_and(|tli| tli.types.is_type_legal(narrow_vt)) {
+            return None;
+        }
+        let at = if self.dag.config().big_endian {
+            index as u32 * ratio + (ratio - 1) - elt_offset
+        } else {
+            index as u32 * ratio + elt_offset
+        };
+        let cast = self.dag.get_node(ISD::BitCast, narrow_vt, &[vec]);
+        let index_vt = self.dag.value_type(index_operand);
+        let at = self.dag.get_constant(u128::from(at), index_vt);
+        Some(self.dag.get_node(ISD::ExtractElement, vt, &[cast, at]))
+    }
+
+    /// `visitBUILD_VECTOR`, the shuffle form (DEVIATE VEC-BV).
+    pub(super) fn visit_build_vector(
+        &mut self,
+        node: SDValue,
+    ) -> Option<SDValue> {
+        self.reduce_build_vec_to_shuffle(node)
+    }
+
+    /// `reduceBuildVecToShuffle`: a `BUILD_VECTOR` whose lanes are undefined,
+    /// zero or constant-index extracts of vectors of its lane type is
+    /// shuffles of those vectors (and the zero vector), blended in a tree.
+    fn reduce_build_vec_to_shuffle(
+        &mut self,
+        node: SDValue,
+    ) -> Option<SDValue> {
+        let vt = self.dag.value_type(node);
+        let lanes = vt.lanes() as usize;
+        // "Only type-legal BUILD_VECTOR nodes are converted to shuffle nodes."
+        if !self.tli.is_some_and(|tli| tli.types.is_type_legal(vt)) {
+            return None;
+        }
+        // "May only combine to shuffle after legalize if shuffle is legal."
+        if self.legal_operations() && !self.tli.is_some_and(|tli| tli.is_operation_legal(ISD::VectorShuffle, vt)) {
+            return None;
+        }
+        // Per lane, the input it comes from: -1 undef, 0 the zero vector, k
+        // the k-th of `vec_in` (whose first entry is a placeholder).
+        let mut vector_mask = vec![-1i32; lanes];
+        let mut vec_in: Vec<Option<SDValue>> = vec![None];
+        let mut uses_zero_vector = false;
+        for lane in 0..lanes {
+            let op = self.dag.operand(node, lane);
+            if self.dag.is_undef(op) {
+                continue;
+            }
+            if self.dag.is_null_constant(op) || self.dag.fp_constant(op) == Some(0) {
+                uses_zero_vector = true;
+                vector_mask[lane] = 0;
+                continue;
+            }
+            // "If the input is something other than an EXTRACT_VECTOR_ELT
+            // with an in-range constant index, bail out."
+            if self.dag.opcode(op) != ISD::ExtractElement {
+                return None;
+            }
+            let from = self.dag.operand(op, 0);
+            let index = self.dag.constant(self.dag.operand(op, 1))?;
+            let from_vt = self.dag.value_type(from);
+            if !from_vt.is_vector() || index >= u128::from(from_vt.lanes()) || from_vt.element() != vt.element() {
+                return None;
+            }
+            let at = vec_in
+                .iter()
+                .position(|seen| *seen == Some(from))
+                .unwrap_or_else(
+                    || {
+                        vec_in.push(Some(from));
+                        vec_in.len() - 1
+                    },
+                );
+            vector_mask[lane] = at as i32;
+        }
+        // "If we didn't find at least one input vector, bail out." (The
+        // single-extract skip needs `isExtractVecEltCheap`, false here.)
+        if vec_in.len() < 2 {
+            return None;
+        }
+        // "Sort input vectors by decreasing vector element count, while
+        // preserving the relative order of equally-sized vectors."
+        let mut sorted: Vec<SDValue> = vec_in[1..].iter().flatten().copied().collect();
+        sorted.sort_by_key(|input| std::cmp::Reverse(self.dag.value_type(*input).lanes()));
+        let mut sorted_in = vec![None];
+        sorted_in.extend(sorted.into_iter().map(Some));
+        for source in vector_mask.iter_mut().filter(|source| **source > 0) {
+            let input = vec_in[*source as usize];
+            *source = sorted_in.iter().position(|seen| *seen == input).unwrap() as i32;
+        }
+        let vec_in = sorted_in;
+        // "Shuffle phase: take pairs of vectors, and shuffle them so that the
+        // result has elements from these vectors in the correct places."
+        let mut shuffles: Vec<SDValue> = Vec::new();
+        for pair in 0..vec_in.len() / 2 {
+            let left_idx = 2 * pair + 1;
+            let left = vec_in[left_idx].unwrap();
+            let right = vec_in.get(left_idx + 1).copied().flatten();
+            shuffles.push(self.create_build_vec_shuffle(node, &vector_mask, left, right, left_idx as i32)?);
+        }
+        // "If we need the zero vector as an "ingredient" in the blend tree,
+        // add it to the list of shuffles."
+        if uses_zero_vector {
+            let zero = if vt.element().is_floating_point() {
+                let zero = self.dag.get_constant_fp(0, vt.element());
+                self.dag.get_splat_build_vector(vt, zero)
+            } else {
+                self.dag.get_constant(0, vt)
+            };
+            shuffles.push(zero);
+        }
+        // "If we only have one shuffle, we're done."
+        if shuffles.len() == 1 {
+            return Some(shuffles[0]);
+        }
+        // "Update the vector mask to point to the post-shuffle vectors."
+        for source in &mut vector_mask {
+            *source = if *source == 0 { shuffles.len() as i32 - 1 } else { (*source - 1) / 2 };
+        }
+        // "More than one shuffle. Generate a binary tree of blends."
+        // "Make sure the initial size of the shuffle list is even."
+        if shuffles.len() % 2 == 1 {
+            let poison = self.dag.get_poison(vt);
+            shuffles.push(poison);
+        }
+        let mut cur_size = shuffles.len();
+        while cur_size > 1 {
+            if cur_size % 2 == 1 {
+                let poison = self.dag.get_poison(vt);
+                shuffles.resize(cur_size + 1, poison);
+                cur_size += 1;
+            }
+            for pair in 0..cur_size / 2 {
+                let (left, right) = (2 * pair as i32, 2 * pair as i32 + 1);
+                let mut mask = vec![-1i32; lanes];
+                // A shuffle of one vector that nothing else uses is folded
+                // into this one.
+                let unary = |this: &Self, value: SDValue| {
+                    (this.dag.opcode(value) == ISD::VectorShuffle
+                        && this.dag.users(value).next().is_none()
+                        && this.dag.is_undef(this.dag.operand(value, 1))
+                        && this.dag.value_type(this.dag.operand(value, 0)) == this.dag.value_type(value))
+                    .then(|| this.dag.shuffle_mask(value).to_vec())
+                };
+                let (mut l, mut r) = (shuffles[left as usize], shuffles[right as usize]);
+                let l_mask = unary(self, l);
+                if l_mask.is_some() {
+                    l = self.dag.operand(l, 0);
+                }
+                let r_mask = unary(self, r);
+                if r_mask.is_some() {
+                    r = self.dag.operand(r, 0);
+                }
+                for at in 0..lanes {
+                    if vector_mask[at] == left {
+                        mask[at] = l_mask.as_ref().map_or(at as i32, |mask| mask[at]);
+                        vector_mask[at] = pair as i32;
+                    } else if vector_mask[at] == right {
+                        mask[at] = r_mask.as_ref().map_or(at as i32, |mask| mask[at]) + lanes as i32;
+                        vector_mask[at] = pair as i32;
+                    }
+                }
+                if !self.hooks.lowers_shuffle_in_registers(&mask, vt) {
+                    return None;
+                }
+                shuffles[pair] = self.dag.get_vector_shuffle(vt, l, r, &mask);
+            }
+            cur_size /= 2;
+        }
+        Some(shuffles[0])
+    }
+
+    /// `createBuildVecShuffle`, for inputs of the result's own type: the
+    /// shuffle of `left` and `right` (or undef) that puts each extracted
+    /// lane in its place (DEVIATE VEC-BV for the other types).
+    fn create_build_vec_shuffle(
+        &mut self,
+        node: SDValue,
+        vector_mask: &[i32],
+        left: SDValue,
+        right: Option<SDValue>,
+        left_idx: i32,
+    ) -> Option<SDValue> {
+        let vt = self.dag.value_type(node);
+        if self.dag.value_type(left) != vt || right.is_some_and(|right| self.dag.value_type(right) != vt) {
+            return None;
+        }
+        let lanes = vt.lanes() as i32;
+        let mut mask = vec![-1i32; lanes as usize];
+        for (lane, &source) in vector_mask.iter().enumerate() {
+            if source <= 0 {
+                continue;
+            }
+            let index = self.dag.constant(self.dag.operand(self.dag.operand(node, lane), 1))? as i32;
+            if source == left_idx {
+                mask[lane] = index;
+            } else if source == left_idx + 1 {
+                mask[lane] = lanes + index;
+            }
+        }
+        if !self.hooks.lowers_shuffle_in_registers(&mask, vt) {
+            return None;
+        }
+        let right = right.unwrap_or_else(|| self.dag.get_poison(vt));
+        Some(self.dag.get_vector_shuffle(vt, left, right, &mask))
     }
 }

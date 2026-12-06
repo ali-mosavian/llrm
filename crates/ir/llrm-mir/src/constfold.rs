@@ -52,8 +52,30 @@ fn number(
     }
 }
 
+/// `Constant::isOneValue`
+/// ([Constants.cpp:89](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/IR/Constants.cpp#L89)):
+/// the integer 1, a float whose bits are 1 (as the pin reads it), or a vector
+/// splat of one.
+pub fn is_one_value(
+    context: &Context,
+    id: ConstantId,
+) -> bool {
+    let constant = context.get(id);
+    match &constant.kind {
+        ConstantKind::Int(bits) => context.types.int_bits(constant.ty).is_some_and(|width| bits & mask(width) == 1),
+        ConstantKind::Float(bits) => *bits == 1,
+        ConstantKind::Aggregate(lanes) => {
+            matches!(context.types.get(constant.ty), Type::Vector { .. })
+                && lanes
+                    .first()
+                    .is_some_and(|&first| lanes.iter().all(|&one| one == first) && is_one_value(context, first))
+        }
+        _ => false,
+    }
+}
+
 /// `Constant::isNullValue`.
-pub(crate) fn is_null_value(
+pub fn is_null_value(
     context: &Context,
     id: ConstantId,
 ) -> bool {
@@ -441,6 +463,41 @@ fn float_constant(
         FloatKind::F128 => unreachable!("float_number gives no fp128, so nothing folds into one"),
     };
     context.constant(Constant { ty, kind: ConstantKind::Float(bits) })
+}
+
+/// `ConstantFoldUnaryInstruction` of `fneg`
+/// ([ConstantFold.cpp:530](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/IR/ConstantFold.cpp#L530)):
+/// poison and undef stay, a number flips its sign bit (NaNs too), a vector
+/// does each lane.
+pub fn fneg(
+    context: &Context,
+    c: ConstantId,
+) -> Option<ConstantId> {
+    let constant = context.get(c);
+    let ty = constant.ty;
+    match (&constant.kind, context.types.get(ty).clone()) {
+        (ConstantKind::Poison | ConstantKind::Undef, _) => Some(c),
+        (_, Type::Vector { element, count }) => {
+            let lanes = lanes_of(context, c, element, count as usize)?;
+            let folded = lanes.into_iter().map(|lane| fneg(context, lane)).collect::<Option<Vec<_>>>()?;
+            Some(context.constant(Constant { ty, kind: ConstantKind::Aggregate(folded) }))
+        }
+        (kind, Type::Float(float)) => {
+            let sign = |width: u32| 1u128 << (width - 1);
+            let flipped = match (kind, float) {
+                (ConstantKind::Float(bits), FloatKind::Float) => ConstantKind::Float(bits ^ sign(32) as u64),
+                (ConstantKind::Float(bits), _) => ConstantKind::Float(bits ^ sign(64) as u64),
+                (ConstantKind::Float80(bits), _) => ConstantKind::Float80(bits ^ sign(80)),
+                (ConstantKind::Float128(bits), _) => ConstantKind::Float128(bits ^ sign(128)),
+                (ConstantKind::Null | ConstantKind::Zero, FloatKind::F128) => ConstantKind::Float128(sign(128)),
+                (ConstantKind::Null | ConstantKind::Zero, FloatKind::Float) => ConstantKind::Float(sign(32) as u64),
+                (ConstantKind::Null | ConstantKind::Zero, _) => ConstantKind::Float(sign(64) as u64),
+                _ => return None,
+            };
+            Some(context.constant(Constant { ty, kind: flipped }))
+        }
+        _ => None,
+    }
 }
 
 /// `ConstantFoldCastInstruction`
@@ -1109,6 +1166,63 @@ mod tests {
     ) -> ConstantId {
         let ty = context.types.int(width);
         context.constant(Constant { ty, kind: ConstantKind::Int(value) })
+    }
+
+    /// `Constant::isOneValue`: the integer 1 at any width, not 0 or 2, an
+    /// `i1` true, a splat of ones; an undef is not one.
+    #[test]
+    fn one_is_the_integer_one_and_a_splat_of_it() {
+        let context = Context::default();
+        assert!(is_one_value(&context, number(&context, 1, 1)));
+        assert!(is_one_value(&context, number(&context, 32, 1)));
+        assert!(!is_one_value(&context, number(&context, 32, 0)));
+        assert!(!is_one_value(&context, number(&context, 32, 2)));
+        let lane = number(&context, 32, 1);
+        let ty = context.types.intern(Type::Vector { element: context.types.int(32), count: 2 });
+        let splat = context.constant(Constant { ty, kind: ConstantKind::Aggregate(vec![lane, lane]) });
+        assert!(is_one_value(&context, splat));
+        let undef = context.constant(Constant { ty: context.types.int(32), kind: ConstantKind::Undef });
+        assert!(!is_one_value(&context, undef));
+    }
+
+    /// `fneg` of a constant stayed an `fneg` instruction
+    /// (`constant_fold_unary_op_operand` returned nothing), so the function
+    /// specializer priced `fneg 3.0` and everything after it as unfoldable.
+    /// The sign flips on every width and on a NaN; zero becomes -0.0; undef
+    /// and poison stay; a vector does each lane.
+    #[test]
+    fn fneg_flips_the_sign_of_a_constant() {
+        let context = Context::new();
+        let float = |kind: FloatKind, constant: ConstantKind| {
+            let ty = context.types.intern(Type::Float(kind));
+            context.constant(Constant { ty, kind: constant })
+        };
+        let bits = |value: f32| ConstantKind::Float(u64::from(value.to_bits()));
+        assert_eq!(fneg(&context, float(FloatKind::Float, bits(3.0))), Some(float(FloatKind::Float, bits(-3.0))));
+        assert_eq!(
+            fneg(&context, float(FloatKind::Double, ConstantKind::Float(2.5f64.to_bits()))),
+            Some(float(FloatKind::Double, ConstantKind::Float((-2.5f64).to_bits())))
+        );
+        assert_eq!(
+            fneg(&context, float(FloatKind::Float, ConstantKind::Zero)),
+            Some(float(FloatKind::Float, ConstantKind::Float(1 << 31)))
+        );
+        assert_eq!(
+            fneg(&context, float(FloatKind::F128, ConstantKind::Float128(1))),
+            Some(float(FloatKind::F128, ConstantKind::Float128(1 | 1 << 127)))
+        );
+        let nan = float(FloatKind::Float, ConstantKind::Float(0x7fc0_0000));
+        assert_eq!(fneg(&context, nan), Some(float(FloatKind::Float, ConstantKind::Float(0xffc0_0000))));
+        let undef = float(FloatKind::Float, ConstantKind::Undef);
+        assert_eq!(fneg(&context, undef), Some(undef));
+        let ty = context
+            .types
+            .intern(Type::Vector { element: context.types.intern(Type::Float(FloatKind::Float)), count: 2 });
+        let lanes = |values: [f32; 2]| {
+            let lanes = values.iter().map(|v| float(FloatKind::Float, bits(*v))).collect();
+            context.constant(Constant { ty, kind: ConstantKind::Aggregate(lanes) })
+        };
+        assert_eq!(fneg(&context, lanes([1.0, -2.0])), Some(lanes([-1.0, 2.0])));
     }
 
     /// `<3, 3> + <4, 4>` stayed an unfolded expression: `binary` read the
