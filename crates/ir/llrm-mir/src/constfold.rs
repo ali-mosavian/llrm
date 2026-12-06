@@ -52,8 +52,30 @@ fn number(
     }
 }
 
+/// `Constant::isOneValue`
+/// ([Constants.cpp:89](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/IR/Constants.cpp#L89)):
+/// the integer 1, a float whose bits are 1 (as the pin reads it), or a vector
+/// splat of one.
+pub fn is_one_value(
+    context: &Context,
+    id: ConstantId,
+) -> bool {
+    let constant = context.get(id);
+    match &constant.kind {
+        ConstantKind::Int(bits) => context.types.int_bits(constant.ty).is_some_and(|width| bits & mask(width) == 1),
+        ConstantKind::Float(bits) => *bits == 1,
+        ConstantKind::Aggregate(lanes) => {
+            matches!(context.types.get(constant.ty), Type::Vector { .. })
+                && lanes
+                    .first()
+                    .is_some_and(|&first| lanes.iter().all(|&one| one == first) && is_one_value(context, first))
+        }
+        _ => false,
+    }
+}
+
 /// `Constant::isNullValue`.
-pub(crate) fn is_null_value(
+pub fn is_null_value(
     context: &Context,
     id: ConstantId,
 ) -> bool {
@@ -1109,6 +1131,23 @@ mod tests {
     ) -> ConstantId {
         let ty = context.types.int(width);
         context.constant(Constant { ty, kind: ConstantKind::Int(value) })
+    }
+
+    /// `Constant::isOneValue`: the integer 1 at any width, not 0 or 2, an
+    /// `i1` true, a splat of ones; an undef is not one.
+    #[test]
+    fn one_is_the_integer_one_and_a_splat_of_it() {
+        let context = Context::default();
+        assert!(is_one_value(&context, number(&context, 1, 1)));
+        assert!(is_one_value(&context, number(&context, 32, 1)));
+        assert!(!is_one_value(&context, number(&context, 32, 0)));
+        assert!(!is_one_value(&context, number(&context, 32, 2)));
+        let lane = number(&context, 32, 1);
+        let ty = context.types.intern(Type::Vector { element: context.types.int(32), count: 2 });
+        let splat = context.constant(Constant { ty, kind: ConstantKind::Aggregate(vec![lane, lane]) });
+        assert!(is_one_value(&context, splat));
+        let undef = context.constant(Constant { ty: context.types.int(32), kind: ConstantKind::Undef });
+        assert!(!is_one_value(&context, undef));
     }
 
     /// `<3, 3> + <4, 4>` stayed an unfolded expression: `binary` read the
