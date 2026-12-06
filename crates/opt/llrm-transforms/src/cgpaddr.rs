@@ -183,10 +183,11 @@ impl FunctionPass for CgpAddr {
     }
 }
 
-/// `CgpAddr` again, after the branches `cgpselectarms` and the late
-/// `selectoptimize` make: the pin's `CodeGenPrepare` runs before isel makes
-/// them, so an address read on both sides of one is sunk there. Where the
-/// target prices a scaled index (`sunk_priced`) the first run's choice stands.
+/// The address sinking of `CgpAddr` again, after the branches `cgpselectarms`
+/// and the late `selectoptimize` make: the pin's `CodeGenPrepare` runs before
+/// isel makes them, so an address read on both sides of one is sunk there.
+/// Where the target prices a scaled index (`sunk_priced`) the first run's
+/// choice stands.
 pub struct CgpAddrAfterBranches;
 
 impl FunctionPass for CgpAddrAfterBranches {
@@ -203,8 +204,16 @@ impl FunctionPass for CgpAddrAfterBranches {
         unit: &mut passes::Unit,
         analyses: &mut Analyses,
     ) -> PreservedAnalyses {
-        let flat = analyses.outer().target().tti().is_some_and(|tti| tti.scaled_index_insns() == 0);
-        if flat { CgpAddr::run_at(unit, analyses) } else { PreservedAnalyses::all() }
+        let cold = cold_calls(unit.context, &analyses.outer().globals, unit.function);
+        let sunk = match analyses.outer().target().tti() {
+            Some(tti) if tti.scaled_index_insns() == 0 => sunk(unit, &cold, &*tti, true),
+            _ => false,
+        };
+        if sunk {
+            PreservedAnalyses::none().preserve::<Dominators>().preserve::<Loops>()
+        } else {
+            PreservedAnalyses::all()
+        }
     }
 }
 
