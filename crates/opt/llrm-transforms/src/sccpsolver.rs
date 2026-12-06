@@ -837,6 +837,50 @@ impl<'a> Solver<'a> {
         states.get(&value).cloned().unwrap_or_default()
     }
 
+    /// `getConstantOrNull(V)` of a value of the function `id`, without making
+    /// it the active one.
+    pub fn constant_or_null_ro(
+        &self,
+        id: GlobalId,
+        value: ValueId,
+    ) -> Option<ConstantId> {
+        let slot = self.slot(id);
+        let ty = self.tracked[slot].function.value(value).ty;
+        let (values, structs) = if slot == self.active {
+            (&self.value_state, &self.struct_state)
+        } else {
+            (&self.parked[slot].value_state, &self.parked[slot].struct_state)
+        };
+        if let Some(fields) = self.struct_fields(ty) {
+            let lattices: Vec<Lattice> =
+                (0..fields.len() as u32).map(|index| structs.get(&(value, index)).cloned().unwrap_or_default()).collect();
+            if lattices.iter().any(is_overdefined) {
+                return None;
+            }
+            let elements: Vec<ConstantId> = lattices
+                .iter()
+                .zip(&fields)
+                .map(|(lv, &field)| {
+                    if is_constant(lv) {
+                        self.get_constant(lv, field).expect("a constant lattice value")
+                    } else {
+                        self.context.constant(Constant { ty: field, kind: ConstantKind::Undef })
+                    }
+                })
+                .collect();
+            return Some(self.context.constant(Constant { ty, kind: ConstantKind::Aggregate(elements) }));
+        }
+        let lv = values.get(&value).cloned().unwrap_or_default();
+        if is_overdefined(&lv) {
+            return None;
+        }
+        if is_constant(&lv) {
+            self.get_constant(&lv, ty)
+        } else {
+            Some(self.context.constant(Constant { ty, kind: ConstantKind::Undef }))
+        }
+    }
+
     /// Whether any field of the struct value is overdefined
     /// (`any_of(getStructLatticeValueFor(A), isOverdefined)`).
     pub fn struct_lattice_overdefined_in(

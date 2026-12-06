@@ -107,7 +107,7 @@ use llrm_mir::program::Program;
 use llrm_mir::types::Type;
 use llrm_mir::valuetracking::AssumptionCache;
 
-use crate::functionspecialization::{self, FunctionSpecializer, Memo, Options, Run};
+use crate::functionspecialization::{FunctionSpecializer, Memo, Options, Run};
 use crate::local;
 use crate::predicateinfo::PredicateInfo;
 use crate::sccp::{Rewrite, can_track_returns, has_exact_definition, infer_attribute, remove_ssa_copies};
@@ -118,7 +118,15 @@ const FUNC_SPEC_MAX_ITERS: u32 = 10;
 
 /// `runIPSCCP` over each module of `program`; the bodies it changed.
 pub fn run_ipsccp(program: &mut Program) -> BTreeSet<Defined> {
-    solved_each(program, false, |program, at| {
+    run_ipsccp_options(program, Options::default())
+}
+
+/// [`run_ipsccp`] with the specializer's `funcspec-*` options set.
+pub fn run_ipsccp_options(
+    program: &mut Program,
+    options: Options,
+) -> BTreeSet<Defined> {
+    solved_each(program, false, options, |program, at| {
         Rc::new(Outer::of(&program.modules[at], Some(Rc::clone(&program.target))))
     })
 }
@@ -131,12 +139,13 @@ pub fn run_ipsccp_with(
     modules: &mut [ModuleAnalyses],
     size: bool,
 ) -> BTreeSet<Defined> {
-    solved_each(program, size, |program, at| modules[at].outer(&program.modules[at]))
+    solved_each(program, size, Options::default(), |program, at| modules[at].outer(&program.modules[at]))
 }
 
 fn solved_each(
     program: &mut Program,
     size: bool,
+    options: Options,
     mut outer_of: impl FnMut(&Program, usize) -> Rc<Outer>,
 ) -> BTreeSet<Defined> {
     let mut changed = BTreeSet::new();
@@ -150,7 +159,7 @@ fn solved_each(
         let target = Rc::clone(&program.target);
         let tti = target.tti();
         let Program { modules, layout, .. } = &mut *program;
-        for id in run_on_module(&mut modules[at], layout, &outer, &private, keeps_sign, tti.as_deref()) {
+        for id in run_on_module(&mut modules[at], layout, &outer, &private, keeps_sign, tti.as_deref(), options) {
             changed.insert((at, id));
         }
     }
@@ -255,6 +264,7 @@ fn run_on_module(
     private: &BTreeSet<GlobalId>,
     keeps_sign: bool,
     tti: Option<&dyn llrm_mir::tti::Tti>,
+    options: Options,
 ) -> BTreeSet<GlobalId> {
     let mut ids: Vec<GlobalId> =
         module.functions().filter(|(_, _, function)| !function.is_declaration()).map(|(id, _, _)| id).collect();
@@ -277,7 +287,7 @@ fn run_on_module(
         tracks_arguments.push(private.contains(&id) && has_exact_definition(linkage, function));
     }
     let globals_tracked = trackable_globals(module);
-    let specialising = functionspecialization::ENABLED && tti.is_some();
+    let specialising = tti.is_some();
     let first = {
         let Module { context, globals, metadata, .. } = &mut *module;
         let functions = ids
@@ -312,7 +322,7 @@ fn run_on_module(
         solver.solve_while_resolved_undefs_in();
         if specialising { Err(solver.suspend()) } else { Ok(solver.into_module_results()) }
     };
-    let mut specializer = FunctionSpecializer::new(Options::default());
+    let mut specializer = FunctionSpecializer::new(options);
     let solved = match first {
         Ok(solved) => solved,
         Err(suspended) => {

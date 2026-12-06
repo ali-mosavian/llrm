@@ -141,6 +141,23 @@ pub struct Users {
 }
 
 impl Users {
+    /// `F->users()` over the direct calls: the order LLVM's use list has for
+    /// a module read from text. A use is pushed on the head of the list, so
+    /// the calls after the definition come newest first; the calls before it
+    /// were uses of a forward reference, moved over by
+    /// `replaceAllUsesWith` oldest first and left behind the rest. A module
+    /// a pass made has no such order to follow; its scan order stands in
+    /// (verified on `function-specialization.ll`, whose plus/minus swap
+    /// names with the definition's place).
+    pub fn in_use_order(
+        &self,
+        callee: GlobalId,
+    ) -> Vec<(GlobalId, InstId)> {
+        let Some(calls) = self.calls.get(&callee) else { return Vec::new() };
+        let (before, after): (Vec<_>, Vec<_>) = calls.iter().copied().partition(|&(caller, _)| caller.0 < callee.0);
+        after.into_iter().rev().chain(before).collect()
+    }
+
     /// One scan of every body (and every initializer).
     pub fn of(
         context: &Context,
@@ -394,6 +411,13 @@ impl SolverView for View<'_, '_> {
     ) -> ValueLatticeElement {
         self.solver.lattice_value_ro(self.id, value)
     }
+
+    fn constant_or_null(
+        &self,
+        value: ValueId,
+    ) -> Option<ConstantId> {
+        self.solver.constant_or_null_ro(self.id, value)
+    }
 }
 
 /// `BlockFrequencyInfo` of a function, computed when first asked
@@ -559,7 +583,7 @@ impl FunctionSpecializer {
         id: GlobalId,
     ) -> Vec<Promotion> {
         let mut found = Vec::new();
-        for &(caller, call) in users.calls.get(&id).map_or(&[][..], Vec::as_slice).iter().rev() {
+        for (caller, call) in users.in_use_order(id) {
             let body = solver.globals()[caller.0 as usize].function().expect("a body");
             let block = body.parent(call).expect("a call");
             if !solver.is_block_executable_in(caller, block) {
@@ -648,7 +672,7 @@ impl FunctionSpecializer {
             return false;
         }
         // `F->users()` runs newest use first.
-        let calls: Vec<(GlobalId, InstId)> = users.calls.get(&id).map_or_else(Vec::new, |one| one.iter().rev().copied().collect());
+        let calls = users.in_use_order(id);
         for (caller, call) in calls {
             let all_globals = solver.globals();
             let body = all_globals[caller.0 as usize].function().expect("a body");
@@ -780,9 +804,6 @@ pub struct Run<'m> {
 
 /// `InlineConstants::IndirectCallThreshold`.
 const INDIRECT_CALL_THRESHOLD: i64 = 100;
-
-/// WIP: the pass is off until `InstCostVisitor` is translated.
-pub const ENABLED: bool = false;
 
 impl Run<'_> {
     /// Makes each promoted constant an internal constant global
@@ -1018,7 +1039,7 @@ impl FunctionSpecializer {
     ) -> Vec<(GlobalId, InstId, GlobalId)> {
         let (begin, end) = plan.spec_map[&id];
         let mut to_update = Vec::new();
-        for &(caller, call) in users.calls.get(&id).map_or(&[][..], Vec::as_slice).iter().rev() {
+        for (caller, call) in users.in_use_order(id) {
             let block = solver.globals()[caller.0 as usize].function().expect("a body").parent(call).expect("a call");
             if solver.is_block_executable_in(caller, block) {
                 to_update.push((caller, call));
@@ -1309,3 +1330,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "functionspecialization_tests.rs"]
+mod pin_tests;
