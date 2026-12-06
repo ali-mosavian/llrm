@@ -1006,9 +1006,14 @@ impl Hooks for X86Lowering<'_> {
             ISD::MulHU | ISD::MulHS if dag.value_type(node) == EVT::Simple(MVT::V4I32) => {
                 Some(lower_mulh_v4i32(dag, node))
             }
-            ISD::VecReduceAdd | ISD::VecReduceAnd | ISD::VecReduceOr | ISD::VecReduceXor => {
-                lower_shuffle_reduction(dag, node)
-            }
+            ISD::VecReduceAdd
+            | ISD::VecReduceAnd
+            | ISD::VecReduceOr
+            | ISD::VecReduceXor
+            | ISD::VecReduceUMax
+            | ISD::VecReduceUMin
+            | ISD::VecReduceSMax
+            | ISD::VecReduceSMin => lower_shuffle_reduction(dag, node),
             ISD::AtomicLoadAdd | ISD::AtomicLoadSub | ISD::AtomicLoadAnd | ISD::AtomicLoadOr | ISD::AtomicLoadXor => {
                 lower_atomic_arith(dag, node)
             }
@@ -4482,7 +4487,8 @@ fn lower_build_vector_splat(
 }
 
 /// `ExpandReductions` (`getShuffleReduction`) then `LowerVECTOR_SHUFFLE`: a
-/// sum, `and`, `or` or `xor` of a 128-bit vector folds the upper half onto the
+/// sum, `and`, `or`, `xor` or (where an instruction has it) min or max of a
+/// 128-bit vector folds the upper half onto the
 /// lower with one shuffle and one vector operation a step, then lane 0 is read
 /// (`movd`/`movq`). The half moves down by `pshufd` (64 or 32 bits), `psrld`
 /// (16) or `psrlw` (8); lanes above the result are never read.
