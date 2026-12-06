@@ -1,32 +1,32 @@
-//! The tail of `CloneAndPruneIntoFromInst`
-//! ([CloneFunction.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/CloneFunction.cpp#L708)):
-//! the copy of a callee that the call's constants leave dead is not handed to
-//! the Simplify list whole.
+//! `CloneAndPruneFunctionInto`
+//! ([CloneFunction.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/CloneFunction.cpp#L77)):
+//! the callee as a call's constants leave it, so that what they kill is
+//! neither copied nor priced nor planned.
 //!
 //! # How it works
-//! Over the blocks the copies of one `expanded_all` stand in, in the pin's
-//! order: every instruction a constant makes simple is replaced by what it
-//! equals (`simplifyInstruction`), a conditional branch or switch on a
-//! constant becomes a branch (`ConstantFoldTerminator`), the copy's blocks the
-//! entry no longer reaches are deleted, and a block its predecessor alone
-//! branches to joins it. The pin runs this once, after a clone that already
-//! folded constants block by block; the copy here is made whole, so the steps
-//! repeat until nothing changes.
+//! `specialized` takes the callee with each parameter that the call passes a
+//! constant replaced by it, then, as the pin's clone does block by block:
+//! every instruction a constant makes simple is replaced by what it equals
+//! (`simplifyInstruction`), a conditional branch or switch on a constant
+//! becomes a branch (`ConstantFoldTerminator`), the blocks the entry no longer
+//! reaches are deleted, and a block its predecessor alone branches to joins
+//! it. The pin does this in one walk of the blocks the entry reaches, a
+//! folded condition deciding which successor is cloned; here the steps repeat
+//! until nothing changes. The inliner's plan walks this body, so a nested call
+//! in a killed arm is not planned, and `splice` copies it whole.
 //!
 //! # Example
 //! `@pick(i1 %w, i32 %v)` is `%w ? %v + 1 : %v * 3`; called with `true`, the
-//! copy is one `add`, not a diamond and a phi.
+//! body that is copied is one `add`, not a diamond and a phi.
 //!
 //! # Deviations
-//! - DEVIATE INLINE-PRUNE-LATE midend 2026-12-31: the pin prunes while it
-//!   clones, so a call in an arm the constants kill is never copied or priced;
-//!   the inliner's plan names a nested call by its place in the callee and
-//!   counts its size and frame, so the copy is made whole and pruned after. A
-//!   call of a pruned arm was inlined into it and goes with it. Exit: the plan
-//!   prunes the callee as it walks it.
+//! - The pin simplifies with the call's operands as they are, an instruction of
+//!   the caller included; here only an operand that is a constant is known, so
+//!   a branch decided by the caller's own computation (`x == x`) stays to the
+//!   Simplify list after the splice.
 //!
 //! # Provides
-//! [`pruned`].
+//! [`specialized`].
 
 use std::collections::BTreeSet;
 
@@ -40,49 +40,58 @@ use crate::local::merge_block_into_predecessor;
 use crate::simplifycfg::{dead_blocks_deleted, terminator_folded};
 
 /// Rounds at most: a folded terminator frees a phi, which folds the next
-/// condition, as the pin's block-by-block clone does in one walk.
+/// condition, as the pin's walk does in order.
 const ROUNDS: usize = 8;
 
-/// The blocks that hold an instruction of `made`, the copies, pruned. Whether
-/// anything changed.
-pub(crate) fn pruned(
+/// `callee` with the constants among the call's `operands` (the arguments, then
+/// the callee) in the place of its parameters, and what they decide pruned;
+/// none if no argument is a constant or nothing is decided by them.
+pub(crate) fn specialized(
     context: &Context,
     layout: &DataLayout,
-    function: &mut Function,
-    made: &[InstId],
-) -> bool {
-    let region: BTreeSet<BlockId> = made.iter().filter_map(|&inst| function.parent(inst)).collect();
+    callee: &Function,
+    operands: &[Operand],
+) -> Option<Function> {
+    let arguments = operands.split_last().map_or(&[][..], |(_, arguments)| arguments);
+    let constants: Vec<_> = callee
+        .parameters()
+        .iter()
+        .zip(arguments)
+        .filter(|(_, argument)| matches!(argument, Operand::Constant(_)))
+        .collect();
+    if constants.is_empty() {
+        return None;
+    }
+    let mut body = callee.clone();
+    for (&parameter, &argument) in constants {
+        body.replace_value(parameter, argument);
+    }
     let callees = Callees::default();
     let mut any = false;
     for _ in 0..ROUNDS {
-        let placed = |function: &Function| -> Vec<BlockId> {
-            region.iter().copied().filter(|&block| function.is_placed(block)).collect()
-        };
         let mut changed = false;
-        for block in placed(function) {
-            changed |= simplified(context, layout, function, block);
+        for block in body.layout().to_vec() {
+            changed |= simplified(context, layout, &mut body, block);
         }
-        for block in placed(function) {
-            changed |= terminator_folded(context, &callees, function, block, false);
+        for block in body.layout().to_vec() {
+            changed |= terminator_folded(context, &callees, &mut body, block, false);
         }
-        changed |= unreached_deleted(context, function, &region);
-        for block in placed(function) {
-            changed |= merge_block_into_predecessor(context, function, block, false);
+        changed |= unreached_deleted(context, &mut body);
+        for block in body.layout().to_vec() {
+            changed |= body.is_placed(block) && merge_block_into_predecessor(context, &mut body, block, false);
         }
         any |= changed;
         if !changed {
             break;
         }
     }
-    any
+    any.then_some(body)
 }
 
-/// The blocks of `region` the entry does not reach, deleted
-/// (`DeleteDeadBlocks`).
+/// The blocks the entry does not reach, deleted (`DeleteDeadBlocks`).
 fn unreached_deleted(
     context: &Context,
     function: &mut Function,
-    region: &BTreeSet<BlockId>,
 ) -> bool {
     let Some(entry) = function.entry() else { return false };
     let mut reached = BTreeSet::from([entry]);
@@ -94,8 +103,7 @@ fn unreached_deleted(
             }
         }
     }
-    let dead: Vec<BlockId> =
-        region.iter().copied().filter(|&block| function.is_placed(block) && !reached.contains(&block)).collect();
+    let dead: Vec<BlockId> = function.layout().iter().copied().filter(|block| !reached.contains(block)).collect();
     dead_blocks_deleted(context, function, &dead);
     !dead.is_empty()
 }
@@ -108,6 +116,9 @@ fn simplified(
     function: &mut Function,
     block: BlockId,
 ) -> bool {
+    if !function.is_placed(block) {
+        return false;
+    }
     let mut changed = false;
     for inst in function.iter_block(block).collect::<Vec<InstId>>() {
         let Some(result) = function.instruction(inst).result else { continue };
