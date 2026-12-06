@@ -1097,8 +1097,8 @@ impl TargetLowering {
         // register.
         t.set_ops(&[ISD::Select], &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Custom);
         // `LowerVSETCC`: the integer compares SSE2 has (`pcmpeq*`, `pcmpgt*`),
-        // the others made from them.
-        t.set_ops(&[ISD::SetCC], &[MVT::V16I8, MVT::V8I16, MVT::V4I32], Action::Custom);
+        // the others made from them; `v2i64` from the compares of its halves.
+        t.set_ops(&[ISD::SetCC], &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Custom);
         // `LowerVSETCC` of float lanes: `cmpps`, `cmppd`.
         t.set_ops(&[ISD::SetCC], &[MVT::V4F32, MVT::V2F64], Action::Custom);
         // `LowerVSELECT` without SSE4.1's `pblendvb`: the arms masked by the

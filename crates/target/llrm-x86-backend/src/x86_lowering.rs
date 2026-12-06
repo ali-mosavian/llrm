@@ -2284,6 +2284,9 @@ fn lower_vector_setcc(
     if vt != dag.value_type(lhs) {
         return None;
     }
+    if vt == EVT::Simple(MVT::V2I64) {
+        return Some(super::x86_vsetcc::lower_v2i64_setcc(dag, lhs, rhs, cond_of(dag, dag.operand(node, 2))));
+    }
     let (compare, flipped) = vector_compare(dag, lhs, rhs, cond_of(dag, dag.operand(node, 2)))?;
     if !flipped {
         return Some(compare);
