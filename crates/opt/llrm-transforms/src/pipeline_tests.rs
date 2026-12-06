@@ -3545,7 +3545,11 @@ x:
     let seen: Seen = Default::default();
     let created: Seen = Default::default();
     let mut pass = super::PerLoop {
-        head: Box::new(Visit { seen: seen.clone(), created: created.clone(), hands_on: std::rc::Rc::new(Some(c).into()) }),
+        head: Box::new(Visit {
+            seen: seen.clone(),
+            created: created.clone(),
+            hands_on: std::rc::Rc::new(Some(c).into()),
+        }),
         parts: Vec::new(),
         fused: Default::default(),
         created,
