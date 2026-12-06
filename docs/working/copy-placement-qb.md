@@ -46,15 +46,15 @@ Instructions saved by tail merge (off/on; pin `-enable-tail-merge=false`, ours w
 
 ## Fixed: addresses sunk again after the late branches
 
-m32 `oper_f_cmp` (+2 instructions a function over the pin, the `sunkaddr` case): `cgpaddr` ran with each `abs` still a `select`, then `cgpselectarms` (CS2) and the late `selectoptimize` made them branches. The `s + 8` of the entry was now read by a store three blocks later and held in a register (`lea`, one more callee-saved register). The pin's `CodeGenPrepare` never sees those branches (isel makes them). Fix: `CgpAddrAfterBranches` runs `cgpaddr` again after them, on targets without a priced scaled index (m16's `sunk_priced` grew `sum_three` 399 to 413 B with it, so it keeps one run). QB 126 units, product objects, instructions (.text bytes), before to after:
+m32 `oper_f_cmp` (+2 instructions a function over the pin, the `sunkaddr` case): `cgpaddr` ran with each `abs` still a `select`, then `cgpselectarms` (CS2) and the late `selectoptimize` made them branches. The `s + 8` of the entry was now read by a store three blocks later and held in a register (`lea`, one more callee-saved register). The pin's `CodeGenPrepare` never sees those branches (isel makes them). Fix: `CgpAddrAfterBranches` runs the address step of `cgpaddr` again after them, on targets without a priced scaled index (m16's `sunk_priced` grew `sum_three` 399 to 413 B, so it keeps one run). A first version re-ran the whole pass; it also moved compares and grew `sfm16_float_add` m32 +88 B (`test_m32_o2_a_return_with_a_frame_teardown...` caught it). QB 126 units, product objects, instructions (.text bytes), before to after:
 
 | | m32 | m64 |
 |---|--:|--:|
-| O1 | 113641 to 113463 (-368 B) | 98601 (0) |
-| O2 | 127870 to 127647 (-1162 B) | 111123 to 111043 (-145 B) |
-| O3 | 132180 to 132016 (-736 B) | 120808 to 120718 (-200 B) |
+| O1 | 113641 to 113583 (+229 B) | 98601 (0) |
+| O2 | 127870 to 127706 (-291 B) | 111123 to 111051 (-129 B) |
+| O3 | 132180 to 132056 (+1 B) | 120808 to 120726 (-152 B) |
 
-m64 `voice` 16088 to 16013 (pin 15649). Modules that grew (`path` +14 at m32, `declare` +14, `exec_loop` +16 at m64) moved toward the pin's counts. Executed instructions (instr:u) not measured. Object A/B over the sweep corpus (O2): x86-64, arm64, m16, z80, 6502, wasm identical; x86-32 one object (`fselect`, -8 B). Test: `x86_m32_address_across_late_branch.rs` fails with the second run removed (`lea esi, [ecx+8]`). The deviation C1 itself (isel rebuilding the address) is not what is left here: the pass already sinks, it ran too early.
+Executed instructions (instr:u) not measured; m32 O1 is fewer instructions and more bytes. Object A/B over the sweep corpus (O2): x86-64, x86-32, arm64, m16, z80, 6502, wasm identical (the corpus has few cross-block addresses). Test: `x86_m32_address_across_late_branch.rs` fails with the second run removed (`lea esi, [ecx+8]`). The deviation C1 itself is not what is left here: the pass already sinks, it ran too early.
 
 ## Small cases that remain (not fixed)
 
