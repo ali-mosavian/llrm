@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/ipsccp.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/ipsccp.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/ipsccp.rs sha256:cf6f1d55c67479d577cb8efc38881c2c82ab0bef8b2bd409af221fc3b9a5965f -->
+<!-- src: crates/opt/llrm-transforms/src/ipsccp.rs sha256:aa6ac65465e79088addde195d4a6574e943160dcc3e7bfef601b0471170244dc -->
 
 # ipsccp
 
@@ -73,10 +73,10 @@ left.
    the pin); which returns are zapped does not depend on it.
 9. DEVIATE IPSCCP-DEAD-FN midend 2026-12-31 (row IPSCCP-DEAD-FN): a function
    the specializer found dead is not erased (erasing renumbers the module's
-   globals under the program pass's analyses and the ids this pass
-   returns): its entry never runs, so the rewrite empties it to
-   `unreachable`, the calls left to it are poison, and GlobalDCE deletes
-   it. Exit: a module global erase.
+   globals under the program pass's analyses and the ids this pass returns):
+   its entry never runs, so the rewrite empties it to `unreachable`, the
+   calls left to it are poison, and GlobalDCE deletes it. Exit: a module
+   global erase.
 8. What `run_ipsccp` returns is every body it edited; the pin's
    `MadeChanges` leaves out a non-pointer argument replaced
    ([L199](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L199)).

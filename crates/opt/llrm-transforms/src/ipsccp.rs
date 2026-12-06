@@ -131,14 +131,23 @@ pub fn run_ipsccp_options(
 }
 
 /// [`run_ipsccp`], each module's outer view the one `modules` holds. The
-/// caller reports the bodies it changed. `size`: the code is sized for bytes
-/// (-Os), where a target may turn its sign-keeping widening (REC5-1) off.
+/// caller reports the bodies it changed. `threshold.single`: the code is sized
+/// for bytes (-Os), where a target may turn its sign-keeping widening (REC5-1)
+/// off; its level (-O3) lets a target lower the specializer's minimum size.
 pub fn run_ipsccp_with(
     program: &mut Program,
     modules: &mut [ModuleAnalyses],
-    size: bool,
+    threshold: crate::inline::Threshold,
 ) -> BTreeSet<Defined> {
-    solved_each(program, size, Options::default(), |program, at| modules[at].outer(&program.modules[at]))
+    // DEVIATE FUNCSPEC-O3 (see `Tuning::funcspec_min_function_size_at_o3`).
+    let mut options = Options::default();
+    if threshold.level() == Some(3)
+        && let Some(minimum) = program.target.tti().and_then(|tti| tti.funcspec_min_function_size_at_o3())
+    {
+        options.min_function_size = minimum;
+    }
+    let size = threshold.single;
+    solved_each(program, size, options, |program, at| modules[at].outer(&program.modules[at]))
 }
 
 fn solved_each(

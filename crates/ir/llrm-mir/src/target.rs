@@ -467,6 +467,13 @@ pub struct Tuning {
     /// bench, the pin's instructions:u over ours: O3 1.044 (bintree 1.133)): a
     /// target takes it once measured; false: the pin's, none.
     pub split_paths_at_o3: bool,
+    /// `funcspec-min-function-size` at -O3 (the pin's is 500 instructions: a
+    /// smaller function is never specialized). DEVIATE FUNCSPEC-O3 (owner
+    /// x86-m64, exit 2026-12-31, cost +1080 B O3 m64 stackdeep; row
+    /// FUNCSPEC-O3): the small recursive functions of a speed program are the
+    /// ones it pays for (m64 -O3 instructions:u rectwo 0.49, fib 0.92, frames
+    /// 0.98; 250 cells geomean 0.9965, worst +0.12%). None: the pin's.
+    pub funcspec_min_function_size_at_o3: Option<u32>,
     /// `UnrollingPreferences::PartialThreshold`: what a partly unrolled loop
     /// (the runtime unroll, the unroll-and-jam outer count) may total; none:
     /// the pass's own, 150.
@@ -1086,6 +1093,7 @@ impl Tuning {
         div_by_constant_size_cost: None,
         div_by_variable_size_cost: None,
         split_paths_at_o3: false,
+        funcspec_min_function_size_at_o3: None,
         unroll_partial_threshold: None,
         unroll_jam_partial_threshold: None,
         constant_hoisting: false,
@@ -2201,6 +2209,7 @@ mod tests {
         assert_eq!(pin.div_by_constant_size_cost, None);
         assert_eq!(pin.div_by_variable_size_cost, None);
         assert!(!pin.split_paths_at_o3);
+        assert_eq!(pin.funcspec_min_function_size_at_o3, None);
         assert_eq!(pin.x87_stack_slots, None);
         assert!(!pin.x87_share_negated_products);
         assert!(!pin.unroll_promotion_fits_x87_stack);
