@@ -244,7 +244,7 @@ impl TypeLegalizer<'_> {
     }
 
     /// `GenWidenVectorStores`: the stores that write exactly the vector's
-    /// bytes from the widened value; `None` for a store in vector pieces.
+    /// bytes from the widened value; `None` when no piece type is found.
     fn gen_widen_vector_stores(
         &mut self,
         store: SDValue,
@@ -261,9 +261,6 @@ impl TypeLegalizer<'_> {
         let mut pieces: Vec<(EVT, u32)> = Vec::new();
         while remaining != 0 {
             let new_vt = self.find_mem_type(remaining, val_vt, 0, 0)?;
-            if new_vt.is_vector() {
-                return None;
-            }
             let new_width = new_vt.size_in_bits();
             let mut count = 0;
             loop {
@@ -281,6 +278,27 @@ impl TypeLegalizer<'_> {
         let mut at = 0_u32;
         for (new_vt, count) in pieces {
             let new_width = new_vt.size_in_bits();
+            if new_vt.is_vector() {
+                // The largest vector stores: a sub-vector each.
+                for _ in 0..count {
+                    let index = self.dag.get_constant(u128::from(at), EVT::I64);
+                    at += new_vt.lanes();
+                    let part = self.dag.get_node(ISD::ExtractSubvector, new_vt, &[val_op, index]);
+                    let piece = self
+                        .dag
+                        .get_store(
+                            chain,
+                            part,
+                            ptr,
+                            MemInfo { mem_vt: new_vt, align: common_alignment(info.align, offset), ..info },
+                        );
+                    chains.push(piece);
+                    let step = u128::from(new_width / 8);
+                    offset += step;
+                    ptr = self.address_plus(ptr, step);
+                }
+                continue;
+            }
             let EVT::Simple(lane) = new_vt else { return None };
             // Cast the vector to the scalar type that is stored.
             let vec_vt = EVT::Simple(MVT::vector(lane, val_width / new_width)?);
