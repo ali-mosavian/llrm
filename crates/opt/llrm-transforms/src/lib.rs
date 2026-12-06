@@ -318,6 +318,8 @@ pub mod invariantsink;
 pub mod ipacp;
 pub mod functionspecialization;
 pub mod instcostvisitor;
+#[cfg(test)]
+mod instcostvisitor_tests;
 pub mod ipsccp;
 pub mod ivusers;
 #[cfg(test)]
