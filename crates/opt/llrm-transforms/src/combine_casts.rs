@@ -249,8 +249,7 @@ fn replace_with_icmp(
     a: Operand,
     b: Operand,
 ) -> Visit {
-    let ty = c.context.types.int(1);
-    c.replace_with_new(at, Opcode::ICmp(pred), ty, vec![a, b], Flags::default())
+    c.replace_with_icmp(at, pred, [a, b], Flags::default())
 }
 
 /// Sets `flag` on the instruction `inst`.

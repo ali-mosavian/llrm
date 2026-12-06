@@ -69,8 +69,7 @@ pub(crate) fn fold_icmp_with_min_max(
         std::mem::swap(&mut x, &mut y);
         std::mem::swap(&mut cmp_xz, &mut cmp_yz);
     }
-    let i1 = c.context.types.int(1);
-    let result = |c: &mut Combiner, value: bool| Some(Visit::Replace(c.int(i1, u128::from(value))));
+    let result = |c: &mut Combiner, value: bool| Some(Visit::Replace(c.bool_like(inst, u128::from(value))));
     match pred {
         IntPredicate::Eq | IntPredicate::Ne => {
             let equal = pred == IntPredicate::Eq;
@@ -132,10 +131,7 @@ fn fold_into_cmp_yz(
     cmp_yz: Option<bool>,
 ) -> Visit {
     match cmp_yz {
-        Some(value) => {
-            let i1 = c.context.types.int(1);
-            Visit::Replace(c.int(i1, u128::from(value)))
-        }
+        Some(value) => Visit::Replace(c.bool_like(inst, u128::from(value))),
         None => new_icmp(c, inst, pred, y, z),
     }
 }

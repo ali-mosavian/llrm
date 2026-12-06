@@ -371,3 +371,34 @@ fn an_add_of_a_negated_operand_compared_with_zero_is_a_compare_of_the_operands()
         &["icmp eq i8 %a, %b"],
     );
 }
+
+/// A fold of a vector compare answers with `<N x i1>`: `icmp ne (lshr %x, 1),
+/// 0` of `<4 x i32>` became an `icmp uge` of type `i1`, the `sext` of it read a
+/// scalar, and the function stored all zeros (v4i32 and v2i64, -O1 and up).
+/// `printed` verifies, so a wrong type fails there.
+#[test]
+fn a_fold_of_a_vector_compare_answers_with_a_vector_of_bool() {
+    let ones = "<i32 1, i32 1, i32 1, i32 1>";
+    let folded = |body: &str, wanted: &str| {
+        let mut module = parsed(&format!("define <4 x i32> @f(<4 x i32> %x) {{\nb0:\n{body}  ret <4 x i32> %e\n}}\n"));
+        let globals = module.globals.clone();
+        let metadata = module.metadata.clone();
+        let (context, function) = module.function_mut("f").expect("@f");
+        combine_with(context, &globals, &metadata, &DataLayout::default(), function, visit);
+        let out = printed(&module);
+        assert!(out.contains(wanted), "`{wanted}` missing\n{out}");
+    };
+    let sext = "  %e = sext <4 x i1> %r to <4 x i32>\n";
+    // `foldICmpShrConstant`: a new compare.
+    folded(
+        &format!("  %s = lshr <4 x i32> %x, {ones}\n  %r = icmp ne <4 x i32> %s, zeroinitializer\n{sext}"),
+        "icmp uge <4 x i32> %x",
+    );
+    // `foldICmpShrConstConst`: the answer is a constant.
+    folded(
+        &format!(
+            "  %s = lshr <4 x i32> <i32 8, i32 8, i32 8, i32 8>, %x\n  %r = icmp eq <4 x i32> %s, <i32 3, i32 3, i32 3, i32 3>\n{sext}"
+        ),
+        "sext <4 x i1> zeroinitializer",
+    );
+}
