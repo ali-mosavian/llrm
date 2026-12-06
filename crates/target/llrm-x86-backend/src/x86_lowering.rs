@@ -90,6 +90,9 @@ pub mod x86isd {
     /// `X86ISD::CVTSI2P`: the low lanes of a `v4i32` as floating point
     /// (`cvtdq2pd`).
     pub const CVTSI2P: ISD = ISD::Target(537);
+    /// `X86ISD::CVTTP2SI`: a vector of floats as signed words, truncated
+    /// (`cvttps2dq`).
+    pub const CVTTP2SI: ISD = ISD::Target(542);
     /// `X86ISD::VZEXT_MOVL`: lane 0 kept, the other lanes zeroed (`movd`/`movq`
     /// from a register).
     pub const VZEXT_MOVL: ISD = ISD::Target(951);
@@ -366,8 +369,7 @@ impl CombineHooks for X86Lowering<'_> {
     /// `X86TargetLowering::decomposeMulByConstant` ([L3636][pin]), a vector: a
     /// multiply by `2^n + 1`, `2^n - 1`, `1 - 2^n` or `-(2^n + 1)` is a
     /// shift and an add or subtract unless the multiply is legal and fast
-    /// (`pmullw`). A scalar is `combineMul`'s (DEVIATE SD446-MUL-M16). DEVIATE
-    /// X86V2: a byte lane has no shift here, so `v16i8` keeps `LowerMUL`.
+    /// (`pmullw`). A scalar is `combineMul`'s (DEVIATE SD446-MUL-M16).
     ///
     /// [pin]:
     /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L3636
@@ -380,9 +382,6 @@ impl CombineHooks for X86Lowering<'_> {
             return false;
         }
         let bits = vt.element().size_in_bits();
-        if bits == 8 {
-            return false;
-        }
         let mask = if bits >= 128 { u128::MAX } else { (1u128 << bits) - 1 };
         let power_of_two = |value: u128| (value & mask).is_power_of_two();
         let product = c & mask;
@@ -1003,9 +1002,14 @@ impl Hooks for X86Lowering<'_> {
             ISD::MulHU | ISD::MulHS if dag.value_type(node) == EVT::Simple(MVT::V4I32) => {
                 Some(lower_mulh_v4i32(dag, node))
             }
-            ISD::VecReduceAdd | ISD::VecReduceAnd | ISD::VecReduceOr | ISD::VecReduceXor => {
-                lower_shuffle_reduction(dag, node)
-            }
+            ISD::VecReduceAdd
+            | ISD::VecReduceAnd
+            | ISD::VecReduceOr
+            | ISD::VecReduceXor
+            | ISD::VecReduceUMax
+            | ISD::VecReduceUMin
+            | ISD::VecReduceSMax
+            | ISD::VecReduceSMin => lower_shuffle_reduction(dag, node),
             ISD::AtomicLoadAdd | ISD::AtomicLoadSub | ISD::AtomicLoadAnd | ISD::AtomicLoadOr | ISD::AtomicLoadXor => {
                 lower_atomic_arith(dag, node)
             }
@@ -3404,6 +3408,10 @@ fn lower_fp_to_int(
     let result_vt = dag.value_type(node);
     let mut value = dag.operand(node, 0);
     let value_vt = dag.value_type(value);
+    // `isLegalConversion` (L20604): `cvttps2dq`, signed `v4i32` on SSE2.
+    if signed && sse2 && value_vt == EVT::Simple(MVT::V4F32) && result_vt == EVT::Simple(MVT::V4I32) {
+        return Some(node);
+    }
     let EVT::Simple(float @ (MVT::F32 | MVT::F64 | MVT::F80)) = value_vt else { return None };
     if sse2 && matches!(float, MVT::F32 | MVT::F64) {
         // `cvttss2si`/`cvttsd2si` truncate to i32 (and i64 at m64); the other
@@ -4297,19 +4305,21 @@ fn min_leading_zeros(known: &llrm_codegen::backend::selectiondag::known_bits::Kn
     (!known.zero & llrm_codegen::backend::selectiondag::fold::mask(known.width)).leading_zeros() - (128 - known.width)
 }
 
-/// `LowerFABSorFNEG` for a scalar: no scalar bitwise SSE instruction exists, so
-/// the sign bit is cleared (`FAND`), flipped (`FXOR`) or set (`FOR`, for
-/// `fneg (fabs x)`) by a 16-byte pool mask, the sign mask in every lane.
+/// `LowerFABSorFNEG` for a scalar or a register of floats: no scalar bitwise
+/// SSE instruction exists, so the sign bit is cleared (`FAND`), flipped
+/// (`FXOR`) or set (`FOR`, for `fneg (fabs x)`) by a 16-byte pool mask, the
+/// sign mask in every lane.
 fn lower_fabs_or_fneg(
     dag: &mut SelectionDAG,
     node: SDValue,
 ) -> Option<SDValue> {
     let vt = dag.value_type(node);
-    let sign = match vt {
-        EVT::Simple(MVT::F32) => 1u128 << 31,
-        EVT::Simple(MVT::F64) => 1u128 << 63,
+    let lane_bits = match vt {
+        EVT::Simple(MVT::F32 | MVT::V4F32) => 32,
+        EVT::Simple(MVT::F64 | MVT::V2F64) => 64,
         _ => return None,
     };
+    let sign = 1u128 << (lane_bits - 1);
     let is_fabs = dag.opcode(node) == ISD::FAbs;
     // `fabs` under an `fneg` is left to the `fneg`, which sets the sign.
     if is_fabs && dag.users(node).any(|user| dag.opcode(SDValue { node: user, res: 0 }) == ISD::FNeg) {
@@ -4325,19 +4335,18 @@ fn lower_fabs_or_fneg(
         (false, true) => (x86isd::FOR, sign),
         (false, false) => (x86isd::FXOR, sign),
     };
-    let address = mask_address(dag, mask, vt);
+    let address = mask_address(dag, mask, lane_bits);
     Some(dag.get_node(op, vt, &[x, address]))
 }
 
-/// The address of the 16-byte constant `mask` of a scalar `vt` repeated in each
+/// The address of the 16-byte constant `mask` of `lane` bits repeated in each
 /// lane: the pin's `getConstantFP` of a `v4f32` or `v2f64` splat, a pool entry
 /// the bitwise instruction reads whole.
 fn mask_address(
     dag: &mut SelectionDAG,
     mask: u128,
-    vt: EVT,
+    lane: u32,
 ) -> SDValue {
-    let lane = vt.size_in_bits();
     let splat = (0..128 / lane).fold(0u128, |all, at| all | mask << (at * lane));
     let pointer = dag.config().pointer;
     let pool = dag.get_constant_pool(pointer, splat, EVT::Simple(MVT::I128), true);
@@ -4367,7 +4376,7 @@ fn lower_fcopysign(
         };
     }
     let masked = |dag: &mut SelectionDAG, op, value, mask| {
-        let address = mask_address(dag, mask, vt);
+        let address = mask_address(dag, mask, vt.size_in_bits());
         dag.get_node(op, vt, &[value, address])
     };
     let magnitude = masked(dag, x86isd::FAND, mag, sign - 1);
@@ -4474,7 +4483,8 @@ fn lower_build_vector_splat(
 }
 
 /// `ExpandReductions` (`getShuffleReduction`) then `LowerVECTOR_SHUFFLE`: a
-/// sum, `and`, `or` or `xor` of a 128-bit vector folds the upper half onto the
+/// sum, `and`, `or`, `xor` or (where an instruction has it) min or max of a
+/// 128-bit vector folds the upper half onto the
 /// lower with one shuffle and one vector operation a step, then lane 0 is read
 /// (`movd`/`movq`). The half moves down by `pshufd` (64 or 32 bits), `psrld`
 /// (16) or `psrlw` (8); lanes above the result are never read.

@@ -1008,6 +1008,8 @@ impl TargetLowering {
             // shifts and an or.
             self.set_ops(&[BuildPair], &[vt], Action::Expand);
         }
+        // "These operations default to expand for vector types".
+        self.set_ops(&[SignExtendInReg], &MVT::vectors().collect::<Vec<_>>(), Action::Expand);
         self.set_operation_action(Trap, MVT::Other, Action::Expand);
         self.set_operation_action(DebugTrap, MVT::Other, Action::Expand);
         self.set_ops(&[ConstantFP], &FLOATS, Action::Expand);
@@ -1127,6 +1129,8 @@ impl TargetLowering {
         // stack). DEVIATE X86V3 (owner x86-m64): the pin shuffles (`shufps`,
         // `unpcklpd`, `movss`).
         let float_vectors = [MVT::V4F32, MVT::V2F64];
+        // L1058, L1120: `andps`/`xorps` with a sign mask (`LowerFABSorFNEG`).
+        t.set_ops(&[ISD::FAbs, ISD::FNeg], &float_vectors, Action::Custom);
         t.set_ops(
             &[ISD::BuildVector, ISD::VectorShuffle, ISD::InsertVectorElt, ISD::ScalarToVector],
             &float_vectors,
@@ -1135,6 +1139,9 @@ impl TargetLowering {
         // `LowerSINT_TO_FP`: `v2i32` to `v2f64`; `v4i32` to `v4f32` is a
         // pattern.
         t.set_ops(&[ISD::SIntToFp], &[MVT::V2I32], Action::Custom);
+        // L1236: `v4f32` to `v4i32` is `LowerFP_TO_INT`, which keeps it for
+        // `cvttps2dq`.
+        t.set_ops(&[ISD::FpToSInt], &[MVT::V4I32], Action::Custom);
         // `LowerUINT_TO_FP`: `v4i32` to `v4f32` is `cvtdq2ps` when the sign bit
         // is clear, else the mantissa-halves sequence.
         t.set_ops(&[ISD::UIntToFp], &[MVT::V4I32], Action::Custom);
@@ -1164,9 +1171,9 @@ impl TargetLowering {
             &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64],
             Action::Custom,
         );
-        // The product and the minima and maxima stay `expandVecReduce`: the
-        // spilled lanes folded as scalars. DEVIATE X86V4 (owner x86-m64, exit
-        // 2026-12-31 or when the port of `ExpandReductions`'s
+        // The product and the wide minima and maxima stay `expandVecReduce`:
+        // the spilled lanes folded as scalars. DEVIATE X86V4 (owner x86-m64,
+        // exit 2026-12-31 or when the port of `ExpandReductions`'s
         // `getShuffleReduction` for them lands; measured 2026-12-01: no
         // kernel in the 31 native programs at O2/O3): the pin shuffles those
         // too (a vector multiply, `pcmpgt` and blend steps).
@@ -1175,6 +1182,10 @@ impl TargetLowering {
             &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64],
             Action::Expand,
         );
+        // The ones with a vector instruction (`pminub`, `pmaxub` on bytes,
+        // `pminsw`, `pmaxsw` on words) are the shuffle ladder too.
+        t.set_ops(&[ISD::VecReduceUMax, ISD::VecReduceUMin], &[MVT::V16I8], Action::Custom);
+        t.set_ops(&[ISD::VecReduceSMax, ISD::VecReduceSMin], &[MVT::V8I16], Action::Custom);
         t
     }
 
@@ -1379,9 +1390,6 @@ impl TargetLowering {
         // `LowerMinMax`.
         t.set_ops(&[SMax, SMin, UMax, UMin], &[MVT::V2I64], Custom);
         t.set_ops(&[Select, SelectCC, VSelect], &neon, Expand);
-        // `initActions`: "These operations default to expand for vector
-        // types".
-        t.set_ops(&[SignExtendInReg], &MVT::vectors().collect::<Vec<_>>(), Expand);
         for vt in neon.into_iter().filter(|vt| vt.element().is_some_and(|lane| !matches!(lane, MVT::F32 | MVT::F64))) {
             for cc in [CondCode::SetNe, CondCode::SetLe, CondCode::SetLt, CondCode::SetULe, CondCode::SetULt] {
                 t.set_cond_code_action(cc, vt, Expand);
@@ -1750,6 +1758,21 @@ mod tests {
         }
         for vt in [MVT::F32, MVT::F64] {
             assert_eq!(t.operation_action(ISD::StrictFpRound, EVT::Simple(vt)), Action::Custom, "{vt:?}");
+        }
+    }
+
+    /// `initActions` expands the in-register sign extension of every vector
+    /// type. x86 set none, so a `<16 x i1>` phi (a mask live across blocks,
+    /// promoted to `v16i8`) stopped the compile with
+    /// `CannotSelect("SignExtendInReg")`, as an unrolled early-exit byte
+    /// compare did.
+    #[test]
+    fn a_vector_sign_extend_in_reg_is_expanded_on_every_target() {
+        let x86 = TargetLowering::x86_64_vectors(Features::default(), MVT::I64);
+        for t in [&x86, &a64()] {
+            for vt in [MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64] {
+                assert_eq!(t.operation_action(ISD::SignExtendInReg, EVT::Simple(vt)), Action::Expand, "{vt:?}");
+            }
         }
     }
 

@@ -56,10 +56,11 @@ fn kind_name(kind: CostKind) -> &'static str {
 fn type_name(ty: VectorTy) -> Option<String> {
     let lane = match ty.lane {
         Ty::Int(bits @ (1 | 8 | 16 | 32 | 64)) => format!("i{bits}"),
-        // DEVIATE X86V4-HALF (owner x86, exit 2026-12-05): a float vector
+        // DEVIATE X86V4-HALF (owner x86, exit 2026-12-31): a float vector
         // of half a register (`<2 x float>`) has no selection (its lane
         // extract, conversions and arithmetic widen to `v4f32` in the pin), so
-        // it is not priced and no planner forms it.
+        // it is not priced and no planner forms it. Exit: its rows from the
+        // pin's `print<cost-model>`, and `v2f32` selection.
         Ty::Float if ty.count < 4 => return None,
         Ty::Float => "float".to_owned(),
         Ty::Pointer => "ptr".to_owned(),
@@ -87,9 +88,10 @@ pub(crate) fn cast_cost(
     cost_kind: CostKind,
 ) -> Option<Cost> {
     // Only the conversions the selector has (`cvtdq2ps`, `cvtdq2pd`,
-    // `cvtpd2ps`, `uitofp` of `v4i32`): a loop the planner widens must
-    // compile, so a cast it cannot select is not priced.
+    // `cvtpd2ps`, `cvttps2dq`, `uitofp` of `v4i32`): a loop the planner widens
+    // must compile, so a cast it cannot select is not priced.
     let selected = match (kind, dst.lane, src.lane) {
+        (CastKind::FPToSI, Ty::Int(32), Ty::Float) => dst.count == 4,
         (CastKind::SIToFP, Ty::Float, Ty::Int(32)) => dst.count == 4,
         (CastKind::SIToFP, Ty::Double, Ty::Int(32)) => matches!(dst.count, 2 | 4),
         // `LowerUINT_TO_FP`: `cvtdq2ps` for a clear sign bit, the
