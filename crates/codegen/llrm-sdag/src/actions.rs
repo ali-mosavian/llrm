@@ -1171,9 +1171,9 @@ impl TargetLowering {
             &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64],
             Action::Custom,
         );
-        // The product and the minima and maxima stay `expandVecReduce`: the
-        // spilled lanes folded as scalars. DEVIATE X86V4 (owner x86-m64, exit
-        // 2026-12-31 or when the port of `ExpandReductions`'s
+        // The product and the wide minima and maxima stay `expandVecReduce`:
+        // the spilled lanes folded as scalars. DEVIATE X86V4 (owner x86-m64,
+        // exit 2026-12-31 or when the port of `ExpandReductions`'s
         // `getShuffleReduction` for them lands; measured 2026-12-01: no
         // kernel in the 31 native programs at O2/O3): the pin shuffles those
         // too (a vector multiply, `pcmpgt` and blend steps).
@@ -1182,6 +1182,10 @@ impl TargetLowering {
             &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64],
             Action::Expand,
         );
+        // The ones with a vector instruction (`pminub`, `pmaxub` on bytes,
+        // `pminsw`, `pmaxsw` on words) are the shuffle ladder too.
+        t.set_ops(&[ISD::VecReduceUMax, ISD::VecReduceUMin], &[MVT::V16I8], Action::Custom);
+        t.set_ops(&[ISD::VecReduceSMax, ISD::VecReduceSMin], &[MVT::V8I16], Action::Custom);
         t
     }
 
