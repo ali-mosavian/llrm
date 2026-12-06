@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/functionspecialization.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/functionspecialization.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/functionspecialization.rs sha256:bb357393d1cc1e225453c3926354d27b069aff7b527816b83df509f66058cf60 -->
+<!-- src: crates/opt/llrm-transforms/src/functionspecialization.rs sha256:9791934d76c7f4ed88913270ebd392c2a3913fdd3cfcffe301344b934af23e67 -->
 
 # functionspecialization
 
@@ -23,6 +23,13 @@ the argument known.
 ```text
  f(p, 4) f(q, 4)  ==>  f.specialized.1(p) f.specialized.1(q)   (x = 4 inside)
 ```
+
+## Example
+`define i32 @f(i32 %x, i32 %y)` called as `f(%a, 4)` and `f(%b, 4)` with
+`%x` overdefined and `%y` the constant 4: the body folds with `%y` = 4, so
+the calls go to `@f.specialized.1(%a)` and `@f.specialized.1(%b)`. The pass
+is off here; what the constants save is checked by the unit tests of
+[`crate::instcostvisitor`](instcostvisitor.md) against the pin.
 
 ## DEVIATEs
 None yet; see the module's tests for what is ported.
