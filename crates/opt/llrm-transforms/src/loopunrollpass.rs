@@ -28,9 +28,6 @@
 //!   out: D3 of the plan page, and MIR has no convergence tokens or PSI.
 //! - U5 `Function::hasOneLiveUse` of an internal callee is found by scanning
 //!   the module for the callee's uses; no use list is kept for globals.
-//! - U6 The loop pass manager's update of loops (`addSiblingLoops`) is the
-//!   driver's: the loops a complete unroll makes of the inner loops are visited
-//!   next, in program order.
 //! - U8 `simplifyLoopAfterUnroll` simplifies without a dominator tree or
 //!   assumptions.
 //! - U9 Blocks an unroll merges away are erased once, when the pass ends.
@@ -180,6 +177,9 @@ pub struct Run<'a> {
     /// The headers of the loops this run made: those that were no loop's header
     /// when it began (`LPMUpdater::addSiblingLoops`, for the passes after it).
     pub created: Vec<BlockId>,
+    /// Whether the loops this run makes are visited by it at once (the pass
+    /// alone), or left to the loop pass manager's worklist (`PerLoop`).
+    pub revisit: bool,
     /// The headers of loops earlier runs made by unrolling a loop around them:
     /// part of a nest already decided, though no longer in `created` (the loop
     /// pass manager runs the pass again for each loop).
@@ -2840,7 +2840,7 @@ pub fn unroll_loops(run: &mut Run) -> bool {
             // `PartiallyUnrolled`: its analyses and its nest are made again
             // (the cloned iterations are loops' blocks of its parent).
             // `peelLoop` ends in `simplifyLoop`: the exits the copies share
-            // are dedicated again (here for the whole function, U6).
+            // are dedicated again (here for the whole function).
             crate::loopsimplify::simplified(run.function);
             let _ = crate::lcssa::closed(run.context, run.layout, run.function);
             analyzed = Analyzed::of(run);
@@ -2939,7 +2939,7 @@ pub fn unroll_loops(run: &mut Run) -> bool {
         simplify_loop_after_unroll(run, Some(&analyzed.loops), &after);
         // `UnrollLoop` puts the loops it cloned back in loop-simplify form
         // (`simplifyLoop` of the outer loop); here the whole function is, when
-        // the unrolled loop had an outer loop or held loops (U6).
+        // the unrolled loop had an outer loop or held loops.
         if parent_header.is_some() || siblings_of(&analyzed.loops).iter().any(|one| !old.contains(one)) {
             // The blocks change only when loop-simplify changed them (LCSSA
             // edits phis alone).
@@ -2952,7 +2952,7 @@ pub fn unroll_loops(run: &mut Run) -> bool {
         let mut fresh: Vec<BlockId> =
             siblings_of(&analyzed.loops).into_iter().filter(|one| !old.contains(one)).collect();
         fresh.reverse();
-        if !run.options.target_unrolling {
+        if !run.options.target_unrolling && run.revisit {
             for &one in &fresh {
                 work.push_front(one);
             }
@@ -3014,6 +3014,8 @@ pub struct LoopFullUnroll {
     /// The headers of the loops the last run made, for the slot after it: the
     /// loop pass manager's worklist.
     pub created: std::rc::Rc<std::cell::RefCell<Vec<BlockId>>>,
+    /// `Run::revisit`.
+    pub revisit: bool,
     /// Every loop an earlier run made, kept (unlike `created`) for the runs
     /// after it.
     pub decided: std::rc::Rc<std::cell::RefCell<Vec<BlockId>>>,
@@ -3055,6 +3057,7 @@ impl FunctionPass for LoopFullUnroll {
             peeled: Default::default(),
             finished: IdSet::new(),
             created: Vec::new(),
+            revisit: self.revisit,
             decided: self.decided.borrow().iter().copied().collect(),
             first: Default::default(),
             scev: held.take(),
@@ -3149,6 +3152,7 @@ pub(crate) fn unroll_function_hiding(
         peeled: Default::default(),
         finished: IdSet::new(),
         created: Vec::new(),
+        revisit: true,
         decided: IdSet::new(),
         first: Default::default(),
         scev: ScalarEvolution::new(),

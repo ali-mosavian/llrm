@@ -33,9 +33,6 @@ loop is then unrolled by [`crate::loopunroll::unroll_loop_blocks`](loopunroll.md
   out: D3 of the plan page, and MIR has no convergence tokens or PSI.
 - U5 `Function::hasOneLiveUse` of an internal callee is found by scanning
   the module for the callee's uses; no use list is kept for globals.
-- U6 The loop pass manager's update of loops (`addSiblingLoops`) is the
-  driver's: the loops a complete unroll makes of the inner loops are visited
-  next, in program order.
 - U8 `simplifyLoopAfterUnroll` simplifies without a dominator tree or
   assumptions.
 - U9 Blocks an unroll merges away are erased once, when the pass ends.

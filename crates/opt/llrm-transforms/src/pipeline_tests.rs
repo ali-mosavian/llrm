@@ -3465,3 +3465,92 @@ b4:
     assert_eq!(log[2].1, log[3].1, "{log:?}");
     assert_ne!(log[0].1, log[2].1, "{log:?}");
 }
+
+/// The loops a pass hands on (`created`) go through LPM2's passes before the
+/// loops already waiting (`LPMUpdater::addSiblingLoops`). They were left
+/// to the end of the worklist, so the parent's unroll estimate saw them before
+/// `indvars` had: in nbody_single (-O3, x86-64) the loops the unroll made were
+/// visited after the loops waiting, 1.24% more instructions than the pin's
+/// order.
+#[test]
+fn test_the_loops_a_pass_hands_on_are_visited_before_the_loops_waiting() {
+    use llrm_mir::module::{BlockId, GlobalKind, Module};
+    use llrm_mir::passes::{Analyses, Declared, FunctionPass, Outer, PreservedAnalyses, Unit};
+    type Seen = std::rc::Rc<std::cell::RefCell<Vec<BlockId>>>;
+    struct Visit {
+        seen: Seen,
+        created: Seen,
+        hands_on: std::rc::Rc<std::cell::Cell<Option<BlockId>>>,
+    }
+    impl FunctionPass for Visit {
+        fn name(&self) -> &'static str {
+            "visit"
+        }
+
+        fn run(
+            &mut self,
+            _: &mut Unit,
+            _: &mut Analyses,
+        ) -> PreservedAnalyses {
+            let header = crate::loopfilter::current()[0];
+            if self.seen.borrow().is_empty()
+                && let Some(last) = self.hands_on.take()
+            {
+                self.created.borrow_mut().push(last);
+            }
+            self.seen.borrow_mut().push(header);
+            PreservedAnalyses::all()
+        }
+    }
+    let text = "
+define i16 @f(i16 %n) {
+e:
+  br label %a
+a:
+  %i = phi i16 [ 0, %e ], [ %i1, %a ]
+  %i1 = add i16 %i, 1
+  %ca = icmp slt i16 %i1, %n
+  br i1 %ca, label %a, label %m
+m:
+  br label %b
+b:
+  %j = phi i16 [ 0, %m ], [ %j1, %b ]
+  %j1 = add i16 %j, 1
+  %cb = icmp slt i16 %j1, %n
+  br i1 %cb, label %b, label %p
+p:
+  br label %c
+c:
+  %k = phi i16 [ 0, %p ], [ %k1, %c ]
+  %k1 = add i16 %k, 1
+  %cc = icmp slt i16 %k1, %n
+  br i1 %cc, label %c, label %x
+x:
+  ret i16 0
+}
+";
+    let mut module: Module = crate::testing::parsed(text);
+    let layout = llrm_mir::datalayout::DataLayout::default();
+    let mut analyses = Analyses::new(std::rc::Rc::new(Outer::of(&module, None)));
+    let mut declared = Declared::of(&module);
+    let Module { context, globals, metadata, .. } = &mut module;
+    let GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
+    let layout_headers: Vec<BlockId> = analyses
+        .get::<llrm_mir::passes::Loops>(context, &layout, function)
+        .get_loops_in_preorder()
+        .iter()
+        .map(|one| one.get_header())
+        .collect();
+    let [a, b, c] = layout_headers[..] else { panic!("three loops") };
+    let seen: Seen = Default::default();
+    let created: Seen = Default::default();
+    let mut pass = super::PerLoop {
+        head: Box::new(Visit { seen: seen.clone(), created: created.clone(), hands_on: std::rc::Rc::new(Some(c).into()) }),
+        parts: Vec::new(),
+        fused: Default::default(),
+        created,
+    };
+    let mut unit = Unit { context, layout: &layout, function, id: None, metadata, declared: &mut declared };
+    pass.run(&mut unit, &mut analyses);
+    assert_eq!(*seen.borrow(), vec![a, c, b], "loop c was handed on by a: it comes before b");
+}
