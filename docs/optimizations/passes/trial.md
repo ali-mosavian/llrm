@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/trial.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/trial.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/trial.rs sha256:b0131432f5a8ffb37deb47d18661630664b4846c55e97185ac49869c1d7ca19d -->
+<!-- src: crates/opt/llrm-transforms/src/trial.rs sha256:256b5ee0f48967da81cd0d33836f81c4f92b4531225927ee35885ef72d502b4a -->
 
 # trial
 
@@ -20,6 +20,14 @@ loop the target's trial size admits; the driver then compiles the program
 again with every loop under that size unrolled and keeps whichever
 assembly it prices cheaper.
 
+The trial compile keeps the unroll's own order: the pass revisits the loops
+it made (`Run::revisit`) and `indvars` follows on them after the chain
+(`PerLoop::trial_follow`), where the compile outside a trial runs the loop
+pass manager's worklist (new sibling loops run the chain before the loops
+waiting, as the pin's `addSiblingLoops`). On the worklist the trial left
+rotate_small's 3 x 16 nest rolled at -O2 (766 B, 74,626 clocks against 80 B,
+693). That order goes with the trial's exit.
+
 ## Example
 A loop the pass refused to unroll is noted; the driver compiles again with
 it unrolled and keeps the cheaper assembly.
@@ -31,4 +39,4 @@ driver: compile 1 (loop kept) vs compile 2 (loop unrolled)
 ```
 
 ## Used by
-Named by `assemble`, `inlinecost`, `jumpthreading`, `llc`, `looprotate`, `loopunrollpass`, `lsr_pass`, `price`, `process`, `simpleloopunswitch`, `switchlookup`, `tti`, `walk`.
+Named by `assemble`, `inlinecost`, `jumpthreading`, `llc`, `looprotate`, `loopunrollpass`, `lsr_pass`, `pipeline`, `price`, `process`, `simpleloopunswitch`, `switchlookup`, `tti`, `walk`.
