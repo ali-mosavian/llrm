@@ -24,7 +24,7 @@ __lshrdi3c:
     lda (rc0),y
     tay
     beq done
-bit:
+trip:
     lsr rc7
     ror rc6
     ror rc5
@@ -34,7 +34,7 @@ bit:
     ror hi
     ror lo
     dey
-    bne bit
+    bne trip
 done:
     lda lo
     ldx hi

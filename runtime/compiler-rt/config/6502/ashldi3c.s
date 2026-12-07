@@ -24,7 +24,7 @@ __ashldi3c:
     lda (rc0),y
     tay
     beq done
-bit:
+trip:
     asl lo
     rol hi
     rol rc2
@@ -34,7 +34,7 @@ bit:
     rol rc6
     rol rc7
     dey
-    bne bit
+    bne trip
 done:
     lda lo
     ldx hi

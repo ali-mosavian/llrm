@@ -24,7 +24,7 @@ __ashrdi3c:
     lda (rc0),y
     tay
     beq done
-bit:
+trip:
     lda rc7
     cmp #$80                ; the sign into the carry
     ror rc7
@@ -36,7 +36,7 @@ bit:
     ror hi
     ror lo
     dey
-    bne bit
+    bne trip
 done:
     lda lo
     ldx hi
