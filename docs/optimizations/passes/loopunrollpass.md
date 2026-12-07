@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/loopunrollpass.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/loopunrollpass.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/loopunrollpass.rs sha256:abf645309079b5f7ab35d8778fdcb14f3e31d26a07d65753e61b35ecec75174a -->
+<!-- src: crates/opt/llrm-transforms/src/loopunrollpass.rs sha256:48f09c6bd11479ba2b45ead2f179b1015fe711473a6a0bae0ae1c065f151f410 -->
 
 # loopunrollpass
 
@@ -33,9 +33,6 @@ loop is then unrolled by [`crate::loopunroll::unroll_loop_blocks`](loopunroll.md
   out: D3 of the plan page, and MIR has no convergence tokens or PSI.
 - U5 `Function::hasOneLiveUse` of an internal callee is found by scanning
   the module for the callee's uses; no use list is kept for globals.
-- U6 The loop pass manager's update of loops (`addSiblingLoops`) is the
-  driver's: the loops a complete unroll makes of the inner loops are visited
-  next, in program order.
 - U8 `simplifyLoopAfterUnroll` simplifies without a dominator tree or
   assumptions.
 - U9 Blocks an unroll merges away are erased once, when the pass ends.
