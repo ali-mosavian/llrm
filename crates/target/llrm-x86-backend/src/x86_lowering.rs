@@ -733,6 +733,9 @@ impl CombineHooks for X86Lowering<'_> {
             x86isd::ADC | x86isd::SBB => combine_adc_sbb(dag, node),
             ISD::UIntToFp => combine_uint_to_fp(dag, node),
             ISD::VecReduceOr | ISD::VecReduceAnd => combine_reduce_of_compare(dag, node, level),
+            x86isd::PSHUFD | x86isd::PSHUFLW | x86isd::PSHUFHW | x86isd::UNPCKL | x86isd::UNPCKH => {
+                super::x86_shuffle_combine::combine_shuffle_chain(dag, node)
+            }
             _ => None,
         }
     }

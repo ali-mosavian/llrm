@@ -2483,3 +2483,26 @@ fn an_m64_word_or_byte_permute_stays_in_vector_registers() {
         assert!(done.body.insns().len() <= most, "{ty} {mask}: {} instructions", done.body.insns().len());
     }
 }
+
+/// The word permute plan gives `pshufd`, `pshuflw`, `pshufhw` for this mask;
+/// the first two are one `pshufd` (pin llc: `pshufd`, `pshufhw`).
+#[test]
+fn an_m64_chain_of_one_input_shuffles_is_composed() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let text = format!(
+        "{layout}define void @f(ptr %p, ptr %q) {{\n  %a = load <8 x i16>, ptr %q, align 16\n  \
+         %s = shufflevector <8 x i16> %a, <8 x i16> undef, <8 x i32> <i32 6, i32 7, i32 6, i32 7, i32 7, i32 4, i32 7, i32 6>\n  \
+         store <8 x i16> %s, ptr %p, align 16\n  ret void\n}}\n"
+    );
+    let module = llrm_mir::parse::module(&text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let shuffles = done
+        .body
+        .insns()
+        .iter()
+        .filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref().is_some_and(|name| name.starts_with("pshuf"))))
+        .count();
+    assert_eq!(shuffles, 2);
+}
