@@ -63,10 +63,14 @@ pub(crate) fn assembled(
     let text = String::from_utf8_lossy(&said.stdout);
     let words: Vec<u32> = text
         .lines()
-        .filter_map(|line| line.split("encoding: [").nth(1))
-        .map(|rest| {
+        .filter_map(|line| {
+            // A raw word is echoed with no `encoding:`.
+            if let Some(word) = line.trim().strip_prefix(".inst") {
+                return Some(u32::from_str_radix(word.trim().trim_start_matches("0x"), 16).unwrap());
+            }
+            let rest = line.split("encoding: [").nth(1)?;
             let bytes: Vec<u8> = rest.trim_end_matches(']').split(',').map(|byte| fixed_byte(byte.trim())).collect();
-            u32::from_le_bytes(bytes.try_into().unwrap())
+            Some(u32::from_le_bytes(bytes.try_into().unwrap()))
         })
         .collect();
     assert_eq!(words.len(), lines.len(), "the tool answered {} of {} lines:\n{text}", words.len(), lines.len());
