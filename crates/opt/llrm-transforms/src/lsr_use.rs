@@ -750,7 +750,8 @@ impl Cost {
         // registers is the displacement of the `lea` that adds them, when the
         // form is a legal address for the target; only a Basic or ICmpZero use
         // pays an add for it. Real mode only (PLASMA's zero-ending counter);
-        // 32- and 64-bit x86 take the pin's add (docs/working/lsr-lu2-drop-2026-12-07.md).
+        // 32- and 64-bit x86 take the pin's add
+        // (docs/working/lsr-lu2-drop-2026-12-07.md).
         let absorbed = f.unfolded_offset.is_non_zero()
             && lu.kind != Kind::Address
             && parts >= 2
