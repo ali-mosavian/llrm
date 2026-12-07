@@ -383,6 +383,7 @@ fn a_full_unroll_hands_over_the_loops_it_made() {
     let text = crate::testing::managed(
         &mut module,
         super::LoopFullUnroll {
+            revisit: true,
             opt_level: 2,
             opt_size: false,
             only_when_forced: false,
@@ -409,6 +410,7 @@ fn a_full_unroll_hands_over_the_inner_loop_of_its_first_trip() {
     crate::testing::managed(
         &mut module,
         super::LoopFullUnroll {
+            revisit: true,
             opt_level: 2,
             opt_size: false,
             only_when_forced: false,
@@ -986,6 +988,7 @@ fn test_a_function_the_unroll_leaves_alone_makes_no_loop_analyses() {
     crate::testing::managed(
         &mut module,
         super::LoopFullUnroll {
+            revisit: true,
             opt_level: 2,
             opt_size: false,
             only_when_forced: false,
@@ -1058,6 +1061,7 @@ out:
     crate::testing::managed(
         &mut module,
         super::LoopFullUnroll {
+            revisit: true,
             opt_level: 2,
             opt_size: false,
             only_when_forced: false,
@@ -1097,6 +1101,7 @@ out:
     crate::testing::managed(
         &mut module,
         super::LoopFullUnroll {
+            revisit: true,
             opt_level: 2,
             opt_size: false,
             only_when_forced: false,
@@ -1139,6 +1144,7 @@ out:
     crate::testing::managed(
         &mut module,
         super::LoopFullUnroll {
+            revisit: true,
             opt_level: 2,
             opt_size: false,
             only_when_forced: false,
@@ -1209,6 +1215,7 @@ out:
     let out = crate::testing::managed(
         &mut module,
         super::LoopFullUnroll {
+            revisit: true,
             opt_level: 3,
             opt_size: false,
             only_when_forced: false,
