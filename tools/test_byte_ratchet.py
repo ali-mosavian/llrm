@@ -1,6 +1,7 @@
 """The byte ratchet's judgement. No gate step compared code bytes of the 8-bit target, so a shared-pass change grew its
 programs unseen; each case here is a way such a growth, or a build that produced nothing, could pass."""
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -63,3 +64,50 @@ def test_a_missing_assembler_stops_the_run(tmp_path):
     (tmp_path / "cc").touch(mode=0o755)
     with pytest.raises(SystemExit, match="no-such-assembler"):
         byte_ratchet.tools({"compiler": "cc", "needs": ["no-such-assembler"]}, tmp_path)
+
+
+def test_batch_rows_are_bytes_or_the_step_that_did_not_build():
+    cells = byte_ratchet.batch_cells("# c\na\t1372\nb\tno:ours_cr:WRONG got [1] want [2]\n")
+    assert cells["a"] == 1372
+    assert (cells["b"].step, cells["b"].why) == ("ours_cr", "WRONG got [1] want [2]")
+
+
+def test_a_batch_cell_one_byte_over_its_ceiling_fails():
+    failures, _ = judge({"a": [1372, 1402]}, {"a": [1373, 1402]})
+    assert failures == ["t a -O1: 1373 B, ceiling 1372 B (+1)"]
+
+
+def test_a_batch_target_names_the_same_programs_at_every_level(tmp_path):
+    script = tmp_path / "cells.py"
+    script.write_text(
+        "import sys\nopen(sys.argv[2], 'w').write('a\\t1\\nb\\t2\\n' if sys.argv[1] == 'O1' else 'a\\t1\\n')\n"
+    )
+    config = {"levels": {"O1": "O1", "Os": "Os"}, "batch": {"command": [sys.executable, str(script), "{level}", "{out}"]}}
+    with pytest.raises(SystemExit, match="differ"):
+        byte_ratchet.measure_batch(config, {}, ["O1", "Os"])
+
+
+def test_a_batch_target_measures_every_level(tmp_path):
+    script = tmp_path / "cells.py"
+    script.write_text("import sys\nopen(sys.argv[2], 'w').write('a\\t' + ('10' if sys.argv[1] == 'O1' else '9') + '\\n')\n")
+    config = {"levels": {"O1": "O1", "Os": "Os"}, "batch": {"command": [sys.executable, str(script), "{level}", "{out}"]}}
+    assert byte_ratchet.measure_batch(config, {}, ["O1", "Os"]) == {"a": [10, 9]}
+
+
+def test_the_z80_ceilings_are_written_back_byte_for_byte(tmp_path):
+    z80 = tomllib.loads(byte_ratchet.TABLE.read_text())["z80"]
+    levels = list(z80["levels"])
+    path = byte_ratchet.HERE / "byte_ratchet_z80.tsv"
+    again = tmp_path / "z80.tsv"
+    byte_ratchet.write(again, levels, byte_ratchet.read(path, levels))
+    assert again.read_bytes() == path.read_bytes()
+
+
+def test_the_6502_target_is_a_batch_of_the_four_levels():
+    config = tomllib.loads(byte_ratchet.TABLE.read_text())["6502"]
+    assert list(config["levels"]) == ["O1", "O2", "O3", "Os"] and "batch" in config
+
+
+def test_a_clock_ceiling_is_reported_in_clocks():
+    failures, _ = byte_ratchet.judge("t", LEVELS, {"a": [100, 200]}, {"a": [100, 201]}, "clk")
+    assert failures == ["t a -Os: 201 clk, ceiling 200 clk (+1)"]

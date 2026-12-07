@@ -746,9 +746,11 @@ impl Cost {
             let folded = f.scale != 0 && is_am_completely_folded(r.tti, r.se, lu, f);
             self.c.num_base_adds += (parts - (1 + usize::from(folded))) as u32;
         }
-        // DEVIATE LU2: the offset beside two registers is the displacement of
-        // the `lea` that adds the registers, when the form is a legal address
-        // for the target; only a Basic or ICmpZero use pays an add for it.
+        // DEVIATE LU2 (owner x86-m16, exit 2027-01-31): the offset beside two
+        // registers is the displacement of the `lea` that adds them, when the
+        // form is a legal address for the target; only a Basic or ICmpZero use
+        // pays an add for it. Real mode only (PLASMA's zero-ending counter);
+        // 32- and 64-bit x86 take the pin's add (docs/working/lsr-lu2-drop-2026-12-07.md).
         let absorbed = f.unfolded_offset.is_non_zero()
             && lu.kind != Kind::Address
             && parts >= 2

@@ -829,3 +829,27 @@ b0:
     assert!(!sccped(&mut module));
     assert_eq!(printed(&module), text);
 }
+
+/// `ctlz`, `cttz` and `abs` of a vector with the poison flag set were taken for
+/// zero: the operand's range was read at the width of the whole vector value
+/// (one bit), where the pin reads a lane's, so the result range was the one
+/// element `{0}` and `store <4 x i32> zeroinitializer` replaced the count
+/// (`xorps` where the pin counts).
+#[test]
+fn test_a_vector_count_or_abs_with_the_poison_flag_is_not_folded_to_zero() {
+    for (name, flag) in [("ctlz", "true"), ("cttz", "true"), ("ctlz", "false"), ("abs", "true"), ("abs", "false")] {
+        let text = format!(
+            "declare <4 x i32> @llvm.{name}.v4i32(<4 x i32>, i1)
+define <4 x i32> @f(<4 x i32> %x) {{
+b0:
+  %r = call <4 x i32> @llvm.{name}.v4i32(<4 x i32> %x, i1 {flag})
+  ret <4 x i32> %r
+}}
+"
+        );
+        let mut module = parsed(&text);
+        sccped(&mut module);
+        let after = printed(&module);
+        assert!(after.contains("%r = call") && after.contains("ret <4 x i32> %r"), "{name} {flag}: {after}");
+    }
+}

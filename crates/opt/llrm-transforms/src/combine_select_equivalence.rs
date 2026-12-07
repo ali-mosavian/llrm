@@ -21,7 +21,7 @@
 //! ```
 
 use llrm_mir::module::{InstId, Operand};
-use llrm_mir::opcode::{CastOp, Flags, IntPredicate, Opcode};
+use llrm_mir::opcode::{CastOp, Flags, IntPredicate};
 use llrm_mir::simplify::{simplify_with_op_replaced_at, simplify_with_op_replaced_dropping_flags_at};
 use llrm_mir::valuetracking::guarantee::is_guaranteed_not_to_be_undef;
 use llrm_mir::valuetracking::pattern;
@@ -99,8 +99,7 @@ pub(crate) fn select_value_equivalence(
     }
     let ty = c.type_of(lhs);
     let zero = c.int(ty, 0);
-    let i1 = c.context.types.int(1);
-    Some(c.replace_with_new(inst, Opcode::ICmp(IntPredicate::Ne), i1, vec![lhs, zero], Flags::default()))
+    Some(c.replace_with_icmp(inst, IntPredicate::Ne, [lhs, zero], Flags::default()))
 }
 
 /// `ReplaceOldOpWithNewOp`: in `X == Y ? f(X) : Z`, try to evaluate `f(Y)`

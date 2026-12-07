@@ -289,6 +289,21 @@ fn real_mode_offset_beside_two_byte_registers_is_an_add_of_its_own() {
     assert_eq!(offset_beside_two_registers(&real_mode_x86(), &LOOP.replace("i32", "i8"), 1), 2);
 }
 
+/// LU2 is off in long mode: `a + b + 8` for a Basic use is two adds there, as
+/// the pin counts it. With LU2 on, QB m64 was larger at every level (+208, +77,
+/// +38, +37 B at O1/O2/O3/Os) and executed no fewer instructions.
+#[test]
+fn an_offset_beside_two_registers_is_an_add_of_its_own_in_long_mode() {
+    with_loop(|cx, se, a, b, header, _| {
+        let mut f = Formula { base_regs: vec![a, b], has_base_reg: true, ..Formula::default() };
+        f.unfolded_offset = Immediate(8);
+        f.canonicalize(se, header);
+        let basic = use_of(Kind::Basic, &[0]);
+        let cost = rated_by(&X86::of_cpu("x86-64").unwrap(), cx, se, header, &basic, &f, &HashSet::default());
+        assert_eq!(cost.c.num_base_adds, 2, "the registers, then the offset");
+    });
+}
+
 /// A register a chosen formula already holds is not counted twice, and one that
 /// the caller marked visited makes the formula lose.
 #[test]

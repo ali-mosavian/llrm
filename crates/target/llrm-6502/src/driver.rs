@@ -1052,7 +1052,7 @@ fn tail(
     Ok(Assembled { text: equates(&request.platform) + &files + &text + &data.0, clocks, bytes, functions, source })
 }
 
-/// DEVIATE UNROLL-TRIAL (owner llrm-target-6502, exit 2026-12-05): the program
+/// DEVIATE UNROLL-TRIAL (owner llrm-target-6502, exit 2026-12-31): the program
 /// compiled again with every loop under the target's trial size unrolled, kept
 /// if its assembly is priced cheaper. The pin's threshold unrolls a loop by its
 /// own units and by what the loop folds of itself (at most ten trips); an array
@@ -1060,10 +1060,12 @@ fn tail(
 /// a program with a loop the threshold refused is compiled twice, and each
 /// build is written out once: the winner's text is the one priced.
 ///
-/// DEVIATE UNROLL-TRIAL-TIME (owner llrm-target-6502, exit 2026-12-05): the
-/// second compile costs a program with a candidate loop about 2.5x (the 43 of
-/// 176 corpus programs that have one); the corpus total is +16.9% at -O2 and
-/// +27.7% at -Os in user-mode instructions, the median program unchanged.
+/// DEVIATE UNROLL-TRIAL-TIME (owner llrm-target-6502, exit 2026-12-31): a
+/// program with a candidate loop is compiled twice. Measured 2026-12-06, the
+/// trial off (an env switch on one binary), user-mode instructions of `llrm-cc
+/// -S` over the 81 programs: -Os 8,855.56 G with, 8,855.57 G without; -O2
+/// 2,657.12 G both: no measurable cost on the programs themselves. The trial's
+/// size effect (+9,113 to +19,146 B without it) is under UNROLL-TRIAL.
 fn trial_unrolled(
     built: Program,
     assembled: Option<Assembled>,

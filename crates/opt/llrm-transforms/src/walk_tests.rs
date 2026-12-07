@@ -1227,6 +1227,96 @@ b0:
     assert_eq!(copies, 1, "{copies} copies of down in top:\n{top}");
 }
 
+/// The calls of every member of a component are decided before any member is
+/// simplified (`InlinerPass::run` takes the whole SCC's calls, the function
+/// passes follow): `expr_args` was copied into `var_leaf` (QB m32 -O2) at cost
+/// 205 on a body whose own calls had been simplified into 25 instructions,
+/// where the pin met it with its calls still to take (260, over the bar of 225)
+/// and kept the call. Here two members call `h`; when the first body is
+/// simplified, the second must not still hold its call.
+#[test]
+fn test_no_member_of_a_component_is_simplified_before_every_member_took_its_calls() {
+    use llrm_mir::program::ProgramPass;
+    let mut module = parsed(
+        "define internal i32 @h(i32 %x) {
+b0:
+  %y = add i32 %x, 1
+  ret i32 %y
+}
+
+define i32 @a(i32 %n) {
+b0:
+  %p = call i32 @h(i32 %n)
+  %pos = icmp sgt i32 %n, 0
+  br i1 %pos, label %down, label %out
+
+down:
+  %r = call i32 @b(i32 %p)
+  ret i32 %r
+
+out:
+  ret i32 %p
+}
+
+define i32 @b(i32 %n) {
+b0:
+  %q = call i32 @h(i32 %n)
+  %pos = icmp sgt i32 %n, 0
+  br i1 %pos, label %down, label %out
+
+down:
+  %r = call i32 @a(i32 %q)
+  ret i32 %r
+
+out:
+  ret i32 %q
+}
+
+define i32 @top(i32 %n) {
+b0:
+  %r = call i32 @a(i32 %n)
+  ret i32 %r
+}
+",
+    );
+    let held = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = std::rc::Rc::clone(&held);
+    llrm_mir::program::Program::lend(
+        &mut module,
+        std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()),
+        |program: &mut llrm_mir::program::Program| {
+            let mut walk = crate::walk::Walk {
+                promote_rate: None,
+                rerun_unchanged: true,
+                speed_rate: true,
+                inline: crate::inline::Threshold::default(),
+                simplify: Box::new(move |module, _, id, _| {
+                    if !matches!(module.global(id).name.as_deref(), Some("a" | "b")) {
+                        return;
+                    }
+                    let calls = module
+                        .functions()
+                        .flat_map(|(_, _, function)| {
+                            function
+                                .walk()
+                                .filter_map(|(_, inst)| llrm_mir::memory::callee(&module.context, function, inst))
+                                .collect::<Vec<_>>()
+                        })
+                        .filter(|&callee| module.global(callee).name.as_deref() == Some("h"))
+                        .count();
+                    seen.borrow_mut().push((module.global(id).name.as_deref().unwrap_or("?").to_owned(), calls));
+                }),
+            };
+            walk.run(program, &mut Default::default())
+        },
+    )
+    .and_then(|done| done)
+    .expect("the walk runs");
+    let held = held.borrow();
+    assert!(!held.is_empty(), "nothing was simplified");
+    assert_eq!(held[0].1, 0, "a member was simplified while another still held its call of h: {held:?}");
+}
+
 /// What the copies a call peels add is capped at gcc's recursive growth
 /// limit: two calls in exclusive branches (recpow's shape) double the copies
 /// at each level, 32 copies and 8203 bytes at -O1 before the cap, 20 after.

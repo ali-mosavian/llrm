@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/inline.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/inline.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/inline.rs sha256:c8787b0a31d63300c29027f38f6b8e76d2a56d70228b03f580773d6273b592fd -->
+<!-- src: crates/opt/llrm-transforms/src/inline.rs sha256:698a5093918e5ce0a934b6e966fd42cca56a21bcead13c35cb2d0dc4de4545d7 -->
 
 # inline
 
@@ -12,9 +12,10 @@ exposes the second.
 Inlining is a CFG operation: the caller's block is split at the call, the
 callee's blocks are cloned in (`llrm_mir::splice`), formals become the
 actual operands, and each `ret` joins the continuation. The body pipeline
-then simplifies the result. A clone keeps its original's metadata and its
-memory operations; a body that reads or writes through its arguments or its
-own frame inlines like any other.
+then simplifies the result; a callee the call's constants prune is
+copied as `CloneAndPruneFunctionInto` would leave it. A clone keeps its
+original's metadata and its memory operations; a body that reads or writes
+through its arguments or its own frame inlines like any other.
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'fontFamily':'Segoe UI, Helvetica Neue, Arial, DejaVu Sans, sans-serif','fontSize':'15px','primaryColor':'#475569','primaryTextColor':'#ffffff','primaryBorderColor':'#334155','lineColor':'#64748b','secondaryColor':'#475569','tertiaryColor':'transparent','clusterBkg':'transparent','clusterBorder':'#64748b','edgeLabelBackground':'#334155','textColor':'#64748b','titleColor':'#64748b'},'flowchart':{'curve':'basis','nodeSpacing':38,'rankSpacing':52,'padding':16,'wrappingWidth':360,'htmlLabels':true,'useMaxWidth':true}}}%%

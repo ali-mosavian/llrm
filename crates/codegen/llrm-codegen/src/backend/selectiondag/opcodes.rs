@@ -254,6 +254,8 @@ fn gpr_xmm_move(name: &str) -> Option<&'static str> {
         // `movq xmm, m64` (the upper lane zeroed) and `movq m64, xmm`.
         "MOVQI2PQIrm" => "Movq_xmm_xmmm64",
         "MOVPQI2QImr" => "Movq_xmmm64_xmm",
+        // `movlpd m64, xmm`: the low double stored.
+        "MOVLPDmr" => "Movlpd_m64_xmm",
         "MOVPDI2DIrr" | "MOVPDI2DImr" => "Movd_rm32_xmm",
         _ => return None,
     })
@@ -265,7 +267,7 @@ fn gpr_xmm_move(name: &str) -> Option<&'static str> {
 /// is `movsd_x`. `SQRTSDr` names its tied source too. A pin name that is none
 /// of these is `None`.
 fn sse(name: &str) -> Option<(String, Option<u32>, Option<u32>, Vec<char>)> {
-    const ARITHMETIC: [&str; 100] = [
+    const ARITHMETIC: [&str; 108] = [
         "ADDSS",
         "ADDSD",
         "SUBSS",
@@ -322,6 +324,14 @@ fn sse(name: &str) -> Option<(String, Option<u32>, Option<u32>, Vec<char>)> {
         "PMAXUB",
         "PMINSW",
         "PMAXSW",
+        "PADDUSB",
+        "PADDUSW",
+        "PADDSB",
+        "PADDSW",
+        "PSUBUSB",
+        "PSUBUSW",
+        "PSUBSB",
+        "PSUBSW",
         "PUNPCKLBW",
         "PUNPCKHBW",
         "PACKUSWB",
