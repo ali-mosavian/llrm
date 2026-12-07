@@ -2310,6 +2310,16 @@ impl Tti for X86 {
         true
     }
 
+    /// `X86TargetLowering::shouldConvertConstantLoadToIntImm`: every constant
+    /// is stored as an immediate (`movabsq`, `movl $imm`).
+    fn converts_constant_load_to_int_imm(
+        &self,
+        _value: u128,
+        _bits: u32,
+    ) -> bool {
+        true
+    }
+
     fn overlapping_copy_tail(&self) -> bool {
         self.real_mode.is_none()
     }

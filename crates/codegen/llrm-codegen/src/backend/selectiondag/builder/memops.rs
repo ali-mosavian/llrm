@@ -799,8 +799,10 @@ impl Builder<'_> {
             }
             let vt = EVT::integer(width as u32 * 8);
             // `getMemsetStringVal`: the bytes from the source's offset, zero
-            // past the end, as an immediate stored on the root
-            if let Some((bytes, base)) = &slice {
+            // past the end, as an immediate stored on the root; a non-zero
+            // constant only where the target converts the load
+            // (`shouldConvertConstantLoadToIntImm`)
+            let immediate = slice.as_ref().and_then(|(bytes, base)| {
                 let mut value = 0u128;
                 for at in 0..width {
                     let byte = bytes.as_ref().and_then(|bytes| bytes.get((base + src_off + at) as usize)).copied();
@@ -808,6 +810,15 @@ impl Builder<'_> {
                     let place = if self.dag.config().big_endian { width - at - 1 } else { at };
                     value |= u128::from(byte.unwrap_or(0)) << (8 * place);
                 }
+                let converts = bytes.is_none()
+                    || self
+                        .target
+                        .tti
+                        .as_ref()
+                        .is_some_and(|tti| tti.0.converts_constant_load_to_int_imm(value, width as u32 * 8));
+                converts.then_some(value)
+            });
+            if let Some(value) = immediate {
                 let value = self.dag.get_constant(value, vt);
                 let to = self.dag.get_object_ptr_offset(dst, dst_off as i64);
                 let info = MemInfo {

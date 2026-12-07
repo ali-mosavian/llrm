@@ -1,7 +1,8 @@
-//! A copy of constant bytes is immediate stores of them, the first byte in
-//! the high bits of a wider store on a big-endian target: bytes 1, 2, 3, 4
-//! were stored as 0x0201 and 0x0403 (`bitfield_overhang_init` -O0 read 131331
-//! for 66051).
+//! A copy of constant bytes reads the data as it lies, the first byte in the
+//! high bits of a wider load on a big-endian target: the immediates the copy
+//! was before the pin's load (`shouldConvertConstantLoadToIntImm`, false on
+//! m68k) stored bytes 1, 2, 3, 4 as 0x0201 and 0x0403 (`bitfield_overhang_init`
+//! -O0 read 131331 for 66051). The data is the numbers in big-endian order.
 
 use llrm_m68k::driver::{Level, assembly, cpu_of};
 
@@ -21,7 +22,12 @@ fn copied_constant_bytes_keep_their_order() {
             let asm = assembly(IR, cpu_of(cpu).unwrap(), level).unwrap_or_else(|why| panic!("{why}"));
             let wrong = ["#513", "#1027", "#67305985"];
             assert!(wrong.iter().all(|w| !asm.contains(w)), "{cpu} {level:?}: little-endian constants:\n{asm}");
-            assert!(asm.contains("#258") || asm.contains("#16909060"), "{cpu} {level:?}: no 0x0102 stored:\n{asm}");
+            // O0 loads the data as it lies; the mid-end folds a word to the
+            // immediate 0x01020304
+            assert!(
+                asm.contains(".byte\t1, 2, 3, 4") || asm.contains("#16909060"),
+                "{cpu} {level:?}: out of order:\n{asm}"
+            );
         }
     }
 }
@@ -43,10 +49,7 @@ define void @f(ptr %d, ptr %e) {
 fn copied_constant_integers_keep_their_value() {
     for cpu in ["68000", "68020"] {
         let asm = assembly(WORDS, cpu_of(cpu).unwrap(), Level::O0).unwrap_or_else(|why| panic!("{cpu}: {why}"));
-        assert!(asm.contains("#100000") && asm.contains("#200000"), "{cpu}: a word was byte-swapped:\n{asm}");
-        assert!(
-            asm.contains("#16909060") || asm.contains("#258") && asm.contains("#772"),
-            "{cpu}: a halfword was byte-swapped:\n{asm}"
-        );
+        assert!(asm.contains(".byte\t0, 1, 134, 160, 0, 3, 13, 64"), "{cpu}: a word was byte-swapped:\n{asm}");
+        assert!(asm.contains(".byte\t1, 2, 3, 4"), "{cpu}: a halfword was byte-swapped:\n{asm}");
     }
 }
