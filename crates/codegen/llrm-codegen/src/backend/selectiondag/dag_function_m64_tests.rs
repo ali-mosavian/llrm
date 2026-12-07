@@ -1856,6 +1856,41 @@ fn an_m64_build_vector_with_undef_lanes_unpacks_no_undef_group() {
         done.body.insns().iter().filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name))).count()
     };
     assert_eq!((named("punpckldq"), named("punpcklqdq")), (1, 0));
+/// A shuffle of two `<4 x i32>` or `<2 x i64>` that interleaves their low or
+/// high lanes was expanded to its lanes through the stack (eight moves and a
+/// reload); `lowerShuffleWithUNPCK` makes it one `punpck{l,h}{dq,qdq}`. A mask
+/// that pairs its lanes is the wider shuffle first (`<0,1,4,5>` of words is
+/// `punpcklqdq`).
+#[test]
+fn an_m64_unpack_mask_of_two_inputs_is_one_punpck_not_the_stack() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let cases: [(&str, &str, &str); 4] = [
+        ("<4 x i32>", "<i32 0, i32 4, i32 1, i32 5>", "punpckldq"),
+        ("<4 x i32>", "<i32 2, i32 6, i32 3, i32 7>", "punpckhdq"),
+        ("<2 x i64>", "<i32 0, i32 2>", "punpcklqdq"),
+        ("<8 x i16>", "<i32 0, i32 1, i32 2, i32 3, i32 8, i32 9, i32 10, i32 11>", "punpcklqdq"),
+    ];
+    for (ty, mask, opcode) in cases {
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %q) {{\n  %a = load {ty}, ptr %q, align 16\n  \
+             %r = getelementptr {ty}, ptr %q, i64 1\n  %b = load {ty}, ptr %r, align 16\n  \
+             %s = shufflevector {ty} %a, {ty} %b, <{n} x i32> {mask}\n  store {ty} %s, ptr %p, align 16\n  ret void\n}}\n",
+            n = mask.matches("i32").count()
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let named = |name: &str| {
+            done.body
+                .insns()
+                .iter()
+                .filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name)))
+                .count()
+        };
+        assert_eq!(named(opcode), 1, "{ty} {mask}");
+        assert!(done.body.insns().len() <= 6, "{ty} {mask}: {} instructions", done.body.insns().len());
+    }
 }
 
 /// `insertelement` at a variable index was refused ("an insertelement at a
