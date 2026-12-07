@@ -104,7 +104,7 @@ pub fn builder_target(fp_results: bool) -> BuilderTarget {
     }
     .with_tuning(tuning())
     // the builder's hooks; without it each one is the pin's default
-    .with_tti(Some(std::rc::Rc::new(M68k)))
+    .with_tti(Some(std::rc::Rc::new(crate::machine::M68k::default())))
 }
 
 /// A phi input this block exports: `incoming` is the register its value was
