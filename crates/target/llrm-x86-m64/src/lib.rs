@@ -707,6 +707,9 @@ impl llrm_target::Target for M64 {
                             div_by_variable_size_cost: Some(4),
                             // DEVIATE SP-O3 (owner x86-m64): see Tuning.
                             split_paths_at_o3: true,
+                            // DEVIATE FUNCSPEC-O3 (owner x86-m64, exit
+                            // 2026-12-31): see Tuning.
+                            funcspec_min_function_size_at_o3: Some(0),
                             ..llrm_mir::target::Tuning::PIN
                         })
                     })

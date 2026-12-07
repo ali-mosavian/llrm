@@ -1410,6 +1410,10 @@ impl Tti for X86 {
         self.tuning.split_paths_at_o3
     }
 
+    fn funcspec_min_function_size_at_o3(&self) -> Option<u32> {
+        self.tuning.funcspec_min_function_size_at_o3
+    }
+
     /// `X86.td` gives `core2` and `x86-64` the `SandyBridgeModel`; the base
     /// `getUnrollingPreferences` then enables partial and runtime unrolling
     /// (`Tti::get_unrolling_preferences`):

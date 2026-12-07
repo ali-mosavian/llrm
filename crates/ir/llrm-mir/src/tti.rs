@@ -2691,6 +2691,11 @@ pub trait Tti {
         None
     }
 
+    /// `Tuning::funcspec_min_function_size_at_o3`.
+    fn funcspec_min_function_size_at_o3(&self) -> Option<u32> {
+        None
+    }
+
     /// Whether the target takes gcc's path splitting at `-O3`
     /// (`Tuning::split_paths_at_o3`).
     fn split_paths_at_o3(&self) -> bool {
