@@ -8,7 +8,7 @@ pass-disable `-Xclang` pairs llrm-cc adds are dropped. Whatever remains must be 
 (The arm64 matrix lost 24 of 72 cells' agreement to -fomit-frame-pointer on one side only.)"""
 import sys
 
-PLUMBING = {"-S", "-c", "-emit-llvm"}
+PLUMBING = {"-S", "-c", "-emit-llvm", "-fno-discard-value-names"}
 PAIRS = {"-o", "-I", "-target", "-Xclang"}
 
 

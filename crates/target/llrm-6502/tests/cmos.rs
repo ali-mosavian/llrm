@@ -230,15 +230,15 @@ const THROUGH: &str = "target datalayout = \"e-p:16:8-i16:8-i32:8-i64:8-f32:8-f6
     define i8 @both(i16 %fi, i8 %x, i8 %y) {\n  %f = inttoptr i16 %fi to ptr\n  %a = call i8 %f(i8 %x, i8 %y)\n  %b = call i8 %f(i8 %a, i8 %y)\n  ret i8 %b\n}";
 
 /// An indirect call through an address in A:X (an integer word: a pointer is in
-/// cells) pushes the callee's address minus one low byte last: the
-/// low byte went through `a` (`txa; pha`), and is `phx` on the 65C02. The
-/// byte arguments wait in `a` and `x`: the push sequence keeps them (an
-/// argument in `a` waits in `y`, one in `x` leaves `x` out of the sequence).
+/// cells) pushes its return label less one and jumps through the pointer's two
+/// cells (`jmp (rcN)`, the same on both CPUs). The byte arguments wait in `a`
+/// and `x`: an argument in `a` waits in `y` while the label is pushed and
+/// comes back just before the jump, and `x` is not touched.
 /// Three calls in a row, so three return labels: `thrice(&twice, 3)` is
 /// 3 * 8 = 24; `both(&plus, 5, 7)` is (5 + 7) + 7 = 19. It once returned
 /// 108: the sequence overwrote the argument in `a`.
 #[test]
-fn an_indirect_call_pushes_x_directly_on_the_65c02() {
+fn an_indirect_call_keeps_its_arguments_through_the_jump_on_both_cpus() {
     let module = llrm_mir::parse::module(THROUGH).expect("parses");
     // the return labels count from 1 in each function: one caller a program
     let text = |cpu, names: &[&str]| -> String {
@@ -251,8 +251,13 @@ fn an_indirect_call_pushes_x_directly_on_the_65c02() {
     };
     let (nmos, cmos) = (text(Cpu::Mos6502, &["twice", "thrice"]), text(Cpu::W65c02, &["twice", "thrice"]));
     let (nmos2, cmos2) = (text(Cpu::Mos6502, &["plus", "both"]), text(Cpu::W65c02, &["plus", "both"]));
-    assert!(nmos.contains("  txa\n  pha\n  tya\n  rts") && !nmos.contains("phx"), "{nmos}");
-    assert!(cmos.contains("  phx\n  tya\n  rts") && !cmos.contains("  txa\n  pha\n  tya\n  rts"), "{cmos}");
+    for (cpu, text) in [("6502", &nmos), ("65c02", &cmos)] {
+        assert!(
+            text.contains("  pha\n  tya\n  jmp (rc"),
+            "{cpu}: the argument in a returns just before the jump:\n{text}"
+        );
+        assert!(!text.contains("  rts\n_ci_"), "{cpu}: no call is entered through an rts:\n{text}");
+    }
     let _one = BUILD.lock().unwrap_or_else(|e| e.into_inner());
     let main = "  lda #3\n  sta rc2\n  lda #<twice\n  ldx #>twice\n  jsr thrice\n";
     let two = "  lda #5\n  sta rc2\n  lda #7\n  sta rc3\n  lda #<plus\n  ldx #>plus\n  jsr both\n";
