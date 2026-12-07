@@ -163,11 +163,11 @@ class Members(unittest.TestCase):
     def test_a_shift_program_links_only_shifts(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "o.tsv")
-            r = subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), CC, "O1", out, "shift_int64_variable"],
+            r = subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), CC, "O1", out, "shift64_variable"],
                                capture_output=True, text=True, env={**os.environ, "OURS_RT": RT, "OURS_PADS": "0"}, timeout=600)
             self.assertEqual(r.returncode, 0, r.stderr[-300:])
             size = int(open(out).read().split("\t")[2])
-        self.assertGreater(size, 1000, f"{size} B: the program folded, nothing was linked (shift_int64_variable folds at -Os and -O2; -O1 links 2686 B)")
+        self.assertGreater(size, 400, f"{size} B: nothing was linked (shift_int64_variable, used here before, came to fold whole and read 64 B)")
         self.assertLess(size, 4000, f"{size} B: the link carried routines the program does not call")
 
     def test_the_f64_mul_hook_links_at_O1(self):
@@ -235,11 +235,14 @@ class Members(unittest.TestCase):
         sys.path.insert(0, HERE)
         import crlib
         rt = Path(HERE).resolve().parents[1] / "runtime" / "compiler-rt"
-        self.assertEqual(crlib.index(rt)["__ashldi3"], "lib/int/ashldi3.c")
-        text = crlib.member(rt, CC, "lib/int/ashldi3.c", ["-Os"])
-        self.assertIn("__ashldi3:", text)
-        for other in ("__udivdi3", "__muldi3", "__lshrdi3"):
-            self.assertNotIn(other + ":", text)
+        index = crlib.index(rt)
+        shifts = ("__ashldi3", "__lshrdi3", "__ashrdi3")
+        for name in shifts:
+            text = crlib.member(rt, CC, index[name], ["-Os"])
+            self.assertIn(name + ":", text)
+            for other in (*shifts, "__udivdi3", "__muldi3"):
+                if other != name:
+                    self.assertNotIn(other + ":", text, name)
 
 @unittest.skipUnless(os.path.exists(CC) and os.path.exists(RT), "needs a llrm-cc and a runtime (OURS_TEST_CC, OURS_TEST_RT)")
 class Archive(unittest.TestCase):
@@ -270,7 +273,7 @@ class Archive(unittest.TestCase):
         return mkrt.pulled(Path(tmp, "x.map").read_text())
 
     def test_a_shift_program_links_the_shifts_and_no_divide(self):
-        got = self.link("shift_int64_variable", "-O1")
+        got = self.link("shift64_variable", "-O1")
         self.assertTrue(re.search(r"jsr __ashldi3", Path(self.tmp, "o.s").read_text()), "the program must call the shifts: folded at -Os/-O2 it links none")
         names = " ".join(got)
         for shift in ("ashldi3", "lshrdi3", "ashrdi3"):
@@ -327,8 +330,13 @@ class Archive(unittest.TestCase):
         self.assertEqual(ran.stdout, b"\x5e\x01\x00\x00\xc2\x01\x00\x00\n", ran)
 
     def test_a_helper_two_routines_share_is_one_member(self):
-        got = self.link("recdeep")
-        self.assertEqual(sorted(n for n in got if "udivmod32" in n), ["mos___rt_udivmod32.o"], got)
+        got = self.link("udivmod_pair", text=(
+            "extern void report(long value);\nstatic volatile unsigned long a = 1000003UL, b = 97UL, c = 77UL;\n"
+            "int main(void) { report((long)(a / b)); report((long)(c % b)); return 0; }\n"))
+        names = " ".join(got)
+        for entry in ("udivsi3", "umodsi3"):
+            self.assertIn(entry, names, got)
+        self.assertEqual(len([n for n in got if "udivmod32" in n]), 1, got)
 
 LINK_CC = os.environ.get("OURS_TEST_LINK_CC", os.path.expanduser("~/scratch/s4/frozen-setcc/lnk/llrm-cc"))
 
