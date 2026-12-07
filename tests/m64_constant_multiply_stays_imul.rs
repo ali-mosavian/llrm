@@ -19,8 +19,8 @@ fn listing(level: &str) -> String {
 
 /// The pin makes `lea` pairs and `shl; sub` of 19 of these 24 (`clang -target
 /// x86_64-linux-gnu -O2 -fno-pic -c`, d1106deb71cc, keeps 2 `imul`). Following
-/// it cost 12 counted cells of the C corpus (`select_of_constants` -O2 157,375
-/// -> 177,974 instructions) and grew QB m64 -O2 by 211 B.
+/// it cost 13 counted cells of the C corpus (`select_of_constants` -O2 157,375
+/// -> 177,974 instructions) and grew QB m64 -O2 by 195 B.
 #[test]
 fn only_a_single_lea_replaces_the_imul_at_m64() {
     for level in ["-O2", "-O3"] {

@@ -5604,7 +5604,7 @@ fn a_node_made_by_the_address_matcher_is_selected_after_its_user_at_m64() {
 
 /// The pin turns `x * 10` and `x * 7` into `lea; lea` and `lea; sub`: one more
 /// instruction and 3 B for 1 clock, a loss at one clock per two bytes
-/// (frames/histo -O2: +4.6 % / +5.7 % instructions, +3 B). The `imul` stays;
+/// (frames/histo -O2: +8 % / +13 % instructions). The `imul` stays;
 /// `x * 5` is one `lea` and stays that.
 #[test]
 fn a_multiply_by_10_or_7_stays_an_imul_and_by_5_a_lea_at_m64() {
