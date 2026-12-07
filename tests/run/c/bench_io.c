@@ -1,5 +1,5 @@
 // flags: -O2 -march=i486 | -O2 -march=i486 -m32
-// targets: !z80-sdcc
+// targets: !z80-sdcc !6502-sim65 !65c02-sim65
 /* bench/bench_io.h under llrm: write a file by name, read it back in two chunks, a missing file is below zero. */
 #include "../../../bench/bench_io.h"
 extern void report(long value);
