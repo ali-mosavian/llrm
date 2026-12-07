@@ -15,6 +15,14 @@
 //! again with every loop under that size unrolled and keeps whichever
 //! assembly it prices cheaper.
 //!
+//! The trial compile keeps the unroll's own order: the pass revisits the loops
+//! it made (`Run::revisit`) and `indvars` follows on them after the chain
+//! (`PerLoop::trial_follow`), where the compile outside a trial runs the loop
+//! pass manager's worklist (new sibling loops run the chain before the loops
+//! waiting, as the pin's `addSiblingLoops`). On the worklist the trial left
+//! rotate_small's 3 x 16 nest rolled at -O2 (766 B, 74,626 clocks against 80 B,
+//! 693). That order goes with the trial's exit.
+//!
 //! # Example
 //! A loop the pass refused to unroll is noted; the driver compiles again with
 //! it unrolled and keeps the cheaper assembly.
