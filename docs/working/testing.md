@@ -153,7 +153,7 @@ smaller one:
 
 A target joins with a table in `tools/byte_ratchet.toml` and a first `--update`. `z80` needs `sdasz80` and the pin's clang.
 
-`6502` holds the linked image (program and runtime members, pad 0) of the 81 programs of `tools/6502/pass82.txt`, and `6502-clocks` their
+`6502` holds the linked image (program and runtime members, pad 0) of every corpus program for the 6502 (`corpus_targets.programs`, no list beside it), and `6502-clocks` their
 sim65 clocks, both exact; each runs `tools/6502/ratchet_cells.py` once a level (35 s). They need `cl65`, `sim65` and the pin's clang.
 
 ## Identity
