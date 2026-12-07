@@ -254,7 +254,6 @@ const REFUSED: &[(&str, &str)] = &[
     ("nearbyint", "a rounding intrinsic without its library call"),
     ("round", "a rounding intrinsic without its library call"),
     ("rint", "machine opcode FRINTXv"),
-    ("splat_load_mul", "machine opcode FMULv"),
 ];
 
 /// Every vector operation over every NEON type either compiles or is listed
