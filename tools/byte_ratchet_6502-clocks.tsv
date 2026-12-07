@@ -1,6 +1,6 @@
 # sim65 clocks ceilings; written by tools/byte_ratchet.py --update
 program	O1	O2	O3	Os
-arg_registers_abi	19714	14179	14179	18243
+arg_registers_abi	19649	14131	14131	18184
 bit_setclear	948	948	948	948
 bit_test	1585	1585	1585	2547
 bitcount_u64	53846	53614	53614	53846
@@ -27,8 +27,8 @@ div8_os	7111728	7107350	7107350	13289049
 div_constants_long	112345898	101331465	101331465	290171871
 div_constants_short	50354933	44609696	44609696	71244553
 div_constants_ulong	68904032	61027603	61027603	182434605
-double_across_a_call_result	16973	16973	16973	16971
-double_across_a_call_result_f32	3376	3376	3376	3441
+double_across_a_call_result	16770	16770	16770	16885
+double_across_a_call_result_f32	3326	3326	3326	3367
 double_against_int	607	607	607	667
 double_to_int64	540	540	540	540
 double_to_uint64	13183	13180	13180	13292
@@ -56,7 +56,7 @@ gapped_insertion_sort_words	280120	271094	271094	271094
 huffman_decode	86633	86751	86751	86995
 idioms	7912428	7268240	7268240	7912241
 idiv_loop_os	1027041	998087	998087	2305310
-initialized_then_escapes	967	967	967	967
+initialized_then_escapes	948	948	948	948
 inlined_tail_call_keeps_frame_stores	379	379	379	379
 int64_division	894548	546	546	546
 int64_divmod_edges	14931996	13788549	13788549	15437544
@@ -82,7 +82,7 @@ loop_interchange	3413324	2989044	2989044	11667230
 loop_versioning	464027	430788	430788	464027
 memcpy_libcall	26337	26337	26337	26337
 memmove_overlap	10343	9388	9388	10343
-memory_expansion	28805887	28637824	28637824	29954551
+memory_expansion	28745105	28828803	28828803	30086408
 mul_constants	14470689	13604774	13604774	18193250
 mul_words_to_long	106611	103998	103998	106611
 object_extent_loop	5613620	5613620	5613620	5613620
@@ -105,7 +105,7 @@ rint_libcall	72664	72436	72436	72664
 rotate_small	693	693	693	753
 sat_builtins	27227	27227	27227	27227
 sat_sub_u64_shared_compare	3576	3576	3576	3576
-sbb_wide_sub	1529	1529	1529	1661
+sbb_wide_sub	1457	1457	1457	1553
 select_copy_compare_range	35748	35748	35748	35748
 shift64_variable	174088	169212	169212	174088
 shift_int32_variable	93153	87601	87601	167868
@@ -141,7 +141,7 @@ switch_table_in_code	2200	2200	2200	2464
 sysv_abi	no:ours_cr	no:ours_cr	no:ours_cr	no:ours_cr
 table_named_by_data	1270	1270	1270	1270
 tail_call_long_argument	1640	1640	1640	1640
-tail_calls	13157	12550	12550	15752
+tail_calls	13135	12527	12527	15729
 u64_divide_wide_divisor	916558	915213	915213	916558
 u64_shift_select_arms	3580	3580	3580	3700
 u64_shift_variable_kinds	21667	21667	21667	21746

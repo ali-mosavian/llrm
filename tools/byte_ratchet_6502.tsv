@@ -1,6 +1,6 @@
 # linked image bytes ceilings; written by tools/byte_ratchet.py --update
 program	O1	O2	O3	Os
-arg_registers_abi	3143	3261	3261	2674
+arg_registers_abi	3117	3235	3235	2649
 bit_setclear	141	141	141	141
 bit_test	212	212	212	183
 bitcount_u64	3455	3525	3525	3455
@@ -27,8 +27,8 @@ div8_os	1259	1365	1365	1192
 div_constants_long	13694	16586	16586	11588
 div_constants_short	9433	16293	16293	8993
 div_constants_ulong	8859	11335	11335	7364
-double_across_a_call_result	7263	7263	7263	7312
-double_across_a_call_result_f32	2358	2358	2358	2373
+double_across_a_call_result	7237	7237	7237	7287
+double_across_a_call_result_f32	2332	2332	2332	2348
 double_against_int	59	59	59	51
 double_to_int64	56	56	56	56
 double_to_uint64	881	944	944	878
@@ -56,7 +56,7 @@ gapped_insertion_sort_words	567	553	553	553
 huffman_decode	1168	1164	1164	1078
 idioms	2290	2557	2557	2267
 idiv_loop_os	519	537	537	403
-initialized_then_escapes	245	245	245	245
+initialized_then_escapes	236	236	236	236
 inlined_tail_call_keeps_frame_stores	55	55	55	55
 int64_division	3496	62	62	62
 int64_divmod_edges	5346	5387	5387	4941
@@ -82,7 +82,7 @@ loop_interchange	1073	1091	1091	912
 loop_versioning	568	578	578	568
 memcpy_libcall	417	417	417	417
 memmove_overlap	537	684	684	537
-memory_expansion	33012	33380	33380	30167
+memory_expansion	32991	33359	33359	30146
 mul_constants	5235	8333	8333	2483
 mul_words_to_long	258	324	324	258
 object_extent_loop	8823	8823	8823	8823
@@ -105,7 +105,7 @@ rint_libcall	8280	8325	8325	8280
 rotate_small	80	80	80	72
 sat_builtins	1684	1684	1684	1684
 sat_sub_u64_shared_compare	245	245	245	245
-sbb_wide_sub	447	447	447	415
+sbb_wide_sub	408	408	408	382
 select_copy_compare_range	340	340	340	340
 shift64_variable	908	1235	1235	908
 shift_int32_variable	533	797	797	440
@@ -141,7 +141,7 @@ switch_table_in_code	308	308	308	248
 sysv_abi	no:ours_cr	no:ours_cr	no:ours_cr	no:ours_cr
 table_named_by_data	119	119	119	119
 tail_call_long_argument	194	194	194	194
-tail_calls	1161	1184	1184	1131
+tail_calls	1150	1173	1173	1120
 u64_divide_wide_divisor	2381	2471	2471	2381
 u64_shift_select_arms	428	428	428	426
 u64_shift_variable_kinds	880	880	880	877
