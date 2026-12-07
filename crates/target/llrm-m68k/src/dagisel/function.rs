@@ -103,6 +103,8 @@ pub fn builder_target(fp_results: bool) -> BuilderTarget {
         ..BuilderTarget::for_pointer_bits(32)
     }
     .with_tuning(tuning())
+    // the builder's hooks; without it each one is the pin's default
+    .with_tti(Some(std::rc::Rc::new(M68k)))
 }
 
 /// A phi input this block exports: `incoming` is the register its value was

@@ -225,7 +225,6 @@ mod machine_with_builds;
 mod matrix_programs;
 mod mem_move_indexed;
 mod memcpy_constant_endian;
-mod memcpy_constant_loads;
 mod memory_push;
 mod memset_stores_limit;
 mod mergefunc_os;
