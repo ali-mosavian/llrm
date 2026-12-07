@@ -298,8 +298,8 @@ pub struct Options {
     /// pipelines have it off (`enable-unroll-and-jam`); it is on at -O3 and
     /// -Omax, where the particle row gains from it.
     pub unroll_and_jam: bool,
-    /// `-ftree-loop-vectorize`: LLVM's `LoopVectorizePass`, which clang runs at
-    /// -O2 and up.
+    /// `-f[no-]vectorize`, `PTO.LoopVectorization`: LLVM's
+    /// `LoopVectorizePass`, which clang runs at -O2 and up.
     pub vectorize: bool,
     /// gcc's `--param vect-cost-model=very-cheap`: `LoopVectorizePass` plans no
     /// loop that would end in a scalar epilogue (VP9 of the planner).
@@ -439,6 +439,7 @@ impl Options {
             split_loops: false,
             switch_conversion: false,
             speed_rate: false,
+            vectorize: false,
             ..Self::default()
         }
     }
@@ -1205,9 +1206,7 @@ pub(crate) fn llvm_order(
             slot(
                 "loop-vectorize@1354",
                 Box::new(crate::loopvectorize::LoopVectorize {
-                    // clang vectorizes loops at -O2 and up
-                    // (`PTO.LoopVectorization`).
-                    only_when_forced: !applied.options.pre,
+                    only_when_forced: !applied.options.vectorize,
                     very_cheap: applied.options.vect_very_cheap,
                     ..Default::default()
                 }),
