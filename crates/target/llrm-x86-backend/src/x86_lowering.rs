@@ -4472,7 +4472,7 @@ fn lower_build_vector_splat(
         return Some(scalar_in_lane0(dag, vt, lane_vt, first, true));
     }
     if lanes.iter().any(|lane| *lane != first) || dag.constant(first).is_some() || dag.is_undef(first) {
-        return None;
+        return lower_build_vector_unpack(dag, vt, &lanes);
     }
     // Words: `movd`, `pshuflw` then `pshufd` of the low word's dword
     // (`LowerBUILD_VECTOR`'s splat of a 16-bit lane).
@@ -4500,6 +4500,54 @@ fn lower_build_vector_splat(
     }
     let by = dag.get_constant_with(0, EVT::I8, true, false);
     Some(dag.get_node(x86isd::PSHUFD, vt, &[low, by]))
+}
+
+/// `LowerBUILD_VECTOR`'s closing expansion for scalar lanes ([L9914][pin]):
+/// every lane goes to the bottom of a vector (`movd`), then neighbours are
+/// interleaved: lane pairs, pairs of pairs (`punpcklwd`, `punpckldq`,
+/// `punpcklqdq`). Only all-variable lanes: a constant lane keeps the
+/// expansion through the stack.
+///
+/// [pin]:
+/// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L9914
+fn lower_build_vector_unpack(
+    dag: &mut SelectionDAG,
+    vt: EVT,
+    lanes: &[SDValue],
+) -> Option<SDValue> {
+    let lane_vt = match vt {
+        EVT::Simple(MVT::V8I16) => EVT::I16,
+        EVT::Simple(MVT::V4I32) => EVT::I32,
+        EVT::Simple(MVT::V2I64) => EVT::I64,
+        _ => return None,
+    };
+    if lanes.iter().any(|lane| dag.constant(*lane).is_some() || dag.value_type(*lane) != lane_vt) {
+        return None;
+    }
+    let mut parts: Vec<SDValue> = lanes
+        .iter()
+        .map(
+            |lane| {
+                if dag.is_undef(*lane) { dag.get_undef(vt) } else { scalar_in_lane0(dag, vt, lane_vt, *lane, false) }
+            },
+        )
+        .collect();
+    // Each step reads the vectors as lanes twice as wide as the last.
+    let mut width = lane_vt.size_in_bits();
+    while parts.len() > 1 {
+        let wide = v128(width);
+        parts = parts
+            .chunks(2)
+            .map(|pair| {
+                let low = dag.get_node(ISD::BitCast, wide, &[pair[0]]);
+                let high = dag.get_node(ISD::BitCast, wide, &[pair[1]]);
+                let joined = dag.get_node(x86isd::UNPCKL, wide, &[low, high]);
+                dag.get_node(ISD::BitCast, vt, &[joined])
+            })
+            .collect();
+        width *= 2;
+    }
+    parts.pop()
 }
 
 /// `ExpandReductions` (`getShuffleReduction`) then `LowerVECTOR_SHUFFLE`: a

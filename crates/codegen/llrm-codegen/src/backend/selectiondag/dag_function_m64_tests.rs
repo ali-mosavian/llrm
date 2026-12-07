@@ -1810,6 +1810,34 @@ fn an_m64_v8i16_splat_is_pshuflw_and_pshufd() {
     assert!(named("mov") <= 1, "word stores of the splat: {}", named("mov"));
 }
 
+/// Eight different `i16` into `<8 x i16>` was eight word stores and a vector
+/// load (a store-forwarding stall); `LowerBUILD_VECTOR` makes it eight `movd`
+/// and `punpck{lwd,ldq,lqdq}` (4, 2, 1).
+#[test]
+fn an_m64_v8i16_build_vector_of_variables_is_movd_and_punpck_not_the_stack() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let mut body = String::from("  %v = insertelement <8 x i16> poison, i16 %a0, i64 0\n");
+    for lane in 1..8 {
+        body += &format!(
+            "  %v{lane} = insertelement <8 x i16> %{}, i16 %a{lane}, i64 {lane}\n",
+            if lane == 1 { "v".into() } else { format!("v{}", lane - 1) }
+        );
+    }
+    let args: Vec<String> = (0..8).map(|lane| format!("i16 %a{lane}")).collect();
+    let text = format!(
+        "{layout}define void @f(ptr %p, {}) {{\n{body}  store <8 x i16> %v7, ptr %p, align 16\n  ret void\n}}\n",
+        args.join(", ")
+    );
+    let module = llrm_mir::parse::module(&text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let named = |name: &str| {
+        done.body.insns().iter().filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name))).count()
+    };
+    assert_eq!((named("punpcklwd"), named("punpckldq"), named("punpcklqdq")), (4, 2, 1));
+}
+
 /// `insertelement` at a variable index was refused ("an insertelement at a
 /// variable index"), so a vector filled lane by lane in a loop did not compile.
 /// The pin spills the vector, stores the lane at the clamped, scaled index and
