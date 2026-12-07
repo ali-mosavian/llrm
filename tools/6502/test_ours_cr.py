@@ -282,6 +282,18 @@ class Archive(unittest.TestCase):
                     got |= {x.removeprefix("__rt_") if x.startswith("__rt_") else x for x in labels[member[4:-2]]}
             self.assertEqual(wanted, got - cells, routine)
 
+    def test_the_compact_wide_shifts_give_the_programs_answers(self):
+        """The bit-loop 64-bit shifts of the byte levels: shift64_variable's every count and value on sim65, and no whole-byte member linked
+        (908 B with them against llvm-mos's 809 at -Os; 2026-12-07)."""
+        got = self.link("shift64_variable", "-Os", dump=True)
+        for shift in ("ashldi3c", "lshrdi3c", "ashrdi3c"):
+            self.assertIn(shift, " ".join(got), got)
+        self.assertFalse([n for n in got if re.search(r"(ashl|lshr|ashr)di3\.o", n)], got)
+        out = Path(HERE).resolve().parents[1] / "tests" / "run" / "c" / "shift64_variable.out"
+        want = b"".join((int(v) & 0xFFFFFFFF).to_bytes(4, "little") for v in out.read_text().split()) + b"\n"
+        ran = subprocess.run(["sim65", "-x", "100000000", "x.bin"], cwd=self.tmp, capture_output=True, timeout=120)
+        self.assertEqual(ran.stdout, want)
+
     def test_a_helper_two_routines_share_is_one_member(self):
         got = self.link("recdeep")
         self.assertEqual(sorted(n for n in got if "udivmod32" in n), ["mos___rt_udivmod32.o"], got)

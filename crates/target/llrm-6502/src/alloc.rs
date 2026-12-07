@@ -3665,15 +3665,15 @@ fn narrow_remainder_calls(function: &mut MFunction<Class>) {
     }
 }
 
-/// At size, a call of a runtime routine that has a compact variant calls it
-/// (`routines.toml`'s `[compact]`).
-fn call_compact_routines(function: &mut MFunction<Class>) {
+/// A call of a runtime routine that has a compact variant in `variant`'s table
+/// calls it (`routines.toml`'s `[compact]` and `[compact_bytes]`).
+fn call_compact_routines(function: &mut MFunction<Class>, variant: fn(&str) -> Option<&'static str>) {
     for inst in function.blocks.iter_mut().flat_map(|block| &mut block.insts) {
         if inst.kind != Kind::Op("JSR") {
             continue;
         }
         if let Some(Operand::Symbol(name, _)) = inst.operands.first_mut()
-            && let Some(compact) = crate::routines::compact_variant(name)
+            && let Some(compact) = variant(name)
         {
             *name = compact.to_owned();
         }
@@ -4685,7 +4685,10 @@ fn emit_with<const STACK: bool>(
     if (TUNING.with(|t| t.get()) == Tuning::SIZE && !SIZE_FAST_DIVISION16.with(|c| c.get()))
         || COMPACT_DIVISION16.with(|c| c.get())
     {
-        call_compact_routines(&mut function);
+        call_compact_routines(&mut function, crate::routines::compact_variant);
+    }
+    if TUNING.with(|t| t.get()).bytes_counted {
+        call_compact_routines(&mut function, crate::routines::compact_bytes_variant);
     }
     keep_carry_in_c(&mut function);
     // `LLRM_6502_NO_LICM` is the kill switch, for an A/B of one binary
