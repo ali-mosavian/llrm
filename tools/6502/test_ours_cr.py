@@ -63,8 +63,8 @@ class Manifest(unittest.TestCase):
         import crlib
         rt = Path(HERE).resolve().parents[1] / "runtime" / "compiler-rt"
         index = crlib.index(rt)
-        for name, file in {"__addsf3": "sf32_abi.s", "__subsf3": "sf32_abi.s", "__mulsf3": "sf32_abi.s", "__divsf3": "sf32_abi.s",
-                           "__floatsisf": "sf32_conv.s", "__fixsfsi": "sf32_conv.s", "__mul32x32": "mul32x32.s",
+        for name, file in {"__addsf3": "sf32_add.s", "__subsf3": "sf32_sub.s", "__mulsf3": "sf32_mul.s", "__divsf3": "sf32_div.s",
+                           "__floatsisf": "sf32_itof.s", "__fixsfsi": "sf32_ftoi.s", "__mul32x32": "mul32x32.s",
                            "__divdi3": "di64.s", "__udivdi3": "di64.s", "__moddi3": "umod64.s", "__umoddi3": "umod64.s"}.items():
             self.assertEqual(index[name], "config/6502/" + file, name)
 
@@ -209,7 +209,7 @@ class Members(unittest.TestCase):
         import crlib
         rt = Path(HERE).resolve().parents[1] / "runtime" / "compiler-rt"
         index = crlib.index(rt)
-        self.assertEqual(crlib.asm_members(rt)[-1], "config/6502/sf32_abi.s")
+        self.assertEqual(index["__mulsf3"], "config/6502/sf32_mul.s")
         text = crlib.member(rt, CC, "config/6502/sf32_6502.c", ["-Os"])
         for name in ("__mulsf3", "__divsf3"):
             self.assertIn(name + ":", text)
@@ -234,17 +234,21 @@ class Archive(unittest.TestCase):
         subprocess.run([sys.executable, os.path.join(HERE, "mkrt.py"), CC, os.path.join(cls.tmp, "rt.lib"), os.path.join(cls.tmp, "w")],
                        check=True, capture_output=True, timeout=1200)
 
-    def link(self, program, level="-Os"):
+    def link(self, program, level="-Os", text=None, dump=False):
+        """Link a corpus program, or the C `text` (named `program`), against the shipped archive; `dump`: the driver prints what `report` stored."""
         sys.path.insert(0, HERE)
         import mkrt
         src = Path(HERE).resolve().parents[1] / "tests" / "run" / "c" / f"{program}.c"
+        if text is not None:
+            src = Path(self.tmp, f"{program}.c")
+            src.write_text(text)
         env = {**os.environ, "OURS_RT": RT, "OURS_PADS": "0"}
         driver = subprocess.run([sys.executable, "-c", "import ours_cr; print(ours_cr.driver())"], cwd=HERE, env=env, capture_output=True, text=True, check=True).stdout
         tmp = self.tmp
         Path(tmp, "d.s").write_text(driver)
         subprocess.run([CC, "--target=6502-sim65", level, "-S", "-w", "-fsigned-char", "-I", os.path.join(HERE, "inc"), str(src), "-o", os.path.join(tmp, "o.s")], check=True)
         Path(tmp, "f.s").write_text(".autoimport +\n" + Path(tmp, "o.s").read_text())
-        r = subprocess.run(["cl65", "-t", "sim6502", "-m", "x.map", "-o", "x.bin", "d.s", "f.s", "rt.lib"], cwd=tmp, capture_output=True, text=True)
+        r = subprocess.run(["cl65", "-t", "sim6502", *(["--asm-define", "DUMP"] if dump else []), "-m", "x.map", "-o", "x.bin", "d.s", "f.s", "rt.lib"], cwd=tmp, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr[-300:])
         return mkrt.pulled(Path(tmp, "x.map").read_text())
 
@@ -281,6 +285,29 @@ class Archive(unittest.TestCase):
                 if member.startswith("mos_") and member != "mos___rt_cells.o":
                     got |= {x.removeprefix("__rt_") if x.startswith("__rt_") else x for x in labels[member[4:-2]]}
             self.assertEqual(wanted, got - cells, routine)
+
+    def test_a_float_program_links_only_the_f32_routines_it_calls(self):
+        """The f32 add, sub, mul, div were one object, so was multiply with divide and int-to-float with float-to-int: soft_double_add_sub_f32
+        (add, sub, mul, float to int) linked 2177 B of runtime, 333 B of it the divide, the int-to-float and the shuffle of entries it never calls,
+        and read 150 B above its bar (2026-12-07)."""
+        got = self.link("soft_double_add_sub_f32")
+        names = " ".join(got)
+        for called in ("sf32_mulbody", "sf32_ftoi", "sf32_add"):
+            self.assertIn(called, names, got)
+        for never in ("sf32_divbody", "sf32_itof", "sf32_div.o"):
+            self.assertNotIn(never, names, got)
+        self.assertLess(sum(v for k, v in got.items() if k != "f.o"), 1800, got)
+
+    def test_the_divide_member_returns_through_the_shared_tail(self):
+        """The divide body fell through into the rounding tail when it shared a file with it; split into members it ran off its end (every f32 divide
+        returned 0, 170 of 600 records failing in tests/asm6502/run.sh; 2026-12-07). 7/2 and 9/2 on sim65 give 350 and 450 after `* 100`."""
+        got = self.link("f32_divide_members", text=(
+            "extern void report(long value);\nstatic volatile float a = 7.0f, b = 2.0f;\nstatic volatile long n = 9;\n"
+            "int main(void) { report((long)(a / b * 100.0f)); report((long)((float)n / b * 100.0f)); return 0; }\n"), dump=True)
+        for called in ("sf32_divbody", "sf32_itof"):
+            self.assertIn(called, " ".join(got), got)
+        ran = subprocess.run(["sim65", "x.bin"], cwd=self.tmp, capture_output=True, timeout=60)
+        self.assertEqual(ran.stdout, b"\x5e\x01\x00\x00\xc2\x01\x00\x00\n", ran)
 
     def test_a_helper_two_routines_share_is_one_member(self):
         got = self.link("recdeep")
