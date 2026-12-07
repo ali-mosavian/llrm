@@ -3,7 +3,7 @@
 # Flat code has no far call, no segment to save around a string operation and no
 # 66h on a dword; `prefix` is the CPU's price of the one 16-bit forms carry.
 [operations]
-# DEVIATE X64-BYTES (owner llrm-target-x86-m16-b, exit 2026-11-27): `address`, `load`, `store` and `return` are fitted, not
+# DEVIATE X64-BYTES (owner x86-m16, exit 2026-11-27): `address`, `load`, `store` and `return` are fitted, not
 # the instruction forms. Least squares of the object bytes of 1228 QB functions (<= 300 B, x86-64 -Os, 75 sources) on the
 # per-class counts of the IR the trial priced (`tools/trial_bytes_fit.py`): load 3.8 B (table 6), store 3.4 (6),
 # address 2.0 (6), ret 9.4 (1: the frame it ends), phi 0 (4: coalesced). Median error 21 B -> 10 B.

@@ -5096,28 +5096,20 @@ fn emit_with<const STACK: bool>(
                         };
                     writeln!(out, "  {} {callee}{entry}{glued}", if jump { "jmp" } else { "jsr" }).unwrap()
                 }
-                // return address, then target-1, then rts into the callee; its
-                // own rts lands on the label
+                // the return address (the label less one, as `rts` adds one),
+                // then `jmp` through the pointer's two zero-page cells: the
+                // callee's own `rts` lands on the label. llvm-mos reaches the
+                // same jump with `jsr __call_indir`; no cell is spent on a
+                // scratch and no target-1 is computed
                 (Kind::Op("JSRI"), _) => {
                     made += 1;
-                    let (lo, hi) = (register_name(lane(regs[0], 0)), register_name(lane(regs[0], 1)));
-                    // an argument in `a` waits in `y`; one in `x` rules `x` out
-                    // as the scratch, and the borrow of
-                    // target-1 comes from `cmp #1`
-                    let (in_a, in_x) = (regs[1..].contains(&reg::A), regs[1..].contains(&reg::X));
-                    let (keep, restore) = if in_a { ("  tay\n", "  tya\n") } else { ("", "") };
-                    let target = if in_x {
-                        format!(
-                            "  lda {lo}\n  cmp #1\n  lda {hi}\n  sbc #0\n  pha\n  lda {lo}\n  sec\n  sbc #1\n  pha\n"
-                        )
-                    } else {
-                        let push_low = if cmos { "phx" } else { "txa\n  pha" };
-                        format!("  lda {lo}\n  sec\n  sbc #1\n  tax\n  lda {hi}\n  sbc #0\n  pha\n  {push_low}\n")
-                    };
+                    let lo = register_name(lane(regs[0], 0));
+                    // an argument in `a` waits in `y`
+                    let (keep, restore) = if regs[1..].contains(&reg::A) { ("  tay\n", "  tya\n") } else { ("", "") };
                     let name = &function.name;
                     writeln!(
                         out,
-                        "{keep}  lda #>(_ci_{name}_{made}-1)\n  pha\n  lda #<(_ci_{name}_{made}-1)\n  pha\n{target}{restore}  rts\n_ci_{name}_{made}:"
+                        "{keep}  lda #>(_ci_{name}_{made}-1)\n  pha\n  lda #<(_ci_{name}_{made}-1)\n  pha\n{restore}  jmp ({lo})\n_ci_{name}_{made}:"
                     )
                     .unwrap();
                 }
