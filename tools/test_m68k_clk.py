@@ -52,6 +52,14 @@ def test_gcc_gets_the_programs_no_inline_flag():
     assert "-fno-inline" in command and "-fno-inline-functions" not in command, command
 
 
+def test_gcc_is_not_given_a_code_model_it_has_not():
+    """`-mcmodel=medium` (a test's `// flags-m68k:` line) reached gcc, which has no such option on m68k: three programs, 24 cells, had no gcc column."""
+    import m68k_clk
+
+    command = m68k_clk.gcc_command("gcc", "/", "68000", "O2", "p.c", "p.o", False, ["-mcmodel=medium", "-fno-inline-functions"])
+    assert not [word for word in command if word.startswith("-mcmodel")] and "-fno-inline" in command
+
+
 def test_a_pair_that_printed_differently_is_not_priced():
     """u64_divide_wide_divisor 68020 priced gcc at 23 instructions and ours at 137258 for programs whose clocks were compared as if they ran alike; the pair is compared only when stdout and exit match."""
     import m68k_clk

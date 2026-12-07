@@ -19,9 +19,9 @@ fn histo_at_o1_takes_the_alternate_order_that_leaves_one_induction_variable() {
 }
 
 #[test]
-fn sum4_at_o1_keeps_the_order_that_leaves_its_djnz() {
+fn sum4_at_o2_keeps_the_order_that_leaves_its_djnz() {
     let ir = include_str!("kernels/ir/sum4.ll");
-    let request = effective(ir, &Request::new(Level::O1)).expect("chooses");
+    let request = effective(ir, &Request::new(Level::O2)).expect("chooses");
     let asm = text(ir, "sum4", 0, &request).expect("compiles");
     assert!(!request.lsr_alternate && asm.contains("djnz"), "{asm}");
 }

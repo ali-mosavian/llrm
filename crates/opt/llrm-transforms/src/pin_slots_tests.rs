@@ -391,7 +391,7 @@ const ROWS: &[Disposition] = &[
         Module,
         "ipsccp",
         Why::Deviate,
-        "DEVIATE (ipsccp.rs): ipo-early (walk::ModuleIpo: run_ipsccp); no FunctionSpecializer, ipa-cp clones stand for it (ipsccp.rs DEVIATE 1)",
+        "DEVIATE (ipsccp.rs): ipo-early (walk::ModuleIpo: run_ipsccp); FunctionSpecializer leaves a dead function for GlobalDCE (ipsccp.rs DEVIATE 9)",
         "",
     ),
     row(Module, "called-value-propagation", Why::Executed, "ipo-early (after ipsccp; calledvaluepropagation)", ""),

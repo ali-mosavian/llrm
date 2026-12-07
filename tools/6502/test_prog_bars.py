@@ -62,6 +62,27 @@ class NoBarLayout(unittest.TestCase):
                 row = rows.get(("volatile_bitfield", compiler, level))
                 self.assertTrue(row is None or row[1] == "n/a", f"{compiler} {level}: {row}")
 
+    def test_a_program_that_says_its_sdcc_bar_is_another_program_has_no_sdcc_bar(self):
+        """soft_double_add_sub's header says `bar: not comparable (SDCC double is 32 bits)`, and nothing read it: the sdcc column (32-bit
+        double) counted as a bar of a 64-bit-double program, 17 programs in all (2026-12-07)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "wide.c").write_text("// flags: -O2\n// bar: not comparable (SDCC double is 32 bits); twin wide_f32\nint main(void){return 0;}\n")
+            Path(tmp, "plain.c").write_text("int main(void){return 0;}\n")
+            bars = Path(tmp, "bars.tsv")
+            bars.write_text("".join(f"{n}\t{c}\tO2\t-\t90\t800\t-\t\n" for n in ("wide", "plain") for c in ("sdcc", "llvm-mos")))
+            rows = pb.load_bars(bars, no_bar=pb.load_no_bar(Path(tmp, "none.tsv"), corpus=tmp))
+        self.assertEqual(rows[("wide", "sdcc", "O2")][1], "n/a")
+        self.assertIn("SDCC double is 32 bits", rows[("wide", "sdcc", "O2")][4])
+        self.assertEqual(rows[("wide", "llvm-mos", "O2")][1], "90", "the header names SDCC only")
+        self.assertEqual(rows[("plain", "sdcc", "O2")][1], "90")
+
+    def test_the_committed_bars_honour_every_bar_header_of_the_corpus(self):
+        rows = pb.load_bars(pb.BARS)
+        for (program, compiler), why in pb.header_no_bar().items():
+            for level in pb.LEVELS:
+                row = rows.get((program, compiler, level))
+                self.assertTrue(row is None or row[1] == "n/a", f"{program} {compiler} {level}: {row} although {why}")
+
 
 class Images(unittest.TestCase):
     def test_mos_image_leaves_the_vectors_out(self):
