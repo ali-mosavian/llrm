@@ -126,21 +126,25 @@ b0:
     }
 }
 
-/// LLVM's key has no IR flags and a merge keeps the flags both have; here the
-/// flags are in the key (DEVIATE 16). Merged, `%a` lost the `nsw` a later pass
-/// reads: x_mergesort -O2 +5.9% memory operands, -Os +21%.
+/// The flags were in the key, so two adds that differ in `nsw` stayed two. The
+/// pin merges them and keeps the flags both have (`opt -passes=gvn` of this,
+/// d1106deb71cc: `%a = add i16 %x, 1`, `mul i16 %a, %a`).
 #[test]
-fn test_expressions_differing_in_flags_stay_two() {
-    kept(
-        "define i16 @f(i16 %x) {
+fn test_expressions_differing_in_flags_are_one_without_them() {
+    let (text, changed) = numbered(
+        "define i16 @f(i16 %x, i16 %y) {
 b0:
   %a = add nsw i16 %x, 1
   %b = add i16 %x, 1
-  %r = xor i16 %a, %b
+  %r = mul i16 %a, %b
   ret i16 %r
 }
 ",
+        // No input: the `nsw` add is poison where the plain one wraps.
+        &[],
     );
+    assert!(changed);
+    assert!(text.contains("%a = add i16 %x, 1") && text.contains("mul i16 %a, %a"), "{text}");
 }
 
 #[test]
