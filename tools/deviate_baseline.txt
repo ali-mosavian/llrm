@@ -555,7 +555,6 @@ ZL1
 R-SSC1 @2026-12-05
 SLP6 @2026-12-31
 SLP8 @2026-12-01
-SLP9 @2026-12-01
 5  # was read as part of another id before the reader fix
 6502-9  # was read as part of another id before the reader fix
 6502-CGP  # was read as part of another id before the reader fix
