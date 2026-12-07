@@ -724,6 +724,18 @@ impl Tti for M68k {
         self.cpu.at_least(crate::dagisel::hooks::Cpu::M68020)
     }
 
+    /// DEVIATE UNROLL-NEST-TRIAL (owner m68k, exit 2026-12-31): without it
+    /// (2026-12-08) -O2 and -O3 are worse than -O1. With it, corpus clocks of
+    /// the programs that change: 68000 all 5 faster (mul_constants 39x,
+    /// recsum and sfm16_dbg fold); 68020 geomean -33%/-32% (-O2/-O3), worst
+    /// +3.5%. Its cost is bytes at the 68020: QuickrBasic +2.6/+3.7 KB, corpus
+    /// +2.8/+2.7 KB; at the 68000 QuickrBasic is unchanged and the corpus
+    /// 5.9 KB smaller. QuickrBasic clocks of the innermost part are not
+    /// measured.
+    fn unroll_trial_nests_at_speed(&self) -> bool {
+        true
+    }
+
     /// DEVIATE UNROLL-NEST-O1 (owner wasm-3, exit 2026-12-12; row
     /// M68K-ROTATE-O1): rotate_small -O1 276 B against gcc's complete unroll
     /// and fold.
