@@ -1856,6 +1856,8 @@ fn an_m64_build_vector_with_undef_lanes_unpacks_no_undef_group() {
         done.body.insns().iter().filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name))).count()
     };
     assert_eq!((named("punpckldq"), named("punpcklqdq")), (1, 0));
+}
+
 /// A shuffle of two `<4 x i32>` or `<2 x i64>` that interleaves their low or
 /// high lanes was expanded to its lanes through the stack (eight moves and a
 /// reload); `lowerShuffleWithUNPCK` makes it one `punpck{l,h}{dq,qdq}`. A mask
