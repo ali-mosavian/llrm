@@ -110,6 +110,26 @@ def applies(target: str, source: str, path: Path | None = None) -> bool:
     return not any(matches(t[1:]) for t in listed if t.startswith("!")) and (not positive or any(matches(t) for t in positive))
 
 
+def programs(target: str, corpus: Path, listed_only: bool = False) -> list[str]:
+    """The names of the programs of CORPUS that are for TARGET: a `NAME.c` with a `NAME.out`, in name order. A harness takes its program
+    set from here, never from a list kept beside it (the 6502 list stopped at 86 names while the corpus grew to 165 for it).
+    LISTED_ONLY: only an explicit `// targets:` line leaves a program out, not the DOS and x86-32 defaults (the 8-bit corpora
+    measure those programs on purpose)."""
+    out = []
+    for path in sorted(corpus.glob("*.c")):
+        if not path.with_suffix(".out").exists():
+            continue
+        source = path.read_text()
+        listed = tags(source)
+        if listed_only:
+            wanted = listed is None or applies(target, "// targets: " + " ".join(listed) + "\n")
+        else:
+            wanted = applies(target, source, path)
+        if wanted:
+            out.append(path.stem)
+    return out
+
+
 def reason(source: str, path: Path | None = None) -> str:
     listed = tags(source) or default_tags(source, path) or []
     return "n/a, DOS-only" if listed == ["dos"] else "n/a, targets: " + " ".join(listed)
