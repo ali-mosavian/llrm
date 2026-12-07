@@ -2444,3 +2444,42 @@ fn an_m64_unpack_or_in_place_blend_of_words_and_bytes_stays_in_registers() {
         assert!(done.body.insns().len() <= 9, "{ty} {mask}: {} instructions", done.body.insns().len());
     }
 }
+
+/// A word or byte permute went through the stack or a general register lane by
+/// lane: any single input, a two-input mask with no unpack, a half of the byte
+/// pack that reads one input but carries two, and a word mask whose wider form
+/// nothing claims.
+#[test]
+fn an_m64_word_or_byte_permute_stays_in_vector_registers() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let cases: [(&str, &[i32], usize); 6] = [
+        ("<8 x i16>", &[3, 2, 1, 0, 4, 5, 6, 7], 4),
+        ("<8 x i16>", &[7, 6, 5, 4, 3, 2, 1, 0], 7),
+        ("<16 x i8>", &[1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14], 8),
+        ("<16 x i8>", &[0, 1, 2, 3, 4, 5, 6, 7, 12, 10, 13, 14, 14, 14, 15, 11], 22),
+        ("<8 x i16>", &[10, 1, 2, 2, 14, 7, 6, 7], 14),
+        ("<8 x i16>", &[8, 1, 2, 11, 12, 5, 14, 7], 10),
+    ];
+    for (ty, mask, most) in cases {
+        let lanes = mask.len();
+        let mask = mask.iter().map(|at| format!("i32 {at}")).collect::<Vec<_>>().join(", ");
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %q) {{\n  %a = load {ty}, ptr %q, align 16\n  \
+             %r = getelementptr {ty}, ptr %q, i64 1\n  %b = load {ty}, ptr %r, align 16\n  \
+             %s = shufflevector {ty} %a, {ty} %b, <{lanes} x i32> <{mask}>\n  store {ty} %s, ptr %p, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let named = |name: &str| {
+            done.body
+                .insns()
+                .iter()
+                .filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name)))
+                .count()
+        };
+        assert_eq!(named("movd"), 0, "{ty} {mask}");
+        assert!(done.body.insns().len() <= most, "{ty} {mask}: {} instructions", done.body.insns().len());
+    }
+}

@@ -116,6 +116,8 @@ pub mod x86isd {
     /// `X86ISD::SHUFP`: two lanes of the first vector and two of the second,
     /// by an `i8` target constant (`shufps`).
     pub const SHUFP: ISD = ISD::Target(742);
+    /// `X86ISD::PSHUFHW`: the high four words by an `i8` target constant.
+    pub const PSHUFHW: ISD = ISD::Target(715);
     /// `X86ISD::PSHUFLW`: the low four words by an `i8` target constant.
     pub const PSHUFLW: ISD = ISD::Target(716);
     /// `X86ISD::ANDNP`: `~a & b` (`pandn`).
