@@ -11,7 +11,7 @@ byte_multiply	35841	35841	35841	35841
 byval_initializes	384	384	384	384
 byval_inline	685	685	685	721
 byval_struct	459	459	459	459
-byvalue_struct_address	no:ours_cr	no:ours_cr	no:ours_cr	no:ours_cr
+byvalue_struct_address	309	309	309	309
 call_cleanup_keeps_pair	151498	138365	138365	194878
 call_clobbers_flags	857	857	857	857
 call_keeps	22826	16175	16175	23846
@@ -138,7 +138,7 @@ switch_jump_table	5650	5650	5650	5654
 switch_peeled_table	17995	17995	17995	17995
 switch_table_holes	51479	51479	51479	88330
 switch_table_in_code	2200	2200	2200	2464
-sysv_abi	no:ours_cr	no:ours_cr	no:ours_cr	no:ours_cr
+sysv_abi	762	762	762	822
 table_named_by_data	1270	1270	1270	1270
 tail_call_long_argument	1640	1640	1640	1640
 tail_calls	13135	12527	12527	15729
@@ -146,7 +146,7 @@ u64_divide_wide_divisor	916558	915213	915213	916558
 u64_shift_select_arms	3580	3580	3580	3700
 u64_shift_variable_kinds	21667	21667	21667	21746
 uint64_to_float	2244	2244	2244	2244
-urem_eq	no:ours_cr	no:ours_cr	no:ours_cr	no:ours_cr
+urem_eq	20423133	20423133	20423133	20423133
 value_of_valueless	309	309	309	309
 variadic	2714	2702	2702	2882
 volatile_bitfield	2041	2041	2041	2475
