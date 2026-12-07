@@ -1361,16 +1361,25 @@ fn share_gathers(entries: &mut Vec<Entry>) {
             renumber[at] = renumber[redirect[at]];
         }
     }
-    let mut at = 0;
-    entries.retain(|_| {
-        let keep = redirect[at] == at;
-        at += 1;
-        keep
-    });
+    let keep: Vec<bool> = redirect.iter().enumerate().map(|(at, to)| at == *to).collect();
+    compact(entries, &keep, &renumber);
+}
+
+/// Drops the entries `keep` refuses and numbers every reference by `renumber`.
+/// A shuffled gather whose source is no vector entry any more is a plain one.
+fn compact(
+    entries: &mut Vec<Entry>,
+    keep: &[bool],
+    renumber: &[usize],
+) {
+    let vector: Vec<bool> = entries.iter().zip(keep).map(|(entry, keep)| *keep && entry.kind != Kind::Gather).collect();
+    let mut kept = keep.iter();
+    entries.retain(|_| *kept.next().expect("one for each entry"));
     for entry in entries.iter_mut() {
         for operand in &mut entry.operands {
             *operand = renumber[*operand];
         }
+        entry.source = entry.source.filter(|source| vector[*source]).map(|source| renumber[source]);
     }
 }
 
@@ -1640,7 +1649,6 @@ fn trim_non_profitable(
             entry.operands = Vec::new();
         }
     }
-    let kept: Vec<usize> = (0..n).filter(|at| !deleted[*at]).collect();
     let renumber: Vec<usize> = {
         let mut next = 0;
         (0..n)
@@ -1653,13 +1661,8 @@ fn trim_non_profitable(
             })
             .collect()
     };
-    let mut slots: Vec<Option<Entry>> = entries.into_iter().map(Some).collect();
-    let mut entries: Vec<Entry> = kept.iter().map(|at| slots[*at].take().expect("an entry")).collect();
-    for entry in &mut entries {
-        for operand in &mut entry.operands {
-            *operand = renumber[*operand];
-        }
-    }
+    let keep: Vec<bool> = deleted.iter().map(|deleted| !deleted).collect();
+    compact(&mut entries, &keep, &renumber);
     let tree = Tree {
         entries,
         block: tree.block,

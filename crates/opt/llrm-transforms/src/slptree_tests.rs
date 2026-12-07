@@ -162,3 +162,56 @@ fn products_that_tie_one_level_deep_are_ordered_by_the_loads_below() {
     assert!(text.contains("store <4 x float>"), "{text}");
     assert!(!text.contains("insertelement"), "{text}");
 }
+
+/// A shared gather standing before a shuffled gather's source was removed and
+/// the source number kept: the shuffle then read another entry's vector.
+#[test]
+fn sharing_a_gather_renumbers_a_shuffled_gathers_source() {
+    use llrm_mir::module::{Operand, ValueId};
+    let int = llrm_mir::context::Context::default().types.int(32);
+
+    let entry = |kind, lanes: [u32; 2], source| super::Entry {
+        kind,
+        lanes: lanes.map(|id| Operand::Value(ValueId(id))).to_vec(),
+        insts: Vec::new(),
+        operands: Vec::new(),
+        lane_ty: int,
+        reuse: Vec::new(),
+        blocks: Vec::new(),
+        insert: None,
+        source,
+    };
+    let mut entries = vec![
+        entry(super::Kind::Load, [1, 2], None),
+        entry(super::Kind::Gather, [1, 2], None),
+        entry(super::Kind::Load, [3, 4], None),
+        entry(super::Kind::Gather, [4, 3], Some(2)),
+    ];
+    super::share_gathers(&mut entries);
+    assert_eq!(entries.len(), 3);
+    let source = entries[2].source.expect("still a shuffle");
+    assert_eq!(entries[source].lanes, entries[1].lanes, "the shuffle reads the entry that holds lanes 3 and 4");
+}
+
+/// Trimming turns a vector entry into a gather: a shuffle of it would read a
+/// vector that is never made.
+#[test]
+fn a_shuffle_of_a_trimmed_entry_is_a_plain_gather() {
+    use llrm_mir::module::{Operand, ValueId};
+
+    let int = llrm_mir::context::Context::default().types.int(32);
+    let entry = |kind, source| super::Entry {
+        kind,
+        lanes: vec![Operand::Value(ValueId(1)), Operand::Value(ValueId(2))],
+        insts: Vec::new(),
+        operands: Vec::new(),
+        lane_ty: int,
+        reuse: Vec::new(),
+        blocks: Vec::new(),
+        insert: None,
+        source,
+    };
+    let mut entries = vec![entry(super::Kind::Gather, None), entry(super::Kind::Gather, Some(0))];
+    super::compact(&mut entries, &[true, true], &[0, 1]);
+    assert_eq!(entries[1].source, None);
+}
