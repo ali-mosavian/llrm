@@ -665,6 +665,19 @@ fn an_indirect_call_enters_the_callee_and_returns() {
     assert_eq!(common::run_with("alloc-indirect", &format!("{setup}  jsr via\n"), &text), 41);
 }
 
+/// An indirect call site was 26 B: the return address, then the pointer less
+/// one worked out in `a`, then `rts` into the callee (llvm-mos: `jsr
+/// __call_indir`, 3 B). `sbb_wide_sub` -O1 makes three of them and stood 73 B
+/// over llvm-mos. Through `jmp (cell)` the site is the return address (6 B) and
+/// the jump (3 B); `via` is that plus the `+ 1` after the call and the return.
+#[test]
+fn an_indirect_call_site_jumps_through_the_pointer_without_computing_its_address_less_one() {
+    let text = compile(CALL_THROUGH, "via");
+    let bytes = llrm_6502::peephole_cells::bytes_of_text(&text);
+    assert!(bytes <= 24, "via is {bytes} B:\n{text}");
+    assert!(text.contains("jmp (rc"), "the callee is entered through a jump on its pointer's cells:\n{text}");
+}
+
 /// A function that calls itself through a pointer is as reentrant as one that
 /// calls itself by name: its values live across the call must be on the soft
 /// stack, not in static slots.
