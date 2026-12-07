@@ -150,3 +150,15 @@ define i32 @f(i16 %arg) {
     assert_eq!(cost(sexts[0]), Some(0), "a sext of a load");
     assert!(cost(sexts[1]).is_some_and(|one| one > 0), "a sext of an argument is a movsx: {:?}", cost(sexts[1]));
 }
+
+/// Odd lanes add the two products the other way round. Both are `fmul`, so the
+/// shallow score tied and kept the written order: two gathers of alternating
+/// loads, and the loop-free tree stayed scalar. Only the loads below tell the
+/// products apart (`getScoreAtLevelRec`).
+#[test]
+fn products_that_tie_one_level_deep_are_ordered_by_the_loads_below() {
+    let text = run(include_str!("../tests/slp/lookahead_swapped_products.ll"));
+    assert_eq!(text.matches("load <4 x float>").count(), 2, "{text}");
+    assert!(text.contains("store <4 x float>"), "{text}");
+    assert!(!text.contains("insertelement"), "{text}");
+}
