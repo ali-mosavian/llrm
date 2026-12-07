@@ -150,7 +150,7 @@ fn shift_by_register(
 /// `mask ? a : b` for a mask of all ones or zeros a lane: `pand`, `pandn`,
 /// `por` (the expansion of `VSELECT` without SSE4.1, with the complement made
 /// by the instruction).
-fn select_by_mask(
+pub(super) fn select_by_mask(
     dag: &mut SelectionDAG,
     vt: EVT,
     mask: SDValue,

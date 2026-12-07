@@ -26,6 +26,7 @@ use llrm_codegen::backend::selectiondag::known_bits::{masked_value_is_zero, num_
 use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
 
 use super::x86_lowering::{reinterpreted, v128, x86isd};
+use super::x86_vshift::{constant_vector, select_by_mask};
 
 /// `lowerVECTOR_SHUFFLE` of a 128-bit integer vector.
 pub(super) fn lower_vector_shuffle(
@@ -306,6 +307,9 @@ enum Claim {
         within: Vec<i32>,
         swap: bool,
     },
+    /// `lowerShuffleAsBitBlend`: each lane stays in place, from one input or
+    /// the other.
+    BitBlend,
 }
 
 /// `canWidenShuffleElements`: every pair of lanes is one lane of twice the
@@ -377,22 +381,31 @@ fn wants_commute(mask: &[i32]) -> bool {
 ///   `lowerShuffleWithUNPCK`.
 ///
 /// - Two inputs, no unpack, halves of one input each: `shufps`.
+/// - Words and bytes, two or more lanes of each input in place:
+///   `lowerShuffleAsBitBlend` (`pand`, `pandn`, `por`); the earlier matchers
+///   need a zeroable lane, a rotation or a single inserted one.
 ///
-/// DEVIATE X86V3, narrowed: any other mask (an undef lane with two inputs, a
-/// mixed half, `movss`, the words and bytes beyond the compaction)
-/// is not claimed; `isShuffleEquivalent` compares indices only.
+/// DEVIATE X86V3, narrowed: any other mask (an undef lane with two inputs
+/// outside a blend, a mixed half, `movss`, a single-input word or byte
+/// permute beyond the compaction) is not claimed; `isShuffleEquivalent`
+/// compares indices only.
 fn shuffle_claim(
     vt: EVT,
     mask: &[i32],
 ) -> Option<Claim> {
     let lanes = mask.len() as i32;
     let bits = vt.element().size_in_bits();
-    if !matches!(vt, EVT::Simple(MVT::V8I16 | MVT::V4I32 | MVT::V2I64)) || mask.iter().all(|&at| at < 0) {
+    if !matches!(vt, EVT::Simple(MVT::V16I8 | MVT::V8I16 | MVT::V4I32 | MVT::V2I64))
+        || mask.iter().all(|&at| at < 0)
+    {
         return None;
     }
     let single = mask.iter().all(|&at| at < lanes);
-    if !single && (mask.iter().any(|&at| at < 0) || mask.iter().all(|&at| at >= lanes)) {
+    if !single && mask.iter().all(|&at| at < 0 || at >= lanes) {
         return None;
+    }
+    if !single && mask.iter().any(|&at| at < 0) {
+        return bit_blend(bits, mask);
     }
     if bits < 64
         && let Some(wide) = widen_mask(mask)
@@ -411,9 +424,6 @@ fn shuffle_claim(
             _ => None,
         };
     }
-    if bits < 32 {
-        return None;
-    }
     let canonical = wants_commute(mask);
     let mask = if canonical { commute_mask(mask) } else { mask.to_vec() };
     let (low, high) = (unpack_mask(mask.len(), false), unpack_mask(mask.len(), true));
@@ -426,7 +436,27 @@ fn shuffle_claim(
     .into_iter()
     .find(|(expected, _, _)| mask == **expected)
     .map(|(_, high, commuted)| Claim::Instruction { high, swap: canonical ^ commuted });
-    unpack.or_else(|| single_shufps(&mask, canonical))
+    // The blend reads the mask as written: its mask is of the first input.
+    unpack.or_else(|| single_shufps(&mask, canonical)).or_else(|| bit_blend(bits, &commuted_back(canonical, &mask)))
+}
+
+fn commuted_back(
+    commuted: bool,
+    mask: &[i32],
+) -> Vec<i32> {
+    if commuted { commute_mask(mask) } else { mask.to_vec() }
+}
+
+/// Words or bytes in place with two or more of each input: one lane of an
+/// input is an element insertion first.
+fn bit_blend(
+    bits: u32,
+    mask: &[i32],
+) -> Option<Claim> {
+    let lanes = mask.len() as i32;
+    let in_place = mask.iter().enumerate().all(|(i, &at)| at < 0 || at % lanes == i as i32);
+    let from = |second: bool| mask.iter().filter(|&&at| at >= 0 && (at >= lanes) == second).count();
+    (bits < 32 && in_place && from(false) >= 2 && from(true) >= 2).then_some(Claim::BitBlend)
 }
 
 /// `lowerV4I32Shuffle`'s last resort for a mask whose halves each read one
@@ -520,6 +550,12 @@ fn lower_claimed_shuffle(
             Some(reinterpreted(dag, vt, shuffled))
         }
         Claim::Pshufd(_) => None,
+        Claim::BitBlend => {
+            let ones = (1u128 << vt.element().size_in_bits()) - 1;
+            let first: Vec<Option<u128>> = mask.iter().map(|&at| Some(if at < lanes { ones } else { 0 })).collect();
+            let first = constant_vector(dag, vt, &first);
+            Some(select_by_mask(dag, vt, first, v1, v2))
+        }
         Claim::Shufp { within, swap } => {
             let floats = EVT::Simple(MVT::V4F32);
             let (a, b) = if swap { (v2, v1) } else { (v1, v2) };
