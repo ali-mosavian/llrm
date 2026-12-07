@@ -4,10 +4,10 @@
 
 use std::process::Command;
 
-const IR: &str = r#"target triple = "aarch64-unknown-linux-gnu"
-target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
-declare <2 x float> @llvm.fmuladd.v2f32(<2 x float>, <2 x float>, <2 x float>)
+const HEAD: &str = "target triple = \"aarch64-unknown-linux-gnu\"\n\
+target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"\n";
 
+const LANES_IR: &str = r#"
 define void @lanes(ptr %p, ptr %o) {
 entry:
   br label %loop
@@ -24,6 +24,10 @@ loop:
 exit:
   ret void
 }
+"#;
+
+const ELEMENT_IR: &str = r#"
+declare <2 x float> @llvm.fmuladd.v2f32(<2 x float>, <2 x float>, <2 x float>)
 
 define void @by_element(ptr %p, ptr %o) {
   %a = load <2 x float>, ptr %p, align 8
@@ -45,14 +49,22 @@ define void @by_element(ptr %p, ptr %o) {
 }
 "#;
 
-const DRIVER: &str = r#"#include <stdio.h>
+const LANES_C: &str = r#"#include <stdio.h>
 void lanes(const float *, float *);
-void by_element(const float *, float *);
 int main(void) {
-  _Alignas(16) float in[16], out[8], six[6];
+  _Alignas(16) float in[16], out[8];
   for (int i = 0; i < 16; i++) in[i] = i + 1;
   lanes(in, out);
   for (int i = 0; i < 8; i++) if (out[i] != in[2 * i + 1]) { printf("lanes %d\n", i); return 1; }
+  return 0;
+}
+"#;
+
+const ELEMENT_C: &str = r#"#include <stdio.h>
+void by_element(const float *, float *);
+int main(void) {
+  _Alignas(16) float in[6], six[6];
+  for (int i = 0; i < 6; i++) in[i] = i + 1;
   by_element(in, six);
   for (int i = 0; i < 2; i++) {
     float a = in[i], s = in[3], c = in[4 + i];
@@ -67,29 +79,44 @@ fn run_command(command: &mut Command) {
     assert!(said.status.success(), "{command:?}: {}", String::from_utf8_lossy(&said.stderr));
 }
 
-/// The two functions compile to the post-indexed lane store and the by-element
-/// forms, and under qemu give what the C says. The run is skipped without the
-/// cross gcc and qemu.
-#[test]
-fn a_two_lane_float_vector_is_stored_by_lane_and_multiplied_by_element() {
+/// The assembly of `ir`, after its object has run under qemu against `driver`.
+/// The run is skipped without the cross gcc and qemu.
+fn compiled_and_run(
+    ir: &str,
+    driver: &str,
+) -> String {
     let scratch = tempfile::tempdir().unwrap();
     let dir = scratch.path();
-    let (ir, asm, object, c, program) =
+    let (input, asm, object, c, program) =
         (dir.join("r.ll"), dir.join("r.s"), dir.join("r.o"), dir.join("d.c"), dir.join("r"));
-    std::fs::write(&ir, IR).unwrap();
-    std::fs::write(&c, DRIVER).unwrap();
+    std::fs::write(&input, format!("{HEAD}{ir}")).unwrap();
+    std::fs::write(&c, driver).unwrap();
     let llc = env!("CARGO_BIN_EXE_llrm-arm64-llc");
-    run_command(Command::new(llc).args(["-O2", "-S", "-o"]).arg(&asm).arg(&ir));
-    let asm = std::fs::read_to_string(&asm).unwrap();
-    for form in ["}[1], [x", "], #4", ".2s, v", "fmla v", "fmls v"] {
-        assert!(asm.contains(form), "{form}:\n{asm}");
-    }
-    run_command(Command::new(llc).args(["-O2", "-o"]).arg(&object).arg(&ir));
-    if !["aarch64-linux-gnu-gcc", "qemu-aarch64"].iter().all(|t| Command::new(t).arg("--version").output().is_ok()) {
+    run_command(Command::new(llc).args(["-O2", "-S", "-o"]).arg(&asm).arg(&input));
+    run_command(Command::new(llc).args(["-O2", "-o"]).arg(&object).arg(&input));
+    if ["aarch64-linux-gnu-gcc", "qemu-aarch64"].iter().all(|t| Command::new(t).arg("--version").output().is_ok()) {
+        run_command(Command::new("aarch64-linux-gnu-gcc").arg("-static").arg("-o").arg(&program).arg(&c).arg(&object));
+        let ran = Command::new("qemu-aarch64").arg(&program).output().expect("qemu starts");
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
+    } else {
         eprintln!("skipped the run: needs aarch64-linux-gnu-gcc and qemu-aarch64");
-        return;
     }
-    run_command(Command::new("aarch64-linux-gnu-gcc").arg("-static").arg("-o").arg(&program).arg(&c).arg(&object));
-    let ran = Command::new("qemu-aarch64").arg(&program).output().expect("qemu starts");
-    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
+    std::fs::read_to_string(&asm).unwrap()
+}
+
+/// `st1 { v.s }[1], [x], #4`: lane 1 stored and the pointer stepped in one.
+#[test]
+fn a_high_lane_stored_in_a_loop_is_a_post_indexed_st1() {
+    let asm = compiled_and_run(LANES_IR, LANES_C);
+    assert!(asm.lines().any(|l| l.contains("st1") && l.contains(".s }[1], [x") && l.ends_with("], #4")), "{asm}");
+}
+
+/// `fmul`, `fmla` and `fmls` of two lanes by one lane of a register, as the
+/// pin's `llc -O2` selects them.
+#[test]
+fn two_float_lanes_multiplied_by_a_lane_use_the_by_element_forms() {
+    let asm = compiled_and_run(ELEMENT_IR, ELEMENT_C);
+    for name in ["fmul", "fmla", "fmls"] {
+        assert!(asm.lines().any(|l| l.contains(name) && l.contains(".2s, v") && l.contains(".s[")), "{name}:\n{asm}");
+    }
 }
