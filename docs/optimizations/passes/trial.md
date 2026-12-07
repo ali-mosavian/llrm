@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/trial.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/trial.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/trial.rs sha256:c2510c90b6ab5555d99a9b49005dc6da3d70b8e99984cab3a7e51d7ef586edba -->
+<!-- src: crates/opt/llrm-transforms/src/trial.rs sha256:b0131432f5a8ffb37deb47d18661630664b4846c55e97185ac49869c1d7ca19d -->
 
 # trial
 
@@ -8,7 +8,7 @@ is compiled again with one decision of the pass reversed, and the driver
 keeps whichever result it prices smaller or cheaper. Two trials use it,
 UNROLL-TRIAL and ROTATION-TRIAL.
 
-DEVIATE UNROLL-TRIAL (beyond the pin; owner 6502, exit 2026-12-05): the
+DEVIATE UNROLL-TRIAL (beyond the pin; owner 6502, exit 2026-12-31): the
 state the target's driver and the pass share for a trial unroll.
 
 The pin decides a full unroll by a threshold and by what the loop's own

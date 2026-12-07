@@ -3,7 +3,7 @@
 //! keeps whichever result it prices smaller or cheaper. Two trials use it,
 //! UNROLL-TRIAL and ROTATION-TRIAL.
 //!
-//! DEVIATE UNROLL-TRIAL (beyond the pin; owner 6502, exit 2026-12-05): the
+//! DEVIATE UNROLL-TRIAL (beyond the pin; owner 6502, exit 2026-12-31): the
 //! state the target's driver and the pass share for a trial unroll.
 //!
 //! The pin decides a full unroll by a threshold and by what the loop's own

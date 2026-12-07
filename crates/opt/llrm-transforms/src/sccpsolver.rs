@@ -195,6 +195,42 @@ impl<'a> Local<'a> {
     }
 }
 
+/// [`Local`] without its borrows, for [`Solver::suspend`].
+struct LocalState {
+    bb_executable: IdSet<BlockId>,
+    bb_visited: IdSet<BlockId>,
+    value_state: IdMap<ValueId, Lattice>,
+    struct_state: HashMap<(ValueId, u32), Lattice>,
+    in_work: IdSet<InstId>,
+    current: Option<InstId>,
+    feasible: HashSet<(BlockId, BlockId)>,
+    additional_users: IdMap<ValueId, Vec<InstId>>,
+}
+
+/// [`Tracked`] without its borrow.
+struct TrackedState {
+    id: Option<GlobalId>,
+    ret: Option<Lattice>,
+    multiple: Option<Vec<Lattice>>,
+    arguments: bool,
+    must_preserve_return: bool,
+    users: Users,
+}
+
+/// A solve put aside by [`Solver::suspend`].
+pub struct Suspended {
+    locals: Vec<LocalState>,
+    tracked: Vec<TrackedState>,
+    tracks_arguments: bool,
+    ret_order: Vec<usize>,
+    invalidated: HashSet<(u32, InstId)>,
+    tracked_globals: HashMap<GlobalId, Lattice>,
+    global_users: HashMap<GlobalId, Users>,
+    inst_work: Vec<(u32, InstId)>,
+    bb_work: Vec<(u32, BlockId)>,
+    widen_keeps_sign: bool,
+}
+
 /// What is tracked of one function across calls, kept outside [`Local`] so a
 /// caller reads it.
 struct Tracked<'a> {
@@ -263,6 +299,9 @@ pub struct Solver<'a> {
     tracks_arguments: bool,
     /// The order of `TrackedRetVals`.
     ret_order: Vec<usize>,
+    /// `Invalidated`: set by [`Solver::reset_lattice_value_for`], cleared
+    /// after resolving undefs.
+    invalidated: HashSet<(u32, InstId)>,
     /// `TrackedGlobals`, and the loads that read each.
     tracked_globals: HashMap<GlobalId, Lattice>,
     global_users: HashMap<GlobalId, Users>,
@@ -304,6 +343,111 @@ impl<'a> Solver<'a> {
         on: bool,
     ) {
         self.widen_keeps_sign = on;
+    }
+
+    /// Puts the solve aside so the module can change: everything the solver
+    /// owns, without its borrows of the context, the globals and the bodies.
+    /// [`Solver::resume`] picks it up again. The pin's solver outlives the
+    /// edits of `FunctionSpecializer` because it holds pointers; here a borrow
+    /// would not.
+    pub fn suspend(mut self) -> Suspended {
+        let mut parked = std::mem::take(&mut self.parked);
+        self.exchange(&mut parked[self.active]);
+        Suspended {
+            locals: parked
+                .into_iter()
+                .map(|local| LocalState {
+                    bb_executable: local.bb_executable,
+                    bb_visited: local.bb_visited,
+                    value_state: local.value_state,
+                    struct_state: local.struct_state,
+                    in_work: local.in_work,
+                    current: local.current,
+                    feasible: local.feasible,
+                    additional_users: local.additional_users,
+                })
+                .collect(),
+            tracked: self
+                .tracked
+                .into_iter()
+                .map(|one| TrackedState {
+                    id: one.id,
+                    ret: one.ret,
+                    multiple: one.multiple,
+                    arguments: one.arguments,
+                    must_preserve_return: one.must_preserve_return,
+                    users: one.users,
+                })
+                .collect(),
+            tracks_arguments: self.tracks_arguments,
+            ret_order: self.ret_order,
+            invalidated: self.invalidated,
+            tracked_globals: self.tracked_globals,
+            global_users: self.global_users,
+            inst_work: self.inst_work,
+            bb_work: self.bb_work,
+            widen_keeps_sign: self.widen_keeps_sign,
+        }
+    }
+
+    /// Continues a [`Solver::suspend`]ed solve. `functions` are the ones the
+    /// solve had, in that order, then any added since (each starts unknown and
+    /// not executable).
+    pub fn resume(
+        env: ModuleEnv<'a>,
+        functions: Vec<(GlobalId, &'a Function, &'a PredicateInfo)>,
+        suspended: Suspended,
+    ) -> Self {
+        let Suspended {
+            locals,
+            tracked,
+            tracks_arguments,
+            ret_order,
+            invalidated,
+            tracked_globals,
+            global_users,
+            inst_work,
+            bb_work,
+            widen_keeps_sign,
+        } = suspended;
+        debug_assert!(functions.len() >= locals.len());
+        let mut solver = Self::with(
+            env,
+            functions.into_iter().map(|(id, function, predicates)| (Some(id), function, predicates)).collect(),
+        );
+        for (slot, saved) in locals.into_iter().enumerate() {
+            let local = &mut solver.parked[slot];
+            local.bb_executable = saved.bb_executable;
+            local.bb_visited = saved.bb_visited;
+            local.value_state = saved.value_state;
+            local.struct_state = saved.struct_state;
+            local.in_work = saved.in_work;
+            local.current = saved.current;
+            local.feasible = saved.feasible;
+            local.additional_users = saved.additional_users;
+        }
+        for (slot, saved) in tracked.into_iter().enumerate() {
+            let one = &mut solver.tracked[slot];
+            debug_assert_eq!(one.id, saved.id);
+            one.ret = saved.ret;
+            one.multiple = saved.multiple;
+            one.arguments = saved.arguments;
+            one.must_preserve_return = saved.must_preserve_return;
+            one.users = saved.users;
+        }
+        solver.tracks_arguments = tracks_arguments;
+        solver.ret_order = ret_order;
+        solver.invalidated = invalidated;
+        solver.tracked_globals = tracked_globals;
+        solver.global_users = global_users;
+        solver.inst_work = inst_work;
+        solver.bb_work = bb_work;
+        solver.widen_keeps_sign = widen_keeps_sign;
+        // The active function is slot 0 and its state is still parked.
+        let mut parked = std::mem::take(&mut solver.parked);
+        solver.exchange(&mut parked[0]);
+        solver.parked = parked;
+        solver
     }
 
     /// `SCCPSolver(DL, GetTLI, Ctx)` with `addPredicateInfo` for each defined
@@ -367,6 +511,7 @@ impl<'a> Solver<'a> {
             slot_of,
             tracks_arguments: false,
             ret_order: Vec::new(),
+            invalidated: HashSet::default(),
             tracked_globals: HashMap::default(),
             global_users: HashMap::default(),
             inst_work: Vec::new(),
@@ -501,6 +646,177 @@ impl<'a> Solver<'a> {
         }
         let constant = LatticeConstant::of(self.context, initializer);
         self.tracked_globals.entry(id).or_default().mark_constant(&constant, false);
+    }
+
+    /// `setLatticeValueForSpecializationArguments`: the arguments of `clone`
+    /// that `args` (index of the formal, constant) name are that constant;
+    /// the others start as the corresponding argument of `original`.
+    pub fn set_lattice_value_for_specialization_arguments(
+        &mut self,
+        clone: GlobalId,
+        original: GlobalId,
+        args: &[(u32, ConstantId)],
+    ) {
+        let back = self.active;
+        let (clone_slot, original_slot) = (self.slot(clone), self.slot(original));
+        let count = self.tracked[clone_slot].function.parameters().len();
+        for index in 0..count {
+            self.enter(original_slot);
+            let old = self.function.parameters()[index];
+            let ty = self.function.value(old).ty;
+            let fields = self.struct_fields(ty);
+            let copied: Vec<Lattice> = match &fields {
+                Some(fields) => (0..fields.len() as u32)
+                    .map(|field| self.struct_state.get(&(old, field)).cloned().unwrap_or_default())
+                    .collect(),
+                None => vec![self.value_state.get(&old).cloned().unwrap_or_default()],
+            };
+            self.enter(clone_slot);
+            let new = self.function.parameters()[index];
+            let given = args.iter().find(|(formal, _)| *formal as usize == index).map(|&(_, constant)| constant);
+            match (fields, given) {
+                (Some(fields), Some(constant)) => {
+                    for field in 0..fields.len() as u32 {
+                        let element = self.aggregate_element(constant, field).expect("an element of the constant");
+                        let element = LatticeConstant::of(self.context, element);
+                        self.struct_state_mut(new, field).mark_constant(&element, false);
+                    }
+                }
+                (None, Some(constant)) => {
+                    let constant = LatticeConstant::of(self.context, constant);
+                    self.state_mut(new).mark_constant(&constant, false);
+                }
+                (Some(_), None) => {
+                    for (field, lv) in copied.into_iter().enumerate() {
+                        *self.struct_state_mut(new, field as u32) = lv;
+                    }
+                }
+                (None, None) => {
+                    *self.state_mut(new) = copied.into_iter().next().expect("one state");
+                }
+            }
+        }
+        self.enter(back);
+    }
+
+    /// `invalidate`: the lattice of `call` and of everything computed from
+    /// it becomes unknown again.
+    fn invalidate(
+        &mut self,
+        slot: usize,
+        call: InstId,
+    ) {
+        let back = self.active;
+        let mut todo = vec![(slot as u32, call)];
+        while let Some((at, inst)) = todo.pop() {
+            if !self.invalidated.insert((at, inst)) {
+                continue;
+            }
+            self.enter(at as usize);
+            let Some(block) = self.function.parent(inst) else { continue };
+            if !self.bb_executable.contains(&block) {
+                continue;
+            }
+            let instruction = self.function.instruction(inst);
+            let (opcode, result, ty) = (instruction.opcode.clone(), instruction.result, instruction.ty);
+            let mut value = None;
+            let mut whole_function = false;
+            if opcode == Opcode::Ret {
+                // The tracked return is reset; its readers are the calls.
+                let tracked = &mut self.tracked[at as usize];
+                if tracked.ret.is_some() {
+                    tracked.ret = Some(Lattice::default());
+                    whole_function = true;
+                } else if let Some(fields) = tracked.multiple.as_mut() {
+                    fields.iter_mut().for_each(|field| *field = Lattice::default());
+                    whole_function = true;
+                }
+            } else if let Some(result) = result {
+                if let Some(fields) = self.struct_fields(ty) {
+                    for field in 0..fields.len() as u32 {
+                        if let Some(state) = self.struct_state.get_mut(&(result, field)) {
+                            *state = Lattice::default();
+                            value = Some(result);
+                        }
+                    }
+                } else if let Some(state) = self.value_state.get_mut(&result) {
+                    *state = Lattice::default();
+                    value = Some(result);
+                }
+            }
+            if whole_function {
+                todo.extend(self.tracked[at as usize].users.list.iter().copied());
+            } else if let Some(value) = value {
+                todo.extend(self.function.users(value).iter().map(|one| (at, one.user)));
+                if let Some(extra) = self.additional_users.get(&value) {
+                    todo.extend(extra.iter().map(|&user| (at, user)));
+                }
+            }
+        }
+        self.enter(back);
+    }
+
+    /// `resetLatticeValueFor(Call)`: the call is in the function `caller`.
+    pub fn reset_lattice_value_for(
+        &mut self,
+        caller: GlobalId,
+        call: InstId,
+    ) {
+        let back = self.active;
+        let slot = self.slot(caller);
+        self.invalidate(slot, call);
+        self.enter(slot);
+        self.handle_call_result(call);
+        self.enter(back);
+    }
+
+    /// `solveWhileResolvedUndefsIn(WorkList)`.
+    pub fn solve_while_resolved_undefs_in_list(
+        &mut self,
+        functions: &[GlobalId],
+    ) {
+        let back = self.active;
+        loop {
+            self.solve();
+            let mut resolved = false;
+            for &id in functions {
+                self.enter(self.slot(id));
+                resolved |= self.resolved_undefs_in_function();
+            }
+            if !resolved {
+                break;
+            }
+        }
+        self.enter(back);
+    }
+
+    /// `solveWhileResolvedUndefs`: resolves the instructions `Invalidated`
+    /// holds.
+    pub fn solve_while_resolved_undefs(&mut self) {
+        let back = self.active;
+        loop {
+            self.solve();
+            let mut resolved = false;
+            let mut invalidated: Vec<(u32, InstId)> = self.invalidated.iter().copied().collect();
+            invalidated.sort_unstable();
+            for (at, inst) in invalidated {
+                self.enter(at as usize);
+                resolved |= self.resolved_undef(inst);
+            }
+            if !resolved {
+                break;
+            }
+        }
+        self.invalidated.clear();
+        self.enter(back);
+    }
+
+    /// `isStructLatticeConstant(F, STy)`.
+    pub fn is_struct_lattice_constant(
+        &self,
+        id: GlobalId,
+    ) -> bool {
+        self.tracked[self.slot(id)].multiple.as_ref().is_some_and(|fields| fields.iter().all(is_replaceable_constant))
     }
 
     /// `markBlockExecutable` of a block of the function `id`.
@@ -2128,7 +2444,7 @@ impl<'a> Solver<'a> {
                 if state.is_unknown_or_undef() {
                     return;
                 }
-                let width = self.context.types.int_bits(self.type_of(operand)).unwrap_or(1);
+                let width = self.context.types.scalar_int_bits(self.type_of(operand)).unwrap_or(1);
                 ranges.push(state.as_constant_range(width, false));
             }
             let range = ConstantRange::intrinsic(intrinsic, &ranges);
@@ -2240,6 +2556,7 @@ impl<'a> Solver<'a> {
             while let Some((slot, inst)) = self.inst_work.pop() {
                 self.enter(slot as usize);
                 self.in_work.remove(&inst);
+                self.invalidated.remove(&(slot, inst));
                 self.visit(inst);
             }
             // Process the basic block work list.

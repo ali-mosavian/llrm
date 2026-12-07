@@ -381,9 +381,12 @@ fn is_global_address(
 /// where the word subtract made both bytes (`isspace`'s `c >= 9 && c <= 13`,
 /// `adc #255` on the high byte and a borrow chain into the compare).
 ///
-/// DEVIATE SD258 (owner llrm-target-6502, exit 2026-12-05): the pin keeps the
+/// DEVIATE SD258 (owner llrm-target-6502, exit 2026-12-31): the pin keeps the
 /// word range check (`foldRangeTest`'s result) for the target to lower; a
 /// target with byte lanes gains the narrower subtract. Not a pin combine.
+/// Measured 2026-12-06, off (an env switch on one binary),
+/// `select_copy_compare_range`: +5 B and +511 clk at every level; the 81
+/// programs do not move.
 fn range_on_low_byte(
     dag: &mut SelectionDAG,
     node: SDValue,

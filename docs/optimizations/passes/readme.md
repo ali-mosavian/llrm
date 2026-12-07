@@ -2,7 +2,7 @@
 
 # Passes
 
-From the `//!` headers of `crates/opt/llrm-transforms/src`: 326 documented, 0 undocumented.
+From the `//!` headers of `crates/opt/llrm-transforms/src`: 329 documented, 0 undocumented.
 
 The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipeline every driver runs: the order of the passes, the per-body fixed point, and which options switch them off.
 
@@ -157,6 +157,7 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | floativ | A counter that steps a `float` or `double` by a constant becomes an `i32` counter, so ScalarEvolution can count the loop. | [`crate::indvars`](indvars.md), first, as the pin runs it. | [floativ](floativ.md) |
 | floatloop | Runs a counted loop of exact float work in memory as its last trip alone, from the memory the earlier trips leave, which [`llrm_analysis::floatfacts`] proves. | Per-body pipeline, after `lcssa` and before `hoist`: LICM may move an | [floatloop](floatloop.md) |
 | fold | Replaces every integer value [`llrm_analysis::consts`] knows by its constant, folds a pure operation on each edge of a join, and puts compares and identities in canonical form. | Second in the per-body pipeline, after `sroa`, and again after the header | [fold](fold.md) |
+| functionspecialization | Function specialisation. |  | [functionspecialization](functionspecialization.md) |
 | gepbyteindex | The index of an `inbounds` `gep` into a small global is a byte. | In the strength slot after `gepoffset`; option `gepbyteindex`; only for a | [gepbyteindex](gepbyteindex.md) |
 | gepoffset | Moves the constant an index adds into a `gep` of its own, where address modes take it as a displacement: `a[i + 8]` then needs no add, and no register for the sum, to reach its element. | Once, after the body fixed point and after `hoist`: a hoisted constant `gep` | [gepoffset](gepoffset.md) |
 | globalbool | Shrink an internal integer global that holds one of two values into an `i1`. | With `GlobalOpt`, once before the per-body pipeline. | [globalbool](globalbool.md) |
@@ -179,6 +180,8 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | inlineattrs | What `InlineFunction` carries from the call site onto the copy of the body: `AddParamAndFnBasicAttributes` ([L1473](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/InlineFunction.cpp#L1473)) and `AddReturnAttributes` ([L1652](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/InlineFunction.cpp#L1652)). | Named by `inline`. | [inlineattrs](inlineattrs.md) |
 | inlinecost | LLVM's inline cost: what inlining one call site costs, and the threshold it is held to, translated from `InlineCost.cpp` and `InlineAdvisor.cpp`. | Off by default. With `LLRM_EXP_INLINECOST` the interprocedural stage prints | [inlinecost](inlinecost.md) |
 | inlinemetadata | `PropagateCallSiteMetadata` ([L998](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/InlineFunction.cpp#L998)): a call site's `!llvm.mem.parallel_loop_access`, `!llvm.access.group`, `!alias.scope` and `!noalias` go to every memory-accessing instruction of the inlined copy, joined with what the instruction has. | Named by `inline`, `inlinealias`, `local`, `noaliasscopes`, `twoentryphi`. | [inlinemetadata](inlinemetadata.md) |
+| inlineprune | `CloneAndPruneFunctionInto` ([CloneFunction.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/CloneFunction.cpp#L77)): the callee as a call's constants leave it, so that what they kill is neither copied nor priced nor planned. | `specialized`. | [inlineprune](inlineprune.md) |
+| instcostvisitor | `InstCostVisitor` of the function specializer: what a specialisation saves when formal arguments are known constants. |  | [instcostvisitor](instcostvisitor.md) |
 | instsimplify | InstSimplify as a pass: every instruction that equals one of its operands, or a constant, is replaced by it, and what that leaves dead goes. | Named by `assume_declared_is_scanned_once_per_module`, `dropunnecessaryassumes`, `pipeline`. | [instsimplify](instsimplify.md) |
 | instworklist | The instruction worklist of InstCombine and the passes that drive a simplifier to a fixed point. | Not a pass: a data structure. Nothing uses it yet; `instsimplify`'s driver | [instworklist](instworklist.md) |
 | interleavedaccess_pass | LLVM's `InterleavedAccessPass` (InterleavedAccessPass.cpp at `d1106deb71cc`), store half, with AArch64's `lowerInterleavedStore`: a store of a one-use `shufflevector` that re-interleaves two vectors becomes `llvm.aarch64.neon.stN` of the `N` sub-vectors and the address; a load whose users are all de-interleaving shuffles becomes `llvm.aarch64.neon.ldN` and one `extractvalue` per shuffle. | After SelectOptimize, before CodeGenPrepare, where the target | [interleavedaccess_pass](interleavedaccess_pass.md) |

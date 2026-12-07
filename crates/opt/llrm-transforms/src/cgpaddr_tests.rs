@@ -169,6 +169,9 @@ b2:
 /// The flat 32-bit target of x86: the pin's TTI with scaled indexes free.
 pub(crate) struct Flat;
 
+/// `Flat` with a conditional move (x86-64, pentium pro and later).
+struct FlatCmov;
+
 impl llrm_mir::target::Machine for Flat {
     fn foreign_span(
         &self,
@@ -202,6 +205,55 @@ impl llrm_mir::target::Machine for Flat {
     fn tti(&self) -> Option<std::rc::Rc<dyn llrm_mir::tti::Tti>> {
         Some(std::rc::Rc::new(llrm_x86::tti::X86 {
             cmov: false,
+            sse1: false,
+            sse2: false,
+            macro_fusion: false,
+            quad: false,
+            real_mode: None,
+            registers: None,
+            tuning: llrm_mir::target::Tuning::PIN,
+            loop_micro_op_buffer: 0,
+            issue_width: 0,
+            position_independent: std::cell::Cell::new(true),
+            size_bytes: false,
+            word_vectors: false,
+        }))
+    }
+}
+
+impl llrm_mir::target::Machine for FlatCmov {
+    fn foreign_span(
+        &self,
+        _: (i64, i64),
+        _: (i64, i64),
+        _: i64,
+    ) -> Option<(i64, i64)> {
+        None
+    }
+
+    fn spaces(&self) -> llrm_mir::spaces::Spaces {
+        llrm_mir::target::Neutral.spaces()
+    }
+
+    fn costs(&self) -> llrm_mir::target::OperationCosts {
+        llrm_mir::target::Neutral.costs()
+    }
+
+    fn registers(&self) -> i64 {
+        llrm_mir::target::Neutral.registers()
+    }
+
+    fn call_registers(&self) -> i64 {
+        llrm_mir::target::Neutral.call_registers()
+    }
+
+    fn address_forms(&self) -> Vec<llrm_mir::target::AddressForm> {
+        llrm_mir::target::Neutral.address_forms()
+    }
+
+    fn tti(&self) -> Option<std::rc::Rc<dyn llrm_mir::tti::Tti>> {
+        Some(std::rc::Rc::new(llrm_x86::tti::X86 {
+            cmov: true,
             sse1: false,
             sse2: false,
             macro_fusion: false,
@@ -647,4 +699,43 @@ two:
         let (entry, _) = after.split_once("one:").expect("the blocks");
         assert!(entry.contains("getelementptr"), "{cold} {size}: {after}");
     }
+}
+
+/// A branch made after `cgpaddr` leaves an address read on both sides of it in
+/// a register (m32 `oper_f_cmp`), so a target without a conditional move sinks
+/// it again after them. x86-64 makes no late branch, and the same second run
+/// measured +0.6% instr:u over the QB benchmarks (`subcalls` +2.2%).
+const ACROSS: &str = "define void @f(ptr %s, i32 %c) {
+b0:
+  %p = getelementptr inbounds i8, ptr %s, i32 8
+  %v = load ptr, ptr %p
+  br i1 undef, label %b1, label %b2
+
+b1:
+  br label %b2
+
+b2:
+  store ptr %v, ptr %p
+  ret void
+}
+";
+
+fn again(machine: std::rc::Rc<dyn llrm_mir::target::Machine>) -> String {
+    let mut module = parsed(&format!("target datalayout = \"e-p:32:32-i64:32-n8:16:32\"\n\n{ACROSS}"));
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(super::CgpAddrAfterBranches);
+    manager.run_module(&mut module, machine).unwrap();
+    printed(&module)
+}
+
+#[test]
+fn test_a_target_without_a_conditional_move_sinks_an_address_again_after_its_late_branches() {
+    let after = again(std::rc::Rc::new(Flat));
+    assert_eq!(after.matches("getelementptr").count(), 2, "{after}");
+}
+
+#[test]
+fn test_a_target_with_a_conditional_move_leaves_its_addresses_after_the_first_run() {
+    let after = again(std::rc::Rc::new(FlatCmov));
+    assert_eq!(after.matches("getelementptr").count(), 1, "{after}");
 }

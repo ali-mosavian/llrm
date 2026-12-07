@@ -20,7 +20,8 @@
 //! # See also
 //! LLVM's `DAGCombiner::visitVSELECT`
 //! ([L14698](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L14698)),
-//! `combineVSelectWithAllOnesOrZeros`.
+//! `combineVSelectWithAllOnesOrZeros`, `combineSelectToPseudoMinMax` (the end
+//! of `visitVSELECT`).
 
 use super::dag::SDValue;
 use super::dag_combiner::{CombineHooks, DagCombiner};
@@ -54,7 +55,7 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         if self.dag.is_build_vector_all(n0, false) {
             return Some(n2);
         }
-        self.vselect_with_all_ones_or_zeros(n0, n1, n2, vt)
+        self.vselect_with_all_ones_or_zeros(n0, n1, n2, vt).or_else(|| self.select_to_pseudo_min_max(node))
     }
 
     /// `combineVSelectWithAllOnesOrZeros`.

@@ -126,8 +126,7 @@ fn new_icmp(
     a: Operand,
     b: Operand,
 ) -> Visit {
-    let i1 = c.context.types.int(1);
-    c.replace_with_new(inst, Opcode::ICmp(pred), i1, vec![a, b], Flags::default())
+    c.replace_with_icmp(inst, pred, [a, b], Flags::default())
 }
 
 /// `Op0 pred Op1 -> ~Op1 pred ~Op0, if this allows us to drop an instruction`
@@ -413,9 +412,8 @@ fn fold_gep_icmp(
         if !flags.nuw {
             return new_icmp(c, inst, pred.signed(), a, b);
         }
-        let i1 = c.context.types.int(1);
         let same_sign = if flags.nusw { Flags::SAMESIGN } else { Flags::default() };
-        c.replace_with_new(inst, Opcode::ICmp(pred), i1, vec![a, b], same_sign)
+        c.replace_with_icmp(inst, pred, [a, b], same_sign)
     };
 
     let base = c.common_pointer_base(gep_operand, rhs);
@@ -438,9 +436,7 @@ fn fold_gep_icmp(
             && lhs_gep.indices == rhs_gep.indices
             && can_fold(flags)
         {
-            let i1 = c.context.types.int(1);
-            let operands = vec![lhs_gep.ptr, rhs_gep.ptr];
-            return Some(c.replace_with_new(inst, Opcode::ICmp(pred), i1, operands, Flags::default()));
+            return Some(c.replace_with_icmp(inst, pred, [lhs_gep.ptr, rhs_gep.ptr], Flags::default()));
         }
     } else if same_shape {
         // If the GEPs only differ by one index, compare it.
@@ -450,8 +446,7 @@ fn fold_gep_icmp(
         match (first, differing.next()) {
             // The same GEP: no comparison is needed.
             (None, _) => {
-                let i1 = c.context.types.int(1);
-                return Some(Visit::Replace(c.int(i1, u128::from(pred.true_when_equal()))));
+                return Some(Visit::Replace(c.bool_like(inst, u128::from(pred.true_when_equal()))));
             }
             // Note that nowrap flags are always needed when comparing two
             // indices.
@@ -920,12 +915,11 @@ fn fold_icmp_with_dominating_icmp(
         let dominating_cr = ConstantRange::make_exact_icmp_region(on_edge, width, dom_value);
         let intersection = dominating_cr.intersect_with(&cr, PreferredRangeType::Smallest);
         let difference = dominating_cr.difference(&cr);
-        let i1 = c.context.types.int(1);
         if intersection.is_empty_set() {
-            return Some(Visit::Replace(c.int(i1, 0)));
+            return Some(Visit::Replace(c.bool_like(inst, 0)));
         }
         if difference.is_empty_set() {
-            return Some(Visit::Replace(c.int(i1, 1)));
+            return Some(Visit::Replace(c.bool_like(inst, 1)));
         }
         // Canonicalizing a sign bit comparison that a branch uses pessimizes
         // codegen: a branch on zero instead of a test and branch.
@@ -998,8 +992,7 @@ fn canonicalize_cmp_with_constant(
     let _ = width;
     let new = c.int(ty, new_bits);
     let flags = if new_same_sign { Flags::SAMESIGN } else { Flags::default() };
-    let i1 = c.context.types.int(1);
-    Some(c.replace_with_new(inst, Opcode::ICmp(new_pred), i1, vec![op0, new], flags))
+    Some(c.replace_with_icmp(inst, new_pred, [op0, new], flags))
 }
 
 /// The bits `a pred b` compares: `ICmpInst::compare(KnownBits, KnownBits,
@@ -1108,18 +1101,16 @@ fn fold_icmp_using_known_bits(
     }
     let is_constant = |operand: Operand| matches!(operand, Operand::Constant(_));
     let keep = if same_sign { Flags::SAMESIGN } else { Flags::default() };
-    let i1 = c.context.types.int(1);
     if !is_constant(op0) && known0.is_constant() {
         let value = c.int(ty, known0.constant_value());
-        return Some(c.replace_with_new(inst, Opcode::ICmp(pred), i1, vec![value, op1], keep));
+        return Some(c.replace_with_icmp(inst, pred, [value, op1], keep));
     }
     if !is_constant(op1) && known1.is_constant() {
         let value = c.int(ty, known1.constant_value());
-        return Some(c.replace_with_new(inst, Opcode::ICmp(pred), i1, vec![op0, value], keep));
+        return Some(c.replace_with_icmp(inst, pred, [op0, value], keep));
     }
     if let Some(res) = compare_known(pred, &known0, &known1) {
-        let i1 = c.context.types.int(1);
-        return Some(Visit::Replace(c.int(i1, u128::from(res))));
+        return Some(Visit::Replace(c.bool_like(inst, u128::from(res))));
     }
     // Given the known and unknown bits, compute a range that the LHS could be
     // in. Compute the Min, Max and RHS values based on the known bits. For the
@@ -1429,10 +1420,9 @@ fn fold_sub_add_pair(
     }
     let ty = c.type_of(y);
     let zero = c.int(ty, 0);
-    let i1 = c.context.types.int(1);
     let keep =
         if c.function.instruction(inst).flags.contains(Flags::SAMESIGN) { Flags::SAMESIGN } else { Flags::default() };
-    Some(c.replace_with_new(inst, Opcode::ICmp(matched.swapped()), i1, vec![y, zero], keep))
+    Some(c.replace_with_icmp(inst, matched.swapped(), [y, zero], keep))
 }
 
 /// The two folds of a `umax` against its own complement in `visitICmpInst`

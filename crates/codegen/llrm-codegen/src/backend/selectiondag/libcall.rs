@@ -203,6 +203,7 @@ pub fn c_lib_call_on(
                     integer: !is_float(vt),
                     pointer: false,
                     floating: is_float(vt),
+                    vector: false,
                     memory: false,
                 },
                 slot,
