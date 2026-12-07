@@ -300,6 +300,12 @@ enum Claim {
     Widened(EVT, Vec<i32>),
     /// `X86ISD::PSHUFD` of a single input, by the `v4i32` mask.
     Pshufd(Vec<i32>),
+    /// `X86ISD::SHUFP`: the low lanes from one input, the high from the other
+    /// (swapped when `swap`), by the `v4i32` mask within each.
+    Shufp {
+        within: Vec<i32>,
+        swap: bool,
+    },
 }
 
 /// `canWidenShuffleElements`: every pair of lanes is one lane of twice the
@@ -370,8 +376,10 @@ fn wants_commute(mask: &[i32]) -> bool {
 ///   and bit mask all need an undef or zeroable lane, so the mask reaches
 ///   `lowerShuffleWithUNPCK`.
 ///
-/// DEVIATE X86V3, narrowed: any other mask (an undef lane with two inputs, no
-/// unpack equivalent, `shufps`, the words and bytes beyond the compaction)
+/// - Two inputs, no unpack, halves of one input each: `shufps`.
+///
+/// DEVIATE X86V3, narrowed: any other mask (an undef lane with two inputs, a
+/// mixed half, `movss`, the words and bytes beyond the compaction)
 /// is not claimed; `isShuffleEquivalent` compares indices only.
 fn shuffle_claim(
     vt: EVT,
@@ -409,10 +417,39 @@ fn shuffle_claim(
     let canonical = wants_commute(mask);
     let mask = if canonical { commute_mask(mask) } else { mask.to_vec() };
     let (low, high) = (unpack_mask(mask.len(), false), unpack_mask(mask.len(), true));
-    [(&low, false, false), (&high, true, false), (&commute_mask(&low), false, true), (&commute_mask(&high), true, true)]
-        .into_iter()
-        .find(|(expected, _, _)| mask == **expected)
-        .map(|(_, high, commuted)| Claim::Instruction { high, swap: canonical ^ commuted })
+    let unpack = [
+        (&low, false, false),
+        (&high, true, false),
+        (&commute_mask(&low), false, true),
+        (&commute_mask(&high), true, true),
+    ]
+    .into_iter()
+    .find(|(expected, _, _)| mask == **expected)
+    .map(|(_, high, commuted)| Claim::Instruction { high, swap: canonical ^ commuted });
+    unpack.or_else(|| single_shufps(&mask, canonical))
+}
+
+/// `lowerV4I32Shuffle`'s last resort for a mask whose halves each read one
+/// input (`isSingleSHUFPSMask`): `lowerShuffleWithSHUFPS`, two lanes of each.
+/// `lowerV4F32Shuffle` takes `<4,1,2,3>` as `movss` before it, so a mask with
+/// one lane of the second input is not claimed.
+fn single_shufps(
+    mask: &[i32],
+    canonical: bool,
+) -> Option<Claim> {
+    if mask.len() != 4 {
+        return None;
+    }
+    let from_second = |at: i32| at >= 4;
+    if from_second(mask[0]) != from_second(mask[1]) || from_second(mask[2]) != from_second(mask[3]) {
+        return None;
+    }
+    if from_second(mask[0]) == from_second(mask[2]) {
+        return None;
+    }
+    // The low half's input is the first operand.
+    let swap = canonical ^ from_second(mask[0]);
+    Some(Claim::Shufp { within: mask.iter().map(|&at| at % 4).collect(), swap })
 }
 
 /// `lowerV4I32Shuffle`'s single input: a mask that is not one lane repeated
@@ -483,5 +520,13 @@ fn lower_claimed_shuffle(
             Some(reinterpreted(dag, vt, shuffled))
         }
         Claim::Pshufd(_) => None,
+        Claim::Shufp { within, swap } => {
+            let floats = EVT::Simple(MVT::V4F32);
+            let (a, b) = if swap { (v2, v1) } else { (v1, v2) };
+            let (a, b) = (reinterpreted(dag, floats, a), reinterpreted(dag, floats, b));
+            let imm = dag.get_constant_with(v4_shuffle_imm(&within) as u128, EVT::I8, true, false);
+            let shuffled = dag.get_node(x86isd::SHUFP, floats, &[a, b, imm]);
+            Some(reinterpreted(dag, vt, shuffled))
+        }
     }
 }

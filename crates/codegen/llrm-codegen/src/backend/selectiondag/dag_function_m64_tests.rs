@@ -1881,6 +1881,35 @@ fn an_m64_one_input_shuffle_of_dwords_is_one_pshufd_not_the_stack() {
     }
 }
 
+/// A shuffle taking two lanes of each `<4 x i32>` in no unpack order was
+/// expanded to its lanes through the stack; `lowerShuffleWithSHUFPS` is one
+/// `shufps`.
+#[test]
+fn an_m64_two_lanes_of_each_input_is_one_shufps_not_the_stack() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    for mask in ["<i32 1, i32 0, i32 6, i32 7>", "<i32 6, i32 7, i32 1, i32 0>"] {
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %q) {{\n  %a = load <4 x i32>, ptr %q, align 16\n  \
+             %r = getelementptr <4 x i32>, ptr %q, i64 1\n  %b = load <4 x i32>, ptr %r, align 16\n  \
+             %s = shufflevector <4 x i32> %a, <4 x i32> %b, <4 x i32> {mask}\n  \
+             store <4 x i32> %s, ptr %p, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let named = |name: &str| {
+            done.body
+                .insns()
+                .iter()
+                .filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name)))
+                .count()
+        };
+        assert_eq!(named("shufps"), 1, "{mask}");
+        assert!(done.body.insns().len() <= 6, "{mask}: {} instructions", done.body.insns().len());
+    }
+}
+
 /// `insertelement` at a variable index was refused ("an insertelement at a
 /// variable index"), so a vector filled lane by lane in a loop did not compile.
 /// The pin spills the vector, stores the lane at the clamped, scaled index and
