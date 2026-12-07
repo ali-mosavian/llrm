@@ -28,7 +28,7 @@ div_constants_long	13694	16586	16586	11588
 div_constants_short	9433	16293	16293	8993
 div_constants_ulong	8859	11335	11335	7364
 double_across_a_call_result	7263	7263	7263	7312
-double_across_a_call_result_f32	2700	2700	2700	2715
+double_across_a_call_result_f32	2358	2358	2358	2373
 double_against_int	59	59	59	51
 double_to_int64	56	56	56	56
 double_to_uint64	881	944	944	878
@@ -37,8 +37,8 @@ early_exit_index	609	609	609	609
 early_exit_widths	1048	1048	1048	1048
 extension_chain_fused	47	47	47	47
 f64_divide_mantissa_ge	6770	6770	6770	6711
-fcmp_all	19548	14862	14862	19343
-fcmp_pair_shared	8118	8118	8118	8118
+fcmp_all	19048	14362	14362	18843
+fcmp_pair_shared	7618	7618	7618	7618
 fill_nest	367	400	400	367
 fix_unsigned64	729	789	789	729
 fixed_point	8363	7812	7812	7766
@@ -60,7 +60,7 @@ initialized_then_escapes	245	245	245	245
 inlined_tail_call_keeps_frame_stores	55	55	55	55
 int64_division	3496	62	62	62
 int64_divmod_edges	5346	5387	5387	4941
-int_compared_with_float	4741	4741	4741	4710
+int_compared_with_float	4477	4477	4477	4446
 known_loads_walks	2015	1833	2552	1871
 licm_duplicate_phi_input	277	277	277	277
 licm_graph_callee_footprint	271	271	271	271
@@ -68,7 +68,7 @@ local_initializers	71	71	71	71
 logical_value	28	28	28	28
 long_compare_chain	2263	2261	2261	2224
 long_double_arguments	6625	6625	6625	6608
-long_double_arguments_f32	2284	2284	2284	2248
+long_double_arguments_f32	1942	1942	1942	1906
 long_double_constant_store	47	325	325	47
 long_double_layout	70	70	70	62
 long_double_variadic	6978	7307	7307	6977
@@ -86,7 +86,7 @@ memory_expansion	33012	33380	33380	30167
 mul_constants	5235	8333	8333	2483
 mul_words_to_long	258	324	324	258
 object_extent_loop	8823	8823	8823	8823
-object_extent_loop_f32	2687	2687	2687	2687
+object_extent_loop_f32	2479	2479	2479	2479
 old_style_extra_args	333	333	333	324
 os_locals_between_pushes	841	1250	1250	784
 over_aligned_local_after_even_pushes	2053	1938	1938	1868
@@ -101,7 +101,7 @@ recursive_stack_args	533	684	684	638
 register_args_truncate	17	17	17	17
 register_upper_half	493	493	493	493
 rep_count	257	257	257	224
-rint_libcall	9042	9087	9087	9042
+rint_libcall	8280	8325	8325	8280
 rotate_small	80	80	80	72
 sat_builtins	1684	1684	1684	1684
 sat_sub_u64_shared_compare	245	245	245	245
@@ -120,7 +120,7 @@ shuttle_value	111	111	111	110
 sibling_call_callees	72	72	72	72
 signbit_idioms	3163	4479	4479	3163
 soft_double_add_sub	6666	6666	6666	6649
-soft_double_add_sub_f32	2190	2190	2190	2177
+soft_double_add_sub_f32	1857	1857	1857	1844
 spill_store_order	410	410	394	410
 split_loops	295	523	523	295
 ssub_sat_i64_loop	329	329	329	329
@@ -158,7 +158,7 @@ word_compares	455	455	455	455
 word_sign_zero_guard	588	588	588	588
 wrapv_overflow_check	57	57	57	48
 write_through_parameter	48	48	48	43
-x87_arguments	10125	10038	10038	10024
-x87rotate	2742	2742	2742	2742
+x87_arguments	9363	9276	9276	9262
+x87rotate	2400	2400	2400	2400
 zeroed_compound_literal	351	352	352	352
 zz_f	45	45	45	41
