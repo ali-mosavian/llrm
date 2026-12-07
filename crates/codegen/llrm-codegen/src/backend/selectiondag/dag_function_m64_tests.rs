@@ -2506,3 +2506,40 @@ fn an_m64_chain_of_one_input_shuffles_is_composed() {
         .count();
     assert_eq!(shuffles, 2);
 }
+
+/// Mixed dword masks of two inputs went lane by lane, and word masks that one
+/// permute of an unpack or a blend gives paid two permutes and a three
+/// instruction blend. Pin llc has no `pand` for these.
+#[test]
+fn an_m64_two_input_shuffle_takes_the_pins_shorter_forms() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let cases: [(&str, &[i32], usize); 5] = [
+        ("<4 x i32>", &[0, 5, 2, 7], 8),
+        ("<4 x i32>", &[6, 1, 0, 3], 8),
+        ("<2 x i64>", &[0, 3], 8),
+        ("<8 x i16>", &[1, 9, 3, 11, 5, 13, 7, 15], 12),
+        ("<8 x i16>", &[9, 0, 11, 2, 13, 4, 15, 6], 12),
+    ];
+    for (ty, mask, most) in cases {
+        let lanes = mask.len();
+        let mask = mask.iter().map(|at| format!("i32 {at}")).collect::<Vec<_>>().join(", ");
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %q) {{\n  %a = load {ty}, ptr %q, align 16\n  \
+             %r = getelementptr {ty}, ptr %q, i64 1\n  %b = load {ty}, ptr %r, align 16\n  \
+             %s = shufflevector {ty} %a, {ty} %b, <{lanes} x i32> <{mask}>\n  store {ty} %s, ptr %p, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let named = |name: &str| {
+            done.body
+                .insns()
+                .iter()
+                .filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name)))
+                .count()
+        };
+        assert_eq!(named("movd") + named("pand"), 0, "{ty} {mask}");
+        assert!(done.body.insns().len() <= most, "{ty} {mask}: {} instructions", done.body.insns().len());
+    }
+}
