@@ -168,8 +168,8 @@ def one(job):
 if __name__ == "__main__":
     cc1, level, out = sys.argv[1:4]; names = sys.argv[4:]; CC1 = cc1
     WORK = tempfile.mkdtemp(prefix="g6progs-"); lib = Path(WORK) / "lib"; lib.mkdir(); rt_library(lib)
-    pass82 = [x.strip() for x in open(ROOT / "tools" / "6502" / "pass82.txt")]
-    srcs = [SRC / f"{n}.c" for n in (names or pass82)]
+    import corpus_targets
+    srcs = [SRC / f"{n}.c" for n in (names or corpus_targets.programs("6502-sim65", SRC, listed_only=True))]
     with ThreadPoolExecutor(4) as pool: res = list(pool.map(one, [(s, level, lib) for s in srcs]))
     json.dump(res, open(out + ".json", "w"), indent=1)
     open(out, "w").write("".join(f"{n}\tgcc\t{d['bytes']}\t{d['clks']}\n" for n, v, d in res if v == "PASS"))

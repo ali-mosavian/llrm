@@ -1,7 +1,7 @@
 //! Interprocedural sparse conditional constant propagation. A translation of
 //! LLVM's
 //! [`runIPSCCP`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L108)
-//! (d1106deb71cc) without function specialisation: one solve over every body
+//! (d1106deb71cc) with function specialisation: one solve over every body
 //! of a module, then the rewrites. What a body's callers pass becomes its
 //! arguments' constants and `range` attributes, what it returns reaches each
 //! call, and a global only ever stored one value is read as that value.
@@ -34,11 +34,9 @@
 //! ```
 //!
 //! # DEVIATEs
-//! 1. No `FunctionSpecializer`
-//!    ([L161](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L161),
-//!    on wherever ipsccp runs in the pin bar LTO pre-link):
-//!    [`crate::sccpsolver`] DEVIATE 2. Exit: none while it specialises nothing
-//!    on the corpus (pin, 202 files, O2 and O3, 2026-11-07).
+//! 1. [`crate::functionspecialization`] is the pin's `FunctionSpecializer`, run
+//!    after the solve as `runIPSCCP` does (`funcspec-max-iters` 10); its own
+//!    DEVIATEs are listed there.
 //! 2. The solve is per module of a program, and
 //!    `canTrackArgumentsInterprocedurally`
 //!    ([L133](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L133))
@@ -68,6 +66,12 @@
 //!    [L256](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L256)).
 //! 7. `getMRVFunctionsTracked` is visited in module order (a `SmallPtrSet` in
 //!    the pin); which returns are zapped does not depend on it.
+//! 9. DEVIATE IPSCCP-DEAD-FN midend 2026-12-31 (row IPSCCP-DEAD-FN): a function
+//!    the specializer found dead is not erased (erasing renumbers the module's
+//!    globals under the program pass's analyses and the ids this pass returns):
+//!    its entry never runs, so the rewrite empties it to `unreachable`, the
+//!    calls left to it are poison, and GlobalDCE deletes it. Exit: a module
+//!    global erase.
 //! 8. What [`run_ipsccp`] returns is every body it edited; the pin's
 //!    `MadeChanges` leaves out a non-pointer argument replaced
 //!    ([L199](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L199)).
@@ -105,6 +109,7 @@ use llrm_mir::program::Program;
 use llrm_mir::types::Type;
 use llrm_mir::valuetracking::AssumptionCache;
 
+use crate::functionspecialization::{FunctionSpecializer, Memo, Options, Run};
 use crate::local;
 use crate::predicateinfo::PredicateInfo;
 use crate::sccp::{Rewrite, can_track_returns, has_exact_definition, infer_attribute, remove_ssa_copies};
@@ -112,25 +117,43 @@ use crate::sccpsolver::{ModuleEnv, Results, Solver, is_replaceable_constant};
 
 /// `runIPSCCP` over each module of `program`; the bodies it changed.
 pub fn run_ipsccp(program: &mut Program) -> BTreeSet<Defined> {
-    solved_each(program, false, |program, at| {
+    run_ipsccp_options(program, Options::default())
+}
+
+/// [`run_ipsccp`] with the specializer's `funcspec-*` options set.
+pub fn run_ipsccp_options(
+    program: &mut Program,
+    options: Options,
+) -> BTreeSet<Defined> {
+    solved_each(program, false, options, |program, at| {
         Rc::new(Outer::of(&program.modules[at], Some(Rc::clone(&program.target))))
     })
 }
 
 /// [`run_ipsccp`], each module's outer view the one `modules` holds. The
-/// caller reports the bodies it changed. `size`: the code is sized for bytes
-/// (-Os), where a target may turn its sign-keeping widening (REC5-1) off.
+/// caller reports the bodies it changed. `threshold.single`: the code is sized
+/// for bytes (-Os), where a target may turn its sign-keeping widening (REC5-1)
+/// off; its level (-O3) lets a target lower the specializer's minimum size.
 pub fn run_ipsccp_with(
     program: &mut Program,
     modules: &mut [ModuleAnalyses],
-    size: bool,
+    threshold: crate::inline::Threshold,
 ) -> BTreeSet<Defined> {
-    solved_each(program, size, |program, at| modules[at].outer(&program.modules[at]))
+    // DEVIATE FUNCSPEC-O3 (see `Tuning::funcspec_min_function_size_at_o3`).
+    let mut options = Options::default();
+    if threshold.level() == Some(3)
+        && let Some(minimum) = program.target.tti().and_then(|tti| tti.funcspec_min_function_size_at_o3())
+    {
+        options.min_function_size = minimum;
+    }
+    let size = threshold.single;
+    solved_each(program, size, options, |program, at| modules[at].outer(&program.modules[at]))
 }
 
 fn solved_each(
     program: &mut Program,
     size: bool,
+    options: Options,
     mut outer_of: impl FnMut(&Program, usize) -> Rc<Outer>,
 ) -> BTreeSet<Defined> {
     let mut changed = BTreeSet::new();
@@ -141,8 +164,10 @@ fn solved_each(
             .target
             .tti()
             .is_some_and(|tti| tti.ipsccp_widen_keeps_sign() && (!size || tti.ipsccp_widen_keeps_sign_at_size()));
+        let target = Rc::clone(&program.target);
+        let tti = target.tti();
         let Program { modules, layout, .. } = &mut *program;
-        for id in run_on_module(&mut modules[at], layout, &outer, &private, keeps_sign) {
+        for id in run_on_module(&mut modules[at], layout, &outer, &private, keeps_sign, tti.as_deref(), options) {
             changed.insert((at, id));
         }
     }
@@ -246,8 +271,10 @@ fn run_on_module(
     outer: &Outer,
     private: &BTreeSet<GlobalId>,
     keeps_sign: bool,
+    tti: Option<&dyn llrm_mir::tti::Tti>,
+    options: Options,
 ) -> BTreeSet<GlobalId> {
-    let ids: Vec<GlobalId> =
+    let mut ids: Vec<GlobalId> =
         module.functions().filter(|(_, _, function)| !function.is_declaration()).map(|(id, _, _)| id).collect();
     if ids.is_empty() {
         return BTreeSet::new();
@@ -268,7 +295,8 @@ fn run_on_module(
         tracks_arguments.push(private.contains(&id) && has_exact_definition(linkage, function));
     }
     let globals_tracked = trackable_globals(module);
-    let solved = {
+    let specialising = tti.is_some();
+    let first = {
         let Module { context, globals, metadata, .. } = &mut *module;
         let functions = ids
             .iter()
@@ -300,7 +328,33 @@ fn run_on_module(
         }
         // Solve for constants.
         solver.solve_while_resolved_undefs_in();
-        solver.into_module_results()
+        if specialising { Err(solver.suspend()) } else { Ok(solver.into_module_results()) }
+    };
+    let mut specializer = FunctionSpecializer::new(options);
+    let solved = match first {
+        Ok(solved) => solved,
+        Err(suspended) => {
+            let callees = llrm_mir::memory::callees(module);
+            let mut run = Run {
+                module: &mut *module,
+                layout,
+                tti: tti.expect("a target with a TTI"),
+                callees: &callees,
+                ids: &mut ids,
+                predicates: &mut predicates,
+                suspended: Some(suspended),
+            };
+            let mut memo = Memo::default();
+            // `while (Iters++ < FuncSpecMaxIters && Specializer.run())`.
+            let mut iterations = 0;
+            while iterations < options.max_iters {
+                iterations += 1;
+                if !specializer.run(&mut run, &mut memo) {
+                    break;
+                }
+            }
+            run.finish()
+        }
     };
 
     // Iterate over all of the instructions in the module, replacing them with
@@ -380,6 +434,26 @@ fn run_on_module(
         results.push(rewrite.results);
         if made {
             changed.insert(id);
+        }
+    }
+    // `removeDeadFunctions`: the calls that were proven unreachable once and
+    // are left name a dead function; they are poison. The function itself is
+    // empty (its entry never runs) and stays for GlobalDCE (DEVIATE 9).
+    for &dead in &specializer.dead_functions {
+        let mut calls = Calls::default();
+        for (at, call) in calls.to(module, dead) {
+            let (_, function) = body_mut(module, at);
+            let Some(result) = function.instruction(call).result else {
+                function.erase(call).expect("a call without uses");
+                changed.insert(at);
+                continue;
+            };
+            let ty = function.instruction(call).ty;
+            let poison = module.context.constant(Constant { ty, kind: ConstantKind::Poison });
+            let (_, function) = body_mut(module, at);
+            function.replace_all_uses_with(result, Operand::Constant(poison));
+            function.erase(call).expect("its uses were replaced");
+            changed.insert(at);
         }
     }
     let mut calls = Calls::default();
