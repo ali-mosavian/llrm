@@ -6831,7 +6831,8 @@ fn precse_of(text: &str) -> (crate::model::lir::LirBody, crate::model::lir::LirB
 
 /// A load of a constant table at the same index in two blocks was made twice:
 /// MachineCSE shares a load of invariant memory
-/// (`isDereferenceableInvariantLoad`).
+/// (`isDereferenceableInvariantLoad`). The loads are read by `sub b, a`, which
+/// folds neither, as a fold would hide the second one.
 #[test]
 fn test_a_load_of_a_constant_table_in_two_blocks_is_made_once() {
     let text = "@tab = constant [4 x i16] [i16 1, i16 2, i16 3, i16 4]
@@ -6843,7 +6844,7 @@ entry:
 t:
   %q = getelementptr [4 x i16], ptr @tab, i16 0, i16 %n
   %b = load i16, ptr %q
-  %s = add i16 %a, %b
+  %s = sub i16 %b, %a
   ret i16 %s
 e:
   ret i16 %a
@@ -6868,7 +6869,7 @@ entry:
 t:
   %q = getelementptr [4 x i16], ptr @tab, i16 0, i16 %n
   %b = load i16, ptr %q, !invariant.load !0
-  %s = add i16 %a, %b
+  %s = sub i16 %b, %a
   ret i16 %s
 e:
   ret i16 %a
@@ -6892,7 +6893,7 @@ entry:
 t:
   %q = getelementptr [4 x i16], ptr @tab, i16 0, i16 %n
   %b = load i16, ptr %q
-  %s = add i16 %a, %b
+  %s = sub i16 %b, %a
   ret i16 %s
 e:
   ret i16 %a
