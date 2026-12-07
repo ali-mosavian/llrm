@@ -509,6 +509,12 @@ pub struct Tuning {
     /// wide (`slots::width_rule_allows`); false: the pin's `ColorSlot`,
     /// which shares any two slots whose ranges do not overlap.
     pub slots_loop_width_rule: bool,
+    /// DEVIATE LSR-CONST (owner x86-m64, exit 2026-12-31): a constant in a
+    /// formula's setup costs one, as in LLVM 20.1.8 (`getSetupCost`); the pin
+    /// charges it by `getIntImmCost` (a free 0 costs nothing), which makes
+    /// `{0,+,1}` beat `{-1,+,1}` where clang 20 keeps the post-incremented
+    /// index.
+    pub lsr_constant_setup_is_one: bool,
     /// Deviations CARRY-SI-M16 (exit 2026-12-31) and CARRY-SI-M64 (its own
     /// exit, at its site): the coalescer's slot indexes reach the allocator
     /// through the pre-RA scheduler with the entries its erased and moved
@@ -1107,6 +1113,7 @@ impl Tuning {
         x87_zero_fill_at_size: false,
         slots_loop_width_rule: false,
         carry_slot_indexes: true,
+        lsr_constant_setup_is_one: false,
         address_reference_milliweight: 1000,
         unroll_recurrence_veto: false,
         threads_by_relation: false,

@@ -1743,6 +1743,10 @@ impl Tti for X86 {
         self.tuning.vectorize_at_size && (self.vector_values() || !self.word_vectors)
     }
 
+    fn lsr_constant_setup_is_one(&self) -> bool {
+        self.tuning.lsr_constant_setup_is_one
+    }
+
     fn should_maximize_vector_bandwidth(&self) -> bool {
         self.tuning.maximize_vector_bandwidth
     }
