@@ -4,7 +4,7 @@ A link order that followed set iteration (PYTHONHASHSEED) moved code across page
 same runtime, 201888 clocks under seed 0 and 201946 under seed 3 (2026-11-06), a +58 clock floor on every "worse cell" claim.
 ours_cr.py without OURS_RT used a stale default runtime (/tmp/nv/w6/mos_rt_28a5.s): 8 programs failed to link at -O1..-O3
 (the folded sweep, 2026-11-05) and an A/B could have compared one side against the wrong runtime. It must refuse and say why."""
-import os, re, shutil, subprocess, sys, tempfile, unittest
+import os, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock
 from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -108,10 +108,27 @@ CORPUS = os.environ.get("OURS_CORPUS", os.path.join(ROOT, "tests", "run", "c"))
 OVERLAY = os.path.join(HERE, "overlay")
 
 class Corpus(unittest.TestCase):
-    """The 82-program table is measured on tests/run/c; a second copy drifted from it in 4 files (2026-11-06) and a number on it is
+    """The program table is measured on tests/run/c; a second copy drifted from it in 4 files (2026-11-06) and a number on it is
     not a number on the repo corpus. Only what must differ lives in overlay/."""
-    def test_every_program_is_in_the_corpus_or_the_overlay(self):
-        for name in open(os.path.join(HERE, "pass82.txt")).read().split():
+    def test_the_default_program_set_is_the_corpus_not_a_list(self):
+        """ours_cr, the ratchet and prog_bars read tools/6502/pass82.txt, a list frozen at 86 names on 2026-11-07, while the corpus grew
+        to 165 programs for the 6502: volatile_bitfield_aligned (the comparable twin of a red cell) and 83 more were in no scoreboard
+        cell and no ratchet ceiling (found 2026-12-07). The set comes from corpus_targets.programs, and no second list exists."""
+        sys.path.insert(0, os.path.join(HERE, ".."))
+        import corpus_targets, importlib.util
+        with tempfile.TemporaryDirectory() as tmp:
+            rt = os.path.join(tmp, "mos_rt.s"); open(rt, "w").write("")
+            with unittest.mock.patch.dict(os.environ, {"OURS_RT": rt}):
+                spec = importlib.util.spec_from_file_location("ours_cr_default", os.path.join(HERE, "ours_cr.py"))
+                module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        names = module.default_programs()
+        self.assertIn("volatile_bitfield_aligned", names)
+        self.assertEqual(names, corpus_targets.programs("6502-sim65", Path(CORPUS), listed_only=True))
+        self.assertFalse(os.path.exists(os.path.join(HERE, "pass82.txt")), "pass82.txt is a second list of the programs")
+        sys.path.insert(0, HERE)
+        import prog_bars
+        self.assertEqual(prog_bars.programs(), names)
+        for name in names:
             home = OVERLAY if os.path.exists(os.path.join(OVERLAY, name + ".c")) else CORPUS
             for ext in ("c", "out"):
                 self.assertTrue(os.path.exists(os.path.join(home, f"{name}.{ext}")), f"{name}.{ext} is in neither {CORPUS} nor the overlay")
