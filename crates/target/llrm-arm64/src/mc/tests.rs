@@ -9,16 +9,20 @@ use std::process::Command;
 use super::encode::encode;
 use super::inst::*;
 
-pub(crate) fn pinned_mc() -> Option<String> {
+/// The pinned LLVM's `tool`. A missing one is an environment fault: the tests
+/// skipped without it, and `branches` stayed broken unseen.
+pub(crate) fn pinned(tool: &str) -> String {
     let build = std::env::var("LLVM_BUILD")
         .unwrap_or_else(|_| format!("{}/scratch/llvm-build-aarch64", std::env::var("HOME").unwrap_or_default()));
-    let path = format!("{build}/bin/llvm-mc");
-    if !Path::new(&path).exists() {
-        return None;
+    for name in ["llvm-mc", tool] {
+        assert!(
+            Path::new(&format!("{build}/bin/{name}")).exists(),
+            "environment fault: {build}/bin/{name} is missing; build it with `ninja -C {build} {name}`"
+        );
     }
-    let version = Command::new(&path).arg("--version").output().ok()?;
+    let version = Command::new(format!("{build}/bin/llvm-mc")).arg("--version").output().unwrap();
     assert!(String::from_utf8_lossy(&version.stdout).contains("24.0.0git"), "not the pinned LLVM");
-    Some(path)
+    format!("{build}/bin/{tool}")
 }
 
 /// A byte as `-show-encoding` spells it: `0x91`, `0x90'A'` and `0b100101AA`
@@ -78,10 +82,7 @@ pub(crate) fn assembled(
 }
 
 fn check(insts: &[Inst]) {
-    let Some(mc) = pinned_mc() else {
-        eprintln!("skipped: no pinned LLVM with AArch64");
-        return;
-    };
+    let mc = pinned("llvm-mc");
     let lines: Vec<String> = insts.iter().map(|one| one.to_string()).collect();
     let theirs = assembled(&mc, &lines);
     let mine: Vec<Result<u32, String>> =
