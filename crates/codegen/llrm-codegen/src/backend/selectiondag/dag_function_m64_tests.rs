@@ -1847,6 +1847,40 @@ fn an_m64_unpack_mask_of_two_inputs_is_one_punpck_not_the_stack() {
     }
 }
 
+/// A shuffle of one `<4 x i32>` or `<2 x i64>` (a reversal, the lanes of a
+/// pair swapped) was expanded to its lanes through the stack; `PSHUFD` is one
+/// instruction, with the immediate `getV4X86ShuffleImm` makes (`{0,0,1,1}` for
+/// a mask that fits it with an undef lane).
+#[test]
+fn an_m64_one_input_shuffle_of_dwords_is_one_pshufd_not_the_stack() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let cases: [(&str, &str); 3] = [
+        ("<4 x i32>", "<i32 3, i32 2, i32 1, i32 0>"),
+        ("<2 x i64>", "<i32 1, i32 0>"),
+        ("<4 x i32>", "<i32 0, i32 0, i32 undef, i32 1>"),
+    ];
+    for (ty, mask) in cases {
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %q) {{\n  %a = load {ty}, ptr %q, align 16\n  \
+             %s = shufflevector {ty} %a, {ty} poison, <{n} x i32> {mask}\n  store {ty} %s, ptr %p, align 16\n  ret void\n}}\n",
+            n = mask.matches("i32").count()
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let named = |name: &str| {
+            done.body
+                .insns()
+                .iter()
+                .filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name)))
+                .count()
+        };
+        assert_eq!(named("pshufd"), 1, "{ty} {mask}");
+        assert!(done.body.insns().len() <= 5, "{ty} {mask}: {} instructions", done.body.insns().len());
+    }
+}
+
 /// `insertelement` at a variable index was refused ("an insertelement at a
 /// variable index"), so a vector filled lane by lane in a loop did not compile.
 /// The pin spills the vector, stores the lane at the clamped, scaled index and
