@@ -1,5 +1,6 @@
-//! `lowerVECTOR_SHUFFLE` for the 128-bit integer vectors on SSE2, the
-//! compaction masks only ([L16370][pin]): a shuffle that keeps every 2nd, 4th
+//! `lowerVECTOR_SHUFFLE` for the 128-bit integer vectors on SSE2, the unpack
+//! masks of two inputs (`lowerShuffleWithUNPCK`, after the widening) and the
+//! compaction masks ([L16370][pin]): a shuffle that keeps every 2nd, 4th
 //! or 8th lane, which is how a vector of wide lanes is truncated.
 //!
 //! - `lowerShuffleWithPACK`: the mask is `packus`/`packss` of the inputs when
@@ -26,7 +27,7 @@ use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
 
 use super::x86_lowering::{reinterpreted, v128, x86isd};
 
-/// `lowerVECTOR_SHUFFLE` of a `v16i8` or `v8i16`.
+/// `lowerVECTOR_SHUFFLE` of a 128-bit integer vector.
 pub(super) fn lower_vector_shuffle(
     dag: &mut SelectionDAG,
     node: SDValue,
@@ -34,6 +35,9 @@ pub(super) fn lower_vector_shuffle(
     let vt = dag.value_type(node);
     let (v1, v2) = (dag.operand(node, 0), dag.operand(node, 1));
     let mask = dag.shuffle_mask(node).to_vec();
+    if let Some(unpacked) = lower_unpack_shuffle(dag, vt, v1, v2, &mask) {
+        return Some(unpacked);
+    }
     if !matches!(vt, EVT::Simple(MVT::V16I8 | MVT::V8I16)) || !defines_two_sources(&mask) {
         return None;
     }
@@ -53,6 +57,9 @@ pub(super) fn lowers_in_registers(
     vt: EVT,
     mask: &[i32],
 ) -> bool {
+    if unpack_claim(vt, mask).is_some() {
+        return true;
+    }
     if !matches!(vt, EVT::Simple(MVT::V16I8 | MVT::V8I16)) || !defines_two_sources(mask) {
         return false;
     }
@@ -280,4 +287,146 @@ fn lower_v16i8_compaction(
         return Some(dag.get_node(x86isd::PACKUS, bytes, &[a, b]));
     }
     None
+}
+
+/// How `lowerVECTOR_SHUFFLE` places a two-input mask of whole lanes: the
+/// unpack that does it, or the same shuffle at lanes twice as wide.
+enum Unpack {
+    /// `X86ISD::UNPCKL`/`UNPCKH` of the inputs (swapped when `swap`).
+    Instruction {
+        high: bool,
+        swap: bool,
+    },
+    Widened(EVT, Vec<i32>),
+}
+
+/// `canWidenShuffleElements`: every pair of lanes is one lane of twice the
+/// width. No zero sentinel: the inputs' zero lanes are refused by the caller.
+fn widen_mask(mask: &[i32]) -> Option<Vec<i32>> {
+    mask.chunks(2)
+        .map(|pair| match (pair[0], pair[1]) {
+            (-1, -1) => Some(-1),
+            (-1, odd) if odd % 2 == 1 => Some(odd / 2),
+            (even, -1) if even % 2 == 0 => Some(even / 2),
+            (even, next) if even >= 0 && even % 2 == 0 && even + 1 == next => Some(even / 2),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `createUnpackShuffleMask` of a 128-bit vector, two inputs.
+fn unpack_mask(
+    lanes: usize,
+    high: bool,
+) -> Vec<i32> {
+    (0..lanes).map(|i| (i / 2 + if high { lanes / 2 } else { 0 } + (i % 2) * lanes) as i32).collect()
+}
+
+/// `ShuffleVectorSDNode::commuteMask`.
+fn commute_mask(mask: &[i32]) -> Vec<i32> {
+    let lanes = mask.len() as i32;
+    mask.iter()
+        .map(|&at| {
+            if at < 0 {
+                at
+            } else if at < lanes {
+                at + lanes
+            } else {
+                at - lanes
+            }
+        })
+        .collect()
+}
+
+/// `canonicalizeShuffleMaskWithCommute`: more lanes from the first input; on
+/// a tie fewer second-input lanes in the low half, then the lower index sum.
+fn wants_commute(mask: &[i32]) -> bool {
+    let lanes = mask.len() as i32;
+    let from_first = mask.iter().filter(|&&at| (0..lanes).contains(&at)).count();
+    let from_second = mask.iter().filter(|&&at| at >= lanes).count();
+    if from_second != from_first {
+        return from_second > from_first;
+    }
+    let low = &mask[..mask.len() / 2];
+    let low_second = low.iter().filter(|&&at| at >= lanes).count();
+    let low_first = low.iter().filter(|&&at| (0..lanes).contains(&at)).count();
+    if low_second != low_first {
+        return low_second > low_first;
+    }
+    let sum = |second: bool| -> usize {
+        mask.iter().enumerate().filter(|&(_, &at)| at >= 0 && (at >= lanes) == second).map(|(i, _)| i).sum()
+    };
+    sum(true) < sum(false)
+}
+
+/// What `lowerVECTOR_SHUFFLE` does with a two-input mask of defined lanes
+/// (SSE2): widen it when the lanes pair up, else `lowerV4I32Shuffle` and
+/// `lowerV2I64Shuffle`. Their zero or any extend, shifts, element insertion
+/// and bit mask all need an undef or zeroable lane, so a mask of defined lanes
+/// reaches `lowerShuffleWithUNPCK`. DEVIATE X86V3, narrowed: a mask with an
+/// undef lane, one input, or lanes no unpack matches is not claimed (the
+/// single-input `pshufd`, `shufps` and the permute-and-unpack are the next
+/// steps); `isShuffleEquivalent` compares indices only.
+fn unpack_claim(
+    vt: EVT,
+    mask: &[i32],
+) -> Option<Unpack> {
+    let lanes = mask.len() as i32;
+    let bits = vt.element().size_in_bits();
+    if !matches!(vt, EVT::Simple(MVT::V8I16 | MVT::V4I32 | MVT::V2I64)) || mask.iter().any(|&at| at < 0) {
+        return None;
+    }
+    if mask.iter().all(|&at| at < lanes) || mask.iter().all(|&at| at >= lanes) {
+        return None;
+    }
+    if bits < 64
+        && let Some(wide) = widen_mask(mask)
+    {
+        let wide_vt = v128(bits * 2);
+        return unpack_claim(wide_vt, &wide).map(|_| Unpack::Widened(wide_vt, wide));
+    }
+    if bits < 32 {
+        return None;
+    }
+    let canonical = wants_commute(mask);
+    let mask = if canonical { commute_mask(mask) } else { mask.to_vec() };
+    let (low, high) = (unpack_mask(mask.len(), false), unpack_mask(mask.len(), true));
+    [(&low, false, false), (&high, true, false), (&commute_mask(&low), false, true), (&commute_mask(&high), true, true)]
+        .into_iter()
+        .find(|(expected, _, _)| mask == **expected)
+        .map(|(_, high, commuted)| Unpack::Instruction { high, swap: canonical ^ commuted })
+}
+
+/// `lowerShuffleWithUNPCK` (and the widening before it) of a two-input
+/// shuffle of defined lanes; an input with a zero lane that the mask reads is
+/// left to the earlier matchers (insertion, shift, bit mask) the pin has.
+fn lower_unpack_shuffle(
+    dag: &mut SelectionDAG,
+    vt: EVT,
+    v1: SDValue,
+    v2: SDValue,
+    mask: &[i32],
+) -> Option<SDValue> {
+    if dag.is_undef(v1) || dag.is_undef(v2) {
+        return None;
+    }
+    let lanes = mask.len() as i32;
+    let reads_zero = |dag: &SelectionDAG, value: SDValue, lane: i32| {
+        dag.const_or_splat(value) == Some(0)
+            || (dag.opcode(value) == ISD::BuildVector && dag.constant(dag.operand(value, lane as usize)) == Some(0))
+    };
+    if mask.iter().any(|&at| at >= 0 && reads_zero(dag, if at < lanes { v1 } else { v2 }, at % lanes)) {
+        return None;
+    }
+    match unpack_claim(vt, mask)? {
+        Unpack::Widened(wide_vt, wide_mask) => {
+            let (a, b) = (reinterpreted(dag, wide_vt, v1), reinterpreted(dag, wide_vt, v2));
+            let shuffled = dag.get_vector_shuffle(wide_vt, a, b, &wide_mask);
+            Some(reinterpreted(dag, vt, shuffled))
+        }
+        Unpack::Instruction { high, swap } => {
+            let (a, b) = if swap { (v2, v1) } else { (v1, v2) };
+            Some(dag.get_node(if high { x86isd::UNPCKH } else { x86isd::UNPCKL }, vt, &[a, b]))
+        }
+    }
 }
