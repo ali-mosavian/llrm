@@ -1,9 +1,8 @@
 // RUN: llrm-cc %s -m64 -O1 -S -o /dev/stdout
 // A phi of `i`, `1 - i`, `i - 2`, ... met after one of its operands made `16 - i` a second counter in the 12-trip loop:
-// `sub rsp, 16` and a callee-saved push for it (div_constants_ulong -O1 4334 B against 4173 B).
+// `sub rsp, 16` for it (div_constants_ulong -O1 4334 B against 4173 B). `rbx` is saved either way, as by the pin.
 // CHECK-LABEL: c3 proc near
 // CHECK-NOT: sub rsp
-// CHECK-NOT: push rbx
 // CHECK: ret
 static unsigned long state = 2463534242UL;
 static unsigned long next(void) { state ^= state << 13; state ^= state >> 17; state ^= state << 5; return state; }
