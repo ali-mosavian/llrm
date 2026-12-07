@@ -1,6 +1,7 @@
 """The DEVIATE reader and scan (tools/deviate.py): a deviation names an owner and an exit; the one with an owner nobody has, no exit, or an exit in the past is a problem."""
 
 import datetime
+import subprocess
 
 import deviate
 
@@ -327,3 +328,18 @@ def test_a_retired_id_named_with_a_comma_is_not_a_site_of_the_live_one(tmp_path,
     found = deviate.declarations(["a.rs", "b.rs", "c.rs", "d.rs", "e.rs"])
     assert found["SC5"].sites == ["a.rs:1 (owner m68k, exit 2026-12-20)", "b.rs:1 (owner wasm, exit 2026-12-21)"]
     assert found["SC6"].sites == [] and found["SC6"].clash == ""
+
+
+def test_a_marker_in_any_tracked_file_is_read_not_only_in_listed_extensions(tmp_path, monkeypatch):
+    """CMC3 sat in `timings.times` with its exit 17 days past and no report: the scan took a list of extensions and no `machine/`."""
+    marked = ["crates/t/src/timings.times", "crates/t/src/registers.regs", "crates/t/src/family.isel", "machine/tune/x86/cpu.toml"]
+    for at, name in enumerate(marked):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"# DEVIATE SCAN-{at} (owner m68k, exit 2026-11-20): x\n")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    monkeypatch.setattr(deviate, "ROOT", tmp_path)
+    found = deviate.declarations()
+    assert sorted(found) == ["SCAN-0", "SCAN-1", "SCAN-2", "SCAN-3"]
+    assert problems(found["SCAN-0"]) == ["exit 2026-11-20 has passed"]
