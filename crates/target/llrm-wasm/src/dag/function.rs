@@ -254,6 +254,15 @@ pub fn select_function(
     );
     let mut info = FunctionLoweringInfo::new(function);
     info.with_module_tables(facts.tables(module, target.dag.dso_local_symbols));
+    llrm_codegen::backend::selectiondag::builder::raise_copy_destinations(
+        module,
+        function,
+        &layout,
+        &target,
+        &arch,
+        &convention,
+        &mut info,
+    );
     let (statics, stack_colors) = static_frame(module, function, &layout, &info)?;
     let alignments: Vec<u64> = statics.iter().map(|&(_, align)| align).collect();
     let alias = super::alias::IrAlias::new(module, function, &layout);
@@ -472,7 +481,7 @@ fn static_frame(
         let size = layout.alloc_size(types, allocated) * count;
         // `AI->getAlign()`; an alloca that states none has the type's preferred
         // one (the IR reader's default).
-        let align = align.map_or_else(|| layout.pref_align(types, allocated), u64::from);
+        let align = info.alloca_align(value, align.map_or_else(|| layout.pref_align(types, allocated), u64::from));
         sizes.push((value, size as i64, align as i64));
     }
     sizes.sort_by_key(|(value, _, _)| info.static_allocas[value]);

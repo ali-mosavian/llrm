@@ -663,11 +663,49 @@ impl Builder<'_> {
             return align;
         };
         let natural = self.target.stack_align.unwrap_or_else(|| self.arch.stack_alignment().max(1) as u64);
-        let mut raised = first;
+        // `DL.getABITypeAlign(MemOps[0])`: m68k aligns an `i32` to 2
+        let mut raised = self.layout.int_align(first as u32 * 8);
         while raised > align && raised > natural {
             raised /= 2;
         }
         align.max(raised)
+    }
+
+    /// `getMemcpyLoadsAndStores`' `DstAlignCanChange` for the static allocas:
+    /// each one a `memcpy` or `memmove` of constant length writes from its
+    /// start gets [`Self::copy_destination_alignment`], for the frame layout
+    /// that is made before the blocks are.
+    pub(super) fn raise_copy_destinations(&mut self) {
+        let opt_size = self.has_opt_size();
+        let function = self.function;
+        for &block in function.layout() {
+            for inst in function.iter_block(block) {
+                let instruction = function.instruction(inst);
+                let Opcode::Call(info) = &instruction.opcode else { continue };
+                let [Operand::Value(dst), _, Operand::Constant(size), .., Operand::Constant(callee)] =
+                    instruction.operands[..]
+                else {
+                    continue;
+                };
+                let ConstantKind::Global(callee) = self.module.context.get(callee).kind else { continue };
+                if !matches!(
+                    self.module.global(callee).intrinsic(),
+                    Some(Intrinsic::MemCpy | Intrinsic::MemMove)
+                )
+                    || !self.info.static_allocas.contains_key(&dst)
+                {
+                    continue;
+                }
+                let ConstantKind::Int(size) = self.module.context.get(size).kind else { continue };
+                let stated = Self::argument_alignment(info, 0);
+                let Ok(size) = u64::try_from(size) else { continue };
+                let raised = self.copy_destination_alignment(size, stated, opt_size);
+                if raised > stated {
+                    let raised = self.info.alloca_align(dst, raised);
+                    self.info.raised_aligns.insert(dst, raised);
+                }
+            }
+        }
     }
 
     /// `findOptimalMemOpLowering` for x86 without SSE ([`inline_widths`]).
@@ -1420,7 +1458,12 @@ impl Builder<'_> {
         let dst = self.get_value(operands[0])?;
         let other = self.get_value(operands[1])?;
         let size = self.get_value(operands[2])?;
-        let dst_align = Self::argument_alignment(info, 0);
+        let mut dst_align = Self::argument_alignment(info, 0);
+        if let Operand::Value(object) = operands[0]
+            && !matches!(which, Intrinsic::MemSet)
+        {
+            dst_align = self.info.alloca_align(object, dst_align);
+        }
         let src_align = if matches!(which, Intrinsic::MemSet) { dst_align } else { Self::argument_alignment(info, 1) };
         let alignment = dst_align.min(src_align);
         let root = self.memory_root();
