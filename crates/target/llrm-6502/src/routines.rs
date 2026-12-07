@@ -63,7 +63,11 @@ pub fn compact_bytes_variant(name: &str) -> Option<&'static str> {
 }
 
 /// `name` in the routine table `[table]` of renames.
-fn renamed(cache: &'static std::sync::OnceLock<Vec<(String, String)>>, table: &str, name: &str) -> Option<&'static str> {
+fn renamed(
+    cache: &'static std::sync::OnceLock<Vec<(String, String)>>,
+    table: &str,
+    name: &str,
+) -> Option<&'static str> {
     cache
         .get_or_init(|| {
             let doc: toml::Table = ROUTINES.parse().expect("routines.toml is well formed");

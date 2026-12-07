@@ -1,6 +1,8 @@
-//! A 64-bit shift by a variable linked the members that move whole bytes first at every level, 271 B for the three
-//! against llvm-mos's bit loops: shift64_variable read 908 B against 809 at -Os and 825 at -O1 (2026-12-07). Where
-//! bytes are counted the calls are the bit loops (`[compact_bytes]`); -O2 and -O3 keep the faster members.
+//! A 64-bit shift by a variable linked the members that move whole bytes first
+//! at every level, 271 B for the three against llvm-mos's bit loops:
+//! shift64_variable read 908 B against 809 at -Os and 825 at -O1 (2026-12-07).
+//! Where bytes are counted the calls are the bit loops (`[compact_bytes]`); -O2
+//! and -O3 keep the faster members.
 
 mod common;
 

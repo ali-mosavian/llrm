@@ -284,6 +284,37 @@ pub fn forget_wide_commuted() {
     WIDE_COMMUTED.with(|a| a.set(false));
 }
 
+thread_local! {
+    /// The routines the function being written calls that its module defines.
+    static OWN_ROUTINES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The callees of `function` that `defines` says its module defines.
+pub fn own_routines(
+    function: &MFunction<Class>,
+    defines: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let calls = function.blocks.iter().flat_map(|block| &block.insts).filter(|inst| inst.kind == Kind::Op("JSR"));
+    calls
+        .filter_map(|inst| match inst.operands.first() {
+            Some(Operand::Symbol(name, _)) if defines(name) => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `f` with `own`, the module's own routines, kept by name: a compact variant
+/// replaces the runtime's routine, never one the module defines.
+pub fn with_own_routines<R>(
+    own: Vec<String>,
+    f: impl FnOnce() -> R,
+) -> R {
+    let before = OWN_ROUTINES.with(|a| a.replace(own));
+    let result = f();
+    OWN_ROUTINES.with(|a| a.replace(before));
+    result
+}
+
 /// `f` with the 16-bit divisions calling the compact routines at speed too:
 /// a module takes them where the clocks the speed routines save are not worth
 /// their bytes (`select::module_text`).
@@ -3669,13 +3700,17 @@ fn narrow_remainder_calls(function: &mut MFunction<Class>) {
 
 /// A call of a runtime routine that has a compact variant in `variant`'s table
 /// calls it (`routines.toml`'s `[compact]` and `[compact_bytes]`).
-fn call_compact_routines(function: &mut MFunction<Class>, variant: fn(&str) -> Option<&'static str>) {
+fn call_compact_routines(
+    function: &mut MFunction<Class>,
+    variant: fn(&str) -> Option<&'static str>,
+) {
     for inst in function.blocks.iter_mut().flat_map(|block| &mut block.insts) {
         if inst.kind != Kind::Op("JSR") {
             continue;
         }
         if let Some(Operand::Symbol(name, _)) = inst.operands.first_mut()
             && let Some(compact) = variant(name)
+            && !OWN_ROUTINES.with(|own| own.borrow().iter().any(|one| one == name))
         {
             *name = compact.to_owned();
         }
