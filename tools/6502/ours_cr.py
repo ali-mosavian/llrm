@@ -14,6 +14,9 @@ SIM = "sim" + CPU
 GC = os.environ.get("GCC_COLUMNS", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "gcc-columns"))
 OVERLAY = HERE / "overlay"  # what must differ from the repo corpus (the empty program the floor is read from)
 CORPUS = Path(os.environ.get("OURS_CORPUS", HERE.parents[1] / "tests" / "run" / "c"))
+def default_programs():
+    """The programs measured when none is named: the corpus ones for this CPU (corpus_targets.programs), no list kept beside it."""
+    return corpus_targets.programs(f"{CPU}-sim65", CORPUS, listed_only=True)
 def src_of(name):
     return OVERLAY / f"{name}.c" if (OVERLAY / f"{name}.c").exists() else CORPUS / f"{name}.c"
 # the ours column is a linked program, as llvm-mos's is (--gc-sections): functions main does not reach are not in it (OURS_WHOLE_PROGRAM=0: the object of the file)
@@ -290,8 +293,7 @@ if __name__ == "__main__":
         built = subprocess.run([sys.executable, str(HERE / "mkrt.py"), OURS, RTLIB, str(Path(WORK, "rt-work")), f"--rt={os.environ['OURS_RT']}", f"--target={CPU}-sim65"], capture_output=True, text=True)
         if built.returncode: sys.exit(f"ours_cr: the product runtime did not build: {built.stderr[-300:]}")
     BASE = base_members(WORK)
-    pass82 = [x.strip() for x in open(HERE / "pass82.txt")]
-    srcs = [src_of(n) for n in (names or pass82)]
+    srcs = [src_of(n) for n in (names or default_programs())]
     with ThreadPoolExecutor(4) as pool: res = list(pool.map(one, [(s, level, lib) for s in srcs]))
     json.dump(res, open(out + ".json", "w"), indent=1)
     open(out, "w").write("".join(f"{n}\tours\t{d['bytes']}\t{d['clks']}\n" for n, v, d in res if v == "PASS"))

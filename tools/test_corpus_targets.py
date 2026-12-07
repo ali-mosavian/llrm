@@ -370,3 +370,23 @@ def test_a_cell_reads_the_flags_variant_of_its_target():
     plain = "// flags: -O2 -fno-inline-functions | -Os\n"
     assert ct.configuration_for("x86_32-wat", plain) == ["-O2", "-fno-inline-functions"]
     assert ct.configuration_for("x86_32-wat", "int x;\n") == []
+
+
+def test_programs_are_the_sources_with_an_out_that_apply_and_nothing_else(tmp_path):
+    """The 6502 harnesses read a name list frozen at 86 programs while the corpus held 165 for it: 84 programs were in no table."""
+    for name, text, out in (
+        ("plain", "int main(void){return 0;}\n", True),
+        ("helper", "int helper(void){return 0;}\n", False),
+        ("m32only", "// targets: x86-m32\nint main(void){return 0;}\n", True),
+        ("notmine", "// targets: !6502-sim65\nint main(void){return 0;}\n", True),
+        ("marked", "int main(void){ __asm { nop } return 0; }\n", True),
+    ):
+        (tmp_path / f"{name}.c").write_text(text)
+        if out:
+            (tmp_path / f"{name}.out").write_text("")
+    assert ct.programs("6502-sim65", tmp_path) == ["plain"]
+    assert ct.programs("6502-sim65", tmp_path, listed_only=True) == ["marked", "plain"]
+
+
+def test_the_corpus_gives_the_6502_the_byte_aligned_twin_of_volatile_bitfield():
+    assert "volatile_bitfield_aligned" in ct.programs("6502-sim65", RUN, listed_only=True)
