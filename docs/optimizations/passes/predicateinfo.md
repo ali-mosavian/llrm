@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/predicateinfo.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/predicateinfo.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/predicateinfo.rs sha256:d2b638753936ff8f10bdeb73b9f281114111b3b08f273c0674f255febd734959 -->
+<!-- src: crates/opt/llrm-transforms/src/predicateinfo.rs sha256:a7d31aea464a263d58d20e95c1de85d9c775ac5d1f92a256382dafc78fbc9709 -->
 
 # predicateinfo
 
@@ -47,4 +47,4 @@ A use the branch dominates reads a copy that carries the predicate:
 - Used by: [`crate::sccp`](sccp.md)
 
 ## Used by
-Named by `ipsccp`, `sccp`, `sccpsolver`.
+Named by `functionspecialization`, `ipsccp`, `sccp`, `sccpsolver`.
