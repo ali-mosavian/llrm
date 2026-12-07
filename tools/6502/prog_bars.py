@@ -350,11 +350,27 @@ def measure(compiler, level, name):
 
 # ---- the bars file ---------------------------------------------------------------------------------------------------------------
 
-def load_no_bar(path=NO_BAR):
+BAR_HEADER = re.compile(r"^// bar: (?:not comparable|none) \((SDCC|cc65|llvm-mos)\b([^)]*)")
+
+
+def header_no_bar(corpus=CORPUS):
+    """{(program, compiler): reason} from the `// bar: not comparable (SDCC double is 32 bits ...)` and `// bar: none (SDCC ...)` lines in the
+    first lines of a corpus source: the program says which compiler's bar is another program (a 32-bit double, a wrong value). Until this
+    read them, 17 programs counted that compiler's bar: soft_double_add_sub +75% bytes, object_extent_loop x1.9 over "best"."""
+    found = {}
+    for src in sorted(Path(corpus).glob("*.c")):
+        for line in src.read_text().splitlines()[:6]:
+            m = BAR_HEADER.match(line)
+            if m:
+                found[(src.stem, m.group(1).lower() if m.group(1) == "SDCC" else m.group(1))] = f"header: {m.group(1)}{m.group(2)}".strip()
+    return found
+
+
+def load_no_bar(path=NO_BAR, corpus=CORPUS):
     """{(program, compiler family): reason} of the cells whose program is not ours' program for that compiler: its struct
     layout differs (volatile_bitfield: `struct S` is 4 B packed here, 5 B for llvm-mos and sdcc), so the bar measures another
-    program. `layouts` writes the file."""
-    found = {}
+    program (`layouts` writes the file), or the program's own `// bar:` header says so (`header_no_bar`)."""
+    found = header_no_bar(corpus)
     for line in Path(path).read_text().splitlines() if Path(path).exists() else []:
         if line.startswith("#") or not line.strip():
             continue
