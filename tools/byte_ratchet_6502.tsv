@@ -39,7 +39,7 @@ extension_chain_fused	47	47	47	47
 f64_divide_mantissa_ge	6770	6770	6770	6711
 fcmp_all	19548	14862	14862	19343
 fcmp_pair_shared	8118	8118	8118	8118
-fill_nest	367	400	400	367
+fill_nest	393	393	393	393
 fix_unsigned64	729	789	789	729
 fixed_point	8363	7812	7812	7766
 fixed_point_lanes	2625	2490	2490	2485
@@ -100,7 +100,7 @@ recmany_o1	736	641	641	637
 recursive_stack_args	533	684	684	638
 register_args_truncate	17	17	17	17
 register_upper_half	493	493	493	493
-rep_count	257	257	257	224
+rep_count	257	257	257	207
 rint_libcall	9042	9087	9087	9042
 rotate_small	80	80	80	72
 sat_builtins	1684	1684	1684	1684
