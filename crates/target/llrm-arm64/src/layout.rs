@@ -269,12 +269,22 @@ fn forward_jumps(
     blocks: &mut Vec<Lowered>,
     tables: &mut [Table],
     kept: &[String],
+    likelihood: &mut Likelihood,
 ) {
     let mut forward = forwards(blocks);
     // The entry is never forwarded away.
     forward.remove(&blocks[0].label);
     for block in blocks.iter_mut() {
         for inst in &mut block.insts {
+            // The edge keeps its odds at its new end; two ways to one block
+            // add.
+            if let Some(old) = label_of(inst)
+                && let Some(new) = forward.get(old)
+                && let Some(&odds) = likelihood.get(&(block.label.clone(), old.to_owned()))
+            {
+                let carried = likelihood.entry((block.label.clone(), new.clone())).or_insert(0);
+                *carried = carried.saturating_add(odds);
+            }
             retarget(inst, &forward);
         }
     }
@@ -301,11 +311,12 @@ fn merge_before_placement(
     // -Os, 156 modules, -1,624 B, 48 modules smaller, none larger.
     let min_size = if optsize { 2 } else { TAIL_MERGE_SIZE };
     for _round in 0..blocks.len() {
-        let function = Function { blocks, tables, dead_ends, indirect };
+        let function = Function { blocks, tables, dead_ends, indirect, likelihood: None };
         if !tailmerge::merge(function, Stage::Early, optsize, min_size) {
             break;
         }
-        forward_jumps(blocks, tables, kept);
+        // Placement states the odds after this.
+        forward_jumps(blocks, tables, kept, &mut Likelihood::default());
     }
     // The pass leaves the pred of a join falling into it.
     explicit_branches(blocks, dead_ends);
@@ -320,18 +331,20 @@ fn merge_after_placement(
     dead_ends: &mut Vec<String>,
     kept: &[String],
     indirect: &[(String, Vec<String>)],
+    likelihood: &mut Likelihood,
 ) {
     let mut indirect = indirect.to_vec();
     let min_size = crate::lir_place::tail_dup_size(optsize) + 1;
     for _round in 0..blocks.len() {
-        let function = Function { blocks, tables, dead_ends, indirect: &mut indirect };
+        let function =
+            Function { blocks, tables, dead_ends, indirect: &mut indirect, likelihood: Some(&mut *likelihood) };
         if !tailmerge::merge(function, Stage::Placed, optsize, min_size) {
             break;
         }
         // A jump-only block that is fallen into goes too, so its
         // predecessor's way out is stated first.
         explicit_branches(blocks, dead_ends);
-        forward_jumps(blocks, tables, kept);
+        forward_jumps(blocks, tables, kept, likelihood);
         fall_through(blocks);
     }
 }
@@ -940,7 +953,7 @@ pub fn fold_with_odds(
             gotos.entry(jumper).or_insert(targets);
         }
         let gotos: Vec<(String, Vec<String>)> = gotos.into_iter().collect();
-        merge_after_placement(&mut ordered, tables, optsize, &mut dead_ends, kept, &gotos);
+        merge_after_placement(&mut ordered, tables, optsize, &mut dead_ends, kept, &gotos, &mut likelihood);
     }
     fall_through(&mut ordered);
     for at in 0..ordered.len() {
@@ -1155,6 +1168,44 @@ mod tests {
         let latch = out.iter().find(|block| block.insts.contains(&Inst::Nop) && block.label == ".Lf.3").expect("latch");
         let ends = format!("{:?}", &latch.insts[latch.insts.len() - 2..]);
         assert!(ends.contains("nonzero: true"), "{ends}");
+    }
+
+    /// Two guards each had a cold block `mov w1, #14; b out`, and the placed
+    /// tail merge made them one. The retargeted guard lost the odds of its
+    /// edges and read `cbz cold; b hot`: a jump on the hot path (QB int_math
+    /// -O2 +1.41% instructions, int_index -O1 +1.55%; the pin falls into hot).
+    #[test]
+    fn a_guard_whose_cold_block_was_merged_still_branches_to_the_likelier_block() {
+        use llrm_mir::blockfrequency::BranchProbability;
+        let cold = |label: &str| block(label, vec![movz(1, 14), Inst::Ret { rn: Gpr(30) }]);
+        let guard = |label: &str, reg: u32, cold: &str| block(label, vec![cbz(reg, cold), go(".Lf.10")]);
+        let mut blocks = vec![
+            block(".Lf.0", vec![cbz(5, ".Lf.2"), go(".Lf.1")]),
+            block(".Lf.1", vec![cbz(6, ".Lf.4"), go(".Lf.3")]),
+        ];
+        let mut odds = Odds::default();
+        let mut edge = |from: u32, to: u32, numerator: u32, index: usize| {
+            odds.insert((from, to), (BranchProbability::new(numerator, 32), index));
+        };
+        edge(0, 2, 16, 0);
+        edge(0, 1, 16, 1);
+        edge(1, 4, 16, 0);
+        edge(1, 3, 16, 1);
+        for (guard_at, cold_at, reg) in [(2, 5, 1), (3, 6, 2), (4, 7, 3)] {
+            blocks.push(guard(&format!(".Lf.{guard_at}"), reg, &format!(".Lf.{cold_at}")));
+            blocks.push(cold(&format!(".Lf.{cold_at}")));
+            edge(guard_at, cold_at, 1, 0);
+            edge(guard_at, 10, 31, 1);
+        }
+        blocks.push(block(".Lf.10", vec![movz(9, 1), movz(10, 2), Inst::Ret { rn: Gpr(30) }]));
+        let out = fold(blocks, &mut [], &odds, false, &[]);
+        let jumps_hot = |block: &Lowered| {
+            matches!(
+                block.insts.as_slice(),
+                [.., way, last] if label_of(way).is_some() && *last == go(".Lf.10")
+            )
+        };
+        assert!(!out.iter().any(jumps_hot), "a conditional to the cold block, then a jump to the hot one: {out:?}");
     }
 
     fn movz(

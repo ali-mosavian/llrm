@@ -29,6 +29,8 @@ pub(crate) struct Function<'a> {
     pub dead_ends: &'a mut Vec<String>,
     /// The blocks an `indirectbr` may reach, by the label of the block it ends.
     pub indirect: &'a mut Vec<(String, Vec<String>)>,
+    /// The odds of the edges placement stated, once it has.
+    pub likelihood: Option<&'a mut crate::layout::Likelihood>,
 }
 
 /// `TailMergeBlocks`: `true` when anything merged. `min_size` is the
@@ -459,6 +461,17 @@ impl TailMergeFunction for Tails<'_> {
         if tail.insts.iter().any(|inst| matches!(inst, Inst::BranchReg { link: false, .. })) {
             for (from, _) in self.f.indirect.iter_mut().filter(|(from, _)| *from == origin) {
                 from.clone_from(&label);
+            }
+        }
+        // The tail leaves by the ways the block did, as likely.
+        if let Some(likelihood) = self.f.likelihood.as_deref_mut() {
+            let ways: Vec<(String, u32)> = likelihood
+                .iter()
+                .filter(|((from, _), _)| *from == origin)
+                .map(|((_, to), &odds)| (to.clone(), odds))
+                .collect();
+            for (to, odds) in ways {
+                likelihood.insert((label.clone(), to), odds);
             }
         }
         self.f.blocks.insert(position + 1, tail);
