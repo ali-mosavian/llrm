@@ -229,41 +229,64 @@ fn two_invariants_in_an_address_fold_to_no_add() {
     });
 }
 
-/// DEVIATE LU2: `a + b + 8` for a Basic use is one `lea` on x86, so the offset
-/// beside the two registers costs no add of its own: before, it was charged
-/// one, and PLASMA's zero-ending counter lost the tie to `cmp bx,642` (4
-/// against 4).
-#[test]
-fn an_offset_beside_two_registers_is_the_displacement_of_the_lea() {
-    with_loop(|cx, se, a, b, header, _| {
+/// 16-bit x86's `lea` form for the tests below.
+fn real_mode_x86() -> X86 {
+    let real = RealMode {
+        scale_costs: vec![(1, 0), (2, 2)],
+        registers: 6,
+        scaled_index_insns: 0,
+        huge_space: None,
+        address_registers: None,
+        inline_size_guard: false,
+        float_code_size_percent: 100,
+        unroll_size_few_trips: (0, 0),
+        recursive_inlining: None,
+        priced_self_inlining: None,
+    };
+    X86::of_cpu("i486").unwrap().in_real_mode(real)
+}
+
+/// `a + b + offset` as a Basic use's formula, rated by `tti` on `source`.
+fn offset_beside_two_registers(
+    tti: &X86,
+    source: &str,
+    offset: i64,
+) -> u32 {
+    let mut adds = 0;
+    with_loop_of(source, |cx, se, a, b, header, _| {
         let mut f = Formula { base_regs: vec![a, b], has_base_reg: true, ..Formula::default() };
-        f.unfolded_offset = Immediate(8);
+        f.unfolded_offset = Immediate(offset);
         f.canonicalize(se, header);
         let basic = use_of(Kind::Basic, &[0]);
-        let cost = rated(cx, se, header, &basic, &f, &HashSet::default());
-        assert_eq!(cost.c.num_base_adds, 1, "the add of the registers only");
-        // One register and an offset is an add of the offset, as before.
-        let one =
-            Formula { base_regs: vec![a], has_base_reg: true, unfolded_offset: Immediate(8), ..Formula::default() };
-        let cost = rated(cx, se, header, &basic, &one, &HashSet::default());
-        assert_eq!(cost.c.num_base_adds, 1);
+        adds = rated_by(tti, cx, se, header, &basic, &f, &HashSet::default()).c.num_base_adds;
     });
+    adds
+}
+
+/// x86-32 counted `a + b + 8` for a Basic use as one add of the registers (a
+/// `lea` displacement); the pin counts the offset as an add of its own, and
+/// the solution it let LSR pick (stft_single's 129-trip butterfly, -O1:
+/// two base adds, 3 instructions where the pin's loop has 4) is not the pin's.
+#[test]
+fn an_offset_beside_two_registers_is_an_add_of_its_own() {
+    let flat = X86::of_cpu("i486").unwrap();
+    assert_eq!(offset_beside_two_registers(&flat, LOOP, 8), 2, "the registers, then the offset");
+}
+
+/// DEVIATE LU2: real mode keeps `a + b + 8` as one `lea`, so the offset beside
+/// the two registers costs no add of its own (PLASMA's zero-ending counter
+/// lost the tie to `cmp bx,642`, 4 against 4).
+#[test]
+fn real_mode_takes_the_offset_in_the_lea() {
+    assert_eq!(offset_beside_two_registers(&real_mode_x86(), LOOP, 8), 1, "the add of the registers only");
 }
 
 /// DEVIATE LU2 holds from 16 bits up: x86 has no 8-bit `lea`, so `a + b + 1`
 /// in i8 is two adds. Charged as one, switch_table_holes (m32 -O2) lost its
 /// i8 counter `{1,+,1}` to an i32 one with a `+ 25` the store paid for.
 #[test]
-fn an_offset_beside_two_byte_registers_is_an_add_of_its_own() {
-    let byte_loop = LOOP.replace("i32", "i8");
-    with_loop_of(&byte_loop, |cx, se, a, b, header, _| {
-        let mut f = Formula { base_regs: vec![a, b], has_base_reg: true, ..Formula::default() };
-        f.unfolded_offset = Immediate(1);
-        f.canonicalize(se, header);
-        let basic = use_of(Kind::Basic, &[0]);
-        let cost = rated(cx, se, header, &basic, &f, &HashSet::default());
-        assert_eq!(cost.c.num_base_adds, 2, "the registers, then the offset");
-    });
+fn real_mode_offset_beside_two_byte_registers_is_an_add_of_its_own() {
+    assert_eq!(offset_beside_two_registers(&real_mode_x86(), &LOOP.replace("i32", "i8"), 1), 2);
 }
 
 /// A register a chosen formula already holds is not counted twice, and one that
