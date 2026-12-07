@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/functionspecialization.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/functionspecialization.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/functionspecialization.rs sha256:9791934d76c7f4ed88913270ebd392c2a3913fdd3cfcffe301344b934af23e67 -->
+<!-- src: crates/opt/llrm-transforms/src/functionspecialization.rs sha256:1911f32f28166d54c756662eedf30a58c92e0b0a192742601d3e96d8b10d38dc -->
 
 # functionspecialization
 
@@ -37,3 +37,6 @@ None yet; see the module's tests for what is ported.
 ## See also
 - Uses: [`crate::sccpsolver`](sccpsolver.md)
 - Used by: [`crate::ipsccp`](ipsccp.md)
+
+## Used by
+Named by `ipsccp`.
