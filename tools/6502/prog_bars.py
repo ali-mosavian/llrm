@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The 6502 program-corpus bars: the tests/run/c programs of tools/6502/pass82.txt built by cc65, sdcc and llvm-mos at O1/O2/O3/Os,
+"""The 6502 program-corpus bars: the tests/run/c programs for the 6502 (corpus_targets.programs) built by cc65, sdcc and llvm-mos at O1/O2/O3/Os,
 bytes and clocks, against ours (tools/6502/ours_cr.py). The hand corpus' counterpart (crates/target/llrm-6502/tests/bench/bars.rs).
 
   prog_bars.py bars   [--refresh] [--jobs N] [--levels O1,O2] [--progs a,b] [--out prog_bars.tsv]
@@ -391,12 +391,8 @@ def flag_text(compiler, level):
 
 
 def programs():
-    """The pass82.txt programs that are for the 6502 (no `// targets:` line that leaves it out)."""
-    names = [x.strip() for x in (HERE / "pass82.txt").read_text().splitlines() if x.strip()]
-    def applies(n):
-        tags = corpus_targets.tags((CORPUS / f"{n}.c").read_text())
-        return tags is None or corpus_targets.applies("6502-sim65", "// targets: " + " ".join(tags) + "\n")
-    return [n for n in names if applies(n)]
+    """The corpus programs that are for the 6502 (no `// targets:` line that leaves it out): the set ours_cr measures."""
+    return corpus_targets.programs("6502-sim65", CORPUS, listed_only=True)
 
 
 def record_layouts(text):
@@ -487,7 +483,7 @@ def cmd_ours(a):
         sys.exit("prog_bars.py ours: --rtlib is required (the product runtime archive, `tools/6502/mkrt.py CC OUT.lib`). Without it the "
                  "runtime's scratch cells are absolute BSS instead of zero-page equates and every runtime-heavy program reads slower than the product.")
     levels = a.levels.split(",") if a.levels else LEVELS
-    names = a.progs.split(",") if a.progs else [x.strip() for x in (HERE / "pass82.txt").read_text().splitlines() if x.strip()]
+    names = a.progs.split(",") if a.progs else programs()
     Path(a.out).mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "OURS_RT": a.rt, "OURS_PADS": "0", "SIM65_INSNS": INSNS}
     if a.rtlib:
