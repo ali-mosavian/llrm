@@ -126,7 +126,7 @@ impl ProgramPass for ModuleIpo {
                 }
             }
         }
-        for (at, id) in crate::ipsccp::run_ipsccp_with(program, &mut modules, self.inline.single) {
+        for (at, id) in crate::ipsccp::run_ipsccp_with(program, &mut modules, self.inline) {
             modules[at].changed(id);
             changed = true;
         }
@@ -195,7 +195,7 @@ impl ProgramPass for ModuleIpo {
             if !cloned_now {
                 break;
             }
-            for (at, id) in crate::ipsccp::run_ipsccp_with(program, &mut modules, self.inline.single) {
+            for (at, id) in crate::ipsccp::run_ipsccp_with(program, &mut modules, self.inline) {
                 modules[at].changed(id);
             }
         }

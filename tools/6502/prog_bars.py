@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The 6502 program-corpus bars: the tests/run/c programs of tools/6502/pass82.txt built by cc65, sdcc and llvm-mos at O1/O2/O3/Os,
+"""The 6502 program-corpus bars: the tests/run/c programs for the 6502 (corpus_targets.programs) built by cc65, sdcc and llvm-mos at O1/O2/O3/Os,
 bytes and clocks, against ours (tools/6502/ours_cr.py). The hand corpus' counterpart (crates/target/llrm-6502/tests/bench/bars.rs).
 
   prog_bars.py bars   [--refresh] [--jobs N] [--levels O1,O2] [--progs a,b] [--out prog_bars.tsv]
@@ -350,11 +350,27 @@ def measure(compiler, level, name):
 
 # ---- the bars file ---------------------------------------------------------------------------------------------------------------
 
-def load_no_bar(path=NO_BAR):
+BAR_HEADER = re.compile(r"^// bar: (?:not comparable|none) \((SDCC|cc65|llvm-mos)\b([^)]*)")
+
+
+def header_no_bar(corpus=CORPUS):
+    """{(program, compiler): reason} from the `// bar: not comparable (SDCC double is 32 bits ...)` and `// bar: none (SDCC ...)` lines in the
+    first lines of a corpus source: the program says which compiler's bar is another program (a 32-bit double, a wrong value). Until this
+    read them, 17 programs counted that compiler's bar: soft_double_add_sub +75% bytes, object_extent_loop x1.9 over "best"."""
+    found = {}
+    for src in sorted(Path(corpus).glob("*.c")):
+        for line in src.read_text().splitlines()[:6]:
+            m = BAR_HEADER.match(line)
+            if m:
+                found[(src.stem, m.group(1).lower() if m.group(1) == "SDCC" else m.group(1))] = f"header: {m.group(1)}{m.group(2)}".strip()
+    return found
+
+
+def load_no_bar(path=NO_BAR, corpus=CORPUS):
     """{(program, compiler family): reason} of the cells whose program is not ours' program for that compiler: its struct
     layout differs (volatile_bitfield: `struct S` is 4 B packed here, 5 B for llvm-mos and sdcc), so the bar measures another
-    program. `layouts` writes the file."""
-    found = {}
+    program (`layouts` writes the file), or the program's own `// bar:` header says so (`header_no_bar`)."""
+    found = header_no_bar(corpus)
     for line in Path(path).read_text().splitlines() if Path(path).exists() else []:
         if line.startswith("#") or not line.strip():
             continue
@@ -391,12 +407,8 @@ def flag_text(compiler, level):
 
 
 def programs():
-    """The pass82.txt programs that are for the 6502 (no `// targets:` line that leaves it out)."""
-    names = [x.strip() for x in (HERE / "pass82.txt").read_text().splitlines() if x.strip()]
-    def applies(n):
-        tags = corpus_targets.tags((CORPUS / f"{n}.c").read_text())
-        return tags is None or corpus_targets.applies("6502-sim65", "// targets: " + " ".join(tags) + "\n")
-    return [n for n in names if applies(n)]
+    """The corpus programs that are for the 6502 (no `// targets:` line that leaves it out): the set ours_cr measures."""
+    return corpus_targets.programs("6502-sim65", CORPUS, listed_only=True)
 
 
 def record_layouts(text):
@@ -487,7 +499,7 @@ def cmd_ours(a):
         sys.exit("prog_bars.py ours: --rtlib is required (the product runtime archive, `tools/6502/mkrt.py CC OUT.lib`). Without it the "
                  "runtime's scratch cells are absolute BSS instead of zero-page equates and every runtime-heavy program reads slower than the product.")
     levels = a.levels.split(",") if a.levels else LEVELS
-    names = a.progs.split(",") if a.progs else [x.strip() for x in (HERE / "pass82.txt").read_text().splitlines() if x.strip()]
+    names = a.progs.split(",") if a.progs else programs()
     Path(a.out).mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "OURS_RT": a.rt, "OURS_PADS": "0", "SIM65_INSNS": INSNS}
     if a.rtlib:
