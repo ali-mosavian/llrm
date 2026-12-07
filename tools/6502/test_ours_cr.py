@@ -341,6 +341,14 @@ class Archive(unittest.TestCase):
         ran = subprocess.run(["sim65", "-x", "100000000", "x.bin"], cwd=self.tmp, capture_output=True, timeout=120)
         self.assertEqual(ran.stdout, want)
 
+    def test_a_runtime_member_calls_the_speed_shifts(self):
+        """The -Os rename of the 64-bit shifts reached the archive's own members, and every level links one archive: long_double_arguments
+        52125 -> 61693 clk at -O2 (2026-12-07). A member's shift is the whole-byte one."""
+        got = self.link("long_double_arguments", "-O2")
+        names = " ".join(got)
+        self.assertRegex(names, r"(ashl|lshr)di3\.o", got)
+        self.assertNotRegex(names, r"di3c\.o", got)
+
     def test_a_helper_two_routines_share_is_one_member(self):
         got = self.link("udivmod_pair", text=(
             "extern void report(long value);\nstatic volatile unsigned long a = 1000003UL, b = 97UL, c = 77UL;\n"

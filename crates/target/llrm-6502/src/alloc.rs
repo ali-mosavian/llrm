@@ -425,8 +425,10 @@ pub fn shared_save_gain(n: u32) -> i64 {
 fn runtime_clobbers(callee: &str) -> Option<std::sync::Arc<std::collections::BTreeSet<RegId>>> {
     // the size levels call the compact variant in its place
     let mut cells = crate::routines::cells_named(callee)?;
-    if let Some(compact) = crate::routines::compact_variant(callee) {
-        cells.extend(crate::routines::cells_named(compact)?);
+    for variant in [crate::routines::compact_variant, crate::routines::compact_bytes_variant] {
+        if let Some(compact) = variant(callee) {
+            cells.extend(crate::routines::cells_named(compact)?);
+        }
     }
     let mut set: std::collections::BTreeSet<RegId> = [reg::A, reg::X, reg::Y].into_iter().collect();
     set.extend(cells.iter().map(|&n| rc(n)));
