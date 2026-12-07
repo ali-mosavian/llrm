@@ -26,9 +26,11 @@
 //! drops the per-trip `move.l %d1,%d0`. The pin's `SrcRegMap`/`DstRegMap` rule
 //! has only the physical form of this.
 //!
-//! DEVIATE M68K-ACC-COMMUTE (owner m68k, exit 2026-11-24): that
-//! virtual-register form. Reason: gcc ties the accumulator (bench/dot -Os 116
-//! -> 114 B, fib -Os 2,492,412 -> 2,229,708 clk).
+//! DEVIATE M68K-ACC-COMMUTE (owner m68k, exit 2026-12-31): that
+//! virtual-register form. Reason: gcc ties the accumulator. Without it
+//! (2026-12-07) the corpus programs that change are 1.1-2.7% slower at
+//! -O1..-O3 (geomean; fib 68020 -O2 +24%), corpus bytes -12 to +158 per level
+//! and CPU, and QuickrBasic is unchanged.
 //!
 //! DEVIATE: the pin marks `ADD32dd` commutative and not its `ADD32dr` twin.
 //! Reason: both are the same add, and the tie to the dying source saves the
