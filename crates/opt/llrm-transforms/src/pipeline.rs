@@ -784,7 +784,7 @@ struct PerLoop {
     /// (`LPMUpdater::addSiblingLoops`): each goes through the whole chain
     /// before the loops that were already waiting.
     created: std::rc::Rc<std::cell::RefCell<Vec<llrm_mir::module::BlockId>>>,
-    /// DEVIATE UNROLL-TRIAL (owner 6502, exit as the trial's): a trial compile
+    /// DEVIATE UNROLL-TRIAL (owner 6502, exit 2026-12-31): a trial compile
     /// keeps the order it was tuned on: the unroll revisits the loops it made
     /// itself and `indvars` follows on them after the chain, no worklist.
     trial_follow: Box<dyn FunctionPass>,

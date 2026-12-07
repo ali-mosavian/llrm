@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/loopunrollpass.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/loopunrollpass.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/loopunrollpass.rs sha256:abf645309079b5f7ab35d8778fdcb14f3e31d26a07d65753e61b35ecec75174a -->
+<!-- src: crates/opt/llrm-transforms/src/loopunrollpass.rs sha256:48f09c6bd11479ba2b45ead2f179b1015fe711473a6a0bae0ae1c065f151f410 -->
 
 # loopunrollpass
 
