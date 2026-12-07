@@ -12,7 +12,7 @@ byval_initializes	28	28	28	28
 byval_inline	72	72	72	70
 byval_struct	39	39	39	39
 byvalue_struct_address	17	17	17	17
-call_cleanup_keeps_pair	582	612	612	528
+call_cleanup_keeps_pair	535	612	612	481
 call_clobbers_flags	132	132	132	132
 call_keeps	1402	1587	1587	1372
 clzll_ctzll_64	1490	1516	1516	1468
@@ -41,7 +41,7 @@ fcmp_all	19048	14362	14362	18843
 fcmp_pair_shared	7618	7618	7618	7618
 fill_nest	367	400	400	367
 fix_unsigned64	729	789	789	729
-fixed_point	8363	7812	7812	7766
+fixed_point	8201	7812	7812	7604
 fixed_point_lanes	2625	2490	2490	2485
 float_bits	88	88	88	88
 float_conversions_loop	3359	3359	3359	3358
@@ -59,7 +59,7 @@ idiv_loop_os	519	537	537	403
 initialized_then_escapes	236	236	236	236
 inlined_tail_call_keeps_frame_stores	55	55	55	55
 int64_division	3496	62	62	62
-int64_divmod_edges	5346	5387	5387	4941
+int64_divmod_edges	5295	5387	5387	4890
 int_compared_with_float	4477	4477	4477	4446
 known_loads_walks	2015	1833	2552	1871
 licm_duplicate_phi_input	277	277	277	277
@@ -107,7 +107,7 @@ sat_builtins	1684	1684	1684	1684
 sat_sub_u64_shared_compare	245	245	245	245
 sbb_wide_sub	408	408	408	382
 select_copy_compare_range	340	340	340	340
-shift64_variable	908	1235	1235	908
+shift64_variable	746	1235	1235	746
 shift_int32_variable	533	797	797	440
 shift_int64_masked_amount	49	49	49	49
 shift_int64_variable	64	64	64	64
@@ -143,8 +143,8 @@ table_named_by_data	119	119	119	119
 tail_call_long_argument	194	194	194	194
 tail_calls	1150	1173	1173	1120
 u64_divide_wide_divisor	2381	2471	2471	2381
-u64_shift_select_arms	428	428	428	426
-u64_shift_variable_kinds	880	880	880	877
+u64_shift_select_arms	330	428	428	328
+u64_shift_variable_kinds	718	880	880	715
 uint64_to_float	200	200	200	200
 urem_eq	724	724	724	724
 value_of_valueless	17	17	17	17
