@@ -79,7 +79,8 @@ pub struct Request {
     /// DEVIATE z80-oz-best-of (owner z80, exit 2026-12-15): at -Oz the module
     /// is compiled as -Oz, as -Os and as -Os without `minsize`
     /// (`optsize_only`) and the smallest is kept (module bytes, the runtime it
-    /// reaches included; a tie keeps -Oz). The pin's -Oz is not
+    /// reaches included, each candidate priced after its own unroll and LSR
+    /// trials; a tie keeps -Oz). The pin's -Oz is not
     /// smaller than its -Os here: 41 of 109 corpus rows grow (+4681 B), because
     /// header duplication is off at -Oz (LoopRotation.cpp#L80) and the
     /// inline threshold is 5 (inlinecost.rs `OPT_MIN_SIZE_THRESHOLD`), and the

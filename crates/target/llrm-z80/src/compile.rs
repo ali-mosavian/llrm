@@ -189,14 +189,15 @@ fn selection_key(request: &Request) -> SelectionKey {
 
 /// The request `ir` is compiled with. DEVIATE z80-oz-best-of (see
 /// `Request::oz_best_of`): at -Oz, the -Os one where the module is smaller in
-/// bytes (the runtime it reaches included), else the request itself.
-fn effective_level(
+/// bytes (the runtime it reaches included), else the request itself. Each
+/// candidate is priced as it is finally compiled (`refined`: the unroll and LSR
+/// trials of its own level): an -Os priced before them is 244 B high
+/// (long_shift_by_bits: 4510 B, 4266 B as kept) and loses to an -Oz that is
+/// not.
+fn best_of_level(
     ir: &str,
     request: &Request,
 ) -> Result<Request, String> {
-    if request.level != Level::Oz || !request.oz_best_of {
-        return Ok(request.clone());
-    }
     let key = selection_key(request);
     let held = CHOSEN.with(|held| {
         held.borrow().as_ref().filter(|(text, was, _)| text == ir && *was == key).map(|(.., chosen)| chosen.clone())
@@ -208,12 +209,16 @@ fn effective_level(
             // clang makes it (`minsize` dropped): a compile that is
             // refused, or whose lines are, is not a candidate; a tie keeps the
             // earlier
-            let candidates = [
+            let candidates: Vec<Result<Request, String>> = [
                 request.clone(),
                 Request { level: Level::Os, ..request.clone() },
                 Request { level: Level::Os, optsize_only: true, ..request.clone() },
-            ];
-            let sizes: Vec<Result<u32, String>> = candidates.iter().map(|one| module_bytes(ir, one)).collect();
+            ]
+            .into_iter()
+            .map(|one| refined(ir, one))
+            .collect();
+            let sizes: Vec<Result<u32, String>> =
+                candidates.iter().map(|one| one.clone().and_then(|one| module_bytes(ir, &one))).collect();
             if llrm_support::env_set("LLRM_DEBUG_BESTOF") {
                 eprintln!("best-of oz, os, os without minsize: {sizes:?}");
             }
@@ -225,7 +230,7 @@ fn effective_level(
                     best = at;
                 }
             }
-            let chosen = candidates[best].clone();
+            let chosen = candidates[best].clone()?;
             // keep only the lines of the module that stays
             let kept = cached_both(ir, &chosen).map(|(selected, _)| std::rc::Rc::as_ptr(&selected) as usize);
             KEPT_LINES
@@ -237,14 +242,24 @@ fn effective_level(
     Ok(chosen)
 }
 
-/// The request `ir` is compiled with: [`effective_level`]'s, then the variants
-/// of the full unroll (`unroll_choice`) and of LSR's order (`lsr_choice`) that
-/// come out cheaper after allocation.
+/// The request `ir` is compiled with: [`best_of_level`]'s at -Oz, else
+/// [`refined`].
 pub fn effective(
     ir: &str,
     request: &Request,
 ) -> Result<Request, String> {
-    let base = effective_level(ir, request)?;
+    if request.level == Level::Oz && request.oz_best_of {
+        return best_of_level(ir, request);
+    }
+    refined(ir, request.clone())
+}
+
+/// `base` with the variants of the full unroll (`unroll_choice`) and of LSR's
+/// order (`lsr_choice`) that come out cheaper after allocation.
+fn refined(
+    ir: &str,
+    base: Request,
+) -> Result<Request, String> {
     if base.level == Level::O0 {
         return Ok(base);
     }
