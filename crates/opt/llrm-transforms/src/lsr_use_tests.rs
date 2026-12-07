@@ -86,6 +86,21 @@ fn rated_by(
     f: &Formula,
     visited: &HashSet<Scev>,
 ) -> Cost {
+    rated_at(tti, false, cx, se, header, lu, f, visited)
+}
+
+/// [`rated_by`] for a function built for size or not.
+#[allow(clippy::too_many_arguments)]
+fn rated_at(
+    tti: &dyn Tti,
+    size: bool,
+    cx: &Cx,
+    se: &mut ScalarEvolution,
+    header: BlockId,
+    lu: &Use,
+    f: &Formula,
+    visited: &HashSet<Scev>,
+) -> Cost {
     let mut rating = Rating {
         se,
         cx,
@@ -94,7 +109,7 @@ fn rated_by(
         hardware_loop_profitable: false,
         as_written: false,
         other_register_units: 0,
-        size: false,
+        size,
         bytes_counted: false,
         across_call: false,
         amk: tti.preferred_addressing_mode(),
@@ -249,6 +264,7 @@ fn real_mode_x86() -> X86 {
 /// `a + b + offset` as a Basic use's formula, rated by `tti` on `source`.
 fn offset_beside_two_registers(
     tti: &X86,
+    size: bool,
     source: &str,
     offset: i64,
 ) -> u32 {
@@ -258,7 +274,7 @@ fn offset_beside_two_registers(
         f.unfolded_offset = Immediate(offset);
         f.canonicalize(se, header);
         let basic = use_of(Kind::Basic, &[0]);
-        adds = rated_by(tti, cx, se, header, &basic, &f, &HashSet::default()).c.num_base_adds;
+        adds = rated_at(tti, size, cx, se, header, &basic, &f, &HashSet::default()).c.num_base_adds;
     });
     adds
 }
@@ -270,7 +286,14 @@ fn offset_beside_two_registers(
 #[test]
 fn an_offset_beside_two_registers_is_an_add_of_its_own() {
     let flat = X86::of_cpu("i486").unwrap();
-    assert_eq!(offset_beside_two_registers(&flat, LOOP, 8), 2, "the registers, then the offset");
+    assert_eq!(offset_beside_two_registers(&flat, false, LOOP, 8), 2, "the registers, then the offset");
+}
+
+/// DEVIATE LU2: x86-32 -Os keeps the `lea` form: without it QB was +11 B.
+#[test]
+fn at_size_x86_32_takes_the_offset_in_the_lea() {
+    let flat = X86::of_cpu("i486").unwrap();
+    assert_eq!(offset_beside_two_registers(&flat, true, LOOP, 8), 1, "the add of the registers only");
 }
 
 /// DEVIATE LU2: real mode keeps `a + b + 8` as one `lea`, so the offset beside
@@ -278,7 +301,7 @@ fn an_offset_beside_two_registers_is_an_add_of_its_own() {
 /// lost the tie to `cmp bx,642`, 4 against 4).
 #[test]
 fn real_mode_takes_the_offset_in_the_lea() {
-    assert_eq!(offset_beside_two_registers(&real_mode_x86(), LOOP, 8), 1, "the add of the registers only");
+    assert_eq!(offset_beside_two_registers(&real_mode_x86(), false, LOOP, 8), 1, "the add of the registers only");
 }
 
 /// DEVIATE LU2 holds from 16 bits up: x86 has no 8-bit `lea`, so `a + b + 1`
@@ -286,7 +309,7 @@ fn real_mode_takes_the_offset_in_the_lea() {
 /// i8 counter `{1,+,1}` to an i32 one with a `+ 25` the store paid for.
 #[test]
 fn real_mode_offset_beside_two_byte_registers_is_an_add_of_its_own() {
-    assert_eq!(offset_beside_two_registers(&real_mode_x86(), &LOOP.replace("i32", "i8"), 1), 2);
+    assert_eq!(offset_beside_two_registers(&real_mode_x86(), false, &LOOP.replace("i32", "i8"), 1), 2);
 }
 
 /// LU2 is off in long mode: `a + b + 8` for a Basic use is two adds there, as
