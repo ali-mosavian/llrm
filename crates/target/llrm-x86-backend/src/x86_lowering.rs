@@ -4539,7 +4539,15 @@ fn lower_build_vector_unpack(
         parts = parts
             .chunks(2)
             .map(|pair| {
-                let low = dag.get_node(ISD::BitCast, wide, &[pair[0]]);
+                // An undef group is not read: the shuffle of the pin's tail
+                // folds it, and an unpack of one reads a register no path
+                // wrote (`LLRM_VERIFY`: "fill reads xmm1 before any path
+                // writes it").
+                if dag.is_undef(pair[1]) {
+                    return pair[0];
+                }
+                let first = if dag.is_undef(pair[0]) { pair[1] } else { pair[0] };
+                let low = dag.get_node(ISD::BitCast, wide, &[first]);
                 let high = dag.get_node(ISD::BitCast, wide, &[pair[1]]);
                 let joined = dag.get_node(x86isd::UNPCKL, wide, &[low, high]);
                 dag.get_node(ISD::BitCast, vt, &[joined])
