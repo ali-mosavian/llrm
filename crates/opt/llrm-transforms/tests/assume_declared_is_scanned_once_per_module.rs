@@ -70,7 +70,8 @@ fn test_the_loop_passes_do_not_scan_the_globals_for_each_loop() {
             inliner_follows: true,
             speed_rate: false,
             created: Default::default(),
-            // The pass alone, as before the worklist: it revisits what it makes.
+            // The pass alone, as before the worklist: it revisits what it
+            // makes.
             revisit: true,
             decided: Default::default(),
         });
