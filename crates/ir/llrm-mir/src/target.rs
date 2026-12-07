@@ -419,6 +419,12 @@ pub struct Tuning {
     /// (`-fipa-icf`).
     pub merge_functions_at_size: bool,
     pub imul_at_size: bool,
+    /// A 32-bit multiply by a constant stays an `imul` where the pin's
+    /// `combineMul` makes two or more instructions of it. `x * {3,5,9}` stays
+    /// one `lea`, and a product `{3,5,9} << {1,2,3}` summed into an `add`
+    /// keeps the pin's chain, whose last step folds into the `add`. DEVIATE
+    /// SD447 (owner x86-m64, exit 2026-12-31): an `imul` is one instruction.
+    pub imul_over_chains: bool,
     /// At `-Os` a multiply by a constant in a block that runs more than once
     /// per run of the program (its frequency over its function's entry times
     /// how often the function's direct callers run it) is decomposed as the pin
@@ -1072,6 +1078,7 @@ impl Tuning {
         stores_merge_in_backend: false,
         lftr_any_stride: false,
         imul_at_size: false,
+        imul_over_chains: false,
         mul_chains_hot_at_size: false,
         rep_stos_at_size: false,
         rep_stos_at_size_max: 128,
