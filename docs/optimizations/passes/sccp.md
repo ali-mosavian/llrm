@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/sccp.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/sccp.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/sccp.rs sha256:c669ab5f7518e766e3858d494cfb58ccb11876f9c7223ce25b0741867a726b9a -->
+<!-- src: crates/opt/llrm-transforms/src/sccp.rs sha256:97406ee58aa055ec8edc26dcb9b486a05591d3c53bc834873866170bee7a095b -->
 
 # sccp
 
@@ -40,4 +40,4 @@ See `sccp_tests.rs`.
 - Uses: [`crate::sccpsolver`](sccpsolver.md), [`crate::local::change_to_unreachable`](local.md)
 
 ## Used by
-Named by `calledvaluepropagation`, `ipsccp`, `pipeline`.
+Named by `calledvaluepropagation`, `functionspecialization`, `ipsccp`, `pipeline`.
