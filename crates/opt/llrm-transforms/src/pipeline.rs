@@ -563,7 +563,6 @@ impl Options {
             "loop-interchange" => self.interchange,
             "loop-unroll-and-jam" => self.unroll_and_jam,
             "loop-split" => self.split_loops,
-            "loop-vectorize" => self.vectorize,
             _ => true,
         }
     }

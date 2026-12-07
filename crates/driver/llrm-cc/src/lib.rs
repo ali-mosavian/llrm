@@ -746,8 +746,8 @@ pub fn parse(argv: &[String]) -> Result<(Option<String>, Job), String> {
             build.llc.push(flag.to_owned());
         } else if let Some(pass) = backend_pass(flag) {
             // The pipeline's `-f[no-]PASS` switches are the backend's; clang
-            // takes the inliner's and the vectorizer's too.
-            if matches!(pass, "inline-functions" | "vectorize" | "tree-loop-vectorize") {
+            // takes the inliner's and `-f[no-]vectorize` too.
+            if matches!(pass, "inline-functions" | "vectorize") {
                 build.clang.push(flag.to_owned());
             }
             build.llc.push(flag.to_owned());
