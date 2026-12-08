@@ -75,13 +75,7 @@ pub struct Expression {
 
 impl Expression {
     fn new(opcode: ExprOp) -> Self {
-        Self {
-            opcode,
-            commutative: false,
-            ty: None,
-            var_args: InlineVec::new(),
-            attrs: CallAttrs::default(),
-        }
+        Self { opcode, commutative: false, ty: None, var_args: InlineVec::new(), attrs: CallAttrs::default() }
     }
 }
 
