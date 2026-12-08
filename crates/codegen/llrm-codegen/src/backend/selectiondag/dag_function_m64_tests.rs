@@ -2866,3 +2866,23 @@ fn an_m64_two_input_float_shuffle_stays_in_the_float_domain() {
     let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
     assert!(!names.iter().any(|name| name.contains("pshufd") || name.contains("movsd")), "{names:?}");
 }
+
+/// Bytes joined into a vector narrower than a register had no widening:
+/// `jpeg_single` failed to compile ("ConcatVectors V8I8 widen result").
+#[test]
+fn an_m64_concatenation_narrower_than_a_register_is_selected() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let text = format!(
+        "{layout}define void @f(ptr %p, ptr %q, ptr %r) {{\n  %a = load <4 x i8>, ptr %p\n  %b = load <4 x i8>, ptr %q\n  \
+         %c = shufflevector <4 x i8> %a, <4 x i8> %b, <8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>\n  \
+         store <8 x i8> %c, ptr %r\n  ret void\n}}\n"
+    );
+    let module = llrm_mir::parse::module(&text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+    assert!(names.iter().any(|name| name.contains("punpckldq")), "{names:?}");
+    assert!(!names.iter().any(|name| name.contains("pextr")), "{names:?}");
+}

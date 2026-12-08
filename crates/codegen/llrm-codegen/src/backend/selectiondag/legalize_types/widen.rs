@@ -644,6 +644,46 @@ impl TypeLegalizer<'_> {
                     self.dag.get_node(ISD::BitCast, widen_vt, &[wide])
                 }
             }
+            // `WidenVecRes_CONCAT_VECTORS`: legal inputs are padded with
+            // undefined ones; widened inputs that widen to the result's type
+            // are the first alone or a shuffle of two; else the lanes one by
+            // one.
+            ISD::ConcatVectors => {
+                let ops = self.dag.node(value).ops.clone();
+                let input_vt = self.dag.value_type(ops[0]);
+                let (lanes, wide_lanes) = (input_vt.lanes(), widen_vt.lanes());
+                let widens = self.action(input_vt) == TypeAction::WidenVector;
+                let whole = widens && self.tli.types.type_conversion(input_vt).1 == widen_vt;
+                if !widens && wide_lanes % lanes == 0 {
+                    let mut parts = ops.clone();
+                    let undef = self.dag.get_undef(input_vt);
+                    parts.resize((wide_lanes / lanes) as usize, undef);
+                    self.dag.get_node(ISD::ConcatVectors, widen_vt, &parts)
+                } else if whole && ops[1..].iter().all(|operand| self.dag.is_undef(*operand)) {
+                    self.widened_vector(ops[0])
+                } else if whole && ops.len() == 2 {
+                    let mut mask = vec![-1; wide_lanes as usize];
+                    for at in 0..lanes as i32 {
+                        mask[at as usize] = at;
+                        mask[(at + lanes as i32) as usize] = at + wide_lanes as i32;
+                    }
+                    let (first, second) = (self.widened_vector(ops[0]), self.widened_vector(ops[1]));
+                    self.dag.get_vector_shuffle(widen_vt, first, second, &mask)
+                } else {
+                    let lane_vt = vt.element();
+                    let mut elements = Vec::with_capacity(wide_lanes as usize);
+                    for operand in &ops {
+                        let from = if widens { self.widened_vector(*operand) } else { *operand };
+                        for lane in 0..u128::from(lanes) {
+                            let at = self.dag.get_constant(lane, EVT::I64);
+                            elements.push(self.dag.get_node(ISD::ExtractElement, lane_vt, &[from, at]));
+                        }
+                    }
+                    let undef = self.dag.get_undef(lane_vt);
+                    elements.resize(wide_lanes as usize, undef);
+                    self.dag.get_build_vector(widen_vt, &elements)
+                }
+            }
             _ => return Err(unsupported("widen result")),
         };
         self.set_widened_vector(value, result);
