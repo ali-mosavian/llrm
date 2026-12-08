@@ -513,6 +513,9 @@ pub fn convention(
     let global = module.global(global);
     let Some(function) = global.function() else { return refuse("a variable has no convention") };
     let interrupt = function.calling_convention == llrm_mir::opcode::X86_INTR;
+    if interrupt && arch.calling().interrupt().is_none() {
+        return refuse("an interrupt handler: the target has no interrupt calling convention");
+    }
     let first = match () {
         _ if interrupt => crate::backend::masm::interrupt_parameters(&crate::backend::masm::Interrupt::of(
             arch,
@@ -3978,6 +3981,23 @@ impl Selector<'_, '_, '_> {
         })
     }
 
+    /// The global a constant address is in.
+    fn named(
+        &self,
+        operand: Operand,
+    ) -> Option<GlobalId> {
+        let Operand::Constant(id) = operand else { return None };
+        crate::backend::globals::target(self.module, &self.layout, id).ok().map(|(global, _)| global)
+    }
+
+    /// `globals::segment` of this module.
+    fn segment(
+        &self,
+        global: Option<GlobalId>,
+    ) -> (Space, i64) {
+        crate::backend::globals::segment(self.module, &self.spaces, global)
+    }
+
     /// A far pointer's offset and selector words as immediates, where the
     /// pointer is a constant: a number, null among them, or near data's
     /// address in DGROUP.
@@ -3995,7 +4015,7 @@ impl Selector<'_, '_, '_> {
             return Ok(None);
         }
         let Some(offset) = self.symbol(instruction.operands[0])? else { return Ok(None) };
-        let (space, index) = crate::hir::symbols::DGROUP;
+        let (space, index) = self.segment(self.named(instruction.operands[0]));
         Ok(Some([offset, Loc::Imm(Imm { value: 0, width: 2, address: Some(Addr { index, ..Addr::new(space, 0) }) })]))
     }
 
@@ -4093,11 +4113,7 @@ impl Selector<'_, '_, '_> {
         {
             let (global, _) = crate::backend::globals::target(self.module, &self.layout, value)
                 .map_err(|error| Unselected(format!("{error}: {:?}", self.module.context.get(id).kind)))?;
-            let (space, index) = if self.module.global(global).address_space == self.spaces.near {
-                crate::hir::symbols::DGROUP
-            } else {
-                (Space::Group, crate::backend::globals::segment_of(global))
-            };
+            let (space, index) = self.segment(Some(global));
             let word = Held { value: self.fresh(), width: 2, offset: 0 };
             let symbol = Loc::Imm(Imm { value: 0, width: 2, address: Some(Addr { index, ..Addr::new(space, 0) }) });
             out.push(insn(at, semantics(Operation::Move, "mov", vec![Loc::Held(word)], vec![symbol])));
@@ -4489,11 +4505,7 @@ impl Selector<'_, '_, '_> {
         {
             let Some(block) = self.current else { return refuse("a far constant outside a block") };
             let at = self.ats[&self.function.block(block).first().expect("a block with instructions")];
-            let (space, index) = if self.module.global(global).address_space == self.spaces.near {
-                crate::hir::symbols::DGROUP
-            } else {
-                (Space::Group, crate::backend::globals::segment_of(global))
-            };
+            let (space, index) = self.segment(Some(global));
             let selector = self.fresh_held(2);
             let word = Loc::Imm(Imm { value: 0, width: 2, address: Some(Addr { index, ..Addr::new(space, 0) }) });
             self.materialized.push(insn(at, semantics(Operation::Move, "mov", vec![Loc::Held(selector)], vec![word])));
@@ -4523,8 +4535,8 @@ impl Selector<'_, '_, '_> {
             return Ok(Pointer::Based { base, index: None, scale: 1, offset, segment: None });
         }
         // A near global cast to a far pointer (`addrspacecast (ptr @g to ptr
-        // addrspace(1))`) is its DGROUP selector and its offset, as the
-        // cast instruction makes it.
+        // addrspace(1))`) is its segment and its offset, as the cast
+        // instruction makes it.
         let widened =
             self.module.global(global).address_space == self.spaces.near && self.is_far(self.module.context.get(id).ty);
         if self.module.global(global).address_space != self.spaces.near || widened {
@@ -4543,18 +4555,9 @@ impl Selector<'_, '_, '_> {
                     let symbol = |space, index| {
                         Loc::Imm(Imm { value: 0, width: 2, address: Some(Addr { index, ..Addr::new(space, 0) }) })
                     };
-                    for (into, from) in [
-                        (
-                            selector,
-                            if widened {
-                                let (space, index) = crate::hir::symbols::DGROUP;
-                                symbol(space, index)
-                            } else {
-                                symbol(Space::Group, crate::backend::globals::segment_of(global))
-                            },
-                        ),
-                        (base, symbol(space, i64::from(global.0))),
-                    ] {
+                    let (group, number) = self.segment(Some(global));
+                    for (into, from) in [(selector, symbol(group, number)), (base, symbol(space, i64::from(global.0)))]
+                    {
                         self.materialized
                             .push(insn(at, semantics(Operation::Move, "mov", vec![Loc::Held(into)], vec![from])));
                     }
@@ -6035,7 +6038,7 @@ impl Selector<'_, '_, '_> {
                     let segment = if framed {
                         Loc::Reg(Reg { register: regs.stack_segment_register(), width: 2 })
                     } else {
-                        let (space, index) = crate::hir::symbols::DGROUP;
+                        let (space, index) = self.segment(self.named(base));
                         Loc::Imm(Imm { value: 0, width: 2, address: Some(Addr { index, ..Addr::new(space, 0) }) })
                     };
                     out.push(mov(selector, segment));
