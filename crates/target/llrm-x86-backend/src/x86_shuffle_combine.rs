@@ -369,10 +369,8 @@ fn chain(
         bytes = bytes.map(|byte| byte.map(|(input, from)| (1 - input, from)));
         mask = lanes_of(&bytes, size)?;
     }
-    // The pin's `isFloatingPoint` is true of a vector of floats; ours is not.
-    let of_floats = |vt: EVT| vt.is_vector() && vt.element().is_floating_point();
-    let float =
-        inputs.iter().any(|&input| of_floats(dag.value_type(peeled(dag, input)))) || (of_floats(vt) && depth >= 1);
+    let float = inputs.iter().any(|&input| dag.value_type(peeled(dag, input)).is_floating_point())
+        || (vt.is_floating_point() && depth >= 1);
     let found = one_instruction(&mask, size, inputs.len(), float, depth)?;
     // Nothing to do.
     if depth == 0 && dag.opcode(root) == found.opcode {
