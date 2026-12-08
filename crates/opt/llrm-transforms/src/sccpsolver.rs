@@ -759,6 +759,23 @@ impl<'a> Solver<'a> {
         self.enter(back);
     }
 
+    /// The call `call` of `caller`, pointed at a clone, reads the clone's
+    /// return from here on. The pin walks the function's use list; this solver
+    /// holds only the calls it has visited.
+    pub fn add_call_user(
+        &mut self,
+        caller: GlobalId,
+        call: InstId,
+    ) {
+        let back = self.active;
+        let slot = self.slot(caller);
+        self.enter(slot);
+        if let Some(callee) = self.tracked_callee(call) {
+            self.tracked[callee].users.add((slot as u32, call));
+        }
+        self.enter(back);
+    }
+
     /// `resetLatticeValueFor(Call)`: the call is in the function `caller`.
     pub fn reset_lattice_value_for(
         &mut self,
