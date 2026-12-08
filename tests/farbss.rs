@@ -262,8 +262,8 @@ XIE segment word public 'DATA'
 XIE ends
 DGROUP group XIB, XI, XIE
 .code
-public _xi_walk@3
-_xi_walk@3 proc far
+public _xi_walk
+_xi_walk proc far
     push si
     mov si, offset DGROUP:XIB
     mov cx, 1234
@@ -284,7 +284,7 @@ broken:
 done:
     pop si
     ret
-_xi_walk@3 endp
+_xi_walk endp
 end
 ";
 

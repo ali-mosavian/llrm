@@ -1284,6 +1284,15 @@ fn selected_in(
     if !m16 {
         elided = elide_argument_copies(module, function, &layout, &convention, arch, widest, &mut info);
     }
+    llrm_codegen::backend::selectiondag::builder::raise_copy_destinations(
+        module,
+        function,
+        &layout,
+        &builder_target,
+        &arch,
+        &convention,
+        &mut info,
+    );
     // The function's static allocas are frame objects 0, 1, ... in the order
     // `FunctionLoweringInfo` numbered them: laid out below BP, each on its
     // type's alignment. Locals whose lifetime markers say they are never live
@@ -1325,6 +1334,7 @@ fn selected_in(
         // frame keeps the stack aligned to, the frame realigns the stack
         // pointer.
         let align = align.max(wanted.map_or(0, |one| one as i64));
+        let align = info.alloca_align(value, align as u64) as i64;
         sizes.push((value, size, align));
     }
     sizes.sort_by_key(|(value, _, _)| info.static_allocas[value]);

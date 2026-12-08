@@ -919,6 +919,31 @@ impl Tti for AArch64 {
         })
     }
 
+    /// `AArch64TargetLowering::shouldConvertConstantLoadToIntImm`: a constant
+    /// that is zero or a logical immediate, or whose highest 16-bit chunk
+    /// (after `!` for a negative one) is below the fourth, takes at most a
+    /// `movz` and two `movk`; the rest is loaded. All ones reads as a load
+    /// (the pin's `countl_zero` of the inverted zero, probed i32 and i64).
+    fn converts_constant_load_to_int_imm(
+        &self,
+        value: u128,
+        bits: u32,
+    ) -> bool {
+        if bits == 0 || bits > 64 {
+            return false;
+        }
+        let shift = 128 - bits;
+        let signed = ((value << shift) as i128 >> shift) as i64;
+        if signed == 0 || immediate::logical(signed as u64, bits).is_some() {
+            return true;
+        }
+        let mut magnitude = if signed < 0 { !signed } else { signed } as u64;
+        if bits == 32 {
+            magnitude &= 0xffff_ffff;
+        }
+        magnitude != 0 && (63 - magnitude.leading_zeros()) / 16 < 3
+    }
+
     /// `AArch64TargetLowering::allowsMisalignedMemoryAccesses`
     /// ([L3199](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L3199)):
     /// any scalar access, since the targets are not `+strict-align`.

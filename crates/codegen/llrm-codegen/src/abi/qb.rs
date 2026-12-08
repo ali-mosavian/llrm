@@ -593,97 +593,9 @@ impl LoweredTarget {
     }
 }
 
-impl llrm_mir::target::Machine for LoweredTarget {
-    fn spaces(&self) -> llrm_mir::spaces::Spaces {
-        self.machine.spaces()
-    }
-
-    fn foreign_span(
-        &self,
-        selectors: (i64, i64),
-        offsets: (i64, i64),
-        width: i64,
-    ) -> Option<(i64, i64)> {
-        self.machine.foreign_span(selectors, offsets, width)
-    }
-
-    fn costs(&self) -> llrm_mir::target::OperationCosts {
-        self.machine.costs()
-    }
-
-    fn size_costs(&self) -> llrm_mir::target::OperationCosts {
-        self.machine.size_costs()
-    }
-
-    fn keeps_division(
-        &self,
-        bits: u32,
-        size: bool,
-    ) -> bool {
-        self.machine.keeps_division(bits, size)
-    }
-
-    fn tti(&self) -> Option<std::rc::Rc<dyn llrm_mir::tti::Tti>> {
-        self.machine.tti()
-    }
-
-    fn lowering(&self) -> Option<std::rc::Rc<dyn llrm_mir::lowering::Lowering>> {
-        self.machine.lowering()
-    }
-
-    fn library(&self) -> Option<std::rc::Rc<dyn llrm_mir::libfunc::Library>> {
-        self.machine.library()
-    }
-
-    fn registers(&self) -> i64 {
-        self.machine.registers()
-    }
-
-    fn call_registers(&self) -> i64 {
-        self.machine.call_registers()
-    }
-
-    fn float_registers(&self) -> i64 {
-        self.machine.float_registers()
-    }
-
-    fn far_access_registers(&self) -> i64 {
-        self.machine.far_access_registers()
-    }
-
-    fn segment_registers(&self) -> i64 {
-        self.machine.segment_registers()
-    }
-
-    fn size_rotation_header_limit(&self) -> Option<u32> {
-        self.machine.size_rotation_header_limit()
-    }
-
-    fn two_address(&self) -> bool {
-        self.machine.two_address()
-    }
-
-    fn private_convention(&self) -> Option<llrm_mir::target::PrivateConvention> {
-        self.machine.private_convention()
-    }
-
-    fn callee_pop(
-        &self,
-        convention: u32,
-    ) -> Option<u32> {
-        self.machine.callee_pop(convention)
-    }
-
-    fn stack_argument_bytes(
-        &self,
-        convention: u32,
-        arguments: &[llrm_mir::target::Argument],
-    ) -> Option<i64> {
-        self.machine.stack_argument_bytes(convention, arguments)
-    }
-
-    fn address_registers(&self) -> i64 {
-        self.machine.address_registers()
+impl llrm_mir::target::Wraps for LoweredTarget {
+    fn wrapped(&self) -> &dyn llrm_mir::target::Machine {
+        &*self.machine
     }
 
     fn kept_across(
@@ -695,28 +607,5 @@ impl llrm_mir::target::Machine for LoweredTarget {
             Some(Ok(contract)) => crate::backend::callregs::call_keeps(&contract, &self.cpu.general).len() as i64,
             _ => self.machine.call_registers(),
         }
-    }
-
-    fn address_forms(&self) -> Vec<llrm_mir::target::AddressForm> {
-        self.machine.address_forms()
-    }
-
-    fn huge_window(&self) -> Option<(u32, i64)> {
-        self.machine.huge_window()
-    }
-
-    fn load_may_trap(
-        &self,
-        width: u64,
-        align: u64,
-    ) -> bool {
-        self.machine.load_may_trap(width, align)
-    }
-
-    fn port_touches_memory(
-        &self,
-        ports: (i64, i64),
-    ) -> bool {
-        self.machine.port_touches_memory(ports)
     }
 }
