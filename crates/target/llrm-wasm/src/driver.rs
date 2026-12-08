@@ -308,6 +308,17 @@ fn data(
             out.undefined.push(name);
             continue;
         };
+        // `emitSpecialLLVMGlobal`: neither list is laid out; the linker keeps
+        // what `llvm.used` names.
+        if globals::is_compiler_only(&name) {
+            if name == "llvm.used" {
+                out.retained = globals::used_entries(module, &layout, initializer)?
+                    .into_iter()
+                    .map(|member| symbol_name(module.global(member)))
+                    .collect();
+            }
+            continue;
+        }
         let constructors = name == "llvm.global_ctors" && global.linkage == Linkage::Appending;
         if !constructors
             && !matches!(

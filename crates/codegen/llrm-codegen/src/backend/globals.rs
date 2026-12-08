@@ -336,6 +336,20 @@ pub fn constructor_entries(
     Ok(found)
 }
 
+/// The globals a `llvm.used` list names; a null entry names none.
+pub fn used_entries(
+    module: &Module,
+    layout: &DataLayout,
+    list: ConstantId,
+) -> Result<Vec<GlobalId>, String> {
+    let ConstantKind::Aggregate(entries) = &module.context.get(list).kind else { return Ok(Vec::new()) };
+    entries
+        .iter()
+        .filter(|&&entry| absolute(module, layout, entry) != Some(0))
+        .map(|&entry| target(module, layout, entry).map(|(global, _)| global))
+        .collect()
+}
+
 /// The function pointers of `llvm.global_ctors`, in `constructor_entries`
 /// order.
 fn constructors(

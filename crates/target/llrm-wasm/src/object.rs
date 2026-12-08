@@ -61,6 +61,8 @@ const EXTERNAL_MEMORY: u8 = 2;
 const SECTION_ELEMENT: u8 = 9;
 const SYMBOL_KIND_TABLE: u8 = 5;
 const WASM_SYMBOL_NO_STRIP: u8 = 0x80;
+/// Of a data segment, in `WASM_SEGMENT_INFO`.
+const WASM_SEG_FLAG_RETAIN: u64 = 4;
 const WASM_INIT_FUNCS: u8 = 6;
 const REF_FUNC_TYPE: u8 = 0x70;
 const EXTERNAL_GLOBAL: u8 = 3;
@@ -511,6 +513,8 @@ pub struct Data {
     pub init_funcs: Vec<(u16, String)>,
     /// `@a = alias ..., ptr @f`, the assembler's `a = f`.
     pub aliases: Vec<Alias>,
+    /// The symbols `llvm.used` names: `.no_dead_strip`.
+    pub retained: Vec<String>,
 }
 
 /// A second name for a defined function: a symbol of the same index.
@@ -738,7 +742,7 @@ pub fn write_with_debug(
     let address_taken = !slots.is_empty()
         || !data.init_funcs.is_empty()
         || !data.aliases.is_empty()
-        || functions.iter().any(|f| f.personality);
+        || functions.iter().any(|f| f.personality || data.retained.contains(&f.name));
     if address_taken {
         introduce(&mut symbols, data, None, crate::INDIRECT_FUNCTION_TABLE);
     }
@@ -952,6 +956,9 @@ pub fn write_with_debug(
         custom(&mut out, &one.name, &one.bytes);
     }
 
+    let no_strip = |symbol: &str| {
+        if data.retained.iter().any(|one| one == symbol) { WASM_SYMBOL_NO_STRIP } else { 0 }
+    };
     payload.clear();
     payload.push(LINKING_VERSION);
     let mut table = Vec::new();
@@ -963,7 +970,7 @@ pub fn write_with_debug(
                 if defined.is_some() {
                     // Flags (binding, default visibility, defined), index,
                     // name.
-                    table.push(symbol_flags(*binding, *hidden));
+                    uleb(&mut table, u64::from(symbol_flags(*binding, *hidden) | no_strip(function)));
                     uleb(&mut table, u64::from(index_of[s]));
                     name(&mut table, function);
                 } else {
@@ -978,7 +985,8 @@ pub fn write_with_debug(
             Symbol::Data { object } => {
                 // Flags, name, segment, offset in it, size.
                 let one = &objects[*object];
-                table.extend([SYMBOL_KIND_DATA, symbol_flags(one.binding, one.hidden)]);
+                table.push(SYMBOL_KIND_DATA);
+                uleb(&mut table, u64::from(symbol_flags(one.binding, one.hidden) | no_strip(&one.name)));
                 name(&mut table, &one.name);
                 uleb(&mut table, *object as u64);
                 uleb(&mut table, 0);
@@ -1019,7 +1027,8 @@ pub fn write_with_debug(
         for one in objects {
             name(&mut info, &one.segment_name());
             uleb(&mut info, u64::from(one.align));
-            uleb(&mut info, u64::from(one.strings));
+            let retained = if data.retained.contains(&one.name) { WASM_SEG_FLAG_RETAIN } else { 0 };
+            uleb(&mut info, u64::from(one.strings) | retained);
         }
         payload.push(WASM_SEGMENT_INFO);
         uleb_padded(&mut payload, info.len() as u32);
