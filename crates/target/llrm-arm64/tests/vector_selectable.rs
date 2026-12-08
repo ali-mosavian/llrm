@@ -55,6 +55,10 @@ const INTEGER_BODIES: &[Operation] = &[
     ("shl", "%r = shl {T} %a, %b", any),
     ("lshr", "%r = lshr {T} %a, %b", any),
     ("ashr", "%r = ashr {T} %a, %b", any),
+    ("sdiv", "%r = sdiv {T} %a, %b", any),
+    ("udiv", "%r = udiv {T} %a, %b", any),
+    ("srem", "%r = srem {T} %a, %b", any),
+    ("urem", "%r = urem {T} %a, %b", any),
     ("shl_imm", "%r = shl {T} %a, splat ({E} 3)", any),
     ("lshr_imm", "%r = lshr {T} %a, splat ({E} 3)", any),
     ("ashr_imm", "%r = ashr {T} %a, splat ({E} 3)", any),
@@ -227,14 +231,6 @@ fn complaint(source: &str) -> Option<String> {
 /// covers every vector type that fails that way. A refusal not listed fails the
 /// test, and so does a row nothing needs. A panic is never listed.
 const REFUSED: &[(&str, &str)] = &[
-    // The shifts of 8 and 16-bit lanes by a vector of amounts: unrolled, the
-    // lanes keep their illegal type (`USHL`/`SSHL` would take them).
-    ("shl", "CannotSelect(\"ScalarToVector\")"),
-    ("shl", "CannotSelect(\"InsertVectorElt\")"),
-    ("lshr", "CannotSelect(\"ScalarToVector\")"),
-    ("lshr", "CannotSelect(\"InsertVectorElt\")"),
-    ("ashr", "CannotSelect(\"ScalarToVector\")"),
-    ("ashr", "CannotSelect(\"InsertVectorElt\")"),
     // `CLZ`, `RBIT` and the saturating arithmetic have no instruction; `CNT`
     // is bytes only, so `ctpop`, `cttz` and `bitreverse` of wider lanes have no
     // pattern.
