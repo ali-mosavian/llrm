@@ -16,6 +16,10 @@ pub fn default_p2align(opcode: u16) -> Option<u64> {
         return None;
     }
     let (ty, op) = asm.text.split_once('.')?;
+    // `memory.atomic.*` names the access, not a result type.
+    if ty == "memory" {
+        return Some(if op.contains("wait64") { 3 } else { 2 });
+    }
     Some(if op.contains("8") {
         0
     } else if op.contains("16") {
@@ -35,7 +39,11 @@ pub fn set_p2align_operands(f: &mut Function) -> bool {
     let name = f.name.clone();
     for inst in f.blocks.iter_mut().flatten() {
         let Some(natural) = default_p2align(inst.opcode) else { continue };
-        let mem = inst.mem.expect("a load or store has one memory operand");
+        // `getTgtMemIntrinsic`: a wait or notify is on a naturally aligned
+        // word, with no memory operand of ours.
+        let waits = find(inst.opcode).is_some_and(|asm| asm.text.starts_with("memory.atomic."));
+        let natural_word = crate::mir::Mem { size: 1 << natural, align: 1 << natural, ordered: true };
+        let mem = inst.mem.or(waits.then_some(natural_word)).expect("a load or store has one memory operand");
         assert_eq!(
             mem.size,
             1 << natural,
