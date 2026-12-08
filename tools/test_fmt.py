@@ -62,3 +62,12 @@ def test_every_ignored_path_is_left_alone_on_stdin():
     for path in ("crates/ir/llrm-mir/src/intrinsic_attrs.rs", "crates/backend/llrm-dagisel/src/generated/ids.rs"):
         done = subprocess.run([str(FMT), "--stdin", path], input=text, capture_output=True, text=True)
         assert (done.returncode, done.stdout) == (0, text), path
+
+
+def test_a_generated_table_is_left_alone_on_stdin():
+    """The landing runner formats each changed file through --stdin, which does not see the `#[rustfmt::skip]` on `mod generated`:
+    it reformatted wasm's tables (stale_targets red after #11417) and emptied their fix (#11438 merged with no change)."""
+    text = "fn  a( ){ }\n"
+    for path in sorted(FMT.parent.parent.glob("crates/target/*/src/dagisel/generated/*.rs")):
+        done = subprocess.run([str(FMT), "--stdin", str(path.relative_to(FMT.parent.parent))], input=text, capture_output=True, text=True)
+        assert (done.returncode, done.stdout) == (0, text), path

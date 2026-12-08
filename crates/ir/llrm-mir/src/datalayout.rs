@@ -378,7 +378,8 @@ impl DataLayout {
 
     /// An integer's ABI alignment: its own entry, else the next wider one's,
     /// else the widest's, as LLVM chooses.
-    fn int_align(
+    /// The ABI alignment of an integer of `bits` bits.
+    pub fn int_align(
         &self,
         bits: u32,
     ) -> u64 {
