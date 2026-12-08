@@ -233,7 +233,7 @@ pub(super) fn to(
             };
             semantics(operation, atomic_name(*op, *size, *acquire, *release), dests, sources, None)
         }
-        Inst::VectorStoreLane { lanes, rt, index, base } => {
+        Inst::VectorStoreLane { lanes, rt, index, base, step } => {
             let mut at = Mem::new(
                 None,
                 match lanes {
@@ -245,21 +245,20 @@ pub(super) fn to(
             );
             (at.through, at.base) = place(*base);
             let name = format!(
-                "ST1{}",
+                "ST1{}{}",
                 match lanes {
                     Arrangement::B16 | Arrangement::B8 => "i8",
                     Arrangement::H8 | Arrangement::H4 => "i16",
                     Arrangement::S4 | Arrangement::S2 => "i32",
                     Arrangement::D2 => "i64",
-                }
+                },
+                if step.is_some() { "_POST" } else { "" }
             );
-            semantics(
-                Operation::Move,
-                name,
-                vec![],
-                vec![vreg_loc(*rt, 128), imm(i64::from(*index)), Loc::Mem(at)],
-                None,
-            )
+            let dests = step.map(|_| gpr_loc(*base, Width::X)).into_iter().collect();
+            let mut sources = vec![vreg_loc(*rt, 128), imm(i64::from(*index))];
+            sources.extend(step.map(|step| gpr_loc(step, Width::X)));
+            sources.push(Loc::Mem(at));
+            semantics(Operation::Move, name, dests, sources, None)
         }
         Inst::VectorLoadLane { lanes, rt, index, base } => {
             let mut at = Mem::new(None, lanes.lane_bits());
@@ -418,6 +417,7 @@ pub(super) fn back(
             Inst::VectorStoreStructure { count, lanes, rt: vreg_of(&s[0]), base }
         }));
     }
+    let (form, post) = head.strip_suffix("_POST").map_or((head, false), |form| (form, true));
     if let Some(lanes) = [
         ("ST1i8", Arrangement::B16),
         ("ST1i16", Arrangement::H8),
@@ -425,10 +425,11 @@ pub(super) fn back(
         ("ST1i64", Arrangement::D2),
     ]
     .into_iter()
-    .find_map(|(each, lanes)| (each == head).then_some(lanes))
+    .find_map(|(each, lanes)| (each == form).then_some(lanes))
     {
         let Some(Loc::Mem(at)) = s.last() else { return None };
         return Some(Op::I(Inst::VectorStoreLane {
+            step: post.then(|| gpr_of(&s[2])),
             lanes,
             rt: vreg_of(&s[0]),
             index: value_of(&s[1]) as u8,

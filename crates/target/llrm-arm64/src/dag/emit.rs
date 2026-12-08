@@ -945,6 +945,7 @@ fn vector_inst(
     if let Some(lanes) =
         name.strip_prefix("FMULv").and_then(|rest| rest.strip_suffix("_indexed")).and_then(|rest| match rest {
             "4i32" => Some(Arrangement::S4),
+            "2i32" => Some(Arrangement::S2),
             "2i64" => Some(Arrangement::D2),
             _ => None,
         })
@@ -993,6 +994,7 @@ fn vector_inst(
         let Some(lanes) =
             name.strip_prefix(stem).and_then(|rest| rest.strip_suffix("_indexed")).and_then(|rest| match rest {
                 "v4i32" => Some(Arrangement::S4),
+                "v2i32" => Some(Arrangement::S2),
                 "v2i64" => Some(Arrangement::D2),
                 _ => None,
             })
@@ -2700,18 +2702,33 @@ impl Emitter<'_> {
                     return Ok(());
                 }
                 // `ST1i32`: a lane of a vector stored at the address in a
-                // register.
-                if let Some(lanes) = name.strip_prefix("ST1i").and_then(|bits| match bits {
+                // register; `ST1i32_POST` also steps that register.
+                let (form, post) = name.strip_suffix("_POST").map_or((name, false), |form| (form, true));
+                if let Some(lanes) = form.strip_prefix("ST1i").and_then(|bits| match bits {
                     "8" => Some(Arrangement::B16),
                     "16" => Some(Arrangement::H8),
                     "32" => Some(Arrangement::S4),
                     "64" => Some(Arrangement::D2),
                     _ => None,
                 }) {
-                    let [Operand::Fpr(rt), Operand::Imm(index), Operand::Reg(base)] = operands.as_slice() else {
-                        return Err(format!("{name}: operands are not those of its form"));
+                    let (rt, index, mut base, step) = match (post, operands.as_slice()) {
+                        (false, [Operand::Fpr(rt), Operand::Imm(index), Operand::Reg(base)]) => {
+                            (*rt, *index as u8, *base, None)
+                        }
+                        (true, [Operand::Fpr(rt), Operand::Imm(index), Operand::Reg(base), Operand::Reg(step)]) => {
+                            (*rt, *index as u8, *base, Some(*step))
+                        }
+                        _ => return Err(format!("{name}: operands are not those of its form")),
                     };
-                    self.ops.push(Op::I(Inst::VectorStoreLane { lanes, rt: *rt, index: *index as u8, base: *base }));
+                    if post {
+                        // The instruction writes the register it reads: a copy,
+                        // for the base the DAG still names.
+                        let stepped = self.mf.gpr();
+                        self.ops.push(Op::Copy { dst: Reg::Gpr(stepped), src: Reg::Gpr(base) });
+                        base = stepped;
+                        self.values.insert((id, 0), stepped);
+                    }
+                    self.ops.push(Op::I(Inst::VectorStoreLane { lanes, rt, index, base, step }));
                     return Ok(());
                 }
                 if let Some(access) = memory_form(name) {

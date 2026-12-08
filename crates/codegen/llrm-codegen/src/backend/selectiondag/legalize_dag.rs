@@ -1582,8 +1582,28 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         node: SDValue,
     ) -> SDValue {
         let vt = self.dag.value_type(node);
-        let (inputs, lane_vt) = ([self.dag.operand(node, 0), self.dag.operand(node, 1)], vt.element());
-        let (mask, lanes) = (self.dag.shuffle_mask(node).to_vec(), vt.lanes() as i32);
+        let mut inputs = [self.dag.operand(node, 0), self.dag.operand(node, 1)];
+        let (mut mask, mut shuffled, mut lane_vt) = (self.dag.shuffle_mask(node).to_vec(), vt, vt.element());
+        // After type legalization a lane is read as the type its own becomes: a
+        // wider one is truncated by the `build_vector`; a narrower one makes
+        // the shuffle one of more, narrower lanes
+        // (LegalizeDAG.cpp:3699-3731).
+        if !self.tli.types.is_type_legal(lane_vt) {
+            let new = self.tli.types.type_conversion(lane_vt).1;
+            if new.size_in_bits() < lane_vt.size_in_bits()
+                && let EVT::Simple(narrow) = new
+            {
+                let factor = (lane_vt.size_in_bits() / new.size_in_bits()) as i32;
+                shuffled = EVT::vector(narrow, vt.size_in_bits() / new.size_in_bits());
+                inputs = inputs.map(|input| self.dag.get_node(ISD::BitCast, shuffled, &[input]));
+                mask = mask
+                    .iter()
+                    .flat_map(|&pick| (0..factor).map(move |at| if pick < 0 { pick } else { pick * factor + at }))
+                    .collect();
+            }
+            lane_vt = new;
+        }
+        let lanes = shuffled.lanes() as i32;
         let ops: Vec<SDValue> = mask
             .iter()
             .map(|&pick| {
@@ -1594,7 +1614,8 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
                 self.dag.get_node(ISD::ExtractElement, lane_vt, &[inputs[(pick / lanes) as usize], at])
             })
             .collect();
-        self.dag.get_build_vector(vt, &ops)
+        let built = self.dag.get_build_vector(shuffled, &ops);
+        if shuffled == vt { built } else { self.dag.get_node(ISD::BitCast, vt, &[built]) }
     }
 
     /// `ExpandBUILD_VECTOR`, constants only: a vector whose lanes are all

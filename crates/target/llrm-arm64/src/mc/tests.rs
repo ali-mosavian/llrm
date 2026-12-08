@@ -412,6 +412,10 @@ fn branches() {
             all.push(Inst::VectorPermute { kind, lanes, rd: Vreg(5), rn: Vreg(17), rm: Vreg(30) });
         }
     }
+    for op in [VectorFma::Add, VectorFma::Sub] {
+        all.push(Inst::VectorFmaLane { op, lanes: Arrangement::S2, rd: Vreg(6), rn: Vreg(25), rm: Vreg(31), index: 3 });
+    }
+    all.push(Inst::VectorFmulLane { lanes: Arrangement::S2, rd: Vreg(5), rn: Vreg(6), rm: Vreg(17), index: 2 });
     for (lanes, index) in [(Arrangement::S4, 3), (Arrangement::S4, 1), (Arrangement::D2, 1), (Arrangement::D2, 0)] {
         all.push(Inst::VectorFmulLane { lanes, rd: Vreg(5), rn: Vreg(6), rm: Vreg(17), index });
         all.push(Inst::VectorMulLane { rd: Vreg(5), rn: Vreg(6), rm: Vreg(17), index });
@@ -432,7 +436,9 @@ fn branches() {
                 all.push(Inst::VectorSmov { lanes, wide, rd: Gpr(9), rn: Vreg(21), index });
             }
         }
-        all.push(Inst::VectorStoreLane { lanes, rt: Vreg(21), index, base: Gpr(9) });
+        for step in [None, Some(Gpr(31)), Some(Gpr(11))] {
+            all.push(Inst::VectorStoreLane { lanes, rt: Vreg(21), index, base: Gpr(9), step });
+        }
     }
     // `ld2`..`ld4` of consecutive registers, wrapping past v31.
     for lanes in ALL_ARRANGEMENTS {
