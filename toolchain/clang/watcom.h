@@ -10,3 +10,10 @@
 #define __WAT_DS_dllimport
 typedef __builtin_va_list __va_list;
 #define __int64 long long
+#ifdef __I86__
+/* Watcom's keywords the 16-bit headers write. A based pointer is an offset in a segment named elsewhere: its own address space, so
+   it does not convert to a data pointer. */
+#define __interrupt __attribute__((__interrupt__))
+#define __segment unsigned short
+#define __based(segment) __attribute__((address_space(200)))
+#endif
