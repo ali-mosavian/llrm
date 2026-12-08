@@ -109,13 +109,25 @@ pub(super) fn is_conversion(op: ISD) -> bool {
 }
 
 impl TypeLegalizer<'_> {
+    /// [`split_dest`], and the one-lane half of a target with no vector
+    /// register, which no `MVT` names.
+    fn halves(
+        &self,
+        vt: EVT,
+    ) -> Option<(EVT, EVT)> {
+        split_dest(vt).or_else(|| match self.tli.types.type_conversion(vt) {
+            (TypeAction::SplitVector, half) => Some((half, half)),
+            _ => None,
+        })
+    }
+
     /// `SelectionDAG::SplitVector`: the low half at lane 0 and the high half
     /// after it, both `EXTRACT_SUBVECTOR`.
     fn split_vector_of(
         &mut self,
         value: SDValue,
     ) -> Option<(SDValue, SDValue)> {
-        let (lo_vt, hi_vt) = split_dest(self.dag.value_type(value))?;
+        let (lo_vt, hi_vt) = self.halves(self.dag.value_type(value))?;
         let zero = self.dag.get_constant(0, EVT::I64);
         let high = self.dag.get_constant(u128::from(lo_vt.lanes()), EVT::I64);
         Some((
@@ -190,7 +202,7 @@ impl TypeLegalizer<'_> {
         &mut self,
         setcc: SDValue,
     ) -> Option<(SDValue, SDValue)> {
-        let (lo_vt, hi_vt) = split_dest(self.dag.value_type(setcc))?;
+        let (lo_vt, hi_vt) = self.halves(self.dag.value_type(setcc))?;
         let (lhs, rhs, cc) = (self.dag.operand(setcc, 0), self.dag.operand(setcc, 1), self.dag.operand(setcc, 2));
         let flags = self.dag.node(setcc).flags;
         let (ll, lh) = self.split_operand(lhs)?;
@@ -268,7 +280,7 @@ impl TypeLegalizer<'_> {
         let vt = self.dag.value_type(value);
         let op = self.dag.opcode(value);
         let unsupported = |what| LegalizeError::Unsupported { op, ty: vt, what };
-        let (lo_vt, hi_vt) = split_dest(vt).ok_or_else(|| unsupported("split result of a type with no half"))?;
+        let (lo_vt, hi_vt) = self.halves(vt).ok_or_else(|| unsupported("split result of a type with no half"))?;
         let flags = self.dag.node(value).flags;
         let (lo, hi) = match op {
             ISD::Undef | ISD::Poison => (self.dag.get_undef(lo_vt), self.dag.get_undef(hi_vt)),

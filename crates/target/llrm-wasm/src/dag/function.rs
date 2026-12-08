@@ -84,6 +84,7 @@ pub fn builder_target(
             // `WebAssemblySubtarget::useAA`
             use_aa: true,
             fp_stack: false,
+            vectors: true,
             ..DagConfig::default()
         },
         tuning: crate::machine::TUNING,

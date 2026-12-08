@@ -1145,6 +1145,10 @@ impl Builder<'_> {
             match MVT::vector(element, lanes) {
                 Some(half) if self.target.legal_vectors.contains(&half) => return Ok((EVT::Simple(half), count)),
                 _ if lanes > 1 => (lanes, count) = (lanes / 2, count * 2),
+                // no vector register at all: a register for each lane
+                _ if self.target.legal_vectors.is_empty() => {
+                    return Ok((self.register_type(EVT::Simple(element))?, count));
+                }
                 _ => return Err(Refused("vector with no register class")),
             }
         }
@@ -1160,7 +1164,7 @@ impl Builder<'_> {
         if vt.is_vector() {
             // Arguments, results and calls carry one register.
             return match self.vector_breakdown(vt)? {
-                (register, 1) => Ok((register, 1)),
+                (register, count) if count == 1 || !register.is_vector() => Ok((register, count)),
                 _ => Err(Refused("vector wider than a register")),
             };
         }
@@ -1256,6 +1260,17 @@ impl Builder<'_> {
         part: EVT,
         count: usize,
     ) -> Vec<SDValue> {
+        // a vector with no register of its own: a part for each lane
+        let whole = self.dag.value_type(value);
+        if whole.is_vector() && !part.is_vector() {
+            return (0..count)
+                .map(|at| {
+                    let index = self.dag.get_constant(at as u128, self.target.dag.pointer);
+                    let lane = self.dag.get_node(ISD::ExtractElement, whole.element(), &[value, index]);
+                    if whole.element() == part { lane } else { self.dag.get_node(ISD::AnyExtend, part, &[lane]) }
+                })
+                .collect();
+        }
         // `getCopyToPartsVector`, as many parts as intermediates: the vector is
         // cut into its register-sized pieces.
         if part.is_vector() {
@@ -1293,7 +1308,21 @@ impl Builder<'_> {
         pieces: &[SDValue],
         pointer: bool,
     ) -> SDValue {
-        // `getCopyFromPartsVector`: the registers' vectors, concatenated.
+        // `getCopyFromPartsVector`: the registers' vectors, concatenated, or
+        // the vector of the lanes they hold.
+        if vt.is_vector() && !self.dag.value_type(pieces[0]).is_vector() {
+            let lanes: Vec<SDValue> = pieces
+                .iter()
+                .map(|&piece| {
+                    if self.dag.value_type(piece) == vt.element() {
+                        piece
+                    } else {
+                        self.dag.get_node(ISD::Truncate, vt.element(), &[piece])
+                    }
+                })
+                .collect();
+            return self.dag.get_build_vector(vt, &lanes);
+        }
         if vt.is_vector() {
             return self.dag.get_node(ISD::ConcatVectors, vt, pieces);
         }
@@ -2668,6 +2697,12 @@ impl Builder<'_> {
         if self.is_f80_image(vt) {
             return Ok(vec![EVT::I32; 3]);
         }
+        if vt.is_vector() {
+            let (register, count) = self.vector_breakdown(vt)?;
+            if !register.is_vector() {
+                return Ok(vec![register; count]);
+            }
+        }
         // Without floating-point registers a float is the integer of its width.
         let vt = self.soft_float_integer(vt).unwrap_or(vt);
         // A float is one part, in a register of its own class: the target's
@@ -2709,6 +2744,9 @@ impl Builder<'_> {
             value = self.dag.get_node(ISD::BitCast, vt, &[value]);
         }
         let parts = self.calling_parts(vt)?;
+        if vt.is_vector() && !parts[0].is_vector() {
+            return Ok(self.split_parts(value, parts[0], parts.len()));
+        }
         if parts.len() == 1 {
             let narrow = vt.size_in_bits() < parts[0].size_in_bits();
             return Ok(vec![if narrow { self.dag.get_node(ext.node(), parts[0], &[value]) } else { value }]);
@@ -2738,6 +2776,9 @@ impl Builder<'_> {
             // `getCopyFromParts` of a softened float: the integer, bitcast.
             let bits = self.join_from_calling(parts, int, None, false);
             return self.dag.get_node(ISD::BitCast, vt, &[bits]);
+        }
+        if vt.is_vector() && !self.dag.value_type(parts[0]).is_vector() {
+            return self.join_parts(vt, parts, false);
         }
         if let [one] = parts {
             if self.dag.value_type(*one) == vt {
