@@ -25,3 +25,23 @@ fn a_copy_raises_the_alignment_of_the_local_it_fills() {
     assert!(!text.contains("i32.const\t4\n\ti32.add"), "the local is not at the frame's base:\n{text}");
     assert!(text.contains("i64.store\t0:p2align=3") || text.contains("i64.store\t0\n"), "{text}");
 }
+
+/// The same of a fill (`getMemsetStores`): QB's import.c had two of the four
+/// locals the pin raises there left at their stated alignment.
+#[test]
+fn a_fill_raises_the_alignment_of_the_local_it_fills() {
+    let ir = "target datalayout = \"e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20\"
+target triple = \"wasm32-unknown-unknown\"
+declare void @llvm.memset.p0.i32(ptr, i8, i32, i1)
+declare void @use(ptr)
+define void @fill() {
+  %local = alloca [16 x i8], align 1
+  call void @llvm.memset.p0.i32(ptr align 1 %local, i8 0, i32 16, i1 false)
+  call void @use(ptr %local)
+  ret void
+}
+";
+    let text = assembly(ir, Width::W32, Options { level: Level::O2, ..Options::default() }).unwrap();
+    assert!(text.contains("i64.store"), "{text}");
+    assert!(!text.contains("p2align=0"), "the local keeps align 1:\n{text}");
+}

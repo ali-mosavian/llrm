@@ -657,9 +657,30 @@ impl Builder<'_> {
     ) -> u64 {
         let tuning = &self.target.tuning;
         let limit = if opt_size { tuning.max_stores_per_memcpy_opt_size } else { tuning.max_stores_per_memcpy };
-        let Some(first) =
-            self.copy_ops(size, self.widest_mem_op_sse(size, false), limit).and_then(|ops| ops.first().copied())
-        else {
+        let ops = self.copy_ops(size, self.widest_mem_op_sse(size, false), limit);
+        self.raised_alignment(ops, align)
+    }
+
+    /// [`Self::copy_destination_alignment`] of a fill (`getMemsetStores`):
+    /// `byte` is whether the fill byte is a constant.
+    fn fill_destination_alignment(
+        &self,
+        size: u64,
+        align: u64,
+        byte: bool,
+        opt_size: bool,
+    ) -> u64 {
+        let ops = Self::mem_ops(size, self.widest_mem_op_sse(size, !byte), self.memset_store_limit(opt_size), false);
+        self.raised_alignment(ops, align)
+    }
+
+    /// `align` raised to the ABI alignment of the first of the inline `ops`.
+    fn raised_alignment(
+        &self,
+        ops: Option<Vec<u64>>,
+        align: u64,
+    ) -> u64 {
+        let Some(first) = ops.and_then(|ops| ops.first().copied()) else {
             return align;
         };
         let natural = self.target.stack_align.unwrap_or_else(|| self.arch.stack_alignment().max(1) as u64);
@@ -671,10 +692,32 @@ impl Builder<'_> {
         align.max(raised)
     }
 
-    /// `getMemcpyLoadsAndStores`' `DstAlignCanChange` for the static allocas:
-    /// each one a `memcpy` or `memmove` of constant length writes from its
-    /// start gets [`Self::copy_destination_alignment`], for the frame layout
-    /// that is made before the blocks are.
+    /// The most stores an inline fill may be.
+    fn memset_store_limit(
+        &self,
+        opt_size: bool,
+    ) -> usize {
+        let tuning = &self.target.tuning;
+        if opt_size {
+            return tuning.max_stores_per_memset_opt_size;
+        }
+        // DEVIATE SD223: at the speed rate `fill_is_smaller` prices the
+        // fill against the stores, so the pin's count
+        // (`MaxStoresPerMemset`) is the limit, not the
+        // target's fitted one: a 32-byte clear is eight
+        // stores where the fill loses (parity -O2: `rep stosd`
+        // 46 clk over the stores). Owner llrm-target-x86-m16.
+        if self.arch.full().is_some() && self.target.size_trade.is_some() {
+            return tuning.max_stores_per_memset.max(llrm_mir::target::Tuning::PIN.max_stores_per_memset);
+        }
+        tuning.max_stores_per_memset
+    }
+
+    /// `DstAlignCanChange` of `getMemcpyLoadsAndStores` and `getMemsetStores`
+    /// for the static allocas: each one a `memcpy`, `memmove` or `memset` of
+    /// constant length writes from its start gets the alignment of the inline
+    /// expansion's first piece, for the frame layout that is made before the
+    /// blocks are.
     pub(super) fn raise_copy_destinations(&mut self) {
         let opt_size = self.has_opt_size();
         let function = self.function;
@@ -682,24 +725,28 @@ impl Builder<'_> {
             for inst in function.iter_block(block) {
                 let instruction = function.instruction(inst);
                 let Opcode::Call(info) = &instruction.opcode else { continue };
-                let [Operand::Value(dst), _, Operand::Constant(size), .., Operand::Constant(callee)] =
+                let [Operand::Value(dst), source, Operand::Constant(size), .., Operand::Constant(callee)] =
                     instruction.operands[..]
                 else {
                     continue;
                 };
                 let ConstantKind::Global(callee) = self.module.context.get(callee).kind else { continue };
-                if !matches!(
-                    self.module.global(callee).intrinsic(),
-                    Some(Intrinsic::MemCpy | Intrinsic::MemMove)
-                )
-                    || !self.info.static_allocas.contains_key(&dst)
-                {
+                let fill = match self.module.global(callee).intrinsic() {
+                    Some(Intrinsic::MemSet) => true,
+                    Some(Intrinsic::MemCpy | Intrinsic::MemMove) => false,
+                    _ => continue,
+                };
+                if !self.info.static_allocas.contains_key(&dst) {
                     continue;
                 }
                 let ConstantKind::Int(size) = self.module.context.get(size).kind else { continue };
                 let stated = Self::argument_alignment(info, 0);
                 let Ok(size) = u64::try_from(size) else { continue };
-                let raised = self.copy_destination_alignment(size, stated, opt_size);
+                let raised = if fill {
+                    self.fill_destination_alignment(size, stated, matches!(source, Operand::Constant(_)), opt_size)
+                } else {
+                    self.copy_destination_alignment(size, stated, opt_size)
+                };
                 if raised > stated {
                     let raised = self.info.alloca_align(dst, raised);
                     self.info.raised_aligns.insert(dst, raised);
@@ -1470,9 +1517,7 @@ impl Builder<'_> {
         let other = self.get_value(operands[1])?;
         let size = self.get_value(operands[2])?;
         let mut dst_align = Self::argument_alignment(info, 0);
-        if let Operand::Value(object) = operands[0]
-            && !matches!(which, Intrinsic::MemSet)
-        {
+        if let Operand::Value(object) = operands[0] {
             dst_align = self.info.alloca_align(object, dst_align);
         }
         let src_align = if matches!(which, Intrinsic::MemSet) { dst_align } else { Self::argument_alignment(info, 1) };
@@ -1605,19 +1650,7 @@ impl Builder<'_> {
                 }
             }
             _ => {
-                // DEVIATE SD223: at the speed rate `fill_is_smaller` prices the
-                // fill against the stores, so the pin's count
-                // (`MaxStoresPerMemset`) is the limit, not the
-                // target's fitted one: a 32-byte clear is eight
-                // stores where the fill loses (parity -O2: `rep stosd`
-                // 46 clk over the stores). Owner llrm-target-x86-m16.
-                let limit = if opt_size {
-                    self.target.tuning.max_stores_per_memset_opt_size
-                } else if self.target.size_trade.is_some() {
-                    self.target.tuning.max_stores_per_memset.max(llrm_mir::target::Tuning::PIN.max_stores_per_memset)
-                } else {
-                    self.target.tuning.max_stores_per_memset
-                };
+                let limit = self.memset_store_limit(opt_size);
                 let inline = match constant {
                     Some(bytes)
                         if !self.fill_is_smaller(
@@ -1714,7 +1747,7 @@ impl Builder<'_> {
         let tuning = &self.target.tuning;
         let chain = match which {
             Intrinsic::MemSet => {
-                let limit = if opt_size { tuning.max_stores_per_memset_opt_size } else { tuning.max_stores_per_memset };
+                let limit = self.memset_store_limit(opt_size);
                 let inline = match constant {
                     Some(bytes) => self.inline_memset(root, dst, other, bytes, limit, dst_align)?,
                     None => None,
