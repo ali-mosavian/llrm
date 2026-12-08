@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/instcostvisitor.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/instcostvisitor.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/instcostvisitor.rs sha256:0b09e619ba64af28139e74e9dd0d895d6c6b0938199c98c231dacbf6993f39a4 -->
+<!-- src: crates/opt/llrm-transforms/src/instcostvisitor.rs sha256:5c548efdf1f8ca128eb641b42b2bf133c3aee850e6dd9e2dc9f1934a5622149b -->
 
 # instcostvisitor
 
@@ -31,3 +31,6 @@ of code size and 6 of latency: unit test `an_fneg_of_a_known_float_folds` in
 - Uses: [`llrm_mir::instructioncost`](https://github.com/ali-mosavian/llrm/blob/main/crates/ir/llrm-mir/src/instructioncost.rs), [`llrm_mir::constantfolding`](https://github.com/ali-mosavian/llrm/blob/main/crates/ir/llrm-mir/src/constantfolding.rs),
   [`llrm_mir::simplify`](https://github.com/ali-mosavian/llrm/blob/main/crates/ir/llrm-mir/src/simplify.rs), [`llrm_mir::valuelattice`](https://github.com/ali-mosavian/llrm/blob/main/crates/ir/llrm-mir/src/valuelattice.rs)
 - Used by: [`crate::functionspecialization`](functionspecialization.md)
+
+## Used by
+Named by `functionspecialization`.

@@ -216,8 +216,8 @@ if __name__ == "__main__":
     WORK = tempfile.mkdtemp(prefix="o6progs-"); lib = None
     import atexit, signal; signal.signal(signal.SIGTERM, lambda *_: sys.exit(143)); atexit.register(shutil.rmtree, WORK, True)  # one work directory per run, gone at exit (516 left in /tmp ran it out of inodes, 2026-11-10)
     BASE = base_members(WORK)
-    pass82 = [x.strip() for x in open(HERE / "pass82.txt")]
-    srcs = [src_of(n) for n in (names or pass82)]
+    sys.path.insert(0, str(HERE.parent)); import corpus_targets
+    srcs = [src_of(n) for n in (names or corpus_targets.programs(f"{CPU}-sim65", CORPUS, listed_only=True))]
     with ThreadPoolExecutor(4) as pool: res = list(pool.map(one_honoring if os.environ.get("OURS_FLAGS") == "honor" else one, [(s, level, lib) for s in srcs]))
     json.dump(res, open(out + ".json", "w"), indent=1)
     open(out, "w").write("".join(f"{n}\tours\t{d['bytes']}\t{d['clks']}\n" for n, v, d in res if v == "PASS"))
