@@ -1201,11 +1201,11 @@ impl TargetLowering {
             &float_vectors,
             Action::Expand,
         );
-        // `lowerV4F32Shuffle` of one input is `shufps` and a splat of a float
-        // is the scalar and `shufps $0` (`x86_shuffle`, `x86_lowering`); the
-        // other builds and shuffles of `v4f32`, and all of `v2f64`, stay
-        // the expansions.
+        // `lowerV4F32Shuffle`, `lowerV2F64Shuffle` and a splat of a float
+        // (`x86_shuffle`, `x86_lowering`); the other builds of `v4f32` and all
+        // of `v2f64` stay the expansions.
         t.set_ops(&[ISD::BuildVector, ISD::VectorShuffle], &[MVT::V4F32], Action::Custom);
+        t.set_ops(&[ISD::VectorShuffle], &[MVT::V2F64], Action::Custom);
         t.set_ops(&[ISD::ScalarToVector], &[MVT::V4F32], Action::Legal);
         // `LowerSINT_TO_FP`: `v2i32` to `v2f64`; `v4i32` to `v4f32` is a
         // pattern.

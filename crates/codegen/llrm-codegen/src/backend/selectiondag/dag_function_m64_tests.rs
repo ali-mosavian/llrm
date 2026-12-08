@@ -2792,3 +2792,25 @@ fn an_m64_vector_of_bytes_to_floats_goes_through_dwords() {
     assert_eq!(names.iter().filter(|name| **name == "cvtdq2ps").count(), 4, "{names:?}");
     assert!(!names.contains(&"cvtsi2ss"), "{names:?}");
 }
+
+/// A shuffle of two doubles was taken apart through the stack; pin llc has one
+/// instruction for each: `unpcklpd`, `unpckhpd`, `movsd` or `shufpd`.
+#[test]
+fn an_m64_shuffle_of_doubles_is_one_instruction() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    for (a, b, one) in [(0, 2, "unpcklpd"), (1, 3, "unpckhpd"), (2, 1, "movsd_low"), (1, 2, "shufpd"), (1, 0, "shuf")] {
+        let text = format!(
+            "{layout}define <2 x double> @f(<2 x double> %x, <2 x double> %y) {{\n  \
+             %s = shufflevector <2 x double> %x, <2 x double> %y, <2 x i32> <i32 {a}, i32 {b}>\n  \
+             ret <2 x double> %s\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let insns = done.body.insns();
+        let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+        assert!(names.iter().any(|name| name.contains(one)), "<{a},{b}>: {names:?}");
+        assert!(!names.contains(&"movsd_x"), "<{a},{b}> goes through the stack: {names:?}");
+    }
+}

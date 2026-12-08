@@ -291,6 +291,8 @@ fn lower_v16i8_compaction(
 /// How `lowerVECTOR_SHUFFLE` places a mask of whole lanes: the unpack of two
 /// inputs or the `pshufd` of one, or the same shuffle at lanes twice as wide.
 enum Claim {
+    /// `shufpd`: a lane of each input, or two of the one.
+    Shufpd(Vec<i32>),
     /// `X86ISD::UNPCKL`/`UNPCKH` of the inputs (swapped when `swap`).
     Instruction {
         high: bool,
@@ -516,7 +518,7 @@ fn wants_commute(mask: &[i32]) -> bool {
 ///   need a zeroable lane or a scalar.
 /// - One input of words or bytes: [`lower_unary_words`], [`byte_plan`].
 ///
-/// DEVIATE X86V3, narrowed: `shufpd`, the byte rotation
+/// DEVIATE X86V3, narrowed: the integer `shufpd`, the byte rotation
 /// (`psrldq`/`pslldq`) and the shifts of zeroable lanes are not tried;
 /// `isShuffleEquivalent` compares indices only.
 fn shuffle_claim(
@@ -525,7 +527,16 @@ fn shuffle_claim(
 ) -> Option<Claim> {
     let lanes = mask.len() as i32;
     if vt == EVT::Simple(MVT::V4F32) {
+        // The preamble of `lowerVECTOR_SHUFFLE`: paired lanes are one double.
+        if let Some(wide) = widen_mask(mask)
+            && double_claim(&wide).is_some()
+        {
+            return Some(Claim::Widened(EVT::Simple(MVT::V2F64), wide));
+        }
         return float_claim(mask);
+    }
+    if vt == EVT::Simple(MVT::V2F64) {
+        return double_claim(mask);
     }
     let bits = vt.element().size_in_bits();
     if !matches!(
@@ -581,6 +592,26 @@ fn float_claim(mask: &[i32]) -> Option<Claim> {
     unpack_claim(mask)
         .or_else(|| inserts.then_some(Claim::Insert { second_base: false }))
         .or_else(|| Some(Claim::Shufps(mask.to_vec())))
+}
+
+/// `lowerV2F64Shuffle` on SSE2: one input is `shufpd` with itself; two are
+/// the `movsd` insertion either way, an unpack, or `shufpd`.
+fn double_claim(mask: &[i32]) -> Option<Claim> {
+    if mask.iter().all(|&at| at < 0) || mask.iter().all(|&at| at < 0 || at >= 2) {
+        return None;
+    }
+    if mask.iter().all(|&at| at < 2) {
+        return Some(Claim::Shufpd(mask.to_vec()));
+    }
+    // The first input gives lane 0.
+    if mask[0] >= 2 {
+        let commuted = commute_mask(mask);
+        return double_claim(&commuted).map(|_| Claim::Commuted(commuted));
+    }
+    match mask {
+        [0, 3] => Some(Claim::Insert { second_base: true }),
+        _ => unpack_claim(mask).or_else(|| Some(Claim::Shufpd(mask.to_vec()))),
+    }
 }
 
 /// `lowerShuffleWithUNPCK`: the mask is an unpack of the inputs, either way
@@ -889,6 +920,11 @@ fn lower_claimed_shuffle(
             Some(reinterpreted(dag, vt, shuffled))
         }
         Claim::Commuted(mask) => lower_claimed_shuffle(dag, vt, v2, v1, &mask),
+        Claim::Shufpd(two) => {
+            let by = u128::from(two[0] == 1) | (u128::from(two[1] >= 0 && two[1] % 2 == 1) << 1);
+            let by = dag.get_constant_with(by, EVT::I8, true, false);
+            Some(dag.get_node(x86isd::SHUFP, vt, &[v1, if single { v1 } else { v2 }, by]))
+        }
         Claim::Insert { second_base } => {
             let (floats, opcode) = if mask.len() == 4 {
                 (EVT::Simple(MVT::V4F32), x86isd::MOVSS)
