@@ -131,7 +131,7 @@ speed_rate_at_o1 = true
 pre_at_o1 = true
 
 # The i8086 and i386 targets on Open Watcom's headers and the C library tools/build-ow-clib.sh builds: `{ow}` is the
-# tree it built in (~/.cache/llrm/ow-src-<commit>, tools/ow-fetch.sh). Calls are Watcom's register convention, as the library's.
+# tree it built in (toolchain/owclib.sh --print, tools/ow-fetch.sh). Calls are Watcom's register convention, as the library's.
 [x86_16-wat]
 description = "x86-m16"
 # Open Watcom libc: wchar_t 2 (unsigned short), long double 8.
