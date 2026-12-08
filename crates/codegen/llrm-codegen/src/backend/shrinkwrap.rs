@@ -227,7 +227,7 @@ struct Asked(Vec<Answer>);
 struct Answer {
     stamp: crate::analysis::facts::Stamp,
     shape: (i64, bool, u8, Vec<Vec<i64>>),
-    args: (BTreeSet<RegId>, Option<(RegId, RegId)>, bool, bool, bool),
+    args: (BTreeSet<RegId>, Option<(RegId, RegId)>, bool, bool, bool, bool),
     wrap: Option<Wrap>,
 }
 
@@ -257,9 +257,10 @@ pub fn wrapped(
     moves: bool,
     stack_addressed: bool,
     size: bool,
+    pushes_align: bool,
 ) -> Option<Wrap> {
     let shape = shape_of(body);
-    let args = (kept.clone(), frame, moves, stack_addressed, size);
+    let args = (kept.clone(), frame, moves, stack_addressed, size, pushes_align);
     let found = body
         .facts
         .0
@@ -277,7 +278,7 @@ pub fn wrapped(
     if let Some(wrap) = found {
         return wrap;
     }
-    let wrap = wrapped_afresh(body, kept, frame, moves, stack_addressed, size);
+    let wrap = wrapped_afresh(body, kept, frame, moves, stack_addressed, size, pushes_align);
     let answer = Answer { stamp: crate::analysis::facts::Stamp::of(body), shape, args, wrap: wrap.clone() };
     body.facts
         .0
@@ -302,7 +303,7 @@ struct Placed(Vec<PlacedAnswer>);
 struct PlacedAnswer {
     stamp: crate::analysis::facts::Stamp,
     shape: (i64, bool, u8, Vec<Vec<i64>>),
-    args: (BTreeSet<RegId>, Option<(RegId, RegId)>),
+    args: (BTreeSet<RegId>, Option<(RegId, RegId)>, bool),
     placement: Option<saverestore::Placement>,
 }
 
@@ -310,10 +311,11 @@ fn placed_once(
     body: &LirBody,
     kept: &BTreeSet<RegId>,
     frame: Option<(RegId, RegId)>,
+    pushes_align: bool,
     solve: impl FnOnce() -> Option<saverestore::Placement>,
 ) -> Option<saverestore::Placement> {
     let shape = shape_of(body);
-    let args = (kept.clone(), frame);
+    let args = (kept.clone(), frame, pushes_align);
     let found = body
         .facts
         .0
@@ -354,6 +356,7 @@ fn wrapped_afresh(
     moves: bool,
     stack_addressed: bool,
     size: bool,
+    pushes_align: bool,
 ) -> Option<Wrap> {
     body.facts.0.bump("shrinkwrap");
     if body.noreturn || (kept.is_empty() && (frame.is_none() || !moves)) || body.blocks.is_empty() {
@@ -376,8 +379,8 @@ fn wrapped_afresh(
         attempts.push(false);
     }
     for with_frame in attempts {
-        let uses = Uses::of(body, kept, frame.filter(|_| with_frame));
-        let placed = placed_once(body, kept, frame.filter(|_| with_frame), || {
+        let uses = Uses::of(body, kept, frame.filter(|_| with_frame), pushes_align);
+        let placed = placed_once(body, kept, frame.filter(|_| with_frame), pushes_align, || {
             body.facts.0.bump("saverestore");
             saverestore::run(&graph, &uses, &frequencies)
         });
@@ -705,6 +708,8 @@ struct Uses<'a> {
     kept: &'a BTreeSet<RegId>,
     frame_registers: BTreeSet<RegId>,
     framed: bool,
+    /// A call is aligned to more than a push, so it follows every push.
+    pushes_align: bool,
     /// Per block, whether it touches: asked again by every pass over the
     /// blocks, scanned once.
     touched: std::cell::RefCell<Vec<Option<bool>>>,
@@ -717,6 +722,7 @@ impl<'a> Uses<'a> {
         body: &'a LirBody,
         kept: &'a BTreeSet<RegId>,
         frame: Option<(RegId, RegId)>,
+        pushes_align: bool,
     ) -> Self {
         let regs = body.regs();
         let frame_registers =
@@ -726,6 +732,7 @@ impl<'a> Uses<'a> {
             kept,
             frame_registers,
             framed: frame.is_some(),
+            pushes_align,
             touched: std::cell::RefCell::new(vec![None; body.blocks.len()]),
             scans: std::cell::Cell::new(0),
         }
@@ -743,10 +750,10 @@ impl<'a> Uses<'a> {
         let regs = self.body.regs();
         touches_frame(one)
             // `ShrinkWrap::useOrDefCSROrFI`: a frame setup or destroy pseudo
-            // (`ADJCALLSTACKDOWN`/`UP`, around every call) needs the frame. A
-            // call's alignment pad is the frame's, so it is set up where a
-            // call is.
-            || (self.framed && one.what.as_ref().is_some_and(|what| what.op == ir::Operation::Call))
+            // (`ADJCALLSTACKDOWN`/`UP`, around every call) needs the frame,
+            // and the saves where the pad that aligns a call counts them. A
+            // call aligned to no more than a push needs neither of the saves.
+            || ((self.framed || self.pushes_align) && one.what.as_ref().is_some_and(|what| what.op == ir::Operation::Call))
             || any_named(regs, one, |register| {
                 (self.framed && self.frame_registers.contains(&register)) || self.kept.contains(&register)
             })
@@ -892,7 +899,7 @@ mod tests {
         let blocks = vec![block(0, vec![touch(0, RegId::EBX), ret(2)], vec![])];
         let kept = BTreeSet::from([RegId::EBX]);
         let body = body(blocks);
-        let uses = Uses::of(&body, &kept, None);
+        let uses = Uses::of(&body, &kept, None, false);
         assert!(uses.touches(BlockId(0), false) && uses.touches(BlockId(0), true));
         assert_eq!(uses.scans.get(), 1);
     }
@@ -905,7 +912,7 @@ mod tests {
         let one = touch(0, RegId::EBX);
         let kept = BTreeSet::from([RegId::EBX]);
         let body = body(vec![block(0, vec![one.clone(), ret(2)], vec![])]);
-        let uses = Uses::of(&body, &kept, Some((RegId::EBP, RegId::ESP)));
+        let uses = Uses::of(&body, &kept, Some((RegId::EBP, RegId::ESP)), false);
         assert!(uses.framed, "the premise: a framed ask");
         let before = NAMED_WALKS.with(std::cell::Cell::get);
         assert!(uses.insn_needs(&one));
@@ -957,7 +964,7 @@ mod tests {
             block(20, vec![touch(20, RegId::ESP), ret(22)], vec![]),
             block(30, vec![ret(30)], vec![]),
         ];
-        let wrap = wrapped(&body(blocks), &BTreeSet::new(), Some((RegId::EBP, RegId::ESP)), true, false, false);
+        let wrap = wrapped(&body(blocks), &BTreeSet::new(), Some((RegId::EBP, RegId::ESP)), true, false, false, false);
         assert!(wrap.is_none_or(|wrap| !wrap.opens.contains_key(&10)), "the frame opens in the block the flags enter");
     }
 
@@ -970,7 +977,7 @@ mod tests {
             block(1, vec![ret(10)], vec![]),
             block(2, vec![touch(20, RegId::ESI), ret(22)], vec![]),
         ];
-        let wrap = wrapped(&body(blocks), &BTreeSet::from([RegId::EBX, RegId::ESI]), None, true, false, false)
+        let wrap = wrapped(&body(blocks), &BTreeSet::from([RegId::EBX, RegId::ESI]), None, true, false, false, false)
             .expect("a wrap");
         let both = vec![Piece::Saved(RegId::EBX), Piece::Saved(RegId::ESI)];
         assert_eq!(wrap.opens, BTreeMap::from([(2, both.clone())]));
@@ -985,7 +992,10 @@ mod tests {
             block(1, vec![ret(10)], vec![]),
             block(2, vec![touch(20, RegId::ESI), ret(22)], vec![]),
         ];
-        assert!(wrapped(&body(blocks), &BTreeSet::from([RegId::EBX, RegId::ESI]), None, true, false, false).is_none());
+        assert!(
+            wrapped(&body(blocks), &BTreeSet::from([RegId::EBX, RegId::ESI]), None, true, false, false, false)
+                .is_none()
+        );
     }
 
     /// A return the early exit shares with the late path is reached around the
@@ -998,7 +1008,8 @@ mod tests {
             block(2, vec![touch(20, RegId::ESI)], vec![3]),
             block(3, vec![ret(30)], vec![]),
         ];
-        let wrap = wrapped(&body(blocks), &BTreeSet::from([RegId::ESI]), None, true, false, false).expect("a wrap");
+        let wrap =
+            wrapped(&body(blocks), &BTreeSet::from([RegId::ESI]), None, true, false, false, false).expect("a wrap");
         let esi = vec![Piece::Saved(RegId::ESI)];
         assert_eq!(wrap.opens, BTreeMap::from([(2, esi.clone())]));
         assert!(wrap.closes.is_empty());
@@ -1016,7 +1027,8 @@ mod tests {
             block(2, vec![touch(20, RegId::ESI)], vec![3]),
             block(3, vec![ret(30)], vec![]),
         ];
-        let wrap = wrapped(&body(blocks), &BTreeSet::from([RegId::ESI]), None, true, false, true).expect("a wrap");
+        let wrap =
+            wrapped(&body(blocks), &BTreeSet::from([RegId::ESI]), None, true, false, true, false).expect("a wrap");
         assert_eq!(wrap.closes_after, BTreeMap::from([(2, vec![Piece::Saved(RegId::ESI)])]));
     }
 
@@ -1034,7 +1046,10 @@ mod tests {
         let body = body(blocks);
         let kept = BTreeSet::from([RegId::ESI]);
         for _ in 0..5 {
-            assert!(wrapped(&body, &kept, None, true, false, true).is_some(), "premise: the wrap is taken under size");
+            assert!(
+                wrapped(&body, &kept, None, true, false, true, false).is_some(),
+                "premise: the wrap is taken under size"
+            );
         }
         assert_eq!(body.facts.0.runs::<InstructionSizes>(), 1);
     }
@@ -1053,12 +1068,12 @@ mod tests {
         ];
         let body = body(blocks);
         let kept = BTreeSet::from([RegId::ESI]);
-        let first = wrapped(&body, &kept, None, true, false, false).expect("a wrap");
+        let first = wrapped(&body, &kept, None, true, false, false, false).expect("a wrap");
         for _ in 0..4 {
-            assert_eq!(wrapped(&body, &kept, None, true, false, false).as_ref(), Some(&first));
+            assert_eq!(wrapped(&body, &kept, None, true, false, false, false).as_ref(), Some(&first));
         }
         assert_eq!(body.facts.0.counted("shrinkwrap"), 1);
-        let _ = wrapped(&body, &kept, None, true, false, true);
+        let _ = wrapped(&body, &kept, None, true, false, true, false);
         assert_eq!(body.facts.0.counted("shrinkwrap"), 2, "another argument is another ask");
     }
 
@@ -1075,8 +1090,8 @@ mod tests {
         ];
         let body = body(blocks);
         let kept = BTreeSet::from([RegId::ESI]);
-        let plain = wrapped(&body, &kept, None, true, false, false);
-        let addressed = wrapped(&body, &kept, None, true, true, false);
+        let plain = wrapped(&body, &kept, None, true, false, false, false);
+        let addressed = wrapped(&body, &kept, None, true, true, false, false);
         assert_eq!(body.facts.0.counted("shrinkwrap"), 2, "the premise: two asks");
         assert_eq!(body.facts.0.counted("saverestore"), 1, "the placement was solved again");
         assert!(plain.is_some() && addressed.is_some());
@@ -1096,7 +1111,7 @@ mod tests {
         };
         let kept = BTreeSet::from([RegId::ESI]);
         let a = make(vec![3]);
-        let first = wrapped(&a, &kept, None, true, false, false);
+        let first = wrapped(&a, &kept, None, true, false, false, false);
         // The same instructions, shared, behind another successor list.
         let b =
             a.with_blocks(
@@ -1111,7 +1126,7 @@ mod tests {
                     })
                     .collect(),
             );
-        let second = wrapped(&b, &kept, None, true, false, false);
+        let second = wrapped(&b, &kept, None, true, false, false, false);
         assert_eq!(b.facts.0.counted("shrinkwrap"), 2, "the second body was asked afresh");
         assert!(first.is_some());
         let _ = second;
@@ -1127,7 +1142,7 @@ mod tests {
             block(3, vec![touch(30, RegId::ESI)], vec![4]),
             block(4, vec![ret(40)], vec![]),
         ];
-        assert!(wrapped(&body(blocks), &BTreeSet::from([RegId::ESI]), None, true, false, true).is_none());
+        assert!(wrapped(&body(blocks), &BTreeSet::from([RegId::ESI]), None, true, false, true, false).is_none());
     }
 
     /// The pops put between a short branch and its target push it past 127
@@ -1147,10 +1162,10 @@ mod tests {
         };
         let both = BTreeSet::from([RegId::ESI, RegId::EDI]);
         assert!(
-            wrapped(&body(blocks(10)), &both, None, true, false, true).is_some(),
+            wrapped(&body(blocks(10)), &both, None, true, false, true, false).is_some(),
             "premise: a short branch is left alone"
         );
-        assert!(wrapped(&body(blocks(19)), &both, None, true, false, true).is_none());
+        assert!(wrapped(&body(blocks(19)), &both, None, true, false, true, false).is_none());
     }
 
     /// The late path that does not fall into the return but is laid out away
@@ -1165,7 +1180,7 @@ mod tests {
             block(5, vec![touch(50, RegId::EAX)], vec![4]),
             block(4, vec![ret(40)], vec![]),
         ];
-        let wrap = wrapped(&body(blocks), &BTreeSet::from([RegId::ESI]), None, true, false, false);
+        let wrap = wrapped(&body(blocks), &BTreeSet::from([RegId::ESI]), None, true, false, false, false);
         assert!(wrap.is_some_and(|wrap| wrap.closes_after.contains_key(&2)));
     }
 
@@ -1182,7 +1197,8 @@ mod tests {
             block(4, vec![touch(40, RegId::ESI), jump], vec![3]),
             block(3, vec![ret(30)], vec![]),
         ];
-        let wrap = wrapped(&body(blocks), &BTreeSet::from([RegId::ESI]), None, true, false, false).expect("a wrap");
+        let wrap =
+            wrapped(&body(blocks), &BTreeSet::from([RegId::ESI]), None, true, false, false, false).expect("a wrap");
         assert!(
             wrap.closes_after.contains_key(&4)
                 && wrap.closes_taken.contains_key(&2)
@@ -1206,7 +1222,7 @@ mod tests {
             block(4, vec![touch(40, RegId::ESI), to_ret], vec![3]),
             block(3, vec![ret(30)], vec![]),
         ];
-        let wrap = wrapped(&body(blocks), &BTreeSet::from([RegId::ESI]), None, true, false, false);
+        let wrap = wrapped(&body(blocks), &BTreeSet::from([RegId::ESI]), None, true, false, false, false);
         assert!(wrap.is_some_and(|wrap| wrap.closes_taken.contains_key(&2)), "the placement was refused");
     }
 
@@ -1223,7 +1239,7 @@ mod tests {
             block(5, vec![ret(50)], vec![]),
         ];
         let kept = BTreeSet::from([RegId::EBX, RegId::ESI, RegId::EDI]);
-        let wrap = wrapped(&body(blocks), &kept, None, true, false, false).expect("a wrap");
+        let wrap = wrapped(&body(blocks), &kept, None, true, false, false, false).expect("a wrap");
         assert_eq!(wrap.opens.keys().copied().collect::<Vec<_>>(), [1]);
         assert_eq!(wrap.closes.keys().copied().collect::<Vec<_>>(), [4]);
     }
