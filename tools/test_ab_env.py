@@ -24,6 +24,15 @@ class DriversRefuseSwitches(unittest.TestCase):
             self.assertEqual(done.returncode, 2, (script, done.stderr))
             self.assertIn("LLRM_WASM_BACKEND_ONLY", done.stderr, script)
 
+    def test_the_stamps_cargo_exports_are_not_switches(self):
+        """Every `cargo test` sets LLRM_BUILD_SHA and LLRM_ROOT: identity.sh stopped on them before it compared anything, and
+        its own Rust test was red."""
+        stamps = {name: "1" for name in ("LLRM_BUILD_DIRTY", "LLRM_BUILD_INCREMENTAL", "LLRM_BUILD_SHA", "LLRM_M68K_STAMP", "LLRM_ROOT")}
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("LLRM_")}
+        script = f'. "{os.path.join(TOOLS, "ab_env.sh")}"; ab_env_check'
+        done = subprocess.run(["bash", "-c", script], env={**clean, **stamps}, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_a_tool_variable_of_the_runner_env_is_not_a_switch(self):
         """runner.env carries LLRM_ARM64_CLANG (a tool location): ab_env.sh refused it as a pipeline change in every owner's shell that had it."""
         for script in DRIVERS:
