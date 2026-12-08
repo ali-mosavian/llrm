@@ -53,3 +53,18 @@ fn a_fill_of_two_words_is_one_store_at_m16_os() {
     );
     assert!(text.contains("mov dword ptr [bp-4], 458759"), "the two words are not one store:\n{text}");
 }
+
+/// The -Os price counted a word fill's clocks once a byte, so a tie on bytes
+/// went to the loop: six floats stayed a store loop, 15 bytes against the
+/// fill's 14 (Nib nbody, +33 B).
+#[test]
+fn a_clear_of_six_floats_is_a_fill_at_m16_os() {
+    if !tools::needs("x86_16-wat") {
+        return;
+    }
+    let text = listing(
+        "m16sixfloats",
+        "void use(void *p);\nvoid f(void) { float a[6]; for (int i = 0; i < 6; i++) a[i] = 0; use(a); }\n",
+    );
+    assert!(text.contains("rep stosw") && !text.contains("jne "), "the six floats are not one fill:\n{text}");
+}
