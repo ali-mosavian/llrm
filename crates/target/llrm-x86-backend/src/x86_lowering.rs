@@ -40,7 +40,9 @@ use llrm_codegen::backend::selectiondag::actions::TargetLowering;
 use llrm_codegen::backend::selectiondag::dag::{MemBase, MemInfo, NodeData, SDNodeFlags, SDValue, SelectionDAG};
 use llrm_codegen::backend::selectiondag::dag_combiner::{CombineHooks, CombineLevel};
 use llrm_codegen::backend::selectiondag::isd::{CondCode, ISD};
-use llrm_codegen::backend::selectiondag::known_bits::{known_bits, max_significant_bits};
+use llrm_codegen::backend::selectiondag::known_bits::{
+    known_bits, masked_value_is_zero, max_significant_bits, num_sign_bits,
+};
 use llrm_codegen::backend::selectiondag::legalize_dag::Hooks;
 use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
 
@@ -3863,7 +3865,7 @@ fn combine_vector_mul_width(
     dag: &mut SelectionDAG,
     node: SDValue,
 ) -> Option<SDValue> {
-    use llrm_codegen::backend::selectiondag::known_bits::{known_bits, num_sign_bits};
+    use llrm_codegen::backend::selectiondag::known_bits::known_bits;
     let vt = dag.value_type(node);
     if vt.lanes() != 8 {
         return None;
@@ -5026,7 +5028,9 @@ fn lower_vector_truncate(
         })
         .collect();
     let by = |dag: &mut SelectionDAG, amount: u128| dag.get_constant_with(amount, EVT::I8, true, false);
-    if to == 8 {
+    if let Some(pack) = pack_that_truncates(dag, &regs, from, to) {
+        regs = packed(dag, regs, from, to, pack);
+    } else if to == 8 {
         let mask = dag.get_constant(0xff, v128(from).element());
         let mask = dag.get_splat_build_vector(v128(from), mask);
         regs = regs.into_iter().map(|reg| dag.get_node(ISD::And, v128(from), &[reg, mask])).collect();
@@ -5072,6 +5076,91 @@ fn lower_vector_truncate(
             .collect();
     }
     (regs.len() == 1).then(|| reinterpreted(dag, vt, regs[0]))
+}
+
+/// `matchTruncateWithPACK` without SSE4.1: the saturating pack that keeps
+/// every lane of `regs`, so truncating them needs no mask or shift.
+fn pack_that_truncates(
+    dag: &SelectionDAG,
+    regs: &[SDValue],
+    from: u32,
+    to: u32,
+) -> Option<ISD> {
+    if !matches!(from, 16 | 32) || !matches!(to, 8 | 16) {
+        return None;
+    }
+    let zeros = |reg: &SDValue| {
+        let high = ((1u128 << from) - 1) & !0xff;
+        masked_value_is_zero(dag, *reg, high)
+    };
+    if regs.iter().all(zeros) {
+        return Some(x86isd::PACKUS);
+    }
+    regs.iter().all(|reg| num_sign_bits(dag, *reg) > from - to).then_some(x86isd::PACKSS)
+}
+
+/// `truncateVectorWithPACK`: pairs of registers packed until the lanes are
+/// `to` wide. `packusdw` needs SSE4.1, so an unsigned pack is `packuswb` at
+/// every step.
+fn packed(
+    dag: &mut SelectionDAG,
+    mut regs: Vec<SDValue>,
+    from: u32,
+    to: u32,
+    pack: ISD,
+) -> Vec<SDValue> {
+    let mut lane = from;
+    while lane > to {
+        let (source, result) = match pack == x86isd::PACKSS {
+            true => (v128(lane), v128(lane / 2)),
+            false => (v128(16), v128(8)),
+        };
+        regs = regs
+            .chunks(2)
+            .map(|pair| {
+                let (a, b) = (reinterpreted(dag, source, pair[0]), reinterpreted(dag, source, pair[1]));
+                dag.get_node(pack, result, &[a, b])
+            })
+            .collect();
+        lane /= 2;
+    }
+    regs
+}
+
+/// `X86TargetLowering::ComputeNumSignBitsForTargetNode`.
+pub(crate) fn num_sign_bits_for_target_node(
+    dag: &SelectionDAG,
+    value: SDValue,
+    operand: &dyn Fn(usize) -> u32,
+) -> Option<u32> {
+    let opcode = dag.opcode(value);
+    if !matches!(
+        opcode,
+        x86isd::PCMPGT | x86isd::PCMPEQ | x86isd::CMPP | x86isd::PACKSS | x86isd::VSRAI | x86isd::VSHLI | x86isd::ANDNP
+    ) {
+        return None;
+    }
+    let lane = |value: SDValue| {
+        let vt = dag.value_type(value);
+        if vt.is_vector() { vt.element().size_in_bits() } else { vt.size_in_bits() }
+    };
+    let width = lane(value);
+    let amount = || dag.constant(dag.operand(value, 1)).map(|by| by.min(u128::from(width)) as u32);
+    match opcode {
+        x86isd::PCMPGT | x86isd::PCMPEQ | x86isd::CMPP => Some(width),
+        x86isd::PACKSS => {
+            let source = lane(dag.operand(value, 0));
+            let signs = operand(0).min(operand(1));
+            Some(signs.saturating_sub(source - width).max(1))
+        }
+        x86isd::VSRAI => Some((operand(0) + amount()?).min(width)),
+        x86isd::VSHLI => Some(match amount()? {
+            by if by >= width => width,
+            by => operand(0).saturating_sub(by).max(1),
+        }),
+        x86isd::ANDNP => Some(operand(0).min(operand(1))),
+        _ => None,
+    }
 }
 
 /// `LowerMUL` for `v4i32` without `pmulld` ([L30010][pin]): `pmuludq` of the

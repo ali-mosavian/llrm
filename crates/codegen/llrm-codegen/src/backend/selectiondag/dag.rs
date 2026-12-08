@@ -375,6 +375,8 @@ pub struct DagConfig {
     /// nodes, given the known bits of operand `n`; `None` for a node it
     /// says nothing about.
     pub known_bits_for_target_node: Option<TargetKnownBits>,
+    /// `ComputeNumSignBitsForTargetNode`, given the sign bits of operand `n`.
+    pub num_sign_bits_for_target_node: Option<TargetSignBits>,
     /// `DataLayout::isBigEndian`: a narrowed load's offset counts from the
     /// other end.
     pub big_endian: bool,
@@ -413,6 +415,9 @@ pub struct DagConfig {
 pub type TargetKnownBits =
     fn(&SelectionDAG, SDValue, &dyn Fn(usize) -> super::known_bits::KnownBits) -> Option<super::known_bits::KnownBits>;
 
+/// See [`DagConfig::num_sign_bits_for_target_node`].
+pub type TargetSignBits = fn(&SelectionDAG, SDValue, &dyn Fn(usize) -> u32) -> Option<u32>;
+
 impl Default for DagConfig {
     /// x86: 0 or 1; symbol offsets do not fold (`isOffsetFoldingLegal` is false
     /// for the default PIC model).
@@ -444,6 +449,7 @@ impl Default for DagConfig {
             fp_extended: false,
             fp_stack: true,
             known_bits_for_target_node: None,
+            num_sign_bits_for_target_node: None,
             big_endian: false,
             fma_faster: false,
             add_to_or_disjoint: false,
