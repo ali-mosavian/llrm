@@ -2040,6 +2040,12 @@ impl Builder<'_> {
             return Err(Refused("a huge pattern fill"));
         }
         let root = self.memory_root();
+        if let Some(count) = self.constant_size(count)
+            && let Some(chain) = self.inline_memset_pattern(root, dst, value, count, u64::from(block))
+        {
+            self.dag.set_root(chain);
+            return Ok(());
+        }
         let (cx, di, _) = self.string_registers();
         let acc = self.accumulator(u64::from(block));
         let count = self.dag.get_zext_or_trunc(count, pointer);
@@ -2061,6 +2067,53 @@ impl Builder<'_> {
             );
         self.dag.set_root(SDValue { node: rep.node, res: 0 });
         Ok(())
+    }
+
+    /// At -Os a pattern fill of a few cells is stored: `rep stos` takes the
+    /// accumulator, cx, di and es from the code around it. Two constant words
+    /// are one dword store. `None` at speed, or for more cells than
+    /// `MaxStoresPerMemsetOptSize`.
+    fn inline_memset_pattern(
+        &mut self,
+        chain: SDValue,
+        dst: SDValue,
+        value: SDValue,
+        count: u64,
+        block: u64,
+    ) -> Option<SDValue> {
+        // Cells, not stores: pairing words must not store a fill twice as long.
+        if !self.has_opt_size() || count > self.target.tuning.max_stores_per_memset_opt_size as u64 {
+            return None;
+        }
+        let bytes = count * block;
+        let pair = self.dag.constant(value).filter(|_| block == 2 && bytes >= 4);
+        let (width, tail) = if pair.is_some() { (4, bytes % 4) } else { (block, 0) };
+        let wide = (bytes - tail) / width;
+        let fill = match pair {
+            Some(cell) => self.dag.get_constant((cell & 0xffff) * 0x1_0001, EVT::I32),
+            None => value,
+        };
+        let mut pieces: Vec<(SDValue, u64, u64)> = (0..wide).map(|at| (fill, at * width, width)).collect();
+        if tail != 0 {
+            pieces.push((value, wide * width, tail));
+        }
+        let chains: Vec<SDValue> = pieces
+            .into_iter()
+            .map(|(stored, off, width)| {
+                let to = self.dag.get_object_ptr_offset(dst, off as i64);
+                let info = MemInfo {
+                    mem_vt: EVT::integer(width as u32 * 8),
+                    align: 1,
+                    volatile: false,
+                    base: MemBase::Unknown,
+                    ext: None,
+                    space: self.space_of(dst),
+                    ordering: None,
+                };
+                self.dag.get_store(chain, stored, to, info)
+            })
+            .collect();
+        Some(self.dag.get_token_factor(&chains))
     }
 
     /// `rep stos` of a size not known at compile time: the unit is the widest

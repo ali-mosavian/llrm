@@ -95,14 +95,20 @@ fn one_fill_with_parent(
         return None;
     }
     let own = run.cur_loop.get_blocks();
-    let apart = parent.get_blocks().iter().filter(|block| !own.contains(block)).all(|&block| {
-        run.function.iter_block(block).all(|inst| {
-            !matches!(
-                run.function.instruction(inst).opcode,
-                Opcode::Load { .. } | Opcode::Store { .. } | Opcode::Call(_) | Opcode::Invoke(_)
-            )
-        })
-    });
+    let apart = parent
+        .get_blocks()
+        .iter()
+        .filter(|block| !own.contains(block))
+        .all(
+            |&block| run.function
+                .iter_block(block)
+                .all(
+                    |inst| !matches!(
+                        run.function.instruction(inst).opcode,
+                        Opcode::Load { .. } | Opcode::Store { .. } | Opcode::Call(_) | Opcode::Invoke(_)
+                    ),
+                ),
+        );
     let around = run.se.get_backedge_taken_count(&cx, header, ExitCountKind::Exact);
     let times = small(run.se.match_apint(around))? + 1;
     apart.then(|| (parent.get_blocks().to_vec(), times))
