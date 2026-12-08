@@ -191,7 +191,7 @@ pub fn intervals(
     // overlap still share. A local with two start or end markers begins at the
     // marker (the pin's `ConservativeSlots`, PR27903).
     let mut begins: IndexMap<InstId, Vec<ValueId>> = IndexMap::default();
-    let mut first_uses: IndexMap<InstId, Vec<ValueId>> = IndexMap::default();
+    let mut on_use: BTreeSet<ValueId> = BTreeSet::new();
     for (&object, touching) in &tracked {
         if markers.get(&object).is_some_and(|&(starts, ends)| starts > 1 || ends > 1) {
             for (&inst, started) in &by_marker {
@@ -200,17 +200,26 @@ pub fn intervals(
                 }
             }
         } else {
+            if !violated.contains(&object) {
+                on_use.insert(object);
+            }
             for &inst in touching {
                 begins.entry(inst).or_default().push(object);
-                if !violated.contains(&object) {
-                    first_uses.entry(inst).or_default().push(object);
-                }
             }
         }
     }
     let mut segments: BTreeMap<ValueId, Vec<Segment>> = BTreeMap::new();
+    let mut first_uses: IndexMap<InstId, Vec<ValueId>> = IndexMap::default();
     walk(function, layout, &begins, ends, |inst, state, started| {
         let at = positions[&inst];
+        // Where it was not yet live: a later access is already in order, and a
+        // start node there would split a load from its store.
+        for &object in started.iter().filter(|&object| on_use.contains(object) && !state.contains(object)) {
+            let objects = first_uses.entry(inst).or_default();
+            if !objects.contains(&object) {
+                objects.push(object);
+            }
+        }
         // Live at the instruction that begins it, though it enters the state
         // after.
         for &object in state.iter().chain(started) {

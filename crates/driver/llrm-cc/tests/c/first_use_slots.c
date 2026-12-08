@@ -1,4 +1,5 @@
 extern void use(char *p);
+extern void fill(long *p);
 
 void f(void)
 {
@@ -8,4 +9,16 @@ void f(void)
         use(inner);
     }
     use(outer);
+}
+
+void count(void)
+{
+    long outer[8];
+    {
+        long inner[8];
+        fill(inner);
+    }
+    fill(outer);
+    outer[0]++;
+    fill(outer);
 }
