@@ -8,6 +8,6 @@ use llrm_m68k::driver::{Level, assembly, cpu_of};
 
 #[test]
 fn a_block_falling_into_a_removed_one_keeps_its_edge() {
-    let out = assembly(include_str!("ir/early_td_fallthrough.ll"), cpu_of("68020").unwrap(), Level::O2);
+    let out = assembly(include_str!("../ir/early_td_fallthrough.ll"), cpu_of("68020").unwrap(), Level::O2);
     assert!(out.is_ok(), "{:?}", out.err());
 }

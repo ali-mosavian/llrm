@@ -200,12 +200,8 @@ impl llrm_codegen::backend::selectiondag::emit_api::GlobalMap for Globals<'_> {
         &self,
         symbol: Option<u32>,
     ) -> Addr {
-        let (space, index) = match symbol {
-            Some(symbol) if self.0.global(llrm_mir::context::GlobalId(symbol)).address_space != self.1.near => {
-                (Space::Group, llrm_codegen::backend::globals::segment_of(llrm_mir::context::GlobalId(symbol)))
-            }
-            _ => llrm_codegen::hir::symbols::DGROUP,
-        };
+        let (space, index) =
+            llrm_codegen::backend::globals::segment(self.0, &self.1, symbol.map(llrm_mir::context::GlobalId));
         Addr { index, ..Addr::new(space, 0) }
     }
 
