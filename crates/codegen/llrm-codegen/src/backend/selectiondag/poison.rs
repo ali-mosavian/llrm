@@ -396,7 +396,13 @@ fn can_create_lanes(
         | ISD::BuildVector
         | ISD::BuildPair
         | ISD::FAbs
-        | ISD::FRint => false,
+        | ISD::FRint
+        | ISD::FCeil
+        | ISD::FFloor
+        | ISD::FTrunc
+        | ISD::FNearbyInt
+        | ISD::FRoundEven
+        | ISD::FRound => false,
         // `abs(INT_MIN)` is `INT_MIN`.
         ISD::Abs => false,
         ISD::AbsMinPoison => num_sign_bits(dag, dag.operand(op, 0)) <= 1,

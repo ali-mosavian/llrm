@@ -1357,7 +1357,7 @@ pub fn is_wide_divide(name: &str) -> bool {
 /// A target's own intrinsic, which a pass of the target's IR slot may call
 /// and the target's selector lowers: MIR keeps no table of its types.
 pub fn is_target_intrinsic(name: &str) -> bool {
-    name.starts_with("llvm.aarch64.neon.")
+    name.starts_with("llvm.aarch64.neon.") || name.starts_with("llvm.wasm.memory.")
 }
 
 pub fn is_reserved(name: &str) -> bool {

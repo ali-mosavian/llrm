@@ -246,12 +246,18 @@ pub struct TargetLowering {
 /// [`TargetLowering::set_libm_libcall_names`] names: the node, its operand
 /// count, and the routine by `f32`, `f64`, `f80`. The legalizer calls one for
 /// a node the target does not have ([`libm_operands`]).
-const LIBM: [(ISD, usize, [&str; 3]); 21] = [
+const LIBM: [(ISD, usize, [&str; 3]); 27] = [
     (ISD::FRem, 2, ["fmodf", "fmod", "fmodl"]),
     (ISD::FPow, 2, ["powf", "pow", "powl"]),
     (ISD::FAtan2, 2, ["atan2f", "atan2", "atan2l"]),
     (ISD::FMA, 3, ["fmaf", "fma", "fmal"]),
     (ISD::FRint, 1, ["rintf", "rint", "rintl"]),
+    (ISD::FCeil, 1, ["ceilf", "ceil", "ceill"]),
+    (ISD::FFloor, 1, ["floorf", "floor", "floorl"]),
+    (ISD::FTrunc, 1, ["truncf", "trunc", "truncl"]),
+    (ISD::FNearbyInt, 1, ["nearbyintf", "nearbyint", "nearbyintl"]),
+    (ISD::FRoundEven, 1, ["roundevenf", "roundeven", "roundevenl"]),
+    (ISD::FRound, 1, ["roundf", "round", "roundl"]),
     (ISD::FSqrt, 1, ["sqrtf", "sqrt", "sqrtl"]),
     (ISD::FSin, 1, ["sinf", "sin", "sinl"]),
     (ISD::FCos, 1, ["cosf", "cos", "cosl"]),
