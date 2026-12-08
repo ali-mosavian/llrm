@@ -38,14 +38,17 @@ Verdict = collections.namedtuple("Verdict", "sign axis ours best who")
 """sign: -1 better, 0 level, 1 worse, None unmeasured; axis: the one that decided, or that has no number."""
 
 
+TARGET_ALIASES = {"65c02": "6502", "wasm32": "wasm"}
+
+
 def target_of(name):
-    """`m68k-68000` is m68k, `65c02` and `6502-65c02` are 6502."""
-    if name in RULES:
-        return name
-    family = "6502" if name == "65c02" else name.split("-")[0]
-    if family not in RULES:
+    """The rule's name for a table's: `m68k-68000` is m68k, `x86-m32-linux` x86-m32, `6502-65c02` and `65c02` 6502."""
+    found = TARGET_ALIASES.get(name, name)
+    while found not in RULES and "-" in found:
+        found = found.rsplit("-", 1)[0]
+    if found not in RULES:
         raise ValueError(f"verdict: no rule for target {name!r}")
-    return family
+    return found
 
 
 def rule(target, level):

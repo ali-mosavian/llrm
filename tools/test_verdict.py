@@ -63,3 +63,11 @@ def test_names_as_the_harnesses_write_them_and_nothing_else():
     for target, level in (("pdp11", "Os"), ("arm64", "Omax"), ("arm64", "")):
         with pytest.raises(ValueError):
             verdict.rule(target, level)
+
+
+def test_the_target_names_of_the_matrix_tables():
+    """The tables write `wasm32` and `x86-m32-linux`: both were refused as unknown."""
+    assert verdict.target_of("wasm32") == "wasm"
+    assert verdict.target_of("x86-m32-linux") == "x86-m32"
+    with pytest.raises(ValueError):
+        verdict.target_of("x86-m65")
