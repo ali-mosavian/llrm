@@ -832,14 +832,13 @@ pub trait CombineHooks {
     /// `SimplifySetCC`'s `(setcc X, 0|1, eq|ne)` of a boolean known to be 0 or
     /// 1
     /// ([TargetLowering.cpp#L5185](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L5185)):
-    /// the boolean itself or, of a compare, its inverse, at any type. The pin
-    /// does it everywhere; DEVIATE (owner m16-b, exit 2026-12-11): only where a
-    /// target says so, until each target's cells are judged with it, and only
-    /// of a compare (`N0` a `setcc`): the pin's other `N0` (an `and` with 1)
-    /// reaches a conjunction as a `truncate`, which the `ccmp` chain does not
-    /// take as a leaf (`a_pointer_compare_is_a_ccmp_leaf`).
+    /// the boolean itself or, of a compare, its inverse, at any type.
+    /// DEVIATE (owner m16-b, exit 2026-12-31): only of a compare (`N0` a
+    /// `setcc`): the pin's other `N0` (an `and` with 1) reaches a conjunction
+    /// as a `truncate`, which the `ccmp` chain does not take as a leaf
+    /// (`a_pointer_compare_is_a_ccmp_leaf`).
     fn simplify_boolean_compare(&self) -> bool {
-        false
+        true
     }
 
     fn has_target_combine(
