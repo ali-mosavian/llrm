@@ -109,6 +109,25 @@ int main(void)
     }
 }
 
+/// `copysign` of a `double` loads the byte holding the sign as a byte, and the
+/// compiler panicked: "an extending load widens".
+#[test]
+fn copysign_takes_the_sign_of_its_second_argument() {
+    let source = r#"#include <stdio.h>
+#include <math.h>
+volatile double three = 3.0, minus = -0.0;
+volatile long double wide = -3.0L, plus = 2.0L;
+int main(void)
+{
+    printf("%d %d %d\n", (int)copysign(three, minus), (int)copysign(-three, three), (int)__builtin_copysignl(wide, plus));
+    return 0;
+}
+"#;
+    if let Some(text) = printed("copysign", &["-mabi=watcom"], source) {
+        assert_eq!(text, "-3 3 3");
+    }
+}
+
 /// Watcom keeps DX for the caller of a function that takes nothing in it. A
 /// tail call loaded the argument into DX, popped the caller's DX over it and
 /// jumped: the callee got garbage and the caller lost DX.
