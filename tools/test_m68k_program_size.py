@@ -41,12 +41,12 @@ GCC = os.environ.get("GCC_M68K")
 def test_a_routine_the_program_does_not_reference_is_not_linked(tmp_path):
     """prog.sh linked all six count routines into both columns: bitcount_u64's call form showed 0 library bytes, so the inline form looked 204 B worse than it was (whole program, 842 vs 900)."""
     source = tmp_path / "ctz.c"
-    source.write_text("int main(void) { volatile unsigned x = 8; return __builtin_ctz(x) != 3; }\n")
+    source.write_text("int main(void) { volatile unsigned long long x = 8; return __builtin_ctzll(x) != 3; }\n")
     cc = o0_sweep.compiler()
     got = size.measure(source, "68000", "O2", "ours", cc, GCC, sweep.cache_dir(cc), tmp_path)
     linked = {size.short(m) for m in got["members"]}
-    assert "ctzsi2" in linked, linked
-    assert linked.isdisjoint({"ctzdi2", "clzdi2", "popcountsi2", "popcountdi2"}), linked
+    assert "ctzdi2" in linked, linked  # the premise: ours still calls it (`__builtin_ctz` is expanded inline now)
+    assert linked.isdisjoint({"clzdi2", "popcountsi2", "popcountdi2", "udivdi3"}), linked
     assert got["whole"] == got["program"] + got["library"]
 
 

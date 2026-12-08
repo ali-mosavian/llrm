@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The 6502 cells of tools/byte_ratchet.py: ours_cr.py over the pass82 programs at one level, as rows
+"""The 6502 cells of tools/byte_ratchet.py: ours_cr.py over the corpus programs for the 6502 at one level, as rows
 `program<TAB>bytes` (the linked image of ours_cr: the program and the runtime members the link pulls, pad 0) or
 `program<TAB>no:ours_cr:VERDICT why` for a program that does not build or pass.
 

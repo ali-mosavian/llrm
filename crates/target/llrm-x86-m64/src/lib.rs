@@ -512,8 +512,8 @@ impl llrm_target::Target for M64 {
                             // Pin order: visitADD's or-disjoint, then
                             // pushAddIntoCmovOfConsts; see Tuning.
                             add_to_or_disjoint: true,
-                            // DEVIATE LV-OS (owner llrm-target-x86-m64-b, exit
-                            // 2026-12-03): see Tuning.
+                            // DEVIATE LV-OS (owner x86-m64, exit 2026-12-31):
+                            // see Tuning.
                             vectorize_at_size: false,
                             // The selector has `pcmp*`, `cmpps`, `cmppd` and
                             // the mask select.
@@ -704,6 +704,9 @@ impl llrm_target::Target for M64 {
                             div_by_variable_size_cost: Some(4),
                             // DEVIATE SP-O3 (owner x86-m64): see Tuning.
                             split_paths_at_o3: true,
+                            // DEVIATE FUNCSPEC-O3 (owner x86-m64, exit
+                            // 2026-12-31): see Tuning.
+                            funcspec_min_function_size_at_o3: Some(0),
                             ..llrm_mir::target::Tuning::PIN
                         })
                     })

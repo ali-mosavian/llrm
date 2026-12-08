@@ -79,7 +79,8 @@ pub struct Request {
     /// DEVIATE z80-oz-best-of (owner z80, exit 2026-12-15): at -Oz the module
     /// is compiled as -Oz, as -Os and as -Os without `minsize`
     /// (`optsize_only`) and the smallest is kept (module bytes, the runtime it
-    /// reaches included; a tie keeps -Oz). The pin's -Oz is not
+    /// reaches included, each candidate priced after its own unroll and LSR
+    /// trials; a tie keeps -Oz). The pin's -Oz is not
     /// smaller than its -Os here: 41 of 109 corpus rows grow (+4681 B), because
     /// header duplication is off at -Oz (LoopRotation.cpp#L80) and the
     /// inline threshold is 5 (inlinecost.rs `OPT_MIN_SIZE_THRESHOLD`), and the
@@ -161,7 +162,7 @@ pub fn program(
     let wanted = base.is_some()
         || (request.unroll_variant.is_none()
             && matches!(request.level, Level::O2 | Level::O3)
-            && decisions.refused + decisions.inlined > 0);
+            && decisions.made + decisions.refused + decisions.inlined > 0);
     let printed = made
         .as_ref()
         .ok()
@@ -287,7 +288,7 @@ thread_local! {
     static FINGERPRINT: std::cell::Cell<Option<Fingerprint>> = const { std::cell::Cell::new(None) };
     static UNROLL_BASE: std::cell::Cell<Option<Fingerprint>> = const { std::cell::Cell::new(None) };
     static SPEED_UNROLLS: std::cell::Cell<llrm_transforms::trial::UnrollDecisions> =
-        const { std::cell::Cell::new(llrm_transforms::trial::UnrollDecisions { refused: 0, inlined: 0, unswitched: 0, trial_inlined: 0, lsr_orders: 0 }) };
+        const { std::cell::Cell::new(llrm_transforms::trial::UnrollDecisions { made: 0, refused: 0, inlined: 0, unswitched: 0, trial_inlined: 0, lsr_orders: 0 }) };
 }
 
 /// The full-unroll decisions the last [`program`] made at -O2 and up: what an
