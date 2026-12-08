@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/latetaildup.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/latetaildup.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/latetaildup.rs sha256:0a4ed2ba3f76e8358f2535c282e09e32fb30564388347da575791592aa217209 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/latetaildup.rs sha256:c71fed6af5b4a71914689c8efcb78c0647c85795f2f83969138d681bfdc348dc -->
 
 # latetaildup
 
@@ -28,8 +28,8 @@ the tail goes when nothing reaches it. A block of one jump is bypassed
 A computed goto (an indirect jump whose every successor has its address
 taken) is copied up to ten instructions whatever the size
 (`terminatorIsComputedGotoWithSuccessors`): it undoes the factoring of the
-`goto *` of an interpreter's dispatch into one block. DEVIATE TL4 (no target
-states it since m32 dropped it): a target may keep it factored at `-Os`.
+`goto *` of an interpreter's dispatch into one block. A target may keep
+it factored at `-Os` (DEVIATE TL4, in its timing table).
 
 DEVIATE TL1 (owner x87, exit 2026-12-22, measured 2026-12-01 by
 ablation (the pin's value for this id, stamp d41ccca1c3), the pin's minus
