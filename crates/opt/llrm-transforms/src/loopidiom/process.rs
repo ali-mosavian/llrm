@@ -22,12 +22,14 @@
 //!   the pass ends.
 
 use llrm_analysis::aa::{AAResults, ModRefInfo};
+use llrm_analysis::scev::ap::Ap;
+use llrm_analysis::scev::backedge::ExitCountKind;
 use llrm_analysis::scev::expander::{Env, Expander, ExpanderCleaner};
 use llrm_analysis::scev::expr::{Scev, Ty};
 use llrm_analysis::scev::{Cx, ScalarEvolution};
 use llrm_mir::context::{Constant, ConstantId, ConstantKind, Context};
 use llrm_mir::loopinfo::Loop;
-use llrm_mir::module::{Function, InstId, Operand};
+use llrm_mir::module::{BlockId, Function, InstId, Operand};
 use llrm_mir::opcode::{Attribute, BinaryOp, Flags, Opcode};
 use llrm_mir::passes::Declared;
 use llrm_mir::types::Type;
@@ -74,6 +76,47 @@ pub struct Run<'a> {
     pub memset_stores: i64,
     /// `TTI`: the target's costs, where it has them.
     pub tti: Option<&'a dyn llrm_mir::tti::Tti>,
+}
+
+/// Where each trip of the parent loop starts its fill where the last one ended,
+/// and the parent does nothing else with memory: the parent's blocks and trips.
+/// `processLoopMemSet` then makes the two one fill.
+fn one_fill_with_parent(
+    run: &mut Run,
+    args: &Strided,
+) -> Option<(Vec<BlockId>, i64)> {
+    let parent = run.cur_loop.get_parent_loop()?;
+    let cx = cx!(run);
+    let (start, _, _) = run.se.match_affine_add_rec(args.ev)?;
+    let (_, step, header) = run.se.match_affine_add_rec(start)?;
+    let be = run.se.get_backedge_taken_count(&cx, run.cur_loop.get_header(), ExitCountKind::Exact);
+    let bytes = (small(run.se.match_apint(be))? + 1) * small(run.se.match_apint(args.store_size_scev))?;
+    if header != parent.get_header() || small(run.se.match_apint(step))? != bytes {
+        return None;
+    }
+    let own = run.cur_loop.get_blocks();
+    let apart = parent
+        .get_blocks()
+        .iter()
+        .filter(|block| !own.contains(block))
+        .all(
+            |&block| run.function
+                .iter_block(block)
+                .all(
+                    |inst| !matches!(
+                        run.function.instruction(inst).opcode,
+                        Opcode::Load { .. } | Opcode::Store { .. } | Opcode::Call(_) | Opcode::Invoke(_)
+                    ),
+                ),
+        );
+    let around = run.se.get_backedge_taken_count(&cx, header, ExitCountKind::Exact);
+    let times = small(run.se.match_apint(around))? + 1;
+    apart.then(|| (parent.get_blocks().to_vec(), times))
+}
+
+/// A constant count that fits 32 bits.
+fn small(value: Option<Ap>) -> Option<i64> {
+    value.filter(|value| value.active_bits() <= 32).map(|value| value.zext_value() as i64)
 }
 
 /// The arguments of `processLoopStridedStore`.
@@ -242,6 +285,7 @@ impl LoopIdiomRecognize {
             return false;
         }
         let blocks = run.cur_loop.get_blocks();
+        let parent = self.for_size.then(|| one_fill_with_parent(run, args)).flatten();
         let cx = cx!(run);
         let mut groups: Vec<(Operand, Operand)> = Vec::new();
         let mut stores = 0;
@@ -309,19 +353,24 @@ impl LoopIdiomRecognize {
         // DEVIATE: at -Os a loop of several stores stays one when a fill for
         // each store is more bytes than the loop (lru.c: four stores a trip
         // over three trips, five fills 33 bytes over it). Exit: none.
-        if let Some((costs, callees)) = run.bytes {
+        // At -Os a memset the loop already makes, moved out of it, adds no
+        // bytes: it is not priced.
+        if let Some((costs, callees)) = run.bytes.filter(|_| !(self.for_size && args.is_loop_memset)) {
             // The fill of an object a memset sets already merges with it
             // (`vel_x[i] = 0` after `let vel_x = [0, ...]`): the loop's zero
             // stores are then dead, whatever else stays.
             if kept > 0 && self.fills_a_set_object(run, &cx, &blocks) {
                 kept = 0;
             }
+            // A fill that the parent's next trip continues is one with it: it
+            // is priced against both loops.
+            let (priced, times) = parent.filter(|_| kept == 0).unwrap_or_else(|| (blocks.to_vec(), 1));
             if !crate::loopidioms::fills_pay(
                 run.context,
                 run.env.layout,
                 run.function,
                 callees,
-                &blocks,
+                &priced,
                 costs,
                 stores,
                 groups.len() as i64,
@@ -329,24 +378,18 @@ impl LoopIdiomRecognize {
                 !self.for_size,
                 run.clocks.map(|(clocks, rate)| {
                     let (be, size) = (run.se.match_apint(args.be_count), run.se.match_apint(args.store_size_scev));
-                    let trips = be.filter(|be| be.active_bits() <= 32).map(|be| be.zext_value() as i64 + 1);
+                    let trips = be.filter(|be| be.active_bits() <= 32).map(|be| (be.zext_value() as i64 + 1) * times);
                     let width = size.filter(|size| size.active_bits() <= 32).map(|size| size.zext_value() as i64);
                     // A value no byte repeats is a pattern fill: `rep stos` of
                     // cells, one a store, not of bytes.
                     let cells = is_bytewise_value(&cx.query(Some(args.the_store)), args.stored_val).is_none()
                         && self.options.force_memset_pattern_intrinsic;
-                    // DEVIATE: the -Os price counts a byte fill's cells per
-                    // byte (QCport -Os, 41 B, was fitted to
-                    // it); at speed they are dwords, as
-                    // `profit` counts them. Owner llrm-target-x86-m16,
-                    // exit 2026-11-20.
                     let cells = trips
                         .zip(width)
                         .map(
-                            |(trips, width)| match (cells, self.for_size) {
-                                (true, _) => trips * stores,
-                                (false, true) => trips * width * stores,
-                                (false, false) => (trips * width * stores + 3) / 4,
+                            |(trips, width)| match cells {
+                                true => trips * stores,
+                                false => (trips * width * stores + 3) / 4,
                             },
                         );
                     (clocks, rate, trips, cells)
@@ -356,7 +399,7 @@ impl LoopIdiomRecognize {
                     let bytes = be
                         .filter(|be| be.active_bits() <= 32)
                         .zip(size.filter(|size| size.active_bits() <= 32))
-                        .map(|(be, size)| (be.zext_value() as i64 + 1) * size.zext_value() as i64 * stores);
+                        .map(|(be, size)| (be.zext_value() as i64 + 1) * times * size.zext_value() as i64 * stores);
                     bytes.map(|bytes| crate::loopidioms::InlineFills {
                         max_stores: run.memset_stores,
                         bytes: bytes / (groups.len() as i64).max(1),

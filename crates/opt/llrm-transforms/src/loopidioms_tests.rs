@@ -1408,8 +1408,8 @@ fn a_priced_fill_with_no_rate_is_taken_only_if_neither_metric_grows() {
         pass.for_size = sized;
         crate::testing::managed_on(&mut module, pass, machine).matches("call void @llvm.memset").count()
     };
-    assert_eq!(after(30, true), 0, "the fills take more clocks than the loop: the loop stays");
-    assert_eq!(after(2, true), 2, "fewer bytes and fewer clocks: both are fills");
+    assert_eq!(after(30, false), 0, "the fills take more clocks than the loop: the loop stays");
+    assert_eq!(after(2, false), 2, "fewer bytes and fewer clocks: both are fills");
 }
 
 /// A loop that holds only the memset its inner loop became was priced as a
@@ -1698,4 +1698,51 @@ fn test_a_bodys_assumptions_are_searched_once_for_all_its_loops() {
     let searched = llrm_analysis::assumptions::built() - before;
     assert!(!changed, "{after}");
     assert!(searched <= 1, "{searched} searches for the assumptions of one body of 6 loops");
+}
+
+/// Whether [`super::fills_pay`] takes one fill for the word store loop of
+/// `looped`, with a fill of `bytes` code bytes and `clocks` clocks against a
+/// loop of many trips.
+fn pays(
+    bytes: i64,
+    clocks: i64,
+    at_speed: bool,
+) -> bool {
+    let body = "  %p = getelementptr [64 x i16], ptr @buf, i16 0, i16 %i\n  store i16 0, ptr %p\n";
+    let mut module = parsed(&format!("{DOS}{}", looped("i16", "40", body, "%e")));
+    let layout = layout(&module);
+    let callees = llrm_mir::memory::callees(&module);
+    let (context, function) = module.function_mut("f").expect("@f");
+    let header = function.successors(function.entry().expect("b0"))[0];
+    let blocks = [header, function.successors(header)[0]];
+    let mut sizes = Tuned::default().sizes;
+    sizes.fill = bytes;
+    let mut costs = Tuned::default().costs;
+    (costs.fill, costs.fill_cell, costs.store) = (clocks, 0, 1);
+    let trips = Some(100_000);
+    super::fills_pay(
+        context,
+        &layout,
+        function,
+        &callees,
+        &blocks,
+        &sizes,
+        1,
+        1,
+        0,
+        at_speed,
+        Some((&costs, 10_000, trips, trips)),
+        None,
+    )
+}
+
+/// At -Os the fill price traded bytes for clocks: a fill longer than its loop
+/// was taken where it ran faster, and a shorter one refused where it ran
+/// slower. Bytes decide at -Os; the speed levels keep the rate.
+#[test]
+fn at_size_the_bytes_of_a_fill_decide_not_its_clocks() {
+    assert!(!pays(1000, 1, false), "a longer fill is bought with clocks");
+    assert!(pays(1000, 1, true), "at speed the clocks buy the longer fill");
+    assert!(pays(1, 1_000_000_000, false), "a shorter fill is refused for clocks");
+    assert!(!pays(1, 1_000_000_000, true), "at speed the clocks refuse it");
 }
