@@ -1296,6 +1296,7 @@ impl<T: Target> Made<'_, T> {
         let mut insn = Insn::new(at, Some((at, at + 1)), Some(what), defines, uses);
         insn.requires = requires;
         insn.delivers = delivers;
+        insn.not_duplicable = T::is_not_duplicable(inst);
         if T::greedy_early_clobber() && inst.early_clobber {
             insn.early_clobbers = insn.defines.clone();
         }

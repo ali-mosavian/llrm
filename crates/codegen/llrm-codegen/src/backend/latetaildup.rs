@@ -95,11 +95,13 @@ fn copied(
     if can_fall_through(tail) || tail.succ.contains(&tail.at) || !tail.phis.is_empty() {
         return None;
     }
-    if tail
-        .insns
-        .iter()
-        .any(|one| one.call.is_some() || one.group.is_some() || one.symbol == Some(true) || !one.spread.is_empty())
-    {
+    if tail.insns.iter().any(|one| {
+        one.call.is_some()
+            || one.group.is_some()
+            || one.not_duplicable
+            || one.symbol == Some(true)
+            || !one.spread.is_empty()
+    }) {
         return None;
     }
     let computed = computed_goto(body, tail);
