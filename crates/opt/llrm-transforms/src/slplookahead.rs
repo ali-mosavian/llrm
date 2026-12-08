@@ -19,8 +19,8 @@
 //! they do where illegal.
 
 use llrm_analysis::memory::{MemRef, Unit as MemUnit};
-use llrm_mir::dense::IdMap;
 use llrm_mir::context::ConstantKind;
+use llrm_mir::dense::IdMap;
 use llrm_mir::module::{Function, InstId, Operand, ValueDef};
 use llrm_mir::opcode::{BinaryOp, CastOp, Opcode};
 use llrm_mir::types::Type;
@@ -52,7 +52,10 @@ pub(crate) struct Scalars<'a, 'u> {
 }
 
 impl Scalars<'_, '_> {
-    fn inst_of(&self, operand: Operand) -> Option<InstId> {
+    fn inst_of(
+        &self,
+        operand: Operand,
+    ) -> Option<InstId> {
         let Operand::Value(id) = operand else { return None };
         match self.function.value(id).def {
             ValueDef::Instruction(inst) if self.function.parent(inst).is_some() => Some(inst),
@@ -60,27 +63,45 @@ impl Scalars<'_, '_> {
         }
     }
 
-    fn kind_of(&self, operand: Operand) -> Option<&ConstantKind> {
+    fn kind_of(
+        &self,
+        operand: Operand,
+    ) -> Option<&ConstantKind> {
         let Operand::Constant(id) = operand else { return None };
         Some(&self.unit.context.get(id).kind)
     }
 
-    fn undefined(&self, operand: Operand) -> bool {
-        matches!(self.kind_of(operand), Some(ConstantKind::Undef | ConstantKind::Poison))
+    fn undefined(
+        &self,
+        operand: Operand,
+    ) -> bool {
+        matches!(
+            self.kind_of(operand),
+            Some(ConstantKind::Undef | ConstantKind::Poison)
+        )
     }
 
-    fn poison(&self, operand: Operand) -> bool {
+    fn poison(
+        &self,
+        operand: Operand,
+    ) -> bool {
         matches!(self.kind_of(operand), Some(ConstantKind::Poison))
     }
 
     /// `Instruction::getNumOperands`: a phi's blocks are no operands.
-    fn operands(&self, inst: InstId) -> Vec<Operand> {
+    fn operands(
+        &self,
+        inst: InstId,
+    ) -> Vec<Operand> {
         let operands = &self.function.instruction(inst).operands;
         operands.iter().copied().filter(|operand| !matches!(operand, Operand::Block(_))).collect()
     }
 
     /// `isCommutative`.
-    fn commutative(&self, inst: InstId) -> bool {
+    fn commutative(
+        &self,
+        inst: InstId,
+    ) -> bool {
         match &self.function.instruction(inst).opcode {
             Opcode::Binary(op) => matches!(
                 op,
@@ -100,7 +121,10 @@ impl Scalars<'_, '_> {
 
     /// `getSameOpcode`: none where `values` have no common operation, and
     /// otherwise whether they take an alternate one.
-    pub(crate) fn same_opcode(&self, values: &[Operand]) -> Option<bool> {
+    pub(crate) fn same_opcode(
+        &self,
+        values: &[Operand],
+    ) -> Option<bool> {
         let mut insts = Vec::with_capacity(values.len());
         for value in values {
             match self.inst_of(*value) {
@@ -119,7 +143,10 @@ impl Scalars<'_, '_> {
             let operand = self.function.instruction(inst).operands[0];
             self.function.operand_type(self.unit.context, operand)
         };
-        let divides = |op: BinaryOp| matches!(op, BinaryOp::UDiv | BinaryOp::SDiv | BinaryOp::URem | BinaryOp::SRem);
+        let divides = |op: BinaryOp| matches!(
+            op,
+            BinaryOp::UDiv | BinaryOp::SDiv | BinaryOp::URem | BinaryOp::SRem
+        );
         let mut alternate: Option<InstId> = None;
         for &inst in &insts {
             let other = self.function.instruction(inst);
@@ -173,11 +200,22 @@ impl Scalars<'_, '_> {
 
     /// `getShallowScore` of `a` in the lane before `b`'s, in vectors of
     /// `lanes`; `main_alt` are the operations the column has taken.
-    fn shallow(&self, a: Operand, b: Operand, lanes: usize, main_alt: &[Operand]) -> i32 {
+    fn shallow(
+        &self,
+        a: Operand,
+        b: Operand,
+        lanes: usize,
+        main_alt: &[Operand],
+    ) -> i32 {
         let element = |operand| {
-            self.function.operand_type(self.unit.context, operand).is_some_and(|ty| {
-                matches!(self.unit.context.types.get(ty), Type::Int(_) | Type::Float(_) | Type::Pointer(_))
-            })
+            self.function
+                .operand_type(self.unit.context, operand)
+                .is_some_and(
+                    |ty| matches!(
+                        self.unit.context.types.get(ty),
+                        Type::Int(_) | Type::Float(_) | Type::Pointer(_)
+                    ),
+                )
         };
         if !element(a) || !element(b) {
             return FAIL;
@@ -279,7 +317,10 @@ impl Scalars<'_, '_> {
     }
 
     /// The vector and the constant lane an `extractelement` reads.
-    fn extracted(&self, inst: InstId) -> Option<(Operand, i128)> {
+    fn extracted(
+        &self,
+        inst: InstId,
+    ) -> Option<(Operand, i128)> {
         let instruction = self.function.instruction(inst);
         if !matches!(instruction.opcode, Opcode::ExtractElement) {
             return None;
@@ -291,7 +332,11 @@ impl Scalars<'_, '_> {
     }
 
     /// `getPointersDiff`: the elements from `one`'s address to `two`'s.
-    fn distance(&self, one: InstId, two: InstId) -> Option<i64> {
+    fn distance(
+        &self,
+        one: InstId,
+        two: InstId,
+    ) -> Option<i64> {
         let (one, two) = (self.function.instruction(one), self.function.instruction(two));
         let layout = self.unit.context.types.get(one.ty);
         let bytes: i64 = match layout {
@@ -325,9 +370,15 @@ impl Scalars<'_, '_> {
         let (Some(first), Some(second)) = (self.inst_of(a), self.inst_of(b)) else { return score };
         let (one, two) = (self.operands(first), self.operands(second));
         let opcode = |inst: InstId| &self.function.instruction(inst).opcode;
-        let stops = matches!((opcode(first), opcode(second)), (Opcode::Load { .. }, Opcode::Load { .. }))
+        let stops = matches!(
+            (opcode(first), opcode(second)),
+            (Opcode::Load { .. }, Opcode::Load { .. })
+        )
             || (one.len() > 2 && two.len() > 2)
-            || matches!((opcode(first), opcode(second)), (Opcode::ExtractElement, Opcode::ExtractElement));
+            || matches!(
+                (opcode(first), opcode(second)),
+                (Opcode::ExtractElement, Opcode::ExtractElement)
+            );
         if level == MAX_LEVEL || first == second || score == FAIL || stops {
             return score;
         }
@@ -357,7 +408,10 @@ impl Scalars<'_, '_> {
     }
 
     /// `areAllUsersVectorized`.
-    pub(crate) fn all_users_vectorized(&self, inst: InstId) -> bool {
+    pub(crate) fn all_users_vectorized(
+        &self,
+        inst: InstId,
+    ) -> bool {
         let Some(result) = self.function.instruction(inst).result else { return true };
         let users = self.function.users(result);
         users.iter().count() == 1 || users.iter().all(|used| self.made.contains_key(&used.user))
@@ -378,9 +432,10 @@ fn splat_score(
     let taken = data[lane][candidate];
     let instruction = |operand| scalars.inst_of(operand);
     let Some(inst) = instruction(taken) else { return 0 };
-    if taken == data[lane][column]
-        || matches!(scalars.function.instruction(inst).opcode, Opcode::ExtractElement)
-    {
+    if taken == data[lane][column] || matches!(
+        scalars.function.instruction(inst).opcode,
+        Opcode::ExtractElement
+    ) {
         return 0;
     }
     // (scalar, the first lane that holds it)
@@ -396,9 +451,7 @@ fn splat_score(
             uniques.push((pair[column], other));
         }
     }
-    let with = |value: Operand| {
-        uniques.len() as i32 + i32::from(!uniques.iter().any(|(unique, _)| *unique == value))
-    };
+    let with = |value: Operand| uniques.len() as i32 + i32::from(!uniques.iter().any(|(unique, _)| *unique == value));
     let (with_taken, with_kept) = (with(taken), with(data[lane][column]));
     if with_taken == with_kept {
         return 0;
