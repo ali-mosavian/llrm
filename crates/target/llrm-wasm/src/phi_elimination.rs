@@ -243,12 +243,9 @@ pub(crate) fn split_edge(
             *to = new;
         }
     }
-    f.blocks.insert(new, vec![Inst::new(crate::dagisel::generated::ids::opcode::BR, &[Operand::Block(target)])]);
-    f.succs.insert(new, vec![block]);
+    let jump = Inst::new(crate::dagisel::generated::ids::opcode::BR, &[Operand::Block(target)]);
+    f.insert_block(new, vec![jump], vec![block], vec![1 << 31]);
     crate::branch_fold::update_terminator(f, pred as usize, previous);
-    if !f.edge_probs.is_empty() {
-        f.edge_probs.insert(new, vec![1 << 31]);
-    }
 }
 
 #[cfg(test)]
