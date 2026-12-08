@@ -2632,3 +2632,22 @@ fn an_m64_shuffle_of_shuffles_is_merged_before_lowering() {
         .collect();
     assert_eq!(shuffles, ["pshufd"]);
 }
+
+/// A merge of two byte permutes whose last blend moves whole dwords was a
+/// bit blend through a constant (`pand`, `pandn`, `por`); pin llc shuffles
+/// the dwords.
+#[test]
+fn an_m64_merge_that_widens_blends_with_shuffles() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+        define void @f(ptr %p, ptr %q) {\n  %a = load <16 x i8>, ptr %q, align 16\n  \
+        %g = getelementptr <16 x i8>, ptr %q, i64 1\n  %b = load <16 x i8>, ptr %g, align 16\n  \
+        %s = shufflevector <16 x i8> %a, <16 x i8> %b, <16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, \
+        i32 6, i32 7, i32 0, i32 2, i32 4, i32 6, i32 16, i32 18, i32 20, i32 22>\n  \
+        store <16 x i8> %s, ptr %p, align 16\n  ret void\n}\n";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+    assert!(!names.contains(&"pandn") && !names.contains(&"por"), "{names:?}");
+}

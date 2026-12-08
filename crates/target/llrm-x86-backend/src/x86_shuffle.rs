@@ -1003,6 +1003,24 @@ fn lower_merge(
     if alternating {
         return dag.get_node(x86isd::UNPCKL, vt, &[first, second]);
     }
+    // The pin's final blend is a shuffle again: one that widens takes the
+    // wider lanes' lowering, any other ends in the bit blend below.
+    let blend: Vec<i32> = mask
+        .iter()
+        .zip(0..)
+        .map(|(&at, i)| {
+            if at < 0 {
+                -1
+            } else if at < lanes {
+                i
+            } else {
+                i + lanes
+            }
+        })
+        .collect();
+    if widen_mask(&blend).is_some() {
+        return dag.get_vector_shuffle(vt, first, second, &blend);
+    }
     let ones = (1u128 << vt.element().size_in_bits()) - 1;
     let kept: Vec<Option<u128>> = mask.iter().map(|&at| Some(if at < lanes { ones } else { 0 })).collect();
     let kept = constant_vector(dag, vt, &kept);
