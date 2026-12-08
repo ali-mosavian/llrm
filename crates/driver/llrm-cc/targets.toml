@@ -15,13 +15,15 @@
 # `pre_at_o1` (default false) makes `-ftree-pre` the default at -O1 for the backend (DEVIATE PRE-O1: GVN makes a partial redundancy full at -O1 as at -O2; user ruling 2026-11-14, O1-O3 by clocks).
 # `no_recursion_at_o1` (default false) makes `-fno-inline-recursive` the default at -O1 for the backend (DEVIATE REC-O1: gcc's recursive inlining is -O2 and up; x86-m32 only).
 # `clang_env` names an environment variable holding a clang for the target (m16's carries the i8086 patch, m68k's gcc's 2-byte alignment).
+# A row whose OS layer is POSIX's puts toolchain/clang/os/posix on the include path, after every other directory, so
+# `#include "llrm_os.h"` needs no `-I`.
 # `link` is the recipe for objects to an executable; `{objects}` and `{flags}` stand for lists, `{output}` for a path, `{root}` for the llrm checkout.
 
 [x86_64-linux]
 description = "x86-m64"
 triple = "x86_64-unknown-linux-gnu"
 datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
-clang = ["-target", "x86_64-unknown-linux-gnu"]
+clang = ["-target", "x86_64-unknown-linux-gnu", "-idirafter", "{root}/toolchain/clang/os/posix"]
 llc = []
 object = "elf"
 link = ["cc", "{objects}", "{flags}", "-o", "{output}"]
@@ -57,7 +59,7 @@ no_recursion_at_o1 = true
 description = "arm64"
 triple = "aarch64-unknown-linux-gnu"
 datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
-clang = ["-target", "aarch64-unknown-linux-gnu", "-ffreestanding"]
+clang = ["-target", "aarch64-unknown-linux-gnu", "-ffreestanding", "-idirafter", "{root}/toolchain/clang/os/posix"]
 llc = []
 llc_program = "llrm-arm64-llc"
 llc_level = true
@@ -174,8 +176,9 @@ no_recursion_at_o1 = true
 description = "arm64"
 triple = "aarch64-unknown-linux-gnu"
 datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
-# -idirafter, not -isystem: a project's own -isystem dir must win over glibc (error.h).
-clang = ["-target", "aarch64-unknown-linux-gnu", "-nostdinc", "-idirafter", "{env:LLRM_ARM64_SYSROOT}/usr/aarch64-linux-gnu/include"]
+# -nostdlibinc keeps the compiler's own headers (stddef.h). -idirafter, not -isystem: a project's own -isystem dir must
+# win over glibc (error.h).
+clang = ["-target", "aarch64-unknown-linux-gnu", "-nostdlibinc", "-idirafter", "{env:LLRM_ARM64_SYSROOT}/usr/aarch64-linux-gnu/include", "-idirafter", "{root}/toolchain/clang/os/posix"]
 llc = []
 llc_program = "llrm-arm64-llc"
 llc_level = true
@@ -189,7 +192,7 @@ description = "arm64"
 long_double_bytes = 8
 triple = "arm64-apple-macosx"
 datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
-clang = ["-target", "arm64-apple-macos"]
+clang = ["-target", "arm64-apple-macos", "-idirafter", "{root}/toolchain/clang/os/posix"]
 llc = []
 llc_program = "llrm-arm64-llc"
 llc_level = true
@@ -202,7 +205,7 @@ run = []
 description = "x86-m32"
 triple = "i486-unknown-linux-gnu"
 datalayout = "{datalayout:x86-m32}"
-clang = ["-target", "i486-unknown-linux-gnu", "-fno-pic", "-fno-stack-protector", "-fno-asynchronous-unwind-tables"]
+clang = ["-target", "i486-unknown-linux-gnu", "-fno-pic", "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-idirafter", "{root}/toolchain/clang/os/posix"]
 llc = ["-fobject-format=elf", "-mabi=sysv", "-mstack-alignment=16"]
 object = "elf"
 link = ["clang", "-m32", "-no-pie", "-o", "{output}", "{objects}", "-lm"]
@@ -281,7 +284,7 @@ description = "m68k"
 triple = "m68k-unknown-linux-gnu"
 datalayout = "{datalayout:m68k}"
 clang_env = "LLRM_CLANG_M68K"
-clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68000"]
+clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68000", "-idirafter", "{root}/toolchain/clang/os/posix"]
 llc = ["-mcpu=68000"]
 llc_program = "llrm-m68k-llc"
 llc_mcmodel = true
@@ -295,7 +298,7 @@ description = "m68k"
 triple = "m68k-unknown-linux-gnu"
 datalayout = "{datalayout:m68k}"
 clang_env = "LLRM_CLANG_M68K"
-clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68020"]
+clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68020", "-idirafter", "{root}/toolchain/clang/os/posix"]
 llc = ["-mcpu=68020"]
 llc_program = "llrm-m68k-llc"
 llc_mcmodel = true
@@ -309,7 +312,7 @@ description = "m68k"
 triple = "m68k-unknown-linux-gnu"
 datalayout = "{datalayout:m68k}"
 clang_env = "LLRM_CLANG_M68K"
-clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68010", "-ffreestanding"]
+clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68010", "-ffreestanding", "-idirafter", "{root}/toolchain/clang/os/posix"]
 llc = ["-mcpu=68010"]
 llc_program = "llrm-m68k-llc"
 llc_mcmodel = true
@@ -323,7 +326,7 @@ description = "m68k"
 triple = "m68k-unknown-linux-gnu"
 datalayout = "{datalayout:m68k}"
 clang_env = "LLRM_CLANG_M68K"
-clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68030", "-ffreestanding"]
+clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68030", "-ffreestanding", "-idirafter", "{root}/toolchain/clang/os/posix"]
 llc = ["-mcpu=68030"]
 llc_program = "llrm-m68k-llc"
 llc_mcmodel = true
@@ -337,7 +340,7 @@ description = "m68k"
 triple = "m68k-unknown-linux-gnu"
 datalayout = "{datalayout:m68k}"
 clang_env = "LLRM_CLANG_M68K"
-clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68040", "-ffreestanding"]
+clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68040", "-ffreestanding", "-idirafter", "{root}/toolchain/clang/os/posix"]
 llc = ["-mcpu=68040"]
 llc_program = "llrm-m68k-llc"
 llc_mcmodel = true
@@ -351,7 +354,7 @@ description = "m68k"
 triple = "m68k-unknown-linux-gnu"
 datalayout = "{datalayout:m68k}"
 clang_env = "LLRM_CLANG_M68K"
-clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68060", "-ffreestanding"]
+clang = ["-target", "m68k-unknown-linux-gnu", "-mcpu=68060", "-ffreestanding", "-idirafter", "{root}/toolchain/clang/os/posix"]
 llc = ["-mcpu=68060"]
 llc_program = "llrm-m68k-llc"
 llc_mcmodel = true
@@ -384,7 +387,7 @@ description_file = "datalayout32.toml"
 triple = "wasm32-unknown-unknown"
 clang_env = "LLRM_CLANG_WASM"
 datalayout = "e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20"
-clang = ["-target", "wasm32-unknown-unknown", "-ffreestanding"]
+clang = ["-target", "wasm32-unknown-unknown", "-ffreestanding", "-idirafter", "{root}/toolchain/clang/os/posix"]
 llc = ["-filetype=obj"]
 llc_program = "llrm-wasm-llc"
 llc_passes = false
