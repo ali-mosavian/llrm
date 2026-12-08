@@ -2744,6 +2744,18 @@ pub trait Tti {
         false
     }
 
+    /// `shouldConvertConstantLoadToIntImm`: whether an inline copy from a
+    /// constant global stores the bytes it would load as an immediate of
+    /// `bits` bits, `value` as an unsigned number. The pin's default: false,
+    /// the copy loads from the data. A zero constant is always an immediate.
+    fn converts_constant_load_to_int_imm(
+        &self,
+        _value: u128,
+        _bits: u32,
+    ) -> bool {
+        false
+    }
+
     /// DEVIATE MEMCPY-EXACT-TAIL: whether an inline copy's last piece
     /// overlaps the one before it also where the next narrower type covers
     /// the rest exactly (the pin only where it cannot), for a target whose

@@ -342,6 +342,20 @@ def test_the_sides_command_exits_2_on_one_llc_and_0_with_same_ok(tmp_path):
     assert allowed.returncode == 0 and "md5" in allowed.stderr, allowed
 
 
+def test_a_build_compared_with_itself_has_one_backend(tmp_path):
+    """The backend guard refused identity.sh's own self-comparison ("same llrm-llc"), so the gate's own test was red and no
+    build could be checked against itself."""
+    import subprocess, sys
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "llrm-cc").write_bytes(b"cc")
+    (dist / "llrm-llc").write_bytes(b"llc")
+    done = subprocess.run([sys.executable, str(Path(llrmbin.__file__)), "sides", str(dist / "llrm-cc"), str(dist / "llrm-cc")],
+                          capture_output=True, text=True, env={**os.environ, "IDENTITY_SAME_SOURCE": "1"})
+    assert done.returncode == 0, done.stderr
+
+
 def test_the_compiler_environment_keeps_the_cache_dir_that_names_the_open_watcom_tree(monkeypatch):
     """bench/widths ran llrm-cc without HOME: `{ow}` resolved to a relative `.cache/llrm/ow-src-*`, "the Open Watcom tree is missing", and both test_widths tests failed."""
     monkeypatch.setenv("HOME", "/home/someone")

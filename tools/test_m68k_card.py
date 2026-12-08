@@ -1,4 +1,4 @@
-"""The m68k card counts by the rulings: -O1/-O2/-O3 by clocks, -Os by bytes and clocks, 1% over is at the best, an unmeasured axis is named.
+"""The m68k card counts by the rulings: -O1/-O2/-O3 by clocks, -Os by bytes with clocks on a byte tie, no tolerance, an unmeasured axis is named.
 
 The old count (`m68k_worse_cells.py`, bytes-only matrix) read huffman_decode -O2, 2.7x gcc's bytes and 6% faster, as worse."""
 import sys
@@ -15,14 +15,15 @@ class Rulings(unittest.TestCase):
     def test_a_speed_level_loss_is_a_clock_loss(self):
         self.assertEqual(judge("O3", 828, 116920, 340, 113096), "clocks_worse")
 
-    def test_one_percent_over_is_at_the_best(self):
-        self.assertEqual(judge("O2", 10, 10100, 10, 10000), "at_or_below")
-        self.assertEqual(judge("O2", 10, 10101, 10, 10000), "clocks_worse")
+    def test_one_clock_over_is_worse(self):
+        """The card passed up to 1% over: 54 cells of 2240 read at_or_below that are over gcc."""
+        self.assertEqual(judge("O2", 10, 10001, 10, 10000), "clocks_worse")
+        self.assertEqual(judge("Os", 10, 101, 10, 100), "clocks_worse")
 
-    def test_os_judges_bytes_and_clocks(self):
+    def test_os_judges_bytes_then_clocks_on_a_tie(self):
         self.assertEqual(judge("Os", 122, 100, 114, 100), "bytes_worse")
         self.assertEqual(judge("Os", 114, 120, 114, 100), "clocks_worse")
-        self.assertEqual(judge("Os", 122, 120, 114, 100), "both_worse")
+        self.assertEqual(judge("Os", 122, 120, 114, 100), "bytes_worse")
         self.assertEqual(judge("Os", 114, 100, 114, 100), "at_or_below")
 
     def test_an_unmeasured_axis_is_named_never_counted(self):
@@ -33,7 +34,7 @@ class Rulings(unittest.TestCase):
     def test_the_card_counts_every_row_once(self):
         rows = [("68000", "a", "O2", 1, 100, 1, 100), ("68000", "b", "O2", 1, 200, 1, 100), ("68000", "c", "O1", 1, None, 1, 100)]
         found = card(rows)
-        self.assertEqual({name: len(cells) for name, cells in found.items()}, {"at_or_below": 1, "bytes_worse": 0, "clocks_worse": 1, "both_worse": 0, "unmeasured": 1})
+        self.assertEqual({name: len(cells) for name, cells in found.items()}, {"at_or_below": 1, "bytes_worse": 0, "clocks_worse": 1, "unmeasured": 1})
 
     def test_a_libcall_the_other_side_links_counts_as_its_bytes(self):
         """shift64_variable -Os 68020: 416 B code against gcc's 330 B, but gcc links 216 B of `__ashldi3` and friends: the card read +26% worse (ours is smaller)."""
@@ -88,3 +89,7 @@ def test_clocks_of_a_pair_not_compared_are_unmeasured_on_the_card(tmp_path):
                     "68000\tsplit_loops\tO1\t214\t32188\t394\t37780\t0\t0\tcompared\n")
     rows = read([path])
     assert rows[0][4] is None and rows[1][4] == 32188
+
+def test_wired_at_os_fewer_bytes_pass_with_more_clocks():
+    """Card judged -Os on both axes: 114 B against 122 B read clocks_worse."""
+    assert judge("Os", 114, 120, 122, 100) == "at_or_below"

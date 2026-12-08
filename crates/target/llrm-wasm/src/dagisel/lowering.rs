@@ -7,7 +7,7 @@
 //! index its target form, which the selector's patterns and
 //! [`super::addr`] match.
 //!
-//! DEVIATE W6: not translated are the SIMD, reference type and atomic rows,
+//! DEVIATE W6: not translated are the SIMD and reference type rows,
 //! `LOAD`/`STORE` `Custom` (only address spaces 1 and the reference types use
 //! it), `VAARG` (no such ISD opcode), `DEBUGTRAP`, `ExternalSymbol`,
 //! `VASTART`, `CopyToReg` and the position-independent path of
@@ -90,6 +90,9 @@ pub fn target_lowering(
         Action::Expand,
     );
     set(&[SignExtendInReg], &[MVT::I1], Action::Expand);
+    // The success flag is a compare of the old value
+    // (`TargetLoweringBase`'s default).
+    set(&[AtomicCmpSwapWithSuccess], &words, Action::Expand);
     if !features.has("sign-ext") {
         // Sign extends are legal only when extending a vector extract.
         set(
@@ -134,6 +137,9 @@ pub fn target_lowering(
             tl.set_operation_action(op, vt, Action::Expand);
         }
         tl.set_operation_action(FRem, vt, Action::LibCall);
+        // `nearest` is round-to-even: `round` has no instruction.
+        tl.set_operation_action(FRound, vt, Action::LibCall);
+        tl.set_c_library_libcall_name(FRound, vt, if vt == MVT::F32 { "roundf" } else { "round" });
         tl.set_operation_action(LRint, vt, Action::LibCall);
         tl.set_c_library_libcall_name(LRint, vt, if vt == MVT::F32 { "lrintf" } else { "lrint" });
         tl.set_operation_action(LLRint, vt, Action::LibCall);

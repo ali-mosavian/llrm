@@ -750,6 +750,8 @@ def format_head(head: str, branch: str, base: str = BASE, cwd: Path = ROOT) -> t
             identity = ["-c", "user.name=parity_squash", "-c", "user.email=parity_squash@localhost"]
             subprocess.run(["git", *identity, "commit", "-q", "-am", "style: tools/fmt.sh on the files the PR changes"], cwd=work, check=True, capture_output=True)
             sha = git("rev-parse", "HEAD", cwd=work).strip()
+            if not git("diff", "--name-only", f"{base}...{sha}", cwd=work).strip():
+                return "", f"tools/fmt.sh leaves the PR with no change: it undoes {', '.join(changed)[:160]}"
             pushed = subprocess.run(["git", "push", "-q", "origin", f"{sha}:refs/heads/{branch}"], cwd=work, capture_output=True, text=True, errors="replace")
             return (sha, "") if pushed.returncode == 0 else ("", f"pushing the formatted head to {branch} failed: {pushed.stderr.strip()[-160:]}")
         finally:

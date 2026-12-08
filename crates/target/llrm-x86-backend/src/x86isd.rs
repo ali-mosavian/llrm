@@ -53,16 +53,6 @@ pub const LLRM_PORT: ISD = ISD::Target(24586);
 /// `chain`, giving the chain; no register is read or written.
 /// DEVIATE: the pin never calls an interrupt handler. Owner x86-m16.
 pub const LLRM_PUSHF: ISD = ISD::Target(24588);
-/// 16 zero bytes stored at an address: `chain, pointer`, giving the chain.
-/// Selected as `V_SET0` and a 16-byte store; no vector or `i128` value is made.
-///
-/// DEVIATE SD540: the pin stores a `v4i32` zero (`getOptimalMemOpType`); this
-/// port has no vector `MVT` (SD13). Exit: vector `MVT`s land. Owner m64.
-pub const LLRM_ZERO128: ISD = ISD::Target(24591);
-/// 16 bytes copied between two addresses: `chain, destination, source`, giving
-/// the chain. Selected as a 16-byte load and store. Same deviation as
-/// [`LLRM_ZERO128`].
-pub const LLRM_COPY128: ISD = ISD::Target(24592);
 /// `llrm.x86.udiv64by32`: `hi, lo, divisor` (all `i32`), giving the quotient
 /// and the remainder of `hi:lo / divisor`. Selected as `DIV32r` with `hi` in
 /// `EDX` and `lo` in `EAX`; a quotient over 32 bits is the hardware's `#DE`.
@@ -71,12 +61,6 @@ pub const LLRM_COPY128: ISD = ISD::Target(24592);
 /// `divl`). Exit 2026-11-12: none planned; m68k `divu.l` takes the same
 /// shape. Owner m32.
 pub const LLRM_UDIV64BY32: ISD = ISD::Target(24593);
-/// Inline `memmove` with 16-byte pieces: `chain`, then per piece `destination,
-/// source, width, alignment`; every piece is loaded before any is stored, a
-/// 16-byte one with `MOVUPS`, giving the chain. DEVIATE SD540, as
-/// [`LLRM_COPY128`]: the pin loads `v4i32`. Exit: vector `MVT`s land. Owner
-/// m64.
-pub const LLRM_MOVE128: ISD = ISD::Target(24594);
 /// The x87 status word of a compare, as a value: `lhs, rhs` -> `i16` (`fucom`,
 /// then `fnstsw`). The word stays live across the code between the compares'
 /// readers, each of which tests it ([`LLRM_STATUS_TEST`]). DEVIATE X87-STATUS
@@ -121,10 +105,7 @@ pub fn private_name(code: u16) -> Option<&'static str> {
         24587 => "X86ISD::LLRM_TC_RETURN",
         24585 => "X86ISD::LLRM_CALL_FLAGS",
         24583 => "X86ISD::LLRM_PTRDIFF",
-        24591 => "X86ISD::LLRM_ZERO128",
-        24592 => "X86ISD::LLRM_COPY128",
         24593 => "X86ISD::LLRM_UDIV64BY32",
-        24594 => "X86ISD::LLRM_MOVE128",
         24595 => "X86ISD::LLRM_FSTATUS",
         24596 => "X86ISD::LLRM_STATUS_TEST",
         _ => return None,

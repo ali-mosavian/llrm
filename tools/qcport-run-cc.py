@@ -103,6 +103,13 @@ def main() -> int:
         print("QCport built through llrm-cc draws differently from the Borland build:", *differences, f"({work})", sep="\n  ")
         print("\n".join(line for side in sides.values() for line in qr.tails(side)))
         return 1
+    for view in qr.VIEWS:
+        with ThreadPoolExecutor(max_workers=cpulimit.pool_workers()) as pool:
+            stopped = [why for why in pool.map(lambda side: qr.run(side, qcport, stall, cap, arguments=view, over=qr.faults), sides.values()) if why]
+        problems = stopped + qr.view_problems(sides["borland"], sides["llrm"])
+        if problems:
+            print(f"the view `{view}` is not the Borland build's:", *problems, f"({work})", sep="\n  ")
+            return 1
     for side in sides.values():  # run.sh clears error.log, and the program writes ERROR.LOG: the benchmark run's would be read as the attract run's
         (side / "ERROR.LOG").unlink(missing_ok=True)
     attract_cap, attract_stall = float(os.environ.get("QCPORT_ATTRACT_SECONDS", "900")), float(os.environ.get("QCPORT_ATTRACT_STALL_SECONDS", "300"))  # loading a demo is silent for minutes at the pinned 75000 cycles
@@ -110,10 +117,10 @@ def main() -> int:
         stopped = [why for why in pool.map(lambda side: qr.run(side, qcport, attract_stall, attract_cap, arguments=qr.ATTRACT_ARGUMENTS, over=qr.attract_over), sides.values()) if why]
     failures = qr.attract_verdict({name: qr.attract_problems(side) for name, side in sides.items()})
     if stopped or failures:
-        print("the attract loop (empty command line) did not play all three demos:", *failures, *stopped, f"({work})", sep="\n  ")
+        print("the attract loop (empty command line) did not play demo1-3 and come round:", *failures, *stopped, f"({work})", sep="\n  ")
         print("\n".join(line for side in sides.values() for line in qr.tails(side)))
         return 1
-    print(f"QCport: {len(sources)} modules at {level} draw what the Borland build draws: {built['frames']} frames, {built['polys']} polys, bmp {built['md5'][:8]}; the attract loop plays demo1-3")
+    print(f"QCport: {len(sources)} modules at {level} draw what the Borland build draws: {built['frames']} frames, {built['polys']} polys, bmp {built['md5'][:8]}; the attract loop plays demo1-3 and comes round")
     dosbatch.discard(work)
     return 0
 

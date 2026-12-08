@@ -591,17 +591,6 @@ impl Builder<'_> {
         self.dag.constant(size).map(|bits| bits as u64)
     }
 
-    /// A 16-byte piece of a volatile copy or fill is a volatile access: its
-    /// loads and stores keep the mark (`x86_memop128`).
-    fn mark_volatile_piece(
-        &mut self,
-        piece: SDValue,
-    ) {
-        if self.volatile_memory {
-            self.dag.volatile_accesses.insert(piece.node);
-        }
-    }
-
     /// `X86TargetLowering::getOptimalMemOpType` without SSE or 64-bit mode:
     /// `i32` outside 64-bit mode, `-m16` included (a dword store is a prefix
     /// away).
@@ -622,7 +611,7 @@ impl Builder<'_> {
         if self.target.dag.pointer.size_in_bits() == 64 && size >= 8 { 8 } else { Self::WIDEST_MEM_OP }
     }
 
-    /// `getOptimalMemOpType` with SSE2: 16 bytes (`v4i32`, a `movups`/`movaps`
+    /// `getOptimalMemOpType` with SSE2: 16 bytes (`v16i8`, a `movups`/`movaps`
     /// pair; a zero is `xorps`) for a piece of 16 or more bytes, else
     /// [`Self::widest_mem_op`]. `integer_only` keeps the integer width: a
     /// fill that is no zero, a volatile move or a constant source (stored as
@@ -634,8 +623,16 @@ impl Builder<'_> {
         size: u64,
         integer_only: bool,
     ) -> u64 {
-        let sse2 = self.target.dag.pointer.size_in_bits() == 64 && self.target.target_nodes.is_none();
+        let sse2 = self.target.dag.vectors
+            && self.target.dag.pointer.size_in_bits() == 64
+            && self.target.target_nodes.is_none();
         if sse2 && !integer_only && size >= 16 { 16 } else { self.widest_mem_op(size) }
+    }
+
+    /// The type of an inline piece of `width` bytes: sixteen are a vector, so
+    /// the combiner sees the same load or store as the program's own.
+    fn piece_type(width: u64) -> EVT {
+        if width == 16 { EVT::Simple(MVT::V16I8) } else { EVT::integer(width as u32 * 8) }
     }
 
     /// `Tuning::x87_zero_fill_at_size` of this target's cost model.
@@ -657,17 +654,102 @@ impl Builder<'_> {
     ) -> u64 {
         let tuning = &self.target.tuning;
         let limit = if opt_size { tuning.max_stores_per_memcpy_opt_size } else { tuning.max_stores_per_memcpy };
-        let Some(first) =
-            self.copy_ops(size, self.widest_mem_op_sse(size, false), limit).and_then(|ops| ops.first().copied())
-        else {
+        let ops = self.copy_ops(size, self.widest_mem_op_sse(size, false), limit);
+        self.raised_alignment(ops, align)
+    }
+
+    /// [`Self::copy_destination_alignment`] of a fill (`getMemsetStores`):
+    /// `byte` is whether the fill byte is a constant.
+    fn fill_destination_alignment(
+        &self,
+        size: u64,
+        align: u64,
+        byte: bool,
+        opt_size: bool,
+    ) -> u64 {
+        let ops = Self::mem_ops(size, self.widest_mem_op_sse(size, !byte), self.memset_store_limit(opt_size), false);
+        self.raised_alignment(ops, align)
+    }
+
+    /// `align` raised to the ABI alignment of the first of the inline `ops`.
+    fn raised_alignment(
+        &self,
+        ops: Option<Vec<u64>>,
+        align: u64,
+    ) -> u64 {
+        let Some(first) = ops.and_then(|ops| ops.first().copied()) else {
             return align;
         };
         let natural = self.target.stack_align.unwrap_or_else(|| self.arch.stack_alignment().max(1) as u64);
-        let mut raised = first;
+        // `DL.getABITypeAlign(MemOps[0])`: m68k aligns an `i32` to 2
+        let mut raised = self.layout.int_align(first as u32 * 8);
         while raised > align && raised > natural {
             raised /= 2;
         }
         align.max(raised)
+    }
+
+    /// The most stores an inline fill may be.
+    fn memset_store_limit(
+        &self,
+        opt_size: bool,
+    ) -> usize {
+        let tuning = &self.target.tuning;
+        if opt_size {
+            return tuning.max_stores_per_memset_opt_size;
+        }
+        // DEVIATE SD223: at the speed rate `fill_is_smaller` prices the
+        // fill against the stores, so the pin's count
+        // (`MaxStoresPerMemset`) is the limit, not the
+        // target's fitted one: a 32-byte clear is eight
+        // stores where the fill loses (parity -O2: `rep stosd`
+        // 46 clk over the stores). Owner llrm-target-x86-m16.
+        if self.arch.full().is_some() && self.target.size_trade.is_some() {
+            return tuning.max_stores_per_memset.max(llrm_mir::target::Tuning::PIN.max_stores_per_memset);
+        }
+        tuning.max_stores_per_memset
+    }
+
+    /// `DstAlignCanChange` of `getMemcpyLoadsAndStores` and `getMemsetStores`
+    /// for the static allocas: each one a `memcpy`, `memmove` or `memset` of
+    /// constant length writes from its start gets the alignment of the inline
+    /// expansion's first piece, for the frame layout that is made before the
+    /// blocks are.
+    pub(super) fn raise_copy_destinations(&mut self) {
+        let opt_size = self.has_opt_size();
+        let function = self.function;
+        for &block in function.layout() {
+            for inst in function.iter_block(block) {
+                let instruction = function.instruction(inst);
+                let Opcode::Call(info) = &instruction.opcode else { continue };
+                let [Operand::Value(dst), source, Operand::Constant(size), .., Operand::Constant(callee)] =
+                    instruction.operands[..]
+                else {
+                    continue;
+                };
+                let ConstantKind::Global(callee) = self.module.context.get(callee).kind else { continue };
+                let fill = match self.module.global(callee).intrinsic() {
+                    Some(Intrinsic::MemSet) => true,
+                    Some(Intrinsic::MemCpy | Intrinsic::MemMove) => false,
+                    _ => continue,
+                };
+                if !self.info.static_allocas.contains_key(&dst) {
+                    continue;
+                }
+                let ConstantKind::Int(size) = self.module.context.get(size).kind else { continue };
+                let stated = Self::argument_alignment(info, 0);
+                let Ok(size) = u64::try_from(size) else { continue };
+                let raised = if fill {
+                    self.fill_destination_alignment(size, stated, matches!(source, Operand::Constant(_)), opt_size)
+                } else {
+                    self.copy_destination_alignment(size, stated, opt_size)
+                };
+                if raised > stated {
+                    let raised = self.info.alloca_align(dst, raised);
+                    self.info.raised_aligns.insert(dst, raised);
+                }
+            }
+        }
     }
 
     /// `findOptimalMemOpLowering` for x86 without SSE ([`inline_widths`]).
@@ -737,32 +819,12 @@ impl Builder<'_> {
                 src_off -= width - left;
                 dst_off -= width - left;
             }
-            if width == 16 {
-                let align = common_alignment(src_align, src_off).min(common_alignment(dst_align, dst_off));
-                let align = self.dag.get_constant(u128::from(align), EVT::I32);
-                let from = self.dag.get_object_ptr_offset(src, src_off as i64);
-                let to = self.dag.get_object_ptr_offset(dst, dst_off as i64);
-                let copy = self
-                    .dag
-                    .get_node(
-                        LoweringNodes::need(self.target.dag.nodes.copy128, "128-bit copy")?,
-                        EVT::OTHER,
-                        &[order, to, from, align],
-                    );
-                self.mark_volatile_piece(copy);
-                if self.target.ordered_copies {
-                    order = copy;
-                }
-                chains.push(copy);
-                src_off += width;
-                dst_off += width;
-                left = left.saturating_sub(width);
-                continue;
-            }
-            let vt = EVT::integer(width as u32 * 8);
+            let vt = Self::piece_type(width);
             // `getMemsetStringVal`: the bytes from the source's offset, zero
-            // past the end, as an immediate stored on the root
-            if let Some((bytes, base)) = &slice {
+            // past the end, as an immediate stored on the root; a non-zero
+            // constant only where the target converts the load
+            // (`shouldConvertConstantLoadToIntImm`)
+            let immediate = slice.as_ref().and_then(|(bytes, base)| {
                 let mut value = 0u128;
                 for at in 0..width {
                     let byte = bytes.as_ref().and_then(|bytes| bytes.get((base + src_off + at) as usize)).copied();
@@ -770,6 +832,15 @@ impl Builder<'_> {
                     let place = if self.dag.config().big_endian { width - at - 1 } else { at };
                     value |= u128::from(byte.unwrap_or(0)) << (8 * place);
                 }
+                let converts = bytes.is_none()
+                    || self
+                        .target
+                        .tti
+                        .as_ref()
+                        .is_some_and(|tti| tti.0.converts_constant_load_to_int_imm(value, width as u32 * 8));
+                converts.then_some(value)
+            });
+            if let Some(value) = immediate {
                 let value = self.dag.get_constant(value, vt);
                 let to = self.dag.get_object_ptr_offset(dst, dst_off as i64);
                 let info = MemInfo {
@@ -844,29 +915,6 @@ impl Builder<'_> {
     ) -> Result<Option<SDValue>, Refused> {
         let widest = self.widest_mem_op_sse(size, self.volatile_memory);
         let Some(ops) = Self::mem_ops(size, widest, limit, self.volatile_memory) else { return Ok(None) };
-        if ops.contains(&16) {
-            // DEVIATE SD540 (see `LLRM_MOVE128`): the pin's `v4i32` pieces are
-            // loaded and stored by one node
-            let (mut off, mut left) = (0u64, size);
-            let mut operands = vec![chain];
-            for width in &ops {
-                if *width > left {
-                    off -= width - left;
-                }
-                let align = common_alignment(src_align, off).min(common_alignment(dst_align, off));
-                operands.push(self.dag.get_object_ptr_offset(dst, off as i64));
-                operands.push(self.dag.get_object_ptr_offset(src, off as i64));
-                operands.push(self.dag.get_constant(u128::from(*width), EVT::I32));
-                operands.push(self.dag.get_constant(u128::from(align), EVT::I32));
-                off += width;
-                left = left.saturating_sub(*width);
-            }
-            return Ok(Some(self.dag.get_node(
-                LoweringNodes::need(self.target.dag.nodes.move128, "128-bit move")?,
-                EVT::OTHER,
-                &operands,
-            )));
-        }
         let (mut off, mut left) = (0u64, size);
         let mut loads = Vec::new();
         let mut placed = Vec::new();
@@ -874,7 +922,7 @@ impl Builder<'_> {
             if *width > left {
                 off -= width - left;
             }
-            let vt = EVT::integer(*width as u32 * 8);
+            let vt = Self::piece_type(*width);
             let from = self.dag.get_object_ptr_offset(src, off as i64);
             let info = MemInfo {
                 mem_vt: vt,
@@ -1129,36 +1177,15 @@ impl Builder<'_> {
                 left = left.saturating_sub(width);
                 continue;
             }
-            if width == 16 {
-                let align = self.dag.get_constant(u128::from(common_alignment(align, off)), EVT::I32);
-                let to = self.dag.get_object_ptr_offset(dst, off as i64);
-                let node = if zero {
-                    self.dag.get_node(
-                        LoweringNodes::need(self.target.dag.nodes.zero128, "128-bit zero")?,
-                        EVT::OTHER,
-                        &[chain, to, align],
-                    )
-                } else {
-                    let byte = self.dag.constant(value).unwrap_or(0) & 0xff;
-                    let splat = (0..16).fold(0u128, |all, at| all | byte << (at * 8));
-                    let pointer = self.dag.config().pointer;
-                    let pool = self.dag.get_constant_pool(pointer, splat, EVT::Simple(MVT::I128), true);
-                    let from =
-                        self.dag.get_node(self.target.dag.nodes.wrapper_of(&self.dag, pointer)?, pointer, &[pool]);
-                    self.dag.get_node(
-                        LoweringNodes::need(self.target.dag.nodes.copy128, "128-bit copy")?,
-                        EVT::OTHER,
-                        &[chain, to, from, align],
-                    )
-                };
-                self.mark_volatile_piece(node);
-                chains.push(node);
-                off += width;
-                left = left.saturating_sub(width);
-                continue;
-            }
-            let vt = EVT::integer(width as u32 * 8);
-            let fill = if width < largest { self.dag.get_node(ISD::Truncate, vt, &[splat]) } else { splat };
+            let vt = Self::piece_type(width);
+            let fill = if width == 16 {
+                // only a constant fill is 16 wide: its byte in every lane
+                self.dag.get_constant(self.dag.constant(value).unwrap_or(0), vt)
+            } else if width < largest {
+                self.dag.get_node(ISD::Truncate, vt, &[splat])
+            } else {
+                splat
+            };
             let to = self.dag.get_object_ptr_offset(dst, off as i64);
             let info = MemInfo {
                 mem_vt: vt,
@@ -1420,7 +1447,10 @@ impl Builder<'_> {
         let dst = self.get_value(operands[0])?;
         let other = self.get_value(operands[1])?;
         let size = self.get_value(operands[2])?;
-        let dst_align = Self::argument_alignment(info, 0);
+        let mut dst_align = Self::argument_alignment(info, 0);
+        if let Operand::Value(object) = operands[0] {
+            dst_align = self.info.alloca_align(object, dst_align);
+        }
         let src_align = if matches!(which, Intrinsic::MemSet) { dst_align } else { Self::argument_alignment(info, 1) };
         let alignment = dst_align.min(src_align);
         let root = self.memory_root();
@@ -1551,19 +1581,7 @@ impl Builder<'_> {
                 }
             }
             _ => {
-                // DEVIATE SD223: at the speed rate `fill_is_smaller` prices the
-                // fill against the stores, so the pin's count
-                // (`MaxStoresPerMemset`) is the limit, not the
-                // target's fitted one: a 32-byte clear is eight
-                // stores where the fill loses (parity -O2: `rep stosd`
-                // 46 clk over the stores). Owner llrm-target-x86-m16.
-                let limit = if opt_size {
-                    self.target.tuning.max_stores_per_memset_opt_size
-                } else if self.target.size_trade.is_some() {
-                    self.target.tuning.max_stores_per_memset.max(llrm_mir::target::Tuning::PIN.max_stores_per_memset)
-                } else {
-                    self.target.tuning.max_stores_per_memset
-                };
+                let limit = self.memset_store_limit(opt_size);
                 let inline = match constant {
                     Some(bytes)
                         if !self.fill_is_smaller(
@@ -1660,7 +1678,7 @@ impl Builder<'_> {
         let tuning = &self.target.tuning;
         let chain = match which {
             Intrinsic::MemSet => {
-                let limit = if opt_size { tuning.max_stores_per_memset_opt_size } else { tuning.max_stores_per_memset };
+                let limit = self.memset_store_limit(opt_size);
                 let inline = match constant {
                     Some(bytes) => self.inline_memset(root, dst, other, bytes, limit, dst_align)?,
                     None => None,

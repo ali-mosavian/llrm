@@ -1,5 +1,5 @@
 //! DEVIATE ROTATION-TRIAL-ARM64 and ROTATION-HOT-ARM64 (beyond the pin; owner
-//! arm64, exit 2026-12-05): the x86 driver's trial
+//! arm64, exit 2026-12-31): the x86 driver's trial
 //! (`llrm_codegen::driver::trial`) for the arm64 driver.
 //!
 //! # How it works
@@ -10,7 +10,7 @@
 //! compile by the -Os choice (`trial::chooses_at_size`): fewer bytes, a tie
 //! broken by the work.
 //!
-//! DEVIATE OS-INLINE-TRIAL (owner qb-arm64-synth-gfx, exit 2026-12-04): the
+//! DEVIATE OS-INLINE-TRIAL (owner arm64, exit 2026-12-31): the
 //! calls the -Os size guard refused and the pin's cost accepts are built
 //! inlined in a second compile, group by group (`trial::accepted`), and kept
 //! by the -Os choice, a tie broken by the call-weighted work ([`weighted`],
@@ -19,7 +19,7 @@
 //! ARM64-TRIAL-CALL-REACH): a copy inlined in a loop would otherwise read as
 //! that many runs against one run of the callee it replaces.
 //!
-//! DEVIATE SD535 (owner llrm-arm64-vec, exit 2026-12-05): the pin expands a
+//! DEVIATE SD535 (owner arm64, exit 2026-12-31): the pin expands a
 //! divide by a constant at -Os and keeps it at `minsize`. A module with such a
 //! divide is compiled both ways, and the divides are kept by the -Os choice
 //! ([`keeps_divided`]).
@@ -460,7 +460,7 @@ struct Guard {
     latch: (String, String),
 }
 
-/// DEVIATE ROTATION-TRIAL-ARM64 (beyond the pin; owner arm64, exit 2026-12-05):
+/// DEVIATE ROTATION-TRIAL-ARM64 (beyond the pin; owner arm64, exit 2026-12-31):
 /// the guard in front of a loop enters it as often as the loop continues. The
 /// pin's odds give a copied guard's test its zero heuristic (5 in 8) and the
 /// header test of an unrotated loop its loop-exit odds (31 in 32), so one loop

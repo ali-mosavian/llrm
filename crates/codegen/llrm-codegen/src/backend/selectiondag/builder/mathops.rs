@@ -204,13 +204,14 @@ impl Builder<'_> {
                     FloatFunction::Tanh => ISD::FTanh,
                     FloatFunction::Exp10 => ISD::FExp10,
                     FloatFunction::Log10 => ISD::FLog10,
-                    // Calls of the C library before selection (`libmcalls`).
-                    FloatFunction::Floor
-                    | FloatFunction::Ceil
-                    | FloatFunction::Trunc
-                    | FloatFunction::Round
-                    | FloatFunction::RoundEven
-                    | FloatFunction::NearbyInt => return Err(Refused("a rounding intrinsic without its library call")),
+                    // A target without the instruction makes the library call:
+                    // by legalization, or before selection (`libmcalls`).
+                    FloatFunction::Floor => ISD::FFloor,
+                    FloatFunction::Ceil => ISD::FCeil,
+                    FloatFunction::Trunc => ISD::FTrunc,
+                    FloatFunction::Round => ISD::FRound,
+                    FloatFunction::RoundEven => ISD::FRoundEven,
+                    FloatFunction::NearbyInt => ISD::FNearbyInt,
                 };
                 self.dag.get_node_flags(code, dest, &[first], flags)
             }

@@ -65,5 +65,10 @@ class OwnerTable(unittest.TestCase):
         self.assertEqual(t.coverage(cells, names), (1, ["b"]))
 
 
+    def test_wired_a_byte_tie_is_judged_on_clocks(self):
+        """O1 and Os were bytes only: equal bytes and 100x the clocks read OK."""
+        cells = [row("k", "Os", "ours", 10, 9000), row("k", "Os", "llvm-mos", 10, 90), row("k", "Os", "cc65", 14, 90), row("k", "Os", "sdcc", 19, 95)]
+        self.assertEqual(t.grade(t.cells_of(cells), set(), False)[0][0][-1], "WORSE")
+
 if __name__ == "__main__":
     unittest.main()
