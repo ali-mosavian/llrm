@@ -28,6 +28,8 @@ config=$root/rustfmt.toml
 # rustfmt's `ignore` applies to files it is handed; stdin and the per-file workers have to honour it themselves.
 ignored() {
     local rel=${1#"$root"/} one
+    # Generator output stays as written (its test compares text). cargo fmt knows from `#[rustfmt::skip] mod generated`, a lone file does not.
+    case $rel in */generated/*) return 0 ;; esac
     for one in $(sed -n 's/^ignore *= *\[\(.*\)\]/\1/p' "$config" | tr -d '"' | tr ',' ' '); do
         [ "$rel" = "$one" ] && return 0
     done

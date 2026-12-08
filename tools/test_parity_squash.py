@@ -1048,6 +1048,20 @@ def test_an_unformatted_pr_is_squashed_from_a_formatted_commit_pushed_to_its_bra
     assert subprocess.run(["git", "rev-parse", "refs/heads/pr"], cwd=origin, capture_output=True, text=True).stdout.strip() == sha
 
 
+def test_a_pr_the_formatter_undoes_entirely_is_refused(tmp_path):
+    """#11438 changed only layout; the format step put it back and an empty squash landed as the fix."""
+    repo, origin, run = fmt_repo(tmp_path, STRIP)
+    run("checkout", "-q", "base")
+    (repo / "a.rs").write_text("fn a() {}\n")
+    run("add", "-A")
+    run("commit", "-q", "-m", "file")
+    run("checkout", "-q", "-B", "pr")
+    (repo / "a.rs").write_text("fn a() {}   \n")
+    run("commit", "-q", "-am", "pr")
+    sha, why = ps.format_head(run("rev-parse", "HEAD"), "pr", base="base", cwd=repo)
+    assert sha == "" and "no change" in why
+
+
 def test_the_docs_generated_from_a_reformatted_header_are_in_the_format_commit(tmp_path):
     """The format step re-wrapped leaffold.rs's `//!` header and left the page generated from it: release/next failed `build.py --check` after #11273, and every head merged with it did too."""
     repo, origin, run = fmt_repo(tmp_path, STRIP)
