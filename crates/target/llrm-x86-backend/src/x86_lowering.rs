@@ -691,6 +691,7 @@ impl CombineHooks for X86Lowering<'_> {
             || op == x86isd::ADC
             || op == x86isd::SBB
             || op == ISD::UIntToFp
+            || op == ISD::SIntToFp
     }
 
     fn perform_dag_combine(
@@ -758,7 +759,8 @@ impl CombineHooks for X86Lowering<'_> {
             x86isd::SETCC => combine_setcc(dag, node),
             x86isd::BRCOND => combine_brcond(dag, node),
             x86isd::ADC | x86isd::SBB => combine_adc_sbb(dag, node),
-            ISD::UIntToFp => combine_uint_to_fp(dag, node),
+            ISD::UIntToFp => combine_narrow_lanes_to_fp(dag, node).or_else(|| combine_uint_to_fp(dag, node)),
+            ISD::SIntToFp => combine_narrow_lanes_to_fp(dag, node),
             ISD::VecReduceOr | ISD::VecReduceAnd => combine_reduce_of_compare(dag, node, level),
             opcode if super::x86_shuffle_combine::is_combined(opcode) => {
                 super::x86_shuffle_combine::combine_shuffle_chain(dag, node)
@@ -2929,6 +2931,23 @@ fn combine_uint_to_fp(
     let non_neg = dag.node(node).flags.has(SDNodeFlags::NON_NEG)
         || llrm_codegen::backend::selectiondag::known_bits::known_bits(dag, value).zero >> (bits - 1) & 1 == 1;
     non_neg.then(|| dag.get_node(ISD::SIntToFp, vt, &[value]))
+}
+
+/// `combineUIntToFP` and `combineSIntToFP` of vector lanes under 32 bits: the
+/// lanes are extended to `i32`, whose signed conversion is `cvtdq2ps`.
+fn combine_narrow_lanes_to_fp(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+) -> Option<SDValue> {
+    let value = dag.operand(node, 0);
+    let source = dag.value_type(value);
+    if !source.is_vector() || source.element().size_in_bits() >= 32 {
+        return None;
+    }
+    let extend = if dag.opcode(node) == ISD::SIntToFp { ISD::SignExtend } else { ISD::ZeroExtend };
+    let dwords = EVT::vector(MVT::I32, source.lanes());
+    let wide = dag.get_node(extend, dwords, &[value]);
+    Some(dag.get_node(ISD::SIntToFp, dag.value_type(node), &[wide]))
 }
 
 /// The folds of `combineSub` that sit between `combineSubABS` and

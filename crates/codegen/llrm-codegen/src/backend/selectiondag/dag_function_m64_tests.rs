@@ -2776,3 +2776,19 @@ fn an_m64_low_half_taken_from_a_load_is_movlps_of_eight_bytes() {
         .collect();
     assert_eq!(read, [("movlps_low", 8)]);
 }
+
+/// Sixteen bytes converted to floats were taken apart lane by lane, 97
+/// instructions; pin llc extends them to dwords and converts four at a time.
+#[test]
+fn an_m64_vector_of_bytes_to_floats_goes_through_dwords() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+        define void @f(ptr %p, ptr %r) {\n  %a = load <16 x i8>, ptr %p, align 16\n  \
+        %c = uitofp <16 x i8> %a to <16 x float>\n  store <16 x float> %c, ptr %r, align 16\n  ret void\n}\n";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+    assert_eq!(names.iter().filter(|name| **name == "cvtdq2ps").count(), 4, "{names:?}");
+    assert!(!names.contains(&"cvtsi2ss"), "{names:?}");
+}
