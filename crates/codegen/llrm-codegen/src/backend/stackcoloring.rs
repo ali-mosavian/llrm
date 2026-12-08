@@ -27,9 +27,9 @@
 pub struct Sharing {
     /// The frame object of each alloca of `sizes`.
     pub groups: Vec<(llrm_mir::module::ValueId, i32)>,
-    /// By instruction, the sharing locals that begin there: the DAG builder
-    /// starts their lifetime again, which keeps the slot's last accesses
-    /// before theirs.
+    /// By instruction, the locals that begin there and share a slot with one
+    /// their markers overlap: the DAG builder starts their lifetime again,
+    /// which keeps the slot's last accesses before theirs.
     pub first_uses: llrm_mir::dense::IdMap<llrm_mir::module::InstId, Vec<llrm_mir::module::ValueId>>,
 }
 
@@ -97,19 +97,21 @@ pub fn shared_allocas(
             );
         group_of[at] = color as i32;
     }
-    let mut members = vec![0u32; colors.len()];
-    for &group in &group_of {
-        members[group as usize] += 1;
-    }
-    let shares: llrm_mir::dense::IdSet<llrm_mir::module::ValueId> = sizes
-        .iter()
-        .zip(&group_of)
-        .filter(|&(_, &group)| members[group as usize] > 1)
-        .map(|((value, _, _), _)| *value)
+    // Where the markers keep a slot's holders apart, they order them too.
+    let marked = |at: usize| lifetimes.marked.get(&sizes[at].0);
+    let unordered: llrm_mir::dense::IdSet<llrm_mir::module::ValueId> = (0..sizes.len())
+        .filter(|&at| {
+            (0..sizes.len()).any(|other| {
+                other != at
+                    && group_of[other] == group_of[at]
+                    && marked(at).zip(marked(other)).is_some_and(|(one, two)| one.overlaps(two))
+            })
+        })
+        .map(|at| sizes[at].0)
         .collect();
     let mut first_uses = lifetimes.first_uses;
     first_uses.retain(|_, objects| {
-        objects.retain(|object| shares.contains(object));
+        objects.retain(|object| unordered.contains(object));
         !objects.is_empty()
     });
     Sharing { groups: sizes.iter().zip(group_of).map(|((value, _, _), group)| (*value, group)).collect(), first_uses }
@@ -182,4 +184,52 @@ pub fn share_frame(
         *object = (object.0.max(*size), object.1.max(*align));
     }
     objects
+}
+
+#[cfg(test)]
+mod tests {
+    /// How many instructions get a second start for a slot `%a` and `%b`
+    /// share; `body` has their markers and uses.
+    fn second_starts(body: &str) -> usize {
+        let text = format!(
+            "declare void @use(ptr)
+declare void @llvm.lifetime.start.p0(i64, ptr)
+declare void @llvm.lifetime.end.p0(i64, ptr)
+define void @f() {{
+  %a = alloca [16 x i32]
+  %b = alloca [16 x i32]
+{body}
+  ret void
+}}
+"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let function = module.functions().map(|(_, _, one)| one).find(|one| one.layout().len() == 1);
+        let function = function.expect("@f");
+        let sizes: Vec<_> = function
+            .iter_block(function.layout()[0])
+            .filter(|&inst| matches!(
+                function.instruction(inst).opcode,
+                llrm_mir::opcode::Opcode::Alloca { .. }
+            ))
+            .map(|inst| (function.instruction(inst).result.expect("an address"), 64, 4))
+            .collect();
+        let sharing = super::shared_allocas(&module, function, &sizes);
+        assert_eq!(sharing.groups[0].1, sharing.groups[1].1, "one slot");
+        sharing.first_uses.len()
+    }
+
+    /// Started again where the markers already keep a slot's holders apart,
+    /// 16-bit x86 `-Os` grew `regparm3_matrix_31` by 20 bytes.
+    #[test]
+    fn a_second_start_only_where_the_markers_overlap() {
+        let start = |name: &str| format!("  call void @llvm.lifetime.start.p0(i64 64, ptr %{name})\n");
+        let end = |name: &str| format!("  call void @llvm.lifetime.end.p0(i64 64, ptr %{name})\n");
+        let used = |name: &str| format!("  call void @use(ptr %{name})\n");
+        let apart = [start("a"), used("a"), end("a"), start("b"), used("b"), end("b")].concat();
+        assert_eq!(second_starts(&apart), 0);
+        let overlapping = [start("a"), start("b"), used("a"), end("a"), used("b"), end("b")].concat();
+        // `%a`'s and `%b`'s first uses.
+        assert_eq!(second_starts(&overlapping), 2);
+    }
 }

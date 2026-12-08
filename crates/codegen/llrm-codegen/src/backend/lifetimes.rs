@@ -131,11 +131,53 @@ fn walk(
     }
 }
 
+/// Per local, the positions `positions` gives the instructions it is live at.
+#[derive(Default)]
+struct Runs(IdMap<ValueId, Vec<Segment>>);
+
+impl Runs {
+    fn live_at(
+        &mut self,
+        object: ValueId,
+        at: i64,
+    ) {
+        let runs = self.0.get_or_insert_with(object, Vec::new);
+        match runs.last_mut() {
+            Some(last) if last.end == at => last.end = at + 1,
+            Some(last) if last.end == at + 1 => {}
+            _ => runs.push(Segment { start: at, end: at + 1 }),
+        }
+    }
+
+    /// The interval of each of `objects`, its runs merged.
+    fn intervals(
+        mut self,
+        objects: impl Iterator<Item = ValueId>,
+    ) -> IdMap<ValueId, Interval> {
+        let mut found = IdMap::new();
+        for object in objects {
+            let mut runs = self.0.remove(&object).unwrap_or_default();
+            runs.sort_by_key(|one| (one.start, one.end));
+            let mut merged: Vec<Segment> = Vec::new();
+            for run in runs {
+                match merged.last_mut() {
+                    Some(last) if run.start <= last.end => last.end = last.end.max(run.end),
+                    _ => merged.push(run),
+                }
+            }
+            found.insert(object, Interval::new(object.0, merged));
+        }
+        found
+    }
+}
+
 /// The tracked locals' live ranges, and where each begins at a first use.
 #[derive(Default)]
 pub struct Lifetimes {
     /// In `positions`' numbering.
     pub live: IdMap<ValueId, Interval>,
+    /// The same from the markers alone.
+    pub marked: IdMap<ValueId, Interval>,
     /// By instruction, the locals whose lifetime begins there and not at their
     /// marker.
     pub first_uses: IdMap<InstId, Vec<ValueId>>,
@@ -180,7 +222,11 @@ pub fn intervals(
     }
     let ends = |inst: InstId| marker(inst).filter(|one| !one.starts).map(|one| one.object);
     let mut violated: IdSet<ValueId> = IdSet::new();
-    walk(function, layout, &by_marker, ends, |inst, state, _| {
+    let mut by_markers = Runs::default();
+    walk(function, layout, &by_marker, ends, |inst, state, started| {
+        for object in state.iter().chain(started.iter().copied()) {
+            by_markers.live_at(object, positions[&inst]);
+        }
         for (object, touching) in tracked.iter() {
             if touching.contains(&inst) && !state.contains(&object) {
                 violated.insert(object);
@@ -209,7 +255,7 @@ pub fn intervals(
             }
         }
     }
-    let mut segments: IdMap<ValueId, Vec<Segment>> = IdMap::new();
+    let mut by_use = Runs::default();
     let mut first_uses: IdMap<InstId, Vec<ValueId>> = IdMap::new();
     walk(function, layout, &begins, ends, |inst, state, started| {
         let at = positions[&inst];
@@ -224,26 +270,9 @@ pub fn intervals(
         // Live at the instruction that begins it, though it enters the state
         // after.
         for object in state.iter().chain(started.iter().copied()) {
-            let runs = segments.get_or_insert_with(object, Vec::new);
-            match runs.last_mut() {
-                Some(last) if last.end == at => last.end = at + 1,
-                Some(last) if last.end == at + 1 => {}
-                _ => runs.push(Segment { start: at, end: at + 1 }),
-            }
+            by_use.live_at(object, at);
         }
     });
-    let mut live: IdMap<ValueId, Interval> = IdMap::new();
-    for object in tracked.keys().filter(|object| !violated.contains(object)) {
-        let mut runs = segments.remove(&object).unwrap_or_default();
-        runs.sort_by_key(|one| (one.start, one.end));
-        let mut merged: Vec<Segment> = Vec::new();
-        for run in runs {
-            match merged.last_mut() {
-                Some(last) if run.start <= last.end => last.end = last.end.max(run.end),
-                _ => merged.push(run),
-            }
-        }
-        live.insert(object, Interval::new(object.0, merged));
-    }
-    Lifetimes { live, first_uses }
+    let kept = || tracked.keys().filter(|object| !violated.contains(object));
+    Lifetimes { live: by_use.intervals(kept()), marked: by_markers.intervals(kept()), first_uses }
 }
