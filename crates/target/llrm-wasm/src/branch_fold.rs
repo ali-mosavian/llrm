@@ -17,10 +17,11 @@
 //! `HoistCommonCode` moves the instructions two single-predecessor successors
 //! start with into the block that branches to them.
 //!
-//! DEVIATE 1: tail merging is `tail_merge`'s, no `OptimizeBranches` outside
-//! these cases, and not in a function with a personality (try scopes name their
-//! blocks). Exit: the shared branch folder over the neutral machine function
-//! (S4), no later than 2026-11-27; deleting this file is part of that PR.
+//! Tail merging is `tail_merge`'s.
+//!
+//! DEVIATE WASM-BF1 (owner wasm, exit 2026-12-31): not in a function with a
+//! personality (try scopes name their blocks). No C function has one: 0 cells.
+//! Exit: EH scope membership on the blocks.
 //!
 //! # See also
 //! `BranchFolding.cpp`, pin d1106deb71cc: `OptimizeBlock`, `IsBranchOnlyBlock`.
@@ -431,6 +432,18 @@ impl Folder<'_> {
                     changed = true;
                     continue;
                 }
+                // A block of nothing but the branch before it: that one goes.
+                if let (Some(taken), None, Some(cond), Some(c)) = (p.taken, p.other, &p.cond, &cur)
+                    && self.f.blocks[block].len() == 1
+                    && c.taken == Some(taken)
+                    && c.cond.as_ref().is_some_and(|c| c.opcode == cond.opcode && c.operands == cond.operands)
+                {
+                    set_branches(self.f, prev, None, None, None);
+                    self.f.succs[prev].retain(|&s| s != taken);
+                    self.preds[taken].retain(|&pred| pred != prev);
+                    changed = true;
+                    continue;
+                }
                 // A block that returns moves to the end when the block before
                 // would then fall through to what it branches to.
                 let after = self.layout.next[block];
@@ -620,8 +633,8 @@ impl Folder<'_> {
     }
 }
 
-/// `BranchFolder::OptimizeBranches` (DEVIATE 1): the layout and the branches
-/// change. Whether anything did.
+/// `BranchFolder::OptimizeBranches` (DEVIATE WASM-BF1): the layout and the
+/// branches change. Whether anything did.
 pub fn fold_branches(f: &mut Function) -> bool {
     let n = f.blocks.len();
     if f.personality || n < 3 {
@@ -689,6 +702,25 @@ mod tests {
         ];
         f.succs = vec![vec![1, 2], vec![3], vec![3], vec![]];
         f
+    }
+
+    /// A block of nothing but the branch the block before it ends with stayed:
+    /// the same condition was tested and branched on twice in a row.
+    #[test]
+    fn a_block_repeating_the_branch_before_it_takes_the_only_one() {
+        let mut f = Function::default();
+        let c = f.new_vreg(ValType::I32);
+        let branch = Inst::new(op::BR_IF, &[Operand::Block(3), Operand::Use(c)]);
+        f.blocks = vec![
+            vec![Inst::new(op::CONST_I32, &[Operand::Def(c), Operand::Imm(0)]), branch.clone()],
+            vec![branch],
+            vec![Inst::new(op::UNREACHABLE, &[])],
+            vec![Inst::new(op::RETURN, &[])],
+        ];
+        f.succs = vec![vec![1, 3], vec![2, 3], vec![], vec![]];
+        assert!(fold_branches(&mut f));
+        let tests = f.blocks.iter().flatten().filter(|inst| matches!(inst.opcode, op::BR_IF | op::BR_UNLESS)).count();
+        assert_eq!(tests, 1, "{:?}", f.blocks);
     }
 
     /// The block `SplitPHIEdges` made stayed a block of one `br` after the
