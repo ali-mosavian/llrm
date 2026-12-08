@@ -92,7 +92,12 @@ pub fn expanded(
         }
         let id = match module.named(symbol) {
             Some(id) => id,
-            None => module.add_function(symbol, ty, Linkage::External)?,
+            None => {
+                let id = module.add_function(symbol, ty, Linkage::External)?;
+                // Code is where the intrinsic was: far in m16's medium model.
+                module.globals[id.0 as usize].address_space = module.globals[callee].address_space;
+                id
+            }
         };
         references.insert(symbol.clone(), module.reference(id));
     }

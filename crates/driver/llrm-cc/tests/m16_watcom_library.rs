@@ -90,3 +90,21 @@ int main(void)
         assert_eq!(text, "1");
     }
 }
+
+/// `floor` reaches the backend as `llvm.floor.f64`; the call made of it was
+/// declared near, and a near call of the library's far code crashed.
+#[test]
+fn a_rounding_function_is_called_far() {
+    let source = r#"#include <stdio.h>
+#include <math.h>
+volatile double nine = 9.0;
+int main(void)
+{
+    printf("%d %d\n", (int)floor(nine / 2), (int)ceil(nine / 2));
+    return 0;
+}
+"#;
+    if let Some(text) = printed("rounding", &["-mabi=watcom"], source) {
+        assert_eq!(text, "4 5");
+    }
+}
