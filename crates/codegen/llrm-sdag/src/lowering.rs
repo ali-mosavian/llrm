@@ -407,10 +407,8 @@ impl TargetLoweringInfo {
                             (TypeAction::WidenVector, EVT::Simple(wider))
                         } else if let Some(wider) = promoted {
                             (TypeAction::PromoteInteger, EVT::Simple(wider))
-                        } else if let Some(half) = mvt
-                            .element()
-                            .zip(mvt.lanes())
-                            .and_then(|(element, lanes)| MVT::vector(element, lanes / 2))
+                        } else if let Some(half) =
+                            mvt.element().zip(mvt.lanes()).and_then(|(element, lanes)| MVT::vector(element, lanes / 2))
                         {
                             // `getTypeConversion`: split in two, if a half is a
                             // type.

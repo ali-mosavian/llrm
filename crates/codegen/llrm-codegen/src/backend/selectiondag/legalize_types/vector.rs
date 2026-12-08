@@ -22,7 +22,7 @@
 //!
 //! DEVIATE SV1 arm64 2026-12-31 (closes when ours is at or under the pin at Os
 //! bytes and O3 instrs: class row CLASS-VLEG): an `insertelement` at a
-//! variable index, an extending load, a truncating store and the other nodes of
+//! variable index, a truncating store and the other nodes of
 //! `SplitVectorResult`'s switch are refused by name
 //! ([`LegalizeError::Unsupported`]); the pin spills the vector to the stack for
 //! the variable index.
@@ -307,7 +307,9 @@ impl TypeLegalizer<'_> {
                     (lo, self.dag.get_node(ISD::InsertVectorElt, hi_vt, &[hi, element, index]))
                 }
             }
-            ISD::Load => self.split_load(value, lo_vt, hi_vt).ok_or_else(|| unsupported("split extending load"))?,
+            ISD::Load => {
+                self.split_load(value, lo_vt, hi_vt).ok_or_else(|| unsupported("split load of lanes under a byte"))?
+            }
             // `SplitVecRes_BinOp`, `SplitVecRes_TernaryOp`: each operand's
             // halves.
             op if is_elementwise(op) => {
@@ -385,10 +387,46 @@ impl TypeLegalizer<'_> {
                 let (lo, hi) = self.split_vector(self.dag.operand(value, 0));
                 (self.dag.get_node(ISD::BitCast, lo_vt, &[lo]), self.dag.get_node(ISD::BitCast, hi_vt, &[hi]))
             }
+            // `SplitVecRes_BITCAST` of an integer (or of the one lane that
+            // stands for it): its halves, cast.
+            ISD::BitCast => {
+                let input = self.dag.operand(value, 0);
+                let input_vt = self.dag.value_type(input);
+                let integer = if input_vt.is_vector() && self.action(input_vt) == TypeAction::ScalarizeVector {
+                    self.scalar(input)
+                } else {
+                    input
+                };
+                let from = self.dag.value_type(integer);
+                if from.is_vector() || !from.is_integer() {
+                    return Err(unsupported("split bitcast"));
+                }
+                let (low, high) = self.integer_halves(integer);
+                let (low, high) = if self.dag.config().big_endian { (high, low) } else { (low, high) };
+                (self.dag.get_node(ISD::BitCast, lo_vt, &[low]), self.dag.get_node(ISD::BitCast, hi_vt, &[high]))
+            }
+            // `SplitVecRes_SCALAR_TO_VECTOR`: the scalar is in the low half.
+            ISD::ScalarToVector => {
+                let scalar = self.dag.operand(value, 0);
+                (self.dag.get_node(ISD::ScalarToVector, lo_vt, &[scalar]), self.dag.get_undef(hi_vt))
+            }
             _ => return Err(unsupported("split result")),
         };
         self.set_split_vector(value, lo, hi);
         Ok(())
+    }
+
+    /// `SplitInteger`: the low and the high half of an integer.
+    fn integer_halves(
+        &mut self,
+        value: SDValue,
+    ) -> (SDValue, SDValue) {
+        let whole = self.dag.value_type(value);
+        let half = EVT::integer(whole.size_in_bits() / 2);
+        let low = self.dag.get_node(ISD::Truncate, half, &[value]);
+        let amount = self.shift_const(u128::from(half.size_in_bits()), whole);
+        let shifted = self.dag.get_node(ISD::Srl, whole, &[value, amount]);
+        (low, self.dag.get_node(ISD::Truncate, half, &[shifted]))
     }
 
     /// `SplitVecRes_VECTOR_SHUFFLE` less `TryPeekThroughShufflesInputs`.
@@ -542,13 +580,18 @@ impl TypeLegalizer<'_> {
     ) -> Option<(SDValue, SDValue)> {
         let (chain, ptr) = (self.dag.operand(load, 0), self.dag.operand(load, 1));
         let NodeData::Mem(info) = self.dag.node(load).data else { unreachable!("a load has a memory operand") };
-        if info.ext.is_some() {
+        // an extending load halves the memory type with the result
+        let (lo_mem, hi_mem) = match (info.ext, info.mem_vt.element()) {
+            (Some(_), EVT::Simple(lane)) => (EVT::vector(lane, lo_vt.lanes()), EVT::vector(lane, hi_vt.lanes())),
+            _ => (lo_vt, hi_vt),
+        };
+        if lo_mem.size_in_bits() % 8 != 0 {
             return None;
         }
-        let step = u128::from(lo_vt.size_in_bits() / 8);
+        let step = u128::from(lo_mem.size_in_bits() / 8);
         let high_ptr = self.address_plus(ptr, step);
-        let lo_info = MemInfo { mem_vt: lo_vt, ..info };
-        let hi_info = MemInfo { mem_vt: hi_vt, align: info.align.min(step as u32), ..info };
+        let lo_info = MemInfo { mem_vt: lo_mem, ..info };
+        let hi_info = MemInfo { mem_vt: hi_mem, align: info.align.min(step as u32), ..info };
         let (lo, hi) =
             (self.dag.get_load(lo_vt, chain, ptr, lo_info), self.dag.get_load(hi_vt, chain, high_ptr, hi_info));
         let chains = self.dag.get_token_factor(&[SDValue { node: lo.node, res: 1 }, SDValue { node: hi.node, res: 1 }]);
@@ -694,6 +737,20 @@ impl TypeLegalizer<'_> {
                 } else {
                     return Err(unsupported("split extract across the halves"));
                 }
+            }
+            // `SplitVecOp_BITCAST` to an integer: the halves' integers, joined.
+            ISD::BitCast if !self.dag.value_type(node).is_vector() && self.dag.value_type(node).is_integer() => {
+                let whole = self.dag.value_type(node);
+                let (lo, hi) = self.split_vector(operand);
+                let (lo, hi) = if self.dag.config().big_endian { (hi, lo) } else { (lo, hi) };
+                let half = EVT::integer(whole.size_in_bits() / 2);
+                let lo = self.dag.get_node(ISD::BitCast, half, &[lo]);
+                let hi = self.dag.get_node(ISD::BitCast, half, &[hi]);
+                let lo = self.dag.get_node(ISD::ZeroExtend, whole, &[lo]);
+                let hi = self.dag.get_node(ISD::ZeroExtend, whole, &[hi]);
+                let amount = self.shift_const(u128::from(half.size_in_bits()), whole);
+                let hi = self.dag.get_node(ISD::Shl, whole, &[hi, amount]);
+                self.dag.get_node(ISD::Or, whole, &[lo, hi])
             }
             _ => return Err(unsupported("split operand")),
         };

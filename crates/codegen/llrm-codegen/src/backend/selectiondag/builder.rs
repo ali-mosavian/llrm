@@ -1129,6 +1129,10 @@ impl Builder<'_> {
         &self,
         vt: EVT,
     ) -> Result<(EVT, usize), Refused> {
+        // no vector register at all: a register for each lane
+        if self.target.legal_vectors.is_empty() && vt.is_vector() {
+            return Ok((self.register_type(vt.element())?, vt.lanes() as usize));
+        }
         let refused = Refused("vector with no register class");
         let (element, mut lanes) = match vt {
             EVT::Simple(mvt) if vt.is_vector() => {
@@ -1145,10 +1149,6 @@ impl Builder<'_> {
             match MVT::vector(element, lanes) {
                 Some(half) if self.target.legal_vectors.contains(&half) => return Ok((EVT::Simple(half), count)),
                 _ if lanes > 1 => (lanes, count) = (lanes / 2, count * 2),
-                // no vector register at all: a register for each lane
-                _ if self.target.legal_vectors.is_empty() => {
-                    return Ok((self.register_type(EVT::Simple(element))?, count));
-                }
                 _ => return Err(Refused("vector with no register class")),
             }
         }
@@ -1642,7 +1642,7 @@ impl Builder<'_> {
             }
             // Under soft float a float result is the integer of its width.
             let vt = if f80 { vt } else { self.soft_float_integer(vt).unwrap_or(vt) };
-            if !f80 && (vt.is_floating_point() || !vt.is_integer()) {
+            if !f80 && self.lane_registers(vt).is_none() && (vt.is_floating_point() || !vt.is_integer()) {
                 return Ok(false);
             }
             let pointer = self.is_pointer_type(result);
@@ -2707,6 +2707,17 @@ impl Builder<'_> {
         self.target.target_nodes.and_then(|t| t.calling)
     }
 
+    /// A vector no register holds even in part: carried a lane to a register.
+    fn lane_registers(
+        &self,
+        vt: EVT,
+    ) -> Option<(EVT, usize)> {
+        if !vt.is_vector() {
+            return None;
+        }
+        self.vector_breakdown(vt).ok().filter(|(register, _)| !register.is_vector())
+    }
+
     /// `getNumRegistersForCallingConv` for an integer: halves until the type
     /// is legal, low part first (`getCopyToParts`).
     fn calling_parts(
@@ -2716,11 +2727,8 @@ impl Builder<'_> {
         if self.is_f80_image(vt) {
             return Ok(vec![EVT::I32; 3]);
         }
-        if vt.is_vector() {
-            let (register, count) = self.vector_breakdown(vt)?;
-            if !register.is_vector() {
-                return Ok(vec![register; count]);
-            }
+        if let Some((register, count)) = self.lane_registers(vt) {
+            return Ok(vec![register; count]);
         }
         // Without floating-point registers a float is the integer of its width.
         let vt = self.soft_float_integer(vt).unwrap_or(vt);
@@ -2763,7 +2771,7 @@ impl Builder<'_> {
             value = self.dag.get_node(ISD::BitCast, vt, &[value]);
         }
         let parts = self.calling_parts(vt)?;
-        if vt.is_vector() && !parts[0].is_vector() {
+        if self.lane_registers(vt).is_some() {
             return Ok(self.split_parts(value, parts[0], parts.len()));
         }
         if parts.len() == 1 {
@@ -2796,7 +2804,7 @@ impl Builder<'_> {
             let bits = self.join_from_calling(parts, int, None, false);
             return self.dag.get_node(ISD::BitCast, vt, &[bits]);
         }
-        if vt.is_vector() && !self.dag.value_type(parts[0]).is_vector() {
+        if self.lane_registers(vt).is_some() {
             return self.join_parts(vt, parts, false);
         }
         if let [one] = parts {

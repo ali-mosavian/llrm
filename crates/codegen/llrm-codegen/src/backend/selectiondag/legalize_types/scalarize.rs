@@ -3,17 +3,17 @@
 //!
 //! # How it works
 //! A target with no vector register halves every vector down to one lane
-//! ([`super::vector`]); the node that makes such a value makes a scalar, kept in
-//! `TypeLegalizer::scalarized` (the pin's `ScalarizedVectors`), and a node that
-//! reads one reads the scalar. A compare makes a lane of all ones or all
+//! ([`super::vector`]); the node that makes such a value makes a scalar, kept
+//! in `TypeLegalizer::scalarized` (the pin's `ScalarizedVectors`), and a node
+//! that reads one reads the scalar. A compare makes a lane of all ones or all
 //! zeros, as a vector compare does.
 //!
 //! # Translated
 //! `ScalarizeVecRes_BUILD_VECTOR`, `_LOAD`, `_BinOp`, `_TernaryOp`,
 //! `_UnaryOp`, `_SETCC`, `_VSELECT`, `_INSERT_VECTOR_ELT`,
-//! `_EXTRACT_SUBVECTOR`, `_BITCAST`, `_VECTOR_SHUFFLE`;
+//! `_EXTRACT_SUBVECTOR`, `_BITCAST`, `_SCALAR_TO_VECTOR`, `_VECTOR_SHUFFLE`;
 //! `ScalarizeVecOp_STORE`, `_EXTRACT_VECTOR_ELT`, `_CONCAT_VECTORS`,
-//! `_VECREDUCE`, all of
+//! `_VECREDUCE`, `_BITCAST`, all of
 //! [LegalizeVectorTypes.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/LegalizeVectorTypes.cpp).
 //! The others are refused by name ([`LegalizeError::Unsupported`]).
 
@@ -27,7 +27,7 @@ use crate::backend::selectiondag::mvt::EVT;
 
 impl TypeLegalizer<'_> {
     /// `GetScalarizedVector`.
-    fn scalar(
+    pub(super) fn scalar(
         &self,
         value: SDValue,
     ) -> SDValue {
@@ -64,6 +64,15 @@ impl TypeLegalizer<'_> {
         self.dag.get_node(op, vt, &[value])
     }
 
+    /// `getNode(BITCAST)`: nothing where the type is already `vt`.
+    fn recast(
+        &mut self,
+        value: SDValue,
+        vt: EVT,
+    ) -> SDValue {
+        if self.dag.value_type(value) == vt { value } else { self.dag.get_node(ISD::BitCast, vt, &[value]) }
+    }
+
     /// `ScalarizeVectorResult`.
     pub(super) fn scalarize_vector_result(
         &mut self,
@@ -77,16 +86,14 @@ impl TypeLegalizer<'_> {
         let ops = self.dag.node(value).ops.clone();
         let result = match op {
             ISD::Undef | ISD::Poison => self.dag.get_undef(element),
-            ISD::BuildVector => self.fitted(ops[0], element),
+            ISD::BuildVector | ISD::ScalarToVector => self.fitted(ops[0], element),
             ISD::InsertVectorElt => self.fitted(ops[1], element),
             ISD::Load => {
                 let NodeData::Mem(info) = self.dag.node(value).data else {
                     unreachable!("a load has a memory operand")
                 };
-                if info.ext.is_some() {
-                    return Err(unsupported("scalarized extending load"));
-                }
-                let load = self.dag.get_load(element, ops[0], ops[1], MemInfo { mem_vt: element, ..info });
+                let mem_vt = if info.ext.is_some() { info.mem_vt.element() } else { element };
+                let load = self.dag.get_load(element, ops[0], ops[1], MemInfo { mem_vt, ..info });
                 self.replace_value_with(SDValue { node: value.node, res: 1 }, SDValue { node: load.node, res: 1 });
                 load
             }
@@ -112,8 +119,11 @@ impl TypeLegalizer<'_> {
             }
             ISD::ExtractSubvector => self.dag.get_node(ISD::ExtractElement, element, &[ops[0], ops[1]]),
             ISD::BitCast => {
-                let from = if self.dag.value_type(ops[0]).is_vector() { self.lane_zero(ops[0]) } else { ops[0] };
-                self.dag.get_node(ISD::BitCast, element, &[from])
+                // an input of more lanes stays whole: its operand step joins
+                // them
+                let input = self.dag.value_type(ops[0]);
+                let from = if input.is_vector() && input.lanes() == 1 { self.scalar(ops[0]) } else { ops[0] };
+                self.recast(from, element)
             }
             ISD::VectorShuffle => match self.dag.shuffle_mask(value)[0] {
                 0 => self.lane_zero(ops[0]),
@@ -174,6 +184,11 @@ impl TypeLegalizer<'_> {
                 let value = self.scalar(operand);
                 let vt = self.dag.value_type(node);
                 self.fitted(value, vt)
+            }
+            ISD::BitCast => {
+                let value = self.scalar(operand);
+                let vt = self.dag.value_type(node);
+                self.recast(value, vt)
             }
             _ => return Err(unsupported("scalarized operand")),
         };
