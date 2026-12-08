@@ -4791,20 +4791,19 @@ fn lower_vector_extend(
     let unpacked = if signed { to.min(32) } else { to };
     while lane < unpacked {
         let step = v128(lane);
-        // The other lane of each pair: zero, or for a sign extension whatever
-        // the register holds, since the shift drops it.
-        let other = if signed {
-            dag.get_undef(step)
-        } else {
+        // The other lane of each pair: zero, or for a sign extension the lane
+        // itself, which the shift drops. The pin leaves it undefined;
+        // floatalloc reads no undefined register.
+        let zeros = (!signed).then(|| {
             let zero_lane = dag.get_constant(0, step.element());
             dag.get_splat_build_vector(step, zero_lane)
-        };
+        });
         parts = parts
             .into_iter()
             .flat_map(|part| {
-                let (first, second) = if signed { (other, part) } else { (part, other) };
+                let second = zeros.unwrap_or(part);
                 [x86isd::UNPCKL, x86isd::UNPCKH].map(|unpack| {
-                    let half = dag.get_node(unpack, step, &[first, second]);
+                    let half = dag.get_node(unpack, step, &[part, second]);
                     reinterpreted(dag, v128(lane * 2), half)
                 })
             })
