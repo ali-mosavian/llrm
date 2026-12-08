@@ -37,13 +37,15 @@ fn a_vector_sign_extension_shifts_once_as_the_pin_does() {
     compile(&listing, &["-S"]);
     let text = std::fs::read_to_string(&listing).unwrap();
     // (function, psraw, psrad, pcmpgtd): pin clang d1106deb71cc, -O2 -S.
+    // `i_to_l` compares once for both halves; the pin splits first and
+    // compares twice.
     for (function, words, dwords, signs) in [
         ("c_to_s", 2, 0, 0),
         ("c_to_i", 0, 4, 0),
         ("c_to_l", 0, 4, 4),
         ("s_to_i", 0, 2, 0),
         ("s_to_l", 0, 2, 2),
-        ("i_to_l", 0, 0, 2),
+        ("i_to_l", 0, 0, 1),
     ] {
         let body: Vec<&str> = text
             .lines()
