@@ -128,10 +128,11 @@ def _attract_run(tmp_path, steps, **logs):
     return tmp_path
 
 
-PLAYED = "attract demo demo1.qdc map e1m3\r\nattract demo demo2.qdc map e1m4\r\nattract demo demo3.qdc map e1m6\r\n"
+THREE = "attract demo demo1.qdc map e1m3\r\nattract demo demo2.qdc map e1m4\r\nattract demo demo3.qdc map e1m6\r\n"
+PLAYED = THREE + "attract demo demo1.qdc map e1m3\r\n"
 
 
-def test_an_attract_loop_that_starts_all_three_demos_has_no_problem(tmp_path):
+def test_an_attract_loop_that_comes_round_to_its_first_demo_has_no_problem(tmp_path):
     run = _attract_run(tmp_path, PLAYED)
     assert qcport_run.attract_problems(run) == []
     assert qcport_run.attract_over(run)
@@ -148,6 +149,14 @@ def test_an_attract_loop_that_runs_out_of_memory_after_one_demo_is_named_with_th
 def test_an_attract_loop_still_on_its_second_demo_is_not_over(tmp_path):
     run = _attract_run(tmp_path, "attract demo demo1.qdc map e1m3\nattract demo demo2.qdc map e1m4\n")
     assert qcport_run.attract_problems(run) == ["never started: demo3.qdc"]
+    assert not qcport_run.attract_over(run)
+
+
+def test_an_attract_loop_that_stops_in_its_third_demo_is_a_problem(tmp_path):
+    """The gate stopped each run when demo3 started, so a build that never finished demo3 passed."""
+    run = _attract_run(tmp_path, THREE)
+    (run / "dosbox.log").write_text(THREE)  # a second log of the same lines is not a second round
+    assert qcport_run.attract_problems(run) == ["demo3.qdc never gave way to demo1.qdc"]
     assert not qcport_run.attract_over(run)
 
 

@@ -123,26 +123,31 @@ def faults(directory: Path) -> list[str]:
 
 
 def attract_problems(directory: Path) -> list[str]:
-    """What the attract loop run in `directory` did wrong: a CPU exception, a demo it never started, and every line that says it ran out of memory. Empty where all three played."""
+    """What the attract loop run in `directory` did wrong: a CPU exception, a demo it never started, a third demo that never gave way to the first again, and every line that says it ran out of memory. Empty where all three played and the loop came round."""
     def text(name: str) -> str:
         one = directory / name
         return one.read_text(errors="replace") if one.is_file() else ""
 
     # run.sh writes cstep.txt from the emulator's log only when the emulator exits: a run stopped while it plays has the lines in dosbox.log and dosbox.out.
-    started = re.findall(r"attract demo (\S+) map", "\n".join(text(name) for name in LOGS).replace("\r", ""))
+    each = [re.findall(r"attract demo (\S+) map", text(name).replace("\r", "")) for name in LOGS]
+    started = [demo for one in each for demo in one]
     memory = [line.strip() for name in LOGS for line in text(name).replace("\r", "").splitlines() if "out of memory" in line.lower()]
     missing = [demo for demo in ATTRACT_DEMOS if demo not in started]
-    return faults(directory) + ([f"never started: {' '.join(missing)}"] if missing else []) + list(dict.fromkeys(memory))[:3]
+    # One log's order: the same lines are in more than one log.
+    first, last = ATTRACT_DEMOS[0], ATTRACT_DEMOS[-1]
+    looped = any(last in one and first in one[one.index(last):] for one in each)
+    stopped = [f"never started: {' '.join(missing)}"] if missing else [] if looped else [f"{last} never gave way to {first}"]
+    return faults(directory) + stopped + list(dict.fromkeys(memory))[:3]
 
 
 # tools/xfail.toml id of the attract run at -O2: it runs out of memory (code 329,553 bytes against Borland's 296,085); the shipped -Os build (342,560) plays all three demos.
 def attract_verdict(wrong: dict[str, list[str]]) -> list[str]:
-    """What each attract run (`borland`, `llrm`) did wrong: both must play all three demos."""
+    """What each attract run (`borland`, `llrm`) did wrong: both must play all three demos and start the first again."""
     return [f"{name}: {'; '.join(problems)}" for name, problems in wrong.items() if problems]
 
 
 def attract_over(directory: Path) -> bool:
-    """The attract run has said all it will: all three demos started, or it ran out of memory."""
+    """The attract run has said all it will: the loop came round, or it ran out of memory or faulted."""
     problems = attract_problems(directory)
     return not problems or any("out of memory" in one.lower() or one.startswith("CPU exception") for one in problems)
 
