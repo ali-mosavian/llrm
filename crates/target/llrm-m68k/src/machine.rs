@@ -728,11 +728,12 @@ impl Tti for M68k {
     /// DEVIATE UNROLL-NEST-TRIAL (owner m68k, exit 2026-12-31): without it
     /// (2026-12-08) -O2 and -O3 are worse than -O1. With it, corpus clocks of
     /// the programs that change: 68000 all 5 faster (mul_constants 39x,
-    /// recsum and sfm16_dbg fold); 68020 geomean -33%/-32% (-O2/-O3), worst
-    /// +3.5%. Its cost is bytes at the 68020: QuickrBasic +2.6/+3.7 KB, corpus
-    /// +2.8/+2.7 KB; at the 68000 QuickrBasic is unchanged and the corpus
-    /// 5.9 KB smaller. QuickrBasic clocks of the innermost part are not
-    /// measured.
+    /// recsum and sfm16_dbg fold); 68020 geomean -33%/-32% (-O2/-O3). Costs:
+    /// at -O3 68020 the net is +23.5 M clk, all memfuncs_runtime (+3.0%, 588 B
+    /// to 1,488); QuickrBasic +2.6/+3.7 KB and corpus +2.8/+2.7 KB at the
+    /// 68020 (68000: QuickrBasic unchanged, corpus 5.9 KB smaller); QuickrBasic
+    /// clocks equal within noise (#11132); compiling the corpus at -O2 68020
+    /// runs 24% more instructions (recdeep 7x).
     fn unroll_trial_nests_at_speed(&self) -> bool {
         true
     }
