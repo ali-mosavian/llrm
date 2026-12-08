@@ -244,8 +244,8 @@ fn a_loop_of_constant_shifts_uses_the_immediate_forms() {
 }
 
 /// A splat of a variable was four stores through the stack (`BUILD_VECTOR`
-/// expanded); it is `movd` + `pshufd` (and `movq` + `punpcklqdq` for 64-bit
-/// lanes), as the pin's `LowerBUILD_VECTOR` makes it.
+/// expanded); it is `movd` + `pshufd` (`movq` + `pshufd` for 64-bit lanes: the
+/// `punpcklqdq` of `LowerBUILD_VECTOR` combines to it), as pin clang emits.
 #[test]
 fn a_splat_of_a_variable_is_movd_and_pshufd() {
     let text = assembly("x86_64-linux", "-O2");
@@ -253,7 +253,7 @@ fn a_splat_of_a_variable_is_movd_and_pshufd() {
     assert!(ints.contains("movd xmm") && ints.contains("pshufd"), "{ints}");
     assert!(!ints.contains("[rsp"), "{ints}");
     let longs = body(&text, "fill_long_value");
-    assert!(longs.contains("movq xmm") && longs.contains("punpcklqdq"), "{longs}");
+    assert!(longs.contains("movq xmm") && longs.contains("pshufd"), "{longs}");
 }
 
 /// A `<16 x i8>` multiply is two `pmullw` of the unpacked halves, masked and
