@@ -25,7 +25,7 @@
 //! DEVIATE: a block with a CFI directive or a jump-table label is not copied
 //! (the pin copies DWARF CFI). Owner w11, exit 2026-12-06.
 //!
-//! DEVIATE ARM64-TD-AFTER-PLACEMENT (owner arm64, exit 2026-12-15): the pin
+//! DEVIATE ARM64-TD-AFTER-PLACEMENT (owner arm64, exit 2026-12-31): the pin
 //! copies before block placement; this runs on the blocks placement ordered,
 //! then copy propagation runs (`MachineCopyPropagation` follows
 //! `TailDuplicate` in `addMachineLateOptimization`).
