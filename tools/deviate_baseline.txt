@@ -7,7 +7,6 @@
 13
 14
 15
-16
 17
 18
 19
@@ -483,7 +482,6 @@ TA-7
 TA-8
 TB1
 TL2
-TL4
 TM-PAIRS-OS
 TP1
 TP2
@@ -553,8 +551,6 @@ ZEROINIT-PREFERRED-ALIGN
 ZL1
 R-SSC1 @2026-12-05
 SLP6 @2026-12-31
-SLP8 @2026-12-01
-SLP9 @2026-12-01
 5  # was read as part of another id before the reader fix
 6502-9  # was read as part of another id before the reader fix
 6502-CGP  # was read as part of another id before the reader fix

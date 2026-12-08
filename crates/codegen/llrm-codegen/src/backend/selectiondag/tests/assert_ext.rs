@@ -45,6 +45,7 @@ fn a_mask_of_what_an_assert_zext_holds_is_dropped() {
         min_size: false,
         three_address_adds: false,
         i16_mul_chains: false,
+        imul_over_chains: false,
         sext_load: false,
         zext_free: false,
         status_word_tests: false,

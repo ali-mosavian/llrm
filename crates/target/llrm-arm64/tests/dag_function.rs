@@ -164,14 +164,12 @@ fn calls_select_adjcallstack_bl_and_blr() {
     );
 }
 
-/// `AArch64TargetLowering` makes `fcopysign` Custom, which is not translated.
-/// `NoHooks` would silently expand it; the block is refused instead. (`ctpop`
-/// was the example until it became the scalar expansion, DEVIATE SD533.)
+/// `AArch64TargetLowering` makes `fcopysign` Custom, which is not translated:
+/// the legalizer expands it, as for any declined lowering. It was refused.
 #[test]
-fn a_custom_operation_is_refused_not_expanded() {
+fn a_custom_operation_with_no_lowering_is_expanded() {
     let ir = "declare double @llvm.copysign.f64(double, double)\ndefine double @f(double %a) {\n  %r = call double @llvm.copysign.f64(double %a, double -1.0)\n  ret double %r\n}";
-    let why = selected(ir).expect_err("refused");
-    assert!(why.contains("custom lowering"), "{why}");
+    selected(ir).expect("expanded");
 }
 
 /// Loads and stores select the pin's addressing forms: scaled offset (`ui`),
