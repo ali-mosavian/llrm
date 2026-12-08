@@ -130,13 +130,22 @@ fn walk(
     }
 }
 
-/// The tracked locals' live ranges in `positions`' numbering.
+/// The tracked locals' live ranges, and where each begins at a first use.
+#[derive(Default)]
+pub struct Lifetimes {
+    /// In `positions`' numbering.
+    pub live: IndexMap<ValueId, Interval>,
+    /// By instruction, the locals whose lifetime begins there and not at their
+    /// marker.
+    pub first_uses: IndexMap<InstId, Vec<ValueId>>,
+}
+
 pub fn intervals(
     function: &Function,
     layout: &[BlockId],
     positions: &IndexMap<InstId, i64>,
     marker: impl Fn(InstId) -> Option<Marker>,
-) -> IndexMap<ValueId, Interval> {
+) -> Lifetimes {
     let mut tracked: BTreeMap<ValueId, Vec<InstId>> = BTreeMap::new();
     for &block in layout {
         for inst in function.iter_block(block) {
@@ -152,7 +161,7 @@ pub fn intervals(
         }
     }
     if tracked.is_empty() {
-        return IndexMap::default();
+        return Lifetimes::default();
     }
     // By the markers alone, to find a local used outside its lifetime.
     let mut by_marker: IndexMap<InstId, Vec<ValueId>> = IndexMap::default();
@@ -182,6 +191,7 @@ pub fn intervals(
     // overlap still share. A local with two start or end markers begins at the
     // marker (the pin's `ConservativeSlots`, PR27903).
     let mut begins: IndexMap<InstId, Vec<ValueId>> = IndexMap::default();
+    let mut first_uses: IndexMap<InstId, Vec<ValueId>> = IndexMap::default();
     for (&object, touching) in &tracked {
         if markers.get(&object).is_some_and(|&(starts, ends)| starts > 1 || ends > 1) {
             for (&inst, started) in &by_marker {
@@ -192,6 +202,9 @@ pub fn intervals(
         } else {
             for &inst in touching {
                 begins.entry(inst).or_default().push(object);
+                if !violated.contains(&object) {
+                    first_uses.entry(inst).or_default().push(object);
+                }
             }
         }
     }
@@ -209,7 +222,7 @@ pub fn intervals(
             }
         }
     });
-    tracked
+    let live = tracked
         .keys()
         .filter(|object| !violated.contains(object))
         .map(|&object| {
@@ -224,5 +237,6 @@ pub fn intervals(
             }
             (object, Interval::new(object.0, merged))
         })
-        .collect()
+        .collect();
+    Lifetimes { live, first_uses }
 }

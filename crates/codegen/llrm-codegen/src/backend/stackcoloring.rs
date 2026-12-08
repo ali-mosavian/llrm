@@ -20,8 +20,19 @@
 /// frame objects its LIFETIME_START/END pseudos bound; this groups the allocas
 /// on the IR, with the old selector's rule, before the objects are made. Same
 /// frames on the shapes measured ((4,4) -> (4,2)); exit: the MIR-level pass
-/// over the markers the DAG builder keeps.
+/// over the markers the DAG builder keeps. Grouping before selection, it also
+/// has to hold the order the pin's reads off the code: `first_uses`.
 ///
+/// What StackColoring grouped.
+pub struct Sharing {
+    /// The frame object of each alloca of `sizes`.
+    pub groups: Vec<(llrm_mir::module::ValueId, i32)>,
+    /// By instruction, the sharing locals that begin there: the DAG builder
+    /// starts their lifetime again, which keeps the slot's last accesses
+    /// before theirs.
+    pub first_uses: crate::support::hash::IndexMap<llrm_mir::module::InstId, Vec<llrm_mir::module::ValueId>>,
+}
+
 /// StackColoring over the IR's lifetime markers (`llvm.lifetime.start` and
 /// `.end`, which the builder keeps as chain nodes): the frame object of each
 /// static alloca in `sizes` (value, bytes, alignment), locals never live
@@ -31,9 +42,12 @@ pub fn shared_allocas(
     module: &llrm_mir::module::Module,
     function: &llrm_mir::module::Function,
     sizes: &[(llrm_mir::module::ValueId, i64, i64)],
-) -> Vec<(llrm_mir::module::ValueId, i32)> {
+) -> Sharing {
     use llrm_mir::intrinsics::Intrinsic;
-    let own = || sizes.iter().enumerate().map(|(at, (value, _, _))| (*value, at as i32)).collect::<Vec<_>>();
+    let own = || Sharing {
+        groups: sizes.iter().enumerate().map(|(at, (value, _, _))| (*value, at as i32)).collect(),
+        first_uses: Default::default(),
+    };
     if llrm_mir::memory::calls_returns_twice(module, function) {
         return own();
     }
@@ -44,7 +58,7 @@ pub fn shared_allocas(
         .enumerate()
         .map(|(at, inst)| (inst, at as i64))
         .collect();
-    let live = crate::backend::lifetimes::intervals(function, &layout, &positions, |inst| {
+    let lifetimes = crate::backend::lifetimes::intervals(function, &layout, &positions, |inst| {
         let global = llrm_mir::memory::callee(&module.context, function, inst)?;
         let starts = match module.global(global).intrinsic()? {
             Intrinsic::LifetimeStart => true,
@@ -62,7 +76,7 @@ pub fn shared_allocas(
     let mut group_of = vec![0i32; sizes.len()];
     for at in order {
         let (value, size, _) = &sizes[at];
-        let interval = live.get(value);
+        let interval = lifetimes.live.get(value);
         let size = (*size + *size % 2) as u32;
         let color = interval.and_then(|interval| crate::backend::slots::choose(&colors, interval, size, &[]));
         let color = color.unwrap_or_else(|| {
@@ -83,7 +97,22 @@ pub fn shared_allocas(
             );
         group_of[at] = color as i32;
     }
-    sizes.iter().zip(group_of).map(|((value, _, _), group)| (*value, group)).collect()
+    let mut members = vec![0u32; colors.len()];
+    for &group in &group_of {
+        members[group as usize] += 1;
+    }
+    let shares: crate::support::hash::HashSet<llrm_mir::module::ValueId> = sizes
+        .iter()
+        .zip(&group_of)
+        .filter(|&(_, &group)| members[group as usize] > 1)
+        .map(|((value, _, _), _)| *value)
+        .collect();
+    let mut first_uses = lifetimes.first_uses;
+    first_uses.retain(|_, objects| {
+        objects.retain(|object| shares.contains(object));
+        !objects.is_empty()
+    });
+    Sharing { groups: sizes.iter().zip(group_of).map(|((value, _, _), group)| (*value, group)).collect(), first_uses }
 }
 
 /// What StackColoring decided: the frame object each static alloca moves to,
@@ -94,6 +123,8 @@ pub struct Coloring {
     /// The (size, alignment) of each remaining object: the largest of its
     /// group.
     pub objects: Vec<(i64, i64)>,
+    /// [`Sharing::first_uses`].
+    pub first_uses: crate::support::hash::IndexMap<llrm_mir::module::InstId, Vec<llrm_mir::module::ValueId>>,
 }
 
 /// The coloring of the static allocas `sizes` (value, bytes, alignment, in
@@ -104,7 +135,8 @@ pub fn color_frame(
     function: &llrm_mir::module::Function,
     sizes: &[(llrm_mir::module::ValueId, i64, i64)],
 ) -> Coloring {
-    let mut colors: Vec<i32> = shared_allocas(module, function, sizes).into_iter().map(|(_, group)| group).collect();
+    let Sharing { groups, first_uses } = shared_allocas(module, function, sizes);
+    let mut colors: Vec<i32> = groups.into_iter().map(|(_, group)| group).collect();
     let count = colors.iter().map(|group| *group + 1).max().unwrap_or(0) as usize;
     // The pin keeps the surviving slots in their own order and drops the
     // merged ones, so a group sits where its largest member did.
@@ -129,7 +161,7 @@ pub fn color_frame(
         let object = &mut objects[group as usize];
         *object = (object.0.max(*size), object.1.max(*align));
     }
-    Coloring { colors, objects }
+    Coloring { colors, objects, first_uses }
 }
 
 /// The frame objects (size, alignment) of the static allocas `sizes` after
@@ -141,9 +173,9 @@ pub fn share_frame(
     info: &mut crate::backend::selectiondag::function_lowering::FunctionLoweringInfo,
     sizes: &[(llrm_mir::module::ValueId, i64, i64)],
 ) -> Vec<(i64, i64)> {
-    let groups = shared_allocas(module, function, sizes);
+    let Sharing { groups, first_uses } = shared_allocas(module, function, sizes);
     let count = groups.iter().map(|(_, group)| *group + 1).max().unwrap_or(0);
-    info.share_allocas(groups.iter().cloned(), count);
+    info.share_allocas(groups.iter().cloned(), count, first_uses);
     let mut objects = vec![(0, 1); count as usize];
     for ((_, size, align), (_, group)) in sizes.iter().zip(&groups) {
         let object = &mut objects[*group as usize];

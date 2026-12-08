@@ -27,6 +27,8 @@ pub struct FunctionLoweringInfo {
     pub value_regs: IdMap<ValueId, u32>,
     /// `StaticAllocaMap`.
     pub static_allocas: IdMap<ValueId, i32>,
+    /// [`crate::backend::stackcoloring::Sharing::first_uses`].
+    pub first_uses: llrm_support::hash::IndexMap<InstId, Vec<ValueId>>,
     /// The frame object of the SysV x86-64 register save area a variadic
     /// function has (`RegSaveFrameIndex`), made with the allocas' objects.
     pub variadic_save: Option<i32>,
@@ -192,6 +194,7 @@ impl FunctionLoweringInfo {
         let mut info = FunctionLoweringInfo {
             value_regs: IdMap::new(),
             static_allocas: IdMap::new(),
+            first_uses: Default::default(),
             variadic_save: None,
             has_var_sized_objects: false,
             prezeroed: Default::default(),
@@ -245,7 +248,9 @@ impl FunctionLoweringInfo {
         &mut self,
         groups: impl IntoIterator<Item = (ValueId, i32)>,
         count: i32,
+        first_uses: llrm_support::hash::IndexMap<InstId, Vec<ValueId>>,
     ) {
+        self.first_uses = first_uses;
         for (value, index) in groups {
             self.static_allocas.insert(value, index);
         }

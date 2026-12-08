@@ -26,6 +26,7 @@ fn locals_used_one_after_the_other_share_a_slot() {
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     let text = std::fs::read_to_string(&asm).unwrap();
     // one 64-byte slot: the reservation is under the two of them
-    let reserved: u32 = text.lines().filter_map(|line| line.trim().strip_prefix("sub rsp, ")?.parse::<u32>().ok()).sum();
+    let reserved: u32 =
+        text.lines().filter_map(|line| line.trim().strip_prefix("sub rsp, ")?.parse::<u32>().ok()).sum();
     assert!((64..128).contains(&reserved), "{reserved}:\n{text}");
 }

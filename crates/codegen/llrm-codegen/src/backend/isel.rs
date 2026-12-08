@@ -3230,7 +3230,7 @@ impl Selector<'_, '_, '_> {
         let live = if llrm_mir::memory::calls_returns_twice(self.module, function) {
             IndexMap::default()
         } else {
-            crate::backend::lifetimes::intervals(function, layout, &positions, |inst| self.lifetime(inst))
+            crate::backend::lifetimes::intervals(function, layout, &positions, |inst| self.lifetime(inst)).live
         };
         let allocas: Vec<(InstId, i64)> = positions
             .keys()

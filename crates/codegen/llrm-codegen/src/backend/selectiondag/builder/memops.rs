@@ -491,12 +491,21 @@ impl Builder<'_> {
                 self.dag.frame_object_bytes[at] = self.dag.frame_object_bytes[at].max(bytes);
             }
         }
+        self.lifetime_node(index, start);
+        Ok(())
+    }
+
+    /// A lifetime marker of frame object `index` on the chain.
+    pub(super) fn lifetime_node(
+        &mut self,
+        index: i32,
+        start: bool,
+    ) {
         let root = self.root();
         let frame = self.dag.get_target_frame_index(self.target.dag.pointer, index);
         let node =
             self.dag.get_node(if start { ISD::LifetimeStart } else { ISD::LifetimeEnd }, EVT::OTHER, &[root, frame]);
         self.dag.set_root(node);
-        Ok(())
     }
 
     /// The pin's `hasOptSize`: clang puts `optsize` on every function of a
