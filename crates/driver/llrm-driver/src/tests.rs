@@ -2272,6 +2272,24 @@ fn a_static_function_is_entered_by_a_near_call() {
     assert!(listing.contains("call far ptr _taken@3"), "{listing}");
 }
 
+/// A near function's address made far was DGROUP and its offset, a pointer
+/// into the data segment: a call or a vector set through it ran data.
+#[test]
+fn a_near_functions_far_address_is_in_its_code_segment() {
+    let text = m16_ir(
+        "target datalayout = \"@m16-datalayout@-ni:2:3\"\n\
+                target triple = \"i386-unknown-unknown-code16\"\n\
+                @slot = global ptr addrspace(1) null\n\
+                define internal void @taken() addrspace(0) {\n  ret void\n}\n\
+                define void @f() addrspace(1) {\n  call addrspace(0) void @taken()\n  \
+                store ptr addrspace(1) addrspacecast (ptr @taken to ptr addrspace(1)), ptr @slot\n  ret void\n}\n",
+    );
+    let (built, _) = compiled(&flags(&["-m16", "-O0"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(listing.contains("seg _taken@3"), "{listing}");
+    assert!(!listing.contains("DGROUP"), "{listing}");
+}
+
 /// COFF spells `f` as `_f`: the debug info imported before the rename named a
 /// symbol that no longer existed, no function was described, and the writer
 /// refused "the line table's lines are in no function".

@@ -75,20 +75,7 @@ mod tests {
     use llrm_object::{Binding, Definition, Fix, Reloc, Role, Section, Symbol, Target};
 
     use super::*;
-
-    /// The pinned build with AArch64 (`LLVM_BUILD`), if present. The version it
-    /// prints is the premise: another LLVM is not the oracle.
-    fn pinned(tool: &str) -> Option<String> {
-        let build = std::env::var("LLVM_BUILD")
-            .unwrap_or_else(|_| format!("{}/scratch/llvm-build-aarch64", std::env::var("HOME").unwrap_or_default()));
-        let path = format!("{build}/bin/{tool}");
-        if !Path::new(&path).exists() {
-            return None;
-        }
-        let version = Command::new(format!("{build}/bin/llvm-mc")).arg("--version").output().ok()?;
-        assert!(String::from_utf8_lossy(&version.stdout).contains("24.0.0git"), "not the pinned LLVM");
-        Some(path)
-    }
+    use crate::mc::tests::pinned;
 
     fn section(
         name: &str,
@@ -174,10 +161,7 @@ mod tests {
     /// and symbols (a local symbol is named by its section, as there).
     #[test]
     fn its_relocations_are_the_ones_llvm_mc_writes() {
-        let (Some(mc), Some(readobj)) = (pinned("llvm-mc"), pinned("llvm-readobj")) else {
-            eprintln!("skipped: no pinned LLVM with AArch64");
-            return;
-        };
+        let (mc, readobj) = (pinned("llvm-mc"), pinned("llvm-readobj"));
         let scratch = tempfile::tempdir().unwrap();
         let (mine, theirs, source) =
             (scratch.path().join("mine.o"), scratch.path().join("theirs.o"), scratch.path().join("ref.s"));
@@ -234,10 +218,7 @@ ptr:    .xword msg+1
     /// what the data's pointer plus its addend names.
     #[test]
     fn lld_links_it_and_qemu_runs_it() {
-        let Some(lld) = pinned("ld.lld") else {
-            eprintln!("skipped: no pinned LLVM with AArch64");
-            return;
-        };
+        let lld = pinned("ld.lld");
         if Command::new("qemu-aarch64").arg("--version").output().is_err() {
             eprintln!("skipped: no qemu-aarch64");
             return;

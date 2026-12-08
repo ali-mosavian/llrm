@@ -213,6 +213,9 @@ pub mod x86_vsetcc;
 #[path = "../../../../target/llrm-x86-backend/src/x86_vshift.rs"]
 pub mod x86_vshift;
 #[cfg(test)]
+#[path = "../../../../target/llrm-x86-backend/src/x86_word_permute.rs"]
+pub mod x86_word_permute;
+#[cfg(test)]
 #[path = "../../../../target/llrm-x86-backend/src/x86isd.rs"]
 pub mod x86isd;
 
