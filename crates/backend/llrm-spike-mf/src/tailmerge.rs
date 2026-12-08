@@ -11,7 +11,8 @@
 //! left alone: the pass runs after allocation, where there are none. Exit: the
 //! neutral machine function carries them (neutral-lir-need.md).
 //!
-//! DEVIATE: blocks of different loops are never merged ([`TailMergeFunction::
+//! DEVIATE TM-LOOPS (owner anyisa, exit 2026-12-31, cost +9 B Os 6502): blocks
+//! of different loops are never merged ([`TailMergeFunction::
 //! loop_header`], checked first in `profitable` where the pin checks EH
 //! scopes). The pin merges them and relies on `MachineBlockPlacement::
 //! rotateLoop`
@@ -21,8 +22,10 @@
 //! latch merged into the entry's compare stays a `jump` per trip (m68k gcd,
 //! +20 clk at 68000). Reason: with the odds carried and the 6502's counted
 //! rotation instead, gcd was 248 -> 256 clk and 75 seed cells were worse (the
-//! entry jump costs more than the short loops save). Exit: 2026-11-14, when
-//! odds and rotation price the entry jump against the trips.
+//! entry jump costs more than the short loops save). Merging them all is +467 B
+//! on 6502 (-O2, -Os), +23 B on z80 -O2, -12 B on m68k; the worst cell against
+//! us is `split_loops` 6502 -Os. Exit: odds and rotation price the entry jump
+//! against the trips.
 
 use std::hash::Hash;
 

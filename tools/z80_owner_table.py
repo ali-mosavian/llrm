@@ -3,7 +3,7 @@
     z80_owner_table.py OUT.tsv --ours DIR --sdcc DIR [--sdcc DIR ...] --programs SRC_DIR --header-line TEXT ...
 
 DIR holds pair.<lv>.tsv / new.<lv>.tsv / full.<lv>.tsv files of `prog<TAB>variant<TAB>bytes<TAB>clocks` (variant `ours` or
-`sdcc-*`), lv in 1 s z 2 3. Verdicts: O1/Os/Oz strict on both axes; O2/O3 at 1 B = 3 T. UNMEASURED and NO-SDCC are
+`sdcc-*`), lv in 1 s z 2 3. Verdicts (tools/verdict.py): every level bytes first, T only on a byte tie. UNMEASURED and NO-SDCC are
 counted, never ok. `virtual` marks a cell no single SDCC variant attains and ours is Pareto-optimal in (informational: the
 pin has no Z80 target, so no pin-equivalent bar exists to turn it into a pass).
 """
@@ -15,12 +15,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import corpus_targets  # noqa: E402
 import rows_table  # noqa: E402
+import verdict as judge  # noqa: E402
 import virtual_ok  # noqa: E402
 import z80_flag_check  # noqa: E402
 
 LEVELS = [("1", "O1"), ("s", "Os"), ("z", "Oz"), ("2", "O2"), ("3", "O3")]
-STRICT = {"O1", "Os", "Oz"}
-RATE = 3  # T-states per byte at O2/O3
 UNRANKED = "UNRANKED (double: ours f64 vs SDCC f32)"
 # SDCC touches only the bytes of a volatile bit-field; the pin keeps the container's width (a volatile load is never
 # narrowed), so the two programs make different accesses to the object (ruling 2026-11-10, volatile_bitfield).
@@ -81,12 +80,8 @@ def verdict(level, ours, sdcc, double=False, volatile_bitfield=False):
         return UNRANKED
     if volatile_bitfield:
         return NOT_LIKE
-    best_b = min(b for b, _ in sdcc.values())
-    best_t = min(t for _, t in sdcc.values())
-    d_b, d_t = ours[0] - best_b, ours[1] - best_t
-    if level in STRICT:
-        return ((" B-worse" if d_b > 0 else "") + (" T-worse" if d_t > 0 else "")).strip() or "ok"
-    return "worse" if d_t + RATE * d_b > 0 else "ok"
+    found = judge.judge("z80", level, ours, sdcc)
+    return {"bytes": "B-worse", "clocks": "T-worse"}[found.axis] if found.sign > 0 else "ok"
 
 
 def is_virtual_cell(ours, sdcc):

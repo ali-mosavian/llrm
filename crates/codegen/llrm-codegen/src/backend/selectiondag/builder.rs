@@ -254,9 +254,6 @@ pub struct LoweringNodes {
     pub port_io: Option<ISD>,
     /// The flags pushed before a call of an interrupt function.
     pub push_flags: Option<ISD>,
-    pub copy128: Option<ISD>,
-    pub move128: Option<ISD>,
-    pub zero128: Option<ISD>,
     /// Huge-pointer arithmetic: the window move, the difference, the byte add.
     pub window: Option<ISD>,
     pub ptrdiff: Option<ISD>,
@@ -641,6 +638,23 @@ pub struct BlockDag {
 
 /// `SelectionDAGISel::SelectBasicBlock` for `block`; the entry block also
 /// lowers the arguments (`LowerArguments`), so it must be built first.
+/// The allocas copies fill are aligned for them before any frame is laid out.
+pub fn raise_copy_destinations(
+    module: &Module,
+    function: &Function,
+    layout: &DataLayout,
+    target: &BuilderTarget,
+    arch: &dyn llrm_target::BuilderArch,
+    convention: &Convention,
+    info: &mut FunctionLoweringInfo,
+) {
+    let Some(entry) = function.entry() else { return };
+    let order = function.layout().to_vec();
+    let next = info.next_block.max(function.block_capacity() as u32);
+    Builder::new(module, function, layout, target, arch, convention, info, entry, order, next, None)
+        .raise_copy_destinations();
+}
+
 pub fn build_block(
     module: &Module,
     function: &Function,

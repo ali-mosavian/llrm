@@ -36,3 +36,23 @@ fn test_without_the_routine_the_intrinsic_stays() {
     let after = expanded(&[("floor", 0, "_floor")]);
     assert!(after.contains("call float @llvm.ceil.f32"), "{after}");
 }
+
+/// The declaration made for the routine lay in address space 0 whatever the
+/// intrinsic's: in m16's medium model `floor` was called near and crashed.
+#[test]
+fn test_the_routine_lies_where_the_intrinsic_did() {
+    let mut module: Module = llrm_mir::parse::module(
+        "declare double @llvm.floor.f64(double) addrspace(1)
+define double @f(double %x) {
+  %a = call addrspace(1) double @llvm.floor.f64(double %x)
+  ret double %a
+}
+",
+    )
+    .expect("parses");
+    let libcalls = vec![("floor".to_owned(), 0, "_floor".to_owned())];
+    super::libmcalls::expanded(&mut module, &libcalls).expect("expands");
+    let after = llrm_mir::print::module(&module);
+    assert_eq!(llrm_mir::verify::verify(&module), Vec::<String>::new(), "{after}");
+    assert!(after.contains("declare double @_floor(double) addrspace(1)"), "{after}");
+}

@@ -22,8 +22,10 @@
 //! ```
 //!
 //! # Runs
-//! In the m68k driver for a 68020 and later (`shouldExpandAtomicRMWInIR` is
-//! `CmpXChg` there), on the atomics `llrm_mir::atomic::hidden` made calls of.
+//! On the atomics `llrm_mir::atomic::hidden` made calls of, for what the
+//! target's `shouldExpandAtomicRMWInIR` says is `CmpXChg`: every one on a
+//! 68020 and later; on x86 those no `lock` instruction does
+//! (`llrm_mir::atomic::x86_locked`).
 //!
 //! # See also
 //! LLVM's `AtomicExpandImpl::expandAtomicRMWToCmpXchg`
@@ -51,10 +53,12 @@ fn strongest_failure(success: AtomicOrdering) -> AtomicOrdering {
 }
 
 /// Every read-modify-write call of at most `native` bits as a compare-exchange
-/// loop.
+/// loop, but those the target's own instruction does: `kept` is asked the
+/// operation and whether its result is unread.
 pub fn expanded(
     module: &mut Module,
     native: u32,
+    kept: impl Fn(RmwOp, bool) -> bool,
 ) -> Result<(), String> {
     let mut found: Vec<(usize, InstId, AtomicInfo, RmwOp)> = Vec::new();
     for (at, global) in module.globals.iter().enumerate() {
@@ -63,6 +67,7 @@ pub fn expanded(
             let Some(callee) = llrm_mir::memory::callee(&module.context, function, inst) else { continue };
             if let Some(info) = module.globals[callee.0 as usize].name.as_deref().and_then(decode)
                 && let AtomicKind::Rmw(op) = info.kind
+                && !kept(op, function.instruction(inst).result.is_none_or(|result| function.users(result).is_empty()))
             {
                 found.push((at, inst, info, op));
             }

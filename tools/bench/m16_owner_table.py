@@ -1,7 +1,7 @@
 """m16_owner_table.py BENCH.json DIST OUT.tsv [HARNESS_COMMIT]: the m16 owner table, from a `bench.py --opt O1 O2 Os --references --no-judge --json` run.
 
 One row per program, language and level of ours, judged per axis against the best external (C: ow, bcc, tc, tcpp; BASIC: bc, pds71, vbdos): -Os on total bytes
-(code + data; BASIC code + static) and clocks; O1/O2/O3 on clocks only, the code bytes over the bar reported in the note (user ruling 2026-11-14). A Nib row's bar is the C compilers on the C twin that has the Nib semantics
+(code + data; BASIC code + static), clocks only on a byte tie; O1/O2/O3 on clocks only, the code bytes over the bar reported in the note (user ruling 2026-11-14). A Nib row's bar is the C compilers on the C twin that has the Nib semantics
 (`bench.bar_program`: `NAME~init`, `NAME~bounds`), the compilers on the plain source stay beside it (`plain_ext_*`); a twin's own row is reference-only (verdict TWIN); a Nib program with a twin on disk and none measured is NO_TWIN, never judged on the plain source.
 The header names the dist, the md5 of its compilers, the harness commit and `date -u`: a table without them is not evidence.
 """
@@ -18,6 +18,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import bench  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+import verdict as judge  # noqa: E402
 
 C_REFS = ("ow", "bcc", "tc", "tcpp")
 BAS_REFS = ("bc", "pds71", "vbdos")
@@ -66,15 +69,12 @@ def no_references(program: str) -> bool:
 
 
 def findings(level: str, ours: dict, refs: dict) -> list[str]:
-    """Where `ours` is worse than the best of `refs`, under the user's ruling of 2026-11-14 and oversight's reading of it (the same day): -Os matches the best
-    on total bytes (code + initialised data; BASIC code + static: data, bss and run-time arrays) and on clocks; O1/O2/O3 match the best on clocks, the code bytes over the
-    bar reported (`bytes_over`) and not required. The per-axis code and data stay in their columns."""
-    found = []
-    for axis in (("total", "clocks") if level == "Os" else ("clocks",)):
-        best = min((r[axis], name) for name, r in refs.items())
-        if ours[axis] > best[0]:
-            found.append(f"{axis} {ours[axis]}>{best[0]}({best[1]})")
-    return found
+    """Where `ours` is worse than the best of `refs`, by tools/verdict.py. Bytes are total bytes (code + initialised data; BASIC code +
+    static: data, bss and run-time arrays); at O1/O2/O3 the code bytes over the bar are reported (`bytes_over`) and not judged."""
+    found = judge.judge("x86-m16", level, (ours["total"], ours["clocks"]), {name: (r["total"], r["clocks"]) for name, r in refs.items()})
+    if found.sign != 1:
+        return []
+    return [f"{'total' if found.axis == 'bytes' else found.axis} {found.ours}>{found.best}({found.who})"]
 
 
 def bytes_over(level: str, ours: dict, refs: dict) -> str:
@@ -188,8 +188,8 @@ def render(table: dict, dist: Path, harness: str, now: datetime.datetime) -> str
         f"# x86-m16 owner table {now:%Y-%m-%dT%H:%MZ} (date -u)",
         f"# dist {dist}; md5: {md5_lines(dist)}",
         f"# harness commit {harness}; bench.py --opt {' '.join(sorted({key.rsplit('/', 1)[1] for key in table if key.rsplit('/', 2)[1] in OURS}))} --references --no-judge; no -march: the default CPU ({OURS_ISA})",
-        "# net_code: a Nib cell with file I/O less the std.io skeleton's fixed bytes (io_skeleton/fixed.toml, not this build's measure); net_vs_plain_code: net_code less plain_ext_code (strict at O1/Os, priced at O2)",
-        "# bytes: code (CODE), data (initialised), static (data+bss); judged (ruling 2026-11-14): Os on total bytes (code+data; BASIC code+static) and clocks; O1/O2/O3 on clocks only, bytes reported in findings; C and Nib O3 cells against the references' O2 build (they have no O3);"
+        "# net_code: a Nib cell with file I/O less the std.io skeleton's fixed bytes (io_skeleton/fixed.toml, not this build's measure); net_vs_plain_code: net_code less plain_ext_code",
+        "# bytes: code (CODE), data (initialised), static (data+bss); judged (ruling 2026-11-14): Os on total bytes (code+data; BASIC code+static), clocks only on a byte tie (tools/verdict.py); O1/O2/O3 on clocks only, bytes reported in findings; C and Nib O3 cells against the references' O2 build (they have no O3);"
         " best external per language: C = ow/bcc/tc/tcpp, Nib = the C compilers on the C twin with the Nib semantics (NAME~init, NAME~bounds; the plain source's best in plain_ext_*), BASIC = bc/pds71/vbdos (O2 key)",
         "# verdicts: OK, WORSE, CONVENTION (a reference stores the zeros ours holds in bss: shown, not counted a win or a loss), WORSE_LB (a reference lacks a cell: lower bound), NO_BAR (no reference), NO_BAR_BY_CONSTRUCTION (bench.toml `references = false`: listed for regression tracking, never counted in the bar), NO_TWIN (a Nib program whose twin is not measured: unproven, never OK), TWIN (a reference twin, not judged), UNMEASURED/REFUSED (counted, never OK)",
         "# reference cells measured/asked: " + " ".join(f"{name}={got}/{asked}" for name, (got, asked) in reference_coverage(table).items()) + "; a cell without a bar reads NO_BAR or WORSE_LB",

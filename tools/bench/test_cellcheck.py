@@ -1,4 +1,4 @@
-"""cellcheck judges with bench.against and bench.rate_for, not its own copy: a copy priced every non-bq16 cell at 312 (m16 bas/nib/c are 500)."""
+"""cellcheck judges with bench.against, not its own copy: a copy priced every non-bq16 cell at 312 (m16 bas/nib/c are 500)."""
 import json
 import sys
 from pathlib import Path
@@ -16,15 +16,15 @@ def row(clocks, size, instructions=100, memops=10):
 
 # (key, head row, base row, fails)
 TABLE = [
-    ("p/bas/O2", row(1001, 98), row(1000, 100), False),  # m16 500 mc/B: +1 clk for -2 B is a tie
-    ("p/nib/O3", row(1001, 98), row(1000, 100), False),
-    ("p/c/O2", row(1002, 98), row(1000, 100), True),
-    ("p/bq32/O2", row(1001, 98), row(1000, 100), True),  # flat 312 mc/B: +1 clk for -2 B is worse
-    ("p/bq16/O2", row(1001, 98), row(1000, 100), False),
+    ("p/bas/O2", row(1001, 98), row(1000, 100), True),  # a speed level: clocks alone, whatever the bytes saved
+    ("p/c/O2", row(999, 105), row(1000, 100), False),
+    ("p/c/O2", row(999, 106), row(1000, 100), True),  # the m16 growth cap
+    ("p/bq32/O3", row(1000, 150), row(1000, 100), False),
     ("p/bas/Os", row(1000, 100, 150), row(1000, 100), True),  # -Os: a tie in bytes and clocks gates instructions
     ("p/bas/Os", row(999, 100, 150), row(1000, 100), False),  # clocks lower: instructions do not gate
     ("p/bq32/Os", row(1000, 101), row(1000, 100), True),
-    ("p/bq16/Os", row(1001, 100), row(1000, 100), True),  # -Os: clocks alone worse, bytes and instructions equal
+    ("p/bq16/Os", row(1001, 100), row(1000, 100), True),  # -Os: a byte tie, clocks worse
+    ("p/bq16/Os", row(1001, 99), row(1000, 100), False),  # -Os: fewer bytes
     ("p/bas/O2", row(10, 10), row(0, 10, instructions=0), True),  # a base that executed nothing is no base
 ]
 
@@ -32,7 +32,7 @@ TABLE = [
 @pytest.mark.parametrize("key,head,base,fails", TABLE)
 def test_cellcheck_agrees_with_bench_against(key, head, base, fails):
     _, language, level = key.rsplit("/", 2)
-    assert bool(bench.against(key, head, base, rate=bench.rate_for(language, level))) is fails
+    assert bool(bench.against(key, head, base, level=level, language=language)) is fails
     assert bool(cellcheck.check({key: head}, {key: base})) is fails
 
 

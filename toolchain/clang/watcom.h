@@ -10,3 +10,19 @@
 #define __WAT_DS_dllimport
 typedef __builtin_va_list __va_list;
 #define __int64 long long
+#ifdef __I86__
+/* Watcom's keywords the 16-bit headers write. A based pointer is an offset in a segment named elsewhere: its own address space, so
+   it does not convert to a data pointer. */
+#define __interrupt __attribute__((__interrupt__))
+#define __segment unsigned short
+#define __based(segment) __attribute__((address_space(200)))
+/* borland.h erases these; a function so marked takes its arguments on the stack. */
+#undef cdecl
+#undef _cdecl
+#undef __cdecl
+#undef _Cdecl
+#define cdecl __attribute__((__cdecl__))
+#define _cdecl __attribute__((__cdecl__))
+#define __cdecl __attribute__((__cdecl__))
+#define _Cdecl __attribute__((__cdecl__))
+#endif

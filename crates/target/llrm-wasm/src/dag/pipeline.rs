@@ -131,6 +131,13 @@ pub enum Refusal {
 struct WasmCombines;
 
 impl CombineHooks for WasmCombines {
+    /// DEVIATE (owner wasm, exit 2026-12-31): the pin folds. Measured
+    /// 2026-12-08 over the repo's C programs at -O2 and -Os, on against off:
+    /// one object differs, `mem_length_boundaries_m32.c` -Os, +9 B.
+    fn simplify_boolean_compare(&self) -> bool {
+        false
+    }
+
     /// `visitFREEZE` pushes a freeze to the operands the pin cannot prove
     /// defined, so the freeze `narrowSDivSRem` leaves on a byte does not hide
     /// its sign bits from `sext_inreg` (`div8_os` -O3 kept one per iteration).
@@ -270,6 +277,21 @@ fn select_call(
     Outcome::Selected
 }
 
+/// `WebAssemblyDAGToDAGISel::Select` for `ATOMIC_FENCE`: a system fence is
+/// `atomic.fence` of `seq_cst` (DEVIATE W25's order). A single-thread one is
+/// already a `MEMBARRIER`.
+fn select_fence(
+    adapter: &mut DagisAdapter<'_>,
+    node: u32,
+) -> Outcome {
+    use llrm_dagisel::generated::ids::mvt;
+    let order = Dag::target_constant(adapter, 0, mvt::i32);
+    let chain = Dag::operand(adapter, node, 0);
+    let fence = Dag::machine_node(adapter, post_ids::ATOMIC_FENCE, &[mvt::Other], &[order, chain]);
+    Dag::replace_node(adapter, node, fence);
+    Outcome::Selected
+}
+
 /// A block after scheduling: the units in order, and the memory accesses each
 /// machine node got (`setNodeMemRefs`), as the load and store nodes they came
 /// from.
@@ -375,8 +397,11 @@ fn select_block_with(
         .collect();
     do_instruction_selection_with(dag, &WasmPins, |adapter, node| {
         let code = Dag::opcode(adapter, node);
+        let fence = llrm_codegen::backend::selectiondag::isd::ISD::AtomicFence;
         let outcome = if code == CALL || code == RET_CALL {
             select_call(adapter, node)
+        } else if code == llrm_codegen::backend::selectiondag::dagisel_adapter::pin_opcode(fence) {
+            select_fence(adapter, node)
         } else {
             selector.select(adapter, &mut hooks, node)
         };

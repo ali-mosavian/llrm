@@ -4,7 +4,8 @@
 ' CHECK-LABEL: ROW proc
 ' CHECK: call TMUL
 ' CHECK: add {{.*}}, eax
-' CHECK: jne
+' The latch: `jne`, or `jae` under `--isel=old`, which counts up and compares.
+' CHECK: j{{ne|ae}}
 DEFINT A-Z
 DECLARE FUNCTION Tmul& (a AS LONG, b AS LONG)
 DECLARE FUNCTION Row& (v AS INTEGER)
