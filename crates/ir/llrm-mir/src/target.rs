@@ -1219,316 +1219,377 @@ pub struct GlobalMerge {
     pub external: bool,
 }
 
-/// Where the target keeps no program data, as linear addresses: old
-/// `abi::machine::Machine::foreign_span`. A real-mode target has some (its
-/// video memory and ROM); any other none.
-pub trait Machine {
-    /// The linear bytes that `width`-byte accesses at `selectors` and
-    /// `offsets` (unsigned words) reach, where foreign memory holds them all.
-    fn foreign_span(
-        &self,
-        selectors: (i64, i64),
-        offsets: (i64, i64),
-        width: i64,
-    ) -> Option<(i64, i64)>;
+/// Declares [`Machine`] and [`Wraps`] from one list of methods, so that a
+/// machine wrapping another cannot leave one out: a method added here is
+/// forwarded by every wrapper. A wrapper that did not answered the default for
+/// every BASIC and Nib compile, whatever the target said (19 of 43 methods).
+macro_rules! machine {
+    (
+        $(#[$of:meta])*
+        trait $machine:ident wrapped by $wraps:ident;
+        required {
+            $($(#[$one:meta])* fn $name:ident(&$this:ident $(, $argument:ident: $type:ty)* $(,)?) $(-> $answer:ty)?;)*
+        }
+        provided {
+            $($(#[$more:meta])* fn $other:ident(&$self_:ident $(, $parameter:ident: $kind:ty)* $(,)?) $(-> $result:ty)? $default:block)*
+        }
+    ) => {
+        $(#[$of])*
+        pub trait $machine {
+            $($(#[$one])* fn $name(&$this $(, $argument: $type)*) $(-> $answer)?;)*
+            $($(#[$more])* fn $other(&$self_ $(, $parameter: $kind)*) $(-> $result)? $default)*
+        }
 
-    /// The address spaces by role: the numbers the target's description gives
-    /// them.
-    fn spaces(&self) -> Spaces;
+        /// A machine that answers as the one it wraps, but where it says
+        /// otherwise. What the wrapped machine derives from its own answers
+        /// does not see an override.
+        pub trait $wraps {
+            fn wrapped(&self) -> &dyn $machine;
+            $(fn $name(&self $(, $argument: $type)*) $(-> $answer)? {
+                self.wrapped().$name($($argument),*)
+            })*
+            $(fn $other(&self $(, $parameter: $kind)*) $(-> $result)? {
+                self.wrapped().$other($($parameter),*)
+            })*
+        }
 
-    /// Whether the target's pipeline takes vector values. None does yet
-    /// (vectors are deferred, not designed out): a function holding one is
-    /// refused before the mid-end, which assumes scalars.
-    fn has_vector_mir(&self) -> bool {
-        false
+        impl<Wrapper: $wraps> $machine for Wrapper {
+            $(fn $name(&self $(, $argument: $type)*) $(-> $answer)? {
+                $wraps::$name(self $(, $argument)*)
+            })*
+            $(fn $other(&self $(, $parameter: $kind)*) $(-> $result)? {
+                $wraps::$other(self $(, $parameter)*)
+            })*
+        }
+    };
+}
+
+machine! {
+    /// Where the target keeps no program data, as linear addresses: old
+    /// `abi::machine::Machine::foreign_span`. A real-mode target has some (its
+    /// video memory and ROM); any other none.
+    trait Machine wrapped by Wraps;
+    required {
+        /// The linear bytes that `width`-byte accesses at `selectors` and
+        /// `offsets` (unsigned words) reach, where foreign memory holds them
+        /// all.
+        fn foreign_span(
+            &self,
+            selectors: (i64, i64),
+            offsets: (i64, i64),
+            width: i64,
+        ) -> Option<(i64, i64)>;
+
+        /// The address spaces by role: the numbers the target's description
+        /// gives them.
+        fn spaces(&self) -> Spaces;
+
+        /// What each operation costs on this target, for profitability.
+        fn costs(&self) -> OperationCosts;
+
+        /// How many integer values fit in registers at once.
+        fn registers(&self) -> i64;
+
+        /// Of `registers`, how many survive a call.
+        fn call_registers(&self) -> i64;
+
+        /// The indexed addresses a memory access may use, native form first.
+        fn address_forms(&self) -> Vec<AddressForm>;
     }
+    provided {
+        /// Whether the target's pipeline takes vector values. None does yet
+        /// (vectors are deferred, not designed out): a function holding one is
+        /// refused before the mid-end, which assumes scalars.
+        fn has_vector_mir(&self) -> bool {
+            false
+        }
 
-    /// The alignment this target's frames really keep; none: whatever the IR
-    /// asks. An `alloca` of more (up to [`Machine::max_alloca_align`]) is
-    /// clamped to it at pipeline entry, so the optimizer never assumes an
-    /// alignment the frame does not give.
-    fn kept_stack_align(&self) -> Option<u64> {
-        None
-    }
+        /// The alignment this target's frames really keep; none: whatever the
+        /// IR asks. An `alloca` of more (up to [`Machine::max_alloca_align`])
+        /// is clamped to it at pipeline entry, so the optimizer never assumes
+        /// an alignment the frame does not give.
+        fn kept_stack_align(&self) -> Option<u64> {
+            None
+        }
 
-    /// The ABI alignments a defined global is emitted at, as datalayout specs
-    /// laid over the module's own: the pin's backend emits a global by its own
-    /// datalayout (`getGVAlignment`: max(stated, ABI)), not the module's. None:
-    /// the module's.
-    fn emitted_global_alignments(&self) -> Option<&'static str> {
-        None
-    }
+        /// The ABI alignments a defined global is emitted at, as datalayout
+        /// specs laid over the module's own: the pin's backend emits a global
+        /// by its own datalayout (`getGVAlignment`: max(stated, ABI)), not the
+        /// module's. None: the module's.
+        fn emitted_global_alignments(&self) -> Option<&'static str> {
+            None
+        }
 
-    /// An `alloca` aligned beyond this is kept at its alignment, the frame
-    /// realigning the stack pointer for it, instead of clamped to
-    /// [`Machine::kept_stack_align`]; none: every excess is clamped.
-    fn realigned_above(&self) -> Option<u64> {
-        None
-    }
+        /// An `alloca` aligned beyond this is kept at its alignment, the frame
+        /// realigning the stack pointer for it, instead of clamped to
+        /// [`Machine::kept_stack_align`]; none: every excess is clamped.
+        fn realigned_above(&self) -> Option<u64> {
+            None
+        }
 
-    /// The largest `alloca` alignment this target accepts; none: it realigns
-    /// its stack. A larger one is a named refusal at pipeline entry.
-    fn max_alloca_align(&self) -> Option<u64> {
-        None
-    }
+        /// The largest `alloca` alignment this target accepts; none: it
+        /// realigns its stack. A larger one is a named refusal at pipeline
+        /// entry.
+        fn max_alloca_align(&self) -> Option<u64> {
+            None
+        }
 
-    /// The target's throughput model, where it states one: `None` prices a loop
-    /// by the sum of `costs()` (every target but x86-64).
-    fn throughput(&self) -> Option<&Throughput> {
-        None
-    }
+        /// The target's throughput model, where it states one: `None` prices a
+        /// loop by the sum of `costs()` (every target but x86-64).
+        fn throughput(&self) -> Option<&Throughput> {
+            None
+        }
 
-    /// Whether a dynamic `alloca` (a variable size, or outside the entry block)
-    /// keeps the alignment it asks for: `DYNAMIC_STACKALLOC` masks the
-    /// address, so it needs neither the clamp to [`Machine::kept_stack_align`]
-    /// nor the refusal at [`Machine::max_alloca_align`], which are for the
-    /// frame's own objects. False: clamped and refused like every other
-    /// `alloca`.
-    fn honors_dynamic_alloca_align(&self) -> bool {
-        false
-    }
+        /// Whether a dynamic `alloca` (a variable size, or outside the entry
+        /// block) keeps the alignment it asks for: `DYNAMIC_STACKALLOC` masks
+        /// the address, so it needs neither the clamp to
+        /// [`Machine::kept_stack_align`] nor the refusal at
+        /// [`Machine::max_alloca_align`], which are for the frame's own
+        /// objects. False: clamped and refused like every other
+        /// `alloca`.
+        fn honors_dynamic_alloca_align(&self) -> bool {
+            false
+        }
 
-    /// What each operation costs on this target, for profitability.
-    fn costs(&self) -> OperationCosts;
+        /// LLVM's per-instruction cost model of this target, for the passes
+        /// that translate LLVM's (InlineCost, the SCEV expander, loop strength
+        /// reduction); none: they price by the generic rules.
+        fn tti(&self) -> Option<std::rc::Rc<dyn crate::tti::Tti>> {
+            None
+        }
 
-    /// LLVM's per-instruction cost model of this target, for the passes that
-    /// translate LLVM's (InlineCost, the SCEV expander, loop strength
-    /// reduction); none: they price by the generic rules.
-    fn tti(&self) -> Option<std::rc::Rc<dyn crate::tti::Tti>> {
-        None
-    }
+        /// The library functions the target's runtime has and the widths
+        /// of `int` and `size_t` (`TargetLibraryInfo`'s `initialize` of the
+        /// triple); none: the pin's defaults for an unknown OS, `int` as wide
+        /// as a pointer.
+        fn library(&self) -> Option<std::rc::Rc<dyn crate::libfunc::Library>> {
+            None
+        }
 
-    /// The library functions the target's runtime has and the widths of `int`
-    /// and `size_t` (`TargetLibraryInfo`'s `initialize` of the triple); none:
-    /// the pin's defaults for an unknown OS, `int` as wide as a pointer.
-    fn library(&self) -> Option<std::rc::Rc<dyn crate::libfunc::Library>> {
-        None
-    }
+        /// The target's `TargetLowering` facts, for the passes that translate
+        /// code reading them; none: the base class's answers.
+        fn lowering(&self) -> Option<std::rc::Rc<dyn crate::lowering::Lowering>> {
+            None
+        }
 
-    /// The target's `TargetLowering` facts, for the passes that translate
-    /// code reading them; none: the base class's answers.
-    fn lowering(&self) -> Option<std::rc::Rc<dyn crate::lowering::Lowering>> {
-        None
-    }
+        /// Whether a loop that stores one word or dword to every cell of an
+        /// object is a `memset.pattern` fill at -Os, which isel makes `rep
+        /// stosw` or
+        /// `rep stosd` (DEVIATE: the pin leaves it a loop).
+        fn fills_by_pattern(&self) -> bool {
+            false
+        }
 
-    /// Whether a loop that stores one word or dword to every cell of an object
-    /// is a `memset.pattern` fill at -Os, which isel makes `rep stosw` or
-    /// `rep stosd` (DEVIATE: the pin leaves it a loop).
-    fn fills_by_pattern(&self) -> bool {
-        false
-    }
+        /// `isOperationLegal(ISD::SHL, pointer)`: whether a shift of a
+        /// pointer-wide value by a variable count is an instruction, not a call
+        /// or a loop. False: a switch builds no bit tests (`1 << x` and a
+        /// mask).
+        fn variable_shift_legal(&self) -> bool {
+            true
+        }
 
-    /// `isOperationLegal(ISD::SHL, pointer)`: whether a shift of a pointer-wide
-    /// value by a variable count is an instruction, not a call or a loop.
-    /// False: a switch builds no bit tests (`1 << x` and a mask).
-    fn variable_shift_legal(&self) -> bool {
-        true
-    }
+        /// The target's tuning limits: the pin's values, with this target's
+        /// overrides. A target with no entry here takes `Tuning::PIN`.
+        fn tuning(&self) -> Tuning {
+            Tuning::PIN
+        }
 
-    /// The target's tuning limits: the pin's values, with this target's
-    /// overrides. A target with no entry here takes `Tuning::PIN`.
-    fn tuning(&self) -> Tuning {
-        Tuning::PIN
-    }
+        /// Clocks a byte of code is worth, in thousandths, where a decision is
+        /// made for size: the smaller form is kept while the clocks it costs
+        /// are under this per byte saved. None: bytes alone decide.
+        fn size_milliclocks_per_byte(&self) -> i64 {
+            self.tuning().size_milliclocks_per_byte
+        }
 
-    /// Clocks a byte of code is worth, in thousandths, where a decision is
-    /// made for size: the smaller form is kept while the clocks it costs are
-    /// under this per byte saved. None: bytes alone decide.
-    fn size_milliclocks_per_byte(&self) -> i64 {
-        self.tuning().size_milliclocks_per_byte
-    }
+        /// What each operation costs in code bytes, for a decision made for
+        /// size; by default the same prices.
+        fn size_costs(&self) -> OperationCosts {
+            self.costs()
+        }
 
-    /// What each operation costs in code bytes, for a decision made for
-    /// size; by default the same prices.
-    fn size_costs(&self) -> OperationCosts {
-        self.costs()
-    }
+        /// What each operation costs in real code bytes, for the decisions that
+        /// weigh bytes against clocks at a rate
+        /// (`Tti::*_milliclocks_per_byte`): unit prices there are bytes of a
+        /// fixed-width target only if this says so. Not the pin's thresholds,
+        /// which read instruction units. By default
+        /// `size_costs`.
+        fn byte_costs(&self) -> OperationCosts {
+            self.size_costs()
+        }
 
-    /// What each operation costs in real code bytes, for the decisions that
-    /// weigh bytes against clocks at a rate (`Tti::*_milliclocks_per_byte`):
-    /// unit prices there are bytes of a fixed-width target only if this says
-    /// so. Not the pin's thresholds, which read instruction units. By default
-    /// `size_costs`.
-    fn byte_costs(&self) -> OperationCosts {
-        self.size_costs()
-    }
+        /// The prices of the speed inline trial's growth (`function_bytes` of
+        /// the copy against the call it replaces, weighed against the clocks it
+        /// saves at a rate). By default `byte_costs`.
+        fn speed_trial_costs(&self) -> OperationCosts {
+            self.byte_costs()
+        }
 
-    /// The prices of the speed inline trial's growth (`function_bytes` of the
-    /// copy against the call it replaces, weighed against the clocks it saves
-    /// at a rate). By default `byte_costs`.
-    fn speed_trial_costs(&self) -> OperationCosts {
-        self.byte_costs()
-    }
+        /// The prices of the Os inline trial's byte estimate
+        /// (`function_bytes`), which may be calibrated against the bytes
+        /// written where `size_costs` is not. By default `size_costs`.
+        fn trial_costs(&self) -> OperationCosts {
+            self.size_costs()
+        }
 
-    /// The prices of the Os inline trial's byte estimate (`function_bytes`),
-    /// which may be calibrated against the bytes written where `size_costs`
-    /// is not. By default `size_costs`.
-    fn trial_costs(&self) -> OperationCosts {
-        self.size_costs()
-    }
+        /// Whether a division by a constant stays a divide instruction on
+        /// `bits`-bit values, `size` saying the build is for size
+        /// (`isIntDivCheap`, read the other way): the remainder is then the
+        /// divide's own, not `x - (x / c) * c`. By default no: a division is a
+        /// multiply.
+        fn keeps_division(
+            &self,
+            bits: u32,
+            size: bool,
+        ) -> bool {
+            let _ = (bits, size);
+            false
+        }
 
-    /// Whether a division by a constant stays a divide instruction on
-    /// `bits`-bit values, `size` saying the build is for size
-    /// (`isIntDivCheap`, read the other way): the remainder is then the
-    /// divide's own, not `x - (x / c) * c`. By default no: a division is a
-    /// multiply.
-    fn keeps_division(
-        &self,
-        bits: u32,
-        size: bool,
-    ) -> bool {
-        let _ = (bits, size);
-        false
-    }
+        /// How many floating values fit in registers at once: the depth of a
+        /// register stack, or a file of their own. None: floating values share
+        /// `registers`, or the target does not say.
+        fn float_registers(&self) -> i64 {
+            0
+        }
 
-    /// How many integer values fit in registers at once.
-    fn registers(&self) -> i64;
+        /// Registers an access through a pointer wider than its offset takes
+        /// for its selector, besides those its address names.
+        fn far_access_registers(&self) -> i64 {
+            0
+        }
 
-    /// Of `registers`, how many survive a call.
-    fn call_registers(&self) -> i64;
+        /// Header instructions loop rotation may copy in a size build
+        /// (`RotationMaxHeaderSize`): none stated, the pin's 16.
+        fn size_rotation_header_limit(&self) -> Option<u32> {
+            None
+        }
 
-    /// How many floating values fit in registers at once: the depth of a
-    /// register stack, or a file of their own. None: floating values share
-    /// `registers`, or the target does not say.
-    fn float_registers(&self) -> i64 {
-        0
-    }
+        /// Segment registers a far pointer's selector can be held in, besides
+        /// `registers`: none where the target has none.
+        fn segment_registers(&self) -> i64 {
+            0
+        }
 
-    /// Registers an access through a pointer wider than its offset takes
-    /// for its selector, besides those its address names.
-    fn far_access_registers(&self) -> i64 {
-        0
-    }
+        /// Whether an arithmetic result is made in the register of its first
+        /// operand (x86: `sub dst, src`), so a first operand that stays live is
+        /// copied before the result is made.
+        fn two_address(&self) -> bool {
+            false
+        }
 
-    /// Header instructions loop rotation may copy in a size build
-    /// (`RotationMaxHeaderSize`): none stated, the pin's 16.
-    fn size_rotation_header_limit(&self) -> Option<u32> {
-        None
-    }
+        /// Whether a call followed by a return can be emitted as a tail call
+        /// (LLVM's `TargetLowering::mayBeEmittedAsTailCall`), which is what
+        /// makes
+        /// `CodeGenPrepare` copy the return into the call's block. Not wasm.
+        fn may_be_emitted_as_tail_call(&self) -> bool {
+            true
+        }
 
-    /// Segment registers a far pointer's selector can be held in, besides
-    /// `registers`: none where the target has none.
-    fn segment_registers(&self) -> i64 {
-        0
-    }
+        /// Whether the target has several registers a comparison's result can
+        /// be kept in (LLVM's `hasMultipleConditionRegisters`), so that one
+        /// made in a block and read by a branch in another is held there. Not
+        /// where the result is the flags, one register that anything arithmetic
+        /// overwrites: x86.
+        fn multiple_condition_registers(&self) -> bool {
+            false
+        }
 
-    /// Whether an arithmetic result is made in the register of its first
-    /// operand (x86: `sub dst, src`), so a first operand that stays live is
-    /// copied before the result is made.
-    fn two_address(&self) -> bool {
-        false
-    }
+        /// Of `registers`, how many an address's pointer and index may be held
+        /// in, where only some can: none where any can.
+        fn address_registers(&self) -> i64 {
+            0
+        }
 
-    /// Whether a call followed by a return can be emitted as a tail call
-    /// (LLVM's `TargetLowering::mayBeEmittedAsTailCall`), which is what makes
-    /// `CodeGenPrepare` copy the return into the call's block. Not wasm.
-    fn may_be_emitted_as_tail_call(&self) -> bool {
-        true
-    }
+        /// Of `registers`, how many survive a call to `callee`, named where the
+        /// call is direct: its own contract may keep more than any call does.
+        fn kept_across(
+            &self,
+            _callee: Option<&str>,
+        ) -> i64 {
+            self.call_registers()
+        }
 
-    /// Whether the target has several registers a comparison's result can
-    /// be kept in (LLVM's `hasMultipleConditionRegisters`), so that one made
-    /// in a block and read by a branch in another is held there. Not where
-    /// the result is the flags, one register that anything arithmetic
-    /// overwrites: x86.
-    fn multiple_condition_registers(&self) -> bool {
-        false
-    }
+        /// The convention a function nothing outside the program reaches takes,
+        /// where the target states one.
+        fn private_convention(&self) -> Option<PrivateConvention> {
+            None
+        }
 
-    /// Of `registers`, how many an address's pointer and index may be held
-    /// in, where only some can: none where any can.
-    fn address_registers(&self) -> i64 {
-        0
-    }
+        /// The convention a function in `convention` takes when its callers'
+        /// cleanup of the stack arguments moves to the function: C's own,
+        /// `fastcc`, by default; a target whose description states more says
+        /// which.
+        fn callee_pop(
+            &self,
+            convention: u32,
+        ) -> Option<u32> {
+            (convention == 0).then_some(crate::opcode::FAST)
+        }
 
-    /// Of `registers`, how many survive a call to `callee`, named where the
-    /// call is direct: its own contract may keep more than any call does.
-    fn kept_across(
-        &self,
-        _callee: Option<&str>,
-    ) -> i64 {
-        self.call_registers()
-    }
+        /// The bytes of stack the `arguments` take under `convention`, where
+        /// the target knows; else every argument is on it.
+        fn stack_argument_bytes(
+            &self,
+            _convention: u32,
+            _arguments: &[Argument],
+        ) -> Option<i64> {
+            None
+        }
 
-    /// The convention a function nothing outside the program reaches takes,
-    /// where the target states one.
-    fn private_convention(&self) -> Option<PrivateConvention> {
-        None
-    }
+        /// How `GlobalMerge` runs at `-O3` (`aggressive`) or below; none where
+        /// the target does not run it.
+        fn global_merge(
+            &self,
+            _aggressive: bool,
+        ) -> Option<GlobalMerge> {
+            None
+        }
 
-    /// The convention a function in `convention` takes when its callers'
-    /// cleanup of the stack arguments moves to the function: C's own,
-    /// `fastcc`, by default; a target whose description states more says which.
-    fn callee_pop(
-        &self,
-        convention: u32,
-    ) -> Option<u32> {
-        (convention == 0).then_some(crate::opcode::FAST)
-    }
+        /// Whether a `width`-byte load at an address a multiple of `align` may
+        /// trap wherever it points. By default any may: only one known
+        /// dereferenceable runs where the program would not have run it.
+        fn load_may_trap(
+            &self,
+            _width: u64,
+            _align: u64,
+        ) -> bool {
+            true
+        }
 
-    /// The bytes of stack the `arguments` take under `convention`, where the
-    /// target knows; else every argument is on it.
-    fn stack_argument_bytes(
-        &self,
-        _convention: u32,
-        _arguments: &[Argument],
-    ) -> Option<i64> {
-        None
-    }
+        /// Whether the module is single-threaded, so every object is
+        /// thread-local
+        /// ([`Triple::getDefaultThreadModel`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/TargetParser/Triple.cpp#L2546)
+        /// is `Single` for wasm, `POSIX` for every other triple here). LICM's
+        /// `isThreadLocalObject` reads it.
+        fn single_threaded(&self) -> bool {
+            false
+        }
 
-    /// The indexed addresses a memory access may use, native form first.
-    fn address_forms(&self) -> Vec<AddressForm>;
+        /// Where `Intrinsic::Window` makes a huge pointer far: the far
+        /// pointers' space, and the bytes from the one it makes that no
+        /// displacement carries out of. None where the target has no such
+        /// window.
+        fn huge_window(&self) -> Option<(u32, i64)> {
+            None
+        }
 
-    /// How `GlobalMerge` runs at `-O3` (`aggressive`) or below; none where
-    /// the target does not run it.
-    fn global_merge(
-        &self,
-        _aggressive: bool,
-    ) -> Option<GlobalMerge> {
-        None
-    }
+        /// The width in bits of the index an indexed addressing mode adds to a
+        /// base register, where the target has one narrower than its pointers
+        /// (the 6502's `lda (base),y`: 8); `None` for a target that adds a full
+        /// offset. Loop passes that split a pointer into a base and an index
+        /// read it.
+        fn index_register_bits(&self) -> Option<u32> {
+            None
+        }
 
-    /// Whether a `width`-byte load at an address a multiple of `align` may
-    /// trap wherever it points. By default any may: only one known
-    /// dereferenceable runs where the program would not have run it.
-    fn load_may_trap(
-        &self,
-        _width: u64,
-        _align: u64,
-    ) -> bool {
-        true
-    }
-
-    /// Whether the module is single-threaded, so every object is thread-local
-    /// ([`Triple::getDefaultThreadModel`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/TargetParser/Triple.cpp#L2546)
-    /// is `Single` for wasm, `POSIX` for every other triple here). LICM's
-    /// `isThreadLocalObject` reads it.
-    fn single_threaded(&self) -> bool {
-        false
-    }
-
-    /// Where `Intrinsic::Window` makes a huge pointer far: the far pointers'
-    /// space, and the bytes from the one it makes that no displacement
-    /// carries out of. None where the target has no such window.
-    fn huge_window(&self) -> Option<(u32, i64)> {
-        None
-    }
-
-    /// The width in bits of the index an indexed addressing mode adds to a base
-    /// register, where the target has one narrower than its pointers (the
-    /// 6502's `lda (base),y`: 8); `None` for a target that adds a full offset.
-    /// Loop passes that split a pointer into a base and an index read it.
-    fn index_register_bits(&self) -> Option<u32> {
-        None
-    }
-
-    /// Whether an I/O access to a port in the inclusive range `ports` may
-    /// read or write memory. By default any may.
-    fn port_touches_memory(
-        &self,
-        _ports: (i64, i64),
-    ) -> bool {
-        true
+        /// Whether an I/O access to a port in the inclusive range `ports` may
+        /// read or write memory. By default any may.
+        fn port_touches_memory(
+            &self,
+            _ports: (i64, i64),
+        ) -> bool {
+            true
+        }
     }
 }
 
