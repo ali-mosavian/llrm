@@ -26,7 +26,7 @@ command = ["{compiler}", "-S", "-O{level}", "-o", "{work}/p.s", "{work}/p.ll"]
 name = "asm"
 command = ["sdasz80", "-g", "-o", "{work}/p.rel", "{work}/p.s"]
 
-# One batch command a level: ours_cr over the pass82 programs. The number is the linked image (the program and the runtime
+# One batch command a level: ours_cr over the corpus programs for the 6502 (corpus_targets.programs). The number is the linked image (the program and the runtime
 # members the link pulls, pad 0), which is what the 6502 is judged on; a build that does not pass is `no:ours_cr:VERDICT`.
 [6502]
 compiler = "llrm-cc"
