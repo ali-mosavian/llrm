@@ -1408,8 +1408,8 @@ fn a_priced_fill_with_no_rate_is_taken_only_if_neither_metric_grows() {
         pass.for_size = sized;
         crate::testing::managed_on(&mut module, pass, machine).matches("call void @llvm.memset").count()
     };
-    assert_eq!(after(30, true), 0, "the fills take more clocks than the loop: the loop stays");
-    assert_eq!(after(2, true), 2, "fewer bytes and fewer clocks: both are fills");
+    assert_eq!(after(30, false), 0, "the fills take more clocks than the loop: the loop stays");
+    assert_eq!(after(2, false), 2, "fewer bytes and fewer clocks: both are fills");
 }
 
 /// A loop that holds only the memset its inner loop became was priced as a
