@@ -1617,27 +1617,46 @@ impl Builder<'_> {
         Ok(())
     }
 
-    /// The parts of the function's own scalar integer result when the target
-    /// cannot return them in registers: the result is returned through a
-    /// hidden pointer (`CanLowerReturn` false).
+    /// Whether the target cannot return a result of type `result` in
+    /// registers: it is returned through a hidden pointer (`CanLowerReturn`
+    /// false), asked of all its parts.
     fn demoted_result(
         &self,
         calling: &'static dyn TargetCalling,
         result: TypeId,
     ) -> Result<bool, Refused> {
-        if self.module.context.types.is_void(result) || self.is_aggregate(result) {
+        if self.module.context.types.is_void(result) {
             return Ok(false);
         }
-        let vt = self.type_of(result)?;
-        if self.is_f80_image(vt) {
-            return Ok(!calling.returns_f80_in_registers() && !calling.can_lower_return(&self.calling_parts(vt)?));
+        let mut parts = Vec::new();
+        if self.is_aggregate(result) {
+            for (leaf, _) in self.leaves(result)? {
+                let pointer = self.is_pointer_type(leaf);
+                parts.extend(self.calling_parts(self.type_of(leaf)?)?.into_iter().map(|vt| (vt, pointer)));
+            }
+        } else {
+            let vt = self.type_of(result)?;
+            let f80 = self.is_f80_image(vt);
+            if f80 && calling.returns_f80_in_registers() {
+                return Ok(false);
+            }
+            // Under soft float a float result is the integer of its width.
+            let vt = if f80 { vt } else { self.soft_float_integer(vt).unwrap_or(vt) };
+            if !f80 && (vt.is_floating_point() || !vt.is_integer()) {
+                return Ok(false);
+            }
+            let pointer = self.is_pointer_type(result);
+            parts.extend(self.calling_parts(vt)?.into_iter().map(|vt| (vt, pointer)));
         }
-        // Under soft float a float result is the integer of its width.
-        let vt = self.soft_float_integer(vt).unwrap_or(vt);
-        if vt.is_floating_point() || !vt.is_integer() {
-            return Ok(false);
-        }
-        Ok(!calling.can_lower_return(&self.calling_parts(vt)?))
+        Ok(!calling.can_lower_return(&parts))
+    }
+
+    /// The leaves of a result returned through memory, and their offsets.
+    fn memory_result_leaves(
+        &self,
+        result: TypeId,
+    ) -> Result<Vec<(TypeId, u64)>, Refused> {
+        if self.is_aggregate(result) { self.leaves(result) } else { Ok(vec![(result, 0)]) }
     }
 
     /// `LowerArguments` with the target's `LowerFormalArguments`, which takes
@@ -2995,20 +3014,25 @@ impl Builder<'_> {
         );
         self.dag.set_root(chain);
         if let Some((index, address)) = slot {
-            let vt = self.type_of(result_type)?;
-            let align = self.layout.pref_align(&self.module.context.types, result_type) as u32;
-            let info = MemInfo {
-                mem_vt: vt,
-                align,
-                volatile: false,
-                base: MemBase::Stack(index),
-                ext: None,
-                space: 0,
-                ordering: None,
-            };
-            let load = self.dag.get_load(vt, chain, address, info);
-            self.pending_loads.push(SDValue { node: load.node, res: 1 });
-            return Ok(Some(load));
+            let align = self.layout.pref_align(&self.module.context.types, result_type);
+            let mut loads = Vec::new();
+            for (leaf, offset) in self.memory_result_leaves(result_type)? {
+                let vt = self.type_of(leaf)?;
+                let info = MemInfo {
+                    mem_vt: vt,
+                    align: Self::leaf_align(align, offset) as u32,
+                    volatile: false,
+                    base: if offset == 0 { MemBase::Stack(index) } else { MemBase::Unknown },
+                    ext: None,
+                    space: 0,
+                    ordering: None,
+                };
+                let at = self.dag.get_object_ptr_offset(address, offset as i64);
+                let load = self.dag.get_load(vt, chain, at, info);
+                self.pending_loads.push(SDValue { node: load.node, res: 1 });
+                loads.push(load);
+            }
+            return Ok(Some(if self.is_aggregate(result_type) { self.merge(&loads) } else { loads[0] }));
         }
         if void {
             return Ok(None);
@@ -3455,27 +3479,32 @@ impl Builder<'_> {
         if let (Some(reg), Some(&operand)) = (self.info.demote_reg, instruction.operands.first()) {
             // `visitRet` with a demoted result: stored through the hidden
             // pointer, nothing is returned in registers
-            let value = self.get_value(operand)?;
-            let vt = self.dag.value_type(value);
+            let values = self.value_parts(operand)?;
             let pointer = self.target.dag.pointer;
             let address = self.dag.get_copy_from_reg(chain, reg, pointer);
+            let ty = self.function.operand_type(&self.module.context, operand).ok_or(Refused("a return of no type"))?;
             // `visitRet`: stored at the preferred alignment of the returned
-            // type.
-            let align = match self.function.operand_type(&self.module.context, operand) {
-                Some(ty) => self.layout.pref_align(&self.module.context.types, ty) as u32,
-                None => 1,
+            // type, a store for each leaf.
+            let align = self.layout.pref_align(&self.module.context.types, ty);
+            let mut stores = Vec::new();
+            for (value, (_, offset)) in values.into_iter().zip(self.memory_result_leaves(ty)?) {
+                let info = MemInfo {
+                    mem_vt: self.dag.value_type(value),
+                    align: Self::leaf_align(align, offset) as u32,
+                    volatile: false,
+                    base: MemBase::Unknown,
+                    ext: None,
+                    space: 0,
+                    ordering: None,
+                };
+                let at = self.dag.get_object_ptr_offset(address, offset as i64);
+                stores.push(self.dag.get_store(chain, value, at, info));
+            }
+            let stored = match stores[..] {
+                [one] => one,
+                _ => self.dag.get_token_factor(&stores),
             };
-            let info = MemInfo {
-                mem_vt: vt,
-                align,
-                volatile: false,
-                base: MemBase::Unknown,
-                ext: None,
-                space: 0,
-                ordering: None,
-            };
-            let store = self.dag.get_store(chain, value, address, info);
-            let node = calling.lower_return(&mut self.dag, store, &[]);
+            let node = calling.lower_return(&mut self.dag, stored, &[]);
             self.dag.set_root(node);
             return Ok(());
         }
@@ -5469,7 +5498,7 @@ mod f80_tests {
     impl TargetCalling for Bytes {
         fn can_lower_return(
             &self,
-            parts: &[EVT],
+            parts: &[(EVT, bool)],
         ) -> bool {
             self.result_parts == 0 || parts.len() <= self.result_parts
         }
