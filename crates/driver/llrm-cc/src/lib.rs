@@ -147,12 +147,23 @@ pub struct Target {
     /// `mov eax, [rip + sym]`.
     #[serde(default)]
     pub direct_extern_at_pie: bool,
-    /// DEVIATE JUMPTHREAD-O1 (owner m68k-lsr-addressing, exit 2026-12-04; the
-    /// m32 rows extend it, owner x87, exit 2026-11-27; the m64 rows, owner
-    /// x86-m64, exit 2026-11-24; the 6502 rows, owner 6502, exit
-    /// 2026-11-24): `-fthread-jumps` is the default at `-O1`. The pin's -O1
-    /// pipeline has no `JumpThreadingPass` (PassBuilderPipelines.cpp#L495),
-    /// so clang's IR keeps a latch branch on a compare tested one block up.
+    /// DEVIATE JUMPTHREAD-O1 (owner arm64, exit 2026-12-31; m68k shares it):
+    /// `-fthread-jumps` is the default at `-O1`. The pin's -O1 pipeline has no
+    /// `JumpThreadingPass` (PassBuilderPipelines.cpp#L495), so clang's IR keeps
+    /// a branch on a value its predecessor set. Row JUMPTHREAD-O1.
+    ///
+    /// m68k (owner m68k, exit 2026-12-31): without it (2026-12-08) -O1 is
+    /// 4.9%/5.7% slower geomean on the programs that change, QuickrBasic
+    /// +5.2 KB (68000/68020).
+    ///
+    /// arm64 (owner arm64, exit 2026-12-31): without it (2026-12-08)
+    /// QuickrBasic -O1 runs 15.6% more instructions (geomean) and is 7,523 B
+    /// larger.
+    ///
+    /// The x86 and 6502 rows take it too: m32 (owner x87, exit 2026-11-27),
+    /// m64 (owner x86-m64, exit 2026-11-24), 6502 (owner 6502, exit
+    /// 2026-11-24); QuickrBasic -O1 instructions are 1.15x (m32) and 1.20x
+    /// (m64) without it.
     #[serde(default)]
     pub thread_jumps_at_o1: bool,
     /// DEVIATE SPEED-O1 (owner x86-m32, exit 2026-12-21; user ruling
