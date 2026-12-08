@@ -2,7 +2,7 @@
 
 # Passes
 
-From the `//!` headers of `crates/opt/llrm-transforms/src`: 329 documented, 0 undocumented.
+From the `//!` headers of `crates/opt/llrm-transforms/src`: 330 documented, 0 undocumented.
 
 The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipeline every driver runs: the order of the passes, the per-body fixed point, and which options switch them off.
 
@@ -292,6 +292,7 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | slpcompares | Compares of adjacent bytes against constants become one wide compare: the part of LLVM's `SLPVectorizer` that matters here, where a vector of compares is `reduce.and`ed, `VectorCombine` and `InstCombine` then make it a compare of one integer. | At the pin's `slp-vectorizer` slot, after `simplifycfg` has made the | [slpcompares](slpcompares.md) |
 | slpgather | `SLPVectorizer`'s lane reuse and build-vector gathers: the lanes of a bundle that repeat, packed once and read again through a shuffle mask (`ReuseShuffleIndices`), and the vector a gather builds from its scalars. | Under `slptree`, for each bundle that repeats a lane and each gather. | [slpgather](slpgather.md) |
 | slpinsert | `SLPVectorizer`'s buildvector seeds: a chain of `insertelement`s of scalars is one vector when the tree of the scalars pays. | In `slpvectorize`, after the phis and before the store chains. | [slpinsert](slpinsert.md) |
+| slplookahead | How well two operands would stand in neighbouring lanes of one vector: `getSameOpcode` and `LookAheadHeuristics` (`getShallowScore` l.1119, `getScoreAtLevelRec` l.1317). | Named by `slptree`. | [slplookahead](slplookahead.md) |
 | slpphi | `SLPVectorizer`'s phi seeds: the phis of a block that take alike values are one vector phi when the tree of the values they take pays. | In `slpvectorize`, before the store chains (`vectorizeChainsInBlock` | [slpphi](slpphi.md) |
 | slpreduction | `SLPVectorizer`'s horizontal reductions: a chain of one associative integer operation over loads (or extensions of loads) of consecutive cells becomes vector loads and one `llvm.vector.reduce.*`. | With the store chains, at the pin's `slp-vectorizer` slot. | [slpreduction](slpreduction.md) |
 | slpschedule | `BlockScheduling` for a tree of registers: the order the instructions of the block stand in once a bundle is one instruction. | Under `slptree` (`schedulable_phis`, `emit`). | [slpschedule](slpschedule.md) |

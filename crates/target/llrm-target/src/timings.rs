@@ -91,7 +91,7 @@ pub struct CpuTable {
     /// greedy-subreg, exit 2026-12-31): on in every x86 table (m16, m32, m64,
     /// as the pin); the other targets keep it off, no A/B made there.
     pub post_ra_tail_duplicate: bool,
-    /// DEVIATE TL4 (rows M16-OS-DISPATCH-COPIES, M32-OS-DISPATCH-FACTORED): the
+    /// DEVIATE TL4 at m32 and TL4-M16 at m16, each stated in its table: the
     /// stand-alone tail duplication leaves a computed goto's dispatch
     /// factored at `-Os`, where the pin copies it (up to ten instructions).
     pub skip_computed_goto_copies_at_size: bool,
