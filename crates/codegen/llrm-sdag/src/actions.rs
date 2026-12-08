@@ -1145,6 +1145,9 @@ impl TargetLowering {
         t.set_ops(&[ISD::ZeroExtend, ISD::SignExtend], &[MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Custom);
         t.set_ops(&[ISD::ZeroExtend, ISD::SignExtend], &wide, Action::Custom);
         t.set_ops(&[ISD::Truncate], &wide, Action::Custom);
+        // `ReplaceNodeResults`, a result narrower than a register.
+        let narrow = [MVT::V2I8, MVT::V4I8, MVT::V8I8, MVT::V2I16, MVT::V4I16, MVT::V2I32];
+        t.set_ops(&[ISD::Truncate], &narrow, Action::Custom);
         for vt in MVT::vectors() {
             for mem in MVT::vectors() {
                 for ext in [LoadExt::SExtLoad, LoadExt::ZExtLoad, LoadExt::ExtLoad] {

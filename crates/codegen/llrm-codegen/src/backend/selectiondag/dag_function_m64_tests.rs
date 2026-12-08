@@ -2814,3 +2814,32 @@ fn an_m64_shuffle_of_doubles_is_one_instruction() {
         assert!(!names.contains(&"movsd_x"), "<{a},{b}> goes through the stack: {names:?}");
     }
 }
+
+/// A vector narrower than a register was extended or truncated lane by lane
+/// (an interleaved loop of 44 instructions, pin llc's is 29); pin llc has
+/// `punpcklwd` + `psrad` for the extension and `packuswb` for the truncation.
+#[test]
+fn an_m64_narrow_vector_extend_or_truncate_stays_in_a_register() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    for (from, to, op, lanes, wanted) in [
+        ("i16", "i32", "sext", 2, "psrad"),
+        ("i16", "i32", "zext", 2, "punpcklwd"),
+        ("i16", "i8", "trunc", 4, "packuswb"),
+        ("i16", "i8", "trunc", 8, "packuswb"),
+        ("i32", "i8", "trunc", 4, "packuswb"),
+    ] {
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %r) {{\n  %a = load <{lanes} x {from}>, ptr %p\n  \
+             %b = {op} <{lanes} x {from}> %a to <{lanes} x {to}>\n  \
+             store <{lanes} x {to}> %b, ptr %r\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let insns = done.body.insns();
+        let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+        assert!(names.iter().any(|name| name.contains(wanted)), "{op} <{lanes} x {from}> to {to}: {names:?}");
+        assert!(!names.iter().any(|name| name.contains("pextr")), "{op} <{lanes} x {from}> to {to}: {names:?}");
+    }
+}

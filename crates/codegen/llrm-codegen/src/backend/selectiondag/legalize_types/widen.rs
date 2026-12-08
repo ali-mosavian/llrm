@@ -65,7 +65,7 @@ impl TypeLegalizer<'_> {
     }
 
     /// `SetWidenedVector`.
-    fn set_widened_vector(
+    pub(super) fn set_widened_vector(
         &mut self,
         value: SDValue,
         result: SDValue,
@@ -582,8 +582,23 @@ impl TypeLegalizer<'_> {
                     operands.extend_from_slice(rest);
                     dag.get_node_flags(op, ty, &operands, flags)
                 };
+                // An extension whose input is as wide as the result: the pin's
+                // `*_EXTEND_VECTOR_INREG`, here the whole input extended and
+                // the low part kept (as `WidenVecOp_EXTEND` does).
+                let in_register = match widen_vt.element() {
+                    EVT::Simple(lane)
+                        if super::vector::is_extend(op) && input_vt.size_in_bits() == widen_vt.size_in_bits() =>
+                    {
+                        MVT::vector(lane, input_vt.lanes()).map(EVT::Simple)
+                    }
+                    _ => None,
+                };
                 if let Some(sized) = sized {
                     convert(self.dag, widen_vt, sized)
+                } else if let Some(whole) = in_register {
+                    let extended = convert(self.dag, whole, wide_input);
+                    let zero = self.dag.get_constant(0, EVT::I64);
+                    self.dag.get_node(ISD::ExtractSubvector, widen_vt, &[extended, zero])
                 } else {
                     // The pin's "nasty scalar code": only the result's own
                     // lanes are converted.

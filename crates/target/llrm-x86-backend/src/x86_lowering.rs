@@ -4941,6 +4941,11 @@ fn lower_vector_extend(
 /// - 64 to 32 bits: `pshufd` of the even doublewords of each part, then
 ///   `punpcklqdq`.
 ///
+/// A result narrower than a register, from a source of at most one
+/// (`ReplaceNodeResults`): a shuffle of the narrow lanes, of the wide type.
+/// Its `matchTruncateWithPACK` first (a source with enough leading bits) is
+/// not translated.
+///
 /// [pin]:
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L21400
 fn lower_vector_truncate(
@@ -4950,6 +4955,22 @@ fn lower_vector_truncate(
     let (vt, source) = (dag.value_type(node), dag.operand(node, 0));
     let svt = dag.value_type(source);
     let (from, to) = (svt.element().size_in_bits(), vt.element().size_in_bits());
+    if vt.size_in_bits() < 128 && 128 % svt.size_in_bits() == 0 && from % to == 0 {
+        let wide_in = if svt.size_in_bits() == 128 {
+            source
+        } else {
+            let poison = dag.get_poison(svt);
+            let mut parts = vec![poison; (128 / svt.size_in_bits()) as usize];
+            parts[0] = source;
+            dag.get_node(ISD::ConcatVectors, v128(from), &parts)
+        };
+        let wide_vt = v128(to);
+        let lanes = reinterpreted(dag, wide_vt, wide_in);
+        let scale = (from / to) as i32;
+        let mask: Vec<i32> =
+            (0..wide_vt.lanes() as i32).map(|at| if at < vt.lanes() as i32 { at * scale } else { -1 }).collect();
+        return Some(dag.get_vector_shuffle(wide_vt, lanes, lanes, &mask));
+    }
     let parts = svt.size_in_bits() / 128;
     if vt != v128(to)
         || svt.size_in_bits() % 128 != 0
