@@ -89,14 +89,17 @@ pub(crate) fn cast_cost(
 ) -> Option<Cost> {
     // Only the conversions the selector has (`cvtdq2ps`, `cvtdq2pd`,
     // `cvtpd2ps`, `cvttps2dq`, `uitofp` of `v4i32`): a loop the planner widens
-    // must compile, so a cast it cannot select is not priced.
+    // must compile, so a cast it cannot select is not priced. Narrower lanes
+    // are converted through dwords (`combineUIntToFP`).
+    let registers = matches!(dst.count, 4 | 8 | 16);
     let selected = match (kind, dst.lane, src.lane) {
-        (CastKind::FPToSI, Ty::Int(32), Ty::Float) => dst.count == 4,
-        (CastKind::SIToFP, Ty::Float, Ty::Int(32)) => dst.count == 4,
+        (CastKind::FPToSI, Ty::Int(32), Ty::Float) => registers,
+        (CastKind::SIToFP, Ty::Float, Ty::Int(32)) => registers,
+        (CastKind::SIToFP | CastKind::UIToFP, Ty::Float, Ty::Int(8 | 16)) => true,
         (CastKind::SIToFP, Ty::Double, Ty::Int(32)) => matches!(dst.count, 2 | 4),
         // `LowerUINT_TO_FP`: `cvtdq2ps` for a clear sign bit, the
         // mantissa-halves sequence otherwise.
-        (CastKind::UIToFP, Ty::Float, Ty::Int(32)) => dst.count == 4,
+        (CastKind::UIToFP, Ty::Float, Ty::Int(32)) => registers,
         (CastKind::FPTrunc, Ty::Float, Ty::Double) => dst.count == 4,
         (CastKind::Trunc | CastKind::ZExt | CastKind::SExt, _, _) => true,
         // Between an integer and a float lane of one size (the pin's row:

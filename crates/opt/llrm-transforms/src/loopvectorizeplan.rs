@@ -379,8 +379,11 @@ fn iteration_cost(
         if tti.selects_sub_register_vectors() && (32..=2 * register_bits).contains(&bits) {
             return true;
         }
+        // The same backend splits four or eight registers of any lane.
+        let wide = [4 * register_bits, 8 * register_bits].contains(&bits);
         [register_bits, 2 * register_bits].contains(&bits)
-            || (matches!(lane, Ty::Int(_)) && [register_bits / 2, 4 * register_bits, 8 * register_bits].contains(&bits))
+            || (wide && tti.selects_sub_register_vectors())
+            || (matches!(lane, Ty::Int(_)) && (wide || bits == register_bits / 2))
     };
     if backend_limits && vf > 1 {
         if let Some(lane) = recipes.iter().flat_map(recipe_lanes).find(|&lane| !taken(lane)) {
