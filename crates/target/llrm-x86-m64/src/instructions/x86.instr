@@ -156,6 +156,7 @@ psrad	binary	x/^0,xm	128	sse_arith	-	-	-	-/-	Psrad_xmm_xmmm128
 # Untied: the result is a fresh register (`pshufd xmm1, xmm0, 0EEh`); `extend` is the untied operation.
 pshufd	extend	x/xm,i	128	sse_arith	-	-	-	-/-	Pshufd_xmm_xmmm128_imm8
 pshuflw	extend	x/xm,i	128	sse_arith	-	-	-	-/-	Pshuflw_xmm_xmmm128_imm8
+pshufhw	extend	x/xm,i	128	sse_arith	-	-	-	-/-	Pshufhw_xmm_xmmm128_imm8
 punpcklqdq	binary	x/^0,xm	128	sse_arith	-	-	-	-/-	Punpcklqdq_xmm_xmmm128
 pmuludq	binary	x/^0,xm	128	sse_arith	-	same	-	-/-	Pmuludq_xmm_xmmm128
 punpckldq	binary	x/^0,xm	128	sse_arith	-	-	-	-/-	Punpckldq_xmm_xmmm128
