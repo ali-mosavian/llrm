@@ -241,6 +241,9 @@ shufps	binary	x/^0,xm,i	128	sse_arith	-	-	-	-/-	Shufps_xmm_xmmm128_imm8
 cmpps	binary	x/^0,xm,i	128	sse_arith	-	-	-	-/-	Cmpps_xmm_xmmm128_imm8
 cmppd	binary	x/^0,xm,i	128	sse_arith	-	-	-	-/-	Cmppd_xmm_xmmm128_imm8
 shufpd	binary	x/^0,xm,i	128	sse_arith	-	-	-	-/-	Shufpd_xmm_xmmm128_imm8
+# `movss`/`movsd` between registers keeps the upper lanes (`MOVSSrr`, `MOVSDrr`).
+movss_low	binary	x/^0,x	128	sse_arith	-	-	-	-/-	Movss_xmm_xmmm32
+movsd_low	binary	x/^0,x	128	sse_arith	-	-	-	-/-	Movsd_xmm_xmmm64
 cvtdq2ps	extend	x/xm	128	sse_move	-	-	-	-/-	Cvtdq2ps_xmm_xmmm128
 cvtdq2pd	extend	x/xm	128	sse_move	-	-	-	-/-	Cvtdq2pd_xmm_xmmm64
 cvtps2pd	extend	x/xm	128	sse_move	-	-	-	-/-	Cvtps2pd_xmm_xmmm64

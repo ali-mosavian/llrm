@@ -160,6 +160,16 @@ impl OpcodeMap {
         }
         // `MOVSDrm_alt`: the load that may be rematerialised is the same form.
         let name = name.strip_suffix("_alt").unwrap_or(name);
+        // The register moves merge into their first operand, unlike the loads.
+        if let Some(merge) = match name {
+            "MOVSSrr" => Some("movss_low"),
+            "MOVSDrr" => Some("movsd_low"),
+            _ => None,
+        }
+        .filter(|merge| self.forms.iter().any(|f| f.name == *merge))
+        {
+            return self.single(merge, None, None, &['r', 'r']);
+        }
         // A target with no SSE forms (the 32-bit one) keeps these as vector
         // opcodes below.
         // A move between a general and an SSE register: the pin's names for

@@ -107,9 +107,8 @@ fn balance_sides(
     let (triple_dword, one_dword) = (non_input / 2, (one / 2) ^ 1);
     let (a_dword, b_dword) = if three_a { (triple_dword, one_dword) } else { (one_dword, triple_dword) };
     if sides.b_to_b.len() == 2 && sides.a_to_b.len() == 2 {
-        let count = |inputs: &[i32], dword: i32| {
-            inputs.iter().filter(|&&at| at == 2 * dword || at == 2 * dword + 1).count()
-        };
+        let count =
+            |inputs: &[i32], dword: i32| inputs.iter().filter(|&&at| at == 2 * dword || at == 2 * dword + 1).count();
         let (flipped_a, flipped_b) = (count(sides.a_to_b, a_dword), count(sides.b_to_b, b_dword));
         if (flipped_a == 1 && (flipped_b == 0 || flipped_b == 2))
             || (flipped_b == 1 && (flipped_a == 0 || flipped_a == 2))
@@ -333,13 +332,11 @@ fn plan(
     }
     let uneven = |one: usize, other: usize| (one == 3 && other == 1) || (one == 1 && other == 3);
     if uneven(l_to_l.len(), h_to_l.len()) {
-        let sides =
-            Sides { a_to_a: l_to_l, b_to_a: h_to_l, b_to_b: h_to_h, a_to_b: l_to_h, a_offset: 0, b_offset: 4 };
+        let sides = Sides { a_to_a: l_to_l, b_to_a: h_to_l, b_to_b: h_to_h, a_to_b: l_to_h, a_offset: 0, b_offset: 4 };
         return balance_sides(mask, &sides, steps);
     }
     if uneven(h_to_h.len(), l_to_h.len()) {
-        let sides =
-            Sides { a_to_a: h_to_h, b_to_a: l_to_h, b_to_b: l_to_l, a_to_b: h_to_l, a_offset: 4, b_offset: 0 };
+        let sides = Sides { a_to_a: h_to_h, b_to_a: l_to_h, b_to_b: l_to_l, a_to_b: h_to_l, a_offset: 4, b_offset: 0 };
         return balance_sides(mask, &sides, steps);
     }
     let (mut first_low, mut first_high, mut dwords) = ([-1; 4], [-1; 4], [-1; 4]);

@@ -97,10 +97,16 @@ fn order_of(
     lanes: &[Option<usize>],
     first: usize,
 ) -> Option<u128> {
-    lanes.iter().enumerate().try_fold(0, |order, (at, lane)| {
-        let from = lane.map_or(Some(at), |lane| lane.checked_sub(first).filter(|from| *from < 4))?;
-        Some(order | (from as u128) << (2 * at))
-    })
+    lanes
+        .iter()
+        .enumerate()
+        .try_fold(
+            0,
+            |order, (at, lane)| {
+                let from = lane.map_or(Some(at), |lane| lane.checked_sub(first).filter(|from| *from < 4))?;
+                Some(order | (from as u128) << (2 * at))
+            },
+        )
 }
 
 /// One instruction that moves `bytes` of `input`, as an opcode, its type and
@@ -111,7 +117,9 @@ fn one_instruction(bytes: &Bytes) -> Option<(ISD, EVT, Option<u128>)> {
     }
     if let Some(words) = lanes_of(bytes, 2) {
         let (low, high) = words.split_at(4);
-        let kept = |half: &[Option<usize>], first: usize| half.iter().zip(first..).all(|(at, want)| at.is_none_or(|at| at == want));
+        let kept = |half: &[Option<usize>], first: usize| {
+            half.iter().zip(first..).all(|(at, want)| at.is_none_or(|at| at == want))
+        };
         if kept(high, 4)
             && let Some(order) = order_of(low, 0)
         {
@@ -123,13 +131,17 @@ fn one_instruction(bytes: &Bytes) -> Option<(ISD, EVT, Option<u128>)> {
             return Some((x86isd::PSHUFHW, v128(16), Some(order)));
         }
     }
-    [1, 2, 4, 8].into_iter().find_map(|size| {
-        let lanes = lanes_of(bytes, size)?;
-        [(x86isd::UNPCKL, 0), (x86isd::UNPCKH, lanes.len() / 2)].into_iter().find_map(|(opcode, from)| {
-            let fits = lanes.iter().enumerate().all(|(at, lane)| lane.is_none_or(|lane| lane == from + at / 2));
-            fits.then(|| (opcode, v128(size as u32 * 8), None))
-        })
-    })
+    [1, 2, 4, 8]
+        .into_iter()
+        .find_map(
+            |size| {
+                let lanes = lanes_of(bytes, size)?;
+                [(x86isd::UNPCKL, 0), (x86isd::UNPCKH, lanes.len() / 2)].into_iter().find_map(|(opcode, from)| {
+                    let fits = lanes.iter().enumerate().all(|(at, lane)| lane.is_none_or(|lane| lane == from + at / 2));
+                    fits.then(|| (opcode, v128(size as u32 * 8), None))
+                })
+            },
+        )
 }
 
 /// The replacement of the shuffle `node` and the one-use shuffles under it.

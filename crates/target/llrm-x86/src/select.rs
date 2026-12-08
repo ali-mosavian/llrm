@@ -2540,7 +2540,8 @@ fn scalar_sse(
     at: At,
 ) -> Option<Emitted> {
     let (dests, sources) = (&what.dests, &what.sources);
-    let name = what.name.as_deref()?.trim_end_matches("_x");
+    // `movss_low`/`movsd_low` are the register moves that merge; same bytes.
+    let name = what.name.as_deref()?.trim_end_matches("_x").trim_end_matches("_low");
     // A copy between xmm registers is `movaps` (`X86InstrInfo::copyPhysReg`);
     // the allocator names every copy `mov`. One to or from memory is the
     // scalar's own move, as a spill of an `FR32`/`FR64` is (`MOVSSmr`,
@@ -2620,8 +2621,8 @@ fn scalar_sse(
             let code = code_of!(upper, "_XMM_XMMM", bits(second))?;
             _assemble(&raised(create_reg_reg(code, into.register, outof.register)), at, true)
         }
-        // `pshufd`/`pshuflw`/`pshufhw xmm, xmm/m128, imm8`: the destination is not the
-        // first source.
+        // `pshufd`/`pshuflw`/`pshufhw xmm, xmm/m128, imm8`: the destination is
+        // not the first source.
         (Loc::Reg(into), Loc::Imm(order)) if matches!(name, "pshufd" | "pshuflw" | "pshufhw") && sources.len() == 2 => {
             let code = code_of!(upper, "_XMM_XMMM128_IMM8")?;
             match &sources[0] {

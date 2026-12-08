@@ -2543,3 +2543,34 @@ fn an_m64_two_input_shuffle_takes_the_pins_shorter_forms() {
         assert!(done.body.insns().len() <= most, "{ty} {mask}: {} instructions", done.body.insns().len());
     }
 }
+
+/// One lane of the other input into lane 0 cost two `shufps`
+/// (`memory_expansion` O3 +115 instructions). Pin llc: one `movss`
+/// (`movsd`, folded as `movlps`, for the qword masks).
+#[test]
+fn an_m64_shuffle_replacing_the_low_lane_is_one_move() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let cases: [(&str, &[i32], &str); 4] = [
+        ("<4 x i32>", &[4, 1, 2, 3], "movss_low"),
+        ("<4 x i32>", &[0, 5, 6, 7], "movss_low"),
+        ("<2 x i64>", &[2, 1], "movsd_low"),
+        ("<2 x i64>", &[0, 3], "movsd_low"),
+    ];
+    for (ty, mask, name) in cases {
+        let lanes = mask.len();
+        let mask = mask.iter().map(|at| format!("i32 {at}")).collect::<Vec<_>>().join(", ");
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %q) {{\n  %a = load {ty}, ptr %q, align 16\n  \
+             %r = getelementptr {ty}, ptr %q, i64 1\n  %b = load {ty}, ptr %r, align 16\n  \
+             %s = shufflevector {ty} %a, {ty} %b, <{lanes} x i32> <{mask}>\n  store {ty} %s, ptr %p, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let insns = done.body.insns();
+        let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+        assert_eq!(names.iter().filter(|&&n| n == name).count(), 1, "{ty} {mask}: {names:?}");
+        assert!(!names.contains(&"shufps"), "{ty} {mask}: {names:?}");
+    }
+}
