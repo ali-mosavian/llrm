@@ -23,8 +23,8 @@
 //! A computed goto (an indirect jump whose every successor has its address
 //! taken) is copied up to ten instructions whatever the size
 //! (`terminatorIsComputedGotoWithSuccessors`): it undoes the factoring of the
-//! `goto *` of an interpreter's dispatch into one block. DEVIATE TL4 (no target
-//! states it since m32 dropped it): a target may keep it factored at `-Os`.
+//! `goto *` of an interpreter's dispatch into one block. A target may keep
+//! it factored at `-Os` (DEVIATE TL4, in its timing table).
 //!
 //! DEVIATE TL1 (owner x87, exit 2026-12-22, measured 2026-12-01 by
 //! ablation (the pin's value for this id, stamp d41ccca1c3), the pin's minus
@@ -95,11 +95,13 @@ fn copied(
     if can_fall_through(tail) || tail.succ.contains(&tail.at) || !tail.phis.is_empty() {
         return None;
     }
-    if tail
-        .insns
-        .iter()
-        .any(|one| one.call.is_some() || one.group.is_some() || one.symbol == Some(true) || !one.spread.is_empty())
-    {
+    if tail.insns.iter().any(|one| {
+        one.call.is_some()
+            || one.group.is_some()
+            || one.not_duplicable
+            || one.symbol == Some(true)
+            || !one.spread.is_empty()
+    }) {
         return None;
     }
     let computed = computed_goto(body, tail);

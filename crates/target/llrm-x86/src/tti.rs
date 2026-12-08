@@ -1318,6 +1318,10 @@ impl Tti for X86 {
         self.tuning.imul_at_size
     }
 
+    fn imul_over_chains(&self) -> bool {
+        self.tuning.imul_over_chains
+    }
+
     /// DEVIATE MERGEFUNC-LOCAL-X64 (owner x86-m64, exit 2026-12-31): x86-64
     /// drops a local function that is the same code as another at -O1 to -O3,
     /// as gcc's `-fipa-icf` does at -O2 (signbit_idioms: 8 of 24 functions
@@ -1404,6 +1408,10 @@ impl Tti for X86 {
 
     fn split_paths_at_o3(&self) -> bool {
         self.tuning.split_paths_at_o3
+    }
+
+    fn funcspec_min_function_size_at_o3(&self) -> Option<u32> {
+        self.tuning.funcspec_min_function_size_at_o3
     }
 
     /// `X86.td` gives `core2` and `x86-64` the `SandyBridgeModel`; the base
@@ -1737,6 +1745,10 @@ impl Tti for X86 {
     /// does not vectorize there.
     fn vectorizes_at_size(&self) -> bool {
         self.tuning.vectorize_at_size && (self.vector_values() || !self.word_vectors)
+    }
+
+    fn lsr_constant_setup_is_one(&self) -> bool {
+        self.tuning.lsr_constant_setup_is_one
     }
 
     fn should_maximize_vector_bandwidth(&self) -> bool {
@@ -2849,15 +2861,15 @@ impl Tti for X86 {
     }
 
     /// `lea` forms `base + index + displacement` in one instruction, from 16
-    /// bits up: there is no 8-bit `lea`. Not in long mode, which keeps the
-    /// pin's add: QB m64 was +208, +77, +38, +37 B at O1/O2/O3/Os and no fewer
-    /// instructions with it (2026-12-06; m32 -204 B over the four levels, m16
-    /// -2 B at -Os, kept).
+    /// bits up: there is no 8-bit `lea`. Taken in real mode and at 32-bit -Os;
+    /// at speed, and in long mode, the pin's add for the offset
+    /// (docs/working/lsr-lu2-drop-2026-12-07.md).
     fn address_form_adds_offsets(
         &self,
         bits: u32,
+        optsize: bool,
     ) -> bool {
-        bits >= 16 && !self.quad
+        bits >= 16 && (self.real_mode.is_some() || (optsize && !self.quad))
     }
 
     /// DEVIATE LU4: real mode keeps the loop as written where LSR's own model

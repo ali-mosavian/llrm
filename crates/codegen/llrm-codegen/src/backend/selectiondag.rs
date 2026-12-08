@@ -191,6 +191,7 @@ pub mod setcc_shift;
 pub mod stack_address;
 pub mod switchcg;
 pub mod target_calling;
+mod through_stack;
 #[cfg(test)]
 #[path = "../../../../target/llrm-x86-backend/src/unfold.rs"]
 pub mod unfold;
@@ -212,6 +213,9 @@ pub mod x86_vsetcc;
 #[cfg(test)]
 #[path = "../../../../target/llrm-x86-backend/src/x86_vshift.rs"]
 pub mod x86_vshift;
+#[cfg(test)]
+#[path = "../../../../target/llrm-x86-backend/src/x86_word_permute.rs"]
+pub mod x86_word_permute;
 #[cfg(test)]
 #[path = "../../../../target/llrm-x86-backend/src/x86isd.rs"]
 pub mod x86isd;

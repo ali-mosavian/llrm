@@ -1895,6 +1895,69 @@ fn an_m64_unpack_mask_of_two_inputs_is_one_punpck_not_the_stack() {
     }
 }
 
+/// A shuffle of one `<4 x i32>` or `<2 x i64>` (a reversal, the lanes of a
+/// pair swapped) was expanded to its lanes through the stack; `PSHUFD` is one
+/// instruction, with the immediate `getV4X86ShuffleImm` makes (`{0,0,1,1}` for
+/// a mask that fits it with an undef lane).
+#[test]
+fn an_m64_one_input_shuffle_of_dwords_is_one_pshufd_not_the_stack() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let cases: [(&str, &str); 3] = [
+        ("<4 x i32>", "<i32 3, i32 2, i32 1, i32 0>"),
+        ("<2 x i64>", "<i32 1, i32 0>"),
+        ("<4 x i32>", "<i32 0, i32 0, i32 undef, i32 1>"),
+    ];
+    for (ty, mask) in cases {
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %q) {{\n  %a = load {ty}, ptr %q, align 16\n  \
+             %s = shufflevector {ty} %a, {ty} poison, <{n} x i32> {mask}\n  store {ty} %s, ptr %p, align 16\n  ret void\n}}\n",
+            n = mask.matches("i32").count()
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let named = |name: &str| {
+            done.body
+                .insns()
+                .iter()
+                .filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name)))
+                .count()
+        };
+        assert_eq!(named("pshufd"), 1, "{ty} {mask}");
+        assert!(done.body.insns().len() <= 5, "{ty} {mask}: {} instructions", done.body.insns().len());
+    }
+}
+
+/// A shuffle taking two lanes of each `<4 x i32>` in no unpack order was
+/// expanded to its lanes through the stack; `lowerShuffleWithSHUFPS` is one
+/// `shufps`.
+#[test]
+fn an_m64_two_lanes_of_each_input_is_one_shufps_not_the_stack() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    for mask in ["<i32 1, i32 0, i32 6, i32 7>", "<i32 6, i32 7, i32 1, i32 0>"] {
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %q) {{\n  %a = load <4 x i32>, ptr %q, align 16\n  \
+             %r = getelementptr <4 x i32>, ptr %q, i64 1\n  %b = load <4 x i32>, ptr %r, align 16\n  \
+             %s = shufflevector <4 x i32> %a, <4 x i32> %b, <4 x i32> {mask}\n  \
+             store <4 x i32> %s, ptr %p, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let named = |name: &str| {
+            done.body
+                .insns()
+                .iter()
+                .filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name)))
+                .count()
+        };
+        assert_eq!(named("shufps"), 1, "{mask}");
+        assert!(done.body.insns().len() <= 6, "{mask}: {} instructions", done.body.insns().len());
+    }
+}
+
 /// `insertelement` at a variable index was refused ("an insertelement at a
 /// variable index"), so a vector filled lane by lane in a loop did not compile.
 /// The pin spills the vector, stores the lane at the clamped, scaled index and
@@ -2344,5 +2407,79 @@ entry:
             })
             .sum();
         assert_eq!(stored, bytes, "<{lanes} x {ty}> align {align}");
+    }
+}
+
+/// Word and byte shuffles of two inputs went lane by lane through the stack.
+/// Expected opcodes: pin llc (d1106deb71cc, x86_64) of each mask.
+#[test]
+fn an_m64_unpack_or_in_place_blend_of_words_and_bytes_stays_in_registers() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let cases: [(&str, [i32; 16], usize, &str); 5] = [
+        ("<8 x i16>", [0, 9, 2, 11, 4, 5, 14, 7, 0, 0, 0, 0, 0, 0, 0, 0], 8, "pandn"),
+        ("<16 x i8>", [16, 17, 18, 3, 4, 5, 6, 7, 8, 9, 10, 27, 28, 29, 30, 31], 16, "pandn"),
+        ("<16 x i8>", [0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23], 16, "punpcklbw"),
+        ("<8 x i16>", [0, 8, 1, 9, 2, 10, 3, 11, 0, 0, 0, 0, 0, 0, 0, 0], 8, "punpcklwd"),
+        ("<16 x i8>", [0, 1, 16, 17, 2, 3, 18, 19, 4, 5, 20, 21, 6, 7, 22, 23], 16, "punpcklwd"),
+    ];
+    for (ty, mask, lanes, opcode) in cases {
+        let mask = mask[..lanes].iter().map(|at| format!("i32 {at}")).collect::<Vec<_>>().join(", ");
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %q) {{\n  %a = load {ty}, ptr %q, align 16\n  \
+             %r = getelementptr {ty}, ptr %q, i64 1\n  %b = load {ty}, ptr %r, align 16\n  \
+             %s = shufflevector {ty} %a, {ty} %b, <{lanes} x i32> <{mask}>\n  store {ty} %s, ptr %p, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let named = |name: &str| {
+            done.body
+                .insns()
+                .iter()
+                .filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name)))
+                .count()
+        };
+        assert_eq!(named(opcode), 1, "{ty} {mask}");
+        assert!(done.body.insns().len() <= 9, "{ty} {mask}: {} instructions", done.body.insns().len());
+    }
+}
+
+/// A word or byte permute went through the stack or a general register lane by
+/// lane: any single input, a two-input mask with no unpack, a half of the byte
+/// pack that reads one input but carries two, and a word mask whose wider form
+/// nothing claims.
+#[test]
+fn an_m64_word_or_byte_permute_stays_in_vector_registers() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let cases: [(&str, &[i32], usize); 6] = [
+        ("<8 x i16>", &[3, 2, 1, 0, 4, 5, 6, 7], 4),
+        ("<8 x i16>", &[7, 6, 5, 4, 3, 2, 1, 0], 7),
+        ("<16 x i8>", &[1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14], 8),
+        ("<16 x i8>", &[0, 1, 2, 3, 4, 5, 6, 7, 12, 10, 13, 14, 14, 14, 15, 11], 22),
+        ("<8 x i16>", &[10, 1, 2, 2, 14, 7, 6, 7], 14),
+        ("<8 x i16>", &[8, 1, 2, 11, 12, 5, 14, 7], 10),
+    ];
+    for (ty, mask, most) in cases {
+        let lanes = mask.len();
+        let mask = mask.iter().map(|at| format!("i32 {at}")).collect::<Vec<_>>().join(", ");
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %q) {{\n  %a = load {ty}, ptr %q, align 16\n  \
+             %r = getelementptr {ty}, ptr %q, i64 1\n  %b = load {ty}, ptr %r, align 16\n  \
+             %s = shufflevector {ty} %a, {ty} %b, <{lanes} x i32> <{mask}>\n  store {ty} %s, ptr %p, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let named = |name: &str| {
+            done.body
+                .insns()
+                .iter()
+                .filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name)))
+                .count()
+        };
+        assert_eq!(named("movd"), 0, "{ty} {mask}");
+        assert!(done.body.insns().len() <= most, "{ty} {mask}: {} instructions", done.body.insns().len());
     }
 }

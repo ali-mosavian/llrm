@@ -24,4 +24,4 @@ Pin: d1106deb71cc. A computed-goto interpreter reaches one dispatch block from e
 ```
 llc -mtriple=m68k-unknown-linux-gnu -mcpu=M68020 -O1 X.ll -o - | grep -c jmp
 ```
-`crates/target/llrm-m68k/tests/dispatch_copies.rs` holds 3, 6 and 12 handlers; the pin gives 4, 7 and 13.
+`crates/target/llrm-m68k/tests/all/dispatch_copies.rs` holds 3, 6 and 12 handlers; the pin gives 4, 7 and 13.

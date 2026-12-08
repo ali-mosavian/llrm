@@ -419,6 +419,12 @@ pub struct Tuning {
     /// (`-fipa-icf`).
     pub merge_functions_at_size: bool,
     pub imul_at_size: bool,
+    /// A 32-bit multiply by a constant stays an `imul` where the pin's
+    /// `combineMul` makes two or more instructions of it. `x * {3,5,9}` stays
+    /// one `lea`, and a product `{3,5,9} << {1,2,3}` summed into an `add`
+    /// keeps the pin's chain, whose last step folds into the `add`. DEVIATE
+    /// SD447 (owner x86-m64, exit 2026-12-31): an `imul` is one instruction.
+    pub imul_over_chains: bool,
     /// At `-Os` a multiply by a constant in a block that runs more than once
     /// per run of the program (its frequency over its function's entry times
     /// how often the function's direct callers run it) is decomposed as the pin
@@ -467,6 +473,13 @@ pub struct Tuning {
     /// bench, the pin's instructions:u over ours: O3 1.044 (bintree 1.133)): a
     /// target takes it once measured; false: the pin's, none.
     pub split_paths_at_o3: bool,
+    /// `funcspec-min-function-size` at -O3 (the pin's is 500 instructions: a
+    /// smaller function is never specialized). DEVIATE FUNCSPEC-O3 (owner
+    /// x86-m64, exit 2026-12-31, cost +1080 B O3 m64 stackdeep; row
+    /// FUNCSPEC-O3): the small recursive functions of a speed program are the
+    /// ones it pays for (m64 -O3 instructions:u rectwo 0.49, fib 0.92, frames
+    /// 0.98; 250 cells geomean 0.9965, worst +0.12%). None: the pin's.
+    pub funcspec_min_function_size_at_o3: Option<u32>,
     /// `UnrollingPreferences::PartialThreshold`: what a partly unrolled loop
     /// (the runtime unroll, the unroll-and-jam outer count) may total; none:
     /// the pass's own, 150.
@@ -502,6 +515,12 @@ pub struct Tuning {
     /// wide (`slots::width_rule_allows`); false: the pin's `ColorSlot`,
     /// which shares any two slots whose ranges do not overlap.
     pub slots_loop_width_rule: bool,
+    /// DEVIATE LSR-CONST (owner x86-m64, exit 2026-12-31): a constant in a
+    /// formula's setup costs one, as in LLVM 20.1.8 (`getSetupCost`); the pin
+    /// charges it by `getIntImmCost` (a free 0 costs nothing), which makes
+    /// `{0,+,1}` beat `{-1,+,1}` where clang 20 keeps the post-incremented
+    /// index.
+    pub lsr_constant_setup_is_one: bool,
     /// Deviations CARRY-SI-M16 (exit 2026-12-31) and CARRY-SI-M64 (its own
     /// exit, at its site): the coalescer's slot indexes reach the allocator
     /// through the pre-RA scheduler with the entries its erased and moved
@@ -770,8 +789,8 @@ pub struct Tuning {
     pub add_to_or_disjoint: bool,
     /// `LoopVectorize` widens an `optsize` loop whose trip count VF divides
     /// (`isScalarEpilogueAllowed`). false: DEVIATE LV-OS (owner
-    /// llrm-target-x86-m64-b, exit 2026-12-03), the loop stays scalar: m64 -Os
-    /// bytes +5..+50% on 15 corpus files.
+    /// x86-m64, exit 2026-12-31), the loop stays scalar: the pin's rule is
+    /// +415 B on QB m64 -Os and +3,692 B on the C corpus (2026-12-07).
     pub vectorize_at_size: bool,
     /// The backend selects a vector `icmp`, `fcmp` and `select`
     /// (`Tti::selects_vector_compares`): the loop vectorizer widens the
@@ -1072,6 +1091,7 @@ impl Tuning {
         stores_merge_in_backend: false,
         lftr_any_stride: false,
         imul_at_size: false,
+        imul_over_chains: false,
         mul_chains_hot_at_size: false,
         rep_stos_at_size: false,
         rep_stos_at_size_max: 128,
@@ -1090,6 +1110,7 @@ impl Tuning {
         div_by_constant_size_cost: None,
         div_by_variable_size_cost: None,
         split_paths_at_o3: false,
+        funcspec_min_function_size_at_o3: None,
         unroll_partial_threshold: None,
         unroll_jam_partial_threshold: None,
         constant_hoisting: false,
@@ -1099,6 +1120,7 @@ impl Tuning {
         x87_zero_fill_at_size: false,
         slots_loop_width_rule: false,
         carry_slot_indexes: true,
+        lsr_constant_setup_is_one: false,
         address_reference_milliweight: 1000,
         unroll_recurrence_veto: false,
         threads_by_relation: false,
@@ -2207,6 +2229,7 @@ mod tests {
         assert_eq!(pin.div_by_constant_size_cost, None);
         assert_eq!(pin.div_by_variable_size_cost, None);
         assert!(!pin.split_paths_at_o3);
+        assert_eq!(pin.funcspec_min_function_size_at_o3, None);
         assert_eq!(pin.x87_stack_slots, None);
         assert!(!pin.x87_share_negated_products);
         assert!(!pin.unroll_promotion_fits_x87_stack);

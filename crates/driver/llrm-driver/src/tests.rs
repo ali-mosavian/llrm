@@ -2272,6 +2272,24 @@ fn a_static_function_is_entered_by_a_near_call() {
     assert!(listing.contains("call far ptr _taken@3"), "{listing}");
 }
 
+/// A near function's address made far was DGROUP and its offset, a pointer
+/// into the data segment: a call or a vector set through it ran data.
+#[test]
+fn a_near_functions_far_address_is_in_its_code_segment() {
+    let text = m16_ir(
+        "target datalayout = \"@m16-datalayout@-ni:2:3\"\n\
+                target triple = \"i386-unknown-unknown-code16\"\n\
+                @slot = global ptr addrspace(1) null\n\
+                define internal void @taken() addrspace(0) {\n  ret void\n}\n\
+                define void @f() addrspace(1) {\n  call addrspace(0) void @taken()\n  \
+                store ptr addrspace(1) addrspacecast (ptr @taken to ptr addrspace(1)), ptr @slot\n  ret void\n}\n",
+    );
+    let (built, _) = compiled(&flags(&["-m16", "-O0"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(listing.contains("seg _taken@3"), "{listing}");
+    assert!(!listing.contains("DGROUP"), "{listing}");
+}
+
 /// COFF spells `f` as `_f`: the debug info imported before the rename named a
 /// symbol that no longer existed, no function was described, and the writer
 /// refused "the line table's lines are in no function".
@@ -5602,13 +5620,12 @@ fn a_node_made_by_the_address_matcher_is_selected_after_its_user_at_m64() {
     assert!(listing.contains("*2]"), "{listing}");
 }
 
-/// At m64 `x * 10`, `x * 7` and `x * 5` are the pin's `combineMul` forms, no
-/// `imul`: `add; lea`, `lea; sub` and one `lea`. The pin's `llc -O2` on
-/// `y - x * c` (x86_64-unknown-linux-gnu) gives `addl; leal (,,4)`, `leal
-/// (,8); subl` and `leal (,,4)`; SD447, dropped in the same change as this
-/// test, had kept the `imul` for 10 and 7.
+/// The pin turns `x * 10` and `x * 7` into `lea; lea` and `lea; sub`: one more
+/// instruction and 3 B for 1 clock, a loss at one clock per two bytes
+/// (frames/histo -O2: +8 % / +13 % instructions). The `imul` stays;
+/// `x * 5` is one `lea` and stays that.
 #[test]
-fn a_multiply_by_10_7_or_5_is_the_pins_lea_form_at_m64() {
+fn a_multiply_by_10_or_7_stays_an_imul_and_by_5_a_lea_at_m64() {
     let listing = |c: u32| {
         let text = format!(
             "target datalayout = \"@m64-datalayout@\"\n\
@@ -5618,10 +5635,12 @@ fn a_multiply_by_10_7_or_5_is_the_pins_lea_form_at_m64() {
         let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), &text, "f").unwrap();
         llrm_codegen::backend::masm::text(&built).unwrap()
     };
-    for c in [10, 7, 5] {
+    for c in [10, 7] {
         let listing = listing(c);
-        assert!(listing.contains("lea") && !listing.contains("imul"), "{c}: {listing}");
+        assert!(listing.contains("imul") && !listing.contains("lea"), "{c}: {listing}");
     }
+    let five = listing(5);
+    assert!(five.contains("lea") && !five.contains("imul"), "{five}");
 }
 
 /// `x * 75` and `x * 10000` are an `imul` at m32 -O1..-O3: the

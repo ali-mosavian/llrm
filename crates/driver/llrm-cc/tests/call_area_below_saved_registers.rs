@@ -102,12 +102,12 @@ fn test_call_arguments_stored_from_sp_leave_the_saved_registers_whole() {
     }
 }
 
-/// The area kept every register off a shrink wrap: m32 `wrapped` pushed ESI
-/// and EDI at its entry for the hot path only (QuickrBasic's
-/// `lh_take_from_strings` at -Os and -O2). The cold path stores `take`'s
-/// argument at [esp] with nothing saved; the registers are saved past it.
+/// The cold path stores `take`'s argument at [esp], the frame's lowest bytes.
+/// The registers are pushed before it, as the pin's are: pushed after the
+/// call (m32 `wrapped` once was), they left `give_tail` and `take` 8 bytes off
+/// the stack's alignment.
 #[test]
-fn test_a_call_area_keeps_the_saves_off_the_cold_path() {
+fn test_a_call_area_follows_the_saves_a_call_is_aligned_by() {
     if !cfg!(target_arch = "x86_64") {
         return;
     }
@@ -126,7 +126,11 @@ fn test_a_call_area_keeps_the_saves_off_the_cold_path() {
             "{level}: premise: the cold path stores `take`'s argument at [esp]\n{}",
             body.join("\n")
         );
-        assert!(pushed > call, "{level}: a register is saved before the cold path's call\n{}", body.join("\n"));
+        assert!(
+            pushed.is_some() && pushed < call,
+            "{level}: the cold path calls before the saves\n{}",
+            body.join("\n")
+        );
         // The area's `sub` meets the locals' with nothing pushed between: one
         // adjustment (two cost 3 bytes more).
         let adjusts = |line: &String| line.trim().starts_with("sub") && line.contains("esp,");

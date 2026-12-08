@@ -512,8 +512,8 @@ impl llrm_target::Target for M64 {
                             // Pin order: visitADD's or-disjoint, then
                             // pushAddIntoCmovOfConsts; see Tuning.
                             add_to_or_disjoint: true,
-                            // DEVIATE LV-OS (owner llrm-target-x86-m64-b, exit
-                            // 2026-12-03): see Tuning.
+                            // DEVIATE LV-OS (owner x86-m64, exit 2026-12-31):
+                            // see Tuning.
                             vectorize_at_size: false,
                             // The selector has `pcmp*`, `cmpps`, `cmppd` and
                             // the mask select.
@@ -537,6 +537,9 @@ impl llrm_target::Target for M64 {
                             // keeps the 3-byte `imul` at -Os where the pin
                             // makes `mov; shl; sub` (x * 31). Row MUL-OS64.
                             imul_at_size: true,
+                            // DEVIATE SD447 (owner x86-m64, exit 2026-12-31):
+                            // see Tuning.
+                            imul_over_chains: true,
                             // DEVIATE INLINE-BARS-M64 (owner
                             // llrm-target-x86-m64-b, exit 2026-12-20): see
                             // `Tuning::inline_threshold_o1`. gcc's -O1 and -O2
@@ -582,6 +585,9 @@ impl llrm_target::Target for M64 {
                             // DEVIATE CARRY-SI-M64 (owner x86-m64, exit
                             // 2026-12-31): see Tuning.
                             carry_slot_indexes: false,
+                            // DEVIATE LSR-CONST (owner x86-m64, exit
+                            // 2026-12-31): see Tuning.
+                            lsr_constant_setup_is_one: true,
                             // DEVIATE RU-REC (owner x86-m64, exit 2026-12-31):
                             // see Tuning.
                             unroll_recurrence_veto: true,
@@ -704,6 +710,9 @@ impl llrm_target::Target for M64 {
                             div_by_variable_size_cost: Some(4),
                             // DEVIATE SP-O3 (owner x86-m64): see Tuning.
                             split_paths_at_o3: true,
+                            // DEVIATE FUNCSPEC-O3 (owner x86-m64, exit
+                            // 2026-12-31): see Tuning.
+                            funcspec_min_function_size_at_o3: Some(0),
                             ..llrm_mir::target::Tuning::PIN
                         })
                     })

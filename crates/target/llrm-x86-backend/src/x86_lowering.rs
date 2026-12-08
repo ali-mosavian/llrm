@@ -113,6 +113,11 @@ pub mod x86isd {
     pub const VSHL: ISD = ISD::Target(930);
     pub const VSRA: ISD = ISD::Target(936);
     pub const VSRL: ISD = ISD::Target(939);
+    /// `X86ISD::SHUFP`: two lanes of the first vector and two of the second,
+    /// by an `i8` target constant (`shufps`).
+    pub const SHUFP: ISD = ISD::Target(742);
+    /// `X86ISD::PSHUFHW`: the high four words by an `i8` target constant.
+    pub const PSHUFHW: ISD = ISD::Target(715);
     /// `X86ISD::PSHUFLW`: the low four words by an `i8` target constant.
     pub const PSHUFLW: ISD = ISD::Target(716);
     /// `X86ISD::ANDNP`: `~a & b` (`pandn`).
@@ -248,6 +253,8 @@ pub struct X86Lowering<'a> {
     /// DEVIATE X87-STATUS: an x87 compare's conditions test its status word
     /// (`LLRM_FSTATUS`, `LLRM_STATUS_TEST`) where the pin `sahf`s it.
     pub status_word_tests: bool,
+    /// `Tti::imul_over_chains` (DEVIATE SD447).
+    pub imul_over_chains: bool,
     /// What prices a constant multiply that `combineMul` leaves an `imul`
     /// (DEVIATE SD446-MUL-M16, m16 only); none keeps the pin's `imul`.
     pub profile: Option<MulPricing<'a>>,
@@ -680,26 +687,30 @@ impl CombineHooks for X86Lowering<'_> {
     ) -> Option<SDValue> {
         match dag.opcode(node) {
             ISD::Mul if self.imul_if_smaller && !self.hot_chains && dag.value_type(node) != EVT::I64 => {
-                combine_mul(dag, node, level, false, self.i16_mul_chains, self.profile).filter(|chain| {
-                    let imul = if dag.constant(dag.operand(node, 1)).is_some_and(|bits| {
-                        let bits = bits as u32 as i32;
-                        (-128..128).contains(&bits)
-                    }) {
-                        3
-                    } else {
-                        6
-                    };
-                    // A trailing `shl 1..3` whose users are all adds folds into
-                    // the address's scale (`t[3 * i]` as
-                    // `[t + r*4]`): no bytes of its own.
-                    let scale =
-                        |shift: SDValue| dag.constant(dag.operand(shift, 1)).is_some_and(|by| (1..=3).contains(&by));
-                    let folds = dag.opcode(*chain) == ISD::Shl
-                        && scale(*chain)
-                        && dag.users(node).all(|user| dag.opcode(SDValue { node: user, res: 0 }) == ISD::Add);
-                    let body = if folds { dag.operand(*chain, 0) } else { *chain };
-                    chain_bytes(dag, body, dag.operand(node, 0)) <= imul
-                })
+                combine_mul(dag, node, level, false, self.i16_mul_chains, self.imul_over_chains, self.profile).filter(
+                    |chain| {
+                        let imul = if dag.constant(dag.operand(node, 1)).is_some_and(|bits| {
+                            let bits = bits as u32 as i32;
+                            (-128..128).contains(&bits)
+                        }) {
+                            3
+                        } else {
+                            6
+                        };
+                        // A trailing `shl 1..3` whose users are all adds folds
+                        // into the address's scale
+                        // (`t[3 * i]` as `[t + r*4]`):
+                        // no bytes of its own.
+                        let scale = |shift: SDValue| {
+                            dag.constant(dag.operand(shift, 1)).is_some_and(|by| (1..=3).contains(&by))
+                        };
+                        let folds = dag.opcode(*chain) == ISD::Shl
+                            && scale(*chain)
+                            && dag.users(node).all(|user| dag.opcode(SDValue { node: user, res: 0 }) == ISD::Add);
+                        let body = if folds { dag.operand(*chain, 0) } else { *chain };
+                        chain_bytes(dag, body, dag.operand(node, 0)) <= imul
+                    },
+                )
             }
             ISD::Mul if dag.value_type(node).is_vector() => {
                 if self.sse2 {
@@ -708,9 +719,15 @@ impl CombineHooks for X86Lowering<'_> {
                     None
                 }
             }
-            ISD::Mul => {
-                combine_mul(dag, node, level, self.min_size && !self.hot_chains, self.i16_mul_chains, self.profile)
-            }
+            ISD::Mul => combine_mul(
+                dag,
+                node,
+                level,
+                self.min_size && !self.hot_chains,
+                self.i16_mul_chains,
+                self.imul_over_chains,
+                self.profile,
+            ),
             ISD::SetCC => combine_integer_setcc(dag, node, level),
             ISD::Add => combine_add(dag, node),
             ISD::Or => combine_compare_equal(dag, node, self.sse2, self.zext_free)
@@ -4106,6 +4123,7 @@ fn combine_mul(
     level: CombineLevel,
     min_size: bool,
     i16_chains: bool,
+    imul_over_chains: bool,
     profile: Option<MulPricing<'_>>,
 ) -> Option<SDValue> {
     let vt = dag.value_type(node);
@@ -4136,6 +4154,14 @@ fn combine_mul(
     let single_add_user = dag.users(node).count() == 1
         && dag.users(node).next().map(|user| dag.opcode(SDValue { node: user, res: 0 })) == Some(ISD::Add);
     let amount = bits & llrm_codegen::backend::selectiondag::fold::mask(width);
+    // DEVIATE SD447: one `lea`, or a chain whose last step is the `add`'s
+    // scale, is the pin's; any longer chain stays the `imul`.
+    let summed = signed > 0
+        && single_add_user
+        && [3u128, 5, 9].iter().any(|base| abs % base == 0 && matches!(abs / base, 2 | 4 | 8));
+    if imul_over_chains && vt == EVT::I32 && !matches!(abs, 3 | 5 | 9) && !summed {
+        return None;
+    }
     let mut new_mul = pin_mul_expr(abs, signed < 0, amount, single_add_user).map(|expr| expr.build(dag, x, vt));
     // DEVIATE SD446-MUL-M16: where the pin keeps `imul`, the sheet's cheaper
     // chain.
@@ -4763,14 +4789,15 @@ pub(crate) fn reinterpreted(
     if dag.value_type(value) == vt { value } else { dag.get_node(ISD::BitCast, vt, &[value]) }
 }
 
-/// `LowerEXTEND_VECTOR_INREG` ([pin]) for a 128-bit integer source: each step
-/// interleaves the lanes with zeros (`punpckl*`, `punpckh*`), or for a sign
-/// extension with themselves and then shifts arithmetically right by the lane
-/// width (a 32-bit lane, with no `psraq`, interleaves with its own sign, `psrad
-/// 31`). The halves, low first, are the parts of the result.
+/// `LowerEXTEND_VECTOR_INREG` ([pin]) for a 128-bit integer source. A zero
+/// extension interleaves the lanes with zeros (`punpckl*`, `punpckh*`) at each
+/// width. A sign extension interleaves them up to the result's width, 32 bits
+/// at most, which leaves each source lane in the high bits; one `psra` brings
+/// it down, and a 64-bit lane, with no `psraq`, takes its high half from
+/// `pcmpgtd` against zero. The halves, low first, are the parts of the result.
 ///
 /// [pin]:
-/// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L24800
+/// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L26176
 fn lower_vector_extend(
     dag: &mut SelectionDAG,
     node: SDValue,
@@ -4784,41 +4811,55 @@ fn lower_vector_extend(
     let signed = dag.opcode(node) == ISD::SignExtend;
     let mut parts = vec![source];
     let mut lane = from;
-    while lane < to {
-        let wider = v128(lane * 2);
+    let unpacked = if signed { to.min(32) } else { to };
+    while lane < unpacked {
         let step = v128(lane);
-        let zero_lane = dag.get_constant(0, step.element());
-        let zeros = dag.get_splat_build_vector(step, zero_lane);
+        // The other lane of each pair: zero, or for a sign extension the lane
+        // itself, which the shift drops. The pin leaves it undefined;
+        // floatalloc reads no undefined register.
+        let zeros = (!signed).then(|| {
+            let zero_lane = dag.get_constant(0, step.element());
+            dag.get_splat_build_vector(step, zero_lane)
+        });
         parts = parts
             .into_iter()
             .flat_map(|part| {
-                // A sign extension pairs a lane with its sign: itself for lanes
-                // that `psra` reaches (the shift then
-                // leaves the sign), the `psrad 31` mask for 32 bits.
-                let second = match (signed, lane) {
-                    (false, _) => zeros,
-                    (true, 32) => {
-                        let by = dag.get_constant_with(31, EVT::I8, true, false);
-                        dag.get_node(x86isd::VSRAI, step, &[part, by])
-                    }
-                    (true, _) => part,
-                };
-                let (low, high) = (
-                    dag.get_node(x86isd::UNPCKL, step, &[part, second]),
-                    dag.get_node(x86isd::UNPCKH, step, &[part, second]),
-                );
-                [low, high].map(|half| {
-                    let half = reinterpreted(dag, wider, half);
-                    if signed && lane < 32 {
-                        let by = dag.get_constant_with(u128::from(lane), EVT::I8, true, false);
-                        dag.get_node(x86isd::VSRAI, wider, &[half, by])
-                    } else {
-                        half
-                    }
+                let second = zeros.unwrap_or(part);
+                [x86isd::UNPCKL, x86isd::UNPCKH].map(|unpack| {
+                    let half = dag.get_node(unpack, step, &[part, second]);
+                    reinterpreted(dag, v128(lane * 2), half)
                 })
             })
             .collect();
         lane *= 2;
+    }
+    if signed {
+        let shift = unpacked - from;
+        let dwords = v128(32);
+        parts = parts
+            .into_iter()
+            .flat_map(|part| {
+                let down = match shift {
+                    0 => part,
+                    _ => {
+                        let by = dag.get_constant_with(u128::from(shift), EVT::I8, true, false);
+                        dag.get_node(x86isd::VSRAI, v128(unpacked), &[part, by])
+                    }
+                };
+                if to <= 32 {
+                    return vec![down];
+                }
+                let zero_lane = dag.get_constant(0, dwords.element());
+                let zeros = dag.get_splat_build_vector(dwords, zero_lane);
+                let sign = dag.get_node(x86isd::PCMPGT, dwords, &[zeros, part]);
+                [x86isd::UNPCKL, x86isd::UNPCKH]
+                    .map(|unpack| {
+                        let pair = dag.get_node(unpack, dwords, &[down, sign]);
+                        reinterpreted(dag, v128(64), pair)
+                    })
+                    .to_vec()
+            })
+            .collect();
     }
     Some(if parts.len() == 1 { parts[0] } else { dag.get_node(ISD::ConcatVectors, vt, &parts) })
 }

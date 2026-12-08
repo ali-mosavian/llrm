@@ -194,6 +194,12 @@ impl<const ADDRESS_FIRST: bool, const ARGUMENT_REMAT: bool, const GLOBAL_COPIES:
         matches!(inst.kind, crate::mfunc::Kind::Op("JMP32j" | "JMP32kw"))
     }
 
+    /// The word table is laid after its `jmp` ([`crate::wordtable`]): a copy of
+    /// the jump is a second table of the same name.
+    fn is_not_duplicable(inst: &llrm_spike_mf::Inst) -> bool {
+        inst.kind == crate::mfunc::Kind::Op(crate::dagisel::wordjump::NAME)
+    }
+
     fn flags_register() -> Option<RegId> {
         Some(reg::CCR)
     }
