@@ -369,7 +369,7 @@ fn vectors_widened_or_narrowed_across_registers_use_unpack_and_pack() {
     let text = assembly_of("lv_casts.c", "x86_64-linux", "-O2");
     assert!(body(&text, "z8_32").contains("punpcklwd"), "{text}");
     assert!(body(&text, "t32_8").contains("packuswb"), "{text}");
-    assert!(body(&text, "s32_64").contains("psrad"), "{text}");
+    assert!(body(&text, "s32_64").contains("pcmpgtd"), "{text}");
 }
 
 /// A byte table computed in 32-bit lanes stayed a scalar loop because `trunc
@@ -527,4 +527,16 @@ fn a_loop_dividing_by_a_constant_is_vectorized_at_o2() {
     }
     let variable = body(&text, "div_variable");
     assert!(variable.contains("idiv") && !variable.contains("xmm"), "{variable}");
+}
+
+/// LSR charged a constant in a setup by `getIntImmCost` (a free 0 costs
+/// nothing), so the strlen loop started at 0 and copied the index before
+/// bumping it (`mov ecx, eax; inc eax; cmp [rdi+rcx]`, 4 a trip) where clang 20
+/// starts at -1 and indexes with the bumped register (3 a trip): strlen_idiom
+/// 2,895 against 2,759 Ir.
+#[test]
+fn a_loop_to_the_terminator_indexes_with_the_bumped_register() {
+    let text = assembly_of("lsr_strlen.c", "x86_64-linux", "-O2");
+    let len = body(&text, "len");
+    assert!(len.contains("[rdi+rax") && !len.contains("[rdi+rcx"), "{len}");
 }
