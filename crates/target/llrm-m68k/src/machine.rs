@@ -276,6 +276,17 @@ fn size_letter(bits: u32) -> Option<char> {
 }
 
 impl Tti for M68k {
+    /// DEVIATE M68K-CONST-COPY-IMM (owner m68k, exit 2026-12-31): a copy from
+    /// a constant global stores its bytes as immediates. The pin keeps the
+    /// default and loads from the data: QB was +18 to +164 B per level.
+    fn converts_constant_load_to_int_imm(
+        &self,
+        _value: u128,
+        _bits: u32,
+    ) -> bool {
+        true
+    }
+
     /// The -O1 bar of `Tuning::inline_threshold_o1`; -O2 and -O3 keep the
     /// pass's own.
     fn inline_threshold_at_level(

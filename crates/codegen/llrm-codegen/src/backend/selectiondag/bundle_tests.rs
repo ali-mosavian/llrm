@@ -109,6 +109,15 @@ fn flat(
 
 /// The blocks of each function, ours and the pin's, as sorted dumps.
 pub(super) fn ours(text: &str) -> std::collections::BTreeMap<String, Vec<String>> {
+    ours_with(text, None)
+}
+
+/// `ours` for a target that has a `Tti`: the hooks the pin's X86 answers (a
+/// constant copy is immediates).
+pub(super) fn ours_with(
+    text: &str,
+    tti: Option<std::rc::Rc<dyn llrm_mir::tti::Tti>>,
+) -> std::collections::BTreeMap<String, Vec<String>> {
     let text: String =
         text.lines().filter(|line| !line.starts_with("target triple")).map(|line| format!("{line}\n")).collect();
     let mut module = llrm_mir::parse::module(&text).unwrap_or_else(|error| panic!("{error}"));
@@ -130,7 +139,8 @@ pub(super) fn ours(text: &str) -> std::collections::BTreeMap<String, Vec<String>
                 &layout,
                 &BuilderTarget::for_pointer_bits(32)
                     .with_libcalls(&["memcpy", "memmove", "memset"])
-                    .with_stack_alignment(16),
+                    .with_stack_alignment(16)
+                    .with_tti(tti.clone()),
                 &llrm_x86_m32::M32,
                 &convention,
                 &mut info,

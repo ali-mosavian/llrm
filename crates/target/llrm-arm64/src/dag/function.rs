@@ -256,6 +256,15 @@ pub fn select_function_in(
         .with_tail_calls(llrm_support::env_var("LLRM_TAIL_CALLS").is_none_or(|value| value != "0"))
         .with_zext_free(is_zext_free);
     let mut info = FunctionLoweringInfo::new(function);
+    llrm_codegen::backend::selectiondag::builder::raise_copy_destinations(
+        module,
+        function,
+        layout,
+        &target,
+        &Aarch64Arch,
+        &convention,
+        &mut info,
+    );
     let mut frame = static_frame(module, function, layout, &mut info)?;
     let mut selected = Vec::new();
     let declared: Vec<(llrm_mir::MetadataId, u32)> = function
@@ -480,7 +489,7 @@ fn static_frame(
         };
         let types = &module.context.types;
         let size = layout.alloc_size(types, allocated) * count;
-        let align = layout.pref_align(types, allocated).max(u64::from(align.unwrap_or(1)));
+        let align = info.alloca_align(value, layout.pref_align(types, allocated).max(u64::from(align.unwrap_or(1))));
         sizes.push((value, size as i64, align as i64));
     }
     sizes.sort_by_key(|(value, _, _)| info.static_allocas[value]);

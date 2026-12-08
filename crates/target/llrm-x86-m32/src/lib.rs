@@ -119,7 +119,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         pushes_pad_at_size: true,
         // DEVIATE X87-FCMP-AH at -O1 (owner x87-c, exit 2026-11-24): `sahf`,
         // not `test ah`, where bytes are held: x_ld_cmp3 O1 184 -> 180 B. m16
-        // O1 keeps the test until its counted cells are judged.
+        // keeps `sahf` too: the test is a tie at its speed rate.
         keeps_sahf_where_bytes_are_held: true,
         // DEVIATE RL-EXITING-LATCH (owner x86-m32, exit
         // 2026-12-22): `LoopRotate` also rotates a loop whose latch exits when

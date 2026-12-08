@@ -130,6 +130,17 @@ impl Default for Mos6502 {
 }
 
 impl Tti for Mos6502 {
+    /// DEVIATE 6502-CONSTCOPY-IMM (owner 6502, exit 2026-12-31): the pin's
+    /// default loads a constant copy from its data; here `lda #` per byte is
+    /// shorter (struct_of_bytes_field -O2: 243 B against 293).
+    fn converts_constant_load_to_int_imm(
+        &self,
+        _value: u128,
+        _bits: u32,
+    ) -> bool {
+        true
+    }
+
     /// No jump through a register: `indirectbr` is a `switch` over block
     /// numbers (`IndirectBrExpandPass`).
     fn expands_indirect_br(&self) -> bool {
