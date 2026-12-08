@@ -2686,6 +2686,11 @@ pub trait Tti {
         None
     }
 
+    /// `Tuning::funcspec_min_function_size_at_o3`.
+    fn funcspec_min_function_size_at_o3(&self) -> Option<u32> {
+        None
+    }
+
     /// Whether the target takes gcc's path splitting at `-O3`
     /// (`Tuning::split_paths_at_o3`).
     fn split_paths_at_o3(&self) -> bool {
@@ -4028,10 +4033,12 @@ pub trait Tti {
     /// Whether the target adds registers and an immediate in one instruction
     /// whatever the use (x86's `lea`): an unfolded offset beside two or more
     /// registers then costs no add of its own, for a value of `bits` bits.
+    /// `optsize` is the function's, for a target that holds this only at -Os.
     /// DEVIATE LU2 (`lsr_use.rs`).
     fn address_form_adds_offsets(
         &self,
         _bits: u32,
+        _optsize: bool,
     ) -> bool {
         false
     }

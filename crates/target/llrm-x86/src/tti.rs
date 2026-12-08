@@ -1406,6 +1406,10 @@ impl Tti for X86 {
         self.tuning.split_paths_at_o3
     }
 
+    fn funcspec_min_function_size_at_o3(&self) -> Option<u32> {
+        self.tuning.funcspec_min_function_size_at_o3
+    }
+
     /// `X86.td` gives `core2` and `x86-64` the `SandyBridgeModel`; the base
     /// `getUnrollingPreferences` then enables partial and runtime unrolling
     /// (`Tti::get_unrolling_preferences`):
@@ -2859,15 +2863,15 @@ impl Tti for X86 {
     }
 
     /// `lea` forms `base + index + displacement` in one instruction, from 16
-    /// bits up: there is no 8-bit `lea`. Not in long mode, which keeps the
-    /// pin's add: QB m64 was +208, +77, +38, +37 B at O1/O2/O3/Os and no fewer
-    /// instructions with it (2026-12-06; m32 -204 B over the four levels, m16
-    /// -2 B at -Os, kept).
+    /// bits up: there is no 8-bit `lea`. Taken in real mode and at 32-bit -Os;
+    /// at speed, and in long mode, the pin's add for the offset
+    /// (docs/working/lsr-lu2-drop-2026-12-07.md).
     fn address_form_adds_offsets(
         &self,
         bits: u32,
+        optsize: bool,
     ) -> bool {
-        bits >= 16 && !self.quad
+        bits >= 16 && (self.real_mode.is_some() || (optsize && !self.quad))
     }
 
     /// DEVIATE LU4: real mode keeps the loop as written where LSR's own model

@@ -615,11 +615,12 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE MERGEFUNC-OS-M68K (owner m68k, exit 2026-11-24; z80 and x86 m32
+    /// DEVIATE MERGEFUNC-OS-M68K (owner m68k, exit 2026-12-31; z80 and x86 m32
     /// have it): `MergeFunctions` is off in the pin's pipeline; at -Os two
     /// functions of one body are one, the other a `bra` to it. gcc's
     /// `-fipa-icf` folds them (shift_int32_variable: `shl`/`shl2`,
-    /// `shr`/`shr2`, `sar`/`sar2`).
+    /// `shr`/`shr2`, `sar`/`sar2`). Without it (2026-12-07): -Os +2.7 KB
+    /// corpus, +184/+194 B QuickrBasic (68000/68020).
     fn merge_functions_at_size(&self) -> bool {
         true
     }
