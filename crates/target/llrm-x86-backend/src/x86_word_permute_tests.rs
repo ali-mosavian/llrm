@@ -7,7 +7,8 @@ fn run(steps: &[Step]) -> [i32; 8] {
     for step in steps {
         let old = words;
         let mut take = |mask: &[i32; 4], base: usize, width: usize| {
-            let splat = mask.iter().copied().find(|&at| at >= 0).filter(|&first| mask.iter().all(|&at| at < 0 || at == first));
+            let splat =
+                mask.iter().copied().find(|&at| at >= 0).filter(|&first| mask.iter().all(|&at| at < 0 || at == first));
             for lane in 0..4 {
                 let from = splat.unwrap_or(if mask[lane] < 0 { lane as i32 } else { mask[lane] }) as usize;
                 for part in 0..width {

@@ -1,6 +1,7 @@
 //! `lowerVECTOR_SHUFFLE` for the 128-bit integer vectors on SSE2: the unpack
-//! masks (`lowerShuffleWithUNPCK`, after the widening) and the compaction masks ([L16370][pin]): a shuffle that keeps every 2nd, 4th
-//! or 8th lane, which is how a vector of wide lanes is truncated.
+//! masks (`lowerShuffleWithUNPCK`, after the widening) and the compaction masks
+//! ([L16370][pin]): a shuffle that keeps every 2nd, 4th or 8th lane, which is
+//! how a vector of wide lanes is truncated.
 //!
 //! - `lowerShuffleWithPACK`: the mask is `packus`/`packss` of the inputs when
 //!   their high bits are known zero (bytes: always, by the mask below) or all
@@ -320,24 +321,13 @@ enum Claim {
 enum BytePlan {
     /// `lowerShuffleAsBitRotate`: each group of `group` bytes rotated, by two
     /// shifts and an `or`.
-    Rotate {
-        group: u32,
-        by: u32,
-    },
+    Rotate { group: u32, by: u32 },
     /// `tryToWidenViaDuplication`: words placed, each byte doubled by an
     /// unpack with itself, words placed again.
-    Duplicate {
-        before: [i32; 8],
-        high: bool,
-        used: [bool; 2],
-        after: [i32; 8],
-    },
+    Duplicate { before: [i32; 8], high: bool, used: [bool; 2], after: [i32; 8] },
     /// The bytes as words (cleared of their high bytes when all are even,
     /// unpacked with zero otherwise), each half permuted, `packuswb`.
-    Pack {
-        even: bool,
-        halves: [[i32; 8]; 2],
-    },
+    Pack { even: bool, halves: [[i32; 8]; 2] },
 }
 
 /// `matchShuffleAsBitRotate` of bytes: the first group size (2, 4, 8) in which
@@ -346,10 +336,14 @@ enum BytePlan {
 fn byte_rotation(mask: &[i32]) -> Option<BytePlan> {
     for group in [2, 4, 8] {
         let by = (1..group).find(|&by| {
-            mask.iter().enumerate().all(|(i, &at)| {
-                let (base, within) = (i as i32 / group * group, i as i32 % group);
-                at < 0 || at == base + (within + group - by) % group
-            })
+            mask.iter()
+                .enumerate()
+                .all(
+                    |(i, &at)| {
+                        let (base, within) = (i as i32 / group * group, i as i32 % group);
+                        at < 0 || at == base + (within + group - by) % group
+                    },
+                )
         });
         if let Some(by) = by {
             return (by % 2 == 1).then_some(BytePlan::Rotate { group: group as u32, by: by as u32 });
@@ -516,9 +510,10 @@ fn shuffle_claim(
 ) -> Option<Claim> {
     let lanes = mask.len() as i32;
     let bits = vt.element().size_in_bits();
-    if !matches!(vt, EVT::Simple(MVT::V16I8 | MVT::V8I16 | MVT::V4I32 | MVT::V2I64))
-        || mask.iter().all(|&at| at < 0)
-    {
+    if !matches!(
+        vt,
+        EVT::Simple(MVT::V16I8 | MVT::V8I16 | MVT::V4I32 | MVT::V2I64)
+    ) || mask.iter().all(|&at| at < 0) {
         return None;
     }
     let single = mask.iter().all(|&at| at < lanes);
@@ -560,10 +555,14 @@ fn shuffle_claim(
     .find(|(expected, _, _)| mask == **expected)
     .map(|(_, high, commuted)| Claim::Instruction { high, swap: canonical ^ commuted });
     // The blend reads the mask as written: its mask is of the first input.
-    unpack.or_else(|| single_shufps(&mask, canonical)).or_else(|| {
-        let written = commuted_back(canonical, &mask);
-        bit_blend(bits, &written).or_else(|| merge(bits, &written))
-    })
+    unpack
+        .or_else(|| single_shufps(&mask, canonical))
+        .or_else(
+            || {
+                let written = commuted_back(canonical, &mask);
+                bit_blend(bits, &written).or_else(|| merge(bits, &written))
+            },
+        )
 }
 
 fn merge(
