@@ -2696,6 +2696,23 @@ fn an_m64_select_with_a_zero_arm_is_one_pandn() {
     }
 }
 
+/// A word lane's index into memory kept a `movzx` after the `pextrw`, which had
+/// already cleared the high half. Pin llc (d1106deb71cc): `pextrw`, then the
+/// load.
+#[test]
+fn an_m64_word_lane_used_as_an_index_is_not_extended_again() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+        define i32 @f(ptr %p, ptr %t) {\n  %a = load <8 x i16>, ptr %p, align 16\n  \
+        %s = add <8 x i16> %a, %a\n  %e = extractelement <8 x i16> %s, i64 5\n  %i = zext i16 %e to i64\n  \
+        %q = getelementptr i32, ptr %t, i64 %i\n  %v = load i32, ptr %q, align 4\n  ret i32 %v\n}\n";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+    assert!(names.contains(&"pextrw") && !names.contains(&"movzx"), "{names:?}");
+}
+
 /// A word lane was read by `pshufd`, `movd` and a shift, a seventh of what
 /// `voices` lost to its vectorized comb positions. Pin llc (d1106deb71cc,
 /// x86_64): one `pextrw $5` and no `pshufd` or shift.
@@ -2711,4 +2728,23 @@ fn an_m64_word_lane_is_read_by_pextrw() {
     let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
     let count = |name: &str| names.iter().filter(|&&n| n == name).count();
     assert_eq!((count("pextrw"), count("pshufd"), count("shr")), (1, 0, 0), "{names:?}");
+}
+
+/// All ones of bytes, words or quadwords had no pattern once it was kept out of
+/// the constant pool: `CannotSelect("BuildVector")` in four programs.
+#[test]
+fn an_m64_vector_of_ones_of_any_lane_width_is_pcmpeqd() {
+    for (lanes, element) in [(16, "i8"), (8, "i16"), (2, "i64")] {
+        let ones = vec![format!("{element} -1"); lanes].join(", ");
+        let text = format!(
+            "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+             define void @f(ptr %p) {{\n  store <{lanes} x {element}> <{ones}>, ptr %p, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let insns = done.body.insns();
+        let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+        assert_eq!(names.iter().filter(|&&n| n == "pcmpeqd").count(), 1, "{element}: {names:?}");
+    }
 }

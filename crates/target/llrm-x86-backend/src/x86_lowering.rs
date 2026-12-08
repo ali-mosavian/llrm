@@ -4497,13 +4497,17 @@ fn lower_build_vector_splat(
 ) -> Option<SDValue> {
     let vt = dag.value_type(node);
     let lanes = dag.node(node).ops.clone();
-    // `ISD::isBuildVectorAllZeros`, `isBuildVectorAllOnes`: legal as they are;
-    // isel selects `V_SET0` (`xorps`) and `V_SETALLONES` (`pcmpeqd`), no pool
-    // entry.
-    if lanes.iter().all(|lane| dag.is_undef(*lane) || dag.constant(*lane) == Some(0))
-        || dag.is_build_vector_all(node, true)
-    {
+    // `ISD::isBuildVectorAllZeros`: legal as it is; isel selects `V_SET0`
+    // (`xorps`), no pool entry.
+    if lanes.iter().all(|lane| dag.is_undef(*lane) || dag.constant(*lane) == Some(0)) {
         return Some(node);
+    }
+    // `getOnesVector`: all ones is the `v4i32` isel selects as `V_SETALLONES`
+    // (`pcmpeqd`), bit cast to the type.
+    if vt.size_in_bits() == 128 && dag.is_build_vector_all(node, true) {
+        let four = EVT::Simple(MVT::V4I32);
+        let ones = dag.get_constant(u128::MAX, four);
+        return Some(if vt == four { ones } else { dag.get_node(ISD::BitCast, vt, &[ones]) });
     }
     let first = *lanes.first()?;
     // `LowerBUILD_VECTOR`, one non-zero lane and it is lane 0: `movd`/`movq`
@@ -4698,6 +4702,9 @@ fn lower_extract_vector_elt(
     if bits == 16 && (lane != 0 || extended) {
         let at = dag.get_constant_with(u128::from(lane), EVT::I8, true, false);
         let word = dag.get_node(x86isd::PEXTRW, EVT::I32, &[vector, at]);
+        // `computeKnownBitsForTargetNode`: `pextrw` clears the high half.
+        let narrow = dag.get_value_type_node(EVT::I16);
+        let word = dag.get_node(ISD::AssertZext, EVT::I32, &[word, narrow]);
         return Some(dag.get_any_ext_or_trunc(word, result));
     }
     if bits == 64 {
