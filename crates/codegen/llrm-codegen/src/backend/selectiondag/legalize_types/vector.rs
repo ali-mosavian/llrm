@@ -646,10 +646,11 @@ impl TypeLegalizer<'_> {
             }
             // `SplitVecOp_EXTRACT_VECTOR_ELT`, a variable index: the vector
             // is stored, and the store splits in its turn.
-            ISD::ExtractElement if at == 0 && self.dag.constant(self.dag.operand(node, 1)).is_none() => self
-                .dag
-                .extract_through_stack(node)
-                .ok_or_else(|| unsupported("split extract of lanes with no address"))?,
+            ISD::ExtractElement if at == 0 && self.dag.constant(self.dag.operand(node, 1)).is_none() => {
+                let ty = self.dag.value_type(operand);
+                let what = "split extract of lanes with no address";
+                self.dag.extract_through_stack(node).ok_or(LegalizeError::Unsupported { op, ty, what })?
+            }
             // A constant index.
             ISD::ExtractElement if at == 0 => {
                 let index = self.dag.operand(node, 1);
