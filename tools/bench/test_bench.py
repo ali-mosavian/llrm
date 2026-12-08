@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 os.environ.setdefault("LG_GUARDED", "1")
 import bench  # noqa: E402
 
-BASE = {"instructions": 100, "memory_operands": 40}
+BASE = {"instructions": 100, "memory_operands": 40, "code_bytes": 50}
 
 
 def scratch_dir():
@@ -50,13 +50,13 @@ class GateTests(unittest.TestCase):
 
     def test_a_worse_count_fails(self):
         """The reason the gate exists: +10k instructions on one benchmark showed only as a total in a PR body."""
-        problems = bench.against("textfill c -O2", {"instructions": 101, "memory_operands": 40}, BASE, level="O2")
+        problems = bench.against("textfill c -O2", {"instructions": 101, "memory_operands": 40, "code_bytes": 50}, BASE, level="O2")
         self.assertEqual(len(problems), 1)
         self.assertIn("(worse)", problems[0])
 
     def test_a_better_count_passes_and_is_the_next_base(self):
         """A better count failed until someone blessed it into expected.toml: every PR that moved a count edited the file and conflicted with the next."""
-        self.assertEqual(bench.against("x", {"instructions": 100, "memory_operands": 39}, BASE, level="O2"), [])
+        self.assertEqual(bench.against("x", {"instructions": 100, "memory_operands": 39, "code_bytes": 50}, BASE, level="O2"), [])
 
     def test_a_row_with_no_base_is_not_judged(self):
         """A new program has no base to be worse than."""
@@ -126,7 +126,7 @@ class BlessTests(unittest.TestCase):
 class ReferenceTests(unittest.TestCase):
     """llrm against the reference compilers, through the gate's own entry point."""
 
-    LLRM = {"instructions": 100, "memory_operands": 40, "kernel_ms": 1.0}
+    LLRM = {"instructions": 100, "memory_operands": 40, "code_bytes": 50, "kernel_ms": 1.0}
     BCC = {"instructions": 120, "memory_operands": 50, "kernel_ms": 1.2}
 
     def run_gate(self, measured: dict, extra: list[str] = ()) -> tuple[int, str]:
@@ -319,8 +319,9 @@ class SizeTests(unittest.TestCase):
         for counter in ("data_bytes", "bss_bytes"):
             self.assertIn("(worse)", bench.against("x", SIZED | {counter: SIZED[counter] + 1}, SIZED, level="Os")[0])
 
-    def test_a_counter_the_base_lacks_is_not_judged(self):
-        self.assertEqual(bench.against("x", dict(SIZED), {"instructions": 100, "memory_operands": 40}, level="O2"), [])
+    def test_a_size_the_base_lacks_is_unmeasured_and_fails(self):
+        problems = bench.against("x", dict(SIZED), {"instructions": 100, "memory_operands": 40}, level="O2")
+        self.assertEqual(problems, ["x: unmeasured: base has no code_bytes (not judged; regenerate the base)"])
 
     def test_a_real_clock_rise_under_a_base_without_the_column_is_still_raised(self):
         """A rise of 5 clocks against a base with no layout_clocks, the new side running 10 pad nops: the pad may or may not explain it, so the
@@ -952,7 +953,7 @@ def test_two_prs_that_each_change_one_rows_count_are_judged_each_on_its_own_delt
     fib = bench.BENCH / "fib"
 
     def counts(instructions):
-        return {("fib", one.language, "O2"): {"instructions": instructions, "memory_operands": 40} if one.language == "c" else {"skip": "no"} for one in bench.variants(fib)}
+        return {("fib", one.language, "O2"): {"instructions": instructions, "memory_operands": 40, "code_bytes": 50} if one.language == "c" else {"skip": "no"} for one in bench.variants(fib)}
 
     base_a, base_b = counts(100), counts(90)  # base_b: after the first PR landed, 100 -> 90
     first, second = counts(90), counts(95)  # the second branched from the old base: 100 -> 95
@@ -1004,7 +1005,7 @@ def test_a_pr_that_makes_a_row_worse_than_its_base_fails_and_only_a_waiver_for_t
     fib = bench.BENCH / "fib"
 
     def rows(instructions):
-        return {("fib", one.language, "O2"): {"instructions": instructions, "memory_operands": 40} if one.language == "c" else {"skip": "no"} for one in bench.variants(fib)}
+        return {("fib", one.language, "O2"): {"instructions": instructions, "memory_operands": 40, "code_bytes": 50} if one.language == "c" else {"skip": "no"} for one in bench.variants(fib)}
 
     base = {key: row for key, row in rows(100).items() if "skip" not in row}
     monkeypatch.setattr(bench.basecounts, "waivers", lambda root=None: [])
@@ -1206,7 +1207,7 @@ def test_a_row_whose_kernel_never_ran_is_invalid_not_a_win_over_a_base_that_ran_
     out = bench.against("control bas -Os", {"instructions": 0, "code_bytes": 100}, {"instructions": 156, "code_bytes": 246}, level="Os", language="bas")
     assert len(out) == 1 and "INVALID" in out[0], out
     assert any("INVALID BASE" in one for one in bench.against("control bas -Os", {"instructions": 0}, {"instructions": 0}, level="Os", language="bas")), "a base that ran nothing is no base, even when the head ran nothing too"
-    assert bench.against("control bas -Os", {"instructions": 150}, {"instructions": 156}, level="Os", language="bas") == []
+    assert bench.against("control bas -Os", {"instructions": 150, "code_bytes": 9}, {"instructions": 156, "code_bytes": 9}, level="Os", language="bas") == []
 
 
 def test_a_kernel_folded_to_a_constant_is_an_error_not_a_row(tmp_path, monkeypatch):
@@ -1343,11 +1344,11 @@ def test_native_sources_exist_when_only_the_x86_64_language_is_selected(tmp_path
 
 
 def test_at_a_speed_level_clocks_alone_decide_and_data_stays_strict():
-    """The m16 byte price (500 milliclocks) is gone: bytes do not fail a speed level, clocks do, and data still does."""
+    """The m16 byte price (500 milliclocks) is gone: bytes within the 5% cap do not fail a speed level, clocks do, and data still does."""
     base = {"instructions": 10, "memory_operands": 4, "code_bytes": 100, "data_bytes": 0, "bss_bytes": 0, "clocks": 50}
     more = {**base, "instructions": 11, "code_bytes": 113}
-    assert bench.against("a c -O2", {**more, "clocks": 45}, base, level="O2") == []
-    assert bench.against("a c -O2", {**more, "clocks": 51}, base, level="O2") == ["a c -O2: clocks 51 > 50 (worse)"]
+    assert bench.against("a c -O2", {**base, "instructions": 11, "code_bytes": 105, "clocks": 45}, base, level="O2") == []
+    assert bench.against("a c -O2", {**more, "clocks": 51}, base, level="O2") == ["a c -O2: clocks 51 > 50 (worse)", "a c -O2: code_bytes 113 > 100: over the 5% growth cap"]
     assert bench.against("a c -Os", {**more, "clocks": 38}, base, level="Os") == ["a c -Os: code_bytes 113 > 100 (worse)"]
     assert bench.against("a c -O2", {**base, "data_bytes": 1}, base, level="O2") == ["a c -O2: data_bytes 1 > 0 (worse)", "a c -O2: static_bytes 1 > 0 (worse)"]
 

@@ -48,15 +48,36 @@ def test_the_m64_table_keeps_code_and_code_plus_data(level):
 def test_wired_the_gate_takes_code_and_clocks_from_verdict():
     """-O2 priced bytes against clocks (500 milliclocks a byte) and -Os was strict on both: a faster, bigger -O2 cell and a smaller,
     slower -Os cell failed."""
-    assert gate({**BASE, "code_bytes": 9000, "clocks": 999}, "O2", "c") == ""
+    assert gate({**BASE, "code_bytes": 105, "clocks": 999}, "O2", "c") == ""
     assert gate({**BASE, "code_bytes": 99, "clocks": 9000, "instructions": 900}, "Os", "c") == ""
     assert "clocks 1001 > 1000" in gate({**BASE, "code_bytes": 1, "clocks": 1001}, "O2", "c")
     assert "code_bytes 101 > 100" in gate({**BASE, "code_bytes": 101, "clocks": 1}, "Os", "c")
     assert "clocks 1001 > 1000" in gate({**BASE, "clocks": 1001}, "Os", "c")
     ratio = lambda got, level: bench.ratio_problems("x", "ow", got, BASE, {**BASE, "code_bytes": 300}, level=level, language="c")
-    assert ratio({**BASE, "code_bytes": 260}, "O2") == []
+    assert ratio({**BASE, "code_bytes": 105}, "O2") == []
     assert "code_bytes vs ow" in ratio({**BASE, "code_bytes": 260}, "Os")[0]
 
 
 def test_wired_the_m64_report_says_which_levels_bytes_decide():
     assert m64_worse_cells.status("Os") == "judged" and m64_worse_cells.status("O2") == "reported"
+
+
+def test_wired_the_gate_caps_m16_code_growth_at_speed_levels():
+    """A -O2 change that bought 1 clock with any number of bytes passed."""
+    grown = {**BASE, "code_bytes": 106, "clocks": 999}
+    for language in ("c", "nib", "bas", "bq16"):
+        assert bench.against("x", grown, BASE, level="O2", language=language) == ["x: code_bytes 106 > 100: over the 5% growth cap"]
+    assert gate({**BASE, "code_bytes": 105, "clocks": 999}, "O2", "c") == ""
+    assert gate(grown, "O2", "bq32") == ""
+    waiver = [{"label": "x", "counter": "code_bytes", "to": 106, "reason": "r", "file": "w.toml"}]
+    assert bench.against("x", grown, BASE, waiver, level="O2") == []
+
+
+@pytest.mark.parametrize("level", ("Os", "O2"))
+def test_a_missing_code_size_fails_the_gate_where_bytes_are_judged(level):
+    """A row with no code_bytes passed: -Os is judged on bytes, and m16's speed levels are capped on them."""
+    without = {k: v for k, v in BASE.items() if k != "code_bytes"}
+    assert bench.against("x", without, BASE, level=level) == ["x: unmeasured: head has no code_bytes (not judged)"]
+    assert "x: unmeasured: base has no code_bytes (not judged; regenerate the base)" in bench.against("x", BASE, without, level=level)
+    if level == "Os":
+        assert len(bench.against("x", without, without, level=level)) == 2

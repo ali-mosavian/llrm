@@ -17,7 +17,8 @@ def row(clocks, size, instructions=100, memops=10):
 # (key, head row, base row, fails)
 TABLE = [
     ("p/bas/O2", row(1001, 98), row(1000, 100), True),  # a speed level: clocks alone, whatever the bytes saved
-    ("p/c/O2", row(999, 150), row(1000, 100), False),
+    ("p/c/O2", row(999, 105), row(1000, 100), False),
+    ("p/c/O2", row(999, 106), row(1000, 100), True),  # the m16 growth cap
     ("p/bq32/O3", row(1000, 150), row(1000, 100), False),
     ("p/bas/Os", row(1000, 100, 150), row(1000, 100), True),  # -Os: a tie in bytes and clocks gates instructions
     ("p/bas/Os", row(999, 100, 150), row(1000, 100), False),  # clocks lower: instructions do not gate

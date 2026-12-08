@@ -32,6 +32,8 @@ RULES = {
     "z80": _rules(BYTES_FIRST),
 }
 
+CODE_GROWTH_CAP = {"x86-m16": 5}  # percent a change may grow code where clocks alone judge (user, 2026-11-27)
+
 Verdict = collections.namedtuple("Verdict", "sign axis ours best who")
 """sign: -1 better, 0 level, 1 worse, None unmeasured; axis: the one that decided, or that has no number."""
 
@@ -54,6 +56,21 @@ def rule(target, level):
     if level not in LEVELS:
         raise ValueError(f"verdict: unknown level {level!r}")
     return RULES[target_of(target)][level]
+
+
+def growth_cap(target, level):
+    """The percent a change may grow code at this level, or None: bytes already judge it, or the target has no cap."""
+    return CODE_GROWTH_CAP.get(target_of(target)) if rule(target, level) == CLOCKS_ALONE else None
+
+
+def over_growth_cap(target, level, code, base_code):
+    cap = growth_cap(target, level)
+    return cap is not None and code * 100 > base_code * (100 + cap)
+
+
+def needs_code_size(target, level):
+    """Whether a change cannot be judged without both code sizes: bytes rule the level, or the code is capped."""
+    return rule(target, level)[0] == BYTES or growth_cap(target, level) is not None
 
 
 def _value(axis, point):

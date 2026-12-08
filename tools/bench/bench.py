@@ -1102,6 +1102,10 @@ def rate_for(language: str, opt: str) -> int:
 GATE_TARGETS = {FLAT: "x86-m32", native.OURS: "x86-m64"}  # every other language is x86-m16
 
 
+def gate_target(language: str) -> str:
+    return GATE_TARGETS.get(language, "x86-m16")
+
+
 def footprint(row: dict, language: str) -> int | None:
     """The bytes tools/verdict.py judges: code and initialised data, for BASIC code and static (data + bss), as the m16 owner table."""
     return row["code_bytes"] + row.get("static_bytes" if language in ("bas", "bq16") else "data_bytes", 0) if "code_bytes" in row else None
@@ -1109,21 +1113,18 @@ def footprint(row: dict, language: str) -> int | None:
 
 def worse_counters(got: dict, want: dict, level: str, language: str) -> list[tuple[str, int | None, int | None]]:
     """(counter, got's, want's) of what is worse than the base; want's is None where the base has no number to compare with.
-    tools/verdict.py says whether bytes or the speed count (clocks, or instructions without clocks) rules at the level. Data and static
-    bytes are strict everywhere. Instructions and memory operands gate where there are no clocks, or when bytes and clocks both tie."""
+    tools/verdict.py says whether bytes or the speed count (clocks, or instructions without clocks) rules at the level, and caps m16 code
+    growth where clocks rule. Data and static bytes are strict everywhere. Instructions and memory operands gate where there are no clocks, or when bytes and clocks both tie."""
     speed = "clocks" if "clocks" in got and "clocks" in want else "instructions"
-    judged = verdict.judge(
-        GATE_TARGETS.get(language, "x86-m16"), level, (footprint(got, language), got.get(speed)), {"base": (footprint(want, language), want.get(speed))}
-    )
+    target = gate_target(language)
+    judged = verdict.judge(target, level, (footprint(got, language), got.get(speed)), {"base": (footprint(want, language), want.get(speed))})
     found = []
     if judged.sign == 1 and judged.axis == "clocks":
         found.append((speed, got[speed], want[speed]))
     elif judged.sign == 1 and got["code_bytes"] > want["code_bytes"]:  # grown data or static is reported below, under its own name
         found.append(("code_bytes", got["code_bytes"], want["code_bytes"]))
-    elif judged.sign is None and judged.ours is not None:
-        counter = "code_bytes" if judged.axis == "bytes" else speed
-        if counter not in COUNTERS:
-            found.append((counter, got[counter], None))
+    if "code_bytes" in got and "code_bytes" in want and verdict.over_growth_cap(target, level, got["code_bytes"], want["code_bytes"]):
+        found.append(("code_bytes", got["code_bytes"], want["code_bytes"]))
     timed = all(one in side for one in ("clocks", "code_bytes") for side in (got, want))
     tied = timed and got["clocks"] == want["clocks"] and footprint(got, language) == footprint(want, language)
     for counter in (*COUNTERS, "data_bytes", "static_bytes"):
@@ -1153,11 +1154,18 @@ def against(label: str, got: dict, want: dict | None, waived: list[dict] = (), *
         return [f"{label}: INVALID: the kernel executed 0 instructions (inlined or folded into the harness); base {want['instructions']}"]
     got, want = pad_corrected(with_footprint(got), with_footprint(want))
     problems = []
+    cap = verdict.growth_cap(gate_target(language), level)
+    if verdict.needs_code_size(gate_target(language), level):
+        if "code_bytes" not in got:
+            problems.append(f"{label}: unmeasured: head has no code_bytes (not judged)")
+        if "code_bytes" not in want:
+            problems.append(f"{label}: unmeasured: base has no code_bytes (not judged; regenerate the base)")
     for counter, now, then in worse_counters(got, want, level, language):
         if then is None:
             problems.append(f"{label}: base has no {counter} (not judged; regenerate the base)")
         elif not excused(label, counter, now, waived):
-            problems.append(f"{label}: {counter} {now} > {then} (worse)")
+            why = f": over the {cap}% growth cap" if counter == "code_bytes" and cap is not None else " (worse)"
+            problems.append(f"{label}: {counter} {now} > {then}{why}")
     return problems
 
 

@@ -64,3 +64,12 @@ def test_the_target_names_of_the_matrix_tables():
     assert verdict.target_of("x86-m32-linux") == "x86-m32"
     with pytest.raises(ValueError):
         verdict.target_of("x86-m65")
+
+
+def test_an_m16_speed_level_may_grow_code_by_five_percent():
+    """The user's cap (11-27). With clocks alone judging -O1..-O3, nothing stopped a speed change from growing the code at all."""
+    for level in ("O1", "O2", "O3"):
+        assert not verdict.over_growth_cap("x86-m16", level, 105, 100)
+        assert verdict.over_growth_cap("x86-m16", level, 106, 100)
+    assert not verdict.over_growth_cap("x86-m16", "Os", 200, 100)  # -Os: bytes decide, no cap beside it
+    assert not verdict.over_growth_cap("x86-m32", "O2", 200, 100)
