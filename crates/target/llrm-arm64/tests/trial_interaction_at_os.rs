@@ -25,15 +25,13 @@ fn a_trial_that_saves_only_on_the_others_code_is_kept_at_os() {
     assert!((500..=845).contains(&count), "{count} instructions: the loop calls were not tried on the others' code");
 }
 
-/// QB refs.c: the refused calls' groups were chosen against the base (four)
-/// and kept so when added to the others' code, where two pay: 8,632 B
-/// against 8,468 B for the trials decided one after another.
+/// QB refs.c, `ref_arrayfield` only declared: of seven refused calls' sites
+/// four are kept against the base and one on the others' code; adding the four
+/// to that code gives 8,472 B for 8,416 B. The whole module stopped telling the
+/// two apart (#11369).
 #[test]
 fn the_inlined_groups_are_chosen_on_the_others_code_at_os() {
-    let count = instructions_at_os(include_str!("data/qb_refs_os.ll"));
-    // Bytes decide at -Os, and every instruction is 4 B: the groups chosen on
-    // the others' code are 8468 B (row ARM64-QB-REFS-OS; the parent's 8444),
-    // those chosen against the base 8632.
-    let bytes = count * 4;
-    assert!(bytes <= 8468, "{bytes} B: the inline groups were chosen against the base");
+    // Bytes decide at -Os, and every instruction is 4 B.
+    let bytes = instructions_at_os(include_str!("data/qb_refs_os.ll")) * 4;
+    assert!(bytes <= 8416, "{bytes} B: the inline groups were chosen against the base");
 }
