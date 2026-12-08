@@ -488,3 +488,17 @@ fn the_pin_tests_where_it_makes_no_clone_make_none_here() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// call_clobbers_flags at x86-64 -O3 printed garbage: the clones ended `ret
+/// poison` while `main` still read their results, and the three clones were
+/// then merged into one. The pin's `opt -passes='ipsccp<func-spec>'
+/// -funcspec-for-literal-constant -funcspec-min-function-size=1` reports 101,
+/// 103 and 56.
+#[test]
+fn a_clone_whose_callee_is_specialised_next_still_gives_its_callers_the_result() {
+    let options = Options { literal_constant: true, min_function_size: 1, ..Options::default() };
+    let text = specialised(include_str!("../tests/fs/specialised-returns.ll"), options);
+    for value in [101, 103, 56] {
+        assert!(text.contains(&format!("call void @report(i64 {value})")), "{value}\n{text}");
+    }
+}
