@@ -1232,6 +1232,11 @@ impl FunctionSpecializer {
         }
         run.with_solver(|solver| {
             let users = Users::of(solver.context(), solver.globals());
+            // Every clone's callers first: a reset below may solve another
+            // clone's return again.
+            for &(caller, call) in clones.iter().filter_map(|clone| users.calls.get(clone)).flatten() {
+                solver.add_call_user(caller, call);
+            }
             for &clone in &clones {
                 let returns = {
                     let function = solver.globals()[clone.0 as usize].function().expect("a body");
