@@ -7,16 +7,11 @@ def test_ok_when_ours_is_at_both_bars_strict():
     assert t.verdict("Os", (100, 500), SDCC) == "ok"
 
 
-def test_strict_levels_judge_each_axis_alone():
+def test_bytes_decide_and_t_only_breaks_a_byte_tie():
     assert t.verdict("Os", (101, 500), SDCC) == "B-worse"
-    assert t.verdict("O1", (100, 501), SDCC) == "T-worse"
-    assert t.verdict("Oz", (101, 501), SDCC) == "B-worse T-worse"
-
-
-def test_o2_o3_judge_at_three_clocks_per_byte():
-    assert t.verdict("O2", (101, 497), SDCC) == "ok"  # +1 B, -3 T net 0
-    assert t.verdict("O3", (101, 500), SDCC) == "worse"
-    assert t.verdict("O2", (90, 520), SDCC) == "ok"
+    assert t.verdict("O1", (100, 901), SDCC) == "T-worse"  # against the T of the variant holding the best bytes
+    assert t.verdict("O2", (100, 900), SDCC) == "ok"
+    assert t.verdict("Oz", (101, 501), SDCC) == "B-worse"
 
 
 def test_a_missing_ours_row_is_unmeasured_never_ok():
@@ -205,3 +200,10 @@ def test_other_volatile_and_colon_sources_stay_ranked():
     for source in ("volatile int z;\nint f(int x) { return x ? 1 : 64; }\n", "volatile long z;\nint g(int x) { switch (x) { case 1: return 2; } return 0; }\n",
                    "struct S { unsigned a : 3; };\nint plain;\n"):
         assert not t.is_volatile_bitfield(source), source
+
+
+def test_wired_bytes_first_at_every_level():
+    """O2/O3 priced 3 T a byte and -Os was strict on both axes."""
+    for level in ("O1", "O2", "O3", "Os"):
+        assert t.verdict(level, (90, 5000), SDCC) == "ok"
+        assert t.verdict(level, (101, 1), SDCC) == "B-worse"

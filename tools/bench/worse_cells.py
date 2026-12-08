@@ -1,17 +1,21 @@
-"""Cells where ours is worse than the best stored reference compiler, per axis.
+"""Cells where ours is worse than the best stored reference compiler, by tools/verdict.py.
 
     python3 tools/bench/worse_cells.py RESULTS.json... [--bench bench]
 
 RESULTS are bench.py --json files (keys `program/language/level`, a program may be `parity/name`). A reference is a section
-`[compiler.LEVEL]` of the program's expected.toml. Bytes are code, data and static (data + bss; bss is judged only inside static),
-the three bench.py judges: a constant kept out of .text counts for every column. At -O2 a cell is worse than a reference when 1000 * delta clocks + price * delta bytes > 0 (bench.py `against`; the price is
-bench.rate_for, milliclocks per byte, 500 on m16: one clock is two bytes); at -O1 and -Os each axis is strict. A program with `references = false` is listed as "no ref"; a program
-with neither references nor that mark raises: a lookup that finds nothing must not read as "nothing worse".
+`[compiler.LEVEL]` of the program's expected.toml. Bytes are the m16 owner table's total (code + data; BASIC code + static).
+A program with `references = false` is listed as "no ref"; a program with neither references nor that mark raises: a lookup that finds
+nothing must not read as "nothing worse".
 """
 
 import sys
 import tomllib
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).parent.parent))
+import m16_owner_table  # noqa: E402
+import verdict  # noqa: E402
 
 REFERENCES = {"c": ("ow", "bcc", "tc", "tcpp"), "bq16": ("bc", "pds71", "vbdos")}
 
@@ -23,19 +27,6 @@ class NoReferenceLookup(Exception):
 class NoHelperBytes(Exception):
     """A stored C reference cell with no `helper_bytes`: measured before the library routines a program links were counted, so its
     `code_bytes` may read smaller than the program is (tc's recpow -O1: 211 B, 399 with its long divide and multiply)."""
-
-
-def rate() -> int:
-    """The price of a byte at -O2 in milliclocks: bench.py's own (`rate_for`), read from the m16 timing sheet, never a copy."""
-    import bench
-
-    return bench.rate_for("c", "O2")
-
-
-def with_footprint(row: dict, program: str = "", name: str = "") -> dict:
-    import bench
-
-    return bench.with_footprint(row, bench.run_time_arrays(program, name))
 
 
 def program_of(key: str) -> str:
@@ -61,50 +52,36 @@ def references(bench: Path, program: str, language: str, level: str) -> dict[str
     return cells
 
 
-def worse(results: dict, bench: Path, price: int | None = None) -> tuple[list[tuple], list[str], list[str]]:
-    """([(key, [axis findings])], [programs without references], [`key: reference compilers with no stored cell`]). A missing column
-    is reported, never skipped: the next-best column would stand in for the best one and understate the gap."""
-    price = rate() if price is None else price
+def point(row: dict, program: str, name: str) -> tuple[int | None, int | None]:
+    counted = m16_owner_table.counts({**row, "clocks": row.get("clocks", 0)}, program, name)
+    return (counted["total"] if counted else None), row.get("clocks")
+
+
+def worse(results: dict, bench: Path) -> tuple[list[tuple], list[str], list[str]]:
+    """([(key, [finding])], [programs without references], [what could not be judged]). A missing column is reported, never skipped:
+    the next-best column would stand in for the best one and understate the gap."""
     rows, none, missing = [], [], []
     for key, ours in results.items():
         program, language, level = program_of(key), key.split("/")[-2], key.split("/")[-1]
         if language not in REFERENCES or "code_bytes" not in ours:
             continue
-        ours = with_footprint(ours, program, language)
         found = references(bench, program, language, level)
-        found = None if found is None else {name: with_footprint(numbers, program, name) for name, numbers in found.items()}
         if found is None:
             none.append(program)
             continue
         absent = [name for name in REFERENCES[language] if name not in found]
         if absent:
             missing.append(f"{key}: no stored {', '.join(absent)}")
-        findings = []
-        if level == "O2":
-            for name, numbers in sorted(found.items()):
-                if all(axis in numbers for axis in ("clocks", "code_bytes")):
-                    clocks, size = ours["clocks"] - numbers["clocks"], ours["code_bytes"] - numbers["code_bytes"]
-                    if 1000 * clocks + price * size > 0:
-                        findings.append(f"{clocks:+d} clk {size:+d} B vs {name}")
-            findings += strict(ours, found, DATA_AXES)
-        else:
-            findings += strict(ours, found, AXES)
-        if findings:
-            rows.append((key, findings))
+        if not found:
+            continue
+        judged = verdict.judge("x86-m16", level, point(ours, program, language), {name: point(numbers, program, name) for name, numbers in found.items()})
+        if judged.sign is None:
+            missing.append(f"{key}: unmeasured {judged.axis}")
+        elif judged.sign > 0:
+            label = {"bytes": "B", "clocks": "clk"}[judged.axis]
+            over = f" {100 * (judged.ours - judged.best) / judged.best:+.1f}%" if judged.best else ""
+            rows.append((key, [f"{label} {judged.ours} vs {judged.best}({judged.who}){over}"]))
     return rows, sorted(set(none)), missing
-
-
-AXES = (("code_bytes", "B"), ("clocks", "clk"), ("data_bytes", "data B"), ("static_bytes", "static B"))
-DATA_AXES = AXES[2:]  # at -O2 code bytes and clocks are traded; data and static are not
-
-
-def strict(ours: dict, found: dict, axes) -> list[str]:
-    findings = []
-    for axis, label in axes:
-        best = min(((numbers[axis], name) for name, numbers in found.items() if axis in numbers), default=None)
-        if best and ours.get(axis, 0) > best[0]:
-            findings.append(f"{label} {ours[axis]} vs {best[0]}({best[1]}) {100 * (ours[axis] - best[0]) / best[0]:+.1f}%" if best[0] else f"{label} {ours[axis]} vs 0({best[1]})")
-    return findings
 
 
 if __name__ == "__main__":
