@@ -365,21 +365,24 @@ fn merge_after_placement(
     kept: &[String],
     indirect: &[(String, Vec<String>)],
     likelihood: &mut Likelihood,
-) {
+) -> bool {
     let mut indirect = indirect.to_vec();
     let min_size = crate::lir_place::tail_dup_size(optsize) + 1;
+    let mut changed = false;
     for _round in 0..blocks.len() {
         let function =
             Function { blocks, tables, dead_ends, indirect: &mut indirect, likelihood: Some(&mut *likelihood) };
         if !tailmerge::merge(function, Stage::Placed, optsize, min_size) {
             break;
         }
+        changed = true;
         // A jump-only block that is fallen into goes too, so its
         // predecessor's way out is stated first.
         explicit_branches(blocks, dead_ends);
         forward_jumps(blocks, tables, kept, likelihood);
         fall_through(blocks);
     }
+    changed
 }
 
 /// A branch to the next block falls through; a conditional branch over an
@@ -694,55 +697,29 @@ pub fn fold(
 /// The odds of the edges between blocks by label, as placement read them.
 pub type Likelihood = HashMap<(String, String), u32>;
 
-/// [`fold`], and the probability numerators (over 2^31) of the edges it placed
-/// by; empty where the entry has a predecessor and the order is kept.
-pub fn fold_with_odds(
-    mut blocks: Vec<Lowered>,
-    tables: &mut [Table],
-    odds: &Odds,
-    optsize: bool,
-    exits: &[crate::mc::visit::Reg],
-    dead_ends: &[String],
-    kept: &[String],
+/// What one run of block placement made.
+struct Placement {
+    ordered: Vec<Lowered>,
+    /// The probability numerators of the edges it placed by.
+    likelihood: Likelihood,
+    /// The edges of the tails it copied, by the block that took one.
+    copied_tails: Vec<((String, String), u32)>,
+    /// The targets of the computed gotos it copied, by the block that took one.
+    copied_gotos: Vec<(String, Vec<String>)>,
+}
+
+/// `buildCFGChains`: the reachable blocks of `blocks` in
+/// `MachineBlockPlacement`'s order, by the odds the IR's block numbers name in
+/// `odds` and the labels name in `stated`. Every way out is a branch
+/// (`explicit_branches`).
+fn place(
+    blocks: Vec<Lowered>,
+    tables: &[Table],
     indirect: &[(String, Vec<String>)],
-) -> (Vec<Lowered>, Likelihood, Vec<String>) {
-    let mut dead_ends = dead_ends.to_vec();
-    if blocks.is_empty() {
-        return (blocks, Likelihood::default(), dead_ends);
-    }
-    let mut indirect = indirect.to_vec();
-    explicit_branches(&mut blocks, &dead_ends);
-    let mut stated = stated_odds(&blocks, odds);
-    merge_before_placement(&mut blocks, tables, optsize, &mut dead_ends, kept, &mut indirect, &mut stated);
-    let indirect = indirect.as_slice();
-    hoist_common_code(&mut blocks, tables);
-    // The entry is never forwarded away.
-    let entry = blocks[0].label.clone();
-    let mut forward = forwards(&blocks);
-    // Blocks that only return the same way are one block a conditional branch
-    // can reach (`BranchFolder`).
-    let mut first_return: Vec<(&Inst, &str)> = Vec::new();
-    for block in &blocks {
-        if let [ret @ Inst::Ret { .. }] = block.insts.as_slice() {
-            match first_return.iter().find(|(known, _)| *known == ret) {
-                Some((_, kept)) => {
-                    forward.insert(block.label.clone(), (*kept).to_owned());
-                }
-                None => first_return.push((ret, block.label.as_str())),
-            }
-        }
-    }
-    forward.remove(&entry);
-    for block in &mut blocks {
-        for inst in &mut block.insts {
-            retarget_carrying(&block.label, inst, &forward, &mut stated);
-        }
-    }
-    for entry in tables.iter_mut().flat_map(|table| table.entries.iter_mut()) {
-        if let Some(found) = forward.get(entry.as_str()) {
-            *entry = found.clone();
-        }
-    }
+    odds: &Odds,
+    stated: &Likelihood,
+    optsize: bool,
+) -> Placement {
     let table_of: HashMap<&str, &Table> = tables.iter().map(|table| (table.base.as_str(), table)).collect();
     // Reachable blocks, in `MachineBlockPlacement`'s order.
     let index: HashMap<&str, usize> = blocks.iter().enumerate().map(|(at, block)| (block.label.as_str(), at)).collect();
@@ -928,7 +905,7 @@ pub fn fold_with_odds(
     };
     let mut copied_tails: Vec<((String, String), u32)> = Vec::new();
     let mut copied_gotos: Vec<(String, Vec<String>)> = Vec::new();
-    let mut ordered: Vec<Lowered> = if let Some(list) = copies {
+    let ordered: Vec<Lowered> = if let Some(list) = copies {
         // The blocks the shared placer made: each instruction by the number
         // `lir_place` gave it, over the reachable blocks in order.
         let flat: Vec<(&Inst, Option<(u32, u32)>)> =
@@ -962,6 +939,60 @@ pub fn fold_with_odds(
         let mut taken: Vec<Option<Lowered>> = blocks.into_iter().map(Some).collect();
         placed.into_iter().map(|at| taken[at].take().expect("placed once")).collect()
     };
+    Placement { ordered, likelihood, copied_tails, copied_gotos }
+}
+
+/// [`fold`], and the probability numerators (over 2^31) of the edges it placed
+/// by; empty where the entry has a predecessor and the order is kept.
+pub fn fold_with_odds(
+    mut blocks: Vec<Lowered>,
+    tables: &mut [Table],
+    odds: &Odds,
+    optsize: bool,
+    exits: &[crate::mc::visit::Reg],
+    dead_ends: &[String],
+    kept: &[String],
+    indirect: &[(String, Vec<String>)],
+) -> (Vec<Lowered>, Likelihood, Vec<String>) {
+    let mut dead_ends = dead_ends.to_vec();
+    if blocks.is_empty() {
+        return (blocks, Likelihood::default(), dead_ends);
+    }
+    let mut indirect = indirect.to_vec();
+    explicit_branches(&mut blocks, &dead_ends);
+    let mut stated = stated_odds(&blocks, odds);
+    merge_before_placement(&mut blocks, tables, optsize, &mut dead_ends, kept, &mut indirect, &mut stated);
+    let indirect = indirect.as_slice();
+    hoist_common_code(&mut blocks, tables);
+    // The entry is never forwarded away.
+    let entry = blocks[0].label.clone();
+    let mut forward = forwards(&blocks);
+    // Blocks that only return the same way are one block a conditional branch
+    // can reach (`BranchFolder`).
+    let mut first_return: Vec<(&Inst, &str)> = Vec::new();
+    for block in &blocks {
+        if let [ret @ Inst::Ret { .. }] = block.insts.as_slice() {
+            match first_return.iter().find(|(known, _)| *known == ret) {
+                Some((_, kept)) => {
+                    forward.insert(block.label.clone(), (*kept).to_owned());
+                }
+                None => first_return.push((ret, block.label.as_str())),
+            }
+        }
+    }
+    forward.remove(&entry);
+    for block in &mut blocks {
+        for inst in &mut block.insts {
+            retarget_carrying(&block.label, inst, &forward, &mut stated);
+        }
+    }
+    for entry in tables.iter_mut().flat_map(|table| table.entries.iter_mut()) {
+        if let Some(found) = forward.get(entry.as_str()) {
+            *entry = found.clone();
+        }
+    }
+    let Placement { mut ordered, mut likelihood, mut copied_tails, copied_gotos } =
+        place(blocks, tables, indirect, odds, &stated, optsize);
     // The pin copies in layout order (`TailDuplicator`, then
     // `MachineCopyPropagation`): a jump to the block next to it stays a
     // fall-through.
@@ -988,9 +1019,9 @@ pub fn fold_with_odds(
     crate::taildup::drop_unreferenced(&mut ordered, tables, kept);
     crate::copyprop::run_lowered(&mut ordered, exits, &gotos);
     // `MachineBlockPlacement`'s tail merging, over the placed blocks as they
-    // fall through; it asks for more than three blocks.
-    // DEVIATE ARM64-TM-NO-REPLACE (owner arm64, exit 2026-12-31): the pin
-    // places the blocks again after a merge; here they keep their order.
+    // fall through; it asks for more than three blocks. A merge that changed
+    // anything has the blocks placed again (MachineBlockPlacement.cpp
+    // L3633-L3650).
     fall_through(&mut ordered);
     if ordered.len() > 3 {
         // The copies placement and tail duplication made jump where their
@@ -999,7 +1030,13 @@ pub fn fold_with_odds(
             gotos.entry(jumper).or_insert(targets);
         }
         let gotos: Vec<(String, Vec<String>)> = gotos.into_iter().collect();
-        merge_after_placement(&mut ordered, tables, optsize, &mut dead_ends, kept, &gotos, &mut likelihood);
+        if merge_after_placement(&mut ordered, tables, optsize, &mut dead_ends, kept, &gotos, &mut likelihood) {
+            explicit_branches(&mut ordered, &dead_ends);
+            let again = place(ordered, tables, &gotos, &Odds::default(), &likelihood, optsize);
+            ordered = again.ordered;
+            likelihood = again.likelihood;
+            copied_tails.extend(again.copied_tails);
+        }
     }
     fall_through(&mut ordered);
     for at in 0..ordered.len() {
