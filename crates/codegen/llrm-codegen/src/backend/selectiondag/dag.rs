@@ -355,6 +355,9 @@ pub struct DagConfig {
     /// `TargetLowering::BuildSDIVPow2`'s default under `isIntDivCheap`: an
     /// `sdiv` by a power of two stays an `sdiv`.
     pub sdiv_pow2_stays: bool,
+    /// [`Self::sdiv_pow2_stays`] answers for scalars only (`!VT.isVector()` in
+    /// the target's `isIntDivCheap`): a kept vector divide is unrolled.
+    pub sdiv_pow2_vector_expands: bool,
     /// A signed divide by a negative constant is the negation of the divide by
     /// its magnitude (gcc's `expand_divmod`; the pin's `BuildSDIV` multiplies
     /// by the negative divisor's own magic), so the quotient and the
@@ -440,6 +443,7 @@ impl Default for DagConfig {
             block_frequency: 0.0,
             div_prices: None,
             sdiv_pow2_stays: false,
+            sdiv_pow2_vector_expands: false,
             sdiv_by_magnitude: false,
             fp_extended: false,
             fp_stack: true,
