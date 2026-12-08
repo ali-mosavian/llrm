@@ -134,3 +134,32 @@ int main(void)
         assert_eq!(text, "12 20 26 29 35");
     }
 }
+
+/// borland.h erased `cdecl`, so a callback an assembly library calls with its
+/// arguments on the stack read them from DX:AX and BX, and wrote through a
+/// garbage far pointer.
+#[test]
+fn a_function_marked_cdecl_takes_its_arguments_from_the_stack() {
+    if !tools::needs("x86_16-wat") {
+        return;
+    }
+    let dir = scratch::dir("llrm-cc-watlib-cdecl");
+    let (c, listing) = (dir.join("p.c"), dir.join("p.s"));
+    std::fs::write(
+        &c,
+        "static void far cdecl cb(unsigned char far *to, unsigned short n) { to[0] = (unsigned char)n; }\n\
+         void (far *keep)(unsigned char far *, unsigned short) = cb;\n",
+    )
+    .unwrap();
+    let built = tools::cc("x86_16-wat")
+        .env("LLRM_LLC", tools::llc())
+        .args(["-Os", "-mabi=watcom", "-S", "-o"])
+        .arg(&listing)
+        .arg(&c)
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let text = std::fs::read_to_string(&listing).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(text.contains("_cb proc") && text.contains("[bp+"), "{text}");
+}

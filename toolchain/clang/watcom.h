@@ -16,4 +16,13 @@ typedef __builtin_va_list __va_list;
 #define __interrupt __attribute__((__interrupt__))
 #define __segment unsigned short
 #define __based(segment) __attribute__((address_space(200)))
+/* borland.h erases these; a function so marked takes its arguments on the stack. */
+#undef cdecl
+#undef _cdecl
+#undef __cdecl
+#undef _Cdecl
+#define cdecl __attribute__((cdecl))
+#define _cdecl __attribute__((cdecl))
+#define __cdecl __attribute__((cdecl))
+#define _Cdecl __attribute__((cdecl))
 #endif
