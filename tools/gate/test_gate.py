@@ -1702,3 +1702,10 @@ def test_a_shared_pass_or_codegen_diff_runs_the_byte_ratchet():
         p = gate.plan([path])
         assert "pytest-programs" in p.steps and "build" in p.steps, path
         assert "tests/test_byte_ceilings.py" in gate.commands(p, cfg, pkgs)["pytest-programs"], path
+
+
+def test_a_change_to_the_judge_alone_plans_the_bench_it_judges():
+    """tools/verdict.py decides what the bench step fails, and a diff of it alone planned only the Python tests."""
+    for tier in ("auto", "fast"):
+        steps = gate.plan(["tools/verdict.py"], tier).steps
+        assert "bench" in steps and "build" in steps, (tier, steps)

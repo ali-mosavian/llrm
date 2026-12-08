@@ -48,6 +48,7 @@ import corpus  # noqa: E402
 import sizes  # noqa: E402
 import helpers  # noqa: E402
 import icount  # noqa: E402
+import verdict  # noqa: E402
 import flatcount  # noqa: E402
 import dosbatch  # noqa: E402
 llrmbin = dosbatch.llrmbin
@@ -1098,14 +1099,53 @@ def rate_for(language: str, opt: str) -> int:
     return m16_rate() if language in ("bas", "bq16", "c", "nib") and opt in ("O2", "O3") else 0
 
 
-def against(label: str, got: dict, want: dict | None, waived: list[dict] = (), rate: int = 0) -> list[str]:
-    """What fails the gate for one measurement: a count above its baseline (worse) unless a waiver (tools/bench/waivers) names its row,
-    counter and this count. A count below it passes: it is the next base. The baseline of a row of ours is the base's measurement
-    (basecounts.py); of a reference, its stored one. A row with none (a new program) is not judged. Clocks (the 486 kernel clocks) are judged like the counts.
-    Where the target prices a byte (`rate`, milliclocks per byte; -O2/-O3), the cell passes when 1000 * delta clocks + rate * delta code bytes <= 0 and
-    clocks, code bytes, instructions and memory operands are not gated alone: they are in the row.
-    Elsewhere (-Os, -O1 aside, and targets without a rate) code bytes and clocks are strict; instructions and memory operands are reported and gate
-    only when bytes and clocks both equal the base's. A cell without clocks on either side is strict on every metric."""
+GATE_TARGETS = {FLAT: "x86-m32", native.OURS: "x86-m64"}  # every other language is x86-m16
+
+
+def gate_target(language: str) -> str:
+    return GATE_TARGETS.get(language, "x86-m16")
+
+
+def footprint(row: dict, language: str) -> int | None:
+    """The bytes tools/verdict.py judges: code and initialised data, for BASIC code and static (data + bss), as the m16 owner table."""
+    return row["code_bytes"] + row.get("static_bytes" if language in ("bas", "bq16") else "data_bytes", 0) if "code_bytes" in row else None
+
+
+def worse_counters(got: dict, want: dict, level: str, language: str) -> list[tuple[str, int | None, int | None]]:
+    """(counter, got's, want's) of what is worse than the base; want's is None where the base has no number to compare with.
+    tools/verdict.py says whether bytes or the speed count (clocks, or instructions without clocks) rules at the level, and caps m16 code
+    growth where clocks rule. Data and static bytes are strict everywhere. Instructions and memory operands gate where there are no clocks, or when bytes and clocks both tie."""
+    speed = "clocks" if "clocks" in got and "clocks" in want else "instructions"
+    target = gate_target(language)
+    judged = verdict.judge(target, level, (footprint(got, language), got.get(speed)), {"base": (footprint(want, language), want.get(speed))})
+    found = []
+    if judged.sign == 1 and judged.axis == "clocks":
+        found.append((speed, got[speed], want[speed]))
+    elif judged.sign == 1 and got["code_bytes"] > want["code_bytes"]:  # grown data or static is reported below, under its own name
+        found.append(("code_bytes", got["code_bytes"], want["code_bytes"]))
+    if "code_bytes" in got and "code_bytes" in want and verdict.over_growth_cap(target, level, got["code_bytes"], want["code_bytes"]):
+        found.append(("code_bytes", got["code_bytes"], want["code_bytes"]))
+    timed = all(one in side for one in ("clocks", "code_bytes") for side in (got, want))
+    tied = timed and got["clocks"] == want["clocks"] and footprint(got, language) == footprint(want, language)
+    for counter in (*COUNTERS, "data_bytes", "static_bytes"):
+        if counter not in got or any(counter == one for one, _, _ in found):
+            continue
+        if counter not in want:
+            if counter in COUNTERS:  # a base without it ran no strict check on it: the gate would pass on a number never compared
+                found.append((counter, got[counter], None))
+        elif not (timed and not tied and counter in COUNTERS) and got[counter] > want[counter]:
+            found.append((counter, got[counter], want[counter]))
+    return found
+
+
+def excused(label: str, counter: str, value: int, waived: list[dict]) -> bool:
+    return any(w["label"] == label and w["counter"] == counter and w["to"] == value for w in waived)
+
+
+def against(label: str, got: dict, want: dict | None, waived: list[dict] = (), *, level: str, language: str = "c") -> list[str]:
+    """What fails the gate for one measurement: what `worse_counters` finds, unless a waiver (tools/bench/waivers) names its row,
+    counter and this count. A count below the baseline passes: it is the next base. The baseline of a row of ours is the base's measurement
+    (basecounts.py); of a reference, its stored one. A row with none (a new program) is not judged."""
     if want is None:
         return []
     if want.get("instructions") == 0 and "error" not in got:  # a base that executed nothing is no base: parity/control Os read 0 on main and 158 B was compared
@@ -1114,28 +1154,18 @@ def against(label: str, got: dict, want: dict | None, waived: list[dict] = (), r
         return [f"{label}: INVALID: the kernel executed 0 instructions (inlined or folded into the harness); base {want['instructions']}"]
     got, want = pad_corrected(with_footprint(got), with_footprint(want))
     problems = []
-    priced = rate > 0 and all(one in got and one in want for one in ("clocks", "code_bytes"))
-    if priced:
-        clocks, size = got["clocks"] - want["clocks"], got["code_bytes"] - want["code_bytes"]
-        if 1000 * clocks + rate * size > 0:
-            problems.append(f"{label}: {clocks:+d} clocks {size:+d} code bytes at {rate} milliclocks/byte is worse")
-    timed = not priced and all(one in side for one in ("clocks", "code_bytes") for side in (got, want))
-    tied = timed and got["clocks"] == want["clocks"] and got["code_bytes"] == want["code_bytes"]
-    for counter in (*COUNTERS, "clocks", *JUDGED_SIZES):
-        if counter not in got:
-            continue
-        if counter not in want:
-            if counter in COUNTERS:  # a base without it ran no strict check on it: the gate would pass on a number never compared
-                problems.append(f"{label}: base has no {counter} (not judged; regenerate the base)")
-            continue
-        if priced and counter in ("instructions", "memory_operands", "clocks", "code_bytes"):
-            continue
-        if timed and not tied and counter in COUNTERS:
-            continue
-        if got[counter] > want[counter] and any(w["label"] == label and w["counter"] == counter and w["to"] == got[counter] for w in waived):
-            continue
-        if got[counter] > want[counter]:
-            problems.append(f"{label}: {counter} {got[counter]} > {want[counter]} (worse)")
+    cap = verdict.growth_cap(gate_target(language), level)
+    if verdict.needs_code_size(gate_target(language), level):
+        if "code_bytes" not in got:
+            problems.append(f"{label}: unmeasured: head has no code_bytes (not judged)")
+        if "code_bytes" not in want:
+            problems.append(f"{label}: unmeasured: base has no code_bytes (not judged; regenerate the base)")
+    for counter, now, then in worse_counters(got, want, level, language):
+        if then is None:
+            problems.append(f"{label}: base has no {counter} (not judged; regenerate the base)")
+        elif not excused(label, counter, now, waived):
+            why = f": over the {cap}% growth cap" if counter == "code_bytes" and cap is not None else " (worse)"
+            problems.append(f"{label}: {counter} {now} > {then}{why}")
     return problems
 
 
@@ -1164,22 +1194,21 @@ def time_against(label: str, got: dict, want: dict | None) -> list[str]:
     return []
 
 
-def ratio_problems(label: str, reference: str, got: dict, want: dict, ref: dict, waived: list[dict] = ()) -> list[str]:
-    """llrm/reference worse than the base's. Against a stored reference this is the count gate seen from the reference's side; a counter
-    a waiver excuses (its row, counter and this count) is excused here too: the ratio is the count over a constant, so a waived count
+def ratio_problems(label: str, reference: str, got: dict, want: dict, ref: dict, waived: list[dict] = (), *, level: str, language: str = "c") -> list[str]:
+    """llrm/reference worse than the base's: the count gate seen from the reference's side, so what `worse_counters` finds and no more.
+    A counter a waiver excuses (its row, counter and this count) is excused here too: the ratio is the count over a constant, so a waived count
     always moved it and no waiver on a row with references could pass."""
     problems = []
     got, want, ref = with_footprint(got), with_footprint(want), with_footprint(ref)
     if "clocks" in got and "clocks" in want and "clocks" not in ref:
         problems.append(f"{label}: no stored clocks for {reference}: --bless --references --reason")
-    for counter in (*COUNTERS, "clocks", *JUDGED_SIZES, "kernel_ms"):
-        if any(w["label"] == label and w["counter"] == counter and w["to"] == got.get(counter) for w in waived):
-            continue
-        if all(counter in one for one in (got, want, ref)) and ref[counter] > 0:
-            now, then = got[counter] / ref[counter], want[counter] / ref[counter]
-            time = counter == "kernel_ms"
-            if now > then * (1 + (TIME_TOLERANCE if time else 0)) and got[counter] - want[counter] > (TIME_SLACK_MS if time else 0):
-                problems.append(f"{label}: {counter} vs {reference} {now:.3f}x > blessed {then:.3f}x (worse)")
+    for counter, now, then in worse_counters(got, want, level, language):
+        if then is not None and ref.get(counter, 0) > 0 and not excused(label, counter, now, waived):
+            problems.append(f"{label}: {counter} vs {reference} {now / ref[counter]:.3f}x > blessed {then / ref[counter]:.3f}x (worse)")
+    if all("kernel_ms" in one for one in (got, want, ref)) and ref["kernel_ms"] > 0 and not excused(label, "kernel_ms", got["kernel_ms"], waived):
+        now, then = got["kernel_ms"] / ref["kernel_ms"], want["kernel_ms"] / ref["kernel_ms"]
+        if now > then * (1 + TIME_TOLERANCE) and got["kernel_ms"] - want["kernel_ms"] > TIME_SLACK_MS:
+            problems.append(f"{label}: kernel_ms vs {reference} {now:.3f}x > blessed {then:.3f}x (worse)")
     return problems
 
 
@@ -1198,7 +1227,7 @@ def drift_problems(label: str, got: dict, stored: dict | None) -> list[str]:
     return problems
 
 
-def native_problems(label: str, got: dict, want: dict | None, waived: list[dict]) -> list[str]:
+def native_problems(label: str, got: dict, want: dict | None, waived: list[dict], level: str) -> list[str]:
     """The x86_64 row: an error fails; a count above the base's fails (code bytes: executable sections of the object; instructions: user-mode, per run)."""
     if "skip" in got:
         return []
@@ -1206,7 +1235,7 @@ def native_problems(label: str, got: dict, want: dict | None, waived: list[dict]
         return [f"{label}: {got['error']}"]
     if want is not None and "instructions" in want:
         want = {**want, "instructions": want["instructions"] + 1}  # the count is a rounded mean over 100 runs of a native process: one instruction is its resolution
-    return against(label, got, want, waived)
+    return against(label, got, want, waived, level=level, language=native.OURS)
 
 
 def judge(measured: dict, selected: list[str], opts: list[str], base: dict | None = None, same: set[str] | None = None) -> list[str]:
@@ -1242,13 +1271,13 @@ def judge(measured: dict, selected: list[str], opts: list[str], base: dict | Non
                     if variant.language == "bq32" and got.get("instructions", 0) >= qb32.BENCH_RATE * 55:
                         problems.append(f"{label}: {got['instructions']} instructions run long enough for a timer tick (55 ms at the flat rate): the extender's handler lands inside the count")
                     want = baseline.get(variant.language, {}).get(opt)
-                    problems += against(label, got, want, waived, rate_for(variant.language, opt))
+                    problems += against(label, got, want, waived, level=opt, language=variant.language)
                     if variant.timed_only:
                         problems += time_against(label, got, want)
                     for reference in REFERENCES.get(variant.language, ()):
                         ref = baseline.get(reference, {}).get(reference_level(reference, opt))
                         if want and ref:
-                            problems += ratio_problems(label, reference, got, want, ref, waived)
+                            problems += ratio_problems(label, reference, got, want, ref, waived, level=opt, language=variant.language)
             for reference in REFERENCES.get(variant.language, ()):
                 for level in sorted({reference_level(reference, opt) for opt in opts}):
                     if (name, reference, level) in measured and not stale:
@@ -1256,7 +1285,7 @@ def judge(measured: dict, selected: list[str], opts: list[str], base: dict | Non
         for opt in opts:  # the x86_64 row: no variant of its own, it runs the C source
             got = measured.get((name, native.OURS, opt))
             if got is not None:
-                problems += native_problems(f"{name} {native.OURS} -{opt}", got, (base or {}).get((name, native.OURS, opt)) if same is None or name in same else None, waived)
+                problems += native_problems(f"{name} {native.OURS} -{opt}", got, (base or {}).get((name, native.OURS, opt)) if same is None or name in same else None, waived, opt)
     return problems
 
 
