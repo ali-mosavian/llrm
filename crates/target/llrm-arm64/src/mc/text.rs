@@ -490,8 +490,22 @@ impl fmt::Display for Inst {
             Inst::VectorMulLane { rd, rn, rm, index } => {
                 write!(out, "mul v{}.4s, v{}.4s, v{}.s[{index}]", rd.0, rn.0, rm.0)
             }
-            Inst::VectorStoreLane { lanes, rt, index, base } => {
-                write!(out, "st1 {{ v{}.{} }}[{index}], [{}]", rt.0, lane_letter(*lanes), gpr(*base, Width::X, true))
+            Inst::VectorStoreLane { lanes, rt, index, base, step } => {
+                let at = gpr(*base, Width::X, true);
+                write!(out, "st1 {{ v{}.{} }}[{index}], [{at}]", rt.0, lane_letter(*lanes))?;
+                match step {
+                    Some(Gpr(31)) => {
+                        let bytes = match lane_letter(*lanes) {
+                            "b" => 1,
+                            "h" => 2,
+                            "s" => 4,
+                            _ => 8,
+                        };
+                        write!(out, ", #{bytes}")
+                    }
+                    Some(step) => write!(out, ", {}", gpr(*step, Width::X, false)),
+                    None => Ok(()),
+                }
             }
             Inst::VectorLoadReplicate { lanes, rt, base } => {
                 write!(out, "ld1r {{ v{}.{} }}, [{}]", rt.0, lanes.suffix(), gpr(*base, Width::X, true))
