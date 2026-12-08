@@ -148,7 +148,10 @@ fn a_function_marked_cdecl_takes_its_arguments_from_the_stack() {
     std::fs::write(
         &c,
         "static void far cdecl cb(unsigned char far *to, unsigned short n) { to[0] = (unsigned char)n; }\n\
-         void (far *keep)(unsigned char far *, unsigned short) = cb;\n",
+         void (far *keep)(unsigned char far *, unsigned short) = cb;\n\
+         int _cdecl one(int a) { return a; }\n\
+         int __cdecl two(int a) { return a; }\n\
+         int _Cdecl three(int a) { return a; }\n",
     )
     .unwrap();
     let built = tools::cc("x86_16-wat")
@@ -161,5 +164,8 @@ fn a_function_marked_cdecl_takes_its_arguments_from_the_stack() {
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
     let text = std::fs::read_to_string(&listing).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
-    assert!(text.contains("_cb proc") && text.contains("[bp+"), "{text}");
+    for name in ["_cb proc", "_one proc", "_two proc", "_three proc"] {
+        assert!(text.contains(name), "{name}: {text}");
+    }
+    assert!(text.contains("[bp+"), "{text}");
 }

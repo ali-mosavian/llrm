@@ -21,8 +21,8 @@ typedef __builtin_va_list __va_list;
 #undef _cdecl
 #undef __cdecl
 #undef _Cdecl
-#define cdecl __attribute__((cdecl))
-#define _cdecl __attribute__((cdecl))
-#define __cdecl __attribute__((cdecl))
-#define _Cdecl __attribute__((cdecl))
+#define cdecl __attribute__((__cdecl__))
+#define _cdecl __attribute__((__cdecl__))
+#define __cdecl __attribute__((__cdecl__))
+#define _Cdecl __attribute__((__cdecl__))
 #endif
