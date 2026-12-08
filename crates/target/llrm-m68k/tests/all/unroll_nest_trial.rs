@@ -1,14 +1,14 @@
-//! The pin's -O2: a loop with a subloop is held to the target's full-unroll
-//! threshold (32) and its cost analysis never judges it. UNROLL-NEST-TRIAL
-//! compiled the module again with such a nest unrolled at -O2 and -O3 and kept
-//! it where the code priced better; it is dropped (2026-12-01): QB m68k 68020
-//! -O2/-O3 was 3,154 / 3,042 B larger with it and its clocks equal within
-//! noise (0.9993). The nest over a constant table below stays a loop at -O2,
-//! with one lowering.
+//! UNROLL-NEST-TRIAL. The 68000 family's full-unroll threshold (32) prices the
+//! control of the loop that does the work. It also refused the 4-trip OUTER
+//! loop of a nest over a constant table, which the pin's 150 unrolls and its
+//! cost analysis never judges (it skips a loop with a subloop), and a 200-trip
+//! loop that folds to one constant. A trial compile with them unrolled is kept
+//! where the code prices better. Dropping it on QuickrBasic bytes (#11132) left
+//! -O2 worse than -O1: mul_constants 274 B -> 2,534 B and 39x the clocks.
 //!
 //! The shift count is masked: a count of 32 or more is poison, and the
-//! function then folds to a bare `rts`. At the 68020: the 68000's bar of 400
-//! (#10343) unrolls the nest in its default pipeline.
+//! function then folds to a bare `rts`. The nest tests run at the 68020: the
+//! 68000's bar of 400 (#10343) unrolls it in the default pipeline.
 
 use llrm_m68k::compile::CodeModel;
 use llrm_m68k::driver::{Level, Policy, assembly, assembly_flagged, cpu_of};
@@ -44,21 +44,56 @@ done:
 }
 ";
 
-/// The trial unrolled this nest at -O2 (the table folded away): 3 KB of QB
-/// for no clocks.
 #[test]
-fn an_outer_loop_over_a_constant_table_stays_a_loop_at_o2() {
+fn an_outer_loop_over_a_constant_table_is_unrolled_at_o2() {
     let out = assembly(NEST, cpu_of("68020").unwrap(), Level::O2).expect("compiles");
-    assert!(out.contains("tbl"), "the nest was unrolled at -O2:\n{out}");
+    assert!(!out.contains("tbl"), "the table is still read:\n{out}");
 }
 
-/// No trial at -O2: the function is lowered once, not once with and once
-/// without the unroll.
+/// The trial lowers the function once with the unroll and once without, to
+/// price them; the side it keeps is printed from those items. Lowering the
+/// winner again cost 1.5x the compile (matmul -O2 68000: 4466 M instructions
+/// against 3334 M).
 #[test]
-fn a_nest_at_o2_is_lowered_once() {
+fn the_trials_kept_side_is_lowered_once() {
     let before = llrm_m68k::driver::lowerings();
-    assembly(NEST, cpu_of("68020").unwrap(), Level::O2).expect("compiles");
-    assert_eq!(llrm_m68k::driver::lowerings() - before, 1, "one function, one lowering");
+    let out = assembly(NEST, cpu_of("68020").unwrap(), Level::O2).expect("compiles");
+    assert!(!out.contains("tbl"), "premise: the unrolled side is kept:\n{out}");
+    assert_eq!(llrm_m68k::driver::lowerings() - before, 2, "one function, lowered with and without the unroll");
+}
+
+/// One function of mul_constants: 200 trips of constants only. -O2 ran the loop
+/// with a `__mulsi3` call a trip where -O1 returned the constant.
+const FOLDS: &str = "target datalayout = \"E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16\"
+define i32 @k() {
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %i1, %loop ]
+  %x = phi i32 [ -1640531527, %entry ], [ %x1, %loop ]
+  %total = phi i32 [ 0, %entry ], [ %total1, %loop ]
+  %m = mul i32 %x, 1664525
+  %x1 = add i32 %m, 1013904223
+  %old = mul i32 %total, 31
+  %new = mul i32 %x1, 3
+  %total1 = add i32 %new, %old
+  %i1 = add i32 %i, 1
+  %done = icmp eq i32 %i1, 200
+  br i1 %done, label %out, label %loop
+out:
+  ret i32 %total1
+}
+";
+
+#[test]
+fn a_loop_of_constants_folds_at_o2_and_o3() {
+    for (cpu, level) in [("68000", Level::O2), ("68000", Level::O3), ("68020", Level::O2)] {
+        let out = assembly(FOLDS, cpu_of(cpu).unwrap(), level).expect("compiles");
+        assert!(
+            out.contains("#2125862212") && !out.contains("__mulsi3"),
+            "{cpu} {level:?}: the loop still runs:\n{out}"
+        );
+    }
 }
 
 /// UNROLL-NEST-O1. clang marks every loop `unroll.disable` at -O1 and the pin
