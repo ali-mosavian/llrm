@@ -1,7 +1,7 @@
 //! x86-64: a local's lifetime begins at its first use, not at its start
 //! marker (the pin's `-stackcoloring-lifetime-start-on-first-use`). Two locals
 //! whose markers overlapped kept a slot each: a 136-byte frame where the pin's
-//! `clang -O2 -S` reserves 72, and QuickrBasic's `impt_scan` 136 against 104.
+//! `clang -O2 -S` reserves 72.
 //! Started again at every access, `outer[0]++` was a load, `inc` and store.
 //! Needs `LLRM_LLC`.
 
