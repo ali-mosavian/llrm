@@ -2646,6 +2646,11 @@ fn scalar_sse(
             let (built, relocated) = operand_of(cell, at.bits)?;
             _assemble(&raised(create_reg_mem(Code::Movd_xmm_rm32, into.register, built)), at, relocated)
         }
+        // `movlps xmm, m64`: the encoding names the source `M64`.
+        (Loc::Reg(into), Loc::Mem(cell)) if xmm(first) && name == "movlps" => {
+            let (built, relocated) = operand_of(cell, at.bits)?;
+            _assemble(&raised(create_reg_mem(Code::Movlps_xmm_m64, into.register, built)), at, relocated)
+        }
         (Loc::Reg(into), Loc::Mem(cell)) if xmm(first) && !name.starts_with("cvtsi2") => {
             let code = code_of!(upper, "_XMM_XMMM", bits(second))?;
             let (built, relocated) = operand_of(cell, at.bits)?;
