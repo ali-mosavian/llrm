@@ -2554,8 +2554,8 @@ fn an_m64_shuffle_replacing_the_low_lane_is_one_move() {
     let cases: [(&str, &[i32], &str); 4] = [
         ("<4 x i32>", &[4, 1, 2, 3], "movss_low"),
         ("<4 x i32>", &[0, 5, 6, 7], "movss_low"),
-        ("<2 x i64>", &[2, 1], "movsd_low"),
-        ("<2 x i64>", &[0, 3], "movsd_low"),
+        ("<2 x i64>", &[2, 1], "movlps_low"),
+        ("<2 x i64>", &[0, 3], "movlps_low"),
     ];
     for (ty, mask, name) in cases {
         let lanes = mask.len();

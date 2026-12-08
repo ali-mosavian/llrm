@@ -13,10 +13,12 @@ const SOURCE: &str = include_str!("vector_shufps.c");
 #[test]
 fn a_shuffle_of_one_vector_of_floats_is_one_shufps() {
     let listing = listing(SOURCE);
-    for name in ["reverse", "splat_lane", "low_pairs", "mixed"] {
+    // The low pair twice is one unpack (the pin: `movlhps`).
+    for (name, one) in [("reverse", "shufps"), ("splat_lane", "shufps"), ("low_pairs", "unpcklpd"), ("mixed", "shufps")]
+    {
         let body = instructions(&listing, name);
         let text = body.join("\n");
-        assert!(text.contains("shufps"), "{name}:\n{text}");
+        assert!(text.contains(one), "{name}:\n{text}");
         assert!(body.len() <= 4, "{name} is {} instructions:\n{text}", body.len());
     }
 }
