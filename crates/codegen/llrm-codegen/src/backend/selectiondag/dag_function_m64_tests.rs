@@ -2574,3 +2574,38 @@ fn an_m64_shuffle_replacing_the_low_lane_is_one_move() {
         assert!(!names.contains(&"shufps"), "{ty} {mask}: {names:?}");
     }
 }
+
+/// Shuffles of two-input shuffles were each lowered: three unpacks to rebuild
+/// an input (pin llc: none), and `shufps` plus two unpacks where it has one
+/// `pshufd`.
+#[test]
+fn an_m64_chain_of_two_input_shuffles_is_composed() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let cases: [(&str, [&[i32]; 3], &[&str]); 2] = [
+        ("<2 x i64>", [&[0, 2], &[1, 3], &[0, 2]], &[]),
+        ("<4 x i32>", [&[1, 3, 5, 7], &[0, 1, 4, 5], &[0, 1, 4, 5]], &["pshufd"]),
+    ];
+    for (ty, masks, want) in cases {
+        let lanes = masks[0].len();
+        let [x, y, z] = masks.map(|mask| mask.iter().map(|at| format!("i32 {at}")).collect::<Vec<_>>().join(", "));
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %q) {{\n  %a = load {ty}, ptr %q, align 16\n  \
+             %g = getelementptr {ty}, ptr %q, i64 1\n  %b = load {ty}, ptr %g, align 16\n  \
+             %x = shufflevector {ty} %a, {ty} %b, <{lanes} x i32> <{x}>\n  \
+             %y = shufflevector {ty} %a, {ty} %b, <{lanes} x i32> <{y}>\n  \
+             %z = shufflevector {ty} %x, {ty} %y, <{lanes} x i32> <{z}>\n  \
+             store {ty} %z, ptr %p, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let insns = done.body.insns();
+        let shuffles: Vec<&str> = insns
+            .iter()
+            .filter_map(|i| i.what.as_ref()?.name.as_deref())
+            .filter(|name| name.starts_with("pshuf") || name.starts_with("punpck") || name.starts_with("shuf"))
+            .collect();
+        assert_eq!(shuffles, want, "{ty} {x} / {y} / {z}");
+    }
+}

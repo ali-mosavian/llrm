@@ -785,7 +785,7 @@ fn coerced_to_unpack_lanes(mask: &[i32]) -> Vec<i32> {
 
 /// `getV4X86ShuffleImm`: a mask that reads one lane is that lane splat; an
 /// undef lane keeps its own place.
-fn v4_shuffle_imm(mask: &[i32]) -> i64 {
+pub(super) fn v4_shuffle_imm(mask: &[i32]) -> i64 {
     if let Some(&first) = mask.iter().find(|&&at| at >= 0)
         && mask.iter().all(|&at| at < 0 || at == first)
     {
