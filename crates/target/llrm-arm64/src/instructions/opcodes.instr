@@ -562,12 +562,15 @@ SHRNv4i32_shift          binary   x/x,x,i       -                        fp_arit
 MULv4i32_indexed         binary   x/x,x,i       -                        fp_arith   - - - -/-                MULv4i32_indexed
 FMULv4i32_indexed        binary   x/x,x,i       -                        fp_arith   - - - -/-                FMULv4i32_indexed
 FMULv2i64_indexed        binary   x/x,x,i       -                        fp_arith   - - - -/-                FMULv2i64_indexed
+FMULv2i32_indexed        binary   x/x,x,i       -                        fp_arith   - - - -/-                FMULv2i32_indexed
 FMULv1i32_indexed        binary   x/x,x,i       -                        fp_arith   - - - -/-                FMULv1i32_indexed
 FMULv1i64_indexed        binary   x/x,x,i       -                        fp_arith   - - - -/-                FMULv1i64_indexed
 FMLAv4i32_indexed        fmuladd  x/x,x,x,i     -                        fp_arith   - - - -/-                FMLAv4i32_indexed
 FMLAv2i64_indexed        fmuladd  x/x,x,x,i     -                        fp_arith   - - - -/-                FMLAv2i64_indexed
 FMLSv4i32_indexed        fmuladd  x/x,x,x,i     -                        fp_arith   - - - -/-                FMLSv4i32_indexed
 FMLSv2i64_indexed        fmuladd  x/x,x,x,i     -                        fp_arith   - - - -/-                FMLSv2i64_indexed
+FMLAv2i32_indexed        fmuladd  x/x,x,x,i     -                        fp_arith   - - - -/-                FMLAv2i32_indexed
+FMLSv2i32_indexed        fmuladd  x/x,x,x,i     -                        fp_arith   - - - -/-                FMLSv2i32_indexed
 FMLAv1i32_indexed        fmuladd  x/x,x,x,i     -                        fp_arith   - - - -/-                FMLAv1i32_indexed
 FMLAv1i64_indexed        fmuladd  x/x,x,x,i     -                        fp_arith   - - - -/-                FMLAv1i64_indexed
 FMLSv1i32_indexed        fmuladd  x/x,x,x,i     -                        fp_arith   - - - -/-                FMLSv1i32_indexed
@@ -736,6 +739,10 @@ ST1i8                    move     -/x,i,m       -                        store  
 ST1i16                   move     -/x,i,m       -                        store      - - - -/-                ST1i16
 ST1i32                   move     -/x,i,m       -                        store      - - - -/-                ST1i32
 ST1i64                   move     -/x,i,m       -                        store      - - - -/-                ST1i64
+ST1i8_POST               move     r/x,i,r,m     -                        store      - - - -/-                ST1i8_POST
+ST1i16_POST              move     r/x,i,r,m     -                        store      - - - -/-                ST1i16_POST
+ST1i32_POST              move     r/x,i,r,m     -                        store      - - - -/-                ST1i32_POST
+ST1i64_POST              move     r/x,i,r,m     -                        store      - - - -/-                ST1i64_POST
 LD2Twov{8b|16b|4h|8h|2s|4s|2d} move     x,x/m         -                        load       - - - -/-                LD2Twov{8b|16b|4h|8h|2s|4s|2d}
 LD3Threev{8b|16b|4h|8h|2s|4s|2d} move     x,x,x/m       -                        load       - - - -/-                LD3Threev{8b|16b|4h|8h|2s|4s|2d}
 LD4Fourv{8b|16b|4h|8h|2s|4s|2d} move     x,x,x,x/m     -                        load       - - - -/-                LD4Fourv{8b|16b|4h|8h|2s|4s|2d}

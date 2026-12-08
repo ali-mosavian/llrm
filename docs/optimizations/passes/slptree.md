@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slptree.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slptree.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:b3e930c321003e925ba17ca7ad3d5eee1d233181f5212572a4f5d51a1e2fa5e1 -->
+<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:c78d4460b240a347ec407af0b0a08c2b55d8970ea3dd39610d3e199ae1ff5bd2 -->
 
 # slptree
 
@@ -18,7 +18,7 @@ of these (constants, one value in every lane, anything else) is a gather,
 the vector built from its scalars. A bundle that repeats a lane is made once
 over the distinct lanes and read through a shuffle (`slpgather`). The
 operands of a commutative operation are put in the order that makes the
-bundles alike (`VLOperands::reorder`, `getShallowScore` l.1119).
+bundles alike (`VLOperands::reorder`, [`crate::slplookahead`](slplookahead.md)).
 `getTreeCost` (l.19795) adds each entry's vector cost less its scalar ones
 (`getEntryCost` l.16168) and, for each scalar the tree does not use, the
 extract of its lane; the tree is taken below the `slp-threshold` of 0.
@@ -27,7 +27,7 @@ vector store at the last store.
 
 DEVIATE SLP1 arm64 2026-12-15 (closes when class row SLP lands): the tree
 has no reordered or reversed loads, no alternate-opcode or gather-of-loads
-entries and no operand look-ahead past the shallow score; the scale by the
+entries; the scale by the
 loop's trip count is left out (it multiplies every entry alike, so the sign
 of the total is the same). A scalar the tree uses
 as a gather lane, or an external user placed before its bundle's last

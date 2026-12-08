@@ -746,18 +746,15 @@ impl Cost {
             let folded = f.scale != 0 && is_am_completely_folded(r.tti, r.se, lu, f);
             self.c.num_base_adds += (parts - (1 + usize::from(folded))) as u32;
         }
-        // DEVIATE LU2 x86 2026-12-31: the offset beside two registers is the
-        // displacement of the `lea` that adds the registers, when the form is a
-        // legal address for the target; only a Basic or ICmpZero use pays an
-        // add for it. Off, one binary, on vs off (2026-12-06): QB m32 code
-        // +46 B O1, -178 O2, -61 O3, -11 Os; m16 -2 B Os (333 programs);
-        // instructions:u flat on tools/bench; of 290 C programs 4 move at m32
-        // and LU2 runs 0.04% (O1) to 0.3% (O2/O3) more of them (recsum 1.2%).
-        // Kept at m32 and m16 for the bytes.
+        // DEVIATE LU2 (owner x86-m32, exit 2027-01-31): the offset beside two
+        // registers is the displacement of the `lea` that adds them, when the
+        // form is a legal address for the target; only a Basic or ICmpZero use
+        // pays an add for it. Which targets and levels is the hook's: x86-32
+        // at -Os, and real mode (x86-m16's).
         let absorbed = f.unfolded_offset.is_non_zero()
             && lu.kind != Kind::Address
             && parts >= 2
-            && r.tti.address_form_adds_offsets(narrowest_bits(r, lu, f))
+            && r.tti.address_form_adds_offsets(narrowest_bits(r, lu, f), r.size)
             && r.tti.is_legal_addressing_mode(f.has_global(), f.unfolded_offset.0, true, f.scale);
         // DEVIATE LU16: where the target says so, the unfolded offset of an
         // address use that the target takes beside its one base register
