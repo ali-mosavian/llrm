@@ -1,6 +1,8 @@
 //! `combineX86ShufflesRecursively` and `combineX86ShuffleChain`: the target
 //! shuffles under a shuffle are composed byte by byte into a mask over at most
 //! two inputs, and replaced where one instruction (or none) does the same.
+//! The lanes a shuffle does not read of a shuffle under it are undefined in
+//! that one's own combine.
 //!
 //! # Example
 //!
@@ -458,5 +460,85 @@ pub(super) fn combine_shuffle_chain(
     node: SDValue,
 ) -> Option<SDValue> {
     let (inputs, bytes) = decode(dag, node)?;
-    descend(dag, node, &inputs, &bytes, 0)
+    if let Some(combined) = descend(dag, node, &inputs, &bytes, 0) {
+        return Some(combined);
+    }
+    // "Simplify source operands based on shuffle mask."
+    let operands = simplified_inputs(dag, &inputs, &bytes, 0)?;
+    let mut all: Vec<SDValue> = (0..dag.node(node).ops.len()).map(|at| dag.operand(node, at)).collect();
+    all[..operands.len()].copy_from_slice(&operands);
+    let (opcode, vt) = (dag.opcode(node), dag.value_type(node));
+    Some(dag.get_node(opcode, vt, &all))
+}
+
+/// The bytes of a value its user reads.
+type Demanded = [bool; 16];
+
+/// The inputs of a shuffle moving `bytes`, one of them replaced by a form that
+/// keeps only the bytes read of it.
+fn simplified_inputs(
+    dag: &mut SelectionDAG,
+    inputs: &[SDValue],
+    bytes: &Bytes,
+    depth: usize,
+) -> Option<Vec<SDValue>> {
+    for (at, &input) in inputs.iter().enumerate() {
+        let mut demanded: Demanded = [false; 16];
+        for &(of, from) in bytes.iter().flatten() {
+            // An operand named twice is read both ways.
+            if inputs[of] == input {
+                demanded[from] = true;
+            }
+        }
+        if let Some(simpler) = simplify_demanded(dag, input, demanded, depth + 1) {
+            let mut new = inputs.to_vec();
+            new[at] = simpler;
+            return Some(new);
+        }
+    }
+    None
+}
+
+/// `SimplifyDemandedVectorEltsForTargetNode` of a shuffle read by one user,
+/// which reads `demanded` of it: undefined, one of its inputs, itself over
+/// simpler inputs, or the chain combined with the other bytes undefined.
+fn simplify_demanded(
+    dag: &mut SelectionDAG,
+    value: SDValue,
+    demanded: Demanded,
+    depth: usize,
+) -> Option<SDValue> {
+    if depth >= MAX_DEPTH || dag.users(value).count() != 1 {
+        return None;
+    }
+    let vt = dag.value_type(value);
+    if dag.opcode(value) == ISD::BitCast {
+        let under = dag.operand(value, 0);
+        let simpler = simplify_demanded(dag, under, demanded, depth)?;
+        return Some(reinterpreted(dag, vt, simpler));
+    }
+    let (inputs, mut bytes) = decode(dag, value)?;
+    for (byte, read) in bytes.iter_mut().zip(demanded) {
+        if !read {
+            *byte = None;
+        }
+    }
+    if bytes.iter().all(Option::is_none) {
+        return Some(dag.get_undef(vt));
+    }
+    for (index, &input) in inputs.iter().enumerate() {
+        if bytes.iter().enumerate().all(|(at, byte)| byte.is_none_or(|byte| byte == (index, at))) {
+            return Some(reinterpreted(dag, vt, input));
+        }
+    }
+    if let Some(operands) = simplified_inputs(dag, &inputs, &bytes, depth) {
+        let mut all: Vec<SDValue> = (0..dag.node(value).ops.len()).map(|at| dag.operand(value, at)).collect();
+        all[..operands.len()].copy_from_slice(&operands);
+        let opcode = dag.opcode(value);
+        return Some(dag.get_node(opcode, vt, &all));
+    }
+    if demanded.iter().all(|&read| read) {
+        return None;
+    }
+    descend(dag, value, &inputs, &bytes, 0).filter(|&combined| combined != value)
 }
