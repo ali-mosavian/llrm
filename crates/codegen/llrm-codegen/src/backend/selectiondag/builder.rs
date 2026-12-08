@@ -254,9 +254,6 @@ pub struct LoweringNodes {
     pub port_io: Option<ISD>,
     /// The flags pushed before a call of an interrupt function.
     pub push_flags: Option<ISD>,
-    pub copy128: Option<ISD>,
-    pub move128: Option<ISD>,
-    pub zero128: Option<ISD>,
     /// Huge-pointer arithmetic: the window move, the difference, the byte add.
     pub window: Option<ISD>,
     pub ptrdiff: Option<ISD>,
