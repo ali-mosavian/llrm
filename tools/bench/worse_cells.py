@@ -3,7 +3,8 @@
     python3 tools/bench/worse_cells.py RESULTS.json... [--bench bench]
 
 RESULTS are bench.py --json files (keys `program/language/level`, a program may be `parity/name`). A reference is a section
-`[compiler.LEVEL]` of the program's expected.toml. Bytes are the m16 owner table's total (code + data; BASIC code + static).
+`[compiler.LEVEL]` of the program's expected.toml. tools/verdict.py says whether bytes or clocks rule at a level; bytes are the m16 owner
+table's total (code + data; BASIC code + static). Data and static (data + bss, and a BASIC program's run-time arrays) are strict at every level.
 A program with `references = false` is listed as "no ref"; a program with neither references nor that mark raises: a lookup that finds
 nothing must not read as "nothing worse".
 """
@@ -52,6 +53,28 @@ def references(bench: Path, program: str, language: str, level: str) -> dict[str
     return cells
 
 
+DATA_AXES = (("data_bytes", "data B"), ("static_bytes", "static B"))
+
+
+def with_footprint(row: dict, program: str, name: str) -> dict:
+    import bench
+
+    return bench.with_footprint(row, bench.run_time_arrays(program, name))
+
+
+def over(label: str, ours: int, best: int, name: str) -> str:
+    return f"{label} {ours} vs {best}({name})" + (f" {100 * (ours - best) / best:+.1f}%" if best else "")
+
+
+def strict(ours: dict, found: dict) -> list[str]:
+    findings = []
+    for axis, label in DATA_AXES:
+        best = min(((numbers[axis], name) for name, numbers in found.items() if axis in numbers), default=None)
+        if best and ours.get(axis, 0) > best[0]:
+            findings.append(over(label, ours[axis], *best))
+    return findings
+
+
 def point(row: dict, program: str, name: str) -> tuple[int | None, int | None]:
     counted = m16_owner_table.counts({**row, "clocks": row.get("clocks", 0)}, program, name)
     return (counted["total"] if counted else None), row.get("clocks")
@@ -75,12 +98,14 @@ def worse(results: dict, bench: Path) -> tuple[list[tuple], list[str], list[str]
         if not found:
             continue
         judged = verdict.judge("x86-m16", level, point(ours, program, language), {name: point(numbers, program, name) for name, numbers in found.items()})
+        findings = []
         if judged.sign is None:
             missing.append(f"{key}: unmeasured {judged.axis}")
         elif judged.sign > 0:
-            label = {"bytes": "B", "clocks": "clk"}[judged.axis]
-            over = f" {100 * (judged.ours - judged.best) / judged.best:+.1f}%" if judged.best else ""
-            rows.append((key, [f"{label} {judged.ours} vs {judged.best}({judged.who}){over}"]))
+            findings.append(over({"bytes": "B", "clocks": "clk"}[judged.axis], judged.ours, judged.best, judged.who))
+        findings += strict(with_footprint(ours, program, language), {name: with_footprint(numbers, program, name) for name, numbers in found.items()})
+        if findings:
+            rows.append((key, findings))
     return rows, sorted(set(none)), missing
 
 

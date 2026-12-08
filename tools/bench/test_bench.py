@@ -46,21 +46,21 @@ class GuardTests(unittest.TestCase):
 
 class GateTests(unittest.TestCase):
     def test_the_baseline_itself_passes(self):
-        self.assertEqual(bench.against("x", dict(BASE), BASE), [])
+        self.assertEqual(bench.against("x", dict(BASE), BASE, level="O2"), [])
 
     def test_a_worse_count_fails(self):
         """The reason the gate exists: +10k instructions on one benchmark showed only as a total in a PR body."""
-        problems = bench.against("textfill c -O2", {"instructions": 101, "memory_operands": 40}, BASE)
+        problems = bench.against("textfill c -O2", {"instructions": 101, "memory_operands": 40}, BASE, level="O2")
         self.assertEqual(len(problems), 1)
         self.assertIn("(worse)", problems[0])
 
     def test_a_better_count_passes_and_is_the_next_base(self):
         """A better count failed until someone blessed it into expected.toml: every PR that moved a count edited the file and conflicted with the next."""
-        self.assertEqual(bench.against("x", {"instructions": 100, "memory_operands": 39}, BASE), [])
+        self.assertEqual(bench.against("x", {"instructions": 100, "memory_operands": 39}, BASE, level="O2"), [])
 
     def test_a_row_with_no_base_is_not_judged(self):
         """A new program has no base to be worse than."""
-        self.assertEqual(bench.against("x", dict(BASE), None), [])
+        self.assertEqual(bench.against("x", dict(BASE), None, level="O2"), [])
 
 
 class LinkTests(unittest.TestCase):
@@ -311,22 +311,22 @@ class SizeTests(unittest.TestCase):
 
     def test_a_size_growth_fails(self):
         """A second copy of a helper grew code 200 -> 260 bytes with every count equal: the gate had no size to see."""
-        problems = bench.against("x c -O2", SIZED | {"code_bytes": 260}, SIZED)
+        problems = bench.against("x c -O2", SIZED | {"code_bytes": 260}, SIZED, level="Os")
         self.assertEqual(len(problems), 1)
         self.assertIn("code_bytes 260 > 200 (worse)", problems[0])
 
     def test_a_data_or_bss_growth_fails(self):
         for counter in ("data_bytes", "bss_bytes"):
-            self.assertIn("(worse)", bench.against("x", SIZED | {counter: SIZED[counter] + 1}, SIZED)[0])
+            self.assertIn("(worse)", bench.against("x", SIZED | {counter: SIZED[counter] + 1}, SIZED, level="Os")[0])
 
     def test_a_counter_the_base_lacks_is_not_judged(self):
-        self.assertEqual(bench.against("x", dict(SIZED), {"instructions": 100, "memory_operands": 40}), [])
+        self.assertEqual(bench.against("x", dict(SIZED), {"instructions": 100, "memory_operands": 40}, level="O2"), [])
 
     def test_a_real_clock_rise_under_a_base_without_the_column_is_still_raised(self):
         """A rise of 5 clocks against a base with no layout_clocks, the new side running 10 pad nops: the pad may or may not explain it, so the
         judge flags it (the excuse hid it until it was made opt-in)."""
         base = SIZED | {"clocks": 1000}
-        self.assertEqual(len(bench.against("x", SIZED | {"clocks": 1005, "pad_nops": 10}, base)), 1)
+        self.assertEqual(len(bench.against("x", SIZED | {"clocks": 1005, "pad_nops": 10}, base, level="O2")), 1)
 
     def test_the_pad_excuse_for_a_base_without_the_column_is_opt_in_and_warns(self):
         """jpeg_fixed read +172 clocks on #8545 from 171 more executed jwlink pad nops, the code unchanged: with LLRM_BENCH_EXCUSE_PAD a rise of at
@@ -334,29 +334,29 @@ class SizeTests(unittest.TestCase):
         base = SIZED | {"clocks": 74423823}
         moved = SIZED | {"clocks": 74423995, "pad_nops": 199}
         with mock.patch.dict(os.environ, {"LLRM_BENCH_EXCUSE_PAD": "1"}), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
-            self.assertEqual(bench.against("jpeg_fixed", moved, base), [])
-            self.assertEqual(len(bench.against("jpeg_fixed", moved | {"pad_nops": 100}, base)), 1)
+            self.assertEqual(bench.against("jpeg_fixed", moved, base, level="O2"), [])
+            self.assertEqual(len(bench.against("jpeg_fixed", moved | {"pad_nops": 100}, base, level="O2")), 1)
         self.assertIn("excused", err.getvalue())
 
     def test_clocks_are_judged_on_the_layout_corrected_column_where_both_sides_have_it(self):
         base = SIZED | {"clocks": 1000, "layout_clocks": 990, "pad_nops": 10}
-        self.assertEqual(bench.against("x", SIZED | {"clocks": 1170, "layout_clocks": 990, "pad_nops": 180}, base), [])
-        self.assertEqual(len(bench.against("x", SIZED | {"clocks": 1000, "layout_clocks": 995, "pad_nops": 5}, base)), 1)
+        self.assertEqual(bench.against("x", SIZED | {"clocks": 1170, "layout_clocks": 990, "pad_nops": 180}, base, level="O2"), [])
+        self.assertEqual(len(bench.against("x", SIZED | {"clocks": 1000, "layout_clocks": 995, "pad_nops": 5}, base, level="O2")), 1)
 
     def test_the_size_ratio_to_a_reference_may_not_worsen(self):
         """llrm's code grew 200 -> 260 against BCC's 300: the ratio went 0.67 -> 0.87."""
-        problems = bench.ratio_problems("x", "bcc", SIZED | {"code_bytes": 260}, SIZED, SIZED | {"code_bytes": 300})
+        problems = bench.ratio_problems("x", "bcc", SIZED | {"code_bytes": 260}, SIZED, SIZED | {"code_bytes": 300}, level="Os")
         self.assertTrue(any("code_bytes vs bcc" in one for one in problems), problems)
 
     def test_the_clock_ratio_to_a_reference_may_not_worsen(self):
         """m16 clock rows had no stored reference clocks: every clock comparison needed a rerun of the externals."""
         timed = SIZED | {"clocks": 1000}
-        problems = bench.ratio_problems("x", "ow", timed | {"clocks": 1300}, timed, timed | {"clocks": 2000})
+        problems = bench.ratio_problems("x", "ow", timed | {"clocks": 1300}, timed, timed | {"clocks": 2000}, level="O2")
         self.assertTrue(any("clocks vs ow" in one for one in problems), problems)
 
     def test_a_clock_row_against_a_reference_without_stored_clocks_fails_loudly(self):
         timed = SIZED | {"clocks": 1000}
-        problems = bench.ratio_problems("x", "ow", timed, timed, SIZED)
+        problems = bench.ratio_problems("x", "ow", timed, timed, SIZED, level="O2")
         self.assertTrue(any("no stored clocks" in one for one in problems), problems)
 
     def test_the_reference_stamp_names_compilers_switches_and_load(self):
@@ -513,7 +513,7 @@ class TimedOnlyTests(unittest.TestCase):
     def test_a_baseline_without_counts_does_not_fail_a_run_without_them(self):
         """against() read got['instructions'] for a measurement that has none: a KeyError, and the gate died."""
         sized = {"code_bytes": 12, "data_bytes": 0, "bss_bytes": 40}
-        self.assertEqual(bench.against("grep c -O2", sized, sized | {"kernel_ms": 3.4}), [])
+        self.assertEqual(bench.against("grep c -O2", sized, sized | {"kernel_ms": 3.4}, level="O2"), [])
 
     def test_the_time_of_a_timed_only_program_may_not_rise(self):
         want = {"kernel_ms": 100.0}
@@ -1021,10 +1021,10 @@ def test_a_waived_count_is_excused_in_the_ratio_to_each_reference_too():
     waived count always moved it and a waiver on a row with references could not pass."""
     want, ref = {"instructions": 100}, {"instructions": 400}
     waiver = [{"label": "matmul c -O2", "counter": "instructions", "to": 103, "reason": "r", "file": "w.toml"}]
-    assert bench.ratio_problems("matmul c -O2", "ow", {"instructions": 103}, want, ref)
-    assert bench.ratio_problems("matmul c -O2", "ow", {"instructions": 103}, want, ref, waiver) == []
-    assert bench.ratio_problems("matmul c -O2", "ow", {"instructions": 104}, want, ref, waiver), "another count"
-    assert bench.ratio_problems("matmul bas -O2", "ow", {"instructions": 103}, want, ref, waiver), "another row"
+    assert bench.ratio_problems("matmul c -O2", "ow", {"instructions": 103}, want, ref, level="O2")
+    assert bench.ratio_problems("matmul c -O2", "ow", {"instructions": 103}, want, ref, waiver, level="O2") == []
+    assert bench.ratio_problems("matmul c -O2", "ow", {"instructions": 104}, want, ref, waiver, level="O2"), "another count"
+    assert bench.ratio_problems("matmul bas -O2", "ow", {"instructions": 103}, want, ref, waiver, level="O2", language="bas"), "another row"
 
 
 def test_lang_keeps_the_other_languages_out_of_the_run(monkeypatch):
@@ -1156,9 +1156,9 @@ def test_a_c_bench_row_builds_and_links(tmp_path):
 def test_a_row_whose_clocks_exceed_the_bases_fails_the_gate():
     """tile c -Os ran 10300 clocks against main's 10169 and nothing in the gate said so: only counts and sizes were judged."""
     base = {"instructions": 1, "memory_operands": 1, "code_bytes": 1, "data_bytes": 0, "bss_bytes": 0, "clocks": 10224}
-    assert bench.against("tile c -Os", {**base, "clocks": 10225}, base) == ["tile c -Os: clocks 10225 > 10224 (worse)"]
-    assert bench.against("tile c -Os", base, base) == []
-    assert bench.against("tile c -Os", {**base, "clocks": 10223}, base) == []
+    assert bench.against("tile c -Os", {**base, "clocks": 10225}, base, level="Os") == ["tile c -Os: clocks 10225 > 10224 (worse)"]
+    assert bench.against("tile c -Os", base, base, level="Os") == []
+    assert bench.against("tile c -Os", {**base, "clocks": 10223}, base, level="Os") == []
 
 
 def test_the_merge_fails_when_a_shard_or_base_slice_measured_fewer_programs_than_its_share(tmp_path, capsys):
@@ -1203,10 +1203,10 @@ def test_a_row_whose_kernel_never_ran_is_invalid_not_a_win_over_a_base_that_ran_
     -100%. A kernel that executes nothing measures nothing; a base that also folded it is no base: the cell is flagged, not compared (oversight, 11-02)."""
     import bench
 
-    out = bench.against("control bas -Os", {"instructions": 0, "code_bytes": 100}, {"instructions": 156, "code_bytes": 246})
+    out = bench.against("control bas -Os", {"instructions": 0, "code_bytes": 100}, {"instructions": 156, "code_bytes": 246}, level="Os", language="bas")
     assert len(out) == 1 and "INVALID" in out[0], out
-    assert any("INVALID BASE" in one for one in bench.against("control bas -Os", {"instructions": 0}, {"instructions": 0})), "a base that ran nothing is no base, even when the head ran nothing too"
-    assert bench.against("control bas -Os", {"instructions": 150}, {"instructions": 156}) == []
+    assert any("INVALID BASE" in one for one in bench.against("control bas -Os", {"instructions": 0}, {"instructions": 0}, level="Os", language="bas")), "a base that ran nothing is no base, even when the head ran nothing too"
+    assert bench.against("control bas -Os", {"instructions": 150}, {"instructions": 156}, level="Os", language="bas") == []
 
 
 def test_a_kernel_folded_to_a_constant_is_an_error_not_a_row(tmp_path, monkeypatch):
@@ -1289,12 +1289,12 @@ def test_grep_is_counted_on_the_cut_of_dickens_the_default_bench_times(tmp_path)
 def test_an_x86_64_row_above_the_base_fails_and_one_that_could_not_run_says_why():
     """Larger executable sections or more user instructions than the base fail like any count; a host without perf skips the row and an error fails."""
     base = {"instructions": 1000, "code_bytes": 100, "data_bytes": 0, "bss_bytes": 0}
-    assert bench.native_problems("fib c64 -O2", {**base, "code_bytes": 101}, base, []) == ["fib c64 -O2: code_bytes 101 > 100 (worse)"]
-    assert bench.native_problems("fib c64 -O2", {**base, "instructions": 999}, base, []) == []
-    assert bench.native_problems("fib c64 -O2", {**base, "instructions": 1001}, base, []) == []  # the rounding of the mean
-    assert bench.native_problems("fib c64 -O2", {**base, "instructions": 1002}, base, []) == ["fib c64 -O2: instructions 1002 > 1001 (worse)"]
-    assert bench.native_problems("fib c64 -O2", {"skip": "no perf"}, base, []) == []
-    assert bench.native_problems("fib c64 -O2", {"error": "compile: x"}, base, []) == ["fib c64 -O2: compile: x"]
+    assert bench.native_problems("fib c64 -O2", {**base, "code_bytes": 101}, base, [], "Os") == ["fib c64 -O2: code_bytes 101 > 100 (worse)"]
+    assert bench.native_problems("fib c64 -O2", {**base, "instructions": 999}, base, [], "Os") == []
+    assert bench.native_problems("fib c64 -O2", {**base, "instructions": 1001}, base, [], "Os") == []  # the rounding of the mean
+    assert bench.native_problems("fib c64 -O2", {**base, "instructions": 1002}, base, [], "Os") == ["fib c64 -O2: instructions 1002 > 1001 (worse)"]
+    assert bench.native_problems("fib c64 -O2", {"skip": "no perf"}, base, [], "Os") == []
+    assert bench.native_problems("fib c64 -O2", {"error": "compile: x"}, base, [], "Os") == ["fib c64 -O2: compile: x"]
 def test_the_gate_counts_cells_that_hold_code_it_could_not_read_and_names_padding_at_a_size_level():
     """Counting code without alignment padding must not hide records it could not read, nor padding where none is expected (-Os)."""
     got = {
@@ -1342,14 +1342,14 @@ def test_native_sources_exist_when_only_the_x86_64_language_is_selected(tmp_path
     assert bench.native_sources("crc", directory, tmp_path) is not None
 
 
-def test_a_priced_cell_passes_when_the_clocks_it_saves_pay_for_the_bytes_it_adds():
-    """m16 -O2 (500 milliclocks/byte): +13 B and -12 clocks passes (6500 - 12000 <= 0), +13 B and -5 clocks fails; the same cell at a level without a rate fails on its bytes."""
+def test_at_a_speed_level_clocks_alone_decide_and_data_stays_strict():
+    """The m16 byte price (500 milliclocks) is gone: bytes do not fail a speed level, clocks do, and data still does."""
     base = {"instructions": 10, "memory_operands": 4, "code_bytes": 100, "data_bytes": 0, "bss_bytes": 0, "clocks": 50}
     more = {**base, "instructions": 11, "code_bytes": 113}
-    assert bench.against("a c -O2", {**more, "clocks": 38}, base, rate=500) == []
-    assert bench.against("a c -O2", {**more, "clocks": 45}, base, rate=500) == ["a c -O2: -5 clocks +13 code bytes at 500 milliclocks/byte is worse"]
-    assert bench.against("a c -Os", {**more, "clocks": 38}, base) == ["a c -Os: code_bytes 113 > 100 (worse)"]
-    assert bench.against("a c -O2", {**base, "data_bytes": 1}, base, rate=500) == ["a c -O2: data_bytes 1 > 0 (worse)", "a c -O2: static_bytes 1 > 0 (worse)"]
+    assert bench.against("a c -O2", {**more, "clocks": 45}, base, level="O2") == []
+    assert bench.against("a c -O2", {**more, "clocks": 51}, base, level="O2") == ["a c -O2: clocks 51 > 50 (worse)"]
+    assert bench.against("a c -Os", {**more, "clocks": 38}, base, level="Os") == ["a c -Os: code_bytes 113 > 100 (worse)"]
+    assert bench.against("a c -O2", {**base, "data_bytes": 1}, base, level="O2") == ["a c -O2: data_bytes 1 > 0 (worse)", "a c -O2: static_bytes 1 > 0 (worse)"]
 
 
 def test_the_flat_target_prices_a_byte_by_the_486s_line_fill_at_o2_and_o3_only(tmp_path, monkeypatch):
@@ -1377,7 +1377,7 @@ def test_the_m16_targets_price_a_byte_by_the_sheets_row_at_o2_and_o3(tmp_path, m
 
 def test_a_base_without_memory_operands_is_flagged_not_passed():
     """The base file lacked memory_operands, so the -Os strict memory check never ran and every row passed it: the gate compared one metric of two."""
-    problems = bench.against("queens c -Os", {"instructions": 100, "memory_operands": 90}, {"instructions": 100})
+    problems = bench.against("queens c -Os", {"instructions": 100, "memory_operands": 90}, {"instructions": 100}, level="Os")
     assert any("base has no memory_operands" in one for one in problems)
 
 
@@ -1396,7 +1396,7 @@ def test_the_emulation_cap_can_be_raised_for_cells_the_default_cannot_reach(monk
 
 def test_a_base_that_executed_zero_instructions_is_no_base():
     """parity/control Os read 0 instructions on main (the kernel folded away) and its 158 B was handed to the compare as the base: the head's +108 B looked like a regression of a program that never ran."""
-    problems = bench.against("parity/control bq16 -Os", {"instructions": 147, "code_bytes": 285}, {"instructions": 0, "code_bytes": 157})
+    problems = bench.against("parity/control bq16 -Os", {"instructions": 147, "code_bytes": 285}, {"instructions": 0, "code_bytes": 157}, level="Os", language="bq16")
     assert any("INVALID BASE" in one for one in problems)
 
 
@@ -1416,11 +1416,11 @@ def test_a_leg_with_cells_that_did_not_build_exits_nonzero_and_names_them(tmp_pa
 def test_at_a_size_level_bytes_and_clocks_gate_and_the_counts_only_on_a_tie():
     """qmove Os memops +1 failed a cell that was 8 B smaller and 13 clocks faster. Now: (1) -8 B, -13 clocks, memops +1 passes; (2) +1 B fails; (3) bytes and clocks equal, memops +1 fails; (4) a cell without clocks is strict on every metric."""
     base = {"instructions": 10, "memory_operands": 4, "code_bytes": 100, "data_bytes": 0, "bss_bytes": 0, "clocks": 50}
-    assert bench.against("a c -Os", {**base, "memory_operands": 5, "code_bytes": 92, "clocks": 37}, base) == []
-    assert bench.against("a c -Os", {**base, "code_bytes": 101, "clocks": 37}, base) == ["a c -Os: code_bytes 101 > 100 (worse)"]
-    assert bench.against("a c -Os", {**base, "memory_operands": 5}, base) == ["a c -Os: memory_operands 5 > 4 (worse)"]
+    assert bench.against("a c -Os", {**base, "memory_operands": 5, "code_bytes": 92, "clocks": 37}, base, level="Os") == []
+    assert bench.against("a c -Os", {**base, "code_bytes": 101, "clocks": 37}, base, level="Os") == ["a c -Os: code_bytes 101 > 100 (worse)"]
+    assert bench.against("a c -Os", {**base, "memory_operands": 5}, base, level="Os") == ["a c -Os: memory_operands 5 > 4 (worse)"]
     untimed = {k: v for k, v in base.items() if k != "clocks"}
-    assert bench.against("a c -Os", {**untimed, "memory_operands": 5, "code_bytes": 92}, untimed) == ["a c -Os: memory_operands 5 > 4 (worse)"]
+    assert bench.against("a c -Os", {**untimed, "memory_operands": 5, "code_bytes": 92}, untimed, level="Os") == ["a c -Os: memory_operands 5 > 4 (worse)"]
 
 
 def test_bss_is_judged_through_the_footprint_not_alone():
@@ -1428,10 +1428,10 @@ def test_bss_is_judged_through_the_footprint_not_alone():
     data is strict, data+bss (static_bytes) is strict, bss alone is not judged."""
     base = {"instructions": 10, "code_bytes": 100, "data_bytes": 30, "bss_bytes": 4}
     move = {**base, "data_bytes": 10, "bss_bytes": 24}
-    assert bench.against("n nib -O2", move, base) == []  # pure DATA -> BSS: data down, footprint equal
-    assert bench.against("n nib -O2", {**base, "bss_bytes": 5}, base) == ["n nib -O2: static_bytes 35 > 34 (worse)"]  # bss growth grows the footprint
-    assert bench.against("n nib -O2", {**base, "data_bytes": 31, "bss_bytes": 3}, base) == ["n nib -O2: data_bytes 31 > 30 (worse)"]  # data growth, footprint equal
-    assert bench.against("n nib -O2", {**base, "data_bytes": 20, "bss_bytes": 24}, base) == ["n nib -O2: static_bytes 44 > 34 (worse)"]  # data down 10, bss up 20
+    assert bench.against("n nib -O2", move, base, level="O2", language="nib") == []  # pure DATA -> BSS: data down, footprint equal
+    assert bench.against("n nib -O2", {**base, "bss_bytes": 5}, base, level="O2", language="nib") == ["n nib -O2: static_bytes 35 > 34 (worse)"]  # bss growth grows the footprint
+    assert bench.against("n nib -O2", {**base, "data_bytes": 31, "bss_bytes": 3}, base, level="O2", language="nib") == ["n nib -O2: data_bytes 31 > 30 (worse)"]  # data growth, footprint equal
+    assert bench.against("n nib -O2", {**base, "data_bytes": 20, "bss_bytes": 24}, base, level="O2", language="nib") == ["n nib -O2: static_bytes 44 > 34 (worse)"]  # data down 10, bss up 20
 
 
 def test_compare_runs_refuses_sides_measured_from_different_sources(tmp_path, capsys):
@@ -1686,7 +1686,7 @@ def test_a_twin_is_measured_and_not_judged(tmp_path, monkeypatch):
     monkeypatch.setattr(bench, "BENCH", tmp_path)
     monkeypatch.setattr(bench, "ONLY", None)  # an earlier test's `--lang` leaves it set
     monkeypatch.setattr(bench, "benchmarks", lambda selected: [directory])
-    monkeypatch.setattr(bench, "against", lambda label, *rest: labels.append(label) or [])
+    monkeypatch.setattr(bench, "against", lambda label, *rest, **named: labels.append(label) or [])
     monkeypatch.setattr(bench, "read_expected", lambda one: {})
     monkeypatch.setattr(bench, "stale_corpus", lambda one: None)
     monkeypatch.setattr(bench.basecounts, "waivers", lambda root: [])
