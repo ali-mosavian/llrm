@@ -2090,7 +2090,10 @@ impl Builder<'_> {
         let (width, tail) = if pair.is_some() { (4, bytes % 4) } else { (block, 0) };
         let wide = (bytes - tail) / width;
         let fill = match pair {
-            Some(cell) => self.dag.get_constant((cell & 0xffff) * 0x1_0001, EVT::I32),
+            Some(cell) => {
+                let word = u128::from(cell as u16);
+                self.dag.get_constant(word << u16::BITS | word, EVT::I32)
+            }
             None => value,
         };
         let mut pieces: Vec<(SDValue, u64, u64)> = (0..wide).map(|at| (fill, at * width, width)).collect();
