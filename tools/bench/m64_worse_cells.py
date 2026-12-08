@@ -2,6 +2,8 @@
 """m64_worse_cells.py MATRIX.tsv: the cells where ours is bigger than the best of gcc and clang, from a matrix64 table, on two axes:
 `code` (padding-free executable bytes) and `code+data` (plus the object's data: tools/ab/object_bytes.py, .data, .rodata, .bss and the
 small-data forms; an earlier column left .bss out and undercounted zero-filled data, grep 81 B against 3137 B).
+Both axes are listed at every level. The last column says whether tools/verdict.py judges that level on bytes (`judged`) or on clocks,
+which this table has none of (`reported`).
 
     m64_worse_cells.py MATRIX.tsv          the table
     m64_worse_cells.py --data OBJECT       the DATA bytes of one object, as the matrix prints them
@@ -31,6 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ab"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import verdict  # noqa: E402
 
 DATA_MARK = "data=object_bytes"
 PAD_MARK = "code_bytes padding-free"
@@ -105,6 +108,10 @@ def unusable(row: dict[str, tuple[str, str, str]]) -> list[str]:
 AXES = {"code": lambda code, data: code, "code+data": lambda code, data: code + data}
 
 
+def status(level: str) -> str:
+    return "judged" if verdict.rule("x86-m64", level)[0] == verdict.BYTES else "reported"
+
+
 def worse(table: dict[tuple[str, str], dict[str, tuple[str, str, str]]]) -> tuple[list[tuple[str, str, str, int, int]], list[str]]:
     """Rows (axis, program, level, ours, best); a missing code or data number is refused, never read as zero."""
     missing, rows = [], []
@@ -115,9 +122,9 @@ def worse(table: dict[tuple[str, str], dict[str, tuple[str, str, str]]]) -> tupl
             continue
         for axis, size in AXES.items():
             value = {c: size(int(row[c][0]), int(row[c][1])) for c in COLUMNS}
-            best = min(value["gcc"], value["clang"])
-            if value["ours"] > best:
-                rows.append((axis, program, level, value["ours"], best))
+            found = verdict.judge("x86-m64", "Os", (value["ours"], None), {c: (value[c], None) for c in ("gcc", "clang")})  # a size comparison: the -Os rule
+            if found.sign == 1:
+                rows.append((axis, program, level, value["ours"], found.best))
     return rows, missing
 
 
@@ -160,7 +167,7 @@ if __name__ == "__main__":
     rows, missing = worse(table)
     pad = padding(table)
     for axis, program, level, ours, best in sorted(rows, key=lambda r: (r[0], -(r[3] - r[4]) / max(r[4], 1))):
-        print(f"{axis}\t{program}\t{level}\t{ours}\t{best}\t{100 * (ours - best) / max(best, 1):+.1f}%\tpad {pad[(program, level)]['ours']}/{pad[(program, level)]['gcc']}/{pad[(program, level)]['clang']}")
+        print(f"{axis}\t{program}\t{level}\t{ours}\t{best}\t{100 * (ours - best) / max(best, 1):+.1f}%\tpad {pad[(program, level)]['ours']}/{pad[(program, level)]['gcc']}/{pad[(program, level)]['clang']}\t{status(level)}")
     for line in missing:
         print("MISSING", line, file=sys.stderr)
     sys.exit(2 if missing else 0)

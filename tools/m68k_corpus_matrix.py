@@ -7,7 +7,7 @@ Denominator: the tests/run/c programs (those a `// targets:` line leaves for the
 programs; a file in both (same bytes) counts once and is reported. Columns, per program, CPU and level: `ours` (llrm-cc -c, the shipped
 object; its -S text through gas is only the asm-error check), `gcc` and `clang` (the pin's clang into the pin's llc), both with the shared external flags
 (tools/external_flags.py, hash cd1e12d510e4). Bytes are the CODE sections of the object (alignment fill included). No libc is linked, so
-there are NO CLOCKS: the rows leave the field empty and tools/m68k_worse_cells.py judges them on bytes alone.
+there are NO CLOCKS: the rows leave the field empty and tools/m68k_worse_cells.py judges -Os on bytes and counts -O1..-O3 unmeasured.
 
 Every cell of the denominator gets a row. A failure is a row with no number and the reason in `note`; a program with no row is a hole and
 the run exits 2. Reasons: ok, not-targeted (not a cell), refused (llrm-cc said so), timeout, compile-fail, asm-error (gas refused ours: exit 3), no-reference (ours built, neither

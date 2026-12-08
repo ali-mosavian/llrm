@@ -6,18 +6,14 @@ m68k_card.py CLK.tsv [CLK.tsv ...]      (cpu, program, level, ours_B, ours_clk, 
 Bytes are whole-program: the object's code plus the compiler-rt members it links (`ours_lib`, `gcc_lib`: gcc calls `__ashldi3` where ours
 inlines the shift, shift64_variable -Os: 416 B code against gcc's 330 B code + 216 B of libcalls). A row without the lib columns counts code only; an empty lib cell (the link failed) leaves that side's bytes unmeasured.
 
-A cell counts at or under the best when each judged axis is at most 1% over it (user ruling 2026-11-14, counted rule of oversight):
--Os judges bytes AND clocks, -O1/-O2/-O3 judge clocks (bytes are reported, not counted). The reference is gcc: the corpus matrix has no
-clang clocks. A judged axis with no number on either side is unmeasured: named, never counted as at or under.
-`tools/m68k_worse_cells.py` reads the bytes-only corpus matrix and judges -O1 strictly and -O2/-O3 by bytes less a clock allowance, so it
-counts huffman_decode -O2 (1440 B, 136430 clk against gcc 526 B, 145262 clk) as worse.
+A cell counts at or under the best by tools/verdict.py (-Os bytes, clocks on a byte tie; -O1/-O2/-O3 clocks), with no tolerance. The reference is gcc: the corpus matrix has no clang clocks. A deciding axis with no number on either side is
+unmeasured: named, never counted as at or under.
 """
 import sys
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
+import verdict  # noqa: E402
 from m68k_worse_cells import settle_bounds  # noqa: E402
-
-OVER = 101  # at most 1% over: ours * 100 <= best * 101
 
 
 def number(text):
@@ -26,34 +22,22 @@ def number(text):
     return int(text) if text.isdigit() else text if text[:2] in ("<=", ">=") and text[2:].isdigit() else None
 
 
-def over(ours, best):
-    """Whether ours is more than 1% above best on one axis; None when either side is unmeasured."""
-    if ours is None or best is None:
-        return None
-    return ours * 100 > best * OVER
+def judged(level, ours_bytes, ours_clocks, gcc_bytes, gcc_clocks):
+    return verdict.judge("m68k", level, (ours_bytes, ours_clocks), {"gcc": (gcc_bytes, gcc_clocks)})
 
 
 def judge(level, ours_bytes, ours_clocks, gcc_bytes, gcc_clocks):
-    """One of at_or_below, bytes_worse, clocks_worse, both_worse, unmeasured."""
-    clocks = over(ours_clocks, gcc_clocks)
-    if level == "Os":
-        bytes_ = over(ours_bytes, gcc_bytes)
-        if bytes_ and clocks:
-            return "both_worse"
-        if bytes_:
-            return "bytes_worse"
-        if clocks:
-            return "clocks_worse"
-        return "unmeasured" if bytes_ is None or clocks is None else "at_or_below"
-    if clocks is None:
+    """One of at_or_below, bytes_worse, clocks_worse, unmeasured."""
+    found = judged(level, ours_bytes, ours_clocks, gcc_bytes, gcc_clocks)
+    if found.sign is None:
         return "unmeasured"
-    return "clocks_worse" if clocks else "at_or_below"
+    return f"{found.axis}_worse" if found.sign > 0 else "at_or_below"
 
 
-def excess(level, ours_bytes, ours_clocks, gcc_bytes, gcc_clocks):
-    """The overshoot in percent, on the axis the level judges (the worse one at -Os), for ranking."""
-    pairs = [(ours_clocks, gcc_clocks)] + ([(ours_bytes, gcc_bytes)] if level == "Os" else [])
-    return max((100.0 * (a / b - 1) for a, b in pairs if a is not None and b), default=0.0)
+def excess(level, *figures):
+    """The overshoot in percent on the deciding axis, for ranking."""
+    found = judged(level, *figures)
+    return 100.0 * (found.ours / found.best - 1) if found.best else 0.0
 
 
 def whole(code, library):
@@ -83,7 +67,7 @@ def read(paths):
 
 def card(rows):
     """{verdict: [(excess, cpu, program, level, ours_bytes, ours_clocks, gcc_bytes, gcc_clocks)]} over every row."""
-    found = {"at_or_below": [], "bytes_worse": [], "clocks_worse": [], "both_worse": [], "unmeasured": []}
+    found = {"at_or_below": [], "bytes_worse": [], "clocks_worse": [], "unmeasured": []}
     for cpu, program, level, *figures in rows:
         found[judge(level, *figures)].append((excess(level, *figures), cpu, program, level, *figures))
     return found
@@ -93,8 +77,8 @@ def main(paths):
     found = card(read(paths))
     total = sum(len(cells) for cells in found.values())
     print(f"cells {total}: at_or_below {len(found['at_or_below'])}, bytes_worse {len(found['bytes_worse'])}, "
-          f"clocks_worse {len(found['clocks_worse'])}, both_worse {len(found['both_worse'])}, unmeasured {len(found['unmeasured'])}")
-    for name in ("clocks_worse", "bytes_worse", "both_worse"):
+          f"clocks_worse {len(found['clocks_worse'])}, unmeasured {len(found['unmeasured'])}")
+    for name in ("clocks_worse", "bytes_worse"):
         for e, cpu, program, level, ob, oc, gb, gc in sorted(found[name], reverse=True)[:5]:
             print(f"{name} {cpu} {program} {level} +{e:.1f}%  ours {ob} B {oc} clk, gcc {gb} B {gc} clk")
     print("unmeasured: " + ", ".join(f"{c}/{p}/{l}" for _, c, p, l, *_ in found["unmeasured"][:12]))

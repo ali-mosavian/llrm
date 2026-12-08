@@ -1,0 +1,20 @@
+== grow
+local.get	0
+memory.grow	0
+== size
+memory.size	0
+== wait
+local.get	0
+local.get	1
+i64.const	1000
+memory.atomic.wait32 	 0
+== wait8
+local.get	0
+local.get	1
+local.get	2
+memory.atomic.wait64 	 0
+== wake
+local.get	0
+i32.const	1
+memory.atomic.notify 	 0
+drop

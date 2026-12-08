@@ -802,6 +802,11 @@ pub trait Tti {
         true
     }
 
+    /// See `Tuning::lsr_constant_setup_is_one`.
+    fn lsr_constant_setup_is_one(&self) -> bool {
+        false
+    }
+
     /// `shouldMaximizeVectorBandwidth(RGK_FixedWidthVector)`: size the widest
     /// VF by the smallest type in the loop, not the widest.
     fn should_maximize_vector_bandwidth(&self) -> bool {
@@ -2736,6 +2741,18 @@ pub trait Tti {
     /// Whether a product by a constant and one by its negation are made once
     /// on the x87 stack (`Tuning::x87_share_negated_products`).
     fn x87_share_negated_products(&self) -> bool {
+        false
+    }
+
+    /// `shouldConvertConstantLoadToIntImm`: whether an inline copy from a
+    /// constant global stores the bytes it would load as an immediate of
+    /// `bits` bits, `value` as an unsigned number. The pin's default: false,
+    /// the copy loads from the data. A zero constant is always an immediate.
+    fn converts_constant_load_to_int_imm(
+        &self,
+        _value: u128,
+        _bits: u32,
+    ) -> bool {
         false
     }
 

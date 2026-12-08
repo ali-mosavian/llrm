@@ -31,6 +31,9 @@ ARGUMENTS = "start.qmp -ticks 300"
 # The attract loop: an empty command line starts `startdemos demo1 demo2 demo3` (src/host/sys.c). run.sh gives an empty argument its default, so one space.
 ATTRACT_ARGUMENTS = " "
 ATTRACT_DEMOS = ("demo1.qdc", "demo2.qdc", "demo3.qdc")
+# Views the benchmark does not reach, each drawn by both builds. e1m6's: the player takes a key, which must then be gone (llrm drew it, 1032 pixels).
+VIEWS = ("e1m6.qmp -at -724 1326 -231 -yaw 66 -ticks 3",)
+VIEW_PIXELS = 100  # single pixels differ between the builds' floating point
 LOG_READ = 16 << 20  # a looping fault writes without end: the first megabytes name it
 # What the shipped QCport draws at -Os, from both builds: a different count is a miscompile or a changed benchmark, not noise.
 EXPECTED = {"modules": 65, "frames": "62", "polys": "37637", "md5": "ba64e86d"}
@@ -95,6 +98,21 @@ def verdict(reference: dict[str, str], built: dict[str, str]) -> list[str]:
     return [f"{key}: Borland {reference.get(key)}, llrm {built.get(key)}" for key in ("frames", "polys", "md5") if reference.get(key) != built.get(key)]
 
 
+def pixels_apart(one: bytes, other: bytes) -> int:
+    """The pixels two 8-bit BMPs of one size differ in."""
+    start = int.from_bytes(one[10:14], "little")
+    return sum(a != b for a, b in zip(one[start:], other[start:])) + abs(len(one) - len(other))
+
+
+def view_problems(reference: Path, built: Path) -> list[str]:
+    """What a view's two runs, in these directories, drew apart: empty where they differ in a stray pixel or two."""
+    pictures = [side / "BENCH.BMP" for side in (reference, built)]
+    if not all(picture.exists() for picture in pictures):
+        return [f"no picture: {', '.join(str(picture) for picture in pictures if not picture.exists())}"]
+    apart = pixels_apart(*(picture.read_bytes() for picture in pictures))
+    return [f"{apart} pixels differ"] if apart > VIEW_PIXELS else []
+
+
 def pinned(modules: int, built: dict[str, str]) -> list[str]:
     """Where the llrm build's drawing is not the pinned one (EXPECTED): empty where it is."""
     seen = {"modules": modules, "frames": built.get("frames"), "polys": built.get("polys"), "md5": (built.get("md5") or "")[:8]}
@@ -123,26 +141,31 @@ def faults(directory: Path) -> list[str]:
 
 
 def attract_problems(directory: Path) -> list[str]:
-    """What the attract loop run in `directory` did wrong: a CPU exception, a demo it never started, and every line that says it ran out of memory. Empty where all three played."""
+    """What the attract loop run in `directory` did wrong: a CPU exception, a demo it never started, a third demo that never gave way to the first again, and every line that says it ran out of memory. Empty where all three played and the loop came round."""
     def text(name: str) -> str:
         one = directory / name
         return one.read_text(errors="replace") if one.is_file() else ""
 
     # run.sh writes cstep.txt from the emulator's log only when the emulator exits: a run stopped while it plays has the lines in dosbox.log and dosbox.out.
-    started = re.findall(r"attract demo (\S+) map", "\n".join(text(name) for name in LOGS).replace("\r", ""))
+    each = [re.findall(r"attract demo (\S+) map", text(name).replace("\r", "")) for name in LOGS]
+    started = [demo for one in each for demo in one]
     memory = [line.strip() for name in LOGS for line in text(name).replace("\r", "").splitlines() if "out of memory" in line.lower()]
     missing = [demo for demo in ATTRACT_DEMOS if demo not in started]
-    return faults(directory) + ([f"never started: {' '.join(missing)}"] if missing else []) + list(dict.fromkeys(memory))[:3]
+    # One log's order: the same lines are in more than one log.
+    first, last = ATTRACT_DEMOS[0], ATTRACT_DEMOS[-1]
+    looped = any(last in one and first in one[one.index(last):] for one in each)
+    stopped = [f"never started: {' '.join(missing)}"] if missing else [] if looped else [f"{last} never gave way to {first}"]
+    return faults(directory) + stopped + list(dict.fromkeys(memory))[:3]
 
 
 # tools/xfail.toml id of the attract run at -O2: it runs out of memory (code 329,553 bytes against Borland's 296,085); the shipped -Os build (342,560) plays all three demos.
 def attract_verdict(wrong: dict[str, list[str]]) -> list[str]:
-    """What each attract run (`borland`, `llrm`) did wrong: both must play all three demos."""
+    """What each attract run (`borland`, `llrm`) did wrong: both must play all three demos and start the first again."""
     return [f"{name}: {'; '.join(problems)}" for name, problems in wrong.items() if problems]
 
 
 def attract_over(directory: Path) -> bool:
-    """The attract run has said all it will: all three demos started, or it ran out of memory."""
+    """The attract run has said all it will: the loop came round, or it ran out of memory or faulted."""
     problems = attract_problems(directory)
     return not problems or any("out of memory" in one.lower() or one.startswith("CPU exception") for one in problems)
 

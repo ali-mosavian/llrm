@@ -42,7 +42,11 @@ impl Placer {
         let made = &self.blocks[block];
         if !made.phis.is_empty()
             || made.insns.iter().any(|one| {
-                one.call.is_some() || one.group.is_some() || one.symbol == Some(true) || !one.spread.is_empty()
+                one.call.is_some()
+                    || one.group.is_some()
+                    || one.not_duplicable
+                    || one.symbol == Some(true)
+                    || !one.spread.is_empty()
             })
         {
             return None;

@@ -1747,6 +1747,10 @@ impl Tti for X86 {
         self.tuning.vectorize_at_size && (self.vector_values() || !self.word_vectors)
     }
 
+    fn lsr_constant_setup_is_one(&self) -> bool {
+        self.tuning.lsr_constant_setup_is_one
+    }
+
     fn should_maximize_vector_bandwidth(&self) -> bool {
         self.tuning.maximize_vector_bandwidth
     }
@@ -2314,6 +2318,16 @@ impl Tti for X86 {
         _bits: u32,
         _address_space: u32,
         _align: u64,
+    ) -> bool {
+        true
+    }
+
+    /// `X86TargetLowering::shouldConvertConstantLoadToIntImm`: every constant
+    /// is stored as an immediate (`movabsq`, `movl $imm`).
+    fn converts_constant_load_to_int_imm(
+        &self,
+        _value: u128,
+        _bits: u32,
     ) -> bool {
         true
     }

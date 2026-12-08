@@ -648,7 +648,7 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE OS-INLINE-TRIAL (owner qb-arm64-synth-gfx, exit 2026-12-04, row
+    /// DEVIATE OS-INLINE-TRIAL (owner arm64, exit 2026-12-31, row
     /// ARM64-OS-GUARD-SMALL): a call the -Os size guard refused and the
     /// pin's cost accepts is built inlined in a second compile, kept where
     /// the finished code is smaller for work within the cap (the units
@@ -759,7 +759,7 @@ impl Tti for AArch64 {
     }
 
     /// DEVIATE ROTATION-TRIAL-ARM64 and ROTATION-HOT-ARM64 (owner arm64, exit
-    /// 2026-12-05): see `crate::trial`.
+    /// 2026-12-31): see `crate::trial`.
     fn rotation_trial_at_size(&self) -> bool {
         true
     }
@@ -917,6 +917,31 @@ impl Tti for AArch64 {
             allow_overlapping_loads: true,
             allowed_tail_expansions: vec![3, 5, 6],
         })
+    }
+
+    /// `AArch64TargetLowering::shouldConvertConstantLoadToIntImm`: a constant
+    /// that is zero or a logical immediate, or whose highest 16-bit chunk
+    /// (after `!` for a negative one) is below the fourth, takes at most a
+    /// `movz` and two `movk`; the rest is loaded. All ones reads as a load
+    /// (the pin's `countl_zero` of the inverted zero, probed i32 and i64).
+    fn converts_constant_load_to_int_imm(
+        &self,
+        value: u128,
+        bits: u32,
+    ) -> bool {
+        if bits == 0 || bits > 64 {
+            return false;
+        }
+        let shift = 128 - bits;
+        let signed = ((value << shift) as i128 >> shift) as i64;
+        if signed == 0 || immediate::logical(signed as u64, bits).is_some() {
+            return true;
+        }
+        let mut magnitude = if signed < 0 { !signed } else { signed } as u64;
+        if bits == 32 {
+            magnitude &= 0xffff_ffff;
+        }
+        magnitude != 0 && (63 - magnitude.leading_zeros()) / 16 < 3
     }
 
     /// `AArch64TargetLowering::allowsMisalignedMemoryAccesses`
