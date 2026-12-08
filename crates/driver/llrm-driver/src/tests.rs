@@ -7576,3 +7576,18 @@ define watcallcc void @g(ptr %p, i32 %v) {
     assert!(caller.contains("mov edx, 7"), "the second argument is not in edx: {listing}");
     assert!(!caller.contains("[esp"), "an argument is on the stack: {listing}");
 }
+
+/// A copy of a constant at m32 stores the bytes as immediates, as the pin's X86
+/// hook (true for every value) does; a target whose hook is false loads them.
+#[test]
+fn a_constant_copy_at_m32_stores_immediates() {
+    let text = "target datalayout = \"@m32-datalayout@\"\n\
+         target triple = \"i486-unknown-linux-gnu\"\n\
+         declare void @llvm.memcpy.p0.p0.i32(ptr, ptr, i32, i1)\n\
+         @c = private unnamed_addr constant [3 x i32] [i32 168364039, i32 1694364, i32 7], align 4\n\
+         define void @f(ptr align 4 %d) {\n\
+         \x20 call void @llvm.memcpy.p0.p0.i32(ptr align 4 %d, ptr align 4 @c, i32 12, i1 false)\n  ret void\n}\n";
+    let (built, _) = compiled(&flags(&["-mabi=sysv", "-O2"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(listing.contains("168364039") && listing.contains("1694364"), "{listing}");
+}
