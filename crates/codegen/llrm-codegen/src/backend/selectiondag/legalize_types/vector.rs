@@ -21,9 +21,9 @@
 //! [LegalizeVectorTypes.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/LegalizeVectorTypes.cpp).
 //!
 //! DEVIATE SV1 arm64 2026-12-31 (closes when ours is at or under the pin at Os
-//! bytes and O3 instrs: class row CLASS-VLEG): an `insertelement` or
-//! `extractelement` at a variable index, an extending load, a truncating store
-//! and the other nodes of `SplitVectorResult`'s switch are refused by name
+//! bytes and O3 instrs: class row CLASS-VLEG): an `insertelement` at a
+//! variable index, an extending load, a truncating store and the other nodes of
+//! `SplitVectorResult`'s switch are refused by name
 //! ([`LegalizeError::Unsupported`]); the pin spills the vector to the stack for
 //! the variable index.
 
@@ -644,12 +644,16 @@ impl TypeLegalizer<'_> {
                 let partial = self.dag.get_node_flags(base, half, &[lo, hi], flags);
                 self.dag.get_node_flags(op, self.dag.value_type(node), &[partial], flags)
             }
-            // `SplitVecOp_EXTRACT_VECTOR_ELT`, a constant index.
+            // `SplitVecOp_EXTRACT_VECTOR_ELT`, a variable index: the vector
+            // is stored, and the store splits in its turn.
+            ISD::ExtractElement if at == 0 && self.dag.constant(self.dag.operand(node, 1)).is_none() => self
+                .dag
+                .extract_through_stack(node)
+                .ok_or_else(|| unsupported("split extract of lanes with no address"))?,
+            // A constant index.
             ISD::ExtractElement if at == 0 => {
                 let index = self.dag.operand(node, 1);
-                let Some(lane) = self.dag.constant(index) else {
-                    return Err(unsupported("split extract at a variable index"));
-                };
+                let lane = self.dag.constant(index).expect("a constant index");
                 let (lo, hi) = self.split_vector(operand);
                 let lanes = u128::from(self.dag.value_type(lo).lanes());
                 let vt = self.dag.value_type(node);
