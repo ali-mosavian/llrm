@@ -108,3 +108,29 @@ int main(void)
         assert_eq!(text, "4 5");
     }
 }
+
+/// Watcom keeps DX for the caller of a function that takes nothing in it. A
+/// tail call loaded the argument into DX, popped the caller's DX over it and
+/// jumped: the callee got garbage and the caller lost DX.
+#[test]
+fn a_tail_call_neither_loses_its_argument_nor_the_callers_register() {
+    let source = r#"#include <stdio.h>
+volatile int seen;
+__attribute__((noinline)) void two(int a, int b) { seen = a * 10 + b; }
+__attribute__((noinline)) void tail(void) { two(1, 2); }
+volatile int one = 1;
+int main(void)
+{
+    int w = one, x = one + 1, y = one + 2, z = one + 3, i;
+    for (i = 0; i < 3; i++) {
+        tail();
+        w += x; x += y; y += z; z += w;
+    }
+    printf("%d %d %d %d %d\n", seen, w, x, y, z);
+    return 0;
+}
+"#;
+    if let Some(text) = printed("tail", &["-mabi=watcom"], source) {
+        assert_eq!(text, "12 20 26 29 35");
+    }
+}
