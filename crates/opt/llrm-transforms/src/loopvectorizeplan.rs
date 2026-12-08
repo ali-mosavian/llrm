@@ -421,22 +421,16 @@ fn iteration_cost(
                     unknown(tti.vector_min_max_cost(signed, max, vector(lane), kind))?
                 }
             }
-            // One `fmul` where the target fuses (`isFMAFasterThanFMulAndFAdd`),
-            // else a multiply and an add
-            // (`BasicTTIImpl::getIntrinsicInstrCost`).
+            Recipe::FMulAdd { lane } if vf != 1 => {
+                unknown(llrm_mir::instructioncost::vector_fmuladd_cost(tti, vector(lane), kind))?
+            }
+            // As `vector_fmuladd_cost`, of one lane.
             Recipe::FMulAdd { lane } => {
                 let ops: &[ArithOp] =
                     if tti.fmuladd_is_fused() { &[ArithOp::FMul] } else { &[ArithOp::FMul, ArithOp::FAdd] };
-                let mut total = Cost::FREE;
-                for &op in ops {
-                    total = total
-                        + if vf == 1 {
-                            tti.arithmetic_cost(op, lane, kind, Default::default(), Default::default())
-                        } else {
-                            unknown(tti.vector_arithmetic_cost(op, vector(lane), kind))?
-                        };
-                }
-                total
+                ops.iter().fold(Cost::FREE, |total, &op| {
+                    total + tti.arithmetic_cost(op, lane, kind, Default::default(), Default::default())
+                })
             }
             Recipe::Binary { op, lane, ext, second } => {
                 if vf == 1 {

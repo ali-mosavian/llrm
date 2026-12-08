@@ -105,6 +105,10 @@ fn cast_is_valid(
     dst: TypeId,
 ) -> bool {
     let (s, d) = (context.types.get(src), context.types.get(dst));
+    // A vector casts lane by lane, to as many lanes.
+    if let (&Type::Vector { element: from, count }, &Type::Vector { element: to, count: lanes }) = (s, d) {
+        return count == lanes && cast_is_valid(context, op, from, to);
+    }
     let bits = |t: &Type| match t {
         Type::Int(width) => Some(u64::from(*width)),
         Type::Float(kind) => Some(u64::from(llrm_mir::datalayout::float_bits(*kind))),
