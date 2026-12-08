@@ -2,10 +2,10 @@
 //! bytes the 6502 backend writes.
 //!
 //! It priced every operation as one native byte whatever its width: over the 86
-//! programs of tests/data_size (the front-end IR of tools/6502/pass82.txt,
-//! `tools/6502/size_fixtures.sh`) the module came to 0.39 of the written bytes
-//! at -Os (48,705 B against 126,491 B), an `i64` shift 1/6, and the
-//! `memcpy_libcall` trial priced two copies of a 200-trip loop above the
+//! programs of tests/data_size (the front-end IR of the 86 6502 programs of
+//! 2026-11, `tools/6502/size_fixtures.sh`) the module came to 0.39 of the
+//! written bytes at -Os (48,705 B against 126,491 B), an `i64` shift 1/6, and
+//! the `memcpy_libcall` trial priced two copies of a 200-trip loop above the
 //! callee's two calls: the object was 58 B larger for not inlining them.
 //!
 //! The band is on the aggregate and the median program; the programs it is far

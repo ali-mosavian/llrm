@@ -1,10 +1,10 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/sccpsolver.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/sccpsolver.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/sccpsolver.rs sha256:19b9cf33240e2051932c433a1823128088be9e166df7db922b6d0e31a6724e87 -->
+<!-- src: crates/opt/llrm-transforms/src/sccpsolver.rs sha256:b0a557c8ba653a32a649338ee494c37f45c09c30932b126fe36346748588e7f0 -->
 
 # sccpsolver
 
 Sparse conditional constant propagation: the solver. A translation of
-LLVM's `SCCPSolver.cpp` (d1106deb71cc) without function specialisation:
+LLVM's `SCCPSolver.cpp` (d1106deb71cc):
 an optimistic data flow over executable blocks and feasible edges, a
 `ValueLatticeElement` per value, and the rewrites the result allows. It
 solves one function (`Solver::new`, for `runSCCP`) or a module
@@ -56,10 +56,13 @@ turns signed operations that cannot be negative into unsigned ones, adds
    [`handleCallResult`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/SCCPSolver.cpp#L2152)
    and
    [`resolvedUndef`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/SCCPSolver.cpp#L2286).
-   Not translated: the specialisation entry points (`invalidate`,
-   `resetLatticeValueFor`, `setLatticeValueForSpecializationArguments`,
-   `solveWhileResolvedUndefs`, `Invalidated`), which only
-   `FunctionSpecializer` calls. Exit: its translation.
+   The specialisation entry points are
+   `Solver::suspend`/`Solver::resume` (the pin's solver outlives the
+   module edits through pointers; a borrow does not),
+   `setLatticeValueForSpecializationArguments`, `resetLatticeValueFor` with
+   `invalidate`, `solveWhileResolvedUndefs` with `Invalidated`, and
+   `solveWhileResolvedUndefsIn(WorkList)`, for
+   [`crate::functionspecialization`](functionspecialization.md).
 3. No vectors and no scalable vectors: the `vscale` and
    `experimental.get.vector.length` arms of `handleCallResult` are absent.
 4. A floating-point compare is not folded: `ConstantFoldCompareInstOperands`
@@ -92,4 +95,4 @@ is `true`, and the branch on it goes to one successor.
 - Used by: [`crate::sccp`](sccp.md)
 
 ## Used by
-Named by `ipsccp`, `sccp`.
+Named by `functionspecialization`, `ipsccp`, `sccp`.
