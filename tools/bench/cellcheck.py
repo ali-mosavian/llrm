@@ -36,7 +36,7 @@ def check(head: dict, base: dict) -> list[str]:
         if broken:  # a row that did not compile has no counts: it is a void measurement, not a comparison
             lines.append(f"{key}: ERROR in {' and '.join(broken)}: {(got.get('error') or want.get('error')).splitlines()[-1][:120]}")
             continue
-        lines += bench.against(key, got, want, rate=bench.rate_for(language, level))
+        lines += bench.against(key, got, want, level=level, language=language)
     return lines
 
 

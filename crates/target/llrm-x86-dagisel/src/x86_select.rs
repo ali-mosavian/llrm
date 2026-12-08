@@ -38,7 +38,6 @@ use crate::x86_llrm::{
     FATAN_OPCODE, FCOS_OPCODE, FEXP_OPCODE, FEXP2_OPCODE, FLN_OPCODE, FLOG2_OPCODE, FRINT_OPCODE, FSIN_OPCODE,
     llrm_opcode, select_llrm_node,
 };
-use crate::x86_memop128::select_mem128;
 use crate::x86_mul::{select_mul_flags, select_mul_lohi};
 use crate::x86_rmw::fold_load_store_into_mem_operand;
 use crate::x86_shift::try_shift_amount_mod;
@@ -124,16 +123,6 @@ pub fn select_node<D: AddrDag>(
         x86isd::LLRM_UDIV64BY32 => {
             crate::x86_divrem::select_udiv64by32(dag, node);
             return Outcome::Selected;
-        }
-        x86isd::LLRM_ZERO128 | x86isd::LLRM_COPY128 => {
-            if select_mem128(dag, hooks, node) {
-                return Outcome::Selected;
-            }
-        }
-        x86isd::LLRM_MOVE128 => {
-            if crate::x86_memop128::select_move128(dag, hooks, node) {
-                return Outcome::Selected;
-            }
         }
         x86isd::FAND | x86isd::FOR | x86isd::FXOR => {
             if select_fp_logic(dag, hooks, node) {

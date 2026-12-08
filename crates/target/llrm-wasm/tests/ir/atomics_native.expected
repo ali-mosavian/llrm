@@ -1,0 +1,36 @@
+== add
+local.get	0
+local.get	1
+i32.atomic.rmw.add	 0
+== xchg
+local.get	0
+local.get	1
+i32.atomic.rmw.xchg	 0
+== cas
+local.get	0
+local.get	1
+local.get	2
+i32.atomic.rmw.cmpxchg	 0
+== cas_ok
+local.get	0
+local.get	1
+local.get	2
+i32.atomic.rmw.cmpxchg	 0
+local.get	1
+i32.eq
+== load
+local.get	0
+i32.atomic.load	 0
+== store
+local.get	0
+local.get	1
+i32.atomic.store	 0
+atomic.fence
+== add8
+local.get	0
+local.get	1
+i32.atomic.rmw8.add_u	 0
+== add64
+local.get	0
+local.get	1
+i64.atomic.rmw.add	 0

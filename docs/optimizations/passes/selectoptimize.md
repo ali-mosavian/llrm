@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/selectoptimize.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/selectoptimize.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/selectoptimize.rs sha256:8b02f27435d9ece56fc2ac8e275e97e245d1440b46f208c8c687bf0bb8dbbb79 -->
+<!-- src: crates/opt/llrm-transforms/src/selectoptimize.rs sha256:49ca71647742d2b0bcade58413ff3760e5690412b55d2f3587176ac7ea39dd1f -->
 
 # selectoptimize
 
@@ -32,14 +32,12 @@ group's selects), the condition is frozen, and phis replace the selects.
                                         end:   %s = phi [%a, start], [%b, select.false]
 ```
 
-DEVIATE SO1 (exit 2026-12-04, pin permalink above): the MIR carries no
-`ProfileSummaryInfo`, so no block is cold, `shouldOptimizeForSize` is the
-`optsize`/`minsize` attribute alone, and `setExplicitlyUnknownBranchWeights`
-is a no-op.
-
-DEVIATE SO2 (exit 2026-12-04, pin permalink above): no optimization
-remarks, statistics or debug locations; `shouldTreatInstructionLikeSelect`
-is `TargetTransformInfoImplBase`'s, as no target of ours overrides it.
+Not ported, with no effect on the output: no profile is read, so no block is
+cold, `shouldOptimizeForSize` is the `optsize`/`minsize` attribute alone and
+`setExplicitlyUnknownBranchWeights` has nothing to mark. No remarks,
+statistics or debug locations. `shouldTreatInstructionLikeSelect` is
+`TargetTransformInfoImplBase`'s, as on x86, the one family that runs the
+pass here.
 
 ## Runs
 Not wired: the pin's `llc` leaves it off (`-disable-select-optimize`
