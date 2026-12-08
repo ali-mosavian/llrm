@@ -799,38 +799,7 @@ define internal void @synerr(ptr noundef %0) #4 {
 declare ptr @expr_addr(ptr noundef, ptr noundef, i8 noundef) #3
 
 ; Function Attrs: nounwind optsize
-define dso_local ptr @ref_arrayfield(ptr noundef %0, ptr noundef %1, i8 noundef %2) #0 {
-  %4 = alloca ptr, align 8
-  %5 = alloca ptr, align 8
-  %6 = alloca i8, align 1
-  %7 = alloca i8, align 1
-  %8 = alloca ptr, align 8
-  store ptr %0, ptr %4, align 8, !tbaa !14
-  store ptr %1, ptr %5, align 8, !tbaa !61
-  store i8 %2, ptr %6, align 1, !tbaa !18
-  call void @llvm.lifetime.start.p0(i64 -1, ptr %7) #10
-  %9 = load ptr, ptr %4, align 8, !tbaa !14
-  %10 = getelementptr inbounds nuw %struct.Comp, ptr %9, i32 0, i32 45
-  %11 = load i8, ptr %10, align 2, !tbaa !70
-  store i8 %11, ptr %7, align 1, !tbaa !18
-  %12 = load i8, ptr %6, align 1, !tbaa !18
-  %13 = load ptr, ptr %4, align 8, !tbaa !14
-  %14 = getelementptr inbounds nuw %struct.Comp, ptr %13, i32 0, i32 45
-  store i8 %12, ptr %14, align 2, !tbaa !70
-  call void @llvm.lifetime.start.p0(i64 -1, ptr %8) #10
-  %15 = load ptr, ptr %4, align 8, !tbaa !14
-  %16 = load ptr, ptr %5, align 8, !tbaa !61
-  %17 = call ptr @ref_fieldarray(ptr noundef %15, ptr noundef %16, ptr noundef null) #9
-  store ptr %17, ptr %8, align 8, !tbaa !48
-  %18 = load i8, ptr %7, align 1, !tbaa !18
-  %19 = load ptr, ptr %4, align 8, !tbaa !14
-  %20 = getelementptr inbounds nuw %struct.Comp, ptr %19, i32 0, i32 45
-  store i8 %18, ptr %20, align 2, !tbaa !70
-  %21 = load ptr, ptr %8, align 8, !tbaa !48
-  call void @llvm.lifetime.end.p0(i64 -1, ptr %8) #10
-  call void @llvm.lifetime.end.p0(i64 -1, ptr %7) #10
-  ret ptr %21
-}
+declare ptr @ref_arrayfield(ptr noundef %0, ptr noundef %1, i8 noundef %2)
 
 ; Function Attrs: nounwind optsize
 define dso_local ptr @ref_field(ptr noundef %0, ptr noundef %1) #0 {
@@ -3208,7 +3177,6 @@ define internal void @args(ptr noundef %0, ptr noundef %1, ptr noundef %2) #0 {
   ret void
 
 ; uselistorder directives
-  uselistorder ptr %9, { 1, 2, 3, 4, 5, 0, 6, 7, 8 }
 }
 
 ; Function Attrs: inlinehint nounwind optsize
@@ -4661,7 +4629,6 @@ define internal i32 @element(ptr noundef %0, ptr noundef %1, ptr noundef %2) #0 
   ret i32 %128
 
 ; uselistorder directives
-  uselistorder ptr %14, { 1, 2, 3, 0, 4, 5, 6 }
 }
 
 ; Function Attrs: nounwind optsize
@@ -4851,7 +4818,6 @@ define internal ptr @subscripts(ptr noundef %0, ptr noundef %1) #0 {
   ret ptr %50
 
 ; uselistorder directives
-  uselistorder ptr %8, { 1, 2, 3, 4, 0, 5, 6, 7 }
 }
 
 ; Function Attrs: nounwind optsize
@@ -6019,48 +5985,6 @@ define internal i32 @blok_resvar(ptr noundef %0) #2 {
 }
 
 ; uselistorder directives
-uselistorder ptr @llvm.lifetime.start.p0, { 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 40, 66, 64, 65, 67, 68, 69, 70, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 107, 108, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 31, 32, 33, 34, 109, 110, 35, 36, 37, 38, 39, 41, 42, 43, 115, 116, 111, 112, 113, 114, 117, 118, 119, 44, 45, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 46, 47, 135, 136, 137, 138, 139, 140, 141, 48, 49, 50, 142, 143, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 144, 106, 146, 145 }
-uselistorder ptr @symb_var, { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 0, 15, 16, 17, 11, 18, 19, 12, 13, 20, 21 }
-uselistorder ptr @llvm.lifetime.end.p0, { 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 38, 64, 62, 63, 65, 66, 67, 68, 49, 50, 51, 52, 53, 54, 55, 57, 58, 59, 60, 61, 56, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 105, 106, 0, 1, 2, 3, 4, 5, 6, 7, 29, 30, 32, 31, 107, 108, 33, 34, 35, 36, 37, 39, 40, 41, 113, 114, 109, 110, 111, 112, 115, 116, 117, 42, 43, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 44, 45, 133, 134, 135, 136, 137, 138, 139, 46, 47, 48, 140, 141, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 142, 104, 144, 143 }
-uselistorder ptr @synerr, { 0, 2, 3, 4, 1, 5, 6, 7, 8, 9 }
-uselistorder ptr @ast_new, { 0, 3, 4, 5, 6, 1, 2, 7 }
-uselistorder ptr @desc_field, { 1, 0, 2 }
-uselistorder ptr @va_pack, { 0, 1, 2, 3, 4, 5, 7, 6 }
-uselistorder ptr @place, { 0, 4, 5, 3, 2, 1, 8, 7, 6 }
-uselistorder ptr @decl_type, { 1, 2, 3, 0, 4 }
-uselistorder ptr @va_kind, { 1, 0 }
-uselistorder ptr @symb_name, { 0, 3, 4, 5, 1, 2, 6 }
-uselistorder ptr @comp_nameof, { 0, 2, 4, 5, 6, 7, 3, 1, 8 }
-uselistorder ptr @comp_skipname, { 0, 1, 4, 5, 6, 3, 2, 7 }
-uselistorder ptr @ref_dropargs, { 1, 0 }
-uselistorder ptr @nrec, { 2, 1, 0, 3 }
-uselistorder ptr @comp_close, { 1, 2, 0, 3 }
-uselistorder ptr @whole, { 0, 2, 1, 3 }
-uselistorder ptr @llvm.memcpy.p0.p0.i64, { 4, 0, 1, 2, 3, 8, 7, 6, 5, 9 }
-uselistorder ptr @args, { 1, 0 }
-uselistorder ptr @blok_nargs, { 1, 0 }
-uselistorder ptr @fault_error, { 0, 1, 2, 3, 4, 7, 8, 9, 10, 6, 5, 12, 11 }
-uselistorder ptr @ast_link, { 1, 0 }
-uselistorder ptr @symb_find_var, { 2, 1, 0 }
-uselistorder ptr @at, { 0, 2, 1 }
-uselistorder ptr @decl_item, { 0, 2, 1 }
-uselistorder ptr @path, { 2, 1, 0 }
-uselistorder ptr @fieldref, { 1, 0 }
-uselistorder ptr @decl_fieldtype, { 1, 0 }
-uselistorder ptr @llvm.memset.p0.i64, { 1, 0, 3, 2 }
-uselistorder ptr @subscripts, { 1, 0 }
-uselistorder ptr @steps_end, { 1, 0 }
-uselistorder ptr @step, { 1, 2, 0 }
-uselistorder ptr @step_op, { 1, 0 }
-uselistorder ptr @comp_dword, { 4, 3, 2, 1, 0 }
-uselistorder ptr @btab_at, { 1, 0 }
-uselistorder ptr @comp_param, { 3, 2, 1, 0 }
-uselistorder ptr @comp_need, { 1, 0 }
-uselistorder ptr @resplace, { 3, 2, 1, 0 }
-uselistorder ptr @symb_is_record, { 1, 2, 0, 3 }
-uselistorder ptr @comp_hidden, { 1, 0 }
-uselistorder ptr @argnode, { 1, 0, 9, 8, 7, 6, 5, 4, 3, 2 }
-uselistorder ptr @ptm, { 1, 0 }
 
 attributes #0 = { nounwind optsize "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="generic" "target-features"="+fp-armv8,+neon,+outline-atomics,+v8a,-fmv" }
 attributes #1 = { nocallback nofree nosync nounwind willreturn memory(argmem: readwrite) }
