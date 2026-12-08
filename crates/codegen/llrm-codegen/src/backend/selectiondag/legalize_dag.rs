@@ -1735,22 +1735,56 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
 
     /// `SelectionDAG::UnrollVectorOp` for the lane-wise operations: each lane
     /// of the operands extracted, the scalar operation on each, a
-    /// `BUILD_VECTOR` of the results.
+    /// `BUILD_VECTOR` of the results. The pin legalizes types again afterwards;
+    /// here a lane whose type is not legal is operated on in the wider one.
     fn unroll_vector_op(
         &mut self,
         node: SDValue,
     ) -> SDValue {
         let vt = self.dag.value_type(node);
-        let (op, flags) = (self.dag.opcode(node), self.dag.node(node).flags);
+        let (op, mut flags) = (self.dag.opcode(node), self.dag.node(node).flags);
         let operands = self.dag.node(node).ops.clone();
+        let (element, mut lane_vt) = (vt.element(), vt.element());
+        // `PromoteIntegerResult`: how each operand's upper bits must read,
+        // `Some(true)` the sign, `Some(false)` zero.
+        let extensions: Option<[Option<bool>; 2]> = match op {
+            ISD::Add | ISD::Sub | ISD::Mul | ISD::And | ISD::Or | ISD::Xor => Some([None, None]),
+            ISD::Shl => Some([None, Some(false)]),
+            ISD::Srl | ISD::UDiv | ISD::URem => Some([Some(false), Some(false)]),
+            ISD::Sra => Some([Some(true), Some(false)]),
+            ISD::SDiv | ISD::SRem => Some([Some(true), Some(true)]),
+            _ => None,
+        };
+        if extensions.is_some() && !self.tli.types.is_type_legal(element) {
+            let new = self.tli.types.type_conversion(element).1;
+            if new.size_in_bits() > element.size_in_bits() {
+                // `nsw`, `nuw` and `exact` speak of the narrow type.
+                (lane_vt, flags) = (new, Default::default());
+            }
+        }
         let lanes: Vec<SDValue> = (0..vt.lanes())
             .map(|lane| {
                 let index = self.dag.get_constant(u128::from(lane), EVT::I64);
-                let scalars: Vec<SDValue> = operands
+                let mut scalars: Vec<SDValue> = operands
                     .iter()
-                    .map(|operand| self.dag.get_node(ISD::ExtractElement, vt.element(), &[*operand, index]))
+                    .map(|operand| self.dag.get_node(ISD::ExtractElement, lane_vt, &[*operand, index]))
                     .collect();
-                self.dag.get_node_flags(op, vt.element(), &scalars, flags)
+                if lane_vt != element {
+                    for (scalar, sign) in scalars.iter_mut().zip(extensions.unwrap_or_default()) {
+                        *scalar = match sign {
+                            Some(true) => {
+                                let ty = self.dag.get_value_type_node(element);
+                                self.dag.get_node(ISD::SignExtendInReg, lane_vt, &[*scalar, ty])
+                            }
+                            Some(false) => {
+                                let mask = self.dag.get_constant((1 << element.size_in_bits()) - 1, lane_vt);
+                                self.dag.get_node(ISD::And, lane_vt, &[*scalar, mask])
+                            }
+                            None => *scalar,
+                        };
+                    }
+                }
+                self.dag.get_node_flags(op, lane_vt, &scalars, flags)
             })
             .collect();
         self.dag.get_build_vector(vt, &lanes)
