@@ -41,9 +41,10 @@
 //! previous block), which has the same result.
 //!
 //! DEVIATE ET2 (no number): a block's instructions are not duplicable here if
-//! they carry a group, a barrier or data (the placement's version adds a call's
+//! one says so (`Insn::not_duplicable`, the pin's `isNotDuplicable`) or they
+//! carry a group, a barrier or data (the placement's version adds a call's
 //! record and a symbol, which only exist after allocation); the pin's
-//! `isNotDuplicable` and `isConvergent` have no counterpart. LIR has no
+//! `isConvergent` has no counterpart. LIR has no
 //! `INLINEASM_BR`, EH pads or subregister phi operands, so those tests are not
 //! made.
 //!
@@ -230,6 +231,7 @@ fn candidate(
     for one in real(tail) {
         let op = operation(one);
         if one.group.is_some()
+            || one.not_duplicable
             || matches!(
                 op,
                 Some(Operation::Barrier | Operation::Data | Operation::Return | Operation::Call)

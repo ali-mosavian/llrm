@@ -73,6 +73,10 @@ pub trait Target {
     fn is_indirect_jump(_inst: &crate::mfunc::Inst) -> bool {
         false
     }
+    /// `isNotDuplicable` ([`llrm_codegen`'s `Insn::not_duplicable`]).
+    fn is_not_duplicable(_inst: &crate::mfunc::Inst) -> bool {
+        false
+    }
     /// DEVIATE HC1: how many independent instructions `HoistCommonCodeInSuccs`
     /// may look past for an identical one in the other successor. The pin
     /// compares heads only, an intended rule

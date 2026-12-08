@@ -2748,3 +2748,31 @@ fn an_m64_vector_of_ones_of_any_lane_width_is_pcmpeqd() {
         assert_eq!(names.iter().filter(|&&n| n == "pcmpeqd").count(), 1, "{element}: {names:?}");
     }
 }
+
+/// A two-lane shuffle taking its low half from a load stopped at emit with
+/// `Unmapped("MOVLPDrm")`; pin llc folds it into `movlps xmm, m64`.
+#[test]
+fn an_m64_low_half_taken_from_a_load_is_movlps_of_eight_bytes() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+        define <2 x i64> @f(<2 x i64> %x, ptr %p) {\n  %a = load <2 x i64>, ptr %p, align 16\n  \
+        %s = shufflevector <2 x i64> %x, <2 x i64> %a, <2 x i32> <i32 2, i32 1>\n  ret <2 x i64> %s\n}\n";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let read: Vec<(&str, u32)> = insns
+        .iter()
+        .filter_map(|i| i.what.as_ref())
+        .flat_map(|w| {
+            w.sources
+                .iter()
+                .filter_map(
+                    move |one| match one {
+                        crate::model::ir::Loc::Mem(cell) => Some((w.name.as_deref()?, cell.width.into())),
+                        _ => None,
+                    },
+                )
+        })
+        .collect();
+    assert_eq!(read, [("movlps_low", 8)]);
+}

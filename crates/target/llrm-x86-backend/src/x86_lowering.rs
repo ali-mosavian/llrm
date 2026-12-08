@@ -4826,14 +4826,15 @@ pub(crate) fn reinterpreted(
     if dag.value_type(value) == vt { value } else { dag.get_node(ISD::BitCast, vt, &[value]) }
 }
 
-/// `LowerEXTEND_VECTOR_INREG` ([pin]) for a 128-bit integer source: each step
-/// interleaves the lanes with zeros (`punpckl*`, `punpckh*`), or for a sign
-/// extension with themselves and then shifts arithmetically right by the lane
-/// width (a 32-bit lane, with no `psraq`, interleaves with its own sign, `psrad
-/// 31`). The halves, low first, are the parts of the result.
+/// `LowerEXTEND_VECTOR_INREG` ([pin]) for a 128-bit integer source. A zero
+/// extension interleaves the lanes with zeros (`punpckl*`, `punpckh*`) at each
+/// width. A sign extension interleaves them up to the result's width, 32 bits
+/// at most, which leaves each source lane in the high bits; one `psra` brings
+/// it down, and a 64-bit lane, with no `psraq`, takes its high half from
+/// `pcmpgtd` against zero. The halves, low first, are the parts of the result.
 ///
 /// [pin]:
-/// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L24800
+/// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L26176
 fn lower_vector_extend(
     dag: &mut SelectionDAG,
     node: SDValue,
@@ -4847,41 +4848,55 @@ fn lower_vector_extend(
     let signed = dag.opcode(node) == ISD::SignExtend;
     let mut parts = vec![source];
     let mut lane = from;
-    while lane < to {
-        let wider = v128(lane * 2);
+    let unpacked = if signed { to.min(32) } else { to };
+    while lane < unpacked {
         let step = v128(lane);
-        let zero_lane = dag.get_constant(0, step.element());
-        let zeros = dag.get_splat_build_vector(step, zero_lane);
+        // The other lane of each pair: zero, or for a sign extension the lane
+        // itself, which the shift drops. The pin leaves it undefined;
+        // floatalloc reads no undefined register.
+        let zeros = (!signed).then(|| {
+            let zero_lane = dag.get_constant(0, step.element());
+            dag.get_splat_build_vector(step, zero_lane)
+        });
         parts = parts
             .into_iter()
             .flat_map(|part| {
-                // A sign extension pairs a lane with its sign: itself for lanes
-                // that `psra` reaches (the shift then
-                // leaves the sign), the `psrad 31` mask for 32 bits.
-                let second = match (signed, lane) {
-                    (false, _) => zeros,
-                    (true, 32) => {
-                        let by = dag.get_constant_with(31, EVT::I8, true, false);
-                        dag.get_node(x86isd::VSRAI, step, &[part, by])
-                    }
-                    (true, _) => part,
-                };
-                let (low, high) = (
-                    dag.get_node(x86isd::UNPCKL, step, &[part, second]),
-                    dag.get_node(x86isd::UNPCKH, step, &[part, second]),
-                );
-                [low, high].map(|half| {
-                    let half = reinterpreted(dag, wider, half);
-                    if signed && lane < 32 {
-                        let by = dag.get_constant_with(u128::from(lane), EVT::I8, true, false);
-                        dag.get_node(x86isd::VSRAI, wider, &[half, by])
-                    } else {
-                        half
-                    }
+                let second = zeros.unwrap_or(part);
+                [x86isd::UNPCKL, x86isd::UNPCKH].map(|unpack| {
+                    let half = dag.get_node(unpack, step, &[part, second]);
+                    reinterpreted(dag, v128(lane * 2), half)
                 })
             })
             .collect();
         lane *= 2;
+    }
+    if signed {
+        let shift = unpacked - from;
+        let dwords = v128(32);
+        parts = parts
+            .into_iter()
+            .flat_map(|part| {
+                let down = match shift {
+                    0 => part,
+                    _ => {
+                        let by = dag.get_constant_with(u128::from(shift), EVT::I8, true, false);
+                        dag.get_node(x86isd::VSRAI, v128(unpacked), &[part, by])
+                    }
+                };
+                if to <= 32 {
+                    return vec![down];
+                }
+                let zero_lane = dag.get_constant(0, dwords.element());
+                let zeros = dag.get_splat_build_vector(dwords, zero_lane);
+                let sign = dag.get_node(x86isd::PCMPGT, dwords, &[zeros, part]);
+                [x86isd::UNPCKL, x86isd::UNPCKH]
+                    .map(|unpack| {
+                        let pair = dag.get_node(unpack, dwords, &[down, sign]);
+                        reinterpreted(dag, v128(64), pair)
+                    })
+                    .to_vec()
+            })
+            .collect();
     }
     Some(if parts.len() == 1 { parts[0] } else { dag.get_node(ISD::ConcatVectors, vt, &parts) })
 }
