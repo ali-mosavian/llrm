@@ -359,7 +359,7 @@ fn a_vector_load_of_cleared_bytes_is_the_zero_stored() {
     );
     // the dump lists replaced nodes too: look at what the root reaches
     let mut reached = vec![dag.get_root()];
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = llrm_support::hash::HashSet::default();
     while let Some(value) = reached.pop() {
         if seen.insert(value.node) {
             assert_ne!(dag.opcode(value), super::ISD::Load, "{}", dag.dump());
