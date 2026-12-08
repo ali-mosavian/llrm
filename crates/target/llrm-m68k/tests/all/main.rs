@@ -383,5 +383,6 @@ mod wide_mul_cost;
 mod wide_shift;
 mod wide_size_libcall;
 mod widemul;
+mod word_table_dispatch;
 mod wordmul_source;
 mod zext_mask;
