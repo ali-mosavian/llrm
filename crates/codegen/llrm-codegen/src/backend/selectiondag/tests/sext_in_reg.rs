@@ -44,6 +44,7 @@ fn a_one_bit_sign_extension_legalizes_to_a_negated_mask() {
             min_size: false,
             three_address_adds: false,
             i16_mul_chains: false,
+            imul_over_chains: false,
             sext_load: false,
             zext_free: false,
             status_word_tests: false,

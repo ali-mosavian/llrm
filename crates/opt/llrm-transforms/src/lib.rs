@@ -459,6 +459,7 @@ pub mod sinkcommon;
 pub mod slpcompares;
 pub mod slpgather;
 pub mod slpinsert;
+mod slplookahead;
 pub mod slpphi;
 pub mod slpreduction;
 pub mod slpschedule;

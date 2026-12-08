@@ -512,8 +512,8 @@ impl llrm_target::Target for M64 {
                             // Pin order: visitADD's or-disjoint, then
                             // pushAddIntoCmovOfConsts; see Tuning.
                             add_to_or_disjoint: true,
-                            // DEVIATE LV-OS (owner llrm-target-x86-m64-b, exit
-                            // 2026-12-03): see Tuning.
+                            // DEVIATE LV-OS (owner x86-m64, exit 2026-12-31):
+                            // see Tuning.
                             vectorize_at_size: false,
                             // The selector has `pcmp*`, `cmpps`, `cmppd` and
                             // the mask select.
@@ -537,6 +537,9 @@ impl llrm_target::Target for M64 {
                             // keeps the 3-byte `imul` at -Os where the pin
                             // makes `mov; shl; sub` (x * 31). Row MUL-OS64.
                             imul_at_size: true,
+                            // DEVIATE SD447 (owner x86-m64, exit 2026-12-31):
+                            // see Tuning.
+                            imul_over_chains: true,
                             // DEVIATE INLINE-BARS-M64 (owner
                             // llrm-target-x86-m64-b, exit 2026-12-20): see
                             // `Tuning::inline_threshold_o1`. gcc's -O1 and -O2
