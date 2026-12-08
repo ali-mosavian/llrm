@@ -160,6 +160,22 @@ class Deterministic(unittest.TestCase):
 class Members(unittest.TestCase):
     """The harness linked whole library modules: shift_int64_variable pulled 9676 B of i64 mul/div/mod for 1529 B of shifts (11300 B against
     gcc's 6393, 2026-11-06). A program that uses shifts links the shift members, and each member defines its own routine only."""
+    def test_the_size_build_of_the_c_runtime_is_the_smaller(self):
+        """-Os open-coded the count-leading-zeros helpers at every use and -O2 called the shared one: the size members were 13686 B
+        against 13047 B (2026-12-08; -O1 and -Os programs 1509 B larger over the corpus)."""
+        sys.path.insert(0, HERE)
+        import crlib, mkrt
+        rt = Path(HERE).resolve().parents[1] / "runtime" / "compiler-rt"
+        total = dict.fromkeys(("-Os", "-O2"), 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            for file in sorted(set(crlib.index(rt).values()) - set(crlib.asm_members(rt))):
+                for flag in total:
+                    Path(tmp, "m.s").write_text(".autoimport +\n" + crlib.member(rt, CC, file, [flag]))
+                    subprocess.run(["ca65", "-t", "sim6502", "-I", str(rt / "config/6502"), "-o", "m.o", "m.s"], cwd=tmp, check=True)
+                    dump = subprocess.run(["od65", "--dump-segsize", "m.o"], cwd=tmp, capture_output=True, text=True, check=True).stdout
+                    total[flag] += sum(int(n) for n in re.findall(r"^\s*(?:CODE|RODATA|DATA):\s+(\d+)", dump, re.M))
+        self.assertLess(total["-Os"], total["-O2"])
+
     def test_a_shift_program_links_only_shifts(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "o.tsv")
