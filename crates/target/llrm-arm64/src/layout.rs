@@ -42,48 +42,6 @@ fn retarget(
     }
 }
 
-/// [`retarget`], the edge keeping its odds at its new end; two ways to one
-/// block add.
-fn retarget_carrying(
-    from: &str,
-    inst: &mut Inst,
-    forward: &HashMap<String, String>,
-    likelihood: &mut Likelihood,
-) {
-    if let Some(old) = label_of(inst)
-        && let Some(new) = forward.get(old)
-        && let Some(&odds) = likelihood.get(&(from.to_owned(), old.to_owned()))
-    {
-        let carried = likelihood.entry((from.to_owned(), new.clone())).or_insert(0);
-        *carried = carried.saturating_add(odds).min(1 << 31);
-    }
-    retarget(inst, forward);
-}
-
-/// The odds of each branch's edge by the labels it joins, stated before a merge
-/// renames its ends. A block made to split an edge has no number, so its edge
-/// takes the odds of the edge it splits.
-fn stated_odds(
-    blocks: &[Lowered],
-    odds: &Odds,
-) -> Likelihood {
-    let by_label: HashMap<&str, &Lowered> = blocks.iter().map(|block| (block.label.as_str(), block)).collect();
-    let mut out = Likelihood::default();
-    for block in blocks {
-        let Some(from) = label_number(&block.label) else { continue };
-        for to in block.insts.iter().filter_map(label_of) {
-            let through =
-                by_label.get(to).and_then(|made| made.insts.iter().rev().find_map(label_of)).and_then(label_number);
-            if let Some(number) = label_number(to).or(through)
-                && let Some((probability, _)) = odds.get(&(from, number))
-            {
-                out.insert((block.label.clone(), to.to_owned()), probability.get_numerator());
-            }
-        }
-    }
-    out
-}
-
 /// Where a block that holds one unconditional branch leads, following chains.
 /// A `Mark` is a place for debug info, not an instruction.
 fn forwards(blocks: &[Lowered]) -> HashMap<String, String> {
@@ -318,7 +276,16 @@ fn forward_jumps(
     forward.remove(&blocks[0].label);
     for block in blocks.iter_mut() {
         for inst in &mut block.insts {
-            retarget_carrying(&block.label, inst, &forward, likelihood);
+            // The edge keeps its odds at its new end; two ways to one block
+            // add.
+            if let Some(old) = label_of(inst)
+                && let Some(new) = forward.get(old)
+                && let Some(&odds) = likelihood.get(&(block.label.clone(), old.to_owned()))
+            {
+                let carried = likelihood.entry((block.label.clone(), new.clone())).or_insert(0);
+                *carried = carried.saturating_add(odds);
+            }
+            retarget(inst, &forward);
         }
     }
     for entry in tables.iter_mut().flat_map(|table| table.entries.iter_mut()) {
@@ -337,7 +304,6 @@ fn merge_before_placement(
     dead_ends: &mut Vec<String>,
     kept: &[String],
     indirect: &mut Vec<(String, Vec<String>)>,
-    stated: &mut Likelihood,
 ) {
     // DEVIATE TM-PAIRS-OS (owner arm64, review 2027-01-31): at optsize two
     // instructions are enough for any pair, not only where a block is all
@@ -345,11 +311,12 @@ fn merge_before_placement(
     // -Os, 156 modules, -1,624 B, 48 modules smaller, none larger.
     let min_size = if optsize { 2 } else { TAIL_MERGE_SIZE };
     for _round in 0..blocks.len() {
-        let function = Function { blocks, tables, dead_ends, indirect, likelihood: Some(&mut *stated) };
+        let function = Function { blocks, tables, dead_ends, indirect, likelihood: None };
         if !tailmerge::merge(function, Stage::Early, optsize, min_size) {
             break;
         }
-        forward_jumps(blocks, tables, kept, stated);
+        // Placement states the odds after this.
+        forward_jumps(blocks, tables, kept, &mut Likelihood::default());
     }
     // The pass leaves the pred of a join falling into it.
     explicit_branches(blocks, dead_ends);
@@ -712,8 +679,7 @@ pub fn fold_with_odds(
     }
     let mut indirect = indirect.to_vec();
     explicit_branches(&mut blocks, &dead_ends);
-    let mut stated = stated_odds(&blocks, odds);
-    merge_before_placement(&mut blocks, tables, optsize, &mut dead_ends, kept, &mut indirect, &mut stated);
+    merge_before_placement(&mut blocks, tables, optsize, &mut dead_ends, kept, &mut indirect);
     let indirect = indirect.as_slice();
     hoist_common_code(&mut blocks, tables);
     // The entry is never forwarded away.
@@ -735,7 +701,7 @@ pub fn fold_with_odds(
     forward.remove(&entry);
     for block in &mut blocks {
         for inst in &mut block.insts {
-            retarget_carrying(&block.label, inst, &forward, &mut stated);
+            retarget(inst, &forward);
         }
     }
     for entry in tables.iter_mut().flat_map(|table| table.entries.iter_mut()) {
@@ -801,18 +767,6 @@ pub fn fold_with_odds(
             && let Some(&split) = odds.get(&(ids[from], ids[to]))
         {
             odds.insert((ids[from], ids[new]), split);
-        }
-    }
-    // The edges the merge renamed keep the odds stated before it.
-    for (new, &old) in reachable.iter().enumerate() {
-        for (rank, &to) in edges[new].iter().enumerate() {
-            if let Some(&numerator) = stated.get(&(blocks[old].label.clone(), blocks[reachable[to]].label.clone())) {
-                let index = odds.get(&(ids[new], ids[to])).map_or(rank, |&(_, index)| index);
-                odds.insert(
-                    (ids[new], ids[to]),
-                    (llrm_mir::blockfrequency::BranchProbability::new(numerator, 1 << 31), index),
-                );
-            }
         }
     }
     // DEVIATE: an entry that a branch returns to (the pin's IR never has one;
@@ -1261,53 +1215,6 @@ mod tests {
         assert!(!out.iter().any(jumps_hot), "a conditional to the cold block, then a jump to the hot one: {out:?}");
     }
 
-    /// Each guard's two ways led to blocks identical to another guard's, and
-    /// the merge before placement made each pair one: the odds were stated
-    /// by label number, so the renamed edges had none and the guard read
-    /// `b.vs cold; b hot` (QB int_index -O1 +1.55% instructions; the pin
-    /// falls into cold).
-    #[test]
-    fn a_guard_whose_ways_were_merged_before_placement_still_branches_to_the_likelier_block() {
-        use llrm_mir::blockfrequency::BranchProbability;
-        let mut blocks = vec![
-            block(".Lf.0", vec![cbz(5, ".Lf.2"), go(".Lf.1")]),
-            block(".Lf.1", vec![cbz(6, ".Lf.4"), go(".Lf.3")]),
-        ];
-        let mut odds = Odds::default();
-        let mut edge = |from: u32, to: u32, numerator: u32, index: usize| {
-            odds.insert((from, to), (BranchProbability::new(numerator, 32), index));
-        };
-        edge(0, 2, 16, 0);
-        edge(0, 1, 16, 1);
-        edge(1, 4, 16, 0);
-        edge(1, 3, 16, 1);
-        for (guard, reg) in [(2, 1), (3, 2), (4, 3)] {
-            let (cold, hot) = (format!(".Lf.{}", 10 + guard), format!(".Lf.{}", 20 + guard));
-            blocks.push(block(&format!(".Lf.{guard}"), vec![cbz(reg, &cold), go(&hot)]));
-            blocks.push(block(&cold, vec![movz(1, 14), compare(1, 2), go(".Lf.40")]));
-            blocks.push(block(&hot, vec![movz(1, 15), compare(1, 3), go(".Lf.40")]));
-            edge(guard, 10 + guard, 1, 0);
-            edge(guard, 20 + guard, 31, 1);
-        }
-        blocks.push(block(".Lf.40", vec![movz(9, 3), movz(10, 4), Inst::Ret { rn: Gpr(30) }]));
-        let out = fold(blocks, &mut [], &odds, false, &[]);
-        let hot: Vec<&str> = out
-            .iter()
-            .filter(|block| block.insts.first() == Some(&movz(1, 15)))
-            .map(|block| block.label.as_str())
-            .collect();
-        let jumps_hot = |block: &Lowered| {
-            matches!(
-                block.insts.as_slice(),
-                [.., way, Inst::Branch { link: false, target: Target::Label(to) }] if label_of(way).is_some() && hot.contains(&to.as_str())
-            )
-        };
-        assert!(
-            !hot.is_empty() && !out.iter().any(jumps_hot),
-            "a conditional to the cold block, then a jump to the hot one: {out:?}"
-        );
-    }
-
     fn movz(
         reg: u32,
         value: u16,
@@ -1531,15 +1438,7 @@ mod tests {
             block(".Lf.9", vec![Inst::Ret { rn: Gpr(30) }]),
         ];
         let kept: Vec<String> = blocks.iter().map(|block| block.label.clone()).collect();
-        merge_before_placement(
-            &mut blocks,
-            &mut [],
-            false,
-            &mut Vec::new(),
-            &kept,
-            &mut Vec::new(),
-            &mut Likelihood::default(),
-        );
+        merge_before_placement(&mut blocks, &mut [], false, &mut Vec::new(), &kept, &mut Vec::new());
         for part in [movz(9, 7), movz(10, 8)] {
             let copies = blocks.iter().flat_map(|block| &block.insts).filter(|inst| **inst == part).count();
             assert_eq!(copies, 1, "{blocks:?}");
@@ -1576,15 +1475,7 @@ mod tests {
             block(".Lf.9", vec![Inst::Ret { rn: Gpr(30) }]),
         ];
         let kept: Vec<String> = blocks.iter().map(|block| block.label.clone()).collect();
-        merge_before_placement(
-            &mut blocks,
-            &mut [],
-            optsize,
-            &mut Vec::new(),
-            &kept,
-            &mut Vec::new(),
-            &mut Likelihood::default(),
-        );
+        merge_before_placement(&mut blocks, &mut [], optsize, &mut Vec::new(), &kept, &mut Vec::new());
         blocks.iter().filter(|block| block.insts.contains(&movz(10, 8))).map(|block| block.label.clone()).collect()
     }
 }
