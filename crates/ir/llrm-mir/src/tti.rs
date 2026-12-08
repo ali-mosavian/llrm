@@ -2151,6 +2151,17 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE UNROLL-NEST-TRIAL: at -O2 and -O3 the loops with a subloop that
+    /// the target's own `unroll_threshold_overrides` refused but the pin's
+    /// threshold admits, and with `unroll_trial_by_analyzed_cost` the
+    /// innermost ones under `unroll_trial_at_size`, are noted; the driver
+    /// compiles the module again with them unrolled and keeps that where the
+    /// finished code prices better. The pin never judges a loop with a subloop
+    /// by its savings (`analyzeLoopUnrollCost` skips it), only by size.
+    fn unroll_trial_nests_at_speed(&self) -> bool {
+        false
+    }
+
     /// DEVIATE UNROLL-NEST-O1: a trial at -O1, where clang marks each loop
     /// `unroll.disable` and the pin
     /// never unrolls it: a loop with a subloop that the pin's threshold
@@ -2407,6 +2418,11 @@ pub trait Tti {
 
     /// `Tuning::imul_at_size`.
     fn imul_at_size(&self) -> bool {
+        false
+    }
+
+    /// `Tuning::imul_over_chains`.
+    fn imul_over_chains(&self) -> bool {
         false
     }
 
@@ -2683,6 +2699,11 @@ pub trait Tti {
     /// The instructions the unroll cost analysis simulates before it gives up
     /// (the target's table); none: the pass's own.
     fn unroll_analysis_budget(&self) -> Option<u64> {
+        None
+    }
+
+    /// `Tuning::funcspec_min_function_size_at_o3`.
+    fn funcspec_min_function_size_at_o3(&self) -> Option<u32> {
         None
     }
 
@@ -4016,10 +4037,12 @@ pub trait Tti {
     /// Whether the target adds registers and an immediate in one instruction
     /// whatever the use (x86's `lea`): an unfolded offset beside two or more
     /// registers then costs no add of its own, for a value of `bits` bits.
+    /// `optsize` is the function's, for a target that holds this only at -Os.
     /// DEVIATE LU2 (`lsr_use.rs`).
     fn address_form_adds_offsets(
         &self,
         _bits: u32,
+        _optsize: bool,
     ) -> bool {
         false
     }

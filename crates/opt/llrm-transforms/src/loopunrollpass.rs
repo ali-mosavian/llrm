@@ -28,9 +28,6 @@
 //!   out: D3 of the plan page, and MIR has no convergence tokens or PSI.
 //! - U5 `Function::hasOneLiveUse` of an internal callee is found by scanning
 //!   the module for the callee's uses; no use list is kept for globals.
-//! - U6 The loop pass manager's update of loops (`addSiblingLoops`) is the
-//!   driver's: the loops a complete unroll makes of the inner loops are visited
-//!   next, in program order.
 //! - U8 `simplifyLoopAfterUnroll` simplifies without a dominator tree or
 //!   assumptions.
 //! - U9 Blocks an unroll merges away are erased once, when the pass ends.
@@ -180,6 +177,9 @@ pub struct Run<'a> {
     /// The headers of the loops this run made: those that were no loop's header
     /// when it began (`LPMUpdater::addSiblingLoops`, for the passes after it).
     pub created: Vec<BlockId>,
+    /// Whether the loops this run makes are visited by it at once (the pass
+    /// alone), or left to the loop pass manager's worklist (`PerLoop`).
+    pub revisit: bool,
     /// The headers of loops earlier runs made by unrolling a loop around them:
     /// part of a nest already decided, though no longer in `created` (the loop
     /// pass manager runs the pass again for each loop).
@@ -1160,8 +1160,12 @@ fn should_full_unroll(
     // DEVIATE UNROLL-TRIAL: while a trial runs, every loop under the trial
     // size is unrolled; the function is priced whole afterwards.
     if let Some(limit) = trial::active() {
+        // UNROLL-NEST-TRIAL takes the loops with a subloop by the pin's
+        // threshold; an innermost loop is held to the analyzed cost by the
+        // target's size bar
+        let bar = if speed_innermost(run, lp) { run.tti.unroll_trial_at_size() } else { Some(limit) };
         let held = trial_size(run, se, analyzed, lp, eph, full_unroll_trip_count, unrolled_size, up);
-        if held < u64::from(limit) {
+        if bar.is_some_and(|bar| held < u64::from(bar)) {
             why(run, lp, "trial unroll");
             return Some(full_unroll_trip_count);
         }
@@ -1297,6 +1301,22 @@ fn held_for_trial(
     true
 }
 
+/// Whether this is a speed build of a target that runs UNROLL-NEST-TRIAL.
+fn nest_trial(run: &Run) -> bool {
+    run.options.opt_level >= 2 && !run.options.opt_size && run.tti.unroll_trial_nests_at_speed()
+}
+
+/// An innermost loop that UNROLL-NEST-TRIAL takes by the analyzed cost, the
+/// finished code priced at the CPU's byte rate (gcc's
+/// `try_unroll_loop_completely` weighs the size after the folding the same
+/// way; the pin's analysis gives up on a call).
+fn speed_innermost(
+    run: &Run,
+    lp: Loop,
+) -> bool {
+    nest_trial(run) && lp.is_innermost() && run.tti.unroll_trial_by_analyzed_cost()
+}
+
 /// Whether `lp` is a loop with a subloop at -O1 of a target that runs
 /// UNROLL-NEST-O1.
 fn nest_at_o1(
@@ -1325,7 +1345,8 @@ fn trial_size(
     if analyzed_at_speed(run, lp) {
         return analyzed_trial_size(run, se, analyzed, lp, eph, trips, unrolled_size, up);
     }
-    if !(run.options.opt_size || run.options.opt_level == 1) || !run.tti.unroll_trial_by_analyzed_cost() {
+    let speed = speed_innermost(run, lp);
+    if !(run.options.opt_size || run.options.opt_level == 1 || speed) || !run.tti.unroll_trial_by_analyzed_cost() {
         return unrolled_size;
     }
     let bar = if run.options.opt_level == 1 && !run.options.opt_size {
@@ -1333,7 +1354,7 @@ fn trial_size(
     } else {
         run.tti.unroll_trial_at_size()
     };
-    let Some(limit) = trial::active().or(bar) else { return unrolled_size };
+    let Some(limit) = (if speed { bar } else { trial::active().or(bar) }) else { return unrolled_size };
     if unrolled_size < u64::from(limit) {
         return unrolled_size;
     }
@@ -1407,8 +1428,15 @@ fn note_for_trial(
     unrolled_size: u64,
 ) {
     // At -Os the size trial's bar (UNROLL-OS-TRIAL) where the target states
-    // one, else the -O1 trial's.
-    let threshold = if nest_at_o1(run, lp) {
+    // one, else the -O1 trial's; under UNROLL-NEST-TRIAL the pin's own
+    // threshold for a loop with a subloop.
+    let threshold = if nest_trial(run) {
+        if lp.is_innermost() {
+            speed_innermost(run, lp).then(|| run.tti.unroll_trial_at_size()).flatten()
+        } else {
+            Some(pin_full_unroll_threshold(run.options.opt_level))
+        }
+    } else if nest_at_o1(run, lp) {
         // DEVIATE UNROLL-NEST-O1: a loop with a subloop, the pin's threshold.
         Some(pin_full_unroll_threshold(run.options.opt_level))
     } else if run.options.opt_size {
@@ -2059,8 +2087,13 @@ fn try_to_unroll_loop(
         // DEVIATE Z80-UNROLL-SPEED-TRIAL: the same question asked under each
         // variant; a driver compiles a variant only where an answer
         // differs.
-        let variant = (count == 0 && run.options.opt_level == 2 && up.threshold < trial::WIDE_THRESHOLD)
-            .then_some(trial::SpeedUnroll::Wide(trial::WIDE_THRESHOLD));
+        let variant = if count > 0 {
+            Some(trial::SpeedUnroll::NoGrow)
+        } else if run.options.opt_level == 2 && up.threshold < trial::WIDE_THRESHOLD {
+            Some(trial::SpeedUnroll::Wide(trial::WIDE_THRESHOLD))
+        } else {
+            None
+        };
         if let Some(variant) = variant {
             let mut asked = up.clone();
             if let trial::SpeedUnroll::Wide(wide) = variant {
@@ -2085,7 +2118,7 @@ fn try_to_unroll_loop(
                 )
             });
             if again != count {
-                trial::note_speed_unroll();
+                trial::note_speed_unroll(count > 0);
             }
         }
     }
@@ -2840,7 +2873,7 @@ pub fn unroll_loops(run: &mut Run) -> bool {
             // `PartiallyUnrolled`: its analyses and its nest are made again
             // (the cloned iterations are loops' blocks of its parent).
             // `peelLoop` ends in `simplifyLoop`: the exits the copies share
-            // are dedicated again (here for the whole function, U6).
+            // are dedicated again (here for the whole function).
             crate::loopsimplify::simplified(run.function);
             let _ = crate::lcssa::closed(run.context, run.layout, run.function);
             analyzed = Analyzed::of(run);
@@ -2939,7 +2972,7 @@ pub fn unroll_loops(run: &mut Run) -> bool {
         simplify_loop_after_unroll(run, Some(&analyzed.loops), &after);
         // `UnrollLoop` puts the loops it cloned back in loop-simplify form
         // (`simplifyLoop` of the outer loop); here the whole function is, when
-        // the unrolled loop had an outer loop or held loops (U6).
+        // the unrolled loop had an outer loop or held loops.
         if parent_header.is_some() || siblings_of(&analyzed.loops).iter().any(|one| !old.contains(one)) {
             // The blocks change only when loop-simplify changed them (LCSSA
             // edits phis alone).
@@ -2952,7 +2985,7 @@ pub fn unroll_loops(run: &mut Run) -> bool {
         let mut fresh: Vec<BlockId> =
             siblings_of(&analyzed.loops).into_iter().filter(|one| !old.contains(one)).collect();
         fresh.reverse();
-        if !run.options.target_unrolling {
+        if !run.options.target_unrolling && run.revisit {
             for &one in &fresh {
                 work.push_front(one);
             }
@@ -3014,6 +3047,8 @@ pub struct LoopFullUnroll {
     /// The headers of the loops the last run made, for the slot after it: the
     /// loop pass manager's worklist.
     pub created: std::rc::Rc<std::cell::RefCell<Vec<BlockId>>>,
+    /// `Run::revisit`.
+    pub revisit: bool,
     /// Every loop an earlier run made, kept (unlike `created`) for the runs
     /// after it.
     pub decided: std::rc::Rc<std::cell::RefCell<Vec<BlockId>>>,
@@ -3055,6 +3090,8 @@ impl FunctionPass for LoopFullUnroll {
             peeled: Default::default(),
             finished: IdSet::new(),
             created: Vec::new(),
+            // DEVIATE UNROLL-TRIAL: a trial unrolls a whole nest in one run.
+            revisit: self.revisit || crate::trial::active().is_some(),
             decided: self.decided.borrow().iter().copied().collect(),
             first: Default::default(),
             scev: held.take(),
@@ -3149,6 +3186,7 @@ pub(crate) fn unroll_function_hiding(
         peeled: Default::default(),
         finished: IdSet::new(),
         created: Vec::new(),
+        revisit: true,
         decided: IdSet::new(),
         first: Default::default(),
         scev: ScalarEvolution::new(),

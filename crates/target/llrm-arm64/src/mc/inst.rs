@@ -1709,7 +1709,7 @@ pub enum Inst {
         index: u8,
     },
     /// `fmla v.4s, v.4s, v.s[index]`: `rd` is read and written; `lanes` is
-    /// `S4` or `D2`.
+    /// `S4`, `S2` or `D2`.
     VectorFmaLane {
         op: VectorFma,
         lanes: Arrangement,
@@ -1756,8 +1756,8 @@ pub enum Inst {
         rd: Vreg,
         rn: Vreg,
     },
-    /// `fmul v.4s, v.4s, v.s[index]` (`FMULv4i32_indexed`): `lanes` is `S4` or
-    /// `D2`; nothing of `rd` is read.
+    /// `fmul v.4s, v.4s, v.s[index]` (`FMULv4i32_indexed`): `lanes` is `S4`,
+    /// `S2` or `D2`; nothing of `rd` is read.
     VectorFmulLane {
         lanes: Arrangement,
         rd: Vreg,
@@ -1786,12 +1786,14 @@ pub enum Inst {
         index: u8,
     },
     /// `st1 { v.s }[index], [base]`: one lane of `rt` stored at `[base]`
-    /// (`ST1i32`).
+    /// (`ST1i32`). With `step` the form is post-indexed (`ST1i32_POST`): `base`
+    /// then advances by that register, or for `xzr` by the lane's bytes.
     VectorStoreLane {
         lanes: Arrangement,
         rt: Vreg,
         index: u8,
         base: Gpr,
+        step: Option<Gpr>,
     },
     /// `ld1r { v.4s }, [base]`: the lane at `[base]` replicated into every
     /// lane of `rt` (`LD1Rv4s`).

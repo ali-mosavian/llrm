@@ -9,16 +9,20 @@ use std::process::Command;
 use super::encode::encode;
 use super::inst::*;
 
-pub(crate) fn pinned_mc() -> Option<String> {
+/// The pinned LLVM's `tool`. A missing one is an environment fault: the tests
+/// skipped without it, and `branches` stayed broken unseen.
+pub(crate) fn pinned(tool: &str) -> String {
     let build = std::env::var("LLVM_BUILD")
         .unwrap_or_else(|_| format!("{}/scratch/llvm-build-aarch64", std::env::var("HOME").unwrap_or_default()));
-    let path = format!("{build}/bin/llvm-mc");
-    if !Path::new(&path).exists() {
-        return None;
+    for name in ["llvm-mc", tool] {
+        assert!(
+            Path::new(&format!("{build}/bin/{name}")).exists(),
+            "environment fault: {build}/bin/{name} is missing; build it with `ninja -C {build} {name}`"
+        );
     }
-    let version = Command::new(&path).arg("--version").output().ok()?;
+    let version = Command::new(format!("{build}/bin/llvm-mc")).arg("--version").output().unwrap();
     assert!(String::from_utf8_lossy(&version.stdout).contains("24.0.0git"), "not the pinned LLVM");
-    Some(path)
+    format!("{build}/bin/{tool}")
 }
 
 /// A byte as `-show-encoding` spells it: `0x91`, `0x90'A'` and `0b100101AA`
@@ -63,10 +67,14 @@ pub(crate) fn assembled(
     let text = String::from_utf8_lossy(&said.stdout);
     let words: Vec<u32> = text
         .lines()
-        .filter_map(|line| line.split("encoding: [").nth(1))
-        .map(|rest| {
+        .filter_map(|line| {
+            // A raw word is echoed with no `encoding:`.
+            if let Some(word) = line.trim().strip_prefix(".inst") {
+                return Some(u32::from_str_radix(word.trim().trim_start_matches("0x"), 16).unwrap());
+            }
+            let rest = line.split("encoding: [").nth(1)?;
             let bytes: Vec<u8> = rest.trim_end_matches(']').split(',').map(|byte| fixed_byte(byte.trim())).collect();
-            u32::from_le_bytes(bytes.try_into().unwrap())
+            Some(u32::from_le_bytes(bytes.try_into().unwrap()))
         })
         .collect();
     assert_eq!(words.len(), lines.len(), "the tool answered {} of {} lines:\n{text}", words.len(), lines.len());
@@ -74,10 +82,7 @@ pub(crate) fn assembled(
 }
 
 fn check(insts: &[Inst]) {
-    let Some(mc) = pinned_mc() else {
-        eprintln!("skipped: no pinned LLVM with AArch64");
-        return;
-    };
+    let mc = pinned("llvm-mc");
     let lines: Vec<String> = insts.iter().map(|one| one.to_string()).collect();
     let theirs = assembled(&mc, &lines);
     let mine: Vec<Result<u32, String>> =
@@ -412,6 +417,10 @@ fn branches() {
             all.push(Inst::VectorPermute { kind, lanes, rd: Vreg(5), rn: Vreg(17), rm: Vreg(30) });
         }
     }
+    for op in [VectorFma::Add, VectorFma::Sub] {
+        all.push(Inst::VectorFmaLane { op, lanes: Arrangement::S2, rd: Vreg(6), rn: Vreg(25), rm: Vreg(31), index: 3 });
+    }
+    all.push(Inst::VectorFmulLane { lanes: Arrangement::S2, rd: Vreg(5), rn: Vreg(6), rm: Vreg(17), index: 2 });
     for (lanes, index) in [(Arrangement::S4, 3), (Arrangement::S4, 1), (Arrangement::D2, 1), (Arrangement::D2, 0)] {
         all.push(Inst::VectorFmulLane { lanes, rd: Vreg(5), rn: Vreg(6), rm: Vreg(17), index });
         all.push(Inst::VectorMulLane { rd: Vreg(5), rn: Vreg(6), rm: Vreg(17), index });
@@ -432,7 +441,9 @@ fn branches() {
                 all.push(Inst::VectorSmov { lanes, wide, rd: Gpr(9), rn: Vreg(21), index });
             }
         }
-        all.push(Inst::VectorStoreLane { lanes, rt: Vreg(21), index, base: Gpr(9) });
+        for step in [None, Some(Gpr(31)), Some(Gpr(11))] {
+            all.push(Inst::VectorStoreLane { lanes, rt: Vreg(21), index, base: Gpr(9), step });
+        }
     }
     // `ld2`..`ld4` of consecutive registers, wrapping past v31.
     for lanes in ALL_ARRANGEMENTS {

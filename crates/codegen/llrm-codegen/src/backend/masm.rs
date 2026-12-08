@@ -1213,6 +1213,7 @@ pub(crate) fn wrap_of(
         movable,
         stack_addressed,
         procedure.size && !registers.wrap_split_size,
+        registers.align > registers.slot,
     )
 }
 
