@@ -13,7 +13,7 @@
 //! the vector built from its scalars. A bundle that repeats a lane is made once
 //! over the distinct lanes and read through a shuffle (`slpgather`). The
 //! operands of a commutative operation are put in the order that makes the
-//! bundles alike (`VLOperands::reorder`, `getShallowScore` l.1119).
+//! bundles alike (`VLOperands::reorder`, [`crate::slplookahead`]).
 //! `getTreeCost` (l.19795) adds each entry's vector cost less its scalar ones
 //! (`getEntryCost` l.16168) and, for each scalar the tree does not use, the
 //! extract of its lane; the tree is taken below the `slp-threshold` of 0.
@@ -22,7 +22,7 @@
 //!
 //! DEVIATE SLP1 arm64 2026-12-15 (closes when class row SLP lands): the tree
 //! has no reordered or reversed loads, no alternate-opcode or gather-of-loads
-//! entries and no operand look-ahead past the shallow score; the scale by the
+//! entries; the scale by the
 //! loop's trip count is left out (it multiplies every entry alike, so the sign
 //! of the total is the same). A scalar the tree uses
 //! as a gather lane, or an external user placed before its bundle's last
@@ -73,18 +73,12 @@ use llrm_mir::types::{FloatKind, Type, TypeId};
 use llrm_support::hash::HashMap;
 
 use crate::slpgather::{self, constant_of};
+use crate::slplookahead::{self, Scalars, look_ahead_score};
 
 /// `MaxTreeRecursionDepth`.
 const MAX_DEPTH: usize = 12;
 /// `-slp-threshold`.
 const COST_THRESHOLD: i64 = 0;
-
-/// `getShallowScore`'s scores (`LookAheadHeuristics`, l.1081).
-const SCORE_CONSECUTIVE_LOADS: i32 = 40;
-const SCORE_CONSTANTS: i32 = 15;
-const SCORE_SAME_CONSTANTS: i32 = 17;
-const SCORE_SAME_OPCODE: i32 = 20;
-const SCORE_SPLAT: i32 = 10;
 
 /// What a bundle is.
 #[derive(Clone, Debug, PartialEq)]
@@ -166,6 +160,12 @@ enum Mode {
     Opcode,
     Constant,
     Splat,
+}
+
+/// What `getBestOperand` looks ahead with.
+struct Ahead<'a> {
+    used_lanes: &'a [bool],
+    main_alt: &'a [Operand],
 }
 
 struct Builder<'a, 'u, 's> {
@@ -424,42 +424,6 @@ impl Builder<'_, '_, '_> {
         Some(pack && !keep_originals)
     }
 
-    /// `getShallowScore` of `a` in the lane before `b`'s.
-    fn shallow_score(
-        &self,
-        a: Operand,
-        b: Operand,
-    ) -> i32 {
-        if a == b {
-            return if constant_of(a) { SCORE_SAME_CONSTANTS } else { SCORE_SPLAT };
-        }
-        if constant_of(a) && constant_of(b) {
-            return SCORE_CONSTANTS;
-        }
-        let (Some(first), Some(second)) = (self.inst_of(a), self.inst_of(b)) else { return 0 };
-        let (one, two) = (self.function.instruction(first), self.function.instruction(second));
-        if let (Opcode::Load { .. }, Opcode::Load { .. }) = (&one.opcode, &two.opcode) {
-            let size = self.context().types.get(one.ty);
-            let bytes = match size {
-                Type::Int(bits) => i64::from(*bits / 8),
-                Type::Float(FloatKind::Float) => 4,
-                Type::Float(FloatKind::Double) => 8,
-                _ => return 0,
-            };
-            let (x, y) = (
-                MemRef::at(self.unit, one.operands[0], bytes as u32),
-                MemRef::at(self.unit, two.operands[0], bytes as u32),
-            );
-            let same_object = x.root.is_some() && x.root == y.root && x.base == y.base && x.scale == y.scale;
-            return if same_object && y.disp == x.disp + bytes { SCORE_CONSECUTIVE_LOADS } else { 0 };
-        }
-        // `getSameOpcode`: the operator, not the kind of instruction.
-        if one.opcode == two.opcode && one.ty == two.ty {
-            return SCORE_SAME_OPCODE;
-        }
-        0
-    }
-
     /// Whether `value` is loop invariant in the loop of the bundle's block.
     fn invariant(
         &self,
@@ -468,24 +432,22 @@ impl Builder<'_, '_, '_> {
         self.scaler.loop_invariant(self.function, self.block, value)
     }
 
-    /// `getSameOpcode({a, b})` of two instructions.
+    fn scalars(&self) -> Scalars<'_, '_> {
+        Scalars { function: self.function, unit: self.unit, made: &self.made }
+    }
+
+    /// `getSameOpcode({a, b})` finds a common or alternate operation.
     fn same_opcode(
         &self,
         a: Operand,
         b: Operand,
     ) -> bool {
-        let (Some(one), Some(two)) = (self.inst_of(a), self.inst_of(b)) else { return false };
-        let (one, two) = (self.function.instruction(one), self.function.instruction(two));
-        one.opcode == two.opcode && one.ty == two.ty
+        self.scalars().same_opcode(&[a, b]).is_some()
     }
 
     /// `VLOperands::reorder` of a commutative pair: `pairs[lane]` are the two
     /// operands of each lane; returns them in the order each column best
     /// matches the lane before it.
-    ///
-    /// DEVIATE SLP9 (owner midend, exit 2026-12-01): the look-ahead score is
-    /// `getShallowScore` (depth 1, not 2), the operands' alternate opcodes are
-    /// not followed, and `Failed` is never a mode.
     fn reorder(
         &self,
         pairs: &[[Operand; 2]],
@@ -531,6 +493,10 @@ impl Builder<'_, '_, '_> {
         for _pass in 0..2 {
             let mut failed = false;
             used.iter_mut().for_each(|flags| *flags = [false; 2]);
+            // The first operation of each column and, once seen, its alternate.
+            let mut main_alt = data[first].map(|operand| vec![operand]);
+            let mut used_lanes = vec![false; lanes];
+            used_lanes[first] = true;
             for distance in 1..lanes {
                 for direction in [1i64, -1] {
                     let lane = first as i64 + direction * distance as i64;
@@ -538,13 +504,20 @@ impl Builder<'_, '_, '_> {
                         continue;
                     }
                     let (lane, last) = (lane as usize, (lane - direction) as usize);
+                    used_lanes[lane] = true;
                     for index in 0..2 {
-                        match self.best_operand(&data, &mut used, &mut scores, &modes, index, lane, last) {
+                        let ahead = Ahead { used_lanes: &used_lanes, main_alt: &main_alt[index] };
+                        match self.best_operand(&data, &mut used, &mut scores, &modes, index, lane, last, ahead) {
                             Some(best) => {
                                 data[lane].swap(index, best);
                                 used[lane].swap(index, best);
                             }
                             None => failed = true,
+                        }
+                        if main_alt[index].len() != 2
+                            && self.scalars().same_opcode(&[main_alt[index][0], data[lane][index]]) == Some(true)
+                        {
+                            main_alt[index].push(data[lane][index]);
                         }
                     }
                 }
@@ -708,6 +681,7 @@ impl Builder<'_, '_, '_> {
         index: usize,
         lane: usize,
         last: usize,
+        ahead: Ahead<'_>,
     ) -> Option<usize> {
         let previous = data[last][index];
         let mode = modes[index];
@@ -721,8 +695,18 @@ impl Builder<'_, '_, '_> {
             let operand = data[lane][slot];
             match mode {
                 Mode::Load | Mode::Opcode => {
-                    let (left, right) = if lane > last { (previous, operand) } else { (operand, previous) };
-                    let score = self.shallow_score(left, right);
+                    let score = look_ahead_score(
+                        &self.scalars(),
+                        data,
+                        ahead.used_lanes,
+                        previous,
+                        lane,
+                        last,
+                        index,
+                        slot,
+                        ahead.main_alt,
+                    );
+                    is_used |= score > 0;
                     if score > best_score || (score > 0 && score == best_score && slot == index) {
                         best = Some(slot);
                         best_score = score;
@@ -733,8 +717,8 @@ impl Builder<'_, '_, '_> {
                     if constant_of(operand) || (best_score == 0 && self.invariant(operand)) {
                         best = Some(slot);
                         if constant_of(operand) {
-                            best_score = SCORE_CONSTANTS;
-                            scores.insert((index, lane), SCORE_CONSTANTS);
+                            best_score = slplookahead::CONSTANTS;
+                            scores.insert((index, lane), slplookahead::CONSTANTS);
                         } else {
                             is_used = false;
                         }
@@ -744,8 +728,8 @@ impl Builder<'_, '_, '_> {
                     if operand == previous || (best_score == 0 && constant_of(operand)) {
                         is_used = operand == previous;
                         if operand == previous {
-                            best_score = SCORE_SPLAT;
-                            scores.insert((index, lane), SCORE_SPLAT);
+                            best_score = slplookahead::SPLAT;
+                            scores.insert((index, lane), slplookahead::SPLAT);
                         }
                         best = Some(slot);
                     }
@@ -1332,9 +1316,10 @@ pub(crate) fn try_inserts(
 /// `isGatherShuffledEntry`, the whole-vector case: a gather of the scalars a
 /// bundle of the tree has, in its order, is that bundle's vector (the bundle
 /// may have been made after the gather: the tree is walked depth first, and
-/// stops at `MAX_DEPTH`). DEVIATE SLP8 (owner midend, exit 2026-12-01): a
+/// stops at `MAX_DEPTH`). DEVIATE SLP8 (owner midend, exit 2026-12-31): a
 /// bundle in another order, or only some of whose scalars the gather reads,
-/// stays a gather.
+/// stays a gather. Reusing a permuted one changed no byte of the C corpus or
+/// QB on x86-64 at -O2/-O3 (2026-12-07).
 fn share_gathers(entries: &mut Vec<Entry>) {
     let mut redirect: Vec<usize> = (0..entries.len()).collect();
     for at in 0..entries.len() {
@@ -1377,16 +1362,25 @@ fn share_gathers(entries: &mut Vec<Entry>) {
             renumber[at] = renumber[redirect[at]];
         }
     }
-    let mut at = 0;
-    entries.retain(|_| {
-        let keep = redirect[at] == at;
-        at += 1;
-        keep
-    });
+    let keep: Vec<bool> = redirect.iter().enumerate().map(|(at, to)| at == *to).collect();
+    compact(entries, &keep, &renumber);
+}
+
+/// Drops the entries `keep` refuses and numbers every reference by `renumber`.
+/// A shuffled gather whose source is no vector entry any more is a plain one.
+fn compact(
+    entries: &mut Vec<Entry>,
+    keep: &[bool],
+    renumber: &[usize],
+) {
+    let vector: Vec<bool> = entries.iter().zip(keep).map(|(entry, keep)| *keep && entry.kind != Kind::Gather).collect();
+    let mut kept = keep.iter();
+    entries.retain(|_| *kept.next().expect("one for each entry"));
     for entry in entries.iter_mut() {
         for operand in &mut entry.operands {
             *operand = renumber[*operand];
         }
+        entry.source = entry.source.filter(|source| vector[*source]).map(|source| renumber[source]);
     }
 }
 
@@ -1656,7 +1650,6 @@ fn trim_non_profitable(
             entry.operands = Vec::new();
         }
     }
-    let kept: Vec<usize> = (0..n).filter(|at| !deleted[*at]).collect();
     let renumber: Vec<usize> = {
         let mut next = 0;
         (0..n)
@@ -1669,13 +1662,8 @@ fn trim_non_profitable(
             })
             .collect()
     };
-    let mut slots: Vec<Option<Entry>> = entries.into_iter().map(Some).collect();
-    let mut entries: Vec<Entry> = kept.iter().map(|at| slots[*at].take().expect("an entry")).collect();
-    for entry in &mut entries {
-        for operand in &mut entry.operands {
-            *operand = renumber[*operand];
-        }
-    }
+    let keep: Vec<bool> = deleted.iter().map(|deleted| !deleted).collect();
+    compact(&mut entries, &keep, &renumber);
     let tree = Tree {
         entries,
         block: tree.block,

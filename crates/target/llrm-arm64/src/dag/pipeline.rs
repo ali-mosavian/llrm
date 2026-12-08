@@ -28,9 +28,9 @@ use llrm_sdag::actions::{Aarch64Features, TargetLowering};
 
 use super::globals::Globals;
 
-/// Combine hooks and legalizer hooks of arm64: none. A Custom operation the
-/// table asks for is recorded, and the block refused after legalization.
+/// Combine hooks and legalizer hooks of arm64.
 pub struct Aarch64Lowering {
+    /// An `f128` routine the lowering could not call: the block is refused.
     pub custom: Option<String>,
     globals: Globals,
     /// AAPCS64 of Linux rather than Darwin's: where a library call's
@@ -52,7 +52,7 @@ impl CombineHooks for Aarch64Lowering {
     }
 
     /// DEVIATE VEC4 (see `vector::lower_vector_shift`): a shift by a vector
-    /// that is no splat is refused here, so a multiply by powers of two lane
+    /// that is no splat is unrolled here, so a multiply by powers of two lane
     /// by lane stays a multiply.
     fn lowers_vector_shift_by_vector(&self) -> bool {
         false
@@ -561,7 +561,10 @@ impl LegalizeHooks for Aarch64Lowering {
                 return result;
             }
         }
-        let lowered = match dag.opcode(node) {
+        // `None` is the pin's `SDValue()`: the legalizer expands the node, and
+        // refuses it itself where it has no expansion (`LegalizeOp`,
+        // LegalizeDAG.cpp:1356-1388; LegalizeVectorOps.cpp:589-597).
+        match dag.opcode(node) {
             ISD::GlobalAddress => self.global_address(dag, node),
             ISD::ConstantPool => super::lowering::lower_constant_pool(dag, node),
             ISD::JumpTable => super::lowering::lower_jump_table(dag, node),
@@ -576,11 +579,10 @@ impl LegalizeHooks for Aarch64Lowering {
                 super::lowering::lower_xalu(dag, node)
             }
             ISD::Abs | ISD::AbsMinPoison => super::lowering::lower_abs(dag, node),
-            // Declined for a type the pin's lowering does not take.
             ISD::UAddOCarry | ISD::USubOCarry | ISD::SAddOCarry | ISD::SSubOCarry => {
-                return super::lowering::lower_add_sub_carry(dag, node);
+                super::lowering::lower_add_sub_carry(dag, node)
             }
-            ISD::SetCCCarry => return super::lowering::lower_setcc_carry(dag, node),
+            ISD::SetCCCarry => super::lowering::lower_setcc_carry(dag, node),
             // `LowerShiftParts`
             // ([L13980](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L13980)).
             ISD::ShlParts | ISD::SrlParts | ISD::SraParts => {
@@ -593,28 +595,23 @@ impl LegalizeHooks for Aarch64Lowering {
             // only when it is volatile or atomic
             // (`ldxp`/`stxp`, `LowerStore128`); every other is declined, and
             // the legalizer splits it.
-            ISD::Load => return super::vector::lower_small_vector_ext_load(dag, node),
+            ISD::Load => super::vector::lower_small_vector_ext_load(dag, node),
             ISD::Store => match dag.node(node).data {
                 NodeData::Mem(info) if info.volatile || info.ordering.is_some() => None,
-                _ => return super::vector::lower_truncate_vector_store(dag, node),
+                _ => super::vector::lower_truncate_vector_store(dag, node),
             },
             ISD::VAArg => super::lowering::lower_vaarg(dag, node),
             // `LowerINSERT_VECTOR_ELT`: a constant lane in range is as it is
-            // (`INS`); any other index is declined (`SDValue()`), and the
-            // legalizer expands it through the stack.
+            // (`INS`); any other index is declined, and expanded through the
+            // stack.
             ISD::InsertVectorElt => {
                 let lanes = u128::from(dag.value_type(node).lanes());
-                return dag.constant(dag.operand(node, 2)).filter(|&lane| lane < lanes).map(|_| node);
+                dag.constant(dag.operand(node, 2)).filter(|&lane| lane < lanes).map(|_| node)
             }
-            ISD::ExtractElement => return super::vector::lower_extract_vector_elt(dag, node),
-            ISD::BuildVector => match super::vector::lower_build_vector(dag, node) {
-                Some(done) => Some(done),
-                // The pin's `SDValue()` for a constant that is no splat: the
-                // legalizer loads it from the constant pool
-                // (`ExpandBUILD_VECTOR`).
-                None if super::vector::is_constant_build_vector(dag, node) => return None,
-                None => None,
-            },
+            ISD::ExtractElement => super::vector::lower_extract_vector_elt(dag, node),
+            // Declined for a constant that is no splat: the legalizer loads it
+            // from the constant pool (`ExpandBUILD_VECTOR`).
+            ISD::BuildVector => super::vector::lower_build_vector(dag, node),
             ISD::VectorShuffle => super::vector::lower_vector_shuffle(dag, node),
             ISD::VecReduceAdd
             | ISD::VecReduceAnd
@@ -628,9 +625,8 @@ impl LegalizeHooks for Aarch64Lowering {
             ISD::SMax | ISD::SMin | ISD::UMax | ISD::UMin => super::vector::lower_min_max(dag, node),
             // Declined for a `v2i64` that is no widening multiply: the
             // legalizer unrolls it.
-            ISD::Mul => return super::vector::lower_mul(dag, node),
-            // Declined: the legalizer expands it, as the pin's `SDValue()`.
-            ISD::FShl | ISD::FShr => return super::lowering::lower_funnel_shift(dag, node),
+            ISD::Mul => super::vector::lower_mul(dag, node),
+            ISD::FShl | ISD::FShr => super::lowering::lower_funnel_shift(dag, node),
             ISD::BrCond => super::lowering::lower_brcond(dag, node),
             ISD::BrCC => super::lowering::lower_br_cc_node(dag, node),
             ISD::SIntToFp | ISD::UIntToFp if dag.value_type(node).is_vector() => {
@@ -650,14 +646,9 @@ impl LegalizeHooks for Aarch64Lowering {
             ISD::AtomicLoadAnd => super::lowering::lower_atomic_load_and(dag, node),
             // `LowerDYNAMIC_STACKALLOC` answers none off Windows without an
             // inline probe: the legalizer expands it, with the others.
-            ISD::DynamicStackAlloc | ISD::StackSave | ISD::StackRestore => return None,
+            ISD::DynamicStackAlloc | ISD::StackSave | ISD::StackRestore => None,
             _ => None,
-        };
-        if lowered.is_some() {
-            return lowered;
         }
-        self.custom.get_or_insert_with(|| format!("custom lowering of {:?}", dag.node(node).opcode));
-        None
     }
 }
 
@@ -831,8 +822,8 @@ pub fn select_block(
     // memory) are frame objects numbered after the function's.
     dag.first_temporary = info.next_stack_object();
     let legal = legalized_with(dag, &actions(APPLE_M1, opt_for_size), &mut lowering, None, false);
-    // The reason the legalizer stopped is the Custom operation it could not
-    // lower.
+    // An `f128` routine that could not be called, which is the reason even
+    // where the legalizer went on.
     if let Some(why) = lowering.custom {
         return Err(Refusal::Legalize(why));
     }

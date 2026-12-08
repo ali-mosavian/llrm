@@ -419,6 +419,12 @@ pub struct Tuning {
     /// (`-fipa-icf`).
     pub merge_functions_at_size: bool,
     pub imul_at_size: bool,
+    /// A 32-bit multiply by a constant stays an `imul` where the pin's
+    /// `combineMul` makes two or more instructions of it. `x * {3,5,9}` stays
+    /// one `lea`, and a product `{3,5,9} << {1,2,3}` summed into an `add`
+    /// keeps the pin's chain, whose last step folds into the `add`. DEVIATE
+    /// SD447 (owner x86-m64, exit 2026-12-31): an `imul` is one instruction.
+    pub imul_over_chains: bool,
     /// At `-Os` a multiply by a constant in a block that runs more than once
     /// per run of the program (its frequency over its function's entry times
     /// how often the function's direct callers run it) is decomposed as the pin
@@ -783,8 +789,8 @@ pub struct Tuning {
     pub add_to_or_disjoint: bool,
     /// `LoopVectorize` widens an `optsize` loop whose trip count VF divides
     /// (`isScalarEpilogueAllowed`). false: DEVIATE LV-OS (owner
-    /// llrm-target-x86-m64-b, exit 2026-12-03), the loop stays scalar: m64 -Os
-    /// bytes +5..+50% on 15 corpus files.
+    /// x86-m64, exit 2026-12-31), the loop stays scalar: the pin's rule is
+    /// +415 B on QB m64 -Os and +3,692 B on the C corpus (2026-12-07).
     pub vectorize_at_size: bool,
     /// The backend selects a vector `icmp`, `fcmp` and `select`
     /// (`Tti::selects_vector_compares`): the loop vectorizer widens the
@@ -1085,6 +1091,7 @@ impl Tuning {
         stores_merge_in_backend: false,
         lftr_any_stride: false,
         imul_at_size: false,
+        imul_over_chains: false,
         mul_chains_hot_at_size: false,
         rep_stos_at_size: false,
         rep_stos_at_size_max: 128,
