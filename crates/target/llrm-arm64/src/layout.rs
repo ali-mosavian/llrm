@@ -878,12 +878,19 @@ pub fn fold_with_odds(
                         .and_then(|label| index.get(label));
                     let next = order.get(at + 1).map(|&one| reachable[one]);
                     let falls = |target: Option<&usize>| target.is_some_and(|t| Some(*t) == next);
-                    let costs = match (cond, jump) {
-                        (_, None) => false,
-                        (None, Some(_)) => !falls(jump),
-                        (Some(_), Some(_)) => !falls(jump) && !falls(cond),
+                    // How often the `b` runs, in 2^31sts of the block:
+                    // after a conditional, only by the other way, which
+                    // `optimizeBranches` makes the less likely one.
+                    let way = |&target: &usize| graph.probability(new, dense[&target]).get_numerator();
+                    let runs = match (cond, jump) {
+                        (_, None) => 0,
+                        (None, Some(_)) if !falls(jump) => 1 << 31,
+                        (Some(cond), Some(jump)) if !falls(Some(jump)) && !falls(Some(cond)) => {
+                            way(cond).min(way(jump))
+                        }
+                        _ => 0,
                     };
-                    u128::from(costs) * u128::from(graph.frequency(new).get_frequency())
+                    u128::from(runs) * u128::from(graph.frequency(new).get_frequency())
                 })
                 .sum()
         };
