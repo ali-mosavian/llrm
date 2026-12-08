@@ -4873,18 +4873,29 @@ fn lower_vector_extend(
     let (vt, source) = (dag.value_type(node), dag.operand(node, 0));
     let svt = dag.value_type(source);
     let (from, to) = (svt.element().size_in_bits(), vt.element().size_in_bits());
+    let signed = dag.opcode(node) == ISD::SignExtend;
+    // Half a register zero extended to more than twice its lanes: one step to
+    // double lanes in a register, which both halves of the result then read
+    // (pin llc's code, as `SplitVecRes_ExtendOp`'s incremental extend).
+    if !signed && svt.size_in_bits() == 64 && to >= 4 * from && vt.size_in_bits() > 128 {
+        let poison = dag.get_poison(svt);
+        let wide = dag.get_node(ISD::ConcatVectors, v128(from), &[source, poison]);
+        let zero = dag.get_constant(0, v128(from).element());
+        let zeros = dag.get_splat_build_vector(v128(from), zero);
+        let pairs = dag.get_node(x86isd::UNPCKL, v128(from), &[wide, zeros]);
+        let doubled = reinterpreted(dag, v128(from * 2), pairs);
+        return Some(dag.get_node(dag.opcode(node), vt, &[doubled]));
+    }
     if svt != v128(from) || from == to || !to.is_power_of_two() || to > 64 {
         return None;
     }
-    let signed = dag.opcode(node) == ISD::SignExtend;
     let mut parts = vec![source];
     let mut lane = from;
     let unpacked = if signed { to.min(32) } else { to };
     while lane < unpacked {
         let step = v128(lane);
-        // The other lane of each pair: zero, or for a sign extension the lane
-        // itself, which the shift drops. The pin leaves it undefined;
-        // floatalloc reads no undefined register.
+        // The other lane of each pair: zero, or for a sign extension an
+        // undefined one below the source lane, which the shift drops.
         let zeros = (!signed).then(|| {
             let zero_lane = dag.get_constant(0, step.element());
             dag.get_splat_build_vector(step, zero_lane)
@@ -4898,7 +4909,10 @@ fn lower_vector_extend(
                     None => [(x86isd::UNPCKL, part), (x86isd::UNPCKH, part)],
                 };
                 halves.map(|(unpack, first)| {
-                    let second = zeros.unwrap_or(first);
+                    let (first, second) = match zeros {
+                        Some(zeros) => (first, zeros),
+                        None => (dag.get_undef(step), first),
+                    };
                     let half = dag.get_node(unpack, step, &[first, second]);
                     reinterpreted(dag, v128(lane * 2), half)
                 })
