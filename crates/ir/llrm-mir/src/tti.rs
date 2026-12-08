@@ -802,6 +802,11 @@ pub trait Tti {
         true
     }
 
+    /// See `Tuning::lsr_constant_setup_is_one`.
+    fn lsr_constant_setup_is_one(&self) -> bool {
+        false
+    }
+
     /// `shouldMaximizeVectorBandwidth(RGK_FixedWidthVector)`: size the widest
     /// VF by the smallest type in the loop, not the widest.
     fn should_maximize_vector_bandwidth(&self) -> bool {
