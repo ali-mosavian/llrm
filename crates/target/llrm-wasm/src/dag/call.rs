@@ -99,7 +99,7 @@ impl TargetCalling for WasmCalling {
     /// result then goes through an `sret` pointer.
     fn can_lower_return(
         &self,
-        parts: &[EVT],
+        parts: &[(EVT, bool)],
     ) -> bool {
         parts.len() <= 1
     }
