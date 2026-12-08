@@ -188,3 +188,60 @@ fn a_function_marked_cdecl_takes_its_arguments_from_the_stack() {
     }
     assert!(text.contains("[bp+"), "{text}");
 }
+
+/// The scheduler never told `biasPhysReg` which copies are of argument
+/// registers: byte tests moved above the entry copies while AX, BX, CX and DX
+/// still held the arguments ("greedy allocator could not place every range").
+#[test]
+fn arguments_leave_their_registers_before_byte_code_needs_them() {
+    if !tools::needs("x86_16-wat") {
+        return;
+    }
+    let dir = scratch::dir("llrm-cc-watlib-argcopies");
+    let c = dir.join("p.c");
+    std::fs::write(
+        &c,
+        r#"typedef struct { long sheet; } Board;
+void blit(long from, long to, short sx, short sy, short w, short h, short x, short y);
+
+static void paste(Board __far *b, long to, short sx, short sy, short w, short h, short x, short y)
+{
+    blit(b->sheet, to, sx, sy, w, h, x, y);
+}
+
+static void cell(Board __far *b, long to, short x, short y, unsigned char code, short brown)
+{
+    short index;
+    if (code < 32 && code != 12 && code != 13) code = '?';
+    if (brown) code = (unsigned char)(code + 128);
+    index = code;
+    paste(b, to, (short)(index % 32), (short)(index / 32), 8, 8, x, y);
+}
+
+void text(Board __far *b, long to, short x, short y, const char *s, short brown)
+{
+    short i;
+    for (i = 0; s[i]; i++)
+        cell(b, to, x, y, s[i], brown);
+}
+
+void other(Board __far *b, long to, short y)
+{
+    cell(b, to, 8, y, 12, 0);
+    paste(b, to, 0, 0, 1, 1, 2, 2);
+}
+"#,
+    )
+    .unwrap();
+    for level in ["-O1", "-O2", "-Os"] {
+        let built = tools::cc("x86_16-wat")
+            .env("LLRM_LLC", tools::llc())
+            .args([level, "-mabi=watcom", "-c", "-o"])
+            .arg(dir.join("p.obj"))
+            .arg(&c)
+            .output()
+            .unwrap();
+        assert!(built.status.success(), "{level}: {}", String::from_utf8_lossy(&built.stderr));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
