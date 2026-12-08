@@ -259,6 +259,9 @@ pub struct Graph {
     /// end (`ExitSU`): a def nothing in the region reads, held for its
     /// latency less one. Zero for the others.
     pub exit_latency: Vec<u32>,
+    /// For each instruction, whether it copies into and out of a value pinned
+    /// to a register: what `biasPhysReg` reads. None for the others.
+    pub copy_physical: Vec<Option<(bool, bool)>>,
     topo: Topo,
 }
 
@@ -310,6 +313,7 @@ impl Graph {
             weak_succs: vec![Vec::new(); n],
             parent_cluster: vec![None; n],
             exit_latency: vec![0; n],
+            copy_physical: vec![None; n],
             topo: Topo::new(n),
         };
         for &(from, to, latency) in edges {
@@ -756,6 +760,14 @@ pub fn graph_pinned(
         weak_succs: vec![Vec::new(); n],
         parent_cluster: vec![None; n],
         exit_latency,
+        copy_physical: insns
+            .iter()
+            .map(|one| {
+                let (dest, source) = copy_of(one)?;
+                let physical = (pins.contains_key(&dest), pins.contains_key(&source));
+                (physical.0 || physical.1).then_some(physical)
+            })
+            .collect(),
         topo: Topo::new(n),
     }
 }
@@ -1217,7 +1229,11 @@ pub(crate) fn picks(
             },
         );
     let machine = model.machine();
-    let units: Vec<Unit> = insns.iter().map(|one| model.unit(one)).collect();
+    let units: Vec<Unit> = insns
+        .iter()
+        .zip(&graph.copy_physical)
+        .map(|(one, copy_physical)| Unit { copy_physical: *copy_physical, ..model.unit(one) })
+        .collect();
     if trace() {
         for (node, one) in insns.iter().enumerate() {
             let name = one.what.as_ref().and_then(|what| what.name.as_deref()).unwrap_or("-");
