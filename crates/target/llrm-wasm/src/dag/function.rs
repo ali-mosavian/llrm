@@ -293,8 +293,8 @@ pub fn select_function(
         let mut built = build_block(module, function, &layout, &target, &arch, &convention, &mut info, block)
             .map_err(|why| why.0.to_owned())?;
         let extras = std::mem::take(&mut built.extra);
-        // A phi of two registers (an `i128`, an `f128`) is updated part by
-        // part: the k-th source goes to the k-th register of the phi
+        // A phi of several registers (an `i128`, an aggregate) is updated part
+        // by part: the k-th source goes to the k-th register of the phi
         let mut seen: llrm_support::hash::HashMap<_, usize> = llrm_support::hash::HashMap::default();
         let mut phis = Vec::new();
         for &(phi, src) in &built.phi_updates {
@@ -307,11 +307,9 @@ pub fn select_function(
             let dst = *info.part_regs(base, *part + 1).last().expect("a register");
             *part += 1;
             let phi_type = function.value(phi).ty;
-            let ty = if super::is_wide(module.context.types.get(phi_type)) {
-                ValType::I64
-            } else {
-                super::value_type(module, phi_type, width)?
-            };
+            let mut types = Vec::new();
+            super::value_parts(module, phi_type, width, &mut types)?;
+            let ty = types[*part - 1];
             phis.push(PhiCopy { to, dst, src, ty });
         }
         let probs = llrm_mir::loopinfo::children(function, block)

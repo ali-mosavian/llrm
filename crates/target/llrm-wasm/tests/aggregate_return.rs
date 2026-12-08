@@ -10,3 +10,11 @@ fn an_aggregate_is_passed_by_its_parts() {
     let (made, expected) = common::made_and_expected("aggregate_return");
     assert_eq!(made, expected);
 }
+
+/// A phi of `{ i32, i64 }` was refused the same way, the case `table.c` had:
+/// each of its registers has its own type.
+#[test]
+fn a_phi_of_an_aggregate_keeps_each_parts_type() {
+    let (made, expected) = common::made_and_expected("aggregate_phi");
+    assert_eq!(made, expected);
+}

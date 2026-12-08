@@ -46,13 +46,13 @@ pub(crate) fn value_type(
 
 /// An `i128` or an `f128` (softened to the `i128` of its bits): two `i64`
 /// parts.
-pub(crate) fn is_wide(ty: &Type) -> bool {
+fn is_wide(ty: &Type) -> bool {
     matches!(ty, Type::Int(128) | Type::Float(FloatKind::F128))
 }
 
 /// `ComputeValueVTs`: the wasm values an IR value of type `ty` is passed as,
 /// an aggregate's elements in order.
-fn value_parts(
+pub(crate) fn value_parts(
     module: &Module,
     ty: llrm_mir::types::TypeId,
     width: Width,
