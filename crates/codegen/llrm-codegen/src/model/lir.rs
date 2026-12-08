@@ -172,6 +172,9 @@ pub struct Insn {
     /// What a call may touch, as the MIR's answers say.
     pub call: Option<Arc<CallMemory>>,
     pub group: Option<i64>,
+    /// `isNotDuplicable`: no pass copies it, because it holds something a
+    /// second copy would define again (a jump table laid after it).
+    pub not_duplicable: bool,
     pub requires: Vec<(Held, RegId)>,
     pub delivers: Vec<(Held, RegId)>,
     pub widths: Vec<(u32, u32)>,
@@ -579,6 +582,7 @@ impl Insn {
             spread,
             call,
             group,
+            not_duplicable,
             requires,
             delivers,
             widths,
@@ -622,6 +626,7 @@ impl Insn {
             spread: spread.clone(),
             call: call.clone(),
             group: group.clone(),
+            not_duplicable: *not_duplicable,
             requires: requires.clone(),
             delivers: delivers.clone(),
             widths: widths.clone(),
@@ -826,6 +831,7 @@ impl Insn {
             spread: Vec::new(),
             call: None,
             group: None,
+            not_duplicable: false,
             requires: Vec::new(),
             delivers: Vec::new(),
             widths: Vec::new(),
