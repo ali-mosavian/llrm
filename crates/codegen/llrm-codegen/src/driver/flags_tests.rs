@@ -146,8 +146,10 @@ fn a_pass_option_overrides_the_level_wherever_it_stands() {
     assert_eq!(options.inline, Threshold::new(0));
     assert_eq!(pipeline(&["-O2", "-fno-inline-functions", "-finline-functions"]).inline, Threshold::default());
     assert!(!pipeline(&["-O3", "-fno-tree-loop-vectorize"]).vectorize && pipeline(&["-O3"]).vectorize);
-    let error = parsed(&["-fno-vectorize"]).unwrap_err();
-    assert!(error.contains("-fno-vectorize") && error.contains("-funroll-loops"), "{error}");
+    assert!(!pipeline(&["-O3", "-fno-vectorize"]).vectorize);
+    assert!(pipeline(&["-O1", "-fvectorize"]).vectorize && !pipeline(&["-O1"]).vectorize);
+    let error = parsed(&["-fno-tree-vectorize"]).unwrap_err();
+    assert!(error.contains("-fno-tree-vectorize") && error.contains("-funroll-loops"), "{error}");
 }
 
 /// A target names the CPUs gcc's `-march`/`-mtune` take in its `timings.times`,
