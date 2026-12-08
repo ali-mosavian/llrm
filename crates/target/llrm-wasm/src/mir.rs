@@ -254,6 +254,9 @@ pub struct Function {
     /// The (name, type) of each wasm global the code names: an import of the
     /// object file.
     pub globals: Vec<(String, ValType)>,
+    /// The (name, parameter) of each exception tag the code throws: an import
+    /// of the object file.
+    pub tags: Vec<(String, ValType)>,
     /// The (parameters, results) each `CALL_INDIRECT` names by its first
     /// immediate.
     pub signatures: Vec<(Vec<ValType>, Vec<ValType>)>,

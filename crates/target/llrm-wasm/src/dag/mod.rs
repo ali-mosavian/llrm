@@ -284,7 +284,9 @@ pub fn compile_function_with(
         crate::peephole::peephole(&mut f);
     }
     for (symbol, _) in f.symbols.clone() {
-        if module.named(&symbol).is_some_and(|id| module.global(id).function().is_some()) {
+        if crate::dag::call::TAGS.contains(&symbol.as_str()) {
+            f.tags.push((symbol, if width == Width::W32 { ValType::I32 } else { ValType::I64 }));
+        } else if module.named(&symbol).is_some_and(|id| module.global(id).function().is_some()) {
             let (params, results) = signature(module, &symbol, width)?;
             f.callees.push((symbol, params, results));
         } else if let Some((params, results)) = library_calls.get(&symbol) {
