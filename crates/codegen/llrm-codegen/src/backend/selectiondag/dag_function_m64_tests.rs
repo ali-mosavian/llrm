@@ -2843,3 +2843,26 @@ fn an_m64_narrow_vector_extend_or_truncate_stays_in_a_register() {
         assert!(!names.iter().any(|name| name.contains("pextr")), "{op} <{lanes} x {from}> to {to}: {names:?}");
     }
 }
+
+/// Four float vectors interleaved were blended with `pshufd` and `movsd` (37
+/// instructions a loop turn, 1.13M more over the run): the combiner read a
+/// float vector as an integer one. Pin llc has `shufps` alone.
+#[test]
+fn an_m64_two_input_float_shuffle_stays_in_the_float_domain() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let text = format!(
+        "{layout}define void @f(<4 x float> %a, <4 x float> %b, <4 x float> %c, <4 x float> %d, ptr %r) {{\n  \
+         %ab = shufflevector <4 x float> %a, <4 x float> %b, <8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>\n  \
+         %cd = shufflevector <4 x float> %c, <4 x float> %d, <8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>\n  \
+         %all = shufflevector <8 x float> %ab, <8 x float> %cd, <16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>\n  \
+         %i = shufflevector <16 x float> %all, <16 x float> poison, <16 x i32> <i32 0, i32 4, i32 8, i32 12, i32 1, i32 5, i32 9, i32 13, i32 2, i32 6, i32 10, i32 14, i32 3, i32 7, i32 11, i32 15>\n  \
+         store <16 x float> %i, ptr %r, align 16\n  ret void\n}}\n"
+    );
+    let module = llrm_mir::parse::module(&text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+    assert!(!names.iter().any(|name| name.contains("pshufd") || name.contains("movsd")), "{names:?}");
+}

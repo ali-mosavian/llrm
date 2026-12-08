@@ -369,8 +369,13 @@ fn chain(
         bytes = bytes.map(|byte| byte.map(|(input, from)| (1 - input, from)));
         mask = lanes_of(&bytes, size)?;
     }
-    let float = inputs.iter().any(|&input| dag.value_type(peeled(dag, input)).is_floating_point())
-        || (vt.is_floating_point() && depth >= 1);
+    // The pin's `FloatDomain` for a chain of two inputs. DEVIATE X86V3-PERM
+    // (owner x86-m64, exit 2027-01-31): one float input stays open to
+    // `pshufd`, which needs no copy of a live source where the pin's `shufps`
+    // does.
+    let floating = |t: EVT| t.is_vector() && t.element().is_floating_point();
+    let float = inputs.len() == 2
+        && (inputs.iter().any(|&input| floating(dag.value_type(peeled(dag, input)))) || (floating(vt) && depth >= 1));
     let found = one_instruction(&mask, size, inputs.len(), float, depth)?;
     // Nothing to do.
     if depth == 0 && dag.opcode(root) == found.opcode {
