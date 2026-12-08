@@ -184,7 +184,7 @@ pub struct Options {
     /// `-fthread-jumps`.
     ///
     /// A target's driver row may turn it on at -O1 (`thread_jumps_at_o1` in
-    /// llrm-cc's targets.toml, where DEVIATE JUMPTHREAD-O1, its owners and
+    /// llrm-cc's targets.toml, where the deviation JUMPTHREAD-O1, its owners and
     /// costs are declared). clang's -O1 IR leaves a latch `br` on a compare one
     /// block up (bsearch -O1: a re-test and a loop-carried copy of the result).
     pub thread_jumps: bool,
