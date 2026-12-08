@@ -27,14 +27,12 @@
 //!                                         end:   %s = phi [%a, start], [%b, select.false]
 //! ```
 //!
-//! DEVIATE SO1 (exit 2026-12-04, pin permalink above): the MIR carries no
-//! `ProfileSummaryInfo`, so no block is cold, `shouldOptimizeForSize` is the
-//! `optsize`/`minsize` attribute alone, and `setExplicitlyUnknownBranchWeights`
-//! is a no-op.
-//!
-//! DEVIATE SO2 (exit 2026-12-04, pin permalink above): no optimization
-//! remarks, statistics or debug locations; `shouldTreatInstructionLikeSelect`
-//! is `TargetTransformInfoImplBase`'s, as no target of ours overrides it.
+//! Not ported, with no effect on the output: no profile is read, so no block is
+//! cold, `shouldOptimizeForSize` is the `optsize`/`minsize` attribute alone and
+//! `setExplicitlyUnknownBranchWeights` has nothing to mark. No remarks,
+//! statistics or debug locations. `shouldTreatInstructionLikeSelect` is
+//! `TargetTransformInfoImplBase`'s, as on x86, the one family that runs the
+//! pass here.
 //!
 //! # Runs
 //! Not wired: the pin's `llc` leaves it off (`-disable-select-optimize`
@@ -1228,7 +1226,7 @@ pub fn select_optimize(
     if !(target.scalar_select || target.scalar_cond_vector_select || target.vector_mask_select) || !target.enabled {
         return false;
     }
-    // Branches are bigger than selects (DEVIATE SO1).
+    // Branches are bigger than selects.
     if function.attrs.iter().any(|attr| {
         matches!(
             attr,
