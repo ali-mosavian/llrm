@@ -648,7 +648,7 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE OS-INLINE-TRIAL (owner qb-arm64-synth-gfx, exit 2026-12-04, row
+    /// DEVIATE OS-INLINE-TRIAL (owner arm64, exit 2026-12-31, row
     /// ARM64-OS-GUARD-SMALL): a call the -Os size guard refused and the
     /// pin's cost accepts is built inlined in a second compile, kept where
     /// the finished code is smaller for work within the cap (the units
@@ -759,7 +759,7 @@ impl Tti for AArch64 {
     }
 
     /// DEVIATE ROTATION-TRIAL-ARM64 and ROTATION-HOT-ARM64 (owner arm64, exit
-    /// 2026-12-05): see `crate::trial`.
+    /// 2026-12-31): see `crate::trial`.
     fn rotation_trial_at_size(&self) -> bool {
         true
     }

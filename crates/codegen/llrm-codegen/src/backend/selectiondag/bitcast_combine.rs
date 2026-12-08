@@ -67,10 +67,10 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         if self.dag.opcode(load) != ISD::Load || load.res != 0 {
             return None;
         }
-        // DEVIATE SD256: a shared load is read again as the integer when every
-        // user of the cast is a call argument's store.
         // The load's value, as `N0.hasOneUse()`: its chain is read by the next
         // memory operation and is no second use.
+        // DEVIATE SD256: a shared load is read again as the integer when every
+        // user of the cast is a call argument's store.
         let shared = !self.dag.has_one_use_of_value(load);
         if shared && !self.only_call_argument_stores(node) {
             return None;

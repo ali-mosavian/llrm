@@ -2410,6 +2410,24 @@ entry:
     }
 }
 
+/// A bit-cast vector load with a later store stayed a load and a cast, so the
+/// shuffle reading it took a register: the load's chain users counted as
+/// uses. Pin llc: `pshufd xmm0, [rsi], 27`.
+#[test]
+fn an_m64_bit_cast_load_folds_into_its_shuffle() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+        define void @f(ptr %p, ptr %q) {\n  %a = load <2 x i64>, ptr %q, align 16\n  \
+        %c = bitcast <2 x i64> %a to <4 x i32>\n  \
+        %s = shufflevector <4 x i32> %c, <4 x i32> undef, <4 x i32> <i32 3, i32 2, i32 1, i32 0>\n  \
+        store <4 x i32> %s, ptr %p, align 16\n  ret void\n}\n";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+    assert_eq!(names.iter().filter(|&&n| n.starts_with("mov")).count(), 1, "{names:?}");
+}
+
 /// Word and byte shuffles of two inputs went lane by lane through the stack.
 /// Expected opcodes: pin llc (d1106deb71cc, x86_64) of each mask.
 #[test]
