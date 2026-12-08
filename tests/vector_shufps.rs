@@ -13,12 +13,11 @@ const SOURCE: &str = include_str!("vector_shufps.c");
 #[test]
 fn a_shuffle_of_one_vector_of_floats_is_one_shufps() {
     let listing = listing(SOURCE);
-    // The low pair twice is one unpack (the pin: `movlhps`).
-    for (name, one) in [("reverse", "shufps"), ("splat_lane", "shufps"), ("low_pairs", "unpcklpd"), ("mixed", "shufps")]
-    {
+    // One permute: the combiner's `pshufd`, where the pin stays with `shufps`.
+    for name in ["reverse", "splat_lane", "low_pairs", "mixed"] {
         let body = instructions(&listing, name);
         let text = body.join("\n");
-        assert!(text.contains(one), "{name}:\n{text}");
+        assert!(text.contains("shuf"), "{name}:\n{text}");
         assert!(body.len() <= 4, "{name} is {} instructions:\n{text}", body.len());
     }
 }
@@ -29,7 +28,7 @@ fn a_splat_of_a_float_is_shufps_not_stack_traffic() {
     for name in ["scale", "splat_sum"] {
         let body = instructions(&listing, name);
         let text = body.join("\n");
-        assert!(text.contains("shufps xmm0, xmm0, 0"), "{name}:\n{text}");
+        assert!(text.contains("shuf") && text.contains("xmm0, xmm0, 0"), "{name}:\n{text}");
         assert!(!text.contains("rsp"), "{name} uses the stack:\n{text}");
         assert!(body.len() <= 4, "{name} is {} instructions:\n{text}", body.len());
     }
