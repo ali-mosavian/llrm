@@ -4861,6 +4861,8 @@ pub(crate) fn reinterpreted(
 /// at most, which leaves each source lane in the high bits; one `psra` brings
 /// it down, and a 64-bit lane, with no `psraq`, takes its high half from
 /// `pcmpgtd` against zero. The halves, low first, are the parts of the result.
+/// A `BUILD_VECTOR` source is split first, as `SplitVecRes_UnaryOp` splits it:
+/// each half is built (and made a shuffle) alone and unpacked low.
 ///
 /// [pin]:
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L26176
@@ -4887,12 +4889,17 @@ fn lower_vector_extend(
             let zero_lane = dag.get_constant(0, step.element());
             dag.get_splat_build_vector(step, zero_lane)
         });
+        let split = (lane == from && dag.opcode(source) == ISD::BuildVector).then(|| built_halves(dag, source));
         parts = parts
             .into_iter()
             .flat_map(|part| {
-                let second = zeros.unwrap_or(part);
-                [x86isd::UNPCKL, x86isd::UNPCKH].map(|unpack| {
-                    let half = dag.get_node(unpack, step, &[part, second]);
+                let halves = match split {
+                    Some(halves) => halves.map(|half| (x86isd::UNPCKL, half)),
+                    None => [(x86isd::UNPCKL, part), (x86isd::UNPCKH, part)],
+                };
+                halves.map(|(unpack, first)| {
+                    let second = zeros.unwrap_or(first);
+                    let half = dag.get_node(unpack, step, &[first, second]);
                     reinterpreted(dag, v128(lane * 2), half)
                 })
             })
@@ -4928,6 +4935,23 @@ fn lower_vector_extend(
             .collect();
     }
     Some(if parts.len() == 1 { parts[0] } else { dag.get_node(ISD::ConcatVectors, vt, &parts) })
+}
+
+/// The two halves of a `BUILD_VECTOR`, each in the low lanes of its own, the
+/// rest undefined.
+fn built_halves(
+    dag: &mut SelectionDAG,
+    vector: SDValue,
+) -> [SDValue; 2] {
+    let vt = dag.value_type(vector);
+    let lanes = dag.node(vector).ops.clone();
+    let undef = dag.get_undef(dag.value_type(lanes[0]));
+    let (low, high) = lanes.split_at(lanes.len() / 2);
+    [low, high].map(|half| {
+        let mut ops = half.to_vec();
+        ops.resize(lanes.len(), undef);
+        dag.get_build_vector(vt, &ops)
+    })
 }
 
 /// `LowerTRUNCATE` / `truncateVectorWithPACK` ([pin]) of a vector of whole

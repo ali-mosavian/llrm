@@ -56,7 +56,8 @@ fn bytes_of_a_vector_are_packed_not_stored_one_by_one() {
     let listing = std::fs::read_to_string(scratch.path().join("a.s")).unwrap();
     let body = listing.split("clamp_row proc").nth(1).unwrap().split("clamp_row endp").next().unwrap();
     // Sixteen lanes mask and `packuswb` both the bytes and the select mask;
-    // pin llc packs the mask with `packssdw` unmasked (`matchTruncateWithPACK`).
+    // pin llc packs the mask with `packssdw` unmasked
+    // (`matchTruncateWithPACK`).
     assert!(body.contains("packuswb"), "{body}");
     assert!(!body.contains("byte ptr [rsp"), "a lane went through the stack:\n{body}");
 }

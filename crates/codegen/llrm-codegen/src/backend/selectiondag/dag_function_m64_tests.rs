@@ -2904,3 +2904,27 @@ fn an_m64_concatenation_narrower_than_a_register_is_selected() {
     assert!(names.iter().any(|name| name.contains("punpckldq")), "{names:?}");
     assert!(!names.iter().any(|name| name.contains("pextr")), "{names:?}");
 }
+
+/// Every third word of three registers, zero extended, was gathered into one
+/// register and unpacked low and high (a `u16` three-way load: 4.85M
+/// instructions, pin llc 4.23M). The pin splits the build and shuffles each
+/// half alone: both unpack low.
+#[test]
+fn an_m64_extension_of_a_gathered_vector_builds_each_half_alone() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    for op in ["zext", "sext"] {
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %r) {{\n  %w = load <24 x i16>, ptr %p, align 16\n  \
+             %s = shufflevector <24 x i16> %w, <24 x i16> poison, <8 x i32> <i32 0, i32 3, i32 6, i32 9, i32 12, i32 15, i32 18, i32 21>\n  \
+             %z = {op} <8 x i16> %s to <8 x i32>\n  store <8 x i32> %z, ptr %r, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let insns = done.body.insns();
+        let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+        assert_eq!(names.iter().filter(|&&name| name == "punpcklwd").count(), 2, "{op}: {names:?}");
+        assert!(!names.contains(&"punpckhwd"), "{op}: {names:?}");
+    }
+}
