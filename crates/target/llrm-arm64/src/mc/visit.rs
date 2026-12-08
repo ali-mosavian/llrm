@@ -388,9 +388,15 @@ impl Inst {
                 f(Fpr(rt), Role::Def);
                 f(G(base), Role::Use);
             }
-            Inst::VectorStoreLane { rt, base, .. } => {
+            Inst::VectorStoreLane { rt, base, step, .. } => {
                 f(Fpr(rt), Role::Use);
-                f(G(base), Role::Use);
+                match step {
+                    Some(step) => {
+                        f(G(base), Role::UseDef);
+                        f(G(step), Role::Use);
+                    }
+                    None => f(G(base), Role::Use),
+                }
             }
             Inst::VectorUmov { rd, rn, .. } | Inst::VectorSmov { rd, rn, .. } => {
                 f(G(rd), Role::Def);

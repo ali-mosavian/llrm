@@ -329,8 +329,14 @@ pub(super) fn instructions() -> Vec<Inst> {
                 out.push(Inst::VectorSmov { lanes, wide, rd: Gpr(3), rn: v(1), index: 1 });
             }
         }
-        out.push(Inst::VectorStoreLane { lanes, rt: v(1), index: 1, base: Gpr(3) });
+        for step in [None, Some(Gpr(31)), Some(Gpr(4))] {
+            out.push(Inst::VectorStoreLane { lanes, rt: v(1), index: 1, base: Gpr(3), step });
+        }
     }
+    for op in [VectorFma::Add, VectorFma::Sub] {
+        out.push(Inst::VectorFmaLane { op, lanes: Arrangement::S2, rd: v(0), rn: v(1), rm: v(2), index: 1 });
+    }
+    out.push(Inst::VectorFmulLane { lanes: Arrangement::S2, rd: v(0), rn: v(1), rm: v(2), index: 1 });
     for lanes in Arrangement::ALL {
         out.push(Inst::VectorLoadReplicate { lanes, rt: v(1), base: Gpr(3) });
         for op in

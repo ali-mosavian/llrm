@@ -201,14 +201,14 @@ fn rewrite_loop_exit_values(
     // that motivated it is QCport m16 -Os. A target whose wide multiplies are
     // library calls takes it too (`Tti::sizes_exit_values`).
     //
-    // DEVIATE 16 (owner m68k, exit 2026-11-14; off at 68020+ made 6 sum cells
-    // worse, A/B 2026-11-07): such a target takes it at speed too. The
-    // closed form of a sum is `i33` multiplies, 250 B of `__mulsi3` calls
-    // against a 16-byte loop, and it loses clocks until the trip count passes
-    // about 70 (68000) or 100 (68020, six `muls.l`), where the break-even is
-    // 4 clk per byte of code (`speed_milliclocks_per_byte`). A loop whose
-    // count SCEV can compute never reaches here; one it cannot is taken to run
-    // 31 times, the pin's static back-edge weight (124:4), so the loop stays.
+    // DEVIATE M68K-EXITVAL-SPEED (owner m68k, exit 2026-12-31): such a target
+    // takes it at speed too. Without it (2026-12-07): corpus +172/+56 B per
+    // level (68000/68020, two programs, clocks unchanged), QuickrBasic
+    // double.c +6 to +12 B, and the sum of squares of a 16-bit counter calls
+    // `__mulsi3` where the loop has `mulu`. Against it: a sum over an unknown
+    // count closed runs 31 trips, the count the pin assumes, in 2,292 clk
+    // against 2,864 (68000; 68020 945 against 1,231), and loses at 4 trips.
+    // A loop whose count SCEV can compute never reaches here.
     let wide_mul_calls = outer.target().tti().is_some_and(|tti| tti.sizes_exit_values());
     // The closed form widens to `i64`: where that is a legal integer (wasm32,
     // x86-64) its multiplies are one instruction and the pin's rewrite stands

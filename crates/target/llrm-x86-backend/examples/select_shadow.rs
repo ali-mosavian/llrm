@@ -148,6 +148,7 @@ fn main() {
                     sext_load: false,
                     zext_free: false,
                     status_word_tests: false,
+                    imul_over_chains: false,
                     profile: None,
                 };
                 if let Err(why) = legalized(dag, &tli, &mut lowering, arch) {

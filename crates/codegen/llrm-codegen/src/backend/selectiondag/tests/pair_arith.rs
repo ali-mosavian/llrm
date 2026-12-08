@@ -105,6 +105,7 @@ fn the_overflow_add_and_add_with_carry_are_add_and_adc() {
                 min_size: false,
                 three_address_adds: false,
                 i16_mul_chains: false,
+                imul_over_chains: false,
                 sext_load: false,
                 zext_free: false,
                 status_word_tests: false,
