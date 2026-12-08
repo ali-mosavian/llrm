@@ -65,9 +65,7 @@ pub fn translate(
             run.push(parse(lines[at])?);
             at += 1;
         }
-        // The function's result: `%v = load iN, ptr %slot` then `ret iN %v`
-        // right after the run.
-        let result = lines.get(at).zip(lines.get(at + 1)).and_then(|(load, ret)| result_of(load, ret));
+        let result = result_of(&lines, at);
         if result.is_some() {
             at += 1;
         }
@@ -954,15 +952,32 @@ fn is_asm(line: &str) -> bool {
     line.starts_with("call ") && line.contains(" asm sideeffect ")
 }
 
-/// `(destination, type)` of a function's result loaded from a slot and
-/// returned.
+/// `(destination, type)` where `lines[at..]` is `%v = load T, ptr %slot`, then
+/// `ret T %v`, and nothing else names the slot but its `alloca`: clang's slot
+/// for the value of a function that ends without `return`. A slot something
+/// stores is a variable the function returns.
 fn result_of(
-    load: &str,
-    ret: &str,
+    lines: &[&str],
+    at: usize,
 ) -> Option<(String, String)> {
+    let load = lines.get(at)?;
     let (destination, rest) = load.trim().split_once(" = load ")?;
-    let (ty, _) = rest.split_once(',')?;
-    (ret.trim() == format!("ret {ty} {destination}")).then(|| (destination.to_owned(), ty.to_owned()))
+    let (ty, rest) = rest.split_once(',')?;
+    if lines.get(at + 1)?.trim() != format!("ret {ty} {destination}") {
+        return None;
+    }
+    let slot = rest.trim().strip_prefix("ptr ")?.split(',').next()?;
+    let from = lines[..at].iter().rposition(|line| line.starts_with("define "))?;
+    let to = lines[at..].iter().position(|line| *line == "}").map_or(lines.len(), |end| at + end);
+    let names = |line: &str| {
+        line.match_indices(slot).any(|(found, _)| {
+            !line[found + slot.len()..].starts_with(|c: char| c.is_alphanumeric() || "._".contains(c))
+        })
+    };
+    let alloca = format!("{slot} = alloca ");
+    let untouched = slot.starts_with('%')
+        && (from..to).all(|line| line == at || !names(lines[line]) || lines[line].trim().starts_with(&alloca));
+    untouched.then(|| (destination.to_owned(), ty.to_owned()))
 }
 
 fn unescape(quoted: &str) -> Result<String, String> {
@@ -1229,6 +1244,22 @@ mod tests {
                 && !out.contains("load"),
             "{out}"
         );
+    }
+
+    /// `return x;` after a block was taken for Borland's register return: the
+    /// load was dropped, so `-O0` answered AX, and a `double` was refused
+    /// (QCport's d_poly).
+    #[test]
+    fn a_variable_returned_after_a_block_is_still_loaded() {
+        let block =
+            "  call void asm sideeffect inteldialect \"mov word ptr $0, sp\", \"=*m\"(ptr elementtype(i32) %1)\n";
+        for (before, slot) in [("", "%1"), ("  store i32 7, ptr %3, align 2\n", "%3"), ("", "@kept")] {
+            let ir = format!(
+                "define i32 @f() {{\n  %1 = alloca i32\n  %3 = alloca i32\n{before}{block}  %2 = load i32, ptr {slot}, align 2\n  ret i32 %2\n}}\n"
+            );
+            let out = translate(&ir, &m16(), &mut fake).unwrap();
+            assert!(out.contains(&format!("%2 = load i32, ptr {slot}")), "{slot}: {out}");
+        }
     }
 
     #[test]

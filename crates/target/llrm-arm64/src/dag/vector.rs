@@ -10,13 +10,13 @@
 //! `BUILD_VECTOR` that is a splat of a constant, the all-zeros and all-ones
 //! vectors, a splat of one value, a value in lane 0 alone, or one constant in
 //! several lanes with the others inserted is lowered; a constant that is no
-//! splat is declined to the legalizer's pool load; any other (the pin builds it
-//! with `INSERT_VECTOR_ELT`) is declined and the block refused. A constant with
+//! splat is declined to the legalizer's pool load; any other is built with
+//! `INSERT_VECTOR_ELT`. A constant with
 //! undefined lanes is tried only as the splat of its defined lanes (`UndefBits`
 //! of `ConstantBuildVector` is not tried), and `FMOV`, the `FNEG` forms and SVE
 //! are not made. A shuffle is lowered where it is a splat of a scalar (`DUP`);
-//! `DUPLANE` and the other masks are declined. Exit: the rest of both
-//! lowerings, with reverse (`REV64`) first.
+//! `DUPLANE` and the other masks are declined, and expanded lane by lane. Exit:
+//! the rest of both lowerings, with reverse (`REV64`) first.
 
 use llrm_codegen::backend::selectiondag::SDNodeFlags;
 use llrm_codegen::backend::selectiondag::SDValue;
@@ -154,15 +154,6 @@ fn constant_build_vector(
         None
     };
     attempt(dag, bits, false).or_else(|| attempt(dag, !bits, true))
-}
-
-/// Whether every defined lane of the `BUILD_VECTOR` is a constant.
-pub fn is_constant_build_vector(
-    dag: &SelectionDAG,
-    op: SDValue,
-) -> bool {
-    let lane_bits = dag.value_type(op).element().size_in_bits();
-    dag.node(op).ops.iter().all(|&lane| dag.is_undef(lane) || lane_constant(dag, lane, lane_bits).is_some())
 }
 
 /// `LowerBUILD_VECTOR`.
@@ -754,7 +745,7 @@ fn splat_constant(
 ///
 /// DEVIATE VEC4: a shift by a vector that is no constant splat is the pin's
 /// `ushl`/`sshl` intrinsic (and, to the right, of the negated amount), which
-/// the DAG here has no node for; it is declined and the block refused. The
+/// the DAG here has no node for; it is declined and unrolled lane by lane. The
 /// loop vectorizer widens only shifts by a constant. Exit: LV-X3, 2026-11-20.
 pub fn lower_vector_shift(
     dag: &mut SelectionDAG,

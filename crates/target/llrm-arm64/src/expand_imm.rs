@@ -715,13 +715,9 @@ mod tests {
         use std::process::{Command, Stdio};
 
         use crate::mc::encode::encode;
-        use crate::mc::tests::{assembled, pinned_mc};
+        use crate::mc::tests::{assembled, pinned};
 
-        let Some(mc) = pinned_mc() else {
-            eprintln!("skipped: no pinned LLVM with AArch64");
-            return;
-        };
-        let llc = mc.replace("llvm-mc", "llc");
+        let (mc, llc) = (pinned("llvm-mc"), pinned("llc"));
         let mut values: Vec<u64> = vec![
             0x1234_5678_9ABC_DEF0,
             0x1234_5678_EDCB_A987,

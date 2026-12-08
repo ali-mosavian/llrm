@@ -562,7 +562,8 @@ pub fn encode(inst: &Inst) -> Result<Encoded, Error> {
             // single: the index is H:L; double: H alone, L clear
             let (size, h, l) =
                 if *lanes == Arrangement::D2 { (0b11, index & 1, 0) } else { (0b10, index >> 1, index & 1) };
-            0x4F00_1000 | size << 22 | l << 21 | vreg(*rm)? << 16 | s << 14 | h << 11 | vreg(*rn)? << 5 | vreg(*rd)?
+            let word = 0x0F00_1000 | lanes.q() << 30 | size << 22 | l << 21 | vreg(*rm)? << 16;
+            word | s << 14 | h << 11 | vreg(*rn)? << 5 | vreg(*rd)?
         }
         Inst::ScalarFmaLane { op, lanes, rd, rn, rm, index } => {
             let s = u32::from(*op == VectorFma::Sub);
@@ -594,7 +595,14 @@ pub fn encode(inst: &Inst) -> Result<Encoded, Error> {
             let index = u32::from(*index);
             let (size, h, l) =
                 if *lanes == Arrangement::D2 { (0b11, index & 1, 0) } else { (0b10, index >> 1, index & 1) };
-            0x4F00_9000 | size << 22 | l << 21 | vreg(*rm)? << 16 | h << 11 | vreg(*rn)? << 5 | vreg(*rd)?
+            0x0F00_9000
+                | lanes.q() << 30
+                | size << 22
+                | l << 21
+                | vreg(*rm)? << 16
+                | h << 11
+                | vreg(*rn)? << 5
+                | vreg(*rd)?
         }
         Inst::ScalarFmulLane { lanes, rd, rn, rm, index } => {
             let index = u32::from(*index);
@@ -610,9 +618,14 @@ pub fn encode(inst: &Inst) -> Result<Encoded, Error> {
         Inst::VectorLoadReplicate { lanes, rt, base } => {
             0x0D40_C000 | lanes.q() << 30 | lanes.size() << 10 | reg(*base)? << 5 | vreg(*rt)?
         }
-        Inst::VectorStoreLane { lanes, rt, index, base } => {
+        Inst::VectorStoreLane { lanes, rt, index, base, step } => {
             let (opcode, q, s, size) = single_structure_fields(*lanes, *index);
-            0x0D00_0000 | q << 30 | opcode << 13 | s << 12 | size << 10 | reg(*base)? << 5 | vreg(*rt)?
+            // Post-indexed: bit 23, and `rm` (31 is the lane's bytes).
+            let post = match step {
+                Some(step) => 1 << 23 | reg(*step)? << 16,
+                None => 0,
+            };
+            0x0D00_0000 | post | q << 30 | opcode << 13 | s << 12 | size << 10 | reg(*base)? << 5 | vreg(*rt)?
         }
         // `LD1 (single structure)`: the store's encoding with L set.
         Inst::VectorLoadLane { lanes, rt, index, base } => {
