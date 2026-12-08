@@ -30,7 +30,7 @@ pub struct Sharing {
     /// By instruction, the sharing locals that begin there: the DAG builder
     /// starts their lifetime again, which keeps the slot's last accesses
     /// before theirs.
-    pub first_uses: crate::support::hash::IndexMap<llrm_mir::module::InstId, Vec<llrm_mir::module::ValueId>>,
+    pub first_uses: llrm_mir::dense::IdMap<llrm_mir::module::InstId, Vec<llrm_mir::module::ValueId>>,
 }
 
 /// StackColoring over the IR's lifetime markers (`llvm.lifetime.start` and
@@ -101,7 +101,7 @@ pub fn shared_allocas(
     for &group in &group_of {
         members[group as usize] += 1;
     }
-    let shares: crate::support::hash::HashSet<llrm_mir::module::ValueId> = sizes
+    let shares: llrm_mir::dense::IdSet<llrm_mir::module::ValueId> = sizes
         .iter()
         .zip(&group_of)
         .filter(|&(_, &group)| members[group as usize] > 1)
@@ -124,7 +124,7 @@ pub struct Coloring {
     /// group.
     pub objects: Vec<(i64, i64)>,
     /// [`Sharing::first_uses`].
-    pub first_uses: crate::support::hash::IndexMap<llrm_mir::module::InstId, Vec<llrm_mir::module::ValueId>>,
+    pub first_uses: llrm_mir::dense::IdMap<llrm_mir::module::InstId, Vec<llrm_mir::module::ValueId>>,
 }
 
 /// The coloring of the static allocas `sizes` (value, bytes, alignment, in
