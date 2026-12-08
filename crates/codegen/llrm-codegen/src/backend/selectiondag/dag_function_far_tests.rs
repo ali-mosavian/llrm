@@ -1386,3 +1386,35 @@ fn a_huge_step_of_a_whole_segment_reads_through_the_stepped_selector() {
     let made = insns.iter().find(|one| one.defines.contains(&through.value)).expect("the selector's definition");
     assert_eq!(made.what.as_ref().and_then(|what| what.name.as_deref()), Some("add"), "{insns:#?}");
 }
+
+const FAR_SELECT_SHARES_A_PUSHED_ZERO: &str = "target datalayout = \"@m16-datalayout@\"
+declare cc 1000 i32 @grab(i32, i16) addrspace(1)
+define cc 1005 ptr addrspace(1) @f(i32 %handle) addrspace(1) optsize {
+entry:
+  %none = icmp eq i32 %handle, 0
+  br i1 %none, label %done, label %open
+open:
+  %got = call cc 1000 addrspace(1) i32 @grab(i32 %handle, i16 0)
+  %base = inttoptr i32 %got to ptr addrspace(1)
+  %fail = icmp eq i32 %got, 0
+  %past = getelementptr inbounds i8, ptr addrspace(1) %base, i16 8192
+  %window = select i1 %fail, ptr addrspace(1) null, ptr addrspace(1) %past
+  br label %done
+done:
+  %result = phi ptr addrspace(1) [ %window, %open ], [ null, %entry ]
+  ret ptr addrspace(1) %result
+}
+";
+
+/// A zero both pushed and chosen by a `select` was counted as read once: the
+/// push took the immediate and its `mov` was deleted, leaving the phi of the
+/// select reading a register nothing wrote (`value 5 is read and not defined
+/// on every path`: two QCport modules did not compile at -Os).
+#[test]
+fn a_pushed_constant_a_select_also_reads_keeps_its_register() {
+    let module = llrm_mir::parse::module(m16_ir(FAR_SELECT_SHARES_A_PUSHED_ZERO)).expect("parses");
+    // Optimized: only then is the zero of the argument the zero of the arm.
+    let cpu =
+        crate::backend::cpu::Profile { optimized: true, ..crate::backend::cpu::profile("486").expect("a cpu").clone() };
+    selected(&module, "f", &llrm_x86_m16::M16, &cpu, &[]).map(|_| ()).unwrap_or_else(|why| panic!("{}", why.0));
+}
