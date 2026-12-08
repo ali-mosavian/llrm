@@ -297,8 +297,10 @@ pub fn emit_in(
         sunk_areas(&mut blocks, ctx.stack_pointer);
         based_areas(&mut blocks, ctx.stack_pointer, emitter.state, &mut emitter.classes);
         let mut reads: HashMap<u32, usize> = HashMap::default();
-        for insn in blocks.iter().flat_map(|block| &block.insns) {
-            for value in &insn.uses {
+        // A select the emitter already expanded reads its values in its phi.
+        for block in &blocks {
+            let chosen = block.phis.iter().flat_map(|phi| phi.incoming.iter().map(|(_, value)| value));
+            for value in block.insns.iter().flat_map(|insn| &insn.uses).chain(chosen) {
                 *reads.entry(*value).or_default() += 1;
             }
         }
