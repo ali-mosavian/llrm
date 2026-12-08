@@ -2636,6 +2636,12 @@ fn scalar_sse(
                 _ => None,
             }
         }
+        // `pextrw r32, xmm, imm8`: a word lane into a general register.
+        (Loc::Reg(into), Loc::Imm(lane)) if name == "pextrw" && sources.len() == 2 => {
+            let Loc::Reg(outof) = &sources[0] else { return None };
+            let code = Code::Pextrw_r32_xmm_imm8;
+            _assemble(&raised(create_reg_reg_i32(code, into.register, outof.register, lane.value)), at, true)
+        }
         // `pslld xmm, 3`: a vector shifted by an immediate count.
         (Loc::Reg(into), Loc::Imm(count)) if xmm(first) => {
             let code = code_of!(upper, "_XMM_IMM8")?;

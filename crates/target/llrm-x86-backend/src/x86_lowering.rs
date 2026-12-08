@@ -121,6 +121,8 @@ pub mod x86isd {
     pub const MOVSS: ISD = ISD::Target(690);
     /// `X86ISD::PSHUFHW`: the high four words by an `i8` target constant.
     pub const PSHUFHW: ISD = ISD::Target(715);
+    /// `X86ISD::PEXTRW`: the word at an `i8` target constant, zero extended.
+    pub const PEXTRW: ISD = ISD::Target(705);
     /// `X86ISD::PSHUFLW`: the low four words by an `i8` target constant.
     pub const PSHUFLW: ISD = ISD::Target(716);
     /// `X86ISD::ANDNP`: `~a & b` (`pandn`).
@@ -4650,13 +4652,14 @@ fn lower_shuffle_reduction(
 }
 
 /// `LowerEXTRACT_VECTOR_ELT`, a constant lane of a 128-bit integer vector
-/// without SSE4.1: the dword that holds it is shuffled to lane 0 (`pshufd`) and
-/// moved out (`movd`/`movq`), then shifted and narrowed for a byte or a word. A
-/// variable lane is the pin's too: through memory.
+/// without SSE4.1: a word is `pextrw` (lane 0, `movd`, unless a zero extension
+/// reads it); another lane's dword is shuffled to lane 0 (`pshufd`) and moved
+/// out (`movd`/`movq`), then shifted and narrowed for a byte. A variable lane
+/// is the pin's too: through memory.
 ///
-/// DEVIATE X86V6: the pin reads a word with `pextrw` and a byte as a word's
-/// half. Reason: no `X86ISD::PEXTRW` node here yet. Exit: add the node and its
-/// pattern; owner x86, review 2026-12-10.
+/// DEVIATE X86V6 (owner x86, exit 2026-12-31): the pin reads a byte outside the
+/// low dword as half of a `pextrw` word where the vector's other extracts
+/// allow.
 fn lower_extract_vector_elt(
     dag: &mut SelectionDAG,
     node: SDValue,
@@ -4689,6 +4692,14 @@ fn lower_extract_vector_elt(
         return Some(node);
     }
     let result = dag.value_type(node);
+    // `mayFoldIntoZeroExtend`: its one reader is a zero extension.
+    let extended = dag.has_one_use_of_value(node)
+        && dag.users(node).all(|user| dag.opcode(SDValue { node: user, res: 0 }) == ISD::ZeroExtend);
+    if bits == 16 && (lane != 0 || extended) {
+        let at = dag.get_constant_with(u128::from(lane), EVT::I8, true, false);
+        let word = dag.get_node(x86isd::PEXTRW, EVT::I32, &[vector, at]);
+        return Some(dag.get_any_ext_or_trunc(word, result));
+    }
     if bits == 64 {
         let by = dag.get_constant_with(0xEE, EVT::I8, true, false);
         let whole = dag.get_node(ISD::BitCast, four, &[vector]);

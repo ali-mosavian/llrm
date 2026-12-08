@@ -2695,3 +2695,20 @@ fn an_m64_select_with_a_zero_arm_is_one_pandn() {
         assert_eq!((count("pandn"), count("pxor"), count("por")), (1, 0, 0), "{names:?}");
     }
 }
+
+/// A word lane was read by `pshufd`, `movd` and a shift, a seventh of what
+/// `voices` lost to its vectorized comb positions. Pin llc (d1106deb71cc,
+/// x86_64): one `pextrw $5` and no `pshufd` or shift.
+#[test]
+fn an_m64_word_lane_is_read_by_pextrw() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+        define i16 @f(ptr %p) {\n  %a = load <8 x i16>, ptr %p, align 16\n  \
+        %s = add <8 x i16> %a, %a\n  %e = extractelement <8 x i16> %s, i64 5\n  ret i16 %e\n}\n";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+    let count = |name: &str| names.iter().filter(|&&n| n == name).count();
+    assert_eq!((count("pextrw"), count("pshufd"), count("shr")), (1, 0, 0), "{names:?}");
+}
