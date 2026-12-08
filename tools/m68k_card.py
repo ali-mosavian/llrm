@@ -6,8 +6,8 @@ m68k_card.py CLK.tsv [CLK.tsv ...]      (cpu, program, level, ours_B, ours_clk, 
 Bytes are whole-program: the object's code plus the compiler-rt members it links (`ours_lib`, `gcc_lib`: gcc calls `__ashldi3` where ours
 inlines the shift, shift64_variable -Os: 416 B code against gcc's 330 B code + 216 B of libcalls). A row without the lib columns counts code only; an empty lib cell (the link failed) leaves that side's bytes unmeasured.
 
-A cell counts at or under the best by tools/verdict.py (-Os bytes, clocks on a byte tie; -O1/-O2/-O3 clocks), up to 1% over being level
-(user ruling 2026-11-14). The reference is gcc: the corpus matrix has no clang clocks. A deciding axis with no number on either side is
+A cell counts at or under the best by tools/verdict.py (-Os bytes, clocks on a byte tie; -O1/-O2/-O3 clocks), clocks up to 1% over being
+level (user ruling 2026-11-14). The reference is gcc: the corpus matrix has no clang clocks. A deciding axis with no number on either side is
 unmeasured: named, never counted as at or under.
 """
 import sys

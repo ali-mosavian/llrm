@@ -49,11 +49,13 @@ def test_a_missing_number_is_unmeasured_only_on_the_axis_that_decides():
     assert sign("m68k", "Os", (10, 1), []) is None
 
 
-def test_slack_is_level_and_a_level_byte_count_goes_on_to_clocks():
+def test_slack_is_on_clocks_only_never_on_bytes():
+    """The card's 1% made 101 B level with 100 B at -Os and judged it on clocks: bigger bytes is worse."""
     assert sign("m68k", "O2", (1, 10100), [(1, 10000)], slack=1) == 0
     assert sign("m68k", "O2", (1, 10101), [(1, 10000)], slack=1) == 1
-    assert sign("m68k", "Os", (101, 200), [(100, 100)], slack=1) == 1
-    assert verdict.judge("m68k", "Os", (101, 200), {"gcc": (100, 100)}, slack=1).axis == "clocks"
+    bigger = verdict.judge("m68k", "Os", (101, 50), {"gcc": (100, 100)}, slack=1)
+    assert (bigger.sign, bigger.axis) == (1, "bytes")
+    assert sign("m68k", "Os", (100, 101), [(100, 100)], slack=1) == 0
 
 
 def test_names_as_the_harnesses_write_them_and_nothing_else():
