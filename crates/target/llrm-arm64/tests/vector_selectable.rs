@@ -248,11 +248,11 @@ const REFUSED: &[(&str, &str)] = &[
     ("sitofp_fptosi", "CannotSelect(\"FpToSInt\")"),
     // The float operations with no vector form yet.
     ("copysign", "CannotSelect(\"FCopySign\")"),
-    ("floor", "a rounding intrinsic without its library call"),
-    ("ceil", "a rounding intrinsic without its library call"),
-    ("trunc", "a rounding intrinsic without its library call"),
-    ("nearbyint", "a rounding intrinsic without its library call"),
-    ("round", "a rounding intrinsic without its library call"),
+    ("floor", "machine opcode FRINTMv"),
+    ("ceil", "machine opcode FRINTPv"),
+    ("trunc", "machine opcode FRINTZv"),
+    ("nearbyint", "machine opcode FRINTIv"),
+    ("round", "machine opcode FRINTAv"),
     ("rint", "machine opcode FRINTXv"),
 ];
 

@@ -137,6 +137,9 @@ pub fn target_lowering(
             tl.set_operation_action(op, vt, Action::Expand);
         }
         tl.set_operation_action(FRem, vt, Action::LibCall);
+        // `nearest` is round-to-even: `round` has no instruction.
+        tl.set_operation_action(FRound, vt, Action::LibCall);
+        tl.set_c_library_libcall_name(FRound, vt, if vt == MVT::F32 { "roundf" } else { "round" });
         tl.set_operation_action(LRint, vt, Action::LibCall);
         tl.set_c_library_libcall_name(LRint, vt, if vt == MVT::F32 { "lrintf" } else { "lrint" });
         tl.set_operation_action(LLRint, vt, Action::LibCall);
