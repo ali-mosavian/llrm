@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/atomicexpand.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/atomicexpand.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/atomicexpand.rs sha256:99ea4c34a2911b9745aea2bc92554e0ae8fb3411e8edf887676495b844510718 -->
+<!-- src: crates/opt/llrm-transforms/src/atomicexpand.rs sha256:b7d06565da91336840ec2cf5544dd1e599a28174387ab08930cf2f5cf24593bf -->
 
 # atomicexpand
 
@@ -27,8 +27,10 @@ atomicrmw.start: %loaded = phi [%init, pre], [%new_loaded, atomicrmw.start]
 ```
 
 ## Runs
-In the m68k driver for a 68020 and later (`shouldExpandAtomicRMWInIR` is
-`CmpXChg` there), on the atomics `llrm_mir::atomic::hidden` made calls of.
+On the atomics `llrm_mir::atomic::hidden` made calls of, for what the
+target's `shouldExpandAtomicRMWInIR` says is `CmpXChg`: every one on a
+68020 and later; on x86 those no `lock` instruction does
+(`llrm_mir::atomic::x86_locked`).
 
 ## See also
 LLVM's `AtomicExpandImpl::expandAtomicRMWToCmpXchg`
