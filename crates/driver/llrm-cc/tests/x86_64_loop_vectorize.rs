@@ -369,7 +369,7 @@ fn vectors_widened_or_narrowed_across_registers_use_unpack_and_pack() {
     let text = assembly_of("lv_casts.c", "x86_64-linux", "-O2");
     assert!(body(&text, "z8_32").contains("punpcklwd"), "{text}");
     assert!(body(&text, "t32_8").contains("packuswb"), "{text}");
-    assert!(body(&text, "s32_64").contains("psrad"), "{text}");
+    assert!(body(&text, "s32_64").contains("pcmpgtd"), "{text}");
 }
 
 /// A byte table computed in 32-bit lanes stayed a scalar loop because `trunc
