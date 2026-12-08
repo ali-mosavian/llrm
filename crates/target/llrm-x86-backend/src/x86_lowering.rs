@@ -4538,6 +4538,16 @@ fn lower_build_vector_splat(
         let dwords = dag.get_node(x86isd::PSHUFD, four, &[dwords, by]);
         return Some(dag.get_node(ISD::BitCast, eight, &[dwords]));
     }
+    // `v4f32`: a splat of a float is the scalar in lane 0 and `shufps $0`
+    // (a constant one is the pool load).
+    if vt == EVT::Simple(MVT::V4F32) {
+        if dag.value_type(first) != EVT::Simple(MVT::F32) || dag.fp_constant(first).is_some() {
+            return None;
+        }
+        let low = dag.get_node(ISD::ScalarToVector, vt, &[first]);
+        let by = dag.get_constant_with(0, EVT::I8, true, false);
+        return Some(dag.get_node(x86isd::SHUFP, vt, &[low, low, by]));
+    }
     let lane_vt = match vt {
         EVT::Simple(MVT::V4I32) => EVT::I32,
         EVT::Simple(MVT::V2I64) => EVT::I64,

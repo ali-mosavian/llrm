@@ -1190,7 +1190,7 @@ impl TargetLowering {
         // patterns; builds, shuffles, lane inserts and extracts take
         // the expansions (a constant is a pool load, the rest goes through the
         // stack). DEVIATE X86V3 (owner x86-m64): the pin shuffles (`shufps`,
-        // `unpcklpd`, `movss`).
+        // `unpcklpd`, `movss`); `v4f32` is narrowed below.
         let float_vectors = [MVT::V4F32, MVT::V2F64];
         // L1058, L1120: `andps`/`xorps` with a sign mask (`LowerFABSorFNEG`).
         t.set_ops(&[ISD::FAbs, ISD::FNeg], &float_vectors, Action::Custom);
@@ -1201,6 +1201,12 @@ impl TargetLowering {
             &float_vectors,
             Action::Expand,
         );
+        // `lowerV4F32Shuffle` of one input is `shufps` and a splat of a float
+        // is the scalar and `shufps $0` (`x86_shuffle`, `x86_lowering`); the
+        // other builds and shuffles of `v4f32`, and all of `v2f64`, stay
+        // the expansions.
+        t.set_ops(&[ISD::BuildVector, ISD::VectorShuffle], &[MVT::V4F32], Action::Custom);
+        t.set_ops(&[ISD::ScalarToVector], &[MVT::V4F32], Action::Legal);
         // `LowerSINT_TO_FP`: `v2i32` to `v2f64`; `v4i32` to `v4f32` is a
         // pattern.
         t.set_ops(&[ISD::SIntToFp], &[MVT::V2I32], Action::Custom);

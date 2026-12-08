@@ -524,6 +524,9 @@ fn shuffle_claim(
     mask: &[i32],
 ) -> Option<Claim> {
     let lanes = mask.len() as i32;
+    if vt == EVT::Simple(MVT::V4F32) {
+        return float_claim(mask);
+    }
     let bits = vt.element().size_in_bits();
     if !matches!(
         vt,
@@ -561,6 +564,40 @@ fn shuffle_claim(
     two_input_claim(bits, mask)
 }
 
+/// `lowerV4F32Shuffle` on SSE2: one input is `shufps` with itself; two are
+/// the `movss` insertion, an unpack, or `lowerShuffleWithSHUFPS`.
+fn float_claim(mask: &[i32]) -> Option<Claim> {
+    if mask.iter().all(|&at| at < 0) || mask.iter().all(|&at| at < 0 || at >= 4) {
+        return None;
+    }
+    if mask.iter().all(|&at| at < 4) {
+        return Some(Claim::Shufps(mask.to_vec()));
+    }
+    if wants_commute(mask) {
+        let commuted = commute_mask(mask);
+        return float_claim(&commuted).map(|_| Claim::Commuted(commuted));
+    }
+    let inserts = mask[0] == 4 && equivalent(&mask[1..], &[1, 2, 3]);
+    unpack_claim(mask)
+        .or_else(|| inserts.then_some(Claim::Insert { second_base: false }))
+        .or_else(|| Some(Claim::Shufps(mask.to_vec())))
+}
+
+/// `lowerShuffleWithUNPCK`: the mask is an unpack of the inputs, either way
+/// round.
+fn unpack_claim(mask: &[i32]) -> Option<Claim> {
+    let (low, high) = (unpack_mask(mask.len(), false), unpack_mask(mask.len(), true));
+    [
+        (low.clone(), false, false),
+        (high.clone(), true, false),
+        (commute_mask(&low), false, true),
+        (commute_mask(&high), true, true),
+    ]
+    .into_iter()
+    .find(|(expected, _, _)| equivalent(mask, expected))
+    .map(|(_, high, swap)| Claim::Instruction { high, swap })
+}
+
 /// `isShuffleEquivalent` of indices: an undefined lane matches any.
 fn equivalent(
     mask: &[i32],
@@ -574,16 +611,7 @@ fn two_input_claim(
     bits: u32,
     mask: &[i32],
 ) -> Option<Claim> {
-    let (low, high) = (unpack_mask(mask.len(), false), unpack_mask(mask.len(), true));
-    let unpack = [
-        (low.clone(), false, false),
-        (high.clone(), true, false),
-        (commute_mask(&low), false, true),
-        (commute_mask(&high), true, true),
-    ]
-    .into_iter()
-    .find(|(expected, _, _)| equivalent(mask, expected))
-    .map(|(_, high, swap)| Claim::Instruction { high, swap });
+    let unpack = unpack_claim(mask);
     if unpack.is_some() {
         return unpack;
     }
@@ -855,7 +883,8 @@ fn lower_claimed_shuffle(
         }
         Claim::Shufps(four) => {
             let floats = EVT::Simple(MVT::V4F32);
-            let (a, b) = (reinterpreted(dag, floats, v1), reinterpreted(dag, floats, v2));
+            // One input is shuffled with itself.
+            let (a, b) = (reinterpreted(dag, floats, v1), reinterpreted(dag, floats, if single { v1 } else { v2 }));
             let shuffled = lower_with_shufps(dag, a, b, &four);
             Some(reinterpreted(dag, vt, shuffled))
         }
