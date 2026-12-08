@@ -778,11 +778,10 @@ pub struct Tuning {
     /// (`tti_vector_oracle.txt`), so the loop vectorizer forms them. Off:
     /// such a loop stays scalar.
     pub vector_float_costs: bool,
-    /// DEVIATE X86V3-ILV (owner x86-m64, exit 2026-12-31 or when the
-    /// `u16`-to-`i32` three-way load runs in no more instructions than pin
-    /// llc's of the same IR): the loop vectorizer widens the groups of strided
-    /// accesses, priced by `getInterleavedMemoryOpCost`. Off: that loop is
-    /// dearer than the pin's. The numbers are in the X86V3-ILV row.
+    /// The loop vectorizer widens the groups of strided accesses, priced by
+    /// `getInterleavedMemoryOpCost`. On for x86-64. DEVIATE X86V3-ILV (owner
+    /// x86-m64, exit 2026-12-31): off elsewhere, where the backends' shuffles
+    /// of a group are not measured against the pin's.
     pub interleave_groups: bool,
     /// DEVIATE LSR-DROP-AT-SIZE (owner x86-m64): see
     /// `Tti::lsr_drops_worse_solution_at_size`.
