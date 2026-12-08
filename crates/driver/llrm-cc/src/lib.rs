@@ -613,6 +613,8 @@ const BACKEND_PASSES: &[&str] = &[
     "thread-jumps",
     "llrm-speed-rate",
     "llrm-vect-very-cheap",
+    "vectorize",
+    "tree-loop-vectorize",
     "tree-switch-conversion",
     "jump-tables",
     "tree-dse",
@@ -755,8 +757,8 @@ pub fn parse(argv: &[String]) -> Result<(Option<String>, Job), String> {
             build.llc.push(flag.to_owned());
         } else if let Some(pass) = backend_pass(flag) {
             // The pipeline's `-f[no-]PASS` switches are the backend's; clang
-            // knows only the inliner's.
-            if pass == "inline-functions" {
+            // takes the inliner's and `-f[no-]vectorize` too.
+            if matches!(pass, "inline-functions" | "vectorize") {
                 build.clang.push(flag.to_owned());
             }
             build.llc.push(flag.to_owned());

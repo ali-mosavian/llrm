@@ -2410,6 +2410,11 @@ pub trait Tti {
         false
     }
 
+    /// `Tuning::imul_over_chains`.
+    fn imul_over_chains(&self) -> bool {
+        false
+    }
+
     /// `Tuning::merge_functions_at_size`.
     fn merge_functions_at_size(&self) -> bool {
         false
