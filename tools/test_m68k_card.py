@@ -1,4 +1,4 @@
-"""The m68k card counts by the rulings: -O1/-O2/-O3 by clocks, -Os by bytes with clocks on a byte tie, 1% over is at the best, an unmeasured axis is named.
+"""The m68k card counts by the rulings: -O1/-O2/-O3 by clocks, -Os by bytes with clocks on a byte tie, no tolerance, an unmeasured axis is named.
 
 The old count (`m68k_worse_cells.py`, bytes-only matrix) read huffman_decode -O2, 2.7x gcc's bytes and 6% faster, as worse."""
 import sys
@@ -15,9 +15,10 @@ class Rulings(unittest.TestCase):
     def test_a_speed_level_loss_is_a_clock_loss(self):
         self.assertEqual(judge("O3", 828, 116920, 340, 113096), "clocks_worse")
 
-    def test_one_percent_over_is_at_the_best(self):
-        self.assertEqual(judge("O2", 10, 10100, 10, 10000), "at_or_below")
-        self.assertEqual(judge("O2", 10, 10101, 10, 10000), "clocks_worse")
+    def test_one_clock_over_is_worse(self):
+        """The card passed up to 1% over: 54 cells of 2240 read at_or_below that are over gcc."""
+        self.assertEqual(judge("O2", 10, 10001, 10, 10000), "clocks_worse")
+        self.assertEqual(judge("Os", 10, 101, 10, 100), "clocks_worse")
 
     def test_os_judges_bytes_then_clocks_on_a_tie(self):
         self.assertEqual(judge("Os", 122, 100, 114, 100), "bytes_worse")

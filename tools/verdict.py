@@ -32,8 +32,6 @@ RULES = {
     "z80": _rules(BYTES_FIRST),
 }
 
-M68K_CARD_SLACK = 1  # percent of clocks: the m68k card's "at most 1% over is at the best" (2026-11-14)
-
 Verdict = collections.namedtuple("Verdict", "sign axis ours best who")
 """sign: -1 better, 0 level, 1 worse, None unmeasured; axis: the one that decided, or that has no number."""
 
@@ -66,8 +64,8 @@ def _value(axis, point):
     return (per_byte * size if per_byte else 0) + (per_clock * clocks if per_clock else 0)
 
 
-def judge(target, level, ours, refs, slack=0):
-    """`ours` against `refs` ({name: point}). Clocks up to `slack` percent over the best are level with it; bytes are exact."""
+def judge(target, level, ours, refs):
+    """`ours` against `refs` ({name: point}), with no tolerance."""
     axes = rule(target, level)
     tied = dict(refs)
     for axis in axes:
@@ -77,7 +75,7 @@ def judge(target, level, ours, refs, slack=0):
             return Verdict(None, axis[0], mine, None, None)
         who = min(theirs, key=theirs.get)
         best = theirs[who]
-        if mine * 100 > best * (100 + (slack if axis == CLOCKS else 0)):
+        if mine > best:
             return Verdict(1, axis[0], mine, best, who)
         if mine < best:
             return Verdict(-1, axis[0], mine, best, who)
