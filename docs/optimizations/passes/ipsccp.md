@@ -1,12 +1,12 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/ipsccp.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/ipsccp.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/ipsccp.rs sha256:9f62eed3f34500660b199a83d7e3762b36f3b371231f456f4d99566337e48c8e -->
+<!-- src: crates/opt/llrm-transforms/src/ipsccp.rs sha256:aa6ac65465e79088addde195d4a6574e943160dcc3e7bfef601b0471170244dc -->
 
 # ipsccp
 
 Interprocedural sparse conditional constant propagation. A translation of
 LLVM's
 [`runIPSCCP`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L108)
-(d1106deb71cc) without function specialisation: one solve over every body
+(d1106deb71cc) with function specialisation: one solve over every body
 of a module, then the rewrites. What a body's callers pass becomes its
 arguments' constants and `range` attributes, what it returns reaches each
 call, and a global only ever stored one value is read as that value.
@@ -39,11 +39,9 @@ left.
 ```
 
 ## DEVIATEs
-1. No `FunctionSpecializer`
-   ([L161](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L161),
-   on wherever ipsccp runs in the pin bar LTO pre-link):
-   [`crate::sccpsolver`](sccpsolver.md) DEVIATE 2. Exit: none while it specialises nothing
-   on the corpus (pin, 202 files, O2 and O3, 2026-11-07).
+1. [`crate::functionspecialization`](functionspecialization.md) is the pin's `FunctionSpecializer`, run
+   after the solve as `runIPSCCP` does (`funcspec-max-iters` 10); its own
+   DEVIATEs are listed there.
 2. The solve is per module of a program, and
    `canTrackArgumentsInterprocedurally`
    ([L133](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L133))
@@ -73,6 +71,12 @@ left.
    [L256](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L256)).
 7. `getMRVFunctionsTracked` is visited in module order (a `SmallPtrSet` in
    the pin); which returns are zapped does not depend on it.
+9. DEVIATE IPSCCP-DEAD-FN midend 2026-12-31 (row IPSCCP-DEAD-FN): a function
+   the specializer found dead is not erased (erasing renumbers the module's
+   globals under the program pass's analyses and the ids this pass returns):
+   its entry never runs, so the rewrite empties it to `unreachable`, the
+   calls left to it are poison, and GlobalDCE deletes it. Exit: a module
+   global erase.
 8. What `run_ipsccp` returns is every body it edited; the pin's
    `MadeChanges` leaves out a non-pointer argument replaced
    ([L199](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/IPO/SCCP.cpp#L199)).

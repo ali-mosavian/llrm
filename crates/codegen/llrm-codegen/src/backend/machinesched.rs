@@ -1297,18 +1297,9 @@ pub(crate) fn pressure_model(
     counted: &dyn Fn(u32) -> bool,
 ) -> Model {
     let confined = regclass::classes(body, &BTreeSet::new(), segments, registers);
-    let mut widths: IndexMap<u32, i64> = IndexMap::default();
-    for one in body.blocks.iter().flat_map(|block| block.insns.iter()) {
-        if let Some(what) = &one.what {
-            for place in what.dests.iter().chain(&what.sources) {
-                if let Loc::Held(held) = place {
-                    let held_width = i64::from(held.width);
-                    let width = widths.entry(held.value).or_insert(held_width);
-                    *width = (*width).max(held_width);
-                }
-            }
-        }
-    }
+    // A value only a phi reads, as an argument the loop takes, has the width
+    // of the phi's.
+    let widths = crate::backend::phielim::_widths(body);
     let everywhere: Vec<RegId> = registers.available.iter().map(|&reg| body.regs().root(reg)).collect();
     // A value no register list confines takes `everywhere`: shared, not
     // copied.
@@ -1316,6 +1307,7 @@ pub(crate) fn pressure_model(
         .iter()
         .filter(|&(&value, _)| counted(value))
         .map(|(&value, &width)| {
+            let width = i64::from(width);
             let roots = confined.get(&value).map(|set| set.iter().map(|&reg| body.regs().root(reg)).collect());
             (value, width, roots)
         })
