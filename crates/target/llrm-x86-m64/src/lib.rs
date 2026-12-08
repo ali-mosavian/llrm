@@ -585,6 +585,9 @@ impl llrm_target::Target for M64 {
                             // DEVIATE CARRY-SI-M64 (owner x86-m64, exit
                             // 2026-12-31): see Tuning.
                             carry_slot_indexes: false,
+                            // DEVIATE LSR-CONST (owner x86-m64, exit
+                            // 2026-12-31): see Tuning.
+                            lsr_constant_setup_is_one: true,
                             // DEVIATE RU-REC (owner x86-m64, exit 2026-12-31):
                             // see Tuning.
                             unroll_recurrence_veto: true,

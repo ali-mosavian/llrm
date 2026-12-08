@@ -23,11 +23,12 @@
 //! DEVIATE 5: the folds that match `scmp` and `ucmp` are translated, but MIR
 //! has neither intrinsic yet, so no test reaches them.
 //!
-//! DEVIATE 6 (gcc `match.pd`, owner anyisa, exit 2026-12-05): `lshr (X nuw+ C),
+//! DEVIATE 6 (gcc `match.pd`, owner anyisa, exit 2026-12-31): `lshr (X nuw+ C),
 //! s` is `(X >>u s) nuw+ (C >> s)` and `ashr (X nsw+ C), s` is `(X >>s s) nsw+
 //! (C >> s)` where `C` is a multiple of `2^s` ([`fold_shift_of_add_constant`]).
 //! The pin has neither; gcc's VRP-fed folds give nbody_fixed -Os `asr`, `add`
-//! where the pin has `add`, `lsr`, `add`.
+//! where the pin has `add`, `lsr`, `add`. Without it +290 B over 31 moved
+//! cells, one smaller (eight targets, -O2 and -Os).
 //!
 //! # Used by
 //! `combine::visit`, once the shift family's slot is flipped.

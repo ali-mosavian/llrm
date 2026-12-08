@@ -453,7 +453,12 @@ fn lowered(
                 },
             )
     } else {
-        None
+        // DEVIATE UNROLL-NEST-TRIAL (-O2, -O3): the pin's threshold, for the
+        // loops with a subloop
+        M68kMachine { cpu }
+            .tti()
+            .filter(|tti| tti.unroll_trial_nests_at_speed())
+            .map(|_| llrm_transforms::loopunrollpass::pin_full_unroll_threshold(if level == Level::O3 { 3 } else { 2 }))
     };
     let plain = |module: Module, kept: Option<Kept>| Lowered { module, kept };
     let Some(limit) = limit.filter(|_| !noted.is_empty() && units <= TRIAL_MAX_UNITS) else {
@@ -525,7 +530,10 @@ fn lowered_once(
     // `CmpXChg`, the loop of `AtomicExpandPass`
     let cas = cpu.at_least(Cpu::M68020);
     if cas {
-        program.modules.iter_mut().try_for_each(|module| llrm_transforms::atomicexpand::expanded(module, 32))?;
+        program
+            .modules
+            .iter_mut()
+            .try_for_each(|module| llrm_transforms::atomicexpand::expanded(module, 32, |_, _| false))?;
     }
     program.modules.iter_mut().try_for_each(|module| llrm_mir::atomic::sync_libcalled(module, 32, cas))?;
     // A load or store of at most 32 bits stays the atomic node, its ordering in

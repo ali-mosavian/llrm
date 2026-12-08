@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/earlytaildup.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/earlytaildup.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/earlytaildup.rs sha256:3a08a1d04de41570ff494ddd9c2550f9c8909b69f7cada4898b39d22afc489f1 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/earlytaildup.rs sha256:6ca080aa6c140c70477df9ca75f2ef6f43a08ecde8ca104fb33d043a45e1c133 -->
 
 # earlytaildup
 
@@ -46,9 +46,10 @@ when it is the tail's one predecessor left (the pin's merge into the
 previous block), which has the same result.
 
 DEVIATE ET2 (no number): a block's instructions are not duplicable here if
-they carry a group, a barrier or data (the placement's version adds a call's
+one says so (`Insn::not_duplicable`, the pin's `isNotDuplicable`) or they
+carry a group, a barrier or data (the placement's version adds a call's
 record and a symbol, which only exist after allocation); the pin's
-`isNotDuplicable` and `isConvergent` have no counterpart. LIR has no
+`isConvergent` has no counterpart. LIR has no
 `INLINEASM_BR`, EH pads or subregister phi operands, so those tests are not
 made.
 
