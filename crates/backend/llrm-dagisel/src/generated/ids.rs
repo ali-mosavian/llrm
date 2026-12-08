@@ -419,10 +419,8 @@ pub mod x86isd {
     pub const LLRM_ASM: u16 = 24578;
     pub const LLRM_CALL_FLAGS: u16 = 24585;
     pub const LLRM_CODE: u16 = 24582;
-    pub const LLRM_COPY128: u16 = 24592;
     pub const LLRM_FARCALL: u16 = 24584;
     pub const LLRM_FSTATUS: u16 = 24595;
-    pub const LLRM_MOVE128: u16 = 24594;
     pub const LLRM_PORT: u16 = 24586;
     pub const LLRM_PTRDIFF: u16 = 24583;
     pub const LLRM_PUSHF: u16 = 24588;
@@ -430,7 +428,6 @@ pub mod x86isd {
     pub const LLRM_TC_RETURN: u16 = 24587;
     pub const LLRM_UDIV64BY32: u16 = 24593;
     pub const LLRM_WINDOW: u16 = 24581;
-    pub const LLRM_ZERO128: u16 = 24591;
     pub const LOR: u16 = 662;
     pub const LSUB: u16 = 663;
     pub const LWPINS: u16 = 664;
@@ -1411,10 +1408,8 @@ pub fn x86isd_id(name: &str) -> Option<u16> {
         "LLRM_ASM" => 24578,
         "LLRM_CALL_FLAGS" => 24585,
         "LLRM_CODE" => 24582,
-        "LLRM_COPY128" => 24592,
         "LLRM_FARCALL" => 24584,
         "LLRM_FSTATUS" => 24595,
-        "LLRM_MOVE128" => 24594,
         "LLRM_PORT" => 24586,
         "LLRM_PTRDIFF" => 24583,
         "LLRM_PUSHF" => 24588,
@@ -1422,7 +1417,6 @@ pub fn x86isd_id(name: &str) -> Option<u16> {
         "LLRM_TC_RETURN" => 24587,
         "LLRM_UDIV64BY32" => 24593,
         "LLRM_WINDOW" => 24581,
-        "LLRM_ZERO128" => 24591,
         "LOR" => 662,
         "LSUB" => 663,
         "LWPINS" => 664,

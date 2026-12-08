@@ -266,8 +266,7 @@ pub fn pin_vt(vt: EVT) -> Vt {
         EVT::Simple(MVT::F64) => mvt::f64,
         EVT::Simple(MVT::F80) => mvt::f80,
         EVT::Simple(MVT::F128) => mvt::f128,
-        // The opaque 16 bytes of an SSE move (`LLRM_ZERO128`, `LLRM_COPY128`);
-        // no pattern asks for it (SD540).
+        // an opaque 16 bytes in an XMM register; no pattern asks for it
         EVT::Simple(MVT::I128) => mvt::v4i32,
         EVT::Simple(MVT::V16I8) => mvt::v16i8,
         EVT::Simple(MVT::V8I16) => mvt::v8i16,
