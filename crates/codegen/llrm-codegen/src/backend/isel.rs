@@ -513,6 +513,9 @@ pub fn convention(
     let global = module.global(global);
     let Some(function) = global.function() else { return refuse("a variable has no convention") };
     let interrupt = function.calling_convention == llrm_mir::opcode::X86_INTR;
+    if interrupt && arch.calling().interrupt().is_none() {
+        return refuse("an interrupt handler: the target has no interrupt calling convention");
+    }
     let first = match () {
         _ if interrupt => crate::backend::masm::interrupt_parameters(&crate::backend::masm::Interrupt::of(
             arch,
