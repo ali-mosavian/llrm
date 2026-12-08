@@ -524,6 +524,15 @@ impl CombineHooks for X86Lowering<'_> {
     }
 
     /// `X86TargetLowering::hasAndNotCompare`: NOT+TEST for any scalar integer.
+    /// `hasAndNot`: `pandn` for a 128-bit vector; a scalar needs BMI.
+    fn has_and_not(
+        &self,
+        vt: EVT,
+        _constant: bool,
+    ) -> bool {
+        vt.is_vector() && vt.size_in_bits() >= 128 && self.sse2
+    }
+
     fn has_and_not_compare(
         &self,
         vt: EVT,
@@ -737,7 +746,8 @@ impl CombineHooks for X86Lowering<'_> {
                 .or_else(|| combine_or_xor_with_setcc(dag, node))
                 .or_else(|| combine_or(dag, node)),
             ISD::Xor => combine_or_xor_with_setcc(dag, node),
-            ISD::And => combine_compare_equal(dag, node, self.sse2, self.zext_free),
+            ISD::And => combine_compare_equal(dag, node, self.sse2, self.zext_free)
+                .or_else(|| super::x86_vshift::combine_and_not(dag, node)),
             ISD::Sub => combine_sub(dag, node, self.three_address_adds),
             ISD::FAdd | ISD::FSub => combine_shared_product(dag, node),
             x86isd::ADD | x86isd::SUB => combine_x86_add_sub(dag, node),
@@ -4485,9 +4495,12 @@ fn lower_build_vector_splat(
 ) -> Option<SDValue> {
     let vt = dag.value_type(node);
     let lanes = dag.node(node).ops.clone();
-    // `ISD::isBuildVectorAllZeros`: legal as it is; isel selects `V_SET0`
-    // (`pxor`), no pool entry.
-    if lanes.iter().all(|lane| dag.is_undef(*lane) || dag.constant(*lane) == Some(0)) {
+    // `ISD::isBuildVectorAllZeros`, `isBuildVectorAllOnes`: legal as they are;
+    // isel selects `V_SET0` (`xorps`) and `V_SETALLONES` (`pcmpeqd`), no pool
+    // entry.
+    if lanes.iter().all(|lane| dag.is_undef(*lane) || dag.constant(*lane) == Some(0))
+        || dag.is_build_vector_all(node, true)
+    {
         return Some(node);
     }
     let first = *lanes.first()?;

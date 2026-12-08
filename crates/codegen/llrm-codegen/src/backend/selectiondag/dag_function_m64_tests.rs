@@ -2669,3 +2669,29 @@ fn an_m64_shuffle_chain_drops_the_lanes_not_read() {
     let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
     assert!(names.contains(&"punpckldq") && !names.contains(&"pshufhw"), "{names:?}");
 }
+
+/// A vector select with a zero arm took five instructions where the pin has one
+/// `pandn` (`voices`: +2.1M executed instructions once SLP vectorized its comb
+/// positions). Pin llc (d1106deb71cc, x86_64) of each function: one `pandn`,
+/// no `pxor`, no `por`.
+#[test]
+fn an_m64_select_with_a_zero_arm_is_one_pandn() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    for body in [
+        "%a = load <8 x i16>, ptr %q, align 16\n  %b = load <8 x i16>, ptr %r, align 16\n  %c = icmp eq <8 x i16> %a, %b\n  \
+         %s = select <8 x i1> %c, <8 x i16> zeroinitializer, <8 x i16> %a\n  store <8 x i16> %s, ptr %p, align 16",
+        "%a = load <4 x i32>, ptr %q, align 16\n  %b = load <4 x i32>, ptr %r, align 16\n  %c = icmp eq <4 x i32> %a, %b\n  \
+         %t = trunc <4 x i32> %a to <4 x i16>\n  %s = select <4 x i1> %c, <4 x i16> zeroinitializer, <4 x i16> %t\n  \
+         store <4 x i16> %s, ptr %p, align 8",
+    ] {
+        let text = format!("{layout}define void @f(ptr %p, ptr %q, ptr %r) {{\n  {body}\n  ret void\n}}\n");
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let insns = done.body.insns();
+        let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+        let count = |name: &str| names.iter().filter(|&&n| n == name).count();
+        assert_eq!((count("pandn"), count("pxor"), count("por")), (1, 0, 0), "{names:?}");
+    }
+}

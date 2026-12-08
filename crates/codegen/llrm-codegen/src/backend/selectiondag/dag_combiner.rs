@@ -3328,6 +3328,10 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         if n0 == n1 {
             return Some(n0);
         }
+        // `visitAND`: "fold (and x, 0) -> 0, vector edition".
+        if vt.is_vector() && [n0, n1].iter().any(|&arm| self.dag.is_build_vector_all(arm, false)) {
+            return Some(self.dag.get_constant(0, vt));
+        }
         if self.dag.constant(n0).is_some() && self.dag.constant(n1).is_none() {
             return Some(self.dag.get_node(ISD::And, vt, &[n1, n0]));
         }

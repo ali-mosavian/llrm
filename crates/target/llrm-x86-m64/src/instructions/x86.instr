@@ -172,7 +172,7 @@ packssdw	binary	x/^0,xm	128	sse_arith	-	-	-	-/-	Packssdw_xmm_xmmm128
 pand	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pand_xmm_xmmm128
 pcmpeqb	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pcmpeqb_xmm_xmmm128
 pcmpeqw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pcmpeqw_xmm_xmmm128
-pcmpeqd	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pcmpeqd_xmm_xmmm128
+pcmpeqd	binary	x/^0,xm	128	sse_logic	-	idiom,same	-	-/-	Pcmpeqd_xmm_xmmm128
 pcmpgtb	binary	x/^0,xm	128	sse_logic	-	-	-	-/-	Pcmpgtb_xmm_xmmm128
 pcmpgtw	binary	x/^0,xm	128	sse_logic	-	-	-	-/-	Pcmpgtw_xmm_xmmm128
 pcmpgtd	binary	x/^0,xm	128	sse_logic	-	-	-	-/-	Pcmpgtd_xmm_xmmm128

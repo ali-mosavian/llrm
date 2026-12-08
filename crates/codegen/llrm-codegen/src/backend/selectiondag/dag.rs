@@ -1701,6 +1701,11 @@ impl SelectionDAG {
         value: SDValue,
         ones: bool,
     ) -> bool {
+        // All zeros or all ones is so in any lane width.
+        let mut value = value;
+        while self.opcode(value) == ISD::BitCast {
+            value = self.operand(value, 0);
+        }
         if self.opcode(value) != ISD::BuildVector {
             return false;
         }
