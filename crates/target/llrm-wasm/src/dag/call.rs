@@ -29,6 +29,7 @@ use llrm_codegen::backend::selectiondag::target_calling::{
 use llrm_codegen::backend::selectiondag::{MemBase, MemInfo, NodeData, SDValue, SelectionDAG};
 
 use crate::dagisel::generated::ids::isd;
+use crate::dagisel::post_ids;
 
 /// `WebAssemblyISD::CALL`: the first number after the generated ones
 /// (`GENERATED_OPCODE_END`, one past `WrapperREL`).
@@ -65,11 +66,26 @@ pub const EH_INTRINSICS: [(&str, bool); 7] = [
     ("llvm.wasm.lsda", false),
 ];
 
+/// The intrinsics the selector's own patterns take, by the pin's numbers. All
+/// read or write memory: each has a chain.
+const SELECTED_INTRINSICS: [(&str, u32); 5] = [
+    ("llvm.wasm.memory.atomic.notify", post_ids::INTRINSIC_MEMORY_ATOMIC_NOTIFY),
+    ("llvm.wasm.memory.atomic.wait32", post_ids::INTRINSIC_MEMORY_ATOMIC_WAIT32),
+    ("llvm.wasm.memory.atomic.wait64", post_ids::INTRINSIC_MEMORY_ATOMIC_WAIT64),
+    ("llvm.wasm.memory.grow", post_ids::INTRINSIC_MEMORY_GROW),
+    ("llvm.wasm.memory.size", post_ids::INTRINSIC_MEMORY_SIZE),
+];
+
 impl TargetCalling for WasmCalling {
     fn intrinsic(
         &self,
         name: &str,
     ) -> Option<TargetIntrinsic> {
+        // The overloaded ones carry their type: `memory.grow.i32`.
+        let plain = name.strip_suffix(".i32").or_else(|| name.strip_suffix(".i64")).unwrap_or(name);
+        if let Some(&(_, id)) = SELECTED_INTRINSICS.iter().find(|(known, _)| *known == plain) {
+            return Some(TargetIntrinsic { id, chained: true });
+        }
         let id = EH_INTRINSICS.iter().position(|(known, _)| *known == name)?;
         Some(TargetIntrinsic { id: id as u32, chained: EH_INTRINSICS[id].1 })
     }

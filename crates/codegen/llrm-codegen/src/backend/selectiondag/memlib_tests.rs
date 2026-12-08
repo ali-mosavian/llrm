@@ -192,7 +192,7 @@ fn a_16_byte_clear_at_m64_is_one_16_byte_store() {
         &module,
         function,
         &layout,
-        &BuilderTarget::for_pointer_bits(64),
+        &m64_with_vectors(),
         &llrm_x86_m64::M64,
         &convention,
         &mut info,
@@ -201,14 +201,14 @@ fn a_16_byte_clear_at_m64_is_one_16_byte_store() {
     .map(|built| built.dag.dump())
     .unwrap_or_else(|why| panic!("{}", why.0));
     assert_eq!(dump.matches("store (s64)").count(), 0, "{dump}");
-    assert_eq!(dump.matches("LLRM_ZERO128").count(), 1, "{dump}");
+    assert_eq!(dump.matches("store (s128)").count(), 1, "{dump}");
 }
 
 /// m64 memory_expansion -O1: `mv64` was eight `mov r64,[src+N]` loads and eight
 /// stores (64 B) where the pin's `getMemmoveLoadsAndStores` takes
 /// `getOptimalMemOpType` = `v4i32` and does four `movups` loads, four stores
 /// (32 B); lc64 +55, mv33 +17, 14 functions in all. A 64-byte `memmove` at m64
-/// is one `LLRM_MOVE128` node of four pieces.
+/// is four 16-byte loads and four stores.
 #[test]
 fn a_64_byte_memmove_at_m64_moves_four_16_byte_pieces() {
     let ir = "target datalayout = \"e-p:64:64-i64:64-n8:16:32:64\"\n\
@@ -226,7 +226,7 @@ fn a_64_byte_memmove_at_m64_moves_four_16_byte_pieces() {
         &module,
         function,
         &layout,
-        &BuilderTarget::for_pointer_bits(64),
+        &m64_with_vectors(),
         &llrm_x86_m64::M64,
         &convention,
         &mut info,
@@ -235,7 +235,8 @@ fn a_64_byte_memmove_at_m64_moves_four_16_byte_pieces() {
     .map(|built| built.dag.dump())
     .unwrap_or_else(|why| panic!("{}", why.0));
     assert_eq!(dump.matches("load (s64)").count(), 0, "{dump}");
-    assert_eq!(dump.matches("LLRM_MOVE128").count(), 1, "{dump}");
+    assert_eq!(dump.matches("load (s128)").count(), 4, "{dump}");
+    assert_eq!(dump.matches("store (s128)").count(), 4, "{dump}");
 }
 
 /// The memory_expansion Os cell grew 31 B once `memmove` of 64 bytes became the
@@ -250,8 +251,7 @@ fn a_constant_copy_for_size_at_m64_is_a_call_where_the_pieces_take_more_bytes() 
         ..llrm_mir::target::Tuning::PIN
     };
     let tti = llrm_x86::tti::X86::of_cpu("x86-64").expect("a cpu").with_tuning(tuning);
-    let target =
-        BuilderTarget::for_pointer_bits(64).with_libcalls(&["memcpy", "memmove"]).with_tti(Some(std::rc::Rc::new(tti)));
+    let target = m64_with_vectors().with_libcalls(&["memcpy", "memmove"]).with_tti(Some(std::rc::Rc::new(tti)));
     let text = |bytes: u64, call: &str| {
         format!(
             "target datalayout = \"e-p:64:64-i64:64-n8:16:32:64\"\n\
@@ -261,7 +261,7 @@ fn a_constant_copy_for_size_at_m64_is_a_call_where_the_pieces_take_more_bytes() 
     };
     for call in ["memmove", "memcpy"] {
         let long = built_from(&text(64, call), "f", &target).expect("builds");
-        assert!(long.contains(&format!("'{call}'")) && !long.contains("LLRM_MOVE128"), "{call} 64\n{long}");
+        assert!(long.contains(&format!("'{call}'")) && !long.contains("(s128)"), "{call} 64\n{long}");
         let short = built_from(&text(16, call), "f", &target).expect("builds");
         assert!(!short.contains(&format!("'{call}'")), "{call} 16\n{short}");
     }
@@ -307,4 +307,75 @@ fn a_copy_tail_continues_after_the_dwords() {
             dump.lines().filter(|line| line.contains("CopyToReg") && line.contains(&format!("{reg}, {read},"))).count();
         assert_eq!(restored, 1, "the tail's {reg} is the dword copy's, read back\n{dump}");
     }
+}
+
+/// x86-64 with SSE2: 16-byte vectors are legal.
+fn m64_with_vectors() -> BuilderTarget {
+    let mut target = BuilderTarget::for_pointer_bits(64);
+    target.dag.vectors = true;
+    target.legal_vectors = vec![super::MVT::V16I8];
+    target
+}
+
+/// rep_count -O2: a 16-byte clear was a chain-only target node, so the vector
+/// load of the cleared bytes was not the zero just stored. Sixteen rows read
+/// and sign-extended zeros from memory (48 loads of `g`; the pin's llc, 32).
+#[test]
+fn a_vector_load_of_cleared_bytes_is_the_zero_stored() {
+    let ir = "target datalayout = \"e-p:64:64-i64:64-n8:16:32:64\"\n\
+        @g = global [32 x i8] zeroinitializer, align 16\n\
+        @out = global <16 x i8> zeroinitializer, align 16\n\
+        declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)\n\
+        define void @f() {\n\
+        call void @llvm.memset.p0.i64(ptr align 16 @g, i8 0, i64 16, i1 false)\n\
+        call void @llvm.memset.p0.i64(ptr align 16 getelementptr (i8, ptr @g, i64 16), i8 0, i64 16, i1 false)\n\
+        %v = load <16 x i8>, ptr @g, align 16\n\
+        store <16 x i8> %v, ptr @out, align 16\n\
+        ret void\n}\n";
+    let module = llrm_mir::parse::module(ir).unwrap_or_else(|error| panic!("{error}"));
+    let layout = DataLayout::parse(module.datalayout.as_deref().unwrap()).unwrap();
+    let (id, _, function) = module
+        .functions()
+        .find(|(_, global, function)| !function.is_declaration() && global.name.as_deref() == Some("f"))
+        .unwrap();
+    let convention = crate::backend::isel::convention(&module, &layout, id, &llrm_x86_m64::M64).expect("a convention");
+    let mut info = FunctionLoweringInfo::new(function);
+    let mut dag = build_block(
+        &module,
+        function,
+        &layout,
+        &m64_with_vectors(),
+        &llrm_x86_m64::M64,
+        &convention,
+        &mut info,
+        function.entry().unwrap(),
+    )
+    .map(|built| built.dag)
+    .unwrap_or_else(|why| panic!("{}", why.0));
+    super::dag_combiner::combine(
+        &mut dag,
+        &mut super::dag_combiner::NoCombines,
+        super::dag_combiner::CombineLevel::BeforeLegalizeTypes,
+    );
+    // the dump lists replaced nodes too: look at what the root reaches
+    let mut reached = vec![dag.get_root()];
+    let mut seen = llrm_support::hash::HashSet::default();
+    while let Some(value) = reached.pop() {
+        if seen.insert(value.node) {
+            assert_ne!(dag.opcode(value), super::ISD::Load, "{}", dag.dump());
+            reached.extend(dag.node(value).ops.iter().copied());
+        }
+    }
+}
+
+/// A volatile 16-byte copy once kept no mark on its SSE load and store, so
+/// they were ordinary accesses a pass could drop or merge; the pin's
+/// `MachineMemOperand`s carry the flag on both.
+#[test]
+fn the_load_and_the_store_of_a_volatile_16_byte_copy_are_volatile() {
+    let ir = "target datalayout = \"e-p:64:64-i64:64-n8:16:32:64\"\n\
+        declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\n\
+        define void @f(ptr %d, ptr %s) {\n  call void @llvm.memcpy.p0.p0.i64(ptr %d, ptr %s, i64 16, i1 true)\n  ret void\n}\n";
+    let dump = built_from(ir, "f", &m64_with_vectors()).expect("builds");
+    assert!(dump.contains("volatile load (s128)") && dump.contains("volatile store (s128)"), "{dump}");
 }

@@ -603,6 +603,14 @@ pub fn optimized(
     // `lock xadd`, `lock cmpxchg` and `lock add` come with a 486: not in 16-bit
     // code.
     let rmw = tso && llrm_target::Target::layout(&*options.arch).mode >= 32;
+    if rmw {
+        program
+            .modules
+            .iter_mut()
+            .try_for_each(
+                |module| llrm_transforms::atomicexpand::expanded(module, native, llrm_mir::atomic::x86_locked),
+            )?;
+    }
     program
         .modules
         .iter_mut()

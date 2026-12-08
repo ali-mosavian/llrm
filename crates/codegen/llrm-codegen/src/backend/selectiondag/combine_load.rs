@@ -3,9 +3,8 @@
 //! (`ForwardStoreValueToDirectLoad`).
 //!
 //! DEVIATE SD216: the rest of `visitLOAD` (alignment inference, indexed and
-//! sliced loads) is not translated, and the forwarding has no vector, float
-//! or same-size bitcast cases (the
-//! combiner holds no vectors or float memory types of another size). Exit:
+//! sliced loads) is not translated, and the forwarding takes a float or a
+//! vector only as the stored type: no bitcast or subvector case. Exit:
 //! those ports. Owner w10. Review 2026-11-13.
 //!
 //! DEVIATE LS1-SPLIT-DWORD (owner x86-m16, exit 2026-12-31):
@@ -190,17 +189,13 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         let (ld_mem, st_mem) = (ld.mem_vt, st.mem_vt);
         let value = self.dag.operand(store, 1);
         let st_type = self.dag.value_type(value);
-        // An x87 value lives on a stack that one stored value read twice cannot
-        // share: floats are forwarded only where they are in registers, and
-        // then only as the same type (the pin's bitcast cases are not
-        // modelled).
+        // Floats and vectors are forwarded only as the same type (the pin's
+        // bitcast and subvector cases are not modelled), and not a scalar on
+        // the x87 stack: one stored value read twice cannot share it.
         if ![ld_type, ld_mem, st_type, st_mem].iter().all(|vt| vt.is_integer()) {
-            let plain_float = ld_type.is_floating_point()
-                && ld_type == st_type
-                && ld_mem == st_mem
-                && ld_type == ld_mem
-                && ld.ext.is_none();
-            if self.dag.config().fp_stack || !plain_float {
+            let same = ld_type == st_type && ld_mem == st_mem && ld_type == ld_mem && ld.ext.is_none();
+            let on_x87 = self.dag.config().fp_stack && ld_type.is_floating_point() && !ld_type.is_vector();
+            if !same || on_x87 {
                 return None;
             }
         }

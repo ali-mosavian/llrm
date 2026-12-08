@@ -8,7 +8,6 @@ pub mod x86_fcmp;
 pub mod x86_fplogic;
 pub mod x86_hooks;
 pub mod x86_llrm;
-pub mod x86_memop128;
 pub mod x86_mul;
 pub mod x86_predicates;
 pub mod x86_rmw;

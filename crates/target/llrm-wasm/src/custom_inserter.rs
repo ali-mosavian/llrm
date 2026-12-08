@@ -90,11 +90,13 @@ fn lower(
     let eqz = if int64 { op::EQZ_I64 } else { op::EQZ_I32 };
     f.blocks[block].push(Inst::new(eqz, &[Operand::Def(zero), Operand::Use(len)]));
     f.blocks[block].push(Inst::new(op::BR_IF, &[Operand::Block(done as u32), Operand::Use(zero)]));
-    f.blocks.insert(copy, vec![Inst { opcode: real, ..inst }, Inst::new(op::BR, &[Operand::Block(done as u32)])]);
-    f.blocks.insert(done, tail);
+    // `transferSuccessors`: `done` takes the edges of `block` with their
+    // probabilities; the guard's two are unknown.
+    let probs = f.edge_probs.get_mut(block).map(|probs| std::mem::replace(probs, vec![0, 0])).unwrap_or_default();
     f.succs[block] = vec![copy, done];
-    f.succs.insert(copy, vec![done]);
-    f.succs.insert(done, successors.clone());
+    let guarded = vec![Inst { opcode: real, ..inst }, Inst::new(op::BR, &[Operand::Block(done as u32)])];
+    f.insert_block(copy, guarded, vec![done], vec![1 << 31]);
+    f.insert_block(done, tail, successors.clone(), probs);
     // The successors' phis name the block the edge leaves.
     for &to in &successors {
         for phi in f.blocks[to].iter_mut().take_while(|inst| inst.opcode == PHI) {

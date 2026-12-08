@@ -591,17 +591,6 @@ impl Builder<'_> {
         self.dag.constant(size).map(|bits| bits as u64)
     }
 
-    /// A 16-byte piece of a volatile copy or fill is a volatile access: its
-    /// loads and stores keep the mark (`x86_memop128`).
-    fn mark_volatile_piece(
-        &mut self,
-        piece: SDValue,
-    ) {
-        if self.volatile_memory {
-            self.dag.volatile_accesses.insert(piece.node);
-        }
-    }
-
     /// `X86TargetLowering::getOptimalMemOpType` without SSE or 64-bit mode:
     /// `i32` outside 64-bit mode, `-m16` included (a dword store is a prefix
     /// away).
@@ -622,7 +611,7 @@ impl Builder<'_> {
         if self.target.dag.pointer.size_in_bits() == 64 && size >= 8 { 8 } else { Self::WIDEST_MEM_OP }
     }
 
-    /// `getOptimalMemOpType` with SSE2: 16 bytes (`v4i32`, a `movups`/`movaps`
+    /// `getOptimalMemOpType` with SSE2: 16 bytes (`v16i8`, a `movups`/`movaps`
     /// pair; a zero is `xorps`) for a piece of 16 or more bytes, else
     /// [`Self::widest_mem_op`]. `integer_only` keeps the integer width: a
     /// fill that is no zero, a volatile move or a constant source (stored as
@@ -634,8 +623,16 @@ impl Builder<'_> {
         size: u64,
         integer_only: bool,
     ) -> u64 {
-        let sse2 = self.target.dag.pointer.size_in_bits() == 64 && self.target.target_nodes.is_none();
+        let sse2 = self.target.dag.vectors
+            && self.target.dag.pointer.size_in_bits() == 64
+            && self.target.target_nodes.is_none();
         if sse2 && !integer_only && size >= 16 { 16 } else { self.widest_mem_op(size) }
+    }
+
+    /// The type of an inline piece of `width` bytes: sixteen are a vector, so
+    /// the combiner sees the same load or store as the program's own.
+    fn piece_type(width: u64) -> EVT {
+        if width == 16 { EVT::Simple(MVT::V16I8) } else { EVT::integer(width as u32 * 8) }
     }
 
     /// `Tuning::x87_zero_fill_at_size` of this target's cost model.
@@ -737,29 +734,7 @@ impl Builder<'_> {
                 src_off -= width - left;
                 dst_off -= width - left;
             }
-            if width == 16 {
-                let align = common_alignment(src_align, src_off).min(common_alignment(dst_align, dst_off));
-                let align = self.dag.get_constant(u128::from(align), EVT::I32);
-                let from = self.dag.get_object_ptr_offset(src, src_off as i64);
-                let to = self.dag.get_object_ptr_offset(dst, dst_off as i64);
-                let copy = self
-                    .dag
-                    .get_node(
-                        LoweringNodes::need(self.target.dag.nodes.copy128, "128-bit copy")?,
-                        EVT::OTHER,
-                        &[order, to, from, align],
-                    );
-                self.mark_volatile_piece(copy);
-                if self.target.ordered_copies {
-                    order = copy;
-                }
-                chains.push(copy);
-                src_off += width;
-                dst_off += width;
-                left = left.saturating_sub(width);
-                continue;
-            }
-            let vt = EVT::integer(width as u32 * 8);
+            let vt = Self::piece_type(width);
             // `getMemsetStringVal`: the bytes from the source's offset, zero
             // past the end, as an immediate stored on the root
             if let Some((bytes, base)) = &slice {
@@ -844,29 +819,6 @@ impl Builder<'_> {
     ) -> Result<Option<SDValue>, Refused> {
         let widest = self.widest_mem_op_sse(size, self.volatile_memory);
         let Some(ops) = Self::mem_ops(size, widest, limit, self.volatile_memory) else { return Ok(None) };
-        if ops.contains(&16) {
-            // DEVIATE SD540 (see `LLRM_MOVE128`): the pin's `v4i32` pieces are
-            // loaded and stored by one node
-            let (mut off, mut left) = (0u64, size);
-            let mut operands = vec![chain];
-            for width in &ops {
-                if *width > left {
-                    off -= width - left;
-                }
-                let align = common_alignment(src_align, off).min(common_alignment(dst_align, off));
-                operands.push(self.dag.get_object_ptr_offset(dst, off as i64));
-                operands.push(self.dag.get_object_ptr_offset(src, off as i64));
-                operands.push(self.dag.get_constant(u128::from(*width), EVT::I32));
-                operands.push(self.dag.get_constant(u128::from(align), EVT::I32));
-                off += width;
-                left = left.saturating_sub(*width);
-            }
-            return Ok(Some(self.dag.get_node(
-                LoweringNodes::need(self.target.dag.nodes.move128, "128-bit move")?,
-                EVT::OTHER,
-                &operands,
-            )));
-        }
         let (mut off, mut left) = (0u64, size);
         let mut loads = Vec::new();
         let mut placed = Vec::new();
@@ -874,7 +826,7 @@ impl Builder<'_> {
             if *width > left {
                 off -= width - left;
             }
-            let vt = EVT::integer(*width as u32 * 8);
+            let vt = Self::piece_type(*width);
             let from = self.dag.get_object_ptr_offset(src, off as i64);
             let info = MemInfo {
                 mem_vt: vt,
@@ -1129,36 +1081,15 @@ impl Builder<'_> {
                 left = left.saturating_sub(width);
                 continue;
             }
-            if width == 16 {
-                let align = self.dag.get_constant(u128::from(common_alignment(align, off)), EVT::I32);
-                let to = self.dag.get_object_ptr_offset(dst, off as i64);
-                let node = if zero {
-                    self.dag.get_node(
-                        LoweringNodes::need(self.target.dag.nodes.zero128, "128-bit zero")?,
-                        EVT::OTHER,
-                        &[chain, to, align],
-                    )
-                } else {
-                    let byte = self.dag.constant(value).unwrap_or(0) & 0xff;
-                    let splat = (0..16).fold(0u128, |all, at| all | byte << (at * 8));
-                    let pointer = self.dag.config().pointer;
-                    let pool = self.dag.get_constant_pool(pointer, splat, EVT::Simple(MVT::I128), true);
-                    let from =
-                        self.dag.get_node(self.target.dag.nodes.wrapper_of(&self.dag, pointer)?, pointer, &[pool]);
-                    self.dag.get_node(
-                        LoweringNodes::need(self.target.dag.nodes.copy128, "128-bit copy")?,
-                        EVT::OTHER,
-                        &[chain, to, from, align],
-                    )
-                };
-                self.mark_volatile_piece(node);
-                chains.push(node);
-                off += width;
-                left = left.saturating_sub(width);
-                continue;
-            }
-            let vt = EVT::integer(width as u32 * 8);
-            let fill = if width < largest { self.dag.get_node(ISD::Truncate, vt, &[splat]) } else { splat };
+            let vt = Self::piece_type(width);
+            let fill = if width == 16 {
+                // only a constant fill is 16 wide: its byte in every lane
+                self.dag.get_constant(self.dag.constant(value).unwrap_or(0), vt)
+            } else if width < largest {
+                self.dag.get_node(ISD::Truncate, vt, &[splat])
+            } else {
+                splat
+            };
             let to = self.dag.get_object_ptr_offset(dst, off as i64);
             let info = MemInfo {
                 mem_vt: vt,

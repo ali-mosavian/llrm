@@ -107,8 +107,11 @@ pub fn builder_target(
             big_endian: false,
             calling: Some(calling(width, features)),
         }),
-        // No atomics feature: a fence orders only the compiler.
-        fence_instruction: None,
+        // The driver lowers atomic accesses in a module without the feature,
+        // so those that reach the builder are selected as they are. A fence
+        // without it orders only the compiler.
+        native_atomics: true,
+        fence_instruction: features.has("atomics").then_some(llrm_mir::opcode::AtomicOrdering::Acquire),
         ..BuilderTarget::for_pointer_bits(64)
     }
 }
