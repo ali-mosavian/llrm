@@ -525,7 +525,10 @@ fn lowered_once(
     // `CmpXChg`, the loop of `AtomicExpandPass`
     let cas = cpu.at_least(Cpu::M68020);
     if cas {
-        program.modules.iter_mut().try_for_each(|module| llrm_transforms::atomicexpand::expanded(module, 32))?;
+        program
+            .modules
+            .iter_mut()
+            .try_for_each(|module| llrm_transforms::atomicexpand::expanded(module, 32, |_, _| false))?;
     }
     program.modules.iter_mut().try_for_each(|module| llrm_mir::atomic::sync_libcalled(module, 32, cas))?;
     // A load or store of at most 32 bits stays the atomic node, its ordering in

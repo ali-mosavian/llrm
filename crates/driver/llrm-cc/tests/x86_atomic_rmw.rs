@@ -96,3 +96,31 @@ fn a_64_bit_exchange_encodes_to_an_object() {
         assert!(run.status.success(), "{level}: {}", String::from_utf8_lossy(&run.stderr));
     }
 }
+
+/// `__atomic_fetch_{and,or,xor,nand,max,min}` with the result read was refused
+/// on x86 ("needs AtomicExpandPass's compare-exchange loop, which is not
+/// translated"). The program runs and prints what each operation leaves.
+#[test]
+fn a_read_modify_write_with_no_instruction_runs_as_a_compare_exchange_loop() {
+    let llc = tools::llc();
+    let run_tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/run/c");
+    let expected = std::fs::read_to_string(run_tests.join("atomic_rmw_loop.out")).unwrap();
+    for level in ["-O1", "-O2", "-Os"] {
+        let dir = scratch::dir(&format!("x86-rmw-loop{level}"));
+        let (object, program, report) = (dir.join("a.o"), dir.join("a"), dir.join("report.c"));
+        std::fs::write(&report, "#include <stdio.h>\nvoid report(long v) { printf(\"%ld\\n\", v); }\n").unwrap();
+        let built = tools::cc("x86_64-linux")
+            .env("LLRM_LLC", &llc)
+            .args([level, "-w", "-c", "-o"])
+            .arg(&object)
+            .arg(run_tests.join("atomic_rmw_loop.c"))
+            .output()
+            .unwrap();
+        assert!(built.status.success(), "{level}: {}", String::from_utf8_lossy(&built.stderr));
+        let linked = std::process::Command::new("gcc").arg(&object).arg(&report).arg("-o").arg(&program).output();
+        let linked = linked.unwrap();
+        assert!(linked.status.success(), "{level}: {}", String::from_utf8_lossy(&linked.stderr));
+        let ran = std::process::Command::new(&program).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), expected, "{level}");
+    }
+}
