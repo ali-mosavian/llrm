@@ -423,14 +423,19 @@ impl Tti for M68k {
         llrm_mir::tti::Saving { clocks: zero + copy, bytes: 4 }
     }
 
-    /// DEVIATE UNROLL-O1 (owner m68k, exit 2026-12-04, with `unroll_at_o1` in
-    /// `targets.toml`): clang marks every loop `unroll.disable` at -O1, so a
-    /// two-trip float loop stayed rolled at 170 B where gcc's complete unroll
-    /// folds it to 16 (float_in_place_update). At -O1 a loop is unrolled where
-    /// the copies cost no more than the rolled loop after the folding the
-    /// analysis simulates (gcc's size-neutral complete unroll); a call the
-    /// copies keep is priced as one instruction, where the pin's analysis gives
-    /// up on it.
+    /// DEVIATE UNROLL-O1-M68K (owner m68k, exit 2026-12-31, with `unroll_at_o1`
+    /// in `targets.toml`): clang marks every loop `unroll.disable` at -O1,
+    /// so a two-trip float loop stayed rolled at 170 B where gcc's complete
+    /// unroll folds it to 16 (float_in_place_update). At -O1 a loop is
+    /// unrolled where the copies cost no more than the rolled loop after
+    /// the folding the analysis simulates (gcc's size-neutral complete
+    /// unroll); a call the copies keep is priced as one instruction, where
+    /// the pin's analysis gives up on it.
+    ///
+    /// Without it (2026-12-08; UNROLL-O1-TRIAL and UNROLL-NEST-O1 note inside
+    /// its walk and go with it): corpus clocks of the -O1 programs that change
+    /// +120%/+34% geomean (68000/68020; 49 of 53 and 38 of 41 slower). Against
+    /// it: QuickrBasic -O1 is 4.9/5.5 KB smaller without.
     fn unroll_never_grows_at_o1(&self) -> bool {
         true
     }
@@ -679,10 +684,12 @@ impl Tti for M68k {
         }
     }
 
-    /// DEVIATE UNROLL-OS-TRIAL (owner m68k, exit 2026-11-24): the unrolled size
-    /// up to which a loop the -Os threshold refused is unrolled on trial; the
-    /// driver keeps it where the finished functions are smaller (as x86-m32's
-    /// 30). The pin never unrolls at -Os past its threshold.
+    /// DEVIATE UNROLL-OS-TRIAL-M68K (owner m68k, exit 2026-12-31): the unrolled
+    /// size up to which a loop the -Os threshold refused is unrolled on
+    /// trial; the driver keeps it where the finished functions are smaller
+    /// (as x86-m32's 30). The pin never unrolls at -Os past its threshold.
+    /// Without it (2026-12-08): corpus -Os +3.6/+3.4 KB (68000/68020; 28
+    /// and 29 programs larger, none smaller), QuickrBasic unchanged.
     fn unroll_trial_at_size(&self) -> Option<u32> {
         Some(100)
     }
@@ -695,12 +702,18 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE UNROLL-O1-TRIAL (owner m68k, exit 2026-11-24): the same bar at
+    /// DEVIATE UNROLL-O1-TRIAL (owner m68k, exit 2026-12-31): the same bar at
     /// -O1, where the pin does not unroll past its threshold and gcc does:
     /// the driver keeps the unrolled module where its finished functions are
     /// no larger and no slower (float_in_memory_loop: 16 `fadd`s on a constant
     /// fold to one, 100 B and 1264 B of soft-float routines against gcc's 70
     /// B).
+    ///
+    /// Without it (2026-12-08): corpus clocks of the -O1 programs that change
+    /// +104%/+18% geomean (68000/68020; float_in_memory_loop 2,200x,
+    /// mul_constants 13x), corpus +1.8/+0.9 KB. Against it: jpeg_fixed 68000
+    /// is 10% faster without (enough to make the 68000 net 58 M clk faster),
+    /// and QuickrBasic 1.5/1.9 KB smaller.
     fn unroll_trial_threshold(&self) -> Option<u32> {
         Some(100)
     }
