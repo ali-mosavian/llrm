@@ -587,6 +587,30 @@ impl Pressure {
         }
     }
 
+    /// `UpdateRegPressure` over a block. A phi adds its result and kills
+    /// nothing: the pin's `calcRegisterCost` reads as many operands as the
+    /// instruction is described with, one for `PHI`.
+    fn walk(
+        &self,
+        block: &licm::Block<Wrapped>,
+        pressure: &mut [i32],
+        seen: &mut HashSet<u32>,
+        unseen_as_def: bool,
+    ) {
+        for phi in &block.phis {
+            seen.insert(phi.result);
+            if let Some((weight, sets)) = self.model.weight(phi.result) {
+                for &set in sets {
+                    pressure[set] += weight as i32;
+                }
+            }
+        }
+        for one in &block.insns {
+            let cost = self.cost(&one.0, Some(seen), unseen_as_def);
+            self.update(pressure, &cost);
+        }
+    }
+
     /// `HoistOutOfLoop`'s counting: the preheader, then the loop's blocks down
     /// the dominator tree from the header, the pressure at the entry of each
     /// kept on a stack (`BackTrace`) of which `path` keeps the largest.
@@ -621,10 +645,7 @@ impl Pressure {
             }
         }
         for &at in chain.iter().rev() {
-            for one in &blocks[by_at[&at]].insns {
-                let cost = self.cost(&one.0, Some(&mut seen), true);
-                self.update(&mut pressure, &cost);
-            }
+            self.walk(&blocks[by_at[&at]], &mut pressure, &mut seen, true);
         }
         // The dominator tree of the loop from its header.
         let members: Vec<i64> = facts.members.iter().map(|&number| blocks[number].at).collect();
@@ -686,10 +707,7 @@ impl Pressure {
                 }
             }
             self.path.insert(at, most);
-            for one in &blocks[by_at[&at]].insns {
-                let cost = self.cost(&one.0, Some(&mut seen), false);
-                self.update(&mut pressure, &cost);
-            }
+            self.walk(&blocks[by_at[&at]], &mut pressure, &mut seen, false);
             if let Some(below) = children.get(&at) {
                 work.extend(below.iter().rev());
             }
@@ -1398,7 +1416,7 @@ mod tests {
         let jump = |at: i64| insn(at, Operation::Jump, "jmp", vec![], vec![], vec![], vec![]);
         let branch = |at: i64| insn(at, Operation::Branch, "jcxz", vec![], vec![], vec![], vec![]);
         let narrow = |value: u32| Loc::Held(Held { value, width: 2, offset: 0 });
-        let run = |held_in_header: u32, by_pressure: bool| {
+        let run = |held_in_header: u32, by_pressure: bool, argument: bool| {
             let live: Vec<u32> = (0..held_in_header).map(|at| 20 + at).collect();
             let mut header: Vec<Arc<Insn>> = live
                 .iter()
@@ -1434,13 +1452,20 @@ mod tests {
             inside.push(sum);
             inside.push(jump(73));
             let exit = insn(72, Operation::Return, "ret", vec![], vec![], vec![], vec![2, 3]);
+            // An argument only the phi reads, defined by no operand, as the
+            // arrival copies are.
+            let mut before = vec![jump(0)];
+            if argument {
+                before.insert(0, insn(0, Operation::Move, "", vec![], vec![], vec![8], vec![]));
+            }
+            let from_before = if argument { 8 } else { 1 };
             let mut head = block(1, vec![2, 3], header);
-            head.phis = vec![crate::model::lir::Phi { result: 5, incoming: vec![(0, 1), (2, 50)] }].into();
+            head.phis = vec![crate::model::lir::Phi { result: 5, incoming: vec![(0, from_before), (2, 50)] }].into();
             let mut body = LirBody::new(
                 "loop",
                 0,
                 vec![
-                    block(0, vec![1], vec![jump(0)]).into(),
+                    block(0, vec![1], before).into(),
                     head.into(),
                     block(2, vec![1], inside).into(),
                     block(3, vec![], vec![exit]).into(),
@@ -1455,13 +1480,18 @@ mod tests {
             let done = hoisted(&body, &classes);
             done.blocks[0].insns.iter().any(|one| one.defines.contains(&50))
         };
-        assert!(run(1, true), "a header that holds one value leaves room");
-        assert!(!run(4, true), "four values of weight 2 and the sum reach the limit 10 of the set");
-        assert!(run(1, false), "the count rule: a header that holds one value leaves room");
+        assert!(run(1, true, false), "a header that holds one value leaves room");
+        assert!(!run(4, true, false), "four values of weight 2 and the sum reach the limit 10 of the set");
+        assert!(run(1, false, false), "the count rule: a header that holds one value leaves room");
         assert!(
-            !run(4, false),
+            !run(4, false, false),
             "the count rule passes (3 values named), but the sum is in a block that is not on every trip and the peak pressure is at the registers: no speculating hoist (#7821)"
         );
+        // The pin counts the argument and the phi's result: rectwo -O1 x86-32
+        // counted neither, hoisted a `dec` out of a branch of its loop and
+        // saved a fourth register for it.
+        assert!(run(1, true, true), "the argument, the phi, one value and the sum are 8 of 10");
+        assert!(!run(2, true, true), "the argument, the phi, two values and the sum reach 10");
     }
 
     /// m16 gates hoists by pressure again: its address registers are their
