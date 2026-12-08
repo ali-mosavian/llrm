@@ -55,6 +55,7 @@ impl PatternContext for WasmHooks {
         name: &str,
     ) -> bool {
         let name = match name {
+            "Atomics" => "atomics",
             "BulkMemoryOpt" => "bulk-memory-opt",
             "ReferenceTypes" => "reference-types",
             "SignExt" => "sign-ext",
@@ -96,7 +97,13 @@ impl<D: AddrDag> Hooks<D> for WasmHooks {
     }
 
     /// `SelectAddrOperands32` is pattern 2 and `SelectAddrOperands64` pattern
-    /// 3; each pushes the offset, then the base.
+    /// 3; each pushes the offset, then the base. 0 and 1 are
+    /// `SelectAtomicAddrOperands32` and `64`, which push the memory order
+    /// after them.
+    ///
+    /// DEVIATE W25 (owner wasm, exit 2026-12-31): the order is always
+    /// `seq_cst`; with `relaxed-atomics` the pin reads the access's, and ours
+    /// is then stronger than it asks.
     fn check_complex_pattern(
         &mut self,
         dag: &mut D,
@@ -106,13 +113,19 @@ impl<D: AddrDag> Hooks<D> for WasmHooks {
         pattern: u8,
         results: &mut Vec<(SDValue, Option<u32>)>,
     ) -> bool {
-        let width = match (self.cpu, pattern) {
-            (Cpu::Wasm32, 2) => ADDR32,
-            (Cpu::Wasm64, 3) => ADDR64,
+        let (width, atomic) = match (self.cpu, pattern) {
+            (Cpu::Wasm32, 0) => (ADDR32, true),
+            (Cpu::Wasm64, 1) => (ADDR64, true),
+            (Cpu::Wasm32, 2) => (ADDR32, false),
+            (Cpu::Wasm64, 3) => (ADDR64, false),
             _ => panic!("a complex pattern the {:?} table does not name: {pattern}", self.cpu),
         };
         let (offset, base) = addr::select_addr_operands(dag, width, value);
         results.extend([(offset, None), (base, None)]);
+        if atomic {
+            // `WASM_MEM_ORDER_SEQ_CST`.
+            results.push((dag.target_constant(0, mvt::i32), None));
+        }
         true
     }
 

@@ -228,7 +228,10 @@ pub fn encode_instruction(
         depths.iter().for_each(|&depth| uleb(out, depth));
         return;
     }
-    for (kind, operand) in asm.kinds.iter().zip(immediates) {
+    // `encodeP2AlignAndMemOrder`: a `seq_cst` order before a `p2align` has no
+    // byte; a fence's is one.
+    let ordered_access = asm.kinds.starts_with(&["MemOrder", "P2Align"]);
+    for (kind, operand) in asm.kinds.iter().zip(immediates).skip(usize::from(ordered_access)) {
         match *operand {
             Operand::F32(bits) => {
                 out.extend(bits.to_le_bytes());

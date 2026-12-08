@@ -4,6 +4,7 @@
 pub const CALL_PARAMS: u16 = 335;
 pub const CALL_RESULTS: u16 = 337;
 pub const RET_CALL_RESULTS: u16 = 345;
+pub const ATOMIC_FENCE: u16 = 445;
 pub const BLOCK: u16 = 713;
 pub const CALL: u16 = 725;
 pub const CALL_INDIRECT: u16 = 726;

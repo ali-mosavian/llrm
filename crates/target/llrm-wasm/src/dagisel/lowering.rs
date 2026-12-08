@@ -7,7 +7,7 @@
 //! index its target form, which the selector's patterns and
 //! [`super::addr`] match.
 //!
-//! DEVIATE W6: not translated are the SIMD, reference type and atomic rows,
+//! DEVIATE W6: not translated are the SIMD and reference type rows,
 //! `LOAD`/`STORE` `Custom` (only address spaces 1 and the reference types use
 //! it), `VAARG` (no such ISD opcode), `DEBUGTRAP`, `ExternalSymbol`,
 //! `VASTART`, `CopyToReg` and the position-independent path of
@@ -90,6 +90,9 @@ pub fn target_lowering(
         Action::Expand,
     );
     set(&[SignExtendInReg], &[MVT::I1], Action::Expand);
+    // The success flag is a compare of the old value
+    // (`TargetLoweringBase`'s default).
+    set(&[AtomicCmpSwapWithSuccess], &words, Action::Expand);
     if !features.has("sign-ext") {
         // Sign extends are legal only when extending a vector extract.
         set(

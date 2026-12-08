@@ -44,7 +44,17 @@ pub fn set_p2align_operands(f: &mut Function) -> bool {
             mem.size,
             name
         );
-        let at = inst.operands.iter().position(|o| matches!(o, Operand::Imm(_))).expect("a p2align operand");
+        // `getNamedOperandIdx(p2align)`: an atomic's memory order precedes it.
+        let names = find(inst.opcode).map_or(&[][..], |asm| asm.names);
+        let which = names.iter().position(|name| *name == "p2align").expect("a p2align operand");
+        let at = inst
+            .operands
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| o.is_immediate())
+            .nth(which)
+            .map(|(at, _)| at)
+            .expect("a p2align operand");
         assert_eq!(inst.operands[at], Operand::Imm(0), "selection sets p2align to 0");
         inst.operands[at] = Operand::Imm(u64::from(mem.align.trailing_zeros()).min(natural) as i64);
         changed = true;
