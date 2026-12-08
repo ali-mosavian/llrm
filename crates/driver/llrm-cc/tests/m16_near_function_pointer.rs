@@ -11,21 +11,21 @@ mod tools;
 use std::process::Command;
 
 const TABLE: &str = r#"
-typedef void (near *Take)(int *);
-struct Valued { char name[8]; short count; Take take; };
+typedef void (near *Handler)(int *);
+struct Entry { char name[8]; short n; Handler run; };
 
 static void near seven(int *p) { *p = 7; }
 static void near nine(int *p) { *p = 9; }
-static const struct Valued far table[] = {{"a", 1, seven}, {"b", 1, nine}};
+static const struct Entry far table[] = {{"a", 1, seven}, {"b", 1, nine}};
 
-int size(void) { return sizeof(struct Valued); }
-void run(int *p, unsigned k) { table[k].take(p); }
+int size(void) { return sizeof(struct Entry); }
+void run(int *p, unsigned k) { table[k].run(p); }
 "#;
 
 /// The clang fork kept `near` on a function and dropped it on a pointer to one:
 /// the table held 4-byte pointers called `call dword ptr` into a `proc near`,
-/// whose `ret` left the caller's segment on the stack. QCport's `-ticks` was
-/// never read and the game ran forever, at every level.
+/// whose `ret` left the caller's segment on the stack. A program's option was
+/// never read and it ran forever, at every level.
 #[test]
 fn a_near_function_pointer_is_two_bytes_and_called_near() {
     if !tools::needs("x86_16-dos") {

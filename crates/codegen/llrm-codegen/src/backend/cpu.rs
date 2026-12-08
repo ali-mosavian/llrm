@@ -1257,6 +1257,22 @@ mod tests {
         assert!(crate::abi::qb::LoweredTarget::of(profile("486").unwrap(), abi()).tti().is_some());
     }
 
+    /// The target every frontend lowers to says what real mode says of a word
+    /// fill. `fills_by_pattern` was not forwarded, so BASIC and Nib filled an
+    /// array with a store loop where C has `rep stosw` (pattern_fill.bas).
+    #[test]
+    fn test_the_lowered_target_forwards_the_pattern_fill() {
+        use llrm_mir::target::Machine;
+        let abi = crate::abi::qb::HirAbi {
+            runtime: crate::hir::model::RuntimeProfile::Freestanding,
+            objects: Default::default(),
+            preserved: Default::default(),
+            stack_check: None,
+            hosted: false,
+        };
+        assert!(crate::abi::qb::LoweredTarget::of(profile("486").unwrap(), abi).fills_by_pattern());
+    }
+
     /// The target every frontend lowers to states its C library: real mode's
     /// `_sin@3`. `library` was not forwarded, so no declaration was a library
     /// function's and viewfx called `sin` 13 times where the pin calls 4.

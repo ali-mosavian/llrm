@@ -14,11 +14,13 @@
 //! the block it came from. The blocks are renumbered into layout order at the
 //! end (`apply_order`).
 //!
-//! DEVIATE 1: not in a function with a personality (try scopes name their
-//! blocks), and `shouldOptimizeForSize` is the optimization level (`-Os`,
-//! `-Oz`), not the function's attribute, as in `tail_duplicate`. Instructions
-//! are the same only when their memory operand is too. Exit: the shared branch
-//! folder over the neutral machine function (S4), no later than 2026-11-20.
+//! DEVIATE WASM-TM1 (owner wasm, exit 2026-12-31): not in a function with a
+//! personality (try scopes name their blocks), `shouldOptimizeForSize` is the
+//! optimization level (`-Os`, `-Oz`), not the function's attribute, as in
+//! `tail_duplicate`, and instructions are the same only when their memory
+//! operand is too. Ignoring the memory operand moves no wasm32 cell (-O2, -Os),
+//! and no C function has a personality. Exit: the three conditions are the
+//! pin's.
 //!
 //! # See also
 //! `BranchFolder::{TailMergeBlocks, TryTailMergeBlocks, ProfitableToMerge}`,
