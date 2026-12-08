@@ -1164,6 +1164,10 @@ pub(crate) fn fills_pay(
                 None => (fills * clocks.fill + cells * clocks.fill_cell, fills * costs.fill),
             };
             let saved = loop_bytes - fill_bytes;
+            // At -Os the bytes decide and the clocks break a tie.
+            if !at_speed {
+                return saved > 0 || (saved == 0 && fill <= trips * each);
+            }
             if rate == 0 {
                 // No rate: neither metric may grow.
                 return fill <= trips * each && saved >= 0;
