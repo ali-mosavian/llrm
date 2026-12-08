@@ -107,6 +107,15 @@ fn to_fp(op: FpConvert) -> bool {
     matches!(op, FpConvert::ToFp { .. } | FpConvert::Bits { to_fp: true })
 }
 
+/// The lanes in the name of a by-element form (`FMLAv2i32_indexed`).
+fn by_element(lanes: Arrangement) -> &'static str {
+    match lanes {
+        Arrangement::D2 => "2i64",
+        Arrangement::S2 => "2i32",
+        _ => "4i32",
+    }
+}
+
 pub(super) fn to(inst: &Inst) -> Option<Semantics> {
     Some(match inst {
         Inst::FpUnary { op, size, rd, rn } => semantics(
@@ -244,11 +253,7 @@ pub(super) fn to(inst: &Inst) -> Option<Semantics> {
         }
         Inst::VectorFmaLane { op, lanes, rd, rn, rm, index } => semantics(
             Operation::FloatMultiplyAdd,
-            format!(
-                "{}v{}_indexed",
-                op.mnemonic().to_uppercase(),
-                if *lanes == Arrangement::D2 { "2i64" } else { "4i32" }
-            ),
+            format!("{}v{}_indexed", op.mnemonic().to_uppercase(), by_element(*lanes)),
             vec![vreg_loc(*rd, 128)],
             vec![vreg_loc(*rd, 128), vreg_loc(*rn, 128), vreg_loc(*rm, 128), imm(i64::from(*index))],
             None,
@@ -294,7 +299,7 @@ pub(super) fn to(inst: &Inst) -> Option<Semantics> {
         }
         Inst::VectorFmulLane { lanes, rd, rn, rm, index } => semantics(
             Operation::Binary,
-            format!("FMULv{}_indexed", if *lanes == Arrangement::D2 { "2i64" } else { "4i32" }),
+            format!("FMULv{}_indexed", by_element(*lanes)),
             vec![vreg_loc(*rd, 128)],
             vec![vreg_loc(*rn, 128), vreg_loc(*rm, 128), imm(i64::from(*index))],
             None,
@@ -790,11 +795,11 @@ pub(super) fn back(what: &Semantics) -> Option<Inst> {
             }
         }
     }
-    for (lanes, op) in [Arrangement::S4, Arrangement::D2]
+    for (lanes, op) in [Arrangement::S4, Arrangement::S2, Arrangement::D2]
         .into_iter()
         .flat_map(|lanes| [VectorFma::Add, VectorFma::Sub].map(|op| (lanes, op)))
     {
-        let lane = if lanes == Arrangement::D2 { "2i64" } else { "4i32" };
+        let lane = by_element(lanes);
         if name == format!("{}v{lane}_indexed", op.mnemonic().to_uppercase()) {
             return Some(Inst::VectorFmaLane {
                 op,
@@ -875,8 +880,8 @@ pub(super) fn back(what: &Semantics) -> Option<Inst> {
             index: value_of(&s[1]) as u8,
         });
     }
-    for lanes in [Arrangement::S4, Arrangement::D2] {
-        let lane = if lanes == Arrangement::D2 { "2i64" } else { "4i32" };
+    for lanes in [Arrangement::S4, Arrangement::S2, Arrangement::D2] {
+        let lane = by_element(lanes);
         if name == format!("FMULv{lane}_indexed") {
             return Some(Inst::VectorFmulLane {
                 lanes,

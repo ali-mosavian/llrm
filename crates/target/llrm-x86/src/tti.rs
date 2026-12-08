@@ -1318,6 +1318,10 @@ impl Tti for X86 {
         self.tuning.imul_at_size
     }
 
+    fn imul_over_chains(&self) -> bool {
+        self.tuning.imul_over_chains
+    }
+
     /// DEVIATE MERGEFUNC-LOCAL-X64 (owner x86-m64, exit 2026-12-31): x86-64
     /// drops a local function that is the same code as another at -O1 to -O3,
     /// as gcc's `-fipa-icf` does at -O2 (signbit_idioms: 8 of 24 functions
