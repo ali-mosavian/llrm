@@ -2609,3 +2609,26 @@ fn an_m64_chain_of_two_input_shuffles_is_composed() {
         assert_eq!(shuffles, want, "{ty} {x} / {y} / {z}");
     }
 }
+
+/// A shuffle of two shuffles of the same vectors was lowered as three: six
+/// `shufps` where the lanes are one `pshufd` of an input (pin llc).
+#[test]
+fn an_m64_shuffle_of_shuffles_is_merged_before_lowering() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+        define void @f(ptr %p, ptr %q) {\n  %a = load <4 x i32>, ptr %q, align 16\n  \
+        %g = getelementptr <4 x i32>, ptr %q, i64 1\n  %b = load <4 x i32>, ptr %g, align 16\n  \
+        %x = shufflevector <4 x i32> %a, <4 x i32> %b, <4 x i32> <i32 1, i32 5, i32 7, i32 4>\n  \
+        %y = shufflevector <4 x i32> %a, <4 x i32> %b, <4 x i32> <i32 1, i32 4, i32 2, i32 1>\n  \
+        %z = shufflevector <4 x i32> %x, <4 x i32> %y, <4 x i32> <i32 6, i32 6, i32 0, i32 7>\n  \
+        store <4 x i32> %z, ptr %p, align 16\n  ret void\n}\n";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let shuffles: Vec<&str> = insns
+        .iter()
+        .filter_map(|i| i.what.as_ref()?.name.as_deref())
+        .filter(|name| name.starts_with("pshuf") || name.starts_with("punpck") || name.starts_with("shuf"))
+        .collect();
+    assert_eq!(shuffles, ["pshufd"]);
+}
