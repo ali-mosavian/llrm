@@ -267,7 +267,7 @@ fn gpr_xmm_move(name: &str) -> Option<&'static str> {
 /// is `movsd_x`. `SQRTSDr` names its tied source too. A pin name that is none
 /// of these is `None`.
 fn sse(name: &str) -> Option<(String, Option<u32>, Option<u32>, Vec<char>)> {
-    const ARITHMETIC: [&str; 108] = [
+    const ARITHMETIC: [&str; 109] = [
         "ADDSS",
         "ADDSD",
         "SUBSS",
@@ -318,6 +318,7 @@ fn sse(name: &str) -> Option<(String, Option<u32>, Option<u32>, Vec<char>)> {
         "PMULUDQ",
         "PUNPCKLDQ",
         "PSHUFLW",
+        "PSHUFHW",
         "PMULHW",
         "PMULHUW",
         "PMINUB",
@@ -437,7 +438,7 @@ fn sse(name: &str) -> Option<(String, Option<u32>, Option<u32>, Vec<char>)> {
         let letters = if mnemonic.starts_with("sqrt") && letters.len() == 1 { vec!['r', 'r'] } else { letters };
         // `PSHUFDri` names its source and the immediate; the destination is not
         // tied to the source.
-        let untied = matches!(mnemonic.as_str(), "pshufd" | "pshuflw");
+        let untied = matches!(mnemonic.as_str(), "pshufd" | "pshuflw" | "pshufhw");
         let letters = if untied { std::iter::once('r').chain(letters).collect() } else { letters };
         (mnemonic, width, result, letters)
     })
