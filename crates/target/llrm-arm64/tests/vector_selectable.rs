@@ -227,10 +227,14 @@ fn complaint(source: &str) -> Option<String> {
 /// covers every vector type that fails that way. A refusal not listed fails the
 /// test, and so does a row nothing needs. A panic is never listed.
 const REFUSED: &[(&str, &str)] = &[
-    // The shifts by a vector of amounts (`USHL`/`SSHL` by a negated amount).
-    ("shl", "custom lowering of Shl"),
-    ("lshr", "custom lowering of Srl"),
-    ("ashr", "custom lowering of Sra"),
+    // The shifts of 8 and 16-bit lanes by a vector of amounts: unrolled, the
+    // lanes keep their illegal type (`USHL`/`SSHL` would take them).
+    ("shl", "CannotSelect(\"ScalarToVector\")"),
+    ("shl", "CannotSelect(\"InsertVectorElt\")"),
+    ("lshr", "CannotSelect(\"ScalarToVector\")"),
+    ("lshr", "CannotSelect(\"InsertVectorElt\")"),
+    ("ashr", "CannotSelect(\"ScalarToVector\")"),
+    ("ashr", "CannotSelect(\"InsertVectorElt\")"),
     // `CLZ`, `RBIT` and the saturating arithmetic have no instruction; `CNT`
     // is bytes only, so `ctpop`, `cttz` and `bitreverse` of wider lanes have no
     // pattern.
@@ -250,7 +254,6 @@ const REFUSED: &[(&str, &str)] = &[
     ("nearbyint", "a rounding intrinsic without its library call"),
     ("round", "a rounding intrinsic without its library call"),
     ("rint", "machine opcode FRINTXv"),
-    ("splat_load_mul", "machine opcode FMULv"),
 ];
 
 /// Every vector operation over every NEON type either compiles or is listed

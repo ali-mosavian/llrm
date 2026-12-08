@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GRACE_DAYS = 7  # an exit that passed this recently warns its owner; a refusal needs a week of notice, so a stale date in someone else's comment cannot stop every landing overnight
 BASELINE = ROOT / "tools/deviate_baseline.txt"
 OWNERS = ROOT / "tools/deviate_owners.txt"  # targets and roles, not sessions
-SCAN = ("crates", "tools", "docs/working")
+SCAN = ("crates", "tools", "machine", "docs/working")  # every tracked file there: an extension list left `.times`, `.regs` and `.isel` unread
 SKIP_TEXT = ("_tests.rs", "/tests/", "/test_", "deviate.py", "deviate_baseline.txt", "-rows.md", "_rows.md", "rows.md")
 NAME = r"[A-Za-z0-9][A-Za-z0-9_-]*"
 DATE = r"\d{4}-\d\d-\d\d"
@@ -165,7 +165,7 @@ def read(text: str, where: str) -> list[Deviation]:
 
 def files() -> list[str]:
     listed = subprocess.run(["git", "ls-files", "-z", "--", *SCAN], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\0")
-    return [one for one in listed if one and one.endswith((".rs", ".py", ".toml", ".td", ".md", ".sh", ".peep")) and not any(skip in one for skip in SKIP_TEXT)]
+    return [one for one in listed if one and not one.endswith(".patch") and not any(skip in one for skip in SKIP_TEXT)]  # a patch is no code in force
 
 
 def declarations(paths: list[str] | None = None) -> dict[str, Deviation]:
