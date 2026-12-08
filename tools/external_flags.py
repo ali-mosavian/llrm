@@ -70,6 +70,11 @@ def gcc_program_flags(tokens):
     return [GCC_PROGRAM_FLAGS.get(token, token) for token in tokens]
 
 
+def m68k_gcc_program_flags(tokens):
+    """`gcc_program_flags` for m68k, whose gcc has no code model: its data is addressed absolutely."""
+    return [flag for flag in gcc_program_flags(tokens) if not flag.startswith("-mcmodel")]
+
+
 def check_gcc_flags(program_tokens, gcc_tokens, allowed_extra=()):
     """Refuses a gcc flag list that differs from the test's own flags by anything but `GCC_PROGRAM_FLAGS` (and `allowed_extra`).
 

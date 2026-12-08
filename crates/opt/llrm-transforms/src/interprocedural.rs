@@ -723,7 +723,7 @@ pub fn optimized_with<E: From<String>>(
         // has already restated the attributes of all of them, and a
         // pipeline that asks the declarations meanwhile must not find
         // the others' standing.
-        let solved = crate::ipsccp::run_ipsccp_with(program, modules, threshold.single);
+        let solved = crate::ipsccp::run_ipsccp_with(program, modules, threshold);
         for &(at, id) in &solved {
             edited(&mut modules[at], &[id]);
         }

@@ -4,9 +4,10 @@
 # address `[bx+si]` is made of), frame (the frame pointer: no value is held in it), positional (a position in a
 # stack, st(i): an exchange of it is an effect and it is no register a pass renames or removes).
 # Allocation order is file order: the registers a call destroys first (eax ecx edx ebx), the ones it keeps last (esi edi), as
-# X86RegisterInfo.td lists GR32 with the callee-saved registers last. DEVIATE D-RO1: ebx comes before esi and edi, where the pin
-# has it last (it is callee-saved there). The fact: this ABI destroys bx and keeps si and di, and the pin's literal order cost
-# QCport -Os +511 B against -174 B for this one (65 modules). Exit: none.
+# the pin's RegisterClassInfo::compute makes of GR32 for this ABI, which destroys bx and keeps si and di.
+# DEVIATE D-RO1 (owner x86-m16, exit 2026-12-31): the file states that order; the pin computes it per function from the registers
+# the function's convention keeps, so ours is wrong for a convention that keeps others. Exit: port the computation, and list
+# GR32 as X86RegisterInfo.td does. That order uncomputed is +2456 B at -Os over 235 programs (5875a18026).
 # The segment registers carry the class of the address space they mean (data_segment, stack_segment, code_segment, far_segment).
 #
 # dwarf and codeview: the register's number in each debug format, `-` for none. CodeView's are

@@ -27,7 +27,7 @@ for sc,a,t in br:
         loops.setdefault(sc,[]).append((a-labels[(sc,sc)],labels[(sc,t)]-labels[(sc,sc)],t))
 pg=lambda x:x>>8
 def cross(A,off): return [pg(A+off[0])!=pg(A+off[1]) for A in [A]]
-progs=[x.strip() for x in open("tools/6502/pass82.txt")]
+progs=oc.default_programs()
 level=sys.argv[1]
 rows=[]
 W=tempfile.mkdtemp(prefix="ph-")

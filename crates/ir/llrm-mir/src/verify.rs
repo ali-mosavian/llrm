@@ -685,6 +685,20 @@ impl Checker<'_> {
         }
     }
 
+    /// `Type::getPrimitiveSizeInBits`: of an integer, a float or a vector of
+    /// either.
+    fn primitive_bits(
+        &self,
+        ty: TypeId,
+    ) -> Option<u64> {
+        match self.ty(ty) {
+            Type::Int(bits) => Some(u64::from(*bits)),
+            Type::Float(kind) => Some(u64::from(crate::datalayout::float_bits(*kind))),
+            Type::Vector { element, count } => self.primitive_bits(*element).map(|bits| bits * u64::from(*count)),
+            _ => None,
+        }
+    }
+
     fn cast(
         &self,
         op: CastOp,
@@ -692,22 +706,21 @@ impl Checker<'_> {
         to: TypeId,
     ) -> Result<(), String> {
         let (a, b) = (self.ty(from), self.ty(to));
-        // `CastInst::castIsValid`: vectors of one lane count cast lane by
-        // lane; a bit cast keeps the total size.
+        // `CastInst::castIsValid`: a bit cast keeps the total size, whatever
+        // the lanes; every other cast of vectors keeps the lane count and
+        // casts lane by lane.
+        if op == CastOp::BitCast {
+            let ok = match (a, b) {
+                (Type::Pointer(x), Type::Pointer(y)) => x == y,
+                _ => matches!(
+                    (self.primitive_bits(from), self.primitive_bits(to)),
+                    (Some(p), Some(q)) if p == q
+                ),
+            };
+            return if ok { Ok(()) } else { Err(format!("cannot take {} to {}", self.show(from), self.show(to))) };
+        }
         if let (Type::Vector { element: x, count: m }, Type::Vector { element: y, count: n }) = (a, b) {
-            let bits = |ty: TypeId| match self.ty(ty) {
-                Type::Int(bits) => Some(u64::from(*bits)),
-                Type::Float(kind) => Some(u64::from(crate::datalayout::float_bits(*kind))),
-                _ => None,
-            };
-            let ok = if op == CastOp::BitCast {
-                matches!(
-                    (bits(*x), bits(*y)),
-                    (Some(p), Some(q)) if p * u64::from(*m) == q * u64::from(*n)
-                )
-            } else {
-                m == n && self.cast(op, *x, *y).is_ok()
-            };
+            let ok = m == n && self.cast(op, *x, *y).is_ok();
             return if ok { Ok(()) } else { Err(format!("cannot take {} to {}", self.show(from), self.show(to))) };
         }
         let ok = match (op, a, b) {
@@ -721,10 +734,6 @@ impl Checker<'_> {
             (CastOp::PtrToInt, Type::Pointer(_), Type::Int(_)) => true,
             (CastOp::IntToPtr, Type::Int(_), Type::Pointer(_)) => true,
             (CastOp::AddrSpaceCast, Type::Pointer(x), Type::Pointer(y)) => x != y,
-            (CastOp::BitCast, Type::Pointer(x), Type::Pointer(y)) => x == y,
-            (CastOp::BitCast, Type::Int(bits), Type::Float(kind))
-            | (CastOp::BitCast, Type::Float(kind), Type::Int(bits)) => *bits == crate::datalayout::float_bits(*kind),
-            (CastOp::BitCast, x, y) => x == y && matches!(x, Type::Int(_) | Type::Float(_)),
             _ => false,
         };
         if ok { Ok(()) } else { Err(format!("cannot take {} to {}", self.show(from), self.show(to))) }

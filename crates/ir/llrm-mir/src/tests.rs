@@ -700,6 +700,22 @@ fn a_cast_of_vectors_with_one_lane_count_verifies_lane_by_lane() {
     assert!(found(&body("zext", "<4 x i32>", "<4 x i16>"))[0].contains("cannot take"));
 }
 
+/// A bit cast between a vector and a scalar of one size was refused
+/// ("cannot take <16 x i8> to i128"), so memory_expansion's x86-64 -O3 IR did
+/// not compile under `LLRM_VERIFY=1` (two files of `tests/check` red).
+#[test]
+fn a_bit_cast_between_a_vector_and_a_scalar_of_one_size_verifies() {
+    let found = |from: &str, to: &str| {
+        let text = format!("define void @f({from} %x) {{\n  %y = bitcast {from} %x to {to}\n  ret void\n}}\n");
+        crate::verify::verify(&parse::module(&text).unwrap_or_else(|error| panic!("{error}")))
+    };
+    for (from, to) in [("<16 x i8>", "i128"), ("i16", "<2 x i8>"), ("<2 x i32>", "double"), ("i64", "<2 x float>")] {
+        assert_eq!(found(from, to), Vec::<String>::new(), "{from} to {to}");
+    }
+    assert!(found("<2 x i8>", "i32")[0].contains("cannot take"));
+    assert!(found("i128", "<4 x i16>")[0].contains("cannot take"));
+}
+
 /// `llvm.fshl`, `llvm.fshr` and `llvm.abs` are intrinsics MIR has: a call of
 /// each verifies. The verifier said "an intrinsic MIR does not have" of all
 /// three, and the funnel-shift and abs folds of InstCombine could not build
