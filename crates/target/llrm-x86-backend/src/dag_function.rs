@@ -1631,6 +1631,7 @@ fn selected_in(
                         || (cpu.size && machine.tti().is_some_and(|tti| tti.imul_at_size())),
                     imul_if_smaller: cpu.size && !cpu.min_size && machine.tti().is_some_and(|tti| tti.imul_at_size()),
                     for_size: cpu.size || cpu.min_size,
+                    imul_over_chains: machine.tti().is_some_and(|tti| tti.imul_over_chains()),
                     hot_chains: hot_mul
                         && frequencies
                             .as_ref()
