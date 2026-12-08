@@ -157,7 +157,7 @@ pub struct Target {
     /// +5.2 KB (68000/68020).
     ///
     /// arm64 (owner arm64, exit 2026-12-31): without it (2026-12-08)
-    /// QuickrBasic -O1 runs 15.6% more instructions (geomean) and is 7,523 B
+    /// QuickrBasic -O1 runs 14.4% more instructions (geomean) and is 7,523 B
     /// larger.
     ///
     /// The x86 and 6502 rows take it too: m32 (owner x87, exit 2026-11-27),
