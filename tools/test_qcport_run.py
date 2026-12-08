@@ -216,3 +216,18 @@ def test_a_run_stopped_for_stalling_leaves_no_emulator_behind(tmp_path):
         return
     os.kill(emulator, 9)
     raise AssertionError(f"the emulator ({emulator}) outlived the run that was stopped")
+
+
+def _picture(directory: Path, pixels: bytes) -> Path:
+    """A BENCH.BMP in `directory` whose pixel data is `pixels`."""
+    directory.mkdir()
+    (directory / "BENCH.BMP").write_bytes(b"BM" + bytes(8) + (54).to_bytes(4, "little") + bytes(40) + pixels)
+    return directory
+
+
+def test_a_view_with_a_model_the_other_build_does_not_draw_is_a_problem(tmp_path):
+    """llrm -Os drew a key the player had taken, 1032 pixels, and the gate rendered only the benchmark's view, which passed."""
+    borland = _picture(tmp_path / "borland", bytes(64000))
+    assert qcport_run.view_problems(borland, _picture(tmp_path / "key", bytes([1]) * 1029 + bytes(64000 - 1029))) == ["1029 pixels differ"]
+    assert qcport_run.view_problems(borland, _picture(tmp_path / "stray", bytes([1]) * 3 + bytes(64000 - 3))) == []
+    assert qcport_run.view_problems(borland, tmp_path / "none") == [f"no picture: {tmp_path / 'none' / 'BENCH.BMP'}"]

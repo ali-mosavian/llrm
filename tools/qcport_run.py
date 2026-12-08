@@ -31,6 +31,9 @@ ARGUMENTS = "start.qmp -ticks 300"
 # The attract loop: an empty command line starts `startdemos demo1 demo2 demo3` (src/host/sys.c). run.sh gives an empty argument its default, so one space.
 ATTRACT_ARGUMENTS = " "
 ATTRACT_DEMOS = ("demo1.qdc", "demo2.qdc", "demo3.qdc")
+# Views the benchmark does not reach, each drawn by both builds. e1m6's: the player takes a key, which must then be gone (llrm drew it, 1032 pixels).
+VIEWS = ("e1m6.qmp -at -724 1326 -231 -yaw 66 -ticks 3",)
+VIEW_PIXELS = 100  # single pixels differ between the builds' floating point
 LOG_READ = 16 << 20  # a looping fault writes without end: the first megabytes name it
 # What the shipped QCport draws at -Os, from both builds: a different count is a miscompile or a changed benchmark, not noise.
 EXPECTED = {"modules": 65, "frames": "62", "polys": "37637", "md5": "ba64e86d"}
@@ -93,6 +96,21 @@ def verdict(reference: dict[str, str], built: dict[str, str]) -> list[str]:
     if not reference.get("polys") or not built.get("polys"):
         return [f"a run drew nothing: Borland {reference}, llrm {built}"]
     return [f"{key}: Borland {reference.get(key)}, llrm {built.get(key)}" for key in ("frames", "polys", "md5") if reference.get(key) != built.get(key)]
+
+
+def pixels_apart(one: bytes, other: bytes) -> int:
+    """The pixels two 8-bit BMPs of one size differ in."""
+    start = int.from_bytes(one[10:14], "little")
+    return sum(a != b for a, b in zip(one[start:], other[start:])) + abs(len(one) - len(other))
+
+
+def view_problems(reference: Path, built: Path) -> list[str]:
+    """What a view's two runs, in these directories, drew apart: empty where they differ in a stray pixel or two."""
+    pictures = [side / "BENCH.BMP" for side in (reference, built)]
+    if not all(picture.exists() for picture in pictures):
+        return [f"no picture: {', '.join(str(picture) for picture in pictures if not picture.exists())}"]
+    apart = pixels_apart(*(picture.read_bytes() for picture in pictures))
+    return [f"{apart} pixels differ"] if apart > VIEW_PIXELS else []
 
 
 def pinned(modules: int, built: dict[str, str]) -> list[str]:

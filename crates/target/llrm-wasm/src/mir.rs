@@ -315,6 +315,23 @@ impl Function {
         self.preds = remapped;
     }
 
+    /// A new block at `at` with its successors and their edge probabilities
+    /// (a numerator over 2^31, 0 unknown), `edge_probs` kept beside `blocks`
+    /// unless the passes cleared it. The caller renumbers what names a block.
+    pub fn insert_block(
+        &mut self,
+        at: usize,
+        insts: Vec<Inst>,
+        succs: Vec<usize>,
+        probs: Vec<u32>,
+    ) {
+        if !self.edge_probs.is_empty() {
+            self.edge_probs.insert(at, probs);
+        }
+        self.blocks.insert(at, insts);
+        self.succs.insert(at, succs);
+    }
+
     /// `preds` follows `succs`: an edge gone leaves the list, an edge made
     /// since goes at its end (`addSuccessor` appends), in the order of its
     /// source block; the rest keep their places.

@@ -40,7 +40,8 @@ stack = "sp"
 # A Borland caller keeps SI and DI, not their upper halves: each by its full register and the one a
 # prologue pushes.
 preserved = ["bp", ["esi", "si"], ["edi", "di"]]
-clobbered = ["ax", "bx", "cx", "dx", "es", "flags"]
+# FS and GS too: no function saves them, so any callee may change them.
+clobbered = ["ax", "bx", "cx", "dx", "es", "fs", "gs", "flags"]
 # Direction flag clear and the x87 stack empty on entry and on return.
 entry_state = ["df_clear", "x87_empty"]
 # char and short arguments are widened to a slot; an i64 and a double take two, low half first.
@@ -132,7 +133,7 @@ results_clobbered = true
 entry_clobbers_all = ["main_"]
 variadic = "cdecl16"
 preserved = ["bp", ["ebx", "bx"], ["ecx", "cx"], ["edx", "dx"], ["esi", "si"], ["edi", "di"]]
-clobbered = ["ax", "es", "st0", "st1", "st2", "st3", "st4", "st5", "st6", "st7", "flags"]
+clobbered = ["ax", "es", "fs", "gs", "st0", "st1", "st2", "st3", "st4", "st5", "st6", "st7", "flags"]
 aggregate_pointer = "register"
 aggregate_pointer_register = "si"
 aggregate_pointer_far = false
@@ -149,7 +150,7 @@ omf = "*_"
 like = "cdecl16"
 cc = "ia16"
 preserved = ["bp", ["esi", "si"], ["edi", "di"], "es"]
-clobbered = ["ax", "bx", "cx", "dx", "flags"]
+clobbered = ["ax", "bx", "cx", "dx", "fs", "gs", "flags"]
 aggregate_pointer_far = false
 
 [ia16.symbol]
