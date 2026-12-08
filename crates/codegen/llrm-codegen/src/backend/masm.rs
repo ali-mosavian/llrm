@@ -4075,7 +4075,8 @@ fn _instruction_unprefixed(
     names: &IndexMap<(Space, i64), String>,
     number: usize,
 ) -> Result<Vec<String>, Unprintable> {
-    let name = what.name.as_deref().unwrap_or("");
+    // `movss_low`/`movsd_low` name the register moves that merge.
+    let name = what.name.as_deref().unwrap_or("").trim_end_matches("_low");
     if what.op == Operation::Fill {
         // Its operands are the registers the instruction names in its opcode.
         // A count (and so REP) is the extra result, whatever segments the
@@ -4663,6 +4664,24 @@ mod tests {
             _instruction(regs, &through, &no_names(), 0).unwrap(),
             ["rep movs dword ptr es:[di], dword ptr ss:[si]"]
         );
+    }
+
+    /// `-S` printed the table's name for the merging moves, `movsd_low
+    /// xmm0, xmm2`, which no assembler reads.
+    #[test]
+    fn the_merging_moves_print_their_mnemonics() {
+        let regs = crate::backend::registerinfo::test_regs();
+        let xmm = |register| Loc::Reg(ir::Reg { register, width: 16 });
+        for (form, mnemonic) in [("movss_low", "movss"), ("movsd_low", "movsd")] {
+            let merge = Semantics {
+                name: Some(form.into()),
+                dests: vec![xmm(RegId::XMM0)],
+                sources: vec![xmm(RegId::XMM0), xmm(RegId::XMM2)],
+                ..Semantics::new(Operation::Binary)
+            };
+            let printed = _instruction(regs, &merge, &no_names(), 0).unwrap();
+            assert_eq!(printed, [format!("{mnemonic} xmm0, xmm2")]);
+        }
     }
 
     /// `lea bx,[bp-20]` for `&n` at bp-10: lower carries the displacement in
