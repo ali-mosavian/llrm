@@ -167,7 +167,7 @@ fn a_function_marked_cdecl_takes_its_arguments_from_the_stack() {
     std::fs::write(
         &c,
         "static void far cdecl cb(unsigned char far *to, unsigned short n) { to[0] = (unsigned char)n; }\n\
-         void (far *keep)(unsigned char far *, unsigned short) = cb;\n\
+         __typeof__(&cb) keep = cb;\n\
          int _cdecl one(int a) { return a; }\n\
          int __cdecl two(int a) { return a; }\n\
          int _Cdecl three(int a) { return a; }\n",

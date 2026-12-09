@@ -203,3 +203,29 @@ int main(void)
         }
     }
 }
+
+/// A library function called with a far pointer (truncated, as Watcom does)
+/// went to `_strcpy`: clang declares the builtin again for the pointer's
+/// address space and dropped the header's `__watcall`, so the program did not
+/// link.
+#[test]
+fn a_library_call_given_a_far_pointer_keeps_its_convention() {
+    let source = r#"#include <stdio.h>
+#include <string.h>
+struct host { char next[32]; };
+struct host here;
+struct host far *volatile there = &here;
+const char *volatile map = "start";
+int main(void)
+{
+    struct host far *h = there;
+    strcpy(h->next, map);
+    strcat(h->next, map);
+    printf("%s %d\n", here.next, (int)strlen(h->next));
+    return 0;
+}
+"#;
+    let Some((text, printed)) = built_from(source, "x86_16-wat", "x86-m16", &[]) else { return };
+    assert!(text.contains("strcpy_") && !text.contains("_strcpy:"), "{text}");
+    assert_eq!(printed, "startstart 10");
+}
