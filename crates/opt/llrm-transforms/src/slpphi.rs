@@ -674,17 +674,18 @@ impl<'a> Session<'a> {
     }
 }
 
-/// The phis of `function` that are one vector phi, made; whether any was.
-pub(crate) fn run_function(
+/// The phis of one block (`vectorizeChainsInBlock`'s first step).
+pub(crate) fn run_block(
     context: &mut Context,
     layout: &DataLayout,
     declared: &mut Declared,
     function: &mut Function,
     outer: &Outer,
     tti: &dyn Tti,
+    block: BlockId,
 ) -> bool {
     let mut changed = false;
-    for block in llrm_mir::blockorder::post_order_traversal(function) {
+    {
         let mut visited: IdSet<InstId> = IdSet::new();
         let mut session = Session::new(context, layout, declared, outer, tti, block, Roots::Phis);
         loop {
