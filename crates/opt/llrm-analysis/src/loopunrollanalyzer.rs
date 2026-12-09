@@ -444,8 +444,8 @@ mod tests {
     /// unroll analysis left the vector loop's extensions unsimplified.
     #[test]
     fn a_vector_casts_lane_by_lane_to_as_many_lanes() {
-        let mut context = Context::new();
-        let mut vector = |bits: u32, count: u32| {
+        let context = Context::new();
+        let vector = |bits: u32, count: u32| {
             let element = context.types.int(bits);
             context.types.intern(Type::Vector { element, count })
         };
