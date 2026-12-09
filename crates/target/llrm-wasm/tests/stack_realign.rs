@@ -34,7 +34,7 @@ fn a_slot_aligned_past_the_stack_is_aligned_and_the_stack_pointer_returns() {
              // a stack pointer 16 past a multiple of 64, so alignment is not by luck
              for (const shift of [0, 16, 32, 48]) {
                sp.value = 65536 - shift;
-               for (const [name, n, want] of [['fixed', 5, 10], ['leaf', 9, 9], ['dynamic', 40, 40], ['variable', 24, 24]]) {
+               for (const [name, n, want] of [['fixed', 5, 10], ['leaf', 9, 9], ['dynamic', 40, 40], ['variable', 24, 24], ['mixed', 24, 24]]) {
                  const got = e[name](n);
                  if (got !== want || sp.value !== 65536 - shift) { bad++; console.log(name, shift, got, sp.value); }
                }

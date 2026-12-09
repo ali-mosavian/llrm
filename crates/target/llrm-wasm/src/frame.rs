@@ -21,8 +21,6 @@
 //! An object aligned past 16 realigns the stack (`hasBP`): the frame is rounded
 //! to that alignment, a base pointer keeps the incoming stack pointer, the new
 //! one is masked, and each return writes the base pointer back.
-//! A variable-sized object aligns itself (`DYNAMIC_STACKALLOC`), so alone it
-//! realigns nothing here, where the pin also masks in the prologue.
 //!
 //! DEVIATE W11: not translated are the frame pointer of a taken frame address
 //! and of stack maps,
@@ -88,7 +86,8 @@ pub fn frame_lowering(
     // `calculateFrameObjectOffsets`: each object below the last, aligned.
     let mut offsets = Vec::with_capacity(f.frame.len());
     let mut size = 0;
-    let mut max_align = STACK_ALIGN;
+    // `MaxAlign`: a variable-sized object counts too.
+    let mut max_align = STACK_ALIGN.max(f.var_sized_align);
     for &(bytes, align) in &f.frame {
         max_align = max_align.max(align);
         size = align_to(size + bytes, align.max(1));
@@ -111,8 +110,9 @@ pub fn frame_lowering(
     // incoming stack pointer to restore after a catch.
     let for_eh = f.personality && has_calls;
     // `hasFPImpl`: a variable-sized object moves the stack pointer by an
-    // unknown amount, so the frame is addressed from a frame pointer.
-    let has_fp = f.has_var_sized;
+    // unknown amount, so the frame is addressed from a frame pointer; a base
+    // pointer already restores a frame with no fixed objects.
+    let has_fp = f.has_var_sized && (!has_bp || stack_size > 0);
     // `needsSPForLocalFrame`: the call-frame pseudos of a dynamic alloca are
     // `adjustsStack`; any other use of the register is explicit.
     let adjusts_stack =
@@ -148,26 +148,27 @@ pub fn frame_lowering(
     // The prologue goes below the ARGUMENTs.
     let at = f.blocks[0].iter().take_while(|inst| is_argument(inst.opcode)).count();
     let mut prologue = Vec::new();
-    let read = if stack_size == 0 { sp } else { f.new_vreg(pointer) };
+    let read = if stack_size > 0 || has_bp { f.new_vreg(pointer) } else { sp };
     prologue.push(Inst::new(global_get, &[Operand::Def(read), Operand::Sym(stack_pointer)]));
     let bp = has_bp.then(|| f.new_vreg(pointer));
     if let Some(bp) = bp {
         prologue.push(Inst::new(copy_of(pointer), &[Operand::Def(bp), Operand::Use(read)]));
     }
+    let mut lowered = read;
     if stack_size > 0 {
         let amount = f.new_vreg(pointer);
-        let lowered = if has_bp { f.new_vreg(pointer) } else { sp };
+        lowered = if has_bp { f.new_vreg(pointer) } else { sp };
         prologue.extend([
             Inst::new(konst, &[Operand::Def(amount), Operand::Imm(stack_size as i64)]),
             Inst::new(sub, &[Operand::Def(lowered), Operand::Use(read), Operand::Use(amount)]),
         ]);
-        if has_bp {
-            let mask = f.new_vreg(pointer);
-            prologue.extend([
-                Inst::new(konst, &[Operand::Def(mask), Operand::Imm(-(max_align as i64))]),
-                Inst::new(and, &[Operand::Def(sp), Operand::Use(lowered), Operand::Use(mask)]),
-            ]);
-        }
+    }
+    if has_bp {
+        let mask = f.new_vreg(pointer);
+        prologue.extend([
+            Inst::new(konst, &[Operand::Def(mask), Operand::Imm(-(max_align as i64))]),
+            Inst::new(and, &[Operand::Def(sp), Operand::Use(lowered), Operand::Use(mask)]),
+        ]);
     }
     // `FP` points to the bottom of the fixed-size locals, so frame offsets stay
     // positive.

@@ -60,3 +60,18 @@ define i32 @variable(i32 %n) {
   %r = add i32 %w, %scaled
   ret i32 %r
 }
+
+; a fixed slot and a variable-sized object that asks more than it
+define i32 @mixed(i32 %n) {
+  %a = alloca i32, align 32
+  %d = alloca i8, i32 %n, align 64
+  %x = call i32 @touch(ptr %a, i32 %n)
+  %y = call i32 @touch(ptr %d, i32 7)
+  %w = load volatile i32, ptr %a
+  %low = and i32 %x, 31
+  %low64 = and i32 %y, 63
+  %bad = or i32 %low, %low64
+  %scaled = mul i32 %bad, 1000000
+  %r = add i32 %w, %scaled
+  ret i32 %r
+}
