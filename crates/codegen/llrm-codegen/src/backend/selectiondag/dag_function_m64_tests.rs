@@ -1858,6 +1858,44 @@ fn an_m64_build_vector_with_undef_lanes_unpacks_no_undef_group() {
     assert_eq!((named("punpckldq"), named("punpcklqdq")), (1, 0));
 }
 
+/// A `<4 x float>` of four variables was a round trip through the stack; the
+/// pin's `LowerBUILD_VECTOR` joins them with `unpcklps` and a 64-bit unpack.
+#[test]
+fn an_m64_v4f32_build_vector_of_variables_is_unpcklps_not_the_stack() {
+    let (unpcklps, unpcklpd, stores) = float_build(["%a", "%b", "%c", "%d"]);
+    assert_eq!((unpcklps, unpcklpd, stores), (2, 1, 1));
+}
+
+/// A `<4 x float>` of constants is one constant-pool load: the float lanes
+/// were taken for variables, so each was loaded and unpacked (nbody_single O3
+/// 680,493 to 689,490 instructions).
+#[test]
+fn an_m64_v4f32_build_vector_of_constants_is_not_unpacked() {
+    let (unpcklps, unpcklpd, _) = float_build(["1.0", "2.0", "3.0", "4.0"]);
+    assert_eq!((unpcklps, unpcklpd), (0, 0));
+}
+
+fn float_build(lanes: [&str; 4]) -> (usize, usize, usize) {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let mut body = String::new();
+    for (at, lane) in lanes.iter().enumerate() {
+        let from = if at == 0 { "poison".to_owned() } else { format!("%v{}", at - 1) };
+        body += &format!("  %v{at} = insertelement <4 x float> {from}, float {lane}, i64 {at}\n");
+    }
+    let text = format!(
+        "{layout}define void @f(ptr %p, float %a, float %b, float %c, float %d) {{\n{body}  \
+         store <4 x float> %v3, ptr %p, align 16\n  ret void\n}}\n"
+    );
+    let module = llrm_mir::parse::module(&text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let named = |name: &str| {
+        done.body.insns().iter().filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name))).count()
+    };
+    (named("unpcklps"), named("unpcklpd"), named("movaps"))
+}
+
 /// A shuffle of two `<4 x i32>` or `<2 x i64>` that interleaves their low or
 /// high lanes was expanded to its lanes through the stack (eight moves and a
 /// reload); `lowerShuffleWithUNPCK` makes it one `punpck{l,h}{dq,qdq}`. A mask
