@@ -745,6 +745,25 @@ fn fmuladd_is_not_fused_on_baseline_x86_64() {
     assert!(!X86::of_cpu("x86-64").unwrap().fmuladd_is_fused());
 }
 
+/// A float vector of a count no power of two (the pin's 5-lane reciprocals of
+/// nbody_single) had no price, so its tree was dropped. The pin widens it to
+/// the next power of two and splits it into registers: `fdiv <5 x float>` is
+/// 78 (two `divps`), `fadd <5 x float>` 4, `fadd <3 x float>` 2, `fadd <7 x
+/// double>` 8; all from `opt -passes='print<cost-model>'` on x86-64.
+#[test]
+fn a_float_vector_of_an_odd_count_is_priced_as_the_widened_one() {
+    let cost = |op, lane, count| {
+        crate::tti_vector::float_arithmetic_cost(op, VectorTy { lane, count }, CostKind::RecipThroughput)
+            .map(|cost| cost.value)
+    };
+    assert_eq!(cost(ArithOp::FDiv, Ty::Float, 5), Some(78));
+    assert_eq!(cost(ArithOp::FDiv, Ty::Float, 3), Some(39));
+    assert_eq!(cost(ArithOp::FDiv, Ty::Float, 6), Some(78));
+    assert_eq!(cost(ArithOp::FAdd, Ty::Float, 5), Some(4));
+    assert_eq!(cost(ArithOp::FAdd, Ty::Float, 3), Some(2));
+    assert_eq!(cost(ArithOp::FAdd, Ty::Double, 7), Some(8));
+}
+
 /// A regeneration of the oracle came out in the script's batch order, not the
 /// committed one, and the diff against the tip was 4,596 lines for 72 new
 /// rows. The rows are sorted so a regeneration diffs only what changed.
