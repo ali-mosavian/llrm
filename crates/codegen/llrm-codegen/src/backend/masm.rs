@@ -2694,6 +2694,8 @@ fn built(
     // all).
     let mut closers: std::collections::BTreeMap<(Option<i64>, &Vec<crate::backend::shrinkwrap::Piece>), i64> =
         std::collections::BTreeMap::new();
+    let mut closer_pieces: std::collections::BTreeMap<i64, &Vec<crate::backend::shrinkwrap::Piece>> =
+        std::collections::BTreeMap::new();
     if let Some(wrap) = &wrap {
         for block in blocks.iter() {
             let last_printed = block.insns.iter().rev().find(|one| prints(one));
@@ -2703,7 +2705,9 @@ fn built(
                 (wrap.closes_after.get(&block.at), ends_in_jump, _falls_to(block, &procedure.name))
             {
                 let next = closers.len() as i64;
-                closers.entry((Some(fall), pieces)).or_insert(cold_at(&procedure.body) + 1 + (1 << 20) + next);
+                let at =
+                    *closers.entry((Some(fall), pieces)).or_insert(cold_at(&procedure.body) + 1 + (1 << 20) + next);
+                closer_pieces.insert(at, pieces);
             }
         }
     }
@@ -2739,7 +2743,12 @@ fn built(
             .and_then(
                 |pieces| {
                     let what = last_printed.and_then(|one| one.what.as_ref())?;
-                    closers.get(&(what.target, pieces)).copied()
+                    let at = closers.get(&(what.target, pieces)).copied();
+                    debug_assert!(
+                        at.is_none_or(|at| closer_pieces[&at] == pieces),
+                        "a shared epilogue takes back other pieces"
+                    );
+                    at
                 },
             );
         let to_shared = closer.is_none()
@@ -2918,7 +2927,13 @@ fn built(
                     // restore's other such edges go through.
                     let pieces = taken.cloned().unwrap_or_default();
                     let edge = match closers.get(&(what.target, &pieces)) {
-                        Some(&closer) => closer,
+                        Some(&closer) => {
+                            debug_assert!(
+                                closer_pieces[&closer] == &pieces,
+                                "a shared epilogue takes back other pieces"
+                            );
+                            closer
+                        }
                         None => split_edge(&procedure.body, &mut split_edges, what.target, pieces),
                     };
                     out.push(Item::owned(Semantics { target: Some(edge), ..what.clone() }));
