@@ -986,7 +986,24 @@ impl Builder<'_, '_, '_> {
                 self.entries.get(root).map(|e| e.kind.clone()),
                 self.failed
             );
-            if root < before || self.entries[root].kind == Kind::Gather || self.failed {
+            // A root with an entry no one prices is a gather, as the pin's
+            // failed root: it would drop the whole tree.
+            let unpriced = root >= before && !self.failed && {
+                let tree = Tree {
+                    entries: std::mem::take(&mut self.entries),
+                    block: self.block,
+                    pure_calls: Default::default(),
+                    reschedule: false,
+                    reduction: None,
+                };
+                let unpriced = (before..tree.entries.len()).any(|at| {
+                    tree.entries[at].kind != Kind::Gather
+                        && entry_cost(self.unit, self.function, &tree, at, &tree.entries[at], 1, self.tti).is_none()
+                });
+                self.entries = tree.entries;
+                unpriced
+            };
+            if unpriced || root < before || self.entries[root].kind == Kind::Gather || self.failed {
                 // The bundle is no tree: its entries go, no one reads them.
                 self.entries.truncate(before);
                 let kept: Vec<InstId> =

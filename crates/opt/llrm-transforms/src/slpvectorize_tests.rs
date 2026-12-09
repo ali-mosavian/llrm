@@ -857,3 +857,32 @@ store float %{}, ptr %o1, align 4\n  ret void\n}}\ndeclare float @llvm.fmuladd.f
     assert_eq!(text.matches("fdiv <3 x float>").count(), 1, "{text}");
     assert_eq!(text.matches("fdiv float").count(), 0, "{text}");
 }
+
+/// jpeg_single -O2 (x86_64): three `sitofp` scalars each splat across a
+/// 2-lane bundle made a root of three lanes, no one prices; the whole store
+/// tree was dropped (+126 instructions). An unpriced root is a gather: the
+/// three `fmul <2 x float>` stay.
+#[test]
+fn an_unpriced_splat_root_does_not_drop_the_tree_on_x86_64() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut text =
+        String::from("define void @f(ptr noalias %p, ptr noalias %o, i32 %n0, i32 %n1, i32 %n2) {\nentry:\n");
+    for i in 0..3 {
+        text += &format!("  %s{i} = sitofp i32 %n{i} to float\n");
+    }
+    for j in 0..4 {
+        text += &format!(
+            "  %a{j}p = getelementptr inbounds float, ptr %p, i64 {j}\n  %a{j} = load float, ptr %a{j}p, align 4\n  \
+%m{j}0 = fmul float %a{j}, %s0\n  %m{j}1 = fmul float %m{j}0, %s1\n  %m{j}2 = fmul float %m{j}1, %s2\n  \
+%o{j}p = getelementptr inbounds float, ptr %o, i64 {j}\n  store float %m{j}2, ptr %o{j}p, align 4\n"
+        );
+    }
+    text += "  ret void\n}\n";
+    let mut module = parsed(&text);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("fmul <4 x float>").count(), 3, "{text}");
+}
