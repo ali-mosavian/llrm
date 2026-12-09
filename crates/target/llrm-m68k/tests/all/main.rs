@@ -155,6 +155,7 @@ mod frame_indexed;
 mod frame_load_tst;
 mod frame_push;
 mod frame_push_each;
+mod funcspec_o3;
 mod function;
 mod function_fallthrough;
 mod g_lines;
