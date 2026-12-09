@@ -56,13 +56,14 @@
 //! gate, or the aggregate cost passes +1.0%. The pin's allocator order (row
 //! COMBINER-MC-OS-RA) would replace it.
 //!
-//! DEVIATE MC1 (owner anyisa, exit 2026-12-12): the trace is the
+//! DEVIATE MC1 (owner anyisa, exit 2026-12-31): the trace is the
 //! block alone. `MachineTraceMetrics`
 //! ([updatePhysDepsDownwards](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineTraceMetrics.cpp#L745))
 //! also follows predecessors and every physical register; here only the stack
 //! pointer around calls does, as a chain of `CALL_FRAME_LATENCY` per call, so
 //! two calls arrive in order (still O(n)). A value made outside the block has
-//! depth 0 and the latency of its definition. Exit: a trace analysis on LIR.
+//! depth 0 and the latency of its definition. Calls at depth 0, as the pin,
+//! measured +233 B net (23 cells; x86 O2, Os). Exit: a trace analysis on LIR.
 //!
 //! DEVIATE MC3 (owner anyisa, exit 2026-12-31): reads of a value are
 //! counted from the operands and phis of the body (`hasOneNonDBGUse`), and a

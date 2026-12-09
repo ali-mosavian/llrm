@@ -1,8 +1,11 @@
 """toolchain/clangbuild.sh names each clang tree for the sha it is built from."""
 
+import hashlib
 import os
 import subprocess
 from pathlib import Path
+
+import llrmbin
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "toolchain/clangbuild.sh"
@@ -36,17 +39,22 @@ def test_a_line_that_is_not_a_sha_is_refused(tmp_path):
     assert done.returncode == 2 and "not a commit sha" in done.stderr
 
 
-def test_the_open_watcom_tree_is_named_for_the_commit_it_is_built_from():
-    """The tree llrm-cc names `{ow}` is `ow-src-<ow-commit>`, with the library built in it: a bumped commit builds a new one, and the cache key (setup action) holds the script."""
+OW_SCRIPTS = ("toolchain/owclib.sh", "tools/build-ow-clib.sh", "tools/ow-clib-make.py")
+
+
+def test_the_open_watcom_tree_is_named_for_the_commit_and_the_scripts_that_build_it(monkeypatch):
+    """Named for the commit alone, a fixed build script never rebuilt a cached tree: its clib kept no `stricmp_` and C programs calling it did not link."""
     commit = (ROOT / "toolchain/owshim/ow-commit").read_text().strip()
-    env = {**os.environ, "XDG_CACHE_HOME": "/cache"}
-    done = subprocess.run(["sh", str(ROOT / "toolchain/owclib.sh"), "--print"], capture_output=True, text=True, env=env)
-    assert done.stdout.strip() == f"/cache/llrm/ow-src-{commit}"
+    recipe = hashlib.sha256(b"".join((ROOT / script).read_bytes() for script in OW_SCRIPTS)).hexdigest()[:12]
+    assert (ROOT / "toolchain/ow-clib-recipe").read_text().strip() == recipe, f"write {recipe} to toolchain/ow-clib-recipe"
+    monkeypatch.setenv("XDG_CACHE_HOME", "/cache")
+    done = subprocess.run(["sh", str(ROOT / "toolchain/owclib.sh"), "--print"], capture_output=True, text=True)
+    assert done.stdout.strip() == str(llrmbin.ow_tree()) == f"/cache/llrm/ow-src-{commit}-{recipe}"
 
 
 def test_the_setup_action_keys_the_forks_cache_on_the_scripts_that_build_the_library():
     action = (ROOT / ".github/actions/setup/action.yml").read_text()
-    for script in ("toolchain/owclib.sh", "tools/build-ow-clib.sh", "tools/ow-clib-make.py"):
+    for script in (*OW_SCRIPTS, "toolchain/ow-clib-recipe"):
         assert action.count(script) >= 2, script
 
 

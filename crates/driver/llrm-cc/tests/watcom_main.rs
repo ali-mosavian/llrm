@@ -562,3 +562,34 @@ fn the_wat_rows_take_incompatible_function_pointer_assignments_as_warnings() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The library's alias generators never ran: `stricmp` stopped the link with
+/// `stricmp_ is an undefined reference`, the library holding `_stricmp_` only.
+/// `_gcvt` is the math library's alias, the others the C library's.
+#[test]
+fn open_watcoms_other_names_link() {
+    for target in ["x86_16-wat", "x86_32-wat"] {
+        if !tools::needs(target) {
+            return;
+        }
+        let dir = scratch::dir(&format!("llrm-cc-wat-alias-{target}"));
+        std::fs::write(
+            dir.join("a.c"),
+            "#include <stdlib.h>\n#include <string.h>\n\
+             double d = 1.5;\nchar s[8] = \"Ab\";\n\
+             int main(void) { return stricmp(s, \"ab\") + strnicmp(s, \"AB\", 2) + strlwr(s)[0] + _gcvt(d, 3, s)[0]; }\n",
+        )
+        .unwrap();
+        let run = tools::cc(target)
+            .env("LLRM_LLC", tools::llc())
+            .env("LLRM_CC_BIN", env!("CARGO_BIN_EXE_llrm-cc-bin"))
+            .args(["-O2", "-mabi=watcom", "-o"])
+            .arg(dir.join("a.exe"))
+            .arg(dir.join("a.c"))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stdout) + String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{target}: {said}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -51,9 +51,7 @@ define void @copy_lane(ptr %p, ptr %q) {
 ; CHECK: pshufd xmm0, xmm0, -18
 ; CHECK-NEXT: movq rax, xmm0
 ; CHECK-LABEL: word proc
-; CHECK: pshufd xmm0, xmm0, -86
-; CHECK-NEXT: movd eax, xmm0
-; CHECK-NEXT: shr eax, 16
+; CHECK: pextrw eax, xmm0, 5
 ; CHECK-LABEL: byte proc
 ; CHECK: pshufd xmm0, xmm0, -1
 ; CHECK-NEXT: movd eax, xmm0

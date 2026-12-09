@@ -92,12 +92,13 @@ fn constant(
         && classes.available.contains(&ir::root(into.register))
 }
 
-/// `xor r, r`: the register zeroed by an instruction that reads only it (the
-/// pin's `MOV32r0` and `V_SET0` read nothing).
+/// `xor r, r`, `pcmpeqd r, r`: a constant made by an instruction that reads
+/// only its register (the pin's `MOV32r0`, `V_SET0`, `V_SETALLONES` read
+/// nothing).
 fn zeroes(what: &crate::model::ir::Semantics) -> bool {
     matches!(
         (what.dests.as_slice(), what.name.as_deref()),
-        ([Loc::Reg(into)], Some("xor" | "sub" | "pxor" | "xorps" | "xorpd"))
+        ([Loc::Reg(into)], Some("xor" | "sub" | "pxor" | "xorps" | "xorpd" | "pcmpeqd"))
             if !what.sources.is_empty()
                 && what.sources.iter().all(|source| matches!(source, Loc::Reg(from) if from.register == into.register))
     )
