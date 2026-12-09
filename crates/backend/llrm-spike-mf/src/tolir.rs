@@ -3443,6 +3443,58 @@ pub fn take_refusals() -> Vec<Refusal> {
     std::mem::take(&mut *REFUSALS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
 }
 
+/// What the last [`allocate_greedy_pinned`] left, for the next one to take
+/// when its coalesced body is the same (see [`with_decide_context`]).
+struct Decided1<C> {
+    context: u64,
+    input: MFunction<C>,
+    after: Coalesced,
+    result: (Assignment, Vec<(i32, C)>, MFunction<C>),
+}
+
+/// Everything greedy and `from_lir` read of a [`Converted`] that the pinned
+/// copies of `coalesce_pinned` can change (not the join map, which only
+/// [`Converted::joined`] reads).
+#[derive(PartialEq)]
+struct Coalesced {
+    body: LirBody,
+    orders: IndexMap<u32, Vec<RegId>>,
+    derived: IndexMap<u32, u32>,
+    unspillable: BTreeSet<u32>,
+    saved: Vec<RegId>,
+    origin: Vec<(usize, usize)>,
+    reachable: Vec<bool>,
+    size: bool,
+}
+
+thread_local! {
+    /// The caller's state that greedy reads besides its arguments, where it
+    /// lets [`allocate_greedy_pinned`] reuse an allocation; `None` where not.
+    static DECIDE_CONTEXT: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    static DECIDED: RefCell<Option<Box<dyn std::any::Any>>> = const { RefCell::new(None) };
+    static DECIDE_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Runs `body` with `context` standing for every input of the allocation
+/// that is not an argument (thread state the target's hooks read). Within it,
+/// an allocation of the same function whose coalesced body is the one the
+/// previous allocation ran on takes that allocation's result: the pinned
+/// copy modes often join alike (`Joined` and `JoinedAsValues`).
+pub fn with_decide_context<R>(
+    context: u64,
+    body: impl FnOnce() -> R,
+) -> R {
+    let was = DECIDE_CONTEXT.with(|one| one.replace(Some(context)));
+    let done = body();
+    DECIDE_CONTEXT.with(|one| one.set(was));
+    done
+}
+
+/// Allocations taken from the previous one since the last call.
+pub fn take_decide_hits() -> usize {
+    DECIDE_HITS.with(|one| one.replace(0))
+}
+
 fn allocate_greedy_pinned<T: Target>(
     function: &mut MFunction<T::Class>,
     registers: Regs,
@@ -3451,6 +3503,8 @@ fn allocate_greedy_pinned<T: Target>(
     prelude: Option<Prelude>,
 ) -> Result<(Assignment, Vec<(i32, T::Class)>), String> {
     use llrm_codegen::greedy::shadow::{Mode, decide_with_split};
+    let context = DECIDE_CONTEXT.with(std::cell::Cell::get).filter(|_| prelude.is_none());
+    let input = context.map(|_| function.clone());
     let mut converted = match prelude {
         None => to_lir::<T>(function, registers)?,
         Some(prelude) => {
@@ -3468,6 +3522,28 @@ fn allocate_greedy_pinned<T: Target>(
     if T::schedules_before_allocation() && !function.optnone && !llrm_support::env_flag!("LLRM_NO_PRESCHED") {
         converted.schedule(function, registers);
     }
+    let after = context.map(|_| Coalesced {
+        body: converted.body.clone(),
+        orders: converted.orders.clone(),
+        derived: converted.derived.clone(),
+        unspillable: converted.unspillable.clone(),
+        saved: converted.saved.clone(),
+        origin: converted.origin.clone(),
+        reachable: converted.reachable.clone(),
+        size,
+    });
+    if let (Some(context), Some(input), Some(after)) = (context, input.as_ref(), after.as_ref()) {
+        let taken = DECIDED.with(|last| {
+            let last = last.borrow();
+            let last = last.as_ref()?.downcast_ref::<Decided1<T::Class>>()?;
+            (last.context == context && last.input == *input && last.after == *after).then(|| last.result.clone())
+        });
+        if let Some((assignment, slots, done)) = taken {
+            DECIDE_HITS.with(|one| one.set(one.get() + 1));
+            *function = done;
+            return Ok((assignment, slots));
+        }
+    }
     let order = |value: u32| converted.order(value);
     let inputs = ShadowInputs { size, ..converted.inputs(registers, &order) };
     let mut frame = SpikeFrame::of(function);
@@ -3479,6 +3555,10 @@ fn allocate_greedy_pinned<T: Target>(
     let mut back = from_lir::<T>(function, &converted, &decided, registers)?;
     // `StackSlotColoring`: greedy gave each spilled value a slot of its own
     crate::spill::share_slots_counting(&mut back.function, &mut back.slots, &back.by_lane);
+    if let (Some(context), Some(input), Some(after)) = (context, input, after) {
+        let result = (back.assignment.clone(), back.slots.clone(), back.function.clone());
+        DECIDED.with(|last| *last.borrow_mut() = Some(Box::new(Decided1 { context, input, after, result })));
+    }
     *function = back.function;
     Ok((back.assignment, back.slots))
 }
