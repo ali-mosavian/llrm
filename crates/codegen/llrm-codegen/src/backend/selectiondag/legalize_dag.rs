@@ -439,9 +439,15 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         }
         let NodeData::Mem(info) = self.dag.node(node).data else { return None };
         let ext = info.ext?;
-        let (EVT::Simple(wide), EVT::Simple(mem)) = (self.dag.value_type(node), info.mem_vt) else { return None };
         let bits = info.mem_vt.size_in_bits();
-        if bits == 0 || bits % 8 == 0 || bits > 8 || self.tli.load_ext_action(ext, wide, mem) != Action::Promote {
+        if bits == 0 || bits % 8 == 0 || bits > 8 || !info.mem_vt.is_integer() {
+            return None;
+        }
+        // "Some targets pretend to have an `i1` loading operation": only an
+        // `i1` the target does not promote is left alone.
+        if let (EVT::Simple(wide), EVT::Simple(MVT::I1)) = (self.dag.value_type(node), info.mem_vt)
+            && self.tli.load_ext_action(ext, wide, MVT::I1) != Action::Promote
+        {
             return None;
         }
         let vt = self.dag.value_type(node);
@@ -451,8 +457,9 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         } else {
             super::actions::LoadExt::ExtLoad
         };
-        let narrow = MemInfo { mem_vt: EVT::I8, ext: None, ..info };
-        let byte = if vt == EVT::I8 {
+        let store_vt = EVT::integer(bits.next_multiple_of(8));
+        let narrow = MemInfo { mem_vt: store_vt, ext: None, ..info };
+        let byte = if vt == store_vt {
             self.dag.get_load(vt, chain, ptr, narrow)
         } else {
             self.dag.get_ext_load(kind, vt, chain, ptr, narrow)
@@ -460,7 +467,7 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         let ty = self.dag.get_value_type_node(info.mem_vt);
         let value = if ext == super::actions::LoadExt::SExtLoad {
             self.dag.get_node(ISD::SignExtendInReg, vt, &[byte, ty])
-        } else if ext == super::actions::LoadExt::ZExtLoad || vt == EVT::I8 {
+        } else if ext == super::actions::LoadExt::ZExtLoad || vt == store_vt {
             // `ExtType == ISD::ZEXTLOAD || NVT == Result.getValueType()`: all
             // the top bits are zero, which the optimizers are told.
             self.dag.get_node(ISD::AssertZext, vt, &[byte, ty])

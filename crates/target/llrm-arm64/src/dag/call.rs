@@ -520,7 +520,7 @@ impl TargetCalling for Aarch64Calling {
             if split {
                 arg_vt == EVT::integer(128) || arg_vt.is_vector()
             } else if arg_vt.is_vector() {
-                matches!(arg_vt.size_in_bits(), 64 | 128)
+                matches!(arg_vt.size_in_bits(), 16 | 32 | 64 | 128)
             } else {
                 (arg_vt.size_in_bits() <= 64 && (arg_vt.is_integer() || arg_vt.is_floating_point()))
                     || arg_vt == EVT::Simple(MVT::F128)
