@@ -1,4 +1,5 @@
 """The instruction count of a cell is one number whatever the binary is called and whatever shell runs it."""
+import json
 import os
 import shutil
 import subprocess
@@ -124,3 +125,57 @@ def test_every_column_has_the_same_unwind_tables():
     lines = clocks.compile_lines("/dist", FLAGGED, "O2")
     for column in ("gcc", "clang"):
         assert "-fno-asynchronous-unwind-tables" not in lines[column], column
+
+
+FUNCTIONS = "".join(f"int f{n}(int x) {{ return x + {n}; }}\n" for n in range(40)) + "int main(void) { return f0(0); }\n"
+
+
+def test_the_count_does_not_read_the_frames_a_column_emitted():
+    """A static program's start-up walks every FDE of the image: one object with 40 frames and one with none, of the same
+    code, read 2,000 instructions apart (atomic_rmw_loop -O3: ours +1,003 over the pin, with nine clones' frames, while
+    ours ran fewer instructions). Goes through `link_column`, which the matrix builds every column with."""
+    work = Path(tempfile.mkdtemp(prefix="clk"))
+    try:
+        source = work / "t.c"
+        source.write_text(FUNCTIONS)
+        counts, raw = {}, {}
+        for name, flag in (("with", "-fasynchronous-unwind-tables"), ("without", "-fno-asynchronous-unwind-tables")):
+            obj, exe, bare = work / f"{name}.o", work / name, work / f"{name}.raw"
+            subprocess.run(["gcc", "-O0", flag, "-c", str(source), "-o", str(obj)], check=True)
+            subprocess.run(["gcc", "-static", "-no-pie", "-o", str(bare), str(obj)], check=True)
+            raw[name] = clocks.count(bare)
+            assert clocks.link_column(obj, exe, extra=[])
+            counts[name] = clocks.count(exe)
+        assert raw["with"] != raw["without"], "the fixture must show the drift it guards against"
+        assert counts["with"] == counts["without"]
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def test_a_delta_inside_the_perf_spread_is_within_noise_through_the_matrix_path(monkeypatch):
+    """perf read one binary 142592..142620 from run to run (28 apart). Over a 142,560 base a net count of 32 against 60 (ours
+    against a bar of 40) read as a win then a loss on no code change. Goes through `main` (`build`, `link_column`, `measure`)."""
+    monkeypatch.setattr(clocks, "compile_lines", lambda dist, source, level: {c: ["gcc", "-O1"] for c in ("ours", "gcc", "clang")})
+    work = Path(tempfile.mkdtemp(prefix="clk"))
+    try:
+        source = work / "t.c"
+        source.write_text(PROGRAM)
+        runs = []
+        for name, ours in (("a", [142592, 142620, 142600]), ("b", [142620, 142620, 142620])):
+            # call order: three base columns, then ours, gcc and clang of the one cell, three readings each
+            readings = iter([142560] * 9 + ours + [142600] * 6)
+            monkeypatch.setattr(clocks, "perf_once", lambda home, r=readings: next(r))
+            out = work / f"{name}.json"
+            assert clocks.main(["/dist", "O1", str(out), str(source)]) == 0
+            runs.append(json.loads(out.read_text())["rows"])
+        assert runs[0]["t"]["ours"]["max"] - runs[0]["t"]["ours"]["instr"] == 28, "the spread is reported"
+        assert runs[0]["t"]["ours"]["ir"] == runs[1]["t"]["ours"]["ir"], "the near cell is re-read with callgrind"
+        assert clocks.verdicts(*runs) == {"gained": [], "lost": [], "moved": []}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def test_a_perf_delta_under_the_floor_is_not_a_claim():
+    base = {"c": {"ours": {"instr": 32, "max": 60}, "gcc": {"instr": 40}, "clang": {"instr": 40}}}
+    new = {"c": {"ours": {"instr": 60, "max": 60}, "gcc": {"instr": 40}, "clang": {"instr": 40}}}
+    assert clocks.verdicts(base, new) == {"gained": [], "lost": [], "moved": []}
