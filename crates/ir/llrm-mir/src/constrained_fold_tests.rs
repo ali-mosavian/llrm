@@ -5,6 +5,9 @@ use crate::parse;
 const DECLARES: &str = "declare fp128 @llvm.experimental.constrained.fpext.f128.f32(float, metadata) strictfp
 declare double @llvm.experimental.constrained.fpext.f64.f32(float, metadata) strictfp
 declare float @llvm.experimental.constrained.fptrunc.f32.f128(fp128, metadata, metadata) strictfp
+declare fp128 @llvm.experimental.constrained.sitofp.f128.i32(i32, metadata, metadata) strictfp
+declare float @llvm.experimental.constrained.sitofp.f32.i64(i64, metadata, metadata) strictfp
+declare double @llvm.experimental.constrained.uitofp.f64.i64(i64, metadata, metadata) strictfp
 ";
 
 /// The constant `simplify_instruction` makes of `%r`, as its kind; None where
@@ -70,4 +73,36 @@ fn a_nan_is_left_to_run() {
         "  %r = call fp128 @llvm.experimental.constrained.fpext.f128.f32(float 0x7FF8000000000000, {STRICT}) strictfp\n"
     ));
     assert_eq!(kind, None);
+}
+
+/// `(long double)0` under FENV_ACCESS stayed a `__floatsitf` call (14
+/// instructions each, `x < 0` in QB's `fabsx` among them: +20M of dbl_fn's
+/// 3.86G at -O3).
+#[test]
+fn an_exact_integer_converts_under_dynamic_rounding_and_strict_exceptions() {
+    let call = |ty: &str, f: &str, from: &str, v: i64| {
+        format!(
+            "  %r = call {ty} @llvm.experimental.constrained.{f}.i{from}(i{from} {v}, {DYNAMIC}, {STRICT}) strictfp\n"
+        )
+    };
+    for v in [0, 1, -1] {
+        let kind = folded(&call("fp128", "sitofp.f128", "32", v));
+        assert!(matches!(kind, Some(ConstantKind::Float128(_))), "{v}: {kind:?}");
+    }
+    let kind = folded(&call("float", "sitofp.f32", "64", -16777216));
+    assert!(matches!(kind, Some(ConstantKind::Float(bits)) if f32::from_bits(bits as u32) == -16777216.0), "{kind:?}");
+    let kind = folded(&call("double", "uitofp.f64", "64", 1 << 53));
+    assert!(matches!(kind, Some(ConstantKind::Float(bits)) if f64::from_bits(bits) == 9007199254740992.0), "{kind:?}");
+}
+
+/// An integer wider than the format's digits rounds and raises inexact: the
+/// call stays for the hardware's flags.
+#[test]
+fn an_inexact_integer_conversion_keeps_its_call() {
+    let call = |ty: &str, f: &str, v: i64| {
+        format!("  %r = call {ty} @llvm.experimental.constrained.{f}.i64(i64 {v}, {DYNAMIC}, {STRICT}) strictfp\n")
+    };
+    assert_eq!(folded(&call("float", "sitofp.f32", 16777217)), None);
+    assert_eq!(folded(&call("float", "sitofp.f32", -16777217)), None);
+    assert_eq!(folded(&call("double", "uitofp.f64", (1 << 60) + 1)), None);
 }
