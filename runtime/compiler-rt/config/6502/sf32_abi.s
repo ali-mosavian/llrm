@@ -1,12 +1,10 @@
-; Entry points of the f32 arithmetic for the llrm-6502 convention (A:X first): a in A:X (low word) and rc2:rc3
-; (high word), b in rc4:rc5 and rc6:rc7; result A:X:rc2:rc3.
+; The operand shuffle of the f32 entry points (sf32_add.s, sf32_sub.s, sf32_mul.s, sf32_div.s) for the llrm-6502 convention (A:X first): a in A:X
+; (low word) and rc2:rc3 (high word), b in rc4:rc5 and rc6:rc7; result A:X:rc2:rc3.
 ; The cores in sf32.s and sf32_muldiv.s read a from rc2..rc5 and b whole from rc6..rc9, and rc8/rc9 belong to the
-; caller, so these shims move the words up (Y only: A and X carry a's low word until the last two stores) and give
-; the old rc8/rc9 back.
+; caller, so in89 moves the words up (Y only: A and X carry a's low word until the last two stores) and out89 gives the old rc8/rc9 back.
 
 .setcpu "6502"
-.import sf_add_c, sf_sub_c, sf_mul_c, sf_div_c
-.export __addsf3, __subsf3, __mulsf3, __divsf3
+.export in89, out89
 
 rc2 = $82
 rc3 = $83
@@ -23,21 +21,6 @@ sv9:    .res 1
 
 .segment "CODE"
 
-__addsf3:
-    jsr in89
-    jsr sf_add_c
-    jmp out89
-__subsf3:
-    jsr in89
-    jsr sf_sub_c
-    jmp out89
-__mulsf3:
-    jsr in89
-    jsr sf_mul_c
-    jmp out89
-__divsf3:
-    jsr in89
-    jsr sf_div_c
 out89:
     sta rc4                 ; result bytes A:X:rc2:rc3 stay, rc4 is scratch
     lda sv8
