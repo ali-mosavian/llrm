@@ -791,7 +791,10 @@ fn very_cheap_vectorizing_is_opt_in() {
 #[test]
 fn the_watcom_regcall_row_places_inreg_and_a_regparm_build_under_watcom_does_not() {
     let table = targets(TARGETS).unwrap();
-    assert!(places_inreg(&table["x86_32-wat"], &built("-c x.c")));
+    let marked = "define x86_regcallcc i32 @__regcall3__f(i32 inreg %x) {";
+    assert!(register_parameter(marked, &table["x86_32-wat"]).is_none());
+    assert!(register_parameter(marked, &table["x86_32-linux"]).is_some());
+    assert!(register_parameter("define i32 @f(i32 inreg %x) {", &table["x86_32-wat"]).is_some());
     assert!(!places_inreg(&table["x86_32-linux"], &built("-mabi=watcom -mregparm=3 -c x.c")));
     assert!(places_inreg(&table["x86_32-linux"], &built("-mabi=sysv -c x.c")));
 }

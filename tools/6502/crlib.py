@@ -3,7 +3,7 @@
 source file, pulled by an undefined symbol (`tests/rt_index.sh` says which file defines it). Static helpers stay inside their file's object.
 Groups (tests/fp_sources.sh): int64 (one routine per file), f32, f32_64, f64, clz (__clzsi2, called by the -O2 6502 config). int32.c is not linked: the compiler calls the 32-bit helpers
 in mos_rt.s with their own convention."""
-import re, subprocess, threading, tomllib
+import re, subprocess, threading
 from pathlib import Path
 
 GROUPS = ["int64", "f32", "f32_64", "f64", "clz"]
@@ -43,15 +43,6 @@ def index(rt):
                             _INDEX[rt][symbol.strip()] = file
         return _INDEX[rt]
 
-def for_every_level(rt, text):
-    """A compiled member's text with the speed names of `routines.toml` `[compact_bytes]` back. The compiler renames those calls where bytes
-    are counted, and a member is built -Os, but one archive serves every program level: the f64 routines called the bit-loop shifts and
-    long_double_arguments ran 18% more clocks at -O2."""
-    table = rt.parents[1] / "crates/target/llrm-6502/src/machines/routines.toml"
-    for speed, compact in tomllib.loads(table.read_text())["compact_bytes"].items():
-        text = re.sub(rf"\b{compact}\b", speed, text)
-    return text
-
 def member(rt, cc, file, flags, target="6502-sim65"):
     """ca65 text of `file` compiled for the 6502 with `flags` (the program's level), cached. Exports are cut to the globals the index names:
     llrm-cc exports statics too, and two members would then define the same helper."""
@@ -70,7 +61,7 @@ def member(rt, cc, file, flags, target="6502-sim65"):
     def exports(m):
         names = [n.strip() for n in m.group(1).split(",") if n.strip() in keep]
         return ".export " + ", ".join(names) if names else ""
-    text = for_every_level(rt, re.sub(r"^\.export (.*)$", exports, done.stdout, flags=re.M))
+    text = re.sub(r"^\.export (.*)$", exports, done.stdout, flags=re.M)
     with _LOCK:
         _MEMBERS[key] = text
     return text
