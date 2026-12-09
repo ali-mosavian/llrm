@@ -763,11 +763,8 @@ pub fn parse(argv: &[String]) -> Result<(Option<String>, Job), String> {
             build.clang.push(if level == "max" { "-O3".to_owned() } else { flag.to_owned() });
         } else if flag.starts_with("-mabi=") {
             // The backend's convention (clang's own -mabi is for other
-            // targets); it follows the table's. Open Watcom's `char` is
-            // unsigned, whatever the target's clang default.
-            if flag == "-mabi=watcom" && !argv.iter().any(|one| one == "-fsigned-char") {
-                build.clang.push("-funsigned-char".to_owned());
-            }
+            // targets); it follows the table's. Only the convention: Open
+            // Watcom's unsigned `char` is the source's -funsigned-char.
             // Nib's generated header spells the convention `__watcall`, which
             // the rows without watcom.h do not know; watcom.h redefines it.
             if flag == "-mabi=watcom" {

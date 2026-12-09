@@ -238,21 +238,26 @@ fn the_flat_dos_row_reads_far_and_huge_and_names_the_text_screen() {
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
 }
 
-/// Plain `char` is signed on the DOS rows and unsigned under `-mabi=watcom`, as
-/// llrm-cc had it: a stored 251 read -5 where watcom_far_sum.c wants 251 (it
-/// printed 1229 for 1485), and copy_runs.c wants the signed sum.
+/// Plain `char` is signed on the DOS rows under every ABI, the Watcom one too,
+/// and unsigned where the source says `-funsigned-char`: a stored 251 reads -5
+/// where watcom_far_sum.c wants 251 (it printed 1229 for 1485), and copy_runs.c
+/// wants the signed sum.
 #[test]
-fn plain_char_is_unsigned_only_under_the_watcom_abi() {
+fn plain_char_is_unsigned_only_where_the_source_says_so() {
     let dir = scratch::dir("llrm-cc-char");
     std::fs::write(dir.join("a.c"), "int f(char *p) { return *p; }\n").unwrap();
     for (row, plain) in [("x86_16-dos", "-mabi=cdecl"), ("x86_32-dos", "-mabi=sysv")] {
         if !tools::needs(row) {
             continue;
         }
-        for (abi, unsigned) in [(plain, false), ("-mabi=watcom", true)] {
+        for (abi, unsigned_char, unsigned) in
+            [(plain, None, false), ("-mabi=watcom", None, false), ("-mabi=watcom", Some("-funsigned-char"), true)]
+        {
             let run = tools::cc(row)
                 .env("LLRM_LLC", tools::llc())
-                .args(["-O1", "-w", abi, "-S", "-o"])
+                .args(["-O1", "-w", abi])
+                .args(unsigned_char)
+                .args(["-S", "-o"])
                 .arg(dir.join("a.s"))
                 .arg(dir.join("a.c"))
                 .output()
