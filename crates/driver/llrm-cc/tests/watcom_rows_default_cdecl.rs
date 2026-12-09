@@ -158,3 +158,48 @@ int main(void)
     }
     assert_eq!(printed, "12345 54321 2 8");
 }
+
+/// Open Watcom's library calls a comparator by `__watcall`. Under the cdecl
+/// default an unmarked one compiled (m32 without a word) and `qsort` returned
+/// the array unsorted, `41523`. It is refused, as Watcom refuses it; marked, or
+/// under `-mabi=watcom`, it sorts.
+#[test]
+fn a_callback_in_another_convention_is_refused_not_called_wrongly() {
+    let program = |marker: &str| {
+        format!(
+            r#"#include <stdio.h>
+#include <stdlib.h>
+static int {marker} up(const void *a, const void *b) {{ return *(const int *)a - *(const int *)b; }}
+int main(void)
+{{
+    static int v[5] = {{ 4, 1, 5, 2, 3 }};
+    qsort(v, 5, sizeof *v, up);
+    printf("%d%d%d%d%d\n", v[0], v[1], v[2], v[3], v[4]);
+    return 0;
+}}
+"#
+        )
+    };
+    for (row, machine) in [("x86_16-wat", "x86-m16"), ("x86_32-wat", "x86-m32")] {
+        if !tools::needs(row) {
+            continue;
+        }
+        let dir = scratch::dir(&format!("llrm-cc-callback-{row}"));
+        let c = dir.join("p.c");
+        std::fs::write(&c, program("")).unwrap();
+        let refused = tools::cc(row)
+            .env("LLRM_LLC", tools::llc())
+            .args(["-O2", "-c", "-o"])
+            .arg(dir.join("p.obj"))
+            .arg(&c)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&refused.stderr);
+        assert!(!refused.status.success() && said.contains("incompatible function pointer types"), "{row}: {said}");
+        let _ = std::fs::remove_dir_all(&dir);
+        for (marker, flags) in [("__watcall", &[][..]), ("", &["-mabi=watcom"][..])] {
+            let Some((_, printed)) = built_from(&program(marker), row, machine, flags) else { continue };
+            assert_eq!(printed, "12345", "{row} {marker} {flags:?}");
+        }
+    }
+}
