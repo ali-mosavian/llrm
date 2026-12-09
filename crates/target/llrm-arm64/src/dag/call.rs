@@ -537,25 +537,6 @@ impl TargetCalling for Aarch64Calling {
         if outs.iter().any(|&(vt, _, _, variadic, ..)| variadic && vt.is_vector()) {
             return Err("an arm64 vector argument of a variadic call");
         }
-        // Darwin packs a stack argument by its size; the vector and block
-        // placements there are not checked against the pin.
-        if !self.linux {
-            let unchecked = |parts: &[Part]| {
-                let (locations, _) = place(parts, false);
-                parts
-                    .iter()
-                    .zip(locations)
-                    .any(
-                        |(part, location)| {
-                            let on_stack = matches!(location, Location::Stack { .. });
-                            (part.0.is_vector() && on_stack) || (part.6 != Consecutive::No && on_stack)
-                        },
-                    )
-            };
-            if unchecked(&outs) || unchecked(&ins) {
-                return Err("an arm64 vector or array argument on Darwin's stack");
-            }
-        }
         if !outs.iter().chain(&ins).all(|&(vt, arg_vt, split, ..)| integer(vt) && known(arg_vt, split)) {
             return Err("an arm64 argument or result that is no integer or float");
         }
