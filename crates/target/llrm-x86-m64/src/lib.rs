@@ -519,6 +519,7 @@ impl llrm_target::Target for M64 {
                             // the mask select.
                             vector_compares: true,
                             // DEVIATE LV-BW (owner x86-m64): see Tuning.
+                            interleave_groups: true,
                             maximize_vector_bandwidth: true,
                             // LI-18 (owner llrm-target-x86-m64-b): `bsr`/`bsf`
                             // are one instruction.
