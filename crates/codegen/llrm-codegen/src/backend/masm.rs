@@ -2687,6 +2687,30 @@ fn built(
             }
         }
     }
+    // A path that falls into the restore after taking its pieces back is the
+    // split block the restore's other paths would make: one that jumps to the
+    // restore with the same pieces goes to the start of that epilogue instead
+    // of carrying a copy (`tryToSplitRestore` makes one block for them
+    // all).
+    let mut closers: std::collections::BTreeMap<(Option<i64>, &Vec<crate::backend::shrinkwrap::Piece>), i64> =
+        std::collections::BTreeMap::new();
+    let mut closer_pieces: std::collections::BTreeMap<i64, &Vec<crate::backend::shrinkwrap::Piece>> =
+        std::collections::BTreeMap::new();
+    if let Some(wrap) = &wrap {
+        for block in blocks.iter() {
+            let last_printed = block.insns.iter().rev().find(|one| prints(one));
+            let ends_in_jump =
+                last_printed.is_some_and(|one| one.what.as_ref().is_some_and(|what| what.op == Operation::Jump));
+            if let (Some(pieces), false, Ok(Some(fall))) =
+                (wrap.closes_after.get(&block.at), ends_in_jump, _falls_to(block, &procedure.name))
+            {
+                let next = closers.len() as i64;
+                let at =
+                    *closers.entry((Some(fall), pieces)).or_insert(cold_at(&procedure.body) + 1 + (1 << 20) + next);
+                closer_pieces.insert(at, pieces);
+            }
+        }
+    }
     let mut out: Vec<Item> = line.map(&mut marked).into_iter().chain(arrived).chain(cells).chain(entry_items).collect();
     let body_from = out.len();
     // An item or two per instruction, a label and an alignment per block, and
@@ -2714,19 +2738,36 @@ fn built(
         let taken = wrap.as_ref().and_then(|wrap| wrap.closes_taken.get(&block.at));
         let ends_in_jump =
             last_printed.is_some_and(|one| one.what.as_ref().is_some_and(|what| what.op == Operation::Jump));
-        let to_shared = closing.is_some_and(|pieces| {
-            ends_in_jump
-                && last_printed
-                    .and_then(|one| one.what.as_ref())
-                    .is_some_and(|what| edge_users.get(&(what.target, pieces)).is_some_and(|&users| users > 1))
-        });
-        let mut closed = to_shared;
+        let closer = closing
+            .filter(|_| ends_in_jump)
+            .and_then(
+                |pieces| {
+                    let what = last_printed.and_then(|one| one.what.as_ref())?;
+                    let at = closers.get(&(what.target, pieces)).copied();
+                    debug_assert!(
+                        at.is_none_or(|at| closer_pieces[&at] == pieces),
+                        "a shared epilogue takes back other pieces"
+                    );
+                    at
+                },
+            );
+        let to_shared = closer.is_none()
+            && closing.is_some_and(|pieces| {
+                ends_in_jump
+                    && last_printed
+                        .and_then(|one| one.what.as_ref())
+                        .is_some_and(|what| edge_users.get(&(what.target, pieces)).is_some_and(|&users| users > 1))
+            });
+        let mut closed = to_shared || closer.is_some();
         let mut top = index > 0;
         let mut first_lined = true;
         for one in &block.insns {
-            if let Some(pieces) = closing
-                .filter(|_| ends_in_jump && !to_shared && last_printed.is_some_and(|last| Arc::ptr_eq(last, one)))
-            {
+            if let Some(pieces) = closing.filter(|_| {
+                ends_in_jump
+                    && !to_shared
+                    && closer.is_none()
+                    && last_printed.is_some_and(|last| Arc::ptr_eq(last, one))
+            }) {
                 out.extend(sequences.close(pieces, true).into_iter().map(Item::owned));
                 out.extend(wrapped_frame.then_some(Item::Mark(Mark::Closed)));
                 closed = true;
@@ -2871,6 +2912,9 @@ fn built(
                         callee: callee.name.clone(),
                     });
                 }
+                Operation::Jump if closer.is_some() && last_printed.is_some_and(|last| Arc::ptr_eq(last, one)) => {
+                    out.push(Item::owned(Semantics { target: closer, ..what.clone() }));
+                }
                 Operation::Jump if to_shared && last_printed.is_some_and(|last| Arc::ptr_eq(last, one)) => {
                     let pieces = closing.cloned().unwrap_or_default();
                     let edge = split_edge(&procedure.body, &mut split_edges, what.target, pieces);
@@ -2882,7 +2926,16 @@ fn built(
                     // pieces back (`tryToSplitRestore`): the one block the
                     // restore's other such edges go through.
                     let pieces = taken.cloned().unwrap_or_default();
-                    let edge = split_edge(&procedure.body, &mut split_edges, what.target, pieces);
+                    let edge = match closers.get(&(what.target, &pieces)) {
+                        Some(&closer) => {
+                            debug_assert!(
+                                closer_pieces[&closer] == &pieces,
+                                "a shared epilogue takes back other pieces"
+                            );
+                            closer
+                        }
+                        None => split_edge(&procedure.body, &mut split_edges, what.target, pieces),
+                    };
                     out.push(Item::owned(Semantics { target: Some(edge), ..what.clone() }));
                 }
                 _ => out.push(Item::Semantics(std::borrow::Cow::Borrowed(what))),
@@ -2903,6 +2956,11 @@ fn built(
             }
         }
         if let Some(pieces) = closing.filter(|_| !closed) {
+            if let Ok(Some(fall)) = _falls_to(block, &procedure.name)
+                && let Some(&at) = closers.get(&(Some(fall), pieces))
+            {
+                out.push(Item::Label(Label { name: label(number, at) }));
+            }
             out.extend(sequences.close(pieces, true).into_iter().map(Item::owned));
             out.extend(wrapped_frame.then_some(Item::Mark(Mark::Closed)));
         }
