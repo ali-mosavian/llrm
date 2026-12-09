@@ -314,7 +314,7 @@ impl Builder<'_, '_, '_> {
         if lanes.iter().any(|lane| {
             self.inst_of(*lane)
                 .and_then(|inst| self.made.get(&inst))
-                .is_some_and(|entry| !(self.shuffles && self.entries[*entry].kind == Kind::Phi))
+                .is_some_and(|entry| self.entries[*entry].kind != Kind::Phi)
         }) {
             self.failed = true;
         }
@@ -794,8 +794,11 @@ impl Builder<'_, '_, '_> {
         }
         // The same bundle as one made: its vector is used again.
         if let Some(inst) = self.inst_of(first_lane)
-            && let Some(&entry) = self.made.get(&inst)
-            && self.entries[entry].lanes == lanes
+            && self.made.contains_key(&inst)
+            && let Some(entry) = self
+                .entries
+                .iter()
+                .position(|entry| entry.kind != Kind::Gather && entry.insts.contains(&inst) && entry.lanes == lanes)
         {
             return entry;
         }
@@ -926,6 +929,90 @@ impl Builder<'_, '_, '_> {
             self.entries[entry].operands = children;
         }
         entry
+    }
+
+    /// `tryToVectorizeSplatGatheredScalars`: the scalars a bundle reads as a
+    /// broadcast, of one operation, are roots of their own that nothing reads
+    /// but the gathers, which take their lanes by a shuffle of the root.
+    fn splat_roots(&mut self) {
+        if self.failed {
+            return;
+        }
+        let mut groups: Vec<(String, TypeId, Vec<InstId>)> = Vec::new();
+        for at in 0..self.entries.len() {
+            let gather = &self.entries[at];
+            if gather.kind != Kind::Gather
+                || gather.source.is_some()
+                || gather.lanes.iter().any(|lane| *lane != gather.lanes[0])
+                || !self.entries.iter().any(|user| user.kind != Kind::Gather && user.operands.contains(&at))
+            {
+                continue;
+            }
+            let Some(inst) = self.inst_of(gather.lanes[0]) else { continue };
+            let data = self.function.instruction(inst);
+            if data.result.is_none()
+                || self.made.contains_key(&inst)
+                || matches!(
+                    data.opcode,
+                    Opcode::ExtractElement | Opcode::InsertElement | Opcode::ShuffleVector(_)
+                )
+            {
+                continue;
+            }
+            let key = format!("{:?}", data.opcode);
+            match groups.iter_mut().find(|(one, ty, _)| *one == key && *ty == data.ty) {
+                Some((_, _, insts)) => {
+                    if !insts.contains(&inst) {
+                        insts.push(inst);
+                    }
+                }
+                None => groups.push((key, data.ty, vec![inst])),
+            }
+        }
+        for (_, ty, insts) in groups {
+            if insts.len() < 2 {
+                continue;
+            }
+            let lanes: Vec<Operand> = insts.iter().map(|inst| result_of(self.function, *inst)).collect();
+            let before = self.entries.len();
+            let failed = self.failed;
+            self.failed = false;
+            let root = self.build(lanes, 0);
+            llrm_support::debug!(
+                "slp",
+                "splat group x{}: root {} kind {:?} failed {}",
+                insts.len(),
+                root,
+                self.entries.get(root).map(|e| e.kind.clone()),
+                self.failed
+            );
+            if root < before || self.entries[root].kind == Kind::Gather || self.failed {
+                // The bundle is no tree: its entries go, no one reads them.
+                self.entries.truncate(before);
+                let kept: Vec<InstId> =
+                    self.made.iter().filter(|(_, entry)| **entry < before).map(|(inst, _)| inst).collect();
+                self.made = kept.into_iter().map(|inst| (inst, self.made[&inst])).collect();
+            }
+            self.failed = failed;
+            let _ = ty;
+        }
+        // A broadcast of a root's scalar reads the root's vector.
+        for at in 0..self.entries.len() {
+            let gather = &self.entries[at];
+            if gather.kind != Kind::Gather
+                || gather.source.is_some()
+                || gather.lanes.iter().any(|lane| *lane != gather.lanes[0])
+            {
+                continue;
+            }
+            let Some(inst) = self.inst_of(gather.lanes[0]) else { continue };
+            let Some(&root) = self.made.get(&inst) else { continue };
+            let reads = &self.entries[root];
+            let orphan = !self.entries.iter().any(|user| user.operands.contains(&root));
+            if orphan && reads.kind != Kind::Gather && reads.kind != Kind::Phi {
+                self.entries[at].source = Some(root);
+            }
+        }
     }
 
     /// The incoming blocks of the first phi and, for each, the value every
@@ -1089,6 +1176,7 @@ pub(crate) fn try_window(
         builder.made.insert(*store, 0);
     }
     let child = builder.build(values, 1);
+    builder.splat_roots();
     builder.entries[0].operands = vec![child];
     // `isFullyVectorizableTinyTree`: stores of one value repeated are a tree,
     // a broadcast; any other gather under a store is not.
@@ -1144,6 +1232,7 @@ pub(crate) fn try_phis(
         shuffles: true,
     };
     let root = builder.build(values, 0);
+    builder.splat_roots();
     if builder.failed || root != 0 || builder.entries[0].kind != Kind::Phi {
         llrm_support::debug!(
             "slp",
@@ -1231,6 +1320,7 @@ pub(crate) fn try_seeds(
         shuffles: false,
     };
     let root = builder.build(values, 0);
+    builder.splat_roots();
     if builder.failed || root != 0 || builder.entries[0].kind == Kind::Gather {
         llrm_support::debug!("slp", "seed tree x{}: no tree", seeds.len());
         return None;
@@ -1309,6 +1399,7 @@ pub(crate) fn try_inserts(
         builder.made.insert(*insert, 0);
     }
     let child = builder.build(values, 1);
+    builder.splat_roots();
     builder.entries[0].operands = vec![child];
     if builder.failed || builder.entries.len() < 2 {
         llrm_support::debug!("slp", "insert tree x{}: no tree", inserts.len());
@@ -1498,6 +1589,7 @@ pub(crate) fn try_reduction(
         builder.made.insert(*link, 0);
     }
     let child = builder.build(values.to_vec(), 1);
+    builder.splat_roots();
     builder.entries[0].operands = vec![child];
     if builder.failed || builder.entries.len() < 2 || builder.entries[child].kind == Kind::Gather {
         llrm_support::debug!(
@@ -2150,17 +2242,18 @@ fn source_mask(
     entry: &Entry,
 ) -> Vec<i32> {
     let source = &tree.entries[entry.source.expect("a shuffled gather")];
-    entry
-        .lanes
-        .iter()
-        .map(|lane| {
-            source
-                .insts
-                .iter()
-                .position(|inst| function.instruction(*inst).result.map(Operand::Value) == Some(*lane))
-                .expect("a lane of the source bundle") as i32
-        })
-        .collect()
+    let place = |lane: &Operand| {
+        source
+            .insts
+            .iter()
+            .position(|inst| function.instruction(*inst).result.map(Operand::Value) == Some(*lane))
+            .expect("a lane of the source bundle") as i32
+    };
+    if entry.reuse.is_empty() {
+        entry.lanes.iter().map(place).collect()
+    } else {
+        entry.reuse.iter().map(|at| place(&entry.lanes[*at as usize])).collect()
+    }
 }
 
 /// `getEntryCost`: the vector of `entry` less its scalars.
@@ -2323,7 +2416,14 @@ fn entry_cost(
             }
             Kind::Gather if entry.source.is_some() => {
                 let mask = source_mask(function, tree, entry);
-                slpgather::shuffle_cost(tti, kind, vector, &mask)?
+                let source = &tree.entries[entry.source.expect("a source")];
+                if source.width() == entry.width() {
+                    slpgather::shuffle_cost(tti, kind, vector, &mask)?
+                } else {
+                    // A lane of a wider vector, repeated: a broadcast.
+                    let wide = VectorTy { lane, count: entry.width() as u32 };
+                    slpgather::shuffle_cost(tti, kind, wide, &vec![0; entry.width()])?
+                }
             }
             Kind::Gather => slpgather::gather_cost(tti, kind, lane, &entry.lanes, &entry.reuse)?,
             // `getEntryCost`, `Instruction::PHI`: the vector phi costs what the
@@ -2515,6 +2615,14 @@ pub(crate) fn emit(
         }
     }
     visit(tree, 0, &mut order);
+    // The roots of the splat scalars: no entry reads them but a shuffled
+    // gather.
+    for at in 1..tree.entries.len() {
+        let read = tree.entries.iter().any(|one| one.operands.contains(&at));
+        if !read && tree.entries[at].kind != Kind::Gather && !order.contains(&at) {
+            visit(tree, at, &mut order);
+        }
+    }
     // Read before any scalar is replaced.
     let masks: Vec<Vec<i32>> = tree
         .entries
@@ -2802,7 +2910,9 @@ pub(crate) fn emit(
     // block after its operand's, so the rest are taken again.
     erase_unread(function, tree_insts);
     // The vectors stand where the block's order and what they read allow.
-    if tree.entries[0].kind == Kind::Insert || tree.reschedule {
+    let roots_apart = (1..tree.entries.len())
+        .any(|at| tree.entries[at].kind != Kind::Gather && !tree.entries.iter().any(|one| one.operands.contains(&at)));
+    if tree.entries[0].kind == Kind::Insert || tree.reschedule || roots_apart {
         reschedule(function, tree, &blocks, &position);
     }
     let _ = ValueId(0);
@@ -2904,7 +3014,8 @@ fn shuffled(
     mask: &[i32],
 ) -> Operand {
     let ty = vector_of(context, entry.lane_ty, mask.len());
-    let poison = Operand::Constant(context.constant(Constant { ty, kind: ConstantKind::Poison }));
+    let source_ty = function.operand_type(context, source).expect("a typed source");
+    let poison = Operand::Constant(context.constant(Constant { ty: source_ty, kind: ConstantKind::Poison }));
     let made = function.create_instruction(
         Opcode::ShuffleVector(mask.to_vec()),
         ty,
