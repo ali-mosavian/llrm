@@ -1316,7 +1316,9 @@ fn combine_metadata(
     // generic range, TBAA tag, scope list and the like of a node and itself.
     let merged =
         |kmd: MetadataId, jmd: Option<MetadataId>| jmd.filter(|jmd| same_node(metadata, kmd, *jmd)).map(|_| kmd);
-    let all: Vec<(String, MetadataId)> = function.instruction(k).metadata.clone();
+    // `getAllMetadataOtherThanDebugLoc`: `k` keeps its own location.
+    let all: Vec<(String, MetadataId)> =
+        function.instruction(k).metadata.iter().filter(|(kind, _)| kind != "dbg").cloned().collect();
     for (kind, kmd) in all {
         let jmd = metadata_of(function, j, &kind);
         let has_no_noundef = |function: &Function| metadata_of(function, k, "noundef").is_none();

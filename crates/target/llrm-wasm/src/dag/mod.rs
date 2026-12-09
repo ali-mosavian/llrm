@@ -70,6 +70,12 @@ pub(crate) fn value_parts(
                 value_parts(module, *element, width, parts)?;
             }
         }
+        // No vector register: a part for each lane.
+        Type::Vector { element, count } => {
+            for _ in 0..*count {
+                value_parts(module, *element, width, parts)?;
+            }
+        }
         // Low part first.
         one if is_wide(one) => parts.extend([ValType::I64, ValType::I64]),
         _ => parts.push(value_type(module, ty, width)?),

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/mergestores.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/mergestores.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/mergestores.rs sha256:b3f75866a4f327c450606ff7ed6b025c8f6211d4c5dad733c466f320d25f1c08 -->
+<!-- src: crates/opt/llrm-transforms/src/mergestores.rs sha256:ddc95f8a9674ca2902bd8a4972d5914371dc83218ae4314fbafdecef0080d042 -->
 
 # mergestores
 
@@ -38,7 +38,7 @@ written in it, so the wider load and store can stand anywhere among the
 narrow ones. The wider load goes before the load of the lowest address and
 the wider store before the last of the narrow stores.
 
-DEVIATE M1-MERGESTORES (owner x86-m64, exit 2026-12-15): the pin widens
+DEVIATE M1-MERGESTORES (owner x86-m64, exit 2027-02-15): the pin widens
 stores in the DAG, not the mid-end, and finds candidates through a shared
 chain root and checks cycles through operands (`getStoreMergeCandidates`,
 `checkMergeStoreCandidatesForDependencies`); MIR has no chains, so a span of
