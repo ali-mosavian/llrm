@@ -1,4 +1,4 @@
-// RUN: llrm-cc %s -m16 -O2 -march=i486 --isel=dag -S -o /dev/stdout
+// RUN: llrm-cc %s -mabi=regparm3 -m16 -O2 -march=i486 --isel=dag -S -o /dev/stdout
 // The hoisted `x[i]` and `y[i]` address through an index the loop never reads:
 // made again in the loop they keep it alive, and at m16's four address
 // registers each trip pays a `mov bx` to reach them. They stay on the stack.

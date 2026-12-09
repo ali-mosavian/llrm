@@ -32,7 +32,7 @@ fn a_base_and_scaled_dword_index_takes_the_shortest_displacement() {
     .unwrap();
     let run = tools::cc("x86_16-wat")
         .env("LLRM_LLC", tools::llc())
-        .args(["-O2", "-w", "-c", "-march=i486", "-o"])
+        .args(["-O2", "-w", "-mabi=regparm3", "-c", "-march=i486", "-o"])
         .arg(dir.join("d.o"))
         .arg(dir.join("d.c"))
         .output()

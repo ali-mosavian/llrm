@@ -264,7 +264,11 @@ pub fn select_function_with(
     // the pin's order: a group sits where its largest member did
     let coloring = llrm_codegen::backend::stackcoloring::color_frame(module, function, &sizes);
     let count = coloring.objects.len() as i32;
-    info.share_allocas(sizes.iter().zip(&coloring.colors).map(|((value, _, _), &group)| (*value, group)), count);
+    info.share_allocas(
+        sizes.iter().zip(&coloring.colors).map(|((value, _, _), &group)| (*value, group)),
+        count,
+        coloring.first_uses,
+    );
     let objects = coloring.objects;
     let mut temporaries = Temporaries::new(info.static_allocas.iter().map(|(_, &index)| index + 1).max().unwrap_or(0));
     let mut selected = Vec::new();

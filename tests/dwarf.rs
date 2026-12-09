@@ -1079,7 +1079,8 @@ fn dwarf_in_a_16_bit_omf_object_links_into_an_mz_image_that_wdump_reads() {
 /// A `long long` held in two registers on a 32-bit target (`wide` of
 /// tests/fixtures/matrix/opt.c at -O2) had no location: the value the record
 /// names is one the code never holds whole. It is the two pieces it is, EAX and
-/// EDX, each four bytes.
+/// EDX, each four bytes; until the high half is made only the low piece is
+/// said, as pin clang d1106deb71cc says it.
 #[test]
 fn a_value_in_two_registers_is_said_as_two_pieces() {
     let Some(dwarfdump) = dwarfdump() else {
@@ -1095,16 +1096,12 @@ fn a_value_in_two_registers_is_said_as_two_pieces() {
     let text = String::from_utf8_lossy(&said.stdout).into_owned();
     let wide = text.split("DW_AT_name\t(\"wide\")").nth(1).expect("wide is described");
     let wide = wide.split("DW_TAG_").next().unwrap();
-    // The pair may move registers, so there can be several ranges: each is two
-    // pieces of four bytes.
+    // The pair may move registers, so there can be several ranges: each is one
+    // or two pieces of four bytes, and the last is both.
     let ranges: Vec<&str> = wide.lines().filter(|line| line.contains("DW_OP_")).collect();
-    assert!(
-        !ranges.is_empty()
-            && ranges
-                .iter()
-                .all(|line| line.matches("DW_OP_piece 0x4").count() == 2 && line.matches("DW_OP_piece").count() == 2),
-        "{wide}"
-    );
+    let pieces = |line: &&str| (line.matches("DW_OP_piece 0x4").count(), line.matches("DW_OP_piece").count());
+    assert!(ranges.iter().all(|line| matches!(pieces(line), (1, 1) | (2, 2))), "{wide}");
+    assert_eq!(ranges.last().map(pieces), Some((2, 2)), "{wide}");
 }
 
 /// Nib's DWARF in OMF, linked by jwlink, read back: the 32-bit LE image's DWARF
@@ -1409,13 +1406,14 @@ fn a_plain_m64_frame_declares_its_call_frame_instructions() {
 }
 
 /// x86-64 functions that set their frame up past an early return
-/// (shrink-wrapped at -Os) declare it: 3 FDEs, each from and back to
-/// `CFA=RSP+8`, and the registers pushed in the body are restored
-/// (`DW_CFA_restore`) where the code goes on without them.
+/// (shrink-wrapped at -Os) declare it: 3 FDEs, `CFA=RSP+8` at entry and at
+/// every `ret`, and the registers pushed in the body are restored
+/// (`DW_CFA_restore`) where the code goes on without them. An epilogue that
+/// jumped to its `ret` said nothing of its pops (2 restores, pin 4).
 #[test]
 fn a_shrink_wrapped_m64_function_declares_its_frame_and_restores_its_registers() {
-    let Some(dwarfdump) = dwarfdump() else {
-        skipped("needs llvm-dwarfdump");
+    let (Some(dwarfdump), Some(objdump)) = (dwarfdump(), tool("objdump")) else {
+        skipped("needs llvm-dwarfdump and objdump");
         return;
     };
     let scratch = tempfile::tempdir().unwrap();
@@ -1432,9 +1430,23 @@ fn a_shrink_wrapped_m64_function_declares_its_frame_and_restores_its_registers()
     let dump = String::from_utf8_lossy(&dumped.stdout).into_owned();
     let frames: Vec<&str> = dump.split(" FDE ").skip(1).collect();
     assert_eq!(frames.len(), 3, "{dump}");
-    for frame in &frames {
-        let rows: Vec<&str> = frame.lines().filter(|line| line.contains(": CFA=RSP")).collect();
-        assert!(rows.first().unwrap().contains("CFA=RSP+8:") && rows.last().unwrap().contains("CFA=RSP+8:"), "{frame}");
+    // (address, rule) of every row.
+    let rows: Vec<(u64, &str)> = frames
+        .iter()
+        .flat_map(|frame| frame.lines())
+        .filter_map(|line| line.trim().split_once(": CFA="))
+        .filter_map(|(at, rule)| Some((u64::from_str_radix(at.strip_prefix("0x")?, 16).ok()?, rule)))
+        .collect();
+    let listed = Command::new(objdump).arg("-d").arg(&object).output().unwrap();
+    let returns: Vec<u64> = String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter(|line| line.split_whitespace().last() == Some("ret"))
+        .filter_map(|line| u64::from_str_radix(line.split(':').next()?.trim(), 16).ok())
+        .collect();
+    assert!(returns.len() >= 3, "{returns:?}");
+    let rule_at = |at: u64| rows.iter().rfind(|(row, _)| *row <= at).map(|(_, rule)| *rule).unwrap();
+    for at in returns {
+        assert!(rule_at(at).starts_with("RSP+8:"), "{at:#x}: {}\n{dump}", rule_at(at));
     }
     assert!(dump.matches("DW_CFA_restore").count() >= 4, "{dump}");
 }

@@ -381,6 +381,10 @@ fn lower_function(
     if !llrm_support::env_flag!("LLRM_ARM64_NO_COMBINE") {
         llrm_support::debug::timed("arm64 combine", || crate::combine::run(&mut machine, optsize));
         dump("Combine", &machine);
+        // The pin's MachineCSE follows its combiner: a reassociation makes a
+        // sum the body may hold already.
+        llrm_support::debug::timed("arm64 cse after combine", || crate::prepass::share(&mut machine, optsize));
+        dump("Cse", &machine);
     }
     llrm_support::debug::timed("arm64 cmpzero", || crate::cmpzero::run(&mut machine));
     dump("CmpZero", &machine);
