@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tools/6502/prog_bars.py: the external program bars. Needs cc65, sdcc, sim65 and the llvm-mos SDK (a missing tool skips its test)."""
-import os, shutil, sys, tempfile, unittest
+import argparse, json, os, shutil, sys, tempfile, unittest
 from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -61,6 +61,27 @@ class NoBarLayout(unittest.TestCase):
             for compiler in pb.ALL:
                 row = rows.get(("volatile_bitfield", compiler, level))
                 self.assertTrue(row is None or row[1] == "n/a", f"{compiler} {level}: {row}")
+
+    def test_a_program_that_says_its_sdcc_bar_is_another_program_has_no_sdcc_bar(self):
+        """soft_double_add_sub's header says `bar: not comparable (SDCC double is 32 bits)`, and nothing read it: the sdcc column (32-bit
+        double) counted as a bar of a 64-bit-double program, 17 programs in all (2026-12-07)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "wide.c").write_text("// flags: -O2\n// bar: not comparable (SDCC double is 32 bits); twin wide_f32\nint main(void){return 0;}\n")
+            Path(tmp, "plain.c").write_text("int main(void){return 0;}\n")
+            bars = Path(tmp, "bars.tsv")
+            bars.write_text("".join(f"{n}\t{c}\tO2\t-\t90\t800\t-\t\n" for n in ("wide", "plain") for c in ("sdcc", "llvm-mos")))
+            rows = pb.load_bars(bars, no_bar=pb.load_no_bar(Path(tmp, "none.tsv"), corpus=tmp))
+        self.assertEqual(rows[("wide", "sdcc", "O2")][1], "n/a")
+        self.assertIn("SDCC double is 32 bits", rows[("wide", "sdcc", "O2")][4])
+        self.assertEqual(rows[("wide", "llvm-mos", "O2")][1], "90", "the header names SDCC only")
+        self.assertEqual(rows[("plain", "sdcc", "O2")][1], "90")
+
+    def test_the_committed_bars_honour_every_bar_header_of_the_corpus(self):
+        rows = pb.load_bars(pb.BARS)
+        for (program, compiler), why in pb.header_no_bar().items():
+            for level in pb.LEVELS:
+                row = rows.get((program, compiler, level))
+                self.assertTrue(row is None or row[1] == "n/a", f"{program} {compiler} {level}: {row} although {why}")
 
 
 class Images(unittest.TestCase):
@@ -135,16 +156,43 @@ class Instrument(unittest.TestCase):
         self.each(lambda c: self.assertIsNotNone(measure(c, src, [70000])[0], c))
 
 
-class OursNeedsTheProductRuntime(unittest.TestCase):
-    """`ours` without `--rtlib` linked the runtime with BSS scratch cells: a 200-trip 32-bit multiply loop read 361k clocks against
-    llvm-mos's 342k where the product's zero-page runtime reads 339k, and a ranking of cells over the bar was made on it."""
+class Ours(unittest.TestCase):
+    """An O2/O3 clock cell near its bar was judged from one code layout; sim65 charges page crossings, which move with the address."""
+    def run_ours(self, level, rtlib=None):
+        """`prog_bars.py ours` over a fake ours_cr: `near` reads 1% over its bar at pad 0 and under it on the mean, `far` is 5x over."""
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        (d / "bars.tsv").write_text("".join(f"{n}\tcc65\t{level}\t-O\t10\t1000\t-\t\n" for n in ("near", "far")))
 
-    def test_ours_refuses_to_run_without_an_rtlib(self):
-        import subprocess
-        run = subprocess.run([sys.executable, os.path.join(HERE, "prog_bars.py"), "ours", "--cc", "/nonexistent/llrm-cc", "--rt", "/nonexistent.s",
-                              "--out", tempfile.mkdtemp(), "--progs", "x"], capture_output=True, text=True)
-        self.assertNotEqual(run.returncode, 0)
-        self.assertIn("--rtlib is required", run.stderr)
+        def fake(argv, env, check):
+            self.assertEqual(env.get("OURS_RTLIB"), rtlib)
+            out, names = argv[4], argv[5:]
+            swept = len(env["OURS_PADS"].split(",")) == 8
+            clks = {"__void__": 100, "near": 1090 if swept else 1110, "far": 4000 if swept else 5100}
+            res = [[n, "PASS", {"bytes": 10, "clks": clks[n], "insns": None}] for n in names]
+            Path(out + ".json").write_text(json.dumps(res))
+            Path(out).write_text("".join(f"{n}\tours\t10\t{v['clks']}\n" for n, _, v in res))
+
+        a = argparse.Namespace(cc="cc", rt="rt.s", rtlib=rtlib, out=str(d), levels=level, progs="near,far", bars=str(d / "bars.tsv"))
+        real, pb.subprocess.run = pb.subprocess.run, fake
+        try:
+            pb.cmd_ours(a)
+        finally:
+            pb.subprocess.run = real
+        table = d / f"ours-{level}.tsv"
+        res = {n: v["clks"] for n, _, v in json.loads(Path(f"{table}.json").read_text())}
+        self.assertEqual({n: int(line.split("\t")[3]) for line in table.read_text().splitlines() for n in line.split("\t")[:1]}, res)
+        return res
+
+    def test_a_speed_cell_near_its_bar_reads_the_mean_of_the_layouts(self):
+        self.assertEqual(self.run_ours("O2"), {"__void__": 100, "near": 1090, "far": 5100})
+
+    def test_ours_cr_builds_the_runtime_of_each_level(self):
+        """`--rtlib` was required, one archive for every level: a speed level measured against the size runtime."""
+        self.run_ours("O2")
+
+    def test_a_size_level_keeps_one_layout(self):
+        self.assertEqual(self.run_ours("Os")["near"], 1110)
 
 
 if __name__ == "__main__":

@@ -100,6 +100,29 @@ pub fn segment_of(global: GlobalId) -> i64 {
 /// Where `segment_of` numbers start: above DGROUP's.
 const SEGMENTS: i64 = 1 << 22;
 
+/// Whether `global`'s segment is its own and not DGROUP: code, near or far,
+/// and far data.
+fn owns_segment(
+    module: &Module,
+    spaces: &llrm_mir::spaces::Spaces,
+    global: GlobalId,
+) -> bool {
+    module.global(global).function().is_some() || module.global(global).address_space != spaces.near
+}
+
+/// The segment an address in `global` is in, as both selectors name it: near
+/// data's, and an address of no global, is DGROUP.
+pub fn segment(
+    module: &Module,
+    spaces: &llrm_mir::spaces::Spaces,
+    global: Option<GlobalId>,
+) -> (Space, i64) {
+    match global {
+        Some(global) if owns_segment(module, spaces, global) => (Space::Group, segment_of(global)),
+        _ => crate::hir::symbols::DGROUP,
+    }
+}
+
 pub fn names(
     module: &Module,
     spaces: &llrm_mir::spaces::Spaces,
@@ -177,7 +200,7 @@ pub fn exports(
     (visibility, aliases)
 }
 
-/// A far global's segment, named for `symbol`: a far pointer to code, as
+/// A global's own segment, named for `symbol`: a far pointer to code, as
 /// ON ERROR registers its handler, takes it.
 pub fn segment_name(
     module: &Module,
@@ -185,7 +208,7 @@ pub fn segment_name(
     symbol: &str,
     spaces: &llrm_mir::spaces::Spaces,
 ) -> Option<((Space, i64), String)> {
-    (module.global(id).address_space != spaces.near).then(|| ((Space::Group, segment_of(id)), format!("seg {symbol}")))
+    owns_segment(module, spaces, id).then(|| ((Space::Group, segment_of(id)), format!("seg {symbol}")))
 }
 
 /// The constructor list: laid out as the loader's init-function pointers.
@@ -334,6 +357,20 @@ pub fn constructor_entries(
     }
     found.sort_by_key(|(priority, ..)| *priority);
     Ok(found)
+}
+
+/// The globals a `llvm.used` list names; a null entry names none.
+pub fn used_entries(
+    module: &Module,
+    layout: &DataLayout,
+    list: ConstantId,
+) -> Result<Vec<GlobalId>, String> {
+    let ConstantKind::Aggregate(entries) = &module.context.get(list).kind else { return Ok(Vec::new()) };
+    entries
+        .iter()
+        .filter(|&&entry| absolute(module, layout, entry) != Some(0))
+        .map(|&entry| target(module, layout, entry).map(|(global, _)| global))
+        .collect()
 }
 
 /// The function pointers of `llvm.global_ctors`, in `constructor_entries`

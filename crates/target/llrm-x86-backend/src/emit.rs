@@ -297,8 +297,10 @@ pub fn emit_in(
         sunk_areas(&mut blocks, ctx.stack_pointer);
         based_areas(&mut blocks, ctx.stack_pointer, emitter.state, &mut emitter.classes);
         let mut reads: HashMap<u32, usize> = HashMap::default();
-        for insn in blocks.iter().flat_map(|block| &block.insns) {
-            for value in &insn.uses {
+        // A select the emitter already expanded reads its values in its phi.
+        for block in &blocks {
+            let chosen = block.phis.iter().flat_map(|phi| phi.incoming.iter().map(|(_, value)| value));
+            for value in block.insns.iter().flat_map(|insn| &insn.uses).chain(chosen) {
                 *reads.entry(*value).or_default() += 1;
             }
         }
@@ -1681,14 +1683,14 @@ impl Emitter<'_, '_> {
             return self.lowered_vastart_save_xmm(n);
         }
         // `FsFLD0SD`, `V_SET0`: a zero double or 16 bytes, `xorps` of the
-        // register with itself.
-        if matches!(name, "FsFLD0SD" | "FsFLD0SS" | "V_SET0") {
+        // register with itself. `V_SETALLONES`: 16 bytes of ones, `pcmpeqd`.
+        if matches!(name, "FsFLD0SD" | "FsFLD0SS" | "V_SET0" | "V_SETALLONES") {
             let node = self.dag.node(SDValue { node: n, res: 0 });
             let zero = self.fresh(width(self.ctx.map.scalar_sse(), node.values[0]));
             self.values.insert(SDValue { node: n, res: 0 }, zero.value);
             // The idiom reads nothing: the instruction uses no value.
             let what = Semantics {
-                name: Some("xorps".into()),
+                name: Some(if name == "V_SETALLONES" { "pcmpeqd" } else { "xorps" }.into()),
                 dests: vec![Loc::Held(zero)],
                 sources: vec![Loc::Held(zero), Loc::Held(zero)],
                 ..Semantics::new(Operation::Binary)
@@ -4473,8 +4475,7 @@ impl Emitter<'_, '_> {
             // `isDereferenceableInvariantLoad`): LICM may carry it (DEVIATE
             // X1). Not the loads the CPU's prices keep one per reader: the
             // MachineCSE of invariant loads would make them one again and
-            // FloatFold could not fold them (x87_pool_per_use_486.c, red
-            // since #7592).
+            // FloatFold could not fold them (red since #7592).
             if pooled && (constant || self.dag.has_one_use(value.node)) {
                 self.mark_invariant_loads(before);
             }

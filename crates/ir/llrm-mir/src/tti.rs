@@ -802,6 +802,11 @@ pub trait Tti {
         true
     }
 
+    /// See `Tuning::lsr_constant_setup_is_one`.
+    fn lsr_constant_setup_is_one(&self) -> bool {
+        false
+    }
+
     /// `shouldMaximizeVectorBandwidth(RGK_FixedWidthVector)`: size the widest
     /// VF by the smallest type in the loop, not the widest.
     fn should_maximize_vector_bandwidth(&self) -> bool {
@@ -834,13 +839,15 @@ pub trait Tti {
     }
 
     /// `getInterleavedMemoryOpCost` of a full group of `factor` members, each
-    /// a `ty` vector (the wide access is `factor * ty.count` lanes). `None`:
-    /// not priced (the BasicTTI fallback is not translated, LV-I1).
+    /// a `ty` vector (the wide access is `factor * ty.count` lanes, `align`
+    /// bytes aligned). `None`: not priced (the BasicTTI fallback is not
+    /// translated, LV-I1).
     fn interleaved_memory_op_cost(
         &self,
         _op: MemoryOp,
         _ty: VectorTy,
         _factor: u32,
+        _align: u64,
         _kind: CostKind,
     ) -> Option<Cost> {
         None
@@ -856,6 +863,19 @@ pub trait Tti {
         _kind: CostKind,
     ) -> Option<Cost> {
         None
+    }
+
+    /// What `getMemoryOpCost(Store, <count x lane>, ..., OpInfo)` adds when the
+    /// stored vector is a constant: BasicTTIImpl nothing, x86 the load of the
+    /// constant (a scalar's is `memory_op_cost`'s `stored_constant`), once for
+    /// all its pieces when every lane is the same (`OpInfo.isUniform()`).
+    fn constant_store_extra_cost(
+        &self,
+        _ty: VectorTy,
+        _uniform: bool,
+        _kind: CostKind,
+    ) -> Cost {
+        Cost::of(0)
     }
 
     /// `getArithmeticInstrCost` of a vector operation. `None`: not priced.
@@ -2055,7 +2075,7 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE UNROLL-TRIAL (beyond the pin; owner 6502, exit 2026-12-05): the
+    /// DEVIATE UNROLL-TRIAL (beyond the pin; owner 6502, exit 2026-12-31): the
     /// unrolled size, in the unroll units, up to which a loop the threshold
     /// refused is unrolled on trial: the function is simplified and priced
     /// whole, and the unroll stays only if it pays. `None`: no trial.
@@ -2135,6 +2155,17 @@ pub trait Tti {
 
     /// `Tuning::unroll_trial_nests_only`.
     fn unroll_trial_nests_only(&self) -> bool {
+        false
+    }
+
+    /// DEVIATE UNROLL-NEST-TRIAL: at -O2 and -O3 the loops with a subloop that
+    /// the target's own `unroll_threshold_overrides` refused but the pin's
+    /// threshold admits, and with `unroll_trial_by_analyzed_cost` the
+    /// innermost ones under `unroll_trial_at_size`, are noted; the driver
+    /// compiles the module again with them unrolled and keeps that where the
+    /// finished code prices better. The pin never judges a loop with a subloop
+    /// by its savings (`analyzeLoopUnrollCost` skips it), only by size.
+    fn unroll_trial_nests_at_speed(&self) -> bool {
         false
     }
 
@@ -2394,6 +2425,11 @@ pub trait Tti {
 
     /// `Tuning::imul_at_size`.
     fn imul_at_size(&self) -> bool {
+        false
+    }
+
+    /// `Tuning::imul_over_chains`.
+    fn imul_over_chains(&self) -> bool {
         false
     }
 
@@ -2673,6 +2709,11 @@ pub trait Tti {
         None
     }
 
+    /// `Tuning::funcspec_min_function_size_at_o3`.
+    fn funcspec_min_function_size_at_o3(&self) -> Option<u32> {
+        None
+    }
+
     /// Whether the target takes gcc's path splitting at `-O3`
     /// (`Tuning::split_paths_at_o3`).
     fn split_paths_at_o3(&self) -> bool {
@@ -2702,6 +2743,18 @@ pub trait Tti {
     /// Whether a product by a constant and one by its negation are made once
     /// on the x87 stack (`Tuning::x87_share_negated_products`).
     fn x87_share_negated_products(&self) -> bool {
+        false
+    }
+
+    /// `shouldConvertConstantLoadToIntImm`: whether an inline copy from a
+    /// constant global stores the bytes it would load as an immediate of
+    /// `bits` bits, `value` as an unsigned number. The pin's default: false,
+    /// the copy loads from the data. A zero constant is always an immediate.
+    fn converts_constant_load_to_int_imm(
+        &self,
+        _value: u128,
+        _bits: u32,
+    ) -> bool {
         false
     }
 
@@ -4003,10 +4056,12 @@ pub trait Tti {
     /// Whether the target adds registers and an immediate in one instruction
     /// whatever the use (x86's `lea`): an unfolded offset beside two or more
     /// registers then costs no add of its own, for a value of `bits` bits.
+    /// `optsize` is the function's, for a target that holds this only at -Os.
     /// DEVIATE LU2 (`lsr_use.rs`).
     fn address_form_adds_offsets(
         &self,
         _bits: u32,
+        _optsize: bool,
     ) -> bool {
         false
     }

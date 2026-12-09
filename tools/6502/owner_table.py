@@ -13,11 +13,14 @@ their cells are written as NO_BAR and counted, never as OK.
 matrix has no cc65 65C02 column): they are written as UNGRADED and counted.
 Coverage: the corpus programs (`NAME.out` beside `NAME.c`) against the programs
 the matrix has `ours` for, printed as in / missing / the missing names.
-O1: bytes; O2/O3: clk + 3 x B; Os: bytes (6502 is bytes-first at O1 and Os, user 2026-11-14).
+Verdicts (tools/verdict.py): O1 and Os bytes first, clk on a byte tie; O2/O3: clk + 3 x B.
 """
 import collections
 import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import verdict  # noqa: E402
 
 REQUIRED = ("llvm-mos", "cc65", "sdcc")
 
@@ -53,7 +56,7 @@ def grade(cells, programs, programs_no_bar, ungraded_cpus=()):
             continue
         ext = [d[c] for c in REQUIRED]
         bb, bc = min(v[0] for v in ext), min(v[1] for v in ext)
-        ok = ob <= bb if lv in ("O1", "Os") else oc + 3 * ob <= min(v[1] + 3 * v[0] for v in ext)
+        ok = verdict.judge("6502", lv, d["ours"], {c: d[c] for c in REQUIRED}).sign <= 0
         rows.append((prog, lv, cpu, ob, oc, bb, bc, "OK" if ok else "WORSE"))
     return rows, refused
 

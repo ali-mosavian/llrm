@@ -259,6 +259,9 @@ pub struct Graph {
     /// end (`ExitSU`): a def nothing in the region reads, held for its
     /// latency less one. Zero for the others.
     pub exit_latency: Vec<u32>,
+    /// For each instruction, whether it copies into and out of a value pinned
+    /// to a register: what `biasPhysReg` reads. None for the others.
+    pub copy_physical: Vec<Option<(bool, bool)>>,
     topo: Topo,
 }
 
@@ -310,6 +313,7 @@ impl Graph {
             weak_succs: vec![Vec::new(); n],
             parent_cluster: vec![None; n],
             exit_latency: vec![0; n],
+            copy_physical: vec![None; n],
             topo: Topo::new(n),
         };
         for &(from, to, latency) in edges {
@@ -756,6 +760,14 @@ pub fn graph_pinned(
         weak_succs: vec![Vec::new(); n],
         parent_cluster: vec![None; n],
         exit_latency,
+        copy_physical: insns
+            .iter()
+            .map(|one| {
+                let (dest, source) = copy_of(one)?;
+                let physical = (pins.contains_key(&dest), pins.contains_key(&source));
+                (physical.0 || physical.1).then_some(physical)
+            })
+            .collect(),
         topo: Topo::new(n),
     }
 }
@@ -1168,6 +1180,28 @@ pub fn order_region(
     picks(insns, graph, tracking, model).0
 }
 
+/// What the boundary reads of each instruction. The copy `biasPhysReg` sees is
+/// settled here alone: `pinned` knows a value pinned to a register, the model a
+/// register operand or `COPY $xzr`.
+fn units(
+    insns: &[Arc<Insn>],
+    pinned: &[Option<(bool, bool)>],
+    model: &dyn SchedulingModel,
+) -> Vec<Unit> {
+    insns
+        .iter()
+        .zip(pinned)
+        .map(|(one, pinned)| {
+            let mut unit = model.unit(one);
+            unit.copy_physical = match (*pinned, unit.copy_physical) {
+                (Some(a), Some(b)) => Some((a.0 || b.0, a.1 || b.1)),
+                (a, b) => a.or(b),
+            };
+            unit
+        })
+        .collect()
+}
+
 /// [`order_region`] with each pick in the order made: the node, whether from
 /// the top, and the reason.
 pub(crate) fn picks(
@@ -1217,7 +1251,7 @@ pub(crate) fn picks(
             },
         );
     let machine = model.machine();
-    let units: Vec<Unit> = insns.iter().map(|one| model.unit(one)).collect();
+    let units = units(insns, &graph.copy_physical, model);
     if trace() {
         for (node, one) in insns.iter().enumerate() {
             let name = one.what.as_ref().and_then(|what| what.name.as_deref()).unwrap_or("-");
@@ -1297,18 +1331,9 @@ pub(crate) fn pressure_model(
     counted: &dyn Fn(u32) -> bool,
 ) -> Model {
     let confined = regclass::classes(body, &BTreeSet::new(), segments, registers);
-    let mut widths: IndexMap<u32, i64> = IndexMap::default();
-    for one in body.blocks.iter().flat_map(|block| block.insns.iter()) {
-        if let Some(what) = &one.what {
-            for place in what.dests.iter().chain(&what.sources) {
-                if let Loc::Held(held) = place {
-                    let held_width = i64::from(held.width);
-                    let width = widths.entry(held.value).or_insert(held_width);
-                    *width = (*width).max(held_width);
-                }
-            }
-        }
-    }
+    // A value only a phi reads, as an argument the loop takes, has the width
+    // of the phi's.
+    let widths = crate::backend::phielim::_widths(body);
     let everywhere: Vec<RegId> = registers.available.iter().map(|&reg| body.regs().root(reg)).collect();
     // A value no register list confines takes `everywhere`: shared, not
     // copied.
@@ -1316,6 +1341,7 @@ pub(crate) fn pressure_model(
         .iter()
         .filter(|&(&value, _)| counted(value))
         .map(|(&value, &width)| {
+            let width = i64::from(width);
             let roots = confined.get(&value).map(|set| set.iter().map(|&reg| body.regs().root(reg)).collect());
             (value, width, roots)
         })
@@ -1524,6 +1550,7 @@ mod tests {
 
     use super::{graph, regions};
     use crate::backend::schedmodel::GenericModel;
+    use crate::backend::schedmodel::SchedulingModel;
     use crate::model::ir::{Held, Loc, Mem, Operation, Semantics};
     use crate::model::lir::Insn;
 
@@ -1560,6 +1587,43 @@ mod tests {
             model.count(value, 1, std::rc::Rc::from(vec![0]));
         }
         model
+    }
+
+    /// A model that knows every instruction as a copy out of a physical
+    /// register, as arm64's knows `COPY $xzr`.
+    struct Copies;
+
+    impl SchedulingModel for Copies {
+        fn machine(&self) -> crate::backend::schedboundary::Machine {
+            GenericModel.machine()
+        }
+
+        fn policy(&self) -> crate::backend::genericdriver::RegionPolicy {
+            GenericModel.policy()
+        }
+
+        fn unit(
+            &self,
+            insn: &Insn,
+        ) -> super::Unit {
+            super::Unit { copy_physical: Some((false, true)), ..GenericModel.unit(insn) }
+        }
+
+        fn def_latency(
+            &self,
+            insn: &Insn,
+        ) -> u32 {
+            GenericModel.def_latency(insn)
+        }
+    }
+
+    /// The graph's pinned copies replaced the model's answer, so arm64's zeros
+    /// lost their bias (`jpeg_fixed` -Os, 3.5% more instructions).
+    #[test]
+    fn a_graph_adds_to_the_models_physical_copies() {
+        let pinned = [None, Some((true, false))];
+        let seen: Vec<_> = super::units(&body()[..2], &pinned, &Copies).iter().map(|unit| unit.copy_physical).collect();
+        assert_eq!(seen, [Some((false, true)), Some((true, true))]);
     }
 
     fn body() -> Vec<Arc<Insn>> {

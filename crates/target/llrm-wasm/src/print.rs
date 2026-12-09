@@ -70,6 +70,9 @@ pub fn instruction(
                     format!(":p2align={value}")
                 }
             }
+            // `printWebAssemblyMemOrderOperand` without `relaxed-atomics`:
+            // every order is `seq_cst`, which is not written.
+            Operand::Imm(0) if *name == "order" => String::new(),
             Operand::Imm(value) if *name == "sig" => match value {
                 0x40 => String::new(),
                 0x7f => "i32".to_string(),

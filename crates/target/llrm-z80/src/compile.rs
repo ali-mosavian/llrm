@@ -1,6 +1,7 @@
 //! A function from IR to sdasz80 text: the shared DAG stages, then the Z80
 //! machine function, allocation, expansion and printing.
 
+use llrm_codegen::coalescer::PinnedCopies;
 use llrm_lir::registers::{RegId, Regs};
 use llrm_spike_mf::cfg::Cfg;
 use llrm_spike_mf::regalloc::{Assignment, Target, eliminate_phis_with, two_address};
@@ -189,14 +190,15 @@ fn selection_key(request: &Request) -> SelectionKey {
 
 /// The request `ir` is compiled with. DEVIATE z80-oz-best-of (see
 /// `Request::oz_best_of`): at -Oz, the -Os one where the module is smaller in
-/// bytes (the runtime it reaches included), else the request itself.
-fn effective_level(
+/// bytes (the runtime it reaches included), else the request itself. Each
+/// candidate is priced as it is finally compiled (`refined`: the unroll and LSR
+/// trials of its own level): an -Os priced before them is 244 B high
+/// (long_shift_by_bits: 4510 B, 4266 B as kept) and loses to an -Oz that is
+/// not.
+fn best_of_level(
     ir: &str,
     request: &Request,
 ) -> Result<Request, String> {
-    if request.level != Level::Oz || !request.oz_best_of {
-        return Ok(request.clone());
-    }
     let key = selection_key(request);
     let held = CHOSEN.with(|held| {
         held.borrow().as_ref().filter(|(text, was, _)| text == ir && *was == key).map(|(.., chosen)| chosen.clone())
@@ -208,12 +210,16 @@ fn effective_level(
             // clang makes it (`minsize` dropped): a compile that is
             // refused, or whose lines are, is not a candidate; a tie keeps the
             // earlier
-            let candidates = [
+            let candidates: Vec<Result<Request, String>> = [
                 request.clone(),
                 Request { level: Level::Os, ..request.clone() },
                 Request { level: Level::Os, optsize_only: true, ..request.clone() },
-            ];
-            let sizes: Vec<Result<u32, String>> = candidates.iter().map(|one| module_bytes(ir, one)).collect();
+            ]
+            .into_iter()
+            .map(|one| refined(ir, one))
+            .collect();
+            let sizes: Vec<Result<u32, String>> =
+                candidates.iter().map(|one| one.clone().and_then(|one| module_bytes(ir, &one))).collect();
             if llrm_support::env_set("LLRM_DEBUG_BESTOF") {
                 eprintln!("best-of oz, os, os without minsize: {sizes:?}");
             }
@@ -225,7 +231,7 @@ fn effective_level(
                     best = at;
                 }
             }
-            let chosen = candidates[best].clone();
+            let chosen = candidates[best].clone()?;
             // keep only the lines of the module that stays
             let kept = cached_both(ir, &chosen).map(|(selected, _)| std::rc::Rc::as_ptr(&selected) as usize);
             KEPT_LINES
@@ -237,14 +243,24 @@ fn effective_level(
     Ok(chosen)
 }
 
-/// The request `ir` is compiled with: [`effective_level`]'s, then the variants
-/// of the full unroll (`unroll_choice`) and of LSR's order (`lsr_choice`) that
-/// come out cheaper after allocation.
+/// The request `ir` is compiled with: [`best_of_level`]'s at -Oz, else
+/// [`refined`].
 pub fn effective(
     ir: &str,
     request: &Request,
 ) -> Result<Request, String> {
-    let base = effective_level(ir, request)?;
+    if request.level == Level::Oz && request.oz_best_of {
+        return best_of_level(ir, request);
+    }
+    refined(ir, request.clone())
+}
+
+/// `base` with the variants of the full unroll (`unroll_choice`) and of LSR's
+/// order (`lsr_choice`) that come out cheaper after allocation.
+fn refined(
+    ir: &str,
+    base: Request,
+) -> Result<Request, String> {
     if base.level == Level::O0 {
         return Ok(base);
     }
@@ -1374,19 +1390,23 @@ mod tests {
 ///
 /// Where the choice can allocate better, the other choices are allocated too
 /// and the cheaper by the loop's weighted clocks stays, bytes first at the
-/// size levels and clocks plus 3 a byte otherwise: the argument copies joined
-/// or not (a constant kept in a register of its own, or not), and a byte wanted
-/// both in `a` and in a register of its own loaded through `a` or through `hl`.
+/// size levels and clocks plus 3 a byte otherwise: the argument copies left or
+/// joined, joined in either copy order (a constant kept in a register of its
+/// own, or not), and a byte wanted both in `a` and in a register of its own
+/// loaded through `a` or through `hl`.
 ///
 /// DEVIATE Z80-ALLOC-EXPLORE (owner z80, exit 2026-12-22): the pin
 /// allocates a function once
 /// (<https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/RegAllocGreedy.cpp#L2942>,
-/// `RAGreedy::run`). Here a function is allocated up to 12 times: the Source
+/// `RAGreedy::run`). Here a function is allocated up to 16 times: the Source
 /// and ILP schedules (Z80S1) x the plain and the constant-hoisted function
-/// (`allocated_with`) x this first allocation and its two `improved` choices;
-/// the cheapest stays. tests/run/c/fixed_point -O2: 12 allocations are 88% of
-/// a 2.0 s compile. Exit: a size-priced budget (Tti), today's behaviour below
-/// its size.
+/// (`allocated_with`) x this first allocation and its three `improved`
+/// choices; the cheapest stays. tests/run/c/fixed_point -O2: 12 allocations
+/// were 88% of a 2.0 s compile. The second copy order of a loop's joined
+/// argument copies is +39% instructions on the 49 cells it was measured for,
+/// and neither order is smaller everywhere (one order alone: +17 to +66 B a
+/// level on 189 programs; both: -71 to -100 B, no program larger). Exit: a
+/// size-priced budget (Tti), today's behaviour below its size.
 fn allocate(
     function: MFunction,
     name: &str,
@@ -1485,39 +1505,40 @@ fn allocate_first_apart(
     let folds = folds_made();
     match allocate_with_apart(None, true, function.clone(), name, level, want_apart) {
         Ok((best, held, apart)) => Ok(((best, held, true, folds_made() - folds), apart)),
-        Err(first) => allocate_with(Some(true), true, function, name, level)
+        Err(first) => allocate_with(Some(PinnedCopies::Left), true, function, name, level)
             .map(|(done, _)| ((done, false, false, folds_made() - folds), None))
             .map_err(|_| first),
     }
 }
 
 fn allocate_with(
-    unjoined: Option<bool>,
+    pinned: Option<PinnedCopies>,
     strict: bool,
     function: MFunction,
     name: &str,
     level: Level,
 ) -> Result<(Allocated, bool), String> {
-    allocate_with_apart(unjoined, strict, function, name, level, false).map(|(best, held, _)| (best, held))
+    allocate_with_apart(pinned, strict, function, name, level, false).map(|(best, held, _)| (best, held))
 }
 
 fn allocate_with_apart(
-    unjoined: Option<bool>,
+    pinned: Option<PinnedCopies>,
     strict: bool,
     function: MFunction,
     name: &str,
     level: Level,
     want_apart: bool,
 ) -> Result<(Allocated, bool, Option<Allocated>), String> {
-    crate::regalloc::UNJOINED.with(|one| one.set(unjoined));
+    crate::regalloc::PINNED.with(|one| one.set(pinned));
     let done = allocate_once_with(function, name, strict, level, want_apart);
-    crate::regalloc::UNJOINED.with(|one| one.set(None));
+    crate::regalloc::PINNED.with(|one| one.set(None));
     done
 }
 
 /// The other choices, allocated too, each stays if it is cheaper than the
-/// best so far: the argument copies joined or not, and a byte wanted both in
-/// `a` and in a register of its own loaded through `a` or through `hl`.
+/// best so far: the argument copies left or joined, joined in either copy
+/// order, and a byte wanted both in `a` and in a register of its own loaded
+/// through `a` or through `hl`.
 fn improved(
     (mut best, held, explore, first_folds): First,
     function: MFunction,
@@ -1529,16 +1550,21 @@ fn improved(
         return (best, first_folds);
     }
     let has_loop = !Cfg::new(&function).loops().is_empty();
-    let other_join = Some(!crate::abi::z80().pinned_copies_unjoined);
     let mut others = Vec::new();
     if has_loop {
-        others.push((other_join, true));
+        // The other of joined and left, then joined in the other copy order.
+        let other = match crate::regalloc::stated_pinned_copies() {
+            PinnedCopies::Left => PinnedCopies::Joined,
+            PinnedCopies::Joined | PinnedCopies::JoinedAsValues => PinnedCopies::Left,
+        };
+        others.push((Some(other), true));
+        others.push((Some(PinnedCopies::JoinedAsValues), true));
     }
     if held {
         others.push((None, false));
     }
-    for (unjoined, strict) in others {
-        let Ok((other, _)) = allocate_with(unjoined, strict, function.clone(), name, level) else { continue };
+    for (pinned, strict) in others {
+        let Ok((other, _)) = allocate_with(pinned, strict, function.clone(), name, level) else { continue };
         if let (Some(now), Some(then)) = (priced_in_loops(&best, level), priced_in_loops(&other, level)) {
             if cheaper(level, then, now) {
                 best = other;
@@ -1744,7 +1770,7 @@ fn write_ambient_state(both: &mut Both) {
     let _ = write!(
         both,
         "{:?}|{}|{}|{}|{}|{}|{}|{}|{}|{environment:?}|{frequencies:?}|",
-        crate::regalloc::UNJOINED.with(|one| one.get()),
+        crate::regalloc::PINNED.with(|one| one.get()),
         crate::regalloc::NO_FOLD.with(|one| one.get()),
         LOOPS_FOLDED.with(|one| one.get()),
         HOT_LOOP_FOLD.with(|one| one.get()),

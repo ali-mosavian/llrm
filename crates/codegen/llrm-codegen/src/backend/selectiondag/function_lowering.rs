@@ -27,11 +27,19 @@ pub struct FunctionLoweringInfo {
     pub value_regs: IdMap<ValueId, u32>,
     /// `StaticAllocaMap`.
     pub static_allocas: IdMap<ValueId, i32>,
+    /// [`crate::backend::stackcoloring::Sharing::first_uses`].
+    pub first_uses: IdMap<InstId, Vec<ValueId>>,
+    /// `MFI.setObjectAlignment`: the allocas a copy fills inline, raised to the
+    /// copy's widest type (`raise_copy_destinations`).
+    pub raised_aligns: IdMap<ValueId, u64>,
     /// The frame object of the SysV x86-64 register save area a variadic
     /// function has (`RegSaveFrameIndex`), made with the allocas' objects.
     pub variadic_save: Option<i32>,
     /// `MFI.hasVarSizedObjects()`: a non-static alloca was lowered.
     pub has_var_sized_objects: bool,
+    /// The largest alignment past the stack's that a non-static alloca asks:
+    /// what `CreateVariableSizedObject` raises `MaxAlign` by; 0 for none.
+    pub var_sized_align: u64,
     /// The entry block's writes of zero the runtime's zero-filled frame
     /// already holds (`prezeroed`): not lowered.
     pub prezeroed: llrm_mir::dense::IdSet<InstId>,
@@ -192,8 +200,11 @@ impl FunctionLoweringInfo {
         let mut info = FunctionLoweringInfo {
             value_regs: IdMap::new(),
             static_allocas: IdMap::new(),
+            first_uses: Default::default(),
+            raised_aligns: IdMap::new(),
             variadic_save: None,
             has_var_sized_objects: false,
+            var_sized_align: 0,
             prezeroed: Default::default(),
             elided_stores: Default::default(),
             elided_args: Default::default(),
@@ -245,7 +256,9 @@ impl FunctionLoweringInfo {
         &mut self,
         groups: impl IntoIterator<Item = (ValueId, i32)>,
         count: i32,
+        first_uses: IdMap<InstId, Vec<ValueId>>,
     ) {
+        self.first_uses = first_uses;
         for (value, index) in groups {
             self.static_allocas.insert(value, index);
         }
@@ -265,6 +278,16 @@ impl FunctionLoweringInfo {
     /// The frame index the next stack object gets.
     pub fn next_stack_object(&self) -> i32 {
         self.next_frame_index
+    }
+
+    /// The alignment of the static alloca `value`'s frame object, `stated` or
+    /// the larger one a copy into it asks.
+    pub fn alloca_align(
+        &self,
+        value: ValueId,
+        stated: u64,
+    ) -> u64 {
+        self.raised_aligns.get(&value).map_or(stated, |&raised| stated.max(raised))
     }
 
     /// A new stack object (`CreateStackTemporary`): its frame index.

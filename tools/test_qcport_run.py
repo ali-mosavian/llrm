@@ -128,10 +128,11 @@ def _attract_run(tmp_path, steps, **logs):
     return tmp_path
 
 
-PLAYED = "attract demo demo1.qdc map e1m3\r\nattract demo demo2.qdc map e1m4\r\nattract demo demo3.qdc map e1m6\r\n"
+THREE = "attract demo demo1.qdc map e1m3\r\nattract demo demo2.qdc map e1m4\r\nattract demo demo3.qdc map e1m6\r\n"
+PLAYED = THREE + "attract demo demo1.qdc map e1m3\r\n"
 
 
-def test_an_attract_loop_that_starts_all_three_demos_has_no_problem(tmp_path):
+def test_an_attract_loop_that_comes_round_to_its_first_demo_has_no_problem(tmp_path):
     run = _attract_run(tmp_path, PLAYED)
     assert qcport_run.attract_problems(run) == []
     assert qcport_run.attract_over(run)
@@ -148,6 +149,14 @@ def test_an_attract_loop_that_runs_out_of_memory_after_one_demo_is_named_with_th
 def test_an_attract_loop_still_on_its_second_demo_is_not_over(tmp_path):
     run = _attract_run(tmp_path, "attract demo demo1.qdc map e1m3\nattract demo demo2.qdc map e1m4\n")
     assert qcport_run.attract_problems(run) == ["never started: demo3.qdc"]
+    assert not qcport_run.attract_over(run)
+
+
+def test_an_attract_loop_that_stops_in_its_third_demo_is_a_problem(tmp_path):
+    """The gate stopped each run when demo3 started, so a build that never finished demo3 passed."""
+    run = _attract_run(tmp_path, THREE)
+    (run / "dosbox.log").write_text(THREE)  # a second log of the same lines is not a second round
+    assert qcport_run.attract_problems(run) == ["demo3.qdc never gave way to demo1.qdc"]
     assert not qcport_run.attract_over(run)
 
 
@@ -216,3 +225,18 @@ def test_a_run_stopped_for_stalling_leaves_no_emulator_behind(tmp_path):
         return
     os.kill(emulator, 9)
     raise AssertionError(f"the emulator ({emulator}) outlived the run that was stopped")
+
+
+def _picture(directory: Path, pixels: bytes) -> Path:
+    """A BENCH.BMP in `directory` whose pixel data is `pixels`."""
+    directory.mkdir()
+    (directory / "BENCH.BMP").write_bytes(b"BM" + bytes(8) + (54).to_bytes(4, "little") + bytes(40) + pixels)
+    return directory
+
+
+def test_a_view_with_a_model_the_other_build_does_not_draw_is_a_problem(tmp_path):
+    """llrm -Os drew a key the player had taken, 1032 pixels, and the gate rendered only the benchmark's view, which passed."""
+    borland = _picture(tmp_path / "borland", bytes(64000))
+    assert qcport_run.view_problems(borland, _picture(tmp_path / "key", bytes([1]) * 1029 + bytes(64000 - 1029))) == ["1029 pixels differ"]
+    assert qcport_run.view_problems(borland, _picture(tmp_path / "stray", bytes([1]) * 3 + bytes(64000 - 3))) == []
+    assert qcport_run.view_problems(borland, tmp_path / "none") == [f"no picture: {tmp_path / 'none' / 'BENCH.BMP'}"]

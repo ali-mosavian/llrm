@@ -2146,19 +2146,19 @@ fn an_explicit_cdecl_stays_cdecl_when_regcall_is_the_default() {
     assert!(!listing.contains("__regcall3__"), "{listing}");
 }
 
-/// clang keeps the C convention on the library functions it knows, so under
-/// regcall `strlen` and `atan` were called as `_strlen` and `_atan` and the
-/// Watcom library (`strlen_`, `atan_`) did not link; a user's own declaration
-/// of another name stays what it says.
+/// clang kept the C convention on the library functions it knows, so `strlen`
+/// and `atan` were called as `_strlen` and `_atan` and the Watcom library
+/// (`strlen_`, `atan_`) did not link. The fork marks them as the header says;
+/// a `ccc` declaration, of any name, stays what it says.
 #[test]
 fn a_known_library_function_is_called_in_the_default_convention() {
     let text = format!(
         "{REGCALL_DATALAYOUT}\
-         declare i32 @strlen(ptr)\n\
-         declare double @atan(double)\n\
+         declare x86_regcallcc i32 @__regcall3__strlen(ptr)\n\
+         declare x86_regcallcc double @__regcall3__atan(double)\n\
          declare i32 @mine(i32)\n\
          define x86_regcallcc double @__regcall3__use(ptr %s, double %x) {{\n  \
-         %n = call i32 @strlen(ptr %s)\n  %a = call double @atan(double %x)\n  %m = call i32 @mine(i32 %n)\n  \
+         %n = call x86_regcallcc i32 @__regcall3__strlen(ptr %s)\n  %a = call x86_regcallcc double @__regcall3__atan(double %x)\n  %m = call i32 @mine(i32 %n)\n  \
          %f = sitofp i32 %m to double\n  %r = fadd double %a, %f\n  ret double %r\n}}\n"
     );
     let (built, _) = compiled(&flags(&["-m32", "-mabi=watcom", "-mregcall-default"]), &text, "c").unwrap();
@@ -2174,8 +2174,8 @@ fn a_known_library_function_is_called_in_the_default_convention() {
 fn a_defined_library_function_takes_the_default_convention_too() {
     let text = format!(
         "{REGCALL_DATALAYOUT}\
-         define float @sqrtf(float %x) {{\n  ret float %x\n}}\n\
-         define x86_regcallcc float @__regcall3__use(float %x) {{\n  %r = call float @sqrtf(float %x)\n  ret float %r\n}}\n"
+         define x86_regcallcc float @__regcall3__sqrtf(float %x) {{\n  ret float %x\n}}\n\
+         define x86_regcallcc float @__regcall3__use(float %x) {{\n  %r = call x86_regcallcc float @__regcall3__sqrtf(float %x)\n  ret float %r\n}}\n"
     );
     let (built, _) = compiled(&flags(&["-m32", "-mabi=watcom", "-mregcall-default"]), &text, "c").unwrap();
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
@@ -2270,6 +2270,24 @@ fn a_static_function_is_entered_by_a_near_call() {
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
     assert!(listing.contains("call _h@3\n"), "{listing}");
     assert!(listing.contains("call far ptr _taken@3"), "{listing}");
+}
+
+/// A near function's address made far was DGROUP and its offset, a pointer
+/// into the data segment: a call or a vector set through it ran data.
+#[test]
+fn a_near_functions_far_address_is_in_its_code_segment() {
+    let text = m16_ir(
+        "target datalayout = \"@m16-datalayout@-ni:2:3\"\n\
+                target triple = \"i386-unknown-unknown-code16\"\n\
+                @slot = global ptr addrspace(1) null\n\
+                define internal void @taken() addrspace(0) {\n  ret void\n}\n\
+                define void @f() addrspace(1) {\n  call addrspace(0) void @taken()\n  \
+                store ptr addrspace(1) addrspacecast (ptr @taken to ptr addrspace(1)), ptr @slot\n  ret void\n}\n",
+    );
+    let (built, _) = compiled(&flags(&["-m16", "-O0"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(listing.contains("seg _taken@3"), "{listing}");
+    assert!(!listing.contains("DGROUP"), "{listing}");
 }
 
 /// COFF spells `f` as `_f`: the debug info imported before the rename named a
@@ -5197,6 +5215,32 @@ fn a_128_bit_vector_is_loaded_stored_and_kept_in_an_xmm_register_at_m64() {
     assert!(slot == 2 && !kept.contains("dword ptr [rsp+4]"), "spilled and reloaded whole: {kept}");
 }
 
+/// `ctlz`, `cttz` and `abs` of a `<4 x i32>` with the poison flag set were
+/// compiled to `xorps` and a store of zeros at m64 -O1 and up (SCCP read the
+/// operand's range one bit wide, so the count was the single value 0). The
+/// backend has no lowering for them yet and refuses; it must not store zeros.
+#[test]
+fn a_vector_count_or_abs_with_the_poison_flag_is_not_a_store_of_zeros_at_m64() {
+    for (name, extra) in [("ctlz", "true"), ("cttz", "true"), ("abs", "true")] {
+        let text = format!(
+            "target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n\
+             declare <4 x i32> @llvm.{name}.v4i32(<4 x i32>, i1)\n\
+             define void @f(ptr %d, ptr %s) {{\n  %v = load <4 x i32>, ptr %s, align 16\n  \
+             %r = call <4 x i32> @llvm.{name}.v4i32(<4 x i32> %v, i1 {extra})\n  \
+             store <4 x i32> %r, ptr %d, align 16\n  ret void\n}}\n"
+        );
+        for level in ["-O1", "-O2", "-O3"] {
+            match compiled(&flags(&["-m64", level, "--isel=dag"]), &text, "f") {
+                Ok((built, _)) => {
+                    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+                    assert!(!listing.contains("xorps"), "{name} {level}: {listing}");
+                }
+                Err(refused) => assert!(refused.contains("CannotSelect"), "{name} {level}: {refused}"),
+            }
+        }
+    }
+}
+
 /// Eight loads and stores of adjacent `i16` cells were eight 2-byte moves each
 /// way (32 B), and a run of `i64` cells one 8-byte pair per cell: the pin's
 /// `mergeConsecutiveStores` joins them into 16-byte `movaps` pairs where a
@@ -5576,13 +5620,12 @@ fn a_node_made_by_the_address_matcher_is_selected_after_its_user_at_m64() {
     assert!(listing.contains("*2]"), "{listing}");
 }
 
-/// At m64 `x * 10`, `x * 7` and `x * 5` are the pin's `combineMul` forms, no
-/// `imul`: `add; lea`, `lea; sub` and one `lea`. The pin's `llc -O2` on
-/// `y - x * c` (x86_64-unknown-linux-gnu) gives `addl; leal (,,4)`, `leal
-/// (,8); subl` and `leal (,,4)`; SD447, dropped in the same change as this
-/// test, had kept the `imul` for 10 and 7.
+/// The pin turns `x * 10` and `x * 7` into `lea; lea` and `lea; sub`: one more
+/// instruction and 3 B for 1 clock, a loss at one clock per two bytes
+/// (frames/histo -O2: +8 % / +13 % instructions). The `imul` stays;
+/// `x * 5` is one `lea` and stays that.
 #[test]
-fn a_multiply_by_10_7_or_5_is_the_pins_lea_form_at_m64() {
+fn a_multiply_by_10_or_7_stays_an_imul_and_by_5_a_lea_at_m64() {
     let listing = |c: u32| {
         let text = format!(
             "target datalayout = \"@m64-datalayout@\"\n\
@@ -5592,10 +5635,12 @@ fn a_multiply_by_10_7_or_5_is_the_pins_lea_form_at_m64() {
         let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), &text, "f").unwrap();
         llrm_codegen::backend::masm::text(&built).unwrap()
     };
-    for c in [10, 7, 5] {
+    for c in [10, 7] {
         let listing = listing(c);
-        assert!(listing.contains("lea") && !listing.contains("imul"), "{c}: {listing}");
+        assert!(listing.contains("imul") && !listing.contains("lea"), "{c}: {listing}");
     }
+    let five = listing(5);
+    assert!(five.contains("lea") && !five.contains("imul"), "{five}");
 }
 
 /// `x * 75` and `x * 10000` are an `imul` at m32 -O1..-O3: the
@@ -7530,4 +7575,19 @@ define watcallcc void @g(ptr %p, i32 %v) {
     let caller = listing.split_once("f_ proc").and_then(|(_, rest)| rest.split_once("f_ endp")).expect("f").0;
     assert!(caller.contains("mov edx, 7"), "the second argument is not in edx: {listing}");
     assert!(!caller.contains("[esp"), "an argument is on the stack: {listing}");
+}
+
+/// A copy of a constant at m32 stores the bytes as immediates, as the pin's X86
+/// hook (true for every value) does; a target whose hook is false loads them.
+#[test]
+fn a_constant_copy_at_m32_stores_immediates() {
+    let text = "target datalayout = \"@m32-datalayout@\"\n\
+         target triple = \"i486-unknown-linux-gnu\"\n\
+         declare void @llvm.memcpy.p0.p0.i32(ptr, ptr, i32, i1)\n\
+         @c = private unnamed_addr constant [3 x i32] [i32 168364039, i32 1694364, i32 7], align 4\n\
+         define void @f(ptr align 4 %d) {\n\
+         \x20 call void @llvm.memcpy.p0.p0.i32(ptr align 4 %d, ptr align 4 @c, i32 12, i1 false)\n  ret void\n}\n";
+    let (built, _) = compiled(&flags(&["-mabi=sysv", "-O2"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(listing.contains("168364039") && listing.contains("1694364"), "{listing}");
 }

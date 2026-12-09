@@ -37,7 +37,7 @@ use llrm_codegen::backend::selectiondag::{MemInfo, NodeData, SDValue, SelectionD
 use llrm_dagisel::dag::{Dag, SDValue as PinValue};
 use llrm_dagisel::interp::{Outcome, Selector};
 
-use super::call::{CALL, RET_CALL};
+use super::call::{CALL, RET_CALL, TAGS};
 use crate::dagisel::generated::ids::{isd, reg as pin};
 use crate::dagisel::generated::instrinfo::{self, flag};
 use crate::dagisel::generated::{wasm_wasm32, wasm_wasm64};
@@ -131,6 +131,13 @@ pub enum Refusal {
 struct WasmCombines;
 
 impl CombineHooks for WasmCombines {
+    /// DEVIATE (owner wasm, exit 2026-12-31): the pin folds. Measured
+    /// 2026-12-08 over the repo's C programs at -O2 and -Os, on against off:
+    /// one object differs, `mem_length_boundaries_m32.c` -Os, +9 B.
+    fn simplify_boolean_compare(&self) -> bool {
+        false
+    }
+
     /// `visitFREEZE` pushes a freeze to the operands the pin cannot prove
     /// defined, so the freeze `narrowSDivSRem` leaves on a byte does not hide
     /// its sign bits from `sext_inreg` (`div8_os` -O3 kept one per iteration).
@@ -270,6 +277,53 @@ fn select_call(
     Outcome::Selected
 }
 
+/// `WebAssemblyDAGToDAGISel::Select` for `ATOMIC_FENCE`: a system fence is
+/// `atomic.fence` of `seq_cst` (DEVIATE W25's order). A single-thread one is
+/// already a `MEMBARRIER`.
+fn select_fence(
+    adapter: &mut DagisAdapter<'_>,
+    node: u32,
+) -> Outcome {
+    use llrm_dagisel::generated::ids::mvt;
+    let order = Dag::target_constant(adapter, 0, mvt::i32);
+    let chain = Dag::operand(adapter, node, 0);
+    let fence = Dag::machine_node(adapter, post_ids::ATOMIC_FENCE, &[mvt::Other], &[order, chain]);
+    Dag::replace_node(adapter, node, fence);
+    Outcome::Selected
+}
+
+/// `WebAssemblyDAGToDAGISel::Select` for `llvm.wasm.throw`: the tag number
+/// becomes the tag's symbol.
+fn select_throw(
+    adapter: &mut DagisAdapter<'_>,
+    node: u32,
+) -> Outcome {
+    let number = Dag::operand(adapter, node, 2);
+    let tag = Dag::constant(adapter, number).and_then(|at| TAGS.get(at as usize));
+    let Some(tag) = tag else { unreachable!("the tag of a throw is 0 or 1") };
+    let thrown = Dag::operand(adapter, node, 3);
+    let pointer = adapter.dag.value_type(SDValue { node: thrown.node, res: thrown.res });
+    let symbol = adapter.dag.get_target_external_symbol(pointer, tag);
+    let operands = [PinValue::new(symbol.node, symbol.res), thrown, Dag::operand(adapter, node, 0)];
+    let throw = Dag::machine_node(adapter, post_ids::THROW, &[llrm_dagisel::generated::ids::mvt::Other], &operands);
+    Dag::replace_node(adapter, node, throw);
+    Outcome::Selected
+}
+
+/// Whether `node` is the call of the intrinsic `id` that has no result.
+fn is_void_intrinsic(
+    adapter: &mut DagisAdapter<'_>,
+    node: u32,
+    id: u32,
+) -> bool {
+    let void = llrm_codegen::backend::selectiondag::isd::ISD::IntrinsicVoid;
+    if Dag::opcode(adapter, node) != llrm_codegen::backend::selectiondag::dagisel_adapter::pin_opcode(void) {
+        return false;
+    }
+    let number = Dag::operand(adapter, node, 1);
+    Dag::constant(adapter, number) == Some(i64::from(id))
+}
+
 /// A block after scheduling: the units in order, and the memory accesses each
 /// machine node got (`setNodeMemRefs`), as the load and store nodes they came
 /// from.
@@ -375,8 +429,13 @@ fn select_block_with(
         .collect();
     do_instruction_selection_with(dag, &WasmPins, |adapter, node| {
         let code = Dag::opcode(adapter, node);
+        let fence = llrm_codegen::backend::selectiondag::isd::ISD::AtomicFence;
         let outcome = if code == CALL || code == RET_CALL {
             select_call(adapter, node)
+        } else if code == llrm_codegen::backend::selectiondag::dagisel_adapter::pin_opcode(fence) {
+            select_fence(adapter, node)
+        } else if is_void_intrinsic(adapter, node, post_ids::INTRINSIC_THROW) {
+            select_throw(adapter, node)
         } else {
             selector.select(adapter, &mut hooks, node)
         };

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/trial.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/trial.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/trial.rs sha256:c2510c90b6ab5555d99a9b49005dc6da3d70b8e99984cab3a7e51d7ef586edba -->
+<!-- src: crates/opt/llrm-transforms/src/trial.rs sha256:256b5ee0f48967da81cd0d33836f81c4f92b4531225927ee35885ef72d502b4a -->
 
 # trial
 
@@ -8,7 +8,7 @@ is compiled again with one decision of the pass reversed, and the driver
 keeps whichever result it prices smaller or cheaper. Two trials use it,
 UNROLL-TRIAL and ROTATION-TRIAL.
 
-DEVIATE UNROLL-TRIAL (beyond the pin; owner 6502, exit 2026-12-05): the
+DEVIATE UNROLL-TRIAL (beyond the pin; owner 6502, exit 2026-12-31): the
 state the target's driver and the pass share for a trial unroll.
 
 The pin decides a full unroll by a threshold and by what the loop's own
@@ -19,6 +19,14 @@ threshold is large in its own units. Here the pass notes that it refused a
 loop the target's trial size admits; the driver then compiles the program
 again with every loop under that size unrolled and keeps whichever
 assembly it prices cheaper.
+
+The trial compile keeps the unroll's own order: the pass revisits the loops
+it made (`Run::revisit`) and `indvars` follows on them after the chain
+(`PerLoop::trial_follow`), where the compile outside a trial runs the loop
+pass manager's worklist (new sibling loops run the chain before the loops
+waiting, as the pin's `addSiblingLoops`). On the worklist the trial left
+rotate_small's 3 x 16 nest rolled at -O2 (766 B, 74,626 clocks against 80 B,
+693). That order goes with the trial's exit.
 
 ## Example
 A loop the pass refused to unroll is noted; the driver compiles again with
@@ -31,4 +39,4 @@ driver: compile 1 (loop kept) vs compile 2 (loop unrolled)
 ```
 
 ## Used by
-Named by `assemble`, `inlinecost`, `jumpthreading`, `llc`, `looprotate`, `loopunrollpass`, `lsr_pass`, `price`, `process`, `simpleloopunswitch`, `switchlookup`, `tti`, `walk`.
+Named by `assemble`, `inlinecost`, `jumpthreading`, `llc`, `looprotate`, `loopunrollpass`, `lsr_pass`, `pipeline`, `price`, `process`, `simpleloopunswitch`, `switchlookup`, `tti`, `walk`.

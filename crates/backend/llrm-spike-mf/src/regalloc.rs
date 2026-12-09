@@ -9,6 +9,7 @@
 use std::fmt::Debug;
 use std::marker::PhantomData;
 
+use llrm_codegen::coalescer::PinnedCopies;
 use llrm_lir::registers::RegId;
 use llrm_support::hash::{HashMap, HashSet};
 
@@ -71,6 +72,10 @@ pub trait Target {
     /// the blocks it names. The shared SSA stages see it as an indirect jump
     /// (`tail-dup-indirect-size`).
     fn is_indirect_jump(_inst: &crate::mfunc::Inst) -> bool {
+        false
+    }
+    /// `isNotDuplicable` ([`llrm_codegen`'s `Insn::not_duplicable`]).
+    fn is_not_duplicable(_inst: &crate::mfunc::Inst) -> bool {
         false
     }
     /// DEVIATE HC1: how many independent instructions `HoistCommonCodeInSuccs`
@@ -227,9 +232,9 @@ pub trait Target {
     /// `canJoinPhys`: whether a copy between an ordinary value and a pinned
     /// one (an argument register, not reserved) is joined. The pin joins only
     /// reserved registers, so a target that states false leaves the copy to
-    /// the allocator, as the pin does. Here true, as before.
-    fn joins_pinned_copies() -> bool {
-        true
+    /// the allocator, as the pin does. Here joined, as before.
+    fn pinned_copies() -> PinnedCopies {
+        PinnedCopies::Joined
     }
 
     /// A jump to the block with id `block`, for a block a shared phase made on

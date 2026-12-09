@@ -1,5 +1,5 @@
 //! Sparse conditional constant propagation: the solver. A translation of
-//! LLVM's `SCCPSolver.cpp` (d1106deb71cc) without function specialisation:
+//! LLVM's `SCCPSolver.cpp` (d1106deb71cc):
 //! an optimistic data flow over executable blocks and feasible edges, a
 //! [`ValueLatticeElement`] per value, and the rewrites the result allows. It
 //! solves one function ([`Solver::new`], for `runSCCP`) or a module
@@ -51,10 +51,13 @@
 //!    [`handleCallResult`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/SCCPSolver.cpp#L2152)
 //!    and
 //!    [`resolvedUndef`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/SCCPSolver.cpp#L2286).
-//!    Not translated: the specialisation entry points (`invalidate`,
-//!    `resetLatticeValueFor`, `setLatticeValueForSpecializationArguments`,
-//!    `solveWhileResolvedUndefs`, `Invalidated`), which only
-//!    `FunctionSpecializer` calls. Exit: its translation.
+//!    The specialisation entry points are
+//!    [`Solver::suspend`]/[`Solver::resume`] (the pin's solver outlives the
+//!    module edits through pointers; a borrow does not),
+//!    `setLatticeValueForSpecializationArguments`, `resetLatticeValueFor` with
+//!    `invalidate`, `solveWhileResolvedUndefs` with `Invalidated`, and
+//!    `solveWhileResolvedUndefsIn(WorkList)`, for
+//!    [`crate::functionspecialization`].
 //! 3. No vectors and no scalable vectors: the `vscale` and
 //!    `experimental.get.vector.length` arms of `handleCallResult` are absent.
 //! 4. A floating-point compare is not folded: `ConstantFoldCompareInstOperands`
@@ -756,6 +759,23 @@ impl<'a> Solver<'a> {
         self.enter(back);
     }
 
+    /// The call `call` of `caller`, pointed at a clone, reads the clone's
+    /// return from here on. The pin walks the function's use list; this solver
+    /// holds only the calls it has visited.
+    pub fn add_call_user(
+        &mut self,
+        caller: GlobalId,
+        call: InstId,
+    ) {
+        let back = self.active;
+        let slot = self.slot(caller);
+        self.enter(slot);
+        if let Some(callee) = self.tracked_callee(call) {
+            self.tracked[callee].users.add((slot as u32, call));
+        }
+        self.enter(back);
+    }
+
     /// `resetLatticeValueFor(Call)`: the call is in the function `caller`.
     pub fn reset_lattice_value_for(
         &mut self,
@@ -809,6 +829,114 @@ impl<'a> Solver<'a> {
         }
         self.invalidated.clear();
         self.enter(back);
+    }
+
+    /// `isBlockExecutable` of a block of the function `id`, without making it
+    /// the active one.
+    pub fn is_block_executable_ro(
+        &self,
+        id: GlobalId,
+        block: BlockId,
+    ) -> bool {
+        let slot = self.slot(id);
+        if slot == self.active {
+            self.bb_executable.contains(&block)
+        } else {
+            self.parked[slot].bb_executable.contains(&block)
+        }
+    }
+
+    /// `getLatticeValueFor` of a value of the function `id`, without making
+    /// it the active one.
+    pub fn lattice_value_ro(
+        &self,
+        id: GlobalId,
+        value: ValueId,
+    ) -> Lattice {
+        let slot = self.slot(id);
+        let states = if slot == self.active { &self.value_state } else { &self.parked[slot].value_state };
+        states.get(&value).cloned().unwrap_or_default()
+    }
+
+    /// `getConstantOrNull(V)` of a value of the function `id`, without making
+    /// it the active one.
+    pub fn constant_or_null_ro(
+        &self,
+        id: GlobalId,
+        value: ValueId,
+    ) -> Option<ConstantId> {
+        let slot = self.slot(id);
+        let ty = self.tracked[slot].function.value(value).ty;
+        let (values, structs) = if slot == self.active {
+            (&self.value_state, &self.struct_state)
+        } else {
+            (&self.parked[slot].value_state, &self.parked[slot].struct_state)
+        };
+        if let Some(fields) = self.struct_fields(ty) {
+            let lattices: Vec<Lattice> = (0..fields.len() as u32)
+                .map(|index| structs.get(&(value, index)).cloned().unwrap_or_default())
+                .collect();
+            if lattices.iter().any(is_overdefined) {
+                return None;
+            }
+            let elements: Vec<ConstantId> = lattices
+                .iter()
+                .zip(&fields)
+                .map(|(lv, &field)| {
+                    if is_constant(lv) {
+                        self.get_constant(lv, field).expect("a constant lattice value")
+                    } else {
+                        self.context.constant(Constant { ty: field, kind: ConstantKind::Undef })
+                    }
+                })
+                .collect();
+            return Some(self.context.constant(Constant { ty, kind: ConstantKind::Aggregate(elements) }));
+        }
+        let lv = values.get(&value).cloned().unwrap_or_default();
+        if is_overdefined(&lv) {
+            return None;
+        }
+        if is_constant(&lv) {
+            self.get_constant(&lv, ty)
+        } else {
+            Some(self.context.constant(Constant { ty, kind: ConstantKind::Undef }))
+        }
+    }
+
+    /// Whether any field of the struct value is overdefined
+    /// (`any_of(getStructLatticeValueFor(A), isOverdefined)`).
+    pub fn struct_lattice_overdefined_in(
+        &self,
+        id: GlobalId,
+        value: ValueId,
+    ) -> bool {
+        let slot = self.slot(id);
+        let states = if slot == self.active { &self.struct_state } else { &self.parked[slot].struct_state };
+        let fields = self.context.types.fields(self.tracked[slot].function.value(value).ty).map_or(0, <[TypeId]>::len);
+        (0..fields as u32).any(|field| states.get(&(value, field)).is_some_and(is_overdefined))
+    }
+
+    /// `getConstantOrNull(V)` of a value of the function `id`.
+    pub fn get_constant_or_null_in(
+        &mut self,
+        id: GlobalId,
+        value: ValueId,
+    ) -> Option<ConstantId> {
+        let back = self.active;
+        self.enter(self.slot(id));
+        let constant = self.get_constant_or_null(value);
+        self.enter(back);
+        constant
+    }
+
+    /// The module's metadata, as the solve reads it.
+    pub fn metadata(&self) -> &'a [MetadataNode] {
+        self.metadata
+    }
+
+    /// The module's globals, as the solve reads them.
+    pub fn globals(&self) -> &'a [GlobalValue] {
+        self.globals
     }
 
     /// `isStructLatticeConstant(F, STy)`.
@@ -2444,7 +2572,7 @@ impl<'a> Solver<'a> {
                 if state.is_unknown_or_undef() {
                     return;
                 }
-                let width = self.context.types.int_bits(self.type_of(operand)).unwrap_or(1);
+                let width = self.context.types.scalar_int_bits(self.type_of(operand)).unwrap_or(1);
                 ranges.push(state.as_constant_range(width, false));
             }
             let range = ConstantRange::intrinsic(intrinsic, &ranges);

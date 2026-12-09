@@ -269,7 +269,7 @@ pub fn tied_with_classes(
                 // makes `lea cx,[eax+k]` of the copy and the add.
                 && (base.width != 2 || walk.src_register(base.value).is_none())
                 && (!walk.killed_at(&work[place], base.value)
-                    || profitable_to_convert(&walk, &one, base.value, body.regs()))
+                    || profitable_to_convert(&walk, &one, base.value, body.regs(), adds_across_a_call(&work, place)))
                 && crate::twoaddress::flags_dead_after(&work, place, body.regs(), body.bits, flags_dead_out)
             {
                 if let Some(what) = one.what.as_ref()
@@ -683,15 +683,38 @@ fn profitable_to_convert(
     one: &Insn,
     source: u32,
     regs: llrm_lir::registers::Regs,
+    adds_across_a_call: bool,
 ) -> bool {
     let Some(Loc::Held(into)) = one.what.as_ref().and_then(|what| what.dests.first()) else { return false };
     match (walk.src_register(source), walk.dst_register(into.value)) {
         (Some(from), Some(to)) => regs.root(from) != regs.root(to),
         // DEVIATE TA-11: the pin needs both maps; a source with none (a loop
         // phi in the exit block) leaves a copy into the known register.
-        (None, Some(_)) => walk.converts_to_known_register(),
+        // Not across a call (`adds_across_a_call`): `lea` cannot read memory,
+        // so it takes a register for it (a push and pop, +4 B).
+        (None, Some(_)) => walk.converts_to_known_register() && !adds_across_a_call,
         _ => false,
     }
+}
+
+/// Whether the sum at `work[place]` adds to a value made since the last call
+/// one made before it: the old one is in memory here, and `add` reads it there.
+fn adds_across_a_call(
+    work: &[Arc<Insn>],
+    place: usize,
+) -> bool {
+    let Some(what) = work[place].what.as_ref() else { return false };
+    let [Loc::Held(first), Loc::Held(second)] = what.sources[..] else { return false };
+    let since_the_call = |value| {
+        work[..place]
+            .iter()
+            .rev()
+            .take_while(|one| one.what.as_ref().is_none_or(|what| what.op != Operation::Call))
+            .any(|one| one.defines.contains(&value))
+    };
+    since_the_call(first.value)
+        && !since_the_call(second.value)
+        && work[..place].iter().any(|one| one.what.as_ref().is_some_and(|what| what.op == Operation::Call))
 }
 
 /// An empty span at the neighbour's address: this claims no bytes.

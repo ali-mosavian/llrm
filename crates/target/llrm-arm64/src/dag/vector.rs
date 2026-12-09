@@ -10,13 +10,13 @@
 //! `BUILD_VECTOR` that is a splat of a constant, the all-zeros and all-ones
 //! vectors, a splat of one value, a value in lane 0 alone, or one constant in
 //! several lanes with the others inserted is lowered; a constant that is no
-//! splat is declined to the legalizer's pool load; any other (the pin builds it
-//! with `INSERT_VECTOR_ELT`) is declined and the block refused. A constant with
+//! splat is declined to the legalizer's pool load; any other is built with
+//! `INSERT_VECTOR_ELT`. A constant with
 //! undefined lanes is tried only as the splat of its defined lanes (`UndefBits`
 //! of `ConstantBuildVector` is not tried), and `FMOV`, the `FNEG` forms and SVE
 //! are not made. A shuffle is lowered where it is a splat of a scalar (`DUP`);
-//! `DUPLANE` and the other masks are declined. Exit: the rest of both
-//! lowerings, with reverse (`REV64`) first.
+//! `DUPLANE` and the other masks are declined, and expanded lane by lane. Exit:
+//! the rest of both lowerings, with reverse (`REV64`) first.
 
 use llrm_codegen::backend::selectiondag::SDNodeFlags;
 use llrm_codegen::backend::selectiondag::SDValue;
@@ -154,15 +154,6 @@ fn constant_build_vector(
         None
     };
     attempt(dag, bits, false).or_else(|| attempt(dag, !bits, true))
-}
-
-/// Whether every defined lane of the `BUILD_VECTOR` is a constant.
-pub fn is_constant_build_vector(
-    dag: &SelectionDAG,
-    op: SDValue,
-) -> bool {
-    let lane_bits = dag.value_type(op).element().size_in_bits();
-    dag.node(op).ops.iter().all(|&lane| dag.is_undef(lane) || lane_constant(dag, lane, lane_bits).is_some())
 }
 
 /// `LowerBUILD_VECTOR`.
@@ -754,7 +745,7 @@ fn splat_constant(
 ///
 /// DEVIATE VEC4: a shift by a vector that is no constant splat is the pin's
 /// `ushl`/`sshl` intrinsic (and, to the right, of the negated amount), which
-/// the DAG here has no node for; it is declined and the block refused. The
+/// the DAG here has no node for; it is declined and unrolled lane by lane. The
 /// loop vectorizer widens only shifts by a constant. Exit: LV-X3, 2026-11-20.
 pub fn lower_vector_shift(
     dag: &mut SelectionDAG,
@@ -1079,11 +1070,11 @@ pub fn lower_vsetcc(
 
 /// `tryLowerSmallVectorExtLoad`
 /// ([L8126](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L8126)):
-/// an extending load of a vector that is 32 bits wide in memory (`v4i8`,
-/// `v2i16`) is one scalar load into a vector register, then widened by
+/// an extending load of a vector that is 16 or 32 bits wide in memory (`v2i8`,
+/// `v4i8`, `v2i16`) is one scalar load into a vector register, then widened by
 /// extensions in registers. DEVIATE VEC12 arm64 2026-12-15 (closes when class
-/// row VEC lands): `v2i8`, which the pin loads as an `f16`, has no type here
-/// and is declined. A volatile access is declined as the pin's
+/// row VEC lands): there is no `f16` here, so `v2i8` is a halfword integer
+/// load. A volatile access is declined as the pin's
 /// `isEligibleForSmallVectorLoadOpt` does.
 pub fn lower_small_vector_ext_load(
     dag: &mut SelectionDAG,
@@ -1092,23 +1083,24 @@ pub fn lower_small_vector_ext_load(
     use llrm_codegen::backend::selectiondag::{LoadExt, NodeData};
     let NodeData::Mem(info) = dag.node(node).data else { return None };
     let (result, mem) = (dag.value_type(node), info.mem_vt);
-    if info.volatile || info.ordering.is_some() || !mem.is_vector() || mem.size_in_bits() != 32 {
+    if info.volatile || info.ordering.is_some() || !mem.is_vector() || !matches!(mem.size_in_bits(), 16 | 32) {
         return None;
     }
-    let (extend, ext) = match info.ext? {
-        LoadExt::ExtLoad | LoadExt::ZExtLoad => (ISD::ZeroExtend, LoadExt::ExtLoad),
-        LoadExt::SExtLoad => (ISD::SignExtend, LoadExt::SExtLoad),
+    let extend = match info.ext? {
+        LoadExt::ExtLoad | LoadExt::ZExtLoad => ISD::ZeroExtend,
+        LoadExt::SExtLoad => ISD::SignExtend,
     };
-    let _ = ext;
     let (chain, ptr) = (dag.operand(node, 0), dag.operand(node, 1));
-    let f32_vt = EVT::Simple(MVT::F32);
-    let scalar = dag.get_load(
-        f32_vt,
-        chain,
-        ptr,
-        llrm_codegen::backend::selectiondag::dag::MemInfo { mem_vt: f32_vt, ext: None, ..info },
-    );
-    let to_vector = dag.get_node(ISD::ScalarToVector, EVT::Simple(MVT::V4F32), &[scalar]);
+    let scalar_info = llrm_codegen::backend::selectiondag::dag::MemInfo { ext: None, ..info };
+    let (scalar, into) = if mem.size_in_bits() == 16 {
+        let halfword = llrm_codegen::backend::selectiondag::dag::MemInfo { mem_vt: EVT::I16, ..scalar_info };
+        (dag.get_ext_load(LoadExt::ExtLoad, EVT::I32, chain, ptr, halfword), MVT::V8I16)
+    } else {
+        let word = EVT::Simple(MVT::F32);
+        let word_info = llrm_codegen::backend::selectiondag::dag::MemInfo { mem_vt: word, ..scalar_info };
+        (dag.get_load(word, chain, ptr, word_info), MVT::V4F32)
+    };
+    let to_vector = dag.get_node(ISD::ScalarToVector, EVT::Simple(into), &[scalar]);
     let source_bits = mem.element().size_in_bits();
     let mut current_bits = source_bits;
     let mut lanes = 128 / source_bits;

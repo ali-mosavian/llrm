@@ -112,7 +112,10 @@ impl Bound {
 
 /// The options of the frontends that are built for 16-bit x86 only (BASIC, Nib,
 /// BC objects) and of the tests of those: the one place that names it for them.
+/// Installs the backend as [`all`] does: `llrm_bcdriver::compiled` failed
+/// "no backend installed" unless something else had asked for a target first.
 pub fn m16_options(machine: Machine) -> Options {
+    llrm_x86_backend::install();
     let target: Rc<dyn Target> = Rc::new(llrm_x86_m16::M16);
     let selection = selector(target.name()).expect("the 16-bit selector is built");
     Options::new(machine, target, selection)

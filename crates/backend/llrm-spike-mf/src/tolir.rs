@@ -42,6 +42,7 @@ use std::sync::Arc;
 
 use llrm_codegen::backend::allocresult::Error;
 use llrm_codegen::backend::frame::{FrameInfo, Refused};
+use llrm_codegen::coalescer::PinnedCopies;
 use llrm_codegen::greedy::shadow::{Decided, ShadowInputs};
 use llrm_codegen::greedy::targetinfo::TargetRegisterInfo;
 use llrm_codegen::greedy::tii::TargetInstrInfo;
@@ -133,16 +134,16 @@ impl<T: Target> Converted<T> {
         registers: Regs,
         size: bool,
     ) {
-        self.coalesce_pinned(registers, size, T::joins_pinned_copies());
+        self.coalesce_pinned(registers, size, T::pinned_copies());
     }
 
-    /// [`Converted::coalesce`], with `joins_pinned` stating whether a copy
-    /// to or from a pinned value joins (`Target::joins_pinned_copies`).
+    /// [`Converted::coalesce`], with `pinned` stating what becomes of a copy
+    /// to or from a pinned value (`Target::pinned_copies`).
     pub fn coalesce_pinned(
         &mut self,
         registers: Regs,
         size: bool,
-        joins_pinned: bool,
+        pinned: PinnedCopies,
     ) {
         let infos = self.tii.infos.clone();
         let kind_infos = infos.clone();
@@ -156,7 +157,7 @@ impl<T: Target> Converted<T> {
             self.body.pins.clone(),
             size,
             T::joins_global_copies(),
-            joins_pinned,
+            pinned,
             T::joins_lanes(),
             T::joins_loop_carried_first(),
             T::joins_unnarrowed_for_free(),
@@ -1296,6 +1297,7 @@ impl<T: Target> Made<'_, T> {
         let mut insn = Insn::new(at, Some((at, at + 1)), Some(what), defines, uses);
         insn.requires = requires;
         insn.delivers = delivers;
+        insn.not_duplicable = T::is_not_duplicable(inst);
         if T::greedy_early_clobber() && inst.early_clobber {
             insn.early_clobbers = insn.defines.clone();
         }
@@ -3366,7 +3368,7 @@ pub fn sets_of<T: Target>(
 /// coalescer (`size` joins what saves bytes first), allocated with the spills
 /// written into it, their slots shared, and written back.
 ///
-/// DEVIATE PJ1: a target that joins pinned copies (`joins_pinned_copies`; the
+/// DEVIATE PJ1: a target that joins pinned copies (`pinned_copies`; the
 /// pin never joins into an allocatable register) is allocated again without
 /// them when greedy finds no register, as the pin's allocator would have
 /// spilled the pinned value. Exit: the target states false.
@@ -3394,10 +3396,10 @@ pub fn allocate_greedy_after<T: Target>(
     prelude: Option<Prelude>,
 ) -> Result<(Assignment, Vec<(i32, T::Class)>), String> {
     let name = function.name.clone();
-    let first = allocate_greedy_pinned::<T>(function, registers, size, T::joins_pinned_copies(), prelude);
+    let first = allocate_greedy_pinned::<T>(function, registers, size, T::pinned_copies(), prelude);
     let result = match first {
-        Err(why) if T::joins_pinned_copies() && why.ends_with("greedy could not allocate") => {
-            let second = allocate_greedy_pinned::<T>(function, registers, size, false, prelude);
+        Err(why) if T::pinned_copies() != PinnedCopies::Left && why.ends_with("greedy could not allocate") => {
+            let second = allocate_greedy_pinned::<T>(function, registers, size, PinnedCopies::Left, prelude);
             if second.is_ok() {
                 record_refusal(&name, &why, true);
             }
@@ -3445,7 +3447,7 @@ fn allocate_greedy_pinned<T: Target>(
     function: &mut MFunction<T::Class>,
     registers: Regs,
     size: bool,
-    joins_pinned: bool,
+    pinned: PinnedCopies,
     prelude: Option<Prelude>,
 ) -> Result<(Assignment, Vec<(i32, T::Class)>), String> {
     use llrm_codegen::greedy::shadow::{Mode, decide_with_split};
@@ -3461,7 +3463,7 @@ fn allocate_greedy_pinned<T: Target>(
         }
     };
     if !llrm_support::env_flag!("LLRM_NO_COALESCE") {
-        converted.coalesce_pinned(registers, size, joins_pinned);
+        converted.coalesce_pinned(registers, size, pinned);
     }
     if T::schedules_before_allocation() && !function.optnone && !llrm_support::env_flag!("LLRM_NO_PRESCHED") {
         converted.schedule(function, registers);

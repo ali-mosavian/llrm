@@ -32,8 +32,8 @@ fn main_that_falls_off_its_end_returns_zero() {
     assert!(body.contains("xor eax, eax") || body.contains("mov eax, 0"), "{listing}");
 }
 
-/// `__cdecl` on a flat Watcom target is the stack convention, `_name`; an
-/// unmarked function stays the register one, `name_`.
+/// `__cdecl` on a flat Watcom target is the stack convention, `_name`; a
+/// `__watcall` function is the register one, `name_`.
 #[test]
 fn cdecl_is_the_stack_convention_on_x86_32_wat() {
     if !tools::needs("x86_32-wat") {
@@ -42,7 +42,7 @@ fn cdecl_is_the_stack_convention_on_x86_32_wat() {
     let dir = scratch::dir("llrm-cc-wat-cdecl");
     std::fs::write(
         dir.join("c.c"),
-        "int __cdecl a(int x, int y) { return x + y; }\nint b(int x, int y) { return x - y; }\n",
+        "int __cdecl a(int x, int y) { return x + y; }\nint __watcall b(int x, int y) { return x - y; }\n",
     )
     .unwrap();
     let run = tools::cc("x86_32-wat")
@@ -561,4 +561,35 @@ fn the_wat_rows_take_incompatible_function_pointer_assignments_as_warnings() {
         assert!(run.status.success(), "{row}: {}", String::from_utf8_lossy(&run.stderr));
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The library's alias generators never ran: `stricmp` stopped the link with
+/// `stricmp_ is an undefined reference`, the library holding `_stricmp_` only.
+/// `_gcvt` is the math library's alias, the others the C library's.
+#[test]
+fn open_watcoms_other_names_link() {
+    for target in ["x86_16-wat", "x86_32-wat"] {
+        if !tools::needs(target) {
+            return;
+        }
+        let dir = scratch::dir(&format!("llrm-cc-wat-alias-{target}"));
+        std::fs::write(
+            dir.join("a.c"),
+            "#include <stdlib.h>\n#include <string.h>\n\
+             double d = 1.5;\nchar s[8] = \"Ab\";\n\
+             int main(void) { return stricmp(s, \"ab\") + strnicmp(s, \"AB\", 2) + strlwr(s)[0] + _gcvt(d, 3, s)[0]; }\n",
+        )
+        .unwrap();
+        let run = tools::cc(target)
+            .env("LLRM_LLC", tools::llc())
+            .env("LLRM_CC_BIN", env!("CARGO_BIN_EXE_llrm-cc-bin"))
+            .args(["-O2", "-mabi=watcom", "-o"])
+            .arg(dir.join("a.exe"))
+            .arg(dir.join("a.c"))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stdout) + String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{target}: {said}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -87,6 +87,9 @@ impl SelectionDAG {
             | ISD::FAtan
             | ISD::FMA => snan,
             ISD::FExp | ISD::FExp2 | ISD::FRint | ISD::FpExtend | ISD::FpRound => snan || first(self),
+            ISD::FCeil | ISD::FFloor | ISD::FTrunc | ISD::FNearbyInt | ISD::FRoundEven | ISD::FRound => {
+                snan || first(self)
+            }
             ISD::FAbs | ISD::FNeg | ISD::FCopySign => first(self),
             ISD::Select => {
                 self.never_nan(self.operand(op, 1), demanded, snan, depth + 1)

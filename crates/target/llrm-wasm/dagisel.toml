@@ -27,6 +27,7 @@ features = []
 features = ["Addr64"]
 
 [dynamic]
+"Subtarget->hasAtomics()" = 'has_feature("Atomics")'
 "Subtarget->hasBulkMemoryOpt()" = 'has_feature("BulkMemoryOpt")'
 "Subtarget->hasReferenceTypes()" = 'has_feature("ReferenceTypes")'
 "Subtarget->hasSignExt()" = 'has_feature("SignExt")'
@@ -65,3 +66,8 @@ zextload = "zext_load"
 add_nuw = "add_nuw"
 bool_node = "bool_node"
 fpimm0 = "fp_imm_pos_zero"
+# The atomic loads' extension and the 64-bit memory type, read as the plain loads' are.
+atomic_load_add_i64 = "memory_vt_i64"
+atomic_load_zext = "zext_load"
+atomic_load_aext = "ext_load"
+atomic_load_nonext = "atomic_non_extending"

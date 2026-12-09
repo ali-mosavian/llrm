@@ -1,4 +1,5 @@
-; RUN: llrm-llc -O2 -S -o /dev/stdout %s
+; RUN: llrm-llc --no-midend -O2 -S -o /dev/stdout %s
+; The backend alone (the midend, as the pin's `opt`, folds the casts into the stores).
 ; memory_expansion -O3 (x86-64) failed to compile: an i128 cast to `<16 x i8>` was `CannotSelect("BuildPair")`; a
 ; `zext` of an `i104` load panicked "an extending load widens"; a lane-0 `movd` store was `Unmapped("MOVPDI2DImr")`.
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"

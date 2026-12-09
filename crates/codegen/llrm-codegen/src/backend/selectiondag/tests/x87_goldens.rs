@@ -88,6 +88,7 @@ fn selected(text: &str) -> BTreeMap<String, Result<Counts, String>> {
                     min_size: false,
                     three_address_adds: false,
                     i16_mul_chains: false,
+                    imul_over_chains: false,
                     sext_load: false,
                     zext_free: false,
                     status_word_tests: false,

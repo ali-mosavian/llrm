@@ -183,13 +183,11 @@ pub struct Options {
     /// `buildO1FunctionSimplificationPipeline` does not. gcc's
     /// `-fthread-jumps`.
     ///
-    /// DEVIATE JUMPTHREAD-O1 (owner m68k-lsr-addressing, exit 2026-12-04, or
-    /// when the pin's -O1 gains it; the x86 rows are x87's, review 2026-12-07:
-    /// QB instructions at -O1 are 1.15x (m32) and 1.20x (m64) without it): a
-    /// target's driver row may turn it on at -O1 (`thread_jumps_at_o1` in
-    /// llrm-cc's targets.toml); the rows that do are m68k's and x86's. clang's
-    /// -O1 IR leaves a latch `br` on a compare one block up (bsearch -O1: a
-    /// re-test and a loop-carried copy of the result).
+    /// A target's driver row may turn it on at -O1 (`thread_jumps_at_o1` in
+    /// llrm-cc's targets.toml, where the deviation JUMPTHREAD-O1, its owners
+    /// and costs are declared). clang's -O1 IR leaves a latch `br` on a
+    /// compare one block up (bsearch -O1: a re-test and a loop-carried copy
+    /// of the result).
     pub thread_jumps: bool,
     /// `TailCallElimPass` (`tailrec@688`) in the function pipeline before the
     /// inliner at -O1, where the pin's
@@ -298,8 +296,8 @@ pub struct Options {
     /// pipelines have it off (`enable-unroll-and-jam`); it is on at -O3 and
     /// -Omax, where the particle row gains from it.
     pub unroll_and_jam: bool,
-    /// `-ftree-loop-vectorize`: LLVM's `LoopVectorizePass`, which clang runs at
-    /// -O2 and up.
+    /// `-f[no-]vectorize`, `PTO.LoopVectorization`: LLVM's
+    /// `LoopVectorizePass`, which clang runs at -O2 and up.
     pub vectorize: bool,
     /// gcc's `--param vect-cost-model=very-cheap`: `LoopVectorizePass` plans no
     /// loop that would end in a scalar epilogue (VP9 of the planner).
@@ -439,6 +437,7 @@ impl Options {
             split_loops: false,
             switch_conversion: false,
             speed_rate: false,
+            vectorize: false,
             ..Self::default()
         }
     }
@@ -562,7 +561,6 @@ impl Options {
             "loop-interchange" => self.interchange,
             "loop-unroll-and-jam" => self.unroll_and_jam,
             "loop-split" => self.split_loops,
-            "loop-vectorize" => self.vectorize,
             _ => true,
         }
     }
@@ -780,6 +778,14 @@ struct PerLoop {
     head: Box<dyn FunctionPass>,
     parts: Vec<Box<dyn FunctionPass>>,
     fused: Fused,
+    /// The loops the unroll made, handed on as siblings
+    /// (`LPMUpdater::addSiblingLoops`): each goes through the whole chain
+    /// before the loops that were already waiting.
+    created: std::rc::Rc<std::cell::RefCell<Vec<llrm_mir::module::BlockId>>>,
+    /// DEVIATE UNROLL-TRIAL (owner 6502, exit 2026-12-31): a trial compile
+    /// keeps the order it was tuned on: the unroll revisits the loops it made
+    /// itself and `indvars` follows on them after the chain, no worklist.
+    trial_follow: Box<dyn FunctionPass>,
 }
 
 impl FunctionPass for PerLoop {
@@ -812,13 +818,19 @@ impl FunctionPass for PerLoop {
             .map(|one| one.get_header())
             .collect();
         let mut changed = false;
-        for header in headers {
+        let mut work: std::collections::VecDeque<llrm_mir::module::BlockId> = headers.into();
+        while let Some(header) = work.pop_front() {
             let found = analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function);
             if !unit.function.is_placed(header) || !found.is_loop_header(header) {
                 continue;
             }
             let _scope = crate::loopfilter::only(&[header]);
-            for part in std::iter::once(&mut self.head).chain(self.parts.iter_mut()) {
+            self.created.borrow_mut().clear();
+            let trial = crate::trial::active().is_some();
+            for part in std::iter::once(&mut self.head)
+                .chain(self.parts.iter_mut())
+                .chain(trial.then_some(&mut self.trial_follow))
+            {
                 // Each part is its own step: charged to the head's slot, the
                 // unroll's cost read as the indvars' (`LLRM_DEBUG=time`).
                 let name = part.name();
@@ -827,6 +839,25 @@ impl FunctionPass for PerLoop {
                 if !preserved.are_all_preserved() {
                     changed = true;
                     analyses.invalidate(unit.function, &preserved);
+                }
+            }
+            // The loops the unroll made are next, innermost first, in program
+            // order, before the loops still waiting.
+            let made = std::mem::take(&mut *self.created.borrow_mut());
+            if !trial && !made.is_empty() {
+                let loops = analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function);
+                let next: Vec<llrm_mir::module::BlockId> = loops
+                    .get_loops_in_reverse_sibling_preorder()
+                    .iter()
+                    .rev()
+                    .map(|one| one.get_header())
+                    .filter(|one| made.contains(one))
+                    .collect();
+                for one in next.into_iter().rev() {
+                    // `SmallPriorityWorklist::insert` moves a loop already
+                    // waiting to the front.
+                    work.retain(|waiting| *waiting != one);
+                    work.push_front(one);
                 }
             }
         }
@@ -1172,9 +1203,7 @@ pub(crate) fn llvm_order(
             slot(
                 "loop-vectorize@1354",
                 Box::new(crate::loopvectorize::LoopVectorize {
-                    // clang vectorizes loops at -O2 and up
-                    // (`PTO.LoopVectorization`).
-                    only_when_forced: !applied.options.pre,
+                    only_when_forced: !applied.options.vectorize,
                     very_cheap: applied.options.vect_very_cheap,
                     ..Default::default()
                 }),
@@ -1234,6 +1263,7 @@ pub(crate) fn llvm_order(
                     inliner_follows: true,
                     speed_rate: applied.options.prices_bytes(),
                     created: Default::default(),
+                    revisit: true,
                     decided: Default::default(),
                 }),
             ),
@@ -1380,6 +1410,7 @@ pub(crate) fn llvm_order(
                     inliner_follows: applied.options.inline.limit > 0 || applied.options.inline.last,
                     speed_rate: applied.options.prices_bytes(),
                     created: std::rc::Rc::clone(&created),
+                    revisit: false,
                     decided: std::rc::Rc::clone(&decided),
                 })
             };
@@ -1387,7 +1418,9 @@ pub(crate) fn llvm_order(
                 Box::new(indvars::IndVarsOnCreated { created: std::rc::Rc::clone(&created) })
             };
             let tails: Vec<Box<dyn FunctionPass>> =
-                [("loopdeletion@749", deletion()), ("unroll@753", unroll()), ("indvars@753", on_created())]
+                // The loops the unroll made are `PerLoop`'s worklist, not a
+                // step of this one.
+                [("loopdeletion@749", deletion()), ("unroll@753", unroll())]
                     .into_iter()
                     .filter(|(name, _)| applied.options.wanted(name))
                     .map(|(_, pass)| pass)
@@ -1408,6 +1441,8 @@ pub(crate) fn llvm_order(
                         head: Box::new(indvars::IndVars { lftr: indvars::lftr_default(), size }),
                         parts: tails,
                         fused: std::rc::Rc::clone(&fused),
+                        created: std::rc::Rc::clone(&created),
+                        trial_follow: on_created(),
                     }),
                 ),
                 slot("loopdeletion@749", Box::new(AfterGroup { inner: deletion(), fused: std::rc::Rc::clone(&fused) })),
@@ -2107,7 +2142,7 @@ pub fn recorded(
     if applied.options.prices_bytes() && applied.options.wanted("selectoptimize") {
         manager.add(crate::selectoptimize::MinMaxToSelects);
     }
-    // DEVIATE CS2 (owner m32, exit 2026-11-20), at the speed rate.
+    // DEVIATE CS2 (owner x86-m32, exit 2026-12-10), at the speed rate.
     if (applied.options.prices_bytes() || applied.options.for_size) && applied.options.wanted("cgpselectarms") {
         manager.add(crate::cgpselect::SelectArms { size: applied.options.for_size });
     }

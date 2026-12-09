@@ -147,12 +147,23 @@ pub struct Target {
     /// `mov eax, [rip + sym]`.
     #[serde(default)]
     pub direct_extern_at_pie: bool,
-    /// DEVIATE JUMPTHREAD-O1 (owner m68k-lsr-addressing, exit 2026-12-04; the
-    /// m32 rows extend it, owner x87, exit 2026-11-27; the m64 rows, owner
-    /// x86-m64, exit 2026-11-24; the 6502 rows, owner 6502, exit
-    /// 2026-11-24): `-fthread-jumps` is the default at `-O1`. The pin's -O1
-    /// pipeline has no `JumpThreadingPass` (PassBuilderPipelines.cpp#L495),
-    /// so clang's IR keeps a latch branch on a compare tested one block up.
+    /// DEVIATE JUMPTHREAD-O1 (owner arm64, exit 2026-12-31; m68k shares it):
+    /// `-fthread-jumps` is the default at `-O1`. The pin's -O1 pipeline has no
+    /// `JumpThreadingPass` (PassBuilderPipelines.cpp#L495), so clang's IR keeps
+    /// a branch on a value its predecessor set. Row JUMPTHREAD-O1.
+    ///
+    /// m68k (owner m68k, exit 2026-12-31): without it (2026-12-08) -O1 is
+    /// 4.9%/5.7% slower geomean on the programs that change, QuickrBasic
+    /// +5.2 KB (68000/68020).
+    ///
+    /// arm64 (owner arm64, exit 2026-12-31): without it (2026-12-08)
+    /// QuickrBasic -O1 runs 14.4% more instructions (geomean) and is 7,523 B
+    /// larger.
+    ///
+    /// The x86 and 6502 rows take it too: m32 (owner x87, exit 2026-11-27),
+    /// m64 (owner x86-m64, exit 2026-11-24), 6502 (owner 6502, exit
+    /// 2026-11-24); QuickrBasic -O1 instructions are 1.15x (m32) and 1.20x
+    /// (m64) without it.
     #[serde(default)]
     pub thread_jumps_at_o1: bool,
     /// DEVIATE SPEED-O1 (owner x86-m32, exit 2026-12-21; user ruling
@@ -217,12 +228,14 @@ fn pin() -> &'static str {
     PIN_FILE.lines().next().unwrap_or_default().trim()
 }
 const OW_COMMIT_FILE: &str = include_str!("../../../../toolchain/owshim/ow-commit");
+const OW_RECIPE_FILE: &str = include_str!("../../../../toolchain/ow-clib-recipe");
 
-/// The Open Watcom tree `{ow}` names: `llrm/ow-src-<commit>` under the cache
-/// directory `cache`, the commit toolchain/owshim/ow-commit pins.
+/// The Open Watcom tree `{ow}` names: `llrm/ow-src-<commit>-<recipe>` under the
+/// cache directory `cache`: the commit toolchain/owshim/ow-commit pins, the
+/// build scripts' hash toolchain/ow-clib-recipe holds.
 /// tools/ow-fetch.sh makes it; llrm-cc never does.
 pub fn ow_tree_in(cache: &Path) -> PathBuf {
-    cache.join("llrm").join(format!("ow-src-{}", OW_COMMIT_FILE.trim()))
+    cache.join("llrm").join(format!("ow-src-{}-{}", OW_COMMIT_FILE.trim(), OW_RECIPE_FILE.trim()))
 }
 
 /// The Open Watcom tree on this machine (`ow_tree_in` of the cache directory).
@@ -561,6 +574,8 @@ const LLC_FLAGS: &[&str] = &[
     "-mfar-bss-init",
     "-mno-far-bss-init",
     "-mregcall-default",
+    "-mvectorcall-default",
+    "-mwatcom-library",
     "-mc-library",
     "-mbss-begin",
     "-mno-bss-begin",
@@ -602,6 +617,8 @@ const BACKEND_PASSES: &[&str] = &[
     "thread-jumps",
     "llrm-speed-rate",
     "llrm-vect-very-cheap",
+    "vectorize",
+    "tree-loop-vectorize",
     "tree-switch-conversion",
     "jump-tables",
     "tree-dse",
@@ -623,35 +640,58 @@ fn backend_pass(flag: &str) -> Option<&'static str> {
 }
 
 const REFUSED: &[&str] = &["-fsanitize", "-fprofile", "-fcs-profile", "-flto", "-fmemory-profile"];
+/// Whether the row links Open Watcom's library: its functions are `__watcall`.
+fn links_watcom(target: &Target) -> bool {
+    target.llc.iter().any(|flag| flag == "-mwatcom-library")
+}
+
+/// What clang marks each unmarked function with under the command line's
+/// `-mabi=` on such a row, and the flag that tells the backend: both halves, so
+/// an explicit `__cdecl` stays C's. `regcall` is `__watcall`'s mark too, so
+/// regparm3 has its own.
+fn default_mark(
+    target: &Target,
+    build: &Build,
+) -> Option<(&'static str, &'static str)> {
+    if !links_watcom(target) {
+        return None;
+    }
+    match build.llc.iter().rev().find(|flag| flag.starts_with("-mabi="))?.as_str() {
+        "-mabi=watcom" => Some(("regcall", "-mregcall-default")),
+        "-mabi=regparm3" => Some(("vectorcall", "-mvectorcall-default")),
+        _ => None,
+    }
+}
+
 /// The first definition, declaration or call whose parameters carry `inreg`:
 /// what `-mregparm=N` and `__attribute__((regparm(N)))` make clang write. No
 /// backend gives it registers, so an object built that way took its arguments
-/// from the stack where its callers put them in registers.
-fn register_parameter(ir: &str) -> Option<&str> {
+/// from the stack where its callers put them in registers. On a Watcom row the
+/// `inreg` of a `regcall` or marked function is that convention's own.
+fn register_parameter<'a>(
+    ir: &'a str,
+    target: &Target,
+) -> Option<&'a str> {
+    let own = links_watcom(target);
     ir.lines().find(|line| {
         let line = line.trim_start();
+        let words = || line.split(|c: char| !(c.is_alphanumeric() || c == '_'));
         (line.starts_with("define ") || line.starts_with("declare ") || line.contains(" call "))
-            && line.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|word| word == "inreg")
+            && words().any(|word| word == "inreg")
+            && !(own && words().any(|word| matches!(word, "x86_regcallcc" | "x86_vectorcallcc")))
     })
 }
 
 /// Whether the backend places the `inreg` arguments of this build: the 32-bit
-/// x86 System V convention does (`inreg_registers`), and so does Open Watcom's
-/// where the row makes every function regcall (`-mregcall-default`: clang marks
-/// each parameter `inreg`, and `watcall32` takes EAX, EDX, EBX, ECX for them as
-/// it does for an unmarked one). Under `-mabi=watcom` alone, `-mregparm=3`
-/// makes `inreg` mean EAX, EDX, ECX, which that convention does not give:
-/// refused. The last `-mabi=` of the target's backend flags and the command
-/// line is the one the backend takes.
+/// x86 System V convention does (`inreg_registers`). The last `-mabi=` of the
+/// target's backend flags and the command line is the one the backend takes.
 fn places_inreg(
     target: &Target,
     build: &Build,
 ) -> bool {
     let arch = target.triple.split('-').next().unwrap_or_default();
     let abi = target.llc.iter().chain(&build.llc).rev().find(|flag| flag.starts_with("-mabi="));
-    let regcall_default = target.llc.iter().chain(&build.llc).any(|flag| flag == "-mregcall-default");
-    matches!(arch, "i386" | "i486" | "i586" | "i686")
-        && abi.is_some_and(|flag| flag == "-mabi=sysv" || (flag == "-mabi=watcom" && regcall_default))
+    matches!(arch, "i386" | "i486" | "i586" | "i686") && abi.is_some_and(|flag| flag == "-mabi=sysv")
 }
 
 const PASSTHROUGH: &[&str] = &["-E", "-M", "-MM", "-emit-llvm", "-fsyntax-only", "-###", "-dumpmachine"];
@@ -728,9 +768,8 @@ pub fn parse(argv: &[String]) -> Result<(Option<String>, Job), String> {
             if flag == "-mabi=watcom" && !argv.iter().any(|one| one == "-fsigned-char") {
                 build.clang.push("-funsigned-char".to_owned());
             }
-            // Nib's generated header spells the convention `__watcall`; the
-            // backend takes the convention from this flag, and the
-            // rows without watcom.h do not know the word.
+            // Nib's generated header spells the convention `__watcall`, which
+            // the rows without watcom.h do not know; watcom.h redefines it.
             if flag == "-mabi=watcom" {
                 build.clang.push("-D__watcall=".to_owned());
             }
@@ -744,8 +783,8 @@ pub fn parse(argv: &[String]) -> Result<(Option<String>, Job), String> {
             build.llc.push(flag.to_owned());
         } else if let Some(pass) = backend_pass(flag) {
             // The pipeline's `-f[no-]PASS` switches are the backend's; clang
-            // knows only the inliner's.
-            if pass == "inline-functions" {
+            // takes the inliner's and `-f[no-]vectorize` too.
+            if matches!(pass, "inline-functions" | "vectorize") {
                 build.clang.push(flag.to_owned());
             }
             build.llc.push(flag.to_owned());
@@ -824,6 +863,9 @@ pub fn clang_flags(
         build.clang.iter().filter(|flag| !(target.llc_mcmodel && flag.starts_with("-mcmodel="))).cloned().collect();
     // The backend's refusals name locals.
     flags.push("-fno-discard-value-names".into());
+    if let Some((convention, _)) = default_mark(target, build) {
+        flags.extend(["-Xclang".to_owned(), format!("-fdefault-calling-conv={convention}")]);
+    }
     if unrolls_at_o1(target, build) {
         flags.push("-funroll-loops".into());
     }
@@ -980,6 +1022,7 @@ pub fn llc_args(
     args.extend(target.llc.iter().cloned());
     let dropped = dropped_pass_switches(target, build);
     args.extend(build.llc.iter().filter(|flag| !dropped.contains(&flag.as_str())).cloned());
+    args.extend(default_mark(target, build).map(|(_, told)| told.to_owned()));
     if unrolls_at_o1(target, build) {
         args.push("-funroll-loops".into());
     }
@@ -1290,7 +1333,7 @@ fn build(
                 run(&clang, &args)?;
                 let text = std::fs::read_to_string(&ir).map_err(|error| fail(format!("{}: {error}", ir.display())))?;
                 let text = lifetimes::upgraded(&text);
-                if let Some(line) = register_parameter(&text).filter(|_| !places_inreg(target, build)) {
+                if let Some(line) = register_parameter(&text, target).filter(|_| !places_inreg(target, build)) {
                     return Err(fail(format!(
                         "{path}: regparm (an `inreg` parameter) is not translated yet: {}",
                         line.trim()
@@ -1403,6 +1446,8 @@ fn build(
         if near_code {
             link.env("LLRM_NEAR_CODE", "1");
         }
+        // A recipe that builds its runtime builds it for this level.
+        link.env("LLRM_LEVEL", &build.level);
         // The recipes' tools build the float support with this driver.
         if let Ok(me) = std::env::current_exe() {
             link.env("LLRM_CC_BIN", me);

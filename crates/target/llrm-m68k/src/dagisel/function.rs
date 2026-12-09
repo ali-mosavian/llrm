@@ -103,6 +103,8 @@ pub fn builder_target(fp_results: bool) -> BuilderTarget {
         ..BuilderTarget::for_pointer_bits(32)
     }
     .with_tuning(tuning())
+    // the builder's hooks; without it each one is the pin's default
+    .with_tti(Some(std::rc::Rc::new(crate::machine::M68k::default())))
 }
 
 /// A phi input this block exports: `incoming` is the register its value was
@@ -221,6 +223,15 @@ pub fn select_function_with(
     target.min_jump_table_entries = limits.min_entries;
     target.min_jump_table_density = Some(limits.min_density);
     let mut info = FunctionLoweringInfo::new(function);
+    llrm_codegen::backend::selectiondag::builder::raise_copy_destinations(
+        module,
+        function,
+        &layout,
+        &target,
+        &arch,
+        &convention,
+        &mut info,
+    );
     // `FunctionLoweringInfo`: a static alloca is a frame object of the type's
     // size (times a constant count) on the larger of the alignment asked for
     // and the type's preferred one
@@ -243,8 +254,8 @@ pub fn select_function_with(
             Some(_) => return Err("an alloca with a count that is not a constant".to_owned()),
         };
         let size = i64::try_from(layout.alloc_size(types, allocated)).map_err(|_| "an alloca too large")? * count;
-        let align =
-            i64::try_from(layout.pref_align(types, allocated)).unwrap_or(1).max(wanted.map_or(1, |one| one as i64));
+        let align = layout.pref_align(types, allocated).max(wanted.map_or(1, u64::from));
+        let align = i64::try_from(info.alloca_align(value, align)).unwrap_or(1);
         sizes.push((value, size, align));
     }
     sizes.sort_by_key(|(value, _, _)| info.static_allocas[value]);
@@ -253,7 +264,11 @@ pub fn select_function_with(
     // the pin's order: a group sits where its largest member did
     let coloring = llrm_codegen::backend::stackcoloring::color_frame(module, function, &sizes);
     let count = coloring.objects.len() as i32;
-    info.share_allocas(sizes.iter().zip(&coloring.colors).map(|((value, _, _), &group)| (*value, group)), count);
+    info.share_allocas(
+        sizes.iter().zip(&coloring.colors).map(|((value, _, _), &group)| (*value, group)),
+        count,
+        coloring.first_uses,
+    );
     let objects = coloring.objects;
     let mut temporaries = Temporaries::new(info.static_allocas.iter().map(|(_, &index)| index + 1).max().unwrap_or(0));
     let mut selected = Vec::new();

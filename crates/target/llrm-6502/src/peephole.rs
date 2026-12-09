@@ -134,10 +134,8 @@ pub fn run_with(
     // post-allocation `latetaildup` on the 6502 flow, step 5): the pin's late
     // TailDuplicate copies a return block into the block that falls into it;
     // that block's code is only known here, so the copy is kept when the whole
-    // pass list leaves fewer bytes. Measured 2026-12-06, off (an env switch on
-    // one binary), 81 programs at pad 0: 0 B and 0 clk at every level;
-    // `tests/return_tail_of_a_select.rs` is the pattern it serves (-1 B,
-    // -6 clk a returned bool select), which no corpus program holds now.
+    // pass list leaves fewer bytes. Measured in row 6502-RET-TAIL;
+    // `tests/return_tail_of_a_select.rs` is the pattern it serves.
     let mut copied = asm.clone();
     if duplicate_return_tail_into_fall_through(&mut copied) {
         run_passes(&mut copied, known_loads);

@@ -553,8 +553,44 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         {
             return None;
         }
+        if info.mem_vt.is_vector() && !self.tli.types.is_type_legal(info.mem_vt) {
+            return self.scalarize_vector_store(chain, value, ptr, info);
+        }
         let truncated = self.dag.get_node(ISD::Truncate, info.mem_vt, &[value]);
         Some(self.dag.get_store(chain, truncated, ptr, info))
+    }
+
+    /// `scalarizeVectorStore`, where no register holds the memory type (the
+    /// pin's `VectorLegalizer::ExpandStore`): a truncating store of each lane.
+    /// Lanes under a byte are not handled.
+    ///
+    /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L11757>
+    fn scalarize_vector_store(
+        &mut self,
+        chain: SDValue,
+        value: SDValue,
+        ptr: SDValue,
+        info: MemInfo,
+    ) -> Option<SDValue> {
+        let lane = info.mem_vt.element();
+        if lane.size_in_bits() % 8 != 0 {
+            return None;
+        }
+        let held = self.dag.value_type(value).element();
+        let held = if self.tli.types.is_type_legal(held) { held } else { EVT::I32 };
+        let step = lane.size_in_bits() / 8;
+        let stores: Vec<SDValue> = (0..info.mem_vt.lanes())
+            .map(|at| {
+                let index = self.dag.get_constant(u128::from(at), EVT::I64);
+                let one = self.dag.get_node(ISD::ExtractElement, held, &[value, index]);
+                let offset = at * step;
+                let address = self.dag.get_object_ptr_offset(ptr, i64::from(offset));
+                // `commonAlignment`
+                let align = if offset == 0 { info.align } else { info.align.min(1 << offset.trailing_zeros()) };
+                self.dag.get_store(chain, one, address, MemInfo { mem_vt: lane, align, ..info })
+            })
+            .collect();
+        Some(self.dag.get_token_factor(&stores))
     }
 
     /// `LegalizeLoadOps` and `LegalizeStoreOps` where `getLoadExtAction` or
@@ -1521,76 +1557,10 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
                 let at = u32::try_from(at).ok()? % count;
                 self.dag.get_object_ptr_offset(slot, i64::from(at * lane_bytes))
             }
-            None => self.vector_element_pointer(slot, index, count, lane_bytes),
+            None => self.dag.vector_element_pointer(slot, index, count, lane_bytes),
         };
         let put = self.dag.get_store(spill, value, to, MemInfo { mem_vt: lane, align: lane_bytes.min(16), ..whole });
         Some(self.dag.get_load(vt, put, slot, whole))
-    }
-
-    /// `ExpandExtractFromVectorThroughStack`: the vector is spilled and the
-    /// lane is loaded from the stack slot, at the clamped, scaled index
-    /// (`getVectorElementPointer`), any-extended where the result is wider than
-    /// a lane (a promoted `i8`).
-    fn expand_extract_vector_elt(
-        &mut self,
-        node: SDValue,
-    ) -> Option<SDValue> {
-        let (vector, index) = (self.dag.operand(node, 0), self.dag.operand(node, 1));
-        let vt = self.dag.value_type(vector);
-        let lane = vt.element();
-        let lane_bytes = lane.size_in_bits() / 8;
-        let count = vt.lanes();
-        if lane_bytes == 0 || !count.is_power_of_two() || self.dag.config().big_endian {
-            return None;
-        }
-        let result = self.dag.value_type(node);
-        let cell = self.dag.create_stack_temporary(vt.size_in_bits() / 8, 16);
-        let pointer = self.dag.config().pointer;
-        let slot = self.dag.get_frame_index(pointer, cell);
-        let whole = MemInfo {
-            mem_vt: vt,
-            align: 16,
-            volatile: false,
-            base: MemBase::Stack(cell),
-            ext: None,
-            space: 0,
-            ordering: None,
-        };
-        let entry = self.dag.entry_node();
-        let spill = self.dag.get_store(entry, vector, slot, whole);
-        let from = match self.dag.constant(index) {
-            Some(at) => {
-                let at = u32::try_from(at).ok()? % count;
-                self.dag.get_object_ptr_offset(slot, i64::from(at * lane_bytes))
-            }
-            None => self.vector_element_pointer(slot, index, count, lane_bytes),
-        };
-        let part = MemInfo { mem_vt: lane, align: lane_bytes.min(16), ..whole };
-        Some(if result == lane {
-            self.dag.get_load(lane, spill, from, part)
-        } else {
-            self.dag.get_ext_load(super::actions::LoadExt::ExtLoad, result, spill, from, part)
-        })
-    }
-
-    /// `TargetLowering::getVectorElementPointer` of a variable index: the index
-    /// clamped into the vector (`clampDynamicVectorIndex`, an `and` for a
-    /// power-of-two lane count), scaled by the lane size and added to the
-    /// vector's address.
-    fn vector_element_pointer(
-        &mut self,
-        vector: SDValue,
-        index: SDValue,
-        lanes: u32,
-        lane_bytes: u32,
-    ) -> SDValue {
-        let index_vt = self.dag.value_type(index);
-        debug_assert!(lanes.is_power_of_two());
-        let mask = self.dag.get_constant(u128::from(lanes - 1), index_vt);
-        let clamped = self.dag.get_node(ISD::And, index_vt, &[index, mask]);
-        let size = self.dag.get_constant(u128::from(lane_bytes), index_vt);
-        let scaled = self.dag.get_node(ISD::Mul, index_vt, &[clamped, size]);
-        self.dag.get_mem_base_plus_offset(vector, scaled, SDNodeFlags::default())
     }
 
     /// `TargetLowering::expandVecReduce`: the vector is spilled and its lanes
@@ -1648,8 +1618,28 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         node: SDValue,
     ) -> SDValue {
         let vt = self.dag.value_type(node);
-        let (inputs, lane_vt) = ([self.dag.operand(node, 0), self.dag.operand(node, 1)], vt.element());
-        let (mask, lanes) = (self.dag.shuffle_mask(node).to_vec(), vt.lanes() as i32);
+        let mut inputs = [self.dag.operand(node, 0), self.dag.operand(node, 1)];
+        let (mut mask, mut shuffled, mut lane_vt) = (self.dag.shuffle_mask(node).to_vec(), vt, vt.element());
+        // After type legalization a lane is read as the type its own becomes: a
+        // wider one is truncated by the `build_vector`; a narrower one makes
+        // the shuffle one of more, narrower lanes
+        // (LegalizeDAG.cpp:3699-3731).
+        if !self.tli.types.is_type_legal(lane_vt) {
+            let new = self.tli.types.type_conversion(lane_vt).1;
+            if new.size_in_bits() < lane_vt.size_in_bits()
+                && let EVT::Simple(narrow) = new
+            {
+                let factor = (lane_vt.size_in_bits() / new.size_in_bits()) as i32;
+                shuffled = EVT::vector(narrow, vt.size_in_bits() / new.size_in_bits());
+                inputs = inputs.map(|input| self.dag.get_node(ISD::BitCast, shuffled, &[input]));
+                mask = mask
+                    .iter()
+                    .flat_map(|&pick| (0..factor).map(move |at| if pick < 0 { pick } else { pick * factor + at }))
+                    .collect();
+            }
+            lane_vt = new;
+        }
+        let lanes = shuffled.lanes() as i32;
         let ops: Vec<SDValue> = mask
             .iter()
             .map(|&pick| {
@@ -1660,7 +1650,8 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
                 self.dag.get_node(ISD::ExtractElement, lane_vt, &[inputs[(pick / lanes) as usize], at])
             })
             .collect();
-        self.dag.get_build_vector(vt, &ops)
+        let built = self.dag.get_build_vector(shuffled, &ops);
+        if shuffled == vt { built } else { self.dag.get_node(ISD::BitCast, vt, &[built]) }
     }
 
     /// `ExpandBUILD_VECTOR`, constants only: a vector whose lanes are all
@@ -1714,22 +1705,56 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
 
     /// `SelectionDAG::UnrollVectorOp` for the lane-wise operations: each lane
     /// of the operands extracted, the scalar operation on each, a
-    /// `BUILD_VECTOR` of the results.
+    /// `BUILD_VECTOR` of the results. The pin legalizes types again afterwards;
+    /// here a lane whose type is not legal is operated on in the wider one.
     fn unroll_vector_op(
         &mut self,
         node: SDValue,
     ) -> SDValue {
         let vt = self.dag.value_type(node);
-        let (op, flags) = (self.dag.opcode(node), self.dag.node(node).flags);
+        let (op, mut flags) = (self.dag.opcode(node), self.dag.node(node).flags);
         let operands = self.dag.node(node).ops.clone();
+        let (element, mut lane_vt) = (vt.element(), vt.element());
+        // `PromoteIntegerResult`: how each operand's upper bits must read,
+        // `Some(true)` the sign, `Some(false)` zero.
+        let extensions: Option<[Option<bool>; 2]> = match op {
+            ISD::Add | ISD::Sub | ISD::Mul | ISD::And | ISD::Or | ISD::Xor => Some([None, None]),
+            ISD::Shl => Some([None, Some(false)]),
+            ISD::Srl | ISD::UDiv | ISD::URem => Some([Some(false), Some(false)]),
+            ISD::Sra => Some([Some(true), Some(false)]),
+            ISD::SDiv | ISD::SRem => Some([Some(true), Some(true)]),
+            _ => None,
+        };
+        if extensions.is_some() && !self.tli.types.is_type_legal(element) {
+            let new = self.tli.types.type_conversion(element).1;
+            if new.size_in_bits() > element.size_in_bits() {
+                // `nsw`, `nuw` and `exact` speak of the narrow type.
+                (lane_vt, flags) = (new, Default::default());
+            }
+        }
         let lanes: Vec<SDValue> = (0..vt.lanes())
             .map(|lane| {
                 let index = self.dag.get_constant(u128::from(lane), EVT::I64);
-                let scalars: Vec<SDValue> = operands
+                let mut scalars: Vec<SDValue> = operands
                     .iter()
-                    .map(|operand| self.dag.get_node(ISD::ExtractElement, vt.element(), &[*operand, index]))
+                    .map(|operand| self.dag.get_node(ISD::ExtractElement, lane_vt, &[*operand, index]))
                     .collect();
-                self.dag.get_node_flags(op, vt.element(), &scalars, flags)
+                if lane_vt != element {
+                    for (scalar, sign) in scalars.iter_mut().zip(extensions.unwrap_or_default()) {
+                        *scalar = match sign {
+                            Some(true) => {
+                                let ty = self.dag.get_value_type_node(element);
+                                self.dag.get_node(ISD::SignExtendInReg, lane_vt, &[*scalar, ty])
+                            }
+                            Some(false) => {
+                                let mask = self.dag.get_constant((1 << element.size_in_bits()) - 1, lane_vt);
+                                self.dag.get_node(ISD::And, lane_vt, &[*scalar, mask])
+                            }
+                            None => *scalar,
+                        };
+                    }
+                }
+                self.dag.get_node_flags(op, lane_vt, &scalars, flags)
             })
             .collect();
         self.dag.get_build_vector(vt, &lanes)
@@ -1785,6 +1810,15 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             ISD::VSelect => self.expand_vselect(node).map(|selected| vec![selected]),
             ISD::Select if vt.is_vector() => self.expand_vector_select(node).map(|selected| vec![selected]),
             ISD::BuildVector => self.expand_build_vector(node).map(|loaded| vec![loaded]),
+            // `ExpandSCALAR_TO_VECTOR`: the scalar stored to lane 0 of a stack
+            // slot, the slot loaded as the vector.
+            ISD::ScalarToVector if vt.is_vector() => {
+                let undef = self.dag.get_undef(vt.element());
+                let mut lanes = vec![undef; vt.lanes() as usize];
+                lanes[0] = self.dag.operand(node, 0);
+                let build = self.dag.get_build_vector(vt, &lanes);
+                self.expand_build_vector_through_stack(build).map(|loaded| vec![loaded])
+            }
             ISD::VectorShuffle => Some(vec![self.expand_vector_shuffle(node)]),
             ISD::InsertVectorElt => self.expand_insert_vector_elt(node).map(|loaded| vec![loaded]),
             reduction if reduction.vec_reduce_base_opcode().is_some() => {
@@ -1923,7 +1957,7 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
                 )])
             }
             ISD::ExtractElement if self.dag.value_type(self.dag.operand(node, 0)).is_vector() => {
-                self.expand_extract_vector_elt(node).map(|lane| vec![lane])
+                self.dag.extract_through_stack(node).map(|lane| vec![lane])
             }
             ISD::ExtractElement => {
                 // 0 is the low half, 1 the high: a truncate, of a shift for the

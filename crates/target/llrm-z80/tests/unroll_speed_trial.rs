@@ -113,6 +113,24 @@ fn the_no_growth_variant_prices_nests_at_o3() {
     assert!(bytes <= 750, "{bytes} B kept at -O3 (-O2: 698)");
 }
 
+/// matmul and crc -O3 (bench): with no variant that refuses an unroll that adds
+/// bytes the module kept every unrolled nest, matmul 3297 B against 896 B with
+/// it (SDCC 1113 B) and crc 655 B against 169 B (SDCC 247 B).
+#[test]
+fn an_o3_unroll_that_only_grows_the_module_is_not_kept_in_matmul_and_crc() {
+    let mut over = Vec::new();
+    for (name, ir, bar) in
+        [("matmul", include_str!("data/matmul_o3.ll"), 1113), ("crc", include_str!("data/crc_o3.ll"), 247)]
+    {
+        let chosen = effective(ir, &Request::new(Level::O3)).expect("chooses");
+        let bytes = module_prices(ir, &chosen).unwrap().0;
+        if bytes >= bar {
+            over.push(format!("{name}: {bytes} B kept at -O3 (SDCC {bar} B)"));
+        }
+    }
+    assert!(over.is_empty(), "{over:?}");
+}
+
 const MUL_WORDS: &str = include_str!("kernels/ir/mul_words_to_long.ll");
 
 /// mul_words_to_long -O3: the pin unrolls the 10-trip loop of calls whose table

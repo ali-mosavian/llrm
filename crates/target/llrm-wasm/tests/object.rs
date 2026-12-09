@@ -137,6 +137,13 @@ fn every_fixture_object_is_the_pins() {
     assert!(wrong.is_empty(), "objects that differ from the pin's: {wrong:?}");
 }
 
+/// `llvm.wasm.throw` was refused ("cannot select"), so QuickrBasic's wasm
+/// `longjmp` did not compile.
+#[test]
+fn a_throw_imports_its_tag_and_relocates_it() {
+    check("throw");
+}
+
 /// An `llvm.global_ctors` entry without a function made the object fail ("an
 /// entry without a function"): the driver counted entries itself. The shared
 /// reader drops it, as `emitXXStructorList` does.
@@ -233,4 +240,35 @@ fn a_debug_section_and_its_relocations_are_written() {
         assert!(linked.status.success(), "wasm-ld: {}", String::from_utf8_lossy(&linked.stderr));
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `@llvm.used` made the object fail ("Appending linkage is not supported
+/// yet"), so QuickrBasic's `frame.c` and `pext.c` did not compile. The flags
+/// are the pin llc's for this module: `llvm.used` members are `no_strip` and
+/// their segments `RETAIN`; `llvm.compiler.used` marks nothing.
+#[test]
+fn llvm_used_members_are_kept_from_the_linkers_strip() {
+    let text = "@kept = internal global i32 7\n\
+        @seen = global i32 8\n\
+        @hint = internal global i32 9\n\
+        @llvm.used = appending global [3 x ptr] [ptr @kept, ptr @f, ptr @seen], section \"llvm.metadata\"\n\
+        @llvm.compiler.used = appending global [1 x ptr] [ptr @hint], section \"llvm.metadata\"\n\
+        define internal void @f() {\n  ret void\n}\n";
+    let bytes = object(text, Width::W32, Options { level: Level::O0, ..Options::default() });
+    let bytes = bytes.unwrap_or_else(|why| panic!("{why}"));
+    let path = std::env::temp_dir().join(format!("wasm-used-{}.o", std::process::id()));
+    std::fs::write(&path, &bytes).unwrap();
+    let out = std::process::Command::new("wasm-objdump").arg("-x").arg(&path).output().expect("wasm-objdump");
+    let _ = std::fs::remove_file(&path);
+    let dump = String::from_utf8(out.stdout).unwrap();
+    let line =
+        |what: &str| dump.lines().find(|line| line.contains(what)).unwrap_or_else(|| panic!("no {what}:\n{dump}"));
+    for kept in ["<f> func", "<kept> segment", "<seen> segment"] {
+        assert!(line(kept).contains("no_strip"), "{}", line(kept));
+    }
+    assert!(!line("<hint> segment").contains("no_strip"), "{}", line("<hint> segment"));
+    for segment in [".data.kept p2align", ".data.seen p2align"] {
+        assert!(line(segment).contains("RETAIN"), "{}", line(segment));
+    }
+    assert!(!line(".data.hint p2align").contains("RETAIN"), "{}", line(".data.hint p2align"));
 }

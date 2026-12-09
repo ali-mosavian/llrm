@@ -51,6 +51,7 @@ use super::lowering::TypeAction;
 use super::mvt::{EVT, MVT};
 
 mod mask;
+mod scalarize;
 mod vector;
 mod widen;
 
@@ -86,6 +87,9 @@ pub struct TypeLegalizer<'a> {
     expanded: HashMap<SDValue, (SDValue, SDValue)>,
     /// A vector value and its two halves (`SplitVectors`).
     split: HashMap<SDValue, (SDValue, SDValue)>,
+    /// A one-lane vector value and the scalar that stands for it
+    /// (`ScalarizedVectors`).
+    scalarized: HashMap<SDValue, SDValue>,
     /// A vector value and the wider vector that stands for it
     /// (`WidenedVectors`).
     widened: HashMap<SDValue, SDValue>,
@@ -152,6 +156,7 @@ impl<'a> TypeLegalizer<'a> {
             promoted: HashMap::default(),
             expanded: HashMap::default(),
             split: HashMap::default(),
+            scalarized: HashMap::default(),
             widened: HashMap::default(),
             softened: HashMap::default(),
             compare_results: HashMap::default(),
@@ -291,11 +296,11 @@ impl<'a> TypeLegalizer<'a> {
                     }
                     return Ok(true);
                 }
-                // The builder creates a vector only where a register class
-                // holds it.
                 TypeAction::ScalarizeVector => {
-                    let op = self.dag.node(value).opcode;
-                    return Err(LegalizeError::Unsupported { op, ty: vt, what: "vector with no register class" });
+                    if !self.custom_lower_node(n, vt) {
+                        self.scalarize_vector_result(value)?;
+                    }
+                    return Ok(true);
                 }
             }
         }
@@ -322,14 +327,7 @@ impl<'a> TypeLegalizer<'a> {
                 TypeAction::SoftenFloat => self.soften_float_operand(n, at)?,
                 TypeAction::SplitVector => self.split_vector_operand(n, at)?,
                 TypeAction::WidenVector => self.widen_vector_operand(n, at)?,
-                TypeAction::ScalarizeVector => {
-                    let op = self.dag.node(SDValue { node: n, res: 0 }).opcode;
-                    return Err(LegalizeError::Unsupported {
-                        op,
-                        ty: operand_vt,
-                        what: "vector with no register class",
-                    });
-                }
+                TypeAction::ScalarizeVector => self.scalarize_vector_operand(n, at)?,
             };
             if reanalyze {
                 self.set_id(n, NodeId::New);
@@ -3667,7 +3665,15 @@ impl<'a> TypeLegalizer<'a> {
             } else {
                 SDValue { node: result.node, res }
             };
-            self.replace_value_with(SDValue { node: n, res }, new);
+            let old = SDValue { node: n, res };
+            // `CustomWidenLowerNode`: a result of the wider type is the
+            // widened value.
+            let vt = self.dag.value_type(old);
+            if self.action(vt) == TypeAction::WidenVector && self.dag.value_type(new) != vt {
+                self.set_widened_vector(old, new);
+            } else {
+                self.replace_value_with(old, new);
+            }
         }
         true
     }
@@ -4170,7 +4176,9 @@ impl<'a> TypeLegalizer<'a> {
         // Lower with SETCCCARRY if the target supports it: the high halves
         // subtracted with the low halves' borrow; `>` and `<=` flip the
         // operands.
-        // DEVIATE 6502-SC1 (owner llrm-target-6502, exit 2026-12-05): a target
+        // DEVIATE 6502-SC1 (owner llrm-target-6502, exit 2026-12-31; measured
+        // 2026-12-06, off: `select_copy_compare_range` +66 B and +5,843 clk at
+        // every level, the 81 programs do not move): a target
         // that marks the node Custom on a half that is itself expanded
         // gets the borrow chain across every piece
         // (`ExpandIntOp_SETCCCARRY` below); the pin asks for a legal

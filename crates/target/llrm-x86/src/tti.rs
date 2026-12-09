@@ -1318,6 +1318,10 @@ impl Tti for X86 {
         self.tuning.imul_at_size
     }
 
+    fn imul_over_chains(&self) -> bool {
+        self.tuning.imul_over_chains
+    }
+
     /// DEVIATE MERGEFUNC-LOCAL-X64 (owner x86-m64, exit 2026-12-31): x86-64
     /// drops a local function that is the same code as another at -O1 to -O3,
     /// as gcc's `-fipa-icf` does at -O2 (signbit_idioms: 8 of 24 functions
@@ -1404,6 +1408,10 @@ impl Tti for X86 {
 
     fn split_paths_at_o3(&self) -> bool {
         self.tuning.split_paths_at_o3
+    }
+
+    fn funcspec_min_function_size_at_o3(&self) -> Option<u32> {
+        self.tuning.funcspec_min_function_size_at_o3
     }
 
     /// `X86.td` gives `core2` and `x86-64` the `SandyBridgeModel`; the base
@@ -1739,6 +1747,10 @@ impl Tti for X86 {
         self.tuning.vectorize_at_size && (self.vector_values() || !self.word_vectors)
     }
 
+    fn lsr_constant_setup_is_one(&self) -> bool {
+        self.tuning.lsr_constant_setup_is_one
+    }
+
     fn should_maximize_vector_bandwidth(&self) -> bool {
         self.tuning.maximize_vector_bandwidth
     }
@@ -1851,6 +1863,87 @@ impl Tti for X86 {
             CostKind::Latency if op == MemoryOp::Load => Some(Cost::of(4)),
             _ => Some(Cost::BASIC),
         }
+    }
+
+    /// The groups of strided accesses are widened where the selector has the
+    /// shuffles that make and split them (`lowerVECTOR_SHUFFLE`).
+    fn selects_interleaved_accesses(&self) -> bool {
+        self.vector_values() && self.tuning.interleave_groups
+    }
+
+    /// `X86TTIImpl::getInterleavedMemoryOpCost` of a full group at SSE2: the
+    /// factor-2 rows of its tables, else `BaseT`'s: the wide access, and the
+    /// lanes taken apart and put together one at a time (a store extracts each
+    /// member's lanes and inserts all of the wide vector's; a load the
+    /// opposite). A float group whose wide vector has no memory row is not
+    /// priced (DEVIATE X86V3-ILV, declared on `Tuning.interleave_groups`).
+    fn interleaved_memory_op_cost(
+        &self,
+        op: MemoryOp,
+        ty: VectorTy,
+        factor: u32,
+        align: u64,
+        kind: CostKind,
+    ) -> Option<Cost> {
+        if !self.vector_values() {
+            return None;
+        }
+        let wide = VectorTy { lane: ty.lane, count: ty.count * factor };
+        let memory = self.vector_memory_op_cost(op, wide, align, kind)?.value;
+        if let (2, Ty::Int(bits)) = (factor, ty.lane) {
+            // `SSE2InterleavedLoadTbl` and `SSE2InterleavedStoreTbl`, which
+            // add one row of the shuffles to the wide access.
+            let table = match (op, ty.count, bits) {
+                (MemoryOp::Load, 2, 16) => Some(2),
+                (MemoryOp::Load, 4, 16) => Some(7),
+                (MemoryOp::Load, 2 | 4, 32) => Some(2),
+                (MemoryOp::Load, 2, 64) => Some(2),
+                (MemoryOp::Store, 2 | 4 | 8, 8) => Some(1),
+                (MemoryOp::Store, 2 | 4, 16) => Some(1),
+                (MemoryOp::Store, 2, 32) => Some(1),
+                _ => None,
+            };
+            if let Some(shuffles) = table {
+                return Some(Cost::of(memory + shuffles));
+            }
+        }
+        let members = |insert| crate::tti_vector::lanes_overhead(ty.lane, ty.count, insert, kind);
+        let whole = |insert| crate::tti_vector::lanes_overhead(ty.lane, wide.count, insert, kind);
+        let (per_member, all) = match op {
+            MemoryOp::Load => (members(true)?.value, whole(false)?.value),
+            MemoryOp::Store => (members(false)?.value, whole(true)?.value),
+        };
+        Some(Cost::of(memory + i64::from(factor) * per_member + all))
+    }
+
+    /// `X86TTIImpl::getMemoryOpCost`'s "constant load to vector"
+    /// ([L5845](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L5845)):
+    /// a store of a constant vector also pays the load of that constant, at the
+    /// throughput kind only.
+    fn constant_store_extra_cost(
+        &self,
+        ty: VectorTy,
+        uniform: bool,
+        kind: CostKind,
+    ) -> Cost {
+        if kind != CostKind::RecipThroughput {
+            return Cost::of(0);
+        }
+        if ty.count == 1 {
+            return Cost::of(0);
+        }
+        let lane_bytes = match ty.lane {
+            Ty::Int(bits) => u64::from(bits).div_ceil(8),
+            Ty::Float => 4,
+            _ => 8,
+        };
+        // A uniform constant is loaded once, the widest piece reused by the
+        // rest (`if (IsLoad && OpInfo.isUniform()) return Cost` after the
+        // first).
+        let count = if uniform { ty.count.min((16 / lane_bytes) as u32) } else { ty.count };
+        let bytes = u64::from(count) * lane_bytes;
+        self.vector_memory_op_cost(MemoryOp::Load, VectorTy { count, ..ty }, bytes.next_power_of_two(), kind)
+            .unwrap_or(Cost::of(0))
     }
 
     /// `X86TTIImpl::getCmpSelInstrCost` of an integer vector, the SSE2 rows
@@ -2276,6 +2369,16 @@ impl Tti for X86 {
         _bits: u32,
         _address_space: u32,
         _align: u64,
+    ) -> bool {
+        true
+    }
+
+    /// `X86TargetLowering::shouldConvertConstantLoadToIntImm`: every constant
+    /// is stored as an immediate (`movabsq`, `movl $imm`).
+    fn converts_constant_load_to_int_imm(
+        &self,
+        _value: u128,
+        _bits: u32,
     ) -> bool {
         true
     }
@@ -2819,15 +2922,15 @@ impl Tti for X86 {
     }
 
     /// `lea` forms `base + index + displacement` in one instruction, from 16
-    /// bits up: there is no 8-bit `lea`. Not in long mode, which keeps the
-    /// pin's add: QB m64 was +208, +77, +38, +37 B at O1/O2/O3/Os and no fewer
-    /// instructions with it (2026-12-06; m32 -204 B over the four levels, m16
-    /// -2 B at -Os, kept).
+    /// bits up: there is no 8-bit `lea`. Taken in real mode and at 32-bit -Os;
+    /// at speed, and in long mode, the pin's add for the offset
+    /// (docs/working/lsr-lu2-drop-2026-12-07.md).
     fn address_form_adds_offsets(
         &self,
         bits: u32,
+        optsize: bool,
     ) -> bool {
-        bits >= 16 && !self.quad
+        bits >= 16 && (self.real_mode.is_some() || (optsize && !self.quad))
     }
 
     /// DEVIATE LU4: real mode keeps the loop as written where LSR's own model

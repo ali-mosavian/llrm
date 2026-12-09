@@ -355,6 +355,9 @@ pub struct DagConfig {
     /// `TargetLowering::BuildSDIVPow2`'s default under `isIntDivCheap`: an
     /// `sdiv` by a power of two stays an `sdiv`.
     pub sdiv_pow2_stays: bool,
+    /// [`Self::sdiv_pow2_stays`] answers for scalars only (`!VT.isVector()` in
+    /// the target's `isIntDivCheap`): a kept vector divide is unrolled.
+    pub sdiv_pow2_vector_expands: bool,
     /// A signed divide by a negative constant is the negation of the divide by
     /// its magnitude (gcc's `expand_divmod`; the pin's `BuildSDIV` multiplies
     /// by the negative divisor's own magic), so the quotient and the
@@ -375,6 +378,8 @@ pub struct DagConfig {
     /// nodes, given the known bits of operand `n`; `None` for a node it
     /// says nothing about.
     pub known_bits_for_target_node: Option<TargetKnownBits>,
+    /// `ComputeNumSignBitsForTargetNode`, given the sign bits of operand `n`.
+    pub num_sign_bits_for_target_node: Option<TargetSignBits>,
     /// `DataLayout::isBigEndian`: a narrowed load's offset counts from the
     /// other end.
     pub big_endian: bool,
@@ -413,6 +418,9 @@ pub struct DagConfig {
 pub type TargetKnownBits =
     fn(&SelectionDAG, SDValue, &dyn Fn(usize) -> super::known_bits::KnownBits) -> Option<super::known_bits::KnownBits>;
 
+/// See [`DagConfig::num_sign_bits_for_target_node`].
+pub type TargetSignBits = fn(&SelectionDAG, SDValue, &dyn Fn(usize) -> u32) -> Option<u32>;
+
 impl Default for DagConfig {
     /// x86: 0 or 1; symbol offsets do not fold (`isOffsetFoldingLegal` is false
     /// for the default PIC model).
@@ -440,10 +448,12 @@ impl Default for DagConfig {
             block_frequency: 0.0,
             div_prices: None,
             sdiv_pow2_stays: false,
+            sdiv_pow2_vector_expands: false,
             sdiv_by_magnitude: false,
             fp_extended: false,
             fp_stack: true,
             known_bits_for_target_node: None,
+            num_sign_bits_for_target_node: None,
             big_endian: false,
             fma_faster: false,
             add_to_or_disjoint: false,
@@ -1701,6 +1711,11 @@ impl SelectionDAG {
         value: SDValue,
         ones: bool,
     ) -> bool {
+        // All zeros or all ones is so in any lane width.
+        let mut value = value;
+        while self.opcode(value) == ISD::BitCast {
+            value = self.operand(value, 0);
+        }
         if self.opcode(value) != ISD::BuildVector {
             return false;
         }
@@ -1828,7 +1843,8 @@ impl SelectionDAG {
         load
     }
 
-    /// `getExtLoad`: a load of `info.mem_vt` extended to `vt`.
+    /// `getExtLoad`: a load of `info.mem_vt` extended to `vt`; a plain load
+    /// when the two are one type.
     pub fn get_ext_load(
         &mut self,
         ext: super::actions::LoadExt,
@@ -1837,6 +1853,9 @@ impl SelectionDAG {
         ptr: SDValue,
         info: MemInfo,
     ) -> SDValue {
+        if info.mem_vt == vt {
+            return self.get_load(vt, chain, ptr, MemInfo { ext: None, ..info });
+        }
         assert!(info.mem_vt.bits_lt(vt), "an extending load widens");
         let offset = self.get_poison(self.value_type(ptr));
         let info = MemInfo { ext: Some(ext), ..info };

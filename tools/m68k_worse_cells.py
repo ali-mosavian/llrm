@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Count the m68k matrix cells where ours is worse than gcc or clang, strictly (no tolerance).
+"""Count the m68k matrix cells where ours is worse than gcc or clang, strictly (no tolerance), by tools/verdict.py.
 
-O1: strict, bytes and clocks (worse on either axis). Os: bytes. O2 and O3: bytes over, minus the per-CPU allowance (B per clock saved, read from
-the tsv header) times the clocks saved. A cell is judged against every external number present (gcc, clang or both): a
+-Os: bytes, clocks only on a byte tie. -O1/-O2/-O3: clocks alone. A cell whose deciding axis has no number is unmeasured:
+counted apart, neither worse nor ok.
+A cell is judged against every external number present (gcc, clang or both): a
 cell with no clang number (it calls a runtime) is still judged against gcc.
 Only a cell with no `ours` or no external number is skipped, and the skipped cells are
 listed. `ours` is the shipped llrm-cc path; `ours-ir` (the backend on the bench IR, not
@@ -12,16 +13,15 @@ each compiler is shipped. A column whose note says "unresolved helpers" has no l
 reference then makes its cell one-sided; ours makes the matrix incomplete).
 A cell with only one of the two external columns is named, and refused unless --allow-one-sided: judged
 against the one that exists it can understate the gap to the one that is missing (z80's table did, by 1.7 kB).
-O1 cells follow the VIRTUAL-OK rule of tools/virtual_ok.py (verdict()).
 Usage: m68k_worse_cells.py m68k.tsv [-v] [--allow-one-sided]
--v lists each worse cell with both axes (dB, dT) and, at O2/O3, the net; the legend says how each level is judged.
+-v lists each cell that is not ok with both axes (dB, dT); the legend says how each level is judged.
 """
 import os
 import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from virtual_ok import virtual_ok  # noqa: E402
+import verdict as judge  # noqa: E402
 
 # The note tools/m68k_corpus_matrix.py writes when a cell's object calls a compiler-rt helper the archive lacks.
 UNRESOLVED = "unresolved helpers"
@@ -69,37 +69,19 @@ def rates(header: str) -> dict[str, float]:
     return table
 
 
-def excess(level: str, rate: float, ours: tuple[int, int | None], other: tuple[int, int | None]) -> float:
-    """Bytes over; at O2 less the allowance for the clocks saved. A bytes-only cell (a program that calls a
-    runtime routine, nothing runs) has no clocks on either side and is judged on bytes alone."""
-    extra = ours[0] - other[0]
-    if level == "Os" or ours[1] is None or other[1] is None:
-        return extra
-    if level == "O1":
-        return max(extra, ours[1] - other[1])
-    return extra - rate * (other[1] - ours[1])
+REFERENCES = ("gcc", "clang")
+NAMES = {-1: "ok", 0: "ok", 1: "WORSE", None: "UNMEASURED"}
 
 
-def verdict(level: str, rate: float, ours, refs: dict) -> str:
-    """"ok", "VIRTUAL-OK" or "WORSE" for one cell (oversight, 2026-11-09, as fputable.verdict for the m32 FPU table).
-
-    `ours` and each of `refs` (gcc, clang) are (bytes, clocks). O1 has a per-axis bar and the rule of tools/virtual_ok.py
-    (pin: clang). Other levels, and a cell without both columns or without clocks, are one metric.
-    """
-    if max(excess(level, rate, ours, ref) for ref in refs.values()) <= 0:
-        return "ok"
-    gcc, clang = refs.get("gcc"), refs.get("clang")
-    if level != "O1" or gcc is None or clang is None or None in (*ours, *gcc, *clang):
-        return "WORSE"
-    return "VIRTUAL-OK" if virtual_ok(ours, [gcc, clang], clang) else "WORSE"
+def verdict(level: str, ours, refs: dict) -> str:
+    """"ok", "WORSE" or "UNMEASURED" for one cell. `ours` and each of `refs` (gcc, clang) are (bytes, clocks)."""
+    return NAMES[judge.judge("m68k", level, ours, refs).sign]
 
 
 def _seen(lines):
-    header, rows = "", []
+    rows = []
     for line in lines:
-        if line.startswith("#"):
-            header += line
-        else:
+        if not line.startswith("#"):
             rows.append(line.rstrip("\n").split("\t"))
     seen: dict[tuple[str, str, str], dict[str, tuple[int, int]]] = {}
     keys: list[tuple[str, str, str]] = []
@@ -120,7 +102,7 @@ def _seen(lines):
             continue
     for sides in seen.values():
         settle_bounds(sides)
-    return rates(header), seen, keys
+    return seen, keys
 
 
 def interval(clocks):
@@ -154,29 +136,19 @@ def settle_bounds(sides):
         sides.update({side: (refs[side][0], None if isinstance(refs[side][1], str) else refs[side][1]) for side in refs})
 
 
-def cells(lines):
-    table, seen, _ = _seen(lines)
-    for (target, prog, level), by in seen.items():
-        others = [by[name] for name in ("gcc", "clang") if name in by]
-        if "ours" in by and others:
-            rate = table[target.split("-")[1]]
-            yield target, prog, level, max(excess(level, rate, by["ours"], other) for other in others)
-
-
 def verdicts(lines):
-    """(target, prog, level, verdict, excess) of every judged cell."""
-    table, seen, _ = _seen(lines)
+    """(target, prog, level, verdict, percent over on the deciding axis) of every judged cell."""
+    seen, _ = _seen(lines)
     for (target, prog, level), by in seen.items():
-        refs = {name: by[name] for name in ("gcc", "clang") if name in by}
+        refs = {name: by[name] for name in REFERENCES if name in by}
         if "ours" in by and refs:
-            rate = table[target.split("-")[1]]
-            worst = max(excess(level, rate, by["ours"], ref) for ref in refs.values())
-            yield target, prog, level, verdict(level, rate, by["ours"], refs), worst
+            found = judge.judge("m68k", level, by["ours"], refs)
+            yield target, prog, level, NAMES[found.sign], 100.0 * (found.ours / found.best - 1) if found.best else 0.0
 
 
 def skipped(lines) -> list[tuple[str, str, str]]:
     """The cells with no `ours` number or no external number: not judged."""
-    _, seen, keys = _seen(lines)
+    seen, keys = _seen(lines)
     return [key for key in keys if "ours" not in seen.get(key, {}) or not ({"gcc", "clang"} & set(seen.get(key, {})))]
 
 
@@ -200,7 +172,7 @@ def single_input(lines) -> list[tuple[str, str, str, str]]:
 
 def missing(lines) -> list[tuple[str, str, str]]:
     """The cells with no `ours` number: a column that is absent hides its cells, so a matrix with any fails."""
-    _, seen, keys = _seen(lines)
+    seen, keys = _seen(lines)
     return [key for key in keys if "ours" not in seen.get(key, {})]
 
 
@@ -210,14 +182,14 @@ LEVELS = ("O1", "O2", "O3", "Os")
 def missing_levels(lines) -> list[tuple[str, str, str]]:
     """The (target, prog, level) cells absent from a table that measured some level of that program: an unmeasured
     level is unknown, not clean (the matrix measured O2 and Os only, and O1, a strict level, went unjudged)."""
-    _, seen, keys = _seen(lines)
+    seen, keys = _seen(lines)
     have = {(target, prog) for target, prog, _ in keys}
     return [(target, prog, level) for target, prog in sorted(have) for level in LEVELS if (target, prog, level) not in seen]
 
 
 def one_sided(lines) -> list[tuple[str, str, str, str]]:
     """The cells with `ours` and exactly one of gcc and clang, with the column that is missing."""
-    _, seen, keys = _seen(lines)
+    seen, keys = _seen(lines)
     found = []
     for key in keys:
         by = seen.get(key, {})
@@ -227,10 +199,9 @@ def one_sided(lines) -> list[tuple[str, str, str, str]]:
 
 
 LEGEND = (
-    "# dB, dT: ours minus the best external on that axis (bytes, clocks); negative is better. Judged per level:",
-    "# O1: strict per axis (worse on dB or dT), VIRTUAL-OK rule of tools/virtual_ok.py",
-    "# Os: bytes (dB) only",
-    "# O2, O3: net = excess bytes - byte_rate * clocks saved, against the external it is worst on; byte_rate per CPU from timings.times",
+    "# dB, dT: ours minus the best external on that axis (bytes, clocks); negative is better. Judged per level (tools/verdict.py):",
+    "# O1, O2, O3: clocks (dT) alone",
+    "# Os: bytes (dB), clocks only on a byte tie",
 )
 
 
@@ -241,28 +212,27 @@ def axes(ours, refs: dict) -> tuple[int, int | None]:
 
 
 def report(lines) -> list[str]:
-    """One line per cell that is not ok: both axes and, at O2 and O3, the net the verdict is made on. The net is bytes
-    and the O1 excess is whichever axis is worse, so a bare number would mix bytes and clocks (crc16 O1 read "+52 B" for
-    10 B better and 52 clk worse)."""
+    """One line per judged cell that is worse: both axes, so a bare number cannot mix bytes and clocks."""
     lines = list(lines)
-    table, seen, _ = _seen(lines)
+    seen, _ = _seen(lines)
     found = []
-    for target, prog, level, v, e in sorted(verdicts(lines), key=lambda c: -c[4]):
-        if v == "ok":
+    for target, prog, level, v, _ in sorted(verdicts(lines), key=lambda c: -c[4]):
+        if v != "WORSE":
             continue
         by = seen[(target, prog, level)]
-        refs = {name: by[name] for name in ("gcc", "clang") if name in by}
-        d_bytes, d_clocks = axes(by["ours"], refs)
-        text = f"{target} {prog} {level} {v} dB={d_bytes:+d} B dT=" + ("n/a" if d_clocks is None else f"{d_clocks:+d} clk")
-        if level in ("O2", "O3"):
-            text += f" net={e:+.1f} B at {table[target.split('-')[1]]:g} B/clk"
-        found.append(text)
+        d_bytes, d_clocks = axes(by["ours"], {name: by[name] for name in REFERENCES if name in by})
+        found.append(f"{target} {prog} {level} {v} dB={d_bytes:+d} B dT=" + ("n/a" if d_clocks is None else f"{d_clocks:+d} clk"))
     return found
 
 
 def count(lines) -> tuple[int, int]:
-    results = list(verdicts(lines))
-    return sum(1 for _, _, _, v, _ in results if v == "WORSE"), len(results)
+    """(worse, judged); an unmeasured cell is in neither."""
+    results = [v for _, _, _, v, _ in verdicts(lines) if v != "UNMEASURED"]
+    return results.count("WORSE"), len(results)
+
+
+def unmeasured(lines) -> int:
+    return sum(v == "UNMEASURED" for _, _, _, v, _ in verdicts(lines))
 
 
 if __name__ == "__main__":
@@ -290,5 +260,5 @@ if __name__ == "__main__":
             sys.exit(2)
     worse, total = count(open(sys.argv[1]))
     left = skipped(open(sys.argv[1]))
-    print(f"{worse} worse of {total} judged cells; {len(left)} skipped (no ours or no external number): "
+    print(f"{worse} worse of {total} judged cells; {unmeasured(open(sys.argv[1]))} unmeasured (no number on the deciding axis); {len(left)} skipped (no ours or no external number): "
           + ", ".join("/".join(key) for key in left))

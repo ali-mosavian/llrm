@@ -125,6 +125,8 @@ const PASSES: &[(&str, fn(&mut pipeline::Options, bool))] = &[
     ("loop-interchange", |options, on| options.interchange = on),
     ("loop-unroll-and-jam", |options, on| options.unroll_and_jam = on),
     ("tree-loop-vectorize", |options, on| options.vectorize = on),
+    // clang's name for it.
+    ("vectorize", |options, on| options.vectorize = on),
     ("llrm-vect-very-cheap", |options, on| options.vect_very_cheap = on),
     ("tree-ch", |options, on| options.copy_headers = on),
     ("ipa-cp-clone", |options, on| options.inline.cp_clone = Some(on)),
@@ -248,10 +250,14 @@ pub struct Flags {
     /// rounded to its type, as the language says; off (gcc's `fast`), x87 keeps
     /// the wider value in its register.
     pub float_store: bool,
-    /// `-mregcall-default`: the front end marked each unmarked function
-    /// `x86_regcallcc` (clang's `-fdefault-calling-conv=regcall`), so `ccc`
-    /// is an explicit `__cdecl`.
-    pub regcall_default: bool,
+    /// `-mregcall-default`, `-mvectorcall-default`: the convention the front
+    /// end marked each unmarked function with (clang's
+    /// `-fdefault-calling-conv=`), so `ccc` is an explicit `__cdecl`.
+    pub default_mark: Option<u32>,
+    /// `-mwatcom-library`: the program links Open Watcom's library, whose
+    /// functions, and the `main` its start-up calls, are `__watcall` whatever
+    /// the ABI is.
+    pub watcom_library: bool,
     /// `-fallow-pending-abi`: emit for a platform whose description says its
     /// ABI is not yet carried.
     pub allow_pending_abi: bool,
@@ -292,7 +298,8 @@ impl Default for Flags {
         Self {
             wrapv: false,
             float_store: false,
-            regcall_default: false,
+            default_mark: None,
+            watcom_library: false,
             allow_pending_abi: false,
             frame_pointer: None,
             c_library: false,
@@ -384,7 +391,9 @@ impl Flags {
             "-gtd" => (self.debug, self.debug_format) = (true, llrm_debug::Format::TurboDebugger),
             "-mstack-is-data" => self.stack_is_data = Some(true),
             "-mno-stack-is-data" => self.stack_is_data = Some(false),
-            "-mregcall-default" => self.regcall_default = true,
+            "-mregcall-default" => self.default_mark = Some(llrm_mir::opcode::REGCALL),
+            "-mvectorcall-default" => self.default_mark = Some(llrm_mir::opcode::VECTORCALL),
+            "-mwatcom-library" => self.watcom_library = true,
             _ if flag.starts_with("-mstack-alignment=") => {
                 let text = &flag["-mstack-alignment=".len()..];
                 self.stack_alignment = Some(

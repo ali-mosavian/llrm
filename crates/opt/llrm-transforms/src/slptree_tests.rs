@@ -105,3 +105,113 @@ fn extracts_of_each_lane_of_one_vector_use_the_vector() {
     assert_eq!(text.matches("extractelement").count(), 0, "{text}");
     assert_eq!(text.matches("insertelement").count(), 0, "{text}");
 }
+
+/// The scalar `sext` of a tree's lane is priced with its instruction: the pin
+/// (`getCastInstrCost(.., I)`, `BasicTTIImpl.h` L1298) returns 0 for one whose
+/// operand is a load the target extends as it loads. We priced it 1 with no
+/// instruction, so qlight's `<4 x i32>` tree (four `sext` of volatile `i16`
+/// loads) came out at -1 where the pin has 0 and keeps it scalar.
+#[test]
+fn a_scalar_sext_of_a_load_is_free_where_the_target_extends_loads() {
+    let module = parsed(
+        "@g = internal global i16 1, align 2
+define i32 @f(i16 %arg) {
+  %l = load volatile i16, ptr @g, align 2
+  %fromload = sext i16 %l to i32
+  %fromarg = sext i16 %arg to i32
+  %s = add i32 %fromload, %fromarg
+  ret i32 %s
+}
+",
+    );
+    let function = module.functions().find(|(_, _, f)| !f.is_declaration()).map(|(_, _, f)| f).unwrap();
+    let sexts: Vec<_> = function
+        .walk()
+        .map(|(_, inst)| inst)
+        .filter(|&inst| {
+            matches!(
+                function.instruction(inst).opcode,
+                llrm_mir::opcode::Opcode::Cast(llrm_mir::opcode::CastOp::SExt)
+            )
+        })
+        .collect();
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap();
+    let cost = |inst| {
+        super::scalar_cast_cost(
+            &tti,
+            function,
+            inst,
+            llrm_mir::tti::CastKind::SExt,
+            llrm_mir::tti::Ty::Int(32),
+            llrm_mir::tti::Ty::Int(16),
+            llrm_mir::tti::CostKind::RecipThroughput,
+        )
+    };
+    assert_eq!(cost(sexts[0]), Some(0), "a sext of a load");
+    assert!(cost(sexts[1]).is_some_and(|one| one > 0), "a sext of an argument is a movsx: {:?}", cost(sexts[1]));
+}
+
+/// Odd lanes add the two products the other way round. Both are `fmul`, so the
+/// shallow score tied and kept the written order: two gathers of alternating
+/// loads, and the loop-free tree stayed scalar. Only the loads below tell the
+/// products apart (`getScoreAtLevelRec`).
+#[test]
+fn products_that_tie_one_level_deep_are_ordered_by_the_loads_below() {
+    let text = run(include_str!("../tests/slp/lookahead_swapped_products.ll"));
+    assert_eq!(text.matches("load <4 x float>").count(), 2, "{text}");
+    assert!(text.contains("store <4 x float>"), "{text}");
+    assert!(!text.contains("insertelement"), "{text}");
+}
+
+/// A shared gather standing before a shuffled gather's source was removed and
+/// the source number kept: the shuffle then read another entry's vector.
+#[test]
+fn sharing_a_gather_renumbers_a_shuffled_gathers_source() {
+    use llrm_mir::module::{Operand, ValueId};
+    let int = llrm_mir::context::Context::default().types.int(32);
+
+    let entry = |kind, lanes: [u32; 2], source| super::Entry {
+        kind,
+        lanes: lanes.map(|id| Operand::Value(ValueId(id))).to_vec(),
+        insts: Vec::new(),
+        operands: Vec::new(),
+        lane_ty: int,
+        reuse: Vec::new(),
+        blocks: Vec::new(),
+        insert: None,
+        source,
+    };
+    let mut entries = vec![
+        entry(super::Kind::Load, [1, 2], None),
+        entry(super::Kind::Gather, [1, 2], None),
+        entry(super::Kind::Load, [3, 4], None),
+        entry(super::Kind::Gather, [4, 3], Some(2)),
+    ];
+    super::share_gathers(&mut entries);
+    assert_eq!(entries.len(), 3);
+    let source = entries[2].source.expect("still a shuffle");
+    assert_eq!(entries[source].lanes, entries[1].lanes, "the shuffle reads the entry that holds lanes 3 and 4");
+}
+
+/// Trimming turns a vector entry into a gather: a shuffle of it would read a
+/// vector that is never made.
+#[test]
+fn a_shuffle_of_a_trimmed_entry_is_a_plain_gather() {
+    use llrm_mir::module::{Operand, ValueId};
+
+    let int = llrm_mir::context::Context::default().types.int(32);
+    let entry = |kind, source| super::Entry {
+        kind,
+        lanes: vec![Operand::Value(ValueId(1)), Operand::Value(ValueId(2))],
+        insts: Vec::new(),
+        operands: Vec::new(),
+        lane_ty: int,
+        reuse: Vec::new(),
+        blocks: Vec::new(),
+        insert: None,
+        source,
+    };
+    let mut entries = vec![entry(super::Kind::Gather, None), entry(super::Kind::Gather, Some(0))];
+    super::compact(&mut entries, &[true, true], &[0, 1]);
+    assert_eq!(entries[1].source, None);
+}

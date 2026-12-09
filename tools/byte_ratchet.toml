@@ -25,3 +25,25 @@ command = ["{compiler}", "-S", "-O{level}", "-o", "{work}/p.s", "{work}/p.ll"]
 [[z80.step]]
 name = "asm"
 command = ["sdasz80", "-g", "-o", "{work}/p.rel", "{work}/p.s"]
+
+# One batch command a level: ours_cr over the corpus programs for the 6502 (corpus_targets.programs). The number is the linked image (the program and the runtime
+# members the link pulls, pad 0), which is what the 6502 is judged on; a build that does not pass is `no:ours_cr:VERDICT`.
+[6502]
+compiler = "llrm-cc"
+needs = ["cl65", "ca65", "ld65", "sim65"]
+what = "linked image bytes"
+levels = { O1 = "O1", O2 = "O2", O3 = "O3", Os = "Os" }
+
+[6502.batch]
+command = ["python3", "{root}/tools/6502/ratchet_cells.py", "{compiler}", "{level}", "{out}"]
+
+# The same run's sim65 clocks, pad 0: two runs of ours_cr give the same clocks (checked at every level), so the ceiling is exact.
+["6502-clocks"]
+compiler = "llrm-cc"
+needs = ["cl65", "ca65", "ld65", "sim65"]
+what = "sim65 clocks"
+unit = "clk"
+levels = { O1 = "O1", O2 = "O2", O3 = "O3", Os = "Os" }
+
+["6502-clocks".batch]
+command = ["python3", "{root}/tools/6502/ratchet_cells.py", "{compiler}", "{level}", "{out}", "--column", "clks"]

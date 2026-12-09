@@ -195,6 +195,28 @@ class Table(unittest.TestCase):
         finally:
             os.unlink(handle.name)
 
+    def test_at_os_bytes_decide_and_instrs_only_break_a_byte_tie(self):
+        # A byte tie with more instructions read "same", and rows labelled `s` (cell.sh) were judged by the speed net:
+        # a smaller program with more instructions read "worse".
+        cells = {"smaller": (8, 900, "better"), "tiemore": (10, 101, "worse"), "tieless": (10, 99, "better"),
+                 "tiesame": (10, 100, "same"), "bigger": (11, 1, "worse")}
+        for level in ("Os", "s"):
+            rows = "".join(
+                f"{prog}\t{level}\t{comp}\t{b}\t{i}\tkernel\tok\tF\n"
+                for prog, (nbytes, instrs, _) in cells.items()
+                for comp, b, i in (("ours", nbytes, instrs), ("clang", 10, 100), ("gcc", 12, 50))
+            )
+            done = self.table(rows)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            got = {f[0]: f[2] for f in (line.split("\t") for line in done.stdout.splitlines()) if len(f) == 3 and f[0] in cells}
+            self.assertEqual(got, {prog: want for prog, (_, _, want) in cells.items()}, level)
+
+    def test_wired_at_o2_instrs_alone_decide(self):
+        # O2 added 0.3 x bytes to the instructions: fewer instructions in a bigger program read "worse".
+        rows = "".join(f"a\tO2\t{comp}\t{b}\t{i}\tkernel\tok\tF\n" for comp, b, i in (("ours", 900, 90), ("clang", 10, 100), ("gcc", 12, 120)))
+        done = self.table(rows)
+        self.assertIn("a\tO2\tbetter", done.stdout)
+
     def test_ours_built_without_the_flags_the_bar_has_is_refused(self):
         # 2026-11-09: "ours" had no -fomit-frame-pointer, the bar had it: 24 of 72 cells read 4-16 B worse than they are.
         done = self.table(

@@ -84,6 +84,7 @@ pub fn builder_target(
             // `WebAssemblySubtarget::useAA`
             use_aa: true,
             fp_stack: false,
+            vectors: true,
             ..DagConfig::default()
         },
         tuning: crate::machine::TUNING,
@@ -107,8 +108,11 @@ pub fn builder_target(
             big_endian: false,
             calling: Some(calling(width, features)),
         }),
-        // No atomics feature: a fence orders only the compiler.
-        fence_instruction: None,
+        // The driver lowers atomic accesses in a module without the feature,
+        // so those that reach the builder are selected as they are. A fence
+        // without it orders only the compiler.
+        native_atomics: true,
+        fence_instruction: features.has("atomics").then_some(llrm_mir::opcode::AtomicOrdering::Acquire),
         ..BuilderTarget::for_pointer_bits(64)
     }
 }
@@ -186,6 +190,8 @@ pub struct Selected {
     pub frame: Vec<(u64, u64)>,
     /// `MFI.hasVarSizedObjects()`, the same on every block.
     pub has_var_sized: bool,
+    /// `FunctionLoweringInfo::var_sized_align`, the same on every block.
+    pub var_sized_align: u64,
     /// `-g`: the metadata id of each variable declared by a `#dbg_declare` of
     /// a static alloca, and the frame index of that alloca. The same on every
     /// block.
@@ -254,7 +260,16 @@ pub fn select_function(
     );
     let mut info = FunctionLoweringInfo::new(function);
     info.with_module_tables(facts.tables(module, target.dag.dso_local_symbols));
-    let (statics, stack_colors) = static_frame(module, function, &layout, &info)?;
+    llrm_codegen::backend::selectiondag::builder::raise_copy_destinations(
+        module,
+        function,
+        &layout,
+        &target,
+        &arch,
+        &convention,
+        &mut info,
+    );
+    let (statics, stack_colors) = static_frame(module, function, &layout, &mut info)?;
     let alignments: Vec<u64> = statics.iter().map(|&(_, align)| align).collect();
     let alias = super::alias::IrAlias::new(module, function, &layout);
     let mut selected = Vec::new();
@@ -290,8 +305,8 @@ pub fn select_function(
         let mut built = build_block(module, function, &layout, &target, &arch, &convention, &mut info, block)
             .map_err(|why| why.0.to_owned())?;
         let extras = std::mem::take(&mut built.extra);
-        // A phi of two registers (an `i128`, an `f128`) is updated part by
-        // part: the k-th source goes to the k-th register of the phi
+        // A phi of several registers (an `i128`, an aggregate) is updated part
+        // by part: the k-th source goes to the k-th register of the phi
         let mut seen: llrm_support::hash::HashMap<_, usize> = llrm_support::hash::HashMap::default();
         let mut phis = Vec::new();
         for &(phi, src) in &built.phi_updates {
@@ -304,11 +319,9 @@ pub fn select_function(
             let dst = *info.part_regs(base, *part + 1).last().expect("a register");
             *part += 1;
             let phi_type = function.value(phi).ty;
-            let ty = if super::is_wide(module.context.types.get(phi_type)) {
-                ValType::I64
-            } else {
-                super::value_type(module, phi_type, width)?
-            };
+            let mut types = Vec::new();
+            super::value_parts(module, phi_type, width, &mut types)?;
+            let ty = types[*part - 1];
             phis.push(PhiCopy { to, dst, src, ty });
         }
         let probs = llrm_mir::loopinfo::children(function, block)
@@ -357,6 +370,7 @@ pub fn select_function(
                 layout: Vec::new(),
                 frame: Vec::new(),
                 has_var_sized: false,
+                var_sized_align: 0,
                 declared: Vec::new(),
                 argument_variables: Vec::new(),
                 stack_colors: Vec::new(),
@@ -400,6 +414,7 @@ pub fn select_function(
         block.layout.clone_from(&machine_layout);
         block.frame.clone_from(&frame);
         block.has_var_sized = info.has_var_sized_objects;
+        block.var_sized_align = info.var_sized_align;
         block.declared.clone_from(&declared);
         block.argument_variables.clone_from(&argument_variables);
         block.stack_colors.clone_from(&stack_colors);
@@ -445,7 +460,7 @@ fn static_frame(
     module: &Module,
     function: &llrm_mir::module::Function,
     layout: &DataLayout,
-    info: &FunctionLoweringInfo,
+    info: &mut FunctionLoweringInfo,
 ) -> Result<(Vec<(u64, u64)>, Vec<i32>), String> {
     use llrm_mir::context::ConstantKind;
     use llrm_mir::module::{Operand, ValueDef};
@@ -472,11 +487,12 @@ fn static_frame(
         let size = layout.alloc_size(types, allocated) * count;
         // `AI->getAlign()`; an alloca that states none has the type's preferred
         // one (the IR reader's default).
-        let align = align.map_or_else(|| layout.pref_align(types, allocated), u64::from);
+        let align = info.alloca_align(value, align.map_or_else(|| layout.pref_align(types, allocated), u64::from));
         sizes.push((value, size as i64, align as i64));
     }
     sizes.sort_by_key(|(value, _, _)| info.static_allocas[value]);
     let colors = llrm_codegen::backend::stackcoloring::color_frame(module, function, &sizes);
+    info.first_uses = colors.first_uses;
     Ok((sizes.iter().map(|&(_, size, align)| (size as u64, align as u64)).collect(), colors.colors))
 }
 

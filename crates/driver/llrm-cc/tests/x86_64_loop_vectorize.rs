@@ -244,8 +244,8 @@ fn a_loop_of_constant_shifts_uses_the_immediate_forms() {
 }
 
 /// A splat of a variable was four stores through the stack (`BUILD_VECTOR`
-/// expanded); it is `movd` + `pshufd` (and `movq` + `punpcklqdq` for 64-bit
-/// lanes), as the pin's `LowerBUILD_VECTOR` makes it.
+/// expanded); it is `movd` + `pshufd` (`movq` + `pshufd` for 64-bit lanes: the
+/// `punpcklqdq` of `LowerBUILD_VECTOR` combines to it), as pin clang emits.
 #[test]
 fn a_splat_of_a_variable_is_movd_and_pshufd() {
     let text = assembly("x86_64-linux", "-O2");
@@ -253,7 +253,7 @@ fn a_splat_of_a_variable_is_movd_and_pshufd() {
     assert!(ints.contains("movd xmm") && ints.contains("pshufd"), "{ints}");
     assert!(!ints.contains("[rsp"), "{ints}");
     let longs = body(&text, "fill_long_value");
-    assert!(longs.contains("movq xmm") && longs.contains("punpcklqdq"), "{longs}");
+    assert!(longs.contains("movq xmm") && longs.contains("pshufd"), "{longs}");
 }
 
 /// A `<16 x i8>` multiply is two `pmullw` of the unpacked halves, masked and
@@ -369,7 +369,7 @@ fn vectors_widened_or_narrowed_across_registers_use_unpack_and_pack() {
     let text = assembly_of("lv_casts.c", "x86_64-linux", "-O2");
     assert!(body(&text, "z8_32").contains("punpcklwd"), "{text}");
     assert!(body(&text, "t32_8").contains("packuswb"), "{text}");
-    assert!(body(&text, "s32_64").contains("psrad"), "{text}");
+    assert!(body(&text, "s32_64").contains("pcmpgtd"), "{text}");
 }
 
 /// A byte table computed in 32-bit lanes stayed a scalar loop because `trunc
@@ -527,4 +527,16 @@ fn a_loop_dividing_by_a_constant_is_vectorized_at_o2() {
     }
     let variable = body(&text, "div_variable");
     assert!(variable.contains("idiv") && !variable.contains("xmm"), "{variable}");
+}
+
+/// LSR charged a constant in a setup by `getIntImmCost` (a free 0 costs
+/// nothing), so the strlen loop started at 0 and copied the index before
+/// bumping it (`mov ecx, eax; inc eax; cmp [rdi+rcx]`, 4 a trip) where clang 20
+/// starts at -1 and indexes with the bumped register (3 a trip): strlen_idiom
+/// 2,895 against 2,759 Ir.
+#[test]
+fn a_loop_to_the_terminator_indexes_with_the_bumped_register() {
+    let text = assembly_of("lsr_strlen.c", "x86_64-linux", "-O2");
+    let len = body(&text, "len");
+    assert!(len.contains("[rdi+rax") && !len.contains("[rdi+rcx"), "{len}");
 }

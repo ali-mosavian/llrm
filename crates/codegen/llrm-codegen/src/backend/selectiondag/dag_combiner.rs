@@ -633,7 +633,9 @@ pub trait CombineHooks {
         false
     }
 
-    /// DEVIATE SD257 (owner llrm-target-6502, exit 2026-12-05):
+    /// DEVIATE SD257 (owner llrm-target-6502, exit 2026-12-31; measured
+    /// 2026-12-06, off on the 6502: word_compares +35 B and +7,894 clk at
+    /// every level, the only program that moves in 81):
     /// `ShrinkDemandedOp` sizes the narrow type by the bits that are
     /// demanded and not known zero, not by the demanded bits alone (the
     /// pin). Off elsewhere: x86-64 `div_constants_short` +80 B (the
@@ -830,14 +832,13 @@ pub trait CombineHooks {
     /// `SimplifySetCC`'s `(setcc X, 0|1, eq|ne)` of a boolean known to be 0 or
     /// 1
     /// ([TargetLowering.cpp#L5185](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L5185)):
-    /// the boolean itself or, of a compare, its inverse, at any type. The pin
-    /// does it everywhere; DEVIATE (owner m16-b, exit 2026-12-11): only where a
-    /// target says so, until each target's cells are judged with it, and only
-    /// of a compare (`N0` a `setcc`): the pin's other `N0` (an `and` with 1)
-    /// reaches a conjunction as a `truncate`, which the `ccmp` chain does not
-    /// take as a leaf (`a_pointer_compare_is_a_ccmp_leaf`).
+    /// the boolean itself or, of a compare, its inverse, at any type.
+    /// DEVIATE (owner m16-b, exit 2026-12-31): only of a compare (`N0` a
+    /// `setcc`): the pin's other `N0` (an `and` with 1) reaches a conjunction
+    /// as a `truncate`, which the `ccmp` chain does not take as a leaf
+    /// (`a_pointer_compare_is_a_ccmp_leaf`).
     fn simplify_boolean_compare(&self) -> bool {
-        false
+        true
     }
 
     fn has_target_combine(
@@ -3325,6 +3326,10 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         let vt = self.dag.value_type(n0);
         if n0 == n1 {
             return Some(n0);
+        }
+        // `visitAND`: "fold (and x, 0) -> 0, vector edition".
+        if vt.is_vector() && [n0, n1].iter().any(|&arm| self.dag.is_build_vector_all(arm, false)) {
+            return Some(self.dag.get_constant(0, vt));
         }
         if self.dag.constant(n0).is_some() && self.dag.constant(n1).is_none() {
             return Some(self.dag.get_node(ISD::And, vt, &[n1, n0]));

@@ -4,6 +4,7 @@
 pub const CALL_PARAMS: u16 = 335;
 pub const CALL_RESULTS: u16 = 337;
 pub const RET_CALL_RESULTS: u16 = 345;
+pub const ATOMIC_FENCE: u16 = 445;
 pub const BLOCK: u16 = 713;
 pub const CALL: u16 = 725;
 pub const CALL_INDIRECT: u16 = 726;
@@ -39,3 +40,9 @@ pub const TEE_I64: u16 = 1871;
 pub const THROW: u16 = 1875;
 pub const THROW_S: u16 = 1878;
 pub const TRY: u16 = 1889;
+pub const INTRINSIC_MEMORY_ATOMIC_NOTIFY: u32 = 14818;
+pub const INTRINSIC_MEMORY_ATOMIC_WAIT32: u32 = 14819;
+pub const INTRINSIC_MEMORY_ATOMIC_WAIT64: u32 = 14820;
+pub const INTRINSIC_MEMORY_GROW: u32 = 14823;
+pub const INTRINSIC_MEMORY_SIZE: u32 = 14824;
+pub const INTRINSIC_THROW: u32 = 14872;

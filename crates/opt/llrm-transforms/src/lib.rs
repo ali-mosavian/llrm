@@ -306,6 +306,7 @@ pub mod inlinecost;
 #[cfg(test)]
 mod inlinecost_tests;
 mod inlinemetadata;
+mod inlineprune;
 pub mod instcostvisitor;
 #[cfg(test)]
 mod instcostvisitor_tests;
@@ -364,6 +365,7 @@ pub mod loopvectorizenarrow;
 pub mod loopvectorizeplan;
 pub mod loopvectorizeskeleton;
 pub mod loopversioning;
+pub mod loweratomic;
 pub mod lowerconstantintrinsics;
 pub mod lowerexpect;
 pub mod lsr_chain;
@@ -458,6 +460,7 @@ pub mod sinkcommon;
 pub mod slpcompares;
 pub mod slpgather;
 pub mod slpinsert;
+mod slplookahead;
 pub mod slpphi;
 pub mod slpreduction;
 pub mod slpschedule;

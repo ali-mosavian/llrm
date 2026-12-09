@@ -160,6 +160,19 @@ impl OpcodeMap {
         }
         // `MOVSDrm_alt`: the load that may be rematerialised is the same form.
         let name = name.strip_suffix("_alt").unwrap_or(name);
+        // The register moves merge into their first operand, unlike the loads;
+        // so does `movlpd`'s load, which the pin prints as the shorter
+        // `movlps`.
+        if let Some((merge, letters)) = match name {
+            "MOVSSrr" => Some(("movss_low", ['r', 'r'])),
+            "MOVSDrr" => Some(("movsd_low", ['r', 'r'])),
+            "MOVLPDrm" | "MOVLPSrm" => Some(("movlps_low", ['r', 'm'])),
+            _ => None,
+        }
+        .filter(|(merge, _)| self.forms.iter().any(|f| f.name == *merge))
+        {
+            return self.single(merge, None, None, &letters);
+        }
         // A target with no SSE forms (the 32-bit one) keeps these as vector
         // opcodes below.
         // A move between a general and an SSE register: the pin's names for
@@ -254,6 +267,8 @@ fn gpr_xmm_move(name: &str) -> Option<&'static str> {
         // `movq xmm, m64` (the upper lane zeroed) and `movq m64, xmm`.
         "MOVQI2PQIrm" => "Movq_xmm_xmmm64",
         "MOVPQI2QImr" => "Movq_xmmm64_xmm",
+        // `movlpd m64, xmm`: the low double stored.
+        "MOVLPDmr" => "Movlpd_m64_xmm",
         "MOVPDI2DIrr" | "MOVPDI2DImr" => "Movd_rm32_xmm",
         _ => return None,
     })
@@ -265,7 +280,7 @@ fn gpr_xmm_move(name: &str) -> Option<&'static str> {
 /// is `movsd_x`. `SQRTSDr` names its tied source too. A pin name that is none
 /// of these is `None`.
 fn sse(name: &str) -> Option<(String, Option<u32>, Option<u32>, Vec<char>)> {
-    const ARITHMETIC: [&str; 108] = [
+    const ARITHMETIC: [&str; 110] = [
         "ADDSS",
         "ADDSD",
         "SUBSS",
@@ -316,6 +331,8 @@ fn sse(name: &str) -> Option<(String, Option<u32>, Option<u32>, Vec<char>)> {
         "PMULUDQ",
         "PUNPCKLDQ",
         "PSHUFLW",
+        "PEXTRW",
+        "PSHUFHW",
         "PMULHW",
         "PMULHUW",
         "PMINUB",
@@ -435,7 +452,7 @@ fn sse(name: &str) -> Option<(String, Option<u32>, Option<u32>, Vec<char>)> {
         let letters = if mnemonic.starts_with("sqrt") && letters.len() == 1 { vec!['r', 'r'] } else { letters };
         // `PSHUFDri` names its source and the immediate; the destination is not
         // tied to the source.
-        let untied = matches!(mnemonic.as_str(), "pshufd" | "pshuflw");
+        let untied = matches!(mnemonic.as_str(), "pshufd" | "pshuflw" | "pshufhw");
         let letters = if untied { std::iter::once('r').chain(letters).collect() } else { letters };
         (mnemonic, width, result, letters)
     })
@@ -448,7 +465,7 @@ fn sse(name: &str) -> Option<(String, Option<u32>, Option<u32>, Vec<char>)> {
 pub fn memory_bytes(name: &str) -> Option<u32> {
     // `MOV8mr_NOREX` stores `AH`: the byte store it stands for.
     let name = name.strip_suffix("_NOREX").unwrap_or(name);
-    if matches!(name, "MOVQI2PQIrm" | "MOVPQI2QImr") {
+    if matches!(name, "MOVQI2PQIrm" | "MOVPQI2QImr" | "MOVLPDrm" | "MOVLPSrm") {
         return Some(8);
     }
     if matches!(name, "MOVPDI2DImr" | "MOVDI2PDIrm") {

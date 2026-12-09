@@ -209,7 +209,9 @@ def run_bins(bins: Path, run=None) -> int:
     import parity_smoke  # noqa: PLC0415
     import parity_squash  # noqa: PLC0415
 
-    parity_squash.with_pinned_clang(env, ROOT)  # the runner's own: without the pinned clangs every compile refuses and every program reads red
+    for one in parity_squash.with_pinned_clang(env, ROOT):  # the runner's own: without the pinned clangs every compile refuses and every program reads red
+        print(f"{parity_smoke.env_fault_prefix()} {one}")
+        return 2
     if run is None and "LLRM_CLANG_M16" not in env:
         print(f"{parity_smoke.env_fault_prefix()} LLRM_CLANG_M16 is unset and no pinned clang is built for this tree; build it with `sh toolchain/clangbuild.sh m16`")
         return 2

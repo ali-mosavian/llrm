@@ -4,14 +4,18 @@ Input rows (tab separated): prog level compiler bytes instrs metric value flags 
 `flags`: the canonical codegen flag set the column was built with, flagset.py). The `ours` column and every bar column of a cell must carry the same flags:
 a table of columns built differently is refused, never judged. `--metric` names what the instruction
 column must be (`kernel`: count.py --kernel, `whole`: count.py --whole); a row of another metric is refused, so a
-header can never claim a metric its numbers were not counted with. O2/O3 verdict: net = instrs + 0.3 x bytes;
-Os: bytes only. Verdicts are better / same / worse than the best of clang and gcc.
+header can never claim a metric its numbers were not counted with. Verdicts are better / same / worse than the best
+of clang and gcc, by tools/verdict.py.
 A row whose value is `unmeasured:<reason>` (a build or run that failed) is a hard line of the table, never a
 silent gap and never rerun behind the table's back: the cell is listed, counted in the header and left out of the verdicts.
 """
 import argparse
 import collections
+import os
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import verdict  # noqa: E402
 
 DEFAULT_BARS = ("clang", "gcc")
 
@@ -24,9 +28,8 @@ def verdicts(rows, ours="ours", bars=DEFAULT_BARS):
     for (prog, level), cols in sorted(cells.items()):
         if ours not in cols or not all(bar in cols for bar in bars):
             continue
-        score = (lambda c: c[1] + 0.3 * c[0]) if level != "Os" else (lambda c: c[0])
-        mine, best = score(cols[ours]), min(score(cols[bar]) for bar in bars)
-        out[(prog, level)] = "better" if mine < best else "same" if mine == best else "worse"
+        sign = verdict.judge("arm64", level, cols[ours], {bar: cols[bar] for bar in bars}).sign
+        out[(prog, level)] = {-1: "better", 0: "same", 1: "worse"}[sign]
     return out
 
 
@@ -82,7 +85,7 @@ def main(argv=None):
     measured = total - len(unmeasured)
     print(f"# value check: {measured - exceptions} of {measured} measured cells value == .out; {exceptions} of {measured}: value != .out on all columns (named exceptions, expect.py)")
     print(f"# UNMEASURED: {len(unmeasured)} of {total} cells" + ("" if not unmeasured else " (listed below; no verdict for their programs at that level)"))
-    print(f"# bar: best of {'/'.join(DEFAULT_BARS)}; O2/O3 net = instrs + 0.3 B, Os bytes")
+    print(f"# bar: best of {'/'.join(DEFAULT_BARS)}; O1-O3 instrs, Os bytes, instrs on a byte tie")
     print("prog\tlevel\tverdict")
     for (prog, level), verdict in result.items():
         print(f"{prog}\t{level}\t{verdict}")

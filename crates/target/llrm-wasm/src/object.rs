@@ -60,7 +60,11 @@ const EXTERNAL_TABLE: u8 = 1;
 const EXTERNAL_MEMORY: u8 = 2;
 const SECTION_ELEMENT: u8 = 9;
 const SYMBOL_KIND_TABLE: u8 = 5;
+const SYMBOL_KIND_TAG: u8 = 4;
+const EXTERNAL_TAG: u8 = 4;
 const WASM_SYMBOL_NO_STRIP: u8 = 0x80;
+/// Of a data segment, in `WASM_SEGMENT_INFO`.
+const WASM_SEG_FLAG_RETAIN: u64 = 4;
 const WASM_INIT_FUNCS: u8 = 6;
 const REF_FUNC_TYPE: u8 = 0x70;
 const EXTERNAL_GLOBAL: u8 = 3;
@@ -226,7 +230,10 @@ pub fn encode_instruction(
         depths.iter().for_each(|&depth| uleb(out, depth));
         return;
     }
-    for (kind, operand) in asm.kinds.iter().zip(immediates) {
+    // `encodeP2AlignAndMemOrder`: a `seq_cst` order before a `p2align` has no
+    // byte; a fence's is one.
+    let ordered_access = asm.kinds.starts_with(&["MemOrder", "P2Align"]);
+    for (kind, operand) in asm.kinds.iter().zip(immediates).skip(usize::from(ordered_access)) {
         match *operand {
             Operand::F32(bits) => {
                 out.extend(bits.to_le_bytes());
@@ -247,6 +254,7 @@ pub fn encode_instruction(
                 "offset32_op" => RelocKind::MemoryAddrLeb,
                 "i32imm_op" => RelocKind::MemoryAddrSleb,
                 "global_op32" | "global_op64" => RelocKind::GlobalIndexLeb,
+                "tag_op" => RelocKind::TagIndexLeb,
                 other => panic!("operand class {other} of {} takes no symbol yet", asm.text),
             };
             relocs.push(Reloc { offset: out.len(), symbol: symbol.clone(), kind, addend: *addend, signature: None });
@@ -319,6 +327,8 @@ pub struct Encoded {
     pub callees: Vec<(String, Vec<ValType>, Vec<ValType>)>,
     /// The wasm globals the body names.
     pub globals: Vec<(String, ValType)>,
+    /// The exception tags the body throws, each with its parameter.
+    pub tags: Vec<(String, ValType)>,
     pub binding: Binding,
     pub hidden: bool,
     /// The function has a personality: the pin keeps the indirect function
@@ -353,6 +363,8 @@ pub enum RelocKind {
     TypeIndexLeb,
     /// `R_WASM_TABLE_NUMBER_LEB`.
     TableNumberLeb,
+    /// `R_WASM_TAG_INDEX_LEB`.
+    TagIndexLeb,
 }
 
 impl RelocKind {
@@ -365,6 +377,7 @@ impl RelocKind {
             RelocKind::TableIndexSleb => 1,
             RelocKind::TypeIndexLeb => 6,
             RelocKind::TableNumberLeb => 20,
+            RelocKind::TagIndexLeb => 10,
         }
     }
 }
@@ -410,6 +423,7 @@ pub fn encode_function(f: &Function) -> Encoded {
         relocs,
         callees: f.callees.clone(),
         globals: f.globals.clone(),
+        tags: f.tags.clone(),
         binding: f.binding,
         hidden: f.hidden,
         personality: f.personality,
@@ -511,6 +525,8 @@ pub struct Data {
     pub init_funcs: Vec<(u16, String)>,
     /// `@a = alias ..., ptr @f`, the assembler's `a = f`.
     pub aliases: Vec<Alias>,
+    /// The symbols `llvm.used` names: `.no_dead_strip`.
+    pub retained: Vec<String>,
 }
 
 /// A second name for a defined function: a symbol of the same index.
@@ -553,6 +569,8 @@ enum Symbol<'a> {
     UndefinedData { name: &'a str },
     /// A wasm global the module imports.
     Global { name: &'a str, ty: ValType },
+    /// An exception tag the module imports.
+    Tag { name: &'a str, params: &'a [ValType] },
     /// The funcref table `call_indirect` and function addresses use, imported.
     Table,
 }
@@ -591,13 +609,18 @@ fn introduce<'a>(
     f: Option<&'a Encoded>,
     name: &'a str,
 ) {
-    let known = symbols.iter().any(|s| match s {
-        Symbol::Function { name: one, .. } | Symbol::UndefinedData { name: one } | Symbol::Global { name: one, .. } => {
-            *one == name
-        }
-        Symbol::Data { object } => data.objects[*object].name == name,
-        Symbol::Table => name == crate::INDIRECT_FUNCTION_TABLE,
-    });
+    let known = symbols
+        .iter()
+        .any(
+            |s| match s {
+                Symbol::Function { name: one, .. }
+                | Symbol::UndefinedData { name: one }
+                | Symbol::Global { name: one, .. }
+                | Symbol::Tag { name: one, .. } => *one == name,
+                Symbol::Data { object } => data.objects[*object].name == name,
+                Symbol::Table => name == crate::INDIRECT_FUNCTION_TABLE,
+            },
+        );
     if known {
         return;
     }
@@ -609,6 +632,8 @@ fn introduce<'a>(
         symbols.push(Symbol::UndefinedData { name });
     } else if let Some((_, ty)) = f.and_then(|f| f.globals.iter().find(|(one, _)| one == name)) {
         symbols.push(Symbol::Global { name, ty: *ty });
+    } else if let Some((_, ty)) = f.and_then(|f| f.tags.iter().find(|(one, _)| one == name)) {
+        symbols.push(Symbol::Tag { name, params: std::slice::from_ref(ty) });
     } else if let Some((_, params, results)) = f.and_then(|f| f.callees.iter().find(|(one, ..)| one == name)) {
         symbols.push(Symbol::Function {
             name,
@@ -711,7 +736,8 @@ pub fn write_with_debug(
                 |s| match s {
                     Symbol::Function { name: one, .. }
                     | Symbol::UndefinedData { name: one }
-                    | Symbol::Global { name: one, .. } => *one == name,
+                    | Symbol::Global { name: one, .. }
+                    | Symbol::Tag { name: one, .. } => *one == name,
                     Symbol::Data { object } => objects[*object].name == name,
                     Symbol::Table => name == crate::INDIRECT_FUNCTION_TABLE,
                 },
@@ -738,25 +764,29 @@ pub fn write_with_debug(
     let address_taken = !slots.is_empty()
         || !data.init_funcs.is_empty()
         || !data.aliases.is_empty()
-        || functions.iter().any(|f| f.personality);
+        || functions.iter().any(|f| f.personality || data.retained.contains(&f.name));
     if address_taken {
         introduce(&mut symbols, data, None, crate::INDIRECT_FUNCTION_TABLE);
     }
     let is_import = |symbol: &Symbol| {
         matches!(
             symbol,
-            Symbol::Function { defined: None, .. } | Symbol::Global { .. } | Symbol::Table
+            Symbol::Function { defined: None, .. } | Symbol::Global { .. } | Symbol::Tag { .. } | Symbol::Table
         )
     };
     let imports: Vec<usize> = (0..symbols.len()).filter(|&s| is_import(&symbols[s])).collect();
     // Function and global indices: the imports first, then the definitions.
     let mut index_of = vec![0u32; symbols.len()];
-    let (mut functions_imported, mut globals_imported) = (0u32, 0u32);
+    let (mut functions_imported, mut globals_imported, mut tags_imported) = (0u32, 0u32, 0u32);
     for &s in &imports {
         match symbols[s] {
             Symbol::Global { .. } => {
                 index_of[s] = globals_imported;
                 globals_imported += 1;
+            }
+            Symbol::Tag { .. } => {
+                index_of[s] = tags_imported;
+                tags_imported += 1;
             }
             Symbol::Table => index_of[s] = 0,
             _ => {
@@ -795,8 +825,14 @@ pub fn write_with_debug(
         while let Some((_, (params, results))) = events.next_if(|(before, _)| *before <= at) {
             type_index(&mut types, (params, results));
         }
-        if let Symbol::Function { params, results, .. } = symbol {
-            type_index(&mut types, (params, results));
+        match symbol {
+            Symbol::Function { params, results, .. } => {
+                type_index(&mut types, (params, results));
+            }
+            Symbol::Tag { params, .. } => {
+                type_index(&mut types, (params, &[]));
+            }
+            _ => {}
         }
     }
     for (_, (params, results)) in events {
@@ -807,6 +843,7 @@ pub fn write_with_debug(
         .iter()
         .map(|&s| match &symbols[s] {
             Symbol::Function { params, results, .. } => type_index(&mut types, (params, results)),
+            Symbol::Tag { params, .. } => type_index(&mut types, (params, &[])),
             _ => 0,
         })
         .collect();
@@ -844,13 +881,19 @@ pub fn write_with_debug(
                 // Mutable: the stack pointer.
                 payload.extend([EXTERNAL_GLOBAL, val_type(ty), 1]);
             }
+            Symbol::Tag { name: import, .. } => {
+                name(&mut payload, import);
+                // Attribute 0: an exception.
+                payload.extend([EXTERNAL_TAG, 0]);
+                uleb(&mut payload, ty as u64);
+            }
             Symbol::Table => {
                 name(&mut payload, crate::INDIRECT_FUNCTION_TABLE);
                 // A funcref table, no maximum, the slots taken as the minimum.
                 payload.extend([EXTERNAL_TABLE, REF_FUNC_TYPE, 0]);
                 uleb(&mut payload, slots.len() as u64);
             }
-            _ => unreachable!("an import is a function, a global or the table"),
+            _ => unreachable!("an import is a function, a global, a tag or the table"),
         }
     }
     section(&mut out, SECTION_IMPORT, &payload);
@@ -907,7 +950,9 @@ pub fn write_with_debug(
                 }
             };
             match kind {
-                RelocKind::FunctionIndex | RelocKind::GlobalIndexLeb => uleb_padded(&mut value, index_of[s]),
+                RelocKind::FunctionIndex | RelocKind::GlobalIndexLeb | RelocKind::TagIndexLeb => {
+                    uleb_padded(&mut value, index_of[s])
+                }
                 RelocKind::MemoryAddrLeb => uleb_padded(&mut value, (address_of(s) + reloc.addend) as u32),
                 RelocKind::MemoryAddrSleb => sleb_padded(&mut value, (address_of(s) + reloc.addend) as i32),
                 RelocKind::TableIndexSleb => sleb_padded(&mut value, slot_of(s).expect("a slot") as i32),
@@ -952,6 +997,9 @@ pub fn write_with_debug(
         custom(&mut out, &one.name, &one.bytes);
     }
 
+    let no_strip = |symbol: &str| {
+        if data.retained.iter().any(|one| one == symbol) { WASM_SYMBOL_NO_STRIP } else { 0 }
+    };
     payload.clear();
     payload.push(LINKING_VERSION);
     let mut table = Vec::new();
@@ -963,7 +1011,7 @@ pub fn write_with_debug(
                 if defined.is_some() {
                     // Flags (binding, default visibility, defined), index,
                     // name.
-                    table.push(symbol_flags(*binding, *hidden));
+                    uleb(&mut table, u64::from(symbol_flags(*binding, *hidden) | no_strip(function)));
                     uleb(&mut table, u64::from(index_of[s]));
                     name(&mut table, function);
                 } else {
@@ -975,10 +1023,15 @@ pub fn write_with_debug(
                 table.extend([SYMBOL_KIND_GLOBAL, WASM_SYMBOL_UNDEFINED]);
                 uleb(&mut table, u64::from(index_of[s]));
             }
+            Symbol::Tag { .. } => {
+                table.extend([SYMBOL_KIND_TAG, WASM_SYMBOL_UNDEFINED]);
+                uleb(&mut table, u64::from(index_of[s]));
+            }
             Symbol::Data { object } => {
                 // Flags, name, segment, offset in it, size.
                 let one = &objects[*object];
-                table.extend([SYMBOL_KIND_DATA, symbol_flags(one.binding, one.hidden)]);
+                table.push(SYMBOL_KIND_DATA);
+                uleb(&mut table, u64::from(symbol_flags(one.binding, one.hidden) | no_strip(&one.name)));
                 name(&mut table, &one.name);
                 uleb(&mut table, *object as u64);
                 uleb(&mut table, 0);
@@ -1019,7 +1072,8 @@ pub fn write_with_debug(
         for one in objects {
             name(&mut info, &one.segment_name());
             uleb(&mut info, u64::from(one.align));
-            uleb(&mut info, u64::from(one.strings));
+            let retained = if data.retained.contains(&one.name) { WASM_SEG_FLAG_RETAIN } else { 0 };
+            uleb(&mut info, u64::from(one.strings) | retained);
         }
         payload.push(WASM_SEGMENT_INFO);
         uleb_padded(&mut payload, info.len() as u32);

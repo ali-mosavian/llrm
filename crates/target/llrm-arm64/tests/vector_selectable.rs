@@ -55,6 +55,10 @@ const INTEGER_BODIES: &[Operation] = &[
     ("shl", "%r = shl {T} %a, %b", any),
     ("lshr", "%r = lshr {T} %a, %b", any),
     ("ashr", "%r = ashr {T} %a, %b", any),
+    ("sdiv", "%r = sdiv {T} %a, %b", any),
+    ("udiv", "%r = udiv {T} %a, %b", any),
+    ("srem", "%r = srem {T} %a, %b", any),
+    ("urem", "%r = urem {T} %a, %b", any),
     ("shl_imm", "%r = shl {T} %a, splat ({E} 3)", any),
     ("lshr_imm", "%r = lshr {T} %a, splat ({E} 3)", any),
     ("ashr_imm", "%r = ashr {T} %a, splat ({E} 3)", any),
@@ -227,10 +231,6 @@ fn complaint(source: &str) -> Option<String> {
 /// covers every vector type that fails that way. A refusal not listed fails the
 /// test, and so does a row nothing needs. A panic is never listed.
 const REFUSED: &[(&str, &str)] = &[
-    // The shifts by a vector of amounts (`USHL`/`SSHL` by a negated amount).
-    ("shl", "custom lowering of Shl"),
-    ("lshr", "custom lowering of Srl"),
-    ("ashr", "custom lowering of Sra"),
     // `CLZ`, `RBIT` and the saturating arithmetic have no instruction; `CNT`
     // is bytes only, so `ctpop`, `cttz` and `bitreverse` of wider lanes have no
     // pattern.
@@ -244,13 +244,12 @@ const REFUSED: &[(&str, &str)] = &[
     ("sitofp_fptosi", "CannotSelect(\"FpToSInt\")"),
     // The float operations with no vector form yet.
     ("copysign", "CannotSelect(\"FCopySign\")"),
-    ("floor", "a rounding intrinsic without its library call"),
-    ("ceil", "a rounding intrinsic without its library call"),
-    ("trunc", "a rounding intrinsic without its library call"),
-    ("nearbyint", "a rounding intrinsic without its library call"),
-    ("round", "a rounding intrinsic without its library call"),
+    ("floor", "machine opcode FRINTMv"),
+    ("ceil", "machine opcode FRINTPv"),
+    ("trunc", "machine opcode FRINTZv"),
+    ("nearbyint", "machine opcode FRINTIv"),
+    ("round", "machine opcode FRINTAv"),
     ("rint", "machine opcode FRINTXv"),
-    ("splat_load_mul", "machine opcode FMULv"),
 ];
 
 /// Every vector operation over every NEON type either compiles or is listed

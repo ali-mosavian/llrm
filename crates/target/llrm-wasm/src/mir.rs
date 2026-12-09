@@ -254,6 +254,9 @@ pub struct Function {
     /// The (name, type) of each wasm global the code names: an import of the
     /// object file.
     pub globals: Vec<(String, ValType)>,
+    /// The (name, parameter) of each exception tag the code throws: an import
+    /// of the object file.
+    pub tags: Vec<(String, ValType)>,
     /// The (parameters, results) each `CALL_INDIRECT` names by its first
     /// immediate.
     pub signatures: Vec<(Vec<ValType>, Vec<ValType>)>,
@@ -264,6 +267,8 @@ pub struct Function {
     pub personality: bool,
     /// `MFI.hasVarSizedObjects()`: the function has a non-static alloca.
     pub has_var_sized: bool,
+    /// The largest alignment past the stack's a non-static alloca asks.
+    pub var_sized_align: u64,
     /// The callees that never throw (`Function::doesNotThrow`, and the
     /// libcalls `mayThrow` lists).
     pub nothrow: std::sync::Arc<llrm_support::hash::HashSet<String>>,
@@ -313,6 +318,23 @@ impl Function {
             }
         }
         self.preds = remapped;
+    }
+
+    /// A new block at `at` with its successors and their edge probabilities
+    /// (a numerator over 2^31, 0 unknown), `edge_probs` kept beside `blocks`
+    /// unless the passes cleared it. The caller renumbers what names a block.
+    pub fn insert_block(
+        &mut self,
+        at: usize,
+        insts: Vec<Inst>,
+        succs: Vec<usize>,
+        probs: Vec<u32>,
+    ) {
+        if !self.edge_probs.is_empty() {
+            self.edge_probs.insert(at, probs);
+        }
+        self.blocks.insert(at, insts);
+        self.succs.insert(at, succs);
     }
 
     /// `preds` follows `succs`: an edge gone leaves the list, an edge made

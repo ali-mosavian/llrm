@@ -191,6 +191,20 @@ pub fn restored(module: &mut Module) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether x86 does `op` in a `lock`ed instruction (`xchg`, `lock xadd`, and
+/// `lock and`/`or`/`xor` where the result is unread): the others are `CmpXChg`
+/// in `X86TargetLowering::shouldExpandAtomicRMWInIR`.
+pub fn x86_locked(
+    op: RmwOp,
+    unread: bool,
+) -> bool {
+    match op {
+        RmwOp::Xchg | RmwOp::Add | RmwOp::Sub => true,
+        RmwOp::And | RmwOp::Or | RmwOp::Xor => unread,
+        _ => false,
+    }
+}
+
 /// Every call `hidden` made an instruction of the target. A load, or a store
 /// short of `seq_cst`, of at most `native` bits is a volatile plain access
 /// where `tso` (x86: every access is acquire and release already) or the
@@ -199,13 +213,12 @@ pub fn restored(module: &mut Module) -> Result<(), String> {
 /// and a `seq_cst` store stay calls it takes; where it has `rmw` (`lock xadd`,
 /// `lock cmpxchg`, `lock add`: a 486 and later), so do an `add` or `sub`, a
 /// compare-exchange, and an `and`, `or` or `xor` whose result nothing reads
-/// (`X86TargetLowering::shouldExpandAtomicRMWInIR`: the rest is expanded to a
-/// compare-exchange loop by `AtomicExpandPass`, which is not translated, so
-/// they are refused by name). Where the target selects `atomic_load_N` and
-/// `atomic_store_N` itself (`accesses`: M68kInstrAtomics.td), a load or store
-/// of at most `native` bits stays a call it takes, its ordering carried to
-/// the memory operand. What the target has no instruction for is refused,
-/// never made a plain access.
+/// ([`x86_locked`]: the rest were made compare-exchange loops before this,
+/// `llrm_transforms::atomicexpand`; one still here is refused by name). Where
+/// the target selects `atomic_load_N` and `atomic_store_N` itself (`accesses`:
+/// M68kInstrAtomics.td), a load or store of at most `native` bits stays a call
+/// it takes, its ordering carried to the memory operand. What the target has no
+/// instruction for is refused, never made a plain access.
 pub fn lowered(
     module: &mut Module,
     native: u32,
@@ -271,8 +284,8 @@ pub fn lowered(
         if rmw {
             let unread = instruction.result.is_none_or(|result| function.users(result).is_empty());
             let lockable = match info.kind {
-                AtomicKind::CmpXchg { .. } | AtomicKind::Rmw(RmwOp::Add | RmwOp::Sub) => true,
-                AtomicKind::Rmw(RmwOp::And | RmwOp::Or | RmwOp::Xor) => unread,
+                AtomicKind::CmpXchg { .. } => true,
+                AtomicKind::Rmw(op) => x86_locked(op, unread),
                 _ => false,
             };
             if lockable {
@@ -280,9 +293,7 @@ pub fn lowered(
                 continue;
             }
             if matches!(info.kind, AtomicKind::Rmw(_)) {
-                return Err(format!(
-                    "`{spelled}` whose result is read needs AtomicExpandPass's compare-exchange loop, which is not translated"
-                ));
+                return Err(format!("`{spelled}` needs a compare-exchange loop, which was not made for it"));
             }
         }
         let ordered = info.ordering > AtomicOrdering::Monotonic;
@@ -794,42 +805,6 @@ fn known_alignment(
             .unwrap_or(0),
         _ => 0,
     }
-}
-
-/// `LowerAtomicPass`, which a target without atomics runs before selection
-/// (wasm without the `atomics` feature): an atomic load or store is a plain
-/// one, a fence is nothing. A read-modify-write and a compare-exchange are
-/// refused until the pass's expansion into a load, an operation and a store is
-/// translated.
-pub fn lowered_single_thread(module: &mut Module) -> Result<(), String> {
-    let mut found: Vec<(usize, InstId, AtomicInfo)> = Vec::new();
-    for (at, global) in module.globals.iter().enumerate() {
-        let GlobalKind::Function(function) = &global.kind else { continue };
-        for (_, inst) in function.walk() {
-            if let Opcode::Atomic(info) = function.instruction(inst).opcode {
-                found.push((at, inst, info));
-            }
-        }
-    }
-    for (at, inst, info) in found {
-        let GlobalKind::Function(function) = &mut module.globals[at].kind else { continue };
-        let instruction = function.instruction(inst).clone();
-        let plain = match info.kind {
-            // the instruction selector's compiler barrier
-            AtomicKind::Fence => continue,
-            AtomicKind::Load => Opcode::Load { align: info.align, volatile: info.volatile },
-            AtomicKind::Store => Opcode::Store { align: info.align, volatile: info.volatile },
-            _ => return Err(format!("`{}` is not lowered without atomics yet", kind_name(info.kind))),
-        };
-        let made =
-            function.create_instruction(plain, instruction.ty, instruction.operands.clone(), Flags::default(), None);
-        function.insert(made, crate::edit::Position::Before(inst)).map_err(|why| why.to_string())?;
-        if let (Some(old), Some(new)) = (instruction.result, function.instruction(made).result) {
-            function.replace_all_uses_with(old, Operand::Value(new));
-        }
-        function.erase(inst).map_err(|why| why.to_string())?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -14,6 +14,7 @@ OWN_PROCESS = {
     "startup_isa": "asserts on `isa::rows_parsed`, a process-wide counter every other test's parse also moves",
     "lowering_per_module": "asserts on `lowerings_built`, a process-wide counter",
     "timing_prices_once": "asserts on `priced_texts`, a process-wide counter",
+    "unroll_analysis_work_is_bounded": "asserts on `max_simulated`, a process-wide maximum",
 }
 
 

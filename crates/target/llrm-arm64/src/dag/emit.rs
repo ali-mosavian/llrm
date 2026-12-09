@@ -86,6 +86,29 @@ fn fpr_of(id: RegId) -> Result<Vreg, String> {
         .ok_or_else(|| format!("register {name} is no float register"))
 }
 
+/// The integer register classes of the pin's descriptors.
+const GPR_CLASSES: [u16; 7] = {
+    use llrm_dagisel::generated::aarch64::ids::reg;
+    [
+        reg::GPR32RegClassID,
+        reg::GPR32spRegClassID,
+        reg::GPR32commonRegClassID,
+        reg::GPR64RegClassID,
+        reg::GPR64spRegClassID,
+        reg::GPR64commonRegClassID,
+        reg::GPR64noipRegClassID,
+    ]
+};
+
+/// Whether what `code` defines is a `V` register, by its descriptor
+/// (`InstrEmitter::CreateVirtualRegisters`). The node's value type does not
+/// say: the `FRINTX` inside the pin's `lrint` pattern is typed `i64`.
+fn defines_fpr(code: u32) -> Option<bool> {
+    let desc = u16::try_from(code).ok().and_then(llrm_dagisel::generated::aarch64::instrinfo::desc)?;
+    let def = desc.operands.get(..usize::from(desc.num_defs))?.first()?;
+    u16::try_from(def.reg_class).ok().map(|class| !GPR_CLASSES.contains(&class))
+}
+
 fn is_fpr(id: RegId) -> bool {
     fpr_of(id).is_ok()
 }
@@ -945,6 +968,7 @@ fn vector_inst(
     if let Some(lanes) =
         name.strip_prefix("FMULv").and_then(|rest| rest.strip_suffix("_indexed")).and_then(|rest| match rest {
             "4i32" => Some(Arrangement::S4),
+            "2i32" => Some(Arrangement::S2),
             "2i64" => Some(Arrangement::D2),
             _ => None,
         })
@@ -993,6 +1017,7 @@ fn vector_inst(
         let Some(lanes) =
             name.strip_prefix(stem).and_then(|rest| rest.strip_suffix("_indexed")).and_then(|rest| match rest {
                 "v4i32" => Some(Arrangement::S4),
+                "v2i32" => Some(Arrangement::S2),
                 "v2i64" => Some(Arrangement::D2),
                 _ => None,
             })
@@ -1505,15 +1530,6 @@ impl Emitter<'_> {
                 (vt != EVT::OTHER || self.dag.opcode(*op) == ISD::BasicBlock) && vt != EVT::GLUE
             })
             .collect();
-        const GPR: [u16; 7] = [
-            reg::GPR32RegClassID,
-            reg::GPR32spRegClassID,
-            reg::GPR32commonRegClassID,
-            reg::GPR64RegClassID,
-            reg::GPR64spRegClassID,
-            reg::GPR64commonRegClassID,
-            reg::GPR64noipRegClassID,
-        ];
         const FPR: [u16; 7] = [
             reg::FPR8RegClassID,
             reg::FPR16RegClassID,
@@ -1529,7 +1545,7 @@ impl Emitter<'_> {
             let bits = self.dag.value_type(values[at]).size_in_bits();
             let (width, size) = if bits > 32 { (Width::X, FpSize::D) } else { (Width::W, FpSize::S) };
             match *operand {
-                Operand::Fpr(fpr) if GPR.contains(&class) => {
+                Operand::Fpr(fpr) if GPR_CLASSES.contains(&class) => {
                     let gpr = self.mf.gpr();
                     self.ops.push(Op::I(Inst::FpInt { op: FpConvert::Bits { to_fp: false }, width, size, gpr, fpr }));
                     *operand = Operand::Reg(gpr);
@@ -2613,21 +2629,8 @@ impl Emitter<'_> {
                 if name == "F128CSEL" {
                     return self.f128_select(id, &operands);
                 }
-                if let Some(probe) = float_inst(name, Vreg(0), Gpr(0), &operands) {
-                    // A fill of a 64-bit vector (`MOVIv2i32`) has no type of
-                    // ours: it reads as an `i64`, as does the `FMOVDr` that
-                    // zeroes the upper half of a `concat_vectors`.
-                    let float_result = node.values[0].is_floating_point()
-                        || node.values[0].is_vector()
-                        || vector_fill(name, &operands).is_some()
-                        || reduction(name).is_some()
-                        // `DUPi16` reads a lane into an `h` register, which has
-                        // no type of ours: it reads as an `i16`.
-                        || matches!(probe, Ok(Inst::VectorDupScalar { .. }))
-                        // `FCVTZSv1i64` leaves its integer in a `d` register:
-                        // it reads as an `i64`.
-                        || matches!(probe, Ok(Inst::FpToLane { .. }))
-                        || matches!(probe, Ok(Inst::FpUnary { op: FpUnary::Mov, .. }));
+                if float_inst(name, Vreg(0), Gpr(0), &operands).is_some() {
+                    let float_result = defines_fpr(code).ok_or_else(|| format!("{name} has no register def"))?;
                     let (rd, gd) = if float_result { (self.mf.fpr(), Gpr(0)) } else { (Vreg(0), self.mf.gpr()) };
                     let inst = float_inst(name, rd, gd, &operands).expect("a float row")?;
                     // `FMLA` adds into the register it reads: `rd` is a copy of
@@ -2700,18 +2703,33 @@ impl Emitter<'_> {
                     return Ok(());
                 }
                 // `ST1i32`: a lane of a vector stored at the address in a
-                // register.
-                if let Some(lanes) = name.strip_prefix("ST1i").and_then(|bits| match bits {
+                // register; `ST1i32_POST` also steps that register.
+                let (form, post) = name.strip_suffix("_POST").map_or((name, false), |form| (form, true));
+                if let Some(lanes) = form.strip_prefix("ST1i").and_then(|bits| match bits {
                     "8" => Some(Arrangement::B16),
                     "16" => Some(Arrangement::H8),
                     "32" => Some(Arrangement::S4),
                     "64" => Some(Arrangement::D2),
                     _ => None,
                 }) {
-                    let [Operand::Fpr(rt), Operand::Imm(index), Operand::Reg(base)] = operands.as_slice() else {
-                        return Err(format!("{name}: operands are not those of its form"));
+                    let (rt, index, mut base, step) = match (post, operands.as_slice()) {
+                        (false, [Operand::Fpr(rt), Operand::Imm(index), Operand::Reg(base)]) => {
+                            (*rt, *index as u8, *base, None)
+                        }
+                        (true, [Operand::Fpr(rt), Operand::Imm(index), Operand::Reg(base), Operand::Reg(step)]) => {
+                            (*rt, *index as u8, *base, Some(*step))
+                        }
+                        _ => return Err(format!("{name}: operands are not those of its form")),
                     };
-                    self.ops.push(Op::I(Inst::VectorStoreLane { lanes, rt: *rt, index: *index as u8, base: *base }));
+                    if post {
+                        // The instruction writes the register it reads: a copy,
+                        // for the base the DAG still names.
+                        let stepped = self.mf.gpr();
+                        self.ops.push(Op::Copy { dst: Reg::Gpr(stepped), src: Reg::Gpr(base) });
+                        base = stepped;
+                        self.values.insert((id, 0), stepped);
+                    }
+                    self.ops.push(Op::I(Inst::VectorStoreLane { lanes, rt, index, base, step }));
                     return Ok(());
                 }
                 if let Some(access) = memory_form(name) {

@@ -200,12 +200,8 @@ impl llrm_codegen::backend::selectiondag::emit_api::GlobalMap for Globals<'_> {
         &self,
         symbol: Option<u32>,
     ) -> Addr {
-        let (space, index) = match symbol {
-            Some(symbol) if self.0.global(llrm_mir::context::GlobalId(symbol)).address_space != self.1.near => {
-                (Space::Group, llrm_codegen::backend::globals::segment_of(llrm_mir::context::GlobalId(symbol)))
-            }
-            _ => llrm_codegen::hir::symbols::DGROUP,
-        };
+        let (space, index) =
+            llrm_codegen::backend::globals::segment(self.0, &self.1, symbol.map(llrm_mir::context::GlobalId));
         Addr { index, ..Addr::new(space, 0) }
     }
 
@@ -1182,6 +1178,7 @@ fn selected_in(
     // makes lanes of all ones.
     builder_target.dag.vector_boolean_contents =
         Some(llrm_codegen::backend::selectiondag::dag::BooleanContents::ZeroOrNegativeOne);
+    builder_target.dag.num_sign_bits_for_target_node = Some(super::x86_lowering::num_sign_bits_for_target_node);
     builder_target.dag.dso_local_symbols = bitness != 64 || !module.position_independent();
     builder_target.dag.defined_dso_local = !builder_target.dag.dso_local_symbols;
     builder_target.dag.absolute_symbols = !module.position_independent();
@@ -1288,6 +1285,15 @@ fn selected_in(
     if !m16 {
         elided = elide_argument_copies(module, function, &layout, &convention, arch, widest, &mut info);
     }
+    llrm_codegen::backend::selectiondag::builder::raise_copy_destinations(
+        module,
+        function,
+        &layout,
+        &builder_target,
+        &arch,
+        &convention,
+        &mut info,
+    );
     // The function's static allocas are frame objects 0, 1, ... in the order
     // `FunctionLoweringInfo` numbered them: laid out below BP, each on its
     // type's alignment. Locals whose lifetime markers say they are never live
@@ -1329,6 +1335,7 @@ fn selected_in(
         // frame keeps the stack aligned to, the frame realigns the stack
         // pointer.
         let align = align.max(wanted.map_or(0, |one| one as i64));
+        let align = info.alloca_align(value, align as u64) as i64;
         sizes.push((value, size, align));
     }
     sizes.sort_by_key(|(value, _, _)| info.static_allocas[value]);
@@ -1631,6 +1638,7 @@ fn selected_in(
                         || (cpu.size && machine.tti().is_some_and(|tti| tti.imul_at_size())),
                     imul_if_smaller: cpu.size && !cpu.min_size && machine.tti().is_some_and(|tti| tti.imul_at_size()),
                     for_size: cpu.size || cpu.min_size,
+                    imul_over_chains: machine.tti().is_some_and(|tti| tti.imul_over_chains()),
                     hot_chains: hot_mul
                         && frequencies
                             .as_ref()

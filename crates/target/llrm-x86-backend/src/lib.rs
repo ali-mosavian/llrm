@@ -27,7 +27,10 @@ pub mod unfold;
 pub mod x86_carry;
 pub mod x86_lowering;
 pub mod x86_shuffle;
+mod x86_shuffle_combine;
+pub mod x86_vsetcc;
 pub mod x86_vshift;
+mod x86_word_permute;
 pub mod x86isd;
 
 struct X86;

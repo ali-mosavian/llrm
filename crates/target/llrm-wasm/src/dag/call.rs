@@ -29,6 +29,7 @@ use llrm_codegen::backend::selectiondag::target_calling::{
 use llrm_codegen::backend::selectiondag::{MemBase, MemInfo, NodeData, SDValue, SelectionDAG};
 
 use crate::dagisel::generated::ids::isd;
+use crate::dagisel::post_ids;
 
 /// `WebAssemblyISD::CALL`: the first number after the generated ones
 /// (`GENERATED_OPCODE_END`, one past `WrapperREL`).
@@ -55,8 +56,7 @@ fn is_value(vt: EVT) -> bool {
 /// The `llvm.wasm.*` intrinsics of exception handling, numbered in this order
 /// (`Intrinsic::wasm_*`); the second is whether the intrinsic has side effects
 /// (`IntrNoMem` ones have none: `INTRINSIC_WO_CHAIN`).
-pub const EH_INTRINSICS: [(&str, bool); 7] = [
-    ("llvm.wasm.throw", true),
+pub const EH_INTRINSICS: [(&str, bool); 6] = [
     ("llvm.wasm.rethrow", true),
     ("llvm.wasm.catch", true),
     ("llvm.wasm.get.exception", true),
@@ -65,11 +65,31 @@ pub const EH_INTRINSICS: [(&str, bool); 7] = [
     ("llvm.wasm.lsda", false),
 ];
 
+/// The intrinsics the selector's own patterns take, by the pin's numbers. All
+/// read or write memory: each has a chain.
+const SELECTED_INTRINSICS: [(&str, u32); 6] = [
+    ("llvm.wasm.memory.atomic.notify", post_ids::INTRINSIC_MEMORY_ATOMIC_NOTIFY),
+    ("llvm.wasm.memory.atomic.wait32", post_ids::INTRINSIC_MEMORY_ATOMIC_WAIT32),
+    ("llvm.wasm.memory.atomic.wait64", post_ids::INTRINSIC_MEMORY_ATOMIC_WAIT64),
+    ("llvm.wasm.memory.grow", post_ids::INTRINSIC_MEMORY_GROW),
+    ("llvm.wasm.memory.size", post_ids::INTRINSIC_MEMORY_SIZE),
+    ("llvm.wasm.throw", post_ids::INTRINSIC_THROW),
+];
+
+/// The symbol of each exception tag, by `WebAssembly::Tag`. Each takes one
+/// pointer.
+pub const TAGS: [&str; 2] = ["__cpp_exception", "__c_longjmp"];
+
 impl TargetCalling for WasmCalling {
     fn intrinsic(
         &self,
         name: &str,
     ) -> Option<TargetIntrinsic> {
+        // The overloaded ones carry their type: `memory.grow.i32`.
+        let plain = name.strip_suffix(".i32").or_else(|| name.strip_suffix(".i64")).unwrap_or(name);
+        if let Some(&(_, id)) = SELECTED_INTRINSICS.iter().find(|(known, _)| *known == plain) {
+            return Some(TargetIntrinsic { id, chained: true });
+        }
         let id = EH_INTRINSICS.iter().position(|(known, _)| *known == name)?;
         Some(TargetIntrinsic { id: id as u32, chained: EH_INTRINSICS[id].1 })
     }
@@ -79,7 +99,7 @@ impl TargetCalling for WasmCalling {
     /// result then goes through an `sret` pointer.
     fn can_lower_return(
         &self,
-        parts: &[EVT],
+        parts: &[(EVT, bool)],
     ) -> bool {
         parts.len() <= 1
     }

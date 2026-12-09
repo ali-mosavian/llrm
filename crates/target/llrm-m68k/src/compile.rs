@@ -801,12 +801,14 @@ fn licm_trial_wanted(
 
 /// Whether the shared `MachineLICM` runs on a function.
 ///
-/// DEVIATE M68K-LICM-SPEED (owner m68k, exit 2026-11-26): the pin runs it
+/// DEVIATE M68K-LICM-SPEED (owner m68k, exit 2026-12-31): the pin runs it
 /// at every level but -O0. -O2/-O3 run it; -O1 and -Os run it in a trial build
 /// (`licm_trial`) kept only where it pays: a hoisted address holds a register
-/// for the loop and the private passes lose bytes to the spills (-Os +1.5 KB
-/// over 186 programs when run unconditionally). The trial's variants read this
-/// too: a stage that does not run must not change the emission.
+/// for the loop and the private passes lose bytes to the spills. Run
+/// unconditionally (2026-12-07): -Os +2.0 KB corpus, +1.1/+1.3 KB QuickrBasic
+/// (68000/68020); -O1 +1.3/+1.6 KB, +0.8/+1.4 KB, and 0.3% slower (geomean of
+/// the corpus programs that change). The trial's variants read this too: a
+/// stage that does not run must not change the emission.
 fn licm_runs(
     options: Options,
     wants_size: bool,

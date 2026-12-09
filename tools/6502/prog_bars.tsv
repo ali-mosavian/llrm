@@ -1,4 +1,20 @@
 # prog	compiler	level	flags	bytes	cycles	insns	note (external results; see prog_bars.py; `bars --refresh` rebuilds; n/a rows: no number, the reason)
+arg_registers_abi	cc65	O1	-	n/a	n/a	-	n/a: builtin: cc65: prog.c(85): Error: Undefined symbol: '__builtin_va_list'
+arg_registers_abi	cc65	O2	-O	n/a	n/a	-	n/a: builtin: cc65: prog.c(85): Error: Undefined symbol: '__builtin_va_list'
+arg_registers_abi	cc65	O3	-Oirs	n/a	n/a	-	n/a: builtin: cc65: prog.c(85): Error: Undefined symbol: '__builtin_va_list'
+arg_registers_abi	cc65	Os	-O	n/a	n/a	-	n/a: builtin: cc65: prog.c(85): Error: Undefined symbol: '__builtin_va_list'
+arg_registers_abi	llvm-mos	O1	-O1	4708	18842	-	
+arg_registers_abi	llvm-mos	O2	-O2	4864	19256	-	
+arg_registers_abi	llvm-mos	O3	-O3	4839	19162	-	
+arg_registers_abi	llvm-mos	Os	-Os	4849	19217	-	
+arg_registers_abi	llvm-mos-lto	O1	-O1 -flto	4085	17052	-	
+arg_registers_abi	llvm-mos-lto	O2	-O2 -flto	2675	13892	-	
+arg_registers_abi	llvm-mos-lto	O3	-O3 -flto	2675	13892	-	
+arg_registers_abi	llvm-mos-lto	Os	-Os -flto	2675	13892	-	
+arg_registers_abi	sdcc	O1	-	n/a	n/a	-	n/a: builtin: sdcc: prog.c:85: syntax error: token -> 'ap' ; column 24
+arg_registers_abi	sdcc	O2	-	n/a	n/a	-	n/a: builtin: sdcc: prog.c:85: syntax error: token -> 'ap' ; column 24
+arg_registers_abi	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: builtin: sdcc: prog.c:85: syntax error: token -> 'ap' ; column 24
+arg_registers_abi	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: builtin: sdcc: prog.c:85: syntax error: token -> 'ap' ; column 24
 bit_setclear	cc65	O1	-	655	4599	1313	
 bit_setclear	cc65	O2	-O	562	3560	1040	
 bit_setclear	cc65	O3	-Oirs	561	3512	1032	
@@ -31,6 +47,22 @@ bit_test	sdcc	O1	-	382	2991	802
 bit_test	sdcc	O2	-	382	2991	802	
 bit_test	sdcc	O3	--opt-code-speed	382	2991	802	
 bit_test	sdcc	Os	--opt-code-size	382	2991	802	
+bitcount_u64	cc65	O1	-	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(34): Error: ')' expected
+bitcount_u64	cc65	O2	-O	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(34): Error: ')' expected
+bitcount_u64	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(34): Error: ')' expected
+bitcount_u64	cc65	Os	-O	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(34): Error: ')' expected
+bitcount_u64	llvm-mos	O1	-O1	5693	70493	-	
+bitcount_u64	llvm-mos	O2	-O2	5693	70493	-	
+bitcount_u64	llvm-mos	O3	-O3	5693	70493	-	
+bitcount_u64	llvm-mos	Os	-Os	5709	70725	-	
+bitcount_u64	llvm-mos-lto	O1	-O1 -flto	5625	69325	-	
+bitcount_u64	llvm-mos-lto	O2	-O2 -flto	5617	69319	-	
+bitcount_u64	llvm-mos-lto	O3	-O3 -flto	5617	69319	-	
+bitcount_u64	llvm-mos-lto	Os	-Os -flto	5641	69560	-	
+bitcount_u64	sdcc	O1	-	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:34: error 101: too many parameters
+bitcount_u64	sdcc	O2	-	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:34: error 101: too many parameters
+bitcount_u64	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:34: error 101: too many parameters
+bitcount_u64	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:34: error 101: too many parameters
 bitfield_long_long	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(30): Error: ';' expected
 bitfield_long_long	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(30): Error: ';' expected
 bitfield_long_long	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(30): Error: ';' expected
@@ -47,10 +79,10 @@ bitfield_long_long	sdcc	O1	-	n/a	n/a	-	n/a: i64: sdcc: prog.c:30: error 31: bit-
 bitfield_long_long	sdcc	O2	-	n/a	n/a	-	n/a: i64: sdcc: prog.c:30: error 31: bit-field size too wide for type (max 16 bits)
 bitfield_long_long	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: i64: sdcc: prog.c:30: error 31: bit-field size too wide for type (max 16 bits)
 bitfield_long_long	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: i64: sdcc: prog.c:30: error 31: bit-field size too wide for type (max 16 bits)
-builtin_expect	cc65	O1	-	n/a	n/a	-	n/a: builtin: cc65: prog.c(31): Error: Call to undefined function '__builtin_expect'
-builtin_expect	cc65	O2	-O	n/a	n/a	-	n/a: builtin: cc65: prog.c(31): Error: Call to undefined function '__builtin_expect'
-builtin_expect	cc65	O3	-Oirs	n/a	n/a	-	n/a: builtin: cc65: prog.c(31): Error: Call to undefined function '__builtin_expect'
-builtin_expect	cc65	Os	-O	n/a	n/a	-	n/a: builtin: cc65: prog.c(31): Error: Call to undefined function '__builtin_expect'
+builtin_expect	cc65	O1	-	113	502	142	
+builtin_expect	cc65	O2	-O	100	468	136	
+builtin_expect	cc65	O3	-Oirs	100	468	136	
+builtin_expect	cc65	Os	-O	100	468	136	
 builtin_expect	llvm-mos	O1	-O1	50	261	-	
 builtin_expect	llvm-mos	O2	-O2	50	261	-	
 builtin_expect	llvm-mos	O3	-O3	50	261	-	
@@ -59,10 +91,10 @@ builtin_expect	llvm-mos-lto	O1	-O1 -flto	54	273	-
 builtin_expect	llvm-mos-lto	O2	-O2 -flto	47	257	-	
 builtin_expect	llvm-mos-lto	O3	-O3 -flto	47	257	-	
 builtin_expect	llvm-mos-lto	Os	-Os -flto	47	257	-	
-builtin_expect	sdcc	O1	-	n/a	n/a	-	n/a: builtin: sdcc: prog.c:31: error 101: too many parameters
-builtin_expect	sdcc	O2	-	n/a	n/a	-	n/a: builtin: sdcc: prog.c:31: error 101: too many parameters
-builtin_expect	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: builtin: sdcc: prog.c:31: error 101: too many parameters
-builtin_expect	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: builtin: sdcc: prog.c:31: error 101: too many parameters
+builtin_expect	sdcc	O1	-	98	327	98	
+builtin_expect	sdcc	O2	-	98	327	98	
+builtin_expect	sdcc	O3	--opt-code-speed	98	327	98	
+builtin_expect	sdcc	Os	--opt-code-size	98	327	98	
 builtins_table	cc65	O1	-	n/a	n/a	-	n/a: builtin: cc65: prog.c(42): Error: Call to undefined function '__builtin_unreachable'
 builtins_table	cc65	O2	-O	n/a	n/a	-	n/a: builtin: cc65: prog.c(42): Error: Call to undefined function '__builtin_unreachable'
 builtins_table	cc65	O3	-Oirs	n/a	n/a	-	n/a: builtin: cc65: prog.c(42): Error: Call to undefined function '__builtin_unreachable'
@@ -143,6 +175,54 @@ byval_struct	sdcc	O1	-	662	12855	4026
 byval_struct	sdcc	O2	-	662	12855	4026	
 byval_struct	sdcc	O3	--opt-code-speed	662	12855	4026	
 byval_struct	sdcc	Os	--opt-code-size	662	12855	4026	
+byvalue_struct_address	cc65	O1	-	n/a	n/a	-	wrong: report #0 differs
+byvalue_struct_address	cc65	O2	-O	n/a	n/a	-	wrong: report #0 differs
+byvalue_struct_address	cc65	O3	-Oirs	n/a	n/a	-	wrong: report #0 differs
+byvalue_struct_address	cc65	Os	-O	n/a	n/a	-	wrong: report #0 differs
+byvalue_struct_address	llvm-mos	O1	-O1	n/a	n/a	-	wrong: report #0 differs
+byvalue_struct_address	llvm-mos	O2	-O2	n/a	n/a	-	wrong: report #0 differs
+byvalue_struct_address	llvm-mos	O3	-O3	n/a	n/a	-	wrong: report #0 differs
+byvalue_struct_address	llvm-mos	Os	-Os	n/a	n/a	-	wrong: report #0 differs
+byvalue_struct_address	llvm-mos-lto	O1	-O1 -flto	n/a	n/a	-	wrong: report #0 differs
+byvalue_struct_address	llvm-mos-lto	O2	-O2 -flto	n/a	n/a	-	wrong: report #0 differs
+byvalue_struct_address	llvm-mos-lto	O3	-O3 -flto	n/a	n/a	-	wrong: report #0 differs
+byvalue_struct_address	llvm-mos-lto	Os	-Os -flto	n/a	n/a	-	wrong: report #0 differs
+byvalue_struct_address	sdcc	O1	-	n/a	n/a	-	wrong: report #0 differs
+byvalue_struct_address	sdcc	O2	-	n/a	n/a	-	wrong: report #0 differs
+byvalue_struct_address	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #0 differs
+byvalue_struct_address	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #0 differs
+call_cleanup_keeps_pair	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(34): Error: Identifier expected
+call_cleanup_keeps_pair	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(34): Error: Identifier expected
+call_cleanup_keeps_pair	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(34): Error: Identifier expected
+call_cleanup_keeps_pair	cc65	Os	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(34): Error: Identifier expected
+call_cleanup_keeps_pair	llvm-mos	O1	-O1	629	160059	-	
+call_cleanup_keeps_pair	llvm-mos	O2	-O2	664	159238	-	
+call_cleanup_keeps_pair	llvm-mos	O3	-O3	664	159238	-	
+call_cleanup_keeps_pair	llvm-mos	Os	-Os	654	160430	-	
+call_cleanup_keeps_pair	llvm-mos-lto	O1	-O1 -flto	625	156871	-	
+call_cleanup_keeps_pair	llvm-mos-lto	O2	-O2 -flto	647	156034	-	
+call_cleanup_keeps_pair	llvm-mos-lto	O3	-O3 -flto	647	156034	-	
+call_cleanup_keeps_pair	llvm-mos-lto	Os	-Os -flto	642	157228	-	
+call_cleanup_keeps_pair	sdcc	O1	-	1235	757864	212126	
+call_cleanup_keeps_pair	sdcc	O2	-	1235	757864	212126	
+call_cleanup_keeps_pair	sdcc	O3	--opt-code-speed	1235	757864	212126	
+call_cleanup_keeps_pair	sdcc	Os	--opt-code-size	1235	757864	212126	
+call_clobbers_flags	cc65	O1	-	325	1843	509	
+call_clobbers_flags	cc65	O2	-O	242	1604	452	
+call_clobbers_flags	cc65	O3	-Oirs	231	1337	403	
+call_clobbers_flags	cc65	Os	-O	242	1604	452	
+call_clobbers_flags	llvm-mos	O1	-O1	168	708	-	
+call_clobbers_flags	llvm-mos	O2	-O2	168	708	-	
+call_clobbers_flags	llvm-mos	O3	-O3	168	705	-	
+call_clobbers_flags	llvm-mos	Os	-Os	168	708	-	
+call_clobbers_flags	llvm-mos-lto	O1	-O1 -flto	155	632	-	
+call_clobbers_flags	llvm-mos-lto	O2	-O2 -flto	148	616	-	
+call_clobbers_flags	llvm-mos-lto	O3	-O3 -flto	148	613	-	
+call_clobbers_flags	llvm-mos-lto	Os	-Os -flto	148	616	-	
+call_clobbers_flags	sdcc	O1	-	233	1181	354	
+call_clobbers_flags	sdcc	O2	-	233	1181	354	
+call_clobbers_flags	sdcc	O3	--opt-code-speed	233	1181	354	
+call_clobbers_flags	sdcc	Os	--opt-code-size	233	1181	354	
 call_keeps	cc65	O1	-	1171	98327	26195	
 call_keeps	cc65	O2	-O	1134	99957	26202	
 call_keeps	cc65	O3	-Oirs	1165	98010	26130	
@@ -159,6 +239,22 @@ call_keeps	sdcc	O1	-	1800	58324	15240
 call_keeps	sdcc	O2	-	1800	58324	15240	
 call_keeps	sdcc	O3	--opt-code-speed	1800	58324	15240	
 call_keeps	sdcc	Os	--opt-code-size	1800	58324	15240	
+clzll_ctzll_64	cc65	O1	-	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(34): Error: ')' expected
+clzll_ctzll_64	cc65	O2	-O	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(34): Error: ')' expected
+clzll_ctzll_64	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(34): Error: ')' expected
+clzll_ctzll_64	cc65	Os	-O	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(34): Error: ')' expected
+clzll_ctzll_64	llvm-mos	O1	-O1	2723	11206	-	
+clzll_ctzll_64	llvm-mos	O2	-O2	2723	11206	-	
+clzll_ctzll_64	llvm-mos	O3	-O3	2723	11206	-	
+clzll_ctzll_64	llvm-mos	Os	-Os	2723	11206	-	
+clzll_ctzll_64	llvm-mos-lto	O1	-O1 -flto	2687	10986	-	
+clzll_ctzll_64	llvm-mos-lto	O2	-O2 -flto	2682	10971	-	
+clzll_ctzll_64	llvm-mos-lto	O3	-O3 -flto	2682	10971	-	
+clzll_ctzll_64	llvm-mos-lto	Os	-Os -flto	2682	10971	-	
+clzll_ctzll_64	sdcc	O1	-	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:34: error 101: too many parameters
+clzll_ctzll_64	sdcc	O2	-	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:34: error 101: too many parameters
+clzll_ctzll_64	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:34: error 101: too many parameters
+clzll_ctzll_64	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:34: error 101: too many parameters
 compare_to_int64	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(29): Error: Identifier expected
 compare_to_int64	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(29): Error: Identifier expected
 compare_to_int64	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(29): Error: Identifier expected
@@ -191,6 +287,22 @@ compound_assignment_types	sdcc	O1	-	1015	11985	3368
 compound_assignment_types	sdcc	O2	-	1015	11985	3368	
 compound_assignment_types	sdcc	O3	--opt-code-speed	1015	11985	3368	
 compound_assignment_types	sdcc	Os	--opt-code-size	1015	11985	3368	
+computed_goto	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(42): Error: Only simple expressions are supported for computed goto
+computed_goto	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(42): Error: Only simple expressions are supported for computed goto
+computed_goto	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(42): Error: Only simple expressions are supported for computed goto
+computed_goto	cc65	Os	-O	n/a	n/a	-	n/a: other: cc65: prog.c(42): Error: Only simple expressions are supported for computed goto
+computed_goto	llvm-mos	O1	-O1	1262	7124	-	
+computed_goto	llvm-mos	O2	-O2	1210	7216	-	
+computed_goto	llvm-mos	O3	-O3	1210	7216	-	
+computed_goto	llvm-mos	Os	-Os	1210	7210	-	
+computed_goto	llvm-mos-lto	O1	-O1 -flto	1158	6797	-	
+computed_goto	llvm-mos-lto	O2	-O2 -flto	1044	6815	-	
+computed_goto	llvm-mos-lto	O3	-O3 -flto	1044	6815	-	
+computed_goto	llvm-mos-lto	Os	-Os -flto	1044	6806	-	
+computed_goto	sdcc	O1	-	n/a	n/a	-	n/a: other: sdcc: prog.c:37: syntax error: token -> '&&' ; column 42
+computed_goto	sdcc	O2	-	n/a	n/a	-	n/a: other: sdcc: prog.c:37: syntax error: token -> '&&' ; column 42
+computed_goto	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: other: sdcc: prog.c:37: syntax error: token -> '&&' ; column 42
+computed_goto	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: other: sdcc: prog.c:37: syntax error: token -> '&&' ; column 42
 constant_int_float_compare	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(34): Error: Incompatible types
 constant_int_float_compare	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(34): Error: Incompatible types
 constant_int_float_compare	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(34): Error: Incompatible types
@@ -223,6 +335,22 @@ copy_runs	sdcc	O1	-	2027	428090	118555
 copy_runs	sdcc	O2	-	2027	428090	118555	
 copy_runs	sdcc	O3	--opt-code-speed	2027	428090	118555	
 copy_runs	sdcc	Os	--opt-code-size	2027	428090	118555	
+counter_compare_after_step	cc65	O1	-	1288	58423	17337	
+counter_compare_after_step	cc65	O2	-O	1200	56101	16748	
+counter_compare_after_step	cc65	O3	-Oirs	1182	55788	16683	
+counter_compare_after_step	cc65	Os	-O	1200	56101	16748	
+counter_compare_after_step	llvm-mos	O1	-O1	1016	38879	-	
+counter_compare_after_step	llvm-mos	O2	-O2	1016	38879	-	
+counter_compare_after_step	llvm-mos	O3	-O3	1641	19335	-	
+counter_compare_after_step	llvm-mos	Os	-Os	996	38732	-	
+counter_compare_after_step	llvm-mos-lto	O1	-O1 -flto	895	38569	-	
+counter_compare_after_step	llvm-mos-lto	O2	-O2 -flto	910	38699	-	
+counter_compare_after_step	llvm-mos-lto	O3	-O3 -flto	1567	19128	-	
+counter_compare_after_step	llvm-mos-lto	Os	-Os -flto	890	38746	-	
+counter_compare_after_step	sdcc	O1	-	527	39481	12423	
+counter_compare_after_step	sdcc	O2	-	527	39481	12423	
+counter_compare_after_step	sdcc	O3	--opt-code-speed	528	39483	12423	
+counter_compare_after_step	sdcc	Os	--opt-code-size	527	39481	12423	
 data_int64	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(28): Error: Identifier expected
 data_int64	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(28): Error: Identifier expected
 data_int64	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(28): Error: Identifier expected
@@ -239,6 +367,22 @@ data_int64	sdcc	O1	-	2447	200258	65721
 data_int64	sdcc	O2	-	2447	200258	65721	
 data_int64	sdcc	O3	--opt-code-speed	2447	200258	65721	
 data_int64	sdcc	Os	--opt-code-size	2447	200258	65721	
+div8_os	cc65	O1	-	1334	25389214	7356588	
+div8_os	cc65	O2	-O	1173	25267206	7294757	
+div8_os	cc65	O3	-Oirs	1141	25077477	7263262	
+div8_os	cc65	Os	-O	1173	25267206	7294757	
+div8_os	llvm-mos	O1	-O1	2720	6980973	-	
+div8_os	llvm-mos	O2	-O2	2540	6576238	-	
+div8_os	llvm-mos	O3	-O3	2540	6576238	-	
+div8_os	llvm-mos	Os	-Os	2349	5969629	-	
+div8_os	llvm-mos-lto	O1	-O1 -flto	2724	6983165	-	
+div8_os	llvm-mos-lto	O2	-O2 -flto	2537	6574314	-	
+div8_os	llvm-mos-lto	O3	-O3 -flto	2537	6574314	-	
+div8_os	llvm-mos-lto	Os	-Os -flto	2537	6574314	-	
+div8_os	sdcc	O1	-	n/a	n/a	-	wrong: report #0 differs
+div8_os	sdcc	O2	-	n/a	n/a	-	wrong: report #0 differs
+div8_os	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #0 differs
+div8_os	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #0 differs
 div_constants_long	cc65	O1	-	17342	411195864	117245350	
 div_constants_long	cc65	O2	-O	13862	408381077	116474313	
 div_constants_long	cc65	O3	-Oirs	14071	408276786	116474087	
@@ -287,6 +431,38 @@ div_constants_ulong	sdcc	O1	-	n/a	n/a	-	n/a: other: link: ?ASlink-Warning-Paged 
 div_constants_ulong	sdcc	O2	-	n/a	n/a	-	n/a: other: link: ?ASlink-Warning-Paged Area ZP Length Error
 div_constants_ulong	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: other: link: ?ASlink-Warning-Paged Area ZP Length Error
 div_constants_ulong	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: other: link: ?ASlink-Warning-Paged Area ZP Length Error
+double_across_a_call_result	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(37): Fatal: Floating point type is currently unsupported
+double_across_a_call_result	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(37): Fatal: Floating point type is currently unsupported
+double_across_a_call_result	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(37): Fatal: Floating point type is currently unsupported
+double_across_a_call_result	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(37): Fatal: Floating point type is currently unsupported
+double_across_a_call_result	llvm-mos	O1	-O1	13635	17352	-	
+double_across_a_call_result	llvm-mos	O2	-O2	13507	17287	-	
+double_across_a_call_result	llvm-mos	O3	-O3	13507	17287	-	
+double_across_a_call_result	llvm-mos	Os	-Os	13507	17287	-	
+double_across_a_call_result	llvm-mos-lto	O1	-O1 -flto	13617	17386	-	
+double_across_a_call_result	llvm-mos-lto	O2	-O2 -flto	13485	17105	-	
+double_across_a_call_result	llvm-mos-lto	O3	-O3 -flto	13493	17099	-	
+double_across_a_call_result	llvm-mos-lto	Os	-Os -flto	13485	17105	-	
+double_across_a_call_result	sdcc	O1	-	n/a	n/a	-	n/a: float/double: sdcc: prog.c:51: error 92: Functions called via pointers must be 'reentrant' to take this many (bytes for) arguments
+double_across_a_call_result	sdcc	O2	-	n/a	n/a	-	n/a: float/double: sdcc: prog.c:51: error 92: Functions called via pointers must be 'reentrant' to take this many (bytes for) arguments
+double_across_a_call_result	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: float/double: sdcc: prog.c:51: error 92: Functions called via pointers must be 'reentrant' to take this many (bytes for) arguments
+double_across_a_call_result	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: float/double: sdcc: prog.c:51: error 92: Functions called via pointers must be 'reentrant' to take this many (bytes for) arguments
+double_across_a_call_result_f32	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(38): Fatal: Floating point type is currently unsupported
+double_across_a_call_result_f32	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(38): Fatal: Floating point type is currently unsupported
+double_across_a_call_result_f32	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(38): Fatal: Floating point type is currently unsupported
+double_across_a_call_result_f32	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(38): Fatal: Floating point type is currently unsupported
+double_across_a_call_result_f32	llvm-mos	O1	-O1	2745	3597	-	
+double_across_a_call_result_f32	llvm-mos	O2	-O2	2745	3597	-	
+double_across_a_call_result_f32	llvm-mos	O3	-O3	2751	3593	-	
+double_across_a_call_result_f32	llvm-mos	Os	-Os	2745	3597	-	
+double_across_a_call_result_f32	llvm-mos-lto	O1	-O1 -flto	2767	3785	-	
+double_across_a_call_result_f32	llvm-mos-lto	O2	-O2 -flto	2765	3566	-	
+double_across_a_call_result_f32	llvm-mos-lto	O3	-O3 -flto	2771	3564	-	
+double_across_a_call_result_f32	llvm-mos-lto	Os	-Os -flto	2765	3566	-	
+double_across_a_call_result_f32	sdcc	O1	-	n/a	n/a	-	n/a: float/double: sdcc: prog.c:52: error 92: Functions called via pointers must be 'reentrant' to take this many (bytes for) arguments
+double_across_a_call_result_f32	sdcc	O2	-	n/a	n/a	-	n/a: float/double: sdcc: prog.c:52: error 92: Functions called via pointers must be 'reentrant' to take this many (bytes for) arguments
+double_across_a_call_result_f32	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: float/double: sdcc: prog.c:52: error 92: Functions called via pointers must be 'reentrant' to take this many (bytes for) arguments
+double_across_a_call_result_f32	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: float/double: sdcc: prog.c:52: error 92: Functions called via pointers must be 'reentrant' to take this many (bytes for) arguments
 double_against_int	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(32): Fatal: Floating point type is currently unsupported
 double_against_int	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(32): Fatal: Floating point type is currently unsupported
 double_against_int	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(32): Fatal: Floating point type is currently unsupported
@@ -335,6 +511,54 @@ double_to_uint64	sdcc	O1	-	n/a	n/a	-	n/a: i64+float/double: link: ?ASlink-Warnin
 double_to_uint64	sdcc	O2	-	n/a	n/a	-	n/a: i64+float/double: link: ?ASlink-Warning-Undefined Global '___fs2ulonglong_PARM_1' referenced by module 'prog_src'
 double_to_uint64	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: i64+float/double: link: ?ASlink-Warning-Undefined Global '___fs2ulonglong_PARM_1' referenced by module 'prog_src'
 double_to_uint64	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: i64+float/double: link: ?ASlink-Warning-Undefined Global '___fs2ulonglong_PARM_1' referenced by module 'prog_src'
+dse_merge_byte_order	cc65	O1	-	321	645	194	
+dse_merge_byte_order	cc65	O2	-O	293	615	184	
+dse_merge_byte_order	cc65	O3	-Oirs	293	615	184	
+dse_merge_byte_order	cc65	Os	-O	293	615	184	
+dse_merge_byte_order	llvm-mos	O1	-O1	95	178	-	
+dse_merge_byte_order	llvm-mos	O2	-O2	45	127	-	
+dse_merge_byte_order	llvm-mos	O3	-O3	45	127	-	
+dse_merge_byte_order	llvm-mos	Os	-Os	45	127	-	
+dse_merge_byte_order	llvm-mos-lto	O1	-O1 -flto	90	181	-	
+dse_merge_byte_order	llvm-mos-lto	O2	-O2 -flto	25	101	-	
+dse_merge_byte_order	llvm-mos-lto	O3	-O3 -flto	25	101	-	
+dse_merge_byte_order	llvm-mos-lto	Os	-Os -flto	25	101	-	
+dse_merge_byte_order	sdcc	O1	-	133	336	107	
+dse_merge_byte_order	sdcc	O2	-	133	336	107	
+dse_merge_byte_order	sdcc	O3	--opt-code-speed	133	336	107	
+dse_merge_byte_order	sdcc	Os	--opt-code-size	133	336	107	
+early_exit_index	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(37): Error: Expression expected
+early_exit_index	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(37): Error: Expression expected
+early_exit_index	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(37): Error: Expression expected
+early_exit_index	cc65	Os	-O	n/a	n/a	-	n/a: other: cc65: prog.c(37): Error: Expression expected
+early_exit_index	llvm-mos	O1	-O1	663	2058382	-	
+early_exit_index	llvm-mos	O2	-O2	678	2063177	-	
+early_exit_index	llvm-mos	O3	-O3	706	2020269	-	
+early_exit_index	llvm-mos	Os	-Os	646	2063281	-	
+early_exit_index	llvm-mos-lto	O1	-O1 -flto	743	2048818	-	
+early_exit_index	llvm-mos-lto	O2	-O2 -flto	751	2053684	-	
+early_exit_index	llvm-mos-lto	O3	-O3 -flto	779	2022154	-	
+early_exit_index	llvm-mos-lto	Os	-Os -flto	719	2053721	-	
+early_exit_index	sdcc	O1	-	975	7409148	2530048	
+early_exit_index	sdcc	O2	-	975	7409148	2530048	
+early_exit_index	sdcc	O3	--opt-code-speed	975	7409148	2530048	
+early_exit_index	sdcc	Os	--opt-code-size	975	7409148	2530048	
+early_exit_widths	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(40): Error: Expression expected
+early_exit_widths	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(40): Error: Expression expected
+early_exit_widths	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(40): Error: Expression expected
+early_exit_widths	cc65	Os	-O	n/a	n/a	-	n/a: other: cc65: prog.c(40): Error: Expression expected
+early_exit_widths	llvm-mos	O1	-O1	1265	6615318	-	
+early_exit_widths	llvm-mos	O2	-O2	1265	6615318	-	
+early_exit_widths	llvm-mos	O3	-O3	1300	6560778	-	
+early_exit_widths	llvm-mos	Os	-Os	1253	6626575	-	
+early_exit_widths	llvm-mos-lto	O1	-O1 -flto	1345	6622305	-	
+early_exit_widths	llvm-mos-lto	O2	-O2 -flto	1340	6621465	-	
+early_exit_widths	llvm-mos-lto	O3	-O3 -flto	1375	6568619	-	
+early_exit_widths	llvm-mos-lto	Os	-Os -flto	1328	6628379	-	
+early_exit_widths	sdcc	O1	-	1301	16780659	5684820	
+early_exit_widths	sdcc	O2	-	1301	16780659	5684820	
+early_exit_widths	sdcc	O3	--opt-code-speed	1301	16780659	5684820	
+early_exit_widths	sdcc	Os	--opt-code-size	1300	16780646	5684820	
 extension_chain_fused	cc65	O1	-	257	2325	658	
 extension_chain_fused	cc65	O2	-O	207	1938	557	
 extension_chain_fused	cc65	O3	-Oirs	211	1803	544	
@@ -351,6 +575,54 @@ extension_chain_fused	sdcc	O1	-	94	793	252
 extension_chain_fused	sdcc	O2	-	94	793	252	
 extension_chain_fused	sdcc	O3	--opt-code-speed	94	793	252	
 extension_chain_fused	sdcc	Os	--opt-code-size	94	793	252	
+f64_divide_mantissa_ge	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(37): Fatal: Floating point type is currently unsupported
+f64_divide_mantissa_ge	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(37): Fatal: Floating point type is currently unsupported
+f64_divide_mantissa_ge	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(37): Fatal: Floating point type is currently unsupported
+f64_divide_mantissa_ge	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(37): Fatal: Floating point type is currently unsupported
+f64_divide_mantissa_ge	llvm-mos	O1	-O1	13625	248531	-	
+f64_divide_mantissa_ge	llvm-mos	O2	-O2	13625	248531	-	
+f64_divide_mantissa_ge	llvm-mos	O3	-O3	13625	248531	-	
+f64_divide_mantissa_ge	llvm-mos	Os	-Os	13625	248531	-	
+f64_divide_mantissa_ge	llvm-mos-lto	O1	-O1 -flto	13629	248549	-	
+f64_divide_mantissa_ge	llvm-mos-lto	O2	-O2 -flto	13622	248533	-	
+f64_divide_mantissa_ge	llvm-mos-lto	O3	-O3 -flto	13622	248533	-	
+f64_divide_mantissa_ge	llvm-mos-lto	Os	-Os -flto	13622	248533	-	
+f64_divide_mantissa_ge	sdcc	O1	-	3875	41220	11154	32-bit double, same output
+f64_divide_mantissa_ge	sdcc	O2	-	3875	41220	11154	32-bit double, same output
+f64_divide_mantissa_ge	sdcc	O3	--opt-code-speed	3875	41220	11154	32-bit double, same output
+f64_divide_mantissa_ge	sdcc	Os	--opt-code-size	3875	41220	11154	32-bit double, same output
+fcmp_all	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(39): Fatal: Floating point type is currently unsupported
+fcmp_all	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(39): Fatal: Floating point type is currently unsupported
+fcmp_all	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(39): Fatal: Floating point type is currently unsupported
+fcmp_all	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(39): Fatal: Floating point type is currently unsupported
+fcmp_all	llvm-mos	O1	-O1	24425	540654	-	
+fcmp_all	llvm-mos	O2	-O2	39745	484677	-	
+fcmp_all	llvm-mos	O3	-O3	n/a	n/a	-	n/a: float/double: link: ld.lld: error: section '.text' will not fit in region 'ram': overflowed by 21300 bytes
+fcmp_all	llvm-mos	Os	-Os	25441	553638	-	
+fcmp_all	llvm-mos-lto	O1	-O1 -flto	24213	542229	-	
+fcmp_all	llvm-mos-lto	O2	-O2 -flto	39833	489263	-	
+fcmp_all	llvm-mos-lto	O3	-O3 -flto	n/a	n/a	-	n/a: float/double: link: ld.lld: error: section '.text' will not fit in region 'ram': overflowed by 18204 bytes
+fcmp_all	llvm-mos-lto	Os	-Os -flto	25213	553930	-	
+fcmp_all	sdcc	O1	-	n/a	n/a	-	wrong: report #0 differs
+fcmp_all	sdcc	O2	-	n/a	n/a	-	wrong: report #0 differs
+fcmp_all	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #0 differs
+fcmp_all	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #0 differs
+fcmp_pair_shared	cc65	O1	-	n/a	n/a	-	n/a: float/double+builtin: cc65: prog.c(40): Fatal: Floating point type is currently unsupported
+fcmp_pair_shared	cc65	O2	-O	n/a	n/a	-	n/a: float/double+builtin: cc65: prog.c(40): Fatal: Floating point type is currently unsupported
+fcmp_pair_shared	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double+builtin: cc65: prog.c(40): Fatal: Floating point type is currently unsupported
+fcmp_pair_shared	cc65	Os	-O	n/a	n/a	-	n/a: float/double+builtin: cc65: prog.c(40): Fatal: Floating point type is currently unsupported
+fcmp_pair_shared	llvm-mos	O1	-O1	13667	160517	-	
+fcmp_pair_shared	llvm-mos	O2	-O2	14386	158235	-	
+fcmp_pair_shared	llvm-mos	O3	-O3	14386	158235	-	
+fcmp_pair_shared	llvm-mos	Os	-Os	13667	161906	-	
+fcmp_pair_shared	llvm-mos-lto	O1	-O1 -flto	13365	146402	-	
+fcmp_pair_shared	llvm-mos-lto	O2	-O2 -flto	14028	143959	-	
+fcmp_pair_shared	llvm-mos-lto	O3	-O3 -flto	14028	143959	-	
+fcmp_pair_shared	llvm-mos-lto	Os	-Os -flto	13349	147693	-	
+fcmp_pair_shared	sdcc	O1	-	n/a	n/a	-	n/a: float/double+builtin: link: ?ASlink-Warning-Undefined Global '___builtin_inff' referenced by module 'prog_src'
+fcmp_pair_shared	sdcc	O2	-	n/a	n/a	-	n/a: float/double+builtin: link: ?ASlink-Warning-Undefined Global '___builtin_inff' referenced by module 'prog_src'
+fcmp_pair_shared	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: float/double+builtin: link: ?ASlink-Warning-Undefined Global '___builtin_inff' referenced by module 'prog_src'
+fcmp_pair_shared	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: float/double+builtin: link: ?ASlink-Warning-Undefined Global '___builtin_inff' referenced by module 'prog_src'
 fill_nest	cc65	O1	-	991	4287653	1235983	
 fill_nest	cc65	O2	-O	811	2554601	722102	
 fill_nest	cc65	O3	-Oirs	817	2562263	768468	
@@ -367,6 +639,54 @@ fill_nest	sdcc	O1	-	632	750580	249161
 fill_nest	sdcc	O2	-	632	750580	249161	
 fill_nest	sdcc	O3	--opt-code-speed	632	750580	249161	
 fill_nest	sdcc	Os	--opt-code-size	632	750580	249161	
+fix_unsigned64	cc65	O1	-	n/a	n/a	-	n/a: i64+float/double: cc65: prog.c(35): Error: ')' expected
+fix_unsigned64	cc65	O2	-O	n/a	n/a	-	n/a: i64+float/double: cc65: prog.c(35): Error: ')' expected
+fix_unsigned64	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64+float/double: cc65: prog.c(35): Error: ')' expected
+fix_unsigned64	cc65	Os	-O	n/a	n/a	-	n/a: i64+float/double: cc65: prog.c(35): Error: ')' expected
+fix_unsigned64	llvm-mos	O1	-O1	1057	43377	-	
+fix_unsigned64	llvm-mos	O2	-O2	1057	43377	-	
+fix_unsigned64	llvm-mos	O3	-O3	2361	42860	-	
+fix_unsigned64	llvm-mos	Os	-Os	1057	43377	-	
+fix_unsigned64	llvm-mos-lto	O1	-O1 -flto	1137	47819	-	
+fix_unsigned64	llvm-mos-lto	O2	-O2 -flto	1129	47887	-	
+fix_unsigned64	llvm-mos-lto	O3	-O3 -flto	2353	47097	-	
+fix_unsigned64	llvm-mos-lto	Os	-Os -flto	1129	47887	-	
+fix_unsigned64	sdcc	O1	-	n/a	n/a	-	n/a: i64+float/double: link: ?ASlink-Warning-Undefined Global '___fs2ulonglong_PARM_1' referenced by module 'prog_src'
+fix_unsigned64	sdcc	O2	-	n/a	n/a	-	n/a: i64+float/double: link: ?ASlink-Warning-Undefined Global '___fs2ulonglong_PARM_1' referenced by module 'prog_src'
+fix_unsigned64	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: i64+float/double: link: ?ASlink-Warning-Undefined Global '___fs2ulonglong_PARM_1' referenced by module 'prog_src'
+fix_unsigned64	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: i64+float/double: link: ?ASlink-Warning-Undefined Global '___fs2ulonglong_PARM_1' referenced by module 'prog_src'
+fixed_point	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(62): Error: ';' expected
+fixed_point	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(62): Error: ';' expected
+fixed_point	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(62): Error: ';' expected
+fixed_point	cc65	Os	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(62): Error: ';' expected
+fixed_point	llvm-mos	O1	-O1	n/a	n/a	-	n/a: i64: fatal error: error in backend: unable to legalize instruction: %248:_(s64) = G_UMULFIXSAT %244:_, %247:_, 32 (in function: prog_main)
+fixed_point	llvm-mos	O2	-O2	n/a	n/a	-	n/a: i64: fatal error: error in backend: unable to legalize instruction: %888:_(s64) = G_UMULFIXSAT %886:_, %887:_, 32 (in function: prog_main)
+fixed_point	llvm-mos	O3	-O3	n/a	n/a	-	n/a: i64: fatal error: error in backend: unable to legalize instruction: %888:_(s64) = G_UMULFIXSAT %886:_, %887:_, 32 (in function: prog_main)
+fixed_point	llvm-mos	Os	-Os	n/a	n/a	-	n/a: i64: fatal error: error in backend: unable to legalize instruction: %248:_(s64) = G_UMULFIXSAT %244:_, %247:_, 32 (in function: prog_main)
+fixed_point	llvm-mos-lto	O1	-O1 -flto	n/a	n/a	-	n/a: i64: link: LLVM ERROR: unable to legalize instruction: %248:_(s64) = G_UMULFIXSAT %244:_, %247:_, 32 (in function: prog_main)
+fixed_point	llvm-mos-lto	O2	-O2 -flto	n/a	n/a	-	n/a: i64: link: LLVM ERROR: unable to legalize instruction: %888:_(s64) = G_UMULFIXSAT %886:_, %887:_, 32 (in function: main)
+fixed_point	llvm-mos-lto	O3	-O3 -flto	n/a	n/a	-	n/a: i64: link: LLVM ERROR: unable to legalize instruction: %888:_(s64) = G_UMULFIXSAT %886:_, %887:_, 32 (in function: main)
+fixed_point	llvm-mos-lto	Os	-Os -flto	n/a	n/a	-	n/a: i64: link: LLVM ERROR: unable to legalize instruction: %248:_(s64) = G_UMULFIXSAT %244:_, %247:_, 32 (in function: main)
+fixed_point	sdcc	O1	-	n/a	n/a	-	n/a: i64: sdcc: prog.c:62: error 1: Syntax error, declaration ignored at '_Sat'
+fixed_point	sdcc	O2	-	n/a	n/a	-	n/a: i64: sdcc: prog.c:62: error 1: Syntax error, declaration ignored at '_Sat'
+fixed_point	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: i64: sdcc: prog.c:62: error 1: Syntax error, declaration ignored at '_Sat'
+fixed_point	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: i64: sdcc: prog.c:62: error 1: Syntax error, declaration ignored at '_Sat'
+fixed_point_lanes	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(48): Error: ';' expected
+fixed_point_lanes	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(48): Error: ';' expected
+fixed_point_lanes	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(48): Error: ';' expected
+fixed_point_lanes	cc65	Os	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(48): Error: ';' expected
+fixed_point_lanes	llvm-mos	O1	-O1	n/a	n/a	-	n/a: i64: fatal error: error in backend: unable to legalize instruction: %35:_(s64) = G_SMULFIXSAT %31:_, %34:_, 31 (in function: prog_main)
+fixed_point_lanes	llvm-mos	O2	-O2	n/a	n/a	-	n/a: i64: fatal error: error in backend: unable to legalize instruction: %148:_(s64) = G_SMULFIXSAT %146:_, %147:_, 31 (in function: prog_main)
+fixed_point_lanes	llvm-mos	O3	-O3	n/a	n/a	-	n/a: i64: fatal error: error in backend: unable to legalize instruction: %148:_(s64) = G_SMULFIXSAT %146:_, %147:_, 31 (in function: prog_main)
+fixed_point_lanes	llvm-mos	Os	-Os	n/a	n/a	-	n/a: i64: fatal error: error in backend: unable to legalize instruction: %35:_(s64) = G_SMULFIXSAT %31:_, %34:_, 31 (in function: prog_main)
+fixed_point_lanes	llvm-mos-lto	O1	-O1 -flto	n/a	n/a	-	n/a: i64: link: LLVM ERROR: unable to legalize instruction: %35:_(s64) = G_SMULFIXSAT %31:_, %34:_, 31 (in function: prog_main)
+fixed_point_lanes	llvm-mos-lto	O2	-O2 -flto	n/a	n/a	-	n/a: i64: link: LLVM ERROR: unable to legalize instruction: %148:_(s64) = G_SMULFIXSAT %146:_, %147:_, 31 (in function: main)
+fixed_point_lanes	llvm-mos-lto	O3	-O3 -flto	n/a	n/a	-	n/a: i64: link: LLVM ERROR: unable to legalize instruction: %148:_(s64) = G_SMULFIXSAT %146:_, %147:_, 31 (in function: main)
+fixed_point_lanes	llvm-mos-lto	Os	-Os -flto	n/a	n/a	-	n/a: i64: link: LLVM ERROR: unable to legalize instruction: %35:_(s64) = G_SMULFIXSAT %31:_, %34:_, 31 (in function: main)
+fixed_point_lanes	sdcc	O1	-	n/a	n/a	-	n/a: i64: sdcc: prog.c:48: error 1: Syntax error, declaration ignored at '_Sat'
+fixed_point_lanes	sdcc	O2	-	n/a	n/a	-	n/a: i64: sdcc: prog.c:48: error 1: Syntax error, declaration ignored at '_Sat'
+fixed_point_lanes	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: i64: sdcc: prog.c:48: error 1: Syntax error, declaration ignored at '_Sat'
+fixed_point_lanes	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: i64: sdcc: prog.c:48: error 1: Syntax error, declaration ignored at '_Sat'
 float_bits	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(38): Fatal: Floating point type is currently unsupported
 float_bits	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(38): Fatal: Floating point type is currently unsupported
 float_bits	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(38): Fatal: Floating point type is currently unsupported
@@ -383,6 +703,22 @@ float_bits	sdcc	O1	-	n/a	n/a	-	wrong: report #0 differs
 float_bits	sdcc	O2	-	n/a	n/a	-	wrong: report #0 differs
 float_bits	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #0 differs
 float_bits	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #0 differs
+float_conversions_loop	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(39): Fatal: Floating point type is currently unsupported
+float_conversions_loop	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(39): Fatal: Floating point type is currently unsupported
+float_conversions_loop	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(39): Fatal: Floating point type is currently unsupported
+float_conversions_loop	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(39): Fatal: Floating point type is currently unsupported
+float_conversions_loop	llvm-mos	O1	-O1	7998	92885	-	
+float_conversions_loop	llvm-mos	O2	-O2	7530	68865	-	
+float_conversions_loop	llvm-mos	O3	-O3	7530	68865	-	
+float_conversions_loop	llvm-mos	Os	-Os	7530	68865	-	
+float_conversions_loop	llvm-mos-lto	O1	-O1 -flto	8002	92894	-	
+float_conversions_loop	llvm-mos-lto	O2	-O2 -flto	7528	68860	-	
+float_conversions_loop	llvm-mos-lto	O3	-O3 -flto	7528	68860	-	
+float_conversions_loop	llvm-mos-lto	Os	-Os -flto	7528	68860	-	
+float_conversions_loop	sdcc	O1	-	n/a	n/a	-	wrong: report #1 differs
+float_conversions_loop	sdcc	O2	-	n/a	n/a	-	wrong: report #1 differs
+float_conversions_loop	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #1 differs
+float_conversions_loop	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #1 differs
 float_in_memory_loop	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(36): Fatal: Floating point type is currently unsupported
 float_in_memory_loop	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(36): Fatal: Floating point type is currently unsupported
 float_in_memory_loop	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(36): Fatal: Floating point type is currently unsupported
@@ -399,6 +735,22 @@ float_in_memory_loop	sdcc	O1	-	2358	2319881	692398	32-bit double, same output
 float_in_memory_loop	sdcc	O2	-	2358	2319881	692398	32-bit double, same output
 float_in_memory_loop	sdcc	O3	--opt-code-speed	2358	2319881	692398	32-bit double, same output
 float_in_memory_loop	sdcc	Os	--opt-code-size	2358	2319881	692398	32-bit double, same output
+float_in_memory_loop_f32	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(42): Fatal: Floating point type is currently unsupported
+float_in_memory_loop_f32	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(42): Fatal: Floating point type is currently unsupported
+float_in_memory_loop_f32	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(42): Fatal: Floating point type is currently unsupported
+float_in_memory_loop_f32	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(42): Fatal: Floating point type is currently unsupported
+float_in_memory_loop_f32	llvm-mos	O1	-O1	1356	781010	-	
+float_in_memory_loop_f32	llvm-mos	O2	-O2	30	107	-	
+float_in_memory_loop_f32	llvm-mos	O3	-O3	30	107	-	
+float_in_memory_loop_f32	llvm-mos	Os	-Os	1391	778014	-	
+float_in_memory_loop_f32	llvm-mos-lto	O1	-O1 -flto	1360	777922	-	
+float_in_memory_loop_f32	llvm-mos-lto	O2	-O2 -flto	27	103	-	
+float_in_memory_loop_f32	llvm-mos-lto	O3	-O3 -flto	27	103	-	
+float_in_memory_loop_f32	llvm-mos-lto	Os	-Os -flto	1355	777908	-	
+float_in_memory_loop_f32	sdcc	O1	-	2358	2319881	692398	32-bit double, same output
+float_in_memory_loop_f32	sdcc	O2	-	2358	2319881	692398	32-bit double, same output
+float_in_memory_loop_f32	sdcc	O3	--opt-code-speed	2358	2319881	692398	32-bit double, same output
+float_in_memory_loop_f32	sdcc	Os	--opt-code-size	2358	2319881	692398	32-bit double, same output
 float_in_place_update	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(34): Fatal: Floating point type is currently unsupported
 float_in_place_update	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(34): Fatal: Floating point type is currently unsupported
 float_in_place_update	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(34): Fatal: Floating point type is currently unsupported
@@ -415,6 +767,22 @@ float_in_place_update	sdcc	O1	-	3385	29485	8013	32-bit double, same output
 float_in_place_update	sdcc	O2	-	3385	29485	8013	32-bit double, same output
 float_in_place_update	sdcc	O3	--opt-code-speed	3385	29485	8013	32-bit double, same output
 float_in_place_update	sdcc	Os	--opt-code-size	3385	29485	8013	32-bit double, same output
+float_return	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(32): Fatal: Floating point type is currently unsupported
+float_return	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(32): Fatal: Floating point type is currently unsupported
+float_return	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(32): Fatal: Floating point type is currently unsupported
+float_return	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(32): Fatal: Floating point type is currently unsupported
+float_return	llvm-mos	O1	-O1	39	183	-	
+float_return	llvm-mos	O2	-O2	39	183	-	
+float_return	llvm-mos	O3	-O3	39	183	-	
+float_return	llvm-mos	Os	-Os	39	183	-	
+float_return	llvm-mos-lto	O1	-O1 -flto	43	195	-	
+float_return	llvm-mos-lto	O2	-O2 -flto	36	179	-	
+float_return	llvm-mos-lto	O3	-O3 -flto	36	179	-	
+float_return	llvm-mos-lto	Os	-Os -flto	36	179	-	
+float_return	sdcc	O1	-	3588	12286	3354	32-bit double, same output
+float_return	sdcc	O2	-	3588	12286	3354	32-bit double, same output
+float_return	sdcc	O3	--opt-code-speed	3588	12286	3354	32-bit double, same output
+float_return	sdcc	Os	--opt-code-size	3588	12286	3354	32-bit double, same output
 frame_address_stack_args	cc65	O1	-	1027	17093	4699	
 frame_address_stack_args	cc65	O2	-O	933	15897	4391	
 frame_address_stack_args	cc65	O3	-Oirs	1066	14469	4038	
@@ -463,6 +831,22 @@ function_table	sdcc	O1	-	n/a	n/a	-	n/a: other: sdcc: prog.c:38: error 92: Functi
 function_table	sdcc	O2	-	n/a	n/a	-	n/a: other: sdcc: prog.c:38: error 92: Functions called via pointers must be 'reentrant' to take this many (bytes for) argument
 function_table	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: other: sdcc: prog.c:38: error 92: Functions called via pointers must be 'reentrant' to take this many (bytes for) argument
 function_table	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: other: sdcc: prog.c:38: error 92: Functions called via pointers must be 'reentrant' to take this many (bytes for) argument
+gapped_insertion_sort_words	cc65	O1	-	1216	2015978	560420	
+gapped_insertion_sort_words	cc65	O2	-O	1042	1342054	373442	
+gapped_insertion_sort_words	cc65	O3	-Oirs	1058	1169395	335994	
+gapped_insertion_sort_words	cc65	Os	-O	1042	1342054	373442	
+gapped_insertion_sort_words	llvm-mos	O1	-O1	858	341346	-	
+gapped_insertion_sort_words	llvm-mos	O2	-O2	1798	284165	-	
+gapped_insertion_sort_words	llvm-mos	O3	-O3	1931	293795	-	
+gapped_insertion_sort_words	llvm-mos	Os	-Os	843	336994	-	
+gapped_insertion_sort_words	llvm-mos-lto	O1	-O1 -flto	762	369367	-	
+gapped_insertion_sort_words	llvm-mos-lto	O2	-O2 -flto	1713	288096	-	
+gapped_insertion_sort_words	llvm-mos-lto	O3	-O3 -flto	1851	291258	-	
+gapped_insertion_sort_words	llvm-mos-lto	Os	-Os -flto	748	370164	-	
+gapped_insertion_sort_words	sdcc	O1	-	774	571325	170567	
+gapped_insertion_sort_words	sdcc	O2	-	774	571325	170567	
+gapped_insertion_sort_words	sdcc	O3	--opt-code-speed	774	571325	170567	
+gapped_insertion_sort_words	sdcc	Os	--opt-code-size	774	571325	170567	
 huffman_decode	cc65	O1	-	2096	511776	150044	
 huffman_decode	cc65	O2	-O	1780	395039	117006	
 huffman_decode	cc65	O3	-Oirs	1915	424025	127277	
@@ -511,6 +895,22 @@ idiv_loop_os	sdcc	O1	-	n/a	n/a	-	wrong: report #0 differs
 idiv_loop_os	sdcc	O2	-	n/a	n/a	-	wrong: report #0 differs
 idiv_loop_os	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #0 differs
 idiv_loop_os	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #0 differs
+initialized_then_escapes	cc65	O1	-	373	1702	467	
+initialized_then_escapes	cc65	O2	-O	330	1342	370	
+initialized_then_escapes	cc65	O3	-Oirs	391	1208	351	
+initialized_then_escapes	cc65	Os	-O	330	1342	370	
+initialized_then_escapes	llvm-mos	O1	-O1	356	799	-	
+initialized_then_escapes	llvm-mos	O2	-O2	356	799	-	
+initialized_then_escapes	llvm-mos	O3	-O3	356	799	-	
+initialized_then_escapes	llvm-mos	Os	-Os	356	799	-	
+initialized_then_escapes	llvm-mos-lto	O1	-O1 -flto	436	974	-	
+initialized_then_escapes	llvm-mos-lto	O2	-O2 -flto	429	961	-	
+initialized_then_escapes	llvm-mos-lto	O3	-O3 -flto	429	961	-	
+initialized_then_escapes	llvm-mos-lto	Os	-Os -flto	429	961	-	
+initialized_then_escapes	sdcc	O1	-	298	942	271	
+initialized_then_escapes	sdcc	O2	-	298	942	271	
+initialized_then_escapes	sdcc	O3	--opt-code-speed	298	942	271	
+initialized_then_escapes	sdcc	Os	--opt-code-size	298	942	271	
 inlined_tail_call_keeps_frame_stores	cc65	O1	-	210	658	178	
 inlined_tail_call_keeps_frame_stores	cc65	O2	-O	165	513	141	
 inlined_tail_call_keeps_frame_stores	cc65	O3	-Oirs	163	433	124	
@@ -543,6 +943,70 @@ int64_division	sdcc	O1	-	5748	21947631	7205184
 int64_division	sdcc	O2	-	5748	21947631	7205184	
 int64_division	sdcc	O3	--opt-code-speed	5748	21947631	7205184	
 int64_division	sdcc	Os	--opt-code-size	5748	21947631	7205184	
+int64_divmod_edges	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(36): Error: Identifier expected
+int64_divmod_edges	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(36): Error: Identifier expected
+int64_divmod_edges	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(36): Error: Identifier expected
+int64_divmod_edges	cc65	Os	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(36): Error: Identifier expected
+int64_divmod_edges	llvm-mos	O1	-O1	8677	12605994	-	
+int64_divmod_edges	llvm-mos	O2	-O2	8277	12601731	-	
+int64_divmod_edges	llvm-mos	O3	-O3	8285	12602042	-	
+int64_divmod_edges	llvm-mos	Os	-Os	6909	12879658	-	
+int64_divmod_edges	llvm-mos-lto	O1	-O1 -flto	8681	12614655	-	
+int64_divmod_edges	llvm-mos-lto	O2	-O2 -flto	8273	12600849	-	
+int64_divmod_edges	llvm-mos-lto	O3	-O3 -flto	8281	12602443	-	
+int64_divmod_edges	llvm-mos-lto	Os	-Os -flto	6729	12732836	-	
+int64_divmod_edges	sdcc	O1	-	6595	343443649	112464827	
+int64_divmod_edges	sdcc	O2	-	6595	343443649	112464827	
+int64_divmod_edges	sdcc	O3	--opt-code-speed	6595	343443649	112464827	
+int64_divmod_edges	sdcc	Os	--opt-code-size	6595	343443649	112464827	
+int_compared_with_float	cc65	O1	-	n/a	n/a	-	n/a: i64+float/double: cc65: prog.c(37): Error: Identifier expected
+int_compared_with_float	cc65	O2	-O	n/a	n/a	-	n/a: i64+float/double: cc65: prog.c(37): Error: Identifier expected
+int_compared_with_float	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64+float/double: cc65: prog.c(37): Error: Identifier expected
+int_compared_with_float	cc65	Os	-O	n/a	n/a	-	n/a: i64+float/double: cc65: prog.c(37): Error: Identifier expected
+int_compared_with_float	llvm-mos	O1	-O1	6397	18914	-	
+int_compared_with_float	llvm-mos	O2	-O2	6397	18914	-	
+int_compared_with_float	llvm-mos	O3	-O3	6397	18914	-	
+int_compared_with_float	llvm-mos	Os	-Os	6397	18919	-	
+int_compared_with_float	llvm-mos-lto	O1	-O1 -flto	6441	19743	-	
+int_compared_with_float	llvm-mos-lto	O2	-O2 -flto	6433	19736	-	
+int_compared_with_float	llvm-mos-lto	O3	-O3 -flto	6433	19735	-	
+int_compared_with_float	llvm-mos-lto	Os	-Os -flto	6433	19740	-	
+int_compared_with_float	sdcc	O1	-	n/a	n/a	-	wrong: report #0 differs
+int_compared_with_float	sdcc	O2	-	n/a	n/a	-	wrong: report #0 differs
+int_compared_with_float	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #0 differs
+int_compared_with_float	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #0 differs
+known_loads_walks	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(37): Error: Expression expected
+known_loads_walks	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(37): Error: Expression expected
+known_loads_walks	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(37): Error: Expression expected
+known_loads_walks	cc65	Os	-O	n/a	n/a	-	n/a: other: cc65: prog.c(37): Error: Expression expected
+known_loads_walks	llvm-mos	O1	-O1	3121	326434	-	
+known_loads_walks	llvm-mos	O2	-O2	4399	151171	-	
+known_loads_walks	llvm-mos	O3	-O3	4612	141267	-	
+known_loads_walks	llvm-mos	Os	-Os	2922	304658	-	
+known_loads_walks	llvm-mos-lto	O1	-O1 -flto	3182	325140	-	
+known_loads_walks	llvm-mos-lto	O2	-O2 -flto	3772	150353	-	
+known_loads_walks	llvm-mos-lto	O3	-O3 -flto	4071	133841	-	
+known_loads_walks	llvm-mos-lto	Os	-Os -flto	2618	315906	-	
+known_loads_walks	sdcc	O1	-	2887	381186	128552	
+known_loads_walks	sdcc	O2	-	2887	381186	128552	
+known_loads_walks	sdcc	O3	--opt-code-speed	2888	381186	128552	
+known_loads_walks	sdcc	Os	--opt-code-size	2888	382114	128936	
+licm_duplicate_phi_input	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(40): Error: Expression expected
+licm_duplicate_phi_input	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(40): Error: Expression expected
+licm_duplicate_phi_input	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(40): Error: Expression expected
+licm_duplicate_phi_input	cc65	Os	-O	n/a	n/a	-	n/a: other: cc65: prog.c(40): Error: Expression expected
+licm_duplicate_phi_input	llvm-mos	O1	-O1	476	162271	-	
+licm_duplicate_phi_input	llvm-mos	O2	-O2	476	162271	-	
+licm_duplicate_phi_input	llvm-mos	O3	-O3	891	152479	-	
+licm_duplicate_phi_input	llvm-mos	Os	-Os	468	162205	-	
+licm_duplicate_phi_input	llvm-mos-lto	O1	-O1 -flto	476	161185	-	
+licm_duplicate_phi_input	llvm-mos-lto	O2	-O2 -flto	471	161171	-	
+licm_duplicate_phi_input	llvm-mos-lto	O3	-O3 -flto	760	151817	-	
+licm_duplicate_phi_input	llvm-mos-lto	Os	-Os -flto	463	163121	-	
+licm_duplicate_phi_input	sdcc	O1	-	497	300790	88427	
+licm_duplicate_phi_input	sdcc	O2	-	497	300790	88427	
+licm_duplicate_phi_input	sdcc	O3	--opt-code-speed	497	300790	88427	
+licm_duplicate_phi_input	sdcc	Os	--opt-code-size	497	300790	88427	
 licm_graph_callee_footprint	cc65	O1	-	650	3781073	989407	
 licm_graph_callee_footprint	cc65	O2	-O	620	3770774	986403	
 licm_graph_callee_footprint	cc65	O3	-Oirs	603	3770740	986393	
@@ -591,6 +1055,54 @@ logical_value	sdcc	O1	-	n/a	n/a	-	wrong: report #1 differs
 logical_value	sdcc	O2	-	n/a	n/a	-	wrong: report #1 differs
 logical_value	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #1 differs
 logical_value	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #1 differs
+long_compare_chain	cc65	O1	-	2509	4311208	1189713	
+long_compare_chain	cc65	O2	-O	2303	4166070	1158098	
+long_compare_chain	cc65	O3	-Oirs	2339	4133223	1152512	
+long_compare_chain	cc65	Os	-O	2303	4166070	1158098	
+long_compare_chain	llvm-mos	O1	-O1	3219	1268335	-	
+long_compare_chain	llvm-mos	O2	-O2	2730	1230680	-	
+long_compare_chain	llvm-mos	O3	-O3	2790	1230084	-	
+long_compare_chain	llvm-mos	Os	-Os	3266	1259321	-	
+long_compare_chain	llvm-mos-lto	O1	-O1 -flto	3289	1271514	-	
+long_compare_chain	llvm-mos-lto	O2	-O2 -flto	2798	1257158	-	
+long_compare_chain	llvm-mos-lto	O3	-O3 -flto	2858	1232377	-	
+long_compare_chain	llvm-mos-lto	Os	-Os -flto	3335	1261984	-	
+long_compare_chain	sdcc	O1	-	3287	1395783	380181	
+long_compare_chain	sdcc	O2	-	3287	1395783	380181	
+long_compare_chain	sdcc	O3	--opt-code-speed	3287	1395783	380181	
+long_compare_chain	sdcc	Os	--opt-code-size	3287	1395783	380181	
+long_double_arguments	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(35): Error: Identifier expected
+long_double_arguments	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(35): Error: Identifier expected
+long_double_arguments	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(35): Error: Identifier expected
+long_double_arguments	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(35): Error: Identifier expected
+long_double_arguments	llvm-mos	O1	-O1	12980	49783	-	
+long_double_arguments	llvm-mos	O2	-O2	12851	49550	-	
+long_double_arguments	llvm-mos	O3	-O3	12851	49550	-	
+long_double_arguments	llvm-mos	Os	-Os	12851	49550	-	
+long_double_arguments	llvm-mos-lto	O1	-O1 -flto	12984	49893	-	
+long_double_arguments	llvm-mos-lto	O2	-O2 -flto	12850	49558	-	
+long_double_arguments	llvm-mos-lto	O3	-O3 -flto	12850	49558	-	
+long_double_arguments	llvm-mos-lto	Os	-Os -flto	12850	49558	-	
+long_double_arguments	sdcc	O1	-	4390	38769	10729	32-bit double, same output
+long_double_arguments	sdcc	O2	-	4390	38769	10729	32-bit double, same output
+long_double_arguments	sdcc	O3	--opt-code-speed	4390	38769	10729	32-bit double, same output
+long_double_arguments	sdcc	Os	--opt-code-size	4390	38769	10729	32-bit double, same output
+long_double_arguments_f32	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(38): Error: Integer expression expected
+long_double_arguments_f32	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(38): Error: Integer expression expected
+long_double_arguments_f32	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(38): Error: Integer expression expected
+long_double_arguments_f32	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(38): Error: Integer expression expected
+long_double_arguments_f32	llvm-mos	O1	-O1	2240	6561	-	
+long_double_arguments_f32	llvm-mos	O2	-O2	2240	6561	-	
+long_double_arguments_f32	llvm-mos	O3	-O3	2240	6561	-	
+long_double_arguments_f32	llvm-mos	Os	-Os	2240	6561	-	
+long_double_arguments_f32	llvm-mos-lto	O1	-O1 -flto	2244	6570	-	
+long_double_arguments_f32	llvm-mos-lto	O2	-O2 -flto	2239	6556	-	
+long_double_arguments_f32	llvm-mos-lto	O3	-O3 -flto	2239	6556	-	
+long_double_arguments_f32	llvm-mos-lto	Os	-Os -flto	2239	6556	-	
+long_double_arguments_f32	sdcc	O1	-	4390	38769	10729	32-bit double, same output
+long_double_arguments_f32	sdcc	O2	-	4390	38769	10729	32-bit double, same output
+long_double_arguments_f32	sdcc	O3	--opt-code-speed	4390	38769	10729	32-bit double, same output
+long_double_arguments_f32	sdcc	Os	--opt-code-size	4390	38769	10729	32-bit double, same output
 long_double_constant_store	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(40): Error: Identifier expected
 long_double_constant_store	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(40): Error: Identifier expected
 long_double_constant_store	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(40): Error: Identifier expected
@@ -607,6 +1119,118 @@ long_double_constant_store	sdcc	O1	-	109	6608	2411	32-bit double, same output
 long_double_constant_store	sdcc	O2	-	109	6608	2411	32-bit double, same output
 long_double_constant_store	sdcc	O3	--opt-code-speed	109	6608	2411	32-bit double, same output
 long_double_constant_store	sdcc	Os	--opt-code-size	109	6608	2411	32-bit double, same output
+long_double_layout	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(37): Error: ';' expected
+long_double_layout	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(37): Error: ';' expected
+long_double_layout	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(37): Error: ';' expected
+long_double_layout	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(37): Error: ';' expected
+long_double_layout	llvm-mos	O1	-O1	6440	53936	-	
+long_double_layout	llvm-mos	O2	-O2	6440	53936	-	
+long_double_layout	llvm-mos	O3	-O3	6440	53936	-	
+long_double_layout	llvm-mos	Os	-Os	6440	53936	-	
+long_double_layout	llvm-mos-lto	O1	-O1 -flto	6477	56403	-	
+long_double_layout	llvm-mos-lto	O2	-O2 -flto	80	491	-	
+long_double_layout	llvm-mos-lto	O3	-O3 -flto	80	491	-	
+long_double_layout	llvm-mos-lto	Os	-Os -flto	80	491	-	
+long_double_layout	sdcc	O1	-	n/a	n/a	-	n/a: float/double: sdcc: prog.c:48: error 20: Undefined identifier '__SIZEOF_LONG_DOUBLE__'
+long_double_layout	sdcc	O2	-	n/a	n/a	-	n/a: float/double: sdcc: prog.c:48: error 20: Undefined identifier '__SIZEOF_LONG_DOUBLE__'
+long_double_layout	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: float/double: sdcc: prog.c:48: error 20: Undefined identifier '__SIZEOF_LONG_DOUBLE__'
+long_double_layout	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: float/double: sdcc: prog.c:48: error 20: Undefined identifier '__SIZEOF_LONG_DOUBLE__'
+long_double_variadic	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(50): Error: Identifier expected
+long_double_variadic	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(50): Error: Identifier expected
+long_double_variadic	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(50): Error: Identifier expected
+long_double_variadic	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(50): Error: Identifier expected
+long_double_variadic	llvm-mos	O1	-O1	13175	18962	-	
+long_double_variadic	llvm-mos	O2	-O2	13046	18855	-	
+long_double_variadic	llvm-mos	O3	-O3	13046	18855	-	
+long_double_variadic	llvm-mos	Os	-Os	13037	18798	-	
+long_double_variadic	llvm-mos-lto	O1	-O1 -flto	13095	18874	-	
+long_double_variadic	llvm-mos-lto	O2	-O2 -flto	12956	18421	-	
+long_double_variadic	llvm-mos-lto	O3	-O3 -flto	12956	18421	-	
+long_double_variadic	llvm-mos-lto	Os	-Os -flto	12872	18586	-	
+long_double_variadic	sdcc	O1	-	n/a	n/a	-	wrong: report #0 differs
+long_double_variadic	sdcc	O2	-	n/a	n/a	-	wrong: report #0 differs
+long_double_variadic	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #0 differs
+long_double_variadic	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #0 differs
+long_equality	cc65	O1	-	873	150113	42792	
+long_equality	cc65	O2	-O	790	148995	42444	
+long_equality	cc65	O3	-Oirs	769	148815	42347	
+long_equality	cc65	Os	-O	790	148995	42444	
+long_equality	llvm-mos	O1	-O1	619	35253	-	
+long_equality	llvm-mos	O2	-O2	646	35438	-	
+long_equality	llvm-mos	O3	-O3	1459	35184	-	
+long_equality	llvm-mos	Os	-Os	632	35121	-	
+long_equality	llvm-mos-lto	O1	-O1 -flto	726	37949	-	
+long_equality	llvm-mos-lto	O2	-O2 -flto	723	37672	-	
+long_equality	llvm-mos-lto	O3	-O3 -flto	1486	36870	-	
+long_equality	llvm-mos-lto	Os	-Os -flto	709	37657	-	
+long_equality	sdcc	O1	-	676	45457	13407	
+long_equality	sdcc	O2	-	676	45457	13407	
+long_equality	sdcc	O3	--opt-code-speed	676	45457	13407	
+long_equality	sdcc	Os	--opt-code-size	676	45457	13407	
+long_shift_by_a_call_result	cc65	O1	-	770	25517	7068	
+long_shift_by_a_call_result	cc65	O2	-O	721	24152	6756	
+long_shift_by_a_call_result	cc65	O3	-Oirs	722	23779	6674	
+long_shift_by_a_call_result	cc65	Os	-O	721	24152	6756	
+long_shift_by_a_call_result	llvm-mos	O1	-O1	643	6371	-	
+long_shift_by_a_call_result	llvm-mos	O2	-O2	986	2424	-	
+long_shift_by_a_call_result	llvm-mos	O3	-O3	986	2424	-	
+long_shift_by_a_call_result	llvm-mos	Os	-Os	621	6300	-	
+long_shift_by_a_call_result	llvm-mos-lto	O1	-O1 -flto	717	7262	-	
+long_shift_by_a_call_result	llvm-mos-lto	O2	-O2 -flto	983	2425	-	
+long_shift_by_a_call_result	llvm-mos-lto	O3	-O3 -flto	983	2425	-	
+long_shift_by_a_call_result	llvm-mos-lto	Os	-Os -flto	690	7176	-	
+long_shift_by_a_call_result	sdcc	O1	-	612	7413	2194	
+long_shift_by_a_call_result	sdcc	O2	-	612	7413	2194	
+long_shift_by_a_call_result	sdcc	O3	--opt-code-speed	612	7413	2194	
+long_shift_by_a_call_result	sdcc	Os	--opt-code-size	612	7413	2194	
+long_shift_by_bits	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(96): Error: ';' expected
+long_shift_by_bits	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(96): Error: ';' expected
+long_shift_by_bits	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(96): Error: ';' expected
+long_shift_by_bits	cc65	Os	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(96): Error: ';' expected
+long_shift_by_bits	llvm-mos	O1	-O1	4717	73610	-	
+long_shift_by_bits	llvm-mos	O2	-O2	4717	73610	-	
+long_shift_by_bits	llvm-mos	O3	-O3	4717	73610	-	
+long_shift_by_bits	llvm-mos	Os	-Os	4717	73610	-	
+long_shift_by_bits	llvm-mos-lto	O1	-O1 -flto	4793	74890	-	
+long_shift_by_bits	llvm-mos-lto	O2	-O2 -flto	4785	74866	-	
+long_shift_by_bits	llvm-mos-lto	O3	-O3 -flto	4785	74866	-	
+long_shift_by_bits	llvm-mos-lto	Os	-Os -flto	4785	74866	-	
+long_shift_by_bits	sdcc	O1	-	10158	312268	100812	
+long_shift_by_bits	sdcc	O2	-	10158	312268	100812	
+long_shift_by_bits	sdcc	O3	--opt-code-speed	10158	312268	100812	
+long_shift_by_bits	sdcc	Os	--opt-code-size	10158	312268	100812	
+long_step_boundaries	cc65	O1	-	1018	15107	4269	
+long_step_boundaries	cc65	O2	-O	885	13042	3688	
+long_step_boundaries	cc65	O3	-Oirs	875	12497	3581	
+long_step_boundaries	cc65	Os	-O	885	13042	3688	
+long_step_boundaries	llvm-mos	O1	-O1	478	4149	-	
+long_step_boundaries	llvm-mos	O2	-O2	1251	3354	-	
+long_step_boundaries	llvm-mos	O3	-O3	1251	3354	-	
+long_step_boundaries	llvm-mos	Os	-Os	478	4149	-	
+long_step_boundaries	llvm-mos-lto	O1	-O1 -flto	530	7341	-	
+long_step_boundaries	llvm-mos-lto	O2	-O2 -flto	1206	6557	-	
+long_step_boundaries	llvm-mos-lto	O3	-O3 -flto	1206	6557	-	
+long_step_boundaries	llvm-mos-lto	Os	-Os -flto	523	7321	-	
+long_step_boundaries	sdcc	O1	-	582	7822	2279	
+long_step_boundaries	sdcc	O2	-	582	7822	2279	
+long_step_boundaries	sdcc	O3	--opt-code-speed	582	7822	2279	
+long_step_boundaries	sdcc	Os	--opt-code-size	582	7822	2279	
+long_step_by_one	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(41): Error: Expression expected
+long_step_by_one	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(41): Error: Expression expected
+long_step_by_one	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(41): Error: Expression expected
+long_step_by_one	cc65	Os	-O	n/a	n/a	-	n/a: other: cc65: prog.c(41): Error: Expression expected
+long_step_by_one	llvm-mos	O1	-O1	255	4005	-	
+long_step_by_one	llvm-mos	O2	-O2	255	4005	-	
+long_step_by_one	llvm-mos	O3	-O3	545	2885	-	
+long_step_by_one	llvm-mos	Os	-Os	255	4005	-	
+long_step_by_one	llvm-mos-lto	O1	-O1 -flto	333	6285	-	
+long_step_by_one	llvm-mos-lto	O2	-O2 -flto	327	6269	-	
+long_step_by_one	llvm-mos-lto	O3	-O3 -flto	542	2881	-	
+long_step_by_one	llvm-mos-lto	Os	-Os -flto	327	6269	-	
+long_step_by_one	sdcc	O1	-	401	8317	2417	
+long_step_by_one	sdcc	O2	-	401	8317	2417	
+long_step_by_one	sdcc	O3	--opt-code-speed	401	8317	2417	
+long_step_by_one	sdcc	Os	--opt-code-size	401	8317	2417	
 loop_fusion	cc65	O1	-	1927	581805	164128	
 loop_fusion	cc65	O2	-O	1467	343306	95191	
 loop_fusion	cc65	O3	-Oirs	1871	236528	73382	
@@ -655,10 +1279,10 @@ loop_versioning	sdcc	O1	-	814	1500569	411565
 loop_versioning	sdcc	O2	-	814	1500569	411565	
 loop_versioning	sdcc	O3	--opt-code-speed	814	1500569	411565	
 loop_versioning	sdcc	Os	--opt-code-size	814	1500569	411565	
-memcpy_libcall	cc65	O1	-	n/a	n/a	-	n/a: builtin: cc65: prog.c(61): Error: Call to undefined function '__builtin_memcpy'
-memcpy_libcall	cc65	O2	-O	n/a	n/a	-	n/a: builtin: cc65: prog.c(61): Error: Call to undefined function '__builtin_memcpy'
-memcpy_libcall	cc65	O3	-Oirs	n/a	n/a	-	n/a: builtin: cc65: prog.c(61): Error: Call to undefined function '__builtin_memcpy'
-memcpy_libcall	cc65	Os	-O	n/a	n/a	-	n/a: builtin: cc65: prog.c(61): Error: Call to undefined function '__builtin_memcpy'
+memcpy_libcall	cc65	O1	-	1307	590130	165180	
+memcpy_libcall	cc65	O2	-O	982	312715	88499	
+memcpy_libcall	cc65	O3	-Oirs	1039	275226	81857	
+memcpy_libcall	cc65	Os	-O	982	312715	88499	
 memcpy_libcall	llvm-mos	O1	-O1	498	50347	-	
 memcpy_libcall	llvm-mos	O2	-O2	498	50347	-	
 memcpy_libcall	llvm-mos	O3	-O3	498	50347	-	
@@ -667,10 +1291,10 @@ memcpy_libcall	llvm-mos-lto	O1	-O1 -flto	502	50359	-
 memcpy_libcall	llvm-mos-lto	O2	-O2 -flto	495	50677	-	
 memcpy_libcall	llvm-mos-lto	O3	-O3 -flto	495	50677	-	
 memcpy_libcall	llvm-mos-lto	Os	-Os -flto	484	50789	-	
-memcpy_libcall	sdcc	O1	-	n/a	n/a	-	n/a: builtin: sdcc: prog.c:61: error 101: too many parameters
-memcpy_libcall	sdcc	O2	-	n/a	n/a	-	n/a: builtin: sdcc: prog.c:61: error 101: too many parameters
-memcpy_libcall	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: builtin: sdcc: prog.c:61: error 101: too many parameters
-memcpy_libcall	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: builtin: sdcc: prog.c:61: error 101: too many parameters
+memcpy_libcall	sdcc	O1	-	870	248949	76264	
+memcpy_libcall	sdcc	O2	-	870	248949	76264	
+memcpy_libcall	sdcc	O3	--opt-code-speed	870	248949	76264	
+memcpy_libcall	sdcc	Os	--opt-code-size	870	248949	76264	
 memmove_overlap	cc65	O1	-	1058	163248	44312	
 memmove_overlap	cc65	O2	-O	807	136050	36591	
 memmove_overlap	cc65	O3	-Oirs	825	131472	35683	
@@ -687,6 +1311,22 @@ memmove_overlap	sdcc	O1	-	591	93834	25544
 memmove_overlap	sdcc	O2	-	591	93834	25544	
 memmove_overlap	sdcc	O3	--opt-code-speed	591	93834	25544	
 memmove_overlap	sdcc	Os	--opt-code-size	590	93853	25554	
+memory_expansion	cc65	O1	-	n/a	n/a	-	n/a: builtin: cc65: prog.c(44): Error: Expression expected
+memory_expansion	cc65	O2	-O	n/a	n/a	-	n/a: builtin: cc65: prog.c(44): Error: Expression expected
+memory_expansion	cc65	O3	-Oirs	n/a	n/a	-	n/a: builtin: cc65: prog.c(44): Error: Expression expected
+memory_expansion	cc65	Os	-O	n/a	n/a	-	n/a: builtin: cc65: prog.c(44): Error: Expression expected
+memory_expansion	llvm-mos	O1	-O1	n/a	n/a	-	n/a: builtin: link: ld.lld: error: section '.text' will not fit in region 'ram': overflowed by 3017 bytes
+memory_expansion	llvm-mos	O2	-O2	n/a	n/a	-	n/a: builtin: link: ld.lld: error: section '.text' will not fit in region 'ram': overflowed by 3015 bytes
+memory_expansion	llvm-mos	O3	-O3	n/a	n/a	-	n/a: builtin: link: ld.lld: error: section '.text' will not fit in region 'ram': overflowed by 6338 bytes
+memory_expansion	llvm-mos	Os	-Os	n/a	n/a	-	n/a: builtin: link: ld.lld: error: section '.bss' will not fit in region 'ram': overflowed by 2051 bytes
+memory_expansion	llvm-mos-lto	O1	-O1 -flto	n/a	n/a	-	n/a: builtin: link: ld.lld: error: section '.bss' will not fit in region 'ram': overflowed by 1997 bytes
+memory_expansion	llvm-mos-lto	O2	-O2 -flto	n/a	n/a	-	n/a: builtin: link: ld.lld: error: section '.bss' will not fit in region 'ram': overflowed by 9 bytes
+memory_expansion	llvm-mos-lto	O3	-O3 -flto	n/a	n/a	-	n/a: builtin: link: ld.lld: error: section '.bss' will not fit in region 'ram': overflowed by 3561 bytes
+memory_expansion	llvm-mos-lto	Os	-Os -flto	55830	48265131	-	
+memory_expansion	sdcc	O1	-	n/a	n/a	-	n/a: builtin: sdcc: prog.c:73: error 101: too many parameters
+memory_expansion	sdcc	O2	-	n/a	n/a	-	n/a: builtin: sdcc: prog.c:73: error 101: too many parameters
+memory_expansion	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: builtin: sdcc: prog.c:73: error 101: too many parameters
+memory_expansion	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: builtin: sdcc: prog.c:73: error 101: too many parameters
 mul_constants	cc65	O1	-	10030	43284906	11265267	
 mul_constants	cc65	O2	-O	8372	42538270	11236931	
 mul_constants	cc65	O3	-Oirs	8564	42536022	11236290	
@@ -703,6 +1343,54 @@ mul_constants	sdcc	O1	-	n/a	n/a	-	n/a: other: link: ?ASlink-Warning-Paged Area Z
 mul_constants	sdcc	O2	-	n/a	n/a	-	n/a: other: link: ?ASlink-Warning-Paged Area ZP Length Error
 mul_constants	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: other: link: ?ASlink-Warning-Paged Area ZP Length Error
 mul_constants	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: other: link: ?ASlink-Warning-Paged Area ZP Length Error
+mul_words_to_long	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(40): Error: Expression expected
+mul_words_to_long	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(40): Error: Expression expected
+mul_words_to_long	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(40): Error: Expression expected
+mul_words_to_long	cc65	Os	-O	n/a	n/a	-	n/a: other: cc65: prog.c(40): Error: Expression expected
+mul_words_to_long	llvm-mos	O1	-O1	337	108525	-	
+mul_words_to_long	llvm-mos	O2	-O2	625	44890	-	
+mul_words_to_long	llvm-mos	O3	-O3	625	44890	-	
+mul_words_to_long	llvm-mos	Os	-Os	337	108525	-	
+mul_words_to_long	llvm-mos-lto	O1	-O1 -flto	415	109691	-	
+mul_words_to_long	llvm-mos-lto	O2	-O2 -flto	699	45946	-	
+mul_words_to_long	llvm-mos-lto	O3	-O3 -flto	699	45946	-	
+mul_words_to_long	llvm-mos-lto	Os	-Os -flto	410	109587	-	
+mul_words_to_long	sdcc	O1	-	448	224490	59672	
+mul_words_to_long	sdcc	O2	-	448	224490	59672	
+mul_words_to_long	sdcc	O3	--opt-code-speed	448	224490	59672	
+mul_words_to_long	sdcc	Os	--opt-code-size	448	224490	59672	
+object_extent_loop	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(39): Fatal: Floating point type is currently unsupported
+object_extent_loop	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(39): Fatal: Floating point type is currently unsupported
+object_extent_loop	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(39): Fatal: Floating point type is currently unsupported
+object_extent_loop	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(39): Fatal: Floating point type is currently unsupported
+object_extent_loop	llvm-mos	O1	-O1	15118	5757785	-	
+object_extent_loop	llvm-mos	O2	-O2	15023	5741168	-	
+object_extent_loop	llvm-mos	O3	-O3	15038	5765759	-	
+object_extent_loop	llvm-mos	Os	-Os	15002	5740717	-	
+object_extent_loop	llvm-mos-lto	O1	-O1 -flto	15122	5757833	-	
+object_extent_loop	llvm-mos-lto	O2	-O2 -flto	15020	5741654	-	
+object_extent_loop	llvm-mos-lto	O3	-O3 -flto	15035	5741663	-	
+object_extent_loop	llvm-mos-lto	Os	-Os -flto	14999	5741228	-	
+object_extent_loop	sdcc	O1	-	4694	3694677	989888	32-bit double, same output
+object_extent_loop	sdcc	O2	-	4694	3694677	989888	32-bit double, same output
+object_extent_loop	sdcc	O3	--opt-code-speed	4694	3694677	989888	32-bit double, same output
+object_extent_loop	sdcc	Os	--opt-code-size	4694	3694677	989888	32-bit double, same output
+object_extent_loop_f32	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(40): Fatal: Floating point type is currently unsupported
+object_extent_loop_f32	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(40): Fatal: Floating point type is currently unsupported
+object_extent_loop_f32	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(40): Fatal: Floating point type is currently unsupported
+object_extent_loop_f32	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(40): Fatal: Floating point type is currently unsupported
+object_extent_loop_f32	llvm-mos	O1	-O1	4792	989286	-	
+object_extent_loop_f32	llvm-mos	O2	-O2	4758	988580	-	
+object_extent_loop_f32	llvm-mos	O3	-O3	6647	970076	-	
+object_extent_loop_f32	llvm-mos	Os	-Os	4737	988148	-	
+object_extent_loop_f32	llvm-mos-lto	O1	-O1 -flto	4796	988572	-	
+object_extent_loop_f32	llvm-mos-lto	O2	-O2 -flto	4755	988045	-	
+object_extent_loop_f32	llvm-mos-lto	O3	-O3 -flto	6705	954354	-	
+object_extent_loop_f32	llvm-mos-lto	Os	-Os -flto	4734	987323	-	
+object_extent_loop_f32	sdcc	O1	-	4694	3694677	989888	32-bit double, same output
+object_extent_loop_f32	sdcc	O2	-	4694	3694677	989888	32-bit double, same output
+object_extent_loop_f32	sdcc	O3	--opt-code-speed	4694	3694677	989888	32-bit double, same output
+object_extent_loop_f32	sdcc	Os	--opt-code-size	4694	3694677	989888	32-bit double, same output
 old_style_extra_args	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(41): Error: Too many arguments in function call
 old_style_extra_args	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(41): Error: Too many arguments in function call
 old_style_extra_args	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(41): Error: Too many arguments in function call
@@ -719,6 +1407,38 @@ old_style_extra_args	sdcc	O1	-	n/a	n/a	-	n/a: other: sdcc: prog.c:41: error 9: F
 old_style_extra_args	sdcc	O2	-	n/a	n/a	-	n/a: other: sdcc: prog.c:41: error 9: FATAL Compiler Internal Error in file 'SDCCast.c' line number '982' : Setting of re
 old_style_extra_args	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: other: sdcc: prog.c:41: error 9: FATAL Compiler Internal Error in file 'SDCCast.c' line number '982' : Setting of re
 old_style_extra_args	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: other: sdcc: prog.c:41: error 9: FATAL Compiler Internal Error in file 'SDCCast.c' line number '982' : Setting of re
+os_locals_between_pushes	cc65	O1	-	1128	82663	22781	
+os_locals_between_pushes	cc65	O2	-O	1049	81876	22555	
+os_locals_between_pushes	cc65	O3	-Oirs	1122	80892	22392	
+os_locals_between_pushes	cc65	Os	-O	1049	81876	22555	
+os_locals_between_pushes	llvm-mos	O1	-O1	2048	9401	-	
+os_locals_between_pushes	llvm-mos	O2	-O2	1891	6949	-	
+os_locals_between_pushes	llvm-mos	O3	-O3	1891	6949	-	
+os_locals_between_pushes	llvm-mos	Os	-Os	2048	9401	-	
+os_locals_between_pushes	llvm-mos-lto	O1	-O1 -flto	1772	8567	-	
+os_locals_between_pushes	llvm-mos-lto	O2	-O2 -flto	1580	6093	-	
+os_locals_between_pushes	llvm-mos-lto	O3	-O3 -flto	1580	6093	-	
+os_locals_between_pushes	llvm-mos-lto	Os	-Os -flto	1765	8551	-	
+os_locals_between_pushes	sdcc	O1	-	1239	66972	18558	
+os_locals_between_pushes	sdcc	O2	-	1239	66972	18558	
+os_locals_between_pushes	sdcc	O3	--opt-code-speed	1239	66972	18558	
+os_locals_between_pushes	sdcc	Os	--opt-code-size	1239	66972	18558	
+over_aligned_local_after_even_pushes	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(49): Error: Macro argument count mismatch
+over_aligned_local_after_even_pushes	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(49): Error: Macro argument count mismatch
+over_aligned_local_after_even_pushes	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(49): Error: Macro argument count mismatch
+over_aligned_local_after_even_pushes	cc65	Os	-O	n/a	n/a	-	n/a: other: cc65: prog.c(49): Error: Macro argument count mismatch
+over_aligned_local_after_even_pushes	llvm-mos	O1	-O1	3260	192804	-	
+over_aligned_local_after_even_pushes	llvm-mos	O2	-O2	2818	173227	-	
+over_aligned_local_after_even_pushes	llvm-mos	O3	-O3	2822	172687	-	
+over_aligned_local_after_even_pushes	llvm-mos	Os	-Os	3173	183670	-	
+over_aligned_local_after_even_pushes	llvm-mos-lto	O1	-O1 -flto	3054	193968	-	
+over_aligned_local_after_even_pushes	llvm-mos-lto	O2	-O2 -flto	2158	173391	-	
+over_aligned_local_after_even_pushes	llvm-mos-lto	O3	-O3 -flto	2162	172851	-	
+over_aligned_local_after_even_pushes	llvm-mos-lto	Os	-Os -flto	2508	183529	-	
+over_aligned_local_after_even_pushes	sdcc	O1	-	n/a	n/a	-	wrong: report #8 differs
+over_aligned_local_after_even_pushes	sdcc	O2	-	n/a	n/a	-	wrong: report #8 differs
+over_aligned_local_after_even_pushes	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #8 differs
+over_aligned_local_after_even_pushes	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #8 differs
 overflow_builtins	cc65	O1	-	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(30): Error: Identifier expected
 overflow_builtins	cc65	O2	-O	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(30): Error: Identifier expected
 overflow_builtins	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(30): Error: Identifier expected
@@ -831,6 +1551,38 @@ recmany_o1	sdcc	O1	-	n/a	n/a	-	n/a: no halt (sim65 cycle cap or 120 s)
 recmany_o1	sdcc	O2	-	n/a	n/a	-	n/a: no halt (sim65 cycle cap or 120 s)
 recmany_o1	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: no halt (sim65 cycle cap or 120 s)
 recmany_o1	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: no halt (sim65 cycle cap or 120 s)
+recursive_stack_args	cc65	O1	-	582	10333	2855	
+recursive_stack_args	cc65	O2	-O	560	10247	2837	
+recursive_stack_args	cc65	O3	-Oirs	595	9845	2723	
+recursive_stack_args	cc65	Os	-O	560	10247	2837	
+recursive_stack_args	llvm-mos	O1	-O1	654	4096	-	
+recursive_stack_args	llvm-mos	O2	-O2	654	4096	-	
+recursive_stack_args	llvm-mos	O3	-O3	654	4096	-	
+recursive_stack_args	llvm-mos	Os	-Os	650	4054	-	
+recursive_stack_args	llvm-mos-lto	O1	-O1 -flto	658	4108	-	
+recursive_stack_args	llvm-mos-lto	O2	-O2 -flto	658	4108	-	
+recursive_stack_args	llvm-mos-lto	O3	-O3 -flto	658	4108	-	
+recursive_stack_args	llvm-mos-lto	Os	-Os -flto	654	4066	-	
+recursive_stack_args	sdcc	O1	-	n/a	n/a	-	wrong: report #0 differs
+recursive_stack_args	sdcc	O2	-	n/a	n/a	-	wrong: report #0 differs
+recursive_stack_args	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #0 differs
+recursive_stack_args	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #0 differs
+register_args_truncate	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(33): Fatal: Floating point type is currently unsupported
+register_args_truncate	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(33): Fatal: Floating point type is currently unsupported
+register_args_truncate	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(33): Fatal: Floating point type is currently unsupported
+register_args_truncate	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(33): Fatal: Floating point type is currently unsupported
+register_args_truncate	llvm-mos	O1	-O1	30	107	-	
+register_args_truncate	llvm-mos	O2	-O2	30	107	-	
+register_args_truncate	llvm-mos	O3	-O3	30	107	-	
+register_args_truncate	llvm-mos	Os	-Os	30	107	-	
+register_args_truncate	llvm-mos-lto	O1	-O1 -flto	34	119	-	
+register_args_truncate	llvm-mos-lto	O2	-O2 -flto	27	103	-	
+register_args_truncate	llvm-mos-lto	O3	-O3 -flto	27	103	-	
+register_args_truncate	llvm-mos-lto	Os	-Os -flto	27	103	-	
+register_args_truncate	sdcc	O1	-	2388	9632	2637	32-bit double, same output
+register_args_truncate	sdcc	O2	-	2388	9632	2637	32-bit double, same output
+register_args_truncate	sdcc	O3	--opt-code-speed	2388	9632	2637	32-bit double, same output
+register_args_truncate	sdcc	Os	--opt-code-size	2388	9632	2637	32-bit double, same output
 register_upper_half	cc65	O1	-	630	21835	6100	
 register_upper_half	cc65	O2	-O	591	21663	6062	
 register_upper_half	cc65	O3	-Oirs	589	21308	5998	
@@ -863,6 +1615,38 @@ rep_count	sdcc	O1	-	419	183679	62554
 rep_count	sdcc	O2	-	419	183679	62554	
 rep_count	sdcc	O3	--opt-code-speed	419	183679	62554	
 rep_count	sdcc	Os	--opt-code-size	419	183679	62554	
+rint_libcall	cc65	O1	-	n/a	n/a	-	n/a: float/double+builtin: cc65: prog.c(33): Fatal: Floating point type is currently unsupported
+rint_libcall	cc65	O2	-O	n/a	n/a	-	n/a: float/double+builtin: cc65: prog.c(33): Fatal: Floating point type is currently unsupported
+rint_libcall	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double+builtin: cc65: prog.c(33): Fatal: Floating point type is currently unsupported
+rint_libcall	cc65	Os	-O	n/a	n/a	-	n/a: float/double+builtin: cc65: prog.c(33): Fatal: Floating point type is currently unsupported
+rint_libcall	llvm-mos	O1	-O1	15197	119678	-	
+rint_libcall	llvm-mos	O2	-O2	15573	118816	-	
+rint_libcall	llvm-mos	O3	-O3	15573	118816	-	
+rint_libcall	llvm-mos	Os	-Os	15069	119038	-	
+rint_libcall	llvm-mos-lto	O1	-O1 -flto	14961	117030	-	
+rint_libcall	llvm-mos-lto	O2	-O2 -flto	15329	117017	-	
+rint_libcall	llvm-mos-lto	O3	-O3 -flto	15329	117017	-	
+rint_libcall	llvm-mos-lto	Os	-Os -flto	14825	117239	-	
+rint_libcall	sdcc	O1	-	n/a	n/a	-	n/a: float/double+builtin: sdcc: prog.c:53: error 101: too many parameters
+rint_libcall	sdcc	O2	-	n/a	n/a	-	n/a: float/double+builtin: sdcc: prog.c:53: error 101: too many parameters
+rint_libcall	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: float/double+builtin: sdcc: prog.c:53: error 101: too many parameters
+rint_libcall	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: float/double+builtin: sdcc: prog.c:53: error 101: too many parameters
+rotate_small	cc65	O1	-	1703	628148	167166	
+rotate_small	cc65	O2	-O	1451	543108	147388	
+rotate_small	cc65	O3	-Oirs	1453	528606	144086	
+rotate_small	cc65	Os	-O	1451	543108	147388	
+rotate_small	llvm-mos	O1	-O1	870	62869	-	
+rotate_small	llvm-mos	O2	-O2	1227	37116	-	
+rotate_small	llvm-mos	O3	-O3	1014	26163	-	
+rotate_small	llvm-mos	Os	-Os	870	62869	-	
+rotate_small	llvm-mos-lto	O1	-O1 -flto	949	63713	-	
+rotate_small	llvm-mos-lto	O2	-O2 -flto	90	501	-	
+rotate_small	llvm-mos-lto	O3	-O3 -flto	90	501	-	
+rotate_small	llvm-mos-lto	Os	-Os -flto	944	63385	-	
+rotate_small	sdcc	O1	-	1435	341896	94953	
+rotate_small	sdcc	O2	-	1435	341896	94953	
+rotate_small	sdcc	O3	--opt-code-speed	1435	341896	94953	
+rotate_small	sdcc	Os	--opt-code-size	1435	341896	94953	
 sat_builtins	cc65	O1	-	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(30): Error: Identifier expected
 sat_builtins	cc65	O2	-O	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(30): Error: Identifier expected
 sat_builtins	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(30): Error: Identifier expected
@@ -879,6 +1663,86 @@ sat_builtins	sdcc	O1	-	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:50: error 101: t
 sat_builtins	sdcc	O2	-	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:50: error 101: too many parameters
 sat_builtins	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:50: error 101: too many parameters
 sat_builtins	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:50: error 101: too many parameters
+sat_sub_u64_shared_compare	cc65	O1	-	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(34): Error: Identifier expected
+sat_sub_u64_shared_compare	cc65	O2	-O	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(34): Error: Identifier expected
+sat_sub_u64_shared_compare	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(34): Error: Identifier expected
+sat_sub_u64_shared_compare	cc65	Os	-O	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(34): Error: Identifier expected
+sat_sub_u64_shared_compare	llvm-mos	O1	-O1	350	3683	-	
+sat_sub_u64_shared_compare	llvm-mos	O2	-O2	453	2767	-	
+sat_sub_u64_shared_compare	llvm-mos	O3	-O3	224	1335	-	
+sat_sub_u64_shared_compare	llvm-mos	Os	-Os	350	3683	-	
+sat_sub_u64_shared_compare	llvm-mos-lto	O1	-O1 -flto	354	3695	-	
+sat_sub_u64_shared_compare	llvm-mos-lto	O2	-O2 -flto	457	2763	-	
+sat_sub_u64_shared_compare	llvm-mos-lto	O3	-O3 -flto	221	1331	-	
+sat_sub_u64_shared_compare	llvm-mos-lto	Os	-Os -flto	346	3673	-	
+sat_sub_u64_shared_compare	sdcc	O1	-	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:41: error 101: too many parameters
+sat_sub_u64_shared_compare	sdcc	O2	-	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:41: error 101: too many parameters
+sat_sub_u64_shared_compare	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:41: error 101: too many parameters
+sat_sub_u64_shared_compare	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:41: error 101: too many parameters
+sbb_wide_sub	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(33): Error: Identifier expected
+sbb_wide_sub	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(33): Error: Identifier expected
+sbb_wide_sub	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(33): Error: Identifier expected
+sbb_wide_sub	cc65	Os	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(33): Error: Identifier expected
+sbb_wide_sub	llvm-mos	O1	-O1	374	1102	-	
+sbb_wide_sub	llvm-mos	O2	-O2	374	1102	-	
+sbb_wide_sub	llvm-mos	O3	-O3	374	1102	-	
+sbb_wide_sub	llvm-mos	Os	-Os	374	1102	-	
+sbb_wide_sub	llvm-mos-lto	O1	-O1 -flto	450	1275	-	
+sbb_wide_sub	llvm-mos-lto	O2	-O2 -flto	443	1257	-	
+sbb_wide_sub	llvm-mos-lto	O3	-O3 -flto	443	1257	-	
+sbb_wide_sub	llvm-mos-lto	Os	-Os -flto	443	1257	-	
+sbb_wide_sub	sdcc	O1	-	n/a	n/a	-	n/a: i64: sdcc: prog.c:42: error 92: Functions called via pointers must be 'reentrant' to take this many (bytes for) arguments
+sbb_wide_sub	sdcc	O2	-	n/a	n/a	-	n/a: i64: sdcc: prog.c:42: error 92: Functions called via pointers must be 'reentrant' to take this many (bytes for) arguments
+sbb_wide_sub	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: i64: sdcc: prog.c:42: error 92: Functions called via pointers must be 'reentrant' to take this many (bytes for) arguments
+sbb_wide_sub	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: i64: sdcc: prog.c:42: error 92: Functions called via pointers must be 'reentrant' to take this many (bytes for) arguments
+select_copy_compare_range	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(39): Error: ')' expected
+select_copy_compare_range	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(39): Error: ')' expected
+select_copy_compare_range	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(39): Error: ')' expected
+select_copy_compare_range	cc65	Os	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(39): Error: ')' expected
+select_copy_compare_range	llvm-mos	O1	-O1	552	43411	-	
+select_copy_compare_range	llvm-mos	O2	-O2	552	43411	-	
+select_copy_compare_range	llvm-mos	O3	-O3	552	43411	-	
+select_copy_compare_range	llvm-mos	Os	-Os	554	43603	-	
+select_copy_compare_range	llvm-mos-lto	O1	-O1 -flto	542	42527	-	
+select_copy_compare_range	llvm-mos-lto	O2	-O2 -flto	539	42335	-	
+select_copy_compare_range	llvm-mos-lto	O3	-O3 -flto	539	42335	-	
+select_copy_compare_range	llvm-mos-lto	Os	-Os -flto	541	42527	-	
+select_copy_compare_range	sdcc	O1	-	955	184525	52454	
+select_copy_compare_range	sdcc	O2	-	955	184525	52454	
+select_copy_compare_range	sdcc	O3	--opt-code-speed	955	184525	52454	
+select_copy_compare_range	sdcc	Os	--opt-code-size	955	184525	52454	
+shift64_variable	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(34): Error: ';' expected
+shift64_variable	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(34): Error: ';' expected
+shift64_variable	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(34): Error: ';' expected
+shift64_variable	cc65	Os	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(34): Error: ';' expected
+shift64_variable	llvm-mos	O1	-O1	825	231292	-	
+shift64_variable	llvm-mos	O2	-O2	825	231292	-	
+shift64_variable	llvm-mos	O3	-O3	1558	219670	-	
+shift64_variable	llvm-mos	Os	-Os	809	230915	-	
+shift64_variable	llvm-mos-lto	O1	-O1 -flto	905	231572	-	
+shift64_variable	llvm-mos-lto	O2	-O2 -flto	905	231558	-	
+shift64_variable	llvm-mos-lto	O3	-O3 -flto	1626	221130	-	
+shift64_variable	llvm-mos-lto	Os	-Os -flto	881	231179	-	
+shift64_variable	sdcc	O1	-	2022	638020	214449	
+shift64_variable	sdcc	O2	-	2022	638020	214449	
+shift64_variable	sdcc	O3	--opt-code-speed	2022	638020	214449	
+shift64_variable	sdcc	Os	--opt-code-size	2022	638020	214449	
+shift_int32_variable	cc65	O1	-	850	327919	91301	
+shift_int32_variable	cc65	O2	-O	706	304495	85211	
+shift_int32_variable	cc65	O3	-Oirs	770	295557	83962	
+shift_int32_variable	cc65	Os	-O	706	304495	85211	
+shift_int32_variable	llvm-mos	O1	-O1	614	165504	-	
+shift_int32_variable	llvm-mos	O2	-O2	1030	159121	-	
+shift_int32_variable	llvm-mos	O3	-O3	1030	159121	-	
+shift_int32_variable	llvm-mos	Os	-Os	585	162730	-	
+shift_int32_variable	llvm-mos-lto	O1	-O1 -flto	674	166131	-	
+shift_int32_variable	llvm-mos-lto	O2	-O2 -flto	1029	159119	-	
+shift_int32_variable	llvm-mos-lto	O3	-O3 -flto	1029	159119	-	
+shift_int32_variable	llvm-mos-lto	Os	-Os -flto	657	163390	-	
+shift_int32_variable	sdcc	O1	-	960	216194	57815	
+shift_int32_variable	sdcc	O2	-	960	216194	57815	
+shift_int32_variable	sdcc	O3	--opt-code-speed	960	216194	57815	
+shift_int32_variable	sdcc	Os	--opt-code-size	960	216194	57815	
 shift_int64_masked_amount	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(29): Error: Identifier expected
 shift_int64_masked_amount	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(29): Error: Identifier expected
 shift_int64_masked_amount	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(29): Error: Identifier expected
@@ -911,6 +1775,54 @@ shift_int64_variable	sdcc	O1	-	n/a	n/a	-	wrong: report #1 differs
 shift_int64_variable	sdcc	O2	-	n/a	n/a	-	wrong: report #1 differs
 shift_int64_variable	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #1 differs
 shift_int64_variable	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #1 differs
+shift_two_counts	cc65	O1	-	1088	2977518	799730	
+shift_two_counts	cc65	O2	-O	1009	2856467	769690	
+shift_two_counts	cc65	O3	-Oirs	990	2753398	745311	
+shift_two_counts	cc65	Os	-O	1009	2856467	769690	
+shift_two_counts	llvm-mos	O1	-O1	769	420111	-	
+shift_two_counts	llvm-mos	O2	-O2	1025	409225	-	
+shift_two_counts	llvm-mos	O3	-O3	3755	368364	-	
+shift_two_counts	llvm-mos	Os	-Os	763	421575	-	
+shift_two_counts	llvm-mos-lto	O1	-O1 -flto	732	382491	-	
+shift_two_counts	llvm-mos-lto	O2	-O2 -flto	971	364421	-	
+shift_two_counts	llvm-mos-lto	O3	-O3 -flto	3703	323558	-	
+shift_two_counts	llvm-mos-lto	Os	-Os -flto	709	376771	-	
+shift_two_counts	sdcc	O1	-	626	1995626	534847	
+shift_two_counts	sdcc	O2	-	626	1995626	534847	
+shift_two_counts	sdcc	O3	--opt-code-speed	626	1995626	534847	
+shift_two_counts	sdcc	Os	--opt-code-size	626	1995626	534847	
+shift_until_idioms	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(47): Error: Expression expected
+shift_until_idioms	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(47): Error: Expression expected
+shift_until_idioms	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(47): Error: Expression expected
+shift_until_idioms	cc65	Os	-O	n/a	n/a	-	n/a: other: cc65: prog.c(47): Error: Expression expected
+shift_until_idioms	llvm-mos	O1	-O1	1997	333497	-	
+shift_until_idioms	llvm-mos	O2	-O2	2625	314413	-	
+shift_until_idioms	llvm-mos	O3	-O3	2637	314326	-	
+shift_until_idioms	llvm-mos	Os	-Os	2052	333690	-	
+shift_until_idioms	llvm-mos-lto	O1	-O1 -flto	1842	326908	-	
+shift_until_idioms	llvm-mos-lto	O2	-O2 -flto	2466	305523	-	
+shift_until_idioms	llvm-mos-lto	O3	-O3 -flto	2478	305436	-	
+shift_until_idioms	llvm-mos-lto	Os	-Os -flto	1892	327075	-	
+shift_until_idioms	sdcc	O1	-	1658	304043	79518	
+shift_until_idioms	sdcc	O2	-	1658	304043	79518	
+shift_until_idioms	sdcc	O3	--opt-code-speed	1658	304043	79518	
+shift_until_idioms	sdcc	Os	--opt-code-size	1658	304043	79518	
+shl_long_by_one	cc65	O1	-	448	17983	4895	
+shl_long_by_one	cc65	O2	-O	379	16881	4651	
+shl_long_by_one	cc65	O3	-Oirs	397	16434	4600	
+shl_long_by_one	cc65	Os	-O	379	16881	4651	
+shl_long_by_one	llvm-mos	O1	-O1	227	4600	-	
+shl_long_by_one	llvm-mos	O2	-O2	227	4600	-	
+shl_long_by_one	llvm-mos	O3	-O3	578	3986	-	
+shl_long_by_one	llvm-mos	Os	-Os	227	4600	-	
+shl_long_by_one	llvm-mos-lto	O1	-O1 -flto	307	6685	-	
+shl_long_by_one	llvm-mos-lto	O2	-O2 -flto	300	6669	-	
+shl_long_by_one	llvm-mos-lto	O3	-O3 -flto	575	3982	-	
+shl_long_by_one	llvm-mos-lto	Os	-Os -flto	300	6669	-	
+shl_long_by_one	sdcc	O1	-	455	9847	2877	
+shl_long_by_one	sdcc	O2	-	455	9847	2877	
+shl_long_by_one	sdcc	O3	--opt-code-speed	455	9847	2877	
+shl_long_by_one	sdcc	Os	--opt-code-size	455	9847	2877	
 shrink_wrapped_frame	cc65	O1	-	1027	213595	57146	
 shrink_wrapped_frame	cc65	O2	-O	939	212966	56970	
 shrink_wrapped_frame	cc65	O3	-Oirs	957	212452	56848	
@@ -927,6 +1839,22 @@ shrink_wrapped_frame	sdcc	O1	-	n/a	n/a	-	wrong: report #2 differs
 shrink_wrapped_frame	sdcc	O2	-	n/a	n/a	-	wrong: report #2 differs
 shrink_wrapped_frame	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #2 differs
 shrink_wrapped_frame	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #2 differs
+shrink_wrapped_saves	cc65	O1	-	1098	133457	34946	
+shrink_wrapped_saves	cc65	O2	-O	955	133187	34924	
+shrink_wrapped_saves	cc65	O3	-Oirs	1175	130600	34193	
+shrink_wrapped_saves	cc65	Os	-O	955	133187	34924	
+shrink_wrapped_saves	llvm-mos	O1	-O1	1274	5032	-	
+shrink_wrapped_saves	llvm-mos	O2	-O2	58	271	-	
+shrink_wrapped_saves	llvm-mos	O3	-O3	58	271	-	
+shrink_wrapped_saves	llvm-mos	Os	-Os	58	271	-	
+shrink_wrapped_saves	llvm-mos-lto	O1	-O1 -flto	1183	4619	-	
+shrink_wrapped_saves	llvm-mos-lto	O2	-O2 -flto	55	267	-	
+shrink_wrapped_saves	llvm-mos-lto	O3	-O3 -flto	55	267	-	
+shrink_wrapped_saves	llvm-mos-lto	Os	-Os -flto	55	267	-	
+shrink_wrapped_saves	sdcc	O1	-	n/a	n/a	-	wrong: report #2 differs
+shrink_wrapped_saves	sdcc	O2	-	n/a	n/a	-	wrong: report #2 differs
+shrink_wrapped_saves	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #2 differs
+shrink_wrapped_saves	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #2 differs
 shuttle_value	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(31): Error: Identifier expected
 shuttle_value	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(31): Error: Identifier expected
 shuttle_value	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(31): Error: Identifier expected
@@ -959,6 +1887,70 @@ sibling_call_callees	sdcc	O1	-	86	271	79
 sibling_call_callees	sdcc	O2	-	86	271	79	
 sibling_call_callees	sdcc	O3	--opt-code-speed	86	271	79	
 sibling_call_callees	sdcc	Os	--opt-code-size	86	271	79	
+signbit_idioms	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(48): Error: Expression expected
+signbit_idioms	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(48): Error: Expression expected
+signbit_idioms	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(48): Error: Expression expected
+signbit_idioms	cc65	Os	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(48): Error: Expression expected
+signbit_idioms	llvm-mos	O1	-O1	3724	152043	-	
+signbit_idioms	llvm-mos	O2	-O2	3724	152043	-	
+signbit_idioms	llvm-mos	O3	-O3	8252	145962	-	
+signbit_idioms	llvm-mos	Os	-Os	3724	152043	-	
+signbit_idioms	llvm-mos-lto	O1	-O1 -flto	3793	155315	-	
+signbit_idioms	llvm-mos-lto	O2	-O2 -flto	3793	155323	-	
+signbit_idioms	llvm-mos-lto	O3	-O3 -flto	8321	149172	-	
+signbit_idioms	llvm-mos-lto	Os	-Os -flto	3793	155323	-	
+signbit_idioms	sdcc	O1	-	4324	151888	44572	
+signbit_idioms	sdcc	O2	-	4324	151888	44572	
+signbit_idioms	sdcc	O3	--opt-code-speed	4324	151888	44572	
+signbit_idioms	sdcc	Os	--opt-code-size	4324	151888	44572	
+soft_double_add_sub	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(34): Fatal: Floating point type is currently unsupported
+soft_double_add_sub	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(34): Fatal: Floating point type is currently unsupported
+soft_double_add_sub	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(34): Fatal: Floating point type is currently unsupported
+soft_double_add_sub	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(34): Fatal: Floating point type is currently unsupported
+soft_double_add_sub	llvm-mos	O1	-O1	12661	44828	-	
+soft_double_add_sub	llvm-mos	O2	-O2	12533	44614	-	
+soft_double_add_sub	llvm-mos	O3	-O3	12533	44614	-	
+soft_double_add_sub	llvm-mos	Os	-Os	12533	44614	-	
+soft_double_add_sub	llvm-mos-lto	O1	-O1 -flto	12665	44952	-	
+soft_double_add_sub	llvm-mos-lto	O2	-O2 -flto	12529	44738	-	
+soft_double_add_sub	llvm-mos-lto	O3	-O3 -flto	12529	44738	-	
+soft_double_add_sub	llvm-mos-lto	Os	-Os -flto	12529	44738	-	
+soft_double_add_sub	sdcc	O1	-	3800	28825	7894	32-bit double, same output
+soft_double_add_sub	sdcc	O2	-	3800	28825	7894	32-bit double, same output
+soft_double_add_sub	sdcc	O3	--opt-code-speed	3800	28825	7894	32-bit double, same output
+soft_double_add_sub	sdcc	Os	--opt-code-size	3800	28825	7894	32-bit double, same output
+soft_double_add_sub_f32	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(35): Fatal: Floating point type is currently unsupported
+soft_double_add_sub_f32	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(35): Fatal: Floating point type is currently unsupported
+soft_double_add_sub_f32	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(35): Fatal: Floating point type is currently unsupported
+soft_double_add_sub_f32	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(35): Fatal: Floating point type is currently unsupported
+soft_double_add_sub_f32	llvm-mos	O1	-O1	2040	6201	-	
+soft_double_add_sub_f32	llvm-mos	O2	-O2	2040	6201	-	
+soft_double_add_sub_f32	llvm-mos	O3	-O3	2040	6201	-	
+soft_double_add_sub_f32	llvm-mos	Os	-Os	2040	6201	-	
+soft_double_add_sub_f32	llvm-mos-lto	O1	-O1 -flto	2098	7067	-	
+soft_double_add_sub_f32	llvm-mos-lto	O2	-O2 -flto	2091	7067	-	
+soft_double_add_sub_f32	llvm-mos-lto	O3	-O3 -flto	2091	7067	-	
+soft_double_add_sub_f32	llvm-mos-lto	Os	-Os -flto	2091	7067	-	
+soft_double_add_sub_f32	sdcc	O1	-	3800	28825	7894	32-bit double, same output
+soft_double_add_sub_f32	sdcc	O2	-	3800	28825	7894	32-bit double, same output
+soft_double_add_sub_f32	sdcc	O3	--opt-code-speed	3800	28825	7894	32-bit double, same output
+soft_double_add_sub_f32	sdcc	Os	--opt-code-size	3800	28825	7894	32-bit double, same output
+spill_store_order	cc65	O1	-	n/a	n/a	-	wrong: report #0 differs
+spill_store_order	cc65	O2	-O	n/a	n/a	-	wrong: report #0 differs
+spill_store_order	cc65	O3	-Oirs	n/a	n/a	-	wrong: report #0 differs
+spill_store_order	cc65	Os	-O	n/a	n/a	-	wrong: report #0 differs
+spill_store_order	llvm-mos	O1	-O1	654	791310	-	
+spill_store_order	llvm-mos	O2	-O2	616	339409	-	
+spill_store_order	llvm-mos	O3	-O3	1275	355953	-	
+spill_store_order	llvm-mos	Os	-Os	1004	824802	-	
+spill_store_order	llvm-mos-lto	O1	-O1 -flto	732	796019	-	
+spill_store_order	llvm-mos-lto	O2	-O2 -flto	1287	356513	-	
+spill_store_order	llvm-mos-lto	O3	-O3 -flto	1403	350145	-	
+spill_store_order	llvm-mos-lto	Os	-Os -flto	779	794486	-	
+spill_store_order	sdcc	O1	-	n/a	n/a	-	wrong: report #0 differs
+spill_store_order	sdcc	O2	-	n/a	n/a	-	wrong: report #0 differs
+spill_store_order	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #0 differs
+spill_store_order	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #0 differs
 split_loops	cc65	O1	-	1290	213886	59683	
 split_loops	cc65	O2	-O	999	144509	40928	
 split_loops	cc65	O3	-Oirs	1063	110528	33153	
@@ -975,6 +1967,22 @@ split_loops	sdcc	O1	-	945	84493	26006
 split_loops	sdcc	O2	-	945	84493	26006	
 split_loops	sdcc	O3	--opt-code-speed	945	84493	26006	
 split_loops	sdcc	Os	--opt-code-size	945	84493	26006	
+ssub_sat_i64_loop	cc65	O1	-	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(35): Error: Identifier expected
+ssub_sat_i64_loop	cc65	O2	-O	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(35): Error: Identifier expected
+ssub_sat_i64_loop	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(35): Error: Identifier expected
+ssub_sat_i64_loop	cc65	Os	-O	n/a	n/a	-	n/a: i64+builtin: cc65: prog.c(35): Error: Identifier expected
+ssub_sat_i64_loop	llvm-mos	O1	-O1	485	1736	-	
+ssub_sat_i64_loop	llvm-mos	O2	-O2	1093	1590	-	
+ssub_sat_i64_loop	llvm-mos	O3	-O3	1093	1590	-	
+ssub_sat_i64_loop	llvm-mos	Os	-Os	485	1736	-	
+ssub_sat_i64_loop	llvm-mos-lto	O1	-O1 -flto	489	1748	-	
+ssub_sat_i64_loop	llvm-mos-lto	O2	-O2 -flto	1089	1586	-	
+ssub_sat_i64_loop	llvm-mos-lto	O3	-O3 -flto	1089	1586	-	
+ssub_sat_i64_loop	llvm-mos-lto	Os	-Os -flto	489	1732	-	
+ssub_sat_i64_loop	sdcc	O1	-	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:48: error 101: too many parameters
+ssub_sat_i64_loop	sdcc	O2	-	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:48: error 101: too many parameters
+ssub_sat_i64_loop	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:48: error 101: too many parameters
+ssub_sat_i64_loop	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: i64+builtin: sdcc: prog.c:48: error 101: too many parameters
 stack_arrays_copy	cc65	O1	-	684	88492	25577	
 stack_arrays_copy	cc65	O2	-O	467	58862	17152	
 stack_arrays_copy	cc65	O3	-Oirs	510	49482	14996	
@@ -991,10 +1999,10 @@ stack_arrays_copy	sdcc	O1	-	230	13419	4609
 stack_arrays_copy	sdcc	O2	-	230	13419	4609	
 stack_arrays_copy	sdcc	O3	--opt-code-speed	230	13419	4609	
 stack_arrays_copy	sdcc	Os	--opt-code-size	230	13419	4609	
-static_inline	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(30): Error: Identifier expected
-static_inline	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(30): Error: Identifier expected
-static_inline	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(30): Error: Identifier expected
-static_inline	cc65	Os	-O	n/a	n/a	-	n/a: other: cc65: prog.c(30): Error: Identifier expected
+static_inline	cc65	O1	-	608	17371	4570	
+static_inline	cc65	O2	-O	527	16411	4314	
+static_inline	cc65	O3	-Oirs	529	16002	4226	
+static_inline	cc65	Os	-O	527	16411	4314	
 static_inline	llvm-mos	O1	-O1	54	265	-	
 static_inline	llvm-mos	O2	-O2	54	265	-	
 static_inline	llvm-mos	O3	-O3	54	265	-	
@@ -1003,10 +2011,10 @@ static_inline	llvm-mos-lto	O1	-O1 -flto	58	277	-
 static_inline	llvm-mos-lto	O2	-O2 -flto	51	261	-	
 static_inline	llvm-mos-lto	O3	-O3 -flto	51	261	-	
 static_inline	llvm-mos-lto	Os	-Os -flto	51	261	-	
-static_inline	sdcc	O1	-	n/a	n/a	-	n/a: other: sdcc: prog.c:31: error 1: Syntax error, declaration ignored at '__inline'
-static_inline	sdcc	O2	-	n/a	n/a	-	n/a: other: sdcc: prog.c:31: error 1: Syntax error, declaration ignored at '__inline'
-static_inline	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: other: sdcc: prog.c:31: error 1: Syntax error, declaration ignored at '__inline'
-static_inline	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: other: sdcc: prog.c:31: error 1: Syntax error, declaration ignored at '__inline'
+static_inline	sdcc	O1	-	415	12224	3208	
+static_inline	sdcc	O2	-	415	12224	3208	
+static_inline	sdcc	O3	--opt-code-speed	415	12224	3208	
+static_inline	sdcc	Os	--opt-code-size	415	12224	3208	
 static_pointers	cc65	O1	-	1152	8926	2551	
 static_pointers	cc65	O2	-O	1014	7801	2263	
 static_pointers	cc65	O3	-Oirs	1056	7261	2182	
@@ -1055,6 +2063,22 @@ struct_odd_sizes	sdcc	O1	-	630	5376	1614
 struct_odd_sizes	sdcc	O2	-	630	5376	1614	
 struct_odd_sizes	sdcc	O3	--opt-code-speed	630	5376	1614	
 struct_odd_sizes	sdcc	Os	--opt-code-size	630	5376	1614	
+struct_of_bytes_field	cc65	O1	-	271	1131	320	
+struct_of_bytes_field	cc65	O2	-O	260	1091	313	
+struct_of_bytes_field	cc65	O3	-Oirs	241	981	287	
+struct_of_bytes_field	cc65	Os	-O	260	1091	313	
+struct_of_bytes_field	llvm-mos	O1	-O1	271	1221	-	
+struct_of_bytes_field	llvm-mos	O2	-O2	271	1221	-	
+struct_of_bytes_field	llvm-mos	O3	-O3	271	1221	-	
+struct_of_bytes_field	llvm-mos	Os	-Os	271	1221	-	
+struct_of_bytes_field	llvm-mos-lto	O1	-O1 -flto	275	1233	-	
+struct_of_bytes_field	llvm-mos-lto	O2	-O2 -flto	268	1217	-	
+struct_of_bytes_field	llvm-mos-lto	O3	-O3 -flto	268	1217	-	
+struct_of_bytes_field	llvm-mos-lto	Os	-Os -flto	268	1217	-	
+struct_of_bytes_field	sdcc	O1	-	174	695	202	
+struct_of_bytes_field	sdcc	O2	-	174	695	202	
+struct_of_bytes_field	sdcc	O3	--opt-code-speed	174	695	202	
+struct_of_bytes_field	sdcc	Os	--opt-code-size	174	695	202	
 struct_with_i64	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(28): Error: ';' expected
 struct_with_i64	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(28): Error: ';' expected
 struct_with_i64	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(28): Error: ';' expected
@@ -1087,6 +2111,22 @@ switch_empty_cases	sdcc	O1	-	221	4090	1204
 switch_empty_cases	sdcc	O2	-	221	4090	1204	
 switch_empty_cases	sdcc	O3	--opt-code-speed	221	4090	1204	
 switch_empty_cases	sdcc	Os	--opt-code-size	221	4090	1204	
+switch_header_marker_loop	cc65	O1	-	670	1712	522	
+switch_header_marker_loop	cc65	O2	-O	448	1185	357	
+switch_header_marker_loop	cc65	O3	-Oirs	439	1018	323	
+switch_header_marker_loop	cc65	Os	-O	448	1185	357	
+switch_header_marker_loop	llvm-mos	O1	-O1	357	710	-	
+switch_header_marker_loop	llvm-mos	O2	-O2	274	546	-	
+switch_header_marker_loop	llvm-mos	O3	-O3	274	546	-	
+switch_header_marker_loop	llvm-mos	Os	-Os	274	546	-	
+switch_header_marker_loop	llvm-mos-lto	O1	-O1 -flto	355	712	-	
+switch_header_marker_loop	llvm-mos-lto	O2	-O2 -flto	265	534	-	
+switch_header_marker_loop	llvm-mos-lto	O3	-O3 -flto	265	534	-	
+switch_header_marker_loop	llvm-mos-lto	Os	-Os -flto	265	534	-	
+switch_header_marker_loop	sdcc	O1	-	373	738	242	
+switch_header_marker_loop	sdcc	O2	-	373	738	242	
+switch_header_marker_loop	sdcc	O3	--opt-code-speed	373	738	242	
+switch_header_marker_loop	sdcc	Os	--opt-code-size	373	738	242	
 switch_i64	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(30): Error: ')' expected
 switch_i64	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(30): Error: ')' expected
 switch_i64	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(30): Error: ')' expected
@@ -1151,6 +2191,70 @@ switch_table_holes	sdcc	O1	-	533	532016	134907
 switch_table_holes	sdcc	O2	-	533	532016	134907	
 switch_table_holes	sdcc	O3	--opt-code-speed	533	532016	134907	
 switch_table_holes	sdcc	Os	--opt-code-size	533	532016	134907	
+switch_table_in_code	cc65	O1	-	1302	27942	7904	
+switch_table_in_code	cc65	O2	-O	1151	27039	7719	
+switch_table_in_code	cc65	O3	-Oirs	1153	26867	7682	
+switch_table_in_code	cc65	Os	-O	1151	27039	7719	
+switch_table_in_code	llvm-mos	O1	-O1	1177	7785	-	
+switch_table_in_code	llvm-mos	O2	-O2	1177	7785	-	
+switch_table_in_code	llvm-mos	O3	-O3	339	2104	-	
+switch_table_in_code	llvm-mos	Os	-Os	1148	8052	-	
+switch_table_in_code	llvm-mos-lto	O1	-O1 -flto	1181	7797	-	
+switch_table_in_code	llvm-mos-lto	O2	-O2 -flto	1174	7797	-	
+switch_table_in_code	llvm-mos-lto	O3	-O3 -flto	336	2100	-	
+switch_table_in_code	llvm-mos-lto	Os	-Os -flto	1160	7777	-	
+switch_table_in_code	sdcc	O1	-	901	9864	2875	
+switch_table_in_code	sdcc	O2	-	901	9864	2875	
+switch_table_in_code	sdcc	O3	--opt-code-speed	901	9864	2875	
+switch_table_in_code	sdcc	Os	--opt-code-size	901	9864	2875	
+sysv_abi	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(39): Error: Identifier expected
+sysv_abi	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(39): Error: Identifier expected
+sysv_abi	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(39): Error: Identifier expected
+sysv_abi	cc65	Os	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(39): Error: Identifier expected
+sysv_abi	llvm-mos	O1	-O1	n/a	n/a	-	wrong: report #2 differs
+sysv_abi	llvm-mos	O2	-O2	n/a	n/a	-	wrong: report #2 differs
+sysv_abi	llvm-mos	O3	-O3	n/a	n/a	-	wrong: report #2 differs
+sysv_abi	llvm-mos	Os	-Os	n/a	n/a	-	wrong: report #2 differs
+sysv_abi	llvm-mos-lto	O1	-O1 -flto	n/a	n/a	-	wrong: report #2 differs
+sysv_abi	llvm-mos-lto	O2	-O2 -flto	n/a	n/a	-	wrong: report #2 differs
+sysv_abi	llvm-mos-lto	O3	-O3 -flto	n/a	n/a	-	wrong: report #2 differs
+sysv_abi	llvm-mos-lto	Os	-Os -flto	n/a	n/a	-	wrong: report #2 differs
+sysv_abi	sdcc	O1	-	n/a	n/a	-	wrong: report #2 differs
+sysv_abi	sdcc	O2	-	n/a	n/a	-	wrong: report #2 differs
+sysv_abi	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #2 differs
+sysv_abi	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #2 differs
+table_named_by_data	cc65	O1	-	312	2696	755	
+table_named_by_data	cc65	O2	-O	228	2170	613	
+table_named_by_data	cc65	O3	-Oirs	244	2025	594	
+table_named_by_data	cc65	Os	-O	228	2170	613	
+table_named_by_data	llvm-mos	O1	-O1	129	876	-	
+table_named_by_data	llvm-mos	O2	-O2	137	790	-	
+table_named_by_data	llvm-mos	O3	-O3	137	790	-	
+table_named_by_data	llvm-mos	Os	-Os	129	876	-	
+table_named_by_data	llvm-mos-lto	O1	-O1 -flto	209	1153	-	
+table_named_by_data	llvm-mos-lto	O2	-O2 -flto	131	804	-	
+table_named_by_data	llvm-mos-lto	O3	-O3 -flto	131	804	-	
+table_named_by_data	llvm-mos-lto	Os	-Os -flto	123	890	-	
+table_named_by_data	sdcc	O1	-	185	1278	382	
+table_named_by_data	sdcc	O2	-	185	1278	382	
+table_named_by_data	sdcc	O3	--opt-code-speed	185	1278	382	
+table_named_by_data	sdcc	Os	--opt-code-size	185	1278	382	
+tail_call_long_argument	cc65	O1	-	330	5413	1447	
+tail_call_long_argument	cc65	O2	-O	307	5368	1440	
+tail_call_long_argument	cc65	O3	-Oirs	335	5208	1402	
+tail_call_long_argument	cc65	Os	-O	307	5368	1440	
+tail_call_long_argument	llvm-mos	O1	-O1	333	2533	-	
+tail_call_long_argument	llvm-mos	O2	-O2	333	2533	-	
+tail_call_long_argument	llvm-mos	O3	-O3	333	2533	-	
+tail_call_long_argument	llvm-mos	Os	-Os	333	2533	-	
+tail_call_long_argument	llvm-mos-lto	O1	-O1 -flto	337	2545	-	
+tail_call_long_argument	llvm-mos-lto	O2	-O2 -flto	218	1481	-	
+tail_call_long_argument	llvm-mos-lto	O3	-O3 -flto	218	1481	-	
+tail_call_long_argument	llvm-mos-lto	Os	-Os -flto	218	1481	-	
+tail_call_long_argument	sdcc	O1	-	267	4398	1168	
+tail_call_long_argument	sdcc	O2	-	267	4398	1168	
+tail_call_long_argument	sdcc	O3	--opt-code-speed	267	4398	1168	
+tail_call_long_argument	sdcc	Os	--opt-code-size	267	4398	1168	
 tail_calls	cc65	O1	-	1675	141187	37959	
 tail_calls	cc65	O2	-O	1583	139619	37642	
 tail_calls	cc65	O3	-Oirs	1647	140360	37569	
@@ -1167,6 +2271,54 @@ tail_calls	sdcc	O1	-	2220	76407	20543
 tail_calls	sdcc	O2	-	2220	76407	20543	
 tail_calls	sdcc	O3	--opt-code-speed	2220	76407	20543	
 tail_calls	sdcc	Os	--opt-code-size	2220	76407	20543	
+u64_divide_wide_divisor	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(33): Error: Identifier expected
+u64_divide_wide_divisor	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(33): Error: Identifier expected
+u64_divide_wide_divisor	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(33): Error: Identifier expected
+u64_divide_wide_divisor	cc65	Os	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(33): Error: Identifier expected
+u64_divide_wide_divisor	llvm-mos	O1	-O1	3257	1076383	-	
+u64_divide_wide_divisor	llvm-mos	O2	-O2	3257	1076383	-	
+u64_divide_wide_divisor	llvm-mos	O3	-O3	3257	1076383	-	
+u64_divide_wide_divisor	llvm-mos	Os	-Os	3257	1076383	-	
+u64_divide_wide_divisor	llvm-mos-lto	O1	-O1 -flto	3337	1078002	-	
+u64_divide_wide_divisor	llvm-mos-lto	O2	-O2 -flto	3329	1078035	-	
+u64_divide_wide_divisor	llvm-mos-lto	O3	-O3 -flto	3329	1078035	-	
+u64_divide_wide_divisor	llvm-mos-lto	Os	-Os -flto	3329	1078035	-	
+u64_divide_wide_divisor	sdcc	O1	-	3629	25501684	8425358	
+u64_divide_wide_divisor	sdcc	O2	-	3629	25501684	8425358	
+u64_divide_wide_divisor	sdcc	O3	--opt-code-speed	3629	25501684	8425358	
+u64_divide_wide_divisor	sdcc	Os	--opt-code-size	3629	25501684	8425358	
+u64_shift_select_arms	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(35): Error: Identifier expected
+u64_shift_select_arms	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(35): Error: Identifier expected
+u64_shift_select_arms	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(35): Error: Identifier expected
+u64_shift_select_arms	cc65	Os	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(35): Error: Identifier expected
+u64_shift_select_arms	llvm-mos	O1	-O1	763	3278	-	
+u64_shift_select_arms	llvm-mos	O2	-O2	763	3278	-	
+u64_shift_select_arms	llvm-mos	O3	-O3	763	3278	-	
+u64_shift_select_arms	llvm-mos	Os	-Os	763	3278	-	
+u64_shift_select_arms	llvm-mos-lto	O1	-O1 -flto	767	3290	-	
+u64_shift_select_arms	llvm-mos-lto	O2	-O2 -flto	760	3275	-	
+u64_shift_select_arms	llvm-mos-lto	O3	-O3 -flto	760	3275	-	
+u64_shift_select_arms	llvm-mos-lto	Os	-Os -flto	760	3275	-	
+u64_shift_select_arms	sdcc	O1	-	1291	14927	5159	
+u64_shift_select_arms	sdcc	O2	-	1291	14927	5159	
+u64_shift_select_arms	sdcc	O3	--opt-code-speed	1291	14927	5159	
+u64_shift_select_arms	sdcc	Os	--opt-code-size	1291	14927	5159	
+u64_shift_variable_kinds	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(35): Error: Identifier expected
+u64_shift_variable_kinds	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(35): Error: Identifier expected
+u64_shift_variable_kinds	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(35): Error: Identifier expected
+u64_shift_variable_kinds	cc65	Os	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(35): Error: Identifier expected
+u64_shift_variable_kinds	llvm-mos	O1	-O1	2803	27651	-	
+u64_shift_variable_kinds	llvm-mos	O2	-O2	2803	27651	-	
+u64_shift_variable_kinds	llvm-mos	O3	-O3	2803	27651	-	
+u64_shift_variable_kinds	llvm-mos	Os	-Os	2803	27651	-	
+u64_shift_variable_kinds	llvm-mos-lto	O1	-O1 -flto	2807	27663	-	
+u64_shift_variable_kinds	llvm-mos-lto	O2	-O2 -flto	2800	27782	-	
+u64_shift_variable_kinds	llvm-mos-lto	O3	-O3 -flto	2800	27782	-	
+u64_shift_variable_kinds	llvm-mos-lto	Os	-Os -flto	2800	27782	-	
+u64_shift_variable_kinds	sdcc	O1	-	3751	75526	25411	
+u64_shift_variable_kinds	sdcc	O2	-	3751	75526	25411	
+u64_shift_variable_kinds	sdcc	O3	--opt-code-speed	3751	75526	25411	
+u64_shift_variable_kinds	sdcc	Os	--opt-code-size	3751	75526	25411	
 uint64_to_float	cc65	O1	-	n/a	n/a	-	n/a: i64+float/double: cc65: prog.c(31): Error: Identifier expected
 uint64_to_float	cc65	O2	-O	n/a	n/a	-	n/a: i64+float/double: cc65: prog.c(31): Error: Identifier expected
 uint64_to_float	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64+float/double: cc65: prog.c(31): Error: Identifier expected
@@ -1183,6 +2335,22 @@ uint64_to_float	sdcc	O1	-	n/a	n/a	-	wrong: report #0 differs
 uint64_to_float	sdcc	O2	-	n/a	n/a	-	wrong: report #0 differs
 uint64_to_float	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #0 differs
 uint64_to_float	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #0 differs
+urem_eq	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(44): Error: Expression expected
+urem_eq	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(44): Error: Expression expected
+urem_eq	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(44): Error: Expression expected
+urem_eq	cc65	Os	-O	n/a	n/a	-	n/a: other: cc65: prog.c(44): Error: Expression expected
+urem_eq	llvm-mos	O1	-O1	n/a	n/a	-	wrong: report #0 differs
+urem_eq	llvm-mos	O2	-O2	n/a	n/a	-	wrong: report #0 differs
+urem_eq	llvm-mos	O3	-O3	n/a	n/a	-	wrong: report #0 differs
+urem_eq	llvm-mos	Os	-Os	n/a	n/a	-	wrong: report #0 differs
+urem_eq	llvm-mos-lto	O1	-O1 -flto	n/a	n/a	-	wrong: report #0 differs
+urem_eq	llvm-mos-lto	O2	-O2 -flto	n/a	n/a	-	wrong: report #0 differs
+urem_eq	llvm-mos-lto	O3	-O3 -flto	n/a	n/a	-	wrong: report #0 differs
+urem_eq	llvm-mos-lto	Os	-Os -flto	n/a	n/a	-	wrong: report #0 differs
+urem_eq	sdcc	O1	-	n/a	n/a	-	wrong: report #0 differs
+urem_eq	sdcc	O2	-	n/a	n/a	-	wrong: report #0 differs
+urem_eq	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #0 differs
+urem_eq	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #0 differs
 value_of_valueless	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(32): Error: Identifier expected
 value_of_valueless	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(32): Error: Identifier expected
 value_of_valueless	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(32): Error: Identifier expected
@@ -1199,6 +2367,22 @@ value_of_valueless	sdcc	O1	-	179	701	213
 value_of_valueless	sdcc	O2	-	179	701	213	
 value_of_valueless	sdcc	O3	--opt-code-speed	179	701	213	
 value_of_valueless	sdcc	Os	--opt-code-size	179	701	213	
+variadic	cc65	O1	-	n/a	n/a	-	wrong: report #0 differs
+variadic	cc65	O2	-O	n/a	n/a	-	wrong: report #0 differs
+variadic	cc65	O3	-Oirs	n/a	n/a	-	wrong: report #0 differs
+variadic	cc65	Os	-O	n/a	n/a	-	wrong: report #0 differs
+variadic	llvm-mos	O1	-O1	761	2360	-	
+variadic	llvm-mos	O2	-O2	1050	2461	-	
+variadic	llvm-mos	O3	-O3	1050	2461	-	
+variadic	llvm-mos	Os	-Os	1050	2461	-	
+variadic	llvm-mos-lto	O1	-O1 -flto	715	2287	-	
+variadic	llvm-mos-lto	O2	-O2 -flto	985	2392	-	
+variadic	llvm-mos-lto	O3	-O3 -flto	987	2389	-	
+variadic	llvm-mos-lto	Os	-Os -flto	985	2392	-	
+variadic	sdcc	O1	-	921	4457	1361	
+variadic	sdcc	O2	-	921	4457	1361	
+variadic	sdcc	O3	--opt-code-speed	921	4457	1361	
+variadic	sdcc	Os	--opt-code-size	921	4457	1361	
 volatile_bitfield	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(30): Error: Bit-field has invalid type
 volatile_bitfield	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(30): Error: Bit-field has invalid type
 volatile_bitfield	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(30): Error: Bit-field has invalid type
@@ -1215,6 +2399,22 @@ volatile_bitfield	sdcc	O1	-	426	1179	360
 volatile_bitfield	sdcc	O2	-	426	1179	360	
 volatile_bitfield	sdcc	O3	--opt-code-speed	426	1179	360	
 volatile_bitfield	sdcc	Os	--opt-code-size	426	1179	360	
+volatile_bitfield_aligned	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(34): Error: Bit-field has invalid type
+volatile_bitfield_aligned	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(34): Error: Bit-field has invalid type
+volatile_bitfield_aligned	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(34): Error: Bit-field has invalid type
+volatile_bitfield_aligned	cc65	Os	-O	n/a	n/a	-	n/a: other: cc65: prog.c(34): Error: Bit-field has invalid type
+volatile_bitfield_aligned	llvm-mos	O1	-O1	304	704	-	
+volatile_bitfield_aligned	llvm-mos	O2	-O2	304	704	-	
+volatile_bitfield_aligned	llvm-mos	O3	-O3	304	704	-	
+volatile_bitfield_aligned	llvm-mos	Os	-Os	304	704	-	
+volatile_bitfield_aligned	llvm-mos-lto	O1	-O1 -flto	275	683	-	
+volatile_bitfield_aligned	llvm-mos-lto	O2	-O2 -flto	264	661	-	
+volatile_bitfield_aligned	llvm-mos-lto	O3	-O3 -flto	264	661	-	
+volatile_bitfield_aligned	llvm-mos-lto	Os	-Os -flto	264	661	-	
+volatile_bitfield_aligned	sdcc	O1	-	374	1114	334	
+volatile_bitfield_aligned	sdcc	O2	-	374	1114	334	
+volatile_bitfield_aligned	sdcc	O3	--opt-code-speed	374	1114	334	
+volatile_bitfield_aligned	sdcc	Os	--opt-code-size	374	1114	334	
 wide_shift_by_one	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(31): Error: Identifier expected
 wide_shift_by_one	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(31): Error: Identifier expected
 wide_shift_by_one	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(31): Error: Identifier expected
@@ -1231,6 +2431,22 @@ wide_shift_by_one	sdcc	O1	-	2720	4356800	1273983
 wide_shift_by_one	sdcc	O2	-	2720	4356800	1273983	
 wide_shift_by_one	sdcc	O3	--opt-code-speed	2720	4356800	1273983	
 wide_shift_by_one	sdcc	Os	--opt-code-size	2720	4356800	1273983	
+word_array_abs_x	cc65	O1	-	1149	1028874	282643	
+word_array_abs_x	cc65	O2	-O	989	934711	253726	
+word_array_abs_x	cc65	O3	-Oirs	997	894486	247509	
+word_array_abs_x	cc65	Os	-O	989	934711	253726	
+word_array_abs_x	llvm-mos	O1	-O1	595	325982	-	
+word_array_abs_x	llvm-mos	O2	-O2	595	325982	-	
+word_array_abs_x	llvm-mos	O3	-O3	595	325982	-	
+word_array_abs_x	llvm-mos	Os	-Os	595	325982	-	
+word_array_abs_x	llvm-mos-lto	O1	-O1 -flto	677	324865	-	
+word_array_abs_x	llvm-mos-lto	O2	-O2 -flto	579	326007	-	
+word_array_abs_x	llvm-mos-lto	O3	-O3 -flto	579	326007	-	
+word_array_abs_x	llvm-mos-lto	Os	-Os -flto	579	326007	-	
+word_array_abs_x	sdcc	O1	-	805	1098297	312042	
+word_array_abs_x	sdcc	O2	-	805	1098297	312042	
+word_array_abs_x	sdcc	O3	--opt-code-speed	805	1098297	312042	
+word_array_abs_x	sdcc	Os	--opt-code-size	805	1098297	312042	
 word_compare_branches	cc65	O1	-	1400	2091381	570935	
 word_compare_branches	cc65	O2	-O	1239	2078689	567303	
 word_compare_branches	cc65	O3	-Oirs	1240	2066278	565209	
@@ -1263,6 +2479,38 @@ word_compares	sdcc	O1	-	951	523982	146497
 word_compares	sdcc	O2	-	951	523982	146497	
 word_compares	sdcc	O3	--opt-code-speed	951	523982	146497	
 word_compares	sdcc	Os	--opt-code-size	951	523982	146497	
+word_sign_zero_guard	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(51): Error: Expression expected
+word_sign_zero_guard	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(51): Error: Expression expected
+word_sign_zero_guard	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(51): Error: Expression expected
+word_sign_zero_guard	cc65	Os	-O	n/a	n/a	-	n/a: other: cc65: prog.c(51): Error: Expression expected
+word_sign_zero_guard	llvm-mos	O1	-O1	762	30127	-	
+word_sign_zero_guard	llvm-mos	O2	-O2	762	30127	-	
+word_sign_zero_guard	llvm-mos	O3	-O3	786	30044	-	
+word_sign_zero_guard	llvm-mos	Os	-Os	762	30174	-	
+word_sign_zero_guard	llvm-mos-lto	O1	-O1 -flto	830	31211	-	
+word_sign_zero_guard	llvm-mos-lto	O2	-O2 -flto	823	31201	-	
+word_sign_zero_guard	llvm-mos-lto	O3	-O3 -flto	839	31112	-	
+word_sign_zero_guard	llvm-mos-lto	Os	-Os -flto	823	31231	-	
+word_sign_zero_guard	sdcc	O1	-	762	49611	14995	
+word_sign_zero_guard	sdcc	O2	-	762	49611	14995	
+word_sign_zero_guard	sdcc	O3	--opt-code-speed	762	49611	14995	
+word_sign_zero_guard	sdcc	Os	--opt-code-size	762	49611	14995	
+wrapv_overflow_check	cc65	O1	-	n/a	n/a	-	n/a: i64: cc65: prog.c(36): Error: Identifier expected
+wrapv_overflow_check	cc65	O2	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(36): Error: Identifier expected
+wrapv_overflow_check	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64: cc65: prog.c(36): Error: Identifier expected
+wrapv_overflow_check	cc65	Os	-O	n/a	n/a	-	n/a: i64: cc65: prog.c(36): Error: Identifier expected
+wrapv_overflow_check	llvm-mos	O1	-O1	107	473	-	
+wrapv_overflow_check	llvm-mos	O2	-O2	107	473	-	
+wrapv_overflow_check	llvm-mos	O3	-O3	107	473	-	
+wrapv_overflow_check	llvm-mos	Os	-Os	107	473	-	
+wrapv_overflow_check	llvm-mos-lto	O1	-O1 -flto	105	479	-	
+wrapv_overflow_check	llvm-mos-lto	O2	-O2 -flto	73	421	-	
+wrapv_overflow_check	llvm-mos-lto	O3	-O3 -flto	73	421	-	
+wrapv_overflow_check	llvm-mos-lto	Os	-Os -flto	73	421	-	
+wrapv_overflow_check	sdcc	O1	-	649	1923	559	
+wrapv_overflow_check	sdcc	O2	-	649	1923	559	
+wrapv_overflow_check	sdcc	O3	--opt-code-speed	649	1923	559	
+wrapv_overflow_check	sdcc	Os	--opt-code-size	649	1923	559	
 write_through_parameter	cc65	O1	-	1049	15191	4147	
 write_through_parameter	cc65	O2	-O	856	9726	2655	
 write_through_parameter	cc65	O3	-Oirs	988	9955	2866	
@@ -1279,6 +2527,54 @@ write_through_parameter	sdcc	O1	-	725	4998	1448
 write_through_parameter	sdcc	O2	-	725	4998	1448	
 write_through_parameter	sdcc	O3	--opt-code-speed	725	4998	1448	
 write_through_parameter	sdcc	Os	--opt-code-size	725	4998	1448	
+x87_arguments	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(35): Fatal: Floating point type is currently unsupported
+x87_arguments	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(35): Fatal: Floating point type is currently unsupported
+x87_arguments	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(35): Fatal: Floating point type is currently unsupported
+x87_arguments	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(35): Fatal: Floating point type is currently unsupported
+x87_arguments	llvm-mos	O1	-O1	16585	365687	-	
+x87_arguments	llvm-mos	O2	-O2	16489	363843	-	
+x87_arguments	llvm-mos	O3	-O3	16489	363843	-	
+x87_arguments	llvm-mos	Os	-Os	16481	363758	-	
+x87_arguments	llvm-mos-lto	O1	-O1 -flto	16441	365525	-	
+x87_arguments	llvm-mos-lto	O2	-O2 -flto	16305	363001	-	
+x87_arguments	llvm-mos-lto	O3	-O3 -flto	16305	363001	-	
+x87_arguments	llvm-mos-lto	Os	-Os -flto	16297	362918	-	
+x87_arguments	sdcc	O1	-	n/a	n/a	-	wrong: report #2 differs
+x87_arguments	sdcc	O2	-	n/a	n/a	-	wrong: report #2 differs
+x87_arguments	sdcc	O3	--opt-code-speed	n/a	n/a	-	wrong: report #2 differs
+x87_arguments	sdcc	Os	--opt-code-size	n/a	n/a	-	wrong: report #2 differs
+x87rotate	cc65	O1	-	n/a	n/a	-	n/a: float/double: cc65: prog.c(33): Fatal: Floating point type is currently unsupported
+x87rotate	cc65	O2	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(33): Fatal: Floating point type is currently unsupported
+x87rotate	cc65	O3	-Oirs	n/a	n/a	-	n/a: float/double: cc65: prog.c(33): Fatal: Floating point type is currently unsupported
+x87rotate	cc65	Os	-O	n/a	n/a	-	n/a: float/double: cc65: prog.c(33): Fatal: Floating point type is currently unsupported
+x87rotate	llvm-mos	O1	-O1	3219	25412	-	
+x87rotate	llvm-mos	O2	-O2	3219	25412	-	
+x87rotate	llvm-mos	O3	-O3	3219	25412	-	
+x87rotate	llvm-mos	Os	-Os	3811	28101	-	
+x87rotate	llvm-mos-lto	O1	-O1 -flto	3223	25377	-	
+x87rotate	llvm-mos-lto	O2	-O2 -flto	3208	25344	-	
+x87rotate	llvm-mos-lto	O3	-O3 -flto	3208	25344	-	
+x87rotate	llvm-mos-lto	Os	-Os -flto	3199	25313	-	
+x87rotate	sdcc	O1	-	5242	139428	38225	32-bit double, same output
+x87rotate	sdcc	O2	-	5242	139428	38225	32-bit double, same output
+x87rotate	sdcc	O3	--opt-code-speed	5242	139428	38225	32-bit double, same output
+x87rotate	sdcc	Os	--opt-code-size	5242	139428	38225	32-bit double, same output
+zeroed_compound_literal	cc65	O1	-	n/a	n/a	-	n/a: other: cc65: prog.c(44): Error: Expression expected
+zeroed_compound_literal	cc65	O2	-O	n/a	n/a	-	n/a: other: cc65: prog.c(44): Error: Expression expected
+zeroed_compound_literal	cc65	O3	-Oirs	n/a	n/a	-	n/a: other: cc65: prog.c(44): Error: Expression expected
+zeroed_compound_literal	cc65	Os	-O	n/a	n/a	-	n/a: other: cc65: prog.c(44): Error: Expression expected
+zeroed_compound_literal	llvm-mos	O1	-O1	444	29600	-	
+zeroed_compound_literal	llvm-mos	O2	-O2	371	29438	-	
+zeroed_compound_literal	llvm-mos	O3	-O3	371	29438	-	
+zeroed_compound_literal	llvm-mos	Os	-Os	364	29515	-	
+zeroed_compound_literal	llvm-mos-lto	O1	-O1 -flto	448	29612	-	
+zeroed_compound_literal	llvm-mos-lto	O2	-O2 -flto	368	29434	-	
+zeroed_compound_literal	llvm-mos-lto	O3	-O3 -flto	368	29434	-	
+zeroed_compound_literal	llvm-mos-lto	Os	-Os -flto	361	29511	-	
+zeroed_compound_literal	sdcc	O1	-	n/a	n/a	-	n/a: other: sdcc: prog.c:48: error 254: compound literals require ISO C99 or later and are not implemented
+zeroed_compound_literal	sdcc	O2	-	n/a	n/a	-	n/a: other: sdcc: prog.c:48: error 254: compound literals require ISO C99 or later and are not implemented
+zeroed_compound_literal	sdcc	O3	--opt-code-speed	n/a	n/a	-	n/a: other: sdcc: prog.c:48: error 254: compound literals require ISO C99 or later and are not implemented
+zeroed_compound_literal	sdcc	Os	--opt-code-size	n/a	n/a	-	n/a: other: sdcc: prog.c:48: error 254: compound literals require ISO C99 or later and are not implemented
 zz_f	cc65	O1	-	n/a	n/a	-	n/a: i64+float/double: cc65: prog.c(26): Error: Identifier expected
 zz_f	cc65	O2	-O	n/a	n/a	-	n/a: i64+float/double: cc65: prog.c(26): Error: Identifier expected
 zz_f	cc65	O3	-Oirs	n/a	n/a	-	n/a: i64+float/double: cc65: prog.c(26): Error: Identifier expected

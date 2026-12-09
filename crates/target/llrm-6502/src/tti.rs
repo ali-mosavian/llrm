@@ -130,6 +130,17 @@ impl Default for Mos6502 {
 }
 
 impl Tti for Mos6502 {
+    /// DEVIATE 6502-CONSTCOPY-IMM (owner 6502, exit 2026-12-31): the pin's
+    /// default loads a constant copy from its data; here `lda #` per byte is
+    /// shorter (struct_of_bytes_field -O2: 243 B against 293).
+    fn converts_constant_load_to_int_imm(
+        &self,
+        _value: u128,
+        _bits: u32,
+    ) -> bool {
+        true
+    }
+
     /// No jump through a register: `indirectbr` is a `switch` over block
     /// numbers (`IndirectBrExpandPass`).
     fn expands_indirect_br(&self) -> bool {
@@ -297,6 +308,17 @@ impl Tti for Mos6502 {
         1 << 40
     }
 
+    /// DEVIATE ROTATION-6502: see `driver::rotation_trial`. A rotated loop's
+    /// exit merges the guard's values with the loop's, each merged value
+    /// copies on two edges.
+    fn rotation_guard_must_fold_at_size(&self) -> bool {
+        true
+    }
+
+    fn rotation_trial_at_size(&self) -> bool {
+        true
+    }
+
     /// DEVIATE UNROLL-PRICED-OS: see `Tti::unroll_priced_at_size`. Bytes are
     /// first at -Os (`sum4`, a four-trip loop over a global: the loop is 18 B,
     /// the unroll the pin's estimate admits 20 B).
@@ -304,7 +326,11 @@ impl Tti for Mos6502 {
         true
     }
 
-    /// DEVIATE UNROLL-TRIAL (owner llrm-target-6502, exit 2026-12-05): the
+    /// DEVIATE UNROLL-TRIAL (owner llrm-target-6502, exit 2026-12-31; measured
+    /// 2026-12-06, the trial off (an env switch on one binary), 81 programs at
+    /// pad 0: +19,146 B at -Os (19 programs move), +16,020 B at -O1, +12,760 B
+    /// at -O2, +9,113 B at -O3; float_in_place_update +6,518 B,
+    /// int64_division +3,198 B at -Os): the
     /// pin's threshold of 300 counts IR instructions, about 4 a trip of a
     /// small loop; this target counts 15 units a trip (`LLRM_DEBUG=unroll`:
     /// `trips 64, size 15`), so the pin's reach is 300 * 15 / 4 = about 1100

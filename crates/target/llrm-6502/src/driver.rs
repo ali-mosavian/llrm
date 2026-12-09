@@ -280,9 +280,37 @@ pub fn assembly(
     request: &Request,
 ) -> Result<String, String> {
     crate::dagisel::function::take_step_sites();
-    let kept = assembly_flow(text, request)?;
+    let kept = rotation_trial(text, request)?;
     let steps = crate::dagisel::function::take_step_sites();
     long_step_trial(kept, steps, request).map(|done| done.text)
+}
+
+/// DEVIATE ROTATION-6502 (owner 6502, exit 2026-12-31), at -Os: the pin
+/// rotates every loop whose header is small enough. Here an uncounted loop
+/// whose copied guard does not fold stays (RS1), and a module with a counted
+/// one is compiled again with it left, the program of fewer bytes kept (gcc's
+/// `ch_base::copy_headers`). recursive_stack_args 638 B rotated, 534 B left;
+/// loop_fusion 119 B rotated, 923 B left.
+///
+/// Compile time: only such a module compiles twice.
+fn rotation_trial(
+    text: &str,
+    request: &Request,
+) -> Result<Assembled, String> {
+    use llrm_transforms::trial;
+    trial::take_rotated();
+    let kept = assembly_flow(text, request)?;
+    if trial::take_rotated().is_empty() || llrm_support::env_set("LLRM_6502_NO_ROTATION_TRIAL") {
+        return Ok(kept);
+    }
+    let Ok(other) = trial::with_unrotated(|| assembly_flow(text, request)) else {
+        return Ok(kept);
+    };
+    let (kept_bytes, other_bytes) = (image_bytes_of(&kept.text, request)?, image_bytes_of(&other.text, request)?);
+    if llrm_support::env_set("LLRM_DEBUG_TRIAL") {
+        eprintln!("trial rotation: {other_bytes} B unrotated against {kept_bytes} B rotated");
+    }
+    Ok(if trial::chooses_at_size(other_bytes - kept_bytes, None) { other } else { kept })
 }
 
 fn assembly_flow(
@@ -1052,7 +1080,7 @@ fn tail(
     Ok(Assembled { text: equates(&request.platform) + &files + &text + &data.0, clocks, bytes, functions, source })
 }
 
-/// DEVIATE UNROLL-TRIAL (owner llrm-target-6502, exit 2026-12-05): the program
+/// DEVIATE UNROLL-TRIAL (owner llrm-target-6502, exit 2026-12-31): the program
 /// compiled again with every loop under the target's trial size unrolled, kept
 /// if its assembly is priced cheaper. The pin's threshold unrolls a loop by its
 /// own units and by what the loop folds of itself (at most ten trips); an array
@@ -1060,10 +1088,12 @@ fn tail(
 /// a program with a loop the threshold refused is compiled twice, and each
 /// build is written out once: the winner's text is the one priced.
 ///
-/// DEVIATE UNROLL-TRIAL-TIME (owner llrm-target-6502, exit 2026-12-05): the
-/// second compile costs a program with a candidate loop about 2.5x (the 43 of
-/// 176 corpus programs that have one); the corpus total is +16.9% at -O2 and
-/// +27.7% at -Os in user-mode instructions, the median program unchanged.
+/// DEVIATE UNROLL-TRIAL-TIME (owner llrm-target-6502, exit 2026-12-31): a
+/// program with a candidate loop is compiled twice. Measured 2026-12-06, the
+/// trial off (an env switch on one binary), user-mode instructions of `llrm-cc
+/// -S` over the 81 programs: -Os 8,855.56 G with, 8,855.57 G without; -O2
+/// 2,657.12 G both: no measurable cost on the programs themselves. The trial's
+/// size effect (+9,113 to +19,146 B without it) is under UNROLL-TRIAL.
 fn trial_unrolled(
     built: Program,
     assembled: Option<Assembled>,

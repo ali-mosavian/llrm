@@ -190,6 +190,163 @@ b1:
     assert_eq!(run(&module, "main", &[3]), Val::Int { bits: 10, width: 16 });
 }
 
+const PICK: &str = "define internal i16 @pick(i1 %w, i16 %v) {
+b1:
+  br i1 %w, label %b2, label %b3
+
+b2:
+  %a = add i16 %v, 1
+  br label %b4
+
+b3:
+  %m = mul i16 %v, 3
+  br label %b4
+
+b4:
+  %r = phi i16 [ %a, %b2 ], [ %m, %b3 ]
+  ret i16 %r
+}
+";
+
+/// The copy of a callee called with a constant condition kept both arms and
+/// the phi (`br i1 true`, a dead `mul`) for the Simplify list, 60 of the 103
+/// instructions `exec_i_ld_a1f` held after its inlining (QB, m32 -O2) where
+/// the pin's `CloneAndPruneFunctionInto` left 43.
+#[test]
+fn test_a_constant_condition_prunes_the_arm_it_kills_from_the_copy() {
+    let mut module = parsed(&format!(
+        "{PICK}
+define i16 @main(i16 %x) {{
+b1:
+  %r = call i16 @pick(i1 true, i16 %x)
+  ret i16 %r
+}}
+"
+    ));
+    assert!(inline_into(&mut module, "main", 1));
+    let text = printed(&module);
+    let main = &text[text.find("define i16 @main").expect("main")..];
+    for gone in ["mul", "phi", "br i1", "b3"] {
+        assert!(!main.contains(gone), "{gone} stays in {main}");
+    }
+    assert!(main.contains("add i16 %x, 1"), "{main}");
+    assert_eq!(run(&module, "main", &[5]), Val::Int { bits: 6, width: 16 });
+}
+
+/// The same callee with a variable condition is copied whole.
+#[test]
+fn test_a_variable_condition_keeps_both_arms_of_the_copy() {
+    let mut module = parsed(&format!(
+        "{PICK}
+define i16 @main(i1 %w, i16 %x) {{
+b1:
+  %r = call i16 @pick(i1 %w, i16 %x)
+  ret i16 %r
+}}
+"
+    ));
+    assert!(inline_into(&mut module, "main", 1));
+    let text = printed(&module);
+    let main = &text[text.find("define i16 @main").expect("main")..];
+    for kept in ["mul", "phi", "br i1 %w"] {
+        assert!(main.contains(kept), "{kept} gone from {main}");
+    }
+    let run = |w, x| {
+        interpret::run(&module, "main", vec![Val::Int { bits: w, width: 1 }, Val::Int { bits: x, width: 16 }], 10_000)
+    };
+    assert_eq!(run(1, 5).expect("runs"), Val::Int { bits: 6, width: 16 });
+    assert_eq!(run(0, 5).expect("runs"), Val::Int { bits: 15, width: 16 });
+}
+
+/// A call in the arm a constant kills went into the plan with the rest of the
+/// copy; it is not left behind with the dead arm.
+#[test]
+fn test_a_call_of_the_pruned_arm_goes_with_it() {
+    let mut module = parsed(
+        "define internal i16 @heavy(i16 %v) {
+b1:
+  %p = mul i16 %v, 7
+  %q = add i16 %p, 9
+  ret i16 %q
+}
+
+define internal i16 @pick(i1 %w, i16 %v) {
+b1:
+  br i1 %w, label %b2, label %b3
+
+b2:
+  %a = add i16 %v, 1
+  br label %b4
+
+b3:
+  %h = call i16 @heavy(i16 %v)
+  br label %b4
+
+b4:
+  %r = phi i16 [ %a, %b2 ], [ %h, %b3 ]
+  ret i16 %r
+}
+
+define i16 @main(i16 %x) {
+b1:
+  %r = call i16 @pick(i1 true, i16 %x)
+  ret i16 %r
+}
+",
+    );
+    assert!(inline_into(&mut module, "main", 1));
+    let text = printed(&module);
+    let main = &text[text.find("define i16 @main").expect("main")..];
+    for gone in ["call", "mul", "phi", "br i1"] {
+        assert!(!main.contains(gone), "{gone} stays in {main}");
+    }
+    assert_eq!(run(&module, "main", &[5]), Val::Int { bits: 6, width: 16 });
+}
+
+/// A switch on a constant takes its case.
+#[test]
+fn test_a_constant_switch_prunes_the_cases_it_does_not_take() {
+    let mut module = parsed(
+        "define internal i16 @pick(i16 %k, i16 %v) {
+b1:
+  switch i16 %k, label %b4 [
+    i16 0, label %b2
+    i16 1, label %b3
+  ]
+
+b2:
+  %a = add i16 %v, 1
+  br label %b5
+
+b3:
+  %m = mul i16 %v, 3
+  br label %b5
+
+b4:
+  %s = sub i16 %v, 4
+  br label %b5
+
+b5:
+  %r = phi i16 [ %a, %b2 ], [ %m, %b3 ], [ %s, %b4 ]
+  ret i16 %r
+}
+
+define i16 @main(i16 %x) {
+b1:
+  %r = call i16 @pick(i16 1, i16 %x)
+  ret i16 %r
+}
+",
+    );
+    assert!(inline_into(&mut module, "main", 1));
+    let text = printed(&module);
+    let main = &text[text.find("define i16 @main").expect("main")..];
+    for gone in ["switch", "phi", "add i16 %x, 1", "sub i16"] {
+        assert!(!main.contains(gone), "{gone} stays in {main}");
+    }
+    assert_eq!(run(&module, "main", &[5]), Val::Int { bits: 15, width: 16 });
+}
+
 /// Value ids number each function's arena from zero: the caller's actual
 /// and the callee's unrelated definition share an id.
 #[test]

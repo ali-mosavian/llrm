@@ -284,6 +284,37 @@ pub fn forget_wide_commuted() {
     WIDE_COMMUTED.with(|a| a.set(false));
 }
 
+thread_local! {
+    /// The routines the function being written calls that its module defines.
+    static OWN_ROUTINES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The callees of `function` that `defines` says its module defines.
+pub fn own_routines(
+    function: &MFunction<Class>,
+    defines: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let calls = function.blocks.iter().flat_map(|block| &block.insts).filter(|inst| inst.kind == Kind::Op("JSR"));
+    calls
+        .filter_map(|inst| match inst.operands.first() {
+            Some(Operand::Symbol(name, _)) if defines(name) => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `f` with `own`, the module's own routines, kept by name: a compact variant
+/// replaces the runtime's routine, never one the module defines.
+pub fn with_own_routines<R>(
+    own: Vec<String>,
+    f: impl FnOnce() -> R,
+) -> R {
+    let before = OWN_ROUTINES.with(|a| a.replace(own));
+    let result = f();
+    OWN_ROUTINES.with(|a| a.replace(before));
+    result
+}
+
 /// `f` with the 16-bit divisions calling the compact routines at speed too:
 /// a module takes them where the clocks the speed routines save are not worth
 /// their bytes (`select::module_text`).
@@ -425,8 +456,10 @@ pub fn shared_save_gain(n: u32) -> i64 {
 fn runtime_clobbers(callee: &str) -> Option<std::sync::Arc<std::collections::BTreeSet<RegId>>> {
     // the size levels call the compact variant in its place
     let mut cells = crate::routines::cells_named(callee)?;
-    if let Some(compact) = crate::routines::compact_variant(callee) {
-        cells.extend(crate::routines::cells_named(compact)?);
+    for variant in [crate::routines::compact_variant, crate::routines::compact_bytes_variant] {
+        if let Some(compact) = variant(callee) {
+            cells.extend(crate::routines::cells_named(compact)?);
+        }
     }
     let mut set: std::collections::BTreeSet<RegId> = [reg::A, reg::X, reg::Y].into_iter().collect();
     set.extend(cells.iter().map(|&n| rc(n)));
@@ -3665,15 +3698,19 @@ fn narrow_remainder_calls(function: &mut MFunction<Class>) {
     }
 }
 
-/// At size, a call of a runtime routine that has a compact variant calls it
-/// (`routines.toml`'s `[compact]`).
-fn call_compact_routines(function: &mut MFunction<Class>) {
+/// A call of a runtime routine that has a compact variant in `variant`'s table
+/// calls it (`routines.toml`'s `[compact]` and `[compact_bytes]`).
+fn call_compact_routines(
+    function: &mut MFunction<Class>,
+    variant: fn(&str) -> Option<&'static str>,
+) {
     for inst in function.blocks.iter_mut().flat_map(|block| &mut block.insts) {
         if inst.kind != Kind::Op("JSR") {
             continue;
         }
         if let Some(Operand::Symbol(name, _)) = inst.operands.first_mut()
-            && let Some(compact) = crate::routines::compact_variant(name)
+            && let Some(compact) = variant(name)
+            && !OWN_ROUTINES.with(|own| own.borrow().iter().any(|one| one == name))
         {
             *name = compact.to_owned();
         }
@@ -4685,7 +4722,10 @@ fn emit_with<const STACK: bool>(
     if (TUNING.with(|t| t.get()) == Tuning::SIZE && !SIZE_FAST_DIVISION16.with(|c| c.get()))
         || COMPACT_DIVISION16.with(|c| c.get())
     {
-        call_compact_routines(&mut function);
+        call_compact_routines(&mut function, crate::routines::compact_variant);
+    }
+    if TUNING.with(|t| t.get()).bytes_counted {
+        call_compact_routines(&mut function, crate::routines::compact_bytes_variant);
     }
     keep_carry_in_c(&mut function);
     // `LLRM_6502_NO_LICM` is the kill switch, for an A/B of one binary
@@ -5096,28 +5136,20 @@ fn emit_with<const STACK: bool>(
                         };
                     writeln!(out, "  {} {callee}{entry}{glued}", if jump { "jmp" } else { "jsr" }).unwrap()
                 }
-                // return address, then target-1, then rts into the callee; its
-                // own rts lands on the label
+                // the return address (the label less one, as `rts` adds one),
+                // then `jmp` through the pointer's two zero-page cells: the
+                // callee's own `rts` lands on the label. llvm-mos reaches the
+                // same jump with `jsr __call_indir`; no cell is spent on a
+                // scratch and no target-1 is computed
                 (Kind::Op("JSRI"), _) => {
                     made += 1;
-                    let (lo, hi) = (register_name(lane(regs[0], 0)), register_name(lane(regs[0], 1)));
-                    // an argument in `a` waits in `y`; one in `x` rules `x` out
-                    // as the scratch, and the borrow of
-                    // target-1 comes from `cmp #1`
-                    let (in_a, in_x) = (regs[1..].contains(&reg::A), regs[1..].contains(&reg::X));
-                    let (keep, restore) = if in_a { ("  tay\n", "  tya\n") } else { ("", "") };
-                    let target = if in_x {
-                        format!(
-                            "  lda {lo}\n  cmp #1\n  lda {hi}\n  sbc #0\n  pha\n  lda {lo}\n  sec\n  sbc #1\n  pha\n"
-                        )
-                    } else {
-                        let push_low = if cmos { "phx" } else { "txa\n  pha" };
-                        format!("  lda {lo}\n  sec\n  sbc #1\n  tax\n  lda {hi}\n  sbc #0\n  pha\n  {push_low}\n")
-                    };
+                    let lo = register_name(lane(regs[0], 0));
+                    // an argument in `a` waits in `y`
+                    let (keep, restore) = if regs[1..].contains(&reg::A) { ("  tay\n", "  tya\n") } else { ("", "") };
                     let name = &function.name;
                     writeln!(
                         out,
-                        "{keep}  lda #>(_ci_{name}_{made}-1)\n  pha\n  lda #<(_ci_{name}_{made}-1)\n  pha\n{target}{restore}  rts\n_ci_{name}_{made}:"
+                        "{keep}  lda #>(_ci_{name}_{made}-1)\n  pha\n  lda #<(_ci_{name}_{made}-1)\n  pha\n{restore}  jmp ({lo})\n_ci_{name}_{made}:"
                     )
                     .unwrap();
                 }

@@ -123,10 +123,19 @@ pub fn module(
     width: Width,
 ) -> Result<llrm_mir::module::Module, String> {
     let mut module = parsed(text, width)?;
-    // No `atomics` feature: the pin's `LowerAtomicPass` makes the accesses
-    // plain.
-    llrm_mir::atomic::lowered_single_thread(&mut module)?;
+    atomics_prepared(&mut module)?;
     Ok(module)
+}
+
+/// The atomics as selection takes them. `CoalesceFeaturesAndStripAtomics`: the
+/// module has the features of all its functions; without `atomics` the pin's
+/// `LowerAtomicPass` makes them plain accesses. With it they are the calls the
+/// builder makes atomic nodes of.
+fn atomics_prepared(module: &mut llrm_mir::module::Module) -> Result<(), String> {
+    let atomics = module
+        .functions()
+        .any(|(_, _, function)| crate::features::Features::of(function).is_ok_and(|features| features.has("atomics")));
+    if atomics { llrm_mir::atomic::hidden(module) } else { llrm_transforms::loweratomic::lowered(module) }
 }
 
 /// `text` as MIR, its layout checked against wasm's.
@@ -169,7 +178,7 @@ fn prepared(
     // `PreISelIntrinsicLowering` runs `LowerConstantIntrinsics` at every level;
     // at -O0 the mid-end has not.
     llrm_transforms::lowerconstantintrinsics::module_lowered(&mut module)?;
-    llrm_mir::atomic::lowered_single_thread(&mut module)?;
+    atomics_prepared(&mut module)?;
     crate::fix_function_bitcasts::fix(&mut module)?;
     if options.exception_model == crate::dag::ExceptionModel::Wasm {
         crate::eh_reentry::reentry(&mut module)?;
@@ -308,6 +317,17 @@ fn data(
             out.undefined.push(name);
             continue;
         };
+        // `emitSpecialLLVMGlobal`: neither list is laid out; the linker keeps
+        // what `llvm.used` names.
+        if globals::is_compiler_only(&name) {
+            if name == "llvm.used" {
+                out.retained = globals::used_entries(module, &layout, initializer)?
+                    .into_iter()
+                    .map(|member| symbol_name(module.global(member)))
+                    .collect();
+            }
+            continue;
+        }
         let constructors = name == "llvm.global_ctors" && global.linkage == Linkage::Appending;
         if !constructors
             && !matches!(
