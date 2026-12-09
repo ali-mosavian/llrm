@@ -889,6 +889,13 @@ impl Tti for X86 {
         self.vector_values()
     }
 
+    /// `preferEpilogueVectorization` is `getMaxInterleaveFactor > 1`: 2 here.
+    /// The remainder of a 700-trip VF 16 IC 2 loop is 7 vectors of 4 bytes in
+    /// the pin, 28 scalar trips here (memory_expansion -O3 +34.8k B).
+    fn vectorizes_epilogues(&self) -> bool {
+        self.vector_values()
+    }
+
     /// With the bandwidth deviation: it widens a chain to a lane count its
     /// model prices as `<8 x i64>`.
     fn narrows_induction_chains(&self) -> bool {
