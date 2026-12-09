@@ -10,7 +10,7 @@
 //!
 //! # Translated
 //! `ScalarizeVecRes_BUILD_VECTOR`, `_LOAD`, `_BinOp`, `_TernaryOp`,
-//! `_UnaryOp`, `_SETCC`, `_VSELECT`, `_INSERT_VECTOR_ELT`,
+//! `_UnaryOp`, `_SETCC`, `_VSELECT`, `_SELECT`, `_INSERT_VECTOR_ELT`,
 //! `_EXTRACT_SUBVECTOR`, `_BITCAST`, `_SCALAR_TO_VECTOR`, `_VECTOR_SHUFFLE`;
 //! `ScalarizeVecOp_STORE`, `_EXTRACT_VECTOR_ELT`, `_CONCAT_VECTORS`,
 //! `_VECREDUCE`, `_BITCAST`, all of
@@ -116,6 +116,10 @@ impl TypeLegalizer<'_> {
                 let condition = self.fitted(mask, EVT::I1);
                 let (then, other) = (self.lane_zero(ops[1]), self.lane_zero(ops[2]));
                 self.dag.get_node(ISD::Select, element, &[condition, then, other])
+            }
+            ISD::Select => {
+                let (then, other) = (self.lane_zero(ops[1]), self.lane_zero(ops[2]));
+                self.dag.get_node(ISD::Select, element, &[ops[0], then, other])
             }
             ISD::ExtractSubvector => self.dag.get_node(ISD::ExtractElement, element, &[ops[0], ops[1]]),
             ISD::BitCast => {

@@ -1045,10 +1045,17 @@ impl Builder<'_> {
     /// `EVT::getVectorVT` of a whole-byte lane: the type legalizer widens a
     /// lane count no `MVT` has to the next power of two, and splits a power of
     /// two (`<64 x i32>`) to the vectors a register class holds.
+    ///
+    /// A target with no vector register takes any lane count: the legalizer
+    /// takes the vector apart (`<1 x i32>` was refused).
     fn vector_type(
+        &self,
         lane: MVT,
         count: u32,
     ) -> Option<EVT> {
+        if self.target.legal_vectors.is_empty() {
+            return Some(EVT::vector(lane, count));
+        }
         if let Some(vector) = MVT::vector(lane, count) {
             return Some(EVT::Simple(vector));
         }
@@ -1086,12 +1093,12 @@ impl Builder<'_> {
                     // A lane count no `MVT` has (`<3 x i8>`) is an extended
                     // vector type: the type legalizer widens it.
                     Type::Int(bits) => MVT::integer(*bits)
-                        .and_then(|lane| Self::vector_type(lane, *count))
+                        .and_then(|lane| self.vector_type(lane, *count))
                         .ok_or(Refused("vector with no register class")),
                     // `v4f32`, `v2f64`
                     Type::Float(kind @ (llrm_mir::types::FloatKind::Float | llrm_mir::types::FloatKind::Double)) => {
                         let lane = if matches!(kind, llrm_mir::types::FloatKind::Float) { MVT::F32 } else { MVT::F64 };
-                        Self::vector_type(lane, *count).ok_or(Refused("vector with no register class"))
+                        self.vector_type(lane, *count).ok_or(Refused("vector with no register class"))
                     }
                     _ => Err(Refused("vector with no register class")),
                 }

@@ -17,7 +17,8 @@
 //! `SplitVecOp_EXTRACT_VECTOR_ELT` (a constant index), `SplitVecOp_VECREDUCE`,
 //! `SplitVecRes_CONCAT_VECTORS`, `SplitVecRes_EXTRACT_SUBVECTOR`,
 //! `SplitVecOp_EXTRACT_SUBVECTOR` (a piece inside one half, or the high half),
-//! `SplitVecRes_ExtendOp`, all of
+//! `SplitVecRes_ExtendOp`, `SplitVecRes_SCALAR_TO_VECTOR`,
+//! `SplitVecRes_BITCAST`, `SplitVecOp_BITCAST`, `SplitRes_Select`, all of
 //! [LegalizeVectorTypes.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/LegalizeVectorTypes.cpp).
 //!
 //! DEVIATE SV1 arm64 2026-12-31 (closes when ours is at or under the pin at Os
@@ -341,6 +342,18 @@ impl TypeLegalizer<'_> {
             }
             ISD::SetCC => self.split_setcc(value).ok_or_else(|| unsupported("split compare"))?,
             ISD::VSelect => self.split_vselect(value, lo_vt, hi_vt).ok_or_else(|| unsupported("split select"))?,
+            // `SplitRes_Select`, one condition for the whole vector: it picks
+            // each half.
+            ISD::Select => {
+                let (condition, then, other) =
+                    (self.dag.operand(value, 0), self.dag.operand(value, 1), self.dag.operand(value, 2));
+                let (then_lo, then_hi) = self.split_vector(then);
+                let (other_lo, other_hi) = self.split_vector(other);
+                (
+                    self.dag.get_node(ISD::Select, lo_vt, &[condition, then_lo, other_lo]),
+                    self.dag.get_node(ISD::Select, hi_vt, &[condition, then_hi, other_hi]),
+                )
+            }
             // `SplitVecRes_CONCAT_VECTORS`: the first operands, then the rest.
             ISD::ConcatVectors => {
                 let ops = self.dag.node(value).ops.clone();

@@ -10,7 +10,7 @@ fn without_vector_registers_a_vector_is_computed_lane_by_lane() {
     let dir = std::env::temp_dir().join(format!("llrm-wasm-vector-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let ir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ir/vector_lowered.ll");
-    for level in ["-O0", "-O2"] {
+    for level in ["-O0", "-O1", "-O2", "-O3", "-Os"] {
         let made = Command::new(env!("CARGO_BIN_EXE_llrm-wasm-llc"))
             .args([level, "-filetype=obj", "-o"])
             .arg(dir.join("f.o"))
@@ -53,6 +53,9 @@ fn without_vector_registers_a_vector_is_computed_lane_by_lane() {
                const both = [...into, ...other];
                const s = [3, 6, 0, 2].map((i) => both[i]);
                check('pick', lanes(R, 4, 4), s.map((x, i) => x < other[i] ? x : four[i]));
+               e.either(P, Q, R);
+               check('either', lanes(R, 4, 4), (a[0] < b[0] ? a : b).slice(0, 4));
+               check('one', [view.getInt32(R + 16, true)], [(b[0] + b[0]) | 0]);
                e.odd(P, Q, R);
                check('odd', lanes(R, 3, 4), [0, 1, 2].map((i) => (a[i] - b[i]) | 0));
                e.convert(P, Q, R);

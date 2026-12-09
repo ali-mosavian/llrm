@@ -43,10 +43,8 @@ pub enum TypeAction {
     /// A float with no register class (`TypeSoftenFloat`): it travels as the
     /// integer of its width and its operations are library calls.
     SoftenFloat,
-    /// A vector type no register class holds (`TypeScalarizeVector` and its
-    /// split/widen kin; the DEVIATE SD13 subset only names it): the builder
-    /// never creates such a value, it lowers a vector IR type this way only
-    /// where the target lists the vector as a register class.
+    /// A one-lane vector no register class holds (`TypeScalarizeVector`): the
+    /// type legalizer makes it its element.
     ScalarizeVector,
     /// A vector of two or more lanes no register class holds, whose half does
     /// or splits again (`TypeSplitVector`): the type legalizer makes two

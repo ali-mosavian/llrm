@@ -44,6 +44,22 @@ define void @pick(ptr %p, ptr %q, ptr %r) {
   ret void
 }
 
+; one condition for the whole vector, and a vector of one lane
+define void @either(ptr %p, ptr %q, ptr %r) {
+  %a = load <4 x i32>, ptr %p, align 4
+  %b = load <4 x i32>, ptr %q, align 4
+  %x = extractelement <4 x i32> %a, i32 0
+  %y = extractelement <4 x i32> %b, i32 0
+  %c = icmp slt i32 %x, %y
+  %v = select i1 %c, <4 x i32> %a, <4 x i32> %b
+  store <4 x i32> %v, ptr %r, align 4
+  %one = load <1 x i32>, ptr %q, align 4
+  %two = add <1 x i32> %one, %one
+  %at = getelementptr i8, ptr %r, i32 16
+  store <1 x i32> %two, ptr %at, align 4
+  ret void
+}
+
 ; an odd lane count, loaded and stored as a quadword and a word
 define void @odd(ptr %p, ptr %q, ptr %r) {
   %a = load <3 x i32>, ptr %p
