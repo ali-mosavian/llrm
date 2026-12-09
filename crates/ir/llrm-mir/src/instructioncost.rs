@@ -26,11 +26,11 @@ use crate::datalayout::DataLayout;
 use crate::intrinsics::Intrinsic;
 use crate::module::{Function, GlobalValue, InstId, Linkage, Operand, ValueDef, ValueId};
 use crate::opcode::{BinaryOp, CastOp, Flags, Opcode};
-use crate::tti::{LaneOp, VectorInstrContext};
 use crate::tti::{
     AddressBase, AddressForm, ArithOp, CastKind, CmpSel, Cost, CostKind, ExtOperand, ExtUser, MemoryOp, OperandInfo,
     Predicate, Tti, Ty, VectorTy,
 };
+use crate::tti::{LaneOp, VectorInstrContext};
 use crate::types::{Type, TypeId};
 
 /// `TTI::getOperandInfo`: what is known of an operand's value.
@@ -408,10 +408,17 @@ fn lane_cost(
         )
     };
     let stored = || {
-        operation.result.is_some_and(|value| {
-            let users: Vec<_> = function.users(value).iter().collect();
-            matches!(users[..], [one] if one.index == 0 && matches!(function.instruction(one.user).opcode, Opcode::Store { .. }))
-        })
+        operation
+            .result
+            .is_some_and(
+                |value| {
+                    let users: Vec<_> = function.users(value).iter().collect();
+                    matches!(
+                        users[..],
+                        [one] if one.index == 0 && matches!(function.instruction(one.user).opcode, Opcode::Store { .. })
+                    )
+                },
+            )
     };
     let hint = match op {
         LaneOp::Insert if loads(operands[1]) => VectorInstrContext::Load,
@@ -419,7 +426,10 @@ fn lane_cost(
         _ => VectorInstrContext::None,
     };
     let into_poison = op == LaneOp::Insert
-        && matches!(operands[0], Operand::Constant(c) if matches!(context.get(c).kind, ConstantKind::Poison));
+        && matches!(
+            operands[0],
+            Operand::Constant(c) if matches!(context.get(c).kind, ConstantKind::Poison)
+        );
     tti.vector_instr_cost(op, vector_of(context, ty)?, index, into_poison, hint, kind)
 }
 
