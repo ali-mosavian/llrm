@@ -4123,6 +4123,11 @@ impl Builder<'_> {
         }
         self.dag.lines[at] = crate::backend::isel::dbg_line(self.module, self.function, inst).filter(|at| at.line != 0);
         self.dag.inst_order.push((inst, self.dag.cur_order));
+        for object in self.info.first_uses.get(&inst).cloned().unwrap_or_default() {
+            if let Some(index) = self.info.static_allocas.get(&object).copied() {
+                self.lifetime_node(index, true);
+            }
+        }
         if self.prelowered.contains(&inst)
             || self.info.prezeroed.contains(&inst)
             || self.info.elided_stores.contains(&inst)

@@ -36,3 +36,20 @@ fn a_vector_halving_is_one_usra_and_one_sshr() {
     assert_eq!(text.matches("usra").count(), 1, "{text}");
     assert_eq!(text.matches("sshr").count(), 1, "{text}");
 }
+
+/// Where a scalar divide is kept for size, a vector's was kept too and
+/// unrolled to two `sdiv`s and four moves (stft_fixed -Os, 1,007 B against
+/// gcc's 991). The pin expands it at `minsize`: `llc -O2` (d1106deb71cc)
+/// prints one `usra`, one `sshr`, no `sdiv`.
+#[test]
+fn a_vector_halving_at_minsize_is_not_unrolled() {
+    let text = assembly(
+        "define void @f(ptr %p, ptr %q) minsize optsize {\n\
+         \x20 %x = load <2 x i64>, ptr %p, align 16\n\
+         \x20 %d = sdiv <2 x i64> %x, <i64 2, i64 2>\n\
+         \x20 store <2 x i64> %d, ptr %q, align 16\n\
+         \x20 ret void\n}\n",
+    );
+    assert!(!text.contains("sdiv"), "{text}");
+    assert_eq!(text.matches("sshr").count(), 1, "{text}");
+}

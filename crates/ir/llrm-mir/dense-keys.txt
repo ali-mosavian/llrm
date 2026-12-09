@@ -3,7 +3,7 @@
 crates/codegen/llrm-codegen/src/backend/ehprepare.rs	12
 crates/codegen/llrm-codegen/src/backend/isel.rs	42
 crates/codegen/llrm-codegen/src/backend/isel/matcher.rs	4
-crates/codegen/llrm-codegen/src/backend/lifetimes.rs	9
+crates/codegen/llrm-codegen/src/backend/lifetimes.rs	1
 crates/frontends/bcobj/src/emit.rs	5
 crates/ir/llrm-mir/src/interpret.rs	2
 crates/ir/llrm-mir/src/lint.rs	3
