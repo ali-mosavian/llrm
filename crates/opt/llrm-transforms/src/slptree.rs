@@ -804,9 +804,19 @@ impl Builder<'_, '_, '_> {
         let mut insts = Vec::with_capacity(unique.len());
         for lane in &unique {
             match self.inst_of(*lane) {
-                Some(inst) if !self.made.contains_key(&inst) => insts.push(inst),
-                _ => return self.gather(lanes, lane_ty),
+                Some(inst) => insts.push(inst),
+                None => return self.gather(lanes, lane_ty),
             }
+        }
+        // `getScalarsVectorizationLegality`: lanes that are all lanes of one
+        // entry are a shuffle of its vector ("full overlap"); a bundle that
+        // shares some lanes with entries is made, the scalar in each.
+        if self
+            .entries
+            .iter()
+            .any(|entry| entry.kind != Kind::Gather && insts.iter().all(|inst| entry.insts.contains(inst)))
+        {
+            return self.gather(lanes, lane_ty);
         }
         // A bundle stands in one block; the tree may span several.
         let home = self.function.parent(insts[0]);
@@ -900,8 +910,11 @@ impl Builder<'_, '_, '_> {
             insert: None,
             source: None,
         });
+        // The first entry of a scalar makes it (`getTreeEntries(V).front()`).
         for inst in &insts {
-            self.made.insert(*inst, entry);
+            if !self.made.contains_key(inst) {
+                self.made.insert(*inst, entry);
+            }
         }
         if let Some((blocks, columns)) = phi_columns {
             self.entries[entry].blocks = blocks;
@@ -1530,7 +1543,9 @@ fn made_of(tree: &Tree) -> IdMap<InstId, usize> {
     for (at, entry) in tree.entries.iter().enumerate() {
         if entry.kind != Kind::Gather {
             for inst in &entry.insts {
-                made.insert(*inst, at);
+                if !made.contains_key(inst) {
+                    made.insert(*inst, at);
+                }
             }
         }
     }
@@ -2065,7 +2080,7 @@ fn entry_costs(
     let context = unit.context;
     let mut costs: Vec<(i64, i64)> = Vec::with_capacity(tree.entries.len());
     for (at, entry) in tree.entries.iter().enumerate() {
-        let Some(priced) = entry_cost(unit, function, tree, entry, store_align, tti) else {
+        let Some(priced) = entry_cost(unit, function, tree, at, entry, store_align, tti) else {
             llrm_support::debug!("slp", "entry {:?} x{}: not priced", entry.kind, entry.lanes.len());
             return None;
         };
@@ -2178,6 +2193,7 @@ fn entry_cost(
     unit: &MemUnit,
     function: &Function,
     tree: &Tree,
+    at: usize,
     entry: &Entry,
     store_align: u64,
     tti: &dyn Tti,
@@ -2188,7 +2204,17 @@ fn entry_cost(
         let lane = lane_ty_of(context, entry.lane_ty)?;
         let count = entry.lanes.len() as u32;
         let vector = VectorTy { lane, count };
-        let n = i64::from(count);
+        // `getEntryCost`'s `UsedScalars`: a scalar in several entries saves
+        // its cost in the first only.
+        let counted: Vec<InstId> = entry
+            .insts
+            .iter()
+            .copied()
+            .filter(|inst| {
+                !tree.entries[..at].iter().any(|before| before.kind != Kind::Gather && before.insts.contains(inst))
+            })
+            .collect();
+        let n = counted.len() as i64;
         let valid = |cost: llrm_mir::tti::Cost| cost.valid.then_some(cost.value);
         let entry_cost = match &entry.kind {
             Kind::Store => {
@@ -2246,7 +2272,7 @@ fn entry_cost(
                 let from = lane_ty_of(context, *source)?;
                 let wide = valid(tti.vector_cast_cost(cast, vector, VectorTy { lane: from, count }, kind)?)?;
                 let mut scalars = 0;
-                for &inst in &entry.insts {
+                for &inst in &counted {
                     scalars += scalar_cast_cost(tti, function, inst, cast, lane, from, kind)?;
                 }
                 wide - scalars
@@ -2773,6 +2799,9 @@ fn erase_unread(
     function: &mut Function,
     mut doomed: Vec<InstId>,
 ) {
+    // A scalar in two entries is listed twice.
+    let mut seen = IdSet::new();
+    doomed.retain(|inst| seen.insert(*inst));
     loop {
         let before = doomed.len();
         doomed.retain(|inst| {

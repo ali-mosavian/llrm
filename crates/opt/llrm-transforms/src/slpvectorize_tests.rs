@@ -748,3 +748,33 @@ store float %p0, ptr %c, align 4\n  store float %p1, ptr %c1, align 4\n  ret voi
     let text = crate::testing::printed(&module);
     assert_eq!(text.matches("fmul <2 x float>").count(), 1, "{text}");
 }
+
+/// nbody_single -O3 (x86_64): a scalar that is a lane of two bundles failed
+/// the whole tree (DEVIATE SLP1), so its 2-lane trees stayed scalar (+25k
+/// executed instructions, 677,510 against the pin's 652,503). The pin keeps
+/// the scalar in both entries: here `x1` is in `(x0, x1)` and in `(x1, x2)`,
+/// three `<2 x float>` multiplies and one add.
+#[test]
+fn a_scalar_in_two_bundles_still_makes_both_vectors_on_x86_64() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(
+        "define void @f(ptr noalias %a, ptr noalias %b, ptr noalias %c, ptr noalias %o) {\nentry:\n  \
+%a1p = getelementptr float, ptr %a, i64 1\n  %a2p = getelementptr float, ptr %a, i64 2\n  \
+%b1p = getelementptr float, ptr %b, i64 1\n  %b2p = getelementptr float, ptr %b, i64 2\n  \
+%c1p = getelementptr float, ptr %c, i64 1\n  %o1p = getelementptr float, ptr %o, i64 1\n  \
+%a0 = load float, ptr %a, align 4\n  %a1 = load float, ptr %a1p, align 4\n  %a2 = load float, ptr %a2p, align 4\n  \
+%b0 = load float, ptr %b, align 4\n  %b1 = load float, ptr %b1p, align 4\n  %b2 = load float, ptr %b2p, align 4\n  \
+%c0 = load float, ptr %c, align 4\n  %c1 = load float, ptr %c1p, align 4\n  \
+%x0 = fmul float %a0, %b0\n  %x1 = fmul float %a1, %b1\n  %x2 = fmul float %a2, %b2\n  \
+%w0 = fmul float %x1, %c0\n  %w1 = fmul float %x2, %c1\n  \
+%r0 = fadd float %x0, %w0\n  %r1 = fadd float %x1, %w1\n  \
+store float %r0, ptr %o, align 4\n  store float %r1, ptr %o1p, align 4\n  ret void\n}\n",
+    );
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("fmul <2 x float>").count(), 3, "{text}");
+    assert_eq!(text.matches("fadd <2 x float>").count(), 1, "{text}");
+}
