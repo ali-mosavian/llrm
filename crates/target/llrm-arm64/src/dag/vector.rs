@@ -23,6 +23,7 @@ use llrm_codegen::backend::selectiondag::SDValue;
 use llrm_codegen::backend::selectiondag::SelectionDAG;
 use llrm_codegen::backend::selectiondag::isd::{CondCode, ISD};
 use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
+use llrm_codegen::backend::selectiondag::{LoadExt, NodeData};
 use llrm_dagisel::generated::aarch64::ids::isd as aarch64_isd;
 
 /// `AArch64_AM::isAdvSIMDModImmType<n>`: whether the 64-bit pattern (two equal
@@ -567,14 +568,17 @@ pub fn truncate_combine(
 /// ([L22164](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L22164)):
 /// "If "v2i32 DUP(x)" and "v4i32 DUP(x)" both exist, use an extract from the
 /// 128bit vector version." DEVIATE MUL3 arm64 2026-12-15 (closes when class row
-/// VEC lands): the `DUP` of a load, of a float compare or of an extracted lane,
-/// and `performPostLD1Combine`, are not translated.
+/// VEC lands): the `DUP` of a float compare or of an extracted lane, and
+/// `performPostLD1Combine`, are not translated.
 pub fn dup_combine(
     dag: &mut SelectionDAG,
     node: SDValue,
     after_legalize: bool,
 ) -> Option<SDValue> {
     let vt = dag.value_type(node);
+    if let Some(done) = dup_of_extload(dag, node, vt) {
+        return Some(done);
+    }
     if !(after_legalize && vt.is_vector() && vt.size_in_bits() == 64) {
         return None;
     }
@@ -583,6 +587,41 @@ pub fn dup_combine(
     let wide = dag.find_node(dag.opcode(node), doubled, &ops)?;
     let zero = dag.get_constant(0, EVT::I64);
     Some(dag.get_node(ISD::ExtractSubvector, vt, &[wide, zero]))
+}
+
+/// `performDUPCombine`'s extload arm
+/// ([L30325](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L30325)):
+/// `DUP (zextloadi8 addr)` is `DUPLANE (SCALAR_TO_VECTOR (zextloadi8 addr)),
+/// 0`, which selects `ldr b0` and no transfer from a general register. The SVE
+/// arm before it needs SVE, which no arm64 CPU here has.
+fn dup_of_extload(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+    vt: EVT,
+) -> Option<SDValue> {
+    let load = dag.operand(node, 0);
+    if !vt.is_vector() || dag.opcode(load) != ISD::Load || !dag.has_one_use(load.node) {
+        return None;
+    }
+    let NodeData::Mem(info) = dag.node(load).data else { return None };
+    let element = vt.element();
+    if !matches!(info.ext, Some(LoadExt::ExtLoad | LoadExt::ZExtLoad))
+        || !matches!(info.mem_vt, EVT::Simple(MVT::I8 | MVT::I16 | MVT::I32))
+        || info.mem_vt == element
+    {
+        return None;
+    }
+    let EVT::Simple(lane) = element else { return None };
+    let wide = EVT::vector(lane, 128 / element.size_in_bits());
+    let scalar = dag.get_node(ISD::ScalarToVector, wide, &[load]);
+    let opcode = match element.size_in_bits() {
+        8 => aarch64_isd::DUPLANE8,
+        16 => aarch64_isd::DUPLANE16,
+        32 => aarch64_isd::DUPLANE32,
+        _ => aarch64_isd::DUPLANE64,
+    };
+    let zero = dag.get_constant(0, EVT::I64);
+    Some(dag.get_node(ISD::Target(opcode), vt, &[scalar, zero]))
 }
 
 /// `LowerEXTRACT_VECTOR_ELT`: a constant lane in range of a 128-bit vector is
@@ -1080,7 +1119,6 @@ pub fn lower_small_vector_ext_load(
     dag: &mut SelectionDAG,
     node: SDValue,
 ) -> Option<SDValue> {
-    use llrm_codegen::backend::selectiondag::{LoadExt, NodeData};
     let NodeData::Mem(info) = dag.node(node).data else { return None };
     let (result, mem) = (dag.value_type(node), info.mem_vt);
     if info.volatile || info.ordering.is_some() || !mem.is_vector() || !matches!(mem.size_in_bits(), 16 | 32) {
@@ -1153,5 +1191,273 @@ pub fn lower_truncate_vector_store(
         word,
         ptr,
         llrm_codegen::backend::selectiondag::dag::MemInfo { mem_vt: EVT::I32, ..info },
+    ))
+}
+
+/// `combineToExtendBoolVectorInReg`
+/// ([L25986](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L25986)):
+/// an extension of a `vXi1` that is a bitcast of the scalar `bits` is the
+/// scalar broadcast to the lanes, each lane masked to its bit and compared.
+fn extend_bool_vector_in_reg(
+    dag: &mut SelectionDAG,
+    opcode: ISD,
+    vt: EVT,
+    bits: SDValue,
+) -> Option<SDValue> {
+    let lane = vt.element();
+    let (lane_bits, lanes) = (lane.size_in_bits(), vt.lanes());
+    if !matches!(lane_bits, 8 | 16 | 32 | 64) {
+        return None;
+    }
+    let scalar = dag.value_type(bits);
+    if !scalar.is_integer() || scalar.size_in_bits() != lanes {
+        return None;
+    }
+    let vec = if lanes > lane_bits {
+        // the scalar is wider than a lane: split into sections, each section
+        // broadcast to the lanes it holds
+        if lanes % lane_bits != 0 {
+            return None;
+        }
+        let scale = (lanes / lane_bits) as usize;
+        let lane_mvt = MVT::integer(scalar.size_in_bits())?;
+        let broadcast = EVT::vector(lane_mvt, lane_bits);
+        let vec = dag.get_node(ISD::ScalarToVector, broadcast, &[bits]);
+        let vec = dag.get_node(ISD::BitCast, vt, &[vec]);
+        let mask: Vec<i32> = (0..scale as i32).flat_map(|section| vec![section; lane_bits as usize]).collect();
+        dag.get_vector_shuffle(vt, vec, vec, &mask)
+    } else {
+        // a narrower scalar is any-extended: its upper bits are not looked at
+        let widened = dag.get_any_ext_or_trunc(bits, lane);
+        dag.get_splat_build_vector(vt, widened)
+    };
+    let masks: Vec<SDValue> = (0..lanes).map(|at| dag.get_constant(1u128 << (at % lane_bits), lane)).collect();
+    let bit_mask = dag.get_build_vector(vt, &masks);
+    let vec = dag.get_node(ISD::And, vt, &[vec, bit_mask]);
+    let condition = EVT::vector(MVT::I1, lanes);
+    let vec = dag.get_setcc(condition, vec, bit_mask, CondCode::SetEq);
+    let vec = dag.get_sext_or_trunc(vec, vt);
+    if opcode == ISD::SignExtend {
+        return Some(vec);
+    }
+    let shift = dag.get_constant(u128::from(lane_bits - 1), lane);
+    let shifts = dag.get_splat_build_vector(vt, shift);
+    Some(dag.get_node(ISD::Srl, vt, &[vec, shifts]))
+}
+
+/// `performExtendToBoolVectorLoadCombine`
+/// ([L26112](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L26112)):
+/// an extension of a `vXi1` load is a load of the bits as one integer,
+/// bitcast back, then `extend_bool_vector_in_reg`.
+fn extend_bool_vector_load(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+    vt: EVT,
+) -> Option<SDValue> {
+    use llrm_codegen::backend::selectiondag::NodeData;
+    let load = dag.operand(node, 0);
+    let NodeData::Mem(info) = dag.node(load).data else { return None };
+    if dag.opcode(load) != ISD::Load
+        || info.ext.is_some()
+        || !dag.value_type(load).is_vector()
+        || dag.value_type(load).element() != EVT::I1
+        || !vt.is_vector()
+        || !dag.has_one_use_of_value(load)
+        || !info.is_simple()
+    {
+        return None;
+    }
+    let (lanes, lane_bits) = (vt.lanes(), vt.element().size_in_bits());
+    if !(lanes <= lane_bits || lanes % lane_bits == 0) {
+        return None;
+    }
+    let scalar_vt = EVT::integer(lanes);
+    let (chain, ptr) = (dag.operand(load, 0), dag.operand(load, 1));
+    let scalar = dag.get_load(
+        scalar_vt,
+        chain,
+        ptr,
+        llrm_codegen::backend::selectiondag::dag::MemInfo { mem_vt: scalar_vt, ..info },
+    );
+    let result = extend_bool_vector_in_reg(dag, dag.opcode(node), vt, scalar)?;
+    dag.replace_all_uses_with(SDValue { node: load.node, res: 1 }, SDValue { node: scalar.node, res: 1 });
+    Some(result)
+}
+
+/// The extension combines of `performExtendCombine`
+/// ([L26172](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L26172))
+/// for a `vXi1` operand, before the operations are legalized.
+pub fn extend_bool_vector_combine(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+) -> Option<SDValue> {
+    let vt = dag.value_type(node);
+    if !vt.is_vector() {
+        return None;
+    }
+    let operand = dag.operand(node, 0);
+    let from = dag.value_type(operand);
+    if !from.is_vector() || from.element() != EVT::I1 {
+        return None;
+    }
+    if dag.opcode(operand) == ISD::BitCast {
+        let bits = dag.operand(operand, 0);
+        return extend_bool_vector_in_reg(dag, dag.opcode(node), vt, bits);
+    }
+    extend_bool_vector_load(dag, node, vt)
+}
+
+/// `isZerosVector`
+/// ([L3796](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L3796)).
+fn is_zeros_vector(
+    dag: &SelectionDAG,
+    value: SDValue,
+) -> bool {
+    if dag.is_build_vector_all(value, false) {
+        return true;
+    }
+    let mut value = value;
+    while dag.opcode(value) == ISD::BitCast {
+        value = dag.operand(value, 0);
+    }
+    dag.opcode(value) == ISD::Target(aarch64_isd::DUP) && dag.is_null_constant(dag.operand(value, 0))
+}
+
+/// The `CMTST` fold of `performSETCCCombine`
+/// ([L29633](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L29633)):
+/// `setcc (and X, Y), 0, seteq` is `not (cmtst X, Y)`, after the operations are
+/// legalized (a `setne` is a `seteq` by then).
+pub fn cmtst_combine(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+) -> Option<SDValue> {
+    let (lhs, rhs) = (dag.operand(node, 0), dag.operand(node, 1));
+    let compare_vt = dag.value_type(lhs);
+    if !compare_vt.is_vector()
+        || !compare_vt.element().is_integer()
+        || super::lowering::cond_of(dag, dag.operand(node, 2)) != CondCode::SetEq
+        || dag.opcode(lhs) != ISD::And
+        || !is_zeros_vector(dag, rhs)
+    {
+        return None;
+    }
+    let (x, y) = (dag.operand(lhs, 0), dag.operand(lhs, 1));
+    let test = dag.get_node(ISD::Target(aarch64_isd::CMTST), compare_vt, &[x, y]);
+    Some(dag.get_not(test, compare_vt))
+}
+
+/// `tryGetOriginalBoolVectorType`
+/// ([L27430](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L27430)):
+/// the type a `vXi1` was compared or truncated from, if one type is found.
+fn original_bool_vector_type(
+    dag: &SelectionDAG,
+    op: SDValue,
+    depth: u32,
+) -> Option<EVT> {
+    if depth > 3 {
+        return None;
+    }
+    if matches!(dag.opcode(op), ISD::SetCC | ISD::Truncate) {
+        return Some(dag.value_type(dag.operand(op, 0)));
+    }
+    let vt = dag.value_type(op);
+    let mut base = None;
+    for at in 0..dag.node(op).ops.len() {
+        let operand = dag.operand(op, at);
+        if dag.value_type(operand) != vt {
+            continue;
+        }
+        let found = original_bool_vector_type(dag, operand, depth + 1);
+        match base {
+            None => base = found,
+            Some(_) if found != base => return None,
+            Some(_) => {}
+        }
+    }
+    base
+}
+
+/// `vectorToScalarBitmask`
+/// ([L27523](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L27523)):
+/// the `vXi1` as the scalar of its bits: each lane's bit, added across the
+/// lanes. Little-endian only.
+fn vector_to_scalar_bitmask(
+    dag: &mut SelectionDAG,
+    comparison: SDValue,
+) -> Option<SDValue> {
+    let vt = dag.value_type(comparison);
+    let lanes = vt.lanes();
+    if !matches!(lanes, 2 | 4 | 8 | 16) || vt.element() != EVT::I1 {
+        return None;
+    }
+    let canonical = |lanes: u32| EVT::vector(MVT::integer((64 / lanes).max(8)).unwrap(), lanes);
+    let mut wide = match original_bool_vector_type(dag, comparison, 0) {
+        Some(original @ EVT::Simple(_)) => original,
+        _ => canonical(lanes),
+    }
+    .change_vector_element_type_to_integer();
+    // the bitmask depends on the lane count only: lanes narrowed to fill one
+    // 128-bit register rather than spilled
+    if wide.size_in_bits() > 128 {
+        let narrowed = 128 / lanes;
+        if narrowed < 8 {
+            return None;
+        }
+        wide = EVT::vector(MVT::integer(narrowed)?, lanes);
+    }
+    let comparison = dag.get_sext_or_trunc(comparison, wide);
+    if wide == EVT::Simple(MVT::V16I8) {
+        // 16 lanes, 8 positional bits per halfword of the result: the
+        // pairwise adds of a mask holding 1..128 in each half cannot carry
+        let masks: Vec<SDValue> = (0..16).map(|at| dag.get_constant(1u128 << (at % 8), EVT::I32)).collect();
+        let mask = dag.get_build_vector(wide, &masks);
+        let mut bits = dag.get_node(ISD::And, wide, &[comparison, mask]);
+        for _ in 0..3 {
+            bits = dag.get_node(ISD::Target(aarch64_isd::ADDP), wide, &[bits, bits]);
+        }
+        let halves = dag.get_node(ISD::BitCast, EVT::Simple(MVT::V8I16), &[bits]);
+        let zero = dag.get_constant(0, EVT::I64);
+        return Some(dag.get_node(ISD::ExtractElement, EVT::I32, &[halves, zero]));
+    }
+    let masks: Vec<SDValue> = (0..lanes).map(|at| dag.get_constant(1u128 << at, EVT::I64)).collect();
+    let mask = dag.get_build_vector(wide, &masks);
+    let bits = dag.get_node(ISD::And, wide, &[comparison, mask]);
+    let result = EVT::integer(lanes.max(wide.element().size_in_bits()));
+    Some(dag.get_node(ISD::VecReduceAdd, result, &[bits]))
+}
+
+/// `combineBoolVectorAndTruncateStore`
+/// ([L27733](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L27733)):
+/// a vector stored to `vXi1` memory is stored as the integer of its bits.
+/// DEVIATE VEC13 arm64 2026-12-15 (closes when class row VEC lands): the sum
+/// is moved to a general register to be stored (`fmov`, `strb`), not stored
+/// from its lane (`str b`): `performSTORECombine`'s extract-subreg arm
+/// ([L27990](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L27990))
+/// needs `MVT::aarch64mfp8` and `EXTRACT_SUBREG`, which this DAG has not.
+pub fn store_bool_vector_combine(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+) -> Option<SDValue> {
+    use llrm_codegen::backend::selectiondag::NodeData;
+    let NodeData::Mem(info) = dag.node(node).data else { return None };
+    let (chain, value, ptr) = (dag.operand(node, 0), dag.operand(node, 1), dag.operand(node, 2));
+    let vt = dag.value_type(value);
+    if !vt.is_vector()
+        || vt == info.mem_vt
+        || !info.mem_vt.is_vector()
+        || info.mem_vt.element() != EVT::I1
+        || dag.opcode(value) == ISD::BuildVector
+    {
+        return None;
+    }
+    let truncated = dag.get_node(ISD::Truncate, info.mem_vt, &[value]);
+    let bits = vector_to_scalar_bitmask(dag, truncated)?;
+    let store_vt = EVT::integer(info.mem_vt.size_in_bits().next_multiple_of(8));
+    let extended = dag.get_zext_or_trunc(bits, store_vt);
+    Some(dag.get_store(
+        chain,
+        extended,
+        ptr,
+        llrm_codegen::backend::selectiondag::dag::MemInfo { mem_vt: store_vt, ..info },
     ))
 }

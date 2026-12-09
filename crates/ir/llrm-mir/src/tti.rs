@@ -2536,6 +2536,15 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE SELOPT-SIZE (owner x86-m64, exit 2026-12-31): at -Os a
+    /// target with a conditional move still makes a select's single-use arm
+    /// on its own path where the branch is smaller than the `cmov` and the
+    /// copy it needs (`c ? x - 32 : x`: a byte `sub` under a `jcc`; gcc's
+    /// `-Os` shape). The pin keeps the `cmov`.
+    fn select_branch_smaller_at_size(&self) -> bool {
+        false
+    }
+
     /// Whether `sinks_select_arms` also holds in a size build: the branch form
     /// leaves out the copy of the other arm, so it is not longer.
     fn sinks_select_arms_for_size(&self) -> bool {
