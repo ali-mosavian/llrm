@@ -98,15 +98,14 @@ fn the_stack_and_bounds_checks_reach_the_backend() {
     assert!(parse(&words("-fsanitize=signed-integer-overflow x.c")).is_err());
 }
 
-/// Open Watcom's `char` is unsigned; clang's default on i386 is signed, so
-/// watcom_far_sum.c (`*p = 251` read back through a far `char`) printed 1229
-/// for 1485 under llrm-cc.
+/// `-mabi=watcom` chose Open Watcom's unsigned `char` as a side effect of
+/// naming its calling convention, so a program could not have the one without
+/// the other. `char` is the source's: `-funsigned-char`.
 #[test]
-fn the_watcom_abi_makes_char_unsigned() {
+fn the_watcom_abi_names_only_the_convention() {
     let unsigned = |args: &str| built(args).clang.iter().any(|one| one == "-funsigned-char");
-    assert!(unsigned("-mabi=watcom -c x.c"));
-    assert!(!unsigned("-mabi=sysv -c x.c"));
-    assert!(!unsigned("-mabi=watcom -fsigned-char -c x.c"));
+    assert!(!unsigned("-mabi=watcom -c x.c"));
+    assert!(unsigned("-mabi=watcom -funsigned-char -c x.c"));
 }
 
 /// The header Nib generates for `-mabi=watcom` says `extern short __far
