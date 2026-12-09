@@ -620,7 +620,7 @@ pub(crate) fn run_function(
     tti: &dyn Tti,
 ) -> bool {
     let mut changed = false;
-    for block in function.layout().to_vec() {
+    for block in llrm_mir::blockorder::post_order_traversal(function) {
         // The inserts `vectorizeChainsInBlock` takes up to each instruction
         // that has no user.
         let mut groups: Vec<Vec<InstId>> = vec![Vec::new()];
