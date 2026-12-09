@@ -1583,6 +1583,10 @@ impl Tti for X86 {
         self.tuning.sink_select_arms
     }
 
+    fn select_branch_smaller_at_size(&self) -> bool {
+        self.tuning.select_branch_smaller_at_size
+    }
+
     fn branches_constant_arm_selects(&self) -> bool {
         self.tuning.branch_constant_arm_selects
     }
