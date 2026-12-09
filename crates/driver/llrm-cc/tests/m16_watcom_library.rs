@@ -246,11 +246,11 @@ void other(Board __far *b, long to, short y)
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Clang gives its library builtins C's convention, and llrm's name table
-/// lacked `tolower`: it was called by the stack convention, `_tolower`
+/// Clang gave a library function it knows as a builtin C's convention, dropping
+/// the header's `__watcall`: `tolower` was called by the stack, `_tolower`
 /// undefined.
 #[test]
-fn a_builtin_the_name_table_lacks_takes_the_librarys_convention() {
+fn a_builtin_is_called_in_the_librarys_convention() {
     let source = r#"#include <stdio.h>
 #include <ctype.h>
 #undef tolower
