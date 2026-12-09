@@ -266,7 +266,7 @@ pub fn select_function(
         &convention,
         &mut info,
     );
-    let (statics, stack_colors) = static_frame(module, function, &layout, &info)?;
+    let (statics, stack_colors) = static_frame(module, function, &layout, &mut info)?;
     let alignments: Vec<u64> = statics.iter().map(|&(_, align)| align).collect();
     let alias = super::alias::IrAlias::new(module, function, &layout);
     let mut selected = Vec::new();
@@ -455,7 +455,7 @@ fn static_frame(
     module: &Module,
     function: &llrm_mir::module::Function,
     layout: &DataLayout,
-    info: &FunctionLoweringInfo,
+    info: &mut FunctionLoweringInfo,
 ) -> Result<(Vec<(u64, u64)>, Vec<i32>), String> {
     use llrm_mir::context::ConstantKind;
     use llrm_mir::module::{Operand, ValueDef};
@@ -487,6 +487,7 @@ fn static_frame(
     }
     sizes.sort_by_key(|(value, _, _)| info.static_allocas[value]);
     let colors = llrm_codegen::backend::stackcoloring::color_frame(module, function, &sizes);
+    info.first_uses = colors.first_uses;
     Ok((sizes.iter().map(|&(_, size, align)| (size as u64, align as u64)).collect(), colors.colors))
 }
 
