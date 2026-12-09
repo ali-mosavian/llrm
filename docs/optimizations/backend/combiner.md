@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/combiner.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/combiner.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:fe42f829249078c1123e8bc2bbe8218874f5b19d8cc8569fb655c17080e681b2 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:3ef4ad72eccb09de9acc4dc40c18b9ee6e927c957a3baca009ab506ea8a659ff -->
 
 # combiner
 
@@ -61,13 +61,14 @@ modules at m64 -Os, +0.80% on comp.c (bar +1.0%,
 gate, or the aggregate cost passes +1.0%. The pin's allocator order (row
 COMBINER-MC-OS-RA) would replace it.
 
-DEVIATE MC1 (owner anyisa, exit 2026-12-12): the trace is the
+DEVIATE MC1 (owner anyisa, exit 2026-12-31): the trace is the
 block alone. `MachineTraceMetrics`
 ([updatePhysDepsDownwards](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineTraceMetrics.cpp#L745))
 also follows predecessors and every physical register; here only the stack
 pointer around calls does, as a chain of `CALL_FRAME_LATENCY` per call, so
 two calls arrive in order (still O(n)). A value made outside the block has
-depth 0 and the latency of its definition. Exit: a trace analysis on LIR.
+depth 0 and the latency of its definition. Calls at depth 0, as the pin,
+measured +233 B net (23 cells; x86 O2, Os). Exit: a trace analysis on LIR.
 
 DEVIATE MC3 (owner anyisa, exit 2026-12-31): reads of a value are
 counted from the operands and phis of the body (`hasOneNonDBGUse`), and a

@@ -208,6 +208,9 @@ pub mod x86_nodes;
 #[path = "../../../../target/llrm-x86-backend/src/x86_shuffle.rs"]
 pub mod x86_shuffle;
 #[cfg(test)]
+#[path = "../../../../target/llrm-x86-backend/src/x86_shuffle_combine.rs"]
+pub mod x86_shuffle_combine;
+#[cfg(test)]
 #[path = "../../../../target/llrm-x86-backend/src/x86_vsetcc.rs"]
 pub mod x86_vsetcc;
 #[cfg(test)]

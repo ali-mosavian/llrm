@@ -4740,12 +4740,12 @@ impl Builder<'_> {
                     _ => None,
                 }
                 .ok_or(Refused("a shufflevector padded to a vector with no register class"))?;
-                // DEVIATE: no padding past a register (the pin widens `v18i8`
-                // to `v32i8` and splits it); the
+                // DEVIATE: no padding to an extended type past a register
+                // (the pin widens `v18i8` to `v32i8` and splits it); the
                 // lanes are built one at a time instead. Exit: splitting an
                 // extended vector type; owner x87-cordic-2;
                 // review 2026-11-27.
-                if padded.size_in_bits() <= 128 {
+                if padded.size_in_bits() <= 128 || matches!(padded, EVT::Simple(_)) {
                     for operand in [&mut first, &mut second] {
                         if self.dag.is_undef(*operand) {
                             *operand = self.dag.get_undef(padded);
@@ -4765,6 +4765,9 @@ impl Builder<'_> {
                         .collect();
                     mask = &remapped;
                     sources = count * sources;
+                    if sources == lanes {
+                        break 'shuffled self.dag.get_vector_shuffle(result, first, second, mask);
+                    }
                 }
             }
             if sources > lanes {
