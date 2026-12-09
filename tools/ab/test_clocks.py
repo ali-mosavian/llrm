@@ -1,4 +1,5 @@
 """The instruction count of a cell is one number whatever the binary is called and whatever shell runs it."""
+import json
 import os
 import shutil
 import subprocess
@@ -149,3 +150,32 @@ def test_the_count_does_not_read_the_frames_a_column_emitted():
         assert counts["with"] == counts["without"]
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def test_a_delta_inside_the_perf_spread_is_within_noise_through_the_matrix_path(monkeypatch):
+    """perf read one binary 142592..142620 from run to run (28 apart). Over a 142,560 base a net count of 32 against 60 (ours
+    against a bar of 40) read as a win then a loss on no code change. Goes through `main` (`build`, `link_column`, `measure`)."""
+    monkeypatch.setattr(clocks, "compile_lines", lambda dist, source, level: {c: ["gcc", "-O1"] for c in ("ours", "gcc", "clang")})
+    work = Path(tempfile.mkdtemp(prefix="clk"))
+    try:
+        source = work / "t.c"
+        source.write_text(PROGRAM)
+        runs = []
+        for name, ours in (("a", [142592, 142620, 142600]), ("b", [142620, 142620, 142620])):
+            # call order: three base columns, then ours, gcc and clang of the one cell, three readings each
+            readings = iter([142560] * 9 + ours + [142600] * 6)
+            monkeypatch.setattr(clocks, "perf_once", lambda home, r=readings: next(r))
+            out = work / f"{name}.json"
+            assert clocks.main(["/dist", "O1", str(out), str(source)]) == 0
+            runs.append(json.loads(out.read_text())["rows"])
+        assert runs[0]["t"]["ours"]["max"] - runs[0]["t"]["ours"]["instr"] == 28, "the spread is reported"
+        assert runs[0]["t"]["ours"]["ir"] == runs[1]["t"]["ours"]["ir"], "the near cell is re-read with callgrind"
+        assert clocks.verdicts(*runs) == {"gained": [], "lost": [], "moved": []}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def test_a_perf_delta_under_the_floor_is_not_a_claim():
+    base = {"c": {"ours": {"instr": 32, "max": 60}, "gcc": {"instr": 40}, "clang": {"instr": 40}}}
+    new = {"c": {"ours": {"instr": 60, "max": 60}, "gcc": {"instr": 40}, "clang": {"instr": 40}}}
+    assert clocks.verdicts(base, new) == {"gained": [], "lost": [], "moved": []}

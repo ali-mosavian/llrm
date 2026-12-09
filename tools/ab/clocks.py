@@ -8,7 +8,10 @@ under `env -i` with ASLR off, and the least of three runs is taken. The libc sta
 instructions for 8 more characters) and of the environment (+235 for one 300-byte variable, -25788 under `env -i`), so a binary
 called `tag.ours` beside one called `tag.clang`, or the same one run from another shell, read differently: a cell that tied
 with the best of gcc and clang flipped from counted to not on no code change (6 O2 and 39 O3 cells, 2026-11-15).
-`verdicts` reports a cell as gained or lost only where its count moved by more than 1%.
+`verdicts` reports a cell as gained or lost only where its count moved by more than 1%, more than the spread of the repeats
+(`instr` is the least, `max` the most) and more than `FLOOR` instructions: perf reads one binary 28 apart (142592..142620)
+from run to run, so a net count of 40 "moved" 70% on no code change. A cell whose bar is within that noise is re-read with
+callgrind (`ir`, deterministic) in every column, and the verdict then uses it.
 """
 import json
 import os
@@ -32,6 +35,7 @@ TARGET = "x86_64-linux"
 UNWIND = "-fno-asynchronous-unwind-tables"
 REPEATS = 3
 MOVED = 0.01
+FLOOR = 50  # instructions: a perf delta this small is not a claim
 
 
 def is_cell(source: str, path: Path | None = None) -> bool:
@@ -73,23 +77,50 @@ def sh(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, timeout=300, **kw)
 
 
-def count(exe: Path, repeats: int = REPEATS) -> int | None:
-    """The least `instructions:u` of `repeats` runs of `exe` copied to a canonical path, in an empty environment."""
+def perf_once(home: Path) -> int | None:
+    """One `instructions:u` reading of `./p` in `home`, in an empty environment."""
+    done = sh(["env", "-i", "setarch", "-R", "perf", "stat", "-x,", "-e", "instructions:u", "./p"], cwd=home)
+    for line in done.stderr.splitlines():
+        field = line.split(",")
+        if len(field) > 2 and field[2].startswith("instructions") and field[0].isdigit():
+            return int(field[0])
+    return None
+
+
+def canonical(exe: Path, read):
+    """`read(home)` for `exe` copied to a path of one fixed length (`home/p`), then removed."""
     SCRATCH.mkdir(parents=True, exist_ok=True)
     home = Path(tempfile.mkdtemp(prefix="c", dir=SCRATCH))  # mkdtemp's names are one length
     try:
-        copy = home / "p"
-        shutil.copy2(exe, copy)
-        runs = []
-        for _ in range(repeats):
-            done = sh(["env", "-i", "setarch", "-R", "perf", "stat", "-x,", "-e", "instructions:u", "./p"], cwd=home)
-            for line in done.stderr.splitlines():
-                field = line.split(",")
-                if len(field) > 2 and field[2].startswith("instructions") and field[0].isdigit():
-                    runs.append(int(field[0]))
-        return min(runs) if runs else None
+        shutil.copy2(exe, home / "p")
+        return read(home)
     finally:
         shutil.rmtree(home, ignore_errors=True)
+
+
+def measure(exe: Path, repeats: int = REPEATS) -> tuple[int, int] | None:
+    """The least and the most `instructions:u` of `repeats` runs of `exe` (`canonical`)."""
+    def read(home):
+        runs = [n for n in (perf_once(home) for _ in range(repeats)) if n is not None]
+        return (min(runs), max(runs)) if runs else None
+    return canonical(exe, read)
+
+
+def count(exe: Path, repeats: int = REPEATS) -> int | None:
+    """The least `instructions:u` of `repeats` runs of `exe` copied to a canonical path, in an empty environment."""
+    got = measure(exe, repeats)
+    return None if got is None else got[0]
+
+
+def callgrind_ir(exe: Path) -> int | None:
+    """Instructions executed by `exe` under callgrind (`canonical`, empty environment): the same on every run."""
+    def read(home):
+        done = sh(["env", "-i", "valgrind", "--tool=callgrind", "--callgrind-out-file=cg.out", "./p"], cwd=home)
+        for line in done.stderr.splitlines():
+            if "Collected :" in line:
+                return int(line.split("Collected :")[1].split()[0])
+        return None
+    return canonical(exe, read)
 
 
 def expected_output(source: Path) -> str | None:
@@ -115,26 +146,33 @@ def verdicts(base: dict, new: dict) -> dict[str, list[str]]:
     either column is drift of the instrument (merge_icmps_fields: both fell 4-5% on no code change): `ours` must move by more
     than the larger of 1% and that drift.
     """
-    def best(cell):
-        return min(cell[column]["instr"] for column in ("gcc", "clang") if cell[column].get("instr") is not None)
+    def best(cell, key):
+        return min(cell[column][key] for column in ("gcc", "clang") if cell[column].get(key) is not None)
 
     out: dict[str, list[str]] = {"gained": [], "lost": [], "moved": []}
     for name in sorted(base.keys() & new.keys()):
         was, now = base[name], new[name]
+        # Both runs re-read the cell with callgrind: its counts are exact, so no spread or floor applies.
+        key = "ir" if all(c.get("ir") is not None for run in (was, now) for c in run.values() if isinstance(c, dict)) else "instr"
         try:
-            before, after = was["ours"]["instr"], now["ours"]["instr"]
-            old_best, new_best = best(was), best(now)
-        except (KeyError, TypeError):
+            before, after = was["ours"][key], now["ours"][key]
+            old_best, new_best = best(was, key), best(now, key)
+        except (KeyError, TypeError, ValueError):
             continue
         if before is None or after is None:
             continue
         drift = max(
-            abs(now[column]["instr"] - was[column]["instr"]) / max(was[column]["instr"], 1)
-            for column in ("gcc", "clang")
-            if was[column].get("instr") is not None and now[column].get("instr") is not None
+            (abs(now[column][key] - was[column][key]) / max(was[column][key], 1)
+             for column in ("gcc", "clang")
+             if was[column].get(key) is not None and now[column].get(key) is not None),
+            default=0,
         )
         if not moved(before, after, max(MOVED, drift)):
             continue
+        if key == "instr":
+            noise = max([FLOOR] + [run["ours"]["max"] - run["ours"]["instr"] for run in (was, now) if run["ours"].get("max") is not None])
+            if abs(after - before) <= noise:
+                continue
         out["moved"].append(name)
         if after <= new_best and before > old_best:
             out["gained"].append(name)
@@ -162,13 +200,14 @@ def main(argv: list[str]) -> int:
 
     empty = work / "empty.c"
     empty.write_text("int main(void){return 0;}\n")
-    base = {}
+    base, base_ir = {}, {}
     for column in ("ours", "gcc", "clang"):
         exe, _ = build(column, empty, "empty")
         base[column] = count(exe) if exe else None
+        base_ir[column] = callgrind_ir(exe) if exe else None
 
     def one(source: Path):
-        tag, row = source.stem, {}
+        tag, row, exes = source.stem, {}, {}
         want = expected_output(source)
         for column in ("ours", "gcc", "clang"):
             exe, why = build(column, source, tag)
@@ -183,9 +222,28 @@ def main(argv: list[str]) -> int:
             if ran.returncode != 0:
                 row[column] = {"error": "exit"}
                 continue
-            n = count(exe)
-            row[column] = {"instr": None if n is None else n - base[column], "out": ran.stdout, "ok": want is None or ran.stdout == want}
+            got = measure(exe)
+            row[column] = {"instr": None if got is None else got[0] - base[column],
+                           "max": None if got is None else got[1] - base[column],
+                           "out": ran.stdout, "ok": want is None or ran.stdout == want}
+            exes[column] = exe
+        reread(row, exes)
         return tag, row
+
+    def reread(row, exes):
+        """Where ours is within the noise of the best bar, read every column with callgrind (`ir`)."""
+        try:
+            bar = min(row[c]["instr"] for c in ("gcc", "clang") if row[c].get("instr") is not None)
+            ours = row["ours"]
+            noise = max(FLOOR, ours["max"] - ours["instr"])
+        except (KeyError, TypeError, ValueError):
+            return
+        if ours.get("instr") is None or abs(ours["instr"] - bar) > noise:
+            return
+        for column, exe in exes.items():
+            ir = callgrind_ir(exe)
+            if ir is not None and base_ir[column] is not None:
+                row[column]["ir"] = ir - base_ir[column]
 
     with ThreadPoolExecutor(int(os.environ.get("CLOCKS_JOBS", "6"))) as pool:
         rows = dict(pool.map(one, files))
