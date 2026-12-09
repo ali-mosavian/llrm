@@ -53,7 +53,8 @@ fn run_command(command: &mut Command) {
 }
 
 /// Every select compiles, and run under qemu stores the arm the condition
-/// names. Skipped without the cross gcc and qemu (the compile still runs).
+/// names. A missing cross gcc or qemu is an environment fault, as the other
+/// arm64 tests report it; a failed link or run fails.
 #[test]
 fn a_select_of_vectors_stores_the_arm_its_condition_names() {
     let scratch = tempfile::tempdir().unwrap();
@@ -61,10 +62,10 @@ fn a_select_of_vectors_stores_the_arm_its_condition_names() {
     let (ir, c, object, program) = (dir.join("r.ll"), dir.join("d.c"), dir.join("r.o"), dir.join("r"));
     std::fs::write(&ir, module()).unwrap();
     run_command(Command::new(env!("CARGO_BIN_EXE_llrm-arm64-llc")).args(["-O1", "-o"]).arg(&object).arg(&ir));
-    let tools =
-        ["aarch64-linux-gnu-gcc", "qemu-aarch64"].iter().all(|t| Command::new(t).arg("--version").output().is_ok());
-    if !tools {
-        return;
+    for (tool, package) in [("aarch64-linux-gnu-gcc", "gcc-aarch64-linux-gnu"), ("qemu-aarch64", "qemu-user")] {
+        if Command::new(tool).arg("--version").output().is_err() {
+            panic!("environment fault: {tool} is missing; build it with `apt install {package}`");
+        }
     }
     let mut driver = String::from("#include <stdio.h>\n#include <string.h>\n");
     let mut checks = String::new();
