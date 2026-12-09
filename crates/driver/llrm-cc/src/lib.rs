@@ -1446,6 +1446,8 @@ fn build(
         if near_code {
             link.env("LLRM_NEAR_CODE", "1");
         }
+        // A recipe that builds its runtime builds it for this level.
+        link.env("LLRM_LEVEL", &build.level);
         // The recipes' tools build the float support with this driver.
         if let Ok(me) = std::env::current_exe() {
             link.env("LLRM_CC_BIN", me);
