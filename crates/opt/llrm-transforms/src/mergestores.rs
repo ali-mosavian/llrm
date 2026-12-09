@@ -33,7 +33,7 @@
 //! narrow ones. The wider load goes before the load of the lowest address and
 //! the wider store before the last of the narrow stores.
 //!
-//! DEVIATE M1-MERGESTORES (owner x86-m64, exit 2026-12-15): the pin widens
+//! DEVIATE M1-MERGESTORES (owner x86-m64, exit 2027-02-15): the pin widens
 //! stores in the DAG, not the mid-end, and finds candidates through a shared
 //! chain root and checks cycles through operands (`getStoreMergeCandidates`,
 //! `checkMergeStoreCandidatesForDependencies`); MIR has no chains, so a span of
