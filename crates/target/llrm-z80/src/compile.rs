@@ -4383,9 +4383,8 @@ fn prefers_by_regret(
 }
 
 /// The function `name` allocated, in the cheaper of its two carry forms where
-/// it has both (`Selection::generic`, DEVIATE Z80-CARRY-PRICE): the levels
-/// strict on both axes (O1, Os, Oz) take the generic add only where it is no
-/// worse on either, the others the cheaper at 1 B = 3 T.
+/// it has both (`Selection::generic`, DEVIATE Z80-CARRY-PRICE): the smaller,
+/// then the faster, at every level.
 fn lines_of(
     selected: &Selections,
     name: &str,
@@ -4469,9 +4468,7 @@ fn lines_made(
     match (carry, generic) {
         (Ok(carry), Ok(generic)) => {
             let (with, without) = (carry.price(speed), generic.price(speed));
-            // the generic add only where it is no worse on either axis
-            let take = without != with && without.0 <= with.0 && without.1 <= with.1;
-            Ok(if take { generic } else { carry }.lines_in_force())
+            Ok(if cheaper(request.level, without, with) { generic } else { carry }.lines_in_force())
         }
         (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one.lines_in_force()),
         (Err(why), Err(_)) => Err(why),
