@@ -488,10 +488,12 @@ thread_local! {
 ///
 /// DEVIATE ML1 (owner x86-m32, exit 2026-12-31): the pin's walk is of the
 /// instructions as `Hoist` leaves them; here the pressure of a loop is counted
-/// ahead of its hoists, and again after each (a hoisted instruction is left
-/// out and its cost added to every block: `UpdateBackTraceRegPressure`). The
-/// children of a dominator node are taken in layout order, and a value's last
-/// read is the only read in the function (`hasOneNonDBGUse`), not a kill flag.
+/// ahead of its hoists, once, and a hoist adds its cost to every block
+/// (`UpdateBackTraceRegPressure`), as the pin does: counting again after each
+/// hoist made a loop of n hoists cost n walks of it (queens at -O3 with
+/// ipa-cp clones: 14% of the compile). The children of a dominator node are
+/// taken in layout order, and a value's last read is the only read in the
+/// function (`hasOneNonDBGUse`), not a kill flag.
 struct Pressure {
     model: Model,
     /// How many operands read each value, in the function.
@@ -504,6 +506,8 @@ struct Pressure {
     /// (`UpdateBackTraceRegPressure`).
     added: Vec<i32>,
     dirty: bool,
+    /// How many times the loop was counted.
+    counted: u32,
 }
 
 impl Pressure {
@@ -525,7 +529,7 @@ impl Pressure {
             }
         }
         let sets = model.limits.len();
-        Self { model, reads, sets, path: HashMap::default(), added: vec![0; sets], dirty: true }
+        Self { model, reads, sets, path: HashMap::default(), added: vec![0; sets], dirty: true, counted: 0 }
     }
 
     /// A loop is about to be walked.
@@ -620,6 +624,7 @@ impl Pressure {
     ) {
         self.path.clear();
         self.dirty = false;
+        self.counted += 1;
         let blocks = facts.blocks;
         let by_at: HashMap<i64, usize> = blocks.iter().enumerate().map(|(number, block)| (block.at, number)).collect();
         let into = |at: i64| blocks.iter().filter(move |block| block.succ.contains(&at));
@@ -742,7 +747,6 @@ impl Pressure {
         for (set, weight) in cost.into_iter().enumerate() {
             self.added[set] += weight;
         }
-        self.dirty = true;
     }
 }
 
@@ -1324,6 +1328,70 @@ mod tests {
         // nil and the pin hoists it with the sum.
         assert_eq!(names(0), ["add", "mov", "jmp"]);
         assert_eq!(names(1), ["jcxz"]);
+    }
+
+    /// Counting the loop's pressure again after every hoist made a loop of n
+    /// hoists n walks of it: queens at -O3 with ipa-cp clones spent 14% of
+    /// its 2,406 M compile instructions in `Pressure::high`. The pin counts
+    /// once and adds each hoist to the blocks (`UpdateBackTraceRegPressure`).
+    #[test]
+    fn test_the_loops_pressure_is_counted_once_however_many_hoists() {
+        let at_block = |at: i64, succ: Vec<i64>, insns: Vec<Arc<Insn>>| licm::Block {
+            at,
+            succ,
+            phis: Vec::new(),
+            insns: insns.into_iter().map(Wrapped).collect(),
+        };
+        let adds: Vec<Arc<Insn>> = (0..40)
+            .map(|n| {
+                insn(
+                    10 + n,
+                    Operation::Binary,
+                    "add",
+                    vec![held(100 + n as u32)],
+                    vec![held(1)],
+                    vec![100 + n as u32],
+                    vec![1],
+                )
+            })
+            .collect();
+        let blocks = vec![
+            at_block(0, vec![1], vec![insn(0, Operation::Jump, "jmp", vec![], vec![], vec![], vec![])]),
+            at_block(1, vec![1, 2], adds.clone()),
+            at_block(2, vec![], vec![]),
+        ];
+        let inside: std::collections::BTreeSet<i64> = [1].into_iter().collect();
+        let members = [1usize];
+        let (named, copied, defs) = (HashSet::default(), HashSet::default(), HashMap::default());
+        let every_trip = |_: i64| true;
+        let facts = licm::Facts {
+            inside: &inside,
+            blocks: &blocks,
+            members: &members,
+            named: &named,
+            copied: &copied,
+            defs: &defs,
+            every_trip: &every_trip,
+        };
+        let mut model = crate::backend::regpressure::Model::new(vec![1000]);
+        for n in 0..40 {
+            model.count(100 + n, 1, std::rc::Rc::from(vec![0usize]));
+        }
+        let mut pressure = Pressure {
+            model,
+            reads: HashMap::default(),
+            sets: 1,
+            path: HashMap::default(),
+            added: vec![0; 1],
+            dirty: true,
+            counted: 0,
+        };
+        pressure.begin();
+        for one in &adds {
+            assert!(!pressure.high(&facts, 1, one));
+            pressure.hoisted(one);
+        }
+        assert_eq!(pressure.counted, 1, "the loop was counted again after a hoist");
     }
 
     /// `HoistOutOfLoop` does not walk below a block of 25 or more successors.
