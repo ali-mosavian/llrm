@@ -306,9 +306,9 @@ pub struct Z80Calling;
 impl TargetCalling for Z80Calling {
     fn can_lower_return(
         &self,
-        parts: &[EVT],
+        parts: &[(EVT, bool)],
     ) -> bool {
-        let bytes: u32 = parts.iter().map(|vt| vt.size_in_bits() / 8).sum();
+        let bytes: u32 = parts.iter().map(|(vt, _)| vt.size_in_bits() / 8).sum();
         bytes == 0 || abi::z80().result_registers(i64::from(bytes)).is_some()
     }
 
