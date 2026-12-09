@@ -55,7 +55,13 @@ fn bytes_of_a_vector_are_packed_not_stored_one_by_one() {
     compile(scratch.path(), KERNEL, "-S", "a.s", "-O2");
     let listing = std::fs::read_to_string(scratch.path().join("a.s")).unwrap();
     let body = listing.split("clamp_row proc").nth(1).unwrap().split("clamp_row endp").next().unwrap();
-    assert!(body.contains("packuswb") && body.contains("packssdw"), "{body}");
+    // The select mask is compare lanes, which signed packs keep unmasked
+    // (`matchTruncateWithPACK`); it was masked and packed unsigned, four
+    // `pand`s more. The converted values are masked and `packuswb`ed.
+    assert!(body.contains("packssdw") && body.contains("packsswb"), "{body}");
+    assert!(body.contains("packuswb"), "{body}");
+    let masks = body.lines().filter(|line| line.trim_start().starts_with("pand ")).count();
+    assert!(masks <= 5, "{masks} masks:\n{body}");
     assert!(!body.contains("byte ptr [rsp"), "a lane went through the stack:\n{body}");
 }
 
