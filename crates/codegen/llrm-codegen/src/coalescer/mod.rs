@@ -106,5 +106,5 @@ pub mod register_coalescer;
 #[cfg(test)]
 mod tests;
 
-pub use pair::{CoalescerEnv, CoalescerPair};
+pub use pair::{CoalescerEnv, CoalescerPair, PinnedCopies};
 pub use register_coalescer::{JoinResult, join_copy};

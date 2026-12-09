@@ -1,4 +1,4 @@
-// RUN: llrm-cc %s -m32 {-O2 | -Os} -march=i486 -fno-inline-functions -S -o /dev/stdout
+// RUN: llrm-cc %s -mabi=watcom -m32 {-O2 | -Os} -march=i486 -fno-inline-functions -S -o /dev/stdout
 // bench/scroll on -m32: `short` counters over 32-bit pointers were word-at-a-time loops
 // (1196306 instructions, gcc 176970); each is one memmove. The pin's idiom pass makes the
 // llvm.memmove, and Watcom -m32 has memmove_ to call: no inline string move.

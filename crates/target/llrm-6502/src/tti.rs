@@ -308,6 +308,17 @@ impl Tti for Mos6502 {
         1 << 40
     }
 
+    /// DEVIATE ROTATION-6502: see `driver::rotation_trial`. A rotated loop's
+    /// exit merges the guard's values with the loop's, each merged value
+    /// copies on two edges.
+    fn rotation_guard_must_fold_at_size(&self) -> bool {
+        true
+    }
+
+    fn rotation_trial_at_size(&self) -> bool {
+        true
+    }
+
     /// DEVIATE UNROLL-PRICED-OS: see `Tti::unroll_priced_at_size`. Bytes are
     /// first at -Os (`sum4`, a four-trip loop over a global: the loop is 18 B,
     /// the unroll the pin's estimate admits 20 B).

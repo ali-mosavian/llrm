@@ -88,7 +88,7 @@ printf 'description = "%s: plain double C over %s vectors, soft-float library fl
 gcc -m32 -msse2 -mfpmath=sse -O0 -w $B/$n/$n.c $T/rep.c -o $T/ref && $T/ref > $B/$n/$n.out
 echo "wrote $B/$n expected $(cat $B/$n/$n.out)"
 if [ -n "$LLRM_CC" ]; then
-  $LLRM_CC --target=x86_16-wat -march=i386 -O2 -mno-80387 -S -o $T/f.s $B/$n/$n.c
+  $LLRM_CC -mabi=regparm3 --target=x86_16-wat -march=i386 -O2 -mno-80387 -S -o $T/f.s $B/$n/$n.c
   x87=$(awk -v fn="bench_${n}" '$0 ~ "^_" fn "@3 proc" {p=1} p && /endp/ {exit} p {print}' $T/f.s | grep -c -E '^\s+f(ld|st|add|sub|mul|div|comp|ild|istp|xch)' || true)
   calls=$(grep -c -E 'call.*__(add|sub|mul|div)df3' $T/f.s || true)
   echo "x87 ops $x87, soft-float calls $calls"

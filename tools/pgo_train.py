@@ -5,6 +5,9 @@ import os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "dosbatch"))
+import cpulimit  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 HELD = {"bit_test.c", "memory_expansion.c", "long_compare_chain.c", "os_execute.c", "shl_long_by_one.c"}
 LEVELS = ("O1", "O2", "Os")
@@ -39,7 +42,7 @@ if __name__ == "__main__":
     env = {"LLRM_VERIFY": "0"}
     os.environ.update(env)
     cc = sys.argv[1]
-    with ThreadPoolExecutor(os.cpu_count() // 4 or 1) as pool:
+    with ThreadPoolExecutor(cpulimit.pool_workers()) as pool:
         ok = list(pool.map(compile_one, [(cc, p, l) for p in programs() for l in LEVELS]))
     print(f"pgo_train: {sum(ok)} of {len(ok)} compiles")
     sys.exit(0 if sum(ok) * 10 >= len(ok) * 8 else "pgo_train: fewer than 80% of the training compiles worked: the profile would not be representative")

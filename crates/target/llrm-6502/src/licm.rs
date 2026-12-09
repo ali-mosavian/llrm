@@ -277,13 +277,9 @@ impl Policy<Wrapped> for Mos {
             && !(inst.call || inst.terminator || inst.barrier || inst.may_store || inst.side_effects);
         if frame_address {
             // `CanCauseHighRegPressure`: the peak and the pairs moved, the one
-            // more
-            if self.calls
-                || self.moves_sp
-                || self.reads_a
-                || !(facts.every_trip)(at)
-                || self.peak + self.pairs + 1 >= SLOTS
-            {
+            // more. Under it the pin hoists even from a block not run every
+            // trip, as the body of an unrotated loop is.
+            if self.calls || self.moves_sp || self.reads_a || self.peak + self.pairs + 1 >= SLOTS {
                 return false;
             }
             self.pairs += 1;
