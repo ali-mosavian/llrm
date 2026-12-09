@@ -3,7 +3,7 @@ use std::sync::Arc;
 use llrm_lir::registers::RegId;
 
 use super::env::TargetEnv;
-use super::{CoalescerEnv, JoinResult, join_copy, register_coalescer::State};
+use super::{CoalescerEnv, JoinResult, PinnedCopies, join_copy, register_coalescer::State};
 use crate::liveness::liveintervals::LiveIntervals;
 use crate::model::ir::{Held, Loc, Operation, Semantics};
 use crate::model::lir::{Block, Insn, LirBlock, LirBody};
@@ -680,6 +680,7 @@ fn test_a_constant_the_target_names_its_own_way_is_made_again() {
 
     use llrm_lir::registers::RegId;
 
+    use super::PinnedCopies;
     use super::env::TargetEnv;
     let (a, c) = (constant_named(1, "CONST_I32"), copy(2, 1));
     let was = body(&[(&[a, Arc::clone(&c)], &[1]), (&[read(2), step(1), step(2)], &[1, 2]), (&[read(1)], &[])]);
@@ -695,7 +696,7 @@ fn test_a_constant_the_target_names_its_own_way_is_made_again() {
         remat: Some(Box::new(|one| one.what.as_ref().is_some_and(|what| what.name.as_deref() == Some("CONST_I32")))),
         remat_wins: None,
         joins_global_copies: false,
-        joins_pinned_copies: true,
+        pinned_copies: PinnedCopies::Joined,
         keeps_split_params: false,
         joins_lanes: false,
         joins_loop_carried_first: false,
@@ -722,6 +723,7 @@ fn test_a_constant_dearer_than_the_copy_it_replaces_is_not_made_again() {
 
     use llrm_lir::registers::RegId;
 
+    use super::PinnedCopies;
     use super::env::TargetEnv;
     let (a, c) = (constant_named(1, "CONST_I32"), copy(2, 1));
     let was = body(&[(&[a, Arc::clone(&c)], &[1]), (&[read(2), step(1), step(2)], &[1, 2]), (&[read(1)], &[])]);
@@ -737,7 +739,7 @@ fn test_a_constant_dearer_than_the_copy_it_replaces_is_not_made_again() {
         remat: Some(Box::new(|one| one.what.as_ref().is_some_and(|what| what.name.as_deref() == Some("CONST_I32")))),
         remat_wins: Some(Box::new(|_, _, _, _, _| false)),
         joins_global_copies: false,
-        joins_pinned_copies: true,
+        pinned_copies: PinnedCopies::Joined,
         keeps_split_params: false,
         joins_lanes: false,
         joins_loop_carried_first: false,
@@ -805,6 +807,7 @@ fn test_a_join_narrows_the_class_the_next_join_is_judged_against() {
 
     use llrm_lir::registers::RegId;
 
+    use super::PinnedCopies;
     use super::env::TargetEnv;
     let palette = |registers: &[RegId]| registers.iter().copied().collect::<BTreeSet<_>>();
     let palettes = IndexMap::from_iter([
@@ -814,7 +817,7 @@ fn test_a_join_narrows_the_class_the_next_join_is_judged_against() {
     ]);
     let env = TargetEnv {
         joins_global_copies: true,
-        joins_pinned_copies: true,
+        pinned_copies: PinnedCopies::Joined,
         keeps_split_params: false,
         joins_lanes: false,
         joins_loop_carried_first: false,
@@ -1230,7 +1233,7 @@ fn env_with_palettes(palettes: &[(u32, &[RegId])]) -> TargetEnv {
         size: false,
         keep_pinned: false,
         joins_global_copies: false,
-        joins_pinned_copies: true,
+        pinned_copies: PinnedCopies::Joined,
         keeps_split_params: false,
         joins_lanes: true,
         joins_loop_carried_first: false,
@@ -1278,13 +1281,14 @@ fn test_a_copy_from_a_pinned_argument_is_left_to_the_allocator_when_the_target_s
 
     use llrm_lir::registers::RegId;
 
+    use super::PinnedCopies;
     use super::env::TargetEnv;
     let was = body(&[(&[def(1), copy(2, 1), read(2)], &[])]);
     let join = |joins_pinned_copies: bool| {
         let palette: BTreeSet<RegId> = [RegId::AX, RegId::BX].into_iter().collect();
         let env = TargetEnv {
             joins_global_copies: true,
-            joins_pinned_copies,
+            pinned_copies: if joins_pinned_copies { PinnedCopies::Joined } else { PinnedCopies::Left },
             keeps_split_params: false,
             palettes: IndexMap::from_iter([(1, std::rc::Rc::new(palette.clone())), (2, std::rc::Rc::new(palette))])
                 .into(),
@@ -1673,6 +1677,7 @@ fn test_a_target_with_no_opinion_on_a_join_is_not_asked_to_build_one() {
 
     use llrm_lir::registers::RegId;
 
+    use super::PinnedCopies;
     use super::env::{JOINS_BUILT, TargetEnv};
     let run = |should_join: Option<Box<dyn Fn(&super::env::Join) -> bool>>, free: bool, narrows: bool| {
         let c = copy(2, 1);
@@ -1690,7 +1695,7 @@ fn test_a_target_with_no_opinion_on_a_join_is_not_asked_to_build_one() {
             remat: None,
             remat_wins: None,
             joins_global_copies: false,
-            joins_pinned_copies: true,
+            pinned_copies: PinnedCopies::Joined,
             keeps_split_params: false,
             joins_lanes: false,
             joins_loop_carried_first: false,
@@ -1831,7 +1836,7 @@ fn size_copy_of_def_is_remade_after(
         remat: Some(Box::new(|_| true)),
         remat_wins: price,
         joins_global_copies: false,
-        joins_pinned_copies: true,
+        pinned_copies: PinnedCopies::Joined,
         keeps_split_params: false,
         joins_lanes: false,
         joins_loop_carried_first: false,
@@ -1951,7 +1956,7 @@ fn test_a_parameter_the_entry_copies_out_of_its_delivery_keeps_its_split() {
         remat: None,
         remat_wins: None,
         joins_global_copies: true,
-        joins_pinned_copies: false,
+        pinned_copies: PinnedCopies::Left,
         keeps_split_params: true,
         joins_lanes: false,
         joins_loop_carried_first: false,
@@ -1988,7 +1993,7 @@ fn test_a_copy_into_a_kept_pinned_value_is_neither_local_nor_terminal() {
         remat: None,
         remat_wins: None,
         joins_global_copies: true,
-        joins_pinned_copies: false,
+        pinned_copies: PinnedCopies::Left,
         keeps_split_params: false,
         joins_lanes: false,
         joins_loop_carried_first: false,

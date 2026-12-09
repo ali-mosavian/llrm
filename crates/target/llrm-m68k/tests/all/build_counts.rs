@@ -13,6 +13,8 @@ fn run(channel: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_llrm-m68k-llc"))
         .args(["-S", "-O2", "-mcpu=68000", "-o", "/dev/null", ir])
         .env("LLRM_DEBUG", channel)
+        // every step listed, however long it took
+        .env("LLRM_TIME_TOP", "1000000")
         .env("LLRM_VERIFY", "0")
         .output()
         .expect("runs");
@@ -20,11 +22,15 @@ fn run(channel: &str) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
+/// `m68k build` has little time of its own: it missed the 30 costliest steps
+/// and showed only in the nesting, which drops steps under 0.5% of the wall
+/// clock, so a loaded gate lost the line.
 #[test]
 fn the_time_report_counts_builds_and_allocations() {
     let report = run("time");
+    let (flat, _) = report.split_once("nesting").expect("a nesting section");
     for line in ["m68k build", "m68k allocate", "m68k fn "] {
-        assert!(report.lines().any(|one| one.contains(line)), "no `{line}` line:\n{report}");
+        assert!(flat.lines().any(|one| one.contains(line)), "no `{line}` line:\n{report}");
     }
 }
 

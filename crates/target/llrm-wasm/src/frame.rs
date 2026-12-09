@@ -18,8 +18,12 @@
 //! it. The `ADJCALLSTACKDOWN`/`UP` pair around an alloca is dropped, the end
 //! writing the new stack pointer back (`eliminateCallFramePseudoInstr`).
 //!
+//! An object aligned past 16 realigns the stack (`hasBP`): the frame is rounded
+//! to that alignment, a base pointer keeps the incoming stack pointer, the new
+//! one is masked, and each return writes the base pointer back.
+//!
 //! DEVIATE W11: not translated are the frame pointer of a taken frame address
-//! and of stack maps, the base pointer for over-aligned objects,
+//! and of stack maps,
 //! `WasmLocal` stack objects and the libcall thread context. Reason: each
 //! needs IR the slice does not reach. A function that needs one is refused by
 //! name. Exit: no later than 2026-11-30.
@@ -82,17 +86,16 @@ pub fn frame_lowering(
     // `calculateFrameObjectOffsets`: each object below the last, aligned.
     let mut offsets = Vec::with_capacity(f.frame.len());
     let mut size = 0;
+    // `MaxAlign`: a variable-sized object counts too.
+    let mut max_align = STACK_ALIGN.max(f.var_sized_align);
     for &(bytes, align) in &f.frame {
-        if align > STACK_ALIGN {
-            return Err(format!(
-                "@{}: an object aligned to {align} needs stack realignment, not supported yet",
-                f.name
-            ));
-        }
+        max_align = max_align.max(align);
         size = align_to(size + bytes, align.max(1));
         offsets.push(-(size as i64));
     }
-    let stack_size = align_to(size, STACK_ALIGN);
+    let stack_size = align_to(size, max_align);
+    // `hasBP`: the incoming stack pointer is not a constant above the new one.
+    let has_bp = max_align > STACK_ALIGN;
     for variable in &mut f.variables {
         variable.disp = stack_size as i64 + offsets[variable.frame as usize];
     }
@@ -107,8 +110,9 @@ pub fn frame_lowering(
     // incoming stack pointer to restore after a catch.
     let for_eh = f.personality && has_calls;
     // `hasFPImpl`: a variable-sized object moves the stack pointer by an
-    // unknown amount, so the frame is addressed from a frame pointer.
-    let has_fp = f.has_var_sized;
+    // unknown amount, so the frame is addressed from a frame pointer; a base
+    // pointer already restores a frame with no fixed objects.
+    let has_fp = f.has_var_sized && (!has_bp || stack_size > 0);
     // `needsSPForLocalFrame`: the call-frame pseudos of a dynamic alloca are
     // `adjustsStack`; any other use of the register is explicit.
     let adjusts_stack =
@@ -119,9 +123,9 @@ pub fn frame_lowering(
     }
     // `needsSPWriteback`: not where the red zone serves.
     let writeback = needs_local_frame && !(stack_size <= RED_ZONE && !has_calls);
-    let (konst, add, sub, global_get, global_set) = match pointer {
-        ValType::I64 => (op::CONST_I64, op::ADD_I64, op::SUB_I64, op::GLOBAL_GET_I64, op::GLOBAL_SET_I64),
-        _ => (op::CONST_I32, op::ADD_I32, op::SUB_I32, op::GLOBAL_GET_I32, op::GLOBAL_SET_I32),
+    let (konst, add, sub, and, global_get, global_set) = match pointer {
+        ValType::I64 => (op::CONST_I64, op::ADD_I64, op::SUB_I64, op::AND_I64, op::GLOBAL_GET_I64, op::GLOBAL_SET_I64),
+        _ => (op::CONST_I32, op::ADD_I32, op::SUB_I32, op::AND_I32, op::GLOBAL_GET_I32, op::GLOBAL_SET_I32),
     };
     let stack_pointer = f.symbol("__stack_pointer", 0);
     if f.globals.is_empty() {
@@ -144,14 +148,26 @@ pub fn frame_lowering(
     // The prologue goes below the ARGUMENTs.
     let at = f.blocks[0].iter().take_while(|inst| is_argument(inst.opcode)).count();
     let mut prologue = Vec::new();
-    if stack_size == 0 {
-        prologue.push(Inst::new(global_get, &[Operand::Def(sp), Operand::Sym(stack_pointer)]));
-    } else {
-        let (read, amount) = (f.new_vreg(pointer), f.new_vreg(pointer));
+    let read = if stack_size > 0 || has_bp { f.new_vreg(pointer) } else { sp };
+    prologue.push(Inst::new(global_get, &[Operand::Def(read), Operand::Sym(stack_pointer)]));
+    let bp = has_bp.then(|| f.new_vreg(pointer));
+    if let Some(bp) = bp {
+        prologue.push(Inst::new(copy_of(pointer), &[Operand::Def(bp), Operand::Use(read)]));
+    }
+    let mut lowered = read;
+    if stack_size > 0 {
+        let amount = f.new_vreg(pointer);
+        lowered = if has_bp { f.new_vreg(pointer) } else { sp };
         prologue.extend([
-            Inst::new(global_get, &[Operand::Def(read), Operand::Sym(stack_pointer)]),
             Inst::new(konst, &[Operand::Def(amount), Operand::Imm(stack_size as i64)]),
-            Inst::new(sub, &[Operand::Def(sp), Operand::Use(read), Operand::Use(amount)]),
+            Inst::new(sub, &[Operand::Def(lowered), Operand::Use(read), Operand::Use(amount)]),
+        ]);
+    }
+    if has_bp {
+        let mask = f.new_vreg(pointer);
+        prologue.extend([
+            Inst::new(konst, &[Operand::Def(mask), Operand::Imm(-(max_align as i64))]),
+            Inst::new(and, &[Operand::Def(sp), Operand::Use(lowered), Operand::Use(mask)]),
         ]);
     }
     // `FP` points to the bottom of the fixed-size locals, so frame offsets stay
@@ -240,9 +256,10 @@ pub fn frame_lowering(
     if writeback {
         for block in 0..f.blocks.len() {
             let Some(at) = f.blocks[block].iter().position(|inst| has(inst, flag::RETURN)) else { continue };
-            // No frame of its own: the pointer itself goes back.
-            if stack_size == 0 {
-                let back = Inst::new(global_set, &[Operand::Sym(stack_pointer), Operand::Use(base)]);
+            // The base pointer goes back as it is, and so does the pointer of
+            // a function with no frame of its own.
+            if bp.is_some() || stack_size == 0 {
+                let back = Inst::new(global_set, &[Operand::Sym(stack_pointer), Operand::Use(bp.unwrap_or(base))]);
                 f.blocks[block].insert(at, back);
                 continue;
             }

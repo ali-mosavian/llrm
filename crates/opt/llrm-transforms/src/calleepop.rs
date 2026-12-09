@@ -145,24 +145,40 @@ impl ModulePass for CalleePop {
         let target = &analyses.program().target;
         let costs = if self.size { target.size_costs() } else { target.costs() };
         let private = target.private_convention();
-        let (chosen, sites) = match &private {
-            Some(private) => privately(module, private),
-            None => decided(module, &costs, &analyses.program().layout, &**target),
-        };
         let mut changed = BTreeSet::new();
-        for (&id, &convention) in &chosen {
-            if let GlobalKind::Function(function) = &mut module.globals[id.0 as usize].kind {
-                function.calling_convention = convention;
-                changed.insert(id);
-            }
+        if let Some(private) = &private {
+            apply(module, privately(module, private), &mut changed);
         }
-        for (caller, inst, convention) in sites {
-            if let GlobalKind::Function(function) = &mut module.globals[caller.0 as usize].kind {
-                function.set_call_convention(inst, convention);
-                changed.insert(caller);
-            }
+        // A private convention that states a twin of its own that pops (not
+        // the `fastcc` plain C gets) still has that choice to make.
+        let twinned = |private: &PrivateConvention| {
+            target.callee_pop(private.to).is_some_and(|twin| twin != llrm_mir::opcode::FAST)
+        };
+        if private.as_ref().is_none_or(twinned) {
+            let chosen = decided(module, &costs, &analyses.program().layout, &**target);
+            apply(module, chosen, &mut changed);
         }
         changed.into_iter().collect()
+    }
+}
+
+/// Gives each function of `chosen` its convention, and each site its call's.
+fn apply(
+    module: &mut Module,
+    (chosen, sites): (BTreeMap<GlobalId, u32>, Vec<(GlobalId, InstId, u32)>),
+    changed: &mut BTreeSet<GlobalId>,
+) {
+    for (id, convention) in chosen {
+        if let GlobalKind::Function(function) = &mut module.globals[id.0 as usize].kind {
+            function.calling_convention = convention;
+            changed.insert(id);
+        }
+    }
+    for (caller, inst, convention) in sites {
+        if let GlobalKind::Function(function) = &mut module.globals[caller.0 as usize].kind {
+            function.set_call_convention(inst, convention);
+            changed.insert(caller);
+        }
     }
 }
 
