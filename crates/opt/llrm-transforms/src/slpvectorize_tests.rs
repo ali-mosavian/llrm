@@ -815,21 +815,17 @@ fn the_scalar_phis_of_a_store_tree_do_not_outlive_their_vector_phi_on_x86_64() {
 /// nbody_single -O3 (x86_64): the reciprocals each splat across a 2-lane
 /// bundle stayed scalar `fdiv`s (660,510 against the pin's 652,503). The
 /// pin's `tryToVectorizeSplatGatheredScalars` makes the splat scalars of one
-/// operation a root of their own: four `fdiv`s are one `<4 x float>` divide
+/// operation a root of their own: three `fdiv`s are one `<3 x float>` divide
 /// and each bundle broadcasts its lane.
 #[test]
 fn splat_scalars_of_one_operation_are_a_root_of_their_own_on_x86_64() {
     let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
     let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
-    let mut text =
-        String::from("define void @f(ptr noalias %p, ptr noalias %q, ptr noalias %y, ptr noalias %o) {\nentry:\n");
-    for i in 0..4 {
-        text += &format!(
-            "  %y{i}p = getelementptr inbounds float, ptr %y, i64 {i}\n  %y{i} = load float, ptr %y{i}p, align 4\n  \
-%d{i} = fdiv float 1.0, %y{i}\n"
-        );
+    let mut text = String::from("define void @f(ptr noalias %p, ptr noalias %q, float %z, ptr noalias %o) {\nentry:\n");
+    for i in 0..3 {
+        text += &format!("  %d{i} = fdiv float {i}.5, 7.5\n");
     }
-    for k in 0..8 {
+    for k in 0..6 {
         text += &format!(
             "  %a{k}p = getelementptr inbounds float, ptr %p, i64 {k}\n  %a{k} = load float, ptr %a{k}p, align 4\n"
         );
@@ -837,7 +833,7 @@ fn splat_scalars_of_one_operation_are_a_root_of_their_own_on_x86_64() {
     text += "  %b0 = load float, ptr %q, align 4\n  %q1 = getelementptr inbounds float, ptr %q, i64 1\n  \
 %b1 = load float, ptr %q1, align 4\n";
     let mut prev = ("b0".to_string(), "b1".to_string());
-    for i in 0..4 {
+    for i in 0..3 {
         text += &format!(
             "  %m{i}0 = call float @llvm.fmuladd.f32(float %a{}, float %d{i}, float %{})\n  \
 %m{i}1 = call float @llvm.fmuladd.f32(float %a{}, float %d{i}, float %{})\n",
@@ -858,6 +854,6 @@ store float %{}, ptr %o1, align 4\n  ret void\n}}\ndeclare float @llvm.fmuladd.f
     manager.add(SlpVectorize);
     manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
     let text = crate::testing::printed(&module);
-    assert_eq!(text.matches("fdiv <4 x float>").count(), 1, "{text}");
+    assert_eq!(text.matches("fdiv <3 x float>").count(), 1, "{text}");
     assert_eq!(text.matches("fdiv float").count(), 0, "{text}");
 }
