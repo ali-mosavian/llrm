@@ -20,7 +20,10 @@
 //! An `f128` takes `q0`..`q7` (`CCIfType<[f128], CCAssignToReg<[Q0..Q7]>>`) or
 //! 16 bytes of stack aligned to 16.
 //!
-//! DEVIATE SD526: not translated are `f16` and vectors, HFAs, a `byval`
+//! A 64-bit vector takes `d0`..`d7` and a 128-bit one `q0`..`q7` of the float
+//! registers, else 8 or 16 bytes of stack (`CC_AArch64_AAPCS`).
+//!
+//! DEVIATE SD526: not translated are `f16`, HFAs, a `byval`
 //! argument too large to copy in line, a tail call that needs stack arguments
 //! or an argument area of a different size, and a callee reached through the
 //! GOT; `accepts` refuses what it can see. Exit: B3.
@@ -73,6 +76,9 @@ fn register(
         EVT::Simple(MVT::F32) => S[at],
         EVT::Simple(MVT::F64) => D[at],
         EVT::Simple(MVT::F128) => Q[at],
+        // `CC_AArch64_AAPCS`: a 64-bit vector is in a `d` register, a 128-bit one in a `q`.
+        vt if vt.is_vector() && vt.size_in_bits() == 64 => D[at],
+        vt if vt.is_vector() => Q[at],
         _ => X[at],
     }
 }
@@ -128,7 +134,7 @@ fn place(
                 stack = offset + 8;
                 return Location::Stack { offset: offset as i64, bytes: 8 };
             }
-            if vt.is_floating_point() {
+            if vt.is_floating_point() || vt.is_vector() {
                 if next_float < 8 {
                     next_float += 1;
                     return Location::Register(register(next_float - 1, vt));
@@ -422,6 +428,12 @@ impl TargetCalling for Aarch64Calling {
         attribute == "sret" || attribute == "byval"
     }
 
+    /// `CC_AArch64_AAPCS`: a 64-bit vector in `d0`..`d7`, a 128-bit one in
+    /// `q0`..`q7`, else the stack.
+    fn passes_vectors(&self) -> bool {
+        true
+    }
+
     fn byval_in_area(&self) -> bool {
         true
     }
@@ -440,13 +452,15 @@ impl TargetCalling for Aarch64Calling {
         outs: &[Out],
         ins: &[In],
     ) -> Result<(), &'static str> {
-        let integer = |vt: EVT| matches!(
-            vt,
-            EVT::I32 | EVT::I64 | EVT::Simple(MVT::F32 | MVT::F64 | MVT::F128)
-        );
+        let integer = |vt: EVT| {
+            matches!(vt, EVT::I32 | EVT::I64 | EVT::Simple(MVT::F32 | MVT::F64 | MVT::F128))
+                || (vt.is_vector() && matches!(vt.size_in_bits(), 64 | 128))
+        };
         let known = |arg_vt: EVT, split: bool| {
             if split {
-                arg_vt == EVT::integer(128)
+                arg_vt == EVT::integer(128) || arg_vt.is_vector()
+            } else if arg_vt.is_vector() {
+                matches!(arg_vt.size_in_bits(), 64 | 128)
             } else {
                 (arg_vt.size_in_bits() <= 64 && (arg_vt.is_integer() || arg_vt.is_floating_point()))
                     || arg_vt == EVT::Simple(MVT::F128)
@@ -455,6 +469,11 @@ impl TargetCalling for Aarch64Calling {
         let outs: Vec<Part> =
             outs.iter().map(|o| (dag.value_type(o.value), o.arg_vt, o.split, o.variadic, o.sret, o.byval)).collect();
         let ins: Vec<Part> = ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval)).collect();
+        // Darwin's variadic arguments are all on the stack, in 8-byte slots:
+        // a vector there is not translated.
+        if outs.iter().any(|&(vt, _, _, variadic, ..)| variadic && vt.is_vector()) {
+            return Err("an arm64 vector argument of a variadic call");
+        }
         if !outs.iter().chain(&ins).all(|&(vt, arg_vt, split, ..)| integer(vt) && known(arg_vt, split)) {
             return Err("an arm64 argument or result that is no integer or float");
         }
@@ -575,7 +594,7 @@ impl TargetCalling for Aarch64Calling {
                         continue;
                     }
                     let info = MemInfo {
-                        mem_vt: if dag.value_type(value).is_floating_point() {
+                        mem_vt: if dag.value_type(value).is_floating_point() || dag.value_type(value).is_vector() {
                             dag.value_type(value)
                         } else {
                             memory_type(bytes)
@@ -672,7 +691,7 @@ impl TargetCalling for Aarch64Calling {
                     // extended to the part
                     let index = fixed(bytes, offset, true);
                     let address = dag.get_frame_index(EVT::I64, index);
-                    let mem_vt = if part.vt.is_floating_point() { part.vt } else { memory_type(bytes) };
+                    let mem_vt = if part.vt.is_floating_point() || part.vt.is_vector() { part.vt } else { memory_type(bytes) };
                     let info = MemInfo {
                         mem_vt,
                         align: bytes,

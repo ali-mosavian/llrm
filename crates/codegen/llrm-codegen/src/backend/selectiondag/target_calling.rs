@@ -249,6 +249,14 @@ pub trait TargetCalling: Debug + Sync {
         false
     }
 
+    /// Whether a vector is passed in registers as the target's calling
+    /// convention places it: one legal vector a part, a wider one halved
+    /// (`getVectorTypeBreakdown`), a float vector as the integer vector of its
+    /// size (`CCBitConvertToType`). Without it the builder refuses a vector.
+    fn passes_vectors(&self) -> bool {
+        false
+    }
+
     /// `LowerCall`: the call sequence and the call; returns the chain and the
     /// result parts.
     fn lower_call(

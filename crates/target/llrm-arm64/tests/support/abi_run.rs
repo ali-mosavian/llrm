@@ -17,9 +17,17 @@ fn run_command(command: &mut Command) {
     );
 }
 
-/// `ir` compiled by llrm-arm64-llc at `-O1`, `c` by gcc, linked and run.
+/// `ir`, which states no target, and `c`: see `run_module`.
 pub fn run(
     ir: &str,
+    c: &str,
+) {
+    run_module(&format!("{TARGET}{ir}"), c);
+}
+
+/// `module` compiled by llrm-arm64-llc at `-O1`, `c` by gcc, linked and run.
+pub fn run_module(
+    module: &str,
     c: &str,
 ) {
     for (tool, package) in [("aarch64-linux-gnu-gcc", "gcc-aarch64-linux-gnu"), ("qemu-aarch64", "qemu-user")] {
@@ -30,7 +38,7 @@ pub fn run(
     let scratch = tempfile::tempdir().unwrap();
     let dir = scratch.path();
     let (ll, source, object, program) = (dir.join("r.ll"), dir.join("d.c"), dir.join("r.o"), dir.join("r"));
-    std::fs::write(&ll, format!("{TARGET}{ir}")).unwrap();
+    std::fs::write(&ll, module).unwrap();
     std::fs::write(&source, c).unwrap();
     run_command(Command::new(env!("CARGO_BIN_EXE_llrm-arm64-llc")).args(["-O1", "-o"]).arg(&object).arg(&ll));
     run_command(Command::new("aarch64-linux-gnu-gcc").arg("-static").arg(&source).arg(&object).arg("-o").arg(&program));
