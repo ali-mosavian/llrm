@@ -440,7 +440,7 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         let NodeData::Mem(info) = self.dag.node(node).data else { return None };
         let ext = info.ext?;
         let bits = info.mem_vt.size_in_bits();
-        if bits == 0 || bits % 8 == 0 || bits > 64 || !info.mem_vt.is_integer() {
+        if bits == 0 || bits % 8 == 0 || bits > 8 || !info.mem_vt.is_integer() {
             return None;
         }
         // "Some targets pretend to have an `i1` loading operation": only an
