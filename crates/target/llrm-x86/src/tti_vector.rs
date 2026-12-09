@@ -163,6 +163,8 @@ pub(crate) fn float_arithmetic_cost(
         ArithOp::FDiv => "fdiv",
         _ => return None,
     };
+    // Type legalization widens a count no power of two to the next one.
+    let ty = VectorTy { count: ty.count.next_power_of_two(), ..ty };
     lookup(format!("{} {op} {}", kind_name(cost_kind), type_name(ty)?))
 }
 
