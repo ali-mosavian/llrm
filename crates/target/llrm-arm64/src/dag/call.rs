@@ -76,7 +76,8 @@ fn register(
         EVT::Simple(MVT::F32) => S[at],
         EVT::Simple(MVT::F64) => D[at],
         EVT::Simple(MVT::F128) => Q[at],
-        // `CC_AArch64_AAPCS`: a 64-bit vector is in a `d` register, a 128-bit one in a `q`.
+        // `CC_AArch64_AAPCS`: a 64-bit vector is in a `d` register, a 128-bit
+        // one in a `q`.
         vt if vt.is_vector() && vt.size_in_bits() == 64 => D[at],
         vt if vt.is_vector() => Q[at],
         _ => X[at],
@@ -190,7 +191,10 @@ fn place(
         // `CC_AArch64_Custom_Block`: the members of an array of one type take
         // consecutive registers of their class or all go to the stack.
         if block != Consecutive::No && !variadic {
-            let end = parts[at..].iter().position(|part| part.6 == Consecutive::Last).map_or(parts.len(), |last| at + last + 1);
+            let end = parts[at..]
+                .iter()
+                .position(|part| part.6 == Consecutive::Last)
+                .map_or(parts.len(), |last| at + last + 1);
             if let Some(locations_of_block) = block_of(&parts[at..end], &mut state, linux) {
                 locations.extend(locations_of_block);
                 at = end;
@@ -323,7 +327,8 @@ impl TargetCalling for Aarch64Calling {
         stack: StackObject,
         live_in: LiveIn,
     ) -> Option<VariadicArea> {
-        let parts: Vec<Part> = ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval, i.consecutive)).collect();
+        let parts: Vec<Part> =
+            ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval, i.consecutive)).collect();
         let (locations, named) = place(&parts, self.linux);
         let first = fixed(8, named.next_multiple_of(8) as i64, true);
         let stack_word = VaWord::Frame { index: first, offset: 0 };
@@ -505,7 +510,10 @@ impl TargetCalling for Aarch64Calling {
         ins: &[In],
     ) -> Result<(), &'static str> {
         let integer = |vt: EVT| {
-            matches!(vt, EVT::I32 | EVT::I64 | EVT::Simple(MVT::F32 | MVT::F64 | MVT::F128))
+            matches!(
+                vt,
+                EVT::I32 | EVT::I64 | EVT::Simple(MVT::F32 | MVT::F64 | MVT::F128)
+            )
                 || (vt.is_vector() && matches!(vt.size_in_bits(), 64 | 128))
         };
         let known = |arg_vt: EVT, split: bool| {
@@ -518,9 +526,12 @@ impl TargetCalling for Aarch64Calling {
                     || arg_vt == EVT::Simple(MVT::F128)
             }
         };
-        let outs: Vec<Part> =
-            outs.iter().map(|o| (dag.value_type(o.value), o.arg_vt, o.split, o.variadic, o.sret, o.byval, o.consecutive)).collect();
-        let ins: Vec<Part> = ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval, i.consecutive)).collect();
+        let outs: Vec<Part> = outs
+            .iter()
+            .map(|o| (dag.value_type(o.value), o.arg_vt, o.split, o.variadic, o.sret, o.byval, o.consecutive))
+            .collect();
+        let ins: Vec<Part> =
+            ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval, i.consecutive)).collect();
         // Darwin's variadic arguments are all on the stack, in 8-byte slots:
         // a vector there is not translated.
         if outs.iter().any(|&(vt, _, _, variadic, ..)| variadic && vt.is_vector()) {
@@ -699,10 +710,13 @@ impl TargetCalling for Aarch64Calling {
         let mut glue = SDValue { node: end.node, res: 1 };
         // `LowerCallResult`
         let mut values = Vec::new();
-        let results: Vec<Part> = ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval, i.consecutive)).collect();
+        let results: Vec<Part> =
+            ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval, i.consecutive)).collect();
         let (result_locations, _) = place(&results, self.linux);
         for (result, location) in ins.iter().zip(result_locations) {
-            let Location::Register(register) = location else { unreachable!("`accepts` kept the results in registers") };
+            let Location::Register(register) = location else {
+                unreachable!("`accepts` kept the results in registers")
+            };
             let copy = dag.get_copy_from_phys_reg(chain, register, result.vt, glue);
             chain = SDValue { node: copy.node, res: 1 };
             glue = SDValue { node: copy.node, res: 2 };
@@ -722,7 +736,8 @@ impl TargetCalling for Aarch64Calling {
         fixed: FixedObject,
         live_in: LiveIn,
     ) -> Vec<SDValue> {
-        let parts: Vec<Part> = ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval, i.consecutive)).collect();
+        let parts: Vec<Part> =
+            ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval, i.consecutive)).collect();
         let (locations, _) = place(&parts, self.linux);
         ins.iter()
             .zip(locations)
@@ -743,7 +758,8 @@ impl TargetCalling for Aarch64Calling {
                     // extended to the part
                     let index = fixed(bytes, offset, true);
                     let address = dag.get_frame_index(EVT::I64, index);
-                    let mem_vt = if part.vt.is_floating_point() || part.vt.is_vector() { part.vt } else { memory_type(bytes) };
+                    let mem_vt =
+                        if part.vt.is_floating_point() || part.vt.is_vector() { part.vt } else { memory_type(bytes) };
                     let info = MemInfo {
                         mem_vt,
                         align: bytes,

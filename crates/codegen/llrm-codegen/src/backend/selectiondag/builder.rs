@@ -5987,8 +5987,9 @@ fn calling_vector_type(vt: EVT) -> EVT {
 /// The vector of half the lanes.
 fn vector_half(vt: EVT) -> EVT {
     match vt {
-        EVT::Simple(mvt) => MVT::vector(mvt.element().expect("a vector"), mvt.lanes().expect("a vector") / 2)
-            .map_or(vt, EVT::Simple),
+        EVT::Simple(mvt) => {
+            MVT::vector(mvt.element().expect("a vector"), mvt.lanes().expect("a vector") / 2).map_or(vt, EVT::Simple)
+        }
         EVT::Vector(element, lanes) => EVT::Vector(element, lanes / 2),
         _ => vt,
     }

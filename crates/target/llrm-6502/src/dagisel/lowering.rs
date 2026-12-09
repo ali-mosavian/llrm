@@ -305,7 +305,7 @@ impl Hooks for MosLowering<'_> {
                 variadic: false,
                 sret: false,
                 byval: None,
-consecutive: Default::default(),
+                consecutive: Default::default(),
             }));
         }
         let count = if ret.size_in_bits() > 16 { ret.size_in_bits() / 16 } else { 1 };
@@ -319,7 +319,7 @@ consecutive: Default::default(),
                 sret: false,
                 ext: Ext::Any,
                 byval: None,
-consecutive: Default::default(),
+                consecutive: Default::default(),
             };
             count as usize
         ];

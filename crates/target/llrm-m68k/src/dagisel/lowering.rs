@@ -592,7 +592,7 @@ fn lib_call(
             variadic: false,
             sret: false,
             byval: None,
-consecutive: Default::default(),
+            consecutive: Default::default(),
         };
         // `getCopyToParts`: a 64-bit argument is two words, the high one first
         // on a big-endian target.
@@ -628,7 +628,7 @@ consecutive: Default::default(),
             sret: false,
             ext: Ext::Any,
             byval: None,
-consecutive: Default::default(),
+            consecutive: Default::default(),
         };
         let mut ins: Vec<In> = Vec::new();
         for &ret in rets {
@@ -652,7 +652,7 @@ consecutive: Default::default(),
                     sret: false,
                     ext: Ext::Any,
                     byval: None,
-consecutive: Default::default(),
+                    consecutive: Default::default(),
                 });
             }
         }
@@ -728,7 +728,7 @@ fn lower_divrem_wide(
         variadic: false,
         sret: false,
         byval: None,
-consecutive: Default::default(),
+        consecutive: Default::default(),
     };
     let mut outs = Vec::new();
     for at in 0..2 {
@@ -745,10 +745,18 @@ consecutive: Default::default(),
         variadic: false,
         sret: false,
         byval: None,
-consecutive: Default::default(),
+        consecutive: Default::default(),
     });
-    let result =
-        In { vt: EVT::I32, pointer: false, arg_vt: EVT::I32, split: false, sret: false, ext: Ext::Any, byval: None, consecutive: Default::default(), };
+    let result = In {
+        vt: EVT::I32,
+        pointer: false,
+        arg_vt: EVT::I32,
+        split: false,
+        sret: false,
+        ext: Ext::Any,
+        byval: None,
+        consecutive: Default::default(),
+    };
     let callee = dag.get_target_external_symbol(EVT::I32, name);
     let root = dag.entry_node();
     let (chain, values) = super::call::M68kCalling::default().lower_call(dag, root, callee, &outs, &[result, result]);

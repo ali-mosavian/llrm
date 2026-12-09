@@ -1,5 +1,5 @@
-//! Our llc's object linked with gcc's half and run under qemu. A missing tool is
-//! an environment fault; a failed compile, link or run asserts.
+//! Our llc's object linked with gcc's half and run under qemu. A missing tool
+//! is an environment fault; a failed compile, link or run asserts.
 
 use std::process::Command;
 
