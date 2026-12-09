@@ -229,3 +229,44 @@ int main(void)
     assert!(text.contains("strcpy_") && !text.contains("_strcpy:"), "{text}");
     assert_eq!(printed, "startstart 10");
 }
+
+/// The Open Watcom 2.0 release writes `typedef char *__va_list[1]`, the pinned
+/// tree `char *__va_list`; watcom.h typedef'd its own over both ("typedef
+/// redefinition with different types", the first line of any program that
+/// included <stdio.h> and <stdarg.h>). The headers' type stands and va_start,
+/// va_arg and va_end take the pointer it holds.
+#[test]
+fn va_list_is_the_headers_own_pointer_or_array() {
+    let body = r#"static int sum(int n, va_list ap)
+{
+    int total = 0;
+    while (n--) total += va_arg(ap, int);
+    return total;
+}
+int f(int n, ...)
+{
+    va_list ap;
+    int total;
+    va_start(ap, n);
+    total = sum(n, ap);
+    va_end(ap);
+    return total;
+}
+int main(void)
+{
+    printf("%d\n", f(3, 100, 20, 3));
+    return 0;
+}
+"#;
+    // As the release spells it, before any header does.
+    let array = format!(
+        "#define ___VA_LIST_DEFINED\ntypedef char *__va_list[1];\n#include <stdarg.h>\n#include <stdio.h>\n{body}"
+    );
+    let pointer = format!("#include <stdarg.h>\n#include <stdio.h>\n{body}");
+    for (row, machine) in [("x86_16-wat", "x86-m16"), ("x86_32-wat", "x86-m32")] {
+        for (name, source) in [("array", &array), ("pointer", &pointer)] {
+            let Some((_, printed)) = built_from(source, row, machine, &[]) else { continue };
+            assert_eq!(printed, "123", "{row} {name}");
+        }
+    }
+}
