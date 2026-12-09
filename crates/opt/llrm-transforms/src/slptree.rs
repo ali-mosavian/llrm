@@ -1221,7 +1221,8 @@ pub(crate) fn try_window(
     }
     let (tree, cost) = trim_non_profitable(unit, function, tree, align, tti, scaler)?;
     llrm_support::debug!("slp", "tree of {} entries x{}: cost {cost}", tree.entries.len(), stores.len());
-    (cost < -COST_THRESHOLD).then_some(tree)
+    let made = made_of(&tree);
+    (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
 }
 
 /// `tryToVectorizeList` for phis: the tree whose root is the vector phi of
@@ -1273,7 +1274,7 @@ pub(crate) fn try_phis(
     }
     let cost = cost_of(unit, function, &tree, &made, 0, tti, scaler)?;
     llrm_support::debug!("slp", "phi tree of {} entries x{}: cost {cost}", tree.entries.len(), phis.len());
-    (cost < -COST_THRESHOLD).then_some(tree)
+    (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
 }
 
 /// The instructions of `block` that compute from their operands alone and may
@@ -1356,7 +1357,7 @@ pub(crate) fn try_seeds(
     }
     let cost = cost_of(unit, function, &tree, &made, 0, tti, scaler)?;
     llrm_support::debug!("slp", "seed tree of {} entries x{}: cost {cost}", tree.entries.len(), seeds.len());
-    (cost < -COST_THRESHOLD).then_some(tree)
+    (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
 }
 
 /// `tryToVectorizeList` for the inserts of a buildvector chain: the tree whose
@@ -1435,7 +1436,8 @@ pub(crate) fn try_inserts(
     }
     let (tree, cost) = trim_non_profitable(unit, function, tree, 0, tti, scaler)?;
     llrm_support::debug!("slp", "insert tree of {} entries x{}: cost {cost}", tree.entries.len(), inserts.len());
-    (cost < -COST_THRESHOLD).then_some(tree)
+    let made = made_of(&tree);
+    (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
 }
 
 /// `isGatherShuffledEntry`, the whole-vector case: a gather of the scalars a
@@ -2159,6 +2161,134 @@ fn entry_scale(
 /// `getSLPCostKind`: code size at `optsize`, else reciprocal throughput.
 pub(crate) fn cost_kind(function: &Function) -> CostKind {
     if function.optimizes_for_size() { CostKind::CodeSize } else { CostKind::RecipThroughput }
+}
+
+/// `getTreeCost`'s `SLPInstCountCheck`: a tree of two lanes whose vector code
+/// has more instructions than its scalars (each counted as often as its loop
+/// runs) is rejected, the cost model being blind to shuffles and extracts. A
+/// tree with a poor-throughput operation (`fdiv`, `sdiv`:
+/// `bypassesInstCountCheck`) stands where it is profitable.
+///
+/// DEVIATE SLP-INSTCOUNT (owner anyisa, exit 2026-12-31): no
+/// fused-multiply-add, min/max or non-vectorizable call adjustments of the
+/// scalar count, no reversed-gather or copyable counts, and no trim of the
+/// splat roots the pin drops to fit the budget; the poor-throughput test is the
+/// divide opcodes.
+fn is_divide_op(op: BinaryOp) -> bool {
+    matches!(
+        op,
+        BinaryOp::FDiv | BinaryOp::FRem | BinaryOp::SDiv | BinaryOp::UDiv | BinaryOp::SRem | BinaryOp::URem
+    )
+}
+
+fn inst_count_vetoes(
+    unit: &MemUnit,
+    function: &Function,
+    tti: &dyn Tti,
+    tree: &Tree,
+    made: &IdMap<InstId, usize>,
+    scaler: &Scaler,
+    cost: i64,
+) -> bool {
+    let root = &tree.entries[0];
+    if cost_kind(function) == CostKind::CodeSize || root.width() != 2 {
+        return false;
+    }
+    let in_loop = root
+        .insts
+        .first()
+        .is_some_and(|inst| function.parent(*inst).is_some_and(|block| scaler.block_scale(function, block) > 1));
+    // `isPoorThroughputOp`: a scalar costing `TCC_Expensive` or more whose two
+    // lanes cost less than two scalars (an `fdiv`, and `fmuladd` at 4 and 4).
+    let poor_throughput = |entry: &Entry| -> bool {
+        let ops: Vec<ArithOp> = match entry.kind {
+            Kind::Binary(op) => vec![arith_of(op)],
+            Kind::FMulAdd if tti.fused_multiply_add() => vec![ArithOp::FMul],
+            Kind::FMulAdd => vec![ArithOp::FMul, ArithOp::FAdd],
+            _ => return false,
+        };
+        let Some(lane) = lane_ty_of(unit.context, entry.lane_ty) else { return false };
+        let kind = cost_kind(function);
+        let (mut one, mut two) = (0i64, 0i64);
+        for op in ops {
+            let scalar = tti.arithmetic_cost(op, lane, kind, Default::default(), Default::default());
+            let wide = tti.vector_arithmetic_cost(op, VectorTy { lane, count: 2 }, kind);
+            match (scalar.valid, wide) {
+                (true, Some(wide)) if wide.valid => {
+                    one += scalar.value;
+                    two += wide.value;
+                }
+                _ => return false,
+            }
+        }
+        one >= 4 && two < 2 * one
+    };
+    let (mut scalar, mut vector) = (0u64, 0u64);
+    let mut sources: Vec<(Operand, u64)> = Vec::new();
+    let mut extracted: Vec<InstId> = Vec::new();
+    let mut poor = false;
+    for (at, entry) in tree.entries.iter().enumerate() {
+        let scale = entry_scale(function, tree, at, scaler);
+        if in_loop && scale <= 1 {
+            continue;
+        }
+        if entry.kind == Kind::Gather {
+            let extract_of = |lane: &Operand| match lane {
+                Operand::Value(value) => match function.value(*value).def {
+                    llrm_mir::module::ValueDef::Instruction(def)
+                        if function.instruction(def).opcode == Opcode::ExtractElement =>
+                    {
+                        Some(function.instruction(def).operands[0])
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            let extracts = entry.lanes.iter().filter(|lane| extract_of(lane).is_some()).count() as u64;
+            scalar += extracts * scale;
+            let constant = |lane: &Operand| !matches!(lane, Operand::Value(_));
+            if entry.lanes.iter().all(|lane| constant(lane) || extract_of(lane).is_some()) {
+                for source in entry.lanes.iter().filter_map(extract_of) {
+                    match sources.iter_mut().find(|(one, _)| *one == source) {
+                        Some((_, seen)) => *seen = (*seen).max(scale),
+                        None => sources.push((source, scale)),
+                    }
+                }
+            } else if !entry.source.is_some_and(|source| {
+                let source = &tree.entries[source];
+                source.lanes.len() == entry.lanes.len() && entry.lanes.iter().all(|lane| source.lanes.contains(lane))
+            }) {
+                vector += entry.lanes.iter().filter(|lane| !constant(lane)).count() as u64 * scale;
+            }
+            continue;
+        }
+        let mut count = 0u64;
+        for inst in &entry.insts {
+            count += 1 + u64::from(matches!(
+                function.instruction(*inst).opcode,
+                Opcode::Binary(op) if is_divide_op(op)
+            ));
+        }
+        poor |= poor_throughput(entry);
+        scalar += count * scale;
+        if !matches!(entry.kind, Kind::Insert | Kind::Extract(_)) {
+            vector += (1 + u64::from(!entry.reuse.is_empty())) * scale;
+        }
+        if !matches!(entry.kind, Kind::Store | Kind::Insert | Kind::Reduction) {
+            for inst in &entry.insts {
+                let Some(result) = function.instruction(*inst).result else { continue };
+                let read_outside = function.users(result).iter().any(|used| {
+                    !made.contains_key(&used.user) && function.instruction(used.user).opcode != Opcode::InsertElement
+                });
+                if read_outside && !extracted.contains(inst) {
+                    extracted.push(*inst);
+                }
+            }
+        }
+    }
+    vector += sources.iter().map(|(_, scale)| *scale).sum::<u64>() + extracted.len() as u64;
+    llrm_support::debug!("slp", "inst count check: vector={vector} scalar={scalar}");
+    vector > scalar && !(cost < 0 && poor)
 }
 
 fn cost_of(
