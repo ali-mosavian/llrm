@@ -179,8 +179,9 @@ pub(crate) fn lane_cost(
     into_poison: bool,
     cost_kind: CostKind,
 ) -> Option<Cost> {
-    // The table's integer rows are the vectors of one register.
-    if !matches!(ty.lane, Ty::Float | Ty::Double | Ty::Int(8 | 16 | 32 | 64)) {
+    // The table's integer rows are the vectors of one register. Byte lanes stay
+    // unpriced: a byte splat is built through the stack.
+    if !matches!(ty.lane, Ty::Float | Ty::Double | Ty::Int(16 | 32 | 64)) {
         return None;
     }
     let kind = kind_name(cost_kind);
