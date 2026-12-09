@@ -49,6 +49,20 @@ pub struct ByVal {
     pub align: u32,
 }
 
+/// `ArgFlags.isInConsecutiveRegs()` and `isInConsecutiveRegsLast()`: a part of
+/// an array argument whose members are all one type
+/// (`functionArgumentNeedsConsecutiveRegisters`), which a target places as one
+/// block.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Consecutive {
+    #[default]
+    No,
+    /// In the block, not its last member.
+    Member,
+    /// The last member of the block.
+    Last,
+}
+
 /// An `ISD::OutputArg` with its value: a part of an argument of a call or of
 /// a returned value.
 #[derive(Clone, Copy, Debug)]
@@ -69,6 +83,7 @@ pub struct Out {
     /// `ArgFlags.isByVal()`: `value` is the address of the bytes to copy into
     /// the argument area (a target whose `byval_in_area` says so).
     pub byval: Option<ByVal>,
+    pub consecutive: Consecutive,
 }
 
 /// An `ISD::InputArg`: a part of a formal argument or of a call's result.
@@ -88,6 +103,7 @@ pub struct In {
     /// `ArgFlags.isByVal()`: the part is the address of the bytes the caller
     /// copied into the argument area (a target whose `byval_in_area` says so).
     pub byval: Option<ByVal>,
+    pub consecutive: Consecutive,
 }
 
 /// `MachineFrameInfo::CreateFixedObject`: size, offset from the first

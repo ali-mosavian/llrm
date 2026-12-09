@@ -68,6 +68,12 @@ impl Builder<'_> {
                     self.collect_leaves(*element, base + at * size, out)?;
                 }
             }
+            // A target that passes vectors in registers passes a vector member
+            // as a leaf (`ComputeValueVTs`).
+            Type::Vector { .. } if self.calling().is_some_and(|calling| calling.passes_vectors()) => {
+                self.type_of(ty)?;
+                out.push((ty, base));
+            }
             Type::Vector { .. } => return Err(Refused("vector value")),
             _ => {
                 self.type_of(ty)?;

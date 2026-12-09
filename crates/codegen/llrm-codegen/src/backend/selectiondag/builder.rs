@@ -28,7 +28,7 @@ use super::fold::mask;
 use super::function_lowering::FunctionLoweringInfo;
 use super::isd::{CondCode, ISD};
 use super::mvt::{EVT, MVT};
-use super::target_calling::{ByVal, Ext, In, Out, Site, TargetCalling};
+use super::target_calling::{ByVal, Consecutive, Ext, In, Out, Site, TargetCalling};
 use crate::backend::isel::{Convention, Parameter, convention_for};
 
 /// An instruction the builder does not translate yet; the shadow harness
@@ -888,6 +888,7 @@ impl<'a> Builder<'a> {
             call_clobbers: Vec::new(),
             call_attrs_move_arguments: false,
             call_sret: Vec::new(),
+            call_blocks: Vec::new(),
             call_pointers: Vec::new(),
             call_convention: 0,
             call_result_assert: None,
@@ -960,6 +961,8 @@ struct Builder<'a> {
     call_attrs_move_arguments: bool,
     /// The arguments of the call being lowered that carry `sret`.
     call_sret: Vec<bool>,
+    /// The block each value of the call being lowered belongs to.
+    call_blocks: Vec<Consecutive>,
     /// The arguments of the call being lowered that are pointers
     /// (`ArgFlags.isPointer()`); none listed means none are.
     call_pointers: Vec<bool>,
@@ -1659,6 +1662,7 @@ impl Builder<'_> {
                 sret: true,
                 ext: Ext::Any,
                 byval: None,
+                consecutive: Consecutive::No,
             }));
         }
         let hidden_parts = ins.len();
@@ -1684,13 +1688,24 @@ impl Builder<'_> {
                 Ext::Any
             };
             let mut leaves = Vec::new();
-            for leaf in leaf_types {
+            let leaf_count = leaf_types.len();
+            for (leaf_at, leaf) in leaf_types.into_iter().enumerate() {
                 let vt = self.type_of(leaf)?;
                 let pointer = self.is_pointer_type(leaf);
                 let parts = self.calling_parts(vt)?;
                 leaves.push((vt, parts.len(), pointer));
                 let split = parts.len() > 1;
-                ins.extend(parts.into_iter().map(|part| In { vt: part, pointer, arg_vt: vt, split, sret, ext, byval }));
+                let (count, last_leaf) = (parts.len(), leaf_at + 1 == leaf_count);
+                ins.extend(parts.into_iter().enumerate().map(|(part_at, part)| In {
+                    vt: part,
+                    pointer,
+                    arg_vt: vt,
+                    split,
+                    sret,
+                    ext,
+                    byval,
+                    consecutive: self.block_member(ty, last_leaf && part_at + 1 == count),
+                }));
             }
             shapes.push(leaves);
         }
@@ -2533,6 +2548,14 @@ impl Builder<'_> {
             .map(|argument| info.argument_attrs.get(*argument).is_some_and(|attrs| has_sret(attrs)))
             .collect();
         self.call_pointers = owner.iter().map(|argument| self.is_pointer_type(arg_types[*argument])).collect();
+        self.call_blocks = owner
+            .iter()
+            .enumerate()
+            .map(|(at, argument)| {
+                let last = owner.get(at + 1) != Some(argument);
+                self.block_member(arg_types[*argument], last)
+            })
+            .collect();
         self.call_convention = info.calling_convention;
         self.call_attrs_move_arguments = match self.calling() {
             Some(calling) => info.argument_attrs.iter().any(|attrs| self.moves_argument(calling, attrs)),
@@ -2717,6 +2740,25 @@ impl Builder<'_> {
         Ok([half.clone(), half].concat())
     }
 
+    /// `functionArgumentNeedsConsecutiveRegisters`: a part of an array
+    /// argument whose members are all one type is a member of a block, the
+    /// last one if `last`.
+    fn block_member(
+        &self,
+        ty: TypeId,
+        last: bool,
+    ) -> Consecutive {
+        if self.calling().is_none() || !matches!(self.module.context.types.get(ty), Type::Array { .. }) {
+            return Consecutive::No;
+        }
+        let Ok(leaves) = self.leaves(ty) else { return Consecutive::No };
+        let types: Vec<Option<EVT>> = leaves.iter().map(|(leaf, _)| self.type_of(*leaf).ok()).collect();
+        if types.iter().any(Option::is_none) || types.windows(2).any(|pair| pair[0] != pair[1]) {
+            return Consecutive::No;
+        }
+        if last { Consecutive::Last } else { Consecutive::Member }
+    }
+
     /// `parts` of a call's argument: a vector a target's calling hook passes in
     /// several registers is not refused for being wider than one.
     fn argument_parts(
@@ -2894,6 +2936,7 @@ impl Builder<'_> {
         let variadic = std::mem::take(&mut self.variadic_call);
         let sret_args = std::mem::take(&mut self.call_sret);
         let pointer_args = std::mem::take(&mut self.call_pointers);
+        let block_args = std::mem::take(&mut self.call_blocks);
         let call_convention = std::mem::take(&mut self.call_convention);
         let in_area = calling.byval_in_area();
         if sibling || flags_answer || (byvals.iter().any(Option::is_some) && !calling.byval_by_reference() && !in_area)
@@ -2945,6 +2988,7 @@ impl Builder<'_> {
                     split,
                     variadic: at >= variadic_from,
                     sret: sret_args.get(at).copied().unwrap_or(false),
+                    consecutive: block_args.get(at).copied().unwrap_or_default(),
                     byval: byvals
                         .get(at)
                         .copied()
@@ -2980,6 +3024,7 @@ impl Builder<'_> {
                     split,
                     variadic: false,
                     sret: true,
+                    consecutive: Consecutive::No,
                     byval: None,
                 })
                 .collect();
@@ -2998,13 +3043,15 @@ impl Builder<'_> {
             } else {
                 vec![result_type]
             };
-            for leaf in leaf_types {
+            let leaf_count = leaf_types.len();
+            for (at, leaf) in leaf_types.into_iter().enumerate() {
                 let vt = self.type_of(leaf)?;
                 let pointer = self.is_pointer_type(leaf);
                 let parts = self.calling_parts(vt)?;
                 let split = parts.len() > 1;
                 layout.push((vt, parts.len(), pointer));
-                ins.extend(parts.into_iter().map(|part| In {
+                let (count, last_leaf) = (parts.len(), at + 1 == leaf_count);
+                ins.extend(parts.into_iter().enumerate().map(|(part_at, part)| In {
                     vt: part,
                     pointer,
                     arg_vt: vt,
@@ -3012,6 +3059,7 @@ impl Builder<'_> {
                     sret: false,
                     ext: Ext::Any,
                     byval: None,
+                    consecutive: self.block_member(result_type, last_leaf && part_at + 1 == count),
                 }));
             }
         }
@@ -3553,12 +3601,14 @@ impl Builder<'_> {
             } else {
                 Ext::Any
             };
-            for (value, leaf) in values.into_iter().zip(leaf_types) {
+            let leaf_count = leaf_types.len();
+            for (at, (value, leaf)) in values.into_iter().zip(leaf_types).enumerate() {
                 let pointer = self.is_pointer_type(leaf);
                 let arg_vt = self.dag.value_type(value);
                 let pieces = self.split_for_calling(value, ext)?;
                 let split = pieces.len() > 1;
-                for piece in pieces {
+                let (count, last_leaf) = (pieces.len(), at + 1 == leaf_count);
+                for (piece_at, piece) in pieces.into_iter().enumerate() {
                     outs.push(Out {
                         value: piece,
                         ext,
@@ -3568,6 +3618,7 @@ impl Builder<'_> {
                         variadic: false,
                         sret: false,
                         byval: None,
+                        consecutive: self.block_member(ty, last_leaf && piece_at + 1 == count),
                     });
                 }
             }
@@ -3586,6 +3637,7 @@ impl Builder<'_> {
                 sret: true,
                 variadic: false,
                 byval: None,
+                consecutive: Consecutive::No,
             });
         }
         calling.accepts(&self.dag, Site::Return, &outs, &[]).map_err(Refused)?;

@@ -360,11 +360,12 @@ fn lower_divrem_word(
             variadic: false,
             sret: false,
             byval: None,
+consecutive: Default::default(),
         })
         .collect();
     let ins =
         vec![
-            In { vt: EVT::I16, pointer: false, arg_vt: EVT::I32, split: true, sret: false, ext: Ext::Any, byval: None };
+            In { vt: EVT::I16, pointer: false, arg_vt: EVT::I32, split: true, sret: false, ext: Ext::Any, byval: None, consecutive: Default::default(), };
             2
         ];
     let callee = dag.get_target_external_symbol(EVT::I16, name);
@@ -413,6 +414,7 @@ impl Z80Lowering<'_> {
                     variadic: false,
                     sret: false,
                     byval: None,
+consecutive: Default::default(),
                 });
             }
         }
@@ -425,6 +427,7 @@ impl Z80Lowering<'_> {
             variadic: false,
             sret: false,
             byval: None,
+consecutive: Default::default(),
         });
         let ins = vec![
             In {
@@ -434,7 +437,8 @@ impl Z80Lowering<'_> {
                 split: true,
                 sret: false,
                 ext: Ext::Any,
-                byval: None
+                byval: None,
+consecutive: Default::default(),
             };
             2
         ];
@@ -485,6 +489,7 @@ impl Z80Lowering<'_> {
             variadic: false,
             sret: true,
             byval: None,
+consecutive: Default::default(),
         }];
         for at in 0..2 {
             let value = dag.operand(node, at);
@@ -505,6 +510,7 @@ impl Z80Lowering<'_> {
                     variadic: false,
                     sret: false,
                     byval: None,
+consecutive: Default::default(),
                 });
             }
         }
@@ -603,6 +609,7 @@ impl Hooks for Z80Lowering<'_> {
                 variadic: false,
                 sret: true,
                 byval: None,
+consecutive: Default::default(),
             });
         }
         for &value in args {
@@ -633,6 +640,7 @@ impl Hooks for Z80Lowering<'_> {
                 variadic: false,
                 sret: false,
                 byval: None,
+consecutive: Default::default(),
             }));
         }
         let part_vt = if ret == EVT::I32 { EVT::I16 } else { ret };
@@ -647,7 +655,8 @@ impl Hooks for Z80Lowering<'_> {
                         split: ret == EVT::I32,
                         sret: false,
                         ext: Ext::Any,
-                        byval: None
+                        byval: None,
+consecutive: Default::default(),
                     };
                     if ret == EVT::I32 { 2 } else { 1 }
                 ]
