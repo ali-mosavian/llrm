@@ -1,4 +1,4 @@
-; zero-page cells and block layout shared by sf32.s and sf32_muldiv.s
+; zero-page cells and block layout shared by sf32.s and the multiply and divide members (sf32_muldiv.s, sf32_mulbody.s, sf32_divbody.s)
 rc0 = $80
 rc2 = $82
 rc3 = $83
