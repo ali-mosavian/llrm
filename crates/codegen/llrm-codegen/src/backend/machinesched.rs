@@ -1232,7 +1232,16 @@ pub(crate) fn picks(
     let units: Vec<Unit> = insns
         .iter()
         .zip(&graph.copy_physical)
-        .map(|(one, copy_physical)| Unit { copy_physical: *copy_physical, ..model.unit(one) })
+        .map(|(one, pinned)| {
+            let mut unit = model.unit(one);
+            // Each knows copies the other does not: the graph a value pinned to
+            // a register, the model a register operand or `COPY $xzr`.
+            unit.copy_physical = match (*pinned, unit.copy_physical) {
+                (Some(a), Some(b)) => Some((a.0 || b.0, a.1 || b.1)),
+                (a, b) => a.or(b),
+            };
+            unit
+        })
         .collect();
     if trace() {
         for (node, one) in insns.iter().enumerate() {
