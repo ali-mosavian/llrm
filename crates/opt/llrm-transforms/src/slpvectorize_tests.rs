@@ -632,11 +632,11 @@ exit:
 /// pin's `opt -passes=slp-vectorizer` makes of them at x86-64 (shape only).
 /// The pin keeps two constant stores of an integer scalar: the vector store
 /// pays the load of its constant (`getMemoryOpCost` with a constant operand:
-/// 2 against 2 scalar stores, not below the threshold). Left out: `<2 x float>`
-/// (DEVIATE X86V4-HALF, no selection). `<4 x i64>`, two registers wide, is the
-/// pin's wide slice of two failed `<2 x i64>` windows, and a uniform constant
-/// pays one load for all its pieces: eight `store i64 7` made no vector store
-/// (4 against 4 for the two windows) where the pin makes two `<4 x i64>`.
+/// 2 against 2 scalar stores, not below the threshold). `<4 x i64>`, two
+/// registers wide, is the pin's wide slice of two failed `<2 x i64>` windows,
+/// and a uniform constant pays one load for all its pieces: eight `store i64 7`
+/// made no vector store (4 against 4 for the two windows) where the pin makes
+/// two `<4 x i64>`.
 const PIN_CONST_STORE_SHAPES: &[(&str, &[&str])] = &[
     ("f_i8_2_same_nat", &[]),
     ("f_i8_2_diff_nat", &[]),
@@ -723,4 +723,28 @@ fn constant_stores_are_vectorized_where_the_pin_does_at_x86_64() {
         })
         .collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// nbody_single -O3, sfm16_float_* -O2/O3 (x86_64): a `<2 x float>` was not
+/// priced, so two float multiplies of two loads stayed scalar
+/// (+300..400 executed instructions in sfm16_float_add); the pin prices it and
+/// makes one `<2 x float>` multiply.
+#[test]
+fn two_float_products_become_a_half_register_vector_on_x86_64() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(
+        "define void @f(ptr noalias %a, ptr noalias %b, ptr noalias %c) {\nentry:\n  \
+%a1 = getelementptr inbounds float, ptr %a, i64 1\n  %b1 = getelementptr inbounds float, ptr %b, i64 1\n  \
+%c1 = getelementptr inbounds float, ptr %c, i64 1\n  \
+%x0 = load float, ptr %a, align 4\n  %x1 = load float, ptr %a1, align 4\n  \
+%y0 = load float, ptr %b, align 4\n  %y1 = load float, ptr %b1, align 4\n  \
+%p0 = fmul float %x0, %y0\n  %p1 = fmul float %x1, %y1\n  \
+store float %p0, ptr %c, align 4\n  store float %p1, ptr %c1, align 4\n  ret void\n}\n",
+    );
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("fmul <2 x float>").count(), 1, "{text}");
 }

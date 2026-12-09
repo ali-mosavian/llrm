@@ -65,8 +65,7 @@ fn asked(
 /// the port took a pair of lanes of `shufps` for a broadcast, an in-place
 /// insert for a blend, the wrong table row. The all-poison and identity masks
 /// are free in the model and the callers (`slpgather::shuffle_cost`), so the
-/// target is not asked. `<2 x float>`'s rows are the pin's though `X86V4-HALF`
-/// keeps the target from pricing it; a two-lane insert is a kind the
+/// target is not asked. a two-lane insert is a kind the
 /// model alone names (`isInsertSubvectorMask` has no minimum length there).
 #[test]
 fn a_shuffle_of_one_register_costs_what_the_pinned_cost_model_says() {
@@ -144,7 +143,7 @@ fn the_target_prices_a_broadcast_and_a_blend_of_four_floats() {
     };
     assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 4, "float", &[0, 0, 0, 0]), Some(1));
     assert_eq!(cost(ShuffleKind::PermuteTwoSrc, 4, "float", &[0, 4, 1, 5]), Some(2));
-    assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 2, "float", &[0, 0]), None, "X86V4-HALF");
+    assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 2, "float", &[0, 0]), Some(1), "a broadcast of half a register");
     assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 8, "float", &[0; 8]), Some(1), "a broadcast of two registers");
     assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 2, "double", &[1, 0]), None, "MOVLPDmr has no form");
     let off = X86::of_cpu("x86-64").unwrap();

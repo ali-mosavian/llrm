@@ -147,6 +147,7 @@ fn add(
         ("instcombine", None) => manager.add(crate::combine_pass::Combine { enabled: true, phi_constant_users: false }),
         ("sroa", Some("modify-cfg")) | ("sroa", None) => manager.add(crate::sroa::SroaModifyCfg),
         ("sroa", Some("preserve-cfg")) => manager.add(crate::sroa::Sroa),
+        ("slp-vectorizer", None) => manager.add(crate::slpvectorize::SlpVectorize),
         ("simplifycfg", None) => manager.add(crate::simplifycfg::SimplifyCfg::default()),
         (_, Some(params)) => return Err(unsupported(&format!("{name}<{params}>"))),
         _ => return Err(unsupported(name)),

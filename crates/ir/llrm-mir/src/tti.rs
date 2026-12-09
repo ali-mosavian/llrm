@@ -1056,6 +1056,13 @@ pub trait Tti {
         false
     }
 
+    /// Whether `ISD::FMA` is legal, so `getIntrinsicInstrCost` of `fmuladd`
+    /// is one fused operation; else it is the `fmul` plus the `fadd`
+    /// (BasicTTIImpl.h L2835). The x86 baseline has no FMA.
+    fn fused_multiply_add(&self) -> bool {
+        true
+    }
+
     /// `getMinVectorRegisterBitWidth`: the narrowest vector the SLP vectorizer
     /// forms (TargetTransformInfoImpl L654: 128).
     fn min_vector_register_bits(&self) -> u32 {
