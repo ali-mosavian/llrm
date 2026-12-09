@@ -166,15 +166,14 @@ fn carried_copies(
 }
 
 /// `isLocalCopy`: the copy defines or uses a value that lives in one block,
-/// and neither end is a physical register (a value the coalescer keeps
-/// pinned, [`CoalescerEnv::keeps`]).
+/// and neither end is a physical register ([`CoalescerEnv::is_physical`]).
 pub(super) fn is_local_copy(
     lis: &mut LiveIntervals,
     env: &dyn CoalescerEnv,
     copy: InstrKey,
 ) -> bool {
     let Some((dst, src)) = move_copy(lis.instr(copy)) else { return false };
-    if env.keeps(dst.value) || env.keeps(src.value) {
+    if env.is_physical(dst.value) || env.is_physical(src.value) {
         return false;
     }
     let (src, dst) = (lis.interval_rc(src.value), lis.interval_rc(dst.value));
@@ -201,7 +200,7 @@ pub(super) fn apply_terminal_rule(
     let pick: Pick = move_copy;
     let Some((dst, src)) = pick(lis.instr(copy)) else { return false };
     // A copy with a physical end is not coalesced by the rule's order.
-    if env.keeps(dst.value) || env.keeps(src.value) || !is_terminal_reg(lis, dst.value, copy, pick) {
+    if env.is_physical(dst.value) || env.is_physical(src.value) || !is_terminal_reg(lis, dst.value, copy, pick) {
         return false;
     }
     // DstReg is a terminal node: does it interfere with any other copy
@@ -219,7 +218,7 @@ pub(super) fn apply_terminal_rule(
         }
         let other_reg = if other_dst.value == src.value { other_src.value } else { other_dst.value };
         // Check if OtherReg is a non-terminal.
-        if env.keeps(other_reg) || is_terminal_reg(lis, other_reg, other, pick) {
+        if env.is_physical(other_reg) || is_terminal_reg(lis, other_reg, other, pick) {
             continue;
         }
         // Check that OtherReg interferes with DstReg.

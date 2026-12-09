@@ -1,4 +1,4 @@
-// RUN: llrm-cc %s -O2 -w -march=i386 -S -o /dev/stdout
+// RUN: llrm-cc %s -mabi=regparm3 -O2 -w -march=i386 -S -o /dev/stdout
 // A float copied from one frame cell to another by `fld dword [a]; fstp dword [b]` is 10 clocks on a 486; two dword moves through a
 // free register are 2 (x87rotate m16 -O2: 1709 clocks for 1559). Needs a register the control-word restore does not make live.
 long rot(short n, float seed)
