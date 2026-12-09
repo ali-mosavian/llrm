@@ -589,9 +589,6 @@ impl llrm_target::Target for M64 {
                             // DEVIATE LSR-CONST (owner x86-m64, exit
                             // 2026-12-31): see Tuning.
                             lsr_constant_setup_is_one: true,
-                            // DEVIATE RU-REC (owner x86-m64, exit 2026-12-31):
-                            // see Tuning.
-                            unroll_recurrence_veto: true,
                             // DEVIATE BACKTHREAD-REL (owner x86-m64, exit
                             // 2027-02-15): see Tuning.
                             threads_by_relation: true,
