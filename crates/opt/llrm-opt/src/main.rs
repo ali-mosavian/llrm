@@ -39,6 +39,11 @@ impl Machine for Opt {
     fn tti(&self) -> Option<Rc<dyn Tti>> {
         self.0.clone()
     }
+
+    /// The pin's `opt` takes vectors wherever it has a cost model.
+    fn has_vector_mir(&self) -> bool {
+        self.0.is_some()
+    }
 }
 
 /// The cost model of `triple`'s architecture; none for the ones without.
