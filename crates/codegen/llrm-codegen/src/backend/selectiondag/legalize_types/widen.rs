@@ -529,13 +529,14 @@ impl TypeLegalizer<'_> {
                 operands.extend_from_slice(&ops[2..]);
                 self.dag.get_node_flags(ISD::SetCC, widen_vt, &operands, flags)
             }
-            // `WidenVecRes_Select`: the mask at the select's lane width where
-            // `WidenVSELECTMask` has one, else the condition widened like the
-            // arms.
-            ISD::VSelect => {
+            // `WidenVecRes_Select`: a scalar condition as it is; else the mask
+            // at the select's lane width where `WidenVSELECTMask` has one, else
+            // the condition widened like the arms.
+            op @ (ISD::Select | ISD::VSelect) => {
                 let ops = self.dag.node(value).ops.clone();
                 let cond = match self.widen_vselect_mask(value) {
                     Some(mask) => mask,
+                    None if !self.dag.value_type(ops[0]).is_vector() => ops[0],
                     None => {
                         let cond = self.widen_operand(ops[0]);
                         if self.dag.value_type(cond).lanes() != widen_vt.lanes() {
@@ -545,7 +546,7 @@ impl TypeLegalizer<'_> {
                     }
                 };
                 let (on_true, on_false) = (self.widened_vector(ops[1]), self.widened_vector(ops[2]));
-                self.dag.get_node_flags(ISD::VSelect, widen_vt, &[cond, on_true, on_false], flags)
+                self.dag.get_node_flags(op, widen_vt, &[cond, on_true, on_false], flags)
             }
             // `WidenVecRes_Convert`: the conversion of the input widened to the
             // result's lane count where that is a legal vector (padded with

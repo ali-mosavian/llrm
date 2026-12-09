@@ -201,9 +201,9 @@ impl TypeLegalizer<'_> {
         ))
     }
 
-    /// `SplitRes_Select` of a `VSELECT`: the halves of the arms, and of the
-    /// mask by whichever way costs least.
-    fn split_vselect(
+    /// `SplitRes_Select`: the halves of the arms on a scalar condition as it
+    /// is, or on the halves of the mask, by whichever way costs least.
+    fn split_select(
         &mut self,
         select: SDValue,
         lo_vt: EVT,
@@ -214,7 +214,10 @@ impl TypeLegalizer<'_> {
         let (ll, lh) = self.split_operand(then)?;
         let (rl, rh) = self.split_operand(other)?;
         let cond_vt = self.dag.value_type(cond);
-        let (cl, ch) = if let Some(mask) = self.widen_vselect_mask(select) {
+        let op = self.dag.opcode(select);
+        let (cl, ch) = if !cond_vt.is_vector() {
+            (cond, cond)
+        } else if let Some(mask) = self.widen_vselect_mask(select) {
             self.split_vector_of(mask)?
         } else if self.action(cond_vt) == TypeAction::SplitVector {
             self.split_vector(cond)
@@ -233,10 +236,7 @@ impl TypeLegalizer<'_> {
         } else {
             self.split_vector_of(cond)?
         };
-        Some((
-            self.dag.get_node(ISD::VSelect, lo_vt, &[cl, ll, rl]),
-            self.dag.get_node(ISD::VSelect, hi_vt, &[ch, lh, rh]),
-        ))
+        Some((self.dag.get_node(op, lo_vt, &[cl, ll, rl]), self.dag.get_node(op, hi_vt, &[ch, lh, rh])))
     }
 
     /// `GetSplitVector`.
@@ -326,7 +326,9 @@ impl TypeLegalizer<'_> {
                 (self.dag.get_node_flags(op, lo_vt, &los, flags), self.dag.get_node_flags(op, hi_vt, &his, flags))
             }
             ISD::SetCC => self.split_setcc(value).ok_or_else(|| unsupported("split compare"))?,
-            ISD::VSelect => self.split_vselect(value, lo_vt, hi_vt).ok_or_else(|| unsupported("split select"))?,
+            ISD::Select | ISD::VSelect => {
+                self.split_select(value, lo_vt, hi_vt).ok_or_else(|| unsupported("split select"))?
+            }
             // `SplitVecRes_CONCAT_VECTORS`: the first operands, then the rest.
             ISD::ConcatVectors => {
                 let ops = self.dag.node(value).ops.clone();
