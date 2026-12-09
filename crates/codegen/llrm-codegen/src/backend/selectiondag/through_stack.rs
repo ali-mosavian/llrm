@@ -1,9 +1,12 @@
 //! A vector's lane reached through a stack slot, as the pin's
-//! `ExpandExtractFromVectorThroughStack` and `SplitVecOp_EXTRACT_VECTOR_ELT`:
-//! the one expansion both legalizers use, the type legalizer for a vector it
-//! splits and the operation legalizer for a lane the target cannot extract.
+//! `ExpandExtractFromVectorThroughStack`, `ExpandINSERT_VECTOR_ELT` and the
+//! variable index of `SplitVecOp_EXTRACT_VECTOR_ELT` and
+//! `SplitVecRes_INSERT_VECTOR_ELT`: one expansion for both legalizers, the type
+//! legalizer for a vector it splits and the operation legalizer for a lane the
+//! target cannot reach.
 
 use llrm_sdag::isd::ISD;
+use llrm_sdag::mvt::{EVT, MVT};
 
 use super::dag::{MemBase, MemInfo, SDNodeFlags, SDValue, SelectionDAG};
 
@@ -52,6 +55,54 @@ impl SelectionDAG {
         } else {
             self.get_ext_load(super::actions::LoadExt::ExtLoad, result, spill, from, part)
         })
+    }
+
+    /// The vector spilled and the element stored over its lane: the chain
+    /// after both, the slot and what it holds. Lanes under a byte are
+    /// any-extended to bytes first, so the slot's type may be wider than the
+    /// node's and the caller truncates what it loads.
+    pub(crate) fn insert_through_stack(
+        &mut self,
+        node: SDValue,
+    ) -> Option<(SDValue, SDValue, MemInfo)> {
+        let (mut vector, element, index) = (self.operand(node, 0), self.operand(node, 1), self.operand(node, 2));
+        let mut vt = self.value_type(node);
+        let count = vt.lanes();
+        if !count.is_power_of_two() || self.config().big_endian {
+            return None;
+        }
+        let mut lane = vt.element();
+        if !lane.size_in_bits().is_multiple_of(8) {
+            let byte = MVT::integer(lane.size_in_bits().next_power_of_two().max(8))?;
+            lane = EVT::Simple(byte);
+            vt = EVT::vector(byte, count);
+            vector = self.get_node(ISD::AnyExtend, vt, &[vector]);
+        }
+        let lane_bytes = lane.size_in_bits() / 8;
+        let cell = self.create_stack_temporary(vt.size_in_bits() / 8, 16);
+        let pointer = self.config().pointer;
+        let slot = self.get_frame_index(pointer, cell);
+        let whole = MemInfo {
+            mem_vt: vt,
+            align: 16,
+            volatile: false,
+            base: MemBase::Stack(cell),
+            ext: None,
+            space: 0,
+            ordering: None,
+        };
+        let entry = self.entry_node();
+        let spill = self.get_store(entry, vector, slot, whole);
+        let value = if self.value_type(element) == lane { element } else { self.get_sext_or_trunc(element, lane) };
+        let to = match self.constant(index) {
+            Some(at) => {
+                let at = u32::try_from(at).ok()? % count;
+                self.get_object_ptr_offset(slot, i64::from(at * lane_bytes))
+            }
+            None => self.vector_element_pointer(slot, index, count, lane_bytes),
+        };
+        let put = self.get_store(spill, value, to, MemInfo { mem_vt: lane, align: lane_bytes.min(16), ..whole });
+        Some((put, slot, whole))
     }
 
     /// `TargetLowering::getVectorElementPointer` of a variable index: the index
