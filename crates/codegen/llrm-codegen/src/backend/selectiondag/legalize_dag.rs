@@ -553,8 +553,44 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         {
             return None;
         }
+        if info.mem_vt.is_vector() && !self.tli.types.is_type_legal(info.mem_vt) {
+            return self.scalarize_vector_store(chain, value, ptr, info);
+        }
         let truncated = self.dag.get_node(ISD::Truncate, info.mem_vt, &[value]);
         Some(self.dag.get_store(chain, truncated, ptr, info))
+    }
+
+    /// `scalarizeVectorStore`, where no register holds the memory type (the
+    /// pin's `VectorLegalizer::ExpandStore`): a truncating store of each lane.
+    /// Lanes under a byte are not handled.
+    ///
+    /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L11757>
+    fn scalarize_vector_store(
+        &mut self,
+        chain: SDValue,
+        value: SDValue,
+        ptr: SDValue,
+        info: MemInfo,
+    ) -> Option<SDValue> {
+        let lane = info.mem_vt.element();
+        if lane.size_in_bits() % 8 != 0 {
+            return None;
+        }
+        let held = self.dag.value_type(value).element();
+        let held = if self.tli.types.is_type_legal(held) { held } else { EVT::I32 };
+        let step = lane.size_in_bits() / 8;
+        let stores: Vec<SDValue> = (0..info.mem_vt.lanes())
+            .map(|at| {
+                let index = self.dag.get_constant(u128::from(at), EVT::I64);
+                let one = self.dag.get_node(ISD::ExtractElement, held, &[value, index]);
+                let offset = at * step;
+                let address = self.dag.get_object_ptr_offset(ptr, i64::from(offset));
+                // `commonAlignment`
+                let align = if offset == 0 { info.align } else { info.align.min(1 << offset.trailing_zeros()) };
+                self.dag.get_store(chain, one, address, MemInfo { mem_vt: lane, align, ..info })
+            })
+            .collect();
+        Some(self.dag.get_token_factor(&stores))
     }
 
     /// `LegalizeLoadOps` and `LegalizeStoreOps` where `getLoadExtAction` or

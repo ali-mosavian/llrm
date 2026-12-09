@@ -365,6 +365,7 @@ pub mod loopvectorizenarrow;
 pub mod loopvectorizeplan;
 pub mod loopvectorizeskeleton;
 pub mod loopversioning;
+pub mod loweratomic;
 pub mod lowerconstantintrinsics;
 pub mod lowerexpect;
 pub mod lsr_chain;
