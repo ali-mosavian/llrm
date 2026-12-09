@@ -634,15 +634,7 @@ fn flags_dead(
     at: usize,
 ) -> bool {
     for op in &ops[at + 1..] {
-        if matches!(
-            op,
-            Op::I(
-                Inst::BranchCond { .. }
-                    | Inst::CondSelect { .. }
-                    | Inst::CondCompare { .. }
-                    | Inst::FpCondCompare { .. }
-            )
-        ) {
+        if crate::facts::of(op).reads_flags {
             return false;
         }
         if crate::flagcse::writes_flags(op) {
