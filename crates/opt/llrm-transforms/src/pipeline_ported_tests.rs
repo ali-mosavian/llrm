@@ -659,11 +659,11 @@ b1:
 /// instcombine, #237)
 #[test]
 fn an_extension_keeps_whether_a_value_is_zero() {
-    const TEXT: &str = r#"define i16 @f(i8 %x) {
+    const TEXT: &str = r#"define i16 @f(i8 %x, i8 %y) {
 b1:
   %a = zext i8 %x to i16
   %b = icmp ne i16 %a, 0
-  %c = sext i8 %x to i16
+  %c = sext i8 %y to i16
   %d = icmp eq i16 %c, 0
   %e = zext i1 %b to i16
   %g = zext i1 %d to i16
@@ -672,7 +672,7 @@ b1:
 }
 "#;
     let out = piped(TEXT);
-    assert!(out.contains("icmp ne i8 %x, 0") && out.contains("icmp eq i8 %x, 0"), "{out}");
+    assert!(out.contains("icmp ne i8 %x, 0") && out.contains("icmp eq i8 %y, 0"), "{out}");
     assert!(!out.contains("icmp ne i16") && !out.contains("icmp eq i16"), "{out}");
 }
 
