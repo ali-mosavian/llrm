@@ -129,13 +129,13 @@ pub fn module(
 
 /// The atomics as selection takes them. `CoalesceFeaturesAndStripAtomics`: the
 /// module has the features of all its functions; without `atomics` the pin's
-/// `LowerAtomicPass` makes the accesses plain. With it they are the calls the
+/// `LowerAtomicPass` makes them plain accesses. With it they are the calls the
 /// builder makes atomic nodes of.
 fn atomics_prepared(module: &mut llrm_mir::module::Module) -> Result<(), String> {
     let atomics = module
         .functions()
         .any(|(_, _, function)| crate::features::Features::of(function).is_ok_and(|features| features.has("atomics")));
-    if atomics { llrm_mir::atomic::hidden(module) } else { llrm_mir::atomic::lowered_single_thread(module) }
+    if atomics { llrm_mir::atomic::hidden(module) } else { llrm_transforms::loweratomic::lowered(module) }
 }
 
 /// `text` as MIR, its layout checked against wasm's.
