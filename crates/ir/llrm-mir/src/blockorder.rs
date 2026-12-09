@@ -62,3 +62,11 @@ pub fn reverse_post_order_traversal(function: &Function) -> Vec<BlockId> {
 #[cfg(test)]
 #[path = "blockorder_tests.rs"]
 mod tests;
+
+/// The blocks `function`'s entry reaches, in post-order: LLVM's
+/// `post_order(&F.getEntryBlock())`, a join before the blocks that lead to it.
+pub fn post_order_traversal(function: &Function) -> Vec<BlockId> {
+    let mut blocks = reverse_post_order_traversal(function);
+    blocks.reverse();
+    blocks
+}
