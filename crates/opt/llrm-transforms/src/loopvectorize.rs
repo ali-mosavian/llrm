@@ -509,9 +509,12 @@ fn extract(
     };
     // The induction's update read as a number (`a[i] = i + 1`): a widened add
     // of its own, beside the scalar step the loop counts by.
-    let step_is_a_number = function.instruction(step).result.is_some_and(|value| {
-        function.users(value).iter().any(|one| one.user != primary && reads_a_number(one.user, one.index))
-    });
+    let step_is_a_number = function
+        .instruction(step)
+        .result
+        .is_some_and(
+            |value| function.users(value).iter().any(|one| one.user != primary && reads_a_number(one.user, one.index)),
+        );
     // What an operand is: a value the loop widened, or a loop-invariant one.
     let source_of = |operand: Operand, widened: &[InstId]| -> Result<Source, Skipped> {
         if let Operand::Value(value) = operand
@@ -567,13 +570,21 @@ fn extract(
                 // `trunc` of its own recipe) is a vector of
                 // consecutive numbers.
                 let Operand::Value(value) = primary_phi else { unreachable!("a phi's result") };
-                let read_as_value = function.users(value).iter().any(|one| {
-                    if one.user == step {
-                        return step_is_a_number;
-                    }
-                    !matches!(function.instruction(one.user).opcode, Opcode::Cast(CastOp::Trunc))
-                        && reads_a_number(one.user, one.index)
-                });
+                let read_as_value = function
+                    .users(value)
+                    .iter()
+                    .any(
+                        |one| {
+                            if one.user == step {
+                                return step_is_a_number;
+                            }
+                            !matches!(
+                                function.instruction(one.user).opcode,
+                                Opcode::Cast(CastOp::Trunc)
+                            )
+                                && reads_a_number(one.user, one.index)
+                        },
+                    );
                 if read_as_value {
                     let lane =
                         element_ty(cx, index_ty).ok_or(Skipped("An element type the target has no vector of"))?;
@@ -1057,8 +1068,7 @@ fn extract(
                 if step_is_a_number {
                     let lane = element_ty(cx, data.ty).ok_or(Skipped("An element type the target has no vector of"))?;
                     let operands = [source_of(a, &widened)?, source_of(b, &widened)?];
-                    let second = interleave::divisor_info(cx.context, BinaryOp::Add, b, lane);
-                    recipes.push(Recipe::Binary { op: ArithOp::Add, lane, ext: [None, None], second });
+                    recipes.push(Recipe::StepRead { lane });
                     widened.push(inst);
                     steps.push(Step::Operation(Operation {
                         inst,
