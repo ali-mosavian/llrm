@@ -1828,7 +1828,8 @@ impl SelectionDAG {
         load
     }
 
-    /// `getExtLoad`: a load of `info.mem_vt` extended to `vt`.
+    /// `getExtLoad`: a load of `info.mem_vt` extended to `vt`; a plain load
+    /// when the two are one type.
     pub fn get_ext_load(
         &mut self,
         ext: super::actions::LoadExt,
@@ -1837,6 +1838,9 @@ impl SelectionDAG {
         ptr: SDValue,
         info: MemInfo,
     ) -> SDValue {
+        if info.mem_vt == vt {
+            return self.get_load(vt, chain, ptr, MemInfo { ext: None, ..info });
+        }
         assert!(info.mem_vt.bits_lt(vt), "an extending load widens");
         let offset = self.get_poison(self.value_type(ptr));
         let info = MemInfo { ext: Some(ext), ..info };

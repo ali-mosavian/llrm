@@ -8,11 +8,8 @@ mod tools;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn commit() -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../toolchain/owshim/ow-commit"))
-        .unwrap()
-        .trim()
-        .to_owned()
+fn tree_under(home: &Path) -> PathBuf {
+    llrm_cc::ow_tree_in(&home.join(".cache"))
 }
 
 /// `llrm-cc -c` for `x86_16-wat` with `home` as HOME and no `LLRM_OW`; its
@@ -46,14 +43,14 @@ fn a_missing_open_watcom_tree_names_the_command_that_makes_it() {
     let Some(m16) = tools::require("LLRM_CLANG_M16") else { return };
     let home = scratch::dir("ow-home-missing");
     let first = stderr_with(&home, &m16).lines().next().unwrap_or_default().to_owned();
-    assert!(first.contains("tools/ow-fetch.sh") && first.contains(&format!("ow-src-{}", commit())), "{first}");
+    assert!(first.contains("tools/ow-fetch.sh") && first.contains(&tree_under(&home).display().to_string()), "{first}");
 }
 
 #[test]
 fn the_tree_under_cache_is_found_with_no_environment_variable() {
     let Some(m16) = tools::require("LLRM_CLANG_M16") else { return };
     let home = scratch::dir("ow-home-present");
-    let tree = home.join(format!(".cache/llrm/ow-src-{}", commit()));
+    let tree = tree_under(&home);
     std::fs::create_dir_all(&tree).unwrap();
     std::fs::write(tree.join(".complete"), "").unwrap();
     let text = stderr_with(&home, &m16);
@@ -67,7 +64,7 @@ fn the_tree_under_cache_is_found_with_no_environment_variable() {
 fn a_tree_without_its_complete_mark_is_missing() {
     let Some(m16) = tools::require("LLRM_CLANG_M16") else { return };
     let home = scratch::dir("ow-home-partial");
-    std::fs::create_dir_all(home.join(format!(".cache/llrm/ow-src-{}", commit()))).unwrap();
+    std::fs::create_dir_all(tree_under(&home)).unwrap();
     let first = stderr_with(&home, &m16).lines().next().unwrap_or_default().to_owned();
     assert!(first.contains("tools/ow-fetch.sh"), "{first}");
 }
