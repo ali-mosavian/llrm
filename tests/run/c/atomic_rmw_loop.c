@@ -1,7 +1,7 @@
 // flags: -O1 | -O2 | -Os
-// targets: m68k-68020 x86-m32 x86-m64
+// targets: m68k-68020 wasm32 x86-m32 x86-m64
 // A read-modify-write the target has no instruction for is a compare-exchange loop (AtomicExpandPass): every one on a 68020's
-// `cas`; on x86 `and`/`or`/`xor` with the result read, `nand`, `min` and `max`, which were refused.
+// `cas`; on x86 `and`/`or`/`xor` with the result read, `nand`, `min` and `max`; on wasm without atomics a load and a store. All were refused.
 extern void report(long value);
 
 static int word = 7;
