@@ -175,16 +175,16 @@ pub(crate) fn float_arithmetic_cost(
 
 /// `getVectorInstrCost` of one `insertelement` or `extractelement` of float
 /// lanes at a constant index.
-pub(crate) fn float_lane_cost(
+pub(crate) fn lane_cost(
     op: LaneOp,
     ty: VectorTy,
     index: u32,
     into_poison: bool,
     cost_kind: CostKind,
 ) -> Option<Cost> {
-    // `<4 x i32>` rows only (the SSE2 gather of an integer counter that feeds a
-    // convert); other integer lanes stay unpriced.
-    if !matches!(ty.lane, Ty::Float | Ty::Double | Ty::Int(32)) {
+    // The table's integer rows are the vectors of one register. Byte lanes stay
+    // unpriced: a byte splat is built through the stack.
+    if !matches!(ty.lane, Ty::Float | Ty::Double | Ty::Int(16 | 32 | 64)) {
         return None;
     }
     let kind = kind_name(cost_kind);
@@ -207,7 +207,7 @@ fn lane_extract_cost(
     if ty.lane == Ty::Pointer {
         return lookup(format!("{} extract {} {index}", kind_name(cost_kind), type_name(ty)?));
     }
-    float_lane_cost(LaneOp::Extract, ty, index, false, cost_kind)
+    lane_cost(LaneOp::Extract, ty, index, false, cost_kind)
 }
 
 /// `getScalarizationOverhead` of every lane of a float vector (`ForPoisonSrc`:
@@ -226,7 +226,7 @@ pub(crate) fn float_scalarization_overhead(
     }
     for index in 0..ty.count {
         if insert && built_whole.is_none() {
-            total += float_lane_cost(LaneOp::Insert, ty, index, true, cost_kind)?.value;
+            total += lane_cost(LaneOp::Insert, ty, index, true, cost_kind)?.value;
         }
         if extract {
             total += lane_extract_cost(ty, index, cost_kind)?.value;
