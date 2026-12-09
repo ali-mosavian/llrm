@@ -74,8 +74,6 @@ enum Dimension {
     /// DEVIATE OS-OUTLINE-TRIAL: a callee the size bound let inline, that goes
     /// with its calls, stays a call.
     OutlineCalls,
-    /// DEVIATE SELOPT-SIZE: a select with a conditional move stays one.
-    KeepCmovs,
 }
 
 /// What the base compile noted for each dimension.
@@ -85,7 +83,6 @@ struct Noted {
     left: (Vec<String>, usize),
     latched: Vec<String>,
     lookups: usize,
-    branched: usize,
     copied: Vec<String>,
     hinted: Vec<String>,
     looped: Vec<String>,
@@ -103,7 +100,6 @@ impl Noted {
             left: trial::take_left(),
             latched: trial::take_latch_copies(),
             lookups: trial::take_lookup_tables(),
-            branched: trial::take_branched_selects(),
             copied: trial::take_copy_calls(),
             hinted: trial::take_hint_yields(),
             looped: trial::take_loop_yields(),
@@ -125,7 +121,6 @@ impl Noted {
             Dimension::KeepHintedCalls => !self.hinted.is_empty(),
             Dimension::KeepLoopCalls => !self.looped.is_empty(),
             Dimension::OutlineCalls => self.accepted > 0,
-            Dimension::KeepCmovs => self.branched > 0,
         }
     }
 }
@@ -162,9 +157,6 @@ impl Dimension {
         if tti.rotation_guard_must_fold_at_size() && tti.rotation_trial_at_size() && tti.rotation_hot_at_size() {
             all.push(Dimension::RotateMore);
         }
-        if tti.select_branch_smaller_at_size() && !llrm_support::env_flag!("LLRM_NO_SELOPT_SIZE_TRIAL") {
-            all.push(Dimension::KeepCmovs);
-        }
         if tti.opt_size_inline_outline_trial() && !llrm_support::env_flag!("LLRM_NO_OUTLINE_TRIAL") {
             all.push(Dimension::OutlineCalls);
         }
@@ -186,7 +178,6 @@ impl Dimension {
             Dimension::KeepHintedCalls => trial::with_kept_hinted_calls(body),
             Dimension::KeepLoopCalls => trial::with_kept_loop_calls(body),
             Dimension::OutlineCalls => trial::with_outlined_all(body),
-            Dimension::KeepCmovs => trial::with_kept_cmovs(body),
         }
     }
 
@@ -226,7 +217,6 @@ impl Dimension {
             Dimension::KeepHintedCalls => "keep-hinted-calls",
             Dimension::KeepLoopCalls => "keep-loop-calls",
             Dimension::OutlineCalls => "outline-calls",
-            Dimension::KeepCmovs => "keep-cmovs",
         }
     }
 
@@ -784,7 +774,7 @@ pub fn without_size_unroll<T>(body: impl FnOnce() -> T) -> T {
 mod tests {
     use super::{Dimension, Sizes};
 
-    const ALL: [Dimension; 10] = [
+    const ALL: [Dimension; 9] = [
         Dimension::Unrotate,
         Dimension::RotateMore,
         Dimension::Unroll { limit: 16 },
@@ -794,7 +784,6 @@ mod tests {
         Dimension::KeepHintedCalls,
         Dimension::KeepLoopCalls,
         Dimension::OutlineCalls,
-        Dimension::KeepCmovs,
     ];
 
     /// Whether `dimension`'s compile of `bytes` and `work` replaces a kept one

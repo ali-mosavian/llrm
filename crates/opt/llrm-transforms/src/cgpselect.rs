@@ -537,9 +537,6 @@ pub fn select_arms_sunk(
 ) -> bool {
     let mut changed = false;
     while let Some((select, yes, no)) = sinkable(context, function, in_place, fused) {
-        if in_place {
-            crate::trial::note_branched_select();
-        }
         sunk(function, select, yes, no);
         changed = true;
     }
@@ -569,9 +566,6 @@ fn sinkable(
             // arm is an operation on the other value (`c ? x - 32 : x`): no
             // copy, one `jcc`.
             if in_place {
-                if crate::trial::keeping_cmovs() {
-                    continue;
-                }
                 let on_other = |arm: Option<InstId>, other: Operand| {
                     arm.is_some_and(|arm| function.instruction(arm).operands.contains(&other))
                 };
