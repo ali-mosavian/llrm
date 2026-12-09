@@ -139,27 +139,29 @@ b2:
     assert_eq!(managed(&mut module, ExtLoad), before);
 }
 
-/// A compare with a constant in a later block compares the extension too, as
-/// the one in the load's block does (x_life's neighbour count tested in the
-/// loop's next block: 16 B of `movzx`).
+/// A compare in a later block stays on the byte: widened it was `cmp
+/// $0x87,%rcx` (7 bytes, REX.W and a 32-bit immediate) where the pin's is `cmp
+/// $0x87,%cl` (3). QB's `if (op[0] == 0x87)` after the size-table lookup; the
+/// pin widens the load's own block's compares only (`ExtendSetCCUses` sees one
+/// DAG).
 #[test]
-fn test_a_compare_in_a_later_block_compares_the_extension() {
+fn test_a_compare_in_a_later_block_stays_on_the_byte() {
     let after = run("define i8 @f(ptr %p, ptr %t, i1 %c) {
 b0:
   %b = load i8, ptr %p
   %w = zext i8 %b to i16
-  br i1 %c, label %b1, label %b2
-b1:
-  %nz = icmp ne i8 %b, 0
   %q = getelementptr i8, ptr %t, i16 %w
   %v = load i8, ptr %q
-  %r = select i1 %nz, i8 %v, i8 1
+  br i1 %c, label %b1, label %b2
+b1:
+  %hit = icmp eq i8 %b, -121
+  %r = select i1 %hit, i8 %v, i8 1
   ret i8 %r
 b2:
   ret i8 0
 }
 ");
-    assert!(after.contains("icmp ne i16 %w, 0") && !after.contains("icmp ne i8"), "{after}");
+    assert!(after.contains("icmp eq i8 %b, -121") && !after.contains("icmp eq i16"), "{after}");
 }
 
 /// The extension made again in another block is the first one.
