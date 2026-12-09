@@ -464,15 +464,34 @@ impl LegalizeHooks for Aarch64Lowering {
                 variadic: false,
                 sret: false,
                 byval: None,
+                consecutive: Default::default(),
             }));
         }
         let ins: Vec<In> = if ret == quad {
             vec![
-                In { vt: EVT::I64, pointer: false, arg_vt: ret, split: true, sret: false, ext: Ext::Any, byval: None };
+                In {
+                    vt: EVT::I64,
+                    pointer: false,
+                    arg_vt: ret,
+                    split: true,
+                    sret: false,
+                    ext: Ext::Any,
+                    byval: None,
+                    consecutive: Default::default(),
+                };
                 2
             ]
         } else {
-            vec![In { vt: ret, pointer: false, arg_vt: ret, split: false, sret: false, ext: Ext::Any, byval: None }]
+            vec![In {
+                vt: ret,
+                pointer: false,
+                arg_vt: ret,
+                split: false,
+                sret: false,
+                ext: Ext::Any,
+                byval: None,
+                consecutive: Default::default(),
+            }]
         };
         let calling = super::call::Aarch64Calling { linux: self.linux };
         calling.accepts(dag, llrm_codegen::backend::selectiondag::target_calling::Site::Call, &outs, &ins).ok()?;

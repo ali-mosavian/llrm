@@ -30,6 +30,7 @@ use crate::tti::{
     AddressBase, AddressForm, ArithOp, CastKind, CmpSel, Cost, CostKind, ExtOperand, ExtUser, MemoryOp, OperandInfo,
     Predicate, Tti, Ty, VectorTy,
 };
+use crate::tti::{LaneOp, VectorInstrContext};
 use crate::types::{Type, TypeId};
 
 /// `TTI::getOperandInfo`: what is known of an operand's value.
@@ -372,6 +373,66 @@ fn vector_of(
     }
 }
 
+/// `llvm.fmuladd` of a vector: one `fmul` where the target fuses
+/// (`isFMAFasterThanFMulAndFAdd`), else a multiply and an add
+/// (`BasicTTIImpl::getIntrinsicInstrCost`).
+pub fn vector_fmuladd_cost(
+    tti: &dyn Tti,
+    vector: VectorTy,
+    kind: CostKind,
+) -> Option<Cost> {
+    let fmul = tti.vector_arithmetic_cost(ArithOp::FMul, vector, kind)?;
+    Some(if tti.fmuladd_is_fused() { fmul } else { fmul + tti.vector_arithmetic_cost(ArithOp::FAdd, vector, kind)? })
+}
+
+/// `getVectorInstrCost` of an `insertelement` or `extractelement`, with
+/// `getVectorInstrContextHint`: an insert of a load, an extract only stored.
+fn lane_cost(
+    tti: &dyn Tti,
+    context: &Context,
+    function: &Function,
+    inst: InstId,
+    operands: &[Operand],
+    kind: CostKind,
+) -> Option<Cost> {
+    let operation = function.instruction(inst);
+    let (op, ty, at) = match operation.opcode {
+        Opcode::ExtractElement => (LaneOp::Extract, operand_type(context, function, operands[0])?, operands[1]),
+        _ => (LaneOp::Insert, operation.ty, operands[2]),
+    };
+    let index = constant_int(context, at).and_then(|index| u32::try_from(index).ok());
+    let loads = |operand: Operand| {
+        matches!(
+            operand,
+            Operand::Value(value) if matches!(function.value(value).def, ValueDef::Instruction(def) if matches!(function.instruction(def).opcode, Opcode::Load { .. }))
+        )
+    };
+    let stored = || {
+        operation
+            .result
+            .is_some_and(
+                |value| {
+                    let users: Vec<_> = function.users(value).iter().collect();
+                    matches!(
+                        users[..],
+                        [one] if one.index == 0 && matches!(function.instruction(one.user).opcode, Opcode::Store { .. })
+                    )
+                },
+            )
+    };
+    let hint = match op {
+        LaneOp::Insert if loads(operands[1]) => VectorInstrContext::Load,
+        LaneOp::Extract if stored() => VectorInstrContext::Store,
+        _ => VectorInstrContext::None,
+    };
+    let into_poison = op == LaneOp::Insert
+        && matches!(
+            operands[0],
+            Operand::Constant(c) if matches!(context.get(c).kind, ConstantKind::Poison)
+        );
+    tti.vector_instr_cost(op, vector_of(context, ty)?, index, into_poison, hint, kind)
+}
+
 /// An operand that is a `sext` or `zext` of lanes of `src` (wherever it is
 /// computed): what the widening forms of `getArithmeticInstrCost` and
 /// `getCastInstrCost` read of the pin's `Args`.
@@ -517,6 +578,11 @@ pub fn instruction_cost_known(
                     .and_then(|vector| tti.vector_reduction_cost(reduce, vector, ordered, kind))
                     .unwrap_or(Cost::INVALID);
             }
+            if name.is_some_and(|name| name.starts_with("llvm.fmuladd."))
+                && let Some(vector) = vector_of(context, operation.ty)
+            {
+                return vector_fmuladd_cost(tti, vector, kind).unwrap_or(Cost::INVALID);
+            }
             if name.is_some_and(|name| name.starts_with("llvm.")) {
                 let arguments: Option<Vec<Ty>> =
                     operands[..operands.len() - 1].iter().map(|&one| modelled(one)).collect();
@@ -560,10 +626,13 @@ pub fn instruction_cost_known(
                 Cost::FREE
             }
         }
-        // BasicTTIImpl::getInstructionCost prices these through
-        // getVectorInstrCost and getShuffleCost; the model has no vector type
-        // yet (VECTORS-1 PR-D), so they are invalid, never cheap.
-        Opcode::ExtractElement | Opcode::InsertElement | Opcode::ShuffleVector(_) => Cost::INVALID,
+        // BasicTTIImpl::getInstructionCost; where the target has no price they
+        // are invalid, never cheap.
+        Opcode::ExtractElement | Opcode::InsertElement => {
+            lane_cost(tti, context, function, inst, operands, kind).unwrap_or(Cost::INVALID)
+        }
+        // getShuffleCost needs the mask's kind (VECTORS-1 PR-D).
+        Opcode::ShuffleVector(_) => Cost::INVALID,
         Opcode::Alloca { .. } => {
             if is_static_alloca(function, inst) {
                 Cost::FREE

@@ -105,6 +105,10 @@ fn cast_is_valid(
     dst: TypeId,
 ) -> bool {
     let (s, d) = (context.types.get(src), context.types.get(dst));
+    // A vector casts lane by lane, to as many lanes.
+    if let (&Type::Vector { element: from, count }, &Type::Vector { element: to, count: lanes }) = (s, d) {
+        return count == lanes && cast_is_valid(context, op, from, to);
+    }
     let bits = |t: &Type| match t {
         Type::Int(width) => Some(u64::from(*width)),
         Type::Float(kind) => Some(u64::from(llrm_mir::datalayout::float_bits(*kind))),
@@ -429,5 +433,25 @@ impl UnrolledInstAnalyzer {
         inst: InstId,
     ) -> bool {
         self.simplify_inst_with_scev(env, simplified, inst)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `sext` of `<4 x i16>` to `<4 x i32>` was not a valid cast, so the
+    /// unroll analysis left the vector loop's extensions unsimplified.
+    #[test]
+    fn a_vector_casts_lane_by_lane_to_as_many_lanes() {
+        let context = Context::new();
+        let vector = |bits: u32, count: u32| {
+            let element = context.types.int(bits);
+            context.types.intern(Type::Vector { element, count })
+        };
+        let (narrow, wide, fewer) = (vector(16, 4), vector(32, 4), vector(32, 2));
+        assert!(cast_is_valid(&context, CastOp::SExt, narrow, wide));
+        assert!(!cast_is_valid(&context, CastOp::SExt, wide, narrow));
+        assert!(!cast_is_valid(&context, CastOp::SExt, narrow, fewer));
     }
 }

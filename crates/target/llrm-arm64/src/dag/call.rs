@@ -20,7 +20,10 @@
 //! An `f128` takes `q0`..`q7` (`CCIfType<[f128], CCAssignToReg<[Q0..Q7]>>`) or
 //! 16 bytes of stack aligned to 16.
 //!
-//! DEVIATE SD526: not translated are `f16` and vectors, HFAs, a `byval`
+//! A 64-bit vector takes `d0`..`d7` and a 128-bit one `q0`..`q7` of the float
+//! registers, else 8 or 16 bytes of stack (`CC_AArch64_AAPCS`).
+//!
+//! DEVIATE SD526: not translated are `f16`, HFAs, a `byval`
 //! argument too large to copy in line, a tail call that needs stack arguments
 //! or an argument area of a different size, and a callee reached through the
 //! GOT; `accepts` refuses what it can see. Exit: B3.
@@ -32,7 +35,7 @@
 use llrm_codegen::backend::selectiondag::isd::ISD;
 use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
 use llrm_codegen::backend::selectiondag::target_calling::{
-    ByVal, Ext, FixedObject, In, LiveIn, Out, Site, StackObject, TargetCalling, VaWord, VariadicArea,
+    ByVal, Consecutive, Ext, FixedObject, In, LiveIn, Out, Site, StackObject, TargetCalling, VaWord, VariadicArea,
 };
 use llrm_codegen::backend::selectiondag::{MemBase, MemInfo, NodeData, SDValue, SelectionDAG};
 use llrm_lir::registers::RegId;
@@ -73,6 +76,10 @@ fn register(
         EVT::Simple(MVT::F32) => S[at],
         EVT::Simple(MVT::F64) => D[at],
         EVT::Simple(MVT::F128) => Q[at],
+        // `CC_AArch64_AAPCS`: a 64-bit vector is in a `d` register, a 128-bit
+        // one in a `q`.
+        vt if vt.is_vector() && vt.size_in_bits() == 64 => D[at],
+        vt if vt.is_vector() => Q[at],
         _ => X[at],
     }
 }
@@ -92,7 +99,7 @@ enum Location {
 /// value was split, whether it is a variadic argument and whether it is the
 /// `sret` pointer (`x8`) (`CC_AArch64_DarwinPCS_VarArg`: everything on the
 /// stack, in 8-byte slots), and the bytes of a `byval` one.
-type Part = (EVT, EVT, bool, bool, bool, Option<ByVal>);
+type Part = (EVT, EVT, bool, bool, bool, Option<ByVal>, Consecutive);
 
 /// The location of each part, and the bytes of stack they take.
 ///
@@ -103,83 +110,138 @@ fn place(
     parts: &[Part],
     linux: bool,
 ) -> (Vec<Location>, u64) {
-    let (mut next, mut next_float, mut stack) = (0, 0, 0u64);
-    let locations = parts
-        .iter()
-        .map(|&(vt, arg_vt, split, variadic, sret, byval)| {
-            let variadic = variadic && !linux;
-            // `CCIfSRet<CCAssignToReg<[X8]>>`: no argument register is taken.
-            if sret {
-                return Location::Register(reg::X8);
+    // (integer registers used, float registers used, bytes of stack)
+    let mut state = (0usize, 0usize, 0u64);
+    let one = |state: &mut (usize, usize, u64), &(vt, arg_vt, split, variadic, sret, byval, _): &Part| {
+        let variadic = variadic && !linux;
+        // `CCIfSRet<CCAssignToReg<[X8]>>`: no argument register is taken.
+        if sret {
+            return Location::Register(reg::X8);
+        }
+        // `CCIfByVal<CCPassByVal<8, 8>>`, `CCState::HandleByVal`: the bytes
+        // are in the stack area, at least 8 of them, aligned to
+        // at least 8.
+        if let Some(byval) = byval {
+            let align = u64::from(byval.align).max(8);
+            let bytes = u64::from(byval.size).max(8).next_multiple_of(8);
+            let offset = state.2.next_multiple_of(align);
+            state.2 = offset + bytes;
+            return Location::Stack { offset: offset as i64, bytes: bytes as u32 };
+        }
+        if variadic {
+            let align = if split { 16 } else { 8 };
+            let offset = state.2.next_multiple_of(align);
+            state.2 = offset + 8;
+            return Location::Stack { offset: offset as i64, bytes: 8 };
+        }
+        if vt.is_floating_point() || vt.is_vector() {
+            if state.1 < 8 {
+                state.1 += 1;
+                return Location::Register(register(state.1 - 1, vt));
             }
-            // `CCIfByVal<CCPassByVal<8, 8>>`, `CCState::HandleByVal`: the bytes
-            // are in the stack area, at least 8 of them, aligned to
-            // at least 8.
-            if let Some(byval) = byval {
-                let align = u64::from(byval.align).max(8);
-                let bytes = u64::from(byval.size).max(8).next_multiple_of(8);
-                let offset = stack.next_multiple_of(align);
-                stack = offset + bytes;
-                return Location::Stack { offset: offset as i64, bytes: bytes as u32 };
-            }
-            if variadic {
-                let align = if split { 16 } else { 8 };
-                let offset = stack.next_multiple_of(align);
-                stack = offset + 8;
-                return Location::Stack { offset: offset as i64, bytes: 8 };
-            }
-            if vt.is_floating_point() {
-                if next_float < 8 {
-                    next_float += 1;
-                    return Location::Register(register(next_float - 1, vt));
-                }
-                let bytes = vt.size_in_bits() / 8;
-                if linux {
-                    // an `f128` is 16 bytes aligned to 16 (`CCIfType<[f128],
-                    // CCAssignToStack<16, 16>>`)
-                    let (align, slot) = if bytes == 16 { (16, 16) } else { (8, 8) };
-                    let offset = stack.next_multiple_of(align);
-                    stack = offset + slot;
-                    return Location::Stack { offset: offset as i64, bytes };
-                }
-                let offset = stack.next_multiple_of(u64::from(bytes));
-                stack = offset + u64::from(bytes);
+            let bytes = vt.size_in_bits() / 8;
+            if linux {
+                // an `f128` is 16 bytes aligned to 16 (`CCIfType<[f128],
+                // CCAssignToStack<16, 16>>`)
+                let (align, slot) = if bytes == 16 { (16, 16) } else { (8, 8) };
+                let offset = state.2.next_multiple_of(align);
+                state.2 = offset + slot;
                 return Location::Stack { offset: offset as i64, bytes };
             }
-            // The half of a split `i128` leaves `x7` alone; on the stack it is
-            // 8 bytes aligned to 16 and shadows `x7`.
-            let registers = if split && vt == EVT::I64 { 7 } else { 8 };
-            if next < registers {
-                next += 1;
-                return Location::Register(register(next - 1, vt));
-            }
-            if linux && !split {
-                let offset = stack.next_multiple_of(8);
-                stack = offset + 8;
-                let bytes = match arg_vt.size_in_bits() {
-                    1..=8 => 1,
-                    16 => 2,
-                    32 => 4,
-                    _ => 8,
-                };
-                return Location::Stack { offset: offset as i64, bytes };
-            }
-            let (bytes, align): (u32, u64) = match (split, arg_vt.size_in_bits()) {
-                (true, _) => (8, 16),
-                (false, 1..=8) => (1, 1),
-                (false, 16) => (2, 2),
-                (false, 32) => (4, 4),
-                _ => (8, 8),
+            let offset = state.2.next_multiple_of(u64::from(bytes));
+            state.2 = offset + u64::from(bytes);
+            return Location::Stack { offset: offset as i64, bytes };
+        }
+        // The half of a split `i128` leaves `x7` alone; on the stack it is
+        // 8 bytes aligned to 16 and shadows `x7`.
+        let registers = if split && vt == EVT::I64 { 7 } else { 8 };
+        if state.0 < registers {
+            state.0 += 1;
+            return Location::Register(register(state.0 - 1, vt));
+        }
+        if linux && !split {
+            let offset = state.2.next_multiple_of(8);
+            state.2 = offset + 8;
+            let bytes = match arg_vt.size_in_bits() {
+                1..=8 => 1,
+                16 => 2,
+                32 => 4,
+                _ => 8,
             };
-            if split {
-                next = 8;
+            return Location::Stack { offset: offset as i64, bytes };
+        }
+        let (bytes, align): (u32, u64) = match (split, arg_vt.size_in_bits()) {
+            (true, _) => (8, 16),
+            (false, 1..=8) => (1, 1),
+            (false, 16) => (2, 2),
+            (false, 32) => (4, 4),
+            _ => (8, 8),
+        };
+        if split {
+            state.0 = 8;
+        }
+        let offset = state.2.next_multiple_of(align);
+        state.2 = offset + u64::from(bytes);
+        Location::Stack { offset: offset as i64, bytes: bytes as u32 }
+    };
+    let mut locations = Vec::with_capacity(parts.len());
+    let mut at = 0;
+    while at < parts.len() {
+        let (vt, _, _, variadic, _, _, block) = parts[at];
+        // `CC_AArch64_Custom_Block`: the members of an array of one type take
+        // consecutive registers of their class or all go to the stack.
+        if block != Consecutive::No && !variadic {
+            let end = parts[at..]
+                .iter()
+                .position(|part| part.6 == Consecutive::Last)
+                .map_or(parts.len(), |last| at + last + 1);
+            if let Some(locations_of_block) = block_of(&parts[at..end], &mut state, linux) {
+                locations.extend(locations_of_block);
+                at = end;
+                continue;
             }
-            let offset = stack.next_multiple_of(align);
-            stack = offset + u64::from(bytes);
-            Location::Stack { offset: offset as i64, bytes: bytes as u32 }
-        })
-        .collect();
-    (locations, stack)
+        }
+        locations.push(one(&mut state, &parts[at]));
+        at += 1;
+        let _ = vt;
+    }
+    (locations, state.2)
+}
+
+/// The registers or the stack bytes of a block of `members` parts. `None` when
+/// the parts are not of a type the block rule handles (`return false`).
+fn block_of(
+    members: &[Part],
+    state: &mut (usize, usize, u64),
+    linux: bool,
+) -> Option<Vec<Location>> {
+    let vt = members[0].0;
+    let integer = vt == EVT::I64;
+    let float = vt.is_floating_point() && matches!(vt.size_in_bits(), 32 | 64 | 128)
+        || vt.is_vector() && matches!(vt.size_in_bits(), 64 | 128);
+    if !(integer || float) || members.iter().any(|part| part.0 != vt) {
+        return None;
+    }
+    let used = if integer { &mut state.0 } else { &mut state.1 };
+    if *used + members.len() <= 8 {
+        let first = *used;
+        *used += members.len();
+        return Some((first..first + members.len()).map(|at| Location::Register(register(at, vt))).collect());
+    }
+    // `AllocateRegBlock` found no run: the whole class is taken, and the
+    // members are packed on the stack, the first aligned to its slot.
+    *used = 8;
+    let bytes = vt.size_in_bits() / 8;
+    let slot = u64::from(bytes).clamp(1, 16);
+    let align = if linux { slot.max(8) } else { slot };
+    let mut offset = state.2.next_multiple_of(align);
+    let mut all = Vec::new();
+    for _ in members {
+        all.push(Location::Stack { offset: offset as i64, bytes });
+        offset += u64::from(bytes);
+    }
+    state.2 = offset;
+    Some(all)
 }
 
 /// The type a stack part of `bytes` bytes holds.
@@ -265,7 +327,8 @@ impl TargetCalling for Aarch64Calling {
         stack: StackObject,
         live_in: LiveIn,
     ) -> Option<VariadicArea> {
-        let parts: Vec<Part> = ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval)).collect();
+        let parts: Vec<Part> =
+            ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval, i.consecutive)).collect();
         let (locations, named) = place(&parts, self.linux);
         let first = fixed(8, named.next_multiple_of(8) as i64, true);
         let stack_word = VaWord::Frame { index: first, offset: 0 };
@@ -422,6 +485,12 @@ impl TargetCalling for Aarch64Calling {
         attribute == "sret" || attribute == "byval"
     }
 
+    /// `CC_AArch64_AAPCS`: a 64-bit vector in `d0`..`d7`, a 128-bit one in
+    /// `q0`..`q7`, else the stack.
+    fn passes_vectors(&self) -> bool {
+        true
+    }
+
     fn byval_in_area(&self) -> bool {
         true
     }
@@ -440,28 +509,41 @@ impl TargetCalling for Aarch64Calling {
         outs: &[Out],
         ins: &[In],
     ) -> Result<(), &'static str> {
-        let integer = |vt: EVT| matches!(
-            vt,
-            EVT::I32 | EVT::I64 | EVT::Simple(MVT::F32 | MVT::F64 | MVT::F128)
-        );
+        let integer = |vt: EVT| {
+            matches!(
+                vt,
+                EVT::I32 | EVT::I64 | EVT::Simple(MVT::F32 | MVT::F64 | MVT::F128)
+            )
+                || (vt.is_vector() && matches!(vt.size_in_bits(), 64 | 128))
+        };
         let known = |arg_vt: EVT, split: bool| {
             if split {
-                arg_vt == EVT::integer(128)
+                arg_vt == EVT::integer(128) || arg_vt.is_vector()
+            } else if arg_vt.is_vector() {
+                matches!(arg_vt.size_in_bits(), 64 | 128)
             } else {
                 (arg_vt.size_in_bits() <= 64 && (arg_vt.is_integer() || arg_vt.is_floating_point()))
                     || arg_vt == EVT::Simple(MVT::F128)
             }
         };
-        let outs: Vec<Part> =
-            outs.iter().map(|o| (dag.value_type(o.value), o.arg_vt, o.split, o.variadic, o.sret, o.byval)).collect();
-        let ins: Vec<Part> = ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval)).collect();
+        let outs: Vec<Part> = outs
+            .iter()
+            .map(|o| (dag.value_type(o.value), o.arg_vt, o.split, o.variadic, o.sret, o.byval, o.consecutive))
+            .collect();
+        let ins: Vec<Part> =
+            ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval, i.consecutive)).collect();
+        // Darwin's variadic arguments are all on the stack, in 8-byte slots:
+        // a vector there is not translated.
+        if outs.iter().any(|&(vt, _, _, variadic, ..)| variadic && vt.is_vector()) {
+            return Err("an arm64 vector argument of a variadic call");
+        }
         if !outs.iter().chain(&ins).all(|&(vt, arg_vt, split, ..)| integer(vt) && known(arg_vt, split)) {
             return Err("an arm64 argument or result that is no integer or float");
         }
         // `getMemcpy` of a `byval` argument expands in line only up to a bound;
         // a larger one is a libcall in the call sequence, which the
         // hook does not make (DEVIATE SD526).
-        if outs.iter().any(|&(.., byval)| {
+        if outs.iter().any(|&(.., byval, _)| {
             byval.is_some_and(|byval| {
                 byval.size == 0
                     || crate::dag::memops::pieces(u64::from(byval.size)).len() > crate::dag::memops::COPY_OPS
@@ -494,7 +576,7 @@ impl TargetCalling for Aarch64Calling {
         let parts: Vec<Part> = outs
             .iter()
             .zip(&values)
-            .map(|(o, v)| (dag.value_type(*v), o.arg_vt, o.split, o.variadic, o.sret, o.byval))
+            .map(|(o, v)| (dag.value_type(*v), o.arg_vt, o.split, o.variadic, o.sret, o.byval, o.consecutive))
             .collect();
         let (locations, _) = place(&parts, self.linux);
         let mut chain = chain;
@@ -550,7 +632,7 @@ impl TargetCalling for Aarch64Calling {
         let parts: Vec<Part> = outs
             .iter()
             .zip(&values)
-            .map(|(o, v)| (dag.value_type(*v), o.arg_vt, o.split, o.variadic, o.sret, o.byval))
+            .map(|(o, v)| (dag.value_type(*v), o.arg_vt, o.split, o.variadic, o.sret, o.byval, o.consecutive))
             .collect();
         let (locations, stack) = place(&parts, self.linux);
         let bytes = stack.next_multiple_of(16);
@@ -575,7 +657,7 @@ impl TargetCalling for Aarch64Calling {
                         continue;
                     }
                     let info = MemInfo {
-                        mem_vt: if dag.value_type(value).is_floating_point() {
+                        mem_vt: if dag.value_type(value).is_floating_point() || dag.value_type(value).is_vector() {
                             dag.value_type(value)
                         } else {
                             memory_type(bytes)
@@ -628,8 +710,14 @@ impl TargetCalling for Aarch64Calling {
         let mut glue = SDValue { node: end.node, res: 1 };
         // `LowerCallResult`
         let mut values = Vec::new();
-        for (at, result) in ins.iter().enumerate() {
-            let copy = dag.get_copy_from_phys_reg(chain, register(at, result.vt), result.vt, glue);
+        let results: Vec<Part> =
+            ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval, i.consecutive)).collect();
+        let (result_locations, _) = place(&results, self.linux);
+        for (result, location) in ins.iter().zip(result_locations) {
+            let Location::Register(register) = location else {
+                unreachable!("`accepts` kept the results in registers")
+            };
+            let copy = dag.get_copy_from_phys_reg(chain, register, result.vt, glue);
             chain = SDValue { node: copy.node, res: 1 };
             glue = SDValue { node: copy.node, res: 2 };
             values.push(SDValue { node: copy.node, res: 0 });
@@ -648,7 +736,8 @@ impl TargetCalling for Aarch64Calling {
         fixed: FixedObject,
         live_in: LiveIn,
     ) -> Vec<SDValue> {
-        let parts: Vec<Part> = ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval)).collect();
+        let parts: Vec<Part> =
+            ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval, i.consecutive)).collect();
         let (locations, _) = place(&parts, self.linux);
         ins.iter()
             .zip(locations)
@@ -669,7 +758,8 @@ impl TargetCalling for Aarch64Calling {
                     // extended to the part
                     let index = fixed(bytes, offset, true);
                     let address = dag.get_frame_index(EVT::I64, index);
-                    let mem_vt = if part.vt.is_floating_point() { part.vt } else { memory_type(bytes) };
+                    let mem_vt =
+                        if part.vt.is_floating_point() || part.vt.is_vector() { part.vt } else { memory_type(bytes) };
                     let info = MemInfo {
                         mem_vt,
                         align: bytes,
@@ -699,9 +789,16 @@ impl TargetCalling for Aarch64Calling {
         let mut chain = chain;
         let mut glue = None;
         let mut operands = vec![chain];
-        for (at, out) in outs.iter().enumerate() {
+        // `RetCC_AArch64_AAPCS` counts integer and float registers apart, as a
+        // call's arguments are.
+        let parts: Vec<Part> = outs
+            .iter()
+            .map(|o| (dag.value_type(o.value), o.arg_vt, o.split, false, o.sret, o.byval, o.consecutive))
+            .collect();
+        let (locations, _) = place(&parts, self.linux);
+        for (out, location) in outs.iter().zip(locations) {
             let vt = dag.value_type(out.value);
-            let reg = register(at, vt);
+            let Location::Register(reg) = location else { unreachable!("`accepts` kept the results in registers") };
             let copy = dag.get_copy_to_phys_reg(chain, reg, out.value, glue);
             chain = SDValue { node: copy.node, res: 0 };
             glue = Some(SDValue { node: copy.node, res: 1 });
