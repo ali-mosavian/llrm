@@ -37,7 +37,8 @@ fn four_byte_lanes_compared_and_widened_compile() {
     )
     .unwrap();
     assert!(text.contains("ldr s"), "{text}");
-    // the compare of a masked lane is `cmtst` and `mvn` (the pin's mask is gone)
+    // the compare of a masked lane is `cmtst` and `mvn` (the pin's mask is
+    // gone)
     assert!(text.contains("cmeq") || text.contains("cmtst"), "{text}");
 }
 
@@ -74,6 +75,7 @@ fn four_byte_lanes_compared_and_sign_extended_compile() {
          store <4 x i8> %s, ptr %q, align 1\n  ret void\n}\n",
     )
     .unwrap();
-    // the compare of a masked lane is `cmtst` and `mvn` (the pin's mask is gone)
+    // the compare of a masked lane is `cmtst` and `mvn` (the pin's mask is
+    // gone)
     assert!(text.contains("cmeq") || text.contains("cmtst"), "{text}");
 }
