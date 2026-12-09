@@ -38,10 +38,7 @@ fn a_vector_add_on_x86_64_returns_the_four_sums() {
         .expect("the driver runs");
     assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
     let linked = Command::new("cc").current_dir(dir).args(["main.c", "g.o", "-o", "a"]).output().unwrap();
-    if !linked.status.success() {
-        eprintln!("SKIPPED: cannot link: {}", String::from_utf8_lossy(&linked.stderr));
-        return;
-    }
+    assert!(linked.status.success(), "cannot link: {}", String::from_utf8_lossy(&linked.stderr));
     let ran = Command::new(dir.join("a")).output().unwrap();
     assert!(ran.status.success());
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "11 202 3003 4\n");
