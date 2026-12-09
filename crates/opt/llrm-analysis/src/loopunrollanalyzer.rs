@@ -435,3 +435,23 @@ impl UnrolledInstAnalyzer {
         self.simplify_inst_with_scev(env, simplified, inst)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `sext` of `<4 x i16>` to `<4 x i32>` was not a valid cast, so the
+    /// unroll analysis left the vector loop's extensions unsimplified.
+    #[test]
+    fn a_vector_casts_lane_by_lane_to_as_many_lanes() {
+        let mut context = Context::new();
+        let mut vector = |bits: u32, count: u32| {
+            let element = context.types.int(bits);
+            context.types.intern(Type::Vector { element, count })
+        };
+        let (narrow, wide, fewer) = (vector(16, 4), vector(32, 4), vector(32, 2));
+        assert!(cast_is_valid(&context, CastOp::SExt, narrow, wide));
+        assert!(!cast_is_valid(&context, CastOp::SExt, wide, narrow));
+        assert!(!cast_is_valid(&context, CastOp::SExt, narrow, fewer));
+    }
+}

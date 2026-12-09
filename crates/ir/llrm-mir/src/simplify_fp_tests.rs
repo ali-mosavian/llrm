@@ -244,3 +244,14 @@ fn an_x87_literal_round_trips() {
 fn a_sum_with_positive_zero_plus_positive_zero_is_that_sum() {
     check("  %t = fadd float %x, 0.0\n  %r = fadd float %t, 0.0\n", Some("%t"));
 }
+
+/// A fixed vector of constants folded to nothing: `fadd <2 x float>` of two
+/// constant vectors stayed an instruction, so the vector loop's constants
+/// were never folded.
+#[test]
+fn constant_vectors_fold_lane_by_lane() {
+    let folded = simplified(
+        "  %r = fadd <2 x float> <float 1.5, float 2.5>, <float 2.5, float 1.5>\n  %v = extractelement <2 x float> %r, i32 0\n",
+    );
+    assert!(folded.is_some_and(|text| text.starts_with("Aggregate")), "a vector fadd of constants did not fold");
+}
