@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/cmovconversion.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/cmovconversion.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/cmovconversion.rs sha256:ca64f6c3292c8b573044b4b8597dc5f00c4f00b646d404bb1b8f946c508bf730 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/cmovconversion.rs sha256:6c43f1d90ed8dac36555f8dd29547fab4af803b1e2d19c5c8c705612f2c16fda -->
 
 # cmovconversion
 
@@ -48,6 +48,11 @@ else the row stays; audited 2026-11-08,
 [permalink](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86CmovConversion.cpp#L342)):
 the `SUBREG_TO_REG` that relies on a 32-bit `cmov` zeroing the upper half
 is a reader of the result at a wider width.
+
+The depth walk keeps the pin's two def maps: virtual registers (SSA values)
+and physical ones, including the flags, cleared per block. A call reads and
+writes the stack pointer and the registers it delivers, as does
+`ADJCALLSTACKDOWN`/`UP`, so the calls of a block chain.
 
 Not ported: the unpredictable flag (`MIFlag::Unpredictable`, which nothing
 sets here), and the debug-instruction numbers (`setDebugInstrNum`).
