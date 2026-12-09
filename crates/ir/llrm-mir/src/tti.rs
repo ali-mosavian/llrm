@@ -839,13 +839,15 @@ pub trait Tti {
     }
 
     /// `getInterleavedMemoryOpCost` of a full group of `factor` members, each
-    /// a `ty` vector (the wide access is `factor * ty.count` lanes). `None`:
-    /// not priced (the BasicTTI fallback is not translated, LV-I1).
+    /// a `ty` vector (the wide access is `factor * ty.count` lanes, `align`
+    /// bytes aligned). `None`: not priced (the BasicTTI fallback is not
+    /// translated, LV-I1).
     fn interleaved_memory_op_cost(
         &self,
         _op: MemoryOp,
         _ty: VectorTy,
         _factor: u32,
+        _align: u64,
         _kind: CostKind,
     ) -> Option<Cost> {
         None
@@ -2741,6 +2743,18 @@ pub trait Tti {
     /// Whether a product by a constant and one by its negation are made once
     /// on the x87 stack (`Tuning::x87_share_negated_products`).
     fn x87_share_negated_products(&self) -> bool {
+        false
+    }
+
+    /// `shouldConvertConstantLoadToIntImm`: whether an inline copy from a
+    /// constant global stores the bytes it would load as an immediate of
+    /// `bits` bits, `value` as an unsigned number. The pin's default: false,
+    /// the copy loads from the data. A zero constant is always an immediate.
+    fn converts_constant_load_to_int_imm(
+        &self,
+        _value: u128,
+        _bits: u32,
+    ) -> bool {
         false
     }
 

@@ -228,12 +228,14 @@ fn pin() -> &'static str {
     PIN_FILE.lines().next().unwrap_or_default().trim()
 }
 const OW_COMMIT_FILE: &str = include_str!("../../../../toolchain/owshim/ow-commit");
+const OW_RECIPE_FILE: &str = include_str!("../../../../toolchain/ow-clib-recipe");
 
-/// The Open Watcom tree `{ow}` names: `llrm/ow-src-<commit>` under the cache
-/// directory `cache`, the commit toolchain/owshim/ow-commit pins.
+/// The Open Watcom tree `{ow}` names: `llrm/ow-src-<commit>-<recipe>` under the
+/// cache directory `cache`: the commit toolchain/owshim/ow-commit pins, the
+/// build scripts' hash toolchain/ow-clib-recipe holds.
 /// tools/ow-fetch.sh makes it; llrm-cc never does.
 pub fn ow_tree_in(cache: &Path) -> PathBuf {
-    cache.join("llrm").join(format!("ow-src-{}", OW_COMMIT_FILE.trim()))
+    cache.join("llrm").join(format!("ow-src-{}-{}", OW_COMMIT_FILE.trim(), OW_RECIPE_FILE.trim()))
 }
 
 /// The Open Watcom tree on this machine (`ow_tree_in` of the cache directory).

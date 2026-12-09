@@ -27,10 +27,11 @@ def c_args(bits: int) -> list[str]:
 
 
 def ow_tree() -> Path:
-    """The Open Watcom tree llrm-cc's `{ow}` names: $XDG_CACHE_HOME (else ~/.cache)/llrm/ow-src-<commit>, the commit toolchain/owshim/ow-commit pins. tools/ow-fetch.sh makes it."""
+    """The Open Watcom tree llrm-cc's `{ow}` names: $XDG_CACHE_HOME (else ~/.cache)/llrm/ow-src-<commit>-<recipe> (toolchain/owshim/ow-commit, toolchain/ow-clib-recipe). tools/ow-fetch.sh makes it."""
     commit = (REPO / "toolchain/owshim/ow-commit").read_text().strip()
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-    return cache / "llrm" / f"ow-src-{commit}"
+    recipe = (REPO / "toolchain/ow-clib-recipe").read_text().strip()
+    return cache / "llrm" / f"ow-src-{commit}-{recipe}"
 
 
 def ow_present() -> bool:
@@ -265,6 +266,10 @@ def llc_of(cc, name: str = "llrm-llc", environ=None) -> Path:
     return Path(cc).parent / name
 
 
+# identity.sh's switches that make one backend on both sides expected: a change to the frontend only, or one source on both.
+SAME_BACKEND = ("IDENTITY_SAME_LLC", "IDENTITY_SAME_SOURCE")
+
+
 def assert_distinct_llc(base, new, same_llc: bool = False, names=("llrm-llc",), required: bool = False) -> None:
     """Prints per side the llrm-cc md5 and the md5 of each backend in `names` it resolves (`llc_of`). SystemExit when the two sides resolve one backend: llrm-cc only drives, so
     two dists sharing one backend, or one LLRM_LLC naming both, read SAME on every row (z80 identity #8527 compared one llrm-llc with itself). A name missing from either side is
@@ -314,7 +319,7 @@ if __name__ == "__main__":
         rest = sys.argv[4:]
         try:
             names = backends_of(rest[rest.index("--target") + 1]) if "--target" in rest else ("llrm-llc",)
-            assert_distinct_llc(sys.argv[2], sys.argv[3], "--same-ok" in rest or bool(os.environ.get("IDENTITY_SAME_LLC")), names)
+            assert_distinct_llc(sys.argv[2], sys.argv[3], "--same-ok" in rest or any(os.environ.get(one) for one in SAME_BACKEND), names)
         except SystemExit as stop:
             print(f"llrmbin: {stop}", file=sys.stderr)
             sys.exit(2)

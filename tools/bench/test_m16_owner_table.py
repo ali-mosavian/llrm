@@ -258,3 +258,8 @@ def test_an_o3_cell_is_judged_against_the_references_o2_build():
     assert row[10] == "OK" and "bytes +100 (reported)" in row[11], row
     got = table.reference_coverage(faster)
     assert all(measured == asked for measured, asked in got.values()), got
+
+
+def test_wired_at_os_fewer_total_bytes_pass_with_more_clocks():
+    """m16 -Os required both axes: a smaller, slower program read WORSE."""
+    assert table.findings("Os", {"total": 90, "clocks": 900, "code": 90}, {"ow": {"total": 100, "clocks": 100, "code": 100}}) == []

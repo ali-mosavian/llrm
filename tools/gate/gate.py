@@ -317,6 +317,9 @@ def touches_compiler(files: list[str], forced: str = "auto") -> bool:
     return forced != "auto" or any(matches(f, cfg["compiler"]["paths"]) for f in files if not matches(f, cfg["inert"]["paths"]))
 
 
+BENCH_TOOLS = ("tools/bench/", "tools/verdict.py")  # the bench step's code: the harness, and the judge it reads
+
+
 def plan(files: list[str], forced: str = "auto") -> Plan:
     if forced == "smoke":
         return smoke_plan(files)
@@ -339,7 +342,7 @@ def plan(files: list[str], forced: str = "auto") -> Plan:
         return p
 
     touched = {crate_of(f, pkgs) for f in live} - {None}
-    cargo = any(not f.startswith("tools/") or f.startswith("tools/bench/") for f in live)
+    cargo = any(not f.startswith("tools/") or f.startswith(BENCH_TOOLS) for f in live)
     p.packages = None if p.tier == "full" else sorted(dependents(pkgs, touched) | {"llrm"} | reading(cfg, pkgs, live))  # the root crate enables features (llrm-cc's toolchain) the others lack alone
     if narrow:
         return narrowed(p, cfg, live)
@@ -432,7 +435,7 @@ def narrowed(p: Plan, cfg: dict, live: list[str]) -> Plan:
     for directory in sorted({d for f in live if (d := data_dir(f))}):
         steps += sorted(readers(directory, cfg))
     # bench/ and the bench tool are its inputs, and so is the runtime the programs link: the bq32 rows count the kernel's calls into it.
-    if any(f.startswith(("bench/", "tools/bench/", "runtime/")) for f in live):
+    if any(f.startswith(("bench/", "runtime/", *BENCH_TOOLS)) for f in live):
         steps.append("bench")
     if any(f.startswith("tools/torture/") for f in live):
         steps.append("torture")

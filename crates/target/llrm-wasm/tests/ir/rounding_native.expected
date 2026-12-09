@@ -1,0 +1,24 @@
+== fl
+local.get	0
+f64.floor
+== ce
+local.get	0
+f32.ceil
+== tr
+local.get	0
+f64.trunc
+== ne
+local.get	0
+f64.nearest
+== ev
+local.get	0
+f64.nearest
+== ri
+local.get	0
+f64.nearest
+== ro
+local.get	0
+call	round
+== rf
+local.get	0
+call	roundf

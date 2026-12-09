@@ -57,7 +57,7 @@ pub fn builder_target() -> BuilderTarget {
         // a branch on `a || b` is two branches (the
         // default `getJumpConditionMergingParams`), not two 0/1 bytes and a
         // logic op
-        tti: Some(TtiHandle(std::rc::Rc::new(llrm_mir::tti::Basic))),
+        tti: Some(TtiHandle(std::rc::Rc::new(crate::tti::Mos6502::new()))),
         // DEVIATE 6502-SEXT-BOOL-ADD (owner 6502, exit 2026-12-15): the pin
         // turns `add (sext i1 c), x` into
         // `sub x, (zext i1 c)` (`visitADDLikeCommutative`), which here is

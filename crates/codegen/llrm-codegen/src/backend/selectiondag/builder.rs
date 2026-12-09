@@ -254,9 +254,6 @@ pub struct LoweringNodes {
     pub port_io: Option<ISD>,
     /// The flags pushed before a call of an interrupt function.
     pub push_flags: Option<ISD>,
-    pub copy128: Option<ISD>,
-    pub move128: Option<ISD>,
-    pub zero128: Option<ISD>,
     /// Huge-pointer arithmetic: the window move, the difference, the byte add.
     pub window: Option<ISD>,
     pub ptrdiff: Option<ISD>,
@@ -641,6 +638,23 @@ pub struct BlockDag {
 
 /// `SelectionDAGISel::SelectBasicBlock` for `block`; the entry block also
 /// lowers the arguments (`LowerArguments`), so it must be built first.
+/// The allocas copies fill are aligned for them before any frame is laid out.
+pub fn raise_copy_destinations(
+    module: &Module,
+    function: &Function,
+    layout: &DataLayout,
+    target: &BuilderTarget,
+    arch: &dyn llrm_target::BuilderArch,
+    convention: &Convention,
+    info: &mut FunctionLoweringInfo,
+) {
+    let Some(entry) = function.entry() else { return };
+    let order = function.layout().to_vec();
+    let next = info.next_block.max(function.block_capacity() as u32);
+    Builder::new(module, function, layout, target, arch, convention, info, entry, order, next, None)
+        .raise_copy_destinations();
+}
+
 pub fn build_block(
     module: &Module,
     function: &Function,
@@ -4726,12 +4740,12 @@ impl Builder<'_> {
                     _ => None,
                 }
                 .ok_or(Refused("a shufflevector padded to a vector with no register class"))?;
-                // DEVIATE: no padding past a register (the pin widens `v18i8`
-                // to `v32i8` and splits it); the
+                // DEVIATE: no padding to an extended type past a register
+                // (the pin widens `v18i8` to `v32i8` and splits it); the
                 // lanes are built one at a time instead. Exit: splitting an
                 // extended vector type; owner x87-cordic-2;
                 // review 2026-11-27.
-                if padded.size_in_bits() <= 128 {
+                if padded.size_in_bits() <= 128 || matches!(padded, EVT::Simple(_)) {
                     for operand in [&mut first, &mut second] {
                         if self.dag.is_undef(*operand) {
                             *operand = self.dag.get_undef(padded);
@@ -4751,6 +4765,9 @@ impl Builder<'_> {
                         .collect();
                     mask = &remapped;
                     sources = count * sources;
+                    if sources == lanes {
+                        break 'shuffled self.dag.get_vector_shuffle(result, first, second, mask);
+                    }
                 }
             }
             if sources > lanes {

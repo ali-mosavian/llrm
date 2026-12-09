@@ -128,18 +128,17 @@ impl Builder<'_> {
         {
             return false;
         }
-        // the callee keeps every register the caller must
-        let calling = full.calling();
-        let preserved =
-            |number: u32| calling.by_number(number).map(|one| full.convention_callee_saved(one)).unwrap_or_default();
-        let caller_cc = self.function.calling_convention;
-        let caller_kept = preserved(caller_cc);
-        if caller_cc != info.calling_convention {
-            let callee_kept = preserved(info.calling_convention);
-            if !caller_kept.iter().all(|one| callee_kept.contains(one)) {
-                return false;
-            }
+        // `regmaskSubsetEqual`: the callee keeps every register the caller
+        // must. Of the same convention too: Watcom's own arguments and
+        // results are the callee's to change (`Convention::saved`).
+        if !caller.saved.iter().all(|(whole, _)| plan.saved.iter().any(|(one, _)| one == whole)) {
+            return false;
         }
+        let caller_kept = full
+            .calling()
+            .by_number(self.function.calling_convention)
+            .map(|one| full.convention_callee_saved(one))
+            .unwrap_or_default();
         // the incoming parameter an argument is, if it is one
         let incoming = |operand: &Option<Operand>| match operand {
             Some(Operand::Value(value)) => match self.function.value(*value).def {
@@ -169,7 +168,10 @@ impl Builder<'_> {
                     // `parametersInCSRMatch`: a register the caller must keep
                     // holds the caller's own incoming value
                     Parameter::Registers(regs) => {
-                        let kept = regs.iter().any(|reg| caller_kept.iter().any(|(whole, _)| whole == reg));
+                        // by the whole register: m16 passes in DX and keeps EDX
+                        let file = llrm_lir::registers::Regs(self.arch.registers());
+                        let kept =
+                            regs.iter().any(|reg| caller_kept.iter().any(|(whole, _)| *whole == file.root(*reg)));
                         if kept && arguments.get(at).and_then(incoming) != Some(parameter) {
                             return false;
                         }
