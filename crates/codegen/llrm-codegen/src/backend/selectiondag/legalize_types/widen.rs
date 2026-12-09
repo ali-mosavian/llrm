@@ -820,6 +820,28 @@ impl TypeLegalizer<'_> {
             // original ones set to the operation's neutral element, then
             // reduced.
             op if op.vec_reduce_base_opcode().is_some() => {
+                // A power-of-two lane count folds as the pin's `ExpandReductions`
+                // does, the upper half onto the lower by a shuffle of the
+                // vector's own type (`getShuffleReduction`), so the padding
+                // lanes are never made.
+                let folded = op.vec_reduce_base_opcode().filter(|_| operand_vt.lanes().is_power_of_two() && operand_vt.lanes() > 1);
+                if let Some(base) = folded {
+                    let lanes = operand_vt.lanes();
+                    let (mut current, mut count) = (self.dag.operand(node, at), lanes);
+                    while count > 1 {
+                        let half = count / 2;
+                        let mask: Vec<i32> =
+                            (0..lanes).map(|lane| if lane < half { (lane + half) as i32 } else { -1 }).collect();
+                        let undef = self.dag.get_undef(operand_vt);
+                        let moved = self.dag.get_vector_shuffle(operand_vt, current, undef, &mask);
+                        let flags = self.dag.node(node).flags;
+                        current = self.dag.get_node_flags(base, operand_vt, &[current, moved], flags);
+                        count = half;
+                    }
+                    let zero = self.dag.get_constant(0, EVT::I64);
+                    let lane = self.dag.get_node(ISD::ExtractElement, operand_vt.element(), &[current, zero]);
+                    self.dag.get_any_ext_or_trunc(lane, self.dag.value_type(node))
+                } else {
                 let wide = self.widened_vector(operand);
                 let (wide_vt, lane_vt) = (self.dag.value_type(wide), operand_vt.element());
                 let bits = lane_vt.size_in_bits();
@@ -838,6 +860,7 @@ impl TypeLegalizer<'_> {
                 }
                 let flags = self.dag.node(node).flags;
                 self.dag.get_node_flags(op, self.dag.value_type(node), &[padded], flags)
+                }
             }
             _ => return Err(unsupported("widen operand")),
         };
