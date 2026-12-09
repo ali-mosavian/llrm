@@ -61,6 +61,13 @@ fn without_vector_registers_a_vector_is_computed_lane_by_lane() {
                e.convert(P, Q, R);
                const sa = lanes(P, 4, 1, true), zb = lanes(Q, 4, 1, false);
                check('convert', lanes(R, 4, 4), sa.map((x, i) => 2 * (x + zb[i])));
+               const at = round % 4, x = lanes(Q, 1, 4)[0];
+               const put = (from, i, value) => from.map((old, j) => j === i ? value : old);
+               e.put(P, R, at, x);
+               check('put4', lanes(R, 4, 4), put(a.slice(0, 4), at, x));
+               check('put16', lanes(R + 16, 16, 1, false), put(lanes(P, 16, 1, false), 5 * at, x & 255));
+               check('put3', lanes(R + 32, 3, 4), put(a.slice(0, 3), at % 3, x));
+               check('put1', lanes(R + 48, 8, 2), put(lanes(P, 8, 2).map((v) => v < 0 ? 1 : 0), at, x & 1));
                e.reduce(P, Q, R);
                check('reduce', lanes(R, 1, 4), [a.reduce((x, y) => (x + y) | 0, 0)]);
              }
