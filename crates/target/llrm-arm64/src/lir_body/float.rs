@@ -719,7 +719,7 @@ fn vector_int_unary_name(
 const VECTOR_INT_UNARY: [VectorIntUnary; 5] =
     [VectorIntUnary::Neg, VectorIntUnary::Abs, VectorIntUnary::Cnt, VectorIntUnary::Clz, VectorIntUnary::Rbit];
 
-const VECTOR_OPS: [VectorOp; 18] = [
+const VECTOR_OPS: [VectorOp; 19] = [
     VectorOp::Add,
     VectorOp::Sub,
     VectorOp::Mul,
@@ -738,6 +738,7 @@ const VECTOR_OPS: [VectorOp; 18] = [
     VectorOp::Uqadd,
     VectorOp::Sqsub,
     VectorOp::Uqsub,
+    VectorOp::Addp,
 ];
 const ARRANGEMENTS: [Arrangement; 4] = [Arrangement::B16, Arrangement::H8, Arrangement::S4, Arrangement::D2];
 /// The arrangements of the integer operations (three-same, shifts), which

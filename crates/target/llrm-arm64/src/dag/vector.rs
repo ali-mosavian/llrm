@@ -23,6 +23,7 @@ use llrm_codegen::backend::selectiondag::SDValue;
 use llrm_codegen::backend::selectiondag::SelectionDAG;
 use llrm_codegen::backend::selectiondag::isd::{CondCode, ISD};
 use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
+use llrm_codegen::backend::selectiondag::{LoadExt, NodeData};
 use llrm_dagisel::generated::aarch64::ids::isd as aarch64_isd;
 
 /// `AArch64_AM::isAdvSIMDModImmType<n>`: whether the 64-bit pattern (two equal
@@ -567,14 +568,17 @@ pub fn truncate_combine(
 /// ([L22164](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L22164)):
 /// "If "v2i32 DUP(x)" and "v4i32 DUP(x)" both exist, use an extract from the
 /// 128bit vector version." DEVIATE MUL3 arm64 2026-12-15 (closes when class row
-/// VEC lands): the `DUP` of a load, of a float compare or of an extracted lane,
-/// and `performPostLD1Combine`, are not translated.
+/// VEC lands): the `DUP` of a float compare or of an extracted lane, and
+/// `performPostLD1Combine`, are not translated.
 pub fn dup_combine(
     dag: &mut SelectionDAG,
     node: SDValue,
     after_legalize: bool,
 ) -> Option<SDValue> {
     let vt = dag.value_type(node);
+    if let Some(done) = dup_of_extload(dag, node, vt) {
+        return Some(done);
+    }
     if !(after_legalize && vt.is_vector() && vt.size_in_bits() == 64) {
         return None;
     }
@@ -583,6 +587,41 @@ pub fn dup_combine(
     let wide = dag.find_node(dag.opcode(node), doubled, &ops)?;
     let zero = dag.get_constant(0, EVT::I64);
     Some(dag.get_node(ISD::ExtractSubvector, vt, &[wide, zero]))
+}
+
+/// `performDUPCombine`'s extload arm
+/// ([L30325](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L30325)):
+/// `DUP (zextloadi8 addr)` is `DUPLANE (SCALAR_TO_VECTOR (zextloadi8 addr)),
+/// 0`, which selects `ldr b0` and no transfer from a general register. The SVE
+/// arm before it needs SVE, which no arm64 CPU here has.
+fn dup_of_extload(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+    vt: EVT,
+) -> Option<SDValue> {
+    let load = dag.operand(node, 0);
+    if !vt.is_vector() || dag.opcode(load) != ISD::Load || !dag.has_one_use(load.node) {
+        return None;
+    }
+    let NodeData::Mem(info) = dag.node(load).data else { return None };
+    let element = vt.element();
+    if !matches!(info.ext, Some(LoadExt::ExtLoad | LoadExt::ZExtLoad))
+        || !matches!(info.mem_vt, EVT::Simple(MVT::I8 | MVT::I16 | MVT::I32))
+        || info.mem_vt == element
+    {
+        return None;
+    }
+    let EVT::Simple(lane) = element else { return None };
+    let wide = EVT::vector(lane, 128 / element.size_in_bits());
+    let scalar = dag.get_node(ISD::ScalarToVector, wide, &[load]);
+    let opcode = match element.size_in_bits() {
+        8 => aarch64_isd::DUPLANE8,
+        16 => aarch64_isd::DUPLANE16,
+        32 => aarch64_isd::DUPLANE32,
+        _ => aarch64_isd::DUPLANE64,
+    };
+    let zero = dag.get_constant(0, EVT::I64);
+    Some(dag.get_node(ISD::Target(opcode), vt, &[scalar, zero]))
 }
 
 /// `LowerEXTRACT_VECTOR_ELT`: a constant lane in range of a 128-bit vector is
@@ -1080,7 +1119,6 @@ pub fn lower_small_vector_ext_load(
     dag: &mut SelectionDAG,
     node: SDValue,
 ) -> Option<SDValue> {
-    use llrm_codegen::backend::selectiondag::{LoadExt, NodeData};
     let NodeData::Mem(info) = dag.node(node).data else { return None };
     let (result, mem) = (dag.value_type(node), info.mem_vt);
     if info.volatile || info.ordering.is_some() || !mem.is_vector() || !matches!(mem.size_in_bits(), 16 | 32) {
@@ -1391,10 +1429,11 @@ fn vector_to_scalar_bitmask(
 /// `combineBoolVectorAndTruncateStore`
 /// ([L27733](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L27733)):
 /// a vector stored to `vXi1` memory is stored as the integer of its bits.
-/// DEVIATE VEC13 arm64 2026-12-15 (closes when class row VEC lands): 16 lanes
-/// are refused (`ADDPv16i8` has no instruction here); a lane `and`ed with a
-/// splat is `movi`+`and`, not `BICi`; the sum is moved to a general register
-/// to be stored (`fmov`, `strb`), not stored from its lane (`str b`).
+/// DEVIATE VEC13 arm64 2026-12-15 (closes when class row VEC lands): the sum
+/// is moved to a general register to be stored (`fmov`, `strb`), not stored
+/// from its lane (`str b`): `performSTORECombine`'s extract-subreg arm
+/// ([L27990](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L27990))
+/// needs `MVT::aarch64mfp8` and `EXTRACT_SUBREG`, which this DAG has not.
 pub fn store_bool_vector_combine(
     dag: &mut SelectionDAG,
     node: SDValue,

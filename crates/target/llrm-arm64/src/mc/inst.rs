@@ -540,6 +540,8 @@ pub enum VectorOp {
     Uqadd,
     Sqsub,
     Uqsub,
+    /// `addp v.16b, v.16b, v.16b`: adjacent pairs of the two sources, added.
+    Addp,
 }
 
 impl VectorOp {
@@ -564,6 +566,7 @@ impl VectorOp {
             VectorOp::Uqadd => (1, 0b00001, None),
             VectorOp::Sqsub => (0, 0b00101, None),
             VectorOp::Uqsub => (1, 0b00101, None),
+            VectorOp::Addp => (0, 0b10111, None),
         }
     }
 
@@ -587,6 +590,7 @@ impl VectorOp {
             VectorOp::Uqadd => "uqadd",
             VectorOp::Sqsub => "sqsub",
             VectorOp::Uqsub => "uqsub",
+            VectorOp::Addp => "addp",
         }
     }
 

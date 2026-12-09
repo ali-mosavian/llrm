@@ -3,7 +3,9 @@
 //! Load" and "Store"); the pin loads the byte, broadcasts it and tests each
 //! lane's bit (`combineToExtendBoolVectorInReg`), and stores the lanes' bits
 //! added across (`combineBoolVectorAndTruncateStore`). gcc's half checks every
-//! pattern of two, four and eight lanes and two 16-lane ones.
+//! pattern of two, four and eight lanes and two 16-lane ones; a 16-lane store
+//! (`addp v.16b` three times, `str h0`) was refused ("ADDPv16i8 has no arm64
+//! instruction yet").
 
 #[path = "support/abi_run.rs"]
 mod abi_run;
@@ -75,6 +77,12 @@ define void @bits8(ptr %p, ptr %r) {
   store <8 x i1> %c, ptr %r
   ret void
 }
+define void @bits16(ptr %p, ptr %r) {
+  %a = load <16 x i8>, ptr %p
+  %c = icmp ne <16 x i8> %a, zeroinitializer
+  store <16 x i1> %c, ptr %r
+  ret void
+}
 "#;
 
 const C: &str = r#"#include <stdint.h>
@@ -90,6 +98,7 @@ void sext16(void *, void *);
 void bits2(void *, void *);
 void bits4(void *, void *);
 void bits8(void *, void *);
+void bits16(void *, void *);
 
 /* lane i of a bool vector is bit i of its first bytes (little-endian) */
 static int load_ok(int n, unsigned pattern) {
@@ -123,13 +132,23 @@ static int store_ok(int n, unsigned pattern) {
     return (out & mask) == pattern;
 }
 
+/* ADDPv16i8 was no instruction: a 16-lane store was refused */
+static int store16_ok(unsigned pattern) {
+    uint8_t in[16], out[2] = { 0xa5, 0x5a };
+    for (int i = 0; i < 16; i++) in[i] = ((pattern >> i) & 1) ? (uint8_t)(i + 1) : 0;
+    bits16(in, out);
+    return out[0] == (pattern & 0xff) && out[1] == (pattern >> 8);
+}
+
 int main(void) {
     for (int n = 2; n <= 16; n *= 2)
         for (unsigned p = 0; p < (1u << n) && p < 256; p++) {
             if (!load_ok(n, p)) return 1;
             if (n <= 8 && !store_ok(n, p)) return 2;
         }
-    return load_ok(16, 0xa5c3) && load_ok(16, 0xffff) ? 0 : 3;
+    for (unsigned p = 0; p < 65536; p += 257)
+        if (!store16_ok(p ^ (p >> 3))) return 4;
+    return load_ok(16, 0xa5c3) && load_ok(16, 0xffff) && store16_ok(0xa5c3) && store16_ok(0xffff) ? 0 : 3;
 }
 "#;
 
