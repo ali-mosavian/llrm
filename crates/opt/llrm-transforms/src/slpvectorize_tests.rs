@@ -778,3 +778,36 @@ store float %r0, ptr %o, align 4\n  store float %r1, ptr %o1p, align 4\n  ret vo
     assert_eq!(text.matches("fmul <2 x float>").count(), 3, "{text}");
     assert_eq!(text.matches("fadd <2 x float>").count(), 1, "{text}");
 }
+
+/// nbody_single -O3 (x86_64): the phis of a store tree were made a vector
+/// phi but the scalar phis and the adds they read stayed, a dead cycle the
+/// phi windows then took for live (two more `<4 x float>` phi trees, and the
+/// insert trees that read the phis lost them). The pin's `vectorizeTree` makes
+/// every scalar poison and erases it: no scalar phi is left.
+#[test]
+fn the_scalar_phis_of_a_store_tree_do_not_outlive_their_vector_phi_on_x86_64() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut body = String::from(
+        "define void @f(ptr noalias %a, ptr noalias %o, i64 %n) {\nentry:\n  br label %loop\nloop:\n  \
+%i = phi i64 [ 0, %entry ], [ %i1, %loop ]\n",
+    );
+    for lane in 0..4 {
+        body += &format!("  %p{lane} = phi float [ 0.0, %entry ], [ %s{lane}, %loop ]\n");
+    }
+    for lane in 0..4 {
+        body += &format!(
+            "  %g{lane} = getelementptr inbounds float, ptr %a, i64 {lane}\n  \
+%l{lane} = load float, ptr %g{lane}, align 4\n  %s{lane} = fadd float %p{lane}, %l{lane}\n  \
+%q{lane} = getelementptr inbounds float, ptr %o, i64 {lane}\n  store float %s{lane}, ptr %q{lane}, align 4\n"
+        );
+    }
+    body += "  %i1 = add i64 %i, 1\n  %c = icmp eq i64 %i1, %n\n  br i1 %c, label %exit, label %loop\nexit:\n  ret void\n}\n";
+    let mut module = parsed(&body);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("phi <4 x float>").count(), 1, "{text}");
+    assert_eq!(text.matches("phi float").count(), 0, "{text}");
+}

@@ -2783,6 +2783,21 @@ pub(crate) fn emit(
         reschedule(function, tree, &blocks, &position);
         return;
     }
+    // The phis of a tree that is no phi tree read their values around the loop
+    // as the scalars they feed read them: let go first, the cycle is dead.
+    let phis: Vec<InstId> =
+        tree_insts.iter().copied().filter(|inst| function.instruction(*inst).opcode == Opcode::Phi).collect();
+    for inst in &phis {
+        let ty = function.instruction(*inst).ty;
+        let poison = Operand::Constant(context.constant(Constant { ty, kind: ConstantKind::Poison }));
+        let arms: Vec<Operand> = function
+            .instruction(*inst)
+            .operands
+            .iter()
+            .map(|operand| if matches!(operand, Operand::Block(_)) { *operand } else { poison })
+            .collect();
+        function.set_operands(*inst, arms);
+    }
     // The scalars: each goes where nothing reads it; a user may stand in a
     // block after its operand's, so the rest are taken again.
     erase_unread(function, tree_insts);
