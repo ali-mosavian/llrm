@@ -21,7 +21,7 @@ fn a_size_added_to_in_a_later_register_is_an_lea_at_m16_os() {
     let dir = scratch::dir("m16paramorder");
     let run = tools::cc("x86_16-wat")
         .env("LLRM_LLC", tools::llc())
-        .args(["-Os", "-w", "-S", "-o"])
+        .args(["-Os", "-w", "-mabi=regparm3", "-S", "-o"])
         .arg(dir.join("d.s"))
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/m16_param_copies_in_order.c"))
         .output()

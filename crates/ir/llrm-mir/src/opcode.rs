@@ -878,13 +878,14 @@ pub struct CallInfo {
 }
 
 /// The calling conventions LLVM names, by number; any other is `ccN`.
-pub const CONVENTIONS: [(&str, u32); 13] = [
+pub const CONVENTIONS: [(&str, u32); 14] = [
     ("ccc", 0),
     ("fastcc", 8),
     ("coldcc", 9),
     ("x86_stdcallcc", 64),
     ("x86_fastcallcc", 65),
     ("win64cc", WIN64),
+    ("x86_vectorcallcc", VECTORCALL),
     ("x86_intrcc", 83),
     ("x86_regcallcc", REGCALL),
     ("watcallcc", WATCALL),
@@ -936,6 +937,7 @@ pub const SYSV: u32 = 1003;
 
 /// `watcallcc`: Open Watcom's register convention.
 /// clang's `x86_regcallcc`.
+pub const VECTORCALL: u32 = 80;
 pub const REGCALL: u32 = 92;
 pub const WATCALL: u32 = 1002;
 

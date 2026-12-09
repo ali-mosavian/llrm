@@ -32,8 +32,8 @@ fn main_that_falls_off_its_end_returns_zero() {
     assert!(body.contains("xor eax, eax") || body.contains("mov eax, 0"), "{listing}");
 }
 
-/// `__cdecl` on a flat Watcom target is the stack convention, `_name`; an
-/// unmarked function stays the register one, `name_`.
+/// `__cdecl` on a flat Watcom target is the stack convention, `_name`; a
+/// `__watcall` function is the register one, `name_`.
 #[test]
 fn cdecl_is_the_stack_convention_on_x86_32_wat() {
     if !tools::needs("x86_32-wat") {
@@ -42,7 +42,7 @@ fn cdecl_is_the_stack_convention_on_x86_32_wat() {
     let dir = scratch::dir("llrm-cc-wat-cdecl");
     std::fs::write(
         dir.join("c.c"),
-        "int __cdecl a(int x, int y) { return x + y; }\nint b(int x, int y) { return x - y; }\n",
+        "int __cdecl a(int x, int y) { return x + y; }\nint __watcall b(int x, int y) { return x - y; }\n",
     )
     .unwrap();
     let run = tools::cc("x86_32-wat")

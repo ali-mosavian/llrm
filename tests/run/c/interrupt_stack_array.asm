@@ -3,7 +3,7 @@
 .386
 
 public _elsewhere@3
-extern ___regcall3__handler@3:far
+extern _handler@3:far
 
 OTHER segment para public 'FAR_DATA'
                 db      1024 dup (?)
@@ -24,7 +24,7 @@ _elsewhere@3 proc far
                 push    si
                 push    di
                 pushf
-                call    far ptr ___regcall3__handler@3
+                call    far ptr _handler@3
                 pop     di
                 pop     si
                 cli

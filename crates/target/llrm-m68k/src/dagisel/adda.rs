@@ -8,11 +8,14 @@
 //! encoding is `1101 an 011 000 dn` (`adda.w`) and `1001 an 011 000 dn`
 //! (`suba.w`). [`crate::sextacc`] makes them before allocation.
 //!
-//! DEVIATE C-ADDA (owner m68k, exit 2026-12-12: the pin gains the def, or the
+//! DEVIATE C-ADDA (owner m68k, exit 2026-12-31: the pin gains the def, or the
 //! rows go): the pin's M68k has no `ADDA`/`SUBA` (`M68kInstrArithmetic.td`:
 //! "ADDA [~]"), so a sign-extended word added to a sum is `ext.l` and `add.l`.
 //! Reason: best of gcc and clang is the goal; gcc keeps such a sum in an
-//! address register and adds the word with `adda.w`.
+//! address register and adds the word with `adda.w`. Without the rows
+//! (12-09, 38aea6faee): the changed corpus cells are +1.8% to +5.1% in clocks
+//! by level and CPU (geomean; loop_epilogue_sum 68020 +13.6%; byte_multiply
+//! 68000 O1 gains 5.2%), and QuickrBasic grows 24 to 154 B.
 
 use std::sync::LazyLock;
 
