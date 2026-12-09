@@ -137,6 +137,13 @@ fn every_fixture_object_is_the_pins() {
     assert!(wrong.is_empty(), "objects that differ from the pin's: {wrong:?}");
 }
 
+/// `llvm.wasm.throw` was refused ("cannot select"), so QuickrBasic's wasm
+/// `longjmp` did not compile.
+#[test]
+fn a_throw_imports_its_tag_and_relocates_it() {
+    check("throw");
+}
+
 /// An `llvm.global_ctors` entry without a function made the object fail ("an
 /// entry without a function"): the driver counted entries itself. The shared
 /// reader drops it, as `emitXXStructorList` does.

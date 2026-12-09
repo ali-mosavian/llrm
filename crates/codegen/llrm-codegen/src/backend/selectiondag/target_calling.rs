@@ -203,12 +203,12 @@ pub trait TargetCalling: Debug + Sync {
         true
     }
 
-    /// `CanLowerReturn`: whether a result of these parts leaves in registers.
-    /// When not, the function returns it through a hidden pointer, the first
-    /// parameter (`sret` demotion).
+    /// `CanLowerReturn`: whether a result of these parts, each marked when it
+    /// is a pointer's, leaves in registers. When not, the function returns it
+    /// through a hidden pointer, the first parameter (`sret` demotion).
     fn can_lower_return(
         &self,
-        _parts: &[EVT],
+        _parts: &[(EVT, bool)],
     ) -> bool {
         true
     }

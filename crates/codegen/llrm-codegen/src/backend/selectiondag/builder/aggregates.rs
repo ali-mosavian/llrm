@@ -271,7 +271,7 @@ impl Builder<'_> {
     }
 
     /// The alignment of the leaf at `offset` of an aggregate aligned `align`.
-    fn leaf_align(
+    pub(super) fn leaf_align(
         align: u64,
         offset: u64,
     ) -> u64 {
