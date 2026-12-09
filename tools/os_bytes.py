@@ -147,6 +147,9 @@ def unjudged(rows_diff: str) -> set[str]:
     return {row["program/module"] for row in _waiver_rows(rows_diff) if row["cause"].strip().strip("`").startswith(UNJUDGED)}
 
 
+base_wrong = unjudged  # the landing runner imports this module from the merged tree under its parity_squash of before the merge
+
+
 def excused(key: str, programs: set[str]) -> bool:
     """Whether a waived row's program/module cell names the source path of `key`, whole."""
     named = re.compile(rf"(?<![\w./-]){re.escape(source_of(key))}(?![\w.-])")

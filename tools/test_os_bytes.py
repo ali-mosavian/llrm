@@ -219,3 +219,10 @@ def test_an_abi_change_row_hides_no_growth_it_does_not_name():
     refusals, _ = os_bytes.judge(base, head, os_bytes.waived(diff), os_bytes.unjudged(diff))
     assert "net -Os bytes grow by 4 B over 1 programs" in refusals[0], refusals
     assert os_bytes.unjudged(row("`tests/run/c/b.c`", cause="an abi change elsewhere")) == set()
+
+
+def test_the_name_the_running_gate_calls_stays():
+    """The landing runner holds its parity_squash from before the merge and then imports the merged tree's os_bytes: a renamed function would crash the landing of the rename itself."""
+    import os_bytes
+
+    assert os_bytes.base_wrong is os_bytes.unjudged
