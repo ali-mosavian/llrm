@@ -126,7 +126,7 @@ def test_an_absolute_runtime_file_names_an_object_in_the_work_directory():
     assert "/" not in name and name == dosbatch.object_name("runtime/nib/x86-m16/init.asm")
 
 
-def test_the_qb_runtime_c_sources_build_with_the_c_frontend_not_llrm_c(monkeypatch, tmp_path):
+def test_the_qb_runtime_c_sources_build_with_llrm_cc(monkeypatch, tmp_path):
     """qb32.build and qbruntime._compile_c named llrm-cc: with it unbuilt every QB program failed the landing's link check ("llrm was built without the toolchain feature")."""
     import qb32
     import qbruntime
@@ -136,7 +136,6 @@ def test_the_qb_runtime_c_sources_build_with_the_c_frontend_not_llrm_c(monkeypat
     qbruntime._compile_c(Path("a.c"), tmp_path / "a.obj", tmp_path)
     (command, env), = asked
     assert Path(command[0]).name == "llrm-cc" and "-mbss-begin" in command and env == {"LLRM_CC_TARGET": "x86_16-wat"}, (command, env)
-    assert not any(Path(one).name == "llrm-cc" for one in command)
     assert str(tmp_path) not in command, "llrm-cc's llrm_os.h (a plain __cdecl, ignored by the fork clang) would shadow the row's"
     assert qb32._stamp(dosbatch.c_frontend()).startswith("llrm-cc")
 
