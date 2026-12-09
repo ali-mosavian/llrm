@@ -1080,6 +1080,7 @@ fn vector_inst(
         ("UQADD", VectorOp::Uqadd),
         ("SQSUB", VectorOp::Sqsub),
         ("UQSUB", VectorOp::Uqsub),
+        ("ADDP", VectorOp::Addp),
     ] {
         let Some(lanes) = name.strip_prefix(stem).and_then(|rest| rest.strip_prefix('v')).and_then(lanes_of) else {
             continue;
