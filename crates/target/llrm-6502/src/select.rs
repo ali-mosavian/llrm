@@ -288,15 +288,21 @@ fn function_text_once(
     function.returns_twice = defined.is_some_and(|one| llrm_mir::memory::calls_returns_twice(module, one));
     function.optimize_for_size =
         defined.is_some_and(|one| llrm_spike_mf::mfunc::built_for_size(selection.tuning == alloc::Tuning::SIZE, one));
-    let (code, slots) = alloc::emit(
-        function,
-        &labels,
-        recursive,
-        selection.cpu == Cpu::W65c02,
-        selection.zero_page,
-        selection.tuning,
-        selection.source.as_ref().map(|(file, line)| (file.as_str(), *line)),
-    )?;
+    let own = alloc::own_routines(&function, |called| {
+        let body = module.named(called).and_then(|id| module.global(id).function());
+        body.is_some_and(|one| !one.is_declaration())
+    });
+    let (code, slots) = alloc::with_own_routines(own, || {
+        alloc::emit(
+            function,
+            &labels,
+            recursive,
+            selection.cpu == Cpu::W65c02,
+            selection.zero_page,
+            selection.tuning,
+            selection.source.as_ref().map(|(file, line)| (file.as_str(), *line)),
+        )
+    })?;
     let plain = alloc::take_plain();
     let export = module.named(name).is_none_or(|id| exported(module.global(id).linkage));
     let wrap = |code: &str| {

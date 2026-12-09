@@ -179,8 +179,8 @@ def test_a_program_whose_base_was_a_miscompile_is_left_out_of_the_net():
     base = {"tests/run/c/a.c": 100, "tests/run/c/b.c": 2022}
     head = {"tests/run/c/a.c": 100, "tests/run/c/b.c": 2052}
     diff = row("`tests/run/c/b.c`", cause=WRONG)
-    refusals, summary = os_bytes.judge(base, head, os_bytes.waived(diff), os_bytes.base_wrong(diff))
-    assert refusals == [] and "1 excluded: base wrong" in summary and "tests/run/c/b.c 2022 -> 2052 B" in summary, (refusals, summary)
+    refusals, summary = os_bytes.judge(base, head, os_bytes.waived(diff), os_bytes.unjudged(diff))
+    assert refusals == [] and "1 excluded: base miscompile or abi change" in summary and "tests/run/c/b.c 2022 -> 2052 B" in summary, (refusals, summary)
     assert os_bytes.judge(base, head, os_bytes.waived(diff))[0] == ["net -Os bytes grow by 30 B over 2 programs"], "without the exclusion the same pair refuses"
 
 
@@ -189,13 +189,40 @@ def test_a_row_without_the_base_miscompile_cause_excuses_no_more_than_before():
     head = {"tests/run/c/a.c": 100, "tests/run/c/b.c": 2052}
     for cause in ("a cause", "the base miscompile was fixed", "Base miscompile?"):
         diff = row("`tests/run/c/b.c`", cause=cause)
-        assert os_bytes.base_wrong(diff) == set()
-        assert os_bytes.judge(base, head, os_bytes.waived(diff), os_bytes.base_wrong(diff))[0] == ["net -Os bytes grow by 30 B over 2 programs"]
+        assert os_bytes.unjudged(diff) == set()
+        assert os_bytes.judge(base, head, os_bytes.waived(diff), os_bytes.unjudged(diff))[0] == ["net -Os bytes grow by 30 B over 2 programs"]
 
 
 def test_the_exclusion_takes_only_the_program_the_row_names():
     base = {"tests/run/c/a.c": 100, "tests/run/c/b.c": 2022}
     head = {"tests/run/c/a.c": 110, "tests/run/c/b.c": 2052}
     diff = row("`tests/run/c/b.c`", cause=WRONG)
-    refusals, _ = os_bytes.judge(base, head, os_bytes.waived(diff), os_bytes.base_wrong(diff))
+    refusals, _ = os_bytes.judge(base, head, os_bytes.waived(diff), os_bytes.unjudged(diff))
     assert refusals and "net -Os bytes grow by 10 B over 1 programs" in refusals[0] and any(r.startswith("tests/run/c/a.c: 100 -> 110 B") for r in refusals)
+
+
+def test_a_program_a_row_says_changed_abi_is_left_out_of_the_net():
+    """The ruling that made cdecl the Watcom rows' default grows 133 of 148 programs: no row could pass it, the net being refused whatever the rows say. A row whose cause starts `abi change` takes its named programs out of the net and prints both sides."""
+    base = {"tests/run/c/a.c": 100, "tests/run/c/b.c": 200, "tests/run/c/c.c": 300}
+    head = {"tests/run/c/a.c": 99, "tests/run/c/b.c": 230, "tests/run/c/c.c": 340}
+    diff = row("`tests/run/c/b.c`, `tests/run/c/c.c`", cause="abi change: the default is cdecl")
+    refusals, summary = os_bytes.judge(base, head, os_bytes.waived(diff), os_bytes.unjudged(diff))
+    assert refusals == [], refusals
+    assert "net -1 B" in summary and "2 excluded" in summary and "+70 B" in summary, summary
+    assert "tests/run/c/b.c 200 -> 230 B" in summary and "tests/run/c/c.c 300 -> 340 B" in summary, summary
+
+
+def test_an_abi_change_row_hides_no_growth_it_does_not_name():
+    base = {"tests/run/c/a.c": 100, "tests/run/c/b.c": 200}
+    head = {"tests/run/c/a.c": 104, "tests/run/c/b.c": 230}
+    diff = row("`tests/run/c/b.c`", cause="abi change: the default is cdecl")
+    refusals, _ = os_bytes.judge(base, head, os_bytes.waived(diff), os_bytes.unjudged(diff))
+    assert "net -Os bytes grow by 4 B over 1 programs" in refusals[0], refusals
+    assert os_bytes.unjudged(row("`tests/run/c/b.c`", cause="an abi change elsewhere")) == set()
+
+
+def test_the_name_the_running_gate_calls_stays():
+    """The landing runner holds its parity_squash from before the merge and then imports the merged tree's os_bytes: a renamed function would crash the landing of the rename itself."""
+    import os_bytes
+
+    assert os_bytes.base_wrong is os_bytes.unjudged
