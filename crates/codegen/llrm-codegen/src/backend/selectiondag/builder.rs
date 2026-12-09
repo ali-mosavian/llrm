@@ -2769,10 +2769,13 @@ impl Builder<'_> {
         }
         if vt.is_vector() && self.calling().is_some_and(|calling| calling.passes_vectors()) {
             let (register, count) = self.vector_breakdown(vt)?;
-            // A vector the register type widens or promotes is not a part of
-            // its own type.
-            if count == 1 && register != vt {
-                return Err(Refused("a vector the calling convention widens or promotes"));
+            // A vector the register type widens is not a part of its own type;
+            // one with wider lanes (`v4i8` in a `v4i16`) is.
+            if count == 1
+                && register != vt
+                && !(register.lanes() == vt.lanes() && register.element().is_integer() && vt.element().is_integer())
+            {
+                return Err(Refused("a vector the calling convention widens"));
             }
             return Ok(vec![calling_vector_type(register); count]);
         }
@@ -2846,7 +2849,7 @@ impl Builder<'_> {
             return Ok(self.split_parts(value, parts[0], parts.len()));
         }
         if vt.is_vector() {
-            return Ok(self.split_vector_for_calling(value, &parts));
+            return Ok(self.split_vector_for_calling(value, &parts, ext));
         }
         if parts.len() == 1 {
             let narrow = vt.size_in_bits() < parts[0].size_in_bits();
@@ -2913,10 +2916,16 @@ impl Builder<'_> {
         &mut self,
         value: SDValue,
         parts: &[EVT],
+        ext: Ext,
     ) -> Vec<SDValue> {
         if let [one] = parts {
-            let same = self.dag.value_type(value) == *one;
-            return vec![if same { value } else { self.dag.get_node(ISD::BitCast, *one, &[value]) }];
+            let from = self.dag.value_type(value);
+            if from == *one {
+                return vec![value];
+            }
+            // `getCopyToParts`: lanes promoted to the register type's
+            let promoted = from.lanes() == one.lanes() && from.size_in_bits() < one.size_in_bits();
+            return vec![self.dag.get_node(if promoted { ext.node() } else { ISD::BitCast }, *one, &[value])];
         }
         let vt = self.dag.value_type(value);
         let (half_vt, step) = (vector_half(vt), (vt.lanes() / 2) as u128);
@@ -2924,9 +2933,9 @@ impl Builder<'_> {
         let high = self.dag.get_constant(step, EVT::I64);
         let low = self.dag.get_node(ISD::ExtractSubvector, half_vt, &[value, zero]);
         let top = self.dag.get_node(ISD::ExtractSubvector, half_vt, &[value, high]);
-        let (low, top) = (self.split_vector_for_calling(low, &parts[..parts.len() / 2]), top);
+        let (low, top) = (self.split_vector_for_calling(low, &parts[..parts.len() / 2], ext), top);
         let mut all = low;
-        all.extend(self.split_vector_for_calling(top, &parts[parts.len() / 2..]));
+        all.extend(self.split_vector_for_calling(top, &parts[parts.len() / 2..], ext));
         all
     }
 
@@ -2938,6 +2947,14 @@ impl Builder<'_> {
         vt: EVT,
     ) -> SDValue {
         let joined = match parts {
+            // `getCopyFromParts`: lanes promoted to the register type's, cut
+            // back
+            [one]
+                if self.dag.value_type(*one).lanes() == vt.lanes()
+                    && self.dag.value_type(*one).size_in_bits() > vt.size_in_bits() =>
+            {
+                return self.dag.get_node(ISD::Truncate, vt, &[*one]);
+            }
             [one] => *one,
             _ => {
                 let half = vector_half(vt);

@@ -684,7 +684,7 @@ pub(crate) fn run_function(
     tti: &dyn Tti,
 ) -> bool {
     let mut changed = false;
-    for block in function.layout().to_vec() {
+    for block in llrm_mir::blockorder::post_order_traversal(function) {
         let mut visited: IdSet<InstId> = IdSet::new();
         let mut session = Session::new(context, layout, declared, outer, tti, block, Roots::Phis);
         loop {

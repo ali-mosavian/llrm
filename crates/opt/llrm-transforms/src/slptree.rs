@@ -1959,6 +1959,16 @@ impl<'a> Scaler<'a> {
         self.cx.loops.get_loop_for(block).is_some_and(|one| one.is_loop_invariant(function, value))
     }
 
+    /// The scale of an instruction standing in `block`: the nest of the
+    /// innermost loop around it.
+    fn block_scale(
+        &self,
+        function: &Function,
+        block: BlockId,
+    ) -> u64 {
+        self.nest_scale(function, self.cx.loops.get_loop_for(block))
+    }
+
     /// The scale of what `scalars` make at `block`: the innermost loop around
     /// it in which one of them varies (`findInnermostNonInvariantLoop`).
     fn scale_at(
@@ -2000,9 +2010,11 @@ fn entry_scale(
             }
             1
         }
+        // The scalars are instructions of the block: not invariant in the
+        // innermost loop around it, whose nest is the scale.
         Kind::Store | Kind::Reduction => {
             let block = function.parent(entry.insts[0]).expect("a placed store");
-            scaler.scale_at(function, block, &[])
+            scaler.block_scale(function, block)
         }
         // `findInnermostNonInvariantLoop` over the inserts themselves: they
         // stand in the loop.
@@ -2216,15 +2228,18 @@ fn entry_cost(
                 let wide = valid(tti.vector_arithmetic_cost_op2(arith_of(*op), vector, vector_second, kind)?)?;
                 wide - n * valid(tti.arithmetic_cost(arith_of(*op), lane, kind, Default::default(), scalar_second))?
             }
+            // `getIntrinsicInstrCost` of `fmuladd`: an `fmul` where `FMA` is
+            // legal (AArch64), else its `fmul` and its `fadd` (BasicTTIImpl.h).
             Kind::FMulAdd => {
-                let wide = valid(tti.vector_arithmetic_cost(ArithOp::FMul, vector, kind)?)?;
-                wide - n * valid(tti.arithmetic_cost(
-                    ArithOp::FMul,
-                    lane,
-                    kind,
-                    Default::default(),
-                    Default::default(),
-                ))?
+                let mut cost = 0;
+                let ops: &[ArithOp] =
+                    if tti.fused_multiply_add() { &[ArithOp::FMul] } else { &[ArithOp::FMul, ArithOp::FAdd] };
+                for &op in ops {
+                    let wide = valid(tti.vector_arithmetic_cost(op, vector, kind)?)?;
+                    cost +=
+                        wide - n * valid(tti.arithmetic_cost(op, lane, kind, Default::default(), Default::default()))?;
+                }
+                cost
             }
             Kind::Cast(op, source) => {
                 let cast = cast_kind_of(*op)?;
