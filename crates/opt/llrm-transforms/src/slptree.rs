@@ -2166,15 +2166,19 @@ pub(crate) fn cost_kind(function: &Function) -> CostKind {
 /// `getTreeCost`'s `SLPInstCountCheck`: a tree of two lanes whose vector code
 /// has more instructions than its scalars (each counted as often as its loop
 /// runs) is rejected, the cost model being blind to shuffles and extracts. A
-/// tree with a poor-throughput operation (`fdiv`, `sdiv`: `bypassesInstCountCheck`)
-/// stands where it is profitable.
+/// tree with a poor-throughput operation (`fdiv`, `sdiv`:
+/// `bypassesInstCountCheck`) stands where it is profitable.
 ///
-/// DEVIATE SLP-INSTCOUNT (owner anyisa, exit 2026-12-31): no fused-multiply-add,
-/// min/max or non-vectorizable call adjustments of the scalar count, no
-/// reversed-gather or copyable counts, and no trim of the splat roots the pin
-/// drops to fit the budget; the poor-throughput test is the divide opcodes.
+/// DEVIATE SLP-INSTCOUNT (owner anyisa, exit 2026-12-31): no
+/// fused-multiply-add, min/max or non-vectorizable call adjustments of the
+/// scalar count, no reversed-gather or copyable counts, and no trim of the
+/// splat roots the pin drops to fit the budget; the poor-throughput test is the
+/// divide opcodes.
 fn is_divide_op(op: BinaryOp) -> bool {
-    matches!(op, BinaryOp::FDiv | BinaryOp::FRem | BinaryOp::SDiv | BinaryOp::UDiv | BinaryOp::SRem | BinaryOp::URem)
+    matches!(
+        op,
+        BinaryOp::FDiv | BinaryOp::FRem | BinaryOp::SDiv | BinaryOp::UDiv | BinaryOp::SRem | BinaryOp::URem
+    )
 }
 
 fn inst_count_vetoes(
@@ -2190,9 +2194,10 @@ fn inst_count_vetoes(
     if cost_kind(function) == CostKind::CodeSize || root.width() != 2 {
         return false;
     }
-    let in_loop = root.insts.first().is_some_and(|inst| {
-        function.parent(*inst).is_some_and(|block| scaler.block_scale(function, block) > 1)
-    });
+    let in_loop = root
+        .insts
+        .first()
+        .is_some_and(|inst| function.parent(*inst).is_some_and(|block| scaler.block_scale(function, block) > 1));
     // `isPoorThroughputOp`: a scalar costing `TCC_Expensive` or more whose two
     // lanes cost less than two scalars (an `fdiv`, and `fmuladd` at 4 and 4).
     let poor_throughput = |entry: &Entry| -> bool {
@@ -2259,7 +2264,10 @@ fn inst_count_vetoes(
         }
         let mut count = 0u64;
         for inst in &entry.insts {
-            count += 1 + u64::from(matches!(function.instruction(*inst).opcode, Opcode::Binary(op) if is_divide_op(op)));
+            count += 1 + u64::from(matches!(
+                function.instruction(*inst).opcode,
+                Opcode::Binary(op) if is_divide_op(op)
+            ));
         }
         poor |= poor_throughput(entry);
         scalar += count * scale;

@@ -886,3 +886,30 @@ fn an_unpriced_splat_root_does_not_drop_the_tree_on_x86_64() {
     let text = crate::testing::printed(&module);
     assert_eq!(text.matches("fmul <4 x float>").count(), 3, "{text}");
 }
+
+/// The pin rejects a two-lane tree whose vector code has more instructions
+/// than its scalars (`SLPInstCountCheck`): three levels of `fadd` over
+/// gathered scalars cost -2 but make 11 instructions for 10. Ours made the
+/// tree, a net loss in instructions on x86_64.
+#[test]
+fn a_two_lane_tree_with_more_vector_than_scalar_instructions_is_rejected_on_x86_64() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut text = String::from(
+        "define void @f(ptr noalias %p, ptr noalias %o, float %a0, float %a1, float %b0, float %b1, float %c0, float %c1) {\nentry:\n",
+    );
+    for i in 0..2 {
+        text += &format!(
+            "  %p{i} = getelementptr inbounds float, ptr %p, i64 {i}\n  %v0{i} = load float, ptr %p{i}, align 4\n  \
+%v1{i} = fadd float %v0{i}, %a{i}\n  %v2{i} = fadd float %v1{i}, %b{i}\n  %v3{i} = fadd float %v2{i}, %c{i}\n  \
+%o{i} = getelementptr inbounds float, ptr %o, i64 {i}\n  store float %v3{i}, ptr %o{i}, align 4\n"
+        );
+    }
+    text += "  ret void\n}\n";
+    let mut module = parsed(&text);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("<2 x float>").count(), 0, "{text}");
+}
