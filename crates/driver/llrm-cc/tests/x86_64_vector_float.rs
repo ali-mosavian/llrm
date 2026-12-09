@@ -205,7 +205,8 @@ fn a_byte_loop_through_float_is_sixteen_lanes_at_o2() {
     let (asm, object, exe) = (dir.join("a.s"), dir.join("a.o"), dir.join("a.out"));
     compile(&["-O2", "-w", "-S"], &asm);
     let text = std::fs::read_to_string(&asm).unwrap();
-    // Four for the sixteen lanes, one for the vector epilogue (the pin has five).
+    // Four for the sixteen lanes, one for the vector epilogue (the pin has
+    // five).
     assert_eq!(text.matches("cvtdq2ps").count(), 5, "not sixteen lanes:\n{text}");
     compile(&["-m64", "-fno-pic", "-O2", "-w", "-c"], &object);
     let link = Command::new("cc").args(["-static", "-no-pie", "-o"]).arg(&exe).arg(&object).output().unwrap();

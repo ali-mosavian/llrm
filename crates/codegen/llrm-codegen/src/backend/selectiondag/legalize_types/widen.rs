@@ -820,11 +820,14 @@ impl TypeLegalizer<'_> {
             // original ones set to the operation's neutral element, then
             // reduced.
             op if op.vec_reduce_base_opcode().is_some() => {
-                // A power-of-two lane count folds as the pin's `ExpandReductions`
-                // does, the upper half onto the lower by a shuffle of the
-                // vector's own type (`getShuffleReduction`), so the padding
+                // A power-of-two lane count folds as the pin's
+                // `ExpandReductions` does, the upper half onto
+                // the lower by a shuffle of the vector's own
+                // type (`getShuffleReduction`), so the padding
                 // lanes are never made.
-                let folded = op.vec_reduce_base_opcode().filter(|_| operand_vt.lanes().is_power_of_two() && operand_vt.lanes() > 1);
+                let folded = op
+                    .vec_reduce_base_opcode()
+                    .filter(|_| operand_vt.lanes().is_power_of_two() && operand_vt.lanes() > 1);
                 if let Some(base) = folded {
                     let lanes = operand_vt.lanes();
                     let (mut current, mut count) = (self.dag.operand(node, at), lanes);
@@ -842,24 +845,24 @@ impl TypeLegalizer<'_> {
                     let lane = self.dag.get_node(ISD::ExtractElement, operand_vt.element(), &[current, zero]);
                     self.dag.get_any_ext_or_trunc(lane, self.dag.value_type(node))
                 } else {
-                let wide = self.widened_vector(operand);
-                let (wide_vt, lane_vt) = (self.dag.value_type(wide), operand_vt.element());
-                let bits = lane_vt.size_in_bits();
-                let neutral = match op.vec_reduce_base_opcode() {
-                    Some(ISD::And | ISD::UMin) => u128::MAX,
-                    Some(ISD::Mul) => 1,
-                    Some(ISD::SMax) => 1u128 << (bits - 1),
-                    Some(ISD::SMin) => (1u128 << (bits - 1)) - 1,
-                    _ => 0,
-                } & (u128::MAX >> (128 - bits));
-                let neutral = self.dag.get_constant(neutral, lane_vt);
-                let mut padded = wide;
-                for lane in operand_vt.lanes()..wide_vt.lanes() {
-                    let index = self.dag.get_constant(u128::from(lane), EVT::I64);
-                    padded = self.dag.get_node(ISD::InsertVectorElt, wide_vt, &[padded, neutral, index]);
-                }
-                let flags = self.dag.node(node).flags;
-                self.dag.get_node_flags(op, self.dag.value_type(node), &[padded], flags)
+                    let wide = self.widened_vector(operand);
+                    let (wide_vt, lane_vt) = (self.dag.value_type(wide), operand_vt.element());
+                    let bits = lane_vt.size_in_bits();
+                    let neutral = match op.vec_reduce_base_opcode() {
+                        Some(ISD::And | ISD::UMin) => u128::MAX,
+                        Some(ISD::Mul) => 1,
+                        Some(ISD::SMax) => 1u128 << (bits - 1),
+                        Some(ISD::SMin) => (1u128 << (bits - 1)) - 1,
+                        _ => 0,
+                    } & (u128::MAX >> (128 - bits));
+                    let neutral = self.dag.get_constant(neutral, lane_vt);
+                    let mut padded = wide;
+                    for lane in operand_vt.lanes()..wide_vt.lanes() {
+                        let index = self.dag.get_constant(u128::from(lane), EVT::I64);
+                        padded = self.dag.get_node(ISD::InsertVectorElt, wide_vt, &[padded, neutral, index]);
+                    }
+                    let flags = self.dag.node(node).flags;
+                    self.dag.get_node_flags(op, self.dag.value_type(node), &[padded], flags)
                 }
             }
             _ => return Err(unsupported("widen operand")),
