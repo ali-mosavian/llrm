@@ -1,4 +1,4 @@
-// RUN: llrm-cc %s -m32 -O2 -march=i486 --isel=dag -S -o /dev/stdout
+// RUN: llrm-cc %s -mabi=watcom -m32 -O2 -march=i486 --isel=dag -S -o /dev/stdout
 // Only -Os fills a zero array through the FPU: `fst qword` is slower than two
 // `mov dword` on a 486 and the byte rate does not repay it at -O2.
 extern void use(double *);

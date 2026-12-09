@@ -290,7 +290,7 @@ if __name__ == "__main__":
     import atexit, signal; signal.signal(signal.SIGTERM, lambda *_: sys.exit(143)); atexit.register(shutil.rmtree, WORK, True)  # one work directory per run, gone at exit (516 left in /tmp ran it out of inodes, 2026-11-10)
     if os.environ.get("OURS_RTLIB") is None and os.path.exists(OURS):
         RTLIB = str(Path(WORK, "rt.a"))
-        built = subprocess.run([sys.executable, str(HERE / "mkrt.py"), OURS, RTLIB, str(Path(WORK, "rt-work")), f"--rt={os.environ['OURS_RT']}", f"--target={CPU}-sim65"], capture_output=True, text=True)
+        built = subprocess.run([sys.executable, str(HERE / "mkrt.py"), OURS, RTLIB, str(Path(WORK, "rt-work")), f"--rt={os.environ['OURS_RT']}", f"--target={CPU}-sim65", f"--level={level[1:]}"], capture_output=True, text=True)
         if built.returncode: sys.exit(f"ours_cr: the product runtime did not build: {built.stderr[-300:]}")
     BASE = base_members(WORK)
     srcs = [src_of(n) for n in (names or default_programs())]

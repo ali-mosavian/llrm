@@ -194,7 +194,7 @@ def test_the_tier_on_binaries_without_the_pinned_clang_is_an_environment_fault_n
     import parity_squash
 
     monkeypatch.delenv("LLRM_CLANG_M16", raising=False)
-    monkeypatch.setattr(parity_squash, "with_pinned_clang", lambda env, root: None)
+    monkeypatch.setattr(parity_squash, "with_pinned_clang", lambda env, root: [])
     assert b.run_bins(tmp_path, run=None) == 2
     out = capsys.readouterr().out
     assert out.startswith("environment fault:") and "LLRM_CLANG_M16" in out and "BEHAVIOURAL RED" not in out
