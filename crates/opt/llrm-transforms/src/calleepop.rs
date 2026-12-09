@@ -149,9 +149,12 @@ impl ModulePass for CalleePop {
         if let Some(private) = &private {
             apply(module, privately(module, private), &mut changed);
         }
-        // A private convention with a twin that pops still has that choice to
-        // make.
-        if private.is_none_or(|private| target.callee_pop(private.to).is_some()) {
+        // A private convention that states a twin of its own that pops (not
+        // the `fastcc` plain C gets) still has that choice to make.
+        let twinned = |private: &PrivateConvention| {
+            target.callee_pop(private.to).is_some_and(|twin| twin != llrm_mir::opcode::FAST)
+        };
+        if private.as_ref().is_none_or(twinned) {
             let chosen = decided(module, &costs, &analyses.program().layout, &**target);
             apply(module, chosen, &mut changed);
         }
