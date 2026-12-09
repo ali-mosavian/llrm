@@ -91,6 +91,11 @@ thread_local! {
     static LOOKUPS_REFUSED: Cell<bool> = const { Cell::new(false) };
     /// The lookup tables the base compile built.
     static LOOKUPS_BUILT: Cell<usize> = const { Cell::new(0) };
+    /// Set while the trial compile of SELOPT-SIZE-TRIAL runs: a select with a
+    /// conditional move keeps it.
+    static CMOVS_KEPT: Cell<bool> = const { Cell::new(false) };
+    /// The selects the base compile made a branch of.
+    static CMOVS_BRANCHED: Cell<usize> = const { Cell::new(0) };
     /// Set while the trial compile of LIR-COPY-TRIAL runs: LoopIdiom leaves a
     /// copy loop of an unknown count as a loop.
     static COPY_LOOPS_KEPT: Cell<bool> = const { Cell::new(false) };
@@ -269,6 +274,32 @@ pub(crate) fn note_lookup_table() {
 /// The tables [`note_lookup_table`] saw since the last call.
 pub fn take_lookup_tables() -> usize {
     LOOKUPS_BUILT.with(|count| count.replace(0))
+}
+
+/// DEVIATE SELOPT-SIZE (owner x86-m64, exit 2026-12-31): whether the
+/// trial compile that keeps the `cmov` is running. The branch is smaller where
+/// the arm is made on its own path, but it splits the block, so an address
+/// folded across the split no longer folds; only the object prices both.
+pub fn keeping_cmovs() -> bool {
+    CMOVS_KEPT.with(Cell::get)
+}
+
+/// Runs `body` with every select that has a conditional move keeping it.
+pub fn with_kept_cmovs<T>(body: impl FnOnce() -> T) -> T {
+    let before = CMOVS_KEPT.with(|cell| cell.replace(true));
+    let value = body();
+    CMOVS_KEPT.with(|cell| cell.set(before));
+    value
+}
+
+/// Notes a select the base compile made a branch of, which a trial may keep.
+pub(crate) fn note_branched_select() {
+    CMOVS_BRANCHED.with(|count| count.set(count.get() + 1));
+}
+
+/// The selects [`note_branched_select`] saw since the last call.
+pub fn take_branched_selects() -> usize {
+    CMOVS_BRANCHED.with(|count| count.replace(0))
 }
 
 /// DEVIATE LIR-COPY-TRIAL (beyond the pin; owner x86-m32, exit 2026-12-21):
