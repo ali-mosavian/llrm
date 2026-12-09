@@ -593,7 +593,7 @@ impl llrm_target::Target for M64 {
                             // see Tuning.
                             unroll_recurrence_veto: true,
                             // DEVIATE BACKTHREAD-REL (owner x86-m64, exit
-                            // 2026-12-15): see Tuning.
+                            // 2027-02-15): see Tuning.
                             threads_by_relation: true,
                             // DEVIATE SZ2-M64 (owner x86-m64, exit 2026-12-31):
                             // the bound holds a callee with one site too; the

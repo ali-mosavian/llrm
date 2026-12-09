@@ -22,11 +22,9 @@
 //! [LegalizeVectorTypes.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/LegalizeVectorTypes.cpp).
 //!
 //! DEVIATE SV1 arm64 2026-12-31 (closes when ours is at or under the pin at Os
-//! bytes and O3 instrs: class row CLASS-VLEG): an `insertelement` at a
-//! variable index, a truncating store and the other nodes of
-//! `SplitVectorResult`'s switch are refused by name
-//! ([`LegalizeError::Unsupported`]); the pin spills the vector to the stack for
-//! the variable index.
+//! bytes and O3 instrs: class row CLASS-VLEG): a truncating store and the
+//! other nodes of `SplitVectorResult`'s switch are refused by name
+//! ([`LegalizeError::Unsupported`]).
 
 use llrm_analysis::vectorutils::{ShuffleStep, process_shuffle_masks};
 use llrm_sdag::lowering::TypeAction;
@@ -291,21 +289,33 @@ impl TypeLegalizer<'_> {
                 let lanes = lo_vt.lanes() as usize;
                 (self.dag.get_build_vector(lo_vt, &ops[..lanes]), self.dag.get_build_vector(hi_vt, &ops[lanes..]))
             }
-            // `SplitVecRes_INSERT_VECTOR_ELT`, a constant index: into the half
-            // it lands in.
+            // `SplitVecRes_INSERT_VECTOR_ELT`: into the half a constant index
+            // lands in; a variable one is written over a stack copy, which is
+            // loaded back in halves.
             ISD::InsertVectorElt => {
                 let (vector, element, index) =
                     (self.dag.operand(value, 0), self.dag.operand(value, 1), self.dag.operand(value, 2));
-                let Some(at) = self.dag.constant(index) else {
-                    return Err(unsupported("split insert at a variable index"));
-                };
-                let (lo, hi) = self.split_vector(vector);
-                let lanes = u128::from(lo_vt.lanes());
-                if at < lanes {
-                    (self.dag.get_node(ISD::InsertVectorElt, lo_vt, &[lo, element, index]), hi)
+                if let Some(at) = self.dag.constant(index) {
+                    let (lo, hi) = self.split_vector(vector);
+                    let lanes = u128::from(lo_vt.lanes());
+                    if at < lanes {
+                        (self.dag.get_node(ISD::InsertVectorElt, lo_vt, &[lo, element, index]), hi)
+                    } else {
+                        let index = self.dag.get_constant(at - lanes, self.dag.value_type(index));
+                        (lo, self.dag.get_node(ISD::InsertVectorElt, hi_vt, &[hi, element, index]))
+                    }
                 } else {
-                    let index = self.dag.get_constant(at - lanes, self.dag.value_type(index));
-                    (lo, self.dag.get_node(ISD::InsertVectorElt, hi_vt, &[hi, element, index]))
+                    let no_address = || unsupported("split insert into lanes with no address");
+                    let (put, slot, whole) = self.dag.insert_through_stack(value).ok_or_else(no_address)?;
+                    let loaded = self.dag.get_load(whole.mem_vt, put, slot, whole);
+                    let EVT::Simple(lane) = whole.mem_vt.element() else { return Err(no_address()) };
+                    let half = |vt: EVT| EVT::vector(lane, vt.lanes());
+                    let (lo, hi) = self.split_load(loaded, half(lo_vt), half(hi_vt)).ok_or_else(no_address)?;
+                    if whole.mem_vt.element() == lo_vt.element() {
+                        (lo, hi)
+                    } else {
+                        (self.dag.get_node(ISD::Truncate, lo_vt, &[lo]), self.dag.get_node(ISD::Truncate, hi_vt, &[hi]))
+                    }
                 }
             }
             ISD::Load => {

@@ -90,3 +90,30 @@ define void @reduce(ptr %p, ptr %q, ptr %r) {
   store i32 %s, ptr %r, align 4
   ret void
 }
+
+; a lane written at a run-time position: of four, sixteen and three lanes, and
+; of lanes under a byte
+define void @put(ptr %p, ptr %r, i32 %at, i32 %x) {
+  %a = load <4 x i32>, ptr %p, align 4
+  %v = insertelement <4 x i32> %a, i32 %x, i32 %at
+  store <4 x i32> %v, ptr %r, align 4
+  %b = load <16 x i8>, ptr %p, align 1
+  %c = trunc i32 %x to i8
+  %far = mul i32 %at, 5
+  %w = insertelement <16 x i8> %b, i8 %c, i32 %far
+  %q = getelementptr i8, ptr %r, i32 16
+  store <16 x i8> %w, ptr %q, align 1
+  %d = load <3 x i32>, ptr %p, align 4
+  %k = urem i32 %at, 3
+  %u = insertelement <3 x i32> %d, i32 %x, i32 %k
+  %s = getelementptr i8, ptr %r, i32 32
+  store <3 x i32> %u, ptr %s, align 4
+  %h = load <8 x i16>, ptr %p, align 2
+  %low = icmp slt <8 x i16> %h, zeroinitializer
+  %bit = trunc i32 %x to i1
+  %set = insertelement <8 x i1> %low, i1 %bit, i32 %at
+  %z = zext <8 x i1> %set to <8 x i16>
+  %t = getelementptr i8, ptr %r, i32 48
+  store <8 x i16> %z, ptr %t, align 2
+  ret void
+}

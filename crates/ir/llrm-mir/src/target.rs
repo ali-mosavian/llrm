@@ -575,7 +575,7 @@ pub struct Tuning {
     /// 0.995..1.011 (on never worse than 0.5%), loop_countdown_sum runs 3.8%
     /// more instructions, not more cycles.
     pub unroll_recurrence_veto: bool,
-    /// DEVIATE BACKTHREAD-REL (owner x86-m64, exit 2026-12-15):
+    /// DEVIATE BACKTHREAD-REL (owner x86-m64, exit 2027-02-15):
     /// backward threading also reads the compares of one pair of values as
     /// relations (`a < b` taken: `a <= b` taken), and runs before the first
     /// SimplifyCFG that makes selects of the branches

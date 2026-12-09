@@ -82,13 +82,13 @@ for n in LANES:
         for o in ("zext", "sext"):
             casts.append((o, n, dn, "i1"))
 # The lanes: an `insertelement` into a vector or into poison, an `extractelement`, at each constant index.
-# `<4 x i32>` too: the gather of an integer counter that feeds a convert.
+# Integer lanes of one register too: the gather of a counter that feeds a convert, and of a splat.
 for n in LANES:
-    for tn, tb in {**FLTS, "i32": 32}.items():
-        if tb * n > MAX_BITS or (tn == "i32" and n != 4):
+    for tn, tb in {**FLTS, **INTS}.items():
+        if tb * n > MAX_BITS or (tn in INTS and tb * n != 128):
             continue
         ty = f"<{n} x {tn}>"
-        one = "1.0" if tn in FLTS else "%s"  # an integer lane from a register: a constant costs more
+        one = "1.0" if tn in FLTS else f"%s{tb}"  # an integer lane from a register: a constant costs more
         for idx in range(n):
             others.append((f"insertelement {ty} %a{{i}}, {tn} {one}, i64 {idx}", ty, ("insert", f"{n}x{tn} {idx} vector"), ty))
             others.append((f"insertelement {ty} poison, {tn} {one}, i64 {idx}", ty, ("insert", f"{n}x{tn} {idx} poison"), ty))
@@ -112,7 +112,7 @@ for n in LANES:
 lines, names = [], []
 for i, (o, n, dn, sn) in enumerate(casts):
     lines.append(f"  %c{i} = {o} <{n} x {sn}> %a{i} to <{n} x {dn}>")
-args = ", ".join([f"<{n} x {sn}> %a{i}" for i, (o, n, dn, sn) in enumerate(casts)] + [f"{t} %a{len(casts) + j}" for j, (_, t, _, _) in enumerate(others)] + ["ptr %p", "i32 %s"])
+args = ", ".join([f"<{n} x {sn}> %a{i}" for i, (o, n, dn, sn) in enumerate(casts)] + [f"{t} %a{len(casts) + j}" for j, (_, t, _, _) in enumerate(others)] + ["ptr %p"] + [f"{t} %s{b}" for t, b in INTS.items()])
 for j, (text, t, key, _) in enumerate(others):
     k = len(casts) + j
     body = text.format(i=k)

@@ -1077,7 +1077,11 @@ pub(crate) fn try_window(
     }
     let child = builder.build(values, 1);
     builder.entries[0].operands = vec![child];
-    if builder.failed || builder.entries.len() < 2 || builder.entries[child].kind == Kind::Gather {
+    // `isFullyVectorizableTinyTree`: stores of one value repeated are a tree,
+    // a broadcast; any other gather under a store is not.
+    let lanes = &builder.entries[child].lanes;
+    let splat = lanes.iter().all(|lane| *lane == lanes[0]);
+    if builder.failed || builder.entries.len() < 2 || (builder.entries[child].kind == Kind::Gather && !splat) {
         llrm_support::debug!(
             "slp",
             "tree x{}: {} entries, root {:?}{}",

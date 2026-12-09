@@ -1761,6 +1761,13 @@ fn allocation_key(
 /// thread.
 fn write_ambient_state(both: &mut Both) {
     use std::fmt::Write;
+    let _ = write!(both, "{:?}|", crate::regalloc::PINNED.with(|one| one.get()));
+    write_ambient_state_but_pinned(both);
+}
+
+/// [`write_ambient_state`] without the pinned copy mode.
+fn write_ambient_state_but_pinned(both: &mut Both) {
+    use std::fmt::Write;
     let mut environment: Vec<(String, String)> =
         std::env::vars().filter(|(name, _)| name.starts_with("LLRM_") || name.starts_with("Z80_")).collect();
     environment.sort();
@@ -1769,8 +1776,7 @@ fn write_ambient_state(both: &mut Both) {
     frequencies.sort_unstable();
     let _ = write!(
         both,
-        "{:?}|{}|{}|{}|{}|{}|{}|{}|{}|{environment:?}|{frequencies:?}|",
-        crate::regalloc::PINNED.with(|one| one.get()),
+        "{}|{}|{}|{}|{}|{}|{}|{}|{environment:?}|{frequencies:?}|",
         crate::regalloc::NO_FOLD.with(|one| one.get()),
         LOOPS_FOLDED.with(|one| one.get()),
         HOT_LOOP_FOLD.with(|one| one.get()),
@@ -2081,7 +2087,16 @@ fn allocate_once_computed(
         dump(&function);
     }
     ALLOCATIONS.with(|one| one.set(one.get() + 1));
-    let (assignment, slots) = allocate_greedy::<Z80Registers>(&mut function, Regs(&REGISTER_INFO), false)?;
+    // the thread state the allocator's hooks read, without the pinned copy
+    // mode: two modes that coalesce alike allocate alike
+    let (one, two) = {
+        let mut both = Both::new();
+        write_ambient_state_but_pinned(&mut both);
+        both.finish_pair()
+    };
+    let (assignment, slots) = llrm_spike_mf::tolir::with_decide_context(one ^ two.rotate_left(1), || {
+        allocate_greedy::<Z80Registers>(&mut function, Regs(&REGISTER_INFO), false)
+    })?;
     add_folds(function.blocks.iter().flat_map(|block| &block.insts).filter(|inst| reads_its_cell(inst)).count());
     let reads = expand::reads(&function);
     if std::env::var("LLRM_Z80_DUMP_RA").is_ok_and(|one| one == name) {
@@ -4383,9 +4398,8 @@ fn prefers_by_regret(
 }
 
 /// The function `name` allocated, in the cheaper of its two carry forms where
-/// it has both (`Selection::generic`, DEVIATE Z80-CARRY-PRICE): the levels
-/// strict on both axes (O1, Os, Oz) take the generic add only where it is no
-/// worse on either, the others the cheaper at 1 B = 3 T.
+/// it has both (`Selection::generic`, DEVIATE Z80-CARRY-PRICE): the smaller,
+/// then the faster, at every level.
 fn lines_of(
     selected: &Selections,
     name: &str,
@@ -4469,9 +4483,7 @@ fn lines_made(
     match (carry, generic) {
         (Ok(carry), Ok(generic)) => {
             let (with, without) = (carry.price(speed), generic.price(speed));
-            // the generic add only where it is no worse on either axis
-            let take = without != with && without.0 <= with.0 && without.1 <= with.1;
-            Ok(if take { generic } else { carry }.lines_in_force())
+            Ok(if cheaper(request.level, without, with) { generic } else { carry }.lines_in_force())
         }
         (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one.lines_in_force()),
         (Err(why), Err(_)) => Err(why),

@@ -1659,9 +1659,9 @@ impl Tti for X86 {
         self.tuning.add_to_or_disjoint
     }
 
-    /// `getVectorInstrCost` of a float lane at a constant index: the pin's SSE2
-    /// row (`tti_vector_oracle.txt`). A gather of float lanes is priced by
-    /// it; integer lanes and a variable index are not priced.
+    /// `getVectorInstrCost` of a lane at a constant index: the pin's SSE2 row
+    /// (`tti_vector_oracle.txt`). A gather is priced by it; a variable index
+    /// is not priced.
     fn vector_instr_cost(
         &self,
         op: LaneOp,
@@ -1674,7 +1674,7 @@ impl Tti for X86 {
         if !self.vector_values() || !self.tuning.vector_float_costs {
             return None;
         }
-        crate::tti_vector::float_lane_cost(op, ty, index?, into_poison, cost_kind)
+        crate::tti_vector::lane_cost(op, ty, index?, into_poison, cost_kind)
     }
 
     /// `getShuffleCost` of a vector of one register (`tti_shuffle`), where
