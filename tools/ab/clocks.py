@@ -61,6 +61,14 @@ def strip_unwind(obj: Path) -> None:
     subprocess.run(["objcopy", "-R", ".eh_frame", str(obj)], check=True)
 
 
+def link_column(obj: Path, exe: Path, extra: list[str] | None = None) -> bool:
+    """Link a column's object into the static program the matrix counts: frames dropped first (`strip_unwind`)."""
+    strip_unwind(obj)
+    link = sh(["gcc", "-static", "-no-pie", "-o", str(exe), str(obj), *(extra if extra is not None else
+              [str(Path(__file__).with_name("clocks_report.c")), "-lm"])])
+    return link.returncode == 0
+
+
 def sh(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, timeout=300, **kw)
 
@@ -150,9 +158,7 @@ def main(argv: list[str]) -> int:
         done = sh([*line, "-c", str(source), "-o", str(obj)], env=env)
         if done.returncode:
             return None, "compile"
-        strip_unwind(obj)
-        link = sh(["gcc", "-static", "-no-pie", "-o", str(exe), str(obj), str(Path(__file__).with_name("clocks_report.c")), "-lm"])
-        return (exe, None) if link.returncode == 0 else (None, "link")
+        return (exe, None) if link_column(obj, exe) else (None, "link")
 
     empty = work / "empty.c"
     empty.write_text("int main(void){return 0;}\n")

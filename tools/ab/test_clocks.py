@@ -132,22 +132,20 @@ FUNCTIONS = "".join(f"int f{n}(int x) {{ return x + {n}; }}\n" for n in range(40
 def test_the_count_does_not_read_the_frames_a_column_emitted():
     """A static program's start-up walks every FDE of the image: one object with 40 frames and one with none, of the same
     code, read 2,000 instructions apart (atomic_rmw_loop -O3: ours +1,003 over the pin, with nine clones' frames, while
-    ours ran fewer instructions)."""
+    ours ran fewer instructions). Goes through `link_column`, which the matrix builds every column with."""
     work = Path(tempfile.mkdtemp(prefix="clk"))
     try:
         source = work / "t.c"
         source.write_text(FUNCTIONS)
-        counts = {}
+        counts, raw = {}, {}
         for name, flag in (("with", "-fasynchronous-unwind-tables"), ("without", "-fno-asynchronous-unwind-tables")):
-            obj, exe = work / f"{name}.o", work / name
+            obj, exe, bare = work / f"{name}.o", work / name, work / f"{name}.raw"
             subprocess.run(["gcc", "-O0", flag, "-c", str(source), "-o", str(obj)], check=True)
-            raw = work / f"{name}.raw"
-            subprocess.run(["gcc", "-static", "-no-pie", "-o", str(raw), str(obj)], check=True)
-            counts[name, "raw"] = clocks.count(raw)
-            clocks.strip_unwind(obj)
-            subprocess.run(["gcc", "-static", "-no-pie", "-o", str(exe), str(obj)], check=True)
+            subprocess.run(["gcc", "-static", "-no-pie", "-o", str(bare), str(obj)], check=True)
+            raw[name] = clocks.count(bare)
+            assert clocks.link_column(obj, exe, extra=[])
             counts[name] = clocks.count(exe)
-        assert counts["with", "raw"] != counts["without", "raw"], "the fixture must show the drift it guards against"
+        assert raw["with"] != raw["without"], "the fixture must show the drift it guards against"
         assert counts["with"] == counts["without"]
     finally:
         shutil.rmtree(work, ignore_errors=True)
