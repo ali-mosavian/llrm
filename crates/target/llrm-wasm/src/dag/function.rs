@@ -84,6 +84,7 @@ pub fn builder_target(
             // `WebAssemblySubtarget::useAA`
             use_aa: true,
             fp_stack: false,
+            vectors: true,
             ..DagConfig::default()
         },
         tuning: crate::machine::TUNING,
@@ -189,6 +190,8 @@ pub struct Selected {
     pub frame: Vec<(u64, u64)>,
     /// `MFI.hasVarSizedObjects()`, the same on every block.
     pub has_var_sized: bool,
+    /// `FunctionLoweringInfo::var_sized_align`, the same on every block.
+    pub var_sized_align: u64,
     /// `-g`: the metadata id of each variable declared by a `#dbg_declare` of
     /// a static alloca, and the frame index of that alloca. The same on every
     /// block.
@@ -367,6 +370,7 @@ pub fn select_function(
                 layout: Vec::new(),
                 frame: Vec::new(),
                 has_var_sized: false,
+                var_sized_align: 0,
                 declared: Vec::new(),
                 argument_variables: Vec::new(),
                 stack_colors: Vec::new(),
@@ -410,6 +414,7 @@ pub fn select_function(
         block.layout.clone_from(&machine_layout);
         block.frame.clone_from(&frame);
         block.has_var_sized = info.has_var_sized_objects;
+        block.var_sized_align = info.var_sized_align;
         block.declared.clone_from(&declared);
         block.argument_variables.clone_from(&argument_variables);
         block.stack_colors.clone_from(&stack_colors);
