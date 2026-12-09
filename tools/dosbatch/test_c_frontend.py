@@ -72,11 +72,12 @@ def test_the_start_up_of_a_llrm_cc_c_program_enters_main_(monkeypatch):
     assert dosbatch.os_defines("x86-m16", "nib") == ("A=1", "B=2")
 
 
-def test_a_sysv_or_cdecl_program_keeps_the_start_ups_default_entry(monkeypatch):
-    """-mabi=sysv names `_main`, not Watcom's `main_`: 21 rows failed "main_ is an undefined reference"."""
+def test_another_systems_abi_keeps_the_start_ups_default_entry(monkeypatch):
+    """-mabi=sysv names `_main`, not Watcom's `main_`: 21 rows failed "main_ is an undefined reference". The Watcom rows'
+    cdecl default still enters `main_`, which their start-up and library call."""
     monkeypatch.setattr(dosbatch, "os_layer", lambda target, field, language: "A=1")
     assert dosbatch.os_defines("x86-m32", "c", "sysv") == ("A=1",)
-    assert dosbatch.os_defines("x86-m32", "c", "cdecl") == ("A=1",)
+    assert dosbatch.os_defines("x86-m32", "c", "cdecl") == ("A=1", "LL_MAIN=main_")
     assert dosbatch.os_defines("x86-m16", "c", "ia16") == ("A=1",)  # ia16_abi: "main_ is an undefined reference"
     assert dosbatch.os_defines("x86-m32", "c", None) == ("A=1", "LL_MAIN=main_")
 
