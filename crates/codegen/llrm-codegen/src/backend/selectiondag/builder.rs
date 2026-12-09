@@ -4179,6 +4179,11 @@ impl Builder<'_> {
         }
         self.dag.lines[at] = crate::backend::isel::dbg_line(self.module, self.function, inst).filter(|at| at.line != 0);
         self.dag.inst_order.push((inst, self.dag.cur_order));
+        for object in self.info.first_uses.get(&inst).cloned().unwrap_or_default() {
+            if let Some(index) = self.info.static_allocas.get(&object).copied() {
+                self.lifetime_node(index, true);
+            }
+        }
         if self.prelowered.contains(&inst)
             || self.info.prezeroed.contains(&inst)
             || self.info.elided_stores.contains(&inst)
@@ -4696,9 +4701,10 @@ impl Builder<'_> {
         let size = self.dag.get_node_flags(ISD::Add, pointer, &[size, mask_node], SDNodeFlags::NO_UNSIGNED_WRAP);
         let high = self.dag.get_constant(u128::from(!mask) & self::mask(pointer.size_in_bits()), pointer);
         let size = self.dag.get_node(ISD::And, pointer, &[size, high]);
-        let alignment = self.dag.get_constant(u128::from(alignment), pointer);
         // `visitAlloca`: `CreateVariableSizedObject`.
         self.info.has_var_sized_objects = true;
+        self.info.var_sized_align = self.info.var_sized_align.max(alignment);
+        let alignment = self.dag.get_constant(u128::from(alignment), pointer);
         let root = self.root();
         let node = self.dag.get_node_multi(ISD::DynamicStackAlloc, &[pointer, EVT::OTHER], &[root, size, alignment]);
         self.dag.set_root(SDValue { node: node.node, res: 1 });

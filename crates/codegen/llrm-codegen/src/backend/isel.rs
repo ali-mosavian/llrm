@@ -3231,9 +3231,9 @@ impl Selector<'_, '_, '_> {
         // After a second return from `setjmp` a slot another local used holds
         // that local's value.
         let live = if llrm_mir::memory::calls_returns_twice(self.module, function) {
-            IndexMap::default()
+            llrm_mir::dense::IdMap::new()
         } else {
-            crate::backend::lifetimes::intervals(function, layout, &positions, |inst| self.lifetime(inst))
+            crate::backend::lifetimes::intervals(function, layout, &positions, |inst| self.lifetime(inst)).live
         };
         let allocas: Vec<(InstId, i64)> = positions
             .keys()

@@ -315,6 +315,15 @@ pub fn run(
     timed("arm64 prepass dead code", || dead_code(function));
 }
 
+/// [`cse`] alone, for what a later pass makes.
+pub fn share(
+    function: &mut MFunc,
+    optsize: bool,
+) {
+    let graph = cfg(function);
+    cse(function, &graph, optsize);
+}
+
 /// The registers `op` reads as 32 bits: the operands of a `W` form and of the
 /// long multiplies.
 fn narrow_reads(op: &mut Op) -> Vec<&mut Gpr> {

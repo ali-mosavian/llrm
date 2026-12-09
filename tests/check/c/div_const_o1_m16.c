@@ -1,4 +1,4 @@
-// RUN: llrm-cc %s -m16 {-O1 | -Os} -S -o /dev/stdout
+// RUN: llrm-cc %s -mabi=regparm3 -m16 {-O1 | -Os} -S -o /dev/stdout
 // A long remainder by a constant. -O1 prices a byte as -O2 does (SPEED-O1,
 // clocks decide), so it is the reciprocal multiply, as the pin has it. -Os
 // keeps the `idiv`: the multiply is ~30 B in real mode (66 prefix per 32-bit
