@@ -36,11 +36,10 @@ fn a_splat_of_a_float_is_shufps_not_stack_traffic() {
 
 #[test]
 fn a_float_shuffle_gives_the_pins_lanes() {
-    if let Some(printed) = output(SOURCE) {
-        assert_eq!(
-            printed,
-            "-4.0625 3.125 -2.25 1.5 3.125 3.125 3.125 3.125 1.5 -2.25 1.5 -2.25 -2.25 1.5 -4.0625 -4.0625 \
-             3.75 -5.625 7.8125 -10.1562 1.75 1.75 1.75 1.75 \n"
-        );
-    }
+    let printed = output(SOURCE);
+    assert_eq!(
+        printed,
+        "-4.0625 3.125 -2.25 1.5 3.125 3.125 3.125 3.125 1.5 -2.25 1.5 -2.25 -2.25 1.5 -4.0625 -4.0625 \
+         3.75 -5.625 7.8125 -10.1562 1.75 1.75 1.75 1.75 \n"
+    );
 }
