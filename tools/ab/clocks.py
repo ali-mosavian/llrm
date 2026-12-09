@@ -44,8 +44,7 @@ def compile_lines(dist: str, source: str, level: str) -> dict[str, list[str] | N
     programs' own `// flags:` words on every column, gcc's in its spelling, no distro defaults (endbr64, canary) on the
     bars. None where the column cannot be built (gcc: a program that splits on the compiler, a flag gcc lacks)."""
     external = vs_external.external_commands(source, f"-{level}")
-    # Ours emits `.eh_frame`; the matrix bars drop it (not code bytes), but a program that has it runs 560 more instructions
-    # of start-up and exit, so an instruction count keeps it on every column.
+    # Every column keeps its frames at compile time (`strip_unwind` drops them before the link).
     for line in external.values():
         if line is not None and UNWIND in line:
             line.remove(UNWIND)
@@ -53,6 +52,13 @@ def compile_lines(dist: str, source: str, level: str) -> dict[str, list[str] | N
         "ours": [f"{dist}/llrm-cc", "-m64", f"-{level}", "-w", *cell_flags.cell_flags(source), *vs_external.INCLUDE],
         **external,
     }
+
+
+def strip_unwind(obj: Path) -> None:
+    """Drop `.eh_frame` from `obj`. A static program's start-up walks every FDE (`get_pc_range`, ~55 instructions each), so
+    the count read the number of functions a column emitted frames for, not its code: atomic_rmw_loop -O3 ours +1,003
+    over the pin with 20 FDEs (9 FunctionSpecializer clones) against 11, though ours ran fewer instructions."""
+    subprocess.run(["objcopy", "-R", ".eh_frame", str(obj)], check=True)
 
 
 def sh(cmd, **kw):
@@ -144,6 +150,7 @@ def main(argv: list[str]) -> int:
         done = sh([*line, "-c", str(source), "-o", str(obj)], env=env)
         if done.returncode:
             return None, "compile"
+        strip_unwind(obj)
         link = sh(["gcc", "-static", "-no-pie", "-o", str(exe), str(obj), str(Path(__file__).with_name("clocks_report.c")), "-lm"])
         return (exe, None) if link.returncode == 0 else (None, "link")
 

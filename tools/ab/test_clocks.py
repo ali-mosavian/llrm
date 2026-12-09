@@ -124,3 +124,30 @@ def test_every_column_has_the_same_unwind_tables():
     lines = clocks.compile_lines("/dist", FLAGGED, "O2")
     for column in ("gcc", "clang"):
         assert "-fno-asynchronous-unwind-tables" not in lines[column], column
+
+
+FUNCTIONS = "".join(f"int f{n}(int x) {{ return x + {n}; }}\n" for n in range(40)) + "int main(void) { return f0(0); }\n"
+
+
+def test_the_count_does_not_read_the_frames_a_column_emitted():
+    """A static program's start-up walks every FDE of the image: one object with 40 frames and one with none, of the same
+    code, read 2,000 instructions apart (atomic_rmw_loop -O3: ours +1,003 over the pin, with nine clones' frames, while
+    ours ran fewer instructions)."""
+    work = Path(tempfile.mkdtemp(prefix="clk"))
+    try:
+        source = work / "t.c"
+        source.write_text(FUNCTIONS)
+        counts = {}
+        for name, flag in (("with", "-fasynchronous-unwind-tables"), ("without", "-fno-asynchronous-unwind-tables")):
+            obj, exe = work / f"{name}.o", work / name
+            subprocess.run(["gcc", "-O0", flag, "-c", str(source), "-o", str(obj)], check=True)
+            raw = work / f"{name}.raw"
+            subprocess.run(["gcc", "-static", "-no-pie", "-o", str(raw), str(obj)], check=True)
+            counts[name, "raw"] = clocks.count(raw)
+            clocks.strip_unwind(obj)
+            subprocess.run(["gcc", "-static", "-no-pie", "-o", str(exe), str(obj)], check=True)
+            counts[name] = clocks.count(exe)
+        assert counts["with", "raw"] != counts["without", "raw"], "the fixture must show the drift it guards against"
+        assert counts["with"] == counts["without"]
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
