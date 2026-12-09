@@ -2,7 +2,8 @@
 import json
 import sys
 
-LEVELS = {'llrm': ('O2', 'ours'), 'llrmO1': ('O1', 'ours'), 'llrmO3': ('O3', 'ours'), 'llrmOs': ('Os', 'ours')}
+LEVELS = {'llrm': ('O2', 'ours'), 'llrmO1': ('O1', 'ours'), 'llrmO3': ('O3', 'ours'), 'llrmOs': ('Os', 'ours'),
+          'llrmElfO1': ('O1', 'ours'), 'llrmElfO2': ('O2', 'ours'), 'llrmElfO3': ('O3', 'ours'), 'llrmElfOs': ('Os', 'ours')}
 ORDER = {'O1': 0, 'O2': 1, 'O3': 2, 'Os': 3}
 
 

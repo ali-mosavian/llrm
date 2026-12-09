@@ -1521,46 +1521,14 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
 
     /// `ExpandINSERT_VECTOR_ELT`: the vector is stored to a stack slot, the
     /// element over its lane, and the slot loaded back as the vector.
-    /// Little-endian, a power-of-two lane count, a constant index (the builder
-    /// refuses any other).
     fn expand_insert_vector_elt(
         &mut self,
         node: SDValue,
     ) -> Option<SDValue> {
         let vt = self.dag.value_type(node);
-        let (vector, element, index) =
-            (self.dag.operand(node, 0), self.dag.operand(node, 1), self.dag.operand(node, 2));
-        let lane = vt.element();
-        let lane_bytes = lane.size_in_bits() / 8;
-        let count = vt.lanes();
-        if lane_bytes == 0 || !count.is_power_of_two() || self.dag.config().big_endian {
-            return None;
-        }
-        let cell = self.dag.create_stack_temporary(vt.size_in_bits() / 8, 16);
-        let pointer = self.dag.config().pointer;
-        let slot = self.dag.get_frame_index(pointer, cell);
-        let whole = MemInfo {
-            mem_vt: vt,
-            align: 16,
-            volatile: false,
-            base: MemBase::Stack(cell),
-            ext: None,
-            space: 0,
-            ordering: None,
-        };
-        let entry = self.dag.entry_node();
-        let spill = self.dag.get_store(entry, vector, slot, whole);
-        let value =
-            if self.dag.value_type(element) == lane { element } else { self.dag.get_sext_or_trunc(element, lane) };
-        let to = match self.dag.constant(index) {
-            Some(at) => {
-                let at = u32::try_from(at).ok()? % count;
-                self.dag.get_object_ptr_offset(slot, i64::from(at * lane_bytes))
-            }
-            None => self.dag.vector_element_pointer(slot, index, count, lane_bytes),
-        };
-        let put = self.dag.get_store(spill, value, to, MemInfo { mem_vt: lane, align: lane_bytes.min(16), ..whole });
-        Some(self.dag.get_load(vt, put, slot, whole))
+        let (put, slot, whole) = self.dag.insert_through_stack(node)?;
+        let loaded = self.dag.get_load(whole.mem_vt, put, slot, whole);
+        Some(if whole.mem_vt == vt { loaded } else { self.dag.get_node(ISD::Truncate, vt, &[loaded]) })
     }
 
     /// `TargetLowering::expandVecReduce`: the vector is spilled and its lanes
