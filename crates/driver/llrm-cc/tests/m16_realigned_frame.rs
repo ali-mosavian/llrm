@@ -22,7 +22,7 @@ fn compiled(
     std::fs::write(dir.join("f.c"), source).unwrap();
     let done = tools::cc("x86_16-wat")
         .env("LLRM_LLC", tools::llc())
-        .args([level, "-w", "-S", "-march=i486", "-o"])
+        .args([level, "-w", "-mabi=regparm3", "-S", "-march=i486", "-o"])
         .arg(dir.join("f.s"))
         .arg(dir.join("f.c"))
         .output()

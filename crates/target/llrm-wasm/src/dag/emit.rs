@@ -375,6 +375,7 @@ pub fn emit(
     f.params = params.to_vec();
     f.frame = blocks.first().map_or(Vec::new(), |block| block.frame.clone());
     f.has_var_sized = blocks.first().is_some_and(|block| block.has_var_sized);
+    f.var_sized_align = blocks.first().map_or(0, |block| block.var_sized_align);
     f.results = results.to_vec();
     let layout = blocks.first().map_or(Vec::new(), |block| block.layout.clone());
     f.blocks = vec![Vec::new(); layout.len().max(1)];
