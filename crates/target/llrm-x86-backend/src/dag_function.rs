@@ -1178,6 +1178,7 @@ fn selected_in(
     // makes lanes of all ones.
     builder_target.dag.vector_boolean_contents =
         Some(llrm_codegen::backend::selectiondag::dag::BooleanContents::ZeroOrNegativeOne);
+    builder_target.dag.num_sign_bits_for_target_node = Some(super::x86_lowering::num_sign_bits_for_target_node);
     builder_target.dag.dso_local_symbols = bitness != 64 || !module.position_independent();
     builder_target.dag.defined_dso_local = !builder_target.dag.dso_local_symbols;
     builder_target.dag.absolute_symbols = !module.position_independent();

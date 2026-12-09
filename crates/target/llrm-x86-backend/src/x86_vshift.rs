@@ -147,6 +147,33 @@ fn shift_by_register(
     dag.get_node(by_register(opcode), vt, &[value, amount])
 }
 
+/// `combineAndNotIntoANDNP`: `and (xor x, -1), y` of a 128-bit vector is
+/// `andnp x, y`. Of the pin's `IsNOT` only the `xor` form, through bit casts.
+pub(super) fn combine_and_not(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+) -> Option<SDValue> {
+    let vt = dag.value_type(node);
+    if !vt.is_vector() || vt.size_in_bits() != 128 {
+        return None;
+    }
+    let negated = |dag: &SelectionDAG, mut value: SDValue| {
+        while dag.opcode(value) == ISD::BitCast {
+            value = dag.operand(value, 0);
+        }
+        (dag.opcode(value) == ISD::Xor && dag.is_build_vector_all(dag.operand(value, 1), true))
+            .then(|| dag.operand(value, 0))
+    };
+    let (n0, n1) = (dag.operand(node, 0), dag.operand(node, 1));
+    let (x, y) = match (negated(dag, n0), negated(dag, n1)) {
+        (Some(x), _) => (x, n1),
+        (None, Some(x)) => (x, n0),
+        (None, None) => return None,
+    };
+    let x = if dag.value_type(x) == vt { x } else { dag.get_node(ISD::BitCast, vt, &[x]) };
+    Some(dag.get_node(x86isd::ANDNP, vt, &[x, y]))
+}
+
 /// `mask ? a : b` for a mask of all ones or zeros a lane: `pand`, `pandn`,
 /// `por` (the expansion of `VSELECT` without SSE4.1, with the complement made
 /// by the instruction).
