@@ -317,9 +317,8 @@ fn a_scalarized_load_on_x86_costs_what_the_pins_loop_vectorizer_costs() {
             wrong.push(format!("{row}: ours {}", two - one));
         }
     }
-    // The `i16` rows (`pinsrw`) stay unpriced: pricing them let SLP form `<4 x
-    // i16>` trees (QB synth.c `voices`) that fail `CannotSelect("AnyExtend"
-    // )`.
+    // The `<4 x i16>` rows stay unpriced: pricing them let SLP form trees (QB
+    // synth.c `voices`) that fail `CannotSelect("AnyExtend")`.
     assert!(priced >= 54, "{priced} rows priced");
     assert!(wrong.is_empty(), "{} differ:\n{}", wrong.len(), wrong.join("\n"));
 }
