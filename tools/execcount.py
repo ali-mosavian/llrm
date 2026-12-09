@@ -176,6 +176,23 @@ def conditions(exe) -> str:
     return f"{CONDITIONS}, {clock}{simulated}"
 
 
+ACCEPT_REAL_CLOCK = "--accept-real-clock-noise"
+
+
+def require_fixed_clock(exes, accept: bool = False) -> None:
+    """Refuse a guest count of an exe that reads the real clock: its tz and tick code moves run to run, so an A/B
+    line printed 'real clock' and still claimed +0.10% for a change of 0.001% of the app's code. `accept` is the
+    opt-out, spelled ACCEPT_REAL_CLOCK on the command line."""
+    if accept:
+        return
+    real = [str(exe) for exe in exes if not detclock_linked(exe)]
+    if real:
+        raise Refused(
+            f"real clock: not a judge ({', '.join(real)} link no fixed clock): build with `qbclock.py build --detclock`, "
+            f"or pass {ACCEPT_REAL_CLOCK} to count anyway"
+        )
+
+
 def count_pair(launcher: tuple[str, ...], a: Run, b: Run, timeout: int = 3600) -> tuple[int | None, int | None]:
     same_setup(a, b)
     return count(launcher, a, timeout), count(launcher, b, timeout)

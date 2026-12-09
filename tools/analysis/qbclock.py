@@ -8,6 +8,8 @@
   qbclock.py bench OUT_PREFIX...                      perf stat each OUT_PREFIX-{ours,gcc,clang}/build/hostperf/basic over tools/bench/*.bas, then the module drivers (qbdrivers.py)
   qbclock.py bench --instructions OUT_PREFIX...       instructions:u only, ours against the per-program best column: no quiet core needed (x86 O1-O3 judge)
   qbclock.py count EXE PROG                           guest instructions of an arm64 EXE on PROG (qemu-aarch64, one instruction per block)
+                                                      count, count-ab and bench --instructions refuse an arm64 exe without the fixed clock
+                                                      (build --detclock); --accept-real-clock-noise counts it anyway
   qbclock.py count-ab EXE_A EXE_B PROG                the same for two builds, copied into one directory and run from one cwd: an A/B (pair form: A counted three times)
   qbclock.py count-ab --set EXE_A EXE_B [EXE_C...] PROG  set form: A at its own path and at a copy (the noise), every other build once; `set (A×2, B, C)`
   qbclock.py table ARCH LEVEL DIST SRC OUT_PREFIX     the bytes table (qbbars.py) with the linked images of OUT_PREFIX-{ours,gcc,clang} and their link line's module set
@@ -199,12 +201,34 @@ def ab_line(a, b, again, conditions=execcount.CONDITIONS):
 
 
 def count_ab_command(rest):
-    """`count-ab EXE_A EXE_B PROG` (pair) or `count-ab --set EXE_A EXE_B [EXE_C...] PROG` (set); prints the line."""
+    """`count-ab EXE_A EXE_B PROG` (pair) or `count-ab --set EXE_A EXE_B [EXE_C...] PROG` (set); prints the line.
+    An exe without the fixed clock is refused unless `--accept-real-clock-noise`."""
+    accept = execcount.ACCEPT_REAL_CLOCK in rest
+    rest = [a for a in rest if a != execcount.ACCEPT_REAL_CLOCK]
+    exes = rest[1:-1] if rest[:1] == ["--set"] else rest[:-1]
+    try:
+        execcount.require_fixed_clock(exes, accept)
+    except execcount.Refused as refused:
+        print(f"qbclock: {refused}", file=sys.stderr)
+        return 2
     if rest[:1] == ["--set"]:
         exes, prog = rest[1:-1], rest[-1]
         print(set_line(*count_set(exes[0], exes[1:], prog), execcount.conditions(exes[0])))
     else:
         print(ab_line(*count_ab(*rest), execcount.conditions(rest[0])))
+    return 0
+
+
+def count_command(rest):
+    """`count EXE PROG`: the guest instructions of one exe on the fixed clock (or `--accept-real-clock-noise`)."""
+    accept = execcount.ACCEPT_REAL_CLOCK in rest
+    rest = [a for a in rest if a != execcount.ACCEPT_REAL_CLOCK]
+    try:
+        execcount.require_fixed_clock(rest[:1], accept)
+    except execcount.Refused as refused:
+        print(f"qbclock: {refused}", file=sys.stderr)
+        return 2
+    print(count(*rest))
     return 0
 
 
@@ -397,7 +421,7 @@ def present_columns(prefix):
     return [v for v, ok in found if ok], [v for v, ok in found if not ok]
 
 
-def instructions_bench(prefixes):
+def instructions_bench(prefixes, accept=False):
     """Per program ours/best instructions:u (best: the fewer of the other columns, median of INSN_RUNS runs each), then the geomean, worse count and worst program."""
     for given in prefixes:
         prefix = os.path.abspath(given)
@@ -410,6 +434,8 @@ def instructions_bench(prefixes):
         exes = staged_columns(prefix, variants, bins)
         exes["again"] = str(shutil.copy2(exes["ours"], Path(bins) / f"x{len(variants)}"))
         conditions = column_conditions(exes)
+        if launcher_of(prefix):  # a guest count: the real clock moves it (a host perf count has its own floor)
+            execcount.require_fixed_clock(list(exes.values()), accept)
         print(given, f"instructions:u; {conditions}", flush=True)
         for prog in sorted(glob.glob(f"{prefix}-gcc/tools/bench/*.bas")):
             with tempfile.TemporaryDirectory() as scratch:
@@ -436,7 +462,12 @@ def instructions_bench(prefixes):
 
 def bench(prefixes):
     if prefixes[:1] == ["--instructions"]:
-        return instructions_bench(prefixes[1:])
+        accept = execcount.ACCEPT_REAL_CLOCK in prefixes
+        try:
+            return instructions_bench([p for p in prefixes[1:] if p != execcount.ACCEPT_REAL_CLOCK], accept)
+        except execcount.Refused as refused:
+            print(f"qbclock: {refused}", file=sys.stderr)
+            return 2
     for given in prefixes:
         prefix = os.path.abspath(given)  # the runs start in a scratch directory
         rows = {}
@@ -469,4 +500,4 @@ def bench(prefixes):
 
 if __name__ == "__main__":
     command, rest = sys.argv[1], sys.argv[2:]
-    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*[a for a in rest if a != "--detclock"], detclock="--detclock" in rest), "bench": lambda: bench(rest), "count": lambda: print(count(*rest)) or 0, "count-ab": lambda: count_ab_command(rest), "table": lambda: table(*rest)}[command]())
+    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*[a for a in rest if a != "--detclock"], detclock="--detclock" in rest), "bench": lambda: bench(rest), "count": lambda: count_command(rest), "count-ab": lambda: count_ab_command(rest), "table": lambda: table(*rest)}[command]())

@@ -107,7 +107,7 @@ def test_the_guest_instruction_count_is_one_per_translation_block(tmp_path):
     (tmp_path / "qemu-aarch64").write_text('#!/bin/sh\nprintf "Trace 0: a\\nTrace 0: b\\nTrace 0: c\\n" >&2; echo "Trace 0: output"\n')
     (tmp_path / "qemu-aarch64").chmod(0o755)
     env = dict(os.environ, PATH=f"{tmp_path}:" + os.environ["PATH"])
-    out = subprocess.run(["python3", os.path.join(HERE, "qbclock.py"), "count", "exe", "prog.bas"], env=env, capture_output=True, text=True)
+    out = subprocess.run(["python3", os.path.join(HERE, "qbclock.py"), "count", "exe", "prog.bas", "--accept-real-clock-noise"], env=env, capture_output=True, text=True)
     assert out.stdout.strip() == "3", out
 
 
@@ -539,7 +539,7 @@ def test_a_guest_count_is_taken_once_per_column_and_a_native_one_three_times(tmp
             (base / "tools/bench/p.bas").write_text("")
             (base / qbclock.BUILD_TARGET).parent.mkdir(parents=True, exist_ok=True)
             (base / qbclock.BUILD_TARGET).write_text("x")
-        qbclock.instructions_bench([str(tmp_path / f"{arch}-O2")])
+        qbclock.instructions_bench([str(tmp_path / f"{arch}-O2")], accept=True)
         assert len(calls) == 3 * expected, (arch, len(calls))
 
 
@@ -570,5 +570,29 @@ def test_guest_columns_are_counted_at_once_and_host_columns_in_turn(tmp_path, mo
             (base / "tools/bench/p.bas").write_text("")
             (base / qbclock.BUILD_TARGET).parent.mkdir(parents=True, exist_ok=True)
             (base / qbclock.BUILD_TARGET).write_text("x")
-        qbclock.instructions_bench([str(tmp_path / f"{arch}-O2")])
+        qbclock.instructions_bench([str(tmp_path / f"{arch}-O2")], accept=True)
         assert peak[0] == expected, (arch, peak[0])
+
+
+def test_a_real_clock_pair_is_refused_by_count_ab(tmp_path, monkeypatch):
+    """count-ab printed `real clock` in its line and still returned numbers: a +0.04..0.10% for a change that moved
+    0.001% of the app's code (the tz and tick code the wall clock drives). A pair that does not link the fixed clock
+    exits 2 with the reason, `--accept-real-clock-noise` counts it anyway, a fixed-clock pair counts."""
+    import qbclock
+
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import execcount
+
+    real_a, real_b, fixed = tmp_path / "ra", tmp_path / "rb", tmp_path / "fixed"
+    real_a.write_bytes(b"\x7fELF no clock")
+    real_b.write_bytes(b"\x7fELF no clock")
+    fixed.write_bytes(b"\x7fELF llrm-clock-marker:detclock")
+    prog = tmp_path / "p.bas"
+    seen = []
+    monkeypatch.setattr(qbclock, "count_ab", lambda a, b, p, cwd=".": seen.append((a, b)) or (100, 101, 100))
+    assert qbclock.count_ab_command([str(real_a), str(real_b), str(prog)]) == 2
+    assert seen == []
+    assert qbclock.count_ab_command([str(real_a), str(real_b), str(prog), execcount.ACCEPT_REAL_CLOCK]) == 0
+    assert qbclock.count_ab_command([str(fixed), str(fixed), str(prog)]) == 0
+    assert len(seen) == 2
+    assert qbclock.count_ab_command(["--set", str(fixed), str(real_a), str(prog)]) == 2
