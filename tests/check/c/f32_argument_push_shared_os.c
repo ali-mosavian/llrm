@@ -1,4 +1,4 @@
-// RUN: llrm-cc %s -m16 -march=i386 -Os --isel=dag -S -o /dev/stdout
+// RUN: llrm-cc %s -mabi=regparm3 -m16 -march=i386 -Os --isel=dag -S -o /dev/stdout
 // Float fields passed to a call next to a computed float (QCport demo.c, `demo_lerp_angle(a->pitch, b->pitch, frac)`): the loads are
 // shared in the DAG, so the cast to bits stayed a float store and the arguments went `fld; sub sp; fstp [bx+k]`. Read again as integers
 // they are pushes of memory (DEVIATE SD256); what was ordered after the float load stays ordered after the integer load.

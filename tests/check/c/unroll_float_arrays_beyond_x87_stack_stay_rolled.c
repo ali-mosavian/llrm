@@ -1,4 +1,4 @@
-// RUN: llrm-cc %s -m32 -O2 -march=i486 --isel=dag -S -o /dev/stdout
+// RUN: llrm-cc %s -mabi=watcom -m32 -O2 -march=i486 --isel=dag -S -o /dev/stdout
 // nbody at m32 -O2 (UP2-X87): four 4-element double arrays are 16 values for the x87 stack's 8 slots. The unroll was priced to save 44 clocks a run; its 8 elements past the stack were stored and loaded again each run: 20 `fxch`, 28 `fst` (381,454 clk against 362,987 rolled). It stays rolled.
 // CHECK-LABEL: bench_nbody_ proc
 // CHECK-MAX-8: fxch

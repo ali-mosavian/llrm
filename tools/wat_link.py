@@ -54,7 +54,8 @@ def main():
     else:
         sys.exit(__doc__)
     floatm = Path(tempfile.mkdtemp()) / "floatm.obj"
-    compiled = subprocess.run([str(llrm_cc(os.environ, ROOT)), "-O1", "-c", str(ROOT / "toolchain/clang/floatm.c"), "-o", str(floatm)], capture_output=True, text=True, env={**os.environ, "LLRM_CC_TARGET": f"x86_{'16' if model == 'm16' else '32'}-wat"})
+    # -fno-builtin: these are the library's routines; as builtins, floorf's call of floor became a call of floorf, and any program that used it hung.
+    compiled = subprocess.run([str(llrm_cc(os.environ, ROOT)), "-O1", "-fno-builtin", "-c", str(ROOT / "toolchain/clang/floatm.c"), "-o", str(floatm)], capture_output=True, text=True, env={**os.environ, "LLRM_CC_TARGET": f"x86_{'16' if model == 'm16' else '32'}-wat"})
     if compiled.returncode:
         sys.exit(compiled.stderr)
     objects.append(floatm)
