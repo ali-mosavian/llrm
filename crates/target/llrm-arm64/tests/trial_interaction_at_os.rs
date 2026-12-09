@@ -27,7 +27,7 @@ fn a_trial_that_saves_only_on_the_others_code_is_kept_at_os() {
 
 /// QB refs.c, `ref_arrayfield` only declared: of seven refused calls' sites
 /// four are kept against the base and one on the others' code; adding the four
-/// to that code gives 8,476 B for 8,420 B. The whole module stopped telling the
+/// to that code gives 8,480 B for 8,428 B. The whole module stopped telling the
 /// two apart (#11369).
 ///
 /// 8 B of the bound are `place`: since `biasPhysReg` reads fixed-register
