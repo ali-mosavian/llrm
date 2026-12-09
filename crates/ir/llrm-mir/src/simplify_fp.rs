@@ -246,8 +246,16 @@ fn fold_binary(
     rhs: Operand,
 ) -> Option<Operand> {
     let ty = q.ty(lhs);
-    if q.constant(lhs).is_none() || q.constant(rhs).is_none() {
-        return None;
+    let (Some(left), Some(right)) = (q.constant(lhs), q.constant(rhs)) else { return None };
+    // A fixed vector folds lane by lane (`ConstantFoldBinaryInstruction`).
+    if let &Type::Vector { element, count } = q.context.types.get(ty) {
+        let lanes = |one| crate::constfold::lanes_of(q.context, one, element, count as usize);
+        let folded = lanes(left)?
+            .into_iter()
+            .zip(lanes(right)?)
+            .map(|(a, b)| q.constant(fold_binary(q, op, Operand::Constant(a), Operand::Constant(b))?))
+            .collect::<Option<Vec<_>>>()?;
+        return Some(Operand::Constant(q.context.constant(Constant { ty, kind: ConstantKind::Aggregate(folded) })));
     }
     let x87 = matches!(q.context.types.get(ty), Type::Float(FloatKind::X86Fp80));
     if q.is_poison(lhs) || q.is_poison(rhs) {

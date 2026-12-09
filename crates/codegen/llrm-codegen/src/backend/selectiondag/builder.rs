@@ -28,7 +28,7 @@ use super::fold::mask;
 use super::function_lowering::FunctionLoweringInfo;
 use super::isd::{CondCode, ISD};
 use super::mvt::{EVT, MVT};
-use super::target_calling::{ByVal, Ext, In, Out, Site, TargetCalling};
+use super::target_calling::{ByVal, Consecutive, Ext, In, Out, Site, TargetCalling};
 use crate::backend::isel::{Convention, Parameter, convention_for};
 
 /// An instruction the builder does not translate yet; the shadow harness
@@ -888,6 +888,7 @@ impl<'a> Builder<'a> {
             call_clobbers: Vec::new(),
             call_attrs_move_arguments: false,
             call_sret: Vec::new(),
+            call_blocks: Vec::new(),
             call_pointers: Vec::new(),
             call_convention: 0,
             call_result_assert: None,
@@ -960,6 +961,8 @@ struct Builder<'a> {
     call_attrs_move_arguments: bool,
     /// The arguments of the call being lowered that carry `sret`.
     call_sret: Vec<bool>,
+    /// The block each value of the call being lowered belongs to.
+    call_blocks: Vec<Consecutive>,
     /// The arguments of the call being lowered that are pointers
     /// (`ArgFlags.isPointer()`); none listed means none are.
     call_pointers: Vec<bool>,
@@ -1695,6 +1698,7 @@ impl Builder<'_> {
                 sret: true,
                 ext: Ext::Any,
                 byval: None,
+                consecutive: Consecutive::No,
             }));
         }
         let hidden_parts = ins.len();
@@ -1720,13 +1724,24 @@ impl Builder<'_> {
                 Ext::Any
             };
             let mut leaves = Vec::new();
-            for leaf in leaf_types {
+            let leaf_count = leaf_types.len();
+            for (leaf_at, leaf) in leaf_types.into_iter().enumerate() {
                 let vt = self.type_of(leaf)?;
                 let pointer = self.is_pointer_type(leaf);
                 let parts = self.calling_parts(vt)?;
                 leaves.push((vt, parts.len(), pointer));
                 let split = parts.len() > 1;
-                ins.extend(parts.into_iter().map(|part| In { vt: part, pointer, arg_vt: vt, split, sret, ext, byval }));
+                let (count, last_leaf) = (parts.len(), leaf_at + 1 == leaf_count);
+                ins.extend(parts.into_iter().enumerate().map(|(part_at, part)| In {
+                    vt: part,
+                    pointer,
+                    arg_vt: vt,
+                    split,
+                    sret,
+                    ext,
+                    byval,
+                    consecutive: self.block_member(ty, last_leaf && part_at + 1 == count),
+                }));
             }
             shapes.push(leaves);
         }
@@ -2466,7 +2481,7 @@ impl Builder<'_> {
                 && self.function.operand_type(&self.module.context, *argument).is_some_and(|ty| self.is_aggregate(ty));
             if aggregate {
                 for leaf in self.value_parts(*argument)? {
-                    self.parts(self.dag.value_type(leaf))?;
+                    self.argument_parts(self.dag.value_type(leaf))?;
                     values.push(leaf);
                     owner.push(at);
                 }
@@ -2483,7 +2498,7 @@ impl Builder<'_> {
                     Some(Parameter::Registers(regs)) if regs.iter().any(|reg| reg.is_xmm())
                 );
             let value = if integer { self.pass_float_bits(*argument, value) } else { value };
-            self.parts(self.dag.value_type(value))?;
+            self.argument_parts(self.dag.value_type(value))?;
             values.push(value);
         }
         let attrs = |at: usize| info.argument_attrs.get(owner[at]).map_or(&[][..], Vec::as_slice);
@@ -2569,6 +2584,14 @@ impl Builder<'_> {
             .map(|argument| info.argument_attrs.get(*argument).is_some_and(|attrs| has_sret(attrs)))
             .collect();
         self.call_pointers = owner.iter().map(|argument| self.is_pointer_type(arg_types[*argument])).collect();
+        self.call_blocks = owner
+            .iter()
+            .enumerate()
+            .map(|(at, argument)| {
+                let last = owner.get(at + 1) != Some(argument);
+                self.block_member(arg_types[*argument], last)
+            })
+            .collect();
         self.call_convention = info.calling_convention;
         self.call_attrs_move_arguments = match self.calling() {
             Some(calling) => info.argument_attrs.iter().any(|attrs| self.moves_argument(calling, attrs)),
@@ -2744,6 +2767,15 @@ impl Builder<'_> {
         if vt.is_floating_point() {
             return Ok(vec![vt]);
         }
+        if vt.is_vector() && self.calling().is_some_and(|calling| calling.passes_vectors()) {
+            let (register, count) = self.vector_breakdown(vt)?;
+            // A vector the register type widens or promotes is not a part of
+            // its own type.
+            if count == 1 && register != vt {
+                return Err(Refused("a vector the calling convention widens or promotes"));
+            }
+            return Ok(vec![calling_vector_type(register); count]);
+        }
         if !vt.is_integer() {
             return Err(Refused("a value that is no integer, with a target's calling hook"));
         }
@@ -2756,6 +2788,38 @@ impl Builder<'_> {
         }
         let half = self.calling_parts(EVT::integer(bits / 2))?;
         Ok([half.clone(), half].concat())
+    }
+
+    /// `functionArgumentNeedsConsecutiveRegisters`: a part of an array
+    /// argument whose members are all one type is a member of a block, the
+    /// last one if `last`.
+    fn block_member(
+        &self,
+        ty: TypeId,
+        last: bool,
+    ) -> Consecutive {
+        if self.calling().is_none() || !matches!(self.module.context.types.get(ty), Type::Array { .. }) {
+            return Consecutive::No;
+        }
+        let Ok(leaves) = self.leaves(ty) else { return Consecutive::No };
+        let types: Vec<Option<EVT>> = leaves.iter().map(|(leaf, _)| self.type_of(*leaf).ok()).collect();
+        if types.iter().any(Option::is_none) || types.windows(2).any(|pair| pair[0] != pair[1]) {
+            return Consecutive::No;
+        }
+        if last { Consecutive::Last } else { Consecutive::Member }
+    }
+
+    /// `parts` of a call's argument: a vector a target's calling hook passes in
+    /// several registers is not refused for being wider than one.
+    fn argument_parts(
+        &self,
+        vt: EVT,
+    ) -> Result<(EVT, usize), Refused> {
+        if vt.is_vector() && self.calling().is_some_and(|calling| calling.passes_vectors()) {
+            let parts = self.calling_parts(vt)?;
+            return Ok((parts[0], parts.len()));
+        }
+        self.parts(vt)
     }
 
     /// `getCopyToParts`: `value` as legal parts, a narrow one extended to its
@@ -2780,6 +2844,9 @@ impl Builder<'_> {
         let parts = self.calling_parts(vt)?;
         if self.lane_registers(vt).is_some() {
             return Ok(self.split_parts(value, parts[0], parts.len()));
+        }
+        if vt.is_vector() {
+            return Ok(self.split_vector_for_calling(value, &parts));
         }
         if parts.len() == 1 {
             let narrow = vt.size_in_bits() < parts[0].size_in_bits();
@@ -2814,6 +2881,9 @@ impl Builder<'_> {
         if self.lane_registers(vt).is_some() {
             return self.join_parts(vt, parts, false);
         }
+        if vt.is_vector() {
+            return self.join_vector_from_calling(parts, vt);
+        }
         if let [one] = parts {
             if self.dag.value_type(*one) == vt {
                 return *one;
@@ -2835,6 +2905,48 @@ impl Builder<'_> {
         let (low, high) = if self.is_big_endian() { (second, first) } else { (first, second) };
         let pair = [self.join_from_calling(low, half, None, false), self.join_from_calling(high, half, None, false)];
         self.dag.get_node_flags(ISD::BuildPair, vt, &pair, pair_kind(vt, pointer))
+    }
+
+    /// `getCopyToParts` of a vector: the value bitcast to the type a float
+    /// vector travels as, then halved low part first into `parts`.
+    fn split_vector_for_calling(
+        &mut self,
+        value: SDValue,
+        parts: &[EVT],
+    ) -> Vec<SDValue> {
+        if let [one] = parts {
+            let same = self.dag.value_type(value) == *one;
+            return vec![if same { value } else { self.dag.get_node(ISD::BitCast, *one, &[value]) }];
+        }
+        let vt = self.dag.value_type(value);
+        let (half_vt, step) = (vector_half(vt), (vt.lanes() / 2) as u128);
+        let zero = self.dag.get_constant(0, EVT::I64);
+        let high = self.dag.get_constant(step, EVT::I64);
+        let low = self.dag.get_node(ISD::ExtractSubvector, half_vt, &[value, zero]);
+        let top = self.dag.get_node(ISD::ExtractSubvector, half_vt, &[value, high]);
+        let (low, top) = (self.split_vector_for_calling(low, &parts[..parts.len() / 2]), top);
+        let mut all = low;
+        all.extend(self.split_vector_for_calling(top, &parts[parts.len() / 2..]));
+        all
+    }
+
+    /// `getCopyFromParts` of a vector: the parts concatenated, low part first,
+    /// and bitcast back to `vt`.
+    fn join_vector_from_calling(
+        &mut self,
+        parts: &[SDValue],
+        vt: EVT,
+    ) -> SDValue {
+        let joined = match parts {
+            [one] => *one,
+            _ => {
+                let half = vector_half(vt);
+                let (first, second) = parts.split_at(parts.len() / 2);
+                let pair = [self.join_vector_from_calling(first, half), self.join_vector_from_calling(second, half)];
+                self.dag.get_node(ISD::ConcatVectors, vt, &pair)
+            }
+        };
+        if self.dag.value_type(joined) == vt { joined } else { self.dag.get_node(ISD::BitCast, vt, &[joined]) }
     }
 
     /// An `f80` carried as the three words of the 68881's image: softened, on
@@ -2880,6 +2992,7 @@ impl Builder<'_> {
         let variadic = std::mem::take(&mut self.variadic_call);
         let sret_args = std::mem::take(&mut self.call_sret);
         let pointer_args = std::mem::take(&mut self.call_pointers);
+        let block_args = std::mem::take(&mut self.call_blocks);
         let call_convention = std::mem::take(&mut self.call_convention);
         let in_area = calling.byval_in_area();
         if sibling || flags_answer || (byvals.iter().any(Option::is_some) && !calling.byval_by_reference() && !in_area)
@@ -2931,6 +3044,7 @@ impl Builder<'_> {
                     split,
                     variadic: at >= variadic_from,
                     sret: sret_args.get(at).copied().unwrap_or(false),
+                    consecutive: block_args.get(at).copied().unwrap_or_default(),
                     byval: byvals
                         .get(at)
                         .copied()
@@ -2966,6 +3080,7 @@ impl Builder<'_> {
                     split,
                     variadic: false,
                     sret: true,
+                    consecutive: Consecutive::No,
                     byval: None,
                 })
                 .collect();
@@ -2984,13 +3099,15 @@ impl Builder<'_> {
             } else {
                 vec![result_type]
             };
-            for leaf in leaf_types {
+            let leaf_count = leaf_types.len();
+            for (at, leaf) in leaf_types.into_iter().enumerate() {
                 let vt = self.type_of(leaf)?;
                 let pointer = self.is_pointer_type(leaf);
                 let parts = self.calling_parts(vt)?;
                 let split = parts.len() > 1;
                 layout.push((vt, parts.len(), pointer));
-                ins.extend(parts.into_iter().map(|part| In {
+                let (count, last_leaf) = (parts.len(), at + 1 == leaf_count);
+                ins.extend(parts.into_iter().enumerate().map(|(part_at, part)| In {
                     vt: part,
                     pointer,
                     arg_vt: vt,
@@ -2998,6 +3115,7 @@ impl Builder<'_> {
                     sret: false,
                     ext: Ext::Any,
                     byval: None,
+                    consecutive: self.block_member(result_type, last_leaf && part_at + 1 == count),
                 }));
             }
         }
@@ -3539,12 +3657,14 @@ impl Builder<'_> {
             } else {
                 Ext::Any
             };
-            for (value, leaf) in values.into_iter().zip(leaf_types) {
+            let leaf_count = leaf_types.len();
+            for (at, (value, leaf)) in values.into_iter().zip(leaf_types).enumerate() {
                 let pointer = self.is_pointer_type(leaf);
                 let arg_vt = self.dag.value_type(value);
                 let pieces = self.split_for_calling(value, ext)?;
                 let split = pieces.len() > 1;
-                for piece in pieces {
+                let (count, last_leaf) = (pieces.len(), at + 1 == leaf_count);
+                for (piece_at, piece) in pieces.into_iter().enumerate() {
                     outs.push(Out {
                         value: piece,
                         ext,
@@ -3554,6 +3674,7 @@ impl Builder<'_> {
                         variadic: false,
                         sret: false,
                         byval: None,
+                        consecutive: self.block_member(ty, last_leaf && piece_at + 1 == count),
                     });
                 }
             }
@@ -3572,6 +3693,7 @@ impl Builder<'_> {
                 sret: true,
                 variadic: false,
                 byval: None,
+                consecutive: Consecutive::No,
             });
         }
         calling.accepts(&self.dag, Site::Return, &outs, &[]).map_err(Refused)?;
@@ -5906,5 +6028,26 @@ fn pair_kind(
         super::dag::SDNodeFlags::PAIR_FAR
     } else {
         super::dag::SDNodeFlags::PAIR_LONG
+    }
+}
+
+/// `CCBitConvertToType` of `CC_AArch64_AAPCS`: a float vector travels as the
+/// integer vector of its size.
+fn calling_vector_type(vt: EVT) -> EVT {
+    match vt {
+        EVT::Simple(MVT::V2F32) => EVT::Simple(MVT::V2I32),
+        EVT::Simple(MVT::V2F64 | MVT::V4F32) => EVT::Simple(MVT::V2I64),
+        _ => vt,
+    }
+}
+
+/// The vector of half the lanes.
+fn vector_half(vt: EVT) -> EVT {
+    match vt {
+        EVT::Simple(mvt) => {
+            MVT::vector(mvt.element().expect("a vector"), mvt.lanes().expect("a vector") / 2).map_or(vt, EVT::Simple)
+        }
+        EVT::Vector(element, lanes) => EVT::Vector(element, lanes / 2),
+        _ => vt,
     }
 }

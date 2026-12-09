@@ -263,7 +263,6 @@ pub fn select_function_with(
             built,
             cpu,
             (optimize, sized, long_multiply, chain_credit),
-            frequencies.iter().any(|&(one, frequency)| one == block.0 && frequency <= 1.0),
             &mut info,
             &mut selected,
         )?;
@@ -410,16 +409,14 @@ fn select_built(
     mut built: BlockDag,
     cpu: Cpu,
     (optimize, sized, long_multiply, chain_credit): (bool, bool, bool, bool),
-    cold: bool,
     info: &mut FunctionLoweringInfo,
     selected: &mut Vec<Selected>,
 ) -> Result<(), String> {
     // the scratch slots the legalizers ask for (a long long result's memory)
     // are frame objects numbered after the function's
     built.dag.first_temporary = info.next_stack_object();
-    let (units, ilp_units) =
-        select_block(&mut built.dag, cpu, info, optimize, (sized, long_multiply, cold, chain_credit))
-            .map_err(|why| format!("{why:?}"))?;
+    let (units, ilp_units) = select_block(&mut built.dag, cpu, info, optimize, (sized, long_multiply, chain_credit))
+        .map_err(|why| format!("{why:?}"))?;
     for (size, align) in std::mem::take(&mut built.dag.temporaries) {
         info.new_stack_object(size, align);
     }
@@ -464,7 +461,7 @@ fn select_built(
         edges,
     });
     for (extra, made) in built.extra {
-        select_built(None, extra, made, cpu, (optimize, sized, long_multiply, chain_credit), cold, info, selected)?;
+        select_built(None, extra, made, cpu, (optimize, sized, long_multiply, chain_credit), info, selected)?;
     }
     Ok(())
 }

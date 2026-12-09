@@ -46,6 +46,7 @@ fn lowered_call_mask() -> Vec<u16> {
         variadic: false,
         sret: false,
         byval: None,
+        consecutive: Default::default(),
     };
     M68kCalling::default().lower_call(&mut dag, entry, callee, &[argument], &[]);
     let masks: Vec<Vec<u16>> = dag
