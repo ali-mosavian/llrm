@@ -127,6 +127,17 @@ pub trait CoalescerEnv {
         true
     }
 
+    /// The value is a physical register the copy order reads as one (the
+    /// pin's `isLocalCopy` and `applyTerminalRule` see a register, not a
+    /// virtual): a pin `FixedCopies` made for an operand. False for a caller
+    /// whose pins are values of their own ([`Self::keeps`]).
+    fn is_physical(
+        &self,
+        _value: u32,
+    ) -> bool {
+        false
+    }
+
     /// DEVIATE SPLIT-PARAMS: a copy of an argument made below the entry stays
     /// (`SplitParamRanges` made it so the kept register is set up where the
     /// calls begin; a join would put it back in the entry).

@@ -236,6 +236,14 @@ pub trait Target {
         true
     }
 
+    /// Whether a pinned value is a physical register in the coalescer's copy
+    /// order (`CoalescerEnv::is_physical`): a copy with a pinned end is neither
+    /// local nor terminal (`isLocalCopy`, `applyTerminalRule`). True, as #11058
+    /// made it for every target.
+    fn pins_are_physical() -> bool {
+        true
+    }
+
     /// A jump to the block with id `block`, for a block a shared phase made on
     /// an edge (`PhiElimination`) or a jump it put where a branch fell through.
     /// None: the target has no such form, and a function that needs one is

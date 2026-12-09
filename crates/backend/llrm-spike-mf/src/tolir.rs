@@ -157,6 +157,7 @@ impl<T: Target> Converted<T> {
             size,
             T::joins_global_copies(),
             joins_pinned,
+            T::pins_are_physical(),
             T::joins_lanes(),
             T::joins_loop_carried_first(),
             T::joins_unnarrowed_for_free(),
