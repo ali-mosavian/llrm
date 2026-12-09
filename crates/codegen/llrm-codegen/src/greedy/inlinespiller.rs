@@ -185,10 +185,11 @@ pub fn remat_shape(one: &Insn) -> bool {
                     || (w.op == Operation::FloatLoad
                         && w.sources.is_empty()
                         && matches!(w.name.as_deref(), Some("fld1" | "fldz"))));
-            // the zero idiom `xorps r, r` (`V_SET0`): it names only its own
-            // result, so it reads nothing
+            // the idioms `xorps r, r` (`V_SET0`) and `pcmpeqd r, r`
+            // (`V_SETALLONES`): each names only its own result, so reads
+            // nothing
             let zero = w.op == Operation::Binary
-                && w.name.as_deref() == Some("xorps")
+                && matches!(w.name.as_deref(), Some("xorps" | "pcmpeqd"))
                 && w.sources.iter().all(|loc| matches!(loc, Loc::Held(held) if held.value == one.defines[0]));
             matches!(
                 w.dests.as_slice(),
