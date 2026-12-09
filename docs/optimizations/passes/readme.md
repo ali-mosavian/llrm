@@ -2,7 +2,7 @@
 
 # Passes
 
-From the `//!` headers of `crates/opt/llrm-transforms/src`: 331 documented, 0 undocumented.
+From the `//!` headers of `crates/opt/llrm-transforms/src`: 332 documented, 0 undocumented.
 
 The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipeline every driver runs: the order of the passes, the per-body fixed point, and which options switch them off.
 
@@ -109,6 +109,7 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | combine_select_minmax_cast | `visitSelectInst`'s min/max canonicalisation: a select that is a min or a max of values behind a cast is rebuilt on the uncast values and the cast is moved outside. | `visitSelectInst`. | [combine_select_minmax_cast](combine_select_minmax_cast.md) |
 | combine_select_op_op | `foldSelectOpOp`: `select c, (op x, a), (op x, b)` as `op x, (select c, a, b)`. | Named by `combine_visit_select`. | [combine_select_op_op](combine_select_op_op.md) |
 | combine_select_spf | `foldSelectInstWithICmp`'s min/max steps: a select that is a min, a max or an absolute value of a compare becomes the intrinsic. | `visitSelectInst`. | [combine_select_spf](combine_select_spf.md) |
+| combine_select_sum | A sum of `select`s with constant arms and `zext`s of `i1`, merged by the condition they read. | Named by `combine_addsub`. | [combine_select_sum](combine_select_sum.md) |
 | combine_select_tail | The select folds of `visitSelectInst` that rewrite a select whose arms or condition are themselves selects: [`foldSelectOfSymmetricSelect`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstCombineSelect.cpp#L3611) and [`foldNestedSelects`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstCombineSelect.cpp#L3639). | `combine_visit_select` (`FOLDS`). | [combine_select_tail](combine_select_tail.md) |
 | combine_select_to_cmp | `foldSelectToCmp`: a three-way compare written as selects, as `scmp`/`ucmp`. | Named by `combine_visit_select`. | [combine_select_to_cmp](combine_select_to_cmp.md) |
 | combine_select_to_phi | `foldSelectToPhi`: a select on a dominating branch's condition is a phi. | Named by `combine_visit_select`. | [combine_select_to_phi](combine_select_to_phi.md) |
