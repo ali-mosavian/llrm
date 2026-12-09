@@ -23,8 +23,8 @@ __divmodhi4 = "__divmodhi4c"
 # A routine whose compact variant (compiler-rt members) is smaller in every module, so no module chooses: the call is
 # renamed wherever bytes are counted (-O1, -Os, -Oz). The 64-bit shifts by a variable are the bit loop there, as
 # llvm-mos's are (271 bytes -> 109); at -O2 and -O3 they move whole bytes first.
-# A second entry a routine, under the 6502-RT-VARIANT-OS marker below; the runtime archive's own members keep the
-# speed names (`crlib.for_every_level`).
+# A second entry a routine, under the 6502-RT-VARIANT-OS marker below; the members of a size level's archive call them
+# too (`mkrt.member_flags`).
 __ashldi3 = "__ashldi3c"
 __lshrdi3 = "__lshrdi3c"
 __ashrdi3 = "__ashrdi3c"
