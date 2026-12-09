@@ -628,8 +628,11 @@ impl TargetCalling for Aarch64Calling {
         let mut glue = SDValue { node: end.node, res: 1 };
         // `LowerCallResult`
         let mut values = Vec::new();
-        for (at, result) in ins.iter().enumerate() {
-            let copy = dag.get_copy_from_phys_reg(chain, register(at, result.vt), result.vt, glue);
+        let results: Vec<Part> = ins.iter().map(|i| (i.vt, i.arg_vt, i.split, false, i.sret, i.byval)).collect();
+        let (result_locations, _) = place(&results, self.linux);
+        for (result, location) in ins.iter().zip(result_locations) {
+            let Location::Register(register) = location else { unreachable!("`accepts` kept the results in registers") };
+            let copy = dag.get_copy_from_phys_reg(chain, register, result.vt, glue);
             chain = SDValue { node: copy.node, res: 1 };
             glue = SDValue { node: copy.node, res: 2 };
             values.push(SDValue { node: copy.node, res: 0 });
@@ -699,9 +702,16 @@ impl TargetCalling for Aarch64Calling {
         let mut chain = chain;
         let mut glue = None;
         let mut operands = vec![chain];
-        for (at, out) in outs.iter().enumerate() {
+        // `RetCC_AArch64_AAPCS` counts integer and float registers apart, as a
+        // call's arguments are.
+        let parts: Vec<Part> = outs
+            .iter()
+            .map(|o| (dag.value_type(o.value), o.arg_vt, o.split, false, o.sret, o.byval))
+            .collect();
+        let (locations, _) = place(&parts, self.linux);
+        for (out, location) in outs.iter().zip(locations) {
             let vt = dag.value_type(out.value);
-            let reg = register(at, vt);
+            let Location::Register(reg) = location else { unreachable!("`accepts` kept the results in registers") };
             let copy = dag.get_copy_to_phys_reg(chain, reg, out.value, glue);
             chain = SDValue { node: copy.node, res: 0 };
             glue = Some(SDValue { node: copy.node, res: 1 });
