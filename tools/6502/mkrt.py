@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The 6502 runtime as an archive of per-routine objects, for ld65 to pull members of by undefined symbol (what cc65 and llvm-mos ship).
-usage: mkrt.py LLRM_CC OUT.lib [WORKDIR]. Members: every top-level label of runtime/mos_rt.s (a helper that was private is renamed
+usage: mkrt.py LLRM_CC OUT.lib [WORKDIR] [--level=N]. Members: every top-level label of runtime/mos_rt.s (a helper that was private is renamed
 `__rt_<name>` and exported, so a user symbol cannot meet it), the BSS cells as one member, and every runtime/compiler-rt file of the groups
-`tests/rt_index.sh` lists, compiled per file (-Os). rc0..rc25 are equated at ZP (default $80)."""
+`tests/rt_index.sh` lists, compiled per file (`member_flags` of the program's level). rc0..rc25 are equated at ZP (default $80)."""
 import re, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -87,6 +87,10 @@ def split_rt(text, zp=0x80, cells=26, scratch_at=None):
         out["__rt_cells"] = head + ".export " + ", ".join(cell_names) + "\n" + "\n".join(bss) + "\n"
     return out
 
+def member_flags(level):
+    """Which runtime a program of `-O{level}` links: built for speed at the speed levels, for size at every other."""
+    return ["-O2"] if level in ("2", "3", "max") else ["-Os"]
+
 SCRATCH_CELLS = 15  # `__sa`, `__ra`, `__st`, `__sr`, `__sg` of mos_rt.s
 
 def platform_of(target):
@@ -133,6 +137,7 @@ def main():
         print(startup(), end="")
         return
     target = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--target=")), "6502-sim65")
+    level = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--level=")), "s")
     cc, out = args[0], Path(args[1]).resolve()
     rt_text = Path(next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--rt=")), MOS_RT)).read_text()
     work = Path(args[2]) if len(args) > 2 else Path(tempfile.mkdtemp(prefix="rt-"))
@@ -142,7 +147,7 @@ def main():
     rt = ROOT / "runtime" / "compiler-rt"
     sources = {f"mos_{k}": v for k, v in split_rt(rt_text, scratch_at=scratch_address(platform_of(target))).items()}
     for f in sorted(set(crlib.index(rt).values())):
-        sources[f.replace("/", "_")[:-2]] = ".autoimport +\n" + crlib.member(rt, cc, f, ["-Os"], target)
+        sources[f.replace("/", "_")[:-2]] = ".autoimport +\n" + crlib.member(rt, cc, f, member_flags(level), target)
     objs = []
     for stem, text in sources.items():
         (work / f"{stem}.s").write_text(text)
