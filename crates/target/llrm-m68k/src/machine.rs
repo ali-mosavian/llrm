@@ -762,6 +762,13 @@ impl Tti for M68k {
         true
     }
 
+    /// DEVIATE FUNCSPEC-O3-M68K (owner m68k, exit 2026-12-31): at -O3 a small
+    /// recursive function called with a constant is cloned (the pin's minimum
+    /// is 500), as gcc's `place.constprop.0`; the m64 hook of FUNCSPEC-O3.
+    fn funcspec_min_function_size_at_o3(&self) -> Option<u32> {
+        Some(0)
+    }
+
     /// DEVIATE UNROLL-NEST-O1 (owner wasm-3, exit 2026-12-12; row
     /// M68K-ROTATE-O1): rotate_small -O1 276 B against gcc's complete unroll
     /// and fold.

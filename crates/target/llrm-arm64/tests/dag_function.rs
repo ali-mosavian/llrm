@@ -122,16 +122,13 @@ fn a_select_of_two_byte_equalities_keeps_the_byte_loads() {
 
 /// The ninth integer argument and a byte after it are loads from the caller's
 /// outgoing area (`LDRWui`, `LDRBBui` of fixed objects), as in the pin; a
-/// float argument is refused, not mis-placed.
+/// vector argument is returned in the register it came in (`vector_abi.rs`).
 #[test]
-fn stack_arguments_are_loads_and_a_vector_is_refused() {
+fn stack_arguments_are_loads_and_a_vector_stays_in_v0() {
     let params = (0..9).map(|i| format!("i32 %a{i}")).chain(["i8 %b".to_owned()]).collect::<Vec<_>>().join(", ");
     let ir = format!("define i32 @f({params}) {{\n  %z = zext i8 %b to i32\n  %r = add i32 %a8, %z\n  ret i32 %r\n}}");
     assert_eq!(selected(&ir).unwrap(), [["LDRBBui", "LDRWui", "ADDWrr", "RET_ReallyLR"]]);
-    let why = selected("define <4 x i32> @f(<4 x i32> %a) {\n  ret <4 x i32> %a\n}").expect_err("refused");
-    // With the vectors off the type is named; on, the calling hook has no
-    // vector argument registers (AAPCS vector arguments are not translated).
-    assert!(why.contains("vector") || why.contains("no integer"), "{why}");
+    assert_eq!(selected("define <4 x i32> @f(<4 x i32> %a) {\n  ret <4 x i32> %a\n}").unwrap(), [["RET_ReallyLR"]]);
 }
 
 /// Calls: `ADJCALLSTACKDOWN`, the stack stores, `BL` or `BLR`,
