@@ -44,8 +44,8 @@
 //! colouring `slots_colored` has (copy partners, loop widths, four orders).
 //! Exit: those rules rewritten as `StackSlotColoring`'s `ColorSlot`.
 //!
-//! DEVIATE SPILL-ZEXT (owner x86-m64, exit 2027-02-15, kept while jpeg -Os is
-//! under gcc by it): a value every definition of which is a plain write the
+//! DEVIATE SPILL-ZEXT (owner x86-m64, exit 2027-02-15, with the row
+//! M64-JPEG-OS-FRAME): a value every definition of which is a plain write the
 //! target extends (`TargetInstrInfo::write_zero_extends`: x86-64 `add eax, 1`
 //! zeroes bits 32..64) spills in a cell of the written width, 4 bytes, and its
 //! reload is the zero-extending load of them. The pin spills the whole
