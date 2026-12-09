@@ -19,7 +19,8 @@ fn a_mode_that_coalesces_alike_takes_the_allocation_of_the_one_before() {
 
 #[test]
 fn the_assembly_is_the_one_made_before_allocations_were_taken() {
-    let input = std::env::temp_dir().join(format!("decide_memo_{}.ll", std::process::id()));
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("decide_memo.ll");
     std::fs::write(&input, IR).unwrap();
     let golden = [
         ("-O1", include_str!("data/decide_memo/1.s")),
@@ -29,7 +30,7 @@ fn the_assembly_is_the_one_made_before_allocations_were_taken() {
         ("-Oz", include_str!("data/decide_memo/z.s")),
     ];
     for (level, want) in golden {
-        let out = std::env::temp_dir().join(format!("decide_memo_{}_{}.s", &level[1..], std::process::id()));
+        let out = dir.path().join(format!("decide_memo_{}.s", &level[1..]));
         let status = std::process::Command::new(env!("CARGO_BIN_EXE_llrm-z80-llc"))
             .args(["-S", level, "-o"])
             .arg(&out)
@@ -38,6 +39,5 @@ fn the_assembly_is_the_one_made_before_allocations_were_taken() {
             .unwrap();
         assert!(status.success());
         assert_eq!(std::fs::read_to_string(&out).unwrap(), want, "{level}: the assembly differs");
-        let _ = std::fs::remove_file(out);
     }
 }
