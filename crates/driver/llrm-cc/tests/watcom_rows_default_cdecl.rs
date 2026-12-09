@@ -124,3 +124,37 @@ int main(void)
         }
     }
 }
+
+/// A function nothing outside the module reaches takes registers under the
+/// cdecl default, and pops what is left on the stack; one that is exported or
+/// whose address escapes stays cdecl. Without it every static helper passed its
+/// arguments on the stack.
+#[test]
+fn a_private_function_takes_registers_and_a_reachable_one_stays_cdecl() {
+    let source = r#"#include <stdio.h>
+#define OWN static __attribute__((noinline))
+volatile int v = 1;
+OWN int three(int a, int b, int c) { return a * 100 + b * 10 + c; }
+OWN long five(int a, int b, int c, int d, int e) { return three(a, b, c) * 100L + d * 10 + e; }
+OWN int held(int a) { return a + v; }
+int (*volatile through)(int) = held;
+__attribute__((noinline)) int shown(int a) { return a + v; }
+int main(void)
+{
+    printf("%ld %ld %d %d\n", five(v, v + 1, v + 2, v + 3, v + 4), five(v + 4, v + 3, v + 2, v + 1, v), through(v), shown(v + 6));
+    return 0;
+}
+"#;
+    let Some((text, printed)) = built_from(source, "x86_16-wat", "x86-m16", &[]) else { return };
+    let body = |name: &str| {
+        let start = text.lines().position(|line| line.contains(name) && line.contains(" proc")).expect(name);
+        let lines: Vec<&str> = text.lines().skip(start).take_while(|line| !line.ends_with(" endp")).collect();
+        lines.join("\n")
+    };
+    assert!(!body("three").contains("[bp+"), "three reads the stack\n{}", body("three"));
+    assert!(body("five").contains("ret 4"), "five keeps its two stack words for the caller\n{}", body("five"));
+    for name in ["_held", "_shown"] {
+        assert!(body(name).contains("[bp+"), "{name} is not cdecl\n{}", body(name));
+    }
+    assert_eq!(printed, "12345 54321 2 8");
+}

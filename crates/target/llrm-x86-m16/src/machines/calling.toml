@@ -3,6 +3,8 @@ default = "regparm3"
 
 [abi.cdecl]
 convention = "cdecl16"
+# A function nothing outside the module reaches takes registers, as the pin's GlobalOpt gives it `fastcc`: no one else sees it.
+private = "regparm3"
 
 [abi.watcom]
 convention = "watcall16"
