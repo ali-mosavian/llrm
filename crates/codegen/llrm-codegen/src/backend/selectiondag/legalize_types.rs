@@ -3667,7 +3667,15 @@ impl<'a> TypeLegalizer<'a> {
             } else {
                 SDValue { node: result.node, res }
             };
-            self.replace_value_with(SDValue { node: n, res }, new);
+            let old = SDValue { node: n, res };
+            // `CustomWidenLowerNode`: a result of the wider type is the
+            // widened value.
+            let vt = self.dag.value_type(old);
+            if self.action(vt) == TypeAction::WidenVector && self.dag.value_type(new) != vt {
+                self.set_widened_vector(old, new);
+            } else {
+                self.replace_value_with(old, new);
+            }
         }
         true
     }

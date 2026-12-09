@@ -99,7 +99,7 @@ pub enum Recipe {
     /// access of `factor * VF` lanes and a shuffle per member, priced once, at
     /// the group's insert position (`setWideningDecision`); the other members
     /// have no recipe.
-    Interleave { op: MemoryOp, lane: Ty, factor: u32 },
+    Interleave { op: MemoryOp, lane: Ty, factor: u32, align: u64 },
     /// A cast; `folded`: the scalar one is part of the load it extends (LVI1);
     /// `users`: what reads an extension, which may absorb it
     /// (`GetUserAbsorbedCastCost`).
@@ -384,8 +384,11 @@ fn iteration_cost(
         if tti.selects_sub_register_vectors() && (32..=2 * register_bits).contains(&bits) {
             return true;
         }
+        // The same backend splits four or eight registers of any lane.
+        let wide = [4 * register_bits, 8 * register_bits].contains(&bits);
         [register_bits, 2 * register_bits].contains(&bits)
-            || (matches!(lane, Ty::Int(_)) && [register_bits / 2, 4 * register_bits, 8 * register_bits].contains(&bits))
+            || (wide && tti.selects_sub_register_vectors())
+            || (matches!(lane, Ty::Int(_)) && (wide || bits == register_bits / 2))
     };
     if backend_limits && vf > 1 {
         if let Some(lane) = recipes.iter().flat_map(recipe_lanes).find(|&lane| !taken(lane)) {
@@ -459,12 +462,12 @@ fn iteration_cost(
             }
             // `getInterleaveGroupCost`: the target's price of the group; at VF
             // 1 a group is its scalar accesses (the members' recipes are one).
-            Recipe::Interleave { op, lane, factor } => {
+            Recipe::Interleave { op, lane, factor, align } => {
                 if vf == 1 {
                     let access = tti.memory_op_cost(op, lane, kind, false);
                     Cost { value: i64::from(factor) * (access.value + address), valid: access.valid }
                 } else {
-                    tti.interleaved_memory_op_cost(op, vector(lane), factor, kind).ok_or(NotTaken)?
+                    tti.interleaved_memory_op_cost(op, vector(lane), factor, align, kind).ok_or(NotTaken)?
                 }
             }
             Recipe::Scalarized { op, lane, stride_bytes } => {

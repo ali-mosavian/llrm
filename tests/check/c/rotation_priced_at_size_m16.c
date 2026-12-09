@@ -1,4 +1,4 @@
-// RUN: llrm-cc %s -m16 -march=i486 -Os -fno-inline-functions -S -o /dev/stdout
+// RUN: llrm-cc %s -mabi=regparm3 -m16 -march=i486 -Os -fno-inline-functions -S -o /dev/stdout
 // recpow -Os: `power` as a loop was rotated, copying its three-way header (`test dl, 1`, the multiply setup, `sar`) in front of the loop,
 // 192 B; kept unrotated it is 173 B. A size build rotates only where the copied header is no bigger than the branches rotation removes
 // (arm64's w15 rule, `rotation_header_priced_at_size`); the same rule shrank six BASIC programs -4..-60 B at m16.

@@ -26,6 +26,7 @@ fn pointer_tests(extra: &[&str]) -> usize {
 
 #[test]
 fn a_constant_exit_flag_is_not_set_then_tested() {
-    assert_eq!(pointer_tests(&["-fno-thread-jumps"]), 1, "premise: the pin's pipeline tests it");
+    // The pin's llc -O1 on this IR tests it twice, once in a copy of the tail.
+    assert!(pointer_tests(&["-fno-thread-jumps"]) > 0, "premise: the pin's pipeline tests it");
     assert_eq!(pointer_tests(&[]), 0);
 }

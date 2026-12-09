@@ -3104,6 +3104,26 @@ impl Unwound {
     }
 }
 
+/// The positions of the take-downs in `tail` whose block has a successor: a
+/// jump, a branch or the next block comes before any return or tail call.
+fn take_downs_that_go_on(tail: &[Item]) -> Vec<usize> {
+    let goes_on = |at: &usize| {
+        tail[at + 1..]
+            .iter()
+            .find_map(|item| match item {
+                Item::Semantics(what) if what.op == Operation::Return => Some(false),
+                Item::Semantics(what) if matches!(what.op, Operation::Branch | Operation::Jump) => {
+                    Some(what.target.is_some())
+                }
+                Item::Callee(Callee { tail: true, .. }) => Some(false),
+                Item::Label(_) => Some(true),
+                _ => None,
+            })
+            .unwrap_or(false)
+    };
+    (0..tail.len()).filter(|&at| matches!(tail[at], Item::Mark(Mark::Closed))).filter(goes_on).collect()
+}
+
 /// The call frame information of a shrink-wrapped frame, whose set-up and
 /// take-down lie inside the body: the directives follow the instructions that
 /// move the frame, and a block that starts in another state than the code
@@ -3121,7 +3141,7 @@ fn declare_wrapped<'a>(
     let mut incoming: IndexMap<String, Unwound> = IndexMap::default();
     let mut pending: Vec<(u16, i64)> = Vec::new();
     let mut ended = false;
-    let last_label = tail.iter().rposition(|item| matches!(item, Item::Label(_)));
+    let goes_on = take_downs_that_go_on(&tail);
     let mut out = Vec::with_capacity(tail.len() + 16);
     for (at, item) in tail.into_iter().enumerate() {
         match &item {
@@ -3170,9 +3190,10 @@ fn declare_wrapped<'a>(
                 out.push(item.clone());
             }
             Item::Mark(Mark::Closed) => {
-                // The code after a take-down that other blocks follow is the
-                // frame's absence: the registers are the caller's again.
-                if last_label.is_some_and(|label| label > at) {
+                // `X86FrameLowering::emitEpilogue`: an epilogue block with
+                // successors says the registers are the caller's again; one
+                // that returns needs not.
+                if goes_on.contains(&at) {
                     for &(register, _) in cur.saves.iter().rev() {
                         out.push(Item::Cfi(Cfi::Restore { register }));
                     }
@@ -4076,7 +4097,8 @@ fn _instruction_unprefixed(
     names: &IndexMap<(Space, i64), String>,
     number: usize,
 ) -> Result<Vec<String>, Unprintable> {
-    let name = what.name.as_deref().unwrap_or("");
+    // `movss_low`/`movsd_low` name the register moves that merge.
+    let name = what.name.as_deref().unwrap_or("").trim_end_matches("_low");
     if what.op == Operation::Fill {
         // Its operands are the registers the instruction names in its opcode.
         // A count (and so REP) is the extra result, whatever segments the
@@ -4664,6 +4686,24 @@ mod tests {
             _instruction(regs, &through, &no_names(), 0).unwrap(),
             ["rep movs dword ptr es:[di], dword ptr ss:[si]"]
         );
+    }
+
+    /// `-S` printed the table's name for the merging moves, `movsd_low
+    /// xmm0, xmm2`, which no assembler reads.
+    #[test]
+    fn the_merging_moves_print_their_mnemonics() {
+        let regs = crate::backend::registerinfo::test_regs();
+        let xmm = |register| Loc::Reg(ir::Reg { register, width: 16 });
+        for (form, mnemonic) in [("movss_low", "movss"), ("movsd_low", "movsd")] {
+            let merge = Semantics {
+                name: Some(form.into()),
+                dests: vec![xmm(RegId::XMM0)],
+                sources: vec![xmm(RegId::XMM0), xmm(RegId::XMM2)],
+                ..Semantics::new(Operation::Binary)
+            };
+            let printed = _instruction(regs, &merge, &no_names(), 0).unwrap();
+            assert_eq!(printed, [format!("{mnemonic} xmm0, xmm2")]);
+        }
     }
 
     /// `lea bx,[bp-20]` for `&n` at bp-10: lower carries the displacement in

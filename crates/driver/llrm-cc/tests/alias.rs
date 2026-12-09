@@ -42,7 +42,7 @@ fn a_watcom_alias_has_no_regcall_prefix_in_the_m16_object() {
     let object = scratch::dir("alias-wat").join("out.o");
     let out = tools::cc("x86_16-wat")
         .env("LLRM_LLC", tools::llc())
-        .args(["-O2", "-w", "-c", "-march=i386", "-o"])
+        .args(["-mabi=watcom", "-O2", "-w", "-c", "-march=i386", "-o"])
         .arg(&object)
         .arg(root.join("tests/cc/alias/alias_wat.c"))
         .output()

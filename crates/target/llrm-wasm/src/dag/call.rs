@@ -56,8 +56,7 @@ fn is_value(vt: EVT) -> bool {
 /// The `llvm.wasm.*` intrinsics of exception handling, numbered in this order
 /// (`Intrinsic::wasm_*`); the second is whether the intrinsic has side effects
 /// (`IntrNoMem` ones have none: `INTRINSIC_WO_CHAIN`).
-pub const EH_INTRINSICS: [(&str, bool); 7] = [
-    ("llvm.wasm.throw", true),
+pub const EH_INTRINSICS: [(&str, bool); 6] = [
     ("llvm.wasm.rethrow", true),
     ("llvm.wasm.catch", true),
     ("llvm.wasm.get.exception", true),
@@ -68,13 +67,18 @@ pub const EH_INTRINSICS: [(&str, bool); 7] = [
 
 /// The intrinsics the selector's own patterns take, by the pin's numbers. All
 /// read or write memory: each has a chain.
-const SELECTED_INTRINSICS: [(&str, u32); 5] = [
+const SELECTED_INTRINSICS: [(&str, u32); 6] = [
     ("llvm.wasm.memory.atomic.notify", post_ids::INTRINSIC_MEMORY_ATOMIC_NOTIFY),
     ("llvm.wasm.memory.atomic.wait32", post_ids::INTRINSIC_MEMORY_ATOMIC_WAIT32),
     ("llvm.wasm.memory.atomic.wait64", post_ids::INTRINSIC_MEMORY_ATOMIC_WAIT64),
     ("llvm.wasm.memory.grow", post_ids::INTRINSIC_MEMORY_GROW),
     ("llvm.wasm.memory.size", post_ids::INTRINSIC_MEMORY_SIZE),
+    ("llvm.wasm.throw", post_ids::INTRINSIC_THROW),
 ];
+
+/// The symbol of each exception tag, by `WebAssembly::Tag`. Each takes one
+/// pointer.
+pub const TAGS: [&str; 2] = ["__cpp_exception", "__c_longjmp"];
 
 impl TargetCalling for WasmCalling {
     fn intrinsic(
@@ -95,7 +99,7 @@ impl TargetCalling for WasmCalling {
     /// result then goes through an `sret` pointer.
     fn can_lower_return(
         &self,
-        parts: &[EVT],
+        parts: &[(EVT, bool)],
     ) -> bool {
         parts.len() <= 1
     }
