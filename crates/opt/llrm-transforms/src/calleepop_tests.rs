@@ -244,3 +244,27 @@ b0:
     let after = run(text);
     assert!(after.contains("call double @llvm.experimental.constrained.fadd.f64"), "{after}");
 }
+
+/// A target whose private functions take C's own convention (arm64, x86-64,
+/// m68k) was never given callee popping: running that choice after the private
+/// one handed their internal functions `fastcc`.
+#[test]
+fn a_private_convention_that_states_no_popping_twin_gets_none() {
+    let private = llrm_mir::target::PrivateConvention { to: 0, from: vec![0] };
+    let mut module = parsed(&format!(
+        "{}{CALLEE}define i16 @f(i16 %x) {{
+b0:
+  %p = call i16 @work(i16 %x, i16 2, i16 3)
+  %q = call i16 @work(i16 3, i16 %x, i16 1)
+  %s = add i16 %p, %q
+  ret i16 %s
+}}
+",
+        llrm_analysis::testing::DOS
+    ));
+    let mut analyses =
+        ModuleAnalyses::of(&module, std::rc::Rc::new(llrm_x86_m16::Dos::default().private(Some(private))));
+    CalleePop { size: true }.run(&mut module, &mut analyses);
+    let after = printed(&module);
+    assert!(!after.contains("fastcc"), "{after}");
+}

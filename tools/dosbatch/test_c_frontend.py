@@ -72,11 +72,12 @@ def test_the_start_up_of_a_llrm_cc_c_program_enters_main_(monkeypatch):
     assert dosbatch.os_defines("x86-m16", "nib") == ("A=1", "B=2")
 
 
-def test_a_sysv_or_cdecl_program_keeps_the_start_ups_default_entry(monkeypatch):
-    """-mabi=sysv names `_main`, not Watcom's `main_`: 21 rows failed "main_ is an undefined reference"."""
+def test_another_systems_abi_keeps_the_start_ups_default_entry(monkeypatch):
+    """-mabi=sysv names `_main`, not Watcom's `main_`: 21 rows failed "main_ is an undefined reference". The Watcom rows'
+    cdecl default still enters `main_`, which their start-up and library call."""
     monkeypatch.setattr(dosbatch, "os_layer", lambda target, field, language: "A=1")
     assert dosbatch.os_defines("x86-m32", "c", "sysv") == ("A=1",)
-    assert dosbatch.os_defines("x86-m32", "c", "cdecl") == ("A=1",)
+    assert dosbatch.os_defines("x86-m32", "c", "cdecl") == ("A=1", "LL_MAIN=main_")
     assert dosbatch.os_defines("x86-m16", "c", "ia16") == ("A=1",)  # ia16_abi: "main_ is an undefined reference"
     assert dosbatch.os_defines("x86-m32", "c", None) == ("A=1", "LL_MAIN=main_")
 
@@ -125,7 +126,7 @@ def test_an_absolute_runtime_file_names_an_object_in_the_work_directory():
     assert "/" not in name and name == dosbatch.object_name("runtime/nib/x86-m16/init.asm")
 
 
-def test_the_qb_runtime_c_sources_build_with_the_c_frontend_not_llrm_c(monkeypatch, tmp_path):
+def test_the_qb_runtime_c_sources_build_with_llrm_cc(monkeypatch, tmp_path):
     """qb32.build and qbruntime._compile_c named llrm-cc: with it unbuilt every QB program failed the landing's link check ("llrm was built without the toolchain feature")."""
     import qb32
     import qbruntime
@@ -135,7 +136,6 @@ def test_the_qb_runtime_c_sources_build_with_the_c_frontend_not_llrm_c(monkeypat
     qbruntime._compile_c(Path("a.c"), tmp_path / "a.obj", tmp_path)
     (command, env), = asked
     assert Path(command[0]).name == "llrm-cc" and "-mbss-begin" in command and env == {"LLRM_CC_TARGET": "x86_16-wat"}, (command, env)
-    assert not any(Path(one).name == "llrm-cc" for one in command)
     assert str(tmp_path) not in command, "llrm-cc's llrm_os.h (a plain __cdecl, ignored by the fork clang) would shadow the row's"
     assert qb32._stamp(dosbatch.c_frontend()).startswith("llrm-cc")
 

@@ -1054,7 +1054,7 @@ fn fast_isel_takes_register_parameters_at_m32() {
         .env("LLRM_ISEL_REPORT", scratch.path().join("report"))
         .env("LLRM_VERIFY", "1")
         .current_dir(scratch.path())
-        .args(["-O0", "-S", "a.c", "-o", "a.s"])
+        .args(["-mabi=watcom", "-O0", "-S", "a.c", "-o", "a.s"])
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));

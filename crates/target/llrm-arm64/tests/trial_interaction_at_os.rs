@@ -27,11 +27,15 @@ fn a_trial_that_saves_only_on_the_others_code_is_kept_at_os() {
 
 /// QB refs.c, `ref_arrayfield` only declared: of seven refused calls' sites
 /// four are kept against the base and one on the others' code; adding the four
-/// to that code gives 8,472 B for 8,416 B. The whole module stopped telling the
+/// to that code gives 8,480 B for 8,428 B. The whole module stopped telling the
 /// two apart (#11369).
+///
+/// 8 B of the bound are `place`: since `biasPhysReg` reads fixed-register
+/// copies (#11446) the call's result is copied out before the stores through it
+/// and takes a third saved register, 28 instructions as the pin's llc makes.
 #[test]
 fn the_inlined_groups_are_chosen_on_the_others_code_at_os() {
     // Bytes decide at -Os, and every instruction is 4 B.
     let bytes = instructions_at_os(include_str!("data/qb_refs_os.ll")) * 4;
-    assert!(bytes <= 8416, "{bytes} B: the inline groups were chosen against the base");
+    assert!(bytes <= 8428, "{bytes} B: the inline groups were chosen against the base");
 }

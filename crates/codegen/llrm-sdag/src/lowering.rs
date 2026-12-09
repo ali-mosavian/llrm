@@ -43,10 +43,8 @@ pub enum TypeAction {
     /// A float with no register class (`TypeSoftenFloat`): it travels as the
     /// integer of its width and its operations are library calls.
     SoftenFloat,
-    /// A vector type no register class holds (`TypeScalarizeVector` and its
-    /// split/widen kin; the DEVIATE SD13 subset only names it): the builder
-    /// never creates such a value, it lowers a vector IR type this way only
-    /// where the target lists the vector as a register class.
+    /// A one-lane vector no register class holds (`TypeScalarizeVector`): the
+    /// type legalizer makes it its element.
     ScalarizeVector,
     /// A vector of two or more lanes no register class holds, whose half does
     /// or splits again (`TypeSplitVector`): the type legalizer makes two
@@ -357,6 +355,16 @@ impl TargetLoweringInfo {
         &self,
         vt: EVT,
     ) -> (TypeAction, EVT) {
+        // No vector register at all: a vector is halved down to one lane, which
+        // is its element.
+        if self.vectors.is_empty() && vt.is_vector() {
+            let EVT::Simple(element) = vt.element() else { unreachable!("a lane is a simple type") };
+            return match vt.lanes() {
+                1 => (TypeAction::ScalarizeVector, vt.element()),
+                lanes if lanes.is_power_of_two() => (TypeAction::SplitVector, EVT::vector(element, lanes / 2)),
+                lanes => (TypeAction::WidenVector, EVT::vector(element, lanes.next_power_of_two())),
+            };
+        }
         match vt {
             EVT::Simple(MVT::Far) => {
                 assert!(self.far, "this target has no far pointer");
@@ -397,11 +405,8 @@ impl TargetLoweringInfo {
                             (TypeAction::WidenVector, EVT::Simple(wider))
                         } else if let Some(wider) = promoted {
                             (TypeAction::PromoteInteger, EVT::Simple(wider))
-                        } else if let Some(half) = mvt
-                            .element()
-                            .zip(mvt.lanes())
-                            .and_then(|(element, lanes)| MVT::vector(element, lanes / 2))
-                            .filter(|_| !self.vectors.is_empty())
+                        } else if let Some(half) =
+                            mvt.element().zip(mvt.lanes()).and_then(|(element, lanes)| MVT::vector(element, lanes / 2))
                         {
                             // `getTypeConversion`: split in two, if a half is a
                             // type.
@@ -423,7 +428,7 @@ impl TargetLoweringInfo {
             // power of two (`v3i8`): the next power of two lanes (`v4i8`),
             // which is a vector the pass looks at again.
             // A power of two lanes is split like any wider vector.
-            EVT::Vector(element, lanes) if lanes > 1 && lanes.is_power_of_two() && !self.vectors.is_empty() => {
+            EVT::Vector(element, lanes) if lanes > 1 && lanes.is_power_of_two() => {
                 (TypeAction::SplitVector, EVT::vector(element, lanes / 2))
             }
             EVT::Vector(element, lanes) => (TypeAction::WidenVector, EVT::vector(element, lanes.next_power_of_two())),
@@ -502,15 +507,22 @@ mod tests {
         assert_eq!(soft.type_conversion(EVT::I32), (TypeAction::Legal, EVT::I32));
     }
 
-    /// A vector type is legal only where a register class holds it: SSE2 m64
-    /// yes, every other target scalarizes (so no other target ever builds a
-    /// vector value).
+    /// A vector type is legal only where a register class holds it. A target
+    /// with none halves it down to one lane and scalarizes that: `v2i64` was
+    /// `ScalarizeVector` outright, which no legalizer step makes.
     #[test]
     fn a_vector_type_is_legal_only_with_a_register_class() {
         let v = EVT::Simple(MVT::V16I8);
         assert!(TargetLoweringInfo::x86_64_sse2().is_type_legal(v));
-        assert_eq!(TargetLoweringInfo::x86_64().type_conversion(v), (TypeAction::ScalarizeVector, EVT::I8));
-        assert_eq!(TargetLoweringInfo::x86_32().type_action(EVT::Simple(MVT::V2I64)), TypeAction::ScalarizeVector);
+        assert_eq!(TargetLoweringInfo::x86_64().type_conversion(v), (TypeAction::SplitVector, MVT::V8I8.into()));
+        assert_eq!(
+            TargetLoweringInfo::x86_32().type_conversion(EVT::Simple(MVT::V2I64)),
+            (TypeAction::SplitVector, EVT::Vector(MVT::I64, 1))
+        );
+        assert_eq!(
+            TargetLoweringInfo::x86_32().type_conversion(EVT::Vector(MVT::I64, 1)),
+            (TypeAction::ScalarizeVector, EVT::I64)
+        );
         assert_eq!(TargetLoweringInfo::aarch64().type_action(EVT::Simple(MVT::V4I32)), TypeAction::Legal);
         assert_eq!(TargetLoweringInfo::aarch64().type_action(EVT::Simple(MVT::V16I8)), TypeAction::Legal);
     }
