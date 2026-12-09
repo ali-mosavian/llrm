@@ -36,19 +36,6 @@ fn a_plain_long_add_keeps_the_carry_ops() {
     }
 }
 
-/// The levels strict on both axes allow no trade. `main` of object_extent_loop
-/// (-Os) with the generic form of its long adds is a byte smaller and slower
-/// (+4896 T over the program): taken only where it is no worse on either axis.
-/// Priced as the choice prices it (as emitted, by loop).
-#[test]
-#[ignore = "row Z80-OEL-OS-T"]
-fn the_generic_form_is_taken_at_a_strict_level_only_if_no_slower() {
-    let ir = include_str!("data/object_extent_loop_os.ll");
-    let lines = llrm_z80::compile::lines(ir, "main", 0, &Request::new(Level::Os)).unwrap_or_else(|why| panic!("{why}"));
-    let (bytes, clocks) = price_emitted(&lines, false);
-    assert!(clocks <= 332_349, "main is {bytes} B / {clocks} T at -Os, the carry ops' form is 703 B / 332349 T");
-}
-
 /// call_keeps -O1: `churn` and `hold` have a multiply alternative (all
 /// multiplies calls) and carry ops. The all-calls form with carry ops is 953 B
 /// against 888 B with the generic add, and the inline form shrank from 1285 B
@@ -68,4 +55,15 @@ fn a_function_with_a_multiply_alternative_resolves_its_carry_ops_per_form() {
     // * 3` as `add hl,hl; rl c; rl b`) is cheap enough for the O1 regret
     // rule (Z80-SHL32-WORSE, call_keeps O1 +28 B / -789 T)
     assert!(churn.0 <= 888 && hold.0 <= 453, "churn {churn:?} hold {hold:?}, the all-calls forms are 888 B and 434 B");
+}
+
+/// The generic form was taken only where no slower, so `framed` of tail_calls
+/// -Os kept 213 B of carry ops over 208 B for 7 weighted clocks. Bytes decide.
+#[test]
+fn the_smaller_carry_form_is_kept_though_it_is_slower() {
+    let ir = include_str!("data/carry_form_framed_os.ll");
+    let lines =
+        llrm_z80::compile::lines(ir, "framed", 0, &Request::new(Level::Os)).unwrap_or_else(|why| panic!("{why}"));
+    let (bytes, _) = price_emitted(&lines, false);
+    assert!(bytes <= 208, "framed is {bytes} B, the generic form is 208 B");
 }
