@@ -38,7 +38,7 @@
 //! ([L5432](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/LegalizeDAG.cpp#L5432)).
 
 use llrm_mir::hash::HashSet;
-use llrm_sdag::lowering::ShiftAmount;
+use llrm_sdag::lowering::{ShiftAmount, TypeAction};
 
 use super::actions::{Action, TargetLowering};
 use super::dag::{MemBase, MemInfo, NodeData, SDNodeFlags, SDValue, SelectionDAG};
@@ -975,7 +975,12 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             return None;
         }
         let mask_vt = vt.change_vector_element_type_to_integer();
-        let bit_vt = mask_vt.element();
+        // The pin legalizes types again after this; here the lane is made in
+        // its legal type at once, and the build truncates it.
+        let mut bit_vt = mask_vt.element();
+        if let (TypeAction::PromoteInteger, legal) = tli.types.type_conversion(bit_vt) {
+            bit_vt = legal;
+        }
         let ones = self.dag.get_all_ones_constant(bit_vt);
         let zero = self.dag.get_constant(0, bit_vt);
         let lane = self.dag.get_select(bit_vt, cond, ones, zero);
