@@ -1728,11 +1728,6 @@ impl Tti for X86 {
         if !self.vector_values() || !self.tuning.vector_float_costs || !crate::tti_vector::is_priced(ty) {
             return None;
         }
-        // X86SHUF-SPLIT: the store of a `<2 x double>` shuffle is refused
-        // (`MOVLPDmr` has no form).
-        if ty.lane == Ty::Double {
-            return None;
-        }
         crate::tti_shuffle::shuffle_cost(kind, ty, mask, cost_kind)
     }
 
