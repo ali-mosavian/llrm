@@ -1083,7 +1083,8 @@ impl Sinker {
     /// DEVIATE EDGE-SPLIT-OS: the pending edges whose block pays for itself.
     /// The blocks of edges that sink the same instruction into one successor
     /// are equal, and tail merging leaves one of them: they share the jump,
-    /// and each spares its copy.
+    /// and each spares its copy, unless the successor returns (see
+    /// `postpone_split_critical_edge`).
     fn price_pending(&mut self) {
         let mut sharing: HashMap<(usize, String), i64> = HashMap::default();
         for one in &self.pending {
@@ -1131,7 +1132,11 @@ impl Sinker {
                 // DEVIATE EDGE-SPLIT-OS: decided at the round's end, over the
                 // edges that sink the same instruction.
                 let what = one.what.as_ref().map(|what| Semantics { dests: Vec::new(), ..what.clone() });
-                self.pending.push(Pending { edges, key: (to, format!("{what:?}")), gain });
+                // Blocks falling into a return are not shared: shrink-wrapping
+                // may put the epilogue before one and not the other, and they
+                // stay two.
+                let alone = if self.cfg.succs[to].is_empty() { self.pending.len().to_string() } else { String::new() };
+                self.pending.push(Pending { edges, key: (to, format!("{what:?}{alone}")), gain });
             }
             return true;
         }
