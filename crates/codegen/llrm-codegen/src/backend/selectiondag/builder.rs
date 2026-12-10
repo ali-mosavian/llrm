@@ -2229,6 +2229,24 @@ impl Builder<'_> {
                 self.dag.set_root(node);
                 return Ok(());
             }
+            // An aggregate result (`ld3`'s three vectors) is the node's results
+            // in order, then the chain, as `ComputeValueVTs` makes them.
+            (true, false) if self.is_aggregate(result_type) => {
+                let mut vts = Vec::new();
+                for (leaf, _) in self.leaves(result_type)? {
+                    vts.push(self.type_of(leaf)?);
+                }
+                vts.push(EVT::OTHER);
+                let node = self.dag.get_node_multi(ISD::IntrinsicWChain, &vts, &ops);
+                let chain = vts.len() as u8 - 1;
+                self.dag.set_root(SDValue { node: node.node, res: chain });
+                let parts: Vec<SDValue> = (0..chain).map(|res| SDValue { node: node.node, res }).collect();
+                let merged = self.merge(&parts);
+                if let Some(result) = instruction.result {
+                    self.set_value(result, merged);
+                }
+                return Ok(());
+            }
             (true, false) => {
                 let vt = self.type_of(result_type)?;
                 self.dag.get_node_multi(ISD::IntrinsicWChain, &[vt, EVT::OTHER], &ops)

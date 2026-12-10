@@ -304,6 +304,13 @@ impl Aarch64Calling {
 }
 
 impl TargetCalling for Aarch64Calling {
+    fn intrinsic(
+        &self,
+        name: &str,
+    ) -> Option<llrm_codegen::backend::selectiondag::target_calling::TargetIntrinsic> {
+        super::structure::intrinsic(name)
+    }
+
     /// `CCAssignFnForCall`: `ccc` and `fastcc` are AAPCS64; the pin has no
     /// table for `coldcc` and the like.
     fn supports_convention(
