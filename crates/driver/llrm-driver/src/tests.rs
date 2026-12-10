@@ -7619,3 +7619,24 @@ fn a_constant_copy_at_m32_stores_immediates() {
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
     assert!(listing.contains("168364039") && listing.contains("1694364"), "{listing}");
 }
+
+/// IR from the pin's optimizer (SLP) stores `<2 x ptr>`, takes it as an
+/// argument and returns it. llc stopped at "vector with no register class"
+/// (a store) and "a <2 x ptr> value" (argument, return); a pointer lane is the
+/// integer of its width, so it is `v2i64`, one 16-byte `movups`.
+#[test]
+fn a_vector_of_pointers_is_a_vector_register_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+                target triple = \"x86_64-unknown-linux-gnu\"\n\
+                define void @store(ptr %d) {\n  store <2 x ptr> splat (ptr null), ptr %d, align 8\n  ret void\n}\n\
+                define <2 x ptr> @pass(<2 x ptr> %a) {\n  ret <2 x ptr> %a\n}\n\
+                define ptr @second(ptr %s) {\n  %v = load <2 x ptr>, ptr %s, align 8\n  %e = extractelement <2 x ptr> %v, i64 1\n  ret ptr %e\n}\n";
+    for name in ["store", "pass", "second"] {
+        let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), text, name).unwrap();
+        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+        assert!(listing.contains("ret"), "{name}: {listing}");
+    }
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), text, "store").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(listing.contains("movaps") || listing.contains("movups"), "{listing}");
+}
