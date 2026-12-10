@@ -692,10 +692,10 @@ pub trait CombineHooks {
     /// `visitSUB`'s `sub C, X` is `xor X, C` where X cannot borrow from C's
     /// bits
     /// ([L4651](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L4651)).
-    /// DEVIATE SW2 (owner x86, exit 2027-03-10, row SW2): on only where a
-    /// target states it; the x86 targets do (the Dag switch-over: `c ? 4 :
-    /// 5` at i16 is `setl; xor 5`). Exit: every target on, after their
-    /// integration sweeps.
+    /// DEVIATE SW2 (owner x86, exit 2027-03-10, row SW2): the pin folds on
+    /// every target; here it is on only where a target states it. The x86
+    /// targets do (`c ? 4 : 5` at i16 is `setl; xor 5`), so x86 is the pin;
+    /// the others turn it on after their sweeps.
     fn sub_without_borrow_is_xor(&self) -> bool {
         false
     }
