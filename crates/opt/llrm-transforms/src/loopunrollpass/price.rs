@@ -538,8 +538,6 @@ fn priced_verdict(
     let credited = if analysis.is_some() { promoted - tables } else { promoted };
     let added = (added - i64::from(trips) * credited * bytes.load).max(0);
     let added = (added - merged_store_credit(run, se, analyzed, lp, trips)).max(0);
-    let credited_operands =
-        if analysis.is_none() && run.tti.unroll_credits_immediate_operands() { nested_uses } else { 0 };
     let (saved_units, constant_clocks) = match analysis {
         Some(cost) => (i64::from(cost.rolled_dynamic_cost.saturating_sub(cost.unrolled_cost)), 0),
         None => {
@@ -569,58 +567,7 @@ fn priced_verdict(
     // 12-02, off: nbody +6.3% clocks, +189 B; fpbench +0.7% clocks, +371 B).
     let spill_clocks = spilled * (clocks.float_store + clocks.float_load)
         + reduced_multiply_clocks(run, analyzed, lp, trips, projection);
-    // DEVIATE THROUGHPUT (owner x86-m64, exit 2027-03-10): see `throughput`. A
-    // target with a throughput model prices a trip at the larger of its
-    // resource and chain bounds, and the unroll saves the resources it
-    // removes only where the trip is bound by them. A trip that calls a
-    // function the inliner takes next is outside the model: the copies make its
-    // arguments constants and the callee folds on them, work the trip's own
-    // instructions do not show (dot -O3 m64: the 40-trip loop around
-    // `dot(a, b)` saved "0 clk", and rolled left the callee's 48 products
-    // unfolded, +306 B and 87 -> 170 clocks a call). Such a trip is priced
-    // serially. Only a target with the model asks: the other targets'
-    // pricing is untouched.
-    let sees_trip = |_: &_| {
-        !blocks
-            .iter()
-            .any(
-                |&block| run.function
-                    .iter_block(block)
-                    .any(
-                        |inst| matches!(
-                            run.function.instruction(inst).opcode,
-                            Opcode::Call(_) | Opcode::Invoke(_)
-                        )
-                            && call_inlined_next(run, inst),
-                    ),
-            )
-    };
-    let (saved, bound) = match run.outer.target().throughput().filter(sees_trip) {
-        None => ((saved_units * body_clocks / unit + constant_clocks - spill_clocks) * runs, (0, 0)),
-        Some(tp) => {
-            let weight = |block: BlockId| projection.map_or(1, |projection| projection.of(block));
-            let trip = throughput::trip(run, &blocks, tp, &weight);
-            let (trips, be) = (i64::from(trips), i64::from(up.be_insns));
-            let units = unit;
-            let removed: Vec<i64> = tp
-                .resources
-                .iter()
-                .zip(&trip.load)
-                .map(|(resource, load)| {
-                    let costs = &resource.costs;
-                    let unit = load / units;
-                    let control = (trips - 1) * costs.branch + trips * 2 * costs.add;
-                    let averaged = trips * (be + 1) * unit;
-                    saved_units * unit
-                        + (control - averaged).max(0)
-                        + trips * promoted_runs * costs.load
-                        + trips * credited_operands * costs.r#move
-                })
-                .collect();
-            let milli = throughput::saved(tp, &trip, trips, &removed);
-            (((milli + 500) / 1000 - spill_clocks) * runs, (throughput::resource_bound(tp, &trip.load), trip.chain))
-        }
-    };
+    let saved = (saved_units * body_clocks / unit + constant_clocks - spill_clocks) * runs;
     let priced = Priced {
         trips,
         saved,
@@ -639,8 +586,6 @@ fn priced_verdict(
         unit_clocks: body_clocks / unit,
         constant_clocks,
         runs,
-        resource: bound.0,
-        chain: bound.1,
     };
     #[cfg(test)]
     PRICED.with(|seen| seen.borrow_mut().push((added, priced.line())));
@@ -716,16 +661,12 @@ pub(super) struct Priced {
     pub unit_clocks: i64,
     pub constant_clocks: i64,
     pub runs: i64,
-    /// The trip's resource and chain bounds in milli-clocks (0 where the target
-    /// states no throughput model).
-    pub resource: i64,
-    pub chain: i64,
 }
 
 impl Priced {
     pub(super) fn line(&self) -> String {
         format!(
-            "priced unroll: {} trips, saves {} clk, adds {} B (body {} B; units {} of {}, promoted {}, ints {}, floats {}, rmw {}, spilled {}), float file {}, rate {}; saved units {} at {} clk, constant {} clk, runs {}; trip resource {} chain {} mclk",
+            "priced unroll: {} trips, saves {} clk, adds {} B (body {} B; units {} of {}, promoted {}, ints {}, floats {}, rmw {}, spilled {}), float file {}, rate {}; saved units {} at {} clk, constant {} clk, runs {}",
             self.trips,
             self.saved,
             self.added,
@@ -742,9 +683,7 @@ impl Priced {
             self.saved_units,
             self.unit_clocks,
             self.constant_clocks,
-            self.runs,
-            self.resource,
-            self.chain
+            self.runs
         )
     }
 }

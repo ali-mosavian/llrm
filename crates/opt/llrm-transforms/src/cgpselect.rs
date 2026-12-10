@@ -496,6 +496,7 @@ impl FunctionPass for SelectArms {
     ) -> PreservedAnalyses {
         let size = self.size;
         let mut in_place = false;
+        let mut keeps_select = false;
         let wanted = analyses
             .outer()
             .target()
@@ -503,15 +504,17 @@ impl FunctionPass for SelectArms {
             .is_some_and(
                 |tti| if tti.has_cmov() {
                     in_place = true;
+                    keeps_select = true;
                     size && tti.select_branch_smaller_at_size()
                 } else {
+                    in_place = tti.sinks_select_arms_needs_other_operand();
                     tti.sinks_select_arms() && (!size || tti.sinks_select_arms_for_size())
                 },
             );
         let fused = |bits: u32, signed: bool| {
             analyses.outer().target().tti().is_some_and(|tti| tti.has_div_rem_op(bits, signed))
         };
-        if wanted && select_arms_sunk(unit.context, unit.function, in_place, &fused) {
+        if wanted && select_arms_sunk(unit.context, unit.function, in_place, keeps_select, &fused) {
             PreservedAnalyses::none()
         } else {
             PreservedAnalyses::all()
@@ -519,13 +522,16 @@ impl FunctionPass for SelectArms {
     }
 }
 
-/// DEVIATE CS2 (owner x86-m32; exit 2026-12-31: the machine-level
-/// `EmitLoweredSelect` sinks the operand, or the target states a price;
-/// measured 2026-12-10 at 584ceebdbd, on against off, instructions:u: x_adler
-/// -O2/-O3 169,509 against 181,611 (-6.7%); corpus -O2 net -551 over 17 changed
-/// programs, -O3 net +1,992 (known_loads_walks +1.0%, spill_store_order
-/// +0.2%); QB m32 +717 B at -O2, +301 B at -O3, none at -Os; x_isqrt, the
-/// other kernel it was made for, no longer changes): where
+/// DEVIATE CS2 (owner x86-m32; exit 2027-03-10: the machine-level
+/// `EmitLoweredSelect` sinks the operand; measured 2026-12-10 at 9319fc36d2,
+/// instructions:u, against the pin's form: x_adler -O2/-O3 169,545 against
+/// 181,649 (-6.7%); x_isqrt, the other kernel it was made for, no longer
+/// changes. Any single-use arm (`sinks_select_arms_needs_other_operand` false):
+/// corpus -O3 net +1,992 (known_loads_walks +1.0%, spill_store_order +0.2%),
+/// QB m32 +717 B at -O2, +301 B at -O3. Only an arm on the other operand
+/// (m32's statement): corpus -O3 net +45, QB m32 -1,248 B at -O2 and -1,168 B
+/// at -O3 (1,200 and 1,072 of them one 72 KB function, synth.c `voice`; the
+/// rest -48 B at -O2), none at -Os): where
 /// the target has no conditional move, a select is a branch around a copy
 /// whatever is done, and an arm only the select reads (`x - 65521` of
 /// `x > 65520 ? x - 65521 : x`) is made on its own path instead of before the
@@ -538,10 +544,11 @@ pub fn select_arms_sunk(
     context: &Context,
     function: &mut Function,
     in_place: bool,
+    keeps_select: bool,
     fused: &dyn Fn(u32, bool) -> bool,
 ) -> bool {
     let mut changed = false;
-    while let Some((select, yes, no)) = sinkable(context, function, in_place, fused) {
+    while let Some((select, yes, no)) = sinkable(context, function, in_place, keeps_select, fused) {
         sunk(function, select, yes, no);
         changed = true;
     }
@@ -553,6 +560,7 @@ fn sinkable(
     context: &Context,
     function: &Function,
     in_place: bool,
+    keeps_select: bool,
     fused: &dyn Fn(u32, bool) -> bool,
 ) -> Option<(InstId, Option<InstId>, Option<InstId>)> {
     for &block in function.layout() {
@@ -569,13 +577,17 @@ fn sinkable(
             let (yes_arm, no_arm) = (arm(yes), arm(no));
             // With a conditional move the branch is smaller only where one
             // arm is an operation on the other value (`c ? x - 32 : x`): no
-            // copy, one `jcc`.
+            // copy, one `jcc`. Without one the target may state the same
+            // (`sinks_select_arms_needs_other_operand`): the copy is the
+            // saving. The address check is for a target that may keep the
+            // select: without a `cmov` the branch is made anyway, and made
+            // here, before `cgpaddr`'s fold, the access still folds.
             if in_place {
                 let on_other = |arm: Option<InstId>, other: Operand| {
                     arm.is_some_and(|arm| function.instruction(arm).operands.contains(&other))
                 };
                 if !(yes_arm.is_some() != no_arm.is_some() && (on_other(yes_arm, no) || on_other(no_arm, yes)))
-                    || splits_folded_address(function, block, select)
+                    || (keeps_select && splits_folded_address(function, block, select))
                 {
                     continue;
                 }
