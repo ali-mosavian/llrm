@@ -504,7 +504,7 @@ impl llrm_target::Target for M64 {
                             // `Tti::lsr_phi_users_first`.
                             lsr_phi_users_first: true,
                             lsr_size_order: true,
-                            // DEVIATE X86V3 (owner x86-m64): see Tuning.
+                            // The pin's float-lane vector rows: see Tuning.
                             vector_float_costs: true,
                             // DEVIATE LSR-DROP-AT-SIZE (owner x86-m64): see
                             // Tuning.

@@ -763,16 +763,16 @@ pub struct Tuning {
     /// 29 larger, 10 smaller); vsgcc Os +60 B in 21 cells, clocks +0.11%. Exit
     /// 2026-12-21: re-measured; it goes when the pin's is no worse.
     pub lsr_size_order: bool,
-    /// DEVIATE X86V3 (owner x86-m64; see `TargetLowering::x86_64_vectors`):
-    /// price vectors of float lanes (memory, `fadd`..`fneg`, the casts to and
+    /// Price vectors of float lanes (memory, `fadd`..`fneg`, the casts to and
     /// from integer lanes) with the pin's x86-64 rows
-    /// (`tti_vector_oracle.txt`), so the loop vectorizer forms them. Off:
-    /// such a loop stays scalar.
+    /// (`tti_vector_oracle.txt`), so the loop vectorizer forms them. A
+    /// capability, not a deviation: only the x86-64 profile has vector
+    /// values, and its target sets this. Off: such a loop stays scalar.
     pub vector_float_costs: bool,
     /// The loop vectorizer widens the groups of strided accesses, priced by
-    /// `getInterleavedMemoryOpCost`. On for x86-64. DEVIATE X86V3-ILV (owner
-    /// x86-m64, exit 2026-12-31): off elsewhere, where the backends' shuffles
-    /// of a group are not measured against the pin's.
+    /// `getInterleavedMemoryOpCost`. A capability, not a deviation: only the
+    /// x86-64 profile has vector values (`vector_values`), and its target sets
+    /// this; the other targets do not read it.
     pub interleave_groups: bool,
     /// DEVIATE LSR-DROP-AT-SIZE (owner x86-m64): see
     /// `Tti::lsr_drops_worse_solution_at_size`.
