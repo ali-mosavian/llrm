@@ -1,11 +1,11 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/formlatency.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/formlatency.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/formlatency.rs sha256:d686179fd42d7c86818e251bbd852c9d5e09b5b37567202ab96d45cf67a1f2fd -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/formlatency.rs sha256:2c16873dfe69daefbc6d03d680cd39bf079da71164beeb39f1c685c25b77eb0a -->
 
 # formlatency
 
 The latency of an instruction from the target description's row for its
 form (`[latency]` of `machine/tune/`), for the passes that ask a
-scheduling model: `X86CmovConversion` (DEVIATE CMC1) and the
+scheduling model: `X86CmovConversion` and the
 `MachineCombiner` of a CPU whose pin model states latencies.
 
 ## Example

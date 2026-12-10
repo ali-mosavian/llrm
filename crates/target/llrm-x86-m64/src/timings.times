@@ -130,6 +130,7 @@ udiv_w4             =
 [latency]
 alu_rr              =
 cmov                =
+cmov_ab             =
 xchg_rr             =
 alu_ri              =
 alu_rm              =

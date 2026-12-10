@@ -364,6 +364,11 @@ pub struct DagConfig {
     /// remainder (`x % -c` is `x % c`) share one multiply-high. DEVIATE
     /// SD-DIVMAG.
     pub sdiv_by_magnitude: bool,
+    /// `BuildSDIV`/`BuildUDIV` of a vector whose lanes divide by different
+    /// constants (`BuildSDIVPattern`, `BuildUDIVPattern`): a vector of magic
+    /// factors and shifts. Off where the target's output has not been priced
+    /// against it (opt-in per target).
+    pub divide_by_lane_constants: bool,
     /// The function evaluates floats at the x87's extended precision
     /// (`FP_EVAL`): a constant operation folds only where its result is exact,
     /// as the IR's folder does.
@@ -450,6 +455,7 @@ impl Default for DagConfig {
             sdiv_pow2_stays: false,
             sdiv_pow2_vector_expands: false,
             sdiv_by_magnitude: false,
+            divide_by_lane_constants: false,
             fp_extended: false,
             fp_stack: true,
             known_bits_for_target_node: None,

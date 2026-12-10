@@ -152,3 +152,22 @@ fn the_target_prices_a_broadcast_and_a_blend_of_four_floats() {
         None
     );
 }
+
+/// matmul -O3 (x86_64): a `<2 x i16>` shuffle of `<8 x i16>` that takes a run
+/// of lanes was priced as a gather (cost 16), so SLP dropped 8 of the pin's 15
+/// store trees. `improveShuffleKindFromMask` makes it an extract-subvector:
+/// lane 0 free, an aligned subvector one register, else a permute. Pin: `opt
+/// -passes='print<cost-model>' -cost-kind=size-latency` of `<0,1>`, `<2,3>`,
+/// `<1,2>` of `<8 x i16>` gives 0, 1, 5.
+#[test]
+fn a_permute_taking_a_run_of_lanes_is_priced_as_an_extract_subvector() {
+    let ty = vector(8, "i16");
+    for (mask, want, why) in
+        [([0, 1], 0, "lane 0 is free"), ([2, 3], 1, "an aligned subvector"), ([1, 2], 5, "a permute")]
+    {
+        for kind in [ShuffleKind::PermuteSingleSrc, ShuffleKind::PermuteTwoSrc, ShuffleKind::ExtractSubvector] {
+            let got = shuffle_cost(kind, ty, &mask, CostKind::SizeAndLatency).map(|cost| cost.value);
+            assert_eq!(got, Some(want), "{mask:?} as {kind:?}: {why}");
+        }
+    }
+}

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use super::*;
+use crate::backend::formlatency::latency_of;
 use crate::model::ir::{Mem, Semantics};
 use crate::support::hash::IndexMap;
 
@@ -236,4 +237,28 @@ fn a_cmov_behind_two_calls_is_a_branch_through_the_stack_pointer_chain() {
 #[test]
 fn the_x86_64_table_states_the_sandybridge_call_latency() {
     assert_eq!(cpu().latency("call_near").unwrap(), 5);
+}
+
+/// The depth walk priced a copy 0 and `idiv` 40: the pin's
+/// `computeInstrLatency` is 1 for `COPY` (`WriteMove`, SandyBridge.td:116) and
+/// 25 for `idiv r32` (:160), so div_constants_long -O2 converted differently
+/// (+2.9% instructions).
+#[test]
+fn the_depth_walk_prices_a_copy_and_a_divide_as_the_sandybridge_model() {
+    let copy = insn(1, Operation::Move, "mov", vec![held(6)], vec![held(5)], vec![6], vec![5]);
+    let divide = insn(2, Operation::Divide, "idiv", vec![held(7)], vec![held(6), held(1)], vec![7], vec![6, 1]);
+    assert_eq!((model_latency_of(&copy, cpu()), latency_of(&copy, cpu())), (1, 0));
+    assert_eq!(model_latency_of(&divide, cpu()), 25);
+}
+
+/// `cmova` and `cmovbe` read both flags: 3 clocks (`SBWriteCMOVA_CMOVBErr`,
+/// :1209), the other conditions 2.
+#[test]
+fn cmova_and_cmovbe_cost_three_clocks_the_other_conditions_two() {
+    let cmov =
+        |name: &str| insn(1, Operation::Select, name, vec![held(10)], vec![held(3), held(4)], vec![10], vec![3, 4]);
+    assert_eq!(
+        [("cmova", 3), ("cmovbe", 3), ("cmovl", 2), ("cmove", 2)].map(|(name, _)| model_latency_of(&cmov(name), cpu())),
+        [3, 3, 2, 2]
+    );
 }

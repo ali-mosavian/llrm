@@ -1110,7 +1110,8 @@ pub trait Tti {
         None
     }
 
-    /// `isLegalBroadcastLoad`: a load of one `ty` lane splatted over its
+    /// `isLegalBroadcastLoad` (pin AArch64TargetTransformInfo.cpp, used at
+    /// `getShuffleCost` L7150; the default is a target with no `ld1r`): a load of one `ty` lane splatted over its
     /// vector is one instruction (AArch64 `ld1r`), so a `CodeSize` splat of a
     /// load costs nothing.
     fn legal_broadcast_load(
@@ -1994,6 +1995,14 @@ pub trait Tti {
     ) {
     }
 
+    /// The object calls libgcc's `__divdi3` family for a 64-bit divide on a
+    /// 32-bit target (no routine returning both). Set by the driver.
+    fn set_wide_divide_libcall(
+        &self,
+        _libcall: bool,
+    ) {
+    }
+
     fn loop_micro_op_buffer_size(&self) -> u32 {
         0
     }
@@ -2001,11 +2010,6 @@ pub trait Tti {
     /// `getSchedModel().IssueWidth`; 0: the model states none.
     fn issue_width(&self) -> u32 {
         0
-    }
-
-    /// `Tuning::unroll_recurrence_veto`.
-    fn vetoes_recurrence_bound_unroll(&self) -> bool {
-        false
     }
 
     /// `Tuning::threads_by_relation`.

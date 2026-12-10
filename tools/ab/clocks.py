@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """clocks.py DIST LEVEL OUT.json [FILE...]: user-mode instructions of tests/run/c programs, ours (DIST/llrm-cc) against gcc and clang.
 
-One run of the whole program, minus the same link's empty main. The output must equal the .lp64.out file where there is one, else the .out file.
+One run of the whole program, minus the same link's empty main. `instr` is therefore net of the ~136k start-up: a whole-process callgrind ratio is diluted by its ~167k (recsum +1k: 1.048 here, 1.005 whole). The output must equal the .lp64.out file where there is one, else the .out file.
 
 A count is read the one way for every column and every run (`count`): the binary is copied to a path of one fixed length, run
 under `env -i` with ASLR off, and the least of three runs is taken. The libc start-up scales with the length of argv[0] (+56
