@@ -31,6 +31,7 @@ pub fn nodes() -> LoweringNodes {
         far_call: Some(own::LLRM_FARCALL),
         flag_boolean: Some(pin::SETCC),
         vector_shifts_by_immediate: Some([pin::VSHLI, pin::VSRLI, pin::VSRAI]),
+        vector_unpacks: Some([pin::UNPCKL, pin::UNPCKH]),
         asm: Some(own::LLRM_ASM),
         code: Some(own::LLRM_CODE),
     }

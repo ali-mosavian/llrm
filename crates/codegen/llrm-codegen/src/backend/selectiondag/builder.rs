@@ -277,6 +277,9 @@ pub struct LoweringNodes {
     /// The vector shifts by an immediate (`X86ISD::VSHLI`, `VSRLI`, `VSRAI`),
     /// whose known bits are the shifted operand's.
     pub vector_shifts_by_immediate: Option<[ISD; 3]>,
+    /// The 128-bit unpack shuffles (`X86ISD::UNPCKL`, `UNPCKH`): the lanes of
+    /// the result are read off the operands (`getTargetShuffleMask`).
+    pub vector_unpacks: Option<[ISD; 2]>,
     /// An inline assembly block, and inline code naming frame places.
     pub asm: Option<ISD>,
     pub code: Option<ISD>,
