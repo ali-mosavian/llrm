@@ -173,8 +173,8 @@ pub fn select_setcc_carry<D: AddrDag>(
     true
 }
 
-/// `X86ISD::FIST chain, value, ptr` of an `i16` (DEVIATE SD215; owner x86,
-/// exit: promote it as the pin does, review 2026-12-10): `IST_Fp16m<float>`
+/// `X86ISD::FIST chain, value, ptr` of an `i16` (DEVIATE SD215, owner x86,
+/// exit 2027-03-10, row SD215: promote it as the pin does): `IST_Fp16m<float>`
 /// with the address group, the value and the chain, as the table's `i32` and
 /// `i64` patterns build theirs. False for another memory type.
 pub fn select_fist16<D: AddrDag>(

@@ -2932,7 +2932,7 @@ fn why(
 /// induction, when rotation could not merge the latch). `blocks` are of
 /// innermost loops, so no phi here is an inner loop's LCSSA phi.
 ///
-/// DEVIATE LV-PHI1 (owner llrm-target-x86-m64-b, review 2026-12-20): the pin
+/// DEVIATE LV-PHI1 (owner x86-m64, exit 2027-03-10, row LV-PHI1): the pin
 /// keeps the phi and VPlan reads through it (`simplifyBlends`); our planners
 /// read the IR, so it is folded before planning.
 fn folded_one_incoming_phis(
