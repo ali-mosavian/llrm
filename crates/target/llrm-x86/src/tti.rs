@@ -3271,3 +3271,25 @@ mod pieces_tests {
         assert_eq!(xmm_pieces(VectorTy { lane: Ty::Float, count: 4 }), None);
     }
 }
+
+#[cfg(test)]
+mod capability_tests {
+    use llrm_mir::target::Tuning;
+    use llrm_mir::tti::Tti;
+
+    use super::X86;
+
+    /// `interleave_groups` is a capability, not a deviation (X86V3-ILV
+    /// retired): strided groups widen only where the target has vector values
+    /// (`x86-64`) and sets the flag. A profile without vector values must not
+    /// widen them whatever the flag says.
+    #[test]
+    fn interleaved_accesses_need_the_flag_and_vector_values() {
+        let on = Tuning { interleave_groups: true, ..Tuning::PIN };
+        let at = |cpu: &str, tuning: Tuning| X86::of_cpu(cpu).unwrap().with_tuning(tuning);
+        assert!(at("x86-64", on).selects_interleaved_accesses());
+        assert!(!at("x86-64", Tuning::PIN).selects_interleaved_accesses());
+        assert!(!at("core2", on).selects_interleaved_accesses());
+        assert!(!at("i486", on).selects_interleaved_accesses());
+    }
+}

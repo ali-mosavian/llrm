@@ -504,7 +504,7 @@ impl llrm_target::Target for M64 {
                             // `Tti::lsr_phi_users_first`.
                             lsr_phi_users_first: true,
                             lsr_size_order: true,
-                            // DEVIATE X86V3 (owner x86-m64): see Tuning.
+                            // The pin's float-lane vector rows: see Tuning.
                             vector_float_costs: true,
                             // DEVIATE LSR-DROP-AT-SIZE (owner x86-m64): see
                             // Tuning.
@@ -526,11 +526,11 @@ impl llrm_target::Target for M64 {
                             shift_loop_counts: true,
                             lsr_size_x86_64: true,
                             // DEVIATE X64-PIE-SCALE (owner
-                            // llrm-target-x86-m64-b, exit 2026-12-12): see
+                            // llrm-target-x86-m64-b, exit 2027-03-10): see
                             // Tuning.
                             pie_scaled_symbol: true,
                             // DEVIATE X64-TRUTH-XOR (owner
-                            // llrm-target-x86-m64-b, exit 2026-12-12): see
+                            // llrm-target-x86-m64-b, exit 2027-03-10): see
                             // Tuning.
                             truth_compare_xor: true,
                             // DEVIATE MUL-OS64 (owner x86-m64, exit
