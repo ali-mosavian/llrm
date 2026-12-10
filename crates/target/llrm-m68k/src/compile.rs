@@ -79,8 +79,8 @@ impl CodeModel {
     /// `.data` and `.bss`, so a reference from a module's code to its data
     /// crosses them. `fcmp_all` (22.8 KB of code at 68000 -O2) fails to link
     /// with `R_68K_PC16` against `.bss` once its soft-float routines are in.
-    /// DEVIATE M68K-AUTO-MODEL-LIBS: the pin has no `Auto` (small is always
-    /// PC-relative), see the row.
+    /// DEVIATE M68K-AUTO-MODEL-LIBS (owner m68k, exit 2027-03-01): the pin has
+    /// no `Auto` (small is always PC-relative), see the row.
     pub const LIBRARY_ROOM: usize = 16384;
 
     /// `self`, with [`CodeModel::Auto`] settled for globals of `data_bytes`.
