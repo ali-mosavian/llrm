@@ -7,6 +7,8 @@ struct Mock {
     saves: Vec<i64>,
     clash: Vec<(usize, usize)>,
     built: usize,
+    /// The target orders by trial index, not by bytes.
+    by_trial: bool,
 }
 
 type State = Vec<usize>;
@@ -55,17 +57,21 @@ impl Trials for Mock {
         now.1 < kept.1
     }
 
-    fn rank(
+    fn order(
         &self,
-        _trial: usize,
-        built: &(State, i64),
-    ) -> (i64, f64) {
-        (built.1, 0.0)
+        first: (usize, &(State, i64)),
+        second: (usize, &(State, i64)),
+    ) -> std::cmp::Ordering {
+        if self.by_trial {
+            first.0.cmp(&second.0)
+        } else {
+            first.1.1.cmp(&second.1.1)
+        }
     }
 }
 
 fn mock(saves: &[i64], clash: &[(usize, usize)]) -> Mock {
-    Mock { saves: saves.to_vec(), clash: clash.to_vec(), built: 0 }
+    Mock { saves: saves.to_vec(), clash: clash.to_vec(), built: 0, by_trial: false }
 }
 
 /// Where no trial pays there is no code of the others to retry on: each
@@ -94,4 +100,16 @@ fn a_trial_past_the_build_cap_is_not_built() {
     let mut target = mock(&[10, 30, 20], &[]);
     let (state, _) = run(&mut target, &[0, 1, 2], Vec::new(), (Vec::new(), 1000), 2).expect("runs");
     assert_eq!((target.built, state), (2, vec![1]));
+}
+
+/// The order is the target's: x86 adds the least bytes over the base and the
+/// most work saved, arm64 the fewest bytes. A runner that ranked by the
+/// bytes alone put the trial of fewer bytes first where the target said the
+/// other, and the Os bytes of a tie moved.
+#[test]
+fn the_trials_that_paid_are_added_in_the_targets_order() {
+    let mut target = mock(&[10, 30], &[(0, 1), (1, 0)]);
+    target.by_trial = true;
+    let (state, _) = run(&mut target, &[0, 1], Vec::new(), (Vec::new(), 1000), 100).expect("runs");
+    assert_eq!(state, vec![0]);
 }

@@ -5,7 +5,7 @@
 //! stays. The order is fixed:
 //!
 //! 1. each trial is built against the base alone and priced against it;
-//! 2. the trials that pay are ordered fewest bytes first, work breaking a tie;
+//! 2. the trials that pay are ordered as the target says (`Trials::order`);
 //!    the first is the new code, and each later one is built on the code so
 //!    far and kept only where it is chosen again, so the result is never
 //!    larger than any one trial alone;
@@ -65,12 +65,14 @@ pub trait Trials {
         alone: bool,
     ) -> bool;
 
-    /// The bytes and the work of `built`, fewer first.
-    fn rank(
+    /// The order the trials that paid are added in, the first the code the
+    /// rest are built on: the target's own (arm64 fewest bytes, x86 the least
+    /// added and the most work saved over the base).
+    fn order(
         &self,
-        trial: Self::Trial,
-        built: &Self::Built,
-    ) -> (i64, f64);
+        first: (Self::Trial, &Self::Built),
+        second: (Self::Trial, &Self::Built),
+    ) -> Ordering;
 
     /// Whether a trial that changed nothing alone is built again on the code
     /// of the others (the arm64 inline trial finds its groups on it).
@@ -127,10 +129,7 @@ pub fn run<T: Trials>(
         }
     }
     paid.sort_by(|(a, one), (b, other)| {
-        target.last(*a).cmp(&target.last(*b)).then_with(|| {
-            let ((a_bytes, a_work), (b_bytes, b_work)) = (target.rank(*a, &one.built), target.rank(*b, &other.built));
-            a_bytes.cmp(&b_bytes).then_with(|| a_work.partial_cmp(&b_work).unwrap_or(Ordering::Equal))
-        })
+        target.last(*a).cmp(&target.last(*b)).then_with(|| target.order((*a, &one.built), (*b, &other.built)))
     });
     let mut paid = paid.into_iter();
     let Some((trial, first)) = paid.next() else { return Ok((base, best)) };

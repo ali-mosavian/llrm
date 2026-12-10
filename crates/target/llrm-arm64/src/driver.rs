@@ -941,8 +941,8 @@ fn compiled(
         }
 
         // Fewest bytes first, less work breaking a tie.
-        fn rank(&self, _trial: Trial, built: &Built) -> (i64, f64) {
-            (built.2.bytes, built.2.work)
+        fn order(&self, (_, first): (Trial, &Built), (_, second): (Trial, &Built)) -> std::cmp::Ordering {
+            first.2.bytes.cmp(&second.2.bytes).then(first.2.work.total_cmp(&second.2.work))
         }
     }
     // A trial that saved nothing alone may save on the code the others made

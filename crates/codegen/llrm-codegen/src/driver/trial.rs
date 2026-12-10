@@ -616,6 +616,8 @@ struct Size<'a> {
     unpadded: &'a dyn Fn(&masm::Module) -> Option<Sizes>,
     /// The code before OS-OUTLINE-TRIAL was kept, decided on the finished modules.
     without_outline: Option<Variant>,
+    /// The base compile the dimensions are priced against.
+    base: Variant,
 }
 
 impl Size<'_> {
@@ -673,15 +675,18 @@ impl Trials for Size<'_> {
         )
     }
 
-    fn rank(
+    /// The least added over the base, the most work saved breaking a tie.
+    fn order(
         &self,
-        dimension: Dimension,
-        built: &Variant,
-    ) -> (i64, f64) {
-        match self.price(dimension, &built.built) {
-            Some((sizes, work)) => (sizes.total(), work.unwrap_or(f64::INFINITY)),
-            None => (i64::MAX, f64::INFINITY),
-        }
+        (first, one): (Dimension, &Variant),
+        (second, other): (Dimension, &Variant),
+    ) -> std::cmp::Ordering {
+        let change = |dimension: Dimension, variant: &Variant| {
+            let (base, now) = (self.price(dimension, &self.base.built)?, self.price(dimension, &variant.built)?);
+            Some(dimension.change(base, now))
+        };
+        let (a, b) = (change(first, one).unwrap_or((i64::MAX, None)), change(second, other).unwrap_or((i64::MAX, None)));
+        a.0.cmp(&b.0).then_with(|| b.1.unwrap_or(0.0).total_cmp(&a.1.unwrap_or(0.0)))
     }
 
     fn last(
@@ -742,7 +747,7 @@ fn compiled_module_at_size(
     }
     let mut again = options.clone();
     again.dump = None;
-    let mut search = Size { module: &module, name, options, again: &again, unpadded, without_outline: None };
+    let mut search = Size { module: &module, name, options, again: &again, unpadded, without_outline: None, base: base.clone() };
     // The first dimension kept is the variant priced against the base, the
     // largest saving first; each further one is added to it and priced
     // against the code so far (x_popcount: the unrotated loops and the hot
