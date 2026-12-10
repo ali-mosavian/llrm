@@ -5,9 +5,9 @@
 
 use std::rc::Rc;
 
+use llrm_codegen::driver::trialrun::{Candidate, Trials, run};
 use llrm_mir::program::Program;
 use llrm_transforms::pipeline::{Applied, Options};
-use llrm_codegen::driver::trialrun::{Candidate, Trials, run};
 
 use crate::machine::{Arm64Machine, Platform};
 
@@ -911,7 +911,10 @@ fn compiled(
         type State = State;
         type Built = Built;
 
-        fn builds(&self, trial: Trial) -> usize {
+        fn builds(
+            &self,
+            trial: Trial,
+        ) -> usize {
             (self.builds)(trial)
         }
 
@@ -933,29 +936,34 @@ fn compiled(
             Ok(Some(Candidate { state: next, built }))
         }
 
-        fn keeps(&self, trial: Trial, kept: &Built, now: &Built, alone: bool) -> bool {
+        fn keeps(
+            &self,
+            trial: Trial,
+            kept: &Built,
+            now: &Built,
+            alone: bool,
+        ) -> bool {
             let pays = (self.keeps)(trial, kept.2, now.2);
-            let what = if alone { (self.name)(trial).to_owned() } else { format!("{} with the others", (self.name)(trial)) };
+            let what =
+                if alone { (self.name)(trial).to_owned() } else { format!("{} with the others", (self.name)(trial)) };
             (self.log)(&what, kept.2, now.2, pays);
             pays
         }
 
         // Fewest bytes first, less work breaking a tie.
-        fn order(&self, (_, first): (Trial, &Built), (_, second): (Trial, &Built)) -> std::cmp::Ordering {
+        fn order(
+            &self,
+            (_, first): (Trial, &Built),
+            (_, second): (Trial, &Built),
+        ) -> std::cmp::Ordering {
             first.2.bytes.cmp(&second.2.bytes).then(first.2.work.total_cmp(&second.2.work))
         }
     }
     // A trial that saved nothing alone may save on the code the others made
     // (QB inspect.c: the loop calls kept, -144 B, only once the hinted and
     // negative-cost calls are): the runner tries it once more there.
-    let mut search = Search {
-        build: &build,
-        inlined_on: &inlined_on,
-        keeps: &keeps,
-        log: &log,
-        name: &name,
-        builds: &builds,
-    };
+    let mut search =
+        Search { build: &build, inlined_on: &inlined_on, keeps: &keeps, log: &log, name: &name, builds: &builds };
     let (state, best) = run(&mut search, &trials, base, best, budget.get())?;
     finished(state, best)
 }
