@@ -2293,47 +2293,6 @@ fn combine_integer_setcc(
     Some(dag.get_setcc(dag.value_type(node), source, constant, cond))
 }
 
-/// `LowerVSETCC` for the integer lanes SSE2 compares (8, 16, 32 bits): the
-/// `pcmpeq` or `pcmpgt` that holds the order, and whether its lanes mean the
-/// opposite (`ne`, `ge`, `le`). An unsigned order is the signed one of operands
-/// with the sign bit flipped; `<` swaps the operands.
-fn vector_compare(
-    dag: &mut SelectionDAG,
-    mut lhs: SDValue,
-    mut rhs: SDValue,
-    mut cond: CondCode,
-) -> Option<(SDValue, bool)> {
-    let vt = dag.value_type(lhs);
-    let bits = vt.element().size_in_bits();
-    if !vt.element().is_integer() || vt.size_in_bits() != 128 || !matches!(bits, 8 | 16 | 32) {
-        return None;
-    }
-    if matches!(
-        cond,
-        CondCode::SetUGt | CondCode::SetUGe | CondCode::SetULt | CondCode::SetULe
-    ) {
-        let top = dag.get_constant(1u128 << (bits - 1), vt.element());
-        let sign = dag.get_splat_build_vector(vt, top);
-        lhs = dag.get_node(ISD::Xor, vt, &[lhs, sign]);
-        rhs = dag.get_node(ISD::Xor, vt, &[rhs, sign]);
-        cond = match cond {
-            CondCode::SetUGt => CondCode::SetGt,
-            CondCode::SetUGe => CondCode::SetGe,
-            CondCode::SetULt => CondCode::SetLt,
-            _ => CondCode::SetLe,
-        };
-    }
-    Some(match cond {
-        CondCode::SetEq => (dag.get_node(x86isd::PCMPEQ, vt, &[lhs, rhs]), false),
-        CondCode::SetNe => (dag.get_node(x86isd::PCMPEQ, vt, &[lhs, rhs]), true),
-        CondCode::SetGt => (dag.get_node(x86isd::PCMPGT, vt, &[lhs, rhs]), false),
-        CondCode::SetLt => (dag.get_node(x86isd::PCMPGT, vt, &[rhs, lhs]), false),
-        CondCode::SetLe => (dag.get_node(x86isd::PCMPGT, vt, &[lhs, rhs]), true),
-        CondCode::SetGe => (dag.get_node(x86isd::PCMPGT, vt, &[rhs, lhs]), true),
-        _ => return None,
-    })
-}
-
 /// `LowerVSETCC`: a vector compare of lanes SSE2 compares, its lanes all ones
 /// or zero.
 fn lower_vector_setcc(
@@ -2351,7 +2310,8 @@ fn lower_vector_setcc(
     if vt == EVT::Simple(MVT::V2I64) {
         return Some(super::x86_vsetcc::lower_v2i64_setcc(dag, lhs, rhs, cond_of(dag, dag.operand(node, 2))));
     }
-    let (compare, flipped) = vector_compare(dag, lhs, rhs, cond_of(dag, dag.operand(node, 2)))?;
+    let (compare, flipped) =
+        super::x86_vsetcc::lower_small_int_setcc(dag, lhs, rhs, cond_of(dag, dag.operand(node, 2)))?;
     if !flipped {
         return Some(compare);
     }
@@ -2447,7 +2407,8 @@ fn combine_reduce_of_compare(
     let (lhs, rhs) = (dag.operand(mask, 0), dag.operand(mask, 1));
     let source_vt = dag.value_type(lhs);
     let bits = source_vt.element().size_in_bits();
-    let (compare, flipped) = vector_compare(dag, lhs, rhs, cond_of(dag, dag.operand(mask, 2)))?;
+    let (compare, flipped) =
+        super::x86_vsetcc::lower_small_int_setcc(dag, lhs, rhs, cond_of(dag, dag.operand(mask, 2)))?;
     let (gathered, lanes) = if bits == 16 {
         (dag.get_node(x86isd::PACKSS, EVT::Simple(MVT::V16I8), &[compare, compare]), 8)
     } else {
