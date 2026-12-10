@@ -2201,8 +2201,8 @@ done:
 
 /// nbody_single -O3 (x86_64): a loop holding a `shufflevector` had no size
 /// (`getInstructionCost` of a shuffle was invalid), so `LoopUnrollPass` never
-/// unrolled or peeled any loop SLP had put a shuffle in, where the pin does (the
-/// inner loop of five trips: "Peeling with count: 1", 11 blocks to 23).
+/// unrolled or peeled any loop SLP had put a shuffle in, where the pin does
+/// (the inner loop of five trips: "Peeling with count: 1", 11 blocks to 23).
 #[test]
 fn a_loop_with_a_splat_shuffle_is_unrolled() {
     let mut module = parsed(

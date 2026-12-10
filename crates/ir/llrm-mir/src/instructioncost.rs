@@ -788,10 +788,10 @@ fn mask_is(
     mask.iter().enumerate().all(|(at, &lane)| lane < 0 || fits(at, lane as usize))
 }
 
-/// `TargetTransformInfoImplBase::getInstructionCost`, `Instruction::ShuffleVector`
-/// (L1638-1745): the kind the mask is, priced by the target's `getShuffleCost`.
-/// A shuffle that changes the length and is not the widening of an identity
-/// is not priced here.
+/// `TargetTransformInfoImplBase::getInstructionCost`,
+/// `Instruction::ShuffleVector` (L1638-1745): the kind the mask is, priced by
+/// the target's `getShuffleCost`. A shuffle that changes the length and is not
+/// the widening of an identity is not priced here.
 fn shuffle_cost_of(
     tti: &dyn Tti,
     vector: VectorTy,
@@ -808,7 +808,10 @@ fn shuffle_cost_of(
     if mask.len() != n {
         // `isIdentityWithPadding`: the source's lanes in place, then poison.
         let padded = mask.len() > n
-            && mask.iter().enumerate().all(|(at, &lane)| if at < n { lane < 0 || lane as usize == at } else { lane < 0 });
+            && mask
+                .iter()
+                .enumerate()
+                .all(|(at, &lane)| if at < n { lane < 0 || lane as usize == at } else { lane < 0 });
         return if padded { Cost::FREE } else { Cost::INVALID };
     }
     let pow2 = n >= 2 && n.is_power_of_two();
