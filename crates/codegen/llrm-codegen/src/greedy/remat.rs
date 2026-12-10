@@ -68,10 +68,10 @@ pub fn is_trivially_re_materializable(
         (Operation::Address, Some("lea"), [Loc::Mem(cell)]) if !def.uses.is_empty() => {
             (into.width, cell.width) == (4, 4) && def.spread.is_empty() && !def.volatile
         }
-        // `LEA32r` and `LEA64r` of a frame index or a global, no register in it.
-        // DEVIATE RM16-FRAME-LEA (owner x86-m16, exit 2026-12-31): the 16-bit
-        // one too, which the pin does not flag (`LEA16r`); real mode spills the
-        // address otherwise.
+        // `LEA32r` and `LEA64r` of a frame index or a global, no register in
+        // it. DEVIATE RM16-FRAME-LEA (owner x86-m16, exit 2026-12-31): the
+        // 16-bit one too, which the pin does not flag (`LEA16r`); real mode
+        // spills the address otherwise.
         (Operation::Address, Some("lea"), [source]) => {
             let (addr, through, index) = match source {
                 Loc::Address(a) => (a.addr, a.through, a.index_through),
