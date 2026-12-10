@@ -443,7 +443,7 @@ fn extract(
         .find(|(phi, _)| *phi == primary)
         .map(|(_, descriptor)| descriptor.start_value)
         .expect("the primary induction has a descriptor");
-    // DEVIATE LV-SYMSTRIDE x86-m64 2027-03-31: the pin versions a loop on its
+    // DEVIATE LV-SYMSTRIDE x86-m64 2027-03-10: the pin versions a loop on its
     // symbolic strides (`collectStridedAccess`: `stride == 1` speculated, a
     // runtime check), so `tw[j * stride]` is one consecutive load on the
     // checked path and the loop runs scalar otherwise. The map is empty here:
